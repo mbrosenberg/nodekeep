@@ -56,6 +56,25 @@ func TestListenRefusesLiveSocket(t *testing.T) {
 	}
 }
 
+// A failed stream connection does not prove that a socket is dead: this one
+// belongs to a running process but only accepts datagrams.
+func TestListenRefusesLiveDatagramSocket(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "notify.sock")
+	conn, err := net.ListenPacket("unixgram", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+
+	if listener, err := Listen(path); err == nil {
+		_ = listener.Close()
+		t.Error("Listen() replaced a live datagram socket")
+	}
+	if _, err := os.Lstat(path); err != nil {
+		t.Errorf("live socket is gone: %v", err)
+	}
+}
+
 func TestListenRefusesRegularFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "agent.sock")
 	if err := os.WriteFile(path, []byte("keep"), 0o600); err != nil {

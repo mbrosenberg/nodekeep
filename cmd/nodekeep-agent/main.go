@@ -7,7 +7,6 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
@@ -17,8 +16,6 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/lifecycle"
 	"github.com/mbrosenberg/nodekeep/internal/version"
 )
-
-const shutdownTimeout = 10 * time.Second
 
 func main() {
 	socket := flag.String("socket", "/run/nodekeep/agent.sock", "Unix socket path to listen on")
@@ -45,14 +42,10 @@ func run(ctx context.Context, socket string) error {
 	}
 
 	info := version.Get()
-	srv := &http.Server{
-		Handler:           agent.NewHandler(agent.NewHealthProvider(info, time.Now())),
-		ReadHeaderTimeout: 5 * time.Second,
-		IdleTimeout:       60 * time.Second,
-	}
+	srv := lifecycle.NewServer(agent.NewHandler(agent.NewHealthProvider(info, time.Now())))
 
 	slog.Info("nodekeep-agent started", "socket", socket, "version", info.Version)
-	return lifecycle.Serve(ctx, srv, listener, shutdownTimeout, func() {
+	return lifecycle.Serve(ctx, srv, listener, lifecycle.ShutdownTimeout, func() {
 		slog.Info("nodekeep-agent shutting down")
 	})
 }

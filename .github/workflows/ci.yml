@@ -1,5 +1,8 @@
 name: CI
 
+# Actions are pinned by commit because tags can be moved. Dependabot updates the
+# commit and the version comment together.
+
 on:
   push:
     branches: [main]
@@ -18,85 +21,63 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: go.mod
-          # There is no go.sum to key the cache on until the first dependency lands.
-          cache: false
-      - run: go vet ./...
-      - run: go test -race -count=1 ./...
-      - run: go build ./...
+      - run: make lint-go
+      - run: make test
+      - run: make build
 
   contracts:
     name: Contracts
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
-      - name: Lint OpenAPI
-        run: npx --yes @redocly/cli@2.99.0 lint api/openapi.yaml
-      - name: Lint Protobuf
-        uses: bufbuild/buf-action@v1
-        with:
-          version: 1.76.0
-          input: proto
-          lint: true
-          format: true
-          # Enable once main contains the first version of the contract.
-          breaking: false
-          # Nothing is published to the Buf Schema Registry.
-          push: false
-          archive: false
-          # Commenting would need the pull-requests: write permission.
-          pr_comment: false
+      - run: make lint-contracts
 
   web:
     name: Web
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
         with:
           package_json_file: web/package.json
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
-      - run: pnpm --dir web install --frozen-lockfile
-      - run: pnpm --dir web typecheck
-      - run: pnpm --dir web lint
-      - run: pnpm --dir web build
+      - run: make web-verify
 
   security:
     name: Security
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: go.mod
-          cache: false
       # Run through the module's own toolchain, so the scan covers the standard
       # library version that releases are built with.
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
-      # Pinned by commit: tags of this action were hijacked in March 2026
-      # (GHSA-69fq-xp46-6x23).
+      # Tags of this action were hijacked in March 2026 (GHSA-69fq-xp46-6x23).
       - name: Trivy
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:

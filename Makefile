@@ -7,7 +7,7 @@ LDFLAGS := -s -w \
 	-X $(MODULE)/internal/version.Commit=$(COMMIT) \
 	-X $(MODULE)/internal/version.Date=$(DATE)
 
-# Keep these in sync with .github/workflows/ci.yml.
+# Pinned linters. CI runs them through the targets below.
 REDOCLY := npx --yes @redocly/cli@2.99.0
 BUF     := npx --yes @bufbuild/buf@1.76.0
 
@@ -17,10 +17,17 @@ BUF     := npx --yes @bufbuild/buf@1.76.0
 verify: lint test build web-verify ## Run every local quality gate
 
 .PHONY: lint
-lint: ## Check Go formatting, vet Go code, and lint the API contracts
+lint: lint-go lint-contracts ## Run all Go and contract linters
+
+.PHONY: lint-go
+lint-go: ## Check Go formatting and vet Go code
 	@unformatted="$$(gofmt -l cmd internal)"; \
 	if [ -n "$$unformatted" ]; then echo "Run gofmt on:"; echo "$$unformatted"; exit 1; fi
 	go vet ./...
+
+# Add `buf breaking` once main contains the first version of the contract.
+.PHONY: lint-contracts
+lint-contracts: ## Lint the OpenAPI and Protobuf contracts
 	$(REDOCLY) lint api/openapi.yaml
 	$(BUF) lint proto
 	$(BUF) format proto --diff --exit-code

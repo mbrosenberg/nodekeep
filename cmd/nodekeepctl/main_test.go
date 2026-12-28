@@ -60,6 +60,21 @@ func TestHealthServer(t *testing.T) {
 	}
 }
 
+func TestHealthRejectsRedirect(t *testing.T) {
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/healthz" {
+			http.Redirect(w, r, "/login", http.StatusFound)
+			return
+		}
+		_, _ = io.WriteString(w, "<html>Sign in</html>")
+	}))
+	defer proxy.Close()
+
+	if err := run([]string{"health", "--server", proxy.URL}, io.Discard, io.Discard); err == nil {
+		t.Error("redirect to a login page was reported as healthy")
+	}
+}
+
 func TestHealthAgentSocket(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "agent.sock")
 	listener, err := net.Listen("unix", path)

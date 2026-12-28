@@ -32,15 +32,14 @@ var errUsage = errors.New("invalid usage")
 
 func main() {
 	err := run(os.Args[1:], os.Stdout, os.Stderr)
-	switch {
-	case err == nil, errors.Is(err, flag.ErrHelp):
-	case errors.Is(err, errUsage):
-		fmt.Fprintln(os.Stderr, "nodekeepctl:", err)
-		os.Exit(2)
-	default:
-		fmt.Fprintln(os.Stderr, "nodekeepctl:", err)
-		os.Exit(1)
+	if err == nil || errors.Is(err, flag.ErrHelp) {
+		return
 	}
+	fmt.Fprintln(os.Stderr, "nodekeepctl:", err)
+	if errors.Is(err, errUsage) {
+		os.Exit(2)
+	}
+	os.Exit(1)
 }
 
 func run(args []string, stdout, stderr io.Writer) error {
@@ -78,7 +77,12 @@ func health(args []string, stdout, stderr io.Writer) error {
 		return fmt.Errorf("%w: unexpected argument %q", errUsage, flags.Arg(0))
 	}
 
-	client := &http.Client{Timeout: *timeout}
+	client := &http.Client{
+		Timeout: *timeout,
+		// /healthz never redirects. Following one could end at the login page of a
+		// proxy, whose 200 response would look healthy.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
 	target := strings.TrimRight(*serverURL, "/") + "/healthz"
 	if *socket != "" {
 		client.Transport = &http.Transport{

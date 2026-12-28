@@ -7,18 +7,14 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
-	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
-	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/lifecycle"
 	"github.com/mbrosenberg/nodekeep/internal/server"
 	"github.com/mbrosenberg/nodekeep/internal/version"
 )
-
-const shutdownTimeout = 10 * time.Second
 
 func main() {
 	listen := flag.String("listen", "127.0.0.1:8080", "TCP address to listen on")
@@ -46,14 +42,10 @@ func run(ctx context.Context, address string) error {
 
 	info := version.Get()
 	health := server.NewHealth(info)
-	srv := &http.Server{
-		Handler:           server.NewHandler(health),
-		ReadHeaderTimeout: 5 * time.Second,
-		IdleTimeout:       60 * time.Second,
-	}
+	srv := lifecycle.NewServer(server.NewHandler(health))
 
 	slog.Info("nodekeep-server started", "address", listener.Addr().String(), "version", info.Version)
-	return lifecycle.Serve(ctx, srv, listener, shutdownTimeout, func() {
+	return lifecycle.Serve(ctx, srv, listener, lifecycle.ShutdownTimeout, func() {
 		slog.Info("nodekeep-server shutting down")
 		health.SetReady(false)
 	})

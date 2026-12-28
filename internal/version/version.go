@@ -15,11 +15,11 @@ var (
 
 // Info is a snapshot of the build metadata of the running binary.
 type Info struct {
-	Version   string `json:"version"`
-	Commit    string `json:"commit"`
-	Date      string `json:"date"`
-	GoVersion string `json:"goVersion"`
-	Platform  string `json:"platform"`
+	Version   string
+	Commit    string
+	Date      string
+	GoVersion string
+	Platform  string
 }
 
 // Get returns the build metadata of the running binary.

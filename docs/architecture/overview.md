@@ -131,7 +131,7 @@ Contracts change before, or together with, the code that implements them. Errors
 
 Every pull request must pass these gates:
 
-- `go vet`, race-enabled tests, and a build of all programs
+- `gofmt`, `go vet`, race-enabled tests, and a build of all programs
 - OpenAPI and Protobuf lint
 - Type check, lint, and production build of the web interface
 - `govulncheck`, and no fixable high or critical Trivy findings
