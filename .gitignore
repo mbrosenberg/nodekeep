@@ -1,0 +1,35 @@
+# Binaries & build outputs
+/bin/
+/dist/
+/build/
+/coverage/
+*.exe
+*.out
+*.test
+*.prof
+
+# Go
+/vendor/
+
+# Node / Frontend
+node_modules/
+web/dist/
+web/.vite/
+.pnpm-store/
+
+# SQLite / local state
+*.db
+*.db-shm
+*.db-wal
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# OS & editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
