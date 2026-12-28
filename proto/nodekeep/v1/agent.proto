@@ -1,0 +1,121 @@
+syntax = "proto3";
+
+// Package nodekeep.v1 is the contract between the unprivileged nodekeep-server
+// and the privileged nodekeep-agent. It is served over a local Unix socket only.
+package nodekeep.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/mbrosenberg/nodekeep/gen/nodekeep/v1;nodekeepv1";
+
+// AgentService exposes narrowly scoped host operations to nodekeep-server.
+// It never offers a generic "run this command" RPC.
+service AgentService {
+  // GetHealth reports whether the agent is able to serve requests.
+  rpc GetHealth(GetHealthRequest) returns (GetHealthResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // GetHostStatus returns a snapshot of host resource usage.
+  rpc GetHostStatus(GetHostStatusRequest) returns (GetHostStatusResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // ListAppStatuses returns the observed state of managed applications.
+  rpc ListAppStatuses(ListAppStatusesRequest) returns (ListAppStatusesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+}
+
+// HealthStatus is the serving state of the agent.
+enum HealthStatus {
+  HEALTH_STATUS_UNSPECIFIED = 0;
+  HEALTH_STATUS_SERVING = 1;
+  HEALTH_STATUS_NOT_SERVING = 2;
+}
+
+// AppState is the observed runtime state of a managed application.
+enum AppState {
+  APP_STATE_UNSPECIFIED = 0;
+  APP_STATE_RUNNING = 1;
+  // At least one, but not every, container of the application is healthy.
+  APP_STATE_DEGRADED = 2;
+  APP_STATE_STOPPED = 3;
+  // The agent could not determine the state, for example because the container
+  // engine is unreachable.
+  APP_STATE_UNKNOWN = 4;
+}
+
+message GetHealthRequest {}
+
+message GetHealthResponse {
+  HealthStatus status = 1;
+  // Semantic version of the agent, for example "0.1.0".
+  string version = 2;
+  // Git commit the agent was built from.
+  string commit = 3;
+  // Time at which the agent process started.
+  google.protobuf.Timestamp start_time = 4;
+}
+
+message GetHostStatusRequest {}
+
+message GetHostStatusResponse {
+  // Host name as reported by the kernel, for example "node.example.net".
+  string hostname = 1;
+  // Human-readable operating system name from os-release.
+  string os_name = 2;
+  string kernel_version = 3;
+  // CPU architecture in Go notation, for example "arm64".
+  string architecture = 4;
+  google.protobuf.Timestamp boot_time = 5;
+  LoadAverage load_average = 6;
+  MemoryUsage memory = 7;
+  repeated FilesystemUsage filesystems = 8;
+  // Time at which the snapshot was taken.
+  google.protobuf.Timestamp observe_time = 9;
+}
+
+// LoadAverage holds the system load averages.
+message LoadAverage {
+  double one_minute = 1;
+  double five_minutes = 2;
+  double fifteen_minutes = 3;
+}
+
+// MemoryUsage describes physical memory and swap.
+message MemoryUsage {
+  uint64 total_bytes = 1;
+  // Memory available for new workloads without swapping.
+  uint64 available_bytes = 2;
+  uint64 swap_total_bytes = 3;
+  uint64 swap_free_bytes = 4;
+}
+
+// FilesystemUsage describes one mounted filesystem.
+message FilesystemUsage {
+  string mount_point = 1;
+  uint64 total_bytes = 2;
+  uint64 available_bytes = 3;
+}
+
+message ListAppStatusesRequest {
+  // Limits the result to these application IDs. Empty means all applications.
+  repeated string app_ids = 1;
+}
+
+message ListAppStatusesResponse {
+  repeated AppStatus app_statuses = 1;
+}
+
+// AppStatus is the observed state of one managed application.
+message AppStatus {
+  // Stable identifier from the configuration repository, for example
+  // "photos-app".
+  string app_id = 1;
+  AppState state = 2;
+  uint32 healthy_containers = 3;
+  uint32 total_containers = 4;
+  // Commit of the configuration repository that was last applied. Empty if the
+  // application was never deployed.
+  string applied_revision = 5;
+  google.protobuf.Timestamp observe_time = 6;
+}

@@ -1,0 +1,71 @@
+# Contributing to Nodekeep
+
+Thank you for helping. This project follows a [Code of Conduct](CODE_OF_CONDUCT.md). Report vulnerabilities as described in [SECURITY.md](SECURITY.md), not in an issue.
+
+## Development setup
+
+You need:
+
+- Go 1.24 or later (Go downloads the toolchain pinned in `go.mod`)
+- Node.js 22.13 or later, and pnpm 10
+- GNU Make, and a C compiler for the race detector
+
+```sh
+git clone https://github.com/mbrosenberg/nodekeep.git
+cd nodekeep
+make verify
+```
+
+| Command | Purpose |
+| --- | --- |
+| `make verify` | Everything below; run it before you push |
+| `make lint` | Go formatting and vet, OpenAPI and Protobuf lint |
+| `make test` | Go tests with the race detector |
+| `make build` | Static binaries in `bin/` |
+| `make web-verify` | Web install, type check, lint, and build |
+
+CI also runs `govulncheck` and Trivy.
+
+## Pull requests
+
+1. For anything larger than a small fix, open an issue first so we can agree on the approach.
+2. Branch from `main`. Keep one topic per pull request.
+3. Add tests for new behavior, and update the documentation it affects.
+4. Run `make verify`.
+5. Open the pull request and fill in the template.
+
+Change a contract in `api/` or `proto/` before, or together with, the code that implements it. Contributions are licensed under [Apache-2.0](LICENSE).
+
+## Commit messages
+
+Use [Conventional Commits](https://www.conventionalcommits.org/):
+
+```text
+feat(server): stream app status events
+fix(agent): refuse to replace a live socket
+docs(adr): record the session storage decision
+```
+
+Common types are `feat`, `fix`, `docs`, `refactor`, `test`, `ci`, and `chore`. Mark breaking changes with `!`, as in `feat(api)!: rename launcher groups`.
+
+## Architectural changes
+
+Add an architecture decision record (ADR) when a change:
+
+- adds or widens a privileged operation in `nodekeep-agent`
+- changes the trust boundary, authentication, or where data is stored
+- adds a long-running process, a host engine, or a major dependency
+- reverses an earlier ADR
+
+Copy the structure of an existing record in [`docs/architecture/adr/`](docs/architecture/adr/), take the next number, and submit it with status "Proposed". Do not rewrite accepted records; supersede them with a new one.
+
+## Public repository hygiene
+
+Everything here is public and in English. Never commit secrets, personal data, or details of a real installation. Use reserved placeholders:
+
+| Kind | Examples |
+| --- | --- |
+| Host names | `node.example.net`, `example.home.arpa` |
+| IP addresses | `192.0.2.10`, `203.0.113.10` |
+| Email addresses | `user@example.com` |
+| Applications | `photos-app`, `finance-app` |

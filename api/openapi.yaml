@@ -1,0 +1,391 @@
+openapi: 3.1.0
+info:
+  title: Nodekeep API
+  summary: HTTP API of the unprivileged nodekeep-server gateway.
+  description: |
+    Contract for the Nodekeep web interface.
+
+    All `/api/v1` endpoints require a session cookie obtained through the OIDC
+    login flow. Errors use the RFC 9457 problem details format.
+  version: 0.1.0
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+servers:
+  - url: /
+    description: The Nodekeep instance that serves this document
+security:
+  - sessionCookie: []
+tags:
+  - name: System
+    description: Process health.
+  - name: Identity
+    description: The signed-in user.
+  - name: Launcher
+    description: Application and administration shortcuts.
+  - name: Events
+    description: Live status updates.
+
+paths:
+  /healthz:
+    get:
+      operationId: getHealth
+      summary: Report liveness and readiness
+      description: |
+        Any response means that the process is alive. Status code 200 means that
+        it is also ready for traffic; 503 means that it is not, for example
+        because it is shutting down.
+      tags: [System]
+      security: []
+      responses:
+        '200':
+          description: The server is ready.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+              example:
+                status: ok
+                version: 0.1.0
+                commit: 3f2c1ab
+        '503':
+          description: The server is alive but not ready.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+              example:
+                status: unavailable
+                version: 0.1.0
+                commit: 3f2c1ab
+
+  /api/v1/me:
+    get:
+      operationId: getCurrentUser
+      summary: Get the signed-in user
+      description: Returns the profile, roles, and authentication state of the current session.
+      tags: [Identity]
+      responses:
+        '200':
+          description: The signed-in user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrentUser'
+              example:
+                id: 6f1d2c0e-user
+                displayName: Example User
+                email: user@example.com
+                roles: [admin]
+                authentication:
+                  passkey: true
+                  authenticatedAt: '2026-01-02T03:04:05Z'
+                  stepUp:
+                    active: true
+                    expiresAt: '2026-01-02T03:14:05Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/launcher:
+    get:
+      operationId: getLauncher
+      summary: List launcher tiles
+      description: |
+        Returns grouped tiles. The server omits tiles that the user's roles do
+        not permit, and omits groups that would be empty.
+      tags: [Launcher]
+      responses:
+        '200':
+          description: The tiles visible to the signed-in user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Launcher'
+              example:
+                groups:
+                  - id: applications
+                    title: Applications
+                    tiles:
+                      - id: photos-app
+                        name: Photos
+                        description: Photo library
+                        url: https://photos-app.example.home.arpa/
+                        status: running
+                        requiresStepUp: false
+                  - id: admin
+                    title: Admin
+                    tiles:
+                      - id: backups
+                        name: Backups
+                        description: Snapshots and restore tests
+                        url: /admin/backups
+                        status: unknown
+                        requiresStepUp: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/events:
+    get:
+      operationId: streamEvents
+      summary: Stream live status updates
+      description: |
+        Server-Sent Events stream. Each event carries an `id`, an `event` name,
+        and a JSON `data` payload; `ServerEvent` describes the three fields
+        together. The server also sends comment lines as heartbeats, which
+        clients ignore.
+
+        Events are filtered by the user's roles. The stream ends when the
+        session expires; reconnecting then returns 401.
+      tags: [Events]
+      parameters:
+        - name: Last-Event-ID
+          in: header
+          description: |
+            ID of the last event received. The server resumes after it when
+            possible, and otherwise starts with current events.
+          required: false
+          schema:
+            type: string
+            maxLength: 128
+      responses:
+        '200':
+          description: An open event stream.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: UTF-8 event stream that decodes to a sequence of `ServerEvent` values.
+                contentMediaType: text/event-stream
+                contentSchema:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/ServerEvent'
+              example: |+
+                id: 42
+                event: app.status
+                data: {"appId":"photos-app","status":"running","observedAt":"2026-01-02T03:04:05Z"}
+
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-nodekeep_session
+      description: Opaque session cookie (`Secure`, `HttpOnly`, `SameSite=Lax`) set after OIDC login.
+
+  headers:
+    NoStore:
+      description: Prevents caching of live state.
+      schema:
+        type: string
+        const: no-store
+
+  responses:
+    Unauthorized:
+      description: The session is missing or has expired.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: about:blank
+            title: Unauthorized
+            status: 401
+            detail: Sign in to continue.
+    InternalError:
+      description: The server failed to handle the request.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: about:blank
+            title: Internal Server Error
+            status: 500
+
+  schemas:
+    HealthStatus:
+      type: object
+      required: [status, version, commit]
+      properties:
+        status:
+          type: string
+          enum: [ok, unavailable]
+        version:
+          type: string
+          description: Semantic version, or `dev` for local builds.
+        commit:
+          type: string
+          description: Git commit of the build, or `unknown` for local builds.
+
+    Role:
+      type: string
+      description: |
+        `viewer` can open applications, `operator` can also run routine
+        operations, and `admin` can also change configuration.
+      enum: [viewer, operator, admin]
+
+    CurrentUser:
+      type: object
+      required: [id, displayName, roles, authentication]
+      properties:
+        id:
+          type: string
+          description: Stable subject identifier issued by the OIDC provider.
+        displayName:
+          type: string
+        email:
+          type: string
+          format: email
+          description: Present only if the OIDC provider releases it.
+        roles:
+          type: array
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/Role'
+        authentication:
+          $ref: '#/components/schemas/AuthenticationState'
+
+    AuthenticationState:
+      type: object
+      required: [passkey, authenticatedAt, stepUp]
+      properties:
+        passkey:
+          type: boolean
+          description: Whether the user signed in with a passkey.
+        authenticatedAt:
+          type: string
+          format: date-time
+        stepUp:
+          $ref: '#/components/schemas/StepUpState'
+
+    StepUpState:
+      description: |
+        Whether the user recently re-verified with a passkey. Sensitive
+        operations require an active step-up.
+      type: object
+      required: [active]
+      properties:
+        active:
+          type: boolean
+        expiresAt:
+          type: string
+          format: date-time
+          description: Present only while the step-up is active.
+
+    Launcher:
+      type: object
+      required: [groups]
+      properties:
+        groups:
+          type: array
+          items:
+            $ref: '#/components/schemas/LauncherGroup'
+
+    LauncherGroup:
+      type: object
+      required: [id, title, tiles]
+      properties:
+        id:
+          type: string
+          enum: [applications, admin]
+        title:
+          type: string
+        tiles:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/LauncherTile'
+
+    LauncherTile:
+      type: object
+      required: [id, name, url, status, requiresStepUp]
+      properties:
+        id:
+          type: string
+          pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+        name:
+          type: string
+        description:
+          type: string
+        url:
+          type: string
+          format: uri-reference
+          description: Absolute URL of an application, or a path within Nodekeep.
+        iconUrl:
+          type: string
+          format: uri-reference
+        status:
+          $ref: '#/components/schemas/AppStatus'
+        requiresStepUp:
+          type: boolean
+          description: Whether opening the tile requires an active step-up.
+
+    AppStatus:
+      type: string
+      enum: [running, degraded, stopped, unknown]
+
+    ServerEvent:
+      description: One decoded Server-Sent Event.
+      type: object
+      required: [id, event, data]
+      properties:
+        id:
+          type: string
+        event:
+          type: string
+          enum: [app.status]
+        data:
+          $ref: '#/components/schemas/AppStatusEvent'
+
+    AppStatusEvent:
+      type: object
+      required: [appId, status, observedAt]
+      properties:
+        appId:
+          type: string
+        status:
+          $ref: '#/components/schemas/AppStatus'
+        observedAt:
+          type: string
+          format: date-time
+
+    ProblemDetails:
+      description: Error format defined by RFC 9457.
+      type: object
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          format: uri-reference
+          default: about:blank
+        title:
+          type: string
+        status:
+          type: integer
+          minimum: 400
+          maximum: 599
+        detail:
+          type: string
+        instance:
+          type: string
+          format: uri-reference
+      additionalProperties: true

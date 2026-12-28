@@ -1,0 +1,59 @@
+name: Bug report
+description: Report something that does not work as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Do not report vulnerabilities here.** Use [private vulnerability reporting](https://github.com/mbrosenberg/nodekeep/security/advisories/new) instead.
+
+        Issues are public. Remove host names, IP addresses, tokens, and personal data from everything you paste.
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened?
+      description: Include what you expected to happen instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Run `nodekeep-server --listen 127.0.0.1:8080`
+        2. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - nodekeep-server
+        - nodekeep-agent
+        - nodekeepctl
+        - Web interface
+        - Documentation
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `nodekeepctl version`
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      placeholder: Debian 13, arm64, 2 GB RAM
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs
+      description: Redact them first. This field is rendered as plain text.
+      render: text

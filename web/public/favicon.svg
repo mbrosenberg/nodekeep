@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-labelledby="nkf-title">
+  <title id="nkf-title">Nodekeep</title>
+  <defs>
+    <linearGradient id="nkf-l" x1="24" y1="10" x2="60" y2="122" gradientUnits="userSpaceOnUse"><stop stop-color="#6ee7b7"/><stop offset=".35" stop-color="#34d399"/><stop offset="1" stop-color="#059669"/></linearGradient>
+    <linearGradient id="nkf-r" x1="66" y1="10" x2="100" y2="116" gradientUnits="userSpaceOnUse"><stop stop-color="#059669"/><stop offset="1" stop-color="#065f46"/></linearGradient>
+    <clipPath id="nkf-cl"><path d="M0 0H64V128H0Z"/></clipPath><clipPath id="nkf-cr"><path d="M64 0H128V128H64Z"/></clipPath>
+  </defs>
+  <g transform="translate(64 64) scale(1.07) translate(-64 -64)">
+    <path fill="url(#nkf-l)" clip-path="url(#nkf-cl)" d="M64.00 6.00L106.01 27.67Q106.88 28.12 106.88 28.98V65.41C106.88 90.89 86.06 110.73 64.00 122.00C41.94 110.73 21.12 90.89 21.12 65.41V28.98Q21.12 28.12 21.99 27.67Z"/>
+    <path fill="url(#nkf-r)" clip-path="url(#nkf-cr)" d="M64.00 6.00L106.01 27.67Q106.88 28.12 106.88 28.98V65.41C106.88 90.89 86.06 110.73 64.00 122.00C41.94 110.73 21.12 90.89 21.12 65.41V28.98Q21.12 28.12 21.99 27.67Z"/>
+    <path fill="#064e3b" d="M64.00 15.87L98.42 34.02Q98.75 34.19 98.75 34.51V65.95C98.75 87.09 81.94 102.05 64.00 112.03C46.06 102.05 29.25 87.09 29.25 65.95V34.51Q29.25 34.19 29.58 34.02Z"/>
+    <path fill="#047857" clip-path="url(#nkf-cl)" d="M64.00 20.96L93.65 36.99Q94.08 37.22 94.08 37.66V66.49C94.08 85.47 79.56 98.47 64.00 107.15C48.44 98.47 33.92 85.47 33.92 66.49V37.66Q33.92 37.22 34.35 36.99Z"/>
+  </g>
+  <g fill="#ffffff"><rect x="40" y="34" width="48" height="16" rx="3"/><rect x="40" y="55" width="48" height="16" rx="3"/><rect x="40" y="76" width="48" height="16" rx="3"/></g>
+  <path fill="#1e293b" d="M62 50h4v5h-4zM62 71h4v5h-4z"/>
+  <g fill="#064e3b"><circle cx="49" cy="42" r="3.6"/><circle cx="49" cy="63" r="3.6"/><circle cx="62" cy="63" r="3.6"/><circle cx="49" cy="84" r="3.6"/><circle cx="62" cy="84" r="3.6"/></g>
+</svg>
