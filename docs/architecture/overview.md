@@ -1,0 +1,145 @@
+# Architecture overview
+
+This document describes the target architecture of Nodekeep. Parts that do not exist yet are assigned to a milestone in the [roadmap](#roadmap-and-quality-gates).
+
+## Executive summary
+
+Nodekeep is a thin control plane for a single Linux server. Proven tools do the work: Docker runs applications, Git stores configuration, OpenBao stores secrets, restic makes backups, Trivy finds vulnerabilities, and Ansible configures the host. Nodekeep adds what they lack together: one interface, one sign-in, one set of permissions, and one history.
+
+Four principles guide the design:
+
+1. **Separate exposure from privilege.** The process that faces the network has no host privileges, and the process with privileges does not face the network.
+2. **Give each kind of data one home.** No value is authoritative in two places.
+3. **Stay replaceable.** Applications keep running if Nodekeep stops, and the configuration remains usable without it.
+4. **Fit on a small board.** A host with 2 GB of RAM must have room left for applications.
+
+Managing several hosts, scheduling across machines, and replacing an identity provider are not goals.
+
+## Trust boundary
+
+```mermaid
+flowchart TB
+    browser["Browser with passkey"]
+    idp["OIDC provider"]
+    proxy["Reverse proxy, TLS"]
+
+    subgraph zone1["Unprivileged zone"]
+        server["nodekeep-server<br/>non-root, read-only rootfs, no docker.sock"]
+        sqlite[("SQLite WAL<br/>observed state, history")]
+    end
+
+    subgraph zone2["Privileged zone"]
+        agent["nodekeep-agent<br/>systemd service"]
+        repo[("Git repository<br/>desired state")]
+        bao[("OpenBao<br/>secret values")]
+        engines["Docker, systemd, Trivy, restic, Ansible"]
+    end
+
+    ctl["nodekeepctl<br/>local administrator"]
+
+    browser -->|HTTPS| proxy --> server
+    browser -.->|sign-in| idp
+    server -.->|code exchange| idp
+    server --> sqlite
+    server ==>|"Unix socket, ConnectRPC"| agent
+    ctl -->|Unix socket| agent
+    agent --> repo & bao & engines
+```
+
+| Boundary | Protection |
+| --- | --- |
+| Browser to server | TLS at the reverse proxy, OIDC session in a `__Host-` cookie, role checks on every request, step-up for sensitive operations |
+| Server to agent | Unix socket with mode `0660`, peer credential check, typed RPCs with validated input |
+| Agent to engines | Fixed operations with arguments built by the agent; no shell and no pass-through of commands |
+
+The agent identifies the calling process, not the person behind it. If the server is compromised, the attacker can call every RPC available to the server. The RPC list is therefore kept short, and each addition needs an ADR. The agent writes its own audit trail to the systemd journal, which the server cannot alter.
+
+`nodekeepctl` does not depend on the server, the OIDC provider, or the network. It remains available when they fail.
+
+## Single-home data model
+
+| Kind of data | Home | Examples | If it is lost |
+| --- | --- | --- | --- |
+| Desired state | Git | Application definitions, launcher tiles, role mapping, backup policy | Restore from a Git remote or backup |
+| Secret values | OpenBao | Database passwords, API tokens, backup keys | Restore from an OpenBao snapshot |
+| Observed state and history | SQLite in WAL mode | Application status, scan results, sessions, run records | Current state is observed again; history is restored from backup |
+| Imperative operations | Runs | Apply configuration, back up, scan, update | Start a new run |
+
+Rules that follow from this:
+
+- Git refers to secrets by path and never contains their values.
+- SQLite never holds configuration. Editing a setting in the interface creates a commit.
+- Each change to the host is a **run**: an operation with an initiator, an input revision, a log, and a result. The agent performs it, and SQLite records it.
+- Drift is the difference between Git and observed state. Nodekeep reports it and does not silently correct it.
+
+## Memory budget
+
+The reference host is a single-board computer with 2 GB of RAM, of which about 1,900 MiB is usable after firmware and kernel reservations.
+
+| Consumer | Budget (MiB) |
+| --- | ---: |
+| Kernel, systemd, and base services | 260 |
+| Docker Engine and containerd | 170 |
+| OpenBao | 150 |
+| OIDC provider | 150 |
+| Reverse proxy | 45 |
+| `nodekeep-server` | 35 |
+| `nodekeep-agent` | 40 |
+| Headroom for one job at a time (Trivy, restic, or Ansible) | 300 |
+| Safety margin | 130 |
+| **Left for managed applications** | **620** |
+| **Total** | **1,900** |
+
+These are planning limits, not measurements. The two Nodekeep processes together must stay at about 75 MB. The agent runs heavy jobs one at a time, each under a systemd memory limit, so that a scan cannot push applications out of memory. Hosting the OIDC provider elsewhere frees its share.
+
+## Technology stack
+
+| Area | Choice | Reason |
+| --- | --- | --- |
+| Server, agent, CLI | Go | Static binaries, low memory use, simple cross-compilation |
+| Web interface | React 19, TypeScript, Vite 6, Tailwind CSS 4 | Static build output; no Node.js on the host |
+| Browser API | HTTP and JSON, OpenAPI 3.1 | Contract that can be linted and used to generate clients |
+| Live updates | Server-Sent Events | One-way updates over plain HTTP, with automatic reconnect |
+| Server-to-agent API | ConnectRPC and Protobuf over a Unix socket | Typed contract with compatibility checks |
+| Observed state | SQLite in WAL mode | No separate database process |
+| Desired state | Git | History, review, and portability |
+| Secrets | OpenBao | Audited access, open-source license |
+| Authentication | OIDC with passkeys | Phishing-resistant, no password storage in Nodekeep |
+| Applications | Docker Compose | Common format that works without Nodekeep |
+| Scans, backups, host setup | Trivy, restic, Ansible | Established tools, started only when needed |
+| Releases | GoReleaser | `linux/arm64` and `linux/amd64` archives, checksums, SBOMs |
+
+M0 uses only the Go standard library. Until M1 adds ConnectRPC and the generated code, the agent serves a plain `GET /healthz` on its socket.
+
+## Contracts
+
+- [`api/openapi.yaml`](../../api/openapi.yaml): browser to server
+- [`proto/nodekeep/v1/agent.proto`](../../proto/nodekeep/v1/agent.proto): server to agent
+
+Contracts change before, or together with, the code that implements them. Errors in the HTTP API follow RFC 9457.
+
+## Roadmap and quality gates
+
+| Milestone | Scope | Exit criteria |
+| --- | --- | --- |
+| **M0** | Architecture, contracts, CI/CD, scaffold | CI passes; contracts lint without warnings |
+| **M1** | OIDC sign-in, roles, launcher, live status, read-only agent RPCs | Tests cover role filtering; both processes fit the memory budget on a 2 GB ARM64 host |
+| **M2** | Config as Git: review, apply, drift detection, runs | An interrupted apply can be repeated safely; drift is reported in tests |
+| **M3** | OpenBao integration, step-up for sensitive operations | Tests show that no secret value reaches Git, SQLite, or logs |
+| **M4** | Security posture, backups, restore tests, updates | A backup is restored automatically on a clean host |
+| **M5** | Ansible host baseline, installer, upgrades, 1.0 hardening | Upgrade from the previous release is tested; external review of the trust boundary |
+
+Every pull request must pass these gates:
+
+- `go vet`, race-enabled tests, and a build of all programs
+- OpenAPI and Protobuf lint
+- Type check, lint, and production build of the web interface
+- `govulncheck`, and no fixable high or critical Trivy findings
+
+## Decision records
+
+- [0001: Go and React stack](adr/0001-go-and-react-stack.md)
+- [0002: Trust boundary over a Unix socket with ConnectRPC](adr/0002-trust-boundary-unix-socket-connectrpc.md)
+- [0003: Configuration as Git, observed state in SQLite](adr/0003-config-as-git-and-sqlite-wal.md)
+- [0004: OIDC sign-in with passkey step-up](adr/0004-oidc-and-passkey-step-up.md)
+- [0005: Public code, private configuration](adr/0005-public-oss-and-private-config-separation.md)

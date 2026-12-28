@@ -1,0 +1,4 @@
+# GET /healthz takes no input and needs no session, so it has no 4XX response.
+api/openapi.yaml:
+  operation-4xx-response:
+    - '#/paths/~1healthz/get/responses'

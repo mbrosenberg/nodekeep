@@ -1,0 +1,56 @@
+# Security policy
+
+## Reporting a vulnerability
+
+Report vulnerabilities through [GitHub private vulnerability reporting](https://github.com/mbrosenberg/nodekeep/security/advisories/new). Do not open a public issue, discussion, or pull request.
+
+Please include:
+
+- the affected component and version (`nodekeepctl version`)
+- steps to reproduce, or a proof of concept
+- the impact you expect, and what an attacker needs beforehand
+
+Replace real host names, addresses, and credentials with placeholders.
+
+This is a volunteer project. We aim to acknowledge a report within 7 days, and to agree on a disclosure date with you once we have confirmed it. We publish fixes with a GitHub Security Advisory and credit you unless you prefer otherwise.
+
+## Supported versions
+
+| Version | Supported |
+| --- | --- |
+| Latest release | Yes |
+| Older releases | No |
+| `main` | Fixes land here first; not meant for production |
+
+There is no stable release yet. This table will be revised for 1.0.
+
+## Security model
+
+Nodekeep separates the process that faces the network from the process that has privileges. The table describes the target design; the [roadmap](README.md#roadmap) shows what exists.
+
+| Component | Trust | Restrictions |
+| --- | --- | --- |
+| Browser | Untrusted | Every request is authenticated and authorized by the server |
+| `nodekeep-server` | Exposed, unprivileged | Non-root, read-only root filesystem, no `docker.sock`, no secret values at rest |
+| `nodekeep-agent` | Privileged | Unix socket only, fixed set of typed RPCs, no generic command execution |
+| `nodekeepctl` | Host administrator | Needs local access to the socket |
+
+Consequences worth knowing:
+
+- **A compromised server can call every RPC the agent offers it.** The agent cannot tell a legitimate request from a forged one by a compromised server. The set of RPCs is therefore the real privilege of the server, and each addition is reviewed as such.
+- **Root on the host is outside the model.** Anyone with root can control the agent and everything it manages.
+- **Access to the agent socket is equivalent to agent access.** The socket has mode `0660`; treat membership in its group as an administrative privilege.
+
+See [ADR 0002](docs/architecture/adr/0002-trust-boundary-unix-socket-connectrpc.md) for the reasoning.
+
+### In scope
+
+- Bypassing authentication, roles, or step-up
+- Crossing from the server to the host other than through the documented RPCs
+- Leaking secrets through logs, the API, Git, or the database
+- Compromising the build or release pipeline
+
+### Out of scope
+
+- Attacks that already require root on the host
+- Vulnerabilities in third-party engines such as Docker, unless Nodekeep's use of them causes the problem

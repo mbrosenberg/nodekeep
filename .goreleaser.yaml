@@ -1,0 +1,61 @@
+version: 2
+
+project_name: nodekeep
+
+before:
+  hooks:
+    - go vet ./...
+    - go test ./...
+
+builds:
+  - &build
+    id: nodekeep-server
+    main: ./cmd/nodekeep-server
+    binary: nodekeep-server
+    env:
+      - CGO_ENABLED=0
+    goos: [linux]
+    goarch: [arm64, amd64]
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+      - -X github.com/mbrosenberg/nodekeep/internal/version.Version={{ .Version }}
+      - -X github.com/mbrosenberg/nodekeep/internal/version.Commit={{ .ShortCommit }}
+      - -X github.com/mbrosenberg/nodekeep/internal/version.Date={{ .CommitDate }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+  - <<: *build
+    id: nodekeep-agent
+    main: ./cmd/nodekeep-agent
+    binary: nodekeep-agent
+  - <<: *build
+    id: nodekeepctl
+    main: ./cmd/nodekeepctl
+    binary: nodekeepctl
+
+archives:
+  - formats: [tar.gz]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - README.md
+      - SECURITY.md
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+sboms:
+  - artifacts: archive
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^chore"
+      - "^ci"
+      - "^docs"
+      - "^test"
+
+release:
+  prerelease: auto
