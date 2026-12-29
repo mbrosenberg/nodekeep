@@ -76,6 +76,27 @@ describe('App', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('did not succeed')
   })
 
+  it('reports the result of a step-up to the page that waits for it, without a session', async () => {
+    const channel = new BroadcastChannel('nodekeep:step-up')
+    const messages: unknown[] = []
+    channel.onmessage = (event: MessageEvent) => messages.push(event.data)
+    const close = vi.spyOn(window, 'close').mockImplementation(() => undefined)
+    const requests = serve(null)
+
+    window.history.replaceState(null, '', '/step-up')
+    const { unmount } = render(<App />)
+    expect(screen.getByRole('heading', { name: 'Identity confirmed' })).toBeTruthy()
+    unmount()
+    window.history.replaceState(null, '', '/step-up?step_up=failed')
+    render(<App />)
+    expect(screen.getByRole('heading', { name: 'Your identity was not confirmed' })).toBeTruthy()
+
+    await waitFor(() => expect(messages).toEqual([{ confirmed: true }, { confirmed: false }]))
+    expect(close).toHaveBeenCalledTimes(2)
+    expect(requests).toEqual([])
+    channel.close()
+  })
+
   it('signs out', async () => {
     const requests = serve('member')
     render(<App />)

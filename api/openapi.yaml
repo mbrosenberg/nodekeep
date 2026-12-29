@@ -16,9 +16,14 @@ info:
     Requests that change state are rejected with 403 if the browser reports that
     they come from another origin.
 
+    Some operations also require a **step-up**: the user must have confirmed
+    their identity at the OIDC provider within the last few minutes. Without one,
+    they return 403 with the code `step_up_required` and the address that starts
+    the check. The client then repeats the request.
+
     Fields of the administration endpoints are written in snake case. The older
     endpoints keep their camel case names.
-  version: 0.3.0
+  version: 0.4.0
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -110,6 +115,7 @@ paths:
                   stepUp:
                     active: true
                     expiresAt: '2026-01-02T03:14:05Z'
+                step_up_valid_until: '2026-01-02T03:14:05Z'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '500':
@@ -133,6 +139,54 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/auth/step-up:
+    get:
+      operationId: startStepUp
+      summary: Confirm the identity of the signed-in user again
+      description: |
+        Browsers open this address; it is not meant for `fetch`. It sends the user
+        to the OIDC provider with `prompt=login` and `max_age=0`, which returns
+        through `/auth/callback`. The step-up becomes active only if the ID token
+        belongs to the user of the current session and its `auth_time` is at most
+        two minutes old. The session itself stays the same.
+
+        At the end, the browser arrives at `return_to`. If the check failed, the
+        query parameter `step_up=failed` is added to it.
+
+        In demo mode there is no provider, and this address returns 404. Use
+        `/api/v1/demo/step-up` instead.
+      tags: [Identity]
+      parameters:
+        - name: return_to
+          in: query
+          description: |
+            Path within Nodekeep to return to. Anything else, such as the address of
+            another site, is replaced by `/`.
+          required: false
+          schema:
+            type: string
+            maxLength: 256
+            default: /
+      responses:
+        '303':
+          description: Redirect to the OIDC provider, or to `return_to` if the provider cannot be reached.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Location:
+              description: Where the browser continues.
+              schema:
+                type: string
+                format: uri-reference
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -806,6 +860,176 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/admin/secrets/status:
+    get:
+      operationId: getSecretsStatus
+      summary: Get the state of OpenBao
+      description: |
+        Describes the OpenBao server that stores the secrets of this host. Problems
+        of OpenBao are part of the response.
+      tags: [Administration]
+      responses:
+        '200':
+          description: The requested data.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecretsStatus'
+              example:
+                configured: true
+                reachable: true
+                initialized: true
+                sealed: false
+                version: 2.7.4
+                mount: secret
+                secret_count: 6
+                message: ''
+                observed_at: '2026-01-02T03:04:05Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/AgentUnavailable'
+
+  /api/v1/admin/secrets:
+    get:
+      operationId: listSecrets
+      summary: List secrets
+      description: |
+        Describes the secrets, sorted by path. The response contains the names of
+        their keys, and **never their values**: no endpoint returns a value, and the
+        agent does not need permission to read one.
+
+        Only `secret/platform/<service>/<topic>` and `secret/apps/<app>/<topic>` are
+        listed. If OpenBao cannot be used, the response is 409 with the reason.
+      tags: [Administration]
+      responses:
+        '200':
+          description: The requested data.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecretList'
+              example:
+                observed_at: '2026-01-02T03:04:05Z'
+                secrets:
+                  - path: secret/apps/budget/db
+                    scope: apps
+                    target: budget
+                    topic: db
+                    keys: [DATABASE_URL, DB_PASSWORD]
+                    version: 4
+                    updated_at: '2026-01-02T03:04:05Z'
+                    referenced_by: [budget]
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/AgentUnavailable'
+
+  /api/v1/admin/secrets/{scope}/{target}/{topic}:
+    parameters:
+      - $ref: '#/components/parameters/SecretScope'
+      - $ref: '#/components/parameters/SecretTarget'
+      - $ref: '#/components/parameters/SecretTopic'
+    put:
+      operationId: putSecret
+      summary: Store a secret
+      description: |
+        Creates a secret, or stores a new version of it. The new version consists of
+        exactly the given keys. Requires an active step-up.
+
+        Clients should send the version that the user has seen as
+        `expected_version`, or 0 for a new secret. If it is not the current one, the
+        request is rejected with 409. It is also rejected if OpenBao cannot be used.
+
+        The audit log records the user, the path, the version, and the names of the
+        keys. Values appear in no log and no response.
+      tags: [Administration]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PutSecretRequest'
+            example:
+              values:
+                DB_PASSWORD: example-value
+              expected_version: 3
+      responses:
+        '200':
+          description: The secret after the change, without its values.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Secret'
+              example:
+                path: secret/apps/budget/db
+                scope: apps
+                target: budget
+                topic: db
+                keys: [DATABASE_URL, DB_PASSWORD]
+                version: 4
+                updated_at: '2026-01-02T03:04:05Z'
+                referenced_by: [budget]
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/ForbiddenOrStepUp'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/AgentUnavailable'
+    delete:
+      operationId: deleteSecret
+      summary: Delete a secret
+      description: |
+        Deletes a secret with all its versions. This cannot be undone. Requires an
+        active step-up. Applications that already have the value are not affected
+        until they read it again.
+      tags: [Administration]
+      responses:
+        '204':
+          description: The secret no longer exists.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/ForbiddenOrStepUp'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/AgentUnavailable'
+
   /api/v1/admin/audit:
     get:
       operationId: listAuditEvents
@@ -897,6 +1121,48 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/demo/step-up:
+    post:
+      operationId: setDemoStepUp
+      summary: Simulate a step-up in the demo session
+      description: |
+        Exists only if the server was started in demo mode; otherwise it returns
+        404. Takes the place of `/api/v1/auth/step-up`, because the demo has no OIDC
+        provider: it activates the step-up without any check.
+      tags: [Demo]
+      responses:
+        '200':
+          description: The user with an active step-up.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrentUser'
+              example:
+                id: demo-admin
+                displayName: Alex
+                email: alex@example.com
+                groups: [nodekeep-admins]
+                roles: [admin]
+                authentication:
+                  method: demo
+                  passkey: false
+                  authenticatedAt: '2026-01-02T03:04:05Z'
+                  stepUp:
+                    active: true
+                    expiresAt: '2026-01-02T03:14:05Z'
+                step_up_valid_until: '2026-01-02T03:14:05Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
 components:
   securitySchemes:
     sessionCookie:
@@ -928,6 +1194,29 @@ components:
       name: name
       in: path
       description: Name of a stack in the configuration repository.
+      required: true
+      schema:
+        type: string
+        pattern: '^[a-z0-9][a-z0-9_-]{0,63}$'
+    SecretScope:
+      name: scope
+      in: path
+      description: Whether the secret belongs to a platform service or to an application.
+      required: true
+      schema:
+        $ref: '#/components/schemas/SecretScope'
+    SecretTarget:
+      name: target
+      in: path
+      description: Name of the service or application.
+      required: true
+      schema:
+        type: string
+        pattern: '^[a-z0-9][a-z0-9_-]{0,63}$'
+    SecretTopic:
+      name: topic
+      in: path
+      description: What the secret is for.
       required: true
       schema:
         type: string
@@ -992,6 +1281,35 @@ components:
             title: Forbidden
             status: 403
             detail: This requires the admin role.
+    ForbiddenOrStepUp:
+      description: |
+        The user lacks the required role, the request comes from another origin, or
+        there is no active step-up. Only the last case has the code
+        `step_up_required`.
+      content:
+        application/problem+json:
+          schema:
+            anyOf:
+              - $ref: '#/components/schemas/StepUpRequired'
+              - $ref: '#/components/schemas/ProblemDetails'
+          examples:
+            stepUpRequired:
+              summary: There is no active step-up.
+              value:
+                type: about:blank
+                title: Forbidden
+                status: 403
+                detail: Confirm your identity with your passkey to continue.
+                code: step_up_required
+                step_up_url: /api/v1/auth/step-up
+                window_seconds: 300
+            forbidden:
+              summary: The user lacks the required role.
+              value:
+                type: about:blank
+                title: Forbidden
+                status: 403
+                detail: This requires the admin role.
     NotFound:
       description: The resource does not exist.
       content:
@@ -1004,7 +1322,7 @@ components:
             status: 404
             detail: No such container.
     Conflict:
-      description: The state of the host or of the configuration repository does not permit the request.
+      description: The state of the host, of the configuration repository, or of OpenBao does not permit the request.
       content:
         application/problem+json:
           schema:
@@ -1095,6 +1413,12 @@ components:
             $ref: '#/components/schemas/Role'
         authentication:
           $ref: '#/components/schemas/AuthenticationState'
+        step_up_valid_until:
+          type: string
+          format: date-time
+          description: |
+            When the current step-up expires. Present only while it is active. Same as
+            `authentication.stepUp.expiresAt`.
 
     AuthenticationState:
       type: object
@@ -1688,6 +2012,115 @@ components:
         message:
           type: string
 
+    SecretsStatus:
+      description: State of the OpenBao server.
+      type: object
+      required: [configured, reachable, initialized, sealed, version, mount, secret_count, message, observed_at]
+      properties:
+        configured:
+          type: boolean
+          description: Whether the agent knows an OpenBao server. If not, the other fields have no meaning.
+        reachable:
+          type: boolean
+        initialized:
+          type: boolean
+        sealed:
+          type: boolean
+          description: Whether OpenBao has to be unsealed on the host before it can be used.
+        version:
+          type: string
+          description: Version of OpenBao, or an empty string if it is unknown.
+        mount:
+          type: string
+          description: Path of the KV version 2 secrets engine.
+        secret_count:
+          type: [integer, 'null']
+          minimum: 0
+          description: |
+            Null if the secrets cannot be counted, for example because OpenBao is
+            sealed. Includes paths for which another tool has stored metadata but no
+            version yet; the list of secrets leaves them out.
+        message:
+          type: string
+          description: Explains the state if it needs attention.
+        observed_at:
+          type: string
+          format: date-time
+
+    SecretScope:
+      type: string
+      enum: [platform, apps]
+
+    SecretList:
+      type: object
+      required: [secrets, observed_at]
+      properties:
+        secrets:
+          type: array
+          items:
+            $ref: '#/components/schemas/Secret'
+        observed_at:
+          type: string
+          format: date-time
+
+    Secret:
+      description: A secret without its values, which Nodekeep never returns.
+      type: object
+      required: [path, scope, target, topic, keys, version, updated_at, referenced_by]
+      properties:
+        path:
+          type: string
+          description: Complete path, `secret/<scope>/<target>/<topic>`.
+        scope:
+          $ref: '#/components/schemas/SecretScope'
+        target:
+          type: string
+        topic:
+          type: string
+        keys:
+          type: array
+          description: Names of the keys, sorted. Empty if the current version was deleted with another tool.
+          items:
+            type: string
+        version:
+          type: integer
+          minimum: 1
+          description: Number of the current version.
+        updated_at:
+          type: string
+          format: date-time
+          description: When the current version was stored.
+        referenced_by:
+          type: [array, 'null']
+          description: |
+            Stacks whose Compose file contains the path of the secret. Null if the
+            configuration repository cannot be read.
+          items:
+            type: string
+
+    PutSecretRequest:
+      type: object
+      required: [values]
+      properties:
+        values:
+          type: object
+          description: The complete content of the new version, up to 48 KiB in total.
+          minProperties: 1
+          maxProperties: 64
+          propertyNames:
+            pattern: '^[A-Z][A-Z0-9_]{0,127}$'
+          additionalProperties:
+            type: string
+            minLength: 1
+            maxLength: 16384
+            writeOnly: true
+        expected_version:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+          description: Version that the new one replaces, or 0 if the secret must not exist yet.
+      additionalProperties: false
+
     AuditEventList:
       type: object
       required: [events, verified]
@@ -1762,4 +2195,32 @@ components:
         instance:
           type: string
           format: uri-reference
+      additionalProperties: true
+
+    StepUpRequired:
+      description: Problem details of a request that needs a step-up first.
+      type: object
+      required: [type, title, status, code, step_up_url, window_seconds]
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        title:
+          type: string
+        status:
+          type: integer
+          const: 403
+        detail:
+          type: string
+        code:
+          type: string
+          const: step_up_required
+        step_up_url:
+          type: string
+          format: uri-reference
+          description: Address that starts the check. Accepts the query parameter `return_to`.
+        window_seconds:
+          type: integer
+          minimum: 1
+          description: How long a step-up stays active.
       additionalProperties: true

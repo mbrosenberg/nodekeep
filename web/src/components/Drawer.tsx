@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
+import { Dialog } from './Dialog'
 import { Icon } from './Icon'
 
 interface Props {
@@ -8,33 +9,20 @@ interface Props {
   status?: ReactNode
   /** Actions that stay visible at the bottom. */
   footer?: ReactNode
+  /** Set to false if a click next to the drawer would lose what the user has entered. */
+  closeOnBackdrop?: boolean
   onClose: () => void
   children: ReactNode
 }
 
 /** A panel at the side of the page, or a full page on small screens. */
-export function Drawer({ title, subtitle, status, footer, onClose, children }: Props) {
-  const dialog = useRef<HTMLDialogElement>(null)
-
-  // The browser keeps the focus inside, and returns it when the dialog closes.
-  // That works only while the element is in the document.
-  useLayoutEffect(() => {
-    const element = dialog.current
-    element?.showModal()
-    return () => element?.close()
-  }, [])
-
+export function Drawer({ title, subtitle, status, footer, closeOnBackdrop, onClose, children }: Props) {
   return (
-    <dialog
-      ref={dialog}
-      aria-label={title}
-      onCancel={(event) => {
-        event.preventDefault()
-        onClose()
-      }}
-      // Only clicks on the backdrop reach the dialog element itself.
-      onClick={(event) => event.target === event.currentTarget && onClose()}
-      className="fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-none w-full max-w-none bg-surface-2 text-ink backdrop:bg-canvas/60 lg:w-[540px] lg:border-l lg:border-line-strong"
+    <Dialog
+      title={title}
+      closeOnBackdrop={closeOnBackdrop}
+      onClose={onClose}
+      className="fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-none w-full max-w-none lg:w-[540px] lg:border-l lg:border-line-strong"
     >
       <div className="flex h-full flex-col">
         <header className="flex items-center gap-2.5 border-b border-line-strong px-4 py-2.5">
@@ -59,6 +47,6 @@ export function Drawer({ title, subtitle, status, footer, onClose, children }: P
           </footer>
         )}
       </div>
-    </dialog>
+    </Dialog>
   )
 }

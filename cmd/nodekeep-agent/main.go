@@ -21,6 +21,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/gitops"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
+	"github.com/mbrosenberg/nodekeep/internal/agent/openbao"
 	"github.com/mbrosenberg/nodekeep/internal/agentclient"
 	"github.com/mbrosenberg/nodekeep/internal/envflag"
 	"github.com/mbrosenberg/nodekeep/internal/lifecycle"
@@ -36,6 +37,7 @@ type config struct {
 	dockerSocket string
 	configRepo   string
 	configBranch string
+	openbao      openbao.Config
 	allowlist    agent.Allowlist
 	showVersion  bool
 }
@@ -47,11 +49,18 @@ func parseConfig(args []string) (config, error) {
 	flags.StringVar(&cfg.dockerSocket, "docker-socket", "/var/run/docker.sock", "Unix socket of the Docker Engine")
 	flags.StringVar(&cfg.configRepo, "config-repo", "", "absolute path of the local clone of the configuration repository; without it, stacks cannot be compared or applied")
 	flags.StringVar(&cfg.configBranch, "config-branch", "main", "branch of the configuration repository that defines the desired state")
+	flags.StringVar(&cfg.openbao.Address, "openbao-addr", "", "address of OpenBao: https://host:port, http://localhost:port, or unix:///path; without it, secrets cannot be managed")
+	flags.StringVar(&cfg.openbao.CAFile, "openbao-ca-file", "", "PEM file with the certificates to trust for OpenBao instead of those of the system")
+	flags.StringVar(&cfg.openbao.TokenFile, "openbao-token-file", "", "file with the OpenBao token; must belong to root and be accessible to nobody else")
+	flags.StringVar(&cfg.openbao.AppRoleFile, "openbao-approle-file", "", "JSON file with role_id and secret_id, instead of a token; same requirements")
 	flags.Func("allowed-uid", "numeric user IDs that may call the agent, separated by commas; the agent's own user is always allowed", idList(&cfg.allowlist.UIDs))
 	flags.Func("allowed-gid", "numeric primary group IDs that may call the agent, separated by commas", idList(&cfg.allowlist.GIDs))
 	flags.BoolVar(&cfg.showVersion, "version", false, "print version information and exit")
 	if err := envflag.Parse(flags, args, "NODEKEEP_AGENT_", map[string]string{"version": ""}); err != nil {
 		return config{}, err
+	}
+	if cfg.openbao.Address == "" && cfg.openbao != (openbao.Config{}) {
+		return config{}, errors.New("the other --openbao settings require --openbao-addr")
 	}
 	cfg.allowlist.UIDs = append(cfg.allowlist.UIDs, uint32(os.Getuid()))
 	return cfg, nil
@@ -127,6 +136,14 @@ func run(ctx context.Context, cfg config, logger *slog.Logger) error {
 	} else {
 		slog.Warn("no configuration repository is set up; use --config-repo to compare and apply stacks")
 	}
+	var store *openbao.Client
+	if cfg.openbao.Address != "" {
+		if store, err = openbao.New(cfg.openbao); err != nil {
+			return fmt.Errorf("OpenBao: %w", err)
+		}
+	} else {
+		slog.Warn("OpenBao is not set up; use --openbao-addr to manage secrets")
+	}
 	listener, err := listen(cfg.socket)
 	if err != nil {
 		return err
@@ -141,6 +158,7 @@ func run(ctx context.Context, cfg config, logger *slog.Logger) error {
 		Allowlist: cfg.allowlist,
 		Runs:      tracker,
 		GitOps:    config,
+		Secrets:   store,
 	})
 
 	slog.Info("nodekeep-agent started", "socket", listener.Addr().String(), "version", info.Version,

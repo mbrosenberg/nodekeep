@@ -48,9 +48,12 @@ func newFixture(t *testing.T, demoMode bool) *fixture {
 		Version: "1.2.3", Health: NewHealth(version.Info{}), Store: db,
 		Sessions:  session.NewManager(db, session.DefaultLifetime, false),
 		Roles:     rbac.Mapper{AdminGroup: rbac.DefaultAdminGroup},
-		Telemetry: source, Operations: manager, Events: events, Launcher: demo.Launcher(),
-		PublicOrigin: "https://node.home.example.dev", Demo: demoMode,
+		Telemetry: source, Operations: manager, Secrets: source, Events: events, Launcher: demo.Launcher(),
+		PublicOrigin: "https://node.home.example.dev", Demo: demoMode, StepUpWindow: DefaultStepUpWindow,
 		Login: text("login"), Callback: text("callback"), UI: text("app"),
+		StepUp: func(w http.ResponseWriter, r *http.Request, _ store.Session) {
+			http.Redirect(w, r, "/provider", http.StatusSeeOther)
+		},
 	}
 	handler, err := New(opts)
 	if err != nil {
@@ -132,6 +135,7 @@ func TestUnknownPaths(t *testing.T) {
 		{http.MethodGet, "/api/v2/me", 404, `"status":404`},
 		{http.MethodDelete, "/api/v1/me", 404, `"status":404`},
 		{http.MethodPost, "/api/v1/demo/role", 404, `"status":404`},
+		{http.MethodPost, "/api/v1/demo/step-up", 404, `"status":404`},
 		{http.MethodGet, "/auth/other", 404, `"status":404`},
 	} {
 		rec := f.do(tt.method, tt.path, "", nil)
@@ -203,7 +207,7 @@ func TestLauncherIsFilteredByRole(t *testing.T) {
 		t.Fatalf("admin groups = %+v", admin.Groups)
 	}
 	for _, tile := range admin.Groups[1].Tiles {
-		if planned := tile.ID != "apps" && tile.ID != "host" && tile.ID != "platform"; planned != (tile.PlannedMilestone != "") || tile.Status != "unknown" {
+		if planned := tile.ID == "automation"; planned != (tile.PlannedMilestone != "") || tile.Status != "unknown" {
 			t.Errorf("admin tile = %+v", tile)
 		}
 	}

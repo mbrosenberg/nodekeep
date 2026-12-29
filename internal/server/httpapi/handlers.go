@@ -18,7 +18,8 @@ import (
 )
 
 type stepUp struct {
-	Active bool `json:"active"`
+	Active    bool       `json:"active"`
+	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
 }
 
 type authentication struct {
@@ -35,26 +36,30 @@ type currentUser struct {
 	Groups         []string       `json:"groups,omitempty"`
 	Roles          []rbac.Role    `json:"roles"`
 	Authentication authentication `json:"authentication"`
+	// StepUpValidUntil repeats Authentication.StepUp.ExpiresAt.
+	StepUpValidUntil *time.Time `json:"step_up_valid_until,omitempty"`
 }
 
-func describe(identity store.Identity, role rbac.Role) currentUser {
+func (a *API) describe(u user) currentUser {
+	identity, expiry := u.Identity, stepUpExpiry(u.Session, a.StepUpWindow)
 	return currentUser{
 		ID:          identity.Subject,
 		DisplayName: identity.DisplayName,
 		Email:       identity.Email,
 		Groups:      identity.Groups,
-		Roles:       []rbac.Role{role},
+		Roles:       []rbac.Role{u.Role},
 		Authentication: authentication{
 			Method:          identity.Method,
 			Passkey:         identity.Passkey,
 			AuthenticatedAt: identity.AuthenticatedAt.UTC(),
-			// Step-up arrives with M3.
+			StepUp:          stepUp{Active: expiry != nil, ExpiresAt: expiry},
 		},
+		StepUpValidUntil: expiry,
 	}
 }
 
 func (a *API) getMe(w http.ResponseWriter, _ *http.Request, u user) error {
-	writeJSON(w, http.StatusOK, describe(u.Identity, u.Role))
+	writeJSON(w, http.StatusOK, a.describe(u))
 	return nil
 }
 
@@ -206,12 +211,12 @@ func (a *API) setDemoRole(w http.ResponseWriter, r *http.Request, u user) error 
 	}
 	// The session keeps its cookie. A new one could be overwritten by the
 	// response to a request that is still under way.
-	identity := demo.Identity(request.Role)
-	if err := a.Sessions.SetIdentity(r.Context(), u.Session, identity); err != nil {
+	switched, err := a.Sessions.SetIdentity(r.Context(), u.Session, demo.Identity(request.Role))
+	if err != nil {
 		return err
 	}
 	a.audit(r, u, store.AuditRecord{Action: "demo.role.switch", Target: string(request.Role), Outcome: store.OutcomeSuccess})
-	writeJSON(w, http.StatusOK, describe(identity, request.Role))
+	writeJSON(w, http.StatusOK, a.describe(user{Session: switched, Role: request.Role}))
 	return nil
 }
 

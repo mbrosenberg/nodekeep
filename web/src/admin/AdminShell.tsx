@@ -15,6 +15,7 @@ import { activity, areas, type Area } from './areas'
 import { HostPage } from './HostPage'
 import { MilestonePage } from './MilestonePage'
 import { PlatformPage } from './PlatformPage'
+import { SecurityPage } from './SecurityPage'
 
 function NavLink({ area, active }: { area: Area; active: boolean }) {
   return (
@@ -206,6 +207,8 @@ function Page({ area, query }: { area: Area; query: string }) {
       return <HostPage query={query} />
     case '/admin/activity':
       return <ActivityPage query={query} />
+    case '/admin/security':
+      return <SecurityPage query={query} />
     case '/admin/platform':
       return <PlatformPage />
     default:

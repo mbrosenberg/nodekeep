@@ -46,7 +46,17 @@ var actions = map[string]Action{
 	nodekeepv1connect.AgentServiceListRunsProcedure:            {"runs.list", Read},
 	nodekeepv1connect.AgentServiceGetRunProcedure:              {"runs.read", Read},
 	nodekeepv1connect.AgentServiceGetRunLogsProcedure:          {"runs.logs.read", Read},
+	nodekeepv1connect.AgentServiceGetSecretsStatusProcedure:    {"secrets.status.read", Read},
+	nodekeepv1connect.AgentServiceListSecretsProcedure:         {"secrets.list", Read},
+	nodekeepv1connect.AgentServicePutSecretProcedure:           {"secrets.write", Mutate},
+	nodekeepv1connect.AgentServiceDeleteSecretProcedure:        secretsDelete,
 }
+
+var secretsDelete = Action{"secrets.delete", Destructive}
+
+// permittedDestructive lists the destructive actions that are permitted all the
+// same. The server asks the user for a step-up before each of them.
+var permittedDestructive = map[Action]bool{secretsDelete: true}
 
 // Lookup returns the action for an RPC procedure, or Unknown.
 func Lookup(procedure string) Action {
@@ -58,16 +68,16 @@ func Lookup(procedure string) Action {
 
 // Evaluate decides whether a caller may perform action. peerAuthorized tells
 // whether the caller passed the peer credential check. Reads and mutations are
-// permitted, and destructive actions are not. The agent cannot tell for which
-// user the server calls, so checking the role is up to the server.
+// permitted, and destructive actions only if they are listed. The agent cannot
+// tell for which user the server calls, so checking the role is up to the server.
 func Evaluate(action Action, peerAuthorized bool) Decision {
 	switch {
 	case !peerAuthorized:
 		return Decision{Action: action, Reason: "peer is not on the allowlist"}
 	case action == Unknown:
 		return Decision{Action: action, Reason: "procedure has no policy entry"}
-	case action.Class != Read && action.Class != Mutate:
-		return Decision{Action: action, Reason: "destructive actions are not permitted"}
+	case action.Class != Read && action.Class != Mutate && !permittedDestructive[action]:
+		return Decision{Action: action, Reason: "this destructive action is not permitted"}
 	}
 	return Decision{Action: action, Allowed: true}
 }

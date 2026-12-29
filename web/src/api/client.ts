@@ -16,6 +16,9 @@ export type Launcher = Schemas['Launcher']
 export type LauncherTile = Schemas['LauncherTile']
 export type Run = Schemas['Run']
 export type RunLogLine = Schemas['RunLogLine']
+export type Secret = Schemas['Secret']
+export type SecretScope = Schemas['SecretScope']
+export type SecretsStatus = Schemas['SecretsStatus']
 export type ServiceDiff = Schemas['ServiceDiff']
 export type Stack = Schemas['Stack']
 
@@ -29,6 +32,8 @@ interface Resources {
   '/api/v1/admin/stacks': Schemas['StackList']
   '/api/v1/admin/runs': Schemas['RunList']
   '/api/v1/admin/audit': Schemas['AuditEventList']
+  '/api/v1/admin/secrets': Schemas['SecretList']
+  '/api/v1/admin/secrets/status': SecretsStatus
 }
 
 type WithQuery<Path extends string> = Path | `${Path}?${string}`
@@ -62,6 +67,19 @@ export class ApiError extends Error {
   }
 }
 
+/** The user has to confirm their identity before the request can be repeated. */
+export class StepUpRequiredError extends ApiError {
+  readonly url: string
+  readonly windowSeconds: number
+
+  constructor(message: string, url: string, windowSeconds: number) {
+    super(403, message)
+    this.name = 'StepUpRequiredError'
+    this.url = url
+    this.windowSeconds = windowSeconds
+  }
+}
+
 /** Text to show when a request failed. */
 export function errorMessage(cause: unknown): string {
   return cause instanceof ApiError ? cause.message : 'The response could not be read.'
@@ -81,8 +99,12 @@ async function request(path: string, init?: RequestInit): Promise<Response> {
   if (response.ok) return response
   if (response.status === 401) window.dispatchEvent(new Event(SESSION_ENDED))
 
-  const problem = (await response.json().catch(() => null)) as Partial<Schemas['ProblemDetails']> | null
-  throw new ApiError(response.status, problem?.detail ?? problem?.title ?? `Request failed (${response.status}).`)
+  const problem = (await response.json().catch(() => null)) as Partial<Schemas['ProblemDetails'] & Schemas['StepUpRequired']> | null
+  const message = problem?.detail ?? problem?.title ?? `Request failed (${response.status}).`
+  if (response.status === 403 && problem?.code === 'step_up_required' && problem.step_up_url) {
+    throw new StepUpRequiredError(message, problem.step_up_url, problem.window_seconds ?? 0)
+  }
+  throw new ApiError(response.status, message)
 }
 
 /**
@@ -98,12 +120,16 @@ export async function logout(): Promise<void> {
   await request('/api/v1/auth/logout', { method: 'POST' })
 }
 
-async function post<T>(path: string, body?: unknown): Promise<T> {
+async function send<T>(method: 'POST' | 'PUT', path: string, body?: unknown): Promise<T> {
   const response = await request(path, {
-    method: 'POST',
+    method,
     ...(body !== undefined && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
   })
   return (await response.json()) as T
+}
+
+function post<T>(path: string, body?: unknown): Promise<T> {
+  return send('POST', path, body)
 }
 
 export function setDemoRole(role: DemoRole): Promise<CurrentUser> {
@@ -123,6 +149,32 @@ export function applyStack(name: string, commitSha: string): Promise<Run> {
 /** Starts to restart a container. */
 export function restartContainer(id: string): Promise<Run> {
   return post(`/api/v1/admin/containers/${id}/restart`)
+}
+
+/** What names a secret. */
+export type SecretPath = Pick<Secret, 'scope' | 'target' | 'topic'>
+
+function secretAddress({ scope, target, topic }: SecretPath): string {
+  return `/api/v1/admin/secrets/${[scope, target, topic].map(encodeURIComponent).join('/')}`
+}
+
+/**
+ * Stores a new version of a secret, which consists of exactly these values.
+ * Fails if expectedVersion is not the current one; 0 means a new secret.
+ * Requires a step-up.
+ */
+export function putSecret(path: SecretPath, values: Record<string, string>, expectedVersion: number): Promise<Secret> {
+  return send('PUT', secretAddress(path), { values, expected_version: expectedVersion } satisfies Schemas['PutSecretRequest'])
+}
+
+/** Deletes a secret with all its versions. Requires a step-up. */
+export async function deleteSecret(path: SecretPath): Promise<void> {
+  await request(secretAddress(path), { method: 'DELETE' })
+}
+
+/** Activates a step-up in demo mode, which has no identity provider. */
+export function demoStepUp(): Promise<CurrentUser> {
+  return post('/api/v1/demo/step-up')
 }
 
 export function isAdmin(user: CurrentUser): boolean {

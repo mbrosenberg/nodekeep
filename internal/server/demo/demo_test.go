@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/runs"
+	"github.com/mbrosenberg/nodekeep/internal/secrets"
 	"github.com/mbrosenberg/nodekeep/internal/server/launcher"
 	"github.com/mbrosenberg/nodekeep/internal/server/rbac"
 	"github.com/mbrosenberg/nodekeep/internal/server/store"
@@ -181,4 +182,66 @@ func TestSyncAndRestart(t *testing.T) {
 			t.Errorf("restart of an unknown container = %v, want ErrNotFound", err)
 		}
 	})
+}
+
+func TestSecretsMatchStacks(t *testing.T) {
+	source := NewSource()
+	list, err := source.Secrets(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var paths []string
+	for _, secret := range list.Secrets {
+		paths = append(paths, secret.Path)
+		if err := (secrets.Path{Scope: secret.Scope, Target: secret.Target, Topic: secret.Topic}).Check(); err != nil {
+			t.Errorf("%s: %v", secret.Path, err)
+		}
+		// The containers of the stack must know the keys.
+		for _, stack := range secret.ReferencedBy {
+			for _, key := range secret.Keys {
+				if source.find(func(c *container) bool { return c.stack == stack && slices.Contains(c.env, key) }) == nil {
+					t.Errorf("no container of %s uses %s of %s", stack, key, secret.Path)
+				}
+			}
+		}
+	}
+	want := []string{
+		"secret/apps/budget/db", "secret/apps/docs/oidc", "secret/apps/photos/db", "secret/apps/recipes/oidc",
+		"secret/platform/pocket-id/encryption", "secret/platform/traefik/cloudflare",
+	}
+	if !slices.Equal(paths, want) {
+		t.Errorf("secrets = %q, want %q", paths, want)
+	}
+}
+
+func TestSecretChanges(t *testing.T) {
+	source, path := NewSource(), secrets.Path{Scope: "apps", Target: "notes", Topic: "smtp"}
+	count := func() int {
+		status, err := source.SecretsStatus(t.Context())
+		if err != nil || !status.Configured || !status.Reachable || !status.Initialized || status.Sealed || status.Version != "2.7.4" || status.Mount != "secret" {
+			t.Errorf("SecretsStatus() = %+v, %v", status, err)
+		}
+		return *status.SecretCount
+	}
+	if got := count(); got != 6 {
+		t.Errorf("%d secrets at the start, want 6", got)
+	}
+	values, zero := map[string]string{"SMTP_USER": "a", "SMTP_PASSWORD": "b"}, 0
+	created, err := source.PutSecret(t.Context(), path, values, &zero, "alex")
+	if err != nil || created.Version != 1 || !slices.Equal(created.Keys, []string{"SMTP_PASSWORD", "SMTP_USER"}) || created.ReferencedBy == nil || count() != 7 {
+		t.Errorf("PutSecret() = %+v, %v", created, err)
+	}
+	var conflict *telemetry.ConflictError
+	if _, err := source.PutSecret(t.Context(), path, values, &zero, "alex"); !errors.As(err, &conflict) {
+		t.Errorf("creating it again = %v, want a conflict", err)
+	}
+	if updated, err := source.PutSecret(t.Context(), path, values, nil, "alex"); err != nil || updated.Version != 2 {
+		t.Errorf("update = %+v, %v", updated, err)
+	}
+	if err := source.DeleteSecret(t.Context(), path, "alex"); err != nil || count() != 6 {
+		t.Errorf("DeleteSecret() = %v", err)
+	}
+	if err := source.DeleteSecret(t.Context(), path, "alex"); !errors.Is(err, telemetry.ErrNoSecret) {
+		t.Errorf("deleting it again = %v, want ErrNoSecret", err)
+	}
 }

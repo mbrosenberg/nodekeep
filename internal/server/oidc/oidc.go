@@ -42,6 +42,12 @@ const (
 
 	// failedPath shows the sign-in page with an error message.
 	failedPath = "/?login=failed"
+
+	// maxAuthAge is how long ago the user may have signed in at the provider for a
+	// step-up to count.
+	maxAuthAge = 2 * time.Minute
+	// clockSkew is how far the clock of the provider may be ahead.
+	clockSkew = time.Minute
 )
 
 // Config describes the client registration at the provider.
@@ -152,6 +158,9 @@ type attempt struct {
 	Verifier string    `json:"verifier"`
 	ReturnTo string    `json:"returnTo"`
 	Expires  time.Time `json:"expires"`
+	// Session is the ID of the session that a step-up is for. It is empty for a
+	// login.
+	Session string `json:"session,omitempty"`
 }
 
 func (h *Handler) seal(a attempt) (string, error) {
@@ -187,25 +196,33 @@ func (h *Handler) open(r *http.Request) (attempt, error) {
 
 // Login sends the browser to the provider.
 func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
+	h.start(w, r, attempt{ReturnTo: localPath(r.URL.Query().Get("returnTo"))})
+}
+
+// StepUp sends the user of a session to the provider to sign in again, even if
+// the provider still remembers them.
+func (h *Handler) StepUp(w http.ResponseWriter, r *http.Request, current store.Session) {
+	h.start(w, r, attempt{ReturnTo: localPath(r.URL.Query().Get("return_to")), Session: current.ID},
+		oauth2.SetAuthURLParam("max_age", "0"), oauth2.SetAuthURLParam("prompt", "login"))
+}
+
+// start completes an attempt and redirects to the provider.
+func (h *Handler) start(w http.ResponseWriter, r *http.Request, a attempt, options ...oauth2.AuthCodeOption) {
 	provider, err := h.discover(r.Context())
 	if err != nil {
-		h.fail(w, r, err)
+		h.fail(w, r, a, err)
 		return
 	}
-	a := attempt{
-		State:    rand.Text(),
-		Nonce:    rand.Text(),
-		Verifier: oauth2.GenerateVerifier(),
-		ReturnTo: localPath(r.URL.Query().Get("returnTo")),
-		Expires:  h.now().Add(loginTimeout),
-	}
+	a.State, a.Nonce, a.Verifier = rand.Text(), rand.Text(), oauth2.GenerateVerifier()
+	a.Expires = h.now().Add(loginTimeout)
 	sealed, err := h.seal(a)
 	if err != nil {
-		h.fail(w, r, err)
+		h.fail(w, r, a, err)
 		return
 	}
 	http.SetCookie(w, h.sessions.Cookie(loginCookie, sealed, loginTimeout))
-	http.Redirect(w, r, h.oauth(provider).AuthCodeURL(a.State, oidc.Nonce(a.Nonce), oauth2.S256ChallengeOption(a.Verifier)), http.StatusSeeOther)
+	options = append(options, oidc.Nonce(a.Nonce), oauth2.S256ChallengeOption(a.Verifier))
+	http.Redirect(w, r, h.oauth(provider).AuthCodeURL(a.State, options...), http.StatusSeeOther)
 }
 
 // localPath returns target if it is a path within Nodekeep of reasonable length,
@@ -220,33 +237,46 @@ func localPath(target string) string {
 	return target
 }
 
-// Callback receives the browser from the provider and starts a session.
+// Callback receives the browser from the provider. It starts a session, or
+// completes the step-up of the current one.
 func (h *Handler) Callback(w http.ResponseWriter, r *http.Request) {
 	a, err := h.open(r)
 	if err != nil {
-		h.fail(w, r, err)
+		h.fail(w, r, attempt{}, err)
 		return
 	}
 	query := r.URL.Query()
 	if subtle.ConstantTimeCompare([]byte(query.Get("state")), []byte(a.State)) != 1 {
 		// Keep the cookie. It may belong to a newer attempt in another tab.
-		h.fail(w, r, errors.New("state does not match the login attempt"))
+		h.fail(w, r, a, errors.New("state does not match the login attempt"))
 		return
 	}
 	// An attempt can be used once.
 	http.SetCookie(w, h.sessions.Cookie(loginCookie, "", 0))
 	if code := query.Get("error"); code != "" {
-		h.fail(w, r, fmt.Errorf("provider answered %q: %q", code, query.Get("error_description")))
+		h.fail(w, r, a, fmt.Errorf("provider answered %q: %q", code, query.Get("error_description")))
 		return
 	}
-	identity, err := h.identify(r.Context(), query.Get("code"), a)
+	if a.Session != "" {
+		err = h.completeStepUp(r, query.Get("code"), a)
+	} else {
+		err = h.completeLogin(w, r, query.Get("code"), a)
+	}
 	if err != nil {
-		h.fail(w, r, err)
+		h.fail(w, r, a, err)
 		return
+	}
+	http.Redirect(w, r, a.ReturnTo, http.StatusSeeOther)
+}
+
+// completeLogin starts a session for the user who signed in at the provider.
+func (h *Handler) completeLogin(w http.ResponseWriter, r *http.Request, code string, a attempt) error {
+	identity, err := h.identify(r.Context(), code, a)
+	if err != nil {
+		return err
 	}
 	if _, err := h.sessions.Start(w, r, identity); err != nil {
-		h.fail(w, r, err)
-		return
+		return err
 	}
 	detail := ""
 	if identity.Passkey {
@@ -257,60 +287,147 @@ func (h *Handler) Callback(w http.ResponseWriter, r *http.Request) {
 	}); err != nil {
 		slog.Error("cannot record audit event", "action", "session.login", "error", err)
 	}
-	http.Redirect(w, r, a.ReturnTo, http.StatusSeeOther)
+	return nil
 }
 
-// fail logs the cause and shows the sign-in page. Failures are not written to
-// the audit log, because anyone can cause them.
-func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
-	slog.Warn("login failed", "error", err)
-	http.Redirect(w, r, failedPath, http.StatusSeeOther)
+// fail logs the cause and shows the sign-in page, or the page that asked for a
+// step-up. It does not write to the audit log, because anyone can cause failures.
+// completeStepUp records those in which the provider confirmed the wrong thing.
+func (h *Handler) fail(w http.ResponseWriter, r *http.Request, a attempt, err error) {
+	if a.Session == "" {
+		slog.Warn("login failed", "error", err)
+		http.Redirect(w, r, failedPath, http.StatusSeeOther)
+		return
+	}
+	slog.Warn("step-up failed", "error", err)
+	target, err := url.Parse(a.ReturnTo)
+	if err != nil { // cannot happen after localPath
+		target = &url.URL{Path: "/"}
+	}
+	query := target.Query()
+	query.Set("step_up", "failed")
+	target.RawQuery = query.Encode()
+	http.Redirect(w, r, target.String(), http.StatusSeeOther)
 }
 
-// identify exchanges the authorization code and validates the ID token.
-func (h *Handler) identify(ctx context.Context, code string, a attempt) (store.Identity, error) {
+// completeStepUp checks that the user of the current session has just signed in
+// at the provider, and records it. The session does not change otherwise.
+func (h *Handler) completeStepUp(r *http.Request, code string, a attempt) error {
+	current, err := h.sessions.FromRequest(r)
+	if err != nil {
+		return err
+	}
+	if current.ID != a.Session {
+		return errors.New("the browser has another session now")
+	}
+	answer, err := h.exchange(r.Context(), code, a)
+	if err != nil {
+		return err
+	}
+	reject := func(reason string) error {
+		record := store.AuditRecord{Actor: current.Actor(), Action: "session.step_up", Target: "nodekeep", Outcome: store.OutcomeDenied, Detail: reason}
+		return errors.Join(errors.New(reason), h.store.AppendAudit(r.Context(), record))
+	}
+	if subtle.ConstantTimeCompare([]byte(answer.idToken.Subject), []byte(current.Subject)) != 1 {
+		return reject("the provider confirmed another user")
+	}
+	at, ok := answer.authTime()
+	if !ok {
+		return reject("the provider did not report when the user signed in")
+	}
+	if age := h.now().Sub(at); age > maxAuthAge || age < -clockSkew {
+		return reject("the provider did not ask the user to sign in again")
+	}
+	detail := "confirmed at the provider, which did not report a passkey"
+	if answer.passkey() {
+		detail = "confirmed with a passkey"
+	}
+	_, err = h.sessions.StepUp(r.Context(), current, detail)
+	return err
+}
+
+// answer is what the provider returned for an authorization code.
+type answer struct {
+	provider *oidc.Provider
+	token    *oauth2.Token
+	idToken  *oidc.IDToken
+	claims   map[string]json.RawMessage
+}
+
+// text returns a claim that is a string. Other types count as absent.
+func (a answer) text(name string) string {
+	var value string
+	_ = json.Unmarshal(a.claims[name], &value)
+	return value
+}
+
+// authTime returns when the user signed in at the provider, if it is known.
+func (a answer) authTime() (time.Time, bool) {
+	var seconds int64
+	if json.Unmarshal(a.claims["auth_time"], &seconds) != nil || seconds <= 0 {
+		return time.Time{}, false
+	}
+	return time.Unix(seconds, 0), true
+}
+
+// passkey reports whether the provider says that the user signed in with one.
+func (a answer) passkey() bool {
+	methods, _ := stringList(a.claims["amr"]) // nil if it is malformed
+	return usedPasskey(methods, a.text("acr"))
+}
+
+// exchange redeems the authorization code and validates the ID token.
+func (h *Handler) exchange(ctx context.Context, code string, a attempt) (answer, error) {
 	provider, err := h.discover(ctx)
 	if err != nil {
-		return store.Identity{}, err
+		return answer{}, err
 	}
 	ctx = oidc.ClientContext(ctx, h.client)
 	token, err := h.oauth(provider).Exchange(ctx, code, oauth2.VerifierOption(a.Verifier))
 	if err != nil {
-		return store.Identity{}, fmt.Errorf("exchange authorization code: %w", err)
+		return answer{}, fmt.Errorf("exchange authorization code: %w", err)
 	}
 	raw, ok := token.Extra("id_token").(string)
 	if !ok {
-		return store.Identity{}, errors.New("provider returned no ID token")
+		return answer{}, errors.New("provider returned no ID token")
 	}
 	idToken, err := provider.Verifier(&oidc.Config{ClientID: h.cfg.ClientID}).Verify(ctx, raw)
 	if err != nil {
-		return store.Identity{}, fmt.Errorf("verify ID token: %w", err)
+		return answer{}, fmt.Errorf("verify ID token: %w", err)
 	}
 	if subtle.ConstantTimeCompare([]byte(idToken.Nonce), []byte(a.Nonce)) != 1 {
-		return store.Identity{}, errors.New("nonce does not match the login attempt")
+		return answer{}, errors.New("nonce does not match the login attempt")
 	}
-
 	claims := map[string]json.RawMessage{}
 	if err := idToken.Claims(&claims); err != nil {
-		return store.Identity{}, fmt.Errorf("read ID token: %w", err)
+		return answer{}, fmt.Errorf("read ID token: %w", err)
 	}
-	if err := h.addUserInfo(ctx, provider, token, idToken.Subject, claims); err != nil {
+	return answer{provider: provider, token: token, idToken: idToken, claims: claims}, nil
+}
+
+// identify returns the user who signed in.
+func (h *Handler) identify(ctx context.Context, code string, a attempt) (store.Identity, error) {
+	answer, err := h.exchange(ctx, code, a)
+	if err != nil {
 		return store.Identity{}, err
 	}
-	return h.identity(idToken, claims)
+	if err := h.addUserInfo(oidc.ClientContext(ctx, h.client), answer); err != nil {
+		return store.Identity{}, err
+	}
+	return h.identity(answer)
 }
 
 // addUserInfo adds claims that are missing from the ID token. Some providers
 // report profile and groups only through the user info endpoint.
-func (h *Handler) addUserInfo(ctx context.Context, provider *oidc.Provider, token *oauth2.Token, subject string, claims map[string]json.RawMessage) error {
-	if _, ok := claims[h.cfg.GroupsClaim]; ok || provider.UserInfoEndpoint() == "" {
+func (h *Handler) addUserInfo(ctx context.Context, answer answer) error {
+	if _, ok := answer.claims[h.cfg.GroupsClaim]; ok || answer.provider.UserInfoEndpoint() == "" {
 		return nil
 	}
-	info, err := provider.UserInfo(ctx, oauth2.StaticTokenSource(token))
+	info, err := answer.provider.UserInfo(ctx, oauth2.StaticTokenSource(answer.token))
 	if err != nil {
 		return fmt.Errorf("read user info: %w", err)
 	}
-	if info.Subject != subject {
+	if info.Subject != answer.idToken.Subject {
 		return errors.New("user info describes another user")
 	}
 	extra := map[string]json.RawMessage{}
@@ -318,40 +435,30 @@ func (h *Handler) addUserInfo(ctx context.Context, provider *oidc.Provider, toke
 		return fmt.Errorf("read user info: %w", err)
 	}
 	for _, name := range []string{"name", "preferred_username", "email", h.cfg.GroupsClaim} {
-		if _, ok := claims[name]; !ok && extra[name] != nil {
-			claims[name] = extra[name]
+		if _, ok := answer.claims[name]; !ok && extra[name] != nil {
+			answer.claims[name] = extra[name]
 		}
 	}
 	return nil
 }
 
-func (h *Handler) identity(idToken *oidc.IDToken, claims map[string]json.RawMessage) (store.Identity, error) {
-	text := func(name string) string {
-		var value string
-		_ = json.Unmarshal(claims[name], &value) // other types count as absent
-		return value
-	}
-	groups, err := stringList(claims[h.cfg.GroupsClaim])
+func (h *Handler) identity(answer answer) (store.Identity, error) {
+	groups, err := stringList(answer.claims[h.cfg.GroupsClaim])
 	if err != nil {
 		return store.Identity{}, fmt.Errorf("claim %q: %w", h.cfg.GroupsClaim, err)
 	}
-	methods, err := stringList(claims["amr"])
-	if err != nil {
-		methods = nil
-	}
 	identity := store.Identity{
-		Subject:         idToken.Subject,
-		Email:           text("email"),
+		Subject:         answer.idToken.Subject,
+		Email:           answer.text("email"),
 		Groups:          groups,
 		Method:          "oidc",
-		Passkey:         usedPasskey(methods, text("acr")),
-		AuthenticatedAt: idToken.IssuedAt,
+		Passkey:         answer.passkey(),
+		AuthenticatedAt: answer.idToken.IssuedAt,
 	}
-	var authTime int64
-	if json.Unmarshal(claims["auth_time"], &authTime) == nil && authTime > 0 {
-		identity.AuthenticatedAt = time.Unix(authTime, 0)
+	if at, ok := answer.authTime(); ok {
+		identity.AuthenticatedAt = at
 	}
-	identity.DisplayName = cmp.Or(text("name"), text("preferred_username"), identity.Email, identity.Subject)
+	identity.DisplayName = cmp.Or(answer.text("name"), answer.text("preferred_username"), identity.Email, identity.Subject)
 	return identity, nil
 }
 

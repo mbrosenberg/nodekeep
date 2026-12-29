@@ -167,3 +167,42 @@ func TestEndIgnoresCancellation(t *testing.T) {
 		t.Errorf("the session survived sign-out: %v", err)
 	}
 }
+
+func TestStepUp(t *testing.T) {
+	f := newFixture(t, false)
+	cookie := f.signIn(t, nil)
+	before, err := f.FromRequest(request(cookie))
+	if err != nil || !before.StepUpAt.IsZero() {
+		t.Fatalf("new session = %+v, %v; want no step-up", before, err)
+	}
+	f.clock = f.clock.Add(time.Minute)
+	// The user may close the window at any time.
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := f.StepUp(canceled, before, "confirmed with a passkey"); err != nil {
+		t.Fatal(err)
+	}
+	after, err := f.FromRequest(request(cookie))
+	if err != nil || !after.StepUpAt.Equal(f.clock) || after.ID != before.ID || after.Subject != before.Subject || !after.ExpiresAt.Equal(before.ExpiresAt) {
+		t.Errorf("session after the step-up = %+v, %v", after, err)
+	}
+	events, err := f.store.AuditEvents(t.Context(), 1)
+	if err != nil || len(events) != 1 || events[0].Action != "session.step_up" || events[0].Outcome != store.OutcomeSuccess || events[0].Detail != "confirmed with a passkey" {
+		t.Errorf("audit events = %+v, %v", events, err)
+	}
+
+	// Another sign-in starts without a step-up.
+	if next, err := f.FromRequest(request(f.signIn(t, cookie))); err != nil || !next.StepUpAt.IsZero() {
+		t.Errorf("next session = %+v, %v; want no step-up", next, err)
+	}
+	if _, err := f.StepUp(t.Context(), before, ""); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("step-up of an ended session = %v, want ErrNotFound", err)
+	}
+	// What cannot be recorded does not happen.
+	if err := f.store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.StepUp(t.Context(), after, ""); err == nil {
+		t.Error("StepUp() succeeded without an audit log")
+	}
+}

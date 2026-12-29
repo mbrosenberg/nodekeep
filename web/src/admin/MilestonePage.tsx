@@ -11,14 +11,6 @@ interface Plan {
 
 // Matches the roadmap in docs/architecture/overview.md.
 const plans: Record<string, Plan> = {
-  '/admin/security': {
-    summary: 'Secrets, sensitive operations, and the patch state of this server.',
-    items: [
-      { title: 'Secrets', detail: 'Values stay in OpenBao. Nodekeep shows where they are used.', milestone: 'M3' },
-      { title: 'Step-up', detail: 'Sensitive operations ask for a passkey again.', milestone: 'M3' },
-      { title: 'Vulnerabilities', detail: 'Trivy checks images and the host.', milestone: 'M4' },
-    ],
-  },
   '/admin/automation': {
     summary: 'Recurring work that keeps this server healthy.',
     items: [

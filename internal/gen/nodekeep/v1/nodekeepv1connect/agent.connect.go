@@ -73,6 +73,17 @@ const (
 	AgentServiceGetRunProcedure = "/nodekeep.v1.AgentService/GetRun"
 	// AgentServiceGetRunLogsProcedure is the fully-qualified name of the AgentService's GetRunLogs RPC.
 	AgentServiceGetRunLogsProcedure = "/nodekeep.v1.AgentService/GetRunLogs"
+	// AgentServiceGetSecretsStatusProcedure is the fully-qualified name of the AgentService's
+	// GetSecretsStatus RPC.
+	AgentServiceGetSecretsStatusProcedure = "/nodekeep.v1.AgentService/GetSecretsStatus"
+	// AgentServiceListSecretsProcedure is the fully-qualified name of the AgentService's ListSecrets
+	// RPC.
+	AgentServiceListSecretsProcedure = "/nodekeep.v1.AgentService/ListSecrets"
+	// AgentServicePutSecretProcedure is the fully-qualified name of the AgentService's PutSecret RPC.
+	AgentServicePutSecretProcedure = "/nodekeep.v1.AgentService/PutSecret"
+	// AgentServiceDeleteSecretProcedure is the fully-qualified name of the AgentService's DeleteSecret
+	// RPC.
+	AgentServiceDeleteSecretProcedure = "/nodekeep.v1.AgentService/DeleteSecret"
 )
 
 // AgentServiceClient is a client for the nodekeep.v1.AgentService service.
@@ -118,6 +129,18 @@ type AgentServiceClient interface {
 	GetRun(context.Context, *connect.Request[v1.GetRunRequest]) (*connect.Response[v1.GetRunResponse], error)
 	// GetRunLogs returns log lines of one run, oldest first.
 	GetRunLogs(context.Context, *connect.Request[v1.GetRunLogsRequest]) (*connect.Response[v1.GetRunLogsResponse], error)
+	// GetSecretsStatus describes the secret store, which is an OpenBao server.
+	// Problems of the store are part of the response.
+	GetSecretsStatus(context.Context, *connect.Request[v1.GetSecretsStatusRequest]) (*connect.Response[v1.GetSecretsStatusResponse], error)
+	// ListSecrets describes the secrets in the store. It returns the names of
+	// their keys, and never their values. There is no RPC that returns a value.
+	ListSecrets(context.Context, *connect.Request[v1.ListSecretsRequest]) (*connect.Response[v1.ListSecretsResponse], error)
+	// PutSecret stores a new version of a secret. The version consists of exactly
+	// the given keys, so keys that are missing from the request are missing from
+	// the new version as well.
+	PutSecret(context.Context, *connect.Request[v1.PutSecretRequest]) (*connect.Response[v1.PutSecretResponse], error)
+	// DeleteSecret removes a secret with all its versions. This cannot be undone.
+	DeleteSecret(context.Context, *connect.Request[v1.DeleteSecretRequest]) (*connect.Response[v1.DeleteSecretResponse], error)
 }
 
 // NewAgentServiceClient constructs a client for the nodekeep.v1.AgentService service. By default,
@@ -233,6 +256,32 @@ func NewAgentServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
+		getSecretsStatus: connect.NewClient[v1.GetSecretsStatusRequest, v1.GetSecretsStatusResponse](
+			httpClient,
+			baseURL+AgentServiceGetSecretsStatusProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("GetSecretsStatus")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		listSecrets: connect.NewClient[v1.ListSecretsRequest, v1.ListSecretsResponse](
+			httpClient,
+			baseURL+AgentServiceListSecretsProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("ListSecrets")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		putSecret: connect.NewClient[v1.PutSecretRequest, v1.PutSecretResponse](
+			httpClient,
+			baseURL+AgentServicePutSecretProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("PutSecret")),
+			connect.WithClientOptions(opts...),
+		),
+		deleteSecret: connect.NewClient[v1.DeleteSecretRequest, v1.DeleteSecretResponse](
+			httpClient,
+			baseURL+AgentServiceDeleteSecretProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("DeleteSecret")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -253,6 +302,10 @@ type agentServiceClient struct {
 	listRuns            *connect.Client[v1.ListRunsRequest, v1.ListRunsResponse]
 	getRun              *connect.Client[v1.GetRunRequest, v1.GetRunResponse]
 	getRunLogs          *connect.Client[v1.GetRunLogsRequest, v1.GetRunLogsResponse]
+	getSecretsStatus    *connect.Client[v1.GetSecretsStatusRequest, v1.GetSecretsStatusResponse]
+	listSecrets         *connect.Client[v1.ListSecretsRequest, v1.ListSecretsResponse]
+	putSecret           *connect.Client[v1.PutSecretRequest, v1.PutSecretResponse]
+	deleteSecret        *connect.Client[v1.DeleteSecretRequest, v1.DeleteSecretResponse]
 }
 
 // GetHealth calls nodekeep.v1.AgentService.GetHealth.
@@ -330,6 +383,26 @@ func (c *agentServiceClient) GetRunLogs(ctx context.Context, req *connect.Reques
 	return c.getRunLogs.CallUnary(ctx, req)
 }
 
+// GetSecretsStatus calls nodekeep.v1.AgentService.GetSecretsStatus.
+func (c *agentServiceClient) GetSecretsStatus(ctx context.Context, req *connect.Request[v1.GetSecretsStatusRequest]) (*connect.Response[v1.GetSecretsStatusResponse], error) {
+	return c.getSecretsStatus.CallUnary(ctx, req)
+}
+
+// ListSecrets calls nodekeep.v1.AgentService.ListSecrets.
+func (c *agentServiceClient) ListSecrets(ctx context.Context, req *connect.Request[v1.ListSecretsRequest]) (*connect.Response[v1.ListSecretsResponse], error) {
+	return c.listSecrets.CallUnary(ctx, req)
+}
+
+// PutSecret calls nodekeep.v1.AgentService.PutSecret.
+func (c *agentServiceClient) PutSecret(ctx context.Context, req *connect.Request[v1.PutSecretRequest]) (*connect.Response[v1.PutSecretResponse], error) {
+	return c.putSecret.CallUnary(ctx, req)
+}
+
+// DeleteSecret calls nodekeep.v1.AgentService.DeleteSecret.
+func (c *agentServiceClient) DeleteSecret(ctx context.Context, req *connect.Request[v1.DeleteSecretRequest]) (*connect.Response[v1.DeleteSecretResponse], error) {
+	return c.deleteSecret.CallUnary(ctx, req)
+}
+
 // AgentServiceHandler is an implementation of the nodekeep.v1.AgentService service.
 type AgentServiceHandler interface {
 	// GetHealth reports whether the agent is able to serve requests.
@@ -373,6 +446,18 @@ type AgentServiceHandler interface {
 	GetRun(context.Context, *connect.Request[v1.GetRunRequest]) (*connect.Response[v1.GetRunResponse], error)
 	// GetRunLogs returns log lines of one run, oldest first.
 	GetRunLogs(context.Context, *connect.Request[v1.GetRunLogsRequest]) (*connect.Response[v1.GetRunLogsResponse], error)
+	// GetSecretsStatus describes the secret store, which is an OpenBao server.
+	// Problems of the store are part of the response.
+	GetSecretsStatus(context.Context, *connect.Request[v1.GetSecretsStatusRequest]) (*connect.Response[v1.GetSecretsStatusResponse], error)
+	// ListSecrets describes the secrets in the store. It returns the names of
+	// their keys, and never their values. There is no RPC that returns a value.
+	ListSecrets(context.Context, *connect.Request[v1.ListSecretsRequest]) (*connect.Response[v1.ListSecretsResponse], error)
+	// PutSecret stores a new version of a secret. The version consists of exactly
+	// the given keys, so keys that are missing from the request are missing from
+	// the new version as well.
+	PutSecret(context.Context, *connect.Request[v1.PutSecretRequest]) (*connect.Response[v1.PutSecretResponse], error)
+	// DeleteSecret removes a secret with all its versions. This cannot be undone.
+	DeleteSecret(context.Context, *connect.Request[v1.DeleteSecretRequest]) (*connect.Response[v1.DeleteSecretResponse], error)
 }
 
 // NewAgentServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -484,6 +569,32 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
+	agentServiceGetSecretsStatusHandler := connect.NewUnaryHandler(
+		AgentServiceGetSecretsStatusProcedure,
+		svc.GetSecretsStatus,
+		connect.WithSchema(agentServiceMethods.ByName("GetSecretsStatus")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentServiceListSecretsHandler := connect.NewUnaryHandler(
+		AgentServiceListSecretsProcedure,
+		svc.ListSecrets,
+		connect.WithSchema(agentServiceMethods.ByName("ListSecrets")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentServicePutSecretHandler := connect.NewUnaryHandler(
+		AgentServicePutSecretProcedure,
+		svc.PutSecret,
+		connect.WithSchema(agentServiceMethods.ByName("PutSecret")),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentServiceDeleteSecretHandler := connect.NewUnaryHandler(
+		AgentServiceDeleteSecretProcedure,
+		svc.DeleteSecret,
+		connect.WithSchema(agentServiceMethods.ByName("DeleteSecret")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/nodekeep.v1.AgentService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case AgentServiceGetHealthProcedure:
@@ -516,6 +627,14 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 			agentServiceGetRunHandler.ServeHTTP(w, r)
 		case AgentServiceGetRunLogsProcedure:
 			agentServiceGetRunLogsHandler.ServeHTTP(w, r)
+		case AgentServiceGetSecretsStatusProcedure:
+			agentServiceGetSecretsStatusHandler.ServeHTTP(w, r)
+		case AgentServiceListSecretsProcedure:
+			agentServiceListSecretsHandler.ServeHTTP(w, r)
+		case AgentServicePutSecretProcedure:
+			agentServicePutSecretHandler.ServeHTTP(w, r)
+		case AgentServiceDeleteSecretProcedure:
+			agentServiceDeleteSecretHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -583,4 +702,20 @@ func (UnimplementedAgentServiceHandler) GetRun(context.Context, *connect.Request
 
 func (UnimplementedAgentServiceHandler) GetRunLogs(context.Context, *connect.Request[v1.GetRunLogsRequest]) (*connect.Response[v1.GetRunLogsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.AgentService.GetRunLogs is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) GetSecretsStatus(context.Context, *connect.Request[v1.GetSecretsStatusRequest]) (*connect.Response[v1.GetSecretsStatusResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.AgentService.GetSecretsStatus is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) ListSecrets(context.Context, *connect.Request[v1.ListSecretsRequest]) (*connect.Response[v1.ListSecretsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.AgentService.ListSecrets is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) PutSecret(context.Context, *connect.Request[v1.PutSecretRequest]) (*connect.Response[v1.PutSecretResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.AgentService.PutSecret is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) DeleteSecret(context.Context, *connect.Request[v1.DeleteSecretRequest]) (*connect.Response[v1.DeleteSecretResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.AgentService.DeleteSecret is not implemented"))
 }

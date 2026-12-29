@@ -13,6 +13,7 @@ import (
 
 	"github.com/mbrosenberg/nodekeep/internal/agentclient"
 	"github.com/mbrosenberg/nodekeep/internal/envflag"
+	"github.com/mbrosenberg/nodekeep/internal/server/httpapi"
 	"github.com/mbrosenberg/nodekeep/internal/server/rbac"
 	"github.com/mbrosenberg/nodekeep/internal/server/session"
 )
@@ -27,6 +28,7 @@ type config struct {
 	launcherConfig  string
 	drainDelay      time.Duration
 	sessionLifetime time.Duration
+	stepUpWindow    time.Duration
 	insecureCookies bool
 	demo            bool
 	showVersion     bool
@@ -50,6 +52,7 @@ func parseConfig(args []string) (config, error) {
 	flags.StringVar(&cfg.launcherConfig, "launcher-config", "", "JSON file that lists the applications on the launcher")
 	flags.DurationVar(&cfg.drainDelay, "drain-delay", 0, "how long to keep serving after a shutdown signal while /healthz reports 503; set it to the health check interval of the reverse proxy")
 	flags.DurationVar(&cfg.sessionLifetime, "session-lifetime", session.DefaultLifetime, "time after which users must sign in again")
+	flags.DurationVar(&cfg.stepUpWindow, "step-up-window", httpapi.DefaultStepUpWindow, "how long administrators may change secrets after they have confirmed their identity")
 	flags.BoolVar(&cfg.insecureCookies, "insecure-cookies", false, "allow sign-in over plain HTTP; for local development only")
 	flags.BoolVar(&cfg.demo, "demo", false, "serve synthetic data without authentication; also set by NODEKEEP_DEMO_MODE")
 	flags.StringVar(&cfg.issuer, "oidc-issuer", "", "issuer URL of the OIDC provider")
@@ -73,6 +76,9 @@ func parseConfig(args []string) (config, error) {
 func (c *config) complete() error {
 	if c.drainDelay < 0 || c.sessionLifetime < time.Minute {
 		return errors.New("--drain-delay must not be negative, and --session-lifetime must be at least one minute")
+	}
+	if c.stepUpWindow < time.Minute || c.stepUpWindow > time.Hour {
+		return errors.New("--step-up-window must be between one minute and one hour")
 	}
 	if c.insecureCookies && !c.demo && !isLoopback(c.listen) {
 		return errors.New("--insecure-cookies requires a loopback address in --listen, or --demo")

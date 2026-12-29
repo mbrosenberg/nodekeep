@@ -153,7 +153,29 @@ func (m *Manager) End(w http.ResponseWriter, r *http.Request, session store.Sess
 	return m.store.DeleteSession(context.WithoutCancel(r.Context()), session.ID)
 }
 
-// SetIdentity changes the user of a session. Demo mode uses it to switch roles.
-func (m *Manager) SetIdentity(ctx context.Context, session store.Session, identity store.Identity) error {
-	return m.store.SetSessionIdentity(ctx, session.ID, identity)
+// SetIdentity changes the user of a session, which ends a step-up, and returns
+// the updated session. Demo mode uses it to switch roles.
+func (m *Manager) SetIdentity(ctx context.Context, session store.Session, identity store.Identity) (store.Session, error) {
+	if err := m.store.SetSessionIdentity(ctx, session.ID, identity); err != nil {
+		return store.Session{}, err
+	}
+	session.Identity, session.StepUpAt = identity, time.Time{}
+	return session, nil
+}
+
+// StepUp records that the user of a session has confirmed their identity again,
+// and returns the updated session. detail describes how, for the audit log. There
+// is no step-up without a record of it, and closing the connection does not leave
+// a record without a step-up.
+func (m *Manager) StepUp(ctx context.Context, session store.Session, detail string) (store.Session, error) {
+	ctx = context.WithoutCancel(ctx)
+	record := store.AuditRecord{Actor: session.Actor(), Action: "session.step_up", Target: "nodekeep", Outcome: store.OutcomeSuccess, Detail: detail}
+	if err := m.store.AppendAudit(ctx, record); err != nil {
+		return store.Session{}, err
+	}
+	session.StepUpAt = m.now()
+	if err := m.store.SetSessionStepUp(ctx, session.ID, session.Subject, session.StepUpAt); err != nil {
+		return store.Session{}, err
+	}
+	return session, nil
 }

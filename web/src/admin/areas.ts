@@ -12,7 +12,7 @@ export interface Area {
 export const areas: Area[] = [
   { path: '/admin/apps', name: 'Apps', icon: 'apps', filter: 'Filter stacks, containers, and images…' },
   { path: '/admin/host', name: 'Host', icon: 'host', filter: 'Filter runs and audit events…' },
-  { path: '/admin/security', name: 'Security', icon: 'security' },
+  { path: '/admin/security', name: 'Security', icon: 'security', filter: 'Filter secrets, keys, and stacks…' },
   { path: '/admin/automation', name: 'Automation', icon: 'automation' },
   { path: '/admin/platform', name: 'Platform', icon: 'platform' },
 ]

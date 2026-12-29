@@ -2,6 +2,7 @@
 package httpapi
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -22,8 +23,15 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/server/telemetry"
 )
 
-// maxBodyBytes bounds request bodies.
-const maxBodyBytes = 4 << 10
+const (
+	// maxBodyBytes bounds request bodies.
+	maxBodyBytes = 4 << 10
+	// maxSecretBodyBytes does so for secrets. It leaves room for the escape
+	// sequences that JSON needs, for example for the line breaks of a certificate.
+	maxSecretBodyBytes = 128 << 10
+
+	secretPath = "/api/v1/admin/secrets/{scope}/{target}/{topic}"
+)
 
 // Options are the dependencies of the API.
 type Options struct {
@@ -35,8 +43,10 @@ type Options struct {
 	Telemetry telemetry.Source
 	// Operations performs what changes the host.
 	Operations *operations.Manager
-	Events     *sse.Broker
-	Launcher   launcher.Config
+	// Secrets manages the secrets of the host.
+	Secrets  telemetry.SecretStore
+	Events   *sse.Broker
+	Launcher launcher.Config
 	// PublicOrigin is the origin browsers use, if it is known.
 	PublicOrigin string
 	// Demo signs every visitor in as a synthetic user.
@@ -44,6 +54,11 @@ type Options struct {
 	// Login and Callback implement the OIDC login flow. They are not used in
 	// demo mode.
 	Login, Callback http.Handler
+	// StepUp asks the user of a session to confirm their identity. It is not used
+	// in demo mode either.
+	StepUp func(w http.ResponseWriter, r *http.Request, session store.Session)
+	// StepUpWindow is how long a step-up stays active.
+	StepUpWindow time.Duration
 	// UI serves everything outside the API.
 	UI http.Handler
 }
@@ -67,32 +82,43 @@ type route struct {
 	method, path string
 	role         rbac.Role
 	handle       handler
+	// stepUp tells that the user must have confirmed their identity recently.
+	stepUp bool
+	// maxBody bounds the request body. Zero means maxBodyBytes.
+	maxBody int64
 }
 
 // routes lists every endpoint below /api. The authorization tests are generated
 // from it.
 func (a *API) routes() []route {
 	routes := []route{
-		{http.MethodGet, "/api/v1/me", rbac.Member, a.getMe},
-		{http.MethodPost, "/api/v1/auth/logout", rbac.Member, a.logout},
-		{http.MethodGet, "/api/v1/launcher", rbac.Member, a.getLauncher},
-		{http.MethodGet, "/api/v1/events", rbac.Member, a.streamEvents},
-		{http.MethodGet, "/api/v1/admin/host", rbac.Admin, a.getHost},
-		{http.MethodGet, "/api/v1/admin/containers", rbac.Admin, a.listContainers},
-		{http.MethodGet, "/api/v1/admin/containers/{id}/logs", rbac.Admin, a.getContainerLogs},
-		{http.MethodPost, "/api/v1/admin/containers/{id}/restart", rbac.Admin, a.restartContainer},
-		{http.MethodGet, "/api/v1/admin/git", rbac.Admin, a.getGit},
-		{http.MethodPost, "/api/v1/admin/git/sync", rbac.Admin, a.syncGit},
-		{http.MethodGet, "/api/v1/admin/stacks", rbac.Admin, a.listStacks},
-		{http.MethodGet, "/api/v1/admin/stacks/{name}/diff", rbac.Admin, a.getStackDiff},
-		{http.MethodPost, "/api/v1/admin/stacks/{name}/apply", rbac.Admin, a.applyStack},
-		{http.MethodGet, "/api/v1/admin/runs", rbac.Admin, a.listRuns},
-		{http.MethodGet, "/api/v1/admin/runs/{id}", rbac.Admin, a.getRun},
-		{http.MethodGet, "/api/v1/admin/runs/{id}/logs", rbac.Admin, a.getRunLogs},
-		{http.MethodGet, "/api/v1/admin/audit", rbac.Admin, a.listAudit},
+		{method: http.MethodGet, path: "/api/v1/me", role: rbac.Member, handle: a.getMe},
+		{method: http.MethodPost, path: "/api/v1/auth/logout", role: rbac.Member, handle: a.logout},
+		{method: http.MethodGet, path: stepUpPath, role: rbac.Admin, handle: a.startStepUp},
+		{method: http.MethodGet, path: "/api/v1/launcher", role: rbac.Member, handle: a.getLauncher},
+		{method: http.MethodGet, path: "/api/v1/events", role: rbac.Member, handle: a.streamEvents},
+		{method: http.MethodGet, path: "/api/v1/admin/host", role: rbac.Admin, handle: a.getHost},
+		{method: http.MethodGet, path: "/api/v1/admin/containers", role: rbac.Admin, handle: a.listContainers},
+		{method: http.MethodGet, path: "/api/v1/admin/containers/{id}/logs", role: rbac.Admin, handle: a.getContainerLogs},
+		{method: http.MethodPost, path: "/api/v1/admin/containers/{id}/restart", role: rbac.Admin, handle: a.restartContainer},
+		{method: http.MethodGet, path: "/api/v1/admin/git", role: rbac.Admin, handle: a.getGit},
+		{method: http.MethodPost, path: "/api/v1/admin/git/sync", role: rbac.Admin, handle: a.syncGit},
+		{method: http.MethodGet, path: "/api/v1/admin/stacks", role: rbac.Admin, handle: a.listStacks},
+		{method: http.MethodGet, path: "/api/v1/admin/stacks/{name}/diff", role: rbac.Admin, handle: a.getStackDiff},
+		{method: http.MethodPost, path: "/api/v1/admin/stacks/{name}/apply", role: rbac.Admin, handle: a.applyStack},
+		{method: http.MethodGet, path: "/api/v1/admin/runs", role: rbac.Admin, handle: a.listRuns},
+		{method: http.MethodGet, path: "/api/v1/admin/runs/{id}", role: rbac.Admin, handle: a.getRun},
+		{method: http.MethodGet, path: "/api/v1/admin/runs/{id}/logs", role: rbac.Admin, handle: a.getRunLogs},
+		{method: http.MethodGet, path: "/api/v1/admin/audit", role: rbac.Admin, handle: a.listAudit},
+		{method: http.MethodGet, path: "/api/v1/admin/secrets/status", role: rbac.Admin, handle: a.getSecretsStatus},
+		{method: http.MethodGet, path: "/api/v1/admin/secrets", role: rbac.Admin, handle: a.listSecrets},
+		{method: http.MethodPut, path: secretPath, role: rbac.Admin, handle: a.putSecret, stepUp: true, maxBody: maxSecretBodyBytes},
+		{method: http.MethodDelete, path: secretPath, role: rbac.Admin, handle: a.deleteSecret, stepUp: true},
 	}
 	if a.Demo {
-		routes = append(routes, route{http.MethodPost, "/api/v1/demo/role", rbac.Member, a.setDemoRole})
+		routes = append(routes,
+			route{method: http.MethodPost, path: "/api/v1/demo/role", role: rbac.Member, handle: a.setDemoRole},
+			route{method: http.MethodPost, path: "/api/v1/demo/step-up", role: rbac.Admin, handle: a.setDemoStepUp})
 	}
 	return routes
 }
@@ -181,9 +207,13 @@ func secureHeaders(next http.Handler) http.Handler {
 	})
 }
 
-// protect authenticates the user of a request and checks the role that route
-// requires.
+// protect authenticates the user of a request and checks the role, and the
+// step-up, that route requires.
 func (a *API) protect(route route) http.Handler {
+	handle, maxBody := route.handle, cmp.Or(route.maxBody, maxBodyBytes)
+	if route.stepUp {
+		handle = a.requireStepUp(handle)
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		current, err := a.authenticate(w, r)
 		if errors.Is(err, session.ErrNone) {
@@ -200,8 +230,8 @@ func (a *API) protect(route route) http.Handler {
 			writeProblem(w, http.StatusForbidden, "This requires the "+string(route.role)+" role.")
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
-		if err := route.handle(w, r, u); err != nil {
+		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+		if err := handle(w, r, u); err != nil {
 			a.writeError(w, r, err)
 		}
 	})
@@ -250,6 +280,8 @@ func (a *API) writeError(w http.ResponseWriter, r *http.Request, err error) {
 		writeProblem(w, http.StatusNotFound, "No such container.")
 	case errors.Is(err, telemetry.ErrNoStack):
 		writeProblem(w, http.StatusNotFound, "No such stack.")
+	case errors.Is(err, telemetry.ErrNoSecret):
+		writeProblem(w, http.StatusNotFound, "No such secret.")
 	case errors.Is(err, runs.ErrNotFound):
 		writeProblem(w, http.StatusNotFound, "No such run.")
 	case errors.Is(err, telemetry.ErrUnavailable):
@@ -265,14 +297,17 @@ func internalError(w http.ResponseWriter, r *http.Request, err error) {
 	writeProblem(w, http.StatusInternalServerError, "")
 }
 
+// problemDetails is the body of an error response (RFC 9457).
+type problemDetails struct {
+	Type   string `json:"type"`
+	Title  string `json:"title"`
+	Status int    `json:"status"`
+	Detail string `json:"detail,omitempty"`
+}
+
 func writeProblem(w http.ResponseWriter, status int, detail string) {
 	w.Header().Set("Content-Type", "application/problem+json")
-	writeBody(w, status, struct {
-		Type   string `json:"type"`
-		Title  string `json:"title"`
-		Status int    `json:"status"`
-		Detail string `json:"detail,omitempty"`
-	}{"about:blank", http.StatusText(status), status, detail})
+	writeBody(w, status, problemDetails{"about:blank", http.StatusText(status), status, detail})
 }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {

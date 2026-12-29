@@ -312,7 +312,7 @@ describe('Platform', () => {
     expect(await card.findByText(sha)).toBeTruthy()
     expect(card.getByText('Update Docs')).toBeTruthy()
     expect(await screen.findByText('2 in the repository')).toBeTruthy()
-    expect(screen.getByText('Planned · M3')).toBeTruthy()
     expect(screen.getByText('Planned · M4')).toBeTruthy()
+    expect(screen.queryByText('Planned · M3')).toBeNull()
   })
 })

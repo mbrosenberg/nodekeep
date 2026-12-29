@@ -7,6 +7,8 @@ import { Screen } from './components/Screen'
 import { Launcher } from './launcher/Launcher'
 import { AccountContext } from './lib/account'
 import { navigate, usePath } from './lib/router'
+import { StepUpResult } from './components/StepUpResult'
+import { STEP_UP_RESULT_PATH } from './lib/stepUp'
 import { useResource } from './lib/useResource'
 
 const button = 'inline-flex h-10 items-center rounded-[10px] bg-emerald px-5 text-sm font-semibold text-[#03130d] hover:bg-mint'
@@ -22,6 +24,12 @@ type Session =
   | { phase: 'active'; user: CurrentUser }
 
 export function App() {
+  // The identity provider returns here in a window of its own, which needs
+  // neither a session nor data.
+  return usePath() === STEP_UP_RESULT_PATH ? <StepUpResult /> : <Main />
+}
+
+function Main() {
   const [session, setSession] = useState<Session>({ phase: 'loading' })
   const [attempt, setAttempt] = useState(0)
 

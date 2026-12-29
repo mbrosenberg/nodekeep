@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
-import type { ContainerList, CurrentUser, GitStatus, HostStatus, Launcher as LauncherData, LauncherTile } from '../api/client'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ContainerList, CurrentUser, GitStatus, HostStatus, Launcher as LauncherData, LauncherTile, SecretsStatus } from '../api/client'
 import { AccountContext } from '../lib/account'
 import { initialLive, LiveContext, type Live } from '../lib/live'
 import { Launcher } from './Launcher'
@@ -13,7 +13,7 @@ const applications = [tile('budget', 'Budget'), tile('photos', 'Photos'), tile('
 const adminTiles = [
   tile('apps', 'Apps', { url: '/admin/apps', status: 'unknown' }),
   tile('host', 'Host', { url: '/admin/host', status: 'unknown' }),
-  tile('security', 'Security', { url: '/admin/security', status: 'unknown', plannedMilestone: 'M3/M4' }),
+  tile('security', 'Security', { url: '/admin/security', status: 'unknown' }),
   tile('automation', 'Automation', { url: '/admin/automation', status: 'unknown', plannedMilestone: 'M4' }),
   tile('platform', 'Platform', { url: '/admin/platform', status: 'unknown' }),
 ]
@@ -64,6 +64,32 @@ function show(current: CurrentUser, state: Live = live) {
   return account
 }
 
+const openbao: SecretsStatus = {
+  configured: true,
+  reachable: true,
+  initialized: true,
+  sealed: false,
+  version: '2.7.4',
+  mount: 'secret',
+  secret_count: 6,
+  message: '',
+  observed_at: '2026-01-02T03:04:05Z',
+}
+
+/** Serves the state of OpenBao, or an outage of the agent. */
+function serveSecrets(status: SecretsStatus | null) {
+  const fetch = vi.fn((path: string) =>
+    Promise.resolve(status && path === '/api/v1/admin/secrets/status' ? Response.json(status) : Response.json({ detail: 'The host agent is unavailable.' }, { status: 503 })),
+  )
+  vi.stubGlobal('fetch', fetch)
+  return fetch
+}
+
+let requests: ReturnType<typeof serveSecrets>
+beforeEach(() => {
+  requests = serveSecrets(openbao)
+})
+
 describe('Launcher', () => {
   it('shows members no trace of the administration area', () => {
     show(user('member'))
@@ -72,10 +98,12 @@ describe('Launcher', () => {
     expect(screen.queryByRole('region', { name: 'Admin' })).toBeNull()
     expect(document.querySelector('a[href^="/admin"]')).toBeNull()
     expect(document.body.textContent).not.toContain('nodekeep-admins')
+    expect(requests).not.toHaveBeenCalled()
   })
 
-  it('shows administrators live summaries, and nothing green for areas that do not exist yet', () => {
+  it('shows administrators live summaries, and nothing green for areas that do not exist yet', async () => {
     show(user('admin'))
+    await screen.findByText('OpenBao unsealed · 6 secrets')
     const admin = within(screen.getByRole('region', { name: 'Admin' }))
     const summary = (name: string) => {
       const link = admin.getByRole('link', { name: new RegExp(`^${name}`) })
@@ -83,9 +111,25 @@ describe('Launcher', () => {
     }
     expect(summary('Apps')).toEqual(['Apps1 failed · 2 running', 'fail'])
     expect(summary('Host')).toEqual(['HostCPU 12% · RAM 55%', 'ok'])
-    expect(summary('Security')).toEqual(['SecurityNot available yet · M3/M4', 'muted'])
+    expect(summary('Security')).toEqual(['SecurityOpenBao unsealed · 6 secrets', 'ok'])
     expect(summary('Automation')).toEqual(['AutomationNot available yet · M4', 'muted'])
     expect(summary('Platform')).toEqual(['PlatformGit synced · 1 drift', 'warn'])
+  })
+
+  it.each<[string, SecretsStatus | null, string, string]>([
+    ['sealed', { ...openbao, sealed: true, secret_count: null }, 'OpenBao sealed', 'warn'],
+    ['unreachable', { ...openbao, reachable: false, secret_count: null }, 'OpenBao unreachable', 'fail'],
+    ['not initialized', { ...openbao, initialized: false, secret_count: null }, 'OpenBao not initialized', 'warn'],
+    ['closed to the agent', { ...openbao, secret_count: null }, 'OpenBao needs attention', 'warn'],
+    ['not set up', { ...openbao, configured: false, reachable: false, secret_count: null }, 'OpenBao is not set up', 'muted'],
+    ['one secret', { ...openbao, secret_count: 1 }, 'OpenBao unsealed · 1 secret', 'ok'],
+    ['agent down', null, 'Agent unavailable', 'warn'],
+  ])('describes OpenBao: %s', async (_name, status, label, tone) => {
+    serveSecrets(status)
+    show(user('admin'))
+    const link = (await screen.findByText(label)).closest('a')
+    expect(link?.getAttribute('href')).toBe('/admin/security')
+    expect(link?.querySelector('[data-tone]')?.getAttribute('data-tone')).toBe(tone)
   })
 
   it('does not claim health before data arrives or when the agent fails', () => {
@@ -119,7 +163,7 @@ describe('Launcher', () => {
     expect(document.activeElement).toBe(search)
 
     fireEvent.change(search, { target: { value: ' PHOTO ' } })
-    expect(screen.getAllByRole('link', { name: /About|Not available|failed|CPU|Git/ }).map((link) => link.querySelector('b')?.textContent)).toEqual(['Photos'])
+    expect(screen.getAllByRole('link', { name: /About|Not available|failed|CPU|Git|OpenBao/ }).map((link) => link.querySelector('b')?.textContent)).toEqual(['Photos'])
     fireEvent.change(search, { target: { value: 'nothing here' } })
     expect(screen.getByText('Nothing matches “nothing here”.')).toBeTruthy()
     fireEvent.keyDown(search, { key: 'Escape' })

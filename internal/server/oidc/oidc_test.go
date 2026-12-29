@@ -148,20 +148,36 @@ func (f *fixture) login(target string) (*http.Cookie, url.Values) {
 	f.t.Helper()
 	rec := httptest.NewRecorder()
 	f.Login(rec, httptest.NewRequest(http.MethodGet, target, nil))
+	return cookieNamed(rec.Result().Cookies(), "__Host-nodekeep_login"), f.authorization(rec)
+}
+
+// authorization returns the authorization request that a response redirects to,
+// and prepares the provider for it.
+func (f *fixture) authorization(rec *httptest.ResponseRecorder) url.Values {
+	f.t.Helper()
 	location, err := url.Parse(rec.Header().Get("Location"))
-	if err != nil || location.Path != "/authorize" {
-		f.t.Fatalf("login redirects to %q, %v", rec.Header().Get("Location"), err)
+	if err != nil || rec.Code != http.StatusSeeOther || location.Path != "/authorize" {
+		f.t.Fatalf("response = %d to %q, %v; want a redirect to the provider", rec.Code, rec.Header().Get("Location"), err)
 	}
 	query := location.Query()
 	f.provider.challenge, f.provider.nonce = query.Get("code_challenge"), query.Get("nonce")
-	return cookieNamed(rec.Result().Cookies(), "__Host-nodekeep_login"), query
+	return query
 }
 
 func (f *fixture) callback(cookie *http.Cookie, query url.Values) *http.Response {
 	f.t.Helper()
+	return f.callbackWith(map[string]*http.Cookie{"login": cookie}, query)
+}
+
+// callbackWith is like callback for a browser with several cookies. Those that
+// are nil are not sent.
+func (f *fixture) callbackWith(cookies map[string]*http.Cookie, query url.Values) *http.Response {
+	f.t.Helper()
 	req := httptest.NewRequest(http.MethodGet, "/auth/callback?"+query.Encode(), nil)
-	if cookie != nil {
-		req.AddCookie(cookie)
+	for _, cookie := range cookies {
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
 	}
 	rec := httptest.NewRecorder()
 	f.Callback(rec, req)
@@ -376,4 +392,155 @@ func TestOlderTabDoesNotEndNewerAttempt(t *testing.T) {
 		}
 	}
 	t.Error("the login cookie was not cleared after use")
+}
+
+// stepUp signs a user in, starts a step-up, and returns the cookies of the
+// browser, the session, and the authorization request.
+func (f *fixture) stepUp(returnTo string) (map[string]*http.Cookie, *store.Session, url.Values) {
+	f.t.Helper()
+	f.provider.idClaims = map[string]any{"email": "alex@example.com", "groups": []string{"nodekeep-admins"}}
+	cookie, query := f.login("/auth/login")
+	resp := f.callback(cookie, url.Values{"code": {"good-code"}, "state": {query.Get("state")}})
+	current := f.session(resp)
+	if current == nil {
+		f.t.Fatal("no session was created")
+	}
+	rec := httptest.NewRecorder()
+	f.StepUp(rec, httptest.NewRequest(http.MethodGet, "/api/v1/auth/step-up?return_to="+url.QueryEscape(returnTo), nil), *current)
+	return map[string]*http.Cookie{
+		"session": cookieNamed(resp.Cookies(), "__Host-nodekeep_session"),
+		"login":   cookieNamed(rec.Result().Cookies(), "__Host-nodekeep_login"),
+	}, current, f.authorization(rec)
+}
+
+func (f *fixture) latestEvent() store.AuditEvent {
+	f.t.Helper()
+	events, err := f.db.AuditEvents(f.t.Context(), 1)
+	if err != nil || len(events) != 1 {
+		f.t.Fatalf("audit events = %+v, %v", events, err)
+	}
+	return events[0]
+}
+
+func TestStepUp(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		returnTo string
+		claims   map[string]any
+		want     string
+		detail   string
+	}{
+		{"passkey", "/admin/security?filter=apps", map[string]any{"amr": []string{"hwk"}}, "/admin/security?filter=apps", "confirmed with a passkey"},
+		{"no report of the method", "/step-up", nil, "/step-up", "did not report a passkey"},
+		{"sign-in took a while", "/step-up", map[string]any{"auth_time": time.Now().Add(-100 * time.Second).Unix()}, "/step-up", ""},
+		{"clock of the provider is ahead", "/step-up", map[string]any{"auth_time": time.Now().Add(30 * time.Second).Unix()}, "/step-up", ""},
+		{"other site", "https://example.net/", nil, "/", ""},
+		{"other host", "//example.net/admin", nil, "/", ""},
+		{"backslash", `/\example.net`, nil, "/", ""},
+		{"script", "javascript:alert(1)", nil, "/", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFixture(t)
+			cookies, before, query := f.stepUp(tt.returnTo)
+			if query.Get("max_age") != "0" || query.Get("prompt") != "login" || query.Get("code_challenge_method") != "S256" {
+				t.Errorf("authorization request = %v", query)
+			}
+			f.provider.idClaims["auth_time"] = time.Now().Unix()
+			for name, value := range tt.claims {
+				f.provider.idClaims[name] = value
+			}
+			// A step-up does not change who the user is.
+			f.provider.idClaims["email"], f.provider.idClaims["groups"] = "sam@example.com", []string{}
+			resp := f.callbackWith(cookies, url.Values{"code": {"good-code"}, "state": {query.Get("state")}})
+			if got := resp.Header.Get("Location"); got != tt.want {
+				t.Errorf("redirect = %q, want %q", got, tt.want)
+			}
+			if f.session(resp) != nil {
+				t.Error("the session was replaced")
+			}
+			after, err := f.db.Session(t.Context(), before.ID)
+			if err != nil || time.Since(after.StepUpAt) > time.Minute || !reflect.DeepEqual(after.Identity, before.Identity) {
+				t.Errorf("session = %+v, %v; want a step-up and the identity %+v", after, err, before.Identity)
+			}
+			if event := f.latestEvent(); event.Action != "session.step_up" || event.Outcome != store.OutcomeSuccess || event.Actor != "alex@example.com (user-1)" || !strings.Contains(event.Detail, tt.detail) {
+				t.Errorf("latest audit event = %+v", event)
+			}
+			if _, err := f.db.VerifyAudit(t.Context()); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+}
+
+func TestStepUpRejects(t *testing.T) {
+	type cookies = map[string]*http.Cookie
+	for _, tt := range []struct {
+		name string
+		// change alters a valid callback.
+		change func(f *fixture, cookies cookies, query url.Values)
+		// denied is part of the recorded reason, if there is a record.
+		denied string
+		// wantLogin tells that the attempt is not recognized as a step-up.
+		wantLogin bool
+	}{
+		{"stale sign-in", func(f *fixture, _ cookies, _ url.Values) {
+			f.provider.idClaims["auth_time"] = time.Now().Add(-maxAuthAge - 5*time.Second).Unix()
+		}, "sign in again", false},
+		{"sign-in in the future", func(f *fixture, _ cookies, _ url.Values) {
+			f.provider.idClaims["auth_time"] = time.Now().Add(clockSkew + 5*time.Second).Unix()
+		}, "sign in again", false},
+		{"no time of the sign-in", func(f *fixture, _ cookies, _ url.Values) { delete(f.provider.idClaims, "auth_time") }, "did not report when", false},
+		{"other user", func(f *fixture, _ cookies, _ url.Values) { f.provider.idClaims["sub"] = "user-2" }, "another user", false},
+		{"wrong nonce", func(f *fixture, _ cookies, _ url.Values) { f.provider.nonce = "other" }, "", false},
+		{"wrong state", func(_ *fixture, _ cookies, query url.Values) { query.Set("state", "other") }, "", false},
+		{"canceled at the provider", func(_ *fixture, _ cookies, query url.Values) { query.Set("error", "access_denied") }, "", false},
+		{"no session", func(_ *fixture, cookies cookies, _ url.Values) { delete(cookies, "session") }, "", false},
+		{"other session", func(f *fixture, cookies cookies, _ url.Values) {
+			rec := httptest.NewRecorder()
+			if _, err := f.sessions.Start(rec, httptest.NewRequest(http.MethodGet, "/", nil), store.Identity{Subject: "user-1"}); err != nil {
+				f.t.Fatal(err)
+			}
+			cookies["session"] = cookieNamed(rec.Result().Cookies(), "__Host-nodekeep_session")
+		}, "", false},
+		{"no attempt", func(_ *fixture, cookies cookies, _ url.Values) { delete(cookies, "login") }, "", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFixture(t)
+			cookies, before, authorization := f.stepUp("/admin/security?filter=apps")
+			f.provider.idClaims["auth_time"] = time.Now().Unix()
+			query := url.Values{"code": {"good-code"}, "state": {authorization.Get("state")}}
+			tt.change(f, cookies, query)
+			resp := f.callbackWith(cookies, query)
+			want := "/admin/security?filter=apps&step_up=failed"
+			if tt.wantLogin {
+				want = failedPath
+			}
+			if got := resp.Header.Get("Location"); got != want {
+				t.Errorf("redirect = %q, want %q", got, want)
+			}
+			if f.session(resp) != nil {
+				t.Error("a session was created")
+			}
+			if after, err := f.db.Session(t.Context(), before.ID); err != nil || !reflect.DeepEqual(after, *before) {
+				t.Errorf("session = %+v, %v; want it unchanged: %+v", after, err, *before)
+			}
+			event := f.latestEvent()
+			if tt.denied == "" && event.Action != "session.login" {
+				t.Errorf("latest audit event = %+v, want none about the step-up", event)
+			}
+			if tt.denied != "" && (event.Action != "session.step_up" || event.Outcome != store.OutcomeDenied || event.Actor != "alex@example.com (user-1)" || !strings.Contains(event.Detail, tt.denied)) {
+				t.Errorf("latest audit event = %+v, want a denial with %q", event, tt.denied)
+			}
+		})
+	}
+}
+
+func TestStepUpDuringOutage(t *testing.T) {
+	f := newFixture(t)
+	f.cfg.Issuer = "http://127.0.0.1:1"
+	rec := httptest.NewRecorder()
+	f.StepUp(rec, httptest.NewRequest(http.MethodGet, "/api/v1/auth/step-up?return_to=/step-up", nil), store.Session{ID: "a"})
+	if got := rec.Header().Get("Location"); got != "/step-up?step_up=failed" {
+		t.Errorf("redirect during an outage = %q", got)
+	}
 }

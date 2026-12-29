@@ -17,6 +17,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/gitops"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
+	"github.com/mbrosenberg/nodekeep/internal/agent/openbao"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1/nodekeepv1connect"
 	"github.com/mbrosenberg/nodekeep/internal/runs"
@@ -57,6 +58,8 @@ type Options struct {
 	Runs *runs.Tracker
 	// GitOps is nil if no configuration repository is set up.
 	GitOps *gitops.Engine
+	// Secrets is nil if no OpenBao server is set up.
+	Secrets *openbao.Client
 }
 
 // service implements the AgentService contract. RPCs without a method here
@@ -65,7 +68,8 @@ type service struct {
 	nodekeepv1connect.UnimplementedAgentServiceHandler
 	Options
 
-	engineDown atomic.Bool
+	engineDown     atomic.Bool
+	secretsFailing atomic.Bool
 }
 
 // newServiceHandler returns the route and handler of the AgentService.

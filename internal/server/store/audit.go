@@ -18,6 +18,8 @@ const (
 	// maxAuditText is where long texts in an event are cut. Events are never
 	// deleted, and some texts, such as the path of a request, come from users.
 	maxAuditText = 512
+	// maxAuditDetail is the same for the details, which name all keys of a secret.
+	maxAuditDetail = 10 << 10
 )
 
 // Outcomes of an audited action.
@@ -53,11 +55,11 @@ func (e AuditEvent) sum() (string, error) {
 	}{e.Sequence, e.AuditRecord})
 }
 
-// auditText returns text as it is recorded: cut to a maximum length, and as
+// auditText returns text as it is recorded: cut to limit bytes, and as
 // valid UTF-8. The hash covers the JSON encoding, in which all invalid bytes look
 // the same, so changes to them would go unnoticed.
-func auditText(text string) string {
-	return runs.Truncate(strings.ToValidUTF8(text, "?"), maxAuditText)
+func auditText(text string, limit int) string {
+	return runs.Truncate(strings.ToValidUTF8(text, "?"), limit)
 }
 
 // AppendAudit adds a record to the end of the chain. A zero OccurredAt means
@@ -67,8 +69,8 @@ func (s *Store) AppendAudit(ctx context.Context, record AuditRecord) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), auditTimeout)
 	defer cancel()
 
-	record.Actor, record.Action = auditText(record.Actor), auditText(record.Action)
-	record.Target, record.Detail = auditText(record.Target), auditText(record.Detail)
+	record.Actor, record.Action = auditText(record.Actor, maxAuditText), auditText(record.Action, maxAuditText)
+	record.Target, record.Detail = auditText(record.Target, maxAuditText), auditText(record.Detail, maxAuditDetail)
 	if record.OccurredAt.IsZero() {
 		record.OccurredAt = time.Now()
 	}

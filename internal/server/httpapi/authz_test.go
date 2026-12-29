@@ -20,7 +20,7 @@ func TestAuthorizationMatrix(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fill := strings.NewReplacer("/containers/{id}", "/containers/"+list.Containers[0].ID, "/runs/{id}", "/runs/1", "{name}", "docs")
+	fill := strings.NewReplacer("/containers/{id}", "/containers/"+list.Containers[0].ID, "/runs/{id}", "/runs/1", "{name}", "docs", "{scope}/{target}/{topic}", "apps/budget/db")
 
 	adminRoutes := 0
 	for _, route := range f.api.routes() {
@@ -44,8 +44,8 @@ func TestAuthorizationMatrix(t *testing.T) {
 			return rec
 		}
 
-		memberMayCall := !strings.HasPrefix(route.path, "/api/v1/admin/")
-		if !memberMayCall {
+		memberMayCall := route.role == rbac.Member
+		if strings.HasPrefix(route.path, "/api/v1/admin/") {
 			adminRoutes++
 		}
 		t.Run(route.method+" "+route.path, func(t *testing.T) {
@@ -65,7 +65,16 @@ func TestAuthorizationMatrix(t *testing.T) {
 			}
 
 			admin := call(f.signIn(rbac.Admin))
-			if admin.Code/100 != 2 {
+			switch {
+			case route.path == stepUpPath:
+				if admin.Code != http.StatusSeeOther {
+					t.Errorf("admin: %d, want 303", admin.Code)
+				}
+			case route.stepUp:
+				if admin.Code != http.StatusForbidden || !strings.Contains(admin.Body.String(), "step_up_required") {
+					t.Errorf("admin without step-up: %d %s, want 403 with step_up_required", admin.Code, admin.Body)
+				}
+			case admin.Code/100 != 2:
 				t.Errorf("admin: %d, want success", admin.Code)
 			}
 			for who, rec := range map[string]*httptest.ResponseRecorder{"member": member, "admin": admin} {
@@ -75,7 +84,7 @@ func TestAuthorizationMatrix(t *testing.T) {
 			}
 		})
 	}
-	if adminRoutes < 13 {
-		t.Errorf("found %d administration routes, want at least 13", adminRoutes)
+	if adminRoutes < 17 {
+		t.Errorf("found %d administration routes, want at least 17", adminRoutes)
 	}
 }

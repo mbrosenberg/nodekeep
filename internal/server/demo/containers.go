@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/runs"
+	"github.com/mbrosenberg/nodekeep/internal/secrets"
 	"github.com/mbrosenberg/nodekeep/internal/server/telemetry"
 )
 
@@ -42,7 +43,7 @@ type container struct {
 var containers = []container{
 	{
 		stack: "budget", service: "web", image: "demo/budget", version: "1.4.2", memory: 74, limit: 128, cpu: 0.8, upDays: 9,
-		ports: []string{"127.0.0.1:8101:8080/tcp"}, env: []string{"DATABASE_URL", "TZ"},
+		ports: []string{"127.0.0.1:8101:8080/tcp"}, env: []string{"DATABASE_URL", "DB_PASSWORD", "TZ"},
 		logs: []string{
 			"INFO  GET /api/budgets 200 11ms",
 			"INFO  GET /api/transactions?month=current 200 18ms",
@@ -52,7 +53,7 @@ var containers = []container{
 	},
 	{
 		stack: "photos", service: "web", image: "demo/photos", version: "2.4.1", memory: 96, limit: 128, cpu: 1.2, upDays: 2,
-		ports: []string{"127.0.0.1:8102:8080/tcp"}, env: []string{"DATABASE_URL", "TZ", "UPLOAD_LIMIT"},
+		ports: []string{"127.0.0.1:8102:8080/tcp"}, env: []string{"DATABASE_URL", "DB_PASSWORD", "TZ", "UPLOAD_LIMIT"},
 		logs: []string{
 			"INFO  GET /api/albums 200 12ms",
 			"INFO  GET /api/assets/4821 200 9ms",
@@ -62,7 +63,7 @@ var containers = []container{
 	},
 	{
 		stack: "photos", service: "worker", image: "demo/photos", version: "2.4.1", memory: 45, limit: 64, cpu: 0.4, upDays: 2,
-		env: []string{"DATABASE_URL", "TZ"},
+		env: []string{"DATABASE_URL", "DB_PASSWORD", "TZ"},
 		logs: []string{
 			"INFO  worker started thumbnail #4822",
 			"INFO  worker done thumbnail #4822 in 310ms",
@@ -71,7 +72,7 @@ var containers = []container{
 	},
 	{
 		stack: "recipes", service: "web", image: "demo/recipes", version: "0.9.6", memory: 58, limit: 96, cpu: 0.5, upDays: 12,
-		ports: []string{"127.0.0.1:8103:3000/tcp"}, env: []string{"TZ"},
+		ports: []string{"127.0.0.1:8103:3000/tcp"}, env: []string{"OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "TZ"},
 		logs: []string{
 			"INFO  GET /api/recipes 200 14ms",
 			"INFO  GET /api/plan/week 200 8ms",
@@ -91,7 +92,7 @@ var containers = []container{
 	// the fix, which nobody has applied yet.
 	{
 		stack: "docs", service: "web", image: "demo/docs", version: "1.8.0", memory: 64, limit: 64, broken: true,
-		ports: []string{"127.0.0.1:8105:8080/tcp"}, env: []string{"INDEX_PATH", "TZ"},
+		ports: []string{"127.0.0.1:8105:8080/tcp"}, env: []string{"INDEX_PATH", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "TZ"},
 		logs: []string{
 			"INFO  starting document index",
 			"INFO  indexing 1,204 documents",
@@ -100,7 +101,7 @@ var containers = []container{
 		},
 		update: &container{
 			stack: "docs", service: "web", image: "demo/docs", version: "1.8.1", memory: 83, limit: 128, cpu: 0.6,
-			ports: []string{"127.0.0.1:8105:8080/tcp"}, env: []string{"INDEX_PATH", "TZ"},
+			ports: []string{"127.0.0.1:8105:8080/tcp"}, env: []string{"INDEX_PATH", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "TZ"},
 			logs: []string{
 				"INFO  GET /api/documents 200 13ms",
 				"INFO  index is up to date, 1,204 documents",
@@ -110,7 +111,7 @@ var containers = []container{
 	},
 	{
 		stack: platformStack, service: "traefik", image: "demo/traefik", version: "3.8.1", memory: 52, limit: 96, cpu: 0.9, upDays: 12,
-		ports: []string{"443:443/tcp", "80:80/tcp"},
+		ports: []string{"443:443/tcp", "80:80/tcp"}, env: []string{"CF_DNS_API_TOKEN"},
 		logs: []string{
 			"INFO  configuration reloaded",
 			"INFO  certificate for *.home.example.dev is valid for 61 days",
@@ -125,7 +126,7 @@ var containers = []container{
 		},
 	},
 	{
-		stack: platformStack, service: "openbao", image: "demo/openbao", version: "2.7.1", memory: 40, limit: 128, cpu: 0.6, upDays: 12,
+		stack: platformStack, service: "openbao", image: "demo/openbao", version: openbaoVersion, memory: 40, limit: 128, cpu: 0.6, upDays: 12,
 		env: []string{"BAO_ADDR"},
 		logs: []string{
 			"INFO  core: post-unseal setup complete",
@@ -141,7 +142,7 @@ var containers = []container{
 		},
 	},
 	{
-		stack: platformStack, service: "nodekeep", image: "demo/nodekeep", version: "0.3.0", memory: 41, limit: 64, cpu: 0.7, upDays: 12,
+		stack: platformStack, service: "nodekeep", image: "demo/nodekeep", version: "0.4.0", memory: 41, limit: 64, cpu: 0.7, upDays: 12,
 		env: []string{"NODEKEEP_OIDC_CLIENT_ID", "NODEKEEP_OIDC_ISSUER", "NODEKEEP_PUBLIC_URL"},
 		logs: []string{
 			"INFO  event stream opened",
@@ -164,7 +165,8 @@ func (c *container) id() string {
 	return hex.EncodeToString(sum[:])
 }
 
-// Source is a synthetic telemetry.Source and operations.Executor.
+// Source is a synthetic telemetry.Source, telemetry.SecretStore, and
+// operations.Executor.
 type Source struct {
 	started time.Time
 	tracker *runs.Tracker
@@ -176,6 +178,7 @@ type Source struct {
 	// startedAt overrides when containers were started, by name.
 	startedAt map[string]time.Time
 	syncedAt  time.Time
+	secrets   map[secrets.Path]telemetry.Secret
 }
 
 // NewSource returns a source for a demo that starts now.
@@ -184,6 +187,7 @@ func NewSource() *Source {
 	return &Source{
 		started: now, tracker: runs.NewTracker(), pause: 350 * time.Millisecond,
 		live: slices.Clone(containers), startedAt: map[string]time.Time{}, syncedAt: now.Add(-14 * time.Minute).UTC(),
+		secrets: initialSecrets(now),
 	}
 }
 

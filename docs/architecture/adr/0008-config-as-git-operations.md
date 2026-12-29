@@ -44,7 +44,7 @@
 - A compromised server can sync, restart containers, and apply what is already in Git. It cannot introduce configuration. It can also name any user as the initiator, so the agent's own trail remains the reliable record of what was requested.
 - A changed value of an environment variable is not reported as drift. Applying the stack still makes it effective. The same holds for settings that are not compared, such as volumes, commands, and networks.
 - `include`, `extends`, and several YAML documents in one file are rejected, because Nodekeep would compare something other than what Compose applies.
-- Secrets in `.env` files work but are stored in Git. References to OpenBao arrive with M3.
+- Secrets in `.env` files work but are stored in Git. [ADR 0009](0009-secrets-in-openbao.md) describes the alternative.
 - Runs in progress are lost if the agent restarts. The server then marks them as failed.
 - A pending summary of denied requests is lost if the server stops within that minute.
 - The interface does not create commits yet. Changes are made with Git.
