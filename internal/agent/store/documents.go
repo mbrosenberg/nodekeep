@@ -76,23 +76,35 @@ func (s *Store) Documents(ctx context.Context, kind string) ([]Document, error) 
 }
 
 // Versions returns all versions of a document, newest first.
-func (s *Store) Versions(ctx context.Context, kind, name string) ([]Document, error) {
+func (s *Store) Versions(ctx context.Context, kind, name string, limit int) ([]Document, error) {
 	return query(ctx, s.db, func(rows *sql.Rows) (Document, error) { return scanDocument(rows.Scan) },
-		`SELECT `+documentColumns+` FROM documents WHERE kind = ? AND name = ? ORDER BY version DESC`, kind, name)
+		`SELECT `+documentColumns+` FROM documents WHERE kind = ? AND name = ? ORDER BY version DESC LIMIT ?`, kind, name, limit)
+}
+
+// Decode reads the content of a document into a new T.
+func Decode[T any](document Document) (T, error) {
+	var value T
+	if err := json.Unmarshal([]byte(document.Content), &value); err != nil {
+		return value, fmt.Errorf("read %s %s: %w", document.Kind, document.Name, err)
+	}
+	return value, nil
 }
 
 // Load decodes the newest version of a document into a new T, and returns the number of
 // that version.
 func Load[T any](ctx context.Context, s *Store, kind, name string) (T, int, error) {
-	var value T
-	document, err := s.Document(ctx, kind, name, 0)
+	return LoadVersion[T](ctx, s, kind, name, 0)
+}
+
+// LoadVersion is like Load for one version of a document.
+func LoadVersion[T any](ctx context.Context, s *Store, kind, name string, version int) (T, int, error) {
+	document, err := s.Document(ctx, kind, name, version)
 	if err != nil {
-		return value, 0, err
+		var none T
+		return none, 0, err
 	}
-	if err := json.Unmarshal([]byte(document.Content), &value); err != nil {
-		return value, 0, fmt.Errorf("read %s %s: %w", kind, name, err)
-	}
-	return value, document.Version, nil
+	value, err := Decode[T](document)
+	return value, document.Version, err
 }
 
 // LoadAll decodes the newest version of every document of a kind, by name.
@@ -103,11 +115,9 @@ func LoadAll[T any](ctx context.Context, s *Store, kind string) (map[string]T, e
 	}
 	values := make(map[string]T, len(documents))
 	for _, document := range documents {
-		var value T
-		if err := json.Unmarshal([]byte(document.Content), &value); err != nil {
-			return nil, fmt.Errorf("read %s %s: %w", kind, document.Name, err)
+		if values[document.Name], err = Decode[T](document); err != nil {
+			return nil, err
 		}
-		values[document.Name] = value
 	}
 	return values, nil
 }

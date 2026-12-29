@@ -176,11 +176,7 @@ func (c *Client) Grant(ctx context.Context, app string, write bool) error {
 	if err := c.fetch(ctx, http.MethodPost, role+"/secret-id", nil, &secret); err != nil {
 		return err
 	}
-	_, version, err := c.Read(ctx, Access(app), 0)
-	if err != nil && !errors.Is(err, ErrNotFound) {
-		return err
-	}
-	_, err = c.Write(ctx, Access(app), map[string]string{"OPENBAO_ROLE_ID": id.ID, "OPENBAO_SECRET_ID": secret.ID}, version)
+	_, err := c.Write(ctx, Access(app), map[string]string{"OPENBAO_ROLE_ID": id.ID, "OPENBAO_SECRET_ID": secret.ID}, 0)
 	return err
 }
 

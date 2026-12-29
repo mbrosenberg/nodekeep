@@ -2,8 +2,6 @@ package platform
 
 import (
 	"cmp"
-	"errors"
-	"fmt"
 	"net"
 	"net/mail"
 	"net/netip"
@@ -11,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/choices"
 )
 
@@ -58,7 +57,7 @@ func (s Settings) resolver() (choices.Resolver, error) {
 	// Anything else is the address of a resolver, such as the router.
 	address, err := netip.ParseAddr(s.Resolver)
 	if err != nil {
-		return choices.Resolver{}, fmt.Errorf("%q is neither a known DNS resolver nor an address", s.Resolver)
+		return choices.Resolver{}, fault.Newf("%q is neither a known DNS resolver nor an address", s.Resolver)
 	}
 	return choices.Resolver{ID: s.Resolver, Title: s.Resolver, Addresses: address.String()}, nil
 }
@@ -90,12 +89,12 @@ var (
 func (s *Settings) Check() error {
 	s.Domain = strings.ToLower(strings.Trim(s.Domain, ". "))
 	if len(s.Domain) > 200 || !validDomain.MatchString(s.Domain) {
-		return fmt.Errorf("%q is not a domain such as home.example.dev", s.Domain)
+		return fault.Newf("%q is not a domain such as home.example.dev", s.Domain)
 	}
 	address, err := netip.ParseAddr(s.Address)
 	// Only visitors from such networks count as being at home.
 	if err != nil || !address.Is4() || !slices.ContainsFunc(homeNetworks, func(network string) bool { return netip.MustParsePrefix(network).Contains(address) }) || address.IsLoopback() {
-		return fmt.Errorf("%q is not an IPv4 address of a home network, such as 192.168.1.10", s.Address)
+		return fault.Newf("%q is not an IPv4 address of a home network, such as 192.168.1.10", s.Address)
 	}
 	s.Resolver = cmp.Or(s.Resolver, choices.Resolvers[0].ID)
 	if _, err := s.resolver(); err != nil {
@@ -105,13 +104,13 @@ func (s *Settings) Check() error {
 		record := &s.Records[i]
 		record.Name = strings.ToLower(strings.Trim(record.Name, ". "))
 		if !validDomain.MatchString(record.Name) && !validLabel.MatchString(record.Name) {
-			return fmt.Errorf("%q is not a name such as printer.%s", record.Name, s.Domain)
+			return fault.Newf("%q is not a name such as printer.%s", record.Name, s.Domain)
 		}
 		if record.Name == s.Domain || slices.Contains(s.hosts(), record.Name) {
-			return fmt.Errorf("%s belongs to Nodekeep", record.Name)
+			return fault.Newf("%s belongs to Nodekeep", record.Name)
 		}
 		if _, err := netip.ParseAddr(record.Address); err != nil {
-			return fmt.Errorf("%q is not an address", record.Address)
+			return fault.Newf("%q is not an address", record.Address)
 		}
 	}
 	return s.Certificate.check()
@@ -126,13 +125,13 @@ func (c *Certificate) check() error {
 		c.Provider = ""
 	case choices.CertificateDNS:
 		if _, known := c.provider(); !known {
-			return fmt.Errorf("%q is not a DNS provider that Nodekeep knows", c.Provider)
+			return fault.Newf("%q is not a DNS provider that Nodekeep knows", c.Provider)
 		}
 	default:
-		return errors.New("choose how this node gets its certificate")
+		return fault.New("choose how this node gets its certificate")
 	}
 	if address, err := mail.ParseAddress(c.Email); err != nil || address.Address != c.Email || strings.ContainsAny(c.Email, "\"'$\\ ") {
-		return fmt.Errorf("%q is not an email address, which Let's Encrypt needs", c.Email)
+		return fault.Newf("%q is not an email address, which Let's Encrypt needs", c.Email)
 	}
 	return nil
 }

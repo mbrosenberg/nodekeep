@@ -57,7 +57,7 @@ func New(opts Options) (http.Handler, error) {
 // that identifies the caller.
 func passOn(opts Options) http.Handler {
 	errorWriter := connect.NewErrorWriter()
-	return &httputil.ReverseProxy{
+	proxy := &httputil.ReverseProxy{
 		Transport: agentclient.NewTransport(opts.AgentSocket),
 		// Streams reach the browser at once.
 		FlushInterval: -1,
@@ -81,6 +81,12 @@ func passOn(opts Options) http.Handler {
 			_ = errorWriter.Write(w, r, connect.NewError(connect.CodeUnavailable, errors.New("the agent does not answer; it may be restarting")))
 		},
 	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The agent can answer before the proxy has seen the end of the request. Otherwise,
+		// the start of the answer would close the request, and that ends the answer too.
+		_ = http.NewResponseController(w).EnableFullDuplex() // Only HTTP/1 needs it.
+		proxy.ServeHTTP(w, r)
+	})
 }
 
 // contentSecurityPolicy permits only the files of Nodekeep itself. The interface sets

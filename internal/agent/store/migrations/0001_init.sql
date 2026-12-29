@@ -13,6 +13,10 @@ CREATE TABLE sessions (
 CREATE TABLE runs (
     sequence    INTEGER PRIMARY KEY,
     id          TEXT NOT NULL UNIQUE,
+    -- What was changed, as the contract names it, such as "show_secret".
+    kind        TEXT NOT NULL DEFAULT '',
+    -- What the change was about, such as the path of a secret.
+    subject     TEXT NOT NULL DEFAULT '',
     title       TEXT NOT NULL,
     actor       TEXT NOT NULL,
     status      TEXT NOT NULL CHECK (status IN ('running', 'succeeded', 'failed', 'canceled')),

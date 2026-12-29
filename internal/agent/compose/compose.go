@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
+	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/registry"
 )
 
@@ -194,10 +195,10 @@ func (c *Compose) Resolve(ctx context.Context, stack Stack) ([]byte, error) {
 	run.Timeout = time.Minute
 	data, err := c.Runner.Output(ctx, run)
 	if err != nil {
-		return nil, errors.New(strings.ReplaceAll(err.Error(), dir+"/", ""))
+		return nil, fault.New(strings.ReplaceAll(err.Error(), dir+"/", ""))
 	}
 	if !json.Valid(data) {
-		return nil, errors.New("Docker Compose did not answer properly")
+		return nil, fault.New("Docker Compose did not answer properly")
 	}
 	return bytes.ReplaceAll(data, []byte(dir), []byte(c.Path(stack.Name))), nil
 }

@@ -9,7 +9,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -17,6 +16,9 @@ import (
 	"sync"
 	"time"
 
+	"connectrpc.com/connect"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/rest"
 )
 
@@ -28,14 +30,14 @@ const tokenReserve = 5 * time.Minute
 
 // Errors that are fit for users.
 var (
-	ErrUnreachable = errors.New("OpenBao does not run")
-	ErrSealed      = errors.New("OpenBao is locked, because its key is missing or wrong")
-	ErrNotReady    = errors.New("OpenBao is not set up yet")
-	ErrCredentials = errors.New("OpenBao does not accept the access of Nodekeep")
-	ErrDenied      = errors.New("OpenBao does not let Nodekeep do that")
-	ErrAnswer      = errors.New("OpenBao did not answer properly")
-	ErrNotFound    = errors.New("there is no such secret")
-	ErrConflict    = errors.New("the secret has changed in the meantime; open it again")
+	ErrUnreachable = fault.Of(connect.CodeUnavailable, "OpenBao does not run")
+	ErrSealed      = fault.New("OpenBao is locked, because its key is missing or wrong")
+	ErrNotReady    = fault.New("OpenBao is not set up yet")
+	ErrCredentials = fault.New("OpenBao does not accept the access of Nodekeep")
+	ErrDenied      = fault.New("OpenBao does not let Nodekeep do that")
+	ErrAnswer      = fault.New("OpenBao did not answer properly")
+	ErrNotFound    = fault.Of(connect.CodeNotFound, "there is no such secret")
+	ErrConflict    = fault.New("the secret has changed in the meantime; open it again")
 )
 
 // Client talks to OpenBao. It is safe for concurrent use.
@@ -238,7 +240,7 @@ func plain(name string) bool {
 func checkPath(path string) error {
 	parts := strings.Split(path, "/")
 	if len(parts) != 2 || (parts[0] != ScopeApps && parts[0] != ScopePlatform) || !plain(parts[1]) {
-		return fmt.Errorf("%q is not the path of a secret", path)
+		return fault.Newf("%q is not the path of a secret", path)
 	}
 	return nil
 }

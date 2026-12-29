@@ -7,13 +7,14 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 )
 
 const (
@@ -27,9 +28,9 @@ const (
 
 // Errors that are fit for users.
 var (
-	ErrNotFound = errors.New("the registry has no such image, or Nodekeep may not see it")
-	ErrLimited  = errors.New("the registry accepts no more requests for now")
-	ErrAnswer   = errors.New("the registry did not answer properly")
+	ErrNotFound = fault.New("the registry has no such image, or Nodekeep may not see it")
+	ErrLimited  = fault.New("the registry accepts no more requests for now")
+	ErrAnswer   = fault.New("the registry did not answer properly")
 )
 
 // Login is an account at a registry.
@@ -66,13 +67,13 @@ func (s *session) send(ctx context.Context, method, target, accept string) (*htt
 		}
 		resp, err := s.client.HTTP.Do(req)
 		if err != nil {
-			return nil, nil, fmt.Errorf("the registry %s does not answer", s.r.Registry)
+			return nil, nil, fault.Newf("the registry %s does not answer", s.r.Registry)
 		}
 		body, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes))
 		resp.Body.Close()
 		switch {
 		case err != nil:
-			return nil, nil, fmt.Errorf("the registry %s does not answer", s.r.Registry)
+			return nil, nil, fault.Newf("the registry %s does not answer", s.r.Registry)
 		case resp.StatusCode == http.StatusOK:
 			return resp, body, nil
 		case resp.StatusCode == http.StatusUnauthorized && attempt == 0:
@@ -119,7 +120,7 @@ func (s *session) signIn(ctx context.Context, challenge string) (string, error) 
 	}
 	resp, err := s.client.HTTP.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("the registry %s does not answer", s.r.Registry)
+		return "", fault.Newf("the registry %s does not answer", s.r.Registry)
 	}
 	defer resp.Body.Close()
 	var body struct {
@@ -185,8 +186,22 @@ func (r Reference) version() string { return cmp.Or(r.Digest, r.Tag) }
 
 // Digest returns the digest for which a tag stands now.
 func (c *Client) Digest(ctx context.Context, r Reference) (string, error) {
+	return c.digest(ctx, &session{client: c, r: r}, r.version())
+}
+
+// First returns the first of the tags that the repository has, or ErrNotFound.
+func (c *Client) First(ctx context.Context, r Reference, tags []string) (string, error) {
 	s := &session{client: c, r: r}
-	resp, _, err := s.send(ctx, http.MethodHead, c.address(r, "/manifests/"+r.version()), manifestTypes)
+	for _, tag := range tags {
+		if _, err := c.digest(ctx, s, tag); !errors.Is(err, ErrNotFound) {
+			return tag, err
+		}
+	}
+	return "", ErrNotFound
+}
+
+func (c *Client) digest(ctx context.Context, s *session, version string) (string, error) {
+	resp, _, err := s.send(ctx, http.MethodHead, c.address(s.r, "/manifests/"+version), manifestTypes)
 	if err != nil {
 		return "", err
 	}
@@ -206,7 +221,7 @@ type Config struct {
 }
 
 // ErrArchitecture means that an image does not run on the processor of this node.
-var ErrArchitecture = fmt.Errorf("the image does not run on the processor of this node, which is %s", runtime.GOARCH)
+var ErrArchitecture = fault.Newf("the image does not run on the processor of this node, which is %s", runtime.GOARCH)
 
 // Config returns the configuration of an image for the processor of this node.
 func (c *Client) Config(ctx context.Context, r Reference) (Config, error) {

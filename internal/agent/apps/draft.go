@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/registry"
 	"github.com/mbrosenberg/nodekeep/internal/text"
 )
@@ -74,14 +75,11 @@ func (f *File) image(service string) string {
 	return ""
 }
 
-// databases are images that answer to other containers only.
-var databases = regexp.MustCompile(`(^|/)(postgres|postgis|pgvector|mariadb|mysql|redis|valkey|mongo|memcached|rabbitmq|elasticsearch)(-[a-z]+)?([:@]|$)`)
-
 // findPort finds out where an app answers: from its Compose file, or from its images.
 func (a *Apps) findPort(ctx context.Context, d *Draft, file *File) {
 	var services []string
 	for _, name := range file.Services() {
-		if !databases.MatchString(file.image(name)) {
+		if databaseOf(file.image(name)) == nil {
 			services = append(services, name)
 		}
 	}
@@ -169,86 +167,84 @@ func (a *Apps) FromRepository(ctx context.Context, name string) (Draft, error) {
 	if err != nil {
 		return Draft{}, err
 	}
-	ref := cmp.Or(release, repository.DefaultBranch)
-	files, err := a.GitHub.Files(ctx, name, "", ref)
+	source := Source{Repository: name, Ref: cmp.Or(release, repository.DefaultBranch)}
+	files, err := a.GitHub.Files(ctx, name, source.Ref)
 	if err != nil {
 		return Draft{}, err
 	}
 	d := draft(path.Base(name))
-	d.App.Source = Source{Repository: name, Ref: ref}
-	image, built := a.builtImage(ctx, name, release)
+	d.App.Source = source
 	found := slices.IndexFunc(composeNames, func(name string) bool { return slices.Contains(files, name) })
 	if found < 0 {
 		if !slices.Contains(files, "Dockerfile") {
-			return Draft{}, fmt.Errorf("%s has neither a Compose file nor a Dockerfile", name)
+			return Draft{}, fault.Newf("%s has neither a Compose file nor a Dockerfile", name)
 		}
-		var config registry.Config
+		image, built, err := a.builtImage(ctx, name, release)
+		if err != nil {
+			return Draft{}, err
+		}
 		if built {
-			if r, err := registry.Parse(image); err == nil {
-				if config, err = a.Registry.Config(ctx, r); err != nil {
-					return Draft{}, err
-				}
-			}
-		} else {
-			d.Workflow = workflow
+			d, err = a.FromImage(ctx, image)
+			d.App.Source = source
+			return d, err
 		}
-		d.Service, d.Port = d.Name, lowestPort(config)
-		d.App.Compose = composeFor(d.Name, image, slices.Sorted(maps.Keys(config.Volumes)))
+		d.Service, d.App.Compose, d.Workflow = d.Name, composeFor(d.Name, image, nil), workflow
 		return d, nil
 	}
-	content, err := a.GitHub.File(ctx, name, composeNames[found], ref)
+	content, err := a.GitHub.File(ctx, name, composeNames[found], source.Ref)
 	if err != nil {
 		return Draft{}, err
 	}
 	file, err := Parse(content)
 	if err != nil {
-		return Draft{}, fmt.Errorf("%s: %w", composeNames[found], err)
+		return Draft{}, fault.Newf("%s: %w", composeNames[found], err)
 	}
-	changed := false
-	for _, service := range file.Services() {
-		node, err := file.service(service)
+	d.App.Compose = content
+	if building := file.building(); len(building) > 0 {
+		// GitHub has built this image, and the node builds none.
+		image, built, err := a.builtImage(ctx, name, release)
 		if err != nil {
 			return Draft{}, err
 		}
-		// GitHub has built this image, and the node builds none.
-		if value(node, "build") != nil {
-			if !built {
-				d.Workflow = workflow
-			}
+		if !built {
+			d.Workflow = workflow
+		}
+		for _, service := range building {
 			if err := file.SetImage(service, image); err != nil {
 				return Draft{}, err
 			}
-			changed = true
 		}
-	}
-	d.App.Compose = content
-	if changed {
 		d.App.Compose = file.String()
 	}
 	a.findPort(ctx, &d, file)
 	return d, nil
 }
 
+// building returns the services whose image Compose would build.
+func (f *File) building() []string {
+	return slices.DeleteFunc(f.Services(), func(name string) bool {
+		node, err := f.service(name)
+		return err != nil || value(node, "build") == nil
+	})
+}
+
 // builtImage returns the image that GitHub has built for a release, or the newest one. ok
 // is false if there is none yet.
-func (a *Apps) builtImage(ctx context.Context, repository, release string) (image string, ok bool) {
+func (a *Apps) builtImage(ctx context.Context, repository, release string) (image string, ok bool, err error) {
 	name := "ghcr.io/" + strings.ToLower(repository)
 	tags := []string{"latest", "main"}
 	if release != "" {
 		tags = append([]string{strings.TrimPrefix(release, "v"), release}, tags...)
 	}
-	for _, tag := range tags {
-		r, err := registry.Parse(name + ":" + tag)
-		if err != nil {
-			continue
-		}
-		if _, err := a.Registry.Digest(ctx, r); err == nil {
-			return name + ":" + tag, true
-		} else if !errors.Is(err, registry.ErrNotFound) {
-			break
-		}
+	r, err := registry.Parse(name)
+	if err != nil {
+		return "", false, err
 	}
-	return name + ":" + tags[0], false
+	tag, err := a.Registry.First(ctx, r, tags)
+	if errors.Is(err, registry.ErrNotFound) {
+		return name + ":" + tags[0], false, nil
+	}
+	return name + ":" + tag, true, err
 }
 
 // workflow lets GitHub build the image of a repository for each release.

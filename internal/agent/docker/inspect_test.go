@@ -38,11 +38,11 @@ func TestInspect(t *testing.T) {
 	client := NewClient(serveEngine(t, mux), hostMB)
 
 	want := Detail{
-		Image: "demo/photos:2.4.1", ImageID: imageID, MemoryLimit: 128 << 20, EnvKeys: []string{"EMPTY", "PATH", "TOKEN"}, ImageEnvKeys: []string{"PATH"},
-		State: "running", StartedAt: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC), Restarts: 2, RestartPolicy: "always",
-		Mounts:      []Mount{{Target: "/albums", Source: "/srv/photos", ReadOnly: true}, {Target: "/data", Source: "photos_data", Volume: true}},
+		ImageID: imageID, EnvKeys: []string{"EMPTY", "PATH", "TOKEN"}, ImageEnvKeys: []string{"PATH"},
+		StartedAt: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC), Restarts: 2, RestartPolicy: "always",
+		Mounts:      []Mount{{Target: "/albums", Source: "/srv/photos", ReadOnly: true}, {Target: "/data", Source: "photos_data"}},
 		Addresses:   []Address{{Network: "photos-web", IP: "172.18.0.5"}},
-		Confinement: Confinement{Networks: []string{"photos-web"}, Published: []PublishedPort{{HostIP: "127.0.0.1", HostPort: 8102, Port: 8080, Protocol: "tcp"}}},
+		Confinement: Confinement{MemoryLimited: true, Published: []PublishedPort{{HostIP: "127.0.0.1", HostPort: 8102, Port: 8080, Protocol: "tcp"}}},
 	}
 	got, err := client.Inspect(t.Context(), webID)
 	if err != nil || !reflect.DeepEqual(got, want) {
@@ -109,7 +109,7 @@ func TestInspectConfinement(t *testing.T) {
 
 	want := Confinement{
 		User: "1000:1000", ReadonlyRootfs: true, CapDrop: []string{"ALL"}, CapAdd: []string{"CHOWN", "NET_BIND_SERVICE"},
-		NoNewPrivileges: true, NetworkMode: "platform", Networks: []string{"nodekeep-control", "platform"},
+		NoNewPrivileges: true, NetworkMode: "platform",
 		Published: []PublishedPort{
 			{HostPort: 53, Port: 53, Protocol: "udp"},
 			{HostIP: "127.0.0.1", HostPort: 8102, Port: 8080, Protocol: "tcp"},
@@ -142,7 +142,7 @@ func TestInspectDefaults(t *testing.T) {
 	got := inspectOne(t, `{"Image":"none","Config":{"Image":"demo/old:1","User":""},
 		"HostConfig":{"CapDrop":null,"CapAdd":null,"SecurityOpt":null,"Binds":null,"NetworkMode":"bridge","PortBindings":{}},
 		"Mounts":[],"NetworkSettings":{"Networks":{"bridge":{}},"Ports":{"80/tcp":null}}}`, "")
-	want := Confinement{NetworkMode: "bridge", Networks: []string{"bridge"}}
+	want := Confinement{NetworkMode: "bridge"}
 	if !reflect.DeepEqual(got.Confinement, want) {
 		t.Errorf("Confinement = %+v, want %+v", got.Confinement, want)
 	}

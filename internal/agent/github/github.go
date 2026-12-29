@@ -11,17 +11,18 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/rest"
 )
 
 // Errors that are fit for users.
 var (
-	ErrNotFound = errors.New("GitHub has no such repository, or Nodekeep may not see it")
-	ErrDenied   = errors.New("GitHub does not accept the access of Nodekeep")
-	ErrLimited  = errors.New("GitHub accepts no more requests for now; try again in an hour")
-	ErrAnswer   = errors.New("GitHub did not answer properly")
+	ErrNotFound = fault.New("GitHub has no such repository, or Nodekeep may not see it")
+	ErrDenied   = fault.New("GitHub does not accept the access of Nodekeep")
+	ErrLimited  = fault.New("GitHub accepts no more requests for now; try again in an hour")
+	ErrAnswer   = fault.New("GitHub did not answer properly")
 
-	ErrUnreachable = errors.New("GitHub does not answer")
+	ErrUnreachable = fault.New("GitHub does not answer")
 )
 
 // Client reads from GitHub. It is safe for concurrent use.
@@ -105,7 +106,7 @@ func Name(text string) (string, error) {
 	}
 	parts := strings.Split(strings.TrimSuffix(strings.Trim(text, "/"), ".git"), "/")
 	if len(parts) < 2 || !validName.MatchString(parts[0]+"/"+parts[1]) || strings.Trim(parts[1], ".") == "" {
-		return "", errors.New("this is not a repository on GitHub, such as example/photos")
+		return "", fault.New("this is not a repository on GitHub, such as example/photos")
 	}
 	return parts[0] + "/" + parts[1], nil
 }
@@ -128,10 +129,10 @@ func (c *Client) LatestRelease(ctx context.Context, name string) (string, error)
 	return release.Tag, nil
 }
 
-// Files returns the names of the files in a directory of a repository.
-func (c *Client) Files(ctx context.Context, name, directory, ref string) ([]string, error) {
+// Files returns the names of the files at the top of a repository.
+func (c *Client) Files(ctx context.Context, name, ref string) ([]string, error) {
 	var entries []struct{ Name, Type string }
-	path := "/repos/" + name + "/contents/" + directory + "?ref=" + url.QueryEscape(ref)
+	path := "/repos/" + name + "/contents/?ref=" + url.QueryEscape(ref)
 	if err := c.fetch(ctx, path, &entries); err != nil {
 		if errors.Is(err, ErrNotFound) {
 			err = nil

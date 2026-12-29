@@ -85,7 +85,7 @@ func TestAddAppFromGitHub(t *testing.T) {
 		t.Error("GitHub is connected without a token")
 	}
 	connectGitHub := func(token string) *nodekeepv1.Change {
-		return &nodekeepv1.Change{Change: &nodekeepv1.Change_ConnectGithub{ConnectGithub: &nodekeepv1.ConnectGitHub{Token: token}}}
+		return &nodekeepv1.Change{Change: &nodekeepv1.Change_SetSecrets{SetSecrets: &nodekeepv1.SetSecrets{Path: "platform/github", Values: []*nodekeepv1.SecretValue{{Name: "TOKEN", Value: token}}}}}
 	}
 	if got := b.refused(connectGitHub("wrong")); !strings.Contains(got, "does not accept") {
 		t.Errorf("a wrong token: %s", got)
@@ -324,7 +324,7 @@ func TestContainer(t *testing.T) {
 		}
 		return response.Msg
 	}
-	if got := get("photos-web"); got.GetWorkloadTitle() != "Photos" || got.GetProblem() != nil || got.GetStartTime() == nil || len(got.GetIsolation()) != 9 || !strings.HasPrefix(got.GetImageDigest(), "sha256:") {
+	if got := get("photos-web"); got.GetWorkloadTitle() != "Photos" || got.GetProblem() != nil || got.GetStartTime() == nil || len(got.GetIsolation()) != 12 || !strings.HasPrefix(got.GetImageDigest(), "sha256:") {
 		t.Errorf("container = %v", got)
 	}
 	web := s.Engine.Find("photos-web")

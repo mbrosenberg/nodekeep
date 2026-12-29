@@ -13,6 +13,9 @@ import (
 	"net/url"
 	"time"
 
+	"connectrpc.com/connect"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/rest"
 )
 
@@ -20,10 +23,10 @@ const pageSize = 100
 
 // Errors that are fit for users.
 var (
-	ErrUnreachable = errors.New("Pocket ID does not run")
-	ErrAccess      = errors.New("Pocket ID does not accept the access of Nodekeep")
-	ErrNotFound    = errors.New("Pocket ID does not know that any more; load the page again")
-	ErrAnswer      = errors.New("Pocket ID did not answer properly")
+	ErrUnreachable = fault.Of(connect.CodeUnavailable, "Pocket ID does not run")
+	ErrAccess      = fault.New("Pocket ID does not accept the access of Nodekeep")
+	ErrNotFound    = fault.New("Pocket ID does not know that any more; load the page again")
+	ErrAnswer      = fault.New("Pocket ID did not answer properly")
 )
 
 // Client talks to Pocket ID. It is safe for concurrent use.
@@ -59,7 +62,7 @@ func (c *Client) call(ctx context.Context, method, path string, body, target any
 		// Pocket ID explains what is wrong with a request, such as a name that exists.
 		var problem struct{ Error string }
 		if status < 500 && json.Unmarshal(data, &problem) == nil && problem.Error != "" {
-			return fmt.Errorf("Pocket ID refuses: %s", problem.Error)
+			return fault.Newf("Pocket ID refuses: %s", problem.Error)
 		}
 		return ErrAnswer
 	case target != nil && json.Unmarshal(data, target) != nil:

@@ -8,13 +8,14 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"time"
 
+	"connectrpc.com/connect"
 	"github.com/coreos/go-oidc/v3/oidc"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 )
 
@@ -30,7 +31,7 @@ const (
 
 // ErrDenied means that a token does not prove what it should. The errors that wrap it
 // are fit for users.
-var ErrDenied = errors.New("the sign-in was not accepted")
+var ErrDenied = fault.Of(connect.CodePermissionDenied, "the sign-in was not accepted")
 
 func denied(reason string) error { return fmt.Errorf("%w: %s", ErrDenied, reason) }
 

@@ -3,7 +3,6 @@ package apps
 import (
 	"bytes"
 	"errors"
-	"fmt"
 	"io"
 	"regexp"
 	"slices"
@@ -11,6 +10,8 @@ import (
 	"strings"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 )
 
 // File is a Compose file that is changed in place, so that comments and the order stay.
@@ -24,21 +25,21 @@ func Parse(text string) (*File, error) {
 	var document yaml.Node
 	decoder := yaml.NewDecoder(strings.NewReader(text))
 	if err := decoder.Decode(&document); err != nil && !errors.Is(err, io.EOF) {
-		return nil, errors.New(strings.TrimPrefix(err.Error(), "yaml: "))
+		return nil, fault.New(strings.TrimPrefix(err.Error(), "yaml: "))
 	}
 	// Compose would merge them.
 	if err := decoder.Decode(&yaml.Node{}); !errors.Is(err, io.EOF) {
-		return nil, errors.New("the file has more than one document")
+		return nil, fault.New("the file has more than one document")
 	}
 	if len(document.Content) != 1 || document.Content[0].Kind != yaml.MappingNode {
-		return nil, errors.New("this is not a Compose file")
+		return nil, fault.New("this is not a Compose file")
 	}
 	if size(&document, maxNodes) < 0 {
-		return nil, errors.New("the file is too large")
+		return nil, fault.New("the file is too large")
 	}
 	file := &File{root: &document}
 	if services := value(document.Content[0], "services"); services == nil || services.Kind != yaml.MappingNode {
-		return nil, errors.New("the file has no services")
+		return nil, fault.New("the file has no services")
 	}
 	return file, nil
 }
@@ -152,7 +153,7 @@ func (f *File) Images() []string {
 func (f *File) service(name string) (*yaml.Node, error) {
 	service := value(value(f.root.Content[0], "services"), name)
 	if service == nil || service.Kind != yaml.MappingNode {
-		return nil, fmt.Errorf("the app has no service %s", name)
+		return nil, fault.Newf("the app has no service %s", name)
 	}
 	return service, nil
 }
@@ -201,15 +202,20 @@ type Setting struct{ Name, Value string }
 
 // Settings returns the variables of a service that contain no reference to a secret.
 func (f *File) Settings(service string) []Setting {
-	node, err := f.service(service)
-	if err != nil {
-		return nil
-	}
 	var settings []Setting
-	add := func(name, text string) {
+	f.environment(service, func(name, text string) {
 		if len(references(text)) == 0 {
 			settings = append(settings, Setting{name, strings.ReplaceAll(text, "$$", "$")})
 		}
+	})
+	return settings
+}
+
+// environment calls yield for each variable that the file gives to a service.
+func (f *File) environment(service string, yield func(name, text string)) {
+	node, err := f.service(service)
+	if err != nil {
+		return
 	}
 	environment := value(node, "environment")
 	if environment != nil && environment.Alias != nil {
@@ -220,17 +226,16 @@ func (f *File) Settings(service string) []Setting {
 	case environment.Kind == yaml.MappingNode:
 		for i := 0; i+1 < len(environment.Content); i += 2 {
 			if environment.Content[i+1].Kind == yaml.ScalarNode {
-				add(environment.Content[i].Value, environment.Content[i+1].Value)
+				yield(environment.Content[i].Value, environment.Content[i+1].Value)
 			}
 		}
 	case environment.Kind == yaml.SequenceNode:
 		for _, item := range environment.Content {
 			if name, text, ok := strings.Cut(item.Value, "="); ok {
-				add(name, text)
+				yield(name, text)
 			}
 		}
 	}
-	return settings
 }
 
 // Set changes a variable of a service.
@@ -318,6 +323,18 @@ func collect(node *yaml.Node, yield func(Reference)) {
 // References returns the variables of the whole file in the order in which they appear.
 func (f *File) References() []Reference { return distinct(f.root) }
 
+// SecretVariables returns the names of the variables in the container of a service whose
+// value has a reference.
+func (f *File) SecretVariables(service string) []string {
+	var names []string
+	f.environment(service, func(name, text string) {
+		if len(references(text)) > 0 {
+			names = append(names, name)
+		}
+	})
+	return names
+}
+
 // Uses returns the names of the variables that a service gets. all is true if it gets
 // every one, as the file .env.
 func (f *File) Uses(service string) (names []string, all bool) {
@@ -328,19 +345,8 @@ func (f *File) Uses(service string) (names []string, all bool) {
 	for _, item := range distinct(node) {
 		names = append(names, item.Name)
 	}
-	files := value(node, "env_file")
-	if files == nil {
-		return names, false
-	}
-	for _, file := range append([]*yaml.Node{files}, files.Content...) {
-		if file.Kind == yaml.MappingNode {
-			file = value(file, "path")
-		}
-		if file != nil && strings.TrimPrefix(file.Value, "./") == ".env" {
-			return names, true
-		}
-	}
-	return names, false
+	// It can name no other file.
+	return names, value(node, "env_file") != nil
 }
 
 func distinct(node *yaml.Node) []Reference {

@@ -43,7 +43,11 @@ const (
 
 // Run is a change that is being made, or that was made.
 type Run struct {
-	ID         string
+	ID string
+	// Kind is what was changed, such as "show_secret", and Subject what the change was
+	// about, such as the path of a secret.
+	Kind, Subject string
+
 	Title      string
 	Actor      string
 	Status     string
@@ -71,14 +75,14 @@ type Line struct {
 	Text  string
 }
 
-const runColumns = `id, title, actor, status, started_at, finished_at, summary, steps, undo, undone_by`
+const runColumns = `id, kind, subject, title, actor, status, started_at, finished_at, summary, steps, undo, undone_by`
 
 func scanRun(scan func(...any) error) (Run, error) {
 	var run Run
 	var started int64
 	var finished sql.NullInt64
 	var steps string
-	if err := scan(&run.ID, &run.Title, &run.Actor, &run.Status, &started, &finished, &run.Summary, &steps, &run.Undo, &run.UndoneBy); err != nil {
+	if err := scan(&run.ID, &run.Kind, &run.Subject, &run.Title, &run.Actor, &run.Status, &started, &finished, &run.Summary, &steps, &run.Undo, &run.UndoneBy); err != nil {
 		return Run{}, err
 	}
 	run.StartedAt, run.FinishedAt = fromMicros(started), optionalFromMicros(finished)
@@ -93,8 +97,8 @@ func (s *Store) AddRun(ctx context.Context, run Run) error {
 	}
 	err = write(ctx, s.db, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO runs (`+runColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			run.ID, run.Title, run.Actor, run.Status, run.StartedAt.UnixMicro(), optionalMicros(run.FinishedAt), run.Summary, string(steps), run.Undo, run.UndoneBy); err != nil {
+			INSERT INTO runs (`+runColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			run.ID, run.Kind, run.Subject, run.Title, run.Actor, run.Status, run.StartedAt.UnixMicro(), optionalMicros(run.FinishedAt), run.Summary, string(steps), run.Undo, run.UndoneBy); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `
@@ -166,10 +170,18 @@ func (s *Store) UnfinishedRuns(ctx context.Context) ([]Run, error) {
 		`SELECT `+runColumns+` FROM runs WHERE status = 'running' ORDER BY sequence`)
 }
 
-// AppendLine adds a line to the log of a run. The caller numbers the lines, from 1.
-func (s *Store) AppendLine(ctx context.Context, runID string, sequence int, line Line) error {
-	if _, err := s.db.ExecContext(ctx, `INSERT INTO run_lines (run_id, sequence, logged_at, level, text) VALUES (?, ?, ?, ?, ?)`,
-		runID, sequence, line.Time.UnixMicro(), line.Level, line.Text); err != nil {
+// AppendLines adds lines to the log of a run, which has count lines already.
+func (s *Store) AppendLines(ctx context.Context, runID string, count int, lines []Line) error {
+	err := write(ctx, s.db, func(tx *sql.Tx) error {
+		for i, line := range lines {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO run_lines (run_id, sequence, logged_at, level, text) VALUES (?, ?, ?, ?, ?)`,
+				runID, count+i+1, line.Time.UnixMicro(), line.Level, line.Text); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
 		return fmt.Errorf("append to the log of a run: %w", err)
 	}
 	return nil
@@ -228,8 +240,8 @@ func query[T any](ctx context.Context, db *sql.DB, scan func(*sql.Rows) (T, erro
 	return list, rows.Err()
 }
 
-// RunsNamed returns the newest runs whose title starts with prefix.
-func (s *Store) RunsNamed(ctx context.Context, prefix string, limit int) ([]Run, error) {
+// RunsOf returns the newest runs that have made one kind of change.
+func (s *Store) RunsOf(ctx context.Context, kind string, limit int) ([]Run, error) {
 	return query(ctx, s.db, func(rows *sql.Rows) (Run, error) { return scanRun(rows.Scan) },
-		`SELECT `+runColumns+` FROM runs WHERE substr(title, 1, ?) = ? ORDER BY started_at DESC LIMIT ?`, len(prefix), prefix, limit)
+		`SELECT `+runColumns+` FROM runs WHERE kind = ? ORDER BY sequence DESC LIMIT ?`, kind, limit)
 }

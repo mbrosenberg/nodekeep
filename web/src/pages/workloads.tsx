@@ -1,9 +1,11 @@
 import { Link } from '@tanstack/react-router'
 import type { Container, Workload } from '../gen/nodekeep/v1/workload_pb'
-import { Actions, ButtonLink, ChangeButton } from '../ui/action'
-import { bytes, count } from '../ui/format'
-import { type Column, Load, Meter, Page, Status, Table } from '../ui/parts'
-import { runs, stateOf, stateOfAll } from './container-state'
+import { Actions, ButtonLink } from '../ui/action'
+import { count, sum } from '../ui/format'
+import { type Column, Load, Page, Status, Table } from '../ui/parts'
+import { stateOf, stateOfAll } from './container-state'
+import { Memory } from './memory'
+import { Power } from './power'
 import { useWorkloads } from './use-workloads'
 
 interface Row {
@@ -20,20 +22,6 @@ const rowsOf = (workloads: Workload[]): Row[] =>
   ])
 
 const containersOf = (row: Row) => (row.container ? [row.container] : row.workload.containers)
-const sum = (values: (number | undefined)[]) => values.reduce<number>((total, value) => total + (value ?? 0), 0)
-
-function Memory({ containers, name }: { containers: Container[]; name: string }) {
-  const used = sum(containers.map((container) => Number(container.memoryBytes ?? 0)))
-  if (used === 0) return <span className="text-muted">none</span>
-  const limit = containers.length === 1 ? containers[0]?.memoryLimitBytes : undefined
-  if (!limit) return bytes(used)
-  return (
-    <span className="flex flex-col gap-1 whitespace-nowrap">
-      {bytes(used)} of {bytes(limit)}
-      <Meter value={used / Number(limit)} label={`Memory of ${name}`} />
-    </span>
-  )
-}
 
 /** The name of a workload leads to its page. For a service with one container, that is the container. */
 function Name({ workload }: { workload: Workload }) {
@@ -86,14 +74,17 @@ const columns = (kind: string): Column<Row>[] => [
   {
     title: '',
     cell: (row) => {
-      const target = { workload: row.workload.name, container: row.container?.name ?? '' }
-      const subject = row.container?.name ?? row.workload.title
-      const running = containersOf(row).some(runs)
+      const { workload, container } = row
       return (
         <Actions>
-          {running && <ChangeButton compact word="Restart" subject={subject} change={{ case: 'restart', value: target }} />}
-          {running && row.workload.canStop && <ChangeButton compact word="Stop" subject={subject} change={{ case: 'stop', value: target }} />}
-          {!containersOf(row).every(runs) && <ChangeButton compact word="Start" subject={subject} change={{ case: 'start', value: target }} />}
+          <Power
+            compact
+            single={container !== undefined}
+            subject={container?.name ?? workload.title}
+            workload={workload.name}
+            containers={containersOf(row)}
+            canStop={workload.canStop}
+          />
         </Actions>
       )
     },

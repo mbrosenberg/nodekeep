@@ -54,29 +54,39 @@ export function refresh(topics: Topic[]) {
   })
 }
 
+/**
+ * Calls once again and again until the signal ends it, each time with a new connection.
+ * once returns whether it has got anything. After several times without, it waits longer.
+ */
+export async function follow(signal: AbortSignal, once: () => Promise<boolean>) {
+  let wait = 1
+  while (!signal.aborted) {
+    wait = (await once()) ? 1 : Math.min(wait * 2, 30)
+    await new Promise((done) => setTimeout(done, wait * 1000))
+  }
+}
+
 /** Follows the events of the node for as long as the page is open. */
 export function useEvents() {
   useEffect(() => {
     const abort = new AbortController()
-    const listen = async () => {
-      let missed = false
-      for (let wait = 1; !abort.signal.aborted; wait = Math.min(wait * 2, 30)) {
-        try {
-          for await (const event of api.watchEvents({}, { signal: abort.signal })) {
-            if (missed) void queries.invalidateQueries()
-            missed = false
-            wait = 1
-            refresh(event.topics)
-          }
-        } catch {
-          // Try again below.
+    let missed = false
+    void follow(abort.signal, async () => {
+      let heard = false
+      try {
+        for await (const event of api.watchEvents({}, { signal: abort.signal })) {
+          if (missed) void queries.invalidateQueries()
+          missed = false
+          heard = true
+          refresh(event.topics)
         }
-        // Nobody tells what happens while there is no connection.
-        missed = true
-        await new Promise((done) => setTimeout(done, wait * 1000))
+      } catch {
+        // Try again.
       }
-    }
-    void listen()
+      // Nobody tells what happens while there is no connection.
+      missed = true
+      return heard
+    })
     return () => abort.abort()
   }, [])
 }

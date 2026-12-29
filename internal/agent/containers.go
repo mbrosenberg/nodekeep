@@ -4,15 +4,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/metrics"
+
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
+	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/internal/text"
 )
@@ -22,7 +27,7 @@ const maxTail = 5000
 
 func (s *service) GetContainer(ctx context.Context, req *connect.Request[nodekeepv1.GetContainerRequest]) (*connect.Response[nodekeepv1.GetContainerResponse], error) {
 	name := req.Msg.GetName()
-	containers, err := s.Docker.Containers(ctx)
+	containers, err := s.Docker.List(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -30,6 +35,7 @@ func (s *service) GetContainer(ctx context.Context, req *connect.Request[nodekee
 	if i < 0 {
 		return nil, docker.ErrNotFound
 	}
+	s.Docker.AddUsage(ctx, containers[i:i+1])
 	container := containers[i]
 	detail, err := s.Docker.Inspect(ctx, container.ID)
 	if err != nil {
@@ -38,13 +44,13 @@ func (s *service) GetContainer(ctx context.Context, req *connect.Request[nodekee
 	response := &nodekeepv1.GetContainerResponse{
 		Container: containersToProto(containers[i : i+1])[0], CanStop: true, ImageDigest: imageDigest(detail),
 		Restarts: int32(detail.Restarts), RestartPolicy: detail.RestartPolicy, //nolint:gosec // Docker counts up from zero.
-		Problem: problemOf(container, detail), Isolation: isolation(detail),
+		Problem: problemOf(container, detail), Isolation: isolation(detail.Confinement),
 	}
-	apps, services, _, err := s.group(ctx, containers)
+	hosted, services, _, err := s.group(ctx, containers)
 	if err != nil {
 		return nil, err
 	}
-	for _, w := range append(apps, services...) {
+	for _, w := range append(hosted, services...) {
 		if w.name == container.Stack {
 			response.Workload, response.WorkloadTitle, response.Platform, response.CanStop = w.name, w.title, w.service != nil, w.canStop()
 		}
@@ -58,9 +64,13 @@ func (s *service) GetContainer(ctx context.Context, req *connect.Request[nodekee
 	for _, address := range detail.Addresses {
 		response.Networks = append(response.Networks, &nodekeepv1.ContainerNetwork{Name: address.Network, Address: address.IP})
 	}
+	secrets, err := s.secretVariables(ctx, container)
+	if err != nil {
+		return nil, err
+	}
 	for _, key := range detail.EnvKeys {
 		origin := nodekeepv1.EnvironmentOrigin_ENVIRONMENT_ORIGIN_COMPOSE
-		if _, ok := container.Secrets[key]; ok {
+		if slices.Contains(secrets, key) {
 			origin = nodekeepv1.EnvironmentOrigin_ENVIRONMENT_ORIGIN_SECRET
 		} else if slices.Contains(detail.ImageEnvKeys, key) {
 			origin = nodekeepv1.EnvironmentOrigin_ENVIRONMENT_ORIGIN_IMAGE
@@ -68,6 +78,30 @@ func (s *service) GetContainer(ctx context.Context, req *connect.Request[nodekee
 		response.Environment = append(response.Environment, &nodekeepv1.Environment{Name: key, Origin: origin})
 	}
 	return connect.NewResponse(response), nil
+}
+
+// secretVariables returns the names of the variables of a container whose values come from
+// OpenBao.
+func (s *service) secretVariables(ctx context.Context, container docker.Container) ([]string, error) {
+	if len(container.Secrets) == 0 {
+		return nil, nil
+	}
+	app, _, err := s.Apps.Load(ctx, container.Stack)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	file, err := apps.Parse(app.Compose)
+	if err != nil {
+		return nil, err
+	}
+	names := file.SecretVariables(container.Service)
+	if _, all := file.Uses(container.Service); all {
+		names = slices.AppendSeq(names, maps.Keys(container.Secrets))
+	}
+	return names, nil
 }
 
 // imageDigest returns the digest under which registries know the image, if there is one.
@@ -103,34 +137,37 @@ func problemOf(container docker.Container, detail docker.Detail) *nodekeepv1.Pro
 	return nil
 }
 
-// isolation says what keeps a container away from the node.
-func isolation(detail docker.Detail) []*nodekeepv1.IsolationCheck {
-	c := detail.Confinement
-	user, _, _ := strings.Cut(c.User, ":")
-	root := user == "" || user == "root" || user == "0"
+func isolation(confinement docker.Confinement) []*nodekeepv1.IsolationCheck {
 	var checks []*nodekeepv1.IsolationCheck
-	add := func(passed bool, good, bad string) {
-		title := good
-		if !passed {
-			title = bad
+	for _, check := range confinement.Checks() {
+		title := check.Good
+		if !check.Passed {
+			title = check.Bad
 		}
-		checks = append(checks, &nodekeepv1.IsolationCheck{Title: title, Passed: passed})
+		checks = append(checks, &nodekeepv1.IsolationCheck{Title: title, Passed: check.Passed})
 	}
-	add(!root, "Runs as user "+user+", not as root", "Runs as root inside the container")
-	add(!c.Privileged, "Has no control over the node", "Is privileged, so it can control the node")
-	add(slices.Contains(c.CapDrop, "ALL") && len(c.CapAdd) == 0, "Has no special rights", "Has special rights of Linux that it may not need")
-	add(c.NoNewPrivileges, "Cannot get more rights", "Its programs can get more rights")
-	add(!c.DockerSocket, "Has no access to Docker", "Has access to Docker, so it can control the node")
-	add(detail.MemoryLimit > 0, "Has a memory limit", "Has no memory limit")
-	add(c.ReadonlyRootfs, "Cannot change its own files", "Can change its own files")
-	add(c.NetworkMode != "host", "Has a network of its own", "Uses the network of the node")
-	add(len(c.Published) == 0, "Opens no port of the node", "Opens a port of the node, past Traefik")
 	return checks
+}
+
+// maxSamples is how many samples a chart can show.
+const maxSamples = 300
+
+// thinned returns every nth sample, and always the newest one.
+func thinned(samples []metrics.Sample) []metrics.Sample {
+	step := (len(samples) + maxSamples - 1) / maxSamples
+	if step <= 1 {
+		return samples
+	}
+	var kept []metrics.Sample
+	for i := (len(samples) - 1) % step; i < len(samples); i += step {
+		kept = append(kept, samples[i])
+	}
+	return kept
 }
 
 func (s *service) ListSamples(_ context.Context, req *connect.Request[nodekeepv1.ListSamplesRequest]) (*connect.Response[nodekeepv1.ListSamplesResponse], error) {
 	response := &nodekeepv1.ListSamplesResponse{}
-	for _, sample := range s.Metrics.Of(req.Msg.GetContainer()) {
+	for _, sample := range thinned(s.Metrics.Of(req.Msg.GetContainer())) {
 		response.Samples = append(response.Samples, &nodekeepv1.Sample{Time: timestamppb.New(sample.Time), CpuPercent: sample.CPU, MemoryBytes: sample.Memory})
 	}
 	return connect.NewResponse(response), nil

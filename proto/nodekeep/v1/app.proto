@@ -55,8 +55,6 @@ message AppService {
   repeated int32 ports = 6;
   // Ports of the node that lead to it, past Traefik.
   repeated string published_ports = 7;
-  // The variables that it gets.
-  repeated string variables = 8;
 }
 
 message Setting {
@@ -190,12 +188,6 @@ message RemoveApp {
   string name = 1;
   // Whether its volumes and secrets are deleted too.
   bool delete_data = 2;
-}
-
-// ConnectGitHub gives Nodekeep access to repositories and images.
-message ConnectGitHub {
-  // Empty to remove the access.
-  string token = 1 [debug_redact = true];
 }
 
 // SecretValue is a new value of a secret.

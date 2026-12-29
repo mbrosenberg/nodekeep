@@ -3,6 +3,7 @@ package docker
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -41,6 +42,15 @@ func (c *Client) Members(ctx context.Context, network string) ([]string, error) 
 	}
 	slices.Sort(names)
 	return names, nil
+}
+
+// NetworksOf returns the names of the networks of a container, sorted.
+func (c *Client) NetworksOf(ctx context.Context, container string) ([]string, error) {
+	var detail struct {
+		NetworkSettings struct{ Networks map[string]struct{} }
+	}
+	err := c.getJSON(ctx, "/containers/"+container+"/json", nil, &detail)
+	return slices.Sorted(maps.Keys(detail.NetworkSettings.Networks)), err
 }
 
 // Join adds a running container to a network, in which others find it under the aliases

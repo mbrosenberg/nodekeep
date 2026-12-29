@@ -10,6 +10,7 @@ import { bytes, count, when } from '../ui/format'
 import { Icon } from '../ui/icons'
 import { Facts, Lines, Load, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
 import { runs, stateOf } from './container-state'
+import { Power } from './power'
 
 type Shown = GetContainerResponse & { container: NonNullable<GetContainerResponse['container']> }
 
@@ -29,7 +30,6 @@ function ContainerPage({ children }: { children: (shown: Shown) => ReactNode }) 
       {(shown) => {
         const { container, workload, workloadTitle, platform, canStop } = shown
         const state = stateOf(container)
-        const target = { workload, container: name }
         const app = workload && !platform
         return (
           <Page
@@ -40,15 +40,7 @@ function ContainerPage({ children }: { children: (shown: Shown) => ReactNode }) 
             ]}
             status={<Status tone={state.tone}>{state.text}</Status>}
             text={container.image}
-            actions={
-              workload && (
-                <>
-                  {runs(container) && <ChangeButton word="Restart" subject={name} change={{ case: 'restart', value: target }} />}
-                  {runs(container) && canStop && <ChangeButton word="Stop" subject={name} change={{ case: 'stop', value: target }} />}
-                  {!runs(container) && <ChangeButton word="Start" subject={name} change={{ case: 'start', value: target }} />}
-                </>
-              )
-            }
+            actions={workload && <Power single subject={name} workload={workload} containers={[container]} canStop={canStop} />}
           >
             <Tabs
               label={name}

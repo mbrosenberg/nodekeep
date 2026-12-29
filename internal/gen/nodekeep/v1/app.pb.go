@@ -7,12 +7,13 @@
 package nodekeepv1
 
 import (
-	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
-	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
-	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
+
+	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
+	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 )
 
 const (
@@ -261,10 +262,8 @@ type AppService struct {
 	Ports []int32 `protobuf:"varint,6,rep,packed,name=ports,proto3" json:"ports,omitempty"`
 	// Ports of the node that lead to it, past Traefik.
 	PublishedPorts []string `protobuf:"bytes,7,rep,name=published_ports,json=publishedPorts,proto3" json:"published_ports,omitempty"`
-	// The variables that it gets.
-	Variables     []string `protobuf:"bytes,8,rep,name=variables,proto3" json:"variables,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *AppService) Reset() {
@@ -342,13 +341,6 @@ func (x *AppService) GetPorts() []int32 {
 func (x *AppService) GetPublishedPorts() []string {
 	if x != nil {
 		return x.PublishedPorts
-	}
-	return nil
-}
-
-func (x *AppService) GetVariables() []string {
-	if x != nil {
-		return x.Variables
 	}
 	return nil
 }
@@ -1512,52 +1504,6 @@ func (x *RemoveApp) GetDeleteData() bool {
 	return false
 }
 
-// ConnectGitHub gives Nodekeep access to repositories and images.
-type ConnectGitHub struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// Empty to remove the access.
-	Token         string `protobuf:"bytes,1,opt,name=token,proto3" json:"token,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ConnectGitHub) Reset() {
-	*x = ConnectGitHub{}
-	mi := &file_nodekeep_v1_app_proto_msgTypes[24]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ConnectGitHub) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ConnectGitHub) ProtoMessage() {}
-
-func (x *ConnectGitHub) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_app_proto_msgTypes[24]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ConnectGitHub.ProtoReflect.Descriptor instead.
-func (*ConnectGitHub) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{24}
-}
-
-func (x *ConnectGitHub) GetToken() string {
-	if x != nil {
-		return x.Token
-	}
-	return ""
-}
-
 // SecretValue is a new value of a secret.
 type SecretValue struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1570,7 +1516,7 @@ type SecretValue struct {
 
 func (x *SecretValue) Reset() {
 	*x = SecretValue{}
-	mi := &file_nodekeep_v1_app_proto_msgTypes[25]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1582,7 +1528,7 @@ func (x *SecretValue) String() string {
 func (*SecretValue) ProtoMessage() {}
 
 func (x *SecretValue) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_app_proto_msgTypes[25]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1595,7 +1541,7 @@ func (x *SecretValue) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SecretValue.ProtoReflect.Descriptor instead.
 func (*SecretValue) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{25}
+	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *SecretValue) GetName() string {
@@ -1634,7 +1580,7 @@ const file_nodekeep_v1_app_proto_rawDesc = "" +
 	"\x05error\x18\x01 \x01(\tR\x05error\x123\n" +
 	"\bservices\x18\x02 \x03(\v2\x17.nodekeep.v1.AppServiceR\bservices\x123\n" +
 	"\tvariables\x18\x03 \x03(\v2\x15.nodekeep.v1.VariableR\tvariables\x12\x1a\n" +
-	"\bwarnings\x18\x04 \x03(\tR\bwarnings\"\x91\x02\n" +
+	"\bwarnings\x18\x04 \x03(\tR\bwarnings\"\xf3\x01\n" +
 	"\n" +
 	"AppService\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1c\n" +
@@ -1643,8 +1589,7 @@ const file_nodekeep_v1_app_proto_rawDesc = "" +
 	"\x12memory_limit_bytes\x18\x04 \x01(\x04R\x10memoryLimitBytes\x120\n" +
 	"\bsettings\x18\x05 \x03(\v2\x14.nodekeep.v1.SettingR\bsettings\x12\x14\n" +
 	"\x05ports\x18\x06 \x03(\x05R\x05ports\x12'\n" +
-	"\x0fpublished_ports\x18\a \x03(\tR\x0epublishedPorts\x12\x1c\n" +
-	"\tvariables\x18\b \x03(\tR\tvariables\"3\n" +
+	"\x0fpublished_ports\x18\a \x03(\tR\x0epublishedPorts\"3\n" +
 	"\aSetting\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value\";\n" +
@@ -1720,9 +1665,7 @@ const file_nodekeep_v1_app_proto_rawDesc = "" +
 	"\tRemoveApp\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1f\n" +
 	"\vdelete_data\x18\x02 \x01(\bR\n" +
-	"deleteData\"*\n" +
-	"\rConnectGitHub\x12\x19\n" +
-	"\x05token\x18\x01 \x01(\tB\x03\x80\x01\x01R\x05token\"<\n" +
+	"deleteData\"<\n" +
 	"\vSecretValue\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x19\n" +
 	"\x05value\x18\x02 \x01(\tB\x03\x80\x01\x01R\x05valueBEZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1b\x06proto3"
@@ -1739,7 +1682,7 @@ func file_nodekeep_v1_app_proto_rawDescGZIP() []byte {
 	return file_nodekeep_v1_app_proto_rawDescData
 }
 
-var file_nodekeep_v1_app_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
+var file_nodekeep_v1_app_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
 var file_nodekeep_v1_app_proto_goTypes = []any{
 	(*App)(nil),                      // 0: nodekeep.v1.App
 	(*AppSource)(nil),                // 1: nodekeep.v1.AppSource
@@ -1765,28 +1708,27 @@ var file_nodekeep_v1_app_proto_goTypes = []any{
 	(*ServiceSettings)(nil),          // 21: nodekeep.v1.ServiceSettings
 	(*RestoreAppVersion)(nil),        // 22: nodekeep.v1.RestoreAppVersion
 	(*RemoveApp)(nil),                // 23: nodekeep.v1.RemoveApp
-	(*ConnectGitHub)(nil),            // 24: nodekeep.v1.ConnectGitHub
-	(*SecretValue)(nil),              // 25: nodekeep.v1.SecretValue
-	(*Route)(nil),                    // 26: nodekeep.v1.Route
-	(*timestamppb.Timestamp)(nil),    // 27: google.protobuf.Timestamp
+	(*SecretValue)(nil),              // 24: nodekeep.v1.SecretValue
+	(*Route)(nil),                    // 25: nodekeep.v1.Route
+	(*timestamppb.Timestamp)(nil),    // 26: google.protobuf.Timestamp
 }
 var file_nodekeep_v1_app_proto_depIdxs = []int32{
 	1,  // 0: nodekeep.v1.App.source:type_name -> nodekeep.v1.AppSource
 	2,  // 1: nodekeep.v1.App.composition:type_name -> nodekeep.v1.Composition
-	26, // 2: nodekeep.v1.App.routes:type_name -> nodekeep.v1.Route
+	25, // 2: nodekeep.v1.App.routes:type_name -> nodekeep.v1.Route
 	3,  // 3: nodekeep.v1.Composition.services:type_name -> nodekeep.v1.AppService
 	5,  // 4: nodekeep.v1.Composition.variables:type_name -> nodekeep.v1.Variable
 	4,  // 5: nodekeep.v1.AppService.settings:type_name -> nodekeep.v1.Setting
 	0,  // 6: nodekeep.v1.GetAppResponse.app:type_name -> nodekeep.v1.App
 	2,  // 7: nodekeep.v1.CheckComposeResponse.composition:type_name -> nodekeep.v1.Composition
 	12, // 8: nodekeep.v1.ListAppVersionsResponse.versions:type_name -> nodekeep.v1.AppVersion
-	27, // 9: nodekeep.v1.AppVersion.create_time:type_name -> google.protobuf.Timestamp
+	26, // 9: nodekeep.v1.AppVersion.create_time:type_name -> google.protobuf.Timestamp
 	15, // 10: nodekeep.v1.ListRepositoriesResponse.repositories:type_name -> nodekeep.v1.Repository
-	27, // 11: nodekeep.v1.Repository.push_time:type_name -> google.protobuf.Timestamp
+	26, // 11: nodekeep.v1.Repository.push_time:type_name -> google.protobuf.Timestamp
 	0,  // 12: nodekeep.v1.DraftAppResponse.app:type_name -> nodekeep.v1.App
 	1,  // 13: nodekeep.v1.AddApp.source:type_name -> nodekeep.v1.AppSource
-	25, // 14: nodekeep.v1.AddApp.values:type_name -> nodekeep.v1.SecretValue
-	26, // 15: nodekeep.v1.AddApp.route:type_name -> nodekeep.v1.Route
+	24, // 14: nodekeep.v1.AddApp.values:type_name -> nodekeep.v1.SecretValue
+	25, // 15: nodekeep.v1.AddApp.route:type_name -> nodekeep.v1.Route
 	21, // 16: nodekeep.v1.ConfigureApp.services:type_name -> nodekeep.v1.ServiceSettings
 	4,  // 17: nodekeep.v1.ServiceSettings.settings:type_name -> nodekeep.v1.Setting
 	18, // [18:18] is the sub-list for method output_type
@@ -1814,7 +1756,7 @@ func file_nodekeep_v1_app_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_nodekeep_v1_app_proto_rawDesc), len(file_nodekeep_v1_app_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   26,
+			NumMessages:   25,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

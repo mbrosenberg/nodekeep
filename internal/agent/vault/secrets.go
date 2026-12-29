@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -37,19 +38,10 @@ type Version struct {
 	Deleted bool
 }
 
-// Info describes a secret without its values.
-type Info struct {
-	Path     string
-	Keys     []string  // sorted
-	Versions []Version // the newest first
-}
-
-// Current returns the number of the newest version, or zero.
-func (i Info) Current() int {
-	if len(i.Versions) == 0 {
-		return 0
-	}
-	return i.Versions[0].Number
+// Values are what a version of a secret has.
+type Values struct {
+	Data    map[string]string
+	Version Version
 }
 
 // List returns the paths of all secrets, sorted.
@@ -72,10 +64,10 @@ func (c *Client) List(ctx context.Context) ([]string, error) {
 	return paths, nil
 }
 
-// Info describes a secret.
-func (c *Client) Info(ctx context.Context, path string) (Info, error) {
+// Versions returns the versions of a secret, the newest first.
+func (c *Client) Versions(ctx context.Context, path string) ([]Version, error) {
 	if err := checkPath(path); err != nil {
-		return Info{}, err
+		return nil, err
 	}
 	var data struct {
 		Versions map[string]struct {
@@ -85,42 +77,47 @@ func (c *Client) Info(ctx context.Context, path string) (Info, error) {
 		}
 	}
 	if err := c.fetch(ctx, http.MethodGet, mount+"/metadata/"+path, nil, &data); err != nil {
-		return Info{}, err
+		return nil, err
 	}
-	info := Info{Path: path}
+	var versions []Version
 	for number, version := range data.Versions {
 		n, err := strconv.Atoi(number)
 		if err != nil {
-			return Info{}, ErrAnswer
+			return nil, ErrAnswer
 		}
-		info.Versions = append(info.Versions, Version{Number: n, Created: version.Created, Deleted: version.Gone || version.Deleted != ""})
+		versions = append(versions, Version{Number: n, Created: version.Created, Deleted: version.Gone || version.Deleted != ""})
 	}
-	slices.SortFunc(info.Versions, func(a, b Version) int { return b.Number - a.Number })
-	// This request returns the names of the keys, and no values.
-	var keys struct{ Subkeys map[string]any }
-	err := c.fetch(ctx, http.MethodGet, mount+"/subkeys/"+path+"?depth=1", nil, &keys)
-	if err != nil && !errors.Is(err, ErrNotFound) { // not found means that the newest version was deleted
-		return Info{}, err
-	}
-	for key := range keys.Subkeys {
-		info.Keys = append(info.Keys, key)
-	}
-	slices.Sort(info.Keys)
-	return info, nil
+	slices.SortFunc(versions, func(a, b Version) int { return b.Number - a.Number })
+	return versions, nil
 }
 
-// Read returns the values of a version of a secret, and its number. Version zero is the
-// newest one.
-func (c *Client) Read(ctx context.Context, path string, version int) (map[string]string, int, error) {
+// Count returns how many values a secret has. OpenBao sends none of them.
+func (c *Client) Count(ctx context.Context, path string) (int, error) {
 	if err := checkPath(path); err != nil {
-		return nil, 0, err
+		return 0, err
+	}
+	var keys struct{ Subkeys map[string]any }
+	err := c.fetch(ctx, http.MethodGet, mount+"/subkeys/"+path+"?depth=1", nil, &keys)
+	if errors.Is(err, ErrNotFound) { // It does not exist, or its newest version was deleted.
+		return 0, nil
+	}
+	return len(keys.Subkeys), err
+}
+
+// Read returns the values of a version of a secret. Version zero is the newest one.
+func (c *Client) Read(ctx context.Context, path string, version int) (Values, error) {
+	if err := checkPath(path); err != nil {
+		return Values{}, err
 	}
 	var data struct {
 		Data     map[string]any
-		Metadata struct{ Version int }
+		Metadata struct {
+			Version int
+			Created time.Time `json:"created_time"`
+		}
 	}
 	if err := c.fetch(ctx, http.MethodGet, fmt.Sprintf("%s/data/%s?version=%d", mount, path, version), nil, &data); err != nil {
-		return nil, 0, err
+		return Values{}, err
 	}
 	values := make(map[string]string, len(data.Data))
 	for key, value := range data.Data {
@@ -128,16 +125,33 @@ func (c *Client) Read(ctx context.Context, path string, version int) (map[string
 			values[key] = text
 		}
 	}
-	return values, data.Metadata.Version, nil
+	return Values{values, Version{Number: data.Metadata.Version, Created: data.Metadata.Created}}, nil
 }
 
 // Values returns the newest values of a secret. A secret that does not exist has none.
 func (c *Client) Values(ctx context.Context, path string) (map[string]string, error) {
-	values, _, err := c.Read(ctx, path, 0)
-	if errors.Is(err, ErrNotFound) {
-		return map[string]string{}, nil
-	}
+	values, _, err := c.current(ctx, path)
 	return values, err
+}
+
+// current returns the newest values of a secret, or none, and the version to replace.
+func (c *Client) current(ctx context.Context, path string) (map[string]string, int, error) {
+	values, err := c.Read(ctx, path, 0)
+	if err == nil {
+		return values.Data, values.Version.Number, nil
+	}
+	if !errors.Is(err, ErrNotFound) {
+		return nil, 0, err
+	}
+	// It may exist, and only its newest version be deleted.
+	versions, err := c.Versions(ctx, path)
+	if errors.Is(err, ErrNotFound) {
+		return map[string]string{}, 0, nil
+	}
+	if err != nil || len(versions) == 0 {
+		return map[string]string{}, 0, err
+	}
+	return map[string]string{}, versions[0].Number, nil
 }
 
 // Write stores a new version of a secret, and returns its number. It returns ErrConflict
@@ -165,10 +179,7 @@ func (c *Client) Write(ctx context.Context, path string, values map[string]strin
 
 // Ensure returns the values of a secret after it has added those that are missing.
 func (c *Client) Ensure(ctx context.Context, path string, missing map[string]func() string) (map[string]string, error) {
-	values, version, err := c.Read(ctx, path, 0)
-	if errors.Is(err, ErrNotFound) {
-		values, version, err = map[string]string{}, 0, nil
-	}
+	values, version, err := c.current(ctx, path)
 	if err != nil {
 		return nil, err
 	}
@@ -186,14 +197,21 @@ func (c *Client) Ensure(ctx context.Context, path string, missing map[string]fun
 
 // Set changes a single value of a secret.
 func (c *Client) Set(ctx context.Context, path, key, value string) error {
-	values, version, err := c.Read(ctx, path, 0)
-	if errors.Is(err, ErrNotFound) {
-		values, version, err = map[string]string{}, 0, nil
-	}
+	values, version, err := c.current(ctx, path)
 	if err != nil || values[key] == value {
 		return err
 	}
 	values[key] = value
+	_, err = c.Write(ctx, path, values, version)
+	return err
+}
+
+// Replace makes values the newest version of a secret, unless they are that already.
+func (c *Client) Replace(ctx context.Context, path string, values map[string]string) error {
+	before, version, err := c.current(ctx, path)
+	if err != nil || maps.Equal(before, values) {
+		return err
+	}
 	_, err = c.Write(ctx, path, values, version)
 	return err
 }

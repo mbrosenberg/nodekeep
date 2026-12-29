@@ -10,6 +10,7 @@ import { when } from '../ui/format'
 import { Load, Note, Page, Section } from '../ui/parts'
 import { usePropose } from '../ui/propose'
 import { Findings } from './compose-check'
+import { accessOptions } from './routes'
 import { useComposition } from './use-composition'
 
 type Source = { case: 'repository' | 'image' | 'compose'; value: string }
@@ -86,7 +87,7 @@ function GitHub() {
     <form
       onSubmit={(event) => {
         event.preventDefault()
-        propose.mutate({ case: 'connectGithub', value: { token } })
+        propose.mutate({ case: 'setSecrets', value: { path: 'platform/github', values: [{ name: 'TOKEN', value: token.trim() }] } })
       }}
       className="card flex flex-col items-start gap-4 px-4 py-4"
     >
@@ -139,12 +140,6 @@ function Repositories({ value, onChange }: { value: string; onChange: (value: st
   )
 }
 
-const accesses: [string, string][] = [
-  [String(Access.GROUPS), 'Members of a group'],
-  [String(Access.EVERYONE), 'Everyone who has an account'],
-  [String(Access.PUBLIC), 'Everyone, without a sign-in'],
-]
-
 function SetUpApp({ app, draft, onBack }: { app: App; draft: DraftAppResponse; onBack: () => void }) {
   const suggested = app.routes[0]
   const [title, setTitle] = useState(app.title)
@@ -155,7 +150,7 @@ function SetUpApp({ app, draft, onBack }: { app: App; draft: DraftAppResponse; o
   const [keepPorts, setKeepPorts] = useState(false)
   const propose = usePropose()
   const navigate = useNavigate()
-  const composition = useComposition(app.name, compose)
+  const composition = useComposition(app.name, compose, app)
   const found = composition.data
   const missing = found?.variables.filter((variable) => !variable.hasValue) ?? []
   const opens = found?.services.flatMap((service) => service.publishedPorts) ?? []
@@ -225,7 +220,7 @@ function SetUpApp({ app, draft, onBack }: { app: App; draft: DraftAppResponse; o
                   options={(found?.services ?? []).map((service) => [service.container, service.container])}
                 />
                 <TextField title="Port in the container" numeric value={route.port} onChange={(port) => change({ port: port.replace(/\D/g, '') })} required />
-                <SelectField title="Who can open it" value={String(route.access)} onChange={(access) => change({ access: Number(access) as Access })} options={accesses} />
+                <SelectField title="Who can open it" value={String(route.access)} onChange={(access) => change({ access: Number(access) as Access })} options={accessOptions} />
                 {route.access === Access.GROUPS && <TextField title="Groups" value={route.groups} onChange={(groups) => change({ groups })} hint="Separate several with a comma" required />}
               </Fields>
               <div className="card">

@@ -92,7 +92,8 @@ func TestDefine(t *testing.T) {
 		t.Skip("Docker Compose is not installed")
 	}
 	dir := t.TempDir()
-	a := &Apps{Compose: &compose.Compose{Dir: filepath.Join(dir, "stacks"), RuntimeDir: t.TempDir(), Runner: command.Host{}}, Platform: &platform.Platform{Dir: dir}}
+	c := &compose.Compose{Dir: filepath.Join(dir, "stacks"), RuntimeDir: t.TempDir(), Runner: command.Host{}}
+	a := &Apps{Compose: c, Platform: &platform.Platform{Dir: dir, SocketDir: "/run/nodekeep", Compose: c}, resolved: newResolutions()}
 	for name, test := range map[string]struct{ service, more, refusal, warning string }{
 		"harmless":            {"image: 'a:1', mem_limit: 1m, volumes: ['data:/data', './config:/config:ro']", "volumes: {data: {}}", "", ""},
 		"Docker":              {"image: a, volumes: ['/run/docker.sock:/s:ro']", "", "control the node", ""},
@@ -102,6 +103,9 @@ func TestDefine(t *testing.T) {
 		"another app's files": {"image: a, volumes: ['../photos:/photos']", "", "control the node", ""},
 		"a volume elsewhere":  {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: none, o: bind, device: /run/nodekeep}}}", "control the node", ""},
 		"OpenBao":             {"image: a, networks: [n]", "networks: {n: {external: true, name: nodekeep-secrets}}", "belongs to Nodekeep", ""},
+		"another's address":   {"image: a, networks: [n]", "networks: {n: {external: true, name: photos-web}}", "belongs to Nodekeep", ""},
+		"a shared network":    {"image: 'a:1', mem_limit: 1m, networks: [n]", "networks: {n: {external: true, name: home}}", "", "the network home"},
+		"another's data":      {"image: 'a:1', mem_limit: 1m, volumes: ['data:/d']", "volumes: {data: {external: true, name: photos_data}}", "", "the data of photos"},
 		"two of them":         {"image: a, deploy: {replicas: 2}", "", "one of each", ""},
 		"a merged file":       {"image: a, <<: {env_file: /etc/shadow}", "", ".env only", ""},
 		"a file of labels":    {"image: a, label_file: /etc/passwd", "", "one file", ""},
@@ -111,10 +115,10 @@ func TestDefine(t *testing.T) {
 		"another's network":   {"image: a, network_mode: 'container:traefik'", "", "outside of the app", ""},
 		"files":               {"image: a, configs: [c]", "configs: {c: {file: ./c}}", "one file", ""},
 		"a file of variables": {"image: a, env_file: other.env", "", ".env only", ""},
-		"privileged":          {"image: 'a:1', mem_limit: 1m, privileged: true", "", "", "privileged"},
+		"privileged":          {"image: 'a:1', mem_limit: 1m, privileged: true", "", "", "control the node"},
 		"its own port":        {"image: 'a:1', mem_limit: 1m, ports: ['53:53/udp']", "", "", "53/udp"},
 		"a port at home":      {"image: 'a:1', mem_limit: 1m, ports: ['127.0.0.1:53:53/udp']", "", "", ""},
-		"rights":              {"image: 'a:1', mem_limit: 1m, cap_add: [NET_ADMIN, CHOWN]", "", "", "NET_ADMIN."},
+		"rights":              {"image: 'a:1', mem_limit: 1m, cap_add: [NET_ADMIN, CHOWN]", "", "", "NET_ADMIN"},
 		"settings of Debian":  {"image: 'a:1', mem_limit: 1m, volumes: ['/etc:/e']", "", "", "/etc"},
 		"no limit":            {"image: 'a:1'", "", "", "no memory limit"},
 		"no version":          {"image: a, mem_limit: 1m", "", "", "newest"},

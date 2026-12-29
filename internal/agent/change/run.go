@@ -19,8 +19,12 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/text"
 )
 
-// maxLines bounds the log of one run.
-const maxLines = 20_000
+const (
+	// maxLines bounds the log of one run.
+	maxLines = 20_000
+	// watchTimeout is how long a step that disconnects the browser waits for it.
+	watchTimeout = 5 * time.Second
+)
 
 var errCanceled = errors.New("the run was canceled")
 
@@ -39,6 +43,9 @@ type Run struct {
 	lines int
 	// changed is closed when the state or the log changes, and stays closed after the end.
 	changed chan struct{}
+	// watched is closed once a browser shows the run.
+	watched chan struct{}
+	watch   sync.Once
 }
 
 // ID identifies the run.
@@ -65,6 +72,9 @@ func (r *Run) notify() {
 	r.changed = make(chan struct{})
 }
 
+// Watched tells that a browser shows the run now.
+func (r *Run) Watched() { r.watch.Do(func() { close(r.watched) }) }
+
 // Notify wakes up whoever watches the run.
 func (r *Run) Notify() {
 	r.mu.Lock()
@@ -81,20 +91,27 @@ func (r *Run) Logf(format string, args ...any) { r.log(store.LevelInfo, fmt.Spri
 // Warn adds a warning to the log of the run.
 func (r *Run) Warn(line string) { r.log(store.LevelWarning, line) }
 
-func (r *Run) log(level, line string) {
-	line = text.Clean(line)
-	if line == "" {
-		return
-	}
+func (r *Run) log(level, line string) { r.logAll(level, []string{line}) }
+
+// LogAll is like Log for several lines at once.
+func (r *Run) LogAll(lines []string) { r.logAll(store.LevelInfo, lines) }
+
+func (r *Run) logAll(level string, texts []string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.lines >= maxLines && level != store.LevelError {
+	var lines []store.Line
+	for _, line := range texts {
+		if line = text.Clean(line); line != "" && (r.lines+len(lines) < maxLines || level == store.LevelError) {
+			lines = append(lines, store.Line{Time: r.engine.now(), Level: level, Text: line})
+		}
+	}
+	if len(lines) == 0 {
 		return
 	}
-	r.lines++
-	if err := r.engine.store.AppendLine(context.WithoutCancel(r.ctx), r.state.ID, r.lines, store.Line{Time: r.engine.now(), Level: level, Text: line}); err != nil {
-		slog.Error("cannot store a line of a run", "run", r.state.ID, "error", err)
+	if err := r.engine.store.AppendLines(context.WithoutCancel(r.ctx), r.state.ID, r.lines, lines); err != nil {
+		slog.Error("cannot store the log of a run", "run", r.state.ID, "error", err)
 	}
+	r.lines += len(lines)
 	r.notify()
 }
 
@@ -193,6 +210,13 @@ func (r *Run) steps() (int, error) {
 		}
 		r.setStep(i, store.StepRunning)
 		r.Log(step.Title)
+		if step.Disconnects {
+			select {
+			case <-r.watched:
+			case <-time.After(watchTimeout): // Nobody has to watch.
+			case <-r.ctx.Done():
+			}
+		}
 		if err := guard(func() error { return step.Do(r.ctx, r) }); err != nil {
 			r.setStep(i, store.StepFailed)
 			if cause := context.Cause(r.ctx); cause != nil {
@@ -241,8 +265,12 @@ func guard(do func() error) (err error) {
 
 // describe returns a plan as the user sees it.
 func describe(plan *Plan, expires time.Time) *nodekeepv1.Plan {
+	downtime := plan.Downtime
+	if downtime == "" && slices.ContainsFunc(plan.Steps, func(s Step) bool { return s.Disconnects }) {
+		downtime = "This page loses its connection for a few seconds, and then comes back by itself."
+	}
 	view := &nodekeepv1.Plan{
-		Id: newID(), Title: plan.Title, Differences: plan.Differences, Lines: plan.Lines, Warnings: plan.Warnings, Downtime: plan.Downtime,
+		Id: newID(), Title: plan.Title, Differences: plan.Differences, Lines: plan.Lines, Warnings: plan.Warnings, Downtime: downtime,
 		OnFailure: onFailure(plan), NeedsPasskey: !plan.ReadOnly, Nonce: rand.Text() + rand.Text(), ExpireTime: timestamppb.New(expires),
 	}
 	for _, step := range plan.Steps {

@@ -11,7 +11,9 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
+	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
+	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 )
@@ -79,7 +81,8 @@ func (t *terminal) write(data []byte, ended bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.output = append(t.output, data...)
-	if extra := len(t.output) - maxScreen; extra > 0 {
+	// Copying at every write would be much work.
+	if extra := len(t.output) - maxScreen; extra > maxScreen {
 		t.output, t.dropped = append([]byte(nil), t.output[extra:]...), t.dropped+extra
 	}
 	t.ended = t.ended || ended
@@ -100,13 +103,13 @@ func (s *service) registerTerminal() {
 		name := c.GetOpenTerminal().GetContainer()
 		container, err := s.Docker.Named(ctx, name)
 		if errors.Is(err, docker.ErrNotFound) {
-			return nil, change.Refusef("There is no container named %s.", name)
+			return nil, fault.Newf("There is no container named %s.", name)
 		}
 		if err != nil {
 			return nil, err
 		}
 		if container.State != "running" {
-			return nil, change.Refusef("%s does not run.", name)
+			return nil, fault.Newf("%s does not run.", name)
 		}
 		return &change.Plan{
 			Title: "Open a terminal in " + name, Summary: "The terminal is closed.",
@@ -133,29 +136,22 @@ func (s *service) runTerminal(ctx context.Context, run *change.Run, subject, con
 	// Closing the connection also ends the read below.
 	stop := context.AfterFunc(ctx, func() { _ = shell.Close() })
 	defer stop()
-	buffer, line := make([]byte, 16<<10), []byte(nil)
+	var written []string
+	buffer, lines := make([]byte, 16<<10), &command.LineWriter{Yield: func(line string) { written = append(written, line) }}
 	for {
 		n, err := shell.Read(buffer)
 		item.write(buffer[:n], err != nil)
-		line = append(line, buffer[:n]...)
-		for {
-			before, rest, ok := bytes.Cut(line, []byte("\n"))
-			if !ok {
-				break
-			}
-			run.Log(string(before))
-			line = rest
-		}
-		if len(line) > maxScreen {
-			line = nil
-		}
+		_, _ = lines.Write(buffer[:n])
 		if err != nil {
-			run.Log(string(line))
+			lines.Flush()
+			run.LogAll(written)
 			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 				run.Warn("The time of the terminal is over.")
 			}
 			return shell.Close()
 		}
+		run.LogAll(written)
+		written = written[:0]
 	}
 }
 

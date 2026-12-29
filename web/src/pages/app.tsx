@@ -6,12 +6,15 @@ import type { Container, Workload } from '../gen/nodekeep/v1/workload_pb'
 import { Actions, Button, ButtonLink, ChangeButton, ServerLink } from '../ui/action'
 import { ContainerLog } from '../ui/container-log'
 import { Fields, TextField, Toggle } from '../ui/form'
-import { bytes, count, nameOf, when } from '../ui/format'
+import { count, nameOf, when } from '../ui/format'
 import { Columns, Difference, Facts, Lines, Load, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
 import { usePropose } from '../ui/propose'
-import { runs, stateOf, stateOfAll } from './container-state'
+import { stateOf, stateOfAll } from './container-state'
+import { Memory } from './memory'
+import { Power } from './power'
 import { accessOf, addressOf } from './routes'
 import { useWorkloads } from './use-workloads'
+import { Warnings } from './warnings'
 
 const useApp = (name: string) =>
   useCall(
@@ -37,7 +40,6 @@ function AppPage({ children }: { children: (shown: Shown) => ReactNode }) {
     <Load from={app}>
       {(app) => {
         const state = workload && stateOfAll(workload.containers)
-        const target = { workload: name, container: '' }
         const route = app.routes[0]
         return (
           <Page
@@ -47,9 +49,7 @@ function AppPage({ children }: { children: (shown: Shown) => ReactNode }) {
             text={route?.host}
             actions={
               <>
-                {workload?.containers.some(runs) && <ChangeButton word="Restart" subject={app.title} change={{ case: 'restart', value: target }} />}
-                {workload?.containers.some(runs) && <ChangeButton word="Stop" subject={app.title} change={{ case: 'stop', value: target }} />}
-                {workload && !workload.containers.every(runs) && <ChangeButton word="Start" subject={app.title} change={{ case: 'start', value: target }} />}
+                {workload && <Power subject={app.title} workload={name} containers={workload.containers} canStop={workload.canStop} />}
                 {route && <ServerLink word="Open" href={addressOf(route.host)} label={`Open ${app.title}`} away />}
               </>
             }
@@ -94,25 +94,15 @@ function Containers({ workload }: { workload: Workload }) {
         {
           title: 'Memory',
           wide: true,
-          cell: (container) => (container.memoryBytes ? `${bytes(container.memoryBytes)}${container.memoryLimitBytes ? ` of ${bytes(container.memoryLimitBytes)}` : ''}` : ''),
+          cell: (container) => <Memory containers={[container]} name={container.name} />,
         },
         {
           title: '',
-          cell: (container) => {
-            const target = { workload: workload.name, container: container.name }
-            return (
-              <Actions>
-                {runs(container) ? (
-                  <>
-                    <ChangeButton compact word="Restart" subject={container.name} change={{ case: 'restart', value: target }} />
-                    <ChangeButton compact word="Stop" subject={container.name} change={{ case: 'stop', value: target }} />
-                  </>
-                ) : (
-                  <ChangeButton compact word="Start" subject={container.name} change={{ case: 'start', value: target }} />
-                )}
-              </Actions>
-            )
-          },
+          cell: (container) => (
+            <Actions>
+              <Power compact single subject={container.name} workload={workload.name} containers={[container]} canStop={workload.canStop} />
+            </Actions>
+          ),
         },
       ]}
     />
@@ -161,11 +151,7 @@ export function AppOverviewPage() {
           {app.composition && app.composition.warnings.length > 0 && (
             <Section title="What to know">
               <Lines>
-                {app.composition.warnings.map((warning) => (
-                  <p key={warning} className="px-4 py-2.5 font-sans">
-                    {warning}
-                  </p>
-                ))}
+                <Warnings warnings={app.composition.warnings} />
               </Lines>
             </Section>
           )}

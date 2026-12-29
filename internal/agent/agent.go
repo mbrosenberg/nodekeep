@@ -15,6 +15,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/events"
+	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 	"github.com/mbrosenberg/nodekeep/internal/agent/identity"
 	"github.com/mbrosenberg/nodekeep/internal/agent/metrics"
@@ -22,6 +23,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1/nodekeepv1connect"
 	"github.com/mbrosenberg/nodekeep/internal/lifecycle"
+	"github.com/mbrosenberg/nodekeep/internal/text"
 	"github.com/mbrosenberg/nodekeep/internal/version"
 )
 
@@ -116,31 +118,19 @@ func (errorInterceptor) WrapStreamingClient(next connect.StreamingClientFunc) co
 }
 
 func publicError(ctx context.Context, procedure string, err error) error {
-	var refusal change.Refusal
+	var public *fault.Error
 	var known *connect.Error
 	switch {
 	case err == nil, errors.As(err, &known):
 		return err
 	case ctx.Err() != nil:
 		return ctx.Err()
-	case errors.As(err, &refusal):
-		return connect.NewError(connect.CodeFailedPrecondition, refusal)
-	case errors.Is(err, identity.ErrDenied):
-		return connect.NewError(connect.CodePermissionDenied, err)
-	case errors.Is(err, change.ErrBusy), errors.Is(err, change.ErrStopped):
-		return connect.NewError(connect.CodeAborted, err)
-	case errors.Is(err, change.ErrNoUndo):
-		return connect.NewError(connect.CodeFailedPrecondition, err)
-	case errors.Is(err, change.ErrNoPlan), errors.Is(err, change.ErrNoRun), errors.Is(err, change.ErrNoResult), errors.Is(err, docker.ErrNotFound):
-		return connect.NewError(connect.CodeNotFound, err)
-	case errors.Is(err, platform.ErrNoSettings):
-		return connect.NewError(connect.CodeFailedPrecondition, err)
-	case errors.Is(err, store.ErrNotFound):
-		return connect.NewError(connect.CodeNotFound, errors.New("there is no such entry"))
-	case errors.Is(err, docker.ErrUnavailable):
-		slog.Warn("Docker does not answer", "error", err)
-		return connect.NewError(connect.CodeUnavailable, errors.New("Docker does not answer")) //nolint:staticcheck // A name.
+	case errors.As(err, &public):
+		if public.Code == connect.CodeUnavailable {
+			slog.Warn("a service does not answer", "procedure", procedure, "error", err)
+		}
+		return connect.NewError(public.Code, errors.New(text.Sentence(public.Error())))
 	}
 	slog.Error("a call has failed", "procedure", procedure, "error", err)
-	return connect.NewError(connect.CodeInternal, errors.New("Nodekeep could not do this; its log has the details")) //nolint:staticcheck // A name.
+	return connect.NewError(connect.CodeInternal, errors.New("Nodekeep could not do this. Its log has the details.")) //nolint:staticcheck // A sentence for users.
 }

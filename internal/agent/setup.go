@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
+	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
@@ -19,7 +20,7 @@ func (s *service) registerSetup() { s.Changes.Handle("set_up", s.planSetup) }
 // another attempt continues where the last one has stopped.
 func (s *service) planSetup(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 	if user.Subject != rootSubject {
-		return nil, change.Refusal("Only root on the node can set it up. Run this there: sudo nodekeepctl setup")
+		return nil, fault.New("Only root on the node can set it up. Run this there: sudo nodekeepctl setup")
 	}
 	request := c.GetSetUp()
 	settings, err := s.setupSettings(ctx, request)
@@ -28,7 +29,7 @@ func (s *service) planSetup(ctx context.Context, user store.User, c *nodekeepv1.
 	}
 	token := strings.TrimSpace(request.GetDnsToken())
 	if settings.Certificate.Method == choices.CertificateDNS && token == "" && s.checkToken(ctx, settings, "") != nil {
-		return nil, change.Refusal("The certificate needs a token of the DNS provider. Name the domain again to enter it, or use --dns-token-file.")
+		return nil, fault.New("The certificate needs a token of the DNS provider. Name the domain again to enter it, or use --dns-token-file.")
 	}
 	admin := strings.TrimSpace(request.GetAdminName())
 	if admin == "" {
@@ -84,7 +85,7 @@ func (s *service) setupSettings(ctx context.Context, request *nodekeepv1.SetUp) 
 	wanted := request.GetSettings()
 	if wanted == nil {
 		if errors.Is(err, platform.ErrNoSettings) {
-			return settings, change.Refusal("This node has no settings yet. Name a domain.")
+			return settings, fault.New("This node has no settings yet. Name a domain.")
 		}
 		return settings, err
 	}
@@ -96,11 +97,11 @@ func (s *service) setupSettings(ctx context.Context, request *nodekeepv1.SetUp) 
 	settings.Certificate = platform.Certificate{Method: certificate.GetMethod(), Email: certificate.GetEmail(), Provider: certificate.GetProvider()}
 	if settings.Address == "" {
 		if settings.Address, err = platform.HomeAddress(); err != nil {
-			return settings, change.Refusal("The address of this node in the network is not known. Name it.")
+			return settings, fault.New("The address of this node in the network is not known. Name it.")
 		}
 	}
 	if err := settings.Check(); err != nil {
-		return settings, change.Refusef("%s.", err)
+		return settings, err
 	}
 	return settings, nil
 }
@@ -119,7 +120,7 @@ func (s *service) checkToken(ctx context.Context, settings platform.Settings, to
 		return err
 	}
 	if values["DNS_TOKEN"] == "" {
-		return errors.New("the certificate needs a token of the DNS provider")
+		return fault.New("the certificate needs a token of the DNS provider")
 	}
 	return nil
 }

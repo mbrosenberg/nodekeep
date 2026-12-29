@@ -1,44 +1,44 @@
 import { timestampMs } from '@bufbuild/protobuf/wkt'
-import { useEffect, useState } from 'react'
-import { api } from '../api'
-import type { LogEntry } from '../gen/nodekeep/v1/container_pb'
+import { useEffect, useMemo, useState } from 'react'
+import { api, follow } from '../api'
 import { Log, type LogLine } from './log'
 
 const tail = 500
 const most = 5000
 
-const lineOf = (entry: LogEntry, several: boolean): LogLine => ({
-  time: entry.time,
-  source: several ? entry.container : undefined,
-  text: entry.text,
-  level: entry.problem ? 'problem' : undefined,
-})
-
 /** What containers write, as they write it. */
 export function ContainerLog({ name, containers }: { name: string; containers: string[] }) {
-  const [entries, setEntries] = useState<LogEntry[]>([])
+  const [lines, setLines] = useState<LogLine[]>([])
   const key = containers.join(' ')
   useEffect(() => {
+    const names = key.split(' ').filter(Boolean)
     const abort = new AbortController()
-    const follow = async () => {
-      while (!abort.signal.aborted) {
-        try {
-          // A new connection begins with old lines again.
-          let received: LogEntry[] = []
-          for await (const response of api.streamLogs({ containers: key.split(' '), tail }, { signal: abort.signal })) {
-            received = [...received, ...response.entries].slice(-most)
-            setEntries(received)
-          }
-        } catch {
-          // Try again below.
+    let count = 0
+    const once = async () => {
+      // A new connection begins with old lines again.
+      let received: LogLine[] = []
+      try {
+        for await (const { entries } of api.streamLogs({ containers: names, tail }, { signal: abort.signal })) {
+          const added = entries.map((entry): LogLine => ({
+            key: count++,
+            time: entry.time,
+            source: names.length > 1 ? entry.container : undefined,
+            text: entry.text,
+            level: entry.problem ? 'problem' : undefined,
+          }))
+          received = [...received, ...added].slice(-most)
+          setLines(received)
         }
-        await new Promise((done) => setTimeout(done, 2000))
+      } catch {
+        // Try again.
       }
+      return received.length > 0
     }
-    if (key) void follow()
+    if (names.length > 0) void follow(abort.signal, once)
     return () => abort.abort()
   }, [key])
   // Each container sends its old lines on its own.
-  const sorted = containers.length > 1 ? [...entries].sort((a, b) => (a.time && b.time ? timestampMs(a.time) - timestampMs(b.time) : 0)) : entries
-  return <Log name={name} lines={sorted.map((entry) => lineOf(entry, containers.length > 1))} live />
+  const several = containers.length > 1
+  const sorted = useMemo(() => (several ? lines.toSorted((a, b) => (a.time && b.time ? timestampMs(a.time) - timestampMs(b.time) : 0)) : lines), [lines, several])
+  return <Log name={name} lines={sorted} live />
 }

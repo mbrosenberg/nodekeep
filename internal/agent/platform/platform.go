@@ -20,6 +20,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 	"github.com/mbrosenberg/nodekeep/internal/agent/compose"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
+	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/pocketid"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
@@ -48,6 +49,7 @@ const (
 	KindService  = "service"
 	KindRoute    = "route"
 	KindApp      = "app"
+	KindAccess   = "access"
 
 	// ControlNetwork connects Traefik, Pocket ID, and the web interface. An app must
 	// never be in it.
@@ -97,7 +99,7 @@ func Find(name string) (Service, bool) {
 }
 
 // ErrNoSettings means that nobody has set up the node yet.
-var ErrNoSettings = errors.New("this node is not set up yet")
+var ErrNoSettings = fault.New("this node is not set up yet")
 
 // serviceDocument is what a user has changed about a service.
 type serviceDocument struct {
@@ -136,6 +138,12 @@ func New(p Platform) *Platform {
 func (p *Platform) keys() string               { return filepath.Join(p.Dir, "keys") }
 func (p *Platform) data(service string) string { return filepath.Join(p.Dir, "data", service) }
 
+// Protected returns the directories that no app may see, because it could then control the
+// node.
+func (p *Platform) Protected() []string {
+	return []string{p.Dir, "/run/docker.sock", p.SocketDir, p.Compose.RuntimeDir, "/var/lib/docker"}
+}
+
 // Settings returns the settings, or ErrNoSettings.
 func (p *Platform) Settings(ctx context.Context) (Settings, error) {
 	settings, _, err := store.Load[Settings](ctx, p.Store, KindSettings, "settings")
@@ -162,6 +170,12 @@ func (p *Platform) Routes(ctx context.Context) ([]Route, error) {
 	}
 	slices.SortFunc(routes, func(a, b Route) int { return strings.Compare(a.Host, b.Host) })
 	return routes, nil
+}
+
+// RoutesOf returns the addresses of one app.
+func (p *Platform) RoutesOf(ctx context.Context, app string) ([]Route, error) {
+	routes, err := p.Routes(ctx)
+	return slices.DeleteFunc(routes, func(r Route) bool { return r.App != app }), err
 }
 
 // view is what the templates see.
@@ -319,21 +333,8 @@ func (p *Platform) wait(ctx context.Context, name string) error {
 // of Traefik, and the names of CoreDNS. It also connects Traefik with the apps that have
 // an address.
 func (p *Platform) Refresh(ctx context.Context) error {
-	settings, err := p.Settings(ctx)
-	if err != nil {
+	if err := p.Connect(ctx); err != nil {
 		return err
-	}
-	routes, err := p.Routes(ctx)
-	if err != nil {
-		return err
-	}
-	for _, network := range networks(routes) {
-		if err := p.Docker.EnsureNetwork(ctx, network, false); err != nil {
-			return err
-		}
-		if err := p.Docker.Join(ctx, network, "traefik", settings.hosts()...); err != nil {
-			return err
-		}
 	}
 	for _, name := range []string{Traefik, CoreDNS} {
 		stack, err := p.Stack(ctx, name)
@@ -359,10 +360,8 @@ func (p *Platform) prepare(ctx context.Context, name string, log func(string)) e
 		if err != nil {
 			return err
 		}
-		for _, network := range networks {
-			if err := p.Docker.EnsureNetwork(ctx, network, true); err != nil {
-				return err
-			}
+		if err := p.ensureNetworks(ctx, networks, true); err != nil {
+			return err
 		}
 		return errors.Join(p.ownDir(name+"/storage", openbaoUID), p.ownDir(name+"/audit", openbaoUID))
 	case PocketID:
@@ -371,37 +370,18 @@ func (p *Platform) prepare(ctx context.Context, name string, log func(string)) e
 		if err := errors.Join(p.ownDir(name, traefikUID), p.Docker.EnsureNetwork(ctx, ControlNetwork, false)); err != nil {
 			return err
 		}
+		routes, err := p.Routes(ctx)
+		if err != nil {
+			return err
+		}
+		if err := p.ensureNetworks(ctx, networks(routes), false); err != nil {
+			return err
+		}
 		return p.ownCertificate(ctx)
 	case Nodekeep:
 		return p.buildServer(ctx, log)
 	}
 	return nil
-}
-
-// vaultNetworks returns the networks in which apps reach OpenBao themselves.
-func (p *Platform) vaultNetworks(ctx context.Context) ([]string, error) {
-	apps, err := store.LoadAll[struct {
-		Direct []string `json:"direct"`
-	}](ctx, p.Store, KindApp)
-	if err != nil {
-		return nil, err
-	}
-	var names []string
-	for name, app := range apps {
-		if len(app.Direct) > 0 {
-			names = append(names, VaultNetwork(name))
-		}
-	}
-	slices.Sort(names)
-	return names, nil
-}
-
-// OpenVault connects OpenBao with the network in which an app reaches it.
-func (p *Platform) OpenVault(ctx context.Context, app string) error {
-	if err := p.Docker.EnsureNetwork(ctx, VaultNetwork(app), true); err != nil {
-		return err
-	}
-	return p.Docker.Join(ctx, VaultNetwork(app), "openbao")
 }
 
 // ownDir creates a directory for the data of a service, which only its user can open.

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
+	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
@@ -40,9 +41,8 @@ func describeAccess(route platform.Route) string {
 	return who + ", at home"
 }
 
-// checkRoute reads an address of a request. replaces is the address that it takes the
-// place of, or empty for a new one.
-func (s *service) checkRoute(ctx context.Context, app string, wanted *nodekeepv1.Route, replaces string) (platform.Route, error) {
+// checkRoute reads a new address of a request.
+func (s *service) checkRoute(ctx context.Context, app string, wanted *nodekeepv1.Route) (platform.Route, error) {
 	settings, err := s.Platform.Settings(ctx)
 	if err != nil {
 		return platform.Route{}, err
@@ -60,13 +60,10 @@ func (s *service) checkRoute(ctx context.Context, app string, wanted *nodekeepv1
 		}
 	}
 	if err := route.Check(settings); err != nil {
-		return platform.Route{}, say(err)
-	}
-	if route.Host == replaces {
-		return route, nil
+		return platform.Route{}, err
 	}
 	if other, _, err := store.Load[platform.Route](ctx, s.Store, platform.KindRoute, route.Host); err == nil {
-		return platform.Route{}, change.Refusef("%s leads to %s already.", route.Host, other.Container)
+		return platform.Route{}, fault.Newf("%s leads to %s already.", route.Host, other.Container)
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return platform.Route{}, err
 	}

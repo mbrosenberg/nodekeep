@@ -17,14 +17,17 @@ import (
 	"sync"
 	"time"
 
+	"connectrpc.com/connect"
 	_ "modernc.org/sqlite" // registers the "sqlite" driver, which needs no cgo
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 )
 
 // Memory is the path of a private database that is lost when it is closed.
 const Memory = ":memory:"
 
 // ErrNotFound is returned if the requested record does not exist.
-var ErrNotFound = errors.New("not found")
+var ErrNotFound = fault.Of(connect.CodeNotFound, "there is no such entry")
 
 //go:embed migrations/*.sql
 var migrationFiles embed.FS

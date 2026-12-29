@@ -78,7 +78,7 @@ type Host struct{}
 func (Host) Output(ctx context.Context, c Command) ([]byte, error) {
 	stdout := &limitedBuffer{}
 	var last string
-	stderr := &lineWriter{yield: func(line string) { last = cmp.Or(strings.TrimSpace(line), last) }}
+	stderr := &LineWriter{Yield: func(line string) { last = cmp.Or(strings.TrimSpace(line), last) }}
 	err := c.run(ctx, stdout, stderr, func() string { return last })
 	if err == nil && stdout.exceeded {
 		err = fmt.Errorf("%s produced too much output", c.Args[0])
@@ -94,7 +94,7 @@ func (Host) Output(ctx context.Context, c Command) ([]byte, error) {
 func (Host) Stream(ctx context.Context, c Command, yield func(line string)) error {
 	redactor := newRedactor(c.Secrets)
 	var last string
-	lines := &lineWriter{yield: func(line string) {
+	lines := &LineWriter{Yield: func(line string) {
 		line = redactor.clean(line)
 		last = cmp.Or(strings.TrimSpace(line), last)
 		yield(line)
@@ -122,8 +122,8 @@ func (c Command) run(ctx context.Context, stdout, stderr io.Writer, explain func
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	}
 	for _, writer := range []io.Writer{stdout, stderr} {
-		if lines, ok := writer.(*lineWriter); ok {
-			lines.flush()
+		if lines, ok := writer.(*LineWriter); ok {
+			lines.Flush()
 		}
 	}
 	if err == nil {
@@ -169,17 +169,18 @@ func (b *limitedBuffer) Write(data []byte) (int, error) {
 	return len(data), nil
 }
 
-// lineWriter splits what is written to it into lines.
-type lineWriter struct {
-	yield   func(string)
+// LineWriter calls Yield for each line that is written to it.
+type LineWriter struct {
+	Yield   func(line string)
 	partial []byte
 }
 
-func (w *lineWriter) Write(data []byte) (int, error) {
+// Write implements io.Writer. It never fails.
+func (w *LineWriter) Write(data []byte) (int, error) {
 	for _, b := range data {
 		// Progress indicators return to the start of the line instead of ending it.
 		if b == '\n' || b == '\r' {
-			w.flush()
+			w.Flush()
 		} else if len(w.partial) < maxLine {
 			w.partial = append(w.partial, b)
 		}
@@ -187,9 +188,10 @@ func (w *lineWriter) Write(data []byte) (int, error) {
 	return len(data), nil
 }
 
-func (w *lineWriter) flush() {
+// Flush ends the last line.
+func (w *LineWriter) Flush() {
 	if len(w.partial) > 0 {
-		w.yield(string(w.partial))
+		w.Yield(string(w.partial))
 		w.partial = w.partial[:0]
 	}
 }

@@ -116,6 +116,7 @@ func (s *service) StreamRun(ctx context.Context, req *connect.Request[nodekeepv1
 		if running == nil {
 			return nil
 		}
+		running.Watched()
 		select {
 		case <-changed:
 		case <-ctx.Done():

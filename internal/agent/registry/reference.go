@@ -1,18 +1,19 @@
 package registry
 
 import (
-	"errors"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 )
 
 // Hub is the registry of an image whose name has none.
 const Hub = "registry-1.docker.io"
 
 // ErrReference means that a text does not name an image.
-var ErrReference = errors.New("this does not name an image, such as ghcr.io/example/app:1.2")
+var ErrReference = fault.New("this does not name an image, such as ghcr.io/example/app:1.2")
 
 var (
 	validTag        = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$`)

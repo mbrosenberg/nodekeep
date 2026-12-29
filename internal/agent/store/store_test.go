@@ -136,7 +136,7 @@ func TestRuns(t *testing.T) {
 		t.Errorf("UnfinishedRuns() = %+v, %v; want %+v", list, err, run)
 	}
 	for i, text := range []string{"one", "two", "three"} {
-		if err := store.AppendLine(ctx, run.ID, i+1, Line{Time: start, Level: LevelInfo, Text: text}); err != nil {
+		if err := store.AppendLines(ctx, run.ID, i, []Line{{Time: start, Level: LevelInfo, Text: text}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -230,7 +230,7 @@ func TestDocuments(t *testing.T) {
 	if list, err := store.Documents(ctx, "app"); err != nil || len(list) != 0 {
 		t.Errorf("Documents() after the removal = %+v, %v", list, err)
 	}
-	if list, err := store.Versions(ctx, "app", "photos"); err != nil || len(list) != 3 || list[0].Version != 3 {
+	if list, err := store.Versions(ctx, "app", "photos", 10); err != nil || len(list) != 3 || list[0].Version != 3 {
 		t.Errorf("Versions() = %+v, %v", list, err)
 	}
 }

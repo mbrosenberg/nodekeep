@@ -39,7 +39,7 @@ function Editor({ app }: { app: App }) {
         </>
       }
     >
-      <Columns side={<ComposeCheck name={app.name} compose={text} />}>
+      <Columns side={<ComposeCheck app={app} compose={text} />}>
         <CodeField label="compose.yaml" value={text} onChange={setText} />
       </Columns>
     </Page>

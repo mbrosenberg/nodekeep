@@ -9,14 +9,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"maps"
-	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/compose"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
+	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/github"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/registry"
@@ -32,10 +32,6 @@ type App struct {
 	Title   string `json:"title"`
 	Compose string `json:"compose"`
 	Source  Source `json:"source,omitzero"`
-	// Direct are the services that ask OpenBao themselves, and Write lets them change
-	// secrets too.
-	Direct []string `json:"direct,omitempty"`
-	Write  bool     `json:"write,omitempty"`
 }
 
 // Source is the repository on GitHub that has the Compose file.
@@ -53,11 +49,13 @@ type Apps struct {
 	Platform *platform.Platform
 	Registry *registry.Client
 	GitHub   *github.Client
+
+	resolved resolutions
 }
 
 // New returns apps that use the parts of the platform.
 func New(p *platform.Platform) *Apps {
-	a := &Apps{Store: p.Store, Docker: p.Docker, Compose: p.Compose, Vault: p.Vault, Platform: p}
+	a := &Apps{resolved: newResolutions(), Store: p.Store, Docker: p.Docker, Compose: p.Compose, Vault: p.Vault, Platform: p}
 	a.GitHub = github.New(a.gitHubToken)
 	a.Registry = registry.New(a.Logins)
 	p.Compose.Access = a.Logins
@@ -96,12 +94,7 @@ func (a *Apps) All(ctx context.Context) (map[string]App, error) {
 
 // Version returns an older version of an app.
 func (a *Apps) Version(ctx context.Context, name string, version int) (App, error) {
-	var app App
-	document, err := a.Store.Document(ctx, platform.KindApp, name, version)
-	if err != nil {
-		return app, err
-	}
-	err = json.Unmarshal([]byte(document.Content), &app)
+	app, _, err := store.LoadVersion[App](ctx, a.Store, platform.KindApp, name, version)
 	return app, err
 }
 
@@ -121,33 +114,33 @@ func (f *File) check() error {
 		Configs, Secrets map[string]struct{ File any }
 	}
 	if err := f.root.Decode(&file); err != nil {
-		return errors.New(strings.TrimPrefix(err.Error(), "yaml: "))
+		return fault.New(strings.TrimPrefix(err.Error(), "yaml: "))
 	}
 	if file.Include != nil {
-		return errors.New("include is not possible, because an app is one file")
+		return fault.New("include is not possible, because an app is one file")
 	}
 	for _, name := range slices.Sorted(maps.Keys(file.Services)) {
 		service := file.Services[name]
 		if extends, ok := service.Extends.(map[string]any); ok && extends["file"] != nil {
-			return fmt.Errorf("%s extends another file, but an app is one file", name)
+			return fault.Newf("%s extends another file, but an app is one file", name)
 		}
 		if service.EnvFile != nil && !isDotenv(service.EnvFile) {
-			return fmt.Errorf("%s may read .env only, which has the secrets of the app", name)
+			return fault.Newf("%s may read .env only, which has the secrets of the app", name)
 		}
 		if service.LabelFile != nil {
-			return fmt.Errorf("%s reads labels from another file, but an app is one file", name)
+			return fault.Newf("%s reads labels from another file, but an app is one file", name)
 		}
 		if service.Provider != nil {
-			return fmt.Errorf("%s runs a program of the node, but apps are containers", name)
+			return fault.Newf("%s runs a program of the node, but apps are containers", name)
 		}
 		if service.APISocket {
-			return fmt.Errorf("%s must not have access to Docker, because it could then control the node", name)
+			return fault.Newf("%s must not have access to Docker, because it could then control the node", name)
 		}
 	}
 	for kind, items := range map[string]map[string]struct{ File any }{"configs": file.Configs, "secrets": file.Secrets} {
 		for _, item := range items {
 			if item.File != nil {
-				return fmt.Errorf("%s come from files, but an app is one file; use content or environment", kind)
+				return fault.Newf("%s come from files, but an app is one file; use content or environment", kind)
 			}
 		}
 	}
@@ -184,11 +177,11 @@ func (a *Apps) Define(ctx context.Context, name, text string, values map[string]
 			filled[item.Name] = "0"
 		}
 	}
-	data, err := a.Compose.Resolve(ctx, compose.Stack{Name: name, Files: map[string]string{compose.FileName: text}, Values: filled})
+	data, err := a.resolved.of(ctx, a.Compose, compose.Stack{Name: name, Files: map[string]string{compose.FileName: text}, Values: filled})
 	if err != nil {
 		return nil, Definition{}, err
 	}
-	definition, err := define(name, data, a.Compose.Path(name), a.Platform.Dir)
+	definition, err := define(name, data, a.Compose.Path(name), a.Platform.Protected())
 	return file, definition, err
 }
 
@@ -221,20 +214,23 @@ func (a *Apps) stack(ctx context.Context, name string, app App) (compose.Stack, 
 		return compose.Stack{}, Definition{}, err
 	}
 	if missing := Missing(file, values); len(missing) > 0 {
-		return compose.Stack{}, Definition{}, fmt.Errorf("%s has no value", strings.Join(missing, ", "))
+		return compose.Stack{}, Definition{}, fault.Newf("%s has no value", strings.Join(missing, ", "))
 	}
-	routes, err := a.Platform.Routes(ctx)
+	routes, err := a.Platform.RoutesOf(ctx, name)
 	if err != nil {
 		return compose.Stack{}, Definition{}, err
 	}
-	if len(app.Direct) > 0 {
-		access, err := a.Vault.Values(ctx, vault.Access(name))
+	access, err := a.Platform.Access(ctx, name)
+	if err != nil {
+		return compose.Stack{}, Definition{}, err
+	}
+	secrets := maps.Clone(values)
+	if len(access.Services) > 0 {
+		credentials, err := a.Vault.Values(ctx, vault.Access(name))
 		if err != nil {
 			return compose.Stack{}, Definition{}, err
 		}
-		for key, value := range access {
-			values[key] = value
-		}
+		maps.Copy(values, credentials)
 	}
 	services, networks := object{}, object{}
 	for _, service := range definition.Services {
@@ -242,7 +238,7 @@ func (a *Apps) stack(ctx context.Context, name string, app App) (compose.Stack, 
 		if !service.restart {
 			add["restart"] = "unless-stopped"
 		}
-		if hashes := used(file, service.Name, values); len(hashes) > 0 {
+		if hashes := used(file, service.Name, secrets); len(hashes) > 0 {
 			label, err := json.Marshal(hashes)
 			if err != nil {
 				return compose.Stack{}, Definition{}, err
@@ -250,10 +246,10 @@ func (a *Apps) stack(ctx context.Context, name string, app App) (compose.Stack, 
 			add["labels"] = object{docker.SecretsLabel: string(label)}
 		}
 		joined := object{}
-		if slices.ContainsFunc(routes, func(r platform.Route) bool { return r.App == name && r.Container == service.Container }) {
+		if slices.ContainsFunc(routes, func(r platform.Route) bool { return r.Container == service.Container }) {
 			joined[platform.Network(name)] = nil
 		}
-		if slices.Contains(app.Direct, service.Name) {
+		if slices.Contains(access.Services, service.Name) {
 			joined[platform.VaultNetwork(name)] = nil
 			add["environment"] = object{"OPENBAO_ADDR": vault.Address, "OPENBAO_ROLE_ID": "${OPENBAO_ROLE_ID}", "OPENBAO_SECRET_ID": "${OPENBAO_SECRET_ID}"}
 		}
@@ -315,30 +311,34 @@ func (a *Apps) Deploy(ctx context.Context, name string, app App, log func(string
 	if err != nil {
 		return err
 	}
-	if err := a.Docker.EnsureNetwork(ctx, platform.Network(name), false); err != nil {
+	// Compose expects the networks of the platform to exist.
+	if err := a.Platform.Connect(ctx); err != nil {
 		return err
-	}
-	if len(app.Direct) > 0 {
-		if err := a.Platform.OpenVault(ctx, name); err != nil {
-			return err
-		}
 	}
 	if err := a.Compose.Up(ctx, stack, log); err != nil {
 		return err
 	}
-	for _, service := range definition.Services {
-		container, err := a.Docker.Named(ctx, service.Container)
-		if errors.Is(err, docker.ErrNotFound) {
-			continue // belongs to a profile that is not active
-		}
-		if err == nil {
-			err = a.Docker.WaitHealthy(ctx, container.ID)
-		}
-		if err != nil {
-			return fmt.Errorf("the container %s does not work: %w", service.Container, err)
-		}
+	containers, err := a.Docker.List(ctx)
+	if err != nil {
+		return err
 	}
-	return nil
+	// All of them have started already. A service without a container belongs to a profile
+	// that is not active.
+	var wait sync.WaitGroup
+	problems := make([]error, len(definition.Services))
+	for i, service := range definition.Services {
+		found := slices.IndexFunc(containers, func(c docker.Container) bool { return c.Name == service.Container })
+		if found < 0 {
+			continue
+		}
+		wait.Go(func() {
+			if err := a.Docker.WaitHealthy(ctx, containers[found].ID); err != nil {
+				problems[i] = fault.Newf("the container %s does not work: %w", service.Container, err)
+			}
+		})
+	}
+	wait.Wait()
+	return errors.Join(problems...)
 }
 
 // Save stores a new version of an app.
@@ -352,17 +352,11 @@ func (a *Apps) Remove(ctx context.Context, name string, data bool, log func(stri
 	if err := a.Compose.Down(ctx, name, data, log); err != nil {
 		return err
 	}
-	for network, member := range map[string]string{platform.Network(name): "traefik", platform.VaultNetwork(name): "openbao"} {
-		if err := errors.Join(a.Docker.Leave(ctx, network, member), a.Docker.RemoveNetwork(ctx, network)); err != nil {
-			return err
-		}
+	if err := a.Platform.Disconnect(ctx, name); err != nil {
+		return err
 	}
 	if !data {
 		return nil
 	}
 	return a.Compose.Delete(name)
 }
-
-// Folder returns the directory of an app, which has the folders that its Compose file
-// names with a relative path.
-func (a *Apps) Folder(name string) string { return filepath.Join(a.Compose.Dir, name) }

@@ -24,7 +24,6 @@ message Change {
     ConfigureApp configure_app = 8;
     RestoreAppVersion restore_app_version = 9;
     RemoveApp remove_app = 10;
-    ConnectGitHub connect_github = 11;
     SetSecrets set_secrets = 12;
     RemoveSecret remove_secret = 13;
     RestoreSecret restore_secret = 14;

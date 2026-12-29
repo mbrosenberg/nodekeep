@@ -15,12 +15,14 @@ import (
 	"sync"
 	"time"
 
+	"connectrpc.com/connect"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/descriptorpb"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/events"
+	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 )
@@ -39,21 +41,13 @@ const (
 
 // Errors that are fit for users.
 var (
-	ErrNoPlan   = errors.New("the plan has expired; make the change again")
-	ErrNoRun    = errors.New("there is no such run")
-	ErrBusy     = errors.New("another run is changing the same thing; wait until it has ended")
-	ErrNoResult = errors.New("the result of this run is not available any more")
-	ErrNoUndo   = errors.New("this run cannot be undone")
-	ErrStopped  = errors.New("Nodekeep is about to restart; try again in a minute")
+	ErrNoPlan   = fault.Of(connect.CodeNotFound, "the plan has expired; make the change again")
+	ErrNoRun    = fault.Of(connect.CodeNotFound, "there is no such run")
+	ErrBusy     = fault.Of(connect.CodeAborted, "another run is changing the same thing; wait until it has ended")
+	ErrNoResult = fault.Of(connect.CodeNotFound, "the result of this run is not available any more")
+	ErrNoUndo   = fault.New("this run cannot be undone")
+	ErrStopped  = fault.Of(connect.CodeAborted, "Nodekeep is about to restart; try again in a minute")
 )
-
-// Refusal is why a change cannot be made, in a sentence for the user.
-type Refusal string
-
-func (r Refusal) Error() string { return string(r) }
-
-// Refusef returns a Refusal.
-func Refusef(format string, args ...any) error { return Refusal(fmt.Sprintf(format, args...)) }
 
 // Plan is what a planner makes of a change.
 type Plan struct {
@@ -79,6 +73,9 @@ type Plan struct {
 	Topics []nodekeepv1.Topic
 	// Summary says in a sentence what was achieved. The default is "Done.".
 	Summary string
+	// Subject is what the change is about, for example the path of a secret. With it, the
+	// runs about one thing can be found.
+	Subject string
 }
 
 // Step is one part of a plan.
@@ -89,6 +86,9 @@ type Step struct {
 	// Undo takes the step back, after a later step or the step itself has failed. It
 	// may be nil.
 	Undo func(ctx context.Context, run *Run) error
+	// Disconnects tells that the step cuts the connection of the browser. The step waits
+	// until the browser shows the run, which connects again by itself.
+	Disconnects bool
 }
 
 // Planner says what a change will do, without changing anything.
@@ -97,6 +97,7 @@ type Planner func(ctx context.Context, user store.User, change *nodekeepv1.Chang
 type waiting struct {
 	plan    *Plan
 	proto   *nodekeepv1.Plan
+	kind    string
 	subject string
 	made    time.Time
 	undoes  string
@@ -172,22 +173,24 @@ func (e *Engine) Missing() []string {
 	return missing
 }
 
-func (e *Engine) plan(ctx context.Context, user store.User, change *nodekeepv1.Change) (*Plan, error) {
+// plan returns what change will do, and the kind of the change.
+func (e *Engine) plan(ctx context.Context, user store.User, change *nodekeepv1.Change) (*Plan, string, error) {
 	message := change.ProtoReflect()
 	field := message.WhichOneof(message.Descriptor().Oneofs().Get(0))
 	if field == nil {
-		return nil, Refusal("The request names no change.")
+		return nil, "", fault.New("The request names no change.")
 	}
 	planner := e.planners[field.Name()]
 	if planner == nil {
-		return nil, Refusal("This node cannot do that.")
+		return nil, "", fault.New("This node cannot do that.")
 	}
-	return planner(ctx, user, change)
+	plan, err := planner(ctx, user, change)
+	return plan, string(field.Name()), err
 }
 
 // Plan returns what change will do. The plan waits for the user until it expires.
 func (e *Engine) Plan(ctx context.Context, user store.User, change *nodekeepv1.Change) (*nodekeepv1.Plan, error) {
-	plan, err := e.plan(ctx, user, change)
+	plan, kind, err := e.plan(ctx, user, change)
 	if err != nil {
 		return nil, err
 	}
@@ -196,7 +199,7 @@ func (e *Engine) Plan(ctx context.Context, user store.User, change *nodekeepv1.C
 	}
 	now := e.now()
 	view := describe(plan, now.Add(planLifetime))
-	item := &waiting{plan: plan, proto: view, subject: user.Subject, made: now, undoes: change.GetUndoRun().GetRunId()}
+	item := &waiting{plan: plan, proto: view, kind: kind, subject: user.Subject, made: now, undoes: change.GetUndoRun().GetRunId()}
 
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -261,7 +264,7 @@ func (e *Engine) Apply(ctx context.Context, user store.User, id string, confirm 
 		e.mu.Unlock()
 		return store.Run{}, ErrNoPlan
 	}
-	run, err := e.reserve(user, item.plan, item.undoes)
+	run, err := e.reserve(user, item.kind, item.plan, item.undoes)
 	if err == nil {
 		delete(e.plans, id)
 	}
@@ -276,7 +279,7 @@ func (e *Engine) Apply(ctx context.Context, user store.User, id string, confirm 
 // look at things.
 func (e *Engine) Perform(ctx context.Context, actor string, change *nodekeepv1.Change) (store.Run, error) {
 	user := store.User{Subject: actor, Name: actor}
-	plan, err := e.plan(ctx, user, change)
+	plan, kind, err := e.plan(ctx, user, change)
 	if err != nil {
 		return store.Run{}, err
 	}
@@ -284,7 +287,7 @@ func (e *Engine) Perform(ctx context.Context, actor string, change *nodekeepv1.C
 		return store.Run{}, errors.New("a job must not change anything")
 	}
 	e.mu.Lock()
-	run, err := e.reserve(user, plan, "")
+	run, err := e.reserve(user, kind, plan, "")
 	e.mu.Unlock()
 	if err != nil {
 		return store.Run{}, err
@@ -293,7 +296,7 @@ func (e *Engine) Perform(ctx context.Context, actor string, change *nodekeepv1.C
 }
 
 // reserve makes the run and takes its locks. The caller holds e.mu.
-func (e *Engine) reserve(user store.User, plan *Plan, undoes string) (*Run, error) {
+func (e *Engine) reserve(user store.User, kind string, plan *Plan, undoes string) (*Run, error) {
 	if e.stopped {
 		return nil, ErrStopped
 	}
@@ -303,8 +306,8 @@ func (e *Engine) reserve(user store.User, plan *Plan, undoes string) (*Run, erro
 		}
 	}
 	ctx, cancel := context.WithCancelCause(e.ctx)
-	run := &Run{engine: e, plan: plan, undoes: undoes, subject: user.Subject, ctx: ctx, cancel: cancel, changed: make(chan struct{})}
-	run.state = store.Run{ID: newID(), Title: plan.Title, Actor: user.Actor(), Status: store.RunRunning, StartedAt: e.now()}
+	run := &Run{engine: e, plan: plan, undoes: undoes, subject: user.Subject, ctx: ctx, cancel: cancel, changed: make(chan struct{}), watched: make(chan struct{})}
+	run.state = store.Run{ID: newID(), Kind: kind, Subject: plan.Subject, Title: plan.Title, Actor: user.Actor(), Status: store.RunRunning, StartedAt: e.now()}
 	for _, step := range plan.Steps {
 		run.state.Steps = append(run.state.Steps, store.Step{Title: step.Title, Status: store.StepPending})
 	}
@@ -417,7 +420,7 @@ func (e *Engine) planUndo(ctx context.Context, user store.User, change *nodekeep
 	if err := protojson.Unmarshal([]byte(run.Undo), undo); err != nil {
 		return nil, fmt.Errorf("read the undo of a run: %w", err)
 	}
-	plan, err := e.plan(ctx, user, undo)
+	plan, _, err := e.plan(ctx, user, undo)
 	if err != nil {
 		return nil, err
 	}

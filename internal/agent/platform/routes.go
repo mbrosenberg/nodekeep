@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/choices"
 )
 
@@ -44,36 +45,30 @@ func (r *Route) Check(s Settings) error {
 	name, below := strings.CutSuffix(r.Host, "."+s.Domain)
 	switch {
 	case !validDomain.MatchString(r.Host):
-		return fmt.Errorf("%q is not an address such as photos.%s", r.Host, s.Domain)
+		return fault.Newf("%q is not an address such as photos.%s", r.Host, s.Domain)
 	case slices.Contains(s.hosts(), r.Host):
-		return fmt.Errorf("%s belongs to Nodekeep", r.Host)
+		return fault.Newf("%s belongs to Nodekeep", r.Host)
 	case below && strings.Contains(name, "."), !below && s.Certificate.Method != choices.CertificateHTTPS:
-		return fmt.Errorf("the certificate of this node covers addresses such as photos.%s only", s.Domain)
+		return fault.Newf("the certificate of this node covers addresses such as photos.%s only", s.Domain)
 	case r.Port < 1 || r.Port > 65535:
-		return fmt.Errorf("%d is not a port", r.Port)
+		return fault.Newf("%d is not a port", r.Port)
 	case r.Scheme != "" && r.Scheme != "http" && r.Scheme != "https":
-		return fmt.Errorf("%q is neither http nor https", r.Scheme)
+		return fault.Newf("%q is neither http nor https", r.Scheme)
 	}
 	switch r.Access {
 	case AccessGroups:
 		if len(r.Groups) == 0 {
-			return fmt.Errorf("choose at least one group that can open %s", r.Host)
+			return fault.Newf("choose at least one group that can open %s", r.Host)
 		}
 		slices.Sort(r.Groups)
 		r.Groups = slices.Compact(r.Groups)
 	case AccessEveryone, AccessPublic:
 		r.Groups = nil
 	default:
-		return fmt.Errorf("choose who can open %s", r.Host)
+		return fault.Newf("choose who can open %s", r.Host)
 	}
 	return nil
 }
-
-// Network is the name of the network in which Traefik reaches an app.
-func Network(app string) string { return app + "-web" }
-
-// VaultNetwork is the name of the network in which an app reaches OpenBao.
-func VaultNetwork(app string) string { return app + "-secrets" }
 
 // networks returns the networks that Traefik has to be in.
 func networks(routes []Route) []string {

@@ -17,9 +17,7 @@ const (
 	// maxCapabilities bounds the capabilities that are kept of a list. Linux has
 	// about forty.
 	maxCapabilities = 64
-	// maxNetworks bounds the networks of a container, and maxPublished its
-	// published ports.
-	maxNetworks  = 64
+	// maxPublished bounds the published ports of a container.
 	maxPublished = 4096
 	// maxImageDigests bounds the digests of an image, of which it has one for each
 	// repository it was pulled from.
@@ -35,8 +33,6 @@ var (
 	validImageID = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 	// validCapability matches a capability without its prefix, such as "NET_ADMIN".
 	validCapability = regexp.MustCompile(`^[A-Z][A-Z_]{0,31}$`)
-	// validNetwork matches the names that the engine accepts for a network.
-	validNetwork = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
 	// validImageDigest matches a repository with the digest of one of its images.
 	validImageDigest = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/:-]{0,255}@sha256:[0-9a-f]{64}$`)
 )
@@ -49,13 +45,10 @@ var engineSockets = []string{"/var/run/docker.sock", "/run/docker.sock"}
 // environment variables only: their values are dropped while the response of the
 // engine is decoded.
 type Detail struct {
-	Image       string // as it was requested, for example "demo/photos:2.4.1"
-	MemoryLimit int64  // bytes, or zero
-	EnvKeys     []string
+	EnvKeys []string
 	// ImageEnvKeys are the variables that the image defines.
 	ImageEnvKeys []string
 
-	State         string
 	ExitCode      int
 	OutOfMemory   bool
 	Error         string    // why the engine could not start it
@@ -80,7 +73,6 @@ type Detail struct {
 type Mount struct {
 	Target   string
 	Source   string // name of the volume, or path on the node
-	Volume   bool
 	ReadOnly bool
 }
 
@@ -107,8 +99,13 @@ type Confinement struct {
 	// NetworkMode is "host", "none", "bridge", "container:<id>", or the name of a
 	// network.
 	NetworkMode string
-	// Networks are the names of the networks of the container, sorted.
-	Networks []string
+	// HostProcesses tells that the container sees the processes, the memory, or the users
+	// of the host.
+	HostProcesses bool
+	// Devices tells that the container uses devices of the host.
+	Devices bool
+	// MemoryLimited tells that the container cannot use all memory of the host.
+	MemoryLimited bool
 	// Published are the ports that the host forwards to the container, sorted.
 	Published []PublishedPort
 }
@@ -161,8 +158,8 @@ type binding struct {
 	HostPort string
 }
 
-// capabilities returns the names in list in one spelling, sorted.
-func capabilities(list []string) []string {
+// Capabilities returns the names in list in one spelling, sorted.
+func Capabilities(list []string) []string {
 	var result []string
 	for _, name := range list {
 		name = strings.TrimPrefix(strings.ToUpper(name), "CAP_")
@@ -180,9 +177,6 @@ func bounded(list []string, limit int) []string {
 	list = slices.Compact(list)
 	return list[:min(len(list), limit)]
 }
-
-// ValidNetwork reports whether name can be the name of a network of the engine.
-func ValidNetwork(name string) bool { return validNetwork.MatchString(name) }
 
 // setting returns a short setting of the engine with nothing in it that could
 // garble a list or a message.
@@ -300,7 +294,6 @@ func (c *Client) Inspect(ctx context.Context, id string) (Detail, error) {
 	var container struct {
 		Image string
 		State struct {
-			Status    string
 			ExitCode  int
 			OOMKilled bool
 			Error     string
@@ -308,9 +301,8 @@ func (c *Client) Inspect(ctx context.Context, id string) (Detail, error) {
 		}
 		RestartCount int
 		Config       struct {
-			Image string
-			User  string
-			Env   []envKey
+			User string
+			Env  []envKey
 		}
 		HostConfig struct {
 			Memory         int64
@@ -324,6 +316,10 @@ func (c *Client) Inspect(ctx context.Context, id string) (Detail, error) {
 			// Each entry has the form SOURCE:TARGET[:OPTIONS].
 			Binds       []string
 			NetworkMode string
+			PidMode     string
+			IpcMode     string
+			UsernsMode  string
+			Devices     []struct{}
 		}
 		Mounts []struct {
 			Type, Name, Source, Destination string
@@ -340,16 +336,16 @@ func (c *Client) Inspect(ctx context.Context, id string) (Detail, error) {
 	}
 	state := container.State
 	detail := Detail{
-		Image: container.Config.Image, ImageID: container.Image, MemoryLimit: container.HostConfig.Memory, EnvKeys: names(container.Config.Env),
-		State: state.Status, ExitCode: state.ExitCode, OutOfMemory: state.OOMKilled, Error: state.Error, StartedAt: state.StartedAt,
+		ImageID: container.Image, EnvKeys: names(container.Config.Env),
+		ExitCode: state.ExitCode, OutOfMemory: state.OOMKilled, Error: state.Error, StartedAt: state.StartedAt,
 		Restarts: container.RestartCount, RestartPolicy: cmp.Or(container.HostConfig.RestartPolicy.Name, "no"),
 	}
 	if detail.StartedAt.Year() < 2000 { // The engine has a date for "never" too.
 		detail.StartedAt = time.Time{}
 	}
 	for _, mount := range container.Mounts {
-		item := Mount{Target: mount.Destination, Source: mount.Source, ReadOnly: !mount.RW, Volume: mount.Type == "volume"}
-		if item.Volume {
+		item := Mount{Target: mount.Destination, Source: mount.Source, ReadOnly: !mount.RW}
+		if mount.Type == "volume" {
 			item.Source = mount.Name
 		}
 		detail.Mounts = append(detail.Mounts, item)
@@ -365,10 +361,13 @@ func (c *Client) Inspect(ctx context.Context, id string) (Detail, error) {
 		User:           setting(container.Config.User),
 		Privileged:     host.Privileged,
 		ReadonlyRootfs: host.ReadonlyRootfs,
-		CapDrop:        capabilities(host.CapDrop),
-		CapAdd:         capabilities(host.CapAdd),
+		CapDrop:        Capabilities(host.CapDrop),
+		CapAdd:         Capabilities(host.CapAdd),
 		NetworkMode:    setting(host.NetworkMode),
 		Published:      published(host.PortBindings),
+		HostProcesses:  slices.Contains([]string{host.PidMode, host.IpcMode, host.UsernsMode}, "host"),
+		Devices:        len(host.Devices) > 0,
+		MemoryLimited:  host.Memory > 0,
 	}
 	// Like the engine, the last entry decides, and without one the daemon does.
 	decided := false
@@ -388,12 +387,6 @@ func (c *Client) Inspect(ctx context.Context, id string) (Detail, error) {
 	for _, mount := range container.Mounts {
 		confinement.DockerSocket = confinement.DockerSocket || exposesSocket(mount.Source, sockets)
 	}
-	for name := range container.NetworkSettings.Networks {
-		if validNetwork.MatchString(name) {
-			confinement.Networks = append(confinement.Networks, name)
-		}
-	}
-	confinement.Networks = bounded(confinement.Networks, maxNetworks)
 	// A container that publishes all ports of its image has no bindings of its own.
 	if len(confinement.Published) == 0 {
 		confinement.Published = published(container.NetworkSettings.Ports)

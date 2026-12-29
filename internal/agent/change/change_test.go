@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/events"
+	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 )
@@ -296,7 +297,7 @@ func TestInterruptedRunsHaveFailed(t *testing.T) {
 
 func TestEmptyChange(t *testing.T) {
 	engine, _ := newEngine(t)
-	var refusal Refusal
+	var refusal *fault.Error
 	for _, change := range []*nodekeepv1.Change{nil, {}, restart("photos")} {
 		if _, err := engine.Plan(t.Context(), alex, change); !errors.As(err, &refusal) {
 			t.Errorf("Plan(%v) = %v, want a refusal", change, err)

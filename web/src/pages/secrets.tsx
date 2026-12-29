@@ -1,14 +1,13 @@
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { type FormEvent, type ReactNode, useState } from 'react'
 import { api, Topic, useCall } from '../api'
-import type { Secret, SecretAccess } from '../gen/nodekeep/v1/secret_pb'
+import type { Secret, SecretAccess, SecretOwner } from '../gen/nodekeep/v1/secret_pb'
 import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
 import { Choice, Fields, SelectField, TextField, Toggle } from '../ui/form'
 import { count, nameOf, when } from '../ui/format'
-import { type Column, Columns, Facts, Load, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
+import { type Column, Columns, Empty, Facts, Lines, Load, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
 import { usePropose } from '../ui/propose'
 import { parseEnv } from './env-file'
-import { useWorkloads } from './use-workloads'
 
 const useSecrets = () => useCall(['secrets'], (signal) => api.listSecrets({}, { signal }), { topics: [Topic.SECRETS, Topic.WORKLOADS] })
 
@@ -106,7 +105,7 @@ export function SecretListPage() {
   )
 }
 
-function AccessRow({ access, services }: { access: SecretAccess; services: string[] }) {
+function AccessRow({ access }: { access: SecretAccess }) {
   const [direct, setDirect] = useState(access.services)
   const [write, setWrite] = useState(access.canWrite)
   const changed = write !== access.canWrite || direct.toSorted().join() !== access.services.toSorted().join()
@@ -120,8 +119,8 @@ function AccessRow({ access, services }: { access: SecretAccess; services: strin
         )
       }
     >
-      <div className="card [&>*+*]:border-line [&>*+*]:border-t">
-        {services.map((service) => (
+      <Lines>
+        {access.availableServices.map((service) => (
           <Toggle
             key={service}
             title={`${service} asks OpenBao itself`}
@@ -131,23 +130,8 @@ function AccessRow({ access, services }: { access: SecretAccess; services: strin
           />
         ))}
         {direct.length > 0 && <Toggle title="It may change them too" checked={write} onChange={setWrite} />}
-      </div>
+      </Lines>
     </Section>
-  )
-}
-
-function AccessOfApp({ access }: { access: SecretAccess }) {
-  const app = useCall(['app', access.app, 'services'], async (signal) => (await api.getApp({ name: access.app }, { signal })).app ?? null, { topics: [Topic.WORKLOADS] })
-  return (
-    <Load from={app}>
-      {(app) => (
-        <AccessRow
-          key={`${access.services.join()} ${access.canWrite}`}
-          access={access}
-          services={app?.composition?.services.map((service) => service.name) ?? []}
-        />
-      )}
-    </Load>
   )
 }
 
@@ -158,7 +142,7 @@ export function SecretAccessPage() {
       <p className="text-muted max-w-[70ch] font-sans">Nodekeep hands the secrets over when a container starts. Only an app that can talk to OpenBao needs an access of its own.</p>
       <Load from={access}>
         {({ apps }) =>
-          apps.length === 0 ? <p className="card text-muted px-4 py-6 font-sans">Your apps have no secrets.</p> : apps.map((access) => <AccessOfApp key={access.app} access={access} />)
+          apps.length === 0 ? <Empty>You host no app yet.</Empty> : apps.map((access) => <AccessRow key={`${access.app} ${access.services.join()} ${access.canWrite}`} access={access} />)
         }
       </Load>
     </SecretsPage>
@@ -234,7 +218,7 @@ export function VaultPage() {
 
 const ways = [
   { value: 'own', title: 'I have a value', text: 'Paste it once. After that nobody sees it without a passkey.' },
-  { value: 'random', title: 'Nodekeep makes one', text: '32 random characters.' },
+  { value: 'random', title: 'Nodekeep makes one', text: 'Long and random. Nobody has to see it.' },
   { value: 'file', title: 'Take many from an .env file', text: 'Each line becomes a secret. Nodekeep does not keep the file.' },
 ] as const
 
@@ -242,27 +226,25 @@ type Way = (typeof ways)[number]['value']
 
 export function AddSecretPage() {
   const search = useSearch({ from: '/secrets/add' })
-  const workloads = useWorkloads()
+  const secrets = useSecrets()
   return (
     <Page title="Add secret" path={[{ title: 'Secrets', link: { to: '/secrets' } }]}>
-      <Load from={workloads}>{({ apps }) => <AddSecret apps={apps.map((app) => [`apps/${app.name}`, app.title])} initial={search.path} name={search.name} />}</Load>
+      <Load from={secrets}>{({ owners }) => <AddSecret owners={owners} initial={search.path} name={search.name} />}</Load>
     </Page>
   )
 }
 
-function AddSecret({ apps, initial, name: asked }: { apps: [string, string][]; initial?: string; name?: string }) {
-  const owners: [string, string][] = [...apps, ['platform/traefik', 'DNS provider'], ['platform/github', 'GitHub']]
-  const [path, setPath] = useState(initial ?? owners[0]?.[0] ?? '')
+function AddSecret({ owners, initial, name: asked }: { owners: SecretOwner[]; initial?: string; name?: string }) {
+  const [path, setPath] = useState(initial ?? owners[0]?.path ?? '')
   const [name, setName] = useState(asked ?? '')
   const [way, setWay] = useState<Way>('own')
   const [value, setValue] = useState('')
   const [file, setFile] = useState('')
   const propose = usePropose()
-  // The platform knows the names of its own.
-  const fixed = { 'platform/traefik': 'DNS_TOKEN', 'platform/github': 'TOKEN' }[path]
+  const fixed = owners.find((owner) => owner.path === path)?.only
   const chosen: Way = fixed ? 'own' : way
   const many = parseEnv(file)
-  const values = chosen === 'file' ? many : [{ name: fixed ?? name.trim(), value: chosen === 'random' ? '' : value }]
+  const values = chosen === 'file' ? many : [{ name: fixed || name.trim(), value: chosen === 'random' ? '' : value }]
   const ready = values.length > 0 && values.every((entry) => entry.name) && (chosen !== 'own' || value !== '')
   const save = (event: FormEvent) => {
     event.preventDefault()
@@ -271,7 +253,7 @@ function AddSecret({ apps, initial, name: asked }: { apps: [string, string][]; i
   return (
     <form onSubmit={save} className="flex max-w-3xl flex-col gap-6">
       <Fields>
-        <SelectField title="Belongs to" value={path} onChange={setPath} options={owners} />
+        <SelectField title="Belongs to" value={path} onChange={setPath} options={owners.map((owner) => [owner.path, owner.title])} />
         {!fixed && chosen !== 'file' && <TextField title="Name" value={name} onChange={setName} placeholder="DB_PASSWORD" hint="As the app expects it" required />}
       </Fields>
       {!fixed && <Choice label="Value" options={[...ways]} value={way} onChange={setWay} />}
@@ -328,7 +310,7 @@ export function SecretPage() {
                 </Section>
               }
             >
-              {secret.editable && <NewValue path={path} name={name} />}
+              {secret.editable && <NewValue secret={secret} />}
               <Section title="Versions">
                 <Table
                   label="Versions"
@@ -359,21 +341,20 @@ export function SecretPage() {
   )
 }
 
-function NewValue({ path, name }: { path: string; name: string }) {
+function NewValue({ secret }: { secret: Secret }) {
   const [way, setWay] = useState<'own' | 'random'>('own')
   const [value, setValue] = useState('')
   const navigate = useNavigate()
   const propose = usePropose()
-  // Nodekeep cannot make up what belongs to a service of someone else.
-  const foreign = path.startsWith('platform/')
   const save = (event: FormEvent) => {
     event.preventDefault()
-    propose.mutate({ case: 'setSecrets', value: { path, values: [{ name, value: way === 'random' ? '' : value }] } })
+    propose.mutate({ case: 'setSecrets', value: { path: secret.path, values: [{ name: secret.name, value: way === 'random' ? '' : value }] } })
   }
   return (
     <Section title="New value">
       <form onSubmit={save} className="flex flex-col gap-4">
-        {!foreign && <Choice label="New value" options={[ways[0], ways[1]]} value={way} onChange={setWay} />}
+        {/* Nodekeep cannot make up what someone else gives out. */}
+        {ofApp(secret) && <Choice label="New value" options={[ways[0], ways[1]]} value={way} onChange={setWay} />}
         {way === 'own' && (
           <Fields>
             <TextField title="Value" value={value} onChange={setValue} secret required />

@@ -1,12 +1,13 @@
 import { Link } from '@tanstack/react-router'
-import type { Composition } from '../gen/nodekeep/v1/app_pb'
+import type { App, Composition } from '../gen/nodekeep/v1/app_pb'
 import { Icon } from '../ui/icons'
 import { Lines, Load, Note, Section } from '../ui/parts'
 import { useComposition } from './use-composition'
+import { Warnings } from './warnings'
 
-export function ComposeCheck({ name, compose }: { name: string; compose: string }) {
-  const composition = useComposition(name, compose)
-  return <Load from={composition}>{(composition) => composition && <Findings composition={composition} app={name} />}</Load>
+export function ComposeCheck({ app, compose }: { app: App; compose: string }) {
+  const composition = useComposition(app.name, compose, app)
+  return <Load from={composition}>{(composition) => composition && <Findings composition={composition} app={app.name} />}</Load>
 }
 
 interface FindingsProps {
@@ -45,14 +46,7 @@ export function Findings({ composition, missing: tell = true, app }: FindingsPro
                 </span>
               </p>
             ))}
-            {composition.warnings.map((warning) => (
-              <p key={warning} className="flex gap-3 px-4 py-2.5 font-sans">
-                <span className="text-medium">
-                  <Icon name="alert" />
-                </span>
-                {warning}
-              </p>
-            ))}
+            <Warnings warnings={composition.warnings} />
           </Lines>
         </Section>
       )}

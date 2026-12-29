@@ -8,6 +8,13 @@ const maxDiffLines = 2000
 // Diff returns the lines that differ between two texts. Each starts with "-" or "+".
 func Diff(before, after string) []string {
 	a, b := lines(before), lines(after)
+	// Most changes are small. The comparison below takes the product of both lengths.
+	for len(a) > 0 && len(b) > 0 && a[0] == b[0] {
+		a, b = a[1:], b[1:]
+	}
+	for len(a) > 0 && len(b) > 0 && a[len(a)-1] == b[len(b)-1] {
+		a, b = a[:len(a)-1], b[:len(b)-1]
+	}
 	// common[i][j] is the length of the longest common part of a[i:] and b[j:].
 	common := make([][]int, len(a)+1)
 	for i := range common {

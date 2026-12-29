@@ -1,9 +1,9 @@
 import { timestampMs } from '@bufbuild/protobuf/wkt'
 import { useQuery } from '@tanstack/react-query'
 import { useParams } from '@tanstack/react-router'
-import { lazy, type ReactNode, Suspense, useEffect, useMemo, useState } from 'react'
-import { api, messageOf } from '../api'
-import { LogLevel, type Run, type RunLogLine, RunStatus, StepStatus } from '../gen/nodekeep/v1/change_pb'
+import { lazy, type ReactNode, Suspense, useEffect, useState } from 'react'
+import { api, follow, messageOf } from '../api'
+import { LogLevel, type Run, RunStatus, StepStatus } from '../gen/nodekeep/v1/change_pb'
 import { Button, ChangeButton } from '../ui/action'
 import { clockWithSeconds, duration, nameOf } from '../ui/format'
 import { Icon, type IconName } from '../ui/icons'
@@ -15,30 +15,30 @@ import { runStatuses } from './run-status'
 // Few people ever open one, and it is as large as everything else together.
 const Terminal = lazy(() => import('../ui/terminal'))
 
+const levels: Partial<Record<LogLevel, LogLine['level']>> = { [LogLevel.WARNING]: 'warning', [LogLevel.ERROR]: 'problem' }
+
 /** Follows a run until its end, also after the connection was lost. */
 function useRun(id: string) {
-  const [state, setState] = useState<{ run?: Run; lines: RunLogLine[]; error?: unknown }>({ lines: [] })
+  const [state, setState] = useState<{ run?: Run; lines: LogLine[]; error?: unknown }>({ lines: [] })
   useEffect(() => {
     const abort = new AbortController()
-    const follow = async () => {
+    // The server may restart, as a part of this very run. Then the page asks again.
+    void follow(abort.signal, async () => {
+      let lines: LogLine[] = []
       let run: Run | undefined
-      while (!abort.signal.aborted && (!run || run.status === RunStatus.RUNNING)) {
-        try {
-          let lines: RunLogLine[] = []
-          for await (const response of api.streamRun({ runId: id }, { signal: abort.signal })) {
-            run = response.run ?? run
-            lines = [...lines, ...response.lines]
-            setState({ run, lines })
-          }
-        } catch (error) {
-          if (abort.signal.aborted) return
-          setState((state) => ({ ...state, error }))
+      try {
+        for await (const response of api.streamRun({ runId: id }, { signal: abort.signal })) {
+          run = response.run ?? run
+          const count = lines.length
+          lines = [...lines, ...response.lines.map((line, index): LogLine => ({ key: count + index, time: line.time, text: line.text, level: levels[line.level] }))]
+          setState({ run, lines })
         }
-        // The server may be restarting, as a part of this very run.
-        if (!run || run.status === RunStatus.RUNNING) await new Promise((done) => setTimeout(done, 1500))
+      } catch (error) {
+        if (!abort.signal.aborted) setState((state) => ({ ...state, error }))
       }
-    }
-    void follow()
+      if (run && run.status !== RunStatus.RUNNING) abort.abort()
+      return run !== undefined
+    })
     return () => abort.abort()
   }, [id])
   return state
@@ -52,8 +52,6 @@ const steps: Record<StepStatus, { icon: IconName; text: string; className: strin
   [StepStatus.FAILED]: { icon: 'close', text: 'failed', className: 'text-critical' },
   [StepStatus.UNDONE]: { icon: 'backups', text: 'taken back', className: 'text-medium' },
 }
-
-const levels: Partial<Record<LogLevel, LogLine['level']>> = { [LogLevel.WARNING]: 'warning', [LogLevel.ERROR]: 'problem' }
 
 /** How long a run has taken so far. A component of its own, because it changes each second. */
 function Took({ run }: { run: Run }) {
@@ -104,7 +102,6 @@ export function RunPage() {
   const { run, lines, error } = useRun(id)
   const notice = useNotice()
   const running = run?.status === RunStatus.RUNNING
-  const shown = useMemo(() => lines.map((line): LogLine => ({ time: line.time, text: line.text, level: levels[line.level] })), [lines])
   const path = [{ title: 'History', link: { to: '/history' } as const }]
   if (!run) {
     return (
@@ -163,9 +160,12 @@ export function RunPage() {
             </ol>
           </Section>
         </div>
-        <div className="min-w-0 flex-[3_1_480px] max-md:basis-full">
-          <Log lines={shown} live={running} name={run.title} />
-        </div>
+        {/* The log of a terminal repeats what the terminal shows. */}
+        {!run.terminal && (
+          <div className="min-w-0 flex-[3_1_480px] max-md:basis-full">
+            <Log lines={lines} live={running} name={run.title} />
+          </div>
+        )}
       </div>
     </Page>
   )

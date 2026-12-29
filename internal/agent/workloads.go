@@ -5,7 +5,6 @@ import (
 	"context"
 	"slices"
 	"strings"
-	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -13,6 +12,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
+	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
@@ -145,16 +145,16 @@ func (s *service) find(ctx context.Context, target *nodekeepv1.WorkloadTarget) (
 		all := append(apps, services...)
 		i := slices.IndexFunc(all, func(w workload) bool { return w.name == name })
 		if i < 0 {
-			return workload{}, "", change.Refusef("There is no app or service named %s.", name)
+			return workload{}, "", fault.Newf("There is no app or service named %s.", name)
 		}
 		found = all[i]
 	} else if target.GetContainer() == "" {
-		return workload{}, "", change.Refusal("The request names no app and no container.")
+		return workload{}, "", fault.New("The request names no app and no container.")
 	}
 	if name := target.GetContainer(); name != "" {
 		i := slices.IndexFunc(found.containers, func(c docker.Container) bool { return c.Name == name })
 		if i < 0 {
-			return workload{}, "", change.Refusef("There is no container named %s here.", name)
+			return workload{}, "", fault.Newf("There is no container named %s here.", name)
 		}
 		found.containers = found.containers[i : i+1]
 		return found, name, nil
@@ -173,9 +173,9 @@ func (s *service) registerWorkloads() {
 			w.containers = running
 		}
 		plan := workloadPlan("Restart "+name, w)
-		plan.Downtime = name + " is not reachable for a few seconds."
-		if w.service != nil && w.service.Front {
-			plan.Downtime = "This page loses its connection for a few seconds, and then comes back by itself."
+		front := w.service != nil && w.service.Front
+		if !front {
+			plan.Downtime = name + " is not reachable for a few seconds."
 		}
 		outdated, err := s.outdated(ctx, w)
 		if err != nil {
@@ -193,11 +193,7 @@ func (s *service) registerWorkloads() {
 			if slices.Contains(outdated, container.Name) {
 				continue
 			}
-			restart := s.control(s.Docker.Restart, container)
-			if w.service != nil && w.service.Front {
-				restart = afterPageLoad(restart)
-			}
-			plan.Steps = append(plan.Steps, change.Step{Title: "Restart " + container.Name, Do: restart}, s.testStep(container))
+			plan.Steps = append(plan.Steps, change.Step{Title: "Restart " + container.Name, Do: s.control(s.Docker.Restart, container), Disconnects: front}, s.testStep(container))
 		}
 		plan.Summary = name + " works again."
 		return plan, nil
@@ -208,12 +204,12 @@ func (s *service) registerWorkloads() {
 			return nil, err
 		}
 		if !w.canStop() {
-			return nil, change.Refusef("Without %s you could not use Nodekeep, and so not start it again. You can restart it.", w.title)
+			return nil, fault.Newf("Without %s you could not use Nodekeep, and so not start it again. You can restart it.", w.title)
 		}
 		all := len(w.containers)
 		w.containers = inState(w.containers, true)
 		if len(w.containers) == 0 {
-			return nil, change.Refusef("%s does not run.", name)
+			return nil, fault.Newf("%s does not run.", name)
 		}
 		plan := workloadPlan("Stop "+name, w)
 		plan.Downtime = name + " is not reachable until you start it again."
@@ -234,7 +230,7 @@ func (s *service) registerWorkloads() {
 		all := len(w.containers)
 		w.containers = inState(w.containers, false)
 		if len(w.containers) == 0 {
-			return nil, change.Refusef("%s runs already.", name)
+			return nil, fault.Newf("%s runs already.", name)
 		}
 		plan := workloadPlan("Start "+name, w)
 		for _, container := range w.containers {
@@ -263,7 +259,7 @@ func (s *service) outdated(ctx context.Context, w workload) ([]string, error) {
 	}
 	values, err := s.Apps.Values(ctx, w.name)
 	if err != nil {
-		return nil, say(err)
+		return nil, err
 	}
 	var names []string
 	for _, container := range w.containers {
@@ -313,23 +309,6 @@ func inState(containers []docker.Container, running bool) []docker.Container {
 
 func (s *service) control(action func(context.Context, string) error, container docker.Container) func(context.Context, *change.Run) error {
 	return func(ctx context.Context, _ *change.Run) error { return action(ctx, container.ID) }
-}
-
-// pageLoadTime is how long a browser has to load the page of a run.
-const pageLoadTime = 3 * time.Second
-
-// afterPageLoad delays a step that cuts the connection of the browser. The browser goes to
-// the page of the run after it has confirmed the plan. Once that page is there, it
-// connects again by itself.
-func afterPageLoad(do func(context.Context, *change.Run) error) func(context.Context, *change.Run) error {
-	return func(ctx context.Context, run *change.Run) error {
-		select {
-		case <-time.After(pageLoadTime):
-			return do(ctx, run)
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}
 }
 
 // testStep waits until a container works.

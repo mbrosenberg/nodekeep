@@ -1,10 +1,11 @@
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { api, Topic } from '../api'
 import type { HistoryEntry } from '../gen/nodekeep/v1/history_pb'
 import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
 import { clock, dayOf, nameOf } from '../ui/format'
 import { Empty, Load, Note, Page, Section, Status } from '../ui/parts'
+import { useSettled } from '../ui/use-settled'
 import { runStatuses } from './run-status'
 
 function Entry({ entry }: { entry: HistoryEntry }) {
@@ -42,16 +43,6 @@ function byDay(entries: HistoryEntry[]) {
     else days.push({ day, entries: [entry] })
   }
   return days
-}
-
-/** The value once it has not changed for a moment, so that not every key asks the node. */
-function useSettled(value: string) {
-  const [settled, setSettled] = useState(value)
-  useEffect(() => {
-    const timer = setTimeout(() => setSettled(value), 250)
-    return () => clearTimeout(timer)
-  }, [value])
-  return settled
 }
 
 export function HistoryPage() {

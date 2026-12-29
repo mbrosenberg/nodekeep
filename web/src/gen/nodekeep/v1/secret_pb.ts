@@ -14,7 +14,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/secret.proto.
  */
 export const file_nodekeep_v1_secret: GenFile = /*@__PURE__*/
-  fileDesc("Chhub2Rla2VlcC92MS9zZWNyZXQucHJvdG8SC25vZGVrZWVwLnYxIhQKEkxpc3RTZWNyZXRzUmVxdWVzdCI7ChNMaXN0U2VjcmV0c1Jlc3BvbnNlEiQKB3NlY3JldHMYASADKAsyEy5ub2Rla2VlcC52MS5TZWNyZXQivAEKBlNlY3JldBIMCgRwYXRoGAEgASgJEgwKBG5hbWUYAiABKAkSDQoFb3duZXIYAyABKAkSEgoKY29udGFpbmVycxgEIAMoCRIbChNvdXRkYXRlZF9jb250YWluZXJzGAUgAygJEi8KC2NoYW5nZV90aW1lGAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBITCgtkZXNjcmlwdGlvbhgHIAEoCRIQCghlZGl0YWJsZRgIIAEoCCIuChBHZXRTZWNyZXRSZXF1ZXN0EgwKBHBhdGgYASABKAkSDAoEbmFtZRgCIAEoCSJmChFHZXRTZWNyZXRSZXNwb25zZRIjCgZzZWNyZXQYASABKAsyEy5ub2Rla2VlcC52MS5TZWNyZXQSLAoIdmVyc2lvbnMYAiADKAsyGi5ub2Rla2VlcC52MS5TZWNyZXRWZXJzaW9uIlEKDVNlY3JldFZlcnNpb24SDwoHdmVyc2lvbhgBIAEoBRIvCgtjcmVhdGVfdGltZRgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiGQoXTGlzdFNlY3JldEFjY2Vzc1JlcXVlc3QiQwoYTGlzdFNlY3JldEFjY2Vzc1Jlc3BvbnNlEicKBGFwcHMYASADKAsyGS5ub2Rla2VlcC52MS5TZWNyZXRBY2Nlc3MilAEKDFNlY3JldEFjY2VzcxILCgNhcHAYASABKAkSDQoFdGl0bGUYAiABKAkSDwoHc2VjcmV0cxgDIAEoBRIQCghzZXJ2aWNlcxgEIAMoCRIRCgljYW5fd3JpdGUYBSABKAgSMgoObGFzdF9yZWFkX3RpbWUYBiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIhgKFkxpc3RTZWNyZXRSZWFkc1JlcXVlc3QiQQoXTGlzdFNlY3JldFJlYWRzUmVzcG9uc2USJgoFcmVhZHMYASADKAsyFy5ub2Rla2VlcC52MS5TZWNyZXRSZWFkIocBCgpTZWNyZXRSZWFkEigKBHRpbWUYASABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg0KBWFjdG9yGAIgASgJEg4KBmFjdGlvbhgDIAEoCRIOCgZ0YXJnZXQYBCABKAkSDwoHYWRkcmVzcxgFIAEoCRIPCgdyZWZ1c2VkGAYgASgIIhEKD0dldFZhdWx0UmVxdWVzdCJYChBHZXRWYXVsdFJlc3BvbnNlEgwKBG9wZW4YASABKAgSDwoHdmVyc2lvbhgCIAEoCRIPCgdzZWNyZXRzGAMgASgFEhQKDHJlYWNoYWJsZV9ieRgEIAMoCSJECgpTZXRTZWNyZXRzEgwKBHBhdGgYASABKAkSKAoGdmFsdWVzGAIgAygLMhgubm9kZWtlZXAudjEuU2VjcmV0VmFsdWUiKgoMUmVtb3ZlU2VjcmV0EgwKBHBhdGgYASABKAkSDAoEbmFtZRgCIAEoCSI8Cg1SZXN0b3JlU2VjcmV0EgwKBHBhdGgYASABKAkSDAoEbmFtZRgCIAEoCRIPCgd2ZXJzaW9uGAMgASgFIigKClNob3dTZWNyZXQSDAoEcGF0aBgBIAEoCRIMCgRuYW1lGAIgASgJIkMKD1NldFNlY3JldEFjY2VzcxILCgNhcHAYASABKAkSEAoIc2VydmljZXMYAiADKAkSEQoJY2FuX3dyaXRlGAMgASgIIhEKD1Nob3dSZWNvdmVyeUtleUJFWkNnaXRodWIuY29tL21icm9zZW5iZXJnL25vZGVrZWVwL2ludGVybmFsL2dlbi9ub2Rla2VlcC92MTtub2Rla2VlcHYxYgZwcm90bzM", [file_google_protobuf_timestamp, file_nodekeep_v1_app]);
+  fileDesc("Chhub2Rla2VlcC92MS9zZWNyZXQucHJvdG8SC25vZGVrZWVwLnYxIhQKEkxpc3RTZWNyZXRzUmVxdWVzdCJlChNMaXN0U2VjcmV0c1Jlc3BvbnNlEiQKB3NlY3JldHMYASADKAsyEy5ub2Rla2VlcC52MS5TZWNyZXQSKAoGb3duZXJzGAIgAygLMhgubm9kZWtlZXAudjEuU2VjcmV0T3duZXIiOAoLU2VjcmV0T3duZXISDAoEcGF0aBgBIAEoCRINCgV0aXRsZRgCIAEoCRIMCgRvbmx5GAMgASgJIrwBCgZTZWNyZXQSDAoEcGF0aBgBIAEoCRIMCgRuYW1lGAIgASgJEg0KBW93bmVyGAMgASgJEhIKCmNvbnRhaW5lcnMYBCADKAkSGwoTb3V0ZGF0ZWRfY29udGFpbmVycxgFIAMoCRIvCgtjaGFuZ2VfdGltZRgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASEwoLZGVzY3JpcHRpb24YByABKAkSEAoIZWRpdGFibGUYCCABKAgiLgoQR2V0U2VjcmV0UmVxdWVzdBIMCgRwYXRoGAEgASgJEgwKBG5hbWUYAiABKAkiZgoRR2V0U2VjcmV0UmVzcG9uc2USIwoGc2VjcmV0GAEgASgLMhMubm9kZWtlZXAudjEuU2VjcmV0EiwKCHZlcnNpb25zGAIgAygLMhoubm9kZWtlZXAudjEuU2VjcmV0VmVyc2lvbiJRCg1TZWNyZXRWZXJzaW9uEg8KB3ZlcnNpb24YASABKAUSLwoLY3JlYXRlX3RpbWUYAiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIhkKF0xpc3RTZWNyZXRBY2Nlc3NSZXF1ZXN0IkMKGExpc3RTZWNyZXRBY2Nlc3NSZXNwb25zZRInCgRhcHBzGAEgAygLMhkubm9kZWtlZXAudjEuU2VjcmV0QWNjZXNzIrABCgxTZWNyZXRBY2Nlc3MSCwoDYXBwGAEgASgJEg0KBXRpdGxlGAIgASgJEg8KB3NlY3JldHMYAyABKAUSEAoIc2VydmljZXMYBCADKAkSEQoJY2FuX3dyaXRlGAUgASgIEjIKDmxhc3RfcmVhZF90aW1lGAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIaChJhdmFpbGFibGVfc2VydmljZXMYByADKAkiGAoWTGlzdFNlY3JldFJlYWRzUmVxdWVzdCJBChdMaXN0U2VjcmV0UmVhZHNSZXNwb25zZRImCgVyZWFkcxgBIAMoCzIXLm5vZGVrZWVwLnYxLlNlY3JldFJlYWQihwEKClNlY3JldFJlYWQSKAoEdGltZRgBIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDQoFYWN0b3IYAiABKAkSDgoGYWN0aW9uGAMgASgJEg4KBnRhcmdldBgEIAEoCRIPCgdhZGRyZXNzGAUgASgJEg8KB3JlZnVzZWQYBiABKAgiEQoPR2V0VmF1bHRSZXF1ZXN0IlgKEEdldFZhdWx0UmVzcG9uc2USDAoEb3BlbhgBIAEoCBIPCgd2ZXJzaW9uGAIgASgJEg8KB3NlY3JldHMYAyABKAUSFAoMcmVhY2hhYmxlX2J5GAQgAygJIkQKClNldFNlY3JldHMSDAoEcGF0aBgBIAEoCRIoCgZ2YWx1ZXMYAiADKAsyGC5ub2Rla2VlcC52MS5TZWNyZXRWYWx1ZSIqCgxSZW1vdmVTZWNyZXQSDAoEcGF0aBgBIAEoCRIMCgRuYW1lGAIgASgJIjwKDVJlc3RvcmVTZWNyZXQSDAoEcGF0aBgBIAEoCRIMCgRuYW1lGAIgASgJEg8KB3ZlcnNpb24YAyABKAUiKAoKU2hvd1NlY3JldBIMCgRwYXRoGAEgASgJEgwKBG5hbWUYAiABKAkiQwoPU2V0U2VjcmV0QWNjZXNzEgsKA2FwcBgBIAEoCRIQCghzZXJ2aWNlcxgCIAMoCRIRCgljYW5fd3JpdGUYAyABKAgiEQoPU2hvd1JlY292ZXJ5S2V5QkVaQ2dpdGh1Yi5jb20vbWJyb3NlbmJlcmcvbm9kZWtlZXAvaW50ZXJuYWwvZ2VuL25vZGVrZWVwL3YxO25vZGVrZWVwdjFiBnByb3RvMw", [file_google_protobuf_timestamp, file_nodekeep_v1_app]);
 
 /**
  * @generated from message nodekeep.v1.ListSecretsRequest
@@ -37,6 +37,13 @@ export type ListSecretsResponse = Message<"nodekeep.v1.ListSecretsResponse"> & {
    * @generated from field: repeated nodekeep.v1.Secret secrets = 1;
    */
   secrets: Secret[];
+
+  /**
+   * What the user can add a secret to.
+   *
+   * @generated from field: repeated nodekeep.v1.SecretOwner owners = 2;
+   */
+  owners: SecretOwner[];
 };
 
 /**
@@ -45,6 +52,40 @@ export type ListSecretsResponse = Message<"nodekeep.v1.ListSecretsResponse"> & {
  */
 export const ListSecretsResponseSchema: GenMessage<ListSecretsResponse> = /*@__PURE__*/
   messageDesc(file_nodekeep_v1_secret, 1);
+
+/**
+ * SecretOwner is an app or a service of the platform.
+ *
+ * @generated from message nodekeep.v1.SecretOwner
+ */
+export type SecretOwner = Message<"nodekeep.v1.SecretOwner"> & {
+  /**
+   * Such as "apps/photos" or "platform/traefik".
+   *
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * @generated from field: string title = 2;
+   */
+  title: string;
+
+  /**
+   * The only secret that the user can change there. Empty if any name is possible, and
+   * Nodekeep can make a random value.
+   *
+   * @generated from field: string only = 3;
+   */
+  only: string;
+};
+
+/**
+ * Describes the message nodekeep.v1.SecretOwner.
+ * Use `create(SecretOwnerSchema)` to create a new message.
+ */
+export const SecretOwnerSchema: GenMessage<SecretOwner> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_secret, 2);
 
 /**
  * Secret is one value that OpenBao keeps for an app or for a service of the platform.
@@ -110,7 +151,7 @@ export type Secret = Message<"nodekeep.v1.Secret"> & {
  * Use `create(SecretSchema)` to create a new message.
  */
 export const SecretSchema: GenMessage<Secret> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_secret, 2);
+  messageDesc(file_nodekeep_v1_secret, 3);
 
 /**
  * @generated from message nodekeep.v1.GetSecretRequest
@@ -132,7 +173,7 @@ export type GetSecretRequest = Message<"nodekeep.v1.GetSecretRequest"> & {
  * Use `create(GetSecretRequestSchema)` to create a new message.
  */
 export const GetSecretRequestSchema: GenMessage<GetSecretRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_secret, 3);
+  messageDesc(file_nodekeep_v1_secret, 4);
 
 /**
  * @generated from message nodekeep.v1.GetSecretResponse
@@ -156,7 +197,7 @@ export type GetSecretResponse = Message<"nodekeep.v1.GetSecretResponse"> & {
  * Use `create(GetSecretResponseSchema)` to create a new message.
  */
 export const GetSecretResponseSchema: GenMessage<GetSecretResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_secret, 4);
+  messageDesc(file_nodekeep_v1_secret, 5);
 
 /**
  * @generated from message nodekeep.v1.SecretVersion
@@ -178,7 +219,7 @@ export type SecretVersion = Message<"nodekeep.v1.SecretVersion"> & {
  * Use `create(SecretVersionSchema)` to create a new message.
  */
 export const SecretVersionSchema: GenMessage<SecretVersion> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_secret, 5);
+  messageDesc(file_nodekeep_v1_secret, 6);
 
 /**
  * @generated from message nodekeep.v1.ListSecretAccessRequest
@@ -191,7 +232,7 @@ export type ListSecretAccessRequest = Message<"nodekeep.v1.ListSecretAccessReque
  * Use `create(ListSecretAccessRequestSchema)` to create a new message.
  */
 export const ListSecretAccessRequestSchema: GenMessage<ListSecretAccessRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_secret, 6);
+  messageDesc(file_nodekeep_v1_secret, 7);
 
 /**
  * @generated from message nodekeep.v1.ListSecretAccessResponse
@@ -210,7 +251,7 @@ export type ListSecretAccessResponse = Message<"nodekeep.v1.ListSecretAccessResp
  * Use `create(ListSecretAccessResponseSchema)` to create a new message.
  */
 export const ListSecretAccessResponseSchema: GenMessage<ListSecretAccessResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_secret, 7);
+  messageDesc(file_nodekeep_v1_secret, 8);
 
 /**
  * SecretAccess is how an app gets its secrets.
@@ -251,6 +292,13 @@ export type SecretAccess = Message<"nodekeep.v1.SecretAccess"> & {
    * @generated from field: google.protobuf.Timestamp last_read_time = 6;
    */
   lastReadTime?: Timestamp | undefined;
+
+  /**
+   * All services that the app has.
+   *
+   * @generated from field: repeated string available_services = 7;
+   */
+  availableServices: string[];
 };
 
 /**
@@ -258,7 +306,7 @@ export type SecretAccess = Message<"nodekeep.v1.SecretAccess"> & {
  * Use `create(SecretAccessSchema)` to create a new message.
  */
 export const SecretAccessSchema: GenMessage<SecretAccess> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_secret, 8);
+  messageDesc(file_nodekeep_v1_secret, 9);
 
 /**
  * @generated from message nodekeep.v1.ListSecretReadsRequest
@@ -271,7 +319,7 @@ export type ListSecretReadsRequest = Message<"nodekeep.v1.ListSecretReadsRequest
  * Use `create(ListSecretReadsRequestSchema)` to create a new message.
  */
 export const ListSecretReadsRequestSchema: GenMessage<ListSecretReadsRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_secret, 9);
+  messageDesc(file_nodekeep_v1_secret, 10);
 
 /**
  * @generated from message nodekeep.v1.ListSecretReadsResponse
@@ -290,7 +338,7 @@ export type ListSecretReadsResponse = Message<"nodekeep.v1.ListSecretReadsRespon
  * Use `create(ListSecretReadsResponseSchema)` to create a new message.
  */
 export const ListSecretReadsResponseSchema: GenMessage<ListSecretReadsResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_secret, 10);
+  messageDesc(file_nodekeep_v1_secret, 11);
 
 /**
  * SecretRead is one request to OpenBao, or a value that Nodekeep has shown.
@@ -340,7 +388,7 @@ export type SecretRead = Message<"nodekeep.v1.SecretRead"> & {
  * Use `create(SecretReadSchema)` to create a new message.
  */
 export const SecretReadSchema: GenMessage<SecretRead> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_secret, 11);
+  messageDesc(file_nodekeep_v1_secret, 12);
 
 /**
  * @generated from message nodekeep.v1.GetVaultRequest
@@ -353,7 +401,7 @@ export type GetVaultRequest = Message<"nodekeep.v1.GetVaultRequest"> & {
  * Use `create(GetVaultRequestSchema)` to create a new message.
  */
 export const GetVaultRequestSchema: GenMessage<GetVaultRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_secret, 12);
+  messageDesc(file_nodekeep_v1_secret, 13);
 
 /**
  * @generated from message nodekeep.v1.GetVaultResponse
@@ -387,7 +435,7 @@ export type GetVaultResponse = Message<"nodekeep.v1.GetVaultResponse"> & {
  * Use `create(GetVaultResponseSchema)` to create a new message.
  */
 export const GetVaultResponseSchema: GenMessage<GetVaultResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_secret, 13);
+  messageDesc(file_nodekeep_v1_secret, 14);
 
 /**
  * SetSecrets stores new values, and starts the containers again that use them.
@@ -411,7 +459,7 @@ export type SetSecrets = Message<"nodekeep.v1.SetSecrets"> & {
  * Use `create(SetSecretsSchema)` to create a new message.
  */
 export const SetSecretsSchema: GenMessage<SetSecrets> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_secret, 14);
+  messageDesc(file_nodekeep_v1_secret, 15);
 
 /**
  * RemoveSecret deletes a value.
@@ -435,7 +483,7 @@ export type RemoveSecret = Message<"nodekeep.v1.RemoveSecret"> & {
  * Use `create(RemoveSecretSchema)` to create a new message.
  */
 export const RemoveSecretSchema: GenMessage<RemoveSecret> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_secret, 15);
+  messageDesc(file_nodekeep_v1_secret, 16);
 
 /**
  * RestoreSecret goes back to an older value.
@@ -466,7 +514,7 @@ export type RestoreSecret = Message<"nodekeep.v1.RestoreSecret"> & {
  * Use `create(RestoreSecretSchema)` to create a new message.
  */
 export const RestoreSecretSchema: GenMessage<RestoreSecret> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_secret, 16);
+  messageDesc(file_nodekeep_v1_secret, 17);
 
 /**
  * ShowSecret shows a value once, to the user who has confirmed it.
@@ -490,7 +538,7 @@ export type ShowSecret = Message<"nodekeep.v1.ShowSecret"> & {
  * Use `create(ShowSecretSchema)` to create a new message.
  */
 export const ShowSecretSchema: GenMessage<ShowSecret> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_secret, 17);
+  messageDesc(file_nodekeep_v1_secret, 18);
 
 /**
  * SetSecretAccess says which services of an app ask OpenBao themselves.
@@ -521,7 +569,7 @@ export type SetSecretAccess = Message<"nodekeep.v1.SetSecretAccess"> & {
  * Use `create(SetSecretAccessSchema)` to create a new message.
  */
 export const SetSecretAccessSchema: GenMessage<SetSecretAccess> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_secret, 18);
+  messageDesc(file_nodekeep_v1_secret, 19);
 
 /**
  * ShowRecoveryKey shows the key that opens the backups and OpenBao on a new server.
@@ -536,5 +584,5 @@ export type ShowRecoveryKey = Message<"nodekeep.v1.ShowRecoveryKey"> & {
  * Use `create(ShowRecoveryKeySchema)` to create a new message.
  */
 export const ShowRecoveryKeySchema: GenMessage<ShowRecoveryKey> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_secret, 19);
+  messageDesc(file_nodekeep_v1_secret, 20);
 

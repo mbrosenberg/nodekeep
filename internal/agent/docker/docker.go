@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -18,6 +17,10 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"connectrpc.com/connect"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 )
 
 // SecretsLabel tells which values a container has got: hashes by name, in JSON.
@@ -42,9 +45,9 @@ const (
 
 // Errors returned by Client.
 var (
-	ErrUnavailable = errors.New("container engine is unavailable")
-	ErrNotFound    = errors.New("no such container")
-	ErrInvalidID   = errors.New("invalid container ID")
+	ErrUnavailable = fault.Of(connect.CodeUnavailable, "Docker does not answer")
+	ErrNotFound    = fault.Of(connect.CodeNotFound, "there is no such container")
+	ErrInvalidID   = fault.New("this is not the ID of a container")
 )
 
 var validID = regexp.MustCompile(`^[0-9a-f]{12,64}$`)
@@ -184,7 +187,8 @@ func (c *Client) Containers(ctx context.Context) ([]Container, error) {
 	if err != nil {
 		return nil, err
 	}
-	c.addUsage(ctx, containers)
+	c.AddUsage(ctx, containers)
+	c.forget(containers)
 	return containers, nil
 }
 
@@ -243,8 +247,8 @@ func healthFrom(status string) string {
 	return "none"
 }
 
-// addUsage fills in the resource usage of running containers.
-func (c *Client) addUsage(ctx context.Context, containers []Container) {
+// AddUsage fills in the resource usage of running containers.
+func (c *Client) AddUsage(ctx context.Context, containers []Container) {
 	ctx, cancel := context.WithTimeout(ctx, statsTimeout)
 	defer cancel()
 
@@ -261,8 +265,10 @@ func (c *Client) addUsage(ctx context.Context, containers []Container) {
 		})
 	}
 	wg.Wait()
+}
 
-	// Forget containers that no longer exist.
+// forget drops the samples of containers that no longer exist.
+func (c *Client) forget(containers []Container) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for id := range c.samples {
