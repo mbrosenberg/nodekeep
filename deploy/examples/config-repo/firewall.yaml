@@ -1,0 +1,40 @@
+# The firewall of the host, which is UFW. Nodekeep compares the host with this file, and
+# an administrator applies the difference: rules that the host lacks are added, and rules
+# that this file does not name are removed. The agent reads this file only with the
+# drop-in nodekeep-agent-firewall.conf; deploy/README.md tells what that means.
+#
+# Whatever this file says, Nodekeep never removes a rule of the host that permits SSH,
+# never adds one that blocks SSH, and never turns the firewall off. It turns the firewall
+# on, or lets it block what no rule names, only if a rule permits SSH from every address.
+#
+# Ports that Docker publishes bypass UFW. Publish them on 127.0.0.1 unless everyone may
+# use them. If the host baseline manages the firewall too, name the same ports in both.
+version: 1
+default_incoming: deny   # allow, deny, or reject
+default_outgoing: allow
+rules:
+  # "limit" allows, but refuses an address that connects too often.
+  - port: "22"
+    proto: tcp
+    action: limit
+    comment: SSH
+  - port: "80"
+    proto: tcp
+    action: allow
+    comment: HTTP
+  - port: "443"
+    proto: tcp
+    action: allow
+    comment: HTTPS
+  # DNS for the local network only, with one rule for each protocol, as the host baseline
+  # writes them. A rule without proto is about both.
+  - port: "53"
+    proto: udp
+    source: 192.0.2.0/24
+    action: allow
+    comment: DNS for the local network
+  - port: "53"
+    proto: tcp
+    source: 192.0.2.0/24
+    action: allow
+    comment: DNS for the local network

@@ -5,14 +5,14 @@ export const dotColors: Record<Tone, string> = {
   ok: 'bg-mint',
   info: 'bg-sky',
   warn: 'bg-amber',
-  fail: 'bg-rose',
+  fail: 'bg-red',
   muted: 'bg-faint',
 }
 
 const appColors: Record<string, string> = {
   budget: 'bg-emerald/15 text-mint',
   photos: 'bg-sky/15 text-sky',
-  recipes: 'bg-amber/13 text-amber',
+  recipes: 'bg-amber/13 text-gold',
   notes: 'bg-violet/16 text-violet',
   docs: 'bg-rose/14 text-rose',
 }

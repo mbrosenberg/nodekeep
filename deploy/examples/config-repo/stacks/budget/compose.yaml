@@ -1,0 +1,23 @@
+# A stack that gets its secrets from OpenBao. secrets.yaml names them, and the agent
+# writes their values to the file in env_file each time it applies the stack. The file is
+# in memory, and only root can read it. No value is in this repository.
+services:
+  web:
+    image: registry.example.net/demo/budget:1.4.2
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8105:8080"
+    environment:
+      TZ: Etc/UTC
+    # The directory for secrets of the agent, the name of the stack, and secrets.env.
+    env_file:
+      - /run/nodekeep/secrets/budget/secrets.env
+    volumes:
+      - data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+
+volumes:
+  data:

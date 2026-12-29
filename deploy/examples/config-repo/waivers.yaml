@@ -1,0 +1,13 @@
+# Known vulnerabilities that the administrators of this host have decided to accept. A
+# waiver hides nothing: Nodekeep still reports the finding, marks it as waived, and counts
+# it. When the waiver has expired, the finding counts as before.
+version: 1
+waivers:
+  - cve_id: CVE-2026-10001
+    image: registry.example.net/demo/budget   # optional: this image only, with or without a tag
+    stack: budget                              # optional: this stack only
+    reason: The vulnerable function is not reachable in our configuration.
+    expires_at: 2027-03-31                     # optional: until the end of this day in UTC
+  - cve_id: CVE-2026-10002
+    reason: The fix needs a new major version of the image, which we test first.
+    expires_at: 2027-01-31T12:00:00Z           # or a time as in RFC 3339
