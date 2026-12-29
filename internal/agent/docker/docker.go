@@ -4,6 +4,7 @@ package docker
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -25,6 +26,10 @@ import (
 
 // SecretsLabel tells which values a container has got: hashes by name, in JSON.
 const SecretsLabel = "dev.nodekeep.secrets"
+
+// ImageLabel tells how the user names the image of a container, if that is not the name with
+// which the container has started.
+const ImageLabel = "dev.nodekeep.image"
 
 const (
 	// headerTimeout is how long the engine may take to start a response. Together
@@ -63,6 +68,7 @@ type Container struct {
 	Image       string
 	ImageID     string
 	Volumes     []string // by name
+	Published   bool     // It has a port on an address of the node, not only for the node itself.
 	Status      string   // for example "Up 2 days (healthy)"
 	State       string   // for example "running"
 	Health      string   // "none", "starting", "healthy", or "unhealthy"
@@ -215,6 +221,10 @@ func (c *Client) List(ctx context.Context) ([]Container, error) {
 		Status  string
 		Labels  map[string]string
 		Mounts  []struct{ Type, Name string }
+		Ports   []struct {
+			IP         string
+			PublicPort int
+		}
 	}
 	if err := c.getJSON(ctx, "/containers/json", url.Values{"all": {"1"}}, &list); err != nil {
 		return nil, err
@@ -234,13 +244,18 @@ func (c *Client) List(ctx context.Context) ([]Container, error) {
 				volumes = append(volumes, mount.Name)
 			}
 		}
+		published := false
+		for _, port := range item.Ports {
+			published = published || port.PublicPort != 0 && port.IP != "127.0.0.1" && port.IP != "::1"
+		}
 		containers = append(containers, Container{
+			Published: published,
 			ImageID:   item.ImageID,
 			Volumes:   volumes,
 			Secrets:   secrets,
 			ID:        item.ID,
 			Name:      name,
-			Image:     item.Image,
+			Image:     cmp.Or(item.Labels[ImageLabel], item.Image),
 			Status:    item.Status,
 			State:     item.State,
 			Health:    healthFrom(item.Status),

@@ -13,6 +13,7 @@ import (
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
+	"github.com/mbrosenberg/nodekeep/internal/agent/debian"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/events"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
@@ -20,6 +21,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/identity"
 	"github.com/mbrosenberg/nodekeep/internal/agent/metrics"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
+	"github.com/mbrosenberg/nodekeep/internal/agent/scan"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1/nodekeepv1connect"
 	"github.com/mbrosenberg/nodekeep/internal/lifecycle"
@@ -49,6 +51,8 @@ type Options struct {
 	Platform *platform.Platform
 	Apps     *apps.Apps
 	Metrics  *metrics.Recorder
+	Scanner  *scan.Scanner
+	Packages debian.Packages
 }
 
 type service struct {
@@ -71,6 +75,7 @@ func NewServer(opts Options) *http.Server {
 	s.registerTerminal()
 	s.registerDocker()
 	s.registerFiles()
+	s.registerSecurity()
 
 	mux := http.NewServeMux()
 	options := connect.WithHandlerOptions(connect.WithInterceptors(errorInterceptor{}), connect.WithReadMaxBytes(maxRequestBytes))

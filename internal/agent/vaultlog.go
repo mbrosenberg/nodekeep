@@ -42,9 +42,9 @@ type vaultRead struct {
 	refused      bool
 }
 
-// scan calls yield for each request of an app in a part of the log of OpenBao, the oldest
+// scanLog calls yield for each request of an app in a part of the log of OpenBao, the oldest
 // first. The part is at most size bytes long, and at the end of the file.
-func scan(name string, size int64, yield func(vaultRead)) error {
+func scanLog(name string, size int64, yield func(vaultRead)) error {
 	file, err := os.Open(name)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -108,7 +108,7 @@ func parseRead(line []byte) (vaultRead, bool) {
 // vaultReads calls yield for what apps have asked OpenBao for, the oldest first. What
 // Nodekeep itself does there stands in the history.
 func (s *service) vaultReads(yield func(vaultRead)) error {
-	return errors.Join(scan(s.Platform.OldVaultLog(), maxLogBytes, yield), scan(s.Platform.VaultLog(), maxLogBytes, yield))
+	return errors.Join(scanLog(s.Platform.OldVaultLog(), maxLogBytes, yield), scanLog(s.Platform.VaultLog(), maxLogBytes, yield))
 }
 
 func (s *service) ListSecretReads(ctx context.Context, _ *connect.Request[nodekeepv1.ListSecretReadsRequest]) (*connect.Response[nodekeepv1.ListSecretReadsResponse], error) {

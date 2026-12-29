@@ -11,6 +11,7 @@ import "nodekeep/v1/container.proto";
 import "nodekeep/v1/docker.proto";
 import "nodekeep/v1/history.proto";
 import "nodekeep/v1/secret.proto";
+import "nodekeep/v1/security.proto";
 import "nodekeep/v1/session.proto";
 import "nodekeep/v1/workload.proto";
 
@@ -104,6 +105,15 @@ service NodekeepService {
 
   // ListHistory returns what happened, newest first.
   rpc ListHistory(ListHistoryRequest) returns (ListHistoryResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
+  // ListVulnerabilities returns what the last scans have found, and what can be patched.
+  rpc ListVulnerabilities(ListVulnerabilitiesRequest) returns (ListVulnerabilitiesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // GetVulnerability describes one vulnerability, and what it means on this node.
+  rpc GetVulnerability(GetVulnerabilityRequest) returns (GetVulnerabilityResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
 

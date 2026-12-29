@@ -244,9 +244,18 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case parts[0] == "info":
 		respond(w, http.StatusOK, map[string]any{"SecurityOptions": []string{"name=seccomp,profile=builtin", "name=no-new-privileges"}})
 	case parts[0] == "images":
-		name, _ := strings.CutPrefix(r.URL.Path, "/images/")
-		tags := slices.DeleteFunc(e.images(), func(image string) bool { return imageID(image)+"/json" != name })
-		respond(w, http.StatusOK, map[string]any{"RepoTags": tags, "RepoDigests": []string{"example/image@" + strings.TrimSuffix(name, "/json")}, "Config": map[string]any{"Env": []string{"PATH=/usr/bin"}}})
+		name := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/images/"), "/json")
+		i := slices.IndexFunc(e.images(), func(image string) bool { return image == name || imageID(image) == name })
+		if i < 0 {
+			respond(w, http.StatusNotFound, map[string]string{"message": "no such image"})
+			return
+		}
+		image := e.images()[i]
+		digests := []string{}
+		if !strings.HasPrefix(image, "nodekeep") { // The others come from a registry.
+			digests = append(digests, "example/image@"+imageDigest(image))
+		}
+		respond(w, http.StatusOK, map[string]any{"Id": imageID(image), "RepoTags": tagsOf(image), "RepoDigests": digests, "Config": map[string]any{"Env": []string{"PATH=/usr/bin"}}})
 	case parts[0] == "networks":
 		e.network(w, r, parts[1], parts[2])
 	case parts[0] == "exec" && parts[2] == "json":
@@ -283,8 +292,13 @@ func (e *Engine) list() []map[string]any {
 		for _, volume := range c.Volumes {
 			mounts = append(mounts, map[string]string{"Type": "volume", "Name": volume})
 		}
+		ports := []map[string]any{}
+		for port := range c.Ports {
+			number, _ := strconv.Atoi(port)
+			ports = append(ports, map[string]any{"IP": "0.0.0.0", "PublicPort": number})
+		}
 		list = append(list, map[string]any{
-			"ImageID": imageID(c.Image), "Mounts": mounts,
+			"ImageID": imageID(c.Image), "Mounts": mounts, "Ports": ports,
 			"Id": c.ID(), "Names": []string{"/" + c.Name}, "Image": c.Image, "Created": 1790000000, "State": c.state(), "Status": status, "Labels": labels,
 		})
 	}
@@ -301,11 +315,40 @@ func (e *Engine) images() []string {
 	return slices.Compact(images)
 }
 
+// tagsOf returns the name of an image, unless it has only a digest.
+func tagsOf(image string) []string {
+	if strings.Contains(image, "@") {
+		return []string{}
+	}
+	return []string{image}
+}
+
+// add stores an image that a program has downloaded or built.
+func (e *Engine) add(image string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if !slices.Contains(e.Images, image) {
+		e.Images = append(e.Images, image)
+	}
+}
+
+// image returns the name of an image by its ID.
+func (e *Engine) image(id string) string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, image := range e.images() {
+		if imageID(image) == id {
+			return image
+		}
+	}
+	return ""
+}
+
 func (e *Engine) usage(w http.ResponseWriter, kind string) {
 	images, volumes := []map[string]any{}, []map[string]any{}
 	if kind == "image" {
 		for i, name := range e.images() {
-			images = append(images, map[string]any{"Id": imageID(name), "RepoTags": []string{name}, "Created": 1790000000, "Size": (60 + 37*i) << 20, "SharedSize": 8 << 20})
+			images = append(images, map[string]any{"Id": imageID(name), "RepoTags": tagsOf(name), "Created": 1790000000, "Size": (60 + 37*i) << 20, "SharedSize": 8 << 20})
 		}
 	} else if entries, err := os.ReadDir(e.Volumes); err == nil {
 		for i, entry := range entries {

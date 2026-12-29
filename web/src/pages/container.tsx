@@ -11,6 +11,7 @@ import { Icon } from '../ui/icons'
 import { Facts, Lines, Load, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
 import { runs, stateOf } from './container-state'
 import { Power } from './power'
+import { ImageCounts } from './severity'
 
 type Shown = GetContainerResponse & { container: NonNullable<GetContainerResponse['container']> }
 
@@ -44,6 +45,7 @@ function ContainerPage({ children }: { children: (shown: Shown) => ReactNode }) 
             actions={
               <>
                 {!workload && <ButtonLink word="Take over" to="/add-app" search={{ container: name }} />}
+                <ChangeButton word="Scan" subject={name} change={{ case: 'scan', value: { targets: [container.image] } }} />
                 <Power single subject={name} workload={workload} containers={[container]} canStop={canStop} />
               </>
             }
@@ -128,6 +130,7 @@ function Overview({ shown }: { shown: Shown }) {
           <Facts
             facts={[
               ['Image', <span key="image" className="break-all">{container.image}<span className="text-muted block font-mono text-xs">{shown.imageDigest.slice(0, 19)}</span></span>],
+              ['Vulnerabilities', <ImageCounts key="vulnerabilities" images={[container.image]} name={container.name} />],
               ['Started', shown.startTime ? when(shown.startTime) : 'Never'],
               ['Restarts', String(shown.restarts)],
               ['Starts again', restarts[shown.restartPolicy] ?? 'Never'],

@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { api, Topic } from '../api'
 import type { HistoryEntry } from '../gen/nodekeep/v1/history_pb'
 import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
+import { SearchField } from '../ui/form'
 import { clock, dayOf, nameOf } from '../ui/format'
 import { Empty, Load, Note, Page, Section, Status } from '../ui/parts'
 import { useSettled } from '../ui/use-settled'
@@ -59,16 +60,7 @@ export function HistoryPage() {
     <Page
       title="History"
       text="Who changed what, and how to take it back."
-      actions={
-        <input
-          type="search"
-          aria-label="Find in the history"
-          placeholder="Find"
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-          className="border-line bg-surface placeholder:text-muted min-h-9 rounded-[7px] border px-3"
-        />
-      }
+      actions={<SearchField title="Find in the history" value={text} onChange={setText} />}
     >
       <Load from={history}>
         {({ pages }) => {

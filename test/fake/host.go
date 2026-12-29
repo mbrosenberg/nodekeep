@@ -21,6 +21,8 @@ type Host struct {
 	mu sync.Mutex
 	// inputs are what programs in containers have got, by the name of the container.
 	inputs map[string][]string
+	// packages are the versions of those that a newer one exists for, by name.
+	packages map[string]string
 }
 
 // Inputs returns what programs in a container have read from their standard input.
@@ -35,6 +37,12 @@ func (h *Host) Output(ctx context.Context, c command.Command) ([]byte, error) {
 	if slices.Contains(c.Args, "config") {
 		return command.Host{}.Output(ctx, c)
 	}
+	switch c.Args[0] {
+	case "nice":
+		return h.scan(c.Args)
+	case "apt-get", "dpkg-query", "needrestart":
+		return h.describePackages(c.Args)
+	}
 	if len(c.Args) > 3 && c.Args[1] == "exec" {
 		h.mu.Lock()
 		defer h.mu.Unlock()
@@ -48,7 +56,19 @@ func (h *Host) Output(ctx context.Context, c command.Command) ([]byte, error) {
 
 // Stream implements [command.Runner].
 func (h *Host) Stream(ctx context.Context, c command.Command, yield func(string)) error {
-	if len(c.Args) < 4 || c.Args[1] != "compose" {
+	switch {
+	case c.Args[0] == "apt-get":
+		return h.install(c.Args, yield)
+	case c.Args[0] == "dpkg-repack":
+		return h.repack(c.Dir, c.Args[1:])
+	case len(c.Args) < 4:
+		return nil
+	case c.Args[1] == "pull":
+		h.Engine.add(c.Args[len(c.Args)-1])
+	case c.Args[1] == "build":
+		h.Engine.add(c.Args[slices.Index(c.Args, "--tag")+1])
+	}
+	if c.Args[1] != "compose" {
 		return nil
 	}
 	project := c.Args[3]

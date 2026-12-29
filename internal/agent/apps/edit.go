@@ -228,12 +228,52 @@ func (f *File) release(node, target *yaml.Node) {
 
 // SetImage changes the image of a service.
 func (f *File) SetImage(service, image string) error {
-	node, err := f.own(service)
+	node, err := f.own(service, "image")
 	if err == nil {
 		set(node, "image", scalar(image))
 		remove(node, "build")
 	}
 	return err
+}
+
+// ReplaceImage gives a Compose file another image wherever it has the old one, and leaves
+// all other characters as they are. It reports whether the file has the old one.
+func ReplaceImage(text, old, image string) (string, bool, error) {
+	file, err := Parse(text)
+	if err != nil {
+		return "", false, err
+	}
+	lines, places, plain := strings.Split(text, "\n"), map[*yaml.Node]bool{}, true
+	for _, name := range file.Services() {
+		node, err := file.service(name)
+		if err != nil {
+			return "", false, err
+		}
+		if node = value(node, "image"); node != nil && node.Alias != nil {
+			node = node.Alias
+		}
+		if node == nil || node.Value != old || places[node] {
+			continue
+		}
+		places[node] = true
+		line := []rune(lines[node.Line-1])
+		before, after := string(line[:node.Column-1]), string(line[node.Column-1:])
+		if node.Style == yaml.DoubleQuotedStyle || node.Style == yaml.SingleQuotedStyle {
+			before, after = before+after[:1], after[1:]
+		}
+		if rest, ok := strings.CutPrefix(after, old); ok {
+			lines[node.Line-1] = before + image + rest
+		} else {
+			plain = false // Such as a name with an anchor in front of it.
+		}
+	}
+	if !plain {
+		for node := range places {
+			node.SetString(image)
+		}
+		return file.String(), true, nil
+	}
+	return strings.Join(lines, "\n"), len(places) > 0, nil
 }
 
 // SetMemory changes the memory limit of a service. Zero removes it.

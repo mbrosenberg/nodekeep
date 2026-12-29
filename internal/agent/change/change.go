@@ -57,6 +57,8 @@ type Plan struct {
 	// Lines are those of a file that differ, with "+" or "-" in front.
 	Lines    []string
 	Warnings []string
+	// Closes are the vulnerabilities that are gone afterwards.
+	Closes []*nodekeepv1.ClosedVulnerability
 	// Downtime says what is not reachable meanwhile, and for how long.
 	Downtime string
 	// OnFailure says what happens if a step fails. The default fits steps that take
@@ -148,6 +150,7 @@ func NewEngine(ctx context.Context, db *store.Store, bus *events.Bus) (*Engine, 
 		}
 	}
 	engine.Handle("undo_run", engine.planUndo)
+	engine.Handle("several", engine.planSeveral)
 	return engine, nil
 }
 
@@ -431,6 +434,66 @@ func (e *Engine) planUndo(ctx context.Context, user store.User, change *nodekeep
 	}
 	plan.Title = "Undo: " + run.Title
 	return plan, nil
+}
+
+// planSeveral plans changes that happen one after the other.
+func (e *Engine) planSeveral(ctx context.Context, user store.User, change *nodekeepv1.Change) (*Plan, error) {
+	var plans []*Plan
+	for _, item := range change.GetSeveral().GetChanges() {
+		plan, _, err := e.plan(ctx, user, item)
+		if err != nil {
+			return nil, err
+		}
+		plans = append(plans, plan)
+	}
+	if len(plans) == 0 {
+		return nil, fault.New("Nothing would change.")
+	}
+	return Merge("Several changes", plans...), nil
+}
+
+// Merge makes one plan of several, which happen one after the other. If one of them fails,
+// the run takes back all.
+func Merge(title string, plans ...*Plan) *Plan {
+	if len(plans) == 1 {
+		return plans[0]
+	}
+	merged := &Plan{Title: title, ReadOnly: true}
+	var downtimes, summaries []string
+	var undos []*nodekeepv1.Change
+	for _, plan := range plans {
+		merged.Steps = append(merged.Steps, plan.Steps...)
+		merged.Differences = append(merged.Differences, plan.Differences...)
+		merged.Lines = append(merged.Lines, plan.Lines...)
+		merged.Closes = append(merged.Closes, plan.Closes...)
+		merged.ReadOnly = merged.ReadOnly && plan.ReadOnly
+		merged.OnFailure = cmp.Or(merged.OnFailure, plan.OnFailure)
+		add := func(list *[]string, items ...string) {
+			for _, item := range items {
+				if item != "" && !slices.Contains(*list, item) {
+					*list = append(*list, item)
+				}
+			}
+		}
+		add(&merged.Warnings, plan.Warnings...)
+		add(&merged.Locks, plan.Locks...)
+		add(&downtimes, plan.Downtime)
+		add(&summaries, plan.Summary)
+		for _, topic := range plan.Topics {
+			if !slices.Contains(merged.Topics, topic) {
+				merged.Topics = append(merged.Topics, topic)
+			}
+		}
+		if plan.Undo != nil {
+			undos = append(undos, plan.Undo)
+		}
+	}
+	merged.Downtime, merged.Summary = strings.Join(downtimes, " "), strings.Join(summaries, " ")
+	if len(undos) == len(plans) { // Half an undo would be a surprise.
+		slices.Reverse(undos)
+		merged.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_Several{Several: &nodekeepv1.Several{Changes: undos}}}
+	}
+	return merged
 }
 
 // CanUndo reports whether a run can be taken back.

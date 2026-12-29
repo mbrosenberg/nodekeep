@@ -16,6 +16,9 @@ interface Style {
 const words = {
   'Apply patch': { look: 'primary' },
   Update: { look: 'primary' },
+  'Apply all patches': { look: 'primary' },
+  'Apply selected': { look: 'primary' },
+  Accept: {},
   Fix: { look: 'primary' },
   Save: { look: 'primary' },
   'Add app': { look: 'primary', icon: 'plus' },
@@ -52,6 +55,8 @@ const words = {
   'Only problems': {},
   Follow: {},
   'Show older': {},
+  'Show more': {},
+  'Show all': {},
   'Try again': {},
   'Sign out': {},
 } satisfies Record<string, Style>
@@ -67,8 +72,8 @@ const looks = {
   secondary: 'border-line bg-raised text-ink hover:border-muted',
 }
 
-function lookOf(word: Word, className: string) {
-  return `${base} ${looks[styleOf(word).look ?? 'secondary']} ${className}`
+function lookOf(word: Word, className: string, quiet = false) {
+  return `${base} ${looks[(quiet ? undefined : styleOf(word).look) ?? 'secondary']} ${className}`
 }
 
 function Face({ word }: { word: Word }) {
@@ -90,12 +95,14 @@ interface ButtonProps {
   onClick?: () => void
   disabled?: boolean
   pressed?: boolean
+  /** Leaves the look of the most important button to another one. */
+  quiet?: boolean
   className?: string
 }
 
-export function Button({ word, submit, label, onClick, disabled, pressed, className = '' }: ButtonProps) {
+export function Button({ word, submit, label, onClick, disabled, pressed, quiet, className = '' }: ButtonProps) {
   return (
-    <button type={submit ? 'submit' : 'button'} aria-label={label} className={lookOf(word, `${className} ${pressed ? 'border-primary!' : ''}`)} onClick={onClick} disabled={disabled} aria-pressed={pressed}>
+    <button type={submit ? 'submit' : 'button'} aria-label={label} className={lookOf(word, `${className} ${pressed ? 'border-primary!' : ''}`, quiet)} onClick={onClick} disabled={disabled} aria-pressed={pressed}>
       <Face word={word} />
     </button>
   )
@@ -135,13 +142,15 @@ interface ChangeButtonProps {
   subject: string
   /** Shows the icon alone. */
   compact?: boolean
+  /** For one of many in a table. */
+  quiet?: boolean
 }
 
-export function ChangeButton({ word, change, subject, compact }: ChangeButtonProps) {
+export function ChangeButton({ word, change, subject, compact, quiet }: ChangeButtonProps) {
   const propose = usePropose()
   const { icon } = styleOf(word)
   const props = { label: `${word} ${subject}`, disabled: propose.isPending, onClick: () => propose.mutate(change) }
-  if (!compact || !icon) return <Button word={word} {...props} />
+  if (!compact || !icon) return <Button word={word} quiet={quiet} {...props} />
   return (
     <button
       type="button"
@@ -158,4 +167,19 @@ export function ChangeButton({ word, change, subject, compact }: ChangeButtonPro
 
 export function Actions({ children }: { children: ReactNode }) {
   return <div className="flex flex-wrap items-center gap-1 md:justify-end">{children}</div>
+}
+
+/** Shows a part of a list. One filter is always chosen. */
+export function Filters({ filters, chosen, onChoose }: { filters: string[]; chosen: number; onChoose: (index: number) => void }) {
+  return filters.map((title, index) => (
+    <button
+      key={index}
+      type="button"
+      aria-pressed={index === chosen}
+      onClick={() => onChoose(index)}
+      className="border-line text-muted hover:text-ink aria-pressed:border-primary aria-pressed:text-ink min-h-8 rounded-full border px-3 whitespace-nowrap max-md:min-h-11"
+    >
+      {title}
+    </button>
+  ))
 }

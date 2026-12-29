@@ -3,6 +3,7 @@ import { api, useCall } from '../api'
 import { Button, ServerLink } from '../ui/action'
 import { Icon } from '../ui/icons'
 import { Columns, Difference, Facts, Lines, Load, Note, Page, Section } from '../ui/parts'
+import { SeverityMark } from './severity'
 
 const problems: Record<string, string> = {
   denied: 'Nodekeep did not accept the confirmation. Use the passkey of the person who is signed in.',
@@ -49,7 +50,7 @@ export function PlanPage() {
                   {plan.differences.map((difference) => (
                     <div key={difference.label} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5">
                       <span className="flex-1 basis-40 font-sans font-semibold">{difference.label}</span>
-                      <span className="text-muted flex-[2_1_260px] break-all">
+                      <span className="text-muted flex-[2_1_260px] wrap-anywhere">
                         {difference.before && <span>{difference.before} to </span>}
                         <span className="text-ink">{difference.after || 'nothing'}</span>
                       </span>
@@ -61,6 +62,19 @@ export function PlanPage() {
             {plan && plan.lines.length > 0 && (
               <Section title="Lines that change">
                 <Difference lines={plan.lines} />
+              </Section>
+            )}
+            {plan && plan.closes.length > 0 && (
+              <Section title="What it closes">
+                <ul className="card [&>*+*]:border-line max-h-[60vh] overflow-y-auto! [&>*+*]:border-t">
+                  {plan.closes.map((item, index) => (
+                    <li key={index} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5">
+                      <span className="w-34 font-semibold">{item.id}</span>
+                      <span className="min-w-0 flex-1 basis-52 font-sans">{item.title}</span>
+                      <SeverityMark severity={item.severity} />
+                    </li>
+                  ))}
+                </ul>
               </Section>
             )}
             <Section title="What happens">

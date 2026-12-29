@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -20,6 +21,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 	"github.com/mbrosenberg/nodekeep/internal/agent/compose"
+	"github.com/mbrosenberg/nodekeep/internal/agent/debian"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/events"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
@@ -27,6 +29,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/metrics"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/rest"
+	"github.com/mbrosenberg/nodekeep/internal/agent/scan"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/agentclient"
 	"github.com/mbrosenberg/nodekeep/internal/envflag"
@@ -136,9 +139,16 @@ func run(ctx context.Context, cfg config) error {
 		return settings.Issuer(), err
 	}
 	recorder := &metrics.Recorder{Docker: engine, Host: collector}
+	scanner := &scan.Scanner{
+		Dir: filepath.Join(cfg.stateDir, "scanner"), DockerSocket: cfg.dockerSocket, Runner: runner, HTTP: &http.Client{Timeout: 30 * time.Minute},
+		Access: func(ctx context.Context) ([]string, func() error, error) {
+			return services.Compose.ProvideLogins(ctx, "scan")
+		},
+	}
 	srv := agent.NewServer(agent.Options{
 		Version: version.Get(), Allowlist: allowlist,
 		Store: db, Events: bus, Changes: changes, Docker: engine, Host: collector, Platform: services, Apps: apps.New(services), Metrics: recorder,
+		Scanner: scanner, Packages: debian.Packages{Runner: runner},
 		Identity: identity.NewVerifier(issuer, platform.ClientID, pocketIDKeySet(ctx, engine)),
 	})
 	if missing := changes.Missing(); len(missing) > 0 {

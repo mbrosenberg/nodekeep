@@ -70,6 +70,8 @@ const (
 // Service is a part of the platform.
 type Service struct {
 	Name, Title, Description string
+	// Image is the version that Nodekeep comes with. A user can choose a newer one.
+	Image string
 	// Container is the name of its container.
 	Container string
 	// UID is the user of the container, or 0 if its image decides.
@@ -82,11 +84,11 @@ type Service struct {
 
 // Services are all services in the order in which they start.
 var Services = []Service{
-	{OpenBao, "OpenBao", "All secrets", "openbao", openbaoUID, false, false},
-	{CoreDNS, "CoreDNS", "Names at home", "coredns", 0, false, false},
-	{PocketID, "Pocket ID", "People and sign-in", "pocket-id", pocketUID, true, false},
-	{Traefik, "Traefik", "Addresses and certificates", "traefik", traefikUID, true, true},
-	{Nodekeep, "Nodekeep", "This interface", "nodekeep-server", ServerUID, true, true},
+	{OpenBao, "OpenBao", "All secrets", "openbao/openbao:2.7.4", "openbao", openbaoUID, false, false},
+	{CoreDNS, "CoreDNS", "Names at home", "coredns/coredns:1.15.0", "coredns", 0, false, false},
+	{PocketID, "Pocket ID", "People and sign-in", "ghcr.io/pocket-id/pocket-id:v3.5.0", "pocket-id", pocketUID, true, false},
+	{Traefik, "Traefik", "Addresses and certificates", "traefik:v3.8.3", "traefik", traefikUID, true, true},
+	{Nodekeep, "Nodekeep", "This interface", "", "nodekeep-server", ServerUID, true, true},
 }
 
 // Find returns the service with a name.
@@ -100,11 +102,6 @@ func Find(name string) (Service, bool) {
 
 // ErrNoSettings means that nobody has set up the node yet.
 var ErrNoSettings = fault.New("this node is not set up yet")
-
-// serviceDocument is what a user has changed about a service.
-type serviceDocument struct {
-	Image string `json:"image"`
-}
 
 // Platform runs the services.
 type Platform struct {
@@ -181,6 +178,7 @@ func (p *Platform) RoutesOf(ctx context.Context, app string) ([]Route, error) {
 // view is what the templates see.
 type view struct {
 	Settings
+	Image         string
 	UID, GID      int
 	Data, Keys    string
 	Version       string
@@ -210,12 +208,17 @@ func (p *Platform) Stack(ctx context.Context, name string) (compose.Stack, error
 	if err != nil {
 		return compose.Stack{}, err
 	}
-	override, _, err := store.Load[serviceDocument](ctx, p.Store, KindService, name)
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
+	release, _, err := p.Release(ctx, service)
+	if err != nil {
 		return compose.Stack{}, err
 	}
-	stack := compose.Stack{Name: name, Files: map[string]string{}}
+	extra, err := override(name, release)
+	if err != nil {
+		return compose.Stack{}, err
+	}
+	stack := compose.Stack{Name: name, Files: map[string]string{compose.OverrideName: extra}}
 	v := view{
+		Image:    release.Image,
 		Settings: settings, UID: service.UID, GID: p.SocketGID, Data: p.data(name), Keys: p.keys(), Version: p.Version, Socket: p.SocketDir,
 		Records: dnsRecords(settings, routes), HomeNetworks: homeNetworks, PocketID: InternalPocketID, ClientID: ClientID,
 	}
@@ -240,12 +243,11 @@ func (p *Platform) Stack(ctx context.Context, name string) (compose.Stack, error
 	if err != nil {
 		return compose.Stack{}, err
 	}
-	return stack, render(stack, v, override.Image)
+	return stack, render(stack, v)
 }
 
-// render adds the files of the templates to a stack. image replaces the version that
-// Nodekeep comes with, unless it is empty.
-func render(stack compose.Stack, v view, image string) error {
+// render adds the files of the templates to a stack.
+func render(stack compose.Stack, v view) error {
 	root := "services/" + stack.Name
 	return fs.WalkDir(templates, root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
@@ -255,15 +257,7 @@ func render(stack compose.Stack, v view, image string) error {
 		if err != nil {
 			return err
 		}
-		page, err := template.New(path).Delims("[[", "]]").Option("missingkey=error").Funcs(template.FuncMap{
-			"join": strings.Join,
-			"image": func(standard string) string {
-				if image != "" {
-					return image
-				}
-				return standard
-			},
-		}).Parse(string(source))
+		page, err := template.New(path).Delims("[[", "]]").Option("missingkey=error").Funcs(template.FuncMap{"join": strings.Join}).Parse(string(source))
 		if err != nil {
 			return err
 		}
@@ -312,6 +306,14 @@ func (p *Platform) start(ctx context.Context, name string, log func(string)) err
 		return err
 	}
 	if err := p.prepare(ctx, name, log); err != nil {
+		return err
+	}
+	service, _ := Find(name)
+	release, _, err := p.Release(ctx, service)
+	if err != nil {
+		return err
+	}
+	if err := p.PrepareImage(ctx, release.Image, release.Pin, log); err != nil {
 		return err
 	}
 	return p.Compose.Up(ctx, stack, log)

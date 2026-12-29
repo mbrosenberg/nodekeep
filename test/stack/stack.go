@@ -18,12 +18,14 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
 	"github.com/mbrosenberg/nodekeep/internal/agent/compose"
+	"github.com/mbrosenberg/nodekeep/internal/agent/debian"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/events"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 	"github.com/mbrosenberg/nodekeep/internal/agent/identity"
 	"github.com/mbrosenberg/nodekeep/internal/agent/metrics"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
+	"github.com/mbrosenberg/nodekeep/internal/agent/scan"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
 	"github.com/mbrosenberg/nodekeep/internal/agentclient"
@@ -94,6 +96,10 @@ func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err er
 	if err := s.addApps(ctx, hosted); err != nil {
 		return nil, err
 	}
+	scanner := &scan.Scanner{Dir: filepath.Join(dir, "scanner"), Runner: s.Host, HTTP: internet}
+	if err := errors.Join(os.MkdirAll(scanner.Dir, 0o700), os.WriteFile(scanner.Program(), nil, 0o600)); err != nil {
+		return nil, err
+	}
 	collector := host.NewCollector()
 	recorder := &metrics.Recorder{Docker: engine, Host: collector}
 	recording, stop := context.WithCancel(ctx)
@@ -103,6 +109,8 @@ func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err er
 	srv := agent.NewServer(agent.Options{
 		Version: version.Get(), Allowlist: allowlist, Store: s.Store, Events: bus, Changes: changes,
 		Docker: engine, Host: collector, Platform: services, Apps: hosted, Metrics: recorder,
+		Packages: debian.Packages{Runner: s.Host},
+		Scanner:  scanner,
 		Identity: identity.NewVerifier(func(context.Context) (string, error) { return s.Identity.URL, nil }, clientID, oidc.NewRemoteKeySet(ctx, s.Identity.URL+"/.well-known/jwks.json")),
 	})
 	if missing := changes.Missing(); len(missing) > 0 {

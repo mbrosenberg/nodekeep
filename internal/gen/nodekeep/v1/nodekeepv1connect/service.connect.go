@@ -99,6 +99,12 @@ const (
 	// NodekeepServiceListHistoryProcedure is the fully-qualified name of the NodekeepService's
 	// ListHistory RPC.
 	NodekeepServiceListHistoryProcedure = "/nodekeep.v1.NodekeepService/ListHistory"
+	// NodekeepServiceListVulnerabilitiesProcedure is the fully-qualified name of the NodekeepService's
+	// ListVulnerabilities RPC.
+	NodekeepServiceListVulnerabilitiesProcedure = "/nodekeep.v1.NodekeepService/ListVulnerabilities"
+	// NodekeepServiceGetVulnerabilityProcedure is the fully-qualified name of the NodekeepService's
+	// GetVulnerability RPC.
+	NodekeepServiceGetVulnerabilityProcedure = "/nodekeep.v1.NodekeepService/GetVulnerability"
 	// NodekeepServicePlanChangeProcedure is the fully-qualified name of the NodekeepService's
 	// PlanChange RPC.
 	NodekeepServicePlanChangeProcedure = "/nodekeep.v1.NodekeepService/PlanChange"
@@ -175,6 +181,10 @@ type NodekeepServiceClient interface {
 	ListVolumeFiles(context.Context, *connect.Request[v1.ListVolumeFilesRequest]) (*connect.Response[v1.ListVolumeFilesResponse], error)
 	// ListHistory returns what happened, newest first.
 	ListHistory(context.Context, *connect.Request[v1.ListHistoryRequest]) (*connect.Response[v1.ListHistoryResponse], error)
+	// ListVulnerabilities returns what the last scans have found, and what can be patched.
+	ListVulnerabilities(context.Context, *connect.Request[v1.ListVulnerabilitiesRequest]) (*connect.Response[v1.ListVulnerabilitiesResponse], error)
+	// GetVulnerability describes one vulnerability, and what it means on this node.
+	GetVulnerability(context.Context, *connect.Request[v1.GetVulnerabilityRequest]) (*connect.Response[v1.GetVulnerabilityResponse], error)
 	// PlanChange says exactly what a change will do, and changes nothing.
 	PlanChange(context.Context, *connect.Request[v1.PlanChangeRequest]) (*connect.Response[v1.PlanChangeResponse], error)
 	// GetPlan returns a plan that was not applied yet, to the user who made it.
@@ -353,6 +363,20 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
+		listVulnerabilities: connect.NewClient[v1.ListVulnerabilitiesRequest, v1.ListVulnerabilitiesResponse](
+			httpClient,
+			baseURL+NodekeepServiceListVulnerabilitiesProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("ListVulnerabilities")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		getVulnerability: connect.NewClient[v1.GetVulnerabilityRequest, v1.GetVulnerabilityResponse](
+			httpClient,
+			baseURL+NodekeepServiceGetVulnerabilityProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("GetVulnerability")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
 		planChange: connect.NewClient[v1.PlanChangeRequest, v1.PlanChangeResponse](
 			httpClient,
 			baseURL+NodekeepServicePlanChangeProcedure,
@@ -416,36 +440,38 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 
 // nodekeepServiceClient implements NodekeepServiceClient.
 type nodekeepServiceClient struct {
-	getSession       *connect.Client[v1.GetSessionRequest, v1.GetSessionResponse]
-	getLoad          *connect.Client[v1.GetLoadRequest, v1.GetLoadResponse]
-	listWorkloads    *connect.Client[v1.ListWorkloadsRequest, v1.ListWorkloadsResponse]
-	getContainer     *connect.Client[v1.GetContainerRequest, v1.GetContainerResponse]
-	listSamples      *connect.Client[v1.ListSamplesRequest, v1.ListSamplesResponse]
-	streamLogs       *connect.Client[v1.StreamLogsRequest, v1.StreamLogsResponse]
-	getApp           *connect.Client[v1.GetAppRequest, v1.GetAppResponse]
-	listAppVersions  *connect.Client[v1.ListAppVersionsRequest, v1.ListAppVersionsResponse]
-	listRepositories *connect.Client[v1.ListRepositoriesRequest, v1.ListRepositoriesResponse]
-	draftApp         *connect.Client[v1.DraftAppRequest, v1.DraftAppResponse]
-	checkCompose     *connect.Client[v1.CheckComposeRequest, v1.CheckComposeResponse]
-	listSecrets      *connect.Client[v1.ListSecretsRequest, v1.ListSecretsResponse]
-	getSecret        *connect.Client[v1.GetSecretRequest, v1.GetSecretResponse]
-	listSecretAccess *connect.Client[v1.ListSecretAccessRequest, v1.ListSecretAccessResponse]
-	listSecretReads  *connect.Client[v1.ListSecretReadsRequest, v1.ListSecretReadsResponse]
-	getVault         *connect.Client[v1.GetVaultRequest, v1.GetVaultResponse]
-	listImages       *connect.Client[v1.ListImagesRequest, v1.ListImagesResponse]
-	listVolumes      *connect.Client[v1.ListVolumesRequest, v1.ListVolumesResponse]
-	getVolumeSizes   *connect.Client[v1.GetVolumeSizesRequest, v1.GetVolumeSizesResponse]
-	listVolumeFiles  *connect.Client[v1.ListVolumeFilesRequest, v1.ListVolumeFilesResponse]
-	listHistory      *connect.Client[v1.ListHistoryRequest, v1.ListHistoryResponse]
-	planChange       *connect.Client[v1.PlanChangeRequest, v1.PlanChangeResponse]
-	getPlan          *connect.Client[v1.GetPlanRequest, v1.GetPlanResponse]
-	applyPlan        *connect.Client[v1.ApplyPlanRequest, v1.ApplyPlanResponse]
-	cancelRun        *connect.Client[v1.CancelRunRequest, v1.CancelRunResponse]
-	streamRun        *connect.Client[v1.StreamRunRequest, v1.StreamRunResponse]
-	getRunResult     *connect.Client[v1.GetRunResultRequest, v1.GetRunResultResponse]
-	streamTerminal   *connect.Client[v1.StreamTerminalRequest, v1.StreamTerminalResponse]
-	writeTerminal    *connect.Client[v1.WriteTerminalRequest, v1.WriteTerminalResponse]
-	watchEvents      *connect.Client[v1.WatchEventsRequest, v1.WatchEventsResponse]
+	getSession          *connect.Client[v1.GetSessionRequest, v1.GetSessionResponse]
+	getLoad             *connect.Client[v1.GetLoadRequest, v1.GetLoadResponse]
+	listWorkloads       *connect.Client[v1.ListWorkloadsRequest, v1.ListWorkloadsResponse]
+	getContainer        *connect.Client[v1.GetContainerRequest, v1.GetContainerResponse]
+	listSamples         *connect.Client[v1.ListSamplesRequest, v1.ListSamplesResponse]
+	streamLogs          *connect.Client[v1.StreamLogsRequest, v1.StreamLogsResponse]
+	getApp              *connect.Client[v1.GetAppRequest, v1.GetAppResponse]
+	listAppVersions     *connect.Client[v1.ListAppVersionsRequest, v1.ListAppVersionsResponse]
+	listRepositories    *connect.Client[v1.ListRepositoriesRequest, v1.ListRepositoriesResponse]
+	draftApp            *connect.Client[v1.DraftAppRequest, v1.DraftAppResponse]
+	checkCompose        *connect.Client[v1.CheckComposeRequest, v1.CheckComposeResponse]
+	listSecrets         *connect.Client[v1.ListSecretsRequest, v1.ListSecretsResponse]
+	getSecret           *connect.Client[v1.GetSecretRequest, v1.GetSecretResponse]
+	listSecretAccess    *connect.Client[v1.ListSecretAccessRequest, v1.ListSecretAccessResponse]
+	listSecretReads     *connect.Client[v1.ListSecretReadsRequest, v1.ListSecretReadsResponse]
+	getVault            *connect.Client[v1.GetVaultRequest, v1.GetVaultResponse]
+	listImages          *connect.Client[v1.ListImagesRequest, v1.ListImagesResponse]
+	listVolumes         *connect.Client[v1.ListVolumesRequest, v1.ListVolumesResponse]
+	getVolumeSizes      *connect.Client[v1.GetVolumeSizesRequest, v1.GetVolumeSizesResponse]
+	listVolumeFiles     *connect.Client[v1.ListVolumeFilesRequest, v1.ListVolumeFilesResponse]
+	listHistory         *connect.Client[v1.ListHistoryRequest, v1.ListHistoryResponse]
+	listVulnerabilities *connect.Client[v1.ListVulnerabilitiesRequest, v1.ListVulnerabilitiesResponse]
+	getVulnerability    *connect.Client[v1.GetVulnerabilityRequest, v1.GetVulnerabilityResponse]
+	planChange          *connect.Client[v1.PlanChangeRequest, v1.PlanChangeResponse]
+	getPlan             *connect.Client[v1.GetPlanRequest, v1.GetPlanResponse]
+	applyPlan           *connect.Client[v1.ApplyPlanRequest, v1.ApplyPlanResponse]
+	cancelRun           *connect.Client[v1.CancelRunRequest, v1.CancelRunResponse]
+	streamRun           *connect.Client[v1.StreamRunRequest, v1.StreamRunResponse]
+	getRunResult        *connect.Client[v1.GetRunResultRequest, v1.GetRunResultResponse]
+	streamTerminal      *connect.Client[v1.StreamTerminalRequest, v1.StreamTerminalResponse]
+	writeTerminal       *connect.Client[v1.WriteTerminalRequest, v1.WriteTerminalResponse]
+	watchEvents         *connect.Client[v1.WatchEventsRequest, v1.WatchEventsResponse]
 }
 
 // GetSession calls nodekeep.v1.NodekeepService.GetSession.
@@ -553,6 +579,16 @@ func (c *nodekeepServiceClient) ListHistory(ctx context.Context, req *connect.Re
 	return c.listHistory.CallUnary(ctx, req)
 }
 
+// ListVulnerabilities calls nodekeep.v1.NodekeepService.ListVulnerabilities.
+func (c *nodekeepServiceClient) ListVulnerabilities(ctx context.Context, req *connect.Request[v1.ListVulnerabilitiesRequest]) (*connect.Response[v1.ListVulnerabilitiesResponse], error) {
+	return c.listVulnerabilities.CallUnary(ctx, req)
+}
+
+// GetVulnerability calls nodekeep.v1.NodekeepService.GetVulnerability.
+func (c *nodekeepServiceClient) GetVulnerability(ctx context.Context, req *connect.Request[v1.GetVulnerabilityRequest]) (*connect.Response[v1.GetVulnerabilityResponse], error) {
+	return c.getVulnerability.CallUnary(ctx, req)
+}
+
 // PlanChange calls nodekeep.v1.NodekeepService.PlanChange.
 func (c *nodekeepServiceClient) PlanChange(ctx context.Context, req *connect.Request[v1.PlanChangeRequest]) (*connect.Response[v1.PlanChangeResponse], error) {
 	return c.planChange.CallUnary(ctx, req)
@@ -642,6 +678,10 @@ type NodekeepServiceHandler interface {
 	ListVolumeFiles(context.Context, *connect.Request[v1.ListVolumeFilesRequest]) (*connect.Response[v1.ListVolumeFilesResponse], error)
 	// ListHistory returns what happened, newest first.
 	ListHistory(context.Context, *connect.Request[v1.ListHistoryRequest]) (*connect.Response[v1.ListHistoryResponse], error)
+	// ListVulnerabilities returns what the last scans have found, and what can be patched.
+	ListVulnerabilities(context.Context, *connect.Request[v1.ListVulnerabilitiesRequest]) (*connect.Response[v1.ListVulnerabilitiesResponse], error)
+	// GetVulnerability describes one vulnerability, and what it means on this node.
+	GetVulnerability(context.Context, *connect.Request[v1.GetVulnerabilityRequest]) (*connect.Response[v1.GetVulnerabilityResponse], error)
 	// PlanChange says exactly what a change will do, and changes nothing.
 	PlanChange(context.Context, *connect.Request[v1.PlanChangeRequest]) (*connect.Response[v1.PlanChangeResponse], error)
 	// GetPlan returns a plan that was not applied yet, to the user who made it.
@@ -816,6 +856,20 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
+	nodekeepServiceListVulnerabilitiesHandler := connect.NewUnaryHandler(
+		NodekeepServiceListVulnerabilitiesProcedure,
+		svc.ListVulnerabilities,
+		connect.WithSchema(nodekeepServiceMethods.ByName("ListVulnerabilities")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceGetVulnerabilityHandler := connect.NewUnaryHandler(
+		NodekeepServiceGetVulnerabilityProcedure,
+		svc.GetVulnerability,
+		connect.WithSchema(nodekeepServiceMethods.ByName("GetVulnerability")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
 	nodekeepServicePlanChangeHandler := connect.NewUnaryHandler(
 		NodekeepServicePlanChangeProcedure,
 		svc.PlanChange,
@@ -918,6 +972,10 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 			nodekeepServiceListVolumeFilesHandler.ServeHTTP(w, r)
 		case NodekeepServiceListHistoryProcedure:
 			nodekeepServiceListHistoryHandler.ServeHTTP(w, r)
+		case NodekeepServiceListVulnerabilitiesProcedure:
+			nodekeepServiceListVulnerabilitiesHandler.ServeHTTP(w, r)
+		case NodekeepServiceGetVulnerabilityProcedure:
+			nodekeepServiceGetVulnerabilityHandler.ServeHTTP(w, r)
 		case NodekeepServicePlanChangeProcedure:
 			nodekeepServicePlanChangeHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetPlanProcedure:
@@ -1027,6 +1085,14 @@ func (UnimplementedNodekeepServiceHandler) ListVolumeFiles(context.Context, *con
 
 func (UnimplementedNodekeepServiceHandler) ListHistory(context.Context, *connect.Request[v1.ListHistoryRequest]) (*connect.Response[v1.ListHistoryResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListHistory is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) ListVulnerabilities(context.Context, *connect.Request[v1.ListVulnerabilitiesRequest]) (*connect.Response[v1.ListVulnerabilitiesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListVulnerabilities is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) GetVulnerability(context.Context, *connect.Request[v1.GetVulnerabilityRequest]) (*connect.Response[v1.GetVulnerabilityResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetVulnerability is not implemented"))
 }
 
 func (UnimplementedNodekeepServiceHandler) PlanChange(context.Context, *connect.Request[v1.PlanChangeRequest]) (*connect.Response[v1.PlanChangeResponse], error) {

@@ -55,6 +55,21 @@ The variables in a Compose file, such as `${DB_PASSWORD}`, come from OpenBao, wh
 
 A shell in a container is a run as well. It needs a passkey, ends after 15 minutes at the latest, and everything it shows stays in the history.
 
+## Vulnerabilities and patches
+
+The agent installs [Trivy](https://trivy.dev) in a fixed version, and scans the packages of the node and the image of every container with it. Nothing about the node leaves it: the agent downloads whole lists, of vulnerabilities, of known attacks (CISA KEV), and of the likelihood of others (EPSS), and compares them itself.
+
+A patch changes one thing:
+
+| Patch | What happens |
+| --- | --- |
+| Packages of the node | `apt` installs the packages of one source, such as openssl, and what they need. The files of the old ones are packed before, because Debian does not offer them any more. |
+| A new version of an image | The Compose file gets the new tag. |
+| The same version, built again | The new digest is pinned next to the Compose file. |
+| Packages in an image | The agent builds an image on top of the old one, with only these packages upgraded. Libraries of an app come with a new version only. |
+
+Each one is a plan with an undo. A container that does not get healthy with the new image goes back to the old one. An accepted risk leaves the list until a day, and comes back earlier if it turns out to be worse.
+
 ## Data
 
 | Path | Content |
@@ -63,6 +78,7 @@ A shell in a container is a run as well. It needs a passkey, ends after 15 minut
 | `/var/lib/nodekeep/keys` | The key that opens OpenBao, and the access of the agent to it |
 | `/var/lib/nodekeep/stacks` | The files of each service and app, as Docker Compose uses them |
 | `/var/lib/nodekeep/data` | The data of the services |
-| `/var/lib/nodekeep/copies` | What a changed file of a volume was before, for 30 days |
+| `/var/lib/nodekeep/copies` | What a changed file of a volume was before, and the packages from before a patch, for 30 days |
+| `/var/lib/nodekeep/scanner` | The scanner and its lists, which it downloads again if they are missing |
 
 Values of secrets reach Docker Compose through a file in memory, which exists only while a container is created.

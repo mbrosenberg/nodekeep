@@ -6,6 +6,7 @@ import { type Column, Load, Page, Status, Table } from '../ui/parts'
 import { stateOf, stateOfAll } from './container-state'
 import { Memory } from './memory'
 import { Power } from './power'
+import { ImageCounts } from './severity'
 import { useWorkloads } from './use-workloads'
 
 interface Row {
@@ -69,6 +70,7 @@ const columns = (kind: string): Column<Row>[] => [
       return <Status tone={state.tone}>{state.text}</Status>
     },
   },
+  { title: 'Vulnerabilities', wide: true, cell: (row) => <ImageCounts images={containersOf(row).map((container) => container.image)} name={row.container?.name ?? row.workload.title} /> },
   { title: 'CPU', wide: true, cell: (row) => <span className="whitespace-nowrap">{sum(containersOf(row).map((container) => container.cpuPercent)).toFixed(1)} %</span> },
   { title: 'Memory', wide: true, cell: (row) => <Memory containers={containersOf(row)} name={row.container?.name ?? row.workload.title} /> },
   {

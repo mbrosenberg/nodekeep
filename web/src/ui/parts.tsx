@@ -8,6 +8,8 @@ interface PageProps {
   title: string
   /** What the page is for, in one sentence. */
   text?: string
+  /** What the path calls the page, if that is not the title. */
+  name?: string
   /** The pages above this one. */
   path?: { title: string; link: LinkProps }[]
   status?: ReactNode
@@ -15,7 +17,7 @@ interface PageProps {
   children: ReactNode
 }
 
-export function Page({ title, text, path, status, actions, children }: PageProps) {
+export function Page({ title, text, name, path, status, actions, children }: PageProps) {
   return (
     <>
       <title>{`${title} · Nodekeep`}</title>
@@ -29,7 +31,7 @@ export function Page({ title, text, path, status, actions, children }: PageProps
               <Icon name="arrow" size={14} />
             </span>
           ))}
-          <span aria-current="page">{title}</span>
+          <span aria-current="page">{name ?? title}</span>
         </nav>
       )}
       <header className="flex flex-wrap items-center gap-x-6 gap-y-3">
@@ -207,7 +209,7 @@ export function Empty({ children }: { children: ReactNode }) {
   return <p className="card text-muted px-4 py-6 font-sans">{children}</p>
 }
 
-const notes = { critical: 'border-critical bg-critical-bg', high: 'border-high bg-high-bg', calm: 'border-line bg-surface' }
+const notes = { critical: 'border-critical bg-critical-bg', high: 'border-high bg-high-bg', calm: 'border-line bg-surface', good: 'border-primary bg-raised' }
 
 /** Something that the user has to know, with what to do about it. */
 export function Note({ title, children, action, tone = 'critical' }: { title: string; children?: ReactNode; action?: ReactNode; tone?: keyof typeof notes }) {
@@ -217,7 +219,7 @@ export function Note({ title, children, action, tone = 'critical' }: { title: st
         <p className="text-sm font-semibold">{title}</p>
         {children && <div className="text-muted">{children}</div>}
       </div>
-      {action}
+      {action && <div className="flex flex-wrap gap-3">{action}</div>}
     </div>
   )
 }

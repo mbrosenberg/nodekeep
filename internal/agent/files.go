@@ -207,7 +207,7 @@ func (s *service) keep(files volume.Volume, name string, run *change.Run) error 
 	return files.Copy(name, filepath.Join(s.copies(), run.ID()))
 }
 
-// RemoveOldCopies removes the copies of changed files that are too old.
+// RemoveOldCopies removes the copies of changed files, and of packages, that are too old.
 func RemoveOldCopies(stateDir string) error {
 	entries, err := os.ReadDir(copiesIn(stateDir))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -215,7 +215,7 @@ func RemoveOldCopies(stateDir string) error {
 	}
 	for _, entry := range entries {
 		if info, infoErr := entry.Info(); infoErr == nil && time.Since(info.ModTime()) > copyLifetime {
-			err = errors.Join(err, os.Remove(filepath.Join(copiesIn(stateDir), entry.Name())))
+			err = errors.Join(err, os.RemoveAll(filepath.Join(copiesIn(stateDir), entry.Name())))
 		}
 	}
 	return err

@@ -1,0 +1,344 @@
+// Package scan finds known vulnerabilities in the packages of the node and in images of
+// containers. Trivy does the work. Everything stays on the node: only lists are downloaded.
+package scan
+
+import (
+	"cmp"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/command"
+	"github.com/mbrosenberg/nodekeep/internal/text"
+)
+
+const (
+	// trivyVersion is pinned together with its checksums, because the scanner runs as
+	// root.
+	trivyVersion = "0.77.0"
+	trivyURL     = "https://get.trivy.dev/deb/pool/main/t/trivy/trivy_%s_%s.deb"
+	maxTrivy     = 200 << 20
+
+	scanTimeout = 20 * time.Minute
+	// maxDescription bounds a description, which some authors use for whole logs.
+	maxDescription = 4000
+	maxReferences  = 5
+)
+
+var trivySums = map[string]string{
+	"amd64": "3f33e06f2c6b6b287de5b5dcfd0d901d0f58d96551bd7cb6d461ad17792e7d77",
+	"arm64": "f09233ab6d8cd95cf11182f90e87a05f2d0962154201b1fef8345fbb23048ee5",
+}
+
+// Severity is how bad a vulnerability is, from 0 (unknown) to 4 (critical).
+type Severity int
+
+// The severities.
+const (
+	Unknown Severity = iota
+	Low
+	Medium
+	High
+	Critical
+)
+
+var severities = map[string]Severity{"LOW": Low, "MEDIUM": Medium, "HIGH": High, "CRITICAL": Critical}
+
+// Finding is a vulnerability in one package of one target.
+type Finding struct {
+	ID          string   `json:"id"`
+	Title       string   `json:"title"`
+	Description string   `json:"description,omitempty"`
+	Severity    Severity `json:"severity"`
+	// Score is that of CVSS, or zero if there is none.
+	Score float64 `json:"score,omitempty"`
+	// Package is what one patch fixes: for a package of the distribution, that from which
+	// it is built. Parts are the installed ones.
+	Package   string   `json:"package"`
+	Parts     []string `json:"parts,omitempty"`
+	Installed string   `json:"installed"`
+	// Fixed is empty if there is no fixed version.
+	Fixed string `json:"fixed,omitempty"`
+	// Refused tells that the distribution will not fix it.
+	Refused bool `json:"refused,omitempty"`
+	// Library tells that the package belongs to an app, and not to the distribution.
+	Library    bool      `json:"library,omitempty"`
+	References []string  `json:"references,omitempty"`
+	Published  time.Time `json:"published,omitzero"`
+	FirstSeen  time.Time `json:"first_seen,omitzero"`
+}
+
+// Key tells the findings of a target apart.
+func (f Finding) Key() string { return f.ID + "|" + f.Package }
+
+// Report is what a scan has found in a target.
+type Report struct {
+	// ImageID is that of the image on this node, or empty.
+	ImageID  string    `json:"image_id,omitempty"`
+	At       time.Time `json:"at"`
+	Packages int       `json:"packages"`
+	// Tool is the program that installs packages in an image: "apt-get", "apk", or empty.
+	Tool     string    `json:"tool,omitempty"`
+	Findings []Finding `json:"findings"`
+	// Problem says why the target could not be scanned. The findings are the old ones then.
+	Problem string `json:"problem,omitempty"`
+}
+
+// Scanner runs Trivy. One scan runs at a time, because each needs more than 100 MB.
+type Scanner struct {
+	// Dir has the scanner and its lists.
+	Dir          string
+	DockerSocket string
+	Runner       command.Runner
+	HTTP         *http.Client
+	// Access returns variables with which a program finds the accounts for registries, until
+	// cleanup is called. It may be nil.
+	Access func(ctx context.Context) (env []string, cleanup func() error, err error)
+
+	mu sync.Mutex
+}
+
+// Program is where the scanner is, once it is installed.
+func (s *Scanner) Program() string { return filepath.Join(s.Dir, "trivy-"+trivyVersion) }
+
+// Prepare downloads the scanner, and the current list of vulnerabilities.
+func (s *Scanner) Prepare(ctx context.Context, log func(string)) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, err := os.Stat(s.Program()); err != nil {
+		log("Download Trivy " + trivyVersion)
+		if err := s.install(ctx); err != nil {
+			return fmt.Errorf("install the scanner: %w", err)
+		}
+	}
+	if _, err := s.run(ctx, nil, "image", "--download-db-only"); err != nil {
+		if _, statErr := os.Stat(filepath.Join(s.Dir, "cache", "db", "trivy.db")); statErr != nil {
+			return fmt.Errorf("download the list of vulnerabilities: %w", err)
+		}
+		log("The list of vulnerabilities is not up to date: " + err.Error())
+	}
+	return nil
+}
+
+func (s *Scanner) install(ctx context.Context) error {
+	sum, ok := trivySums[runtime.GOARCH]
+	if !ok {
+		return errors.New("there is none for this processor")
+	}
+	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
+		return err
+	}
+	work, err := os.MkdirTemp(s.Dir, "install-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(work)
+	archive := filepath.Join(work, "trivy.deb")
+	got, err := s.download(ctx, fmt.Sprintf(trivyURL, trivyVersion, runtime.GOARCH), archive, maxTrivy)
+	if err != nil {
+		return err
+	}
+	if got != sum {
+		return errors.New("the download has a wrong checksum")
+	}
+	if _, err := s.Runner.Output(ctx, command.Command{Args: []string{"dpkg-deb", "--extract", archive, work}}); err != nil {
+		return err
+	}
+	old, _ := filepath.Glob(filepath.Join(s.Dir, "trivy-*"))
+	for _, path := range old {
+		_ = os.Remove(path)
+	}
+	return os.Rename(filepath.Join(work, "usr", "bin", "trivy"), s.Program())
+}
+
+// download stores what is at an address in a file, and returns its SHA-256.
+func (s *Scanner) download(ctx context.Context, address, path string, limit int64) (sum string, err error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		return "", err
+	}
+	response, err := s.HTTP.Do(request)
+	if err != nil {
+		return "", err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("%s answers %s", request.URL.Host, response.Status)
+	}
+	file, err := os.Create(path)
+	if err != nil {
+		return "", err
+	}
+	hash := sha256.New()
+	written, err := io.Copy(io.MultiWriter(file, hash), io.LimitReader(response.Body, limit+1))
+	if err == nil && written > limit {
+		err = errors.New("the download is too large")
+	}
+	if err = errors.Join(err, file.Close()); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(hash.Sum(nil)), nil
+}
+
+func (s *Scanner) run(ctx context.Context, env []string, args ...string) ([]byte, error) {
+	return s.Runner.Output(ctx, command.Command{
+		// The apps come first.
+		Args: append([]string{"nice", "-n", "15", s.Program(), "--quiet", "--cache-dir", filepath.Join(s.Dir, "cache")}, args...),
+		Env: append(env, "TRIVY_DISABLE_TELEMETRY=true", "TRIVY_SKIP_VERSION_CHECK=true",
+			// An image does not fit into a /tmp that is in memory.
+			"TMPDIR=/var/tmp", "DOCKER_HOST=unix://"+s.DockerSocket),
+		Dir: "/", Timeout: scanTimeout,
+	})
+}
+
+// Node scans the packages of the distribution on this node. kernel is the version of the
+// one that runs: others do nothing until the next start.
+func (s *Scanner) Node(ctx context.Context, kernel string) (Report, error) {
+	return s.scan(ctx, nil, kernel, "rootfs", "--pkg-types", "os", "--skip-dirs", "/proc,/sys,/dev,/run,/tmp,/var/lib/docker,/var/lib/containerd,/var/lib/nodekeep", "/")
+}
+
+// Image scans an image on this node.
+func (s *Scanner) Image(ctx context.Context, id string) (Report, error) {
+	report, err := s.scan(ctx, nil, "", "image", "--image-src", "docker", id)
+	report.ImageID = id
+	return report, err
+}
+
+// Remote scans an image in its registry, without installing it.
+func (s *Scanner) Remote(ctx context.Context, image string) (_ Report, err error) {
+	var env []string
+	if s.Access != nil {
+		var cleanup func() error
+		if env, cleanup, err = s.Access(ctx); err != nil {
+			return Report{}, err
+		}
+		defer func() { err = errors.Join(err, cleanup()) }()
+	}
+	return s.scan(ctx, env, "", "image", "--image-src", "remote", "--platform", "linux/"+runtime.GOARCH, image)
+}
+
+func (s *Scanner) scan(ctx context.Context, env []string, kernel, kind string, args ...string) (Report, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	output, err := s.run(ctx, env, append([]string{kind, "--format", "json", "--scanners", "vuln", "--list-all-pkgs", "--skip-db-update"}, args...)...)
+	if err != nil {
+		return Report{}, err
+	}
+	return parse(output, kernel)
+}
+
+type output struct {
+	Results []struct {
+		Class, Type, Target string
+		Packages            []struct{ Name, SrcName string }
+		Vulnerabilities     []struct {
+			VulnerabilityID, PkgID, PkgName, InstalledVersion, FixedVersion string
+			Status, Severity, Title, Description, PrimaryURL                string
+			CVSS                                                            map[string]struct{ V3Score, V40Score float64 }
+			SeveritySource                                                  string
+			References                                                      []string
+			PublishedDate                                                   time.Time
+		}
+	}
+}
+
+func parse(data []byte, kernel string) (Report, error) {
+	var answer output
+	if err := json.Unmarshal(data, &answer); err != nil {
+		return Report{}, fmt.Errorf("read the answer of the scanner: %w", err)
+	}
+	report := Report{At: time.Now().UTC(), Findings: []Finding{}}
+	found := map[string]int{}
+	for _, result := range answer.Results {
+		library := result.Class != "os-pkgs"
+		sources := map[string]string{}
+		for _, item := range result.Packages {
+			report.Packages++
+			sources[item.Name] = item.SrcName
+			if !library && (item.Name == "apt" || item.Name == "apk-tools") {
+				report.Tool = map[string]string{"apt": "apt-get", "apk-tools": "apk"}[item.Name]
+			}
+		}
+		for _, v := range result.Vulnerabilities {
+			if kernel != "" && strings.HasPrefix(v.PkgName, "linux-image-") && !strings.Contains(v.PkgName, kernel) {
+				continue
+			}
+			f := Finding{
+				ID: v.VulnerabilityID, Title: cmp.Or(v.Title, firstSentence(v.Description), v.VulnerabilityID), Description: text.Truncate(v.Description, maxDescription),
+				Severity: severities[v.Severity], Package: v.PkgName, Installed: v.InstalledVersion, Fixed: v.FixedVersion,
+				Refused: v.Status == "will_not_fix" || v.Status == "end_of_life", Library: library, Published: v.PublishedDate,
+			}
+			if !library {
+				f.Package = cmp.Or(sources[v.PkgName], v.PkgName)
+				f.Parts = []string{v.PkgName}
+			}
+			for _, source := range []string{v.SeveritySource, "nvd", "ghsa", "redhat"} {
+				if f.Score = cmp.Or(v.CVSS[source].V3Score, v.CVSS[source].V40Score); f.Score > 0 {
+					break
+				}
+			}
+			f.References = references(v.PrimaryURL, v.References)
+			if i, ok := found[f.Key()]; ok {
+				if f.Parts != nil && !slices.Contains(report.Findings[i].Parts, v.PkgName) {
+					report.Findings[i].Parts = append(report.Findings[i].Parts, v.PkgName)
+				}
+				continue
+			}
+			found[f.Key()] = len(report.Findings)
+			report.Findings = append(report.Findings, f)
+		}
+	}
+	slices.SortStableFunc(report.Findings, func(a, b Finding) int {
+		return cmp.Or(cmp.Compare(b.Severity, a.Severity), cmp.Compare(b.Score, a.Score), cmp.Compare(a.ID, b.ID))
+	})
+	return report, nil
+}
+
+func firstSentence(text string) string {
+	sentence, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
+	if i := strings.Index(sentence, ". "); i > 0 {
+		sentence = sentence[:i]
+	}
+	if len(sentence) > 160 {
+		return ""
+	}
+	return sentence
+}
+
+func references(primary string, others []string) []string {
+	var list []string
+	for _, link := range append([]string{primary}, others...) {
+		if strings.HasPrefix(link, "https://") && !slices.Contains(list, link) && len(list) < maxReferences {
+			list = append(list, link)
+		}
+	}
+	return list
+}
+
+// Merge returns the report with the time at which each finding was seen first.
+func (r Report) Merge(before Report) Report {
+	seen := map[string]time.Time{}
+	for _, finding := range before.Findings {
+		seen[finding.Key()] = finding.FirstSeen
+	}
+	r.Findings = slices.Clone(r.Findings)
+	for i := range r.Findings {
+		f := &r.Findings[i]
+		if f.FirstSeen = seen[f.Key()]; f.FirstSeen.IsZero() {
+			f.FirstSeen = r.At
+		}
+	}
+	return r
+}

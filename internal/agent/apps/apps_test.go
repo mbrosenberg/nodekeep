@@ -248,3 +248,36 @@ func TestDiff(t *testing.T) {
 		t.Errorf("Diff() of the same text = %q", got)
 	}
 }
+
+func TestReplaceImage(t *testing.T) {
+	const compose = `# My app
+x-base: &base
+  image: "example/web:1.0" # both use it
+services:
+  web:
+    <<: *base
+    volumes: [data:/data]
+  worker: {image: 'example/web:1.0', command: work}
+  db:
+    image:   postgres:18.1
+  cache:
+    image: &cache valkey:9
+  other:
+    image: *cache
+`
+	got, found, err := ReplaceImage(compose, "example/web:1.0", "example/web:1.1")
+	if err != nil || !found || got != strings.ReplaceAll(compose, "web:1.0", "web:1.1") {
+		t.Errorf("ReplaceImage() = %t, %v\n%s", found, err, got)
+	}
+	got, found, err = ReplaceImage(compose, "valkey:9", "valkey:10")
+	if err != nil || !found {
+		t.Fatalf("ReplaceImage() = %t, %v", found, err)
+	}
+	file, err := Parse(got)
+	if err != nil || slices.Contains(file.Images(), "valkey:9") || !slices.Contains(file.Images(), "valkey:10") {
+		t.Errorf("%v\n%s", err, got)
+	}
+	if _, found, err = ReplaceImage(compose, "example/other:1", "example/other:2"); err != nil || found {
+		t.Errorf("ReplaceImage() of an image that is not there = %t, %v", found, err)
+	}
+}

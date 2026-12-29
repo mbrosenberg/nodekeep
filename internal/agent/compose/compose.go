@@ -26,6 +26,8 @@ import (
 const (
 	// FileName is the name of the file that describes a stack.
 	FileName = "compose.yaml"
+	// OverrideName is that of the file with what Nodekeep adds.
+	OverrideName = "compose.override.yaml"
 	// upTimeout includes the time to download images on a slow connection.
 	upTimeout = 30 * time.Minute
 )
@@ -133,15 +135,16 @@ func (c *Compose) withFiles(ctx context.Context, stack Stack, do func(env []stri
 	if err != nil {
 		return err
 	}
-	env, remove, err := c.provideLogins(ctx, stack.Name)
+	env, remove, err := c.ProvideLogins(ctx, stack.Name)
 	if err != nil {
 		return errors.Join(err, cleanup())
 	}
 	return errors.Join(do(env), remove(), cleanup())
 }
 
-// provideLogins gives Docker the accounts for registries, for one command.
-func (c *Compose) provideLogins(ctx context.Context, name string) (env []string, cleanup func() error, err error) {
+// ProvideLogins gives a program the accounts for registries like Docker expects them: env
+// tells it where they are, until cleanup is called. name tells the programs apart.
+func (c *Compose) ProvideLogins(ctx context.Context, name string) (env []string, cleanup func() error, err error) {
 	none := func() error { return nil }
 	if c.Access == nil {
 		return nil, none, nil

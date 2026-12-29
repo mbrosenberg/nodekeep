@@ -8,7 +8,9 @@ import { HistoryPage } from './pages/history'
 import { PlanPage } from './pages/plan'
 import { RunPage } from './pages/run'
 import { AddSecretPage, SecretAccessPage, SecretListPage, SecretPage, SecretReadsPage, VaultPage } from './pages/secrets'
+import { AcceptedPage, PatchesPage, VulnerabilitiesPage } from './pages/security'
 import { SignInPage } from './pages/sign-in'
+import { VulnerabilityPage } from './pages/vulnerability'
 import { AppsPage, PlatformPage } from './pages/workloads'
 import { NotFound, Root } from './ui/root'
 
@@ -63,6 +65,15 @@ const routes = root.addChildren([
     component: SecretPage,
     validateSearch: (search: Record<string, unknown>) => ({ path: text(search.path) ?? '', name: text(search.name) ?? '' }),
   }),
+  createRoute({ getParentRoute: () => root, path: '/security', component: PatchesPage }),
+  createRoute({
+    getParentRoute: () => root,
+    path: '/security/cves',
+    component: VulnerabilitiesPage,
+    validateSearch: (search: Record<string, unknown>) => ({ target: text(search.target), text: text(search.text) }),
+  }),
+  createRoute({ getParentRoute: () => root, path: '/security/cves/$id', component: VulnerabilityPage }),
+  createRoute({ getParentRoute: () => root, path: '/security/accepted', component: AcceptedPage }),
   createRoute({ getParentRoute: () => root, path: '/history', component: HistoryPage }),
   createRoute({ getParentRoute: () => root, path: '/runs/$id', component: RunPage }),
   createRoute({

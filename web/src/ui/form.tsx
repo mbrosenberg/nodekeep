@@ -59,6 +59,15 @@ export function TextField({ title, value, onChange, hint, placeholder, secret, r
   )
 }
 
+export function DateField({ title, value, onChange, min, max }: { title: string; value: string; onChange: (value: string) => void; min: string; max: string }) {
+  return <Field title={title}>{(props) => <input {...props} type="date" required min={min} max={max} value={value} onChange={(event) => onChange(event.target.value)} />}</Field>
+}
+
+/** Finds something in what the page shows. */
+export function SearchField({ title, value, onChange }: { title: string; value: string; onChange: (value: string) => void }) {
+  return <input type="search" aria-label={title} placeholder={title} value={value} onChange={(event) => onChange(event.target.value)} className={box} />
+}
+
 export function SelectField({ title, value, onChange, options }: { title: string; value: string; onChange: (value: string) => void; options: [string, string][] }) {
   return (
     <Field title={title}>

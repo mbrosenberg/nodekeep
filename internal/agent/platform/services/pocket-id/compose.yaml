@@ -1,6 +1,6 @@
 services:
   pocket-id:
-    image: [[ image "ghcr.io/pocket-id/pocket-id:v3.5.0" ]]
+    image: [[ .Image ]]
     container_name: pocket-id
     restart: unless-stopped
     user: "[[ .UID ]]:[[ .UID ]]"

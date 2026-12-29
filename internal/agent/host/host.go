@@ -125,6 +125,9 @@ func (c *Collector) Collect(ctx context.Context) (Status, error) {
 	return status, nil
 }
 
+// Kernel returns the version of the kernel that runs, such as "6.12.57+deb13-arm64".
+func (c *Collector) Kernel() (string, error) { return c.line("proc/sys/kernel/osrelease") }
+
 // Name returns the host name, and the name of the operating system. They are empty if
 // they cannot be read.
 func (c *Collector) Name() (hostname, system string) {

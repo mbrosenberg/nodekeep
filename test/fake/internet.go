@@ -1,6 +1,7 @@
 package fake
 
 import (
+	"compress/gzip"
 	"crypto/sha256"
 	"fmt"
 	"net/http"
@@ -17,6 +18,8 @@ type Image struct {
 	Tags    []string
 	Ports   []string
 	Volumes []string
+	// Rebuilt images have another content than those on the node, for the same tags.
+	Rebuilt bool
 }
 
 // Internet answers for GitHub and the registries. It is an [http.RoundTripper], so that
@@ -40,10 +43,15 @@ func NewInternet() *Internet {
 		},
 		Releases: map[string]string{"example/budget": "v1.2.0"},
 		Images: map[string]Image{
-			"ghcr.io/example/photos":     {Tags: []string{"2.4.0", "2.4.1", "3.0.0"}, Ports: []string{"8080/tcp"}},
-			"ghcr.io/example/budget":     {Tags: []string{"1.2.0"}, Ports: []string{"8080/tcp"}},
-			"ghcr.io/example/links":      {Tags: []string{"1.0.0"}, Ports: []string{"9090/tcp"}, Volumes: []string{"/data"}},
-			"docker.io/library/postgres": {Tags: []string{"18.1", "18.2"}, Ports: []string{"5432/tcp"}},
+			"ghcr.io/example/photos":      {Tags: []string{"2.4.0", "2.4.1", "3.0.0"}, Ports: []string{"8080/tcp"}},
+			"ghcr.io/example/budget":      {Tags: []string{"1.2.0"}, Ports: []string{"8080/tcp"}},
+			"ghcr.io/example/links":       {Tags: []string{"1.0.0"}, Ports: []string{"9090/tcp"}, Volumes: []string{"/data"}},
+			"ghcr.io/example/recipes":     {Tags: []string{"1.9.2"}},
+			"docker.io/library/traefik":   {Tags: []string{"v3.8.3", "v3.8.4", "v4.0.0"}},
+			"docker.io/openbao/openbao":   {Tags: []string{"2.7.4"}, Rebuilt: true},
+			"docker.io/coredns/coredns":   {Tags: []string{"1.15.0"}},
+			"ghcr.io/pocket-id/pocket-id": {Tags: []string{"v3.5.0"}},
+			"docker.io/library/postgres":  {Tags: []string{"18.1", "18.2"}, Ports: []string{"5432/tcp"}},
 		},
 	}
 }
@@ -51,9 +59,16 @@ func NewInternet() *Internet {
 // RoundTrip implements [http.RoundTripper].
 func (n *Internet) RoundTrip(r *http.Request) (*http.Response, error) {
 	answer := httptest.NewRecorder()
-	if r.URL.Host == "api.github.com" {
+	switch r.URL.Host {
+	case "api.github.com":
 		n.github(answer, r)
-	} else {
+	case "www.cisa.gov":
+		_, _ = answer.WriteString(`{"vulnerabilities":[{"cveID":"CVE-2099-0101"}]}`)
+	case "epss.empiricalsecurity.com":
+		list := gzip.NewWriter(answer)
+		_, _ = list.Write([]byte("#model_version:v1\ncve,epss,percentile\nCVE-2099-0101,0.92,0.99\nCVE-2099-0201,0.06,0.5\nCVE-2099-0301,0.004,0.1\n"))
+		_ = list.Close()
+	default:
 		n.registry(answer, r)
 	}
 	response := answer.Result()
@@ -110,6 +125,21 @@ func (n *Internet) github(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// imageDigest returns the digest of an image, such as "traefik:v3.8.3". Its name can have one
+// already.
+func imageDigest(image string) string {
+	name, pinned, ok := strings.Cut(image, "@")
+	if ok {
+		return pinned
+	}
+	if host, rest, ok := strings.Cut(name, "/"); ok && strings.Contains(host, ".") {
+		name = rest
+	} else if !ok {
+		name = "library/" + name
+	}
+	return digest(strings.Replace(name, ":", "", 1))
+}
+
 func digest(text string) string { return fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(text))) }
 
 func (n *Internet) registry(w http.ResponseWriter, r *http.Request) {
@@ -143,6 +173,9 @@ func (n *Internet) registry(w http.ResponseWriter, r *http.Request) {
 		if !found {
 			http.NotFound(w, r)
 			return
+		}
+		if image.Rebuilt {
+			reference += " again"
 		}
 		w.Header().Set("Docker-Content-Digest", digest(name+reference))
 		respond(w, http.StatusOK, map[string]any{"config": map[string]string{"digest": digest("config of " + name)}})

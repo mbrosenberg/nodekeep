@@ -1,6 +1,6 @@
 services:
   openbao:
-    image: [[ image "openbao/openbao:2.7.4" ]]
+    image: [[ .Image ]]
     container_name: openbao
     restart: unless-stopped
     user: "[[ .UID ]]:[[ .UID ]]"

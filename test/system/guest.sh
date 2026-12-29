@@ -56,7 +56,24 @@ prepare() {
     update-ca-certificates >/dev/null 2>&1
   fi
   apt-get update -qq
-  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl dnsutils iproute2 >/dev/null
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl dnsutils iproute2 openssl >/dev/null
+  age_openssl
+}
+
+# Gives openssl an old version, so that there is always something to patch.
+age_openssl() {
+  local work
+  work=$(mktemp -d)
+  (
+    cd "$work"
+    apt-get download -qq openssl
+    dpkg-deb --raw-extract openssl_*.deb old
+    sed -i 's/^Version: .*/Version: 3.5.0-1/' old/DEBIAN/control
+    dpkg-deb --build old openssl.deb
+    dpkg --install --force-downgrade openssl.deb
+  ) >/dev/null 2>&1
+  rm -rf -- "$work"
+  dpkg-query --show openssl | grep -q '3\.5\.0-1$'
 }
 
 install_nodekeep() {
@@ -64,6 +81,14 @@ install_nodekeep() {
   # No test may ask Let's Encrypt for a certificate.
   expect "The installer succeeds" "${installer[@]}" --domain "$domain" --certificate own --name "Alex Example"
   if ((failures == 0)); then expect "The installer can run again" "${installer[@]}"; fi
+}
+
+# What must be true after the test in the browser, which has patched openssl and gone back.
+patched() {
+  # shellcheck disable=SC2016 # dpkg-query replaces it.
+  expect "openssl has its old version again" prints 3.5.0-1 dpkg-query --show --showformat '${Version}' openssl
+  expect "The scanner stays out of the way" test ! -e /root/.cache/trivy
+  echo "Data: $(du --summarize --human-readable /var/lib/nodekeep/scanner | cut -f 1) for the scanner"
 }
 
 # Prints the link with which the first administrator adds a passkey.
@@ -108,7 +133,7 @@ diagnose() {
   exit 1
 }
 case ${1:-} in
-  prepare | link | check | diagnose) "$1" ;;
+  prepare | link | check | patched | diagnose) "$1" ;;
   install) install_nodekeep ;;
   *) exit 2 ;;
 esac

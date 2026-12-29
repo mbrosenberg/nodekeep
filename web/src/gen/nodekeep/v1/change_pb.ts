@@ -14,6 +14,8 @@ import type { ChangeFile, RemoveContainer, RemoveImages, RemoveVolume } from "./
 import { file_nodekeep_v1_docker } from "./docker_pb";
 import type { RemoveSecret, RestoreSecret, SetSecretAccess, SetSecrets, ShowRecoveryKey, ShowSecret } from "./secret_pb";
 import { file_nodekeep_v1_secret } from "./secret_pb";
+import type { AcceptedVulnerability, AcceptVulnerability, ApplyPatches, ClosedVulnerability, RestorePackages, RestoreRelease, Scan } from "./security_pb";
+import { file_nodekeep_v1_security } from "./security_pb";
 import type { SetUp } from "./settings_pb";
 import { file_nodekeep_v1_settings } from "./settings_pb";
 import type { Message } from "@bufbuild/protobuf";
@@ -22,7 +24,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/change.proto.
  */
 export const file_nodekeep_v1_change: GenFile = /*@__PURE__*/
-  fileDesc("Chhub2Rla2VlcC92MS9jaGFuZ2UucHJvdG8SC25vZGVrZWVwLnYxItQICgZDaGFuZ2USKAoIdW5kb19ydW4YASABKAsyFC5ub2Rla2VlcC52MS5VbmRvUnVuSAASLgoHcmVzdGFydBgCIAEoCzIbLm5vZGVrZWVwLnYxLldvcmtsb2FkVGFyZ2V0SAASKwoEc3RvcBgDIAEoCzIbLm5vZGVrZWVwLnYxLldvcmtsb2FkVGFyZ2V0SAASLAoFc3RhcnQYBCABKAsyGy5ub2Rla2VlcC52MS5Xb3JrbG9hZFRhcmdldEgAEiQKBnNldF91cBgFIAEoCzISLm5vZGVrZWVwLnYxLlNldFVwSAASJgoHYWRkX2FwcBgGIAEoCzITLm5vZGVrZWVwLnYxLkFkZEFwcEgAEigKCGVkaXRfYXBwGAcgASgLMhQubm9kZWtlZXAudjEuRWRpdEFwcEgAEjIKDWNvbmZpZ3VyZV9hcHAYCCABKAsyGS5ub2Rla2VlcC52MS5Db25maWd1cmVBcHBIABI9ChNyZXN0b3JlX2FwcF92ZXJzaW9uGAkgASgLMh4ubm9kZWtlZXAudjEuUmVzdG9yZUFwcFZlcnNpb25IABIsCgpyZW1vdmVfYXBwGAogASgLMhYubm9kZWtlZXAudjEuUmVtb3ZlQXBwSAASLgoLc2V0X3NlY3JldHMYDCABKAsyFy5ub2Rla2VlcC52MS5TZXRTZWNyZXRzSAASMgoNcmVtb3ZlX3NlY3JldBgNIAEoCzIZLm5vZGVrZWVwLnYxLlJlbW92ZVNlY3JldEgAEjQKDnJlc3RvcmVfc2VjcmV0GA4gASgLMhoubm9kZWtlZXAudjEuUmVzdG9yZVNlY3JldEgAEi4KC3Nob3dfc2VjcmV0GA8gASgLMhcubm9kZWtlZXAudjEuU2hvd1NlY3JldEgAEjkKEXNldF9zZWNyZXRfYWNjZXNzGBAgASgLMhwubm9kZWtlZXAudjEuU2V0U2VjcmV0QWNjZXNzSAASOQoRc2hvd19yZWNvdmVyeV9rZXkYESABKAsyHC5ub2Rla2VlcC52MS5TaG93UmVjb3ZlcnlLZXlIABIyCg1vcGVuX3Rlcm1pbmFsGBIgASgLMhkubm9kZWtlZXAudjEuT3BlblRlcm1pbmFsSAASMgoNcmVtb3ZlX2ltYWdlcxgTIAEoCzIZLm5vZGVrZWVwLnYxLlJlbW92ZUltYWdlc0gAEjIKDXJlbW92ZV92b2x1bWUYFCABKAsyGS5ub2Rla2VlcC52MS5SZW1vdmVWb2x1bWVIABI4ChByZW1vdmVfY29udGFpbmVyGBUgASgLMhwubm9kZWtlZXAudjEuUmVtb3ZlQ29udGFpbmVySAASLAoJc2hvd19maWxlGBYgASgLMhcubm9kZWtlZXAudjEuVm9sdW1lUGF0aEgAEi4KC2NoYW5nZV9maWxlGBcgASgLMhcubm9kZWtlZXAudjEuQ2hhbmdlRmlsZUgAQggKBmNoYW5nZSIZCgdVbmRvUnVuEg4KBnJ1bl9pZBgBIAEoCSI1Cg5Xb3JrbG9hZFRhcmdldBIQCgh3b3JrbG9hZBgBIAEoCRIRCgljb250YWluZXIYAiABKAkiOAoRUGxhbkNoYW5nZVJlcXVlc3QSIwoGY2hhbmdlGAEgASgLMhMubm9kZWtlZXAudjEuQ2hhbmdlIjUKElBsYW5DaGFuZ2VSZXNwb25zZRIfCgRwbGFuGAEgASgLMhEubm9kZWtlZXAudjEuUGxhbiIhCg5HZXRQbGFuUmVxdWVzdBIPCgdwbGFuX2lkGAEgASgJIjIKD0dldFBsYW5SZXNwb25zZRIfCgRwbGFuGAEgASgLMhEubm9kZWtlZXAudjEuUGxhbiL8AQoEUGxhbhIKCgJpZBgBIAEoCRINCgV0aXRsZRgCIAEoCRINCgVzdGVwcxgDIAMoCRIsCgtkaWZmZXJlbmNlcxgEIAMoCzIXLm5vZGVrZWVwLnYxLkRpZmZlcmVuY2USEAoId2FybmluZ3MYBSADKAkSEAoIZG93bnRpbWUYBiABKAkSEgoKb25fZmFpbHVyZRgHIAEoCRIVCg1uZWVkc19wYXNza2V5GAggASgIEg0KBW5vbmNlGAkgASgJEi8KC2V4cGlyZV90aW1lGAogASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBINCgVsaW5lcxgLIAMoCSI6CgpEaWZmZXJlbmNlEg0KBWxhYmVsGAEgASgJEg4KBmJlZm9yZRgCIAEoCRINCgVhZnRlchgDIAEoCSI6ChBBcHBseVBsYW5SZXF1ZXN0Eg8KB3BsYW5faWQYASABKAkSFQoIaWRfdG9rZW4YAiABKAlCA4ABASIyChFBcHBseVBsYW5SZXNwb25zZRIdCgNydW4YASABKAsyEC5ub2Rla2VlcC52MS5SdW4iIgoQQ2FuY2VsUnVuUmVxdWVzdBIOCgZydW5faWQYASABKAkiEwoRQ2FuY2VsUnVuUmVzcG9uc2UiqQIKA1J1bhIKCgJpZBgBIAEoCRINCgV0aXRsZRgCIAEoCRINCgVhY3RvchgDIAEoCRImCgZzdGF0dXMYBCABKA4yFi5ub2Rla2VlcC52MS5SdW5TdGF0dXMSLgoKc3RhcnRfdGltZRgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLAoIZW5kX3RpbWUYBiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg8KB3N1bW1hcnkYByABKAkSIwoFc3RlcHMYCCADKAsyFC5ub2Rla2VlcC52MS5SdW5TdGVwEhAKCGNhbl91bmRvGAkgASgIEhgKEHVuZG9uZV9ieV9ydW5faWQYCiABKAkSEAoIdGVybWluYWwYCyABKAgiQQoHUnVuU3RlcBINCgV0aXRsZRgBIAEoCRInCgZzdGF0dXMYAiABKA4yFy5ub2Rla2VlcC52MS5TdGVwU3RhdHVzIiIKEFN0cmVhbVJ1blJlcXVlc3QSDgoGcnVuX2lkGAEgASgJIloKEVN0cmVhbVJ1blJlc3BvbnNlEh0KA3J1bhgBIAEoCzIQLm5vZGVrZWVwLnYxLlJ1bhImCgVsaW5lcxgCIAMoCzIXLm5vZGVrZWVwLnYxLlJ1bkxvZ0xpbmUiagoKUnVuTG9nTGluZRIoCgR0aW1lGAEgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIkCgVsZXZlbBgCIAEoDjIVLm5vZGVrZWVwLnYxLkxvZ0xldmVsEgwKBHRleHQYAyABKAkiJQoTR2V0UnVuUmVzdWx0UmVxdWVzdBIOCgZydW5faWQYASABKAkibgoUR2V0UnVuUmVzdWx0UmVzcG9uc2USDQoFbGFiZWwYASABKAkSEgoFdmFsdWUYAiABKAlCA4ABARIMCgRoaW50GAMgASgJEiUKBGZpbGUYBCABKAsyFy5ub2Rla2VlcC52MS5Wb2x1bWVQYXRoIioKClZvbHVtZVBhdGgSDgoGdm9sdW1lGAEgASgJEgwKBHBhdGgYAiABKAkiFAoSV2F0Y2hFdmVudHNSZXF1ZXN0IjkKE1dhdGNoRXZlbnRzUmVzcG9uc2USIgoGdG9waWNzGAEgAygOMhIubm9kZWtlZXAudjEuVG9waWMqiQEKCVJ1blN0YXR1cxIaChZSVU5fU1RBVFVTX1VOU1BFQ0lGSUVEEAASFgoSUlVOX1NUQVRVU19SVU5OSU5HEAESGAoUUlVOX1NUQVRVU19TVUNDRUVERUQQAhIVChFSVU5fU1RBVFVTX0ZBSUxFRBADEhcKE1JVTl9TVEFUVVNfQ0FOQ0VMRUQQBCqhAQoKU3RlcFN0YXR1cxIbChdTVEVQX1NUQVRVU19VTlNQRUNJRklFRBAAEhcKE1NURVBfU1RBVFVTX1BFTkRJTkcQARIXChNTVEVQX1NUQVRVU19SVU5OSU5HEAISFAoQU1RFUF9TVEFUVVNfRE9ORRADEhYKElNURVBfU1RBVFVTX0ZBSUxFRBAEEhYKElNURVBfU1RBVFVTX1VORE9ORRAFKmUKCExvZ0xldmVsEhkKFUxPR19MRVZFTF9VTlNQRUNJRklFRBAAEhIKDkxPR19MRVZFTF9JTkZPEAESFQoRTE9HX0xFVkVMX1dBUk5JTkcQAhITCg9MT0dfTEVWRUxfRVJST1IQAypoCgVUb3BpYxIVChFUT1BJQ19VTlNQRUNJRklFRBAAEg4KClRPUElDX1JVTlMQARITCg9UT1BJQ19XT1JLTE9BRFMQAhIRCg1UT1BJQ19TRUNSRVRTEAMSEAoMVE9QSUNfRE9DS0VSEARCRVpDZ2l0aHViLmNvbS9tYnJvc2VuYmVyZy9ub2Rla2VlcC9pbnRlcm5hbC9nZW4vbm9kZWtlZXAvdjE7bm9kZWtlZXB2MWIGcHJvdG8z", [file_google_protobuf_timestamp, file_nodekeep_v1_app, file_nodekeep_v1_container, file_nodekeep_v1_docker, file_nodekeep_v1_secret, file_nodekeep_v1_settings]);
+  fileDesc("Chhub2Rla2VlcC92MS9jaGFuZ2UucHJvdG8SC25vZGVrZWVwLnYxIsYLCgZDaGFuZ2USKAoIdW5kb19ydW4YASABKAsyFC5ub2Rla2VlcC52MS5VbmRvUnVuSAASLgoHcmVzdGFydBgCIAEoCzIbLm5vZGVrZWVwLnYxLldvcmtsb2FkVGFyZ2V0SAASKwoEc3RvcBgDIAEoCzIbLm5vZGVrZWVwLnYxLldvcmtsb2FkVGFyZ2V0SAASLAoFc3RhcnQYBCABKAsyGy5ub2Rla2VlcC52MS5Xb3JrbG9hZFRhcmdldEgAEiQKBnNldF91cBgFIAEoCzISLm5vZGVrZWVwLnYxLlNldFVwSAASJgoHYWRkX2FwcBgGIAEoCzITLm5vZGVrZWVwLnYxLkFkZEFwcEgAEigKCGVkaXRfYXBwGAcgASgLMhQubm9kZWtlZXAudjEuRWRpdEFwcEgAEjIKDWNvbmZpZ3VyZV9hcHAYCCABKAsyGS5ub2Rla2VlcC52MS5Db25maWd1cmVBcHBIABI9ChNyZXN0b3JlX2FwcF92ZXJzaW9uGAkgASgLMh4ubm9kZWtlZXAudjEuUmVzdG9yZUFwcFZlcnNpb25IABIsCgpyZW1vdmVfYXBwGAogASgLMhYubm9kZWtlZXAudjEuUmVtb3ZlQXBwSAASLgoLc2V0X3NlY3JldHMYDCABKAsyFy5ub2Rla2VlcC52MS5TZXRTZWNyZXRzSAASMgoNcmVtb3ZlX3NlY3JldBgNIAEoCzIZLm5vZGVrZWVwLnYxLlJlbW92ZVNlY3JldEgAEjQKDnJlc3RvcmVfc2VjcmV0GA4gASgLMhoubm9kZWtlZXAudjEuUmVzdG9yZVNlY3JldEgAEi4KC3Nob3dfc2VjcmV0GA8gASgLMhcubm9kZWtlZXAudjEuU2hvd1NlY3JldEgAEjkKEXNldF9zZWNyZXRfYWNjZXNzGBAgASgLMhwubm9kZWtlZXAudjEuU2V0U2VjcmV0QWNjZXNzSAASOQoRc2hvd19yZWNvdmVyeV9rZXkYESABKAsyHC5ub2Rla2VlcC52MS5TaG93UmVjb3ZlcnlLZXlIABIyCg1vcGVuX3Rlcm1pbmFsGBIgASgLMhkubm9kZWtlZXAudjEuT3BlblRlcm1pbmFsSAASMgoNcmVtb3ZlX2ltYWdlcxgTIAEoCzIZLm5vZGVrZWVwLnYxLlJlbW92ZUltYWdlc0gAEjIKDXJlbW92ZV92b2x1bWUYFCABKAsyGS5ub2Rla2VlcC52MS5SZW1vdmVWb2x1bWVIABI4ChByZW1vdmVfY29udGFpbmVyGBUgASgLMhwubm9kZWtlZXAudjEuUmVtb3ZlQ29udGFpbmVySAASLAoJc2hvd19maWxlGBYgASgLMhcubm9kZWtlZXAudjEuVm9sdW1lUGF0aEgAEi4KC2NoYW5nZV9maWxlGBcgASgLMhcubm9kZWtlZXAudjEuQ2hhbmdlRmlsZUgAEiEKBHNjYW4YGCABKAsyES5ub2Rla2VlcC52MS5TY2FuSAASMgoNYXBwbHlfcGF0Y2hlcxgZIAEoCzIZLm5vZGVrZWVwLnYxLkFwcGx5UGF0Y2hlc0gAEjgKEHJlc3RvcmVfcGFja2FnZXMYGiABKAsyHC5ub2Rla2VlcC52MS5SZXN0b3JlUGFja2FnZXNIABI2Cg9yZXN0b3JlX3JlbGVhc2UYGyABKAsyGy5ub2Rla2VlcC52MS5SZXN0b3JlUmVsZWFzZUgAEkAKFGFjY2VwdF92dWxuZXJhYmlsaXR5GBwgASgLMiAubm9kZWtlZXAudjEuQWNjZXB0VnVsbmVyYWJpbGl0eUgAEjwKDmVuZF9hY2NlcHRhbmNlGB0gASgLMiIubm9kZWtlZXAudjEuQWNjZXB0ZWRWdWxuZXJhYmlsaXR5SAASJwoHc2V2ZXJhbBgeIAEoCzIULm5vZGVrZWVwLnYxLlNldmVyYWxIAEIICgZjaGFuZ2UiLwoHU2V2ZXJhbBIkCgdjaGFuZ2VzGAEgAygLMhMubm9kZWtlZXAudjEuQ2hhbmdlIhkKB1VuZG9SdW4SDgoGcnVuX2lkGAEgASgJIjUKDldvcmtsb2FkVGFyZ2V0EhAKCHdvcmtsb2FkGAEgASgJEhEKCWNvbnRhaW5lchgCIAEoCSI4ChFQbGFuQ2hhbmdlUmVxdWVzdBIjCgZjaGFuZ2UYASABKAsyEy5ub2Rla2VlcC52MS5DaGFuZ2UiNQoSUGxhbkNoYW5nZVJlc3BvbnNlEh8KBHBsYW4YASABKAsyES5ub2Rla2VlcC52MS5QbGFuIiEKDkdldFBsYW5SZXF1ZXN0Eg8KB3BsYW5faWQYASABKAkiMgoPR2V0UGxhblJlc3BvbnNlEh8KBHBsYW4YASABKAsyES5ub2Rla2VlcC52MS5QbGFuIq4CCgRQbGFuEgoKAmlkGAEgASgJEg0KBXRpdGxlGAIgASgJEg0KBXN0ZXBzGAMgAygJEiwKC2RpZmZlcmVuY2VzGAQgAygLMhcubm9kZWtlZXAudjEuRGlmZmVyZW5jZRIQCgh3YXJuaW5ncxgFIAMoCRIQCghkb3dudGltZRgGIAEoCRISCgpvbl9mYWlsdXJlGAcgASgJEhUKDW5lZWRzX3Bhc3NrZXkYCCABKAgSDQoFbm9uY2UYCSABKAkSLwoLZXhwaXJlX3RpbWUYCiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg0KBWxpbmVzGAsgAygJEjAKBmNsb3NlcxgMIAMoCzIgLm5vZGVrZWVwLnYxLkNsb3NlZFZ1bG5lcmFiaWxpdHkiOgoKRGlmZmVyZW5jZRINCgVsYWJlbBgBIAEoCRIOCgZiZWZvcmUYAiABKAkSDQoFYWZ0ZXIYAyABKAkiOgoQQXBwbHlQbGFuUmVxdWVzdBIPCgdwbGFuX2lkGAEgASgJEhUKCGlkX3Rva2VuGAIgASgJQgOAAQEiMgoRQXBwbHlQbGFuUmVzcG9uc2USHQoDcnVuGAEgASgLMhAubm9kZWtlZXAudjEuUnVuIiIKEENhbmNlbFJ1blJlcXVlc3QSDgoGcnVuX2lkGAEgASgJIhMKEUNhbmNlbFJ1blJlc3BvbnNlIqkCCgNSdW4SCgoCaWQYASABKAkSDQoFdGl0bGUYAiABKAkSDQoFYWN0b3IYAyABKAkSJgoGc3RhdHVzGAQgASgOMhYubm9kZWtlZXAudjEuUnVuU3RhdHVzEi4KCnN0YXJ0X3RpbWUYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEiwKCGVuZF90aW1lGAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIPCgdzdW1tYXJ5GAcgASgJEiMKBXN0ZXBzGAggAygLMhQubm9kZWtlZXAudjEuUnVuU3RlcBIQCghjYW5fdW5kbxgJIAEoCBIYChB1bmRvbmVfYnlfcnVuX2lkGAogASgJEhAKCHRlcm1pbmFsGAsgASgIIkEKB1J1blN0ZXASDQoFdGl0bGUYASABKAkSJwoGc3RhdHVzGAIgASgOMhcubm9kZWtlZXAudjEuU3RlcFN0YXR1cyIiChBTdHJlYW1SdW5SZXF1ZXN0Eg4KBnJ1bl9pZBgBIAEoCSJaChFTdHJlYW1SdW5SZXNwb25zZRIdCgNydW4YASABKAsyEC5ub2Rla2VlcC52MS5SdW4SJgoFbGluZXMYAiADKAsyFy5ub2Rla2VlcC52MS5SdW5Mb2dMaW5lImoKClJ1bkxvZ0xpbmUSKAoEdGltZRgBIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASJAoFbGV2ZWwYAiABKA4yFS5ub2Rla2VlcC52MS5Mb2dMZXZlbBIMCgR0ZXh0GAMgASgJIiUKE0dldFJ1blJlc3VsdFJlcXVlc3QSDgoGcnVuX2lkGAEgASgJIm4KFEdldFJ1blJlc3VsdFJlc3BvbnNlEg0KBWxhYmVsGAEgASgJEhIKBXZhbHVlGAIgASgJQgOAAQESDAoEaGludBgDIAEoCRIlCgRmaWxlGAQgASgLMhcubm9kZWtlZXAudjEuVm9sdW1lUGF0aCIqCgpWb2x1bWVQYXRoEg4KBnZvbHVtZRgBIAEoCRIMCgRwYXRoGAIgASgJIhQKEldhdGNoRXZlbnRzUmVxdWVzdCI5ChNXYXRjaEV2ZW50c1Jlc3BvbnNlEiIKBnRvcGljcxgBIAMoDjISLm5vZGVrZWVwLnYxLlRvcGljKokBCglSdW5TdGF0dXMSGgoWUlVOX1NUQVRVU19VTlNQRUNJRklFRBAAEhYKElJVTl9TVEFUVVNfUlVOTklORxABEhgKFFJVTl9TVEFUVVNfU1VDQ0VFREVEEAISFQoRUlVOX1NUQVRVU19GQUlMRUQQAxIXChNSVU5fU1RBVFVTX0NBTkNFTEVEEAQqoQEKClN0ZXBTdGF0dXMSGwoXU1RFUF9TVEFUVVNfVU5TUEVDSUZJRUQQABIXChNTVEVQX1NUQVRVU19QRU5ESU5HEAESFwoTU1RFUF9TVEFUVVNfUlVOTklORxACEhQKEFNURVBfU1RBVFVTX0RPTkUQAxIWChJTVEVQX1NUQVRVU19GQUlMRUQQBBIWChJTVEVQX1NUQVRVU19VTkRPTkUQBSplCghMb2dMZXZlbBIZChVMT0dfTEVWRUxfVU5TUEVDSUZJRUQQABISCg5MT0dfTEVWRUxfSU5GTxABEhUKEUxPR19MRVZFTF9XQVJOSU5HEAISEwoPTE9HX0xFVkVMX0VSUk9SEAMqfAoFVG9waWMSFQoRVE9QSUNfVU5TUEVDSUZJRUQQABIOCgpUT1BJQ19SVU5TEAESEwoPVE9QSUNfV09SS0xPQURTEAISEQoNVE9QSUNfU0VDUkVUUxADEhAKDFRPUElDX0RPQ0tFUhAEEhIKDlRPUElDX1NFQ1VSSVRZEAVCRVpDZ2l0aHViLmNvbS9tYnJvc2VuYmVyZy9ub2Rla2VlcC9pbnRlcm5hbC9nZW4vbm9kZWtlZXAvdjE7bm9kZWtlZXB2MWIGcHJvdG8z", [file_google_protobuf_timestamp, file_nodekeep_v1_app, file_nodekeep_v1_container, file_nodekeep_v1_docker, file_nodekeep_v1_secret, file_nodekeep_v1_security, file_nodekeep_v1_settings]);
 
 /**
  * Change is one thing that a user wants to change. A field with debug_redact holds a
@@ -166,6 +168,48 @@ export type Change = Message<"nodekeep.v1.Change"> & {
      */
     value: ChangeFile;
     case: "changeFile";
+  } | {
+    /**
+     * @generated from field: nodekeep.v1.Scan scan = 24;
+     */
+    value: Scan;
+    case: "scan";
+  } | {
+    /**
+     * @generated from field: nodekeep.v1.ApplyPatches apply_patches = 25;
+     */
+    value: ApplyPatches;
+    case: "applyPatches";
+  } | {
+    /**
+     * @generated from field: nodekeep.v1.RestorePackages restore_packages = 26;
+     */
+    value: RestorePackages;
+    case: "restorePackages";
+  } | {
+    /**
+     * @generated from field: nodekeep.v1.RestoreRelease restore_release = 27;
+     */
+    value: RestoreRelease;
+    case: "restoreRelease";
+  } | {
+    /**
+     * @generated from field: nodekeep.v1.AcceptVulnerability accept_vulnerability = 28;
+     */
+    value: AcceptVulnerability;
+    case: "acceptVulnerability";
+  } | {
+    /**
+     * @generated from field: nodekeep.v1.AcceptedVulnerability end_acceptance = 29;
+     */
+    value: AcceptedVulnerability;
+    case: "endAcceptance";
+  } | {
+    /**
+     * @generated from field: nodekeep.v1.Several several = 30;
+     */
+    value: Several;
+    case: "several";
   } | { case: undefined; value?: undefined };
 };
 
@@ -175,6 +219,25 @@ export type Change = Message<"nodekeep.v1.Change"> & {
  */
 export const ChangeSchema: GenMessage<Change> = /*@__PURE__*/
   messageDesc(file_nodekeep_v1_change, 0);
+
+/**
+ * Several changes happen one after the other. Only an undo needs that.
+ *
+ * @generated from message nodekeep.v1.Several
+ */
+export type Several = Message<"nodekeep.v1.Several"> & {
+  /**
+   * @generated from field: repeated nodekeep.v1.Change changes = 1;
+   */
+  changes: Change[];
+};
+
+/**
+ * Describes the message nodekeep.v1.Several.
+ * Use `create(SeveralSchema)` to create a new message.
+ */
+export const SeveralSchema: GenMessage<Several> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_change, 1);
 
 /**
  * UndoRun takes back what a run has done.
@@ -193,7 +256,7 @@ export type UndoRun = Message<"nodekeep.v1.UndoRun"> & {
  * Use `create(UndoRunSchema)` to create a new message.
  */
 export const UndoRunSchema: GenMessage<UndoRun> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_change, 1);
+  messageDesc(file_nodekeep_v1_change, 2);
 
 /**
  * WorkloadTarget names an app, a service of the platform, or one container.
@@ -221,7 +284,7 @@ export type WorkloadTarget = Message<"nodekeep.v1.WorkloadTarget"> & {
  * Use `create(WorkloadTargetSchema)` to create a new message.
  */
 export const WorkloadTargetSchema: GenMessage<WorkloadTarget> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_change, 2);
+  messageDesc(file_nodekeep_v1_change, 3);
 
 /**
  * @generated from message nodekeep.v1.PlanChangeRequest
@@ -238,7 +301,7 @@ export type PlanChangeRequest = Message<"nodekeep.v1.PlanChangeRequest"> & {
  * Use `create(PlanChangeRequestSchema)` to create a new message.
  */
 export const PlanChangeRequestSchema: GenMessage<PlanChangeRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_change, 3);
+  messageDesc(file_nodekeep_v1_change, 4);
 
 /**
  * @generated from message nodekeep.v1.PlanChangeResponse
@@ -255,7 +318,7 @@ export type PlanChangeResponse = Message<"nodekeep.v1.PlanChangeResponse"> & {
  * Use `create(PlanChangeResponseSchema)` to create a new message.
  */
 export const PlanChangeResponseSchema: GenMessage<PlanChangeResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_change, 4);
+  messageDesc(file_nodekeep_v1_change, 5);
 
 /**
  * @generated from message nodekeep.v1.GetPlanRequest
@@ -272,7 +335,7 @@ export type GetPlanRequest = Message<"nodekeep.v1.GetPlanRequest"> & {
  * Use `create(GetPlanRequestSchema)` to create a new message.
  */
 export const GetPlanRequestSchema: GenMessage<GetPlanRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_change, 5);
+  messageDesc(file_nodekeep_v1_change, 6);
 
 /**
  * @generated from message nodekeep.v1.GetPlanResponse
@@ -289,7 +352,7 @@ export type GetPlanResponse = Message<"nodekeep.v1.GetPlanResponse"> & {
  * Use `create(GetPlanResponseSchema)` to create a new message.
  */
 export const GetPlanResponseSchema: GenMessage<GetPlanResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_change, 6);
+  messageDesc(file_nodekeep_v1_change, 7);
 
 /**
  * Plan is what a change will do. The agent keeps it until it is applied or expires.
@@ -370,6 +433,13 @@ export type Plan = Message<"nodekeep.v1.Plan"> & {
    * @generated from field: repeated string lines = 11;
    */
   lines: string[];
+
+  /**
+   * The vulnerabilities that are gone afterwards.
+   *
+   * @generated from field: repeated nodekeep.v1.ClosedVulnerability closes = 12;
+   */
+  closes: ClosedVulnerability[];
 };
 
 /**
@@ -377,7 +447,7 @@ export type Plan = Message<"nodekeep.v1.Plan"> & {
  * Use `create(PlanSchema)` to create a new message.
  */
 export const PlanSchema: GenMessage<Plan> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_change, 7);
+  messageDesc(file_nodekeep_v1_change, 8);
 
 /**
  * Difference compares one thing before and after a change.
@@ -406,7 +476,7 @@ export type Difference = Message<"nodekeep.v1.Difference"> & {
  * Use `create(DifferenceSchema)` to create a new message.
  */
 export const DifferenceSchema: GenMessage<Difference> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_change, 8);
+  messageDesc(file_nodekeep_v1_change, 9);
 
 /**
  * @generated from message nodekeep.v1.ApplyPlanRequest
@@ -430,7 +500,7 @@ export type ApplyPlanRequest = Message<"nodekeep.v1.ApplyPlanRequest"> & {
  * Use `create(ApplyPlanRequestSchema)` to create a new message.
  */
 export const ApplyPlanRequestSchema: GenMessage<ApplyPlanRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_change, 9);
+  messageDesc(file_nodekeep_v1_change, 10);
 
 /**
  * @generated from message nodekeep.v1.ApplyPlanResponse
@@ -447,7 +517,7 @@ export type ApplyPlanResponse = Message<"nodekeep.v1.ApplyPlanResponse"> & {
  * Use `create(ApplyPlanResponseSchema)` to create a new message.
  */
 export const ApplyPlanResponseSchema: GenMessage<ApplyPlanResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_change, 10);
+  messageDesc(file_nodekeep_v1_change, 11);
 
 /**
  * @generated from message nodekeep.v1.CancelRunRequest
@@ -464,7 +534,7 @@ export type CancelRunRequest = Message<"nodekeep.v1.CancelRunRequest"> & {
  * Use `create(CancelRunRequestSchema)` to create a new message.
  */
 export const CancelRunRequestSchema: GenMessage<CancelRunRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_change, 11);
+  messageDesc(file_nodekeep_v1_change, 12);
 
 /**
  * @generated from message nodekeep.v1.CancelRunResponse
@@ -477,7 +547,7 @@ export type CancelRunResponse = Message<"nodekeep.v1.CancelRunResponse"> & {
  * Use `create(CancelRunResponseSchema)` to create a new message.
  */
 export const CancelRunResponseSchema: GenMessage<CancelRunResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_change, 12);
+  messageDesc(file_nodekeep_v1_change, 13);
 
 /**
  * Run is a change that is being made, or that was made.
@@ -558,7 +628,7 @@ export type Run = Message<"nodekeep.v1.Run"> & {
  * Use `create(RunSchema)` to create a new message.
  */
 export const RunSchema: GenMessage<Run> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_change, 13);
+  messageDesc(file_nodekeep_v1_change, 14);
 
 /**
  * @generated from message nodekeep.v1.RunStep
@@ -580,7 +650,7 @@ export type RunStep = Message<"nodekeep.v1.RunStep"> & {
  * Use `create(RunStepSchema)` to create a new message.
  */
 export const RunStepSchema: GenMessage<RunStep> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_change, 14);
+  messageDesc(file_nodekeep_v1_change, 15);
 
 /**
  * @generated from message nodekeep.v1.StreamRunRequest
@@ -597,7 +667,7 @@ export type StreamRunRequest = Message<"nodekeep.v1.StreamRunRequest"> & {
  * Use `create(StreamRunRequestSchema)` to create a new message.
  */
 export const StreamRunRequestSchema: GenMessage<StreamRunRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_change, 15);
+  messageDesc(file_nodekeep_v1_change, 16);
 
 /**
  * @generated from message nodekeep.v1.StreamRunResponse
@@ -623,7 +693,7 @@ export type StreamRunResponse = Message<"nodekeep.v1.StreamRunResponse"> & {
  * Use `create(StreamRunResponseSchema)` to create a new message.
  */
 export const StreamRunResponseSchema: GenMessage<StreamRunResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_change, 16);
+  messageDesc(file_nodekeep_v1_change, 17);
 
 /**
  * @generated from message nodekeep.v1.RunLogLine
@@ -650,7 +720,7 @@ export type RunLogLine = Message<"nodekeep.v1.RunLogLine"> & {
  * Use `create(RunLogLineSchema)` to create a new message.
  */
 export const RunLogLineSchema: GenMessage<RunLogLine> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_change, 17);
+  messageDesc(file_nodekeep_v1_change, 18);
 
 /**
  * @generated from message nodekeep.v1.GetRunResultRequest
@@ -667,7 +737,7 @@ export type GetRunResultRequest = Message<"nodekeep.v1.GetRunResultRequest"> & {
  * Use `create(GetRunResultRequestSchema)` to create a new message.
  */
 export const GetRunResultRequestSchema: GenMessage<GetRunResultRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_change, 18);
+  messageDesc(file_nodekeep_v1_change, 19);
 
 /**
  * GetRunResultResponse is something that a run has made for the user who started it, and
@@ -708,7 +778,7 @@ export type GetRunResultResponse = Message<"nodekeep.v1.GetRunResultResponse"> &
  * Use `create(GetRunResultResponseSchema)` to create a new message.
  */
 export const GetRunResultResponseSchema: GenMessage<GetRunResultResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_change, 19);
+  messageDesc(file_nodekeep_v1_change, 20);
 
 /**
  * VolumePath is a file in a volume.
@@ -732,7 +802,7 @@ export type VolumePath = Message<"nodekeep.v1.VolumePath"> & {
  * Use `create(VolumePathSchema)` to create a new message.
  */
 export const VolumePathSchema: GenMessage<VolumePath> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_change, 20);
+  messageDesc(file_nodekeep_v1_change, 21);
 
 /**
  * @generated from message nodekeep.v1.WatchEventsRequest
@@ -745,7 +815,7 @@ export type WatchEventsRequest = Message<"nodekeep.v1.WatchEventsRequest"> & {
  * Use `create(WatchEventsRequestSchema)` to create a new message.
  */
 export const WatchEventsRequestSchema: GenMessage<WatchEventsRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_change, 21);
+  messageDesc(file_nodekeep_v1_change, 22);
 
 /**
  * @generated from message nodekeep.v1.WatchEventsResponse
@@ -764,7 +834,7 @@ export type WatchEventsResponse = Message<"nodekeep.v1.WatchEventsResponse"> & {
  * Use `create(WatchEventsResponseSchema)` to create a new message.
  */
 export const WatchEventsResponseSchema: GenMessage<WatchEventsResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_change, 22);
+  messageDesc(file_nodekeep_v1_change, 23);
 
 /**
  * @generated from enum nodekeep.v1.RunStatus
@@ -908,6 +978,11 @@ export enum Topic {
    * @generated from enum value: TOPIC_DOCKER = 4;
    */
   DOCKER = 4,
+
+  /**
+   * @generated from enum value: TOPIC_SECURITY = 5;
+   */
+  SECURITY = 5,
 }
 
 /**

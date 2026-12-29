@@ -73,3 +73,13 @@ CREATE TABLE documents (
     removed    INTEGER NOT NULL CHECK (removed IN (0, 1)),
     PRIMARY KEY (kind, name, version)
 ) STRICT, WITHOUT ROWID;
+
+-- What the node has found out, such as the vulnerabilities of an image. It could find it out
+-- again.
+CREATE TABLE facts (
+    kind     TEXT NOT NULL,
+    name     TEXT NOT NULL,
+    found_at INTEGER NOT NULL,
+    content  TEXT NOT NULL,
+    PRIMARY KEY (kind, name)
+) STRICT, WITHOUT ROWID;

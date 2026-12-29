@@ -1,7 +1,7 @@
 /// <reference types="node" />
-import { expect, test } from '@playwright/test'
+import { expect, type Page, test } from '@playwright/test'
 
-test('the first administrator adds a passkey, signs in, and confirms a change with it', async ({ page, context }) => {
+test('the first administrator adds a passkey, signs in, confirms a change, and patches a package with it', async ({ page, context }) => {
   const devtools = await context.newCDPSession(page)
   await devtools.send('WebAuthn.enable')
   await devtools.send('WebAuthn.addVirtualAuthenticator', {
@@ -28,8 +28,31 @@ test('the first administrator adds a passkey, signs in, and confirms a change wi
   await expect(page.getByRole('heading', { name: 'Platform', level: 1 })).toBeVisible()
 
   await page.getByRole('button', { name: 'Restart CoreDNS' }).click()
+  await confirm(page, 'Restart CoreDNS')
+
+  // The scanner downloads its lists first.
+  await page.goto('https://nodekeep.home.example.test/security')
+  await page.getByRole('button', { name: 'Scan everything' }).click()
+  await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible({ timeout: 600_000 })
+  await page.goto('https://nodekeep.home.example.test/security/cves')
+  await expect(page.getByRole('row', { name: /openssl/ }).first()).toBeVisible()
+
+  await page.goto('https://nodekeep.home.example.test/security')
+  await page.getByRole('button', { name: 'Apply patch openssl' }).click()
+  await expect(page.getByRole('region', { name: 'What it closes' })).toContainText('CVE-')
+  await confirm(page, 'Patch openssl')
+  await page.goto('https://nodekeep.home.example.test/security')
+  await expect(page.getByRole('table', { name: 'Patches' }).or(page.getByText('Everything is up to date.'))).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Apply patch openssl' })).toHaveCount(0)
+
+  await page.goBack()
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await confirm(page, 'Undo: Patch openssl')
+})
+
+async function confirm(page: Page, title: string) {
   await page.getByRole('link', { name: 'Confirm with passkey' }).click()
   await page.getByRole('button', { name: 'Sign in with passkey' }).click()
-  await expect(page.getByRole('heading', { name: 'Restart CoreDNS', level: 1 })).toBeVisible()
-  await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible()
-})
+  await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible()
+  await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible({ timeout: 240_000 })
+}

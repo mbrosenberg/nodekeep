@@ -264,7 +264,7 @@ func (s *service) registerApps() {
 				return fault.New("there is no such version")
 			}
 			if err == nil {
-				app.Compose, app.Source = old.Compose, old.Source
+				app.Compose, app.Source, app.Images = old.Compose, old.Source, old.Images
 			}
 			return err
 		})
@@ -337,7 +337,8 @@ func (s *service) planAppVersion(ctx context.Context, user store.User, verb, nam
 		return nil, err
 	}
 	lines := apps.Diff(before.Compose, after.Compose)
-	if len(lines) == 0 {
+	samePins := maps.EqualFunc(before.Images, after.Images, platform.Pin.Equal)
+	if len(lines) == 0 && samePins {
 		return nil, fault.New("Nothing would change.")
 	}
 	values, err := s.Apps.Values(ctx, name)
@@ -348,6 +349,11 @@ func (s *service) planAppVersion(ctx context.Context, user store.User, verb, nam
 	if err != nil {
 		return nil, err
 	}
+	// A pin of an image that the app does not use any more would come back with its name.
+	after.Images = maps.Clone(after.Images)
+	maps.DeleteFunc(after.Images, func(image string, _ platform.Pin) bool {
+		return !slices.ContainsFunc(definition.Services, func(service apps.Service) bool { return service.Image == image })
+	})
 	if missing := apps.Missing(file, values); len(missing) > 0 {
 		return nil, fault.Newf("Add a value for %s in Secrets first.", strings.Join(missing, ", "))
 	}
@@ -367,7 +373,7 @@ func (s *service) planAppVersion(ctx context.Context, user store.User, verb, nam
 			plan.Warnings = append(plan.Warnings, fmt.Sprintf("%s leads to %s, which would not exist any more.", route.Host, route.Container))
 		}
 	}
-	if old, err := apps.Parse(before.Compose); err != nil || !slices.Equal(old.Images(), file.Images()) {
+	if old, err := apps.Parse(before.Compose); err != nil || !samePins || !slices.Equal(old.Images(), file.Images()) {
 		plan.Steps = append(plan.Steps, change.Step{Title: "Download the images", Do: func(ctx context.Context, run *change.Run) error {
 			return s.Apps.Pull(ctx, name, after, run.Log)
 		}})

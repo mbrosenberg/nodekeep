@@ -1,6 +1,6 @@
 services:
   coredns:
-    image: [[ image "coredns/coredns:1.15.0" ]]
+    image: [[ .Image ]]
     container_name: coredns
     restart: unless-stopped
     command: [-conf, /etc/coredns/Corefile]

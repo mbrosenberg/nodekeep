@@ -7,7 +7,8 @@ export default defineConfig({
   outputDir: '../../../dist/e2e-system',
   forbidOnly: true,
   workers: 1,
-  timeout: 90_000,
+  // The first scan downloads all lists.
+  timeout: 900_000,
   expect: { timeout: 15_000 },
   reporter: 'list',
   use: {

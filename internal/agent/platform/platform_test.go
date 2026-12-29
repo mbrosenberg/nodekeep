@@ -99,7 +99,7 @@ func TestStacks(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := store.Save(t.Context(), p.Store, "alex", KindService, CoreDNS, serviceDocument{Image: "coredns/coredns:9.9.9"}); err != nil {
+	if err := store.Save(t.Context(), p.Store, "alex", KindService, CoreDNS, Release{Image: "coredns/coredns:1.99.0"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -107,7 +107,7 @@ func TestStacks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(dns.Files["compose.yaml"], "image: coredns/coredns:9.9.9\n") {
+	if !strings.Contains(dns.Files["compose.yaml"], "image: coredns/coredns:1.99.0\n") {
 		t.Error("the version that the user has installed is not used")
 	}
 	for _, want := range []string{

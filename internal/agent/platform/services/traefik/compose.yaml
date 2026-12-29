@@ -1,7 +1,7 @@
 services:
   traefik:
     # It has no access to Docker. Nodekeep writes the routes into dynamic/.
-    image: [[ image "traefik:v3.8.3" ]]
+    image: [[ .Image ]]
     container_name: traefik
     restart: unless-stopped
     user: "[[ .UID ]]:[[ .UID ]]"

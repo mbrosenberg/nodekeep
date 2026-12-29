@@ -86,7 +86,13 @@ func (s *service) images(ctx context.Context) ([]usedImage, error) {
 				continue
 			}
 			for _, image := range file.Images() {
-				kept[sameImage(image)] = append(kept[sameImage(image)], app.Title)
+				names := []string{image}
+				if pin, ok := version.Images[image]; ok {
+					names = []string{pin.Reference(image), platform.Pin{Digest: pin.Digest}.Reference(image)}
+				}
+				for _, name := range names {
+					kept[sameImage(name)] = append(kept[sameImage(name)], app.Title)
+				}
 			}
 		}
 	}

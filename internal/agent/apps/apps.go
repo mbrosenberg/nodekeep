@@ -32,6 +32,8 @@ type App struct {
 	Title   string `json:"title"`
 	Compose string `json:"compose"`
 	Source  Source `json:"source,omitzero"`
+	// Images say exactly which image a name in the Compose file stands for.
+	Images map[string]platform.Pin `json:"images,omitempty"`
 }
 
 // Source is the repository on GitHub that has the Compose file.
@@ -239,12 +241,19 @@ func (a *Apps) stack(ctx context.Context, name string, app App) (compose.Stack, 
 		if !service.restart {
 			add["restart"] = "unless-stopped"
 		}
+		labels := map[string]string{}
+		if pin, ok := app.Images[service.Image]; ok {
+			add["image"], labels[docker.ImageLabel] = pin.Reference(service.Image), service.Image
+		}
 		if hashes := used(file, service.Name, secrets); len(hashes) > 0 {
 			label, err := json.Marshal(hashes)
 			if err != nil {
 				return compose.Stack{}, Definition{}, err
 			}
-			add["labels"] = object{docker.SecretsLabel: string(label)}
+			labels[docker.SecretsLabel] = string(label)
+		}
+		if len(labels) > 0 {
+			add["labels"] = labels
 		}
 		joined := object{}
 		if slices.ContainsFunc(routes, func(r platform.Route) bool { return r.Container == service.Container }) {
@@ -275,7 +284,7 @@ func (a *Apps) stack(ctx context.Context, name string, app App) (compose.Stack, 
 		return compose.Stack{}, Definition{}, err
 	}
 	return compose.Stack{Name: name, Values: values, Files: map[string]string{
-		compose.FileName: app.Compose, "compose.override.yaml": string(data) + "\n",
+		compose.FileName: app.Compose, compose.OverrideName: string(data) + "\n",
 	}}, definition, nil
 }
 
@@ -299,11 +308,26 @@ func Hash(value string) string {
 
 // Pull downloads the images of an app.
 func (a *Apps) Pull(ctx context.Context, name string, app App, log func(string)) error {
-	stack, _, err := a.stack(ctx, name, app)
+	stack, definition, err := a.stack(ctx, name, app)
 	if err != nil {
 		return err
 	}
+	if err := a.prepareImages(ctx, app, definition, log); err != nil {
+		return err
+	}
 	return a.Compose.Pull(ctx, stack, log)
+}
+
+// prepareImages makes the images that no registry has.
+func (a *Apps) prepareImages(ctx context.Context, app App, definition Definition, log func(string)) error {
+	for _, service := range definition.Services {
+		if pin, ok := app.Images[service.Image]; ok {
+			if err := a.Platform.PrepareImage(ctx, service.Image, pin, log); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // Deploy starts an app, or brings it to a new version, and waits until it works.
@@ -314,6 +338,9 @@ func (a *Apps) Deploy(ctx context.Context, name string, app App, log func(string
 	}
 	// Compose expects the networks of the platform to exist.
 	if err := a.Platform.Connect(ctx); err != nil {
+		return err
+	}
+	if err := a.prepareImages(ctx, app, definition, log); err != nil {
 		return err
 	}
 	if err := a.Compose.Up(ctx, stack, log); err != nil {

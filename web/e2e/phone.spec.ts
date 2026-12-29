@@ -11,11 +11,13 @@ test('restarts an app on a phone', async ({ page }) => {
 })
 
 test('no page is wider than a phone', async ({ page }) => {
-  await signIn(page, '/apps')
+  await signIn(page, '/security')
+  await page.getByRole('button', { name: 'Scan everything' }).click()
+  await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible({ timeout: 20_000 })
   for (const path of [
     '/apps', '/apps/photos', '/apps/photos/configuration', '/apps/photos/compose', '/apps/photos/versions', '/add-app',
     '/containers/photos-web', '/containers/photos-web/logs', '/containers/photos-web/terminal', '/platform', '/docker', '/docker/volumes', '/docker/volumes/photos_data', '/docker/volumes/photos_data/file', '/docker/unmanaged', '/add-app?container=wiki',
-    '/secrets', '/secrets/access', '/secrets/reads', '/secrets/vault', '/secrets/add', '/secrets/edit?path=apps/photos&name=DB_PASSWORD', '/history',
+    '/secrets', '/secrets/access', '/secrets/reads', '/secrets/vault', '/secrets/add', '/secrets/edit?path=apps/photos&name=DB_PASSWORD', '/security', '/security/cves', '/security/cves/CVE-2099-0101', '/security/accepted', '/history',
   ]) {
     await page.goto(path)
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
