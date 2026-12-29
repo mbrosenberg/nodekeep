@@ -26,7 +26,9 @@ CREATE TABLE runs (
     steps       TEXT NOT NULL,     -- JSON array
     -- The change that takes this run back, as JSON. Empty if nothing can.
     undo        TEXT NOT NULL DEFAULT '',
-    undone_by   TEXT NOT NULL DEFAULT ''
+    undone_by   TEXT NOT NULL DEFAULT '',
+    -- The change that repairs the node if the agent ends during this run, as JSON.
+    recovery    TEXT NOT NULL DEFAULT ''
 ) STRICT;
 
 CREATE TABLE run_lines (

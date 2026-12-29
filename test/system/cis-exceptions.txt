@@ -1,0 +1,57 @@
+# Rules of the CIS Benchmark that OpenSCAP may report as failed after "Fix all", and why.
+# Each name is that of a rule in ComplianceAsCode.
+
+# Nodekeep accepts these by default. The web interface shows the reason.
+accounts_maximum_age_login_defs
+accounts_password_set_max_life_existing
+account_disable_post_pw_expiration
+aide_build_database
+package_aide_installed
+grub2_password
+grub2_uefi_password
+kernel_module_usb-storage_disabled
+sysctl_net_ipv4_conf_all_forwarding
+sysctl_net_ipv4_conf_default_forwarding
+sysctl_net_ipv6_conf_all_forwarding
+sysctl_net_ipv6_conf_default_forwarding
+sysctl_net_ipv6_conf_all_accept_ra
+sysctl_net_ipv6_conf_default_accept_ra
+
+# Nodekeep reaches the same in another way, which OpenSCAP does not know.
+accounts_passwords_pam_faillock_deny        # The lock works. OpenSCAP expects other words in /etc/pam.d.
+accounts_passwords_pam_faillock_enabled
+accounts_passwords_pam_faillock_unlock_time
+journald_forward_to_syslog                  # The journal keeps the logs. A second log service is not needed.
+package_rsyslog_installed
+rsyslog_filecreatemode
+service_rsyslog_enabled
+package_chrony_installed                    # systemd-timesyncd sets the time.
+package_avahi_removed                       # The service is off and locked. The package may stay.
+package_rpcbind_removed
+package_ufw_installed                       # The firewall is nftables.
+package_systemd-journal-remote_installed    # There is no other server that could receive the logs.
+systemd_journal_upload_server_tls
+systemd_journal_upload_url
+file_at_allow_exists                        # The program at is not installed.
+sysctl_reapply_after_network                # systemd itself sets the values of each new network interface.
+
+# OpenSCAP looks only at a file of Debian, whose value a file of Nodekeep replaces.
+disable_users_coredumps
+sysctl_net_ipv4_conf_default_rp_filter
+
+# The files of containers belong to users that exist only in them.
+file_permissions_ungroupowned
+no_files_unowned_by_user
+
+# A container has no kernel and no clock of its own, and maybe no IPv6.
+grub2_enable_apparmor
+package_apparmor_installed
+package_apparmor-utils_installed
+ntp_single_service_active
+service_timesyncd_enabled
+sysctl_kernel_apparmor_restrict_unprivileged_unconfined
+sysctl_kernel_yama_ptrace_scope
+sysctl_net_ipv6_conf_all_accept_redirects
+sysctl_net_ipv6_conf_all_accept_source_route
+sysctl_net_ipv6_conf_default_accept_redirects
+sysctl_net_ipv6_conf_default_accept_source_route

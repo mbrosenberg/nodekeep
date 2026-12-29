@@ -83,7 +83,7 @@ export function Difference({ lines }: { lines: string[] }) {
   return (
     <pre aria-label="Lines that differ" tabIndex={0} className="border-line bg-log max-h-[60vh] overflow-auto rounded-[10px] border py-2.5 font-mono text-[12.5px]">
       {lines.map((line, index) => (
-        <div key={index} className={`px-4 ${line.startsWith('+') ? 'text-good' : 'text-critical'}`}>
+        <div key={index} className={`px-4 ${line.startsWith('+') ? 'text-good' : line.startsWith('-') ? 'text-critical' : 'text-muted pt-2 first:pt-0'}`}>
           {line}
         </div>
       ))}

@@ -2,7 +2,7 @@ import { timestampMs } from '@bufbuild/protobuf/wkt'
 import { useParams } from '@tanstack/react-router'
 import { lazy, type ReactNode, Suspense, useEffect, useState } from 'react'
 import { api, follow, messageOf } from '../api'
-import { LogLevel, type Run, RunStatus, StepStatus } from '../gen/nodekeep/v1/change_pb'
+import { LogLevel, type Run, RunStatus, StepStatus, type Trial } from '../gen/nodekeep/v1/change_pb'
 import { Button, ButtonLink, ChangeButton } from '../ui/action'
 import { clockWithSeconds, duration, nameOf } from '../ui/format'
 import { Icon, type IconName } from '../ui/icons'
@@ -51,6 +51,23 @@ const steps: Record<StepStatus, { icon: IconName; text: string; className: strin
   [StepStatus.DONE]: { icon: 'check', text: 'done', className: 'text-good' },
   [StepStatus.FAILED]: { icon: 'close', text: 'failed', className: 'text-critical' },
   [StepStatus.UNDONE]: { icon: 'backups', text: 'taken back', className: 'text-medium' },
+}
+
+/** Asks whether everything still works, before the change goes back by itself. */
+function Question({ run, trial }: { run: string; trial: Trial }) {
+  const notice = useNotice()
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [])
+  const left = trial.endTime ? Math.max(0, timestampMs(trial.endTime) - now) : 0
+  const keep = () => api.keepRun({ runId: run }).catch((error: unknown) => notice(messageOf(error)))
+  return (
+    <Note tone="high" title={trial.question} action={<Button word="Keep" onClick={() => void keep()} />}>
+      Otherwise it goes back by itself in {duration(left)}.
+    </Note>
+  )
 }
 
 /** How long a run has taken so far. A component of its own, because it changes each second. */
@@ -123,6 +140,7 @@ export function RunPage() {
         </>
       }
     >
+      {run.trial && <Question run={id} trial={run.trial} />}
       {run.status === RunStatus.FAILED && <Note title="This did not work">{run.summary}</Note>}
       {run.status === RunStatus.SUCCEEDED && <Result run={id} />}
       <dl className="card flex flex-wrap gap-x-9 gap-y-3 px-4 py-3.5">

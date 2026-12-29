@@ -47,8 +47,8 @@ export function PlanPage() {
             {plan && plan.differences.length > 0 && (
               <Section title="What changes">
                 <Lines>
-                  {plan.differences.map((difference) => (
-                    <div key={difference.label} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5">
+                  {plan.differences.map((difference, index) => (
+                    <div key={index} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5">
                       <span className="flex-1 basis-40 font-sans font-semibold">{difference.label}</span>
                       <span className="text-muted flex-[2_1_260px] wrap-anywhere">
                         {difference.before && <span>{difference.before} to </span>}

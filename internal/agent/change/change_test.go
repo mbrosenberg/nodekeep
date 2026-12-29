@@ -307,3 +307,98 @@ func TestEmptyChange(t *testing.T) {
 		t.Errorf("Missing() = %v", missing)
 	}
 }
+
+func waitForTrial(t *testing.T, run *Run) *Trial {
+	t.Helper()
+	for range 5000 {
+		if trial := run.Trial(); trial != nil {
+			return trial
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("the run does not ask")
+	return nil
+}
+
+func TestTrial(t *testing.T) {
+	engine, _ := newEngine(t)
+	lifetime := time.Hour
+	var kept bool
+	handle(engine, func() *Plan {
+		return &Plan{Steps: []Step{{Title: "Try", Do: func(_ context.Context, run *Run) (err error) {
+			kept, err = run.Wait("Does it work?", lifetime)
+			return err
+		}}}}
+	})
+
+	id := apply(t, engine, restart("photos")).ID
+	if trial := waitForTrial(t, engine.Running(id)); trial.Question != "Does it work?" || time.Until(trial.Until) < 50*time.Minute {
+		t.Errorf("trial = %+v", trial)
+	}
+	if err := engine.Keep(id); err != nil {
+		t.Errorf("Keep() = %v", err)
+	}
+	if wait(t, engine, id); !kept {
+		t.Error("the user has agreed, and the step does not know")
+	}
+	if err := engine.Keep(id); !errors.Is(err, ErrNoTrial) {
+		t.Errorf("Keep() after the end = %v", err)
+	}
+
+	lifetime = time.Millisecond
+	if run := wait(t, engine, apply(t, engine, restart("photos")).ID); kept || run.Status != store.RunSucceeded {
+		t.Errorf("nobody has agreed: kept = %v, run = %+v", kept, run)
+	}
+
+	lifetime = time.Hour
+	id = apply(t, engine, restart("photos")).ID
+	waitForTrial(t, engine.Running(id))
+	if err := engine.Cancel(id); err != nil {
+		t.Fatal(err)
+	}
+	if run := wait(t, engine, id); kept || run.Status == store.RunSucceeded {
+		t.Errorf("canceled: kept = %v, run = %+v", kept, run)
+	}
+}
+
+func TestRecovery(t *testing.T) {
+	engine, db := newEngine(t)
+	handle(engine, func() *Plan {
+		return &Plan{Steps: []Step{{Title: "Change", Do: func(_ context.Context, run *Run) error {
+			if err := run.SetRecovery(stop("photos")); err != nil {
+				return err
+			}
+			_, err := run.Wait("Does it work?", time.Hour)
+			return err
+		}}}}
+	})
+	interrupted := apply(t, engine, restart("photos"))
+	waitForTrial(t, engine.Running(interrupted.ID))
+
+	// The agent has ended during the run, and starts again.
+	next, err := NewEngine(t.Context(), db, &events.Bus{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { next.Close(context.Background()) })
+	repaired := make(chan string, 2)
+	next.Handle("stop", func(_ context.Context, _ store.User, change *nodekeepv1.Change) (*Plan, error) {
+		return &Plan{Steps: []Step{{Title: "Repair", Do: func(context.Context, *Run) error {
+			repaired <- change.GetStop().GetContainer()
+			return nil
+		}}}}, nil
+	})
+	if err := errors.Join(next.Recover(t.Context()), next.Recover(t.Context())); err != nil {
+		t.Fatal(err)
+	}
+	next.Close(t.Context())
+	if len(repaired) != 1 || <-repaired != "photos" {
+		t.Error("the node was not repaired exactly once")
+	}
+	if err := engine.Keep(interrupted.ID); err != nil {
+		t.Fatal(err)
+	}
+	if run := wait(t, engine, interrupted.ID); run.Recovery != "" {
+		t.Errorf("a run that has ended still wants a repair: %s", run.Recovery)
+	}
+}

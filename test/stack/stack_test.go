@@ -374,8 +374,8 @@ func TestWorkloadsTogether(t *testing.T) {
 	b.apply(begin)
 	b.apply(stop("photos", "photos-web"))
 	run, _ := b.apply(begin)
-	undo := b.plan(&nodekeepv1.Change{Change: &nodekeepv1.Change_UndoRun{UndoRun: &nodekeepv1.UndoRun{RunId: run.GetId()}}})
-	if got := strings.Join(undo.GetSteps(), ", "); got != "Stop photos-web" {
+	back := b.plan(undo(run))
+	if got := strings.Join(back.GetSteps(), ", "); got != "Stop photos-web" {
 		t.Errorf("undo = %s", got)
 	}
 

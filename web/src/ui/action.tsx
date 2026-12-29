@@ -20,6 +20,8 @@ const words = {
   'Apply selected': { look: 'primary' },
   Accept: {},
   Fix: { look: 'primary' },
+  'Fix all': { look: 'primary' },
+  Keep: { look: 'primary' },
   Save: { look: 'primary' },
   'Add app': { look: 'primary', icon: 'plus' },
   'Add secret': { look: 'primary', icon: 'plus' },

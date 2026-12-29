@@ -4,6 +4,7 @@ import { AppConfigurationPage, AppLogsPage, AppOverviewPage, AppVersionsPage } f
 import { ComposePage } from './pages/compose'
 import { ContainerLogsPage, ContainerOverviewPage, ContainerTerminalPage } from './pages/container'
 import { ImagesPage, UnmanagedPage, VolumeFilePage, VolumeFilesPage, VolumesPage } from './pages/docker'
+import { HardeningPage } from './pages/hardening'
 import { HistoryPage } from './pages/history'
 import { PlanPage } from './pages/plan'
 import { RunPage } from './pages/run'
@@ -74,6 +75,7 @@ const routes = root.addChildren([
   }),
   createRoute({ getParentRoute: () => root, path: '/security/cves/$id', component: VulnerabilityPage }),
   createRoute({ getParentRoute: () => root, path: '/security/accepted', component: AcceptedPage }),
+  createRoute({ getParentRoute: () => root, path: '/security/hardening', component: HardeningPage }),
   createRoute({ getParentRoute: () => root, path: '/history', component: HistoryPage }),
   createRoute({ getParentRoute: () => root, path: '/runs/$id', component: RunPage }),
   createRoute({

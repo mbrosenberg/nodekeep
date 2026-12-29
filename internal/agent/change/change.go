@@ -45,6 +45,7 @@ var (
 	ErrNoRun    = fault.Of(connect.CodeNotFound, "there is no such run")
 	ErrBusy     = fault.Of(connect.CodeAborted, "another run is changing the same thing; wait until it has ended")
 	ErrNoResult = fault.Of(connect.CodeNotFound, "the result of this run is not available any more")
+	ErrNoTrial  = fault.New("this run does not wait for anybody any more")
 	ErrNoUndo   = fault.New("this run cannot be undone")
 	ErrStopped  = fault.Of(connect.CodeAborted, "Nodekeep is about to restart; try again in a minute")
 )
@@ -122,6 +123,8 @@ type Engine struct {
 	plans   map[string]*waiting
 	running map[string]*Run
 	results map[string]keptResult
+	// recoveries repair what the last runs have left behind, as JSON.
+	recoveries []string
 }
 
 type keptResult struct {
@@ -145,6 +148,11 @@ func NewEngine(ctx context.Context, db *store.Store, bus *events.Bus) (*Engine, 
 	for _, run := range interrupted {
 		at := engine.now()
 		run.Status, run.FinishedAt, run.Summary, run.Undo = store.RunFailed, &at, "Nodekeep was restarted during this run.", ""
+		if run.Recovery != "" {
+			engine.recoveries = append(engine.recoveries, run.Recovery)
+			run.Summary += " Another run brings the node back to how it was before."
+		}
+		run.Recovery = ""
 		if err := db.UpdateRun(ctx, run); err != nil {
 			return nil, err
 		}
@@ -281,12 +289,16 @@ func (e *Engine) Apply(ctx context.Context, user store.User, id string, confirm 
 // Perform plans a change and starts it at once. Jobs use it, for changes that only
 // look at things.
 func (e *Engine) Perform(ctx context.Context, actor string, change *nodekeepv1.Change) (store.Run, error) {
+	return e.perform(ctx, actor, change, true)
+}
+
+func (e *Engine) perform(ctx context.Context, actor string, change *nodekeepv1.Change, readOnly bool) (store.Run, error) {
 	user := store.User{Subject: actor, Name: actor}
 	plan, kind, err := e.plan(ctx, user, change)
 	if err != nil {
 		return store.Run{}, err
 	}
-	if !plan.ReadOnly {
+	if readOnly && !plan.ReadOnly {
 		return store.Run{}, errors.New("a job must not change anything")
 	}
 	e.mu.Lock()
@@ -296,6 +308,22 @@ func (e *Engine) Perform(ctx context.Context, actor string, change *nodekeepv1.C
 		return store.Run{}, err
 	}
 	return e.start(ctx, run)
+}
+
+// Recover repairs what runs have left behind when the agent ended during them. All
+// planners have to be there.
+func (e *Engine) Recover(ctx context.Context) error {
+	var failed error
+	for _, encoded := range e.recoveries {
+		change := &nodekeepv1.Change{}
+		err := protojson.Unmarshal([]byte(encoded), change)
+		if err == nil {
+			_, err = e.perform(ctx, "Nodekeep", change, false)
+		}
+		failed = errors.Join(failed, err)
+	}
+	e.recoveries = nil
+	return failed
 }
 
 // reserve makes the run and takes its locks. The caller holds e.mu.
@@ -365,6 +393,15 @@ func (e *Engine) Cancel(id string) error {
 		return ErrNoRun
 	}
 	run.cancel(errCanceled)
+	return nil
+}
+
+// Keep agrees that a run on trial may stay.
+func (e *Engine) Keep(id string) error {
+	run := e.Running(id)
+	if run == nil || !run.keep() {
+		return ErrNoTrial
+	}
 	return nil
 }
 

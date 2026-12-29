@@ -70,6 +70,17 @@ A patch changes one thing:
 
 Each one is a plan with an undo. A container that does not get healthy with the new image goes back to the old one. An accepted risk leaves the list until a day, and comes back earlier if it turns out to be worse.
 
+## Hardening
+
+About 100 rules follow the CIS Benchmark for Debian 13, Level 1 Server, and add some for Docker. They are part of the agent, in [`internal/agent/hardening`](../internal/agent/hardening). A rule finds how the node differs from it. This difference is what the web interface shows, what a fix changes, and what an undo takes back.
+
+- Nodekeep adds files of its own, such as `/etc/ssh/sshd_config.d/00-nodekeep-….conf`, wherever Debian reads a directory. It changes a file of Debian only where there is no other way.
+- Rules that do not fit a home server, such as "No IP forwarding" on a node with Docker, are accepted from the start, with the reason. The user can decide otherwise.
+- What could lock out the user changes last, and on trial: the run waits until the user has signed in again and presses `Keep`. If nobody does so in 3 minutes, it goes back.
+- If the agent ends during a fix, for example because the power fails, it brings back the old state when it starts again.
+
+The system test fixes all rules on a new Debian, and lets OpenSCAP look for what is left. [`cis-exceptions.txt`](../test/system/cis-exceptions.txt) says what it may still find, and why.
+
 ## Data
 
 | Path | Content |
@@ -78,7 +89,7 @@ Each one is a plan with an undo. A container that does not get healthy with the 
 | `/var/lib/nodekeep/keys` | The key that opens OpenBao, and the access of the agent to it |
 | `/var/lib/nodekeep/stacks` | The files of each service and app, as Docker Compose uses them |
 | `/var/lib/nodekeep/data` | The data of the services |
-| `/var/lib/nodekeep/copies` | What a changed file of a volume was before, and the packages from before a patch, for 30 days |
+| `/var/lib/nodekeep/copies` | What a changed file of a volume was before, and the packages and settings from before a patch or a fix, for 30 days |
 | `/var/lib/nodekeep/scanner` | The scanner and its lists, about 2 GB, which it downloads again if they are missing |
 
 Values of secrets reach Docker Compose through a file in memory, which exists only while a container is created.

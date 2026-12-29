@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import { expect, type Page, test } from '@playwright/test'
 
-test('the first administrator adds a passkey, signs in, confirms a change, and patches a package with it', async ({ page, context }) => {
+test('the first administrator adds a passkey, signs in, confirms a change, patches a package, and hardens the node with it', async ({ page, context }) => {
   const devtools = await context.newCDPSession(page)
   await devtools.send('WebAuthn.enable')
   await devtools.send('WebAuthn.addVirtualAuthenticator', {
@@ -48,6 +48,18 @@ test('the first administrator adds a passkey, signs in, confirms a change, and p
   await page.goBack()
   await page.getByRole('button', { name: 'Undo' }).click()
   await confirm(page, 'Undo: Patch openssl')
+
+  // What locks nobody out stays after Keep. The rest of the test needs SSH and sudo.
+  await page.goto('https://nodekeep.home.example.test/security/hardening')
+  await page.getByRole('button', { name: 'Check the hardening' }).click()
+  await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible({ timeout: 120_000 })
+  await page.goto('https://nodekeep.home.example.test/security/hardening')
+  await page.getByRole('button', { name: 'Fix all' }).click()
+  await page.getByRole('link', { name: 'Confirm with passkey' }).click()
+  await page.getByRole('button', { name: 'Sign in with passkey' }).click()
+  await page.getByRole('button', { name: 'Keep' }).click({ timeout: 300_000 })
+  await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible({ timeout: 120_000 })
+  await expect(page.getByText('This is still open')).toHaveCount(0)
 })
 
 async function confirm(page: Page, title: string) {

@@ -76,6 +76,13 @@ func (s *service) CancelRun(_ context.Context, req *connect.Request[nodekeepv1.C
 	return connect.NewResponse(&nodekeepv1.CancelRunResponse{}), nil
 }
 
+func (s *service) KeepRun(_ context.Context, req *connect.Request[nodekeepv1.KeepRunRequest]) (*connect.Response[nodekeepv1.KeepRunResponse], error) {
+	if err := s.Changes.Keep(req.Msg.GetRunId()); err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&nodekeepv1.KeepRunResponse{}), nil
+}
+
 func (s *service) GetRunResult(ctx context.Context, req *connect.Request[nodekeepv1.GetRunResultRequest]) (*connect.Response[nodekeepv1.GetRunResultResponse], error) {
 	result, err := s.Changes.Result(callerFrom(ctx).User, req.Msg.GetRunId())
 	if err != nil {
@@ -107,6 +114,11 @@ func (s *service) StreamRun(ctx context.Context, req *connect.Request[nodekeepv1
 		sent += len(lines)
 		response := &nodekeepv1.StreamRunResponse{Run: runToProto(run)}
 		response.Run.Terminal = s.terminals.has(id)
+		if running != nil {
+			if trial := running.Trial(); trial != nil {
+				response.Run.Trial = &nodekeepv1.Trial{Question: trial.Question, EndTime: timestamppb.New(trial.Until)}
+			}
+		}
 		for _, line := range lines {
 			response.Lines = append(response.Lines, &nodekeepv1.RunLogLine{Time: timestamppb.New(line.Time), Level: levels[line.Level], Text: line.Text})
 		}

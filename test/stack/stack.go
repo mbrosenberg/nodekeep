@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 
@@ -21,6 +22,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/debian"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/events"
+	"github.com/mbrosenberg/nodekeep/internal/agent/hardening"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 	"github.com/mbrosenberg/nodekeep/internal/agent/identity"
 	"github.com/mbrosenberg/nodekeep/internal/agent/metrics"
@@ -51,6 +53,9 @@ type Stack struct {
 	stop []func()
 }
 
+// trial is how long the user can try whether signing in still works.
+var trial = 3 * time.Minute
+
 // Start starts everything on free ports, or the web interface on address if it is not
 // empty. dir takes the sockets.
 func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err error) {
@@ -58,7 +63,10 @@ func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err er
 	if err := addVolumes(s.Engine.Volumes); err != nil {
 		return nil, err
 	}
-	s.Host = &fake.Host{Engine: s.Engine}
+	s.Host = &fake.Host{Engine: s.Engine, Root: filepath.Join(dir, "node")}
+	if err := s.Host.MakeNode(); err != nil {
+		return nil, err
+	}
 	defer func() {
 		if err != nil {
 			s.Close()
@@ -106,10 +114,11 @@ func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err er
 	go recorder.Run(recording)
 	s.stop = append(s.stop, stop)
 	allowlist := agent.Allowlist{uint32(os.Geteuid())}
+	packages := debian.Packages{Runner: s.Host}
 	srv := agent.NewServer(agent.Options{
 		Version: version.Get(), Allowlist: allowlist, Store: s.Store, Events: bus, Changes: changes,
 		Docker: engine, Host: collector, Platform: services, Apps: hosted, Metrics: recorder,
-		Packages: debian.Packages{Runner: s.Host},
+		Packages: packages, Hardening: &hardening.Node{Root: s.Host.Root, Runner: s.Host, Packages: packages}, Trial: trial,
 		Scanner:  scanner,
 		Identity: identity.NewVerifier(func(context.Context) (string, error) { return s.Identity.URL, nil }, clientID, oidc.NewRemoteKeySet(ctx, s.Identity.URL+"/.well-known/jwks.json")),
 	})

@@ -60,7 +60,7 @@ func (b *browser) app(name string) *nodekeepv1.App {
 
 func (b *browser) undo(run *nodekeepv1.Run) {
 	b.Helper()
-	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_UndoRun{UndoRun: &nodekeepv1.UndoRun{RunId: run.GetId()}}})
+	b.must(undo(run))
 }
 
 func addApp(app *nodekeepv1.AddApp) *nodekeepv1.Change {

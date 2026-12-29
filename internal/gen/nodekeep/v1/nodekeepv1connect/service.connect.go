@@ -108,6 +108,9 @@ const (
 	// NodekeepServiceGetVulnerabilityProcedure is the fully-qualified name of the NodekeepService's
 	// GetVulnerability RPC.
 	NodekeepServiceGetVulnerabilityProcedure = "/nodekeep.v1.NodekeepService/GetVulnerability"
+	// NodekeepServiceListHardeningProcedure is the fully-qualified name of the NodekeepService's
+	// ListHardening RPC.
+	NodekeepServiceListHardeningProcedure = "/nodekeep.v1.NodekeepService/ListHardening"
 	// NodekeepServicePlanChangeProcedure is the fully-qualified name of the NodekeepService's
 	// PlanChange RPC.
 	NodekeepServicePlanChangeProcedure = "/nodekeep.v1.NodekeepService/PlanChange"
@@ -119,6 +122,8 @@ const (
 	// NodekeepServiceCancelRunProcedure is the fully-qualified name of the NodekeepService's CancelRun
 	// RPC.
 	NodekeepServiceCancelRunProcedure = "/nodekeep.v1.NodekeepService/CancelRun"
+	// NodekeepServiceKeepRunProcedure is the fully-qualified name of the NodekeepService's KeepRun RPC.
+	NodekeepServiceKeepRunProcedure = "/nodekeep.v1.NodekeepService/KeepRun"
 	// NodekeepServiceStreamRunProcedure is the fully-qualified name of the NodekeepService's StreamRun
 	// RPC.
 	NodekeepServiceStreamRunProcedure = "/nodekeep.v1.NodekeepService/StreamRun"
@@ -190,6 +195,8 @@ type NodekeepServiceClient interface {
 	ListVulnerabilities(context.Context, *connect.Request[v1.ListVulnerabilitiesRequest]) (*connect.Response[v1.ListVulnerabilitiesResponse], error)
 	// GetVulnerability describes one vulnerability, and what it means on this node.
 	GetVulnerability(context.Context, *connect.Request[v1.GetVulnerabilityRequest]) (*connect.Response[v1.GetVulnerabilityResponse], error)
+	// ListHardening returns the rules for the node, and which of them it fulfills.
+	ListHardening(context.Context, *connect.Request[v1.ListHardeningRequest]) (*connect.Response[v1.ListHardeningResponse], error)
 	// PlanChange says exactly what a change will do, and changes nothing.
 	PlanChange(context.Context, *connect.Request[v1.PlanChangeRequest]) (*connect.Response[v1.PlanChangeResponse], error)
 	// GetPlan returns a plan that was not applied yet, to the user who made it.
@@ -199,6 +206,8 @@ type NodekeepServiceClient interface {
 	ApplyPlan(context.Context, *connect.Request[v1.ApplyPlanRequest]) (*connect.Response[v1.ApplyPlanResponse], error)
 	// CancelRun asks a run to stop. What it has done already is taken back.
 	CancelRun(context.Context, *connect.Request[v1.CancelRunRequest]) (*connect.Response[v1.CancelRunResponse], error)
+	// KeepRun agrees that a run on trial may stay.
+	KeepRun(context.Context, *connect.Request[v1.KeepRunRequest]) (*connect.Response[v1.KeepRunResponse], error)
 	// StreamRun returns the state and the log of a run, and follows it until its end.
 	StreamRun(context.Context, *connect.Request[v1.StreamRunRequest]) (*connect.ServerStreamForClient[v1.StreamRunResponse], error)
 	// GetRunResult returns what a run has made for the user who started it. It is kept for a
@@ -389,6 +398,13 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
+		listHardening: connect.NewClient[v1.ListHardeningRequest, v1.ListHardeningResponse](
+			httpClient,
+			baseURL+NodekeepServiceListHardeningProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("ListHardening")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
 		planChange: connect.NewClient[v1.PlanChangeRequest, v1.PlanChangeResponse](
 			httpClient,
 			baseURL+NodekeepServicePlanChangeProcedure,
@@ -412,6 +428,12 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+NodekeepServiceCancelRunProcedure,
 			connect.WithSchema(nodekeepServiceMethods.ByName("CancelRun")),
+			connect.WithClientOptions(opts...),
+		),
+		keepRun: connect.NewClient[v1.KeepRunRequest, v1.KeepRunResponse](
+			httpClient,
+			baseURL+NodekeepServiceKeepRunProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("KeepRun")),
 			connect.WithClientOptions(opts...),
 		),
 		streamRun: connect.NewClient[v1.StreamRunRequest, v1.StreamRunResponse](
@@ -476,10 +498,12 @@ type nodekeepServiceClient struct {
 	listScanTargets     *connect.Client[v1.ListScanTargetsRequest, v1.ListScanTargetsResponse]
 	listVulnerabilities *connect.Client[v1.ListVulnerabilitiesRequest, v1.ListVulnerabilitiesResponse]
 	getVulnerability    *connect.Client[v1.GetVulnerabilityRequest, v1.GetVulnerabilityResponse]
+	listHardening       *connect.Client[v1.ListHardeningRequest, v1.ListHardeningResponse]
 	planChange          *connect.Client[v1.PlanChangeRequest, v1.PlanChangeResponse]
 	getPlan             *connect.Client[v1.GetPlanRequest, v1.GetPlanResponse]
 	applyPlan           *connect.Client[v1.ApplyPlanRequest, v1.ApplyPlanResponse]
 	cancelRun           *connect.Client[v1.CancelRunRequest, v1.CancelRunResponse]
+	keepRun             *connect.Client[v1.KeepRunRequest, v1.KeepRunResponse]
 	streamRun           *connect.Client[v1.StreamRunRequest, v1.StreamRunResponse]
 	getRunResult        *connect.Client[v1.GetRunResultRequest, v1.GetRunResultResponse]
 	streamTerminal      *connect.Client[v1.StreamTerminalRequest, v1.StreamTerminalResponse]
@@ -607,6 +631,11 @@ func (c *nodekeepServiceClient) GetVulnerability(ctx context.Context, req *conne
 	return c.getVulnerability.CallUnary(ctx, req)
 }
 
+// ListHardening calls nodekeep.v1.NodekeepService.ListHardening.
+func (c *nodekeepServiceClient) ListHardening(ctx context.Context, req *connect.Request[v1.ListHardeningRequest]) (*connect.Response[v1.ListHardeningResponse], error) {
+	return c.listHardening.CallUnary(ctx, req)
+}
+
 // PlanChange calls nodekeep.v1.NodekeepService.PlanChange.
 func (c *nodekeepServiceClient) PlanChange(ctx context.Context, req *connect.Request[v1.PlanChangeRequest]) (*connect.Response[v1.PlanChangeResponse], error) {
 	return c.planChange.CallUnary(ctx, req)
@@ -625,6 +654,11 @@ func (c *nodekeepServiceClient) ApplyPlan(ctx context.Context, req *connect.Requ
 // CancelRun calls nodekeep.v1.NodekeepService.CancelRun.
 func (c *nodekeepServiceClient) CancelRun(ctx context.Context, req *connect.Request[v1.CancelRunRequest]) (*connect.Response[v1.CancelRunResponse], error) {
 	return c.cancelRun.CallUnary(ctx, req)
+}
+
+// KeepRun calls nodekeep.v1.NodekeepService.KeepRun.
+func (c *nodekeepServiceClient) KeepRun(ctx context.Context, req *connect.Request[v1.KeepRunRequest]) (*connect.Response[v1.KeepRunResponse], error) {
+	return c.keepRun.CallUnary(ctx, req)
 }
 
 // StreamRun calls nodekeep.v1.NodekeepService.StreamRun.
@@ -702,6 +736,8 @@ type NodekeepServiceHandler interface {
 	ListVulnerabilities(context.Context, *connect.Request[v1.ListVulnerabilitiesRequest]) (*connect.Response[v1.ListVulnerabilitiesResponse], error)
 	// GetVulnerability describes one vulnerability, and what it means on this node.
 	GetVulnerability(context.Context, *connect.Request[v1.GetVulnerabilityRequest]) (*connect.Response[v1.GetVulnerabilityResponse], error)
+	// ListHardening returns the rules for the node, and which of them it fulfills.
+	ListHardening(context.Context, *connect.Request[v1.ListHardeningRequest]) (*connect.Response[v1.ListHardeningResponse], error)
 	// PlanChange says exactly what a change will do, and changes nothing.
 	PlanChange(context.Context, *connect.Request[v1.PlanChangeRequest]) (*connect.Response[v1.PlanChangeResponse], error)
 	// GetPlan returns a plan that was not applied yet, to the user who made it.
@@ -711,6 +747,8 @@ type NodekeepServiceHandler interface {
 	ApplyPlan(context.Context, *connect.Request[v1.ApplyPlanRequest]) (*connect.Response[v1.ApplyPlanResponse], error)
 	// CancelRun asks a run to stop. What it has done already is taken back.
 	CancelRun(context.Context, *connect.Request[v1.CancelRunRequest]) (*connect.Response[v1.CancelRunResponse], error)
+	// KeepRun agrees that a run on trial may stay.
+	KeepRun(context.Context, *connect.Request[v1.KeepRunRequest]) (*connect.Response[v1.KeepRunResponse], error)
 	// StreamRun returns the state and the log of a run, and follows it until its end.
 	StreamRun(context.Context, *connect.Request[v1.StreamRunRequest], *connect.ServerStream[v1.StreamRunResponse]) error
 	// GetRunResult returns what a run has made for the user who started it. It is kept for a
@@ -897,6 +935,13 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
+	nodekeepServiceListHardeningHandler := connect.NewUnaryHandler(
+		NodekeepServiceListHardeningProcedure,
+		svc.ListHardening,
+		connect.WithSchema(nodekeepServiceMethods.ByName("ListHardening")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
 	nodekeepServicePlanChangeHandler := connect.NewUnaryHandler(
 		NodekeepServicePlanChangeProcedure,
 		svc.PlanChange,
@@ -920,6 +965,12 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 		NodekeepServiceCancelRunProcedure,
 		svc.CancelRun,
 		connect.WithSchema(nodekeepServiceMethods.ByName("CancelRun")),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceKeepRunHandler := connect.NewUnaryHandler(
+		NodekeepServiceKeepRunProcedure,
+		svc.KeepRun,
+		connect.WithSchema(nodekeepServiceMethods.ByName("KeepRun")),
 		connect.WithHandlerOptions(opts...),
 	)
 	nodekeepServiceStreamRunHandler := connect.NewServerStreamHandler(
@@ -1005,6 +1056,8 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 			nodekeepServiceListVulnerabilitiesHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetVulnerabilityProcedure:
 			nodekeepServiceGetVulnerabilityHandler.ServeHTTP(w, r)
+		case NodekeepServiceListHardeningProcedure:
+			nodekeepServiceListHardeningHandler.ServeHTTP(w, r)
 		case NodekeepServicePlanChangeProcedure:
 			nodekeepServicePlanChangeHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetPlanProcedure:
@@ -1013,6 +1066,8 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 			nodekeepServiceApplyPlanHandler.ServeHTTP(w, r)
 		case NodekeepServiceCancelRunProcedure:
 			nodekeepServiceCancelRunHandler.ServeHTTP(w, r)
+		case NodekeepServiceKeepRunProcedure:
+			nodekeepServiceKeepRunHandler.ServeHTTP(w, r)
 		case NodekeepServiceStreamRunProcedure:
 			nodekeepServiceStreamRunHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetRunResultProcedure:
@@ -1128,6 +1183,10 @@ func (UnimplementedNodekeepServiceHandler) GetVulnerability(context.Context, *co
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetVulnerability is not implemented"))
 }
 
+func (UnimplementedNodekeepServiceHandler) ListHardening(context.Context, *connect.Request[v1.ListHardeningRequest]) (*connect.Response[v1.ListHardeningResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListHardening is not implemented"))
+}
+
 func (UnimplementedNodekeepServiceHandler) PlanChange(context.Context, *connect.Request[v1.PlanChangeRequest]) (*connect.Response[v1.PlanChangeResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.PlanChange is not implemented"))
 }
@@ -1142,6 +1201,10 @@ func (UnimplementedNodekeepServiceHandler) ApplyPlan(context.Context, *connect.R
 
 func (UnimplementedNodekeepServiceHandler) CancelRun(context.Context, *connect.Request[v1.CancelRunRequest]) (*connect.Response[v1.CancelRunResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.CancelRun is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) KeepRun(context.Context, *connect.Request[v1.KeepRunRequest]) (*connect.Response[v1.KeepRunResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.KeepRun is not implemented"))
 }
 
 func (UnimplementedNodekeepServiceHandler) StreamRun(context.Context, *connect.Request[v1.StreamRunRequest], *connect.ServerStream[v1.StreamRunResponse]) error {

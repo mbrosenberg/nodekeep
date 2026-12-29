@@ -24,6 +24,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/debian"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/events"
+	"github.com/mbrosenberg/nodekeep/internal/agent/hardening"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 	"github.com/mbrosenberg/nodekeep/internal/agent/identity"
 	"github.com/mbrosenberg/nodekeep/internal/agent/metrics"
@@ -145,14 +146,19 @@ func run(ctx context.Context, cfg config) error {
 			return services.Compose.ProvideLogins(ctx, "scan")
 		},
 	}
+	packages := debian.Packages{Runner: runner}
 	srv := agent.NewServer(agent.Options{
 		Version: version.Get(), Allowlist: allowlist,
 		Store: db, Events: bus, Changes: changes, Docker: engine, Host: collector, Platform: services, Apps: apps.New(services), Metrics: recorder,
-		Scanner: scanner, Packages: debian.Packages{Runner: runner},
+		Scanner: scanner, Packages: packages, Hardening: &hardening.Node{Runner: runner, Packages: packages}, Trial: 3 * time.Minute,
 		Identity: identity.NewVerifier(issuer, platform.ClientID, pocketIDKeySet(ctx, engine)),
 	})
 	if missing := changes.Missing(); len(missing) > 0 {
 		return fmt.Errorf("nothing performs these changes: %v", missing)
+	}
+
+	if err := changes.Recover(ctx); err != nil {
+		slog.Error("cannot repair what an interrupted run has left behind", "error", err)
 	}
 
 	listener, err := agent.Listen(cfg.socket, platform.ServerUID)

@@ -1,0 +1,65 @@
+syntax = "proto3";
+
+package nodekeep.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
+
+message ListHardeningRequest {}
+
+message ListHardeningResponse {
+  // In the order of their groups. Empty if nobody has checked yet.
+  repeated HardeningRule rules = 1;
+  google.protobuf.Timestamp check_time = 2;
+}
+
+// HardeningRule says how one thing on the node should be.
+message HardeningRule {
+  string id = 1;
+  // Such as "SSH and logins".
+  string group = 2;
+  // What holds once the rule is fulfilled.
+  string title = 3;
+  // What that is good for.
+  string why = 4;
+  HardeningState state = 5;
+  // Why the rule is accepted.
+  string reason = 6;
+  // Whether Nodekeep can fix it.
+  bool can_fix = 7;
+  // Why Nodekeep cannot fix it, or what the user has to look at.
+  repeated string problems = 8;
+}
+
+enum HardeningState {
+  HARDENING_STATE_UNSPECIFIED = 0;
+  HARDENING_STATE_FULFILLED = 1;
+  HARDENING_STATE_OPEN = 2;
+  // The user, or Nodekeep itself, has a reason to leave it.
+  HARDENING_STATE_ACCEPTED = 3;
+  // It holds after the next restart of the node.
+  HARDENING_STATE_RESTART = 4;
+}
+
+// CheckHardening compares the node with the rules. It changes nothing.
+message CheckHardening {}
+
+// FixHardening makes the node fulfill rules.
+message FixHardening {
+  // Empty for all that are open.
+  repeated string rule_ids = 1;
+}
+
+// RestoreHardening brings back how the node was before a fix.
+message RestoreHardening {
+  string kept_id = 1;
+}
+
+// AcceptHardening leaves a rule open for a reason, or ends that.
+message AcceptHardening {
+  string rule_id = 1;
+  bool accepted = 2;
+  // Empty if the rule is not accepted any more.
+  string reason = 3;
+}

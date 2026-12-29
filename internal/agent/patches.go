@@ -426,7 +426,7 @@ func (s *service) planAccept(ctx context.Context, user store.User, c *nodekeepv1
 	switch {
 	case reason == "":
 		return nil, fault.New("Say why, so that you still know it when the time is over.")
-	case len(reason) > 500:
+	case len(reason) > maxReason:
 		return nil, fault.New("The reason is too long.")
 	case !until.After(time.Now()) || until.After(time.Now().Add(maxAcceptance)):
 		return nil, fault.New("Choose a day within the next year.")

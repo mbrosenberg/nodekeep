@@ -24,16 +24,7 @@ func (b *browser) security() *nodekeepv1.ListVulnerabilitiesResponse {
 // scan looks for vulnerabilities. That needs no passkey.
 func (b *browser) scan(request *nodekeepv1.Scan) (*nodekeepv1.Run, []string) {
 	b.Helper()
-	plan := b.plan(&nodekeepv1.Change{Change: &nodekeepv1.Change_Scan{Scan: request}})
-	response, err := b.api.ApplyPlan(b.Context(), connect.NewRequest(&nodekeepv1.ApplyPlanRequest{PlanId: plan.GetId()}))
-	if err != nil {
-		b.Fatal(err)
-	}
-	run, lines := b.follow(response.Msg.GetRun().GetId())
-	if run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED {
-		b.Fatalf("run = %v, log:\n%s", run, strings.Join(lines, "\n"))
-	}
-	return run, lines
+	return b.look(&nodekeepv1.Change{Change: &nodekeepv1.Change_Scan{Scan: request}})
 }
 
 func applyPatches(ids ...string) *nodekeepv1.Change {

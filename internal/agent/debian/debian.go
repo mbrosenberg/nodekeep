@@ -103,6 +103,58 @@ func (p Packages) apt(ctx context.Context, log func(string), args ...string) err
 	}
 }
 
+// NeededFor returns what comes along with packages that are not installed yet.
+func (p Packages) NeededFor(ctx context.Context, names []string) ([]Upgrade, error) {
+	return p.simulate(ctx, installOf(names)...)
+}
+
+// Add installs packages, and nothing that NeededFor does not know.
+func (p Packages) Add(ctx context.Context, log func(string), names []string) error {
+	return p.apt(ctx, log, installOf(names)...)
+}
+
+func installOf(names []string) []string {
+	return append([]string{"install", "--yes", "--no-remove", "--no-install-recommends"}, names...)
+}
+
+// removeLine matches a package that apt would remove:
+//
+//	Remv telnet [0.17+2.6-3]
+var removeLine = regexp.MustCompile(`^Remv (\S+) \[([^]]+)\]`)
+
+// RemovedWith returns packages with all others that need them.
+func (p Packages) RemovedWith(ctx context.Context, names []string) ([]Upgrade, error) {
+	output, err := p.Runner.Output(ctx, command.Command{Args: append([]string{"apt-get", "--simulate", "remove"}, names...), Timeout: 2 * time.Minute})
+	if err != nil {
+		return nil, err
+	}
+	var gone []Upgrade
+	for line := range strings.Lines(string(output)) {
+		if match := removeLine.FindStringSubmatch(line); match != nil {
+			gone = append(gone, Upgrade{Package: match[1], From: match[2]})
+		}
+	}
+	return gone, nil
+}
+
+// Remove removes packages, and keeps their settings.
+func (p Packages) Remove(ctx context.Context, log func(string), names []string) error {
+	return p.apt(ctx, log, append([]string{"remove", "--yes"}, names...)...)
+}
+
+// Installed returns the names of all packages that are installed.
+func (p Packages) Installed(ctx context.Context) (map[string]bool, error) {
+	sources, err := p.installed(ctx)
+	if err != nil {
+		return nil, err
+	}
+	names := make(map[string]bool, len(sources))
+	for name := range sources {
+		names[name] = true
+	}
+	return names, nil
+}
+
 // Missing returns the packages that are not installed.
 func (p Packages) Missing(ctx context.Context, names []string) ([]string, error) {
 	installed, err := p.installed(ctx, names...)
@@ -303,7 +355,7 @@ func (p Packages) Restore(ctx context.Context, dir string, log func(string)) err
 		}
 	}
 	if len(added) > 0 {
-		return p.apt(ctx, log, append([]string{"remove", "--yes"}, added...)...)
+		return p.Remove(ctx, log, added)
 	}
 	return nil
 }

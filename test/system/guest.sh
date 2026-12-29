@@ -49,14 +49,18 @@ page() {
 # Prints the health of a container, or its state if it has no health check.
 health() { docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$1"; }
 
-# What a host has before the installation.
+# What a host has before the installation, such as somebody who administers it over SSH.
 prepare() {
   if [[ -f $files/proxy.crt ]]; then
     cp "$files/proxy.crt" /usr/local/share/ca-certificates/
     update-ca-certificates >/dev/null 2>&1
   fi
   apt-get update -qq
-  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl dnsutils iproute2 openssl >/dev/null
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq cron curl dnsutils iproute2 openssh-server openssl sudo telnet >/dev/null
+  useradd --create-home --shell /bin/bash --groups sudo alex
+  install -d -m 0700 -o alex -g alex /home/alex/.ssh
+  ssh-keygen -q -t ed25519 -N '' -f /root/alex
+  install -m 0600 -o alex -g alex /root/alex.pub /home/alex/.ssh/authorized_keys
 }
 
 # Gives openssl an old version, so that there is always something to patch.
@@ -89,6 +93,39 @@ patched() {
   expect "openssl has its old version again" prints 3.5.0-1 dpkg-query --show --showformat '${Version}' openssl
   expect "The scanner stays out of the way" test ! -e /root/.cache/trivy
   echo "Data: $(du --summarize --human-readable /var/lib/nodekeep/scanner | cut -f 1) for the scanner"
+}
+
+# Compares the node with the CIS Benchmark, after the test in the browser has fixed all
+# rules. OpenSCAP decides, not Nodekeep. What it may still find is in cis-exceptions.txt.
+hardened() {
+  local work file unexpected
+  work=$(mktemp -d)
+  expect "Alex can still use SSH" ssh -i /root/alex -o BatchMode=yes -o StrictHostKeyChecking=accept-new alex@127.0.0.1 true
+  expect "OpenSCAP is there" env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends openscap-scanner linux-base
+  dpkg-deb --extract "$files/cis.deb" "$work/cis"
+  # OpenSCAP takes a container for something else than a computer.
+  if [[ -e /.dockerenv ]]; then mv /.dockerenv "$work/dockerenv"; fi
+  # It reads only the main file of these programs, so it gets the settings that count.
+  for file in ssh/sshd_config security/pwquality.conf systemd/journald.conf; do
+    cp --preserve "/etc/$file" "$work/${file##*/}"
+  done
+  sshd -T | grep --invert-match '^allowusers' >"$work/settings"
+  cat "$work/settings" >/etc/ssh/sshd_config
+  cat /etc/security/pwquality.conf.d/*.conf >>/etc/security/pwquality.conf
+  cat /etc/systemd/journald.conf.d/*.conf >>/etc/systemd/journald.conf
+  oscap xccdf eval --profile xccdf_org.ssgproject.content_profile_cis_level1_server \
+    "$work/cis/usr/share/xml/scap/ssg/content/ssg-debian13-ds.xml" >"$work/report" 2>&1 || true
+  for file in ssh/sshd_config security/pwquality.conf systemd/journald.conf; do
+    cat "$work/${file##*/}" >"/etc/$file"
+  done
+  if [[ -e $work/dockerenv ]]; then mv "$work/dockerenv" /.dockerenv; fi
+
+  awk '/^Rule/ { rule = $2; sub(/.*content_rule_/, "", rule) } /^Result/ { print $2, rule }' "$work/report" | sort >"$work/results"
+  unexpected=$(sed -n 's/^fail //p' "$work/results" | grep --invert-match --line-regexp --file <(sed 's/[[:space:]]*#.*//; /^$/d' "$files/cis-exceptions.txt") || true)
+  expect "OpenSCAP has checked the node" test "$(grep --count '^pass' "$work/results")" -gt 300
+  expect "OpenSCAP finds nothing unexpected" prints "" echo "$unexpected"
+  echo "CIS Level 1 Server: $(cut --delimiter ' ' --fields 1 "$work/results" | sort | uniq --count | tr --squeeze-repeats ' \n' ' ')"
+  rm -rf -- "$work"
 }
 
 # Prints the link with which the first administrator adds a passkey.
@@ -133,7 +170,7 @@ diagnose() {
   exit 1
 }
 case ${1:-} in
-  prepare | link | check | patched | diagnose) "$1" ;;
+  prepare | link | check | patched | hardened | diagnose) "$1" ;;
   install) install_nodekeep ;;
   *) exit 2 ;;
 esac

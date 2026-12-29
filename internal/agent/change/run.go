@@ -46,6 +46,14 @@ type Run struct {
 	// watched is closed once a browser shows the run.
 	watched chan struct{}
 	watch   sync.Once
+	trial   *Trial
+}
+
+// Trial is a time in which the user finds out whether everything still works.
+type Trial struct {
+	Question string
+	Until    time.Time
+	kept     chan struct{}
 }
 
 // ID identifies the run.
@@ -74,6 +82,59 @@ func (r *Run) notify() {
 
 // Watched tells that a browser shows the run now.
 func (r *Run) Watched() { r.watch.Do(func() { close(r.watched) }) }
+
+// SetRecovery sets the change that repairs the node if the agent ends before the run does.
+// Without a change, nothing has to be repaired any more.
+func (r *Run) SetRecovery(change *nodekeepv1.Change) error {
+	encoded, err := encode(change)
+	if err != nil {
+		return err
+	}
+	r.update(func(state *store.Run) { state.Recovery = encoded })
+	return nil
+}
+
+// Trial returns the one that waits for the user, or nil.
+func (r *Run) Trial() *Trial {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.trial
+}
+
+func (r *Run) setTrial(trial *Trial) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.trial = trial
+	r.notify()
+}
+
+// Wait asks the user whether everything still works. It reports false if nobody has agreed
+// in time, so that the step can take back what might have locked out the user.
+func (r *Run) Wait(question string, lifetime time.Duration) (bool, error) {
+	trial := &Trial{Question: question, Until: r.engine.now().Add(lifetime), kept: make(chan struct{})}
+	r.setTrial(trial)
+	defer r.setTrial(nil)
+	r.Log(question)
+	select {
+	case <-trial.kept:
+		return true, nil
+	case <-time.After(lifetime):
+		return false, nil
+	case <-r.ctx.Done():
+		return false, context.Cause(r.ctx)
+	}
+}
+
+func (r *Run) keep() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.trial == nil {
+		return false
+	}
+	close(r.trial.kept)
+	r.trial = nil // Nobody can agree twice.
+	return true
+}
 
 // Notify wakes up whoever watches the run.
 func (r *Run) Notify() {
@@ -188,6 +249,7 @@ func (r *Run) perform() {
 	r.update(func(state *store.Run) {
 		at := r.engine.now()
 		state.Status, state.Summary, state.FinishedAt, state.Undo = status, summary, &at, undo
+		state.Recovery = ""
 	})
 	ctx := context.WithoutCancel(r.ctx)
 	if status == store.RunSucceeded && r.undoes != "" {

@@ -1,5 +1,6 @@
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { type ReactNode, useDeferredValue, useMemo, useState } from 'react'
+import { HardeningState } from '../gen/nodekeep/v1/hardening_pb'
 import { type ListVulnerabilitiesResponse, type Patch, PatchKind, type ScanTarget, Severity, TargetKind, type Vulnerability } from '../gen/nodekeep/v1/security_pb'
 import { Actions, Button, ButtonLink, ChangeButton, Filters } from '../ui/action'
 import { SearchField } from '../ui/form'
@@ -7,7 +8,7 @@ import { count, nameOf, when } from '../ui/format'
 import { Load, Note, Page, Table, Tabs } from '../ui/parts'
 import { usePropose } from '../ui/propose'
 import { Counts, SeverityMark } from './severity'
-import { likelihood, reaches, useSecurity, versionsOf } from './vulnerabilities'
+import { likelihood, reaches, useHardening, useSecurity, versionsOf } from './vulnerabilities'
 
 const places: Record<TargetKind, string> = {
   [TargetKind.UNSPECIFIED]: '', [TargetKind.NODE]: 'Node', [TargetKind.PLATFORM]: 'Platform', [TargetKind.APP]: 'App', [TargetKind.CONTAINER]: 'Container',
@@ -20,25 +21,36 @@ export function PatchButton({ patch, quiet }: { patch: Patch; quiet?: boolean })
   return <ChangeButton word={patchWord(patch)} quiet={quiet} subject={patch.title} change={{ case: 'applyPatches', value: { patchIds: [patch.id] } }} />
 }
 
-function SecurityPage({ children }: { children: (data: ListVulnerabilitiesResponse) => ReactNode }) {
-  const security = useSecurity()
-  const { data } = security
+/** What all pages about security have in common. */
+export function SecurityFrame({ text, actions, children }: { text?: string; actions: ReactNode; children: ReactNode }) {
+  const { data } = useSecurity()
+  const open = useHardening().data?.rules.filter((rule) => rule.state === HardeningState.OPEN).length
   const amount = (number?: number) => (number ? ` (${number})` : '')
-  const failed = data?.targets.filter((target) => target.problem) ?? []
   return (
-    <Page
-      title="Security"
-      text={data && (data.scanTime ? `Scanned ${when(data.scanTime)}, ${count(data.targets.length - 1, 'image')} and the node.` : 'Nobody has looked for vulnerabilities yet.')}
-      actions={<ChangeButton word="Scan" subject="everything" change={{ case: 'scan', value: {} }} />}
-    >
+    <Page title="Security" text={text} actions={actions}>
       <Tabs
         label="Security"
         tabs={[
           { title: `Patches${amount(data?.patches.length)}`, link: { to: '/security' } },
           { title: `CVEs${amount(data?.vulnerabilities.length)}`, link: { to: '/security/cves' } },
-          { title: `Accepted${amount(data?.accepted.length)}`, link: { to: '/security/accepted' } },
+          { title: `Accepted CVEs${amount(data?.accepted.length)}`, link: { to: '/security/accepted' } },
+          { title: `Hardening${amount(open)}`, link: { to: '/security/hardening' } },
         ]}
       />
+      {children}
+    </Page>
+  )
+}
+
+function SecurityPage({ children }: { children: (data: ListVulnerabilitiesResponse) => ReactNode }) {
+  const security = useSecurity()
+  const { data } = security
+  const failed = data?.targets.filter((target) => target.problem) ?? []
+  return (
+    <SecurityFrame
+      text={data && (data.scanTime ? `Scanned ${when(data.scanTime)}, ${count(data.targets.length - 1, 'image')} and the node.` : 'Nobody has looked for vulnerabilities yet.')}
+      actions={<ChangeButton word="Scan" subject="everything" change={{ case: 'scan', value: {} }} />}
+    >
       {failed.map((target) => (
         <Note key={target.id} tone="high" title={`${target.image || target.title} could not be scanned`} action={<ScanButton target={target} />}>
           {target.problem}
@@ -50,7 +62,7 @@ function SecurityPage({ children }: { children: (data: ListVulnerabilitiesRespon
         </Note>
       )}
       <Load from={security}>{children}</Load>
-    </Page>
+    </SecurityFrame>
   )
 }
 

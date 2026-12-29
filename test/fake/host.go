@@ -17,12 +17,16 @@ import (
 // fake engine, and nothing else happens. Only the check of a Compose file is real.
 type Host struct {
 	Engine *Engine
+	// Root has the files of the node.
+	Root string
 
 	mu sync.Mutex
 	// inputs are what programs in containers have got, by the name of the container.
 	inputs map[string][]string
 	// packages are the versions of those that a newer one exists for, by name.
 	packages map[string]string
+	// off are the services that are locked.
+	off []string
 }
 
 // Inputs returns what programs in a container have read from their standard input.
@@ -42,6 +46,18 @@ func (h *Host) Output(ctx context.Context, c command.Command) ([]byte, error) {
 		return h.scan(c.Args)
 	case "apt-get", "dpkg-query", "needrestart":
 		return h.describePackages(c.Args)
+	case "sshd":
+		return h.sshSettings()
+	case "gpasswd", "groupadd", "groupdel", "mount":
+		return nil, h.administer(c.Args)
+	case "systemd-detect-virt":
+		return []byte("none\n"), nil
+	case "systemctl":
+		if c.Args[1] == "show" {
+			return h.services(c.Args), nil
+		}
+		h.turn(c.Args[1], c.Args[len(c.Args)-1])
+		return nil, nil
 	}
 	if len(c.Args) > 3 && c.Args[1] == "exec" {
 		h.mu.Lock()

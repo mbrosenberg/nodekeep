@@ -13,6 +13,9 @@ set -euo pipefail
 directory=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 readonly directory dist=$directory/../../dist name=nodekeep-system-test
 readonly images=https://cloud.debian.org/images/cloud/trixie/latest
+# The CIS Benchmark for OpenSCAP. The version in Debian 13 does not know Debian 13 yet.
+readonly cis=https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/s/scap-security-guide/ssg-debian_0.1.83-1_all.deb
+readonly cis_checksum=44c578047f5f7af4b099420c26545fb661772f98ea751ac975a686b343f655bb
 readonly image=debian-13-genericcloud-amd64.qcow2 ssh_port=22022 web_port=22443
 
 die() {
@@ -33,6 +36,8 @@ start_container() {
   docker build --quiet --tag "$name" - <<'EOF' >/dev/null
 FROM debian:13
 RUN apt-get update -qq && apt-get install -y -qq systemd systemd-sysv dbus procps ca-certificates >/dev/null
+# This file of the image keeps packages from starting their services.
+RUN rm -f /usr/sbin/policy-rc.d
 # systemd shuts down on this signal, and ignores SIGTERM.
 STOPSIGNAL SIGRTMIN+3
 CMD ["/sbin/init"]
@@ -125,7 +130,9 @@ step "Start Debian 13 ($mode, $architecture)"
 wait_for_machine
 
 mkdir "$work/files"
-cp "$directory/guest.sh" "$directory/../../deploy/install.sh" "${archives[0]}" "$dist/checksums.txt" "$work/files/"
+curl --fail --silent --show-error --location --retry 3 --output "$work/files/cis.deb" "$cis"
+sha256sum --check --quiet <<<"$cis_checksum  $work/files/cis.deb" || die "The checksum of the CIS rules is wrong."
+cp "$directory/guest.sh" "$directory/cis-exceptions.txt" "$directory/../../deploy/install.sh" "${archives[0]}" "$dist/checksums.txt" "$work/files/"
 if [[ -n ${NODEKEEP_TEST_CA:-} ]]; then cp "$NODEKEEP_TEST_CA" "$work/files/proxy.crt"; fi
 tar --create --directory "$work/files" . |
   "run_$mode" 'mkdir -p /root/nodekeep && tar --extract --no-same-owner --directory /root/nodekeep'
@@ -133,10 +140,11 @@ tar --create --directory "$work/files" . |
 phase prepare
 phase install
 phase check
-step "Add a passkey, sign in, confirm a change, and patch a package"
+step "Add a passkey, sign in, confirm a change, patch a package, and harden the node"
 link=$(phase link | tail -n 1)
 NODEKEEP_TEST_ADDRESS=$("address_$mode") NODEKEEP_TEST_LINK=$link pnpm --dir "$directory/../../web" e2e:system
 phase patched
+phase hardened
 step "Restart the machine"
 "restart_$mode"
 wait_for_machine

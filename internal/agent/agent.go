@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/events"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
+	"github.com/mbrosenberg/nodekeep/internal/agent/hardening"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 	"github.com/mbrosenberg/nodekeep/internal/agent/identity"
 	"github.com/mbrosenberg/nodekeep/internal/agent/metrics"
@@ -53,6 +55,10 @@ type Options struct {
 	Metrics  *metrics.Recorder
 	Scanner  *scan.Scanner
 	Packages debian.Packages
+	// Hardening is the node as the rules for its hardening see it.
+	Hardening *hardening.Node
+	// Trial is how long the user can try whether signing in still works.
+	Trial time.Duration
 }
 
 type service struct {
@@ -76,6 +82,7 @@ func NewServer(opts Options) *http.Server {
 	s.registerDocker()
 	s.registerFiles()
 	s.registerSecurity()
+	s.registerHardening()
 
 	mux := http.NewServeMux()
 	options := connect.WithHandlerOptions(connect.WithInterceptors(errorInterceptor{}), connect.WithReadMaxBytes(maxRequestBytes))
