@@ -59,7 +59,7 @@ func (s *service) GetContainer(ctx context.Context, req *connect.Request[nodekee
 		response.StartTime = timestamppb.New(detail.StartedAt)
 	}
 	for _, mount := range detail.Mounts {
-		response.Mounts = append(response.Mounts, &nodekeepv1.Mount{Target: mount.Target, Source: mount.Source, ReadOnly: mount.ReadOnly})
+		response.Mounts = append(response.Mounts, &nodekeepv1.Mount{Target: mount.Target, Path: mount.Path, Volume: mount.Volume, ReadOnly: mount.ReadOnly})
 	}
 	for _, address := range detail.Addresses {
 		response.Networks = append(response.Networks, &nodekeepv1.ContainerNetwork{Name: address.Network, Address: address.IP})

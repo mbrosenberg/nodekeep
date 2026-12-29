@@ -35,7 +35,7 @@ message Change {
     RemoveImages remove_images = 19;
     RemoveVolume remove_volume = 20;
     RemoveContainer remove_container = 21;
-    ShowFile show_file = 22;
+    VolumePath show_file = 22;
     ChangeFile change_file = 23;
   }
 }
@@ -202,6 +202,7 @@ message GetRunResultResponse {
   VolumePath file = 4;
 }
 
+// VolumePath is a file in a volume.
 message VolumePath {
   string volume = 1;
   string path = 2;

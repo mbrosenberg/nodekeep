@@ -295,17 +295,23 @@ func workloadPlan(title string, w workload) *change.Plan {
 	if w.name != "" {
 		plan.Locks = append(plan.Locks, workloadLock(w.name))
 	}
-	for _, container := range w.containers {
-		plan.Locks = append(plan.Locks, "container/"+container.Name)
-	}
+	plan.Locks = append(plan.Locks, containerLocks(w.containers)...)
 	return plan
 }
 
+func containerLocks(containers []docker.Container) []string {
+	var locks []string
+	for _, container := range containers {
+		locks = append(locks, "container/"+container.Name)
+	}
+	return locks
+}
+
+func runs(c docker.Container) bool { return c.State == "running" || c.State == "restarting" }
+
 // inState returns the containers that run, or those that do not.
 func inState(containers []docker.Container, running bool) []docker.Container {
-	return slices.DeleteFunc(slices.Clone(containers), func(c docker.Container) bool {
-		return (c.State == "running" || c.State == "restarting") != running
-	})
+	return slices.DeleteFunc(slices.Clone(containers), func(c docker.Container) bool { return runs(c) != running })
 }
 
 func (s *service) control(action func(context.Context, string) error, container docker.Container) func(context.Context, *change.Run) error {

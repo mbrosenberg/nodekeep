@@ -56,7 +56,8 @@ type service struct {
 	nodekeepv1connect.UnimplementedGatewayServiceHandler
 	Options
 
-	terminals terminals
+	terminals   terminals
+	volumeSizes volumeSizes
 }
 
 // NewServer returns the HTTP server for the agent's Unix socket. It accepts HTTP/1.1

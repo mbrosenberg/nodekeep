@@ -93,6 +93,10 @@ service NodekeepService {
   rpc ListVolumes(ListVolumesRequest) returns (ListVolumesResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
+  // GetVolumeSizes returns how much is in the volumes. It takes a while.
+  rpc GetVolumeSizes(GetVolumeSizesRequest) returns (GetVolumeSizesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // ListVolumeFiles returns what is in a folder of a volume.
   rpc ListVolumeFiles(ListVolumeFilesRequest) returns (ListVolumeFilesResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;

@@ -71,9 +71,60 @@ type Detail struct {
 
 // Mount is a volume or a folder of the node in a container.
 type Mount struct {
-	Target   string
-	Source   string // name of the volume, or path on the node
-	ReadOnly bool
+	Target string
+	// Volume is its name. Otherwise Path is on the node, and empty if it is in memory.
+	Volume, Path string
+	ReadOnly     bool
+}
+
+// mount is what the engine says about a mount.
+type mount struct {
+	Type, Name, Source, Destination string
+	RW                              bool
+}
+
+// readMounts returns the mounts by target.
+func readMounts(mounts []mount) []Mount {
+	list := make([]Mount, 0, len(mounts))
+	for _, item := range mounts {
+		result := Mount{Target: item.Destination, ReadOnly: !item.RW}
+		if item.Type == "volume" {
+			result.Volume = item.Name
+		} else {
+			result.Path = item.Source
+		}
+		list = append(list, result)
+	}
+	slices.SortFunc(list, func(a, b Mount) int { return cmp.Compare(a.Target, b.Target) })
+	return list
+}
+
+// hostConfig is what somebody has set for a container, as the engine says it.
+type hostConfig struct {
+	Memory                                    int64
+	RestartPolicy                             struct{ Name string }
+	PortBindings                              map[string][]binding
+	Privileged, ReadonlyRootfs                bool
+	CapDrop, CapAdd                           []string
+	SecurityOpt                               []privilegeOption
+	NetworkMode, PidMode, IpcMode, UsernsMode string
+	// Each entry has the form SOURCE:TARGET[:OPTIONS].
+	Binds                []string
+	Devices              []struct{ PathOnHost, PathInContainer, CgroupPermissions string }
+	ExtraHosts, GroupAdd []string
+	Tmpfs, Sysctls       map[string]string
+}
+
+// noNewPrivileges returns the option that counts: like in the engine, the last. It is
+// zero if there is none.
+func (h hostConfig) noNewPrivileges() privilegeOption {
+	var decided privilegeOption
+	for _, option := range h.SecurityOpt {
+		if option != 0 {
+			decided = option
+		}
+	}
+	return decided
 }
 
 // Address is the place of a container in a network.
@@ -304,27 +355,8 @@ func (c *Client) Inspect(ctx context.Context, id string) (Detail, error) {
 			User string
 			Env  []envKey
 		}
-		HostConfig struct {
-			Memory         int64
-			RestartPolicy  struct{ Name string }
-			PortBindings   map[string][]binding
-			Privileged     bool
-			ReadonlyRootfs bool
-			CapDrop        []string
-			CapAdd         []string
-			SecurityOpt    []privilegeOption
-			// Each entry has the form SOURCE:TARGET[:OPTIONS].
-			Binds       []string
-			NetworkMode string
-			PidMode     string
-			IpcMode     string
-			UsernsMode  string
-			Devices     []struct{}
-		}
-		Mounts []struct {
-			Type, Name, Source, Destination string
-			RW                              bool
-		}
+		HostConfig      hostConfig
+		Mounts          []mount
 		NetworkSettings struct {
 			Networks map[string]struct{ IPAddress string }
 			// What the engine has published in fact, also without a setting for it.
@@ -343,14 +375,7 @@ func (c *Client) Inspect(ctx context.Context, id string) (Detail, error) {
 	if detail.StartedAt.Year() < 2000 { // The engine has a date for "never" too.
 		detail.StartedAt = time.Time{}
 	}
-	for _, mount := range container.Mounts {
-		item := Mount{Target: mount.Destination, Source: mount.Source, ReadOnly: !mount.RW}
-		if mount.Type == "volume" {
-			item.Source = mount.Name
-		}
-		detail.Mounts = append(detail.Mounts, item)
-	}
-	slices.SortFunc(detail.Mounts, func(a, b Mount) int { return cmp.Compare(a.Target, b.Target) })
+	detail.Mounts = readMounts(container.Mounts)
 	for name, network := range container.NetworkSettings.Networks {
 		detail.Addresses = append(detail.Addresses, Address{name, network.IPAddress})
 	}
@@ -369,16 +394,8 @@ func (c *Client) Inspect(ctx context.Context, id string) (Detail, error) {
 		Devices:        len(host.Devices) > 0,
 		MemoryLimited:  host.Memory > 0,
 	}
-	// Like the engine, the last entry decides, and without one the daemon does.
-	decided := false
-	for _, option := range host.SecurityOpt {
-		if option != 0 {
-			confinement.NoNewPrivileges, decided = option > 0, true
-		}
-	}
-	if !decided {
-		confinement.NoNewPrivileges = c.daemonNoNewPrivileges(ctx)
-	}
+	option := host.noNewPrivileges()
+	confinement.NoNewPrivileges = option > 0 || option == 0 && c.daemonNoNewPrivileges(ctx)
 	sockets := append([]string{c.socket}, engineSockets...)
 	for _, bind := range host.Binds {
 		source, _, _ := strings.Cut(bind, ":")

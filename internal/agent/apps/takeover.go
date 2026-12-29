@@ -1,9 +1,9 @@
 package apps
 
 import (
-	"bytes"
 	"cmp"
 	"context"
+	"fmt"
 	"regexp"
 	"strings"
 
@@ -59,18 +59,19 @@ func escapedAll(texts []string) []string {
 
 // FromContainers makes a draft that does the same as containers that somebody has started
 // without Nodekeep. The app keeps their volumes. values are the secrets that it needs.
-func (a *Apps) FromContainers(ctx context.Context, name string, blueprints []docker.Blueprint) (_ Draft, values map[string]string, err error) {
+func FromContainers(name string, blueprints []docker.Blueprint) (_ Draft, values map[string]string, err error) {
 	file := struct {
 		Services map[string]takenService `yaml:"services"`
 		Volumes  map[string]takenVolume  `yaml:"volumes,omitempty"`
 	}{map[string]takenService{}, map[string]takenVolume{}}
 	values = map[string]string{}
 	d := draft(name)
+	var lost strings.Builder
 	for _, b := range blueprints {
 		if strings.HasPrefix(b.Image, "sha256:") {
 			return Draft{}, nil, fault.Newf("The image of %s has no name, so Nodekeep could not start it again.", b.Name)
 		}
-		service := strings.Trim(unfit.ReplaceAllString(strings.ToLower(cmp.Or(b.Service, b.Name)), "-"), "-")
+		service := fitting(cmp.Or(b.Service, b.Name))
 		item := takenService{
 			// It is here already, and may exist nowhere else.
 			Image: escaped(b.Image), PullPolicy: "missing", Entrypoint: escapedAll(b.Entrypoint), Command: escapedAll(b.Command),
@@ -79,6 +80,9 @@ func (a *Apps) FromContainers(ctx context.Context, name string, blueprints []doc
 		}
 		if b.RestartPolicy != "no" {
 			item.Restart = b.RestartPolicy
+		}
+		if len(b.Lost) > 0 {
+			fmt.Fprintf(&lost, "# Nodekeep could not take this over from %s: %s.\n", b.Name, strings.Join(b.Lost, ", and "))
 		}
 		if b.Memory > 0 {
 			item.Memory = size64(b.Memory)
@@ -89,24 +93,23 @@ func (a *Apps) FromContainers(ctx context.Context, name string, blueprints []doc
 		for _, port := range b.Published {
 			item.Ports = append(item.Ports, port.String())
 		}
-		for _, variable := range b.Environment {
-			if !secretName.MatchString(variable.Name) || variable.Value == "" {
-				item.Environment[variable.Name] = escaped(variable.Value)
+		for name, value := range b.Environment {
+			if !secretName.MatchString(name) || value == "" {
+				item.Environment[name] = escaped(value)
 				continue
 			}
-			secret := variable.Name
-			if other, ok := values[secret]; ok && other != variable.Value {
+			secret := name
+			if other, ok := values[secret]; ok && other != value {
 				secret = strings.ToUpper(strings.ReplaceAll(service, "-", "_")) + "_" + secret
 			}
-			values[secret] = variable.Value
-			item.Environment[variable.Name] = "${" + secret + "}"
+			values[secret] = value
+			item.Environment[name] = "${" + secret + "}"
 		}
 		for _, mount := range b.Mounts {
-			source := mount.Source
-			if !strings.HasPrefix(source, "/") {
-				file.Volumes[source] = takenVolume{true, source}
+			if mount.Volume != "" {
+				file.Volumes[mount.Volume] = takenVolume{true, mount.Volume}
 			}
-			text := escaped(source + ":" + mount.Target)
+			text := escaped(mount.Volume + mount.Path + ":" + mount.Target)
 			if mount.ReadOnly {
 				text += ":ro"
 			}
@@ -114,17 +117,21 @@ func (a *Apps) FromContainers(ctx context.Context, name string, blueprints []doc
 		}
 		file.Services[service] = item
 	}
-	var content bytes.Buffer
-	encoder := yaml.NewEncoder(&content)
-	encoder.SetIndent(2)
-	if err := encoder.Encode(file); err != nil {
-		return Draft{}, nil, err
-	}
-	d.App.Compose = content.String()
-	parsed, err := Parse(d.App.Compose)
+	content, err := yaml.Marshal(file)
 	if err != nil {
 		return Draft{}, nil, err
 	}
-	a.findPort(ctx, &d, parsed)
+	parsed, err := Parse(string(content))
+	if err != nil {
+		return Draft{}, nil, err
+	}
+	d.App.Compose = lost.String() + parsed.String()
 	return d, values, nil
+}
+
+// FindPort finds out where the app of a draft answers.
+func (a *Apps) FindPort(ctx context.Context, d *Draft) {
+	if file, err := Parse(d.App.Compose); err == nil {
+		a.findPort(ctx, d, file)
+	}
 }

@@ -134,6 +134,7 @@ type Result struct {
 func (r *Run) SetResult(result Result) {
 	r.engine.mu.Lock()
 	defer r.engine.mu.Unlock()
+	r.engine.forgetResults()
 	r.engine.results[r.state.ID] = keptResult{Result: result, subject: r.subject, expires: r.engine.now().Add(resultLifetime)}
 }
 

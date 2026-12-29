@@ -8,36 +8,46 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
+	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 )
 
-// takeOver is an app that replaces containers that nobody manages.
-type takeOver struct {
-	draft      apps.Draft
-	values     map[string]string
-	containers []docker.Container
-}
-
-func (t takeOver) has(container docker.Container) bool {
-	return slices.ContainsFunc(t.containers, func(c docker.Container) bool { return c.ID == container.ID })
-}
-
-// takeOver describes the app that does the same as a container and the others of its
-// project.
-func (s *service) takeOver(ctx context.Context, name string) (takeOver, error) {
-	containers, err := s.unmanaged(ctx, name)
-	if err != nil {
-		return takeOver{}, err
+// draftTakeOver describes the app that does the same as a container and the others of its
+// project. values are the secrets that it needs.
+func (s *service) draftTakeOver(ctx context.Context, name string) (draft apps.Draft, values map[string]string, containers []docker.Container, err error) {
+	if containers, err = s.project(ctx, name); err != nil {
+		return apps.Draft{}, nil, nil, err
 	}
 	blueprints := make([]docker.Blueprint, 0, len(containers))
 	for _, container := range containers {
 		blueprint, err := s.Docker.Blueprint(ctx, container)
 		if err != nil {
-			return takeOver{}, err
+			return apps.Draft{}, nil, nil, err
 		}
 		blueprints = append(blueprints, blueprint)
 	}
-	draft, values, err := s.Apps.FromContainers(ctx, cmp.Or(containers[0].Stack, name), blueprints)
-	return takeOver{draft, values, containers}, err
+	draft, values, err = apps.FromContainers(cmp.Or(containers[0].Stack, name), blueprints)
+	return draft, values, containers, err
+}
+
+// project returns a container that nobody manages, with all others of its Compose project.
+func (s *service) project(ctx context.Context, name string) ([]docker.Container, error) {
+	containers, err := s.Docker.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	_, _, unmanaged, err := s.group(ctx, containers)
+	if err != nil {
+		return nil, err
+	}
+	i := slices.IndexFunc(unmanaged, func(c docker.Container) bool { return c.Name == name })
+	if i < 0 {
+		return nil, fault.Newf("There is no container named %s that nobody manages.", name)
+	}
+	found := unmanaged[i]
+	if found.Stack == "" {
+		return []docker.Container{found}, nil
+	}
+	return slices.DeleteFunc(unmanaged, func(c docker.Container) bool { return c.Stack != found.Stack }), nil
 }
 
 // addMissing adds the values whose names are not there yet.
@@ -74,7 +84,7 @@ func (s *service) setAsideStep(containers []docker.Container) change.Step {
 					continue
 				}
 			}
-			if container.State == "running" {
+			if runs(container) {
 				run.Log("Start " + container.Name)
 				failed = cmp.Or(failed, s.Docker.Start(ctx, container.ID))
 			}

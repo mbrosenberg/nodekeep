@@ -48,7 +48,7 @@ func (c *Client) OpenTerminal(ctx context.Context, container string) (*Terminal,
 		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	// The connection turns into the terminal once the engine has answered.
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://docker/exec/"+exec.ID+"/start", bytes.NewReader([]byte(`{"Tty":true}`)))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://docker"+apiVersion+"/exec/"+exec.ID+"/start", bytes.NewReader([]byte(`{"Tty":true}`)))
 	if err != nil {
 		return nil, err
 	}

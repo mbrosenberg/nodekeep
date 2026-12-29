@@ -34,10 +34,11 @@ function ContainerPage({ children }: { children: (shown: Shown) => ReactNode }) 
         return (
           <Page
             title={name}
-            path={[
-              ...(app ? [{ title: 'Apps', link: { to: '/apps' } as const }] : [platform ? { title: 'Platform', link: { to: '/platform' } as const } : { title: 'Docker', link: { to: '/docker/unmanaged' } as const }]),
-              ...(app ? [{ title: workloadTitle, link: { to: '/apps/$name', params: { name: workload } } as const }] : []),
-            ]}
+            path={
+              app
+                ? [{ title: 'Apps', link: { to: '/apps' } }, { title: workloadTitle, link: { to: '/apps/$name', params: { name: workload } } }]
+                : [platform ? { title: 'Platform', link: { to: '/platform' } } : { title: 'Docker', link: { to: '/docker/unmanaged' } }]
+            }
             status={<Status tone={state.tone}>{state.text}</Status>}
             text={container.image}
             actions={
@@ -159,12 +160,12 @@ function Overview({ shown }: { shown: Shown }) {
             columns={[
               { title: 'In the container', cell: (mount) => <span className="break-all">{mount.target}</span> },
               { title: 'On the node', cell: (mount) =>
-                  mount.source && !mount.source.startsWith('/') ? (
-                    <Link to="/docker/volumes/$name" params={{ name: mount.source }} className="link break-all">
-                      {mount.source}
+                  mount.volume ? (
+                    <Link to="/docker/volumes/$name" params={{ name: mount.volume }} className="link break-all">
+                      {mount.volume}
                     </Link>
                   ) : (
-                    <span className="break-all">{mount.source || 'In memory'}</span>
+                    <span className="break-all">{mount.path || 'In memory'}</span>
                   ) },
               { title: 'Access', cell: (mount) => (mount.readOnly ? 'read only' : 'read, write') },
             ]}

@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/docker.proto.
  */
 export const file_nodekeep_v1_docker: GenFile = /*@__PURE__*/
-  fileDesc("Chhub2Rla2VlcC92MS9kb2NrZXIucHJvdG8SC25vZGVrZWVwLnYxIhMKEUxpc3RJbWFnZXNSZXF1ZXN0IjgKEkxpc3RJbWFnZXNSZXNwb25zZRIiCgZpbWFnZXMYASADKAsyEi5ub2Rla2VlcC52MS5JbWFnZSKgAQoFSW1hZ2USCgoCaWQYASABKAkSDQoFbmFtZXMYAiADKAkSLwoLY3JlYXRlX3RpbWUYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhIKCnNpemVfYnl0ZXMYBCABKAQSEQoJb3duX2J5dGVzGAUgASgEEhIKCmNvbnRhaW5lcnMYBiADKAkSEAoIa2VwdF9mb3IYByADKAkiFAoSTGlzdFZvbHVtZXNSZXF1ZXN0IjsKE0xpc3RWb2x1bWVzUmVzcG9uc2USJAoHdm9sdW1lcxgBIAMoCzITLm5vZGVrZWVwLnYxLlZvbHVtZSKPAQoGVm9sdW1lEgwKBG5hbWUYASABKAkSCwoDYXBwGAIgASgJEhIKCmNvbnRhaW5lcnMYAyADKAkSEgoKc2l6ZV9ieXRlcxgEIAEoBBIvCgtjcmVhdGVfdGltZRgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASEQoJaGFzX2ZpbGVzGAYgASgIIjYKFkxpc3RWb2x1bWVGaWxlc1JlcXVlc3QSDgoGdm9sdW1lGAEgASgJEgwKBHBhdGgYAiABKAkiYwoXTGlzdFZvbHVtZUZpbGVzUmVzcG9uc2USJgoFZmlsZXMYASADKAsyFy5ub2Rla2VlcC52MS5Wb2x1bWVGaWxlEgwKBG1vcmUYAiABKAgSEgoKY29udGFpbmVycxgDIAMoCSJvCgpWb2x1bWVGaWxlEgwKBG5hbWUYASABKAkSDgoGZm9sZGVyGAIgASgIEhIKCnNpemVfYnl0ZXMYAyABKAQSLwoLY2hhbmdlX3RpbWUYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIhsKDFJlbW92ZUltYWdlcxILCgNpZHMYASADKAkiHAoMUmVtb3ZlVm9sdW1lEgwKBG5hbWUYASABKAkiHwoPUmVtb3ZlQ29udGFpbmVyEgwKBG5hbWUYASABKAkiKAoIU2hvd0ZpbGUSDgoGdm9sdW1lGAEgASgJEgwKBHBhdGgYAiABKAkicQoKQ2hhbmdlRmlsZRIOCgZ2b2x1bWUYASABKAkSDAoEcGF0aBgCIAEoCRIWCgdjb250ZW50GAMgASgMQgOAAQFIABIVCgtjb3B5X3J1bl9pZBgEIAEoCUgAEhAKBnJlbW92ZRgFIAEoCEgAQgQKAnRvQkVaQ2dpdGh1Yi5jb20vbWJyb3NlbmJlcmcvbm9kZWtlZXAvaW50ZXJuYWwvZ2VuL25vZGVrZWVwL3YxO25vZGVrZWVwdjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
+  fileDesc("Chhub2Rla2VlcC92MS9kb2NrZXIucHJvdG8SC25vZGVrZWVwLnYxIhMKEUxpc3RJbWFnZXNSZXF1ZXN0IjgKEkxpc3RJbWFnZXNSZXNwb25zZRIiCgZpbWFnZXMYASADKAsyEi5ub2Rla2VlcC52MS5JbWFnZSKgAQoFSW1hZ2USCgoCaWQYASABKAkSDQoFbmFtZXMYAiADKAkSLwoLY3JlYXRlX3RpbWUYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhIKCnNpemVfYnl0ZXMYBCABKAQSEQoJb3duX2J5dGVzGAUgASgEEhIKCmNvbnRhaW5lcnMYBiADKAkSEAoIa2VwdF9mb3IYByADKAkiFAoSTGlzdFZvbHVtZXNSZXF1ZXN0IjsKE0xpc3RWb2x1bWVzUmVzcG9uc2USJAoHdm9sdW1lcxgBIAMoCzITLm5vZGVrZWVwLnYxLlZvbHVtZSJKCgZWb2x1bWUSDAoEbmFtZRgBIAEoCRILCgNhcHAYAiABKAkSEgoKY29udGFpbmVycxgDIAMoCRIRCgloYXNfZmlsZXMYBCABKAgiFwoVR2V0Vm9sdW1lU2l6ZXNSZXF1ZXN0IoUBChZHZXRWb2x1bWVTaXplc1Jlc3BvbnNlEj0KBXNpemVzGAEgAygLMi4ubm9kZWtlZXAudjEuR2V0Vm9sdW1lU2l6ZXNSZXNwb25zZS5TaXplc0VudHJ5GiwKClNpemVzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgEOgI4ASI2ChZMaXN0Vm9sdW1lRmlsZXNSZXF1ZXN0Eg4KBnZvbHVtZRgBIAEoCRIMCgRwYXRoGAIgASgJImMKF0xpc3RWb2x1bWVGaWxlc1Jlc3BvbnNlEiYKBWZpbGVzGAEgAygLMhcubm9kZWtlZXAudjEuVm9sdW1lRmlsZRIMCgRtb3JlGAIgASgIEhIKCmNvbnRhaW5lcnMYAyADKAkibwoKVm9sdW1lRmlsZRIMCgRuYW1lGAEgASgJEg4KBmZvbGRlchgCIAEoCBISCgpzaXplX2J5dGVzGAMgASgEEi8KC2NoYW5nZV90aW1lGAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCIaCgxSZW1vdmVJbWFnZXMSCgoCaWQYASABKAkiHAoMUmVtb3ZlVm9sdW1lEgwKBG5hbWUYASABKAkiHwoPUmVtb3ZlQ29udGFpbmVyEgwKBG5hbWUYASABKAkicQoKQ2hhbmdlRmlsZRIOCgZ2b2x1bWUYASABKAkSDAoEcGF0aBgCIAEoCRIWCgdjb250ZW50GAMgASgMQgOAAQFIABIVCgtjb3B5X3J1bl9pZBgEIAEoCUgAEhAKBnJlbW92ZRgFIAEoCEgAQgQKAnRvQkVaQ2dpdGh1Yi5jb20vbWJyb3NlbmJlcmcvbm9kZWtlZXAvaW50ZXJuYWwvZ2VuL25vZGVrZWVwL3YxO25vZGVrZWVwdjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message nodekeep.v1.ListImagesRequest
@@ -155,19 +155,9 @@ export type Volume = Message<"nodekeep.v1.Volume"> & {
   containers: string[];
 
   /**
-   * @generated from field: uint64 size_bytes = 4;
-   */
-  sizeBytes: bigint;
-
-  /**
-   * @generated from field: google.protobuf.Timestamp create_time = 5;
-   */
-  createTime?: Timestamp | undefined;
-
-  /**
    * Whether its files are on this node, where Nodekeep can show them.
    *
-   * @generated from field: bool has_files = 6;
+   * @generated from field: bool has_files = 4;
    */
   hasFiles: boolean;
 };
@@ -178,6 +168,38 @@ export type Volume = Message<"nodekeep.v1.Volume"> & {
  */
 export const VolumeSchema: GenMessage<Volume> = /*@__PURE__*/
   messageDesc(file_nodekeep_v1_docker, 5);
+
+/**
+ * @generated from message nodekeep.v1.GetVolumeSizesRequest
+ */
+export type GetVolumeSizesRequest = Message<"nodekeep.v1.GetVolumeSizesRequest"> & {
+};
+
+/**
+ * Describes the message nodekeep.v1.GetVolumeSizesRequest.
+ * Use `create(GetVolumeSizesRequestSchema)` to create a new message.
+ */
+export const GetVolumeSizesRequestSchema: GenMessage<GetVolumeSizesRequest> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_docker, 6);
+
+/**
+ * @generated from message nodekeep.v1.GetVolumeSizesResponse
+ */
+export type GetVolumeSizesResponse = Message<"nodekeep.v1.GetVolumeSizesResponse"> & {
+  /**
+   * By the name of the volume, in bytes.
+   *
+   * @generated from field: map<string, uint64> sizes = 1;
+   */
+  sizes: { [key: string]: bigint };
+};
+
+/**
+ * Describes the message nodekeep.v1.GetVolumeSizesResponse.
+ * Use `create(GetVolumeSizesResponseSchema)` to create a new message.
+ */
+export const GetVolumeSizesResponseSchema: GenMessage<GetVolumeSizesResponse> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_docker, 7);
 
 /**
  * @generated from message nodekeep.v1.ListVolumeFilesRequest
@@ -201,7 +223,7 @@ export type ListVolumeFilesRequest = Message<"nodekeep.v1.ListVolumeFilesRequest
  * Use `create(ListVolumeFilesRequestSchema)` to create a new message.
  */
 export const ListVolumeFilesRequestSchema: GenMessage<ListVolumeFilesRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_docker, 6);
+  messageDesc(file_nodekeep_v1_docker, 8);
 
 /**
  * @generated from message nodekeep.v1.ListVolumeFilesResponse
@@ -232,7 +254,7 @@ export type ListVolumeFilesResponse = Message<"nodekeep.v1.ListVolumeFilesRespon
  * Use `create(ListVolumeFilesResponseSchema)` to create a new message.
  */
 export const ListVolumeFilesResponseSchema: GenMessage<ListVolumeFilesResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_docker, 7);
+  messageDesc(file_nodekeep_v1_docker, 9);
 
 /**
  * @generated from message nodekeep.v1.VolumeFile
@@ -264,7 +286,7 @@ export type VolumeFile = Message<"nodekeep.v1.VolumeFile"> & {
  * Use `create(VolumeFileSchema)` to create a new message.
  */
 export const VolumeFileSchema: GenMessage<VolumeFile> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_docker, 8);
+  messageDesc(file_nodekeep_v1_docker, 10);
 
 /**
  * RemoveImages removes images that no container uses.
@@ -275,9 +297,9 @@ export type RemoveImages = Message<"nodekeep.v1.RemoveImages"> & {
   /**
    * Empty for all that nobody needs.
    *
-   * @generated from field: repeated string ids = 1;
+   * @generated from field: string id = 1;
    */
-  ids: string[];
+  id: string;
 };
 
 /**
@@ -285,7 +307,7 @@ export type RemoveImages = Message<"nodekeep.v1.RemoveImages"> & {
  * Use `create(RemoveImagesSchema)` to create a new message.
  */
 export const RemoveImagesSchema: GenMessage<RemoveImages> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_docker, 9);
+  messageDesc(file_nodekeep_v1_docker, 11);
 
 /**
  * RemoveVolume deletes a volume with its data.
@@ -304,7 +326,7 @@ export type RemoveVolume = Message<"nodekeep.v1.RemoveVolume"> & {
  * Use `create(RemoveVolumeSchema)` to create a new message.
  */
 export const RemoveVolumeSchema: GenMessage<RemoveVolume> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_docker, 10);
+  messageDesc(file_nodekeep_v1_docker, 12);
 
 /**
  * RemoveContainer removes a container that Nodekeep does not manage.
@@ -323,31 +345,7 @@ export type RemoveContainer = Message<"nodekeep.v1.RemoveContainer"> & {
  * Use `create(RemoveContainerSchema)` to create a new message.
  */
 export const RemoveContainerSchema: GenMessage<RemoveContainer> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_docker, 11);
-
-/**
- * ShowFile shows a text file of a volume once, to the user who has confirmed it.
- *
- * @generated from message nodekeep.v1.ShowFile
- */
-export type ShowFile = Message<"nodekeep.v1.ShowFile"> & {
-  /**
-   * @generated from field: string volume = 1;
-   */
-  volume: string;
-
-  /**
-   * @generated from field: string path = 2;
-   */
-  path: string;
-};
-
-/**
- * Describes the message nodekeep.v1.ShowFile.
- * Use `create(ShowFileSchema)` to create a new message.
- */
-export const ShowFileSchema: GenMessage<ShowFile> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_docker, 12);
+  messageDesc(file_nodekeep_v1_docker, 13);
 
 /**
  * ChangeFile changes a file of a volume, and keeps a copy of what was there.
@@ -400,5 +398,5 @@ export type ChangeFile = Message<"nodekeep.v1.ChangeFile"> & {
  * Use `create(ChangeFileSchema)` to create a new message.
  */
 export const ChangeFileSchema: GenMessage<ChangeFile> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_docker, 13);
+  messageDesc(file_nodekeep_v1_docker, 14);
 

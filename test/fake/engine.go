@@ -208,6 +208,7 @@ func respond(w http.ResponseWriter, status int, value any) {
 }
 
 func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	r.URL.Path = strings.TrimPrefix(r.URL.Path, "/v1.44")
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
 	for len(parts) < 3 {
 		parts = append(parts, "")
@@ -225,7 +226,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	switch {
-	case parts[1] == "system":
+	case parts[0] == "system":
 		e.usage(w, r.URL.Query().Get("type"))
 	case parts[0] == "volumes":
 		e.volume(w, r, parts[1])
@@ -325,6 +326,15 @@ func (e *Engine) describe(volume string) map[string]any {
 }
 
 func (e *Engine) volume(w http.ResponseWriter, r *http.Request, name string) {
+	if name == "" {
+		volumes := []map[string]any{}
+		entries, _ := os.ReadDir(e.Volumes)
+		for _, entry := range entries {
+			volumes = append(volumes, e.describe(entry.Name()))
+		}
+		respond(w, http.StatusOK, map[string]any{"Volumes": volumes})
+		return
+	}
 	if _, err := os.Stat(filepath.Join(e.Volumes, name)); err != nil {
 		respond(w, http.StatusNotFound, map[string]string{"message": "no such volume"})
 		return

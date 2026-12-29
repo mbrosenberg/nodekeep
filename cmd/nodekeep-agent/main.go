@@ -48,6 +48,8 @@ const (
 	renewInterval = 24 * time.Hour
 	// rotateInterval is how often the agent looks how large the log of OpenBao is.
 	rotateInterval = time.Hour
+	// copiesInterval is how often the agent looks for copies of files that are too old.
+	copiesInterval = 24 * time.Hour
 )
 
 type config struct {
@@ -153,6 +155,7 @@ func run(ctx context.Context, cfg config) error {
 	})
 	go every(ctx, renewInterval, "cannot renew the certificate of this node", services.RenewCertificate)
 	go every(ctx, rotateInterval, "cannot begin a new log for OpenBao", services.RotateVaultLog)
+	go every(ctx, copiesInterval, "cannot remove old copies of files", func(context.Context) error { return agent.RemoveOldCopies(cfg.stateDir) })
 	go recorder.Run(ctx)
 	slog.Info("nodekeep-agent started", "version", version.Get().Version, "address", listener.Addr().String())
 	return lifecycle.Serve(ctx, srv, agent.LimitPeers(listener, allowlist))

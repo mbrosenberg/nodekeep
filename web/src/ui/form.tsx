@@ -1,4 +1,4 @@
-import { type ReactNode, useId } from 'react'
+import { type ReactNode, useId, useMemo } from 'react'
 
 const box = 'border-line bg-log text-ink placeholder:text-muted min-h-9 w-full rounded-md border px-3 py-1.5 font-mono text-[13px] max-md:min-h-11 max-md:text-base'
 
@@ -75,10 +75,10 @@ export function SelectField({ title, value, onChange, options }: { title: string
   )
 }
 
-export function FileField({ title, hint, accept, onChoose }: { title: string; hint?: ReactNode; accept?: string; onChoose: (file: File | undefined) => void }) {
+export function FileField({ title, hint, onChoose }: { title: string; hint?: ReactNode; onChoose: (file: File | undefined) => void }) {
   return (
     <Field title={title} hint={hint}>
-      {(props) => <input {...props} type="file" accept={accept} onChange={(event) => onChoose(event.target.files?.[0])} />}
+      {(props) => <input {...props} type="file" onChange={(event) => onChoose(event.target.files?.[0])} />}
     </Field>
   )
 }
@@ -129,20 +129,21 @@ export function Fields({ children }: { children: ReactNode }) {
 
 /** A text of many lines with their numbers, such as a Compose file. */
 export function CodeField({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
-  const lines = value.split('\n').length
+  const { lines, columns, numbers } = useMemo(() => {
+    const all = value.split('\n')
+    return { lines: all.length, columns: all.reduce((most, line) => Math.max(most, line.length), 40), numbers: all.map((_, index) => index + 1).join('\n') }
+  }, [value])
   return (
     <div className="border-line bg-log focus-within:outline-primary flex overflow-auto rounded-[10px] border text-[12.5px] leading-5 focus-within:outline-2 max-md:text-base max-md:leading-6">
-      <ol aria-hidden="true" className="text-muted border-line sticky left-0 flex-none border-r bg-inherit px-3 py-2.5 text-right select-none">
-        {Array.from({ length: lines }, (_, index) => (
-          <li key={index}>{index + 1}</li>
-        ))}
-      </ol>
+      <pre aria-hidden="true" className="text-muted border-line sticky left-0 flex-none border-r bg-inherit px-3 py-2.5 text-right font-mono select-none">
+        {numbers}
+      </pre>
       <textarea
         aria-label={label}
         value={value}
         onChange={(event) => onChange(event.target.value)}
         rows={Math.max(lines, 12)}
-        cols={Math.max(...value.split('\n').map((line) => line.length), 40) + 2}
+        cols={columns + 2}
         wrap="off"
         spellCheck={false}
         autoCapitalize="off"

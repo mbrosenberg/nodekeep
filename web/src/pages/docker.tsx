@@ -1,8 +1,8 @@
-import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
+import { Link, useParams, useSearch } from '@tanstack/react-router'
 import { type FormEvent, type ReactNode, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api, Topic, useCall } from '../api'
-import type { Image, VolumeFile } from '../gen/nodekeep/v1/docker_pb'
+import type { Image } from '../gen/nodekeep/v1/docker_pb'
 import type { Container } from '../gen/nodekeep/v1/workload_pb'
 import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
 import { CodeField, Fields, FileField, TextField } from '../ui/form'
@@ -12,6 +12,7 @@ import { Load, Page, Section, Status, Table, Tabs } from '../ui/parts'
 import { usePropose } from '../ui/propose'
 import { stateOf } from './container-state'
 import { Power } from './power'
+import { useRunResult } from './use-run-result'
 import { useWorkloads } from './use-workloads'
 
 const topics = [Topic.DOCKER, Topic.WORKLOADS]
@@ -76,7 +77,7 @@ export function ImagesPage() {
                   cell: (image) =>
                     image.containers.length === 0 && (
                       <Actions>
-                        <ChangeButton compact word="Remove" subject={nameOfImage(image)} change={{ case: 'removeImages', value: { ids: [image.id] } }} />
+                        <ChangeButton compact word="Remove" subject={nameOfImage(image)} change={{ case: 'removeImages', value: { id: image.id } }} />
                       </Actions>
                     ),
                 },
@@ -93,7 +94,8 @@ export function ImagesPage() {
 const shortName = (name: string) => (/^[0-9a-f]{64}$/.test(name) ? name.slice(0, 12) : name)
 
 export function VolumesPage() {
-  // Docker counts all files each time.
+  // Docker reads all folders to find out, so this comes later, and only once.
+  const { data: { sizes } = {} } = useQuery({ queryKey: ['volume-sizes'], queryFn: ({ signal }) => api.getVolumeSizes({}, { signal }), staleTime: Infinity })
   const volumes = useCall(['volumes'], (signal) => api.listVolumes({}, { signal }), { topics })
   return (
     <DockerPage>
@@ -118,7 +120,7 @@ export function VolumesPage() {
               },
               { title: 'App', cell: (volume) => volume.app },
               { title: 'Used by', wide: true, cell: (volume) => volume.containers.join(', ') || <span className="text-muted">nobody</span> },
-              { title: 'Size', cell: (volume) => <span className="whitespace-nowrap">{bytes(volume.sizeBytes)}</span> },
+              { title: 'Size', cell: (volume) => sizes?.[volume.name] !== undefined && <span className="whitespace-nowrap">{bytes(sizes[volume.name] ?? 0)}</span> },
               {
                 title: '',
                 cell: (volume) =>
@@ -193,8 +195,6 @@ export function VolumeFilesPage() {
   const { path: folder = '' } = useSearch({ from: '/docker/volumes/$name' })
   const files = useCall(['volume-files', name, folder], (signal) => api.listVolumeFiles({ volume: name, path: folder }, { signal }), { topics })
   const folders = folder.split('/').filter(Boolean)
-  const link = (path: string) => ({ to: '/docker/volumes/$name', params: { name }, search: { path: path || undefined } }) as const
-  const rows: ({ up: true; name: string } | (VolumeFile & { up?: undefined }))[] = [...(folder ? [{ up: true as const, name: '..' }] : []), ...(files.data?.files ?? [])]
   return (
     <Page
       title={shortName(folders.at(-1) ?? name)}
@@ -203,19 +203,19 @@ export function VolumeFilesPage() {
       actions={<ButtonLink word="Add file" to="/docker/volumes/$name/file" params={{ name }} search={{ path: folder ? `${folder}/` : undefined }} />}
     >
       <Load from={files}>
-        {({ more }) => (
+        {({ files, more }) => (
           <>
             <Table
               label="Files"
-              rows={rows}
+              rows={files}
               rowKey={(file) => file.name}
               empty="It is empty."
               columns={[
                 {
                   title: 'Name',
                   cell: (file) =>
-                    file.up || file.folder ? (
-                      <Link {...link(file.up ? parent(folder) : join(folder, file.name))} className="link flex items-center gap-2 break-all">
+                    file.folder ? (
+                      <Link to="/docker/volumes/$name" params={{ name }} search={{ path: join(folder, file.name) }} className="link flex items-center gap-2 break-all">
                         <Icon name="folder" />
                         {file.name}
                       </Link>
@@ -223,12 +223,11 @@ export function VolumeFilesPage() {
                       <span className="break-all">{file.name}</span>
                     ),
                 },
-                { title: 'Size', cell: (file) => !file.up && !file.folder && <span className="whitespace-nowrap">{bytes(file.sizeBytes)}</span> },
-                { title: 'Changed', wide: true, cell: (file) => !file.up && file.changeTime && <span className="whitespace-nowrap">{when(file.changeTime)}</span> },
+                { title: 'Size', cell: (file) => !file.folder && <span className="whitespace-nowrap">{bytes(file.sizeBytes)}</span> },
+                { title: 'Changed', wide: true, cell: (file) => file.changeTime && <span className="whitespace-nowrap">{when(file.changeTime)}</span> },
                 {
                   title: '',
                   cell: (file) =>
-                    !file.up &&
                     !file.folder && (
                       <Actions>
                         <ChangeButton word="Show" subject={file.name} change={{ case: 'showFile', value: { volume: name, path: join(folder, file.name) } }} />
@@ -255,12 +254,7 @@ export function VolumeFilesPage() {
 export function VolumeFilePage() {
   const { name } = useParams({ from: '/docker/volumes/$name/file' })
   const { path = '', run } = useSearch({ from: '/docker/volumes/$name/file' })
-  const shown = useQuery({
-    queryKey: ['run-result', run],
-    queryFn: ({ signal }) => api.getRunResult({ runId: run ?? '' }, { signal }),
-    enabled: run !== undefined,
-    gcTime: 0,
-  })
+  const shown = useRunResult(run)
   const folders = parent(path).split('/').filter(Boolean)
   const title = run ? (path.split('/').at(-1) ?? path) : 'Add file'
   return (
@@ -275,7 +269,6 @@ function FileEditor({ volume, path: before, text: old }: { volume: string; path:
   const [text, setText] = useState(old ?? '')
   const [file, setFile] = useState<File>()
   const propose = usePropose()
-  const navigate = useNavigate()
   const save = async (event: FormEvent) => {
     event.preventDefault()
     const content = file ? new Uint8Array(await file.arrayBuffer()) : new TextEncoder().encode(text)
@@ -295,7 +288,7 @@ function FileEditor({ volume, path: before, text: old }: { volume: string; path:
       )}
       {!file && <CodeField label="Content" value={text} onChange={setText} />}
       <div className="flex gap-3">
-        <Button word="Cancel" onClick={() => void navigate({ to: '/docker/volumes/$name', params: { name: volume }, search: { path: parent(before) || undefined } })} />
+        <ButtonLink word="Cancel" to="/docker/volumes/$name" params={{ name: volume }} search={{ path: parent(before) || undefined }} />
         <Button word="Save" submit disabled={path === '' || path.endsWith('/') || (old !== undefined && text === old) || propose.isPending} />
       </div>
     </form>

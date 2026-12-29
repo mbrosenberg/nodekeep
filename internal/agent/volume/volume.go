@@ -21,8 +21,8 @@ import (
 const (
 	// maxFiles bounds the list of a folder.
 	maxFiles = 1000
-	// MaxText bounds a file that can be shown and edited.
-	MaxText = 512 << 10
+	// maxText bounds a file that can be shown and edited.
+	maxText = 512 << 10
 )
 
 var (
@@ -131,7 +131,7 @@ func (v Volume) Text(name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if info.Size() > MaxText {
+	if info.Size() > maxText {
 		return "", fault.Newf("%s is too large to be shown.", path.Base(name))
 	}
 	content, err := v.root.ReadFile(name)
@@ -144,13 +144,16 @@ func (v Volume) Text(name string) (string, error) {
 	return string(content), nil
 }
 
-// Exists reports whether there is a file. It is an error if something else is there.
-func (v Volume) Exists(name string) (bool, error) {
-	_, _, err := v.regular(name)
+// Size returns the size of a file. exists is false if nothing is there.
+func (v Volume) Size(name string) (size int64, exists bool, err error) {
+	_, info, err := v.regular(name)
 	if errors.Is(err, errNoFile) {
-		return false, nil
+		return 0, false, nil
 	}
-	return err == nil, err
+	if err != nil {
+		return 0, false, err
+	}
+	return info.Size(), true, nil
 }
 
 // Copy writes a file of the volume to a file outside.

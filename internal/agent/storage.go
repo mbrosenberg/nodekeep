@@ -5,6 +5,8 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -119,7 +121,7 @@ func (s *service) ListImages(ctx context.Context, _ *connect.Request[nodekeepv1.
 }
 
 // volumeOwner returns the title of what a volume belongs to, or an empty text.
-func (s *service) volumeOwner(all map[string]apps.App, volume docker.Volume, containers []docker.Container) string {
+func volumeOwner(all map[string]apps.App, volume docker.Volume, containers []docker.Container) string {
 	projects := []string{volume.Project}
 	for _, container := range containers {
 		projects = append(projects, container.Stack)
@@ -164,11 +166,34 @@ func (s *service) ListVolumes(ctx context.Context, _ *connect.Request[nodekeepv1
 	for _, volume := range volumes {
 		users := usersOf(volume.Name, containers)
 		response.Volumes = append(response.Volumes, &nodekeepv1.Volume{
-			Name: volume.Name, App: s.volumeOwner(all, volume, users), Containers: namesOf(users), SizeBytes: volume.Size,
-			CreateTime: timestamppb.New(volume.CreatedAt), HasFiles: volume.Folder != "",
+			Name: volume.Name, App: volumeOwner(all, volume, users), Containers: namesOf(users), HasFiles: volume.Folder != "",
 		})
 	}
 	return connect.NewResponse(response), nil
+}
+
+// volumeSizes remembers for a while how large the volumes are, because the engine reads all
+// their folders to find out.
+type volumeSizes struct {
+	mu    sync.Mutex
+	sizes map[string]uint64
+	at    time.Time
+}
+
+const volumeSizesAge = 10 * time.Minute
+
+func (s *service) GetVolumeSizes(ctx context.Context, _ *connect.Request[nodekeepv1.GetVolumeSizesRequest]) (*connect.Response[nodekeepv1.GetVolumeSizesResponse], error) {
+	known := &s.volumeSizes
+	known.mu.Lock()
+	defer known.mu.Unlock()
+	if time.Since(known.at) > volumeSizesAge {
+		sizes, err := s.Docker.VolumeSizes(ctx)
+		if err != nil {
+			return nil, err
+		}
+		known.sizes, known.at = sizes, time.Now()
+	}
+	return connect.NewResponse(&nodekeepv1.GetVolumeSizesResponse{Sizes: known.sizes}), nil
 }
 
 func (s *service) registerDocker() {
@@ -186,10 +211,10 @@ func (s *service) planRemoveImages(ctx context.Context, _ store.User, c *nodekee
 		Title: "Remove the images that nobody needs", Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_DOCKER}, Locks: []string{"images"},
 		OnFailure: "The images that are removed already stay removed. Nodekeep downloads them again if an app needs them.",
 	}
-	ids := c.GetRemoveImages().GetIds()
+	id := c.GetRemoveImages().GetId()
 	var freed uint64
 	for _, image := range images {
-		if len(ids) > 0 && !slices.Contains(ids, image.ID) || len(ids) == 0 && image.needed() {
+		if id != "" && image.ID != id || id == "" && image.needed() {
 			continue
 		}
 		if len(image.containers) > 0 {
@@ -207,11 +232,11 @@ func (s *service) planRemoveImages(ctx context.Context, _ store.User, c *nodekee
 		}})
 	}
 	switch {
-	case len(plan.Steps) == 0 && len(ids) > 0:
+	case len(plan.Steps) == 0 && id != "":
 		return nil, fault.New("This image is not here any more.")
 	case len(plan.Steps) == 0:
 		return nil, fault.New("There is nothing to clean up. All images are in use, or kept to go back to.")
-	case len(ids) == 1:
+	case id != "":
 		plan.Title = plan.Steps[0].Title
 	}
 	plan.Differences = []*nodekeepv1.Difference{{Label: "Free again", After: text.Size(freed)}}
@@ -219,26 +244,25 @@ func (s *service) planRemoveImages(ctx context.Context, _ store.User, c *nodekee
 	return plan, nil
 }
 
-// findVolume returns a volume with the containers that use it.
-func (s *service) findVolume(ctx context.Context, name string) (docker.Volume, []docker.Container, error) {
+func (s *service) findVolume(ctx context.Context, name string) (docker.Volume, error) {
 	volume, err := s.Docker.Volume(ctx, name)
 	if errors.Is(err, docker.ErrNotFound) {
-		return docker.Volume{}, nil, fault.Newf("There is no volume named %s.", name)
+		return docker.Volume{}, fault.Newf("There is no volume named %s.", name)
 	}
-	if err != nil {
-		return docker.Volume{}, nil, err
-	}
-	containers, err := s.Docker.List(ctx)
-	return volume, usersOf(name, containers), err
+	return volume, err
 }
 
 func (s *service) planRemoveVolume(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 	name := c.GetRemoveVolume().GetName()
-	volume, users, err := s.findVolume(ctx, name)
+	volume, err := s.findVolume(ctx, name)
 	if err != nil {
 		return nil, err
 	}
-	if len(users) > 0 {
+	containers, err := s.Docker.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if users := usersOf(name, containers); len(users) > 0 {
 		return nil, fault.Newf("%s uses this volume.", users[0].Name)
 	}
 	plan := &change.Plan{
@@ -250,7 +274,7 @@ func (s *service) planRemoveVolume(ctx context.Context, _ store.User, c *nodekee
 	if err != nil {
 		return nil, err
 	}
-	if owner := s.volumeOwner(all, volume, nil); owner != "" {
+	if owner := volumeOwner(all, volume, nil); owner != "" {
 		plan.Warnings = append(plan.Warnings, owner+" begins without data if it uses this volume again.")
 	}
 	return plan, nil
@@ -258,41 +282,19 @@ func (s *service) planRemoveVolume(ctx context.Context, _ store.User, c *nodekee
 
 func volumeLock(name string) string { return "volume/" + name }
 
-// unmanaged returns a container that nobody manages, with all others of its Compose
-// project.
-func (s *service) unmanaged(ctx context.Context, name string) ([]docker.Container, error) {
-	containers, err := s.Docker.List(ctx)
-	if err != nil {
-		return nil, err
-	}
-	_, _, unmanaged, err := s.group(ctx, containers)
-	if err != nil {
-		return nil, err
-	}
-	i := slices.IndexFunc(unmanaged, func(c docker.Container) bool { return c.Name == name })
-	if i < 0 {
-		return nil, fault.Newf("There is no container named %s that nobody manages.", name)
-	}
-	found := unmanaged[i]
-	if found.Stack == "" {
-		return []docker.Container{found}, nil
-	}
-	return slices.DeleteFunc(unmanaged, func(c docker.Container) bool { return c.Stack != found.Stack }), nil
-}
-
 func (s *service) planRemoveContainer(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
-	name := c.GetRemoveContainer().GetName()
-	group, err := s.unmanaged(ctx, name)
+	target := c.GetRemoveContainer().GetName()
+	// Without a workload, only those that nobody manages are found.
+	w, name, err := s.find(ctx, &nodekeepv1.WorkloadTarget{Container: target})
 	if err != nil {
 		return nil, err
 	}
-	container := group[slices.IndexFunc(group, func(c docker.Container) bool { return c.Name == name })]
-	plan := &change.Plan{
-		Title: "Remove " + name, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_WORKLOADS, nodekeepv1.Topic_TOPIC_DOCKER}, Locks: []string{"container/" + name},
-		Warnings: []string{"Nodekeep does not know how it was started, so it cannot bring it back. Its volumes stay."}, Summary: name + " is removed.",
-		Steps: []change.Step{{Title: "Remove " + name, Do: s.control(s.Docker.Remove, container)}},
-	}
-	if container.State == "running" {
+	plan := workloadPlan("Remove "+name, w)
+	plan.Topics = append(plan.Topics, nodekeepv1.Topic_TOPIC_DOCKER)
+	plan.Warnings = []string{"Nodekeep does not know how it was started, so it cannot bring it back. Its volumes stay."}
+	plan.Steps = []change.Step{{Title: "Remove " + name, Do: s.control(s.Docker.Remove, w.containers[0])}}
+	plan.Summary = name + " is removed."
+	if runs(w.containers[0]) {
 		plan.Downtime = name + " is gone."
 	}
 	return plan, nil

@@ -1,5 +1,4 @@
 import { timestampMs } from '@bufbuild/protobuf/wkt'
-import { useQuery } from '@tanstack/react-query'
 import { useParams } from '@tanstack/react-router'
 import { lazy, type ReactNode, Suspense, useEffect, useState } from 'react'
 import { api, follow, messageOf } from '../api'
@@ -11,6 +10,7 @@ import { Log, type LogLine } from '../ui/log'
 import { useNotice } from '../ui/notice-context'
 import { Note, Page, Section, Status, type Tone } from '../ui/parts'
 import { runStatuses } from './run-status'
+import { useRunResult } from './use-run-result'
 
 // Few people ever open one, and it is as large as everything else together.
 const Terminal = lazy(() => import('../ui/terminal'))
@@ -74,14 +74,9 @@ function Fact({ name, children }: { name: string; children: ReactNode }) {
   )
 }
 
-/** What the run has made for the user who started it, such as a link. The node forgets it soon. */
+/** What the run has made for the user who started it, such as a link. */
 function Result({ run }: { run: string }) {
-  const result = useQuery({
-    queryKey: ['run-result', run],
-    queryFn: ({ signal }) => api.getRunResult({ runId: run }, { signal }).catch(() => null),
-    // Nobody finds a secret in the memory of the page after leaving it.
-    gcTime: 0,
-  })
+  const result = useRunResult(run)
   const [copied, setCopied] = useState(false)
   const notice = useNotice()
   if (!result.data) return null

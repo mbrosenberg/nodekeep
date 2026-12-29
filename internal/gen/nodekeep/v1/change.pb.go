@@ -495,7 +495,7 @@ func (x *Change) GetRemoveContainer() *RemoveContainer {
 	return nil
 }
 
-func (x *Change) GetShowFile() *ShowFile {
+func (x *Change) GetShowFile() *VolumePath {
 	if x != nil {
 		if x, ok := x.Change.(*Change_ShowFile); ok {
 			return x.ShowFile
@@ -598,7 +598,7 @@ type Change_RemoveContainer struct {
 }
 
 type Change_ShowFile struct {
-	ShowFile *ShowFile `protobuf:"bytes,22,opt,name=show_file,json=showFile,proto3,oneof"`
+	ShowFile *VolumePath `protobuf:"bytes,22,opt,name=show_file,json=showFile,proto3,oneof"`
 }
 
 type Change_ChangeFile struct {
@@ -1756,6 +1756,7 @@ func (x *GetRunResultResponse) GetFile() *VolumePath {
 	return nil
 }
 
+// VolumePath is a file in a volume.
 type VolumePath struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Volume        string                 `protobuf:"bytes,1,opt,name=volume,proto3" json:"volume,omitempty"`
@@ -1893,7 +1894,7 @@ var File_nodekeep_v1_change_proto protoreflect.FileDescriptor
 
 const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\n" +
-	"\x18nodekeep/v1/change.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x15nodekeep/v1/app.proto\x1a\x1bnodekeep/v1/container.proto\x1a\x18nodekeep/v1/docker.proto\x1a\x18nodekeep/v1/secret.proto\x1a\x1anodekeep/v1/settings.proto\"\xdd\n" +
+	"\x18nodekeep/v1/change.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x15nodekeep/v1/app.proto\x1a\x1bnodekeep/v1/container.proto\x1a\x18nodekeep/v1/docker.proto\x1a\x18nodekeep/v1/secret.proto\x1a\x1anodekeep/v1/settings.proto\"\xdf\n" +
 	"\n" +
 	"\x06Change\x121\n" +
 	"\bundo_run\x18\x01 \x01(\v2\x14.nodekeep.v1.UndoRunH\x00R\aundoRun\x127\n" +
@@ -1919,8 +1920,8 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\ropen_terminal\x18\x12 \x01(\v2\x19.nodekeep.v1.OpenTerminalH\x00R\fopenTerminal\x12@\n" +
 	"\rremove_images\x18\x13 \x01(\v2\x19.nodekeep.v1.RemoveImagesH\x00R\fremoveImages\x12@\n" +
 	"\rremove_volume\x18\x14 \x01(\v2\x19.nodekeep.v1.RemoveVolumeH\x00R\fremoveVolume\x12I\n" +
-	"\x10remove_container\x18\x15 \x01(\v2\x1c.nodekeep.v1.RemoveContainerH\x00R\x0fremoveContainer\x124\n" +
-	"\tshow_file\x18\x16 \x01(\v2\x15.nodekeep.v1.ShowFileH\x00R\bshowFile\x12:\n" +
+	"\x10remove_container\x18\x15 \x01(\v2\x1c.nodekeep.v1.RemoveContainerH\x00R\x0fremoveContainer\x126\n" +
+	"\tshow_file\x18\x16 \x01(\v2\x17.nodekeep.v1.VolumePathH\x00R\bshowFile\x12:\n" +
 	"\vchange_file\x18\x17 \x01(\v2\x17.nodekeep.v1.ChangeFileH\x00R\n" +
 	"changeFileB\b\n" +
 	"\x06change\" \n" +
@@ -2091,9 +2092,8 @@ var file_nodekeep_v1_change_proto_goTypes = []any{
 	(*RemoveImages)(nil),          // 40: nodekeep.v1.RemoveImages
 	(*RemoveVolume)(nil),          // 41: nodekeep.v1.RemoveVolume
 	(*RemoveContainer)(nil),       // 42: nodekeep.v1.RemoveContainer
-	(*ShowFile)(nil),              // 43: nodekeep.v1.ShowFile
-	(*ChangeFile)(nil),            // 44: nodekeep.v1.ChangeFile
-	(*timestamppb.Timestamp)(nil), // 45: google.protobuf.Timestamp
+	(*ChangeFile)(nil),            // 43: nodekeep.v1.ChangeFile
+	(*timestamppb.Timestamp)(nil), // 44: google.protobuf.Timestamp
 }
 var file_nodekeep_v1_change_proto_depIdxs = []int32{
 	5,  // 0: nodekeep.v1.Change.undo_run:type_name -> nodekeep.v1.UndoRun
@@ -2116,22 +2116,22 @@ var file_nodekeep_v1_change_proto_depIdxs = []int32{
 	40, // 17: nodekeep.v1.Change.remove_images:type_name -> nodekeep.v1.RemoveImages
 	41, // 18: nodekeep.v1.Change.remove_volume:type_name -> nodekeep.v1.RemoveVolume
 	42, // 19: nodekeep.v1.Change.remove_container:type_name -> nodekeep.v1.RemoveContainer
-	43, // 20: nodekeep.v1.Change.show_file:type_name -> nodekeep.v1.ShowFile
-	44, // 21: nodekeep.v1.Change.change_file:type_name -> nodekeep.v1.ChangeFile
+	24, // 20: nodekeep.v1.Change.show_file:type_name -> nodekeep.v1.VolumePath
+	43, // 21: nodekeep.v1.Change.change_file:type_name -> nodekeep.v1.ChangeFile
 	4,  // 22: nodekeep.v1.PlanChangeRequest.change:type_name -> nodekeep.v1.Change
 	11, // 23: nodekeep.v1.PlanChangeResponse.plan:type_name -> nodekeep.v1.Plan
 	11, // 24: nodekeep.v1.GetPlanResponse.plan:type_name -> nodekeep.v1.Plan
 	12, // 25: nodekeep.v1.Plan.differences:type_name -> nodekeep.v1.Difference
-	45, // 26: nodekeep.v1.Plan.expire_time:type_name -> google.protobuf.Timestamp
+	44, // 26: nodekeep.v1.Plan.expire_time:type_name -> google.protobuf.Timestamp
 	17, // 27: nodekeep.v1.ApplyPlanResponse.run:type_name -> nodekeep.v1.Run
 	0,  // 28: nodekeep.v1.Run.status:type_name -> nodekeep.v1.RunStatus
-	45, // 29: nodekeep.v1.Run.start_time:type_name -> google.protobuf.Timestamp
-	45, // 30: nodekeep.v1.Run.end_time:type_name -> google.protobuf.Timestamp
+	44, // 29: nodekeep.v1.Run.start_time:type_name -> google.protobuf.Timestamp
+	44, // 30: nodekeep.v1.Run.end_time:type_name -> google.protobuf.Timestamp
 	18, // 31: nodekeep.v1.Run.steps:type_name -> nodekeep.v1.RunStep
 	1,  // 32: nodekeep.v1.RunStep.status:type_name -> nodekeep.v1.StepStatus
 	17, // 33: nodekeep.v1.StreamRunResponse.run:type_name -> nodekeep.v1.Run
 	21, // 34: nodekeep.v1.StreamRunResponse.lines:type_name -> nodekeep.v1.RunLogLine
-	45, // 35: nodekeep.v1.RunLogLine.time:type_name -> google.protobuf.Timestamp
+	44, // 35: nodekeep.v1.RunLogLine.time:type_name -> google.protobuf.Timestamp
 	2,  // 36: nodekeep.v1.RunLogLine.level:type_name -> nodekeep.v1.LogLevel
 	24, // 37: nodekeep.v1.GetRunResultResponse.file:type_name -> nodekeep.v1.VolumePath
 	3,  // 38: nodekeep.v1.WatchEventsResponse.topics:type_name -> nodekeep.v1.Topic

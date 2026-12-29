@@ -30,11 +30,9 @@ type Image struct {
 type Volume struct {
 	Name string
 	// Project is the project of Docker Compose that has made it.
-	Project   string
-	CreatedAt time.Time
+	Project string
 	// Folder is where its files are on this node. Empty if they are somewhere else.
 	Folder string
-	Size   uint64
 }
 
 // Images returns the images on this node, the largest first.
@@ -64,35 +62,51 @@ func (c *Client) Images(ctx context.Context) ([]Image, error) {
 
 type volume struct {
 	Name, Driver, Mountpoint string
-	CreatedAt                time.Time
 	Labels, Options          map[string]string
-	UsageData                struct{ Size int64 }
 }
 
 func (v volume) read() Volume {
-	result := Volume{Name: v.Name, Project: v.Labels["com.docker.compose.project"], CreatedAt: v.CreatedAt, Size: uint64(max(0, v.UsageData.Size))}
+	result := Volume{Name: v.Name, Project: v.Labels["com.docker.compose.project"]}
 	if v.Driver == "local" && len(v.Options) == 0 {
 		result.Folder = v.Mountpoint
 	}
 	return result
 }
 
-// Volumes returns the volumes on this node by name. It takes a while if they have many
-// files, because the engine counts them.
+// Volumes returns the volumes on this node by name.
 func (c *Client) Volumes(ctx context.Context) ([]Volume, error) {
-	var usage struct{ Volumes []volume }
-	if err := c.usage(ctx, "volume", &usage); err != nil {
+	var list struct{ Volumes []volume }
+	if err := c.getJSON(ctx, "/volumes", nil, &list); err != nil {
 		return nil, err
 	}
-	volumes := make([]Volume, 0, len(usage.Volumes))
-	for _, item := range usage.Volumes {
+	volumes := make([]Volume, 0, len(list.Volumes))
+	for _, item := range list.Volumes {
 		volumes = append(volumes, item.read())
 	}
 	slices.SortFunc(volumes, func(a, b Volume) int { return strings.Compare(a.Name, b.Name) })
 	return volumes, nil
 }
 
-// Volume returns a volume without its size.
+// VolumeSizes returns the bytes in the volumes by name. It takes a while if they have many
+// files, because the engine counts them all.
+func (c *Client) VolumeSizes(ctx context.Context) (map[string]uint64, error) {
+	var usage struct {
+		Volumes []struct {
+			Name      string
+			UsageData struct{ Size int64 }
+		}
+	}
+	if err := c.usage(ctx, "volume", &usage); err != nil {
+		return nil, err
+	}
+	sizes := map[string]uint64{}
+	for _, item := range usage.Volumes {
+		sizes[item.Name] = uint64(max(0, item.UsageData.Size))
+	}
+	return sizes, nil
+}
+
+// Volume returns a volume.
 func (c *Client) Volume(ctx context.Context, name string) (Volume, error) {
 	if !validVolume.MatchString(name) {
 		return Volume{}, ErrNotFound
@@ -102,9 +116,9 @@ func (c *Client) Volume(ctx context.Context, name string) (Volume, error) {
 	return item.read(), err
 }
 
-// usage asks for the use of the disk. Later versions of the API answer in another form.
+// usage asks for the use of the disk.
 func (c *Client) usage(ctx context.Context, kind string, target any) error {
-	resp, err := accepted(send(ctx, c.slow, http.MethodGet, "/v1.44/system/df", url.Values{"type": {kind}}, nil))
+	resp, err := accepted(send(ctx, c.slow, http.MethodGet, "/system/df", url.Values{"type": {kind}}, nil))
 	if err != nil {
 		return err
 	}
@@ -122,11 +136,12 @@ func (c *Client) RemoveImage(ctx context.Context, id string) error {
 	if err := c.getJSON(ctx, "/images/"+id+"/json", nil, &image); err != nil {
 		return err
 	}
-	if len(image.RepoTags) == 0 {
-		return c.do(ctx, http.MethodDelete, "/images/"+id, nil, nil)
-	}
 	// The image itself goes with the last of its names.
-	for _, name := range image.RepoTags {
+	names := image.RepoTags
+	if len(names) == 0 {
+		names = []string{id}
+	}
+	for _, name := range names {
 		if err := c.do(ctx, http.MethodDelete, "/images/"+name, nil, nil); err != nil {
 			return err
 		}

@@ -25,8 +25,8 @@ func (b *browser) images() map[string]*nodekeepv1.Image {
 	return images
 }
 
-func removeImages(ids ...string) *nodekeepv1.Change {
-	return &nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveImages{RemoveImages: &nodekeepv1.RemoveImages{Ids: ids}}}
+func removeImages(id string) *nodekeepv1.Change {
+	return &nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveImages{RemoveImages: &nodekeepv1.RemoveImages{Id: id}}}
 }
 
 func TestImages(t *testing.T) {
@@ -39,12 +39,12 @@ func TestImages(t *testing.T) {
 		t.Errorf("images = %v and %v", now, before)
 	}
 	b.refused(removeImages(now.GetId()))
-	b.must(removeImages())
+	b.must(removeImages(""))
 	images = b.images()
 	if images["ghcr.io/example/photos:2.4.0"] == nil || images["ghcr.io/example/tools:0.3.0"] != nil {
 		t.Errorf("images = %v", images)
 	}
-	b.refused(removeImages())
+	b.refused(removeImages(""))
 	b.must(removeImages(before.GetId()))
 	if b.images()["ghcr.io/example/photos:2.4.0"] != nil {
 		t.Error("the image is still there")
@@ -91,7 +91,7 @@ func TestVolumeFiles(t *testing.T) {
 	if got := list(""); !slices.Equal(got, []string{"albums", "settings.json"}) {
 		t.Errorf("files = %q", got)
 	}
-	run := b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_ShowFile{ShowFile: &nodekeepv1.ShowFile{Volume: "photos_data", Path: "settings.json"}}})
+	run := b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_ShowFile{ShowFile: &nodekeepv1.VolumePath{Volume: "photos_data", Path: "settings.json"}}})
 	result, err := b.api.GetRunResult(t.Context(), connect.NewRequest(&nodekeepv1.GetRunResultRequest{RunId: run.GetId()}))
 	if err != nil || !strings.Contains(result.Msg.GetValue(), "trash_days") || result.Msg.GetFile().GetPath() != "settings.json" {
 		t.Errorf("result = %v, %v", result, err)

@@ -39,10 +39,15 @@ message Volume {
   string app = 2;
   // Names of the containers that use it.
   repeated string containers = 3;
-  uint64 size_bytes = 4;
-  google.protobuf.Timestamp create_time = 5;
   // Whether its files are on this node, where Nodekeep can show them.
-  bool has_files = 6;
+  bool has_files = 4;
+}
+
+message GetVolumeSizesRequest {}
+
+message GetVolumeSizesResponse {
+  // By the name of the volume, in bytes.
+  map<string, uint64> sizes = 1;
 }
 
 message ListVolumeFilesRequest {
@@ -69,7 +74,7 @@ message VolumeFile {
 // RemoveImages removes images that no container uses.
 message RemoveImages {
   // Empty for all that nobody needs.
-  repeated string ids = 1;
+  string id = 1;
 }
 
 // RemoveVolume deletes a volume with its data.
@@ -80,12 +85,6 @@ message RemoveVolume {
 // RemoveContainer removes a container that Nodekeep does not manage.
 message RemoveContainer {
   string name = 1;
-}
-
-// ShowFile shows a text file of a volume once, to the user who has confirmed it.
-message ShowFile {
-  string volume = 1;
-  string path = 2;
 }
 
 // ChangeFile changes a file of a volume, and keeps a copy of what was there.

@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"io/fs"
-	"log/slog"
 	"os"
 	"path"
 	"path/filepath"
@@ -17,35 +16,39 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
-	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/agent/volume"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 )
 
-// copyLifetime is how long the copy of a changed file is kept.
-const copyLifetime = 30 * 24 * time.Hour
+const (
+	// copyLifetime is how long the copy of a changed file is kept.
+	copyLifetime = 30 * 24 * time.Hour
+	// maxCopy bounds a file of which a copy is kept.
+	maxCopy = 100 << 20
+)
 
 var validRunID = regexp.MustCompile(`^[a-z0-9]{1,64}$`)
 
-func (s *service) copyOf(run string) string { return filepath.Join(s.Platform.Dir, "copies", run) }
+func copiesIn(stateDir string) string { return filepath.Join(stateDir, "copies") }
+
+func (s *service) copies() string { return copiesIn(s.Platform.Dir) }
 
 // openVolume opens the files of a volume.
-func (s *service) openVolume(ctx context.Context, name string) (volume.Volume, []docker.Container, error) {
-	found, users, err := s.findVolume(ctx, name)
+func (s *service) openVolume(ctx context.Context, name string) (volume.Volume, error) {
+	found, err := s.findVolume(ctx, name)
 	if err != nil {
-		return volume.Volume{}, nil, err
+		return volume.Volume{}, err
 	}
 	if found.Folder == "" {
-		return volume.Volume{}, nil, fault.New("The files of this volume are not on this node.")
+		return volume.Volume{}, fault.New("The files of this volume are not on this node.")
 	}
-	files, err := volume.Open(found.Folder)
-	return files, users, err
+	return volume.Open(found.Folder)
 }
 
 func (s *service) ListVolumeFiles(ctx context.Context, req *connect.Request[nodekeepv1.ListVolumeFilesRequest]) (*connect.Response[nodekeepv1.ListVolumeFilesResponse], error) {
-	files, users, err := s.openVolume(ctx, req.Msg.GetVolume())
+	files, err := s.openVolume(ctx, req.Msg.GetVolume())
 	if err != nil {
 		return nil, err
 	}
@@ -54,7 +57,11 @@ func (s *service) ListVolumeFiles(ctx context.Context, req *connect.Request[node
 	if err != nil {
 		return nil, err
 	}
-	response := &nodekeepv1.ListVolumeFilesResponse{More: more, Containers: namesOf(users)}
+	containers, err := s.Docker.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	response := &nodekeepv1.ListVolumeFilesResponse{More: more, Containers: namesOf(usersOf(req.Msg.GetVolume(), containers))}
 	for _, file := range list {
 		response.Files = append(response.Files, &nodekeepv1.VolumeFile{
 			Name: file.Name, Folder: file.Folder, SizeBytes: uint64(max(0, file.Size)), ChangeTime: timestamppb.New(file.Changed),
@@ -69,50 +76,49 @@ func (s *service) registerFiles() {
 }
 
 func (s *service) planShowFile(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
-	target := &nodekeepv1.VolumePath{Volume: c.GetShowFile().GetVolume(), Path: c.GetShowFile().GetPath()}
-	files, _, err := s.openVolume(ctx, target.GetVolume())
+	target := c.GetShowFile()
+	files, err := s.openVolume(ctx, target.GetVolume())
 	if err != nil {
 		return nil, err
 	}
 	defer files.Close()
-	if exists, err := files.Exists(target.GetPath()); err != nil {
+	if _, exists, err := files.Size(target.GetPath()); err != nil {
 		return nil, err
 	} else if !exists {
 		return nil, fault.New("There is no such file.")
 	}
 	name := path.Base(target.GetPath())
 	return &change.Plan{Title: "Show " + name + " of " + target.GetVolume(), Summary: "The file was shown once.", Steps: []change.Step{{Title: "Read the file", Do: func(ctx context.Context, run *change.Run) error {
-		files, _, err := s.openVolume(ctx, target.GetVolume())
-		if err != nil {
-			return err
-		}
-		defer files.Close()
-		text, err := files.Text(target.GetPath())
-		if err != nil {
-			return err
-		}
-		run.SetResult(change.Result{Label: name, Value: text, Hint: "It disappears after 15 minutes.", File: target})
-		return nil
+		return s.withVolume(ctx, target.GetVolume(), func(files volume.Volume) error {
+			text, err := files.Text(target.GetPath())
+			if err != nil {
+				return err
+			}
+			run.SetResult(change.Result{Label: name, Value: text, Hint: "It disappears after 15 minutes.", File: target})
+			return nil
+		})
 	}}}}, nil
 }
 
 func (s *service) planChangeFile(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 	request := c.GetChangeFile()
-	files, users, err := s.openVolume(ctx, request.GetVolume())
+	files, err := s.openVolume(ctx, request.GetVolume())
 	if err != nil {
 		return nil, err
 	}
 	defer files.Close()
-	exists, err := files.Exists(request.GetPath())
+	size, exists, err := files.Size(request.GetPath())
+	if err != nil {
+		return nil, err
+	}
+	containers, err := s.Docker.List(ctx)
 	if err != nil {
 		return nil, err
 	}
 	name := strings.Trim(path.Clean("/"+request.GetPath()), "/")
 	plan := &change.Plan{Locks: []string{volumeLock(request.GetVolume())}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_DOCKER}}
-	for _, user := range users {
-		if user.State == "running" {
-			plan.Warnings = append(plan.Warnings, user.Name+" may read the file only when it starts again.")
-		}
+	for _, user := range inState(usersOf(request.GetVolume(), containers), true) {
+		plan.Warnings = append(plan.Warnings, user.Name+" may read the file only when it starts again.")
 	}
 
 	var write func(volume.Volume) error
@@ -125,7 +131,7 @@ func (s *service) planChangeFile(ctx context.Context, _ store.User, c *nodekeepv
 		if !validRunID.MatchString(to.CopyRunId) {
 			return nil, fault.New("There is no such copy.")
 		}
-		kept := s.copyOf(to.CopyRunId)
+		kept := filepath.Join(s.copies(), to.CopyRunId)
 		if _, err := os.Stat(kept); errors.Is(err, fs.ErrNotExist) {
 			return nil, fault.New("The copy of this file was kept for 30 days, and is gone.")
 		}
@@ -146,7 +152,11 @@ func (s *service) planChangeFile(ctx context.Context, _ store.User, c *nodekeepv
 	default:
 		return nil, fault.New("The request does not say what to do with the file.")
 	}
-	if exists {
+	keep := exists && size <= maxCopy
+	if exists && !keep {
+		plan.Warnings = append(plan.Warnings, "The file is too large to keep a copy of it. Only a backup can bring it back.")
+	}
+	if keep {
 		plan.Steps = append(plan.Steps, change.Step{Title: "Keep a copy for 30 days", Do: func(ctx context.Context, run *change.Run) error {
 			return s.withVolume(ctx, request.GetVolume(), func(files volume.Volume) error { return s.keep(files, name, run) })
 		}})
@@ -155,8 +165,11 @@ func (s *service) planChangeFile(ctx context.Context, _ store.User, c *nodekeepv
 		if err := s.withVolume(ctx, request.GetVolume(), write); err != nil {
 			return err
 		}
+		if exists && !keep {
+			return nil
+		}
 		undo := &nodekeepv1.ChangeFile{Volume: request.GetVolume(), Path: name, To: &nodekeepv1.ChangeFile_Remove{Remove: true}}
-		if exists {
+		if keep {
 			undo.To = &nodekeepv1.ChangeFile_CopyRunId{CopyRunId: run.ID()}
 		}
 		run.SetUndo(&nodekeepv1.Change{Change: &nodekeepv1.Change_ChangeFile{ChangeFile: undo}})
@@ -166,7 +179,7 @@ func (s *service) planChangeFile(ctx context.Context, _ store.User, c *nodekeepv
 }
 
 func (s *service) withVolume(ctx context.Context, name string, do func(volume.Volume) error) error {
-	files, _, err := s.openVolume(ctx, name)
+	files, err := s.openVolume(ctx, name)
 	if err != nil {
 		return err
 	}
@@ -174,22 +187,24 @@ func (s *service) withVolume(ctx context.Context, name string, do func(volume.Vo
 	return do(files)
 }
 
-// keep copies a file for the undo of a run, and removes copies that are too old.
+// keep copies a file for the undo of a run.
 func (s *service) keep(files volume.Volume, name string, run *change.Run) error {
-	dir := filepath.Dir(s.copyOf(run.ID()))
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := os.MkdirAll(s.copies(), 0o700); err != nil {
 		return err
 	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return err
+	return files.Copy(name, filepath.Join(s.copies(), run.ID()))
+}
+
+// RemoveOldCopies removes the copies of changed files that are too old.
+func RemoveOldCopies(stateDir string) error {
+	entries, err := os.ReadDir(copiesIn(stateDir))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
 	}
 	for _, entry := range entries {
-		if info, err := entry.Info(); err == nil && time.Since(info.ModTime()) > copyLifetime {
-			if err := os.Remove(filepath.Join(dir, entry.Name())); err != nil {
-				slog.Warn("an old copy of a file cannot be removed", "error", err)
-			}
+		if info, infoErr := entry.Info(); infoErr == nil && time.Since(info.ModTime()) > copyLifetime {
+			err = errors.Join(err, os.Remove(filepath.Join(copiesIn(stateDir), entry.Name())))
 		}
 	}
-	return files.Copy(name, s.copyOf(run.ID()))
+	return err
 }

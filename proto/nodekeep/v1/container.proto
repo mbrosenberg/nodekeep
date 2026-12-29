@@ -58,9 +58,11 @@ message IsolationCheck {
 message Mount {
   // Path in the container.
   string target = 1;
-  // Name of the volume, or path on the node.
-  string source = 2;
+  // Where its files are on the node. Empty for a volume, and if they are in memory.
+  string path = 2;
   bool read_only = 3;
+  // Name of the volume, if it is one.
+  string volume = 4;
 }
 
 message ContainerNetwork {

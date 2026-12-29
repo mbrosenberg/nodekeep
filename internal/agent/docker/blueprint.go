@@ -3,6 +3,8 @@ package docker
 import (
 	"cmp"
 	"context"
+	"net"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,7 +18,7 @@ type Blueprint struct {
 	Command, Entrypoint []string
 	User, WorkingDir    string
 	// Environment has the values too, which may be secrets.
-	Environment            []Variable
+	Environment            map[string]string
 	Mounts                 []Mount
 	Tmpfs                  []string
 	Published              []PublishedPort
@@ -28,14 +30,14 @@ type Blueprint struct {
 	CapAdd, CapDrop        []string
 	Devices, Hosts, Groups []string
 	Sysctls                map[string]string
+	// Lost are the settings of the container that a blueprint does not have.
+	Lost []string
 }
-
-// Variable is one variable of a container.
-type Variable struct{ Name, Value string }
 
 type imageConfig struct {
 	Env, Cmd, Entrypoint []string
 	User, WorkingDir     string
+	Healthcheck          any
 }
 
 // Blueprint returns how a container was started.
@@ -49,22 +51,8 @@ func (c *Client) Blueprint(ctx context.Context, container Container) (Blueprint,
 			imageConfig
 			Image string
 		}
-		HostConfig struct {
-			Memory                      int64
-			RestartPolicy               struct{ Name string }
-			PortBindings                map[string][]binding
-			Privileged, ReadonlyRootfs  bool
-			CapAdd, CapDrop, ExtraHosts []string
-			GroupAdd                    []string
-			SecurityOpt                 []privilegeOption
-			NetworkMode                 string
-			Tmpfs, Sysctls              map[string]string
-			Devices                     []struct{ PathOnHost, PathInContainer, CgroupPermissions string }
-		}
-		Mounts []struct {
-			Type, Name, Source, Destination string
-			RW                              bool
-		}
+		HostConfig hostConfig
+		Mounts     []mount
 	}
 	if err := c.getJSON(ctx, "/containers/"+container.ID+"/json", nil, &detail); err != nil {
 		return Blueprint{}, err
@@ -77,8 +65,8 @@ func (c *Client) Blueprint(ctx context.Context, container Container) (Blueprint,
 	config, host := detail.Config, detail.HostConfig
 	b := Blueprint{
 		Name: container.Name, Image: config.Image, Service: container.Service,
-		RestartPolicy: cmp.Or(host.RestartPolicy.Name, "no"), Memory: uint64(max(0, host.Memory)), Published: published(host.PortBindings),
-		Privileged: host.Privileged, ReadOnly: host.ReadonlyRootfs, NoNewPrivileges: slices.Contains(host.SecurityOpt, 1),
+		RestartPolicy: host.RestartPolicy.Name, Memory: uint64(max(0, host.Memory)), Published: published(host.PortBindings),
+		Privileged: host.Privileged, ReadOnly: host.ReadonlyRootfs, NoNewPrivileges: host.noNewPrivileges() > 0, Environment: map[string]string{},
 		CapAdd: host.CapAdd, CapDrop: host.CapDrop, Hosts: host.ExtraHosts, Groups: host.GroupAdd, Sysctls: host.Sysctls,
 	}
 	if !slices.Equal(config.Entrypoint, image.Config.Entrypoint) {
@@ -97,43 +85,42 @@ func (c *Client) Blueprint(ctx context.Context, container Container) (Blueprint,
 	}
 	for _, item := range config.Env {
 		if name, value, ok := strings.Cut(item, "="); ok && !slices.Contains(image.Config.Env, item) {
-			b.Environment = append(b.Environment, Variable{name, value})
+			b.Environment[name] = value
 		}
 	}
-	for _, mount := range detail.Mounts {
-		switch item := (Mount{Target: mount.Destination, Source: mount.Source, ReadOnly: !mount.RW}); mount.Type {
-		case "volume":
-			item.Source = mount.Name
-			b.Mounts = append(b.Mounts, item)
-		case "bind":
-			b.Mounts = append(b.Mounts, item)
-		case "tmpfs":
-			b.Tmpfs = append(b.Tmpfs, mount.Destination)
+	for _, mount := range readMounts(detail.Mounts) {
+		if mount.Volume == "" && mount.Path == "" {
+			b.Tmpfs = append(b.Tmpfs, mount.Target)
+		} else {
+			b.Mounts = append(b.Mounts, mount)
 		}
 	}
 	for target, options := range host.Tmpfs {
 		b.Tmpfs = append(b.Tmpfs, strings.TrimSuffix(target+":"+options, ":"))
 	}
 	slices.Sort(b.Tmpfs)
-	slices.SortFunc(b.Mounts, func(a, b Mount) int { return cmp.Compare(a.Target, b.Target) })
 	for _, device := range host.Devices {
 		b.Devices = append(b.Devices, device.PathOnHost+":"+device.PathInContainer+":"+cmp.Or(device.CgroupPermissions, "rwm"))
+	}
+	if config.Healthcheck != nil && !reflect.DeepEqual(config.Healthcheck, image.Config.Healthcheck) {
+		b.Lost = append(b.Lost, "its health check")
+	}
+	if slices.Contains([]string{host.PidMode, host.IpcMode, host.UsernsMode}, "host") {
+		b.Lost = append(b.Lost, "that it sees the processes of the node")
 	}
 	return b, nil
 }
 
 // String returns the port like a Compose file has it.
 func (p PublishedPort) String() string {
-	text := strconv.Itoa(int(p.Port))
+	text := ":" + strconv.Itoa(int(p.Port))
 	if p.HostPort > 0 {
-		text = strconv.Itoa(int(p.HostPort)) + ":" + text
+		text = strconv.Itoa(int(p.HostPort)) + text
 	}
 	if p.HostIP != "" {
-		text = p.HostIP + ":" + text
-		if strings.Contains(p.HostIP, ":") {
-			text = "[" + p.HostIP + "]" + strings.TrimPrefix(text, p.HostIP)
-		}
+		text = net.JoinHostPort(p.HostIP, text)
 	}
+	text = strings.TrimPrefix(text, ":")
 	if p.Protocol != "tcp" {
 		text += "/" + p.Protocol
 	}

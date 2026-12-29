@@ -37,8 +37,13 @@ var (
 // defaultMemory is the limit for an app that says nothing about it.
 const defaultMemory = "256m"
 
+// fitting makes a name for Docker Compose from a text, or returns an empty one.
+func fitting(text string) string {
+	return strings.Trim(unfit.ReplaceAllString(strings.ToLower(text), "-"), "-")
+}
+
 func draft(name string) Draft {
-	name = strings.Trim(unfit.ReplaceAllString(strings.ToLower(name), "-"), "-")
+	name = fitting(name)
 	name = strings.TrimRight(name[:min(len(name), 30)], "-")
 	name = cmp.Or(name, "app")
 	return Draft{Name: name, App: App{Title: text.Capitalize(strings.ReplaceAll(name, "-", " "))}}
@@ -146,8 +151,7 @@ func composeFor(name, image string, volumes []string) string {
 			content.WriteString("    volumes:\n")
 			names.WriteString("\nvolumes:\n")
 		}
-		volume := strings.Trim(unfit.ReplaceAllString(strings.ToLower(path.Base(folder)), "-"), "-")
-		volume = cmp.Or(volume, "data")
+		volume := cmp.Or(fitting(path.Base(folder)), "data")
 		if strings.Contains(names.String(), "  "+volume+":\n") {
 			volume = fmt.Sprintf("%s-%d", volume, i+1)
 		}

@@ -124,9 +124,13 @@ func NewClient(socket string, hostMemory uint64) *Client {
 	}
 }
 
+// apiVersion is that of Docker 25. Without it, the form of the answers would change with
+// the engine.
+const apiVersion = "/v1.44"
+
 // send returns the response of the engine, whatever its status is.
 func send(ctx context.Context, client *http.Client, method, path string, query url.Values, body any) (*http.Response, error) {
-	target := url.URL{Scheme: "http", Host: "docker", Path: path, RawQuery: query.Encode()}
+	target := url.URL{Scheme: "http", Host: "docker", Path: apiVersion + path, RawQuery: query.Encode()}
 	var content io.Reader
 	if body != nil {
 		data, err := json.Marshal(body)

@@ -285,11 +285,9 @@ type Volume struct {
 	// Title of the app whose data it has. Empty if there is no such app any more.
 	App string `protobuf:"bytes,2,opt,name=app,proto3" json:"app,omitempty"`
 	// Names of the containers that use it.
-	Containers []string               `protobuf:"bytes,3,rep,name=containers,proto3" json:"containers,omitempty"`
-	SizeBytes  uint64                 `protobuf:"varint,4,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
-	CreateTime *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
+	Containers []string `protobuf:"bytes,3,rep,name=containers,proto3" json:"containers,omitempty"`
 	// Whether its files are on this node, where Nodekeep can show them.
-	HasFiles      bool `protobuf:"varint,6,opt,name=has_files,json=hasFiles,proto3" json:"has_files,omitempty"`
+	HasFiles      bool `protobuf:"varint,4,opt,name=has_files,json=hasFiles,proto3" json:"has_files,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -345,25 +343,92 @@ func (x *Volume) GetContainers() []string {
 	return nil
 }
 
-func (x *Volume) GetSizeBytes() uint64 {
-	if x != nil {
-		return x.SizeBytes
-	}
-	return 0
-}
-
-func (x *Volume) GetCreateTime() *timestamppb.Timestamp {
-	if x != nil {
-		return x.CreateTime
-	}
-	return nil
-}
-
 func (x *Volume) GetHasFiles() bool {
 	if x != nil {
 		return x.HasFiles
 	}
 	return false
+}
+
+type GetVolumeSizesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetVolumeSizesRequest) Reset() {
+	*x = GetVolumeSizesRequest{}
+	mi := &file_nodekeep_v1_docker_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetVolumeSizesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetVolumeSizesRequest) ProtoMessage() {}
+
+func (x *GetVolumeSizesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_docker_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetVolumeSizesRequest.ProtoReflect.Descriptor instead.
+func (*GetVolumeSizesRequest) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_docker_proto_rawDescGZIP(), []int{6}
+}
+
+type GetVolumeSizesResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// By the name of the volume, in bytes.
+	Sizes         map[string]uint64 `protobuf:"bytes,1,rep,name=sizes,proto3" json:"sizes,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetVolumeSizesResponse) Reset() {
+	*x = GetVolumeSizesResponse{}
+	mi := &file_nodekeep_v1_docker_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetVolumeSizesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetVolumeSizesResponse) ProtoMessage() {}
+
+func (x *GetVolumeSizesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_docker_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetVolumeSizesResponse.ProtoReflect.Descriptor instead.
+func (*GetVolumeSizesResponse) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_docker_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *GetVolumeSizesResponse) GetSizes() map[string]uint64 {
+	if x != nil {
+		return x.Sizes
+	}
+	return nil
 }
 
 type ListVolumeFilesRequest struct {
@@ -377,7 +442,7 @@ type ListVolumeFilesRequest struct {
 
 func (x *ListVolumeFilesRequest) Reset() {
 	*x = ListVolumeFilesRequest{}
-	mi := &file_nodekeep_v1_docker_proto_msgTypes[6]
+	mi := &file_nodekeep_v1_docker_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -389,7 +454,7 @@ func (x *ListVolumeFilesRequest) String() string {
 func (*ListVolumeFilesRequest) ProtoMessage() {}
 
 func (x *ListVolumeFilesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_docker_proto_msgTypes[6]
+	mi := &file_nodekeep_v1_docker_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -402,7 +467,7 @@ func (x *ListVolumeFilesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListVolumeFilesRequest.ProtoReflect.Descriptor instead.
 func (*ListVolumeFilesRequest) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_docker_proto_rawDescGZIP(), []int{6}
+	return file_nodekeep_v1_docker_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ListVolumeFilesRequest) GetVolume() string {
@@ -432,7 +497,7 @@ type ListVolumeFilesResponse struct {
 
 func (x *ListVolumeFilesResponse) Reset() {
 	*x = ListVolumeFilesResponse{}
-	mi := &file_nodekeep_v1_docker_proto_msgTypes[7]
+	mi := &file_nodekeep_v1_docker_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -444,7 +509,7 @@ func (x *ListVolumeFilesResponse) String() string {
 func (*ListVolumeFilesResponse) ProtoMessage() {}
 
 func (x *ListVolumeFilesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_docker_proto_msgTypes[7]
+	mi := &file_nodekeep_v1_docker_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -457,7 +522,7 @@ func (x *ListVolumeFilesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListVolumeFilesResponse.ProtoReflect.Descriptor instead.
 func (*ListVolumeFilesResponse) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_docker_proto_rawDescGZIP(), []int{7}
+	return file_nodekeep_v1_docker_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ListVolumeFilesResponse) GetFiles() []*VolumeFile {
@@ -493,7 +558,7 @@ type VolumeFile struct {
 
 func (x *VolumeFile) Reset() {
 	*x = VolumeFile{}
-	mi := &file_nodekeep_v1_docker_proto_msgTypes[8]
+	mi := &file_nodekeep_v1_docker_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -505,7 +570,7 @@ func (x *VolumeFile) String() string {
 func (*VolumeFile) ProtoMessage() {}
 
 func (x *VolumeFile) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_docker_proto_msgTypes[8]
+	mi := &file_nodekeep_v1_docker_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -518,7 +583,7 @@ func (x *VolumeFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VolumeFile.ProtoReflect.Descriptor instead.
 func (*VolumeFile) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_docker_proto_rawDescGZIP(), []int{8}
+	return file_nodekeep_v1_docker_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *VolumeFile) GetName() string {
@@ -553,14 +618,14 @@ func (x *VolumeFile) GetChangeTime() *timestamppb.Timestamp {
 type RemoveImages struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Empty for all that nobody needs.
-	Ids           []string `protobuf:"bytes,1,rep,name=ids,proto3" json:"ids,omitempty"`
+	Id            string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RemoveImages) Reset() {
 	*x = RemoveImages{}
-	mi := &file_nodekeep_v1_docker_proto_msgTypes[9]
+	mi := &file_nodekeep_v1_docker_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -572,7 +637,7 @@ func (x *RemoveImages) String() string {
 func (*RemoveImages) ProtoMessage() {}
 
 func (x *RemoveImages) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_docker_proto_msgTypes[9]
+	mi := &file_nodekeep_v1_docker_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -585,14 +650,14 @@ func (x *RemoveImages) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveImages.ProtoReflect.Descriptor instead.
 func (*RemoveImages) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_docker_proto_rawDescGZIP(), []int{9}
+	return file_nodekeep_v1_docker_proto_rawDescGZIP(), []int{11}
 }
 
-func (x *RemoveImages) GetIds() []string {
+func (x *RemoveImages) GetId() string {
 	if x != nil {
-		return x.Ids
+		return x.Id
 	}
-	return nil
+	return ""
 }
 
 // RemoveVolume deletes a volume with its data.
@@ -605,7 +670,7 @@ type RemoveVolume struct {
 
 func (x *RemoveVolume) Reset() {
 	*x = RemoveVolume{}
-	mi := &file_nodekeep_v1_docker_proto_msgTypes[10]
+	mi := &file_nodekeep_v1_docker_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -617,7 +682,7 @@ func (x *RemoveVolume) String() string {
 func (*RemoveVolume) ProtoMessage() {}
 
 func (x *RemoveVolume) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_docker_proto_msgTypes[10]
+	mi := &file_nodekeep_v1_docker_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -630,7 +695,7 @@ func (x *RemoveVolume) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveVolume.ProtoReflect.Descriptor instead.
 func (*RemoveVolume) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_docker_proto_rawDescGZIP(), []int{10}
+	return file_nodekeep_v1_docker_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *RemoveVolume) GetName() string {
@@ -650,7 +715,7 @@ type RemoveContainer struct {
 
 func (x *RemoveContainer) Reset() {
 	*x = RemoveContainer{}
-	mi := &file_nodekeep_v1_docker_proto_msgTypes[11]
+	mi := &file_nodekeep_v1_docker_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -662,7 +727,7 @@ func (x *RemoveContainer) String() string {
 func (*RemoveContainer) ProtoMessage() {}
 
 func (x *RemoveContainer) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_docker_proto_msgTypes[11]
+	mi := &file_nodekeep_v1_docker_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -675,65 +740,12 @@ func (x *RemoveContainer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveContainer.ProtoReflect.Descriptor instead.
 func (*RemoveContainer) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_docker_proto_rawDescGZIP(), []int{11}
+	return file_nodekeep_v1_docker_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *RemoveContainer) GetName() string {
 	if x != nil {
 		return x.Name
-	}
-	return ""
-}
-
-// ShowFile shows a text file of a volume once, to the user who has confirmed it.
-type ShowFile struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Volume        string                 `protobuf:"bytes,1,opt,name=volume,proto3" json:"volume,omitempty"`
-	Path          string                 `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ShowFile) Reset() {
-	*x = ShowFile{}
-	mi := &file_nodekeep_v1_docker_proto_msgTypes[12]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ShowFile) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ShowFile) ProtoMessage() {}
-
-func (x *ShowFile) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_docker_proto_msgTypes[12]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ShowFile.ProtoReflect.Descriptor instead.
-func (*ShowFile) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_docker_proto_rawDescGZIP(), []int{12}
-}
-
-func (x *ShowFile) GetVolume() string {
-	if x != nil {
-		return x.Volume
-	}
-	return ""
-}
-
-func (x *ShowFile) GetPath() string {
-	if x != nil {
-		return x.Path
 	}
 	return ""
 }
@@ -755,7 +767,7 @@ type ChangeFile struct {
 
 func (x *ChangeFile) Reset() {
 	*x = ChangeFile{}
-	mi := &file_nodekeep_v1_docker_proto_msgTypes[13]
+	mi := &file_nodekeep_v1_docker_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -767,7 +779,7 @@ func (x *ChangeFile) String() string {
 func (*ChangeFile) ProtoMessage() {}
 
 func (x *ChangeFile) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_docker_proto_msgTypes[13]
+	mi := &file_nodekeep_v1_docker_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -780,7 +792,7 @@ func (x *ChangeFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChangeFile.ProtoReflect.Descriptor instead.
 func (*ChangeFile) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_docker_proto_rawDescGZIP(), []int{13}
+	return file_nodekeep_v1_docker_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ChangeFile) GetVolume() string {
@@ -878,18 +890,21 @@ const file_nodekeep_v1_docker_proto_rawDesc = "" +
 	"\bkept_for\x18\a \x03(\tR\akeptFor\"\x14\n" +
 	"\x12ListVolumesRequest\"D\n" +
 	"\x13ListVolumesResponse\x12-\n" +
-	"\avolumes\x18\x01 \x03(\v2\x13.nodekeep.v1.VolumeR\avolumes\"\xc7\x01\n" +
+	"\avolumes\x18\x01 \x03(\v2\x13.nodekeep.v1.VolumeR\avolumes\"k\n" +
 	"\x06Volume\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x10\n" +
 	"\x03app\x18\x02 \x01(\tR\x03app\x12\x1e\n" +
 	"\n" +
 	"containers\x18\x03 \x03(\tR\n" +
-	"containers\x12\x1d\n" +
+	"containers\x12\x1b\n" +
+	"\thas_files\x18\x04 \x01(\bR\bhasFiles\"\x17\n" +
+	"\x15GetVolumeSizesRequest\"\x98\x01\n" +
+	"\x16GetVolumeSizesResponse\x12D\n" +
+	"\x05sizes\x18\x01 \x03(\v2..nodekeep.v1.GetVolumeSizesResponse.SizesEntryR\x05sizes\x1a8\n" +
 	"\n" +
-	"size_bytes\x18\x04 \x01(\x04R\tsizeBytes\x12;\n" +
-	"\vcreate_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"createTime\x12\x1b\n" +
-	"\thas_files\x18\x06 \x01(\bR\bhasFiles\"D\n" +
+	"SizesEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\x04R\x05value:\x028\x01\"D\n" +
 	"\x16ListVolumeFilesRequest\x12\x16\n" +
 	"\x06volume\x18\x01 \x01(\tR\x06volume\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\"|\n" +
@@ -906,16 +921,13 @@ const file_nodekeep_v1_docker_proto_rawDesc = "" +
 	"\n" +
 	"size_bytes\x18\x03 \x01(\x04R\tsizeBytes\x12;\n" +
 	"\vchange_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"changeTime\" \n" +
-	"\fRemoveImages\x12\x10\n" +
-	"\x03ids\x18\x01 \x03(\tR\x03ids\"\"\n" +
+	"changeTime\"\x1e\n" +
+	"\fRemoveImages\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"\"\n" +
 	"\fRemoveVolume\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\"%\n" +
 	"\x0fRemoveContainer\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\"6\n" +
-	"\bShowFile\x12\x16\n" +
-	"\x06volume\x18\x01 \x01(\tR\x06volume\x12\x12\n" +
-	"\x04path\x18\x02 \x01(\tR\x04path\"\x9b\x01\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\"\x9b\x01\n" +
 	"\n" +
 	"ChangeFile\x12\x16\n" +
 	"\x06volume\x18\x01 \x01(\tR\x06volume\x12\x12\n" +
@@ -937,7 +949,7 @@ func file_nodekeep_v1_docker_proto_rawDescGZIP() []byte {
 	return file_nodekeep_v1_docker_proto_rawDescData
 }
 
-var file_nodekeep_v1_docker_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
+var file_nodekeep_v1_docker_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_nodekeep_v1_docker_proto_goTypes = []any{
 	(*ListImagesRequest)(nil),       // 0: nodekeep.v1.ListImagesRequest
 	(*ListImagesResponse)(nil),      // 1: nodekeep.v1.ListImagesResponse
@@ -945,23 +957,25 @@ var file_nodekeep_v1_docker_proto_goTypes = []any{
 	(*ListVolumesRequest)(nil),      // 3: nodekeep.v1.ListVolumesRequest
 	(*ListVolumesResponse)(nil),     // 4: nodekeep.v1.ListVolumesResponse
 	(*Volume)(nil),                  // 5: nodekeep.v1.Volume
-	(*ListVolumeFilesRequest)(nil),  // 6: nodekeep.v1.ListVolumeFilesRequest
-	(*ListVolumeFilesResponse)(nil), // 7: nodekeep.v1.ListVolumeFilesResponse
-	(*VolumeFile)(nil),              // 8: nodekeep.v1.VolumeFile
-	(*RemoveImages)(nil),            // 9: nodekeep.v1.RemoveImages
-	(*RemoveVolume)(nil),            // 10: nodekeep.v1.RemoveVolume
-	(*RemoveContainer)(nil),         // 11: nodekeep.v1.RemoveContainer
-	(*ShowFile)(nil),                // 12: nodekeep.v1.ShowFile
-	(*ChangeFile)(nil),              // 13: nodekeep.v1.ChangeFile
-	(*timestamppb.Timestamp)(nil),   // 14: google.protobuf.Timestamp
+	(*GetVolumeSizesRequest)(nil),   // 6: nodekeep.v1.GetVolumeSizesRequest
+	(*GetVolumeSizesResponse)(nil),  // 7: nodekeep.v1.GetVolumeSizesResponse
+	(*ListVolumeFilesRequest)(nil),  // 8: nodekeep.v1.ListVolumeFilesRequest
+	(*ListVolumeFilesResponse)(nil), // 9: nodekeep.v1.ListVolumeFilesResponse
+	(*VolumeFile)(nil),              // 10: nodekeep.v1.VolumeFile
+	(*RemoveImages)(nil),            // 11: nodekeep.v1.RemoveImages
+	(*RemoveVolume)(nil),            // 12: nodekeep.v1.RemoveVolume
+	(*RemoveContainer)(nil),         // 13: nodekeep.v1.RemoveContainer
+	(*ChangeFile)(nil),              // 14: nodekeep.v1.ChangeFile
+	nil,                             // 15: nodekeep.v1.GetVolumeSizesResponse.SizesEntry
+	(*timestamppb.Timestamp)(nil),   // 16: google.protobuf.Timestamp
 }
 var file_nodekeep_v1_docker_proto_depIdxs = []int32{
 	2,  // 0: nodekeep.v1.ListImagesResponse.images:type_name -> nodekeep.v1.Image
-	14, // 1: nodekeep.v1.Image.create_time:type_name -> google.protobuf.Timestamp
+	16, // 1: nodekeep.v1.Image.create_time:type_name -> google.protobuf.Timestamp
 	5,  // 2: nodekeep.v1.ListVolumesResponse.volumes:type_name -> nodekeep.v1.Volume
-	14, // 3: nodekeep.v1.Volume.create_time:type_name -> google.protobuf.Timestamp
-	8,  // 4: nodekeep.v1.ListVolumeFilesResponse.files:type_name -> nodekeep.v1.VolumeFile
-	14, // 5: nodekeep.v1.VolumeFile.change_time:type_name -> google.protobuf.Timestamp
+	15, // 3: nodekeep.v1.GetVolumeSizesResponse.sizes:type_name -> nodekeep.v1.GetVolumeSizesResponse.SizesEntry
+	10, // 4: nodekeep.v1.ListVolumeFilesResponse.files:type_name -> nodekeep.v1.VolumeFile
+	16, // 5: nodekeep.v1.VolumeFile.change_time:type_name -> google.protobuf.Timestamp
 	6,  // [6:6] is the sub-list for method output_type
 	6,  // [6:6] is the sub-list for method input_type
 	6,  // [6:6] is the sub-list for extension type_name
@@ -974,7 +988,7 @@ func file_nodekeep_v1_docker_proto_init() {
 	if File_nodekeep_v1_docker_proto != nil {
 		return
 	}
-	file_nodekeep_v1_docker_proto_msgTypes[13].OneofWrappers = []any{
+	file_nodekeep_v1_docker_proto_msgTypes[14].OneofWrappers = []any{
 		(*ChangeFile_Content)(nil),
 		(*ChangeFile_CopyRunId)(nil),
 		(*ChangeFile_Remove)(nil),
@@ -985,7 +999,7 @@ func file_nodekeep_v1_docker_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_nodekeep_v1_docker_proto_rawDesc), len(file_nodekeep_v1_docker_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   14,
+			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

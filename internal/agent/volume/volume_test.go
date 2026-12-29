@@ -54,8 +54,8 @@ func TestVolume(t *testing.T) {
 	kept := filepath.Join(outside, "copy")
 	must(v.Copy("a.json", kept))
 	must(v.Remove("a.json"))
-	if exists, err := v.Exists("a.json"); exists || err != nil {
-		t.Errorf("Exists() = %v, %v", exists, err)
+	if _, exists, err := v.Size("a.json"); exists || err != nil {
+		t.Errorf("Size() = %v, %v", exists, err)
 	}
 	if content, _ := os.ReadFile(kept); string(content) != "{1}" {
 		t.Errorf("the copy has %q", content)

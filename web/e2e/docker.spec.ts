@@ -17,7 +17,7 @@ test('changes a file of a volume, and takes it back', async ({ page }) => {
   await page.getByRole('link', { name: 'photos_data' }).click()
   await page.getByRole('link', { name: 'albums' }).click()
   await expect(page.getByRole('row', { name: /holiday\.txt/ })).toBeVisible()
-  await page.getByRole('link', { name: '..' }).click()
+  await page.getByRole('link', { name: 'photos_data' }).click()
   await page.getByRole('button', { name: 'Show settings.json' }).click()
   await confirm(page, 'Show settings.json of photos_data')
   await expect(page.getByText('"trash_days": 30')).toBeVisible()

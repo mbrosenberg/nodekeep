@@ -31,8 +31,8 @@ const (
 	// planLifetime is how long a user can think about a plan.
 	planLifetime = 15 * time.Minute
 	// maxPlans bounds the plans that wait. They can contain secrets, so they are
-	// kept in memory only.
-	maxPlans = 100
+	// kept in memory only, and files.
+	maxPlans = 20
 	// resultLifetime is how long the result of a run can be read.
 	resultLifetime = 15 * time.Minute
 	// undoTimeout bounds each step that takes something back.
@@ -369,16 +369,21 @@ func (e *Engine) Cancel(id string) error {
 func (e *Engine) Result(user store.User, id string) (Result, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	for id, result := range e.results {
-		if e.now().After(result.expires) {
-			delete(e.results, id)
-		}
-	}
+	e.forgetResults()
 	result, ok := e.results[id]
 	if !ok || result.subject != user.Subject {
 		return Result{}, ErrNoResult
 	}
 	return result.Result, nil
+}
+
+// forgetResults drops the results that have expired. The caller holds e.mu.
+func (e *Engine) forgetResults() {
+	for id, result := range e.results {
+		if e.now().After(result.expires) {
+			delete(e.results, id)
+		}
+	}
 }
 
 // Running returns a run that is in progress, or nil.

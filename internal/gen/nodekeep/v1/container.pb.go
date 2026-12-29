@@ -440,9 +440,11 @@ type Mount struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Path in the container.
 	Target string `protobuf:"bytes,1,opt,name=target,proto3" json:"target,omitempty"`
-	// Name of the volume, or path on the node.
-	Source        string `protobuf:"bytes,2,opt,name=source,proto3" json:"source,omitempty"`
-	ReadOnly      bool   `protobuf:"varint,3,opt,name=read_only,json=readOnly,proto3" json:"read_only,omitempty"`
+	// Where its files are on the node. Empty for a volume, and if they are in memory.
+	Path     string `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
+	ReadOnly bool   `protobuf:"varint,3,opt,name=read_only,json=readOnly,proto3" json:"read_only,omitempty"`
+	// Name of the volume, if it is one.
+	Volume        string `protobuf:"bytes,4,opt,name=volume,proto3" json:"volume,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -484,9 +486,9 @@ func (x *Mount) GetTarget() string {
 	return ""
 }
 
-func (x *Mount) GetSource() string {
+func (x *Mount) GetPath() string {
 	if x != nil {
-		return x.Source
+		return x.Path
 	}
 	return ""
 }
@@ -496,6 +498,13 @@ func (x *Mount) GetReadOnly() bool {
 		return x.ReadOnly
 	}
 	return false
+}
+
+func (x *Mount) GetVolume() string {
+	if x != nil {
+		return x.Volume
+	}
+	return ""
 }
 
 type ContainerNetwork struct {
@@ -1191,11 +1200,12 @@ const file_nodekeep_v1_container_proto_rawDesc = "" +
 	"\bsolution\x18\x03 \x01(\x0e2\x1c.nodekeep.v1.ProblemSolutionR\bsolution\">\n" +
 	"\x0eIsolationCheck\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12\x16\n" +
-	"\x06passed\x18\x02 \x01(\bR\x06passed\"T\n" +
+	"\x06passed\x18\x02 \x01(\bR\x06passed\"h\n" +
 	"\x05Mount\x12\x16\n" +
-	"\x06target\x18\x01 \x01(\tR\x06target\x12\x16\n" +
-	"\x06source\x18\x02 \x01(\tR\x06source\x12\x1b\n" +
-	"\tread_only\x18\x03 \x01(\bR\breadOnly\"@\n" +
+	"\x06target\x18\x01 \x01(\tR\x06target\x12\x12\n" +
+	"\x04path\x18\x02 \x01(\tR\x04path\x12\x1b\n" +
+	"\tread_only\x18\x03 \x01(\bR\breadOnly\x12\x16\n" +
+	"\x06volume\x18\x04 \x01(\tR\x06volume\"@\n" +
 	"\x10ContainerNetwork\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\aaddress\x18\x02 \x01(\tR\aaddress\"Y\n" +

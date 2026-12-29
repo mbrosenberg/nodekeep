@@ -90,6 +90,9 @@ const (
 	// NodekeepServiceListVolumesProcedure is the fully-qualified name of the NodekeepService's
 	// ListVolumes RPC.
 	NodekeepServiceListVolumesProcedure = "/nodekeep.v1.NodekeepService/ListVolumes"
+	// NodekeepServiceGetVolumeSizesProcedure is the fully-qualified name of the NodekeepService's
+	// GetVolumeSizes RPC.
+	NodekeepServiceGetVolumeSizesProcedure = "/nodekeep.v1.NodekeepService/GetVolumeSizes"
 	// NodekeepServiceListVolumeFilesProcedure is the fully-qualified name of the NodekeepService's
 	// ListVolumeFiles RPC.
 	NodekeepServiceListVolumeFilesProcedure = "/nodekeep.v1.NodekeepService/ListVolumeFiles"
@@ -166,6 +169,8 @@ type NodekeepServiceClient interface {
 	ListImages(context.Context, *connect.Request[v1.ListImagesRequest]) (*connect.Response[v1.ListImagesResponse], error)
 	// ListVolumes returns the volumes on the node.
 	ListVolumes(context.Context, *connect.Request[v1.ListVolumesRequest]) (*connect.Response[v1.ListVolumesResponse], error)
+	// GetVolumeSizes returns how much is in the volumes. It takes a while.
+	GetVolumeSizes(context.Context, *connect.Request[v1.GetVolumeSizesRequest]) (*connect.Response[v1.GetVolumeSizesResponse], error)
 	// ListVolumeFiles returns what is in a folder of a volume.
 	ListVolumeFiles(context.Context, *connect.Request[v1.ListVolumeFilesRequest]) (*connect.Response[v1.ListVolumeFilesResponse], error)
 	// ListHistory returns what happened, newest first.
@@ -327,6 +332,13 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
+		getVolumeSizes: connect.NewClient[v1.GetVolumeSizesRequest, v1.GetVolumeSizesResponse](
+			httpClient,
+			baseURL+NodekeepServiceGetVolumeSizesProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("GetVolumeSizes")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
 		listVolumeFiles: connect.NewClient[v1.ListVolumeFilesRequest, v1.ListVolumeFilesResponse](
 			httpClient,
 			baseURL+NodekeepServiceListVolumeFilesProcedure,
@@ -422,6 +434,7 @@ type nodekeepServiceClient struct {
 	getVault         *connect.Client[v1.GetVaultRequest, v1.GetVaultResponse]
 	listImages       *connect.Client[v1.ListImagesRequest, v1.ListImagesResponse]
 	listVolumes      *connect.Client[v1.ListVolumesRequest, v1.ListVolumesResponse]
+	getVolumeSizes   *connect.Client[v1.GetVolumeSizesRequest, v1.GetVolumeSizesResponse]
 	listVolumeFiles  *connect.Client[v1.ListVolumeFilesRequest, v1.ListVolumeFilesResponse]
 	listHistory      *connect.Client[v1.ListHistoryRequest, v1.ListHistoryResponse]
 	planChange       *connect.Client[v1.PlanChangeRequest, v1.PlanChangeResponse]
@@ -525,6 +538,11 @@ func (c *nodekeepServiceClient) ListVolumes(ctx context.Context, req *connect.Re
 	return c.listVolumes.CallUnary(ctx, req)
 }
 
+// GetVolumeSizes calls nodekeep.v1.NodekeepService.GetVolumeSizes.
+func (c *nodekeepServiceClient) GetVolumeSizes(ctx context.Context, req *connect.Request[v1.GetVolumeSizesRequest]) (*connect.Response[v1.GetVolumeSizesResponse], error) {
+	return c.getVolumeSizes.CallUnary(ctx, req)
+}
+
 // ListVolumeFiles calls nodekeep.v1.NodekeepService.ListVolumeFiles.
 func (c *nodekeepServiceClient) ListVolumeFiles(ctx context.Context, req *connect.Request[v1.ListVolumeFilesRequest]) (*connect.Response[v1.ListVolumeFilesResponse], error) {
 	return c.listVolumeFiles.CallUnary(ctx, req)
@@ -618,6 +636,8 @@ type NodekeepServiceHandler interface {
 	ListImages(context.Context, *connect.Request[v1.ListImagesRequest]) (*connect.Response[v1.ListImagesResponse], error)
 	// ListVolumes returns the volumes on the node.
 	ListVolumes(context.Context, *connect.Request[v1.ListVolumesRequest]) (*connect.Response[v1.ListVolumesResponse], error)
+	// GetVolumeSizes returns how much is in the volumes. It takes a while.
+	GetVolumeSizes(context.Context, *connect.Request[v1.GetVolumeSizesRequest]) (*connect.Response[v1.GetVolumeSizesResponse], error)
 	// ListVolumeFiles returns what is in a folder of a volume.
 	ListVolumeFiles(context.Context, *connect.Request[v1.ListVolumeFilesRequest]) (*connect.Response[v1.ListVolumeFilesResponse], error)
 	// ListHistory returns what happened, newest first.
@@ -775,6 +795,13 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
+	nodekeepServiceGetVolumeSizesHandler := connect.NewUnaryHandler(
+		NodekeepServiceGetVolumeSizesProcedure,
+		svc.GetVolumeSizes,
+		connect.WithSchema(nodekeepServiceMethods.ByName("GetVolumeSizes")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
 	nodekeepServiceListVolumeFilesHandler := connect.NewUnaryHandler(
 		NodekeepServiceListVolumeFilesProcedure,
 		svc.ListVolumeFiles,
@@ -885,6 +912,8 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 			nodekeepServiceListImagesHandler.ServeHTTP(w, r)
 		case NodekeepServiceListVolumesProcedure:
 			nodekeepServiceListVolumesHandler.ServeHTTP(w, r)
+		case NodekeepServiceGetVolumeSizesProcedure:
+			nodekeepServiceGetVolumeSizesHandler.ServeHTTP(w, r)
 		case NodekeepServiceListVolumeFilesProcedure:
 			nodekeepServiceListVolumeFilesHandler.ServeHTTP(w, r)
 		case NodekeepServiceListHistoryProcedure:
@@ -986,6 +1015,10 @@ func (UnimplementedNodekeepServiceHandler) ListImages(context.Context, *connect.
 
 func (UnimplementedNodekeepServiceHandler) ListVolumes(context.Context, *connect.Request[v1.ListVolumesRequest]) (*connect.Response[v1.ListVolumesResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListVolumes is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) GetVolumeSizes(context.Context, *connect.Request[v1.GetVolumeSizesRequest]) (*connect.Response[v1.GetVolumeSizesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetVolumeSizes is not implemented"))
 }
 
 func (UnimplementedNodekeepServiceHandler) ListVolumeFiles(context.Context, *connect.Request[v1.ListVolumeFilesRequest]) (*connect.Response[v1.ListVolumeFilesResponse], error) {
