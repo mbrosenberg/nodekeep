@@ -2,3 +2,6 @@
 api/openapi.yaml:
   operation-4xx-response:
     - '#/paths/~1healthz/get/responses'
+  # GET /api/v1/auth/step-up only redirects the browser.
+  operation-2xx-response:
+    - '#/paths/~1api~1v1~1auth~1step-up/get/responses'

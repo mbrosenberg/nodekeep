@@ -30,7 +30,13 @@ func TestParseConfig(t *testing.T) {
 		t.Errorf("configuration repository = %q on branch %q, %v", cfg.configRepo, cfg.configBranch, err)
 	}
 
-	for _, args := range [][]string{{"--allowed-uid", "root"}, {"--allowed-uid", "-1"}, {"--allowed-uid", ""}, {"extra"}} {
+	t.Setenv("NODEKEEP_AGENT_OPENBAO_ADDR", "unix:///run/openbao/openbao.sock")
+	if cfg, err = parseConfig([]string{"--openbao-token-file", "/etc/nodekeep/openbao-token"}); err != nil || cfg.openbao.Address != "unix:///run/openbao/openbao.sock" || cfg.openbao.TokenFile != "/etc/nodekeep/openbao-token" {
+		t.Errorf("OpenBao = %+v, %v", cfg.openbao, err)
+	}
+	t.Setenv("NODEKEEP_AGENT_OPENBAO_ADDR", "")
+
+	for _, args := range [][]string{{"--openbao-token-file", "/etc/nodekeep/openbao-token"}, {"--allowed-uid", "root"}, {"--allowed-uid", "-1"}, {"--allowed-uid", ""}, {"extra"}} {
 		if _, err := parseConfig(args); err == nil {
 			t.Errorf("parseConfig(%q) = nil error, want an error", args)
 		}

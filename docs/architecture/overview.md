@@ -50,11 +50,12 @@ flowchart TB
 
 | Boundary | Protection |
 | --- | --- |
-| Browser to server | TLS at the reverse proxy, OIDC session in a `__Host-` cookie, role checks on every request, cross-origin checks on writes, step-up for sensitive operations (M3) |
+| Browser to server | TLS at the reverse proxy, OIDC session in a `__Host-` cookie, role checks on every request, cross-origin checks on writes, step-up before changes to secrets |
 | Server to agent | Unix socket with mode `0660`, allowlist of peer user IDs, typed RPCs with validated input, deny-by-default policy |
+| Agent to OpenBao | TLS, loopback, or Unix socket; credentials in a file for root only; a policy without permission to read values |
 | Agent to engines | Fixed operations with arguments built by the agent; no shell and no pass-through of commands |
 
-The agent identifies the calling process, not the person behind it. If the server is compromised, the attacker can call every RPC available to the server. The RPC list is therefore kept short, and each addition needs an ADR. Three RPCs change the host: they sync the configuration repository, apply a stack from it, and restart a container. None of them accepts configuration or commands. The agent writes its own hash-chained audit trail to the systemd journal, which the server cannot alter.
+The agent identifies the calling process, not the person behind it. If the server is compromised, the attacker can call every RPC available to the server. The RPC list is therefore kept short, and each addition needs an ADR. Three RPCs change the host: they sync the configuration repository, apply a stack from it, and restart a container. None of them accepts configuration or commands. Two more store and delete secrets, and none returns the value of one. The agent writes its own hash-chained audit trail to the systemd journal, which the server cannot alter.
 
 `nodekeepctl` does not depend on the server, the OIDC provider, or the network. It remains available when they fail.
 
@@ -105,6 +106,31 @@ sequenceDiagram
 ```
 
 A stack is **in sync**, **drifted** (a compared setting differs), **missing** (it has no containers), or **failed** (its definition is invalid, or a container does not run properly). [ADR 0008](adr/0008-config-as-git-operations.md) lists what is compared and what is not.
+
+## Secrets
+
+Values are in OpenBao, at `secret/platform/<service>/<topic>` and `secret/apps/<app>/<topic>`. Nodekeep shows which secrets exist, the names of their keys, and which stacks mention them. It accepts new values and never displays any.
+
+```mermaid
+sequenceDiagram
+    actor admin as Administrator
+    participant server as nodekeep-server
+    participant idp as OIDC provider
+    participant agent as nodekeep-agent
+    participant bao as OpenBao
+
+    admin->>server: Store a secret
+    server-->>admin: 403 step_up_required
+    admin->>idp: Sign in again (prompt=login, max_age=0)
+    idp-->>server: ID token through /auth/callback
+    server->>server: Check user and auth_time, store audit event
+    admin->>server: Store a secret (repeated by the interface)
+    server->>agent: PutSecret
+    agent->>bao: Write a new version
+    server->>server: Store audit event without values
+```
+
+[ADR 0009](adr/0009-secrets-in-openbao.md) explains the limits of this.
 
 ## Memory budget
 
@@ -180,3 +206,4 @@ Every pull request must pass these gates:
 - [0006: Read-only agent RPCs, peer check, and audit trail](adr/0006-read-only-agent-rpcs.md)
 - [0007: Member and admin roles](adr/0007-member-and-admin-roles.md)
 - [0008: Operations that change the host](adr/0008-config-as-git-operations.md)
+- [0009: Secrets in OpenBao and step-up](adr/0009-secrets-in-openbao.md)

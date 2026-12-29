@@ -68,6 +68,7 @@ func run(ctx context.Context, cfg config) error {
 		Events:       sse.NewBroker(),
 		PublicOrigin: cfg.origin(),
 		Demo:         cfg.demo,
+		StepUpWindow: cfg.stepUpWindow,
 		UI:           webui.Handler(web.Dist()),
 	}
 
@@ -144,7 +145,7 @@ func setUpDemo(ctx context.Context, cfg config, opts *httpapi.Options) (_ host, 
 	opts.Roles = rbac.Mapper{AdminGroup: rbac.DefaultAdminGroup}
 	opts.Launcher = demo.Launcher()
 	source := demo.NewSource()
-	opts.Telemetry = source
+	opts.Telemetry, opts.Secrets = source, source
 	return host{executor: source, invalidate: func() {}}, nil
 }
 
@@ -186,8 +187,9 @@ func setUp(ctx context.Context, cfg config, opts *httpapi.Options) (_ host, err 
 		return host{}, err
 	}
 	opts.Login, opts.Callback = http.HandlerFunc(login.Login), http.HandlerFunc(login.Callback)
+	opts.StepUp = login.StepUp
 	source := telemetry.NewAgentSource(agentclient.New(cfg.agentSocket), opts.Launcher.GroupOf)
 	cache := telemetry.NewCache(source, cacheAge)
-	opts.Telemetry = cache
+	opts.Telemetry, opts.Secrets = cache, source
 	return host{executor: source, invalidate: cache.Invalidate}, nil
 }
