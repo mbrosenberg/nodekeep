@@ -1,11 +1,10 @@
 # 0008: Operations that change the host
 
-- Status: Proposed
-- Milestone: M2
+- Status: Accepted
 
 ## Context
 
-[ADR 0003](0003-config-as-git-and-sqlite-wal.md) puts the desired state into Git and makes every change to the host a run. [ADR 0002](0002-trust-boundary-unix-socket-connectrpc.md) requires a decision for each addition to the agent's RPCs, because they are the real privilege of the server. M2 adds the first RPCs that change something.
+[ADR 0003](0003-config-as-git-and-sqlite-wal.md) puts the desired state into Git and makes every change to the host a run. [ADR 0002](0002-trust-boundary-unix-socket-connectrpc.md) requires a decision for each addition to the agent's RPCs, because they are the real privilege of the server. This record covers the first RPCs that change something.
 
 ## Decision
 
@@ -47,7 +46,7 @@
 - Secrets in `.env` files work but are stored in Git. [ADR 0009](0009-secrets-in-openbao.md) describes the alternative.
 - Runs in progress are lost if the agent restarts. The server then marks them as failed.
 - A pending summary of denied requests is lost if the server stops within that minute.
-- The interface does not create commits yet. Changes are made with Git.
+- The interface does not create commits. Changes are made with Git.
 
 ## Alternatives considered
 

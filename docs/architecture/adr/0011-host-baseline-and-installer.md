@@ -1,7 +1,6 @@
 # 0011: Host baseline, installer, and upgrades
 
-- Status: Proposed
-- Milestone: M5
+- Status: Accepted
 
 ## Context
 

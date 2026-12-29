@@ -1,7 +1,6 @@
 # 0010: Scans, backups, restore tests, and updates
 
-- Status: Proposed
-- Milestone: M4
+- Status: Accepted
 
 ## Context
 

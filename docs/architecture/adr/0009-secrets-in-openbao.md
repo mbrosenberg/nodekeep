@@ -1,12 +1,11 @@
 # 0009: Secrets in OpenBao and step-up
 
-- Status: Proposed
-- Milestone: M3
+- Status: Accepted
 - Changes: the check of the authentication method in [ADR 0004](0004-oidc-and-passkey-step-up.md); the rest of that record still applies
 
 ## Context
 
-[ADR 0003](0003-config-as-git-and-sqlite-wal.md) gives secret values one home, OpenBao. [ADR 0004](0004-oidc-and-passkey-step-up.md) requires a step-up before sensitive operations. M3 connects both: administrators manage secrets in Nodekeep, and confirm their identity before each change or shortly before it. [ADR 0002](0002-trust-boundary-unix-socket-connectrpc.md) requires a decision for the new RPCs.
+[ADR 0003](0003-config-as-git-and-sqlite-wal.md) gives secret values one home, OpenBao. [ADR 0004](0004-oidc-and-passkey-step-up.md) requires a step-up before sensitive operations. This record connects both: administrators manage secrets in Nodekeep, and confirm their identity before each change or shortly before it. [ADR 0002](0002-trust-boundary-unix-socket-connectrpc.md) requires a decision for the new RPCs.
 
 ## Decision
 

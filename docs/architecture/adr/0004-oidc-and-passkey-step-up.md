@@ -1,7 +1,6 @@
 # 0004: OIDC sign-in with passkey step-up
 
 - Status: Accepted
-- Milestone: M0 (decision), M1 (sign-in), M3 (step-up)
 
 ## Context
 

@@ -1,7 +1,6 @@
 # 0002: Trust boundary over a Unix socket with ConnectRPC
 
 - Status: Accepted
-- Milestone: M0 (contract), M1 (implementation)
 
 ## Context
 

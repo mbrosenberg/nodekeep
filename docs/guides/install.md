@@ -56,9 +56,10 @@ sudo bash install.sh --domain home.example.dev --acme-email alex@example.com
 
 The script ends with a list of the remaining steps, and with the password for the setup of Pocket ID; see [step 3](#3-openbao-sign-in-and-nodekeep). It is safe to run it again, for example after an error: it never replaces settings, keys, or data. To change a setting later, edit `/srv/nodekeep/platform/platform.env`: the script stops if an option differs from that file.
 
-If there is no release yet, build the archive yourself with [GoReleaser](https://goreleaser.com/), and pass `dist/nodekeep_*_linux_*.tar.gz` and `dist/checksums.txt` to `deploy/install.sh`:
+To install from source instead, build the web interface and the archive, which needs [GoReleaser](https://goreleaser.com/). Then pass `dist/nodekeep_*_linux_*.tar.gz` and `dist/checksums.txt` to `deploy/install.sh`:
 
 ```sh
+make web-build
 goreleaser release --snapshot --clean --skip=sbom
 ```
 
@@ -130,7 +131,8 @@ Traefik reaches applications in the Docker network `platform`. Two rules keep on
 - **Never add an application to `nodekeep-control`.** Only Traefik, Nodekeep, and Pocket ID are in that network. Applications reach Nodekeep and Pocket ID under their public names, through Traefik and with TLS.
 
 For an application that you trust less than the others, create a network of its own, and add it to Traefik in `/srv/nodekeep/platform/traefik/compose.override.yaml`.
- The [deployment reference](../../deploy/README.md) covers SSH remotes, scans, backups, and updates.
+
+The [deployment reference](../../deploy/README.md) covers SSH remotes, scans, backups, and updates.
 
 ## 5. Optional: host baseline
 

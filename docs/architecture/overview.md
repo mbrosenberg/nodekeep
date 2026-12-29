@@ -71,7 +71,7 @@ The agent identifies the calling process, not the person behind it. If the serve
 Rules that follow from this:
 
 - Git refers to secrets by path and never contains their values.
-- SQLite never holds configuration. Changes are made with Git; the interface does not create commits yet. The launcher reads its applications from a file (`--launcher-config`), which can be kept in the same repository.
+- SQLite never holds configuration. Changes are made with Git; the interface does not create commits. The launcher reads its applications from a file (`--launcher-config`), which can be kept in the same repository.
 - Each change to the host is a **run**: an operation with an initiator, an input revision, a log, and a result. The agent performs it, and SQLite records it.
 - Drift is the difference between Git and observed state. Nodekeep reports it and does not silently correct it.
 
@@ -223,16 +223,7 @@ The SQLite driver is a pure Go port, so all programs build with `CGO_ENABLED=0`.
 
 Contracts change before, or together with, the code that implements them. Errors in the HTTP API follow RFC 9457.
 
-## Roadmap and quality gates
-
-| Milestone | Scope | Exit criteria |
-| --- | --- | --- |
-| **M0** | Architecture, contracts, CI/CD, scaffold | CI passes; contracts lint without warnings |
-| **M1** | OIDC sign-in, roles, launcher, live status, read-only agent RPCs | Tests cover role filtering; both processes fit the memory budget on a 2 GB ARM64 host |
-| **M2** | Config as Git: review, apply, drift detection, runs | An interrupted apply can be repeated safely; drift is reported in tests |
-| **M3** | OpenBao integration, step-up for sensitive operations | Tests show that no secret value reaches Git, SQLite, or logs |
-| **M4** | Security posture, backups, restore tests, updates | A restore test restores the latest backup and verifies every file; no credential reaches logs or the API in tests |
-| **M5** | Ansible host baseline, installer, upgrades, 1.0 hardening | Upgrade from the previous release is tested; external review of the trust boundary |
+## Quality gates
 
 Every pull request must pass these gates:
 
@@ -241,6 +232,14 @@ Every pull request must pass these gates:
 - Type check, lint, tests, and production build of the web interface
 - `bash -n`, ShellCheck, `ansible-lint`, and `docker compose config` for the files in `deploy/`
 - `govulncheck`, and no fixable high or critical Trivy findings
+
+The tests also protect the properties that the design depends on:
+
+- Members receive no administration data.
+- Drift is detected, and an apply succeeds only if the stack is in sync afterwards.
+- Secret values and credentials that Nodekeep handles stay out of its logs and API responses.
+- A restore test fails unless the files match their checksums.
+- A failed upgrade returns to the previous version.
 
 ## Decision records
 

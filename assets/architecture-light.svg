@@ -1,0 +1,129 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 760" width="880" height="760" role="img" aria-labelledby="nk-arch-light-title" aria-describedby="nk-arch-light-desc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif">
+  <title id="nk-arch-light-title">Nodekeep architecture</title>
+  <desc id="nk-arch-light-desc">The browser reaches the unprivileged nodekeep-server through a reverse proxy. Across the trust boundary, the server calls the privileged nodekeep-agent over a Unix socket with ConnectRPC. The break-glass CLI nodekeepctl uses the same socket. Only the agent works with the host engines: Docker, Git, OpenBao, systemd, Trivy, restic, and Ansible.</desc>
+  <defs>
+    <marker id="nk-arch-light-arrow" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0 0.5L10 5L0 9.5Z" fill="#64748b"/>
+    </marker>
+    <marker id="nk-arch-light-arrow-rpc" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="18" markerHeight="18" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0 0L10 5L0 10Z" fill="#059669"/>
+    </marker>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="879" height="759" rx="16" fill="#ffffff" stroke="#e2e8f0"/>
+
+  <!-- Zones -->
+  <rect x="32" y="152" width="816" height="168" rx="14" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <rect x="32" y="416" width="816" height="316" rx="14" fill="#f0fdf7" stroke="#6ecfa9" stroke-width="1.5"/>
+  <path d="M32 368H848" fill="none" stroke="#059669" stroke-width="2" stroke-dasharray="7 7"/>
+
+  <!-- Boxes -->
+  <g fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5">
+    <rect x="52" y="28" width="248" height="76" rx="10"/>
+    <rect x="412" y="28" width="416" height="76" rx="10"/>
+    <rect x="412" y="172" width="416" height="128" rx="10"/>
+    <rect x="52" y="496" width="248" height="76" rx="10"/>
+    <rect x="412" y="444" width="416" height="128" rx="10" stroke="#059669"/>
+    <rect x="52" y="620" width="776" height="92" rx="10"/>
+  </g>
+
+  <!-- Connections -->
+  <g fill="none" stroke="#64748b" stroke-width="2" marker-end="url(#nk-arch-light-arrow)">
+    <path d="M300 66H400"/>
+    <path d="M620 104V160"/>
+    <path d="M300 534H400"/>
+    <path d="M620 572V608"/>
+  </g>
+  <path d="M620 300V426" fill="none" stroke="#059669" stroke-width="4.5" marker-end="url(#nk-arch-light-arrow-rpc)"/>
+
+  <!-- Icons -->
+  <g fill="#ecfdf5">
+    <rect x="68" y="46" width="40" height="40" rx="9"/>
+    <rect x="428" y="46" width="40" height="40" rx="9"/>
+    <rect x="428" y="190" width="40" height="40" rx="9"/>
+    <rect x="68" y="514" width="40" height="40" rx="9"/>
+    <rect x="428" y="462" width="40" height="40" rx="9"/>
+  </g>
+  <g fill="none" stroke="#047857" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M80 57H96A2 2 0 0 1 98 59V73A2 2 0 0 1 96 75H80A2 2 0 0 1 78 73V59A2 2 0 0 1 80 57ZM78 62.5H98M81.5 59.8H81.51M84.5 59.8H84.51"/>
+    <path d="M441 64H455A2 2 0 0 1 457 66V74A2 2 0 0 1 455 76H441A2 2 0 0 1 439 74V66A2 2 0 0 1 441 64ZM443 64V60.5A5 5 0 0 1 453 60.5V64M448 69V71"/>
+    <path d="M440 200H456A2 2 0 0 1 458 202V206A2 2 0 0 1 456 208H440A2 2 0 0 1 438 206V202A2 2 0 0 1 440 200ZM440 212H456A2 2 0 0 1 458 214V218A2 2 0 0 1 456 220H440A2 2 0 0 1 438 218V214A2 2 0 0 1 440 212ZM442.5 204H442.51M442.5 216H442.51"/>
+    <path d="M81 528L87 534L81 540M90 541H97"/>
+    <path d="M448 471L457 474.5V481.5C457 487 453.2 490.8 448 493C442.8 490.8 439 487 439 481.5V474.5ZM444 482L447 485L452.5 479"/>
+  </g>
+
+  <!-- Names -->
+  <g fill="#0f172a" font-size="19" font-weight="600">
+    <text x="122" y="62">Browser</text>
+    <text x="482" y="62">Reverse proxy</text>
+    <text x="482" y="206">nodekeep-server</text>
+    <text x="122" y="530">nodekeepctl</text>
+    <text x="482" y="478">nodekeep-agent</text>
+  </g>
+  <g fill="#475569" font-size="15">
+    <text x="122" y="84">Passkey sign-in</text>
+    <text x="482" y="84">Terminates TLS</text>
+    <text x="482" y="228">Web interface and HTTP API</text>
+    <text x="122" y="552">Break-glass CLI</text>
+    <text x="482" y="500">Privileged systemd service</text>
+  </g>
+
+  <!-- Properties -->
+  <g fill="#f1f5f9" stroke="#cbd5e1">
+    <rect x="428" y="250" width="90" height="32" rx="16"/>
+    <rect x="526" y="250" width="141" height="32" rx="16"/>
+    <rect x="675" y="250" width="137" height="32" rx="16"/>
+    <rect x="428" y="522" width="151" height="32" rx="16"/>
+    <rect x="587" y="522" width="117" height="32" rx="16"/>
+    <rect x="712" y="522" width="100" height="32" rx="16"/>
+  </g>
+  <g fill="#334155" font-size="14.5" font-weight="500" text-anchor="middle">
+    <text x="473" y="271">non-root</text>
+    <text x="596.5" y="271">read-only rootfs</text>
+    <text x="743.5" y="271">no docker.sock</text>
+    <text x="503.5" y="543">Unix socket only</text>
+    <text x="645.5" y="543">typed RPCs</text>
+    <text x="762" y="543">audit trail</text>
+  </g>
+
+  <!-- Zone labels -->
+  <g font-size="14" font-weight="700" letter-spacing="1.2">
+    <text x="52" y="188" fill="#0f172a">UNPRIVILEGED ZONE</text>
+    <text x="52" y="355" fill="#047857">TRUST BOUNDARY</text>
+    <text x="52" y="447" fill="#047857">PRIVILEGED ZONE</text>
+    <text x="72" y="645" fill="#475569">HOST ENGINES</text>
+  </g>
+  <g fill="#475569" font-size="15">
+    <text x="52" y="214">Faces the network.</text>
+    <text x="52" y="236">Cannot touch the host.</text>
+    <text x="52" y="473">Touches the host. Never faces the network.</text>
+  </g>
+
+  <!-- Connection labels -->
+  <g fill="#475569" font-size="15" font-weight="500">
+    <text x="354" y="56" text-anchor="middle">HTTPS</text>
+    <text x="634" y="134">HTTP</text>
+    <text x="354" y="524" text-anchor="middle">Unix socket</text>
+  </g>
+  <text x="636" y="355" fill="#047857" font-size="15" font-weight="600">Unix socket (ConnectRPC)</text>
+
+  <!-- Host engines -->
+  <g fill="#f1f5f9" stroke="#cbd5e1">
+    <rect x="72" y="660" width="94" height="36" rx="8"/>
+    <rect x="179" y="660" width="94" height="36" rx="8"/>
+    <rect x="286" y="660" width="94" height="36" rx="8"/>
+    <rect x="393" y="660" width="94" height="36" rx="8"/>
+    <rect x="500" y="660" width="94" height="36" rx="8"/>
+    <rect x="607" y="660" width="94" height="36" rx="8"/>
+    <rect x="714" y="660" width="94" height="36" rx="8"/>
+  </g>
+  <g fill="#0f172a" font-size="15" font-weight="600" text-anchor="middle">
+    <text x="119" y="683">Docker</text>
+    <text x="226" y="683">Git</text>
+    <text x="333" y="683">OpenBao</text>
+    <text x="440" y="683">systemd</text>
+    <text x="547" y="683">Trivy</text>
+    <text x="654" y="683">restic</text>
+    <text x="761" y="683">Ansible</text>
+  </g>
+</svg>

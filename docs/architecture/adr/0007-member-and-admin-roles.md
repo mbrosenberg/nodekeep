@@ -1,16 +1,15 @@
 # 0007: Member and admin roles
 
-- Status: Proposed
-- Milestone: M1
+- Status: Accepted
 - Supersedes: the role mapping in [ADR 0004](0004-oidc-and-passkey-step-up.md); the rest of that record still applies
 
 ## Context
 
-ADR 0004 maps provider groups to `viewer`, `operator`, and `admin`, and gives users without a mapped group no access. The launcher changes this: it is meant for everyone who uses the applications on the server, and most of these people never administer anything. `viewer` and `operator` differ only in what they may do to the host, and M1 has no such operations.
+ADR 0004 maps provider groups to `viewer`, `operator`, and `admin`, and gives users without a mapped group no access. The launcher changes this: it is meant for everyone who uses the applications on the server, and most of these people never administer anything. `viewer` and `operator` differ only in what they may do to the host, and the RPCs of [ADR 0006](0006-read-only-agent-rpcs.md) only read.
 
 ## Decision
 
-- Use two roles in M1. Members of one configurable provider group, `nodekeep-admins` by default, are `admin`. Everyone else who signs in is `member`.
+- Use two roles. Members of one configurable provider group, `nodekeep-admins` by default, are `admin`. Everyone else who signs in is `member`.
 - A member sees the launcher with its applications and their status. All host data, containers, logs, and audit events require `admin`.
 - The server enforces this on every request. The interface also leaves out administration links and does not download their code for members.
 - Read the groups from the ID token, or from the user info endpoint if they are missing there, at sign-in and keep them with the session. The role is derived from them on each request.
@@ -24,5 +23,5 @@ ADR 0004 maps provider groups to `viewer`, `operator`, and `admin`, and gives us
 
 ## Alternatives considered
 
-- **Three roles as planned:** two of them would be identical until M2.
+- **The three roles of ADR 0004:** two of them would be identical as long as no operation tells them apart.
 - **No access without a mapped group:** requires a second group for household or team members who only open applications.

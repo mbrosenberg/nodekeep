@@ -29,6 +29,56 @@ After changing a contract, run `make generate` and commit the result. CI fails i
 
 `deploy/install.sh` and `deploy/upgrade.sh` share a block of functions. Change it in both, because `make lint-deploy` compares them. That target uses [ShellCheck](https://www.shellcheck.net/) if it is installed. After changing the playbook in `deploy/ansible`, run `make lint-ansible` and `make test-ansible`, which need `ansible-lint`. If you add a control, add it to `controls.yml` and to the demo; a test compares them.
 
+### Run it locally
+
+Demo mode serves synthetic data without sign-in, an agent, or Docker. To work on the web interface with hot reload, start the server in one terminal and Vite in another:
+
+```sh
+go run ./cmd/nodekeep-server --demo
+
+pnpm --dir web install   # once
+pnpm --dir web dev
+```
+
+Vite forwards API requests to `127.0.0.1:8080`. To serve the built interface from the binary instead, run `make build-all` and `./bin/nodekeep-server --demo`.
+
+To try the agent on your own machine, run it in one terminal and query it from another:
+
+```sh
+go run ./cmd/nodekeep-agent --socket /tmp/nodekeep-agent.sock
+
+go run ./cmd/nodekeepctl status --socket /tmp/nodekeep-agent.sock
+go run ./cmd/nodekeepctl audit --socket /tmp/nodekeep-agent.sock
+```
+
+The [deployment reference](deploy/README.md) describes every setting, and how to install the parts by hand.
+
+## Project layout
+
+```text
+.
+├── api/openapi.yaml         HTTP API contract (OpenAPI 3.1)
+├── proto/                   Server-to-agent contract (Protobuf)
+├── cmd/
+│   ├── nodekeep-server/     Unprivileged web gateway
+│   ├── nodekeep-agent/      Privileged host daemon
+│   └── nodekeepctl/         Break-glass CLI
+├── internal/
+│   ├── agent/               RPC service, peer check, policy, audit, Git and Compose, OpenBao, scans, backups, updates, baseline
+│   ├── agentclient/         Client for the agent socket
+│   ├── gen/                 Go code generated from proto/
+│   ├── runs/                Runs, their logs, and their history
+│   ├── secrets/             Rules for paths and keys of secrets
+│   ├── server/              HTTP API, OIDC, sessions, roles, store, live events
+│   └── ...                  Shared helpers
+├── web/                     React 19, Vite, and Tailwind CSS interface
+├── deploy/                  Installer, Ansible playbook, platform stacks, systemd units, examples
+├── test/deploy/             Tests of the deployment scripts and the playbook
+├── docs/architecture/       Overview and decision records
+├── docs/guides/             Install, adopt, upgrade, break glass
+└── assets/                  Logo, diagrams, and screenshot
+```
+
 ## Pull requests
 
 1. For anything larger than a small fix, open an issue first so we can agree on the approach.
