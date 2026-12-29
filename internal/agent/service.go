@@ -14,10 +14,12 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/audit"
+	"github.com/mbrosenberg/nodekeep/internal/agent/backup"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/gitops"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 	"github.com/mbrosenberg/nodekeep/internal/agent/openbao"
+	"github.com/mbrosenberg/nodekeep/internal/agent/posture"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1/nodekeepv1connect"
 	"github.com/mbrosenberg/nodekeep/internal/runs"
@@ -60,6 +62,12 @@ type Options struct {
 	GitOps *gitops.Engine
 	// Secrets is nil if no OpenBao server is set up.
 	Secrets *openbao.Client
+	Scanner *posture.Scanner
+	// CertificateFile is empty if no certificate is watched.
+	CertificateFile string
+	// Backups is nil if no restic repository is set up.
+	Backups *backup.Restic
+	Updates *posture.Updater
 }
 
 // service implements the AgentService contract. RPCs without a method here
@@ -70,6 +78,8 @@ type service struct {
 
 	engineDown     atomic.Bool
 	secretsFailing atomic.Bool
+	backupsFailing atomic.Bool
+	updatesFailing atomic.Bool
 }
 
 // newServiceHandler returns the route and handler of the AgentService.
@@ -180,12 +190,9 @@ func (s *service) StreamContainerLogs(ctx context.Context, req *connect.Request[
 		return connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("tail: %w", err))
 	}
 	err = s.Engine.Logs(ctx, req.Msg.GetContainerId(), tail, func(line docker.LogLine) error {
-		message := &nodekeepv1.StreamContainerLogsResponse{Stream: nodekeepv1.LogStream_LOG_STREAM_STDOUT, Message: line.Message}
+		message := &nodekeepv1.StreamContainerLogsResponse{Stream: nodekeepv1.LogStream_LOG_STREAM_STDOUT, Message: line.Message, LogTime: timestamp(line.Time)}
 		if line.Stderr {
 			message.Stream = nodekeepv1.LogStream_LOG_STREAM_STDERR
-		}
-		if !line.Time.IsZero() {
-			message.LogTime = timestamppb.New(line.Time)
 		}
 		return stream.Send(message)
 	})

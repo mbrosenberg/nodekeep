@@ -33,7 +33,9 @@ func TestEvaluate(t *testing.T) {
 		{"unauthorized mutation", Action{"app.apply", Mutate}, false, false},
 		{"authorized destructive action", Action{"app.remove", Destructive}, true, false},
 		{"listed destructive action", secretsDelete, true, true},
+		{"host updates", updatesApply, true, true},
 		{"unauthorized listed destructive action", secretsDelete, false, false},
+		{"unauthorized host updates", updatesApply, false, false},
 		{"unknown class", Action{"app.apply", "other"}, true, false},
 		{"unknown procedure", Lookup("/nodekeep.v1.AgentService/Bogus"), true, false},
 	}

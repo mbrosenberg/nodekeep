@@ -15,11 +15,14 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/audit"
+	"github.com/mbrosenberg/nodekeep/internal/agent/backup"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
+	"github.com/mbrosenberg/nodekeep/internal/agent/faketool"
 	"github.com/mbrosenberg/nodekeep/internal/agent/gitops"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 	"github.com/mbrosenberg/nodekeep/internal/agent/openbao"
 	"github.com/mbrosenberg/nodekeep/internal/agent/openbao/openbaotest"
+	"github.com/mbrosenberg/nodekeep/internal/agent/posture"
 	"github.com/mbrosenberg/nodekeep/internal/agentclient"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1/nodekeepv1connect"
@@ -42,7 +45,7 @@ type fakeEngine struct{ err error }
 
 func (e fakeEngine) Containers(context.Context) ([]docker.Container, error) {
 	used := uint64(74 << 20)
-	return []docker.Container{{ID: testID, Name: "budget-web", State: "running", Health: "healthy", MemoryBytes: &used}}, e.err
+	return []docker.Container{{ID: testID, Name: "budget-web", Image: "demo/budget:1.4.2", State: "running", Health: "healthy", MemoryBytes: &used}}, e.err
 }
 
 func (e fakeEngine) List(ctx context.Context) ([]docker.Container, error) { return e.Containers(ctx) }
@@ -104,7 +107,42 @@ func serveAgent(t *testing.T, allowlist Allowlist, engine fakeEngine) (nodekeepv
 	for _, topic := range []string{"written", "deleted"} {
 		store.Entries["apps/budget/"+topic] = &openbaotest.Entry{Values: map[string]string{"KEY": "value"}, Version: 1}
 	}
-	return serveOptions(t, Options{Engine: engine, Allowlist: allowlist, Runs: tracker, GitOps: config, Secrets: newStoreClient(t, store)})
+	opts := Options{Engine: engine, Allowlist: allowlist, Runs: tracker, GitOps: config, Secrets: newStoreClient(t, store)}
+	addPosture(t, &opts)
+	return serveOptions(t, opts)
+}
+
+// addPosture sets up scans, backups, and updates with programs that do nothing
+// but succeed. No test may use the real ones, least of all apt-get.
+func addPosture(t *testing.T, opts *Options) {
+	t.Helper()
+	const snapshot = "5f0c1e7a93bd42861f7e0c5da9b8347216ecf05d8a4b39c7721d60e8fb1a9c34"
+	hostname, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+	faketool.Install(t, "trivy", `echo '{"SchemaVersion": 2, "Results": [{"Vulnerabilities": [{"VulnerabilityID": "CVE-2099-0001", "PkgName": "libimage", "InstalledVersion": "2.4.0-r1", "FixedVersion": "2.4.0-r3", "Severity": "HIGH", "Title": "Out-of-bounds read"}]}]}'`)
+	faketool.Install(t, "apt-get", `echo "2 upgraded, 0 newly installed, 0 to remove and 3 not upgraded."
+if [ "$1" = "-s" ]; then echo "Inst openssl [3.5.4-1] (3.5.4-2 Debian-Security:13/stable-security [arm64])"; fi`)
+	faketool.Install(t, "restic", `case "$*" in
+*snapshots*) echo '[{"id": "`+snapshot+`", "time": "2026-01-02T03:00:00Z", "hostname": "`+hostname+`", "tags": ["nodekeep"], "paths": ["/srv/stacks"], "summary": {"total_bytes_processed": 2048}}]' ;;
+*backup*) echo '{"message_type": "summary", "snapshot_id": "`+snapshot+`"}' ;;
+*stats*) echo '{"total_size": 1, "total_file_count": 1}' ;;
+*restore*) while [ "$1" != "--target" ]; do shift; done; echo a > "$2/a" ;;
+esac`)
+	directory := t.TempDir()
+	password := filepath.Join(directory, "password")
+	if err := os.WriteFile(password, []byte("correct-horse"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if opts.Backups, err = backup.New(backup.Config{
+		Repository: "rest:https://alex:hunter2@backup.example.net/node", PasswordFile: password, Paths: []string{"/srv/stacks"}, TestDir: directory,
+		Schedule: "Daily at 03:00", TestSchedule: "Sundays at 04:00",
+	}, opts.Runs); err != nil {
+		t.Fatal(err)
+	}
+	opts.Scanner = posture.NewScanner(posture.ScannerConfig{}, opts.Engine, opts.Runs)
+	opts.Updates = posture.NewUpdater(posture.UpdaterConfig{Schedule: "Sundays at 05:00", RebootSchedule: "Sundays at 05:30"}, opts.Runs)
 }
 
 // newStoreClient returns a client for a fake OpenBao server.
@@ -224,6 +262,34 @@ func calls(client nodekeepv1connect.AgentServiceClient) map[string]func(context.
 		},
 		"secrets.delete": func(ctx context.Context) error {
 			_, err := client.DeleteSecret(ctx, connect.NewRequest(&nodekeepv1.DeleteSecretRequest{Path: budgetSecret("deleted")}))
+			return err
+		},
+		"posture.read": func(ctx context.Context) error {
+			_, err := client.GetSecurityPosture(ctx, connect.NewRequest(&nodekeepv1.GetSecurityPostureRequest{}))
+			return err
+		},
+		"posture.scan": func(ctx context.Context) error {
+			_, err := client.RunSecurityScan(ctx, connect.NewRequest(&nodekeepv1.RunSecurityScanRequest{Initiator: "alex@example.com"}))
+			return err
+		},
+		"backups.status.read": func(ctx context.Context) error {
+			_, err := client.GetBackupStatus(ctx, connect.NewRequest(&nodekeepv1.GetBackupStatusRequest{}))
+			return err
+		},
+		"backups.run": func(ctx context.Context) error {
+			_, err := client.RunBackup(ctx, connect.NewRequest(&nodekeepv1.RunBackupRequest{Initiator: "alex@example.com"}))
+			return err
+		},
+		"backups.restore_test": func(ctx context.Context) error {
+			_, err := client.RunRestoreTest(ctx, connect.NewRequest(&nodekeepv1.RunRestoreTestRequest{Initiator: "alex@example.com"}))
+			return err
+		},
+		"updates.status.read": func(ctx context.Context) error {
+			_, err := client.GetUpdatesStatus(ctx, connect.NewRequest(&nodekeepv1.GetUpdatesStatusRequest{}))
+			return err
+		},
+		"updates.apply": func(ctx context.Context) error {
+			_, err := client.ApplyHostUpdates(ctx, connect.NewRequest(&nodekeepv1.ApplyHostUpdatesRequest{Initiator: "alex@example.com"}))
 			return err
 		},
 	}
