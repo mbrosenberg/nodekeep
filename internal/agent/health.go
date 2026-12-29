@@ -55,14 +55,15 @@ func (p *HealthProvider) Health() Health {
 	return Health{Status: status, Version: p.info.Version, Commit: p.info.Commit, StartTime: p.startTime}
 }
 
-// NewHandler returns the HTTP routes served on the agent's Unix socket.
-//
-// M0 exposes only GET /healthz. M1 adds the ConnectRPC AgentService defined in
-// proto/nodekeep/v1/agent.proto to the same socket.
-func NewHandler(p *HealthProvider) http.Handler {
+// NewHandler returns the HTTP routes served on the agent's Unix socket: the
+// ConnectRPC AgentService and GET /healthz. The health check reports only the
+// serving state and build of the agent, so it is open to every process that can
+// open the socket.
+func NewHandler(opts Options) http.Handler {
 	mux := http.NewServeMux()
+	mux.Handle(newServiceHandler(opts))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		health := p.Health()
+		health := opts.Health.Health()
 		w.Header().Set("Content-Type", "application/json")
 		if health.Status != StatusServing {
 			w.WriteHeader(http.StatusServiceUnavailable)
