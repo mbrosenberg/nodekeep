@@ -56,6 +56,22 @@ func (a *fakeAgent) StartRestart(context.Context, string, string) (runs.Run, err
 	return a.start(runs.KindContainerRestart)
 }
 
+func (a *fakeAgent) StartScan(context.Context, string) (runs.Run, error) {
+	return a.start(runs.KindSecurityScan)
+}
+
+func (a *fakeAgent) StartBackup(context.Context, string) (runs.Run, error) {
+	return a.start(runs.KindBackup)
+}
+
+func (a *fakeAgent) StartRestoreTest(context.Context, string) (runs.Run, error) {
+	return a.start(runs.KindRestoreTest)
+}
+
+func (a *fakeAgent) StartUpdate(context.Context, string) (runs.Run, error) {
+	return a.start(runs.KindHostUpdates)
+}
+
 func (a *fakeAgent) Run(_ context.Context, id string) (runs.Run, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -133,7 +149,12 @@ func TestApplyIsRecorded(t *testing.T) {
 		agent.observed = func() {
 			expectAudit(t, db, alex+" | stack.apply | docs | success | run 1 requested at commit 0123456789ab")
 		}
-		m := NewManager(db, agent, sse.NewBroker(), func() { changes++ })
+		m := NewManager(db, agent, sse.NewBroker(), func(_ context.Context, run runs.Run) {
+			if run.Status != runs.StatusSucceeded || run.AgentRunID != "agent-1" {
+				t.Errorf("changed was called with %+v", run)
+			}
+			changes++
+		})
 		defer m.Close()
 
 		run, done, err := m.Apply(t.Context(), "docs", commit, alex)
@@ -171,6 +192,38 @@ func TestApplyIsRecorded(t *testing.T) {
 		if _, _, err := m.Apply(t.Context(), "docs", commit, alex); err != nil {
 			t.Errorf("Apply() after the first has ended = %v", err)
 		}
+	})
+}
+
+func TestMaintenanceIsRecorded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		db, agent := openStore(t), &fakeAgent{}
+		m := NewManager(db, agent, sse.NewBroker(), nil)
+		defer m.Close()
+		var want []string
+		for i, tt := range []struct {
+			start        func(context.Context, string) (runs.Run, <-chan struct{}, error)
+			kind, target string
+		}{
+			{m.Scan, runs.KindSecurityScan, "images"},
+			{m.Backup, runs.KindBackup, "backups"},
+			{m.RestoreTest, runs.KindRestoreTest, "backups"},
+			{m.Update, runs.KindHostUpdates, "host"},
+		} {
+			run, done, err := tt.start(t.Context(), alex)
+			if err != nil || run.Kind != tt.kind || run.Target != tt.target || run.Title == "" || agent.run.Kind != tt.kind {
+				t.Fatalf("started run = %+v, %v; want %s", run, err, tt.kind)
+			}
+			if _, _, err := tt.start(t.Context(), alex); !errors.As(err, new(*telemetry.ConflictError)) {
+				t.Errorf("second %s = %v, want a conflict", tt.kind, err)
+			}
+			agent.finish(runs.StatusSucceeded, "Done", "")
+			<-done
+			want = append(want,
+				fmt.Sprintf("%s | %s | %s | success | run %d requested", alex, tt.kind, tt.target, i+1),
+				fmt.Sprintf("%s | run.finish | %s | success | run %d succeeded: Done", alex, tt.target, i+1))
+		}
+		expectAudit(t, db, want...)
 	})
 }
 

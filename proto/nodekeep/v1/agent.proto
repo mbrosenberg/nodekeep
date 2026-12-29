@@ -95,6 +95,37 @@ service AgentService {
   rpc PutSecret(PutSecretRequest) returns (PutSecretResponse);
   // DeleteSecret removes a secret with all its versions. This cannot be undone.
   rpc DeleteSecret(DeleteSecretRequest) returns (DeleteSecretResponse);
+
+  // GetSecurityPosture describes known vulnerabilities in the images of the
+  // containers, and the TLS certificate. Problems are part of the response. The
+  // agent forgets the last scan when it restarts.
+  rpc GetSecurityPosture(GetSecurityPostureRequest) returns (GetSecurityPostureResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // RunSecurityScan starts a run that scans the image of each container with
+  // Trivy. The caller cannot influence what is scanned.
+  rpc RunSecurityScan(RunSecurityScanRequest) returns (RunSecurityScanResponse);
+  // GetBackupStatus describes the restic repository and its latest snapshots. It
+  // never returns credentials. Problems are part of the response.
+  rpc GetBackupStatus(GetBackupStatusRequest) returns (GetBackupStatusResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // RunBackup starts a run that backs up the configured paths. It never deletes
+  // snapshots.
+  rpc RunBackup(RunBackupRequest) returns (RunBackupResponse);
+  // RunRestoreTest starts a run that restores the latest snapshot of this host
+  // to a private temporary directory, verifies the files, and deletes them. It
+  // never writes to the original paths.
+  rpc RunRestoreTest(RunRestoreTestRequest) returns (RunRestoreTestResponse);
+  // GetUpdatesStatus lists the packages of the operating system that can be
+  // updated. Problems are part of the response.
+  rpc GetUpdatesStatus(GetUpdatesStatusRequest) returns (GetUpdatesStatusResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // ApplyHostUpdates starts a run that updates all installed packages. It adds
+  // and removes no packages, and it does not reboot the host. The caller cannot
+  // choose packages.
+  rpc ApplyHostUpdates(ApplyHostUpdatesRequest) returns (ApplyHostUpdatesResponse);
 }
 
 // HealthStatus is the serving state of the agent.
@@ -530,6 +561,10 @@ enum RunKind {
   RUN_KIND_GIT_SYNC = 1;
   RUN_KIND_STACK_APPLY = 2;
   RUN_KIND_CONTAINER_RESTART = 3;
+  RUN_KIND_SECURITY_SCAN = 4;
+  RUN_KIND_BACKUP = 5;
+  RUN_KIND_RESTORE_TEST = 6;
+  RUN_KIND_HOST_UPDATES = 7;
 }
 
 // RunStatus is the progress of a run.
@@ -697,3 +732,249 @@ message DeleteSecretRequest {
 }
 
 message DeleteSecretResponse {}
+
+// ToolState tells whether the agent can use a program of the host.
+enum ToolState {
+  TOOL_STATE_UNSPECIFIED = 0;
+  TOOL_STATE_READY = 1;
+  // The program is not installed.
+  TOOL_STATE_UNAVAILABLE = 2;
+  // The program is installed, but its last use failed at least in part.
+  TOOL_STATE_DEGRADED = 3;
+}
+
+// VulnerabilitySeverity is the severity according to Trivy.
+enum VulnerabilitySeverity {
+  // Trivy does not know the severity.
+  VULNERABILITY_SEVERITY_UNSPECIFIED = 0;
+  VULNERABILITY_SEVERITY_LOW = 1;
+  VULNERABILITY_SEVERITY_MEDIUM = 2;
+  VULNERABILITY_SEVERITY_HIGH = 3;
+  VULNERABILITY_SEVERITY_CRITICAL = 4;
+}
+
+// SeverityCounts is the number of vulnerabilities by severity.
+message SeverityCounts {
+  uint32 critical = 1;
+  uint32 high = 2;
+  uint32 medium = 3;
+  uint32 low = 4;
+  // Vulnerabilities whose severity is not known.
+  uint32 unknown = 5;
+}
+
+// Vulnerability is a known vulnerability of a package in an image.
+message Vulnerability {
+  // Identifier, for example "CVE-2026-10001".
+  string id = 1;
+  string package = 2;
+  string installed_version = 3;
+  // Empty if there is no version without the vulnerability yet.
+  string fixed_version = 4;
+  VulnerabilitySeverity severity = 5;
+  // Image that contains the package, for example "demo/budget:1.4.2".
+  string target = 6;
+  string title = 7;
+}
+
+// SecurityScan is the result of a scan.
+message SecurityScan {
+  // Run that performed the scan.
+  string run_id = 1;
+  google.protobuf.Timestamp finish_time = 2;
+  // Counts of all vulnerabilities, including those that are left out below.
+  SeverityCounts counts = 3;
+  // Sorted by severity, most severe first. At most 2000.
+  repeated Vulnerability vulnerabilities = 4;
+  // Number of images that were scanned.
+  uint32 target_count = 5;
+  // Number of images that could not be scanned.
+  uint32 failed_target_count = 6;
+}
+
+// CertificateState is the state of the TLS certificate.
+enum CertificateState {
+  CERTIFICATE_STATE_UNSPECIFIED = 0;
+  CERTIFICATE_STATE_NOT_CONFIGURED = 1;
+  CERTIFICATE_STATE_VALID = 2;
+  // Less than a quarter of the lifetime is left, and at most 30 days. The renewal
+  // is probably overdue.
+  CERTIFICATE_STATE_EXPIRING = 3;
+  CERTIFICATE_STATE_EXPIRED = 4;
+  // The certificate cannot be read.
+  CERTIFICATE_STATE_UNAVAILABLE = 5;
+}
+
+// Certificate describes the TLS certificate of the host. If the configured file
+// contains several, it is the one that expires first.
+message Certificate {
+  CertificateState state = 1;
+  // Name of the owner, for example "home.example.dev".
+  string subject = 2;
+  repeated string dns_names = 3;
+  string issuer = 4;
+  // Absent if the certificate cannot be read.
+  google.protobuf.Timestamp expire_time = 5;
+  // Full days until the certificate expires. Negative after that.
+  sint32 days_remaining = 6;
+  // Explains a state that needs attention. Empty otherwise.
+  string message = 7;
+}
+
+message GetSecurityPostureRequest {}
+
+message GetSecurityPostureResponse {
+  // Whether Trivy can be used.
+  ToolState scanner_state = 1;
+  // Explains a state that needs attention. Empty otherwise.
+  string scanner_message = 2;
+  // Absent if the agent has not performed a scan since it started.
+  SecurityScan last_scan = 3;
+  Certificate certificate = 4;
+  google.protobuf.Timestamp observe_time = 5;
+}
+
+message RunSecurityScanRequest {
+  // See SyncGitConfigRequest.
+  string initiator = 1;
+}
+
+message RunSecurityScanResponse {
+  Run run = 1;
+}
+
+// BackupState is the state of the backup repository.
+enum BackupState {
+  BACKUP_STATE_UNSPECIFIED = 0;
+  BACKUP_STATE_NOT_CONFIGURED = 1;
+  BACKUP_STATE_HEALTHY = 2;
+  // The repository can be read, but the last backup or restore test failed.
+  BACKUP_STATE_DEGRADED = 3;
+  // restic is not installed, or the repository cannot be read.
+  BACKUP_STATE_UNAVAILABLE = 4;
+}
+
+// BackupSnapshot is a backup in the repository.
+message BackupSnapshot {
+  // Identifier of 64 hexadecimal digits.
+  string id = 1;
+  google.protobuf.Timestamp create_time = 2;
+  string hostname = 3;
+  repeated string tags = 4;
+  repeated string paths = 5;
+  // Total size of the files. Absent if restic did not record it.
+  optional uint64 size_bytes = 6;
+}
+
+// BackupResult is the result of the last backup.
+message BackupResult {
+  // Run that made the backup. Empty if another program made it.
+  string run_id = 1;
+  google.protobuf.Timestamp finish_time = 2;
+  bool succeeded = 3;
+  // Empty if the backup created no snapshot.
+  string snapshot_id = 4;
+  // Explains a failure. Empty otherwise.
+  string message = 5;
+}
+
+// RestoreTestResult is the result of the last restore test.
+message RestoreTestResult {
+  string run_id = 1;
+  google.protobuf.Timestamp finish_time = 2;
+  bool succeeded = 3;
+  string snapshot_id = 4;
+  // Number of files whose content was compared with the checksums in the
+  // repository. Zero if the test failed.
+  uint64 verified_file_count = 5;
+  google.protobuf.Duration duration = 6;
+  // Explains a failure. Empty otherwise.
+  string message = 7;
+}
+
+message GetBackupStatusRequest {}
+
+message GetBackupStatusResponse {
+  BackupState state = 1;
+  // Explains a state that needs attention. Empty otherwise.
+  string message = 2;
+  // Location of the repository without credentials.
+  string repository = 3;
+  // Paths that a backup contains.
+  repeated string paths = 4;
+  // Latest first. At most 50.
+  repeated BackupSnapshot snapshots = 5;
+  // Number of all snapshots in the repository.
+  uint32 snapshot_count = 6;
+  // Absent if there is none since the agent started, and no snapshot.
+  BackupResult last_backup = 7;
+  // Absent if there is none since the agent started.
+  RestoreTestResult last_restore_test = 8;
+  // When backups and restore tests are planned, as described in the
+  // configuration of the agent. The agent does not start them by itself.
+  string backup_schedule = 9;
+  string restore_test_schedule = 10;
+  // Time at which the snapshots were listed.
+  google.protobuf.Timestamp observe_time = 11;
+}
+
+message RunBackupRequest {
+  // See SyncGitConfigRequest.
+  string initiator = 1;
+}
+
+message RunBackupResponse {
+  Run run = 1;
+}
+
+message RunRestoreTestRequest {
+  // See SyncGitConfigRequest.
+  string initiator = 1;
+}
+
+message RunRestoreTestResponse {
+  Run run = 1;
+}
+
+// PackageUpdate is an update for an installed package.
+message PackageUpdate {
+  string package = 1;
+  string current_version = 2;
+  string candidate_version = 3;
+  // Whether the update comes from a security archive.
+  bool security = 4;
+  // Archives that offer the update, for example
+  // "Debian-Security:13/stable-security".
+  string origin = 5;
+}
+
+message GetUpdatesStatusRequest {}
+
+message GetUpdatesStatusResponse {
+  // Whether apt-get can be used.
+  ToolState state = 1;
+  // Explains a state that needs attention. Empty otherwise.
+  string message = 2;
+  // Security updates first, then sorted by name.
+  repeated PackageUpdate updates = 3;
+  // Number of packages with an update that ApplyHostUpdates does not install,
+  // because it needs other packages to be added or removed, or is on hold.
+  uint32 held_back_count = 4;
+  bool reboot_required = 5;
+  // Time of the last successful check. Absent if there is none. A check uses the
+  // package lists that the host has downloaded last.
+  google.protobuf.Timestamp check_time = 6;
+  // When updates and reboots are planned, as described in the configuration of
+  // the agent. The agent does not start them by itself.
+  string update_schedule = 7;
+  string reboot_schedule = 8;
+}
+
+message ApplyHostUpdatesRequest {
+  // See SyncGitConfigRequest.
+  string initiator = 1;
+}
+
+message ApplyHostUpdatesResponse {
+  Run run = 1;
+}

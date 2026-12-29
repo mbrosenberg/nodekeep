@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1/nodekeepv1connect"
@@ -127,12 +128,24 @@ func (s *AgentSource) Containers(ctx context.Context) (ContainerList, error) {
 
 // enumName turns CONTAINER_STATE_RUNNING into "running", and the unspecified
 // value and values of newer agents into "unknown".
-func enumName(value fmt.Stringer, prefix string) string {
+func enumName(value fmt.Stringer, prefix string) string { return enumNameOr(value, prefix, "unknown") }
+
+// enumNameOr is like enumName, but returns fallback instead of "unknown".
+func enumNameOr(value fmt.Stringer, prefix, fallback string) string {
 	name, ok := strings.CutPrefix(value.String(), prefix)
 	if !ok || name == "UNSPECIFIED" {
-		return "unknown"
+		return fallback
 	}
 	return strings.ToLower(name)
+}
+
+// optionalTime returns nil if the time is not known.
+func optionalTime(at *timestamppb.Timestamp) *time.Time {
+	if at == nil {
+		return nil
+	}
+	result := at.AsTime()
+	return &result
 }
 
 // Logs implements Source.
@@ -147,13 +160,9 @@ func (s *AgentSource) Logs(ctx context.Context, containerID string, tail int) ([
 	lines := []LogLine{}
 	for stream.Receive() {
 		message := stream.Msg()
-		line := LogLine{Stream: "stdout", Message: message.GetMessage()}
+		line := LogLine{Stream: "stdout", Message: message.GetMessage(), Timestamp: optionalTime(message.GetLogTime())}
 		if message.GetStream() == nodekeepv1.LogStream_LOG_STREAM_STDERR {
 			line.Stream = "stderr"
-		}
-		if message.GetLogTime() != nil {
-			at := message.GetLogTime().AsTime()
-			line.Timestamp = &at
 		}
 		lines = append(lines, line)
 	}
