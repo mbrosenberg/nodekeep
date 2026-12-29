@@ -33,7 +33,8 @@ services:
       interval: 10s
       timeout: 5s
       retries: 6
-      start_period: 10s
+      start_period: 60s
+      start_interval: 2s
 
 networks:
   control:

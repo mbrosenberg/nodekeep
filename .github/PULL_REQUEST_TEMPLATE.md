@@ -11,5 +11,5 @@
 - [ ] `make verify` passes
 - [ ] New behavior has tests
 - [ ] Documentation and contracts (`api/`, `proto/`) match the change
-- [ ] Architectural changes include an ADR in `docs/architecture/adr/`
+- [ ] Architectural changes update `docs/architecture/overview.md`
 - [ ] No secrets, personal data, or real host names, domains, or IP addresses are included

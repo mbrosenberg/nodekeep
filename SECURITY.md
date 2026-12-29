@@ -52,7 +52,7 @@ Consequences worth knowing:
 - **Container logs can contain secrets.** Applications decide what they log. Administrators, and therefore a compromised server, can read the logs of every container.
 - **Every signed-in user is at least a member.** Members see the launcher and nothing else. Restrict who may sign in at the OIDC provider.
 
-See [ADR 0002](docs/architecture/adr/0002-trust-boundary-unix-socket-connectrpc.md), [ADR 0006](docs/architecture/adr/0006-read-only-agent-rpcs.md), [ADR 0007](docs/architecture/adr/0007-member-and-admin-roles.md), [ADR 0008](docs/architecture/adr/0008-config-as-git-operations.md), [ADR 0009](docs/architecture/adr/0009-secrets-in-openbao.md), [ADR 0010](docs/architecture/adr/0010-posture-backups-and-updates.md), [ADR 0011](docs/architecture/adr/0011-host-baseline-and-installer.md), and [ADR 0012](docs/architecture/adr/0012-rendered-secrets-firewall-and-self-upgrade.md) for the reasoning.
+The [architecture overview](docs/architecture/overview.md) describes the boundaries in detail.
 
 ### In scope
 

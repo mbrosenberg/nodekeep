@@ -58,7 +58,7 @@ flowchart TB
 | Agent to engines | Fixed operations with arguments built by the agent; no shell and no pass-through of commands |
 | Agent to registries and GitHub | Off unless the agent has network access; HTTPS, no credentials, answers of limited size, read only |
 
-The agent identifies the calling process, not the person behind it. If the server is compromised, the attacker can call every RPC available to the server. The RPC list is therefore kept short, and each addition needs an ADR. Three RPCs change the host: they sync the configuration repository, apply a stack from it, and restart a container. None of them accepts configuration or commands. Two more store and delete secrets, and none returns the value of one. Six start a vulnerability scan, a backup, a restore test, the update of all packages, or a check or run of the host baseline. A scan can be limited to an image, a container, or a stack of the host; the others accept no parameter that selects what happens. Three more change the tag of an image with a commit, apply the firewall that Git describes, and upgrade Nodekeep to a newer release. They accept a tag, a version, and nothing else that selects what happens. The agent writes its own hash-chained audit trail to the systemd journal, which the server cannot alter.
+The agent identifies the calling process, not the person behind it. If the server is compromised, the attacker can call every RPC available to the server. The RPC list is therefore kept short, and this document names every addition. Three RPCs change the host: they sync the configuration repository, apply a stack from it, and restart a container. None of them accepts configuration or commands. Two more store and delete secrets, and none returns the value of one. Six start a vulnerability scan, a backup, a restore test, the update of all packages, or a check or run of the host baseline. A scan can be limited to an image, a container, or a stack of the host; the others accept no parameter that selects what happens. Three more change the tag of an image with a commit, apply the firewall that Git describes, and upgrade Nodekeep to a newer release. They accept a tag, a version, and nothing else that selects what happens. The agent writes its own hash-chained audit trail to the systemd journal, which the server cannot alter.
 
 `nodekeepctl` does not depend on the server, the OIDC provider, or the network. It remains available when they fail.
 
@@ -111,7 +111,7 @@ sequenceDiagram
     server->>server: Store result and audit event
 ```
 
-A stack is **in sync**, **drifted** (a compared setting differs), **missing** (it has no containers), or **failed** (its definition is invalid, or a container does not run properly). [ADR 0008](adr/0008-config-as-git-operations.md) lists what is compared and what is not.
+A stack is **in sync**, **drifted** (a compared setting differs), **missing** (it has no containers), or **failed** (its definition is invalid, or a container does not run properly).
 
 A stack has a scope, `platform` or `app`, and a role, such as `ingress` or `dns`. Both come from `nodekeep.yaml`, or from the name of the stack. They decide where the stack reads its secrets, and which container settings its task excuses.
 
@@ -142,8 +142,6 @@ sequenceDiagram
     server->>server: Store audit event without values
 ```
 
-[ADR 0009](adr/0009-secrets-in-openbao.md) explains the limits of this, and [ADR 0012](adr/0012-rendered-secrets-firewall-and-self-upgrade.md) how values reach containers.
-
 ## Security posture, backups, and updates
 
 The agent starts established tools and passes on what they report. Each job is a run, like applying a stack.
@@ -158,13 +156,13 @@ The agent starts established tools and passes on what they report. Each job is a
 
 A restore test restores the latest snapshot to a private temporary directory, compares every file with its checksum, and deletes the copies. Nodekeep has no scheduler: timers of the host start recurring jobs, and Nodekeep shows their results. If a tool is missing, its area says so, and the others work.
 
-Installing packages needs far more privileges than everything else, so the systemd unit does not permit it unless a drop-in is installed. [ADR 0010](adr/0010-posture-backups-and-updates.md) explains this and the limits of a restore test.
+Installing packages needs far more privileges than everything else, so the systemd unit does not permit it unless a drop-in is installed.
 
 ## Firewall and upgrades of Nodekeep
 
 `firewall.yaml` in the configuration repository describes the firewall of the host. The agent compares it with UFW, shows the difference, and applies it after a step-up. It never removes a rule that permits SSH, never adds one that blocks SSH, and never switches the firewall off. UFW needs the same privileges as installing packages, so this also requires a drop-in without a sandbox, and is off without it.
 
-The agent asks GitHub for the latest release of Nodekeep. An administrator can start the upgrade in the interface, after a step-up. The agent accepts a newer version and nothing else, and starts the upgrade script of the installation in a systemd unit of its own, because the script restarts the agent. [ADR 0012](adr/0012-rendered-secrets-firewall-and-self-upgrade.md) explains the limits of both.
+The agent asks GitHub for the latest release of Nodekeep. An administrator can start the upgrade in the interface, after a step-up. The agent accepts a newer version and nothing else, and starts the upgrade script of the installation in a systemd unit of its own, because the script restarts the agent.
 
 ## Host baseline
 
@@ -188,7 +186,7 @@ sequenceDiagram
     server->>server: Store run, controls, and audit event
 ```
 
-A control **passes**, has **drifted** (the playbook would change something), has **failed** (an expectation is not met), or is **unknown**. The name of each task begins with the ID of its control, and `controls.yml` lists the controls. As with updates, the agent needs a drop-in without a sandbox. [ADR 0011](adr/0011-host-baseline-and-installer.md) explains why.
+A control **passes**, has **drifted** (the playbook would change something), has **failed** (an expectation is not met), or is **unknown**. The name of each task begins with the ID of its control, and `controls.yml` lists the controls. As with updates, the agent needs a drop-in without a sandbox.
 
 ## Platform and installation
 
@@ -250,6 +248,7 @@ Every pull request must pass these gates:
 - OpenAPI and Protobuf lint, Protobuf compatibility with `main`, and up-to-date generated code
 - Type check, lint, tests, and production build of the web interface
 - `bash -n`, ShellCheck, `ansible-lint`, and `docker compose config` for the files in `deploy/`
+- An installation on a new Debian 13 with 2 GB of RAM that works, also after a restart: on amd64 in a virtual machine, on arm64 in a container
 - `govulncheck`, and no fixable high or critical Trivy findings
 
 The tests also protect the properties that the design depends on:
@@ -261,18 +260,3 @@ The tests also protect the properties that the design depends on:
 - A stack reads no secret of another stack.
 - No change of the firewall removes a rule that permits SSH.
 - A failed upgrade returns to the previous version.
-
-## Decision records
-
-- [0001: Go and React stack](adr/0001-go-and-react-stack.md)
-- [0002: Trust boundary over a Unix socket with ConnectRPC](adr/0002-trust-boundary-unix-socket-connectrpc.md)
-- [0003: Configuration as Git, observed state in SQLite](adr/0003-config-as-git-and-sqlite-wal.md)
-- [0004: OIDC sign-in with passkey step-up](adr/0004-oidc-and-passkey-step-up.md)
-- [0005: Public code, private configuration](adr/0005-public-oss-and-private-config-separation.md)
-- [0006: Read-only agent RPCs, peer check, and audit trail](adr/0006-read-only-agent-rpcs.md)
-- [0007: Member and admin roles](adr/0007-member-and-admin-roles.md)
-- [0008: Operations that change the host](adr/0008-config-as-git-operations.md)
-- [0009: Secrets in OpenBao and step-up](adr/0009-secrets-in-openbao.md)
-- [0010: Scans, backups, restore tests, and updates](adr/0010-posture-backups-and-updates.md)
-- [0011: Host baseline, installer, and upgrades](adr/0011-host-baseline-and-installer.md)
-- [0012: Secrets for stacks, firewall, image updates, and upgrades from the interface](adr/0012-rendered-secrets-firewall-and-self-upgrade.md)

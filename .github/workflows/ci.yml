@@ -97,6 +97,66 @@ jobs:
           cache-dependency-path: web/pnpm-lock.yaml
       - run: make web-verify
 
+  archive:
+    name: Release archive
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: v2.20.7
+          install-only: true
+      - run: make snapshot
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: archive
+          path: |
+            dist/*.tar.gz
+            dist/checksums.txt
+          retention-days: 1
+
+  system:
+    name: Debian 13 (${{ matrix.mode }}, ${{ matrix.architecture }})
+    needs: archive
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { mode: vm, architecture: amd64, runner: ubuntu-24.04 }
+          # The runners for arm64 may not offer KVM.
+          - { mode: container, architecture: arm64, runner: ubuntu-24.04-arm }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: archive
+          path: dist
+      - name: Prepare QEMU
+        if: matrix.mode == 'vm'
+        run: |
+          sudo apt-get update --quiet
+          sudo apt-get install --quiet --yes --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils
+          sudo chmod 0666 /dev/kvm
+      - run: bash test/system/run.sh ${{ matrix.mode }}
+
   security:
     name: Security
     runs-on: ubuntu-latest

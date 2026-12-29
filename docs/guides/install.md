@@ -17,6 +17,7 @@ The installer sets up Docker, the agent as a systemd service, and five Compose s
 - Debian 12 or 13, or Ubuntu 22.04 or later, on amd64 or arm64, with systemd and root access
 - 2 GB of RAM, and 5 GB of free disk space
 - The packages `curl`, `openssl`, and `iproute2`
+- If Docker is installed already: Docker Engine 25 or later, with the Compose plugin
 - A domain. Passkeys and secure cookies require HTTPS, so an IP address is not enough.
 - One way for Let's Encrypt to verify the domain:
   - **Port 443 is reachable from the internet.** This is the default.
@@ -54,11 +55,10 @@ sudo bash install.sh --domain home.example.dev --acme-email alex@example.com
 
 The script ends with a list of the remaining steps, and with the password for the setup of Pocket ID; see [step 3](#3-openbao-sign-in-and-nodekeep). It is safe to run it again, for example after an error: it never replaces settings, keys, or data. To change a setting later, edit `/srv/nodekeep/platform/platform.env`: the script stops if an option differs from that file.
 
-To install from source instead, build the web interface and the archive, which needs [GoReleaser](https://goreleaser.com/). Then pass `dist/nodekeep_*_linux_*.tar.gz` and `dist/checksums.txt` to `deploy/install.sh`:
+To install from source instead, build the archive, which needs [GoReleaser](https://goreleaser.com/). Then pass `dist/nodekeep_*_linux_*.tar.gz` and `dist/checksums.txt` to `deploy/install.sh`:
 
 ```sh
-make web-build
-goreleaser release --snapshot --clean --skip=sbom
+make snapshot
 ```
 
 ## 2. Name resolution
