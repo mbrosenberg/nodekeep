@@ -31,6 +31,9 @@ const (
 	KindHostUpdates      = "updates.apply"
 	KindBaselineCheck    = "baseline.check"
 	KindBaselineApply    = "baseline.apply"
+	KindFirewallApply    = "firewall.apply"
+	KindImageUpdate      = "image.update"
+	KindSelfUpgrade      = "self.upgrade"
 )
 
 // Targets of runs that exist only once on a host.

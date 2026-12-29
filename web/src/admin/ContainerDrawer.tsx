@@ -5,7 +5,7 @@ import { LogView } from '../components/LogView'
 import { Button, Dot, ErrorLine, Notice, Pill } from '../components/ui'
 import type { StartRun } from '../lib/actions'
 import { containerStatus } from '../lib/containers'
-import { dayAndTime, parseLog, timeOfDay } from '../lib/format'
+import { dayAndTime, mib, parseLog, timeOfDay } from '../lib/format'
 import { useResource } from '../lib/useResource'
 import { RunProgress } from './RunView'
 
@@ -70,6 +70,11 @@ export function ContainerDrawer({ container, restart, onClose }: { container: Co
         <dd>{container.service || '–'}</dd>
         <dt>CPU</dt>
         <dd>{container.cpu_percent === null ? '–' : `${container.cpu_percent.toFixed(1)}%`}</dd>
+        <dt>Memory</dt>
+        <dd>
+          {container.memory_bytes === null ? '–' : `${mib(container.memory_bytes)} MiB`}
+          {container.memory_bytes !== null && (container.memory_limit_bytes === null ? ' · no limit' : ` of ${mib(container.memory_limit_bytes)} MiB`)}
+        </dd>
         <dt>Container ID</dt>
         <dd className="font-mono text-xs" title={container.id}>
           {container.id.slice(0, 12)}
@@ -77,6 +82,9 @@ export function ContainerDrawer({ container, restart, onClose }: { container: Co
         <dt>Created</dt>
         <dd>{dayAndTime(container.created_at)}</dd>
       </dl>
+      {container.state === 'running' && container.memory_bytes === null && (
+        <p className="mt-3 text-[12px] text-faint">Docker reports no memory use. If this persists, the kernel parameter cgroup_enable=memory may be missing.</p>
+      )}
     </Drawer>
   )
 }

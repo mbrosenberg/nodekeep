@@ -40,7 +40,7 @@ export function applicationOf(stack: string, launcher: Launcher | undefined): La
 }
 
 /** The services in deploy/platform. The ID is that of their link in the launcher configuration, and the names those that their image or container may have. */
-const platformServices = [
+export const platformServices = [
   { id: 'traefik', name: 'Traefik', role: 'Reverse proxy and TLS', names: ['traefik'] },
   { id: 'coredns', name: 'CoreDNS', role: 'DNS for the local network', names: ['coredns'] },
   { id: 'pocket-id', name: 'Pocket ID', role: 'Sign-in with passkeys', names: ['pocket-id'] },

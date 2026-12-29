@@ -14,6 +14,10 @@ type Cache struct {
 	containers *cached[ContainerList]
 	git        *cached[GitStatus]
 	stacks     *cached[StackList]
+	hardening  *cached[HardeningList]
+	images     *cached[ImageUpdateList]
+	firewall   *cached[Firewall]
+	upgrade    *cached[SelfUpgrade]
 }
 
 // NewCache returns a cache that asks source again after maxAge.
@@ -22,6 +26,8 @@ func NewCache(source Source, maxAge time.Duration) *Cache {
 		Source: source,
 		host:   newCached(maxAge, source.Host), containers: newCached(maxAge, source.Containers),
 		git: newCached(maxAge, source.Git), stacks: newCached(maxAge, source.Stacks),
+		hardening: newCached(maxAge, source.Hardening), images: newCached(maxAge, source.ImageUpdates),
+		firewall: newCached(maxAge, source.Firewall), upgrade: newCached(maxAge, source.SelfUpgrade),
 	}
 }
 
@@ -37,12 +43,28 @@ func (c *Cache) Git(ctx context.Context) (GitStatus, error) { return c.git.get(c
 // Stacks implements Source. Callers must not modify the result.
 func (c *Cache) Stacks(ctx context.Context) (StackList, error) { return c.stacks.get(ctx) }
 
+// Hardening implements Source. Callers must not modify the result.
+func (c *Cache) Hardening(ctx context.Context) (HardeningList, error) { return c.hardening.get(ctx) }
+
+// ImageUpdates implements Source. Callers must not modify the result.
+func (c *Cache) ImageUpdates(ctx context.Context) (ImageUpdateList, error) { return c.images.get(ctx) }
+
+// Firewall implements Source. Callers must not modify the result.
+func (c *Cache) Firewall(ctx context.Context) (Firewall, error) { return c.firewall.get(ctx) }
+
+// SelfUpgrade implements Source. Callers must not modify the result.
+func (c *Cache) SelfUpgrade(ctx context.Context) (SelfUpgrade, error) { return c.upgrade.get(ctx) }
+
 // Invalidate makes the next calls ask the source again, because an operation has
 // changed the host.
 func (c *Cache) Invalidate() {
 	c.containers.stale.Store(true)
 	c.git.stale.Store(true)
 	c.stacks.stale.Store(true)
+	c.hardening.stale.Store(true)
+	c.images.stale.Store(true)
+	c.firewall.stale.Store(true)
+	c.upgrade.stale.Store(true)
 }
 
 type cached[T any] struct {

@@ -71,6 +71,9 @@ jobs:
           # Has no example value, because Pocket ID creates it.
           NODEKEEP_OIDC_CLIENT_ID: nodekeep
         run: |
+          # On a host, the agent writes this file for the example stack with a secrets.yaml.
+          # Compose only needs it to exist.
+          sudo install -D -m 0644 /dev/null /run/nodekeep/secrets/budget/secrets.env
           for file in deploy/platform/*/compose.yaml deploy/examples/config-repo/stacks/*/compose.yaml; do
             echo "$file"
             docker compose --env-file deploy/platform/platform.env.example --file "$file" config --quiet

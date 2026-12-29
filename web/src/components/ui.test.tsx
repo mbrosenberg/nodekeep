@@ -1,5 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
+import { Drawer } from './Drawer'
+import { Modal } from './Modal'
 import { Cell, Row, Table } from './Table'
 import { Address, Button, FilterButtons, Select } from './ui'
 
@@ -30,8 +32,7 @@ it('has controls that are large enough for a finger on small screens', () => {
   }
   // The filters stay on one line, which scrolls.
   const filter = screen.getByRole('button', { name: 'Failed 1' })
-  expect(filter.parentElement?.className).toContain('flex-nowrap')
-  expect(filter.parentElement?.className).toContain('overflow-x-auto')
+  expect(filter.parentElement?.className).toContain('scroll-row')
   fireEvent.click(filter)
   fireEvent.change(screen.getByRole('combobox', { name: 'Kind' }), { target: { value: 'sync' } })
   expect(onChange.mock.calls).toEqual([['failed'], ['sync']])
@@ -55,4 +56,22 @@ it('shows the title and the status of a row before its other values on small scr
   // The order in the document is that of the columns.
   expect(cells.map((cell) => cell.textContent)).toEqual(['NameOne', 'Size5 MiB', 'StatusRunning'])
   expect(cells.map((cell) => /(?:^| )order-(\d)/.exec(cell.className)?.[1])).toEqual(['1', '3', '1'])
+})
+
+it('leaves a panel open if the question inside it is canceled', () => {
+  const closePanel = vi.fn()
+  const cancelQuestion = vi.fn()
+  render(
+    <Drawer title="Panel" onClose={closePanel}>
+      <Modal title="Question" icon="lock" footer={null} onClose={cancelQuestion}>
+        Sure?
+      </Modal>
+    </Drawer>,
+  )
+  // What Escape does. The browser tells only the dialog that it closes.
+  fireEvent(screen.getByRole('dialog', { name: 'Question' }), new Event('cancel', { cancelable: true }))
+  expect(cancelQuestion).toHaveBeenCalledTimes(1)
+  expect(closePanel).not.toHaveBeenCalled()
+  fireEvent(screen.getByRole('dialog', { name: 'Panel' }), new Event('cancel', { cancelable: true }))
+  expect(closePanel).toHaveBeenCalledTimes(1)
 })

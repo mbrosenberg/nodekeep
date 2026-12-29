@@ -1,4 +1,4 @@
-import type { SecretPath, SecretsStatus } from '../api/client'
+import type { SecretPath, SecretRender, SecretsStatus } from '../api/client'
 import type { Status } from './containers'
 import { useResource } from './useResource'
 
@@ -33,6 +33,16 @@ export function secretCount(count: number): string {
 export function summarizeSecrets(status: SecretsStatus): Status {
   const { tone, label } = openbaoState(status)
   return { tone, label: tone === 'ok' ? `${label} · ${secretCount(status.secret_count ?? 0)}` : label }
+}
+
+function versionName(number: number | null): string {
+  return number === null ? 'unknown' : `v${number}`
+}
+
+/** The version that OpenBao holds next to the one that the containers were started with, such as "v5 saved · v4 running" or "v2 synced". */
+export function renderVersions({ saved_version: saved, running_version: running }: Pick<SecretRender, 'saved_version' | 'running_version'>): string {
+  if (running === null) return saved === null ? 'Version unknown' : `${versionName(saved)} saved · not rendered yet`
+  return saved === running ? `${versionName(saved)} synced` : `${versionName(saved)} saved · ${versionName(running)} running`
 }
 
 // The rules of the package internal/secrets, whose tests compare the patterns.

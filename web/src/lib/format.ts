@@ -27,6 +27,10 @@ export function uptime(seconds: number): string {
   return hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`
 }
 
+export function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}
+
 const units = ['bytes', 'KiB', 'MiB', 'GiB', 'TiB']
 
 /** A size in the unit that suits it. */
@@ -60,6 +64,40 @@ export function timeOfDay(value: string | number): string {
 
 export function dayAndTime(value: string): string {
   return dateTime.format(new Date(value))
+}
+
+/** How long ago a time was, in the largest unit that fits. now is for tests. */
+export function ago(value: string | number, now = Date.now()): string {
+  const seconds = Math.max(0, Math.round((now - new Date(value).getTime()) / 1_000))
+  if (seconds < 45) return 'just now'
+  const minutes = Math.round(seconds / 60)
+  if (minutes < 60) return `${minutes}m ago`
+  const hours = Math.round(minutes / 60)
+  if (hours < 24) return `${hours}h ago`
+  return `${Math.round(hours / 24)}d ago`
+}
+
+/** A duration as a running clock, such as 00:18 or 1:02:07. */
+export function stopwatch(value: number): string {
+  const seconds = Math.max(0, Math.floor(value / 1_000))
+  const pad = (number: number) => String(number).padStart(2, '0')
+  const hours = Math.floor(seconds / 3_600)
+  return `${hours > 0 ? `${hours}:` : ''}${pad(Math.floor((seconds % 3_600) / 60))}:${pad(seconds % 60)}`
+}
+
+const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+
+/** A day without a time, for dates that a file names as a day in UTC. */
+export function dayOnly(value: string): string {
+  return day.format(new Date(value))
+}
+
+/**
+ * An address if it is one of the web, which is all that a link may open.
+ * Addresses come from the configuration and from other hosts.
+ */
+export function webAddress(url: string | undefined): string | undefined {
+  return url !== undefined && /^https?:\/\//i.test(url) ? url : undefined
 }
 
 // Terminal control sequences: ESC [ ... letter.

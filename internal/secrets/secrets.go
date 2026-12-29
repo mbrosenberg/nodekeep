@@ -66,6 +66,21 @@ func (p Path) Check() error {
 // ValidSegment reports whether text can be the target or topic of a path.
 func ValidSegment(text string) bool { return validSegment.MatchString(text) }
 
+// ValidKey reports whether text can be a key of a secret.
+func ValidKey(text string) bool { return validKey.MatchString(text) }
+
+// ParsePath reads a complete path, such as secret/apps/budget/db. It returns
+// ErrInvalidPath for everything else, including the path of the HTTP API with
+// data/ in it.
+func ParsePath(text string) (Path, error) {
+	parts := strings.Split(text, "/")
+	if len(parts) != 4 || parts[0] != Mount {
+		return Path{}, ErrInvalidPath
+	}
+	path := Path{Scope: parts[1], Target: parts[2], Topic: parts[3]}
+	return path, path.Check()
+}
+
 // CheckValues returns an error unless values can be the content of a secret.
 func CheckValues(values map[string]string) error {
 	if len(values) == 0 || len(values) > MaxKeys {

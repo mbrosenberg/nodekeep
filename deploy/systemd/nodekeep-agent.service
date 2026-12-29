@@ -43,15 +43,36 @@ TasksMax=128
 # Docker socket. It needs none of root's capabilities, no network, and only its
 # own directories for writing. Drop-ins permit more where it is needed:
 # nodekeep-agent-network.conf adds network access, nodekeep-agent-backups.conf
-# access to all files. nodekeep-agent-updates.conf and nodekeep-agent-baseline.conf
-# remove the sandbox, to install packages and to run the Ansible playbook.
+# access to all files. nodekeep-agent-updates.conf, nodekeep-agent-baseline.conf,
+# and nodekeep-agent-firewall.conf remove the sandbox, to install packages, to run
+# the Ansible playbook, and to manage the firewall with UFW.
 User=root
 StateDirectory=nodekeep-agent
 StateDirectoryMode=0700
 Environment=HOME=/var/lib/nodekeep-agent
+# What the agent has to remember across its restarts is in directories of its
+# own below this one. So far, that is the record of an upgrade.
+Environment=NODEKEEP_AGENT_STATE_DIR=/var/lib/nodekeep-agent
+# The upgrade script of the installation, which an administrator can start from
+# Nodekeep. The agent passes it a version and nothing else, and only if the
+# script belongs to root and nobody else can change it. The script restarts the
+# agent, so it runs as a unit of its own, which systemd-run creates, and
+# without this sandbox. To switch this off, set NODEKEEP_AGENT_UPGRADE_SCRIPT to
+# nothing in agent.env.
+Environment=NODEKEEP_AGENT_UPGRADE_SCRIPT=/usr/local/share/nodekeep/upgrade.sh
 CacheDirectory=nodekeep-agent
 CacheDirectoryMode=0700
 Environment=NODEKEEP_AGENT_CACHE_DIR=/var/cache/nodekeep-agent
+# When the agent applies a stack that has a secrets.yaml, it writes the secrets
+# to /run/nodekeep/secrets/STACK/secrets.env, for Docker Compose alone. /run is
+# in memory, so the files are gone after a reboot. They stay when the agent
+# restarts, as does the record of the versions that the containers run with.
+# nodekeep-agent.socket creates /run/nodekeep. The server mounts that directory
+# and sees that this one exists, but only root can open it.
+RuntimeDirectory=nodekeep/secrets
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+Environment=NODEKEEP_AGENT_SECRETS_DIR=/run/nodekeep/secrets
 CapabilityBoundingSet=
 NoNewPrivileges=yes
 ProtectSystem=strict
