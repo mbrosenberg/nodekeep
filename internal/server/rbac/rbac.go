@@ -7,7 +7,8 @@ import "slices"
 // api/openapi.yaml.
 type Role string
 
-// Roles assigned in M1.
+// Roles that a user can have. The schema reserves viewer and operator for finer
+// permissions.
 const (
 	Member Role = "member"
 	Admin  Role = "admin"

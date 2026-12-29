@@ -22,11 +22,9 @@ This is a volunteer project. We aim to acknowledge a report within 7 days, and t
 | Older releases | No |
 | `main` | Fixes land here first; not meant for production |
 
-There is no stable release yet. This table will be revised for 1.0.
-
 ## Security model
 
-Nodekeep separates the process that faces the network from the process that has privileges. The [architecture overview](docs/architecture/overview.md) explains the design. It has not been reviewed by an external party yet.
+Nodekeep separates the process that faces the network from the process that has privileges. The [architecture overview](docs/architecture/overview.md) explains the design. It has not had an independent external review.
 
 | Component | Trust | Restrictions |
 | --- | --- | --- |

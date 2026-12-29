@@ -10,10 +10,13 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/runs"
 )
 
-func TestZZDifferential(t *testing.T) {
+// TestAgreementOnRandomExpressions compares how Nodekeep and Docker Compose
+// replace variables in random expressions. What both accept must have the same
+// value. It needs the real program, as TestAgreementWithCompose does.
+func TestAgreementOnRandomExpressions(t *testing.T) {
 	docker := os.Getenv("NODEKEEP_TEST_DOCKER")
 	if docker == "" {
-		t.Skip()
+		t.Skip("NODEKEEP_TEST_DOCKER is not set")
 	}
 	tokens := []string{"A", "E", "N", "$", "$", "${", "${", "}", "}", "{", ":-", "-", ":+", "+", ":?", "?", ":", "$$", "x", " ", "$A", "${A}", "${E}", "${N}", "${N:-", "${A:+", "${E:-", "_", "1", "a b"}
 	random := rand.New(rand.NewPCG(3, 4))
@@ -50,9 +53,13 @@ func TestZZDifferential(t *testing.T) {
 		if err := json.Unmarshal(output, &project); err != nil {
 			t.Fatal(err)
 		}
-		if value := project.Services["web"].Environment["X"]; value == nil || strings.ReplaceAll(*value, "$$", "$") != want {
+		value := project.Services["web"].Environment["X"]
+		if value == nil {
+			t.Fatalf("%q: Compose returns no value", expression.String())
+		}
+		if got := strings.ReplaceAll(*value, "$$", "$"); got != want {
 			differing++
-			t.Errorf("%q: compose %q nodekeep %q", expression.String(), *value, want)
+			t.Errorf("%q: Compose %q, Nodekeep %q", expression.String(), got, want)
 		}
 	}
 	t.Logf("%d expressions accepted by both", accepted)

@@ -1,7 +1,6 @@
 # 0001: Go and React stack
 
 - Status: Accepted
-- Milestone: M0
 
 ## Context
 

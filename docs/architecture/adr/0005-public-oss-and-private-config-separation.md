@@ -1,7 +1,6 @@
 # 0005: Public code, private configuration
 
 - Status: Accepted
-- Milestone: M0
 
 ## Context
 

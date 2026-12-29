@@ -1,7 +1,6 @@
 # 0003: Configuration as Git, observed state in SQLite
 
 - Status: Accepted
-- Milestone: M0 (decision), M2 (implementation)
 
 ## Context
 
