@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"sync"
+	"syscall"
 	"time"
 )
 
@@ -21,6 +23,9 @@ type Terminal struct {
 	id     string
 	conn   net.Conn
 	reader *bufio.Reader
+
+	once   sync.Once
+	closed error
 }
 
 // OpenTerminal starts a shell in a container, as the user that the container runs as.
@@ -75,8 +80,35 @@ func (t *Terminal) Write(data []byte) (int, error) {
 	return t.conn.Write(data)
 }
 
-// Close ends the shell.
-func (t *Terminal) Close() error { return t.conn.Close() }
+// Close ends the shell. Closing it again changes nothing.
+func (t *Terminal) Close() error {
+	t.once.Do(func() { t.closed = errors.Join(t.kill(), t.conn.Close()) })
+	return t.closed
+}
+
+// kill ends the shell if it still runs. Docker has no request for that, and lets a shell
+// run on whose connection has ended.
+func (t *Terminal) kill() error {
+	ctx, cancel := context.WithTimeout(context.Background(), headerTimeout)
+	defer cancel()
+	var state struct {
+		Running bool
+		Pid     int // on the node
+	}
+	if err := t.client.getJSON(ctx, "/exec/"+t.id+"/json", nil, &state); errors.Is(err, ErrNotFound) {
+		return nil // Its container is gone.
+	} else if err != nil {
+		return err
+	}
+	if !state.Running || state.Pid <= 1 {
+		return nil
+	}
+	// The kernel then ends what runs in the foreground of the terminal too.
+	if err := syscall.Kill(state.Pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+		return fmt.Errorf("end the shell: %w", err)
+	}
+	return nil
+}
 
 // Resize tells the shell the size of the window.
 func (t *Terminal) Resize(ctx context.Context, columns, rows int) error {

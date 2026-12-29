@@ -181,10 +181,14 @@ func (s *service) StreamLogs(ctx context.Context, req *connect.Request[nodekeepv
 	if err != nil {
 		return err
 	}
+	type end struct {
+		err error
+		ran bool // whether the container ran at the beginning
+	}
 	tail := min(max(int(req.Msg.GetTail()), 0), maxTail)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	entries, failed := make(chan *nodekeepv1.LogEntry, 1024), make(chan error, len(req.Msg.GetContainers()))
+	entries, failed := make(chan *nodekeepv1.LogEntry, 1024), make(chan end, len(req.Msg.GetContainers()))
 	following := 0
 	for _, name := range req.Msg.GetContainers() {
 		i := slices.IndexFunc(containers, func(c docker.Container) bool { return c.Name == name })
@@ -193,7 +197,7 @@ func (s *service) StreamLogs(ctx context.Context, req *connect.Request[nodekeepv
 		}
 		following++
 		go func() {
-			failed <- s.Docker.Logs(ctx, containers[i].ID, tail, true, func(line docker.LogLine) error {
+			err := s.Docker.Logs(ctx, containers[i].ID, tail, true, func(line docker.LogLine) error {
 				message := text.Clean(line.Message)
 				entry := &nodekeepv1.LogEntry{Container: name, Text: message, Problem: problemLine.MatchString(message)}
 				if !line.Time.IsZero() {
@@ -206,6 +210,7 @@ func (s *service) StreamLogs(ctx context.Context, req *connect.Request[nodekeepv
 					return ctx.Err()
 				}
 			})
+			failed <- end{err, containers[i].State == "running"}
 		}()
 	}
 	for following > 0 || len(entries) > 0 {
@@ -213,10 +218,14 @@ func (s *service) StreamLogs(ctx context.Context, req *connect.Request[nodekeepv
 		select {
 		case entry := <-entries:
 			batch = append(batch, entry)
-		case err := <-failed:
+		case ended := <-failed:
 			// The container has ended. Its log stays.
-			if following--; err != nil && !errors.Is(err, context.Canceled) {
-				return err
+			if following--; ended.err != nil && !errors.Is(ended.err, context.Canceled) {
+				return ended.err
+			}
+			if ended.ran {
+				// A new container may take its place, which only another request finds.
+				following = 0
 			}
 			continue
 		case <-ctx.Done():

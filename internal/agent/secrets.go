@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -16,6 +15,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
+	"github.com/mbrosenberg/nodekeep/internal/agent/compose"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
@@ -23,9 +23,6 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 )
-
-// validVariable matches the name of a variable, which is the name of a secret too.
-var validVariable = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,99}$`)
 
 // platformSecret describes a secret that Nodekeep itself needs.
 type platformSecret struct {
@@ -42,11 +39,16 @@ type platformSecret struct {
 var platformSecrets = []platformSecret{
 	{path: vault.Service(platform.Traefik), name: "DNS_TOKEN", title: "Token of the DNS provider, for the certificate", editable: true,
 		without: "Without it, Traefik cannot renew the certificate.", restart: platform.Traefik},
-	{path: vault.Service(apps.GitHub), name: "TOKEN", title: "Access to GitHub, for private repositories and images", editable: true,
-		without: "Without it, Nodekeep can only read what is public, and cannot update private apps.",
-		check:   func(ctx context.Context, s *service, value string) error { return s.Apps.GitHub.Check(ctx, value) }},
+	{path: vault.Service(apps.GitHub), name: "TOKEN", title: "Access to private repositories on GitHub", editable: true,
+		without: "Without it, Nodekeep can only read what is public.", check: checkGitHub},
+	{path: vault.Service(apps.GitHub), name: "PACKAGES_TOKEN", title: "Access to private images on GitHub", editable: true,
+		without: "Without it, Nodekeep cannot download private images any more.", check: checkGitHub},
 	{path: vault.Service(platform.PocketID), name: "ENCRYPTION_KEY", title: "Encrypts the data of Pocket ID"},
 	{path: vault.Service(platform.PocketID), name: "API_KEY", title: "Access of Nodekeep to Pocket ID"},
+}
+
+func checkGitHub(ctx context.Context, s *service, token string) error {
+	return s.Apps.GitHub.Check(ctx, token)
 }
 
 // findPlatformSecret returns nil for a secret that Nodekeep does not know.
@@ -61,8 +63,8 @@ func findPlatformSecret(path, name string) *platformSecret {
 // addValues puts the values of a request into values.
 func addValues(values map[string]string, wanted []*nodekeepv1.SecretValue) error {
 	for _, item := range wanted {
-		if !validVariable.MatchString(item.GetName()) {
-			return fault.Newf("%q is not a name for a secret. Use letters, digits, and _.", item.GetName())
+		if !compose.ValidVariable(item.GetName()) {
+			return fault.Newf("%q is not a name for a secret. Use letters, digits, and _, and do not start with COMPOSE_.", item.GetName())
 		}
 		values[item.GetName()] = cmp.Or(item.GetValue(), platform.RandomSecret())
 	}
@@ -317,11 +319,21 @@ func (s *service) planSecrets(ctx context.Context, path, title string, edit func
 			return nil, err
 		}
 		plan.Title = title + " of " + owners[path].title
+		plan.Steps = guarded(plan.Steps, func(ctx context.Context) error { return s.sameSecrets(ctx, path, before) })
 		return plan, nil
 	}
-	app, _, err := s.loadApp(ctx, name)
+	if _, _, err := s.Apps.Load(ctx, name); errors.Is(err, store.ErrNotFound) && current.Version.Number > 0 {
+		// The app is gone, and its secrets have stayed.
+		plan.Title, plan.Summary = title+" of "+titleOf(name), "OpenBao has the change."
+		plan.Steps = guarded(plan.Steps, func(ctx context.Context) error { return s.sameSecrets(ctx, path, before) })
+		return plan, nil
+	}
+	app, version, err := s.loadApp(ctx, name)
 	if err != nil {
 		return nil, err
+	}
+	unchanged := func(ctx context.Context) error {
+		return errors.Join(s.sameApp(ctx, name, version), s.sameSecrets(ctx, path, before))
 	}
 	plan.Title = title + " of " + app.Title
 	plan.Locks = append(plan.Locks, workloadLock(name))
@@ -339,7 +351,7 @@ func (s *service) planSecrets(ctx context.Context, path, title string, edit func
 	}
 	if !used {
 		if _, ok := after[changed[0]]; !ok {
-			plan.Summary = "It is gone."
+			plan.Summary, plan.Steps = "It is gone.", guarded(plan.Steps, unchanged)
 			return plan, nil
 		}
 		plan.Summary = "It is saved in OpenBao."
@@ -350,6 +362,7 @@ func (s *service) planSecrets(ctx context.Context, path, title string, edit func
 		if len(access.Services) == 0 {
 			plan.Warnings = append(plan.Warnings, fmt.Sprintf("%s does not use it yet. Write ${%s} in its Compose file.", app.Title, changed[0]))
 		}
+		plan.Steps = guarded(plan.Steps, unchanged)
 		return plan, nil
 	}
 	steps, err := s.databaseSteps(ctx, plan, name, file, before, after)
@@ -365,6 +378,7 @@ func (s *service) planSecrets(ctx context.Context, path, title string, edit func
 		}
 		return s.Apps.Deploy(ctx, name, app, run.Log)
 	}
+	plan.Steps = guarded(plan.Steps, unchanged)
 	plan.Downtime = app.Title + " is not reachable for a few seconds."
 	return plan, nil
 }

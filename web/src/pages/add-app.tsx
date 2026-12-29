@@ -80,23 +80,24 @@ const useRepositories = () => useCall(['repositories'], (signal) => api.listRepo
 /** Asks for access to GitHub, if there is none. Public repositories work without it. */
 function GitHub() {
   const repositories = useRepositories()
-  const [token, setToken] = useState('')
+  const [tokens, setTokens] = useState({ TOKEN: '', PACKAGES_TOKEN: '' })
+  const values = Object.entries(tokens).flatMap(([name, value]) => (value.trim() ? [{ name, value: value.trim() }] : []))
   const propose = usePropose()
   if (repositories.data?.connected !== false) return null
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault()
-        propose.mutate({ case: 'setSecrets', value: { path: 'platform/github', values: [{ name: 'TOKEN', value: token.trim() }] } })
+        propose.mutate({ case: 'setSecrets', value: { path: 'platform/github', values } })
       }}
       className="card flex flex-col items-start gap-4 px-4 py-4"
     >
-      <div className="w-full">
+      <Fields>
         <TextField
-          title="Token of GitHub, for private repositories"
+          title="Token for private repositories"
           secret
-          value={token}
-          onChange={setToken}
+          value={tokens.TOKEN}
+          onChange={(TOKEN) => setTokens({ ...tokens, TOKEN })}
           hint={
             <>
               Create a fine-grained token that can only read the contents of the repositories you want to run.{' '}
@@ -106,8 +107,22 @@ function GitHub() {
             </>
           }
         />
-      </div>
-      <Button word="Connect GitHub" submit disabled={!token || propose.isPending} />
+        <TextField
+          title="Token for private images"
+          secret
+          value={tokens.PACKAGES_TOKEN}
+          onChange={(PACKAGES_TOKEN) => setTokens({ ...tokens, PACKAGES_TOKEN })}
+          hint={
+            <>
+              Only if your images on ghcr.io are private. GitHub needs a classic token for them, with the scope read:packages alone.{' '}
+              <a href="https://github.com/settings/tokens/new?scopes=read:packages&description=Nodekeep" target="_blank" rel="noreferrer" className="link">
+                Create it on GitHub
+              </a>
+            </>
+          }
+        />
+      </Fields>
+      <Button word="Connect GitHub" submit disabled={!tokens.TOKEN || propose.isPending} />
     </form>
   )
 }
@@ -185,7 +200,7 @@ function SetUpApp({ app, draft, onBack }: { app: App; draft: DraftAppResponse; o
       <form onSubmit={save} className="flex flex-col gap-6">
         {draft.workflow && (
           <Note tone="high" title="The repository has no image yet">
-            <p>Add this file as .github/workflows/image.yaml to the repository, and publish a release. GitHub then builds the image, and you can add the app.</p>
+            <p>Add this file as .github/workflows/image.yaml to the repository, and publish a release. GitHub then builds the image, and you can add the app. A private image also needs the token for private images, under Secrets.</p>
             <pre tabIndex={0} aria-label="Workflow" className="border-line bg-log mt-3 max-h-80 overflow-auto rounded-md border p-3 font-mono text-xs">
               {draft.workflow}
             </pre>

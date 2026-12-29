@@ -102,6 +102,26 @@ func value(mapping *yaml.Node, key string) *yaml.Node {
 	return nil
 }
 
+// has reports whether a mapping itself has a key, and not only what is merged into it.
+func has(mapping *yaml.Node, key string) bool {
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		if mapping.Content[i].Value == key {
+			return true
+		}
+	}
+	return false
+}
+
+// copied returns a copy of a node without its anchors, which a file must not have twice.
+func copied(node *yaml.Node) *yaml.Node {
+	result := *node
+	result.Anchor, result.Content = "", nil
+	for _, child := range node.Content {
+		result.Content = append(result.Content, copied(child))
+	}
+	return &result
+}
+
 func set(mapping *yaml.Node, key string, node *yaml.Node) {
 	for i := 0; i+1 < len(mapping.Content); i += 2 {
 		if mapping.Content[i].Value == key {
@@ -158,9 +178,57 @@ func (f *File) service(name string) (*yaml.Node, error) {
 	return service, nil
 }
 
+// own returns a service to change. It shares neither itself nor what the keys lead to with
+// other services, which would change too.
+func (f *File) own(service string, keys ...string) (*yaml.Node, error) {
+	node, err := f.service(service)
+	if err != nil {
+		return nil, err
+	}
+	f.release(f.root, node)
+	current := node
+	for _, key := range keys {
+		child := value(current, key)
+		if child == nil {
+			break
+		}
+		if child.Alias != nil || !has(current, key) {
+			if child.Alias != nil {
+				child = child.Alias
+			}
+			child = copied(child)
+			set(current, key, child)
+		} else {
+			f.release(f.root, child)
+		}
+		if child.Kind != yaml.MappingNode {
+			break
+		}
+		current = child
+	}
+	return node, nil
+}
+
+// release gives a copy of target to everything within node that refers to it.
+func (f *File) release(node, target *yaml.Node) {
+	if target.Anchor == "" {
+		return
+	}
+	for _, child := range node.Content {
+		if child.Alias == target {
+			*child = *copied(target)
+		} else {
+			f.release(child, target)
+		}
+	}
+	if node == f.root {
+		target.Anchor = ""
+	}
+}
+
 // SetImage changes the image of a service.
 func (f *File) SetImage(service, image string) error {
-	node, err := f.service(service)
+	node, err := f.own(service)
 	if err == nil {
 		set(node, "image", scalar(image))
 		remove(node, "build")
@@ -170,7 +238,7 @@ func (f *File) SetImage(service, image string) error {
 
 // SetMemory changes the memory limit of a service. Zero removes it.
 func (f *File) SetMemory(service string, bytes uint64) error {
-	node, err := f.service(service)
+	node, err := f.own(service, "deploy", "resources", "limits")
 	if err != nil {
 		return err
 	}
@@ -179,7 +247,9 @@ func (f *File) SetMemory(service string, bytes uint64) error {
 		remove(limits, "memory")
 	}
 	if bytes == 0 {
-		remove(node, "mem_limit")
+		if remove(node, "mem_limit"); value(node, "mem_limit") != nil {
+			set(node, "mem_limit", scalar("0")) // It is merged into the service.
+		}
 		return nil
 	}
 	set(node, "mem_limit", scalar(size64(bytes)))
@@ -240,7 +310,7 @@ func (f *File) environment(service string, yield func(name, text string)) {
 
 // Set changes a variable of a service.
 func (f *File) Set(service, name, text string) error {
-	node, err := f.service(service)
+	node, err := f.own(service, "environment")
 	if err != nil {
 		return err
 	}
@@ -296,7 +366,8 @@ func references(text string) []Reference {
 	var list []Reference
 	for _, match := range reference.FindAllStringSubmatch(text, -1) {
 		if name := match[1] + match[3]; name != "" {
-			list = append(list, Reference{name, strings.HasSuffix(match[2], "-") || strings.HasSuffix(match[2], "+")})
+			// Compose itself knows the name of the app.
+			list = append(list, Reference{name, name == "COMPOSE_PROJECT_NAME" || strings.HasSuffix(match[2], "-") || strings.HasSuffix(match[2], "+")})
 		}
 	}
 	return list
@@ -321,7 +392,53 @@ func collect(node *yaml.Node, yield func(Reference)) {
 }
 
 // References returns the variables of the whole file in the order in which they appear.
-func (f *File) References() []Reference { return distinct(f.root) }
+func (f *File) References() []Reference {
+	nodes := []*yaml.Node{f.root}
+	for _, kind := range shared {
+		if items := value(f.root.Content[0], kind); items != nil {
+			for i := 1; i < len(items.Content); i += 2 {
+				nodes = append(nodes, variable(items.Content[i]))
+			}
+		}
+	}
+	return distinct(nodes...)
+}
+
+// shared are the parts of a file whose items services use by name.
+var shared = []string{"configs", "secrets"}
+
+// variable returns a reference to the variable from which a config or a secret takes its
+// content, or nil. The file names it without a dollar sign.
+func variable(item *yaml.Node) *yaml.Node {
+	if name := value(item, "environment"); name != nil && name.Value != "" {
+		return scalar("${" + name.Value + "}")
+	}
+	return nil
+}
+
+// sharedBy returns the configs and secrets of the file that a service uses.
+func (f *File) sharedBy(service *yaml.Node) []*yaml.Node {
+	var nodes []*yaml.Node
+	for _, kind := range shared {
+		used := value(service, kind)
+		if used != nil && used.Alias != nil {
+			used = used.Alias
+		}
+		if used == nil {
+			continue
+		}
+		for _, item := range used.Content {
+			name := item.Value
+			if source := value(item, "source"); source != nil {
+				name = source.Value
+			}
+			if found := value(value(f.root.Content[0], kind), name); found != nil {
+				nodes = append(nodes, found, variable(found))
+			}
+		}
+	}
+	return nodes
+}
 
 // SecretVariables returns the names of the variables in the container of a service whose
 // value has a reference.
@@ -342,22 +459,25 @@ func (f *File) Uses(service string) (names []string, all bool) {
 	if err != nil {
 		return nil, false
 	}
-	for _, item := range distinct(node) {
+	for _, item := range distinct(append(f.sharedBy(node), node)...) {
 		names = append(names, item.Name)
 	}
 	// It can name no other file.
 	return names, value(node, "env_file") != nil
 }
 
-func distinct(node *yaml.Node) []Reference {
+func distinct(nodes ...*yaml.Node) []Reference {
 	var list []Reference
-	collect(node, func(item Reference) {
+	add := func(item Reference) {
 		i := slices.IndexFunc(list, func(other Reference) bool { return other.Name == item.Name })
 		if i < 0 {
 			list = append(list, item)
 		} else {
 			list[i].Default = list[i].Default && item.Default
 		}
-	})
+	}
+	for _, node := range nodes {
+		collect(node, add)
+	}
 	return list
 }

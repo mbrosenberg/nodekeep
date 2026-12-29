@@ -33,6 +33,15 @@ const (
 // ValidName matches the name of a stack.
 var ValidName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 
+// validVariable matches the name of a variable.
+var validVariable = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,99}$`)
+
+// ValidVariable reports whether a value can have a name. Compose takes orders from those
+// that start with COMPOSE_, such as which files to read, so they would get past all checks.
+func ValidVariable(name string) bool {
+	return validVariable.MatchString(name) && !strings.HasPrefix(name, "COMPOSE_")
+}
+
 // Stack is a group of containers that belong together.
 type Stack struct {
 	Name string
@@ -228,11 +237,14 @@ func remove(path string) error {
 
 var escapes = strings.NewReplacer(`\`, `\\`, `"`, `\"`, `$`, `\$`, "\n", `\n`, "\r", `\r`)
 
-// dotenv writes values in the format that Compose reads.
+// dotenv writes values in the format that Compose reads. It leaves out those without a
+// valid name, which an app may have written to OpenBao itself.
 func dotenv(values map[string]string) string {
 	var text strings.Builder
 	for _, name := range slices.Sorted(maps.Keys(values)) {
-		fmt.Fprintf(&text, "%s=\"%s\"\n", name, escapes.Replace(values[name]))
+		if ValidVariable(name) {
+			fmt.Fprintf(&text, "%s=\"%s\"\n", name, escapes.Replace(values[name]))
+		}
 	}
 	return text.String()
 }

@@ -38,6 +38,14 @@ func TestWrite(t *testing.T) {
 	}
 }
 
+// An app that may change its own secrets must not choose the files that Compose reads.
+func TestDotenvGivesNoOrders(t *testing.T) {
+	got := dotenv(map[string]string{"KEY": "x", "COMPOSE_FILE": "data/other.yaml", "A=1\nCOMPOSE_PROFILES": "x"})
+	if got != "KEY=\"x\"\n" {
+		t.Errorf("dotenv() = %q", got)
+	}
+}
+
 func TestComposeReadsEveryValue(t *testing.T) {
 	if exec.Command("docker", "compose", "version").Run() != nil {
 		t.Skip("Docker Compose is not installed")

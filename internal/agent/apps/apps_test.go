@@ -1,11 +1,15 @@
 package apps
 
 import (
+	"errors"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"go.yaml.in/yaml/v3"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 	"github.com/mbrosenberg/nodekeep/internal/agent/compose"
@@ -59,6 +63,74 @@ func TestEditKeepsTheRest(t *testing.T) {
 	}
 }
 
+func TestSetLeavesOthersAlone(t *testing.T) {
+	for name, text := range map[string]string{
+		"alias":    "x-env: &env {A: '1', B: '2'}\nservices: {web: {image: a, environment: *env}, db: {image: b, environment: *env}}",
+		"list":     "x-env: &env [A=1, B=2]\nservices: {web: {image: a, environment: *env}, db: {image: b, environment: *env}}",
+		"a merged": "x-all: &all {environment: {A: '1', B: '2'}}\nservices: {web: {<<: *all, image: a}, db: {<<: *all, image: b}}",
+		"anchored": "services: {web: {image: a, environment: &env {A: '1', B: '2'}}, db: {image: b, environment: *env}}",
+		"service":  "services: {web: &web {image: a, environment: {A: '1', B: '2'}}, db: {<<: *web, image: b}}",
+	} {
+		file := parse(t, text)
+		if err := file.Set("web", "A", "3"); err != nil {
+			t.Fatal(err)
+		}
+		file = parse(t, file.String())
+		if got := file.Settings("web"); !slices.Equal(got, []Setting{{"A", "3"}, {"B", "2"}}) {
+			t.Errorf("%s: web has %v", name, got)
+		}
+		if got := file.Settings("db"); !slices.Equal(got, []Setting{{"A", "1"}, {"B", "2"}}) {
+			t.Errorf("%s: db has %v", name, got)
+		}
+	}
+}
+
+func TestSetMemoryLeavesOthersAlone(t *testing.T) {
+	for _, text := range []string{
+		"x-d: &d {resources: {limits: {memory: 256M}}}\nservices: {web: {image: a, deploy: *d}, db: {image: b, deploy: *d}}",
+		"services: {web: &web {image: a, deploy: {resources: {limits: {memory: 256M}}}}, db: {<<: *web, image: b}}",
+	} {
+		file := parse(t, text)
+		if err := file.SetMemory("web", 512<<20); err != nil {
+			t.Fatal(err)
+		}
+		file = parse(t, file.String())
+		for name, want := range map[string][2]string{"web": {"512m", ""}, "db": {"", "256M"}} {
+			node, err := file.service(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got [2]string
+			for i, found := range []*yaml.Node{value(node, "mem_limit"), value(value(value(value(node, "deploy"), "resources"), "limits"), "memory")} {
+				if found != nil {
+					got[i] = found.Value
+				}
+			}
+			if got != want {
+				t.Errorf("%s has %v, want %v", name, got, want)
+			}
+		}
+	}
+}
+
+func TestSharedVariables(t *testing.T) {
+	file := parse(t, `services:
+  web: {image: a, configs: [c], environment: {N: "${COMPOSE_PROJECT_NAME}"}}
+  db: {image: b, secrets: [{source: s, target: x}]}
+configs: {c: {content: "${ONE}"}}
+secrets: {s: {environment: TWO}}
+`)
+	if got := Missing(file, nil); !slices.Equal(got, []string{"ONE", "TWO"}) {
+		t.Errorf("Missing() = %v", got)
+	}
+	if names, _ := file.Uses("web"); !slices.Contains(names, "ONE") || slices.Contains(names, "TWO") {
+		t.Errorf("web uses %v", names)
+	}
+	if names, _ := file.Uses("db"); !slices.Equal(names, []string{"TWO"}) {
+		t.Errorf("db uses %v", names)
+	}
+}
+
 func TestVariables(t *testing.T) {
 	file := parse(t, example)
 	if got := Missing(file, map[string]string{"OTHER": "x"}); !slices.Equal(got, []string{"DB_PASSWORD"}) {
@@ -74,6 +146,21 @@ func TestVariables(t *testing.T) {
 		if got := parse(t, text).References(); len(got) != 0 {
 			t.Errorf("References(%q) = %v", text, got)
 		}
+	}
+}
+
+func TestDefineReadsValues(t *testing.T) {
+	data := `{"services": {"job": {"image": "a:1"}, "web": {"image": "a:1", "environment": {"P": "a$$b"}, "depends_on": {"job": {"condition": "service_completed_successfully"}}}}}`
+	d, err := define("links", []byte(data), t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := d.Service("web").Variable("P"); got != "a$b" {
+		t.Errorf("P = %q", got)
+	}
+	// Docker must not start a container again and again that has done its job.
+	if !d.Service("job").restart || d.Service("web").restart {
+		t.Errorf("services = %+v", d.Services)
 	}
 }
 
@@ -94,6 +181,10 @@ func TestDefine(t *testing.T) {
 	dir := t.TempDir()
 	c := &compose.Compose{Dir: filepath.Join(dir, "stacks"), RuntimeDir: t.TempDir(), Runner: command.Host{}}
 	a := &Apps{Compose: c, Platform: &platform.Platform{Dir: dir, SocketDir: "/run/nodekeep", Compose: c}, resolved: newResolutions()}
+	data := filepath.Join(c.Path("links"), "data")
+	if err := errors.Join(os.MkdirAll(data, 0o755), os.Symlink(dir, filepath.Join(data, "link"))); err != nil {
+		t.Fatal(err)
+	}
 	for name, test := range map[string]struct{ service, more, refusal, warning string }{
 		"harmless":            {"image: 'a:1', mem_limit: 1m, volumes: ['data:/data', './config:/config:ro']", "volumes: {data: {}}", "", ""},
 		"Docker":              {"image: a, volumes: ['/run/docker.sock:/s:ro']", "", "control the node", ""},
@@ -113,6 +204,12 @@ func TestDefine(t *testing.T) {
 		"the socket":          {"image: a, use_api_socket: true", "", "control the node", ""},
 		"other volumes":       {"image: a, volumes_from: ['container:openbao']", "", "outside of the app", ""},
 		"another's network":   {"image: a, network_mode: 'container:traefik'", "", "outside of the app", ""},
+		"our network":         {"image: a, network_mode: nodekeep", "", "network_mode", ""},
+		"a link":              {"image: a, volumes: ['./data/link:/l']", "", "control the node", ""},
+		"an overlay":          {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: overlay, device: overlay, o: 'lowerdir=/srv:/run/nodekeep'}}}", "control the node", ""},
+		"its own file":        {"image: a, volumes: ['.:/app']", "", "its own compose.yaml", ""},
+		"its file, read only": {"image: 'a:1', mem_limit: 1m, volumes: ['.:/app:ro']", "", "", ""},
+		"a hook with power":   {"image: 'a:1', mem_limit: 1m, post_start: [{command: [sh], privileged: true}]", "", "", "privileged"},
 		"files":               {"image: a, configs: [c]", "configs: {c: {file: ./c}}", "one file", ""},
 		"a file of variables": {"image: a, env_file: other.env", "", ".env only", ""},
 		"privileged":          {"image: 'a:1', mem_limit: 1m, privileged: true", "", "", "control the node"},

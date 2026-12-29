@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -188,6 +189,13 @@ func (s *service) DraftApp(ctx context.Context, req *connect.Request[nodekeepv1.
 	if err != nil {
 		return nil, err
 	}
+	// Another app may have the name, and the user cannot choose one.
+	for name, title, number := draft.Name, draft.App.Title, 2; number < 100; number++ {
+		if err := s.freeName(ctx, draft.Name); err == nil {
+			break
+		}
+		draft.Name, draft.App.Title = fmt.Sprintf("%s-%d", name, number), fmt.Sprintf("%s %d", title, number)
+	}
 	values, err := s.Apps.Values(ctx, draft.Name)
 	if err != nil {
 		return nil, err
@@ -260,6 +268,47 @@ func (s *service) registerApps() {
 	})
 }
 
+// guarded returns steps of which the first one does nothing if check fails, neither when it
+// is performed nor when it is taken back. Things can change until the user confirms a plan.
+func guarded(steps []change.Step, check func(context.Context) error) []change.Step {
+	first, passed := steps[0], false
+	steps[0].Do = func(ctx context.Context, run *change.Run) error {
+		if err := check(ctx); err != nil {
+			return err
+		}
+		passed = true
+		return first.Do(ctx, run)
+	}
+	if first.Undo != nil {
+		steps[0].Undo = func(ctx context.Context, run *change.Run) error {
+			if !passed {
+				return nil
+			}
+			return first.Undo(ctx, run)
+		}
+	}
+	return steps
+}
+
+// sameApp checks that an app still has the version that a plan was made for.
+func (s *service) sameApp(ctx context.Context, name string, version int) error {
+	if _, now, err := s.loadApp(ctx, name); err != nil {
+		return err
+	} else if now != version {
+		return fault.New("The app has changed in the meantime. Make the change again.")
+	}
+	return nil
+}
+
+// sameSecrets checks that the values are still those that a plan was made for.
+func (s *service) sameSecrets(ctx context.Context, path string, values map[string]string) error {
+	now, err := s.Platform.Vault.Values(ctx, path)
+	if err == nil && !maps.Equal(now, values) {
+		err = vault.ErrConflict
+	}
+	return err
+}
+
 func (s *service) appStep(title, name string, app apps.App, undo *apps.App) change.Step {
 	step := change.Step{Title: title, Do: func(ctx context.Context, run *change.Run) error {
 		return s.Apps.Deploy(ctx, name, app, run.Log)
@@ -326,6 +375,7 @@ func (s *service) planAppVersion(ctx context.Context, user store.User, verb, nam
 			return s.Apps.Save(ctx, user.Actor(), name, after)
 		}},
 	)
+	plan.Steps = guarded(plan.Steps, func(ctx context.Context) error { return s.sameApp(ctx, name, version) })
 	return plan, nil
 }
 
@@ -346,7 +396,8 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 	if err != nil {
 		return nil, err
 	}
-	hadSecrets := len(values) > 0
+	// An app that had the name before may have left some, which its volumes need.
+	kept := maps.Clone(values)
 	if err := addValues(values, request.GetValues()); err != nil {
 		return nil, err
 	}
@@ -397,8 +448,8 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 		plan.Steps = append(plan.Steps, change.Step{Title: "Save the secrets in OpenBao", Do: func(ctx context.Context, _ *change.Run) error {
 			return s.Platform.Vault.Replace(ctx, vault.App(name), values)
 		}, Undo: func(ctx context.Context, _ *change.Run) error {
-			if hadSecrets {
-				return nil
+			if len(kept) > 0 {
+				return s.Platform.Vault.Replace(ctx, vault.App(name), kept)
 			}
 			return s.Platform.Vault.Delete(ctx, vault.App(name))
 		}})
@@ -414,8 +465,14 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 	}, Undo: func(ctx context.Context, _ *change.Run) error {
 		return store.Remove(ctx, s.Store, user.Actor(), platform.KindApp, name)
 	}}
+	unchanged := func(ctx context.Context) error {
+		if err := s.freeName(ctx, name); err != nil {
+			return err
+		}
+		return s.sameSecrets(ctx, vault.App(name), kept)
+	}
 	if request.GetRoute() == nil {
-		plan.Steps = append(plan.Steps, start, save)
+		plan.Steps = guarded(append(plan.Steps, start, save), unchanged)
 		return plan, nil
 	}
 	route, err := s.checkRoute(ctx, name, request.GetRoute())
@@ -428,7 +485,7 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 	differ("Address", "https://"+route.Host)
 	differ("Who can open it", describeAccess(route))
 	// The app joins the network of its address when it starts, so the address comes first.
-	plan.Steps = append(plan.Steps, s.saveRouteStep(user, route), start, save, s.refreshStep())
+	plan.Steps = guarded(append(plan.Steps, s.saveRouteStep(user, route), start, save, s.refreshStep()), unchanged)
 	plan.Summary = app.Title + " works at https://" + route.Host + "."
 	return plan, nil
 }

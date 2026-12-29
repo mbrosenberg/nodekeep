@@ -3,6 +3,7 @@ package stack
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -129,6 +130,9 @@ func TestAddAppFromGitHub(t *testing.T) {
 	if !slices.Contains(web.Networks, "budget-web") || !slices.Contains(web.Networks, "budget_default") || slices.Contains(s.Engine.Find("budget-db").Networks, "budget-web") {
 		t.Errorf("networks = %v", web.Networks)
 	}
+	if !slices.Contains(s.Engine.Find("openbao").Networks, "nodekeep-secrets") {
+		t.Error("OpenBao has lost its network")
+	}
 	if !slices.Contains(s.Engine.Find("traefik").Networks, "budget-web") {
 		t.Error("Traefik cannot reach the app")
 	}
@@ -158,6 +162,11 @@ func TestAddAppFails(t *testing.T) {
 	}
 	if s.Engine.Find("links-web") != nil || s.Vault.Get(vault.App("links")) != nil {
 		t.Error("something of the app is left")
+	}
+	s.Vault.Set(vault.App("links"), map[string]string{"KEY": "old"})
+	b.apply(addApp(request))
+	if got := s.Vault.Get(vault.App("links"))["KEY"]; got != "old" {
+		t.Errorf("the secret that was there before = %q", got)
 	}
 	request.Compose = strings.Replace(request.GetCompose(), "broken", "links", 1)
 	b.must(addApp(request))
@@ -271,6 +280,7 @@ func TestSecrets(t *testing.T) {
 		}
 	}
 	b.refused(setSecret("platform/pocket-id", "ENCRYPTION_KEY", "x"))
+	b.refused(setSecret("apps/photos", "COMPOSE_FILE", "other.yaml"))
 	b.refused(&nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveSecret{RemoveSecret: &nodekeepv1.RemoveSecret{Path: "apps/photos", Name: "DB_PASSWORD"}}})
 
 	b.undo(run)
@@ -352,6 +362,13 @@ func TestContainer(t *testing.T) {
 	}
 	if problems != 1 || lines != 4 {
 		t.Errorf("%d lines, %d problems, %v", lines, problems, stream.Err())
+	}
+	// The page then asks again, and finds the container that takes the place of the old one.
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_Stop{Stop: &nodekeepv1.WorkloadTarget{Workload: "photos", Container: "photos-db"}}})
+	for stream.Receive() {
+	}
+	if stream.Err() != nil {
+		t.Errorf("the stream ended with %v", stream.Err())
 	}
 }
 
@@ -436,4 +453,79 @@ func TestWhoReadWhat(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("reads = %q, want %q", got, want)
 	}
+}
+
+// confirm applies a plan that was made before.
+func (b *browser) confirm(plan *nodekeepv1.Plan) *nodekeepv1.Run {
+	b.Helper()
+	id, ok := strings.CutPrefix(b.visit("/auth/confirm?plan="+plan.GetId()).Path, "/runs/")
+	if !ok {
+		b.Fatal("the plan was not accepted")
+	}
+	run, _ := b.follow(id)
+	return run
+}
+
+func TestPlansThatAreTooOld(t *testing.T) {
+	s, b := admin(t)
+	edit := func(line string) *nodekeepv1.Change {
+		app := b.app("photos")
+		return &nodekeepv1.Change{Change: &nodekeepv1.Change_EditApp{EditApp: &nodekeepv1.EditApp{Name: "photos", Version: app.GetVersion(), Compose: app.GetCompose() + line}}}
+	}
+	old := b.plan(edit("x-one: 1\n"))
+	b.must(edit("x-two: 2\n"))
+	if run := b.confirm(old); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || !strings.Contains(run.GetSummary(), "in the meantime") {
+		t.Errorf("run = %v", run)
+	}
+	if got := b.app("photos").GetCompose(); strings.Contains(got, "x-one") || !strings.Contains(got, "x-two") {
+		t.Errorf("compose.yaml = %s", got)
+	}
+
+	// The app itself has written to OpenBao until the user confirms the plan.
+	plan := b.plan(setSecret("apps/photos", "OTHER", "x"))
+	values := maps.Clone(s.Vault.Get("apps/photos"))
+	values["TOKEN"] = "from the app"
+	s.Vault.Set("apps/photos", values)
+	if run := b.confirm(plan); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED {
+		t.Errorf("run = %v", run)
+	}
+	if got := s.Vault.Get("apps/photos"); got["TOKEN"] != "from the app" || got["OTHER"] != "" {
+		t.Errorf("secrets = %v", got)
+	}
+
+	request := &nodekeepv1.AddApp{Name: "links", Title: "Links", Compose: "services: {web: {image: 'ghcr.io/example/links:1.0.0'}}"}
+	second := b.plan(addApp(request))
+	b.must(addApp(request))
+	if run := b.confirm(second); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED {
+		t.Errorf("run = %v", run)
+	}
+	if b.app("links").GetVersion() != 1 || s.Engine.Find("links-web") == nil {
+		t.Error("the first app is gone")
+	}
+}
+
+func TestNameOfADraft(t *testing.T) {
+	_, b := admin(t)
+	draft, err := b.api.DraftApp(t.Context(), connect.NewRequest(&nodekeepv1.DraftAppRequest{Source: &nodekeepv1.DraftAppRequest_Compose{Compose: "name: photos\nservices: {web: {image: 'a:1', expose: [80]}}"}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := draft.Msg.GetApp()
+	if app.GetName() != "photos-2" || !strings.HasPrefix(app.GetRoutes()[0].GetHost(), "photos-2.") || app.GetRoutes()[0].GetContainer() != "photos-2-web" {
+		t.Errorf("app = %v", app)
+	}
+}
+
+func TestSecretsOfARemovedApp(t *testing.T) {
+	s, b := admin(t)
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveApp{RemoveApp: &nodekeepv1.RemoveApp{Name: "photos"}}})
+	run := b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveSecret{RemoveSecret: &nodekeepv1.RemoveSecret{Path: "apps/photos", Name: "DB_PASSWORD"}}})
+	if got := s.Vault.Get("apps/photos"); got["DB_PASSWORD"] != "" {
+		t.Errorf("secrets = %v", got)
+	}
+	b.undo(run)
+	if got := s.Vault.Get("apps/photos"); got["DB_PASSWORD"] != "fake-password" {
+		t.Errorf("secrets after the undo = %v", got)
+	}
+	b.refused(setSecret("apps/nobody", "KEY", "x"))
 }

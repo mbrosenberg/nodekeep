@@ -183,11 +183,12 @@ func (s *service) registerWorkloads() {
 		}
 		if len(outdated) > 0 {
 			// Docker starts a container again with the values that it had before.
-			app, _, err := s.loadApp(ctx, w.name)
+			app, version, err := s.loadApp(ctx, w.name)
 			if err != nil {
 				return nil, err
 			}
 			plan.Steps = append(plan.Steps, s.appStep("Start "+strings.Join(outdated, " and ")+" with the current secrets", w.name, app, nil))
+			plan.Steps = guarded(plan.Steps, func(ctx context.Context) error { return s.sameApp(ctx, w.name, version) })
 		}
 		for _, container := range w.containers {
 			if slices.Contains(outdated, container.Name) {

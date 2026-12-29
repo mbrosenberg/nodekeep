@@ -2,6 +2,7 @@ package vault
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -110,7 +111,7 @@ func (c *Client) Read(ctx context.Context, path string, version int) (Values, er
 		return Values{}, err
 	}
 	var data struct {
-		Data     map[string]any
+		Data     map[string]json.RawMessage
 		Metadata struct {
 			Version int
 			Created time.Time `json:"created_time"`
@@ -121,9 +122,11 @@ func (c *Client) Read(ctx context.Context, path string, version int) (Values, er
 	}
 	values := make(map[string]string, len(data.Data))
 	for key, value := range data.Data {
-		if text, ok := value.(string); ok {
-			values[key] = text
+		var text string
+		if json.Unmarshal(value, &text) != nil {
+			text = string(value) // An app may have written a number, for example.
 		}
+		values[key] = text
 	}
 	return Values{values, Version{Number: data.Metadata.Version, Created: data.Metadata.Created}}, nil
 }

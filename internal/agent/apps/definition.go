@@ -1,6 +1,7 @@
 package apps
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -91,6 +92,11 @@ type resolved struct {
 		IPC         string            `json:"ipc"`
 		UserNS      string            `json:"userns_mode"`
 		VolumesFrom []string          `json:"volumes_from"`
+		PostStart   []hook            `json:"post_start"`
+		PreStop     []hook            `json:"pre_stop"`
+		DependsOn   map[string]struct {
+			Condition string `json:"condition"`
+		} `json:"depends_on"`
 	} `json:"services"`
 	Networks map[string]struct {
 		Name     string `json:"name"`
@@ -100,6 +106,11 @@ type resolved struct {
 		Name       string            `json:"name"`
 		DriverOpts map[string]string `json:"driver_opts"`
 	} `json:"volumes"`
+}
+
+// hook is a program that Compose runs in a container.
+type hook struct {
+	Privileged bool `json:"privileged"`
 }
 
 var validService = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
@@ -118,6 +129,8 @@ func containerName(app, service string) string {
 // the app, and protected are those that no app may see.
 func define(app string, data []byte, dir string, protected []string) (Definition, error) {
 	var file resolved
+	// Compose escapes the dollar signs of its answer, so that it can read it again.
+	data = bytes.ReplaceAll(data, []byte("$$"), []byte("$"))
 	if err := json.Unmarshal(data, &file); err != nil {
 		return Definition{}, fault.New("Docker Compose did not answer properly")
 	}
@@ -132,9 +145,15 @@ func define(app string, data []byte, dir string, protected []string) (Definition
 			d.Warnings = append(d.Warnings, "It joins the network "+name+", so other containers there can reach it.")
 		}
 	}
+	jobs := map[string]bool{} // services that others wait for until they have ended
+	for _, s := range file.Services {
+		for name, other := range s.DependsOn {
+			jobs[name] = jobs[name] || other.Condition == "service_completed_successfully"
+		}
+	}
 	for _, name := range slices.Sorted(maps.Keys(file.Services)) {
 		s := file.Services[name]
-		service := Service{Name: name, Container: s.ContainerName, Image: s.Image, environment: s.Environment, restart: s.Restart != "", joins: s.NetworkMode == "", networks: slices.Sorted(maps.Keys(s.Networks))}
+		service := Service{Name: name, Container: s.ContainerName, Image: s.Image, environment: s.Environment, restart: s.Restart != "" || jobs[name], joins: s.NetworkMode == "", networks: slices.Sorted(maps.Keys(s.Networks))}
 		if service.Container == "" {
 			service.Container = containerName(app, name)
 		}
@@ -163,13 +182,17 @@ func define(app string, data []byte, dir string, protected []string) (Definition
 				return Definition{}, fault.Newf("%s cannot share anything with a container outside of the app", name)
 			}
 		}
+		// Docker takes the name of any network here, also of one of Nodekeep.
+		if s.NetworkMode != "" && !slices.Contains([]string{"none", "host", "bridge"}, s.NetworkMode) && !strings.HasPrefix(s.NetworkMode, "service:") {
+			return Definition{}, fault.Newf("%s cannot join the network %s with network_mode; use networks", name, s.NetworkMode)
+		}
 		for _, limit := range []json.Number{s.Deploy.Resources.Limits.Memory, s.MemoryLimit} {
 			if bytes, err := strconv.ParseUint(limit.String(), 10, 64); err == nil && bytes > 0 {
 				service.MemoryLimit = bytes
 			}
 		}
 		confinement := docker.Confinement{
-			Privileged: s.Privileged, CapAdd: docker.Capabilities(s.CapAdd), NetworkMode: s.NetworkMode, Devices: len(s.Devices) > 0,
+			Privileged: s.Privileged || slices.ContainsFunc(slices.Concat(s.PostStart, s.PreStop), func(h hook) bool { return h.Privileged }), CapAdd: docker.Capabilities(s.CapAdd), NetworkMode: s.NetworkMode, Devices: len(s.Devices) > 0,
 			HostProcesses: slices.Contains([]string{s.PID, s.IPC, s.UserNS}, "host"), MemoryLimited: service.MemoryLimit > 0,
 		}
 		for _, port := range s.Ports {
@@ -190,27 +213,37 @@ func define(app string, data []byte, dir string, protected []string) (Definition
 		service.Ports = slices.Compact(service.Ports)
 
 		for _, volume := range s.Volumes {
-			folder := ""
+			var folders []string
 			if volume.Type == "bind" {
-				if folder = volume.Source; !filepath.IsAbs(folder) {
+				folder := volume.Source
+				if !filepath.IsAbs(folder) {
 					folder = filepath.Join(dir, folder)
 				}
+				folders = []string{folder}
 			}
 			if volume.Type == "volume" && volume.Source != "" {
 				source := file.Volumes[volume.Source]
-				folder = source.DriverOpts["device"]
+				folders = mounted(source.DriverOpts)
 				if owner, _, ok := strings.Cut(source.Name, "_"); ok && owner != app {
 					warn("uses the data of %s, in the volume %s", owner, source.Name)
 				}
 			}
-			if folder == "" || within(folder, dir) {
-				continue
-			}
-			if slices.ContainsFunc(protected, func(path string) bool { return overlaps(folder, path) }) {
-				return Definition{}, fault.Newf("%s must not see %s, because it could then control the node", name, folder)
-			}
-			if !volume.ReadOnly && sensitive(folder) {
-				warn("can change %s on the node", folder)
+			for _, folder := range folders {
+				// A container can put links into its own folder, and Docker follows them.
+				target := resolve(folder)
+				if own := resolve(dir); within(target, own) {
+					// Nodekeep writes there as root, and then lets Compose read it.
+					if !volume.ReadOnly && (target == own || slices.Contains(written, target[len(own)+1:])) {
+						return Definition{}, fault.Newf("%s must not change its own compose.yaml, because it could then control the node; mount a folder such as ./data", name)
+					}
+					continue
+				}
+				if slices.ContainsFunc(protected, func(path string) bool { return overlaps(folder, path) || overlaps(target, resolve(path)) }) {
+					return Definition{}, fault.Newf("%s must not see %s, because it could then control the node", name, folder)
+				}
+				if !volume.ReadOnly && (sensitive(folder) || sensitive(target)) {
+					warn("can change %s on the node", folder)
+				}
 			}
 		}
 		for _, check := range confinement.Checks() {
@@ -224,6 +257,34 @@ func define(app string, data []byte, dir string, protected []string) (Definition
 		d.Services = append(d.Services, service)
 	}
 	return d, nil
+}
+
+// written are the files that Nodekeep writes into the folder of an app.
+var written = []string{"compose.yaml", "compose.override.yaml", ".env"}
+
+// mounted returns the folders of the node that a volume shows because of the options of
+// its driver: its device, or the layers of an overlay.
+func mounted(options map[string]string) []string {
+	paths := []string{options["device"]}
+	for option := range strings.SplitSeq(options["o"], ",") {
+		_, value, _ := strings.Cut(option, "=")
+		paths = append(paths, strings.Split(value, ":")...)
+	}
+	return slices.DeleteFunc(paths, func(path string) bool { return !filepath.IsAbs(path) })
+}
+
+// resolve follows the links in a path, as far as it exists.
+func resolve(path string) string {
+	rest := ""
+	for existing := filepath.Clean(path); ; existing = filepath.Dir(existing) {
+		if target, err := filepath.EvalSymlinks(existing); err == nil {
+			return filepath.Join(target, rest)
+		}
+		if existing == filepath.Dir(existing) {
+			return path
+		}
+		rest = filepath.Join(filepath.Base(existing), rest)
+	}
 }
 
 func within(path, dir string) bool {

@@ -226,7 +226,7 @@ func (s *service) ListSecretAccess(ctx context.Context, _ *connect.Request[nodek
 func (s *service) planSecretAccess(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 	request := c.GetSetSecretAccess()
 	name := request.GetApp()
-	app, _, err := s.loadApp(ctx, name)
+	app, version, err := s.loadApp(ctx, name)
 	if err != nil {
 		return nil, err
 	}
@@ -278,5 +278,6 @@ func (s *service) planSecretAccess(ctx context.Context, user store.User, c *node
 		}
 	}
 	plan.Steps = []change.Step{{Title: "Change the access, and start " + app.Title + " again", Do: apply(after), Undo: apply(before)}}
+	plan.Steps = guarded(plan.Steps, func(ctx context.Context) error { return s.sameApp(ctx, name, version) })
 	return plan, nil
 }

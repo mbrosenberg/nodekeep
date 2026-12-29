@@ -101,6 +101,7 @@ func NewEngine() *Engine {
 		container("photos-db", "postgres:18.1", "photos", "db", 96),
 		container("recipes-web", "ghcr.io/example/recipes:1.9.2", "recipes", "web", 74),
 	}}
+	e.Containers[3].Networks = []string{"nodekeep-secrets"}
 	e.Containers[5].log("GET /albums 200 in 12 ms")
 	e.Containers[5].log("ERROR cannot read the preview of album 7")
 	return e
@@ -203,6 +204,8 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		respond(w, http.StatusOK, map[string]any{"RepoDigests": []string{"example/image@" + strings.TrimSuffix(name, "/json")}, "Config": map[string]any{"Env": []string{"PATH=/usr/bin"}}})
 	case parts[0] == "networks":
 		e.network(w, r, parts[1], parts[2])
+	case parts[0] == "exec" && parts[2] == "json":
+		respond(w, http.StatusOK, map[string]any{"ID": parts[1], "Running": false})
 	case parts[0] == "exec" && parts[2] == "resize":
 		w.WriteHeader(http.StatusOK)
 	case parts[0] == "containers" && parts[1] == "json":

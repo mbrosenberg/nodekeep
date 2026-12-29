@@ -23,7 +23,7 @@ test('adds an app from an image, and removes it', async ({ page }) => {
 
 test('connects GitHub, and adds an app from a private repository', async ({ page }) => {
   await signIn(page, '/add-app')
-  await page.getByLabel('Token of GitHub').fill('fake-github-token')
+  await page.getByLabel('Token for private repositories').fill('fake-github-token')
   await page.getByRole('button', { name: 'Connect GitHub' }).click()
   await confirm(page, 'Save TOKEN of GitHub')
   await page.goto('/add-app')

@@ -143,7 +143,8 @@ func (p *Platform) connect(ctx context.Context, container string, wanted []strin
 		}
 	}
 	for _, network := range current {
-		if strings.HasSuffix(network, suffix) && !slices.Contains(wanted, network) {
+		// Without its own network, OpenBao could not be reached at all.
+		if network != SecretsNetwork && strings.HasSuffix(network, suffix) && !slices.Contains(wanted, network) {
 			if err := p.Docker.Leave(ctx, network, container); err != nil {
 				return err
 			}

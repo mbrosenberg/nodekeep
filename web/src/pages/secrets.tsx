@@ -106,7 +106,8 @@ export function SecretListPage() {
 }
 
 function AccessRow({ access }: { access: SecretAccess }) {
-  const [direct, setDirect] = useState(access.services)
+  // A new Compose file may have dropped a service that had access.
+  const [direct, setDirect] = useState(access.services.filter((name) => access.availableServices.includes(name)))
   const [write, setWrite] = useState(access.canWrite)
   const changed = write !== access.canWrite || direct.toSorted().join() !== access.services.toSorted().join()
   return (

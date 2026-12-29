@@ -56,25 +56,26 @@ type Apps struct {
 // New returns apps that use the parts of the platform.
 func New(p *platform.Platform) *Apps {
 	a := &Apps{resolved: newResolutions(), Store: p.Store, Docker: p.Docker, Compose: p.Compose, Vault: p.Vault, Platform: p}
-	a.GitHub = github.New(a.gitHubToken)
+	a.GitHub = github.New(func(ctx context.Context) (string, error) { return a.gitHub(ctx, "TOKEN") })
 	a.Registry = registry.New(a.Logins)
 	p.Compose.Access = a.Logins
 	return a
 }
 
-// gitHubToken returns the access to GitHub, or an empty text. Everything public also works
-// without one, for example while OpenBao does not run.
-func (a *Apps) gitHubToken(ctx context.Context) (string, error) {
+// gitHub returns a token of GitHub, or an empty text. Everything public also works without
+// one, for example while OpenBao does not run.
+func (a *Apps) gitHub(ctx context.Context, name string) (string, error) {
 	values, err := a.Vault.Values(ctx, vault.Service(GitHub))
 	if errors.Is(err, vault.ErrNotReady) || errors.Is(err, vault.ErrUnreachable) || errors.Is(err, vault.ErrSealed) {
 		return "", nil
 	}
-	return values["TOKEN"], err
+	return values[name], err
 }
 
-// Logins returns the accounts for registries.
+// Logins returns the accounts for registries. GitHub has a kind of token of its own for
+// images: the fine-grained ones for repositories do not work there.
 func (a *Apps) Logins(ctx context.Context) (map[string]registry.Login, error) {
-	token, err := a.gitHubToken(ctx)
+	token, err := a.gitHub(ctx, "PACKAGES_TOKEN")
 	if err != nil || token == "" {
 		return nil, err
 	}

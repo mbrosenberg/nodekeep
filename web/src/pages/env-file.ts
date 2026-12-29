@@ -5,7 +5,7 @@ export function parseEnv(text: string): { name: string; value: string }[] {
     const match = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/.exec(line)
     if (!match?.[1]) continue
     const value = match[2] ?? ''
-    const quoted = /^(["'])(.*)\1$/.exec(value)
+    const quoted = /^(["'])(.*?)\1(?:\s+#.*)?$/.exec(value)
     const plain = quoted ? (quoted[2] ?? '') : value.replace(/\s+#.*$/, '')
     if (plain) values.set(match[1], plain)
   }
