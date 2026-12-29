@@ -1,6 +1,5 @@
-import type { ReactNode } from 'react'
 import { Link } from '../components/Link'
-import { Card, Empty, ErrorLine, Notice, Pill } from '../components/ui'
+import { Card, Empty, ErrorLine, Fact, Notice, Pill } from '../components/ui'
 import { useSync } from '../lib/actions'
 import { dayAndTime } from '../lib/format'
 import { driftStatus, runningContainers, stackStatus, syncStatus } from '../lib/git'
@@ -8,21 +7,6 @@ import { useLive } from '../lib/live'
 import { useStacks } from '../lib/useStacks'
 import { SyncButton, SyncResult } from './GitBar'
 import { PageHeader } from './PageHeader'
-import { PlannedSection, type PlannedItem } from './PlannedItems'
-
-// Matches the roadmap in docs/architecture/overview.md.
-const planned: PlannedItem[] = [
-  { title: 'Backups', detail: 'Snapshots with restic, and regular tests that they can be restored.', milestone: 'M4' },
-]
-
-function Fact({ name, children }: { name: string; children: ReactNode }) {
-  return (
-    <div className="grid grid-cols-[104px_minmax(0,1fr)] gap-3 border-b border-line px-4 py-2.5 text-[13px] last:border-b-0">
-      <dt className="text-faint">{name}</dt>
-      <dd className="[overflow-wrap:anywhere]">{children}</dd>
-    </div>
-  )
-}
 
 function RepositoryCard() {
   const { git, gitError } = useLive()
@@ -123,7 +107,6 @@ export function PlatformPage() {
         <RepositoryCard />
         <StacksSummary />
       </div>
-      <PlannedSection items={planned} />
     </>
   )
 }

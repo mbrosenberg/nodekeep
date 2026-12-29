@@ -1,25 +1,20 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { Secret, SecretsStatus } from '../api/client'
 import { Icon } from '../components/Icon'
 import { Button, Card, Empty, ErrorLine, FilterButtons, Notice, Pill } from '../components/ui'
 import { matches } from '../lib/filter'
 import { dayAndTime } from '../lib/format'
 import { openbaoState, secretCount, secretsUsable, useSecretsStatus } from '../lib/secrets'
-import { stepUpFailed, useSecondsUntil, useStepUp } from '../lib/stepUp'
+import { useStepUp, useStepUpFailed } from '../lib/stepUp'
 import { useResource } from '../lib/useResource'
 import { DeleteSecretModal } from './DeleteSecretModal'
 import { PageHeader } from './PageHeader'
-import { PlannedSection, type PlannedItem } from './PlannedItems'
+import { PostureSection } from './PostureSection'
 import { SecretDrawer } from './SecretDrawer'
+import { StepUpBadge } from './StepUpBadge'
 import { StepUpModal } from './StepUpModal'
 
 const REFRESH_MS = 30_000
-
-// Matches the roadmap in docs/architecture/overview.md.
-const planned: PlannedItem[] = [
-  { title: 'Vulnerability scanning', detail: 'Trivy will check images and the host for known vulnerabilities.', milestone: 'M4' },
-  { title: 'Backups', detail: 'Snapshots with restic, and regular tests that they can be restored.', milestone: 'M4' },
-]
 
 const filters = [
   { value: 'all', label: 'All' },
@@ -28,16 +23,6 @@ const filters = [
 ] as const
 
 type Filter = (typeof filters)[number]['value']
-
-function StepUpBadge({ validUntil }: { validUntil?: string }) {
-  const seconds = useSecondsUntil(validUntil)
-  if (seconds === 0) return <Pill tone="muted">Step-up required for changes</Pill>
-  return (
-    <Pill tone="ok">
-      Step-up active · {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
-    </Pill>
-  )
-}
 
 function StatusBar({ status, validUntil, usable, onAdd }: { status: SecretsStatus; validUntil?: string; usable: boolean; onAdd: () => void }) {
   const { tone, label } = openbaoState(status)
@@ -153,14 +138,8 @@ export function SecurityPage({ query }: { query: string }) {
   const { data: me } = useResource('/api/v1/me', undefined, version)
   const { request, run } = useStepUp()
   const [open, setOpen] = useState<Open>()
-  const [result, setResult] = useState<{ tone: 'ok' | 'fail'; text: string } | undefined>(
-    () => (stepUpFailed() ? { tone: 'fail', text: 'Your identity was not confirmed, so secrets cannot be changed yet.' } : undefined),
-  )
-
-  // Reloading the page must not show the failure again.
-  useEffect(() => {
-    if (stepUpFailed()) window.history.replaceState(null, '', window.location.pathname)
-  }, [])
+  const failed = useStepUpFailed()
+  const [result, setResult] = useState<string>()
 
   const show = (next: Open) => {
     setResult(undefined)
@@ -168,14 +147,17 @@ export function SecurityPage({ query }: { query: string }) {
   }
   const finish = (text: string) => {
     setOpen(undefined)
-    setResult({ tone: 'ok', text })
+    setResult(text)
     changed()
   }
   const usable = status !== undefined && secretsUsable(status)
   return (
     <>
-      <PageHeader title="Security">Secrets stay in OpenBao. Nodekeep shows what exists and where it is used, but never a value.</PageHeader>
-      {result && <Notice tone={result.tone}>{result.text}</Notice>}
+      <PageHeader title="Security">Known vulnerabilities, the certificate, and the secrets of this server. Secrets stay in OpenBao: Nodekeep never shows a value.</PageHeader>
+      {failed && <Notice tone="fail">Your identity was not confirmed, so secrets cannot be changed yet.</Notice>}
+      <PostureSection query={query} />
+
+      {result && <Notice tone="ok">{result}</Notice>}
       {error && <Notice tone="fail">{error}</Notice>}
       {status && <StatusBar status={status} validUntil={me?.step_up_valid_until} usable={usable} onAdd={() => show({ kind: 'add' })} />}
       {status && !status.configured && (
@@ -186,8 +168,6 @@ export function SecurityPage({ query }: { query: string }) {
       )}
       {status?.message && <Notice tone="warn">{status.message}</Notice>}
       {usable && <SecretsCard query={query} version={version} onUpdate={(secret) => show({ kind: 'update', secret })} onDelete={(secret) => show({ kind: 'delete', secret })} />}
-
-      <PlannedSection items={planned} />
 
       {open && open.kind !== 'delete' && (
         <SecretDrawer

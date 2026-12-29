@@ -93,8 +93,8 @@ export function StepUpModal({ request: { cause, settle } }: { request: StepUpReq
     >
       {failure && <Notice tone="fail">{failure}</Notice>}
       <p>
-        Changing secrets requires that you have confirmed your identity within the last {minutes(cause.windowSeconds)}. This way, an unlocked screen or a
-        stolen session is not enough.
+        This change requires that you have confirmed your identity within the last {minutes(cause.windowSeconds)}. This way, an unlocked screen or a stolen
+        session is not enough.
       </p>
       {demo ? (
         <p>In a real installation, your identity provider now asks for your passkey. The demo only pretends to.</p>
@@ -109,7 +109,7 @@ export function StepUpModal({ request: { cause, settle } }: { request: StepUpReq
           <a href={`${cause.url}?return_to=${encodeURIComponent(window.location.pathname)}`} className="font-semibold text-mint hover:underline">
             continue in this window
           </a>
-          . In that case, this page forgets what you have entered.
+          . In that case, you have to start the change again.
         </Notice>
       )}
     </Modal>

@@ -306,13 +306,11 @@ describe('Activity', () => {
 })
 
 describe('Platform', () => {
-  it('shows the repository, and marks what does not exist yet', async () => {
+  it('shows the repository', async () => {
     open('/admin/platform')
     const card = within(await region('Configuration repository'))
     expect(await card.findByText(sha)).toBeTruthy()
     expect(card.getByText('Update Docs')).toBeTruthy()
     expect(await screen.findByText('2 in the repository')).toBeTruthy()
-    expect(screen.getByText('Planned · M4')).toBeTruthy()
-    expect(screen.queryByText('Planned · M3')).toBeNull()
   })
 })

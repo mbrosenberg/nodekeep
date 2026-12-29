@@ -5,7 +5,7 @@ import { LogView } from '../components/LogView'
 import { ErrorLine, Pill } from '../components/ui'
 import { dayAndTime, duration, timeOfDay } from '../lib/format'
 import { shortSha } from '../lib/git'
-import { runKinds, runStatuses, runTones } from '../lib/runs'
+import { runKindLabel, runStatuses, runTones } from '../lib/runs'
 import { useRun, useRunLog } from '../lib/useRun'
 
 export function RunPill({ status }: { status: Run['status'] }) {
@@ -67,7 +67,7 @@ export function RunDrawer({ id, onClose }: { id: string; onClose: () => void }) 
             <dd className="font-mono text-xs">{run.id}</dd>
             <dt>Kind</dt>
             <dd>
-              {runKinds[run.kind] ?? run.kind} <span className="font-mono text-xs text-faint">{run.kind}</span>
+              {runKindLabel(run.kind)} <span className="font-mono text-xs text-faint">{run.kind}</span>
             </dd>
             <dt>Target</dt>
             <dd className="font-mono text-xs">{run.target || '–'}</dd>

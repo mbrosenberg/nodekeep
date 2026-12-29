@@ -5,6 +5,9 @@ type Schemas = components['schemas']
 export type AppStatus = Schemas['AppStatus']
 export type AppStatusEvent = Schemas['AppStatusEvent']
 export type AuditEvent = Schemas['AuditEvent']
+export type BackupsStatus = Schemas['BackupsStatus']
+export type BackupSnapshot = Schemas['BackupSnapshot']
+export type CertificateStatus = Schemas['CertificateStatus']
 export type Container = Schemas['Container']
 export type ContainerList = Schemas['ContainerList']
 export type CurrentUser = Schemas['CurrentUser']
@@ -14,13 +17,20 @@ export type GitStatus = Schemas['GitStatus']
 export type HostStatus = Schemas['HostStatus']
 export type Launcher = Schemas['Launcher']
 export type LauncherTile = Schemas['LauncherTile']
+export type PackageUpdate = Schemas['PackageUpdate']
 export type Run = Schemas['Run']
 export type RunLogLine = Schemas['RunLogLine']
 export type Secret = Schemas['Secret']
 export type SecretScope = Schemas['SecretScope']
 export type SecretsStatus = Schemas['SecretsStatus']
+export type SecurityPosture = Schemas['SecurityPosture']
+export type SecurityScan = Schemas['SecurityScan']
 export type ServiceDiff = Schemas['ServiceDiff']
+export type Severity = Schemas['Severity']
 export type Stack = Schemas['Stack']
+export type ToolStatus = Schemas['ToolStatus']
+export type UpdatesStatus = Schemas['UpdatesStatus']
+export type Vulnerability = Schemas['Vulnerability']
 
 /** Responses of the GET endpoints, by path without parameters. */
 interface Resources {
@@ -34,6 +44,9 @@ interface Resources {
   '/api/v1/admin/audit': Schemas['AuditEventList']
   '/api/v1/admin/secrets': Schemas['SecretList']
   '/api/v1/admin/secrets/status': SecretsStatus
+  '/api/v1/admin/posture': SecurityPosture
+  '/api/v1/admin/backups': BackupsStatus
+  '/api/v1/admin/updates': UpdatesStatus
 }
 
 type WithQuery<Path extends string> = Path | `${Path}?${string}`
@@ -149,6 +162,26 @@ export function applyStack(name: string, commitSha: string): Promise<Run> {
 /** Starts to restart a container. */
 export function restartContainer(id: string): Promise<Run> {
   return post(`/api/v1/admin/containers/${id}/restart`)
+}
+
+/** Starts to scan the images of all containers for known vulnerabilities. */
+export function startScan(): Promise<Run> {
+  return post('/api/v1/admin/posture/scan')
+}
+
+/** Starts a backup. */
+export function startBackup(): Promise<Run> {
+  return post('/api/v1/admin/backups/run')
+}
+
+/** Starts to restore the latest snapshot to a temporary directory, and to verify it. */
+export function startRestoreTest(): Promise<Run> {
+  return post('/api/v1/admin/backups/restore-test')
+}
+
+/** Starts to install the pending updates of the host. Requires a step-up. */
+export function applyUpdates(): Promise<Run> {
+  return post('/api/v1/admin/updates/apply')
 }
 
 /** What names a secret. */

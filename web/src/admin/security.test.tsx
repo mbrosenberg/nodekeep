@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { CurrentUser, Secret, SecretsStatus } from '../api/client'
+import type { CurrentUser, Secret, SecretsStatus, SecurityPosture, Severity, Vulnerability } from '../api/client'
 import { AccountContext } from '../lib/account'
 import { STEP_UP_CHANNEL } from '../lib/stepUp'
 import { AuditCard } from './history'
@@ -13,6 +13,33 @@ function secret(scope: Secret['scope'], target: string, topic: string, keys: str
   return { path: `secret/${scope}/${target}/${topic}`, scope, target, topic, keys, version: 4, updated_at: at, referenced_by: [target], ...values }
 }
 
+function finding(number: number, severity: Severity, values: Partial<Vulnerability> = {}): Vulnerability {
+  const id = `CVE-2099-${String(number).padStart(4, '0')}`
+  return { id, package: 'libimage', installed_version: '2.4.0', fixed_version: '2.4.1', severity, target: 'demo/photos:2.4.1', title: `Title of ${id}`, ...values }
+}
+
+function posture(vulnerabilities: Vulnerability[], values: Partial<SecurityPosture> = {}): SecurityPosture {
+  const number = (severity: Severity) => vulnerabilities.filter((item) => item.severity === severity).length
+  const counts = { critical: number('critical'), high: number('high'), medium: number('medium'), low: number('low'), unknown: number('unknown') }
+  return {
+    scanner: { status: 'ready', message: '' },
+    last_scan: { finished_at: at, target_count: 5, failed_target_count: 0, counts, vulnerabilities },
+    certificate: {
+      status: 'valid',
+      subject: 'home.example.dev',
+      dns_names: ['home.example.dev', '*.home.example.dev'],
+      issuer: 'Example CA R1',
+      expires_at: at,
+      days_remaining: 61,
+      message: '',
+    },
+    observed_at: at,
+    ...values,
+  }
+}
+
+const scanRun = { id: '7', kind: 'security.scan', title: 'Scan images', target: 'images', status: 'succeeded', actor: 'alex@example.com', started_at: at, finished_at: at, summary: 'Found nothing' }
+
 /** A server that asks for a step-up before each change, like the real one. */
 class Server {
   secrets = [
@@ -21,6 +48,7 @@ class Server {
     secret('platform', 'traefik', 'cloudflare', ['CF_DNS_API_TOKEN'], { referenced_by: null }),
   ]
   status: Partial<SecretsStatus> = {}
+  posture = posture([finding(1, 'high'), finding(2, 'medium', { package: 'yaml-reader', fixed_version: '', target: 'demo/recipes:0.9.6' })])
   steppedUp = false
   refusal?: string
   requests: string[] = []
@@ -52,6 +80,16 @@ class Server {
       case 'POST /api/v1/demo/step-up':
         this.steppedUp = true
         return Response.json(this.me())
+      case 'GET /api/v1/admin/posture':
+        return Response.json(this.posture)
+      case 'POST /api/v1/admin/posture/scan':
+        if (this.refusal) return Response.json({ title: 'Conflict', status: 409, detail: this.refusal }, { status: 409 })
+        return Response.json(scanRun, { status: 202 })
+      case 'GET /api/v1/admin/runs/7':
+        return Response.json(scanRun)
+      case 'GET /api/v1/admin/runs/7/logs?after=0':
+      case 'GET /api/v1/admin/runs/7/logs':
+        return Response.json({ run_id: '7', lines: [{ sequence: 1, timestamp: at, level: 'info', message: 'Scanning demo/photos:2.4.1' }] })
       case 'GET /api/v1/admin/secrets':
         return Response.json({ secrets: this.secrets, observed_at: at })
       case 'GET /api/v1/admin/secrets/status':
@@ -143,13 +181,6 @@ describe('Security', () => {
     await waitFor(() => expect(paths()).toEqual(['secret/apps/docs/oidc']))
   })
 
-  it('marks what does not exist yet', async () => {
-    open()
-    expect(await screen.findByRole('heading', { name: 'Vulnerability scanning' })).toBeTruthy()
-    expect(screen.getAllByText('Planned · M4')).toHaveLength(2)
-    expect(screen.queryByText('Planned · M3')).toBeNull()
-  })
-
   it.each<[string, Partial<SecretsStatus>, string]>([
     ['sealed', { sealed: true, secret_count: null, message: 'OpenBao is sealed.' }, 'OpenBao is sealed.'],
     ['unreachable', { reachable: false, secret_count: null, message: 'OpenBao cannot be reached.' }, 'OpenBao cannot be reached.'],
@@ -161,6 +192,88 @@ describe('Security', () => {
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Add secret' }).disabled).toBe(true)
     expect(screen.queryByRole('region', { name: 'Secrets' })).toBeNull()
     expect(server.requests).not.toContain('GET /api/v1/admin/secrets')
+  })
+})
+
+describe('Posture', () => {
+  const card = async (name: string) => within(await screen.findByRole('region', { name }))
+  const ids = () => screen.queryAllByText(/^CVE-/).map((element) => element.textContent)
+
+  it('shows the last scan and the certificate', async () => {
+    open()
+    expect(await screen.findByText('Scanner ready')).toBeTruthy()
+    const counts = (await card('Security posture')).getAllByRole('definition').map((element) => element.textContent)
+    expect(counts).toEqual(['0', '1', '1', '0'])
+    expect(screen.getByText(/^5 images scanned/)).toBeTruthy()
+
+    const certificate = await card('TLS certificate')
+    expect(certificate.getByText('Valid')).toBeTruthy()
+    expect(certificate.getByText('61 days left')).toBeTruthy()
+    expect(certificate.getByText('Example CA R1')).toBeTruthy()
+  })
+
+  it('filters the findings by severity', async () => {
+    open()
+    const table = await card('Vulnerabilities')
+    expect(ids()).toEqual(['CVE-2099-0001', 'CVE-2099-0002'])
+    expect(table.getByText('no fix yet')).toBeTruthy()
+    click(table, 'Medium 1')
+    expect(ids()).toEqual(['CVE-2099-0002'])
+    click(table, 'Critical 0')
+    expect(table.getByText('Nothing matches the filter.')).toBeTruthy()
+    click(table, 'All 2')
+    expect(ids()).toHaveLength(2)
+  })
+
+  it('searches the findings', async () => {
+    open('demo', 'recipes')
+    await waitFor(() => expect(ids()).toEqual(['CVE-2099-0002']))
+  })
+
+  it('shows many findings bit by bit', async () => {
+    server.posture = posture(Array.from({ length: 140 }, (_, index) => finding(index + 1, 'low')))
+    open()
+    const table = await card('Vulnerabilities')
+    expect(ids()).toHaveLength(25)
+    click(table, 'Show more (115)')
+    expect(ids()).toHaveLength(125)
+    click(table, 'Show more (15)')
+    expect(ids()).toHaveLength(140)
+  })
+
+  it('starts a scan and shows its log', async () => {
+    open()
+    await screen.findByText('Scanner ready')
+    click(screen, 'Scan now')
+    const progress = await card('Run progress')
+    expect(await progress.findByText('Scanning demo/photos:2.4.1')).toBeTruthy()
+    expect(server.changes()).toEqual(['POST /api/v1/admin/posture/scan'])
+  })
+
+  it('explains why a scan did not start', async () => {
+    server.refusal = 'A scan is running already.'
+    open()
+    await screen.findByText('Scanner ready')
+    click(screen, 'Scan now')
+    expect(await screen.findByText('A scan is running already.')).toBeTruthy()
+  })
+
+  it('explains a missing scanner and certificate', async () => {
+    const certificate: SecurityPosture['certificate'] = { status: 'not_configured', subject: '', dns_names: [], issuer: '', expires_at: null, days_remaining: null, message: '' }
+    server.posture = posture([], { scanner: { status: 'unavailable', message: 'Trivy is not installed.' }, last_scan: null, certificate })
+    open()
+    expect(await screen.findByText('Trivy is not installed.')).toBeTruthy()
+    expect(screen.getByText('No image has been scanned yet.')).toBeTruthy()
+    expect(screen.getByText('--certificate-file')).toBeTruthy()
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Scan now' }).disabled).toBe(true)
+    expect(screen.queryByRole('region', { name: 'Vulnerabilities' })).toBeNull()
+  })
+
+  it('warns about an expired certificate', async () => {
+    server.posture.certificate = { ...server.posture.certificate, status: 'expired', days_remaining: -2 }
+    open()
+    expect(await screen.findByText('Expired')).toBeTruthy()
+    expect(screen.getByText('No longer valid')).toBeTruthy()
   })
 })
 
