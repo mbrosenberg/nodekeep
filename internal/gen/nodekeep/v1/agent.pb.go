@@ -672,6 +672,8 @@ const (
 	RunKind_RUN_KIND_BACKUP            RunKind = 5
 	RunKind_RUN_KIND_RESTORE_TEST      RunKind = 6
 	RunKind_RUN_KIND_HOST_UPDATES      RunKind = 7
+	RunKind_RUN_KIND_BASELINE_CHECK    RunKind = 8
+	RunKind_RUN_KIND_BASELINE_APPLY    RunKind = 9
 )
 
 // Enum value maps for RunKind.
@@ -685,6 +687,8 @@ var (
 		5: "RUN_KIND_BACKUP",
 		6: "RUN_KIND_RESTORE_TEST",
 		7: "RUN_KIND_HOST_UPDATES",
+		8: "RUN_KIND_BASELINE_CHECK",
+		9: "RUN_KIND_BASELINE_APPLY",
 	}
 	RunKind_value = map[string]int32{
 		"RUN_KIND_UNSPECIFIED":       0,
@@ -695,6 +699,8 @@ var (
 		"RUN_KIND_BACKUP":            5,
 		"RUN_KIND_RESTORE_TEST":      6,
 		"RUN_KIND_HOST_UPDATES":      7,
+		"RUN_KIND_BASELINE_CHECK":    8,
+		"RUN_KIND_BASELINE_APPLY":    9,
 	}
 )
 
@@ -1117,6 +1123,62 @@ func (x BackupState) Number() protoreflect.EnumNumber {
 // Deprecated: Use BackupState.Descriptor instead.
 func (BackupState) EnumDescriptor() ([]byte, []int) {
 	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{18}
+}
+
+// BaselineControlState is the state of one control when it was last examined.
+type BaselineControlState int32
+
+const (
+	// The control has not been examined, or the run ended before it was reached.
+	BaselineControlState_BASELINE_CONTROL_STATE_UNSPECIFIED BaselineControlState = 0
+	BaselineControlState_BASELINE_CONTROL_STATE_PASS        BaselineControlState = 1
+	// The host differs from the playbook. Applying the baseline corrects this.
+	BaselineControlState_BASELINE_CONTROL_STATE_DRIFTED BaselineControlState = 2
+	// A task of the control failed.
+	BaselineControlState_BASELINE_CONTROL_STATE_FAILED BaselineControlState = 3
+)
+
+// Enum value maps for BaselineControlState.
+var (
+	BaselineControlState_name = map[int32]string{
+		0: "BASELINE_CONTROL_STATE_UNSPECIFIED",
+		1: "BASELINE_CONTROL_STATE_PASS",
+		2: "BASELINE_CONTROL_STATE_DRIFTED",
+		3: "BASELINE_CONTROL_STATE_FAILED",
+	}
+	BaselineControlState_value = map[string]int32{
+		"BASELINE_CONTROL_STATE_UNSPECIFIED": 0,
+		"BASELINE_CONTROL_STATE_PASS":        1,
+		"BASELINE_CONTROL_STATE_DRIFTED":     2,
+		"BASELINE_CONTROL_STATE_FAILED":      3,
+	}
+)
+
+func (x BaselineControlState) Enum() *BaselineControlState {
+	p := new(BaselineControlState)
+	*p = x
+	return p
+}
+
+func (x BaselineControlState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (BaselineControlState) Descriptor() protoreflect.EnumDescriptor {
+	return file_nodekeep_v1_agent_proto_enumTypes[19].Descriptor()
+}
+
+func (BaselineControlState) Type() protoreflect.EnumType {
+	return &file_nodekeep_v1_agent_proto_enumTypes[19]
+}
+
+func (x BaselineControlState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use BaselineControlState.Descriptor instead.
+func (BaselineControlState) EnumDescriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{19}
 }
 
 type GetHealthRequest struct {
@@ -6049,6 +6111,463 @@ func (x *ApplyHostUpdatesResponse) GetRun() *Run {
 	return nil
 }
 
+// BaselineControl is one requirement of the baseline. Several tasks of the
+// playbook can belong to it.
+type BaselineControl struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Identifier in the list of controls, for example "ssh-root-login".
+	Id   string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	// For example "Access" or "Network".
+	Category string               `protobuf:"bytes,3,opt,name=category,proto3" json:"category,omitempty"`
+	State    BaselineControlState `protobuf:"varint,4,opt,name=state,proto3,enum=nodekeep.v1.BaselineControlState" json:"state,omitempty"`
+	// Describes the state in one sentence.
+	Summary       string `protobuf:"bytes,5,opt,name=summary,proto3" json:"summary,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BaselineControl) Reset() {
+	*x = BaselineControl{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[77]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BaselineControl) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BaselineControl) ProtoMessage() {}
+
+func (x *BaselineControl) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[77]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BaselineControl.ProtoReflect.Descriptor instead.
+func (*BaselineControl) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{77}
+}
+
+func (x *BaselineControl) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *BaselineControl) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *BaselineControl) GetCategory() string {
+	if x != nil {
+		return x.Category
+	}
+	return ""
+}
+
+func (x *BaselineControl) GetState() BaselineControlState {
+	if x != nil {
+		return x.State
+	}
+	return BaselineControlState_BASELINE_CONTROL_STATE_UNSPECIFIED
+}
+
+func (x *BaselineControl) GetSummary() string {
+	if x != nil {
+		return x.Summary
+	}
+	return ""
+}
+
+// BaselineResult is the result of the last run that examined the host.
+type BaselineResult struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	RunId string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	// RUN_KIND_BASELINE_CHECK or RUN_KIND_BASELINE_APPLY.
+	Kind       RunKind                `protobuf:"varint,2,opt,name=kind,proto3,enum=nodekeep.v1.RunKind" json:"kind,omitempty"`
+	FinishTime *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=finish_time,json=finishTime,proto3" json:"finish_time,omitempty"`
+	// Whether the playbook ran to its end. A check that finds drift succeeds.
+	Succeeded bool `protobuf:"varint,4,opt,name=succeeded,proto3" json:"succeeded,omitempty"`
+	// Explains a failure. Empty otherwise.
+	Message       string `protobuf:"bytes,5,opt,name=message,proto3" json:"message,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BaselineResult) Reset() {
+	*x = BaselineResult{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[78]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BaselineResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BaselineResult) ProtoMessage() {}
+
+func (x *BaselineResult) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[78]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BaselineResult.ProtoReflect.Descriptor instead.
+func (*BaselineResult) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{78}
+}
+
+func (x *BaselineResult) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+func (x *BaselineResult) GetKind() RunKind {
+	if x != nil {
+		return x.Kind
+	}
+	return RunKind_RUN_KIND_UNSPECIFIED
+}
+
+func (x *BaselineResult) GetFinishTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.FinishTime
+	}
+	return nil
+}
+
+func (x *BaselineResult) GetSucceeded() bool {
+	if x != nil {
+		return x.Succeeded
+	}
+	return false
+}
+
+func (x *BaselineResult) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+type GetBaselineStatusRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetBaselineStatusRequest) Reset() {
+	*x = GetBaselineStatusRequest{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[79]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetBaselineStatusRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetBaselineStatusRequest) ProtoMessage() {}
+
+func (x *GetBaselineStatusRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[79]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetBaselineStatusRequest.ProtoReflect.Descriptor instead.
+func (*GetBaselineStatusRequest) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{79}
+}
+
+type GetBaselineStatusResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Whether the baseline can be checked and applied.
+	State ToolState `protobuf:"varint,1,opt,name=state,proto3,enum=nodekeep.v1.ToolState" json:"state,omitempty"`
+	// Explains a state that needs attention. Empty otherwise.
+	Message string `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	// File name of the playbook in the baseline directory, for example "site.yml".
+	// Empty if no baseline is set up.
+	Playbook string `protobuf:"bytes,3,opt,name=playbook,proto3" json:"playbook,omitempty"`
+	// In the order of the list of controls.
+	Controls []*BaselineControl `protobuf:"bytes,4,rep,name=controls,proto3" json:"controls,omitempty"`
+	// Absent if there is none since the agent started.
+	LastResult    *BaselineResult `protobuf:"bytes,5,opt,name=last_result,json=lastResult,proto3" json:"last_result,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetBaselineStatusResponse) Reset() {
+	*x = GetBaselineStatusResponse{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[80]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetBaselineStatusResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetBaselineStatusResponse) ProtoMessage() {}
+
+func (x *GetBaselineStatusResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[80]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetBaselineStatusResponse.ProtoReflect.Descriptor instead.
+func (*GetBaselineStatusResponse) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{80}
+}
+
+func (x *GetBaselineStatusResponse) GetState() ToolState {
+	if x != nil {
+		return x.State
+	}
+	return ToolState_TOOL_STATE_UNSPECIFIED
+}
+
+func (x *GetBaselineStatusResponse) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+func (x *GetBaselineStatusResponse) GetPlaybook() string {
+	if x != nil {
+		return x.Playbook
+	}
+	return ""
+}
+
+func (x *GetBaselineStatusResponse) GetControls() []*BaselineControl {
+	if x != nil {
+		return x.Controls
+	}
+	return nil
+}
+
+func (x *GetBaselineStatusResponse) GetLastResult() *BaselineResult {
+	if x != nil {
+		return x.LastResult
+	}
+	return nil
+}
+
+type RunBaselineCheckRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// See SyncGitConfigRequest.
+	Initiator     string `protobuf:"bytes,1,opt,name=initiator,proto3" json:"initiator,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RunBaselineCheckRequest) Reset() {
+	*x = RunBaselineCheckRequest{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[81]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunBaselineCheckRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunBaselineCheckRequest) ProtoMessage() {}
+
+func (x *RunBaselineCheckRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[81]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunBaselineCheckRequest.ProtoReflect.Descriptor instead.
+func (*RunBaselineCheckRequest) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{81}
+}
+
+func (x *RunBaselineCheckRequest) GetInitiator() string {
+	if x != nil {
+		return x.Initiator
+	}
+	return ""
+}
+
+type RunBaselineCheckResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Run           *Run                   `protobuf:"bytes,1,opt,name=run,proto3" json:"run,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RunBaselineCheckResponse) Reset() {
+	*x = RunBaselineCheckResponse{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[82]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunBaselineCheckResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunBaselineCheckResponse) ProtoMessage() {}
+
+func (x *RunBaselineCheckResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[82]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunBaselineCheckResponse.ProtoReflect.Descriptor instead.
+func (*RunBaselineCheckResponse) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{82}
+}
+
+func (x *RunBaselineCheckResponse) GetRun() *Run {
+	if x != nil {
+		return x.Run
+	}
+	return nil
+}
+
+type ApplyBaselineRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// See SyncGitConfigRequest.
+	Initiator     string `protobuf:"bytes,1,opt,name=initiator,proto3" json:"initiator,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ApplyBaselineRequest) Reset() {
+	*x = ApplyBaselineRequest{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[83]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApplyBaselineRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApplyBaselineRequest) ProtoMessage() {}
+
+func (x *ApplyBaselineRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[83]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApplyBaselineRequest.ProtoReflect.Descriptor instead.
+func (*ApplyBaselineRequest) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{83}
+}
+
+func (x *ApplyBaselineRequest) GetInitiator() string {
+	if x != nil {
+		return x.Initiator
+	}
+	return ""
+}
+
+type ApplyBaselineResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Run           *Run                   `protobuf:"bytes,1,opt,name=run,proto3" json:"run,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ApplyBaselineResponse) Reset() {
+	*x = ApplyBaselineResponse{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[84]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApplyBaselineResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApplyBaselineResponse) ProtoMessage() {}
+
+func (x *ApplyBaselineResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[84]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApplyBaselineResponse.ProtoReflect.Descriptor instead.
+func (*ApplyBaselineResponse) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{84}
+}
+
+func (x *ApplyBaselineResponse) GetRun() *Run {
+	if x != nil {
+		return x.Run
+	}
+	return nil
+}
+
 var File_nodekeep_v1_agent_proto protoreflect.FileDescriptor
 
 const file_nodekeep_v1_agent_proto_rawDesc = "" +
@@ -6431,6 +6950,35 @@ const file_nodekeep_v1_agent_proto_rawDesc = "" +
 	"\x17ApplyHostUpdatesRequest\x12\x1c\n" +
 	"\tinitiator\x18\x01 \x01(\tR\tinitiator\">\n" +
 	"\x18ApplyHostUpdatesResponse\x12\"\n" +
+	"\x03run\x18\x01 \x01(\v2\x10.nodekeep.v1.RunR\x03run\"\xa4\x01\n" +
+	"\x0fBaselineControl\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1a\n" +
+	"\bcategory\x18\x03 \x01(\tR\bcategory\x127\n" +
+	"\x05state\x18\x04 \x01(\x0e2!.nodekeep.v1.BaselineControlStateR\x05state\x12\x18\n" +
+	"\asummary\x18\x05 \x01(\tR\asummary\"\xc6\x01\n" +
+	"\x0eBaselineResult\x12\x15\n" +
+	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12(\n" +
+	"\x04kind\x18\x02 \x01(\x0e2\x14.nodekeep.v1.RunKindR\x04kind\x12;\n" +
+	"\vfinish_time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"finishTime\x12\x1c\n" +
+	"\tsucceeded\x18\x04 \x01(\bR\tsucceeded\x12\x18\n" +
+	"\amessage\x18\x05 \x01(\tR\amessage\"\x1a\n" +
+	"\x18GetBaselineStatusRequest\"\xf7\x01\n" +
+	"\x19GetBaselineStatusResponse\x12,\n" +
+	"\x05state\x18\x01 \x01(\x0e2\x16.nodekeep.v1.ToolStateR\x05state\x12\x18\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\x12\x1a\n" +
+	"\bplaybook\x18\x03 \x01(\tR\bplaybook\x128\n" +
+	"\bcontrols\x18\x04 \x03(\v2\x1c.nodekeep.v1.BaselineControlR\bcontrols\x12<\n" +
+	"\vlast_result\x18\x05 \x01(\v2\x1b.nodekeep.v1.BaselineResultR\n" +
+	"lastResult\"7\n" +
+	"\x17RunBaselineCheckRequest\x12\x1c\n" +
+	"\tinitiator\x18\x01 \x01(\tR\tinitiator\">\n" +
+	"\x18RunBaselineCheckResponse\x12\"\n" +
+	"\x03run\x18\x01 \x01(\v2\x10.nodekeep.v1.RunR\x03run\"4\n" +
+	"\x14ApplyBaselineRequest\x12\x1c\n" +
+	"\tinitiator\x18\x01 \x01(\tR\tinitiator\";\n" +
+	"\x15ApplyBaselineResponse\x12\"\n" +
 	"\x03run\x18\x01 \x01(\v2\x10.nodekeep.v1.RunR\x03run*g\n" +
 	"\fHealthStatus\x12\x1d\n" +
 	"\x19HEALTH_STATUS_UNSPECIFIED\x10\x00\x12\x19\n" +
@@ -6497,7 +7045,7 @@ const file_nodekeep_v1_agent_proto_rawDesc = "" +
 	"\x10DIFF_FIELD_PORTS\x10\x02\x12\x1b\n" +
 	"\x17DIFF_FIELD_MEMORY_LIMIT\x10\x03\x12\x18\n" +
 	"\x14DIFF_FIELD_CPU_LIMIT\x10\x04\x12\x17\n" +
-	"\x13DIFF_FIELD_ENV_KEYS\x10\x05*\xdb\x01\n" +
+	"\x13DIFF_FIELD_ENV_KEYS\x10\x05*\x95\x02\n" +
 	"\aRunKind\x12\x18\n" +
 	"\x14RUN_KIND_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11RUN_KIND_GIT_SYNC\x10\x01\x12\x18\n" +
@@ -6506,7 +7054,9 @@ const file_nodekeep_v1_agent_proto_rawDesc = "" +
 	"\x16RUN_KIND_SECURITY_SCAN\x10\x04\x12\x13\n" +
 	"\x0fRUN_KIND_BACKUP\x10\x05\x12\x19\n" +
 	"\x15RUN_KIND_RESTORE_TEST\x10\x06\x12\x19\n" +
-	"\x15RUN_KIND_HOST_UPDATES\x10\a*\x89\x01\n" +
+	"\x15RUN_KIND_HOST_UPDATES\x10\a\x12\x1b\n" +
+	"\x17RUN_KIND_BASELINE_CHECK\x10\b\x12\x1b\n" +
+	"\x17RUN_KIND_BASELINE_APPLY\x10\t*\x89\x01\n" +
 	"\tRunStatus\x12\x1a\n" +
 	"\x16RUN_STATUS_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12RUN_STATUS_RUNNING\x10\x01\x12\x18\n" +
@@ -6545,7 +7095,12 @@ const file_nodekeep_v1_agent_proto_rawDesc = "" +
 	"\x1bBACKUP_STATE_NOT_CONFIGURED\x10\x01\x12\x18\n" +
 	"\x14BACKUP_STATE_HEALTHY\x10\x02\x12\x19\n" +
 	"\x15BACKUP_STATE_DEGRADED\x10\x03\x12\x1c\n" +
-	"\x18BACKUP_STATE_UNAVAILABLE\x10\x042\xcf\x12\n" +
+	"\x18BACKUP_STATE_UNAVAILABLE\x10\x04*\xa6\x01\n" +
+	"\x14BaselineControlState\x12&\n" +
+	"\"BASELINE_CONTROL_STATE_UNSPECIFIED\x10\x00\x12\x1f\n" +
+	"\x1bBASELINE_CONTROL_STATE_PASS\x10\x01\x12\"\n" +
+	"\x1eBASELINE_CONTROL_STATE_DRIFTED\x10\x02\x12!\n" +
+	"\x1dBASELINE_CONTROL_STATE_FAILED\x10\x032\xf1\x14\n" +
 	"\fAgentService\x12O\n" +
 	"\tGetHealth\x12\x1d.nodekeep.v1.GetHealthRequest\x1a\x1e.nodekeep.v1.GetHealthResponse\"\x03\x90\x02\x01\x12[\n" +
 	"\rGetHostStatus\x12!.nodekeep.v1.GetHostStatusRequest\x1a\".nodekeep.v1.GetHostStatusResponse\"\x03\x90\x02\x01\x12a\n" +
@@ -6575,7 +7130,10 @@ const file_nodekeep_v1_agent_proto_rawDesc = "" +
 	"\tRunBackup\x12\x1d.nodekeep.v1.RunBackupRequest\x1a\x1e.nodekeep.v1.RunBackupResponse\x12Y\n" +
 	"\x0eRunRestoreTest\x12\".nodekeep.v1.RunRestoreTestRequest\x1a#.nodekeep.v1.RunRestoreTestResponse\x12d\n" +
 	"\x10GetUpdatesStatus\x12$.nodekeep.v1.GetUpdatesStatusRequest\x1a%.nodekeep.v1.GetUpdatesStatusResponse\"\x03\x90\x02\x01\x12_\n" +
-	"\x10ApplyHostUpdates\x12$.nodekeep.v1.ApplyHostUpdatesRequest\x1a%.nodekeep.v1.ApplyHostUpdatesResponseB\xaf\x01\n" +
+	"\x10ApplyHostUpdates\x12$.nodekeep.v1.ApplyHostUpdatesRequest\x1a%.nodekeep.v1.ApplyHostUpdatesResponse\x12g\n" +
+	"\x11GetBaselineStatus\x12%.nodekeep.v1.GetBaselineStatusRequest\x1a&.nodekeep.v1.GetBaselineStatusResponse\"\x03\x90\x02\x01\x12_\n" +
+	"\x10RunBaselineCheck\x12$.nodekeep.v1.RunBaselineCheckRequest\x1a%.nodekeep.v1.RunBaselineCheckResponse\x12V\n" +
+	"\rApplyBaseline\x12!.nodekeep.v1.ApplyBaselineRequest\x1a\".nodekeep.v1.ApplyBaselineResponseB\xaf\x01\n" +
 	"\x0fcom.nodekeep.v1B\n" +
 	"AgentProtoP\x01ZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1\xa2\x02\x03NXX\xaa\x02\vNodekeep.V1\xca\x02\vNodekeep\\V1\xe2\x02\x17Nodekeep\\V1\\GPBMetadata\xea\x02\fNodekeep::V1b\x06proto3"
 
@@ -6591,8 +7149,8 @@ func file_nodekeep_v1_agent_proto_rawDescGZIP() []byte {
 	return file_nodekeep_v1_agent_proto_rawDescData
 }
 
-var file_nodekeep_v1_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 19)
-var file_nodekeep_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 78)
+var file_nodekeep_v1_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 20)
+var file_nodekeep_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 86)
 var file_nodekeep_v1_agent_proto_goTypes = []any{
 	(HealthStatus)(0),                   // 0: nodekeep.v1.HealthStatus
 	(AppState)(0),                       // 1: nodekeep.v1.AppState
@@ -6613,232 +7171,255 @@ var file_nodekeep_v1_agent_proto_goTypes = []any{
 	(VulnerabilitySeverity)(0),          // 16: nodekeep.v1.VulnerabilitySeverity
 	(CertificateState)(0),               // 17: nodekeep.v1.CertificateState
 	(BackupState)(0),                    // 18: nodekeep.v1.BackupState
-	(*GetHealthRequest)(nil),            // 19: nodekeep.v1.GetHealthRequest
-	(*GetHealthResponse)(nil),           // 20: nodekeep.v1.GetHealthResponse
-	(*GetHostStatusRequest)(nil),        // 21: nodekeep.v1.GetHostStatusRequest
-	(*GetHostStatusResponse)(nil),       // 22: nodekeep.v1.GetHostStatusResponse
-	(*SwapDevice)(nil),                  // 23: nodekeep.v1.SwapDevice
-	(*LoadAverage)(nil),                 // 24: nodekeep.v1.LoadAverage
-	(*MemoryUsage)(nil),                 // 25: nodekeep.v1.MemoryUsage
-	(*FilesystemUsage)(nil),             // 26: nodekeep.v1.FilesystemUsage
-	(*ListAppStatusesRequest)(nil),      // 27: nodekeep.v1.ListAppStatusesRequest
-	(*ListAppStatusesResponse)(nil),     // 28: nodekeep.v1.ListAppStatusesResponse
-	(*AppStatus)(nil),                   // 29: nodekeep.v1.AppStatus
-	(*ListContainersRequest)(nil),       // 30: nodekeep.v1.ListContainersRequest
-	(*ListContainersResponse)(nil),      // 31: nodekeep.v1.ListContainersResponse
-	(*Container)(nil),                   // 32: nodekeep.v1.Container
-	(*StreamContainerLogsRequest)(nil),  // 33: nodekeep.v1.StreamContainerLogsRequest
-	(*StreamContainerLogsResponse)(nil), // 34: nodekeep.v1.StreamContainerLogsResponse
-	(*ListAuditEventsRequest)(nil),      // 35: nodekeep.v1.ListAuditEventsRequest
-	(*ListAuditEventsResponse)(nil),     // 36: nodekeep.v1.ListAuditEventsResponse
-	(*AuditEvent)(nil),                  // 37: nodekeep.v1.AuditEvent
-	(*PeerCredentials)(nil),             // 38: nodekeep.v1.PeerCredentials
-	(*GitCommit)(nil),                   // 39: nodekeep.v1.GitCommit
-	(*GetGitConfigStatusRequest)(nil),   // 40: nodekeep.v1.GetGitConfigStatusRequest
-	(*GetGitConfigStatusResponse)(nil),  // 41: nodekeep.v1.GetGitConfigStatusResponse
-	(*SyncGitConfigRequest)(nil),        // 42: nodekeep.v1.SyncGitConfigRequest
-	(*SyncGitConfigResponse)(nil),       // 43: nodekeep.v1.SyncGitConfigResponse
-	(*Stack)(nil),                       // 44: nodekeep.v1.Stack
-	(*ListStacksRequest)(nil),           // 45: nodekeep.v1.ListStacksRequest
-	(*ListStacksResponse)(nil),          // 46: nodekeep.v1.ListStacksResponse
-	(*DiffStackRequest)(nil),            // 47: nodekeep.v1.DiffStackRequest
-	(*DiffStackResponse)(nil),           // 48: nodekeep.v1.DiffStackResponse
-	(*ServiceDiff)(nil),                 // 49: nodekeep.v1.ServiceDiff
-	(*FieldDiff)(nil),                   // 50: nodekeep.v1.FieldDiff
-	(*ApplyStackRequest)(nil),           // 51: nodekeep.v1.ApplyStackRequest
-	(*ApplyStackResponse)(nil),          // 52: nodekeep.v1.ApplyStackResponse
-	(*RestartContainerRequest)(nil),     // 53: nodekeep.v1.RestartContainerRequest
-	(*RestartContainerResponse)(nil),    // 54: nodekeep.v1.RestartContainerResponse
-	(*Run)(nil),                         // 55: nodekeep.v1.Run
-	(*ListRunsRequest)(nil),             // 56: nodekeep.v1.ListRunsRequest
-	(*ListRunsResponse)(nil),            // 57: nodekeep.v1.ListRunsResponse
-	(*GetRunRequest)(nil),               // 58: nodekeep.v1.GetRunRequest
-	(*GetRunResponse)(nil),              // 59: nodekeep.v1.GetRunResponse
-	(*GetRunLogsRequest)(nil),           // 60: nodekeep.v1.GetRunLogsRequest
-	(*GetRunLogsResponse)(nil),          // 61: nodekeep.v1.GetRunLogsResponse
-	(*RunLogLine)(nil),                  // 62: nodekeep.v1.RunLogLine
-	(*SecretPath)(nil),                  // 63: nodekeep.v1.SecretPath
-	(*Secret)(nil),                      // 64: nodekeep.v1.Secret
-	(*SecretReferences)(nil),            // 65: nodekeep.v1.SecretReferences
-	(*GetSecretsStatusRequest)(nil),     // 66: nodekeep.v1.GetSecretsStatusRequest
-	(*GetSecretsStatusResponse)(nil),    // 67: nodekeep.v1.GetSecretsStatusResponse
-	(*ListSecretsRequest)(nil),          // 68: nodekeep.v1.ListSecretsRequest
-	(*ListSecretsResponse)(nil),         // 69: nodekeep.v1.ListSecretsResponse
-	(*PutSecretRequest)(nil),            // 70: nodekeep.v1.PutSecretRequest
-	(*PutSecretResponse)(nil),           // 71: nodekeep.v1.PutSecretResponse
-	(*DeleteSecretRequest)(nil),         // 72: nodekeep.v1.DeleteSecretRequest
-	(*DeleteSecretResponse)(nil),        // 73: nodekeep.v1.DeleteSecretResponse
-	(*SeverityCounts)(nil),              // 74: nodekeep.v1.SeverityCounts
-	(*Vulnerability)(nil),               // 75: nodekeep.v1.Vulnerability
-	(*SecurityScan)(nil),                // 76: nodekeep.v1.SecurityScan
-	(*Certificate)(nil),                 // 77: nodekeep.v1.Certificate
-	(*GetSecurityPostureRequest)(nil),   // 78: nodekeep.v1.GetSecurityPostureRequest
-	(*GetSecurityPostureResponse)(nil),  // 79: nodekeep.v1.GetSecurityPostureResponse
-	(*RunSecurityScanRequest)(nil),      // 80: nodekeep.v1.RunSecurityScanRequest
-	(*RunSecurityScanResponse)(nil),     // 81: nodekeep.v1.RunSecurityScanResponse
-	(*BackupSnapshot)(nil),              // 82: nodekeep.v1.BackupSnapshot
-	(*BackupResult)(nil),                // 83: nodekeep.v1.BackupResult
-	(*RestoreTestResult)(nil),           // 84: nodekeep.v1.RestoreTestResult
-	(*GetBackupStatusRequest)(nil),      // 85: nodekeep.v1.GetBackupStatusRequest
-	(*GetBackupStatusResponse)(nil),     // 86: nodekeep.v1.GetBackupStatusResponse
-	(*RunBackupRequest)(nil),            // 87: nodekeep.v1.RunBackupRequest
-	(*RunBackupResponse)(nil),           // 88: nodekeep.v1.RunBackupResponse
-	(*RunRestoreTestRequest)(nil),       // 89: nodekeep.v1.RunRestoreTestRequest
-	(*RunRestoreTestResponse)(nil),      // 90: nodekeep.v1.RunRestoreTestResponse
-	(*PackageUpdate)(nil),               // 91: nodekeep.v1.PackageUpdate
-	(*GetUpdatesStatusRequest)(nil),     // 92: nodekeep.v1.GetUpdatesStatusRequest
-	(*GetUpdatesStatusResponse)(nil),    // 93: nodekeep.v1.GetUpdatesStatusResponse
-	(*ApplyHostUpdatesRequest)(nil),     // 94: nodekeep.v1.ApplyHostUpdatesRequest
-	(*ApplyHostUpdatesResponse)(nil),    // 95: nodekeep.v1.ApplyHostUpdatesResponse
-	nil,                                 // 96: nodekeep.v1.PutSecretRequest.ValuesEntry
-	(*timestamppb.Timestamp)(nil),       // 97: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),         // 98: google.protobuf.Duration
+	(BaselineControlState)(0),           // 19: nodekeep.v1.BaselineControlState
+	(*GetHealthRequest)(nil),            // 20: nodekeep.v1.GetHealthRequest
+	(*GetHealthResponse)(nil),           // 21: nodekeep.v1.GetHealthResponse
+	(*GetHostStatusRequest)(nil),        // 22: nodekeep.v1.GetHostStatusRequest
+	(*GetHostStatusResponse)(nil),       // 23: nodekeep.v1.GetHostStatusResponse
+	(*SwapDevice)(nil),                  // 24: nodekeep.v1.SwapDevice
+	(*LoadAverage)(nil),                 // 25: nodekeep.v1.LoadAverage
+	(*MemoryUsage)(nil),                 // 26: nodekeep.v1.MemoryUsage
+	(*FilesystemUsage)(nil),             // 27: nodekeep.v1.FilesystemUsage
+	(*ListAppStatusesRequest)(nil),      // 28: nodekeep.v1.ListAppStatusesRequest
+	(*ListAppStatusesResponse)(nil),     // 29: nodekeep.v1.ListAppStatusesResponse
+	(*AppStatus)(nil),                   // 30: nodekeep.v1.AppStatus
+	(*ListContainersRequest)(nil),       // 31: nodekeep.v1.ListContainersRequest
+	(*ListContainersResponse)(nil),      // 32: nodekeep.v1.ListContainersResponse
+	(*Container)(nil),                   // 33: nodekeep.v1.Container
+	(*StreamContainerLogsRequest)(nil),  // 34: nodekeep.v1.StreamContainerLogsRequest
+	(*StreamContainerLogsResponse)(nil), // 35: nodekeep.v1.StreamContainerLogsResponse
+	(*ListAuditEventsRequest)(nil),      // 36: nodekeep.v1.ListAuditEventsRequest
+	(*ListAuditEventsResponse)(nil),     // 37: nodekeep.v1.ListAuditEventsResponse
+	(*AuditEvent)(nil),                  // 38: nodekeep.v1.AuditEvent
+	(*PeerCredentials)(nil),             // 39: nodekeep.v1.PeerCredentials
+	(*GitCommit)(nil),                   // 40: nodekeep.v1.GitCommit
+	(*GetGitConfigStatusRequest)(nil),   // 41: nodekeep.v1.GetGitConfigStatusRequest
+	(*GetGitConfigStatusResponse)(nil),  // 42: nodekeep.v1.GetGitConfigStatusResponse
+	(*SyncGitConfigRequest)(nil),        // 43: nodekeep.v1.SyncGitConfigRequest
+	(*SyncGitConfigResponse)(nil),       // 44: nodekeep.v1.SyncGitConfigResponse
+	(*Stack)(nil),                       // 45: nodekeep.v1.Stack
+	(*ListStacksRequest)(nil),           // 46: nodekeep.v1.ListStacksRequest
+	(*ListStacksResponse)(nil),          // 47: nodekeep.v1.ListStacksResponse
+	(*DiffStackRequest)(nil),            // 48: nodekeep.v1.DiffStackRequest
+	(*DiffStackResponse)(nil),           // 49: nodekeep.v1.DiffStackResponse
+	(*ServiceDiff)(nil),                 // 50: nodekeep.v1.ServiceDiff
+	(*FieldDiff)(nil),                   // 51: nodekeep.v1.FieldDiff
+	(*ApplyStackRequest)(nil),           // 52: nodekeep.v1.ApplyStackRequest
+	(*ApplyStackResponse)(nil),          // 53: nodekeep.v1.ApplyStackResponse
+	(*RestartContainerRequest)(nil),     // 54: nodekeep.v1.RestartContainerRequest
+	(*RestartContainerResponse)(nil),    // 55: nodekeep.v1.RestartContainerResponse
+	(*Run)(nil),                         // 56: nodekeep.v1.Run
+	(*ListRunsRequest)(nil),             // 57: nodekeep.v1.ListRunsRequest
+	(*ListRunsResponse)(nil),            // 58: nodekeep.v1.ListRunsResponse
+	(*GetRunRequest)(nil),               // 59: nodekeep.v1.GetRunRequest
+	(*GetRunResponse)(nil),              // 60: nodekeep.v1.GetRunResponse
+	(*GetRunLogsRequest)(nil),           // 61: nodekeep.v1.GetRunLogsRequest
+	(*GetRunLogsResponse)(nil),          // 62: nodekeep.v1.GetRunLogsResponse
+	(*RunLogLine)(nil),                  // 63: nodekeep.v1.RunLogLine
+	(*SecretPath)(nil),                  // 64: nodekeep.v1.SecretPath
+	(*Secret)(nil),                      // 65: nodekeep.v1.Secret
+	(*SecretReferences)(nil),            // 66: nodekeep.v1.SecretReferences
+	(*GetSecretsStatusRequest)(nil),     // 67: nodekeep.v1.GetSecretsStatusRequest
+	(*GetSecretsStatusResponse)(nil),    // 68: nodekeep.v1.GetSecretsStatusResponse
+	(*ListSecretsRequest)(nil),          // 69: nodekeep.v1.ListSecretsRequest
+	(*ListSecretsResponse)(nil),         // 70: nodekeep.v1.ListSecretsResponse
+	(*PutSecretRequest)(nil),            // 71: nodekeep.v1.PutSecretRequest
+	(*PutSecretResponse)(nil),           // 72: nodekeep.v1.PutSecretResponse
+	(*DeleteSecretRequest)(nil),         // 73: nodekeep.v1.DeleteSecretRequest
+	(*DeleteSecretResponse)(nil),        // 74: nodekeep.v1.DeleteSecretResponse
+	(*SeverityCounts)(nil),              // 75: nodekeep.v1.SeverityCounts
+	(*Vulnerability)(nil),               // 76: nodekeep.v1.Vulnerability
+	(*SecurityScan)(nil),                // 77: nodekeep.v1.SecurityScan
+	(*Certificate)(nil),                 // 78: nodekeep.v1.Certificate
+	(*GetSecurityPostureRequest)(nil),   // 79: nodekeep.v1.GetSecurityPostureRequest
+	(*GetSecurityPostureResponse)(nil),  // 80: nodekeep.v1.GetSecurityPostureResponse
+	(*RunSecurityScanRequest)(nil),      // 81: nodekeep.v1.RunSecurityScanRequest
+	(*RunSecurityScanResponse)(nil),     // 82: nodekeep.v1.RunSecurityScanResponse
+	(*BackupSnapshot)(nil),              // 83: nodekeep.v1.BackupSnapshot
+	(*BackupResult)(nil),                // 84: nodekeep.v1.BackupResult
+	(*RestoreTestResult)(nil),           // 85: nodekeep.v1.RestoreTestResult
+	(*GetBackupStatusRequest)(nil),      // 86: nodekeep.v1.GetBackupStatusRequest
+	(*GetBackupStatusResponse)(nil),     // 87: nodekeep.v1.GetBackupStatusResponse
+	(*RunBackupRequest)(nil),            // 88: nodekeep.v1.RunBackupRequest
+	(*RunBackupResponse)(nil),           // 89: nodekeep.v1.RunBackupResponse
+	(*RunRestoreTestRequest)(nil),       // 90: nodekeep.v1.RunRestoreTestRequest
+	(*RunRestoreTestResponse)(nil),      // 91: nodekeep.v1.RunRestoreTestResponse
+	(*PackageUpdate)(nil),               // 92: nodekeep.v1.PackageUpdate
+	(*GetUpdatesStatusRequest)(nil),     // 93: nodekeep.v1.GetUpdatesStatusRequest
+	(*GetUpdatesStatusResponse)(nil),    // 94: nodekeep.v1.GetUpdatesStatusResponse
+	(*ApplyHostUpdatesRequest)(nil),     // 95: nodekeep.v1.ApplyHostUpdatesRequest
+	(*ApplyHostUpdatesResponse)(nil),    // 96: nodekeep.v1.ApplyHostUpdatesResponse
+	(*BaselineControl)(nil),             // 97: nodekeep.v1.BaselineControl
+	(*BaselineResult)(nil),              // 98: nodekeep.v1.BaselineResult
+	(*GetBaselineStatusRequest)(nil),    // 99: nodekeep.v1.GetBaselineStatusRequest
+	(*GetBaselineStatusResponse)(nil),   // 100: nodekeep.v1.GetBaselineStatusResponse
+	(*RunBaselineCheckRequest)(nil),     // 101: nodekeep.v1.RunBaselineCheckRequest
+	(*RunBaselineCheckResponse)(nil),    // 102: nodekeep.v1.RunBaselineCheckResponse
+	(*ApplyBaselineRequest)(nil),        // 103: nodekeep.v1.ApplyBaselineRequest
+	(*ApplyBaselineResponse)(nil),       // 104: nodekeep.v1.ApplyBaselineResponse
+	nil,                                 // 105: nodekeep.v1.PutSecretRequest.ValuesEntry
+	(*timestamppb.Timestamp)(nil),       // 106: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),         // 107: google.protobuf.Duration
 }
 var file_nodekeep_v1_agent_proto_depIdxs = []int32{
 	0,   // 0: nodekeep.v1.GetHealthResponse.status:type_name -> nodekeep.v1.HealthStatus
-	97,  // 1: nodekeep.v1.GetHealthResponse.start_time:type_name -> google.protobuf.Timestamp
-	97,  // 2: nodekeep.v1.GetHostStatusResponse.boot_time:type_name -> google.protobuf.Timestamp
-	24,  // 3: nodekeep.v1.GetHostStatusResponse.load_average:type_name -> nodekeep.v1.LoadAverage
-	25,  // 4: nodekeep.v1.GetHostStatusResponse.memory:type_name -> nodekeep.v1.MemoryUsage
-	26,  // 5: nodekeep.v1.GetHostStatusResponse.filesystems:type_name -> nodekeep.v1.FilesystemUsage
-	97,  // 6: nodekeep.v1.GetHostStatusResponse.observe_time:type_name -> google.protobuf.Timestamp
-	98,  // 7: nodekeep.v1.GetHostStatusResponse.uptime:type_name -> google.protobuf.Duration
-	23,  // 8: nodekeep.v1.GetHostStatusResponse.swap_devices:type_name -> nodekeep.v1.SwapDevice
-	29,  // 9: nodekeep.v1.ListAppStatusesResponse.app_statuses:type_name -> nodekeep.v1.AppStatus
+	106, // 1: nodekeep.v1.GetHealthResponse.start_time:type_name -> google.protobuf.Timestamp
+	106, // 2: nodekeep.v1.GetHostStatusResponse.boot_time:type_name -> google.protobuf.Timestamp
+	25,  // 3: nodekeep.v1.GetHostStatusResponse.load_average:type_name -> nodekeep.v1.LoadAverage
+	26,  // 4: nodekeep.v1.GetHostStatusResponse.memory:type_name -> nodekeep.v1.MemoryUsage
+	27,  // 5: nodekeep.v1.GetHostStatusResponse.filesystems:type_name -> nodekeep.v1.FilesystemUsage
+	106, // 6: nodekeep.v1.GetHostStatusResponse.observe_time:type_name -> google.protobuf.Timestamp
+	107, // 7: nodekeep.v1.GetHostStatusResponse.uptime:type_name -> google.protobuf.Duration
+	24,  // 8: nodekeep.v1.GetHostStatusResponse.swap_devices:type_name -> nodekeep.v1.SwapDevice
+	30,  // 9: nodekeep.v1.ListAppStatusesResponse.app_statuses:type_name -> nodekeep.v1.AppStatus
 	1,   // 10: nodekeep.v1.AppStatus.state:type_name -> nodekeep.v1.AppState
-	97,  // 11: nodekeep.v1.AppStatus.observe_time:type_name -> google.protobuf.Timestamp
-	32,  // 12: nodekeep.v1.ListContainersResponse.containers:type_name -> nodekeep.v1.Container
-	97,  // 13: nodekeep.v1.ListContainersResponse.observe_time:type_name -> google.protobuf.Timestamp
+	106, // 11: nodekeep.v1.AppStatus.observe_time:type_name -> google.protobuf.Timestamp
+	33,  // 12: nodekeep.v1.ListContainersResponse.containers:type_name -> nodekeep.v1.Container
+	106, // 13: nodekeep.v1.ListContainersResponse.observe_time:type_name -> google.protobuf.Timestamp
 	2,   // 14: nodekeep.v1.Container.state:type_name -> nodekeep.v1.ContainerState
 	3,   // 15: nodekeep.v1.Container.health:type_name -> nodekeep.v1.ContainerHealth
-	97,  // 16: nodekeep.v1.Container.create_time:type_name -> google.protobuf.Timestamp
-	97,  // 17: nodekeep.v1.StreamContainerLogsResponse.log_time:type_name -> google.protobuf.Timestamp
+	106, // 16: nodekeep.v1.Container.create_time:type_name -> google.protobuf.Timestamp
+	106, // 17: nodekeep.v1.StreamContainerLogsResponse.log_time:type_name -> google.protobuf.Timestamp
 	4,   // 18: nodekeep.v1.StreamContainerLogsResponse.stream:type_name -> nodekeep.v1.LogStream
-	37,  // 19: nodekeep.v1.ListAuditEventsResponse.events:type_name -> nodekeep.v1.AuditEvent
-	97,  // 20: nodekeep.v1.AuditEvent.event_time:type_name -> google.protobuf.Timestamp
-	38,  // 21: nodekeep.v1.AuditEvent.peer:type_name -> nodekeep.v1.PeerCredentials
+	38,  // 19: nodekeep.v1.ListAuditEventsResponse.events:type_name -> nodekeep.v1.AuditEvent
+	106, // 20: nodekeep.v1.AuditEvent.event_time:type_name -> google.protobuf.Timestamp
+	39,  // 21: nodekeep.v1.AuditEvent.peer:type_name -> nodekeep.v1.PeerCredentials
 	5,   // 22: nodekeep.v1.AuditEvent.action_class:type_name -> nodekeep.v1.ActionClass
 	6,   // 23: nodekeep.v1.AuditEvent.decision:type_name -> nodekeep.v1.Decision
-	97,  // 24: nodekeep.v1.GitCommit.commit_time:type_name -> google.protobuf.Timestamp
-	39,  // 25: nodekeep.v1.GetGitConfigStatusResponse.head:type_name -> nodekeep.v1.GitCommit
+	106, // 24: nodekeep.v1.GitCommit.commit_time:type_name -> google.protobuf.Timestamp
+	40,  // 25: nodekeep.v1.GetGitConfigStatusResponse.head:type_name -> nodekeep.v1.GitCommit
 	7,   // 26: nodekeep.v1.GetGitConfigStatusResponse.sync_state:type_name -> nodekeep.v1.GitSyncState
-	97,  // 27: nodekeep.v1.GetGitConfigStatusResponse.sync_time:type_name -> google.protobuf.Timestamp
-	97,  // 28: nodekeep.v1.GetGitConfigStatusResponse.observe_time:type_name -> google.protobuf.Timestamp
-	55,  // 29: nodekeep.v1.SyncGitConfigResponse.run:type_name -> nodekeep.v1.Run
+	106, // 27: nodekeep.v1.GetGitConfigStatusResponse.sync_time:type_name -> google.protobuf.Timestamp
+	106, // 28: nodekeep.v1.GetGitConfigStatusResponse.observe_time:type_name -> google.protobuf.Timestamp
+	56,  // 29: nodekeep.v1.SyncGitConfigResponse.run:type_name -> nodekeep.v1.Run
 	8,   // 30: nodekeep.v1.Stack.drift:type_name -> nodekeep.v1.StackDrift
-	44,  // 31: nodekeep.v1.ListStacksResponse.stacks:type_name -> nodekeep.v1.Stack
-	97,  // 32: nodekeep.v1.ListStacksResponse.observe_time:type_name -> google.protobuf.Timestamp
-	44,  // 33: nodekeep.v1.DiffStackResponse.stack:type_name -> nodekeep.v1.Stack
-	49,  // 34: nodekeep.v1.DiffStackResponse.services:type_name -> nodekeep.v1.ServiceDiff
-	97,  // 35: nodekeep.v1.DiffStackResponse.observe_time:type_name -> google.protobuf.Timestamp
+	45,  // 31: nodekeep.v1.ListStacksResponse.stacks:type_name -> nodekeep.v1.Stack
+	106, // 32: nodekeep.v1.ListStacksResponse.observe_time:type_name -> google.protobuf.Timestamp
+	45,  // 33: nodekeep.v1.DiffStackResponse.stack:type_name -> nodekeep.v1.Stack
+	50,  // 34: nodekeep.v1.DiffStackResponse.services:type_name -> nodekeep.v1.ServiceDiff
+	106, // 35: nodekeep.v1.DiffStackResponse.observe_time:type_name -> google.protobuf.Timestamp
 	9,   // 36: nodekeep.v1.ServiceDiff.state:type_name -> nodekeep.v1.ServiceState
-	50,  // 37: nodekeep.v1.ServiceDiff.fields:type_name -> nodekeep.v1.FieldDiff
+	51,  // 37: nodekeep.v1.ServiceDiff.fields:type_name -> nodekeep.v1.FieldDiff
 	10,  // 38: nodekeep.v1.FieldDiff.field:type_name -> nodekeep.v1.DiffField
-	55,  // 39: nodekeep.v1.ApplyStackResponse.run:type_name -> nodekeep.v1.Run
-	55,  // 40: nodekeep.v1.RestartContainerResponse.run:type_name -> nodekeep.v1.Run
+	56,  // 39: nodekeep.v1.ApplyStackResponse.run:type_name -> nodekeep.v1.Run
+	56,  // 40: nodekeep.v1.RestartContainerResponse.run:type_name -> nodekeep.v1.Run
 	11,  // 41: nodekeep.v1.Run.kind:type_name -> nodekeep.v1.RunKind
 	12,  // 42: nodekeep.v1.Run.status:type_name -> nodekeep.v1.RunStatus
-	97,  // 43: nodekeep.v1.Run.start_time:type_name -> google.protobuf.Timestamp
-	97,  // 44: nodekeep.v1.Run.finish_time:type_name -> google.protobuf.Timestamp
-	55,  // 45: nodekeep.v1.ListRunsResponse.runs:type_name -> nodekeep.v1.Run
-	55,  // 46: nodekeep.v1.GetRunResponse.run:type_name -> nodekeep.v1.Run
-	62,  // 47: nodekeep.v1.GetRunLogsResponse.lines:type_name -> nodekeep.v1.RunLogLine
-	97,  // 48: nodekeep.v1.RunLogLine.log_time:type_name -> google.protobuf.Timestamp
+	106, // 43: nodekeep.v1.Run.start_time:type_name -> google.protobuf.Timestamp
+	106, // 44: nodekeep.v1.Run.finish_time:type_name -> google.protobuf.Timestamp
+	56,  // 45: nodekeep.v1.ListRunsResponse.runs:type_name -> nodekeep.v1.Run
+	56,  // 46: nodekeep.v1.GetRunResponse.run:type_name -> nodekeep.v1.Run
+	63,  // 47: nodekeep.v1.GetRunLogsResponse.lines:type_name -> nodekeep.v1.RunLogLine
+	106, // 48: nodekeep.v1.RunLogLine.log_time:type_name -> google.protobuf.Timestamp
 	13,  // 49: nodekeep.v1.RunLogLine.level:type_name -> nodekeep.v1.RunLogLevel
 	14,  // 50: nodekeep.v1.SecretPath.scope:type_name -> nodekeep.v1.SecretScope
-	63,  // 51: nodekeep.v1.Secret.path:type_name -> nodekeep.v1.SecretPath
-	97,  // 52: nodekeep.v1.Secret.update_time:type_name -> google.protobuf.Timestamp
-	65,  // 53: nodekeep.v1.Secret.references:type_name -> nodekeep.v1.SecretReferences
-	97,  // 54: nodekeep.v1.GetSecretsStatusResponse.observe_time:type_name -> google.protobuf.Timestamp
-	64,  // 55: nodekeep.v1.ListSecretsResponse.secrets:type_name -> nodekeep.v1.Secret
-	97,  // 56: nodekeep.v1.ListSecretsResponse.observe_time:type_name -> google.protobuf.Timestamp
-	63,  // 57: nodekeep.v1.PutSecretRequest.path:type_name -> nodekeep.v1.SecretPath
-	96,  // 58: nodekeep.v1.PutSecretRequest.values:type_name -> nodekeep.v1.PutSecretRequest.ValuesEntry
-	64,  // 59: nodekeep.v1.PutSecretResponse.secret:type_name -> nodekeep.v1.Secret
-	63,  // 60: nodekeep.v1.DeleteSecretRequest.path:type_name -> nodekeep.v1.SecretPath
+	64,  // 51: nodekeep.v1.Secret.path:type_name -> nodekeep.v1.SecretPath
+	106, // 52: nodekeep.v1.Secret.update_time:type_name -> google.protobuf.Timestamp
+	66,  // 53: nodekeep.v1.Secret.references:type_name -> nodekeep.v1.SecretReferences
+	106, // 54: nodekeep.v1.GetSecretsStatusResponse.observe_time:type_name -> google.protobuf.Timestamp
+	65,  // 55: nodekeep.v1.ListSecretsResponse.secrets:type_name -> nodekeep.v1.Secret
+	106, // 56: nodekeep.v1.ListSecretsResponse.observe_time:type_name -> google.protobuf.Timestamp
+	64,  // 57: nodekeep.v1.PutSecretRequest.path:type_name -> nodekeep.v1.SecretPath
+	105, // 58: nodekeep.v1.PutSecretRequest.values:type_name -> nodekeep.v1.PutSecretRequest.ValuesEntry
+	65,  // 59: nodekeep.v1.PutSecretResponse.secret:type_name -> nodekeep.v1.Secret
+	64,  // 60: nodekeep.v1.DeleteSecretRequest.path:type_name -> nodekeep.v1.SecretPath
 	16,  // 61: nodekeep.v1.Vulnerability.severity:type_name -> nodekeep.v1.VulnerabilitySeverity
-	97,  // 62: nodekeep.v1.SecurityScan.finish_time:type_name -> google.protobuf.Timestamp
-	74,  // 63: nodekeep.v1.SecurityScan.counts:type_name -> nodekeep.v1.SeverityCounts
-	75,  // 64: nodekeep.v1.SecurityScan.vulnerabilities:type_name -> nodekeep.v1.Vulnerability
+	106, // 62: nodekeep.v1.SecurityScan.finish_time:type_name -> google.protobuf.Timestamp
+	75,  // 63: nodekeep.v1.SecurityScan.counts:type_name -> nodekeep.v1.SeverityCounts
+	76,  // 64: nodekeep.v1.SecurityScan.vulnerabilities:type_name -> nodekeep.v1.Vulnerability
 	17,  // 65: nodekeep.v1.Certificate.state:type_name -> nodekeep.v1.CertificateState
-	97,  // 66: nodekeep.v1.Certificate.expire_time:type_name -> google.protobuf.Timestamp
+	106, // 66: nodekeep.v1.Certificate.expire_time:type_name -> google.protobuf.Timestamp
 	15,  // 67: nodekeep.v1.GetSecurityPostureResponse.scanner_state:type_name -> nodekeep.v1.ToolState
-	76,  // 68: nodekeep.v1.GetSecurityPostureResponse.last_scan:type_name -> nodekeep.v1.SecurityScan
-	77,  // 69: nodekeep.v1.GetSecurityPostureResponse.certificate:type_name -> nodekeep.v1.Certificate
-	97,  // 70: nodekeep.v1.GetSecurityPostureResponse.observe_time:type_name -> google.protobuf.Timestamp
-	55,  // 71: nodekeep.v1.RunSecurityScanResponse.run:type_name -> nodekeep.v1.Run
-	97,  // 72: nodekeep.v1.BackupSnapshot.create_time:type_name -> google.protobuf.Timestamp
-	97,  // 73: nodekeep.v1.BackupResult.finish_time:type_name -> google.protobuf.Timestamp
-	97,  // 74: nodekeep.v1.RestoreTestResult.finish_time:type_name -> google.protobuf.Timestamp
-	98,  // 75: nodekeep.v1.RestoreTestResult.duration:type_name -> google.protobuf.Duration
+	77,  // 68: nodekeep.v1.GetSecurityPostureResponse.last_scan:type_name -> nodekeep.v1.SecurityScan
+	78,  // 69: nodekeep.v1.GetSecurityPostureResponse.certificate:type_name -> nodekeep.v1.Certificate
+	106, // 70: nodekeep.v1.GetSecurityPostureResponse.observe_time:type_name -> google.protobuf.Timestamp
+	56,  // 71: nodekeep.v1.RunSecurityScanResponse.run:type_name -> nodekeep.v1.Run
+	106, // 72: nodekeep.v1.BackupSnapshot.create_time:type_name -> google.protobuf.Timestamp
+	106, // 73: nodekeep.v1.BackupResult.finish_time:type_name -> google.protobuf.Timestamp
+	106, // 74: nodekeep.v1.RestoreTestResult.finish_time:type_name -> google.protobuf.Timestamp
+	107, // 75: nodekeep.v1.RestoreTestResult.duration:type_name -> google.protobuf.Duration
 	18,  // 76: nodekeep.v1.GetBackupStatusResponse.state:type_name -> nodekeep.v1.BackupState
-	82,  // 77: nodekeep.v1.GetBackupStatusResponse.snapshots:type_name -> nodekeep.v1.BackupSnapshot
-	83,  // 78: nodekeep.v1.GetBackupStatusResponse.last_backup:type_name -> nodekeep.v1.BackupResult
-	84,  // 79: nodekeep.v1.GetBackupStatusResponse.last_restore_test:type_name -> nodekeep.v1.RestoreTestResult
-	97,  // 80: nodekeep.v1.GetBackupStatusResponse.observe_time:type_name -> google.protobuf.Timestamp
-	55,  // 81: nodekeep.v1.RunBackupResponse.run:type_name -> nodekeep.v1.Run
-	55,  // 82: nodekeep.v1.RunRestoreTestResponse.run:type_name -> nodekeep.v1.Run
+	83,  // 77: nodekeep.v1.GetBackupStatusResponse.snapshots:type_name -> nodekeep.v1.BackupSnapshot
+	84,  // 78: nodekeep.v1.GetBackupStatusResponse.last_backup:type_name -> nodekeep.v1.BackupResult
+	85,  // 79: nodekeep.v1.GetBackupStatusResponse.last_restore_test:type_name -> nodekeep.v1.RestoreTestResult
+	106, // 80: nodekeep.v1.GetBackupStatusResponse.observe_time:type_name -> google.protobuf.Timestamp
+	56,  // 81: nodekeep.v1.RunBackupResponse.run:type_name -> nodekeep.v1.Run
+	56,  // 82: nodekeep.v1.RunRestoreTestResponse.run:type_name -> nodekeep.v1.Run
 	15,  // 83: nodekeep.v1.GetUpdatesStatusResponse.state:type_name -> nodekeep.v1.ToolState
-	91,  // 84: nodekeep.v1.GetUpdatesStatusResponse.updates:type_name -> nodekeep.v1.PackageUpdate
-	97,  // 85: nodekeep.v1.GetUpdatesStatusResponse.check_time:type_name -> google.protobuf.Timestamp
-	55,  // 86: nodekeep.v1.ApplyHostUpdatesResponse.run:type_name -> nodekeep.v1.Run
-	19,  // 87: nodekeep.v1.AgentService.GetHealth:input_type -> nodekeep.v1.GetHealthRequest
-	21,  // 88: nodekeep.v1.AgentService.GetHostStatus:input_type -> nodekeep.v1.GetHostStatusRequest
-	27,  // 89: nodekeep.v1.AgentService.ListAppStatuses:input_type -> nodekeep.v1.ListAppStatusesRequest
-	30,  // 90: nodekeep.v1.AgentService.ListContainers:input_type -> nodekeep.v1.ListContainersRequest
-	33,  // 91: nodekeep.v1.AgentService.StreamContainerLogs:input_type -> nodekeep.v1.StreamContainerLogsRequest
-	35,  // 92: nodekeep.v1.AgentService.ListAuditEvents:input_type -> nodekeep.v1.ListAuditEventsRequest
-	40,  // 93: nodekeep.v1.AgentService.GetGitConfigStatus:input_type -> nodekeep.v1.GetGitConfigStatusRequest
-	42,  // 94: nodekeep.v1.AgentService.SyncGitConfig:input_type -> nodekeep.v1.SyncGitConfigRequest
-	45,  // 95: nodekeep.v1.AgentService.ListStacks:input_type -> nodekeep.v1.ListStacksRequest
-	47,  // 96: nodekeep.v1.AgentService.DiffStack:input_type -> nodekeep.v1.DiffStackRequest
-	51,  // 97: nodekeep.v1.AgentService.ApplyStack:input_type -> nodekeep.v1.ApplyStackRequest
-	53,  // 98: nodekeep.v1.AgentService.RestartContainer:input_type -> nodekeep.v1.RestartContainerRequest
-	56,  // 99: nodekeep.v1.AgentService.ListRuns:input_type -> nodekeep.v1.ListRunsRequest
-	58,  // 100: nodekeep.v1.AgentService.GetRun:input_type -> nodekeep.v1.GetRunRequest
-	60,  // 101: nodekeep.v1.AgentService.GetRunLogs:input_type -> nodekeep.v1.GetRunLogsRequest
-	66,  // 102: nodekeep.v1.AgentService.GetSecretsStatus:input_type -> nodekeep.v1.GetSecretsStatusRequest
-	68,  // 103: nodekeep.v1.AgentService.ListSecrets:input_type -> nodekeep.v1.ListSecretsRequest
-	70,  // 104: nodekeep.v1.AgentService.PutSecret:input_type -> nodekeep.v1.PutSecretRequest
-	72,  // 105: nodekeep.v1.AgentService.DeleteSecret:input_type -> nodekeep.v1.DeleteSecretRequest
-	78,  // 106: nodekeep.v1.AgentService.GetSecurityPosture:input_type -> nodekeep.v1.GetSecurityPostureRequest
-	80,  // 107: nodekeep.v1.AgentService.RunSecurityScan:input_type -> nodekeep.v1.RunSecurityScanRequest
-	85,  // 108: nodekeep.v1.AgentService.GetBackupStatus:input_type -> nodekeep.v1.GetBackupStatusRequest
-	87,  // 109: nodekeep.v1.AgentService.RunBackup:input_type -> nodekeep.v1.RunBackupRequest
-	89,  // 110: nodekeep.v1.AgentService.RunRestoreTest:input_type -> nodekeep.v1.RunRestoreTestRequest
-	92,  // 111: nodekeep.v1.AgentService.GetUpdatesStatus:input_type -> nodekeep.v1.GetUpdatesStatusRequest
-	94,  // 112: nodekeep.v1.AgentService.ApplyHostUpdates:input_type -> nodekeep.v1.ApplyHostUpdatesRequest
-	20,  // 113: nodekeep.v1.AgentService.GetHealth:output_type -> nodekeep.v1.GetHealthResponse
-	22,  // 114: nodekeep.v1.AgentService.GetHostStatus:output_type -> nodekeep.v1.GetHostStatusResponse
-	28,  // 115: nodekeep.v1.AgentService.ListAppStatuses:output_type -> nodekeep.v1.ListAppStatusesResponse
-	31,  // 116: nodekeep.v1.AgentService.ListContainers:output_type -> nodekeep.v1.ListContainersResponse
-	34,  // 117: nodekeep.v1.AgentService.StreamContainerLogs:output_type -> nodekeep.v1.StreamContainerLogsResponse
-	36,  // 118: nodekeep.v1.AgentService.ListAuditEvents:output_type -> nodekeep.v1.ListAuditEventsResponse
-	41,  // 119: nodekeep.v1.AgentService.GetGitConfigStatus:output_type -> nodekeep.v1.GetGitConfigStatusResponse
-	43,  // 120: nodekeep.v1.AgentService.SyncGitConfig:output_type -> nodekeep.v1.SyncGitConfigResponse
-	46,  // 121: nodekeep.v1.AgentService.ListStacks:output_type -> nodekeep.v1.ListStacksResponse
-	48,  // 122: nodekeep.v1.AgentService.DiffStack:output_type -> nodekeep.v1.DiffStackResponse
-	52,  // 123: nodekeep.v1.AgentService.ApplyStack:output_type -> nodekeep.v1.ApplyStackResponse
-	54,  // 124: nodekeep.v1.AgentService.RestartContainer:output_type -> nodekeep.v1.RestartContainerResponse
-	57,  // 125: nodekeep.v1.AgentService.ListRuns:output_type -> nodekeep.v1.ListRunsResponse
-	59,  // 126: nodekeep.v1.AgentService.GetRun:output_type -> nodekeep.v1.GetRunResponse
-	61,  // 127: nodekeep.v1.AgentService.GetRunLogs:output_type -> nodekeep.v1.GetRunLogsResponse
-	67,  // 128: nodekeep.v1.AgentService.GetSecretsStatus:output_type -> nodekeep.v1.GetSecretsStatusResponse
-	69,  // 129: nodekeep.v1.AgentService.ListSecrets:output_type -> nodekeep.v1.ListSecretsResponse
-	71,  // 130: nodekeep.v1.AgentService.PutSecret:output_type -> nodekeep.v1.PutSecretResponse
-	73,  // 131: nodekeep.v1.AgentService.DeleteSecret:output_type -> nodekeep.v1.DeleteSecretResponse
-	79,  // 132: nodekeep.v1.AgentService.GetSecurityPosture:output_type -> nodekeep.v1.GetSecurityPostureResponse
-	81,  // 133: nodekeep.v1.AgentService.RunSecurityScan:output_type -> nodekeep.v1.RunSecurityScanResponse
-	86,  // 134: nodekeep.v1.AgentService.GetBackupStatus:output_type -> nodekeep.v1.GetBackupStatusResponse
-	88,  // 135: nodekeep.v1.AgentService.RunBackup:output_type -> nodekeep.v1.RunBackupResponse
-	90,  // 136: nodekeep.v1.AgentService.RunRestoreTest:output_type -> nodekeep.v1.RunRestoreTestResponse
-	93,  // 137: nodekeep.v1.AgentService.GetUpdatesStatus:output_type -> nodekeep.v1.GetUpdatesStatusResponse
-	95,  // 138: nodekeep.v1.AgentService.ApplyHostUpdates:output_type -> nodekeep.v1.ApplyHostUpdatesResponse
-	113, // [113:139] is the sub-list for method output_type
-	87,  // [87:113] is the sub-list for method input_type
-	87,  // [87:87] is the sub-list for extension type_name
-	87,  // [87:87] is the sub-list for extension extendee
-	0,   // [0:87] is the sub-list for field type_name
+	92,  // 84: nodekeep.v1.GetUpdatesStatusResponse.updates:type_name -> nodekeep.v1.PackageUpdate
+	106, // 85: nodekeep.v1.GetUpdatesStatusResponse.check_time:type_name -> google.protobuf.Timestamp
+	56,  // 86: nodekeep.v1.ApplyHostUpdatesResponse.run:type_name -> nodekeep.v1.Run
+	19,  // 87: nodekeep.v1.BaselineControl.state:type_name -> nodekeep.v1.BaselineControlState
+	11,  // 88: nodekeep.v1.BaselineResult.kind:type_name -> nodekeep.v1.RunKind
+	106, // 89: nodekeep.v1.BaselineResult.finish_time:type_name -> google.protobuf.Timestamp
+	15,  // 90: nodekeep.v1.GetBaselineStatusResponse.state:type_name -> nodekeep.v1.ToolState
+	97,  // 91: nodekeep.v1.GetBaselineStatusResponse.controls:type_name -> nodekeep.v1.BaselineControl
+	98,  // 92: nodekeep.v1.GetBaselineStatusResponse.last_result:type_name -> nodekeep.v1.BaselineResult
+	56,  // 93: nodekeep.v1.RunBaselineCheckResponse.run:type_name -> nodekeep.v1.Run
+	56,  // 94: nodekeep.v1.ApplyBaselineResponse.run:type_name -> nodekeep.v1.Run
+	20,  // 95: nodekeep.v1.AgentService.GetHealth:input_type -> nodekeep.v1.GetHealthRequest
+	22,  // 96: nodekeep.v1.AgentService.GetHostStatus:input_type -> nodekeep.v1.GetHostStatusRequest
+	28,  // 97: nodekeep.v1.AgentService.ListAppStatuses:input_type -> nodekeep.v1.ListAppStatusesRequest
+	31,  // 98: nodekeep.v1.AgentService.ListContainers:input_type -> nodekeep.v1.ListContainersRequest
+	34,  // 99: nodekeep.v1.AgentService.StreamContainerLogs:input_type -> nodekeep.v1.StreamContainerLogsRequest
+	36,  // 100: nodekeep.v1.AgentService.ListAuditEvents:input_type -> nodekeep.v1.ListAuditEventsRequest
+	41,  // 101: nodekeep.v1.AgentService.GetGitConfigStatus:input_type -> nodekeep.v1.GetGitConfigStatusRequest
+	43,  // 102: nodekeep.v1.AgentService.SyncGitConfig:input_type -> nodekeep.v1.SyncGitConfigRequest
+	46,  // 103: nodekeep.v1.AgentService.ListStacks:input_type -> nodekeep.v1.ListStacksRequest
+	48,  // 104: nodekeep.v1.AgentService.DiffStack:input_type -> nodekeep.v1.DiffStackRequest
+	52,  // 105: nodekeep.v1.AgentService.ApplyStack:input_type -> nodekeep.v1.ApplyStackRequest
+	54,  // 106: nodekeep.v1.AgentService.RestartContainer:input_type -> nodekeep.v1.RestartContainerRequest
+	57,  // 107: nodekeep.v1.AgentService.ListRuns:input_type -> nodekeep.v1.ListRunsRequest
+	59,  // 108: nodekeep.v1.AgentService.GetRun:input_type -> nodekeep.v1.GetRunRequest
+	61,  // 109: nodekeep.v1.AgentService.GetRunLogs:input_type -> nodekeep.v1.GetRunLogsRequest
+	67,  // 110: nodekeep.v1.AgentService.GetSecretsStatus:input_type -> nodekeep.v1.GetSecretsStatusRequest
+	69,  // 111: nodekeep.v1.AgentService.ListSecrets:input_type -> nodekeep.v1.ListSecretsRequest
+	71,  // 112: nodekeep.v1.AgentService.PutSecret:input_type -> nodekeep.v1.PutSecretRequest
+	73,  // 113: nodekeep.v1.AgentService.DeleteSecret:input_type -> nodekeep.v1.DeleteSecretRequest
+	79,  // 114: nodekeep.v1.AgentService.GetSecurityPosture:input_type -> nodekeep.v1.GetSecurityPostureRequest
+	81,  // 115: nodekeep.v1.AgentService.RunSecurityScan:input_type -> nodekeep.v1.RunSecurityScanRequest
+	86,  // 116: nodekeep.v1.AgentService.GetBackupStatus:input_type -> nodekeep.v1.GetBackupStatusRequest
+	88,  // 117: nodekeep.v1.AgentService.RunBackup:input_type -> nodekeep.v1.RunBackupRequest
+	90,  // 118: nodekeep.v1.AgentService.RunRestoreTest:input_type -> nodekeep.v1.RunRestoreTestRequest
+	93,  // 119: nodekeep.v1.AgentService.GetUpdatesStatus:input_type -> nodekeep.v1.GetUpdatesStatusRequest
+	95,  // 120: nodekeep.v1.AgentService.ApplyHostUpdates:input_type -> nodekeep.v1.ApplyHostUpdatesRequest
+	99,  // 121: nodekeep.v1.AgentService.GetBaselineStatus:input_type -> nodekeep.v1.GetBaselineStatusRequest
+	101, // 122: nodekeep.v1.AgentService.RunBaselineCheck:input_type -> nodekeep.v1.RunBaselineCheckRequest
+	103, // 123: nodekeep.v1.AgentService.ApplyBaseline:input_type -> nodekeep.v1.ApplyBaselineRequest
+	21,  // 124: nodekeep.v1.AgentService.GetHealth:output_type -> nodekeep.v1.GetHealthResponse
+	23,  // 125: nodekeep.v1.AgentService.GetHostStatus:output_type -> nodekeep.v1.GetHostStatusResponse
+	29,  // 126: nodekeep.v1.AgentService.ListAppStatuses:output_type -> nodekeep.v1.ListAppStatusesResponse
+	32,  // 127: nodekeep.v1.AgentService.ListContainers:output_type -> nodekeep.v1.ListContainersResponse
+	35,  // 128: nodekeep.v1.AgentService.StreamContainerLogs:output_type -> nodekeep.v1.StreamContainerLogsResponse
+	37,  // 129: nodekeep.v1.AgentService.ListAuditEvents:output_type -> nodekeep.v1.ListAuditEventsResponse
+	42,  // 130: nodekeep.v1.AgentService.GetGitConfigStatus:output_type -> nodekeep.v1.GetGitConfigStatusResponse
+	44,  // 131: nodekeep.v1.AgentService.SyncGitConfig:output_type -> nodekeep.v1.SyncGitConfigResponse
+	47,  // 132: nodekeep.v1.AgentService.ListStacks:output_type -> nodekeep.v1.ListStacksResponse
+	49,  // 133: nodekeep.v1.AgentService.DiffStack:output_type -> nodekeep.v1.DiffStackResponse
+	53,  // 134: nodekeep.v1.AgentService.ApplyStack:output_type -> nodekeep.v1.ApplyStackResponse
+	55,  // 135: nodekeep.v1.AgentService.RestartContainer:output_type -> nodekeep.v1.RestartContainerResponse
+	58,  // 136: nodekeep.v1.AgentService.ListRuns:output_type -> nodekeep.v1.ListRunsResponse
+	60,  // 137: nodekeep.v1.AgentService.GetRun:output_type -> nodekeep.v1.GetRunResponse
+	62,  // 138: nodekeep.v1.AgentService.GetRunLogs:output_type -> nodekeep.v1.GetRunLogsResponse
+	68,  // 139: nodekeep.v1.AgentService.GetSecretsStatus:output_type -> nodekeep.v1.GetSecretsStatusResponse
+	70,  // 140: nodekeep.v1.AgentService.ListSecrets:output_type -> nodekeep.v1.ListSecretsResponse
+	72,  // 141: nodekeep.v1.AgentService.PutSecret:output_type -> nodekeep.v1.PutSecretResponse
+	74,  // 142: nodekeep.v1.AgentService.DeleteSecret:output_type -> nodekeep.v1.DeleteSecretResponse
+	80,  // 143: nodekeep.v1.AgentService.GetSecurityPosture:output_type -> nodekeep.v1.GetSecurityPostureResponse
+	82,  // 144: nodekeep.v1.AgentService.RunSecurityScan:output_type -> nodekeep.v1.RunSecurityScanResponse
+	87,  // 145: nodekeep.v1.AgentService.GetBackupStatus:output_type -> nodekeep.v1.GetBackupStatusResponse
+	89,  // 146: nodekeep.v1.AgentService.RunBackup:output_type -> nodekeep.v1.RunBackupResponse
+	91,  // 147: nodekeep.v1.AgentService.RunRestoreTest:output_type -> nodekeep.v1.RunRestoreTestResponse
+	94,  // 148: nodekeep.v1.AgentService.GetUpdatesStatus:output_type -> nodekeep.v1.GetUpdatesStatusResponse
+	96,  // 149: nodekeep.v1.AgentService.ApplyHostUpdates:output_type -> nodekeep.v1.ApplyHostUpdatesResponse
+	100, // 150: nodekeep.v1.AgentService.GetBaselineStatus:output_type -> nodekeep.v1.GetBaselineStatusResponse
+	102, // 151: nodekeep.v1.AgentService.RunBaselineCheck:output_type -> nodekeep.v1.RunBaselineCheckResponse
+	104, // 152: nodekeep.v1.AgentService.ApplyBaseline:output_type -> nodekeep.v1.ApplyBaselineResponse
+	124, // [124:153] is the sub-list for method output_type
+	95,  // [95:124] is the sub-list for method input_type
+	95,  // [95:95] is the sub-list for extension type_name
+	95,  // [95:95] is the sub-list for extension extendee
+	0,   // [0:95] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_agent_proto_init() }
@@ -6856,8 +7437,8 @@ func file_nodekeep_v1_agent_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_nodekeep_v1_agent_proto_rawDesc), len(file_nodekeep_v1_agent_proto_rawDesc)),
-			NumEnums:      19,
-			NumMessages:   78,
+			NumEnums:      20,
+			NumMessages:   86,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

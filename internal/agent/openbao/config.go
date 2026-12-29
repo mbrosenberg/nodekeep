@@ -39,7 +39,8 @@ type Config struct {
 	// TokenFile contains a token. It is read for each request, so that another
 	// program can replace the token.
 	TokenFile string
-	// AppRoleFile contains {"role_id": "...", "secret_id": "..."}.
+	// AppRoleFile contains {"role_id": "...", "secret_id": "..."}. It is read for
+	// each login.
 	AppRoleFile string
 }
 
@@ -90,14 +91,15 @@ func New(cfg Config) (*Client, error) {
 	case (cfg.TokenFile == "") == (cfg.AppRoleFile == ""):
 		return nil, errors.New("either a token file or an AppRole file is required")
 	case cfg.TokenFile != "":
-		// The program that writes the file may not have started yet, or may be
-		// waiting until OpenBao is unsealed. The rest of the agent must work anyway.
-		if _, err = readToken(cfg.TokenFile); errors.Is(err, fs.ErrNotExist) {
-			slog.Warn("the OpenBao token file does not exist yet", "path", cfg.TokenFile)
-			err = nil
-		}
+		_, err = readToken(cfg.TokenFile)
 	default:
 		_, err = readAppRole(cfg.AppRoleFile)
+	}
+	// The program that writes the file may not have started yet, or OpenBao may not be
+	// initialized. The rest of the agent must work anyway.
+	if errors.Is(err, fs.ErrNotExist) {
+		slog.Warn("the file with the OpenBao credentials does not exist yet", "path", cfg.TokenFile+cfg.AppRoleFile)
+		err = nil
 	}
 	if err != nil {
 		return nil, err

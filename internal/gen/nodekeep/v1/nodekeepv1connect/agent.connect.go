@@ -104,6 +104,15 @@ const (
 	// AgentServiceApplyHostUpdatesProcedure is the fully-qualified name of the AgentService's
 	// ApplyHostUpdates RPC.
 	AgentServiceApplyHostUpdatesProcedure = "/nodekeep.v1.AgentService/ApplyHostUpdates"
+	// AgentServiceGetBaselineStatusProcedure is the fully-qualified name of the AgentService's
+	// GetBaselineStatus RPC.
+	AgentServiceGetBaselineStatusProcedure = "/nodekeep.v1.AgentService/GetBaselineStatus"
+	// AgentServiceRunBaselineCheckProcedure is the fully-qualified name of the AgentService's
+	// RunBaselineCheck RPC.
+	AgentServiceRunBaselineCheckProcedure = "/nodekeep.v1.AgentService/RunBaselineCheck"
+	// AgentServiceApplyBaselineProcedure is the fully-qualified name of the AgentService's
+	// ApplyBaseline RPC.
+	AgentServiceApplyBaselineProcedure = "/nodekeep.v1.AgentService/ApplyBaseline"
 )
 
 // AgentServiceClient is a client for the nodekeep.v1.AgentService service.
@@ -185,6 +194,16 @@ type AgentServiceClient interface {
 	// and removes no packages, and it does not reboot the host. The caller cannot
 	// choose packages.
 	ApplyHostUpdates(context.Context, *connect.Request[v1.ApplyHostUpdatesRequest]) (*connect.Response[v1.ApplyHostUpdatesResponse], error)
+	// GetBaselineStatus describes how the host compares with its Ansible playbook,
+	// the host baseline. It runs nothing. Problems are part of the response. The
+	// agent forgets the last result when it restarts.
+	GetBaselineStatus(context.Context, *connect.Request[v1.GetBaselineStatusRequest]) (*connect.Response[v1.GetBaselineStatusResponse], error)
+	// RunBaselineCheck starts a run that compares the host with the playbook in
+	// the check mode of Ansible, which changes nothing.
+	RunBaselineCheck(context.Context, *connect.Request[v1.RunBaselineCheckRequest]) (*connect.Response[v1.RunBaselineCheckResponse], error)
+	// ApplyBaseline starts a run that brings the host to the state in the
+	// playbook. The caller can choose neither the playbook nor its variables.
+	ApplyBaseline(context.Context, *connect.Request[v1.ApplyBaselineRequest]) (*connect.Response[v1.ApplyBaselineResponse], error)
 }
 
 // NewAgentServiceClient constructs a client for the nodekeep.v1.AgentService service. By default,
@@ -371,6 +390,25 @@ func NewAgentServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(agentServiceMethods.ByName("ApplyHostUpdates")),
 			connect.WithClientOptions(opts...),
 		),
+		getBaselineStatus: connect.NewClient[v1.GetBaselineStatusRequest, v1.GetBaselineStatusResponse](
+			httpClient,
+			baseURL+AgentServiceGetBaselineStatusProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("GetBaselineStatus")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		runBaselineCheck: connect.NewClient[v1.RunBaselineCheckRequest, v1.RunBaselineCheckResponse](
+			httpClient,
+			baseURL+AgentServiceRunBaselineCheckProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("RunBaselineCheck")),
+			connect.WithClientOptions(opts...),
+		),
+		applyBaseline: connect.NewClient[v1.ApplyBaselineRequest, v1.ApplyBaselineResponse](
+			httpClient,
+			baseURL+AgentServiceApplyBaselineProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("ApplyBaseline")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -402,6 +440,9 @@ type agentServiceClient struct {
 	runRestoreTest      *connect.Client[v1.RunRestoreTestRequest, v1.RunRestoreTestResponse]
 	getUpdatesStatus    *connect.Client[v1.GetUpdatesStatusRequest, v1.GetUpdatesStatusResponse]
 	applyHostUpdates    *connect.Client[v1.ApplyHostUpdatesRequest, v1.ApplyHostUpdatesResponse]
+	getBaselineStatus   *connect.Client[v1.GetBaselineStatusRequest, v1.GetBaselineStatusResponse]
+	runBaselineCheck    *connect.Client[v1.RunBaselineCheckRequest, v1.RunBaselineCheckResponse]
+	applyBaseline       *connect.Client[v1.ApplyBaselineRequest, v1.ApplyBaselineResponse]
 }
 
 // GetHealth calls nodekeep.v1.AgentService.GetHealth.
@@ -534,6 +575,21 @@ func (c *agentServiceClient) ApplyHostUpdates(ctx context.Context, req *connect.
 	return c.applyHostUpdates.CallUnary(ctx, req)
 }
 
+// GetBaselineStatus calls nodekeep.v1.AgentService.GetBaselineStatus.
+func (c *agentServiceClient) GetBaselineStatus(ctx context.Context, req *connect.Request[v1.GetBaselineStatusRequest]) (*connect.Response[v1.GetBaselineStatusResponse], error) {
+	return c.getBaselineStatus.CallUnary(ctx, req)
+}
+
+// RunBaselineCheck calls nodekeep.v1.AgentService.RunBaselineCheck.
+func (c *agentServiceClient) RunBaselineCheck(ctx context.Context, req *connect.Request[v1.RunBaselineCheckRequest]) (*connect.Response[v1.RunBaselineCheckResponse], error) {
+	return c.runBaselineCheck.CallUnary(ctx, req)
+}
+
+// ApplyBaseline calls nodekeep.v1.AgentService.ApplyBaseline.
+func (c *agentServiceClient) ApplyBaseline(ctx context.Context, req *connect.Request[v1.ApplyBaselineRequest]) (*connect.Response[v1.ApplyBaselineResponse], error) {
+	return c.applyBaseline.CallUnary(ctx, req)
+}
+
 // AgentServiceHandler is an implementation of the nodekeep.v1.AgentService service.
 type AgentServiceHandler interface {
 	// GetHealth reports whether the agent is able to serve requests.
@@ -613,6 +669,16 @@ type AgentServiceHandler interface {
 	// and removes no packages, and it does not reboot the host. The caller cannot
 	// choose packages.
 	ApplyHostUpdates(context.Context, *connect.Request[v1.ApplyHostUpdatesRequest]) (*connect.Response[v1.ApplyHostUpdatesResponse], error)
+	// GetBaselineStatus describes how the host compares with its Ansible playbook,
+	// the host baseline. It runs nothing. Problems are part of the response. The
+	// agent forgets the last result when it restarts.
+	GetBaselineStatus(context.Context, *connect.Request[v1.GetBaselineStatusRequest]) (*connect.Response[v1.GetBaselineStatusResponse], error)
+	// RunBaselineCheck starts a run that compares the host with the playbook in
+	// the check mode of Ansible, which changes nothing.
+	RunBaselineCheck(context.Context, *connect.Request[v1.RunBaselineCheckRequest]) (*connect.Response[v1.RunBaselineCheckResponse], error)
+	// ApplyBaseline starts a run that brings the host to the state in the
+	// playbook. The caller can choose neither the playbook nor its variables.
+	ApplyBaseline(context.Context, *connect.Request[v1.ApplyBaselineRequest]) (*connect.Response[v1.ApplyBaselineResponse], error)
 }
 
 // NewAgentServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -795,6 +861,25 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(agentServiceMethods.ByName("ApplyHostUpdates")),
 		connect.WithHandlerOptions(opts...),
 	)
+	agentServiceGetBaselineStatusHandler := connect.NewUnaryHandler(
+		AgentServiceGetBaselineStatusProcedure,
+		svc.GetBaselineStatus,
+		connect.WithSchema(agentServiceMethods.ByName("GetBaselineStatus")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentServiceRunBaselineCheckHandler := connect.NewUnaryHandler(
+		AgentServiceRunBaselineCheckProcedure,
+		svc.RunBaselineCheck,
+		connect.WithSchema(agentServiceMethods.ByName("RunBaselineCheck")),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentServiceApplyBaselineHandler := connect.NewUnaryHandler(
+		AgentServiceApplyBaselineProcedure,
+		svc.ApplyBaseline,
+		connect.WithSchema(agentServiceMethods.ByName("ApplyBaseline")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/nodekeep.v1.AgentService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case AgentServiceGetHealthProcedure:
@@ -849,6 +934,12 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 			agentServiceGetUpdatesStatusHandler.ServeHTTP(w, r)
 		case AgentServiceApplyHostUpdatesProcedure:
 			agentServiceApplyHostUpdatesHandler.ServeHTTP(w, r)
+		case AgentServiceGetBaselineStatusProcedure:
+			agentServiceGetBaselineStatusHandler.ServeHTTP(w, r)
+		case AgentServiceRunBaselineCheckProcedure:
+			agentServiceRunBaselineCheckHandler.ServeHTTP(w, r)
+		case AgentServiceApplyBaselineProcedure:
+			agentServiceApplyBaselineHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -960,4 +1051,16 @@ func (UnimplementedAgentServiceHandler) GetUpdatesStatus(context.Context, *conne
 
 func (UnimplementedAgentServiceHandler) ApplyHostUpdates(context.Context, *connect.Request[v1.ApplyHostUpdatesRequest]) (*connect.Response[v1.ApplyHostUpdatesResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.AgentService.ApplyHostUpdates is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) GetBaselineStatus(context.Context, *connect.Request[v1.GetBaselineStatusRequest]) (*connect.Response[v1.GetBaselineStatusResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.AgentService.GetBaselineStatus is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) RunBaselineCheck(context.Context, *connect.Request[v1.RunBaselineCheckRequest]) (*connect.Response[v1.RunBaselineCheckResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.AgentService.RunBaselineCheck is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) ApplyBaseline(context.Context, *connect.Request[v1.ApplyBaselineRequest]) (*connect.Response[v1.ApplyBaselineResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.AgentService.ApplyBaseline is not implemented"))
 }

@@ -182,6 +182,26 @@ func TestTokenFileAppearsLater(t *testing.T) {
 	}
 }
 
+// A new OpenBao has no AppRole before an administrator has initialized it.
+func TestAppRoleFileAppearsLater(t *testing.T) {
+	server := openbaotest.New(t)
+	path := openbaotest.WriteFile(t, `{"role_id": "`+openbaotest.RoleID+`", "secret_id": "`+openbaotest.SecretID+`"}`)
+	hidden := path + ".hidden"
+	if err := os.Rename(path, hidden); err != nil {
+		t.Fatal(err)
+	}
+	client := newClient(t, Config{Address: server.URL, AppRoleFile: path})
+	if _, err := client.List(t.Context()); !errors.Is(err, ErrCredentials) {
+		t.Errorf("without a file: %v, want ErrCredentials", err)
+	}
+	if err := os.Rename(hidden, path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.List(t.Context()); err != nil {
+		t.Errorf("with the file: %v", err)
+	}
+}
+
 func TestAppRole(t *testing.T) {
 	server := openbaotest.New(t)
 	server.Tokens = nil
@@ -401,7 +421,6 @@ func TestNewRejectsInvalidSettings(t *testing.T) {
 		"relative socket":     {Address: "unix://openbao.sock", TokenFile: token},
 		"no credentials":      {Address: local},
 		"two credentials":     {Address: local, TokenFile: token, AppRoleFile: token},
-		"missing AppRole":     {Address: local, AppRoleFile: token + "x"},
 		"readable token file": {Address: local, TokenFile: readable},
 		"directory":           {Address: local, TokenFile: t.TempDir()},
 		"empty token file":    {Address: local, TokenFile: openbaotest.WriteFile(t, "\n")},
