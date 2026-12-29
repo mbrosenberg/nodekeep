@@ -17,7 +17,7 @@
 </p>
 
 > [!NOTE]
-> Nodekeep is at milestone **M1**. Sign-in, roles, the launcher, and read-only views of containers, logs, and the host work. Nodekeep cannot change anything on the host yet: the features below describe the design and arrive in the milestones listed in the [roadmap](#roadmap).
+> Nodekeep is at milestone **M2**. Sign-in, roles, the launcher, live views of the host, and configuration from Git work: you can review drift, apply stacks, restart containers, and follow each run. Secrets, passkey step-up, security posture, and backups are designed but not built yet; see the [roadmap](#roadmap).
 
 ## Overview
 
@@ -35,11 +35,12 @@ The server faces the network but cannot touch the host. The agent can touch the 
 
 ## Key features
 
-- **Passkey-first sign-in.** OIDC single sign-on, with a fresh passkey check (step-up) before sensitive operations.
-- **Config as Git.** The desired state lives in a Git repository you own. Every change is a commit, and drift from that state is detected and shown.
+- **Passkey-first sign-in.** OIDC single sign-on, with a fresh passkey check (step-up) before sensitive operations (M3).
+- **Config as Git.** The desired state lives in a Git repository you own. Nodekeep shows where the running containers differ from it, and changes them only when you apply a commit you have reviewed.
+- **Complete history.** Every sync, apply, and restart is a run with its log, and an event in a hash-chained audit log.
 - **Least privilege.** The web process has no root access and no container engine access. Privileged work goes through the agent's Unix socket.
 - **Low memory use.** The server and agent share a budget of about 75 MB, sized for 2 GB ARM64 and AMD64 hosts.
-- **Security posture and backups built in.** Vulnerability scans, pending updates, backups, and restore tests in one place.
+- **Security posture and backups built in.** Vulnerability scans, pending updates, backups, and restore tests in one place (M4).
 
 ## Try the demo
 
@@ -50,7 +51,7 @@ make build-all
 ./bin/nodekeep-server --demo
 ```
 
-Open <http://localhost:8080>. The switch in the header changes between the administrator and the member view.
+Open <http://localhost:8080>. The switch in the header changes between the administrator and the member view. The stack Docs has drifted: review and apply it under **Apps**, then look at the run under **Activity**. Nothing on your machine is changed, and restarting the demo resets it.
 
 ## Architecture
 
@@ -98,9 +99,10 @@ The [architecture overview](docs/architecture/overview.md) covers the data model
 │   ├── nodekeep-agent/      Privileged host daemon
 │   └── nodekeepctl/         Break-glass CLI
 ├── internal/
-│   ├── agent/               RPC service, peer check, policy, audit, collectors
+│   ├── agent/               RPC service, peer check, policy, audit, Git and Compose
 │   ├── agentclient/         Client for the agent socket
 │   ├── gen/                 Go code generated from proto/
+│   ├── runs/                Runs, their logs, and their history
 │   ├── server/              HTTP API, OIDC, sessions, roles, store, live events
 │   └── ...                  Shared helpers
 ├── web/                     React 19, Vite, and Tailwind CSS interface
@@ -115,7 +117,7 @@ The [architecture overview](docs/architecture/overview.md) covers the data model
 | --- | --- | --- |
 | **M0** | Architecture, contracts, CI/CD, workspace scaffold | Done |
 | **M1** | OIDC sign-in, roles, launcher, live status, read-only host and container views | Done |
-| **M2** | Config as Git: review, apply, drift detection, run history | Planned |
+| **M2** | Config as Git: review, apply, drift detection, run history | Done |
 | **M3** | Secrets with OpenBao, passkey step-up for sensitive operations | Planned |
 | **M4** | Security posture, backups, restore tests, updates | Planned |
 | **M5** | Host baseline with Ansible, installer, upgrade path, 1.0 hardening | Planned |

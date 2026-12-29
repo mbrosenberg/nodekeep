@@ -15,9 +15,11 @@ import (
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/audit"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
+	"github.com/mbrosenberg/nodekeep/internal/agent/gitops"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1/nodekeepv1connect"
+	"github.com/mbrosenberg/nodekeep/internal/runs"
 )
 
 // Limits of list requests, as documented in the contract.
@@ -26,6 +28,8 @@ const (
 	maxLogLines        = 1000
 	defaultAuditEvents = 50
 	maxAuditEvents     = 500
+	defaultRuns        = 20
+	maxRuns            = 100
 	maxRequestBytes    = 64 << 10
 )
 
@@ -34,9 +38,11 @@ type HostCollector interface {
 	Collect(ctx context.Context) (host.Status, error)
 }
 
-// Engine reads the state of the container engine.
+// Engine reads the state of the container engine and restarts containers.
 type Engine interface {
 	Containers(ctx context.Context) ([]docker.Container, error)
+	List(ctx context.Context) ([]docker.Container, error)
+	Restart(ctx context.Context, id string) error
 	Logs(ctx context.Context, id string, tail int, yield func(docker.LogLine) error) error
 }
 
@@ -47,6 +53,10 @@ type Options struct {
 	Engine    Engine
 	Audit     *audit.Log
 	Allowlist Allowlist
+	// Runs performs operations in the background.
+	Runs *runs.Tracker
+	// GitOps is nil if no configuration repository is set up.
+	GitOps *gitops.Engine
 }
 
 // service implements the AgentService contract. RPCs without a method here

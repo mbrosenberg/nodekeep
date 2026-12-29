@@ -16,13 +16,18 @@ RestartSec=2
 # The journal holds the complete audit trail. By default it drops messages when a
 # service writes many, which a compromised server could cause on purpose.
 LogRateLimitIntervalSec=0
-MemoryMax=96M
-TasksMax=64
+# Includes Git and Docker Compose, which the agent starts when needed.
+MemoryMax=256M
+TasksMax=128
 
 # The agent runs as root, because only root and the docker group can open the
-# Docker socket. It needs none of root's capabilities, no network, and no
-# writable files.
+# Docker socket. It needs none of root's capabilities, no network, and only its
+# own directory for writing. nodekeep-agent-network.conf adds network access for
+# a configuration repository with a remote on another host.
 User=root
+StateDirectory=nodekeep-agent
+StateDirectoryMode=0700
+Environment=HOME=/var/lib/nodekeep-agent
 CapabilityBoundingSet=
 NoNewPrivileges=yes
 ProtectSystem=strict

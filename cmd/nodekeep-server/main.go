@@ -22,6 +22,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/server/launcher"
 	"github.com/mbrosenberg/nodekeep/internal/server/monitor"
 	"github.com/mbrosenberg/nodekeep/internal/server/oidc"
+	"github.com/mbrosenberg/nodekeep/internal/server/operations"
 	"github.com/mbrosenberg/nodekeep/internal/server/rbac"
 	"github.com/mbrosenberg/nodekeep/internal/server/session"
 	"github.com/mbrosenberg/nodekeep/internal/server/sse"
@@ -70,11 +71,12 @@ func run(ctx context.Context, cfg config) error {
 		UI:           webui.Handler(web.Dist()),
 	}
 
+	var target host
 	var err error
 	if cfg.demo {
-		err = setUpDemo(ctx, cfg, &opts)
+		target, err = setUpDemo(ctx, cfg, &opts)
 	} else {
-		err = setUp(ctx, cfg, &opts)
+		target, err = setUp(ctx, cfg, &opts)
 	}
 	if opts.Store != nil {
 		defer opts.Store.Close()
@@ -82,6 +84,14 @@ func run(ctx context.Context, cfg config) error {
 	if err != nil {
 		return err
 	}
+
+	live := monitor.New(opts.Telemetry, opts.Events, opts.Launcher)
+	opts.Operations = operations.NewManager(opts.Store, target.executor, opts.Events, func() {
+		target.invalidate()
+		live.Refresh()
+	})
+	// Deferred last, so it runs before the store is closed.
+	defer opts.Operations.Close()
 
 	handler, err := httpapi.New(opts)
 	if err != nil {
@@ -97,7 +107,10 @@ func run(ctx context.Context, cfg config) error {
 
 	monitorCtx, stopMonitor := context.WithCancel(ctx)
 	defer stopMonitor()
-	go monitor.New(opts.Telemetry, opts.Events, opts.Launcher).Run(monitorCtx)
+	go live.Run(monitorCtx)
+	if err := opts.Operations.Resume(ctx); err != nil {
+		return err
+	}
 
 	slog.Info("nodekeep-server started", "address", listener.Addr().String(), "version", info.Version, "demo", cfg.demo)
 	return lifecycle.Serve(ctx, srv, listener, lifecycle.Options{
@@ -110,25 +123,33 @@ func run(ctx context.Context, cfg config) error {
 	})
 }
 
-func setUpDemo(ctx context.Context, cfg config, opts *httpapi.Options) (err error) {
+// host is what performs the runs of this server.
+type host struct {
+	executor operations.Executor
+	// invalidate drops cached state after a run.
+	invalidate func()
+}
+
+func setUpDemo(ctx context.Context, cfg config, opts *httpapi.Options) (_ host, err error) {
 	slog.Warn("demo mode: all data is synthetic, and every visitor is signed in as an administrator")
 	if opts.Store, err = store.Open(ctx, store.Memory); err != nil {
-		return err
+		return host{}, err
 	}
 	if err := demo.Seed(ctx, opts.Store); err != nil {
-		return fmt.Errorf("create demo data: %w", err)
+		return host{}, fmt.Errorf("create demo data: %w", err)
 	}
 	opts.Sessions = session.NewManager(opts.Store, cfg.sessionLifetime, cfg.insecureCookies)
 	opts.Roles = rbac.Mapper{AdminGroup: rbac.DefaultAdminGroup}
-	opts.Telemetry = demo.NewSource()
 	opts.Launcher = demo.Launcher()
-	return nil
+	source := demo.NewSource()
+	opts.Telemetry = source
+	return host{executor: source, invalidate: func() {}}, nil
 }
 
-func setUp(ctx context.Context, cfg config, opts *httpapi.Options) (err error) {
+func setUp(ctx context.Context, cfg config, opts *httpapi.Options) (_ host, err error) {
 	if cfg.launcherConfig != "" {
 		if opts.Launcher, err = launcher.Load(cfg.launcherConfig); err != nil {
-			return err
+			return host{}, err
 		}
 	} else {
 		slog.Warn("no applications are configured; set --launcher-config to add some")
@@ -139,7 +160,7 @@ func setUp(ctx context.Context, cfg config, opts *httpapi.Options) (err error) {
 		}
 	}
 	if opts.Store, err = store.Open(ctx, cfg.database); err != nil {
-		return err
+		return host{}, err
 	}
 	// Keep running if the chain is broken: administrators need the interface to
 	// investigate, and the evidence stays in place.
@@ -151,7 +172,6 @@ func setUp(ctx context.Context, cfg config, opts *httpapi.Options) (err error) {
 
 	opts.Sessions = session.NewManager(opts.Store, cfg.sessionLifetime, cfg.insecureCookies)
 	opts.Roles = rbac.Mapper{AdminGroup: cfg.adminGroup}
-	opts.Telemetry = telemetry.NewCache(telemetry.NewAgentSource(agentclient.New(cfg.agentSocket), opts.Launcher.GroupOf), cacheAge)
 	login, err := oidc.NewHandler(oidc.Config{
 		Issuer:       cfg.issuer,
 		ClientID:     cfg.clientID,
@@ -161,8 +181,11 @@ func setUp(ctx context.Context, cfg config, opts *httpapi.Options) (err error) {
 		GroupsClaim:  cfg.groupsClaim,
 	}, opts.Sessions, opts.Store)
 	if err != nil {
-		return err
+		return host{}, err
 	}
 	opts.Login, opts.Callback = http.HandlerFunc(login.Login), http.HandlerFunc(login.Callback)
-	return nil
+	source := telemetry.NewAgentSource(agentclient.New(cfg.agentSocket), opts.Launcher.GroupOf)
+	cache := telemetry.NewCache(source, cacheAge)
+	opts.Telemetry = cache
+	return host{executor: source, invalidate: cache.Invalidate}, nil
 }

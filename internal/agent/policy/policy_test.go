@@ -29,8 +29,10 @@ func TestEvaluate(t *testing.T) {
 	}{
 		{"authorized read", Action{"host.status.read", Read}, true, true},
 		{"unauthorized read", Action{"host.status.read", Read}, false, false},
-		{"authorized mutation", Action{"app.apply", Mutate}, true, false},
+		{"authorized mutation", Action{"app.apply", Mutate}, true, true},
+		{"unauthorized mutation", Action{"app.apply", Mutate}, false, false},
 		{"authorized destructive action", Action{"app.remove", Destructive}, true, false},
+		{"unknown class", Action{"app.apply", "other"}, true, false},
 		{"unknown procedure", Lookup("/nodekeep.v1.AgentService/Bogus"), true, false},
 	}
 	for _, tt := range tests {

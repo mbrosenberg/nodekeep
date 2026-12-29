@@ -22,6 +22,14 @@ func TestParseConfig(t *testing.T) {
 		t.Errorf("GIDs = %v, want %v", cfg.allowlist.GIDs, want)
 	}
 
+	if cfg.configRepo != "" || cfg.configBranch != "main" {
+		t.Errorf("configuration repository = %q on branch %q, want none on main", cfg.configRepo, cfg.configBranch)
+	}
+	t.Setenv("NODEKEEP_AGENT_CONFIG_REPO", "/srv/nodekeep-config")
+	if cfg, err = parseConfig([]string{"--config-branch", "production"}); err != nil || cfg.configRepo != "/srv/nodekeep-config" || cfg.configBranch != "production" {
+		t.Errorf("configuration repository = %q on branch %q, %v", cfg.configRepo, cfg.configBranch, err)
+	}
+
 	for _, args := range [][]string{{"--allowed-uid", "root"}, {"--allowed-uid", "-1"}, {"--allowed-uid", ""}, {"extra"}} {
 		if _, err := parseConfig(args); err == nil {
 			t.Errorf("parseConfig(%q) = nil error, want an error", args)
