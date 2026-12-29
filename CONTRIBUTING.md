@@ -53,7 +53,7 @@ go run ./cmd/nodekeepctl audit --socket /tmp/nodekeep-agent.sock
 
 The [deployment reference](deploy/README.md) describes every setting, and how to install the parts by hand.
 
-To test the installer and the whole platform, run `make test-system`. It installs Nodekeep on a new Debian 13 with 2 GB of RAM, restarts it, and checks it again. It needs Docker and about 5 GB of disk space, and leaves nothing behind. With QEMU, KVM, and `cloud-localds`, `make test-system SYSTEM=vm` does the same in a virtual machine with its own kernel.
+To test the installer and the whole platform, run `make test-system`. It installs Nodekeep on a new Debian 13 with 2 GB of RAM, restarts it, and checks it again. It builds a release archive first, so it needs [GoReleaser](https://goreleaser.com/), Docker, and about 5 GB of disk space. With QEMU, KVM, and `cloud-localds`, `make test-system SYSTEM=vm` does the same in a virtual machine with its own kernel.
 
 ## Project layout
 

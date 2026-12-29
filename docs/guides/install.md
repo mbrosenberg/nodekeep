@@ -54,11 +54,10 @@ sudo bash install.sh --domain home.example.dev --acme-email alex@example.com
 
 The script ends with a list of the remaining steps, and with the password for the setup of Pocket ID; see [step 3](#3-openbao-sign-in-and-nodekeep). It is safe to run it again, for example after an error: it never replaces settings, keys, or data. To change a setting later, edit `/srv/nodekeep/platform/platform.env`: the script stops if an option differs from that file.
 
-To install from source instead, build the web interface and the archive, which needs [GoReleaser](https://goreleaser.com/). Then pass `dist/nodekeep_*_linux_*.tar.gz` and `dist/checksums.txt` to `deploy/install.sh`:
+To install from source instead, build the archive, which needs [GoReleaser](https://goreleaser.com/). Then pass `dist/nodekeep_*_linux_*.tar.gz` and `dist/checksums.txt` to `deploy/install.sh`:
 
 ```sh
-make web-build
-goreleaser release --snapshot --clean --skip=sbom
+make snapshot
 ```
 
 ## 2. Name resolution

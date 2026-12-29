@@ -94,7 +94,7 @@ test-ansible: ## Test the roles of the host baseline without changing this host
 # Needs Docker, and for SYSTEM=vm also QEMU and cloud-localds. It is not a part of verify.
 SYSTEM ?= container
 .PHONY: test-system
-test-system: ## Install Nodekeep on a new Debian 13 and test it there
+test-system: snapshot ## Install Nodekeep on a new Debian 13 and test it there
 	bash test/system/run.sh $(SYSTEM)
 
 .PHONY: build
@@ -103,6 +103,11 @@ build: ## Build static binaries into bin/, with the web interface if it was buil
 
 .PHONY: build-all
 build-all: web-build build ## Build the web interface, then binaries that contain it
+
+# Needs GoReleaser.
+.PHONY: snapshot
+snapshot: web-build ## Build release archives into dist/ without publishing them
+	goreleaser release --snapshot --clean --skip=sbom
 
 .PHONY: web-install
 web-install: ## Install web dependencies from the lockfile

@@ -5,7 +5,7 @@ project_name: nodekeep
 # No hooks: GoReleaser runs with a token that can publish releases, and a hook
 # would hand that token to every test and every package of the web build. The
 # release workflow tests the code and builds web/dist in a job without the
-# token. To try a release on your machine, run "make web-build" first.
+# token. To try a release on your machine, run "make snapshot".
 
 builds:
   - &build
