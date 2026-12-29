@@ -1,9 +1,12 @@
 import { useState } from 'react'
-import type { Secret, SecretsStatus } from '../api/client'
+import type { Secret, SecretsStatus, SecurityScan } from '../api/client'
 import { Icon } from '../components/Icon'
-import { Button, Card, Empty, ErrorLine, FilterButtons, Notice, Pill } from '../components/ui'
+import { Tabs } from '../components/Tabs'
+import { Badge, Button, Card, Empty, ErrorLine, FilterButtons, Notice, Pill } from '../components/ui'
 import { matches } from '../lib/filter'
 import { dayAndTime } from '../lib/format'
+import { usePosture } from '../lib/maintenance'
+import { useSearchParam } from '../lib/router'
 import { openbaoState, secretCount, secretsUsable, useSecretsStatus } from '../lib/secrets'
 import { useStepUp, useStepUpFailed } from '../lib/stepUp'
 import { useResource } from '../lib/useResource'
@@ -128,6 +131,18 @@ function SecretsCard({ query, version, onUpdate, onDelete }: { query: string; ve
   )
 }
 
+/** How many findings need attention. */
+function PostureBadge({ scan }: { scan?: SecurityScan | null }) {
+  if (!scan) return null
+  const { critical, high } = scan.counts
+  if (critical + high === 0) return null
+  return (
+    <Badge tone={critical > 0 ? 'fail' : 'warn'} detail="critical or high">
+      {critical + high}
+    </Badge>
+  )
+}
+
 type Open = { kind: 'add' } | { kind: 'update' | 'delete'; secret: Secret }
 
 export function SecurityPage({ query }: { query: string }) {
@@ -135,6 +150,9 @@ export function SecurityPage({ query }: { query: string }) {
   const [version, setVersion] = useState(0)
   const changed = () => setVersion((previous) => previous + 1)
   const { data: status, error } = useSecretsStatus(version)
+  const posture = usePosture()
+  const [requested, setTab] = useSearchParam('tab')
+  const tab = requested === 'secrets' ? requested : 'posture'
   const { data: me } = useResource('/api/v1/me', undefined, version)
   const { request, run } = useStepUp()
   const [open, setOpen] = useState<Open>()
@@ -156,19 +174,33 @@ export function SecurityPage({ query }: { query: string }) {
     <>
       <PageHeader title="Security">Known vulnerabilities, the certificate, and the secrets of this server. Secrets stay in OpenBao: Nodekeep never shows a value.</PageHeader>
       {failed && <Notice tone="fail">Your identity was not confirmed, so secrets cannot be changed yet.</Notice>}
-      <PostureSection query={query} />
-
-      {result && <Notice tone="ok">{result}</Notice>}
-      {error && <Notice tone="fail">{error}</Notice>}
-      {status && <StatusBar status={status} validUntil={me?.step_up_valid_until} usable={usable} onAdd={() => show({ kind: 'add' })} />}
-      {status && !status.configured && (
-        <Notice tone="warn">
-          Nodekeep does not know an OpenBao server. Start nodekeep-agent with <code className="font-mono text-ink">--openbao-addr</code> to manage secrets. The
-          deployment guide explains how.
-        </Notice>
-      )}
-      {status?.message && <Notice tone="warn">{status.message}</Notice>}
-      {usable && <SecretsCard query={query} version={version} onUpdate={(secret) => show({ kind: 'update', secret })} onDelete={(secret) => show({ kind: 'delete', secret })} />}
+      <Tabs
+        label="Parts of Security"
+        tabs={[
+          { value: 'posture', label: 'Posture', badge: <PostureBadge scan={posture.data?.last_scan} /> },
+          { value: 'secrets', label: 'Secrets', badge: usable && <Badge tone="muted">{status.secret_count}</Badge> },
+        ]}
+        value={tab}
+        onChange={(value) => setTab(value === 'secrets' ? value : undefined)}
+      >
+        {tab === 'secrets' ? (
+          <>
+            {result && <Notice tone="ok">{result}</Notice>}
+            {error && <Notice tone="fail">{error}</Notice>}
+            {status && <StatusBar status={status} validUntil={me?.step_up_valid_until} usable={usable} onAdd={() => show({ kind: 'add' })} />}
+            {status && !status.configured && (
+              <Notice tone="warn">
+                Nodekeep does not know an OpenBao server. Start nodekeep-agent with <code className="font-mono text-ink">--openbao-addr</code> to manage secrets.
+                The deployment guide explains how.
+              </Notice>
+            )}
+            {status?.message && <Notice tone="warn">{status.message}</Notice>}
+            {usable && <SecretsCard query={query} version={version} onUpdate={(secret) => show({ kind: 'update', secret })} onDelete={(secret) => show({ kind: 'delete', secret })} />}
+          </>
+        ) : (
+          <PostureSection query={query} posture={posture} />
+        )}
+      </Tabs>
 
       {open && open.kind !== 'delete' && (
         <SecretDrawer

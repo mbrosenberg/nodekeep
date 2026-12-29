@@ -884,6 +884,14 @@ export interface components {
         Launcher: {
             groups: components["schemas"]["LauncherGroup"][];
             instance?: components["schemas"]["InstanceInfo"];
+            /**
+             * @description Addresses of the web interfaces of platform services, by the ID of the
+             *     service, such as `openbao`, `pocket-id`, or `traefik`. Present only for
+             *     administrators, and only if the installation has any.
+             */
+            adminLinks?: {
+                [key: string]: string;
+            };
         };
         /** @description Facts about this installation. Host details are present only for administrators. */
         InstanceInfo: {
@@ -1986,7 +1994,10 @@ export interface operations {
                      *             }
                      *           ]
                      *         }
-                     *       ]
+                     *       ],
+                     *       "adminLinks": {
+                     *         "openbao": "https://openbao.example.home.arpa/"
+                     *       }
                      *     }
                      */
                     "application/json": components["schemas"]["Launcher"];

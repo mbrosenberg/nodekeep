@@ -13,7 +13,7 @@ export interface Area {
 /** Areas in the sidebar and in the bottom navigation. */
 export const areas: Area[] = [
   { path: '/admin/apps', name: 'Apps', icon: 'apps', filter: 'Filter stacks, containers, and images…' },
-  { path: '/admin/host', name: 'Host', icon: 'host', filter: 'Filter runs and audit events…' },
+  { path: '/admin/host', name: 'Host', icon: 'host', filter: 'Filter controls, runs, and audit events…' },
   { path: '/admin/security', name: 'Security', icon: 'security', filter: 'Filter vulnerabilities and secrets…' },
   { path: '/admin/automation', name: 'Automation', icon: 'automation', filter: 'Filter snapshots and updates…' },
   { path: '/admin/platform', name: 'Platform', icon: 'platform' },

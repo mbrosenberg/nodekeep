@@ -25,23 +25,37 @@ export function Table({ label, columns, children }: { label: string; columns: Co
   )
 }
 
+/**
+ * A row. On small screens, its title and status are above a line, and the other
+ * values below it in two columns. The line is what the pseudo-element draws.
+ */
 export function Row({ children }: { children: ReactNode }) {
   return (
-    <tr className="group grid grid-cols-2 gap-x-3.5 gap-y-2.5 rounded-xl border border-line bg-surface-2 p-3.5 lg:table-row lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0 lg:hover:bg-raised/60">
+    <tr className="group flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-line bg-surface-2 px-3.5 py-2.5 after:order-2 after:h-px after:basis-full after:bg-line lg:table-row lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0 lg:after:hidden lg:hover:bg-raised/60">
       {children}
     </tr>
   )
 }
 
-/** A value. The label is for small screens, on which wide values take a line of their own. */
-export function Cell({ label, wide, children }: { label?: string; wide?: boolean; children: ReactNode }) {
+const places = {
+  title: 'order-1 flex-1 basis-0',
+  status: 'order-1 shrink-0',
+  half: 'order-3 basis-[calc(50%-6px)] self-start',
+  wide: 'order-4 basis-full',
+}
+
+/**
+ * A value. Its place and its label are for small screens: the title and the status
+ * share the first line of the card, and wide values take a line of their own at its
+ * end.
+ */
+export function Cell({ label, place = 'half', children }: { label?: string; place?: keyof typeof places; children: ReactNode }) {
+  const heading = place === 'title' || place === 'status'
   return (
     <td
-      className={`min-w-0 lg:table-cell lg:border-b lg:border-line lg:px-3 lg:py-2.5 lg:align-middle lg:group-last:border-b-0 lg:first:pl-4 lg:last:pr-4 ${
-        wide ? 'col-span-2 lg:col-span-1' : ''
-      }`}
+      className={`min-w-0 lg:table-cell lg:border-b lg:border-line lg:px-3 lg:py-2.5 lg:align-middle lg:group-last:border-b-0 lg:first:pl-4 lg:last:pr-4 ${places[place]}`}
     >
-      {label && <span className="mb-1 block text-[10px] font-semibold tracking-[0.08em] text-faint uppercase lg:hidden">{label}</span>}
+      {label && <span className={heading ? 'sr-only lg:hidden' : 'mb-0.5 block text-[10px] font-semibold tracking-[0.08em] text-faint uppercase lg:hidden'}>{label}</span>}
       {children}
     </td>
   )

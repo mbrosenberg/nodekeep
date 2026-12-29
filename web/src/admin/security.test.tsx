@@ -89,7 +89,7 @@ class Server {
         this.steppedUp = true
         return Response.json(this.me())
       case 'POST /api/v1/auth/step-up?return_to=%2Fstep-up':
-      case 'POST /api/v1/auth/step-up?return_to=%2Fadmin%2Fsecurity':
+      case 'POST /api/v1/auth/step-up?return_to=%2Fadmin%2Fsecurity%3Ftab%3Dsecrets':
         if (!this.provider) return Response.json({ title: 'Service Unavailable', status: 503, detail: 'The identity provider cannot be reached.' }, { status: 503 })
         return Response.json({ redirect_url: `${provider}&return_to=${new URLSearchParams(path.split('?')[1]).get('return_to')}` })
       case 'GET /api/v1/auth/step-up':
@@ -136,7 +136,7 @@ let server: Server
 
 beforeEach(() => {
   server = new Server()
-  window.history.replaceState(null, '', '/admin/security')
+  window.history.replaceState(null, '', '/admin/security?tab=secrets')
   vi.stubGlobal(
     'fetch',
     vi.fn((path: string, init?: RequestInit) => {
@@ -170,6 +170,46 @@ async function updateBudget() {
   type(drawer.getByLabelText('Value of DB_PASSWORD'), value)
   return drawer
 }
+
+describe('Parts of Security', () => {
+  const tab = (name: RegExp) => screen.getByRole('tab', { name })
+
+  it('leads to the secrets with one click', async () => {
+    window.history.replaceState(null, '', '/admin/security')
+    open()
+    expect(within(screen.getByRole('tablist', { name: 'Parts of Security' })).getAllByRole('tab')).toHaveLength(2)
+    await waitFor(() => expect(tab(/^Posture/).textContent).toBe('Posture1 critical or high'))
+    await waitFor(() => expect(tab(/^Secrets/).textContent).toBe('Secrets3'))
+    expect(tab(/^Posture/).getAttribute('aria-selected')).toBe('true')
+    expect(await screen.findByRole('region', { name: 'Vulnerabilities' })).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'OpenBao' })).toBeNull()
+
+    fireEvent.click(tab(/^Secrets/))
+    expect(tab(/^Secrets/).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByRole('tabpanel', { name: /^Secrets/ })).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'OpenBao' })).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'Vulnerabilities' })).toBeNull()
+    expect(window.location.search).toBe('?tab=secrets')
+    fireEvent.click(tab(/^Posture/))
+    expect(window.location.search).toBe('')
+  })
+
+  it('moves between them with the arrow keys', () => {
+    open()
+    fireEvent.keyDown(tab(/^Secrets/), { key: 'ArrowRight' })
+    expect(document.activeElement).toBe(tab(/^Posture/))
+    expect(tab(/^Posture/).tabIndex).toBe(0)
+    expect(tab(/^Secrets/).tabIndex).toBe(-1)
+    fireEvent.keyDown(tab(/^Posture/), { key: 'End' })
+    expect(tab(/^Secrets/).getAttribute('aria-selected')).toBe('true')
+  })
+
+  it('shows the posture if the address names no part that exists', () => {
+    window.history.replaceState(null, '', '/admin/security?tab=other')
+    open()
+    expect(tab(/^Posture/).getAttribute('aria-selected')).toBe('true')
+  })
+})
 
 describe('Security', () => {
   it('shows the state of OpenBao and the secrets without values', async () => {
@@ -212,12 +252,13 @@ describe('Security', () => {
 describe('Posture', () => {
   const card = async (name: string) => within(await screen.findByRole('region', { name }))
   const ids = () => screen.queryAllByText(/^CVE-/).map((element) => element.textContent)
+  beforeEach(() => window.history.replaceState(null, '', '/admin/security'))
 
   it('shows the last scan and the certificate', async () => {
     open()
     expect(await screen.findByText('Scanner ready')).toBeTruthy()
-    const counts = (await card('Security posture')).getAllByRole('definition').map((element) => element.textContent)
-    expect(counts).toEqual(['0', '1', '1', '0'])
+    const counts = within(await screen.findByRole('group', { name: 'Findings by severity' })).getAllByRole('button').map((element) => element.textContent)
+    expect(counts).toEqual(['Critical 0', 'High 1', 'Medium 1', 'Low 0'])
     expect(screen.getByText(/^5 images scanned/)).toBeTruthy()
 
     const certificate = await card('TLS certificate')
@@ -229,17 +270,72 @@ describe('Posture', () => {
   it('filters the findings by severity', async () => {
     open()
     const table = await card('Vulnerabilities')
-    expect(ids()).toEqual(['CVE-2099-0001', 'CVE-2099-0002'])
-    expect(table.getByText('no fix yet')).toBeTruthy()
+    // The minor findings are one click away.
+    expect(table.getByRole('button', { name: 'Critical & High 1' }).getAttribute('aria-pressed')).toBe('true')
+    expect(ids()).toEqual(['CVE-2099-0001'])
     click(table, 'Medium 1')
     expect(ids()).toEqual(['CVE-2099-0002'])
+    expect(table.getByText('no fix yet')).toBeTruthy()
     click(table, 'Critical 0')
     expect(table.getByText('Nothing matches the filter.')).toBeTruthy()
     click(table, 'All 2')
     expect(ids()).toHaveLength(2)
   })
 
-  it('searches the findings', async () => {
+  it('shows all findings if none is critical or high', async () => {
+    server.posture = posture([finding(1, 'medium'), finding(2, 'low')])
+    open()
+    const table = await card('Vulnerabilities')
+    expect(ids()).toHaveLength(2)
+    expect(table.getByRole('button', { name: 'All 2' }).getAttribute('aria-pressed')).toBe('true')
+    expect(table.queryByRole('button', { name: /^Critical & High/ })).toBeNull()
+    expect(within(screen.getByRole('tab', { name: 'Posture' })).queryByText(/\d/)).toBeNull()
+  })
+
+  it('filters the findings with the numbers above them', async () => {
+    server.posture = posture([finding(1, 'critical'), finding(2, 'high'), finding(3, 'low')])
+    open()
+    const numbers = within(await screen.findByRole('group', { name: 'Findings by severity' }))
+    const pressed = () => numbers.getAllByRole('button').filter((button) => button.getAttribute('aria-pressed') === 'true').map((button) => button.textContent)
+    expect(pressed()).toEqual([])
+    expect(ids()).toEqual(['CVE-2099-0001', 'CVE-2099-0002'])
+    click(numbers, 'Low 1')
+    expect(pressed()).toEqual(['Low 1'])
+    expect(ids()).toEqual(['CVE-2099-0003'])
+    // The buttons of the table show the same choice.
+    const table = await card('Vulnerabilities')
+    expect(table.getByRole('button', { name: 'Low 1' }).getAttribute('aria-pressed')).toBe('true')
+    click(numbers, 'Critical 1')
+    expect(ids()).toEqual(['CVE-2099-0001'])
+    click(numbers, 'Critical 1')
+    expect(pressed()).toEqual([])
+    expect(ids()).toEqual(['CVE-2099-0001', 'CVE-2099-0002'])
+  })
+
+  it('filters the findings by image', async () => {
+    server.posture = posture([finding(1, 'high'), finding(2, 'low'), finding(3, 'medium', { target: 'demo/recipes:0.9.6' }), finding(4, 'high', { target: 'demo/budget:1.0.0' })])
+    open()
+    const table = await card('Vulnerabilities')
+    const images = table.getByRole<HTMLSelectElement>('combobox', { name: 'Image' })
+    expect([...images.options].map((option) => option.text)).toEqual(['All images', 'demo/budget:1.0.0', 'demo/photos:2.4.1', 'demo/recipes:0.9.6'])
+    type(images, 'demo/photos:2.4.1')
+    expect(ids()).toEqual(['CVE-2099-0001'])
+    click(table, 'All 2')
+    expect(ids()).toEqual(['CVE-2099-0001', 'CVE-2099-0002'])
+    type(images, 'demo/budget:1.0.0')
+    expect(ids()).toEqual(['CVE-2099-0004'])
+    type(images, '')
+    expect(ids()).toHaveLength(4)
+  })
+
+  it('shows the minor findings of an image that has no others', async () => {
+    open()
+    const table = await card('Vulnerabilities')
+    type(table.getByRole('combobox', { name: 'Image' }), 'demo/recipes:0.9.6')
+    expect(ids()).toEqual(['CVE-2099-0002'])
+  })
+
+  it('searches the findings of all severities', async () => {
     open('demo', 'recipes')
     await waitFor(() => expect(ids()).toEqual(['CVE-2099-0002']))
   })
@@ -618,15 +714,15 @@ describe('Step-up with an identity provider', () => {
     // Not a link: following one would be a GET request, which starts nothing.
     expect(modal.queryByRole('link', { name: 'continue in this window' })).toBeNull()
     click(modal, 'continue in this window')
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith(`${provider}&return_to=/admin/security`))
-    expect(server.changes()).toEqual([put, 'POST /api/v1/auth/step-up?return_to=%2Fadmin%2Fsecurity'])
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith(`${provider}&return_to=/admin/security?tab=secrets`))
+    expect(server.changes()).toEqual([put, 'POST /api/v1/auth/step-up?return_to=%2Fadmin%2Fsecurity%3Ftab%3Dsecrets'])
   })
 
   it('reports a step-up that failed in the same window, once', async () => {
-    window.history.replaceState(null, '', '/admin/security?step_up=failed')
+    window.history.replaceState(null, '', '/admin/security?tab=secrets&step_up=failed')
     open('oidc')
     expect(await screen.findByText(/was not confirmed/)).toBeTruthy()
-    expect(window.location.search).toBe('')
+    expect(window.location.search).toBe('?tab=secrets')
     // It is no longer true once the user tries again.
     await updateBudget()
     expect(screen.queryByText(/was not confirmed/)).toBeNull()

@@ -5,6 +5,7 @@ import { useAccount } from '../lib/account'
 import { applicationOf } from '../lib/containers'
 import { matches } from '../lib/filter'
 import { runningContainers, stackStatus } from '../lib/git'
+import { useSearchParam } from '../lib/router'
 import { useStacks } from '../lib/useStacks'
 import { AppIcon } from './AppIcon'
 import { StackDrawer } from './StackDrawer'
@@ -27,16 +28,22 @@ function describe(stack: Stack): string {
   return `${stack.change_count === 1 ? '1 change' : `${stack.change_count} changes`} · ${running}`
 }
 
-/** Stacks in the configuration repository, and how they relate to the host. */
+/**
+ * Stacks in the configuration repository, and how they relate to the host. The
+ * address of the page names the stack whose review is open, so that others can
+ * link to it.
+ */
 export function StacksCard({ query }: { query: string }) {
   const { launcher } = useAccount()
   const { data, error } = useStacks()
   const [filter, setFilter] = useState<Filter>('all')
-  const [selected, setSelected] = useState<string>()
+  const [requested, setSelected] = useSearchParam('stack')
 
   const title = (stack: string) => applicationOf(stack, launcher)?.name ?? stack
   const inFilter = (stack: Stack, value: Filter) => value === 'all' || stack.drift === value
   const stacks = data?.stacks ?? []
+  // Anybody can write a link. Only a name from the repository opens something.
+  const selected = stacks.find((stack) => stack.name === requested)?.name
   const shown = stacks.filter((stack) => inFilter(stack, filter) && matches(query, [stack.name, title(stack.name), ...stack.images]))
   return (
     <Card
@@ -54,6 +61,7 @@ export function StacksCard({ query }: { query: string }) {
     >
       {error && <ErrorLine>{error}</ErrorLine>}
       {!data && !error && <Empty>Comparing stacks…</Empty>}
+      {data && requested !== undefined && selected === undefined && <ErrorLine>The repository contains no stack with the name “{requested}”.</ErrorLine>}
       {data && shown.length === 0 && <Empty>{stacks.length === 0 ? 'The repository contains no stacks.' : 'Nothing matches the filter.'}</Empty>}
       <ul>
         {shown.map((stack) => {

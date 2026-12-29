@@ -44,7 +44,7 @@ export function AccountControls({ compact = false }: { compact?: boolean }) {
               aria-pressed={role === current}
               disabled={busy}
               onClick={() => role !== current && void run(() => switchRole(role))}
-              className={`h-6 rounded-full px-2.5 text-[11.5px] font-semibold ${
+              className={`h-6 touch-target rounded-full px-2.5 text-[11.5px] font-semibold ${
                 role === current ? 'bg-raised text-ink ring-1 ring-line-strong' : 'text-muted hover:text-ink'
               }`}
             >
@@ -65,7 +65,7 @@ export function AccountControls({ compact = false }: { compact?: boolean }) {
         disabled={busy}
         onClick={() => void run(signOut)}
         title="Sign out"
-        className={`inline-flex h-[30px] min-w-[30px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-line text-xs font-medium text-muted hover:text-ink ${compact ? '' : 'lg:px-2.5'}`}
+        className={`inline-flex h-[30px] touch-target min-w-[40px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-line text-xs font-medium text-muted hover:text-ink lg:min-w-[30px] ${compact ? '' : 'lg:px-2.5'}`}
       >
         <Icon name="signOut" className="size-[15px]" />
         <span className={compact ? 'sr-only' : 'sr-only lg:not-sr-only'}>Sign out</span>

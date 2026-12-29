@@ -39,13 +39,13 @@ export function applicationOf(stack: string, launcher: Launcher | undefined): La
   return launcher?.groups.find((group) => group.id === 'applications')?.tiles.find((tile) => tile.id === stack)
 }
 
-/** The services in deploy/platform, by the name of their image or container. */
+/** The services in deploy/platform. The ID is that of their link in the launcher configuration, and the names those that their image or container may have. */
 const platformServices = [
-  { name: 'Traefik', role: 'Reverse proxy and TLS', ids: ['traefik'] },
-  { name: 'CoreDNS', role: 'DNS for the local network', ids: ['coredns'] },
-  { name: 'Pocket ID', role: 'Sign-in with passkeys', ids: ['pocket-id'] },
-  { name: 'OpenBao', role: 'Secret store', ids: ['openbao'] },
-  { name: 'Nodekeep', role: 'Web interface', ids: ['nodekeep-server', 'nodekeep'] },
+  { id: 'traefik', name: 'Traefik', role: 'Reverse proxy and TLS', names: ['traefik'] },
+  { id: 'coredns', name: 'CoreDNS', role: 'DNS for the local network', names: ['coredns'] },
+  { id: 'pocket-id', name: 'Pocket ID', role: 'Sign-in with passkeys', names: ['pocket-id'] },
+  { id: 'openbao', name: 'OpenBao', role: 'Secret store', names: ['openbao'] },
+  { id: 'nodekeep', name: 'Nodekeep', role: 'Web interface', names: ['nodekeep-server', 'nodekeep'] },
 ]
 
 /** The last part of an image reference, without its tag and digest. */
@@ -55,11 +55,12 @@ function imageName(image: string): string {
 
 /** The platform services, each with its container if the host has one. */
 export function platformStack(containers: Container[]) {
-  return platformServices.map(({ name, role, ids }) => ({
+  return platformServices.map(({ id, name, role, names }) => ({
+    id,
     name,
     role,
     // The name of a container says more than its image, of which there may be several.
-    container: containers.find((container) => ids.includes(container.name)) ?? containers.find((container) => ids.includes(imageName(container.image))),
+    container: containers.find((container) => names.includes(container.name)) ?? containers.find((container) => names.includes(imageName(container.image))),
   }))
 }
 

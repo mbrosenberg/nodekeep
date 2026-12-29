@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Icon, type IconName } from '../components/Icon'
 import { Link } from '../components/Link'
-import { Bar, Empty, Notice } from '../components/ui'
+import { Bar, Empty, Notice, textLink } from '../components/ui'
 import { gb, mib, percent, uptime } from '../lib/format'
 import { useLive } from '../lib/live'
 import { useStepUpFailed } from '../lib/stepUp'
@@ -109,7 +109,7 @@ export function HostPage({ query }: { query: string }) {
         <AuditCard limit={6} query={query} />
       </div>
       <p className="mt-4 text-[13px]">
-        <Link href="/admin/activity" className="font-semibold text-mint hover:underline">
+        <Link href="/admin/activity" className={textLink}>
           View all activity
         </Link>
       </p>

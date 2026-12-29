@@ -258,6 +258,25 @@ describe('Launcher', () => {
     expect(screen.getByRole('link', { name: /Budget/ })).toBeTruthy()
   })
 
+  it.each([
+    [1, 'lg:max-w-[312px]', 'lg:grid-cols-1'],
+    [2, 'lg:max-w-[640px]', 'lg:grid-cols-2'],
+    [3, '', 'lg:grid-cols-5'],
+  ])('keeps %i applications together on large screens', (count, width, columns) => {
+    show(user('member'), live, { groups: [{ id: 'applications', title: 'Applications', tiles: applications.slice(0, count) }] })
+    const section = screen.getByRole('region', { name: 'Applications' })
+    expect(section.className).toContain(width)
+    expect(section.lastElementChild?.className).toContain(columns)
+    // A search leaves the tiles where they are.
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'budget' } })
+    expect(section.lastElementChild?.className).toContain(columns)
+  })
+
+  it('shows the key of the search field on large screens only', () => {
+    show(user('member'))
+    expect(screen.getByText('/').className).toMatch(/^hidden .*sm:inline-flex$/)
+  })
+
   it('offers the role switcher in demo mode only', () => {
     show(user('admin'))
     expect(screen.queryByRole('group', { name: 'Demo role' })).toBeNull()

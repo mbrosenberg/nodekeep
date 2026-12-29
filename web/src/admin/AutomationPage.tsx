@@ -108,7 +108,7 @@ const snapshotColumns: Column[] = [
 function SnapshotRow({ snapshot }: { snapshot: BackupSnapshot }) {
   return (
     <Row>
-      <Cell label="Snapshot">
+      <Cell label="Snapshot" place="title">
         <SnapshotID id={snapshot.id} />
       </Cell>
       <Cell label="Created">
@@ -127,7 +127,7 @@ function SnapshotRow({ snapshot }: { snapshot: BackupSnapshot }) {
       <Cell label="Tags">
         <span className="text-[12.5px] text-muted [overflow-wrap:anywhere]">{snapshot.tags.join(', ') || '–'}</span>
       </Cell>
-      <Cell label="Size">
+      <Cell label="Size" place="status">
         <span className="block font-mono text-xs whitespace-nowrap lg:text-right">{snapshot.size_bytes === null ? '–' : size(snapshot.size_bytes)}</span>
       </Cell>
     </Row>
@@ -223,18 +223,18 @@ const updateColumns: Column[] = [
 function UpdateRow({ update }: { update: PackageUpdate }) {
   return (
     <Row>
-      <Cell>
+      <Cell label="Package" place="title">
         <b className="font-mono text-[12.5px] font-semibold [overflow-wrap:anywhere]">{update.package}</b>
       </Cell>
-      <Cell label="Installed → available" wide>
+      <Cell label="Installed → available" place="wide">
         <span className="font-mono text-xs [overflow-wrap:anywhere]">
           <span className="text-muted">{update.current_version}</span> → <span className="text-mint">{update.candidate_version}</span>
         </span>
       </Cell>
-      <Cell label="Origin" wide>
+      <Cell label="Origin" place="wide">
         <span className="text-[12.5px] text-muted [overflow-wrap:anywhere]">{update.origin || '–'}</span>
       </Cell>
-      <Cell>
+      <Cell label="Kind" place="status">
         <div className="lg:text-right">
           <Pill tone={update.security ? 'warn' : 'muted'}>{update.security ? 'Security' : 'Regular'}</Pill>
         </div>
