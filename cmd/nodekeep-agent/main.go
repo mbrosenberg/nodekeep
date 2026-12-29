@@ -32,7 +32,8 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/version"
 )
 
-// auditCapacity is the number of audit events kept in memory.
+// auditCapacity is the number of audit events kept in memory, and of changes and
+// denials beyond them.
 const auditCapacity = 1024
 
 type config struct {
@@ -79,7 +80,17 @@ func parseConfig(args []string) (config, error) {
 	flags.StringVar(&cfg.baseline.Playbook, "baseline-playbook", "site.yml", "playbook in the baseline directory")
 	flags.StringVar(&cfg.cacheDir, "cache-dir", "", "directory for the caches of Trivy and restic instead of their own defaults")
 	flags.Func("allowed-uid", "numeric user IDs that may call the agent, separated by commas; the agent's own user is always allowed", idList(&cfg.allowlist.UIDs))
-	flags.Func("allowed-gid", "numeric primary group IDs that may call the agent, separated by commas", idList(&cfg.allowlist.GIDs))
+	flags.Func("allowed-gid", "numeric group IDs whose members may call the agent, separated by commas; the effective group of the caller counts, which every member of a group can choose, so this admits all of them", idList(&cfg.allowlist.GIDs))
+	flags.Func("allowed-peer", "pairs UID:GID that may call the agent, separated by commas; stricter than --allowed-uid, because the caller needs both the user and the effective group", func(value string) error {
+		for field := range strings.SplitSeq(value, ",") {
+			peer, err := agent.ParsePeerID(field)
+			if err != nil {
+				return err
+			}
+			cfg.allowlist.Peers = append(cfg.allowlist.Peers, peer)
+		}
+		return nil
+	})
 	flags.BoolVar(&cfg.showVersion, "version", false, "print version information and exit")
 	if err := envflag.Parse(flags, args, "NODEKEEP_AGENT_", map[string]string{"version": ""}); err != nil {
 		return config{}, err
@@ -107,6 +118,15 @@ func idList(target *[]uint32) func(string) error {
 		}
 		return nil
 	}
+}
+
+// peerList returns peers in the form of the setting.
+func peerList(peers []agent.PeerID) []string {
+	list := make([]string, 0, len(peers))
+	for _, peer := range peers {
+		list = append(list, fmt.Sprintf("%d:%d", peer.UID, peer.GID))
+	}
+	return list
 }
 
 func main() {
@@ -197,12 +217,17 @@ func run(ctx context.Context, cfg config, logger *slog.Logger) error {
 		}
 	}
 
+	trail := audit.NewLog(logger, auditCapacity)
+	// At the end, the trail tells how many reads and denials it has only counted.
+	defer trail.Close()
+	listener = agent.LimitPeers(listener, cfg.allowlist, trail)
+
 	info := version.Get()
 	srv := agent.NewServer(agent.Options{
 		Health:    agent.NewHealthProvider(info, time.Now()),
 		Host:      collector,
 		Engine:    engine,
-		Audit:     audit.NewLog(logger, auditCapacity),
+		Audit:     trail,
 		Allowlist: cfg.allowlist,
 		Runs:      tracker,
 		GitOps:    config,
@@ -216,7 +241,7 @@ func run(ctx context.Context, cfg config, logger *slog.Logger) error {
 	})
 
 	slog.Info("nodekeep-agent started", "socket", listener.Addr().String(), "version", info.Version,
-		"allowed_uids", cfg.allowlist.UIDs, "allowed_gids", cfg.allowlist.GIDs)
+		"allowed_uids", cfg.allowlist.UIDs, "allowed_gids", cfg.allowlist.GIDs, "allowed_peers", peerList(cfg.allowlist.Peers))
 	return lifecycle.Serve(ctx, srv, listener, lifecycle.Options{
 		Timeout:    lifecycle.ShutdownTimeout,
 		OnShutdown: func() { slog.Info("nodekeep-agent shutting down") },

@@ -33,13 +33,33 @@ updates:
         patterns:
           - "*"
 
+  # The images of both Dockerfiles. They are pinned by digest, which Dependabot
+  # updates together with the tag.
   - package-ecosystem: docker
-    directory: /deploy
+    directories:
+      - /deploy
+      - /deploy/platform/nodekeep
     schedule:
       interval: weekly
     commit-message:
       prefix: chore(deps)
     groups:
       docker-dependencies:
+        patterns:
+          - "*"
+
+  # The images of the platform stacks, which the installer copies to the host.
+  - package-ecosystem: docker-compose
+    directories:
+      - /deploy/platform/traefik
+      - /deploy/platform/coredns
+      - /deploy/platform/pocket-id
+      - /deploy/platform/openbao
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      platform-images:
         patterns:
           - "*"

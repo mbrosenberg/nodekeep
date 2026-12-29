@@ -90,6 +90,11 @@ func (c *config) complete() error {
 	if c.insecureCookies && !c.demo && !isLoopback(c.listen) {
 		return errors.New("--insecure-cookies requires a loopback address in --listen, or --demo")
 	}
+	// Without the flag, the session cookie has the Secure attribute and the __Host-
+	// prefix, which a site that browsers reach over HTTPS must not lose.
+	if public, err := url.Parse(c.publicURL); c.insecureCookies && err == nil && strings.EqualFold(public.Scheme, "https") {
+		return errors.New("--insecure-cookies cannot be combined with an https address in --public-url")
+	}
 	if c.demo {
 		if c.issuer != "" || c.clientID != "" {
 			return errors.New("--demo disables authentication and cannot be combined with OIDC settings")

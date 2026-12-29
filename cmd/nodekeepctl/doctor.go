@@ -77,9 +77,10 @@ func doctor(args []string, stdout, stderr io.Writer) error {
 func printDiagnoses(w io.Writer, list []diagnosis) error {
 	var out strings.Builder
 	for _, item := range list {
-		fmt.Fprintf(&out, "%-9s %-17s %s\n", "["+item.Result+"]", item.Name, item.Summary)
+		// A summary can repeat what the agent, or a program that it runs, says.
+		fmt.Fprintf(&out, "%-9s %-17s %s\n", "["+item.Result+"]", item.Name, printable(item.Summary))
 		if item.Hint != "" {
-			fmt.Fprintf(&out, "%-27s → %s\n", "", item.Hint)
+			fmt.Fprintf(&out, "%-27s → %s\n", "", printable(item.Hint))
 		}
 	}
 	_, err := io.WriteString(w, out.String())

@@ -20,6 +20,9 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/audit"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
+	"github.com/mbrosenberg/nodekeep/internal/agentclient"
+	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
+	"github.com/mbrosenberg/nodekeep/internal/runs"
 	"github.com/mbrosenberg/nodekeep/internal/version"
 )
 
@@ -94,6 +97,34 @@ func TestStatus(t *testing.T) {
 	}
 }
 
+// hostileEngine reports a container whose name and image try to rewrite the
+// terminal, and to add a row.
+type hostileEngine struct{ fakeEngine }
+
+func (hostileEngine) Containers(context.Context) ([]docker.Container, error) {
+	return []docker.Container{{Name: "web" + hostile + "vault\tUp 9 days (healthy)", Image: "demo/web:1\u202egnp.1", Status: "Up\x1b[1A", State: "running"}}, nil
+}
+
+func (e hostileEngine) List(ctx context.Context) ([]docker.Container, error) {
+	return e.Containers(ctx)
+}
+
+func TestStatusOfHostileContainers(t *testing.T) {
+	socket := serveAgent(t, hostileEngine{}, uint32(os.Getuid()))
+	var out bytes.Buffer
+	if err := run([]string{"status", "--socket", socket}, &out, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	_, containers, _ := strings.Cut(out.String(), "CONTAINER")
+	lines := strings.Split(strings.TrimSpace(containers), "\n")
+	if len(lines) != 2 || !strings.Contains(lines[1], "web?[2J?]0;title????31m  vault Up 9 days (healthy)") || !strings.Contains(lines[1], "demo/web:1?gnp.1") || !strings.Contains(lines[1], "Up?[1A") {
+		t.Errorf("containers = %q", lines)
+	}
+	for _, line := range strings.Split(out.String(), "\n") {
+		assertPrintable(t, "a line of the status", line)
+	}
+}
+
 func TestStatusJSON(t *testing.T) {
 	socket := serveAgent(t, fakeEngine{err: docker.ErrUnavailable}, uint32(os.Getuid()))
 	var out bytes.Buffer
@@ -126,6 +157,43 @@ func TestAudit(t *testing.T) {
 	}
 	if lines := strings.Count(out.String(), "\n"); lines != 3 || !strings.Contains(out.String(), "containers.list") {
 		t.Errorf("output = %s", out.String())
+	}
+}
+
+// Reads are far more frequent than changes. The changes and denials can be
+// listed by themselves, and are verified although they do not follow each other.
+func TestAuditOfNotableEvents(t *testing.T) {
+	tracker := runs.NewTracker()
+	t.Cleanup(func() { tracker.Close(context.Background()) })
+	socket := serveAgent(t, fakeEngine{}, uint32(os.Getuid()), func(opts *agent.Options) { opts.Runs = tracker })
+	client := agentclient.New(socket)
+	// Whether the engine knows the container does not matter: the request counts.
+	if _, err := client.RestartContainer(t.Context(), connect.NewRequest(&nodekeepv1.RestartContainerRequest{ContainerId: "not a container"})); connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Fatal(err)
+	}
+	for range 40 {
+		if _, err := client.GetHealth(t.Context(), connect.NewRequest(&nodekeepv1.GetHealthRequest{})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := client.RestartContainer(t.Context(), connect.NewRequest(&nodekeepv1.RestartContainerRequest{ContainerId: "not a container"})); connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Fatal(err)
+	}
+
+	var out bytes.Buffer
+	if err := run([]string{"audit", "--socket", socket, "--notable"}, &out, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if lines := strings.Count(out.String(), "\n"); lines != 3 || strings.Count(out.String(), "containers.restart") != 2 || strings.Contains(out.String(), "health.read") {
+		t.Errorf("output = %s, want the two restarts alone", out.String())
+	}
+	// Of the many reads, the list of all events holds a few.
+	out.Reset()
+	if err := run([]string{"audit", "--socket", socket, "--limit", "500"}, &out, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if reads := strings.Count(out.String(), "health.read"); reads == 0 || reads > 12 {
+		t.Errorf("%d reads are listed, want at most 12:\n%s", reads, out.String())
 	}
 }
 

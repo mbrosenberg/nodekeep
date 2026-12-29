@@ -95,16 +95,16 @@ func printHost(w io.Writer, host *nodekeepv1.GetHostStatusResponse) {
 	row := func(name, format string, args ...any) { fmt.Fprintf(table, name+"\t"+format+"\n", args...) }
 
 	load, memory := host.GetLoadAverage(), host.GetMemory()
-	row("Host", "%s", host.GetHostname())
-	row("System", "%s, kernel %s, %s", host.GetOsName(), host.GetKernelVersion(), host.GetArchitecture())
+	row("Host", "%s", printable(host.GetHostname()))
+	row("System", "%s, kernel %s, %s", printable(host.GetOsName()), printable(host.GetKernelVersion()), printable(host.GetArchitecture()))
 	row("Uptime", "%s", days(host.GetUptime().AsDuration()))
 	row("CPU", "%.0f%% of %d CPUs, load %.2f %.2f %.2f", host.GetCpuUsagePercent(), host.GetCpuCount(), load.GetOneMinute(), load.GetFiveMinutes(), load.GetFifteenMinutes())
 	row("Memory", "%s", used(memory.GetTotalBytes()-memory.GetAvailableBytes(), memory.GetTotalBytes()))
 	for _, swap := range host.GetSwapDevices() {
-		row("Swap", "%s on %s", used(swap.GetUsedBytes(), swap.GetTotalBytes()), swap.GetPath())
+		row("Swap", "%s on %s", used(swap.GetUsedBytes(), swap.GetTotalBytes()), printable(swap.GetPath()))
 	}
 	for _, disk := range host.GetFilesystems() {
-		row("Disk", "%s on %s", used(disk.GetTotalBytes()-disk.GetAvailableBytes(), disk.GetTotalBytes()), disk.GetMountPoint())
+		row("Disk", "%s on %s", used(disk.GetTotalBytes()-disk.GetAvailableBytes(), disk.GetTotalBytes()), printable(disk.GetMountPoint()))
 	}
 }
 
@@ -127,13 +127,15 @@ func printContainers(w io.Writer, list *nodekeepv1.ListContainersResponse) {
 				memory += " / " + mebibytes(container.GetMemoryLimitBytes())
 			}
 		}
-		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\n", container.GetName(), container.GetStatus(), cpu, memory, container.GetImage())
+		// Names and images are what the engine reports.
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\n", printable(container.GetName()), printable(container.GetStatus()), cpu, memory, printable(container.GetImage()))
 	}
 }
 
 func auditEvents(args []string, stdout, stderr io.Writer) error {
 	flags := newAgentFlags("audit", 10*time.Second, stderr)
 	limit := flags.Uint("limit", 20, "number of events to show, at most 500")
+	notable := flags.Bool("notable", false, "show changes and denied requests only; the agent keeps them longer than reads, and they do not follow each other without gaps")
 	if err := parse(flags.FlagSet, args); err != nil {
 		return err
 	}
@@ -143,7 +145,7 @@ func auditEvents(args []string, stdout, stderr io.Writer) error {
 	ctx, cancel := context.WithTimeout(context.Background(), *flags.timeout)
 	defer cancel()
 
-	resp, err := agentclient.New(*flags.socket).ListAuditEvents(ctx, connect.NewRequest(&nodekeepv1.ListAuditEventsRequest{Limit: uint32(*limit)}))
+	resp, err := agentclient.New(*flags.socket).ListAuditEvents(ctx, connect.NewRequest(&nodekeepv1.ListAuditEventsRequest{Limit: uint32(*limit), NotableOnly: *notable}))
 	if err != nil {
 		return fmt.Errorf("read audit events: %w", err)
 	}
@@ -157,7 +159,13 @@ func auditEvents(args []string, stdout, stderr io.Writer) error {
 	} else {
 		err = printAudit(stdout, events)
 	}
-	if err := errors.Join(err, audit.Verify(events)); err != nil {
+	// Between changes and denials, the reads are missing. Each event is then
+	// checked by itself.
+	verify := audit.Verify
+	if *notable {
+		verify = audit.VerifyEach
+	}
+	if err := errors.Join(err, verify(events)); err != nil {
 		return fmt.Errorf("audit log: %w", err)
 	}
 	return nil
@@ -171,10 +179,14 @@ func printAudit(w io.Writer, events []audit.Event) error {
 		if event.Peer != nil {
 			peer = fmt.Sprintf("uid=%d gid=%d pid=%d", event.Peer.UID, event.Peer.GID, event.Peer.PID)
 		}
-		if !event.Allowed {
+		switch {
+		case !event.Allowed:
 			decision = "deny: " + event.Reason
+		case event.Reason != "":
+			// An event that stands for many tells how many.
+			decision = "allow: " + event.Reason
 		}
-		fmt.Fprintf(table, "%d\t%s\t%s\t%s\t%s\t%.12s\n", event.Sequence, event.Time.Format(time.RFC3339), peer, event.Action, decision, event.Hash)
+		fmt.Fprintf(table, "%d\t%s\t%s\t%s\t%s\t%.12s\n", event.Sequence, event.Time.Format(time.RFC3339), peer, printable(event.Action), printable(decision), printable(event.Hash))
 	}
 	return table.Flush()
 }
