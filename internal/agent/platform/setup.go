@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/owner"
 	"github.com/mbrosenberg/nodekeep/internal/agent/pocketid"
 	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
 )
@@ -52,7 +53,7 @@ func (p *Platform) unsealKey() error {
 	if err := os.WriteFile(temporary, randomBytes(32), 0o400); err != nil {
 		return err
 	}
-	return errors.Join(os.Chown(temporary, openbaoUID, openbaoUID), os.Rename(temporary, path))
+	return errors.Join(owner.Set(temporary, openbaoUID, openbaoUID), os.Rename(temporary, path))
 }
 
 // SetUpVault starts OpenBao, and prepares it if it is new.

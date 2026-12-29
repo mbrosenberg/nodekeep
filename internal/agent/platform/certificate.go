@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/owner"
 	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
 	"github.com/mbrosenberg/nodekeep/internal/choices"
 )
@@ -70,7 +71,7 @@ func (p *Platform) ownCertificate(ctx context.Context) error {
 	chain := append(encodeCertificate(der), encodeCertificate(authority.Raw)...)
 	err = errors.Join(
 		os.WriteFile(filepath.Join(p.Dir, "authority.crt"), encodeCertificate(authority.Raw), 0o644),
-		os.WriteFile(keyFile, keyPEM, 0o600), os.Chown(keyFile, traefikUID, traefikUID),
+		os.WriteFile(keyFile, keyPEM, 0o600), owner.Set(keyFile, traefikUID, traefikUID),
 		os.WriteFile(certFile, chain, 0o644),
 	)
 	if err != nil {
