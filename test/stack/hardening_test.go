@@ -93,3 +93,26 @@ func TestHardening(t *testing.T) {
 		t.Errorf("run = %v, access = %v", run, there(access))
 	}
 }
+
+// Reading the whole disk again takes too long, and still an undo opens the rule again.
+func TestUndoOfASlowRule(t *testing.T) {
+	s := start(t)
+	b := open(t, s, fake.Alex)
+	b.visit("/auth/login")
+	file := filepath.Join(s.Host.Root, "home/alex/open")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(file, 0o666); err != nil { //nolint:gosec // It has to be wrong.
+		t.Fatal(err)
+	}
+	b.checkHardening()
+	run, _ := b.apply(fixHardening("everyone"))
+	if rule := b.rule("everyone"); rule.GetState() != nodekeepv1.HardeningState_HARDENING_STATE_FULFILLED {
+		t.Fatalf("after the fix: %v", rule)
+	}
+	b.apply(undo(run))
+	if rule := b.rule("everyone"); rule.GetState() != nodekeepv1.HardeningState_HARDENING_STATE_OPEN || !rule.GetCanFix() {
+		t.Errorf("after the undo: %v", rule)
+	}
+}

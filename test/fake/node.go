@@ -22,6 +22,7 @@ var nodeFiles = map[string]string{
 	"etc/login.defs":                 "ENCRYPT_METHOD YESCRYPT\nPASS_MAX_DAYS\t99999\n",
 	"etc/pam.d/su":                   "auth       sufficient pam_rootok.so\n# auth       required   pam_wheel.so\n",
 	"etc/pam.d/common-auth":          "auth\t[success=1 default=ignore]\tpam_unix.so nullok\n",
+	"etc/pam.d/common-password":      "password\t[success=1 default=ignore]\tpam_unix.so yescrypt\n",
 	"etc/sudoers":                    "Defaults\tenv_reset\nDefaults\tuse_pty\n",
 	"etc/docker/daemon.json":         "{\n  \"dns\": [\n    \"192.168.1.1\"\n  ]\n}\n",
 	"home/alex/.ssh/authorized_keys": "ssh-ed25519 AAAAexample alex\n",
@@ -99,6 +100,30 @@ func (h *Host) turn(verb, unit string) {
 	if verb == "mask" {
 		h.off = append(h.off, unit)
 	}
+}
+
+// updatePAM does what pam-auth-update does with the profiles of Nodekeep.
+func (h *Host) updatePAM(args []string) error {
+	var failed error
+	for profile, module := range map[string][2]string{
+		"nodekeep-lock":    {"etc/pam.d/common-auth", "auth\t[default=die]\tpam_faillock.so authfail\n"},
+		"nodekeep-history": {"etc/pam.d/common-password", "password\trequisite\tpam_pwhistory.so\n"},
+	} {
+		if !slices.Contains(args, profile) {
+			continue
+		}
+		name := filepath.Join(h.Root, module[0])
+		content, err := os.ReadFile(name)
+		text := strings.ReplaceAll(string(content), module[1], "")
+		if slices.Contains(args, "--enable") {
+			text += module[1]
+		}
+		if err == nil {
+			err = os.WriteFile(name, []byte(text), 0o600)
+		}
+		failed = errors.Join(failed, err)
+	}
+	return failed
 }
 
 // administer changes the groups or the options of a file system, like the programs of

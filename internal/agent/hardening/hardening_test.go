@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 	"github.com/mbrosenberg/nodekeep/internal/agent/debian"
 	"github.com/mbrosenberg/nodekeep/internal/agent/hardening"
 	"github.com/mbrosenberg/nodekeep/test/fake"
@@ -238,6 +239,8 @@ func TestChecksFollowTheNode(t *testing.T) {
 		"names are chosen already":        {map[string]string{"etc/ssh/sshd_config.d/10-own.conf": "AllowGroups staff\n"}, "ssh-users", true},
 		"sudo keeps a log elsewhere":      {map[string]string{"etc/sudoers.d/own": "Defaults logfile=/var/log/own.log\n"}, "sudo-log", true},
 		"sudo asks nobody":                {map[string]string{"etc/sudoers.d/own": "Defaults !authenticate\n"}, "sudo-password", false},
+		"sudo asks for no password":       {map[string]string{"etc/sudoers.d/own": "alex ALL=(ALL) NOPASSWD: ALL\n"}, "sudo-password", false},
+		"sudo has no terminal":            {map[string]string{"etc/sudoers.d/own": "Defaults !use_pty\n"}, "sudo-terminal", false},
 		"two accounts are root":           {map[string]string{"etc/passwd": "root:x:0:0::/root:/bin/bash\ntoor:x:0:0::/root:/bin/bash\n"}, "accounts", false},
 		"Docker listens":                  {map[string]string{"etc/docker/daemon.json": `{"hosts": ["tcp://0.0.0.0:2375"]}`}, "docker-network", false},
 		"a mail server listens":           {map[string]string{"proc/net/tcp": "  sl  local_address rem_address   st\n   0: 00000000:0019 00000000:0000 0A 0\n"}, "mail", false},
@@ -252,5 +255,158 @@ func TestChecksFollowTheNode(t *testing.T) {
 				t.Errorf("finding = %+v", finding)
 			}
 		})
+	}
+}
+
+// The agent can end at any time, and containers come and go.
+func TestRevertWithoutApply(t *testing.T) {
+	node, host := newNode(t)
+	if err := os.Remove(filepath.Join(host.Root, "etc/docker/daemon.json")); err != nil {
+		t.Fatal(err)
+	}
+	before := files(t, host.Root)
+	var changes []hardening.Change
+	for _, id := range []string{"su", "docker-restart", "send-redirects"} {
+		changes = append(changes, check(t, node, id)[id].Changes...)
+	}
+	if err := node.Revert(t.Context(), changes, func(string) {}); err != nil {
+		t.Errorf("nothing was changed yet: %v", err)
+	}
+	if now := files(t, host.Root); !reflect.DeepEqual(now, before) {
+		t.Errorf("files = %v, want %v", now, before)
+	}
+	if err := node.Apply(t.Context(), changes, func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(host.Root, "proc/sys/net/ipv4/conf/end0")); err != nil {
+		t.Fatal(err)
+	}
+	if err := node.Revert(t.Context(), changes, func(string) {}); err != nil {
+		t.Errorf("an interface is gone: %v", err)
+	}
+}
+
+func TestAnotherFileHasTheLastWord(t *testing.T) {
+	for id, file := range map[string][2]string{
+		"ssh-root":       {"etc/ssh/sshd_config.d/00-a.conf", "PermitRootLogin yes\n"},
+		"sudo-log":       {"etc/sudoers.d/own", "Defaults !logfile\n"},
+		"send-redirects": {"etc/sysctl.d/99-own.conf", "net.ipv4.conf.all.send_redirects = 1\n"},
+	} {
+		t.Run(id, func(t *testing.T) {
+			node, host := newNode(t)
+			put(t, host.Root, file[0], file[1])
+			if err := node.Apply(t.Context(), check(t, node, id)[id].Changes, func(string) {}); err != nil {
+				t.Fatal(err)
+			}
+			if finding := check(t, node, id)[id]; finding.Holds() || len(finding.Details) == 0 {
+				t.Errorf("finding = %+v", finding)
+			}
+		})
+	}
+}
+
+func TestRightsDoNotFollowLinks(t *testing.T) {
+	node, host := newNode(t)
+	file, other := filepath.Join(host.Root, "srv/open"), filepath.Join(host.Root, "srv/other")
+	put(t, host.Root, "srv/open", "")
+	if err := os.Chmod(file, 0o666); err != nil { //nolint:gosec // It has to be wrong.
+		t.Fatal(err)
+	}
+	finding := check(t, node, "everyone")["everyone"]
+	if err := errors.Join(os.Rename(file, other), os.Symlink(other, file)); err != nil {
+		t.Fatal(err)
+	}
+	if err := node.Apply(t.Context(), finding.Changes, func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(other); err != nil || info.Mode().Perm() != 0o666 {
+		t.Errorf("the target of a link was changed: %v, %v", info, err)
+	}
+}
+
+func TestAFixKeepsWhatIsStricter(t *testing.T) {
+	node, host := newNode(t)
+	for name, content := range map[string]string{
+		"etc/ssh/sshd_config.d/10-own.conf": "MaxAuthTries 2\nLogLevel VERBOSE\nMaxSessions 3\nCiphers aes256-gcm@openssh.com\n",
+		"etc/security/faillock.conf":        "deny = 3\nunlock_time = 0\n",
+		"etc/profile":                       "umask 077\n",
+		"etc/sysctl.d/10-own.conf":          "kernel.kptr_restrict = 2\n",
+		"proc/sys/kernel/kptr_restrict":     "2\n",
+		"proc/sys/kernel/dmesg_restrict":    "0\n",
+		"proc/sys/kernel/yama/ptrace_scope": "3\n",
+	} {
+		put(t, host.Root, name, content)
+	}
+	ids := []string{"ssh-attempts", "ssh-log", "ssh-sessions", "ssh-ciphers", "lock", "umask", "kernel-log", "ptrace"}
+	findings := check(t, node, ids...)
+	for _, id := range []string{"ssh-attempts", "ssh-log", "ssh-ciphers"} {
+		if !findings[id].Holds() {
+			t.Errorf("%s = %+v", id, findings[id])
+		}
+	}
+	var changes []hardening.Change
+	for _, id := range ids {
+		changes = append(changes, findings[id].Changes...)
+	}
+	if err := node.Apply(t.Context(), changes, func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+	for id, finding := range check(t, node, ids...) {
+		if !finding.Holds() {
+			t.Errorf("%s is still open: %+v", id, finding)
+		}
+	}
+	now := files(t, host.Root)
+	for name, want := range map[string]string{
+		"/etc/ssh/sshd_config.d/00-nodekeep-ssh-sessions.conf": "MaxSessions 3\nMaxStartups 10:30:60\n",
+		"/etc/security/faillock.conf":                          "deny = 3\nunlock_time = 0\n",
+		"/etc/profile":                                         "umask 077\n",
+		"/etc/profile.d/nodekeep-umask.sh":                     "umask 077\n",
+		"/etc/sysctl.d/99-nodekeep-kernel-log.conf":            "kernel.dmesg_restrict = 1\nkernel.kptr_restrict = 2\n",
+		"/etc/sysctl.d/99-nodekeep-ptrace.conf":                "kernel.yama.ptrace_scope = 3\n",
+		"/proc/sys/kernel/yama/ptrace_scope":                   "3\n",
+	} {
+		if !strings.HasSuffix(now[name], want) {
+			t.Errorf("%s = %q, want %q at the end", name, now[name], want)
+		}
+	}
+}
+
+func TestPAMThatSomebodyHasEdited(t *testing.T) {
+	node, host := newNode(t)
+	if err := node.Apply(t.Context(), check(t, node, "lock")["lock"].Changes, func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+	if finding := check(t, node, "lock")["lock"]; !finding.Holds() {
+		t.Errorf("finding = %+v", finding)
+	}
+	put(t, host.Root, "etc/pam.d/common-auth", "auth required pam_unix.so\n")
+	if finding := check(t, node, "lock")["lock"]; finding.Holds() || len(finding.Details) == 0 {
+		t.Errorf("the lock is not in force: %+v", finding)
+	}
+}
+
+// commands remembers what the node has run.
+type commands struct {
+	*fake.Host
+	log []string
+}
+
+func (c *commands) Output(ctx context.Context, run command.Command) ([]byte, error) {
+	c.log = append(c.log, strings.Join(run.Args, " "))
+	return c.Host.Output(ctx, run)
+}
+
+func TestServiceOfTheUserIsNotLocked(t *testing.T) {
+	node, host := newNode(t)
+	put(t, host.Root, "etc/systemd/system/rpcbind.service", "[Service]\nExecStart=/bin/true\n")
+	changes := check(t, node, "sharing")["sharing"].Changes
+	runner := &commands{Host: host}
+	node.Runner = runner
+	if err := node.Apply(t.Context(), changes, func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(runner.log, "systemctl disable --now rpcbind.service") || slices.Contains(runner.log, "systemctl mask rpcbind.service") {
+		t.Errorf("commands = %q", runner.log)
 	}
 }

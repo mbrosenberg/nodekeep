@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 	"github.com/mbrosenberg/nodekeep/internal/agent/debian"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
@@ -144,7 +146,16 @@ func Save(dir string, changes []Change) error {
 	if err != nil {
 		return err
 	}
-	return errors.Join(os.MkdirAll(dir, 0o700), os.WriteFile(filepath.Join(dir, changesFile), data, 0o600))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	file, err := os.OpenFile(filepath.Join(dir, changesFile), os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = file.Write(data)
+	// The power can fail while the changes are made, and then this has to be on the disk.
+	return errors.Join(err, file.Sync(), file.Close())
 }
 
 // ErrNothingKept means that nobody knows any more how the node was before.
@@ -301,13 +312,11 @@ func (n *Node) apply(c Change, log func(string)) error {
 		log("Change " + c.Path)
 		return n.word(c, false)
 	case kindRights:
-		// Somebody can have removed the file, or changed it, since it was found.
-		if now, exists, err := n.rights(c.Path); err != nil || !exists || now != *c.Rights {
-			return err
-		}
-		log(fmt.Sprintf("Set the rights of %s to %04o", c.Path, c.Wanted.Mode))
-		return n.setRights(c.Path, *c.Wanted)
+		return n.setRights(c, log)
 	case kindValue:
+		if !n.exists("/proc/sys/" + c.Path) { // The interface of a container goes with it.
+			return nil
+		}
 		log(fmt.Sprintf("Set %s to %s", strings.ReplaceAll(c.Path, "/", "."), c.After))
 		return os.WriteFile(n.path("/proc/sys/"+c.Path), []byte(c.After), 0o644) //nolint:gosec // The kernel decides about the rights.
 	case kindUnit:
@@ -316,7 +325,13 @@ func (n *Node) apply(c Change, log func(string)) error {
 			return errors.Join(n.run("systemctl", "unmask", c.Path), n.run("systemctl", "enable", "--now", c.Path))
 		}
 		log("Turn off " + c.Path)
-		return errors.Join(n.run("systemctl", "disable", "--now", c.Path), n.run("systemctl", "mask", c.Path))
+		err := n.run("systemctl", "disable", "--now", c.Path)
+		// A lock is a link in this directory. It cannot take the place of a service that
+		// somebody has written there.
+		if info, statErr := os.Lstat(n.path("/etc/systemd/system/" + c.Path)); statErr == nil && info.Mode().IsRegular() {
+			return err
+		}
+		return errors.Join(err, n.run("systemctl", "mask", c.Path))
 	}
 	return nil
 }
@@ -324,7 +339,7 @@ func (n *Node) apply(c Change, log func(string)) error {
 func (n *Node) revert(c Change, log func(string)) error {
 	switch c.Kind {
 	case kindCommand:
-		if len(c.Undo) == 0 {
+		if len(c.Undo) == 0 || !n.canUndo(c) {
 			return nil
 		}
 		log("Take back: " + c.Path)
@@ -367,7 +382,24 @@ func (n *Node) revert(c Change, log func(string)) error {
 	return nil
 }
 
+// canUndo reports whether a command can be taken back. If the agent has ended early, it may
+// never have run.
+func (n *Node) canUndo(c Change) bool {
+	switch c.Undo[0] {
+	case "groupdel":
+		_, exists := n.group(c.Undo[len(c.Undo)-1])
+		return exists
+	case "rfkill":
+		return n.hasPackage("rfkill")
+	}
+	return true
+}
+
 func (n *Node) restoreUnit(c Change, log func(string)) error {
+	// Its package may never have been installed.
+	if states, err := n.units(c.Path); err != nil || !states[c.Path].exists() {
+		return err
+	}
 	log(c.Path + ": " + c.Before)
 	switch {
 	case c.Before == unitOff && c.After == unitOn:
@@ -409,10 +441,13 @@ func (n *Node) replace(name, content string, mode uint32) error {
 	// A program that reads all files of the directory must not see it.
 	temporary := filepath.Join(filepath.Dir(path), ".nodekeep-"+filepath.Base(path))
 	defer os.Remove(temporary)
-	return errors.Join(
+	if err := errors.Join(
 		os.WriteFile(temporary, []byte(content), 0o600), os.Chmod(temporary, fs.FileMode(want.Mode)),
-		owner.Set(temporary, want.User, want.Group), os.Rename(temporary, path),
-	)
+		owner.Set(temporary, want.User, want.Group),
+	); err != nil { // Half a file, for example on a full disk, must not replace the old one.
+		return err
+	}
+	return os.Rename(temporary, path)
 }
 
 // swap puts one line in the place of another one. Without a line before, it comes at the
@@ -491,7 +526,10 @@ func (n *Node) setDockerKey(key, value string) error {
 		keys[key] = json.RawMessage(value)
 	}
 	if len(keys) == 0 { // Nobody had one before.
-		return os.Remove(n.path(dockerConfig))
+		if err := os.Remove(n.path(dockerConfig)); !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return nil
 	}
 	data, err := json.MarshalIndent(keys, "", "  ")
 	if err != nil {
@@ -525,10 +563,26 @@ func (d *Draft) docker(key string, value any) error {
 	return nil
 }
 
-func (n *Node) setRights(name string, want Rights) error {
-	path := n.path(name)
+// setRights changes the rights of a file, unless somebody has removed or changed it since it
+// was found. Other users can write to some of the directories, so it holds on to the file:
+// a link that takes its place meanwhile must not lead to another one.
+func (n *Node) setRights(c Change, log func(string)) error {
+	fd, err := unix.Open(n.path(c.Path), unix.O_PATH|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	file := os.NewFile(uintptr(fd), c.Path)
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || info.Mode()&fs.ModeSymlink != 0 || rightsOf(info) != *c.Rights {
+		return err
+	}
+	log(fmt.Sprintf("Set the rights of %s to %04o", c.Path, c.Wanted.Mode))
 	// A new owner takes away the special rights, so they come last.
-	return errors.Join(owner.Set(path, want.User, want.Group), os.Chmod(path, modeOf(want.Mode)))
+	return errors.Join(owner.SetOpen(fd, c.Wanted.User, c.Wanted.Group), os.Chmod(fmt.Sprintf("/proc/self/fd/%d", fd), modeOf(c.Wanted.Mode)))
 }
 
 // modeOf turns the bits of chmod into those of Go.
@@ -583,10 +637,11 @@ func (n *Node) takeEffect(changes []Change, log func(string)) error {
 		log("Load the settings of the journal")
 		run("systemctl", "restart", "systemd-journald.service")
 	}
-	if touches("/etc/systemd/timesyncd.conf.d/") {
+	// While a fix is taken back, a package that it needs may not be there.
+	if touches("/etc/systemd/timesyncd.conf.d/") && n.hasPackage("systemd-timesyncd") {
 		run("systemctl", "try-restart", "systemd-timesyncd.service")
 	}
-	if touches("/etc/audit/") {
+	if touches("/etc/audit/") && n.hasPackage("auditd") {
 		log("Load the rules of the audit log")
 		run("augenrules", "--load")
 		run("systemctl", "kill", "--signal", "HUP", "auditd.service")
@@ -598,10 +653,15 @@ func (n *Node) takeEffect(changes []Change, log func(string)) error {
 	if touches(dockerConfig) && (!n.exists(dockerConfig) || run("dockerd", "--validate", "--config-file", dockerConfig)) {
 		// The containers go on during a restart only if Docker knows about it before.
 		keys, err := n.dockerKeys()
-		switch reloaded := run("systemctl", "reload", "docker.service"); {
+		reloaded := n.run("systemctl", "reload", "docker.service") == nil
+		switch {
 		case err != nil:
 			problems = append(problems, err)
-		case reloaded && string(keys["live-restore"]) == "true":
+		case !reloaded: // It has not started with the settings from before.
+			log("Start Docker")
+			run("systemctl", "reset-failed", "docker.service")
+			run("systemctl", "restart", "docker.service")
+		case string(keys["live-restore"]) == "true":
 			log("Restart Docker, while the containers go on")
 			run("systemctl", "restart", "docker.service")
 		default:

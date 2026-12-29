@@ -94,6 +94,15 @@ func (s *Store) Close() error {
 	return s.db.Close()
 }
 
+// Sync brings everything to the disk that was stored so far. By itself, the database may
+// lose the last changes if the power fails.
+func (s *Store) Sync(ctx context.Context) error {
+	if _, err := s.db.ExecContext(ctx, `PRAGMA wal_checkpoint(PASSIVE)`); err != nil {
+		return fmt.Errorf("sync database: %w", err)
+	}
+	return nil
+}
+
 // migrate applies the embedded migrations that the database lacks. A migration
 // file is named after its version, such as 0001_init.sql, and never changes
 // after a release.

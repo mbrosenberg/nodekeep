@@ -94,7 +94,11 @@ func (r *Run) setRecovery(change *nodekeepv1.Change) error {
 		return err
 	}
 	r.update(func(state *store.Run) { state.Recovery = encoded })
-	return nil
+	if change == nil {
+		return nil
+	}
+	// The next step may be what the node does not survive.
+	return r.engine.store.Sync(context.WithoutCancel(r.ctx))
 }
 
 // Question returns the one that waits for the user, or nil.
@@ -123,6 +127,9 @@ func (r *Run) try(step Step) error {
 	case <-r.ctx.Done():
 		return context.Cause(r.ctx)
 	case <-time.After(step.Trial.Lifetime):
+		if !r.expire(question) { // The user has agreed at the last moment.
+			return r.setRecovery(nil)
+		}
 	}
 	if step.Trial.Otherwise == nil {
 		return errNotKept
@@ -135,6 +142,19 @@ func (r *Run) try(step Step) error {
 	}
 	step.Trial.Otherwise(r)
 	return r.setRecovery(nil)
+}
+
+// expire ends a question, so that nobody can agree while the step goes back. It reports
+// false if somebody has agreed already.
+func (r *Run) expire(question *Question) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.question != question {
+		return false
+	}
+	r.question = nil
+	r.notify()
+	return true
 }
 
 func (r *Run) keep() bool {

@@ -134,6 +134,17 @@ func (d *Draft) own(path string, lines ...string) error {
 	return d.write(path, "# Made by Nodekeep: "+d.Rule.Title+".\n"+strings.Join(lines, "\n")+"\n", mode)
 }
 
+// override asks for a file of its own that puts settings in force. If the file is there
+// already, another one has the last word, and only the user can change that.
+func (d *Draft) override(path string, lines ...string) error {
+	before := len(d.Changes)
+	err := d.own(path, lines...)
+	if err == nil && len(d.Changes) == before {
+		d.found("%s has no effect, because another file sets something else. Remove it there: %s", path, strings.Join(lines, ", "))
+	}
+	return err
+}
+
 // write asks for a whole file.
 func (d *Draft) write(path, content string, mode uint32) error {
 	now, exists, err := d.node.read(path)
@@ -283,7 +294,7 @@ func (d *Draft) kernel(settings ...string) error {
 		if len(names) == 0 { // This kernel does not know it.
 			continue
 		}
-		lines = append(lines, name+" = "+want)
+		value := want
 		for _, item := range names {
 			if slices.Contains(seen, item) {
 				continue
@@ -293,20 +304,27 @@ func (d *Draft) kernel(settings ...string) error {
 			if err != nil {
 				return err
 			}
-			if exists && strings.TrimSpace(now) != want {
-				d.add(Change{Kind: kindValue, Path: item, Before: strings.TrimSpace(now), After: want})
+			if now = strings.TrimSpace(now); exists && !kernelFits(name, now, want) {
+				d.add(Change{Kind: kindValue, Path: item, Before: now, After: want})
+			} else if exists {
+				value = now
 			}
 		}
 		after, err := d.node.storedKernelValue(name)
 		if err != nil {
 			return err
 		}
-		stored = stored && after == want
+		if kernelFits(name, after, want) {
+			value = after
+		} else {
+			stored = false
+		}
+		lines = append(lines, name+" = "+value)
 	}
 	if stored || len(lines) == 0 {
 		return nil
 	}
-	return d.own("/etc/sysctl.d/99-nodekeep-"+d.Rule.ID+".conf", lines...)
+	return d.override("/etc/sysctl.d/99-nodekeep-"+d.Rule.ID+".conf", lines...)
 }
 
 // ssh asks for settings of the SSH server.
@@ -320,16 +338,25 @@ func (d *Draft) ssh(settings ...string) error {
 		return err
 	}
 	fits := true
-	for _, setting := range settings {
-		key, want, _ := strings.Cut(strings.ToLower(setting), " ")
+	lines := slices.Clone(settings)
+	for i, setting := range settings {
+		name, want, _ := strings.Cut(setting, " ")
+		key := strings.ToLower(name)
+		switch {
+		case !sshFits(key, now[key], want):
+			fits = false
+			continue
+		case !strings.EqualFold(now[key], want):
+			lines[i] = name + " " + now[key]
+		}
 		// A default can change with the next version, so it has to be written down.
-		fits = fits && strings.ToLower(now[key]) == want && written[key]
+		fits = fits && written[key]
 	}
 	if fits {
 		return nil
 	}
 	// The first value counts, and this file is the first one.
-	return d.own("/etc/ssh/sshd_config.d/00-nodekeep-"+d.Rule.ID+".conf", settings...)
+	return d.override("/etc/ssh/sshd_config.d/00-nodekeep-"+d.Rule.ID+".conf", lines...)
 }
 
 // do asks for a command of Debian, which another one takes back.

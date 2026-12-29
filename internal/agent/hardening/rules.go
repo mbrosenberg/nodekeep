@@ -3,6 +3,7 @@ package hardening
 import (
 	"cmp"
 	"fmt"
+	"math"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -41,8 +42,11 @@ func sudo(key, line string, fits func(value string) bool) func(*Node, *Draft) er
 					continue
 				}
 				for option := range strings.SplitSeq(rest, ",") {
-					if name, value, _ := strings.Cut(strings.TrimSpace(option), "="); strings.TrimSpace(name) == key {
+					switch name, value, _ := strings.Cut(strings.TrimSpace(option), "="); strings.TrimSpace(name) {
+					case key:
 						holds = fits(strings.Trim(strings.TrimSpace(value), `"`))
+					case "!" + key:
+						holds = false
 					}
 				}
 			}
@@ -50,8 +54,27 @@ func sudo(key, line string, fits func(value string) bool) func(*Node, *Draft) er
 		if holds {
 			return nil
 		}
-		return d.own("/etc/sudoers.d/nodekeep-"+d.Rule.ID, line)
+		return d.override("/etc/sudoers.d/nodekeep-"+d.Rule.ID, line)
 	}
+}
+
+// inPAM tells the user if the profiles are there, and a file of PAM still does not have
+// their module. pam-auth-update leaves such a file alone if somebody has edited it.
+func (d *Draft) inPAM(file, module string) error {
+	if slices.ContainsFunc(d.Changes, func(c Change) bool { return strings.HasPrefix(c.Path, pamProfiles) }) {
+		return nil // The fix comes first.
+	}
+	content, _, err := d.node.read(file)
+	if err != nil {
+		return err
+	}
+	for line := range strings.Lines(content) {
+		if !strings.HasPrefix(strings.TrimSpace(line), "#") && slices.Contains(strings.Fields(line), module) {
+			return nil
+		}
+	}
+	d.found("%s does not use %s, because somebody has edited the file. Run \"pam-auth-update --force\" to replace it with that of Debian, and check again.", file, module)
+	return nil
 }
 
 func exactly(want string) func(string) bool { return func(value string) bool { return value == want } }
@@ -132,8 +155,9 @@ var loginRules = []Rule{
 		return cmp.Or(
 			d.write(pamProfiles+"nodekeep-lock", "Name: Nodekeep locks a user after wrong passwords\nDefault: yes\nPriority: 0\nAuth-Type: Primary\nAuth:\n\t[default=die]\tpam_faillock.so authfail\n", 0o644),
 			d.write(pamProfiles+"nodekeep-lock-check", "Name: Nodekeep refuses users that are locked\nDefault: yes\nPriority: 1024\nAuth-Type: Primary\nAuth:\n\trequisite\tpam_faillock.so preauth\nAccount-Type: Primary\nAccount:\n\trequired\tpam_faillock.so\n", 0o644),
-			d.setting("/etc/security/faillock.conf", "deny", " = ", "4"),
-			d.setting("/etc/security/faillock.conf", "unlock_time", " = ", "900"),
+			d.atLeast("/etc/security/faillock.conf", "deny", " = ", "4", between(1, 4)),
+			d.atLeast("/etc/security/faillock.conf", "unlock_time", " = ", "900", func(value string) bool { return value == "0" || value == "never" || between(900, math.MaxInt)(value) }),
+			d.inPAM("/etc/pam.d/common-auth", "pam_faillock.so"),
 		)
 	}},
 	{ID: "password-quality", Group: Logins, Title: "Passwords of 14 characters or more", Why: "Short ones are guessed in minutes", check: func(_ *Node, d *Draft) error {
@@ -143,7 +167,7 @@ var loginRules = []Rule{
 		)
 	}},
 	{ID: "password-history", Group: Logins, Title: "No old password again", Why: "A stolen one stays worthless", SignIn: true, check: func(_ *Node, d *Draft) error {
-		return d.write(pamProfiles+"nodekeep-history", "Name: Nodekeep refuses old passwords\nDefault: yes\nPriority: 1024\nPassword-Type: Primary\nPassword:\n\trequisite\tpam_pwhistory.so remember=24 enforce_for_root try_first_pass use_authtok\nPassword-Initial:\n\trequisite\tpam_pwhistory.so remember=24 enforce_for_root\n", 0o644)
+		return cmp.Or(d.write(pamProfiles+"nodekeep-history", "Name: Nodekeep refuses old passwords\nDefault: yes\nPriority: 1024\nPassword-Type: Primary\nPassword:\n\trequisite\tpam_pwhistory.so remember=24 enforce_for_root try_first_pass use_authtok\nPassword-Initial:\n\trequisite\tpam_pwhistory.so remember=24 enforce_for_root\n", 0o644), d.inPAM("/etc/pam.d/common-password", "pam_pwhistory.so"))
 	}},
 	{ID: "password-hash", Group: Logins, Title: "Passwords are stored with yescrypt", Why: "A stolen list of them is hard to break", check: func(_ *Node, d *Draft) error {
 		content, _, err := d.node.read("/etc/login.defs")
@@ -182,7 +206,7 @@ var loginRules = []Rule{
 		Except:  "Forced changes lead to weaker passwords, and one that has run out can lock you out.",
 		Warning: "Who has an older password has to change it at the next sign-in.", SignIn: true,
 		check: func(n *Node, d *Draft) error {
-			if err := d.setting("/etc/login.defs", "PASS_MAX_DAYS", " ", "365"); err != nil {
+			if err := d.atLeast("/etc/login.defs", "PASS_MAX_DAYS", " ", "365", between(1, 365)); err != nil {
 				return err
 			}
 			accounts, err := n.records("/etc/shadow", 9)
@@ -222,7 +246,7 @@ var loginRules = []Rule{
 				return err
 			}
 			for line := range strings.Lines(content) {
-				if line = strings.TrimSpace(line); !strings.HasPrefix(line, "#") && strings.Contains(line, "!authenticate") {
+				if line = strings.TrimSpace(line); !strings.HasPrefix(line, "#") && (strings.Contains(line, "!authenticate") || strings.Contains(line, "NOPASSWD:")) {
 					d.found("%s turns it off: %s", file, line)
 				}
 			}
@@ -272,11 +296,19 @@ var loginRules = []Rule{
 		return d.own("/etc/profile.d/nodekeep-timeout.sh", `if [ -n "$BASH_VERSION" ]; then`, "typeset -xr TMOUT=900", "fi")
 	}},
 	{ID: "umask", Group: Logins, Title: "New files are private", Why: "Other accounts cannot read them", check: func(_ *Node, d *Draft) error {
+		profile, _, err := d.node.read("/etc/profile")
+		if err != nil {
+			return err
+		}
+		mask := "027" // The file of Nodekeep comes after /etc/profile.
+		if values := valuesOf(profile, "umask"); len(values) > 0 && privateMask(values[len(values)-1]) {
+			mask = values[len(values)-1]
+		}
 		return cmp.Or(
-			d.setting("/etc/login.defs", "UMASK", " ", "027"),
-			d.own("/etc/profile.d/nodekeep-umask.sh", "umask 027"),
-			d.setting("/etc/bash.bashrc", "umask", " ", "027"),
-			d.setting("/etc/profile", "umask", " ", "027"),
+			d.atLeast("/etc/login.defs", "UMASK", " ", "027", privateMask),
+			d.own("/etc/profile.d/nodekeep-umask.sh", "umask "+mask),
+			d.atLeast("/etc/bash.bashrc", "umask", " ", "027", privateMask),
+			d.atLeast("/etc/profile", "umask", " ", "027", privateMask),
 		)
 	}},
 	{ID: "system-accounts", Group: Logins, Title: "Nobody signs in as a service", Why: "A service that was broken into gets no shell", check: func(n *Node, d *Draft) error {

@@ -147,6 +147,22 @@ func (s *service) checkHardening(ctx context.Context, rules []hardening.Rule) (h
 	if err != nil {
 		return hardeningReport{}, err
 	}
+	slow, err := optionalFact[slowFindings](ctx, s.Store, factSlowRules, nodeTarget)
+	if err != nil {
+		return hardeningReport{}, err
+	}
+	if slow == nil {
+		slow = slowFindings{}
+	}
+	// They are stored as they were found. What is left of them can grow again with an undo.
+	for _, finding := range findings {
+		if finding.Rule.Slow {
+			slow[finding.Rule.ID] = finding
+		}
+	}
+	if err := s.Store.SaveFact(ctx, factSlowRules, nodeTarget, slow); err != nil {
+		return hardeningReport{}, err
+	}
 	return s.reportHardening(ctx, findings)
 }
 
@@ -159,24 +175,14 @@ func (s *service) reportHardening(ctx context.Context, findings []hardening.Find
 		report.Rules = map[string]ruleReport{}
 	}
 	report.At = time.Now()
-	slow, err := optionalFact[slowFindings](ctx, s.Store, factSlowRules, nodeTarget)
-	if err != nil {
-		return hardeningReport{}, err
-	}
-	if slow == nil {
-		slow = slowFindings{}
-	}
 	for _, finding := range findings {
 		found := ruleReport{Holds: finding.Holds(), Fixable: finding.Fixable(), Restart: finding.Restart && len(finding.Changes) == 0, Problems: finding.Details}
 		if finding.Blocked != "" {
 			found.Problems = append(found.Problems, finding.Blocked)
 		}
 		report.Rules[finding.Rule.ID] = found
-		if finding.Rule.Slow {
-			slow[finding.Rule.ID] = finding
-		}
 	}
-	return report, errors.Join(s.Store.SaveFact(ctx, factHardening, nodeTarget, report), s.Store.SaveFact(ctx, factSlowRules, nodeTarget, slow))
+	return report, s.Store.SaveFact(ctx, factHardening, nodeTarget, report)
 }
 
 // openRules returns the rules that wait for a fix or a decision.

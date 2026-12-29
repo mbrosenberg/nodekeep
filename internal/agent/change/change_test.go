@@ -417,3 +417,19 @@ func TestRecovery(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestNobodyAgreesAfterTheTrial(t *testing.T) {
+	engine, _ := newEngine(t)
+	var late error
+	handle(engine, func() *Plan {
+		return &Plan{Steps: []Step{{
+			Title: "Try", Do: func(context.Context, *Run) error { return nil },
+			Undo:  func(_ context.Context, run *Run) error { late = engine.Keep(run.ID()); return nil },
+			Trial: &Trial{Question: "Does it work?", Lifetime: time.Millisecond, Otherwise: func(*Run) {}},
+		}}}
+	})
+	wait(t, engine, apply(t, engine, restart("photos")).ID)
+	if !errors.Is(late, ErrNoTrial) {
+		t.Errorf("Keep() while the step goes back = %v", late)
+	}
+}

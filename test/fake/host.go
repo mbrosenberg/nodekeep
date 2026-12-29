@@ -50,6 +50,8 @@ func (h *Host) Output(ctx context.Context, c command.Command) ([]byte, error) {
 		return h.sshSettings()
 	case "gpasswd", "groupadd", "groupdel", "mount":
 		return nil, h.administer(c.Args)
+	case "pam-auth-update":
+		return nil, h.updatePAM(c.Args)
 	case "systemd-detect-virt":
 		return []byte("none\n"), nil
 	case "systemctl":
