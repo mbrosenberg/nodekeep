@@ -129,10 +129,11 @@ func field(name string, desired, live []string) telemetry.FieldDiff {
 
 func limit(c *container) []string { return []string{fmt.Sprintf("%d MiB", c.limit)} }
 
-// start simulates a run. Each step waits for a moment first.
-func (s *Source) start(run runs.Run, simulate func(step func(format string, args ...any)) string) (runs.Run, error) {
+// start simulates a run, whose ID simulate receives. Each step waits for a moment
+// first.
+func (s *Source) start(run runs.Run, simulate func(id string, step func(format string, args ...any)) string) (runs.Run, error) {
 	started, err := s.tracker.Start(run, time.Minute, func(ctx context.Context, log *runs.Log) (runs.Result, error) {
-		summary := simulate(func(format string, args ...any) {
+		summary := simulate(log.Run(), func(format string, args ...any) {
 			select {
 			case <-time.After(s.pause):
 			case <-ctx.Done():
@@ -150,7 +151,7 @@ func (s *Source) start(run runs.Run, simulate func(step func(format string, args
 // StartSync implements operations.Executor.
 func (s *Source) StartSync(_ context.Context, actor string) (runs.Run, error) {
 	run := runs.Run{Kind: runs.KindGitSync, Target: repository, Actor: actor, CommitSHA: headSHA}
-	return s.start(run, func(step func(string, ...any)) string {
+	return s.start(run, func(_ string, step func(string, ...any)) string {
 		step("Current commit is %.7s: Update Docs to 1.8.1 and raise its memory limit", headSHA)
 		step("Fetching %s from %s", branch, repository)
 		step("The remote has no new commits")
@@ -170,7 +171,7 @@ func (s *Source) StartApply(ctx context.Context, name, commit, actor string) (ru
 		return runs.Run{}, &telemetry.ConflictError{Reason: fmt.Sprintf("The configuration has moved from %.7s to %.7s. Review the changes again.", commit, headSHA)}
 	}
 	run := runs.Run{Kind: runs.KindStackApply, Target: name, Actor: actor, CommitSHA: headSHA}
-	return s.start(run, func(step func(string, ...any)) string {
+	return s.start(run, func(_ string, step func(string, ...any)) string {
 		step("Applying %s at commit %.7s", name, headSHA)
 		for i := range containers {
 			c := &containers[i]
@@ -216,7 +217,7 @@ func (s *Source) StartRestart(_ context.Context, id, actor string) (runs.Run, er
 		return runs.Run{}, telemetry.ErrNotFound
 	}
 	run := runs.Run{Kind: runs.KindContainerRestart, Target: c.name(), Actor: actor}
-	return s.start(run, func(step func(string, ...any)) string {
+	return s.start(run, func(_ string, step func(string, ...any)) string {
 		step("Restarting %s (%.12s)", c.name(), c.id())
 		step("Container %s Stopped", c.name())
 		s.replace(c.name(), nil)

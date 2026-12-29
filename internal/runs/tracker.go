@@ -41,6 +41,8 @@ type Tracker struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	jobs   sync.WaitGroup
+	// heavy is held by the job of StartHeavy that is at work.
+	heavy chan struct{}
 
 	mu   sync.Mutex
 	runs []*tracked // in order of their start
@@ -49,7 +51,7 @@ type Tracker struct {
 // NewTracker returns a tracker without runs.
 func NewTracker() *Tracker {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Tracker{ctx: ctx, cancel: cancel}
+	return &Tracker{ctx: ctx, cancel: cancel, heavy: make(chan struct{}, 1)}
 }
 
 // Start begins a run and returns at once. The caller sets what the run is; the
@@ -57,8 +59,19 @@ func NewTracker() *Tracker {
 // kind is in progress on the target. A closed tracker returns the run as canceled
 // and does not perform it.
 func (t *Tracker) Start(run Run, timeout time.Duration, job Job) (Run, error) {
+	return t.start(run, timeout, job, false)
+}
+
+// StartHeavy is like Start, for jobs that need so much memory or so many disk
+// operations that a small host can perform only one at a time. The others wait
+// for their turn, which does not count toward the timeout.
+func (t *Tracker) StartHeavy(run Run, timeout time.Duration, job Job) (Run, error) {
+	return t.start(run, timeout, job, true)
+}
+
+func (t *Tracker) start(run Run, timeout time.Duration, job Job, heavy bool) (Run, error) {
 	run.ID, run.Status, run.StartedAt = strings.ToLower(rand.Text()), StatusRunning, now()
-	item := &tracked{run: run}
+	item := &tracked{run: run, log: Log{run: run.ID}}
 
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -81,6 +94,9 @@ func (t *Tracker) Start(run Run, timeout time.Duration, job Job) (Run, error) {
 	}
 
 	t.jobs.Go(func() {
+		if heavy {
+			defer t.takeTurn(&item.log)()
+		}
 		ctx, cancel := context.WithTimeout(t.ctx, timeout)
 		defer cancel()
 		result, err := job(ctx, &item.log)
@@ -105,6 +121,23 @@ func (t *Tracker) Start(run Run, timeout time.Duration, job Job) (Run, error) {
 		}
 	})
 	return item.run, nil
+}
+
+// takeTurn waits until no other heavy job is at work, or the tracker is closed.
+// It returns a function that ends the turn.
+func (t *Tracker) takeTurn(log *Log) (end func()) {
+	select {
+	case t.heavy <- struct{}{}:
+		return func() { <-t.heavy }
+	default:
+		log.Info("Waiting until another operation has finished")
+	}
+	select {
+	case t.heavy <- struct{}{}:
+		return func() { <-t.heavy }
+	case <-t.ctx.Done():
+		return func() {}
+	}
 }
 
 // Running tells whether a run of this kind is in progress on the target.
@@ -191,10 +224,14 @@ func (t *Tracker) Close(ctx context.Context) {
 
 // Log collects the output of a run. It is safe for concurrent use.
 type Log struct {
+	run       string
 	mu        sync.Mutex
 	lines     []LogLine
 	truncated bool
 }
+
+// Run returns the ID of the run that the log belongs to.
+func (l *Log) Run() string { return l.run }
 
 // Info adds an ordinary line.
 func (l *Log) Info(format string, args ...any) { l.add(LevelInfo, fmt.Sprintf(format, args...)) }

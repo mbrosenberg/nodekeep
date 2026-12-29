@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -24,6 +25,17 @@ const (
 	KindGitSync          = "git.sync"
 	KindStackApply       = "stack.apply"
 	KindContainerRestart = "container.restart"
+	KindSecurityScan     = "security.scan"
+	KindBackup           = "backup.run"
+	KindRestoreTest      = "backup.restore_test"
+	KindHostUpdates      = "updates.apply"
+)
+
+// Targets of runs that exist only once on a host.
+const (
+	TargetImages  = "images"
+	TargetBackups = "backups"
+	TargetHost    = "host"
 )
 
 // Statuses of a run.
@@ -114,6 +126,14 @@ func Truncate(text string, limit int) string {
 		end--
 	}
 	return text[:end] + ellipsis
+}
+
+// Count returns a number with the noun that fits.
+func Count(number int, singular, plural string) string {
+	if number == 1 {
+		return "1 " + singular
+	}
+	return strconv.Itoa(number) + " " + plural
 }
 
 // Sentence turns the text of an error into a sentence for users.

@@ -54,6 +54,21 @@ var history = []pastRun{
 		log: []string{"Fetching main from nodekeep-config", "New commit 7b21d9e Return Recipes to 0.9.6", "Current commit is now 7b21d9e"},
 	},
 	{
+		kind: runs.KindSecurityScan, title: "Scan images for vulnerabilities", target: runs.TargetImages, status: runs.StatusSucceeded,
+		summary: "Found 5 vulnerabilities in 10 images, 0 critical and 1 high", ago: scanAgo + 94*time.Second, took: 94 * time.Second,
+		log: []string{"Scanning demo/budget:1.4.2 (1 of 10)", "Scanning demo/docs:1.8.0 (3 of 10)", "Scanning demo/photos:2.4.1 (7 of 10)", "demo/photos:2.4.1: 0 critical, 1 high, 0 medium, 0 low"},
+	},
+	{
+		kind: runs.KindBackup, title: "Back up the host", target: runs.TargetBackups, status: runs.StatusSucceeded,
+		summary: "Backed up 1284 files with 2.1 GiB, 24.8 MiB new", ago: backupAgo + 52*time.Second, took: 52 * time.Second,
+		log: []string{"Backing up /srv/stacks to rest:https://backup.example.net/node", "61% done", "100% done"},
+	},
+	{
+		kind: runs.KindRestoreTest, title: "Test a restore", target: runs.TargetBackups, status: runs.StatusSucceeded,
+		summary: "Restored and verified 1284 files", ago: testAgo + testTook, took: testTook,
+		log: []string{"Restoring the latest snapshot with 2.1 GiB to a temporary directory", "100% done", "Verified the content of 1284 files", "Deleted the restored files"},
+	},
+	{
 		kind: runs.KindContainerRestart, title: "Restart docs-web", target: "docs-web", status: runs.StatusSucceeded,
 		summary: "Restarted docs-web", ago: 3 * time.Hour, took: 4 * time.Second,
 		log: []string{"Restarting docs-web", "The engine has started docs-web again"},

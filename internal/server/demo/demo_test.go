@@ -245,3 +245,54 @@ func TestSecretChanges(t *testing.T) {
 		t.Errorf("deleting it again = %v, want ErrNoSecret", err)
 	}
 }
+
+func TestMaintenance(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		source := NewSource()
+		for i := range vulnerabilities {
+			if !slices.Contains(images(containers), vulnerabilities[i].Target) {
+				t.Errorf("no container uses the image %s", vulnerabilities[i].Target)
+			}
+		}
+		posture, err := source.Posture(t.Context())
+		if err != nil || posture.LastScan.Counts != (telemetry.SeverityCounts{High: 1, Medium: 4}) || *posture.Certificate.DaysRemaining != 61 {
+			t.Errorf("Posture() = %+v, %v", posture, err)
+		}
+
+		run, err := source.StartScan(t.Context(), "alex@example.com")
+		run = finished(t, source, run, err)
+		if posture, err := source.Posture(t.Context()); err != nil || posture.LastScan.AgentRunID != run.ID || posture.LastScan.TargetCount != 10 {
+			t.Errorf("Posture() after a scan = %+v, %v", posture.LastScan, err)
+		}
+
+		before, err := source.Backups(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		run, err = source.StartBackup(t.Context(), "alex@example.com")
+		backup := finished(t, source, run, err)
+		run, err = source.StartRestoreTest(t.Context(), "alex@example.com")
+		test := finished(t, source, run, err)
+		after, err := source.Backups(t.Context())
+		if err != nil || after.SnapshotCount != before.SnapshotCount+1 || after.LastBackup.AgentRunID != backup.ID || after.LastRestoreTest.AgentRunID != test.ID ||
+			after.LastRestoreTest.SnapshotID != after.Snapshots[0].ID || after.LastBackup.SnapshotID != after.Snapshots[0].ID {
+			t.Errorf("Backups() = %+v, %v", after, err)
+		}
+		if !slices.IsSortedFunc(after.Snapshots, func(a, b telemetry.Snapshot) int { return b.CreatedAt.Compare(a.CreatedAt) }) {
+			t.Error("the snapshots are not sorted")
+		}
+
+		if updates, err := source.Updates(t.Context()); err != nil || updates.SecurityCount != 3 || !updates.RebootRequired {
+			t.Errorf("Updates() = %+v, %v", updates, err)
+		}
+		for _, summary := range []string{"Updated 3 packages; a reboot is required", "All packages are up to date; a reboot is required"} {
+			run, err = source.StartUpdate(t.Context(), "alex@example.com")
+			if run = finished(t, source, run, err); run.Summary != summary {
+				t.Errorf("summary = %q, want %q", run.Summary, summary)
+			}
+		}
+		if updates, err := source.Updates(t.Context()); err != nil || updates.TotalCount != 0 || updates.Updates == nil {
+			t.Errorf("Updates() afterwards = %+v, %v", updates, err)
+		}
+	})
+}
