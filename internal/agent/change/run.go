@@ -219,6 +219,8 @@ func (r *Run) SetSummary(summary string) {
 // Result is something that a run has made for the user who started it.
 type Result struct {
 	Label, Value, Hint string
+	// Link tells that the value is an address to open.
+	Link bool
 	// File is where the value comes from, if it is the content of a file.
 	File *nodekeepv1.VolumePath
 }

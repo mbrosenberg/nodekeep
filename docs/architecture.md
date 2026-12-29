@@ -11,7 +11,7 @@ browser ── HTTPS ── Traefik ── nodekeep-server ── Unix socket �
 | --- | --- | --- |
 | `nodekeep-server` | container without rights | Serves the web interface, sends browsers to Pocket ID, and passes calls on. It has no data. |
 | `nodekeep-agent` | root, systemd service | Decides who may do what, keeps all data, and changes the node. |
-| `nodekeepctl` | root, on the node | Sets up the node, and examines it when the web interface does not work. |
+| `nodekeepctl` | root, on the node | Sets up the node, lets people in again who have lost their passkeys, and examines the node when the web interface does not work. |
 
 [`proto/nodekeep/v1`](../proto/nodekeep/v1) is the contract that all of them speak, from the browser to the agent. Only its generated code is committed next to it.
 
@@ -77,6 +77,19 @@ One list of addresses is the source for everything that makes them work: the rou
 - **Names at home.** CoreDNS leads all names below the domain to the node, and further names to other devices. It asks an encrypted resolver for the rest.
 - **The record on the internet.** With Cloudflare, Nodekeep can lead `*.<domain>` to the router, and changes the record when the provider gives the router another address. It changes no other record, and does not replace one that you have made.
 - **Another domain.** Passkeys belong to a domain. Nodekeep therefore serves the old one and the new one next to each other, gives a link for a new passkey, and waits until the user has signed in at the new address and pressed `Keep`. If nobody does so in time, the old domain stays.
+
+## People and visits
+
+Pocket ID keeps the accounts, but nobody is an administrator there. People, groups, and passkeys change through plans of Nodekeep, as everything else. At least one administrator with a passkey always remains.
+
+Traefik asks `nodekeep-server` about each request to an app that needs a sign-in, and the server asks the agent. The agent looks at the session and at the address:
+
+- A session for an app works at its address only, because the app sees the cookie. It says nothing at Nodekeep itself, which is another client at Pocket ID.
+- Whoever has no session goes to Pocket ID and comes back. A request that is not from the address bar gets the status 401 instead.
+- The groups are compared for each request. Someone who leaves a group, or is blocked, is out at once.
+- The app learns who the visitor is from the headers `Remote-User`, `Remote-Name`, `Remote-Email`, and `Remote-Groups`. Traefik removes them if anybody else sets them.
+
+A session for an app lasts for 30 days, and one for Nodekeep for 12 hours. Every change needs the passkey anyway.
 
 ## Hardening
 

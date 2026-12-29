@@ -71,8 +71,8 @@ func TestMigrationsRunOnce(t *testing.T) {
 func TestSessions(t *testing.T) {
 	store, _ := open(t)
 	ctx := t.Context()
-	want := Session{ID: "hash", User: User{Subject: "user-1", Name: "Alex", Email: "alex@example.com", Groups: []string{"family"}}, CreatedAt: start, LastSeenAt: start, ExpiresAt: start.Add(time.Hour)}
-	if err := store.CreateSession(ctx, want, start.Add(-time.Hour)); err != nil {
+	want := Session{ID: "hash", Host: "photos.example.dev", User: User{Subject: "user-1", Name: "Alex", Username: "alex", Email: "alex@example.com", Groups: []string{"family"}}, CreatedAt: start, IdleAt: start.Add(time.Second), ExpiresAt: start.Add(time.Hour)}
+	if err := store.CreateSession(ctx, want); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := store.Session(ctx, "hash"); err != nil || !reflect.DeepEqual(got, want) {
@@ -81,8 +81,15 @@ func TestSessions(t *testing.T) {
 	if err := store.TouchSession(ctx, "hash", start.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := store.Session(ctx, "hash"); err != nil || !got.LastSeenAt.Equal(start.Add(time.Minute)) {
+	if got, err := store.Session(ctx, "hash"); err != nil || !got.IdleAt.Equal(start.Add(time.Minute)) {
 		t.Errorf("Session() after its use = %+v, %v", got, err)
+	}
+	changed := User{Subject: "user-1", Name: "Alexandra", Username: "alex", Email: "alexandra@example.com", Groups: []string{"friends"}}
+	if err := store.UpdateUsers(ctx, []User{changed, {Subject: "stranger"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := store.Session(ctx, "hash"); err != nil || !reflect.DeepEqual(got.User, changed) {
+		t.Errorf("Session() after the user has changed = %+v, %v", got, err)
 	}
 	if err := store.DeleteSession(ctx, "hash"); err != nil {
 		t.Fatal(err)
@@ -93,23 +100,24 @@ func TestSessions(t *testing.T) {
 }
 
 // TestCreateSessionPrunes checks that a sign-in removes what has ended, and the oldest
-// sessions of the same user only.
+// sessions of the same user at the same address only.
 func TestCreateSessionPrunes(t *testing.T) {
 	store, _ := open(t)
-	add := func(id, subject string, seen, expires time.Duration) {
+	add := func(id, subject, host string, idle, expires time.Duration) {
 		t.Helper()
-		session := Session{ID: id, User: User{Subject: subject}, CreatedAt: start, LastSeenAt: start.Add(seen), ExpiresAt: start.Add(expires)}
-		if err := store.CreateSession(t.Context(), session, start.Add(-time.Hour)); err != nil {
+		session := Session{ID: id, Host: host, User: User{Subject: subject}, CreatedAt: start, IdleAt: start.Add(idle), ExpiresAt: start.Add(expires)}
+		if err := store.CreateSession(t.Context(), session); err != nil {
 			t.Fatal(err)
 		}
 	}
-	add("expired", "user-1", 0, 0)
-	add("idle", "user-1", -2*time.Hour, time.Hour)
-	add("other", "user-2", -time.Minute, time.Hour)
+	add("expired", "user-1", "", time.Hour, 0)
+	add("idle", "user-1", "", 0, time.Hour)
+	add("other", "user-2", "", time.Second, time.Hour)
+	add("visit", "user-1", "photos.example.dev", time.Second, time.Hour)
 	for i := range maxSessionsPerUser + 2 {
-		add(fmt.Sprintf("session-%d", i), "user-1", time.Duration(i)*time.Second, time.Hour)
+		add(fmt.Sprintf("session-%d", i), "user-1", "", time.Minute+time.Duration(i)*time.Second, time.Hour)
 	}
-	for id, exists := range map[string]bool{"expired": false, "idle": false, "other": true, "session-0": false, "session-1": false, "session-2": true, "session-11": true} {
+	for id, exists := range map[string]bool{"expired": false, "idle": false, "other": true, "visit": true, "session-0": false, "session-1": false, "session-2": true, "session-11": true} {
 		if _, err := store.Session(t.Context(), id); (err == nil) != exists {
 			t.Errorf("session %s: %v, want it to exist: %t", id, err, exists)
 		}

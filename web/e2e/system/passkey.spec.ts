@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import { expect, type Page, test } from '@playwright/test'
 
-test('the first administrator adds a passkey, signs in, confirms a change, patches a package, and hardens the node with it', async ({ page, context }) => {
+test('the first administrator adds a passkey, signs in, confirms a change, opens an app, patches a package, and hardens the node with it', async ({ page, context }) => {
   const devtools = await context.newCDPSession(page)
   await devtools.send('WebAuthn.enable')
   await devtools.send('WebAuthn.addVirtualAuthenticator', {
@@ -29,6 +29,23 @@ test('the first administrator adds a passkey, signs in, confirms a change, patch
 
   await page.getByRole('button', { name: 'Restart CoreDNS' }).click()
   await confirm(page, 'Restart CoreDNS')
+
+  // The app shows the headers of each request.
+  await page.goto('https://nodekeep.home.example.test/add-app')
+  await page.getByRole('radio', { name: /^An image/ }).check()
+  await page.getByRole('textbox', { name: 'Image' }).fill('traefik/whoami:v1.11.0')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await page.getByRole('button', { name: 'Save' }).click()
+  await confirm(page, 'Add Whoami')
+  await page.goto('https://whoami.home.example.test/hello?name=Alex')
+  await page.getByRole('button', { name: 'Sign in with passkey' }).click()
+  await expect(page.getByText('Remote-User: alex-example')).toBeVisible()
+  await expect(page).toHaveURL('https://whoami.home.example.test/hello?name=Alex')
+  // Neither a visitor nor a stranger can pretend to be somebody.
+  expect(await page.evaluate(async () => (await fetch('/', { headers: { Remote_User: 'somebody' } })).text())).not.toContain('somebody')
+  await context.clearCookies({ domain: 'whoami.home.example.test' })
+  const stranger = await page.evaluate(async () => (await fetch('/', { headers: { 'Remote-User': 'alex-example' } })).status)
+  expect(stranger).toBe(401)
 
   // The scanner downloads its lists first.
   await page.goto('https://nodekeep.home.example.test/security')

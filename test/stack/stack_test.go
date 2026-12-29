@@ -197,7 +197,7 @@ func TestPasskeyBelongsToOnePlan(t *testing.T) {
 			return s.Identity.Token(fake.Alex, plan.GetNonce())
 		},
 		"another key": func(s *Stack, plan *nodekeepv1.Plan) string {
-			other := fake.NewIdentity(clientID)
+			other := fake.NewIdentity(s.People)
 			other.URL = s.Identity.URL
 			return other.Token(fake.Alex, plan.GetNonce())
 		},

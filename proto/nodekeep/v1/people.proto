@@ -1,0 +1,100 @@
+syntax = "proto3";
+
+package nodekeep.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
+
+message ListPeopleRequest {}
+
+message ListPeopleResponse {
+  repeated Person people = 1;
+  repeated Group groups = 2;
+}
+
+message ListGroupsRequest {}
+
+message ListGroupsResponse {
+  repeated Group groups = 1;
+}
+
+// Person can sign in to apps, and to Nodekeep if they are an administrator.
+message Person {
+  // Empty for somebody new.
+  string id = 1;
+  string name = 2;
+  // Apps know people by it. It cannot change, because an app would not know them any more.
+  string username = 3;
+  string email = 4;
+  // Names of groups.
+  repeated string groups = 5;
+  // Whether this person cannot sign in.
+  bool blocked = 6;
+  repeated Passkey passkeys = 7;
+}
+
+message Passkey {
+  string id = 1;
+  string name = 2;
+  google.protobuf.Timestamp create_time = 3;
+}
+
+// Group is a set of people who can open the same apps.
+message Group {
+  // Such as "family". Apps and addresses know the group by it.
+  string name = 1;
+  string title = 2;
+  // Whether its members can change the node. There is one such group, and it always exists.
+  bool admins = 3;
+  // The addresses that it opens.
+  repeated string hosts = 4;
+}
+
+// SavePerson adds somebody, or changes them.
+message SavePerson {
+  // Without the passkeys.
+  Person person = 1;
+}
+
+// RemovePerson removes somebody with their passkeys.
+message RemovePerson {
+  string id = 1;
+}
+
+// MakePasskeyLink makes a link with which somebody adds a passkey. It works once.
+message MakePasskeyLink {
+  // ID or user name of the person. If it is empty, the link is for the only administrator.
+  string person = 1;
+}
+
+message RemovePasskey {
+  string person_id = 1;
+  string passkey_id = 2;
+}
+
+// SignOutPerson ends all sessions of somebody, on every device.
+message SignOutPerson {
+  string id = 1;
+}
+
+message AddGroup {
+  // Its name follows from the title.
+  string title = 1;
+}
+
+message RemoveGroup {
+  string name = 1;
+}
+
+message ListMyAppsRequest {}
+
+message ListMyAppsResponse {
+  repeated MyApp apps = 1;
+}
+
+// MyApp is an app that the user can open.
+message MyApp {
+  string title = 1;
+  string host = 2;
+}

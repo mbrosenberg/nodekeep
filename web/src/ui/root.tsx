@@ -1,7 +1,8 @@
 import { Navigate, Outlet, useRouterState } from '@tanstack/react-router'
 import { api, isSignedOut, Topic, useCall } from '../api'
+import { StartPage } from '../pages/start'
 import { Load, Page } from './parts'
-import { Shell } from './shell'
+import { Shell, VisitorShell } from './shell'
 
 /** Everything but the sign-in is for users who are signed in. */
 export function Root() {
@@ -14,11 +15,17 @@ function SignedIn({ href }: { href: string }) {
   if (isSignedOut(session.error)) return <Navigate to="/sign-in" search={{ return_to: href }} />
   return (
     <Load from={session}>
-      {(session) => (
-        <Shell session={session}>
-          <Outlet />
-        </Shell>
-      )}
+      {(session) =>
+        session.user?.admin ? (
+          <Shell session={session}>
+            <Outlet />
+          </Shell>
+        ) : (
+          <VisitorShell>
+            <StartPage />
+          </VisitorShell>
+        )
+      }
     </Load>
   )
 }

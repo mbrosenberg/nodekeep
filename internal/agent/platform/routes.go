@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
+	"github.com/mbrosenberg/nodekeep/internal/agentclient"
 	"github.com/mbrosenberg/nodekeep/internal/choices"
 )
 
@@ -34,6 +35,11 @@ type Route struct {
 	Groups []string `json:"groups,omitempty"`
 	// Internet admits visitors from outside of the home network.
 	Internet bool `json:"internet,omitempty"`
+}
+
+// Admits reports whether a member of some groups can open the address.
+func (r Route) Admits(groups []string) bool {
+	return r.Access != AccessGroups || slices.ContainsFunc(r.Groups, func(group string) bool { return slices.Contains(groups, group) })
 }
 
 // Check returns what is wrong with a route, in words that fit for users.
@@ -72,7 +78,8 @@ func (s Settings) Routes(routes []Route) []Route {
 	server, _ := Find(Nodekeep)
 	people, _ := Find(PocketID)
 	own := []Route{
-		{Host: s.Host(), App: Nodekeep, Container: server.Container, Port: 8080, Access: AccessGroups, Groups: []string{AdminGroup}, Internet: s.Internet},
+		// Whoever is no administrator sees only the page with their apps.
+		{Host: s.Host(), App: Nodekeep, Container: server.Container, Port: 8080, Access: AccessEveryone, Internet: s.Internet},
 		// Nobody can sign in to an app from outside if the sign-in cannot be reached.
 		{Host: s.PeopleHost(), App: PocketID, Container: people.Container, Port: pocketIDPort, Access: AccessPublic, Internet: s.Internet || slices.ContainsFunc(routes, func(r Route) bool {
 			return r.Internet && r.Access != AccessPublic
@@ -115,7 +122,7 @@ func dynamicConfig(s Settings, routes []Route) (string, error) {
 		}
 		return []string{"home"}
 	}
-	name := func(route Route) string { return "app-" + strings.ReplaceAll(route.Host, ".", "-") }
+	name := func(route Route) string { return "app-" + strings.ReplaceAll(route.Host, ".", "_") }
 	for _, route := range s.Routes(routes) { // They ask for the sign-in themselves.
 		add(name(route), route.Host, fmt.Sprintf("http://%s:%d", route.Container, route.Port), scope(route.Internet)...)
 	}
@@ -137,7 +144,7 @@ func dynamicConfig(s Settings, routes []Route) (string, error) {
 		}
 	}
 	// The app learns who the visitor is from these headers, so nobody else may set them.
-	user := []string{"Remote-User", "Remote-Name", "Remote-Email", "Remote-Groups"}
+	user := []string{agentclient.UserHeader, agentclient.NameHeader, agentclient.EmailHeader, agentclient.GroupsHeader}
 	unset := object{}
 	for _, header := range user {
 		unset[header] = ""

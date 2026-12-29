@@ -11,6 +11,7 @@ import { usePropose } from '../ui/propose'
 import { RouteFields } from './route-fields'
 import { accessOf, addressOf, draftOf, routeOf } from './routes'
 import { useNetwork } from './use-network'
+import { useGroups } from './use-people'
 import { useWorkloads } from './use-workloads'
 
 /** What all pages about addresses have in common. */
@@ -58,6 +59,7 @@ const filters: { title: string; matches: (route?: Route) => boolean }[] = [
 
 export function AddressesPage() {
   const [filter, setFilter] = useState(0)
+  const groups = useGroups()
   return (
     <RoutingFrame actions={<ButtonLink word="Add address" to="/routing/address" />}>
       {({ addresses }) => (
@@ -94,7 +96,7 @@ export function AddressesPage() {
                 cell: ({ route }) =>
                   route && (
                     <>
-                      {accessOf(route)}
+                      {accessOf(route, groups.data?.groups)}
                       <span className="text-muted block">{route.internet ? 'Internet' : 'Home only'}</span>
                     </>
                   ),

@@ -14,6 +14,7 @@ import { Memory } from './memory'
 import { Power } from './power'
 import { accessOf, addressOf } from './routes'
 import { ContainerCounts } from './severity'
+import { useGroups } from './use-people'
 import { useWorkloads } from './use-workloads'
 import { Warnings } from './warnings'
 
@@ -137,6 +138,7 @@ function secretsOf(app: App): ReactNode {
 }
 
 export function AppOverviewPage() {
+  const groups = useGroups()
   return (
     <AppPage>
       {({ app, workload }) => (
@@ -146,7 +148,7 @@ export function AppOverviewPage() {
               <Facts
                 facts={[
                   ['Address', <Addresses key="address" app={app} />],
-                  ['Who can open', app.routes[0] ? `${accessOf(app.routes[0])}${app.routes[0].internet ? ', also from the internet' : ', from the home network'}` : 'Nobody'],
+                  ['Who can open', app.routes[0] ? `${accessOf(app.routes[0], groups.data?.groups)}${app.routes[0].internet ? ', also from the internet' : ', from the home network'}` : 'Nobody'],
                   ['Source', app.source ? `GitHub, ${app.source.repository}` : 'Your compose.yaml'],
                   ['Version', `${app.version}`],
                   ['Secrets', secretsOf(app)],

@@ -9,6 +9,7 @@ import { Icon, type IconName } from '../ui/icons'
 import { Log, type LogLine } from '../ui/log'
 import { useNotice } from '../ui/notice-context'
 import { Note, Page, Section, Status, type Tone } from '../ui/parts'
+import { QrCode } from '../ui/qr-code'
 import { runStatuses } from './run-status'
 import { useRunResult } from './use-run-result'
 
@@ -99,7 +100,7 @@ function Result({ run }: { run: string }) {
   const [copied, setCopied] = useState(false)
   const notice = useNotice()
   if (!result.data) return null
-  const { label, value, hint, file } = result.data
+  const { label, value, hint, file, link } = result.data
   const copy = () => navigator.clipboard.writeText(value).then(() => setCopied(true), () => notice('The browser does not allow it. Select the value instead.'))
   return (
     <Section
@@ -108,6 +109,7 @@ function Result({ run }: { run: string }) {
       actions={file && <ButtonLink word="Change" to="/docker/volumes/$name/file" params={{ name: file.volume }} search={{ path: file.path, run }} />}
     >
       <div className="border-primary bg-log flex flex-wrap items-center gap-4 rounded-[10px] border px-4 py-3">
+        {link && <QrCode text={value} label="The link for the camera of a phone" />}
         <code className="max-h-[60vh] min-w-0 flex-1 basis-60 overflow-auto break-all whitespace-pre-wrap">{value}</code>
         <Button word={copied ? 'Copied' : 'Copy'} onClick={() => void copy()} />
       </div>

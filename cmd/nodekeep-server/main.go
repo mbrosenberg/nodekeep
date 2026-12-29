@@ -31,7 +31,6 @@ type config struct {
 	agentSocket string
 	issuer      string
 	oidcAddress string
-	clientID    string
 	check       bool
 	showVersion bool
 }
@@ -44,7 +43,6 @@ func parseConfig(args []string) (config, error) {
 	flags.StringVar(&cfg.agentSocket, "agent-socket", agentclient.DefaultSocket, "Unix socket of nodekeep-agent")
 	flags.StringVar(&cfg.issuer, "oidc-issuer", "", "public URL of Pocket ID")
 	flags.StringVar(&cfg.oidcAddress, "oidc-address", "", "address at which this process reaches Pocket ID, if not the public one")
-	flags.StringVar(&cfg.clientID, "oidc-client-id", "nodekeep", "client ID of Nodekeep at Pocket ID")
 	flags.BoolVar(&cfg.check, "check", false, "check whether the server that runs with the same settings works, and exit")
 	flags.BoolVar(&cfg.showVersion, "version", false, "print version information and exit")
 	if err := envflag.Parse(flags, args, "NODEKEEP_", map[string]string{"version": "", "check": ""}); err != nil {
@@ -52,9 +50,6 @@ func parseConfig(args []string) (config, error) {
 	}
 	if cfg.showVersion || cfg.check {
 		return cfg, nil
-	}
-	if cfg.clientID == "" {
-		return config{}, errors.New("--oidc-client-id must not be empty")
 	}
 	for name, value := range map[string]string{"--public-url": cfg.publicURL, "--oidc-issuer": cfg.issuer} {
 		if err := validateURL(value); err != nil {
@@ -138,7 +133,7 @@ func check(address string) error {
 
 func run(ctx context.Context, cfg config) error {
 	logins, err := login.New(login.Config{
-		Issuer: cfg.issuer, Address: cfg.oidcAddress, ClientID: cfg.clientID, PublicURL: cfg.publicURL,
+		Issuer: cfg.issuer, Address: cfg.oidcAddress, PublicURL: cfg.publicURL,
 		// Only a server on the local host can have such an address.
 		InsecureCookies: strings.HasPrefix(cfg.publicURL, "http://"),
 	}, agentclient.New(cfg.agentSocket))

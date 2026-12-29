@@ -24,12 +24,14 @@ const usage = `nodekeepctl sets up and examines Nodekeep on the host itself.
 
 Usage:
   nodekeepctl setup [--domain DOMAIN] [OPTIONS]
+  nodekeepctl passkey [USERNAME] [--socket PATH]
   nodekeepctl doctor [--socket PATH]
   nodekeepctl history [--socket PATH] [--limit N]
   nodekeepctl version
 
 Commands:
   setup     Install the platform, or continue an earlier attempt
+  passkey   Let somebody who has lost all passkeys add a new one
   doctor    Show whether the parts of Nodekeep work
   history   Show the latest changes
   version   Print version information
@@ -63,8 +65,11 @@ func run(args []string, stdout, stderr io.Writer) error {
 		fmt.Fprint(stderr, usage)
 		return fmt.Errorf("%w: missing command", errUsage)
 	}
-	if args[0] == "setup" {
+	switch args[0] {
+	case "setup":
 		return setup(args[1:], os.Stdin, stdout, stderr)
+	case "passkey":
+		return passkey(args[1:], stdout, stderr)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()

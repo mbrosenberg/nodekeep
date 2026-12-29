@@ -67,7 +67,7 @@ func (s *service) planSetup(ctx context.Context, user store.User, c *nodekeepv1.
 			{Title: "Create the account of " + admin, Do: func(ctx context.Context, run *change.Run) error {
 				link, err := s.Platform.AddFirstAdmin(ctx, admin)
 				if err == nil && link != "" {
-					run.SetResult(change.Result{Label: "Link for the first sign-in", Value: link, Hint: "Open it once within 24 hours, and add a passkey."})
+					run.SetResult(change.Result{Label: "Link for the first sign-in", Value: link, Link: true, Hint: "Open it once within 24 hours, and add a passkey."})
 				}
 				return err
 			}},

@@ -154,7 +154,7 @@ func run(ctx context.Context, cfg config) error {
 		Version: version.Get(), Allowlist: allowlist,
 		Store: db, Events: bus, Changes: changes, Docker: engine, Host: collector, Platform: services, Apps: apps.New(services), Metrics: recorder,
 		Scanner: scanner, Packages: packages, Hardening: &hardening.Node{Runner: runner, Packages: packages}, Trial: 3 * time.Minute,
-		Identity: identity.NewVerifier(issuer, platform.ClientID, pocketIDKeySet(ctx, engine)),
+		Identity: identity.NewVerifier(issuer, pocketIDKeySet(ctx, engine)),
 	})
 	if missing := changes.Missing(); len(missing) > 0 {
 		return fmt.Errorf("nothing performs these changes: %v", missing)

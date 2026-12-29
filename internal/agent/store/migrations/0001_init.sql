@@ -1,12 +1,19 @@
 -- All times are Unix times in microseconds.
+-- Everyone who is signed in, as the identity provider knows them.
+CREATE TABLE users (
+    subject      TEXT PRIMARY KEY,
+    name         TEXT NOT NULL,
+    username     TEXT NOT NULL,
+    email        TEXT NOT NULL,
+    groups       TEXT NOT NULL     -- JSON array
+) STRICT;
+
 CREATE TABLE sessions (
     id           TEXT PRIMARY KEY, -- SHA-256 of the token in the cookie
-    subject      TEXT NOT NULL,
-    name         TEXT NOT NULL,
-    email        TEXT NOT NULL,
-    groups       TEXT NOT NULL,    -- JSON array
+    subject      TEXT NOT NULL REFERENCES users (subject),
+    host         TEXT NOT NULL,    -- address of the app that it is for, or '' for Nodekeep itself
     created_at   INTEGER NOT NULL,
-    last_seen_at INTEGER NOT NULL,
+    idle_at      INTEGER NOT NULL, -- ends then unless it is used
     expires_at   INTEGER NOT NULL
 ) STRICT;
 

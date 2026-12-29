@@ -42,14 +42,15 @@ type People struct {
 	groups  []*Group
 	clients map[string]map[string]any
 	count   int
+	// ended has the IDs of the users whose sessions were ended.
+	ended []string
 }
 
 // NewPeople returns the accounts of Alex and Sam.
 func NewPeople() *People {
 	p := &People{clients: map[string]map[string]any{}}
 	for _, person := range []Person{Alex, Sam} {
-		first, _, _ := strings.Cut(person.Email, "@")
-		p.users = append(p.users, &User{ID: person.Subject, Username: first, DisplayName: person.Name, Email: person.Email, Passkeys: []Passkey{{"passkey-" + first, "Phone", time.Now().Add(-240 * time.Hour)}}})
+		p.users = append(p.users, &User{ID: person.Subject, Username: person.Username, DisplayName: person.Name, Email: person.Email, Passkeys: []Passkey{{"passkey-" + person.Username, "Phone", time.Now().Add(-240 * time.Hour)}}})
 		for _, name := range person.Groups {
 			group := p.group(name)
 			if group == nil {
@@ -61,6 +62,48 @@ func NewPeople() *People {
 	}
 	p.group("nodekeep-admins").Title = "Administrators"
 	return p
+}
+
+// signingIn returns the people who have a passkey, and are not blocked.
+func (p *People) signingIn() []Person {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var people []Person
+	for _, user := range p.users {
+		if user.Disabled || len(user.Passkeys) == 0 {
+			continue
+		}
+		person := Person{Subject: user.ID, Username: user.Username, Name: user.DisplayName, Email: user.Email}
+		for _, group := range p.groups {
+			if slices.Contains(group.Members, user.ID) {
+				person.Groups = append(person.Groups, group.Name)
+			}
+		}
+		people = append(people, person)
+	}
+	return people
+}
+
+// accepts reports whether an app may send people to this address after their sign-in.
+// Tests reach Nodekeep itself at any address.
+func (p *People) accepts(client, callback string) bool {
+	callbacks, _ := p.Client(client)["callbackURLs"].([]any)
+	return client == clientID || slices.Contains(callbacks, any(callback))
+}
+
+// AddPasskey does what a person does with the link of Nodekeep.
+func (p *People) AddPasskey(id string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	user := p.user(id)
+	user.Passkeys = append(user.Passkeys, Passkey{p.newID("passkey"), "Laptop", time.Now()})
+}
+
+// Ended returns the IDs of the people whose sessions Nodekeep has ended.
+func (p *People) Ended() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.ended)
 }
 
 // Client returns what Pocket ID knows about an app that signs people in with it.
@@ -126,6 +169,24 @@ func page(w http.ResponseWriter, data any) {
 	respond(w, http.StatusOK, map[string]any{"data": data, "pagination": map[string]int{"totalPages": 1}})
 }
 
+// view returns a user with their groups.
+func (p *People) view(user *User) any {
+	groups := []any{}
+	for _, group := range p.groups {
+		if slices.Contains(group.Members, user.ID) {
+			groups = append(groups, group.view())
+		}
+	}
+	return struct {
+		*User
+		Groups []any `json:"userGroups"`
+	}{user, groups}
+}
+
+func (g *Group) view() any {
+	return map[string]any{"id": g.ID, "name": g.Name, "friendlyName": g.Title, "userCount": len(g.Members)}
+}
+
 func (p *People) serveUsers(w http.ResponseWriter, r *http.Request, parts []string, body map[string]any) {
 	user := p.user(parts[1])
 	fill := func(user *User) bool {
@@ -143,7 +204,11 @@ func (p *People) serveUsers(w http.ResponseWriter, r *http.Request, parts []stri
 	}
 	switch {
 	case parts[1] == "" && r.Method == http.MethodGet:
-		page(w, p.users)
+		all := []any{}
+		for _, user := range p.users {
+			all = append(all, p.view(user))
+		}
+		page(w, all)
 	case parts[1] == "":
 		created := &User{ID: p.newID("user")}
 		if !fill(created) {
@@ -160,6 +225,7 @@ func (p *People) serveUsers(w http.ResponseWriter, r *http.Request, parts []stri
 		p.join(user.ID, body["userGroupIds"])
 		respond(w, http.StatusOK, user)
 	case parts[2] == "sessions":
+		p.ended = append(p.ended, user.ID)
 		w.WriteHeader(http.StatusNoContent)
 	case parts[2] == "webauthn-credentials" && r.Method == http.MethodDelete:
 		user.Passkeys = slices.DeleteFunc(user.Passkeys, func(key Passkey) bool { return key.ID == parts[3] })
@@ -188,19 +254,12 @@ func (p *People) join(id string, groups any) {
 }
 
 func (p *People) serveGroups(w http.ResponseWriter, r *http.Request, parts []string, body map[string]any) {
-	view := func(group *Group) map[string]any {
-		members := []*User{}
-		for _, id := range group.Members {
-			members = append(members, p.user(id))
-		}
-		return map[string]any{"id": group.ID, "name": group.Name, "friendlyName": group.Title, "users": members}
-	}
 	group := p.group(parts[1])
 	switch {
 	case parts[1] == "" && r.Method == http.MethodGet:
 		all := []any{}
 		for _, group := range p.groups {
-			all = append(all, view(group))
+			all = append(all, group.view())
 		}
 		page(w, all)
 	case parts[1] == "":
@@ -212,23 +271,14 @@ func (p *People) serveGroups(w http.ResponseWriter, r *http.Request, parts []str
 		}
 		group = &Group{ID: p.newID("group"), Name: name, Title: title}
 		p.groups = append(p.groups, group)
-		respond(w, http.StatusCreated, view(group))
+		respond(w, http.StatusCreated, group.view())
 	case group == nil:
 		notFound(w)
-	case parts[2] == "users":
-		group.Members = nil
-		ids, _ := body["userIds"].([]any)
-		for _, id := range ids {
-			if id, ok := id.(string); ok && p.user(id) != nil {
-				group.Members = append(group.Members, id)
-			}
-		}
-		respond(w, http.StatusOK, view(group))
 	case r.Method == http.MethodDelete:
 		p.groups = slices.DeleteFunc(p.groups, func(other *Group) bool { return other == group })
 		w.WriteHeader(http.StatusNoContent)
 	default:
-		respond(w, http.StatusOK, view(group))
+		respond(w, http.StatusOK, group.view())
 	}
 }
 

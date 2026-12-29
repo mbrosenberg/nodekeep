@@ -133,7 +133,7 @@ func TestStacks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"tlschallenge=true", "      photos-web:\n        aliases: *names", "  blog-web:\n    external: true"} {
+	for _, want := range []string{"tlschallenge=true", "aliasheadersstrategy=delete", "      photos-web:\n        aliases: *names", "  blog-web:\n    external: true"} {
 		if !strings.Contains(traefik.Files["compose.yaml"], want) {
 			t.Errorf("the stack of Traefik lacks %q:\n%s", want, traefik.Files["compose.yaml"])
 		}
@@ -150,8 +150,8 @@ func TestStacks(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, want := range map[string]string{
-		"app-nodekeep-home-example-dev": "Host(`nodekeep.home.example.dev`) home", "app-photos-home-example-dev": "Host(`photos.home.example.dev`) home sign-in",
-		"app-blog-example-com": "Host(`blog.example.com`) no-user",
+		"app-nodekeep_home_example_dev": "Host(`nodekeep.home.example.dev`) home", "app-photos_home_example_dev": "Host(`photos.home.example.dev`) home sign-in",
+		"app-blog_example_com": "Host(`blog.example.com`) no-user",
 	} {
 		router := config.HTTP.Routers[name]
 		if got := router.Rule + " " + strings.Join(router.Middlewares, " "); got != want {
@@ -189,7 +189,7 @@ func TestAuthority(t *testing.T) {
 }
 
 func TestUsername(t *testing.T) {
-	for name, want := range map[string]string{"Alex Example": "alex-example", " Zoë!": "zo", "a--b": "a-b", strings.Repeat("a", 60): strings.Repeat("a", 40), strings.Repeat("a", 39) + " b": strings.Repeat("a", 39)} {
+	for name, want := range map[string]string{"Alex Example": "alex-example", " Zoë!": "zoe", "a--b": "a-b", strings.Repeat("a", 60): strings.Repeat("a", 40), strings.Repeat("a", 39) + " b": strings.Repeat("a", 39)} {
 		if got := Username(name); got != want {
 			t.Errorf("Username(%q) = %q, want %q", name, got, want)
 		}

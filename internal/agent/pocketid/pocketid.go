@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"sync"
 	"time"
 
 	"connectrpc.com/connect"
@@ -34,6 +35,10 @@ type Client struct {
 	address string
 	key     func(context.Context) (string, error)
 	http    *http.Client
+
+	mu sync.Mutex
+	// known is the key that worked last.
+	known string
 }
 
 // New returns a client for the server at address. key returns the key of its API.
@@ -41,12 +46,36 @@ func New(address string, key func(context.Context) (string, error), dial rest.Di
 	return &Client{address: address, key: key, http: rest.NewClient(dial)}
 }
 
-func (c *Client) call(ctx context.Context, method, path string, body, target any) error {
-	key, err := c.key(ctx)
-	if err != nil {
-		return err
+// send makes a request with the key that it knows, or else with a new one.
+func (c *Client) send(ctx context.Context, method, path string, body any) (int, []byte, error) {
+	c.mu.Lock()
+	key := c.known
+	c.mu.Unlock()
+	fresh := key == ""
+	for {
+		if fresh {
+			var err error
+			if key, err = c.key(ctx); err != nil {
+				return 0, nil, err
+			}
+		}
+		status, data, err := rest.Send(ctx, c.http, method, c.address+"/api/admin"+path, map[string]string{"X-API-Key": key}, body)
+		refused := status == http.StatusUnauthorized || status == http.StatusForbidden
+		if err == nil && refused && !fresh { // Somebody may have replaced the key.
+			fresh = true
+			continue
+		}
+		if err == nil && !refused {
+			c.mu.Lock()
+			c.known = key
+			c.mu.Unlock()
+		}
+		return status, data, err
 	}
-	status, data, err := rest.Send(ctx, c.http, method, c.address+"/api/admin"+path, map[string]string{"X-API-Key": key}, body)
+}
+
+func (c *Client) call(ctx context.Context, method, path string, body, target any) error {
+	status, data, err := c.send(ctx, method, path, body)
 	if errors.Is(err, rest.ErrUnreachable) {
 		slog.Debug("request to Pocket ID failed", "error", err)
 		return ErrUnreachable
@@ -100,6 +129,8 @@ type User struct {
 	DisplayName string `json:"displayName"`
 	Email       string `json:"email"`
 	Disabled    bool   `json:"disabled"`
+	// Groups are those that the person is in.
+	Groups []Group `json:"userGroups"`
 }
 
 // input is a user as Pocket ID wants it.
@@ -116,13 +147,6 @@ func (u User) input() map[string]any {
 
 // Users returns everyone who has an account.
 func (c *Client) Users(ctx context.Context) ([]User, error) { return list[User](ctx, c, "/users") }
-
-// User returns one person.
-func (c *Client) User(ctx context.Context, id string) (User, error) {
-	var user User
-	err := c.call(ctx, http.MethodGet, "/users/"+url.PathEscape(id), nil, &user)
-	return user, err
-}
 
 // CreateUser adds a person, and returns them with their ID.
 func (c *Client) CreateUser(ctx context.Context, user User, groups []string) (User, error) {
@@ -192,22 +216,11 @@ type Group struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
 	Title string `json:"friendlyName"`
-	Users []User `json:"users"`
 }
 
-// Groups returns all groups with their members.
+// Groups returns all groups.
 func (c *Client) Groups(ctx context.Context) ([]Group, error) {
-	groups, err := list[Group](ctx, c, "/user-groups")
-	if err != nil {
-		return nil, err
-	}
-	for i := range groups {
-		// The list only counts the members.
-		if err := c.call(ctx, http.MethodGet, "/user-groups/"+url.PathEscape(groups[i].ID), nil, &groups[i]); err != nil {
-			return nil, err
-		}
-	}
-	return groups, nil
+	return list[Group](ctx, c, "/user-groups")
 }
 
 // CreateGroup adds a group, and returns it with its ID.
@@ -222,23 +235,19 @@ func (c *Client) DeleteGroup(ctx context.Context, id string) error {
 	return c.call(ctx, http.MethodDelete, "/user-groups/"+url.PathEscape(id), nil, nil)
 }
 
-// SetMembers replaces the members of a group.
-func (c *Client) SetMembers(ctx context.Context, groupID string, users []string) error {
-	return c.call(ctx, http.MethodPut, "/user-groups/"+url.PathEscape(groupID)+"/users", map[string][]string{"userIds": users}, nil)
-}
-
-// App is an app that signs people in with Pocket ID itself.
+// App is something that signs people in with Pocket ID.
 type App struct {
-	ID          string
-	Name        string
-	CallbackURL string
-	LaunchURL   string
+	ID, Name string
+	// CallbackURLs are where Pocket ID sends people back to. Without any, it would take the
+	// first one that somebody uses.
+	CallbackURLs []string
+	LaunchURL    string
 }
 
 // SaveApp creates or changes the client of an app without a secret of its own.
 func (c *Client) SaveApp(ctx context.Context, app App) error {
 	input := map[string]any{
-		"name": app.Name, "callbackURLs": []string{app.CallbackURL}, "launchURL": app.LaunchURL,
+		"name": app.Name, "callbackURLs": app.CallbackURLs, "launchURL": app.LaunchURL,
 		"isPublic": true, "pkceEnabled": true, "skipConsent": true, "isGroupRestricted": false,
 	}
 	path := "/clients/" + url.PathEscape(app.ID)

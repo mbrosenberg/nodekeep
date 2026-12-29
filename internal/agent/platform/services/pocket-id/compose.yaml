@@ -28,7 +28,8 @@ services:
       interval: 90s
       timeout: 5s
       retries: 3
-      start_period: 60s
+      # After a crash or a power failure, it waits for up to 90 seconds.
+      start_period: 120s
       start_interval: 2s
 
 networks:

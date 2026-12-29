@@ -31,7 +31,13 @@ const navigation: { title: string; entries: Entry[] }[] = [
       { title: 'DNS', icon: 'globe', to: '/dns' },
     ],
   },
-  { title: 'Access', entries: [{ title: 'Secrets', icon: 'key', to: '/secrets' }] },
+  {
+    title: 'Access',
+    entries: [
+      { title: 'People', icon: 'users', to: '/people' },
+      { title: 'Secrets', icon: 'key', to: '/secrets' },
+    ],
+  },
   { title: 'Protection', entries: [{ title: 'Security', icon: 'security', to: '/security', main: true }] },
   { title: 'Operations', entries: [{ title: 'History', icon: 'history', to: '/history' }] },
 ]
@@ -76,12 +82,12 @@ function Navigation({ session, onClick }: { session: GetSessionResponse; onClick
           ))}
         </div>
       ))}
-      <Account session={session} />
+      <Account session={session} onClick={onClick} />
     </nav>
   )
 }
 
-function Account({ session }: { session: GetSessionResponse }) {
+function SignOut() {
   const notice = useNotice()
   const signOut = async () => {
     const response = await fetch('/auth/logout', { method: 'POST' }).catch(() => undefined)
@@ -89,13 +95,18 @@ function Account({ session }: { session: GetSessionResponse }) {
     if (response?.ok) window.location.assign('/sign-in')
     else notice('You are still signed in, because Nodekeep does not answer. Try it again.')
   }
+  return <Button word="Sign out" onClick={() => void signOut()} />
+}
+
+function Account({ session, onClick }: { session: GetSessionResponse; onClick?: () => void }) {
   return (
-    <div className="border-line mt-auto flex flex-col gap-3 border-t px-2.5 pt-4">
+    <div className="border-line mt-auto flex flex-col gap-3 border-t pt-4 [&>:not(a)]:mx-2.5">
+      <NavLink entry={{ title: 'Your apps', icon: 'open', to: '/start' }} onClick={onClick} />
       <p className="truncate">
         {session.user?.name}
         <span className="text-muted block truncate text-xs">{session.version && `Nodekeep ${session.version}`}</span>
       </p>
-      <Button word="Sign out" onClick={() => void signOut()} />
+      <SignOut />
     </div>
   )
 }
@@ -150,6 +161,22 @@ function Waiting({ session }: { session: GetSessionResponse }) {
     <Note tone="high" title={`“${run.title}” waits for you`} action={<ButtonLink word="Continue" to="/runs/$id" params={{ id: run.id }} />}>
       It goes back by itself unless you agree to it.
     </Note>
+  )
+}
+
+/** The frame for people who only use the apps. */
+export function VisitorShell({ children }: { children: ReactNode }) {
+  return (
+    <>
+      <header className="border-line flex min-h-[52px] items-center gap-2.5 border-b px-4 py-2 font-sans text-[15px] font-semibold md:px-8">
+        <Logo />
+        <span className="flex-1">Nodekeep</span>
+        <SignOut />
+      </header>
+      <main id="content" className="mx-auto flex w-full max-w-5xl flex-col gap-5.5 px-4 py-8 md:px-8">
+        {children}
+      </main>
+    </>
   )
 }
 

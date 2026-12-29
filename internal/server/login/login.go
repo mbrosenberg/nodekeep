@@ -1,5 +1,5 @@
-// Package login sends browsers to the identity provider: to sign in, and to confirm a
-// plan with a passkey. It passes the ID token of the provider on to nodekeep-agent,
+// Package login sends browsers to the identity provider: to sign in to Nodekeep or to an
+// app, and to confirm a plan with a passkey. It passes the ID token of the provider on to nodekeep-agent,
 // which alone decides what it proves.
 package login
 
@@ -39,6 +39,8 @@ const (
 
 	sessionCookie = "session"
 	attemptCookie = "attempt"
+	// visitCookie belongs to the address of an app.
+	visitCookie = "visit"
 )
 
 // Config describes the client at the provider.
@@ -46,7 +48,6 @@ type Config struct {
 	Issuer string
 	// Address is where this process reaches the provider, if that is not the issuer.
 	Address   string
-	ClientID  string
 	PublicURL string // where browsers reach nodekeep-server
 	// InsecureCookies lets cookies work over plain HTTP, for local development.
 	InsecureCookies bool
@@ -87,13 +88,16 @@ func New(cfg Config, agent agentclient.Client) (*Handler, error) {
 func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /auth/login", h.login)
 	mux.HandleFunc("GET /auth/confirm", h.confirm)
-	mux.HandleFunc("GET /auth/callback", h.callback)
+	mux.HandleFunc("GET "+agentclient.CallbackPath, func(w http.ResponseWriter, r *http.Request) { h.callback(w, r, "") })
+	mux.HandleFunc("GET /auth/visit", h.visit)
 	mux.HandleFunc("POST /auth/logout", h.logout)
 }
 
 // Token returns the session token that the browser has sent, or "".
-func (h *Handler) Token(r *http.Request) string {
-	cookie, err := r.Cookie(h.cookieName(sessionCookie))
+func (h *Handler) Token(r *http.Request) string { return h.cookie(r, sessionCookie) }
+
+func (h *Handler) cookie(r *http.Request, name string) string {
+	cookie, err := r.Cookie(h.cookieName(name))
 	if err != nil {
 		return ""
 	}
@@ -130,6 +134,8 @@ type attempt struct {
 	Expires  time.Time `json:"expires"`
 	// Plan is the plan to confirm. It is empty for a sign-in.
 	Plan string `json:"plan,omitempty"`
+	// Host is the address of the app to sign in to. It is empty for Nodekeep itself.
+	Host string `json:"host,omitempty"`
 }
 
 func (h *Handler) seal(a attempt) (string, error) {
@@ -142,11 +148,11 @@ func (h *Handler) seal(a attempt) (string, error) {
 
 func (h *Handler) open(r *http.Request) (attempt, error) {
 	var a attempt
-	cookie, err := r.Cookie(h.cookieName(attemptCookie))
-	if err != nil {
+	value := h.cookie(r, attemptCookie)
+	if value == "" {
 		return a, errors.New("this browser has not started an attempt")
 	}
-	sealed, err := base64.RawURLEncoding.DecodeString(cookie.Value)
+	sealed, err := base64.RawURLEncoding.DecodeString(value)
 	if err != nil {
 		return a, errors.New("the cookie of the attempt is malformed")
 	}
@@ -164,8 +170,7 @@ func (h *Handler) open(r *http.Request) (attempt, error) {
 }
 
 func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
-	a := attempt{ReturnTo: localPath(r.URL.Query().Get("return_to")), Nonce: rand.Text()}
-	h.send(w, r, a)
+	h.send(w, r, attempt{ReturnTo: localPath(r.URL.Query().Get("return_to"))})
 }
 
 // confirm asks for the passkey of the user, for one plan. The provider puts the nonce of
@@ -184,12 +189,16 @@ func (h *Handler) confirm(w http.ResponseWriter, r *http.Request) {
 		oauth2.SetAuthURLParam("max_age", "0"), oauth2.SetAuthURLParam("prompt", "login"))
 }
 
-// send remembers the attempt, and sends the browser to the provider.
+// send remembers the attempt, and sends the browser to the provider. Unless it is about a
+// plan, it makes a nonce.
 func (h *Handler) send(w http.ResponseWriter, r *http.Request, a attempt, options ...oauth2.AuthCodeOption) {
 	provider, err := h.discover(r.Context())
 	if err != nil {
 		h.fail(w, r, a, err)
 		return
+	}
+	if a.Plan == "" {
+		a.Nonce = rand.Text()
 	}
 	a.State, a.Verifier, a.Expires = rand.Text(), oauth2.GenerateVerifier(), h.now().Add(attemptTimeout)
 	sealed, err := h.seal(a)
@@ -199,7 +208,7 @@ func (h *Handler) send(w http.ResponseWriter, r *http.Request, a attempt, option
 	}
 	h.setCookie(w, attemptCookie, sealed, attemptTimeout)
 	options = append(options, oidc.Nonce(a.Nonce), oauth2.S256ChallengeOption(a.Verifier))
-	http.Redirect(w, r, h.oauth(provider).AuthCodeURL(a.State, options...), http.StatusSeeOther)
+	http.Redirect(w, r, h.oauth(provider, a.Host).AuthCodeURL(a.State, options...), http.StatusSeeOther)
 }
 
 // discover returns the addresses of the provider, and asks for them on first use.
@@ -219,19 +228,28 @@ func (h *Handler) discover(ctx context.Context) (*oidc.Provider, error) {
 	return provider, nil
 }
 
-func (h *Handler) oauth(provider *oidc.Provider) *oauth2.Config {
-	return &oauth2.Config{
-		ClientID: h.cfg.ClientID, Endpoint: provider.Endpoint(),
-		RedirectURL: strings.TrimRight(h.cfg.PublicURL, "/") + "/auth/callback",
+// oauth describes the sign-in to an app, or to Nodekeep itself if host is empty.
+func (h *Handler) oauth(provider *oidc.Provider, host string) *oauth2.Config {
+	config := &oauth2.Config{
+		ClientID: agentclient.ClientID, Endpoint: provider.Endpoint(),
+		RedirectURL: strings.TrimRight(h.cfg.PublicURL, "/") + agentclient.CallbackPath,
 		Scopes:      []string{oidc.ScopeOpenID, "profile", "email", "groups"},
 	}
+	if host != "" {
+		config.ClientID, config.RedirectURL = agentclient.AppsClientID, agentclient.VisitCallbackURL(host)
+	}
+	return config
 }
 
-// callback receives the browser from the provider.
-func (h *Handler) callback(w http.ResponseWriter, r *http.Request) {
+// callback receives the browser from the provider, at the address of an app or, if host is
+// empty, at the one of Nodekeep.
+func (h *Handler) callback(w http.ResponseWriter, r *http.Request, host string) {
 	a, err := h.open(r)
+	if err == nil && a.Host != host {
+		err = errors.New("the attempt is for another address")
+	}
 	if err != nil {
-		h.fail(w, r, attempt{}, err)
+		h.fail(w, r, attempt{Host: host}, err)
 		return
 	}
 	query := r.URL.Query()
@@ -246,7 +264,7 @@ func (h *Handler) callback(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, a, fmt.Errorf("the identity provider answered %q: %q", code, query.Get("error_description")))
 		return
 	}
-	token, err := h.exchange(r.Context(), query.Get("code"), a.Verifier)
+	token, err := h.exchange(r.Context(), query.Get("code"), a)
 	if err != nil {
 		h.fail(w, r, a, err)
 		return
@@ -255,13 +273,18 @@ func (h *Handler) callback(w http.ResponseWriter, r *http.Request) {
 		h.apply(w, r, a, token)
 		return
 	}
-	response, err := h.agent.SignIn(r.Context(), connect.NewRequest(&nodekeepv1.SignInRequest{IdToken: token, Nonce: a.Nonce}))
+	response, err := h.agent.SignIn(r.Context(), connect.NewRequest(&nodekeepv1.SignInRequest{IdToken: token, Nonce: a.Nonce, Host: host}))
 	if err != nil {
 		h.fail(w, r, a, err)
 		return
 	}
-	h.setCookie(w, sessionCookie, response.Msg.GetSessionToken(), response.Msg.GetExpireTime().AsTime().Sub(h.now()))
-	http.Redirect(w, r, a.ReturnTo, http.StatusSeeOther)
+	name, target := sessionCookie, a.ReturnTo
+	if host != "" {
+		// Traefik reads a path alone as one of this server, which no browser can reach.
+		name, target = visitCookie, "https://"+host+a.ReturnTo
+	}
+	h.setCookie(w, name, response.Msg.GetSessionToken(), response.Msg.GetExpireTime().AsTime().Sub(h.now()))
+	http.Redirect(w, r, target, http.StatusSeeOther)
 }
 
 func (h *Handler) apply(w http.ResponseWriter, r *http.Request, a attempt, token string) {
@@ -276,12 +299,12 @@ func (h *Handler) apply(w http.ResponseWriter, r *http.Request, a attempt, token
 }
 
 // exchange redeems the authorization code for an ID token.
-func (h *Handler) exchange(ctx context.Context, code, verifier string) (string, error) {
+func (h *Handler) exchange(ctx context.Context, code string, a attempt) (string, error) {
 	provider, err := h.discover(ctx)
 	if err != nil {
 		return "", err
 	}
-	token, err := h.oauth(provider).Exchange(oidc.ClientContext(ctx, h.client), code, oauth2.VerifierOption(verifier))
+	token, err := h.oauth(provider, a.Host).Exchange(oidc.ClientContext(ctx, h.client), code, oauth2.VerifierOption(a.Verifier))
 	if err != nil {
 		return "", fmt.Errorf("redeem the authorization code: %w", err)
 	}
@@ -307,7 +330,11 @@ func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
 // fail logs the cause, and returns to the page that the attempt came from. The address
 // contains a code only, because anyone can make a link with a text of their own.
 func (h *Handler) fail(w http.ResponseWriter, r *http.Request, a attempt, err error) {
-	slog.Warn("an attempt at the identity provider has failed", "plan", a.Plan != "", "error", err)
+	slog.Warn("an attempt at the identity provider has failed", "plan", a.Plan != "", "host", a.Host, "error", err)
+	if a.Host != "" {
+		say(w, http.StatusForbidden, message{Title: "The sign-in did not work", Text: "Try it again.", Action: "Sign in with passkey", Href: "/"})
+		return
+	}
 	reason := "failed"
 	switch connect.CodeOf(err) {
 	case connect.CodePermissionDenied:

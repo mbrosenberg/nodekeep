@@ -14,6 +14,7 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/identity"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/agentclient"
@@ -27,8 +28,12 @@ const (
 	sessionLifetime = 12 * time.Hour
 	// idleTimeout ends sessions that are not used.
 	idleTimeout = 2 * time.Hour
-	// touchInterval limits how often the use of a session is stored.
-	touchInterval = time.Minute
+	// A visit is a session for the address of an app. Who may open it is decided for each
+	// request, so it can last longer.
+	visitLifetime    = 30 * 24 * time.Hour
+	visitIdleTimeout = 7 * 24 * time.Hour
+	// The use of a session is stored after this part of the time that it may be idle.
+	touchPart = 100
 
 	// rootSubject stands for root on the node. No user of Pocket ID has this ID.
 	rootSubject = "root"
@@ -39,7 +44,9 @@ const (
 var openTo = map[string]access{
 	nodekeepv1connect.GatewayServiceSignInProcedure:      accessServer,
 	nodekeepv1connect.GatewayServiceSignOutProcedure:     accessUser,
+	nodekeepv1connect.GatewayServiceVisitProcedure:       accessServer,
 	nodekeepv1connect.NodekeepServiceGetSessionProcedure: accessUser,
+	nodekeepv1connect.NodekeepServiceListMyAppsProcedure: accessUser,
 }
 
 type access int
@@ -99,15 +106,13 @@ func (s *service) identify(r *http.Request, need access) (caller, error) {
 	if r.Header.Get(agentclient.LocalHeader) != "" && peer.UID == 0 {
 		return caller{User: store.User{Subject: rootSubject, Name: rootSubject}, admin: true}, nil
 	}
-	who, err := s.fromSession(r.Context(), r.Header.Get(agentclient.SessionHeader))
+	session, err := s.session(r.Context(), "", r.Header.Get(agentclient.SessionHeader))
 	if err != nil {
 		return caller{}, err
 	}
+	who := caller{User: session.User, admin: session.In(platform.AdminGroup), session: session.ID}
 	if need == accessAdmin && !who.admin {
-		record := store.AuditRecord{Actor: who.Actor(), Action: "access", Target: r.URL.Path, Outcome: store.OutcomeDenied, Detail: "Only administrators may do this."}
-		if err := s.Store.AppendLimitedAudit(r.Context(), who.Subject, record); err != nil {
-			slog.Error("cannot record a denial", "error", err)
-		}
+		s.recordDenial(r.Context(), who.User, r.URL.Path, "Only administrators may do this.")
 		return caller{}, connect.NewError(connect.CodePermissionDenied, errors.New("only administrators may do this"))
 	}
 	return who, nil
@@ -115,28 +120,38 @@ func (s *service) identify(r *http.Request, need access) (caller, error) {
 
 var errSignIn = connect.NewError(connect.CodeUnauthenticated, errors.New("sign in to continue"))
 
-func (s *service) fromSession(ctx context.Context, token string) (caller, error) {
+// limits returns how long a session for a host lasts, and how long without being used.
+func limits(host string) (lifetime, idle time.Duration) {
+	if host == "" {
+		return sessionLifetime, idleTimeout
+	}
+	return visitLifetime, visitIdleTimeout
+}
+
+// session returns the session of a token, if it is for this host. The token of a visit is
+// known to the app, so it must not work anywhere else.
+func (s *service) session(ctx context.Context, host, token string) (store.Session, error) {
 	if token == "" {
-		return caller{}, errSignIn
+		return store.Session{}, errSignIn
 	}
 	session, err := s.Store.Session(ctx, hashToken(token))
 	if errors.Is(err, store.ErrNotFound) {
-		return caller{}, errSignIn
+		return store.Session{}, errSignIn
 	}
 	if err != nil {
 		slog.Error("cannot read a session", "error", err)
-		return caller{}, connect.NewError(connect.CodeInternal, errors.New("the session cannot be read"))
+		return store.Session{}, connect.NewError(connect.CodeInternal, errors.New("the session cannot be read"))
 	}
 	now := time.Now()
-	if !now.Before(session.ExpiresAt) || now.Sub(session.LastSeenAt) >= idleTimeout {
-		return caller{}, errSignIn
+	if session.Host != host || !now.Before(session.ExpiresAt) || !now.Before(session.IdleAt) {
+		return store.Session{}, errSignIn
 	}
-	if now.Sub(session.LastSeenAt) >= touchInterval {
-		if err := s.Store.TouchSession(ctx, session.ID, now); err != nil {
+	if _, idle := limits(host); session.IdleAt.Sub(now) < idle-idle/touchPart {
+		if err := s.Store.TouchSession(ctx, session.ID, now.Add(idle)); err != nil {
 			slog.Warn("cannot store the use of a session", "error", err)
 		}
 	}
-	return caller{User: session.User, admin: session.In(platform.AdminGroup), session: session.ID}, nil
+	return session, nil
 }
 
 // hashToken returns what is stored of a session token.
@@ -146,18 +161,42 @@ func hashToken(token string) string {
 }
 
 func (s *service) SignIn(ctx context.Context, req *connect.Request[nodekeepv1.SignInRequest]) (*connect.Response[nodekeepv1.SignInResponse], error) {
-	user, err := s.Identity.User(ctx, req.Msg.GetIdToken(), req.Msg.GetNonce())
+	host, client := req.Msg.GetHost(), agentclient.ClientID
+	if host != "" {
+		client = agentclient.AppsClientID
+	}
+	user, err := s.Identity.User(ctx, client, req.Msg.GetIdToken(), req.Msg.GetNonce())
 	if err != nil {
 		slog.Warn("a sign-in was refused", "error", err)
+		if errors.Is(err, identity.ErrNoPasskey) {
+			s.endCodeSession(ctx, user.Subject)
+		}
 		return nil, err
 	}
 	token, now := rand.Text()+rand.Text(), time.Now()
-	session := store.Session{ID: hashToken(token), User: user, CreatedAt: now, LastSeenAt: now, ExpiresAt: now.Add(sessionLifetime)}
-	if err := s.Store.CreateSession(ctx, session, now.Add(-idleTimeout)); err != nil {
+	lifetime, idle := limits(host)
+	session := store.Session{ID: hashToken(token), Host: host, User: user, CreatedAt: now, IdleAt: now.Add(idle), ExpiresAt: now.Add(lifetime)}
+	if err := s.Store.CreateSession(ctx, session); err != nil {
 		return nil, err
 	}
-	s.record(ctx, user, "Signed in")
+	title := "Signed in"
+	if host != "" {
+		title += " to " + host
+	}
+	s.record(ctx, user, title)
 	return connect.NewResponse(&nodekeepv1.SignInResponse{SessionToken: token, ExpireTime: timestamppb.New(session.ExpiresAt)}), nil
+}
+
+// endCodeSession lets somebody sign in with the passkey that they have just added. Pocket ID
+// would otherwise go on with the session of their link, which is never accepted here.
+func (s *service) endCodeSession(ctx context.Context, subject string) {
+	passkeys, err := s.Platform.People.Passkeys(ctx, subject)
+	if err == nil && len(passkeys) > 0 { // Without one, they still need the session to add it.
+		err = s.Platform.People.EndSessions(ctx, subject)
+	}
+	if err != nil {
+		slog.Warn("cannot end the session of a link", "error", err)
+	}
 }
 
 func (s *service) SignOut(ctx context.Context, _ *connect.Request[nodekeepv1.SignOutRequest]) (*connect.Response[nodekeepv1.SignOutResponse], error) {
@@ -167,6 +206,35 @@ func (s *service) SignOut(ctx context.Context, _ *connect.Request[nodekeepv1.Sig
 	}
 	s.record(ctx, who.User, "Signed out")
 	return connect.NewResponse(&nodekeepv1.SignOutResponse{}), nil
+}
+
+// Visit decides about one request to an app.
+func (s *service) Visit(ctx context.Context, req *connect.Request[nodekeepv1.VisitRequest]) (*connect.Response[nodekeepv1.VisitResponse], error) {
+	host := req.Msg.GetHost()
+	route, _, err := store.Load[platform.Route](ctx, s.Store, platform.KindRoute, host)
+	if err != nil { // No app has this address, or the database is broken.
+		return nil, err
+	}
+	if route.Access == platform.AccessPublic {
+		return connect.NewResponse(&nodekeepv1.VisitResponse{Admitted: true}), nil
+	}
+	session, err := s.session(ctx, host, req.Msg.GetSessionToken())
+	if err != nil {
+		return nil, err
+	}
+	admitted := route.Admits(session.Groups)
+	if !admitted {
+		s.recordDenial(ctx, session.User, host, "None of their groups may open it.")
+	}
+	return connect.NewResponse(&nodekeepv1.VisitResponse{Admitted: admitted, Username: session.Username, Name: session.Name, Email: session.Email, Groups: session.Groups}), nil
+}
+
+// recordDenial adds to the history that a user may not open something.
+func (s *service) recordDenial(ctx context.Context, user store.User, target, detail string) {
+	record := store.AuditRecord{Actor: user.Actor(), Action: "access", Target: target, Outcome: store.OutcomeDenied, Detail: detail}
+	if err := s.Store.AppendLimitedAudit(ctx, user.Subject, record); err != nil {
+		slog.Error("cannot record a denial", "error", err)
+	}
 }
 
 // record adds something to the history that users can do as often as they like.

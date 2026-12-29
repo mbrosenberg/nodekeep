@@ -19,26 +19,30 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc/oidctest"
 )
 
-const keyID = "fake"
+const (
+	keyID = "fake"
+	// clientID is Nodekeep itself.
+	clientID = "nodekeep"
+)
 
 // Person can sign in at the fake identity provider.
 type Person struct {
-	Subject, Name, Email string
-	Groups               []string
+	Subject, Username, Name, Email string
+	Groups                         []string
 }
 
 // Alex is an administrator, and Sam is not.
 var (
-	Alex = Person{"user-alex", "Alex Example", "alex@example.com", []string{"nodekeep-admins", "family"}}
-	Sam  = Person{"user-sam", "Sam Example", "sam@example.com", []string{"family"}}
+	Alex = Person{"user-alex", "alex", "Alex Example", "alex@example.com", []string{"nodekeep-admins", "family"}}
+	Sam  = Person{"user-sam", "sam", "Sam Example", "sam@example.com", []string{"family"}}
 )
 
-// Identity is an OpenID Connect provider that signs in whoever a browser chooses. Set
-// URL to its address before its first use.
+// Identity is the OpenID Connect provider of a fake Pocket ID. It signs in whoever a
+// browser chooses. Set URL to its address before its first use.
 type Identity struct {
-	URL      string
-	ClientID string
-	People   []Person
+	URL string
+	// People has the accounts, and the apps that may ask for a sign-in.
+	People *People
 	// Change may alter the claims of a token before it is signed.
 	Change func(claims map[string]any)
 
@@ -48,19 +52,20 @@ type Identity struct {
 }
 
 type code struct {
+	client    string
 	person    Person
 	nonce     string
 	challenge string
 	redirect  string
 }
 
-// NewIdentity returns a provider for Alex and Sam.
-func NewIdentity(clientID string) *Identity {
+// NewIdentity returns a provider for some accounts.
+func NewIdentity(people *People) *Identity {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		panic(err)
 	}
-	return &Identity{ClientID: clientID, People: []Person{Alex, Sam}, key: key, codes: map[string]code{}}
+	return &Identity{People: people, key: key, codes: map[string]code{}}
 }
 
 var choose = template.Must(template.New("").Parse(`<!doctype html>
@@ -101,18 +106,20 @@ func (i *Identity) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (i *Identity) authorize(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	redirect, err := url.Parse(query.Get("redirect_uri"))
-	if err != nil || query.Get("client_id") != i.ClientID || query.Get("code_challenge_method") != "S256" {
+	client := query.Get("client_id")
+	if err != nil || !i.People.accepts(client, redirect.String()) || query.Get("code_challenge_method") != "S256" {
 		http.Error(w, "invalid request", http.StatusBadRequest)
 		return
 	}
-	selected := slices.IndexFunc(i.People, func(p Person) bool { return p.Subject == query.Get("person") })
+	people := i.People.signingIn()
+	selected := slices.IndexFunc(people, func(p Person) bool { return p.Subject == query.Get("person") })
 	if selected < 0 {
 		type link struct{ Name, URL string }
 		page := struct {
 			Fresh  bool
 			People []link
 		}{Fresh: query.Get("max_age") == "0"}
-		for _, person := range i.People {
+		for _, person := range people {
 			query.Set("person", person.Subject)
 			page.People = append(page.People, link{person.Name, "/authorize?" + query.Encode()})
 		}
@@ -122,7 +129,7 @@ func (i *Identity) authorize(w http.ResponseWriter, r *http.Request) {
 	}
 	id := rand.Text()
 	i.mu.Lock()
-	i.codes[id] = code{i.People[selected], query.Get("nonce"), query.Get("code_challenge"), redirect.String()}
+	i.codes[id] = code{client, people[selected], query.Get("nonce"), query.Get("code_challenge"), redirect.String()}
 	i.mu.Unlock()
 	redirect.RawQuery = url.Values{"code": {id}, "state": {query.Get("state")}}.Encode()
 	http.Redirect(w, r, redirect.String(), http.StatusSeeOther)
@@ -137,15 +144,19 @@ func (i *Identity) redeem(form url.Values) (string, bool) {
 	if !ok || entry.challenge != encode(sum[:]) || entry.redirect != form.Get("redirect_uri") {
 		return "", false
 	}
-	return i.Token(entry.person, entry.nonce), true
+	return i.token(entry.client, entry.person, entry.nonce), true
 }
 
-// Token returns an ID token for a person who has just used their passkey.
+// Token returns an ID token of Nodekeep for a person who has just used their passkey.
 func (i *Identity) Token(person Person, nonce string) string {
+	return i.token(clientID, person, nonce)
+}
+
+func (i *Identity) token(client string, person Person, nonce string) string {
 	now := time.Now().Unix()
 	claims := map[string]any{
-		"iss": i.URL, "aud": i.ClientID, "sub": person.Subject, "iat": now, "exp": now + 300, "auth_time": now, "nonce": nonce, "amr": []string{"phr"},
-		"name": person.Name, "email": person.Email, "groups": person.Groups,
+		"iss": i.URL, "aud": client, "sub": person.Subject, "iat": now, "exp": now + 300, "auth_time": now, "nonce": nonce, "amr": []string{"phr"},
+		"name": person.Name, "preferred_username": person.Username, "email": person.Email, "groups": person.Groups,
 	}
 	if i.Change != nil {
 		i.Change(claims)

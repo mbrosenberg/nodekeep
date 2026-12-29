@@ -10,6 +10,8 @@ services:
       - --entrypoints.web.http.redirections.entrypoint.to=websecure
       - --entrypoints.websecure.address=:443
       - --entrypoints.websecure.http.middlewares=headers@file
+      # Many apps read Remote_User as Remote-User, which only Nodekeep may set.
+      - --entrypoints.websecure.http.aliasheadersstrategy=delete
       - --providers.file.directory=/etc/traefik/dynamic
       - --providers.file.watch=true
 [[- if ne .Certificate.Method "own" ]]

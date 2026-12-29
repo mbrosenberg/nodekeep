@@ -11,6 +11,8 @@ message SignInRequest {
   string id_token = 1 [debug_redact = true];
   // The nonce that the server has asked for.
   string nonce = 2;
+  // The address of the app that the session is for. Empty for Nodekeep itself.
+  string host = 3;
 }
 
 message SignInResponse {
@@ -23,6 +25,22 @@ message SignInResponse {
 message SignOutRequest {}
 
 message SignOutResponse {}
+
+message VisitRequest {
+  string host = 1;
+  // Token of a session for this address. Empty before the sign-in.
+  string session_token = 2 [debug_redact = true];
+}
+
+message VisitResponse {
+  // Whether the visitor may open the address.
+  bool admitted = 1;
+  // Who the visitor is. Empty if the address needs no sign-in.
+  string username = 2;
+  string name = 3;
+  string email = 4;
+  repeated string groups = 5;
+}
 
 message GetSessionRequest {}
 

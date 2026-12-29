@@ -117,6 +117,15 @@ const (
 	// NodekeepServiceLookUpNameProcedure is the fully-qualified name of the NodekeepService's
 	// LookUpName RPC.
 	NodekeepServiceLookUpNameProcedure = "/nodekeep.v1.NodekeepService/LookUpName"
+	// NodekeepServiceListPeopleProcedure is the fully-qualified name of the NodekeepService's
+	// ListPeople RPC.
+	NodekeepServiceListPeopleProcedure = "/nodekeep.v1.NodekeepService/ListPeople"
+	// NodekeepServiceListGroupsProcedure is the fully-qualified name of the NodekeepService's
+	// ListGroups RPC.
+	NodekeepServiceListGroupsProcedure = "/nodekeep.v1.NodekeepService/ListGroups"
+	// NodekeepServiceListMyAppsProcedure is the fully-qualified name of the NodekeepService's
+	// ListMyApps RPC.
+	NodekeepServiceListMyAppsProcedure = "/nodekeep.v1.NodekeepService/ListMyApps"
 	// NodekeepServicePlanChangeProcedure is the fully-qualified name of the NodekeepService's
 	// PlanChange RPC.
 	NodekeepServicePlanChangeProcedure = "/nodekeep.v1.NodekeepService/PlanChange"
@@ -149,6 +158,8 @@ const (
 	GatewayServiceSignInProcedure = "/nodekeep.v1.GatewayService/SignIn"
 	// GatewayServiceSignOutProcedure is the fully-qualified name of the GatewayService's SignOut RPC.
 	GatewayServiceSignOutProcedure = "/nodekeep.v1.GatewayService/SignOut"
+	// GatewayServiceVisitProcedure is the fully-qualified name of the GatewayService's Visit RPC.
+	GatewayServiceVisitProcedure = "/nodekeep.v1.GatewayService/Visit"
 )
 
 // NodekeepServiceClient is a client for the nodekeep.v1.NodekeepService service.
@@ -207,6 +218,12 @@ type NodekeepServiceClient interface {
 	GetNetwork(context.Context, *connect.Request[v1.GetNetworkRequest]) (*connect.Response[v1.GetNetworkResponse], error)
 	// LookUpName asks for the addresses of a name, at home and on the internet.
 	LookUpName(context.Context, *connect.Request[v1.LookUpNameRequest]) (*connect.Response[v1.LookUpNameResponse], error)
+	// ListPeople returns everyone who has an account, and the groups.
+	ListPeople(context.Context, *connect.Request[v1.ListPeopleRequest]) (*connect.Response[v1.ListPeopleResponse], error)
+	// ListGroups returns the names of the groups, without what they open.
+	ListGroups(context.Context, *connect.Request[v1.ListGroupsRequest]) (*connect.Response[v1.ListGroupsResponse], error)
+	// ListMyApps returns the apps that the user can open.
+	ListMyApps(context.Context, *connect.Request[v1.ListMyAppsRequest]) (*connect.Response[v1.ListMyAppsResponse], error)
 	// PlanChange says exactly what a change will do, and changes nothing.
 	PlanChange(context.Context, *connect.Request[v1.PlanChangeRequest]) (*connect.Response[v1.PlanChangeResponse], error)
 	// GetPlan returns a plan that was not applied yet, to the user who made it.
@@ -429,6 +446,27 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
+		listPeople: connect.NewClient[v1.ListPeopleRequest, v1.ListPeopleResponse](
+			httpClient,
+			baseURL+NodekeepServiceListPeopleProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("ListPeople")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		listGroups: connect.NewClient[v1.ListGroupsRequest, v1.ListGroupsResponse](
+			httpClient,
+			baseURL+NodekeepServiceListGroupsProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("ListGroups")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		listMyApps: connect.NewClient[v1.ListMyAppsRequest, v1.ListMyAppsResponse](
+			httpClient,
+			baseURL+NodekeepServiceListMyAppsProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("ListMyApps")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
 		planChange: connect.NewClient[v1.PlanChangeRequest, v1.PlanChangeResponse](
 			httpClient,
 			baseURL+NodekeepServicePlanChangeProcedure,
@@ -525,6 +563,9 @@ type nodekeepServiceClient struct {
 	listHardening       *connect.Client[v1.ListHardeningRequest, v1.ListHardeningResponse]
 	getNetwork          *connect.Client[v1.GetNetworkRequest, v1.GetNetworkResponse]
 	lookUpName          *connect.Client[v1.LookUpNameRequest, v1.LookUpNameResponse]
+	listPeople          *connect.Client[v1.ListPeopleRequest, v1.ListPeopleResponse]
+	listGroups          *connect.Client[v1.ListGroupsRequest, v1.ListGroupsResponse]
+	listMyApps          *connect.Client[v1.ListMyAppsRequest, v1.ListMyAppsResponse]
 	planChange          *connect.Client[v1.PlanChangeRequest, v1.PlanChangeResponse]
 	getPlan             *connect.Client[v1.GetPlanRequest, v1.GetPlanResponse]
 	applyPlan           *connect.Client[v1.ApplyPlanRequest, v1.ApplyPlanResponse]
@@ -672,6 +713,21 @@ func (c *nodekeepServiceClient) LookUpName(ctx context.Context, req *connect.Req
 	return c.lookUpName.CallUnary(ctx, req)
 }
 
+// ListPeople calls nodekeep.v1.NodekeepService.ListPeople.
+func (c *nodekeepServiceClient) ListPeople(ctx context.Context, req *connect.Request[v1.ListPeopleRequest]) (*connect.Response[v1.ListPeopleResponse], error) {
+	return c.listPeople.CallUnary(ctx, req)
+}
+
+// ListGroups calls nodekeep.v1.NodekeepService.ListGroups.
+func (c *nodekeepServiceClient) ListGroups(ctx context.Context, req *connect.Request[v1.ListGroupsRequest]) (*connect.Response[v1.ListGroupsResponse], error) {
+	return c.listGroups.CallUnary(ctx, req)
+}
+
+// ListMyApps calls nodekeep.v1.NodekeepService.ListMyApps.
+func (c *nodekeepServiceClient) ListMyApps(ctx context.Context, req *connect.Request[v1.ListMyAppsRequest]) (*connect.Response[v1.ListMyAppsResponse], error) {
+	return c.listMyApps.CallUnary(ctx, req)
+}
+
 // PlanChange calls nodekeep.v1.NodekeepService.PlanChange.
 func (c *nodekeepServiceClient) PlanChange(ctx context.Context, req *connect.Request[v1.PlanChangeRequest]) (*connect.Response[v1.PlanChangeResponse], error) {
 	return c.planChange.CallUnary(ctx, req)
@@ -778,6 +834,12 @@ type NodekeepServiceHandler interface {
 	GetNetwork(context.Context, *connect.Request[v1.GetNetworkRequest]) (*connect.Response[v1.GetNetworkResponse], error)
 	// LookUpName asks for the addresses of a name, at home and on the internet.
 	LookUpName(context.Context, *connect.Request[v1.LookUpNameRequest]) (*connect.Response[v1.LookUpNameResponse], error)
+	// ListPeople returns everyone who has an account, and the groups.
+	ListPeople(context.Context, *connect.Request[v1.ListPeopleRequest]) (*connect.Response[v1.ListPeopleResponse], error)
+	// ListGroups returns the names of the groups, without what they open.
+	ListGroups(context.Context, *connect.Request[v1.ListGroupsRequest]) (*connect.Response[v1.ListGroupsResponse], error)
+	// ListMyApps returns the apps that the user can open.
+	ListMyApps(context.Context, *connect.Request[v1.ListMyAppsRequest]) (*connect.Response[v1.ListMyAppsResponse], error)
 	// PlanChange says exactly what a change will do, and changes nothing.
 	PlanChange(context.Context, *connect.Request[v1.PlanChangeRequest]) (*connect.Response[v1.PlanChangeResponse], error)
 	// GetPlan returns a plan that was not applied yet, to the user who made it.
@@ -996,6 +1058,27 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
+	nodekeepServiceListPeopleHandler := connect.NewUnaryHandler(
+		NodekeepServiceListPeopleProcedure,
+		svc.ListPeople,
+		connect.WithSchema(nodekeepServiceMethods.ByName("ListPeople")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceListGroupsHandler := connect.NewUnaryHandler(
+		NodekeepServiceListGroupsProcedure,
+		svc.ListGroups,
+		connect.WithSchema(nodekeepServiceMethods.ByName("ListGroups")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceListMyAppsHandler := connect.NewUnaryHandler(
+		NodekeepServiceListMyAppsProcedure,
+		svc.ListMyApps,
+		connect.WithSchema(nodekeepServiceMethods.ByName("ListMyApps")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
 	nodekeepServicePlanChangeHandler := connect.NewUnaryHandler(
 		NodekeepServicePlanChangeProcedure,
 		svc.PlanChange,
@@ -1116,6 +1199,12 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 			nodekeepServiceGetNetworkHandler.ServeHTTP(w, r)
 		case NodekeepServiceLookUpNameProcedure:
 			nodekeepServiceLookUpNameHandler.ServeHTTP(w, r)
+		case NodekeepServiceListPeopleProcedure:
+			nodekeepServiceListPeopleHandler.ServeHTTP(w, r)
+		case NodekeepServiceListGroupsProcedure:
+			nodekeepServiceListGroupsHandler.ServeHTTP(w, r)
+		case NodekeepServiceListMyAppsProcedure:
+			nodekeepServiceListMyAppsHandler.ServeHTTP(w, r)
 		case NodekeepServicePlanChangeProcedure:
 			nodekeepServicePlanChangeHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetPlanProcedure:
@@ -1253,6 +1342,18 @@ func (UnimplementedNodekeepServiceHandler) LookUpName(context.Context, *connect.
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.LookUpName is not implemented"))
 }
 
+func (UnimplementedNodekeepServiceHandler) ListPeople(context.Context, *connect.Request[v1.ListPeopleRequest]) (*connect.Response[v1.ListPeopleResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListPeople is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) ListGroups(context.Context, *connect.Request[v1.ListGroupsRequest]) (*connect.Response[v1.ListGroupsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListGroups is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) ListMyApps(context.Context, *connect.Request[v1.ListMyAppsRequest]) (*connect.Response[v1.ListMyAppsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListMyApps is not implemented"))
+}
+
 func (UnimplementedNodekeepServiceHandler) PlanChange(context.Context, *connect.Request[v1.PlanChangeRequest]) (*connect.Response[v1.PlanChangeResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.PlanChange is not implemented"))
 }
@@ -1299,6 +1400,9 @@ type GatewayServiceClient interface {
 	SignIn(context.Context, *connect.Request[v1.SignInRequest]) (*connect.Response[v1.SignInResponse], error)
 	// SignOut ends the session.
 	SignOut(context.Context, *connect.Request[v1.SignOutRequest]) (*connect.Response[v1.SignOutResponse], error)
+	// Visit says whether somebody may open the address of an app. Traefik asks for each
+	// request.
+	Visit(context.Context, *connect.Request[v1.VisitRequest]) (*connect.Response[v1.VisitResponse], error)
 }
 
 // NewGatewayServiceClient constructs a client for the nodekeep.v1.GatewayService service. By
@@ -1324,6 +1428,12 @@ func NewGatewayServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(gatewayServiceMethods.ByName("SignOut")),
 			connect.WithClientOptions(opts...),
 		),
+		visit: connect.NewClient[v1.VisitRequest, v1.VisitResponse](
+			httpClient,
+			baseURL+GatewayServiceVisitProcedure,
+			connect.WithSchema(gatewayServiceMethods.ByName("Visit")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -1331,6 +1441,7 @@ func NewGatewayServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 type gatewayServiceClient struct {
 	signIn  *connect.Client[v1.SignInRequest, v1.SignInResponse]
 	signOut *connect.Client[v1.SignOutRequest, v1.SignOutResponse]
+	visit   *connect.Client[v1.VisitRequest, v1.VisitResponse]
 }
 
 // SignIn calls nodekeep.v1.GatewayService.SignIn.
@@ -1343,12 +1454,20 @@ func (c *gatewayServiceClient) SignOut(ctx context.Context, req *connect.Request
 	return c.signOut.CallUnary(ctx, req)
 }
 
+// Visit calls nodekeep.v1.GatewayService.Visit.
+func (c *gatewayServiceClient) Visit(ctx context.Context, req *connect.Request[v1.VisitRequest]) (*connect.Response[v1.VisitResponse], error) {
+	return c.visit.CallUnary(ctx, req)
+}
+
 // GatewayServiceHandler is an implementation of the nodekeep.v1.GatewayService service.
 type GatewayServiceHandler interface {
 	// SignIn starts a session for the user of an ID token.
 	SignIn(context.Context, *connect.Request[v1.SignInRequest]) (*connect.Response[v1.SignInResponse], error)
 	// SignOut ends the session.
 	SignOut(context.Context, *connect.Request[v1.SignOutRequest]) (*connect.Response[v1.SignOutResponse], error)
+	// Visit says whether somebody may open the address of an app. Traefik asks for each
+	// request.
+	Visit(context.Context, *connect.Request[v1.VisitRequest]) (*connect.Response[v1.VisitResponse], error)
 }
 
 // NewGatewayServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -1370,12 +1489,20 @@ func NewGatewayServiceHandler(svc GatewayServiceHandler, opts ...connect.Handler
 		connect.WithSchema(gatewayServiceMethods.ByName("SignOut")),
 		connect.WithHandlerOptions(opts...),
 	)
+	gatewayServiceVisitHandler := connect.NewUnaryHandler(
+		GatewayServiceVisitProcedure,
+		svc.Visit,
+		connect.WithSchema(gatewayServiceMethods.ByName("Visit")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/nodekeep.v1.GatewayService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case GatewayServiceSignInProcedure:
 			gatewayServiceSignInHandler.ServeHTTP(w, r)
 		case GatewayServiceSignOutProcedure:
 			gatewayServiceSignOutHandler.ServeHTTP(w, r)
+		case GatewayServiceVisitProcedure:
+			gatewayServiceVisitHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -1391,4 +1518,8 @@ func (UnimplementedGatewayServiceHandler) SignIn(context.Context, *connect.Reque
 
 func (UnimplementedGatewayServiceHandler) SignOut(context.Context, *connect.Request[v1.SignOutRequest]) (*connect.Response[v1.SignOutResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.GatewayService.SignOut is not implemented"))
+}
+
+func (UnimplementedGatewayServiceHandler) Visit(context.Context, *connect.Request[v1.VisitRequest]) (*connect.Response[v1.VisitResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.GatewayService.Visit is not implemented"))
 }

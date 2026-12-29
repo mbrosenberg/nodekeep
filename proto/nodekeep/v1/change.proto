@@ -8,6 +8,7 @@ import "nodekeep/v1/container.proto";
 import "nodekeep/v1/docker.proto";
 import "nodekeep/v1/hardening.proto";
 import "nodekeep/v1/network.proto";
+import "nodekeep/v1/people.proto";
 import "nodekeep/v1/secret.proto";
 import "nodekeep/v1/security.proto";
 import "nodekeep/v1/settings.proto";
@@ -56,6 +57,13 @@ message Change {
     SetName set_name = 37;
     RemoveName remove_name = 38;
     ChangeSettings change_settings = 39;
+    SavePerson save_person = 40;
+    RemovePerson remove_person = 41;
+    MakePasskeyLink make_passkey_link = 42;
+    RemovePasskey remove_passkey = 43;
+    SignOutPerson sign_out_person = 44;
+    AddGroup add_group = 45;
+    RemoveGroup remove_group = 46;
   }
 }
 
@@ -242,6 +250,8 @@ message GetRunResultResponse {
   string hint = 3;
   // The file whose content the value is, if it is one.
   VolumePath file = 4;
+  // Whether the value is an address to open, which a phone can scan.
+  bool link = 5;
 }
 
 // VolumePath is a file in a volume.
@@ -267,4 +277,5 @@ enum Topic {
   TOPIC_SECURITY = 5;
   TOPIC_HARDENING = 6;
   TOPIC_NETWORK = 7;
+  TOPIC_PEOPLE = 8;
 }

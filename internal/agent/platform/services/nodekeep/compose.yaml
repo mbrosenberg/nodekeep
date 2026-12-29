@@ -12,7 +12,6 @@ services:
       NODEKEEP_PUBLIC_URL: [[ .URL ]]
       NODEKEEP_OIDC_ISSUER: [[ .Issuer ]]
       NODEKEEP_OIDC_ADDRESS: [[ .PocketID ]]
-      NODEKEEP_OIDC_CLIENT_ID: [[ .ClientID ]]
     volumes:
       # The directory, not the socket, so that a new socket appears here too.
       - [[ .Socket ]]:/run/nodekeep:ro

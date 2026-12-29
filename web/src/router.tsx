@@ -8,12 +8,14 @@ import { HardeningPage } from './pages/hardening'
 import { HistoryPage } from './pages/history'
 import { DnsPage } from './pages/dns'
 import { DomainPage } from './pages/domain'
+import { AddPersonPage, PeoplePage, PersonPage } from './pages/people'
 import { PlanPage } from './pages/plan'
 import { AddressesPage, AddressPage } from './pages/routing'
 import { RunPage } from './pages/run'
 import { AddSecretPage, SecretAccessPage, SecretListPage, SecretPage, SecretReadsPage, VaultPage } from './pages/secrets'
 import { AcceptedPage, PatchesPage, VulnerabilitiesPage } from './pages/security'
 import { SignInPage } from './pages/sign-in'
+import { StartPage } from './pages/start'
 import { VulnerabilityPage } from './pages/vulnerability'
 import { AppsPage, PlatformPage } from './pages/workloads'
 import { NotFound, Root } from './ui/root'
@@ -62,6 +64,10 @@ const routes = root.addChildren([
   }),
   createRoute({ getParentRoute: () => root, path: '/routing/domain', component: DomainPage }),
   createRoute({ getParentRoute: () => root, path: '/dns', component: DnsPage }),
+  createRoute({ getParentRoute: () => root, path: '/people', component: PeoplePage }),
+  createRoute({ getParentRoute: () => root, path: '/people/$id', component: PersonPage }),
+  createRoute({ getParentRoute: () => root, path: '/add-person', component: AddPersonPage }),
+  createRoute({ getParentRoute: () => root, path: '/start', component: StartPage }),
   createRoute({ getParentRoute: () => root, path: '/secrets', component: SecretListPage }),
   createRoute({ getParentRoute: () => root, path: '/secrets/access', component: SecretAccessPage }),
   createRoute({ getParentRoute: () => root, path: '/secrets/reads', component: SecretReadsPage }),

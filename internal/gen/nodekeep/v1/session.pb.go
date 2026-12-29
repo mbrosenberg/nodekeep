@@ -27,7 +27,9 @@ type SignInRequest struct {
 	// ID token of the identity provider.
 	IdToken string `protobuf:"bytes,1,opt,name=id_token,json=idToken,proto3" json:"id_token,omitempty"`
 	// The nonce that the server has asked for.
-	Nonce         string `protobuf:"bytes,2,opt,name=nonce,proto3" json:"nonce,omitempty"`
+	Nonce string `protobuf:"bytes,2,opt,name=nonce,proto3" json:"nonce,omitempty"`
+	// The address of the app that the session is for. Empty for Nodekeep itself.
+	Host          string `protobuf:"bytes,3,opt,name=host,proto3" json:"host,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -72,6 +74,13 @@ func (x *SignInRequest) GetIdToken() string {
 func (x *SignInRequest) GetNonce() string {
 	if x != nil {
 		return x.Nonce
+	}
+	return ""
+}
+
+func (x *SignInRequest) GetHost() string {
+	if x != nil {
+		return x.Host
 	}
 	return ""
 }
@@ -202,6 +211,137 @@ func (*SignOutResponse) Descriptor() ([]byte, []int) {
 	return file_nodekeep_v1_session_proto_rawDescGZIP(), []int{3}
 }
 
+type VisitRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Host  string                 `protobuf:"bytes,1,opt,name=host,proto3" json:"host,omitempty"`
+	// Token of a session for this address. Empty before the sign-in.
+	SessionToken  string `protobuf:"bytes,2,opt,name=session_token,json=sessionToken,proto3" json:"session_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *VisitRequest) Reset() {
+	*x = VisitRequest{}
+	mi := &file_nodekeep_v1_session_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *VisitRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*VisitRequest) ProtoMessage() {}
+
+func (x *VisitRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_session_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use VisitRequest.ProtoReflect.Descriptor instead.
+func (*VisitRequest) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_session_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *VisitRequest) GetHost() string {
+	if x != nil {
+		return x.Host
+	}
+	return ""
+}
+
+func (x *VisitRequest) GetSessionToken() string {
+	if x != nil {
+		return x.SessionToken
+	}
+	return ""
+}
+
+type VisitResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Whether the visitor may open the address.
+	Admitted bool `protobuf:"varint,1,opt,name=admitted,proto3" json:"admitted,omitempty"`
+	// Who the visitor is. Empty if the address needs no sign-in.
+	Username      string   `protobuf:"bytes,2,opt,name=username,proto3" json:"username,omitempty"`
+	Name          string   `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	Email         string   `protobuf:"bytes,4,opt,name=email,proto3" json:"email,omitempty"`
+	Groups        []string `protobuf:"bytes,5,rep,name=groups,proto3" json:"groups,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *VisitResponse) Reset() {
+	*x = VisitResponse{}
+	mi := &file_nodekeep_v1_session_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *VisitResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*VisitResponse) ProtoMessage() {}
+
+func (x *VisitResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_session_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use VisitResponse.ProtoReflect.Descriptor instead.
+func (*VisitResponse) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_session_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *VisitResponse) GetAdmitted() bool {
+	if x != nil {
+		return x.Admitted
+	}
+	return false
+}
+
+func (x *VisitResponse) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *VisitResponse) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *VisitResponse) GetEmail() string {
+	if x != nil {
+		return x.Email
+	}
+	return ""
+}
+
+func (x *VisitResponse) GetGroups() []string {
+	if x != nil {
+		return x.Groups
+	}
+	return nil
+}
+
 type GetSessionRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -210,7 +350,7 @@ type GetSessionRequest struct {
 
 func (x *GetSessionRequest) Reset() {
 	*x = GetSessionRequest{}
-	mi := &file_nodekeep_v1_session_proto_msgTypes[4]
+	mi := &file_nodekeep_v1_session_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -222,7 +362,7 @@ func (x *GetSessionRequest) String() string {
 func (*GetSessionRequest) ProtoMessage() {}
 
 func (x *GetSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_session_proto_msgTypes[4]
+	mi := &file_nodekeep_v1_session_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -235,7 +375,7 @@ func (x *GetSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSessionRequest.ProtoReflect.Descriptor instead.
 func (*GetSessionRequest) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_session_proto_rawDescGZIP(), []int{4}
+	return file_nodekeep_v1_session_proto_rawDescGZIP(), []int{6}
 }
 
 type GetSessionResponse struct {
@@ -252,7 +392,7 @@ type GetSessionResponse struct {
 
 func (x *GetSessionResponse) Reset() {
 	*x = GetSessionResponse{}
-	mi := &file_nodekeep_v1_session_proto_msgTypes[5]
+	mi := &file_nodekeep_v1_session_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -264,7 +404,7 @@ func (x *GetSessionResponse) String() string {
 func (*GetSessionResponse) ProtoMessage() {}
 
 func (x *GetSessionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_session_proto_msgTypes[5]
+	mi := &file_nodekeep_v1_session_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -277,7 +417,7 @@ func (x *GetSessionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSessionResponse.ProtoReflect.Descriptor instead.
 func (*GetSessionResponse) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_session_proto_rawDescGZIP(), []int{5}
+	return file_nodekeep_v1_session_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *GetSessionResponse) GetUser() *User {
@@ -319,7 +459,7 @@ type WaitingRun struct {
 
 func (x *WaitingRun) Reset() {
 	*x = WaitingRun{}
-	mi := &file_nodekeep_v1_session_proto_msgTypes[6]
+	mi := &file_nodekeep_v1_session_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -331,7 +471,7 @@ func (x *WaitingRun) String() string {
 func (*WaitingRun) ProtoMessage() {}
 
 func (x *WaitingRun) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_session_proto_msgTypes[6]
+	mi := &file_nodekeep_v1_session_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -344,7 +484,7 @@ func (x *WaitingRun) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WaitingRun.ProtoReflect.Descriptor instead.
 func (*WaitingRun) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_session_proto_rawDescGZIP(), []int{6}
+	return file_nodekeep_v1_session_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *WaitingRun) GetId() string {
@@ -374,7 +514,7 @@ type User struct {
 
 func (x *User) Reset() {
 	*x = User{}
-	mi := &file_nodekeep_v1_session_proto_msgTypes[7]
+	mi := &file_nodekeep_v1_session_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -386,7 +526,7 @@ func (x *User) String() string {
 func (*User) ProtoMessage() {}
 
 func (x *User) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_session_proto_msgTypes[7]
+	mi := &file_nodekeep_v1_session_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -399,7 +539,7 @@ func (x *User) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use User.ProtoReflect.Descriptor instead.
 func (*User) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_session_proto_rawDescGZIP(), []int{7}
+	return file_nodekeep_v1_session_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *User) GetName() string {
@@ -436,7 +576,7 @@ type Node struct {
 
 func (x *Node) Reset() {
 	*x = Node{}
-	mi := &file_nodekeep_v1_session_proto_msgTypes[8]
+	mi := &file_nodekeep_v1_session_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -448,7 +588,7 @@ func (x *Node) String() string {
 func (*Node) ProtoMessage() {}
 
 func (x *Node) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_session_proto_msgTypes[8]
+	mi := &file_nodekeep_v1_session_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -461,7 +601,7 @@ func (x *Node) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Node.ProtoReflect.Descriptor instead.
 func (*Node) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_session_proto_rawDescGZIP(), []int{8}
+	return file_nodekeep_v1_session_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *Node) GetName() string {
@@ -493,7 +633,7 @@ type GetLoadRequest struct {
 
 func (x *GetLoadRequest) Reset() {
 	*x = GetLoadRequest{}
-	mi := &file_nodekeep_v1_session_proto_msgTypes[9]
+	mi := &file_nodekeep_v1_session_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -505,7 +645,7 @@ func (x *GetLoadRequest) String() string {
 func (*GetLoadRequest) ProtoMessage() {}
 
 func (x *GetLoadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_session_proto_msgTypes[9]
+	mi := &file_nodekeep_v1_session_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -518,7 +658,7 @@ func (x *GetLoadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetLoadRequest.ProtoReflect.Descriptor instead.
 func (*GetLoadRequest) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_session_proto_rawDescGZIP(), []int{9}
+	return file_nodekeep_v1_session_proto_rawDescGZIP(), []int{11}
 }
 
 type GetLoadResponse struct {
@@ -537,7 +677,7 @@ type GetLoadResponse struct {
 
 func (x *GetLoadResponse) Reset() {
 	*x = GetLoadResponse{}
-	mi := &file_nodekeep_v1_session_proto_msgTypes[10]
+	mi := &file_nodekeep_v1_session_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -549,7 +689,7 @@ func (x *GetLoadResponse) String() string {
 func (*GetLoadResponse) ProtoMessage() {}
 
 func (x *GetLoadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_session_proto_msgTypes[10]
+	mi := &file_nodekeep_v1_session_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -562,7 +702,7 @@ func (x *GetLoadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetLoadResponse.ProtoReflect.Descriptor instead.
 func (*GetLoadResponse) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_session_proto_rawDescGZIP(), []int{10}
+	return file_nodekeep_v1_session_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *GetLoadResponse) GetCpuPercent() float64 {
@@ -611,16 +751,26 @@ var File_nodekeep_v1_session_proto protoreflect.FileDescriptor
 
 const file_nodekeep_v1_session_proto_rawDesc = "" +
 	"\n" +
-	"\x19nodekeep/v1/session.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"E\n" +
+	"\x19nodekeep/v1/session.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"Y\n" +
 	"\rSignInRequest\x12\x1e\n" +
 	"\bid_token\x18\x01 \x01(\tB\x03\x80\x01\x01R\aidToken\x12\x14\n" +
-	"\x05nonce\x18\x02 \x01(\tR\x05nonce\"w\n" +
+	"\x05nonce\x18\x02 \x01(\tR\x05nonce\x12\x12\n" +
+	"\x04host\x18\x03 \x01(\tR\x04host\"w\n" +
 	"\x0eSignInResponse\x12(\n" +
 	"\rsession_token\x18\x01 \x01(\tB\x03\x80\x01\x01R\fsessionToken\x12;\n" +
 	"\vexpire_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"expireTime\"\x10\n" +
 	"\x0eSignOutRequest\"\x11\n" +
-	"\x0fSignOutResponse\"\x13\n" +
+	"\x0fSignOutResponse\"L\n" +
+	"\fVisitRequest\x12\x12\n" +
+	"\x04host\x18\x01 \x01(\tR\x04host\x12(\n" +
+	"\rsession_token\x18\x02 \x01(\tB\x03\x80\x01\x01R\fsessionToken\"\x89\x01\n" +
+	"\rVisitResponse\x12\x1a\n" +
+	"\badmitted\x18\x01 \x01(\bR\badmitted\x12\x1a\n" +
+	"\busername\x18\x02 \x01(\tR\busername\x12\x12\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\x12\x14\n" +
+	"\x05email\x18\x04 \x01(\tR\x05email\x12\x16\n" +
+	"\x06groups\x18\x05 \x03(\tR\x06groups\"\x13\n" +
 	"\x11GetSessionRequest\"\xb6\x01\n" +
 	"\x12GetSessionResponse\x12%\n" +
 	"\x04user\x18\x01 \x01(\v2\x11.nodekeep.v1.UserR\x04user\x12%\n" +
@@ -663,26 +813,28 @@ func file_nodekeep_v1_session_proto_rawDescGZIP() []byte {
 	return file_nodekeep_v1_session_proto_rawDescData
 }
 
-var file_nodekeep_v1_session_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_nodekeep_v1_session_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_nodekeep_v1_session_proto_goTypes = []any{
 	(*SignInRequest)(nil),         // 0: nodekeep.v1.SignInRequest
 	(*SignInResponse)(nil),        // 1: nodekeep.v1.SignInResponse
 	(*SignOutRequest)(nil),        // 2: nodekeep.v1.SignOutRequest
 	(*SignOutResponse)(nil),       // 3: nodekeep.v1.SignOutResponse
-	(*GetSessionRequest)(nil),     // 4: nodekeep.v1.GetSessionRequest
-	(*GetSessionResponse)(nil),    // 5: nodekeep.v1.GetSessionResponse
-	(*WaitingRun)(nil),            // 6: nodekeep.v1.WaitingRun
-	(*User)(nil),                  // 7: nodekeep.v1.User
-	(*Node)(nil),                  // 8: nodekeep.v1.Node
-	(*GetLoadRequest)(nil),        // 9: nodekeep.v1.GetLoadRequest
-	(*GetLoadResponse)(nil),       // 10: nodekeep.v1.GetLoadResponse
-	(*timestamppb.Timestamp)(nil), // 11: google.protobuf.Timestamp
+	(*VisitRequest)(nil),          // 4: nodekeep.v1.VisitRequest
+	(*VisitResponse)(nil),         // 5: nodekeep.v1.VisitResponse
+	(*GetSessionRequest)(nil),     // 6: nodekeep.v1.GetSessionRequest
+	(*GetSessionResponse)(nil),    // 7: nodekeep.v1.GetSessionResponse
+	(*WaitingRun)(nil),            // 8: nodekeep.v1.WaitingRun
+	(*User)(nil),                  // 9: nodekeep.v1.User
+	(*Node)(nil),                  // 10: nodekeep.v1.Node
+	(*GetLoadRequest)(nil),        // 11: nodekeep.v1.GetLoadRequest
+	(*GetLoadResponse)(nil),       // 12: nodekeep.v1.GetLoadResponse
+	(*timestamppb.Timestamp)(nil), // 13: google.protobuf.Timestamp
 }
 var file_nodekeep_v1_session_proto_depIdxs = []int32{
-	11, // 0: nodekeep.v1.SignInResponse.expire_time:type_name -> google.protobuf.Timestamp
-	7,  // 1: nodekeep.v1.GetSessionResponse.user:type_name -> nodekeep.v1.User
-	8,  // 2: nodekeep.v1.GetSessionResponse.node:type_name -> nodekeep.v1.Node
-	6,  // 3: nodekeep.v1.GetSessionResponse.waiting_run:type_name -> nodekeep.v1.WaitingRun
+	13, // 0: nodekeep.v1.SignInResponse.expire_time:type_name -> google.protobuf.Timestamp
+	9,  // 1: nodekeep.v1.GetSessionResponse.user:type_name -> nodekeep.v1.User
+	10, // 2: nodekeep.v1.GetSessionResponse.node:type_name -> nodekeep.v1.Node
+	8,  // 3: nodekeep.v1.GetSessionResponse.waiting_run:type_name -> nodekeep.v1.WaitingRun
 	4,  // [4:4] is the sub-list for method output_type
 	4,  // [4:4] is the sub-list for method input_type
 	4,  // [4:4] is the sub-list for extension type_name
@@ -695,14 +847,14 @@ func file_nodekeep_v1_session_proto_init() {
 	if File_nodekeep_v1_session_proto != nil {
 		return
 	}
-	file_nodekeep_v1_session_proto_msgTypes[10].OneofWrappers = []any{}
+	file_nodekeep_v1_session_proto_msgTypes[12].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_nodekeep_v1_session_proto_rawDesc), len(file_nodekeep_v1_session_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   11,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

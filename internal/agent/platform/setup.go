@@ -10,17 +10,20 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/owner"
 	"github.com/mbrosenberg/nodekeep/internal/agent/pocketid"
+	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
+	"github.com/mbrosenberg/nodekeep/internal/agentclient"
 )
 
 const (
-	// ClientID identifies Nodekeep at Pocket ID.
-	ClientID = "nodekeep"
+	// kindCallbacks is the kind of the fact that remembers what Pocket ID knows.
+	kindCallbacks = "callbacks"
 	// AdminGroup has the people who can change the node.
 	AdminGroup = "nodekeep-admins"
 	// SetupLifetime is how long a link works that lets someone add a passkey.
@@ -131,11 +134,49 @@ func (p *Platform) SetUpSignIn(ctx context.Context) error {
 	if err := p.People.Configure(ctx); err != nil {
 		return err
 	}
-	if err := p.People.SaveApp(ctx, pocketid.App{ID: ClientID, Name: "Nodekeep", CallbackURL: settings.URL() + "/auth/callback", LaunchURL: settings.URL()}); err != nil {
+	if err := p.People.SaveApp(ctx, pocketid.App{ID: agentclient.ClientID, Name: "Nodekeep", CallbackURLs: []string{settings.URL() + agentclient.CallbackPath}, LaunchURL: settings.URL()}); err != nil {
+		return err
+	}
+	if err := p.saveCallbacks(ctx, true); err != nil {
 		return err
 	}
 	_, err = p.adminGroup(ctx)
 	return err
+}
+
+// saveCallbacks tells Pocket ID which addresses have a sign-in in front of them. Unless
+// always is set, it asks Pocket ID only if they have changed.
+func (p *Platform) saveCallbacks(ctx context.Context, always bool) error {
+	settings, err := p.Settings(ctx)
+	if err != nil {
+		return err
+	}
+	routes, err := p.Routes(ctx)
+	if err != nil {
+		return err
+	}
+	// The one of Nodekeep leads nowhere. It keeps the list from being empty.
+	callbacks := []string{agentclient.VisitCallbackURL(settings.Host())}
+	for _, route := range routes {
+		if route.Access != AccessPublic {
+			callbacks = append(callbacks, agentclient.VisitCallbackURL(route.Host))
+		}
+	}
+	last, err := store.Fact[[]string](ctx, p.Store, kindCallbacks, "apps")
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	if !always && slices.Equal(last, callbacks) {
+		return nil
+	}
+	// Pocket ID may have changed them even if it does not answer. An undo has to tell it again.
+	if err := p.Store.SaveFact(ctx, kindCallbacks, "apps", []string{}); err != nil {
+		return err
+	}
+	if err := p.People.SaveApp(ctx, pocketid.App{ID: agentclient.AppsClientID, Name: "Your apps", CallbackURLs: callbacks, LaunchURL: settings.URL() + "/start"}); err != nil {
+		return err
+	}
+	return p.Store.SaveFact(ctx, kindCallbacks, "apps", callbacks)
 }
 
 func (p *Platform) adminGroup(ctx context.Context) (pocketid.Group, error) {
@@ -163,14 +204,21 @@ func (p *Platform) AddFirstAdmin(ctx context.Context, name string) (link string,
 	if err != nil {
 		return "", err
 	}
-	if len(group.Users) == 0 {
+	users, err := p.People.Users(ctx)
+	if err != nil {
+		return "", err
+	}
+	admins := slices.DeleteFunc(users, func(user pocketid.User) bool {
+		return !slices.ContainsFunc(user.Groups, func(other pocketid.Group) bool { return other.ID == group.ID })
+	})
+	if len(admins) == 0 {
 		user, err := p.People.CreateUser(ctx, pocketid.User{Username: Username(name), DisplayName: name}, []string{group.ID})
 		if err != nil {
 			return "", err
 		}
 		return p.SetupLink(ctx, settings, user.ID)
 	}
-	for _, user := range group.Users {
+	for _, user := range admins {
 		passkeys, err := p.People.Passkeys(ctx, user.ID)
 		if err != nil {
 			return "", err
@@ -191,13 +239,17 @@ func (p *Platform) SetupLink(ctx context.Context, settings Settings, userID stri
 	return settings.Issuer() + pocketid.SetupPath(code), nil
 }
 
+var withoutMarks = strings.NewReplacer(
+	"ä", "ae", "ö", "oe", "ü", "ue", "ß", "ss",
+	"à", "a", "â", "a", "á", "a", "ç", "c", "è", "e", "é", "e", "ê", "e", "ë", "e", "ì", "i", "í", "i", "î", "i", "ï", "i",
+	"ñ", "n", "ò", "o", "ó", "o", "ô", "o", "ø", "o", "ù", "u", "ú", "u", "û", "u", "å", "a", "æ", "ae",
+)
+
 // Username makes a user name for Pocket ID from the name of a person.
 func Username(name string) string {
 	var username []rune
-	for _, r := range name {
+	for _, r := range withoutMarks.Replace(strings.ToLower(name)) {
 		switch {
-		case r >= 'A' && r <= 'Z':
-			username = append(username, r+'a'-'A')
 		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
 			username = append(username, r)
 		case len(username) > 0 && username[len(username)-1] != '-':

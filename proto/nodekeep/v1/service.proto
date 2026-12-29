@@ -12,6 +12,7 @@ import "nodekeep/v1/docker.proto";
 import "nodekeep/v1/hardening.proto";
 import "nodekeep/v1/history.proto";
 import "nodekeep/v1/network.proto";
+import "nodekeep/v1/people.proto";
 import "nodekeep/v1/secret.proto";
 import "nodekeep/v1/security.proto";
 import "nodekeep/v1/session.proto";
@@ -21,7 +22,7 @@ option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;no
 
 // NodekeepService is everything that Nodekeep can show and do.
 //
-// Only an administrator may use it, except for GetSession. Nothing on the host changes
+// Only an administrator may use it, except for GetSession and ListMyApps. Nothing on the host changes
 // except through PlanChange and ApplyPlan.
 service NodekeepService {
   // GetSession returns who is signed in, and where.
@@ -137,6 +138,19 @@ service NodekeepService {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
 
+  // ListPeople returns everyone who has an account, and the groups.
+  rpc ListPeople(ListPeopleRequest) returns (ListPeopleResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // ListGroups returns the names of the groups, without what they open.
+  rpc ListGroups(ListGroupsRequest) returns (ListGroupsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // ListMyApps returns the apps that the user can open.
+  rpc ListMyApps(ListMyAppsRequest) returns (ListMyAppsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
   // PlanChange says exactly what a change will do, and changes nothing.
   rpc PlanChange(PlanChangeRequest) returns (PlanChangeResponse);
   // GetPlan returns a plan that was not applied yet, to the user who made it.
@@ -177,4 +191,7 @@ service GatewayService {
   rpc SignIn(SignInRequest) returns (SignInResponse);
   // SignOut ends the session.
   rpc SignOut(SignOutRequest) returns (SignOutResponse);
+  // Visit says whether somebody may open the address of an app. Traefik asks for each
+  // request.
+  rpc Visit(VisitRequest) returns (VisitResponse);
 }

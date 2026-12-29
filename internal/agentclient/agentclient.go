@@ -1,4 +1,5 @@
-// Package agentclient connects to nodekeep-agent over its Unix socket.
+// Package agentclient connects to nodekeep-agent over its Unix socket, and has what
+// nodekeep-server and the agent agree on.
 package agentclient
 
 import (
@@ -22,9 +23,27 @@ const (
 	// interface. nodekeep-server never sends it.
 	LocalHeader = "Nodekeep-Local"
 
+	// ClientID identifies Nodekeep itself at Pocket ID, and AppsClientID the sign-in that
+	// Nodekeep puts in front of apps. A token for an app is worth nothing at Nodekeep.
+	ClientID     = "nodekeep"
+	AppsClientID = "nodekeep-apps"
+	// CallbackPath is where Pocket ID sends people back to Nodekeep, and VisitCallbackPath
+	// where it sends them back to the address of an app.
+	CallbackPath      = "/auth/callback"
+	VisitCallbackPath = "/.nodekeep/callback"
+
+	// Traefik gives these headers of an answer about a visit to the app.
+	UserHeader   = "Remote-User"
+	NameHeader   = "Remote-Name"
+	EmailHeader  = "Remote-Email"
+	GroupsHeader = "Remote-Groups"
+
 	// maxMessageBytes bounds a single response of the agent.
 	maxMessageBytes = 8 << 20
 )
+
+// VisitCallbackURL returns where Pocket ID sends the visitor of an app back to.
+func VisitCallbackURL(host string) string { return "https://" + host + VisitCallbackPath }
 
 // NewTransport returns a transport that sends every request to the Unix socket,
 // whatever the host in its URL.
@@ -34,6 +53,8 @@ func NewTransport(socket string) *http.Transport {
 			return (&net.Dialer{}).DialContext(ctx, "unix", socket)
 		},
 		IdleConnTimeout: 30 * time.Second,
+		// A page of an app loads many files at once, and Traefik asks about each of them.
+		MaxIdleConnsPerHost: 32,
 	}
 }
 

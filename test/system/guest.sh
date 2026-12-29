@@ -93,6 +93,8 @@ install_nodekeep() {
 patched() {
   # shellcheck disable=SC2016 # dpkg-query replaces it.
   expect "openssl has its old version again" prints 3.5.0-1 dpkg-query --show --showformat '${Version}' openssl
+  # shellcheck disable=SC2016 # The other shell replaces it.
+  expect "nodekeepctl lets somebody in again" bash -c 'nodekeepctl passkey alex-example | grep "https://id.$1/lc/"' _ "$domain"
   expect "The scanner stays out of the way" test ! -e /root/.cache/trivy
   echo "Data: $(du --summarize --human-readable /var/lib/nodekeep/scanner | cut -f 1) for the scanner"
 }

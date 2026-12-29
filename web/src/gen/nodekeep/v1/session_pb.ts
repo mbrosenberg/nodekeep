@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/session.proto.
  */
 export const file_nodekeep_v1_session: GenFile = /*@__PURE__*/
-  fileDesc("Chlub2Rla2VlcC92MS9zZXNzaW9uLnByb3RvEgtub2Rla2VlcC52MSI1Cg1TaWduSW5SZXF1ZXN0EhUKCGlkX3Rva2VuGAEgASgJQgOAAQESDQoFbm9uY2UYAiABKAkiXQoOU2lnbkluUmVzcG9uc2USGgoNc2Vzc2lvbl90b2tlbhgBIAEoCUIDgAEBEi8KC2V4cGlyZV90aW1lGAIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCIQCg5TaWduT3V0UmVxdWVzdCIRCg9TaWduT3V0UmVzcG9uc2UiEwoRR2V0U2Vzc2lvblJlcXVlc3QilQEKEkdldFNlc3Npb25SZXNwb25zZRIfCgR1c2VyGAEgASgLMhEubm9kZWtlZXAudjEuVXNlchIfCgRub2RlGAIgASgLMhEubm9kZWtlZXAudjEuTm9kZRIPCgd2ZXJzaW9uGAMgASgJEiwKC3dhaXRpbmdfcnVuGAQgASgLMhcubm9kZWtlZXAudjEuV2FpdGluZ1J1biInCgpXYWl0aW5nUnVuEgoKAmlkGAEgASgJEg0KBXRpdGxlGAIgASgJIjIKBFVzZXISDAoEbmFtZRgBIAEoCRINCgVlbWFpbBgCIAEoCRINCgVhZG1pbhgDIAEoCCJECgROb2RlEgwKBG5hbWUYASABKAkSGAoQb3BlcmF0aW5nX3N5c3RlbRgCIAEoCRIUCgxhcmNoaXRlY3R1cmUYAyABKAkiEAoOR2V0TG9hZFJlcXVlc3QiygEKD0dldExvYWRSZXNwb25zZRITCgtjcHVfcGVyY2VudBgBIAEoARIZChFtZW1vcnlfdXNlZF9ieXRlcxgCIAEoBBIaChJtZW1vcnlfdG90YWxfYnl0ZXMYAyABKAQSFwoPZGlza191c2VkX2J5dGVzGAQgASgEEhgKEGRpc2tfdG90YWxfYnl0ZXMYBSABKAQSIAoTdGVtcGVyYXR1cmVfY2Vsc2l1cxgGIAEoAUgAiAEBQhYKFF90ZW1wZXJhdHVyZV9jZWxzaXVzQkVaQ2dpdGh1Yi5jb20vbWJyb3NlbmJlcmcvbm9kZWtlZXAvaW50ZXJuYWwvZ2VuL25vZGVrZWVwL3YxO25vZGVrZWVwdjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
+  fileDesc("Chlub2Rla2VlcC92MS9zZXNzaW9uLnByb3RvEgtub2Rla2VlcC52MSJDCg1TaWduSW5SZXF1ZXN0EhUKCGlkX3Rva2VuGAEgASgJQgOAAQESDQoFbm9uY2UYAiABKAkSDAoEaG9zdBgDIAEoCSJdCg5TaWduSW5SZXNwb25zZRIaCg1zZXNzaW9uX3Rva2VuGAEgASgJQgOAAQESLwoLZXhwaXJlX3RpbWUYAiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIhAKDlNpZ25PdXRSZXF1ZXN0IhEKD1NpZ25PdXRSZXNwb25zZSI4CgxWaXNpdFJlcXVlc3QSDAoEaG9zdBgBIAEoCRIaCg1zZXNzaW9uX3Rva2VuGAIgASgJQgOAAQEiYAoNVmlzaXRSZXNwb25zZRIQCghhZG1pdHRlZBgBIAEoCBIQCgh1c2VybmFtZRgCIAEoCRIMCgRuYW1lGAMgASgJEg0KBWVtYWlsGAQgASgJEg4KBmdyb3VwcxgFIAMoCSITChFHZXRTZXNzaW9uUmVxdWVzdCKVAQoSR2V0U2Vzc2lvblJlc3BvbnNlEh8KBHVzZXIYASABKAsyES5ub2Rla2VlcC52MS5Vc2VyEh8KBG5vZGUYAiABKAsyES5ub2Rla2VlcC52MS5Ob2RlEg8KB3ZlcnNpb24YAyABKAkSLAoLd2FpdGluZ19ydW4YBCABKAsyFy5ub2Rla2VlcC52MS5XYWl0aW5nUnVuIicKCldhaXRpbmdSdW4SCgoCaWQYASABKAkSDQoFdGl0bGUYAiABKAkiMgoEVXNlchIMCgRuYW1lGAEgASgJEg0KBWVtYWlsGAIgASgJEg0KBWFkbWluGAMgASgIIkQKBE5vZGUSDAoEbmFtZRgBIAEoCRIYChBvcGVyYXRpbmdfc3lzdGVtGAIgASgJEhQKDGFyY2hpdGVjdHVyZRgDIAEoCSIQCg5HZXRMb2FkUmVxdWVzdCLKAQoPR2V0TG9hZFJlc3BvbnNlEhMKC2NwdV9wZXJjZW50GAEgASgBEhkKEW1lbW9yeV91c2VkX2J5dGVzGAIgASgEEhoKEm1lbW9yeV90b3RhbF9ieXRlcxgDIAEoBBIXCg9kaXNrX3VzZWRfYnl0ZXMYBCABKAQSGAoQZGlza190b3RhbF9ieXRlcxgFIAEoBBIgChN0ZW1wZXJhdHVyZV9jZWxzaXVzGAYgASgBSACIAQFCFgoUX3RlbXBlcmF0dXJlX2NlbHNpdXNCRVpDZ2l0aHViLmNvbS9tYnJvc2VuYmVyZy9ub2Rla2VlcC9pbnRlcm5hbC9nZW4vbm9kZWtlZXAvdjE7bm9kZWtlZXB2MWIGcHJvdG8z", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message nodekeep.v1.SignInRequest
@@ -31,6 +31,13 @@ export type SignInRequest = Message<"nodekeep.v1.SignInRequest"> & {
    * @generated from field: string nonce = 2;
    */
   nonce: string;
+
+  /**
+   * The address of the app that the session is for. Empty for Nodekeep itself.
+   *
+   * @generated from field: string host = 3;
+   */
+  host: string;
 };
 
 /**
@@ -93,6 +100,71 @@ export const SignOutResponseSchema: GenMessage<SignOutResponse> = /*@__PURE__*/
   messageDesc(file_nodekeep_v1_session, 3);
 
 /**
+ * @generated from message nodekeep.v1.VisitRequest
+ */
+export type VisitRequest = Message<"nodekeep.v1.VisitRequest"> & {
+  /**
+   * @generated from field: string host = 1;
+   */
+  host: string;
+
+  /**
+   * Token of a session for this address. Empty before the sign-in.
+   *
+   * @generated from field: string session_token = 2;
+   */
+  sessionToken: string;
+};
+
+/**
+ * Describes the message nodekeep.v1.VisitRequest.
+ * Use `create(VisitRequestSchema)` to create a new message.
+ */
+export const VisitRequestSchema: GenMessage<VisitRequest> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_session, 4);
+
+/**
+ * @generated from message nodekeep.v1.VisitResponse
+ */
+export type VisitResponse = Message<"nodekeep.v1.VisitResponse"> & {
+  /**
+   * Whether the visitor may open the address.
+   *
+   * @generated from field: bool admitted = 1;
+   */
+  admitted: boolean;
+
+  /**
+   * Who the visitor is. Empty if the address needs no sign-in.
+   *
+   * @generated from field: string username = 2;
+   */
+  username: string;
+
+  /**
+   * @generated from field: string name = 3;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string email = 4;
+   */
+  email: string;
+
+  /**
+   * @generated from field: repeated string groups = 5;
+   */
+  groups: string[];
+};
+
+/**
+ * Describes the message nodekeep.v1.VisitResponse.
+ * Use `create(VisitResponseSchema)` to create a new message.
+ */
+export const VisitResponseSchema: GenMessage<VisitResponse> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_session, 5);
+
+/**
  * @generated from message nodekeep.v1.GetSessionRequest
  */
 export type GetSessionRequest = Message<"nodekeep.v1.GetSessionRequest"> & {
@@ -103,7 +175,7 @@ export type GetSessionRequest = Message<"nodekeep.v1.GetSessionRequest"> & {
  * Use `create(GetSessionRequestSchema)` to create a new message.
  */
 export const GetSessionRequestSchema: GenMessage<GetSessionRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_session, 4);
+  messageDesc(file_nodekeep_v1_session, 6);
 
 /**
  * @generated from message nodekeep.v1.GetSessionResponse
@@ -139,7 +211,7 @@ export type GetSessionResponse = Message<"nodekeep.v1.GetSessionResponse"> & {
  * Use `create(GetSessionResponseSchema)` to create a new message.
  */
 export const GetSessionResponseSchema: GenMessage<GetSessionResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_session, 5);
+  messageDesc(file_nodekeep_v1_session, 7);
 
 /**
  * WaitingRun goes back by itself unless somebody agrees to it.
@@ -163,7 +235,7 @@ export type WaitingRun = Message<"nodekeep.v1.WaitingRun"> & {
  * Use `create(WaitingRunSchema)` to create a new message.
  */
 export const WaitingRunSchema: GenMessage<WaitingRun> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_session, 6);
+  messageDesc(file_nodekeep_v1_session, 8);
 
 /**
  * User is a person who is signed in.
@@ -194,7 +266,7 @@ export type User = Message<"nodekeep.v1.User"> & {
  * Use `create(UserSchema)` to create a new message.
  */
 export const UserSchema: GenMessage<User> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_session, 7);
+  messageDesc(file_nodekeep_v1_session, 9);
 
 /**
  * Node is a server that Nodekeep manages.
@@ -225,7 +297,7 @@ export type Node = Message<"nodekeep.v1.Node"> & {
  * Use `create(NodeSchema)` to create a new message.
  */
 export const NodeSchema: GenMessage<Node> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_session, 8);
+  messageDesc(file_nodekeep_v1_session, 10);
 
 /**
  * @generated from message nodekeep.v1.GetLoadRequest
@@ -238,7 +310,7 @@ export type GetLoadRequest = Message<"nodekeep.v1.GetLoadRequest"> & {
  * Use `create(GetLoadRequestSchema)` to create a new message.
  */
 export const GetLoadRequestSchema: GenMessage<GetLoadRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_session, 9);
+  messageDesc(file_nodekeep_v1_session, 11);
 
 /**
  * @generated from message nodekeep.v1.GetLoadResponse
@@ -284,5 +356,5 @@ export type GetLoadResponse = Message<"nodekeep.v1.GetLoadResponse"> & {
  * Use `create(GetLoadResponseSchema)` to create a new message.
  */
 export const GetLoadResponseSchema: GenMessage<GetLoadResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_session, 10);
+  messageDesc(file_nodekeep_v1_session, 12);
 

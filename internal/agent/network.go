@@ -422,7 +422,7 @@ func (s *service) tryDomainStep(user store.User, after platform.Settings, finish
 	return change.Step{Title: "Sign in at " + after.Host(), Do: func(ctx context.Context, run *change.Run) error {
 		link, err := s.Platform.SetupLink(ctx, after, user.Subject)
 		if err == nil {
-			run.SetResult(change.Result{Label: "Link for your new passkey", Value: link, Hint: "Open it in another tab, and add a passkey"})
+			run.SetResult(change.Result{Label: "Link for your new passkey", Value: link, Link: true, Hint: "Open it in another tab, and add a passkey"})
 		}
 		return err
 	}, Trial: &change.Trial{

@@ -41,8 +41,6 @@ import (
 	"github.com/mbrosenberg/nodekeep/test/fake"
 )
 
-const clientID = "nodekeep"
-
 // Stack is a running Nodekeep.
 type Stack struct {
 	URL      string
@@ -64,7 +62,8 @@ var trial = 3 * time.Minute
 // Start starts everything on free ports, or the web interface on address if it is not
 // empty. dir takes the sockets.
 func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err error) {
-	s := &Stack{Identity: fake.NewIdentity(clientID), Engine: fake.NewEngine(filepath.Join(dir, "volumes")), Vault: fake.NewVault(), People: fake.NewPeople(), Internet: fake.NewInternet(), Socket: filepath.Join(dir, "agent.sock")}
+	people := fake.NewPeople()
+	s := &Stack{Identity: fake.NewIdentity(people), Engine: fake.NewEngine(filepath.Join(dir, "volumes")), Vault: fake.NewVault(), People: people, Internet: fake.NewInternet(), Socket: filepath.Join(dir, "agent.sock")}
 	if err := addVolumes(s.Engine.Volumes); err != nil {
 		return nil, err
 	}
@@ -125,7 +124,7 @@ func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err er
 		Docker: engine, Host: collector, Platform: services, Apps: hosted, Metrics: recorder,
 		Packages: packages, Hardening: &hardening.Node{Root: s.Host.Root, Runner: s.Host, Packages: packages}, Trial: trial,
 		Scanner:  scanner,
-		Identity: identity.NewVerifier(func(context.Context) (string, error) { return s.Identity.URL, nil }, clientID, oidc.NewRemoteKeySet(ctx, s.Identity.URL+"/.well-known/jwks.json")),
+		Identity: identity.NewVerifier(func(context.Context) (string, error) { return s.Identity.URL, nil }, oidc.NewRemoteKeySet(ctx, s.Identity.URL+"/.well-known/jwks.json")),
 	})
 	if missing := changes.Missing(); len(missing) > 0 {
 		return nil, fmt.Errorf("nothing performs these changes: %v", missing)
@@ -142,7 +141,7 @@ func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err er
 		return nil, err
 	}
 	s.URL = "http://" + public.Addr().String()
-	logins, err := login.New(login.Config{Issuer: s.Identity.URL, ClientID: clientID, PublicURL: s.URL, InsecureCookies: true}, agentclient.New(s.Socket))
+	logins, err := login.New(login.Config{Issuer: s.Identity.URL, PublicURL: s.URL, InsecureCookies: true}, agentclient.New(s.Socket))
 	if err != nil {
 		return nil, errors.Join(err, public.Close())
 	}

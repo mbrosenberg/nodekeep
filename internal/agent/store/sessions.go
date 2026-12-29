@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	// maxSessionsPerUser is how many browsers of one user can be signed in. The
+	// maxSessionsPerUser is how many browsers of one user can be signed in at one address. The
 	// one that was not used for the longest time has to sign in again.
 	maxSessionsPerUser = 10
 	// maxNameRunes bounds the name of a user in the history.
@@ -22,8 +22,10 @@ const (
 type User struct {
 	Subject string
 	Name    string
-	Email   string
-	Groups  []string
+	// Username is how apps know the user.
+	Username string
+	Email    string
+	Groups   []string
 }
 
 // Actor returns the name under which the history records the user. It always ends with
@@ -46,31 +48,38 @@ func (u User) In(group string) bool { return slices.Contains(u.Groups, group) }
 // database does not contain usable ones.
 type Session struct {
 	ID string
+	// Host is the address of the app that the session is for. It is empty for Nodekeep itself.
+	Host string
 	User
-	CreatedAt, LastSeenAt, ExpiresAt time.Time
+	CreatedAt time.Time
+	// IdleAt is when the session ends unless it is used, and ExpiresAt when it ends anyway.
+	IdleAt, ExpiresAt time.Time
 }
 
-// CreateSession adds a session, and removes those that have expired or were last
-// used before idleSince.
-func (s *Store) CreateSession(ctx context.Context, session Session, idleSince time.Time) error {
+// CreateSession adds a session, and removes those that have ended.
+func (s *Store) CreateSession(ctx context.Context, session Session) error {
 	groups, err := json.Marshal(session.Groups)
 	if err != nil {
 		return err
 	}
 	err = write(ctx, s.db, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE expires_at <= ? OR last_seen_at <= ?`, session.CreatedAt.UnixMicro(), idleSince.UnixMicro()); err != nil {
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO users (subject, name, username, email, groups) VALUES (?, ?, ?, ?, ?) ON CONFLICT (subject) DO UPDATE
+			SET name = excluded.name, username = excluded.username, email = excluded.email, groups = excluded.groups`,
+			session.Subject, session.Name, session.Username, session.Email, string(groups)); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE min(expires_at, idle_at) <= ?`, session.CreatedAt.UnixMicro()); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `
-			DELETE FROM sessions WHERE subject = ?1
-			AND id NOT IN (SELECT id FROM sessions WHERE subject = ?1 ORDER BY last_seen_at DESC, rowid DESC LIMIT ?2)`,
-			session.Subject, maxSessionsPerUser-1); err != nil {
+			DELETE FROM sessions WHERE subject = ?1 AND host = ?2
+			AND id NOT IN (SELECT id FROM sessions WHERE subject = ?1 AND host = ?2 ORDER BY idle_at DESC, rowid DESC LIMIT ?3)`,
+			session.Subject, session.Host, maxSessionsPerUser-1); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `
-			INSERT INTO sessions (id, subject, name, email, groups, created_at, last_seen_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-			session.ID, session.Subject, session.Name, session.Email, string(groups),
-			session.CreatedAt.UnixMicro(), session.LastSeenAt.UnixMicro(), session.ExpiresAt.UnixMicro())
+		_, err := tx.ExecContext(ctx, `INSERT INTO sessions (id, subject, host, created_at, idle_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)`,
+			session.ID, session.Subject, session.Host, session.CreatedAt.UnixMicro(), session.IdleAt.UnixMicro(), session.ExpiresAt.UnixMicro())
 		return err
 	})
 	if err != nil {
@@ -83,9 +92,9 @@ func (s *Store) CreateSession(ctx context.Context, session Session, idleSince ti
 func (s *Store) Session(ctx context.Context, id string) (Session, error) {
 	session := Session{ID: id}
 	var groups string
-	var created, seen, expires int64
-	err := s.db.QueryRowContext(ctx, `SELECT subject, name, email, groups, created_at, last_seen_at, expires_at FROM sessions WHERE id = ?`, id).
-		Scan(&session.Subject, &session.Name, &session.Email, &groups, &created, &seen, &expires)
+	var created, idle, expires int64
+	err := s.db.QueryRowContext(ctx, `SELECT subject, host, name, username, email, groups, created_at, idle_at, expires_at FROM sessions JOIN users USING (subject) WHERE id = ?`, id).
+		Scan(&session.Subject, &session.Host, &session.Name, &session.Username, &session.Email, &groups, &created, &idle, &expires)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Session{}, ErrNotFound
 	}
@@ -95,13 +104,13 @@ func (s *Store) Session(ctx context.Context, id string) (Session, error) {
 	if err := json.Unmarshal([]byte(groups), &session.Groups); err != nil {
 		return Session{}, fmt.Errorf("read session: %w", err)
 	}
-	session.CreatedAt, session.LastSeenAt, session.ExpiresAt = fromMicros(created), fromMicros(seen), fromMicros(expires)
+	session.CreatedAt, session.IdleAt, session.ExpiresAt = fromMicros(created), fromMicros(idle), fromMicros(expires)
 	return session, nil
 }
 
-// TouchSession records that a session was used.
-func (s *Store) TouchSession(ctx context.Context, id string, at time.Time) error {
-	if _, err := s.db.ExecContext(ctx, `UPDATE sessions SET last_seen_at = ? WHERE id = ?`, at.UnixMicro(), id); err != nil {
+// TouchSession records that a session was used, and now lasts until idleAt.
+func (s *Store) TouchSession(ctx context.Context, id string, idleAt time.Time) error {
+	if _, err := s.db.ExecContext(ctx, `UPDATE sessions SET idle_at = ? WHERE id = ?`, idleAt.UnixMicro(), id); err != nil {
 		return fmt.Errorf("touch session: %w", err)
 	}
 	return nil
@@ -113,6 +122,24 @@ func (s *Store) DeleteSession(ctx context.Context, id string) error {
 		return fmt.Errorf("delete session: %w", err)
 	}
 	return nil
+}
+
+// UpdateUsers changes what all sessions of these users know about them. It leaves out those
+// who have never signed in.
+func (s *Store) UpdateUsers(ctx context.Context, users []User) error {
+	return write(ctx, s.db, func(tx *sql.Tx) error {
+		for _, user := range users {
+			groups, err := json.Marshal(user.Groups)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE users SET name = ?, username = ?, email = ?, groups = ? WHERE subject = ?`,
+				user.Name, user.Username, user.Email, string(groups), user.Subject); err != nil {
+				return fmt.Errorf("update user: %w", err)
+			}
+		}
+		return nil
+	})
 }
 
 // DeleteSessionsOf signs a user out everywhere.

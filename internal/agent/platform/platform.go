@@ -205,7 +205,6 @@ type view struct {
 	Resolver      choices.Resolver
 	HomeNetworks  []string
 	PocketID      string // address within the networks of Docker
-	ClientID      string
 }
 
 type dnsRecord struct{ Name, Type, Value string }
@@ -241,7 +240,7 @@ func (p *Platform) stack(ctx context.Context, name string) (compose.Stack, Relea
 	v := view{
 		Image:    release.Image,
 		Settings: settings, UID: service.UID, GID: p.SocketGID, Data: p.data(name), Keys: p.keys(), Version: p.Version, Socket: p.SocketDir,
-		Records: dnsRecords(settings, routes), HomeNetworks: homeNetworks, PocketID: InternalPocketID, ClientID: ClientID,
+		Records: dnsRecords(settings, routes), HomeNetworks: homeNetworks, PocketID: InternalPocketID,
 	}
 	if v.Resolver, err = settings.resolver(); err != nil {
 		return compose.Stack{}, Release{}, err
@@ -358,8 +357,8 @@ func (p *Platform) wait(ctx context.Context, name string) error {
 }
 
 // Refresh writes the files that a service loads by itself, without a restart: the routes
-// of Traefik, and the names of CoreDNS. It also connects Traefik with the apps that have
-// an address.
+// of Traefik, and the names of CoreDNS. It connects Traefik with the apps that have an
+// address, and tells Pocket ID which addresses have a sign-in.
 func (p *Platform) Refresh(ctx context.Context) error {
 	if err := p.Connect(ctx); err != nil {
 		return err
@@ -373,7 +372,7 @@ func (p *Platform) Refresh(ctx context.Context) error {
 			return err
 		}
 	}
-	return nil
+	return p.saveCallbacks(ctx, false)
 }
 
 // prepare creates what a service needs before its first start. It changes nothing that

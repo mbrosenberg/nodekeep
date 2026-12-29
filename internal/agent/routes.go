@@ -72,7 +72,22 @@ func (s *service) checkRoute(ctx context.Context, app, old string, wanted *nodek
 	if err := platform.CheckNetwork(&settings, routes); err != nil {
 		return platform.Route{}, err
 	}
-	return routes[len(routes)-1], nil
+	route = routes[len(routes)-1]
+	return route, s.checkGroups(ctx, route)
+}
+
+// checkGroups checks that the groups of an address exist. Otherwise, a later group with the
+// same name could open it.
+func (s *service) checkGroups(ctx context.Context, route platform.Route) error {
+	if route.Access != platform.AccessGroups {
+		return nil
+	}
+	groups, err := s.Platform.People.Groups(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = directory{groups: groups}.ids(route.Groups)
+	return err
 }
 
 // replaceRoute stores an address in the place of another one. Each of them can be missing.
@@ -97,10 +112,10 @@ func (s *service) routeStep(title string, user store.User, before, after *platfo
 	}}
 }
 
-// refreshStep tells Traefik and CoreDNS about all addresses. An undo of an earlier step
+// refreshStep tells the platform about all addresses. An undo of an earlier step
 // has to do that too.
 func (s *service) refreshStep() change.Step {
-	return change.Step{Title: "Tell Traefik and CoreDNS", Do: func(ctx context.Context, _ *change.Run) error { return s.Platform.Refresh(ctx) }}
+	return change.Step{Title: "Tell Traefik, CoreDNS, and Pocket ID", Do: func(ctx context.Context, _ *change.Run) error { return s.Platform.Refresh(ctx) }}
 }
 
 // joinStep brings a container that runs already into the network in which Traefik reaches
@@ -222,8 +237,11 @@ func (s *service) planRoute(user store.User, app string, before, after *platform
 			if err == nil && !reflect.DeepEqual(now, *before) {
 				err = errNetworkChanged
 			}
-			if err != nil || after == nil || host == oldHost {
+			if err != nil || after == nil {
 				return err
+			}
+			if host == oldHost {
+				return s.checkGroups(ctx, *after)
 			}
 		}
 		_, err := s.checkRoute(ctx, after.App, "", routeToProto(*after))

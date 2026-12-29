@@ -1,3 +1,4 @@
+import type { Group } from '../gen/nodekeep/v1/people_pb'
 import { Access, type Route } from '../gen/nodekeep/v1/route_pb'
 
 const accesses = {
@@ -8,9 +9,12 @@ const accesses = {
 
 export const accessOptions = Object.entries(accesses)
 
+/** The titles of groups. Until the groups are loaded, it takes their names. */
+export const titlesOf = (names: string[], groups: Group[] = []) => names.map((name) => groups.find((group) => group.name === name)?.title ?? name).join(', ')
+
 /** Who can open an address, in words. */
-export const accessOf = (route: Route): string =>
-  route.access === Access.GROUPS || route.access === Access.UNSPECIFIED ? route.groups.join(', ') : accesses[route.access]
+export const accessOf = (route: Route, groups?: Group[]): string =>
+  route.access === Access.GROUPS || route.access === Access.UNSPECIFIED ? titlesOf(route.groups, groups) : accesses[route.access]
 
 /** An address while the user writes it. */
 export interface RouteDraft {
@@ -19,7 +23,7 @@ export interface RouteDraft {
   port: string
   https: boolean
   access: Access
-  groups: string
+  groups: string[]
   internet: boolean
 }
 
@@ -29,7 +33,7 @@ export const draftOf = (route?: Route): RouteDraft => ({
   port: route?.port ? String(route.port) : '',
   https: route?.https ?? false,
   access: route?.access ?? Access.GROUPS,
-  groups: route?.groups.join(', ') ?? '',
+  groups: route?.groups ?? [],
   internet: route?.internet ?? false,
 })
 
@@ -40,7 +44,7 @@ export const routeOf = (draft: RouteDraft, app: string) => ({
   port: Number(draft.port),
   https: draft.https,
   access: draft.access,
-  groups: draft.access === Access.GROUPS ? draft.groups.split(',').map((group) => group.trim()).filter(Boolean) : [],
+  groups: draft.access === Access.GROUPS ? draft.groups : [],
   internet: draft.internet,
 })
 

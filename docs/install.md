@@ -41,6 +41,12 @@ Set the address of the node as the DNS server in your router. All devices then f
 
 Open the link from the end of the setup, and add a passkey. It works once, for 24 hours. From then on, you sign in at `https://nodekeep.home.example.dev`.
 
+## Let others in
+
+Under People, add everyone who uses your apps, and choose their groups. Nodekeep shows a link and a QR code for the first passkey. An address says which groups can open it, and Nodekeep asks for a sign-in in front of it. An app without a sign-in of its own needs nothing else. One that has its own can read who the visitor is from the headers `Remote-User`, `Remote-Name`, `Remote-Email`, and `Remote-Groups`.
+
+Everyone finds their apps at `https://nodekeep.home.example.dev`. Only administrators see more there.
+
 ## Reach it from the internet
 
 An app is reachable from the internet once three things are true:
@@ -59,4 +65,12 @@ Sign in to the node with SSH and run:
 sudo nodekeepctl doctor
 ```
 
-It names each part that does not work, and how to read its log. Add a second passkey on another device at `https://id.home.example.dev`, as long as you can sign in. Nodekeep has no way yet to let you in again after you have lost all passkeys.
+It names each part that does not work, and how to read its log.
+
+If you have lost all your passkeys, let the node make a link for a new one:
+
+```bash
+sudo nodekeepctl passkey
+```
+
+It works for everyone who has an account: add their user name. A second passkey on another device keeps you from needing this. Add it at `https://id.home.example.dev`.
