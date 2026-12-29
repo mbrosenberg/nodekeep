@@ -3,7 +3,6 @@ package gitops
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/runs"
+	"github.com/mbrosenberg/nodekeep/internal/runs/runstest"
 )
 
 // fakeDocker is an engine whose containers a test can change.
@@ -117,29 +117,6 @@ func (r *repository) engine(engine Docker, dockerCommand string) (*Engine, *runs
 	return e, tracker
 }
 
-// finished waits until a run has ended, and returns it with its log.
-func finished(t *testing.T, tracker *runs.Tracker, run runs.Run, err error) (runs.Run, string) {
-	t.Helper()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(2 * time.Millisecond) {
-		if run, err = tracker.Get(run.ID); err != nil {
-			t.Fatal(err)
-		}
-		if run.Status != runs.StatusRunning {
-			lines, _ := tracker.Logs(run.ID, 0)
-			var log strings.Builder
-			for _, line := range lines {
-				fmt.Fprintln(&log, line.Level, line.Message)
-			}
-			return run, log.String()
-		}
-	}
-	t.Fatal("the run did not end")
-	return runs.Run{}, ""
-}
-
 func TestNewRejectsInvalidSettings(t *testing.T) {
 	for _, config := range []Config{
 		{Directory: "nodekeep-config", Branch: "main"},
@@ -160,7 +137,7 @@ func TestSync(t *testing.T) {
 	sync := func() (runs.Run, string) {
 		t.Helper()
 		run, err := e.Sync("alex@example.com")
-		return finished(t, tracker, run, err)
+		return runstest.Finished(t, tracker, run, err)
 	}
 	status := func() Status {
 		t.Helper()
@@ -219,7 +196,7 @@ func TestSyncHidesCredentials(t *testing.T) {
 	git(t, r.local, "remote", "set-url", "origin", "https://alex:hunter2@127.0.0.1:1/config.git")
 	e, tracker := r.engine(&fakeDocker{}, "")
 	run, err := e.Sync("")
-	run, log := finished(t, tracker, run, err)
+	run, log := runstest.Finished(t, tracker, run, err)
 	status, err := e.Status(t.Context())
 	if err != nil || run.Status != runs.StatusFailed || status.Repository != "https://127.0.0.1:1/config.git" {
 		t.Errorf("run = %+v, status = %+v, %v", run, status, err)
@@ -245,7 +222,7 @@ func TestHooksAreIgnored(t *testing.T) {
 	r.push("Update", map[string]string{"README.md": "x"})
 	e, tracker := r.engine(&fakeDocker{}, "")
 	run, err := e.Sync("")
-	if run, _ = finished(t, tracker, run, err); run.Status != runs.StatusSucceeded {
+	if run, _ = runstest.Finished(t, tracker, run, err); run.Status != runs.StatusSucceeded {
 		t.Errorf("sync = %+v", run)
 	}
 	if _, err := os.Stat(marker); err == nil {
@@ -343,7 +320,7 @@ func TestApply(t *testing.T) {
 	commit := git(t, r.local, "rev-parse", "HEAD")
 
 	run, err := e.Apply(t.Context(), "docs", commit, "alex@example.com")
-	run, log := finished(t, tracker, run, err)
+	run, log := runstest.Finished(t, tracker, run, err)
 	if run.Status != runs.StatusSucceeded || run.Target != "docs" || run.CommitSHA != commit || !strings.Contains(run.Summary, "1 of 1 containers running") {
 		t.Errorf("apply = %+v\n%s", run, log)
 	}
@@ -371,7 +348,7 @@ func TestApply(t *testing.T) {
 
 	// Applying again is harmless.
 	run, err = e.Apply(t.Context(), "docs", "", "")
-	if run, _ = finished(t, tracker, run, err); run.Status != runs.StatusSucceeded {
+	if run, _ = runstest.Finished(t, tracker, run, err); run.Status != runs.StatusSucceeded {
 		t.Errorf("second apply = %+v", run)
 	}
 }
@@ -396,7 +373,7 @@ func TestApplyFailures(t *testing.T) {
 			command, _ := dockerScript(t, tt.body)
 			e, tracker := r.engine(engine, command)
 			run, err := e.Apply(t.Context(), "docs", "", "")
-			if run, log := finished(t, tracker, run, err); run.Status != runs.StatusFailed || run.Summary != tt.want {
+			if run, log := runstest.Finished(t, tracker, run, err); run.Status != runs.StatusFailed || run.Summary != tt.want {
 				t.Errorf("apply = %+v\n%s", run, log)
 			}
 		})
@@ -405,7 +382,7 @@ func TestApplyFailures(t *testing.T) {
 	r := newRepository(t)
 	e, tracker := r.engine(&fakeDocker{}, "nodekeep-test-no-such-program")
 	run, err := e.Apply(t.Context(), "docs", "", "")
-	if run, _ := finished(t, tracker, run, err); run.Summary != "nodekeep-test-no-such-program is not installed" {
+	if run, _ := runstest.Finished(t, tracker, run, err); run.Summary != "nodekeep-test-no-such-program is not installed" {
 		t.Errorf("apply without Docker CLI = %+v", run)
 	}
 }
@@ -478,69 +455,14 @@ func TestOneRunPerTarget(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, run := range []runs.Run{docs, notes, sync} {
-		if run, log := finished(t, tracker, run, nil); run.Status != runs.StatusSucceeded {
+		if run, log := runstest.Finished(t, tracker, run, nil); run.Status != runs.StatusSucceeded {
 			t.Errorf("run = %+v\n%s", run, log)
 		}
 	}
 	if again, err := e.Apply(t.Context(), "docs", "", ""); err != nil {
 		t.Errorf("apply after the first has ended = %v", err)
 	} else {
-		finished(t, tracker, again, nil)
-	}
-}
-
-func TestCommandTimeout(t *testing.T) {
-	marker := filepath.Join(t.TempDir(), "marker")
-	// The child would outlive a shell that is killed alone.
-	cmd := command{timeout: 100 * time.Millisecond, env: environment(), argv: []string{"sh", "-c", "(sleep 1; touch " + marker + ") & wait"}}
-	start := time.Now()
-	_, err := cmd.output(t.Context())
-	if err == nil || !strings.Contains(err.Error(), "did not finish within 100ms") || time.Since(start) > 900*time.Millisecond {
-		t.Errorf("output() = %v after %s", err, time.Since(start))
-	}
-	time.Sleep(time.Until(start.Add(1200 * time.Millisecond)))
-	if _, err := os.Stat(marker); err == nil {
-		t.Error("a child process continued after the timeout")
-	}
-}
-
-func TestCommandOutputIsBounded(t *testing.T) {
-	cmd := command{timeout: 10 * time.Second, env: environment(), argv: []string{"head", "-c", "2000000", "/dev/zero"}}
-	if _, err := cmd.output(t.Context()); err == nil || !strings.Contains(err.Error(), "too much output") {
-		t.Errorf("output() = %v, want too much output", err)
-	}
-	longest := 0
-	if err := cmd.stream(t.Context(), func(line string) string { longest = max(longest, len(line)); return line }); err != nil || longest != maxOutputLine {
-		t.Errorf("stream() = %v with a line of %d bytes, want %d", err, longest, maxOutputLine)
-	}
-}
-
-// TestStubbornChildIsKilled checks that nothing continues after a run, even if it
-// ignores the request to end.
-func TestStubbornChildIsKilled(t *testing.T) {
-	marker := filepath.Join(t.TempDir(), "marker")
-	script := "(trap '' TERM; sleep 1; touch " + marker + ") >/dev/null 2>&1 & wait"
-	cmd := command{timeout: 200 * time.Millisecond, env: environment(), argv: []string{"sh", "-c", script}}
-	start := time.Now()
-	if _, err := cmd.output(t.Context()); err == nil {
-		t.Error("output() = nil error, want a timeout")
-	}
-	time.Sleep(time.Until(start.Add(1500 * time.Millisecond)))
-	if _, err := os.Stat(marker); err == nil {
-		t.Error("a child process that ignores SIGTERM continued after the timeout")
-	}
-}
-
-func TestWithoutCredentials(t *testing.T) {
-	for text, want := range map[string]string{
-		"https://alex:hunter2@git.example.net/a.git": "https://git.example.net/a.git",
-		"https://alex:p@ss@git.example.net/a.git":    "https://git.example.net/a.git",
-		"https://git.example.net/a@b.git":            "https://git.example.net/a@b.git",
-		"git@git.example.net:a.git":                  "git@git.example.net:a.git",
-	} {
-		if got := withoutCredentials(text); got != want {
-			t.Errorf("withoutCredentials(%q) = %q, want %q", text, got, want)
-		}
+		runstest.Finished(t, tracker, again, nil)
 	}
 }
 
@@ -594,16 +516,9 @@ func TestApplyObservesContainers(t *testing.T) {
 			}
 			run, err := e.Apply(t.Context(), "docs", "", "")
 			time.AfterFunc(700*time.Millisecond, func() { engine.set("docs", tt.then) })
-			if run, log := finished(t, tracker, run, err); run.Status != tt.status || !strings.Contains(run.Summary, tt.summary) {
+			if run, log := runstest.Finished(t, tracker, run, err); run.Status != tt.status || !strings.Contains(run.Summary, tt.summary) {
 				t.Errorf("apply = %+v\n%s", run, log)
 			}
 		})
-	}
-}
-
-func TestPassedProxies(t *testing.T) {
-	t.Setenv("http_proxy", "http://proxy.example.net:3128")
-	if env := environment(); !slices.Contains(env, "http_proxy=http://proxy.example.net:3128") {
-		t.Errorf("environment() = %q, want the proxy", env)
 	}
 }

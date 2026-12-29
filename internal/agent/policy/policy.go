@@ -50,13 +50,24 @@ var actions = map[string]Action{
 	nodekeepv1connect.AgentServiceListSecretsProcedure:         {"secrets.list", Read},
 	nodekeepv1connect.AgentServicePutSecretProcedure:           {"secrets.write", Mutate},
 	nodekeepv1connect.AgentServiceDeleteSecretProcedure:        secretsDelete,
+	nodekeepv1connect.AgentServiceGetSecurityPostureProcedure:  {"posture.read", Read},
+	nodekeepv1connect.AgentServiceRunSecurityScanProcedure:     {"posture.scan", Mutate},
+	nodekeepv1connect.AgentServiceGetBackupStatusProcedure:     {"backups.status.read", Read},
+	nodekeepv1connect.AgentServiceRunBackupProcedure:           {"backups.run", Mutate},
+	nodekeepv1connect.AgentServiceRunRestoreTestProcedure:      {"backups.restore_test", Mutate},
+	nodekeepv1connect.AgentServiceGetUpdatesStatusProcedure:    {"updates.status.read", Read},
+	nodekeepv1connect.AgentServiceApplyHostUpdatesProcedure:    updatesApply,
 }
 
-var secretsDelete = Action{"secrets.delete", Destructive}
+var (
+	secretsDelete = Action{"secrets.delete", Destructive}
+	// updatesApply replaces software on the host, and cannot be undone.
+	updatesApply = Action{"updates.apply", Destructive}
+)
 
 // permittedDestructive lists the destructive actions that are permitted all the
 // same. The server asks the user for a step-up before each of them.
-var permittedDestructive = map[Action]bool{secretsDelete: true}
+var permittedDestructive = map[Action]bool{secretsDelete: true, updatesApply: true}
 
 // Lookup returns the action for an RPC procedure, or Unknown.
 func Lookup(procedure string) Action {

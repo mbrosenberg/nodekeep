@@ -84,6 +84,26 @@ const (
 	// AgentServiceDeleteSecretProcedure is the fully-qualified name of the AgentService's DeleteSecret
 	// RPC.
 	AgentServiceDeleteSecretProcedure = "/nodekeep.v1.AgentService/DeleteSecret"
+	// AgentServiceGetSecurityPostureProcedure is the fully-qualified name of the AgentService's
+	// GetSecurityPosture RPC.
+	AgentServiceGetSecurityPostureProcedure = "/nodekeep.v1.AgentService/GetSecurityPosture"
+	// AgentServiceRunSecurityScanProcedure is the fully-qualified name of the AgentService's
+	// RunSecurityScan RPC.
+	AgentServiceRunSecurityScanProcedure = "/nodekeep.v1.AgentService/RunSecurityScan"
+	// AgentServiceGetBackupStatusProcedure is the fully-qualified name of the AgentService's
+	// GetBackupStatus RPC.
+	AgentServiceGetBackupStatusProcedure = "/nodekeep.v1.AgentService/GetBackupStatus"
+	// AgentServiceRunBackupProcedure is the fully-qualified name of the AgentService's RunBackup RPC.
+	AgentServiceRunBackupProcedure = "/nodekeep.v1.AgentService/RunBackup"
+	// AgentServiceRunRestoreTestProcedure is the fully-qualified name of the AgentService's
+	// RunRestoreTest RPC.
+	AgentServiceRunRestoreTestProcedure = "/nodekeep.v1.AgentService/RunRestoreTest"
+	// AgentServiceGetUpdatesStatusProcedure is the fully-qualified name of the AgentService's
+	// GetUpdatesStatus RPC.
+	AgentServiceGetUpdatesStatusProcedure = "/nodekeep.v1.AgentService/GetUpdatesStatus"
+	// AgentServiceApplyHostUpdatesProcedure is the fully-qualified name of the AgentService's
+	// ApplyHostUpdates RPC.
+	AgentServiceApplyHostUpdatesProcedure = "/nodekeep.v1.AgentService/ApplyHostUpdates"
 )
 
 // AgentServiceClient is a client for the nodekeep.v1.AgentService service.
@@ -141,6 +161,30 @@ type AgentServiceClient interface {
 	PutSecret(context.Context, *connect.Request[v1.PutSecretRequest]) (*connect.Response[v1.PutSecretResponse], error)
 	// DeleteSecret removes a secret with all its versions. This cannot be undone.
 	DeleteSecret(context.Context, *connect.Request[v1.DeleteSecretRequest]) (*connect.Response[v1.DeleteSecretResponse], error)
+	// GetSecurityPosture describes known vulnerabilities in the images of the
+	// containers, and the TLS certificate. Problems are part of the response. The
+	// agent forgets the last scan when it restarts.
+	GetSecurityPosture(context.Context, *connect.Request[v1.GetSecurityPostureRequest]) (*connect.Response[v1.GetSecurityPostureResponse], error)
+	// RunSecurityScan starts a run that scans the image of each container with
+	// Trivy. The caller cannot influence what is scanned.
+	RunSecurityScan(context.Context, *connect.Request[v1.RunSecurityScanRequest]) (*connect.Response[v1.RunSecurityScanResponse], error)
+	// GetBackupStatus describes the restic repository and its latest snapshots. It
+	// never returns credentials. Problems are part of the response.
+	GetBackupStatus(context.Context, *connect.Request[v1.GetBackupStatusRequest]) (*connect.Response[v1.GetBackupStatusResponse], error)
+	// RunBackup starts a run that backs up the configured paths. It never deletes
+	// snapshots.
+	RunBackup(context.Context, *connect.Request[v1.RunBackupRequest]) (*connect.Response[v1.RunBackupResponse], error)
+	// RunRestoreTest starts a run that restores the latest snapshot of this host
+	// to a private temporary directory, verifies the files, and deletes them. It
+	// never writes to the original paths.
+	RunRestoreTest(context.Context, *connect.Request[v1.RunRestoreTestRequest]) (*connect.Response[v1.RunRestoreTestResponse], error)
+	// GetUpdatesStatus lists the packages of the operating system that can be
+	// updated. Problems are part of the response.
+	GetUpdatesStatus(context.Context, *connect.Request[v1.GetUpdatesStatusRequest]) (*connect.Response[v1.GetUpdatesStatusResponse], error)
+	// ApplyHostUpdates starts a run that updates all installed packages. It adds
+	// and removes no packages, and it does not reboot the host. The caller cannot
+	// choose packages.
+	ApplyHostUpdates(context.Context, *connect.Request[v1.ApplyHostUpdatesRequest]) (*connect.Response[v1.ApplyHostUpdatesResponse], error)
 }
 
 // NewAgentServiceClient constructs a client for the nodekeep.v1.AgentService service. By default,
@@ -282,6 +326,51 @@ func NewAgentServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(agentServiceMethods.ByName("DeleteSecret")),
 			connect.WithClientOptions(opts...),
 		),
+		getSecurityPosture: connect.NewClient[v1.GetSecurityPostureRequest, v1.GetSecurityPostureResponse](
+			httpClient,
+			baseURL+AgentServiceGetSecurityPostureProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("GetSecurityPosture")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		runSecurityScan: connect.NewClient[v1.RunSecurityScanRequest, v1.RunSecurityScanResponse](
+			httpClient,
+			baseURL+AgentServiceRunSecurityScanProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("RunSecurityScan")),
+			connect.WithClientOptions(opts...),
+		),
+		getBackupStatus: connect.NewClient[v1.GetBackupStatusRequest, v1.GetBackupStatusResponse](
+			httpClient,
+			baseURL+AgentServiceGetBackupStatusProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("GetBackupStatus")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		runBackup: connect.NewClient[v1.RunBackupRequest, v1.RunBackupResponse](
+			httpClient,
+			baseURL+AgentServiceRunBackupProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("RunBackup")),
+			connect.WithClientOptions(opts...),
+		),
+		runRestoreTest: connect.NewClient[v1.RunRestoreTestRequest, v1.RunRestoreTestResponse](
+			httpClient,
+			baseURL+AgentServiceRunRestoreTestProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("RunRestoreTest")),
+			connect.WithClientOptions(opts...),
+		),
+		getUpdatesStatus: connect.NewClient[v1.GetUpdatesStatusRequest, v1.GetUpdatesStatusResponse](
+			httpClient,
+			baseURL+AgentServiceGetUpdatesStatusProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("GetUpdatesStatus")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		applyHostUpdates: connect.NewClient[v1.ApplyHostUpdatesRequest, v1.ApplyHostUpdatesResponse](
+			httpClient,
+			baseURL+AgentServiceApplyHostUpdatesProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("ApplyHostUpdates")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -306,6 +395,13 @@ type agentServiceClient struct {
 	listSecrets         *connect.Client[v1.ListSecretsRequest, v1.ListSecretsResponse]
 	putSecret           *connect.Client[v1.PutSecretRequest, v1.PutSecretResponse]
 	deleteSecret        *connect.Client[v1.DeleteSecretRequest, v1.DeleteSecretResponse]
+	getSecurityPosture  *connect.Client[v1.GetSecurityPostureRequest, v1.GetSecurityPostureResponse]
+	runSecurityScan     *connect.Client[v1.RunSecurityScanRequest, v1.RunSecurityScanResponse]
+	getBackupStatus     *connect.Client[v1.GetBackupStatusRequest, v1.GetBackupStatusResponse]
+	runBackup           *connect.Client[v1.RunBackupRequest, v1.RunBackupResponse]
+	runRestoreTest      *connect.Client[v1.RunRestoreTestRequest, v1.RunRestoreTestResponse]
+	getUpdatesStatus    *connect.Client[v1.GetUpdatesStatusRequest, v1.GetUpdatesStatusResponse]
+	applyHostUpdates    *connect.Client[v1.ApplyHostUpdatesRequest, v1.ApplyHostUpdatesResponse]
 }
 
 // GetHealth calls nodekeep.v1.AgentService.GetHealth.
@@ -403,6 +499,41 @@ func (c *agentServiceClient) DeleteSecret(ctx context.Context, req *connect.Requ
 	return c.deleteSecret.CallUnary(ctx, req)
 }
 
+// GetSecurityPosture calls nodekeep.v1.AgentService.GetSecurityPosture.
+func (c *agentServiceClient) GetSecurityPosture(ctx context.Context, req *connect.Request[v1.GetSecurityPostureRequest]) (*connect.Response[v1.GetSecurityPostureResponse], error) {
+	return c.getSecurityPosture.CallUnary(ctx, req)
+}
+
+// RunSecurityScan calls nodekeep.v1.AgentService.RunSecurityScan.
+func (c *agentServiceClient) RunSecurityScan(ctx context.Context, req *connect.Request[v1.RunSecurityScanRequest]) (*connect.Response[v1.RunSecurityScanResponse], error) {
+	return c.runSecurityScan.CallUnary(ctx, req)
+}
+
+// GetBackupStatus calls nodekeep.v1.AgentService.GetBackupStatus.
+func (c *agentServiceClient) GetBackupStatus(ctx context.Context, req *connect.Request[v1.GetBackupStatusRequest]) (*connect.Response[v1.GetBackupStatusResponse], error) {
+	return c.getBackupStatus.CallUnary(ctx, req)
+}
+
+// RunBackup calls nodekeep.v1.AgentService.RunBackup.
+func (c *agentServiceClient) RunBackup(ctx context.Context, req *connect.Request[v1.RunBackupRequest]) (*connect.Response[v1.RunBackupResponse], error) {
+	return c.runBackup.CallUnary(ctx, req)
+}
+
+// RunRestoreTest calls nodekeep.v1.AgentService.RunRestoreTest.
+func (c *agentServiceClient) RunRestoreTest(ctx context.Context, req *connect.Request[v1.RunRestoreTestRequest]) (*connect.Response[v1.RunRestoreTestResponse], error) {
+	return c.runRestoreTest.CallUnary(ctx, req)
+}
+
+// GetUpdatesStatus calls nodekeep.v1.AgentService.GetUpdatesStatus.
+func (c *agentServiceClient) GetUpdatesStatus(ctx context.Context, req *connect.Request[v1.GetUpdatesStatusRequest]) (*connect.Response[v1.GetUpdatesStatusResponse], error) {
+	return c.getUpdatesStatus.CallUnary(ctx, req)
+}
+
+// ApplyHostUpdates calls nodekeep.v1.AgentService.ApplyHostUpdates.
+func (c *agentServiceClient) ApplyHostUpdates(ctx context.Context, req *connect.Request[v1.ApplyHostUpdatesRequest]) (*connect.Response[v1.ApplyHostUpdatesResponse], error) {
+	return c.applyHostUpdates.CallUnary(ctx, req)
+}
+
 // AgentServiceHandler is an implementation of the nodekeep.v1.AgentService service.
 type AgentServiceHandler interface {
 	// GetHealth reports whether the agent is able to serve requests.
@@ -458,6 +589,30 @@ type AgentServiceHandler interface {
 	PutSecret(context.Context, *connect.Request[v1.PutSecretRequest]) (*connect.Response[v1.PutSecretResponse], error)
 	// DeleteSecret removes a secret with all its versions. This cannot be undone.
 	DeleteSecret(context.Context, *connect.Request[v1.DeleteSecretRequest]) (*connect.Response[v1.DeleteSecretResponse], error)
+	// GetSecurityPosture describes known vulnerabilities in the images of the
+	// containers, and the TLS certificate. Problems are part of the response. The
+	// agent forgets the last scan when it restarts.
+	GetSecurityPosture(context.Context, *connect.Request[v1.GetSecurityPostureRequest]) (*connect.Response[v1.GetSecurityPostureResponse], error)
+	// RunSecurityScan starts a run that scans the image of each container with
+	// Trivy. The caller cannot influence what is scanned.
+	RunSecurityScan(context.Context, *connect.Request[v1.RunSecurityScanRequest]) (*connect.Response[v1.RunSecurityScanResponse], error)
+	// GetBackupStatus describes the restic repository and its latest snapshots. It
+	// never returns credentials. Problems are part of the response.
+	GetBackupStatus(context.Context, *connect.Request[v1.GetBackupStatusRequest]) (*connect.Response[v1.GetBackupStatusResponse], error)
+	// RunBackup starts a run that backs up the configured paths. It never deletes
+	// snapshots.
+	RunBackup(context.Context, *connect.Request[v1.RunBackupRequest]) (*connect.Response[v1.RunBackupResponse], error)
+	// RunRestoreTest starts a run that restores the latest snapshot of this host
+	// to a private temporary directory, verifies the files, and deletes them. It
+	// never writes to the original paths.
+	RunRestoreTest(context.Context, *connect.Request[v1.RunRestoreTestRequest]) (*connect.Response[v1.RunRestoreTestResponse], error)
+	// GetUpdatesStatus lists the packages of the operating system that can be
+	// updated. Problems are part of the response.
+	GetUpdatesStatus(context.Context, *connect.Request[v1.GetUpdatesStatusRequest]) (*connect.Response[v1.GetUpdatesStatusResponse], error)
+	// ApplyHostUpdates starts a run that updates all installed packages. It adds
+	// and removes no packages, and it does not reboot the host. The caller cannot
+	// choose packages.
+	ApplyHostUpdates(context.Context, *connect.Request[v1.ApplyHostUpdatesRequest]) (*connect.Response[v1.ApplyHostUpdatesResponse], error)
 }
 
 // NewAgentServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -595,6 +750,51 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(agentServiceMethods.ByName("DeleteSecret")),
 		connect.WithHandlerOptions(opts...),
 	)
+	agentServiceGetSecurityPostureHandler := connect.NewUnaryHandler(
+		AgentServiceGetSecurityPostureProcedure,
+		svc.GetSecurityPosture,
+		connect.WithSchema(agentServiceMethods.ByName("GetSecurityPosture")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentServiceRunSecurityScanHandler := connect.NewUnaryHandler(
+		AgentServiceRunSecurityScanProcedure,
+		svc.RunSecurityScan,
+		connect.WithSchema(agentServiceMethods.ByName("RunSecurityScan")),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentServiceGetBackupStatusHandler := connect.NewUnaryHandler(
+		AgentServiceGetBackupStatusProcedure,
+		svc.GetBackupStatus,
+		connect.WithSchema(agentServiceMethods.ByName("GetBackupStatus")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentServiceRunBackupHandler := connect.NewUnaryHandler(
+		AgentServiceRunBackupProcedure,
+		svc.RunBackup,
+		connect.WithSchema(agentServiceMethods.ByName("RunBackup")),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentServiceRunRestoreTestHandler := connect.NewUnaryHandler(
+		AgentServiceRunRestoreTestProcedure,
+		svc.RunRestoreTest,
+		connect.WithSchema(agentServiceMethods.ByName("RunRestoreTest")),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentServiceGetUpdatesStatusHandler := connect.NewUnaryHandler(
+		AgentServiceGetUpdatesStatusProcedure,
+		svc.GetUpdatesStatus,
+		connect.WithSchema(agentServiceMethods.ByName("GetUpdatesStatus")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentServiceApplyHostUpdatesHandler := connect.NewUnaryHandler(
+		AgentServiceApplyHostUpdatesProcedure,
+		svc.ApplyHostUpdates,
+		connect.WithSchema(agentServiceMethods.ByName("ApplyHostUpdates")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/nodekeep.v1.AgentService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case AgentServiceGetHealthProcedure:
@@ -635,6 +835,20 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 			agentServicePutSecretHandler.ServeHTTP(w, r)
 		case AgentServiceDeleteSecretProcedure:
 			agentServiceDeleteSecretHandler.ServeHTTP(w, r)
+		case AgentServiceGetSecurityPostureProcedure:
+			agentServiceGetSecurityPostureHandler.ServeHTTP(w, r)
+		case AgentServiceRunSecurityScanProcedure:
+			agentServiceRunSecurityScanHandler.ServeHTTP(w, r)
+		case AgentServiceGetBackupStatusProcedure:
+			agentServiceGetBackupStatusHandler.ServeHTTP(w, r)
+		case AgentServiceRunBackupProcedure:
+			agentServiceRunBackupHandler.ServeHTTP(w, r)
+		case AgentServiceRunRestoreTestProcedure:
+			agentServiceRunRestoreTestHandler.ServeHTTP(w, r)
+		case AgentServiceGetUpdatesStatusProcedure:
+			agentServiceGetUpdatesStatusHandler.ServeHTTP(w, r)
+		case AgentServiceApplyHostUpdatesProcedure:
+			agentServiceApplyHostUpdatesHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -718,4 +932,32 @@ func (UnimplementedAgentServiceHandler) PutSecret(context.Context, *connect.Requ
 
 func (UnimplementedAgentServiceHandler) DeleteSecret(context.Context, *connect.Request[v1.DeleteSecretRequest]) (*connect.Response[v1.DeleteSecretResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.AgentService.DeleteSecret is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) GetSecurityPosture(context.Context, *connect.Request[v1.GetSecurityPostureRequest]) (*connect.Response[v1.GetSecurityPostureResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.AgentService.GetSecurityPosture is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) RunSecurityScan(context.Context, *connect.Request[v1.RunSecurityScanRequest]) (*connect.Response[v1.RunSecurityScanResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.AgentService.RunSecurityScan is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) GetBackupStatus(context.Context, *connect.Request[v1.GetBackupStatusRequest]) (*connect.Response[v1.GetBackupStatusResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.AgentService.GetBackupStatus is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) RunBackup(context.Context, *connect.Request[v1.RunBackupRequest]) (*connect.Response[v1.RunBackupResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.AgentService.RunBackup is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) RunRestoreTest(context.Context, *connect.Request[v1.RunRestoreTestRequest]) (*connect.Response[v1.RunRestoreTestResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.AgentService.RunRestoreTest is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) GetUpdatesStatus(context.Context, *connect.Request[v1.GetUpdatesStatusRequest]) (*connect.Response[v1.GetUpdatesStatusResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.AgentService.GetUpdatesStatus is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) ApplyHostUpdates(context.Context, *connect.Request[v1.ApplyHostUpdatesRequest]) (*connect.Response[v1.ApplyHostUpdatesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.AgentService.ApplyHostUpdates is not implemented"))
 }

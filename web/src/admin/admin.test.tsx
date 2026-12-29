@@ -267,6 +267,16 @@ describe('Apps', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Restart docs-web' })).toHaveProperty('disabled', false))
   })
 
+  it('shows a job that has started before the page was opened', async () => {
+    host.start('backup.run', 'Back up the host', 'backups', 'succeeded')
+    host.start('security.scan', 'Scan images for vulnerabilities', 'images')
+    open('/admin/security')
+    FakeEventSource.latest.send('connected', { roles: ['admin'] })
+    // It may take minutes until there is news about it.
+    expect(await screen.findByRole('button', { name: 'Scanning…' })).toHaveProperty('disabled', true)
+    expect(await screen.findByText('Log of 2')).toBeTruthy()
+  })
+
   it('filters stacks by drift', async () => {
     open('/admin/apps')
     const stacks = within(await region('Stacks'))
@@ -306,13 +316,11 @@ describe('Activity', () => {
 })
 
 describe('Platform', () => {
-  it('shows the repository, and marks what does not exist yet', async () => {
+  it('shows the repository', async () => {
     open('/admin/platform')
     const card = within(await region('Configuration repository'))
     expect(await card.findByText(sha)).toBeTruthy()
     expect(card.getByText('Update Docs')).toBeTruthy()
     expect(await screen.findByText('2 in the repository')).toBeTruthy()
-    expect(screen.getByText('Planned · M4')).toBeTruthy()
-    expect(screen.queryByText('Planned · M3')).toBeNull()
   })
 })

@@ -668,6 +668,10 @@ const (
 	RunKind_RUN_KIND_GIT_SYNC          RunKind = 1
 	RunKind_RUN_KIND_STACK_APPLY       RunKind = 2
 	RunKind_RUN_KIND_CONTAINER_RESTART RunKind = 3
+	RunKind_RUN_KIND_SECURITY_SCAN     RunKind = 4
+	RunKind_RUN_KIND_BACKUP            RunKind = 5
+	RunKind_RUN_KIND_RESTORE_TEST      RunKind = 6
+	RunKind_RUN_KIND_HOST_UPDATES      RunKind = 7
 )
 
 // Enum value maps for RunKind.
@@ -677,12 +681,20 @@ var (
 		1: "RUN_KIND_GIT_SYNC",
 		2: "RUN_KIND_STACK_APPLY",
 		3: "RUN_KIND_CONTAINER_RESTART",
+		4: "RUN_KIND_SECURITY_SCAN",
+		5: "RUN_KIND_BACKUP",
+		6: "RUN_KIND_RESTORE_TEST",
+		7: "RUN_KIND_HOST_UPDATES",
 	}
 	RunKind_value = map[string]int32{
 		"RUN_KIND_UNSPECIFIED":       0,
 		"RUN_KIND_GIT_SYNC":          1,
 		"RUN_KIND_STACK_APPLY":       2,
 		"RUN_KIND_CONTAINER_RESTART": 3,
+		"RUN_KIND_SECURITY_SCAN":     4,
+		"RUN_KIND_BACKUP":            5,
+		"RUN_KIND_RESTORE_TEST":      6,
+		"RUN_KIND_HOST_UPDATES":      7,
 	}
 )
 
@@ -873,6 +885,238 @@ func (x SecretScope) Number() protoreflect.EnumNumber {
 // Deprecated: Use SecretScope.Descriptor instead.
 func (SecretScope) EnumDescriptor() ([]byte, []int) {
 	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{14}
+}
+
+// ToolState tells whether the agent can use a program of the host.
+type ToolState int32
+
+const (
+	ToolState_TOOL_STATE_UNSPECIFIED ToolState = 0
+	ToolState_TOOL_STATE_READY       ToolState = 1
+	// The program is not installed.
+	ToolState_TOOL_STATE_UNAVAILABLE ToolState = 2
+	// The program is installed, but its last use failed at least in part.
+	ToolState_TOOL_STATE_DEGRADED ToolState = 3
+)
+
+// Enum value maps for ToolState.
+var (
+	ToolState_name = map[int32]string{
+		0: "TOOL_STATE_UNSPECIFIED",
+		1: "TOOL_STATE_READY",
+		2: "TOOL_STATE_UNAVAILABLE",
+		3: "TOOL_STATE_DEGRADED",
+	}
+	ToolState_value = map[string]int32{
+		"TOOL_STATE_UNSPECIFIED": 0,
+		"TOOL_STATE_READY":       1,
+		"TOOL_STATE_UNAVAILABLE": 2,
+		"TOOL_STATE_DEGRADED":    3,
+	}
+)
+
+func (x ToolState) Enum() *ToolState {
+	p := new(ToolState)
+	*p = x
+	return p
+}
+
+func (x ToolState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ToolState) Descriptor() protoreflect.EnumDescriptor {
+	return file_nodekeep_v1_agent_proto_enumTypes[15].Descriptor()
+}
+
+func (ToolState) Type() protoreflect.EnumType {
+	return &file_nodekeep_v1_agent_proto_enumTypes[15]
+}
+
+func (x ToolState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ToolState.Descriptor instead.
+func (ToolState) EnumDescriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{15}
+}
+
+// VulnerabilitySeverity is the severity according to Trivy.
+type VulnerabilitySeverity int32
+
+const (
+	// Trivy does not know the severity.
+	VulnerabilitySeverity_VULNERABILITY_SEVERITY_UNSPECIFIED VulnerabilitySeverity = 0
+	VulnerabilitySeverity_VULNERABILITY_SEVERITY_LOW         VulnerabilitySeverity = 1
+	VulnerabilitySeverity_VULNERABILITY_SEVERITY_MEDIUM      VulnerabilitySeverity = 2
+	VulnerabilitySeverity_VULNERABILITY_SEVERITY_HIGH        VulnerabilitySeverity = 3
+	VulnerabilitySeverity_VULNERABILITY_SEVERITY_CRITICAL    VulnerabilitySeverity = 4
+)
+
+// Enum value maps for VulnerabilitySeverity.
+var (
+	VulnerabilitySeverity_name = map[int32]string{
+		0: "VULNERABILITY_SEVERITY_UNSPECIFIED",
+		1: "VULNERABILITY_SEVERITY_LOW",
+		2: "VULNERABILITY_SEVERITY_MEDIUM",
+		3: "VULNERABILITY_SEVERITY_HIGH",
+		4: "VULNERABILITY_SEVERITY_CRITICAL",
+	}
+	VulnerabilitySeverity_value = map[string]int32{
+		"VULNERABILITY_SEVERITY_UNSPECIFIED": 0,
+		"VULNERABILITY_SEVERITY_LOW":         1,
+		"VULNERABILITY_SEVERITY_MEDIUM":      2,
+		"VULNERABILITY_SEVERITY_HIGH":        3,
+		"VULNERABILITY_SEVERITY_CRITICAL":    4,
+	}
+)
+
+func (x VulnerabilitySeverity) Enum() *VulnerabilitySeverity {
+	p := new(VulnerabilitySeverity)
+	*p = x
+	return p
+}
+
+func (x VulnerabilitySeverity) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (VulnerabilitySeverity) Descriptor() protoreflect.EnumDescriptor {
+	return file_nodekeep_v1_agent_proto_enumTypes[16].Descriptor()
+}
+
+func (VulnerabilitySeverity) Type() protoreflect.EnumType {
+	return &file_nodekeep_v1_agent_proto_enumTypes[16]
+}
+
+func (x VulnerabilitySeverity) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use VulnerabilitySeverity.Descriptor instead.
+func (VulnerabilitySeverity) EnumDescriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{16}
+}
+
+// CertificateState is the state of the TLS certificate.
+type CertificateState int32
+
+const (
+	CertificateState_CERTIFICATE_STATE_UNSPECIFIED    CertificateState = 0
+	CertificateState_CERTIFICATE_STATE_NOT_CONFIGURED CertificateState = 1
+	CertificateState_CERTIFICATE_STATE_VALID          CertificateState = 2
+	// Less than a quarter of the lifetime is left, and at most 30 days. The renewal
+	// is probably overdue.
+	CertificateState_CERTIFICATE_STATE_EXPIRING CertificateState = 3
+	CertificateState_CERTIFICATE_STATE_EXPIRED  CertificateState = 4
+	// The certificate cannot be read.
+	CertificateState_CERTIFICATE_STATE_UNAVAILABLE CertificateState = 5
+)
+
+// Enum value maps for CertificateState.
+var (
+	CertificateState_name = map[int32]string{
+		0: "CERTIFICATE_STATE_UNSPECIFIED",
+		1: "CERTIFICATE_STATE_NOT_CONFIGURED",
+		2: "CERTIFICATE_STATE_VALID",
+		3: "CERTIFICATE_STATE_EXPIRING",
+		4: "CERTIFICATE_STATE_EXPIRED",
+		5: "CERTIFICATE_STATE_UNAVAILABLE",
+	}
+	CertificateState_value = map[string]int32{
+		"CERTIFICATE_STATE_UNSPECIFIED":    0,
+		"CERTIFICATE_STATE_NOT_CONFIGURED": 1,
+		"CERTIFICATE_STATE_VALID":          2,
+		"CERTIFICATE_STATE_EXPIRING":       3,
+		"CERTIFICATE_STATE_EXPIRED":        4,
+		"CERTIFICATE_STATE_UNAVAILABLE":    5,
+	}
+)
+
+func (x CertificateState) Enum() *CertificateState {
+	p := new(CertificateState)
+	*p = x
+	return p
+}
+
+func (x CertificateState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (CertificateState) Descriptor() protoreflect.EnumDescriptor {
+	return file_nodekeep_v1_agent_proto_enumTypes[17].Descriptor()
+}
+
+func (CertificateState) Type() protoreflect.EnumType {
+	return &file_nodekeep_v1_agent_proto_enumTypes[17]
+}
+
+func (x CertificateState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use CertificateState.Descriptor instead.
+func (CertificateState) EnumDescriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{17}
+}
+
+// BackupState is the state of the backup repository.
+type BackupState int32
+
+const (
+	BackupState_BACKUP_STATE_UNSPECIFIED    BackupState = 0
+	BackupState_BACKUP_STATE_NOT_CONFIGURED BackupState = 1
+	BackupState_BACKUP_STATE_HEALTHY        BackupState = 2
+	// The repository can be read, but the last backup or restore test failed.
+	BackupState_BACKUP_STATE_DEGRADED BackupState = 3
+	// restic is not installed, or the repository cannot be read.
+	BackupState_BACKUP_STATE_UNAVAILABLE BackupState = 4
+)
+
+// Enum value maps for BackupState.
+var (
+	BackupState_name = map[int32]string{
+		0: "BACKUP_STATE_UNSPECIFIED",
+		1: "BACKUP_STATE_NOT_CONFIGURED",
+		2: "BACKUP_STATE_HEALTHY",
+		3: "BACKUP_STATE_DEGRADED",
+		4: "BACKUP_STATE_UNAVAILABLE",
+	}
+	BackupState_value = map[string]int32{
+		"BACKUP_STATE_UNSPECIFIED":    0,
+		"BACKUP_STATE_NOT_CONFIGURED": 1,
+		"BACKUP_STATE_HEALTHY":        2,
+		"BACKUP_STATE_DEGRADED":       3,
+		"BACKUP_STATE_UNAVAILABLE":    4,
+	}
+)
+
+func (x BackupState) Enum() *BackupState {
+	p := new(BackupState)
+	*p = x
+	return p
+}
+
+func (x BackupState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (BackupState) Descriptor() protoreflect.EnumDescriptor {
+	return file_nodekeep_v1_agent_proto_enumTypes[18].Descriptor()
+}
+
+func (BackupState) Type() protoreflect.EnumType {
+	return &file_nodekeep_v1_agent_proto_enumTypes[18]
+}
+
+func (x BackupState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use BackupState.Descriptor instead.
+func (BackupState) EnumDescriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{18}
 }
 
 type GetHealthRequest struct {
@@ -4314,6 +4558,1497 @@ func (*DeleteSecretResponse) Descriptor() ([]byte, []int) {
 	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{54}
 }
 
+// SeverityCounts is the number of vulnerabilities by severity.
+type SeverityCounts struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Critical uint32                 `protobuf:"varint,1,opt,name=critical,proto3" json:"critical,omitempty"`
+	High     uint32                 `protobuf:"varint,2,opt,name=high,proto3" json:"high,omitempty"`
+	Medium   uint32                 `protobuf:"varint,3,opt,name=medium,proto3" json:"medium,omitempty"`
+	Low      uint32                 `protobuf:"varint,4,opt,name=low,proto3" json:"low,omitempty"`
+	// Vulnerabilities whose severity is not known.
+	Unknown       uint32 `protobuf:"varint,5,opt,name=unknown,proto3" json:"unknown,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SeverityCounts) Reset() {
+	*x = SeverityCounts{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[55]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SeverityCounts) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SeverityCounts) ProtoMessage() {}
+
+func (x *SeverityCounts) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[55]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SeverityCounts.ProtoReflect.Descriptor instead.
+func (*SeverityCounts) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{55}
+}
+
+func (x *SeverityCounts) GetCritical() uint32 {
+	if x != nil {
+		return x.Critical
+	}
+	return 0
+}
+
+func (x *SeverityCounts) GetHigh() uint32 {
+	if x != nil {
+		return x.High
+	}
+	return 0
+}
+
+func (x *SeverityCounts) GetMedium() uint32 {
+	if x != nil {
+		return x.Medium
+	}
+	return 0
+}
+
+func (x *SeverityCounts) GetLow() uint32 {
+	if x != nil {
+		return x.Low
+	}
+	return 0
+}
+
+func (x *SeverityCounts) GetUnknown() uint32 {
+	if x != nil {
+		return x.Unknown
+	}
+	return 0
+}
+
+// Vulnerability is a known vulnerability of a package in an image.
+type Vulnerability struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Identifier, for example "CVE-2026-10001".
+	Id               string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Package          string `protobuf:"bytes,2,opt,name=package,proto3" json:"package,omitempty"`
+	InstalledVersion string `protobuf:"bytes,3,opt,name=installed_version,json=installedVersion,proto3" json:"installed_version,omitempty"`
+	// Empty if there is no version without the vulnerability yet.
+	FixedVersion string                `protobuf:"bytes,4,opt,name=fixed_version,json=fixedVersion,proto3" json:"fixed_version,omitempty"`
+	Severity     VulnerabilitySeverity `protobuf:"varint,5,opt,name=severity,proto3,enum=nodekeep.v1.VulnerabilitySeverity" json:"severity,omitempty"`
+	// Image that contains the package, for example "demo/budget:1.4.2".
+	Target        string `protobuf:"bytes,6,opt,name=target,proto3" json:"target,omitempty"`
+	Title         string `protobuf:"bytes,7,opt,name=title,proto3" json:"title,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Vulnerability) Reset() {
+	*x = Vulnerability{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[56]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Vulnerability) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Vulnerability) ProtoMessage() {}
+
+func (x *Vulnerability) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[56]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Vulnerability.ProtoReflect.Descriptor instead.
+func (*Vulnerability) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{56}
+}
+
+func (x *Vulnerability) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *Vulnerability) GetPackage() string {
+	if x != nil {
+		return x.Package
+	}
+	return ""
+}
+
+func (x *Vulnerability) GetInstalledVersion() string {
+	if x != nil {
+		return x.InstalledVersion
+	}
+	return ""
+}
+
+func (x *Vulnerability) GetFixedVersion() string {
+	if x != nil {
+		return x.FixedVersion
+	}
+	return ""
+}
+
+func (x *Vulnerability) GetSeverity() VulnerabilitySeverity {
+	if x != nil {
+		return x.Severity
+	}
+	return VulnerabilitySeverity_VULNERABILITY_SEVERITY_UNSPECIFIED
+}
+
+func (x *Vulnerability) GetTarget() string {
+	if x != nil {
+		return x.Target
+	}
+	return ""
+}
+
+func (x *Vulnerability) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+// SecurityScan is the result of a scan.
+type SecurityScan struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Run that performed the scan.
+	RunId      string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	FinishTime *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=finish_time,json=finishTime,proto3" json:"finish_time,omitempty"`
+	// Counts of all vulnerabilities, including those that are left out below.
+	Counts *SeverityCounts `protobuf:"bytes,3,opt,name=counts,proto3" json:"counts,omitempty"`
+	// Sorted by severity, most severe first. At most 2000.
+	Vulnerabilities []*Vulnerability `protobuf:"bytes,4,rep,name=vulnerabilities,proto3" json:"vulnerabilities,omitempty"`
+	// Number of images that were scanned.
+	TargetCount uint32 `protobuf:"varint,5,opt,name=target_count,json=targetCount,proto3" json:"target_count,omitempty"`
+	// Number of images that could not be scanned.
+	FailedTargetCount uint32 `protobuf:"varint,6,opt,name=failed_target_count,json=failedTargetCount,proto3" json:"failed_target_count,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *SecurityScan) Reset() {
+	*x = SecurityScan{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[57]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SecurityScan) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SecurityScan) ProtoMessage() {}
+
+func (x *SecurityScan) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[57]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SecurityScan.ProtoReflect.Descriptor instead.
+func (*SecurityScan) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{57}
+}
+
+func (x *SecurityScan) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+func (x *SecurityScan) GetFinishTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.FinishTime
+	}
+	return nil
+}
+
+func (x *SecurityScan) GetCounts() *SeverityCounts {
+	if x != nil {
+		return x.Counts
+	}
+	return nil
+}
+
+func (x *SecurityScan) GetVulnerabilities() []*Vulnerability {
+	if x != nil {
+		return x.Vulnerabilities
+	}
+	return nil
+}
+
+func (x *SecurityScan) GetTargetCount() uint32 {
+	if x != nil {
+		return x.TargetCount
+	}
+	return 0
+}
+
+func (x *SecurityScan) GetFailedTargetCount() uint32 {
+	if x != nil {
+		return x.FailedTargetCount
+	}
+	return 0
+}
+
+// Certificate describes the TLS certificate of the host. If the configured file
+// contains several, it is the one that expires first.
+type Certificate struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	State CertificateState       `protobuf:"varint,1,opt,name=state,proto3,enum=nodekeep.v1.CertificateState" json:"state,omitempty"`
+	// Name of the owner, for example "home.example.dev".
+	Subject  string   `protobuf:"bytes,2,opt,name=subject,proto3" json:"subject,omitempty"`
+	DnsNames []string `protobuf:"bytes,3,rep,name=dns_names,json=dnsNames,proto3" json:"dns_names,omitempty"`
+	Issuer   string   `protobuf:"bytes,4,opt,name=issuer,proto3" json:"issuer,omitempty"`
+	// Absent if the certificate cannot be read.
+	ExpireTime *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=expire_time,json=expireTime,proto3" json:"expire_time,omitempty"`
+	// Full days until the certificate expires. Negative after that.
+	DaysRemaining int32 `protobuf:"zigzag32,6,opt,name=days_remaining,json=daysRemaining,proto3" json:"days_remaining,omitempty"`
+	// Explains a state that needs attention. Empty otherwise.
+	Message       string `protobuf:"bytes,7,opt,name=message,proto3" json:"message,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Certificate) Reset() {
+	*x = Certificate{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[58]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Certificate) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Certificate) ProtoMessage() {}
+
+func (x *Certificate) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[58]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Certificate.ProtoReflect.Descriptor instead.
+func (*Certificate) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{58}
+}
+
+func (x *Certificate) GetState() CertificateState {
+	if x != nil {
+		return x.State
+	}
+	return CertificateState_CERTIFICATE_STATE_UNSPECIFIED
+}
+
+func (x *Certificate) GetSubject() string {
+	if x != nil {
+		return x.Subject
+	}
+	return ""
+}
+
+func (x *Certificate) GetDnsNames() []string {
+	if x != nil {
+		return x.DnsNames
+	}
+	return nil
+}
+
+func (x *Certificate) GetIssuer() string {
+	if x != nil {
+		return x.Issuer
+	}
+	return ""
+}
+
+func (x *Certificate) GetExpireTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ExpireTime
+	}
+	return nil
+}
+
+func (x *Certificate) GetDaysRemaining() int32 {
+	if x != nil {
+		return x.DaysRemaining
+	}
+	return 0
+}
+
+func (x *Certificate) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+type GetSecurityPostureRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetSecurityPostureRequest) Reset() {
+	*x = GetSecurityPostureRequest{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[59]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetSecurityPostureRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetSecurityPostureRequest) ProtoMessage() {}
+
+func (x *GetSecurityPostureRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[59]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetSecurityPostureRequest.ProtoReflect.Descriptor instead.
+func (*GetSecurityPostureRequest) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{59}
+}
+
+type GetSecurityPostureResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Whether Trivy can be used.
+	ScannerState ToolState `protobuf:"varint,1,opt,name=scanner_state,json=scannerState,proto3,enum=nodekeep.v1.ToolState" json:"scanner_state,omitempty"`
+	// Explains a state that needs attention. Empty otherwise.
+	ScannerMessage string `protobuf:"bytes,2,opt,name=scanner_message,json=scannerMessage,proto3" json:"scanner_message,omitempty"`
+	// Absent if the agent has not performed a scan since it started.
+	LastScan      *SecurityScan          `protobuf:"bytes,3,opt,name=last_scan,json=lastScan,proto3" json:"last_scan,omitempty"`
+	Certificate   *Certificate           `protobuf:"bytes,4,opt,name=certificate,proto3" json:"certificate,omitempty"`
+	ObserveTime   *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=observe_time,json=observeTime,proto3" json:"observe_time,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetSecurityPostureResponse) Reset() {
+	*x = GetSecurityPostureResponse{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[60]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetSecurityPostureResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetSecurityPostureResponse) ProtoMessage() {}
+
+func (x *GetSecurityPostureResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[60]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetSecurityPostureResponse.ProtoReflect.Descriptor instead.
+func (*GetSecurityPostureResponse) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{60}
+}
+
+func (x *GetSecurityPostureResponse) GetScannerState() ToolState {
+	if x != nil {
+		return x.ScannerState
+	}
+	return ToolState_TOOL_STATE_UNSPECIFIED
+}
+
+func (x *GetSecurityPostureResponse) GetScannerMessage() string {
+	if x != nil {
+		return x.ScannerMessage
+	}
+	return ""
+}
+
+func (x *GetSecurityPostureResponse) GetLastScan() *SecurityScan {
+	if x != nil {
+		return x.LastScan
+	}
+	return nil
+}
+
+func (x *GetSecurityPostureResponse) GetCertificate() *Certificate {
+	if x != nil {
+		return x.Certificate
+	}
+	return nil
+}
+
+func (x *GetSecurityPostureResponse) GetObserveTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ObserveTime
+	}
+	return nil
+}
+
+type RunSecurityScanRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// See SyncGitConfigRequest.
+	Initiator     string `protobuf:"bytes,1,opt,name=initiator,proto3" json:"initiator,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RunSecurityScanRequest) Reset() {
+	*x = RunSecurityScanRequest{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[61]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunSecurityScanRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunSecurityScanRequest) ProtoMessage() {}
+
+func (x *RunSecurityScanRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[61]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunSecurityScanRequest.ProtoReflect.Descriptor instead.
+func (*RunSecurityScanRequest) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{61}
+}
+
+func (x *RunSecurityScanRequest) GetInitiator() string {
+	if x != nil {
+		return x.Initiator
+	}
+	return ""
+}
+
+type RunSecurityScanResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Run           *Run                   `protobuf:"bytes,1,opt,name=run,proto3" json:"run,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RunSecurityScanResponse) Reset() {
+	*x = RunSecurityScanResponse{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[62]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunSecurityScanResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunSecurityScanResponse) ProtoMessage() {}
+
+func (x *RunSecurityScanResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[62]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunSecurityScanResponse.ProtoReflect.Descriptor instead.
+func (*RunSecurityScanResponse) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{62}
+}
+
+func (x *RunSecurityScanResponse) GetRun() *Run {
+	if x != nil {
+		return x.Run
+	}
+	return nil
+}
+
+// BackupSnapshot is a backup in the repository.
+type BackupSnapshot struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Identifier of 64 hexadecimal digits.
+	Id         string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	CreateTime *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
+	Hostname   string                 `protobuf:"bytes,3,opt,name=hostname,proto3" json:"hostname,omitempty"`
+	Tags       []string               `protobuf:"bytes,4,rep,name=tags,proto3" json:"tags,omitempty"`
+	Paths      []string               `protobuf:"bytes,5,rep,name=paths,proto3" json:"paths,omitempty"`
+	// Total size of the files. Absent if restic did not record it.
+	SizeBytes     *uint64 `protobuf:"varint,6,opt,name=size_bytes,json=sizeBytes,proto3,oneof" json:"size_bytes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BackupSnapshot) Reset() {
+	*x = BackupSnapshot{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[63]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BackupSnapshot) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BackupSnapshot) ProtoMessage() {}
+
+func (x *BackupSnapshot) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[63]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BackupSnapshot.ProtoReflect.Descriptor instead.
+func (*BackupSnapshot) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{63}
+}
+
+func (x *BackupSnapshot) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *BackupSnapshot) GetCreateTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreateTime
+	}
+	return nil
+}
+
+func (x *BackupSnapshot) GetHostname() string {
+	if x != nil {
+		return x.Hostname
+	}
+	return ""
+}
+
+func (x *BackupSnapshot) GetTags() []string {
+	if x != nil {
+		return x.Tags
+	}
+	return nil
+}
+
+func (x *BackupSnapshot) GetPaths() []string {
+	if x != nil {
+		return x.Paths
+	}
+	return nil
+}
+
+func (x *BackupSnapshot) GetSizeBytes() uint64 {
+	if x != nil && x.SizeBytes != nil {
+		return *x.SizeBytes
+	}
+	return 0
+}
+
+// BackupResult is the result of the last backup.
+type BackupResult struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Run that made the backup. Empty if another program made it.
+	RunId      string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	FinishTime *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=finish_time,json=finishTime,proto3" json:"finish_time,omitempty"`
+	Succeeded  bool                   `protobuf:"varint,3,opt,name=succeeded,proto3" json:"succeeded,omitempty"`
+	// Empty if the backup created no snapshot.
+	SnapshotId string `protobuf:"bytes,4,opt,name=snapshot_id,json=snapshotId,proto3" json:"snapshot_id,omitempty"`
+	// Explains a failure. Empty otherwise.
+	Message       string `protobuf:"bytes,5,opt,name=message,proto3" json:"message,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BackupResult) Reset() {
+	*x = BackupResult{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[64]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BackupResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BackupResult) ProtoMessage() {}
+
+func (x *BackupResult) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[64]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BackupResult.ProtoReflect.Descriptor instead.
+func (*BackupResult) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{64}
+}
+
+func (x *BackupResult) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+func (x *BackupResult) GetFinishTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.FinishTime
+	}
+	return nil
+}
+
+func (x *BackupResult) GetSucceeded() bool {
+	if x != nil {
+		return x.Succeeded
+	}
+	return false
+}
+
+func (x *BackupResult) GetSnapshotId() string {
+	if x != nil {
+		return x.SnapshotId
+	}
+	return ""
+}
+
+func (x *BackupResult) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+// RestoreTestResult is the result of the last restore test.
+type RestoreTestResult struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	RunId      string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	FinishTime *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=finish_time,json=finishTime,proto3" json:"finish_time,omitempty"`
+	Succeeded  bool                   `protobuf:"varint,3,opt,name=succeeded,proto3" json:"succeeded,omitempty"`
+	SnapshotId string                 `protobuf:"bytes,4,opt,name=snapshot_id,json=snapshotId,proto3" json:"snapshot_id,omitempty"`
+	// Number of files whose content was compared with the checksums in the
+	// repository. Zero if the test failed.
+	VerifiedFileCount uint64               `protobuf:"varint,5,opt,name=verified_file_count,json=verifiedFileCount,proto3" json:"verified_file_count,omitempty"`
+	Duration          *durationpb.Duration `protobuf:"bytes,6,opt,name=duration,proto3" json:"duration,omitempty"`
+	// Explains a failure. Empty otherwise.
+	Message       string `protobuf:"bytes,7,opt,name=message,proto3" json:"message,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RestoreTestResult) Reset() {
+	*x = RestoreTestResult{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[65]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RestoreTestResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RestoreTestResult) ProtoMessage() {}
+
+func (x *RestoreTestResult) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[65]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RestoreTestResult.ProtoReflect.Descriptor instead.
+func (*RestoreTestResult) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{65}
+}
+
+func (x *RestoreTestResult) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+func (x *RestoreTestResult) GetFinishTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.FinishTime
+	}
+	return nil
+}
+
+func (x *RestoreTestResult) GetSucceeded() bool {
+	if x != nil {
+		return x.Succeeded
+	}
+	return false
+}
+
+func (x *RestoreTestResult) GetSnapshotId() string {
+	if x != nil {
+		return x.SnapshotId
+	}
+	return ""
+}
+
+func (x *RestoreTestResult) GetVerifiedFileCount() uint64 {
+	if x != nil {
+		return x.VerifiedFileCount
+	}
+	return 0
+}
+
+func (x *RestoreTestResult) GetDuration() *durationpb.Duration {
+	if x != nil {
+		return x.Duration
+	}
+	return nil
+}
+
+func (x *RestoreTestResult) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+type GetBackupStatusRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetBackupStatusRequest) Reset() {
+	*x = GetBackupStatusRequest{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[66]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetBackupStatusRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetBackupStatusRequest) ProtoMessage() {}
+
+func (x *GetBackupStatusRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[66]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetBackupStatusRequest.ProtoReflect.Descriptor instead.
+func (*GetBackupStatusRequest) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{66}
+}
+
+type GetBackupStatusResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	State BackupState            `protobuf:"varint,1,opt,name=state,proto3,enum=nodekeep.v1.BackupState" json:"state,omitempty"`
+	// Explains a state that needs attention. Empty otherwise.
+	Message string `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	// Location of the repository without credentials.
+	Repository string `protobuf:"bytes,3,opt,name=repository,proto3" json:"repository,omitempty"`
+	// Paths that a backup contains.
+	Paths []string `protobuf:"bytes,4,rep,name=paths,proto3" json:"paths,omitempty"`
+	// Latest first. At most 50.
+	Snapshots []*BackupSnapshot `protobuf:"bytes,5,rep,name=snapshots,proto3" json:"snapshots,omitempty"`
+	// Number of all snapshots in the repository.
+	SnapshotCount uint32 `protobuf:"varint,6,opt,name=snapshot_count,json=snapshotCount,proto3" json:"snapshot_count,omitempty"`
+	// Absent if there is none since the agent started, and no snapshot.
+	LastBackup *BackupResult `protobuf:"bytes,7,opt,name=last_backup,json=lastBackup,proto3" json:"last_backup,omitempty"`
+	// Absent if there is none since the agent started.
+	LastRestoreTest *RestoreTestResult `protobuf:"bytes,8,opt,name=last_restore_test,json=lastRestoreTest,proto3" json:"last_restore_test,omitempty"`
+	// When backups and restore tests are planned, as described in the
+	// configuration of the agent. The agent does not start them by itself.
+	BackupSchedule      string `protobuf:"bytes,9,opt,name=backup_schedule,json=backupSchedule,proto3" json:"backup_schedule,omitempty"`
+	RestoreTestSchedule string `protobuf:"bytes,10,opt,name=restore_test_schedule,json=restoreTestSchedule,proto3" json:"restore_test_schedule,omitempty"`
+	// Time at which the snapshots were listed.
+	ObserveTime   *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=observe_time,json=observeTime,proto3" json:"observe_time,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetBackupStatusResponse) Reset() {
+	*x = GetBackupStatusResponse{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[67]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetBackupStatusResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetBackupStatusResponse) ProtoMessage() {}
+
+func (x *GetBackupStatusResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[67]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetBackupStatusResponse.ProtoReflect.Descriptor instead.
+func (*GetBackupStatusResponse) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{67}
+}
+
+func (x *GetBackupStatusResponse) GetState() BackupState {
+	if x != nil {
+		return x.State
+	}
+	return BackupState_BACKUP_STATE_UNSPECIFIED
+}
+
+func (x *GetBackupStatusResponse) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+func (x *GetBackupStatusResponse) GetRepository() string {
+	if x != nil {
+		return x.Repository
+	}
+	return ""
+}
+
+func (x *GetBackupStatusResponse) GetPaths() []string {
+	if x != nil {
+		return x.Paths
+	}
+	return nil
+}
+
+func (x *GetBackupStatusResponse) GetSnapshots() []*BackupSnapshot {
+	if x != nil {
+		return x.Snapshots
+	}
+	return nil
+}
+
+func (x *GetBackupStatusResponse) GetSnapshotCount() uint32 {
+	if x != nil {
+		return x.SnapshotCount
+	}
+	return 0
+}
+
+func (x *GetBackupStatusResponse) GetLastBackup() *BackupResult {
+	if x != nil {
+		return x.LastBackup
+	}
+	return nil
+}
+
+func (x *GetBackupStatusResponse) GetLastRestoreTest() *RestoreTestResult {
+	if x != nil {
+		return x.LastRestoreTest
+	}
+	return nil
+}
+
+func (x *GetBackupStatusResponse) GetBackupSchedule() string {
+	if x != nil {
+		return x.BackupSchedule
+	}
+	return ""
+}
+
+func (x *GetBackupStatusResponse) GetRestoreTestSchedule() string {
+	if x != nil {
+		return x.RestoreTestSchedule
+	}
+	return ""
+}
+
+func (x *GetBackupStatusResponse) GetObserveTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ObserveTime
+	}
+	return nil
+}
+
+type RunBackupRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// See SyncGitConfigRequest.
+	Initiator     string `protobuf:"bytes,1,opt,name=initiator,proto3" json:"initiator,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RunBackupRequest) Reset() {
+	*x = RunBackupRequest{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[68]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunBackupRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunBackupRequest) ProtoMessage() {}
+
+func (x *RunBackupRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[68]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunBackupRequest.ProtoReflect.Descriptor instead.
+func (*RunBackupRequest) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{68}
+}
+
+func (x *RunBackupRequest) GetInitiator() string {
+	if x != nil {
+		return x.Initiator
+	}
+	return ""
+}
+
+type RunBackupResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Run           *Run                   `protobuf:"bytes,1,opt,name=run,proto3" json:"run,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RunBackupResponse) Reset() {
+	*x = RunBackupResponse{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[69]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunBackupResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunBackupResponse) ProtoMessage() {}
+
+func (x *RunBackupResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[69]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunBackupResponse.ProtoReflect.Descriptor instead.
+func (*RunBackupResponse) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{69}
+}
+
+func (x *RunBackupResponse) GetRun() *Run {
+	if x != nil {
+		return x.Run
+	}
+	return nil
+}
+
+type RunRestoreTestRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// See SyncGitConfigRequest.
+	Initiator     string `protobuf:"bytes,1,opt,name=initiator,proto3" json:"initiator,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RunRestoreTestRequest) Reset() {
+	*x = RunRestoreTestRequest{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[70]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunRestoreTestRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunRestoreTestRequest) ProtoMessage() {}
+
+func (x *RunRestoreTestRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[70]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunRestoreTestRequest.ProtoReflect.Descriptor instead.
+func (*RunRestoreTestRequest) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{70}
+}
+
+func (x *RunRestoreTestRequest) GetInitiator() string {
+	if x != nil {
+		return x.Initiator
+	}
+	return ""
+}
+
+type RunRestoreTestResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Run           *Run                   `protobuf:"bytes,1,opt,name=run,proto3" json:"run,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RunRestoreTestResponse) Reset() {
+	*x = RunRestoreTestResponse{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[71]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunRestoreTestResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunRestoreTestResponse) ProtoMessage() {}
+
+func (x *RunRestoreTestResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[71]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunRestoreTestResponse.ProtoReflect.Descriptor instead.
+func (*RunRestoreTestResponse) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{71}
+}
+
+func (x *RunRestoreTestResponse) GetRun() *Run {
+	if x != nil {
+		return x.Run
+	}
+	return nil
+}
+
+// PackageUpdate is an update for an installed package.
+type PackageUpdate struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	Package          string                 `protobuf:"bytes,1,opt,name=package,proto3" json:"package,omitempty"`
+	CurrentVersion   string                 `protobuf:"bytes,2,opt,name=current_version,json=currentVersion,proto3" json:"current_version,omitempty"`
+	CandidateVersion string                 `protobuf:"bytes,3,opt,name=candidate_version,json=candidateVersion,proto3" json:"candidate_version,omitempty"`
+	// Whether the update comes from a security archive.
+	Security bool `protobuf:"varint,4,opt,name=security,proto3" json:"security,omitempty"`
+	// Archives that offer the update, for example
+	// "Debian-Security:13/stable-security".
+	Origin        string `protobuf:"bytes,5,opt,name=origin,proto3" json:"origin,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PackageUpdate) Reset() {
+	*x = PackageUpdate{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[72]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PackageUpdate) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PackageUpdate) ProtoMessage() {}
+
+func (x *PackageUpdate) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[72]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PackageUpdate.ProtoReflect.Descriptor instead.
+func (*PackageUpdate) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{72}
+}
+
+func (x *PackageUpdate) GetPackage() string {
+	if x != nil {
+		return x.Package
+	}
+	return ""
+}
+
+func (x *PackageUpdate) GetCurrentVersion() string {
+	if x != nil {
+		return x.CurrentVersion
+	}
+	return ""
+}
+
+func (x *PackageUpdate) GetCandidateVersion() string {
+	if x != nil {
+		return x.CandidateVersion
+	}
+	return ""
+}
+
+func (x *PackageUpdate) GetSecurity() bool {
+	if x != nil {
+		return x.Security
+	}
+	return false
+}
+
+func (x *PackageUpdate) GetOrigin() string {
+	if x != nil {
+		return x.Origin
+	}
+	return ""
+}
+
+type GetUpdatesStatusRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetUpdatesStatusRequest) Reset() {
+	*x = GetUpdatesStatusRequest{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[73]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetUpdatesStatusRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetUpdatesStatusRequest) ProtoMessage() {}
+
+func (x *GetUpdatesStatusRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[73]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetUpdatesStatusRequest.ProtoReflect.Descriptor instead.
+func (*GetUpdatesStatusRequest) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{73}
+}
+
+type GetUpdatesStatusResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Whether apt-get can be used.
+	State ToolState `protobuf:"varint,1,opt,name=state,proto3,enum=nodekeep.v1.ToolState" json:"state,omitempty"`
+	// Explains a state that needs attention. Empty otherwise.
+	Message string `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	// Security updates first, then sorted by name.
+	Updates []*PackageUpdate `protobuf:"bytes,3,rep,name=updates,proto3" json:"updates,omitempty"`
+	// Number of packages with an update that ApplyHostUpdates does not install,
+	// because it needs other packages to be added or removed, or is on hold.
+	HeldBackCount  uint32 `protobuf:"varint,4,opt,name=held_back_count,json=heldBackCount,proto3" json:"held_back_count,omitempty"`
+	RebootRequired bool   `protobuf:"varint,5,opt,name=reboot_required,json=rebootRequired,proto3" json:"reboot_required,omitempty"`
+	// Time of the last successful check. Absent if there is none. A check uses the
+	// package lists that the host has downloaded last.
+	CheckTime *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=check_time,json=checkTime,proto3" json:"check_time,omitempty"`
+	// When updates and reboots are planned, as described in the configuration of
+	// the agent. The agent does not start them by itself.
+	UpdateSchedule string `protobuf:"bytes,7,opt,name=update_schedule,json=updateSchedule,proto3" json:"update_schedule,omitempty"`
+	RebootSchedule string `protobuf:"bytes,8,opt,name=reboot_schedule,json=rebootSchedule,proto3" json:"reboot_schedule,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *GetUpdatesStatusResponse) Reset() {
+	*x = GetUpdatesStatusResponse{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[74]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetUpdatesStatusResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetUpdatesStatusResponse) ProtoMessage() {}
+
+func (x *GetUpdatesStatusResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[74]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetUpdatesStatusResponse.ProtoReflect.Descriptor instead.
+func (*GetUpdatesStatusResponse) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{74}
+}
+
+func (x *GetUpdatesStatusResponse) GetState() ToolState {
+	if x != nil {
+		return x.State
+	}
+	return ToolState_TOOL_STATE_UNSPECIFIED
+}
+
+func (x *GetUpdatesStatusResponse) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+func (x *GetUpdatesStatusResponse) GetUpdates() []*PackageUpdate {
+	if x != nil {
+		return x.Updates
+	}
+	return nil
+}
+
+func (x *GetUpdatesStatusResponse) GetHeldBackCount() uint32 {
+	if x != nil {
+		return x.HeldBackCount
+	}
+	return 0
+}
+
+func (x *GetUpdatesStatusResponse) GetRebootRequired() bool {
+	if x != nil {
+		return x.RebootRequired
+	}
+	return false
+}
+
+func (x *GetUpdatesStatusResponse) GetCheckTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CheckTime
+	}
+	return nil
+}
+
+func (x *GetUpdatesStatusResponse) GetUpdateSchedule() string {
+	if x != nil {
+		return x.UpdateSchedule
+	}
+	return ""
+}
+
+func (x *GetUpdatesStatusResponse) GetRebootSchedule() string {
+	if x != nil {
+		return x.RebootSchedule
+	}
+	return ""
+}
+
+type ApplyHostUpdatesRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// See SyncGitConfigRequest.
+	Initiator     string `protobuf:"bytes,1,opt,name=initiator,proto3" json:"initiator,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ApplyHostUpdatesRequest) Reset() {
+	*x = ApplyHostUpdatesRequest{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[75]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApplyHostUpdatesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApplyHostUpdatesRequest) ProtoMessage() {}
+
+func (x *ApplyHostUpdatesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[75]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApplyHostUpdatesRequest.ProtoReflect.Descriptor instead.
+func (*ApplyHostUpdatesRequest) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{75}
+}
+
+func (x *ApplyHostUpdatesRequest) GetInitiator() string {
+	if x != nil {
+		return x.Initiator
+	}
+	return ""
+}
+
+type ApplyHostUpdatesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Run           *Run                   `protobuf:"bytes,1,opt,name=run,proto3" json:"run,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ApplyHostUpdatesResponse) Reset() {
+	*x = ApplyHostUpdatesResponse{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[76]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApplyHostUpdatesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApplyHostUpdatesResponse) ProtoMessage() {}
+
+func (x *ApplyHostUpdatesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[76]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApplyHostUpdatesResponse.ProtoReflect.Descriptor instead.
+func (*ApplyHostUpdatesResponse) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{76}
+}
+
+func (x *ApplyHostUpdatesResponse) GetRun() *Run {
+	if x != nil {
+		return x.Run
+	}
+	return nil
+}
+
 var File_nodekeep_v1_agent_proto protoreflect.FileDescriptor
 
 const file_nodekeep_v1_agent_proto_rawDesc = "" +
@@ -4580,7 +6315,123 @@ const file_nodekeep_v1_agent_proto_rawDesc = "" +
 	"\x13DeleteSecretRequest\x12+\n" +
 	"\x04path\x18\x01 \x01(\v2\x17.nodekeep.v1.SecretPathR\x04path\x12\x1c\n" +
 	"\tinitiator\x18\x02 \x01(\tR\tinitiator\"\x16\n" +
-	"\x14DeleteSecretResponse*g\n" +
+	"\x14DeleteSecretResponse\"\x84\x01\n" +
+	"\x0eSeverityCounts\x12\x1a\n" +
+	"\bcritical\x18\x01 \x01(\rR\bcritical\x12\x12\n" +
+	"\x04high\x18\x02 \x01(\rR\x04high\x12\x16\n" +
+	"\x06medium\x18\x03 \x01(\rR\x06medium\x12\x10\n" +
+	"\x03low\x18\x04 \x01(\rR\x03low\x12\x18\n" +
+	"\aunknown\x18\x05 \x01(\rR\aunknown\"\xf9\x01\n" +
+	"\rVulnerability\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
+	"\apackage\x18\x02 \x01(\tR\apackage\x12+\n" +
+	"\x11installed_version\x18\x03 \x01(\tR\x10installedVersion\x12#\n" +
+	"\rfixed_version\x18\x04 \x01(\tR\ffixedVersion\x12>\n" +
+	"\bseverity\x18\x05 \x01(\x0e2\".nodekeep.v1.VulnerabilitySeverityR\bseverity\x12\x16\n" +
+	"\x06target\x18\x06 \x01(\tR\x06target\x12\x14\n" +
+	"\x05title\x18\a \x01(\tR\x05title\"\xb0\x02\n" +
+	"\fSecurityScan\x12\x15\n" +
+	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12;\n" +
+	"\vfinish_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"finishTime\x123\n" +
+	"\x06counts\x18\x03 \x01(\v2\x1b.nodekeep.v1.SeverityCountsR\x06counts\x12D\n" +
+	"\x0fvulnerabilities\x18\x04 \x03(\v2\x1a.nodekeep.v1.VulnerabilityR\x0fvulnerabilities\x12!\n" +
+	"\ftarget_count\x18\x05 \x01(\rR\vtargetCount\x12.\n" +
+	"\x13failed_target_count\x18\x06 \x01(\rR\x11failedTargetCount\"\x8f\x02\n" +
+	"\vCertificate\x123\n" +
+	"\x05state\x18\x01 \x01(\x0e2\x1d.nodekeep.v1.CertificateStateR\x05state\x12\x18\n" +
+	"\asubject\x18\x02 \x01(\tR\asubject\x12\x1b\n" +
+	"\tdns_names\x18\x03 \x03(\tR\bdnsNames\x12\x16\n" +
+	"\x06issuer\x18\x04 \x01(\tR\x06issuer\x12;\n" +
+	"\vexpire_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"expireTime\x12%\n" +
+	"\x0edays_remaining\x18\x06 \x01(\x11R\rdaysRemaining\x12\x18\n" +
+	"\amessage\x18\a \x01(\tR\amessage\"\x1b\n" +
+	"\x19GetSecurityPostureRequest\"\xb5\x02\n" +
+	"\x1aGetSecurityPostureResponse\x12;\n" +
+	"\rscanner_state\x18\x01 \x01(\x0e2\x16.nodekeep.v1.ToolStateR\fscannerState\x12'\n" +
+	"\x0fscanner_message\x18\x02 \x01(\tR\x0escannerMessage\x126\n" +
+	"\tlast_scan\x18\x03 \x01(\v2\x19.nodekeep.v1.SecurityScanR\blastScan\x12:\n" +
+	"\vcertificate\x18\x04 \x01(\v2\x18.nodekeep.v1.CertificateR\vcertificate\x12=\n" +
+	"\fobserve_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\vobserveTime\"6\n" +
+	"\x16RunSecurityScanRequest\x12\x1c\n" +
+	"\tinitiator\x18\x01 \x01(\tR\tinitiator\"=\n" +
+	"\x17RunSecurityScanResponse\x12\"\n" +
+	"\x03run\x18\x01 \x01(\v2\x10.nodekeep.v1.RunR\x03run\"\xd6\x01\n" +
+	"\x0eBackupSnapshot\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12;\n" +
+	"\vcreate_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"createTime\x12\x1a\n" +
+	"\bhostname\x18\x03 \x01(\tR\bhostname\x12\x12\n" +
+	"\x04tags\x18\x04 \x03(\tR\x04tags\x12\x14\n" +
+	"\x05paths\x18\x05 \x03(\tR\x05paths\x12\"\n" +
+	"\n" +
+	"size_bytes\x18\x06 \x01(\x04H\x00R\tsizeBytes\x88\x01\x01B\r\n" +
+	"\v_size_bytes\"\xbb\x01\n" +
+	"\fBackupResult\x12\x15\n" +
+	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12;\n" +
+	"\vfinish_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"finishTime\x12\x1c\n" +
+	"\tsucceeded\x18\x03 \x01(\bR\tsucceeded\x12\x1f\n" +
+	"\vsnapshot_id\x18\x04 \x01(\tR\n" +
+	"snapshotId\x12\x18\n" +
+	"\amessage\x18\x05 \x01(\tR\amessage\"\xa7\x02\n" +
+	"\x11RestoreTestResult\x12\x15\n" +
+	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12;\n" +
+	"\vfinish_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"finishTime\x12\x1c\n" +
+	"\tsucceeded\x18\x03 \x01(\bR\tsucceeded\x12\x1f\n" +
+	"\vsnapshot_id\x18\x04 \x01(\tR\n" +
+	"snapshotId\x12.\n" +
+	"\x13verified_file_count\x18\x05 \x01(\x04R\x11verifiedFileCount\x125\n" +
+	"\bduration\x18\x06 \x01(\v2\x19.google.protobuf.DurationR\bduration\x12\x18\n" +
+	"\amessage\x18\a \x01(\tR\amessage\"\x18\n" +
+	"\x16GetBackupStatusRequest\"\x9f\x04\n" +
+	"\x17GetBackupStatusResponse\x12.\n" +
+	"\x05state\x18\x01 \x01(\x0e2\x18.nodekeep.v1.BackupStateR\x05state\x12\x18\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\x12\x1e\n" +
+	"\n" +
+	"repository\x18\x03 \x01(\tR\n" +
+	"repository\x12\x14\n" +
+	"\x05paths\x18\x04 \x03(\tR\x05paths\x129\n" +
+	"\tsnapshots\x18\x05 \x03(\v2\x1b.nodekeep.v1.BackupSnapshotR\tsnapshots\x12%\n" +
+	"\x0esnapshot_count\x18\x06 \x01(\rR\rsnapshotCount\x12:\n" +
+	"\vlast_backup\x18\a \x01(\v2\x19.nodekeep.v1.BackupResultR\n" +
+	"lastBackup\x12J\n" +
+	"\x11last_restore_test\x18\b \x01(\v2\x1e.nodekeep.v1.RestoreTestResultR\x0flastRestoreTest\x12'\n" +
+	"\x0fbackup_schedule\x18\t \x01(\tR\x0ebackupSchedule\x122\n" +
+	"\x15restore_test_schedule\x18\n" +
+	" \x01(\tR\x13restoreTestSchedule\x12=\n" +
+	"\fobserve_time\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\vobserveTime\"0\n" +
+	"\x10RunBackupRequest\x12\x1c\n" +
+	"\tinitiator\x18\x01 \x01(\tR\tinitiator\"7\n" +
+	"\x11RunBackupResponse\x12\"\n" +
+	"\x03run\x18\x01 \x01(\v2\x10.nodekeep.v1.RunR\x03run\"5\n" +
+	"\x15RunRestoreTestRequest\x12\x1c\n" +
+	"\tinitiator\x18\x01 \x01(\tR\tinitiator\"<\n" +
+	"\x16RunRestoreTestResponse\x12\"\n" +
+	"\x03run\x18\x01 \x01(\v2\x10.nodekeep.v1.RunR\x03run\"\xb3\x01\n" +
+	"\rPackageUpdate\x12\x18\n" +
+	"\apackage\x18\x01 \x01(\tR\apackage\x12'\n" +
+	"\x0fcurrent_version\x18\x02 \x01(\tR\x0ecurrentVersion\x12+\n" +
+	"\x11candidate_version\x18\x03 \x01(\tR\x10candidateVersion\x12\x1a\n" +
+	"\bsecurity\x18\x04 \x01(\bR\bsecurity\x12\x16\n" +
+	"\x06origin\x18\x05 \x01(\tR\x06origin\"\x19\n" +
+	"\x17GetUpdatesStatusRequest\"\xf6\x02\n" +
+	"\x18GetUpdatesStatusResponse\x12,\n" +
+	"\x05state\x18\x01 \x01(\x0e2\x16.nodekeep.v1.ToolStateR\x05state\x12\x18\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\x124\n" +
+	"\aupdates\x18\x03 \x03(\v2\x1a.nodekeep.v1.PackageUpdateR\aupdates\x12&\n" +
+	"\x0fheld_back_count\x18\x04 \x01(\rR\rheldBackCount\x12'\n" +
+	"\x0freboot_required\x18\x05 \x01(\bR\x0erebootRequired\x129\n" +
+	"\n" +
+	"check_time\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tcheckTime\x12'\n" +
+	"\x0fupdate_schedule\x18\a \x01(\tR\x0eupdateSchedule\x12'\n" +
+	"\x0freboot_schedule\x18\b \x01(\tR\x0erebootSchedule\"7\n" +
+	"\x17ApplyHostUpdatesRequest\x12\x1c\n" +
+	"\tinitiator\x18\x01 \x01(\tR\tinitiator\">\n" +
+	"\x18ApplyHostUpdatesResponse\x12\"\n" +
+	"\x03run\x18\x01 \x01(\v2\x10.nodekeep.v1.RunR\x03run*g\n" +
 	"\fHealthStatus\x12\x1d\n" +
 	"\x19HEALTH_STATUS_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15HEALTH_STATUS_SERVING\x10\x01\x12\x1d\n" +
@@ -4646,12 +6497,16 @@ const file_nodekeep_v1_agent_proto_rawDesc = "" +
 	"\x10DIFF_FIELD_PORTS\x10\x02\x12\x1b\n" +
 	"\x17DIFF_FIELD_MEMORY_LIMIT\x10\x03\x12\x18\n" +
 	"\x14DIFF_FIELD_CPU_LIMIT\x10\x04\x12\x17\n" +
-	"\x13DIFF_FIELD_ENV_KEYS\x10\x05*t\n" +
+	"\x13DIFF_FIELD_ENV_KEYS\x10\x05*\xdb\x01\n" +
 	"\aRunKind\x12\x18\n" +
 	"\x14RUN_KIND_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11RUN_KIND_GIT_SYNC\x10\x01\x12\x18\n" +
 	"\x14RUN_KIND_STACK_APPLY\x10\x02\x12\x1e\n" +
-	"\x1aRUN_KIND_CONTAINER_RESTART\x10\x03*\x89\x01\n" +
+	"\x1aRUN_KIND_CONTAINER_RESTART\x10\x03\x12\x1a\n" +
+	"\x16RUN_KIND_SECURITY_SCAN\x10\x04\x12\x13\n" +
+	"\x0fRUN_KIND_BACKUP\x10\x05\x12\x19\n" +
+	"\x15RUN_KIND_RESTORE_TEST\x10\x06\x12\x19\n" +
+	"\x15RUN_KIND_HOST_UPDATES\x10\a*\x89\x01\n" +
 	"\tRunStatus\x12\x1a\n" +
 	"\x16RUN_STATUS_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12RUN_STATUS_RUNNING\x10\x01\x12\x18\n" +
@@ -4666,7 +6521,31 @@ const file_nodekeep_v1_agent_proto_rawDesc = "" +
 	"\vSecretScope\x12\x1c\n" +
 	"\x18SECRET_SCOPE_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15SECRET_SCOPE_PLATFORM\x10\x01\x12\x15\n" +
-	"\x11SECRET_SCOPE_APPS\x10\x022\xb4\r\n" +
+	"\x11SECRET_SCOPE_APPS\x10\x02*r\n" +
+	"\tToolState\x12\x1a\n" +
+	"\x16TOOL_STATE_UNSPECIFIED\x10\x00\x12\x14\n" +
+	"\x10TOOL_STATE_READY\x10\x01\x12\x1a\n" +
+	"\x16TOOL_STATE_UNAVAILABLE\x10\x02\x12\x17\n" +
+	"\x13TOOL_STATE_DEGRADED\x10\x03*\xc8\x01\n" +
+	"\x15VulnerabilitySeverity\x12&\n" +
+	"\"VULNERABILITY_SEVERITY_UNSPECIFIED\x10\x00\x12\x1e\n" +
+	"\x1aVULNERABILITY_SEVERITY_LOW\x10\x01\x12!\n" +
+	"\x1dVULNERABILITY_SEVERITY_MEDIUM\x10\x02\x12\x1f\n" +
+	"\x1bVULNERABILITY_SEVERITY_HIGH\x10\x03\x12#\n" +
+	"\x1fVULNERABILITY_SEVERITY_CRITICAL\x10\x04*\xda\x01\n" +
+	"\x10CertificateState\x12!\n" +
+	"\x1dCERTIFICATE_STATE_UNSPECIFIED\x10\x00\x12$\n" +
+	" CERTIFICATE_STATE_NOT_CONFIGURED\x10\x01\x12\x1b\n" +
+	"\x17CERTIFICATE_STATE_VALID\x10\x02\x12\x1e\n" +
+	"\x1aCERTIFICATE_STATE_EXPIRING\x10\x03\x12\x1d\n" +
+	"\x19CERTIFICATE_STATE_EXPIRED\x10\x04\x12!\n" +
+	"\x1dCERTIFICATE_STATE_UNAVAILABLE\x10\x05*\x9f\x01\n" +
+	"\vBackupState\x12\x1c\n" +
+	"\x18BACKUP_STATE_UNSPECIFIED\x10\x00\x12\x1f\n" +
+	"\x1bBACKUP_STATE_NOT_CONFIGURED\x10\x01\x12\x18\n" +
+	"\x14BACKUP_STATE_HEALTHY\x10\x02\x12\x19\n" +
+	"\x15BACKUP_STATE_DEGRADED\x10\x03\x12\x1c\n" +
+	"\x18BACKUP_STATE_UNAVAILABLE\x10\x042\xcf\x12\n" +
 	"\fAgentService\x12O\n" +
 	"\tGetHealth\x12\x1d.nodekeep.v1.GetHealthRequest\x1a\x1e.nodekeep.v1.GetHealthResponse\"\x03\x90\x02\x01\x12[\n" +
 	"\rGetHostStatus\x12!.nodekeep.v1.GetHostStatusRequest\x1a\".nodekeep.v1.GetHostStatusResponse\"\x03\x90\x02\x01\x12a\n" +
@@ -4689,7 +6568,14 @@ const file_nodekeep_v1_agent_proto_rawDesc = "" +
 	"\x10GetSecretsStatus\x12$.nodekeep.v1.GetSecretsStatusRequest\x1a%.nodekeep.v1.GetSecretsStatusResponse\"\x03\x90\x02\x01\x12U\n" +
 	"\vListSecrets\x12\x1f.nodekeep.v1.ListSecretsRequest\x1a .nodekeep.v1.ListSecretsResponse\"\x03\x90\x02\x01\x12J\n" +
 	"\tPutSecret\x12\x1d.nodekeep.v1.PutSecretRequest\x1a\x1e.nodekeep.v1.PutSecretResponse\x12S\n" +
-	"\fDeleteSecret\x12 .nodekeep.v1.DeleteSecretRequest\x1a!.nodekeep.v1.DeleteSecretResponseB\xaf\x01\n" +
+	"\fDeleteSecret\x12 .nodekeep.v1.DeleteSecretRequest\x1a!.nodekeep.v1.DeleteSecretResponse\x12j\n" +
+	"\x12GetSecurityPosture\x12&.nodekeep.v1.GetSecurityPostureRequest\x1a'.nodekeep.v1.GetSecurityPostureResponse\"\x03\x90\x02\x01\x12\\\n" +
+	"\x0fRunSecurityScan\x12#.nodekeep.v1.RunSecurityScanRequest\x1a$.nodekeep.v1.RunSecurityScanResponse\x12a\n" +
+	"\x0fGetBackupStatus\x12#.nodekeep.v1.GetBackupStatusRequest\x1a$.nodekeep.v1.GetBackupStatusResponse\"\x03\x90\x02\x01\x12J\n" +
+	"\tRunBackup\x12\x1d.nodekeep.v1.RunBackupRequest\x1a\x1e.nodekeep.v1.RunBackupResponse\x12Y\n" +
+	"\x0eRunRestoreTest\x12\".nodekeep.v1.RunRestoreTestRequest\x1a#.nodekeep.v1.RunRestoreTestResponse\x12d\n" +
+	"\x10GetUpdatesStatus\x12$.nodekeep.v1.GetUpdatesStatusRequest\x1a%.nodekeep.v1.GetUpdatesStatusResponse\"\x03\x90\x02\x01\x12_\n" +
+	"\x10ApplyHostUpdates\x12$.nodekeep.v1.ApplyHostUpdatesRequest\x1a%.nodekeep.v1.ApplyHostUpdatesResponseB\xaf\x01\n" +
 	"\x0fcom.nodekeep.v1B\n" +
 	"AgentProtoP\x01ZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1\xa2\x02\x03NXX\xaa\x02\vNodekeep.V1\xca\x02\vNodekeep\\V1\xe2\x02\x17Nodekeep\\V1\\GPBMetadata\xea\x02\fNodekeep::V1b\x06proto3"
 
@@ -4705,8 +6591,8 @@ func file_nodekeep_v1_agent_proto_rawDescGZIP() []byte {
 	return file_nodekeep_v1_agent_proto_rawDescData
 }
 
-var file_nodekeep_v1_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 15)
-var file_nodekeep_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 56)
+var file_nodekeep_v1_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 19)
+var file_nodekeep_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 78)
 var file_nodekeep_v1_agent_proto_goTypes = []any{
 	(HealthStatus)(0),                   // 0: nodekeep.v1.HealthStatus
 	(AppState)(0),                       // 1: nodekeep.v1.AppState
@@ -4723,170 +6609,236 @@ var file_nodekeep_v1_agent_proto_goTypes = []any{
 	(RunStatus)(0),                      // 12: nodekeep.v1.RunStatus
 	(RunLogLevel)(0),                    // 13: nodekeep.v1.RunLogLevel
 	(SecretScope)(0),                    // 14: nodekeep.v1.SecretScope
-	(*GetHealthRequest)(nil),            // 15: nodekeep.v1.GetHealthRequest
-	(*GetHealthResponse)(nil),           // 16: nodekeep.v1.GetHealthResponse
-	(*GetHostStatusRequest)(nil),        // 17: nodekeep.v1.GetHostStatusRequest
-	(*GetHostStatusResponse)(nil),       // 18: nodekeep.v1.GetHostStatusResponse
-	(*SwapDevice)(nil),                  // 19: nodekeep.v1.SwapDevice
-	(*LoadAverage)(nil),                 // 20: nodekeep.v1.LoadAverage
-	(*MemoryUsage)(nil),                 // 21: nodekeep.v1.MemoryUsage
-	(*FilesystemUsage)(nil),             // 22: nodekeep.v1.FilesystemUsage
-	(*ListAppStatusesRequest)(nil),      // 23: nodekeep.v1.ListAppStatusesRequest
-	(*ListAppStatusesResponse)(nil),     // 24: nodekeep.v1.ListAppStatusesResponse
-	(*AppStatus)(nil),                   // 25: nodekeep.v1.AppStatus
-	(*ListContainersRequest)(nil),       // 26: nodekeep.v1.ListContainersRequest
-	(*ListContainersResponse)(nil),      // 27: nodekeep.v1.ListContainersResponse
-	(*Container)(nil),                   // 28: nodekeep.v1.Container
-	(*StreamContainerLogsRequest)(nil),  // 29: nodekeep.v1.StreamContainerLogsRequest
-	(*StreamContainerLogsResponse)(nil), // 30: nodekeep.v1.StreamContainerLogsResponse
-	(*ListAuditEventsRequest)(nil),      // 31: nodekeep.v1.ListAuditEventsRequest
-	(*ListAuditEventsResponse)(nil),     // 32: nodekeep.v1.ListAuditEventsResponse
-	(*AuditEvent)(nil),                  // 33: nodekeep.v1.AuditEvent
-	(*PeerCredentials)(nil),             // 34: nodekeep.v1.PeerCredentials
-	(*GitCommit)(nil),                   // 35: nodekeep.v1.GitCommit
-	(*GetGitConfigStatusRequest)(nil),   // 36: nodekeep.v1.GetGitConfigStatusRequest
-	(*GetGitConfigStatusResponse)(nil),  // 37: nodekeep.v1.GetGitConfigStatusResponse
-	(*SyncGitConfigRequest)(nil),        // 38: nodekeep.v1.SyncGitConfigRequest
-	(*SyncGitConfigResponse)(nil),       // 39: nodekeep.v1.SyncGitConfigResponse
-	(*Stack)(nil),                       // 40: nodekeep.v1.Stack
-	(*ListStacksRequest)(nil),           // 41: nodekeep.v1.ListStacksRequest
-	(*ListStacksResponse)(nil),          // 42: nodekeep.v1.ListStacksResponse
-	(*DiffStackRequest)(nil),            // 43: nodekeep.v1.DiffStackRequest
-	(*DiffStackResponse)(nil),           // 44: nodekeep.v1.DiffStackResponse
-	(*ServiceDiff)(nil),                 // 45: nodekeep.v1.ServiceDiff
-	(*FieldDiff)(nil),                   // 46: nodekeep.v1.FieldDiff
-	(*ApplyStackRequest)(nil),           // 47: nodekeep.v1.ApplyStackRequest
-	(*ApplyStackResponse)(nil),          // 48: nodekeep.v1.ApplyStackResponse
-	(*RestartContainerRequest)(nil),     // 49: nodekeep.v1.RestartContainerRequest
-	(*RestartContainerResponse)(nil),    // 50: nodekeep.v1.RestartContainerResponse
-	(*Run)(nil),                         // 51: nodekeep.v1.Run
-	(*ListRunsRequest)(nil),             // 52: nodekeep.v1.ListRunsRequest
-	(*ListRunsResponse)(nil),            // 53: nodekeep.v1.ListRunsResponse
-	(*GetRunRequest)(nil),               // 54: nodekeep.v1.GetRunRequest
-	(*GetRunResponse)(nil),              // 55: nodekeep.v1.GetRunResponse
-	(*GetRunLogsRequest)(nil),           // 56: nodekeep.v1.GetRunLogsRequest
-	(*GetRunLogsResponse)(nil),          // 57: nodekeep.v1.GetRunLogsResponse
-	(*RunLogLine)(nil),                  // 58: nodekeep.v1.RunLogLine
-	(*SecretPath)(nil),                  // 59: nodekeep.v1.SecretPath
-	(*Secret)(nil),                      // 60: nodekeep.v1.Secret
-	(*SecretReferences)(nil),            // 61: nodekeep.v1.SecretReferences
-	(*GetSecretsStatusRequest)(nil),     // 62: nodekeep.v1.GetSecretsStatusRequest
-	(*GetSecretsStatusResponse)(nil),    // 63: nodekeep.v1.GetSecretsStatusResponse
-	(*ListSecretsRequest)(nil),          // 64: nodekeep.v1.ListSecretsRequest
-	(*ListSecretsResponse)(nil),         // 65: nodekeep.v1.ListSecretsResponse
-	(*PutSecretRequest)(nil),            // 66: nodekeep.v1.PutSecretRequest
-	(*PutSecretResponse)(nil),           // 67: nodekeep.v1.PutSecretResponse
-	(*DeleteSecretRequest)(nil),         // 68: nodekeep.v1.DeleteSecretRequest
-	(*DeleteSecretResponse)(nil),        // 69: nodekeep.v1.DeleteSecretResponse
-	nil,                                 // 70: nodekeep.v1.PutSecretRequest.ValuesEntry
-	(*timestamppb.Timestamp)(nil),       // 71: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),         // 72: google.protobuf.Duration
+	(ToolState)(0),                      // 15: nodekeep.v1.ToolState
+	(VulnerabilitySeverity)(0),          // 16: nodekeep.v1.VulnerabilitySeverity
+	(CertificateState)(0),               // 17: nodekeep.v1.CertificateState
+	(BackupState)(0),                    // 18: nodekeep.v1.BackupState
+	(*GetHealthRequest)(nil),            // 19: nodekeep.v1.GetHealthRequest
+	(*GetHealthResponse)(nil),           // 20: nodekeep.v1.GetHealthResponse
+	(*GetHostStatusRequest)(nil),        // 21: nodekeep.v1.GetHostStatusRequest
+	(*GetHostStatusResponse)(nil),       // 22: nodekeep.v1.GetHostStatusResponse
+	(*SwapDevice)(nil),                  // 23: nodekeep.v1.SwapDevice
+	(*LoadAverage)(nil),                 // 24: nodekeep.v1.LoadAverage
+	(*MemoryUsage)(nil),                 // 25: nodekeep.v1.MemoryUsage
+	(*FilesystemUsage)(nil),             // 26: nodekeep.v1.FilesystemUsage
+	(*ListAppStatusesRequest)(nil),      // 27: nodekeep.v1.ListAppStatusesRequest
+	(*ListAppStatusesResponse)(nil),     // 28: nodekeep.v1.ListAppStatusesResponse
+	(*AppStatus)(nil),                   // 29: nodekeep.v1.AppStatus
+	(*ListContainersRequest)(nil),       // 30: nodekeep.v1.ListContainersRequest
+	(*ListContainersResponse)(nil),      // 31: nodekeep.v1.ListContainersResponse
+	(*Container)(nil),                   // 32: nodekeep.v1.Container
+	(*StreamContainerLogsRequest)(nil),  // 33: nodekeep.v1.StreamContainerLogsRequest
+	(*StreamContainerLogsResponse)(nil), // 34: nodekeep.v1.StreamContainerLogsResponse
+	(*ListAuditEventsRequest)(nil),      // 35: nodekeep.v1.ListAuditEventsRequest
+	(*ListAuditEventsResponse)(nil),     // 36: nodekeep.v1.ListAuditEventsResponse
+	(*AuditEvent)(nil),                  // 37: nodekeep.v1.AuditEvent
+	(*PeerCredentials)(nil),             // 38: nodekeep.v1.PeerCredentials
+	(*GitCommit)(nil),                   // 39: nodekeep.v1.GitCommit
+	(*GetGitConfigStatusRequest)(nil),   // 40: nodekeep.v1.GetGitConfigStatusRequest
+	(*GetGitConfigStatusResponse)(nil),  // 41: nodekeep.v1.GetGitConfigStatusResponse
+	(*SyncGitConfigRequest)(nil),        // 42: nodekeep.v1.SyncGitConfigRequest
+	(*SyncGitConfigResponse)(nil),       // 43: nodekeep.v1.SyncGitConfigResponse
+	(*Stack)(nil),                       // 44: nodekeep.v1.Stack
+	(*ListStacksRequest)(nil),           // 45: nodekeep.v1.ListStacksRequest
+	(*ListStacksResponse)(nil),          // 46: nodekeep.v1.ListStacksResponse
+	(*DiffStackRequest)(nil),            // 47: nodekeep.v1.DiffStackRequest
+	(*DiffStackResponse)(nil),           // 48: nodekeep.v1.DiffStackResponse
+	(*ServiceDiff)(nil),                 // 49: nodekeep.v1.ServiceDiff
+	(*FieldDiff)(nil),                   // 50: nodekeep.v1.FieldDiff
+	(*ApplyStackRequest)(nil),           // 51: nodekeep.v1.ApplyStackRequest
+	(*ApplyStackResponse)(nil),          // 52: nodekeep.v1.ApplyStackResponse
+	(*RestartContainerRequest)(nil),     // 53: nodekeep.v1.RestartContainerRequest
+	(*RestartContainerResponse)(nil),    // 54: nodekeep.v1.RestartContainerResponse
+	(*Run)(nil),                         // 55: nodekeep.v1.Run
+	(*ListRunsRequest)(nil),             // 56: nodekeep.v1.ListRunsRequest
+	(*ListRunsResponse)(nil),            // 57: nodekeep.v1.ListRunsResponse
+	(*GetRunRequest)(nil),               // 58: nodekeep.v1.GetRunRequest
+	(*GetRunResponse)(nil),              // 59: nodekeep.v1.GetRunResponse
+	(*GetRunLogsRequest)(nil),           // 60: nodekeep.v1.GetRunLogsRequest
+	(*GetRunLogsResponse)(nil),          // 61: nodekeep.v1.GetRunLogsResponse
+	(*RunLogLine)(nil),                  // 62: nodekeep.v1.RunLogLine
+	(*SecretPath)(nil),                  // 63: nodekeep.v1.SecretPath
+	(*Secret)(nil),                      // 64: nodekeep.v1.Secret
+	(*SecretReferences)(nil),            // 65: nodekeep.v1.SecretReferences
+	(*GetSecretsStatusRequest)(nil),     // 66: nodekeep.v1.GetSecretsStatusRequest
+	(*GetSecretsStatusResponse)(nil),    // 67: nodekeep.v1.GetSecretsStatusResponse
+	(*ListSecretsRequest)(nil),          // 68: nodekeep.v1.ListSecretsRequest
+	(*ListSecretsResponse)(nil),         // 69: nodekeep.v1.ListSecretsResponse
+	(*PutSecretRequest)(nil),            // 70: nodekeep.v1.PutSecretRequest
+	(*PutSecretResponse)(nil),           // 71: nodekeep.v1.PutSecretResponse
+	(*DeleteSecretRequest)(nil),         // 72: nodekeep.v1.DeleteSecretRequest
+	(*DeleteSecretResponse)(nil),        // 73: nodekeep.v1.DeleteSecretResponse
+	(*SeverityCounts)(nil),              // 74: nodekeep.v1.SeverityCounts
+	(*Vulnerability)(nil),               // 75: nodekeep.v1.Vulnerability
+	(*SecurityScan)(nil),                // 76: nodekeep.v1.SecurityScan
+	(*Certificate)(nil),                 // 77: nodekeep.v1.Certificate
+	(*GetSecurityPostureRequest)(nil),   // 78: nodekeep.v1.GetSecurityPostureRequest
+	(*GetSecurityPostureResponse)(nil),  // 79: nodekeep.v1.GetSecurityPostureResponse
+	(*RunSecurityScanRequest)(nil),      // 80: nodekeep.v1.RunSecurityScanRequest
+	(*RunSecurityScanResponse)(nil),     // 81: nodekeep.v1.RunSecurityScanResponse
+	(*BackupSnapshot)(nil),              // 82: nodekeep.v1.BackupSnapshot
+	(*BackupResult)(nil),                // 83: nodekeep.v1.BackupResult
+	(*RestoreTestResult)(nil),           // 84: nodekeep.v1.RestoreTestResult
+	(*GetBackupStatusRequest)(nil),      // 85: nodekeep.v1.GetBackupStatusRequest
+	(*GetBackupStatusResponse)(nil),     // 86: nodekeep.v1.GetBackupStatusResponse
+	(*RunBackupRequest)(nil),            // 87: nodekeep.v1.RunBackupRequest
+	(*RunBackupResponse)(nil),           // 88: nodekeep.v1.RunBackupResponse
+	(*RunRestoreTestRequest)(nil),       // 89: nodekeep.v1.RunRestoreTestRequest
+	(*RunRestoreTestResponse)(nil),      // 90: nodekeep.v1.RunRestoreTestResponse
+	(*PackageUpdate)(nil),               // 91: nodekeep.v1.PackageUpdate
+	(*GetUpdatesStatusRequest)(nil),     // 92: nodekeep.v1.GetUpdatesStatusRequest
+	(*GetUpdatesStatusResponse)(nil),    // 93: nodekeep.v1.GetUpdatesStatusResponse
+	(*ApplyHostUpdatesRequest)(nil),     // 94: nodekeep.v1.ApplyHostUpdatesRequest
+	(*ApplyHostUpdatesResponse)(nil),    // 95: nodekeep.v1.ApplyHostUpdatesResponse
+	nil,                                 // 96: nodekeep.v1.PutSecretRequest.ValuesEntry
+	(*timestamppb.Timestamp)(nil),       // 97: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),         // 98: google.protobuf.Duration
 }
 var file_nodekeep_v1_agent_proto_depIdxs = []int32{
-	0,  // 0: nodekeep.v1.GetHealthResponse.status:type_name -> nodekeep.v1.HealthStatus
-	71, // 1: nodekeep.v1.GetHealthResponse.start_time:type_name -> google.protobuf.Timestamp
-	71, // 2: nodekeep.v1.GetHostStatusResponse.boot_time:type_name -> google.protobuf.Timestamp
-	20, // 3: nodekeep.v1.GetHostStatusResponse.load_average:type_name -> nodekeep.v1.LoadAverage
-	21, // 4: nodekeep.v1.GetHostStatusResponse.memory:type_name -> nodekeep.v1.MemoryUsage
-	22, // 5: nodekeep.v1.GetHostStatusResponse.filesystems:type_name -> nodekeep.v1.FilesystemUsage
-	71, // 6: nodekeep.v1.GetHostStatusResponse.observe_time:type_name -> google.protobuf.Timestamp
-	72, // 7: nodekeep.v1.GetHostStatusResponse.uptime:type_name -> google.protobuf.Duration
-	19, // 8: nodekeep.v1.GetHostStatusResponse.swap_devices:type_name -> nodekeep.v1.SwapDevice
-	25, // 9: nodekeep.v1.ListAppStatusesResponse.app_statuses:type_name -> nodekeep.v1.AppStatus
-	1,  // 10: nodekeep.v1.AppStatus.state:type_name -> nodekeep.v1.AppState
-	71, // 11: nodekeep.v1.AppStatus.observe_time:type_name -> google.protobuf.Timestamp
-	28, // 12: nodekeep.v1.ListContainersResponse.containers:type_name -> nodekeep.v1.Container
-	71, // 13: nodekeep.v1.ListContainersResponse.observe_time:type_name -> google.protobuf.Timestamp
-	2,  // 14: nodekeep.v1.Container.state:type_name -> nodekeep.v1.ContainerState
-	3,  // 15: nodekeep.v1.Container.health:type_name -> nodekeep.v1.ContainerHealth
-	71, // 16: nodekeep.v1.Container.create_time:type_name -> google.protobuf.Timestamp
-	71, // 17: nodekeep.v1.StreamContainerLogsResponse.log_time:type_name -> google.protobuf.Timestamp
-	4,  // 18: nodekeep.v1.StreamContainerLogsResponse.stream:type_name -> nodekeep.v1.LogStream
-	33, // 19: nodekeep.v1.ListAuditEventsResponse.events:type_name -> nodekeep.v1.AuditEvent
-	71, // 20: nodekeep.v1.AuditEvent.event_time:type_name -> google.protobuf.Timestamp
-	34, // 21: nodekeep.v1.AuditEvent.peer:type_name -> nodekeep.v1.PeerCredentials
-	5,  // 22: nodekeep.v1.AuditEvent.action_class:type_name -> nodekeep.v1.ActionClass
-	6,  // 23: nodekeep.v1.AuditEvent.decision:type_name -> nodekeep.v1.Decision
-	71, // 24: nodekeep.v1.GitCommit.commit_time:type_name -> google.protobuf.Timestamp
-	35, // 25: nodekeep.v1.GetGitConfigStatusResponse.head:type_name -> nodekeep.v1.GitCommit
-	7,  // 26: nodekeep.v1.GetGitConfigStatusResponse.sync_state:type_name -> nodekeep.v1.GitSyncState
-	71, // 27: nodekeep.v1.GetGitConfigStatusResponse.sync_time:type_name -> google.protobuf.Timestamp
-	71, // 28: nodekeep.v1.GetGitConfigStatusResponse.observe_time:type_name -> google.protobuf.Timestamp
-	51, // 29: nodekeep.v1.SyncGitConfigResponse.run:type_name -> nodekeep.v1.Run
-	8,  // 30: nodekeep.v1.Stack.drift:type_name -> nodekeep.v1.StackDrift
-	40, // 31: nodekeep.v1.ListStacksResponse.stacks:type_name -> nodekeep.v1.Stack
-	71, // 32: nodekeep.v1.ListStacksResponse.observe_time:type_name -> google.protobuf.Timestamp
-	40, // 33: nodekeep.v1.DiffStackResponse.stack:type_name -> nodekeep.v1.Stack
-	45, // 34: nodekeep.v1.DiffStackResponse.services:type_name -> nodekeep.v1.ServiceDiff
-	71, // 35: nodekeep.v1.DiffStackResponse.observe_time:type_name -> google.protobuf.Timestamp
-	9,  // 36: nodekeep.v1.ServiceDiff.state:type_name -> nodekeep.v1.ServiceState
-	46, // 37: nodekeep.v1.ServiceDiff.fields:type_name -> nodekeep.v1.FieldDiff
-	10, // 38: nodekeep.v1.FieldDiff.field:type_name -> nodekeep.v1.DiffField
-	51, // 39: nodekeep.v1.ApplyStackResponse.run:type_name -> nodekeep.v1.Run
-	51, // 40: nodekeep.v1.RestartContainerResponse.run:type_name -> nodekeep.v1.Run
-	11, // 41: nodekeep.v1.Run.kind:type_name -> nodekeep.v1.RunKind
-	12, // 42: nodekeep.v1.Run.status:type_name -> nodekeep.v1.RunStatus
-	71, // 43: nodekeep.v1.Run.start_time:type_name -> google.protobuf.Timestamp
-	71, // 44: nodekeep.v1.Run.finish_time:type_name -> google.protobuf.Timestamp
-	51, // 45: nodekeep.v1.ListRunsResponse.runs:type_name -> nodekeep.v1.Run
-	51, // 46: nodekeep.v1.GetRunResponse.run:type_name -> nodekeep.v1.Run
-	58, // 47: nodekeep.v1.GetRunLogsResponse.lines:type_name -> nodekeep.v1.RunLogLine
-	71, // 48: nodekeep.v1.RunLogLine.log_time:type_name -> google.protobuf.Timestamp
-	13, // 49: nodekeep.v1.RunLogLine.level:type_name -> nodekeep.v1.RunLogLevel
-	14, // 50: nodekeep.v1.SecretPath.scope:type_name -> nodekeep.v1.SecretScope
-	59, // 51: nodekeep.v1.Secret.path:type_name -> nodekeep.v1.SecretPath
-	71, // 52: nodekeep.v1.Secret.update_time:type_name -> google.protobuf.Timestamp
-	61, // 53: nodekeep.v1.Secret.references:type_name -> nodekeep.v1.SecretReferences
-	71, // 54: nodekeep.v1.GetSecretsStatusResponse.observe_time:type_name -> google.protobuf.Timestamp
-	60, // 55: nodekeep.v1.ListSecretsResponse.secrets:type_name -> nodekeep.v1.Secret
-	71, // 56: nodekeep.v1.ListSecretsResponse.observe_time:type_name -> google.protobuf.Timestamp
-	59, // 57: nodekeep.v1.PutSecretRequest.path:type_name -> nodekeep.v1.SecretPath
-	70, // 58: nodekeep.v1.PutSecretRequest.values:type_name -> nodekeep.v1.PutSecretRequest.ValuesEntry
-	60, // 59: nodekeep.v1.PutSecretResponse.secret:type_name -> nodekeep.v1.Secret
-	59, // 60: nodekeep.v1.DeleteSecretRequest.path:type_name -> nodekeep.v1.SecretPath
-	15, // 61: nodekeep.v1.AgentService.GetHealth:input_type -> nodekeep.v1.GetHealthRequest
-	17, // 62: nodekeep.v1.AgentService.GetHostStatus:input_type -> nodekeep.v1.GetHostStatusRequest
-	23, // 63: nodekeep.v1.AgentService.ListAppStatuses:input_type -> nodekeep.v1.ListAppStatusesRequest
-	26, // 64: nodekeep.v1.AgentService.ListContainers:input_type -> nodekeep.v1.ListContainersRequest
-	29, // 65: nodekeep.v1.AgentService.StreamContainerLogs:input_type -> nodekeep.v1.StreamContainerLogsRequest
-	31, // 66: nodekeep.v1.AgentService.ListAuditEvents:input_type -> nodekeep.v1.ListAuditEventsRequest
-	36, // 67: nodekeep.v1.AgentService.GetGitConfigStatus:input_type -> nodekeep.v1.GetGitConfigStatusRequest
-	38, // 68: nodekeep.v1.AgentService.SyncGitConfig:input_type -> nodekeep.v1.SyncGitConfigRequest
-	41, // 69: nodekeep.v1.AgentService.ListStacks:input_type -> nodekeep.v1.ListStacksRequest
-	43, // 70: nodekeep.v1.AgentService.DiffStack:input_type -> nodekeep.v1.DiffStackRequest
-	47, // 71: nodekeep.v1.AgentService.ApplyStack:input_type -> nodekeep.v1.ApplyStackRequest
-	49, // 72: nodekeep.v1.AgentService.RestartContainer:input_type -> nodekeep.v1.RestartContainerRequest
-	52, // 73: nodekeep.v1.AgentService.ListRuns:input_type -> nodekeep.v1.ListRunsRequest
-	54, // 74: nodekeep.v1.AgentService.GetRun:input_type -> nodekeep.v1.GetRunRequest
-	56, // 75: nodekeep.v1.AgentService.GetRunLogs:input_type -> nodekeep.v1.GetRunLogsRequest
-	62, // 76: nodekeep.v1.AgentService.GetSecretsStatus:input_type -> nodekeep.v1.GetSecretsStatusRequest
-	64, // 77: nodekeep.v1.AgentService.ListSecrets:input_type -> nodekeep.v1.ListSecretsRequest
-	66, // 78: nodekeep.v1.AgentService.PutSecret:input_type -> nodekeep.v1.PutSecretRequest
-	68, // 79: nodekeep.v1.AgentService.DeleteSecret:input_type -> nodekeep.v1.DeleteSecretRequest
-	16, // 80: nodekeep.v1.AgentService.GetHealth:output_type -> nodekeep.v1.GetHealthResponse
-	18, // 81: nodekeep.v1.AgentService.GetHostStatus:output_type -> nodekeep.v1.GetHostStatusResponse
-	24, // 82: nodekeep.v1.AgentService.ListAppStatuses:output_type -> nodekeep.v1.ListAppStatusesResponse
-	27, // 83: nodekeep.v1.AgentService.ListContainers:output_type -> nodekeep.v1.ListContainersResponse
-	30, // 84: nodekeep.v1.AgentService.StreamContainerLogs:output_type -> nodekeep.v1.StreamContainerLogsResponse
-	32, // 85: nodekeep.v1.AgentService.ListAuditEvents:output_type -> nodekeep.v1.ListAuditEventsResponse
-	37, // 86: nodekeep.v1.AgentService.GetGitConfigStatus:output_type -> nodekeep.v1.GetGitConfigStatusResponse
-	39, // 87: nodekeep.v1.AgentService.SyncGitConfig:output_type -> nodekeep.v1.SyncGitConfigResponse
-	42, // 88: nodekeep.v1.AgentService.ListStacks:output_type -> nodekeep.v1.ListStacksResponse
-	44, // 89: nodekeep.v1.AgentService.DiffStack:output_type -> nodekeep.v1.DiffStackResponse
-	48, // 90: nodekeep.v1.AgentService.ApplyStack:output_type -> nodekeep.v1.ApplyStackResponse
-	50, // 91: nodekeep.v1.AgentService.RestartContainer:output_type -> nodekeep.v1.RestartContainerResponse
-	53, // 92: nodekeep.v1.AgentService.ListRuns:output_type -> nodekeep.v1.ListRunsResponse
-	55, // 93: nodekeep.v1.AgentService.GetRun:output_type -> nodekeep.v1.GetRunResponse
-	57, // 94: nodekeep.v1.AgentService.GetRunLogs:output_type -> nodekeep.v1.GetRunLogsResponse
-	63, // 95: nodekeep.v1.AgentService.GetSecretsStatus:output_type -> nodekeep.v1.GetSecretsStatusResponse
-	65, // 96: nodekeep.v1.AgentService.ListSecrets:output_type -> nodekeep.v1.ListSecretsResponse
-	67, // 97: nodekeep.v1.AgentService.PutSecret:output_type -> nodekeep.v1.PutSecretResponse
-	69, // 98: nodekeep.v1.AgentService.DeleteSecret:output_type -> nodekeep.v1.DeleteSecretResponse
-	80, // [80:99] is the sub-list for method output_type
-	61, // [61:80] is the sub-list for method input_type
-	61, // [61:61] is the sub-list for extension type_name
-	61, // [61:61] is the sub-list for extension extendee
-	0,  // [0:61] is the sub-list for field type_name
+	0,   // 0: nodekeep.v1.GetHealthResponse.status:type_name -> nodekeep.v1.HealthStatus
+	97,  // 1: nodekeep.v1.GetHealthResponse.start_time:type_name -> google.protobuf.Timestamp
+	97,  // 2: nodekeep.v1.GetHostStatusResponse.boot_time:type_name -> google.protobuf.Timestamp
+	24,  // 3: nodekeep.v1.GetHostStatusResponse.load_average:type_name -> nodekeep.v1.LoadAverage
+	25,  // 4: nodekeep.v1.GetHostStatusResponse.memory:type_name -> nodekeep.v1.MemoryUsage
+	26,  // 5: nodekeep.v1.GetHostStatusResponse.filesystems:type_name -> nodekeep.v1.FilesystemUsage
+	97,  // 6: nodekeep.v1.GetHostStatusResponse.observe_time:type_name -> google.protobuf.Timestamp
+	98,  // 7: nodekeep.v1.GetHostStatusResponse.uptime:type_name -> google.protobuf.Duration
+	23,  // 8: nodekeep.v1.GetHostStatusResponse.swap_devices:type_name -> nodekeep.v1.SwapDevice
+	29,  // 9: nodekeep.v1.ListAppStatusesResponse.app_statuses:type_name -> nodekeep.v1.AppStatus
+	1,   // 10: nodekeep.v1.AppStatus.state:type_name -> nodekeep.v1.AppState
+	97,  // 11: nodekeep.v1.AppStatus.observe_time:type_name -> google.protobuf.Timestamp
+	32,  // 12: nodekeep.v1.ListContainersResponse.containers:type_name -> nodekeep.v1.Container
+	97,  // 13: nodekeep.v1.ListContainersResponse.observe_time:type_name -> google.protobuf.Timestamp
+	2,   // 14: nodekeep.v1.Container.state:type_name -> nodekeep.v1.ContainerState
+	3,   // 15: nodekeep.v1.Container.health:type_name -> nodekeep.v1.ContainerHealth
+	97,  // 16: nodekeep.v1.Container.create_time:type_name -> google.protobuf.Timestamp
+	97,  // 17: nodekeep.v1.StreamContainerLogsResponse.log_time:type_name -> google.protobuf.Timestamp
+	4,   // 18: nodekeep.v1.StreamContainerLogsResponse.stream:type_name -> nodekeep.v1.LogStream
+	37,  // 19: nodekeep.v1.ListAuditEventsResponse.events:type_name -> nodekeep.v1.AuditEvent
+	97,  // 20: nodekeep.v1.AuditEvent.event_time:type_name -> google.protobuf.Timestamp
+	38,  // 21: nodekeep.v1.AuditEvent.peer:type_name -> nodekeep.v1.PeerCredentials
+	5,   // 22: nodekeep.v1.AuditEvent.action_class:type_name -> nodekeep.v1.ActionClass
+	6,   // 23: nodekeep.v1.AuditEvent.decision:type_name -> nodekeep.v1.Decision
+	97,  // 24: nodekeep.v1.GitCommit.commit_time:type_name -> google.protobuf.Timestamp
+	39,  // 25: nodekeep.v1.GetGitConfigStatusResponse.head:type_name -> nodekeep.v1.GitCommit
+	7,   // 26: nodekeep.v1.GetGitConfigStatusResponse.sync_state:type_name -> nodekeep.v1.GitSyncState
+	97,  // 27: nodekeep.v1.GetGitConfigStatusResponse.sync_time:type_name -> google.protobuf.Timestamp
+	97,  // 28: nodekeep.v1.GetGitConfigStatusResponse.observe_time:type_name -> google.protobuf.Timestamp
+	55,  // 29: nodekeep.v1.SyncGitConfigResponse.run:type_name -> nodekeep.v1.Run
+	8,   // 30: nodekeep.v1.Stack.drift:type_name -> nodekeep.v1.StackDrift
+	44,  // 31: nodekeep.v1.ListStacksResponse.stacks:type_name -> nodekeep.v1.Stack
+	97,  // 32: nodekeep.v1.ListStacksResponse.observe_time:type_name -> google.protobuf.Timestamp
+	44,  // 33: nodekeep.v1.DiffStackResponse.stack:type_name -> nodekeep.v1.Stack
+	49,  // 34: nodekeep.v1.DiffStackResponse.services:type_name -> nodekeep.v1.ServiceDiff
+	97,  // 35: nodekeep.v1.DiffStackResponse.observe_time:type_name -> google.protobuf.Timestamp
+	9,   // 36: nodekeep.v1.ServiceDiff.state:type_name -> nodekeep.v1.ServiceState
+	50,  // 37: nodekeep.v1.ServiceDiff.fields:type_name -> nodekeep.v1.FieldDiff
+	10,  // 38: nodekeep.v1.FieldDiff.field:type_name -> nodekeep.v1.DiffField
+	55,  // 39: nodekeep.v1.ApplyStackResponse.run:type_name -> nodekeep.v1.Run
+	55,  // 40: nodekeep.v1.RestartContainerResponse.run:type_name -> nodekeep.v1.Run
+	11,  // 41: nodekeep.v1.Run.kind:type_name -> nodekeep.v1.RunKind
+	12,  // 42: nodekeep.v1.Run.status:type_name -> nodekeep.v1.RunStatus
+	97,  // 43: nodekeep.v1.Run.start_time:type_name -> google.protobuf.Timestamp
+	97,  // 44: nodekeep.v1.Run.finish_time:type_name -> google.protobuf.Timestamp
+	55,  // 45: nodekeep.v1.ListRunsResponse.runs:type_name -> nodekeep.v1.Run
+	55,  // 46: nodekeep.v1.GetRunResponse.run:type_name -> nodekeep.v1.Run
+	62,  // 47: nodekeep.v1.GetRunLogsResponse.lines:type_name -> nodekeep.v1.RunLogLine
+	97,  // 48: nodekeep.v1.RunLogLine.log_time:type_name -> google.protobuf.Timestamp
+	13,  // 49: nodekeep.v1.RunLogLine.level:type_name -> nodekeep.v1.RunLogLevel
+	14,  // 50: nodekeep.v1.SecretPath.scope:type_name -> nodekeep.v1.SecretScope
+	63,  // 51: nodekeep.v1.Secret.path:type_name -> nodekeep.v1.SecretPath
+	97,  // 52: nodekeep.v1.Secret.update_time:type_name -> google.protobuf.Timestamp
+	65,  // 53: nodekeep.v1.Secret.references:type_name -> nodekeep.v1.SecretReferences
+	97,  // 54: nodekeep.v1.GetSecretsStatusResponse.observe_time:type_name -> google.protobuf.Timestamp
+	64,  // 55: nodekeep.v1.ListSecretsResponse.secrets:type_name -> nodekeep.v1.Secret
+	97,  // 56: nodekeep.v1.ListSecretsResponse.observe_time:type_name -> google.protobuf.Timestamp
+	63,  // 57: nodekeep.v1.PutSecretRequest.path:type_name -> nodekeep.v1.SecretPath
+	96,  // 58: nodekeep.v1.PutSecretRequest.values:type_name -> nodekeep.v1.PutSecretRequest.ValuesEntry
+	64,  // 59: nodekeep.v1.PutSecretResponse.secret:type_name -> nodekeep.v1.Secret
+	63,  // 60: nodekeep.v1.DeleteSecretRequest.path:type_name -> nodekeep.v1.SecretPath
+	16,  // 61: nodekeep.v1.Vulnerability.severity:type_name -> nodekeep.v1.VulnerabilitySeverity
+	97,  // 62: nodekeep.v1.SecurityScan.finish_time:type_name -> google.protobuf.Timestamp
+	74,  // 63: nodekeep.v1.SecurityScan.counts:type_name -> nodekeep.v1.SeverityCounts
+	75,  // 64: nodekeep.v1.SecurityScan.vulnerabilities:type_name -> nodekeep.v1.Vulnerability
+	17,  // 65: nodekeep.v1.Certificate.state:type_name -> nodekeep.v1.CertificateState
+	97,  // 66: nodekeep.v1.Certificate.expire_time:type_name -> google.protobuf.Timestamp
+	15,  // 67: nodekeep.v1.GetSecurityPostureResponse.scanner_state:type_name -> nodekeep.v1.ToolState
+	76,  // 68: nodekeep.v1.GetSecurityPostureResponse.last_scan:type_name -> nodekeep.v1.SecurityScan
+	77,  // 69: nodekeep.v1.GetSecurityPostureResponse.certificate:type_name -> nodekeep.v1.Certificate
+	97,  // 70: nodekeep.v1.GetSecurityPostureResponse.observe_time:type_name -> google.protobuf.Timestamp
+	55,  // 71: nodekeep.v1.RunSecurityScanResponse.run:type_name -> nodekeep.v1.Run
+	97,  // 72: nodekeep.v1.BackupSnapshot.create_time:type_name -> google.protobuf.Timestamp
+	97,  // 73: nodekeep.v1.BackupResult.finish_time:type_name -> google.protobuf.Timestamp
+	97,  // 74: nodekeep.v1.RestoreTestResult.finish_time:type_name -> google.protobuf.Timestamp
+	98,  // 75: nodekeep.v1.RestoreTestResult.duration:type_name -> google.protobuf.Duration
+	18,  // 76: nodekeep.v1.GetBackupStatusResponse.state:type_name -> nodekeep.v1.BackupState
+	82,  // 77: nodekeep.v1.GetBackupStatusResponse.snapshots:type_name -> nodekeep.v1.BackupSnapshot
+	83,  // 78: nodekeep.v1.GetBackupStatusResponse.last_backup:type_name -> nodekeep.v1.BackupResult
+	84,  // 79: nodekeep.v1.GetBackupStatusResponse.last_restore_test:type_name -> nodekeep.v1.RestoreTestResult
+	97,  // 80: nodekeep.v1.GetBackupStatusResponse.observe_time:type_name -> google.protobuf.Timestamp
+	55,  // 81: nodekeep.v1.RunBackupResponse.run:type_name -> nodekeep.v1.Run
+	55,  // 82: nodekeep.v1.RunRestoreTestResponse.run:type_name -> nodekeep.v1.Run
+	15,  // 83: nodekeep.v1.GetUpdatesStatusResponse.state:type_name -> nodekeep.v1.ToolState
+	91,  // 84: nodekeep.v1.GetUpdatesStatusResponse.updates:type_name -> nodekeep.v1.PackageUpdate
+	97,  // 85: nodekeep.v1.GetUpdatesStatusResponse.check_time:type_name -> google.protobuf.Timestamp
+	55,  // 86: nodekeep.v1.ApplyHostUpdatesResponse.run:type_name -> nodekeep.v1.Run
+	19,  // 87: nodekeep.v1.AgentService.GetHealth:input_type -> nodekeep.v1.GetHealthRequest
+	21,  // 88: nodekeep.v1.AgentService.GetHostStatus:input_type -> nodekeep.v1.GetHostStatusRequest
+	27,  // 89: nodekeep.v1.AgentService.ListAppStatuses:input_type -> nodekeep.v1.ListAppStatusesRequest
+	30,  // 90: nodekeep.v1.AgentService.ListContainers:input_type -> nodekeep.v1.ListContainersRequest
+	33,  // 91: nodekeep.v1.AgentService.StreamContainerLogs:input_type -> nodekeep.v1.StreamContainerLogsRequest
+	35,  // 92: nodekeep.v1.AgentService.ListAuditEvents:input_type -> nodekeep.v1.ListAuditEventsRequest
+	40,  // 93: nodekeep.v1.AgentService.GetGitConfigStatus:input_type -> nodekeep.v1.GetGitConfigStatusRequest
+	42,  // 94: nodekeep.v1.AgentService.SyncGitConfig:input_type -> nodekeep.v1.SyncGitConfigRequest
+	45,  // 95: nodekeep.v1.AgentService.ListStacks:input_type -> nodekeep.v1.ListStacksRequest
+	47,  // 96: nodekeep.v1.AgentService.DiffStack:input_type -> nodekeep.v1.DiffStackRequest
+	51,  // 97: nodekeep.v1.AgentService.ApplyStack:input_type -> nodekeep.v1.ApplyStackRequest
+	53,  // 98: nodekeep.v1.AgentService.RestartContainer:input_type -> nodekeep.v1.RestartContainerRequest
+	56,  // 99: nodekeep.v1.AgentService.ListRuns:input_type -> nodekeep.v1.ListRunsRequest
+	58,  // 100: nodekeep.v1.AgentService.GetRun:input_type -> nodekeep.v1.GetRunRequest
+	60,  // 101: nodekeep.v1.AgentService.GetRunLogs:input_type -> nodekeep.v1.GetRunLogsRequest
+	66,  // 102: nodekeep.v1.AgentService.GetSecretsStatus:input_type -> nodekeep.v1.GetSecretsStatusRequest
+	68,  // 103: nodekeep.v1.AgentService.ListSecrets:input_type -> nodekeep.v1.ListSecretsRequest
+	70,  // 104: nodekeep.v1.AgentService.PutSecret:input_type -> nodekeep.v1.PutSecretRequest
+	72,  // 105: nodekeep.v1.AgentService.DeleteSecret:input_type -> nodekeep.v1.DeleteSecretRequest
+	78,  // 106: nodekeep.v1.AgentService.GetSecurityPosture:input_type -> nodekeep.v1.GetSecurityPostureRequest
+	80,  // 107: nodekeep.v1.AgentService.RunSecurityScan:input_type -> nodekeep.v1.RunSecurityScanRequest
+	85,  // 108: nodekeep.v1.AgentService.GetBackupStatus:input_type -> nodekeep.v1.GetBackupStatusRequest
+	87,  // 109: nodekeep.v1.AgentService.RunBackup:input_type -> nodekeep.v1.RunBackupRequest
+	89,  // 110: nodekeep.v1.AgentService.RunRestoreTest:input_type -> nodekeep.v1.RunRestoreTestRequest
+	92,  // 111: nodekeep.v1.AgentService.GetUpdatesStatus:input_type -> nodekeep.v1.GetUpdatesStatusRequest
+	94,  // 112: nodekeep.v1.AgentService.ApplyHostUpdates:input_type -> nodekeep.v1.ApplyHostUpdatesRequest
+	20,  // 113: nodekeep.v1.AgentService.GetHealth:output_type -> nodekeep.v1.GetHealthResponse
+	22,  // 114: nodekeep.v1.AgentService.GetHostStatus:output_type -> nodekeep.v1.GetHostStatusResponse
+	28,  // 115: nodekeep.v1.AgentService.ListAppStatuses:output_type -> nodekeep.v1.ListAppStatusesResponse
+	31,  // 116: nodekeep.v1.AgentService.ListContainers:output_type -> nodekeep.v1.ListContainersResponse
+	34,  // 117: nodekeep.v1.AgentService.StreamContainerLogs:output_type -> nodekeep.v1.StreamContainerLogsResponse
+	36,  // 118: nodekeep.v1.AgentService.ListAuditEvents:output_type -> nodekeep.v1.ListAuditEventsResponse
+	41,  // 119: nodekeep.v1.AgentService.GetGitConfigStatus:output_type -> nodekeep.v1.GetGitConfigStatusResponse
+	43,  // 120: nodekeep.v1.AgentService.SyncGitConfig:output_type -> nodekeep.v1.SyncGitConfigResponse
+	46,  // 121: nodekeep.v1.AgentService.ListStacks:output_type -> nodekeep.v1.ListStacksResponse
+	48,  // 122: nodekeep.v1.AgentService.DiffStack:output_type -> nodekeep.v1.DiffStackResponse
+	52,  // 123: nodekeep.v1.AgentService.ApplyStack:output_type -> nodekeep.v1.ApplyStackResponse
+	54,  // 124: nodekeep.v1.AgentService.RestartContainer:output_type -> nodekeep.v1.RestartContainerResponse
+	57,  // 125: nodekeep.v1.AgentService.ListRuns:output_type -> nodekeep.v1.ListRunsResponse
+	59,  // 126: nodekeep.v1.AgentService.GetRun:output_type -> nodekeep.v1.GetRunResponse
+	61,  // 127: nodekeep.v1.AgentService.GetRunLogs:output_type -> nodekeep.v1.GetRunLogsResponse
+	67,  // 128: nodekeep.v1.AgentService.GetSecretsStatus:output_type -> nodekeep.v1.GetSecretsStatusResponse
+	69,  // 129: nodekeep.v1.AgentService.ListSecrets:output_type -> nodekeep.v1.ListSecretsResponse
+	71,  // 130: nodekeep.v1.AgentService.PutSecret:output_type -> nodekeep.v1.PutSecretResponse
+	73,  // 131: nodekeep.v1.AgentService.DeleteSecret:output_type -> nodekeep.v1.DeleteSecretResponse
+	79,  // 132: nodekeep.v1.AgentService.GetSecurityPosture:output_type -> nodekeep.v1.GetSecurityPostureResponse
+	81,  // 133: nodekeep.v1.AgentService.RunSecurityScan:output_type -> nodekeep.v1.RunSecurityScanResponse
+	86,  // 134: nodekeep.v1.AgentService.GetBackupStatus:output_type -> nodekeep.v1.GetBackupStatusResponse
+	88,  // 135: nodekeep.v1.AgentService.RunBackup:output_type -> nodekeep.v1.RunBackupResponse
+	90,  // 136: nodekeep.v1.AgentService.RunRestoreTest:output_type -> nodekeep.v1.RunRestoreTestResponse
+	93,  // 137: nodekeep.v1.AgentService.GetUpdatesStatus:output_type -> nodekeep.v1.GetUpdatesStatusResponse
+	95,  // 138: nodekeep.v1.AgentService.ApplyHostUpdates:output_type -> nodekeep.v1.ApplyHostUpdatesResponse
+	113, // [113:139] is the sub-list for method output_type
+	87,  // [87:113] is the sub-list for method input_type
+	87,  // [87:87] is the sub-list for extension type_name
+	87,  // [87:87] is the sub-list for extension extendee
+	0,   // [0:87] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_agent_proto_init() }
@@ -4898,13 +6850,14 @@ func file_nodekeep_v1_agent_proto_init() {
 	file_nodekeep_v1_agent_proto_msgTypes[22].OneofWrappers = []any{}
 	file_nodekeep_v1_agent_proto_msgTypes[48].OneofWrappers = []any{}
 	file_nodekeep_v1_agent_proto_msgTypes[51].OneofWrappers = []any{}
+	file_nodekeep_v1_agent_proto_msgTypes[63].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_nodekeep_v1_agent_proto_rawDesc), len(file_nodekeep_v1_agent_proto_rawDesc)),
-			NumEnums:      15,
-			NumMessages:   56,
+			NumEnums:      19,
+			NumMessages:   78,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

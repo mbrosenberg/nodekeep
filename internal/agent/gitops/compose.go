@@ -18,6 +18,8 @@ import (
 	"strings"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 )
 
 const (
@@ -297,14 +299,14 @@ func (t tree) load(name string) (definition, error) {
 	variables := map[string]string{}
 	dotenv, _, err := t.read(stack.directory, ".env")
 	if err == nil {
-		variables, err = parseEnvFile(string(dotenv), passedVariable)
+		variables, err = parseEnvFile(string(dotenv), command.PassedVariable)
 	}
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return stack, fmt.Errorf(".env: %w", err)
 	}
 	stack.keepSecret(variables)
 	get := func(name string) (string, bool) {
-		if value, ok := passedVariable(name); ok {
+		if value, ok := command.PassedVariable(name); ok {
 			return value, true
 		}
 		value, ok := variables[name]

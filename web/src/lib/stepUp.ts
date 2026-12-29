@@ -16,6 +16,18 @@ export function stepUpFailed(): boolean {
   return new URLSearchParams(window.location.search).get('step_up') === 'failed'
 }
 
+/**
+ * Whether a step-up failed right before the page was opened, and a function that
+ * forgets it once the user tries again. Reloading the page does not report it again.
+ */
+export function useStepUpFailed(): [failed: boolean, forget: () => void] {
+  const [failed, setFailed] = useState(stepUpFailed)
+  useEffect(() => {
+    if (stepUpFailed()) window.history.replaceState(null, '', window.location.pathname)
+  }, [])
+  return [failed, () => setFailed(false)]
+}
+
 /** Thrown instead of the result of an action if the user does not confirm their identity. */
 export class StepUpCanceledError extends Error {
   constructor() {

@@ -141,5 +141,15 @@ func write(ctx context.Context, db *sql.DB, fn func(*sql.Tx) error) error {
 	return tx.Commit()
 }
 
+// read runs fn in a transaction that does not wait for writers. All queries of fn
+// see the same state, even if something is written in between.
+func read(ctx context.Context, db *sql.DB, fn func(*sql.Tx) error) error {
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return err
+	}
+	return errors.Join(fn(tx), tx.Rollback())
+}
+
 // Times are stored as integers, which keeps comparisons in SQL simple.
 func fromMicros(micros int64) time.Time { return time.UnixMicro(micros).UTC() }

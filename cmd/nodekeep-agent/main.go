@@ -18,10 +18,12 @@ import (
 
 	"github.com/mbrosenberg/nodekeep/internal/agent"
 	"github.com/mbrosenberg/nodekeep/internal/agent/audit"
+	"github.com/mbrosenberg/nodekeep/internal/agent/backup"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/gitops"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 	"github.com/mbrosenberg/nodekeep/internal/agent/openbao"
+	"github.com/mbrosenberg/nodekeep/internal/agent/posture"
 	"github.com/mbrosenberg/nodekeep/internal/agentclient"
 	"github.com/mbrosenberg/nodekeep/internal/envflag"
 	"github.com/mbrosenberg/nodekeep/internal/lifecycle"
@@ -38,6 +40,10 @@ type config struct {
 	configRepo   string
 	configBranch string
 	openbao      openbao.Config
+	certificate  string
+	backup       backup.Config
+	updates      posture.UpdaterConfig
+	cacheDir     string
 	allowlist    agent.Allowlist
 	showVersion  bool
 }
@@ -53,6 +59,21 @@ func parseConfig(args []string) (config, error) {
 	flags.StringVar(&cfg.openbao.CAFile, "openbao-ca-file", "", "PEM file with the certificates to trust for OpenBao instead of those of the system")
 	flags.StringVar(&cfg.openbao.TokenFile, "openbao-token-file", "", "file with the OpenBao token; must belong to root and be accessible to nobody else")
 	flags.StringVar(&cfg.openbao.AppRoleFile, "openbao-approle-file", "", "JSON file with role_id and secret_id, instead of a token; same requirements")
+	flags.StringVar(&cfg.certificate, "certificate-file", "", "TLS certificate whose expiry is shown: a PEM file, or the acme.json of Traefik")
+	flags.StringVar(&cfg.backup.Repository, "restic-repository", "", "restic repository for backups; if it contains credentials, use the environment variable, because every user can see arguments")
+	flags.StringVar(&cfg.backup.PasswordFile, "restic-password-file", "", "file with the password of the repository; must belong to root and be accessible to nobody else")
+	flags.Func("backup-paths", "absolute paths to back up, separated by commas", func(value string) error {
+		for path := range strings.SplitSeq(value, ",") {
+			cfg.backup.Paths = append(cfg.backup.Paths, strings.TrimSpace(path))
+		}
+		return nil
+	})
+	flags.StringVar(&cfg.backup.TestDir, "restore-test-dir", "/var/tmp", "directory where restore tests write temporary files; needs space for a complete snapshot")
+	flags.StringVar(&cfg.backup.Schedule, "backup-schedule", "", `when a timer of the host makes backups, for example "Daily at 03:00"; shown to administrators, not executed`)
+	flags.StringVar(&cfg.backup.TestSchedule, "restore-test-schedule", "", "when restores are tested; shown to administrators, not executed")
+	flags.StringVar(&cfg.updates.Schedule, "update-schedule", "", "when the host is updated; shown to administrators, not executed")
+	flags.StringVar(&cfg.updates.RebootSchedule, "reboot-schedule", "", "when the host is rebooted after updates; shown to administrators, not executed")
+	flags.StringVar(&cfg.cacheDir, "cache-dir", "", "directory for the caches of Trivy and restic instead of their own defaults")
 	flags.Func("allowed-uid", "numeric user IDs that may call the agent, separated by commas; the agent's own user is always allowed", idList(&cfg.allowlist.UIDs))
 	flags.Func("allowed-gid", "numeric primary group IDs that may call the agent, separated by commas", idList(&cfg.allowlist.GIDs))
 	flags.BoolVar(&cfg.showVersion, "version", false, "print version information and exit")
@@ -62,6 +83,10 @@ func parseConfig(args []string) (config, error) {
 	if cfg.openbao.Address == "" && cfg.openbao != (openbao.Config{}) {
 		return config{}, errors.New("the other --openbao settings require --openbao-addr")
 	}
+	if cfg.backup.Repository == "" && (cfg.backup.PasswordFile != "" || len(cfg.backup.Paths) > 0 || cfg.backup.Schedule != "" || cfg.backup.TestSchedule != "") {
+		return config{}, errors.New("the settings for backups require --restic-repository")
+	}
+	cfg.backup.CacheDir = cfg.cacheDir
 	cfg.allowlist.UIDs = append(cfg.allowlist.UIDs, uint32(os.Getuid()))
 	return cfg, nil
 }
@@ -144,9 +169,25 @@ func run(ctx context.Context, cfg config, logger *slog.Logger) error {
 	} else {
 		slog.Warn("OpenBao is not set up; use --openbao-addr to manage secrets")
 	}
+	var backups *backup.Restic
+	if cfg.backup.Repository != "" {
+		if backups, err = backup.New(cfg.backup, tracker); err != nil {
+			return fmt.Errorf("backups: %w", err)
+		}
+	} else {
+		slog.Warn("backups are not set up; use --restic-repository to make and test them")
+	}
 	listener, err := listen(cfg.socket)
 	if err != nil {
 		return err
+	}
+	// Not earlier: only the socket shows that no other agent performs a test.
+	if backups != nil {
+		if count, err := backups.RemoveLeftovers(); err != nil {
+			slog.Error("cannot delete the files of an interrupted restore test", "error", err)
+		} else if count > 0 {
+			slog.Warn("deleted the files of an interrupted restore test")
+		}
 	}
 
 	info := version.Get()
@@ -159,6 +200,11 @@ func run(ctx context.Context, cfg config, logger *slog.Logger) error {
 		Runs:      tracker,
 		GitOps:    config,
 		Secrets:   store,
+		Scanner:   posture.NewScanner(posture.ScannerConfig{DockerSocket: cfg.dockerSocket, CacheDir: cfg.cacheDir}, engine, tracker),
+		Backups:   backups,
+		Updates:   posture.NewUpdater(cfg.updates, tracker),
+
+		CertificateFile: cfg.certificate,
 	})
 
 	slog.Info("nodekeep-agent started", "socket", listener.Addr().String(), "version", info.Version,

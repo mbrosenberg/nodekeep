@@ -36,6 +36,10 @@ type Executor interface {
 	StartSync(ctx context.Context, actor string) (runs.Run, error)
 	StartApply(ctx context.Context, stack, commit, actor string) (runs.Run, error)
 	StartRestart(ctx context.Context, containerID, actor string) (runs.Run, error)
+	StartScan(ctx context.Context, actor string) (runs.Run, error)
+	StartBackup(ctx context.Context, actor string) (runs.Run, error)
+	StartRestoreTest(ctx context.Context, actor string) (runs.Run, error)
+	StartUpdate(ctx context.Context, actor string) (runs.Run, error)
 	// Run and RunLogs return runs.ErrNotFound for runs that the executor does not
 	// know, for example because it was restarted.
 	Run(ctx context.Context, id string) (runs.Run, error)
@@ -48,7 +52,7 @@ type Manager struct {
 	executor Executor
 	events   *sse.Broker
 	// changed is called after a run has ended.
-	changed func()
+	changed func(context.Context, runs.Run)
 
 	ctx       context.Context
 	cancel    context.CancelFunc
@@ -58,9 +62,9 @@ type Manager struct {
 	active map[string]bool // by kind and target
 }
 
-// NewManager returns a manager. It calls changed after each run, because the
-// state of the host is probably different then.
-func NewManager(store *store.Store, executor Executor, events *sse.Broker, changed func()) *Manager {
+// NewManager returns a manager. It calls changed with each run that has ended,
+// because the state of the host is probably different then.
+func NewManager(store *store.Store, executor Executor, events *sse.Broker, changed func(context.Context, runs.Run)) *Manager {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Manager{store: store, executor: executor, events: events, changed: changed, ctx: ctx, cancel: cancel, active: map[string]bool{}}
 }
@@ -92,6 +96,30 @@ func (m *Manager) Apply(ctx context.Context, stack, commit, actor string) (runs.
 func (m *Manager) Restart(ctx context.Context, container telemetry.Container, actor string) (runs.Run, <-chan struct{}, error) {
 	run := runs.Run{Kind: runs.KindContainerRestart, Title: "Restart " + container.Name, Target: container.Name, Actor: actor}
 	return m.start(ctx, run, func(ctx context.Context) (runs.Run, error) { return m.executor.StartRestart(ctx, container.ID, actor) })
+}
+
+// Scan looks for vulnerabilities in the images of the containers.
+func (m *Manager) Scan(ctx context.Context, actor string) (runs.Run, <-chan struct{}, error) {
+	run := runs.Run{Kind: runs.KindSecurityScan, Title: "Scan images for vulnerabilities", Target: runs.TargetImages, Actor: actor}
+	return m.start(ctx, run, func(ctx context.Context) (runs.Run, error) { return m.executor.StartScan(ctx, actor) })
+}
+
+// Backup backs up the host.
+func (m *Manager) Backup(ctx context.Context, actor string) (runs.Run, <-chan struct{}, error) {
+	run := runs.Run{Kind: runs.KindBackup, Title: "Back up the host", Target: runs.TargetBackups, Actor: actor}
+	return m.start(ctx, run, func(ctx context.Context) (runs.Run, error) { return m.executor.StartBackup(ctx, actor) })
+}
+
+// RestoreTest checks whether the latest backup can be restored.
+func (m *Manager) RestoreTest(ctx context.Context, actor string) (runs.Run, <-chan struct{}, error) {
+	run := runs.Run{Kind: runs.KindRestoreTest, Title: "Test a restore", Target: runs.TargetBackups, Actor: actor}
+	return m.start(ctx, run, func(ctx context.Context) (runs.Run, error) { return m.executor.StartRestoreTest(ctx, actor) })
+}
+
+// Update installs the updates of the operating system.
+func (m *Manager) Update(ctx context.Context, actor string) (runs.Run, <-chan struct{}, error) {
+	run := runs.Run{Kind: runs.KindHostUpdates, Title: "Apply host updates", Target: runs.TargetHost, Actor: actor}
+	return m.start(ctx, run, func(ctx context.Context) (runs.Run, error) { return m.executor.StartUpdate(ctx, actor) })
 }
 
 // claim reserves the target for a run and returns a function that releases it, or
@@ -304,7 +332,7 @@ func (m *Manager) finish(ctx context.Context, run runs.Run, status, summary, com
 	}
 	// First, so that nobody who reacts to the event sees the state from before.
 	if m.changed != nil {
-		m.changed()
+		m.changed(ctx, finished)
 	}
 	m.publish(finished)
 	return true

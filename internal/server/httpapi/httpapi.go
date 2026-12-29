@@ -15,6 +15,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/runs"
 	"github.com/mbrosenberg/nodekeep/internal/server/demo"
 	"github.com/mbrosenberg/nodekeep/internal/server/launcher"
+	"github.com/mbrosenberg/nodekeep/internal/server/maintenance"
 	"github.com/mbrosenberg/nodekeep/internal/server/operations"
 	"github.com/mbrosenberg/nodekeep/internal/server/rbac"
 	"github.com/mbrosenberg/nodekeep/internal/server/session"
@@ -44,9 +45,11 @@ type Options struct {
 	// Operations performs what changes the host.
 	Operations *operations.Manager
 	// Secrets manages the secrets of the host.
-	Secrets  telemetry.SecretStore
-	Events   *sse.Broker
-	Launcher launcher.Config
+	Secrets telemetry.SecretStore
+	// Maintenance describes scans, backups, and updates of the host.
+	Maintenance *maintenance.Service
+	Events      *sse.Broker
+	Launcher    launcher.Config
 	// PublicOrigin is the origin browsers use, if it is known.
 	PublicOrigin string
 	// Demo signs every visitor in as a synthetic user.
@@ -114,6 +117,13 @@ func (a *API) routes() []route {
 		{method: http.MethodGet, path: "/api/v1/admin/secrets", role: rbac.Admin, handle: a.listSecrets},
 		{method: http.MethodPut, path: secretPath, role: rbac.Admin, handle: a.putSecret, stepUp: true, maxBody: maxSecretBodyBytes},
 		{method: http.MethodDelete, path: secretPath, role: rbac.Admin, handle: a.deleteSecret, stepUp: true},
+		{method: http.MethodGet, path: "/api/v1/admin/posture", role: rbac.Admin, handle: read(a.Maintenance.Posture)},
+		{method: http.MethodPost, path: "/api/v1/admin/posture/scan", role: rbac.Admin, handle: startRun(a.Operations.Scan)},
+		{method: http.MethodGet, path: "/api/v1/admin/backups", role: rbac.Admin, handle: read(a.Maintenance.Backups)},
+		{method: http.MethodPost, path: "/api/v1/admin/backups/run", role: rbac.Admin, handle: startRun(a.Operations.Backup)},
+		{method: http.MethodPost, path: "/api/v1/admin/backups/restore-test", role: rbac.Admin, handle: startRun(a.Operations.RestoreTest)},
+		{method: http.MethodGet, path: "/api/v1/admin/updates", role: rbac.Admin, handle: read(a.Maintenance.Updates)},
+		{method: http.MethodPost, path: "/api/v1/admin/updates/apply", role: rbac.Admin, handle: startRun(a.Operations.Update), stepUp: true},
 	}
 	if a.Demo {
 		routes = append(routes,

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 	"github.com/mbrosenberg/nodekeep/internal/runs"
 )
 
@@ -55,16 +56,16 @@ func (e *Engine) git(ctx context.Context, timeout time.Duration, args ...string)
 		"-c", "gc.auto=0",
 		"-c", "maintenance.auto=false",
 	}, args...)
-	out, err := command{
-		dir: e.config.Directory,
-		env: environment(
+	out, err := command.Command{
+		Dir: e.config.Directory,
+		Env: command.Environment(
 			"GIT_TERMINAL_PROMPT=0",
 			// Never use a repository that merely contains the directory.
 			"GIT_CEILING_DIRECTORIES="+filepath.Dir(e.config.Directory),
 		),
-		timeout: timeout,
-		argv:    argv,
-	}.output(ctx)
+		Timeout: timeout,
+		Args:    argv,
+	}.Output(ctx)
 	return strings.TrimSpace(out), err
 }
 
@@ -138,7 +139,7 @@ func (e *Engine) sync(ctx context.Context, log *runs.Log) (runs.Result, error) {
 		return runs.Result{Summary: "Using local commit " + before.short(), CommitSHA: before.SHA}, nil
 	}
 
-	log.Info("Fetching %s from %s", e.config.Branch, withoutCredentials(address))
+	log.Info("Fetching %s from %s", e.config.Branch, command.WithoutCredentials(address))
 	tracking := "refs/remotes/" + remoteName + "/" + e.config.Branch
 	if _, err := e.git(ctx, fetchTimeout, "fetch", "--no-tags", "--no-recurse-submodules", "--",
 		remoteName, "+refs/heads/"+e.config.Branch+":"+tracking); err != nil {
@@ -155,9 +156,9 @@ func (e *Engine) sync(ctx context.Context, log *runs.Log) (runs.Result, error) {
 	}
 	switch {
 	case ahead > 0 && behind > 0:
-		return runs.Result{}, fmt.Errorf("the local copy and the remote have diverged: %s only here, %s only there", commits(ahead), commits(behind))
+		return runs.Result{}, fmt.Errorf("the local copy and the remote have diverged: %s only here, %s only there", runs.Count(ahead, "commit", "commits"), runs.Count(behind, "commit", "commits"))
 	case ahead > 0:
-		log.Warn("The local copy has %s that the remote does not have", commits(ahead))
+		log.Warn("The local copy has %s that the remote does not have", runs.Count(ahead, "commit", "commits"))
 		fallthrough
 	case behind == 0:
 		return runs.Result{Summary: "Already up to date at " + before.short(), CommitSHA: before.SHA}, nil
@@ -178,7 +179,7 @@ func (e *Engine) sync(ctx context.Context, log *runs.Log) (runs.Result, error) {
 		return runs.Result{}, err
 	}
 	log.Info("Current commit is now %s", after.short())
-	return runs.Result{Summary: fmt.Sprintf("Updated to %s with %s", after.short(), commits(behind)), CommitSHA: after.SHA}, nil
+	return runs.Result{Summary: fmt.Sprintf("Updated to %s with %s", after.short(), runs.Count(behind, "commit", "commits")), CommitSHA: after.SHA}, nil
 }
 
 // forward moves the branch and the files to a later commit. Nobody reads the
@@ -188,11 +189,4 @@ func (e *Engine) forward(ctx context.Context, revision string) error {
 	defer e.files.Unlock()
 	_, err := e.git(ctx, gitTimeout, "merge", "--ff-only", "--quiet", "--", revision)
 	return err
-}
-
-func commits(count int) string {
-	if count == 1 {
-		return "1 commit"
-	}
-	return strconv.Itoa(count) + " commits"
 }

@@ -27,8 +27,30 @@ export function uptime(seconds: number): string {
   return hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`
 }
 
+const units = ['bytes', 'KiB', 'MiB', 'GiB', 'TiB']
+
+/** A size in the unit that suits it. */
+export function size(bytes: number): string {
+  let value = bytes
+  let unit = 0
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024
+    unit++
+  }
+  return `${unit === 0 ? value : value.toFixed(1)} ${units[unit]}`
+}
+
+/** A number with the noun that it counts. */
+export function count(number: number, singular: string, plural = `${singular}s`): string {
+  return `${integer.format(number)} ${number === 1 ? singular : plural}`
+}
+
 export function duration(startedAt: string, finishedAt: string): string {
-  const seconds = Math.max(0, Math.round((Date.parse(finishedAt) - Date.parse(startedAt)) / 1_000))
+  return milliseconds(Date.parse(finishedAt) - Date.parse(startedAt))
+}
+
+export function milliseconds(value: number): string {
+  const seconds = Math.max(0, Math.round(value / 1_000))
   return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`
 }
 

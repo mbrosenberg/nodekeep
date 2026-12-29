@@ -497,6 +497,172 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/posture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the security posture
+         * @description Describes known vulnerabilities in the images of the containers, as found by
+         *     the last Trivy scan, and the TLS certificate. Problems of the scanner and of
+         *     the certificate are part of the response.
+         *
+         *     The server keeps the last scan, so it survives a restart of the host agent.
+         */
+        get: operations["getSecurityPosture"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/posture/scan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Scan images for vulnerabilities
+         * @description Starts a run that scans the image of each container with Trivy, and returns
+         *     without waiting for it. The request is rejected with 409 while another scan
+         *     is in progress, and if Trivy is not installed.
+         */
+        post: operations["runSecurityScan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/backups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the state of backups
+         * @description Describes the restic repository, its latest snapshots, the last backup, and
+         *     the last restore test. Problems of the repository are part of the response.
+         *     **Credentials are never returned**, and neither are parts of the address that
+         *     may contain them.
+         *
+         *     The host agent reads the repository every few minutes, not for each request.
+         */
+        get: operations["getBackups"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/backups/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Back up the host
+         * @description Starts a run that backs up the configured paths with restic, and returns
+         *     without waiting for it. The request is rejected with 409 while another
+         *     backup is in progress, and if backups are not set up.
+         */
+        post: operations["runBackup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/backups/restore-test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test a restore
+         * @description Starts a run that restores the latest snapshot of this host to a private
+         *     temporary directory, compares the files with the checksums in the repository,
+         *     and deletes them again. It does not touch the original files. The request is
+         *     rejected with 409 while another test is in progress, and if backups are not
+         *     set up.
+         */
+        post: operations["runRestoreTest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/updates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get pending updates of the host
+         * @description Lists the packages of the operating system that can be updated. Problems of
+         *     the package manager are part of the response.
+         *
+         *     The host agent checks every few minutes, not for each request. It uses the
+         *     package lists that the host has downloaded last.
+         */
+        get: operations["getUpdates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/updates/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply host updates
+         * @description Starts a run that downloads the package lists and updates all installed
+         *     packages, and returns without waiting for it. It adds and removes no
+         *     packages, and it does not reboot the host.
+         *
+         *     This requires a step-up. The request is rejected with 409 while another
+         *     update is in progress, and if the host has no supported package manager.
+         */
+        post: operations["applyUpdates"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/audit": {
         parameters: {
             query?: never;
@@ -903,12 +1069,17 @@ export interface components {
         Run: {
             id: string;
             /**
-             * @description Type of operation: `git.sync`, `stack.apply`, or `container.restart`.
+             * @description Type of operation: `git.sync`, `stack.apply`, `container.restart`,
+             *     `security.scan`, `backup.run`, `backup.restore_test`, or `updates.apply`.
              *     Later versions may add others.
              */
             kind: string;
             title: string;
-            /** @description Name of the stack or container, or `git` for the configuration repository. */
+            /**
+             * @description Name of the stack or container, `git` for the configuration repository,
+             *     `images` for scans, `backups` for backups and restore tests, or `host` for
+             *     updates of the operating system.
+             */
             target: string;
             status: components["schemas"]["RunStatus"];
             /** @description User who started the run, in the format of the audit log. */
@@ -998,6 +1169,195 @@ export interface components {
             };
             /** @description Version that the new one replaces, or 0 if the secret must not exist yet. */
             expected_version?: number;
+        };
+        /**
+         * @description Whether the host agent can use a program. `degraded` means that its last use
+         *     failed at least in part, and `unavailable` that it is not installed.
+         * @enum {string}
+         */
+        ToolStatus: "ready" | "degraded" | "unavailable";
+        /** @enum {string} */
+        Severity: "critical" | "high" | "medium" | "low" | "unknown";
+        SecurityPosture: {
+            scanner: {
+                status: components["schemas"]["ToolStatus"];
+                /** @description Explains the state if it needs attention. */
+                message: string;
+            };
+            /** @description Null if there has been no scan. */
+            last_scan: components["schemas"]["SecurityScan"] | null;
+            certificate: components["schemas"]["CertificateStatus"];
+            /** Format: date-time */
+            observed_at: string;
+        };
+        SecurityScan: {
+            /** Format: date-time */
+            finished_at: string;
+            /** @description Number of images that were scanned. */
+            target_count: number;
+            /** @description Number of images that could not be scanned. */
+            failed_target_count: number;
+            counts: components["schemas"]["SeverityCounts"];
+            /**
+             * @description Most severe first. The counts include vulnerabilities that are left out
+             *     because there are too many.
+             */
+            vulnerabilities: components["schemas"]["Vulnerability"][];
+        };
+        /** @description Number of vulnerabilities by severity. */
+        SeverityCounts: {
+            critical: number;
+            high: number;
+            medium: number;
+            low: number;
+            unknown: number;
+        };
+        Vulnerability: {
+            /** @description Usually a CVE number. */
+            id: string;
+            package: string;
+            installed_version: string;
+            /** @description Empty if there is no version without the vulnerability yet. */
+            fixed_version: string;
+            severity: components["schemas"]["Severity"];
+            /** @description Image that contains the package. */
+            target: string;
+            title: string;
+        };
+        /**
+         * @description The TLS certificate of the host. If the configured file contains several, it
+         *     is the one that expires first.
+         */
+        CertificateStatus: {
+            /**
+             * @description `expiring` means that less than a quarter of the lifetime is left, and at
+             *     most 30 days, so that the renewal is probably overdue. `unavailable` means
+             *     that the certificate cannot be read.
+             * @enum {string}
+             */
+            status: "not_configured" | "valid" | "expiring" | "expired" | "unavailable";
+            subject: string;
+            dns_names: string[];
+            issuer: string;
+            /**
+             * Format: date-time
+             * @description Null if the certificate cannot be read.
+             */
+            expires_at: string | null;
+            /** @description Full days until the certificate expires. Negative after that. */
+            days_remaining: number | null;
+            /** @description Explains the state if it needs attention. */
+            message: string;
+        };
+        /** @enum {string} */
+        OutcomeStatus: "succeeded" | "failed";
+        BackupsStatus: {
+            /**
+             * @description `degraded` means that the last backup or restore test failed, and
+             *     `unavailable` that restic is not installed or cannot read the repository.
+             * @enum {string}
+             */
+            status: "not_configured" | "healthy" | "degraded" | "unavailable";
+            /** @description Explains the state if it needs attention. */
+            message: string;
+            /** @description Location of the repository without credentials. */
+            repository: string;
+            /** @description Paths that a backup contains. */
+            paths: string[];
+            /** @description Number of all snapshots in the repository. */
+            snapshot_count: number;
+            /** @description Latest first. */
+            snapshots: components["schemas"]["BackupSnapshot"][];
+            /** @description Null if there has been no backup. */
+            last_backup: components["schemas"]["BackupResult"] | null;
+            /** @description Null if there has been no restore test. */
+            last_restore_test: components["schemas"]["RestoreTestResult"] | null;
+            /**
+             * @description When backups and restore tests are planned, as described in the
+             *     configuration of the host agent. Nodekeep does not start them by itself.
+             *     Empty strings mean that nothing is configured.
+             */
+            schedule: {
+                backup: string;
+                restore_test: string;
+            };
+            /**
+             * Format: date-time
+             * @description Time at which the snapshots were listed. Null if that has not succeeded yet.
+             */
+            observed_at: string | null;
+        };
+        BackupSnapshot: {
+            id: string;
+            /** Format: date-time */
+            created_at: string;
+            hostname: string;
+            tags: string[];
+            paths: string[];
+            /** @description Total size of the files. Null if restic did not record it. */
+            size_bytes: number | null;
+        };
+        BackupResult: {
+            /** Format: date-time */
+            finished_at: string;
+            status: components["schemas"]["OutcomeStatus"];
+            /** @description Empty if the backup created no snapshot. */
+            snapshot_id: string;
+            /** @description Explains a failure. Empty otherwise. */
+            message: string;
+        };
+        RestoreTestResult: {
+            /** Format: date-time */
+            finished_at: string;
+            status: components["schemas"]["OutcomeStatus"];
+            /** @description Empty if the test failed before it chose a snapshot. */
+            snapshot_id: string;
+            /**
+             * @description Number of files whose content was compared with the checksums in the
+             *     repository. Zero if the test failed.
+             */
+            verified_file_count: number;
+            duration_ms: number;
+            /** @description Explains a failure. Empty otherwise. */
+            message: string;
+        };
+        UpdatesStatus: {
+            status: components["schemas"]["ToolStatus"];
+            /** @description Explains the state if it needs attention. */
+            message: string;
+            /** @description Security updates first, then sorted by name. */
+            updates: components["schemas"]["PackageUpdate"][];
+            total_count: number;
+            security_count: number;
+            /**
+             * @description Number of further packages with an update that Nodekeep does not install,
+             *     because it needs other packages to be added or removed, or is on hold.
+             */
+            held_back_count: number;
+            reboot_required: boolean;
+            /**
+             * Format: date-time
+             * @description Time of the last successful check. Null if there is none.
+             */
+            last_checked_at: string | null;
+            /**
+             * @description When updates and reboots are planned, as described in the configuration of
+             *     the host agent. Nodekeep does not start them by itself. Empty strings mean
+             *     that nothing is configured.
+             */
+            schedule: {
+                updates: string;
+                reboot: string;
+            };
+        };
+        PackageUpdate: {
+            package: string;
+            current_version: string;
+            candidate_version: string;
+            /** @description Whether the update comes from a security archive. */
+            security: boolean;
+            /** @description Archives that offer the update. */
+            origin: string;
         };
         AuditEventList: {
             events: components["schemas"]["AuditEvent"][];
@@ -2294,6 +2654,357 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["ForbiddenOrStepUp"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["AgentUnavailable"];
+        };
+    };
+    getSecurityPosture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The requested data. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "scanner": {
+                     *         "status": "ready",
+                     *         "message": ""
+                     *       },
+                     *       "last_scan": {
+                     *         "finished_at": "2026-01-02T03:04:05Z",
+                     *         "target_count": 8,
+                     *         "failed_target_count": 0,
+                     *         "counts": {
+                     *           "critical": 0,
+                     *           "high": 1,
+                     *           "medium": 0,
+                     *           "low": 0,
+                     *           "unknown": 0
+                     *         },
+                     *         "vulnerabilities": [
+                     *           {
+                     *             "id": "CVE-2099-0001",
+                     *             "package": "libexample",
+                     *             "installed_version": "2.4.0-r1",
+                     *             "fixed_version": "2.4.0-r3",
+                     *             "severity": "high",
+                     *             "target": "demo/photos:2.4.1",
+                     *             "title": "Out-of-bounds read while parsing image metadata"
+                     *           }
+                     *         ]
+                     *       },
+                     *       "certificate": {
+                     *         "status": "valid",
+                     *         "subject": "home.example.dev",
+                     *         "dns_names": [
+                     *           "home.example.dev",
+                     *           "*.home.example.dev"
+                     *         ],
+                     *         "issuer": "Example CA",
+                     *         "expires_at": "2026-03-04T03:04:05Z",
+                     *         "days_remaining": 61,
+                     *         "message": ""
+                     *       },
+                     *       "observed_at": "2026-01-02T03:04:05Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["SecurityPosture"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["AgentUnavailable"];
+        };
+    };
+    runSecurityScan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run has started. */
+            202: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "484",
+                     *       "kind": "security.scan",
+                     *       "title": "Scan images for vulnerabilities",
+                     *       "target": "images",
+                     *       "status": "running",
+                     *       "actor": "alex@example.com (6f1d2c0e-user)",
+                     *       "initiator": "alex@example.com (6f1d2c0e-user)",
+                     *       "commit_sha": "",
+                     *       "started_at": "2026-01-02T03:04:05Z",
+                     *       "finished_at": null,
+                     *       "summary": ""
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Run"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["AgentUnavailable"];
+        };
+    };
+    getBackups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The requested data. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": "healthy",
+                     *       "message": "",
+                     *       "repository": "rest:https://backup.example.net/node",
+                     *       "paths": [
+                     *         "/srv/stacks"
+                     *       ],
+                     *       "snapshot_count": 1,
+                     *       "snapshots": [
+                     *         {
+                     *           "id": "5f0c1e7a93bd42861f7e0c5da9b8347216ecf05d8a4b39c7721d60e8fb1a9c34",
+                     *           "created_at": "2026-01-02T03:00:00Z",
+                     *           "hostname": "node.example.net",
+                     *           "tags": [
+                     *             "nodekeep"
+                     *           ],
+                     *           "paths": [
+                     *             "/srv/stacks"
+                     *           ],
+                     *           "size_bytes": 2147483648
+                     *         }
+                     *       ],
+                     *       "last_backup": {
+                     *         "finished_at": "2026-01-02T03:01:00Z",
+                     *         "status": "succeeded",
+                     *         "snapshot_id": "5f0c1e7a93bd42861f7e0c5da9b8347216ecf05d8a4b39c7721d60e8fb1a9c34",
+                     *         "message": ""
+                     *       },
+                     *       "last_restore_test": {
+                     *         "finished_at": "2026-01-02T04:00:00Z",
+                     *         "status": "succeeded",
+                     *         "snapshot_id": "5f0c1e7a93bd42861f7e0c5da9b8347216ecf05d8a4b39c7721d60e8fb1a9c34",
+                     *         "verified_file_count": 1284,
+                     *         "duration_ms": 41000,
+                     *         "message": ""
+                     *       },
+                     *       "schedule": {
+                     *         "backup": "Daily at 03:00",
+                     *         "restore_test": "Sundays at 04:00"
+                     *       },
+                     *       "observed_at": "2026-01-02T04:05:06Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["BackupsStatus"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["AgentUnavailable"];
+        };
+    };
+    runBackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run has started. */
+            202: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "485",
+                     *       "kind": "backup.run",
+                     *       "title": "Back up the host",
+                     *       "target": "backups",
+                     *       "status": "running",
+                     *       "actor": "alex@example.com (6f1d2c0e-user)",
+                     *       "initiator": "alex@example.com (6f1d2c0e-user)",
+                     *       "commit_sha": "",
+                     *       "started_at": "2026-01-02T03:04:05Z",
+                     *       "finished_at": null,
+                     *       "summary": ""
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Run"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["AgentUnavailable"];
+        };
+    };
+    runRestoreTest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run has started. */
+            202: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "486",
+                     *       "kind": "backup.restore_test",
+                     *       "title": "Test a restore",
+                     *       "target": "backups",
+                     *       "status": "running",
+                     *       "actor": "alex@example.com (6f1d2c0e-user)",
+                     *       "initiator": "alex@example.com (6f1d2c0e-user)",
+                     *       "commit_sha": "",
+                     *       "started_at": "2026-01-02T03:04:05Z",
+                     *       "finished_at": null,
+                     *       "summary": ""
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Run"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["AgentUnavailable"];
+        };
+    };
+    getUpdates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The requested data. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": "ready",
+                     *       "message": "",
+                     *       "updates": [
+                     *         {
+                     *           "package": "openssl",
+                     *           "current_version": "3.5.4-1~deb13u1",
+                     *           "candidate_version": "3.5.4-1~deb13u2",
+                     *           "security": true,
+                     *           "origin": "Debian-Security:13/stable-security"
+                     *         }
+                     *       ],
+                     *       "total_count": 1,
+                     *       "security_count": 1,
+                     *       "held_back_count": 0,
+                     *       "reboot_required": true,
+                     *       "last_checked_at": "2026-01-02T03:04:05Z",
+                     *       "schedule": {
+                     *         "updates": "Sundays at 05:00",
+                     *         "reboot": "Sundays at 05:30, if required"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["UpdatesStatus"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["AgentUnavailable"];
+        };
+    };
+    applyUpdates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run has started. */
+            202: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "487",
+                     *       "kind": "updates.apply",
+                     *       "title": "Apply host updates",
+                     *       "target": "host",
+                     *       "status": "running",
+                     *       "actor": "alex@example.com (6f1d2c0e-user)",
+                     *       "initiator": "alex@example.com (6f1d2c0e-user)",
+                     *       "commit_sha": "",
+                     *       "started_at": "2026-01-02T03:04:05Z",
+                     *       "finished_at": null,
+                     *       "summary": ""
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Run"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["ForbiddenOrStepUp"];
             409: components["responses"]["Conflict"];
             500: components["responses"]["InternalError"];
             503: components["responses"]["AgentUnavailable"];

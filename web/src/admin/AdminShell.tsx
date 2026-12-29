@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ComponentType } from 'react'
 import { AccountControls } from '../components/AccountControls'
 import { Brand } from '../components/Brand'
 import { Icon } from '../components/Icon'
@@ -11,13 +11,22 @@ import type { Tone } from '../lib/tones'
 import { useStaleSince } from '../lib/useStaleSince'
 import { ActivityPage } from './ActivityPage'
 import { AppsPage } from './AppsPage'
-import { activity, areas, type Area } from './areas'
+import { activity, areas, type Area, type AreaPath } from './areas'
+import { AutomationPage } from './AutomationPage'
 import { HostPage } from './HostPage'
-import { MilestonePage } from './MilestonePage'
 import { PlatformPage } from './PlatformPage'
 import { SecurityPage } from './SecurityPage'
 
-function NavLink({ area, active }: { area: Area; active: boolean }) {
+const pages: Record<AreaPath, ComponentType<{ query: string }>> = {
+  '/admin/apps': AppsPage,
+  '/admin/host': HostPage,
+  '/admin/security': SecurityPage,
+  '/admin/automation': AutomationPage,
+  '/admin/platform': PlatformPage,
+  '/admin/activity': ActivityPage,
+}
+
+function NavLink({ area, active }: { area: Pick<Area, 'name' | 'icon'> & { path: string }; active: boolean }) {
   return (
     <Link
       href={area.path}
@@ -117,6 +126,7 @@ export default function AdminShell({ path }: { path: string }) {
   }, [area])
   if (!area) return null
 
+  const Page = pages[area.path]
   const field = area.filter && <FilterField placeholder={area.filter} value={query} onChange={(text) => setFilter({ path, text })} />
   return (
     <div className="min-h-dvh lg:grid lg:grid-cols-[216px_minmax(0,1fr)]">
@@ -173,7 +183,7 @@ export default function AdminShell({ path }: { path: string }) {
 
         <main className="min-w-0 px-3.5 pt-4 pb-24 lg:px-6 lg:pt-[22px] lg:pb-12">
           <StaleNotice />
-          <Page area={area} query={query.trim().toLowerCase()} />
+          <Page query={query.trim().toLowerCase()} />
         </main>
       </div>
 
@@ -197,21 +207,4 @@ export default function AdminShell({ path }: { path: string }) {
       </nav>
     </div>
   )
-}
-
-function Page({ area, query }: { area: Area; query: string }) {
-  switch (area.path) {
-    case '/admin/apps':
-      return <AppsPage query={query} />
-    case '/admin/host':
-      return <HostPage query={query} />
-    case '/admin/activity':
-      return <ActivityPage query={query} />
-    case '/admin/security':
-      return <SecurityPage query={query} />
-    case '/admin/platform':
-      return <PlatformPage />
-    default:
-      return <MilestonePage area={area} />
-  }
 }

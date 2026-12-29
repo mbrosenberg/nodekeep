@@ -22,20 +22,14 @@ func (s *AgentSource) Git(ctx context.Context) (GitStatus, error) {
 	status := GitStatus{
 		Repository: message.GetRepository(),
 		Branch:     message.GetBranch(),
-		SyncState:  enumName(message.GetSyncState(), "GIT_SYNC_STATE_"),
+		SyncState:  enumNameOr(message.GetSyncState(), "GIT_SYNC_STATE_", SyncFailed),
 		Message:    message.GetMessage(),
 		StackCount: int(message.GetStackCount()),
+		SyncedAt:   optionalTime(message.GetSyncTime()),
 		ObservedAt: message.GetObserveTime().AsTime(),
-	}
-	if status.SyncState == "unknown" {
-		status.SyncState = SyncFailed
 	}
 	if head := message.GetHead(); head != nil {
 		status.Commit = &GitCommit{SHA: head.GetSha(), Message: head.GetSubject(), Author: head.GetAuthor(), Timestamp: head.GetCommitTime().AsTime()}
-	}
-	if message.GetSyncTime() != nil {
-		at := message.GetSyncTime().AsTime()
-		status.SyncedAt = &at
 	}
 	if message.DriftCount != nil {
 		count := int(message.GetDriftCount())
@@ -176,18 +170,14 @@ func (s *AgentSource) RunLogs(ctx context.Context, id string, after int) ([]runs
 
 // runFrom converts what the server needs to know about a run of the agent.
 func runFrom(message *nodekeepv1.Run) runs.Run {
-	run := runs.Run{
-		ID:        message.GetId(),
-		Target:    message.GetTarget(),
-		Actor:     message.GetInitiator(),
-		Status:    enumName(message.GetStatus(), "RUN_STATUS_"),
-		StartedAt: message.GetStartTime().AsTime(),
-		Summary:   message.GetSummary(),
-		CommitSHA: message.GetRevision(),
+	return runs.Run{
+		ID:         message.GetId(),
+		Target:     message.GetTarget(),
+		Actor:      message.GetInitiator(),
+		Status:     enumName(message.GetStatus(), "RUN_STATUS_"),
+		StartedAt:  message.GetStartTime().AsTime(),
+		Summary:    message.GetSummary(),
+		CommitSHA:  message.GetRevision(),
+		FinishedAt: optionalTime(message.GetFinishTime()),
 	}
-	if message.GetFinishTime() != nil {
-		at := message.GetFinishTime().AsTime()
-		run.FinishedAt = &at
-	}
-	return run
 }

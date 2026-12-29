@@ -1,5 +1,6 @@
 import { createContext, use } from 'react'
 import type { AppStatus, ContainerList, GitStatus, HostStatus, Run } from '../api/client'
+import type { RunKind } from './runs'
 
 export type Connection = 'connecting' | 'live' | 'offline'
 
@@ -45,10 +46,13 @@ export function useRunsVersion(): string {
     .join()
 }
 
-/** A text that changes whenever a run ends, which is when the host may be different. */
-export function useFinishedRuns(): string {
+/**
+ * A text that changes whenever a run ends, which is when the host may be
+ * different. With kinds, other runs do not count.
+ */
+export function useFinishedRuns(...kinds: RunKind[]): string {
   return Object.values(useLive().runs)
-    .filter(({ status }) => status !== 'running')
+    .filter(({ kind, status }) => status !== 'running' && (kinds.length === 0 || kinds.some((wanted) => wanted === kind)))
     .map(({ id }) => id)
     .join()
 }

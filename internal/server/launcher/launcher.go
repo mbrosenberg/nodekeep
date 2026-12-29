@@ -117,7 +117,7 @@ var adminTiles = []Tile{
 	{ID: "apps", Name: "Apps", Description: "Stacks, containers, and logs", URL: "/admin/apps", Icon: "apps", Status: StatusUnknown},
 	{ID: "host", Name: "Host", Description: "Resources and activity", URL: "/admin/host", Icon: "host", Status: StatusUnknown},
 	{ID: "security", Name: "Security", Description: "Secrets and vulnerabilities", URL: "/admin/security", Icon: "security", Status: StatusUnknown},
-	{ID: "automation", Name: "Automation", Description: "Backups and updates", URL: "/admin/automation", Icon: "automation", PlannedMilestone: "M4", Status: StatusUnknown},
+	{ID: "automation", Name: "Automation", Description: "Backups and updates", URL: "/admin/automation", Icon: "automation", Status: StatusUnknown},
 	{ID: "platform", Name: "Platform", Description: "Configuration and drift", URL: "/admin/platform", Icon: "platform", Status: StatusUnknown},
 }
 

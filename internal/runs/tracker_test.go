@@ -83,6 +83,55 @@ func TestTrackerRefusesSecondRun(t *testing.T) {
 	})
 }
 
+func TestHeavyJobsTakeTurns(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		tracker := NewTracker()
+		job := func(ctx context.Context, log *Log) (Result, error) {
+			log.Info("working")
+			select {
+			case <-time.After(50 * time.Second):
+				return Result{Summary: log.Run()}, nil
+			case <-ctx.Done():
+				return Result{}, ctx.Err()
+			}
+		}
+		var started []Run
+		for _, kind := range []string{KindBackup, KindSecurityScan, KindRestoreTest} {
+			run, err := tracker.StartHeavy(Run{Kind: kind}, time.Minute, job)
+			if err != nil {
+				t.Fatal(err)
+			}
+			started = append(started, run)
+			synctest.Wait()
+		}
+		if light := start(t, tracker, Run{Kind: KindGitSync}, time.Minute, func(context.Context, *Log) (Result, error) { return Result{}, nil }); light.Status != StatusRunning {
+			t.Errorf("light run = %+v", light)
+		}
+
+		// The second one would exceed its timeout if waiting counted.
+		time.Sleep(101 * time.Second)
+		for i, want := range []string{StatusSucceeded, StatusSucceeded, StatusRunning} {
+			run, err := tracker.Get(started[i].ID)
+			if err != nil || run.Status != want || (want == StatusSucceeded && run.Summary != run.ID) {
+				t.Errorf("run %d = %+v, %v, want %s", i, run, err, want)
+			}
+		}
+		if lines, err := tracker.Logs(started[1].ID, 0); err != nil || len(lines) != 2 || !strings.HasPrefix(lines[0].Message, "Waiting") {
+			t.Errorf("log of the second run = %+v, %v", lines, err)
+		}
+
+		waiting, err := tracker.StartHeavy(Run{Kind: KindBackup}, time.Minute, job)
+		if err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		tracker.Close(t.Context())
+		if run, err := tracker.Get(waiting.ID); err != nil || run.Status != StatusCanceled {
+			t.Errorf("waiting run after Close() = %+v, %v", run, err)
+		}
+	})
+}
+
 func TestTrackerFailures(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		tracker := NewTracker()

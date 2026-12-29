@@ -165,8 +165,8 @@ func (c *container) id() string {
 	return hex.EncodeToString(sum[:])
 }
 
-// Source is a synthetic telemetry.Source, telemetry.SecretStore, and
-// operations.Executor.
+// Source is a synthetic telemetry.Source, telemetry.SecretStore,
+// telemetry.MaintenanceSource, and operations.Executor.
 type Source struct {
 	started time.Time
 	tracker *runs.Tracker
@@ -179,6 +179,8 @@ type Source struct {
 	startedAt map[string]time.Time
 	syncedAt  time.Time
 	secrets   map[secrets.Path]telemetry.Secret
+
+	maintenance maintenance
 }
 
 // NewSource returns a source for a demo that starts now.
@@ -187,7 +189,7 @@ func NewSource() *Source {
 	return &Source{
 		started: now, tracker: runs.NewTracker(), pause: 350 * time.Millisecond,
 		live: slices.Clone(containers), startedAt: map[string]time.Time{}, syncedAt: now.Add(-14 * time.Minute).UTC(),
-		secrets: initialSecrets(now),
+		secrets: initialSecrets(now), maintenance: initialMaintenance(now),
 	}
 }
 

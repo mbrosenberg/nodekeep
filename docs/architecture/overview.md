@@ -50,12 +50,12 @@ flowchart TB
 
 | Boundary | Protection |
 | --- | --- |
-| Browser to server | TLS at the reverse proxy, OIDC session in a `__Host-` cookie, role checks on every request, cross-origin checks on writes, step-up before changes to secrets |
+| Browser to server | TLS at the reverse proxy, OIDC session in a `__Host-` cookie, role checks on every request, cross-origin checks on writes, step-up before changes to secrets and host updates |
 | Server to agent | Unix socket with mode `0660`, allowlist of peer user IDs, typed RPCs with validated input, deny-by-default policy |
 | Agent to OpenBao | TLS, loopback, or Unix socket; credentials in a file for root only; a policy without permission to read values |
 | Agent to engines | Fixed operations with arguments built by the agent; no shell and no pass-through of commands |
 
-The agent identifies the calling process, not the person behind it. If the server is compromised, the attacker can call every RPC available to the server. The RPC list is therefore kept short, and each addition needs an ADR. Three RPCs change the host: they sync the configuration repository, apply a stack from it, and restart a container. None of them accepts configuration or commands. Two more store and delete secrets, and none returns the value of one. The agent writes its own hash-chained audit trail to the systemd journal, which the server cannot alter.
+The agent identifies the calling process, not the person behind it. If the server is compromised, the attacker can call every RPC available to the server. The RPC list is therefore kept short, and each addition needs an ADR. Three RPCs change the host: they sync the configuration repository, apply a stack from it, and restart a container. None of them accepts configuration or commands. Two more store and delete secrets, and none returns the value of one. Four start a vulnerability scan, a backup, a restore test, or the update of all packages, and accept no parameter that selects what happens. The agent writes its own hash-chained audit trail to the systemd journal, which the server cannot alter.
 
 `nodekeepctl` does not depend on the server, the OIDC provider, or the network. It remains available when they fail.
 
@@ -132,6 +132,21 @@ sequenceDiagram
 
 [ADR 0009](adr/0009-secrets-in-openbao.md) explains the limits of this.
 
+## Security posture, backups, and updates
+
+The agent starts established tools and passes on what they report. Each job is a run, like applying a stack.
+
+| Area | Tool | Shown | Started from Nodekeep |
+| --- | --- | --- | --- |
+| Vulnerabilities | Trivy | Findings in the images of all containers | Scan |
+| Certificate | None | Expiry of a PEM file or the `acme.json` of Traefik | Nothing |
+| Backups | restic | Snapshots, last backup, last restore test | Backup, restore test |
+| Host updates | apt | Pending packages, required reboot | Update of all packages, after a step-up |
+
+A restore test restores the latest snapshot to a private temporary directory, compares every file with its checksum, and deletes the copies. Nodekeep has no scheduler: timers of the host start recurring jobs, and Nodekeep shows their results. If a tool is missing, its area says so, and the others work.
+
+Installing packages needs far more privileges than everything else, so the systemd unit does not permit it unless a drop-in is installed. [ADR 0010](adr/0010-posture-backups-and-updates.md) explains this and the limits of a restore test.
+
 ## Memory budget
 
 The reference host is a single-board computer with 2 GB of RAM, of which about 1,900 MiB is usable after firmware and kernel reservations.
@@ -150,7 +165,7 @@ The reference host is a single-board computer with 2 GB of RAM, of which about 1
 | **Left for managed applications** | **620** |
 | **Total** | **1,900** |
 
-These are planning limits, not measurements. The two Nodekeep processes together must stay at about 75 MB. The agent runs heavy jobs one at a time, each under a systemd memory limit, so that a scan cannot push applications out of memory. Hosting the OIDC provider elsewhere frees its share.
+These are planning limits, not measurements. The two Nodekeep processes together must stay at about 75 MB. The agent runs heavy jobs one at a time and shares a systemd memory limit of 512 MiB with them, so that a scan cannot push applications out of memory. Hosting the OIDC provider elsewhere frees its share.
 
 ## Technology stack
 
@@ -186,7 +201,7 @@ Contracts change before, or together with, the code that implements them. Errors
 | **M1** | OIDC sign-in, roles, launcher, live status, read-only agent RPCs | Tests cover role filtering; both processes fit the memory budget on a 2 GB ARM64 host |
 | **M2** | Config as Git: review, apply, drift detection, runs | An interrupted apply can be repeated safely; drift is reported in tests |
 | **M3** | OpenBao integration, step-up for sensitive operations | Tests show that no secret value reaches Git, SQLite, or logs |
-| **M4** | Security posture, backups, restore tests, updates | A backup is restored automatically on a clean host |
+| **M4** | Security posture, backups, restore tests, updates | A restore test restores the latest backup and verifies every file; no credential reaches logs or the API in tests |
 | **M5** | Ansible host baseline, installer, upgrades, 1.0 hardening | Upgrade from the previous release is tested; external review of the trust boundary |
 
 Every pull request must pass these gates:
@@ -207,3 +222,4 @@ Every pull request must pass these gates:
 - [0007: Member and admin roles](adr/0007-member-and-admin-roles.md)
 - [0008: Operations that change the host](adr/0008-config-as-git-operations.md)
 - [0009: Secrets in OpenBao and step-up](adr/0009-secrets-in-openbao.md)
+- [0010: Scans, backups, restore tests, and updates](adr/0010-posture-backups-and-updates.md)
