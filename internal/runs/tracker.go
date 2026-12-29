@@ -23,10 +23,12 @@ const reservedLines = 10
 // takes too long or the tracker is closed.
 type Job func(ctx context.Context, log *Log) (Result, error)
 
-// Result describes a successful run.
+// Result describes what a run has done. Of a run that fails, the error is the
+// summary.
 type Result struct {
 	Summary string
-	// CommitSHA replaces the commit of the run, unless it is empty.
+	// CommitSHA replaces the commit of the run, unless it is empty. It counts for
+	// a run that fails too: the job may have made a commit before.
 	CommitSHA string
 }
 
@@ -103,11 +105,11 @@ func (t *Tracker) start(run Run, timeout time.Duration, job Job, heavy bool) (Ru
 
 		t.mu.Lock()
 		defer t.mu.Unlock()
+		if result.CommitSHA != "" {
+			item.run.CommitSHA = result.CommitSHA
+		}
 		switch {
 		case err == nil:
-			if result.CommitSHA != "" {
-				item.run.CommitSHA = result.CommitSHA
-			}
 			item.finish(StatusSucceeded, result.Summary)
 		case t.ctx.Err() != nil:
 			item.log.Warn("The agent is shutting down")

@@ -6,6 +6,7 @@ package maintenance
 import (
 	"context"
 	"log/slog"
+	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/runs"
 	"github.com/mbrosenberg/nodekeep/internal/server/store"
@@ -29,12 +30,23 @@ func (s *Service) Posture(ctx context.Context) (telemetry.Posture, error) {
 	if err != nil {
 		return telemetry.Posture{}, err
 	}
-	// The scan of the agent is the latest one, if it has any.
-	if posture.LastScan == nil {
-		if posture.LastScan, err = s.store.LastScan(ctx); err != nil {
-			return telemetry.Posture{}, err
-		}
+	// The scan of the agent is the latest one, if it has any, and complete unless
+	// the agent says otherwise.
+	if posture.LastScan != nil && !posture.LastScan.Partial {
+		return posture, nil
 	}
+	stored, err := s.store.LastScan(ctx)
+	if err != nil {
+		return telemetry.Posture{}, err
+	}
+	if stored == nil {
+		return posture, nil
+	}
+	if posture.LastScan != nil {
+		stored = new(posture.LastScan.Merged(stored))
+	}
+	// The store keeps no waivers: they change without a scan.
+	posture.LastScan, posture.Waivers = stored, stored.ApplyWaivers(posture.Waivers, time.Now())
 	return posture, nil
 }
 
@@ -133,7 +145,16 @@ func (s *Service) recordScan(ctx context.Context, run runs.Run) error {
 	if posture.LastScan == nil || posture.LastScan.AgentRunID != run.AgentRunID {
 		return nil // the scan has failed
 	}
-	return s.store.AddScan(ctx, *posture.LastScan)
+	scan := *posture.LastScan
+	if scan.Partial {
+		// What is stored knows the targets that the agent has forgotten.
+		stored, err := s.store.LastScan(ctx)
+		if err != nil {
+			return err
+		}
+		scan = scan.Merged(stored)
+	}
+	return s.store.AddScan(ctx, scan)
 }
 
 // outcome describes the end of a run whose details the agent does not know, for

@@ -49,6 +49,7 @@ func stackFrom(message *nodekeepv1.Stack) Stack {
 		RunningContainers: int(message.GetRunningContainers()),
 		TotalContainers:   int(message.GetTotalContainers()),
 	}
+	stack.Scope, stack.Role = classFrom(message.GetScope(), message.GetRole(), message.GetName(), "")
 	if drift := enumName(message.GetDrift(), "STACK_DRIFT_"); drift != "unknown" {
 		stack.Drift = &drift
 	}

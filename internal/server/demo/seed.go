@@ -61,8 +61,8 @@ var history = []pastRun{
 	},
 	{
 		kind: runs.KindSecurityScan, title: "Scan images for vulnerabilities", target: runs.TargetImages, status: runs.StatusSucceeded,
-		summary: "Found 5 vulnerabilities in 10 images, 0 critical and 1 high", ago: scanAgo + 94*time.Second, took: 94 * time.Second,
-		log: []string{"Scanning demo/budget:1.4.2 (1 of 10)", "Scanning demo/docs:1.8.0 (3 of 10)", "Scanning demo/photos:2.4.1 (7 of 10)", "demo/photos:2.4.1: 0 critical, 1 high, 0 medium, 0 low"},
+		summary: "Found 9 vulnerabilities in 11 images, 0 critical and 2 high", ago: scanAgo + 94*time.Second, took: 94 * time.Second,
+		log: []string{"Scanning demo/budget:1.4.2 (1 of 11)", "Scanning demo/docs:1.8.0 (3 of 11)", "Scanning demo/photos:2.4.1 (7 of 11)", "demo/photos:2.4.1: 0 critical, 1 high, 0 medium, 0 low", "Scanning host (11 of 11)"},
 	},
 	{
 		kind: runs.KindBackup, title: "Back up the host", target: runs.TargetBackups, status: runs.StatusSucceeded,

@@ -56,7 +56,7 @@ func TestStacksOfAgent(t *testing.T) {
 	drifted := DriftDrifted
 	want := Stack{
 		Name: "budget", Path: "stacks/budget/compose.yaml", Drift: &drifted, Services: []string{"web"}, Images: []string{"demo/budget:1.4.3"},
-		ChangeCount: 2, RunningContainers: 1, TotalContainers: 1,
+		ChangeCount: 2, RunningContainers: 1, TotalContainers: 1, Scope: ScopeApp, Role: "app",
 	}
 	if err != nil || !list.DockerAvailable || list.CommitSHA != git.Commit.SHA || !reflect.DeepEqual(list.Stacks, []Stack{want}) {
 		t.Errorf("Stacks() = %+v, %v; want %+v", list, err, want)

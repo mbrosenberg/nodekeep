@@ -61,7 +61,7 @@ Each of these is optional. Unless the table says otherwise, edit `/etc/nodekeep/
 | Secrets | Give the agent [a socket, a policy, and an AppRole](../../deploy/README.md#3-openbao) in your OpenBao |
 | Expiry of the certificate | Name the `acme.json` of your Traefik as `NODEKEEP_AGENT_CERTIFICATE_FILE` |
 | Backups | Name your [restic repository](../../deploy/README.md#5-backups) |
-| Links to OpenBao, Pocket ID, and Traefik | Add [`adminLinks`](../../deploy/README.md#9-launcher) to `launcher.json`, and restart the server |
+| Links to OpenBao, Pocket ID, and Traefik | Add [`adminLinks`](../../deploy/README.md#11-launcher) to `launcher.json`, and restart the server |
 | Drift of your stacks | [Connect the configuration repository](install.md#4-connect-the-configuration-repository) |
 
 Take over stacks one at a time: copy the Compose file to `stacks/NAME/`, where NAME is the existing project name (`docker compose ls`), and look at the differences under **Apps**. Nothing changes before you apply it. Relative paths of volumes are the usual trap: they now start at the clone, so use absolute paths. Named volumes stay the same as long as the project name does.

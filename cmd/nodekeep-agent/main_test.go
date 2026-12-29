@@ -94,6 +94,32 @@ func TestParseConfig(t *testing.T) {
 		t.Errorf("baseline = %+v, %v", cfg.baseline, err)
 	}
 
+	// What reaches further than the sandbox is off until somebody asks for it. The
+	// questions to registries and to GitHub are on, and wait for network access.
+	if cfg.secretsDir != "" || cfg.controlNetwork != "nodekeep-control" || cfg.scanHost || !cfg.imageUpdates || !cfg.releaseCheck || cfg.firewall || cfg.upgradeScript != "" || cfg.stateDir != "" {
+		t.Errorf("defaults = %+v", cfg)
+	}
+	t.Setenv("NODEKEEP_AGENT_SECRETS_DIR", "/run/nodekeep/secrets")
+	t.Setenv("NODEKEEP_AGENT_FIREWALL", "true")
+	t.Setenv("NODEKEEP_AGENT_IMAGE_UPDATE_CHECK", "false")
+	t.Setenv("NODEKEEP_AGENT_STATE_DIR", "/var/lib/nodekeep-agent")
+	if cfg, err = parseConfig([]string{"--upgrade-script", "/usr/local/share/nodekeep/upgrade.sh", "--scan-host", "--release-check=false", "--control-network", ""}); err != nil ||
+		cfg.secretsDir != "/run/nodekeep/secrets" || !cfg.firewall || cfg.imageUpdates || cfg.releaseCheck || !cfg.scanHost || cfg.controlNetwork != "" ||
+		cfg.upgradeScript != "/usr/local/share/nodekeep/upgrade.sh" || cfg.stateDir != "/var/lib/nodekeep-agent" {
+		t.Errorf("settings = %+v, %v", cfg, err)
+	}
+	for _, name := range []string{"SECRETS_DIR", "FIREWALL", "IMAGE_UPDATE_CHECK", "STATE_DIR"} {
+		t.Setenv("NODEKEEP_AGENT_"+name, "")
+	}
+	for _, args := range [][]string{
+		{"--secrets-dir", "run/secrets"}, {"--secrets-dir", "/run/nodekeep/../secrets"}, {"--upgrade-script", "upgrade.sh", "--state-dir", "/var/lib/nodekeep-agent"},
+		{"--upgrade-script", "/usr/local/share/nodekeep/upgrade.sh"}, {"--state-dir", "/var/lib/nodekeep-agent/"}, {"--control-network", "a b"}, {"--control-network", "-host"}, {"--firewall=perhaps"},
+	} {
+		if _, err := parseConfig(args); err == nil {
+			t.Errorf("parseConfig(%q) = nil error, want an error", args)
+		}
+	}
+
 	for _, args := range [][]string{{"--backup-paths", "/srv"}, {"--restore-test-schedule", "Sundays"}, {"--openbao-token-file", "/etc/nodekeep/openbao-token"}, {"--allowed-uid", "root"}, {"--allowed-uid", "-1"}, {"--allowed-uid", ""}, {"extra"}} {
 		if _, err := parseConfig(args); err == nil {
 			t.Errorf("parseConfig(%q) = nil error, want an error", args)

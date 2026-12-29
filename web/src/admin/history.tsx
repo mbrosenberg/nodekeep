@@ -1,20 +1,30 @@
 import { useState, type ReactNode } from 'react'
 import type { AuditEvent, AuditEventList, Run } from '../api/client'
-import { Card, Empty, ErrorLine, Pill } from '../components/ui'
+import { Button, Card, Empty, ErrorLine, Pill } from '../components/ui'
 import { matches } from '../lib/filter'
-import { dayAndTime, duration } from '../lib/format'
+import { capitalize, dayAndTime, duration } from '../lib/format'
 import { useLive, useRunsVersion } from '../lib/live'
-import { latestRun } from '../lib/runs'
+import { latestRun, runArea, type RunArea } from '../lib/runs'
 import type { Tone } from '../lib/tones'
 import { useResource } from '../lib/useResource'
 import { RunDrawer, RunPill } from './RunView'
 
 const REFRESH_MS = 30_000
 
+/** Entries that a list shows before anybody asks for the rest. */
+const PREVIEW = 12
+
 const outcomeTones: Record<AuditEvent['outcome'], Tone> = { success: 'ok', denied: 'warn', failure: 'fail' }
 
-function capitalize(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1)
+/** The button under a list that shows the entries that were left out. */
+function ShowAll({ total, onShow }: { total: number; onShow: () => void }) {
+  return (
+    <div className="border-t border-line/70 p-2.5 text-center">
+      <Button kind="ghost" onClick={onShow}>
+        Show all {total}
+      </Button>
+    </div>
+  )
 }
 
 function filterBy<T>(items: T[], query: string, text: (item: T) => string[]): T[] {
@@ -28,25 +38,36 @@ export interface RunFilter {
 
 const anyRun: RunFilter = { kind: '', status: '' }
 
+interface RunsProps {
+  limit: number
+  query: string
+  filter?: RunFilter
+  /** Shows only the runs of one part of the server. */
+  area?: RunArea
+  actions?: ReactNode
+}
+
 /** Recent runs. Selecting one shows its details and log. */
-export function RunsCard({ limit, query, filter = anyRun, actions }: { limit: number; query: string; filter?: RunFilter; actions?: ReactNode }) {
+export function RunsCard({ limit, query, filter = anyRun, area, actions }: RunsProps) {
   const { runs: announced } = useLive()
   const parameters = new URLSearchParams({ limit: String(limit), ...(filter.kind && { kind: filter.kind }), ...(filter.status && { status: filter.status }) })
   const { data, error } = useResource(`/api/v1/admin/runs?${parameters.toString()}`, REFRESH_MS, useRunsVersion())
   const [selected, setSelected] = useState<string>()
-  const runs = filterBy(data?.runs ?? [], query, (run) => [run.title, run.kind, run.target, run.status, run.actor, run.summary, run.commit_sha])
-  const filtered = query !== '' || filter.kind !== '' || filter.status !== ''
+  const [all, setAll] = useState(false)
+  const inArea = (data?.runs ?? []).filter((run) => area === undefined || runArea(run.kind) === area)
+  const runs = filterBy(inArea, query, (run) => [run.title, run.kind, run.target, run.status, run.actor, run.summary, run.commit_sha])
+  const filtered = query !== '' || filter.kind !== '' || filter.status !== '' || area !== undefined
   return (
     <Card title="Runs" note="Newest first" actions={actions}>
       {error && <ErrorLine>{error}</ErrorLine>}
       {!data && !error && <Empty>Loading runs…</Empty>}
       {data && runs.length === 0 && <Empty>{filtered ? 'Nothing matches the filter.' : 'Nothing has run yet.'}</Empty>}
       <ul>
-        {runs.map((listed) => {
+        {runs.slice(0, all ? undefined : PREVIEW).map((listed) => {
           const known = announced[listed.id]
           const run = known ? latestRun(listed, known) : listed
           return (
-            <li key={run.id} className="relative flex items-center gap-3 border-b border-line px-4 py-2.5 last:border-b-0 hover:bg-raised/60">
+            <li key={run.id} className="relative flex min-h-[56px] items-center gap-3 border-b border-line/70 px-4 py-3 last:border-b-0 hover:bg-raised/60 lg:px-5">
               <div className="min-w-0 flex-1">
                 {/* The button covers the whole row. */}
                 <button
@@ -71,6 +92,7 @@ export function RunsCard({ limit, query, filter = anyRun, actions }: { limit: nu
           )
         })}
       </ul>
+      {!all && runs.length > PREVIEW && <ShowAll total={runs.length} onShow={() => setAll(true)} />}
       {selected && <RunDrawer id={selected} onClose={() => setSelected(undefined)} />}
     </Card>
   )
@@ -93,6 +115,7 @@ function auditVerification({ verified, chain }: AuditEventList): { tone: Tone; l
 export function AuditCard({ limit, query, hashes = false }: { limit: number; query: string; hashes?: boolean }) {
   const { data, error } = useResource(`/api/v1/admin/audit?limit=${limit}`, REFRESH_MS, useRunsVersion())
   const events = filterBy(data?.events ?? [], query, (event) => [event.actor, event.action, event.target, event.outcome, event.detail])
+  const [all, setAll] = useState(false)
   const verification = data && auditVerification(data)
   const chain = data?.chain
   return (
@@ -108,8 +131,8 @@ export function AuditCard({ limit, query, hashes = false }: { limit: number; que
       {!data && !error && <Empty>Loading audit events…</Empty>}
       {data && events.length === 0 && <Empty>{query ? 'Nothing matches the filter.' : 'No events yet.'}</Empty>}
       <ul>
-        {events.map((event) => (
-          <li key={event.sequence} className="flex items-center gap-3 border-b border-line px-4 py-2.5 last:border-b-0">
+        {events.slice(0, all ? undefined : PREVIEW).map((event) => (
+          <li key={event.sequence} className="flex min-h-[56px] items-center gap-3 border-b border-line/70 px-4 py-3 last:border-b-0 lg:px-5">
             <div className="min-w-0 flex-1">
               <b className="block truncate text-[13px] font-semibold">
                 <span className="font-mono text-[12.5px]">{event.action}</span>{' '}
@@ -130,6 +153,7 @@ export function AuditCard({ limit, query, hashes = false }: { limit: number; que
           </li>
         ))}
       </ul>
+      {!all && events.length > PREVIEW && <ShowAll total={events.length} onShow={() => setAll(true)} />}
     </Card>
   )
 }

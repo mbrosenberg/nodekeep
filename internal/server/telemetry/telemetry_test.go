@@ -120,7 +120,7 @@ func TestAgentSource(t *testing.T) {
 	want := Container{
 		ID: testID, Name: "budget-web", Image: "demo/budget:1.4.2", Status: "Up 2 days", State: "running", Health: "none",
 		Stack: "budget", Service: "web", CreatedAt: observed, MemoryBytes: &used,
-		Group: GroupApplication,
+		Group: GroupApplication, Scope: ScopeApp, Role: "app",
 	}
 	if !reflect.DeepEqual(list.Containers[0], want) {
 		t.Errorf("container = %+v, want %+v", list.Containers[0], want)

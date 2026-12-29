@@ -43,6 +43,9 @@ type Server struct {
 	Tokens                     []string // accepted tokens
 	Logins                     int
 	RejectLogins, DenyRequests bool
+	// Readable tells that the policy of the token permits reading values, which
+	// only an agent that renders the secrets of stacks needs.
+	Readable bool
 }
 
 // New starts a server that accepts Token.
@@ -143,8 +146,13 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusOK, map[string]any{"data": map[string]any{"metadata": entry.metadata(), "subkeys": keys}})
 	case engine == "data" && r.Method == http.MethodPost:
 		s.put(w, name, body)
+	case engine == "data" && r.Method == http.MethodGet && s.Readable && (entry == nil || entry.Deleted):
+		fail(w, http.StatusNotFound)
+	case engine == "data" && r.Method == http.MethodGet && s.Readable:
+		reply(w, http.StatusOK, map[string]any{"data": map[string]any{"data": entry.Values, "metadata": entry.metadata()}})
 	default:
-		// This includes reading values, which the agent must not need.
+		// This includes reading values, which only an agent with a policy for it
+		// may do.
 		fail(w, http.StatusForbidden, "permission denied")
 	}
 }
