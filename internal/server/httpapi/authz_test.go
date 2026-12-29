@@ -25,6 +25,9 @@ func TestAuthorizationMatrix(t *testing.T) {
 	adminRoutes := 0
 	for _, route := range f.api.routes() {
 		path := fill.Replace(route.path)
+		if route.method == http.MethodGet && route.path == imageUpdatePath {
+			path += "?service=web&tag=1.8.2"
+		}
 		if strings.Contains(path, "{") {
 			t.Fatalf("no test value for a parameter of %s", route.path)
 		}
@@ -80,7 +83,7 @@ func TestAuthorizationMatrix(t *testing.T) {
 			}
 		})
 	}
-	if adminRoutes < 27 {
-		t.Errorf("found %d administration routes, want at least 27", adminRoutes)
+	if adminRoutes < 35 {
+		t.Errorf("found %d administration routes, want at least 35", adminRoutes)
 	}
 }

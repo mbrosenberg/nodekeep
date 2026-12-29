@@ -6,8 +6,9 @@
 # container cannot redirect or read the traffic of others. Never join the network of
 # Nodekeep and Pocket ID.
 
-# Nodekeep links a stack with the secrets whose paths it mentions. It does not put their
-# values into containers: here, files on the host have them.
+# Nodekeep links a stack with the secrets whose paths it mentions. This stack reads them
+# from files on the host, which Nodekeep does not write. The stack budget shows how
+# Nodekeep writes the secrets of a stack itself.
 x-secrets: [secret/apps/photos/database]
 
 services:

@@ -55,6 +55,9 @@ type Stack struct {
 	ChangeCount       int      `json:"change_count"`
 	RunningContainers int      `json:"running_containers"`
 	TotalContainers   int      `json:"total_containers"`
+	// Scope and Role tell what the stack is for.
+	Scope string `json:"scope"`
+	Role  string `json:"role"`
 }
 
 // StackList is a snapshot of all stacks.

@@ -26,10 +26,10 @@ func mentionedSecrets(content []byte, paths map[secrets.Path]struct{}) {
 }
 
 // SecretReferences returns, for each secret that a stack mentions, the names of
-// these stacks in order. A stack mentions what is in its Compose file, and in the
-// files of the directories for env_file that it uses: tools that write such a file
-// from OpenBao often note its origin there. Files that cannot be read mention
-// nothing.
+// these stacks in order. A stack mentions what is in its Compose file, in its
+// secrets.yaml, and in the files of the directories for env_file that it uses:
+// tools that write such a file from OpenBao often note its origin there. Files
+// that cannot be read mention nothing.
 func (e *Engine) SecretReferences(ctx context.Context) (map[secrets.Path][]string, error) {
 	e.files.RLock()
 	defer e.files.RUnlock()
@@ -45,6 +45,10 @@ func (e *Engine) SecretReferences(ctx context.Context) (map[secrets.Path][]strin
 		}
 		mentioned := map[secrets.Path]struct{}{}
 		mentionedSecrets(content, mentioned)
+		// A secrets.yaml names the secrets that the agent writes for the stack.
+		if declared, _, err := files.read(files.root, path.Join(stacksDirectory, name, secretsFile)); err == nil {
+			mentionedSecrets(declared, mentioned)
+		}
 		if len(files.envDirs) > 0 {
 			// Reading a whole stack is bounded, but there may be many of them.
 			if err := ctx.Err(); err != nil {

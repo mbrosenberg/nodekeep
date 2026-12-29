@@ -27,11 +27,13 @@ export function Dialog({ title, className, closeOnBackdrop = true, onClose, chil
       ref={dialog}
       aria-label={title}
       onCancel={(event) => {
+        // React passes the event of a dialog inside this one on, although the browser does not.
+        if (event.target !== event.currentTarget) return
         event.preventDefault()
         onClose()
       }}
       // A second Escape closes the element even if onCancel prevents it.
-      onClose={({ currentTarget: element }) => element.isConnected && !element.open && element.showModal()}
+      onClose={({ target, currentTarget: element }) => target === element && element.isConnected && !element.open && element.showModal()}
       // Only clicks on the backdrop reach the dialog element itself.
       onClick={(event) => closeOnBackdrop && event.target === event.currentTarget && onClose()}
       className={`bg-surface-2 text-ink backdrop:bg-canvas/60 ${className}`}

@@ -33,7 +33,7 @@ export function Tabs<T extends string>({ label, tabs, value, onChange, children 
 
   return (
     <>
-      <div ref={list} role="tablist" aria-label={label} onKeyDown={move} className="mb-4 flex gap-1 border-b border-line">
+      <div ref={list} role="tablist" aria-label={label} onKeyDown={move} className="scroll-row mb-4 gap-1 border-b border-line">
         {tabs.map((tab) => {
           const selected = tab.value === value
           return (
@@ -46,7 +46,7 @@ export function Tabs<T extends string>({ label, tabs, value, onChange, children 
               aria-controls={selected ? `${id}-panel` : undefined}
               tabIndex={selected ? 0 : -1}
               onClick={() => onChange(tab.value)}
-              className={`-mb-px inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 border-b-2 px-4 text-[13.5px] font-semibold lg:min-h-[38px] lg:flex-none ${
+              className={`inline-flex min-h-[44px] flex-1 shrink-0 items-center justify-center gap-2 border-b-2 px-3 text-[13.5px] font-semibold whitespace-nowrap -outline-offset-2 lg:min-h-[38px] lg:flex-none lg:px-4 ${
                 selected ? 'border-mint text-ink' : 'border-transparent text-muted hover:text-ink'
               }`}
             >

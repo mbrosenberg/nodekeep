@@ -24,10 +24,6 @@ export function driftStatus(count: number | null): Status {
   return count === 0 ? { tone: 'ok', label: 'No drift' } : { tone: 'warn', label: `${count} drift` }
 }
 
-export function runningContainers({ running_containers: running, total_containers: total }: Stack): string {
-  return `${running} of ${total} containers running`
-}
-
 /** One line about the configuration, for the launcher. */
 export function summarizeGit(git: GitStatus): Status {
   const drift = driftStatus(git.drift_count)
@@ -59,7 +55,7 @@ export function stackStatus({ drift }: Pick<Stack, 'drift'>): Status {
   return drift === null ? { tone: 'muted', label: 'Unknown' } : drifts[drift]
 }
 
-/** Where the review of a stack is. */
-export function stackPath(name: string): string {
-  return `/admin/apps?stack=${encodeURIComponent(name)}`
+/** Where the review of a stack is: with the applications, or with the containers of the platform. */
+export function stackPath(name: string, scope: Stack['scope'] = 'app'): string {
+  return `${scope === 'platform' ? '/admin/platform/containers' : '/admin/apps'}?stack=${encodeURIComponent(name)}`
 }

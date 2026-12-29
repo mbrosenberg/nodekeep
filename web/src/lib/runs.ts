@@ -1,7 +1,7 @@
 import type { Run } from '../api/client'
 import type { Tone } from './tones'
 
-export const runTones: Record<Run['status'], Tone> = { running: 'info', succeeded: 'ok', failed: 'fail', canceled: 'muted' }
+export const runTones: Record<Run['status'], Tone> = { running: 'ok', succeeded: 'ok', failed: 'fail', canceled: 'muted' }
 
 export const runStatuses: Record<Run['status'], string> = {
   running: 'Running',
@@ -20,6 +20,9 @@ export const runKinds = {
   'updates.apply': 'Host updates',
   'baseline.check': 'Baseline check',
   'baseline.apply': 'Baseline apply',
+  'image.update': 'Image update',
+  'firewall.apply': 'Firewall apply',
+  'self.upgrade': 'Nodekeep upgrade',
 }
 
 export type RunKind = keyof typeof runKinds
@@ -35,4 +38,20 @@ export function runKindLabel(kind: string): string {
  */
 export function latestRun(known: Run | undefined, next: Run): Run {
   return known && known.finished_at !== null && next.finished_at === null ? known : next
+}
+
+/** The part of the server that a run belongs to, for the filter of the activity. */
+export type RunArea = 'apps' | 'platform' | 'security'
+
+const areas: Partial<Record<string, RunArea>> = {
+  'stack.apply': 'apps',
+  'container.restart': 'apps',
+  'image.update': 'apps',
+  'security.scan': 'security',
+  'updates.apply': 'security',
+}
+
+/** Scans and patches belong to security, stacks and containers to the apps, and the rest to the platform. */
+export function runArea(kind: string): RunArea {
+  return areas[kind] ?? 'platform'
 }
