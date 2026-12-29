@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react'
 import { errorMessage, syncGit, type Run } from '../api/client'
 import { useLive } from './live'
+import type { RunKind } from './runs'
+import { StepUpCanceledError } from './stepUp'
 
 /** Starts a sync. The run is known once it has ended, or takes long. */
 export function useSync() {
@@ -23,7 +25,8 @@ export type Sync = ReturnType<typeof useSync>
 
 /**
  * Starts one run at a time. The last one stays known until the server has
- * accepted the next. After a reset, a late answer is not shown any more.
+ * accepted the next. After a reset, a late answer is not shown any more. It is
+ * not a failure if the user cancels a step-up.
  */
 export function useStartRun() {
   const { receiveRun, runs } = useLive()
@@ -37,7 +40,8 @@ export function useStartRun() {
       receiveRun(run)
       if (latest.current === attempt) setState({ starting: false, runId: run.id })
     } catch (cause) {
-      if (latest.current === attempt) setState(({ runId }) => ({ starting: false, runId, failure: errorMessage(cause) }))
+      const failure = cause instanceof StepUpCanceledError ? undefined : errorMessage(cause)
+      if (latest.current === attempt) setState(({ runId }) => ({ starting: false, runId, failure }))
     }
   }
   const busy = state.starting || (state.runId !== undefined && runs[state.runId]?.status === 'running')
@@ -49,3 +53,16 @@ export function useStartRun() {
 }
 
 export type StartRun = ReturnType<typeof useStartRun>
+
+/**
+ * Like useStartRun, for work that exists only once on the host. While somebody
+ * else has started it, their run is shown.
+ */
+export function useStartJob(kind: RunKind) {
+  const { runs } = useLive()
+  const own = useStartRun()
+  const running = Object.values(runs).find((run) => run.kind === kind && run.status === 'running')
+  return { runId: running?.id ?? own.runId, failure: own.failure, busy: own.busy || running !== undefined, start: own.start }
+}
+
+export type StartJob = ReturnType<typeof useStartJob>

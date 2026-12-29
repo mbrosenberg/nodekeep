@@ -88,6 +88,16 @@ export function Card({ title, note, actions, children }: { title: string; note?:
   )
 }
 
+/** One line of a description list. */
+export function Fact({ name, children }: { name: string; children: ReactNode }) {
+  return (
+    <div className="grid grid-cols-[104px_minmax(0,1fr)] gap-3 border-b border-line px-4 py-2.5 text-[13px] last:border-b-0">
+      <dt className="text-faint">{name}</dt>
+      <dd className="[overflow-wrap:anywhere]">{children}</dd>
+    </div>
+  )
+}
+
 export function Notice({ tone, children }: { tone: 'ok' | 'warn' | 'fail'; children: ReactNode }) {
   const colors = { ok: 'border-mint/28 bg-emerald/7', warn: 'border-amber/30 bg-amber/7', fail: 'border-rose/30 bg-rose/7' }[tone]
   return (
@@ -104,6 +114,11 @@ export function ErrorLine({ children }: { children: ReactNode }) {
       {children}
     </p>
   )
+}
+
+/** Explains what a card needs, above its content. */
+export function Message({ children }: { children: ReactNode }) {
+  return <p className="border-b border-line px-4 py-3 text-[13px] text-amber last:border-b-0">{children}</p>
 }
 
 /** Placeholder for a list without entries. */

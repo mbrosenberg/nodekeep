@@ -1,6 +1,6 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ContainerList, CurrentUser, GitStatus, HostStatus, Launcher as LauncherData, LauncherTile, SecretsStatus } from '../api/client'
+import type { BackupsStatus, ContainerList, CurrentUser, GitStatus, HostStatus, Launcher as LauncherData, LauncherTile, SecretsStatus, SecurityPosture, UpdatesStatus } from '../api/client'
 import { AccountContext } from '../lib/account'
 import { initialLive, LiveContext, type Live } from '../lib/live'
 import { Launcher } from './Launcher'
@@ -14,7 +14,7 @@ const adminTiles = [
   tile('apps', 'Apps', { url: '/admin/apps', status: 'unknown' }),
   tile('host', 'Host', { url: '/admin/host', status: 'unknown' }),
   tile('security', 'Security', { url: '/admin/security', status: 'unknown' }),
-  tile('automation', 'Automation', { url: '/admin/automation', status: 'unknown', plannedMilestone: 'M4' }),
+  tile('automation', 'Automation', { url: '/admin/automation', status: 'unknown' }),
   tile('platform', 'Platform', { url: '/admin/platform', status: 'unknown' }),
 ]
 // Contains admin tiles even for members, to test that the interface checks too.
@@ -52,8 +52,8 @@ const live: Live = {
   },
 }
 
-function show(current: CurrentUser, state: Live = live) {
-  const account = { user: current, launcher, switchRole: vi.fn(() => Promise.resolve()), signOut: vi.fn(() => Promise.resolve()) }
+function show(current: CurrentUser, state: Live = live, data: LauncherData = launcher) {
+  const account = { user: current, launcher: data, switchRole: vi.fn(() => Promise.resolve()), signOut: vi.fn(() => Promise.resolve()) }
   render(
     <AccountContext value={account}>
       <LiveContext value={state}>
@@ -76,18 +76,50 @@ const openbao: SecretsStatus = {
   observed_at: '2026-01-02T03:04:05Z',
 }
 
-/** Serves the state of OpenBao, or an outage of the agent. */
-function serveSecrets(status: SecretsStatus | null) {
+const succeeded = { status: 'succeeded', finished_at: '2026-01-02T03:04:05Z', snapshot_id: 'a1b2c3d4', message: '' } as const
+const backups = {
+  status: 'healthy',
+  snapshot_count: 6,
+  last_backup: succeeded,
+  last_restore_test: { ...succeeded, verified_file_count: 1284, duration_ms: 41_000 },
+} as BackupsStatus
+const updates = { status: 'ready', total_count: 3, security_count: 3, held_back_count: 0, reboot_required: true } as UpdatesStatus
+
+function posture(status: SecurityPosture['certificate']['status'], counts?: Partial<Record<'critical' | 'high' | 'medium', number>>) {
+  return { certificate: { status }, last_scan: counts ? { counts: { critical: 0, high: 0, medium: 0, low: 0, unknown: 0, ...counts } } : null } as SecurityPosture
+}
+
+interface State {
+  secrets?: SecretsStatus | null
+  posture?: SecurityPosture
+  backups?: BackupsStatus
+  updates?: UpdatesStatus
+}
+
+/** Serves the state of the areas that the event stream does not cover. Without one, the agent is unavailable. */
+function serve(state: State) {
+  const answers: Record<string, unknown> = {
+    '/api/v1/admin/secrets/status': state.secrets,
+    '/api/v1/admin/posture': state.posture,
+    '/api/v1/admin/backups': state.backups,
+    '/api/v1/admin/updates': state.updates,
+  }
   const fetch = vi.fn((path: string) =>
-    Promise.resolve(status && path === '/api/v1/admin/secrets/status' ? Response.json(status) : Response.json({ detail: 'The host agent is unavailable.' }, { status: 503 })),
+    Promise.resolve(answers[path] ? Response.json(answers[path]) : Response.json({ detail: 'The host agent is unavailable.' }, { status: 503 })),
   )
   vi.stubGlobal('fetch', fetch)
   return fetch
 }
 
-let requests: ReturnType<typeof serveSecrets>
+/** Text of an admin tile, and the color of its dot. */
+function summary(name: string) {
+  const link = within(screen.getByRole('region', { name: 'Admin' })).getByRole('link', { name: new RegExp(`^${name}`) })
+  return [link.textContent, link.querySelector('[data-tone]')?.getAttribute('data-tone')]
+}
+
+let requests: ReturnType<typeof serve>
 beforeEach(() => {
-  requests = serveSecrets(openbao)
+  requests = serve({ secrets: openbao, backups, updates })
 })
 
 describe('Launcher', () => {
@@ -101,18 +133,12 @@ describe('Launcher', () => {
     expect(requests).not.toHaveBeenCalled()
   })
 
-  it('shows administrators live summaries, and nothing green for areas that do not exist yet', async () => {
+  it('shows administrators live summaries', async () => {
     show(user('admin'))
-    await screen.findByText('OpenBao unsealed · 6 secrets')
-    const admin = within(screen.getByRole('region', { name: 'Admin' }))
-    const summary = (name: string) => {
-      const link = admin.getByRole('link', { name: new RegExp(`^${name}`) })
-      return [link.textContent, link.querySelector('[data-tone]')?.getAttribute('data-tone')]
-    }
+    await waitFor(() => expect(summary('Security')).toEqual(['SecurityOpenBao unsealed · 6 secrets', 'ok']))
+    await waitFor(() => expect(summary('Automation')).toEqual(['AutomationBackup verified · 3 updates', 'warn']))
     expect(summary('Apps')).toEqual(['Apps1 failed · 2 running', 'fail'])
     expect(summary('Host')).toEqual(['HostCPU 12% · RAM 55%', 'ok'])
-    expect(summary('Security')).toEqual(['SecurityOpenBao unsealed · 6 secrets', 'ok'])
-    expect(summary('Automation')).toEqual(['AutomationNot available yet · M4', 'muted'])
     expect(summary('Platform')).toEqual(['PlatformGit synced · 1 drift', 'warn'])
   })
 
@@ -125,11 +151,59 @@ describe('Launcher', () => {
     ['one secret', { ...openbao, secret_count: 1 }, 'OpenBao unsealed · 1 secret', 'ok'],
     ['agent down', null, 'Agent unavailable', 'warn'],
   ])('describes OpenBao: %s', async (_name, status, label, tone) => {
-    serveSecrets(status)
+    serve({ secrets: status })
     show(user('admin'))
-    const link = (await screen.findByText(label)).closest('a')
-    expect(link?.getAttribute('href')).toBe('/admin/security')
-    expect(link?.querySelector('[data-tone]')?.getAttribute('data-tone')).toBe(tone)
+    await waitFor(() => expect(summary('Security')).toEqual([`Security${label}`, tone]))
+  })
+
+  it.each<[string, SecurityPosture, string, string]>([
+    ['critical findings', posture('valid', { critical: 2, high: 1 }), 'OpenBao unsealed · 2 critical', 'fail'],
+    ['findings', posture('valid', { high: 1, medium: 4 }), 'OpenBao unsealed · 1 high', 'warn'],
+    ['no findings', posture('valid', {}), 'OpenBao unsealed · no findings', 'ok'],
+    ['no scan', posture('valid'), 'OpenBao unsealed · 6 secrets', 'ok'],
+    ['an expired certificate', posture('expired', { high: 1 }), 'OpenBao unsealed · certificate expired', 'fail'],
+    ['an old certificate', posture('expiring'), 'OpenBao unsealed · certificate expiring', 'warn'],
+  ])('describes the posture: %s', async (_name, state, label, tone) => {
+    serve({ secrets: openbao, posture: state })
+    show(user('admin'))
+    await waitFor(() => expect(summary('Security')).toEqual([`Security${label}`, tone]))
+  })
+
+  const none = { ...updates, total_count: 0, security_count: 0, reboot_required: false }
+  it.each<[string, BackupsStatus, UpdatesStatus, string, string]>([
+    ['all is well', backups, none, 'Backup verified · up to date', 'ok'],
+    ['regular updates', backups, { ...none, total_count: 1 }, 'Backup verified · 1 update', 'info'],
+    ['reboot', backups, { ...none, reboot_required: true }, 'Backup verified · reboot required', 'warn'],
+    ['no apt', backups, { ...none, status: 'unavailable' }, 'Backup verified · updates unknown', 'muted'],
+    ['not set up', { ...backups, status: 'not_configured' }, none, 'No backups · up to date', 'muted'],
+    ['no restic', { ...backups, status: 'unavailable' }, none, 'Backups unavailable · up to date', 'warn'],
+    ['empty repository', { ...backups, snapshot_count: 0, last_backup: null, last_restore_test: null }, none, 'No backup yet · up to date', 'warn'],
+    ['never tested', { ...backups, last_restore_test: null }, none, 'Backup not tested · up to date', 'warn'],
+    ['failed backup', { ...backups, status: 'degraded', last_backup: { ...succeeded, status: 'failed' } }, none, 'Backup failed · up to date', 'fail'],
+    [
+      'failed test',
+      { ...backups, status: 'degraded', last_restore_test: { ...succeeded, status: 'failed', verified_file_count: 0, duration_ms: 1 } },
+      none,
+      'Restore test failed · up to date',
+      'fail',
+    ],
+  ])('describes backups and updates: %s', async (_name, backups, updates, label, tone) => {
+    serve({ backups, updates })
+    show(user('admin'))
+    await waitFor(() => expect(summary('Automation')).toEqual([`Automation${label}`, tone]))
+  })
+
+  it('claims nothing about backups if the agent is down', async () => {
+    serve({ updates })
+    show(user('admin'))
+    await waitFor(() => expect(summary('Automation')).toEqual(['AutomationAgent unavailable', 'warn']))
+  })
+
+  it('still marks areas that a server announces for later', () => {
+    const planned = tile('automation', 'Automation', { url: '/admin/automation', plannedMilestone: 'M9' })
+    show(user('admin'), live, { groups: [{ id: 'admin', title: 'Admin', tiles: [planned] }] })
+    expect(summary('Automation')).toEqual(['AutomationNot available yet · M9', 'muted'])
+    expect(requests).not.toHaveBeenCalled()
   })
 
   it('does not claim health before data arrives or when the agent fails', () => {
@@ -163,7 +237,7 @@ describe('Launcher', () => {
     expect(document.activeElement).toBe(search)
 
     fireEvent.change(search, { target: { value: ' PHOTO ' } })
-    expect(screen.getAllByRole('link', { name: /About|Not available|failed|CPU|Git|OpenBao/ }).map((link) => link.querySelector('b')?.textContent)).toEqual(['Photos'])
+    expect(screen.getAllByRole('link', { name: /About|failed|CPU|Git|OpenBao|Backup|Checking/ }).map((link) => link.querySelector('b')?.textContent)).toEqual(['Photos'])
     fireEvent.change(search, { target: { value: 'nothing here' } })
     expect(screen.getByText('Nothing matches “nothing here”.')).toBeTruthy()
     fireEvent.keyDown(search, { key: 'Escape' })

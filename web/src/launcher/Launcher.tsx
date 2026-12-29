@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { isAdmin, type AppStatus, type CurrentUser, type LauncherTile } from '../api/client'
 import { AccountControls } from '../components/AccountControls'
 import { Brand } from '../components/Brand'
@@ -9,7 +9,8 @@ import { useAccount } from '../lib/account'
 import { summarizeContainers, summarizeHost, type Status } from '../lib/containers'
 import { summarizeGit } from '../lib/git'
 import { useLive, type Live } from '../lib/live'
-import { summarizeSecrets, useSecretsStatus } from '../lib/secrets'
+import { summarizeAutomation, summarizeSecurity, useBackups, usePosture, useUpdates } from '../lib/maintenance'
+import { useSecretsStatus } from '../lib/secrets'
 import { iconColors } from '../lib/tones'
 import { useStaleSince } from '../lib/useStaleSince'
 
@@ -62,10 +63,37 @@ function adminStatus(tile: LauncherTile, live: Live, stale: boolean): Status {
   return missingStatus(errors[tile.id])
 }
 
-/** The event stream does not report on OpenBao, so this tile asks for it. */
+/** The event stream does not report on this area, so its tile asks for the state. */
 function SecurityTile({ tile }: { tile: LauncherTile }) {
   const { data, error } = useSecretsStatus()
-  return <AdminTile tile={tile} status={data && !error ? summarizeSecrets(data) : missingStatus(error)} />
+  const posture = usePosture()
+  return <AdminTile tile={tile} status={data && !error ? summarizeSecurity(data, posture.error ? undefined : posture.data) : missingStatus(error)} />
+}
+
+/** Like SecurityTile. */
+function AutomationTile({ tile }: { tile: LauncherTile }) {
+  const backups = useBackups()
+  const updates = useUpdates()
+  const error = backups.error ?? updates.error
+  return <AdminTile tile={tile} status={backups.data && updates.data && !error ? summarizeAutomation(backups.data, updates.data) : missingStatus(error)} />
+}
+
+const ownTiles: Partial<Record<string, typeof SecurityTile>> = { security: SecurityTile, automation: AutomationTile }
+
+/** Breaks a line between the parts of a summary rather than within the last ones. */
+function Summary({ label }: { label: string }) {
+  const [first, ...others] = label.split(' · ')
+  return (
+    <span>
+      {first}
+      {others.map((part) => (
+        <Fragment key={part}>
+          {' · '}
+          <span className="whitespace-nowrap">{part}</span>
+        </Fragment>
+      ))}
+    </span>
+  )
 }
 
 function AdminTile({ tile, status }: { tile: LauncherTile; status: Status }) {
@@ -73,7 +101,7 @@ function AdminTile({ tile, status }: { tile: LauncherTile; status: Status }) {
     <Link href={tile.url} className={tileClass}>
       <TileBody tile={tile} arrow="chevron">
         <Dot tone={status.tone} />
-        <span>{status.label}</span>
+        <Summary label={status.label} />
       </TileBody>
     </Link>
   )
@@ -194,13 +222,10 @@ export function Launcher() {
               </>
             }
           >
-            {admin.map((tile) =>
-              tile.id === 'security' ? (
-                <SecurityTile key={tile.id} tile={tile} />
-              ) : (
-                <AdminTile key={tile.id} tile={tile} status={adminStatus(tile, live, stale)} />
-              ),
-            )}
+            {admin.map((tile) => {
+              const OwnTile = tile.plannedMilestone ? undefined : ownTiles[tile.id]
+              return OwnTile ? <OwnTile key={tile.id} tile={tile} /> : <AdminTile key={tile.id} tile={tile} status={adminStatus(tile, live, stale)} />
+            })}
           </Section>
         )}
       </main>
