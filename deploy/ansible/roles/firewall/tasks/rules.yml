@@ -1,0 +1,61 @@
+---
+# Compares the rules with the settings. This file runs nothing, so that a test can use it
+# with recorded output (test/deploy/ansible/firewall.yml).
+- name: Determine the ports of the SSH server
+  ansible.builtin.set_fact:
+    # Port has its default value if ListenAddress names other ports. systemd may listen on
+    # behalf of the SSH server, on ports of its own.
+    firewall_ssh_listening: >-
+      {{ (firewall_sshd.stdout | default('') | regex_findall('(?m)^(?:port |listenaddress .*:)([0-9]+)')
+          + (firewall_ssh_socket.stdout | default('') | regex_findall('(?m)^Listen=.*:([0-9]+) [(]Stream[)]')
+             if 'ActiveState=active' in firewall_ssh_socket.stdout | default('') else []))
+         | unique | list }}
+
+- name: Determine what is missing
+  ansible.builtin.set_fact:
+    firewall_missing: >-
+      {{ firewall_ssh_closed | map('regex_replace', '^(.*)$', 'ufw allow \1/tcp') | list
+         + firewall_wanted | reject('in', firewall_rules.splitlines()) | list }}
+    firewall_differs: >-
+      {{ 'Status: active' not in firewall_status.stdout | default('')
+         or 'Default: deny (incoming), allow (outgoing)' not in firewall_status.stdout | default('') }}
+  vars:
+    # The rules without what makes no difference here: comments, logging, and limits, which
+    # allow connections too. "ufw allow" would replace a rule with a limit.
+    firewall_rules: >-
+      {{ firewall_added.stdout | default('')
+         | regex_replace("(?m) comment '.*'$", '')
+         | regex_replace('(?m)^ufw limit ', 'ufw allow ')
+         | regex_replace(' log(?:-all)? ', ' ')
+         | regex_replace('(?m) app OpenSSH$', ' port 22 proto tcp')
+         | regex_replace('(?m) OpenSSH$', ' 22/tcp') }}
+    # Finds the ports that a rule opens for TCP, from anywhere or for certain sources only.
+    firewall_port_rule: >-
+      (?m)^ufw allow (?:in )?(?:on [^ ]+ )?(?:from [^ ]+ (?:port [^ ]+ )?)?(?:to [^ ]+ port )?([0-9:,]+)(?:/tcp| proto tcp)?$
+    firewall_open: "{{ (firewall_rules | regex_findall(firewall_port_rule) | join(',')).split(',') | select | list }}"
+    firewall_ssh_wanted: >-
+      {{ (([firewall_ssh_port | string] + firewall_ssh_listening) | unique | list) if firewall_allow_ssh | bool else [] }}
+    # An entry of firewall_open is a port, or a range such as 6000:6007.
+    firewall_ssh_closed: >-
+      {%- set closed = [] -%}
+      {%- for port in firewall_ssh_wanted -%}
+      {%-   set rules = [] -%}
+      {%-   for range in firewall_open -%}
+      {%-     if (range.split(':') | first | int) <= (port | int) and (port | int) <= (range.split(':') | last | int) -%}
+      {%-       set _ = rules.append(range) -%}
+      {%-     endif -%}
+      {%-   endfor -%}
+      {%-   if not rules -%}
+      {%-     set _ = closed.append(port) -%}
+      {%-   endif -%}
+      {%- endfor -%}
+      {{ closed }}
+    firewall_wanted: >-
+      {{ firewall_allowed_ports | map('regex_replace', '^(.*)$', 'ufw allow \1') | list
+         + firewall_sources }}
+    firewall_sources: >-
+      {%- set rules = [] -%}
+      {%- for item in firewall_allowed_sources -%}
+      {%- set _ = rules.append('ufw allow from ' ~ item.from ~ ' to any port ' ~ item.port ~ ' proto ' ~ item.proto) -%}
+      {%- endfor -%}
+      {{ rules }}

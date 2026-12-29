@@ -1,0 +1,12 @@
+---
+# Limits of the log of each container. They apply to containers that are created
+# afterwards.
+docker_host_log_max_size: 10m
+docker_host_log_max_file: 3
+# Further settings of the Docker daemon. Those that exist on the host already, and
+# that neither this file nor docker_host_log_* mention, stay as they are.
+docker_host_settings:
+  # Containers keep running while the daemon restarts.
+  live-restore: true
+  # Processes cannot gain privileges, for example with setuid programs.
+  no-new-privileges: true
