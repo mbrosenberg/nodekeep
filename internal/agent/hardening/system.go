@@ -417,6 +417,10 @@ var bootRules = []Rule{
 	},
 	{ID: "automount", Group: Boot, Title: "Nothing opens a disk by itself", Why: "Nobody can start something with a stick", check: off("autofs.service", "udisks2.service")},
 	{ID: "apparmor", Group: Boot, Title: "AppArmor limits programs", Why: "A program that was broken into does not get further", Warning: "It works after the next restart of the node.", check: func(n *Node, d *Draft) error {
+		if n.isContainer() {
+			d.Blocked = "This node is a container. Its host has AppArmor."
+			return nil
+		}
 		if err := d.installed("apparmor", "apparmor-utils"); err != nil {
 			return err
 		}

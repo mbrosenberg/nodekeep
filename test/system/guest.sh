@@ -59,6 +59,8 @@ prepare() {
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq cron curl dnsutils iproute2 openssh-server openssl sudo telnet >/dev/null
   useradd --create-home --shell /bin/bash --groups sudo alex
   install -d -m 0700 -o alex -g alex /home/alex/.ssh
+  # The images for virtual machines patch themselves at some time, also what a test needs old.
+  systemctl disable --quiet --now apt-daily.timer apt-daily-upgrade.timer
   ssh-keygen -q -t ed25519 -N '' -f /root/alex
   install -m 0600 -o alex -g alex /root/alex.pub /home/alex/.ssh/authorized_keys
 }
@@ -162,6 +164,7 @@ diagnose() {
   local container
   set +e
   systemctl --failed --no-pager
+  grep -E '^(Start-Date|Commandline|Upgrade)' /var/log/apt/history.log | cut -c 1-300 | tail -30
   journalctl --no-pager --boot --priority warning --lines 40
   journalctl --no-pager --unit nodekeep-agent --lines 40
   docker ps --all
