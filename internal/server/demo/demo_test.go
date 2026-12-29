@@ -99,6 +99,9 @@ func TestApplyRemovesDrift(t *testing.T) {
 			if err != nil || len(list.Stacks) != 6 {
 				t.Fatalf("Stacks() = %+v, %v; want 6 stacks", list, err)
 			}
+			if !slices.IsSortedFunc(list.Stacks, func(a, b telemetry.Stack) int { return strings.Compare(a.Name, b.Name) }) {
+				t.Errorf("the stacks are not sorted by name")
+			}
 			for _, stack := range list.Stacks {
 				if *stack.Drift != telemetry.DriftInSync {
 					drifted = append(drifted, stack.Name+" "+*stack.Drift)

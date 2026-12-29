@@ -161,6 +161,8 @@ func TestSentence(t *testing.T) {
 		"no such stack":       "No such stack.",
 		"Already a sentence.": "Already a sentence.",
 		"two\nlines":          "Two lines.",
+		"éxito":               "Éxito.",
+		"… and more":          "… and more.",
 		"":                    "",
 		".":                   "",
 	} {

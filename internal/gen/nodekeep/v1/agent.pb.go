@@ -2299,8 +2299,8 @@ type GetGitConfigStatusResponse struct {
 	// Time of the last successful sync since the agent started.
 	SyncTime   *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=sync_time,json=syncTime,proto3" json:"sync_time,omitempty"`
 	StackCount uint32                 `protobuf:"varint,7,opt,name=stack_count,json=stackCount,proto3" json:"stack_count,omitempty"`
-	// Number of stacks that are drifted or missing. Absent if the container engine
-	// cannot be reached.
+	// Number of stacks that are not in sync, including failed ones. Absent if the
+	// container engine cannot be reached.
 	DriftCount    *uint32                `protobuf:"varint,8,opt,name=drift_count,json=driftCount,proto3,oneof" json:"drift_count,omitempty"`
 	ObserveTime   *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=observe_time,json=observeTime,proto3" json:"observe_time,omitempty"`
 	unknownFields protoimpl.UnknownFields
