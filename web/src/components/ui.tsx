@@ -27,11 +27,12 @@ const barColors: Record<Tone, string> = { ok: 'bg-emerald', info: 'bg-sky', warn
 
 const buttonColors = {
   primary: 'bg-emerald font-semibold text-[#03130d] hover:bg-mint disabled:bg-emerald/35',
+  danger: 'border border-rose/40 bg-rose/14 font-semibold text-rose hover:bg-rose/22 disabled:opacity-50',
   secondary: 'border border-line-strong bg-raised font-medium text-ink hover:border-mint/45 disabled:text-faint disabled:hover:border-line-strong',
 }
 
 /** A button that starts an action. */
-export function Button({ kind = 'secondary', icon, children, ...props }: { kind?: 'primary' | 'secondary'; icon?: IconName } & ComponentProps<'button'>) {
+export function Button({ kind = 'secondary', icon, children, ...props }: { kind?: keyof typeof buttonColors; icon?: IconName } & ComponentProps<'button'>) {
   return (
     <button type="button" {...props} className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-3 text-[12.5px] whitespace-nowrap ${buttonColors[kind]}`}>
       {icon && <Icon name={icon} className="size-[15px]" />}
@@ -87,8 +88,8 @@ export function Card({ title, note, actions, children }: { title: string; note?:
   )
 }
 
-export function Notice({ tone, children }: { tone: 'warn' | 'fail'; children: ReactNode }) {
-  const colors = tone === 'warn' ? 'border-amber/30 bg-amber/7' : 'border-rose/30 bg-rose/7'
+export function Notice({ tone, children }: { tone: 'ok' | 'warn' | 'fail'; children: ReactNode }) {
+  const colors = { ok: 'border-mint/28 bg-emerald/7', warn: 'border-amber/30 bg-amber/7', fail: 'border-rose/30 bg-rose/7' }[tone]
   return (
     <p role="status" className={`mb-4 rounded-xl border px-4 py-3 text-[13px] text-muted ${colors}`}>
       {children}

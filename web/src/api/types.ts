@@ -67,6 +67,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/step-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Confirm the identity of the signed-in user again
+         * @description Browsers open this address; it is not meant for `fetch`. It sends the user
+         *     to the OIDC provider with `prompt=login` and `max_age=0`, which returns
+         *     through `/auth/callback`. The step-up becomes active only if the ID token
+         *     belongs to the user of the current session and its `auth_time` is at most
+         *     two minutes old. The session itself stays the same.
+         *
+         *     At the end, the browser arrives at `return_to`. If the check failed, the
+         *     query parameter `step_up=failed` is added to it.
+         *
+         *     In demo mode there is no provider, and this address returns 404. Use
+         *     `/api/v1/demo/step-up` instead.
+         */
+        get: operations["startStepUp"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/launcher": {
         parameters: {
             query?: never;
@@ -380,6 +410,93 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/secrets/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the state of OpenBao
+         * @description Describes the OpenBao server that stores the secrets of this host. Problems
+         *     of OpenBao are part of the response.
+         */
+        get: operations["getSecretsStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/secrets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List secrets
+         * @description Describes the secrets, sorted by path. The response contains the names of
+         *     their keys, and **never their values**: no endpoint returns a value, and the
+         *     agent does not need permission to read one.
+         *
+         *     Only `secret/platform/<service>/<topic>` and `secret/apps/<app>/<topic>` are
+         *     listed. If OpenBao cannot be used, the response is 409 with the reason.
+         */
+        get: operations["listSecrets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/secrets/{scope}/{target}/{topic}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Whether the secret belongs to a platform service or to an application. */
+                scope: components["parameters"]["SecretScope"];
+                /** @description Name of the service or application. */
+                target: components["parameters"]["SecretTarget"];
+                /** @description What the secret is for. */
+                topic: components["parameters"]["SecretTopic"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Store a secret
+         * @description Creates a secret, or stores a new version of it. The new version consists of
+         *     exactly the given keys. Requires an active step-up.
+         *
+         *     Clients should send the version that the user has seen as
+         *     `expected_version`, or 0 for a new secret. If it is not the current one, the
+         *     request is rejected with 409. It is also rejected if OpenBao cannot be used.
+         *
+         *     The audit log records the user, the path, the version, and the names of the
+         *     keys. Values appear in no log and no response.
+         */
+        put: operations["putSecret"];
+        post?: never;
+        /**
+         * Delete a secret
+         * @description Deletes a secret with all its versions. This cannot be undone. Requires an
+         *     active step-up. Applications that already have the value are not affected
+         *     until they read it again.
+         */
+        delete: operations["deleteSecret"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/audit": {
         parameters: {
             query?: never;
@@ -423,6 +540,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/demo/step-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Simulate a step-up in the demo session
+         * @description Exists only if the server was started in demo mode; otherwise it returns
+         *     404. Takes the place of `/api/v1/auth/step-up`, because the demo has no OIDC
+         *     provider: it activates the step-up without any check.
+         */
+        post: operations["setDemoStepUp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -455,6 +594,12 @@ export interface components {
             groups?: string[];
             roles: components["schemas"]["Role"][];
             authentication: components["schemas"]["AuthenticationState"];
+            /**
+             * Format: date-time
+             * @description When the current step-up expires. Present only while it is active. Same as
+             *     `authentication.stepUp.expiresAt`.
+             */
+            step_up_valid_until?: string;
         };
         AuthenticationState: {
             /**
@@ -794,6 +939,62 @@ export interface components {
             level: "info" | "warn" | "error";
             message: string;
         };
+        /** @description State of the OpenBao server. */
+        SecretsStatus: {
+            /** @description Whether the agent knows an OpenBao server. If not, the other fields have no meaning. */
+            configured: boolean;
+            reachable: boolean;
+            initialized: boolean;
+            /** @description Whether OpenBao has to be unsealed on the host before it can be used. */
+            sealed: boolean;
+            /** @description Version of OpenBao, or an empty string if it is unknown. */
+            version: string;
+            /** @description Path of the KV version 2 secrets engine. */
+            mount: string;
+            /** @description Null if the secrets cannot be counted, for example because OpenBao is sealed. */
+            secret_count: number | null;
+            /** @description Explains the state if it needs attention. */
+            message: string;
+            /** Format: date-time */
+            observed_at: string;
+        };
+        /** @enum {string} */
+        SecretScope: "platform" | "apps";
+        SecretList: {
+            secrets: components["schemas"]["Secret"][];
+            /** Format: date-time */
+            observed_at: string;
+        };
+        /** @description A secret without its values, which Nodekeep never returns. */
+        Secret: {
+            /** @description Complete path, `secret/<scope>/<target>/<topic>`. */
+            path: string;
+            scope: components["schemas"]["SecretScope"];
+            target: string;
+            topic: string;
+            /** @description Names of the keys, sorted. Empty if the current version was deleted with another tool. */
+            keys: string[];
+            /** @description Number of the current version. */
+            version: number;
+            /**
+             * Format: date-time
+             * @description When the current version was stored.
+             */
+            updated_at: string;
+            /**
+             * @description Stacks whose Compose file contains the path of the secret. Null if the
+             *     configuration repository cannot be read.
+             */
+            referenced_by: string[] | null;
+        };
+        PutSecretRequest: {
+            /** @description The complete content of the new version, up to 48 KiB in total. */
+            values: {
+                [key: string]: string;
+            };
+            /** @description Version that the new one replaces, or 0 if the secret must not exist yet. */
+            expected_version?: number;
+        };
         AuditEventList: {
             events: components["schemas"]["AuditEvent"][];
             /** @description Whether the hashes of the returned events are correct and form a chain. */
@@ -835,6 +1036,26 @@ export interface components {
             detail?: string;
             /** Format: uri-reference */
             instance?: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** @description Problem details of a request that needs a step-up first. */
+        StepUpRequired: {
+            /** Format: uri-reference */
+            type: string;
+            title: string;
+            /** @constant */
+            status: 403;
+            detail?: string;
+            /** @constant */
+            code: "step_up_required";
+            /**
+             * Format: uri-reference
+             * @description Address that starts the check. Accepts the query parameter `return_to`.
+             */
+            step_up_url: string;
+            /** @description How long a step-up stays active. */
+            window_seconds: number;
         } & {
             [key: string]: unknown;
         };
@@ -891,6 +1112,19 @@ export interface components {
                 "application/problem+json": components["schemas"]["ProblemDetails"];
             };
         };
+        /**
+         * @description The user lacks the required role, the request comes from another origin, or
+         *     there is no active step-up. Only the last case has the code
+         *     `step_up_required`.
+         */
+        ForbiddenOrStepUp: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["StepUpRequired"] | components["schemas"]["ProblemDetails"];
+            };
+        };
         /** @description The resource does not exist. */
         NotFound: {
             headers: {
@@ -908,7 +1142,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["ProblemDetails"];
             };
         };
-        /** @description The state of the host or of the configuration repository does not permit the request. */
+        /** @description The state of the host, of the configuration repository, or of OpenBao does not permit the request. */
         Conflict: {
             headers: {
                 [name: string]: unknown;
@@ -983,6 +1217,12 @@ export interface components {
         ContainerID: string;
         /** @description Name of a stack in the configuration repository. */
         StackName: string;
+        /** @description Whether the secret belongs to a platform service or to an application. */
+        SecretScope: components["schemas"]["SecretScope"];
+        /** @description Name of the service or application. */
+        SecretTarget: string;
+        /** @description What the secret is for. */
+        SecretTopic: string;
         /** @description Run ID. */
         RunID: string;
         /** @description Return only lines with a higher sequence number. */
@@ -1073,7 +1313,8 @@ export interface operations {
                      *           "active": true,
                      *           "expiresAt": "2026-01-02T03:14:05Z"
                      *         }
-                     *       }
+                     *       },
+                     *       "step_up_valid_until": "2026-01-02T03:14:05Z"
                      *     }
                      */
                     "application/json": components["schemas"]["CurrentUser"];
@@ -1102,6 +1343,37 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    startStepUp: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Path within Nodekeep to return to. Anything else, such as the address of
+                 *     another site, is replaced by `/`.
+                 */
+                return_to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Redirect to the OIDC provider, or to `return_to` if the provider cannot be reached. */
+            303: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    /** @description Where the browser continues. */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             500: components["responses"]["InternalError"];
         };
     };
@@ -1841,6 +2113,188 @@ export interface operations {
             500: components["responses"]["InternalError"];
         };
     };
+    getSecretsStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The requested data. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "configured": true,
+                     *       "reachable": true,
+                     *       "initialized": true,
+                     *       "sealed": false,
+                     *       "version": "2.7.4",
+                     *       "mount": "secret",
+                     *       "secret_count": 6,
+                     *       "message": "",
+                     *       "observed_at": "2026-01-02T03:04:05Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["SecretsStatus"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["AgentUnavailable"];
+        };
+    };
+    listSecrets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The requested data. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "observed_at": "2026-01-02T03:04:05Z",
+                     *       "secrets": [
+                     *         {
+                     *           "path": "secret/apps/budget/db",
+                     *           "scope": "apps",
+                     *           "target": "budget",
+                     *           "topic": "db",
+                     *           "keys": [
+                     *             "DATABASE_URL",
+                     *             "DB_PASSWORD"
+                     *           ],
+                     *           "version": 4,
+                     *           "updated_at": "2026-01-02T03:04:05Z",
+                     *           "referenced_by": [
+                     *             "budget"
+                     *           ]
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["SecretList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["AgentUnavailable"];
+        };
+    };
+    putSecret: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Whether the secret belongs to a platform service or to an application. */
+                scope: components["parameters"]["SecretScope"];
+                /** @description Name of the service or application. */
+                target: components["parameters"]["SecretTarget"];
+                /** @description What the secret is for. */
+                topic: components["parameters"]["SecretTopic"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "values": {
+                 *         "DB_PASSWORD": "example-value"
+                 *       },
+                 *       "expected_version": 3
+                 *     }
+                 */
+                "application/json": components["schemas"]["PutSecretRequest"];
+            };
+        };
+        responses: {
+            /** @description The secret after the change, without its values. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "path": "secret/apps/budget/db",
+                     *       "scope": "apps",
+                     *       "target": "budget",
+                     *       "topic": "db",
+                     *       "keys": [
+                     *         "DATABASE_URL",
+                     *         "DB_PASSWORD"
+                     *       ],
+                     *       "version": 4,
+                     *       "updated_at": "2026-01-02T03:04:05Z",
+                     *       "referenced_by": [
+                     *         "budget"
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Secret"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["ForbiddenOrStepUp"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["AgentUnavailable"];
+        };
+    };
+    deleteSecret: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Whether the secret belongs to a platform service or to an application. */
+                scope: components["parameters"]["SecretScope"];
+                /** @description Name of the service or application. */
+                target: components["parameters"]["SecretTarget"];
+                /** @description What the secret is for. */
+                topic: components["parameters"]["SecretTopic"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The secret no longer exists. */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["ForbiddenOrStepUp"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["AgentUnavailable"];
+        };
+    };
     listAuditEvents: {
         parameters: {
             query?: {
@@ -1937,6 +2391,54 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    setDemoStepUp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The user with an active step-up. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "demo-admin",
+                     *       "displayName": "Alex",
+                     *       "email": "alex@example.com",
+                     *       "groups": [
+                     *         "nodekeep-admins"
+                     *       ],
+                     *       "roles": [
+                     *         "admin"
+                     *       ],
+                     *       "authentication": {
+                     *         "method": "demo",
+                     *         "passkey": false,
+                     *         "authenticatedAt": "2026-01-02T03:04:05Z",
+                     *         "stepUp": {
+                     *           "active": true,
+                     *           "expiresAt": "2026-01-02T03:14:05Z"
+                     *         }
+                     *       },
+                     *       "step_up_valid_until": "2026-01-02T03:14:05Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["CurrentUser"];
+                };
+            };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];

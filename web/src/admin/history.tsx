@@ -104,7 +104,7 @@ export function AuditCard({ limit, query, hashes = false }: { limit: number; que
                 <span className="font-mono text-[12.5px]">{event.action}</span>{' '}
                 <span className="font-normal text-muted">{event.target}</span>
               </b>
-              <span className="block truncate text-[11.5px] text-faint">
+              <span className="block truncate text-[11.5px] text-faint" title={event.detail || undefined}>
                 {event.actor}
                 {event.detail && ` · ${event.detail}`}
               </span>

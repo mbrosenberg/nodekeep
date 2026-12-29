@@ -9,6 +9,7 @@ import { useAccount } from '../lib/account'
 import { summarizeContainers, summarizeHost, type Status } from '../lib/containers'
 import { summarizeGit } from '../lib/git'
 import { useLive, type Live } from '../lib/live'
+import { summarizeSecrets, useSecretsStatus } from '../lib/secrets'
 import { iconColors } from '../lib/tones'
 import { useStaleSince } from '../lib/useStaleSince'
 
@@ -47,6 +48,10 @@ function ApplicationTile({ tile, status }: { tile: LauncherTile; status: AppStat
   )
 }
 
+function missingStatus(error?: string): Status {
+  return error ? { tone: 'warn', label: 'Agent unavailable' } : { tone: 'muted', label: 'Checking…' }
+}
+
 function adminStatus(tile: LauncherTile, live: Live, stale: boolean): Status {
   if (tile.plannedMilestone) return { tone: 'muted', label: `Not available yet · ${tile.plannedMilestone}` }
   if (stale) return { tone: 'warn', label: 'No recent data' }
@@ -54,11 +59,16 @@ function adminStatus(tile: LauncherTile, live: Live, stale: boolean): Status {
   if (tile.id === 'host' && live.host) return summarizeHost(live.host.value)
   if (tile.id === 'platform' && live.git) return summarizeGit(live.git)
   const errors: Record<string, string | undefined> = { apps: live.containersError, host: live.hostError, platform: live.gitError }
-  return errors[tile.id] ? { tone: 'warn', label: 'Agent unavailable' } : { tone: 'muted', label: 'Checking…' }
+  return missingStatus(errors[tile.id])
 }
 
-function AdminTile({ tile, live, stale }: { tile: LauncherTile; live: Live; stale: boolean }) {
-  const status = adminStatus(tile, live, stale)
+/** The event stream does not report on OpenBao, so this tile asks for it. */
+function SecurityTile({ tile }: { tile: LauncherTile }) {
+  const { data, error } = useSecretsStatus()
+  return <AdminTile tile={tile} status={data && !error ? summarizeSecrets(data) : missingStatus(error)} />
+}
+
+function AdminTile({ tile, status }: { tile: LauncherTile; status: Status }) {
   return (
     <Link href={tile.url} className={tileClass}>
       <TileBody tile={tile} arrow="chevron">
@@ -184,9 +194,13 @@ export function Launcher() {
               </>
             }
           >
-            {admin.map((tile) => (
-              <AdminTile key={tile.id} tile={tile} live={live} stale={stale} />
-            ))}
+            {admin.map((tile) =>
+              tile.id === 'security' ? (
+                <SecurityTile key={tile.id} tile={tile} />
+              ) : (
+                <AdminTile key={tile.id} tile={tile} status={adminStatus(tile, live, stale)} />
+              ),
+            )}
           </Section>
         )}
       </main>
