@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Dialog } from './Dialog'
 import { Icon } from './Icon'
+import { iconButton } from './ui'
 
 interface Props {
   title: string
@@ -35,7 +36,7 @@ export function Drawer({ title, subtitle, status, footer, closeOnBackdrop, onClo
             type="button"
             aria-label="Close"
             onClick={onClose}
-            className="grid size-[30px] shrink-0 place-items-center rounded-lg border border-line text-faint hover:text-ink"
+            className={`${iconButton} border-line text-faint hover:text-ink`}
           >
             <Icon name="close" className="size-[15px]" />
           </button>

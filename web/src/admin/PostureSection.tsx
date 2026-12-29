@@ -1,32 +1,77 @@
-import { memo, useState } from 'react'
+import { memo, useReducer } from 'react'
 import { startScan, type CertificateStatus, type SecurityPosture, type SecurityScan, type Severity, type Vulnerability } from '../api/client'
 import { Cell, Row, Table, type Column } from '../components/Table'
-import { Button, Card, Empty, ErrorLine, Fact, FilterButtons, Message, Notice, Pill } from '../components/ui'
+import { Button, Card, Empty, ErrorLine, Fact, FilterButtons, Message, Notice, Pill, Select } from '../components/ui'
 import { useStartJob } from '../lib/actions'
 import { matches } from '../lib/filter'
 import { count, dayAndTime } from '../lib/format'
-import { certificateState, rankedSeverities, severities, toolState, usePosture } from '../lib/maintenance'
+import { certificateState, rankedSeverities, severities, toolState } from '../lib/maintenance'
 import type { Tone } from '../lib/tones'
+import type { ResourceState } from '../lib/useResource'
 import { JobProgress } from './JobProgress'
 
 const PAGE = 25
 
 const numberColors: Record<Tone, string> = { ok: 'text-mint', info: 'text-sky', warn: 'text-amber', fail: 'text-rose', muted: 'text-ink' }
 
-function Counts({ counts }: { counts: SecurityScan['counts'] }) {
+/** Severities that the table shows. Urgent means critical and high. */
+type SeverityFilter = Severity | 'urgent' | 'all'
+
+/** What the user has chosen to see of the findings. */
+interface View {
+  /** Undefined until the user chooses: what is best to show depends on the findings. */
+  severity?: SeverityFilter
+  image: string
+  limit: number
+}
+
+const initialView: View = { image: '', limit: PAGE }
+
+/** Another filter starts again with the first page. */
+function changeView(view: View, change: Partial<View>): View {
+  return { ...view, limit: PAGE, ...change }
+}
+
+function hasSeverity(finding: Vulnerability, filter: SeverityFilter): boolean {
+  if (filter === 'urgent') return finding.severity === 'critical' || finding.severity === 'high'
+  return filter === 'all' || finding.severity === filter
+}
+
+/**
+ * The severities to show unless the user chooses. Hundreds of minor findings would
+ * hide the few that matter, but a search must not miss any.
+ */
+function defaultSeverity(findings: Vulnerability[], query: string): SeverityFilter {
+  return query === '' && findings.some((finding) => hasSeverity(finding, 'urgent')) ? 'urgent' : 'all'
+}
+
+/** The number of findings of each severity. Each is a filter for the table, and selecting it again removes the filter. */
+function Counts({ counts, selected, onSelect }: { counts: SecurityScan['counts']; selected?: SeverityFilter; onSelect: (severity: SeverityFilter | undefined) => void }) {
   return (
-    <dl className="grid grid-cols-2 gap-2.5 p-4 sm:grid-cols-4">
-      {rankedSeverities.map((severity) => (
-        <div key={severity} className="flex flex-col-reverse rounded-xl border border-line bg-surface-2 px-3.5 py-3">
-          <dt className="mt-1.5 text-[12px] text-muted">{severities[severity].label}</dt>
-          <dd className={`text-[24px] leading-none font-bold tracking-[-0.02em] ${counts[severity] > 0 ? numberColors[severities[severity].tone] : 'text-faint'}`}>{counts[severity]}</dd>
-        </div>
-      ))}
-    </dl>
+    <div role="group" aria-label="Findings by severity" className="grid grid-cols-4 gap-2 p-3 sm:gap-2.5 sm:p-4">
+      {rankedSeverities.map((severity) => {
+        const { label, tone } = severities[severity]
+        const pressed = severity === selected
+        return (
+          <button
+            key={severity}
+            type="button"
+            aria-pressed={pressed}
+            onClick={() => onSelect(pressed ? undefined : severity)}
+            className={`flex min-w-0 flex-col-reverse rounded-xl border px-2.5 py-3 text-left sm:px-3.5 ${
+              pressed ? 'border-mint/60 bg-raised ring-1 ring-mint/60' : 'border-line bg-surface-2 hover:border-line-strong hover:bg-raised'
+            }`}
+          >
+            <span className={`mt-1.5 truncate text-[12px] ${pressed ? 'text-ink' : 'text-muted'}`}>{label}</span>{' '}
+            <span className={`text-[20px] leading-none font-bold tracking-[-0.02em] sm:text-[24px] ${counts[severity] > 0 ? numberColors[tone] : 'text-faint'}`}>{counts[severity]}</span>
+          </button>
+        )
+      })}
+    </div>
   )
 }
 
-function PostureCard({ posture, error }: { posture?: SecurityPosture; error?: string }) {
+function PostureCard({ posture, error, severity, onSeverity }: { posture?: SecurityPosture; error?: string; severity?: SeverityFilter; onSeverity: (severity: SeverityFilter | undefined) => void }) {
   const job = useStartJob('security.scan')
   const scanner = posture?.scanner
   const scan = posture?.last_scan
@@ -51,7 +96,7 @@ function PostureCard({ posture, error }: { posture?: SecurityPosture; error?: st
       {posture && !scan && <Empty>No image has been scanned yet.</Empty>}
       {scan && (
         <>
-          <Counts counts={scan.counts} />
+          <Counts counts={scan.counts} selected={severity} onSelect={onSeverity} />
           <p className="px-4 pb-3.5 text-[12.5px] text-faint">
             {count(scan.target_count, 'image')} scanned, <time dateTime={scan.finished_at}>{dayAndTime(scan.finished_at)}</time>
             {scan.counts.unknown > 0 && ` · ${scan.counts.unknown} of unknown severity`}
@@ -103,7 +148,8 @@ function CertificateCard({ certificate, error }: { certificate?: CertificateStat
   )
 }
 
-const filters: { value: Severity | 'all'; label: string; tone?: Tone }[] = [
+const filters: { value: SeverityFilter; label: string; tone?: Tone }[] = [
+  { value: 'urgent', label: 'Critical & High' },
   { value: 'all', label: 'All' },
   ...rankedSeverities.map((severity) => ({ value: severity, ...severities[severity] })),
 ]
@@ -120,7 +166,7 @@ function Finding({ finding }: { finding: Vulnerability }) {
   const { tone, label } = severities[finding.severity]
   return (
     <Row>
-      <Cell wide>
+      <Cell label="Vulnerability" place="title">
         <b className="block font-mono text-[12.5px] font-semibold [overflow-wrap:anywhere]">{finding.id}</b>
         <span className="block text-[12px] text-faint lg:truncate" title={finding.title}>
           {finding.title}
@@ -129,7 +175,7 @@ function Finding({ finding }: { finding: Vulnerability }) {
       <Cell label="Package">
         <span className="font-mono text-xs [overflow-wrap:anywhere]">{finding.package}</span>
       </Cell>
-      <Cell label="Installed → fixed">
+      <Cell label="Installed → fixed" place="wide">
         <span className="font-mono text-xs [overflow-wrap:anywhere]">
           <span className="text-muted">{finding.installed_version}</span> →{' '}
           {finding.fixed_version ? <span className="text-mint">{finding.fixed_version}</span> : <span className="font-sans text-faint">no fix yet</span>}
@@ -138,7 +184,7 @@ function Finding({ finding }: { finding: Vulnerability }) {
       <Cell label="Image">
         <span className="font-mono text-xs text-muted [overflow-wrap:anywhere]">{finding.target}</span>
       </Cell>
-      <Cell label="Severity">
+      <Cell label="Severity" place="status">
         <div className="lg:text-right">
           <Pill tone={tone}>{label}</Pill>
         </div>
@@ -148,40 +194,54 @@ function Finding({ finding }: { finding: Vulnerability }) {
 }
 
 /** There can be thousands of findings, and the page renders again with each event. */
-const FindingsCard = memo(function FindingsCard({ scan, query }: { scan: SecurityScan; query: string }) {
-  const [filter, setFilter] = useState<Severity | 'all'>('all')
-  const [limit, setLimit] = useState(PAGE)
+const FindingsCard = memo(function FindingsCard({ scan, query, view, onView }: { scan: SecurityScan; query: string; view: View; onView: (change: Partial<View>) => void }) {
   const findings = scan.vulnerabilities
   const total = Object.values(scan.counts).reduce((sum, number) => sum + number, 0)
-  const inFilter = (finding: Vulnerability, value: Severity | 'all') => value === 'all' || finding.severity === value
-  const shown = findings.filter((finding) => inFilter(finding, filter) && matches(query, [finding.id, finding.package, finding.target, finding.title]))
+  const images = [...new Set(findings.map(({ target }) => target))].sort()
+  // The next scan may not know the image any more.
+  const image = images.includes(view.image) ? view.image : ''
+  const ofImage = image ? findings.filter(({ target }) => target === image) : findings
+  const urgent = findings.some((finding) => hasSeverity(finding, 'urgent'))
+  const chosen = view.severity === 'urgent' && !urgent ? undefined : view.severity
+  const severity = chosen ?? defaultSeverity(ofImage, query)
+  const shown = ofImage.filter((finding) => hasSeverity(finding, severity) && matches(query, [finding.id, finding.package, finding.target, finding.title]))
   return (
     <Card
       title="Vulnerabilities"
       note={total > findings.length && `The ${findings.length} most severe of ${total}`}
       actions={
-        <FilterButtons
-          options={filters.map((option) => ({ ...option, count: findings.filter((finding) => inFilter(finding, option.value)).length }))}
-          value={filter}
-          onChange={(value) => {
-            setFilter(value)
-            setLimit(PAGE)
-          }}
-        />
+        <>
+          {images.length > 0 && (
+            <Select
+              label="Image"
+              all="All images"
+              options={Object.fromEntries(images.map((name) => [name, name]))}
+              value={image}
+              onChange={(value) => onView({ image: value })}
+            />
+          )}
+          <FilterButtons
+            options={filters
+              .filter(({ value }) => value !== 'urgent' || urgent)
+              .map((option) => ({ ...option, count: ofImage.filter((finding) => hasSeverity(finding, option.value)).length }))}
+            value={severity}
+            onChange={(value) => onView({ severity: value })}
+          />
+        </>
       }
     >
       {shown.length === 0 ? (
         <Empty>{findings.length === 0 ? 'The last scan found no known vulnerabilities.' : 'Nothing matches the filter.'}</Empty>
       ) : (
         <Table label="Vulnerabilities" columns={columns}>
-          {shown.slice(0, limit).map((finding, index) => (
+          {shown.slice(0, view.limit).map((finding, index) => (
             <Finding key={`${index} ${finding.id}`} finding={finding} />
           ))}
         </Table>
       )}
-      {shown.length > limit && (
+      {shown.length > view.limit && (
         <div className="border-t border-line p-3 text-center">
-          <Button onClick={() => setLimit(limit + 4 * PAGE)}>Show more ({shown.length - limit})</Button>
+          <Button onClick={() => onView({ limit: view.limit + 4 * PAGE })}>Show more ({shown.length - view.limit})</Button>
         </div>
       )}
     </Card>
@@ -189,18 +249,23 @@ const FindingsCard = memo(function FindingsCard({ scan, query }: { scan: Securit
 })
 
 /** What scans of the images have found, and the certificate of the reverse proxy. */
-export function PostureSection({ query }: { query: string }) {
-  const { data, error } = usePosture()
+export function PostureSection({ query, posture: { data, error } }: { query: string; posture: ResourceState<SecurityPosture> }) {
+  const [view, setView] = useReducer(changeView, initialView)
   return (
     <>
       {data && error && <Notice tone="warn">{error} This is the last known state.</Notice>}
       <div className="mb-4 grid gap-4 xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
-        <PostureCard posture={data} error={data ? undefined : error} />
+        <PostureCard
+          posture={data}
+          error={data ? undefined : error}
+          severity={view.severity}
+          onSeverity={(severity) => setView({ severity })}
+        />
         <CertificateCard certificate={data?.certificate} error={error} />
       </div>
       {data?.last_scan && (
         <div className="mb-4">
-          <FindingsCard scan={data.last_scan} query={query} />
+          <FindingsCard scan={data.last_scan} query={query} view={view} onView={setView} />
         </div>
       )}
     </>

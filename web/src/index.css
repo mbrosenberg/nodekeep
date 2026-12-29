@@ -37,6 +37,11 @@
   }
 }
 
+/* Controls are large enough for a finger, except on large screens. */
+@utility touch-target {
+  @apply min-h-[40px] lg:min-h-0;
+}
+
 @utility section-label {
   @apply text-[11px] font-semibold tracking-[0.08em] text-faint uppercase;
 }

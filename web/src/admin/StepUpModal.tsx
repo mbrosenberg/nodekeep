@@ -87,7 +87,7 @@ export function StepUpModal({ request: { cause, settle } }: { request: StepUpReq
   const confirmHere = async () => {
     setFailure(undefined)
     try {
-      thisWindow.open(await startStepUp(cause, window.location.pathname))
+      thisWindow.open(await startStepUp(cause, window.location.pathname + window.location.search))
     } catch (error) {
       setFailure(errorMessage(error))
     }

@@ -23,6 +23,16 @@ export function Pill({ tone, children }: { tone: Tone; children: ReactNode }) {
   )
 }
 
+/** A number next to the name of something. detail says what it counts, for screen readers. */
+export function Badge({ tone, detail, children }: { tone: Tone; detail?: string; children: ReactNode }) {
+  return (
+    <span className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full border px-1.5 text-[11px] leading-none font-semibold ${pillColors[tone]}`}>
+      {children}
+      {detail && <span className="sr-only"> {detail}</span>}
+    </span>
+  )
+}
+
 const barColors: Record<Tone, string> = { ok: 'bg-emerald', info: 'bg-sky', warn: 'bg-amber', fail: 'bg-rose', muted: 'bg-faint' }
 
 const buttonColors = {
@@ -31,32 +41,65 @@ const buttonColors = {
   secondary: 'border border-line-strong bg-raised font-medium text-ink hover:border-mint/45 disabled:text-faint disabled:hover:border-line-strong',
 }
 
-/** A button that starts an action. */
+/** A button that starts an action. It is larger on touchscreens, like all controls. */
 export function Button({ kind = 'secondary', icon, children, ...props }: { kind?: keyof typeof buttonColors; icon?: IconName } & ComponentProps<'button'>) {
   return (
-    <button type="button" {...props} className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-3 text-[12.5px] whitespace-nowrap ${buttonColors[kind]}`}>
+    <button type="button" {...props} className={`inline-flex h-8 touch-target shrink-0 items-center justify-center gap-1.5 rounded-lg px-3 text-[12.5px] whitespace-nowrap ${buttonColors[kind]}`}>
       {icon && <Icon name={icon} className="size-[15px]" />}
       {children}
     </button>
   )
 }
 
-/** A choice between a few filters, with the number of matches for each. */
+/** The class of a button that consists of an icon only. */
+export const iconButton = 'grid size-[30px] touch-target min-w-[40px] shrink-0 place-items-center rounded-lg border lg:min-w-0'
+
+/** The class of a link on a line of its own. */
+export const textLink = 'touch-target inline-flex items-center font-semibold text-mint hover:underline'
+
+/**
+ * A choice between a few filters, with the number of matches for each. On small
+ * screens, they stay on one line that scrolls.
+ */
 export function FilterButtons<T extends string>({ options, value, onChange }: { options: { value: T; label: string; count: number; tone?: Tone }[]; value: T; onChange: (value: T) => void }) {
-  return options.map((option) => (
-    <button
-      key={option.value}
-      type="button"
-      aria-pressed={option.value === value}
-      onClick={() => onChange(option.value)}
-      className={`inline-flex h-[26px] items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium ${
-        option.value === value ? 'border-line-strong bg-raised text-ink' : 'border-line text-muted hover:text-ink'
-      }`}
+  return (
+    // The padding leaves room for the outline of the focus, which would be cut off.
+    <div className="-m-1 flex max-w-[calc(100%+8px)] flex-nowrap gap-1.5 overflow-x-auto overscroll-x-contain p-1 [scrollbar-width:none] lg:flex-wrap lg:overflow-visible">
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          aria-pressed={option.value === value}
+          onClick={() => onChange(option.value)}
+          className={`inline-flex h-[26px] touch-target shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium whitespace-nowrap ${
+            option.value === value ? 'border-line-strong bg-raised text-ink' : 'border-line text-muted hover:text-ink'
+          }`}
+        >
+          {option.tone && <Dot tone={option.tone} />}
+          {option.label} {option.count}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** A choice between many filters. An empty value stands for all. */
+export function Select({ label, all, options, value, onChange }: { label: string; all: string; options: Record<string, string>; value: string; onChange: (value: string) => void }) {
+  return (
+    <select
+      aria-label={label}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      className={`h-[28px] touch-target max-w-full min-w-0 rounded-lg border bg-surface px-2 text-xs font-medium lg:max-w-[240px] ${value ? 'border-mint/45 text-ink' : 'border-line-strong text-muted'}`}
     >
-      {option.tone && <Dot tone={option.tone} />}
-      {option.label} {option.count}
-    </button>
-  ))
+      <option value="">{all}</option>
+      {Object.entries(options).map(([key, name]) => (
+        <option key={key} value={key}>
+          {name}
+        </option>
+      ))}
+    </select>
+  )
 }
 
 /** Shows how much of a resource is used. */
@@ -81,7 +124,7 @@ export function Card({ title, note, actions, children }: { title: string; note?:
       <header className="flex min-h-[50px] flex-wrap items-center gap-x-2.5 gap-y-2 border-b border-line px-4 py-2.5">
         <h2 className="text-[13.5px] font-semibold whitespace-nowrap">{title}</h2>
         {note && <span className="text-xs text-faint">{note}</span>}
-        {actions && <div className="ml-auto flex flex-wrap items-center gap-1.5">{actions}</div>}
+        {actions && <div className="ml-auto flex max-w-full min-w-0 flex-wrap items-center gap-1.5">{actions}</div>}
       </header>
       {children}
     </section>

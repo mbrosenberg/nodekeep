@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { errorMessage, StepUpRequiredError } from '../api/client'
+import { replaceSearchParam } from './router'
 
 /** Where the identity provider returns to, in a window of its own. */
 export const STEP_UP_RESULT_PATH = '/step-up'
@@ -30,7 +31,7 @@ export function stepUpFailed(): boolean {
 export function useStepUpFailed(): [failed: boolean, forget: () => void] {
   const [failed, setFailed] = useState(stepUpFailed)
   useEffect(() => {
-    if (stepUpFailed()) window.history.replaceState(null, '', window.location.pathname)
+    if (stepUpFailed()) replaceSearchParam('step_up', undefined)
   }, [])
   return [failed, () => setFailed(false)]
 }

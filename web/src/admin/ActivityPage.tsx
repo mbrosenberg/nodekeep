@@ -1,25 +1,8 @@
 import { useState } from 'react'
+import { Select } from '../components/ui'
 import { runKinds, runStatuses } from '../lib/runs'
 import { AuditCard, RunsCard, type RunFilter } from './history'
 import { PageHeader } from './PageHeader'
-
-function Choice({ label, all, options, value, onChange }: { label: string; all: string; options: Record<string, string>; value: string; onChange: (value: string) => void }) {
-  return (
-    <select
-      aria-label={label}
-      value={value}
-      onChange={(event) => onChange(event.target.value)}
-      className={`h-[28px] rounded-lg border bg-surface px-2 text-xs font-medium ${value ? 'border-mint/45 text-ink' : 'border-line-strong text-muted'}`}
-    >
-      <option value="">{all}</option>
-      {Object.entries(options).map(([key, name]) => (
-        <option key={key} value={key}>
-          {name}
-        </option>
-      ))}
-    </select>
-  )
-}
 
 export function ActivityPage({ query }: { query: string }) {
   const [filter, setFilter] = useState<RunFilter>({ kind: '', status: '' })
@@ -35,8 +18,8 @@ export function ActivityPage({ query }: { query: string }) {
           filter={filter}
           actions={
             <>
-              <Choice label="Kind of run" all="All kinds" options={runKinds} value={filter.kind} onChange={(kind) => setFilter({ ...filter, kind })} />
-              <Choice
+              <Select label="Kind of run" all="All kinds" options={runKinds} value={filter.kind} onChange={(kind) => setFilter({ ...filter, kind })} />
+              <Select
                 label="Status of run"
                 all="All statuses"
                 options={runStatuses}

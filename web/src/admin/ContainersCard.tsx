@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { restartContainer, type Container } from '../api/client'
+import { Icon } from '../components/Icon'
 import { Cell, Row, Table, type Column } from '../components/Table'
 import { Bar, Button, Card, Empty, FilterButtons, Pill } from '../components/ui'
 import { useAccount } from '../lib/account'
@@ -59,6 +60,8 @@ export function ContainersCard({ containers, query }: { containers: Container[];
     restart.reset()
     setOpened({ id, name })
   }
+  const running = containers.filter(({ state }) => state === 'running')
+  const memoryUnknown = running.length > 0 && running.every((container) => container.memory_bytes === null)
   return (
     <Card
       title="Containers"
@@ -70,6 +73,12 @@ export function ContainersCard({ containers, query }: { containers: Container[];
         />
       }
     >
+      {memoryUnknown && (
+        <p className="flex items-center gap-2 border-b border-line px-4 py-2.5 text-[12px] text-faint">
+          <Icon name="memory" className="size-3.5 shrink-0" />
+          Docker reports no memory use. If this persists, the kernel parameter cgroup_enable=memory may be missing.
+        </p>
+      )}
       {shown.length === 0 ? (
         <Empty>{containers.length === 0 ? 'No containers exist on this host.' : 'Nothing matches the filter.'}</Empty>
       ) : (
@@ -78,7 +87,7 @@ export function ContainersCard({ containers, query }: { containers: Container[];
             const status = containerStatus(container)
             return (
               <Row key={container.id}>
-                <Cell wide>
+                <Cell label="Container" place="title">
                   <b className="block truncate font-mono text-[12.5px] font-semibold" title={container.name}>
                     {container.name}
                   </b>
@@ -86,12 +95,12 @@ export function ContainersCard({ containers, query }: { containers: Container[];
                     {container.image}
                   </span>
                 </Cell>
-                <Cell label="Stack" wide>
+                <Cell label="Stack">
                   <span className="block truncate text-[13px] text-muted">
                     {applicationOf(container.stack, launcher)?.name ?? (container.stack || '–')}
                   </span>
                 </Cell>
-                <Cell label="Status">
+                <Cell label="Status" place="status">
                   <span title={container.status}>
                     <Pill tone={status.tone}>{status.label}</Pill>
                   </span>
@@ -99,7 +108,7 @@ export function ContainersCard({ containers, query }: { containers: Container[];
                 <Cell label="Memory">
                   <Memory container={container} />
                 </Cell>
-                <Cell wide>
+                <Cell place="wide">
                   <div className="flex gap-2 lg:justify-end">
                     <Button icon="logs" aria-label={`Logs of ${container.name}`} onClick={() => open(container)}>
                       Logs

@@ -61,6 +61,7 @@ class FakeEventSource extends EventTarget {
 /** A small host with a drifted stack. Actions change it like the real one. */
 class Host {
   requests: string[] = []
+  containers: Container[] = [container('docs-web', 'docs', { state: 'restarting' }), container('coredns', 'platform', { group: 'platform' })]
   bodies: unknown[] = []
   applied = false
   runs: Run[] = []
@@ -147,7 +148,7 @@ class Host {
         return { stack: this.stacks()[0], commit_sha: sha, services: [{ service: 'web', state: this.applied ? 'in_sync' : 'drifted', fields }], observed_at: at }
       }
       case '/api/v1/admin/containers':
-        return { docker_available: true, containers: [container('docs-web', 'docs', { state: 'restarting' }), container('coredns', 'platform', { group: 'platform' })], observed_at: at }
+        return { docker_available: true, containers: this.containers, observed_at: at }
       case '/api/v1/admin/runs':
         return { runs: this.runs.filter((run) => (!query.get('kind') || run.kind === query.get('kind')) && (!query.get('status') || run.status === query.get('status'))) }
       case '/api/v1/admin/audit':
@@ -177,7 +178,9 @@ beforeEach(() => {
   )
 })
 
-function open(path: string) {
+function open(address: string) {
+  window.history.replaceState(null, '', address)
+  const path = window.location.pathname
   render(
     <AccountContext value={{ user, launcher, switchRole: vi.fn(), signOut: vi.fn() }}>
       <LiveProvider admin>
@@ -223,6 +226,36 @@ describe('Apps', () => {
     expect(drawer.queryByRole('rowheader', { name: /changes/ })).toBeNull()
     expect(bar.getByText('No drift')).toBeTruthy()
     expect(await screen.findByRole('button', { name: 'Review Docs' })).toBeTruthy()
+  })
+
+  it('opens the review that the address names', async () => {
+    open('/admin/apps?stack=docs')
+    const drawer = within(await screen.findByRole('dialog', { name: 'Docs' }))
+    expect(await drawer.findByRole('button', { name: 'Apply changes' })).toBeTruthy()
+    fireEvent.click(drawer.getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(window.location.search).toBe('')
+    fireEvent.click(screen.getByRole('button', { name: 'Review and apply Docs' }))
+    expect(window.location.search).toBe('?stack=docs')
+  })
+
+  it.each(['nothing', '../runs'])('opens nothing for a stack that is not in the repository: %s', async (name) => {
+    open(`/admin/apps?stack=${encodeURIComponent(name)}`)
+    expect(await screen.findByText(`The repository contains no stack with the name “${name}”.`)).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(host.requests.some((request) => request.includes('/diff'))).toBe(false)
+  })
+
+  it('explains why no container has memory statistics', async () => {
+    const text = /^Docker reports no memory use/
+    host.containers = [container('one', 'docs', { memory_bytes: null }), container('two', 'docs', { memory_bytes: null })]
+    open('/admin/apps')
+    expect(await screen.findByText(text)).toBeTruthy()
+    // One container with a value shows that the statistics work, and stopped ones have none.
+    FakeEventSource.latest.send('containers.status', { docker_available: true, containers: [container('one', 'docs'), container('two', 'docs', { memory_bytes: null })], observed_at: at })
+    expect(screen.queryByText(text)).toBeNull()
+    FakeEventSource.latest.send('containers.status', { docker_available: true, containers: [container('one', 'docs', { state: 'exited', memory_bytes: null })], observed_at: at })
+    expect(screen.queryByText(text)).toBeNull()
   })
 
   it('explains why a stack cannot be applied', async () => {
@@ -295,6 +328,24 @@ describe('Apps', () => {
   })
 })
 
+describe('Navigation', () => {
+  it.each([
+    ['/admin/activity', 'page'],
+    ['/admin/host', null],
+  ])('offers the activity in the header of small screens: %s', (path, current) => {
+    open(path)
+    const link = screen.getAllByRole('link', { name: 'Activity' }).find((element) => element.closest('header'))
+    expect(link?.getAttribute('href')).toBe('/admin/activity')
+    expect(link?.getAttribute('aria-current')).toBe(current)
+    expect(link?.className).toContain('touch-target min-w-[40px]')
+  })
+
+  it('names what the filter of the host covers', () => {
+    open('/admin/host')
+    expect(screen.getByPlaceholderText('Filter controls, runs, and audit events…')).toBeTruthy()
+  })
+})
+
 describe('Activity', () => {
   it('filters runs and shows the details of one', async () => {
     host.start('git.sync', 'Sync configuration', 'git', 'failed')
@@ -333,5 +384,27 @@ describe('Platform', () => {
     expect(card.getAllByText('Not found')).toHaveLength(4)
     // Applications belong to another card.
     expect(card.queryByText(/docs/)).toBeNull()
+  })
+
+  it('links to the web interfaces of the services', async () => {
+    launcher.adminLinks = { openbao: 'https://openbao.home.example.dev/', nodekeep: 'https://nodekeep.home.example.dev/', other: 'https://other.home.example.dev/' }
+    open('/admin/platform')
+    const card = within(await region('Platform stack'))
+    const link = await card.findByRole('link', { name: /^OpenBao/ })
+    delete launcher.adminLinks
+    expect(link.getAttribute('href')).toBe('https://openbao.home.example.dev/')
+    expect(link.getAttribute('target')).toBe('_blank')
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer')
+    expect(card.getByRole('link', { name: /^Nodekeep/ }).getAttribute('href')).toBe('https://nodekeep.home.example.dev/')
+    expect(card.getAllByRole('link')).toHaveLength(2)
+  })
+
+  it('links from each stack to its review', async () => {
+    open('/admin/platform')
+    const card = within(await region('Managed stacks'))
+    const link = await card.findByRole('link', { name: /^docs/ })
+    expect(link.getAttribute('href')).toBe('/admin/apps?stack=docs')
+    fireEvent.click(link)
+    expect(window.location.pathname + window.location.search).toBe('/admin/apps?stack=docs')
   })
 })

@@ -2,13 +2,13 @@ import { useId, useRef, useState, type ClipboardEvent, type FormEvent } from 're
 import { putSecret, type Secret, type SecretPath, type SecretScope } from '../api/client'
 import { Drawer } from '../components/Drawer'
 import { Icon, type IconName } from '../components/Icon'
-import { Button, Notice } from '../components/ui'
+import { Button, Notice, iconButton } from '../components/ui'
 import { findProblem } from '../lib/secrets'
 import { useProtectedChange, type RunWithStepUp } from '../lib/stepUp'
 import { useResource } from '../lib/useResource'
 
 const field =
-  'h-9 w-full min-w-0 rounded-lg border border-line-strong bg-surface px-2.5 text-[13px] placeholder:text-faint focus:border-mint/60 focus:outline-none'
+  'h-9 touch-target w-full min-w-0 rounded-lg border border-line-strong bg-surface px-2.5 text-[13px] placeholder:text-faint focus:border-mint/60 focus:outline-none'
 
 interface Row {
   id: number
@@ -24,7 +24,7 @@ function IconButton({ icon, label, ...props }: { icon: IconName; label: string; 
       aria-label={label}
       title={label}
       {...props}
-      className="grid size-9 shrink-0 place-items-center rounded-lg border border-line text-faint hover:text-ink disabled:opacity-40"
+      className={`${iconButton} border-line text-faint hover:text-ink disabled:opacity-40 lg:size-9`}
     >
       <Icon name={icon} className="size-4" />
     </button>
@@ -44,7 +44,7 @@ function ValueField({ row, name, onChange }: { row: Row; name: string; onChange:
         autoComplete="off"
         autoCapitalize="off"
         onChange={(event) => onChange(event.target.value)}
-        className={`${field} h-auto min-h-9 py-[7px] font-mono text-[12.5px]`}
+        className={`${field} h-auto py-[7px] font-mono text-[12.5px] lg:min-h-9`}
       />
     )
   }

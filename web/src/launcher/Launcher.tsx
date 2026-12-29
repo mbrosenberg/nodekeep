@@ -110,16 +110,25 @@ function AdminTile({ tile, status }: { tile: LauncherTile; status: Status }) {
   )
 }
 
-function Section({ id, title, note, children }: { id: string; title: string; note: ReactNode; children: ReactNode }) {
+/** With one or two tiles, a section is in the middle of large screens, and no wider than the search above. */
+function sectionLayout(size: number): { section: string; grid: string } {
+  if (size === 1) return { section: 'lg:mx-auto lg:max-w-[312px]', grid: 'lg:grid-cols-1' }
+  if (size === 2) return { section: 'lg:mx-auto lg:max-w-[640px]', grid: 'lg:grid-cols-2' }
+  return { section: '', grid: 'lg:grid-cols-5' }
+}
+
+/** size is how many tiles there are without a search, so that typing does not move them. */
+function Section({ id, title, note, size, children }: { id: string; title: string; note: ReactNode; size: number; children: ReactNode }) {
+  const { section, grid } = sectionLayout(size)
   return (
-    <section aria-labelledby={id} className="mb-6 lg:mb-9">
+    <section aria-labelledby={id} className={`mb-6 lg:mb-9 ${section}`}>
       <div className="mx-0.5 mb-3 flex items-center justify-between gap-2.5">
         <h2 id={id} className="text-[12.5px] font-semibold tracking-[0.1em] text-muted uppercase">
           {title}
         </h2>
         <span className="inline-flex items-center gap-1.5 text-xs text-faint">{note}</span>
       </div>
-      <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3 lg:grid-cols-5 lg:gap-4">{children}</div>
+      <div className={`grid grid-cols-2 gap-2.5 md:grid-cols-3 lg:gap-4 ${grid}`}>{children}</div>
     </section>
   )
 }
@@ -151,7 +160,7 @@ function SearchField({ value, onChange }: { value: string; onChange: (value: str
         onKeyDown={(event) => event.key === 'Escape' && onChange('')}
         className="min-w-0 flex-1 bg-transparent placeholder:text-faint focus:outline-none [&::-webkit-search-cancel-button]:hidden"
       />
-      <kbd aria-hidden="true" className="rounded-md border border-line-strong bg-raised px-1.5 py-1 font-mono text-[11px] leading-none font-semibold text-muted">
+      <kbd aria-hidden="true" className="hidden rounded-md border border-line-strong bg-raised px-1.5 py-1 font-mono text-[11px] leading-none font-semibold text-muted sm:inline-flex">
         /
       </kbd>
     </label>
@@ -170,9 +179,9 @@ export function Launcher() {
   const [query, setQuery] = useState('')
 
   const needle = query.trim().toLowerCase()
+  const tilesOf = (id: 'applications' | 'admin') => launcher?.groups.find((group) => group.id === id)?.tiles ?? []
   const visible = (id: 'applications' | 'admin') => {
-    const tiles = launcher?.groups.find((group) => group.id === id)?.tiles ?? []
-    return tiles.filter((tile) => `${tile.name} ${tile.description ?? ''}`.toLowerCase().includes(needle))
+    return tilesOf(id).filter((tile) => `${tile.name} ${tile.description ?? ''}`.toLowerCase().includes(needle))
   }
   const applications = visible('applications')
   // The server sends no admin tiles to members. Checking the role as well keeps
@@ -206,7 +215,7 @@ export function Launcher() {
           <p className="py-8 text-center text-muted">{needle ? `Nothing matches “${query.trim()}”.` : 'No applications are configured yet.'}</p>
         )}
         {applications.length > 0 && (
-          <Section id="applications" title="Applications" note={applications.length === 1 ? '1 app' : `${applications.length} apps`}>
+          <Section id="applications" title="Applications" note={applications.length === 1 ? '1 app' : `${applications.length} apps`} size={tilesOf('applications').length}>
             {applications.map((tile) => (
               <ApplicationTile key={tile.id} tile={tile} status={live.apps[tile.id] ?? tile.status} />
             ))}
@@ -216,6 +225,7 @@ export function Launcher() {
           <Section
             id="admin"
             title="Admin"
+            size={tilesOf('admin').length}
             note={
               <>
                 <Icon name="lock" className="size-[13px]" />

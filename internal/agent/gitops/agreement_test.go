@@ -3,6 +3,7 @@ package gitops
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -26,6 +27,8 @@ func TestAgreementWithCompose(t *testing.T) {
 	const bom = "\uFEFF"
 	for name, tt := range map[string]struct {
 		files map[string]string
+		// host are the files in a directory for env_file, if there is one.
+		host map[string]string
 		// rejected stacks must be invalid for Nodekeep, whatever Compose makes of them.
 		rejected bool
 	}{
@@ -103,6 +106,37 @@ services:
 			".env":         "A=\"x\" COMPOSE_PROFILES=hidden\n",
 			"compose.yaml": "services:\n  web: {image: a}\n  hidden: {image: b, profiles: [hidden]}\n",
 		}},
+		"env_file of the host": {
+			files: map[string]string{
+				".env":    "TAG=2\nDIRECTORY=" + envDirPlaceholder + "\n",
+				"web.env": "LOCAL=1\nBOTH=repository\n",
+				"compose.yaml": `
+services:
+  web:
+    image: demo/app:${TAG}
+    env_file:
+      - web.env
+      - ` + envDirPlaceholder + `/web.env
+      - {path: "${DIRECTORY}/sub/link.env", required: true}
+      - {path: ` + envDirPlaceholder + `/missing.env, required: false}
+    volumes: ["./data:/data", "named:/named"]
+  worker: {image: demo/worker, env_file: ` + envDirPlaceholder + `/web.env}
+volumes: {named: }
+`},
+			host: map[string]string{
+				"web.env":      "# comment\nBOTH=host\nexport TOKEN=\"abc $TAG\"\nQUOTED='single $TAG'\nTAG\nUNSET\n",
+				"sub/real.env": "LINKED=yes\n",
+			},
+		},
+		"env_file outside the directory of the host": {rejected: true, host: map[string]string{"web.env": ""}, files: map[string]string{
+			"compose.yaml": "services: {web: {image: a, env_file: " + envDirPlaceholder + "/../web.env}}\n",
+		}},
+		"volume in the directory of the host": {rejected: true, host: map[string]string{"web.env": ""}, files: map[string]string{
+			"compose.yaml": "services: {web: {image: a, volumes: ['" + envDirPlaceholder + ":/env']}}\n",
+		}},
+		"volume of a hook in the directory of the host": {rejected: true, host: map[string]string{"web.env": ""}, files: map[string]string{
+			"compose.yaml": "services: {web: {image: a, pre_start: [{image: b, volumes: ['" + envDirPlaceholder + ":/env']}]}}\n",
+		}},
 		"value that cannot be read": {rejected: true, files: map[string]string{
 			".env":         "TAG=1\nIMAGE=nginx:${TAG}${\n",
 			"compose.yaml": "services: {web: {image: '${IMAGE:-nginx}'}}\n",
@@ -113,7 +147,15 @@ services:
 			for path, content := range tt.files {
 				files["stacks/app/"+path] = content
 			}
-			tree := newTree(t, files)
+			var tree tree
+			var envFileDirs []string
+			if tt.host == nil {
+				tree = newTree(t, files)
+			} else {
+				directory := newEnvDir(t, tt.host)
+				symlink(t, "real.env", filepath.Join(directory, "sub/link.env"))
+				tree, envFileDirs = newTreeWithEnvDir(t, files, directory), []string{directory}
+			}
 			stack, err := tree.load("app")
 			if tt.rejected {
 				if err == nil {
@@ -124,7 +166,7 @@ services:
 			if err != nil {
 				t.Fatalf("load() = %v", err)
 			}
-			e, err := New(Config{Directory: tree.root, Branch: "main", DockerSocket: "/run/fake.sock", DockerCommand: docker}, &fakeDocker{}, runs.NewTracker())
+			e, err := New(Config{Directory: tree.root, Branch: "main", DockerSocket: "/run/fake.sock", DockerCommand: docker, EnvFileDirs: envFileDirs}, &fakeDocker{}, runs.NewTracker())
 			if err != nil {
 				t.Fatal(err)
 			}

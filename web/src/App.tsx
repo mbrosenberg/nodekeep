@@ -109,7 +109,8 @@ function Loading() {
 
 function SignIn({ reason }: { reason: 'none' | 'failed' | 'left' }) {
   const path = usePath()
-  const login = path === '/' ? '/auth/login' : `/auth/login?returnTo=${encodeURIComponent(path)}`
+  // The parameters say which part of the page to open, such as the review of a stack.
+  const login = path === '/' ? '/auth/login' : `/auth/login?returnTo=${encodeURIComponent(path + window.location.search)}`
   return (
     <Screen title={reason === 'left' ? 'You are signed out' : 'Sign in to Nodekeep'}>
       {reason === 'failed' ? (

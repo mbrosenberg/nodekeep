@@ -534,6 +534,10 @@ ${off}NODEKEEP_AGENT_CERTIFICATE_FILE=$data/traefik/acme.json
 # Clone of the configuration repository.
 #NODEKEEP_AGENT_CONFIG_REPO=/var/lib/nodekeep-agent/config
 
+# Directory outside the clone whose files stacks may name in env_file, by their
+# absolute path. It should contain nothing else.
+#NODEKEEP_ENV_FILE_DIR=/etc/nodekeep-env
+
 # Backups with restic, for the agent and for nodekeep-backup.timer. The paths leave out
 # the keys in $platform/openbao and $platform/pocket-id, and
 # the credentials in $settings: they must not lie next to the data that they protect.

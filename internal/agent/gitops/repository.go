@@ -186,6 +186,8 @@ func (e *Engine) check(ctx context.Context) error {
 // track. The check for local changes does not see such a file if .gitignore
 // names it, and whoever can push decides what .gitignore names: a file that
 // somebody once left on the host would take effect without being in any commit.
+// Files in a directory of Config.EnvFileDirs are exempt: the administrator of the
+// host has permitted them, and nobody can choose them with a push.
 // The caller holds e.files.
 func (e *Engine) committed(ctx context.Context, stacks map[string]definition) error {
 	var paths []string

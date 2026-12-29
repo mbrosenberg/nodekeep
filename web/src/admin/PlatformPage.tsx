@@ -1,9 +1,11 @@
+import { Icon } from '../components/Icon'
 import { Link } from '../components/Link'
-import { Address, Card, Empty, ErrorLine, Fact, Notice, Pill } from '../components/ui'
+import { Address, Card, Empty, ErrorLine, Fact, Notice, Pill, textLink } from '../components/ui'
+import { useAccount } from '../lib/account'
 import { useSync } from '../lib/actions'
 import { containerStatus, platformStack } from '../lib/containers'
 import { dayAndTime } from '../lib/format'
-import { driftStatus, runningContainers, stackStatus, syncStatus } from '../lib/git'
+import { driftStatus, runningContainers, stackPath, stackStatus, syncStatus } from '../lib/git'
 import { useLive } from '../lib/live'
 import { useStacks } from '../lib/useStacks'
 import { SyncButton, SyncResult } from './GitBar'
@@ -64,8 +66,12 @@ function RepositoryCard() {
   )
 }
 
-/** The services that Nodekeep relies on. Their containers may have any name. */
+/**
+ * The services that Nodekeep relies on. Their containers may have any name. Those
+ * whose address the launcher configuration contains link to their web interface.
+ */
 function PlatformStackCard() {
+  const links = useAccount().launcher?.adminLinks ?? {}
   const { containers: list, containersError: error } = useLive()
   const services = list?.docker_available ? platformStack(list.containers) : []
   const running = services.filter(({ container }) => container && containerStatus(container).tone === 'ok').length
@@ -80,12 +86,24 @@ function PlatformStackCard() {
       {list && !list.docker_available && <Empty>The host agent cannot reach Docker.</Empty>}
       {services.length > 0 && (
         <ul className="grid sm:grid-cols-2 xl:grid-cols-5">
-          {services.map(({ name, role, container }) => {
+          {services.map(({ id, name, role, container }) => {
+            const link = links[id]
             const status = container ? containerStatus(container) : { tone: 'muted' as const, label: 'Not found' }
             return (
-              <li key={name} className="flex min-w-0 items-center gap-3 border-b border-line px-4 py-3 last:border-b-0 xl:flex-col xl:items-start xl:gap-2 xl:border-r xl:border-b-0 xl:last:border-r-0">
+              <li key={name} className="relative flex min-w-0 items-center gap-3 border-b border-line px-4 py-3 last:border-b-0 xl:flex-col xl:items-start xl:gap-2 xl:border-r xl:border-b-0 xl:last:border-r-0 has-[a]:hover:bg-raised/60">
                 <div className="min-w-0 flex-1 xl:w-full">
-                  <b className="block truncate text-[13px] font-semibold">{name}</b>
+                  <b className="flex items-center gap-1.5 text-[13px] font-semibold">
+                    {link ? (
+                      // The link covers the whole tile.
+                      <a href={link} target="_blank" rel="noopener noreferrer" className="flex min-w-0 items-center gap-1.5 after:absolute after:inset-0">
+                        <span className="truncate">{name}</span>
+                        <span className="sr-only">(opens in a new tab)</span>
+                        <Icon name="external" className="size-3.5 text-faint" />
+                      </a>
+                    ) : (
+                      <span className="truncate">{name}</span>
+                    )}
+                  </b>
                   <span className="block truncate text-[11.5px] text-faint">{role}</span>
                   <span className="mt-0.5 block truncate font-mono text-[11px] text-muted" title={container?.image}>
                     {container ? container.image.split('/').at(-1) : 'No container on this host'}
@@ -114,18 +132,21 @@ function StacksSummary() {
         {data?.stacks.map((stack) => {
           const status = stackStatus(stack)
           return (
-            <li key={stack.name} className="flex items-center gap-3 border-b border-line px-4 py-2.5">
-              <div className="min-w-0 flex-1">
-                <b className="block truncate text-[13px] font-semibold">{stack.name}</b>
-                <span className="block truncate text-[11.5px] text-faint">{runningContainers(stack)}</span>
-              </div>
-              <Pill tone={status.tone}>{status.label}</Pill>
+            <li key={stack.name} className="border-b border-line">
+              <Link href={stackPath(stack.name)} title={`Review ${stack.name}`} className="flex items-center gap-3 px-4 py-2.5 -outline-offset-2 hover:bg-raised/60">
+                <span className="min-w-0 flex-1">
+                  <b className="block truncate text-[13px] font-semibold">{stack.name}</b>
+                  <span className="block truncate text-[11.5px] text-faint">{runningContainers(stack)}</span>
+                </span>
+                <Pill tone={status.tone}>{status.label}</Pill>
+                <Icon name="chevron" className="size-4 text-faint" />
+              </Link>
             </li>
           )
         })}
       </ul>
       <p className="px-4 py-3 text-[13px]">
-        <Link href="/admin/apps" className="font-semibold text-mint hover:underline">
+        <Link href="/admin/apps" className={textLink}>
           Review and apply stacks
         </Link>
       </p>

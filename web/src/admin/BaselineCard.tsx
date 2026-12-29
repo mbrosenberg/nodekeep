@@ -21,16 +21,16 @@ function ControlRow({ control }: { control: BaselineControl }) {
   const state = controlStates[control.status]
   return (
     <Row>
-      <Cell wide>
+      <Cell label="Control" place="title">
         <b className="block text-[13px] font-semibold">{control.name}</b>
       </Cell>
       <Cell label="Category">
         <span className="text-[12.5px] text-muted">{control.category}</span>
       </Cell>
-      <Cell label="Summary" wide>
+      <Cell label="Summary">
         <span className="text-[12.5px] text-muted [overflow-wrap:anywhere]">{control.summary || '–'}</span>
       </Cell>
-      <Cell>
+      <Cell label="Status" place="status">
         <div className="lg:text-right">
           <Pill tone={state.tone}>{state.label}</Pill>
         </div>

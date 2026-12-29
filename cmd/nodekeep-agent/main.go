@@ -41,6 +41,7 @@ type config struct {
 	dockerSocket string
 	configRepo   string
 	configBranch string
+	envFileDirs  []string
 	openbao      openbao.Config
 	certificate  string
 	backup       backup.Config
@@ -58,6 +59,7 @@ func parseConfig(args []string) (config, error) {
 	flags.StringVar(&cfg.dockerSocket, "docker-socket", "/var/run/docker.sock", "Unix socket of the Docker Engine")
 	flags.StringVar(&cfg.configRepo, "config-repo", "", "absolute path of the local clone of the configuration repository; without it, stacks cannot be compared or applied")
 	flags.StringVar(&cfg.configBranch, "config-branch", "main", "branch of the configuration repository that defines the desired state")
+	flags.Func("env-file-dir", "absolute paths of directories outside the configuration repository, separated by commas; the env_file setting of a stack, and no other, may name files in them by their absolute path; without it, stacks can use files of the repository only", pathList(&cfg.envFileDirs))
 	flags.StringVar(&cfg.openbao.Address, "openbao-addr", "", "address of OpenBao: https://host:port, http://localhost:port, or unix:///path; without it, secrets cannot be managed")
 	flags.StringVar(&cfg.openbao.CAFile, "openbao-ca-file", "", "PEM file with the certificates to trust for OpenBao instead of those of the system")
 	flags.StringVar(&cfg.openbao.TokenFile, "openbao-token-file", "", "file with the OpenBao token; must belong to root and be accessible to nobody else")
@@ -65,12 +67,7 @@ func parseConfig(args []string) (config, error) {
 	flags.StringVar(&cfg.certificate, "certificate-file", "", "TLS certificate whose expiry is shown: a PEM file, or the acme.json of Traefik")
 	flags.StringVar(&cfg.backup.Repository, "restic-repository", "", "restic repository for backups; if it contains credentials, use the environment variable, because every user can see arguments")
 	flags.StringVar(&cfg.backup.PasswordFile, "restic-password-file", "", "file with the password of the repository; must belong to root and be accessible to nobody else")
-	flags.Func("backup-paths", "absolute paths to back up, separated by commas", func(value string) error {
-		for path := range strings.SplitSeq(value, ",") {
-			cfg.backup.Paths = append(cfg.backup.Paths, strings.TrimSpace(path))
-		}
-		return nil
-	})
+	flags.Func("backup-paths", "absolute paths to back up, separated by commas", pathList(&cfg.backup.Paths))
 	flags.StringVar(&cfg.backup.TestDir, "restore-test-dir", "/var/tmp", "directory where restore tests write temporary files; needs space for a complete snapshot")
 	flags.StringVar(&cfg.backup.Schedule, "backup-schedule", "", `when a timer of the host makes backups, for example "Daily at 03:00"; shown to administrators, not executed`)
 	flags.StringVar(&cfg.backup.TestSchedule, "restore-test-schedule", "", "when restores are tested; shown to administrators, not executed")
@@ -92,8 +89,11 @@ func parseConfig(args []string) (config, error) {
 		return nil
 	})
 	flags.BoolVar(&cfg.showVersion, "version", false, "print version information and exit")
-	if err := envflag.Parse(flags, args, "NODEKEEP_AGENT_", map[string]string{"version": ""}); err != nil {
+	if err := envflag.Parse(flags, args, "NODEKEEP_AGENT_", map[string]string{"version": "", "env-file-dir": "NODEKEEP_ENV_FILE_DIR"}); err != nil {
 		return config{}, err
+	}
+	if cfg.configRepo == "" && len(cfg.envFileDirs) > 0 {
+		return config{}, errors.New("--env-file-dir requires --config-repo")
 	}
 	if cfg.openbao.Address == "" && cfg.openbao != (openbao.Config{}) {
 		return config{}, errors.New("the other --openbao settings require --openbao-addr")
@@ -104,6 +104,16 @@ func parseConfig(args []string) (config, error) {
 	cfg.backup.CacheDir = cfg.cacheDir
 	cfg.allowlist.UIDs = append(cfg.allowlist.UIDs, uint32(os.Getuid()))
 	return cfg, nil
+}
+
+// pathList returns a flag parser that adds comma-separated paths to target.
+func pathList(target *[]string) func(string) error {
+	return func(value string) error {
+		for path := range strings.SplitSeq(value, ",") {
+			*target = append(*target, strings.TrimSpace(path))
+		}
+		return nil
+	}
 }
 
 // idList returns a flag parser that adds comma-separated numeric IDs to target.
@@ -178,9 +188,9 @@ func run(ctx context.Context, cfg config, logger *slog.Logger) error {
 	}()
 	var config *gitops.Engine
 	if cfg.configRepo != "" {
-		config, err = gitops.New(gitops.Config{Directory: cfg.configRepo, Branch: cfg.configBranch, DockerSocket: cfg.dockerSocket}, engine, tracker)
+		config, err = gitops.New(gitops.Config{Directory: cfg.configRepo, Branch: cfg.configBranch, EnvFileDirs: cfg.envFileDirs, DockerSocket: cfg.dockerSocket}, engine, tracker)
 		if err != nil {
-			return fmt.Errorf("--config-repo: %w", err)
+			return fmt.Errorf("configuration repository: %w", err)
 		}
 	} else {
 		slog.Warn("no configuration repository is set up; use --config-repo to compare and apply stacks")

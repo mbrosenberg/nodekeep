@@ -21,6 +21,16 @@ func TestLoad(t *testing.T) {
 		{"bad ID", `{"applications":[{"id":"A b","name":"A","url":"https://example.net/"}]}`, false},
 		{"duplicate ID", `{"applications":[{"id":"a","name":"A","url":"https://example.net/"},{"id":"a","name":"B","url":"https://example.net/"}]}`, false},
 		{"missing name", `{"applications":[{"id":"a","url":"https://example.net/"}]}`, false},
+		{"admin links", `{"applications":[],"adminLinks":{"openbao":"https://bao.home.example.dev/ui/","pocket-id":"http://id.home.example.dev:1411"}}`, true},
+		{"no admin links", `{"adminLinks":{}}`, true},
+		{"script URL of a service", `{"adminLinks":{"openbao":"javascript:alert(1)"}}`, false},
+		{"script URL in capitals", `{"adminLinks":{"openbao":"JavaScript://home.example.dev/%0aalert(1)"}}`, false},
+		{"data URL of a service", `{"adminLinks":{"openbao":"data:text/html,x"}}`, false},
+		{"path of a service", `{"adminLinks":{"openbao":"/ui/"}}`, false},
+		{"service without a URL", `{"adminLinks":{"openbao":""}}`, false},
+		{"service without a host", `{"adminLinks":{"openbao":"https:///ui/"}}`, false},
+		{"bad ID of a service", `{"adminLinks":{"Open Bao":"https://bao.home.example.dev/"}}`, false},
+		{"service that is not a link", `{"adminLinks":{"openbao":{"url":"https://bao.home.example.dev/"}}}`, false},
 		{"unknown field", `{"apps":[]}`, false},
 	}
 	for _, tt := range tests {
@@ -29,8 +39,12 @@ func TestLoad(t *testing.T) {
 			if err := os.WriteFile(path, []byte(tt.content), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := Load(path); (err == nil) != tt.valid {
+			cfg, err := Load(path)
+			if (err == nil) != tt.valid {
 				t.Errorf("Load() = %v, want valid %t", err, tt.valid)
+			}
+			if tt.name == "admin links" && cfg.AdminLinks["openbao"] != "https://bao.home.example.dev/ui/" {
+				t.Errorf("admin links = %v", cfg.AdminLinks)
 			}
 		})
 	}

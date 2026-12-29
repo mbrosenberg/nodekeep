@@ -89,7 +89,9 @@ func (a *API) getLauncher(w http.ResponseWriter, r *http.Request, u user) error 
 
 	instance := instanceInfo{BaseDomain: a.Launcher.BaseDomain, Version: a.Version}
 	admin := u.Role == rbac.Admin
+	var links map[string]string
 	if admin {
+		links = a.Launcher.AdminLinks
 		instance.AdminGroup = a.Roles.AdminGroup
 		if host, err := a.Telemetry.Host(ctx); err == nil {
 			instance.Hostname, instance.OS = host.Hostname, host.OS
@@ -100,9 +102,10 @@ func (a *API) getLauncher(w http.ResponseWriter, r *http.Request, u user) error 
 		statuses = a.Launcher.Statuses(list)
 	}
 	writeJSON(w, http.StatusOK, struct {
-		Groups   []launcher.Group `json:"groups"`
-		Instance instanceInfo     `json:"instance"`
-	}{a.Launcher.Groups(admin, statuses), instance})
+		Groups     []launcher.Group  `json:"groups"`
+		Instance   instanceInfo      `json:"instance"`
+		AdminLinks map[string]string `json:"adminLinks,omitempty"`
+	}{a.Launcher.Groups(admin, statuses), instance, links})
 	return nil
 }
 

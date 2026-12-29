@@ -58,3 +58,8 @@ const drifts: Record<NonNullable<Stack['drift']>, Status> = {
 export function stackStatus({ drift }: Pick<Stack, 'drift'>): Status {
   return drift === null ? { tone: 'muted', label: 'Unknown' } : drifts[drift]
 }
+
+/** Where the review of a stack is. */
+export function stackPath(name: string): string {
+  return `/admin/apps?stack=${encodeURIComponent(name)}`
+}

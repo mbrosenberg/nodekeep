@@ -3,7 +3,8 @@ import { AccountControls } from '../components/AccountControls'
 import { Brand } from '../components/Brand'
 import { Icon } from '../components/Icon'
 import { Link } from '../components/Link'
-import { Bar, Dot, Notice } from '../components/ui'
+import { Bar, Dot, iconButton, Notice } from '../components/ui'
+import { useAccount } from '../lib/account'
 import { mib, percent, timeOfDay, uptime } from '../lib/format'
 import { useLive, type Connection } from '../lib/live'
 import { navigate } from '../lib/router'
@@ -98,7 +99,7 @@ function ConnectionPill() {
 
 function FilterField({ placeholder, value, onChange }: { placeholder: string; value: string; onChange: (value: string) => void }) {
   return (
-    <label className="flex h-9 w-full max-w-[500px] items-center gap-2.5 rounded-[10px] border border-line-strong bg-surface px-3 text-[13px] focus-within:border-mint/60">
+    <label className="flex h-9 touch-target w-full max-w-[500px] items-center gap-2.5 rounded-[10px] border border-line-strong bg-surface px-3 text-[13px] focus-within:border-mint/60">
       <Icon name="search" className="size-4 text-faint" />
       <input
         type="search"
@@ -114,6 +115,7 @@ function FilterField({ placeholder, value, onChange }: { placeholder: string; va
 }
 
 export default function AdminShell({ path }: { path: string }) {
+  const { user } = useAccount()
   const area = [...areas, activity].find((candidate) => candidate.path === path)
   // The filter belongs to one page.
   const [filter, setFilter] = useState({ path, text: '' })
@@ -152,7 +154,8 @@ export default function AdminShell({ path }: { path: string }) {
         <header className="sticky top-0 z-20 border-b border-line bg-canvas/88 backdrop-blur-[10px]">
           <div className="flex h-[52px] items-center justify-between gap-2.5 px-3.5 lg:h-14 lg:gap-4 lg:px-6">
             <div className="lg:hidden">
-              <Brand />
+              {/* The role switcher of the demo needs the space of the name. */}
+              <Brand short={user.authentication.method === 'demo'} />
             </div>
             <div className="hidden items-center gap-1.5 text-[13.5px] whitespace-nowrap lg:flex">
               <span className="text-faint">Admin</span>
@@ -160,17 +163,25 @@ export default function AdminShell({ path }: { path: string }) {
               <b className="font-semibold">{area.name}</b>
             </div>
             <div className="hidden min-w-0 flex-1 justify-center lg:flex">{field}</div>
-            <div className="flex items-center gap-2">
+            <div className="flex min-w-0 items-center gap-1.5 lg:gap-2">
               <div className="hidden lg:block">
                 <ConnectionPill />
               </div>
+              <Link
+                href={activity.path}
+                aria-label={activity.name}
+                aria-current={area === activity ? 'page' : undefined}
+                className={`${iconButton} lg:hidden ${area === activity ? 'border-mint/45 bg-emerald/10 text-mint' : 'border-line text-muted'}`}
+              >
+                <Icon name={activity.icon} className="size-4" />
+              </Link>
               {field && (
                 <button
                   type="button"
                   aria-label="Filter"
                   aria-expanded={searching}
                   onClick={() => setSearching(!searching)}
-                  className="grid size-[30px] place-items-center rounded-lg border border-line text-muted lg:hidden"
+                  className={`${iconButton} lg:hidden ${searching ? 'border-line-strong bg-raised text-ink' : 'border-line text-muted'}`}
                 >
                   <Icon name="search" className="size-[15px]" />
                 </button>

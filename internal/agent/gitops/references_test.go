@@ -1,9 +1,12 @@
 package gitops
 
 import (
+	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/secrets"
 )
@@ -36,5 +39,19 @@ func TestSecretReferences(t *testing.T) {
 	r.commit(r.local, "Break the settings", map[string]string{"nodekeep.yaml": "version: 9\n"})
 	if _, err := e.SecretReferences(t.Context()); err == nil {
 		t.Error("SecretReferences() of a broken repository succeeded")
+	}
+}
+
+// TestMentionedSecretsIsBounded covers a file that consists of paths of secrets.
+func TestMentionedSecretsIsBounded(t *testing.T) {
+	var content strings.Builder
+	count := 0
+	for ; content.Len() < maxFileBytes; count++ {
+		fmt.Fprintf(&content, "secret/apps/a/%d\n", count)
+	}
+	paths := map[secrets.Path]struct{}{}
+	elapsed, _ := measure(func() { mentionedSecrets([]byte(content.String()), paths) })
+	if len(paths) != count || elapsed > 3*time.Second {
+		t.Errorf("found %d of %d paths in %s", len(paths), count, elapsed)
 	}
 }

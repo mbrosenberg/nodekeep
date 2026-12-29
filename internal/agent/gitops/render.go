@@ -186,5 +186,8 @@ func (e *Engine) confirm(ctx context.Context, stack definition, redactor *comman
 	if difference := stack.difference(rendered); difference != "" {
 		return fmt.Errorf("nothing was applied, because Compose reads the stack differently than the review shows: %s", difference)
 	}
+	if err := e.envDirs.protectRendered(stack.directory, output); err != nil {
+		return fmt.Errorf("nothing was applied: %w", err)
+	}
 	return nil
 }
