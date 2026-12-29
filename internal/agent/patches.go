@@ -18,6 +18,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/debian"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
+	"github.com/mbrosenberg/nodekeep/internal/agent/registry"
 	"github.com/mbrosenberg/nodekeep/internal/agent/scan"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
@@ -206,13 +207,20 @@ func titleOfPatches(patches []*patch) string {
 	}
 }
 
-// digestOf returns the digest with which the registry knows the image of a target.
+// digestOf returns the digest with which the registry knows the image of a target. Another
+// one can have the same image with another digest.
 func (s *service) digestOf(ctx context.Context, target *target) string {
 	image, err := s.Docker.Image(ctx, target.imageID)
-	if err != nil || len(image.Digests) == 0 {
+	if err != nil {
 		return ""
 	}
-	return image.Digests[0]
+	wanted := readImage(target.image)
+	for _, name := range image.Names {
+		if other, err := registry.Parse(name); err == nil && other.Registry == wanted.Registry && other.Repository == wanted.Repository {
+			return other.Digest
+		}
+	}
+	return ""
 }
 
 // scanAgain scans the images that are new, and the node if its packages are. What was done
@@ -221,7 +229,8 @@ func (s *service) scanAgain(node bool) change.Step {
 	return change.Step{Title: "Scan again", Do: func(ctx context.Context, run *change.Run) error {
 		view, err := s.scanned(ctx)
 		if err != nil {
-			return err
+			run.Warn(err.Error())
+			return nil
 		}
 		for _, target := range view.targets {
 			var err error

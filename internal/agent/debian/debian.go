@@ -37,16 +37,30 @@ type Upgrade struct {
 	Source string
 	// From is empty if the package is new.
 	From, To string
+	// SourceTo is the version of the source if it is not To. Some packages count for
+	// themselves: libdevmapper1.02.1 2:1.02.205-2 is built from lvm2 2.03.31-2.
+	SourceTo string
+}
+
+// SourceOf returns the source with which the lists of vulnerabilities know a package. The
+// signed kernel of Debian has one of its own, such as "linux-signed-arm64", of which they
+// know nothing.
+func SourceOf(source string) string {
+	if strings.HasPrefix(source, "linux-signed-") {
+		return "linux"
+	}
+	return source
 }
 
 // Kernel reports whether the package only does something after the next start of the node.
 func (u Upgrade) Kernel() bool {
-	return strings.HasPrefix(u.Package, "linux-image-") || strings.HasPrefix(u.Source, "linux-signed-") || u.Source == "linux"
+	return strings.HasPrefix(u.Package, "linux-image-") || u.Source == "linux"
 }
 
 // RestartsDocker reports whether all containers stop for a moment.
 func (u Upgrade) RestartsDocker() bool {
-	return u.Package == "docker-ce" || u.Package == "containerd.io"
+	// Those of Docker, and those of Debian.
+	return slices.Contains([]string{"docker-ce", "containerd.io", "docker.io", "containerd"}, u.Package)
 }
 
 // Packages are those of the node.
@@ -114,7 +128,8 @@ func (p Packages) installed(ctx context.Context, names ...string) (map[string]st
 	sources := map[string]string{}
 	for line := range strings.Lines(string(output)) {
 		if fields := strings.Fields(line); len(fields) == 4 && fields[0] == "installed" {
-			sources[fields[1]], sources[fields[1]+":"+fields[2]] = fields[3], fields[3]
+			source := SourceOf(fields[3])
+			sources[fields[1]], sources[fields[1]+":"+fields[2]] = source, source
 		}
 	}
 	return sources, nil
@@ -166,7 +181,45 @@ func (p Packages) simulate(ctx context.Context, args ...string) ([]Upgrade, erro
 		}
 	}
 	slices.SortFunc(upgrades, func(a, b Upgrade) int { return cmp.Compare(a.Package, b.Package) })
-	return upgrades, nil
+	return upgrades, p.addSourceVersions(ctx, upgrades)
+}
+
+// sourceField matches the source of a package if its version is another one.
+var sourceField = regexp.MustCompile(`^\S+ \((\S+)\)$`)
+
+func (p Packages) addSourceVersions(ctx context.Context, upgrades []Upgrade) error {
+	if len(upgrades) == 0 {
+		return nil
+	}
+	args := []string{"apt-cache", "show"}
+	for _, upgrade := range upgrades {
+		args = append(args, upgrade.Package+"="+upgrade.To)
+	}
+	output, err := p.Runner.Output(ctx, command.Command{Args: args})
+	var exit *command.ExitError
+	if errors.As(err, &exit) { // It does not know one of them, and still shows the others.
+		output, err = exit.Output, nil
+	}
+	if err != nil {
+		return err
+	}
+	versions := map[string]string{}
+	for record := range strings.SplitSeq(string(output), "\n\n") {
+		fields := map[string]string{}
+		for line := range strings.Lines(record) {
+			if name, value, ok := strings.Cut(line, ": "); ok {
+				fields[name] = strings.TrimSpace(value)
+			}
+		}
+		if match := sourceField.FindStringSubmatch(fields["Source"]); match != nil {
+			versions[fields["Package"]+"="+fields["Version"]] = match[1]
+		}
+	}
+	for i, upgrade := range upgrades {
+		name, _, _ := strings.Cut(upgrade.Package, ":")
+		upgrades[i].SourceTo = versions[name+"="+upgrade.To]
+	}
+	return nil
 }
 
 // Keep stores the installed versions of packages in a directory, for Restore. Debian does
@@ -235,6 +288,14 @@ func (p Packages) Restore(ctx context.Context, dir string, log func(string)) err
 		if upgrade.From == "" {
 			added = append(added, upgrade.Package)
 		}
+	}
+	// apt refuses everything after an installation that was interrupted. If this fails, the
+	// older packages may still repair it.
+	if err := p.Runner.Stream(ctx, command.Command{
+		Args: []string{"dpkg", "--force-confdef", "--force-confold", "--configure", "--pending"},
+		Env:  []string{"DEBIAN_FRONTEND=noninteractive", "NEEDRESTART_MODE=l"}, Timeout: aptTimeout,
+	}, log); err != nil {
+		log("Some packages are not set up: " + err.Error())
 	}
 	if files, _ := filepath.Glob(filepath.Join(dir, "*.deb")); len(files) > 0 {
 		if err := p.apt(ctx, log, append([]string{"install", "--yes", "--no-remove", "--no-install-recommends", "--allow-downgrades", "--reinstall"}, files...)...); err != nil {

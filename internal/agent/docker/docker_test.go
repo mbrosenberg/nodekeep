@@ -232,3 +232,15 @@ func TestHangingEngine(t *testing.T) {
 		t.Errorf("Containers() = %v, want ErrUnavailable before the caller gives up", err)
 	}
 }
+
+func TestImageName(t *testing.T) {
+	digest := "@sha256:" + strings.Repeat("a", 64)
+	for _, item := range [][3]string{
+		{"example/web:1.0", "", "example/web:1.0"}, {"example/web:1.0" + digest, "example/web:1.0", "example/web:1.0"},
+		{PatchedPrefix + "web:12ab", "example/web:1.0", "example/web:1.0"}, {"evil/web:1.0", "openbao/openbao:2.7.4", "evil/web:1.0"},
+	} {
+		if got := imageName(item[0], item[1]); got != item[2] {
+			t.Errorf("imageName(%q, %q) = %q, want %q", item[0], item[1], got, item[2])
+		}
+	}
+}

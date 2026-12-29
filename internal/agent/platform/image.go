@@ -35,9 +35,6 @@ func (p Pin) Base() Pin { return Pin{Digest: p.Digest} }
 
 const buildTimeout = 30 * time.Minute
 
-// patchedPrefix is in front of the names of the images that this node has made.
-const patchedPrefix = "nodekeep-patched/"
-
 // Reference returns the name of the image that a container starts with.
 func (p Pin) Reference(image string) string {
 	if len(p.Packages) > 0 {
@@ -47,7 +44,7 @@ func (p Pin) Reference(image string) string {
 		if r, err := registry.Parse(image); err == nil {
 			name = r.Base()
 		}
-		return patchedPrefix + name + ":" + hex.EncodeToString(sum[:8])
+		return docker.PatchedPrefix + name + ":" + hex.EncodeToString(sum[:8])
 	}
 	if p.Digest == "" || strings.Contains(image, "@") {
 		return image
@@ -92,8 +89,9 @@ func (p *Platform) build(ctx context.Context, image string, pin Pin, log func(st
 	}
 	return p.withLogins(ctx, func(env []string) error {
 		return p.Runner.Stream(ctx, command.Command{
-			// There is no context, because the new image needs nothing from this node.
-			Args:  []string{"docker", "build", "--progress", "plain", "--tag", pin.Reference(image), "-"},
+			// There is no context, because the new image needs nothing from this node. The
+			// cache would answer the same command with the packages of an earlier patch.
+			Args:  []string{"docker", "build", "--no-cache", "--progress", "plain", "--tag", pin.Reference(image), "-"},
 			Stdin: "FROM " + base.Reference(image) + "\nUSER root\nRUN " + install + "\nUSER " + cmp.Or(found.User, "root") + "\n",
 			Env:   env, Timeout: buildTimeout,
 		}, log)

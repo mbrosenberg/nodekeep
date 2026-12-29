@@ -30,7 +30,7 @@ const answer = `{"Results": [
 ]}`
 
 func TestParse(t *testing.T) {
-	report, err := parse([]byte(answer), "6.12.57+deb13-arm64")
+	report, err := parse(strings.NewReader(answer), "6.12.57+deb13-arm64")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +47,7 @@ func TestParse(t *testing.T) {
 	if !library.Library || library.Severity != Unknown || library.Title != "GHSA-1" || library.Parts != nil {
 		t.Errorf("library = %+v", library)
 	}
-	if _, err := parse([]byte("no JSON"), ""); err == nil {
+	if _, err := parse(strings.NewReader("no JSON"), ""); err == nil {
 		t.Error("parse() takes everything")
 	}
 }
@@ -112,5 +112,17 @@ func TestInstallChecksTheDownload(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(s.Dir); len(entries) > 0 {
 		t.Errorf("the download is still there: %v", entries)
+	}
+}
+
+func TestAdd(t *testing.T) {
+	report := Report{Findings: []Finding{{ID: "CVE-1", Package: "linux", Severity: Low, Parts: []string{"linux-libc-dev"}}}, Details: map[string]Detail{}}
+	report.add(Report{})
+	report.add(Report{
+		Findings: []Finding{{ID: "CVE-1", Package: "linux", Severity: Low, Parts: []string{"linux-image-1"}}, {ID: "CVE-2", Package: "linux", Severity: High}},
+		Details:  map[string]Detail{"CVE-2": {Description: "Two"}},
+	})
+	if len(report.Findings) != 2 || report.Findings[0].ID != "CVE-2" || len(report.Findings[1].Parts) != 2 || report.Details["CVE-2"].Description != "Two" {
+		t.Errorf("report = %+v", report)
 	}
 }

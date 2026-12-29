@@ -184,8 +184,12 @@ func (h *Host) scan(args []string) ([]byte, error) {
 		packages = append(packages, entry{"Name": item.name, "SrcName": item.source})
 		system = append(system, result)
 	}
-	return json.Marshal(entry{"Results": []entry{
+	data, err := json.Marshal(entry{"Results": []entry{
 		{"Class": "os-pkgs", "Packages": packages, "Vulnerabilities": system},
 		{"Class": "lang-pkgs", "Packages": []entry{}, "Vulnerabilities": libraries},
 	}})
+	if err != nil {
+		return nil, err
+	}
+	return nil, os.WriteFile(args[slices.Index(args, "--output")+1], data, 0o600)
 }

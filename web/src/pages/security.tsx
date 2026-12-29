@@ -44,6 +44,11 @@ function SecurityPage({ children }: { children: (data: ListVulnerabilitiesRespon
           {target.problem}
         </Note>
       ))}
+      {data && data.restartFor.length > 0 && (
+        <Note tone="high" title="The node has to restart">
+          It still uses older versions of {data.restartFor.join(', ')}. Until then, their vulnerabilities stay.
+        </Note>
+      )}
       <Load from={security}>{children}</Load>
     </Page>
   )
@@ -78,7 +83,7 @@ function Patches({ data }: { data: ListVulnerabilitiesResponse }) {
   const apply = (patches: Patch[]) => propose.mutate({ case: 'applyPatches', value: { patchIds: patches.map((patch) => patch.id) } })
   return (
     <>
-      {all.length > 1 && (
+      {(all.length > 1 || selected.length > 0) && (
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
           <p className="text-muted min-w-0 flex-1 basis-60 font-sans">
             {selected.length > 0 ? `${selected.length} chosen` : `${all.length} patches close ${count(closed, 'vulnerability', 'vulnerabilities')}.`}

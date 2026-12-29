@@ -26,13 +26,22 @@ func (s *service) planScan(ctx context.Context, _ store.User, c *nodekeepv1.Chan
 	if err != nil {
 		return nil, err
 	}
-	var names []string
+	var chosen []*target
 	for _, id := range request.GetTargets() {
-		i := slices.IndexFunc(targets, func(t *target) bool { return t.id == id })
-		if i < 0 {
+		found := false
+		for _, target := range targets {
+			// The name of an image can stand for several.
+			if target.id != id && target.name() != id {
+				continue
+			}
+			found = true
+			if !slices.Contains(chosen, target) {
+				chosen = append(chosen, target)
+			}
+		}
+		if !found {
 			return nil, fault.Newf("%s does not run here.", id)
 		}
-		names = append(names, targets[i].title)
 	}
 	plan := &change.Plan{Title: "Scan everything", ReadOnly: true, Locks: []string{scanLock}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_SECURITY}}
 	plan.Steps = []change.Step{{Title: "Get the list of vulnerabilities", Do: func(ctx context.Context, run *change.Run) error {
@@ -43,14 +52,14 @@ func (s *service) planScan(ctx context.Context, _ store.User, c *nodekeepv1.Chan
 	case request.GetVersionsOnly():
 		plan.Title = "Look for new versions"
 	case !all:
-		plan.Title = "Scan " + names[0]
-		if n := len(request.GetTargets()); n > 1 {
+		plan.Title = "Scan " + chosen[0].title
+		if n := len(chosen); n > 1 {
 			plan.Title = "Scan " + text.Count(n, "target", "targets")
 		}
 	}
 	if !request.GetVersionsOnly() {
 		for _, target := range targets {
-			if all || slices.Contains(request.GetTargets(), target.id) {
+			if all || slices.Contains(chosen, target) {
 				plan.Steps = append(plan.Steps, s.scanStep(target))
 			}
 		}
@@ -166,17 +175,26 @@ func (s *service) findUpgrades(ctx context.Context, run *change.Run) error {
 		}
 		run.Warn(err.Error())
 	}
-	return s.saveUpgrades(ctx)
+	if err := s.saveUpgrades(ctx); err != nil {
+		if ctx.Err() != nil {
+			return err
+		}
+		run.Warn(err.Error()) // The images are worth it.
+	}
+	return nil
 }
 
 // saveUpgrades stores what apt would install, and what still uses older packages.
 func (s *service) saveUpgrades(ctx context.Context) error {
 	upgrades, err := s.Packages.Upgrades(ctx)
-	if err != nil {
-		return err
+	if err == nil {
+		err = s.Store.SaveFact(ctx, factUpgrades, nodeTarget, upgrades)
 	}
-	pending, err := s.Packages.Pending(ctx)
-	return errors.Join(err, s.Store.SaveFact(ctx, factUpgrades, nodeTarget, upgrades), s.Store.SaveFact(ctx, factPending, nodeTarget, pending))
+	pending, pendingErr := s.Packages.Pending(ctx)
+	if pendingErr == nil {
+		pendingErr = s.Store.SaveFact(ctx, factPending, nodeTarget, pending)
+	}
+	return errors.Join(err, pendingErr)
 }
 
 // findImage looks for an image that can replace that of a target, and scans it in its

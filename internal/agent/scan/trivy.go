@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
+	"github.com/mbrosenberg/nodekeep/internal/agent/debian"
 	"github.com/mbrosenberg/nodekeep/internal/text"
 )
 
@@ -209,7 +210,57 @@ func (s *Scanner) run(ctx context.Context, env []string, args ...string) ([]byte
 // Node scans the packages of the distribution on this node. kernel is the version of the
 // one that runs: others do nothing until the next start.
 func (s *Scanner) Node(ctx context.Context, kernel string) (Report, error) {
-	return s.scan(ctx, nil, kernel, "rootfs", "--pkg-types", "os", "--skip-dirs", "/proc,/sys,/dev,/run,/tmp,/var/lib/docker,/var/lib/containerd,/var/lib/nodekeep", "/")
+	report, err := s.scan(ctx, nil, kernel, "rootfs", "--pkg-types", "os", "--skip-dirs", "/proc,/sys,/dev,/run,/tmp,/var/lib/docker,/var/lib/containerd,/var/lib/nodekeep", "/")
+	if err != nil {
+		return Report{}, err
+	}
+	signed, err := s.signedKernel(ctx, kernel)
+	if err != nil {
+		return Report{}, fmt.Errorf("scan the kernel: %w", err)
+	}
+	report.add(signed)
+	return report, nil
+}
+
+// signedKernel scans the kernel of Debian. Trivy finds nothing for it, because its source is
+// "linux-signed-arm64" there, and the lists know "linux" only. So this shows Trivy a node
+// that has nothing but the kernel, with that source. Other kernels are in the usual scan.
+func (s *Scanner) signedKernel(ctx context.Context, kernel string) (Report, error) {
+	name := "linux-image-" + kernel
+	output, err := s.Runner.Output(ctx, command.Command{Args: []string{"dpkg-query", "--show", "--showformat", "${Package} ${Version} ${source:Package}\n", name}})
+	var exit *command.ExitError
+	if errors.As(err, &exit) { // It does not come from a package.
+		return Report{}, nil
+	}
+	if err != nil {
+		return Report{}, err
+	}
+	fields := strings.Fields(string(output))
+	if len(fields) != 3 || fields[0] != name || debian.SourceOf(fields[2]) == fields[2] {
+		return Report{}, nil
+	}
+	root, err := os.MkdirTemp(s.Dir, "kernel-")
+	if err != nil {
+		return Report{}, err
+	}
+	defer os.RemoveAll(root)
+	files := map[string]string{"var/lib/dpkg/status": fmt.Sprintf(
+		"Package: %s\nStatus: install ok installed\nMaintainer: Debian\nArchitecture: %s\nSource: %s\nVersion: %s\nDescription: Linux\n\n",
+		name, runtime.GOARCH, debian.SourceOf(fields[2]), fields[1])}
+	for _, file := range []string{"etc/os-release", "etc/debian_version"} {
+		data, err := os.ReadFile("/" + file)
+		if err != nil {
+			return Report{}, err
+		}
+		files[file] = string(data)
+	}
+	for file, content := range files {
+		path := filepath.Join(root, file)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), os.WriteFile(path, []byte(content), 0o600)); err != nil {
+			return Report{}, err
+		}
+	}
+	return s.scan(ctx, nil, "", "rootfs", "--pkg-types", "os", root)
 }
 
 // Image scans an image on this node.
@@ -233,11 +284,24 @@ func (s *Scanner) Remote(ctx context.Context, image string) (_ Report, err error
 func (s *Scanner) scan(ctx context.Context, env []string, kernel, kind string, args ...string) (Report, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	output, err := s.run(ctx, env, append([]string{kind, "--format", "json", "--scanners", "vuln", "--list-all-pkgs", "--skip-db-update"}, args...)...)
+	// The answer about a node with an old kernel can have more than 100 MB, which is too much
+	// for the output of a program.
+	file, err := os.CreateTemp(s.Dir, "answer-")
 	if err != nil {
 		return Report{}, err
 	}
-	return parse(output, kernel)
+	defer os.Remove(file.Name())
+	defer file.Close()
+	if _, err := s.run(ctx, env, append([]string{kind, "--format", "json", "--output", file.Name(), "--scanners", "vuln", "--list-all-pkgs", "--skip-db-update"}, args...)...); err != nil {
+		return Report{}, err
+	}
+	// Trivy may have replaced the file.
+	answer, err := os.Open(file.Name())
+	if err != nil {
+		return Report{}, err
+	}
+	defer answer.Close()
+	return parse(answer, kernel)
 }
 
 type output struct {
@@ -255,9 +319,9 @@ type output struct {
 	}
 }
 
-func parse(data []byte, kernel string) (Report, error) {
+func parse(data io.Reader, kernel string) (Report, error) {
 	var answer output
-	if err := json.Unmarshal(data, &answer); err != nil {
+	if err := json.NewDecoder(data).Decode(&answer); err != nil {
 		return Report{}, fmt.Errorf("read the answer of the scanner: %w", err)
 	}
 	report := Report{At: time.Now().UTC(), Findings: []Finding{}, Details: map[string]Detail{}}
@@ -303,10 +367,33 @@ func parse(data []byte, kernel string) (Report, error) {
 			report.Findings = append(report.Findings, f)
 		}
 	}
-	slices.SortStableFunc(report.Findings, func(a, b Finding) int {
+	report.sort()
+	return report, nil
+}
+
+func (r *Report) sort() {
+	slices.SortStableFunc(r.Findings, func(a, b Finding) int {
 		return cmp.Or(cmp.Compare(b.Severity, a.Severity), cmp.Compare(b.Score, a.Score), cmp.Compare(a.ID, b.ID))
 	})
-	return report, nil
+}
+
+// add adds what another scan has found in packages that this one knows already.
+func (r *Report) add(other Report) {
+	index := make(map[string]int, len(r.Findings))
+	for i, finding := range r.Findings {
+		index[finding.Key()] = i
+	}
+	for _, finding := range other.Findings {
+		if i, ok := index[finding.Key()]; ok {
+			r.Findings[i].Parts = append(r.Findings[i].Parts, finding.Parts...)
+			continue
+		}
+		r.Findings = append(r.Findings, finding)
+		if _, ok := r.Details[finding.ID]; !ok {
+			r.Details[finding.ID] = other.Details[finding.ID]
+		}
+	}
+	r.sort()
 }
 
 func firstSentence(text string) string {

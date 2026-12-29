@@ -244,6 +244,8 @@ func (a *Apps) stack(ctx context.Context, name string, app App) (compose.Stack, 
 		labels := map[string]string{}
 		if pin, ok := app.Images[service.Image]; ok {
 			add["image"], labels[docker.ImageLabel] = pin.Reference(service.Image), service.Image
+			// It is here already, and a patched one exists in no registry.
+			add["pull_policy"] = "missing"
 		}
 		if hashes := used(file, service.Name, secrets); len(hashes) > 0 {
 			label, err := json.Marshal(hashes)

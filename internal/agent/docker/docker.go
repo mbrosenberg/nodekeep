@@ -4,7 +4,6 @@ package docker
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -30,6 +29,19 @@ const SecretsLabel = "dev.nodekeep.secrets"
 // ImageLabel tells how the user names the image of a container, if that is not the name with
 // which the container has started.
 const ImageLabel = "dev.nodekeep.image"
+
+// PatchedPrefix is in front of the names of the images that this node has made.
+const PatchedPrefix = "nodekeep-patched/"
+
+// imageName returns how the user names the image of a container. An image can have the label
+// itself, and must not pass for another one, so it counts only for the names that Nodekeep
+// gives.
+func imageName(image, label string) string {
+	if label != "" && (strings.HasPrefix(image, PatchedPrefix) || strings.HasPrefix(image, label+"@")) {
+		return label
+	}
+	return image
+}
 
 const (
 	// headerTimeout is how long the engine may take to start a response. Together
@@ -68,7 +80,7 @@ type Container struct {
 	Image       string
 	ImageID     string
 	Volumes     []string // by name
-	Published   bool     // It has a port on an address of the node, not only for the node itself.
+	Published   bool     // Other devices reach it on an address of the node.
 	Status      string   // for example "Up 2 days (healthy)"
 	State       string   // for example "running"
 	Health      string   // "none", "starting", "healthy", or "unhealthy"
@@ -225,6 +237,7 @@ func (c *Client) List(ctx context.Context) ([]Container, error) {
 			IP         string
 			PublicPort int
 		}
+		HostConfig struct{ NetworkMode string }
 	}
 	if err := c.getJSON(ctx, "/containers/json", url.Values{"all": {"1"}}, &list); err != nil {
 		return nil, err
@@ -244,7 +257,8 @@ func (c *Client) List(ctx context.Context) ([]Container, error) {
 				volumes = append(volumes, mount.Name)
 			}
 		}
-		published := false
+		// The engine lists no ports of a container in the network of the node.
+		published := item.HostConfig.NetworkMode == "host"
 		for _, port := range item.Ports {
 			published = published || port.PublicPort != 0 && isOpen(port.IP)
 		}
@@ -255,7 +269,7 @@ func (c *Client) List(ctx context.Context) ([]Container, error) {
 			Secrets:   secrets,
 			ID:        item.ID,
 			Name:      name,
-			Image:     cmp.Or(item.Labels[ImageLabel], item.Image),
+			Image:     imageName(item.Image, item.Labels[ImageLabel]),
 			Status:    item.Status,
 			State:     item.State,
 			Health:    healthFrom(item.Status),

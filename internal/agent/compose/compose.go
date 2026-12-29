@@ -143,7 +143,8 @@ func (c *Compose) withFiles(ctx context.Context, stack Stack, do func(env []stri
 }
 
 // ProvideLogins gives a program the accounts for registries like Docker expects them: env
-// tells it where they are, until cleanup is called. name tells the programs apart.
+// tells it where they are, until cleanup is called. Each call has a directory of its own,
+// because several programs can run at once.
 func (c *Compose) ProvideLogins(ctx context.Context, name string) (env []string, cleanup func() error, err error) {
 	none := func() error { return nil }
 	if c.Access == nil {
@@ -161,9 +162,15 @@ func (c *Compose) ProvideLogins(ctx context.Context, name string) (env []string,
 	if err != nil {
 		return nil, none, err
 	}
-	dir := filepath.Join(c.RuntimeDir, name+".docker")
-	if err := errors.Join(os.MkdirAll(dir, 0o700), os.WriteFile(filepath.Join(dir, "config.json"), data, 0o600)); err != nil {
+	if err := os.MkdirAll(c.RuntimeDir, 0o700); err != nil {
 		return nil, none, err
+	}
+	dir, err := os.MkdirTemp(c.RuntimeDir, name+".docker-")
+	if err != nil {
+		return nil, none, err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), data, 0o600); err != nil {
+		return nil, none, errors.Join(err, os.RemoveAll(dir))
 	}
 	return []string{"DOCKER_CONFIG=" + dir}, func() error { return os.RemoveAll(dir) }, nil
 }

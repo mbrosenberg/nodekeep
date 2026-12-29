@@ -106,8 +106,9 @@ type patch struct {
 	exploited           bool
 	// major tells that the first number of the version is new. It does not hide smaller patches.
 	major bool
-	// upgrades are the packages of the node.
+	// upgrades are the packages of the node, and source is the version of their source.
 	upgrades []debian.Upgrade
+	source   string
 	// newer replaces the image of the target.
 	newer newerImage
 	// parts are the packages in the image of the target.
@@ -343,11 +344,11 @@ func nodePatches(node *target, upgrades []debian.Upgrade) []*patch {
 		}
 		found.upgrades = append(found.upgrades, upgrade)
 		if found.from == "" || upgrade.Package == upgrade.Source {
-			found.from, found.to = upgrade.From, upgrade.To
+			found.from, found.to, found.source = upgrade.From, upgrade.To, cmp.Or(upgrade.SourceTo, upgrade.To)
 		}
 	}
 	for _, finding := range node.report.Findings {
-		if found := bySource[finding.Package]; found != nil && finding.Fixed != "" && debian.Compare(found.to, finding.Fixed) >= 0 {
+		if found := bySource[finding.Package]; found != nil && finding.Fixed != "" && debian.Compare(found.source, finding.Fixed) >= 0 {
 			found.closes = append(found.closes, finding)
 		}
 	}

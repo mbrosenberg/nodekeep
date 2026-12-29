@@ -59,6 +59,7 @@ Inst linux-image-arm64 [6.12.57-1] (6.12.63-1 Debian:13.3/stable [arm64])
 func TestUpgrades(t *testing.T) {
 	p := Packages{Runner: &runner{answers: map[string]string{
 		"apt-get":    simulated,
+		"apt-cache":  "Package: libssl3t64\nVersion: 3.5.1-1+deb13u1\nSource: openssl\n\nPackage: linux-image-arm64\nVersion: 6.12.63-1\nSource: linux-signed-arm64 (6.12.63+1)\n\n",
 		"dpkg-query": "installed libssl3t64 arm64 openssl\ninstalled linux-image-arm64 arm64 linux-signed-arm64\nconfig-files old arm64 old\n",
 	}}}
 	got, err := p.Upgrades(t.Context())
@@ -68,7 +69,7 @@ func TestUpgrades(t *testing.T) {
 	want := []Upgrade{
 		{Package: "libssl3t64", Source: "openssl", From: "3.5.1-1", To: "3.5.1-1+deb13u1"},
 		{Package: "linux-image-6.12.63+deb13-arm64", Source: "linux-image-6.12.63+deb13-arm64", To: "6.12.63-1"},
-		{Package: "linux-image-arm64", Source: "linux-signed-arm64", From: "6.12.57-1", To: "6.12.63-1"},
+		{Package: "linux-image-arm64", Source: "linux", From: "6.12.57-1", To: "6.12.63-1", SourceTo: "6.12.63+1"},
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("Upgrades() = %+v", got)
@@ -96,7 +97,7 @@ func TestKeepAndRestore(t *testing.T) {
 	if err := p.Restore(t.Context(), dir, log); err != nil {
 		t.Fatal(err)
 	}
-	if len(run.ran) != 2 || !strings.HasSuffix(run.ran[0], "--allow-downgrades --reinstall "+deb) || !strings.HasSuffix(run.ran[1], "remove --yes linux-image-2") {
+	if len(run.ran) != 3 || !strings.HasSuffix(run.ran[0], "--configure --pending") || !strings.HasSuffix(run.ran[1], "--allow-downgrades --reinstall "+deb) || !strings.HasSuffix(run.ran[2], "remove --yes linux-image-2") {
 		t.Errorf("ran %q", run.ran)
 	}
 }
