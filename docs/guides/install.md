@@ -54,7 +54,7 @@ sudo bash install.sh --domain home.example.dev --acme-email alex@example.com
 | `--version VERSION` | install a certain version |
 | `--archive FILE --checksums FILE` | install without downloading Nodekeep |
 
-The script ends with a list of the remaining steps. It is safe to run it again, for example after an error: it never replaces settings, keys, or data. To change a setting later, edit `/srv/nodekeep/platform/platform.env`: the script stops if an option differs from that file.
+The script ends with a list of the remaining steps, and with the password for the setup of Pocket ID; see [step 3](#3-openbao-sign-in-and-nodekeep). It is safe to run it again, for example after an error: it never replaces settings, keys, or data. To change a setting later, edit `/srv/nodekeep/platform/platform.env`: the script stops if an option differs from that file.
 
 If there is no release yet, build the archive yourself with [GoReleaser](https://goreleaser.com/), and pass `dist/nodekeep_*_linux_*.tar.gz` and `dist/checksums.txt` to `deploy/install.sh`:
 
@@ -70,23 +70,30 @@ CoreDNS answers private networks only. If the host has a public address, use `--
 
 ## 3. OpenBao, sign-in, and Nodekeep
 
-1. Initialize OpenBao. Store the recovery key and the root token offline:
+1. Open `https://id.home.example.dev/setup`, and create your account with a passkey. **Whoever opens this page first becomes the administrator of Pocket ID,** and the name of the host is public as soon as Let's Encrypt has issued its certificate. The installer therefore locks Pocket ID: the browser asks for the user `setup` and a password, which the installer prints, and which is in `/srv/nodekeep/platform/pocket-id/secrets/setup_password`. Remove the lock as soon as your account exists. Until then, nobody else can sign in, and Nodekeep cannot reach Pocket ID:
+
+   ```sh
+   sudo rm /srv/nodekeep/platform/traefik/dynamic/pocket-id-setup.yaml
+   ```
+
+   If the pages of Pocket ID do not work behind the lock, remove it, and create the account at once.
+
+2. Initialize OpenBao. Store the recovery key offline:
 
    ```sh
    sudo docker exec -it openbao bao operator init -recovery-shares=1 -recovery-threshold=1
-   sudo /srv/nodekeep/platform/openbao/setup.sh
+   sudo bash /srv/nodekeep/platform/openbao/setup.sh
    ```
 
-   The second command asks for the root token, and creates the engine, the policy, and the credentials of the agent. It then offers to revoke the root token, which Nodekeep does not need.
+   The second command asks for the root token without showing it. Do not put the token on the command line, where the history of the shell keeps it. The script creates the engine, the policy, and the credentials of the agent, and then revokes the root token, which Nodekeep does not need; `--keep-root-token` keeps it. `bao operator generate-root` creates a new one from the recovery key. The credentials of the agent expire after a year: run the script again before, which replaces them.
 
-2. **Copy these keys to a safe place outside of the host.** Without them, the backups of both services are useless:
+3. **Copy these keys to a safe place outside of the host, and keep them out of its backups.** Without them, the backups of both services are useless. A backup that contains them is no longer protected by them:
 
    ```text
    /srv/nodekeep/platform/openbao/secrets/unseal.key
    /srv/nodekeep/platform/pocket-id/secrets/encryption_key
    ```
 
-3. Open `https://id.home.example.dev/setup`, and create your account with a passkey. Do this at once: whoever comes first becomes the administrator of Pocket ID.
 4. Create the group `nodekeep-admins`, and add yourself. Everyone else who can sign in sees the launcher only.
 5. Create an OIDC client: public, with PKCE, and with the callback URL `https://nodekeep.home.example.dev/auth/callback`.
 6. Enter its ID as `NODEKEEP_OIDC_CLIENT_ID` in `/srv/nodekeep/platform/platform.env`, and start Nodekeep:
@@ -115,7 +122,15 @@ sudo systemctl daemon-reload
 sudo systemctl restart nodekeep-agent
 ```
 
-Add a file to `/srv/nodekeep/platform/traefik/dynamic/` for each application that Traefik should serve, and an entry to `/srv/nodekeep/platform/nodekeep/launcher.json` for the launcher. The [deployment reference](../../deploy/README.md) covers SSH remotes, scans, backups, and updates.
+Add a file to `/srv/nodekeep/platform/traefik/dynamic/` for each application that Traefik should serve, and an entry to `/srv/nodekeep/platform/nodekeep/launcher.json` for the launcher.
+
+Traefik reaches applications in the Docker network `platform`. Two rules keep one application from attacking the others, or Nodekeep:
+
+- **Every service in that network needs `cap_drop: [ALL]`.** Traefik talks to its backends without TLS, and a container with the capability `NET_RAW`, which Docker grants by default, can redirect and read the traffic of its neighbors.
+- **Never add an application to `nodekeep-control`.** Only Traefik, Nodekeep, and Pocket ID are in that network. Applications reach Nodekeep and Pocket ID under their public names, through Traefik and with TLS.
+
+For an application that you trust less than the others, create a network of its own, and add it to Traefik in `/srv/nodekeep/platform/traefik/compose.override.yaml`.
+ The [deployment reference](../../deploy/README.md) covers SSH remotes, scans, backups, and updates.
 
 ## 5. Optional: host baseline
 
@@ -133,6 +148,7 @@ sudo nodekeepctl baseline check
 Before you apply it for the first time:
 
 - Enter your public SSH key in `all.yml`, and keep a session open. The playbook disables passwords and the sign-in of root. It skips that if no other user has a key.
+- The list of keys in `all.yml` is complete: the playbook removes every other key of the user `ansible`, who may become root. To withdraw a key, delete it from the list, and apply the baseline.
 - Expect a restart of Docker, and therefore of all containers.
 - **Ports that Docker publishes bypass UFW.** Publish a port on `127.0.0.1` unless everyone may use it.
 
@@ -149,6 +165,6 @@ Your settings belong in `all.yml`. Upgrades replace the other files.
 | `/var/lib/nodekeep-agent/` | Configuration repository |
 | `/usr/local/share/nodekeep/` | Files of the installed release, for reference |
 
-Back up `/etc/nodekeep` and `/srv/nodekeep` with [restic](../../deploy/README.md#5-backups).
+Back up `/srv/nodekeep/data` and your settings with [restic](../../deploy/README.md#5-backups); `/etc/nodekeep/agent.env` suggests the paths. **Leave the keys in `/srv/nodekeep/platform/*/secrets` and the credentials in `/etc/nodekeep` out,** and keep copies of the keys offline: OpenBao encrypts its data with `unseal.key`, so a backup that contains both protects no secret. The installer and the upgrade warn if `NODEKEEP_AGENT_BACKUP_PATHS` contains that key.
 
 Next: [upgrade](upgrade.md), and [what to do when the web interface is down](break-glass.md).

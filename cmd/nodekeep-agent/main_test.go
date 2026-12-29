@@ -4,6 +4,8 @@ import (
 	"os"
 	"slices"
 	"testing"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent"
 )
 
 func TestParseConfig(t *testing.T) {
@@ -20,6 +22,27 @@ func TestParseConfig(t *testing.T) {
 	}
 	if want := []uint32{2000}; !slices.Equal(cfg.allowlist.GIDs, want) {
 		t.Errorf("GIDs = %v, want %v", cfg.allowlist.GIDs, want)
+	}
+
+	if len(cfg.allowlist.Peers) != 0 {
+		t.Errorf("peers = %v, want none", cfg.allowlist.Peers)
+	}
+	t.Setenv("NODEKEEP_AGENT_ALLOWED_PEER", "65532:994, 1001:1001")
+	if cfg, err = parseConfig(nil); err != nil || !slices.Equal(cfg.allowlist.Peers, []agent.PeerID{{UID: 65532, GID: 994}, {UID: 1001, GID: 1001}}) {
+		t.Errorf("peers = %v, %v", cfg.allowlist.Peers, err)
+	}
+	if got := peerList(cfg.allowlist.Peers); !slices.Equal(got, []string{"65532:994", "1001:1001"}) {
+		t.Errorf("peerList() = %v", got)
+	}
+	// A pair does not admit the user with any group, as --allowed-uid would.
+	if !slices.Equal(cfg.allowlist.UIDs, []uint32{own}) {
+		t.Errorf("UIDs = %v, want the agent's own user alone", cfg.allowlist.UIDs)
+	}
+	t.Setenv("NODEKEEP_AGENT_ALLOWED_PEER", "")
+	for _, value := range []string{"65532", "65532:", "nodekeep:nodekeep", "65532:994:1"} {
+		if _, err := parseConfig([]string{"--allowed-peer", value}); err == nil {
+			t.Errorf("--allowed-peer %q was accepted", value)
+		}
 	}
 
 	if cfg.configRepo != "" || cfg.configBranch != "main" {

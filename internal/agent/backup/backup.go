@@ -15,7 +15,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -53,7 +55,7 @@ var (
 // Config describes the backups of this host.
 type Config struct {
 	// Repository is the address of the restic repository. It may contain
-	// credentials.
+	// credentials, in a form that New accepts: a user name and a password in a URL.
 	Repository string
 	// PasswordFile contains the password of the repository.
 	PasswordFile string
@@ -86,6 +88,8 @@ type Snapshot struct {
 	Tags, Paths []string
 	// Size is that of all files. It is nil if restic did not record it.
 	Size *uint64
+	// content identifies the paths that were backed up, all of them.
+	content string
 }
 
 // Result is the result of a backup.
@@ -139,9 +143,11 @@ type listing struct {
 type Restic struct {
 	config   Config
 	hostname string
-	hide     redactor
-	tracker  *runs.Tracker
-	list     *latest.Value[listing]
+	// content identifies the configured paths, like that of a snapshot.
+	content string
+	hide    redactor
+	tracker *runs.Tracker
+	list    *latest.Value[listing]
 
 	mu         sync.Mutex
 	lastBackup *Result
@@ -150,9 +156,17 @@ type Restic struct {
 
 // New returns a client for a repository. It checks the configuration, but does not
 // contact the repository.
+//
+// It refuses an address in which it cannot tell credentials from the rest, such as
+// one with a query or with settings for rclone, because it could not keep them out
+// of logs and states. The error does not repeat the address.
 func New(config Config, tracker *runs.Tracker) (*Restic, error) {
 	if config.Repository == "" || strings.ContainsFunc(config.Repository, unicode.IsControl) {
 		return nil, errors.New("the address of the repository is missing or invalid")
+	}
+	hide, err := newRedactor(config.Repository)
+	if err != nil {
+		return nil, err
 	}
 	for name, path := range map[string]string{"password file": config.PasswordFile, "directory for restore tests": config.TestDir} {
 		if !filepath.IsAbs(path) {
@@ -168,7 +182,7 @@ func New(config Config, tracker *runs.Tracker) (*Restic, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &Restic{config: config, hostname: hostname, hide: newRedactor(config.Repository), tracker: tracker}
+	r := &Restic{config: config, hostname: hostname, content: content(config.Paths), hide: hide, tracker: tracker}
 	r.list = latest.New(listAge, listTimeout, func(ctx context.Context, previous listing) (listing, bool) {
 		snapshots, err := r.snapshots(ctx)
 		if err != nil {
@@ -214,15 +228,41 @@ func (r *Restic) Status(ctx context.Context) Status {
 	return status
 }
 
-// latest returns the latest snapshot of this host, or nil. Other hosts can use the
-// same repository.
+// latest returns the latest snapshot of this host with the configured paths, or
+// nil. Other hosts can use the same repository, and other programs can back up
+// other paths of this host: a restore test of such a snapshot would say nothing
+// about the backups that are configured here. Without configured paths, every
+// snapshot of this host counts.
+//
+// The name of the host and the paths are what the snapshot says about itself.
+// Whoever can write to the repository can write anything there, so this tells
+// snapshots apart, and does not prove where one comes from.
 func (r *Restic) latest(snapshots []Snapshot) *Snapshot {
-	index := slices.IndexFunc(snapshots, func(snapshot Snapshot) bool { return snapshot.Hostname == r.hostname })
+	index := slices.IndexFunc(snapshots, func(snapshot Snapshot) bool {
+		return snapshot.Hostname == r.hostname && (len(r.config.Paths) == 0 || snapshot.content == r.content)
+	})
 	if index < 0 {
 		return nil
 	}
 	return &snapshots[index]
 }
+
+// content returns a text that is the same for the same set of paths, however they
+// are written and ordered.
+func content(paths []string) string {
+	clean := make([]string, 0, len(paths))
+	for _, path := range paths {
+		// Quoted, so that no path can pass for several.
+		clean = append(clean, strconv.Quote(filepath.Clean(path)))
+	}
+	slices.Sort(clean)
+	return strings.Join(slices.Compact(clean), " ")
+}
+
+// snapshotID matches the ID of a snapshot, which is a SHA-256 hash.
+var snapshotID = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+var errAnswer = errors.New("restic returned an answer that cannot be read")
 
 // command returns a restic command. The repository and its credentials are in the
 // environment, because every user can see the arguments of a process.
@@ -296,7 +336,7 @@ func (r *Restic) query(ctx context.Context, result any, args ...string) error {
 		return err
 	}
 	if json.Unmarshal(output, result) != nil {
-		return errors.New("restic returned an answer that cannot be read")
+		return errAnswer
 	}
 	return nil
 }
@@ -318,7 +358,14 @@ func (r *Restic) snapshots(ctx context.Context) ([]Snapshot, error) {
 	}
 	snapshots := make([]Snapshot, 0, len(list))
 	for _, item := range list {
-		snapshot := Snapshot{ID: item.ID, CreatedAt: item.Time.UTC(), Hostname: runs.CleanText(item.Hostname), Tags: cleanTexts(item.Tags), Paths: cleanTexts(item.Paths)}
+		// The ID becomes an argument of restic, and a part of states and logs.
+		if !snapshotID.MatchString(item.ID) {
+			return nil, errAnswer
+		}
+		snapshot := Snapshot{
+			ID: item.ID, CreatedAt: item.Time.UTC(), Hostname: runs.CleanText(item.Hostname), Tags: cleanTexts(item.Tags), Paths: cleanTexts(item.Paths),
+			content: content(item.Paths),
+		}
 		if item.Summary != nil {
 			snapshot.Size = &item.Summary.Bytes
 		}
@@ -415,6 +462,9 @@ func (r *Restic) backup(ctx context.Context, log *runs.Log, result *Result) (str
 	}
 	log.Info("Backing up %s to %s", strings.Join(r.config.Paths, ", "), r.hide.label)
 	summary, err := r.stream(ctx, cmd, log)
+	if summary.SnapshotID != "" && !snapshotID.MatchString(summary.SnapshotID) {
+		return "", errAnswer
+	}
 	result.Snapshot = summary.SnapshotID
 	var exit *exec.ExitError
 	switch {

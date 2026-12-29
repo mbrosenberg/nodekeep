@@ -7,6 +7,13 @@ export const STEP_UP_RESULT_PATH = '/step-up'
 /** Connects the page that needs a step-up with the window in which it happens. */
 export const STEP_UP_CHANNEL = 'nodekeep:step-up'
 
+/** Sends this window to another address. */
+export const thisWindow = {
+  open(address: string): void {
+    window.location.assign(address)
+  },
+}
+
 export interface StepUpResultMessage {
   confirmed: boolean
 }

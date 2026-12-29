@@ -164,6 +164,13 @@ func budgetSecret(topic string) *nodekeepv1.SecretPath {
 // serveOptions fills in what the tests have in common.
 func serveOptions(t *testing.T, opts Options) (nodekeepv1connect.AgentServiceClient, *audit.Log) {
 	t.Helper()
+	path, log := serveSocket(t, opts)
+	return agentclient.New(path), log
+}
+
+// serveSocket is like serveOptions, but returns the path of the socket.
+func serveSocket(t *testing.T, opts Options) (string, *audit.Log) {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "agent.sock")
 	listener, err := Listen(path)
 	if err != nil {
@@ -175,9 +182,11 @@ func serveOptions(t *testing.T, opts Options) (nodekeepv1connect.AgentServiceCli
 	go func() { _ = srv.Serve(listener) }()
 	t.Cleanup(func() {
 		_ = srv.Close()
-		opts.Runs.Close(context.Background())
+		if opts.Runs != nil {
+			opts.Runs.Close(context.Background())
+		}
 	})
-	return agentclient.New(path), log
+	return path, log
 }
 
 // calls invokes every RPC of the contract. Those that refer to a run fail with

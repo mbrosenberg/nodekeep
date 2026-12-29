@@ -5,6 +5,7 @@ type Schemas = components['schemas']
 export type AppStatus = Schemas['AppStatus']
 export type AppStatusEvent = Schemas['AppStatusEvent']
 export type AuditEvent = Schemas['AuditEvent']
+export type AuditEventList = Schemas['AuditEventList']
 export type Baseline = Schemas['Baseline']
 export type BaselineControl = Schemas['BaselineControl']
 export type BackupsStatus = Schemas['BackupsStatus']
@@ -43,7 +44,7 @@ interface Resources {
   '/api/v1/admin/git': GitStatus
   '/api/v1/admin/stacks': Schemas['StackList']
   '/api/v1/admin/runs': Schemas['RunList']
-  '/api/v1/admin/audit': Schemas['AuditEventList']
+  '/api/v1/admin/audit': AuditEventList
   '/api/v1/admin/secrets': Schemas['SecretList']
   '/api/v1/admin/secrets/status': SecretsStatus
   '/api/v1/admin/posture': SecurityPosture
@@ -216,6 +217,19 @@ export function putSecret(path: SecretPath, values: Record<string, string>, expe
 /** Deletes a secret with all its versions. Requires a step-up. */
 export async function deleteSecret(path: SecretPath): Promise<void> {
   await request(secretAddress(path), { method: 'DELETE' })
+}
+
+/**
+ * Prepares a step-up, and returns the address at the identity provider where the
+ * user confirms their identity. The provider sends the browser to returnTo, a
+ * path within Nodekeep, afterwards. The request cannot be a link: another site
+ * could then start a step-up that the user did not ask for.
+ */
+export async function startStepUp(cause: StepUpRequiredError, returnTo: string): Promise<string> {
+  const { redirect_url: address } = await post<Schemas['StepUpStart']>(`${cause.url}?return_to=${encodeURIComponent(returnTo)}`)
+  // Never open anything but a page, whatever the response contains.
+  if (!/^https?:\/\//i.test(address)) throw new ApiError(0, 'The response could not be read.')
+  return address
 }
 
 /** Activates a step-up in demo mode, which has no identity provider. */

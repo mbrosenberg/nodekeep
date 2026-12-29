@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	_ "modernc.org/sqlite" // registers the "sqlite" driver, which needs no cgo
@@ -33,6 +34,15 @@ type Store struct {
 	Runs *Runs
 
 	db *sql.DB
+
+	// auditLimits bounds the events that users can cause at will.
+	auditLimits *auditLimiter
+
+	auditCheckMu sync.Mutex
+	// auditCheck is the result of the last check of the whole audit log, and
+	// auditHead the last event that a successful one has seen.
+	auditCheck *AuditCheck
+	auditHead  AuditEvent
 }
 
 // Open opens the database at path, creates it if needed, and applies pending
@@ -69,14 +79,19 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		db.SetMaxIdleConns(4)
 	}
 	store := &Store{db: db, Runs: newRuns(db)}
+	store.auditLimits = newAuditLimiter(store.appendSummary)
 	if err := store.migrate(ctx); err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
 	return store, nil
 }
 
-// Close closes the database.
-func (s *Store) Close() error { return s.db.Close() }
+// Close closes the database, after it has recorded how many audit events were
+// left out because there were too many.
+func (s *Store) Close() error {
+	s.auditLimits.close()
+	return s.db.Close()
+}
 
 // migrate applies the embedded migrations that the database lacks. A migration
 // file is named after its version, such as 0001_init.sql, and never changes

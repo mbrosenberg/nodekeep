@@ -6,7 +6,7 @@
 | --- | --- |
 | `install.sh`, `upgrade.sh` | Installer and upgrade; see the [guides](../docs/guides/) |
 | `ansible/` | Playbook of the host baseline |
-| `platform/` | Compose stacks: Traefik, CoreDNS, Pocket ID, OpenBao, Nodekeep |
+| `platform/` | Compose stacks: Traefik, CoreDNS, Pocket ID, OpenBao, Nodekeep; see [Networks and users of the platform stacks](#networks-and-users-of-the-platform-stacks) |
 | `examples/config-repo/` | Example of a configuration repository |
 | `systemd/` | Units of the agent and the nightly backup, and drop-ins |
 
@@ -107,7 +107,8 @@ Create an AppRole, and store its credentials in a file that only root can read. 
 
 ```sh
 bao auth enable approle
-bao write auth/approle/role/nodekeep token_policies=nodekeep token_ttl=1h secret_id_num_uses=0
+bao write auth/approle/role/nodekeep token_policies=nodekeep token_no_default_policy=true token_ttl=1h \
+  secret_id_num_uses=0 secret_id_ttl=8760h
 
 sudo install -d -m 0700 /etc/nodekeep
 sudo install -m 0600 /dev/null /etc/nodekeep/openbao-approle.json
@@ -116,6 +117,10 @@ printf '{"role_id":"%s","secret_id":"%s"}\n' \
   "$(bao write -f -field=secret_id auth/approle/role/nodekeep/secret-id)" |
   sudo tee /etc/nodekeep/openbao-approle.json >/dev/null
 ```
+
+The secret ID expires after a year, so that a copy of the file does not work forever. Create a new one before, as `setup.sh` does when you run it again; `NODEKEEP_SECRET_ID_TTL` selects another time, and `0` none. Without valid credentials, Nodekeep cannot manage secrets, and says so. Applications are not affected.
+
+`setup.sh` asks for the root token without showing it, and revokes it at its end, unless you pass `--keep-root-token`. The root token has unlimited access to all secrets, and Nodekeep does not need it. Never write it on a command line, where the history of the shell keeps it. `bao operator generate-root` creates a new one from the recovery key.
 
 `--openbao-token-file` accepts a file with a token instead. The agent does not renew it, but reads the file again for each request. Both files may also appear after the agent has started.
 
@@ -141,6 +146,34 @@ Then tell the agent about it in `/etc/nodekeep/agent.env`, and restart it:
 ```sh
 NODEKEEP_AGENT_OPENBAO_ADDR=unix:///run/openbao/openbao.sock
 NODEKEEP_AGENT_OPENBAO_APPROLE_FILE=/etc/nodekeep/openbao-approle.json
+```
+
+Let OpenBao keep an audit log. It records which token has read or written what, also for the root token and for `docker exec`, which the audit log of Nodekeep does not see, and replaces values with hashes. OpenBao does not let anyone add an audit device through its API, so it is part of the configuration:
+
+```hcl
+audit "file" "file" {
+  options {
+    file_path = "/openbao/audit/audit.log"
+    mode      = "0600"
+  }
+}
+```
+
+The platform stack writes it to `DATA_DIR/openbao-audit`. **OpenBao answers no request that it cannot record,** so keep space free there, and rotate the file. OpenBao opens it again after `SIGHUP`, for example with logrotate. OpenBao has to create the new file itself, hence `nocreate`: it could not write to one that belongs to root:
+
+```text
+/srv/nodekeep/data/openbao-audit/audit.log {
+  monthly
+  rotate 12
+  compress
+  delaycompress
+  missingok
+  notifempty
+  nocreate
+  postrotate
+    docker kill --signal=HUP openbao >/dev/null
+  endscript
+}
 ```
 
 To connect over TCP instead, install the network drop-in from step 2 and use an `https://` address, or `http://` for `localhost`. `NODEKEEP_AGENT_OPENBAO_CA_FILE` names the certificate of a private authority.
@@ -179,9 +212,11 @@ Describe the backups in `/etc/nodekeep/agent.env`, and close that file to other 
 ```sh
 NODEKEEP_AGENT_RESTIC_REPOSITORY=rest:https://backup.example.net/node
 NODEKEEP_AGENT_RESTIC_PASSWORD_FILE=/etc/nodekeep/restic-password
-NODEKEEP_AGENT_BACKUP_PATHS=/srv/stacks,/etc
+NODEKEEP_AGENT_BACKUP_PATHS=/srv/stacks,/srv/nodekeep/data,/srv/nodekeep/platform/platform.env
 NODEKEEP_AGENT_BACKUP_SCHEDULE=Daily at 03:00
 ```
+
+**Do not back up a key together with the data that it protects.** Name the directories one by one, and leave out `/srv/nodekeep/platform/openbao/secrets`, `/srv/nodekeep/platform/pocket-id/secrets`, and `/etc/nodekeep`. OpenBao encrypts its data with `unseal.key`: whoever gets a backup with both, and the password of the repository, reads every secret. `/etc/nodekeep` contains the credentials of the agent for OpenBao, which `openbao/setup.sh` creates again, and the password of the repository, which a backup cannot help you with anyway. Keep copies of the keys and of that password offline. `install.sh` and `upgrade.sh` warn if the paths contain the key of OpenBao.
 
 The agent has no capabilities by default and could not read the files of other users. Install the drop-in that permits it, and the one for the network from step 2 if the repository is remote. For a repository in a local directory, add `ReadWritePaths=` with its path instead:
 
@@ -208,6 +243,7 @@ Points to note:
 - A backup of running databases may be inconsistent. Write a dump to one of the paths first.
 - Nodekeep does not delete old snapshots. Use `restic forget` for that.
 - Keep the password of the repository somewhere else too. Without it, the backups are worthless.
+- Hosts that share a repository trust each other: each of them can read and delete the backups of the others.
 
 ## 6. Host updates
 
@@ -300,7 +336,25 @@ docker run --detach --name nodekeep-server --restart unless-stopped \
 
 Mount the directory `/run/nodekeep`, not the socket file, so that the container finds the new socket after the agent restarts. Never mount `docker.sock`.
 
-Put a reverse proxy with TLS in front of port 8080. It must not buffer `/api/v1/events`, and it can use `/healthz` as its health check.
+Put a reverse proxy with TLS in front of port 8080. It must not buffer `/api/v1/events`, and it can use `/healthz` as its health check. Everything that reaches port 8080 without the proxy talks to the server without TLS, so publish the port on `127.0.0.1` only, or give the proxy and the server a Docker network of their own.
+
+## Networks and users of the platform stacks
+
+| Network | Setting | Members |
+| --- | --- | --- |
+| `nodekeep-control` | `CONTROL_NETWORK` | Traefik, Nodekeep, Pocket ID |
+| `platform` | `PLATFORM_NETWORK` | Traefik and the applications that it serves |
+| none | | OpenBao, which has a Unix socket only |
+
+Traefik talks to its backends without TLS. The session cookies of administrators, the values of secrets on their way to OpenBao, and the pages of Pocket ID pass between Traefik, Nodekeep, and Pocket ID, so no other container may be in their network: it could talk to both without the proxy, and listen. Applications reach Nodekeep and Pocket ID under their public names, which lead to Traefik and its TLS in both networks.
+
+Applications share the network `platform` with each other. Docker grants containers the capability `NET_RAW` by default, with which one of them can redirect and read the traffic of its neighbors. **Every service in that network needs `cap_drop: [ALL]`,** as all platform stacks and the [example stacks](examples/config-repo/) have. The review of a stack in Nodekeep does not show capabilities or networks, so look at them in the Compose file. For an application that you trust less, create a network of its own, and add it to Traefik in `traefik/compose.override.yaml`.
+
+Pocket ID believes forwarded headers, such as the address of the client, only from the subnets in `POCKET_ID_TRUST_PROXY`. The installer enters those of `nodekeep-control`.
+
+Nodekeep runs as user 65532, which is the only one besides root that the agent accepts on its socket. Pocket ID runs as `POCKET_ID_UID` (65531), so that a mistake in a mount does not make it an accepted caller. OpenBao still shares 65532 with Nodekeep; it is not in the group that may open the socket of the agent, and has no network.
+
+The installer locks the setup of Pocket ID with a password, because whoever opens `https://id.DOMAIN/setup` first becomes its administrator. The lock is the file `traefik/dynamic/pocket-id-setup.yaml`. Delete it as soon as your account exists.
 
 ## Settings
 

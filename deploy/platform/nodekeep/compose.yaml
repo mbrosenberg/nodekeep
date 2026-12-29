@@ -20,7 +20,9 @@ services:
       - /run/nodekeep:/run/nodekeep:ro
       - ${DATA_DIR:?}/nodekeep:/var/lib/nodekeep
       - ./launcher.json:/etc/nodekeep/launcher.json:ro
-    networks: [platform]
+    # Not the network of the applications: a container there could talk to the server
+    # without Traefik, and read the traffic between the two, which has no TLS.
+    networks: [control]
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -34,6 +36,6 @@ services:
       start_period: 10s
 
 networks:
-  platform:
-    name: ${PLATFORM_NETWORK:-platform}
+  control:
+    name: ${CONTROL_NETWORK:-nodekeep-control}
     external: true

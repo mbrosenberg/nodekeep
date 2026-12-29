@@ -1,5 +1,11 @@
-# Routes of the platform. Add a file next to this one for each application, whose
-# container must be in the platform network. Traefik fills in the templates.
+# Routes of the platform. Add a file next to this one for each application. Its
+# container must be in the network of the applications (PLATFORM_NETWORK), and never in
+# the one of Nodekeep and Pocket ID (CONTROL_NETWORK). Traefik fills in the templates.
+#
+# Traefik talks to its backends without TLS. Containers in the same network could read
+# that traffic if they had the capability NET_RAW, so every routed application needs
+# "cap_drop: [ALL]". For an application that you trust less, create a network of its
+# own, and add it to Traefik in traefik/compose.override.yaml.
 http:
   routers:
     nodekeep:
@@ -27,6 +33,7 @@ http:
     secure-headers:
       headers:
         stsSeconds: 31536000
+        stsIncludeSubdomains: true
 tls:
   options:
     default:

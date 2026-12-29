@@ -66,10 +66,6 @@ func TestAuthorizationMatrix(t *testing.T) {
 
 			admin := call(f.signIn(rbac.Admin))
 			switch {
-			case route.path == stepUpPath:
-				if admin.Code != http.StatusSeeOther {
-					t.Errorf("admin: %d, want 303", admin.Code)
-				}
 			case route.stepUp:
 				if admin.Code != http.StatusForbidden || !strings.Contains(admin.Body.String(), "step_up_required") {
 					t.Errorf("admin without step-up: %d %s, want 403 with step_up_required", admin.Code, admin.Body)

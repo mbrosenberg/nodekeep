@@ -20,7 +20,9 @@ The interface controls a whole server, so a phished password or stolen session i
 
 - Nodekeep needs a working OIDC provider. If it fails, administrators need shell access to the host.
 - Providers report authentication methods differently in `acr` and `amr`. Supported providers need tests, and an unrecognized value counts as "no passkey".
-- A stolen session cookie alone does not permit sensitive operations, unless a step-up is still active.
+- A stolen session cookie alone does not permit sensitive operations, unless a step-up is still active. A completed step-up replaces the cookie, so a copy that was taken before does not gain it.
+- A step-up is valid for all sensitive operations of its session until it expires. It is not bound to the operation that asked for it, and `/api/v1/me` tells when it expires. Both are accepted: the interface shows the remaining time, and a step-up starts only from Nodekeep's own pages.
+- A user has at most ten sessions, and a sign-in beyond that ends the one that was used least recently. When all 1,000 sessions are in use, a sign-in ends a session of the user who has the most, and one of an administrator only if nobody else has any. A member who signs in again and again therefore replaces only sessions of their own.
 - Step-up is enforced by the server. It does not protect against a compromised server; see [ADR 0002](0002-trust-boundary-unix-socket-connectrpc.md).
 
 ## Alternatives considered

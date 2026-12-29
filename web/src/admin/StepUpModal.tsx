@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { demoStepUp, errorMessage, get } from '../api/client'
+import { demoStepUp, errorMessage, get, startStepUp } from '../api/client'
 import { Modal } from '../components/Modal'
 import { Button, Notice } from '../components/ui'
 import { useAccount } from '../lib/account'
-import { STEP_UP_CHANNEL, STEP_UP_RESULT_PATH, type StepUpRequest, type StepUpResultMessage } from '../lib/stepUp'
+import { STEP_UP_CHANNEL, STEP_UP_RESULT_PATH, thisWindow, type StepUpRequest, type StepUpResultMessage } from '../lib/stepUp'
 
 const FAILED = 'Your identity was not confirmed. Try again with the passkey of the account you are signed in with.'
 
@@ -63,16 +63,40 @@ export function StepUpModal({ request: { cause, settle } }: { request: StepUpReq
       return
     }
     popup.current?.close()
-    popup.current = window.open(`${cause.url}?return_to=${encodeURIComponent(STEP_UP_RESULT_PATH)}`, '_blank', 'popup,width=520,height=720')
-    if (!popup.current) return setState('blocked')
+    // Browsers permit a new window only while they handle the click, so it is
+    // opened first, and empty. The server then tells where it continues.
+    const opened = window.open('about:blank', '_blank', 'popup,width=520,height=720')
+    popup.current = opened
+    if (!opened) return setState('blocked')
     // The provider must not be able to navigate this page.
-    popup.current.opener = null
+    opened.opener = null
     setState('waiting')
+    try {
+      const address = await startStepUp(cause, STEP_UP_RESULT_PATH)
+      // The user may have canceled, or tried again, meanwhile.
+      if (popup.current === opened) opened.location.replace(address)
+    } catch (error) {
+      opened.close()
+      if (popup.current !== opened) return
+      setFailure(errorMessage(error))
+      setState('idle')
+    }
+  }
+
+  /** Continues without another window, if the browser permits none. */
+  const confirmHere = async () => {
+    setFailure(undefined)
+    try {
+      thisWindow.open(await startStepUp(cause, window.location.pathname))
+    } catch (error) {
+      setFailure(errorMessage(error))
+    }
   }
 
   // A window that stays open could still activate the step-up.
   const cancel = () => {
     popup.current?.close()
+    popup.current = null
     settle(false)
   }
 
@@ -106,9 +130,9 @@ export function StepUpModal({ request: { cause, settle } }: { request: StepUpReq
       {state === 'blocked' && (
         <Notice tone="warn">
           Your browser has blocked the window. Permit it and try again, or{' '}
-          <a href={`${cause.url}?return_to=${encodeURIComponent(window.location.pathname)}`} className="font-semibold text-mint hover:underline">
+          <button type="button" onClick={() => void confirmHere()} className="font-semibold text-mint hover:underline">
             continue in this window
-          </a>
+          </button>
           . In that case, you have to start the change again.
         </Notice>
       )}

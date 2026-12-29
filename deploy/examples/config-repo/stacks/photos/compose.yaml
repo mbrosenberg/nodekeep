@@ -1,5 +1,10 @@
 # A stack with two services behind Traefik, which finds "photos-web" in the network
 # platform. deploy/platform/traefik/dynamic explains how to add a route.
+#
+# Traefik talks to "photos-web" without TLS, and other applications are in the same
+# network. Every service there needs "cap_drop: [ALL]": without the capability NET_RAW, a
+# container cannot redirect or read the traffic of others. Never join the network of
+# Nodekeep and Pocket ID.
 
 # Nodekeep links a stack with the secrets whose paths it mentions. It does not put their
 # values into containers: here, files on the host have them.

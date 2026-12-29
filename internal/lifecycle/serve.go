@@ -5,22 +5,73 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
+	"sync"
 	"time"
 )
 
 // ShutdownTimeout is how long the Nodekeep daemons let in-flight requests finish.
 const ShutdownTimeout = 10 * time.Second
 
-// NewServer returns an HTTP server for handler with the connection timeouts
-// shared by the Nodekeep daemons.
+const (
+	// bodyTimeout is how long a client may take to send the body of a request.
+	// Bodies are small: the largest one that a daemon accepts has 128 KiB.
+	bodyTimeout = 30 * time.Second
+	// maxHeaderBytes bounds the header of a request. Cookies and the headers of
+	// a reverse proxy fit many times.
+	maxHeaderBytes = 64 << 10
+)
+
+// NewServer returns an HTTP server for handler with the limits shared by the
+// Nodekeep daemons. A client cannot keep a connection open by sending a header
+// or a body slowly, or not at all. Responses have no time limit, because some
+// of them are streams.
 func NewServer(handler http.Handler) *http.Server {
 	return &http.Server{
-		Handler:           handler,
+		Handler:           bodyDeadline(handler, bodyTimeout),
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    maxHeaderBytes,
 	}
+}
+
+// bodyDeadline gives the body of each request until timeout to arrive. The
+// deadline ends with the body: a handler may take longer, and its response
+// longer still.
+func bodyDeadline(next http.Handler, timeout time.Duration) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Body == nil || r.Body == http.NoBody || r.ContentLength == 0 {
+			next.ServeHTTP(w, r)
+			return
+		}
+		control := http.NewResponseController(w)
+		if err := control.SetReadDeadline(time.Now().Add(timeout)); err != nil {
+			// A writer that knows no deadlines is not a connection.
+			next.ServeHTTP(w, r)
+			return
+		}
+		// Not lifted when the handler returns without reading the body: the server
+		// then reads what is left of it, and needs the deadline too.
+		r.Body = &deadlineBody{ReadCloser: r.Body, lift: func() { _ = control.SetReadDeadline(time.Time{}) }}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// deadlineBody lifts the read deadline once all of the body was read.
+type deadlineBody struct {
+	io.ReadCloser
+	lift func()
+	once sync.Once
+}
+
+func (b *deadlineBody) Read(data []byte) (int, error) {
+	n, err := b.ReadCloser.Read(data)
+	if errors.Is(err, io.EOF) {
+		b.once.Do(b.lift)
+	}
+	return n, err
 }
 
 // Options control how Serve shuts down.

@@ -33,8 +33,15 @@ services:
       # Belongs to root, so that nodekeep-agent can read when the certificate expires.
       - ${DATA_DIR:?}/traefik:/data
     networks:
+      # Only Nodekeep and Pocket ID are here. Traefik talks to them without TLS, so no
+      # other container may listen in. Nodekeep finds Pocket ID under its public name.
+      control:
+        aliases:
+          - nodekeep.${DOMAIN}
+          - id.${DOMAIN}
+      # Applications are here. They reach Nodekeep and Pocket ID under their public
+      # names only, which lead back to Traefik and its TLS.
       platform:
-        # Containers reach the other services under their public names.
         aliases:
           - nodekeep.${DOMAIN}
           - id.${DOMAIN}
@@ -50,6 +57,9 @@ services:
       retries: 3
 
 networks:
+  control:
+    name: ${CONTROL_NETWORK:-nodekeep-control}
+    external: true
   platform:
     name: ${PLATFORM_NETWORK:-platform}
     external: true

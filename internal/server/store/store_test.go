@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -130,18 +131,157 @@ func TestPruneSessions(t *testing.T) {
 		"older":   {-2 * time.Minute, time.Hour},
 		"recent":  {-time.Minute, time.Hour},
 	} {
-		if err := store.CreateSession(t.Context(), Session{ID: id, LastSeenAt: start.Add(times[0]), ExpiresAt: start.Add(times[1])}); err != nil {
+		if err := store.CreateSession(t.Context(), Session{ID: id, Identity: Identity{Subject: "1"}, LastSeenAt: start.Add(times[0]), ExpiresAt: start.Add(times[1])}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	// The expired session is the most recently used one, so it counts for keep.
-	if err := store.PruneSessions(t.Context(), start, start.Add(-time.Hour), 3); err != nil {
+	// Room for a third session of the user.
+	if err := store.PruneSessions(t.Context(), start, start.Add(-time.Hour), "1", 3, 100, ""); err != nil {
 		t.Fatal(err)
 	}
 	for id, want := range map[string]bool{"expired": false, "idle": false, "oldest": false, "older": true, "recent": true} {
 		if _, err := store.Session(t.Context(), id); (err == nil) != want {
 			t.Errorf("session %q kept = %t, want %t", id, err == nil, want)
 		}
+	}
+}
+
+// sessionIDs returns the IDs of all sessions, sorted.
+func sessionIDs(t *testing.T, store *Store) []string {
+	t.Helper()
+	rows, err := store.db.QueryContext(t.Context(), `SELECT id FROM sessions ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+// TestPruneSessionsSparesOtherUsers checks whose sessions end when a user has
+// too many, and when the table is full.
+func TestPruneSessionsSparesOtherUsers(t *testing.T) {
+	type owned struct {
+		id, subject string
+		groups      []string
+		seen        time.Duration
+	}
+	for _, tt := range []struct {
+		name       string
+		sessions   []owned
+		subject    string
+		perSubject int
+		total      int
+		protected  string
+		want       []string
+	}{
+		{
+			// The other user was idle for longer than every session of the one who signs in.
+			name:     "a user with too many sessions loses their own",
+			sessions: []owned{{"other", "2", nil, -time.Hour}, {"a1", "1", nil, -3 * time.Minute}, {"a2", "1", nil, -2 * time.Minute}, {"a3", "1", nil, -time.Minute}},
+			subject:  "1", perSubject: 3, total: 100,
+			want: []string{"a2", "a3", "other"},
+		},
+		{
+			name:     "no limit for one user",
+			sessions: []owned{{"a1", "1", nil, -3 * time.Minute}, {"a2", "1", nil, -2 * time.Minute}, {"a3", "1", nil, -time.Minute}},
+			subject:  "1", perSubject: 0, total: 100,
+			want: []string{"a1", "a2", "a3"},
+		},
+		{
+			name:     "a full table costs whoever has the most",
+			sessions: []owned{{"other", "2", nil, -time.Hour}, {"a1", "1", nil, -3 * time.Minute}, {"a2", "1", nil, -2 * time.Minute}, {"new", "3", nil, -time.Minute}},
+			subject:  "3", perSubject: 10, total: 4,
+			want: []string{"a2", "new", "other"},
+		},
+		{
+			name:     "a full table makes room for more than one",
+			sessions: []owned{{"a1", "1", nil, -4 * time.Minute}, {"a2", "1", nil, -3 * time.Minute}, {"a3", "1", nil, -2 * time.Minute}, {"b1", "2", nil, -time.Hour}},
+			subject:  "3", perSubject: 10, total: 3,
+			want: []string{"a3", "b1"},
+		},
+		{
+			// Without the protection, the administrator would be next: idle for the longest time.
+			name:     "administrators are the last to lose a session",
+			sessions: []owned{{"admin", "9", []string{"users", "admins"}, -time.Hour}, {"a1", "1", []string{"users"}, -2 * time.Minute}, {"b1", "2", nil, -time.Minute}},
+			subject:  "3", perSubject: 10, total: 3, protected: "admins",
+			want: []string{"admin", "b1"},
+		},
+		{
+			name:     "an administrator with many sessions keeps them while others have any",
+			sessions: []owned{{"admin1", "9", []string{"admins"}, -time.Hour}, {"admin2", "9", []string{"admins"}, -50 * time.Minute}, {"a1", "1", []string{"users"}, -time.Minute}},
+			subject:  "3", perSubject: 10, total: 2, protected: "admins",
+			want: []string{"admin2"},
+		},
+		{
+			name:     "a group is not protected by a part of its name",
+			sessions: []owned{{"a1", "1", []string{"not-admins", "admin"}, -time.Hour}, {"b1", "2", nil, -time.Minute}},
+			subject:  "3", perSubject: 10, total: 2, protected: "admins",
+			want: []string{"b1"},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			store, _ := open(t)
+			for _, session := range tt.sessions {
+				if err := store.CreateSession(t.Context(), Session{ID: session.id, Identity: Identity{Subject: session.subject, Groups: session.groups}, LastSeenAt: start.Add(session.seen), ExpiresAt: start.Add(time.Hour)}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := store.PruneSessions(t.Context(), start, start.Add(-2*time.Hour), tt.subject, tt.perSubject, tt.total, tt.protected); err != nil {
+				t.Fatal(err)
+			}
+			if got := sessionIDs(t, store); !slices.Equal(got, tt.want) {
+				t.Errorf("sessions = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestRotateSession(t *testing.T) {
+	store, _ := open(t)
+	identity := Identity{Subject: "1", DisplayName: "Alex", Email: "alex@example.com", Groups: []string{"admins"}, Method: "oidc", Passkey: true, AuthenticatedAt: start}
+	old := Session{ID: "old", Identity: identity, CreatedAt: start, LastSeenAt: start.Add(time.Minute), ExpiresAt: start.Add(time.Hour)}
+	if err := store.CreateSession(t.Context(), old); err != nil {
+		t.Fatal(err)
+	}
+	// A step-up of the old cookie does not survive either.
+	if err := store.SetSessionStepUp(t.Context(), "old", "1", start); err != nil {
+		t.Fatal(err)
+	}
+	stepUp, grace := start.Add(2*time.Minute), start.Add(3*time.Minute)
+	if err := store.RotateSession(t.Context(), "old", "2", "new", stepUp, grace); !errors.Is(err, ErrNotFound) {
+		t.Errorf("RotateSession() for another user = %v, want ErrNotFound", err)
+	}
+	if err := store.RotateSession(t.Context(), "old", "1", "new", stepUp, grace); err != nil {
+		t.Fatal(err)
+	}
+	want := old
+	want.ID, want.StepUpAt = "new", stepUp
+	if got, err := store.Session(t.Context(), "new"); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("new session = %+v, %v; want %+v", got, err, want)
+	}
+	want = old
+	want.ExpiresAt = grace
+	if got, err := store.Session(t.Context(), "old"); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("old session = %+v, %v; want %+v", got, err, want)
+	}
+
+	// A session that ends sooner anyway is not extended.
+	if err := store.RotateSession(t.Context(), "new", "1", "newer", stepUp, start.Add(2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := store.Session(t.Context(), "new"); err != nil || !got.ExpiresAt.Equal(old.ExpiresAt) || !got.StepUpAt.IsZero() {
+		t.Errorf("session that was replaced = %+v, %v", got, err)
+	}
+	if err := store.RotateSession(t.Context(), "gone", "1", "other", stepUp, grace); !errors.Is(err, ErrNotFound) {
+		t.Errorf("RotateSession() of a session that has ended = %v, want ErrNotFound", err)
 	}
 }
 

@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,12 +19,20 @@ import (
 const (
 	// gitTimeout bounds commands that work on the local copy only.
 	gitTimeout = 15 * time.Second
-	// fetchTimeout bounds the transfer from the remote.
+	// fetchTimeout bounds the transfer from the remote, and mergeTimeout the time
+	// to write the files of the new commit.
 	fetchTimeout = 2 * time.Minute
+	mergeTimeout = 2 * time.Minute
 	// maxListedCommits bounds the commits that the log of a sync names.
 	maxListedCommits = 20
+	// trackedBatch is how many files Git is asked about at once.
+	trackedBatch = 256
 	// remoteName is the only remote that Nodekeep uses.
 	remoteName = "origin"
+	// minRemoteSecretBytes is the length from which a part of the address of the
+	// remote is removed from messages. Shorter ones, such as the user "git", would
+	// make them unreadable.
+	minRemoteSecretBytes = 4
 )
 
 // Commit is the commit that defines the desired state.
@@ -48,6 +58,12 @@ func ValidRevision(text string) bool { return validRevision.MatchString(text) }
 // git runs a Git command in the repository and returns its output. Settings that
 // could make Git run other programs are switched off.
 func (e *Engine) git(ctx context.Context, timeout time.Duration, args ...string) (string, error) {
+	return e.gitHiding(ctx, nil, timeout, args...)
+}
+
+// gitHiding is like git, and removes what hidden knows from the explanation of a
+// failure.
+func (e *Engine) gitHiding(ctx context.Context, hidden *command.Redactor, timeout time.Duration, args ...string) (string, error) {
 	argv := append([]string{
 		e.config.GitCommand, "--no-optional-locks",
 		"-c", "core.hooksPath=/dev/null",
@@ -55,6 +71,9 @@ func (e *Engine) git(ctx context.Context, timeout time.Duration, args ...string)
 		"-c", "protocol.ext.allow=never",
 		"-c", "gc.auto=0",
 		"-c", "maintenance.auto=false",
+		// Objects that are malformed are how a remote attacks the Git that reads
+		// them, so nothing is stored that has not been checked.
+		"-c", "transfer.fsckObjects=true",
 	}, args...)
 	out, err := command.Command{
 		Dir: e.config.Directory,
@@ -63,10 +82,61 @@ func (e *Engine) git(ctx context.Context, timeout time.Duration, args ...string)
 			// Never use a repository that merely contains the directory.
 			"GIT_CEILING_DIRECTORIES="+filepath.Dir(e.config.Directory),
 		),
-		Timeout: timeout,
-		Args:    argv,
+		Timeout:  timeout,
+		Redactor: hidden,
+		Args:     argv,
 	}.Output(ctx)
 	return strings.TrimSpace(out), err
+}
+
+// opaqueSegment matches a part of a path that is more likely a token than a name.
+var opaqueSegment = regexp.MustCompile(`^[A-Za-z0-9_=-]{40,}$`)
+
+// remoteParts returns the address of a remote as it may be shown, and the parts
+// of it that may be credentials: the user and the password, the query, the
+// fragment, and parts of the path that look like tokens. Some servers accept a
+// token in each of these places.
+func remoteParts(address string) (label string, secrets []string) {
+	label = command.WithoutCredentials(address)
+	parsed, err := url.Parse(address)
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+		// A path, the short notation for SSH, or something that only Git understands.
+		scheme, rest, found := strings.Cut(address, "://")
+		if !found {
+			return label, nil
+		}
+		rest, fragment, _ := strings.Cut(rest, "#")
+		rest, query, _ := strings.Cut(rest, "?")
+		secrets = append(strings.FieldsFunc(query, func(r rune) bool { return r == '&' || r == '=' }), query, fragment)
+		authority, path, _ := strings.Cut(rest, "/")
+		if at := strings.LastIndexByte(authority, '@'); at >= 0 {
+			user, password, _ := strings.Cut(authority[:at], ":")
+			secrets = append(secrets, user, password, authority[:at])
+		}
+		return command.WithoutCredentials(scheme + "://" + authority + "/" + path), secrets
+	}
+	if parsed.User != nil {
+		password, _ := parsed.User.Password()
+		secrets = append(secrets, parsed.User.Username(), password, parsed.User.String())
+	}
+	secrets = append(secrets, parsed.RawQuery, parsed.Fragment, parsed.EscapedFragment())
+	for _, values := range parsed.Query() {
+		secrets = append(secrets, values...)
+	}
+	segments := strings.Split(parsed.EscapedPath(), "/")
+	for i, segment := range segments {
+		if opaqueSegment.MatchString(segment) {
+			secrets = append(secrets, segment)
+			segments[i] = "***"
+		}
+	}
+	return strings.ToLower(parsed.Scheme) + "://" + parsed.Host + strings.Join(segments, "/"), secrets
+}
+
+// remoteLabel returns the address of a remote without credentials.
+func remoteLabel(address string) string {
+	label, _ := remoteParts(address)
+	return label
 }
 
 // head returns the commit that is checked out.
@@ -112,6 +182,50 @@ func (e *Engine) check(ctx context.Context) error {
 	return nil
 }
 
+// committed makes those of stacks invalid that read a file which Git does not
+// track. The check for local changes does not see such a file if .gitignore
+// names it, and whoever can push decides what .gitignore names: a file that
+// somebody once left on the host would take effect without being in any commit.
+// The caller holds e.files.
+func (e *Engine) committed(ctx context.Context, stacks map[string]definition) error {
+	var paths []string
+	for _, stack := range stacks {
+		if stack.invalid == nil {
+			paths = append(paths, stack.files...)
+		}
+	}
+	slices.Sort(paths)
+	tracked := map[string]bool{}
+	for batch := range slices.Chunk(slices.Compact(paths), trackedBatch) {
+		// Without the first option, Git would read some names as patterns.
+		out, err := e.git(ctx, gitTimeout, append([]string{"--literal-pathspecs", "ls-files", "-z", "--"}, batch...)...)
+		if err != nil {
+			return err
+		}
+		for path := range strings.SplitSeq(out, "\x00") {
+			tracked[path] = true
+		}
+	}
+	for name, stack := range stacks {
+		if stack.invalid != nil {
+			continue
+		}
+		for _, path := range stack.files {
+			if tracked[filepath.ToSlash(path)] {
+				continue
+			}
+			// The path may consist of values that are not shown.
+			stack.invalid = errors.New("a file that the stack reads is not committed, so nobody could review it")
+			if filepath.Base(path) == ".env" {
+				stack.invalid = errors.New(".env is not committed, so nobody could review it")
+			}
+			stacks[name] = stack
+			break
+		}
+	}
+	return nil
+}
+
 // remote returns the address of the remote as it is configured, or an empty
 // string if there is none.
 func (e *Engine) remote(ctx context.Context) string {
@@ -139,9 +253,12 @@ func (e *Engine) sync(ctx context.Context, log *runs.Log) (runs.Result, error) {
 		return runs.Result{Summary: "Using local commit " + before.short(), CommitSHA: before.SHA}, nil
 	}
 
-	log.Info("Fetching %s from %s", e.config.Branch, command.WithoutCredentials(address))
+	label, secrets := remoteParts(address)
+	log.Info("Fetching %s from %s", e.config.Branch, label)
 	tracking := "refs/remotes/" + remoteName + "/" + e.config.Branch
-	if _, err := e.git(ctx, fetchTimeout, "fetch", "--no-tags", "--no-recurse-submodules", "--",
+	// Git repeats the address when it cannot reach the remote.
+	hidden := command.NewRedactor("***", minRemoteSecretBytes, secrets...)
+	if _, err := e.gitHiding(ctx, hidden, fetchTimeout, "fetch", "--no-tags", "--no-recurse-submodules", "--",
 		remoteName, "+refs/heads/"+e.config.Branch+":"+tracking); err != nil {
 		return runs.Result{}, err
 	}
@@ -187,6 +304,8 @@ func (e *Engine) sync(ctx context.Context, log *runs.Log) (runs.Result, error) {
 func (e *Engine) forward(ctx context.Context, revision string) error {
 	e.files.Lock()
 	defer e.files.Unlock()
-	_, err := e.git(ctx, gitTimeout, "merge", "--ff-only", "--quiet", "--", revision)
+	// Writing the files of a large commit takes longer than reading a setting, and
+	// a merge that is cut short leaves changes that block every later run.
+	_, err := e.git(ctx, mergeTimeout, "merge", "--ff-only", "--quiet", "--", revision)
 	return err
 }

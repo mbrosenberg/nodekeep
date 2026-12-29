@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -38,21 +39,32 @@ func (a *API) requireStepUp(next handler) handler {
 			problemDetails
 			Code          string `json:"code"`
 			StepUpURL     string `json:"step_up_url"`
+			StepUpMethod  string `json:"step_up_method"`
 			WindowSeconds int    `json:"window_seconds"`
 		}{
 			problemDetails{"about:blank", http.StatusText(http.StatusForbidden), http.StatusForbidden, "Confirm your identity with your passkey to continue."},
-			"step_up_required", stepUpPath, int(a.StepUpWindow.Seconds()),
+			"step_up_required", stepUpPath, http.MethodPost, int(a.StepUpWindow.Seconds()),
 		})
 		return nil
 	}
 }
 
-// startStepUp sends the browser to the OIDC provider.
+// startStepUp tells the client where the OIDC provider confirms the identity of
+// the user. The request has to change state, and so cannot come from another
+// site: a step-up that a user did not ask for could serve someone who has
+// stolen the session.
 func (a *API) startStepUp(w http.ResponseWriter, r *http.Request, u user) error {
 	if a.Demo {
 		return problem{http.StatusNotFound, "The demo has no identity provider."}
 	}
-	a.StepUp(w, r, u.Session)
+	location, err := a.StepUp(w, r, u.Session)
+	if err != nil {
+		slog.Warn("cannot start a step-up", "error", err)
+		return problem{http.StatusServiceUnavailable, "The identity provider cannot be reached."}
+	}
+	writeJSON(w, http.StatusOK, struct {
+		RedirectURL string `json:"redirect_url"`
+	}{location})
 	return nil
 }
 

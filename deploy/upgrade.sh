@@ -130,7 +130,7 @@ resolve_version() {
     die "--checksums needs --archive."
   elif [[ -z $version ]]; then
     local latest
-    latest=$(curl --fail --silent --show-error --head --proto '=https' --output /dev/null \
+    latest=$(curl --fail --silent --show-error --head --proto '=https' --tlsv1.2 --output /dev/null \
       --write-out '%{redirect_url}' "$repository/releases/latest") || die "Cannot reach $repository."
     [[ $latest == */tag/v* ]] || die "$repository has no release yet. Name one with --version, or use --archive."
     version=${latest##*/}
@@ -231,6 +231,26 @@ wait_for_agent() {
   nodekeepctl health --socket "$socket" || true
   warn "The agent did not answer $attempt times. See: journalctl -u nodekeep-agent"
   return 1
+}
+
+# Warns if the backups contain the key that unseals OpenBao. Whoever gets such a backup
+# can read every secret in it.
+check_backup_paths() {
+  local key=$platform/openbao/secrets/unseal.key paths path
+  paths=$(setting NODEKEEP_AGENT_BACKUP_PATHS "$settings/agent.env")
+  [[ -n $paths && -e $key ]] || return 0
+  local IFS=,
+  for path in $paths; do
+    path=${path#"${path%%[![:space:]]*}"}
+    path=${path%"${path##*[![:space:]]}"}
+    path=${path%/}
+    if [[ $key == "$path"/* ]]; then
+      warn "NODEKEEP_AGENT_BACKUP_PATHS in $settings/agent.env contains ${path:-/}, and so the key
+that unseals OpenBao, next to the data that it protects. Name the directories to back up one by one,
+without $platform/openbao/secrets, and keep a copy of the key offline."
+      return 0
+    fi
+  done
 }
 # --- end shared
 
@@ -338,6 +358,15 @@ restore() {
   $agent || die "Nodekeep $installed is restored, but its agent does not answer. See: journalctl -u nodekeep-agent"
 }
 
+# Upgrades leave the stacks as they are, so an older installation keeps its only network.
+check_networks() {
+  local file=$platform/nodekeep/compose.yaml
+  if [[ -f $file ]] && ! grep -q CONTROL_NETWORK "$file"; then
+    say "Nodekeep still shares a Docker network with the applications, which can reach it without the
+reverse proxy. The section \"Separate the networks\" in docs/guides/upgrade.md tells how to change that."
+  fi
+}
+
 # Runs at every end of the script, also after an error or Ctrl+C.
 finish() {
   local status=$?
@@ -390,6 +419,8 @@ main() {
   say "The backup in $backup contains secrets. Delete it when you no longer need it."
   say "Changes to the other stacks are not applied. Compare them:"
   say "  diff -r $share/platform $platform"
+  check_networks
+  check_backup_paths
   if $dry_run; then printf '\nThis was a dry run. Nothing was changed.\n'; fi
 }
 

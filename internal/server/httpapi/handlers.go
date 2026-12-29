@@ -8,7 +8,9 @@ import (
 	"regexp"
 	"strconv"
 	"time"
+	"unicode/utf8"
 
+	"github.com/mbrosenberg/nodekeep/internal/runs"
 	"github.com/mbrosenberg/nodekeep/internal/server/demo"
 	"github.com/mbrosenberg/nodekeep/internal/server/launcher"
 	"github.com/mbrosenberg/nodekeep/internal/server/rbac"
@@ -67,7 +69,7 @@ func (a *API) logout(w http.ResponseWriter, r *http.Request, u user) error {
 	if err := a.Sessions.End(w, r, u.Session); err != nil {
 		return err
 	}
-	a.audit(r, u, store.AuditRecord{Action: "session.logout", Target: "nodekeep", Outcome: store.OutcomeSuccess})
+	a.auditLimited(r, u, store.AuditRecord{Action: "session.logout", Target: "nodekeep", Outcome: store.OutcomeSuccess})
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
@@ -172,19 +174,58 @@ func (a *API) getContainerLogs(w http.ResponseWriter, r *http.Request, _ user) e
 	return nil
 }
 
+// maxAuditFilterBytes bounds the texts that select audit events.
+const maxAuditFilterBytes = 128
+
+// auditChain is the result of the last check of the whole audit log.
+type auditChain struct {
+	Verified   bool      `json:"verified"`
+	CheckedAt  time.Time `json:"checked_at"`
+	EventCount int64     `json:"event_count"`
+	Problem    string    `json:"problem,omitempty"`
+}
+
 func (a *API) listAudit(w http.ResponseWriter, r *http.Request, _ user) error {
 	limit, err := intParameter(r, "limit", 50, 1, 200)
 	if err != nil {
 		return err
 	}
-	events, err := a.Store.AuditEvents(r.Context(), limit)
+	filter, query := store.AuditFilter{Limit: limit}, r.URL.Query()
+	if query.Has("before") {
+		if filter.Before, err = strconv.ParseInt(query.Get("before"), 10, 64); err != nil || filter.Before < 1 {
+			return problem{http.StatusBadRequest, "before must be the sequence number of an event."}
+		}
+	}
+	for name, value := range map[string]*string{"actor": &filter.Actor, "action": &filter.Action} {
+		if !query.Has(name) {
+			continue
+		}
+		if *value = query.Get(name); *value == "" || len(*value) > maxAuditFilterBytes || !utf8.ValidString(*value) {
+			return problem{http.StatusBadRequest, fmt.Sprintf("%s must be a text of 1 to %d bytes.", name, maxAuditFilterBytes)}
+		}
+	}
+	events, err := a.Store.FindAuditEvents(r.Context(), filter)
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, struct {
+	// Events that a filter has selected do not follow each other.
+	verify := store.VerifyAuditEvents
+	if filter.Filtered() {
+		verify = store.VerifyAuditHashes
+	}
+	response := struct {
 		Events   []store.AuditEvent `json:"events"`
 		Verified bool               `json:"verified"`
-	}{events, store.VerifyAuditEvents(events) == nil})
+		// Chain covers the events that are not returned as well.
+		Chain *auditChain `json:"chain,omitempty"`
+	}{Events: events, Verified: verify(events) == nil}
+	if check, ok := a.Store.LastAuditCheck(); ok {
+		response.Chain = &auditChain{Verified: check.Err == nil, CheckedAt: check.CheckedAt, EventCount: check.Events}
+		if check.Err != nil {
+			response.Chain.Problem = runs.Sentence(check.Err.Error())
+		}
+	}
+	writeJSON(w, http.StatusOK, response)
 	return nil
 }
 
@@ -215,7 +256,7 @@ func (a *API) setDemoRole(w http.ResponseWriter, r *http.Request, u user) error 
 	if err != nil {
 		return err
 	}
-	a.audit(r, u, store.AuditRecord{Action: "demo.role.switch", Target: string(request.Role), Outcome: store.OutcomeSuccess})
+	a.auditLimited(r, u, store.AuditRecord{Action: "demo.role.switch", Target: string(request.Role), Outcome: store.OutcomeSuccess})
 	writeJSON(w, http.StatusOK, a.describe(user{Session: switched, Role: request.Role}))
 	return nil
 }

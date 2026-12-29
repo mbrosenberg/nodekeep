@@ -18,8 +18,8 @@ info:
 
     Some operations also require a **step-up**: the user must have confirmed
     their identity at the OIDC provider within the last few minutes. Without one,
-    they return 403 with the code `step_up_required` and the address that starts
-    the check. The client then repeats the request.
+    they return 403 with the code `step_up_required`, and the address and the
+    method that start the check. The client then repeats the request.
 
     Fields of the administration endpoints are written in snake case. The older
     endpoints keep their camel case names.
@@ -143,15 +143,23 @@ paths:
           $ref: '#/components/responses/InternalError'
 
   /api/v1/auth/step-up:
-    get:
+    post:
       operationId: startStepUp
       summary: Confirm the identity of the signed-in user again
       description: |
-        Browsers open this address; it is not meant for `fetch`. It sends the user
-        to the OIDC provider with `prompt=login` and `max_age=0`, which returns
-        through `/auth/callback`. The step-up becomes active only if the ID token
-        belongs to the user of the current session and its `auth_time` is at most
-        two minutes old. The session itself stays the same.
+        Prepares a step-up and returns the address at the OIDC provider where the
+        browser continues, with `prompt=login` and `max_age=0`. The client opens that
+        address, and the provider returns through `/auth/callback`. The step-up
+        becomes active only if the ID token belongs to the user of the current
+        session and its `auth_time` is at most two minutes old.
+
+        A step-up cannot be started with `GET`, which answers 405: a link on another
+        site could then start one that the user did not ask for. Like every request
+        that changes state, this one is rejected if it comes from another origin.
+
+        A completed step-up replaces the session cookie. The step-up belongs to the
+        new cookie alone. The previous one keeps working for 30 seconds, without a
+        step-up, for requests that are under way.
 
         At the end, the browser arrives at `return_to`. If the check failed, the
         query parameter `step_up=failed` is added to it.
@@ -171,16 +179,17 @@ paths:
             maxLength: 256
             default: /
       responses:
-        '303':
-          description: Redirect to the OIDC provider, or to `return_to` if the provider cannot be reached.
+        '200':
+          description: Where the browser continues.
           headers:
             Cache-Control:
               $ref: '#/components/headers/NoStore'
-            Location:
-              description: Where the browser continues.
+          content:
+            application/json:
               schema:
-                type: string
-                format: uri-reference
+                $ref: '#/components/schemas/StepUpStart'
+              example:
+                redirect_url: https://id.home.example.dev/authorize?client_id=nodekeep&prompt=login&max_age=0
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -189,6 +198,20 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
+        '503':
+          description: The OIDC provider cannot be reached.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+              example:
+                type: about:blank
+                title: Service Unavailable
+                status: 503
+                detail: The identity provider cannot be reached.
 
   /api/v1/launcher:
     get:
@@ -1516,9 +1539,43 @@ paths:
         Returns events recorded by nodekeep-server, newest first. Each event contains
         the hash of the one before it. The agent keeps a separate log, which is
         available through `nodekeepctl audit`.
+
+        For the page before the returned one, pass the lowest `sequence` as `before`.
+
+        `verified` covers the returned events only. `chain` tells whether the whole
+        log is intact, which the server checks when it starts and every 15 minutes.
+
+        Of the events that users can cause as often as they like, such as signing in
+        and out and requests that are denied, the server records ten of each kind for
+        each user and minute. Further ones are counted, and recorded as one event at
+        the end of the minute, whose detail tells how many there were.
       tags: [Administration]
       parameters:
         - $ref: '#/components/parameters/Limit'
+        - name: before
+          in: query
+          description: Return only events with a lower sequence number.
+          required: false
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: actor
+          in: query
+          description: Return only events whose actor contains this text.
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+        - name: action
+          in: query
+          description: Return only events with exactly this action, such as `session.login`.
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
       responses:
         '200':
           description: The requested data.
@@ -1531,6 +1588,10 @@ paths:
                 $ref: '#/components/schemas/AuditEventList'
               example:
                 verified: true
+                chain:
+                  verified: true
+                  checked_at: '2026-01-02T03:00:00Z'
+                  event_count: 7
                 events:
                   - sequence: 7
                     occurred_at: '2026-01-02T03:04:05Z'
@@ -1780,6 +1841,7 @@ components:
                 detail: Confirm your identity with your passkey to continue.
                 code: step_up_required
                 step_up_url: /api/v1/auth/step-up
+                step_up_method: POST
                 window_seconds: 300
             forbidden:
               summary: The user lacks the required role.
@@ -3020,7 +3082,37 @@ components:
             $ref: '#/components/schemas/AuditEvent'
         verified:
           type: boolean
-          description: Whether the hashes of the returned events are correct and form a chain.
+          description: |
+            Whether the hashes of the returned events are correct and form a chain.
+            With the filters `actor` or `action`, the events do not follow each other,
+            and only the hash of each one is checked. This says nothing about the
+            events that are not returned; see `chain`.
+        chain:
+          $ref: '#/components/schemas/AuditChainCheck'
+
+    AuditChainCheck:
+      description: |
+        Result of the last check of the whole audit log. Absent until the first check
+        has ended. A check also fails if an event that an earlier check has seen is
+        gone or was replaced, as long as the server has not been restarted in between.
+      type: object
+      required: [verified, checked_at, event_count]
+      properties:
+        verified:
+          type: boolean
+          description: Whether every event of the log is intact and follows the one before it.
+        checked_at:
+          type: string
+          format: date-time
+          description: When the check ended.
+        event_count:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Number of events from the start of the log that are intact.
+        problem:
+          type: string
+          description: Names the first event that does not fit. Present only if `verified` is false.
 
     AuditEvent:
       type: object
@@ -3086,10 +3178,23 @@ components:
           format: uri-reference
       additionalProperties: true
 
+    StepUpStart:
+      description: A step-up that was prepared.
+      type: object
+      required: [redirect_url]
+      properties:
+        redirect_url:
+          type: string
+          format: uri
+          description: |
+            Address at the OIDC provider where the user confirms their identity. Open
+            it in the browser that sent the request: the attempt is bound to a cookie
+            of that browser.
+
     StepUpRequired:
       description: Problem details of a request that needs a step-up first.
       type: object
-      required: [type, title, status, code, step_up_url, window_seconds]
+      required: [type, title, status, code, step_up_url, step_up_method, window_seconds]
       properties:
         type:
           type: string
@@ -3108,6 +3213,10 @@ components:
           type: string
           format: uri-reference
           description: Address that starts the check. Accepts the query parameter `return_to`.
+        step_up_method:
+          type: string
+          const: POST
+          description: Method of the request to `step_up_url`.
         window_seconds:
           type: integer
           minimum: 1

@@ -3,6 +3,8 @@ package httpapi
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/server/demo"
 	"github.com/mbrosenberg/nodekeep/internal/server/maintenance"
@@ -53,9 +56,15 @@ func newFixture(t *testing.T, demoMode bool) *fixture {
 		Telemetry: source, Operations: manager, Secrets: source, Maintenance: service, Events: events, Launcher: demo.Launcher(),
 		PublicOrigin: "https://node.home.example.dev", Demo: demoMode, StepUpWindow: DefaultStepUpWindow,
 		Login: text("login"), Callback: text("callback"), UI: text("app"),
-		StepUp: func(w http.ResponseWriter, r *http.Request, _ store.Session) {
-			http.Redirect(w, r, "/provider", http.StatusSeeOther)
+		StepUp: func(_ http.ResponseWriter, r *http.Request, _ store.Session) (string, error) {
+			if r.URL.Query().Get("return_to") == "/unreachable" {
+				return "", errors.New("the provider does not answer")
+			}
+			return "https://id.home.example.dev/authorize?prompt=login", nil
 		},
+	}
+	if demoMode {
+		opts.Sessions.ShareUsers()
 	}
 	handler, err := New(opts)
 	if err != nil {
@@ -105,6 +114,9 @@ func TestSecurityHeaders(t *testing.T) {
 		"X-Content-Type-Options": "nosniff",
 		"Referrer-Policy":        "no-referrer",
 		"Permissions-Policy":     "camera=(), microphone=(), geolocation=()",
+		// The public URL of the fixture uses HTTPS.
+		"Strict-Transport-Security":    "max-age=31536000",
+		"Cross-Origin-Resource-Policy": "same-origin",
 	}
 	for _, path := range []string{"/", "/healthz", "/admin/host", "/auth/login", "/api/v1/me", "/api/v1/unknown"} {
 		rec := f.do(http.MethodGet, path, "", nil)
@@ -286,16 +298,87 @@ func TestAdminEndpoints(t *testing.T) {
 	}
 
 	for path, want := range map[string]int{
-		logs + "?tail=0":                             400,
-		logs + "?tail=1001":                          400,
-		logs + "?tail=x":                             400,
-		"/api/v1/admin/containers/photos-web/logs":   400,
-		"/api/v1/admin/containers/ffffffffffff/logs": 404,
-		"/api/v1/admin/runs?limit=201":               400,
+		logs + "?tail=0":                                        400,
+		logs + "?tail=1001":                                     400,
+		logs + "?tail=x":                                        400,
+		"/api/v1/admin/containers/photos-web/logs":              400,
+		"/api/v1/admin/containers/ffffffffffff/logs":            404,
+		"/api/v1/admin/runs?limit=201":                          400,
+		"/api/v1/admin/audit?limit=201":                         400,
+		"/api/v1/admin/audit?before=0":                          400,
+		"/api/v1/admin/audit?before=x":                          400,
+		"/api/v1/admin/audit?before=":                           400,
+		"/api/v1/admin/audit?actor=":                            400,
+		"/api/v1/admin/audit?action=%ff":                        400,
+		"/api/v1/admin/audit?actor=" + strings.Repeat("a", 129): 400,
 	} {
 		if rec := f.do(http.MethodGet, path, "", cookie); rec.Code != want {
 			t.Errorf("%s = %d, want %d", path, rec.Code, want)
 		}
+	}
+}
+
+// TestAuditPagesAndFilters checks the parameters of the audit log, and that the
+// response tells apart what was verified: the returned events, or the whole log.
+func TestAuditPagesAndFilters(t *testing.T) {
+	f := newFixture(t, false)
+	cookie := f.signIn(rbac.Admin)
+	f.do(http.MethodGet, "/api/v1/admin/runs", "", f.signIn(rbac.Member))
+	total, err := f.api.Store.VerifyAudit(t.Context())
+	if err != nil || total < 6 {
+		t.Fatalf("the audit log has %d events, %v; want at least 6", total, err)
+	}
+	type chain struct {
+		Verified   bool
+		CheckedAt  time.Time `json:"checked_at"`
+		EventCount int64     `json:"event_count"`
+		Problem    string
+	}
+	type response struct {
+		Events   []store.AuditEvent
+		Verified bool
+		Chain    *chain
+	}
+	get := func(query string) response {
+		t.Helper()
+		var body response
+		f.decode(f.do(http.MethodGet, "/api/v1/admin/audit"+query, "", cookie), &body)
+		return body
+	}
+
+	// No check of the whole log has run yet.
+	first := get("?limit=2")
+	if len(first.Events) != 2 || first.Events[0].Sequence != total || !first.Verified || first.Chain != nil {
+		t.Errorf("first page = %+v", first)
+	}
+	second := get(fmt.Sprintf("?limit=2&before=%d", first.Events[1].Sequence))
+	if len(second.Events) != 2 || second.Events[0].Sequence != total-2 || !second.Verified {
+		t.Errorf("second page = %+v", second)
+	}
+	if rest := get("?before=1"); len(rest.Events) != 0 || !rest.Verified {
+		t.Errorf("page before the first event = %+v", rest)
+	}
+
+	// The events of a filter do not follow each other, and are intact all the same.
+	denied := get("?action=access.denied&actor=demo-member")
+	if len(denied.Events) < 2 || denied.Events[0].Target != "/api/v1/admin/runs" || !denied.Verified {
+		t.Errorf("filtered events = %+v", denied)
+	}
+	for _, event := range denied.Events {
+		if event.Action != "access.denied" || !strings.Contains(event.Actor, "demo-member") {
+			t.Errorf("the filter returned %+v", event)
+		}
+	}
+	if store.VerifyAuditEvents(denied.Events) == nil {
+		t.Error("the filtered events form a chain, so the test does not tell the two checks apart")
+	}
+	if none := get("?action=access"); len(none.Events) != 0 {
+		t.Errorf("events with a part of an action = %+v", none.Events)
+	}
+
+	f.api.Store.CheckAudit(t.Context())
+	if checked := get("?limit=1"); checked.Chain == nil || !checked.Chain.Verified || checked.Chain.EventCount != total || checked.Chain.Problem != "" || time.Since(checked.Chain.CheckedAt) > time.Minute {
+		t.Errorf("chain after a check = %+v", checked.Chain)
 	}
 }
 

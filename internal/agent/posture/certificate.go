@@ -9,8 +9,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"time"
+
+	"github.com/mbrosenberg/nodekeep/internal/runs"
 )
 
 const (
@@ -155,6 +158,12 @@ func describe(certificate *x509.Certificate, now time.Time) Certificate {
 	}
 	if organization := strings.Join(certificate.Issuer.Organization, ", "); !strings.Contains(result.Issuer, organization) {
 		result.Issuer = strings.TrimSpace(organization + " " + result.Issuer)
+	}
+	// Whoever issued the certificate chose these texts.
+	result.Subject, result.Issuer = runs.CleanText(result.Subject), runs.CleanText(result.Issuer)
+	result.DNSNames = slices.Clone(result.DNSNames)
+	for i, name := range result.DNSNames {
+		result.DNSNames[i] = runs.CleanText(name)
 	}
 	// Clients renew a certificate when a third of its lifetime is left.
 	notice := min(certificate.NotAfter.Sub(certificate.NotBefore)/4, maxNotice)

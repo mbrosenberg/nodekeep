@@ -89,7 +89,7 @@ type service struct {
 func newServiceHandler(opts Options) (string, http.Handler) {
 	return nodekeepv1connect.NewAgentServiceHandler(
 		&service{Options: opts},
-		connect.WithInterceptors(&authorizer{allowlist: opts.Allowlist, log: opts.Audit}),
+		connect.WithInterceptors(authorizer{}),
 		connect.WithReadMaxBytes(maxRequestBytes),
 	)
 }
@@ -219,8 +219,12 @@ func (s *service) ListAuditEvents(_ context.Context, req *connect.Request[nodeke
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("limit: %w", err))
 	}
+	list := s.Audit.Recent
+	if req.Msg.GetNotableOnly() {
+		list = s.Audit.RecentNotable
+	}
 	response := &nodekeepv1.ListAuditEventsResponse{}
-	for _, event := range s.Audit.Recent(count) {
+	for _, event := range list(count) {
 		response.Events = append(response.Events, audit.ToProto(event))
 	}
 	return connect.NewResponse(response), nil

@@ -41,6 +41,46 @@ Nodekeep is away for about a minute. Applications, Traefik, Pocket ID, and OpenB
 - It replaces the playbook of the host baseline, but not `group_vars/all.yml`. Run `sudo nodekeepctl baseline check` to see what is new.
 - The backup contains secrets, and is never deleted automatically. Remove it when you no longer need it.
 
+## Separate the networks
+
+Older installations have Traefik, Nodekeep, Pocket ID, and all applications in one Docker network, `platform`. An application that someone has taken over can then talk to Nodekeep and Pocket ID without the reverse proxy, and read their traffic, which has no TLS. New installations keep Nodekeep and Pocket ID in a network of their own, `nodekeep-control`. Upgrades leave the stacks as they are, so move them once. `upgrade.sh` tells you if this is still to do:
+
+```sh
+cd /srv/nodekeep/platform
+sudo docker network create nodekeep-control
+for stack in traefik pocket-id nodekeep; do
+  diff /usr/local/share/nodekeep/platform/$stack/compose.yaml $stack/compose.yaml
+done
+```
+
+Take over the differences, or copy the three files if you have not changed yours. Then start the stacks again, Traefik first. Nodekeep and Pocket ID are away for a moment:
+
+```sh
+for stack in traefik pocket-id nodekeep; do (cd $stack && sudo docker compose up -d); done
+sudo nodekeepctl doctor
+```
+
+Points to note:
+
+- Leave `POCKET_ID_UID` out of `platform.env`. Pocket ID then keeps the user that owns its data. New installations give it a user of its own.
+- To let Pocket ID believe the forwarded headers of Traefik only, enter the subnet of the new network in `platform.env`: `docker network inspect nodekeep-control` shows it, and `platform.env.example` describes `POCKET_ID_TRUST_PROXY`.
+- On a host that you have adopted, Nodekeep must share a network with your reverse proxy. Enter that network as `CONTROL_NETWORK` in `platform.env` before you copy `nodekeep/compose.yaml`; [Adopt an existing host](adopt-existing-host.md#4-add-a-route) tells how to give the two a network of their own.
+- Every application in the network `platform` needs `cap_drop: [ALL]`; see [Install Nodekeep](install.md#4-connect-the-configuration-repository).
+
+## Audit log and credentials of OpenBao
+
+New installations let OpenBao record every request in `/srv/nodekeep/data/openbao-audit/audit.log`, and give the credentials of the agent an end. To get both on an older installation:
+
+```sh
+cd /srv/nodekeep/platform/openbao
+diff -r /usr/local/share/nodekeep/platform/openbao .
+sudo install -d -m 0700 -o 65532 -g 65532 /srv/nodekeep/data/openbao-audit
+```
+
+Take over the `audit` block of `openbao.hcl`, the volume in `compose.yaml`, and `setup.sh`. Then run `sudo docker compose up -d`, and `sudo bash setup.sh` with a root token; `docker exec -it openbao bao operator generate-root` creates one from the recovery key. The [deployment reference](../../deploy/README.md#3-openbao) describes what the script does.
+
+Check your backups as well: `upgrade.sh` warns if `NODEKEEP_AGENT_BACKUP_PATHS` contains the key that unseals OpenBao. See [Where everything is](install.md#where-everything-is).
+
 ## Return to an older version
 
 An older version cannot open a database that a newer one has changed, so it needs the backup from before the upgrade. Everything that happened since is lost from the history; applications and secrets are not affected.

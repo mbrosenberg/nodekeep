@@ -17,14 +17,28 @@ if [[ $# -eq 0 ]]; then
     echo "Skipping $0: it needs root or user namespaces"
     exit 0
   fi
+  # Without a namespace of its own, a role would mount over directories of this computer.
+  if bash "$0" zram 2>/dev/null || NODEKEEP_BASELINE_SANDBOX=1 bash "$0" zram 2>/dev/null; then
+    echo "FAILED: Sandbox: a role is refused outside of a mount namespace"
+    exit 1
+  fi
+  echo "ok: Sandbox: a role is refused outside of a mount namespace"
   # Each role has a namespace of its own, so they can run at the same time.
   jobs=() status=0
   for role in docker_host ssh_and_users firewall zram; do
-    "${enter[@]}" bash "$0" "$role" &
+    "${enter[@]}" env NODEKEEP_BASELINE_SANDBOX=1 bash "$0" "$role" &
     jobs+=("$!")
   done
   for job in "${jobs[@]}"; do wait "$job" || status=1; done
   exit "$status"
+fi
+
+# The rest mounts over /run, /etc, and /usr/sbin, which must never happen to the computer
+# itself: only the part above starts it, in a mount namespace of its own.
+own=$(readlink /proc/self/ns/mnt) first=$(readlink /proc/1/ns/mnt 2>/dev/null || true)
+if [[ ${NODEKEEP_BASELINE_SANDBOX:-} != 1 || $own == "$first" ]]; then
+  echo "Run $0 without arguments. It tests each role in a mount namespace of its own." >&2
+  exit 1
 fi
 
 mount -t tmpfs tmpfs /run
@@ -91,10 +105,26 @@ case "$*" in
   *ssh.service*) [[ ! -e /run/test/broken ]] ;;
 esac
 END
+# Like the SSH server, it uses the first value of a setting: the settings of the baseline
+# count only if nothing comes before the line that includes them. /run/test/match names a
+# user for whom another file permits passwords.
 fake /usr/sbin/sshd <<'END'
 [[ -d /run/sshd ]] || { echo "Missing privilege separation directory: /run/sshd" >&2; exit 255; }
 [[ ! -e /run/test/unknown ]] || { echo "Bad configuration option" >&2; exit 255; }
-if [[ $1 == -T ]]; then printf 'port 2222\npermitrootlogin no\npasswordauthentication no\n'; fi
+if [[ $1 == -t && ${2:-} == -f ]]; then
+  echo "sshd -t -f" >>/run/test/calls
+  if grep -q '^Invalid' "$3"; then echo "$3: Bad configuration option: Invalid" >&2; exit 255; fi
+fi
+if [[ $1 == -T ]]; then
+  [[ ! -e /run/test/unreadable ]] || { echo "sshd: no hostkeys available -- exiting." >&2; exit 1; }
+  value=yes
+  first=$(grep -v '^[[:space:]]*\(#.*\)\?$' /etc/ssh/sshd_config 2>/dev/null | head -n 1)
+  if [[ $first == 'Include /etc/ssh/sshd_config.d/*.conf' && -e /etc/ssh/sshd_config.d/00-nodekeep.conf ]]; then value=no; fi
+  password=$value
+  if [[ -e /run/test/match && ${3:-} == "user=$(cat /run/test/match),"* ]]; then password=yes; fi
+  printf '%s\n' 'port 2222' "permitrootlogin $value" "passwordauthentication $password" \
+    "kbdinteractiveauthentication $value" "permitemptypasswords $value" "x11forwarding $value"
+fi
 END
 fake /run/test/bin/ufw <<'END'
 case "$*" in
@@ -151,8 +181,10 @@ test_docker_host() {
 test_ssh_and_users() {
   mkdir -p /etc/ssh
   mount -t tmpfs tmpfs /etc/ssh
+  mount -t tmpfs tmpfs /home
   mkdir /etc/ssh/sshd_config.d
   : >/etc/ssh/sshd_config
+  test_keys
   # Users and keys of this computer do not matter here.
   python3 - <<'END'
 import pathlib
@@ -174,6 +206,90 @@ END
   expect "SSH: the reload is done" not test -e "$pending"
   play ssh_and_users "${key[@]}"
   expect "SSH: a further run changes nothing" grep -q 'changed=0 ' <<<"$output"
+  expect "SSH: the settings are effective for root and the service user" not prints 'overrides /etc/ssh/sshd_config.d/00-nodekeep.conf'
+
+  # The first value of a setting wins, so a line that includes the settings further down
+  # would leave them without effect.
+  include='Include /etc/ssh/sshd_config.d/*.conf'
+  for existing in "$include" '  include   /etc/ssh/sshd_config.d/*.conf  ' ''; do
+    printf '%s\n' '# The settings of this host' 'PasswordAuthentication yes' "$existing" 'Port 2222' >/etc/ssh/sshd_config
+    play ssh_and_users "${key[@]}" --check
+    expect "SSH: a check reports settings that come too late (\"$existing\")" grep -q 'changed: ' \
+      <(grep -A 1 'ssh-root-login | Read additional settings first' <<<"$output")
+    expect "SSH: a check leaves them as they are" test "$(head -n 1 /etc/ssh/sshd_config)" = '# The settings of this host'
+    play ssh_and_users "${key[@]}"
+    expect "SSH: the settings of the baseline come first (\"$existing\")" test "$(head -n 1 /etc/ssh/sshd_config)" = "$include"
+    expect "SSH: they are included once" test "$(grep -ci '^ *include ' /etc/ssh/sshd_config)" = 1
+    expect "SSH: the other settings stay" test "$(grep -cx -e 'PasswordAuthentication yes' -e 'Port 2222' /etc/ssh/sshd_config)" = 2
+    expect "SSH: they are effective then" not prints 'overrides /etc/ssh/sshd_config.d/00-nodekeep.conf'
+    expect "SSH: the SSH server has loaded them" not test -e "$pending"
+    play ssh_and_users "${key[@]}"
+    expect "SSH: the next run leaves the order alone" grep -q 'changed=0 ' <<<"$output"
+  done
+
+  echo ansible >/run/test/match
+  play ssh_and_users "${key[@]}"
+  expect "SSH: passwords for the service user alone are reported" prints 'overrides /etc/ssh/sshd_config.d/00-nodekeep.conf for the user ansible'
+  expect "SSH: root is not named then" not prints 'for the user root'
+  expect "SSH: the next role runs" prints 'The next role'
+  rm /run/test/match
+  touch /run/test/unreadable
+  play ssh_and_users "${key[@]}"
+  expect "SSH: settings that cannot be read are a failure" prints 'The SSH server cannot print its settings'
+  rm /run/test/unreadable
+
+  # Settings that the SSH server refuses would keep it from starting again.
+  before=$(cat /etc/ssh/sshd_config.d/00-nodekeep.conf)
+  echo 'Invalid yes' >>/run/test/roles/ssh_and_users/templates/sshd.conf.j2
+  : >/run/test/calls
+  play ssh_and_users "${key[@]}"
+  expect "SSH: the settings are tested before they are installed" calls "sshd -t -f"
+  expect "SSH: refused settings are reported" prints 'Bad configuration option: Invalid'
+  expect "SSH: refused settings are not installed" test "$before" = "$(cat /etc/ssh/sshd_config.d/00-nodekeep.conf)"
+  expect "SSH: the SSH server is not reloaded with them" not calls "systemctl try-reload-or-restart ssh.service"
+  expect "SSH: nothing is left of the test" test -z "$(find /run -maxdepth 1 -name 'nodekeep-baseline-sshd*')"
+  expect "SSH: the next role runs after refused settings" prints 'The next role'
+}
+
+# The keys of the service user. Only root exists in the namespace, so root is that user.
+test_keys() {
+  local directory=/run/test/home/.ssh file=/run/test/home/.ssh/authorized_keys
+  local old='ssh-ed25519 OLD old@example.com' new='ssh-ed25519 NEW new@example.com'
+  keys() {
+    play ssh_and_users -e file=keys -e ssh_and_users_service_user=root -e "ssh_and_users_keys_directory=$directory" \
+      -e "{\"ssh_and_users_service_user_keys\": $1}" "${@:2}"
+  }
+  keys "[\"$new\"]" --check
+  expect "Keys: a check works without the directory" test "$status" -eq 0
+  expect "Keys: a check creates no directory" not test -e "$directory"
+  install -d -m 0700 "$directory"
+  echo "$old" >"$file"
+  keys "[\"$new\"]" --check
+  expect "Keys: a check reports a key that is not in the list" grep -q 'changed=1 ' <<<"$output"
+  expect "Keys: a check leaves it there" grep -qxF "$old" "$file"
+  keys "[\"$new\"]"
+  expect "Keys: the key in the list is installed" grep -qxF "$new" "$file"
+  expect "Keys: a key that is not in the list is removed" not grep -qF OLD "$file"
+  expect "Keys: only the user can read them" test "$(stat -c %a "$file")" = 600
+  keys "[\"$new\"]"
+  expect "Keys: a further run changes nothing" grep -q 'changed=0 ' <<<"$output"
+
+  keys '[]'
+  expect "Keys: the last key of the host is not removed" grep -qxF "$new" "$file"
+  expect "Keys: that is reported" prints 'ssh_and_users_service_user_keys is empty, and no other user has an SSH key'
+  expect "Keys: the next role runs" prints 'The next role'
+  mkdir -p /home/alex/.ssh
+  echo "$old" >/home/alex/.ssh/authorized_keys
+  keys '[]'
+  expect "Keys: an empty list removes all keys if another user has one" not test -s "$file"
+  keys '[]'
+  expect "Keys: a file without keys stays empty" grep -q 'changed=0 ' <<<"$output"
+  rm -r /home/alex
+
+  keys "[\"$new\\n$old\"]"
+  expect "Keys: an entry with several lines is refused" test "$status" -ne 0
+  expect "Keys: nothing is installed then" not test -s "$file"
+  rm -r "$directory"
 }
 
 test_firewall() {

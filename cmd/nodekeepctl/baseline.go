@@ -115,11 +115,12 @@ func printBaseline(w io.Writer, run *nodekeepv1.Run, status *nodekeepv1.GetBasel
 		if state == "" {
 			state = "unknown"
 		}
-		fmt.Fprintf(table, "%s\t%s\t%s\t%s\n", state, control.GetName(), control.GetCategory(), control.GetSummary())
+		// The playbook names the controls, and Ansible explains their state.
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\n", state, printable(control.GetName()), printable(control.GetCategory()), printable(control.GetSummary()))
 	}
 	if err := table.Flush(); err != nil {
 		return err
 	}
-	_, err := fmt.Fprintf(w, "\n%s\n", run.GetSummary())
+	_, err := fmt.Fprintf(w, "\n%s\n", printable(run.GetSummary()))
 	return err
 }

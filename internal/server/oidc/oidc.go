@@ -196,33 +196,41 @@ func (h *Handler) open(r *http.Request) (attempt, error) {
 
 // Login sends the browser to the provider.
 func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
-	h.start(w, r, attempt{ReturnTo: localPath(r.URL.Query().Get("returnTo"))})
-}
-
-// StepUp sends the user of a session to the provider to sign in again, even if
-// the provider still remembers them.
-func (h *Handler) StepUp(w http.ResponseWriter, r *http.Request, current store.Session) {
-	h.start(w, r, attempt{ReturnTo: localPath(r.URL.Query().Get("return_to")), Session: current.ID},
-		oauth2.SetAuthURLParam("max_age", "0"), oauth2.SetAuthURLParam("prompt", "login"))
-}
-
-// start completes an attempt and redirects to the provider.
-func (h *Handler) start(w http.ResponseWriter, r *http.Request, a attempt, options ...oauth2.AuthCodeOption) {
-	provider, err := h.discover(r.Context())
+	a := attempt{ReturnTo: localPath(r.URL.Query().Get("returnTo"))}
+	location, err := h.start(w, r, a)
 	if err != nil {
 		h.fail(w, r, a, err)
 		return
+	}
+	http.Redirect(w, r, location, http.StatusSeeOther)
+}
+
+// StepUp prepares a step-up of a session, and returns the address at the
+// provider where its user signs in again, even if the provider still remembers
+// them. It does not redirect there. The caller hands the address to the page
+// that asked for it, which only a request from Nodekeep itself can be: a
+// redirect would also follow a link on another site.
+func (h *Handler) StepUp(w http.ResponseWriter, r *http.Request, current store.Session) (string, error) {
+	return h.start(w, r, attempt{ReturnTo: localPath(r.URL.Query().Get("return_to")), Session: current.ID},
+		oauth2.SetAuthURLParam("max_age", "0"), oauth2.SetAuthURLParam("prompt", "login"))
+}
+
+// start completes an attempt, remembers it in a cookie, and returns the address
+// at the provider where the browser continues.
+func (h *Handler) start(w http.ResponseWriter, r *http.Request, a attempt, options ...oauth2.AuthCodeOption) (string, error) {
+	provider, err := h.discover(r.Context())
+	if err != nil {
+		return "", err
 	}
 	a.State, a.Nonce, a.Verifier = rand.Text(), rand.Text(), oauth2.GenerateVerifier()
 	a.Expires = h.now().Add(loginTimeout)
 	sealed, err := h.seal(a)
 	if err != nil {
-		h.fail(w, r, a, err)
-		return
+		return "", err
 	}
 	http.SetCookie(w, h.sessions.Cookie(loginCookie, sealed, loginTimeout))
 	options = append(options, oidc.Nonce(a.Nonce), oauth2.S256ChallengeOption(a.Verifier))
-	http.Redirect(w, r, h.oauth(provider).AuthCodeURL(a.State, options...), http.StatusSeeOther)
+	return h.oauth(provider).AuthCodeURL(a.State, options...), nil
 }
 
 // localPath returns target if it is a path within Nodekeep of reasonable length,
@@ -258,7 +266,7 @@ func (h *Handler) Callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a.Session != "" {
-		err = h.completeStepUp(r, query.Get("code"), a)
+		err = h.completeStepUp(w, r, query.Get("code"), a)
 	} else {
 		err = h.completeLogin(w, r, query.Get("code"), a)
 	}
@@ -282,7 +290,8 @@ func (h *Handler) completeLogin(w http.ResponseWriter, r *http.Request, code str
 	if identity.Passkey {
 		detail = "signed in with a passkey"
 	}
-	if err := h.store.AppendAudit(r.Context(), store.AuditRecord{
+	// Every user can sign in as often as they like.
+	if err := h.store.AppendLimitedAudit(r.Context(), identity.Subject, store.AuditRecord{
 		Actor: identity.Actor(), Action: "session.login", Target: "nodekeep", Outcome: store.OutcomeSuccess, Detail: detail,
 	}); err != nil {
 		slog.Error("cannot record audit event", "action", "session.login", "error", err)
@@ -311,8 +320,9 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, a attempt, err er
 }
 
 // completeStepUp checks that the user of the current session has just signed in
-// at the provider, and records it. The session does not change otherwise.
-func (h *Handler) completeStepUp(r *http.Request, code string, a attempt) error {
+// at the provider, and records it. The session gets a new cookie, so that the
+// step-up belongs to this browser alone, and does not change otherwise.
+func (h *Handler) completeStepUp(w http.ResponseWriter, r *http.Request, code string, a attempt) error {
 	current, err := h.sessions.FromRequest(r)
 	if err != nil {
 		return err
@@ -326,7 +336,7 @@ func (h *Handler) completeStepUp(r *http.Request, code string, a attempt) error 
 	}
 	reject := func(reason string) error {
 		record := store.AuditRecord{Actor: current.Actor(), Action: "session.step_up", Target: "nodekeep", Outcome: store.OutcomeDenied, Detail: reason}
-		return errors.Join(errors.New(reason), h.store.AppendAudit(r.Context(), record))
+		return errors.Join(errors.New(reason), h.store.AppendLimitedAudit(r.Context(), current.Subject, record))
 	}
 	if subtle.ConstantTimeCompare([]byte(answer.idToken.Subject), []byte(current.Subject)) != 1 {
 		return reject("the provider confirmed another user")
@@ -342,7 +352,7 @@ func (h *Handler) completeStepUp(r *http.Request, code string, a attempt) error 
 	if answer.passkey() {
 		detail = "confirmed with a passkey"
 	}
-	_, err = h.sessions.StepUp(r.Context(), current, detail)
+	_, err = h.sessions.RotateForStepUp(w, r, current, detail)
 	return err
 }
 

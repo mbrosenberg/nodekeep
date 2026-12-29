@@ -57,7 +57,7 @@ func TestStepUpIsRequired(t *testing.T) {
 			if rec.Code != http.StatusForbidden || rec.Header().Get("Content-Type") != "application/problem+json" || rec.Header().Get("Cache-Control") != "no-store" {
 				t.Errorf("%s with step-up %s = %d %v", method, name, rec.Code, rec.Header())
 			}
-			if body["code"] != "step_up_required" || body["step_up_url"] != "/api/v1/auth/step-up" || body["window_seconds"] != 300.0 || body["status"] != 403.0 || body["title"] != "Forbidden" {
+			if body["code"] != "step_up_required" || body["step_up_url"] != "/api/v1/auth/step-up" || body["step_up_method"] != "POST" || body["window_seconds"] != 300.0 || body["status"] != 403.0 || body["title"] != "Forbidden" {
 				t.Errorf("%s with step-up %s = %v", method, name, body)
 			}
 		}
@@ -170,7 +170,9 @@ func TestSecretChanges(t *testing.T) {
 	do(http.MethodPost, "/api/v1/demo/step-up", "", 403)
 	do(http.MethodPost, "/api/v1/demo/role", `{"role":"admin"}`, 200)
 	do(http.MethodPut, budgetSecret, putBody, 403)
-	do(http.MethodGet, "/api/v1/auth/step-up", "", 404)
+	// The demo has no identity provider.
+	do(http.MethodPost, "/api/v1/auth/step-up", "", 404)
+	do(http.MethodGet, "/api/v1/auth/step-up", "", 405)
 }
 
 func TestInvalidSecretRequests(t *testing.T) {
@@ -293,5 +295,70 @@ func TestFailedSecretChanges(t *testing.T) {
 				t.Errorf("%s = %d, recorded as %+v; want %d and %q", method, rec.Code, events[0], tt.status, tt.detail)
 			}
 		}
+	}
+}
+
+// TestStartStepUp checks that only a request of Nodekeep's own pages starts a
+// step-up. A link on another site makes the browser send a GET request with the
+// session cookie, and would otherwise show the user a passkey prompt for a
+// step-up that serves someone else.
+func TestStartStepUp(t *testing.T) {
+	f := newFixture(t, false)
+	started := 0
+	start := f.api.StepUp
+	opts := f.api.Options
+	opts.StepUp = func(w http.ResponseWriter, r *http.Request, current store.Session) (string, error) {
+		started++
+		return start(w, r, current)
+	}
+	handler, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.handler = handler
+	admin, member := f.signIn(rbac.Admin), f.signIn(rbac.Member)
+
+	rec := f.do(http.MethodPost, stepUpPath+"?return_to=/step-up", "", admin, "Sec-Fetch-Site", "same-origin")
+	var body map[string]any
+	f.decode(rec, &body)
+	if len(body) != 1 || body["redirect_url"] != "https://id.home.example.dev/authorize?prompt=login" || started != 1 {
+		t.Errorf("POST = %v after %d starts", body, started)
+	}
+	if rec.Header().Get("Location") != "" || rec.Header().Get("Cache-Control") != "no-store" || rec.Header().Get("Content-Type") != "application/json" {
+		t.Errorf("POST headers = %v, want no redirect", rec.Header())
+	}
+
+	for _, tt := range []struct {
+		name, method, path string
+		cookie             *http.Cookie
+		headers            []string
+		want               int
+	}{
+		{"a link on another site", http.MethodGet, stepUpPath, admin, []string{"Sec-Fetch-Site", "cross-site", "Sec-Fetch-Mode", "navigate"}, 405},
+		{"a link within Nodekeep", http.MethodGet, stepUpPath + "?return_to=/step-up", admin, []string{"Sec-Fetch-Site", "same-origin"}, 405},
+		{"a GET request without a session", http.MethodGet, stepUpPath, nil, nil, 405},
+		{"a HEAD request", http.MethodHead, stepUpPath, admin, nil, 405},
+		{"a form on another site", http.MethodPost, stepUpPath, admin, []string{"Sec-Fetch-Site", "cross-site"}, 403},
+		{"a form on a site of the same domain", http.MethodPost, stepUpPath, admin, []string{"Sec-Fetch-Site", "same-site"}, 403},
+		{"another origin", http.MethodPost, stepUpPath, admin, []string{"Origin", "https://photos.home.example.dev"}, 403},
+		{"a member", http.MethodPost, stepUpPath, member, nil, 403},
+		{"no session", http.MethodPost, stepUpPath, nil, nil, 401},
+	} {
+		rec := f.do(tt.method, tt.path, "", tt.cookie, tt.headers...)
+		if rec.Code != tt.want || started != 1 {
+			t.Errorf("%s: %d after %d starts, want %d and no start", tt.name, rec.Code, started-1, tt.want)
+		}
+		if rec.Header().Get("Location") != "" || len(rec.Result().Cookies()) != 0 {
+			t.Errorf("%s: headers %v, want no redirect and no cookie", tt.name, rec.Header())
+		}
+		if tt.want == http.StatusMethodNotAllowed && rec.Header().Get("Allow") != http.MethodPost {
+			t.Errorf("%s: Allow = %q, want POST", tt.name, rec.Header().Get("Allow"))
+		}
+	}
+
+	// The page that asked shows the problem. Nothing redirects the browser.
+	rec = f.do(http.MethodPost, stepUpPath+"?return_to=/unreachable", "", admin)
+	if rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Content-Type") != "application/problem+json" || !strings.Contains(rec.Body.String(), "identity provider cannot be reached") || strings.Contains(rec.Body.String(), "does not answer") {
+		t.Errorf("without the provider = %d %s", rec.Code, rec.Body)
 	}
 }

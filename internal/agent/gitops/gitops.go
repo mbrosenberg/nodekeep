@@ -18,7 +18,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/runs"
 )
@@ -144,7 +143,7 @@ type Status struct {
 func (e *Engine) Status(ctx context.Context) (Status, error) {
 	status := Status{Branch: e.config.Branch, Repository: e.name()}
 	if address := e.remote(ctx); address != "" {
-		status.Repository = command.WithoutCredentials(address)
+		status.Repository = remoteLabel(address)
 	}
 	// First, so that the result of a sync that ends right now is not missed.
 	syncing := e.tracker.Running(runs.KindGitSync, e.name())
@@ -253,7 +252,18 @@ func (e *Engine) definitions(ctx context.Context) (definitions map[string]defini
 	}
 	definitions = make(map[string]definition, len(names))
 	for _, name := range names {
-		definitions[name] = files.definition(name)
+		// Reading a stack is bounded, but there may be many of them.
+		if err := ctx.Err(); err != nil {
+			return nil, "", err
+		}
+		stack := files.definition(name)
+		// Only an apply needs the values. Together, those of all stacks could take
+		// more memory than the agent has.
+		stack.secrets = nil
+		definitions[name] = stack
+	}
+	if err := e.committed(ctx, definitions); err != nil {
+		return nil, "", err
 	}
 	return definitions, revision, nil
 }
@@ -272,7 +282,11 @@ func (e *Engine) definition(ctx context.Context, name string) (stack definition,
 	if !slices.Contains(names, name) {
 		return definition{}, "", ErrNotFound
 	}
-	return files.definition(name), revision, nil
+	stacks := map[string]definition{name: files.definition(name)}
+	if err := e.committed(ctx, stacks); err != nil {
+		return definition{}, "", err
+	}
+	return stacks[name], revision, nil
 }
 
 // containers returns the containers of the wanted Compose projects by project.
@@ -444,18 +458,13 @@ func (e *Engine) apply(ctx context.Context, log *runs.Log, name, revision string
 		return runs.Result{}, err
 	}
 
+	redactor := stack.redactor()
+	if err := e.confirm(ctx, stack, redactor); err != nil {
+		return runs.Result{}, err
+	}
 	log.Info("Applying %s at commit %s", name, shortSHA(revision))
-	err = command.Command{
-		Dir:     stack.directory,
-		Env:     command.Environment("DOCKER_HOST=unix://" + e.config.DockerSocket),
-		Timeout: composeTimeout,
-		Args: []string{
-			e.config.DockerCommand, "compose", "--ansi", "never", "--progress", "plain",
-			"--project-name", name, "--project-directory", stack.directory, "--file", stack.file,
-			"up", "--detach", "--no-build", "--remove-orphans", "--",
-		},
-	}.Stream(ctx, func(line string) string {
-		line = stack.redact(command.WithoutCredentials(line))
+	err = e.compose(stack, redactor, composeTimeout, "up", "--detach", "--no-build", "--remove-orphans", "--").Stream(ctx, func(line string) string {
+		line = redactor.Text(line)
 		log.Info("%s", line)
 		return line
 	})

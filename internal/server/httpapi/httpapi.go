@@ -57,9 +57,10 @@ type Options struct {
 	// Login and Callback implement the OIDC login flow. They are not used in
 	// demo mode.
 	Login, Callback http.Handler
-	// StepUp asks the user of a session to confirm their identity. It is not used
-	// in demo mode either.
-	StepUp func(w http.ResponseWriter, r *http.Request, session store.Session)
+	// StepUp prepares the confirmation of the identity of the user of a session,
+	// and returns the address at the provider where the browser continues. It is
+	// not used in demo mode either.
+	StepUp func(w http.ResponseWriter, r *http.Request, session store.Session) (string, error)
 	// StepUpWindow is how long a step-up stays active.
 	StepUpWindow time.Duration
 	// UI serves everything outside the API.
@@ -69,7 +70,6 @@ type Options struct {
 // API serves the endpoints.
 type API struct {
 	Options
-	denials *denialLog
 }
 
 // user is the authenticated user of a request.
@@ -97,7 +97,7 @@ func (a *API) routes() []route {
 	routes := []route{
 		{method: http.MethodGet, path: "/api/v1/me", role: rbac.Member, handle: a.getMe},
 		{method: http.MethodPost, path: "/api/v1/auth/logout", role: rbac.Member, handle: a.logout},
-		{method: http.MethodGet, path: stepUpPath, role: rbac.Admin, handle: a.startStepUp},
+		{method: http.MethodPost, path: stepUpPath, role: rbac.Admin, handle: a.startStepUp},
 		{method: http.MethodGet, path: "/api/v1/launcher", role: rbac.Member, handle: a.getLauncher},
 		{method: http.MethodGet, path: "/api/v1/events", role: rbac.Member, handle: a.streamEvents},
 		{method: http.MethodGet, path: "/api/v1/admin/host", role: rbac.Admin, handle: a.getHost},
@@ -139,7 +139,6 @@ func (a *API) routes() []route {
 // New returns the handler for all requests to nodekeep-server.
 func New(opts Options) (http.Handler, error) {
 	a := &API{Options: opts}
-	a.denials = newDenialLog(func(event store.AuditRecord) { a.appendAudit(context.Background(), event) })
 	mux := http.NewServeMux()
 	mux.Handle("GET /healthz", a.Health)
 	for _, route := range a.routes() {
@@ -148,6 +147,12 @@ func New(opts Options) (http.Handler, error) {
 		}
 		mux.Handle(route.method+" "+route.path, a.protect(route))
 	}
+	// A link on any site can make a browser send a GET request with the session
+	// cookie, so none starts a step-up.
+	mux.HandleFunc("GET "+stepUpPath, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Allow", http.MethodPost)
+		writeProblem(w, http.StatusMethodNotAllowed, "Start a step-up with a POST request.")
+	})
 	if a.Demo {
 		mux.HandleFunc("GET /auth/login", a.demoLogin)
 	} else {
@@ -172,7 +177,7 @@ func New(opts Options) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	return secureHeaders(crossOrigin), nil
+	return secureHeaders(crossOrigin, strings.HasPrefix(a.PublicOrigin, "https://")), nil
 }
 
 // rejectCrossOrigin protects against cross-site request forgery. It rejects
@@ -204,8 +209,10 @@ var contentSecurityPolicy = strings.Join([]string{
 	"frame-ancestors 'none'",
 }, "; ")
 
-// secureHeaders sets headers that apply to every response.
-func secureHeaders(next http.Handler) http.Handler {
+// secureHeaders sets headers that apply to every response. With https set,
+// browsers are told to use nothing else for this host from now on: a reverse
+// proxy usually says so too, but not every one does.
+func secureHeaders(next http.Handler, https bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		header := w.Header()
 		header.Set("Content-Security-Policy", contentSecurityPolicy)
@@ -213,6 +220,11 @@ func secureHeaders(next http.Handler) http.Handler {
 		header.Set("X-Content-Type-Options", "nosniff")
 		header.Set("Referrer-Policy", "no-referrer")
 		header.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+		// Pages of other sites cannot embed anything of Nodekeep.
+		header.Set("Cross-Origin-Resource-Policy", "same-origin")
+		if https {
+			header.Set("Strict-Transport-Security", "max-age=31536000")
+		}
 		if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/auth/") {
 			header.Set("Cache-Control", "no-store")
 		}
@@ -239,7 +251,9 @@ func (a *API) protect(route route) http.Handler {
 		}
 		u := user{Session: current, Role: a.Roles.RoleFor(current.Groups)}
 		if !u.Role.Permits(route.role) {
-			a.denials.add(store.AuditRecord{Actor: u.Actor(), Action: "access.denied", Target: r.URL.Path, Outcome: store.OutcomeDenied, Detail: "requires the " + string(route.role) + " role"})
+			// The pattern of the route, and not the path of the request, which the
+			// user chooses: it could contain anything.
+			a.auditLimited(r, u, store.AuditRecord{Action: "access.denied", Target: route.path, Outcome: store.OutcomeDenied, Detail: "requires the " + string(route.role) + " role"})
 			writeProblem(w, http.StatusForbidden, "This requires the "+string(route.role)+" role.")
 			return
 		}
@@ -267,6 +281,17 @@ func (a *API) audit(r *http.Request, u user, record store.AuditRecord) {
 
 func (a *API) appendAudit(ctx context.Context, record store.AuditRecord) {
 	if err := a.Store.AppendAudit(ctx, record); err != nil {
+		slog.Error("cannot record audit event", "action", record.Action, "error", err)
+	}
+}
+
+// auditLimited is like audit, for what users can do as often as they like, such
+// as signing out or sending requests that are denied. Nothing is ever deleted
+// from the audit log, so the store records only some of many such events, and
+// then how many there were.
+func (a *API) auditLimited(r *http.Request, u user, record store.AuditRecord) {
+	record.Actor = u.Actor()
+	if err := a.Store.AppendLimitedAudit(r.Context(), u.Subject, record); err != nil {
 		slog.Error("cannot record audit event", "action", record.Action, "error", err)
 	}
 }

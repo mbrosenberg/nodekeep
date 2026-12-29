@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -207,62 +206,71 @@ func TestOperationsRejectOtherOrigins(t *testing.T) {
 	}
 }
 
-func TestDenialsAreLimited(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		var mu sync.Mutex
-		var events []store.AuditRecord
-		log := newDenialLog(func(event store.AuditRecord) {
-			mu.Lock()
-			defer mu.Unlock()
-			events = append(events, event)
-		})
-		deny := func(actor string, count int) {
-			for range count {
-				log.add(store.AuditRecord{Actor: actor, Action: "access.denied", Target: "/api/v1/admin/host", Outcome: store.OutcomeDenied})
-			}
-		}
-		expect := func(when string, want int) {
-			t.Helper()
-			mu.Lock()
-			defer mu.Unlock()
-			if len(events) != want {
-				t.Errorf("%s: %d events, want %d", when, len(events), want)
-			}
-		}
-		deny("sam", 100)
-		expect("after 100 denials", denialsPerWindow)
-		deny("alex", 1)
-		expect("after a denial of another user", denialsPerWindow+1)
-
-		time.Sleep(denialWindow + time.Second)
-		synctest.Wait()
-		expect("at the end of the window", denialsPerWindow+2)
-		if summary := events[len(events)-1]; summary.Actor != "sam" || summary.Outcome != store.OutcomeDenied || summary.Detail != "90 more within 1m0s" {
-			t.Errorf("summary = %+v", summary)
-		}
-		if len(log.counts) != 0 {
-			t.Errorf("counts = %v, want none", log.counts)
-		}
-		deny("sam", 1)
-		expect("in the next window", denialsPerWindow+3)
-		time.Sleep(denialWindow + time.Second)
-		synctest.Wait()
-		expect("without anything to summarize", denialsPerWindow+3)
-	})
-}
-
 // TestDenialFloodKeepsChain sends real requests, whose events must stay in the
-// chain.
+// chain. The store has the tests of the limit itself.
 func TestDenialFloodKeepsChain(t *testing.T) {
+	const recorded = 10 // of each kind, for each user and minute
 	f := newFixture(t, false)
 	cookie := f.signIn(rbac.Member)
 	before := len(f.actions(200))
-	for range 5 * denialsPerWindow {
-		if rec := f.do(http.MethodGet, "/api/v1/admin/host", "", cookie); rec.Code != http.StatusForbidden {
+	for i := range 5 * recorded {
+		// The limit does not depend on what the user asks for.
+		path := "/api/v1/admin/containers/" + strings.Repeat("ab", 6+i) + "/logs"
+		if rec := f.do(http.MethodGet, path, "", cookie); rec.Code != http.StatusForbidden {
 			t.Fatalf("status = %d, want 403", rec.Code)
 		}
 	}
-	if got := len(f.actions(200)) - before; got != denialsPerWindow {
-		t.Errorf("%d denials were recorded, want %d", got, denialsPerWindow)
+	if got := len(f.actions(200)) - before; got != recorded {
+		t.Errorf("%d denials were recorded, want %d", got, recorded)
+	}
+	if _, err := f.api.Store.VerifyAudit(t.Context()); err != nil {
+		t.Error(err)
+	}
+}
+
+// TestDenialRecordsRoute checks that the audit log names what was denied the
+// way the server does, and not the way the user has written it.
+func TestDenialRecordsRoute(t *testing.T) {
+	f := newFixture(t, false)
+	cookie := f.signIn(rbac.Member)
+	for path, want := range map[string]string{
+		"/api/v1/admin/host":                              "/api/v1/admin/host",
+		"/api/v1/admin/stacks/%1b%5b2J%E2%80%AEdocs/diff": "/api/v1/admin/stacks/{name}/diff",
+		"/api/v1/admin/runs/1%0a2/logs?tail=3":            "/api/v1/admin/runs/{id}/logs",
+	} {
+		if rec := f.do(http.MethodGet, path, "", cookie); rec.Code != http.StatusForbidden {
+			t.Fatalf("%s = %d, want 403", path, rec.Code)
+		}
+		events, err := f.api.Store.AuditEvents(t.Context(), 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if event := events[0]; event.Action != "access.denied" || event.Target != want || event.Outcome != store.OutcomeDenied || event.Detail != "requires the admin role" {
+			t.Errorf("%s was recorded as %+v, want the target %s", path, event.AuditRecord, want)
+		}
+	}
+}
+
+// TestSignOutFloodIsLimited checks that a user who signs in and out again and
+// again adds few events to the audit log, from which nothing is ever deleted.
+func TestSignOutFloodIsLimited(t *testing.T) {
+	const recorded = 10
+	f := newFixture(t, false)
+	before := len(f.actions(200))
+	for range 15 * recorded {
+		if rec := f.do(http.MethodPost, "/api/v1/auth/logout", "", f.signIn(rbac.Member)); rec.Code != http.StatusNoContent {
+			t.Fatalf("status = %d, want 204", rec.Code)
+		}
+	}
+	// Another user is not affected.
+	if rec := f.do(http.MethodPost, "/api/v1/auth/logout", "", f.signIn(rbac.Admin)); rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204", rec.Code)
+	}
+	after := f.actions(200)
+	if got := len(after) - before; got != recorded+1 {
+		t.Errorf("%d events were recorded, want %d", got, recorded+1)
+	}
+	if _, err := f.api.Store.VerifyAudit(t.Context()); err != nil {
+		t.Error(err)
 	}
 }

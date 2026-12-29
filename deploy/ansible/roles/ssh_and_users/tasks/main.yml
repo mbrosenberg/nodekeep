@@ -15,26 +15,10 @@
   register: ssh_and_users_created
 
 # A check cannot look up a user that does not exist yet.
-- name: ansible-user | Create the directory for keys
-  ansible.builtin.file:
-    path: "~{{ ssh_and_users_service_user }}/.ssh"
-    state: directory
-    owner: "{{ ssh_and_users_service_user }}"
-    group: "{{ ssh_and_users_service_user }}"
-    mode: "0700"
-  when: not (ansible_check_mode and ssh_and_users_created is changed)
-
-- name: ansible-user | Add the authorized keys
-  ansible.builtin.lineinfile:
-    path: "~{{ ssh_and_users_service_user }}/.ssh/authorized_keys"
-    line: "{{ item }}"
-    create: true
-    owner: "{{ ssh_and_users_service_user }}"
-    group: "{{ ssh_and_users_service_user }}"
-    mode: "0600"
-  loop: "{{ ssh_and_users_service_user_keys }}"
-  loop_control:
-    label: "{{ item.split() | last }}"
+- name: Manage the keys of the service user
+  ansible.builtin.import_tasks: keys.yml
+  vars:
+    ssh_and_users_keys_directory: "~{{ ssh_and_users_service_user }}/.ssh"
   when: not (ansible_check_mode and ssh_and_users_created is changed)
 
 - name: ansible-user | Permit sudo without a password
@@ -75,18 +59,46 @@
 
 - name: ssh-root-login | Install the SSH server settings
   when: ssh_and_users_sshd.stat.exists and ssh_and_users_access is succeeded
+  vars:
+    ssh_and_users_include_line: Include /etc/ssh/sshd_config.d/*.conf
+    ssh_and_users_include_pattern: '^\s*Include\s+/etc/ssh/sshd_config\.d/\*\.conf\s*$'
+    ssh_and_users_main_lines: "{{ (ssh_and_users_main.content | default('') | b64decode).splitlines() }}"
+    ssh_and_users_other_lines: "{{ ssh_and_users_main_lines | reject('match', ssh_and_users_include_pattern, ignorecase=true) }}"
   block:
-    - name: ssh-root-login | Read additional settings
-      ansible.builtin.lineinfile:
-        path: /etc/ssh/sshd_config
-        regexp: ^\s*Include\s+/etc/ssh/sshd_config\.d/\*\.conf
-        line: Include /etc/ssh/sshd_config.d/*.conf
-        insertbefore: BOF
+    # sshd tests and prints its settings only with this directory, which is missing while
+    # systemd listens on its behalf. A check creates it too: it is empty, and the SSH server
+    # would create it itself.
+    - name: Create the runtime directory of the SSH server
+      ansible.builtin.command:
+        cmd: install -d -m 0755 -o root -g root /run/sshd
+        creates: /run/sshd
+      check_mode: false
+      changed_when: false
+
+    - name: Read the main settings of the SSH server
+      ansible.builtin.slurp:
+        src: /etc/ssh/sshd_config
+      register: ssh_and_users_main
+
+    # The first value of a setting wins, so nothing may come before this line. A line
+    # further down is removed, because it would stay where it is otherwise.
+    - name: ssh-root-login | Read additional settings first
+      ansible.builtin.copy:
+        content: "{{ ([ssh_and_users_include_line] + ssh_and_users_other_lines) | join('\n') }}\n"
+        dest: /etc/ssh/sshd_config
+        owner: root
+        group: root
         mode: "0644"
+        validate: /usr/sbin/sshd -t -f %s
+      when: >-
+        (ssh_and_users_main_lines | map('trim') | reject('match', '^(#.*)?$') | first | default(''))
+        is not match(ssh_and_users_include_pattern, ignorecase=true)
       register: ssh_and_users_include
+      ignore_errors: true
       notify: Reload SSH
 
-    # The first value of a setting wins, so this file has to come first.
+    # The test reads the new settings in front of all others, as the SSH server will. A
+    # file that it refuses is not installed, so the SSH server can always start.
     - name: ssh-root-login | Refuse root and passwords
       ansible.builtin.template:
         src: sshd.conf.j2
@@ -94,7 +106,11 @@
         owner: root
         group: root
         mode: "0644"
+        validate: >-
+          /bin/sh -c 'all=$(mktemp /run/nodekeep-baseline-sshd.XXXXXX) && cat "$0" /etc/ssh/sshd_config >"$all"
+          && /usr/sbin/sshd -t -f "$all"; status=$?; rm -f "$all"; exit $status' %s
       register: ssh_and_users_settings
+      ignore_errors: true
       notify: Reload SSH
 
     # The handler removes this file. If it fails or never runs, the files match in the next
@@ -114,22 +130,47 @@
       changed_when: ssh_and_users_pending.stat.exists
       notify: Reload SSH
 
+# Now, so that the next tasks see the settings that the SSH server uses from here on.
+- name: Load the settings of the SSH server
+  ansible.builtin.meta: flush_handlers
+
+- name: ssh-root-login | Verify the SSH server settings
+  when: ssh_and_users_sshd.stat.exists and ssh_and_users_access is succeeded
+  block:
+    # Other files can contain Match blocks, which apply to some users only.
     - name: Read the effective settings
-      ansible.builtin.command: /usr/sbin/sshd -T -C user=root,host=localhost,addr=127.0.0.1
+      ansible.builtin.command:
+        argv:
+          - /usr/sbin/sshd
+          - -T
+          - -C
+          - "user={{ item }},host=localhost,addr=127.0.0.1"
+      loop: "{{ ['root'] | union([ssh_and_users_service_user]) }}"
       check_mode: false
       changed_when: false
       failed_when: false
       register: ssh_and_users_effective
 
-    # Other files can contain Match blocks. This fails to run without /run/sshd, which
-    # does not exist while systemd listens on behalf of the SSH server.
+    # A check has not installed anything, and reports the difference already.
     - name: ssh-root-login | Expect the settings to be effective
       ansible.builtin.assert:
         that:
-          - "'permitrootlogin no' in ssh_and_users_effective.stdout"
-          - "'passwordauthentication no' in ssh_and_users_effective.stdout"
-        fail_msg: Another file in /etc/ssh/sshd_config.d overrides 00-nodekeep.conf
+          - item.rc | default(1) == 0
+          - "'permitrootlogin no' in item.stdout_lines"
+          - "'passwordauthentication no' in item.stdout_lines"
+          - "'kbdinteractiveauthentication no' in item.stdout_lines"
+          - "'permitemptypasswords no' in item.stdout_lines"
+          - "'x11forwarding no' in item.stdout_lines"
+        fail_msg: >-
+          {{ 'The SSH server cannot print its settings, so nobody knows whether it refuses root and passwords'
+             if item.rc | default(1) != 0 else
+             'Another setting overrides /etc/ssh/sshd_config.d/00-nodekeep.conf for the user ' ~ item.item }}
         quiet: true
-      when: ssh_and_users_settings is not changed and ssh_and_users_effective.rc == 0
+      loop: "{{ ssh_and_users_effective.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      when: >-
+        not (ansible_check_mode and (ssh_and_users_include is changed or ssh_and_users_settings is changed
+        or ssh_and_users_pending.stat.exists))
       register: ssh_and_users_verified
       ignore_errors: true

@@ -4,19 +4,25 @@ services:
     image: ghcr.io/pocket-id/pocket-id:v3.5.0
     container_name: pocket-id
     restart: unless-stopped
-    user: "65532:65532"
+    # Not the user of Nodekeep, which the agent accepts on its socket. Installations from
+    # before this setting keep the user that owns their data.
+    user: "${POCKET_ID_UID:-65532}:${POCKET_ID_UID:-65532}"
     environment:
       APP_URL: https://id.${DOMAIN:?}
       ENCRYPTION_KEY_FILE: /run/secrets/encryption_key
-      TRUST_PROXY: "true"
+      # Whose forwarded headers Pocket ID believes: the subnets of its network, in which
+      # only Traefik and Nodekeep are. With "true", it believes every peer.
+      TRUST_PROXY: "${POCKET_ID_TRUST_PROXY:-true}"
       ANALYTICS_DISABLED: "true"
     volumes:
       - ${DATA_DIR:?}/pocket-id:/app/data
       - ./secrets/encryption_key:/run/secrets/encryption_key:ro
     tmpfs:
       - /tmp
-      - /app/cache:uid=65532,gid=65532,mode=0700
-    networks: [platform]
+      - /app/cache:uid=${POCKET_ID_UID:-65532},gid=${POCKET_ID_UID:-65532},mode=0700
+    # Not the network of the applications: a container there could talk to Pocket ID
+    # without Traefik, and read the traffic between the two, which has no TLS.
+    networks: [control]
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -29,6 +35,6 @@ services:
       start_period: 10s
 
 networks:
-  platform:
-    name: ${PLATFORM_NETWORK:-platform}
+  control:
+    name: ${CONTROL_NETWORK:-nodekeep-control}
     external: true

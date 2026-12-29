@@ -1,20 +1,72 @@
 name: Release
 
-# This job can publish releases, so everything it runs is pinned: actions by
-# commit, and GoReleaser by version.
+# Everything that runs here is pinned: actions by commit, and GoReleaser by
+# version. The token that can publish a release exists in the last job only,
+# which runs no tests and no code of the web build: one compromised package of
+# either could otherwise replace the files of a release.
 
 on:
   push:
     tags: ['v*']
 
-permissions:
-  contents: write
+# Each job asks for what it needs.
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
+  verify:
+    name: Test and build the web interface
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # To check that the tag is a part of main.
+          fetch-depth: 0
+          persist-credentials: false
+      # A tag can be pushed for any commit. A release comes from reviewed code only.
+      - name: Check that the tag is on main
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::The tagged commit is not a part of main."
+            exit 1
+          fi
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: go vet ./...
+      - run: go test ./...
+      # The server binary contains the web interface.
+      - run: make web-build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-dist
+          path: web/dist
+          if-no-files-found: error
+          retention-days: 1
+
   release:
     name: Release
+    needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # Protect this environment in the settings of the repository, with required
+    # reviewers and a rule that admits tags only. Without rules it changes nothing.
+    environment: release
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -25,13 +77,14 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      # The server binary contains the web interface.
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      # Built by the job above, which has no token. Nothing of it runs here: the
+      # Go compiler embeds the files.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          package_json_file: web/package.json
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
+          name: web-dist
+          path: web/dist
+      - name: Check the web interface
+        run: test -s web/dist/index.html
       # GoReleaser calls syft to generate the SBOMs.
       - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0

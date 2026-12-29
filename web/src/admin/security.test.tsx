@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CurrentUser, Secret, SecretsStatus, SecurityPosture, Severity, Vulnerability } from '../api/client'
 import { AccountContext } from '../lib/account'
-import { STEP_UP_CHANNEL } from '../lib/stepUp'
+import { STEP_UP_CHANNEL, thisWindow } from '../lib/stepUp'
 import { AuditCard } from './history'
 import { SecurityPage } from './SecurityPage'
 
@@ -40,6 +40,9 @@ function posture(vulnerabilities: Vulnerability[], values: Partial<SecurityPostu
 
 const scanRun = { id: '7', kind: 'security.scan', title: 'Scan images', target: 'images', status: 'succeeded', actor: 'alex@example.com', started_at: at, finished_at: at, summary: 'Found nothing' }
 
+/** Where the identity provider asks for the passkey. */
+const provider = 'https://id.home.example.dev/authorize?prompt=login'
+
 /** A server that asks for a step-up before each change, like the real one. */
 class Server {
   secrets = [
@@ -50,6 +53,8 @@ class Server {
   status: Partial<SecretsStatus> = {}
   posture = posture([finding(1, 'high'), finding(2, 'medium', { package: 'yaml-reader', fixed_version: '', target: 'demo/recipes:0.9.6' })])
   steppedUp = false
+  /** Whether the identity provider can be reached when a step-up starts. */
+  provider = true
   refusal?: string
   requests: string[] = []
   bodies: unknown[] = []
@@ -63,7 +68,10 @@ class Server {
     if (scope && target && topic) {
       if (!this.steppedUp) {
         const detail = 'Confirm your identity with your passkey to continue.'
-        return Response.json({ title: 'Forbidden', status: 403, detail, code: 'step_up_required', step_up_url: '/api/v1/auth/step-up', window_seconds: 300 }, { status: 403 })
+        return Response.json(
+          { title: 'Forbidden', status: 403, detail, code: 'step_up_required', step_up_url: '/api/v1/auth/step-up', step_up_method: 'POST', window_seconds: 300 },
+          { status: 403 },
+        )
       }
       if (this.refusal) return Response.json({ title: 'Conflict', status: 409, detail: this.refusal }, { status: 409 })
       const known = this.secrets.find((item) => item.path === `secret/${scope}/${target}/${topic}`)
@@ -80,6 +88,12 @@ class Server {
       case 'POST /api/v1/demo/step-up':
         this.steppedUp = true
         return Response.json(this.me())
+      case 'POST /api/v1/auth/step-up?return_to=%2Fstep-up':
+      case 'POST /api/v1/auth/step-up?return_to=%2Fadmin%2Fsecurity':
+        if (!this.provider) return Response.json({ title: 'Service Unavailable', status: 503, detail: 'The identity provider cannot be reached.' }, { status: 503 })
+        return Response.json({ redirect_url: `${provider}&return_to=${new URLSearchParams(path.split('?')[1]).get('return_to')}` })
+      case 'GET /api/v1/auth/step-up':
+        return Response.json({ title: 'Method Not Allowed', status: 405 }, { status: 405 })
       case 'GET /api/v1/admin/posture':
         return Response.json(this.posture)
       case 'POST /api/v1/admin/posture/scan':
@@ -459,7 +473,7 @@ describe('Deletion', () => {
 describe('Step-up with an identity provider', () => {
   /** Pretends to be the window of the provider. */
   function stubPopup() {
-    const popup = { opener: window, close: vi.fn() }
+    const popup = { opener: window as Window | null, close: vi.fn(), location: { replace: vi.fn<(address: string) => void>() } }
     const openWindow = vi.fn<typeof window.open>(() => popup as unknown as Window)
     vi.stubGlobal('open', openWindow)
     return { popup, openWindow }
@@ -470,6 +484,7 @@ describe('Step-up with an identity provider', () => {
     channel.close()
   }
   const put = 'PUT /api/v1/admin/secrets/apps/budget/db'
+  const start = 'POST /api/v1/auth/step-up?return_to=%2Fstep-up'
 
   it('opens another window and saves once the identity is confirmed', async () => {
     const { popup, openWindow } = stubPopup()
@@ -477,21 +492,27 @@ describe('Step-up with an identity provider', () => {
     click(await updateBudget(), 'Save secret')
     const modal = await dialog('Confirm it’s you')
     click(modal, 'Confirm with passkey')
-    expect(openWindow).toHaveBeenCalledWith('/api/v1/auth/step-up?return_to=%2Fstep-up', '_blank', expect.stringContaining('popup'))
+    // The window is opened while the browser handles the click, and before the server answers.
+    expect(openWindow).toHaveBeenCalledWith('about:blank', '_blank', expect.stringContaining('popup'))
     expect(popup.opener).toBeNull()
+    expect(popup.location.replace).not.toHaveBeenCalled()
     expect(await modal.findByText(/Waiting for you/)).toBeTruthy()
-    expect(server.changes()).toEqual([put])
+    await waitFor(() => expect(popup.location.replace).toHaveBeenCalledWith(`${provider}&return_to=/step-up`))
+    // A step-up starts with a request that no link on another site can cause.
+    expect(server.changes()).toEqual([put, start])
+    expect(server.requests.filter((request) => request.includes('/auth/step-up'))).toEqual([start])
 
     act(() => report(false))
     expect(await modal.findByText(/was not confirmed/)).toBeTruthy()
-    expect(server.changes()).toEqual([put])
+    expect(server.changes()).toEqual([put, start])
 
     click(modal, 'Confirm with passkey')
     await modal.findByText(/Waiting for you/)
+    await waitFor(() => expect(popup.location.replace).toHaveBeenCalledTimes(2))
     server.steppedUp = true
     act(() => report(true))
     expect(await screen.findByText('Saved secret/apps/budget/db as version 5.')).toBeTruthy()
-    expect(server.changes()).toEqual([put, put])
+    expect(server.changes()).toEqual([put, start, start, put])
     expect(popup.close).toHaveBeenCalled()
   })
 
@@ -503,7 +524,7 @@ describe('Step-up with an identity provider', () => {
     click(modal, 'Confirm with passkey')
     await modal.findByText(/Waiting for you/)
     act(() => report(true))
-    await waitFor(() => expect(server.changes()).toEqual([put, put]))
+    await waitFor(() => expect(server.changes()).toEqual([put, start, put]))
     expect(await screen.findByRole('button', { name: 'Confirm with passkey' })).toBeTruthy()
   })
 
@@ -526,19 +547,79 @@ describe('Step-up with an identity provider', () => {
     const modal = await dialog('Confirm it’s you')
     click(modal, 'Confirm with passkey')
     await modal.findByText(/Waiting for you/)
+    await waitFor(() => expect(popup.location.replace).toHaveBeenCalled())
     click(modal, 'Cancel')
     expect(popup.close).toHaveBeenCalled()
-    expect(server.changes()).toEqual([put])
+    expect(server.changes()).toEqual([put, start])
   })
 
-  it('offers a redirect if the browser blocks the window', async () => {
-    vi.stubGlobal('open', vi.fn(() => null))
+  it('opens nothing if the user cancels before the server has answered', async () => {
+    const { popup } = stubPopup()
+    const send = globalThis.fetch as (path: string, init?: RequestInit) => Promise<Response>
+    let answer: (() => void) | undefined
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((path: string, init?: RequestInit) => {
+        if (!path.startsWith('/api/v1/auth/step-up')) return send(path, init)
+        return new Promise<Response>((resolve) => (answer = () => resolve(Response.json({ redirect_url: provider }))))
+      }),
+    )
     open('oidc')
     click(await updateBudget(), 'Save secret')
     const modal = await dialog('Confirm it’s you')
     click(modal, 'Confirm with passkey')
-    const link = await modal.findByRole('link', { name: 'continue in this window' })
-    expect(link.getAttribute('href')).toBe('/api/v1/auth/step-up?return_to=%2Fadmin%2Fsecurity')
+    await modal.findByText(/Waiting for you/)
+    await waitFor(() => expect(answer).toBeDefined())
+    click(modal, 'Cancel')
+    expect(popup.close).toHaveBeenCalled()
+    await act(async () => {
+      answer?.()
+      await new Promise((resolve) => setTimeout(resolve))
+    })
+    expect(popup.location.replace).not.toHaveBeenCalled()
+  })
+
+  it('closes the window and tells why if the identity provider cannot be reached', async () => {
+    const { popup } = stubPopup()
+    server.provider = false
+    open('oidc')
+    click(await updateBudget(), 'Save secret')
+    const modal = await dialog('Confirm it’s you')
+    click(modal, 'Confirm with passkey')
+    expect(await modal.findByText('The identity provider cannot be reached.')).toBeTruthy()
+    expect(popup.close).toHaveBeenCalled()
+    expect(popup.location.replace).not.toHaveBeenCalled()
+    expect(modal.getByRole('button', { name: 'Confirm with passkey' })).toBeTruthy()
+    expect(server.changes()).toEqual([put, start])
+  })
+
+  it('does not open what is not a page', async () => {
+    const { popup } = stubPopup()
+    const answer = server.answer.bind(server)
+    vi.spyOn(server, 'answer').mockImplementation((method, path, body) =>
+      path.startsWith('/api/v1/auth/step-up') ? Response.json({ redirect_url: 'javascript:alert(1)' }) : answer(method, path, body),
+    )
+    open('oidc')
+    click(await updateBudget(), 'Save secret')
+    const modal = await dialog('Confirm it’s you')
+    click(modal, 'Confirm with passkey')
+    expect(await modal.findByText('The response could not be read.')).toBeTruthy()
+    expect(popup.location.replace).not.toHaveBeenCalled()
+    expect(popup.close).toHaveBeenCalled()
+  })
+
+  it('offers to continue in the same window if the browser blocks the other one', async () => {
+    vi.stubGlobal('open', vi.fn(() => null))
+    const navigate = vi.spyOn(thisWindow, 'open').mockImplementation(() => undefined)
+    open('oidc')
+    click(await updateBudget(), 'Save secret')
+    const modal = await dialog('Confirm it’s you')
+    click(modal, 'Confirm with passkey')
+    // Not a link: following one would be a GET request, which starts nothing.
+    expect(modal.queryByRole('link', { name: 'continue in this window' })).toBeNull()
+    click(modal, 'continue in this window')
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith(`${provider}&return_to=/admin/security`))
+    expect(server.changes()).toEqual([put, 'POST /api/v1/auth/step-up?return_to=%2Fadmin%2Fsecurity'])
   })
 
   it('reports a step-up that failed in the same window, once', async () => {
@@ -569,11 +650,44 @@ it('shows changes to secrets in the audit log', async () => {
     event(2, 'secret.write', 'secret/apps/budget/db', 'version 5, keys DATABASE_URL, DB_PASSWORD'),
     event(1, 'session.step_up', 'nodekeep', 'confirmed with a passkey'),
   ]
-  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json({ events, verified: true }))))
+  const chain = { verified: true, checked_at: at, event_count: 3 }
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json({ events, verified: true, chain }))))
   render(<AuditCard limit={100} query="" hashes />)
   const rows = (await screen.findAllByRole('listitem')).map((row) => row.textContent)
   expect(rows).toHaveLength(3)
   expect(rows[0]).toContain('secret.delete secret/apps/docs/oidc')
   expect(rows[1]).toContain('version 5, keys DATABASE_URL, DB_PASSWORD')
   expect(rows[2]).toContain('session.step_up nodekeep')
+  expect(screen.getByText('Hashes verified')).toBeTruthy()
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+describe('Verification of the audit log', () => {
+  const event = { sequence: 9, occurred_at: at, actor: 'alex@example.com (admin)', action: 'session.login', target: 'nodekeep', outcome: 'success', detail: '', prev_hash: 'a'.repeat(64), hash: 'b'.repeat(64) }
+  const show = (body: object) => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json({ events: [event], ...body }))))
+    render(<AuditCard limit={100} query="" />)
+  }
+
+  it('reports damage that is not among the events on the page', async () => {
+    show({ verified: true, chain: { verified: false, checked_at: at, event_count: 4, problem: 'Audit event 5 was altered.' } })
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('failed after 4 intact events. Audit event 5 was altered. Do not rely on the log')
+    expect(screen.getByText('Log fails verification')).toBeTruthy()
+    expect(screen.queryByText('Hashes verified')).toBeNull()
+    // The events stay visible: administrators need them to investigate.
+    expect(screen.getAllByRole('listitem')).toHaveLength(1)
+  })
+
+  it('reports damage among the events on the page', async () => {
+    show({ verified: false, chain: { verified: true, checked_at: at, event_count: 9 } })
+    expect(await screen.findByText('Hash mismatch')).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('shows the events before the whole log was checked', async () => {
+    show({ verified: true })
+    expect(await screen.findByText('Hashes verified')).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
 })

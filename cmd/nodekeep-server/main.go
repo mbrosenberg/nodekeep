@@ -15,6 +15,7 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/agentclient"
 	"github.com/mbrosenberg/nodekeep/internal/lifecycle"
@@ -39,6 +40,10 @@ import (
 // cacheAge is how long live state is shared between requests. It is shorter
 // than the monitor's interval, so that each poll sees new data.
 const cacheAge = monitor.Interval / 2
+
+// auditCheckInterval is the time between two checks of the whole audit log
+// while the server runs.
+const auditCheckInterval = 15 * time.Minute
 
 func main() {
 	cfg, err := parseConfig(os.Args[1:])
@@ -143,6 +148,7 @@ func run(ctx context.Context, cfg config) error {
 	monitorCtx, stopMonitor := context.WithCancel(ctx)
 	defer stopMonitor()
 	go live.Run(monitorCtx)
+	go watchAudit(monitorCtx, opts.Store, auditCheckInterval)
 	if err := opts.Operations.Resume(ctx); err != nil {
 		return err
 	}
@@ -156,6 +162,36 @@ func run(ctx context.Context, cfg config) error {
 			health.SetReady(false)
 		},
 	})
+}
+
+// checkAudit verifies the whole audit log and reports whether it is intact. The
+// store keeps the result for the administrators, who see it next to the events.
+//
+// The server keeps running if the chain is broken: administrators need the
+// interface to investigate, and the evidence stays in place. A server that
+// refused to start could not tell anyone why.
+func checkAudit(ctx context.Context, db *store.Store) bool {
+	check := db.CheckAudit(ctx)
+	if check.Err != nil && ctx.Err() == nil {
+		slog.Error("the audit log fails verification; do not trust its events until the cause is known", "error", check.Err, "intact_events", check.Events)
+	}
+	return check.Err == nil
+}
+
+// watchAudit checks the audit log again and again until ctx is done. A single
+// check at the start would say nothing about what happens to the database while
+// the server runs, and the page that shows the events verifies only those.
+func watchAudit(ctx context.Context, db *store.Store, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			checkAudit(ctx, db)
+		}
+	}
 }
 
 // host is what performs the runs of this server.
@@ -174,7 +210,10 @@ func setUpDemo(ctx context.Context, cfg config, opts *httpapi.Options) (_ host, 
 	if err := demo.Seed(ctx, opts.Store); err != nil {
 		return host{}, fmt.Errorf("create demo data: %w", err)
 	}
+	checkAudit(ctx, opts.Store)
 	opts.Sessions = session.NewManager(opts.Store, cfg.sessionLifetime, cfg.insecureCookies)
+	// All visitors are the same two users.
+	opts.Sessions.ShareUsers()
 	opts.Roles = rbac.Mapper{AdminGroup: rbac.DefaultAdminGroup}
 	opts.Launcher = demo.Launcher()
 	source := demo.NewSource()
@@ -198,15 +237,13 @@ func setUp(ctx context.Context, cfg config, opts *httpapi.Options) (_ host, err 
 	if opts.Store, err = store.Open(ctx, cfg.database); err != nil {
 		return host{}, err
 	}
-	// Keep running if the chain is broken: administrators need the interface to
-	// investigate, and the evidence stays in place.
-	if count, err := opts.Store.VerifyAudit(ctx); err != nil {
-		slog.Error("the audit log fails verification", "error", err)
-	} else {
-		slog.Info("audit log verified", "events", count)
+	if checkAudit(ctx, opts.Store) {
+		slog.Info("audit log verified")
 	}
 
 	opts.Sessions = session.NewManager(opts.Store, cfg.sessionLifetime, cfg.insecureCookies)
+	// The other users cannot use up the sessions of the administrators.
+	opts.Sessions.ProtectGroup(cfg.adminGroup)
 	opts.Roles = rbac.Mapper{AdminGroup: cfg.adminGroup}
 	login, err := oidc.NewHandler(oidc.Config{
 		Issuer:       cfg.issuer,
