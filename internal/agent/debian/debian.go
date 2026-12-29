@@ -63,6 +63,10 @@ func (u Upgrade) RestartsDocker() bool {
 	return slices.Contains([]string{"docker-ce", "containerd.io", "docker.io", "containerd"}, u.Package)
 }
 
+// onlyNamed keeps apt from patching other installed packages with the same source on the way.
+// What gets a patch is the decision of the user.
+const onlyNamed = "--option=APT::Get::Upgrade-By-Source-Package=false"
+
 // Packages are those of the node.
 type Packages struct {
 	Runner command.Runner
@@ -73,7 +77,7 @@ func (p Packages) Install(ctx context.Context, log func(string), names ...string
 	if err := p.apt(ctx, log, "update"); err != nil {
 		return err
 	}
-	return p.apt(ctx, log, append([]string{"install", "--yes", "--no-install-recommends"}, names...)...)
+	return p.apt(ctx, log, append([]string{"install", "--yes", "--no-install-recommends", onlyNamed}, names...)...)
 }
 
 // apt runs apt-get. Another run of apt, such as that of the system itself, has to end
@@ -116,7 +120,7 @@ func (p Packages) Add(ctx context.Context, log func(string), names []string) err
 
 func installOf(names []string) []string {
 	// It fails instead of removing something else.
-	return append([]string{"install", "--yes", "--no-remove", "--no-install-recommends"}, names...)
+	return append([]string{"install", "--yes", "--no-remove", "--no-install-recommends", onlyNamed}, names...)
 }
 
 // removeLine matches a package that apt would remove:
@@ -366,7 +370,7 @@ func (p Packages) Restore(ctx context.Context, dir string, log func(string)) err
 		log("Some packages are not set up: " + err.Error())
 	}
 	if files, _ := filepath.Glob(filepath.Join(dir, "*.deb")); len(files) > 0 {
-		if err := p.apt(ctx, log, append([]string{"install", "--yes", "--no-remove", "--no-install-recommends", "--allow-downgrades", "--reinstall"}, files...)...); err != nil {
+		if err := p.apt(ctx, log, append([]string{"install", "--yes", "--no-remove", "--no-install-recommends", onlyNamed, "--allow-downgrades", "--reinstall"}, files...)...); err != nil {
 			return err
 		}
 	}
