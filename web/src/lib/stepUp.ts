@@ -58,8 +58,10 @@ export type RunWithStepUp = ReturnType<typeof useStepUp>['run']
 
 /**
  * State of a dialog that submits one change with run. It stays busy after a
- * success, because onDone closes it. If the user cancels the step-up, they can
- * submit again. onFailed is called if the server has refused the change.
+ * success, because onDone closes it. While it is busy, it must not be closed: the
+ * change cannot be taken back, and its result would arrive in another dialog. If
+ * the user cancels the step-up, they can submit again. onFailed is called if the
+ * server has refused the change.
  */
 export function useProtectedChange(run: RunWithStepUp, onFailed: () => void) {
   const [busy, setBusy] = useState(false)
