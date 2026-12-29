@@ -101,6 +101,10 @@ docs(adr): record the session storage decision
 
 Common types are `feat`, `fix`, `docs`, `refactor`, `test`, `ci`, and `chore`. Mark breaking changes with `!`, as in `feat(api)!: rename launcher groups`.
 
+## Releases
+
+Every merge to `main` publishes a release. The version follows the commit messages since the last release: `feat` raises the minor version, any other type raises the patch version, and a breaking change raises the major version. To merge without a release, put `[skip release]` in the commit message.
+
 ## Architectural changes
 
 Add an architecture decision record (ADR) when a change:
