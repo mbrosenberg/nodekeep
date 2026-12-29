@@ -83,13 +83,13 @@ test: ## Run Go tests with the race detector
 
 .PHONY: test-deploy
 test-deploy: ## Test the deployment scripts with fake programs
-	test/deploy/scripts.sh
+	bash test/deploy/scripts.sh
 
 # Needs ansible-playbook, which ansible-lint brings along. It is not a part of verify.
 .PHONY: test-ansible
 test-ansible: ## Test the roles of the host baseline without changing this host
 	ansible-playbook --inventory localhost, --connection local $(wildcard test/deploy/ansible/*.yml)
-	test/deploy/ansible/sandbox.sh
+	bash test/deploy/ansible/sandbox.sh
 
 .PHONY: build
 build: ## Build static binaries into bin/, with the web interface if it was built
