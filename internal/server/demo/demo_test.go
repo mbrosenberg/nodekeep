@@ -2,11 +2,14 @@ package demo
 
 import (
 	"errors"
+	"os"
 	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"go.yaml.in/yaml/v3"
 
 	"github.com/mbrosenberg/nodekeep/internal/runs"
 	"github.com/mbrosenberg/nodekeep/internal/secrets"
@@ -243,6 +246,73 @@ func TestSecretChanges(t *testing.T) {
 	}
 	if err := source.DeleteSecret(t.Context(), path, "alex"); !errors.Is(err, telemetry.ErrNoSecret) {
 		t.Errorf("deleting it again = %v, want ErrNoSecret", err)
+	}
+}
+
+func TestBaseline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		source := NewSource()
+		state := func() telemetry.Baseline {
+			t.Helper()
+			baseline, err := source.Baseline(t.Context())
+			if err != nil || len(baseline.Controls) != 10 {
+				t.Fatalf("Baseline() = %+v, %v", baseline, err)
+			}
+			return baseline
+		}
+		drifted := func(baseline telemetry.Baseline) (names []string) {
+			for _, control := range baseline.Controls {
+				if control.Status != telemetry.BaselinePass {
+					names = append(names, control.Name+" "+control.Status)
+				}
+			}
+			return names
+		}
+		before, want := state(), []string{"Docker daemon log rotation drifted"}
+		if got := drifted(before); before.Status != telemetry.BaselineDrifted || !slices.Equal(got, want) {
+			t.Errorf("status = %s, %q, want %q", before.Status, got, want)
+		}
+
+		run, err := source.StartBaselineCheck(t.Context(), "alex@example.com")
+		if run = finished(t, source, run, err); run.Summary != "9 of 10 controls pass, 1 drifted" {
+			t.Errorf("run = %+v", run)
+		}
+		if checked := state(); !slices.Equal(drifted(checked), want) || !checked.LastCheckedAt.After(*before.LastCheckedAt) || checked.LastResult.Applied || checked.LastResult.AgentRunID != run.ID {
+			t.Errorf("Baseline() after a check = %+v", checked)
+		}
+
+		run, err = source.StartBaselineApply(t.Context(), "alex@example.com")
+		if run = finished(t, source, run, err); run.Summary != "10 of 10 controls pass" {
+			t.Errorf("run = %+v", run)
+		}
+		if applied := state(); applied.Status != telemetry.BaselinePass || !applied.LastResult.Applied || !applied.LastCheckedAt.Equal(applied.LastResult.FinishedAt) {
+			t.Errorf("Baseline() after an apply = %+v", applied)
+		}
+	})
+}
+
+// TestBaselineMatchesPlaybook checks that the demo shows the controls that the
+// baseline in this repository has.
+func TestBaselineMatchesPlaybook(t *testing.T) {
+	content, err := os.ReadFile("../../../deploy/ansible/controls.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list struct {
+		Controls []struct{ ID, Name, Category string }
+	}
+	if err := yaml.Unmarshal(content, &list); err != nil {
+		t.Fatal(err)
+	}
+	var got, want []string
+	for _, control := range list.Controls {
+		want = append(want, control.ID+", "+control.Name+", "+control.Category)
+	}
+	for _, control := range baselineControls {
+		got = append(got, control.id+", "+control.name+", "+control.category)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("controls of the demo = %q, want %q", got, want)
 	}
 }
 

@@ -153,3 +153,19 @@ func read(ctx context.Context, db *sql.DB, fn func(*sql.Tx) error) error {
 
 // Times are stored as integers, which keeps comparisons in SQL simple.
 func fromMicros(micros int64) time.Time { return time.UnixMicro(micros).UTC() }
+
+// optionalMicros returns NULL for a time that is not known.
+func optionalMicros(at *time.Time) any {
+	if at == nil {
+		return nil
+	}
+	return at.UnixMicro()
+}
+
+func optionalFromMicros(micros sql.NullInt64) *time.Time {
+	if !micros.Valid {
+		return nil
+	}
+	at := fromMicros(micros.Int64)
+	return &at
+}

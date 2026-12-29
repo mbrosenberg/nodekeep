@@ -165,3 +165,52 @@ func (s *AgentSource) StartUpdate(ctx context.Context, actor string) (runs.Run, 
 	}
 	return runFrom(resp.Msg.GetRun()), nil
 }
+
+// Baseline implements MaintenanceSource.
+func (s *AgentSource) Baseline(ctx context.Context) (Baseline, error) {
+	ctx, cancel := context.WithTimeout(ctx, agentTimeout)
+	defer cancel()
+	resp, err := s.client.GetBaselineStatus(ctx, connect.NewRequest(&nodekeepv1.GetBaselineStatusRequest{}))
+	if err != nil {
+		return Baseline{}, translate(err)
+	}
+	baseline := Baseline{
+		Playbook: resp.Msg.GetPlaybook(),
+		Runner:   ToolStatus{Status: enumNameOr(resp.Msg.GetState(), "TOOL_STATE_", ToolDegraded), Message: resp.Msg.GetMessage()},
+	}
+	controls := make([]BaselineControl, 0, len(resp.Msg.GetControls()))
+	for _, item := range resp.Msg.GetControls() {
+		controls = append(controls, BaselineControl{
+			ID: item.GetId(), Name: item.GetName(), Category: item.GetCategory(),
+			Status: enumNameOr(item.GetState(), "BASELINE_CONTROL_STATE_", BaselineUnknown), Summary: item.GetSummary(),
+		})
+	}
+	baseline.SetControls(controls)
+	if last := resp.Msg.GetLastResult(); last != nil {
+		finished := last.GetFinishTime().AsTime()
+		baseline.LastCheckedAt = &finished
+		baseline.LastResult = &BaselineResult{
+			AgentRunID: last.GetRunId(), FinishedAt: finished, Applied: last.GetKind() == nodekeepv1.RunKind_RUN_KIND_BASELINE_APPLY,
+			Status: outcome(last.GetSucceeded()), Message: last.GetMessage(),
+		}
+	}
+	return baseline, nil
+}
+
+// StartBaselineCheck implements operations.Executor.
+func (s *AgentSource) StartBaselineCheck(ctx context.Context, actor string) (runs.Run, error) {
+	resp, err := s.client.RunBaselineCheck(ctx, connect.NewRequest(&nodekeepv1.RunBaselineCheckRequest{Initiator: actor}))
+	if err != nil {
+		return runs.Run{}, translate(err)
+	}
+	return runFrom(resp.Msg.GetRun()), nil
+}
+
+// StartBaselineApply implements operations.Executor.
+func (s *AgentSource) StartBaselineApply(ctx context.Context, actor string) (runs.Run, error) {
+	resp, err := s.client.ApplyBaseline(ctx, connect.NewRequest(&nodekeepv1.ApplyBaselineRequest{Initiator: actor}))
+	if err != nil {
+		return runs.Run{}, translate(err)
+	}
+	return runFrom(resp.Msg.GetRun()), nil
+}

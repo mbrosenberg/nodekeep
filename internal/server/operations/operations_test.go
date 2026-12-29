@@ -72,6 +72,14 @@ func (a *fakeAgent) StartUpdate(context.Context, string) (runs.Run, error) {
 	return a.start(runs.KindHostUpdates)
 }
 
+func (a *fakeAgent) StartBaselineCheck(context.Context, string) (runs.Run, error) {
+	return a.start(runs.KindBaselineCheck)
+}
+
+func (a *fakeAgent) StartBaselineApply(context.Context, string) (runs.Run, error) {
+	return a.start(runs.KindBaselineApply)
+}
+
 func (a *fakeAgent) Run(_ context.Context, id string) (runs.Run, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -209,6 +217,8 @@ func TestMaintenanceIsRecorded(t *testing.T) {
 			{m.Backup, runs.KindBackup, "backups"},
 			{m.RestoreTest, runs.KindRestoreTest, "backups"},
 			{m.Update, runs.KindHostUpdates, "host"},
+			{m.CheckBaseline, runs.KindBaselineCheck, "host"},
+			{m.ApplyBaseline, runs.KindBaselineApply, "host"},
 		} {
 			run, done, err := tt.start(t.Context(), alex)
 			if err != nil || run.Kind != tt.kind || run.Target != tt.target || run.Title == "" || agent.run.Kind != tt.kind {

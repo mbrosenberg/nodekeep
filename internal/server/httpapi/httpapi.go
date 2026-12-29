@@ -124,6 +124,9 @@ func (a *API) routes() []route {
 		{method: http.MethodPost, path: "/api/v1/admin/backups/restore-test", role: rbac.Admin, handle: startRun(a.Operations.RestoreTest)},
 		{method: http.MethodGet, path: "/api/v1/admin/updates", role: rbac.Admin, handle: read(a.Maintenance.Updates)},
 		{method: http.MethodPost, path: "/api/v1/admin/updates/apply", role: rbac.Admin, handle: startRun(a.Operations.Update), stepUp: true},
+		{method: http.MethodGet, path: "/api/v1/admin/baseline", role: rbac.Admin, handle: read(a.Maintenance.Baseline)},
+		{method: http.MethodPost, path: "/api/v1/admin/baseline/check", role: rbac.Admin, handle: startRun(a.Operations.CheckBaseline)},
+		{method: http.MethodPost, path: "/api/v1/admin/baseline/apply", role: rbac.Admin, handle: startRun(a.Operations.ApplyBaseline), stepUp: true},
 	}
 	if a.Demo {
 		routes = append(routes,

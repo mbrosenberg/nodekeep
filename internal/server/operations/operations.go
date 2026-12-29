@@ -40,6 +40,8 @@ type Executor interface {
 	StartBackup(ctx context.Context, actor string) (runs.Run, error)
 	StartRestoreTest(ctx context.Context, actor string) (runs.Run, error)
 	StartUpdate(ctx context.Context, actor string) (runs.Run, error)
+	StartBaselineCheck(ctx context.Context, actor string) (runs.Run, error)
+	StartBaselineApply(ctx context.Context, actor string) (runs.Run, error)
 	// Run and RunLogs return runs.ErrNotFound for runs that the executor does not
 	// know, for example because it was restarted.
 	Run(ctx context.Context, id string) (runs.Run, error)
@@ -120,6 +122,18 @@ func (m *Manager) RestoreTest(ctx context.Context, actor string) (runs.Run, <-ch
 func (m *Manager) Update(ctx context.Context, actor string) (runs.Run, <-chan struct{}, error) {
 	run := runs.Run{Kind: runs.KindHostUpdates, Title: "Apply host updates", Target: runs.TargetHost, Actor: actor}
 	return m.start(ctx, run, func(ctx context.Context) (runs.Run, error) { return m.executor.StartUpdate(ctx, actor) })
+}
+
+// CheckBaseline compares the host with its Ansible playbook.
+func (m *Manager) CheckBaseline(ctx context.Context, actor string) (runs.Run, <-chan struct{}, error) {
+	run := runs.Run{Kind: runs.KindBaselineCheck, Title: "Check host baseline", Target: runs.TargetHost, Actor: actor}
+	return m.start(ctx, run, func(ctx context.Context) (runs.Run, error) { return m.executor.StartBaselineCheck(ctx, actor) })
+}
+
+// ApplyBaseline brings the host to the state in its Ansible playbook.
+func (m *Manager) ApplyBaseline(ctx context.Context, actor string) (runs.Run, <-chan struct{}, error) {
+	run := runs.Run{Kind: runs.KindBaselineApply, Title: "Apply host baseline", Target: runs.TargetHost, Actor: actor}
+	return m.start(ctx, run, func(ctx context.Context) (runs.Run, error) { return m.executor.StartBaselineApply(ctx, actor) })
 }
 
 // claim reserves the target for a run and returns a function that releases it, or

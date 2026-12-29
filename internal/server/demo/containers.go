@@ -181,6 +181,7 @@ type Source struct {
 	secrets   map[secrets.Path]telemetry.Secret
 
 	maintenance maintenance
+	baseline    baseline
 }
 
 // NewSource returns a source for a demo that starts now.
@@ -189,7 +190,7 @@ func NewSource() *Source {
 	return &Source{
 		started: now, tracker: runs.NewTracker(), pause: 350 * time.Millisecond,
 		live: slices.Clone(containers), startedAt: map[string]time.Time{}, syncedAt: now.Add(-14 * time.Minute).UTC(),
-		secrets: initialSecrets(now), maintenance: initialMaintenance(now),
+		secrets: initialSecrets(now), maintenance: initialMaintenance(now), baseline: initialBaseline(now),
 	}
 }
 

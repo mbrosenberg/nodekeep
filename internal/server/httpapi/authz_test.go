@@ -84,7 +84,7 @@ func TestAuthorizationMatrix(t *testing.T) {
 			}
 		})
 	}
-	if adminRoutes < 24 {
-		t.Errorf("found %d administration routes, want at least 24", adminRoutes)
+	if adminRoutes < 27 {
+		t.Errorf("found %d administration routes, want at least 27", adminRoutes)
 	}
 }
