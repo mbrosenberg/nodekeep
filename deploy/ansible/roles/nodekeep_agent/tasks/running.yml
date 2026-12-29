@@ -1,0 +1,14 @@
+---
+# Runs nothing, so that a test can use it (test/deploy/ansible/agent.yml).
+- name: Determine whether the agent has to be restarted
+  ansible.builtin.set_fact:
+    # systemd reports whole seconds.
+    nodekeep_agent_outdated: >-
+      {{ nodekeep_agent_started.stdout | default('') | int > 0
+         and nodekeep_agent_unit.stat.ctime | default(0) | float > nodekeep_agent_started.stdout | default('') | int + 1 }}
+    nodekeep_agent_socket_private: >-
+      {{ nodekeep_agent_socket_file.stat.exists
+         and nodekeep_agent_socket_file.stat.issock
+         and nodekeep_agent_socket_file.stat.mode == '0660'
+         and nodekeep_agent_socket_file.stat.pw_name | default('') == 'root'
+         and nodekeep_agent_socket_file.stat.gr_name | default('') == 'nodekeep' }}

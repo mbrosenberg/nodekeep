@@ -4,6 +4,8 @@ import { Link } from '../components/Link'
 import { Bar, Empty, Notice } from '../components/ui'
 import { gb, mib, percent, uptime } from '../lib/format'
 import { useLive } from '../lib/live'
+import { useStepUpFailed } from '../lib/stepUp'
+import { BaselineCard } from './BaselineCard'
 import { AuditCard, RunsCard } from './history'
 import { PageHeader } from './PageHeader'
 
@@ -38,6 +40,7 @@ function Metric({ icon, title, note, value, unit, percent: share, children }: Me
 export function HostPage({ query }: { query: string }) {
   const { host: received, hostError } = useLive()
   const host = received?.value
+  const [failed, forgetFailure] = useStepUpFailed()
   const swapShare = host ? percent(host.swap.used_bytes, host.swap.total_bytes) : 0
   return (
     <>
@@ -51,6 +54,7 @@ export function HostPage({ query }: { query: string }) {
           'Resources and recent activity'
         )}
       </PageHeader>
+      {failed && <Notice tone="fail">Your identity was not confirmed, so the baseline was not applied.</Notice>}
       {hostError && <Notice tone="fail">{hostError}</Notice>}
       {!host && !hostError && <Empty>Loading host status…</Empty>}
       {host && (
@@ -98,6 +102,9 @@ export function HostPage({ query }: { query: string }) {
         </div>
       )}
       <div className="grid items-start gap-4 xl:grid-cols-2">
+        <div className="min-w-0 xl:col-span-2">
+          <BaselineCard query={query} onApply={forgetFailure} />
+        </div>
         <RunsCard limit={6} query={query} />
         <AuditCard limit={6} query={query} />
       </div>

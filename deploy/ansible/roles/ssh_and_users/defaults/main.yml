@@ -1,0 +1,5 @@
+---
+# User for running this playbook from another computer. It has no password, may use
+# sudo without one, and signs in with a key.
+ssh_and_users_service_user: ansible
+ssh_and_users_service_user_keys: []

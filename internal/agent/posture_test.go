@@ -7,6 +7,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/baseline"
 	"github.com/mbrosenberg/nodekeep/internal/agent/faketool"
 	"github.com/mbrosenberg/nodekeep/internal/agent/posture"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
@@ -108,6 +109,7 @@ func TestMissingTools(t *testing.T) {
 	client, _ := serveOptions(t, Options{
 		Engine: fakeEngine{}, Allowlist: ownUser(), Runs: tracker,
 		Scanner: posture.NewScanner(posture.ScannerConfig{}, fakeEngine{}, tracker), Updates: posture.NewUpdater(posture.UpdaterConfig{}, tracker),
+		Baseline:        baseline.New(baseline.Config{}, tracker),
 		CertificateFile: "/nonexistent/certificate.pem",
 	})
 	scan, err := client.GetSecurityPosture(t.Context(), connect.NewRequest(&nodekeepv1.GetSecurityPostureRequest{}))
@@ -126,8 +128,12 @@ func TestMissingTools(t *testing.T) {
 	if err != nil || updates.Msg.GetState() != nodekeepv1.ToolState_TOOL_STATE_UNAVAILABLE || updates.Msg.GetCheckTime() != nil {
 		t.Errorf("updates = %v, %v", updates, err)
 	}
+	status, err := client.GetBaselineStatus(t.Context(), connect.NewRequest(&nodekeepv1.GetBaselineStatusRequest{}))
+	if err != nil || status.Msg.GetState() != nodekeepv1.ToolState_TOOL_STATE_UNAVAILABLE || status.Msg.GetMessage() != "No baseline is set up on this host." || status.Msg.GetPlaybook() != "" {
+		t.Errorf("baseline = %v, %v", status, err)
+	}
 
-	for _, action := range []string{"posture.scan", "backups.run", "backups.restore_test", "updates.apply"} {
+	for _, action := range []string{"posture.scan", "backups.run", "backups.restore_test", "updates.apply", "baseline.check", "baseline.apply"} {
 		if err := calls(client)[action](t.Context()); connect.CodeOf(err) != connect.CodeFailedPrecondition {
 			t.Errorf("%s = %v, want a failed precondition", action, err)
 		}
@@ -148,6 +154,14 @@ func TestInitiatorsAreChecked(t *testing.T) {
 		},
 		"restore test": func(ctx context.Context) error {
 			_, err := client.RunRestoreTest(ctx, connect.NewRequest(&nodekeepv1.RunRestoreTestRequest{Initiator: invalid}))
+			return err
+		},
+		"baseline check": func(ctx context.Context) error {
+			_, err := client.RunBaselineCheck(ctx, connect.NewRequest(&nodekeepv1.RunBaselineCheckRequest{Initiator: invalid}))
+			return err
+		},
+		"baseline": func(ctx context.Context) error {
+			_, err := client.ApplyBaseline(ctx, connect.NewRequest(&nodekeepv1.ApplyBaselineRequest{Initiator: invalid}))
 			return err
 		},
 		"updates": func(ctx context.Context) error {

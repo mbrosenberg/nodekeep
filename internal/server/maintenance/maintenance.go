@@ -1,5 +1,5 @@
-// Package maintenance describes scans, backups, and updates of the host. It
-// combines what nodekeep-agent knows with the results that the server has stored,
+// Package maintenance describes scans, backups, updates, and the baseline of the
+// host. It combines what nodekeep-agent knows with the results that the server has stored,
 // because the agent forgets them when it restarts.
 package maintenance
 
@@ -117,6 +117,8 @@ func (s *Service) Record(ctx context.Context, run runs.Run) {
 	case runs.KindHostUpdates:
 		// This stores the list as well.
 		_, err = s.Updates(ctx)
+	case runs.KindBaselineCheck, runs.KindBaselineApply:
+		err = s.recordBaseline(ctx, run)
 	}
 	if err != nil {
 		slog.Error("cannot store the result of a run", "run", run.ID, "kind", run.Kind, "error", err)

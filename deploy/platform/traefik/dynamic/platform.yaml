@@ -1,0 +1,33 @@
+# Routes of the platform. Add a file next to this one for each application, whose
+# container must be in the platform network. Traefik fills in the templates.
+http:
+  routers:
+    nodekeep:
+      rule: Host(`nodekeep.{{ env "DOMAIN" }}`)
+      entryPoints: [websecure]
+      service: nodekeep
+    pocket-id:
+      rule: Host(`id.{{ env "DOMAIN" }}`)
+      entryPoints: [websecure]
+      service: pocket-id
+  services:
+    nodekeep:
+      loadBalancer:
+        servers:
+          - url: http://nodekeep-server:8080
+        healthCheck:
+          path: /healthz
+          interval: 10s
+    pocket-id:
+      loadBalancer:
+        servers:
+          - url: http://pocket-id:1411
+  middlewares:
+    # The entry point adds this to every route.
+    secure-headers:
+      headers:
+        stsSeconds: 31536000
+tls:
+  options:
+    default:
+      minVersion: VersionTLS12

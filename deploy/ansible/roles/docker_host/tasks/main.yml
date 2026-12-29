@@ -1,0 +1,92 @@
+---
+- name: Look for Docker
+  ansible.builtin.command: which dockerd
+  check_mode: false
+  changed_when: false
+  failed_when: false
+  register: docker_host_installed
+
+- name: Configure Docker
+  when: docker_host_installed.rc == 0
+  block:
+    - name: Read the current settings
+      ansible.builtin.command: cat /etc/docker/daemon.json
+      check_mode: false
+      changed_when: false
+      failed_when: false
+      register: docker_host_current
+
+    # Those of the running daemon, or else those in its unit. The first line is the program.
+    - name: Read the arguments of the Docker daemon # noqa: risky-shell-pipe
+      ansible.builtin.shell: |
+        pid=$(systemctl show --property=MainPID --value docker.service)
+        if [ "${pid:-0}" -gt 0 ]; then
+          tr '\0' '\n' <"/proc/$pid/cmdline"
+        else
+          systemctl show --property=ExecStart docker.service | sed -n 's/.* argv\[\]=\([^;]*\) ;.*/\1/p' | tr ' ' '\n' | grep -v '^\$'
+        fi
+      check_mode: false
+      changed_when: false
+      failed_when: false
+      register: docker_host_arguments
+
+    # Versions before 23.0 lack --validate.
+    - name: Read the options of the Docker daemon
+      ansible.builtin.command: dockerd --help
+      check_mode: false
+      changed_when: false
+      failed_when: false
+      register: docker_host_options
+
+    - name: Determine the settings
+      ansible.builtin.import_tasks: settings.yml
+
+    # dockerd refuses to start if it gets a setting twice, even with the same value.
+    - name: docker-log-rotation | Expect no settings in the arguments of the Docker daemon
+      ansible.builtin.assert:
+        that: docker_host_conflicts | length == 0
+        fail_msg: >-
+          docker.service passes {{ docker_host_conflicts | join(', ') }} to dockerd, which would
+          not start if daemon.json contained the same settings. Remove these arguments first
+        quiet: true
+      register: docker_host_compatible
+      ignore_errors: true
+
+    - name: Install the settings
+      when: docker_host_compatible is succeeded
+      block:
+        - name: docker-log-rotation | Create the configuration directory
+          ansible.builtin.file:
+            path: /etc/docker
+            state: directory
+            owner: root
+            group: root
+            mode: "0755"
+
+        - name: docker-log-rotation | Configure the Docker daemon
+          ansible.builtin.copy:
+            content: "{{ docker_host_merged | to_nice_json }}\n"
+            dest: /etc/docker/daemon.json
+            owner: root
+            group: root
+            mode: "0644"
+            backup: true
+            validate: "{{ docker_host_validation if '--validate' in docker_host_options.stdout | default('') else omit }}"
+          register: docker_host_configured
+          ignore_errors: true
+          notify: Restart Docker
+
+        # The handler removes this file. If it is still there, the daemon uses old settings.
+        - name: Remember that Docker has to be restarted # noqa: no-handler
+          ansible.builtin.file:
+            path: /run/nodekeep-baseline-docker.pending
+            state: touch
+            mode: "0600"
+          when: docker_host_configured is changed
+
+        - name: docker-log-rotation | Load the installed settings
+          ansible.builtin.stat:
+            path: /run/nodekeep-baseline-docker.pending
+          register: docker_host_pending
+          changed_when: docker_host_pending.stat.exists
+          notify: Restart Docker

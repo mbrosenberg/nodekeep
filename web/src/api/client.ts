@@ -5,6 +5,8 @@ type Schemas = components['schemas']
 export type AppStatus = Schemas['AppStatus']
 export type AppStatusEvent = Schemas['AppStatusEvent']
 export type AuditEvent = Schemas['AuditEvent']
+export type Baseline = Schemas['Baseline']
+export type BaselineControl = Schemas['BaselineControl']
 export type BackupsStatus = Schemas['BackupsStatus']
 export type BackupSnapshot = Schemas['BackupSnapshot']
 export type CertificateStatus = Schemas['CertificateStatus']
@@ -47,6 +49,7 @@ interface Resources {
   '/api/v1/admin/posture': SecurityPosture
   '/api/v1/admin/backups': BackupsStatus
   '/api/v1/admin/updates': UpdatesStatus
+  '/api/v1/admin/baseline': Baseline
 }
 
 type WithQuery<Path extends string> = Path | `${Path}?${string}`
@@ -182,6 +185,16 @@ export function startRestoreTest(): Promise<Run> {
 /** Starts to install the pending updates of the host. Requires a step-up. */
 export function applyUpdates(): Promise<Run> {
   return post('/api/v1/admin/updates/apply')
+}
+
+/** Starts to compare the host with its baseline, which changes nothing. */
+export function checkBaseline(): Promise<Run> {
+  return post('/api/v1/admin/baseline/check')
+}
+
+/** Starts to run the playbook of the host baseline. Requires a step-up. */
+export function applyBaseline(): Promise<Run> {
+  return post('/api/v1/admin/baseline/apply')
 }
 
 /** What names a secret. */

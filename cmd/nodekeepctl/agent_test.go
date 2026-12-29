@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -51,17 +52,26 @@ func (fakeEngine) Restart(context.Context, string) error { return nil }
 
 func (fakeEngine) Logs(context.Context, string, int, func(docker.LogLine) error) error { return nil }
 
-func serveAgent(t *testing.T, engine agent.Engine, allowed uint32) string {
+func serveAgent(t *testing.T, engine agent.Engine, allowed uint32, changes ...func(*agent.Options)) string {
+	t.Helper()
+	opts := agent.Options{
+		Health: agent.NewHealthProvider(version.Info{}, time.Now()), Host: fakeHost{}, Engine: engine,
+		Audit: audit.NewLog(slog.New(slog.DiscardHandler), 16), Allowlist: agent.Allowlist{UIDs: []uint32{allowed}},
+	}
+	for _, change := range changes {
+		change(&opts)
+	}
+	return serve(t, agent.NewServer(opts))
+}
+
+// serve returns the path of the socket on which srv listens.
+func serve(t *testing.T, srv *http.Server) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "agent.sock")
 	listener, err := agent.Listen(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := agent.NewServer(agent.Options{
-		Health: agent.NewHealthProvider(version.Info{}, time.Now()), Host: fakeHost{}, Engine: engine,
-		Audit: audit.NewLog(slog.New(slog.DiscardHandler), 16), Allowlist: agent.Allowlist{UIDs: []uint32{allowed}},
-	})
 	go func() { _ = srv.Serve(listener) }()
 	t.Cleanup(func() { _ = srv.Close() })
 	return path

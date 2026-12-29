@@ -18,6 +18,8 @@ export const runKinds = {
   'backup.run': 'Backup',
   'backup.restore_test': 'Restore test',
   'updates.apply': 'Host updates',
+  'baseline.check': 'Baseline check',
+  'baseline.apply': 'Baseline apply',
 }
 
 export type RunKind = keyof typeof runKinds

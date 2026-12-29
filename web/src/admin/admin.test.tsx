@@ -323,4 +323,15 @@ describe('Platform', () => {
     expect(card.getByText('Update Docs')).toBeTruthy()
     expect(await screen.findByText('2 in the repository')).toBeTruthy()
   })
+
+  it('shows the services of the platform next to it', async () => {
+    open('/admin/platform')
+    const card = within(await region('Platform stack'))
+    expect(await card.findByText('1 of 5 running')).toBeTruthy()
+    expect(card.getAllByRole('listitem').map((item) => item.querySelector('b')?.textContent)).toEqual(['Traefik', 'CoreDNS', 'Pocket ID', 'OpenBao', 'Nodekeep'])
+    expect(card.getByText('Running')).toBeTruthy()
+    expect(card.getAllByText('Not found')).toHaveLength(4)
+    // Applications belong to another card.
+    expect(card.queryByText(/docs/)).toBeNull()
+  })
 })

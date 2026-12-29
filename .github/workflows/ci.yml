@@ -52,6 +52,30 @@ jobs:
       - run: make lint-contracts
       - run: make generate-check
 
+  deploy:
+    name: Deployment
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The runner has shellcheck, pipx, and Docker.
+      - run: make lint-deploy
+      - run: make test-deploy
+      - run: pipx install --include-deps ansible-lint==26.11.1
+      - run: make lint-ansible
+      - run: make test-ansible
+      - name: Check the Compose files
+        env:
+          # Has no example value, because Pocket ID creates it.
+          NODEKEEP_OIDC_CLIENT_ID: nodekeep
+        run: |
+          for file in deploy/platform/*/compose.yaml deploy/examples/config-repo/stacks/*/compose.yaml; do
+            echo "$file"
+            docker compose --env-file deploy/platform/platform.env.example --file "$file" config --quiet
+          done
+
   web:
     name: Web
     runs-on: ubuntu-latest

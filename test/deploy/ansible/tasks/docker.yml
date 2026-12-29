@@ -1,0 +1,17 @@
+---
+- name: Determine the settings
+  ansible.builtin.include_tasks: ../../../../deploy/ansible/roles/docker_host/tasks/settings.yml
+  vars:
+    docker_host_current: { stdout: '{"dns": ["192.0.2.53"], "log-driver": "journald"}' }
+    docker_host_arguments: { stdout_lines: "{{ case.arguments }}" }
+
+- name: "Expect the conflicts: {{ case.name }}"
+  ansible.builtin.assert:
+    that:
+      - docker_host_conflicts == case.conflicts
+      - docker_host_merged.dns == ['192.0.2.53']
+      - docker_host_merged['log-driver'] == 'json-file'
+      - docker_host_merged['log-opts']['max-file'] == '3'
+      - docker_host_merged['live-restore']
+    fail_msg: "{{ case.name }}: {{ docker_host_conflicts }}, {{ docker_host_merged }}"
+    quiet: true

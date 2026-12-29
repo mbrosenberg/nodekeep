@@ -1,4 +1,4 @@
-import type { BackupsStatus, CertificateStatus, SecretsStatus, SecurityPosture, SecurityScan, Severity, ToolStatus, UpdatesStatus } from '../api/client'
+import type { BackupsStatus, Baseline, BaselineControl, CertificateStatus, SecretsStatus, SecurityPosture, SecurityScan, Severity, ToolStatus, UpdatesStatus } from '../api/client'
 import type { Status } from './containers'
 import { count } from './format'
 import { useFinishedRuns } from './live'
@@ -21,6 +21,10 @@ export function useUpdates() {
   return useResource('/api/v1/admin/updates', REFRESH_MS, useFinishedRuns('updates.apply'))
 }
 
+export function useBaseline() {
+  return useResource('/api/v1/admin/baseline', REFRESH_MS, useFinishedRuns('baseline.check', 'baseline.apply'))
+}
+
 /** Severities that are known, most severe first. */
 export const rankedSeverities = ['critical', 'high', 'medium', 'low'] as const
 
@@ -41,6 +45,22 @@ export function toolState(status: ToolStatus, ready: string): Status {
     case 'unavailable':
       return { tone: 'muted', label: 'Unavailable' }
   }
+}
+
+export const controlStates: Record<BaselineControl['status'], Status> = {
+  pass: { tone: 'ok', label: 'Pass' },
+  drifted: { tone: 'warn', label: 'Drifted' },
+  failed: { tone: 'fail', label: 'Failed' },
+  unknown: { tone: 'muted', label: 'Unknown' },
+}
+
+/** The state of the whole baseline, which is that of the control that needs the most attention. */
+export function baselineState({ controls, playbook, status }: Baseline): Status {
+  if (playbook === '') return { tone: 'muted', label: 'Not set up' }
+  const { tone, label } = controlStates[status]
+  if (status === 'pass') return { tone, label: 'Compliant' }
+  const affected = controls.filter((control) => control.status === status).length
+  return { tone, label: affected === controls.length ? label : `${affected} ${status}` }
 }
 
 export function certificateState({ status }: CertificateStatus): Status {
@@ -107,8 +127,8 @@ function mostUrgent(states: Status[]): Status | undefined {
 }
 
 function combine(...parts: Status[]): Status {
-  const tone = mostUrgent(parts)?.tone ?? 'muted'
-  return { tone, label: parts.map(({ label }) => label).join(' · ') }
+  const worst = mostUrgent(parts)
+  return { tone: worst?.tone ?? 'muted', label: parts.map(({ label }) => label).join(' · '), main: worst?.label }
 }
 
 /** One line about secrets, vulnerabilities, and the certificate, for the launcher. */

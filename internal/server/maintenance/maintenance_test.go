@@ -17,15 +17,17 @@ var now = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 
 // fakeAgent answers with what it currently knows.
 type fakeAgent struct {
-	posture telemetry.Posture
-	backups telemetry.Backups
-	updates telemetry.Updates
-	err     error
+	posture  telemetry.Posture
+	backups  telemetry.Backups
+	updates  telemetry.Updates
+	baseline telemetry.Baseline
+	err      error
 }
 
-func (a *fakeAgent) Posture(context.Context) (telemetry.Posture, error) { return a.posture, a.err }
-func (a *fakeAgent) Backups(context.Context) (telemetry.Backups, error) { return a.backups, a.err }
-func (a *fakeAgent) Updates(context.Context) (telemetry.Updates, error) { return a.updates, a.err }
+func (a *fakeAgent) Posture(context.Context) (telemetry.Posture, error)   { return a.posture, a.err }
+func (a *fakeAgent) Backups(context.Context) (telemetry.Backups, error)   { return a.backups, a.err }
+func (a *fakeAgent) Updates(context.Context) (telemetry.Updates, error)   { return a.updates, a.err }
+func (a *fakeAgent) Baseline(context.Context) (telemetry.Baseline, error) { return a.baseline, a.err }
 
 func newService(t *testing.T) (*Service, *fakeAgent) {
 	t.Helper()
@@ -174,7 +176,8 @@ func TestUnavailableAgent(t *testing.T) {
 	_, postureErr := s.Posture(t.Context())
 	_, backupsErr := s.Backups(t.Context())
 	_, updatesErr := s.Updates(t.Context())
-	for _, err := range []error{postureErr, backupsErr, updatesErr} {
+	_, baselineErr := s.Baseline(t.Context())
+	for _, err := range []error{postureErr, backupsErr, updatesErr, baselineErr} {
 		if !errors.Is(err, telemetry.ErrUnavailable) {
 			t.Errorf("error = %v, want %v", err, telemetry.ErrUnavailable)
 		}

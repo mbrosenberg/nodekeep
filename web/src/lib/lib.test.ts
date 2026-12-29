@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import type { Container, ContainerList, GitStatus, Run } from '../api/client'
-import { containerStatus, summarizeContainers } from './containers'
+import type { Baseline, Container, ContainerList, GitStatus, Run } from '../api/client'
+import { containerStatus, platformStack, summarizeContainers } from './containers'
 import { duration, mib, parseLog, percent, uptime } from './format'
 import { stackStatus, summarizeGit } from './git'
+import { baselineState } from './maintenance'
 import { latestRun } from './runs'
 
 function container(values: Partial<Container>): Container {
@@ -52,6 +53,42 @@ describe('containers', () => {
     expect(summarizeContainers({ ...list, docker_available: true }).tone).toBe('muted')
     const stopped = container({ state: 'exited', health: 'none' })
     expect(summarizeContainers({ ...list, docker_available: true, containers: [stopped] })).toEqual({ tone: 'muted', label: '0 running' })
+  })
+})
+
+describe('platform', () => {
+  const found = (...containers: Container[]) => platformStack(containers).map((service) => service.container?.name)
+
+  it('finds the services by name or image', () => {
+    const traefik = container({ name: 'proxy', image: 'docker.io/library/traefik:v3@sha256:abc' })
+    const server = container({ name: 'nodekeep-server', image: 'registry.example.net:5000/nodekeep-server:1.0.0' })
+    expect(found(server, traefik)).toEqual(['proxy', undefined, undefined, undefined, 'nodekeep-server'])
+  })
+
+  it('prefers the name, and ignores similar images', () => {
+    const other = container({ name: 'bao-test', image: 'openbao/openbao:2' })
+    const openbao = container({ name: 'openbao', image: 'openbao/openbao:2' })
+    const whoami = container({ name: 'whoami', image: 'traefik/whoami:1' })
+    expect(found(whoami, other, openbao)).toEqual([undefined, undefined, undefined, 'openbao', undefined])
+  })
+})
+
+describe('baseline', () => {
+  const state = (status: Baseline['status'], ...statuses: Baseline['status'][]) =>
+    baselineState({
+      playbook: 'site.yml',
+      status,
+      runner: { status: 'ready', message: '' },
+      last_checked_at: null,
+      last_applied_at: null,
+      controls: statuses.map((status, index) => ({ id: String(index), name: '', category: '', status, summary: '' })),
+    })
+
+  it('claims compliance only if every control passes', () => {
+    expect(state('pass', 'pass', 'pass')).toEqual({ tone: 'ok', label: 'Compliant' })
+    expect(state('drifted', 'pass', 'drifted')).toEqual({ tone: 'warn', label: '1 drifted' })
+    expect(state('failed', 'failed', 'drifted')).toEqual({ tone: 'fail', label: '1 failed' })
+    expect(state('unknown', 'unknown', 'unknown')).toEqual({ tone: 'muted', label: 'Unknown' })
   })
 })
 

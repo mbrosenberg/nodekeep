@@ -1,0 +1,135 @@
+---
+- name: ansible-user | Install sudo
+  ansible.builtin.apt:
+    name: sudo
+    state: present
+    cache_valid_time: 86400
+
+- name: ansible-user | Create the service user
+  ansible.builtin.user:
+    name: "{{ ssh_and_users_service_user }}"
+    comment: Ansible service user
+    shell: /bin/bash
+    password: "!"
+    update_password: on_create
+  register: ssh_and_users_created
+
+# A check cannot look up a user that does not exist yet.
+- name: ansible-user | Create the directory for keys
+  ansible.builtin.file:
+    path: "~{{ ssh_and_users_service_user }}/.ssh"
+    state: directory
+    owner: "{{ ssh_and_users_service_user }}"
+    group: "{{ ssh_and_users_service_user }}"
+    mode: "0700"
+  when: not (ansible_check_mode and ssh_and_users_created is changed)
+
+- name: ansible-user | Add the authorized keys
+  ansible.builtin.lineinfile:
+    path: "~{{ ssh_and_users_service_user }}/.ssh/authorized_keys"
+    line: "{{ item }}"
+    create: true
+    owner: "{{ ssh_and_users_service_user }}"
+    group: "{{ ssh_and_users_service_user }}"
+    mode: "0600"
+  loop: "{{ ssh_and_users_service_user_keys }}"
+  loop_control:
+    label: "{{ item.split() | last }}"
+  when: not (ansible_check_mode and ssh_and_users_created is changed)
+
+- name: ansible-user | Permit sudo without a password
+  ansible.builtin.template:
+    src: sudoers.j2
+    dest: /etc/sudoers.d/90-nodekeep-ansible
+    owner: root
+    group: root
+    mode: "0440"
+    validate: /usr/sbin/visudo -cf %s
+
+- name: ssh-root-login | Look for an SSH server
+  ansible.builtin.stat:
+    path: /usr/sbin/sshd
+  register: ssh_and_users_sshd
+
+- name: ssh-root-login | Look for keys of other users
+  ansible.builtin.find:
+    paths: /home
+    patterns: authorized_keys
+    recurse: true
+    depth: 3
+    hidden: true
+    size: 1
+  register: ssh_and_users_keys
+
+# Without this, the next tasks could lock everyone out.
+- name: ssh-root-login | Expect a key for a user other than root
+  ansible.builtin.assert:
+    that: ssh_and_users_keys.matched > 0 or ssh_and_users_service_user_keys | length > 0
+    fail_msg: >-
+      No user except root has an SSH key, so nobody could sign in any more. Add one to
+      ssh_and_users_service_user_keys in group_vars/all.yml
+    quiet: true
+  when: ssh_and_users_sshd.stat.exists
+  register: ssh_and_users_access
+  ignore_errors: true
+
+- name: ssh-root-login | Install the SSH server settings
+  when: ssh_and_users_sshd.stat.exists and ssh_and_users_access is succeeded
+  block:
+    - name: ssh-root-login | Read additional settings
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config
+        regexp: ^\s*Include\s+/etc/ssh/sshd_config\.d/\*\.conf
+        line: Include /etc/ssh/sshd_config.d/*.conf
+        insertbefore: BOF
+        mode: "0644"
+      register: ssh_and_users_include
+      notify: Reload SSH
+
+    # The first value of a setting wins, so this file has to come first.
+    - name: ssh-root-login | Refuse root and passwords
+      ansible.builtin.template:
+        src: sshd.conf.j2
+        dest: /etc/ssh/sshd_config.d/00-nodekeep.conf
+        owner: root
+        group: root
+        mode: "0644"
+      register: ssh_and_users_settings
+      notify: Reload SSH
+
+    # The handler removes this file. If it fails or never runs, the files match in the next
+    # run, although the SSH server still uses the old settings. A restart of the host loads
+    # them, and removes the file as well.
+    - name: Remember that the SSH server has to load the settings
+      ansible.builtin.file:
+        path: /run/nodekeep-baseline-ssh.pending
+        state: touch
+        mode: "0600"
+      when: ssh_and_users_include is changed or ssh_and_users_settings is changed
+
+    - name: ssh-root-login | Load the installed settings
+      ansible.builtin.stat:
+        path: /run/nodekeep-baseline-ssh.pending
+      register: ssh_and_users_pending
+      changed_when: ssh_and_users_pending.stat.exists
+      notify: Reload SSH
+
+    - name: Read the effective settings
+      ansible.builtin.command: /usr/sbin/sshd -T -C user=root,host=localhost,addr=127.0.0.1
+      check_mode: false
+      changed_when: false
+      failed_when: false
+      register: ssh_and_users_effective
+
+    # Other files can contain Match blocks. This fails to run without /run/sshd, which
+    # does not exist while systemd listens on behalf of the SSH server.
+    - name: ssh-root-login | Expect the settings to be effective
+      ansible.builtin.assert:
+        that:
+          - "'permitrootlogin no' in ssh_and_users_effective.stdout"
+          - "'passwordauthentication no' in ssh_and_users_effective.stdout"
+        fail_msg: Another file in /etc/ssh/sshd_config.d overrides 00-nodekeep.conf
+        quiet: true
+      when: ssh_and_users_settings is not changed and ssh_and_users_effective.rc == 0
+      register: ssh_and_users_verified
+      ignore_errors: true

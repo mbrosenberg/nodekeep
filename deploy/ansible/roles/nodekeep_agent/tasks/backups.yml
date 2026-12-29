@@ -1,0 +1,55 @@
+---
+# agent.env contains the repository, the password file, and the paths, so the timer
+# and Nodekeep back up the same.
+- name: Look for a backup repository
+  ansible.builtin.command: grep -Eq "^NODEKEEP_AGENT_RESTIC_REPOSITORY=.+" /etc/nodekeep/agent.env
+  check_mode: false
+  changed_when: false
+  failed_when: false
+  register: nodekeep_agent_repository
+
+- name: Install the nightly backup
+  when:
+    - nodekeep_agent_repository.rc == 0
+    - nodekeep_agent_backup_timer == 'nodekeep-backup.timer'
+    - nodekeep_agent_units.stat.exists
+  block:
+    - name: restic-timer | Install the units
+      ansible.builtin.copy:
+        src: "{{ nodekeep_agent_share_dir }}/systemd/{{ item }}"
+        dest: "/etc/systemd/system/{{ item }}"
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - nodekeep-backup.service
+        - nodekeep-backup.timer
+      register: nodekeep_agent_backup_units
+
+    # A check cannot enable a timer that is not installed yet.
+    - name: restic-timer | Enable the timer
+      ansible.builtin.systemd:
+        name: nodekeep-backup.timer
+        enabled: true
+        state: started
+        daemon_reload: true
+      when: not (ansible_check_mode and nodekeep_agent_backup_units is changed)
+
+- name: Read the state of the timer # noqa: command-instead-of-module
+  ansible.builtin.command: "systemctl is-active {{ nodekeep_agent_backup_timer | quote }}"
+  check_mode: false
+  changed_when: false
+  failed_when: false
+  register: nodekeep_agent_timer
+
+- name: restic-timer | Expect an active backup timer
+  ansible.builtin.assert:
+    that: nodekeep_agent_timer.stdout == 'active'
+    fail_msg: >-
+      {{ nodekeep_agent_backup_timer }} is not active. Set up a restic repository in
+      /etc/nodekeep/agent.env, or name another timer in nodekeep_agent_backup_timer
+    quiet: true
+  when: not (nodekeep_agent_backup_units | default({}) is changed)
+  register: nodekeep_agent_timer_active
+  ignore_errors: true

@@ -1,0 +1,8 @@
+---
+# sshd does not test its settings without /run/sshd, which does not exist until
+# ssh.service has been started.
+- name: Reload SSH
+  ansible.builtin.shell: >-
+    install -d -m 0755 /run/sshd && /usr/sbin/sshd -t && systemctl try-reload-or-restart ssh.service
+    && rm -f /run/nodekeep-baseline-ssh.pending
+  changed_when: true

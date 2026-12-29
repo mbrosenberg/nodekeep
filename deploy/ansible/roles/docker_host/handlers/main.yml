@@ -1,0 +1,31 @@
+---
+# All containers are down if the daemon does not start, and with them Nodekeep. The
+# previous settings return in that case. The service has used up its attempts by then, so
+# they have to be reset.
+- name: Restart Docker
+  ansible.builtin.shell: |
+    pending=/run/nodekeep-baseline-docker.pending
+    changed={{ (docker_host_configured is changed) | ternary('yes', 'no') }}
+    backup={{ docker_host_configured.backup_file | default('') | quote }}
+    if systemctl restart docker.service; then
+      rm -f "$pending"
+      exit 0
+    fi
+    if [ "$changed" = no ]; then exit 4; fi
+    if [ -n "$backup" ]; then cp -p "$backup" /etc/docker/daemon.json; else rm -f /etc/docker/daemon.json; fi
+    systemctl reset-failed docker.service docker.socket
+    systemctl restart docker.service || exit 4
+    rm -f "$pending"
+    exit 3
+  register: docker_host_restarted
+  changed_when: true
+  failed_when: false
+
+- name: Expect Docker to run with the new settings
+  ansible.builtin.assert:
+    that: docker_host_restarted.rc | default(0) == 0
+    fail_msg: >-
+      {{ 'Docker did not start with the new settings, so the previous ones are in use again'
+         if docker_host_restarted.rc | default(0) == 3 else 'Docker does not start' }}. See: journalctl -u docker
+    quiet: true
+  listen: Restart Docker

@@ -17,7 +17,7 @@ RestartSec=2
 # service writes many, which a compromised server could cause on purpose.
 LogRateLimitIntervalSec=0
 # Includes what the agent starts when needed: Git, Docker Compose, Trivy, restic,
-# and apt-get. If one of them uses too much, only that program ends.
+# apt-get, and Ansible. If one of them uses too much, only that program ends.
 MemoryMax=512M
 OOMPolicy=continue
 TasksMax=128
@@ -26,8 +26,8 @@ TasksMax=128
 # Docker socket. It needs none of root's capabilities, no network, and only its
 # own directories for writing. Drop-ins permit more where it is needed:
 # nodekeep-agent-network.conf adds network access, nodekeep-agent-backups.conf
-# access to all files, and nodekeep-agent-updates.conf removes the sandbox so that
-# packages can be installed.
+# access to all files. nodekeep-agent-updates.conf and nodekeep-agent-baseline.conf
+# remove the sandbox, to install packages and to run the Ansible playbook.
 User=root
 StateDirectory=nodekeep-agent
 StateDirectoryMode=0700

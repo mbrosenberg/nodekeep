@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -53,12 +54,39 @@ func main() {
 		return
 	}
 
+	if cfg.verifyAudit {
+		if err := verifyAudit(context.Background(), cfg.database, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "nodekeep-server:", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := run(ctx, cfg); err != nil {
 		slog.Error("nodekeep-server failed", "error", err)
 		os.Exit(1)
 	}
+}
+
+// verifyAudit checks the audit log of an existing database.
+func verifyAudit(ctx context.Context, database string, out io.Writer) error {
+	// Opening the store would create a missing file.
+	if _, err := os.Stat(database); err != nil {
+		return fmt.Errorf("read database: %w", err)
+	}
+	db, err := store.Open(ctx, database)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	count, err := db.VerifyAudit(ctx)
+	if err != nil {
+		return fmt.Errorf("the audit log fails verification: %w", err)
+	}
+	fmt.Fprintf(out, "The audit log is intact (%d events)\n", count)
+	return nil
 }
 
 func run(ctx context.Context, cfg config) error {

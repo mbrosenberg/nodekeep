@@ -15,6 +15,7 @@ import (
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/audit"
 	"github.com/mbrosenberg/nodekeep/internal/agent/backup"
+	"github.com/mbrosenberg/nodekeep/internal/agent/baseline"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/gitops"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
@@ -66,8 +67,9 @@ type Options struct {
 	// CertificateFile is empty if no certificate is watched.
 	CertificateFile string
 	// Backups is nil if no restic repository is set up.
-	Backups *backup.Restic
-	Updates *posture.Updater
+	Backups  *backup.Restic
+	Updates  *posture.Updater
+	Baseline *baseline.Baseline
 }
 
 // service implements the AgentService contract. RPCs without a method here
@@ -76,10 +78,11 @@ type service struct {
 	nodekeepv1connect.UnimplementedAgentServiceHandler
 	Options
 
-	engineDown     atomic.Bool
-	secretsFailing atomic.Bool
-	backupsFailing atomic.Bool
-	updatesFailing atomic.Bool
+	engineDown      atomic.Bool
+	secretsFailing  atomic.Bool
+	backupsFailing  atomic.Bool
+	updatesFailing  atomic.Bool
+	baselineFailing atomic.Bool
 }
 
 // newServiceHandler returns the route and handler of the AgentService.

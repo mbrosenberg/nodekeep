@@ -38,16 +38,12 @@ const runColumns = `id, kind, title, target, actor, status, started_at, finished
 // Add stores a run and returns it with its ID. It also removes runs and logs
 // that exceed the retention.
 func (r *Runs) Add(ctx context.Context, run runs.Run) (runs.Run, error) {
-	var finished sql.NullInt64
-	if run.FinishedAt != nil {
-		finished = sql.NullInt64{Int64: run.FinishedAt.UnixMicro(), Valid: true}
-	}
 	run.StartedAt = run.StartedAt.UTC().Truncate(time.Microsecond)
 	err := write(ctx, r.db, func(tx *sql.Tx) error {
 		result, err := tx.ExecContext(ctx, `
 			INSERT INTO runs (kind, title, target, actor, status, started_at, finished_at, summary, commit_sha, agent_run_id)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			run.Kind, run.Title, run.Target, run.Actor, run.Status, run.StartedAt.UnixMicro(), finished, run.Summary, run.CommitSHA, run.AgentRunID)
+			run.Kind, run.Title, run.Target, run.Actor, run.Status, run.StartedAt.UnixMicro(), optionalMicros(run.FinishedAt), run.Summary, run.CommitSHA, run.AgentRunID)
 		if err != nil {
 			return err
 		}
@@ -138,11 +134,7 @@ func (r *Runs) query(ctx context.Context, clause string, args ...any) ([]runs.Ru
 		if err := rows.Scan(&run.ID, &run.Kind, &run.Title, &run.Target, &run.Actor, &run.Status, &started, &finished, &run.Summary, &run.CommitSHA, &run.AgentRunID); err != nil {
 			return nil, fmt.Errorf("read runs: %w", err)
 		}
-		run.StartedAt = fromMicros(started)
-		if finished.Valid {
-			at := fromMicros(finished.Int64)
-			run.FinishedAt = &at
-		}
+		run.StartedAt, run.FinishedAt = fromMicros(started), optionalFromMicros(finished)
 		list = append(list, run)
 	}
 	return list, rows.Err()

@@ -1,0 +1,34 @@
+# OIDC provider with passkeys. Nodekeep uses it for sign-in and for step-ups.
+services:
+  pocket-id:
+    image: ghcr.io/pocket-id/pocket-id:v3.5.0
+    container_name: pocket-id
+    restart: unless-stopped
+    user: "65532:65532"
+    environment:
+      APP_URL: https://id.${DOMAIN:?}
+      ENCRYPTION_KEY_FILE: /run/secrets/encryption_key
+      TRUST_PROXY: "true"
+      ANALYTICS_DISABLED: "true"
+    volumes:
+      - ${DATA_DIR:?}/pocket-id:/app/data
+      - ./secrets/encryption_key:/run/secrets/encryption_key:ro
+    tmpfs:
+      - /tmp
+      - /app/cache:uid=65532,gid=65532,mode=0700
+    networks: [platform]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    healthcheck:
+      test: [CMD, /app/pocket-id, healthcheck]
+      interval: 90s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+networks:
+  platform:
+    name: ${PLATFORM_NETWORK:-platform}
+    external: true

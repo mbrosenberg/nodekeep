@@ -29,6 +29,8 @@ const (
 	KindBackup           = "backup.run"
 	KindRestoreTest      = "backup.restore_test"
 	KindHostUpdates      = "updates.apply"
+	KindBaselineCheck    = "baseline.check"
+	KindBaselineApply    = "baseline.apply"
 )
 
 // Targets of runs that exist only once on a host.

@@ -1,0 +1,3 @@
+# Stacks that Nodekeep manages. Without this list, it manages every directory in stacks/.
+version: 1
+stacks: [notes, photos]

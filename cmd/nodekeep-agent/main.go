@@ -19,6 +19,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent"
 	"github.com/mbrosenberg/nodekeep/internal/agent/audit"
 	"github.com/mbrosenberg/nodekeep/internal/agent/backup"
+	"github.com/mbrosenberg/nodekeep/internal/agent/baseline"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/gitops"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
@@ -43,6 +44,7 @@ type config struct {
 	certificate  string
 	backup       backup.Config
 	updates      posture.UpdaterConfig
+	baseline     baseline.Config
 	cacheDir     string
 	allowlist    agent.Allowlist
 	showVersion  bool
@@ -73,6 +75,8 @@ func parseConfig(args []string) (config, error) {
 	flags.StringVar(&cfg.backup.TestSchedule, "restore-test-schedule", "", "when restores are tested; shown to administrators, not executed")
 	flags.StringVar(&cfg.updates.Schedule, "update-schedule", "", "when the host is updated; shown to administrators, not executed")
 	flags.StringVar(&cfg.updates.RebootSchedule, "reboot-schedule", "", "when the host is rebooted after updates; shown to administrators, not executed")
+	flags.StringVar(&cfg.baseline.Dir, "baseline-dir", "", "absolute path of the directory with the Ansible playbook for this host; must belong to root and be writable by nobody else; without it, the host baseline cannot be checked or applied")
+	flags.StringVar(&cfg.baseline.Playbook, "baseline-playbook", "site.yml", "playbook in the baseline directory")
 	flags.StringVar(&cfg.cacheDir, "cache-dir", "", "directory for the caches of Trivy and restic instead of their own defaults")
 	flags.Func("allowed-uid", "numeric user IDs that may call the agent, separated by commas; the agent's own user is always allowed", idList(&cfg.allowlist.UIDs))
 	flags.Func("allowed-gid", "numeric primary group IDs that may call the agent, separated by commas", idList(&cfg.allowlist.GIDs))
@@ -177,6 +181,9 @@ func run(ctx context.Context, cfg config, logger *slog.Logger) error {
 	} else {
 		slog.Warn("backups are not set up; use --restic-repository to make and test them")
 	}
+	if cfg.baseline.Dir == "" {
+		slog.Warn("no host baseline is set up; use --baseline-dir to check and apply an Ansible playbook")
+	}
 	listener, err := listen(cfg.socket)
 	if err != nil {
 		return err
@@ -203,6 +210,7 @@ func run(ctx context.Context, cfg config, logger *slog.Logger) error {
 		Scanner:   posture.NewScanner(posture.ScannerConfig{DockerSocket: cfg.dockerSocket, CacheDir: cfg.cacheDir}, engine, tracker),
 		Backups:   backups,
 		Updates:   posture.NewUpdater(cfg.updates, tracker),
+		Baseline:  baseline.New(cfg.baseline, tracker),
 
 		CertificateFile: cfg.certificate,
 	})

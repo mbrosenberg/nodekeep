@@ -247,6 +247,8 @@ var runKinds = map[string]nodekeepv1.RunKind{
 	runs.KindBackup:           nodekeepv1.RunKind_RUN_KIND_BACKUP,
 	runs.KindRestoreTest:      nodekeepv1.RunKind_RUN_KIND_RESTORE_TEST,
 	runs.KindHostUpdates:      nodekeepv1.RunKind_RUN_KIND_HOST_UPDATES,
+	runs.KindBaselineCheck:    nodekeepv1.RunKind_RUN_KIND_BASELINE_CHECK,
+	runs.KindBaselineApply:    nodekeepv1.RunKind_RUN_KIND_BASELINE_APPLY,
 }
 
 var runStatuses = map[string]nodekeepv1.RunStatus{

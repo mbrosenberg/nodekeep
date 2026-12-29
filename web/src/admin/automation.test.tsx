@@ -1,29 +1,18 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { BackupsStatus, CurrentUser, PackageUpdate, Run, UpdatesStatus } from '../api/client'
+import type { BackupsStatus, PackageUpdate, Run, UpdatesStatus } from '../api/client'
 import { AccountContext } from '../lib/account'
 import { initialLive, LiveContext } from '../lib/live'
 import { AutomationPage } from './AutomationPage'
+import { at, run, TestServer, user } from './testServer'
 
-const at = '2026-01-02T03:04:05Z'
 const applied = 'POST /api/v1/admin/updates/apply'
-
-const user: CurrentUser = {
-  id: 'admin',
-  displayName: 'Alex',
-  roles: ['admin'],
-  authentication: { method: 'demo', passkey: true, authenticatedAt: at, stepUp: { active: false } },
-}
-
-function run(id: string, kind: string, title: string, values: Partial<Run> = {}): Run {
-  return { id, kind, title, target: 'host', status: 'succeeded', actor: 'alex@example.com', initiator: 'alex@example.com', commit_sha: '', started_at: at, finished_at: at, summary: `Did ${title}`, ...values }
-}
 
 function update(name: string, values: Partial<PackageUpdate> = {}): PackageUpdate {
   return { package: name, current_version: '1.0-1', candidate_version: '1.0-2', security: true, origin: 'Debian-Security:13/stable-security', ...values }
 }
 
-class Server {
+class Server extends TestServer {
   backups: BackupsStatus = {
     status: 'healthy',
     message: '',
@@ -54,38 +43,21 @@ class Server {
     last_checked_at: at,
     schedule: { updates: 'Sundays at 05:00', reboot: '' },
   }
-  steppedUp = false
-  requests: string[] = []
 
-  answer(request: string): Response {
-    const [, id] = /^GET \/api\/v1\/admin\/runs\/(\w+)/.exec(request) ?? []
-    if (request.includes('/logs')) return Response.json({ run_id: id, lines: [{ sequence: 1, timestamp: at, level: 'info', message: `Log of ${id}` }] })
-    if (id) return Response.json(run(id, '', `run ${id}`))
+  override answer(request: string): Response {
     switch (request) {
-      case 'GET /api/v1/me':
-        return Response.json({ ...user, ...(this.steppedUp && { step_up_valid_until: new Date(Date.now() + 299_000).toISOString() }) })
-      case 'POST /api/v1/demo/step-up':
-        this.steppedUp = true
-        return Response.json(user)
       case 'GET /api/v1/admin/backups':
         return Response.json(this.backups)
       case 'GET /api/v1/admin/updates':
         return Response.json(this.updates)
       case 'POST /api/v1/admin/backups/run':
-        return Response.json(run('b1', 'backup.run', 'backup'), { status: 202 })
+        return Response.json(run('b1', 'backup.run'), { status: 202 })
       case 'POST /api/v1/admin/backups/restore-test':
-        return Response.json(run('t1', 'backup.restore_test', 'test'), { status: 202 })
-      case applied: {
-        if (this.steppedUp) return Response.json(run('u1', 'updates.apply', 'updates'), { status: 202 })
-        const detail = 'Confirm your identity with your passkey to continue.'
-        return Response.json({ title: 'Forbidden', status: 403, detail, code: 'step_up_required', step_up_url: '/api/v1/auth/step-up', window_seconds: 300 }, { status: 403 })
-      }
+        return Response.json(run('t1', 'backup.restore_test'), { status: 202 })
+      case applied:
+        return this.startProtected(run('u1', 'updates.apply'))
     }
-    return Response.json({ detail: 'No data.' }, { status: 503 })
-  }
-
-  changes(): string[] {
-    return this.requests.filter((request) => !request.startsWith('GET'))
+    return super.answer(request)
   }
 }
 
@@ -93,15 +65,7 @@ let server: Server
 
 beforeEach(() => {
   server = new Server()
-  window.history.replaceState(null, '', '/admin/automation')
-  vi.stubGlobal(
-    'fetch',
-    vi.fn((path: string, init?: RequestInit) => {
-      const request = `${init?.method ?? 'GET'} ${path}`
-      server.requests.push(request)
-      return Promise.resolve(server.answer(request))
-    }),
-  )
+  server.install('/admin/automation')
 })
 
 function open({ query = '', runs = [] as Run[] } = {}) {
@@ -149,7 +113,7 @@ describe('Backups', () => {
   })
 
   it('shows a run that somebody else has started', async () => {
-    open({ runs: [run('x1', 'backup.run', 'backup', { status: 'running', finished_at: null })] })
+    open({ runs: [run('x1', 'backup.run', { status: 'running', finished_at: null })] })
     expect(await screen.findByText('Log of x1')).toBeTruthy()
     expect(button('Backing up…').disabled).toBe(true)
     expect(button('Test restore').disabled).toBe(true)

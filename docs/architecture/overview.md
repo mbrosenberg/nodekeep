@@ -1,6 +1,6 @@
 # Architecture overview
 
-This document describes the target architecture of Nodekeep. Parts that do not exist yet are assigned to a milestone in the [roadmap](#roadmap-and-quality-gates).
+This document describes the architecture of Nodekeep. The [guides](../guides/) tell how to install and operate it.
 
 ## Executive summary
 
@@ -50,12 +50,12 @@ flowchart TB
 
 | Boundary | Protection |
 | --- | --- |
-| Browser to server | TLS at the reverse proxy, OIDC session in a `__Host-` cookie, role checks on every request, cross-origin checks on writes, step-up before changes to secrets and host updates |
+| Browser to server | TLS at the reverse proxy, OIDC session in a `__Host-` cookie, role checks on every request, cross-origin checks on writes, step-up before changes to secrets, host updates, and applying the host baseline |
 | Server to agent | Unix socket with mode `0660`, allowlist of peer user IDs, typed RPCs with validated input, deny-by-default policy |
 | Agent to OpenBao | TLS, loopback, or Unix socket; credentials in a file for root only; a policy without permission to read values |
 | Agent to engines | Fixed operations with arguments built by the agent; no shell and no pass-through of commands |
 
-The agent identifies the calling process, not the person behind it. If the server is compromised, the attacker can call every RPC available to the server. The RPC list is therefore kept short, and each addition needs an ADR. Three RPCs change the host: they sync the configuration repository, apply a stack from it, and restart a container. None of them accepts configuration or commands. Two more store and delete secrets, and none returns the value of one. Four start a vulnerability scan, a backup, a restore test, or the update of all packages, and accept no parameter that selects what happens. The agent writes its own hash-chained audit trail to the systemd journal, which the server cannot alter.
+The agent identifies the calling process, not the person behind it. If the server is compromised, the attacker can call every RPC available to the server. The RPC list is therefore kept short, and each addition needs an ADR. Three RPCs change the host: they sync the configuration repository, apply a stack from it, and restart a container. None of them accepts configuration or commands. Two more store and delete secrets, and none returns the value of one. Six start a vulnerability scan, a backup, a restore test, the update of all packages, or a check or run of the host baseline, and accept no parameter that selects what happens. The agent writes its own hash-chained audit trail to the systemd journal, which the server cannot alter.
 
 `nodekeepctl` does not depend on the server, the OIDC provider, or the network. It remains available when they fail.
 
@@ -147,6 +147,36 @@ A restore test restores the latest snapshot to a private temporary directory, co
 
 Installing packages needs far more privileges than everything else, so the systemd unit does not permit it unless a drop-in is installed. [ADR 0010](adr/0010-posture-backups-and-updates.md) explains this and the limits of a restore test.
 
+## Host baseline
+
+An Ansible playbook describes the host: SSH, the service user, the firewall, compressed swap, Docker, and Nodekeep itself. It works without Nodekeep. Nodekeep runs it on its own host and shows the state of ten controls.
+
+```mermaid
+sequenceDiagram
+    actor admin as Administrator
+    participant server as nodekeep-server
+    participant agent as nodekeep-agent
+    participant ansible as ansible-playbook
+
+    admin->>server: Check baseline
+    server->>agent: RunBaselineCheck
+    agent->>ansible: --check --diff site.yml
+    ansible-->>agent: Result of each task
+    agent-->>server: State of each control
+    admin->>server: Apply baseline (after a step-up)
+    server->>agent: ApplyBaseline
+    agent->>ansible: site.yml
+    server->>server: Store run, controls, and audit event
+```
+
+A control **passes**, has **drifted** (the playbook would change something), has **failed** (an expectation is not met), or is **unknown**. The name of each task begins with the ID of its control, and `controls.yml` lists the controls. As with updates, the agent needs a drop-in without a sandbox. [ADR 0011](adr/0011-host-baseline-and-installer.md) explains why.
+
+## Platform and installation
+
+`deploy/install.sh` sets up the agent and five Compose stacks: Traefik, CoreDNS, Pocket ID, OpenBao, and the server. Each can be replaced by an existing one. With `--adopt`, the installer leaves all existing containers alone. `deploy/upgrade.sh` verifies a release, copies the database, and returns to the previous version if the new one does not become healthy.
+
+No container sees `docker.sock`. OpenBao has no network at all; the agent reaches it through a Unix socket.
+
 ## Memory budget
 
 The reference host is a single-board computer with 2 GB of RAM, of which about 1,900 MiB is usable after firmware and kernel reservations.
@@ -209,6 +239,7 @@ Every pull request must pass these gates:
 - `gofmt`, `go vet`, race-enabled tests, and a build of all programs
 - OpenAPI and Protobuf lint, Protobuf compatibility with `main`, and up-to-date generated code
 - Type check, lint, tests, and production build of the web interface
+- `bash -n`, ShellCheck, `ansible-lint`, and `docker compose config` for the files in `deploy/`
 - `govulncheck`, and no fixable high or critical Trivy findings
 
 ## Decision records
@@ -223,3 +254,4 @@ Every pull request must pass these gates:
 - [0008: Operations that change the host](adr/0008-config-as-git-operations.md)
 - [0009: Secrets in OpenBao and step-up](adr/0009-secrets-in-openbao.md)
 - [0010: Scans, backups, restore tests, and updates](adr/0010-posture-backups-and-updates.md)
+- [0011: Host baseline, installer, and upgrades](adr/0011-host-baseline-and-installer.md)

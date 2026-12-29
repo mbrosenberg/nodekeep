@@ -1,0 +1,29 @@
+---
+# Runs nothing, so that a test can use it (test/deploy/ansible/docker.yml).
+- name: Determine the content of daemon.json
+  ansible.builtin.set_fact:
+    docker_host_merged: "{{ docker_host_existing | combine(docker_host_wanted) }}"
+    # The option for a list, such as log-opts, has the singular as its name.
+    docker_host_conflicts: >-
+      {%- set conflicts = [] -%}
+      {%- for key in docker_host_wanted -%}
+      {%-   for argument in docker_host_arguments.stdout_lines | default([]) -%}
+      {%-     set name = argument.split('=') | first -%}
+      {%-     if name in ['--' ~ key, '--' ~ (key | regex_replace('s$', ''))] and name not in conflicts -%}
+      {%-       set _ = conflicts.append(name) -%}
+      {%-     endif -%}
+      {%-   endfor -%}
+      {%- endfor -%}
+      {{ conflicts }}
+    # With the same arguments, because some settings are only valid together with them.
+    docker_host_validation: >-
+      dockerd {{ docker_host_arguments.stdout_lines[1:] | map('replace', '%', '%%') | map('quote') | join(' ') }}
+      --validate --config-file %s
+  vars:
+    docker_host_existing: "{{ (docker_host_current.stdout | trim | default('{}', true)) | from_json }}"
+    docker_host_logging:
+      log-driver: json-file
+      log-opts:
+        max-size: "{{ docker_host_log_max_size | string }}"
+        max-file: "{{ docker_host_log_max_file | string }}"
+    docker_host_wanted: "{{ docker_host_settings | combine(docker_host_logging) }}"

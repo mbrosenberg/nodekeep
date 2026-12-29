@@ -1,0 +1,103 @@
+---
+- name: Look for the unit files of Nodekeep
+  ansible.builtin.stat:
+    path: "{{ nodekeep_agent_share_dir }}/systemd/nodekeep-agent.service"
+  register: nodekeep_agent_units
+
+- name: Install the agent
+  when: nodekeep_agent_units.stat.exists
+  block:
+    # nodekeep-agent.socket sets this group and the path of the socket.
+    - name: agent-socket | Create the group that may connect
+      ansible.builtin.group:
+        name: nodekeep
+        system: true
+
+    - name: agent-socket | Install the hardened units
+      ansible.builtin.copy:
+        src: "{{ nodekeep_agent_share_dir }}/systemd/{{ item }}"
+        dest: "/etc/systemd/system/{{ item }}"
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - nodekeep-agent.service
+        - nodekeep-agent.socket
+      register: nodekeep_agent_installed
+
+    # A check cannot start a unit that is not installed yet.
+    - name: agent-socket | Enable the socket
+      ansible.builtin.systemd:
+        name: nodekeep-agent.socket
+        enabled: true
+        state: started
+        daemon_reload: true
+      when: not (ansible_check_mode and nodekeep_agent_installed is changed)
+
+    # The files can match although the agent and its socket were started with older ones. The
+    # time of the last change of the inode tells when a unit was installed, because copies
+    # keep the time of their source.
+    - name: Read when the unit was installed
+      ansible.builtin.stat:
+        path: /etc/systemd/system/nodekeep-agent.service
+      register: nodekeep_agent_unit
+
+    - name: Read when the agent was started
+      ansible.builtin.shell: |
+        if systemctl is-active --quiet nodekeep-agent.service; then
+          TZ=UTC date --date="$(TZ=UTC systemctl show --property=ActiveEnterTimestamp --value nodekeep-agent.service)" +%s
+        fi
+      check_mode: false
+      changed_when: false
+      failed_when: false
+      register: nodekeep_agent_started
+
+    - name: Read the permissions of the socket in use
+      ansible.builtin.stat:
+        path: /run/nodekeep/agent.sock
+      register: nodekeep_agent_socket_file
+
+    - name: Compare the running agent with its units
+      ansible.builtin.import_tasks: running.yml
+
+    # systemd restarts the service together with the socket that it requires. nodekeep-agent
+    # sets nodekeep_managed_run, because the playbook is its child then, and would end.
+    - name: agent-socket | Restart the socket and the agent
+      ansible.builtin.systemd:
+        name: nodekeep-agent.socket
+        state: restarted
+      when:
+        - not (nodekeep_managed_run | default(false) | bool)
+        - not (ansible_check_mode and nodekeep_agent_installed is changed)
+        - nodekeep_agent_outdated or not nodekeep_agent_socket_private
+
+    - name: agent-socket | Expect the agent to run with the installed units
+      ansible.builtin.assert:
+        that: not nodekeep_agent_outdated
+        fail_msg: >-
+          The running agent still uses older units, and cannot restart itself. Run:
+          sudo systemctl restart nodekeep-agent.socket nodekeep-agent.service
+        quiet: true
+      when: nodekeep_managed_run | default(false) | bool
+      register: nodekeep_agent_current
+      ignore_errors: true
+
+    - name: agent-socket | Read the permissions of the socket
+      ansible.builtin.stat:
+        path: /run/nodekeep/agent.sock
+      register: nodekeep_agent_socket_file
+
+    - name: Compare the socket with its unit
+      ansible.builtin.import_tasks: running.yml
+
+    - name: agent-socket | Expect a private socket
+      ansible.builtin.assert:
+        that: nodekeep_agent_socket_private
+        fail_msg: >-
+          /run/nodekeep/agent.sock must belong to root and the group nodekeep, with mode 0660. Run:
+          sudo systemctl restart nodekeep-agent.socket nodekeep-agent.service
+        quiet: true
+      when: nodekeep_agent_socket_file.stat.exists or not ansible_check_mode
+      register: nodekeep_agent_socket_expected
+      ignore_errors: true

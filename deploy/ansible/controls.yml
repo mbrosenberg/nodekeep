@@ -1,0 +1,34 @@
+---
+# The controls that Nodekeep shows for this baseline. A task belongs to a control if
+# its name starts with the ID, for example "ssh-root-login | Install the settings".
+controls:
+  - id: ssh-root-login
+    name: SSH root login disabled
+    category: Access
+  - id: ansible-user
+    name: Dedicated ansible service user
+    category: Access
+  - id: ufw-default-deny
+    name: UFW default-deny firewall
+    category: Network
+  - id: zram-swap
+    name: zram compressed swap active
+    category: Memory
+  - id: docker-log-rotation
+    name: Docker daemon log rotation
+    category: Containers
+  - id: agent-socket
+    name: Agent Unix socket 0660
+    category: Nodekeep
+  - id: server-hardening
+    name: Server non-root read-only rootfs
+    category: Nodekeep
+  - id: openbao-auto-unseal
+    name: OpenBao auto-unseal configured
+    category: Secrets
+  - id: restic-timer
+    name: Nightly restic backup timer
+    category: Backups
+  - id: audit-chain
+    name: Audit hash chain verified
+    category: Audit

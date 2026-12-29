@@ -14,10 +14,10 @@ BUF     := npx --yes @bufbuild/buf@1.76.0
 .DEFAULT_GOAL := verify
 
 .PHONY: verify
-verify: lint test web-verify build ## Run every local quality gate
+verify: lint test test-deploy web-verify build ## Run every local quality gate
 
 .PHONY: lint
-lint: lint-go lint-contracts ## Run all Go and contract linters
+lint: lint-go lint-contracts lint-deploy ## Run all Go, contract, and deployment linters
 
 .PHONY: lint-go
 lint-go: ## Check Go formatting and vet Go code
@@ -30,6 +30,24 @@ lint-contracts: breaking ## Lint the OpenAPI and Protobuf contracts
 	$(REDOCLY) lint api/openapi.yaml
 	$(BUF) lint proto
 	$(BUF) format proto --diff --exit-code
+
+DEPLOY_SCRIPTS := deploy/install.sh deploy/upgrade.sh deploy/platform/openbao/setup.sh \
+	test/deploy/scripts.sh test/deploy/ansible/sandbox.sh
+
+.PHONY: lint-deploy
+lint-deploy: ## Check the deployment scripts, and with shellcheck if it is installed
+	@for script in $(DEPLOY_SCRIPTS); do echo "bash -n $$script"; bash -n "$$script" || exit 1; done
+	@shared() { sed -n '/^# --- begin shared/,/^# --- end shared/p' "$$1"; }; \
+	if [ -z "$$(shared deploy/install.sh)" ] || [ "$$(shared deploy/install.sh)" != "$$(shared deploy/upgrade.sh)" ]; then \
+		echo "The shared part of deploy/install.sh and deploy/upgrade.sh differs"; exit 1; fi
+	@if command -v shellcheck >/dev/null; then echo "shellcheck $(DEPLOY_SCRIPTS)"; shellcheck $(DEPLOY_SCRIPTS); \
+	elif [ -n "$$CI" ]; then echo "shellcheck is missing"; exit 1; \
+	else echo "Skipping shellcheck: not installed"; fi
+
+# Needs ansible-lint, which CI installs. It is not a part of verify.
+.PHONY: lint-ansible
+lint-ansible: ## Check the playbook of the host baseline
+	cd deploy/ansible && ansible-lint --strict
 
 # The comparison uses an extracted copy, so it does not depend on how the
 # repository was cloned.
@@ -62,6 +80,16 @@ generate-check: ## Check that the generated Go code matches the contract
 .PHONY: test
 test: ## Run Go tests with the race detector
 	go test -race -count=1 ./...
+
+.PHONY: test-deploy
+test-deploy: ## Test the deployment scripts with fake programs
+	bash test/deploy/scripts.sh
+
+# Needs ansible-playbook, which ansible-lint brings along. It is not a part of verify.
+.PHONY: test-ansible
+test-ansible: ## Test the roles of the host baseline without changing this host
+	ansible-playbook --inventory localhost, --connection local $(wildcard test/deploy/ansible/*.yml)
+	bash test/deploy/ansible/sandbox.sh
 
 .PHONY: build
 build: ## Build static binaries into bin/, with the web interface if it was built

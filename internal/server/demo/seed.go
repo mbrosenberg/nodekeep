@@ -8,6 +8,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/server/operations"
 	"github.com/mbrosenberg/nodekeep/internal/server/rbac"
 	"github.com/mbrosenberg/nodekeep/internal/server/store"
+	"github.com/mbrosenberg/nodekeep/internal/server/telemetry"
 )
 
 // pastRun is a run in the synthetic history.
@@ -54,6 +55,11 @@ var history = []pastRun{
 		log: []string{"Fetching main from nodekeep-config", "New commit 7b21d9e Return Recipes to 0.9.6", "Current commit is now 7b21d9e"},
 	},
 	{
+		kind: runs.KindBaselineApply, title: "Apply host baseline", target: runs.TargetHost, status: runs.StatusSucceeded,
+		summary: baselineSummary(false), ago: baselineApplyAgo + baselineTook, took: baselineTook,
+		log: playbookLog(true, false),
+	},
+	{
 		kind: runs.KindSecurityScan, title: "Scan images for vulnerabilities", target: runs.TargetImages, status: runs.StatusSucceeded,
 		summary: "Found 5 vulnerabilities in 10 images, 0 critical and 1 high", ago: scanAgo + 94*time.Second, took: 94 * time.Second,
 		log: []string{"Scanning demo/budget:1.4.2 (1 of 10)", "Scanning demo/docs:1.8.0 (3 of 10)", "Scanning demo/photos:2.4.1 (7 of 10)", "demo/photos:2.4.1: 0 critical, 1 high, 0 medium, 0 low"},
@@ -72,6 +78,11 @@ var history = []pastRun{
 		kind: runs.KindContainerRestart, title: "Restart docs-web", target: "docs-web", status: runs.StatusSucceeded,
 		summary: "Restarted docs-web", ago: 3 * time.Hour, took: 4 * time.Second,
 		log: []string{"Restarting docs-web", "The engine has started docs-web again"},
+	},
+	{
+		kind: runs.KindBaselineCheck, title: "Check host baseline", target: runs.TargetHost, status: runs.StatusSucceeded,
+		summary: baselineSummary(true), ago: baselineCheckAgo + baselineTook, took: baselineTook,
+		log: playbookLog(false, true),
 	},
 	{
 		kind: runs.KindGitSync, title: "Sync configuration", target: "git", status: runs.StatusSucceeded, commit: headSHA,
@@ -105,7 +116,9 @@ func Seed(ctx context.Context, db *store.Store) error {
 			return err
 		}
 	}
-	return nil
+	// The host agent knows only the last run, which was a check.
+	applied := now.Add(-baselineApplyAgo).UTC().Truncate(time.Second)
+	return db.SaveBaseline(ctx, store.BaselineResult{FinishedAt: applied, Status: telemetry.OutcomeSucceeded, CheckedAt: &applied, AppliedAt: &applied})
 }
 
 func (p pastRun) add(ctx context.Context, db *store.Store, now time.Time, actor string) error {

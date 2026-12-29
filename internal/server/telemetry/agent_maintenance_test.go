@@ -13,6 +13,8 @@ import (
 
 	"github.com/mbrosenberg/nodekeep/internal/agent"
 	"github.com/mbrosenberg/nodekeep/internal/agent/backup"
+	"github.com/mbrosenberg/nodekeep/internal/agent/baseline"
+	"github.com/mbrosenberg/nodekeep/internal/agent/baseline/baselinetest"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/faketool"
 	"github.com/mbrosenberg/nodekeep/internal/agent/posture"
@@ -57,6 +59,7 @@ esac`)
 	return serve(t, agent.Options{
 		Runs: tracker, Backups: backups,
 		Scanner: posture.NewScanner(posture.ScannerConfig{}, imageEngine{}, tracker), Updates: posture.NewUpdater(posture.UpdaterConfig{Schedule: "Sundays at 05:00"}, tracker),
+		Baseline: baselinetest.New(t, tracker),
 	})
 }
 
@@ -136,11 +139,35 @@ func TestUpdatesOfAgent(t *testing.T) {
 	}
 }
 
+func TestBaselineOfAgent(t *testing.T) {
+	source := maintainedHost(t)
+	baseline, err := source.Baseline(t.Context())
+	if err != nil || baseline.Playbook != "site.yml" || baseline.Status != BaselineUnknown || baseline.Runner != (ToolStatus{Status: ToolReady}) || baseline.LastCheckedAt != nil || len(baseline.Controls) != 2 {
+		t.Errorf("Baseline() before the first check = %+v, %v", baseline, err)
+	}
+	for _, tt := range []struct {
+		start   func(context.Context, string) (runs.Run, error)
+		applied bool
+		status  string
+	}{{source.StartBaselineCheck, false, BaselineDrifted}, {source.StartBaselineApply, true, BaselinePass}} {
+		started, err := tt.start(t.Context(), "alex")
+		run := complete(t, source, started, err)
+		baseline, err := source.Baseline(t.Context())
+		if err != nil || baseline.Status != tt.status || baseline.Controls[1].Status != tt.status || baseline.Controls[0].Status != BaselinePass || baseline.LastCheckedAt == nil {
+			t.Fatalf("Baseline() = %+v, %v", baseline, err)
+		}
+		if last := baseline.LastResult; last == nil || last.AgentRunID != run.ID || last.Applied != tt.applied || last.Status != OutcomeSucceeded {
+			t.Errorf("last result = %+v", last)
+		}
+	}
+}
+
 func TestMaintenanceIsNotSetUp(t *testing.T) {
 	faketool.Hide(t)
 	tracker := runs.NewTracker()
 	source := serve(t, agent.Options{
 		Runs: tracker, Scanner: posture.NewScanner(posture.ScannerConfig{}, imageEngine{}, tracker), Updates: posture.NewUpdater(posture.UpdaterConfig{}, tracker),
+		Baseline: baseline.New(baseline.Config{}, tracker),
 	})
 	if posture, err := source.Posture(t.Context()); err != nil || posture.Scanner != (ToolStatus{ToolUnavailable, "Trivy is not installed on this host."}) {
 		t.Errorf("Posture() = %+v, %v", posture, err)
@@ -151,7 +178,12 @@ func TestMaintenanceIsNotSetUp(t *testing.T) {
 	if updates, err := source.Updates(t.Context()); err != nil || updates.Status != ToolUnavailable || updates.Updates == nil || updates.LastCheckedAt != nil {
 		t.Errorf("Updates() = %+v, %v", updates, err)
 	}
+	if state, err := source.Baseline(t.Context()); err != nil || state.Status != BaselineUnknown || state.Playbook != "" || state.Controls == nil || state.LastResult != nil ||
+		state.Runner != (ToolStatus{ToolUnavailable, "No baseline is set up on this host."}) {
+		t.Errorf("Baseline() = %+v, %v", state, err)
+	}
 	for name, start := range map[string]func() (runs.Run, error){
+		"No baseline is set up on this host.":  func() (runs.Run, error) { return source.StartBaselineCheck(t.Context(), "alex") },
 		"Trivy is not installed on this host.": func() (runs.Run, error) { return source.StartScan(t.Context(), "alex") },
 		"Backups are not set up on this host.": func() (runs.Run, error) { return source.StartBackup(t.Context(), "alex") },
 		"This host has no apt-get.":            func() (runs.Run, error) { return source.StartUpdate(t.Context(), "alex") },

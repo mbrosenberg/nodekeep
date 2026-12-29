@@ -16,6 +16,7 @@ import (
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/audit"
 	"github.com/mbrosenberg/nodekeep/internal/agent/backup"
+	"github.com/mbrosenberg/nodekeep/internal/agent/baseline/baselinetest"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/faketool"
 	"github.com/mbrosenberg/nodekeep/internal/agent/gitops"
@@ -112,8 +113,8 @@ func serveAgent(t *testing.T, allowlist Allowlist, engine fakeEngine) (nodekeepv
 	return serveOptions(t, opts)
 }
 
-// addPosture sets up scans, backups, and updates with programs that do nothing
-// but succeed. No test may use the real ones, least of all apt-get.
+// addPosture sets up scans, backups, updates, and the baseline with programs that
+// do nothing but succeed. No test may use the real ones, least of all apt-get.
 func addPosture(t *testing.T, opts *Options) {
 	t.Helper()
 	const snapshot = "5f0c1e7a93bd42861f7e0c5da9b8347216ecf05d8a4b39c7721d60e8fb1a9c34"
@@ -143,6 +144,7 @@ esac`)
 	}
 	opts.Scanner = posture.NewScanner(posture.ScannerConfig{}, opts.Engine, opts.Runs)
 	opts.Updates = posture.NewUpdater(posture.UpdaterConfig{Schedule: "Sundays at 05:00", RebootSchedule: "Sundays at 05:30"}, opts.Runs)
+	opts.Baseline = baselinetest.New(t, opts.Runs)
 }
 
 // newStoreClient returns a client for a fake OpenBao server.
@@ -286,6 +288,18 @@ func calls(client nodekeepv1connect.AgentServiceClient) map[string]func(context.
 		},
 		"updates.status.read": func(ctx context.Context) error {
 			_, err := client.GetUpdatesStatus(ctx, connect.NewRequest(&nodekeepv1.GetUpdatesStatusRequest{}))
+			return err
+		},
+		"baseline.status.read": func(ctx context.Context) error {
+			_, err := client.GetBaselineStatus(ctx, connect.NewRequest(&nodekeepv1.GetBaselineStatusRequest{}))
+			return err
+		},
+		"baseline.check": func(ctx context.Context) error {
+			_, err := client.RunBaselineCheck(ctx, connect.NewRequest(&nodekeepv1.RunBaselineCheckRequest{Initiator: "alex@example.com"}))
+			return err
+		},
+		"baseline.apply": func(ctx context.Context) error {
+			_, err := client.ApplyBaseline(ctx, connect.NewRequest(&nodekeepv1.ApplyBaselineRequest{Initiator: "alex@example.com"}))
 			return err
 		},
 		"updates.apply": func(ctx context.Context) error {

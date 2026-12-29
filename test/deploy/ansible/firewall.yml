@@ -1,0 +1,59 @@
+---
+# Tests which rules the role adds, with recorded output of ufw, sshd, and systemctl.
+- name: Firewall rules
+  hosts: localhost
+  gather_facts: false
+  vars:
+    ports_ssh: |
+      port 22
+      listenaddress 0.0.0.0:22
+      listenaddress [::]:22
+    web: |
+      Added user rules (see 'ufw status' for running firewall):
+      ufw allow 80/tcp
+      ufw limit 443/tcp comment 'web'
+    both: ["ufw allow 80/tcp", "ufw allow 443/tcp"]
+    ssh: ["ufw allow 22/tcp"]
+    cases:
+      # The rules that exist, and those that the role adds.
+      - { name: No rules, added: "Added user rules (see 'ufw status' for running firewall):\n(None)", missing: "{{ ssh + both }}" }
+      - { name: Rule for SSH, added: "{{ web }}ufw allow 22/tcp", missing: [] }
+      - { name: Limit, added: "{{ web }}ufw limit 22/tcp", missing: [] }
+      - { name: Comment, added: "{{ web }}ufw allow 22/tcp comment 'ssh'", missing: [] }
+      - { name: Limit with log and comment, added: "{{ web }}ufw limit log 22/tcp comment 'a comment 'b''", missing: [] }
+      - { name: Certain source, added: "{{ web }}ufw allow from 192.0.2.0/24 to any port 22 proto tcp", missing: [] }
+      - { name: Certain source with comment, added: "{{ web }}ufw limit from 2001:db8::/32 to any port 22 comment 'home'", missing: [] }
+      - { name: Certain interface, added: "{{ web }}ufw allow in on eth0 log to 192.0.2.10 port 22 proto tcp", missing: [] }
+      - { name: Every protocol, added: "{{ web }}ufw allow 22", missing: [] }
+      - { name: Application, added: "{{ web }}ufw limit OpenSSH", missing: [] }
+      - { name: Application and source, added: "{{ web }}ufw allow from 192.0.2.0/24 to any app OpenSSH", missing: [] }
+      - { name: List of ports, added: "{{ web }}ufw allow 21,22/tcp", missing: [] }
+      - { name: Range of ports, added: "{{ web }}ufw allow 20:23/tcp", missing: [] }
+      # None of these lets SSH in.
+      - { name: Other range, added: "{{ web }}ufw allow 23:220/tcp", missing: "{{ ssh }}" }
+      - { name: Similar port, added: "{{ web }}ufw allow 2222/tcp", missing: "{{ ssh }}" }
+      - { name: Other protocol, added: "{{ web }}ufw allow 22/udp", missing: "{{ ssh }}" }
+      - { name: Outgoing, added: "{{ web }}ufw allow out 22/tcp", missing: "{{ ssh }}" }
+      - { name: Refused, added: "{{ web }}ufw deny from 192.0.2.7 to any port 22 proto tcp", missing: "{{ ssh }}" }
+      - { name: No port, added: "{{ web }}ufw allow in on docker0", missing: "{{ ssh }}" }
+      # The ports of the SSH server.
+      - { name: Other port, sshd: "port 2222", added: "{{ web }}ufw allow 22/tcp", missing: ["ufw allow 2222/tcp"] }
+      - { name: Address with port, sshd: "port 22\nlistenaddress 192.0.2.10:2222\nlistenaddress [::]:2223", added: "{{ web }}ufw allow 22/tcp", missing: ["ufw allow 2222/tcp", "ufw allow 2223/tcp"] }
+      - { name: Socket, sshd: "", socket: "ActiveState=active\nListen=0.0.0.0:2222 (Stream)\nListen=[::]:2222 (Stream)", added: "{{ web }}ufw allow 22/tcp", missing: ["ufw allow 2222/tcp"] }
+      - { name: Inactive socket, socket: "ActiveState=inactive\nListen=[::]:2222 (Stream)", added: "{{ web }}ufw allow 22/tcp", missing: [] }
+      - { name: Unknown ports, sshd: "", socket: "ActiveState=inactive", added: "{{ web }}ufw allow 22/tcp", missing: [], unknown: true }
+      - { name: SSH not managed, allow_ssh: false, added: "{{ web }}ufw allow in on wg0", missing: [] }
+      # Rules for other ports.
+      - { name: Existing source, sources: [{ from: 192.0.2.0/24, port: 53, proto: udp }], added: "{{ web }}ufw allow 22\nufw allow from 192.0.2.0/24 to any port 53 proto udp comment 'dns'", missing: [] }
+      - { name: Missing source, sources: [{ from: 192.0.2.0/24, port: 53, proto: udp }], added: "{{ web }}ufw allow 22", missing: ["ufw allow from 192.0.2.0/24 to any port 53 proto udp"] }
+      - { name: Web for certain networks only, added: "ufw allow 22\nufw allow from 192.0.2.0/24 to any port 80 proto tcp\nufw allow 443/tcp", missing: ["ufw allow 80/tcp"] }
+  tasks:
+    - name: Load the defaults
+      ansible.builtin.include_vars: ../../../deploy/ansible/roles/firewall/defaults/main.yml
+
+    - name: Run the cases
+      ansible.builtin.include_tasks: tasks/firewall.yml
+      loop: "{{ cases }}"
+      loop_control:
+        loop_var: case
+        label: "{{ case.name }}"
