@@ -74,13 +74,23 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        get?: never;
+        put?: never;
         /**
          * Confirm the identity of the signed-in user again
-         * @description Browsers open this address; it is not meant for `fetch`. It sends the user
-         *     to the OIDC provider with `prompt=login` and `max_age=0`, which returns
-         *     through `/auth/callback`. The step-up becomes active only if the ID token
-         *     belongs to the user of the current session and its `auth_time` is at most
-         *     two minutes old. The session itself stays the same.
+         * @description Prepares a step-up and returns the address at the OIDC provider where the
+         *     browser continues, with `prompt=login` and `max_age=0`. The client opens that
+         *     address, and the provider returns through `/auth/callback`. The step-up
+         *     becomes active only if the ID token belongs to the user of the current
+         *     session and its `auth_time` is at most two minutes old.
+         *
+         *     A step-up cannot be started with `GET`, which answers 405: a link on another
+         *     site could then start one that the user did not ask for. Like every request
+         *     that changes state, this one is rejected if it comes from another origin.
+         *
+         *     A completed step-up replaces the session cookie. The step-up belongs to the
+         *     new cookie alone. The previous one keeps working for 30 seconds, without a
+         *     step-up, for requests that are under way.
          *
          *     At the end, the browser arrives at `return_to`. If the check failed, the
          *     query parameter `step_up=failed` is added to it.
@@ -88,9 +98,7 @@ export interface paths {
          *     In demo mode there is no provider, and this address returns 404. Use
          *     `/api/v1/demo/step-up` instead.
          */
-        get: operations["startStepUp"];
-        put?: never;
-        post?: never;
+        post: operations["startStepUp"];
         delete?: never;
         options?: never;
         head?: never;
@@ -747,6 +755,16 @@ export interface paths {
          * @description Returns events recorded by nodekeep-server, newest first. Each event contains
          *     the hash of the one before it. The agent keeps a separate log, which is
          *     available through `nodekeepctl audit`.
+         *
+         *     For the page before the returned one, pass the lowest `sequence` as `before`.
+         *
+         *     `verified` covers the returned events only. `chain` tells whether the whole
+         *     log is intact, which the server checks when it starts and every 15 minutes.
+         *
+         *     Of the events that users can cause as often as they like, such as signing in
+         *     and out and requests that are denied, the server records ten of each kind for
+         *     each user and minute. Further ones are counted, and recorded as one event at
+         *     the end of the minute, whose detail tells how many there were.
          */
         get: operations["listAuditEvents"];
         put?: never;
@@ -1476,8 +1494,35 @@ export interface components {
         BaselineControlStatus: "pass" | "drifted" | "failed" | "unknown";
         AuditEventList: {
             events: components["schemas"]["AuditEvent"][];
-            /** @description Whether the hashes of the returned events are correct and form a chain. */
+            /**
+             * @description Whether the hashes of the returned events are correct and form a chain.
+             *     With the filters `actor` or `action`, the events do not follow each other,
+             *     and only the hash of each one is checked. This says nothing about the
+             *     events that are not returned; see `chain`.
+             */
             verified: boolean;
+            chain?: components["schemas"]["AuditChainCheck"];
+        };
+        /**
+         * @description Result of the last check of the whole audit log. Absent until the first check
+         *     has ended. A check also fails if an event that an earlier check has seen is
+         *     gone or was replaced, as long as the server has not been restarted in between.
+         */
+        AuditChainCheck: {
+            /** @description Whether every event of the log is intact and follows the one before it. */
+            verified: boolean;
+            /**
+             * Format: date-time
+             * @description When the check ended.
+             */
+            checked_at: string;
+            /**
+             * Format: int64
+             * @description Number of events from the start of the log that are intact.
+             */
+            event_count: number;
+            /** @description Names the first event that does not fit. Present only if `verified` is false. */
+            problem?: string;
         };
         AuditEvent: {
             /** Format: int64 */
@@ -1518,6 +1563,16 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** @description A step-up that was prepared. */
+        StepUpStart: {
+            /**
+             * Format: uri
+             * @description Address at the OIDC provider where the user confirms their identity. Open
+             *     it in the browser that sent the request: the attempt is bound to a cookie
+             *     of that browser.
+             */
+            redirect_url: string;
+        };
         /** @description Problem details of a request that needs a step-up first. */
         StepUpRequired: {
             /** Format: uri-reference */
@@ -1533,6 +1588,11 @@ export interface components {
              * @description Address that starts the check. Accepts the query parameter `return_to`.
              */
             step_up_url: string;
+            /**
+             * @description Method of the request to `step_up_url`.
+             * @constant
+             */
+            step_up_method: "POST";
             /** @description How long a step-up stays active. */
             window_seconds: number;
         } & {
@@ -1840,20 +1900,43 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Redirect to the OIDC provider, or to `return_to` if the provider cannot be reached. */
-            303: {
+            /** @description Where the browser continues. */
+            200: {
                 headers: {
                     "Cache-Control": components["headers"]["NoStore"];
-                    /** @description Where the browser continues. */
-                    Location?: string;
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    /**
+                     * @example {
+                     *       "redirect_url": "https://id.home.example.dev/authorize?client_id=nodekeep&prompt=login&max_age=0"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["StepUpStart"];
+                };
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalError"];
+            /** @description The OIDC provider cannot be reached. */
+            503: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "about:blank",
+                     *       "title": "Service Unavailable",
+                     *       "status": 503,
+                     *       "detail": "The identity provider cannot be reached."
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
     getLauncher: {
@@ -3265,6 +3348,12 @@ export interface operations {
             query?: {
                 /** @description Maximum number of entries to return. */
                 limit?: components["parameters"]["Limit"];
+                /** @description Return only events with a lower sequence number. */
+                before?: number;
+                /** @description Return only events whose actor contains this text. */
+                actor?: string;
+                /** @description Return only events with exactly this action, such as `session.login`. */
+                action?: string;
             };
             header?: never;
             path?: never;
@@ -3282,6 +3371,11 @@ export interface operations {
                     /**
                      * @example {
                      *       "verified": true,
+                     *       "chain": {
+                     *         "verified": true,
+                     *         "checked_at": "2026-01-02T03:00:00Z",
+                     *         "event_count": 7
+                     *       },
                      *       "events": [
                      *         {
                      *           "sequence": 7,

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import type { AuditEvent, Run } from '../api/client'
+import type { AuditEvent, AuditEventList, Run } from '../api/client'
 import { Card, Empty, ErrorLine, Pill } from '../components/ui'
 import { matches } from '../lib/filter'
 import { dayAndTime, duration } from '../lib/format'
@@ -84,16 +84,27 @@ function Hash({ value }: { value: string }) {
   )
 }
 
+/** What the server has verified: the events it has returned, and now and then the whole log. */
+function auditVerification({ verified, chain }: AuditEventList): { tone: Tone; label: string } {
+  if (chain && !chain.verified) return { tone: 'fail', label: 'Log fails verification' }
+  return verified ? { tone: 'ok', label: 'Hashes verified' } : { tone: 'fail', label: 'Hash mismatch' }
+}
+
 export function AuditCard({ limit, query, hashes = false }: { limit: number; query: string; hashes?: boolean }) {
   const { data, error } = useResource(`/api/v1/admin/audit?limit=${limit}`, REFRESH_MS, useRunsVersion())
   const events = filterBy(data?.events ?? [], query, (event) => [event.actor, event.action, event.target, event.outcome, event.detail])
+  const verification = data && auditVerification(data)
+  const chain = data?.chain
   return (
-    <Card
-      title="Audit log"
-      note="Newest first"
-      actions={data && <Pill tone={data.verified ? 'ok' : 'fail'}>{data.verified ? 'Hashes verified' : 'Hash mismatch'}</Pill>}
-    >
+    <Card title="Audit log" note="Newest first" actions={verification && <Pill tone={verification.tone}>{verification.label}</Pill>}>
       {error && <ErrorLine>{error}</ErrorLine>}
+      {/* The events below may all be intact: the damage can be in older ones. */}
+      {chain && !chain.verified && (
+        <ErrorLine>
+          The check of the whole audit log on {dayAndTime(chain.checked_at)} failed after {chain.event_count} intact {chain.event_count === 1 ? 'event' : 'events'}.{' '}
+          {chain.problem} Do not rely on the log until the cause is known.
+        </ErrorLine>
+      )}
       {!data && !error && <Empty>Loading audit events…</Empty>}
       {data && events.length === 0 && <Empty>{query ? 'Nothing matches the filter.' : 'No events yet.'}</Empty>}
       <ul>

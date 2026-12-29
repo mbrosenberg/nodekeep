@@ -38,7 +38,7 @@ export class TestServer {
   startProtected(accepted: Run): Response {
     if (this.steppedUp) return Response.json(accepted, { status: 202 })
     const detail = 'Confirm your identity with your passkey to continue.'
-    return Response.json({ title: 'Forbidden', status: 403, detail, code: 'step_up_required', step_up_url: '/api/v1/auth/step-up', window_seconds: 300 }, { status: 403 })
+    return Response.json({ title: 'Forbidden', status: 403, detail, code: 'step_up_required', step_up_url: '/api/v1/auth/step-up', step_up_method: 'POST', window_seconds: 300 }, { status: 403 })
   }
 
   changes(): string[] {
