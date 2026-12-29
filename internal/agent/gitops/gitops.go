@@ -31,6 +31,13 @@ const (
 	composeTimeout = 15 * time.Minute
 	// inspectWorkers limits concurrent requests to the engine.
 	inspectWorkers = 4
+	// settleTime is how long containers are observed after an apply. Many errors
+	// in a configuration end a program only after it was started.
+	settleTime = 5 * time.Second
+	// healthTimeout bounds the wait for health checks after an apply.
+	healthTimeout = 2 * time.Minute
+	// settleInterval is the time between two observations.
+	settleInterval = time.Second
 )
 
 // Errors returned by Engine.
@@ -73,6 +80,8 @@ type Engine struct {
 	// slot is held by the run that works with the repository. It keeps a sync
 	// from changing files that Compose is reading, and memory use low.
 	slot chan struct{}
+	// settleTime is variable for tests.
+	settleTime time.Duration
 	// files protects the files of the repository against changes while they are
 	// read.
 	files sync.RWMutex
@@ -97,7 +106,7 @@ func New(config Config, docker Docker, tracker *runs.Tracker) (*Engine, error) {
 	if config.DockerCommand == "" {
 		config.DockerCommand = "docker"
 	}
-	return &Engine{config: config, docker: docker, tracker: tracker, slot: make(chan struct{}, 1)}, nil
+	return &Engine{config: config, docker: docker, tracker: tracker, slot: make(chan struct{}, 1), settleTime: settleTime}, nil
 }
 
 // name returns the name of the local copy, which is the target of a sync.
@@ -126,7 +135,7 @@ type Status struct {
 	Message    string    // explains the state if it needs attention
 	SyncedAt   time.Time // zero if there was no sync yet
 	Stacks     int
-	Drifted    *int // stacks that are drifted or missing; nil if unknown
+	Drifted    *int // stacks that are not in sync; nil if unknown
 }
 
 // Status returns the current state of the repository. Problems of the repository
@@ -178,7 +187,7 @@ func (e *Engine) Status(ctx context.Context) (Status, error) {
 	if list.DockerAvailable {
 		drifted := 0
 		for _, stack := range list.Stacks {
-			if stack.Drift == DriftDrifted || stack.Drift == DriftMissing {
+			if stack.Drift != DriftInSync {
 				drifted++
 			}
 		}
@@ -395,6 +404,35 @@ func (e *Engine) applicable(ctx context.Context, current, expected string) error
 	return nil
 }
 
+// settled compares a stack once its containers had time to fail or to become
+// healthy. It does not wait for a stack that differs from its definition.
+func (e *Engine) settled(ctx context.Context, log *runs.Log, name string) (Diff, error) {
+	start, waiting := time.Now(), false
+	for {
+		diff, err := e.Diff(ctx, name)
+		if err != nil || diff.Stack.Drift == DriftDrifted || diff.Stack.Drift == DriftMissing {
+			return diff, err
+		}
+		elapsed := time.Since(start)
+		if elapsed >= e.settleTime && diff.Stack.starting == 0 {
+			return diff, nil
+		}
+		if elapsed >= healthTimeout {
+			log.Warn("Some containers have not passed their health check yet")
+			return diff, nil
+		}
+		if diff.Stack.starting > 0 && !waiting {
+			waiting = true
+			log.Info("Waiting for health checks")
+		}
+		select {
+		case <-ctx.Done():
+			return Diff{}, ctx.Err()
+		case <-time.After(settleInterval):
+		}
+	}
+}
+
 func (e *Engine) apply(ctx context.Context, log *runs.Log, name, revision string) (runs.Result, error) {
 	// The run may have waited for a sync.
 	stack, current, err := e.definition(ctx, name)
@@ -425,7 +463,7 @@ func (e *Engine) apply(ctx context.Context, log *runs.Log, name, revision string
 	}
 
 	// Compose reports success once the containers were started. Look at them too.
-	diff, err := e.Diff(ctx, name)
+	diff, err := e.settled(ctx, log, name)
 	if err != nil {
 		slog.Warn("cannot observe a stack after applying it", "stack", name, "error", err)
 		return runs.Result{}, errors.New("the stack was applied, but its state could not be checked")

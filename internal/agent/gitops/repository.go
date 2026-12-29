@@ -88,8 +88,11 @@ func (e *Engine) head(ctx context.Context) (Commit, error) {
 var errDirty = errors.New("the local copy contains changes that are not committed")
 
 // check returns errDirty if the files differ from the commit, and another error
-// if the wrong branch is checked out.
+// if the wrong branch is checked out. It waits while a sync replaces files, which
+// would look like local changes. The caller must not hold e.files.
 func (e *Engine) check(ctx context.Context) error {
+	e.files.RLock()
+	defer e.files.RUnlock()
 	branch, err := e.git(ctx, gitTimeout, "rev-parse", "--abbrev-ref", "HEAD", "--")
 	if err != nil {
 		return err

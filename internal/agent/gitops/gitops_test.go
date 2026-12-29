@@ -113,6 +113,7 @@ func (r *repository) engine(engine Docker, dockerCommand string) (*Engine, *runs
 	if err != nil {
 		r.t.Fatal(err)
 	}
+	e.settleTime = 0
 	return e, tracker
 }
 
@@ -280,6 +281,11 @@ func TestStacks(t *testing.T) {
 	}
 	if docs, notes := list.Stacks[0], list.Stacks[1]; docs.Drift != DriftInSync || docs.Running != 1 || notes.Drift != DriftFailed || !strings.Contains(notes.Message, "include") {
 		t.Errorf("stacks = %+v", list.Stacks)
+	}
+
+	// Nobody can tell what an invalid stack needs, so it is not in sync.
+	if status, err := e.Status(t.Context()); err != nil || status.Drifted == nil || *status.Drifted != 1 {
+		t.Errorf("Status() with an invalid stack = %+v, %v; want one that is not in sync", status, err)
 	}
 
 	diff, err := e.Diff(t.Context(), "notes")
@@ -506,5 +512,98 @@ func TestCommandOutputIsBounded(t *testing.T) {
 	longest := 0
 	if err := cmd.stream(t.Context(), func(line string) string { longest = max(longest, len(line)); return line }); err != nil || longest != maxOutputLine {
 		t.Errorf("stream() = %v with a line of %d bytes, want %d", err, longest, maxOutputLine)
+	}
+}
+
+// TestStubbornChildIsKilled checks that nothing continues after a run, even if it
+// ignores the request to end.
+func TestStubbornChildIsKilled(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "marker")
+	script := "(trap '' TERM; sleep 1; touch " + marker + ") >/dev/null 2>&1 & wait"
+	cmd := command{timeout: 200 * time.Millisecond, env: environment(), argv: []string{"sh", "-c", script}}
+	start := time.Now()
+	if _, err := cmd.output(t.Context()); err == nil {
+		t.Error("output() = nil error, want a timeout")
+	}
+	time.Sleep(time.Until(start.Add(1500 * time.Millisecond)))
+	if _, err := os.Stat(marker); err == nil {
+		t.Error("a child process that ignores SIGTERM continued after the timeout")
+	}
+}
+
+func TestWithoutCredentials(t *testing.T) {
+	for text, want := range map[string]string{
+		"https://alex:hunter2@git.example.net/a.git": "https://git.example.net/a.git",
+		"https://alex:p@ss@git.example.net/a.git":    "https://git.example.net/a.git",
+		"https://git.example.net/a@b.git":            "https://git.example.net/a@b.git",
+		"git@git.example.net:a.git":                  "git@git.example.net:a.git",
+	} {
+		if got := withoutCredentials(text); got != want {
+			t.Errorf("withoutCredentials(%q) = %q, want %q", text, got, want)
+		}
+	}
+}
+
+// TestCheckWaitsForSync checks that files that a sync is replacing do not count as
+// local changes.
+func TestCheckWaitsForSync(t *testing.T) {
+	r := newRepository(t)
+	e, _ := r.engine(&fakeDocker{}, "")
+	e.files.Lock()
+	writeFiles(t, r.local, map[string]string{"stacks/docs/compose.yaml": compose("9")})
+	result := make(chan error, 1)
+	go func() { result <- e.check(t.Context()) }()
+	select {
+	case err := <-result:
+		t.Errorf("check() during a sync = %v, want it to wait", err)
+		result <- nil
+	case <-time.After(200 * time.Millisecond):
+	}
+	writeFiles(t, r.local, map[string]string{"stacks/docs/compose.yaml": compose("1.8.0")})
+	e.files.Unlock()
+	if err := <-result; err != nil {
+		t.Errorf("check() after a sync = %v", err)
+	}
+}
+
+// TestApplyObservesContainers checks that containers that fail shortly after they
+// were started do not count as a success.
+func TestApplyObservesContainers(t *testing.T) {
+	running := docker.Detail{Image: "demo/app:1.8.0", EnvKeys: []string{"API_TOKEN"}, ImageKnown: true, State: "running"}
+	starting, crashed, unhealthy, healthy := running, running, running, running
+	starting.Health, unhealthy.Health, healthy.Health = "starting", "unhealthy", "healthy"
+	crashed.State, crashed.ExitCode = "exited", 1
+	for name, tt := range map[string]struct {
+		first, then docker.Detail
+		status      string
+		summary     string
+	}{
+		"crash":     {running, crashed, runs.StatusFailed, "exited with code 1"},
+		"unhealthy": {starting, unhealthy, runs.StatusFailed, "is unhealthy"},
+		"healthy":   {starting, healthy, runs.StatusSucceeded, "1 of 1 containers running"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newRepository(t)
+			engine := &fakeDocker{}
+			engine.set("docs", tt.first)
+			command, _ := dockerScript(t, "")
+			e, tracker := r.engine(engine, command)
+			if tt.first.Health == "" {
+				e.settleTime = 1500 * time.Millisecond
+			}
+			run, err := e.Apply(t.Context(), "docs", "", "")
+			time.AfterFunc(700*time.Millisecond, func() { engine.set("docs", tt.then) })
+			if run, log := finished(t, tracker, run, err); run.Status != tt.status || !strings.Contains(run.Summary, tt.summary) {
+				t.Errorf("apply = %+v\n%s", run, log)
+			}
+		})
+	}
+}
+
+func TestPassedProxies(t *testing.T) {
+	t.Setenv("http_proxy", "http://proxy.example.net:3128")
+	if env := environment(); !slices.Contains(env, "http_proxy=http://proxy.example.net:3128") {
+		t.Errorf("environment() = %q, want the proxy", env)
 	}
 }

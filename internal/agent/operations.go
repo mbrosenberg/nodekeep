@@ -22,8 +22,9 @@ import (
 const (
 	// maxInitiatorBytes bounds the name of the user that the server passes on.
 	maxInitiatorBytes = 512
-	// restartTimeout bounds the restart of a container.
-	restartTimeout = time.Minute
+	// restartTimeout bounds the restart of a container, which includes the time
+	// that its configuration gives it to stop.
+	restartTimeout = 10 * time.Minute
 )
 
 var errNoRepository = connect.NewError(connect.CodeFailedPrecondition, errors.New("no configuration repository is set up on this host"))

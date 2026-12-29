@@ -3,6 +3,8 @@ package gitops
 import (
 	"errors"
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -116,15 +118,49 @@ func expandBraces(expression string, get lookup) (string, error) {
 	return "", errInterpolation
 }
 
+// escapeSequence matches what Compose replaces in double quotes.
+var escapeSequence = regexp.MustCompile(`\\(?:[abcfnrtv$"\\]|0\d{0,3})`)
+
+// unquote returns the value of text, which was enclosed in quote, the way Compose
+// reads it. Variables are not replaced yet.
+func unquote(text string, quote byte) string {
+	var out strings.Builder
+	for i := 0; i < len(text); i++ {
+		if text[i] == '\\' && i+1 < len(text) {
+			if i++; text[i] != quote {
+				out.WriteByte('\\')
+			}
+		}
+		out.WriteByte(text[i])
+	}
+	if quote == '\'' {
+		return out.String()
+	}
+	return escapeSequence.ReplaceAllStringFunc(out.String(), func(sequence string) string {
+		if sequence == `\$` {
+			return "$$" // a literal dollar sign for expand
+		}
+		// Go writes octal numbers without the leading zero.
+		sequence = strings.Replace(sequence, `\0`, `\`, 1)
+		char, _, _, err := strconv.UnquoteChar(sequence, '"')
+		if err != nil {
+			return sequence
+		}
+		return string(char)
+	})
+}
+
 // parseEnvFile reads the format of .env files. Variables without a value are
-// taken from get, and left out if they are not set there either.
+// taken from get, and left out if they are not set there either. As in Compose,
+// get takes precedence over earlier lines.
 func parseEnvFile(text string, get lookup) (map[string]string, error) {
 	values := map[string]string{}
 	inFile := func(name string) (string, bool) {
-		if value, ok := values[name]; ok {
+		if value, ok := get(name); ok {
 			return value, true
 		}
-		return get(name)
+		value, ok := values[name]
+		return value, ok
 	}
 	for number := 1; text != ""; number++ {
 		var line string
@@ -133,7 +169,11 @@ func parseEnvFile(text string, get lookup) (map[string]string, error) {
 		if line == "" || line[0] == '#' {
 			continue
 		}
-		name, value, assigned := strings.Cut(strings.TrimPrefix(line, "export "), "=")
+		name, value, assigned := strings.TrimPrefix(line, "export "), "", false
+		// Compose accepts the notation of YAML as well.
+		if end := strings.IndexAny(name, "=:"); end >= 0 {
+			name, value, assigned = name[:end], name[end+1:], true
+		}
 		name = strings.TrimSpace(name)
 		if name == "" || strings.ContainsAny(name, " \t\"'") {
 			return nil, fmt.Errorf("line %d is not a variable", number)
@@ -157,7 +197,7 @@ func parseEnvFile(text string, get lookup) (map[string]string, error) {
 				body += "\n" + line
 				end = closingQuote(body, quote)
 			}
-			if value = body[:end]; quote == '\'' {
+			if value = unquote(body[:end], quote); quote == '\'' {
 				values[name] = value
 				continue
 			}
@@ -174,11 +214,11 @@ func parseEnvFile(text string, get lookup) (map[string]string, error) {
 }
 
 // closingQuote returns the index of the first quote in text that is not escaped,
-// or -1.
+// or -1. Compose knows escaped quotes of both kinds.
 func closingQuote(text string, quote byte) int {
 	for i := 0; i < len(text); i++ {
 		switch {
-		case text[i] == '\\' && quote == '"':
+		case text[i] == '\\':
 			i++
 		case text[i] == quote:
 			return i
