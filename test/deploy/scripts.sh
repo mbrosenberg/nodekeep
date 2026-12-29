@@ -77,7 +77,7 @@ expect "The upgrade script is among them" test -f "$root/share/upgrade.sh"
 expect "The unit names that upgrade script" grep -qx \
   "Environment=NODEKEEP_AGENT_UPGRADE_SCRIPT=$(sed -n 's/^readonly share=//p' "$deploy/install.sh")/upgrade.sh" "$unit"
 
-fake docker </dev/null
+fake docker <<<'if [[ $1 == version ]]; then echo 1.44; fi'
 existing='adopt=true network=platform; check_existing'
 reset '' 1.0.0
 run_test script install.sh 'installed_version'
@@ -189,8 +189,10 @@ rm "$root/bin/curl"
 
 # --- Networks, users, and keys of the platform stacks. Only root can set owners.
 mkdir "$root/networks"
+export docker_api=1.44
 fake docker <<'END'
 case "$1 $2" in
+  "version --format") echo "$docker_api" ;;
   "network inspect")
     if [[ $3 == --format ]]; then
       [[ -e $root/networks/$5 ]] && printf '%s\n' 172.30.0.0/16 fd00:30::/64 ''
@@ -285,6 +287,12 @@ expect "A dry run creates no network" not calls 'docker network create nodekeep-
 prepare
 run_test script install.sh "$fresh; network=nodekeep-control; load_settings; check_existing"
 expect "The applications cannot share the network of the control plane" prints 'The applications need another network'
+prepare
+docker_api=1.43
+run_test script install.sh "$fresh; load_settings; check_existing; install_platform"
+docker_api=1.44
+expect "A Docker that is too old is refused" prints 'Nodekeep needs Docker Engine 25 or later'
+expect "Nothing is installed with it" not test -e "$root/platform/platform.env"
 prepare
 touch "$root/networks/proxy"
 run_test script install.sh "adopt=true network=proxy domain=home.example.dev host_ip=192.0.2.10 version=1.0.0 architecture=amd64

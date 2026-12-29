@@ -17,6 +17,7 @@ The installer sets up Docker, the agent as a systemd service, and five Compose s
 - Debian 12 or 13, or Ubuntu 22.04 or later, on amd64 or arm64, with systemd and root access
 - 2 GB of RAM, and 5 GB of free disk space
 - The packages `curl`, `openssl`, and `iproute2`
+- If Docker is installed already: Docker Engine 25 or later, with the Compose plugin
 - A domain. Passkeys and secure cookies require HTTPS, so an IP address is not enough.
 - One way for Let's Encrypt to verify the domain:
   - **Port 443 is reachable from the internet.** This is the default.

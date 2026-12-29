@@ -47,7 +47,12 @@ stop_container() { docker rm --force --volumes "$name" >/dev/null 2>&1 || true; 
 
 start_vm() {
   local acceleration=tcg cpu=max
-  if [[ -w /dev/kvm ]]; then acceleration=kvm cpu=host; else echo "/dev/kvm is missing, so this is slow."; fi
+  # KVM runs only machines of the architecture of this computer.
+  if [[ -w /dev/kvm && $(uname -m) == x86_64 ]]; then
+    acceleration=kvm cpu=host
+  else
+    echo "There is no KVM for amd64 here, so this is slow."
+  fi
   curl --fail --silent --show-error --location --retry 3 --output "$work/$image" "$images/$image"
   curl --fail --silent --show-error --location --retry 3 "$images/SHA512SUMS" |
     (cd "$work" && sha512sum --check --ignore-missing --quiet) || die "The checksum of $image is wrong."
@@ -68,7 +73,8 @@ EOF
 }
 run_vm() {
   # shellcheck disable=SC2029 # The command is quoted for the shell of the machine.
-  ssh -i "$work/key" -p "$ssh_port" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+  ssh -i "$work/key" -p "$ssh_port" -o IdentitiesOnly=yes -o IdentityAgent=none \
+    -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
     -o LogLevel=ERROR -o ConnectTimeout=5 -o ServerAliveInterval=15 \
     debian@127.0.0.1 "sudo bash -c $(printf '%q' "$1")"
 }

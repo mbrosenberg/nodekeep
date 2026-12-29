@@ -420,6 +420,9 @@ check_existing() {
     foreign=$(foreign_containers) || die "Cannot list the containers. Is Docker running?"
     docker compose version >/dev/null 2>&1 ||
       die "Docker has no Compose plugin. Install docker-compose-plugin (Docker's packages) or docker-compose-v2 (Ubuntu)."
+    # The health checks of the stacks use start_interval, which Compose refuses with an older Engine.
+    dpkg --compare-versions "$(docker version --format '{{.Server.APIVersion}}')" ge 1.44 ||
+      die "This version of Docker is too old. Nodekeep needs Docker Engine 25 or later."
   elif $adopt; then
     die "--adopt is for hosts with containers, but Docker is not installed."
   fi
