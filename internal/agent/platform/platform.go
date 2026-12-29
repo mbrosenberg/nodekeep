@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"text/template"
 	"time"
 
@@ -130,10 +131,14 @@ type Platform struct {
 	Internet *http.Client
 	// LookUp asks a DNS server for the addresses of a name.
 	LookUp func(ctx context.Context, server, name string) ([]string, error)
+
+	// record keeps the job for the record on the internet apart from a run that removes it.
+	record *sync.Mutex
 }
 
 // New completes p with clients for OpenBao and Pocket ID.
 func New(p Platform) *Platform {
+	p.record = &sync.Mutex{}
 	p.Dial, p.Internet, p.LookUp = p.Docker.DialContext, &http.Client{Timeout: 20 * time.Second}, lookUp
 	p.Vault = vault.New(vault.Address, filepath.Join(p.keys(), "agent.json"), p.Dial)
 	p.People = pocketid.New(InternalPocketID, func(ctx context.Context) (string, error) {

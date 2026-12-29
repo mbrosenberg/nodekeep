@@ -32,6 +32,10 @@ type Service struct {
 	environment map[string]string
 }
 
+// Joins reports whether the container can be in a network of its own. One that uses the
+// network of the node cannot.
+func (s Service) Joins() bool { return s.joins }
+
 // Definition is what a Compose file describes, with all variables filled in.
 type Definition struct {
 	Services []Service // by name

@@ -22,7 +22,7 @@ export function DnsPage() {
               <MovedNote network={data} />
               <Names network={data} settings={data.settings} />
               <Columns side={<Test />}>
-                <Resolver network={data} settings={data.settings} />
+                <Resolver key={data.settings.resolver} network={data} settings={data.settings} />
               </Columns>
             </>
           )

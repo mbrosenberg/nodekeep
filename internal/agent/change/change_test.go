@@ -323,12 +323,13 @@ func waitForQuestion(t *testing.T, run *Run) *Question {
 
 func TestTrial(t *testing.T) {
 	engine, _ := newEngine(t)
-	trial := &Trial{Question: "Does it work?", Lifetime: time.Hour}
+	trial := &Trial{Question: "Does it work?", Lifetime: time.Hour, Finish: stop("photos")}
 	var back, after atomic.Int32
+	var recovery string
 	handle(engine, func() *Plan {
 		return &Plan{Steps: []Step{
 			{Title: "Try", Do: func(context.Context, *Run) error { return nil }, Undo: func(context.Context, *Run) error { back.Add(1); return nil }, Trial: trial},
-			{Title: "Go on", Do: func(context.Context, *Run) error { after.Add(1); return nil }},
+			{Title: "Go on", Do: func(_ context.Context, run *Run) error { recovery = run.State().Recovery; after.Add(1); return nil }},
 		}}
 	})
 
@@ -339,8 +340,8 @@ func TestTrial(t *testing.T) {
 	if err := engine.Keep(id); err != nil {
 		t.Errorf("Keep() = %v", err)
 	}
-	if run := wait(t, engine, id); run.Status != store.RunSucceeded || back.Load() != 0 || after.Load() != 1 {
-		t.Errorf("the user has agreed: run = %+v", run)
+	if run := wait(t, engine, id); run.Status != store.RunSucceeded || run.Recovery != "" || back.Load() != 0 || after.Load() != 1 || !strings.Contains(recovery, "photos") {
+		t.Errorf("the user has agreed: run = %+v, finished by %q", run, recovery)
 	}
 	if err := engine.Keep(id); !errors.Is(err, ErrNoTrial) {
 		t.Errorf("Keep() after the end = %v", err)

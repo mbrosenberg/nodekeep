@@ -71,7 +71,10 @@ func (s *service) GetNetwork(ctx context.Context, _ *connect.Request[nodekeepv1.
 		return nil, err
 	}
 	response := &nodekeepv1.GetNetworkResponse{Settings: settingsToProto(settings), Authority: s.Platform.Authority()}
-	response.Address, _ = platform.HomeAddress() // Without a network, there is none.
+	response.Address = settings.Address
+	if !platform.HasAddress(settings.Address) {
+		response.Address, _ = platform.HomeAddress() // Without a network, there is none.
+	}
 	if settings.PublicRecord {
 		record, err := s.Platform.PublicRecord(ctx)
 		if err != nil {
@@ -273,12 +276,14 @@ func (s *service) planChangeSettings(ctx context.Context, user store.User, c *no
 	certificate := moves || repair || token != "" || before.Certificate != after.Certificate
 	if after.Certificate.Method != choices.CertificateDNS {
 		token = ""
-	} else if token == "" {
+	} else if token == "" && !repair { // A repair must not fail because of a token that nobody has any more.
 		if before.Certificate.Method == choices.CertificateDNS && before.Certificate.Provider != after.Certificate.Provider || s.checkToken(ctx, after, "") != nil {
 			return nil, fault.New("The certificate needs a token of the DNS provider.")
 		}
-	} else if err := s.Platform.CheckProviderToken(ctx, after, token); err != nil {
-		return nil, err
+	} else if token != "" {
+		if err := s.Platform.CheckProviderToken(ctx, after, token); err != nil {
+			return nil, err
+		}
 	}
 
 	plan := &change.Plan{
@@ -293,7 +298,13 @@ func (s *service) planChangeSettings(ctx context.Context, user store.User, c *no
 	if plan.Warnings, err = s.networkWarnings(ctx, before, after); err != nil {
 		return nil, err
 	}
-	back := &nodekeepv1.Change{Change: &nodekeepv1.Change_ChangeSettings{ChangeSettings: &nodekeepv1.ChangeSettings{Settings: settingsToProto(before)}}}
+	if after.Certificate.Unproven(token) {
+		plan.Warnings = append(plan.Warnings, "Only the next certificate shows whether the token is right. Nodekeep cannot ask "+after.Certificate.ProviderTitle()+".")
+	}
+	asChange := func(settings platform.Settings) *nodekeepv1.Change {
+		return &nodekeepv1.Change{Change: &nodekeepv1.Change_ChangeSettings{ChangeSettings: &nodekeepv1.ChangeSettings{Settings: settingsToProto(settings)}}}
+	}
+	back := asChange(before)
 	if token == "" { // Nobody knows the old token any more.
 		plan.Undo = back
 	}
@@ -322,6 +333,9 @@ func (s *service) planChangeSettings(ctx context.Context, user store.User, c *no
 	replaced := &replacedToken{token: token}
 	save := s.settingsStep(user, before, during, oldRoutes, routes, replaced, effects)
 	save.Recovery = back
+	if token != "" && !moves { // The old settings would need the old token.
+		save.Recovery = asChange(after)
+	}
 	plan.Steps = append([]change.Step{save}, effects...)
 	if certificate {
 		plan.Steps = append(plan.Steps, change.Step{Title: "Wait for the certificate", Do: func(ctx context.Context, _ *change.Run) error {
@@ -330,7 +344,7 @@ func (s *service) planChangeSettings(ctx context.Context, user store.User, c *no
 	}
 	if trial {
 		plan.Title, plan.Summary = "Move to "+after.Domain, "Nodekeep runs at "+after.URL()+"."
-		plan.Steps = append(plan.Steps, s.tryDomainStep(user, after), change.Step{Title: "Let go of " + before.Domain, Do: func(ctx context.Context, _ *change.Run) error {
+		plan.Steps = append(plan.Steps, s.tryDomainStep(user, after, asChange(after)), change.Step{Title: "Let go of " + before.Domain, Do: func(ctx context.Context, _ *change.Run) error {
 			return errors.Join(s.Platform.SaveSettings(ctx, user.Actor(), after), s.Platform.Refresh(ctx))
 		}})
 	}
@@ -404,7 +418,7 @@ func (s *service) settingsStep(user store.User, before, after platform.Settings,
 
 // tryDomainStep waits until the user has signed in at another domain. A passkey belongs to
 // one domain, so the user needs a new one.
-func (s *service) tryDomainStep(user store.User, after platform.Settings) change.Step {
+func (s *service) tryDomainStep(user store.User, after platform.Settings, finish *nodekeepv1.Change) change.Step {
 	return change.Step{Title: "Sign in at " + after.Host(), Do: func(ctx context.Context, run *change.Run) error {
 		link, err := s.Platform.SetupLink(ctx, after, user.Subject)
 		if err == nil {
@@ -412,7 +426,7 @@ func (s *service) tryDomainStep(user store.User, after platform.Settings) change
 		}
 		return err
 	}, Trial: &change.Trial{
-		Question: "Add a passkey with the link below, and then sign in at " + after.URL() + ". Does it work?", Lifetime: moveTrials * s.Trial,
+		Question: "Add a passkey with the link below, and then sign in at " + after.URL() + ". Does it work?", Lifetime: moveTrials * s.Trial, Finish: finish,
 	}}
 }
 
@@ -468,7 +482,7 @@ func (s *service) networkWarnings(ctx context.Context, before, after platform.Se
 	if before.Certificate.Method != after.Certificate.Method && after.Certificate.Method == choices.CertificateOwn {
 		warnings = append(warnings, "Browsers warn of these certificates until the device trusts the authority of this node. Install it on this device first.")
 	}
-	if home, err := platform.HomeAddress(); before.Address != after.Address && err == nil && home != after.Address {
+	if home, err := platform.HomeAddress(); before.Address != after.Address && err == nil && !platform.HasAddress(after.Address) {
 		warnings = append(warnings, fmt.Sprintf("The node has the address %s right now. If it does not have %s too, this goes back.", home, after.Address))
 	}
 	if after.Internet && !before.Internet {

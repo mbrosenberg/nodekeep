@@ -118,6 +118,11 @@ func (c Certificate) changesRecords() bool {
 	return c.Method == choices.CertificateDNS && provider.Records
 }
 
+// Unproven tells that nobody but Traefik can find out whether a new token is right.
+func (c Certificate) Unproven(token string) bool {
+	return token != "" && c.Method == choices.CertificateDNS && !c.changesRecords()
+}
+
 // PublicResolver returns the address of a resolver that knows what everybody gets.
 func (s Settings) PublicResolver() string {
 	resolver, _ := s.resolver()
@@ -254,6 +259,15 @@ func lookUp(ctx context.Context, server, name string) ([]string, error) {
 	}}
 	// The dot keeps the resolver from adding a domain.
 	return resolver.LookupHost(ctx, name+".")
+}
+
+// HasAddress reports whether an address belongs to this host. It can have several.
+func HasAddress(address string) bool {
+	all, _ := net.InterfaceAddrs()
+	return slices.ContainsFunc(all, func(a net.Addr) bool {
+		prefix, err := netip.ParsePrefix(a.String())
+		return err == nil && prefix.Addr().String() == address
+	})
 }
 
 // HomeAddress returns the IPv4 address that this host uses in its network.

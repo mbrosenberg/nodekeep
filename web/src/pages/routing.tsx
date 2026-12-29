@@ -131,7 +131,7 @@ export function AddressPage() {
   return (
     <Page title={title} path={[{ title: 'Routing', link: { to: '/routing' } }]}>
       <Load from={network}>
-        {({ settings }) => (host && !route?.app ? <Note title="There is no such address of an app" action={<ButtonLink word="Back" to="/routing" />} /> : <AddressForm key={host} host={host} route={route} suggested={app} domain={settings?.domain ?? ''} />)}
+        {({ settings }) => (host && !route?.app ? <Note title="There is no such address of an app" action={<ButtonLink word="Back" to="/routing" />} /> : <AddressForm key={JSON.stringify([host, route])} host={host} route={route} suggested={app} domain={settings?.domain ?? ''} />)}
       </Load>
     </Page>
   )

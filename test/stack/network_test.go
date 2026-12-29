@@ -52,7 +52,7 @@ func useCloudflare(settings *nodekeepv1.Settings) {
 }
 
 func TestAddresses(t *testing.T) {
-	_, b := admin(t)
+	s, b := admin(t)
 	photos := b.address("photos.home.example.dev")
 	if !photos.GetRunning() || photos.GetTitle() != "Photos" || photos.GetCertificate().GetIssuer() != "Example CA" {
 		t.Errorf("address = %v", photos)
@@ -96,6 +96,10 @@ func TestAddresses(t *testing.T) {
 	b.undo(changed)
 	if b.address("pictures.home.example.dev") != nil || b.address("albums.home.example.dev") == nil {
 		t.Error("the address has not changed back")
+	}
+	b.must(setRoute("", &nodekeepv1.Route{Host: "database", App: "photos", Container: "photos-db", Port: 5432, Access: nodekeepv1.Access_ACCESS_EVERYONE}))
+	if networks := s.Engine.Find("photos-db").Networks; !slices.Contains(networks, "photos-web") {
+		t.Errorf("Traefik does not reach the container in %v", networks)
 	}
 	b.undo(added)
 	if b.address("albums.home.example.dev") != nil {
@@ -147,6 +151,14 @@ func TestSettings(t *testing.T) {
 	if run := b.must(b.settings(fake.DNSToken, useCloudflare)); run.GetCanUndo() {
 		t.Error("the run can be undone, but the old token is gone")
 	}
+	const name = "*.home.example.dev"
+	s.Internet.Records[name], s.Internet.Foreign = "203.0.113.99", []string{name}
+	share := func(s *nodekeepv1.Settings) { s.PublicRecord = true }
+	if run, _ := b.apply(b.settings("", share)); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || s.Internet.Record(name) != "203.0.113.99" {
+		t.Errorf("the record of the user was replaced: %v", run)
+	}
+	delete(s.Internet.Records, name)
+	s.Internet.Foreign = nil
 	shared := b.must(b.settings("", func(s *nodekeepv1.Settings) { s.PublicRecord, s.Internet = true, true }))
 	record := b.network().GetPublicRecord()
 	if s.Internet.Record("*.home.example.dev") != "203.0.113.7" || record.GetAddress() != "203.0.113.7" || record.GetProblem() != "" || record.GetCheckTime() == nil {

@@ -155,9 +155,12 @@ func dynamicConfig(s Settings, routes []Route) (string, error) {
 		},
 		"tls": object{"options": object{"default": object{"minVersion": "VersionTLS12", "sniStrict": false}}},
 	}
-	if s.Certificate.Method == choices.CertificateOwn {
-		pair := object{"certFile": "/data/own.crt", "keyFile": "/data/own.key"}
+	pair := object{"certFile": "/data/own.crt", "keyFile": "/data/own.key"}
+	if s.Certificate.Method == choices.CertificateOwn || s.Previous != "" {
+		// The domain from before may still need it. Traefik ignores a file that is missing.
 		config["tls"].(object)["certificates"] = []object{pair}
+	}
+	if s.Certificate.Method == choices.CertificateOwn {
 		config["tls"].(object)["stores"] = object{"default": object{"defaultCertificate": pair}}
 	}
 	data, err := json.MarshalIndent(config, "", "  ")

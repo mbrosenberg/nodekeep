@@ -73,7 +73,7 @@ func (s *service) planSetup(ctx context.Context, user store.User, c *nodekeepv1.
 			}},
 		},
 		OnFailure: "What is done stays. Run the setup again, and it continues.",
-		Locks:     platformLocks(),
+		Locks:     append(platformLocks(), networkLock),
 		Topics:    []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_WORKLOADS},
 		Summary:   "Nodekeep runs at " + settings.URL() + ".",
 	}

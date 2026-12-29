@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -53,6 +54,8 @@ func (p *Platform) PublicRecord(ctx context.Context) (PublicRecord, error) {
 // UpdatePublicRecord makes the record on the internet lead to the address that the router
 // has today, if the settings want that. Most homes get another one from time to time.
 func (p *Platform) UpdatePublicRecord(ctx context.Context) error {
+	p.record.Lock()
+	defer p.record.Unlock()
 	settings, err := p.Settings(ctx)
 	if errors.Is(err, ErrNoSettings) || err == nil && (!settings.PublicRecord || settings.Previous != "") {
 		return nil
@@ -123,6 +126,10 @@ func (p *Platform) setPublicRecord(ctx context.Context, settings Settings, addre
 	if len(zone.records) == 0 {
 		return zone.call(ctx, http.MethodPost, "", wanted, nil)
 	}
+	// The user may still need it, and an undo could not bring it back.
+	if slices.ContainsFunc(zone.records, func(r cloudflareRecord) bool { return r.Comment != madeBy }) {
+		return fault.Newf("%s has a record already that Nodekeep has not made; remove it at Cloudflare first", settings.PublicName())
+	}
 	current := zone.records[0]
 	if current.Content == address && !current.Proxied {
 		return nil
@@ -133,6 +140,8 @@ func (p *Platform) setPublicRecord(ctx context.Context, settings Settings, addre
 // RemovePublicRecord removes the record of some settings, if Nodekeep has made it. An empty
 // token stands for the one of today.
 func (p *Platform) RemovePublicRecord(ctx context.Context, settings Settings, token string) error {
+	p.record.Lock()
+	defer p.record.Unlock()
 	if last, err := p.PublicRecord(ctx); err != nil {
 		return err
 	} else if last.Name == settings.PublicName() {

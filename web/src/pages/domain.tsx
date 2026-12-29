@@ -17,7 +17,7 @@ const methods = [
 ]
 
 export function DomainPage() {
-  return <RoutingFrame>{(network) => network.settings && <DomainForm network={network} settings={network.settings} />}</RoutingFrame>
+  return <RoutingFrame>{(network) => network.settings && <DomainForm key={JSON.stringify(network.settings)} network={network} settings={network.settings} />}</RoutingFrame>
 }
 
 function DomainForm({ network, settings }: { network: GetNetworkResponse; settings: Settings }) {

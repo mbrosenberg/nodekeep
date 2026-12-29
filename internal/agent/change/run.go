@@ -124,12 +124,12 @@ func (r *Run) try(step Step) error {
 	r.Log(question.Text)
 	select {
 	case <-question.kept:
-		return r.setRecovery(nil)
+		return r.setRecovery(step.Trial.Finish)
 	case <-r.ctx.Done():
 		return context.Cause(r.ctx)
 	case <-time.After(step.Trial.Lifetime):
 		if !r.expire(question) { // The user has agreed at the last moment.
-			return r.setRecovery(nil)
+			return r.setRecovery(step.Trial.Finish)
 		}
 	}
 	if step.Trial.Otherwise == nil {

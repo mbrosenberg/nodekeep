@@ -75,7 +75,7 @@ Each one is a plan with an undo. A container that does not get healthy with the 
 One list of addresses is the source for everything that makes them work: the routes of Traefik, the names in CoreDNS, the certificates, and the sign-in in front of each app. An address is for the home network only, unless its app may be reached from the internet. Nodekeep itself has the same choice.
 
 - **Names at home.** CoreDNS leads all names below the domain to the node, and further names to other devices. It asks an encrypted resolver for the rest.
-- **The record on the internet.** With Cloudflare, Nodekeep can lead `*.<domain>` to the router, and changes the record when the provider gives the router another address. It changes no other record.
+- **The record on the internet.** With Cloudflare, Nodekeep can lead `*.<domain>` to the router, and changes the record when the provider gives the router another address. It changes no other record, and does not replace one that you have made.
 - **Another domain.** Passkeys belong to a domain. Nodekeep therefore serves the old one and the new one next to each other, gives a link for a new passkey, and waits until the user has signed in at the new address and pressed `Keep`. If nobody does so in time, the old domain stays.
 
 ## Hardening

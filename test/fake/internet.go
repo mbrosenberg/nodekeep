@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -39,6 +40,8 @@ type Internet struct {
 	// Address is the one of the router, and Records are those at Cloudflare by name.
 	Address string
 	Records map[string]string
+	// Foreign are the names of those records that Nodekeep has not made.
+	Foreign []string
 
 	mu sync.Mutex
 }
@@ -101,7 +104,11 @@ func (n *Internet) cloudflare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	record := func(name string) map[string]any {
-		return map[string]any{"id": name, "type": "A", "name": name, "content": n.Records[name], "comment": "Made by Nodekeep"}
+		comment := "Made by Nodekeep"
+		if slices.Contains(n.Foreign, name) {
+			comment = "Mine"
+		}
+		return map[string]any{"id": name, "type": "A", "name": name, "content": n.Records[name], "comment": comment}
 	}
 	_, id, one := strings.Cut(r.URL.Path, "/dns_records/")
 	switch {

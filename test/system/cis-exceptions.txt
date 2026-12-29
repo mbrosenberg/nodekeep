@@ -34,6 +34,8 @@ systemd_journal_upload_server_tls
 systemd_journal_upload_url
 file_at_allow_exists                        # The program at is not installed.
 sysctl_reapply_after_network                # systemd itself sets the values of each new network interface.
+grub2_enable_apparmor                       # The kernel of Debian turns AppArmor on by itself.
+no_shelllogin_for_systemaccounts            # OpenSCAP does not know that /bin/false is no shell either.
 
 # OpenSCAP looks only at a file of Debian, whose value a file of Nodekeep replaces.
 disable_users_coredumps
@@ -44,7 +46,6 @@ file_permissions_ungroupowned
 no_files_unowned_by_user
 
 # Only in a container, which has no kernel and no clock of its own, and maybe no IPv6.
-container: grub2_enable_apparmor
 container: package_apparmor_installed
 container: package_apparmor-utils_installed
 container: ntp_single_service_active

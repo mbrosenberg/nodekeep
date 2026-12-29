@@ -70,6 +70,16 @@ func TestCheckRoute(t *testing.T) {
 	}
 }
 
+func TestCertificatesDuringMove(t *testing.T) {
+	s := settings()
+	for previous, want := range map[string]bool{"": false, "old.example.dev": true} {
+		s.Previous = previous
+		if config, err := dynamicConfig(s, nil); err != nil || strings.Contains(config, "own.crt") != want {
+			t.Errorf("with the domain %q from before, the certificate of this node is there: %v, %v", previous, !want, err)
+		}
+	}
+}
+
 func testPlatform(t *testing.T) *Platform {
 	db, err := store.Open(t.Context(), store.Memory)
 	if err != nil {

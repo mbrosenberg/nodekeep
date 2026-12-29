@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -503,7 +504,12 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 		return store.Remove(ctx, s.Store, user.Actor(), platform.KindApp, name)
 	}}
 	steps := []change.Step{start, save}
+	sameNetwork := func(context.Context) error { return nil }
 	if request.GetRoute() != nil {
+		settings, err := s.Platform.Settings(ctx)
+		if err != nil {
+			return nil, err
+		}
 		route, err := s.checkRoute(ctx, name, "", request.GetRoute())
 		if err != nil {
 			return nil, err
@@ -513,6 +519,13 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 		}
 		differ("Address", "https://"+route.Host)
 		differ("Who can open it", describeAccess(route))
+		sameNetwork = func(ctx context.Context) error {
+			if err := s.sameSettings(ctx, settings); err != nil {
+				return err
+			}
+			_, err := s.checkRoute(ctx, name, "", routeToProto(route))
+			return err
+		}
 		// The app joins the network of its address when it starts, so the address comes first.
 		steps = []change.Step{s.routeStep("Save the address", user, nil, &route), start, save, s.refreshStep()}
 		plan.Locks, plan.Topics = append(plan.Locks, networkLock), append(plan.Topics, nodekeepv1.Topic_TOPIC_NETWORK)
@@ -528,6 +541,9 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 	}
 	plan.Steps = guarded(append(plan.Steps, steps...), func(ctx context.Context) error {
 		if err := s.freeName(ctx, name); err != nil {
+			return err
+		}
+		if err := sameNetwork(ctx); err != nil {
 			return err
 		}
 		return s.sameSecrets(ctx, vault.App(name), kept)
@@ -636,5 +652,12 @@ func (s *service) planRemoveApp(ctx context.Context, user store.User, c *nodekee
 	}}, change.Step{Title: "Remove the app from the list", Do: func(ctx context.Context, _ *change.Run) error {
 		return store.Remove(ctx, s.Store, user.Actor(), platform.KindApp, name)
 	}})
+	plan.Steps = guarded(plan.Steps, func(ctx context.Context) error {
+		now, err := s.Platform.RoutesOf(ctx, name)
+		if err == nil && !reflect.DeepEqual(now, routes) {
+			err = errNetworkChanged
+		}
+		return err
+	})
 	return plan, nil
 }

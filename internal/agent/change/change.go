@@ -108,6 +108,9 @@ type Trial struct {
 	// Question is what the user should try.
 	Question string
 	Lifetime time.Duration
+	// Finish is the change that completes the run if the agent ends after the user has
+	// agreed. It may be nil.
+	Finish *nodekeepv1.Change
 	// Otherwise goes on with the run if nobody has agreed in time. Without it, the run
 	// fails, and all of it goes back.
 	Otherwise func(run *Run)

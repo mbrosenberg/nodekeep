@@ -113,6 +113,10 @@ func (p *Platform) authorityFile() string { return filepath.Join(p.Dir, "authori
 func (p *Platform) saveAuthority(ctx context.Context) error {
 	authority, _, err := p.authority(ctx)
 	if err != nil {
+		// It never changes, so Traefik does not have to wait for OpenBao.
+		if p.Authority() != "" {
+			return nil
+		}
 		return err
 	}
 	return os.WriteFile(p.authorityFile(), encodeCertificate(authority.Raw), 0o644)

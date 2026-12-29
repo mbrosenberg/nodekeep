@@ -10,6 +10,7 @@ import (
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
+	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
@@ -102,6 +103,21 @@ func (s *service) refreshStep() change.Step {
 	return change.Step{Title: "Tell Traefik and CoreDNS", Do: func(ctx context.Context, _ *change.Run) error { return s.Platform.Refresh(ctx) }}
 }
 
+// joinStep brings a container that runs already into the network in which Traefik reaches
+// its app. Others join it when they start.
+func (s *service) joinStep(route platform.Route) change.Step {
+	return change.Step{Title: "Connect " + route.Container + " with Traefik", Do: func(ctx context.Context, _ *change.Run) error {
+		networks, err := s.Docker.NetworksOf(ctx, route.Container)
+		if errors.Is(err, docker.ErrNotFound) {
+			return nil
+		}
+		if network := platform.Network(route.App); err == nil && !slices.Contains(networks, network) {
+			err = s.Docker.Join(ctx, network, route.Container)
+		}
+		return err
+	}}
+}
+
 func (s *service) loadRoute(ctx context.Context, host string) (platform.Route, error) {
 	route, _, err := store.Load[platform.Route](ctx, s.Store, platform.KindRoute, host)
 	if errors.Is(err, store.ErrNotFound) {
@@ -121,7 +137,11 @@ func (s *service) planSetRoute(ctx context.Context, user store.User, c *nodekeep
 		}
 		before, name = &route, route.App
 	}
-	app, _, err := s.loadApp(ctx, name)
+	app, version, err := s.loadApp(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	settings, err := s.Platform.Settings(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -137,10 +157,22 @@ func (s *service) planSetRoute(ctx context.Context, user store.User, c *nodekeep
 	if err != nil {
 		return nil, err
 	}
-	if !slices.ContainsFunc(definition.Services, func(service apps.Service) bool { return service.Container == after.Container }) {
+	i := slices.IndexFunc(definition.Services, func(service apps.Service) bool { return service.Container == after.Container })
+	if i < 0 {
 		return nil, fault.Newf("%s has no container named %s.", app.Title, after.Container)
 	}
-	return s.planRoute(user, app.Title, before, &after)
+	plan, err := s.planRoute(user, app.Title, before, &after)
+	if err != nil {
+		return nil, err
+	}
+	plan.Locks = append(plan.Locks, workloadLock(name))
+	if definition.Services[i].Joins() && (before == nil || before.Container != after.Container) {
+		plan.Steps = append(plan.Steps, s.joinStep(after))
+	}
+	plan.Steps = guarded(plan.Steps, func(ctx context.Context) error {
+		return errors.Join(s.sameApp(ctx, name, version), s.sameSettings(ctx, settings))
+	})
+	return plan, nil
 }
 
 func (s *service) planRemoveRoute(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
