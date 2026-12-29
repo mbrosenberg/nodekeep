@@ -52,7 +52,7 @@ func parseConfig(args []string) (config, error) {
 	flags.StringVar(&cfg.launcherConfig, "launcher-config", "", "JSON file that lists the applications on the launcher")
 	flags.DurationVar(&cfg.drainDelay, "drain-delay", 0, "how long to keep serving after a shutdown signal while /healthz reports 503; set it to the health check interval of the reverse proxy")
 	flags.DurationVar(&cfg.sessionLifetime, "session-lifetime", session.DefaultLifetime, "time after which users must sign in again")
-	flags.DurationVar(&cfg.stepUpWindow, "step-up-window", httpapi.DefaultStepUpWindow, "how long administrators may change secrets after they have confirmed their identity")
+	flags.DurationVar(&cfg.stepUpWindow, "step-up-window", httpapi.DefaultStepUpWindow, "how long administrators may change secrets and apply host updates after they have confirmed their identity")
 	flags.BoolVar(&cfg.insecureCookies, "insecure-cookies", false, "allow sign-in over plain HTTP; for local development only")
 	flags.BoolVar(&cfg.demo, "demo", false, "serve synthetic data without authentication; also set by NODEKEEP_DEMO_MODE")
 	flags.StringVar(&cfg.issuer, "oidc-issuer", "", "issuer URL of the OIDC provider")

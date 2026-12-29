@@ -17,9 +17,11 @@ import (
 
 	"github.com/mbrosenberg/nodekeep/internal/agentclient"
 	"github.com/mbrosenberg/nodekeep/internal/lifecycle"
+	"github.com/mbrosenberg/nodekeep/internal/runs"
 	"github.com/mbrosenberg/nodekeep/internal/server/demo"
 	"github.com/mbrosenberg/nodekeep/internal/server/httpapi"
 	"github.com/mbrosenberg/nodekeep/internal/server/launcher"
+	"github.com/mbrosenberg/nodekeep/internal/server/maintenance"
 	"github.com/mbrosenberg/nodekeep/internal/server/monitor"
 	"github.com/mbrosenberg/nodekeep/internal/server/oidc"
 	"github.com/mbrosenberg/nodekeep/internal/server/operations"
@@ -87,7 +89,9 @@ func run(ctx context.Context, cfg config) error {
 	}
 
 	live := monitor.New(opts.Telemetry, opts.Events, opts.Launcher)
-	opts.Operations = operations.NewManager(opts.Store, target.executor, opts.Events, func() {
+	opts.Maintenance = maintenance.New(target.maintenance, opts.Store)
+	opts.Operations = operations.NewManager(opts.Store, target.executor, opts.Events, func(ctx context.Context, run runs.Run) {
+		opts.Maintenance.Record(ctx, run)
 		target.invalidate()
 		live.Refresh()
 	})
@@ -128,7 +132,8 @@ func run(ctx context.Context, cfg config) error {
 
 // host is what performs the runs of this server.
 type host struct {
-	executor operations.Executor
+	executor    operations.Executor
+	maintenance telemetry.MaintenanceSource
 	// invalidate drops cached state after a run.
 	invalidate func()
 }
@@ -146,7 +151,7 @@ func setUpDemo(ctx context.Context, cfg config, opts *httpapi.Options) (_ host, 
 	opts.Launcher = demo.Launcher()
 	source := demo.NewSource()
 	opts.Telemetry, opts.Secrets = source, source
-	return host{executor: source, invalidate: func() {}}, nil
+	return host{executor: source, maintenance: source, invalidate: func() {}}, nil
 }
 
 func setUp(ctx context.Context, cfg config, opts *httpapi.Options) (_ host, err error) {
@@ -191,5 +196,5 @@ func setUp(ctx context.Context, cfg config, opts *httpapi.Options) (_ host, err 
 	source := telemetry.NewAgentSource(agentclient.New(cfg.agentSocket), opts.Launcher.GroupOf)
 	cache := telemetry.NewCache(source, cacheAge)
 	opts.Telemetry, opts.Secrets = cache, source
-	return host{executor: source, invalidate: cache.Invalidate}, nil
+	return host{executor: source, maintenance: source, invalidate: cache.Invalidate}, nil
 }

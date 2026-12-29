@@ -36,7 +36,17 @@ func TestParseConfig(t *testing.T) {
 	}
 	t.Setenv("NODEKEEP_AGENT_OPENBAO_ADDR", "")
 
-	for _, args := range [][]string{{"--openbao-token-file", "/etc/nodekeep/openbao-token"}, {"--allowed-uid", "root"}, {"--allowed-uid", "-1"}, {"--allowed-uid", ""}, {"extra"}} {
+	t.Setenv("NODEKEEP_AGENT_RESTIC_REPOSITORY", "rest:https://backup.example.net/node")
+	t.Setenv("NODEKEEP_AGENT_BACKUP_SCHEDULE", "Daily at 03:00")
+	if cfg, err = parseConfig([]string{"--restic-password-file", "/etc/nodekeep/restic-password", "--backup-paths", "/srv/stacks, /etc", "--cache-dir", "/var/cache/nodekeep"}); err != nil ||
+		cfg.backup.Repository != "rest:https://backup.example.net/node" || !slices.Equal(cfg.backup.Paths, []string{"/srv/stacks", "/etc"}) ||
+		cfg.backup.TestDir != "/var/tmp" || cfg.backup.CacheDir != "/var/cache/nodekeep" || cfg.backup.Schedule != "Daily at 03:00" {
+		t.Errorf("backups = %+v, %v", cfg.backup, err)
+	}
+	t.Setenv("NODEKEEP_AGENT_RESTIC_REPOSITORY", "")
+	t.Setenv("NODEKEEP_AGENT_BACKUP_SCHEDULE", "")
+
+	for _, args := range [][]string{{"--backup-paths", "/srv"}, {"--restore-test-schedule", "Sundays"}, {"--openbao-token-file", "/etc/nodekeep/openbao-token"}, {"--allowed-uid", "root"}, {"--allowed-uid", "-1"}, {"--allowed-uid", ""}, {"extra"}} {
 		if _, err := parseConfig(args); err == nil {
 			t.Errorf("parseConfig(%q) = nil error, want an error", args)
 		}

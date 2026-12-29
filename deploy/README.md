@@ -143,11 +143,89 @@ Points to note:
 - It does not put secrets into containers. To see which stacks use a secret, mention its path in their Compose file, for example in a comment or an `x-secrets` field.
 - Changes require a step-up at the OIDC provider. The provider must support `prompt=login` and report `auth_time`.
 
-## 4. OIDC provider
+## 4. Vulnerability scans and certificate
+
+Without this step, Nodekeep does not look for vulnerabilities. Install [Trivy](https://trivy.dev/) on the host, so that the agent finds `trivy` in its `PATH`, and the network drop-in from step 2: Trivy downloads its database, which takes several hundred megabytes in `/var/cache/nodekeep-agent`. A scan covers the images of all containers on the host.
+
+To see when the certificate of your reverse proxy expires, name its file in `/etc/nodekeep/agent.env`. That is a PEM file, or the `acme.json` of Traefik. Nodekeep reads only the certificate:
+
+```sh
+NODEKEEP_AGENT_CERTIFICATE_FILE=/srv/traefik/acme.json
+```
+
+The file must be readable for root without special capabilities, because the agent has none by default.
+
+## 5. Backups
+
+Without this step, Nodekeep shows no backups. It needs [restic](https://restic.net/) on the host and an initialized repository. Store the password in a file that only root can read. The agent refuses any other file:
+
+```sh
+sudo install -d -m 0700 /etc/nodekeep
+sudo install -m 0600 /dev/null /etc/nodekeep/restic-password
+sudoedit /etc/nodekeep/restic-password
+sudo restic --repo rest:https://backup.example.net/node --password-file /etc/nodekeep/restic-password init
+```
+
+Describe the backups in `/etc/nodekeep/agent.env`, and close that file to other users, because the credentials of a remote repository belong there too, such as `RESTIC_REST_USERNAME` and `RESTIC_REST_PASSWORD`, or `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`:
+
+```sh
+NODEKEEP_AGENT_RESTIC_REPOSITORY=rest:https://backup.example.net/node
+NODEKEEP_AGENT_RESTIC_PASSWORD_FILE=/etc/nodekeep/restic-password
+NODEKEEP_AGENT_BACKUP_PATHS=/srv/stacks,/etc
+NODEKEEP_AGENT_BACKUP_SCHEDULE=Daily at 03:00
+```
+
+The agent has no capabilities by default and could not read the files of other users. Install the drop-in that permits it, and the one for the network from step 2 if the repository is remote. For a repository in a local directory, add `ReadWritePaths=` with its path instead:
+
+```sh
+sudo chmod 0600 /etc/nodekeep/agent.env
+sudo install -D -m 0644 deploy/systemd/nodekeep-agent-backups.conf /etc/systemd/system/nodekeep-agent.service.d/backups.conf
+sudo systemctl daemon-reload
+sudo systemctl restart nodekeep-agent
+```
+
+**Nodekeep does not start backups by itself.** `NODEKEEP_AGENT_BACKUP_SCHEDULE` is a text for administrators. Let a systemd timer do the work, for example `/etc/systemd/system/restic-backup.service` with a `restic-backup.timer` that contains `OnCalendar=*-*-* 03:00`:
+
+```ini
+[Service]
+Type=oneshot
+Environment=RESTIC_REPOSITORY=rest:https://backup.example.net/node
+Environment=RESTIC_PASSWORD_FILE=/etc/nodekeep/restic-password
+ExecStart=/usr/bin/restic backup /srv/stacks /etc
+```
+
+Points to note:
+
+- Snapshots of the timer appear in Nodekeep like its own.
+- A restore test needs free space for a complete snapshot in `/var/tmp`. `--restore-test-dir` selects another directory, which the sandbox must permit with `ReadWritePaths=`.
+- A backup of running databases may be inconsistent. Write a dump to one of the paths first.
+- Nodekeep does not delete old snapshots. Use `restic forget` for that.
+- Keep the password of the repository somewhere else too. Without it, the backups are worthless.
+
+## 6. Host updates
+
+On Debian and its derivatives, Nodekeep shows pending updates without further setup. It uses the package lists that the host has downloaded last, so keep `apt-daily.timer` active.
+
+To install updates from Nodekeep as well, the agent needs the drop-in that removes its sandbox, since packages can change anything on the host. Decide whether you want that, or prefer to update in a terminal or with `unattended-upgrades`:
+
+```sh
+sudo install -D -m 0644 deploy/systemd/nodekeep-agent-updates.conf /etc/systemd/system/nodekeep-agent.service.d/updates.conf
+sudo systemctl daemon-reload
+sudo systemctl restart nodekeep-agent
+```
+
+Points to note:
+
+- Each start requires a step-up. Updates that need additional packages, or remove some, are left out and counted.
+- Services can restart. If Docker does, so do its containers, and Nodekeep is away for a moment. The update continues in the agent.
+- Do not restart the agent while an update is in progress. If it was interrupted, run `sudo dpkg --configure -a`.
+- Nodekeep never reboots the host. `NODEKEEP_AGENT_UPDATE_SCHEDULE` and `NODEKEEP_AGENT_REBOOT_SCHEDULE` are texts for administrators, like the schedule of backups.
+
+## 7. OIDC provider
 
 Register a client with the redirect URI `https://nodekeep.home.example.dev/auth/callback`, and enable PKCE. Put administrators into the group `nodekeep-admins`. Every other user who can sign in sees the launcher only.
 
-## 5. Launcher
+## 8. Launcher
 
 List your applications in `launcher.json`. The status of an application comes from the containers of the Compose project named like its `id`. Applications elsewhere have an unknown status.
 
@@ -166,7 +244,7 @@ List your applications in `launcher.json`. The status of an application comes fr
 }
 ```
 
-## 6. Server
+## 9. Server
 
 ```sh
 docker build -f deploy/Dockerfile.server -t nodekeep-server .
@@ -201,6 +279,14 @@ Settings of the agent, besides `--allowed-uid`:
 | `--openbao-approle-file` | `NODEKEEP_AGENT_OPENBAO_APPROLE_FILE` | none | JSON file with `role_id` and `secret_id` |
 | `--openbao-token-file` | `NODEKEEP_AGENT_OPENBAO_TOKEN_FILE` | none | File with a token, instead of an AppRole |
 | `--openbao-ca-file` | `NODEKEEP_AGENT_OPENBAO_CA_FILE` | none | Certificates to trust instead of those of the system |
+| `--certificate-file` | `NODEKEEP_AGENT_CERTIFICATE_FILE` | none | PEM file or `acme.json` whose expiry is shown |
+| `--restic-repository` | `NODEKEEP_AGENT_RESTIC_REPOSITORY` | none | Repository for backups |
+| `--restic-password-file` | `NODEKEEP_AGENT_RESTIC_PASSWORD_FILE` | none | File with the password of the repository |
+| `--backup-paths` | `NODEKEEP_AGENT_BACKUP_PATHS` | none | Absolute paths to back up, separated by commas |
+| `--restore-test-dir` | `NODEKEEP_AGENT_RESTORE_TEST_DIR` | `/var/tmp` | Directory for the temporary files of restore tests |
+| `--backup-schedule`, `--restore-test-schedule` | `NODEKEEP_AGENT_BACKUP_SCHEDULE`, `NODEKEEP_AGENT_RESTORE_TEST_SCHEDULE` | none | Texts that are shown, not executed |
+| `--update-schedule`, `--reboot-schedule` | `NODEKEEP_AGENT_UPDATE_SCHEDULE`, `NODEKEEP_AGENT_REBOOT_SCHEDULE` | none | Texts that are shown, not executed |
+| `--cache-dir` | `NODEKEEP_AGENT_CACHE_DIR` | none | Directory for the caches of Trivy and restic; the systemd unit sets it |
 
 The rest of this section is about the server. Each flag has an environment variable with the prefix `NODEKEEP_`, for example `NODEKEEP_PUBLIC_URL` for `--public-url`. A flag takes precedence. `nodekeep-server --help` lists all of them.
 
@@ -216,5 +302,5 @@ The rest of this section is about the server. Each flag has an environment varia
 | `--agent-socket` | `/run/nodekeep/agent.sock` | Socket of the agent |
 | `--database` | `/var/lib/nodekeep/nodekeep.db` | SQLite database |
 | `--session-lifetime` | `12h` | Time after which users must sign in again |
-| `--step-up-window` | `5m` | How long administrators may change secrets after a step-up |
+| `--step-up-window` | `5m` | How long administrators may change secrets and apply updates after a step-up |
 | `--drain-delay` | `0s` | How long `/healthz` reports 503 before a shutdown; set it to the health check interval of the proxy |
