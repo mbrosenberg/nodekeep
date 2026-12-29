@@ -14,6 +14,7 @@ import { AppsPage } from './AppsPage'
 import { activity, areas, type Area } from './areas'
 import { HostPage } from './HostPage'
 import { MilestonePage } from './MilestonePage'
+import { PlatformPage } from './PlatformPage'
 
 function NavLink({ area, active }: { area: Area; active: boolean }) {
   return (
@@ -205,6 +206,8 @@ function Page({ area, query }: { area: Area; query: string }) {
       return <HostPage query={query} />
     case '/admin/activity':
       return <ActivityPage query={query} />
+    case '/admin/platform':
+      return <PlatformPage />
     default:
       return <MilestonePage area={area} />
   }

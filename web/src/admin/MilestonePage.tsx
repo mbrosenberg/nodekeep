@@ -2,10 +2,11 @@ import { Icon } from '../components/Icon'
 import { Pill } from '../components/ui'
 import type { Area } from './areas'
 import { PageHeader } from './PageHeader'
+import { PlannedItems, type PlannedItem } from './PlannedItems'
 
 interface Plan {
   summary: string
-  items: { title: string; detail: string; milestone: string }[]
+  items: PlannedItem[]
 }
 
 // Matches the roadmap in docs/architecture/overview.md.
@@ -24,14 +25,6 @@ const plans: Record<string, Plan> = {
       { title: 'Backups', detail: 'Snapshots with restic, on a schedule you choose.', milestone: 'M4' },
       { title: 'Restore tests', detail: 'Regular proof that a backup can be restored.', milestone: 'M4' },
       { title: 'Updates', detail: 'Pending updates of applications and the host.', milestone: 'M4' },
-    ],
-  },
-  '/admin/platform': {
-    summary: 'The configuration of this server, kept in Git.',
-    items: [
-      { title: 'Config as Git', detail: 'Every change is a commit that you can review.', milestone: 'M2' },
-      { title: 'Apply', detail: 'Runs bring the server to the state in Git.', milestone: 'M2' },
-      { title: 'Drift', detail: 'Differences between Git and the server are reported.', milestone: 'M2' },
     ],
   },
 }
@@ -53,17 +46,7 @@ export function MilestonePage({ area }: { area: Area }) {
             Nodekeep does not check or manage any of this yet. This page shows what is planned, not the state of your server.
           </p>
         </div>
-        <ul className="grid gap-2.5 lg:grid-cols-3 lg:gap-4">
-          {plan.items.map((item) => (
-            <li key={item.title} className="rounded-xl border border-line bg-surface-2 p-4">
-              <div className="mb-1.5 flex items-center justify-between gap-2">
-                <h2 className="font-semibold">{item.title}</h2>
-                <Pill tone="muted">Planned · {item.milestone}</Pill>
-              </div>
-              <p className="text-[13px] text-muted">{item.detail}</p>
-            </li>
-          ))}
-        </ul>
+        <PlannedItems items={plan.items} />
       </div>
     </>
   )

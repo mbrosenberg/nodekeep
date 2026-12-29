@@ -29,6 +29,9 @@ var migrationFiles embed.FS
 
 // Store is safe for concurrent use.
 type Store struct {
+	// Runs is the history of operations on the host.
+	Runs *Runs
+
 	db *sql.DB
 }
 
@@ -65,7 +68,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		// their connections would be closed again.
 		db.SetMaxIdleConns(4)
 	}
-	store := &Store{db: db}
+	store := &Store{db: db, Runs: newRuns(db)}
 	if err := store.migrate(ctx); err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
@@ -117,7 +120,7 @@ func (s *Store) apply(ctx context.Context, version int, name string) error {
 	if err != nil {
 		return err
 	}
-	return s.write(ctx, func(tx *sql.Tx) error {
+	return write(ctx, s.db, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, string(statements)); err != nil {
 			return err
 		}
@@ -127,8 +130,8 @@ func (s *Store) apply(ctx context.Context, version int, name string) error {
 }
 
 // write runs fn in a transaction.
-func (s *Store) write(ctx context.Context, fn func(*sql.Tx) error) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+func write(ctx context.Context, db *sql.DB, fn func(*sql.Tx) error) error {
+	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}

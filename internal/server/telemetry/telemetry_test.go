@@ -18,6 +18,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 	"github.com/mbrosenberg/nodekeep/internal/agentclient"
+	"github.com/mbrosenberg/nodekeep/internal/runs"
 	"github.com/mbrosenberg/nodekeep/internal/version"
 )
 
@@ -55,6 +56,16 @@ func (fakeEngine) Logs(_ context.Context, id string, _ int, yield func(docker.Lo
 	return errors.Join(yield(docker.LogLine{Time: observed, Message: "one"}), yield(docker.LogLine{Stderr: true, Message: "two"}))
 }
 
+func (fakeEngine) List(context.Context) ([]docker.Container, error) {
+	return []docker.Container{{ID: testID, Name: "budget-web", Stack: "budget", Service: "web"}}, nil
+}
+
+func (fakeEngine) Inspect(context.Context, string) (docker.Detail, error) {
+	return docker.Detail{Image: "demo/budget:1.4.2", State: "running"}, nil
+}
+
+func (fakeEngine) Restart(context.Context, string) error { return nil }
+
 func groupOf(stack string) string {
 	if stack == "budget" {
 		return GroupApplication
@@ -64,18 +75,26 @@ func groupOf(stack string) string {
 
 func newAgentSource(t *testing.T) *AgentSource {
 	t.Helper()
+	return serve(t, agent.Options{Runs: runs.NewTracker()})
+}
+
+// serve runs an agent and fills in what the tests have in common.
+func serve(t *testing.T, opts agent.Options) *AgentSource {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "agent.sock")
 	listener, err := agent.Listen(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := agent.NewServer(agent.Options{
-		Health: agent.NewHealthProvider(version.Info{}, time.Now()), Host: fakeHost{}, Engine: fakeEngine{},
-		Audit:     audit.NewLog(slog.New(slog.NewTextHandler(io.Discard, nil)), 8),
-		Allowlist: agent.Allowlist{UIDs: []uint32{uint32(os.Getuid())}},
-	})
+	opts.Health, opts.Host, opts.Engine = agent.NewHealthProvider(version.Info{}, time.Now()), fakeHost{}, fakeEngine{}
+	opts.Audit = audit.NewLog(slog.New(slog.NewTextHandler(io.Discard, nil)), 8)
+	opts.Allowlist = agent.Allowlist{UIDs: []uint32{uint32(os.Getuid())}}
+	srv := agent.NewServer(opts)
 	go func() { _ = srv.Serve(listener) }()
-	t.Cleanup(func() { _ = srv.Close() })
+	t.Cleanup(func() {
+		_ = srv.Close()
+		opts.Runs.Close(context.Background())
+	})
 	return NewAgentSource(agentclient.New(path), groupOf)
 }
 
@@ -137,7 +156,13 @@ func TestAgentSourceWithoutAgent(t *testing.T) {
 type countingSource struct {
 	Source
 	calls atomic.Int64
+	git   int
 	err   error
+}
+
+func (s *countingSource) Git(context.Context) (GitStatus, error) {
+	s.git++
+	return GitStatus{}, nil
 }
 
 func (s *countingSource) Host(context.Context) (Host, error) {

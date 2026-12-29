@@ -181,6 +181,142 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/containers/{id}/restart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restart a container
+         * @description Starts a run that restarts the container, and returns without waiting for
+         *     it. The audit log records the request before anything happens.
+         */
+        post: operations["restartContainer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/git": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the state of the configuration repository
+         * @description Describes the local copy of the repository that defines the desired state of
+         *     the host. Problems of the repository are part of the response.
+         */
+        get: operations["getGitStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/git/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sync the configuration repository
+         * @description Starts a run that fetches the branch and moves the local copy forward. It
+         *     never discards local changes, and it does not change any container.
+         *
+         *     The response is sent when the run has ended, or after 20 seconds. A failed
+         *     sync is reported by `sync_state` and by the run.
+         */
+        post: operations["syncGit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/stacks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List stacks and their drift
+         * @description Returns the stacks in the configuration repository, sorted by name, and
+         *     compares each of them with its containers.
+         */
+        get: operations["listStacks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/stacks/{name}/diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Compare a stack with its containers
+         * @description Lists for every service what the repository describes and what is running.
+         *     Environment variables are compared by name only. Their values are never
+         *     returned, so a changed value is not visible here.
+         */
+        get: operations["getStackDiff"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/stacks/{name}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply a stack
+         * @description Starts a run that brings the containers of the stack to the desired state,
+         *     and returns without waiting for it. The audit log records the request before
+         *     anything happens.
+         *
+         *     Clients should send the commit whose changes the user has reviewed. If the
+         *     repository has moved on since, the request is rejected with 409. It is also
+         *     rejected while another run works on the same stack, if the definition is
+         *     invalid, and if the local copy contains changes that are not committed.
+         */
+        post: operations["applyStack"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/runs": {
         parameters: {
             query?: never;
@@ -190,9 +326,52 @@ export interface paths {
         };
         /**
          * List recent runs
-         * @description Returns runs, most recently started first.
+         * @description Returns runs, most recently started first. Runs older than 180 days, and
+         *     all but the latest 1000, are deleted.
          */
         get: operations["listRuns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/runs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a run
+         * @description Returns the current state of a run.
+         */
+        get: operations["getRun"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/runs/{id}/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the log of a run
+         * @description Returns log lines in order. The log grows while the run is in progress; use
+         *     `after` to get new lines only. A log has at most 1000 lines, and old logs are
+         *     deleted before the runs they belong to.
+         */
+        get: operations["getRunLogs"];
         put?: never;
         post?: never;
         delete?: never;
@@ -347,11 +526,13 @@ export interface components {
         ServerEvent: {
             id: string;
             /**
-             * @description `host.status` and `containers.status` are sent to administrators only.
+             * @description Members receive `connected` and `app.status` only. `run.updated` is sent
+             *     when a run starts, writes to its log, or ends. It is not part of the
+             *     state that follows `connected`; `/api/v1/admin/runs` returns past runs.
              * @enum {string}
              */
-            event: "connected" | "app.status" | "host.status" | "containers.status";
-            data: components["schemas"]["ConnectedEvent"] | components["schemas"]["AppStatusEvent"] | components["schemas"]["HostStatus"] | components["schemas"]["ContainerList"];
+            event: "connected" | "app.status" | "host.status" | "containers.status" | "git.status" | "run.updated";
+            data: components["schemas"]["ConnectedEvent"] | components["schemas"]["AppStatusEvent"] | components["schemas"]["HostStatus"] | components["schemas"]["ContainerList"] | components["schemas"]["GitStatus"] | components["schemas"]["Run"];
         };
         ConnectedEvent: {
             /** @description Roles that this stream is filtered by. */
@@ -456,24 +637,162 @@ export interface components {
             stream: "stdout" | "stderr";
             message: string;
         };
+        /** @description State of the configuration repository. */
+        GitStatus: {
+            /** @description Address of the remote without credentials, or the name of the local copy if it has no remote. */
+            repository: string;
+            branch: string;
+            /** @description Commit that defines the desired state, or null if it cannot be read. */
+            commit: components["schemas"]["GitCommit"] | null;
+            sync_state: components["schemas"]["GitSyncState"];
+            /** @description Explains the state if it needs attention. */
+            message: string;
+            /**
+             * Format: date-time
+             * @description Time of the last successful sync since the agent was started, or null.
+             */
+            synced_at: string | null;
+            stack_count: number;
+            /** @description Number of stacks that are drifted or missing. Null if the containers are unknown. */
+            drift_count: number | null;
+            /** Format: date-time */
+            observed_at: string;
+        };
+        GitCommit: {
+            sha: components["schemas"]["CommitSHA"];
+            /** @description First line of the commit message. */
+            message: string;
+            /** @description Name of the author. */
+            author: string;
+            /** Format: date-time */
+            timestamp: string;
+        };
+        /** @description Full hash of a commit. */
+        CommitSHA: string;
+        /**
+         * @description - `not_configured`: The agent has no configuration repository.
+         *     - `not_synced`: There was no sync since the agent was started.
+         *     - `syncing`: A sync is in progress.
+         *     - `synced`: The last sync was successful.
+         *     - `dirty`: The local copy contains changes that are not committed.
+         *     - `failed`: The last sync failed, or the repository cannot be used.
+         * @enum {string}
+         */
+        GitSyncState: "not_configured" | "not_synced" | "syncing" | "synced" | "dirty" | "failed";
+        GitSyncResult: {
+            run_id: string;
+            git: components["schemas"]["GitStatus"];
+        };
+        StackList: {
+            /** @description Whether the container engine could be reached. If not, the drift of the stacks is unknown. */
+            docker_available: boolean;
+            /** @description Commit that the stacks were read from, or an empty string if there is no repository. */
+            commit_sha: string;
+            stacks: components["schemas"]["Stack"][];
+            /** Format: date-time */
+            observed_at: string;
+        };
+        /** @description One Compose project in the configuration repository. */
+        Stack: {
+            name: string;
+            /** @description Compose file within the repository. */
+            path: string;
+            /** @description Null if the containers are unknown. */
+            drift: components["schemas"]["StackDrift"] | null;
+            /** @description Explains the drift `failed`. */
+            message: string;
+            services: string[];
+            /** @description Desired images. */
+            images: string[];
+            /** @description Number of settings that differ, plus missing and unexpected services. */
+            change_count: number;
+            running_containers: number;
+            total_containers: number;
+        };
+        /**
+         * @description - `in_sync`: The containers match the repository.
+         *     - `drifted`: At least one compared setting differs.
+         *     - `missing`: The stack has no containers.
+         *     - `failed`: The definition is invalid, or a container does not run properly
+         *       although it matches.
+         * @enum {string}
+         */
+        StackDrift: "in_sync" | "drifted" | "missing" | "failed";
+        StackDiff: {
+            stack: components["schemas"]["Stack"];
+            commit_sha: components["schemas"]["CommitSHA"];
+            /** @description Services sorted by name. Empty if the definition is invalid. */
+            services: components["schemas"]["ServiceDiff"][];
+            /** Format: date-time */
+            observed_at: string;
+        };
+        ServiceDiff: {
+            service: string;
+            /**
+             * @description `missing` services have no container, and `unexpected` ones are not in the
+             *     repository. Applying the stack creates the former and removes the latter.
+             * @enum {string}
+             */
+            state: "in_sync" | "drifted" | "missing" | "unexpected";
+            fields: components["schemas"]["FieldDiff"][];
+        };
+        FieldDiff: {
+            /**
+             * @description Compared setting. `env_keys` contains the names of environment variables, never their values.
+             * @enum {string}
+             */
+            field: "image" | "ports" | "memory_limit" | "cpu_limit" | "env_keys";
+            changed: boolean;
+            /** @description What the repository describes. Empty if it is not set. */
+            desired: string[];
+            /** @description What is running. Empty if it is not set. */
+            live: string[];
+        };
+        ApplyStackRequest: {
+            commit_sha?: components["schemas"]["CommitSHA"];
+        };
         RunList: {
             runs: components["schemas"]["Run"][];
         };
         /** @description One operation on the host. */
         Run: {
             id: string;
-            /** @description Type of operation, for example `backup`. */
+            /**
+             * @description Type of operation: `git.sync`, `stack.apply`, or `container.restart`.
+             *     Later versions may add others.
+             */
             kind: string;
             title: string;
-            /** @enum {string} */
-            status: "running" | "succeeded" | "failed" | "canceled";
-            /** @description User who started the run, or `system`. */
+            /** @description Name of the stack or container, or `git` for the configuration repository. */
+            target: string;
+            status: components["schemas"]["RunStatus"];
+            /** @description User who started the run, in the format of the audit log. */
+            actor: string;
+            /** @description Same as `actor`. Kept for clients of earlier versions. */
             initiator: string;
+            /** @description Commit that the run used or arrived at, or an empty string. */
+            commit_sha: string;
             /** Format: date-time */
             started_at: string;
             /** Format: date-time */
             finished_at: string | null;
+            /** @description Result in one line. Empty while the run is in progress. */
             summary: string;
+        };
+        /** @enum {string} */
+        RunStatus: "running" | "succeeded" | "failed" | "canceled";
+        RunLogs: {
+            run_id: string;
+            lines: components["schemas"]["RunLogLine"][];
+        };
+        RunLogLine: {
+            /** @description Position in the log. */
+            sequence: number;
+            /** Format: date-time */
+            timestamp: string;
+            /** @enum {string} */
+            level: "info" | "warn" | "error";
+            message: string;
         };
         AuditEventList: {
             events: components["schemas"]["AuditEvent"][];
@@ -589,6 +908,23 @@ export interface components {
                 "application/problem+json": components["schemas"]["ProblemDetails"];
             };
         };
+        /** @description The state of the host or of the configuration repository does not permit the request. */
+        Conflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "about:blank",
+                 *       "title": "Conflict",
+                 *       "status": 409,
+                 *       "detail": "The configuration has moved from 7b21d9e to c4e8a17. Review the changes again."
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["ProblemDetails"];
+            };
+        };
         /** @description The server cannot reach nodekeep-agent. */
         AgentUnavailable: {
             headers: {
@@ -643,6 +979,14 @@ export interface components {
     parameters: {
         /** @description Maximum number of entries to return. */
         Limit: number;
+        /** @description Container ID. */
+        ContainerID: string;
+        /** @description Name of a stack in the configuration repository. */
+        StackName: string;
+        /** @description Run ID. */
+        RunID: string;
+        /** @description Return only lines with a higher sequence number. */
+        AfterSequence: number;
     };
     requestBodies: never;
     headers: {
@@ -972,7 +1316,7 @@ export interface operations {
             header?: never;
             path: {
                 /** @description Container ID. */
-                id: string;
+                id: components["parameters"]["ContainerID"];
             };
             cookie?: never;
         };
@@ -1008,11 +1352,364 @@ export interface operations {
             503: components["responses"]["AgentUnavailable"];
         };
     };
+    restartContainer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Container ID. */
+                id: components["parameters"]["ContainerID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run has started. */
+            202: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "483",
+                     *       "kind": "container.restart",
+                     *       "title": "Restart docs-web",
+                     *       "target": "docs-web",
+                     *       "status": "running",
+                     *       "actor": "alex@example.com (6f1d2c0e-user)",
+                     *       "initiator": "alex@example.com (6f1d2c0e-user)",
+                     *       "commit_sha": "",
+                     *       "started_at": "2026-01-02T03:04:05Z",
+                     *       "finished_at": null,
+                     *       "summary": ""
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Run"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["AgentUnavailable"];
+        };
+    };
+    getGitStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The requested data. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "repository": "nodekeep-config",
+                     *       "branch": "main",
+                     *       "commit": {
+                     *         "sha": "c4e8a17f0b9d52634e7a8c1f3d6b50927ae4f18d",
+                     *         "message": "Update Docs to 1.8.1 and raise its memory limit",
+                     *         "author": "Alex",
+                     *         "timestamp": "2026-01-02T01:04:05Z"
+                     *       },
+                     *       "sync_state": "synced",
+                     *       "message": "",
+                     *       "synced_at": "2026-01-02T02:50:05Z",
+                     *       "stack_count": 6,
+                     *       "drift_count": 1,
+                     *       "observed_at": "2026-01-02T03:04:05Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["GitStatus"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["AgentUnavailable"];
+        };
+    };
+    syncGit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The state after the sync. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "run_id": "482",
+                     *       "git": {
+                     *         "repository": "nodekeep-config",
+                     *         "branch": "main",
+                     *         "commit": {
+                     *           "sha": "c4e8a17f0b9d52634e7a8c1f3d6b50927ae4f18d",
+                     *           "message": "Update Docs to 1.8.1 and raise its memory limit",
+                     *           "author": "Alex",
+                     *           "timestamp": "2026-01-02T01:04:05Z"
+                     *         },
+                     *         "sync_state": "synced",
+                     *         "message": "",
+                     *         "synced_at": "2026-01-02T02:50:05Z",
+                     *         "stack_count": 6,
+                     *         "drift_count": 1,
+                     *         "observed_at": "2026-01-02T03:04:05Z"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["GitSyncResult"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["AgentUnavailable"];
+        };
+    };
+    listStacks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The requested data. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "docker_available": true,
+                     *       "commit_sha": "c4e8a17f0b9d52634e7a8c1f3d6b50927ae4f18d",
+                     *       "observed_at": "2026-01-02T03:04:05Z",
+                     *       "stacks": [
+                     *         {
+                     *           "name": "docs",
+                     *           "path": "stacks/docs/compose.yaml",
+                     *           "drift": "drifted",
+                     *           "message": "",
+                     *           "services": [
+                     *             "web"
+                     *           ],
+                     *           "images": [
+                     *             "demo/docs:1.8.1"
+                     *           ],
+                     *           "change_count": 2,
+                     *           "running_containers": 0,
+                     *           "total_containers": 1
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["StackList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["AgentUnavailable"];
+        };
+    };
+    getStackDiff: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Name of a stack in the configuration repository. */
+                name: components["parameters"]["StackName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The requested data. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "stack": {
+                     *         "name": "docs",
+                     *         "path": "stacks/docs/compose.yaml",
+                     *         "drift": "drifted",
+                     *         "message": "",
+                     *         "services": [
+                     *           "web"
+                     *         ],
+                     *         "images": [
+                     *           "demo/docs:1.8.1"
+                     *         ],
+                     *         "change_count": 2,
+                     *         "running_containers": 0,
+                     *         "total_containers": 1
+                     *       },
+                     *       "commit_sha": "c4e8a17f0b9d52634e7a8c1f3d6b50927ae4f18d",
+                     *       "observed_at": "2026-01-02T03:04:05Z",
+                     *       "services": [
+                     *         {
+                     *           "service": "web",
+                     *           "state": "drifted",
+                     *           "fields": [
+                     *             {
+                     *               "field": "image",
+                     *               "changed": true,
+                     *               "desired": [
+                     *                 "demo/docs:1.8.1"
+                     *               ],
+                     *               "live": [
+                     *                 "demo/docs:1.8.0"
+                     *               ]
+                     *             },
+                     *             {
+                     *               "field": "ports",
+                     *               "changed": false,
+                     *               "desired": [
+                     *                 "127.0.0.1:8105:8080/tcp"
+                     *               ],
+                     *               "live": [
+                     *                 "127.0.0.1:8105:8080/tcp"
+                     *               ]
+                     *             },
+                     *             {
+                     *               "field": "memory_limit",
+                     *               "changed": true,
+                     *               "desired": [
+                     *                 "128 MiB"
+                     *               ],
+                     *               "live": [
+                     *                 "64 MiB"
+                     *               ]
+                     *             },
+                     *             {
+                     *               "field": "cpu_limit",
+                     *               "changed": false,
+                     *               "desired": [],
+                     *               "live": []
+                     *             },
+                     *             {
+                     *               "field": "env_keys",
+                     *               "changed": false,
+                     *               "desired": [
+                     *                 "INDEX_PATH",
+                     *                 "TZ"
+                     *               ],
+                     *               "live": [
+                     *                 "INDEX_PATH",
+                     *                 "TZ"
+                     *               ]
+                     *             }
+                     *           ]
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["StackDiff"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["AgentUnavailable"];
+        };
+    };
+    applyStack: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Name of a stack in the configuration repository. */
+                name: components["parameters"]["StackName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                /**
+                 * @example {
+                 *       "commit_sha": "c4e8a17f0b9d52634e7a8c1f3d6b50927ae4f18d"
+                 *     }
+                 */
+                "application/json": components["schemas"]["ApplyStackRequest"];
+            };
+        };
+        responses: {
+            /** @description The run has started. */
+            202: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "483",
+                     *       "kind": "stack.apply",
+                     *       "title": "Apply docs",
+                     *       "target": "docs",
+                     *       "status": "running",
+                     *       "actor": "alex@example.com (6f1d2c0e-user)",
+                     *       "initiator": "alex@example.com (6f1d2c0e-user)",
+                     *       "commit_sha": "c4e8a17f0b9d52634e7a8c1f3d6b50927ae4f18d",
+                     *       "started_at": "2026-01-02T03:04:05Z",
+                     *       "finished_at": null,
+                     *       "summary": ""
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Run"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["AgentUnavailable"];
+        };
+    };
     listRuns: {
         parameters: {
             query?: {
                 /** @description Maximum number of entries to return. */
                 limit?: components["parameters"]["Limit"];
+                /** @description Return only runs of this kind. */
+                kind?: string;
+                /** @description Return only runs with this status. */
+                status?: components["schemas"]["RunStatus"];
             };
             header?: never;
             path?: never;
@@ -1031,14 +1728,17 @@ export interface operations {
                      * @example {
                      *       "runs": [
                      *         {
-                     *           "id": "482",
-                     *           "kind": "backup",
-                     *           "title": "Nightly backup",
+                     *           "id": "483",
+                     *           "kind": "stack.apply",
+                     *           "title": "Apply docs",
+                     *           "target": "docs",
                      *           "status": "succeeded",
-                     *           "initiator": "system",
-                     *           "started_at": "2026-01-02T02:10:00Z",
-                     *           "finished_at": "2026-01-02T02:12:41Z",
-                     *           "summary": "5 volumes, 1.2 GB"
+                     *           "actor": "alex@example.com (6f1d2c0e-user)",
+                     *           "initiator": "alex@example.com (6f1d2c0e-user)",
+                     *           "commit_sha": "c4e8a17f0b9d52634e7a8c1f3d6b50927ae4f18d",
+                     *           "started_at": "2026-01-02T03:04:05Z",
+                     *           "finished_at": "2026-01-02T03:04:31Z",
+                     *           "summary": "In sync with c4e8a17, 1 of 1 containers running"
                      *         }
                      *       ]
                      *     }
@@ -1049,6 +1749,95 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Run ID. */
+                id: components["parameters"]["RunID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The requested data. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "483",
+                     *       "kind": "stack.apply",
+                     *       "title": "Apply docs",
+                     *       "target": "docs",
+                     *       "status": "succeeded",
+                     *       "actor": "alex@example.com (6f1d2c0e-user)",
+                     *       "initiator": "alex@example.com (6f1d2c0e-user)",
+                     *       "commit_sha": "c4e8a17f0b9d52634e7a8c1f3d6b50927ae4f18d",
+                     *       "started_at": "2026-01-02T03:04:05Z",
+                     *       "finished_at": "2026-01-02T03:04:31Z",
+                     *       "summary": "In sync with c4e8a17, 1 of 1 containers running"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Run"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getRunLogs: {
+        parameters: {
+            query?: {
+                /** @description Return only lines with a higher sequence number. */
+                after?: components["parameters"]["AfterSequence"];
+            };
+            header?: never;
+            path: {
+                /** @description Run ID. */
+                id: components["parameters"]["RunID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The requested data. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "run_id": "483",
+                     *       "lines": [
+                     *         {
+                     *           "sequence": 1,
+                     *           "timestamp": "2026-01-02T03:04:05Z",
+                     *           "level": "info",
+                     *           "message": "Applying docs at commit c4e8a17"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["RunLogs"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             500: components["responses"]["InternalError"];
         };
     };

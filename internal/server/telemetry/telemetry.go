@@ -12,7 +12,14 @@ import (
 var (
 	ErrUnavailable = errors.New("host agent is unavailable")
 	ErrNotFound    = errors.New("no such container")
+	ErrNoStack     = errors.New("no such stack")
 )
+
+// ConflictError explains why the state of the host does not permit a request.
+// The text is fit for users.
+type ConflictError struct{ Reason string }
+
+func (e *ConflictError) Error() string { return e.Reason }
 
 // Usage describes used and free space.
 type Usage struct {
@@ -89,4 +96,9 @@ type Source interface {
 	Containers(ctx context.Context) (ContainerList, error)
 	// Logs returns the last tail lines of a container, oldest first.
 	Logs(ctx context.Context, containerID string, tail int) ([]LogLine, error)
+	Git(ctx context.Context) (GitStatus, error)
+	Stacks(ctx context.Context) (StackList, error)
+	// StackDiff compares one stack. It returns ErrNoStack if there is none with
+	// that name.
+	StackDiff(ctx context.Context, name string) (StackDiff, error)
 }
