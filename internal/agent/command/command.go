@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -51,6 +50,10 @@ func PassedVariable(name string) (string, bool) {
 	return os.LookupEnv(name)
 }
 
+// IsPassed tells whether commands get the variable name from the agent, if the
+// agent has it.
+func IsPassed(name string) bool { return name == "LC_ALL" || slices.Contains(passedVariables, name) }
+
 // Environment returns the environment of a command.
 func Environment(extra ...string) []string {
 	env := append([]string{"LC_ALL=C"}, Variables(passedVariables)...)
@@ -75,13 +78,6 @@ func Installed(program string) bool {
 	return err == nil
 }
 
-// urlCredentials matches the credentials in a URL. They end at the last @ before
-// the path, because a password may contain one.
-var urlCredentials = regexp.MustCompile(`(://)[^/\s]+@`)
-
-// WithoutCredentials removes credentials from all URLs in text.
-func WithoutCredentials(text string) string { return urlCredentials.ReplaceAllString(text, "$1") }
-
 // Command describes a program to run.
 type Command struct {
 	Dir     string
@@ -95,6 +91,9 @@ type Command struct {
 	// error, unless it is nil. It returns the line as it may be shown, or an empty
 	// string to leave it out of the explanation of a failure.
 	Diagnostic func(line string) string
+	// Redactor removes secret values from the explanation of a failure. Without
+	// one, only the credentials of URLs are removed.
+	Redactor *Redactor
 }
 
 // prepare returns a process that is ended, with its children, when ctx is done.
@@ -120,7 +119,7 @@ func run(ctx context.Context, cmd *exec.Cmd) error {
 
 // failure describes why a command failed, in words fit for users.
 func (c Command) failure(ctx context.Context, err error, detail string) error {
-	detail = WithoutCredentials(strings.TrimSpace(detail))
+	detail = c.Redactor.Text(strings.TrimSpace(detail))
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		text := fmt.Sprintf("%s did not finish within %s", c.Args[0], c.Timeout)

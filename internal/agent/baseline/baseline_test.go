@@ -340,9 +340,41 @@ func TestUntrustedFiles(t *testing.T) {
 		"link to the outside": {playbook: "link.yml", prepare: func(t *testing.T, dir string) { link(t, "../outside.yml", filepath.Join(dir, "link.yml")) }, problem: "leads out of"},
 		"link of a role":      {playbook: "site.yml", prepare: func(t *testing.T, dir string) { link(t, filepath.Dir(dir), filepath.Join(dir, "roles/other")) }, problem: "leads out of"},
 		"dangling link":       {playbook: "site.yml", prepare: func(t *testing.T, dir string) { link(t, "nothing", filepath.Join(dir, "roles/other")) }, problem: "cannot find"},
-		"writable file":       {playbook: "site.yml", prepare: func(t *testing.T, dir string) { chmod(t, filepath.Join(dir, "site.yml"), 0o664) }, problem: "must not be writable"},
-		"writable directory":  {playbook: "site.yml", prepare: func(t *testing.T, dir string) { chmod(t, filepath.Join(dir, "roles"), 0o777|os.ModeSticky) }, problem: "must not be writable"},
-		"writable parent":     {playbook: "site.yml", prepare: func(t *testing.T, dir string) { chmod(t, filepath.Dir(dir), 0o777) }, problem: "must not be writable"},
+		"absolute link inside": {playbook: "link.yml", prepare: func(t *testing.T, dir string) {
+			root, err := filepath.EvalSymlinks(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			link(t, filepath.Join(root, "roles/../site.yml"), filepath.Join(dir, "link.yml"))
+		}},
+		"link upwards inside": {playbook: "roles/link.yml", prepare: func(t *testing.T, dir string) { link(t, "../site.yml", filepath.Join(dir, "roles/link.yml")) }},
+		"link through a link": {playbook: "roles/link.yml", prepare: func(t *testing.T, dir string) {
+			link(t, "roles", filepath.Join(dir, "tasks"))
+			link(t, "../tasks/../site.yml", filepath.Join(dir, "roles/link.yml"))
+		}},
+		// Whoever owns the part on the outside could send it elsewhere after the check.
+		"playbook through the outside": {playbook: "link.yml", prepare: func(t *testing.T, dir string) {
+			link(t, filepath.Join(dir, "site.yml"), filepath.Join(filepath.Dir(dir), "hop.yml"))
+			link(t, "../hop.yml", filepath.Join(dir, "link.yml"))
+		}, problem: "leads out of"},
+		"variables through the outside": {playbook: "site.yml", prepare: func(t *testing.T, dir string) {
+			link(t, filepath.Join(dir, "site.yml"), filepath.Join(filepath.Dir(dir), "hop"))
+			link(t, filepath.Join(filepath.Dir(dir), "hop"), filepath.Join(dir, "roles/all.yml"))
+		}, problem: "leads out of"},
+		"directory through the outside": {playbook: "site.yml", prepare: func(t *testing.T, dir string) {
+			link(t, "../"+filepath.Base(dir)+"/roles", filepath.Join(dir, "tasks"))
+		}, problem: "leads out of"},
+		"link to a sibling": {playbook: "site.yml", prepare: func(t *testing.T, dir string) {
+			_ = os.Mkdir(dir+"-other", 0o755)
+			link(t, dir+"-other", filepath.Join(dir, "roles/other"))
+		}, problem: "leads out of"},
+		"links in a circle": {playbook: "a.yml", prepare: func(t *testing.T, dir string) {
+			link(t, "b.yml", filepath.Join(dir, "a.yml"))
+			link(t, "a.yml", filepath.Join(dir, "b.yml"))
+		}, problem: "too many symbolic links"},
+		"writable file":      {playbook: "site.yml", prepare: func(t *testing.T, dir string) { chmod(t, filepath.Join(dir, "site.yml"), 0o664) }, problem: "must not be writable"},
+		"writable directory": {playbook: "site.yml", prepare: func(t *testing.T, dir string) { chmod(t, filepath.Join(dir, "roles"), 0o777|os.ModeSticky) }, problem: "must not be writable"},
+		"writable parent":    {playbook: "site.yml", prepare: func(t *testing.T, dir string) { chmod(t, filepath.Dir(dir), 0o777) }, problem: "must not be writable"},
 		"pipe": {playbook: "site.yml", prepare: func(t *testing.T, dir string) {
 			if err := syscall.Mkfifo(filepath.Join(dir, "roles/pipe"), 0o600); err != nil {
 				t.Fatal(err)
@@ -373,6 +405,72 @@ func TestUntrustedFiles(t *testing.T) {
 			}
 			if len(tracker.List(1)) != 0 {
 				t.Error("a run has started")
+			}
+		})
+	}
+}
+
+// TestDirectoryBehindLinks checks every directory on the way to the baseline, and
+// not only the parents of where it really is.
+func TestDirectoryBehindLinks(t *testing.T) {
+	base := t.TempDir()
+	mkdir := func(name string, mode os.FileMode) string {
+		t.Helper()
+		path := filepath.Join(base, name)
+		if err := os.Mkdir(path, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(path, mode); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	link := func(target, path string) string {
+		t.Helper()
+		if err := os.Symlink(target, path); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	real := filepath.Join(mkdir("real", 0o755), "baseline")
+	if err := os.Rename(newDirectory(t), real); err != nil {
+		t.Fatal(err)
+	}
+	root, err := filepath.EvalSymlinks(real)
+	if err != nil {
+		t.Fatal(err)
+	}
+	links, open, shared := mkdir("links", 0o755), mkdir("open", 0o777), mkdir("shared", 0o777|os.ModeSticky)
+	write(t, filepath.Join(links, "file"), "")
+
+	for name, test := range map[string]struct{ dir, problem string }{
+		"no link":            {dir: real},
+		"unclean path":       {dir: filepath.Join(base, "links") + "/../real/./baseline/"},
+		"link":               {dir: link(real, filepath.Join(links, "absolute"))},
+		"relative link":      {dir: link("../real/baseline", filepath.Join(links, "relative"))},
+		"link to a link":     {dir: link("relative", filepath.Join(links, "double"))},
+		"link to the parent": {dir: filepath.Join(link("../real", filepath.Join(links, "parent")), "baseline")},
+		// The directory is sticky, and the link belongs to the user of the agent.
+		"link in a shared directory": {dir: link(real, filepath.Join(shared, "baseline"))},
+		// Anyone who can write to the directory can replace the link.
+		"link in a writable directory":      {dir: link(real, filepath.Join(open, "baseline")), problem: "open must not be writable"},
+		"link through a writable directory": {dir: link(filepath.Join(open, "baseline"), filepath.Join(links, "detour")), problem: "open must not be writable"},
+		"path through a writable directory": {dir: open + "/../real/baseline", problem: "open must not be writable"},
+		"links in a circle":                 {dir: link("circle", filepath.Join(links, "circle")), problem: "too many symbolic links"},
+		"dangling link":                     {dir: link("nothing", filepath.Join(links, "dangling")), problem: "does not exist"},
+		"file":                              {dir: filepath.Join(links, "file"), problem: "is not a directory"},
+		"below a file":                      {dir: filepath.Join(links, "file", "baseline"), problem: "is not a directory"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := checkRoot(test.dir)
+			if test.problem != "" {
+				if err == nil || !strings.Contains(err.Error(), test.problem) {
+					t.Errorf("checkRoot(%s) = %q, %v; want %q", test.dir, got, err, test.problem)
+				}
+				return
+			}
+			if err != nil || got != root {
+				t.Errorf("checkRoot(%s) = %q, %v; want %q", test.dir, got, err, root)
 			}
 		})
 	}

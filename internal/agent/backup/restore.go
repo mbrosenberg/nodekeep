@@ -5,13 +5,16 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
+	"github.com/mbrosenberg/nodekeep/internal/agent/privatefile"
 	"github.com/mbrosenberg/nodekeep/internal/runs"
 )
 
@@ -61,14 +64,20 @@ func (r *Restic) test(ctx context.Context, log *runs.Log, result *TestResult) (f
 	}
 	snapshot := r.latest(snapshots)
 	if snapshot == nil {
+		if len(r.config.Paths) > 0 && slices.ContainsFunc(snapshots, func(other Snapshot) bool { return other.Hostname == r.hostname }) {
+			return 0, errors.New("the repository contains no snapshot of this host with the configured paths")
+		}
 		return 0, errors.New("the repository contains no snapshot of this host")
 	}
 	result.Snapshot = snapshot.ID
+	if err := r.checkTestDir(); err != nil {
+		return 0, err
+	}
 	var content struct {
 		Bytes   uint64 `json:"total_size"`
 		Entries int    `json:"total_file_count"`
 	}
-	if err := r.query(ctx, &content, "stats", "--mode", "restore-size", snapshot.ID); err != nil {
+	if err := r.query(ctx, &content, "stats", "--mode", "restore-size", "--", snapshot.ID); err != nil {
 		return 0, err
 	}
 	if err := r.checkSpace(content.Bytes); err != nil {
@@ -92,7 +101,9 @@ func (r *Restic) test(ctx context.Context, log *runs.Log, result *TestResult) (f
 		return 0, fmt.Errorf("cannot protect the temporary directory: %w", err)
 	}
 
-	log.Info("Restoring snapshot %.8s with %s to a temporary directory", snapshot.ID, size(content.Bytes))
+	// The paths show what the test is about. They are what the snapshot says.
+	log.Info("Restoring snapshot %.8s of %s from %s with %s to a temporary directory",
+		snapshot.ID, strings.Join(snapshot.Paths, ", "), snapshot.CreatedAt.Format(time.RFC3339), size(content.Bytes))
 	// With --verify, restic reads the files again and compares their checksums.
 	cmd, err := r.command(testTimeout, "restore", "--verify", "--target", directory, "--", snapshot.ID)
 	if err != nil {
@@ -115,14 +126,39 @@ func (r *Restic) test(ctx context.Context, log *runs.Log, result *TestResult) (f
 	return files, nil
 }
 
-// checkSpace makes sure that a test does not fill the disk.
+// checkSpace makes sure that a test does not fill the disk. needed is what the
+// snapshot says about its size, which can be any number.
 func (r *Restic) checkSpace(needed uint64) error {
 	var disk syscall.Statfs_t
 	if err := syscall.Statfs(r.config.TestDir, &disk); err != nil {
 		return fmt.Errorf("cannot determine the free space in %s: %w", r.config.TestDir, err)
 	}
-	if free := disk.Bavail * uint64(disk.Bsize); free < needed+spareBytes {
-		return fmt.Errorf("%s has %s of free space, but the test needs %s", r.config.TestDir, size(free), size(needed+spareBytes))
+	return enoughSpace(r.config.TestDir, disk.Bavail*uint64(disk.Bsize), needed)
+}
+
+// enoughSpace returns an error unless needed bytes fit into free ones, with some
+// to spare. It never adds to needed, which may be close to the largest number.
+func enoughSpace(directory string, free, needed uint64) error {
+	if needed > free || free-needed < spareBytes {
+		total := "more than " + size(needed)
+		if needed <= math.MaxUint64-spareBytes {
+			total = size(needed + spareBytes)
+		}
+		return fmt.Errorf("%s has %s of free space, but the test needs %s", directory, size(free), total)
+	}
+	return nil
+}
+
+// checkTestDir makes sure that nobody else can get at the files of a test. Only a
+// directory of root can hold them, and one that others can write to has to be
+// sticky, like /var/tmp: otherwise they could replace the directory of the test.
+func (r *Restic) checkTestDir() error {
+	info, err := os.Stat(r.config.TestDir)
+	if err != nil {
+		return fmt.Errorf("the directory for restore tests cannot be used: %w", err)
+	}
+	if !info.IsDir() || !privatefile.Owned(info) || (info.Mode().Perm()&0o022 != 0 && info.Mode()&fs.ModeSticky == 0) {
+		return fmt.Errorf("the directory for restore tests %s must belong to root, and must be sticky if others can write to it", r.config.TestDir)
 	}
 	return nil
 }
