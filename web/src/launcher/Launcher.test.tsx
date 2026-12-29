@@ -200,6 +200,13 @@ describe('Launcher', () => {
     await waitFor(() => expect(summary('Automation')).toEqual([`Automation${label}`, tone]))
   })
 
+  it('shows only the most urgent part of the automation status on small screens', async () => {
+    show(user('admin'))
+    await waitFor(() => expect(summary('Automation')).toEqual(['AutomationBackup verified · 3 updates', 'warn']))
+    const parts = [...screen.getByRole('link', { name: /Automation/ }).querySelectorAll('span')].filter((part) => part.childElementCount === 0 && part.textContent)
+    expect(parts.map((part) => [part.textContent, part.className.includes('max-sm:hidden')])).toEqual([['Backup verified', true], [' · ', true], ['3 updates', false]])
+  })
+
   it('claims nothing about backups if the agent is down', async () => {
     serve({ updates })
     show(user('admin'))

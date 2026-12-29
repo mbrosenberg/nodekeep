@@ -2,7 +2,8 @@ import { useRef, useState } from 'react'
 import { errorMessage, syncGit, type Run } from '../api/client'
 import { useLive } from './live'
 import type { RunKind } from './runs'
-import { StepUpCanceledError } from './stepUp'
+import { StepUpCanceledError, useStepUp } from './stepUp'
+import { useResource } from './useResource'
 
 /** Starts a sync. The run is known once it has ended, or takes long. */
 export function useSync() {
@@ -66,3 +67,16 @@ export function useStartJob(kind: RunKind) {
 }
 
 export type StartJob = ReturnType<typeof useStartJob>
+
+/**
+ * Like useStartJob, for work that requires a step-up. While request is set, the
+ * user has to confirm their identity. validUntil tells how long that lasts.
+ */
+export function useProtectedJob(kind: RunKind) {
+  const job = useStartJob(kind)
+  const { request, run } = useStepUp()
+  // A step-up can happen between any two of these.
+  const { data: me } = useResource('/api/v1/me', undefined, `${job.runId} ${job.busy}`)
+  const start = (action: () => Promise<Run>) => job.start(() => run(action))
+  return { ...job, start, request, validUntil: me?.step_up_valid_until }
+}

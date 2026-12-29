@@ -1,4 +1,4 @@
-import type { ComponentProps, ReactNode } from 'react'
+import { Fragment, type ComponentProps, type ReactNode } from 'react'
 import { dotColors, usageTone, type Tone } from '../lib/tones'
 import { Icon, type IconName } from './Icon'
 
@@ -95,6 +95,24 @@ export function Fact({ name, children }: { name: string; children: ReactNode }) 
       <dt className="text-faint">{name}</dt>
       <dd className="[overflow-wrap:anywhere]">{children}</dd>
     </div>
+  )
+}
+
+/**
+ * A URL or path. It wraps after a separator, such as a slash. Only a part that is
+ * longer than the line is broken elsewhere.
+ */
+export function Address({ children }: { children: string }) {
+  const parts = children.match(/[^/@]+[/@]*|[/@]+/g) ?? []
+  return (
+    <span className="font-mono text-xs">
+      {parts.map((part, index) => (
+        <Fragment key={index}>
+          {index > 0 && <wbr />}
+          {part}
+        </Fragment>
+      ))}
+    </span>
   )
 }
 

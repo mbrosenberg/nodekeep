@@ -80,16 +80,19 @@ function AutomationTile({ tile }: { tile: LauncherTile }) {
 
 const ownTiles: Partial<Record<string, typeof SecurityTile>> = { security: SecurityTile, automation: AutomationTile }
 
-/** Breaks a line between the parts of a summary rather than within the last ones. */
-function Summary({ label }: { label: string }) {
-  const [first, ...others] = label.split(' · ')
+/**
+ * Breaks a line between the parts of a summary rather than within the last ones.
+ * Tiles on small screens have room for the main part only.
+ */
+function Summary({ status: { label, main } }: { status: Status }) {
+  const parts = label.split(' · ')
+  const extra = main !== undefined && parts.includes(main) ? 'max-sm:hidden' : ''
   return (
     <span>
-      {first}
-      {others.map((part) => (
+      {parts.map((part, index) => (
         <Fragment key={part}>
-          {' · '}
-          <span className="whitespace-nowrap">{part}</span>
+          {index > 0 && <span className={extra}>{' · '}</span>}
+          <span className={part === main ? 'whitespace-nowrap' : `${index > 0 ? 'whitespace-nowrap' : ''} ${extra}`}>{part}</span>
         </Fragment>
       ))}
     </span>
@@ -101,7 +104,7 @@ function AdminTile({ tile, status }: { tile: LauncherTile; status: Status }) {
     <Link href={tile.url} className={tileClass}>
       <TileBody tile={tile} arrow="chevron">
         <Dot tone={status.tone} />
-        <Summary label={status.label} />
+        <Summary status={status} />
       </TileBody>
     </Link>
   )

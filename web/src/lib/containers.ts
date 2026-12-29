@@ -5,6 +5,8 @@ import { usageTone, type Tone } from './tones'
 export interface Status {
   tone: Tone
   label: string
+  /** The part of the label that matters most, if there is no room for all of it. */
+  main?: string
 }
 
 /** Summarizes state and health of a container. */
@@ -35,6 +37,30 @@ export function containerStatus({ state, health }: Pick<Container, 'state' | 'he
  */
 export function applicationOf(stack: string, launcher: Launcher | undefined): LauncherTile | undefined {
   return launcher?.groups.find((group) => group.id === 'applications')?.tiles.find((tile) => tile.id === stack)
+}
+
+/** The services in deploy/platform, by the name of their image or container. */
+const platformServices = [
+  { name: 'Traefik', role: 'Reverse proxy and TLS', ids: ['traefik'] },
+  { name: 'CoreDNS', role: 'DNS for the local network', ids: ['coredns'] },
+  { name: 'Pocket ID', role: 'Sign-in with passkeys', ids: ['pocket-id'] },
+  { name: 'OpenBao', role: 'Secret store', ids: ['openbao'] },
+  { name: 'Nodekeep', role: 'Web interface', ids: ['nodekeep-server', 'nodekeep'] },
+]
+
+/** The last part of an image reference, without its tag and digest. */
+function imageName(image: string): string {
+  return (image.split('@')[0]?.split('/').at(-1) ?? '').split(':')[0] ?? ''
+}
+
+/** The platform services, each with its container if the host has one. */
+export function platformStack(containers: Container[]) {
+  return platformServices.map(({ name, role, ids }) => ({
+    name,
+    role,
+    // The name of a container says more than its image, of which there may be several.
+    container: containers.find((container) => ids.includes(container.name)) ?? containers.find((container) => ids.includes(imageName(container.image))),
+  }))
 }
 
 /** One line about all containers, for the launcher. */
