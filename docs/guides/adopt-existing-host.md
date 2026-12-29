@@ -6,7 +6,11 @@ It **does not** stop, change, or delete any existing container, volume, network,
 
 ## 1. Look first
 
+Download the installer from the `main` branch, read it, and run a dry run. You can also use `deploy/install.sh` from a [verified release archive](install.md#install-from-a-downloaded-archive). Without `--version`, the installer downloads and verifies the [latest release](https://github.com/mbrosenberg/nodekeep/releases/latest).
+
 ```sh
+curl -fsSLO https://raw.githubusercontent.com/mbrosenberg/nodekeep/main/deploy/install.sh
+less install.sh
 bash install.sh --adopt --domain home.example.dev --dry-run
 ```
 

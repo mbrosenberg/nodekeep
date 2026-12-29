@@ -41,14 +41,13 @@ archives:
       - README.md
       - SECURITY.md
       # deploy/install.sh installs these files next to the programs.
+      - deploy/install.sh
+      - deploy/upgrade.sh
       - deploy/**/*
 
 checksum:
   name_template: checksums.txt
   algorithm: sha256
-  extra_files: &scripts
-    - glob: deploy/install.sh
-    - glob: deploy/upgrade.sh
 
 sboms:
   - artifacts: archive
@@ -64,4 +63,3 @@ changelog:
 
 release:
   prerelease: auto
-  extra_files: *scripts
