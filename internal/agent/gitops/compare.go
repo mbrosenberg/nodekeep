@@ -11,6 +11,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/runs"
+	"github.com/mbrosenberg/nodekeep/internal/stackclass"
 )
 
 // Drift is the result of comparing a stack with its containers.
@@ -75,6 +76,8 @@ type Stack struct {
 	Changes    int
 	// Running and Total count containers.
 	Running, Total int
+	// Class tells what the stack is for.
+	Class stackclass.Class
 	// starting counts containers whose health is not known yet.
 	starting int
 }
@@ -87,7 +90,7 @@ type observed struct {
 
 // summary returns what is known about a stack without its containers.
 func (d *definition) summary() Stack {
-	stack := Stack{Name: d.name, Path: d.path, Services: slices.Sorted(maps.Keys(d.services))}
+	stack := Stack{Name: d.name, Path: d.path, Services: slices.Sorted(maps.Keys(d.services)), Class: d.class}
 	for _, service := range d.services {
 		stack.Images = append(stack.Images, service.image)
 	}

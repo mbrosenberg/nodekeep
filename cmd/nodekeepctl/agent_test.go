@@ -51,6 +51,10 @@ func (e fakeEngine) Containers(context.Context) ([]docker.Container, error) {
 
 func (e fakeEngine) List(ctx context.Context) ([]docker.Container, error) { return e.Containers(ctx) }
 
+func (fakeEngine) Inspect(context.Context, string) (docker.Detail, error) {
+	return docker.Detail{}, nil
+}
+
 func (fakeEngine) Restart(context.Context, string) error { return nil }
 
 func (fakeEngine) Logs(context.Context, string, int, func(docker.LogLine) error) error { return nil }

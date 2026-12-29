@@ -31,7 +31,7 @@ func TestInitialMaintenance(t *testing.T) {
 	cookie := f.signIn(rbac.Admin)
 	var posture telemetry.Posture
 	f.decode(f.do(http.MethodGet, posturePath, "", cookie), &posture)
-	if want := (telemetry.SeverityCounts{High: 1, Medium: 4}); posture.LastScan == nil || posture.LastScan.Counts != want || len(posture.LastScan.Vulnerabilities) != 5 || posture.Scanner.Status != telemetry.ToolReady {
+	if want := (telemetry.SeverityCounts{High: 2, Medium: 6, Low: 1}); posture.LastScan == nil || posture.LastScan.Counts != want || len(posture.LastScan.Vulnerabilities) != 9 || posture.Scanner.Status != telemetry.ToolReady {
 		t.Errorf("posture = %+v", posture)
 	}
 	if certificate := posture.Certificate; certificate.Subject != "home.example.dev" || certificate.DaysRemaining == nil || *certificate.DaysRemaining != 61 || certificate.Status != telemetry.CertificateValid {
@@ -109,7 +109,7 @@ func TestMaintenanceRuns(t *testing.T) {
 		recent := func(at time.Time) bool { return time.Since(at) < 10*time.Minute }
 		var posture telemetry.Posture
 		f.decode(f.do(http.MethodGet, posturePath, "", cookie), &posture)
-		if want := (telemetry.SeverityCounts{High: 1, Medium: 3}); posture.LastScan.Counts != want || !recent(posture.LastScan.FinishedAt) {
+		if want := (telemetry.SeverityCounts{High: 2, Medium: 5, Low: 1}); posture.LastScan.Counts != want || !recent(posture.LastScan.FinishedAt) {
 			t.Errorf("scan = %+v, want one finding less", posture.LastScan)
 		}
 		var backups telemetry.Backups
@@ -136,7 +136,7 @@ func TestMaintenanceRuns(t *testing.T) {
 			t.Errorf("stored baseline = %+v, %v", stored, err)
 		}
 		scan, err := f.api.Store.LastScan(t.Context())
-		if err != nil || scan == nil || len(scan.Vulnerabilities) != 4 {
+		if err != nil || scan == nil || len(scan.Vulnerabilities) != 8 || len(scan.Images) != 11 {
 			t.Errorf("stored scan = %+v, %v", scan, err)
 		}
 		if backup, err := f.api.Store.LastBackup(t.Context()); err != nil || backup == nil || backup.SnapshotID != backups.LastBackup.SnapshotID {

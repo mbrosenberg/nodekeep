@@ -2,6 +2,8 @@ package demo
 
 import (
 	"context"
+	"crypto/sha1" //nolint:gosec // the format of a commit hash, and no protection
+	"encoding/hex"
 	"fmt"
 	"slices"
 	"strings"
@@ -19,6 +21,26 @@ const (
 	headSHA     = "c4e8a17f0b9d52634e7a8c1f3d6b50927ae4f18d"
 	previousSHA = "7b21d9e4a6f03c8815d47be2905fa6c3be08d174"
 )
+
+// commit is a commit of the configuration repository.
+type commit struct {
+	sha, message string
+	at           time.Time
+}
+
+// next returns the commit that a change with the given message makes on top of
+// this one. Its hash depends on nothing else, as it does in reality.
+func (c commit) next(message string) commit {
+	sum := sha1.Sum([]byte("nodekeep-demo/" + c.sha + "/" + message)) //nolint:gosec // the format of a commit hash, and no protection
+	return commit{sha: hex.EncodeToString(sum[:]), message: message, at: time.Now().UTC().Truncate(time.Second)}
+}
+
+// current returns the latest commit.
+func (s *Source) current() commit {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.head
+}
 
 // stackNames returns the stacks in the repository, sorted by name.
 func stackNames() []string {
@@ -49,10 +71,7 @@ func (s *Source) Git(ctx context.Context) (telemetry.GitStatus, error) {
 	synced := s.syncedAt
 	status := telemetry.GitStatus{
 		Repository: repository, Branch: branch,
-		Commit: &telemetry.GitCommit{
-			SHA: headSHA, Message: "Update Docs to 1.8.1 and raise its memory limit", Author: "Alex",
-			Timestamp: s.started.Add(-2 * time.Hour).UTC().Truncate(time.Second),
-		},
+		Commit:    &telemetry.GitCommit{SHA: s.head.sha, Message: s.head.message, Author: "Alex", Timestamp: s.head.at},
 		SyncState: telemetry.SyncSynced, SyncedAt: &synced,
 		StackCount: len(list.Stacks), DriftCount: &drifted, ObservedAt: time.Now().UTC(),
 	}
@@ -64,7 +83,7 @@ func (s *Source) Git(ctx context.Context) (telemetry.GitStatus, error) {
 
 // Stacks implements telemetry.Source.
 func (s *Source) Stacks(ctx context.Context) (telemetry.StackList, error) {
-	list := telemetry.StackList{DockerAvailable: true, CommitSHA: headSHA, ObservedAt: time.Now().UTC()}
+	list := telemetry.StackList{DockerAvailable: true, CommitSHA: s.current().sha, ObservedAt: time.Now().UTC()}
 	for _, name := range stackNames() {
 		diff, err := s.StackDiff(ctx, name)
 		if err != nil {
@@ -80,8 +99,9 @@ func (s *Source) StackDiff(_ context.Context, name string) (telemetry.StackDiff,
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	drift := telemetry.DriftInSync
-	stack := telemetry.Stack{Name: name, Path: "stacks/" + name + "/compose.yaml", Drift: &drift}
-	diff := telemetry.StackDiff{CommitSHA: headSHA, ObservedAt: time.Now().UTC()}
+	stack := telemetry.Stack{Name: name, Path: composePath(name), Drift: &drift}
+	stack.Scope, stack.Role = telemetry.Class(name, "")
+	diff := telemetry.StackDiff{CommitSHA: s.head.sha, ObservedAt: time.Now().UTC()}
 	for _, live := range s.live {
 		if live.stack != name {
 			continue
@@ -119,6 +139,9 @@ func (s *Source) StackDiff(_ context.Context, name string) (telemetry.StackDiff,
 	return diff, nil
 }
 
+// composePath returns the Compose file of a stack within the repository.
+func composePath(stack string) string { return "stacks/" + stack + "/compose.yaml" }
+
 func field(name string, desired, live []string) telemetry.FieldDiff {
 	return telemetry.FieldDiff{
 		Field: name, Changed: !slices.Equal(desired, live),
@@ -132,15 +155,22 @@ func limit(c *container) []string { return []string{fmt.Sprintf("%d MiB", c.limi
 // start simulates a run, whose ID simulate receives. Each step waits for a moment
 // first.
 func (s *Source) start(run runs.Run, simulate func(id string, step func(format string, args ...any)) string) (runs.Run, error) {
+	return s.startResult(run, func(id string, step func(format string, args ...any)) runs.Result {
+		return runs.Result{Summary: simulate(id, step), CommitSHA: run.CommitSHA}
+	})
+}
+
+// startResult is start for a run that ends at another commit than it began at.
+func (s *Source) startResult(run runs.Run, simulate func(id string, step func(format string, args ...any)) runs.Result) (runs.Run, error) {
 	started, err := s.tracker.Start(run, time.Minute, func(ctx context.Context, log *runs.Log) (runs.Result, error) {
-		summary := simulate(log.Run(), func(format string, args ...any) {
+		result := simulate(log.Run(), func(format string, args ...any) {
 			select {
 			case <-time.After(s.pause):
 			case <-ctx.Done():
 			}
 			log.Info(format, args...)
 		})
-		return runs.Result{Summary: summary, CommitSHA: run.CommitSHA}, ctx.Err()
+		return result, ctx.Err()
 	})
 	if err != nil {
 		return runs.Run{}, &telemetry.ConflictError{Reason: runs.Sentence(err.Error())}
@@ -150,16 +180,22 @@ func (s *Source) start(run runs.Run, simulate func(id string, step func(format s
 
 // StartSync implements operations.Executor.
 func (s *Source) StartSync(_ context.Context, actor string) (runs.Run, error) {
-	run := runs.Run{Kind: runs.KindGitSync, Target: repository, Actor: actor, CommitSHA: headSHA}
+	head := s.current()
+	run := runs.Run{Kind: runs.KindGitSync, Target: repository, Actor: actor, CommitSHA: head.sha}
 	return s.start(run, func(_ string, step func(string, ...any)) string {
-		step("Current commit is %.7s: Update Docs to 1.8.1 and raise its memory limit", headSHA)
+		step("Current commit is %.7s: %s", head.sha, head.message)
 		step("Fetching %s from %s", branch, repository)
 		step("The remote has no new commits")
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.syncedAt = time.Now().UTC()
-		return fmt.Sprintf("Already up to date at %.7s", headSHA)
+		return fmt.Sprintf("Already up to date at %.7s", head.sha)
 	})
+}
+
+// moved explains that a review is about another commit than the latest one.
+func moved(reviewed, head string) error {
+	return &telemetry.ConflictError{Reason: fmt.Sprintf("The configuration has moved from %.7s to %.7s. Review the changes again.", reviewed, head)}
 }
 
 // StartApply implements operations.Executor.
@@ -167,32 +203,42 @@ func (s *Source) StartApply(ctx context.Context, name, commit, actor string) (ru
 	if _, err := s.StackDiff(ctx, name); err != nil {
 		return runs.Run{}, err
 	}
-	if commit != "" && commit != headSHA {
-		return runs.Run{}, &telemetry.ConflictError{Reason: fmt.Sprintf("The configuration has moved from %.7s to %.7s. Review the changes again.", commit, headSHA)}
+	head := s.current().sha
+	if commit != "" && commit != head {
+		return runs.Run{}, moved(commit, head)
 	}
-	run := runs.Run{Kind: runs.KindStackApply, Target: name, Actor: actor, CommitSHA: headSHA}
+	run := runs.Run{Kind: runs.KindStackApply, Target: name, Actor: actor, CommitSHA: head}
 	return s.start(run, func(_ string, step func(string, ...any)) string {
-		step("Applying %s at commit %.7s", name, headSHA)
-		for i := range containers {
-			c := &containers[i]
-			if c.stack != name {
-				continue
-			}
-			current := s.find(func(live *container) bool { return live.name() == c.name() })
-			if current.update == nil {
-				step("Container %s Running", c.name())
-				continue
-			}
-			step("Image %s Pulling", c.desired().reference())
-			step("Image %s Pulled", c.desired().reference())
-			step("Container %s Recreate", c.name())
-			step("Container %s Recreated", c.name())
-			s.replace(c.name(), current.update)
-			step("Container %s Started", c.name())
-		}
-		step("All services match the configuration")
-		return fmt.Sprintf("In sync with %.7s", headSHA)
+		step("Applying %s at commit %.7s", name, head)
+		s.apply(name, step)
+		return fmt.Sprintf("In sync with %.7s", head)
 	})
+}
+
+// apply brings the containers of a stack to the state in the repository, and
+// gives them the latest versions of their secrets.
+func (s *Source) apply(name string, step func(string, ...any)) {
+	if s.renders(name) {
+		step("Rendered the secrets of %s to /run/nodekeep/secrets/%s/secrets.env", name, name)
+	}
+	for i := range containers {
+		c := &containers[i]
+		if c.stack != name {
+			continue
+		}
+		current := s.find(func(live *container) bool { return live.name() == c.name() })
+		if current.update == nil {
+			step("Container %s Running", c.name())
+			continue
+		}
+		step("Image %s Pulling", current.update.reference())
+		step("Image %s Pulled", current.update.reference())
+		step("Container %s Recreate", c.name())
+		step("Container %s Recreated", c.name())
+		s.replace(c.name(), current.update)
+		step("Container %s Started", c.name())
+	}
+	step("All services match the configuration")
 }
 
 // replace starts another container in place of the one called name, or the same

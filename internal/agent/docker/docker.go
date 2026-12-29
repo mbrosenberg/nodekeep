@@ -78,9 +78,19 @@ type Client struct {
 	// slow is for requests that the engine answers only when it is done.
 	slow       *http.Client
 	hostMemory uint64
+	// socket is the path of the socket of the engine.
+	socket string
 
 	mu      sync.Mutex
 	samples map[string]cpuSample // by container ID
+
+	// defaults protects what the daemon says about its settings for all
+	// containers, and is held while it is asked.
+	defaults sync.Mutex
+	// noNewPrivileges tells that the daemon turns the setting on for every
+	// container that does not turn it off, and defaultsAt when that was read.
+	noNewPrivileges bool
+	defaultsAt      time.Time
 }
 
 // NewClient returns a client for the engine listening on socket. hostMemory is
@@ -91,6 +101,7 @@ func NewClient(socket string, hostMemory uint64) *Client {
 		return (&net.Dialer{Timeout: 2 * time.Second}).DialContext(ctx, "unix", socket)
 	}
 	return &Client{
+		socket:     socket,
 		hostMemory: hostMemory,
 		samples:    map[string]cpuSample{},
 		http: &http.Client{Transport: &http.Transport{

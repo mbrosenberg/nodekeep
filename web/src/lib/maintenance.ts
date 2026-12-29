@@ -1,16 +1,20 @@
 import type { BackupsStatus, Baseline, BaselineControl, CertificateStatus, SecretsStatus, SecurityPosture, SecurityScan, Severity, ToolStatus, UpdatesStatus } from '../api/client'
 import type { Status } from './containers'
 import { count } from './format'
-import { useFinishedRuns } from './live'
+import { useFinishedRuns, useLive } from './live'
 import { summarizeSecrets, openbaoState } from './secrets'
 import type { Tone } from './tones'
 import { useResource } from './useResource'
 
 const REFRESH_MS = 60_000
 
-/** Vulnerabilities and the certificate. Only administrators may request it, like the following. */
+/**
+ * Vulnerabilities and the certificate. Only administrators may request it, like
+ * the following. A scan changes it, and so does everything that replaces an image
+ * or a package.
+ */
 export function usePosture() {
-  return useResource('/api/v1/admin/posture', REFRESH_MS, useFinishedRuns('security.scan'))
+  return useResource('/api/v1/admin/posture', REFRESH_MS, useFinishedRuns('security.scan', 'image.update', 'stack.apply', 'updates.apply'))
 }
 
 export function useBackups() {
@@ -23,6 +27,27 @@ export function useUpdates() {
 
 export function useBaseline() {
   return useResource('/api/v1/admin/baseline', REFRESH_MS, useFinishedRuns('baseline.check', 'baseline.apply'))
+}
+
+/** How each container is confined. Whatever creates containers again can change it. */
+export function useHardening() {
+  return useResource('/api/v1/admin/hardening', REFRESH_MS, useFinishedRuns('stack.apply', 'image.update', 'container.restart'))
+}
+
+/** Which images have a newer tag in their registry. */
+export function useImageUpdates() {
+  return useResource('/api/v1/admin/image-updates', REFRESH_MS, useFinishedRuns('stack.apply', 'image.update'))
+}
+
+/** The firewall of the host, compared with firewall.yaml at the current commit. */
+export function useFirewall() {
+  const { git } = useLive()
+  return useResource('/api/v1/admin/firewall', REFRESH_MS, `${useFinishedRuns('firewall.apply')} ${git?.commit?.sha}`)
+}
+
+/** The installed version of Nodekeep and the latest release. */
+export function useSelfUpgrade() {
+  return useResource('/api/v1/admin/self-upgrade', REFRESH_MS, useFinishedRuns('self.upgrade'))
 }
 
 /** Severities that are known, most severe first. */
@@ -89,11 +114,6 @@ export function backupsState({ status }: BackupsStatus): Status {
     case 'not_configured':
       return { tone: 'muted', label: 'Not set up' }
   }
-}
-
-export function updatesState({ status, total_count: total }: UpdatesStatus): Status {
-  if (status === 'ready' && total > 0) return { tone: 'info', label: 'Updates pending' }
-  return toolState(status, 'Up to date')
 }
 
 /** The worst severity of a scan. */

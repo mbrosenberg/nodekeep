@@ -1,79 +1,61 @@
-import { useEffect, useState, type ComponentType } from 'react'
+import { useEffect, useRef, type ComponentType } from 'react'
 import { AccountControls } from '../components/AccountControls'
 import { Brand } from '../components/Brand'
 import { Icon } from '../components/Icon'
 import { Link } from '../components/Link'
-import { Bar, Dot, iconButton, Notice } from '../components/ui'
+import { Dot, LiveDot } from '../components/ui'
 import { useAccount } from '../lib/account'
-import { mib, percent, timeOfDay, uptime } from '../lib/format'
 import { useLive, type Connection } from '../lib/live'
 import { navigate } from '../lib/router'
+import { PLATFORM_HOME, platformNav, primaryNav, resolveRoute, utilityNav, type NavItem, type View } from '../lib/routes'
 import type { Tone } from '../lib/tones'
-import { useStaleSince } from '../lib/useStaleSince'
 import { ActivityPage } from './ActivityPage'
 import { AppsPage } from './AppsPage'
-import { activity, areas, type Area, type AreaPath } from './areas'
-import { AutomationPage } from './AutomationPage'
-import { HostPage } from './HostPage'
-import { PlatformPage } from './PlatformPage'
+import { BackupsPage } from './BackupsPage'
+import { FirewallPage } from './FirewallPage'
+import { PlatformContainersPage } from './PlatformContainersPage'
+import { PlatformHostPage } from './PlatformHostPage'
+import { SecretsPage } from './SecretsPage'
 import { SecurityPage } from './SecurityPage'
+import { SettingsPage } from './SettingsPage'
 
-const pages: Record<AreaPath, ComponentType<{ query: string }>> = {
-  '/admin/apps': AppsPage,
-  '/admin/host': HostPage,
-  '/admin/security': SecurityPage,
-  '/admin/automation': AutomationPage,
-  '/admin/platform': PlatformPage,
-  '/admin/activity': ActivityPage,
+const pages: Record<View, ComponentType> = {
+  apps: AppsPage,
+  security: SecurityPage,
+  host: PlatformHostPage,
+  containers: PlatformContainersPage,
+  firewall: FirewallPage,
+  backups: BackupsPage,
+  secrets: SecretsPage,
+  activity: ActivityPage,
+  settings: SettingsPage,
 }
 
-function NavLink({ area, active }: { area: Pick<Area, 'name' | 'icon'> & { path: string }; active: boolean }) {
+const platformViews = platformNav.map((item) => item.view)
+
+/** Whether a run is in progress, which the entry of the activity shows everywhere. */
+function useRunning(): boolean {
+  return Object.values(useLive().runs).some((run) => run.status === 'running')
+}
+
+function SideLink({ item, active, live = false }: { item: Pick<NavItem, 'path' | 'name' | 'icon'>; active: boolean; live?: boolean }) {
   return (
     <Link
-      href={area.path}
+      href={item.path}
       aria-current={active ? 'page' : undefined}
-      className={`flex h-9 items-center gap-2.5 rounded-[9px] px-2.5 text-[13.5px] font-medium ${
-        active ? 'bg-raised text-ink ring-1 ring-line-strong ring-inset' : 'text-muted hover:text-ink'
+      className={`flex h-9 items-center gap-[11px] rounded-lg px-2.5 text-[13.5px] font-medium transition-colors ${
+        active ? 'bg-raised text-ink ring-1 ring-muted/10 ring-inset' : 'text-muted hover:text-ink'
       }`}
     >
-      <Icon name={area.icon} className={`size-[18px] ${active ? 'text-mint' : ''}`} />
-      {area.name}
+      <Icon name={item.icon} className={`size-4 ${active ? 'text-mint' : 'text-faint'}`} />
+      {item.name}
+      {live && (
+        <span className="ml-auto flex items-center text-mint" title="A run is in progress">
+          <LiveDot />
+          <span className="sr-only">A run is in progress</span>
+        </span>
+      )}
     </Link>
-  )
-}
-
-function StaleNotice() {
-  const staleSince = useStaleSince()
-  if (staleSince === null) return null
-  return <Notice tone="warn">The host stopped reporting. This page shows its state at {timeOfDay(staleSince)}.</Notice>
-}
-
-function HostSummary() {
-  const { host, hostError } = useLive()
-  const stale = useStaleSince() !== null
-  if (!host) {
-    return (
-      <div className="mt-auto rounded-xl border border-line bg-surface p-3 text-xs text-faint">{hostError ?? 'Waiting for the host…'}</div>
-    )
-  }
-  const { hostname, uptime_seconds: seconds, memory } = host.value
-  const used = percent(memory.used_bytes, memory.total_bytes)
-  return (
-    <div className="mt-auto rounded-xl border border-line bg-surface p-3">
-      <div className="flex items-center gap-[7px]">
-        <Dot tone={stale ? 'warn' : 'ok'} />
-        <b className="min-w-0 truncate font-mono text-xs font-semibold" title={hostname}>
-          {hostname}
-        </b>
-      </div>
-      <div className="mt-2 mb-1.5">
-        <Bar percent={used} label="Memory in use" />
-      </div>
-      <div className="text-[11.5px] text-faint">
-        RAM {mib(memory.used_bytes)} / {mib(memory.total_bytes)} MiB
-      </div>
-      <div className="text-[11.5px] text-faint">Up {uptime(seconds)}</div>
-    </div>
   )
 }
 
@@ -83,139 +65,163 @@ const connections: Record<Connection, { tone: Tone; label: string; detail: strin
   offline: { tone: 'fail', label: 'Offline', detail: 'The event stream is unavailable' },
 }
 
-function ConnectionPill() {
+/** Whether this page hears what happens on the host. It takes room only when it does not. */
+function ConnectionState() {
   const { tone, label, detail } = connections[useLive().connection]
   return (
-    <span
-      role="status"
-      title={detail}
-      className="inline-flex h-[30px] items-center gap-[7px] rounded-[9px] border border-line px-2.5 text-[12.5px] font-medium whitespace-nowrap text-muted"
-    >
+    <span role="status" title={detail} className="inline-flex items-center gap-1.5 text-[11.5px] font-medium whitespace-nowrap text-muted">
       <Dot tone={tone} />
-      {label}
+      <span className={tone === 'ok' ? 'sr-only' : ''}>{label}</span>
     </span>
   )
 }
 
-function FilterField({ placeholder, value, onChange }: { placeholder: string; value: string; onChange: (value: string) => void }) {
+function Sidebar({ view }: { view: View }) {
+  const { launcher } = useAccount()
+  const { host } = useLive()
+  const running = useRunning()
+  const hostname = host?.value.hostname ?? launcher?.instance?.hostname ?? launcher?.instance?.baseDomain
   return (
-    <label className="flex h-9 touch-target w-full max-w-[500px] items-center gap-2.5 rounded-[10px] border border-line-strong bg-surface px-3 text-[13px] focus-within:border-mint/60">
-      <Icon name="search" className="size-4 text-faint" />
-      <input
-        type="search"
-        aria-label="Filter"
-        placeholder={placeholder}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        onKeyDown={(event) => event.key === 'Escape' && onChange('')}
-        className="min-w-0 flex-1 bg-transparent placeholder:text-faint focus:outline-none"
-      />
-    </label>
+    <aside className="sticky top-0 hidden h-dvh flex-col self-start border-r border-line/80 bg-rail px-3 pb-3 lg:flex">
+      <div className="flex h-[68px] shrink-0 items-center justify-between px-2">
+        <Brand />
+        <ConnectionState />
+      </div>
+      <nav aria-label="Admin" className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <ul className="mt-2 flex flex-col gap-0.5">
+          {primaryNav.map((item) => (
+            <li key={item.path}>
+              <SideLink item={item} active={item.view === view} />
+            </li>
+          ))}
+        </ul>
+        <h2 id="nav-platform" className="mt-6 mb-2 px-2.5 text-[10.5px] font-semibold tracking-[0.1em] text-faint uppercase">
+          Platform
+        </h2>
+        <ul aria-labelledby="nav-platform" className="flex flex-col gap-0.5">
+          {platformNav.map((item) => (
+            <li key={item.path}>
+              <SideLink item={item} active={item.view === view} />
+            </li>
+          ))}
+        </ul>
+        <ul className="mt-auto flex flex-col gap-0.5 border-t border-line/60 pt-3">
+          {utilityNav.map((item) => (
+            <li key={item.path}>
+              <SideLink item={item} active={item.view === view} live={item.view === 'activity' && running} />
+            </li>
+          ))}
+          <li>
+            <SideLink item={{ path: '/', name: 'Launcher', icon: 'home' }} active={false} />
+          </li>
+        </ul>
+      </nav>
+      <div className="mt-3 shrink-0">
+        <AccountControls card detail={hostname} />
+      </div>
+    </aside>
+  )
+}
+
+/** The views of the platform, on screens that have no sidebar. The row scrolls if it is too long. */
+function PlatformPills({ view }: { view: View }) {
+  const row = useRef<HTMLElement>(null)
+  useEffect(() => {
+    // Without this, the view that is open can be outside the visible part of the row.
+    const active = row.current?.querySelector<HTMLElement>('[aria-current="page"]')
+    if (row.current && active) row.current.scrollLeft = active.offsetLeft - (row.current.clientWidth - active.offsetWidth) / 2
+  }, [view])
+  return (
+    <nav ref={row} aria-label="Platform" className="scroll-row gap-1.5 border-b border-line/60 px-3 py-2 lg:hidden">
+      {platformNav.map((item) => {
+        const active = item.view === view
+        return (
+          <Link
+            key={item.path}
+            href={item.path}
+            aria-current={active ? 'page' : undefined}
+            className={`inline-flex min-h-[44px] shrink-0 items-center rounded-[10px] border px-3.5 text-[13.5px] font-medium whitespace-nowrap ${
+              active ? 'border-line-strong bg-raised text-ink' : 'border-transparent text-muted'
+            }`}
+          >
+            {item.name}
+          </Link>
+        )
+      })}
+    </nav>
+  )
+}
+
+/** The navigation of small screens: one entry for the platform, whose views are in the row above the page. */
+function BottomBar({ view }: { view: View }) {
+  const running = useRunning()
+  const platform = platformViews.includes(view)
+  const items: { item: Pick<NavItem, 'path' | 'name' | 'icon'>; active: boolean; live?: boolean }[] = [
+    ...primaryNav.map((item) => ({ item, active: item.view === view })),
+    { item: { path: PLATFORM_HOME, name: 'Platform', icon: 'platform' }, active: platform },
+    ...utilityNav.map((item) => ({ item, active: item.view === view, live: item.view === 'activity' && running })),
+  ]
+  return (
+    <nav
+      aria-label="Admin"
+      className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 gap-0.5 border-t border-line bg-rail/95 px-1.5 pt-1.5 pb-[calc(6px+env(safe-area-inset-bottom))] backdrop-blur-md lg:hidden"
+    >
+      {items.map(({ item, active, live }) => (
+        <Link
+          key={item.path}
+          href={item.path}
+          aria-current={active ? 'page' : undefined}
+          className={`relative flex min-h-[50px] min-w-0 flex-col items-center justify-center gap-1 rounded-[10px] text-[10.5px] font-semibold ${
+            active ? 'bg-emerald/10 text-mint' : 'text-faint'
+          }`}
+        >
+          <Icon name={item.icon} className="size-5" />
+          <span className="max-w-full truncate px-0.5">{item.name}</span>
+          {live && (
+            <span className="absolute top-1.5 right-[calc(50%-18px)] text-mint">
+              <LiveDot />
+              <span className="sr-only">A run is in progress</span>
+            </span>
+          )}
+        </Link>
+      ))}
+    </nav>
   )
 }
 
 export default function AdminShell({ path }: { path: string }) {
   const { user } = useAccount()
-  const area = [...areas, activity].find((candidate) => candidate.path === path)
-  // The filter belongs to one page.
-  const [filter, setFilter] = useState({ path, text: '' })
-  const [searching, setSearching] = useState(false)
-  const query = filter.path === path ? filter.text : ''
+  // The parameters belong to the address that the browser shows, which is this one.
+  const destination = resolveRoute(path, window.location.search)
+  const redirect = 'redirect' in destination ? destination.redirect : undefined
 
   useEffect(() => {
-    // /admin itself and unknown areas lead to the first area.
-    if (!area) navigate('/admin/apps', { replace: true })
-  }, [area])
-  if (!area) return null
+    if (redirect !== undefined) navigate(redirect, { replace: true })
+  }, [redirect])
+  if (!('view' in destination)) return null
 
-  const Page = pages[area.path]
-  const field = area.filter && <FilterField placeholder={area.filter} value={query} onChange={(text) => setFilter({ path, text })} />
+  const { view } = destination
+  const View = pages[view]
   return (
-    <div className="min-h-dvh lg:grid lg:grid-cols-[216px_minmax(0,1fr)]">
-      <aside className="sticky top-0 hidden h-dvh flex-col self-start border-r border-line bg-rail px-3 py-3.5 lg:flex">
-        <div className="mb-3 px-1.5">
-          <Brand />
-        </div>
-        <h2 className="section-label px-2.5 pt-3.5 pb-1.5">Admin</h2>
-        <nav aria-label="Admin areas" className="flex flex-col gap-0.5">
-          {areas.map((item) => (
-            <NavLink key={item.path} area={item} active={item === area} />
-          ))}
-        </nav>
-        <h2 className="section-label px-2.5 pt-3.5 pb-1.5">Everywhere</h2>
-        <nav aria-label="Everywhere" className="flex flex-col gap-0.5">
-          <NavLink area={activity} active={area === activity} />
-          <NavLink area={{ path: '/', name: 'Launcher', icon: 'home' }} active={false} />
-        </nav>
-        <HostSummary />
-      </aside>
+    <div className="min-h-dvh lg:grid lg:grid-cols-[232px_minmax(0,1fr)]">
+      <Sidebar view={view} />
 
-      <div className="flex min-w-0 flex-col">
-        <header className="sticky top-0 z-20 border-b border-line bg-canvas/88 backdrop-blur-[10px]">
-          <div className="flex h-[52px] items-center justify-between gap-2.5 px-3.5 lg:h-14 lg:gap-4 lg:px-6">
-            <div className="lg:hidden">
-              {/* The role switcher of the demo needs the space of the name. */}
-              <Brand short={user.authentication.method === 'demo'} />
-            </div>
-            <div className="hidden items-center gap-1.5 text-[13.5px] whitespace-nowrap lg:flex">
-              <span className="text-faint">Admin</span>
-              <Icon name="chevron" className="size-3.5 text-faint" />
-              <b className="font-semibold">{area.name}</b>
-            </div>
-            <div className="hidden min-w-0 flex-1 justify-center lg:flex">{field}</div>
-            <div className="flex min-w-0 items-center gap-1.5 lg:gap-2">
-              <div className="hidden lg:block">
-                <ConnectionPill />
-              </div>
-              <Link
-                href={activity.path}
-                aria-label={activity.name}
-                aria-current={area === activity ? 'page' : undefined}
-                className={`${iconButton} lg:hidden ${area === activity ? 'border-mint/45 bg-emerald/10 text-mint' : 'border-line text-muted'}`}
-              >
-                <Icon name={activity.icon} className="size-4" />
-              </Link>
-              {field && (
-                <button
-                  type="button"
-                  aria-label="Filter"
-                  aria-expanded={searching}
-                  onClick={() => setSearching(!searching)}
-                  className={`${iconButton} lg:hidden ${searching ? 'border-line-strong bg-raised text-ink' : 'border-line text-muted'}`}
-                >
-                  <Icon name="search" className="size-[15px]" />
-                </button>
-              )}
-              <AccountControls compact />
-            </div>
+      <div className="flex min-w-0 flex-col pb-[calc(70px+env(safe-area-inset-bottom))] lg:pb-0">
+        <header className="sticky top-0 z-20 flex h-[52px] items-center justify-between gap-2.5 border-b border-line/60 bg-canvas/90 px-3.5 backdrop-blur-[10px] lg:hidden">
+          <div className="flex items-center gap-2.5">
+            {/* The role switcher of the demo needs the space of the name. */}
+            <Brand short={user.authentication.method === 'demo'} />
+            <ConnectionState />
           </div>
-          {searching && field && <div className="px-3.5 pb-2.5 lg:hidden">{field}</div>}
+          <AccountControls compact />
         </header>
-
-        <main className="min-w-0 px-3.5 pt-4 pb-24 lg:px-6 lg:pt-[22px] lg:pb-12">
-          <StaleNotice />
-          <Page query={query.trim().toLowerCase()} />
+        {platformViews.includes(view) && <PlatformPills view={view} />}
+        <main className="min-w-0">
+          <View />
         </main>
       </div>
 
-      <nav
-        aria-label="Admin areas"
-        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-line bg-rail/95 px-1.5 pt-1.5 pb-[calc(8px+env(safe-area-inset-bottom))] backdrop-blur-md lg:hidden"
-      >
-        {areas.map((item) => (
-          <Link
-            key={item.path}
-            href={item.path}
-            aria-current={item === area ? 'page' : undefined}
-            className={`flex min-w-0 flex-col items-center gap-1 rounded-[10px] pt-[7px] pb-[5px] text-[10.5px] font-semibold ${
-              item === area ? 'bg-emerald/10 text-mint' : 'text-faint'
-            }`}
-          >
-            <Icon name={item.icon} className="size-[21px]" />
-            {item.name}
-          </Link>
-        ))}
-      </nav>
+      <BottomBar view={view} />
     </div>
   )
 }

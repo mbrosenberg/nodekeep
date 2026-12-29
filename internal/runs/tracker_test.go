@@ -139,7 +139,10 @@ func TestTrackerFailures(t *testing.T) {
 			<-ctx.Done()
 			return Result{}, ctx.Err()
 		}
-		failed := start(t, tracker, Run{Target: "failed"}, time.Minute, func(context.Context, *Log) (Result, error) { return Result{}, errors.New("no such image") })
+		// The job has made a commit before it failed.
+		failed := start(t, tracker, Run{Target: "failed", CommitSHA: "old"}, time.Minute, func(context.Context, *Log) (Result, error) {
+			return Result{CommitSHA: "new"}, errors.New("no such image")
+		})
 		slow := start(t, tracker, Run{Target: "slow"}, time.Minute, wait)
 		time.Sleep(2 * time.Minute)
 		interrupted := start(t, tracker, Run{}, time.Minute, wait)
@@ -157,6 +160,9 @@ func TestTrackerFailures(t *testing.T) {
 			if run, err := tracker.Get(id); err != nil || run.Status != want[0] || run.Summary != want[1] || run.FinishedAt == nil {
 				t.Errorf("run = %+v, %v; want %q", run, err, want)
 			}
+		}
+		if run, err := tracker.Get(failed.ID); err != nil || run.CommitSHA != "new" {
+			t.Errorf("failed run = %+v, %v; want the commit that it made", run, err)
 		}
 	})
 }

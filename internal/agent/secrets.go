@@ -8,6 +8,7 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/gitops"
 	"github.com/mbrosenberg/nodekeep/internal/agent/openbao"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/internal/runs"
@@ -62,12 +63,16 @@ func (s *service) secretReferences(ctx context.Context) map[secrets.Path][]strin
 	return references
 }
 
+func secretPathToProto(path secrets.Path) *nodekeepv1.SecretPath {
+	return &nodekeepv1.SecretPath{Scope: secretScopes[path.Scope], Target: path.Target, Topic: path.Topic}
+}
+
 // secretsToProto adds to each secret where it is used, unless references is nil.
 func secretsToProto(references map[secrets.Path][]string, list ...openbao.Secret) []*nodekeepv1.Secret {
 	messages := make([]*nodekeepv1.Secret, 0, len(list))
 	for _, secret := range list {
 		message := &nodekeepv1.Secret{
-			Path:       &nodekeepv1.SecretPath{Scope: secretScopes[secret.Path.Scope], Target: secret.Path.Target, Topic: secret.Path.Topic},
+			Path:       secretPathToProto(secret.Path),
 			Keys:       secret.Keys,
 			Version:    uint32(secret.Version),
 			UpdateTime: timestamppb.New(secret.UpdatedAt),
@@ -115,7 +120,66 @@ func (s *service) ListSecrets(ctx context.Context, _ *connect.Request[nodekeepv1
 		return nil, openbaoError(ctx, err)
 	}
 	response.Secrets = secretsToProto(s.secretReferences(ctx), list...)
+	response.Renders = s.secretRenders(ctx, list)
 	return connect.NewResponse(response), nil
+}
+
+var renderModes = map[gitops.RenderMode]nodekeepv1.SecretRenderMode{
+	gitops.RenderNone:    nodekeepv1.SecretRenderMode_SECRET_RENDER_MODE_NONE,
+	gitops.RenderEnvFile: nodekeepv1.SecretRenderMode_SECRET_RENDER_MODE_ENV_FILE,
+	gitops.RenderTmpfs:   nodekeepv1.SecretRenderMode_SECRET_RENDER_MODE_TMPFS,
+}
+
+// secretRenders tells how each stack gets its secrets, and compares the versions
+// that its containers run with to those in the store. It returns nil if the
+// repository cannot be read, which GetGitConfigStatus explains. Like everything
+// else here, it deals in names and versions, and never in values.
+func (s *service) secretRenders(ctx context.Context, stored []openbao.Secret) []*nodekeepv1.SecretRender {
+	if s.GitOps == nil {
+		return nil
+	}
+	renders, err := s.GitOps.Renders(ctx)
+	if err != nil {
+		return nil
+	}
+	saved := make(map[secrets.Path]uint32, len(stored))
+	for _, secret := range stored {
+		saved[secret.Path] = uint32(secret.Version)
+	}
+	messages := make([]*nodekeepv1.SecretRender, 0, len(renders))
+	for _, render := range renders {
+		messages = append(messages, renderToProto(render, saved))
+	}
+	return messages
+}
+
+// renderToProto compares the versions that the containers of a stack run with
+// to those in the store, which saved holds by path.
+func renderToProto(render gitops.Render, saved map[secrets.Path]uint32) *nodekeepv1.SecretRender {
+	message := &nodekeepv1.SecretRender{
+		Stack: render.Stack, Mode: renderModes[render.Mode], RenderTime: timestamp(render.RenderedAt), SecretKeys: render.Keys, Message: render.Message,
+	}
+	var differing *nodekeepv1.SecretRenderSource
+	for _, source := range render.Sources {
+		item := &nodekeepv1.SecretRenderSource{
+			Path:           secretPathToProto(source.Path),
+			SavedVersion:   saved[source.Path],
+			RunningVersion: source.Version,
+		}
+		message.Sources = append(message.Sources, item)
+		// A secret that is missing is a difference. One that was not written since
+		// the host started is not: nobody knows what the containers run with.
+		if differs := item.GetSavedVersion() == 0 || item.GetRunningVersion() != 0 && item.GetRunningVersion() != item.GetSavedVersion(); differs && differing == nil {
+			differing = item
+		}
+	}
+	// The stack shows the first difference, or else its first source.
+	shown := differing
+	if shown == nil && len(message.Sources) > 0 {
+		shown = message.Sources[0]
+	}
+	message.SavedVersion, message.RunningVersion, message.Drifted = shown.GetSavedVersion(), shown.GetRunningVersion(), differing != nil
+	return message
 }
 
 func (s *service) PutSecret(ctx context.Context, req *connect.Request[nodekeepv1.PutSecretRequest]) (*connect.Response[nodekeepv1.PutSecretResponse], error) {
