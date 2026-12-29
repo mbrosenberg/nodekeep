@@ -5,9 +5,19 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/mbrosenberg/nodekeep/internal/hashchain"
+)
+
+const (
+	// auditTimeout bounds the time it takes to record an event.
+	auditTimeout = 10 * time.Second
+	// maxAuditText is where long texts in an event are cut. Events are never
+	// deleted, and some texts, such as the path of a request, come from users.
+	maxAuditText = 512
 )
 
 // Outcomes of an audited action.
@@ -43,9 +53,31 @@ func (e AuditEvent) sum() (string, error) {
 	}{e.Sequence, e.AuditRecord})
 }
 
+// auditText returns text as it is recorded: cut to a maximum length, and as
+// valid UTF-8. The hash covers the JSON encoding, in which all invalid bytes look
+// the same, so changes to them would go unnoticed.
+func auditText(text string) string {
+	const ellipsis = "…"
+	text = strings.ToValidUTF8(text, "?")
+	if len(text) > maxAuditText {
+		end := maxAuditText - len(ellipsis)
+		for !utf8.RuneStart(text[end]) {
+			end--
+		}
+		text = text[:end] + ellipsis
+	}
+	return text
+}
+
 // AppendAudit adds a record to the end of the chain. A zero OccurredAt means
-// now.
+// now. The event is recorded even if ctx is canceled: what it describes has
+// happened, and nobody may avoid the record by closing the connection.
 func (s *Store) AppendAudit(ctx context.Context, record AuditRecord) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), auditTimeout)
+	defer cancel()
+
+	record.Actor, record.Action = auditText(record.Actor), auditText(record.Action)
+	record.Target, record.Detail = auditText(record.Target), auditText(record.Detail)
 	if record.OccurredAt.IsZero() {
 		record.OccurredAt = time.Now()
 	}

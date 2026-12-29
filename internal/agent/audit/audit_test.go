@@ -3,6 +3,7 @@ package audit
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"slices"
 	"testing"
@@ -78,5 +79,35 @@ func TestAppendWritesStructuredLog(t *testing.T) {
 	}
 	if line.Msg != "audit" || line.Peer.UID != 1000 || line.PrevHash != hashchain.Genesis || line.Hash != log.Recent(1)[0].Hash {
 		t.Errorf("log line = %s", out)
+	}
+}
+
+type failingWriter struct{ fail bool }
+
+func (w *failingWriter) Write(data []byte) (int, error) {
+	if w.fail {
+		return 0, errors.New("disk full")
+	}
+	return len(data), nil
+}
+
+func TestAppendReportsWriteFailure(t *testing.T) {
+	out := &failingWriter{}
+	log := NewLog(slog.New(slog.NewJSONHandler(out, nil)), 4)
+	record := Record{Action: "host.status.read", Class: "read", Allowed: true}
+	if err := log.Append(record); err != nil {
+		t.Fatal(err)
+	}
+	out.fail = true
+	if err := log.Append(record); err == nil {
+		t.Error("Append() = nil although nothing was written")
+	}
+	out.fail = false
+	if err := log.Append(record); err != nil {
+		t.Fatal(err)
+	}
+	// The failed event is not part of the chain, which has no gap either.
+	if events := log.Recent(4); len(events) != 2 || Verify(events) != nil {
+		t.Errorf("events = %+v, %v", events, Verify(events))
 	}
 }

@@ -25,6 +25,9 @@ const (
 	// maxSessions bounds the table. Demo mode creates a session for every client
 	// that keeps no cookies.
 	maxSessions = 1000
+
+	// backgroundHeader marks requests that the web interface sends by itself.
+	backgroundHeader = "Nodekeep-Background"
 )
 
 // ErrNone means that the request has no valid session.
@@ -100,8 +103,15 @@ func (m *Manager) Start(w http.ResponseWriter, r *http.Request, identity store.I
 	return session, nil
 }
 
-// FromRequest returns the session of a request and records its use. It returns
-// ErrNone if there is none or if it has expired.
+// background reports whether a request says nothing about the user being present:
+// an open page refreshes its data, and reconnects its event stream, forever.
+func background(r *http.Request) bool {
+	return r.Header.Get(backgroundHeader) != "" || r.Header.Get("Accept") == "text/event-stream"
+}
+
+// FromRequest returns the session of a request and records its use, unless the
+// request was sent in the background. It returns ErrNone if there is no session
+// or if it has expired.
 func (m *Manager) FromRequest(r *http.Request) (store.Session, error) {
 	cookie, err := r.Cookie(m.CookieName())
 	if err != nil || cookie.Value == "" {
@@ -111,7 +121,7 @@ func (m *Manager) FromRequest(r *http.Request) (store.Session, error) {
 	if err != nil {
 		return store.Session{}, err
 	}
-	if now := m.now(); now.Sub(session.LastSeenAt) >= touchInterval {
+	if now := m.now(); now.Sub(session.LastSeenAt) >= touchInterval && !background(r) {
 		if err := m.store.TouchSession(r.Context(), session.ID, now); err != nil {
 			return store.Session{}, err
 		}
@@ -136,10 +146,11 @@ func (m *Manager) Check(ctx context.Context, id string) (store.Session, error) {
 	return session, nil
 }
 
-// End signs the session out and clears its cookie.
+// End signs the session out and clears its cookie. It does so even if the browser
+// has already closed the connection.
 func (m *Manager) End(w http.ResponseWriter, r *http.Request, session store.Session) error {
 	http.SetCookie(w, m.Cookie("session", "", 0))
-	return m.store.DeleteSession(r.Context(), session.ID)
+	return m.store.DeleteSession(context.WithoutCancel(r.Context()), session.ID)
 }
 
 // SetIdentity changes the user of a session. Demo mode uses it to switch roles.

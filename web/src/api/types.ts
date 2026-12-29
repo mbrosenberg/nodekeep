@@ -485,6 +485,10 @@ export interface components {
             sequence: number;
             /** Format: date-time */
             occurred_at: string;
+            /**
+             * @description Email address, if known, followed by the subject identifier in
+             *     parentheses; otherwise the subject identifier alone.
+             */
             actor: string;
             action: string;
             target: string;
@@ -597,6 +601,23 @@ export interface components {
                  *       "title": "Service Unavailable",
                  *       "status": 503,
                  *       "detail": "The host agent is unavailable."
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["ProblemDetails"];
+            };
+        };
+        /** @description The user or the server has too many open event streams, or the server is shutting down. */
+        StreamsUnavailable: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "about:blank",
+                 *       "title": "Service Unavailable",
+                 *       "status": 503,
+                 *       "detail": "Too many open event streams."
                  *     }
                  */
                 "application/problem+json": components["schemas"]["ProblemDetails"];
@@ -834,6 +855,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             500: components["responses"]["InternalError"];
+            503: components["responses"]["StreamsUnavailable"];
         };
     };
     getHost: {
@@ -1056,7 +1078,7 @@ export interface operations {
                      *         {
                      *           "sequence": 7,
                      *           "occurred_at": "2026-01-02T03:04:05Z",
-                     *           "actor": "alex@example.com",
+                     *           "actor": "alex@example.com (6f1d2c0e-user)",
                      *           "action": "session.login",
                      *           "target": "nodekeep",
                      *           "outcome": "success",

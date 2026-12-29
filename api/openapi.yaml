@@ -9,6 +9,10 @@ info:
     visiting `/auth/login`, which starts the OIDC login flow and returns through
     `/auth/callback`. Errors use the RFC 9457 problem details format.
 
+    A session ends after two hours without use. Event streams, and requests with
+    a `Nodekeep-Background` header, do not count as use. Clients set the header
+    when they refresh data without an action of the user.
+
     Requests that change state are rejected with 403 if the browser reports that
     they come from another origin.
 
@@ -229,6 +233,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/StreamsUnavailable'
 
   /api/v1/admin/host:
     get:
@@ -432,7 +438,7 @@ paths:
                 events:
                   - sequence: 7
                     occurred_at: '2026-01-02T03:04:05Z'
-                    actor: alex@example.com
+                    actor: alex@example.com (6f1d2c0e-user)
                     action: session.login
                     target: nodekeep
                     outcome: success
@@ -580,6 +586,17 @@ components:
             title: Service Unavailable
             status: 503
             detail: The host agent is unavailable.
+    StreamsUnavailable:
+      description: The user or the server has too many open event streams, or the server is shutting down.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: about:blank
+            title: Service Unavailable
+            status: 503
+            detail: Too many open event streams.
     InternalError:
       description: The server failed to handle the request.
       content:
@@ -1005,6 +1022,9 @@ components:
           format: date-time
         actor:
           type: string
+          description: |
+            Email address, if known, followed by the subject identifier in
+            parentheses; otherwise the subject identifier alone.
         action:
           type: string
         target:

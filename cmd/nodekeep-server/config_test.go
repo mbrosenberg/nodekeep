@@ -40,6 +40,7 @@ func TestParseConfig(t *testing.T) {
 		{"insecure cookies on the network", with("--insecure-cookies", "--listen", ":8080"), nil, "loopback"},
 		{"public URL with path", append(oidc[:4:4], "--public-url", "https://home.example.dev/nodekeep"), nil, "path"},
 		{"scopes without openid", with("--oidc-scopes", "profile"), nil, "openid"},
+		{"unrelated version variable", []string{"--demo"}, map[string]string{"NODEKEEP_VERSION": "1.2.3"}, ""},
 		{"extra argument", []string{"--demo", "extra"}, nil, "unexpected argument"},
 	}
 	for _, tt := range tests {

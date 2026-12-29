@@ -20,11 +20,18 @@ import (
 )
 
 const (
+	// headerTimeout is how long the engine may take to start a response. Together
+	// with statsTimeout it stays below the 10 seconds nodekeep-server waits for the
+	// agent, so that a hanging engine is reported as such, not as a failed agent.
+	headerTimeout = 4 * time.Second
 	// statsTimeout bounds the collection of resource usage. Containers that do
 	// not answer in time are listed without it.
 	statsTimeout = 3 * time.Second
 	// statsWorkers limits concurrent stats requests.
 	statsWorkers = 8
+	// maxSampleAge is the longest period over which CPU usage is measured. An
+	// average over hours says nothing about the present.
+	maxSampleAge = time.Minute
 	// maxResponseBytes bounds a JSON response of the engine.
 	maxResponseBytes = 16 << 20
 )
@@ -81,7 +88,7 @@ func NewClient(socket string, hostMemory uint64) *Client {
 			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 				return (&net.Dialer{Timeout: 2 * time.Second}).DialContext(ctx, "unix", socket)
 			},
-			ResponseHeaderTimeout: 10 * time.Second,
+			ResponseHeaderTimeout: headerTimeout,
 			MaxIdleConnsPerHost:   statsWorkers,
 			IdleConnTimeout:       time.Minute,
 		}},
@@ -243,7 +250,7 @@ func (c *Client) addContainerUsage(ctx context.Context, container *Container) {
 	c.samples[container.ID] = sample
 	c.mu.Unlock()
 	// The counter restarts with the container.
-	if elapsed := sample.at.Sub(previous.at); ok && elapsed > 0 && sample.usage >= previous.usage {
+	if elapsed := sample.at.Sub(previous.at); ok && elapsed > 0 && elapsed <= maxSampleAge && sample.usage >= previous.usage {
 		percent := 100 * float64(sample.usage-previous.usage) / float64(elapsed)
 		container.CPUPercent = &percent
 	}

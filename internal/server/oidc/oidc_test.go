@@ -1,6 +1,7 @@
 package oidc
 
 import (
+	"context"
 	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
@@ -13,6 +14,8 @@ import (
 	"net/url"
 	"reflect"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -224,7 +227,7 @@ func TestLogin(t *testing.T) {
 		t.Errorf("identity = %+v, want %+v", current.Identity, want)
 	}
 	events, err := f.db.AuditEvents(t.Context(), 1)
-	if err != nil || len(events) != 1 || events[0].Action != "session.login" || events[0].Actor != "alex@example.com" {
+	if err != nil || len(events) != 1 || events[0].Action != "session.login" || events[0].Actor != "alex@example.com (user-1)" {
 		t.Errorf("audit events = %+v, %v", events, err)
 	}
 }
@@ -310,9 +313,67 @@ func TestLocalPath(t *testing.T) {
 	for target, want := range map[string]string{
 		"/admin/apps": "/admin/apps", "/?a=1#b": "/?a=1#b", "": "/", "admin": "/", "https://example.net/": "/",
 		"//example.net/": "/", `/\example.net/`: "/", "/\t/example.net": "/", "javascript:alert(1)": "/",
+		"/" + strings.Repeat("a", maxReturnTo): "/",
 	} {
 		if got := localPath(target); got != want {
 			t.Errorf("localPath(%q) = %q, want %q", target, got, want)
 		}
 	}
+}
+
+func TestLoginsShareDiscovery(t *testing.T) {
+	f := newFixture(t)
+	var requests atomic.Int64
+	release := make(chan struct{})
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		<-release
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer slow.Close()
+	f.cfg.Issuer = slow.URL
+
+	login := func(ctx context.Context) {
+		f.Login(httptest.NewRecorder(), httptest.NewRequestWithContext(ctx, http.MethodGet, "/auth/login", nil))
+	}
+	var waiting sync.WaitGroup
+	for range 5 {
+		waiting.Go(func() { login(t.Context()) })
+	}
+	// A browser that gives up does not wait for the provider. This would block
+	// forever otherwise, because the provider is not released yet.
+	gone, cancel := context.WithCancel(t.Context())
+	cancel()
+	login(gone)
+
+	for requests.Load() == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	time.Sleep(50 * time.Millisecond) // lets all logins start waiting
+	close(release)
+	waiting.Wait()
+	if got := requests.Load(); got != 1 {
+		t.Errorf("5 concurrent logins sent %d discovery requests, want 1", got)
+	}
+}
+
+func TestOlderTabDoesNotEndNewerAttempt(t *testing.T) {
+	f := newFixture(t)
+	f.provider.idClaims = map[string]any{"groups": []string{}}
+	_, older := f.login("/auth/login")
+	cookie, newer := f.login("/auth/login") // replaces the cookie of the first tab
+	resp := f.callback(cookie, url.Values{"code": {"good-code"}, "state": {older.Get("state")}})
+	if len(resp.Cookies()) != 0 {
+		t.Errorf("the older tab changed cookies: %v", resp.Cookies())
+	}
+	resp = f.callback(cookie, url.Values{"code": {"good-code"}, "state": {newer.Get("state")}})
+	if f.session(resp) == nil {
+		t.Error("the newer attempt failed")
+	}
+	for _, cookie := range resp.Cookies() {
+		if cookie.Name == "__Host-nodekeep_login" && cookie.MaxAge < 0 {
+			return
+		}
+	}
+	t.Error("the login cookie was not cleared after use")
 }

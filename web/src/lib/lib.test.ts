@@ -59,9 +59,18 @@ describe('containers', () => {
     expect(single).toMatchObject({ id: 'cache', application: false, memoryLimitBytes: null })
   })
 
+  it('tells stacks that run in part from stopped ones', () => {
+    const web = container({ stack: 'photos' })
+    const stopped = container({ stack: 'photos', state: 'exited', health: 'none', memory_bytes: null, memory_limit_bytes: null })
+    expect(groupStacks([web, stopped], [])[0]).toMatchObject({ status: { tone: 'warn', label: 'Partly running' }, memoryLimitBytes: 100 })
+    expect(groupStacks([stopped], [])[0]).toMatchObject({ status: { tone: 'muted', label: 'Stopped' }, memoryLimitBytes: null })
+  })
+
   it('does not report an unreachable engine as healthy', () => {
     const list: ContainerList = { docker_available: false, containers: [], observed_at: '' }
     expect(summarizeContainers(list)).toEqual({ tone: 'warn', label: 'Docker unavailable' })
     expect(summarizeContainers({ ...list, docker_available: true }).tone).toBe('muted')
+    const stopped = container({ state: 'exited', health: 'none' })
+    expect(summarizeContainers({ ...list, docker_available: true, containers: [stopped] })).toEqual({ tone: 'muted', label: '0 running' })
   })
 })

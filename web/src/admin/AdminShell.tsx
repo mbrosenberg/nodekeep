@@ -8,14 +8,12 @@ import { mib, percent, timeOfDay, uptime } from '../lib/format'
 import { useLive, type Connection } from '../lib/live'
 import { navigate } from '../lib/router'
 import type { Tone } from '../lib/tones'
+import { useStaleSince } from '../lib/useStaleSince'
 import { ActivityPage } from './ActivityPage'
 import { AppsPage } from './AppsPage'
 import { activity, areas, type Area } from './areas'
 import { HostPage } from './HostPage'
 import { MilestonePage } from './MilestonePage'
-
-// The server observes the host every 10 seconds.
-const STALE_MS = 35_000
 
 function NavLink({ area, active }: { area: Area; active: boolean }) {
   return (
@@ -30,18 +28,6 @@ function NavLink({ area, active }: { area: Area; active: boolean }) {
       {area.name}
     </Link>
   )
-}
-
-/** Time of the last host observation if it is too old, or null. */
-function useStaleSince(): number | null {
-  const receivedAt = useLive().host?.receivedAt
-  const [expired, setExpired] = useState<number>()
-  useEffect(() => {
-    if (receivedAt === undefined) return
-    const timer = window.setTimeout(() => setExpired(receivedAt), STALE_MS)
-    return () => window.clearTimeout(timer)
-  }, [receivedAt])
-  return receivedAt !== undefined && expired === receivedAt ? receivedAt : null
 }
 
 function StaleNotice() {

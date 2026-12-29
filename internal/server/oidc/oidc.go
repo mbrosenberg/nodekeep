@@ -36,6 +36,9 @@ const (
 	providerTimeout = 10 * time.Second
 	// loginCookie remembers a login attempt.
 	loginCookie = "login"
+	// maxReturnTo bounds the path to return to. Browsers drop cookies over 4 KiB,
+	// and the login attempt would be lost with it.
+	maxReturnTo = 256
 
 	// failedPath shows the sign-in page with an error message.
 	failedPath = "/?login=failed"
@@ -60,8 +63,16 @@ type Handler struct {
 	sealer   cipher.AEAD
 	now      func() time.Time
 
-	mu       sync.Mutex
+	mu        sync.Mutex
+	discovery *discovery // the current or successful one, or nil
+}
+
+// discovery is a request for the provider metadata. The results may be read once
+// done is closed.
+type discovery struct {
+	done     chan struct{}
 	provider *oidc.Provider
+	err      error
 }
 
 // NewHandler returns a handler. It contacts the provider when it is first
@@ -86,20 +97,41 @@ func NewHandler(cfg Config, sessions *session.Manager, db *store.Store) (*Handle
 	}, nil
 }
 
-// discover returns the provider metadata, loading it on first use.
-func (h *Handler) discover() (*oidc.Provider, error) {
+// discover returns the provider metadata, loading it on first use. Concurrent
+// callers share one request, so that they do not queue up behind each other if
+// the provider hangs.
+func (h *Handler) discover(ctx context.Context) (*oidc.Provider, error) {
 	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.provider == nil {
-		// The provider keeps this context to fetch signing keys later, so it must
-		// not end with the request.
-		provider, err := oidc.NewProvider(oidc.ClientContext(context.Background(), h.client), h.cfg.Issuer)
-		if err != nil {
-			return nil, fmt.Errorf("discover OIDC provider: %w", err)
-		}
-		h.provider = provider
+	current := h.discovery
+	if current == nil {
+		current = &discovery{done: make(chan struct{})}
+		h.discovery = current
+		go h.runDiscovery(current, h.cfg.Issuer)
 	}
-	return h.provider, nil
+	h.mu.Unlock()
+
+	select {
+	case <-current.done:
+		return current.provider, current.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (h *Handler) runDiscovery(current *discovery, issuer string) {
+	defer close(current.done)
+	// The provider keeps this context to fetch signing keys later, so it must not
+	// end with a request.
+	provider, err := oidc.NewProvider(oidc.ClientContext(context.Background(), h.client), issuer)
+	if err != nil {
+		current.err = fmt.Errorf("discover OIDC provider: %w", err)
+		// The next login tries again.
+		h.mu.Lock()
+		h.discovery = nil
+		h.mu.Unlock()
+		return
+	}
+	current.provider = provider
 }
 
 func (h *Handler) oauth(provider *oidc.Provider) *oauth2.Config {
@@ -155,7 +187,7 @@ func (h *Handler) open(r *http.Request) (attempt, error) {
 
 // Login sends the browser to the provider.
 func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
-	provider, err := h.discover()
+	provider, err := h.discover(r.Context())
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -176,12 +208,12 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, h.oauth(provider).AuthCodeURL(a.State, oidc.Nonce(a.Nonce), oauth2.S256ChallengeOption(a.Verifier)), http.StatusSeeOther)
 }
 
-// localPath returns target if it is a path within Nodekeep, and "/" otherwise,
-// so that the login flow cannot redirect to another site.
+// localPath returns target if it is a path within Nodekeep of reasonable length,
+// and "/" otherwise, so that the login flow cannot redirect to another site.
 func localPath(target string) string {
 	parsed, err := url.Parse(target)
 	// Browsers treat a backslash like a slash, so /\example.net is another host.
-	if err != nil || parsed.IsAbs() || parsed.Host != "" || !strings.HasPrefix(parsed.Path, "/") ||
+	if err != nil || len(target) > maxReturnTo || parsed.IsAbs() || parsed.Host != "" || !strings.HasPrefix(parsed.Path, "/") ||
 		strings.HasPrefix(target, "//") || strings.ContainsAny(target, "\\\r\n\t") {
 		return "/"
 	}
@@ -190,9 +222,6 @@ func localPath(target string) string {
 
 // Callback receives the browser from the provider and starts a session.
 func (h *Handler) Callback(w http.ResponseWriter, r *http.Request) {
-	// An attempt can be used once.
-	http.SetCookie(w, h.sessions.Cookie(loginCookie, "", 0))
-
 	a, err := h.open(r)
 	if err != nil {
 		h.fail(w, r, err)
@@ -200,9 +229,12 @@ func (h *Handler) Callback(w http.ResponseWriter, r *http.Request) {
 	}
 	query := r.URL.Query()
 	if subtle.ConstantTimeCompare([]byte(query.Get("state")), []byte(a.State)) != 1 {
+		// Keep the cookie. It may belong to a newer attempt in another tab.
 		h.fail(w, r, errors.New("state does not match the login attempt"))
 		return
 	}
+	// An attempt can be used once.
+	http.SetCookie(w, h.sessions.Cookie(loginCookie, "", 0))
 	if code := query.Get("error"); code != "" {
 		h.fail(w, r, fmt.Errorf("provider answered %q: %q", code, query.Get("error_description")))
 		return
@@ -237,7 +269,7 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 
 // identify exchanges the authorization code and validates the ID token.
 func (h *Handler) identify(ctx context.Context, code string, a attempt) (store.Identity, error) {
-	provider, err := h.discover()
+	provider, err := h.discover(ctx)
 	if err != nil {
 		return store.Identity{}, err
 	}

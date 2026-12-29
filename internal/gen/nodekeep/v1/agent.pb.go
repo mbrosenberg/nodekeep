@@ -569,8 +569,9 @@ type GetHostStatusResponse struct {
 	// Time at which the snapshot was taken.
 	ObserveTime *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=observe_time,json=observeTime,proto3" json:"observe_time,omitempty"`
 	Uptime      *durationpb.Duration   `protobuf:"bytes,10,opt,name=uptime,proto3" json:"uptime,omitempty"`
-	// CPU time spent on work since the previous snapshot, from 0 to 100 across
-	// all logical CPUs.
+	// CPU time spent on work since the previous snapshot, or during a short
+	// measurement if that is over a minute old, from 0 to 100 across all logical
+	// CPUs.
 	CpuUsagePercent float64 `protobuf:"fixed64,11,opt,name=cpu_usage_percent,json=cpuUsagePercent,proto3" json:"cpu_usage_percent,omitempty"`
 	// Number of logical CPUs.
 	CpuCount      uint32        `protobuf:"varint,12,opt,name=cpu_count,json=cpuCount,proto3" json:"cpu_count,omitempty"`
@@ -1254,8 +1255,8 @@ type Container struct {
 	MemoryBytes *uint64 `protobuf:"varint,7,opt,name=memory_bytes,json=memoryBytes,proto3,oneof" json:"memory_bytes,omitempty"`
 	// Absent if the container has no memory limit of its own.
 	MemoryLimitBytes *uint64 `protobuf:"varint,8,opt,name=memory_limit_bytes,json=memoryLimitBytes,proto3,oneof" json:"memory_limit_bytes,omitempty"`
-	// Percentage of one CPU, so it can exceed 100. Absent on the first
-	// observation, because it is measured between two.
+	// Percentage of one CPU, so it can exceed 100. It is measured between two
+	// observations, and absent if the previous one is missing or over a minute old.
 	CpuPercent *float64               `protobuf:"fixed64,9,opt,name=cpu_percent,json=cpuPercent,proto3,oneof" json:"cpu_percent,omitempty"`
 	CreateTime *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
 	// Compose project the container belongs to. Empty if there is none.

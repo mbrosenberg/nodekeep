@@ -88,8 +88,9 @@ message GetHostStatusResponse {
   // Time at which the snapshot was taken.
   google.protobuf.Timestamp observe_time = 9;
   google.protobuf.Duration uptime = 10;
-  // CPU time spent on work since the previous snapshot, from 0 to 100 across
-  // all logical CPUs.
+  // CPU time spent on work since the previous snapshot, or during a short
+  // measurement if that is over a minute old, from 0 to 100 across all logical
+  // CPUs.
   double cpu_usage_percent = 11;
   // Number of logical CPUs.
   uint32 cpu_count = 12;
@@ -198,8 +199,8 @@ message Container {
   optional uint64 memory_bytes = 7;
   // Absent if the container has no memory limit of its own.
   optional uint64 memory_limit_bytes = 8;
-  // Percentage of one CPU, so it can exceed 100. Absent on the first
-  // observation, because it is measured between two.
+  // Percentage of one CPU, so it can exceed 100. It is measured between two
+  // observations, and absent if the previous one is missing or over a minute old.
   optional double cpu_percent = 9;
   google.protobuf.Timestamp create_time = 10;
   // Compose project the container belongs to. Empty if there is none.

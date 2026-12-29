@@ -1,6 +1,7 @@
 package session
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -120,6 +121,21 @@ func TestSessionExpiry(t *testing.T) {
 			t.Errorf("session past its lifetime: %v, want ErrNone", err)
 		}
 	})
+	t.Run("background requests do not extend", func(t *testing.T) {
+		for name, value := range map[string]string{"Nodekeep-Background": "1", "Accept": "text/event-stream"} {
+			f := newFixture(t, false)
+			r := request(f.signIn(t, nil))
+			r.Header.Set(name, value)
+			f.clock = f.clock.Add(idleTimeout - time.Minute)
+			if _, err := f.FromRequest(r); err != nil {
+				t.Fatal(err)
+			}
+			f.clock = f.clock.Add(time.Minute)
+			if _, err := f.FromRequest(r); !errors.Is(err, ErrNone) {
+				t.Errorf("%s: %v kept an idle session alive", name, err)
+			}
+		}
+	})
 	t.Run("checks do not extend", func(t *testing.T) {
 		f := newFixture(t, false)
 		cookie := f.signIn(t, nil)
@@ -133,4 +149,21 @@ func TestSessionExpiry(t *testing.T) {
 			t.Errorf("Check() kept an idle session alive: %v", err)
 		}
 	})
+}
+
+func TestEndIgnoresCancellation(t *testing.T) {
+	f := newFixture(t, false)
+	cookie := f.signIn(t, nil)
+	session, err := f.FromRequest(request(cookie))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := f.End(httptest.NewRecorder(), request(cookie).WithContext(ctx), session); err != nil {
+		t.Errorf("End() for a client that left = %v", err)
+	}
+	if _, err := f.FromRequest(request(cookie)); !errors.Is(err, ErrNone) {
+		t.Errorf("the session survived sign-out: %v", err)
+	}
 }

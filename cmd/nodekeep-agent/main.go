@@ -44,7 +44,7 @@ func parseConfig(args []string) (config, error) {
 	flags.Func("allowed-uid", "numeric user IDs that may call the agent, separated by commas; the agent's own user is always allowed", idList(&cfg.allowlist.UIDs))
 	flags.Func("allowed-gid", "numeric primary group IDs that may call the agent, separated by commas", idList(&cfg.allowlist.GIDs))
 	flags.BoolVar(&cfg.showVersion, "version", false, "print version information and exit")
-	if err := envflag.Parse(flags, args, "NODEKEEP_AGENT_", nil); err != nil {
+	if err := envflag.Parse(flags, args, "NODEKEEP_AGENT_", map[string]string{"version": ""}); err != nil {
 		return config{}, err
 	}
 	cfg.allowlist.UIDs = append(cfg.allowlist.UIDs, uint32(os.Getuid()))

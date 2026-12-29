@@ -40,8 +40,16 @@ export interface Stack {
   status: Status
   containers: Container[]
   memoryBytes: number | null
-  /** Null unless every container has a limit. */
+  /** Null unless every container has a limit, as far as that is known. */
   memoryLimitBytes: number | null
+}
+
+/** The worst status, or a mixed one if only some of the containers are running. */
+function combine(statuses: Status[]): Status {
+  const worst = severity.flatMap((tone) => statuses.filter((status) => status.tone === tone))[0]
+  if (!worst) return { tone: 'muted', label: 'Unknown' }
+  if (worst.tone === 'muted' && statuses.some(({ tone }) => tone === 'ok')) return { tone: 'warn', label: 'Partly running' }
+  return worst
 }
 
 const severity: Tone[] = ['fail', 'warn', 'info', 'muted', 'ok']
@@ -61,16 +69,17 @@ export function groupStacks(containers: Container[], applications: LauncherTile[
   return [...groups]
     .map(([id, members]): Stack => {
       const tile = applications.find((application) => application.id === id)
-      const statuses = members.map(containerStatus)
-      const worst = severity.flatMap((tone) => statuses.filter((status) => status.tone === tone))[0]
-      const limits = members.map((container) => container.memory_limit_bytes)
+      // A container that is not running reports neither usage nor a limit.
+      const limits = members
+        .filter((container) => container.memory_bytes !== null || container.memory_limit_bytes !== null)
+        .map((container) => container.memory_limit_bytes)
       return {
         id,
         name: tile?.name ?? id,
         icon: tile?.icon,
         host: tile && new URL(tile.url).host,
         application: members.some((container) => container.group === 'application'),
-        status: worst ?? { tone: 'muted', label: 'Unknown' },
+        status: combine(members.map(containerStatus)),
         containers: members,
         memoryBytes: sum(members.map((container) => container.memory_bytes)),
         memoryLimitBytes: limits.includes(null) ? null : sum(limits),
@@ -84,9 +93,9 @@ export function summarizeContainers(list: ContainerList): Status {
   if (!list.docker_available) return { tone: 'warn', label: 'Docker unavailable' }
   const count = (...tones: Tone[]) => list.containers.filter((container) => tones.includes(containerStatus(container).tone)).length
   const failed = count('fail')
-  const running = `${count('ok', 'info')} running`
-  if (failed > 0) return { tone: 'fail', label: `${failed} failed · ${running}` }
-  return { tone: list.containers.length > 0 ? 'ok' : 'muted', label: running }
+  const running = count('ok', 'info')
+  if (failed > 0) return { tone: 'fail', label: `${failed} failed · ${running} running` }
+  return { tone: running > 0 ? 'ok' : 'muted', label: `${running} running` }
 }
 
 /** One line about the host, for the launcher. */

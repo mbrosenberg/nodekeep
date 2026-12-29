@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { ContainerList, CurrentUser, HostStatus, Launcher as LauncherData, LauncherTile } from '../api/client'
 import { AccountContext } from '../lib/account'
@@ -41,7 +41,7 @@ const live: Live = {
   apps: { docs: 'stopped' },
   containers: { docker_available: true, observed_at: '', containers: [container, container, { state: 'restarting', health: 'unhealthy' }] } as ContainerList,
   host: {
-    receivedAt: 0,
+    receivedAt: Date.now(),
     value: {
       cpu_percent: 12,
       memory: { total_bytes: 100, used_bytes: 55, available_bytes: 45 },
@@ -91,6 +91,16 @@ describe('Launcher', () => {
     expect(screen.getByRole('link', { name: /^Apps/ }).textContent).toBe('AppsChecking…')
     expect(screen.getByRole('link', { name: /^Host/ }).textContent).toBe('HostAgent unavailable')
     expect(document.querySelector('[data-tone="ok"]')).toBeNull()
+  })
+
+  it('stops showing old data as current', () => {
+    vi.useFakeTimers()
+    const tone = () => screen.getByRole('link', { name: /^Host/ }).querySelector('[data-tone]')?.getAttribute('data-tone')
+    show(user('admin'), { ...live, host: live.host && { ...live.host, receivedAt: Date.now() } })
+    expect(tone()).toBe('ok')
+    act(() => void vi.advanceTimersByTime(60_000))
+    expect(tone()).toBe('warn')
+    vi.useRealTimers()
   })
 
   it('marks an application that stopped after the page loaded', () => {

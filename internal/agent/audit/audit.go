@@ -65,7 +65,8 @@ func NewLog(logger *slog.Logger, capacity int) *Log {
 	return &Log{logger: logger, now: time.Now, ring: make([]Event, 0, capacity), lastHash: hashchain.Genesis}
 }
 
-// Append adds a record to the chain.
+// Append adds a record to the chain. If it returns an error, the record is not
+// part of the chain.
 func (l *Log) Append(record Record) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -77,19 +78,12 @@ func (l *Log) Append(record Record) error {
 	}
 	event.Hash = hash
 
-	if len(l.ring) < cap(l.ring) {
-		l.ring = append(l.ring, event)
-	} else {
-		l.ring[l.sequence%uint64(cap(l.ring))] = event
-	}
-	l.sequence, l.lastHash = event.Sequence, event.Hash
-
 	level := slog.LevelInfo
 	if !record.Allowed {
 		level = slog.LevelWarn
 	}
-	// Written under the lock, so the output has the order of the chain.
-	l.logger.LogAttrs(context.Background(), level, "audit",
+	line := slog.NewRecord(event.Time, level, "audit", 0)
+	line.AddAttrs(
 		slog.Uint64("sequence", event.Sequence),
 		slog.Time("event_time", event.Time),
 		slog.Any("peer", record.Peer),
@@ -100,6 +94,18 @@ func (l *Log) Append(record Record) error {
 		slog.String("prev_hash", event.PrevHash),
 		slog.String("hash", event.Hash),
 	)
+	// Written under the lock, so the output has the order of the chain. The
+	// methods of slog.Logger would discard the error.
+	if err := l.logger.Handler().Handle(context.Background(), line); err != nil {
+		return fmt.Errorf("write audit event: %w", err)
+	}
+
+	if len(l.ring) < cap(l.ring) {
+		l.ring = append(l.ring, event)
+	} else {
+		l.ring[l.sequence%uint64(cap(l.ring))] = event
+	}
+	l.sequence, l.lastHash = event.Sequence, event.Hash
 	return nil
 }
 

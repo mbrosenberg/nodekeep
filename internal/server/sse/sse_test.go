@@ -142,14 +142,14 @@ func TestCloseEndsStreams(t *testing.T) {
 	if _, ok := next(); ok {
 		t.Error("stream is still open after Close()")
 	}
-	if _, _, err := broker.subscribe(true); err == nil {
+	if _, _, err := broker.subscribe("", true); err == nil {
 		t.Error("a closed broker accepted a subscriber")
 	}
 }
 
 func TestSlowSubscribersAreDropped(t *testing.T) {
 	broker := NewBroker()
-	sub, _, err := broker.subscribe(false)
+	sub, _, err := broker.subscribe("", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +172,22 @@ func TestForget(t *testing.T) {
 	broker := NewBroker()
 	publish(t, broker, "host.status", "host", true, "x")
 	broker.Forget("host")
-	if _, current, _ := broker.subscribe(true); len(current) != 0 {
+	if _, current, _ := broker.subscribe("", true); len(current) != 0 {
 		t.Errorf("current state = %v, want none", current)
+	}
+}
+
+func TestOneUserCannotTakeAllStreams(t *testing.T) {
+	broker := NewBroker()
+	for range maxPerUser {
+		if _, _, err := broker.subscribe("sam", false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := broker.subscribe("sam", false); err == nil {
+		t.Errorf("one user opened more than %d streams", maxPerUser)
+	}
+	if _, _, err := broker.subscribe("alex", true); err != nil {
+		t.Errorf("another user was refused: %v", err)
 	}
 }

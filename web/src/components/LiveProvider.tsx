@@ -21,12 +21,12 @@ export function LiveProvider({ admin, children }: { admin: boolean; children: Re
     const setContainers = (containers: ContainerList) => update({ containers, containersError: undefined })
 
     // The stream sends the current state too, but only a request reports errors.
-    const load = () => {
+    const load = (background: boolean) => {
       if (!admin) return
-      get('/api/v1/admin/host', controller.signal).then(setHost, (cause: unknown) => {
+      get('/api/v1/admin/host', controller.signal, background).then(setHost, (cause: unknown) => {
         if (!controller.signal.aborted) update({ hostError: errorMessage(cause) })
       })
-      get('/api/v1/admin/containers', controller.signal).then(setContainers, (cause: unknown) => {
+      get('/api/v1/admin/containers', controller.signal, background).then(setContainers, (cause: unknown) => {
         if (!controller.signal.aborted) update({ containersError: errorMessage(cause) })
       })
     }
@@ -51,15 +51,15 @@ export function LiveProvider({ admin, children }: { admin: boolean; children: Re
         update({ connection: 'offline' })
         // The stream cannot tell why it was refused. This request can: if the
         // session has ended, it brings up the sign-in page.
-        get('/api/v1/me', controller.signal).catch(() => undefined)
+        get('/api/v1/me', controller.signal, true).catch(() => undefined)
         retry = window.setTimeout(() => {
-          load()
+          load(true)
           connect()
         }, RETRY_MS)
       }
     }
 
-    load()
+    load(false)
     connect()
     return () => {
       controller.abort()

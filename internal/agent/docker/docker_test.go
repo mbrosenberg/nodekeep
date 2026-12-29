@@ -104,6 +104,11 @@ func TestContainers(t *testing.T) {
 	if !reflect.DeepEqual(second[1], want) {
 		t.Errorf("container = %+v, want %+v", second[1], want)
 	}
+
+	polls.Add(3600)
+	if third, err := client.Containers(context.Background()); err != nil || third[1].CPUPercent != nil {
+		t.Errorf("CPUPercent after an hour = %v, %v; want none", third[1].CPUPercent, err)
+	}
 }
 
 func TestContainersWithoutOwnMemoryLimit(t *testing.T) {
@@ -212,5 +217,18 @@ func TestReadLogsRejectsMalformedFrames(t *testing.T) {
 		if err := readLogs(bytes.NewReader(input), func(LogLine) error { return nil }); err == nil {
 			t.Errorf("%s: want an error", name)
 		}
+	}
+}
+
+func TestHangingEngine(t *testing.T) {
+	t.Parallel()
+	release := make(chan struct{})
+	socket := serveEngine(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
+	defer close(release)
+	// nodekeep-server waits 10 seconds for the agent.
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second-statsTimeout)
+	defer cancel()
+	if _, err := NewClient(socket, 0).Containers(ctx); !errors.Is(err, ErrUnavailable) {
+		t.Errorf("Containers() = %v, want ErrUnavailable before the caller gives up", err)
 	}
 }

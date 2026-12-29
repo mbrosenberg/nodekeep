@@ -119,3 +119,20 @@ func TestCollectLocalHost(t *testing.T) {
 		t.Errorf("CPUPercent = %v", got.CPUPercent)
 	}
 }
+
+func TestCollectWithoutSwapSupport(t *testing.T) {
+	files := fixture()
+	delete(files, "proc/swaps")
+	if got, err := newFixtureCollector(files).Collect(context.Background()); err != nil || len(got.Swaps) != 0 {
+		t.Errorf("Collect() = %+v, %v; want a host without swap", got.Swaps, err)
+	}
+}
+
+func TestCPUUsageAfterBreak(t *testing.T) {
+	c := newFixtureCollector(fixture())
+	// An hour ago, everything was idle. Nothing has changed in the last interval.
+	c.previous, c.sampled = cpuTimes{busy: 0, total: 1}, time.Now().Add(-time.Hour)
+	if got, err := c.Collect(context.Background()); err != nil || got.CPUPercent != 0 {
+		t.Errorf("CPUPercent = %v, %v; want that of the last interval, 0", got.CPUPercent, err)
+	}
+}

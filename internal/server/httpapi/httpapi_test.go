@@ -296,7 +296,7 @@ func TestDeniedAccessIsAudited(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if event := events[0]; event.Action != "access.denied" || event.Actor != "sam@example.com" || event.Target != "/api/v1/admin/runs" || event.Outcome != "denied" {
+	if event := events[0]; event.Action != "access.denied" || event.Actor != "sam@example.com (demo-member)" || event.Target != "/api/v1/admin/runs" || event.Outcome != "denied" {
 		t.Errorf("latest audit event = %+v", event)
 	}
 }

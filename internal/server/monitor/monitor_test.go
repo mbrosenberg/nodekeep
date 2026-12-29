@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/server/demo"
 	"github.com/mbrosenberg/nodekeep/internal/server/sse"
@@ -72,5 +73,31 @@ func TestMonitorReportsOutage(t *testing.T) {
 		if !strings.HasPrefix(event, "app.status") || !strings.Contains(event, `"status":"unknown"`) {
 			t.Errorf("event without an agent = %q, want app.status unknown", event)
 		}
+	}
+}
+
+// TestMonitorForgetsWhileIdle checks that a new subscriber is not told an
+// outdated state as if it were current.
+func TestMonitorForgetsWhileIdle(t *testing.T) {
+	broker := sse.NewBroker()
+	m := New(demo.NewSource(), broker, demo.Launcher())
+	m.poll(t.Context())
+	m.observe(t.Context()) // nobody is listening
+	m.source = failingSource{}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	stream := func() string {
+		rec := httptest.NewRecorder()
+		_ = broker.Serve(rec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/", nil), sse.Stream{Admin: true, Valid: func() bool { return true }})
+		return rec.Body.String()
+	}
+	if got := stream(); strings.Count(got, "event: ") != 1 {
+		t.Errorf("a new subscriber received outdated events:\n%s", got)
+	}
+	// Every status is published again, whether it changed or not.
+	m.poll(t.Context())
+	if got := stream(); strings.Count(got, `"status":"unknown"`) != len(demo.Launcher().Applications) {
+		t.Errorf("events after the next observation:\n%s", got)
 	}
 }

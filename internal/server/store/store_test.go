@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -197,6 +198,51 @@ func TestAuditEventsAreAppendOnly(t *testing.T) {
 		}
 		if _, err := store.VerifyAudit(t.Context()); err == nil {
 			t.Errorf("VerifyAudit() did not notice: %s", statement)
+		}
+	}
+}
+
+func TestAuditIgnoresCancellation(t *testing.T) {
+	store, _ := open(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := store.AppendAudit(ctx, AuditRecord{Actor: "sam", Action: "access.denied", Outcome: OutcomeDenied}); err != nil {
+		t.Errorf("AppendAudit() for a client that left = %v", err)
+	}
+	if events, err := store.AuditEvents(t.Context(), 1); err != nil || len(events) != 1 {
+		t.Errorf("AuditEvents() = %v, %v; want one event", events, err)
+	}
+}
+
+func TestAuditTextIsBounded(t *testing.T) {
+	store, _ := open(t)
+	for target, want := range map[string]string{
+		"/api":                     "/api",
+		"/a\xff\xfeb":              "/a?b",
+		strings.Repeat("a", 1<<20): strings.Repeat("a", maxAuditText-3) + "…",
+		strings.Repeat("é", 1000):  strings.Repeat("é", (maxAuditText-3)/2) + "…",
+	} {
+		if err := store.AppendAudit(t.Context(), AuditRecord{Target: target, Outcome: OutcomeDenied}); err != nil {
+			t.Fatal(err)
+		}
+		events, err := store.AuditEvents(t.Context(), 1)
+		if err != nil || events[0].Target != want {
+			t.Errorf("target %.20q was recorded as %.20q (%d bytes), %v", target, events[0].Target, len(events[0].Target), err)
+		}
+	}
+	if _, err := store.VerifyAudit(t.Context()); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestActorContainsSubject(t *testing.T) {
+	for want, identity := range map[string]Identity{
+		"user-1":                    {Subject: "user-1"},
+		"alex@example.com (user-1)": {Subject: "user-1", Email: "alex@example.com"},
+		"user-2":                    {Subject: "user-2", Email: strings.Repeat("a", 600)},
+	} {
+		if got := identity.Actor(); got != want {
+			t.Errorf("Actor() = %q, want %q", got, want)
 		}
 	}
 }

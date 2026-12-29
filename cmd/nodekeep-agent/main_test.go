@@ -9,6 +9,7 @@ import (
 func TestParseConfig(t *testing.T) {
 	own := uint32(os.Getuid())
 	t.Setenv("NODEKEEP_AGENT_ALLOWED_GID", "2000")
+	t.Setenv("NODEKEEP_AGENT_VERSION", "1.2.3") // not a setting
 
 	cfg, err := parseConfig([]string{"--allowed-uid", "65532, 1234", "--allowed-uid", "5"})
 	if err != nil {

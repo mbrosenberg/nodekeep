@@ -39,7 +39,8 @@ func New(source telemetry.Source, broker *sse.Broker, launcher launcher.Config) 
 }
 
 // Run observes the source until ctx is canceled. It pauses while nobody is
-// listening, so an idle server leaves the agent alone.
+// listening, so an idle server leaves the agent alone. What it knew is forgotten
+// then, because the next subscriber would take it for the current state.
 func (m *Monitor) Run(ctx context.Context) {
 	ticker := time.NewTicker(Interval)
 	defer ticker.Stop()
@@ -50,10 +51,25 @@ func (m *Monitor) Run(ctx context.Context) {
 		case <-ticker.C:
 		case <-m.broker.Joined:
 		}
-		if m.broker.Active() {
-			m.poll(ctx)
-		}
+		m.observe(ctx)
 	}
+}
+
+func (m *Monitor) observe(ctx context.Context) {
+	if m.broker.Active() {
+		m.poll(ctx)
+	} else {
+		m.forget()
+	}
+}
+
+func (m *Monitor) forget() {
+	m.broker.Forget("host")
+	m.broker.Forget("containers")
+	for id := range m.statuses {
+		m.broker.Forget("app/" + id)
+	}
+	clear(m.statuses)
 }
 
 func (m *Monitor) poll(ctx context.Context) {
@@ -77,10 +93,12 @@ func (m *Monitor) poll(ctx context.Context) {
 		m.broker.Forget("containers")
 		list = telemetry.ContainerList{ObservedAt: time.Now().UTC()}
 	}
-	for id, status := range m.launcher.Statuses(list) {
-		if m.statuses[id] != status {
-			m.statuses[id] = status
-			m.publish("app.status", "app/"+id, false, AppStatusEvent{AppID: id, Status: status, ObservedAt: list.ObservedAt})
+	statuses := m.launcher.Statuses(list)
+	// In the order of the launcher, because that of a map is random.
+	for _, app := range m.launcher.Applications {
+		if status := statuses[app.ID]; m.statuses[app.ID] != status {
+			m.statuses[app.ID] = status
+			m.publish("app.status", "app/"+app.ID, false, AppStatusEvent{AppID: app.ID, Status: status, ObservedAt: list.ObservedAt})
 		}
 	}
 }

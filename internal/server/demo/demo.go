@@ -226,18 +226,19 @@ func Seed(ctx context.Context, db *store.Store) error {
 			return err
 		}
 	}
+	admin, member := Identity(rbac.Admin).Actor(), Identity(rbac.Member).Actor()
 	for _, event := range []struct {
 		actor, action, target, outcome, detail string
 		ago                                    time.Duration
 	}{
-		{adminEmail, "session.login", "nodekeep", store.OutcomeSuccess, "signed in with a passkey", 45*time.Hour + 5*time.Minute},
-		{adminEmail, "run.start", "photos", store.OutcomeSuccess, "Deploy Photos 2.4.1", 45 * time.Hour},
-		{memberEmail, "session.login", "nodekeep", store.OutcomeSuccess, "signed in with a passkey", 31 * time.Hour},
-		{memberEmail, "access.denied", "/api/v1/admin/host", store.OutcomeDenied, "requires the admin role", 30*time.Hour + 50*time.Minute},
-		{adminEmail, "run.start", "host", store.OutcomeSuccess, "Host baseline check", 29 * time.Hour},
-		{adminEmail, "session.logout", "nodekeep", store.OutcomeSuccess, "", 28 * time.Hour},
-		{adminEmail, "session.login", "nodekeep", store.OutcomeSuccess, "signed in with a passkey", 3*time.Hour + 10*time.Minute},
-		{adminEmail, "run.start", "docs", store.OutcomeFailure, "Deploy Docs 1.8.0", 3 * time.Hour},
+		{admin, "session.login", "nodekeep", store.OutcomeSuccess, "signed in with a passkey", 45*time.Hour + 5*time.Minute},
+		{admin, "run.start", "photos", store.OutcomeSuccess, "Deploy Photos 2.4.1", 45 * time.Hour},
+		{member, "session.login", "nodekeep", store.OutcomeSuccess, "signed in with a passkey", 31 * time.Hour},
+		{member, "access.denied", "/api/v1/admin/host", store.OutcomeDenied, "requires the admin role", 30*time.Hour + 50*time.Minute},
+		{admin, "run.start", "host", store.OutcomeSuccess, "Host baseline check", 29 * time.Hour},
+		{admin, "session.logout", "nodekeep", store.OutcomeSuccess, "", 28 * time.Hour},
+		{admin, "session.login", "nodekeep", store.OutcomeSuccess, "signed in with a passkey", 3*time.Hour + 10*time.Minute},
+		{admin, "run.start", "docs", store.OutcomeFailure, "Deploy Docs 1.8.0", 3 * time.Hour},
 	} {
 		if err := db.AppendAudit(ctx, store.AuditRecord{
 			OccurredAt: now.Add(-event.ago), Actor: event.actor, Action: event.action,

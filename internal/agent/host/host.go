@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -19,6 +20,10 @@ import (
 
 // sampleInterval is the shortest period over which CPU usage is measured.
 const sampleInterval = 200 * time.Millisecond
+
+// maxSampleAge is the longest such period. After a longer break, usage is
+// measured anew, because an average over hours says nothing about the present.
+const maxSampleAge = time.Minute
 
 // Status is a snapshot of the host.
 type Status struct {
@@ -76,8 +81,9 @@ func NewCollector() *Collector {
 	return &Collector{files: os.DirFS("/"), statfs: statfs}
 }
 
-// Collect takes a snapshot. CPU usage covers the time since the previous call,
-// so the first call blocks briefly to measure one interval.
+// Collect takes a snapshot. CPU usage covers the time since the previous call.
+// The first call, and the first one after a break, blocks briefly to measure one
+// interval.
 func (c *Collector) Collect(ctx context.Context) (Status, error) {
 	status := Status{Architecture: runtime.GOARCH}
 	var err error
@@ -123,7 +129,7 @@ func (c *Collector) cpu(ctx context.Context) (float64, int, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	if c.sampled.IsZero() {
+	if c.sampled.IsZero() || time.Since(c.sampled) > maxSampleAge {
 		first, err := c.cpuTimes()
 		if err != nil {
 			return 0, 0, err
@@ -249,8 +255,12 @@ func (c *Collector) uptime() (time.Duration, error) {
 }
 
 // swaps parses /proc/swaps: Filename, Type, Size, Used, Priority; sizes in KiB.
+// Kernels built without swap support do not have the file.
 func (c *Collector) swaps() ([]Swap, error) {
 	data, err := fs.ReadFile(c.files, "proc/swaps")
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}

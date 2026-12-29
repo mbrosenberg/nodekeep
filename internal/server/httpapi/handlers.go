@@ -100,7 +100,12 @@ func (a *API) getLauncher(w http.ResponseWriter, r *http.Request, u user) error 
 }
 
 func (a *API) streamEvents(w http.ResponseWriter, r *http.Request, u user) error {
+	owner := u.Subject
+	if a.Demo {
+		owner = u.ID // all visitors share the synthetic users
+	}
 	err := a.Events.Serve(w, r, sse.Stream{
+		User:  owner,
 		Admin: u.Role == rbac.Admin,
 		Roles: []string{string(u.Role)},
 		Valid: func() bool {

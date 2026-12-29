@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { ApiError, errorMessage, get, isAdmin, logout, SESSION_ENDED, setDemoRole, type CurrentUser, type DemoRole } from './api/client'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { Link } from './components/Link'
 import { LiveProvider } from './components/LiveProvider'
 import { Screen } from './components/Screen'
@@ -137,9 +138,11 @@ function Signed({ user, switchRole, signOut }: SignedProps) {
     page = <Unavailable title="Administrators only" detail="Your account does not have access to this area." />
   } else {
     page = (
-      <Suspense fallback={<Loading />}>
-        <AdminShell path={path} />
-      </Suspense>
+      <ErrorBoundary>
+        <Suspense fallback={<Loading />}>
+          <AdminShell path={path} />
+        </Suspense>
+      </ErrorBoundary>
     )
   }
   return (

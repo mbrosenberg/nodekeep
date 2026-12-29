@@ -13,6 +13,9 @@ EnvironmentFile=-/etc/nodekeep/agent.env
 ExecStart=/usr/local/bin/nodekeep-agent
 Restart=on-failure
 RestartSec=2
+# The journal holds the complete audit trail. By default it drops messages when a
+# service writes many, which a compromised server could cause on purpose.
+LogRateLimitIntervalSec=0
 MemoryMax=96M
 TasksMax=64
 

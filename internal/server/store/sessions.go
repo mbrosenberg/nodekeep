@@ -1,7 +1,6 @@
 package store
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -21,8 +20,18 @@ type Identity struct {
 	AuthenticatedAt time.Time
 }
 
-// Actor returns the name under which the audit log records the user.
-func (i Identity) Actor() string { return cmp.Or(i.Email, i.Subject) }
+// maxEmailBytes is the longest address that can receive mail (RFC 5321).
+const maxEmailBytes = 254
+
+// Actor returns the name under which the audit log records the user. It always
+// ends with the subject, because users may be able to change their email address
+// at the provider, even to that of someone else.
+func (i Identity) Actor() string {
+	if i.Email == "" || len(i.Email) > maxEmailBytes {
+		return i.Subject
+	}
+	return i.Email + " (" + i.Subject + ")"
+}
 
 // Session is a signed-in browser. ID is a hash of the cookie value, so that a
 // copy of the database does not contain usable cookies.

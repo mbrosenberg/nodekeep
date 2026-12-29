@@ -68,8 +68,12 @@ async function request(path: string, init?: RequestInit): Promise<Response> {
   throw new ApiError(response.status, problem?.detail ?? problem?.title ?? `Request failed (${response.status}).`)
 }
 
-export async function get<Path extends ResourcePath>(path: Path, signal?: AbortSignal): Promise<Resource<Path>> {
-  const response = await request(path, { signal })
+/**
+ * Loads a resource. Set background for requests that no action of the user has
+ * caused, so that a forgotten page does not keep its session alive.
+ */
+export async function get<Path extends ResourcePath>(path: Path, signal?: AbortSignal, background = false): Promise<Resource<Path>> {
+  const response = await request(path, { signal, headers: background ? { 'Nodekeep-Background': '1' } : undefined })
   return (await response.json()) as Resource<Path>
 }
 

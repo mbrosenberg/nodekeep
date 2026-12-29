@@ -9,6 +9,7 @@ import { useAccount } from '../lib/account'
 import { summarizeContainers, summarizeHost, type Status } from '../lib/containers'
 import { useLive, type Live } from '../lib/live'
 import { iconColors } from '../lib/tones'
+import { useStaleSince } from '../lib/useStaleSince'
 
 // All tiles have the same size, whatever they contain.
 const tileClass =
@@ -45,16 +46,17 @@ function ApplicationTile({ tile, status }: { tile: LauncherTile; status: AppStat
   )
 }
 
-function adminStatus(tile: LauncherTile, live: Live): Status {
+function adminStatus(tile: LauncherTile, live: Live, stale: boolean): Status {
   if (tile.plannedMilestone) return { tone: 'muted', label: `Not available yet · ${tile.plannedMilestone}` }
+  if (stale) return { tone: 'warn', label: 'No recent data' }
   if (tile.id === 'apps' && live.containers) return summarizeContainers(live.containers)
   if (tile.id === 'host' && live.host) return summarizeHost(live.host.value)
   const failed = tile.id === 'apps' ? live.containersError : live.hostError
   return failed ? { tone: 'warn', label: 'Agent unavailable' } : { tone: 'muted', label: 'Checking…' }
 }
 
-function AdminTile({ tile, live }: { tile: LauncherTile; live: Live }) {
-  const status = adminStatus(tile, live)
+function AdminTile({ tile, live, stale }: { tile: LauncherTile; live: Live; stale: boolean }) {
+  const status = adminStatus(tile, live, stale)
   return (
     <Link href={tile.url} className={tileClass}>
       <TileBody tile={tile} arrow="chevron">
@@ -121,6 +123,7 @@ function signInMethod({ authentication }: CurrentUser): string {
 export function Launcher() {
   const { user, launcher, launcherError } = useAccount()
   const live = useLive()
+  const stale = useStaleSince() !== null
   const [query, setQuery] = useState('')
 
   const needle = query.trim().toLowerCase()
@@ -180,7 +183,7 @@ export function Launcher() {
             }
           >
             {admin.map((tile) => (
-              <AdminTile key={tile.id} tile={tile} live={live} />
+              <AdminTile key={tile.id} tile={tile} live={live} stale={stale} />
             ))}
           </Section>
         )}

@@ -56,6 +56,8 @@ generate: ## Generate code from the contracts
 generate-check: ## Check that the generated Go code matches the contract
 	cd proto && $(BUF) generate
 	git diff --exit-code -- internal/gen
+	@new="$$(git ls-files --others --exclude-standard -- internal/gen)"; \
+	if [ -n "$$new" ]; then echo "Commit the generated files:"; echo "$$new"; exit 1; fi
 
 .PHONY: test
 test: ## Run Go tests with the race detector

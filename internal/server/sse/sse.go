@@ -20,6 +20,8 @@ const (
 	queueLength = 64
 	// maxSubscribers bounds open streams.
 	maxSubscribers = 256
+	// maxPerUser keeps one user from taking all of them.
+	maxPerUser = 32
 )
 
 // errUnavailable means that no more streams can be opened.
@@ -34,6 +36,7 @@ type Event struct {
 }
 
 type subscriber struct {
+	user  string
 	admin bool
 	queue chan Event // closed when the stream must end
 }
@@ -129,13 +132,22 @@ func (b *Broker) remove(sub *subscriber) {
 }
 
 // subscribe registers a subscriber and returns the current state.
-func (b *Broker) subscribe(admin bool) (*subscriber, []Event, error) {
+func (b *Broker) subscribe(user string, admin bool) (*subscriber, []Event, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed || len(b.subscribers) >= maxSubscribers {
 		return nil, nil, errUnavailable
 	}
-	sub := &subscriber{admin: admin, queue: make(chan Event, queueLength)}
+	open := 0
+	for sub := range b.subscribers {
+		if sub.user == user {
+			open++
+		}
+	}
+	if open >= maxPerUser {
+		return nil, nil, errUnavailable
+	}
+	sub := &subscriber{user: user, admin: admin, queue: make(chan Event, queueLength)}
 	b.subscribers[sub] = struct{}{}
 	var current []Event
 	for _, key := range b.keys {
@@ -152,6 +164,8 @@ func (b *Broker) subscribe(admin bool) (*subscriber, []Event, error) {
 
 // Stream describes the user of a stream.
 type Stream struct {
+	// User identifies whose streams are counted together.
+	User  string
 	Admin bool
 	// Roles is sent with the first event.
 	Roles []string
@@ -163,7 +177,7 @@ type Stream struct {
 // Serve streams events until the client disconnects, the broker closes, or the
 // stream is no longer valid. It returns an error only if nothing was sent.
 func (b *Broker) Serve(w http.ResponseWriter, r *http.Request, stream Stream) error {
-	sub, current, err := b.subscribe(stream.Admin)
+	sub, current, err := b.subscribe(stream.User, stream.Admin)
 	if err != nil {
 		return err
 	}

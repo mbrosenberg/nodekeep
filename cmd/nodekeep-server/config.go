@@ -59,7 +59,8 @@ func parseConfig(args []string) (config, error) {
 	flags.StringVar(&cfg.groupsClaim, "oidc-groups-claim", "groups", "claim that lists the user's groups")
 	flags.StringVar(&cfg.adminGroup, "oidc-admin-group", rbac.DefaultAdminGroup, "group whose members are administrators")
 	flags.BoolVar(&cfg.showVersion, "version", false, "print version information and exit")
-	if err := envflag.Parse(flags, args, "NODEKEEP_", map[string]string{"demo": "NODEKEEP_DEMO_MODE"}); err != nil {
+	// Deployments often keep the version to install in NODEKEEP_VERSION.
+	if err := envflag.Parse(flags, args, "NODEKEEP_", map[string]string{"demo": "NODEKEEP_DEMO_MODE", "version": ""}); err != nil {
 		return config{}, err
 	}
 	if cfg.showVersion {
