@@ -1,0 +1,18 @@
+# The name of the directory is the name of the Compose project.
+services:
+  web:
+    image: registry.example.net/demo/notes:3.1.0
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8104:8080"
+    environment:
+      TZ: Etc/UTC
+    volumes:
+      - data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+
+volumes:
+  data:

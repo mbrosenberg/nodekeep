@@ -1,0 +1,40 @@
+# A stack with two services behind Traefik, which finds "photos-web" in the network
+# platform. deploy/platform/traefik/dynamic explains how to add a route.
+
+# Nodekeep links a stack with the secrets whose paths it mentions. It does not put their
+# values into containers: here, files on the host have them.
+x-secrets: [secret/apps/photos/database]
+
+services:
+  web:
+    image: registry.example.net/demo/photos:2.4.1
+    container_name: photos-web
+    restart: unless-stopped
+    environment:
+      TZ: Etc/UTC
+      UPLOAD_LIMIT: 200M
+      DB_PASSWORD_FILE: /run/secrets/photos/password
+    volumes:
+      - /srv/stacks/photos/library:/data
+      - /srv/nodekeep/secrets/photos:/run/secrets/photos:ro
+    networks: [platform]
+    mem_limit: 256m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+  worker:
+    image: registry.example.net/demo/photos:2.4.1
+    command: [worker]
+    restart: unless-stopped
+    environment:
+      TZ: Etc/UTC
+      DB_PASSWORD_FILE: /run/secrets/photos/password
+    volumes:
+      - /srv/stacks/photos/library:/data
+      - /srv/nodekeep/secrets/photos:/run/secrets/photos:ro
+    mem_limit: 128m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+networks:
+  platform:
+    external: true

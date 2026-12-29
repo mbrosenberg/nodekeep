@@ -1,0 +1,25 @@
+# DNS server for the local network. It answers for DOMAIN with the address of this host,
+# and forwards everything else. Enter the address of this host as the DNS server in the
+# settings of the router.
+services:
+  coredns:
+    image: coredns/coredns:1.15.0
+    container_name: coredns
+    restart: unless-stopped
+    command: [-conf, /etc/coredns/Corefile]
+    environment:
+      DOMAIN: ${DOMAIN:?}
+      HOST_IP: ${HOST_IP:?}
+      UPSTREAM_DNS_1: ${UPSTREAM_DNS_1:?}
+      UPSTREAM_DNS_2: ${UPSTREAM_DNS_2:?}
+    ports:
+      # Not on all addresses, because systemd-resolved uses port 53 of 127.0.0.53.
+      - "${HOST_IP}:53:53/udp"
+      - "${HOST_IP}:53:53/tcp"
+    volumes:
+      - ./Corefile:/etc/coredns/Corefile:ro
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m

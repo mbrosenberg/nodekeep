@@ -1,0 +1,6 @@
+{# A task of this role looks for the next line. Hosts that have it must stay recognizable. #}
+# Managed by the host baseline of Nodekeep.
+[zram0]
+zram-size = {{ zram_size }}
+compression-algorithm = {{ zram_algorithm }}
+swap-priority = 100
