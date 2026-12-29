@@ -395,9 +395,14 @@ func (n *Node) kernelNames(name string) ([]string, error) {
 		}
 		return []string{path}, nil
 	}
-	found := n.glob("/proc/sys/" + path)
-	for i := range found {
-		found[i] = strings.TrimPrefix(found[i], "/proc/sys/")
+	var found []string
+	for _, file := range n.glob("/proc/sys/" + path) {
+		// The bridge handles the packets of its ports. Docker makes and removes them all the
+		// time, one for each network of a container.
+		if n.exists("/sys/class/net/" + filepath.Base(filepath.Dir(file)) + "/brport") {
+			continue
+		}
+		found = append(found, strings.TrimPrefix(file, "/proc/sys/"))
 	}
 	return found, nil
 }
