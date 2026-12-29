@@ -23,7 +23,7 @@ info:
 
     Fields of the administration endpoints are written in snake case. The older
     endpoints keep their camel case names.
-  version: 0.6.0
+  version: 0.7.0
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -393,6 +393,8 @@ paths:
                     stack: budget
                     service: web
                     group: application
+                    scope: app
+                    role: app
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -618,6 +620,8 @@ paths:
                     change_count: 2
                     running_containers: 0
                     total_containers: 1
+                    scope: app
+                    role: app
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -661,6 +665,8 @@ paths:
                   change_count: 2
                   running_containers: 0
                   total_containers: 1
+                  scope: app
+                  role: app
                 commit_sha: c4e8a17f0b9d52634e7a8c1f3d6b50927ae4f18d
                 observed_at: '2026-01-02T03:04:05Z'
                 services:
@@ -739,6 +745,197 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/AgentUnavailable'
+
+  /api/v1/admin/image-updates:
+    get:
+      operationId: listImageUpdates
+      summary: List image updates
+      description: |
+        Tells for the image of every container whether its registry has a newer
+        version. The containers of a service are one entry, and so are containers
+        without a service that run the same image. Sorted by stack, service, and
+        image.
+
+        The host agent asks the registries in the background and keeps each answer
+        for six hours, so this request never waits for a registry. It only reads
+        what a registry tells everybody, and sends no credentials. Until an image
+        was asked about, its status is `unknown`. If the agent may not contact
+        registries, `enabled` is false and the list is empty.
+      tags: [Administration]
+      responses:
+        '200':
+          description: The requested data.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImageUpdateList'
+              example:
+                enabled: true
+                docker_available: true
+                observed_at: '2026-01-02T03:04:05Z'
+                updates:
+                  - image: demo/photos:2.4.1
+                    stack: photos
+                    service: web
+                    container_names: [photos-web]
+                    scope: app
+                    current_tag: 2.4.1
+                    available_tag: 2.5.0
+                    update_available: true
+                    status: available
+                    message: ''
+                    checked_at: '2026-01-02T01:04:05Z'
+                    managed: true
+                  - image: demo/recipes:0.9.6
+                    stack: recipes
+                    service: web
+                    container_names: [recipes-web]
+                    scope: app
+                    current_tag: 0.9.6
+                    available_tag: null
+                    update_available: false
+                    status: current
+                    message: ''
+                    checked_at: '2026-01-02T01:04:05Z'
+                    managed: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/AgentUnavailable'
+
+  /api/v1/admin/stacks/{name}/image-update:
+    parameters:
+      - $ref: '#/components/parameters/StackName'
+    get:
+      operationId: reviewImageUpdate
+      summary: Review the change of an image tag
+      description: |
+        Shows how the Compose file of the stack would change if the image of one
+        service got another tag. Nothing changes. Only the tag can be chosen: the
+        registry and the name of the image stay as they are.
+
+        The response is 404 if the stack or the service does not exist. It is 409 if
+        the service has the tag already, if its image is pinned to a digest, if the
+        line that names the image cannot be changed safely, and if the local copy
+        of the repository contains changes that are not committed.
+      tags: [Administration]
+      parameters:
+        - name: service
+          in: query
+          description: Name of the service in the Compose file.
+          required: true
+          schema:
+            $ref: '#/components/schemas/ServiceName'
+        - name: tag
+          in: query
+          description: The new tag.
+          required: true
+          schema:
+            $ref: '#/components/schemas/ImageTag'
+      responses:
+        '200':
+          description: The change.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImageChange'
+              example:
+                stack: photos
+                service: web
+                path: stacks/photos/compose.yaml
+                line: 3
+                current_image: demo/photos:2.4.1
+                proposed_image: demo/photos:2.5.0
+                commit_sha: c4e8a17f0b9d52634e7a8c1f3d6b50927ae4f18d
+                has_remote: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/AgentUnavailable'
+    post:
+      operationId: applyImageUpdate
+      summary: Change an image tag and apply the stack
+      description: |
+        Starts a run that commits the reviewed change to the configuration
+        repository, publishes the commit if the repository has a remote, and applies
+        the stack. It returns without waiting for the run. The audit log records the
+        request before anything happens.
+
+        This requires a step-up. Clients must send the commit of the review. If the
+        repository has moved on since, the request is rejected with 409, and so in
+        every case in which the review is. A request that is rejected here changes
+        nothing and starts no run.
+
+        If the remote does not accept the commit, the run takes it back and fails.
+        If the stack cannot be applied afterwards, the commit stays, the run fails
+        and names the commit, and the stack shows as drifted.
+      tags: [Administration]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImageUpdateRequest'
+            example:
+              service: web
+              tag: 2.5.0
+              commit_sha: c4e8a17f0b9d52634e7a8c1f3d6b50927ae4f18d
+      responses:
+        '202':
+          description: The run has started.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Run'
+              example:
+                id: '490'
+                kind: image.update
+                title: Update web of photos to 2.5.0
+                target: photos
+                status: running
+                actor: alex@example.com (6f1d2c0e-user)
+                initiator: alex@example.com (6f1d2c0e-user)
+                commit_sha: c4e8a17f0b9d52634e7a8c1f3d6b50927ae4f18d
+                started_at: '2026-01-02T03:04:05Z'
+                finished_at: null
+                summary: ''
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/ForbiddenOrStepUp'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -933,6 +1130,10 @@ paths:
 
         Only `secret/platform/<service>/<topic>` and `secret/apps/<app>/<topic>` are
         listed. If OpenBao cannot be used, the response is 409 with the reason.
+
+        `renders` tells for each stack how its containers get their secrets, and
+        whether they run with the versions that are stored: a secret that was
+        changed reaches the containers when the stack is applied again.
       tags: [Administration]
       responses:
         '200':
@@ -952,9 +1153,31 @@ paths:
                     target: budget
                     topic: db
                     keys: [DATABASE_URL, DB_PASSWORD]
-                    version: 4
+                    version: 5
                     updated_at: '2026-01-02T03:04:05Z'
                     referenced_by: [budget]
+                renders:
+                  - stack: budget
+                    render_mode: tmpfs
+                    saved_version: 5
+                    running_version: 4
+                    drifted: true
+                    rendered_at: '2025-12-24T03:04:05Z'
+                    secret_keys: [DATABASE_URL, DB_PASSWORD]
+                    sources:
+                      - path: secret/apps/budget/db
+                        saved_version: 5
+                        running_version: 4
+                    message: ''
+                  - stack: notes
+                    render_mode: env_file
+                    saved_version: null
+                    running_version: null
+                    drifted: false
+                    rendered_at: null
+                    secret_keys: []
+                    sources: []
+                    message: ''
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -1060,11 +1283,19 @@ paths:
       operationId: getSecurityPosture
       summary: Get the security posture
       description: |
-        Describes known vulnerabilities in the images of the containers, as found by
-        the last Trivy scan, and the TLS certificate. Problems of the scanner and of
-        the certificate are part of the response.
+        Describes known vulnerabilities in the images of the containers, and in the
+        packages of the host if the agent scans them, as found by the last Trivy
+        scans, and the TLS certificate. Problems of the scanner, of the certificate,
+        and of `waivers.yaml` are part of the response.
 
-        The server keeps the last scan, so it survives a restart of the host agent.
+        Each vulnerability names the containers and the stack that it affects, so
+        clients can show it per container, and filter by host, platform, and
+        applications. A vulnerability that `waivers.yaml` in the configuration
+        repository accepts is still listed and counted, and marked as `waived`.
+        When its waiver has expired, it counts as before and still shows the waiver.
+
+        The server keeps the result of every image, so it survives a restart of the
+        host agent, and a scan of a single image leaves the others as they are.
       tags: [Administration]
       responses:
         '200':
@@ -1082,12 +1313,12 @@ paths:
                   message: ''
                 last_scan:
                   finished_at: '2026-01-02T03:04:05Z'
-                  target_count: 8
+                  target_count: 2
                   failed_target_count: 0
                   counts:
                     critical: 0
                     high: 1
-                    medium: 0
+                    medium: 1
                     low: 0
                     unknown: 0
                   vulnerabilities:
@@ -1098,6 +1329,52 @@ paths:
                       severity: high
                       target: demo/photos:2.4.1
                       title: Out-of-bounds read while parsing image metadata
+                      container_names: [photos-web, photos-worker]
+                      stack_name: photos
+                      scope: app
+                      waived: false
+                      waiver: null
+                    - id: CVE-2099-0005
+                      package: yaml-reader
+                      installed_version: 3.0.1
+                      fixed_version: ''
+                      severity: medium
+                      target: demo/recipes:0.9.6
+                      title: Uncontrolled recursion in aliases
+                      container_names: [recipes-web]
+                      stack_name: recipes
+                      scope: app
+                      waived: true
+                      waiver:
+                        reason: There is no fixed version yet, and only signed-in users reach Recipes.
+                        expires_at: '2026-03-01T00:00:00Z'
+                        expired: false
+                  images:
+                    - image: demo/photos:2.4.1
+                      last_scanned_at: '2026-01-02T03:04:05Z'
+                      container_names: [photos-web, photos-worker]
+                      stack_name: photos
+                      scope: app
+                      counts:
+                        critical: 0
+                        high: 1
+                        medium: 0
+                        low: 0
+                        unknown: 0
+                      failed: false
+                    - image: demo/recipes:0.9.6
+                      last_scanned_at: '2026-01-02T03:04:05Z'
+                      container_names: [recipes-web]
+                      stack_name: recipes
+                      scope: app
+                      counts:
+                        critical: 0
+                        high: 0
+                        medium: 1
+                        low: 0
+                        unknown: 0
+                      failed: false
+                  waived_count: 1
                 certificate:
                   status: valid
                   subject: home.example.dev
@@ -1106,6 +1383,15 @@ paths:
                   expires_at: '2026-03-04T03:04:05Z'
                   days_remaining: 61
                   message: ''
+                waivers:
+                  - cve_id: CVE-2099-0005
+                    image: demo/recipes
+                    stack: recipes
+                    reason: There is no fixed version yet, and only signed-in users reach Recipes.
+                    expires_at: '2026-03-01T00:00:00Z'
+                    expired: false
+                    match_count: 1
+                waivers_message: ''
                 observed_at: '2026-01-02T03:04:05Z'
         '401':
           $ref: '#/components/responses/Unauthorized'
@@ -1121,10 +1407,38 @@ paths:
       operationId: runSecurityScan
       summary: Scan images for vulnerabilities
       description: |
-        Starts a run that scans the image of each container with Trivy, and returns
-        without waiting for it. The request is rejected with 409 while another scan
-        is in progress, and if Trivy is not installed.
+        Starts a run that scans images with Trivy, and returns without waiting for
+        it. Without a body, the scan covers the image of each container, and the
+        packages of the host if the agent scans them.
+
+        The body can limit the scan to the containers with a given image, name, or
+        stack, for example to scan a single image again after an update. If no
+        container of the host fits, the response is 404 and nothing is recorded: an
+        image that the host does not use cannot be scanned. The results of all other
+        images stay as they are.
+
+        The request is rejected with 409 while another scan is in progress, and if
+        Trivy is not installed.
       tags: [Administration]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScanRequest'
+            examples:
+              container:
+                summary: The image of one container.
+                value:
+                  container: photos-web
+              stack:
+                summary: The images of the containers of a stack.
+                value:
+                  stack: photos
+              image:
+                summary: One image.
+                value:
+                  image: demo/photos:2.4.1
       responses:
         '202':
           description: The run has started.
@@ -1147,12 +1461,95 @@ paths:
                 started_at: '2026-01-02T03:04:05Z'
                 finished_at: null
                 summary: ''
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/AgentUnavailable'
+
+  /api/v1/admin/hardening:
+    get:
+      operationId: listContainerHardening
+      summary: List how the containers are confined
+      description: |
+        Returns for every container, sorted by name, the result of nine checks that
+        tell what a compromised program in it could do. The host agent derives them
+        from the settings that the container engine reports. It reads no file and
+        nothing inside a container, and **never the value of an environment
+        variable**.
+
+        A check that does not pass is not always a weakness: the reverse proxy has to
+        publish ports, and Nodekeep has to be in its own network. Such a fact has
+        `expected` set, by the role of the stack, and does not count as a finding.
+      tags: [Administration]
+      responses:
+        '200':
+          description: The requested data.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HardeningList'
+              example:
+                docker_available: true
+                observed_at: '2026-01-02T03:04:05Z'
+                containers:
+                  - container_id: 5dec5a599289a609a956627b65b1b36f49fcd3883d7a743dbf9f602666a04f1c
+                    container_name: traefik
+                    stack: traefik
+                    scope: platform
+                    role: ingress
+                    finding_count: 0
+                    facts:
+                      - {check: non_root, passed: true, expected: false, reason: ''}
+                      - {check: not_privileged, passed: true, expected: false, reason: ''}
+                      - {check: read_only_rootfs, passed: true, expected: false, reason: ''}
+                      - {check: no_docker_sock, passed: true, expected: false, reason: ''}
+                      - {check: caps_dropped, passed: true, expected: false, reason: ''}
+                      - {check: no_new_privileges, passed: true, expected: false, reason: ''}
+                      - {check: memory_limit_set, passed: true, expected: false, reason: ''}
+                      - check: isolated_from_control_net
+                        passed: false
+                        expected: true
+                        reason: Is in the network nodekeep-control, as the reverse proxy must be.
+                      - check: no_public_ports
+                        passed: false
+                        expected: true
+                        reason: Publishes ports 80/tcp and 443/tcp, as the reverse proxy must.
+                  - container_id: f56d82c9695c9755a8f63252d2e1300890d9315f88106c94f9984d28f2c9394c
+                    container_name: notes-web
+                    stack: notes
+                    scope: app
+                    role: app
+                    finding_count: 1
+                    facts:
+                      - {check: non_root, passed: true, expected: false, reason: ''}
+                      - {check: not_privileged, passed: true, expected: false, reason: ''}
+                      - check: read_only_rootfs
+                        passed: false
+                        expected: false
+                        reason: Can write to its root file system.
+                      - {check: no_docker_sock, passed: true, expected: false, reason: ''}
+                      - {check: caps_dropped, passed: true, expected: false, reason: ''}
+                      - {check: no_new_privileges, passed: true, expected: false, reason: ''}
+                      - {check: memory_limit_set, passed: true, expected: false, reason: ''}
+                      - {check: isolated_from_control_net, passed: true, expected: false, reason: ''}
+                      - {check: no_public_ports, passed: true, expected: false, reason: ''}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalError'
         '503':
@@ -1522,6 +1919,309 @@ paths:
                 started_at: '2026-01-02T03:04:05Z'
                 finished_at: null
                 summary: ''
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/ForbiddenOrStepUp'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/AgentUnavailable'
+
+  /api/v1/admin/firewall:
+    get:
+      operationId: getFirewall
+      summary: Get the state of the firewall
+      description: |
+        Describes the firewall of the host, UFW, and compares it with `firewall.yaml`
+        in the configuration repository. This changes nothing. Problems of the
+        firewall and of the file are part of the response.
+
+        `changes` lists what an apply would do. Rules that permit incoming
+        connections to a port of the SSH server are marked as `protected`: no apply
+        removes them, whatever the file says.
+      tags: [Administration]
+      responses:
+        '200':
+          description: The requested data.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Firewall'
+              example:
+                status: ready
+                message: ''
+                enabled: true
+                default_incoming: deny
+                default_outgoing: allow
+                ssh_ports: [22]
+                sync_state: pending
+                rules:
+                  - port: '22'
+                    proto: tcp
+                    direction: in
+                    source: ''
+                    action: allow
+                    comment: SSH
+                    protected: true
+                    interface: ''
+                    spec: allow 22/tcp comment 'SSH'
+                    managed: true
+                  - port: '443'
+                    proto: tcp
+                    direction: in
+                    source: ''
+                    action: allow
+                    comment: HTTPS
+                    protected: false
+                    interface: ''
+                    spec: allow 443/tcp comment 'HTTPS'
+                    managed: true
+                desired:
+                  default_incoming: deny
+                  default_outgoing: allow
+                  rules:
+                    - port: '22'
+                      proto: tcp
+                      direction: in
+                      source: ''
+                      action: allow
+                      comment: SSH
+                      protected: false
+                      interface: ''
+                      spec: ''
+                      managed: true
+                    - port: '443'
+                      proto: tcp
+                      direction: in
+                      source: ''
+                      action: allow
+                      comment: HTTPS
+                      protected: false
+                      interface: ''
+                      spec: ''
+                      managed: true
+                    - port: '443'
+                      proto: udp
+                      direction: in
+                      source: ''
+                      action: allow
+                      comment: HTTP/3
+                      protected: false
+                      interface: ''
+                      spec: ''
+                      managed: true
+                desired_message: ''
+                changes:
+                  - kind: add_rule
+                    rule:
+                      port: '443'
+                      proto: udp
+                      direction: in
+                      source: ''
+                      action: allow
+                      comment: HTTP/3
+                      protected: false
+                      interface: ''
+                      spec: ''
+                      managed: true
+                    policy: null
+                commit_sha: c4e8a17f0b9d52634e7a8c1f3d6b50927ae4f18d
+                observed_at: '2026-01-02T03:04:05Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/AgentUnavailable'
+
+  /api/v1/admin/firewall/apply:
+    post:
+      operationId: applyFirewall
+      summary: Apply the firewall rules
+      description: |
+        Starts a run that brings the firewall to the state in `firewall.yaml`, and
+        returns without waiting for it. The client can choose no rule: the file in
+        the configuration repository is all that counts. The audit log records the
+        request before anything happens.
+
+        This requires a step-up. Clients should send the commit whose changes the
+        user has reviewed. If the repository has moved on since, the request is
+        rejected with 409.
+
+        **Access by SSH cannot be locked out.** Before anything changes, the host
+        agent asks the SSH server for its ports, and checks that incoming connections
+        to each of them stay permitted. It refuses the whole file with 409 if one of
+        its rules blocks such a port, if the firewall would start to block
+        connections by default while no rule permits such a port, and if the ports
+        are not known. It never removes a protected rule, and it leaves rules alone
+        that it cannot read. `desired_message` of the state tells in advance why an
+        apply would be refused.
+
+        The request is also rejected with 409 while another apply is in progress,
+        if there is no `firewall.yaml` or it cannot be used, and if the agent may
+        not change the firewall.
+      tags: [Administration]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApplyFirewallRequest'
+            example:
+              commit_sha: c4e8a17f0b9d52634e7a8c1f3d6b50927ae4f18d
+      responses:
+        '202':
+          description: The run has started.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Run'
+              example:
+                id: '491'
+                kind: firewall.apply
+                title: Apply firewall rules
+                target: host
+                status: running
+                actor: alex@example.com (6f1d2c0e-user)
+                initiator: alex@example.com (6f1d2c0e-user)
+                commit_sha: c4e8a17f0b9d52634e7a8c1f3d6b50927ae4f18d
+                started_at: '2026-01-02T03:04:05Z'
+                finished_at: null
+                summary: ''
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/ForbiddenOrStepUp'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/AgentUnavailable'
+
+  /api/v1/admin/self-upgrade:
+    get:
+      operationId: getSelfUpgrade
+      summary: Get the state of Nodekeep upgrades
+      description: |
+        Compares the version of Nodekeep on this host with the latest release, and
+        describes the last upgrade that this host has started. Problems are part of
+        the response.
+
+        The host agent reads the latest release at most every six hours, so this
+        request does not wait long for another host. If the releases cannot be
+        read, `latest_version` is null and `message` tells why.
+      tags: [Administration]
+      responses:
+        '200':
+          description: The requested data.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SelfUpgrade'
+              example:
+                status: ready
+                message: ''
+                current_version: v0.4.0
+                latest_version: v0.4.1
+                update_available: true
+                release_url: https://releases.example.net/nodekeep/v0.4.1
+                release_notes: |-
+                  ## What's changed
+
+                  - Scans of a single image keep the findings of the other images.
+                published_at: '2026-01-01T12:00:00Z'
+                checked_at: '2026-01-02T02:50:05Z'
+                last_upgrade:
+                  status: succeeded
+                  target_version: v0.4.0
+                  previous_version: v0.3.2
+                  actor: alex@example.com (6f1d2c0e-user)
+                  started_at: '2025-12-20T03:04:05Z'
+                  finished_at: '2025-12-20T03:05:19Z'
+                  message: Nodekeep v0.4.0 is running.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/AgentUnavailable'
+
+  /api/v1/admin/self-upgrade/apply:
+    post:
+      operationId: applySelfUpgrade
+      summary: Upgrade Nodekeep
+      description: |
+        Starts a run that upgrades Nodekeep on this host to a release, and returns
+        without waiting for it. The audit log records the request before anything
+        happens.
+
+        This requires a step-up. The version is all that a request chooses, and it
+        must be that of a release that is newer than the installed version. The
+        upgrade downloads the release and its `checksums.txt`, verifies the SHA-256
+        checksum of what it has downloaded, installs the files, and restarts the
+        services. If the new version does not become healthy, it puts the previous
+        one back.
+
+        The upgrade runs apart from Nodekeep, so that it survives the restart. The
+        server and the agent are briefly unavailable in between: clients should
+        expect failed requests, and then read the run again. The run ends when the
+        upgrade has, with its result.
+
+        The request is rejected with 409 while another upgrade is in progress, if
+        the version is not newer than the installed one, and if this host cannot
+        upgrade itself.
+      tags: [Administration]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SelfUpgradeRequest'
+            example:
+              version: v0.4.1
+      responses:
+        '202':
+          description: The run has started.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Run'
+              example:
+                id: '492'
+                kind: self.upgrade
+                title: Upgrade Nodekeep to v0.4.1
+                target: host
+                status: running
+                actor: alex@example.com (6f1d2c0e-user)
+                initiator: alex@example.com (6f1d2c0e-user)
+                commit_sha: ''
+                started_at: '2026-01-02T03:04:05Z'
+                finished_at: null
+                summary: ''
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -2214,7 +2914,7 @@ components:
 
     Container:
       type: object
-      required: [id, name, image, status, state, health, memory_bytes, memory_limit_bytes, cpu_percent, created_at, stack, service, group]
+      required: [id, name, image, status, state, health, memory_bytes, memory_limit_bytes, cpu_percent, created_at, stack, service, group, scope, role]
       properties:
         id:
           type: string
@@ -2256,6 +2956,31 @@ components:
           type: string
           description: "`application` if the stack belongs to a launcher application."
           enum: [application, platform]
+        scope:
+          description: Scope of the stack, or of the container by its name if it has no stack.
+          $ref: '#/components/schemas/StackScope'
+        role:
+          description: Role of the stack, or of the container by its name if it has no stack.
+          $ref: '#/components/schemas/StackRole'
+
+    StackScope:
+      type: string
+      description: |
+        Whether a stack is part of the platform that the host needs to work, or an
+        application. The configuration repository can say so in `nodekeep.yaml`.
+        Without that, the stacks `traefik`, `coredns`, `pocket-id`, `openbao`, and
+        `nodekeep` belong to the platform, and all others are applications.
+      enum: [platform, app]
+
+    StackRole:
+      type: string
+      description: |
+        What a stack is for. The role decides which behavior of its containers is
+        expected: the reverse proxy (`ingress`) publishes ports, for example. Without
+        a role in `nodekeep.yaml`, the five stacks named under the scope have the
+        roles `ingress`, `dns`, `identity`, `secret-store`, and `control-plane`, in
+        that order, and all others have the role `app`.
+      enum: [ingress, dns, identity, secret-store, control-plane, app]
 
     ContainerLogs:
       type: object
@@ -2378,7 +3103,7 @@ components:
     Stack:
       description: One Compose project in the configuration repository.
       type: object
-      required: [name, path, drift, message, services, images, change_count, running_containers, total_containers]
+      required: [name, path, drift, message, services, images, change_count, running_containers, total_containers, scope, role]
       properties:
         name:
           type: string
@@ -2412,6 +3137,10 @@ components:
         total_containers:
           type: integer
           minimum: 0
+        scope:
+          $ref: '#/components/schemas/StackScope'
+        role:
+          $ref: '#/components/schemas/StackRole'
 
     StackDrift:
       type: string
@@ -2485,6 +3214,129 @@ components:
           $ref: '#/components/schemas/CommitSHA'
       additionalProperties: false
 
+    ServiceName:
+      type: string
+      description: Name of a service in a Compose file.
+      pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'
+
+    ImageTag:
+      type: string
+      description: Tag of an image, without the name of the image.
+      pattern: '^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$'
+
+    ImageUpdateList:
+      type: object
+      required: [enabled, docker_available, updates, observed_at]
+      properties:
+        enabled:
+          type: boolean
+          description: Whether the host agent asks registries. If not, the list is empty.
+        docker_available:
+          type: boolean
+          description: Whether the container engine could be reached. If not, the list is empty.
+        updates:
+          type: array
+          items:
+            $ref: '#/components/schemas/ImageUpdate'
+        observed_at:
+          type: string
+          format: date-time
+
+    ImageUpdate:
+      description: Whether there is a newer image for a service, or for containers without one.
+      type: object
+      required: [image, stack, service, container_names, scope, current_tag, available_tag, update_available, status, message, checked_at, managed]
+      properties:
+        image:
+          type: string
+          description: The image in use, as the Compose file or the container engine names it.
+        stack:
+          type: string
+          description: Stack of the service, or an empty string.
+        service:
+          type: string
+          description: Compose service, or an empty string.
+        container_names:
+          type: array
+          description: Containers that run the image, sorted.
+          items:
+            type: string
+        scope:
+          $ref: '#/components/schemas/StackScope'
+        current_tag:
+          type: string
+          description: Tag of the image in use. Empty if the image is named by a digest only.
+        available_tag:
+          type: [string, 'null']
+          description: |
+            The newest tag with a higher version of the same form. For a tag without a
+            version, such as `latest`, it is the same tag if the registry has another
+            image under it by now. Null if there is no update.
+        update_available:
+          type: boolean
+        status:
+          type: string
+          description: |
+            - `current`: The registry has nothing newer.
+            - `available`: There is an update.
+            - `pinned`: The image is named by a digest, so it never changes. No
+              registry is asked.
+            - `failed`: The registry could not be asked, or the image cannot be
+              compared. `message` tells why.
+            - `unknown`: The registry was not asked yet.
+          enum: [current, available, pinned, failed, unknown]
+        message:
+          type: string
+          description: Explains the status `failed`.
+        checked_at:
+          type: [string, 'null']
+          format: date-time
+          description: When the registry answered. Null if it was not asked yet.
+        managed:
+          type: boolean
+          description: |
+            Whether the configuration repository defines the image, so that its tag
+            can be changed with a review of the image update.
+
+    ImageChange:
+      description: The change of the tag of the image of one service in the configuration repository.
+      type: object
+      required: [stack, service, path, line, current_image, proposed_image, commit_sha, has_remote]
+      properties:
+        stack:
+          type: string
+        service:
+          type: string
+        path:
+          type: string
+          description: Compose file within the repository.
+        line:
+          type: integer
+          minimum: 1
+          description: Line of the file that names the image.
+        current_image:
+          type: string
+        proposed_image:
+          type: string
+        commit_sha:
+          description: Commit that the file was read from. The apply needs it.
+          $ref: '#/components/schemas/CommitSHA'
+        has_remote:
+          type: boolean
+          description: Whether the repository has a remote, to which the apply publishes its commit.
+
+    ImageUpdateRequest:
+      type: object
+      required: [service, tag, commit_sha]
+      properties:
+        service:
+          $ref: '#/components/schemas/ServiceName'
+        tag:
+          $ref: '#/components/schemas/ImageTag'
+        commit_sha:
+          $ref: '#/components/schemas/CommitSHA'
+      additionalProperties: false
+
     RunList:
       type: object
       required: [runs]
@@ -2506,7 +3358,8 @@ components:
           description: |
             Type of operation: `git.sync`, `stack.apply`, `container.restart`,
             `security.scan`, `backup.run`, `backup.restore_test`, `updates.apply`,
-            `baseline.check`, or `baseline.apply`.
+            `baseline.check`, `baseline.apply`, `image.update`, `firewall.apply`, or
+            `self.upgrade`.
             Later versions may add others.
         title:
           type: string
@@ -2515,7 +3368,8 @@ components:
           description: |
             Name of the stack or container, `git` for the configuration repository,
             `images` for scans, `backups` for backups and restore tests, or `host` for
-            updates of the operating system and for the host baseline.
+            updates of the operating system, the host baseline, the firewall, and
+            upgrades of Nodekeep.
         status:
           $ref: '#/components/schemas/RunStatus'
         actor:
@@ -2610,12 +3464,19 @@ components:
 
     SecretList:
       type: object
-      required: [secrets, observed_at]
+      required: [secrets, renders, observed_at]
       properties:
         secrets:
           type: array
           items:
             $ref: '#/components/schemas/Secret'
+        renders:
+          type: array
+          description: |
+            One entry for each stack of the configuration repository, sorted by stack.
+            Empty if the repository cannot be read.
+          items:
+            $ref: '#/components/schemas/SecretRender'
         observed_at:
           type: string
           format: date-time
@@ -2650,10 +3511,85 @@ components:
         referenced_by:
           type: [array, 'null']
           description: |
-            Stacks whose Compose file contains the path of the secret. Null if the
-            configuration repository cannot be read.
+            Stacks whose Compose file or `secrets.yaml` contains the path of the
+            secret. Null if the configuration repository cannot be read.
           items:
             type: string
+
+    SecretRender:
+      description: |
+        How one stack gets its secrets, without any value.
+
+        A stack with a `secrets.yaml` next to its Compose file names secrets of its
+        own namespace, `secret/<scope>/<stack>/<topic>`, and the variables that take
+        their values. When the stack is applied, the host agent reads the values
+        from OpenBao and writes them to a file in memory that only root can read,
+        for the container engine. The values never reach nodekeep-server, and are
+        not written to disk.
+      type: object
+      required: [stack, render_mode, saved_version, running_version, drifted, rendered_at, secret_keys, sources, message]
+      properties:
+        stack:
+          type: string
+        render_mode:
+          type: string
+          description: |
+            - `tmpfs`: The stack has a `secrets.yaml`, and gets its secrets as
+              described above.
+            - `env_file`: The stack reads a file of the host that an administrator
+              maintains. Nodekeep knows nothing about its content.
+            - `none`: The stack has neither.
+          enum: [tmpfs, env_file, none]
+        saved_version:
+          type: [integer, 'null']
+          minimum: 1
+          description: |
+            Current version of the secret in OpenBao. With several secrets, it is that
+            of the one that has drifted, or else of the first. Null if it is not known.
+        running_version:
+          type: [integer, 'null']
+          minimum: 1
+          description: |
+            Version that the containers were started with. Null if no apply has
+            written the secrets since the host started.
+        drifted:
+          type: boolean
+          description: |
+            Whether the containers run with another version of a secret than OpenBao
+            holds. Applying the stack corrects that.
+        rendered_at:
+          type: [string, 'null']
+          format: date-time
+          description: When the secrets were last written for the stack. Null if not since the host started.
+        secret_keys:
+          type: array
+          description: Names of the environment variables that the stack gets, sorted. Never their values.
+          items:
+            type: string
+        sources:
+          type: array
+          description: The secrets that the stack reads, in the order of `secrets.yaml`.
+          items:
+            $ref: '#/components/schemas/SecretRenderSource'
+        message:
+          type: string
+          description: Explains a `secrets.yaml` that cannot be used. Empty otherwise.
+
+    SecretRenderSource:
+      description: One secret that a stack reads.
+      type: object
+      required: [path, saved_version, running_version]
+      properties:
+        path:
+          type: string
+          description: Complete path of the secret.
+        saved_version:
+          type: [integer, 'null']
+          minimum: 1
+          description: Null if the secret does not exist, or OpenBao cannot be asked.
+        running_version:
+          type: [integer, 'null']
+          minimum: 1
 
     PutSecretRequest:
       type: object
@@ -2691,7 +3627,7 @@ components:
 
     SecurityPosture:
       type: object
-      required: [scanner, last_scan, certificate, observed_at]
+      required: [scanner, last_scan, certificate, waivers, waivers_message, observed_at]
       properties:
         scanner:
           type: object
@@ -2709,26 +3645,39 @@ components:
             - type: 'null'
         certificate:
           $ref: '#/components/schemas/CertificateStatus'
+        waivers:
+          type: array
+          description: |
+            The entries of `waivers.yaml` in the configuration repository, in the order
+            of the file. Empty if there is no such file, or it cannot be used.
+          items:
+            $ref: '#/components/schemas/Waiver'
+        waivers_message:
+          type: string
+          description: Explains why `waivers.yaml` cannot be used. Empty otherwise.
         observed_at:
           type: string
           format: date-time
 
     SecurityScan:
+      description: The results of the last scan of every target.
       type: object
-      required: [finished_at, target_count, failed_target_count, counts, vulnerabilities]
+      required: [finished_at, target_count, failed_target_count, counts, vulnerabilities, images, waived_count]
       properties:
         finished_at:
           type: string
           format: date-time
+          description: When the last scan ended, whatever it covered.
         target_count:
           type: integer
           minimum: 0
-          description: Number of images that were scanned.
+          description: Number of targets whose last scan succeeded.
         failed_target_count:
           type: integer
           minimum: 0
-          description: Number of images that could not be scanned.
+          description: Number of targets whose last scan failed.
         counts:
+          description: All vulnerabilities, including waived ones.
           $ref: '#/components/schemas/SeverityCounts'
         vulnerabilities:
           type: array
@@ -2738,6 +3687,17 @@ components:
             because there are too many.
           items:
             $ref: '#/components/schemas/Vulnerability'
+        images:
+          type: array
+          description: |
+            The targets of the scans, sorted by name: the images of the containers,
+            and `host` if the packages of the host are scanned.
+          items:
+            $ref: '#/components/schemas/ScannedImage'
+        waived_count:
+          type: integer
+          minimum: 0
+          description: Number of listed vulnerabilities that a waiver covers which has not expired.
 
     SeverityCounts:
       description: Number of vulnerabilities by severity.
@@ -2762,7 +3722,7 @@ components:
 
     Vulnerability:
       type: object
-      required: [id, package, installed_version, fixed_version, severity, target, title]
+      required: [id, package, installed_version, fixed_version, severity, target, title, container_names, stack_name, scope, waived, waiver]
       properties:
         id:
           type: string
@@ -2778,9 +3738,134 @@ components:
           $ref: '#/components/schemas/Severity'
         target:
           type: string
-          description: Image that contains the package.
+          description: Image that contains the package, or `host` for a package of the operating system.
         title:
           type: string
+        container_names:
+          type: array
+          description: Containers that run the image, sorted. Empty for the host.
+          items:
+            type: string
+        stack_name:
+          type: string
+          description: Stack of these containers. Empty if they have none or several, and for the host.
+        scope:
+          $ref: '#/components/schemas/FindingScope'
+        waived:
+          type: boolean
+          description: Whether a waiver that has not expired covers the vulnerability.
+        waiver:
+          description: The waiver that names the vulnerability, expired or not. Null if there is none.
+          anyOf:
+            - $ref: '#/components/schemas/FindingWaiver'
+            - type: 'null'
+
+    FindingScope:
+      type: string
+      description: |
+        What a vulnerability belongs to: the operating system of the host, a stack
+        of the platform, or an application. Containers without a stack count as
+        applications.
+      enum: [host, platform, app]
+
+    FindingWaiver:
+      description: The part of a waiver that a vulnerability shows.
+      type: object
+      required: [reason, expires_at, expired]
+      properties:
+        reason:
+          type: string
+        expires_at:
+          type: [string, 'null']
+          format: date-time
+          description: Null if the waiver never expires.
+        expired:
+          type: boolean
+
+    Waiver:
+      description: |
+        An entry of `waivers.yaml` in the configuration repository: the decision to
+        accept a vulnerability, with its reason. Waivers are changed with a commit
+        to the repository, so each of them has an author and a history.
+      type: object
+      required: [cve_id, image, stack, reason, expires_at, expired, match_count]
+      properties:
+        cve_id:
+          type: string
+          description: ID of the vulnerability.
+        image:
+          type: string
+          description: |
+            Limits the waiver to an image. Without a tag, it stands for every version
+            of the image. Empty means every image.
+        stack:
+          type: string
+          description: Limits the waiver to a stack. Empty means every stack.
+        reason:
+          type: string
+        expires_at:
+          type: [string, 'null']
+          format: date-time
+          description: |
+            When the waiver stops to hold. A day in the file stands for the end of
+            that day in UTC. Null if the waiver never expires.
+        expired:
+          type: boolean
+        match_count:
+          type: integer
+          minimum: 0
+          description: Number of listed vulnerabilities that the waiver names.
+
+    ScannedImage:
+      description: One target of the scans, with the result of its last scan.
+      type: object
+      required: [image, last_scanned_at, container_names, stack_name, scope, counts, failed]
+      properties:
+        image:
+          type: string
+          description: Reference of the image, or `host` for the packages of the operating system.
+        last_scanned_at:
+          type: [string, 'null']
+          format: date-time
+          description: When the target was last scanned with success. Null if it never was.
+        container_names:
+          type: array
+          description: Containers that run the image, sorted. Empty for the host.
+          items:
+            type: string
+        stack_name:
+          type: string
+          description: Stack of these containers. Empty if they have none or several, and for the host.
+        scope:
+          $ref: '#/components/schemas/FindingScope'
+        counts:
+          description: Vulnerabilities of the target, including waived ones.
+          $ref: '#/components/schemas/SeverityCounts'
+        failed:
+          type: boolean
+          description: |
+            Whether the last attempt to scan the target failed. Its vulnerabilities
+            are then those of the scan before.
+
+    ScanRequest:
+      description: |
+        Limits a scan to the containers that fit every field that is set. A field
+        that is empty or left out limits nothing.
+      type: object
+      properties:
+        image:
+          type: string
+          description: Image of the containers, exactly as the container list names it.
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,511}$'
+        container:
+          type: string
+          description: Name of a container, or at least the first 12 characters of its ID.
+          pattern: '^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$'
+        stack:
+          type: string
+          description: Name of a stack.
+          pattern: '^[a-z0-9][a-z0-9_-]{0,63}$'
+      additionalProperties: false
 
     CertificateStatus:
       description: |
@@ -3083,6 +4168,339 @@ components:
         failed, and `unknown` that the control has not been examined.
       type: string
       enum: [pass, drifted, failed, unknown]
+
+    HardeningList:
+      type: object
+      required: [docker_available, containers, observed_at]
+      properties:
+        docker_available:
+          type: boolean
+          description: Whether the container engine could be reached. If not, the list is empty.
+        containers:
+          type: array
+          items:
+            $ref: '#/components/schemas/ContainerHardening'
+        observed_at:
+          type: string
+          format: date-time
+
+    ContainerHardening:
+      description: How one container is confined.
+      type: object
+      required: [container_id, container_name, stack, scope, role, facts, finding_count]
+      properties:
+        container_id:
+          type: string
+        container_name:
+          type: string
+        stack:
+          type: string
+          description: Compose project, or an empty string.
+        scope:
+          $ref: '#/components/schemas/StackScope'
+        role:
+          $ref: '#/components/schemas/StackRole'
+        facts:
+          type: array
+          description: One fact for each check, in the order of the checks.
+          items:
+            $ref: '#/components/schemas/HardeningFact'
+        finding_count:
+          type: integer
+          minimum: 0
+          description: Number of facts that neither passed nor are expected.
+
+    HardeningCheck:
+      type: string
+      description: |
+        - `non_root`: The main process does not run as root.
+        - `not_privileged`: The container is not privileged.
+        - `read_only_rootfs`: The root file system is read-only.
+        - `no_docker_sock`: The socket of the container engine is not mounted.
+        - `caps_dropped`: All capabilities are dropped. Single ones may be added
+          back.
+        - `no_new_privileges`: The processes cannot gain privileges.
+        - `memory_limit_set`: The container has a memory limit.
+        - `isolated_from_control_net`: The container is not in the network of
+          Nodekeep and the identity provider. Expected otherwise for the roles
+          `ingress`, `identity`, and `control-plane`.
+        - `no_public_ports`: No port is published on an address that other hosts
+          reach. Expected otherwise for ports 80 and 443 of the role `ingress`, and
+          for port 53 of the role `dns`.
+      enum: [non_root, not_privileged, read_only_rootfs, no_docker_sock, caps_dropped, no_new_privileges, memory_limit_set, isolated_from_control_net, no_public_ports]
+
+    HardeningFact:
+      description: The result of one check for one container.
+      type: object
+      required: [check, passed, expected, reason]
+      properties:
+        check:
+          $ref: '#/components/schemas/HardeningCheck'
+        passed:
+          type: boolean
+        expected:
+          type: boolean
+          description: |
+            Whether the check did not pass and the role of the stack requires that.
+            Such a fact is not a finding. Always false if the check passed.
+        reason:
+          type: string
+          description: |
+            Explains in a sentence why the check did not pass, or why that is expected.
+            Empty if the check passed.
+
+    Firewall:
+      description: |
+        The firewall of the host, and how it differs from `firewall.yaml` in the
+        configuration repository.
+      type: object
+      required: [status, message, enabled, default_incoming, default_outgoing, rules, ssh_ports, sync_state, desired, desired_message, changes, commit_sha, observed_at]
+      properties:
+        status:
+          description: |
+            Whether the host agent can read the firewall. `unavailable` also means that
+            the agent was set up without access to it. The fields about the host have
+            no meaning then.
+          $ref: '#/components/schemas/ToolStatus'
+        message:
+          type: string
+          description: Explains the status if it needs attention.
+        enabled:
+          type: boolean
+          description: Whether the firewall is on.
+        default_incoming:
+          description: What happens to incoming connections that no rule names. Null if it is not known, which is so while the firewall is off.
+          anyOf:
+            - $ref: '#/components/schemas/FirewallPolicy'
+            - type: 'null'
+        default_outgoing:
+          description: What happens to outgoing connections that no rule names. Null if it is not known.
+          anyOf:
+            - $ref: '#/components/schemas/FirewallPolicy'
+            - type: 'null'
+        rules:
+          type: array
+          description: Rules of the host, in the order of the firewall.
+          items:
+            $ref: '#/components/schemas/FirewallRule'
+        ssh_ports:
+          type: array
+          description: Ports on which the SSH server listens. Empty if it did not tell them.
+          items:
+            type: integer
+            minimum: 1
+            maximum: 65535
+        sync_state:
+          $ref: '#/components/schemas/FirewallSyncState'
+        desired:
+          description: Content of `firewall.yaml`. Null if there is no such file, or it cannot be used.
+          anyOf:
+            - $ref: '#/components/schemas/FirewallDesired'
+            - type: 'null'
+        desired_message:
+          type: string
+          description: |
+            Explains why `firewall.yaml` cannot be used, or why an apply would refuse
+            it, for example because it would lock SSH out. Empty otherwise.
+        changes:
+          type: array
+          description: What an apply would do, in its order. Rules that permit SSH are added first.
+          items:
+            $ref: '#/components/schemas/FirewallChange'
+        commit_sha:
+          type: string
+          description: Commit that `firewall.yaml` was read from, or an empty string if there is no repository.
+        observed_at:
+          type: string
+          format: date-time
+
+    FirewallPolicy:
+      type: string
+      enum: [allow, deny, reject]
+
+    FirewallSyncState:
+      type: string
+      description: |
+        - `synced`: The firewall matches `firewall.yaml`.
+        - `pending`: The file has rules or settings that the host lacks.
+        - `drifted`: The host has rules that are not in the file. An apply removes
+          them.
+        - `unmanaged`: The configuration repository has no `firewall.yaml`.
+        - `unknown`: The two cannot be compared, because the firewall or the file
+          cannot be read.
+      enum: [synced, pending, drifted, unmanaged, unknown]
+
+    FirewallRule:
+      description: One rule of the firewall, or of `firewall.yaml`.
+      type: object
+      required: [port, proto, direction, source, action, comment, protected, interface, spec, managed]
+      properties:
+        port:
+          type: string
+          description: A port such as `443`, a range `8000:8100`, or a list `80,443`. Empty means every port.
+        proto:
+          type: string
+          description: Empty means both protocols.
+          enum: [tcp, udp, '']
+        direction:
+          type: string
+          description: Empty only for rules that are not managed.
+          enum: [in, out, '']
+        source:
+          type: string
+          description: An address or a network. Empty means every address.
+        action:
+          type: string
+          description: "`limit` permits connections, but only a few per minute from one address. Empty only for rules that are not managed."
+          enum: [allow, deny, reject, limit, '']
+        comment:
+          type: string
+        protected:
+          type: boolean
+          description: |
+            Whether the rule permits incoming connections to a port of the SSH server.
+            Nodekeep never removes such a rule. Only rules of the host have it set.
+        interface:
+          type: string
+          description: Network interface that the rule is limited to, or an empty string.
+        spec:
+          type: string
+          description: The rule as the firewall prints it. Empty for rules of `firewall.yaml`.
+        managed:
+          type: boolean
+          description: |
+            False for a rule of the host in a form that Nodekeep does not read, such as
+            a rule for forwarded traffic. It is shown as `spec` and left alone.
+
+    FirewallChange:
+      description: One step of an apply.
+      type: object
+      required: [kind, rule, policy]
+      properties:
+        kind:
+          type: string
+          description: |
+            `enable` turns the firewall on. The other kinds add or remove `rule`, or
+            set a default to `policy`.
+          enum: [add_rule, remove_rule, set_default_incoming, set_default_outgoing, enable]
+        rule:
+          description: The rule to add or remove. Null for the other kinds.
+          anyOf:
+            - $ref: '#/components/schemas/FirewallRule'
+            - type: 'null'
+        policy:
+          description: The new default. Null for the other kinds.
+          anyOf:
+            - $ref: '#/components/schemas/FirewallPolicy'
+            - type: 'null'
+
+    FirewallDesired:
+      description: The content of `firewall.yaml`.
+      type: object
+      required: [default_incoming, default_outgoing, rules]
+      properties:
+        default_incoming:
+          description: "`deny` if the file does not set it."
+          $ref: '#/components/schemas/FirewallPolicy'
+        default_outgoing:
+          description: "`allow` if the file does not set it."
+          $ref: '#/components/schemas/FirewallPolicy'
+        rules:
+          type: array
+          items:
+            $ref: '#/components/schemas/FirewallRule'
+
+    ApplyFirewallRequest:
+      type: object
+      properties:
+        commit_sha:
+          $ref: '#/components/schemas/CommitSHA'
+      additionalProperties: false
+
+    SelfUpgrade:
+      description: The version of Nodekeep on this host, compared with the latest release.
+      type: object
+      required: [status, message, current_version, latest_version, update_available, release_url, release_notes, published_at, checked_at, last_upgrade]
+      properties:
+        status:
+          type: string
+          description: Whether the host can upgrade Nodekeep by itself.
+          enum: [ready, unavailable]
+        message:
+          type: string
+          description: |
+            Explains why the host cannot upgrade itself, or why the latest release is
+            not known. Empty otherwise.
+        current_version:
+          type: string
+          description: Installed version with a leading `v`, or an empty string for a build without a version.
+        latest_version:
+          type: [string, 'null']
+          description: Latest release with a leading `v`. Null if it is not known.
+          pattern: '^v[0-9]+\.[0-9]+\.[0-9]+$'
+        update_available:
+          type: boolean
+          description: Whether the latest release is newer than the installed version.
+        release_url:
+          type: string
+          description: Page of the latest release, or an empty string.
+        release_notes:
+          type: string
+          description: |
+            Notes of the latest release as Markdown, shortened if they are long. They
+            come from another host: clients must show them as text, or render them
+            without raw HTML.
+        published_at:
+          type: [string, 'null']
+          format: date-time
+        checked_at:
+          type: [string, 'null']
+          format: date-time
+          description: When the releases were last read. Null if they were not read yet.
+        last_upgrade:
+          description: The last upgrade that this host has started. Null if there was none.
+          anyOf:
+            - $ref: '#/components/schemas/UpgradeResult'
+            - type: 'null'
+
+    UpgradeResult:
+      description: |
+        An upgrade of Nodekeep. The host keeps this record apart from the runs, so it
+        is also there after the upgrade has restarted Nodekeep.
+      type: object
+      required: [status, target_version, previous_version, actor, started_at, finished_at, message]
+      properties:
+        status:
+          type: string
+          enum: [running, succeeded, failed]
+        target_version:
+          type: string
+        previous_version:
+          type: string
+          description: The version that was installed before, to which a failed upgrade returns.
+        actor:
+          type: string
+          description: User who started the upgrade, in the format of the audit log.
+        started_at:
+          type: string
+          format: date-time
+        finished_at:
+          type: [string, 'null']
+          format: date-time
+        message:
+          type: string
+          description: Result in a sentence. Empty while the upgrade is in progress.
+
+    SelfUpgradeRequest:
+      type: object
+      required: [version]
+      properties:
+        version:
+          type: string
+          description: Version of the release to install, with a leading `v`.
+          pattern: '^v[0-9]+\.[0-9]+\.[0-9]+$'
+          maxLength: 32
+      additionalProperties: false
 
     AuditEventList:
       type: object

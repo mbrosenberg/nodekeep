@@ -197,7 +197,7 @@ install_files() {
   local name installed source previous=''
   local -a drop_ins=()
   # The prefix zz- makes systemd read a drop-in last.
-  for name in network backups updates zz-baseline; do
+  for name in network backups updates zz-baseline zz-firewall; do
     installed=$units/nodekeep-agent.service.d/$name.conf
     source=$share/systemd/nodekeep-agent-${name#zz-}.conf
     [[ -f $installed ]] || continue
@@ -537,6 +537,22 @@ ${off}NODEKEEP_AGENT_CERTIFICATE_FILE=$data/traefik/acme.json
 # Directory outside the clone whose files stacks may name in env_file, by their
 # absolute path. It should contain nothing else.
 #NODEKEEP_ENV_FILE_DIR=/etc/nodekeep-env
+
+# Docker network of Nodekeep and the identity provider. Nodekeep reports the container
+# of an application in it as not isolated.
+NODEKEEP_AGENT_CONTROL_NETWORK=${control:-nodekeep-control}
+
+# Also scan the packages of the host when everything is scanned.
+#NODEKEEP_AGENT_SCAN_HOST=true
+
+# With network access, which a drop-in permits, the agent asks registries for newer
+# images, and GitHub for newer releases of Nodekeep. It sends no credentials. These
+# switch that off.
+#NODEKEEP_AGENT_IMAGE_UPDATE_CHECK=false
+#NODEKEEP_AGENT_RELEASE_CHECK=false
+
+# Administrators can upgrade Nodekeep from its interface. This switches that off.
+#NODEKEEP_AGENT_UPGRADE_SCRIPT=
 
 # Backups with restic, for the agent and for nodekeep-backup.timer. The paths leave out
 # the keys in $platform/openbao and $platform/pocket-id, and

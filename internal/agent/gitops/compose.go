@@ -25,6 +25,8 @@ import (
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 	"github.com/mbrosenberg/nodekeep/internal/secrets"
+	"github.com/mbrosenberg/nodekeep/internal/stackclass"
+	"github.com/mbrosenberg/nodekeep/internal/yamlfile"
 )
 
 const (
@@ -107,6 +109,15 @@ type definition struct {
 	// mentioned are the secrets whose paths the files in a directory for env_file
 	// contain.
 	mentioned map[secrets.Path]struct{}
+	// class tells what the stack is for.
+	class stackclass.Class
+	// render is what secrets.yaml declares, or nil if the stack has none.
+	// declares tells that there is such a file, valid or not.
+	render   *renderSpec
+	declares bool
+	// rendered tells that a service names the file with the rendered secrets in
+	// env_file, and hostEnv that one names a file in a directory for env_file.
+	rendered, hostEnv bool
 }
 
 // tree gives access to the files of the repository.
@@ -114,6 +125,10 @@ type tree struct {
 	root string
 	// envDirs are the other directories whose files env_file may name.
 	envDirs envDirs
+	// render is the directory to which the agent writes the secrets of stacks.
+	render renderDir
+	// classes tells what the stacks are for, as far as nodekeep.yaml says so.
+	classes stackclass.Classes
 }
 
 // openTree returns the tree at directory.
@@ -241,35 +256,41 @@ func (t tree) read(directory, name string) (content []byte, path string, err err
 	return content, path, nil
 }
 
-// stackNames returns the names of the stacks in the repository: those listed in
-// nodekeep.yaml, or else every directory with a Compose file.
-func (t tree) stackNames() ([]string, error) {
+// listed returns the stacks that nodekeep.yaml lists, and what each of them is
+// for. names is nil if the file lists none, or does not exist.
+func (t tree) listed() (names []string, classes stackclass.Classes, err error) {
 	content, _, err := t.read(t.root, configFile)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("%s %w", configFile, err)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, nil
 	}
-	if err == nil {
-		names, err := parseConfig(content)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", configFile, err)
-		}
-		if names != nil {
-			return names, nil
-		}
+	if err != nil {
+		return nil, nil, fmt.Errorf("%s %w", configFile, err)
+	}
+	if names, classes, err = parseConfig(content); err != nil {
+		return nil, nil, fmt.Errorf("%s: %w", configFile, err)
+	}
+	return names, classes, nil
+}
+
+// stackNames returns the names of the stacks in the repository: those listed in
+// nodekeep.yaml, or else every directory with a Compose file. classes tells what
+// the stacks are for, as far as nodekeep.yaml says so.
+func (t tree) stackNames() (names []string, classes stackclass.Classes, err error) {
+	if names, classes, err = t.listed(); err != nil || names != nil {
+		return names, classes, err
 	}
 
 	directory, err := t.resolve(t.root, stacksDirectory)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return nil, nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%s %w", stacksDirectory, err)
+		return nil, nil, fmt.Errorf("%s %w", stacksDirectory, err)
 	}
 	entries, err := os.ReadDir(directory)
 	if err != nil {
-		return nil, fmt.Errorf("%s cannot be read: %w", stacksDirectory, withoutPath(err))
+		return nil, nil, fmt.Errorf("%s cannot be read: %w", stacksDirectory, withoutPath(err))
 	}
-	var names []string
 	for _, entry := range entries {
 		if !ValidName(entry.Name()) {
 			continue
@@ -278,7 +299,8 @@ func (t tree) stackNames() ([]string, error) {
 			names = append(names, entry.Name())
 		}
 	}
-	return checkCount(names)
+	names, err = checkCount(names)
+	return names, nil, err
 }
 
 func checkCount(names []string) ([]string, error) {
@@ -288,56 +310,87 @@ func checkCount(names []string) ([]string, error) {
 	return names, nil
 }
 
+// listedStack is an entry of the list of stacks in nodekeep.yaml: the name of a
+// stack, or a mapping that also tells what the stack is for.
+//
+//	stacks:
+//	  - notes
+//	  - name: caddy
+//	    scope: platform
+//	    role: ingress
+type listedStack struct {
+	Name  string `yaml:"name"`
+	Scope string `yaml:"scope"`
+	Role  string `yaml:"role"`
+}
+
+// parseListedStack reads one entry. Like the decoder of the file, it accepts no
+// key that it does not know: a misspelled "role" would otherwise go unnoticed.
+func parseListedStack(node *yaml.Node) (listedStack, error) {
+	var stack listedStack
+	invalid := fmt.Errorf("line %d has an unexpected key or type", node.Line)
+	switch node.Kind {
+	case yaml.ScalarNode:
+		if node.Decode(&stack.Name) != nil {
+			return listedStack{}, invalid
+		}
+	case yaml.MappingNode:
+		for i := 0; i+1 < len(node.Content); i += 2 {
+			key := node.Content[i]
+			if key.Kind != yaml.ScalarNode || !slices.Contains([]string{"name", "scope", "role"}, key.Value) || node.Content[i+1].Kind != yaml.ScalarNode {
+				return listedStack{}, fmt.Errorf("line %d has an unexpected key or type", key.Line)
+			}
+		}
+		if node.Decode(&stack) != nil {
+			return listedStack{}, invalid
+		}
+	default:
+		return listedStack{}, invalid
+	}
+	return stack, nil
+}
+
 // parseConfig returns the stacks listed in nodekeep.yaml, or nil if it does not
-// list any.
-func parseConfig(content []byte) ([]string, error) {
+// list any, and what each of them is for.
+func parseConfig(content []byte) ([]string, stackclass.Classes, error) {
 	var config struct {
-		Version int      `yaml:"version"`
-		Stacks  []string `yaml:"stacks"`
+		Version int         `yaml:"version"`
+		Stacks  []yaml.Node `yaml:"stacks"`
 	}
 	decoder := yaml.NewDecoder(strings.NewReader(string(content)))
 	decoder.KnownFields(true)
 	if err := decoder.Decode(&config); err != nil {
-		return nil, yamlError(err)
+		return nil, nil, yamlfile.Error(err)
 	}
 	if config.Version != configVersion {
-		return nil, fmt.Errorf("version must be %d", configVersion)
+		return nil, nil, fmt.Errorf("version must be %d", configVersion)
 	}
 	if config.Stacks == nil {
-		return nil, nil
+		return nil, nil, nil
 	}
-	names := config.Stacks
+	if len(config.Stacks) > maxStacks {
+		return nil, nil, fmt.Errorf("more than %d stacks are not supported", maxStacks)
+	}
+	names := make([]string, 0, len(config.Stacks))
+	classes := make(stackclass.Classes, len(config.Stacks))
+	for i := range config.Stacks {
+		stack, err := parseListedStack(&config.Stacks[i])
+		if err != nil {
+			return nil, nil, err
+		}
+		if !ValidName(stack.Name) {
+			return nil, nil, fmt.Errorf("%q is not a valid stack name", stack.Name)
+		}
+		if _, listed := classes[stack.Name]; listed {
+			return nil, nil, fmt.Errorf("the stack %q is listed twice", stack.Name)
+		}
+		if classes[stack.Name], err = stackclass.Resolve(stack.Name, stack.Scope, stack.Role); err != nil {
+			return nil, nil, err
+		}
+		names = append(names, stack.Name)
+	}
 	slices.Sort(names)
-	for i, name := range names {
-		if !ValidName(name) {
-			return nil, fmt.Errorf("%q is not a valid stack name", name)
-		}
-		if i > 0 && names[i-1] == name {
-			return nil, fmt.Errorf("the stack %q is listed twice", name)
-		}
-	}
-	return checkCount(names)
-}
-
-var yamlLine = regexp.MustCompile(`^line [0-9]+$`)
-
-// yamlError describes an error of the YAML parser. The parser quotes the content
-// of the file, which may be secret, so only the position is kept.
-func yamlError(err error) error {
-	var typeError *yaml.TypeError
-	if errors.As(err, &typeError) && len(typeError.Errors) > 0 {
-		if position, _, _ := strings.Cut(typeError.Errors[0], ":"); yamlLine.MatchString(position) {
-			return fmt.Errorf("%s has an unexpected key or type", position)
-		}
-		return errors.New("has an unexpected key or type")
-	}
-	if errors.Is(err, io.EOF) {
-		return errors.New("is empty")
-	}
-	if position, _, _ := strings.Cut(strings.TrimPrefix(err.Error(), "yaml: "), ":"); yamlLine.MatchString(position) {
-		return fmt.Errorf("%s is not valid YAML", position)
-	}
-	return errors.New("is not valid YAML")
+	return names, classes, nil
 }
 
 // rawService contains the settings of a service that Nodekeep reads.
@@ -386,7 +439,7 @@ func (d *definition) track(t tree, path string) {
 // load reads the definition of a stack. If the definition is invalid, the result
 // still tells where it is.
 func (t tree) load(name string) (definition, error) {
-	stack := definition{name: name, path: filepath.ToSlash(filepath.Join(stacksDirectory, name, composeFile)), mentioned: map[secrets.Path]struct{}{}}
+	stack := definition{name: name, path: filepath.ToSlash(filepath.Join(stacksDirectory, name, composeFile)), mentioned: map[secrets.Path]struct{}{}, class: t.classes.Stack(name)}
 	if !ValidName(name) {
 		return stack, ErrInvalidName
 	}
@@ -403,6 +456,9 @@ func (t tree) load(name string) (definition, error) {
 	stack.file, stack.directory = file, filepath.Dir(file)
 	stack.track(t, file)
 	limits := newLimits()
+	if err := t.loadRenderSpec(&stack); err != nil {
+		return stack, err
+	}
 
 	// Compose reads .env from the project directory by itself.
 	variables := map[string]string{}
@@ -438,7 +494,7 @@ func (t tree) load(name string) (definition, error) {
 
 	var document yaml.Node
 	if err := yaml.Unmarshal(content, &document); err != nil {
-		return stack, fmt.Errorf("%s: %w", composeFile, yamlError(err))
+		return stack, fmt.Errorf("%s: %w", composeFile, yamlfile.Error(err))
 	}
 	if severalDocuments(content) {
 		return stack, fmt.Errorf("%s: several YAML documents are not supported, because Compose would merge them", composeFile)
@@ -455,7 +511,7 @@ func (t tree) load(name string) (definition, error) {
 		Services map[string]rawService `yaml:"services"`
 	}
 	if err := document.Decode(&raw); err != nil {
-		return stack, fmt.Errorf("%s: %w", composeFile, yamlError(err))
+		return stack, fmt.Errorf("%s: %w", composeFile, yamlfile.Error(err))
 	}
 	if !raw.Include.IsZero() {
 		return stack, errors.New("include is not supported, because Nodekeep compares a single file")
@@ -487,7 +543,11 @@ func (t tree) load(name string) (definition, error) {
 	if len(stack.services) == 0 {
 		return stack, fmt.Errorf("%s defines no services", composeFile)
 	}
-	if err := t.envDirs.protect(stack.directory, &document); err != nil {
+	if stack.render != nil && !stack.rendered {
+		// Otherwise the file would promise secrets that no container receives.
+		return stack, fmt.Errorf("%s is not used: no service names %s in env_file", secretsFile, t.render.file(stack.name))
+	}
+	if err := t.render.guarded(t.envDirs).protect(stack.directory, &document); err != nil {
 		return stack, fmt.Errorf("%s: %w", composeFile, err)
 	}
 	return stack, nil
@@ -691,6 +751,19 @@ func (t tree) parseService(stack *definition, name string, raw rawService, get l
 		if file.Format != "" {
 			return service{}, fmt.Errorf("%s has a format, which is not supported", entry)
 		}
+		// The agent writes this file when it applies the stack, so there is nothing
+		// to read yet. secrets.yaml tells which variables it will contain.
+		if t.render.contains(file.Path) {
+			if file.Path != t.render.file(stack.name) {
+				return service{}, fmt.Errorf("%s is in the directory of rendered secrets, where a stack reads %s only", entry, t.render.file(stack.name))
+			}
+			if stack.render == nil {
+				return service{}, fmt.Errorf("%s is the file of rendered secrets, which needs a %s in the directory of the stack", entry, secretsFile)
+			}
+			keys = append(keys, stack.render.names()...)
+			stack.rendered = true
+			continue
+		}
 		content, path, host, err := t.readEnvFile(stack.directory, file.Path)
 		if errors.Is(err, fs.ErrNotExist) {
 			if !file.required() {
@@ -702,6 +775,7 @@ func (t tree) parseService(stack *definition, name string, raw rawService, get l
 			return service{}, fmt.Errorf("%s %w", entry, err)
 		}
 		if host {
+			stack.hostEnv = true
 			mentionedSecrets(content, stack.mentioned)
 		} else {
 			stack.track(t, path)

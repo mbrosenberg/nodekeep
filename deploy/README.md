@@ -47,17 +47,31 @@ Create a private Git repository with one directory for each Compose project:
 
 ```text
 nodekeep.yaml
+waivers.yaml
+firewall.yaml
 stacks/
+├── budget/
+│   ├── compose.yaml
+│   └── secrets.yaml
 ├── photos/compose.yaml
 └── recipes/compose.yaml
 ```
 
-The directory name is the project name. `nodekeep.yaml` is optional. Without a list of stacks, Nodekeep manages every directory in `stacks/`:
+The directory name is the project name. Only the Compose files are required. Without a list of stacks in `nodekeep.yaml`, Nodekeep manages every directory in `stacks/`:
 
 ```yaml
 version: 1
-stacks: [photos, recipes]
+stacks: [budget, photos, recipes]
 ```
+
+| File | Content |
+| --- | --- |
+| `nodekeep.yaml` | Stacks to manage, and [what each of them is for](#scope-and-role-of-a-stack) |
+| `stacks/<name>/secrets.yaml` | [Secrets that the stack reads from OpenBao](#secrets-of-a-stack) |
+| `waivers.yaml` | [Vulnerabilities that you have decided to accept](#waivers) |
+| `firewall.yaml` | [Firewall of the host](#8-firewall) |
+
+[`examples/config-repo`](examples/config-repo/) has an example of each.
 
 Clone it on the host as root, and tell the agent where it is in `/etc/nodekeep/agent.env`. The agent needs `git` and the Docker CLI with the Compose plugin:
 
@@ -75,7 +89,7 @@ sudo systemctl daemon-reload
 sudo systemctl restart nodekeep-agent
 ```
 
-Use a deploy key or token that can only read. The home directory of the agent is `/var/lib/nodekeep-agent`, so Git settings and credentials belong there, as does the `.docker/config.json` for private image registries. SSH ignores this setting and looks in `/root`, which the agent cannot read. For a remote with SSH, name the files in the clone:
+Use a deploy key or token that can only read, unless Nodekeep should [change the tags of images](#9-newer-images-and-releases): it publishes such a commit itself, which needs write access to the branch. The home directory of the agent is `/var/lib/nodekeep-agent`, so Git settings and credentials belong there, as does the `.docker/config.json` for private image registries. SSH ignores this setting and looks in `/root`, which the agent cannot read. For a remote with SSH, name the files in the clone:
 
 ```sh
 sudo git -C /var/lib/nodekeep-agent/config config core.sshCommand \
@@ -90,6 +104,66 @@ Points to note:
 - Do not edit the clone. The agent refuses to sync or apply while it contains uncommitted changes or has diverged from the remote.
 - `include`, `extends`, several YAML documents in one file, and building images are not supported.
 - If containers of a project were started from another directory, the first apply may recreate them.
+
+### Scope and role of a stack
+
+An entry of `stacks` is the name of a stack, or a mapping that also tells what the stack is for:
+
+```yaml
+version: 1
+stacks:
+  - budget
+  - photos
+  - name: caddy
+    scope: platform
+    role: ingress
+```
+
+| Setting | Values | Meaning |
+| --- | --- | --- |
+| `scope` | `platform`, `app` | Whether the stack serves the host and its applications, or is an application |
+| `role` | `ingress`, `dns`, `identity`, `secret-store`, `control-plane`, `app` | Task of the stack: reverse proxy, name server, identity provider, secret store, Nodekeep itself, or none of these |
+
+Without both settings, the name decides, so a repository from before them needs no change: `traefik`, `coredns`, `pocket-id`, `openbao`, and `nodekeep` are parts of the platform with the roles `ingress`, `dns`, `identity`, `secret-store`, and `control-plane`. Every other stack is an application. A role other than `app` makes a stack a part of the platform, and an application cannot have such a role.
+
+- The scope decides where a stack finds [its secrets](#secrets-of-a-stack), and sorts vulnerabilities into those of the platform and those of applications.
+- The role excuses what the task needs when Nodekeep judges [how a container is confined](#hardening-of-containers), and nothing else: a reverse proxy has to publish ports 80 and 443.
+
+### Secrets of a stack
+
+A stack can read its secrets from OpenBao, without a file that somebody maintains by hand. This needs [step 3](#3-openbao) with a policy that lets the agent read values, and a directory in memory that only root can read. The systemd unit creates `/run/nodekeep/secrets` and names it as `NODEKEEP_AGENT_SECRETS_DIR`. If you name another directory, keep it below `/run`: the agent uses a directory on a disk as well, where the values outlast a reboot and may reach backups, and only warns about that in its log when it starts.
+
+Add a `secrets.yaml` next to the Compose file. It names secrets and their keys, and never contains a value:
+
+```yaml
+version: 1
+secrets:
+  - env: DB_PASSWORD                    # environment variable of the containers
+    path: secret/apps/budget/database   # secret in OpenBao
+    key: PASSWORD                       # key of the secret; by default, the name of the variable
+  - env: SESSION_KEY
+    path: secret/apps/budget/session
+```
+
+Then name the file that the agent writes in `env_file` of each service that needs the variables. Its path consists of the directory, the name of the stack, and `secrets.env`:
+
+```yaml
+services:
+  web:
+    env_file:
+      - /run/nodekeep/secrets/budget/secrets.env
+```
+
+Each time an administrator applies the stack, the agent reads the values from OpenBao, writes the file, and starts Docker Compose, which reads it.
+
+- **A stack reads its own secrets only:** `secret/apps/<stack>/<topic>` for an application, and `secret/platform/<stack>/<topic>` for a part of the platform. Whoever can change one stack can therefore not make the agent hand it the secrets of another.
+- **The values never reach `nodekeep-server`.** They go from OpenBao to the agent, into the file, and into the containers. They are in no commit and no log. A review shows the names of the variables.
+- The file has the mode `0600`, and its directory `0700`, both for root. Every service that names the file receives all variables of the stack.
+- `/run` is in memory, so the files are gone after a reboot. The containers keep their variables. Until the stack is applied again, Nodekeep does not know which versions they run with, and `docker compose` cannot start the stack by hand, because the file is missing.
+- A new version of a secret restarts nothing. Nodekeep shows that the containers run with another version than the one that is stored, and applying the stack hands them the new one.
+- A value cannot be empty, contain a single quote or a line break, or end with a backslash: a file for `env_file` cannot hold such a value in a form that every version of Compose reads alike.
+- Nodekeep rejects the stack if it has a `secrets.yaml` that no service uses, if a service names the file of another stack, or if any other setting than `env_file` leads into the directory, such as a volume.
+- Files in a [directory for `env_file`](#environment-files-of-the-host) keep working next to this. [Upgrade Nodekeep](../docs/guides/upgrade.md#move-secrets-from-files-to-secretsyaml) tells how to move a stack from such a file to `secrets.yaml`.
 
 ### Environment files of the host
 
@@ -124,7 +198,7 @@ Without this step, Nodekeep cannot manage secrets. It needs an OpenBao server th
 bao secrets enable -path=secret -version=2 kv
 ```
 
-The rest of this step is what [`platform/openbao/setup.sh`](platform/openbao/setup.sh) does. Create a policy for the agent. It permits no access to `secret/data/` for reading, so the agent cannot read a value:
+The rest of this step is what [`platform/openbao/setup.sh`](platform/openbao/setup.sh) does. Create a policy for the agent. It can list, write, and delete secrets, read the names of their keys, and read their values:
 
 ```sh
 bao policy write nodekeep - <<'EOF'
@@ -132,10 +206,12 @@ path "secret/metadata/platform/*" { capabilities = ["list", "delete"] }
 path "secret/metadata/apps/*"     { capabilities = ["list", "delete"] }
 path "secret/subkeys/platform/*"  { capabilities = ["read"] }
 path "secret/subkeys/apps/*"      { capabilities = ["read"] }
-path "secret/data/platform/*"     { capabilities = ["create", "update"] }
-path "secret/data/apps/*"         { capabilities = ["create", "update"] }
+path "secret/data/platform/*"     { capabilities = ["create", "update", "read"] }
+path "secret/data/apps/*"         { capabilities = ["create", "update", "read"] }
 EOF
 ```
+
+The agent reads values for one purpose: to write the [secrets of a stack](#secrets-of-a-stack) that has a `secrets.yaml`. It is root on the host and writes these secrets already, so `read` on `secret/data/` means that a flaw in the agent could also disclose them. `nodekeep-server` still never receives a value. If no stack has a `secrets.yaml`, leave `read` out of the last two lines; Nodekeep then says what is missing when somebody applies such a stack.
 
 Create an AppRole, and store its credentials in a file that only root can read. The agent refuses any other file:
 
@@ -215,12 +291,14 @@ To connect over TCP instead, install the network drop-in from step 2 and use an 
 Points to note:
 
 - Nodekeep manages `secret/platform/<service>/<topic>` and `secret/apps/<app>/<topic>`. It ignores everything else.
-- It does not put secrets into containers. To see which stacks use a secret, mention its path in their Compose file, for example in a comment or an `x-secrets` field.
+- It puts secrets into the containers of a stack only if the stack has a [`secrets.yaml`](#secrets-of-a-stack). Such a stack appears under **Used by** of its secrets. For every other stack, mention the path of a secret in the Compose file to see that, for example in a comment or an `x-secrets` field.
 - Changes require a step-up at the OIDC provider. The provider must support `prompt=login` and report `auth_time`.
 
 ## 4. Vulnerability scans and certificate
 
-Without this step, Nodekeep does not look for vulnerabilities. Install [Trivy](https://trivy.dev/) on the host, so that the agent finds `trivy` in its `PATH`, and the network drop-in from step 2: Trivy downloads its database, which takes several hundred megabytes in `/var/cache/nodekeep-agent`. During a scan, it also needs space for the largest image in `/var/tmp`; the variable `TMPDIR` in `agent.env` selects another directory, which the sandbox must permit. A scan covers the images of all containers on the host.
+Without this step, Nodekeep does not look for vulnerabilities. Install [Trivy](https://trivy.dev/) on the host, so that the agent finds `trivy` in its `PATH`, and the network drop-in from step 2: Trivy downloads its database, which takes several hundred megabytes in `/var/cache/nodekeep-agent`. During a scan, it also needs space for the largest image in `/var/tmp`; the variable `TMPDIR` in `agent.env` selects another directory, which the sandbox must permit.
+
+A scan covers the images of all containers on the host. An administrator can also scan the images of one stack, the image of one container, or a single image; the findings of the others stay as they are. To include the packages of the host itself in a scan of everything, set `NODEKEEP_AGENT_SCAN_HOST=true` in `agent.env`. Trivy then also reads which packages of the operating system are installed (`trivy rootfs`), and Nodekeep lists what it finds under the scope `host`.
 
 To see when the certificate of your reverse proxy expires, name its file in `/etc/nodekeep/agent.env`. That is a PEM file, or the `acme.json` of Traefik. Nodekeep reads only the certificate:
 
@@ -229,6 +307,47 @@ NODEKEEP_AGENT_CERTIFICATE_FILE=/srv/traefik/acme.json
 ```
 
 The file must be readable for root without special capabilities, because the agent has none by default.
+
+### Waivers
+
+To accept a known vulnerability, add it to `waivers.yaml` at the root of the configuration repository. Every waiver is then reviewed, has an author, and can be taken back like any other change:
+
+```yaml
+version: 1
+waivers:
+  - cve_id: CVE-2026-10001
+    image: registry.example.net/demo/budget   # optional: this image only, with or without a tag
+    stack: budget                              # optional: this stack only
+    reason: The vulnerable function is not reachable in our configuration.
+    expires_at: 2027-03-31                     # optional: a day, or a time as in RFC 3339
+```
+
+- **A waiver hides nothing.** Nodekeep still reports the finding, marks it as waived, and counts it.
+- `cve_id` is the identifier that Trivy reports, such as `CVE-2026-10001`, or one that starts with `GHSA-`. Every waiver needs a `reason`.
+- An image without a tag stands for every version of it.
+- A day in `expires_at` belongs to the waiver until its end in UTC. After that, the finding counts as before, and still shows the waiver.
+- A waiver takes effect when the repository is synced, without a new scan.
+- If the file cannot be used, no finding is waived, and Nodekeep says why.
+
+### Hardening of containers
+
+Nodekeep shows how each container is confined. This needs no setup. The agent reads only what the Docker Engine reports about a container, and never an environment variable or a file:
+
+| Fact | Passes if the container |
+| --- | --- |
+| `non_root` | does not run its main process as root |
+| `not_privileged` | is not privileged |
+| `read_only_rootfs` | has a read-only root file system |
+| `no_docker_sock` | does not mount the socket of the Docker Engine, or a directory that contains it |
+| `caps_dropped` | drops all capabilities; it may add single ones back |
+| `no_new_privileges` | has `no-new-privileges` set, or the Docker daemon sets it for every container, as the host baseline does, and the container does not turn it off |
+| `memory_limit_set` | has a memory limit |
+| `isolated_from_control_net` | is not in the network of Nodekeep and the identity provider |
+| `no_public_ports` | publishes no port on an address that other hosts reach |
+
+The [role of a stack](#scope-and-role-of-a-stack) excuses exactly what its task needs: the reverse proxy publishes the ports 80 and 443, and the name server port 53, and the reverse proxy, the identity provider, and Nodekeep are in the control network. Nodekeep shows such a fact as expected, and not as a finding.
+
+The control network is `nodekeep-control` unless `NODEKEEP_AGENT_CONTROL_NETWORK` in `agent.env` names another one. `install.sh` enters the network that it has chosen. If the setting names a network that Nodekeep is not in, `isolated_from_control_net` passes for every container, whatever network it shares with Nodekeep. A container that uses the network of another container, as with `network_mode: service:...`, is judged by the networks of that container.
 
 ## 5. Backups
 
@@ -326,11 +445,96 @@ Points to note:
 - Applying the playbook can restart Docker, and so the server. The run continues in the agent. If Docker does not start with the new settings, the playbook restores the previous ones.
 - The agent cannot restart itself while it runs the playbook. If its units have changed, the control `agent-socket` fails until you run `sudo systemctl restart nodekeep-agent.socket nodekeep-agent.service`.
 
-## 8. OIDC provider
+## 8. Firewall
+
+Without this step, Nodekeep neither shows nor changes the firewall of the host. It needs UFW, which the [host baseline](#7-host-baseline) installs, and a drop-in that removes the sandbox of the agent: UFW works in the network of the host, changes the packet filter, loads kernel modules, sets kernel parameters, and writes its rules to `/etc/ufw`. Without the sandbox, a flaw in any part of the agent has the full power of root. Decide whether you want that, or prefer to manage the firewall in a terminal:
+
+```sh
+sudo install -D -m 0644 deploy/systemd/nodekeep-agent-firewall.conf /etc/systemd/system/nodekeep-agent.service.d/zz-firewall.conf
+sudo systemctl daemon-reload
+sudo systemctl restart nodekeep-agent
+```
+
+On a host that `install.sh` has set up, the file is in `/usr/local/share/nodekeep/systemd/`. The drop-in also sets `NODEKEEP_AGENT_FIREWALL=true`, so installing it is what switches this on, and removing it what switches it off. Its name matters, as for the baseline: `network.conf` would limit the agent again if systemd read it later.
+
+Nodekeep then shows the state of UFW and its rules. To manage them as well, describe the firewall in `firewall.yaml` at the root of the configuration repository:
+
+```yaml
+version: 1
+default_incoming: deny    # allow, deny, or reject; deny if it is missing
+default_outgoing: allow   # allow, deny, or reject; allow if it is missing
+rules:
+  - port: "22"            # a port, a range "8000:8100", or a list "80,443"
+    proto: tcp            # tcp or udp; both if it is missing
+    action: limit         # allow, deny, reject, or limit
+    comment: SSH
+  - port: "443"
+    proto: tcp
+    action: allow
+  - port: "53"
+    source: 192.0.2.0/24  # an address or a network; every address if it is missing
+    action: allow
+```
+
+A rule can also have a `direction`, which is `in` unless it says `out`, and an `interface`. A range or a list of ports needs a protocol, and every rule needs a port, a source, or an interface. `limit` allows, but refuses an address that connects too often.
+
+Nodekeep compares the rules of the host with the file as a set, without their order and their comments, and shows the difference. Applying it requires a step-up. The agent then adds the rules that the host lacks, those for SSH first, sets the defaults, turns the firewall on, and removes the rules that the file does not name.
+
+A firewall that is wrong by one line locks its administrator out. So whatever the file says:
+
+- Nodekeep **never removes a rule of the host that permits SSH**, and never adds one that blocks SSH. It refuses a file with such a rule as a whole.
+- It turns the firewall on, or lets it block what no rule names, only if a rule permits SSH from every address by then: a rule without a source and without an interface.
+- It never turns the firewall off, and never resets it.
+- The ports of SSH are 22 and those that `sshd -T` prints. If the SSH server does not tell its ports, every rule that permits incoming TCP connections counts as one for SSH, and Nodekeep does nothing that could block them.
+- A rule of the host in a form that Nodekeep does not model, such as one for forwarded packets or for an application profile, is shown and left alone.
+
+Points to note:
+
+- **Ports that Docker publishes bypass UFW.** Publish a port on `127.0.0.1` unless everyone may use it.
+- An apply removes the rules that somebody has added on the host, except those above. Add them to the file first.
+- If the [host baseline](#7-host-baseline) manages the firewall too, name the same ports in `firewall_allowed_ports` and in `firewall.yaml`, with one rule for each port and protocol. Otherwise, the baseline adds rules that an apply of `firewall.yaml` removes again.
+- The file must be committed. The agent applies it only from the commit that the administrator has reviewed, and from a clone without local changes.
+- If you are locked out all the same, see [break glass](../docs/guides/break-glass.md#ssh-or-the-firewall-locks-you-out).
+
+## 9. Newer images and releases
+
+As soon as the agent has network access, it looks for newer images, and for newer releases of Nodekeep. It has none by default. The network drop-in from step 2 permits it, and so do the drop-ins that remove the sandbox. The agent only reads, and sends no credentials:
+
+| Question | Whom the agent asks | Switch it off with |
+| --- | --- | --- |
+| Is there a newer image than the one that a container runs? | The registry of the image, for the tags of its repository, or for the digest of a tag | `NODEKEEP_AGENT_IMAGE_UPDATE_CHECK=false` |
+| Is there a newer release of Nodekeep? | GitHub, for the latest release of this project | `NODEKEEP_AGENT_RELEASE_CHECK=false` |
+
+- The agent keeps an answer for six hours. A request for the state of the host never waits for a registry.
+- A registry and GitHub see the address of the host. A registry also sees which images the host asks about, as it does when Docker pulls them.
+- A registry that requires a login gives no answer, and Nodekeep says so. The agent does not read the credentials of Docker.
+- For a tag with a version, such as `1.4.2`, Nodekeep names the highest tag of the same form. For another tag, such as `latest`, it tells whether the tag stands for another image by now. An image that is pinned to a digest never changes.
+
+### Image updates
+
+An administrator can take over a newer tag in Nodekeep, after a step-up. Nodekeep first shows the change, which is one line of one Compose file. The agent then writes the new tag to `stacks/<name>/compose.yaml`, commits the file under the name `Nodekeep`, publishes the commit, and applies the stack. The repository remains the only description of the desired state: the update is a commit like any other, and its message names the administrator.
+
+- **Publishing needs write access.** If the clone has a remote, the agent pushes the commit to the configured branch. A deploy key or token that can only read fails here, and so does a branch that accepts changes through pull requests only. The agent then takes its commit back, and nothing has changed. Change the tag with Git in that case.
+- A key that can write lets everyone who is root on the host change the repository. Limit it to this one repository.
+- Without a remote, the commit stays in the clone on the host.
+- Nodekeep changes a tag only if the service names its image in its own entry, without a variable and without a digest.
+- The commit stays if the containers do not start with the new image. Revert it with Git, and apply the stack again.
+
+### Upgrades of Nodekeep
+
+Nodekeep shows the installed version next to the latest release, and an administrator can start the upgrade there, after a step-up. This works on a host that `install.sh` has set up: the systemd unit names the upgrade script of the installation, `/usr/local/share/nodekeep/upgrade.sh`, and a directory for the record of the upgrade. The agent needs `systemd-run`, and no drop-in.
+
+- The agent accepts a version of the form `v1.2.3` that is newer than the installed one, and passes it to the script as a single argument. Everything else is the work of [`upgrade.sh`](../docs/guides/upgrade.md): it downloads the release, compares its checksum, makes a backup, and restores it if the new version does not become healthy.
+- The script restarts the agent. The agent therefore starts it as a unit of its own, `nodekeep-self-upgrade`, which keeps running. That unit runs as root and has no sandbox, like the script in a terminal.
+- The agent starts the script only if the script and its directory belong to root, and nobody else can write to them. It runs a copy in `/var/lib/nodekeep-agent/self-upgrade`. The output of the script is in `upgrade.log` there.
+- The upgrade does not need the network drop-in, because the script runs outside of the sandbox. Without network access, the agent does not know the latest release.
+- On a host without the script, Nodekeep says that it cannot upgrade itself. To switch this off elsewhere, enter `NODEKEEP_AGENT_UPGRADE_SCRIPT=` in `agent.env`, with nothing after the equals sign, and restart the agent.
+
+## 10. OIDC provider
 
 Register a client with the redirect URI `https://nodekeep.home.example.dev/auth/callback`, and enable PKCE. Put administrators into the group `nodekeep-admins`. Every other user who can sign in sees the launcher only.
 
-## 9. Launcher
+## 11. Launcher
 
 List your applications in `launcher.json`. The status of an application comes from the containers of the Compose project named like its `id`. Applications elsewhere have an unknown status.
 
@@ -355,7 +559,7 @@ List your applications in `launcher.json`. The status of an application comes fr
 
 `adminLinks` is optional. It turns the services on the **Platform** page into links to their web interfaces, and only administrators receive it. The services are `traefik`, `coredns`, `pocket-id`, `openbao`, and `nodekeep`, and the addresses must start with `https://` or `http://`.
 
-## 10. Server
+## 12. Server
 
 ```sh
 docker build -f deploy/Dockerfile.server -t nodekeep-server .
@@ -419,6 +623,16 @@ Settings of the agent, besides `--allowed-uid`:
 | `--baseline-dir` | `NODEKEEP_AGENT_BASELINE_DIR` | none | Directory with the playbook of the host baseline |
 | `--baseline-playbook` | `NODEKEEP_AGENT_BASELINE_PLAYBOOK` | `site.yml` | Playbook in that directory |
 | `--cache-dir` | `NODEKEEP_AGENT_CACHE_DIR` | none | Directory for the caches of Trivy and restic; the systemd unit sets it |
+| `--secrets-dir` | `NODEKEEP_AGENT_SECRETS_DIR` | none | Directory in memory for the [secrets of stacks](#secrets-of-a-stack) with a `secrets.yaml`; the systemd unit sets it |
+| `--control-network` | `NODEKEEP_AGENT_CONTROL_NETWORK` | `nodekeep-control` | Docker network of Nodekeep and the identity provider, for the [hardening of containers](#hardening-of-containers) |
+| `--scan-host` | `NODEKEEP_AGENT_SCAN_HOST` | `false` | Include the packages of the host in a scan of everything |
+| `--image-update-check` | `NODEKEEP_AGENT_IMAGE_UPDATE_CHECK` | `true` | Ask registries for [newer images](#9-newer-images-and-releases); needs network access |
+| `--release-check` | `NODEKEEP_AGENT_RELEASE_CHECK` | `true` | Ask GitHub for the latest release of Nodekeep; needs network access |
+| `--firewall` | `NODEKEEP_AGENT_FIREWALL` | `false` | Read UFW, and apply `firewall.yaml`; the [drop-in for the firewall](#8-firewall) sets it |
+| `--upgrade-script` | `NODEKEEP_AGENT_UPGRADE_SCRIPT` | none | Upgrade script that [administrators can start](#upgrades-of-nodekeep); the systemd unit sets it; requires `--state-dir` |
+| `--state-dir` | `NODEKEEP_AGENT_STATE_DIR` | none | Directory for what the agent remembers across its restarts, such as the result of an upgrade; the systemd unit sets it |
+
+A variable without a value counts as not set, so the default applies. `agent.env` takes precedence over the systemd unit.
 
 The rest of this section is about the server. Each flag has an environment variable with the prefix `NODEKEEP_`, for example `NODEKEEP_PUBLIC_URL` for `--public-url`. A flag takes precedence. `nodekeep-server --help` lists all of them.
 
@@ -434,6 +648,6 @@ The rest of this section is about the server. Each flag has an environment varia
 | `--agent-socket` | `/run/nodekeep/agent.sock` | Socket of the agent |
 | `--database` | `/var/lib/nodekeep/nodekeep.db` | SQLite database |
 | `--session-lifetime` | `12h` | Time after which users must sign in again |
-| `--step-up-window` | `5m` | How long administrators may change secrets, and apply updates and the host baseline, after a step-up |
+| `--step-up-window` | `5m` | How long administrators may change secrets, and apply updates, the host baseline, the firewall, an image update, and an upgrade of Nodekeep, after a step-up |
 | `--drain-delay` | `0s` | How long `/healthz` reports 503 before a shutdown; set it to the health check interval of the proxy |
 | `--verify-audit` | off | Verify the hash chain of the audit log in the database, and exit; has no environment variable |

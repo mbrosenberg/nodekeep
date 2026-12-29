@@ -113,6 +113,30 @@ const (
 	// AgentServiceApplyBaselineProcedure is the fully-qualified name of the AgentService's
 	// ApplyBaseline RPC.
 	AgentServiceApplyBaselineProcedure = "/nodekeep.v1.AgentService/ApplyBaseline"
+	// AgentServiceGetContainerHardeningProcedure is the fully-qualified name of the AgentService's
+	// GetContainerHardening RPC.
+	AgentServiceGetContainerHardeningProcedure = "/nodekeep.v1.AgentService/GetContainerHardening"
+	// AgentServiceGetImageUpdatesProcedure is the fully-qualified name of the AgentService's
+	// GetImageUpdates RPC.
+	AgentServiceGetImageUpdatesProcedure = "/nodekeep.v1.AgentService/GetImageUpdates"
+	// AgentServiceReviewImageUpdateProcedure is the fully-qualified name of the AgentService's
+	// ReviewImageUpdate RPC.
+	AgentServiceReviewImageUpdateProcedure = "/nodekeep.v1.AgentService/ReviewImageUpdate"
+	// AgentServiceApplyImageUpdateProcedure is the fully-qualified name of the AgentService's
+	// ApplyImageUpdate RPC.
+	AgentServiceApplyImageUpdateProcedure = "/nodekeep.v1.AgentService/ApplyImageUpdate"
+	// AgentServiceGetFirewallStatusProcedure is the fully-qualified name of the AgentService's
+	// GetFirewallStatus RPC.
+	AgentServiceGetFirewallStatusProcedure = "/nodekeep.v1.AgentService/GetFirewallStatus"
+	// AgentServiceApplyFirewallProcedure is the fully-qualified name of the AgentService's
+	// ApplyFirewall RPC.
+	AgentServiceApplyFirewallProcedure = "/nodekeep.v1.AgentService/ApplyFirewall"
+	// AgentServiceGetSelfUpgradeStatusProcedure is the fully-qualified name of the AgentService's
+	// GetSelfUpgradeStatus RPC.
+	AgentServiceGetSelfUpgradeStatusProcedure = "/nodekeep.v1.AgentService/GetSelfUpgradeStatus"
+	// AgentServiceApplySelfUpgradeProcedure is the fully-qualified name of the AgentService's
+	// ApplySelfUpgrade RPC.
+	AgentServiceApplySelfUpgradeProcedure = "/nodekeep.v1.AgentService/ApplySelfUpgrade"
 )
 
 // AgentServiceClient is a client for the nodekeep.v1.AgentService service.
@@ -175,7 +199,8 @@ type AgentServiceClient interface {
 	// agent forgets the last scan when it restarts.
 	GetSecurityPosture(context.Context, *connect.Request[v1.GetSecurityPostureRequest]) (*connect.Response[v1.GetSecurityPostureResponse], error)
 	// RunSecurityScan starts a run that scans the image of each container with
-	// Trivy. The caller cannot influence what is scanned.
+	// Trivy. The caller can limit the scan to the images of some containers of
+	// the host, and cannot make the agent scan anything else.
 	RunSecurityScan(context.Context, *connect.Request[v1.RunSecurityScanRequest]) (*connect.Response[v1.RunSecurityScanResponse], error)
 	// GetBackupStatus describes the restic repository and its latest snapshots. It
 	// never returns credentials. Problems are part of the response.
@@ -204,6 +229,40 @@ type AgentServiceClient interface {
 	// ApplyBaseline starts a run that brings the host to the state in the
 	// playbook. The caller can choose neither the playbook nor its variables.
 	ApplyBaseline(context.Context, *connect.Request[v1.ApplyBaselineRequest]) (*connect.Response[v1.ApplyBaselineResponse], error)
+	// GetContainerHardening tells how each container is confined, from the
+	// settings that the container engine reports. It reads no environment
+	// variable, and changes nothing.
+	GetContainerHardening(context.Context, *connect.Request[v1.GetContainerHardeningRequest]) (*connect.Response[v1.GetContainerHardeningResponse], error)
+	// GetImageUpdates tells for the image of each container whether its registry
+	// offers a newer one. The agent asks the registries in the background, without
+	// credentials, and answers with what it knows. Problems are part of the
+	// response.
+	GetImageUpdates(context.Context, *connect.Request[v1.GetImageUpdatesRequest]) (*connect.Response[v1.GetImageUpdatesResponse], error)
+	// ReviewImageUpdate shows how ApplyImageUpdate would change the Compose file
+	// of a stack. It changes nothing.
+	ReviewImageUpdate(context.Context, *connect.Request[v1.ReviewImageUpdateRequest]) (*connect.Response[v1.ReviewImageUpdateResponse], error)
+	// ApplyImageUpdate starts a run that changes the tag of the image of one
+	// service in the configuration repository, commits that, publishes the commit
+	// if the repository has a remote, and applies the stack. The caller chooses the
+	// service and the tag, and nothing else of the file.
+	ApplyImageUpdate(context.Context, *connect.Request[v1.ApplyImageUpdateRequest]) (*connect.Response[v1.ApplyImageUpdateResponse], error)
+	// GetFirewallStatus describes the firewall of the host, which is UFW, and
+	// compares it with firewall.yaml in the configuration repository. Problems are
+	// part of the response.
+	GetFirewallStatus(context.Context, *connect.Request[v1.GetFirewallStatusRequest]) (*connect.Response[v1.GetFirewallStatusResponse], error)
+	// ApplyFirewall starts a run that brings UFW to the state in firewall.yaml.
+	// The caller cannot choose rules. The run never removes a rule that permits
+	// SSH, never adds one that blocks it, and never turns the firewall off.
+	ApplyFirewall(context.Context, *connect.Request[v1.ApplyFirewallRequest]) (*connect.Response[v1.ApplyFirewallResponse], error)
+	// GetSelfUpgradeStatus compares the version of Nodekeep on this host with the
+	// latest release. Problems are part of the response.
+	GetSelfUpgradeStatus(context.Context, *connect.Request[v1.GetSelfUpgradeStatusRequest]) (*connect.Response[v1.GetSelfUpgradeStatusResponse], error)
+	// ApplySelfUpgrade starts a run that upgrades Nodekeep with the upgrade
+	// script of the installation, which verifies the checksum of the release, and
+	// restores the old version if the new one does not become healthy. The script
+	// runs apart from the agent, which it restarts. The caller chooses the version,
+	// which must be a newer release, and nothing else.
+	ApplySelfUpgrade(context.Context, *connect.Request[v1.ApplySelfUpgradeRequest]) (*connect.Response[v1.ApplySelfUpgradeResponse], error)
 }
 
 // NewAgentServiceClient constructs a client for the nodekeep.v1.AgentService service. By default,
@@ -409,40 +468,101 @@ func NewAgentServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(agentServiceMethods.ByName("ApplyBaseline")),
 			connect.WithClientOptions(opts...),
 		),
+		getContainerHardening: connect.NewClient[v1.GetContainerHardeningRequest, v1.GetContainerHardeningResponse](
+			httpClient,
+			baseURL+AgentServiceGetContainerHardeningProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("GetContainerHardening")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		getImageUpdates: connect.NewClient[v1.GetImageUpdatesRequest, v1.GetImageUpdatesResponse](
+			httpClient,
+			baseURL+AgentServiceGetImageUpdatesProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("GetImageUpdates")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		reviewImageUpdate: connect.NewClient[v1.ReviewImageUpdateRequest, v1.ReviewImageUpdateResponse](
+			httpClient,
+			baseURL+AgentServiceReviewImageUpdateProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("ReviewImageUpdate")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		applyImageUpdate: connect.NewClient[v1.ApplyImageUpdateRequest, v1.ApplyImageUpdateResponse](
+			httpClient,
+			baseURL+AgentServiceApplyImageUpdateProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("ApplyImageUpdate")),
+			connect.WithClientOptions(opts...),
+		),
+		getFirewallStatus: connect.NewClient[v1.GetFirewallStatusRequest, v1.GetFirewallStatusResponse](
+			httpClient,
+			baseURL+AgentServiceGetFirewallStatusProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("GetFirewallStatus")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		applyFirewall: connect.NewClient[v1.ApplyFirewallRequest, v1.ApplyFirewallResponse](
+			httpClient,
+			baseURL+AgentServiceApplyFirewallProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("ApplyFirewall")),
+			connect.WithClientOptions(opts...),
+		),
+		getSelfUpgradeStatus: connect.NewClient[v1.GetSelfUpgradeStatusRequest, v1.GetSelfUpgradeStatusResponse](
+			httpClient,
+			baseURL+AgentServiceGetSelfUpgradeStatusProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("GetSelfUpgradeStatus")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		applySelfUpgrade: connect.NewClient[v1.ApplySelfUpgradeRequest, v1.ApplySelfUpgradeResponse](
+			httpClient,
+			baseURL+AgentServiceApplySelfUpgradeProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("ApplySelfUpgrade")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // agentServiceClient implements AgentServiceClient.
 type agentServiceClient struct {
-	getHealth           *connect.Client[v1.GetHealthRequest, v1.GetHealthResponse]
-	getHostStatus       *connect.Client[v1.GetHostStatusRequest, v1.GetHostStatusResponse]
-	listAppStatuses     *connect.Client[v1.ListAppStatusesRequest, v1.ListAppStatusesResponse]
-	listContainers      *connect.Client[v1.ListContainersRequest, v1.ListContainersResponse]
-	streamContainerLogs *connect.Client[v1.StreamContainerLogsRequest, v1.StreamContainerLogsResponse]
-	listAuditEvents     *connect.Client[v1.ListAuditEventsRequest, v1.ListAuditEventsResponse]
-	getGitConfigStatus  *connect.Client[v1.GetGitConfigStatusRequest, v1.GetGitConfigStatusResponse]
-	syncGitConfig       *connect.Client[v1.SyncGitConfigRequest, v1.SyncGitConfigResponse]
-	listStacks          *connect.Client[v1.ListStacksRequest, v1.ListStacksResponse]
-	diffStack           *connect.Client[v1.DiffStackRequest, v1.DiffStackResponse]
-	applyStack          *connect.Client[v1.ApplyStackRequest, v1.ApplyStackResponse]
-	restartContainer    *connect.Client[v1.RestartContainerRequest, v1.RestartContainerResponse]
-	listRuns            *connect.Client[v1.ListRunsRequest, v1.ListRunsResponse]
-	getRun              *connect.Client[v1.GetRunRequest, v1.GetRunResponse]
-	getRunLogs          *connect.Client[v1.GetRunLogsRequest, v1.GetRunLogsResponse]
-	getSecretsStatus    *connect.Client[v1.GetSecretsStatusRequest, v1.GetSecretsStatusResponse]
-	listSecrets         *connect.Client[v1.ListSecretsRequest, v1.ListSecretsResponse]
-	putSecret           *connect.Client[v1.PutSecretRequest, v1.PutSecretResponse]
-	deleteSecret        *connect.Client[v1.DeleteSecretRequest, v1.DeleteSecretResponse]
-	getSecurityPosture  *connect.Client[v1.GetSecurityPostureRequest, v1.GetSecurityPostureResponse]
-	runSecurityScan     *connect.Client[v1.RunSecurityScanRequest, v1.RunSecurityScanResponse]
-	getBackupStatus     *connect.Client[v1.GetBackupStatusRequest, v1.GetBackupStatusResponse]
-	runBackup           *connect.Client[v1.RunBackupRequest, v1.RunBackupResponse]
-	runRestoreTest      *connect.Client[v1.RunRestoreTestRequest, v1.RunRestoreTestResponse]
-	getUpdatesStatus    *connect.Client[v1.GetUpdatesStatusRequest, v1.GetUpdatesStatusResponse]
-	applyHostUpdates    *connect.Client[v1.ApplyHostUpdatesRequest, v1.ApplyHostUpdatesResponse]
-	getBaselineStatus   *connect.Client[v1.GetBaselineStatusRequest, v1.GetBaselineStatusResponse]
-	runBaselineCheck    *connect.Client[v1.RunBaselineCheckRequest, v1.RunBaselineCheckResponse]
-	applyBaseline       *connect.Client[v1.ApplyBaselineRequest, v1.ApplyBaselineResponse]
+	getHealth             *connect.Client[v1.GetHealthRequest, v1.GetHealthResponse]
+	getHostStatus         *connect.Client[v1.GetHostStatusRequest, v1.GetHostStatusResponse]
+	listAppStatuses       *connect.Client[v1.ListAppStatusesRequest, v1.ListAppStatusesResponse]
+	listContainers        *connect.Client[v1.ListContainersRequest, v1.ListContainersResponse]
+	streamContainerLogs   *connect.Client[v1.StreamContainerLogsRequest, v1.StreamContainerLogsResponse]
+	listAuditEvents       *connect.Client[v1.ListAuditEventsRequest, v1.ListAuditEventsResponse]
+	getGitConfigStatus    *connect.Client[v1.GetGitConfigStatusRequest, v1.GetGitConfigStatusResponse]
+	syncGitConfig         *connect.Client[v1.SyncGitConfigRequest, v1.SyncGitConfigResponse]
+	listStacks            *connect.Client[v1.ListStacksRequest, v1.ListStacksResponse]
+	diffStack             *connect.Client[v1.DiffStackRequest, v1.DiffStackResponse]
+	applyStack            *connect.Client[v1.ApplyStackRequest, v1.ApplyStackResponse]
+	restartContainer      *connect.Client[v1.RestartContainerRequest, v1.RestartContainerResponse]
+	listRuns              *connect.Client[v1.ListRunsRequest, v1.ListRunsResponse]
+	getRun                *connect.Client[v1.GetRunRequest, v1.GetRunResponse]
+	getRunLogs            *connect.Client[v1.GetRunLogsRequest, v1.GetRunLogsResponse]
+	getSecretsStatus      *connect.Client[v1.GetSecretsStatusRequest, v1.GetSecretsStatusResponse]
+	listSecrets           *connect.Client[v1.ListSecretsRequest, v1.ListSecretsResponse]
+	putSecret             *connect.Client[v1.PutSecretRequest, v1.PutSecretResponse]
+	deleteSecret          *connect.Client[v1.DeleteSecretRequest, v1.DeleteSecretResponse]
+	getSecurityPosture    *connect.Client[v1.GetSecurityPostureRequest, v1.GetSecurityPostureResponse]
+	runSecurityScan       *connect.Client[v1.RunSecurityScanRequest, v1.RunSecurityScanResponse]
+	getBackupStatus       *connect.Client[v1.GetBackupStatusRequest, v1.GetBackupStatusResponse]
+	runBackup             *connect.Client[v1.RunBackupRequest, v1.RunBackupResponse]
+	runRestoreTest        *connect.Client[v1.RunRestoreTestRequest, v1.RunRestoreTestResponse]
+	getUpdatesStatus      *connect.Client[v1.GetUpdatesStatusRequest, v1.GetUpdatesStatusResponse]
+	applyHostUpdates      *connect.Client[v1.ApplyHostUpdatesRequest, v1.ApplyHostUpdatesResponse]
+	getBaselineStatus     *connect.Client[v1.GetBaselineStatusRequest, v1.GetBaselineStatusResponse]
+	runBaselineCheck      *connect.Client[v1.RunBaselineCheckRequest, v1.RunBaselineCheckResponse]
+	applyBaseline         *connect.Client[v1.ApplyBaselineRequest, v1.ApplyBaselineResponse]
+	getContainerHardening *connect.Client[v1.GetContainerHardeningRequest, v1.GetContainerHardeningResponse]
+	getImageUpdates       *connect.Client[v1.GetImageUpdatesRequest, v1.GetImageUpdatesResponse]
+	reviewImageUpdate     *connect.Client[v1.ReviewImageUpdateRequest, v1.ReviewImageUpdateResponse]
+	applyImageUpdate      *connect.Client[v1.ApplyImageUpdateRequest, v1.ApplyImageUpdateResponse]
+	getFirewallStatus     *connect.Client[v1.GetFirewallStatusRequest, v1.GetFirewallStatusResponse]
+	applyFirewall         *connect.Client[v1.ApplyFirewallRequest, v1.ApplyFirewallResponse]
+	getSelfUpgradeStatus  *connect.Client[v1.GetSelfUpgradeStatusRequest, v1.GetSelfUpgradeStatusResponse]
+	applySelfUpgrade      *connect.Client[v1.ApplySelfUpgradeRequest, v1.ApplySelfUpgradeResponse]
 }
 
 // GetHealth calls nodekeep.v1.AgentService.GetHealth.
@@ -590,6 +710,46 @@ func (c *agentServiceClient) ApplyBaseline(ctx context.Context, req *connect.Req
 	return c.applyBaseline.CallUnary(ctx, req)
 }
 
+// GetContainerHardening calls nodekeep.v1.AgentService.GetContainerHardening.
+func (c *agentServiceClient) GetContainerHardening(ctx context.Context, req *connect.Request[v1.GetContainerHardeningRequest]) (*connect.Response[v1.GetContainerHardeningResponse], error) {
+	return c.getContainerHardening.CallUnary(ctx, req)
+}
+
+// GetImageUpdates calls nodekeep.v1.AgentService.GetImageUpdates.
+func (c *agentServiceClient) GetImageUpdates(ctx context.Context, req *connect.Request[v1.GetImageUpdatesRequest]) (*connect.Response[v1.GetImageUpdatesResponse], error) {
+	return c.getImageUpdates.CallUnary(ctx, req)
+}
+
+// ReviewImageUpdate calls nodekeep.v1.AgentService.ReviewImageUpdate.
+func (c *agentServiceClient) ReviewImageUpdate(ctx context.Context, req *connect.Request[v1.ReviewImageUpdateRequest]) (*connect.Response[v1.ReviewImageUpdateResponse], error) {
+	return c.reviewImageUpdate.CallUnary(ctx, req)
+}
+
+// ApplyImageUpdate calls nodekeep.v1.AgentService.ApplyImageUpdate.
+func (c *agentServiceClient) ApplyImageUpdate(ctx context.Context, req *connect.Request[v1.ApplyImageUpdateRequest]) (*connect.Response[v1.ApplyImageUpdateResponse], error) {
+	return c.applyImageUpdate.CallUnary(ctx, req)
+}
+
+// GetFirewallStatus calls nodekeep.v1.AgentService.GetFirewallStatus.
+func (c *agentServiceClient) GetFirewallStatus(ctx context.Context, req *connect.Request[v1.GetFirewallStatusRequest]) (*connect.Response[v1.GetFirewallStatusResponse], error) {
+	return c.getFirewallStatus.CallUnary(ctx, req)
+}
+
+// ApplyFirewall calls nodekeep.v1.AgentService.ApplyFirewall.
+func (c *agentServiceClient) ApplyFirewall(ctx context.Context, req *connect.Request[v1.ApplyFirewallRequest]) (*connect.Response[v1.ApplyFirewallResponse], error) {
+	return c.applyFirewall.CallUnary(ctx, req)
+}
+
+// GetSelfUpgradeStatus calls nodekeep.v1.AgentService.GetSelfUpgradeStatus.
+func (c *agentServiceClient) GetSelfUpgradeStatus(ctx context.Context, req *connect.Request[v1.GetSelfUpgradeStatusRequest]) (*connect.Response[v1.GetSelfUpgradeStatusResponse], error) {
+	return c.getSelfUpgradeStatus.CallUnary(ctx, req)
+}
+
+// ApplySelfUpgrade calls nodekeep.v1.AgentService.ApplySelfUpgrade.
+func (c *agentServiceClient) ApplySelfUpgrade(ctx context.Context, req *connect.Request[v1.ApplySelfUpgradeRequest]) (*connect.Response[v1.ApplySelfUpgradeResponse], error) {
+	return c.applySelfUpgrade.CallUnary(ctx, req)
+}
+
 // AgentServiceHandler is an implementation of the nodekeep.v1.AgentService service.
 type AgentServiceHandler interface {
 	// GetHealth reports whether the agent is able to serve requests.
@@ -650,7 +810,8 @@ type AgentServiceHandler interface {
 	// agent forgets the last scan when it restarts.
 	GetSecurityPosture(context.Context, *connect.Request[v1.GetSecurityPostureRequest]) (*connect.Response[v1.GetSecurityPostureResponse], error)
 	// RunSecurityScan starts a run that scans the image of each container with
-	// Trivy. The caller cannot influence what is scanned.
+	// Trivy. The caller can limit the scan to the images of some containers of
+	// the host, and cannot make the agent scan anything else.
 	RunSecurityScan(context.Context, *connect.Request[v1.RunSecurityScanRequest]) (*connect.Response[v1.RunSecurityScanResponse], error)
 	// GetBackupStatus describes the restic repository and its latest snapshots. It
 	// never returns credentials. Problems are part of the response.
@@ -679,6 +840,40 @@ type AgentServiceHandler interface {
 	// ApplyBaseline starts a run that brings the host to the state in the
 	// playbook. The caller can choose neither the playbook nor its variables.
 	ApplyBaseline(context.Context, *connect.Request[v1.ApplyBaselineRequest]) (*connect.Response[v1.ApplyBaselineResponse], error)
+	// GetContainerHardening tells how each container is confined, from the
+	// settings that the container engine reports. It reads no environment
+	// variable, and changes nothing.
+	GetContainerHardening(context.Context, *connect.Request[v1.GetContainerHardeningRequest]) (*connect.Response[v1.GetContainerHardeningResponse], error)
+	// GetImageUpdates tells for the image of each container whether its registry
+	// offers a newer one. The agent asks the registries in the background, without
+	// credentials, and answers with what it knows. Problems are part of the
+	// response.
+	GetImageUpdates(context.Context, *connect.Request[v1.GetImageUpdatesRequest]) (*connect.Response[v1.GetImageUpdatesResponse], error)
+	// ReviewImageUpdate shows how ApplyImageUpdate would change the Compose file
+	// of a stack. It changes nothing.
+	ReviewImageUpdate(context.Context, *connect.Request[v1.ReviewImageUpdateRequest]) (*connect.Response[v1.ReviewImageUpdateResponse], error)
+	// ApplyImageUpdate starts a run that changes the tag of the image of one
+	// service in the configuration repository, commits that, publishes the commit
+	// if the repository has a remote, and applies the stack. The caller chooses the
+	// service and the tag, and nothing else of the file.
+	ApplyImageUpdate(context.Context, *connect.Request[v1.ApplyImageUpdateRequest]) (*connect.Response[v1.ApplyImageUpdateResponse], error)
+	// GetFirewallStatus describes the firewall of the host, which is UFW, and
+	// compares it with firewall.yaml in the configuration repository. Problems are
+	// part of the response.
+	GetFirewallStatus(context.Context, *connect.Request[v1.GetFirewallStatusRequest]) (*connect.Response[v1.GetFirewallStatusResponse], error)
+	// ApplyFirewall starts a run that brings UFW to the state in firewall.yaml.
+	// The caller cannot choose rules. The run never removes a rule that permits
+	// SSH, never adds one that blocks it, and never turns the firewall off.
+	ApplyFirewall(context.Context, *connect.Request[v1.ApplyFirewallRequest]) (*connect.Response[v1.ApplyFirewallResponse], error)
+	// GetSelfUpgradeStatus compares the version of Nodekeep on this host with the
+	// latest release. Problems are part of the response.
+	GetSelfUpgradeStatus(context.Context, *connect.Request[v1.GetSelfUpgradeStatusRequest]) (*connect.Response[v1.GetSelfUpgradeStatusResponse], error)
+	// ApplySelfUpgrade starts a run that upgrades Nodekeep with the upgrade
+	// script of the installation, which verifies the checksum of the release, and
+	// restores the old version if the new one does not become healthy. The script
+	// runs apart from the agent, which it restarts. The caller chooses the version,
+	// which must be a newer release, and nothing else.
+	ApplySelfUpgrade(context.Context, *connect.Request[v1.ApplySelfUpgradeRequest]) (*connect.Response[v1.ApplySelfUpgradeResponse], error)
 }
 
 // NewAgentServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -880,6 +1075,59 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(agentServiceMethods.ByName("ApplyBaseline")),
 		connect.WithHandlerOptions(opts...),
 	)
+	agentServiceGetContainerHardeningHandler := connect.NewUnaryHandler(
+		AgentServiceGetContainerHardeningProcedure,
+		svc.GetContainerHardening,
+		connect.WithSchema(agentServiceMethods.ByName("GetContainerHardening")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentServiceGetImageUpdatesHandler := connect.NewUnaryHandler(
+		AgentServiceGetImageUpdatesProcedure,
+		svc.GetImageUpdates,
+		connect.WithSchema(agentServiceMethods.ByName("GetImageUpdates")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentServiceReviewImageUpdateHandler := connect.NewUnaryHandler(
+		AgentServiceReviewImageUpdateProcedure,
+		svc.ReviewImageUpdate,
+		connect.WithSchema(agentServiceMethods.ByName("ReviewImageUpdate")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentServiceApplyImageUpdateHandler := connect.NewUnaryHandler(
+		AgentServiceApplyImageUpdateProcedure,
+		svc.ApplyImageUpdate,
+		connect.WithSchema(agentServiceMethods.ByName("ApplyImageUpdate")),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentServiceGetFirewallStatusHandler := connect.NewUnaryHandler(
+		AgentServiceGetFirewallStatusProcedure,
+		svc.GetFirewallStatus,
+		connect.WithSchema(agentServiceMethods.ByName("GetFirewallStatus")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentServiceApplyFirewallHandler := connect.NewUnaryHandler(
+		AgentServiceApplyFirewallProcedure,
+		svc.ApplyFirewall,
+		connect.WithSchema(agentServiceMethods.ByName("ApplyFirewall")),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentServiceGetSelfUpgradeStatusHandler := connect.NewUnaryHandler(
+		AgentServiceGetSelfUpgradeStatusProcedure,
+		svc.GetSelfUpgradeStatus,
+		connect.WithSchema(agentServiceMethods.ByName("GetSelfUpgradeStatus")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentServiceApplySelfUpgradeHandler := connect.NewUnaryHandler(
+		AgentServiceApplySelfUpgradeProcedure,
+		svc.ApplySelfUpgrade,
+		connect.WithSchema(agentServiceMethods.ByName("ApplySelfUpgrade")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/nodekeep.v1.AgentService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case AgentServiceGetHealthProcedure:
@@ -940,6 +1188,22 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 			agentServiceRunBaselineCheckHandler.ServeHTTP(w, r)
 		case AgentServiceApplyBaselineProcedure:
 			agentServiceApplyBaselineHandler.ServeHTTP(w, r)
+		case AgentServiceGetContainerHardeningProcedure:
+			agentServiceGetContainerHardeningHandler.ServeHTTP(w, r)
+		case AgentServiceGetImageUpdatesProcedure:
+			agentServiceGetImageUpdatesHandler.ServeHTTP(w, r)
+		case AgentServiceReviewImageUpdateProcedure:
+			agentServiceReviewImageUpdateHandler.ServeHTTP(w, r)
+		case AgentServiceApplyImageUpdateProcedure:
+			agentServiceApplyImageUpdateHandler.ServeHTTP(w, r)
+		case AgentServiceGetFirewallStatusProcedure:
+			agentServiceGetFirewallStatusHandler.ServeHTTP(w, r)
+		case AgentServiceApplyFirewallProcedure:
+			agentServiceApplyFirewallHandler.ServeHTTP(w, r)
+		case AgentServiceGetSelfUpgradeStatusProcedure:
+			agentServiceGetSelfUpgradeStatusHandler.ServeHTTP(w, r)
+		case AgentServiceApplySelfUpgradeProcedure:
+			agentServiceApplySelfUpgradeHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -1063,4 +1327,36 @@ func (UnimplementedAgentServiceHandler) RunBaselineCheck(context.Context, *conne
 
 func (UnimplementedAgentServiceHandler) ApplyBaseline(context.Context, *connect.Request[v1.ApplyBaselineRequest]) (*connect.Response[v1.ApplyBaselineResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.AgentService.ApplyBaseline is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) GetContainerHardening(context.Context, *connect.Request[v1.GetContainerHardeningRequest]) (*connect.Response[v1.GetContainerHardeningResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.AgentService.GetContainerHardening is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) GetImageUpdates(context.Context, *connect.Request[v1.GetImageUpdatesRequest]) (*connect.Response[v1.GetImageUpdatesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.AgentService.GetImageUpdates is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) ReviewImageUpdate(context.Context, *connect.Request[v1.ReviewImageUpdateRequest]) (*connect.Response[v1.ReviewImageUpdateResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.AgentService.ReviewImageUpdate is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) ApplyImageUpdate(context.Context, *connect.Request[v1.ApplyImageUpdateRequest]) (*connect.Response[v1.ApplyImageUpdateResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.AgentService.ApplyImageUpdate is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) GetFirewallStatus(context.Context, *connect.Request[v1.GetFirewallStatusRequest]) (*connect.Response[v1.GetFirewallStatusResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.AgentService.GetFirewallStatus is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) ApplyFirewall(context.Context, *connect.Request[v1.ApplyFirewallRequest]) (*connect.Response[v1.ApplyFirewallResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.AgentService.ApplyFirewall is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) GetSelfUpgradeStatus(context.Context, *connect.Request[v1.GetSelfUpgradeStatusRequest]) (*connect.Response[v1.GetSelfUpgradeStatusResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.AgentService.GetSelfUpgradeStatus is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) ApplySelfUpgrade(context.Context, *connect.Request[v1.ApplySelfUpgradeRequest]) (*connect.Response[v1.ApplySelfUpgradeResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.AgentService.ApplySelfUpgrade is not implemented"))
 }
