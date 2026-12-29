@@ -2,8 +2,8 @@ import { act, render, screen } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { useResource } from './useResource'
 
-function Probe() {
-  const { data, error } = useResource('/api/v1/launcher')
+function Probe({ version }: { version?: string }) {
+  const { data, error } = useResource('/api/v1/launcher', undefined, version)
   return <p>{error ?? (data ? 'loaded' : 'loading')}</p>
 }
 
@@ -20,4 +20,16 @@ it('recovers from a failure, without counting the retry as use of the session', 
   expect(screen.getByText('loaded')).toBeTruthy()
   expect(fetch.mock.calls.map(([, init]) => init?.headers)).toEqual([undefined, { 'Nodekeep-Background': '1' }])
   vi.useRealTimers()
+})
+
+it('reloads in the background when the version changes, and keeps the old data until then', async () => {
+  const fetch = vi.fn<typeof window.fetch>(() => Promise.resolve(Response.json({ groups: [] })))
+  vi.stubGlobal('fetch', fetch)
+  const { rerender } = render(<Probe version="1" />)
+  await screen.findByText('loaded')
+  rerender(<Probe version="1" />)
+  rerender(<Probe version="2" />)
+  expect(screen.getByText('loaded')).toBeTruthy()
+  await act(() => Promise.resolve())
+  expect(fetch.mock.calls.map(([, init]) => init?.headers)).toEqual([undefined, { 'Nodekeep-Background': '1' }])
 })

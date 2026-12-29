@@ -1,8 +1,8 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import type { ContainerList, CurrentUser, HostStatus, Launcher as LauncherData, LauncherTile } from '../api/client'
+import type { ContainerList, CurrentUser, GitStatus, HostStatus, Launcher as LauncherData, LauncherTile } from '../api/client'
 import { AccountContext } from '../lib/account'
-import { LiveContext, type Live } from '../lib/live'
+import { initialLive, LiveContext, type Live } from '../lib/live'
 import { Launcher } from './Launcher'
 
 function tile(id: string, name: string, extra: Partial<LauncherTile> = {}): LauncherTile {
@@ -15,7 +15,7 @@ const adminTiles = [
   tile('host', 'Host', { url: '/admin/host', status: 'unknown' }),
   tile('security', 'Security', { url: '/admin/security', status: 'unknown', plannedMilestone: 'M3/M4' }),
   tile('automation', 'Automation', { url: '/admin/automation', status: 'unknown', plannedMilestone: 'M4' }),
-  tile('platform', 'Platform', { url: '/admin/platform', status: 'unknown', plannedMilestone: 'M2' }),
+  tile('platform', 'Platform', { url: '/admin/platform', status: 'unknown' }),
 ]
 // Contains admin tiles even for members, to test that the interface checks too.
 const launcher: LauncherData = {
@@ -37,8 +37,10 @@ function user(role: 'admin' | 'member', method: 'oidc' | 'demo' = 'oidc'): Curre
 
 const container = { state: 'running', health: 'healthy' } as const
 const live: Live = {
+  ...initialLive,
   connection: 'live',
   apps: { docs: 'stopped' },
+  git: { sync_state: 'synced', drift_count: 1 } as GitStatus,
   containers: { docker_available: true, observed_at: '', containers: [container, container, { state: 'restarting', health: 'unhealthy' }] } as ContainerList,
   host: {
     receivedAt: Date.now(),
@@ -83,13 +85,14 @@ describe('Launcher', () => {
     expect(summary('Host')).toEqual(['HostCPU 12% · RAM 55%', 'ok'])
     expect(summary('Security')).toEqual(['SecurityNot available yet · M3/M4', 'muted'])
     expect(summary('Automation')).toEqual(['AutomationNot available yet · M4', 'muted'])
-    expect(summary('Platform')).toEqual(['PlatformNot available yet · M2', 'muted'])
+    expect(summary('Platform')).toEqual(['PlatformGit synced · 1 drift', 'warn'])
   })
 
   it('does not claim health before data arrives or when the agent fails', () => {
-    show(user('admin'), { connection: 'live', apps: {}, hostError: 'The host agent is unavailable.' })
+    show(user('admin'), { ...initialLive, hostError: 'The host agent is unavailable.' })
     expect(screen.getByRole('link', { name: /^Apps/ }).textContent).toBe('AppsChecking…')
     expect(screen.getByRole('link', { name: /^Host/ }).textContent).toBe('HostAgent unavailable')
+    expect(screen.getByRole('link', { name: /^Platform/ }).textContent).toBe('PlatformChecking…')
     expect(document.querySelector('[data-tone="ok"]')).toBeNull()
   })
 
@@ -116,7 +119,7 @@ describe('Launcher', () => {
     expect(document.activeElement).toBe(search)
 
     fireEvent.change(search, { target: { value: ' PHOTO ' } })
-    expect(screen.getAllByRole('link', { name: /About|Not available|failed|CPU/ }).map((link) => link.querySelector('b')?.textContent)).toEqual(['Photos'])
+    expect(screen.getAllByRole('link', { name: /About|Not available|failed|CPU|Git/ }).map((link) => link.querySelector('b')?.textContent)).toEqual(['Photos'])
     fireEvent.change(search, { target: { value: 'nothing here' } })
     expect(screen.getByText('Nothing matches “nothing here”.')).toBeTruthy()
     fireEvent.keyDown(search, { key: 'Escape' })

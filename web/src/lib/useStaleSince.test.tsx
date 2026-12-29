@@ -1,7 +1,7 @@
 import { act, render, screen } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import type { HostStatus } from '../api/client'
-import { LiveContext } from './live'
+import { initialLive, LiveContext } from './live'
 import { useStaleSince } from './useStaleSince'
 
 function Probe() {
@@ -12,7 +12,7 @@ it('counts from the observation, not from when the page was opened', () => {
   vi.useFakeTimers()
   const host = { value: {} as HostStatus, receivedAt: Date.now() - 3_600_000 }
   render(
-    <LiveContext value={{ connection: 'live', apps: {}, host }}>
+    <LiveContext value={{ ...initialLive, host }}>
       <Probe />
     </LiveContext>,
   )
