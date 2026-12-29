@@ -83,20 +83,38 @@ function worstFindings({ counts }: SecurityScan): Status {
   return { tone: severities[worst].tone, label: `${counts[worst]} ${worst}` }
 }
 
+/** The certificate, if it needs attention. */
+function certificateProblem({ status }: CertificateStatus): Status[] {
+  if (status === 'expired') return [{ tone: 'fail', label: 'certificate expired' }]
+  if (status === 'expiring') return [{ tone: 'warn', label: 'certificate expiring' }]
+  if (status === 'unavailable') return [{ tone: 'warn', label: 'certificate unknown' }]
+  return []
+}
+
+/** The findings, and whether some may be missing because the scan has failed at least in part. */
+function scanStates({ scanner, last_scan: scan }: SecurityPosture): Status[] {
+  const states = scan ? [worstFindings(scan)] : []
+  if (scanner.status === 'degraded' || (scan && scan.failed_target_count > 0)) states.push({ tone: 'warn', label: 'scan incomplete' })
+  return states
+}
+
 const byUrgency: Tone[] = ['fail', 'warn', 'info', 'muted', 'ok']
 
+/** The first of the most urgent states, for a line that has room for one. */
+function mostUrgent(states: Status[]): Status | undefined {
+  const tone = byUrgency.find((candidate) => states.some((state) => state.tone === candidate))
+  return states.find((state) => state.tone === tone)
+}
+
 function combine(...parts: Status[]): Status {
-  const tone = byUrgency.find((candidate) => parts.some((part) => part.tone === candidate)) ?? 'muted'
+  const tone = mostUrgent(parts)?.tone ?? 'muted'
   return { tone, label: parts.map(({ label }) => label).join(' · ') }
 }
 
 /** One line about secrets, vulnerabilities, and the certificate, for the launcher. */
 export function summarizeSecurity(secrets: SecretsStatus, posture: SecurityPosture | undefined): Status {
-  const { status } = posture?.certificate ?? {}
-  if (status === 'expired') return combine(openbaoState(secrets), { tone: 'fail', label: 'certificate expired' })
-  if (status === 'expiring') return combine(openbaoState(secrets), { tone: 'warn', label: 'certificate expiring' })
-  if (posture?.last_scan) return combine(openbaoState(secrets), worstFindings(posture.last_scan))
-  return summarizeSecrets(secrets)
+  const worst = posture && mostUrgent([...certificateProblem(posture.certificate), ...scanStates(posture)])
+  return worst ? combine(openbaoState(secrets), worst) : summarizeSecrets(secrets)
 }
 
 function summarizeBackups(backups: BackupsStatus): Status {
@@ -112,8 +130,11 @@ function summarizeBackups(backups: BackupsStatus): Status {
 
 function summarizeUpdates(updates: UpdatesStatus): Status {
   if (updates.status === 'unavailable') return { tone: 'muted', label: 'updates unknown' }
-  if (updates.total_count > 0) return { tone: updates.security_count > 0 ? 'warn' : 'info', label: count(updates.total_count, 'update') }
-  if (updates.reboot_required) return { tone: 'warn', label: 'reboot required' }
+  const states: Status[] = []
+  if (updates.total_count > 0) states.push({ tone: updates.security_count > 0 ? 'warn' : 'info', label: count(updates.total_count, 'update') })
+  if (updates.reboot_required) states.push({ tone: 'warn', label: 'reboot required' })
+  const worst = mostUrgent(states)
+  if (worst) return worst
   return updates.status === 'degraded' ? { tone: 'warn', label: 'updates unknown' } : { tone: 'ok', label: 'up to date' }
 }
 

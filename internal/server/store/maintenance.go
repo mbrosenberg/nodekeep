@@ -65,37 +65,43 @@ func (s *Store) AddScan(ctx context.Context, scan telemetry.SecurityScan) error 
 
 // LastScan returns the latest scan, or nil if there is none.
 func (s *Store) LastScan(ctx context.Context) (*telemetry.SecurityScan, error) {
-	var scan telemetry.SecurityScan
-	var id, finished int64
-	counts := &scan.Counts
-	err := s.db.QueryRowContext(ctx, `
-		SELECT id, agent_run_id, finished_at, target_count, failed_target_count, critical, high, medium, low, unknown
-		FROM security_scans ORDER BY id DESC LIMIT 1`).
-		Scan(&id, &scan.AgentRunID, &finished, &scan.TargetCount, &scan.FailedTargetCount, &counts.Critical, &counts.High, &counts.Medium, &counts.Low, &counts.Unknown)
+	scan := telemetry.SecurityScan{Vulnerabilities: []telemetry.Vulnerability{}}
+	// A new scan deletes the vulnerabilities of this one.
+	err := read(ctx, s.db, func(tx *sql.Tx) error {
+		var id, finished int64
+		counts := &scan.Counts
+		err := tx.QueryRowContext(ctx, `
+			SELECT id, agent_run_id, finished_at, target_count, failed_target_count, critical, high, medium, low, unknown
+			FROM security_scans ORDER BY id DESC LIMIT 1`).
+			Scan(&id, &scan.AgentRunID, &finished, &scan.TargetCount, &scan.FailedTargetCount, &counts.Critical, &counts.High, &counts.Medium, &counts.Low, &counts.Unknown)
+		if err != nil {
+			return err
+		}
+		scan.FinishedAt = fromMicros(finished)
+
+		rows, err := tx.QueryContext(ctx, `
+			SELECT vulnerability_id, package, installed_version, fixed_version, severity, target, title
+			FROM vulnerabilities WHERE scan_id = ? ORDER BY position`, id)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var item telemetry.Vulnerability
+			if err := rows.Scan(&item.ID, &item.Package, &item.InstalledVersion, &item.FixedVersion, &item.Severity, &item.Target, &item.Title); err != nil {
+				return err
+			}
+			scan.Vulnerabilities = append(scan.Vulnerabilities, item)
+		}
+		return rows.Err()
+	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read scan: %w", err)
 	}
-	scan.FinishedAt = fromMicros(finished)
-
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT vulnerability_id, package, installed_version, fixed_version, severity, target, title
-		FROM vulnerabilities WHERE scan_id = ? ORDER BY position`, id)
-	if err != nil {
-		return nil, fmt.Errorf("read vulnerabilities: %w", err)
-	}
-	defer rows.Close()
-	scan.Vulnerabilities = []telemetry.Vulnerability{}
-	for rows.Next() {
-		var item telemetry.Vulnerability
-		if err := rows.Scan(&item.ID, &item.Package, &item.InstalledVersion, &item.FixedVersion, &item.Severity, &item.Target, &item.Title); err != nil {
-			return nil, fmt.Errorf("read vulnerabilities: %w", err)
-		}
-		scan.Vulnerabilities = append(scan.Vulnerabilities, item)
-	}
-	return &scan, rows.Err()
+	return &scan, nil
 }
 
 // AddBackup stores the result of a backup, unless it is stored already.
@@ -211,26 +217,32 @@ func (s *Store) SaveUpdateCheck(ctx context.Context, check UpdateCheck) error {
 // LastUpdateCheck returns the latest search for updates, or nil if there is none.
 func (s *Store) LastUpdateCheck(ctx context.Context) (*UpdateCheck, error) {
 	check := UpdateCheck{Updates: []telemetry.PackageUpdate{}}
-	var checked int64
-	err := s.db.QueryRowContext(ctx, `SELECT checked_at, held_back_count, reboot_required FROM update_checks`).Scan(&checked, &check.HeldBackCount, &check.RebootRequired)
+	// A new check replaces the updates of this one.
+	err := read(ctx, s.db, func(tx *sql.Tx) error {
+		var checked int64
+		if err := tx.QueryRowContext(ctx, `SELECT checked_at, held_back_count, reboot_required FROM update_checks`).Scan(&checked, &check.HeldBackCount, &check.RebootRequired); err != nil {
+			return err
+		}
+		check.CheckedAt = fromMicros(checked)
+		rows, err := tx.QueryContext(ctx, `SELECT package, current_version, candidate_version, security, origin FROM pending_updates ORDER BY position`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var item telemetry.PackageUpdate
+			if err := rows.Scan(&item.Package, &item.CurrentVersion, &item.CandidateVersion, &item.Security, &item.Origin); err != nil {
+				return err
+			}
+			check.Updates = append(check.Updates, item)
+		}
+		return rows.Err()
+	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read update check: %w", err)
 	}
-	check.CheckedAt = fromMicros(checked)
-	rows, err := s.db.QueryContext(ctx, `SELECT package, current_version, candidate_version, security, origin FROM pending_updates ORDER BY position`)
-	if err != nil {
-		return nil, fmt.Errorf("read pending updates: %w", err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var item telemetry.PackageUpdate
-		if err := rows.Scan(&item.Package, &item.CurrentVersion, &item.CandidateVersion, &item.Security, &item.Origin); err != nil {
-			return nil, fmt.Errorf("read pending updates: %w", err)
-		}
-		check.Updates = append(check.Updates, item)
-	}
-	return &check, rows.Err()
+	return &check, nil
 }

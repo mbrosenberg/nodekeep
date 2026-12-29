@@ -85,8 +85,9 @@ const backups = {
 } as BackupsStatus
 const updates = { status: 'ready', total_count: 3, security_count: 3, held_back_count: 0, reboot_required: true } as UpdatesStatus
 
-function posture(status: SecurityPosture['certificate']['status'], counts?: Partial<Record<'critical' | 'high' | 'medium', number>>) {
-  return { certificate: { status }, last_scan: counts ? { counts: { critical: 0, high: 0, medium: 0, low: 0, unknown: 0, ...counts } } : null } as SecurityPosture
+function posture(status: SecurityPosture['certificate']['status'], counts?: Partial<Record<'critical' | 'high' | 'medium', number>>, failed = 0, scanner = 'ready') {
+  const scan = counts && { failed_target_count: failed, counts: { critical: 0, high: 0, medium: 0, low: 0, unknown: 0, ...counts } }
+  return { scanner: { status: scanner }, certificate: { status }, last_scan: scan ?? null } as SecurityPosture
 }
 
 interface State {
@@ -163,6 +164,11 @@ describe('Launcher', () => {
     ['no scan', posture('valid'), 'OpenBao unsealed · 6 secrets', 'ok'],
     ['an expired certificate', posture('expired', { high: 1 }), 'OpenBao unsealed · certificate expired', 'fail'],
     ['an old certificate', posture('expiring'), 'OpenBao unsealed · certificate expiring', 'warn'],
+    ['critical findings and an old certificate', posture('expiring', { critical: 2 }), 'OpenBao unsealed · 2 critical', 'fail'],
+    ['a certificate that cannot be read', posture('unavailable', {}), 'OpenBao unsealed · certificate unknown', 'warn'],
+    ['images that could not be scanned', posture('valid', {}, 3), 'OpenBao unsealed · scan incomplete', 'warn'],
+    ['a failed scan after a good one', posture('valid', { medium: 1 }, 0, 'degraded'), 'OpenBao unsealed · scan incomplete', 'warn'],
+    ['critical findings in a part of the images', posture('valid', { critical: 1 }, 3, 'degraded'), 'OpenBao unsealed · 1 critical', 'fail'],
   ])('describes the posture: %s', async (_name, state, label, tone) => {
     serve({ secrets: openbao, posture: state })
     show(user('admin'))
@@ -173,6 +179,7 @@ describe('Launcher', () => {
   it.each<[string, BackupsStatus, UpdatesStatus, string, string]>([
     ['all is well', backups, none, 'Backup verified · up to date', 'ok'],
     ['regular updates', backups, { ...none, total_count: 1 }, 'Backup verified · 1 update', 'info'],
+    ['regular updates and a reboot', backups, { ...none, total_count: 1, reboot_required: true }, 'Backup verified · reboot required', 'warn'],
     ['reboot', backups, { ...none, reboot_required: true }, 'Backup verified · reboot required', 'warn'],
     ['no apt', backups, { ...none, status: 'unavailable' }, 'Backup verified · updates unknown', 'muted'],
     ['not set up', { ...backups, status: 'not_configured' }, none, 'No backups · up to date', 'muted'],

@@ -120,17 +120,23 @@ func run(ctx context.Context, cmd *exec.Cmd) error {
 
 // failure describes why a command failed, in words fit for users.
 func (c Command) failure(ctx context.Context, err error, detail string) error {
+	detail = WithoutCredentials(strings.TrimSpace(detail))
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return fmt.Errorf("%s did not finish within %s", c.Args[0], c.Timeout)
+		text := fmt.Sprintf("%s did not finish within %s", c.Args[0], c.Timeout)
+		if detail != "" {
+			// Some programs, such as restic, repeat what fails until they are stopped.
+			text += ": " + detail
+		}
+		return errors.New(text)
 	case ctx.Err() != nil:
 		return ctx.Err()
 	}
 	if errors.Is(err, exec.ErrNotFound) {
 		return fmt.Errorf("%s is not installed", c.Args[0])
 	}
-	if detail = strings.TrimSpace(detail); detail != "" {
-		return fmt.Errorf("%s: %w", WithoutCredentials(detail), err)
+	if detail != "" {
+		return fmt.Errorf("%s: %w", detail, err)
 	}
 	return fmt.Errorf("%s failed: %w", c.Args[0], err)
 }

@@ -546,6 +546,9 @@ describe('Step-up with an identity provider', () => {
     open('oidc')
     expect(await screen.findByText(/was not confirmed/)).toBeTruthy()
     expect(window.location.search).toBe('')
+    // It is no longer true once the user tries again.
+    await updateBudget()
+    expect(screen.queryByText(/was not confirmed/)).toBeNull()
   })
 })
 

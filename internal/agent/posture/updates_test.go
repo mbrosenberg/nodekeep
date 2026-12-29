@@ -126,3 +126,39 @@ func TestUpdatesWithoutApt(t *testing.T) {
 		t.Errorf("Apply() = %v, want %v", err, ErrNoPackageManager)
 	}
 }
+
+// TestStalePackageLists checks a host that cannot reach its archives. apt-get
+// update succeeds there, with a warning.
+func TestStalePackageLists(t *testing.T) {
+	updater, tracker := newUpdater(t, `
+[ "$1" = "-s" ] && exit
+case "$*" in
+*update)
+  echo "W: Failed to fetch http://archive.example.net/dists/stable/InRelease  Unable to connect"
+  echo "W: Some index files failed to download. They have been ignored, or old ones used instead." >&2 ;;
+*) echo "1 upgraded, 0 newly installed, 0 to remove and 0 not upgraded." ;;
+esac
+`)
+	started, err := updater.Apply("")
+	run, log := runstest.Finished(t, tracker, started, err)
+	if run.Status != runs.StatusFailed || !strings.Contains(run.Summary, "some package lists could not be downloaded") || !strings.Contains(run.Summary, "1 package updated") {
+		t.Errorf("run = %+v\n%s", run, log)
+	}
+	if !strings.Contains(log, "warn W: Failed to fetch") || !strings.Contains(log, "info 1 upgraded") {
+		t.Errorf("log = %s", log)
+	}
+	if status := updater.Status(t.Context()); status.State != Degraded || !strings.Contains(status.Problem, "updates may be missing") {
+		t.Errorf("status = %+v", status)
+	}
+}
+
+// TestUpdateDoesNotRestartAgent checks that needrestart, which apt-get starts, does
+// not restart services by itself. This agent would be one of them.
+func TestUpdateDoesNotRestartAgent(t *testing.T) {
+	t.Setenv("NEEDRESTART_MODE", "a")
+	updater, tracker := newUpdater(t, `echo "needrestart mode: $NEEDRESTART_MODE"`)
+	started, err := updater.Apply("")
+	if _, log := runstest.Finished(t, tracker, started, err); strings.Count(log, "needrestart mode: l\n") != 2 {
+		t.Errorf("log = %s", log)
+	}
+}

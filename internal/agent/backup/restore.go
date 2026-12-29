@@ -49,7 +49,12 @@ func (r *Restic) Test(actor string) (runs.Run, error) {
 }
 
 func (r *Restic) test(ctx context.Context, log *runs.Log, result *TestResult) (files int, err error) {
-	r.removeLeftovers(log)
+	switch count, err := r.RemoveLeftovers(); {
+	case err != nil:
+		log.Warn("Cannot delete the files of an interrupted test: %s", err)
+	case count > 0:
+		log.Info("Deleted the files of an interrupted test")
+	}
 	snapshots, err := r.snapshots(ctx)
 	if err != nil {
 		return 0, err
@@ -153,13 +158,16 @@ func removeAll(directory string) error {
 	return os.RemoveAll(directory)
 }
 
-// removeLeftovers deletes what remains of tests that were interrupted because the
-// agent was killed. Tests take turns, so none is in progress.
-func (r *Restic) removeLeftovers(log *runs.Log) {
+// RemoveLeftovers deletes what remains of tests that were interrupted because the
+// agent was killed, and returns how many there were. They contain private data, so
+// the agent does this when it starts, before it accepts requests. Tests take turns
+// and do it as well, so none is in progress.
+func (r *Restic) RemoveLeftovers() (count int, err error) {
 	entries, err := os.ReadDir(r.config.TestDir)
-	if err != nil {
-		return
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return 0, err
 	}
+	var problems []error
 	for _, entry := range entries {
 		info, err := entry.Info()
 		if err != nil || !info.IsDir() || !strings.HasPrefix(entry.Name(), testPrefix) {
@@ -170,9 +178,10 @@ func (r *Restic) removeLeftovers(log *runs.Log) {
 			continue
 		}
 		if err := removeAll(filepath.Join(r.config.TestDir, entry.Name())); err != nil {
-			log.Warn("Cannot delete the files of an interrupted test: %s", err)
+			problems = append(problems, err)
 			continue
 		}
-		log.Info("Deleted the files of an interrupted test")
+		count++
 	}
+	return count, errors.Join(problems...)
 }

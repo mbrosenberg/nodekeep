@@ -70,3 +70,15 @@ func TestPassedProxies(t *testing.T) {
 		t.Errorf("Environment() = %q, want the proxy", env)
 	}
 }
+
+// TestTimeoutKeepsReason checks programs that try again until they are stopped.
+func TestTimeoutKeepsReason(t *testing.T) {
+	cmd := Command{Timeout: 200 * time.Millisecond, Env: Environment(), Args: []string{"sh", "-c", "echo 'https://alex:hunter2@backup.example.net: connection refused' >&2; exec sleep 5"}}
+	want := "sh did not finish within 200ms: https://backup.example.net: connection refused"
+	if _, err := cmd.Output(t.Context()); err == nil || err.Error() != want {
+		t.Errorf("Output() = %v, want %s", err, want)
+	}
+	if err := cmd.Stream(t.Context(), func(line string) string { return line }); err == nil || err.Error() != want {
+		t.Errorf("Stream() = %v, want %s", err, want)
+	}
+}

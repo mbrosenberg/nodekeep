@@ -181,6 +181,14 @@ func run(ctx context.Context, cfg config, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	// Not earlier: only the socket shows that no other agent performs a test.
+	if backups != nil {
+		if count, err := backups.RemoveLeftovers(); err != nil {
+			slog.Error("cannot delete the files of an interrupted restore test", "error", err)
+		} else if count > 0 {
+			slog.Warn("deleted the files of an interrupted restore test")
+		}
+	}
 
 	info := version.Get()
 	srv := agent.NewServer(agent.Options{

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -234,6 +235,9 @@ func (s *Scanner) scanImage(ctx context.Context, image string) ([]Vulnerability,
 		"DOCKER_HOST=unix://"+s.config.DockerSocket,
 		// Send nothing about this host to the authors of Trivy.
 		"TRIVY_DISABLE_TELEMETRY=true", "TRIVY_SKIP_VERSION_CHECK=true",
+		// Trivy exports the complete image to a file. /tmp is often in memory, which
+		// is scarce, and counts toward the limit of this service.
+		"TMPDIR="+cmp.Or(os.Getenv("TMPDIR"), "/var/tmp"),
 	)
 	if s.config.CacheDir != "" {
 		env = append(env, "TRIVY_CACHE_DIR="+filepath.Join(s.config.CacheDir, "trivy"))

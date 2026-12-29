@@ -257,6 +257,9 @@ func (r *Restic) command(timeout time.Duration, args ...string) (command.Command
 // stream runs a restic command and copies its progress and problems to log,
 // without credentials. It returns the summary, which is empty if there is none.
 func (r *Restic) stream(ctx context.Context, cmd command.Command, log *runs.Log) (summary message, err error) {
+	// Each percentage is logged once. The progress of a long job would fill the log,
+	// and what matters at the end would be discarded.
+	logged := 0
 	err = cmd.Stream(ctx, func(line string) string {
 		m, ok := parseMessage(line)
 		if !ok {
@@ -266,8 +269,9 @@ func (r *Restic) stream(ctx context.Context, cmd command.Command, log *runs.Log)
 		}
 		switch m.Type {
 		case "status":
-			if m.PercentDone > 0 {
-				log.Info("%.0f%% done", 100*m.PercentDone)
+			if percent := int(100 * m.PercentDone); percent > logged {
+				log.Info("%d%% done", percent)
+				logged = percent
 			}
 		case "error":
 			log.Warn("%s", r.hide.text(m.Error.Message))

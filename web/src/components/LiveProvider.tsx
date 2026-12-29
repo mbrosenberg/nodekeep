@@ -42,14 +42,15 @@ export function LiveProvider({ admin, children }: { admin: boolean; children: Re
       request('/api/v1/admin/git', receive.receiveGit, 'gitError')
     }
 
-    // The stream does not repeat what happened to runs while it was interrupted.
-    let interrupted = false
+    // The stream does not repeat what happened to runs before it was connected. A
+    // run in progress may not have news for a long time.
     const catchUp = () => {
       get('/api/v1/admin/runs?limit=100', controller.signal, true).then(
         ({ runs }) => {
           setLive((previous) => {
-            const known = runs.filter(({ id }) => id in previous.runs).map((run) => [run.id, latestRun(previous.runs[run.id], run)] as const)
-            return { ...previous, runs: { ...previous.runs, ...Object.fromEntries(known) } }
+            const relevant = runs.filter(({ id, status }) => id in previous.runs || status === 'running')
+            if (relevant.length === 0) return previous
+            return { ...previous, runs: { ...previous.runs, ...Object.fromEntries(relevant.map((run) => [run.id, latestRun(previous.runs[run.id], run)])) } }
           })
         },
         () => undefined,
@@ -63,8 +64,7 @@ export function LiveProvider({ admin, children }: { admin: boolean; children: Re
       }
       on('connected', () => {
         update({ connection: 'live' })
-        if (admin && interrupted) catchUp()
-        interrupted = false
+        if (admin) catchUp()
       })
       on<AppStatusEvent>('app.status', ({ appId, status }) => {
         setLive((previous) => ({ ...previous, apps: { ...previous.apps, [appId]: status } }))
@@ -74,7 +74,6 @@ export function LiveProvider({ admin, children }: { admin: boolean; children: Re
       on<GitStatus>('git.status', receive.receiveGit)
       on<Run>('run.updated', receive.receiveRun)
       source.onerror = () => {
-        interrupted = true
         if (source?.readyState !== EventSource.CLOSED) {
           // The browser reconnects by itself.
           update({ connection: 'connecting' })

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"regexp"
 	"slices"
@@ -106,6 +107,9 @@ var (
 	installLine = regexp.MustCompile(`^Inst (\S+) \[([^]]+)\] \((\S+)(?: ([^\[)]*))?`)
 	// totalsLine matches the summary that apt-get prints before it starts.
 	totalsLine = regexp.MustCompile(`^(\d+) upgraded, .* (\d+) not upgraded\.`)
+	// staleLine matches what apt-get update prints if it could not download all
+	// package lists. It uses the old ones then, and still reports success.
+	staleLine = regexp.MustCompile(`^W: Some index files failed to download`)
 )
 
 func parseSimulation(output string) (updates []Update, heldBack int) {
@@ -160,7 +164,9 @@ func (u *Updater) Status(ctx context.Context) UpdatesStatus {
 }
 
 // Apply begins a run that updates all packages. It installs no additional
-// packages, removes none, and does not reboot the host.
+// packages, removes none, and does not reboot the host. If some package lists
+// cannot be downloaded, it installs what it can, and the run fails, because updates
+// may be missing.
 func (u *Updater) Apply(actor string) (runs.Run, error) {
 	if !command.Installed(aptGet) {
 		return runs.Run{}, ErrNoPackageManager
@@ -181,11 +187,21 @@ func (u *Updater) Apply(actor string) (runs.Run, error) {
 }
 
 func (u *Updater) apply(ctx context.Context, log *runs.Log) (summary string, err error) {
-	env := command.Environment("DEBIAN_FRONTEND=noninteractive", "APT_LISTCHANGES_FRONTEND=none")
-	upgraded := 0
+	env := command.Environment(
+		"DEBIAN_FRONTEND=noninteractive", "APT_LISTCHANGES_FRONTEND=none",
+		// needrestart only lists the services that use old libraries. Otherwise, it
+		// could restart this agent, since apt-get belongs to it, and end the update.
+		"NEEDRESTART_MODE=l",
+	)
+	upgraded, stale := 0, false
 	copyLine := func(line string) string {
 		line = command.WithoutCredentials(line)
-		log.Info("%s", line)
+		if strings.HasPrefix(line, "W: ") {
+			log.Warn("%s", line)
+		} else {
+			log.Info("%s", line)
+		}
+		stale = stale || staleLine.MatchString(line)
 		if match := totalsLine.FindStringSubmatch(line); match != nil {
 			upgraded, _ = strconv.Atoi(match[1])
 		}
@@ -220,6 +236,9 @@ func (u *Updater) apply(ctx context.Context, log *runs.Log) (summary string, err
 	if _, err := os.Stat(u.rebootFile); err == nil {
 		log.Warn("The host has to be rebooted to complete the updates")
 		summary += "; a reboot is required"
+	}
+	if stale {
+		return "", fmt.Errorf("some package lists could not be downloaded, so updates may be missing (%s with the available ones)", runs.Count(upgraded, "package updated", "packages updated"))
 	}
 	return summary, nil
 }

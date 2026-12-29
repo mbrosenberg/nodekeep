@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"testing"
@@ -123,6 +124,53 @@ func TestUpdateChecks(t *testing.T) {
 		}
 		if got, err := store.LastUpdateCheck(t.Context()); err != nil || !reflect.DeepEqual(got, &step.want) {
 			t.Errorf("LastUpdateCheck() = %+v, %v; want %+v", got, err, step.want)
+		}
+	}
+}
+
+// TestReadsAreConsistent checks that nobody sees a scan or a search for updates
+// without its entries while a new one replaces it.
+func TestReadsAreConsistent(t *testing.T) {
+	store, _ := open(t)
+	const rounds = 60
+	save := func(round int) error {
+		check := UpdateCheck{CheckedAt: scannedAt.Add(time.Duration(round) * time.Second), HeldBackCount: round}
+		scan := newScan(fmt.Sprintf("run-%d", round))
+		scan.TargetCount = round
+		// The number of entries tells to which round they belong.
+		for range round%7 + 1 {
+			check.Updates = append(check.Updates, telemetry.PackageUpdate{Package: "openssl"})
+			scan.Vulnerabilities = append(scan.Vulnerabilities, telemetry.Vulnerability{ID: "CVE-2099-0001", Severity: telemetry.SeverityHigh})
+		}
+		return errors.Join(store.SaveUpdateCheck(t.Context(), check), store.AddScan(t.Context(), scan))
+	}
+	if err := save(0); err != nil {
+		t.Fatal(err)
+	}
+	written := make(chan error, 1)
+	go func() {
+		var err error
+		for round := 1; round < rounds && err == nil; round++ {
+			err = save(round)
+		}
+		written <- err
+	}()
+	for {
+		check, err := store.LastUpdateCheck(t.Context())
+		if err != nil || len(check.Updates) != check.HeldBackCount%7+1 {
+			t.Fatalf("LastUpdateCheck() = %+v, %v; want the updates of the same check", check, err)
+		}
+		scan, err := store.LastScan(t.Context())
+		if err != nil || len(scan.Vulnerabilities) != scan.TargetCount%7+1 {
+			t.Fatalf("LastScan() = %+v, %v; want the vulnerabilities of the same scan", scan, err)
+		}
+		select {
+		case err := <-written:
+			if err != nil {
+				t.Fatal(err)
+			}
+			return
+		default:
 		}
 	}
 }

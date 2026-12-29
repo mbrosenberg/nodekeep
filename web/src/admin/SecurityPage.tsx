@@ -138,10 +138,11 @@ export function SecurityPage({ query }: { query: string }) {
   const { data: me } = useResource('/api/v1/me', undefined, version)
   const { request, run } = useStepUp()
   const [open, setOpen] = useState<Open>()
-  const failed = useStepUpFailed()
+  const [failed, forgetFailure] = useStepUpFailed()
   const [result, setResult] = useState<string>()
 
   const show = (next: Open) => {
+    forgetFailure()
     setResult(undefined)
     setOpen(next)
   }

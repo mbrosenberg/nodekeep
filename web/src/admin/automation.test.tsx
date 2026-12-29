@@ -221,6 +221,11 @@ describe('Host updates', () => {
     open()
     expect(await screen.findByText(/no updates were applied/)).toBeTruthy()
     expect(window.location.search).toBe('')
+    // It is no longer true once the user tries again.
+    await screen.findByText('Step-up required for changes')
+    fireEvent.click(button('Apply OS updates'))
+    expect(await screen.findByRole('dialog')).toBeTruthy()
+    expect(screen.queryByText(/no updates were applied/)).toBeNull()
   })
 
   it('claims nothing on a host without apt', async () => {

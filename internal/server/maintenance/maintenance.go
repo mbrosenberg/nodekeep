@@ -85,7 +85,9 @@ func (s *Service) Updates(ctx context.Context) (telemetry.Updates, error) {
 		// The agent has not finished its first check yet, or cannot check.
 		updates.SetUpdates(stored.Updates)
 		updates.HeldBackCount, updates.LastCheckedAt = stored.HeldBackCount, &stored.CheckedAt
-	case updates.LastCheckedAt != nil && (stored == nil || updates.LastCheckedAt.After(stored.CheckedAt)):
+	// The store keeps microseconds. Without the same precision here, each request
+	// would take the write lock of the database for a check that it has already.
+	case updates.LastCheckedAt != nil && (stored == nil || updates.LastCheckedAt.UnixMicro() > stored.CheckedAt.UnixMicro()):
 		s.saveUpdates(ctx, updates)
 	}
 	return updates, nil

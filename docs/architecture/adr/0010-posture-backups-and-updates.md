@@ -25,12 +25,14 @@ Administrators want to see in one place whether images have known vulnerabilitie
 
 - restic reads the password from the file in `RESTIC_PASSWORD_FILE`. The agent checks that the file belongs to root and is closed to everyone else, but never reads it.
 - The address of the repository is in the environment of restic, not in its arguments, which every user can see. The agent removes credentials from the address, and their values from every line of output, before anything reaches a log, an error, or an answer.
-- A restore test writes to a new directory with mode `0700`, compares every file with the checksums in the repository (`restic restore --verify`), counts the results, and deletes the directory. It starts only if there is enough free space. It never touches the original files. If the copies cannot be deleted, the test fails.
+- A restore test writes to a new directory with mode `0700`, compares every file with the checksums in the repository (`restic restore --verify`), counts the results, and deletes the directory. It starts only if there is enough free space. It never touches the original files. If the copies cannot be deleted, the test fails. What remains of a test because the agent was killed is deleted when the agent starts.
 
 ### Updates
 
 - `apt-get -s upgrade` lists the updates from the package lists that the host has downloaded last. Nodekeep does not download them just to show the state.
 - Applying updates runs `apt-get update` and `apt-get upgrade`, which neither removes packages nor installs additional ones. Packages held back for that reason are counted and shown. Configuration files that were changed on the host are kept.
+- `apt-get update` succeeds even if it cannot download anything. Nodekeep installs the updates that are known then, but reports the run as failed, because others may be missing.
+- `needrestart` runs in list mode, because it could otherwise restart the agent, and end the update.
 - Nodekeep shows that a reboot is required, and does not reboot.
 
 ### Schedules

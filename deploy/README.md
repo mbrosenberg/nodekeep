@@ -145,7 +145,7 @@ Points to note:
 
 ## 4. Vulnerability scans and certificate
 
-Without this step, Nodekeep does not look for vulnerabilities. Install [Trivy](https://trivy.dev/) on the host, so that the agent finds `trivy` in its `PATH`, and the network drop-in from step 2: Trivy downloads its database, which takes several hundred megabytes in `/var/cache/nodekeep-agent`. A scan covers the images of all containers on the host.
+Without this step, Nodekeep does not look for vulnerabilities. Install [Trivy](https://trivy.dev/) on the host, so that the agent finds `trivy` in its `PATH`, and the network drop-in from step 2: Trivy downloads its database, which takes several hundred megabytes in `/var/cache/nodekeep-agent`. During a scan, it also needs space for the largest image in `/var/tmp`; the variable `TMPDIR` in `agent.env` selects another directory, which the sandbox must permit. A scan covers the images of all containers on the host.
 
 To see when the certificate of your reverse proxy expires, name its file in `/etc/nodekeep/agent.env`. That is a PEM file, or the `acme.json` of Traefik. Nodekeep reads only the certificate:
 
@@ -197,6 +197,7 @@ ExecStart=/usr/bin/restic backup /srv/stacks /etc
 Points to note:
 
 - Snapshots of the timer appear in Nodekeep like its own.
+- A restore test deletes the restored files at its end. If the agent was killed before that, it deletes them when it starts again.
 - A restore test needs free space for a complete snapshot in `/var/tmp`. `--restore-test-dir` selects another directory, which the sandbox must permit with `ReadWritePaths=`.
 - A backup of running databases may be inconsistent. Write a dump to one of the paths first.
 - Nodekeep does not delete old snapshots. Use `restic forget` for that.
@@ -218,6 +219,8 @@ Points to note:
 
 - Each start requires a step-up. Updates that need additional packages, or remove some, are left out and counted.
 - Services can restart. If Docker does, so do its containers, and Nodekeep is away for a moment. The update continues in the agent.
+- If `needrestart` is installed, it only lists the services that still use old libraries, and restarts none of them. Otherwise, it could restart the agent during the update. The list is in the log of the run.
+- If an archive cannot be reached, the other updates are installed, and the run is reported as failed.
 - Do not restart the agent while an update is in progress. If it was interrupted, run `sudo dpkg --configure -a`.
 - Nodekeep never reboots the host. `NODEKEEP_AGENT_UPDATE_SCHEDULE` and `NODEKEEP_AGENT_REBOOT_SCHEDULE` are texts for administrators, like the schedule of backups.
 

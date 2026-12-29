@@ -2,7 +2,9 @@ package maintenance
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -132,6 +134,37 @@ func TestUpdates(t *testing.T) {
 	s.Record(t.Context(), ended(runs.KindHostUpdates, runs.StatusSucceeded, "Updated 2 packages"))
 	if check, err := s.store.LastUpdateCheck(t.Context()); err != nil || len(check.Updates) != 0 || !check.CheckedAt.Equal(checked) {
 		t.Errorf("stored check = %+v, %v; want an empty list", check, err)
+	}
+}
+
+// TestKnownCheckIsNotStoredAgain checks that reading does not wait for writers if
+// there is nothing new. The time of the agent is more precise than the stored one.
+func TestKnownCheckIsNotStoredAgain(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "nodekeep.db")
+	db, err := store.Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	checked := now.Add(500 * time.Nanosecond)
+	s := New(&fakeAgent{updates: telemetry.Updates{LastCheckedAt: &checked}}, db)
+	if _, err := s.Updates(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	other, err := sql.Open("sqlite", "file:"+path+"?_txlock=immediate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	writer, err := other.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = writer.Rollback() }()
+	start := time.Now()
+	if _, err := s.Updates(t.Context()); err != nil || time.Since(start) > 2*time.Second {
+		t.Errorf("Updates() = %v after %s, although another connection writes", err, time.Since(start))
 	}
 }
 

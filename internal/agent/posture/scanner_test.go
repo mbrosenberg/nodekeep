@@ -48,8 +48,9 @@ const photosReport = `{"SchemaVersion": 2, "Results": [
 
 func TestScan(t *testing.T) {
 	calls := filepath.Join(t.TempDir(), "calls")
+	t.Setenv("TMPDIR", "")
 	faketool.Install(t, "trivy", `
-echo "$DOCKER_HOST $TRIVY_CACHE_DIR $TRIVY_DISABLE_TELEMETRY $*" >> `+calls+`
+echo "$DOCKER_HOST $TRIVY_CACHE_DIR $TRIVY_DISABLE_TELEMETRY $TMPDIR $*" >> `+calls+`
 for image; do :; done
 case "$image" in
   demo/photos:2.4.1) cat <<'END'
@@ -98,7 +99,7 @@ esac
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "unix:///run/docker.sock /var/cache/nodekeep/trivy true image --quiet --format json --scanners vuln --timeout 20m0s --image-src docker -- demo/budget:1.4.2\n"; !strings.HasPrefix(string(data), want) {
+	if want := "unix:///run/docker.sock /var/cache/nodekeep/trivy true /var/tmp image --quiet --format json --scanners vuln --timeout 20m0s --image-src docker -- demo/budget:1.4.2\n"; !strings.HasPrefix(string(data), want) {
 		t.Errorf("trivy was called with %q, want %q", data, want)
 	}
 }

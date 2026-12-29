@@ -288,7 +288,7 @@ function UpdateFacts({ updates }: { updates: UpdatesStatus }) {
   )
 }
 
-function UpdatesCard({ query }: { query: string }) {
+function UpdatesCard({ query, onApply }: { query: string; onApply: () => void }) {
   const { data: updates, error } = useUpdates()
   const job = useStartJob('updates.apply')
   const { request, run } = useStepUp()
@@ -305,7 +305,15 @@ function UpdatesCard({ query }: { query: string }) {
           {updates?.reboot_required && <Pill tone="warn">Reboot required</Pill>}
           {state && <Pill tone={state.tone}>{state.label}</Pill>}
           {usable && <StepUpBadge key={me?.step_up_valid_until} validUntil={me?.step_up_valid_until} />}
-          <Button kind="primary" icon="lock" disabled={!usable || job.busy} onClick={() => void job.start(() => run(applyUpdates))}>
+          <Button
+            kind="primary"
+            icon="lock"
+            disabled={!usable || job.busy}
+            onClick={() => {
+              onApply()
+              void job.start(() => run(applyUpdates))
+            }}
+          >
             {job.busy ? 'Applying…' : 'Apply OS updates'}
           </Button>
         </>
@@ -332,7 +340,7 @@ function UpdatesCard({ query }: { query: string }) {
 }
 
 export function AutomationPage({ query }: { query: string }) {
-  const failed = useStepUpFailed()
+  const [failed, forgetFailure] = useStepUpFailed()
   return (
     <>
       <PageHeader title="Automation">
@@ -342,7 +350,7 @@ export function AutomationPage({ query }: { query: string }) {
       {failed && <Notice tone="fail">Your identity was not confirmed, so no updates were applied.</Notice>}
       <div className="grid gap-4">
         <BackupsCard query={query} />
-        <UpdatesCard query={query} />
+        <UpdatesCard query={query} onApply={forgetFailure} />
       </div>
     </>
   )

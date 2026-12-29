@@ -194,6 +194,20 @@ printf '%s\n' '{"message_type":"exit_error","code":12,"message":"Fatal: wrong pa
 	}
 }
 
+// TestProgressOfLongBackup checks that the log has room for what happens at the end.
+func TestProgressOfLongBackup(t *testing.T) {
+	l := newLab(t, `
+case "$*" in *snapshots*) echo '[]'; exit ;; esac
+i=0; while [ $i -lt 3000 ]; do echo '{"message_type":"status","percent_done":0.4242}'; i=$((i+1)); done
+echo '{"message_type":"status","percent_done":1}'
+echo '{"message_type":"summary","snapshot_id":"`+newID+`"}'
+`)
+	run, log := l.finish(l.restic.Backup)
+	if run.Status != runs.StatusSucceeded || strings.Count(log, "42% done") != 1 || !strings.Contains(log, "100% done") || !strings.Contains(log, "Created snapshot 5f0c1e7a") {
+		t.Errorf("run = %+v\n%s", run, log)
+	}
+}
+
 func leftovers(t *testing.T, l *lab) []fs.DirEntry {
 	t.Helper()
 	entries, err := os.ReadDir(l.path("restore"))
@@ -227,6 +241,32 @@ func TestRestoreTest(t *testing.T) {
 	last := l.status().LastTest
 	if last == nil || last.Run != run.ID || last.Snapshot != newID || last.Files != 2 || last.Problem != "" || last.Duration <= 0 {
 		t.Errorf("last test = %+v", last)
+	}
+}
+
+func TestRemoveLeftovers(t *testing.T) {
+	l := newLab(t, script)
+	l.mkdir("restore/other")
+	l.write("restore/"+testPrefix+"file", "not a directory")
+	if err := os.Symlink(l.path("restore/other"), l.path("restore/"+testPrefix+"link")); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"a", "b"} {
+		l.mkdir("restore/" + testPrefix + name + "/srv")
+		l.write("restore/"+testPrefix+name+"/srv/secret", "x")
+		if err := os.Chmod(l.path("restore/"+testPrefix+name+"/srv"), 0o500); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if count, err := l.restic.RemoveLeftovers(); count != 2 || err != nil {
+		t.Errorf("RemoveLeftovers() = %d, %v; want 2", count, err)
+	}
+	if entries := leftovers(t, l); len(entries) != 3 {
+		t.Errorf("the directory contains %v; want only what is not from a test", entries)
+	}
+	l.restic.config.TestDir = l.path("missing")
+	if count, err := l.restic.RemoveLeftovers(); count != 0 || err != nil {
+		t.Errorf("RemoveLeftovers() without the directory = %d, %v", count, err)
 	}
 }
 
