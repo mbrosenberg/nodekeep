@@ -10,12 +10,15 @@ import (
 	"maps"
 	"math"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"go.yaml.in/yaml/v3"
 
@@ -32,18 +35,42 @@ const (
 
 	// configVersion is the supported version of the repository layout.
 	configVersion = 1
-	// maxFileBytes bounds each file that is read from the repository.
-	maxFileBytes = 1 << 20
+	// maxFileBytes bounds each file that is read from the repository, and
+	// maxComposeBytes a Compose file, of which every byte becomes a larger
+	// structure in memory.
+	maxFileBytes    = 1 << 20
+	maxComposeBytes = 256 << 10
 	// maxStacks bounds the number of stacks.
 	maxStacks = 200
-	// maxPortRange bounds the number of ports in a range.
+	// maxServices bounds the services of a stack, and maxEnvFiles the files that
+	// they name in env_file together.
+	maxServices = 100
+	maxEnvFiles = 32
+	// maxNodes bounds the values of a Compose file, where a value counts once for
+	// each alias that refers to it. Few bytes can otherwise stand for a document
+	// that takes minutes to read.
+	maxNodes = 100_000
+	// maxPortRange bounds the number of ports in a range, and maxPorts those of a
+	// stack.
 	maxPortRange = 1024
+	maxPorts     = 4096
+	// maxLinks bounds the symbolic links on the way to a file.
+	maxLinks = 32
 	// minSecretBytes is the length from which values are kept out of logs.
 	// Shorter ones, such as "true", would make them unreadable.
 	minSecretBytes = 6
 )
 
-var validName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
+var (
+	validName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
+	// validService matches the names that Compose accepts for a service, up to a
+	// length that fits a list.
+	validService = regexp.MustCompile(`^[a-zA-Z0-9._-]{1,128}$`)
+	// validImage matches what a reference to an image consists of. A value from
+	// an .env file that is not meant for it rarely passes, and nothing passes that
+	// would garble a list.
+	validImage = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,511}$`)
+)
 
 // ValidName reports whether name is a permitted stack name.
 func ValidName(name string) bool { return validName.MatchString(name) }
@@ -71,7 +98,10 @@ type definition struct {
 	invalid error
 	// secrets are values that must not appear in logs. They stay unexported and
 	// out of every message.
-	secrets []string
+	secrets map[string]struct{}
+	// files are the files that define the stack, relative to the repository and
+	// without symbolic links.
+	files []string
 }
 
 // tree gives access to the files of the repository.
@@ -99,29 +129,70 @@ var errOutside = errors.New("leads out of the configuration repository")
 
 // resolve returns the absolute path of a file without symbolic links. A relative
 // name starts at directory. It returns errOutside if the file is not within the
-// repository, whether through "..", an absolute path, or a symbolic link.
+// repository, whether through "..", an absolute path, or a symbolic link, and
+// whether or not there is such a file outside: the answer must not tell which
+// files the host has.
 func (t tree) resolve(directory, name string) (string, error) {
 	path := name
 	if !filepath.IsAbs(name) {
 		path = filepath.Join(directory, name)
 	}
-	// Checked first as well, so that nothing is revealed about files outside.
 	if !t.contains(path) {
 		return "", errOutside
 	}
-	resolved, err := filepath.EvalSymlinks(path)
+	relative, err := filepath.Rel(t.root, path)
 	if err != nil {
-		return "", withoutPath(err)
-	}
-	if !t.contains(resolved) {
 		return "", errOutside
 	}
-	return resolved, nil
+	// current never contains a symbolic link, so ".." in the target of one means
+	// what it says.
+	current, pending := t.root, strings.Split(relative, string(filepath.Separator))
+	for links := 0; len(pending) > 0; {
+		part := pending[0]
+		pending = pending[1:]
+		if part == "" || part == "." {
+			continue
+		}
+		next := filepath.Join(current, part)
+		info, err := os.Lstat(next)
+		if err != nil {
+			return "", withoutPath(err)
+		}
+		if info.Mode()&fs.ModeSymlink == 0 {
+			current = next
+			continue
+		}
+		if links++; links > maxLinks {
+			return "", errors.New("is behind too many symbolic links")
+		}
+		target, err := os.Readlink(next)
+		if err != nil {
+			return "", withoutPath(err)
+		}
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(current, target)
+		}
+		if target = filepath.Clean(target); !t.contains(target) {
+			return "", errOutside
+		}
+		if relative, err = filepath.Rel(t.root, target); err != nil {
+			return "", errOutside
+		}
+		current, pending = t.root, append(strings.Split(relative, string(filepath.Separator)), pending...)
+	}
+	return current, nil
 }
 
+// contains reports whether path is within the repository. The directory of Git
+// itself is not: it holds settings and credentials of the host, not
+// configuration.
 func (t tree) contains(path string) bool {
 	relative, err := filepath.Rel(t.root, path)
-	return err == nil && filepath.IsLocal(relative)
+	if err != nil || !filepath.IsLocal(relative) {
+		return false
+	}
+	first, _, _ := strings.Cut(relative, string(filepath.Separator))
+	return first != ".git"
 }
 
 // read returns the content of a regular file, and its resolved path.
@@ -229,18 +300,25 @@ func parseConfig(content []byte) ([]string, error) {
 	return checkCount(names)
 }
 
+var yamlLine = regexp.MustCompile(`^line [0-9]+$`)
+
 // yamlError describes an error of the YAML parser. The parser quotes the content
 // of the file, which may be secret, so only the position is kept.
 func yamlError(err error) error {
 	var typeError *yaml.TypeError
 	if errors.As(err, &typeError) && len(typeError.Errors) > 0 {
-		position, _, _ := strings.Cut(typeError.Errors[0], ":")
-		return fmt.Errorf("%s has an unexpected key or type", position)
+		if position, _, _ := strings.Cut(typeError.Errors[0], ":"); yamlLine.MatchString(position) {
+			return fmt.Errorf("%s has an unexpected key or type", position)
+		}
+		return errors.New("has an unexpected key or type")
 	}
 	if errors.Is(err, io.EOF) {
 		return errors.New("is empty")
 	}
-	return errors.New(strings.TrimPrefix(err.Error(), "yaml: "))
+	if position, _, _ := strings.Cut(strings.TrimPrefix(err.Error(), "yaml: "), ":"); yamlLine.MatchString(position) {
+		return fmt.Errorf("%s is not valid YAML", position)
+	}
+	return errors.New("is not valid YAML")
 }
 
 // rawService contains the settings of a service that Nodekeep reads.
@@ -279,6 +357,13 @@ func (t tree) definition(name string) definition {
 	return stack
 }
 
+// track remembers a file that defines the stack.
+func (d *definition) track(t tree, path string) {
+	if relative, err := filepath.Rel(t.root, path); err == nil && !slices.Contains(d.files, relative) {
+		d.files = append(d.files, relative)
+	}
+}
+
 // load reads the definition of a stack. If the definition is invalid, the result
 // still tells where it is.
 func (t tree) load(name string) (definition, error) {
@@ -293,18 +378,33 @@ func (t tree) load(name string) (definition, error) {
 		}
 		return stack, fmt.Errorf("%s %w", stack.path, err)
 	}
+	if len(content) > maxComposeBytes {
+		return stack, fmt.Errorf("%s is too large", stack.path)
+	}
 	stack.file, stack.directory = file, filepath.Dir(file)
+	stack.track(t, file)
+	limits := newLimits()
 
 	// Compose reads .env from the project directory by itself.
 	variables := map[string]string{}
-	dotenv, _, err := t.read(stack.directory, ".env")
+	dotenv, path, err := t.read(stack.directory, ".env")
 	if err == nil {
-		variables, err = parseEnvFile(string(dotenv), command.PassedVariable)
+		stack.track(t, path)
+		variables, err = envFileParser{get: command.PassedVariable, limits: limits}.parse(string(dotenv))
 	}
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return stack, fmt.Errorf(".env: %w", err)
 	}
-	stack.keepSecret(variables)
+	if err := stack.keepSecret(variables, limits); err != nil {
+		return stack, err
+	}
+	for _, name := range slices.Sorted(maps.Keys(variables)) {
+		// Such a variable changes which files Compose reads, which engine it talks
+		// to, or what it does with them. Nodekeep models the profiles only.
+		if reservedVariable(name) && name != "COMPOSE_PROFILES" {
+			return stack, fmt.Errorf(".env: the variable %s changes how Compose works, and a stack cannot set it", name)
+		}
+	}
 	get := func(name string) (string, bool) {
 		if value, ok := command.PassedVariable(name); ok {
 			return value, true
@@ -324,7 +424,11 @@ func (t tree) load(name string) (definition, error) {
 	if severalDocuments(content) {
 		return stack, fmt.Errorf("%s: several YAML documents are not supported, because Compose would merge them", composeFile)
 	}
-	if err := expandNode(&document, get); err != nil {
+	nodes := maxNodes
+	if err := inspectNode(&document, &nodes); err != nil {
+		return stack, fmt.Errorf("%s: %w", composeFile, err)
+	}
+	if err := expandNode(&document, expander{get: get, limits: limits}); err != nil {
 		return stack, fmt.Errorf("%s: %w", composeFile, err)
 	}
 	var raw struct {
@@ -337,14 +441,22 @@ func (t tree) load(name string) (definition, error) {
 	if !raw.Include.IsZero() {
 		return stack, errors.New("include is not supported, because Nodekeep compares a single file")
 	}
+	if len(raw.Services) > maxServices {
+		return stack, fmt.Errorf("more than %d services in a stack are not supported", maxServices)
+	}
 	stack.services = make(map[string]service, len(raw.Services))
+	envFiles := maxEnvFiles
 	for _, serviceName := range slices.Sorted(maps.Keys(raw.Services)) {
+		// The name is shown, and nothing in it may pass for something else.
+		if !validService.MatchString(serviceName) {
+			return stack, errors.New("the name of a service consists of up to 128 letters, digits, periods, hyphens, and underscores")
+		}
 		item := raw.Services[serviceName]
 		if !item.active(profiles) {
 			stack.optional = append(stack.optional, serviceName)
 			continue
 		}
-		parsed, err := t.parseService(&stack, serviceName, item, get)
+		parsed, err := t.parseService(&stack, serviceName, item, get, limits, &envFiles)
 		if err != nil {
 			return stack, fmt.Errorf("service %s: %w", serviceName, err)
 		}
@@ -369,51 +481,43 @@ func severalDocuments(content []byte) bool {
 	return !errors.Is(decoder.Decode(&document), io.EOF)
 }
 
-// keepSecret remembers the values of variables, so that they can be removed from
-// logs.
-func (d *definition) keepSecret(variables map[string]string) {
-	for _, value := range variables {
-		// Values with several lines are printed line by line.
-		for line := range strings.Lines(value) {
-			if line = strings.TrimSpace(line); len(line) >= minSecretBytes {
-				d.secrets = append(d.secrets, line)
-			}
-		}
-	}
-}
+// coreTags are the tags of YAML itself. Writing them out changes nothing.
+var coreTags = []string{"!!str", "!!int", "!!float", "!!bool", "!!null", "!!map", "!!seq", "!!merge"}
 
-// redact replaces all values of environment variables in text.
-func (d *definition) redact(text string) string {
-	// Longer values first, because one may contain another.
-	secrets := slices.SortedFunc(slices.Values(d.secrets), func(a, b string) int { return cmp.Compare(len(b), len(a)) })
-	for _, secret := range secrets {
-		text = strings.ReplaceAll(text, secret, "[redacted]")
+// inspectNode checks what is below node before anything interprets it. budget is
+// how many more values the document may have, and a value counts again for each
+// alias that refers to it.
+//
+// It rejects every tag that is not one of YAML itself. Compose gives !reset and
+// !override a meaning: a value with !reset is dropped, so a service whose
+// profiles carry it always runs, while Nodekeep would take it for disabled.
+//
+// It also rejects a variable in the name of an environment variable. The names
+// are shown to administrators, and the values in .env files are not.
+func inspectNode(node *yaml.Node, budget *int) error {
+	if *budget--; *budget < 0 {
+		return fmt.Errorf("more than %d values, counting what aliases repeat, are not supported", maxNodes)
 	}
-	return text
-}
-
-// expandNode replaces the variables in all values below node. Aliases refer to
-// nodes that are visited in their own place.
-func expandNode(node *yaml.Node, get lookup) error {
+	if node.Style&yaml.TaggedStyle != 0 && !slices.Contains(coreTags, node.ShortTag()) {
+		return fmt.Errorf("line %d has a YAML tag, which is not supported, because tags such as !reset make Compose read something other than Nodekeep compares", node.Line)
+	}
 	switch node.Kind {
-	case yaml.ScalarNode:
-		if !strings.Contains(node.Value, "$") {
-			return nil
+	case yaml.AliasNode:
+		if node.Alias != nil {
+			return inspectNode(node.Alias, budget)
 		}
-		value, err := expand(node.Value, get)
-		if err != nil {
-			return fmt.Errorf("line %d: %w", node.Line, err)
-		}
-		node.Value = value
 	case yaml.MappingNode:
-		for i := 1; i < len(node.Content); i += 2 {
-			if err := expandNode(node.Content[i], get); err != nil {
-				return err
+		for i := 0; i+1 < len(node.Content); i += 2 {
+			if node.Content[i].Value == "environment" {
+				if err := literalNames(node.Content[i+1]); err != nil {
+					return err
+				}
 			}
 		}
-	case yaml.DocumentNode, yaml.SequenceNode:
+		fallthrough
+	default:
 		for _, child := range node.Content {
-			if err := expandNode(child, get); err != nil {
+			if err := inspectNode(child, budget); err != nil {
 				return err
 			}
 		}
@@ -421,66 +525,209 @@ func expandNode(node *yaml.Node, get lookup) error {
 	return nil
 }
 
-func (t tree) parseService(stack *definition, name string, raw rawService, get lookup) (service, error) {
+// literalNames checks the list form of environment, in which each entry has the
+// form NAME=value or NAME.
+func literalNames(node *yaml.Node) error {
+	if node.Kind == yaml.AliasNode && node.Alias != nil {
+		node = node.Alias
+	}
+	if node.Kind != yaml.SequenceNode {
+		return nil
+	}
+	for _, item := range node.Content {
+		if item.Kind == yaml.AliasNode && item.Alias != nil {
+			item = item.Alias
+		}
+		if name, _, _ := strings.Cut(item.Value, "="); item.Kind == yaml.ScalarNode && strings.Contains(name, "$") {
+			return fmt.Errorf("line %d: the name of an environment variable cannot contain a variable", item.Line)
+		}
+	}
+	return nil
+}
+
+// keepSecret remembers the values of variables, so that they can be removed from
+// logs.
+func (d *definition) keepSecret(variables map[string]string, limits *limits) error {
+	if d.secrets == nil {
+		d.secrets = map[string]struct{}{}
+	}
+	keep := func(value string) error {
+		if _, known := d.secrets[value]; known || len(value) < minSecretBytes {
+			return nil
+		}
+		if limits.secretLines--; limits.secretLines < 0 {
+			return errSecretLines
+		}
+		d.secrets[value] = struct{}{}
+		return nil
+	}
+	for _, value := range variables {
+		// Values with several lines are printed line by line.
+		for line := range strings.Lines(value) {
+			line = strings.TrimSpace(line)
+			if err := keep(line); err != nil {
+				return err
+			}
+			// A program may print the password of an address by itself.
+			if address, err := url.Parse(line); err == nil && address.User != nil {
+				password, _ := address.User.Password()
+				if err := keep(password); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// redactor returns what removes the values of environment variables from text,
+// also where a program has printed them in another form.
+func (d *definition) redactor() *command.Redactor {
+	return command.NewRedactor("[redacted]", minSecretBytes, slices.Sorted(maps.Keys(d.secrets))...)
+}
+
+// redact replaces all values of environment variables in text.
+func (d *definition) redact(text string) string { return d.redactor().Text(text) }
+
+// expandNode replaces the variables in all values below node. Aliases refer to
+// nodes that are visited in their own place.
+func expandNode(node *yaml.Node, variables expander) error {
+	switch node.Kind {
+	case yaml.ScalarNode:
+		if !strings.Contains(node.Value, "$") {
+			return nil
+		}
+		value, err := variables.expand(node.Value)
+		if err != nil {
+			return fmt.Errorf("line %d: %w", node.Line, err)
+		}
+		node.Value = value
+	case yaml.MappingNode:
+		for i := 1; i < len(node.Content); i += 2 {
+			if err := expandNode(node.Content[i], variables); err != nil {
+				return err
+			}
+		}
+	case yaml.DocumentNode, yaml.SequenceNode:
+		for _, child := range node.Content {
+			if err := expandNode(child, variables); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// parseService reads a service. envFiles is how many more files the services of
+// the stack may name in env_file.
+func (t tree) parseService(stack *definition, name string, raw rawService, get lookup, limits *limits, envFiles *int) (service, error) {
 	if !raw.Extends.IsZero() {
 		return service{}, errors.New("extends is not supported, because Nodekeep compares a single file")
 	}
 	// Compose names images that it builds after the project and the service.
 	result := service{image: canonicalImage(cmp.Or(raw.Image, stack.name+"-"+name))}
+	if !validImage.MatchString(result.image) {
+		return service{}, errors.New("the image is not a reference to an image")
+	}
 
 	var err error
-	if result.ports, err = parsePorts(raw.Ports); err != nil {
+	if result.ports, err = parsePorts(raw.Ports, limits); err != nil {
 		return service{}, err
 	}
-	limits := raw.Deploy.Resources.Limits
-	if result.memoryLimit, err = parseBytes(cmp.Or(limits.Memory, raw.MemoryLimit)); err != nil {
+	resources := raw.Deploy.Resources.Limits
+	if result.memoryLimit, err = parseBytes(cmp.Or(resources.Memory, raw.MemoryLimit)); err != nil {
 		return service{}, fmt.Errorf("the memory limit %w", err)
 	}
-	if result.nanoCPUs, err = parseCPUs(cmp.Or(limits.CPUs, raw.CPUs)); err != nil {
+	if result.nanoCPUs, err = parseCPUs(cmp.Or(resources.CPUs, raw.CPUs)); err != nil {
 		return service{}, fmt.Errorf("the CPU limit %w", err)
 	}
 
-	environment, err := parseEnvironment(raw.Environment, get)
+	environment, err := parseEnvironment(raw.Environment, get, limits)
 	if err != nil {
 		return service{}, err
 	}
 	keys := slices.Collect(maps.Keys(environment))
-	stack.keepSecret(environment)
+	if err := stack.keepSecret(environment, limits); err != nil {
+		return service{}, err
+	}
 	files, err := parseEnvFiles(raw.EnvFile)
 	if err != nil {
 		return service{}, err
 	}
-	for _, file := range files {
-		content, _, err := t.read(stack.directory, file.Path)
+	// The messages name the position of a file, not its path, which may consist of
+	// values that are not shown.
+	for i, file := range files {
+		if *envFiles--; *envFiles < 0 {
+			return service{}, fmt.Errorf("more than %d files in env_file are not supported in a stack", maxEnvFiles)
+		}
+		entry := fmt.Sprintf("file %d of env_file", i+1)
+		// Compose replaces the tilde with the home directory of the agent, which is
+		// not in the repository.
+		if strings.HasPrefix(file.Path, "~") {
+			return service{}, fmt.Errorf("%s starts with ~, which is not supported", entry)
+		}
+		if file.Format != "" {
+			return service{}, fmt.Errorf("%s has a format, which is not supported", entry)
+		}
+		content, path, err := t.read(stack.directory, file.Path)
 		if errors.Is(err, fs.ErrNotExist) {
 			if !file.required() {
 				continue
 			}
-			return service{}, fmt.Errorf("env_file %q is missing", file.Path)
+			return service{}, fmt.Errorf("%s is missing", entry)
 		}
 		if err != nil {
-			return service{}, fmt.Errorf("env_file %q %w", file.Path, err)
+			return service{}, fmt.Errorf("%s %w", entry, err)
 		}
-		variables, err := parseEnvFile(string(content), get)
+		stack.track(t, path)
+		variables, err := envFileParser{get: get, limits: limits}.parse(string(content))
 		if err != nil {
-			return service{}, fmt.Errorf("env_file %q: %w", file.Path, err)
+			return service{}, fmt.Errorf("%s: %w", entry, err)
 		}
 		keys = slices.AppendSeq(keys, maps.Keys(variables))
-		stack.keepSecret(variables)
+		if err := stack.keepSecret(variables, limits); err != nil {
+			return service{}, err
+		}
 	}
 	slices.Sort(keys)
 	result.envKeys = slices.Compact(keys)
 	return result, nil
 }
 
+// showable reports whether a name from the repository can be shown as it is: it
+// is not too long, and has no characters that are invisible or change the
+// direction of the text around them.
+func showable(name string) bool {
+	if name == "" || len(name) > maxNameBytes || !utf8.ValidString(name) {
+		return false
+	}
+	return !strings.ContainsFunc(name, func(r rune) bool {
+		return unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) || r == utf8.RuneError
+	})
+}
+
 // parseEnvironment reads both forms of the setting. Variables without a value
 // are taken from get, and left out if they are not set there.
-func parseEnvironment(node yaml.Node, get lookup) (map[string]string, error) {
+func parseEnvironment(node yaml.Node, get lookup, limits *limits) (map[string]string, error) {
 	values := map[string]string{}
-	inherit := func(name string) {
-		if value, ok := get(name); ok {
-			values[name] = value
+	set := func(name string, value *string) error {
+		if !showable(name) || strings.Contains(name, "=") {
+			return errors.New("environment has a name that is empty, too long, or contains invisible characters")
 		}
+		if err := limits.variable(); err != nil {
+			return err
+		}
+		if value != nil {
+			values[name] = *value
+			return nil
+		}
+		if err := inheritable(name); err != nil {
+			return err
+		}
+		if inherited, ok := get(name); ok {
+			values[name] = inherited
+		}
+		return nil
 	}
 	if node.IsZero() || node.Tag == "!!null" {
 		return values, nil
@@ -488,10 +735,15 @@ func parseEnvironment(node yaml.Node, get lookup) (map[string]string, error) {
 	var list []string
 	if node.Decode(&list) == nil {
 		for _, item := range list {
-			if name, value, ok := strings.Cut(item, "="); ok {
-				values[name] = value
+			name, value, assigned := strings.Cut(item, "=")
+			var err error
+			if assigned {
+				err = set(name, &value)
 			} else {
-				inherit(name)
+				err = set(name, nil)
+			}
+			if err != nil {
+				return nil, err
 			}
 		}
 		return values, nil
@@ -500,11 +752,9 @@ func parseEnvironment(node yaml.Node, get lookup) (map[string]string, error) {
 	if node.Decode(&mapping) != nil {
 		return nil, errors.New("environment is neither a list nor a mapping of single values")
 	}
-	for name, value := range mapping {
-		if value != nil {
-			values[name] = *value
-		} else {
-			inherit(name)
+	for _, name := range slices.Sorted(maps.Keys(mapping)) {
+		if err := set(name, mapping[name]); err != nil {
+			return nil, err
 		}
 	}
 	return values, nil
@@ -513,6 +763,8 @@ func parseEnvironment(node yaml.Node, get lookup) (map[string]string, error) {
 type envFile struct {
 	Path     string `yaml:"path"`
 	Required *bool  `yaml:"required"`
+	// Format selects another way to read the file.
+	Format string `yaml:"format"`
 }
 
 func (f envFile) required() bool { return f.Required == nil || *f.Required }
@@ -528,6 +780,9 @@ func parseEnvFiles(node yaml.Node) ([]envFile, error) {
 	var items []yaml.Node
 	if node.Decode(&items) != nil {
 		return nil, errors.New("env_file is neither a path nor a list")
+	}
+	if len(items) > maxEnvFiles {
+		return nil, fmt.Errorf("more than %d files in env_file are not supported in a stack", maxEnvFiles)
 	}
 	files := make([]envFile, 0, len(items))
 	for _, item := range items {
@@ -611,14 +866,14 @@ func formatPort(ip, host, container string) string {
 	return container
 }
 
-func parsePorts(nodes []yaml.Node) ([]string, error) {
+func parsePorts(nodes []yaml.Node, limits *limits) ([]string, error) {
 	var ports []string
 	for i, node := range nodes {
 		var parsed []string
 		var short string
 		err := node.Decode(&short)
 		if err == nil {
-			parsed, err = parseShortPort(short)
+			parsed, err = parseShortPort(short, limits)
 		} else {
 			var long struct {
 				Target    string `yaml:"target"`
@@ -627,8 +882,11 @@ func parsePorts(nodes []yaml.Node) ([]string, error) {
 				Protocol  string `yaml:"protocol"`
 			}
 			if err = node.Decode(&long); err == nil {
-				parsed, err = expandPort(long.HostIP, long.Published, long.Target, cmp.Or(long.Protocol, "tcp"))
+				parsed, err = expandPort(long.HostIP, long.Published, long.Target, cmp.Or(long.Protocol, "tcp"), limits)
 			}
+		}
+		if errors.Is(err, errPorts) {
+			return nil, err
 		}
 		if err != nil {
 			return nil, fmt.Errorf("entry %d of ports is invalid", i+1)
@@ -639,11 +897,14 @@ func parsePorts(nodes []yaml.Node) ([]string, error) {
 	return slices.Compact(ports), nil
 }
 
-var errPort = errors.New("invalid port")
+var (
+	errPort  = errors.New("invalid port")
+	errPorts = fmt.Errorf("more than %d published ports in a stack are not supported", maxPorts)
+)
 
 // parseShortPort reads [[IP:]HOST:]CONTAINER[/PROTOCOL], where both ports can be
 // ranges.
-func parseShortPort(text string) ([]string, error) {
+func parseShortPort(text string, limits *limits) ([]string, error) {
 	text, protocol, ok := strings.Cut(text, "/")
 	if !ok {
 		protocol = "tcp"
@@ -656,10 +917,12 @@ func parseShortPort(text string) ([]string, error) {
 			ip, host = strings.Trim(host[:i], "[]"), host[i+1:]
 		}
 	}
-	return expandPort(ip, host, container, protocol)
+	return expandPort(ip, host, container, protocol, limits)
 }
 
-func expandPort(ip, host, container, protocol string) ([]string, error) {
+// expandPort returns the ports of one entry, and counts them: a few bytes can
+// stand for a thousand ports.
+func expandPort(ip, host, container, protocol string, limits *limits) ([]string, error) {
 	if ip != "" {
 		if _, err := netip.ParseAddr(ip); err != nil {
 			return nil, errPort
@@ -683,7 +946,10 @@ func expandPort(ip, host, container, protocol string) ([]string, error) {
 	if hostFirst >= 0 && !chosen && hostLast-hostFirst != last-first {
 		return nil, errPort
 	}
-	var ports []string
+	if limits.ports -= last - first + 1; limits.ports < 0 {
+		return nil, errPorts
+	}
+	ports := make([]string, 0, last-first+1)
 	for port := first; port <= last; port++ {
 		published := ""
 		if chosen {

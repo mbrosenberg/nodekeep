@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/runs"
 	"github.com/mbrosenberg/nodekeep/internal/runs/runstest"
@@ -206,6 +207,54 @@ func TestSyncHidesCredentials(t *testing.T) {
 	}
 }
 
+// TestRemoteParts covers the places of an address in which servers accept a
+// token.
+func TestRemoteParts(t *testing.T) {
+	token := strings.Repeat("t0Ken", 8)
+	for address, want := range map[string]string{
+		"https://git.example.net/alex/config.git":                         "https://git.example.net/alex/config.git",
+		"https://alex:hunter2@git.example.net/config.git":                 "https://git.example.net/config.git",
+		"https://" + token + "@git.example.net/config.git":                "https://git.example.net/config.git",
+		"https://git.example.net/config.git?private_token=tok-12345":      "https://git.example.net/config.git",
+		"https://git.example.net/config.git?t=tok-12345&ref=main#tok-678": "https://git.example.net/config.git",
+		"https://git.example.net/" + token + "/config.git":                "https://git.example.net/***/config.git",
+		"HTTPS://alex:hunter2@git.example.net/config.git?x=tok-12345":     "https://git.example.net/config.git",
+		"https://alex:hunter2@git.example.net/%zz?x=tok-12345":            "https://git.example.net/%zz",
+		"ssh://git@git.example.net:2222/alex/config.git":                  "ssh://git.example.net:2222/alex/config.git",
+		"git@git.example.net:alex/config.git":                             "git@git.example.net:alex/config.git",
+		"/srv/git/config.git":                                             "/srv/git/config.git",
+	} {
+		label, secrets := remoteParts(address)
+		if label != want {
+			t.Errorf("remoteParts(%q) = %q, want %q", address, label, want)
+		}
+		// Git repeats the address in its own words when it fails.
+		message := "fatal: unable to access '" + address + "/': " + address
+		hidden := command.NewRedactor("***", minRemoteSecretBytes, secrets...).Text(message)
+		for _, secret := range []string{"hunter2", "tok-12345", "tok-678", token} {
+			if strings.Contains(hidden, secret) {
+				t.Errorf("the message for %q contains %q: %s", address, secret, hidden)
+			}
+		}
+	}
+}
+
+// TestSyncHidesTokens checks an address with a token where no password belongs.
+func TestSyncHidesTokens(t *testing.T) {
+	r := newRepository(t)
+	git(t, r.local, "remote", "set-url", "origin", "https://127.0.0.1:1/config.git?t=tok-12345&private_token=tok-67890")
+	e, tracker := r.engine(&fakeDocker{}, "")
+	run, err := e.Sync("")
+	run, log := runstest.Finished(t, tracker, run, err)
+	status, err := e.Status(t.Context())
+	if err != nil || run.Status != runs.StatusFailed || status.Repository != "https://127.0.0.1:1/config.git" || !strings.Contains(log, "from https://127.0.0.1:1/config.git") {
+		t.Errorf("run = %+v, status = %+v, %v\n%s", run, status, err, log)
+	}
+	if text := run.Summary + log + status.Message + status.Repository; strings.Contains(text, "tok-") {
+		t.Errorf("a token is visible: %s", text)
+	}
+}
+
 // TestHooksAreIgnored checks that nothing in the repository's settings is run.
 func TestHooksAreIgnored(t *testing.T) {
 	r := newRepository(t)
@@ -288,13 +337,42 @@ func TestStacks(t *testing.T) {
 	}
 }
 
-// dockerScript writes a program that takes the place of docker. It records its
-// arguments, one per line, and its environment, and then runs body.
+// rendered is what Compose says about a stack that compose defines, in the form
+// of "docker compose config --format json".
+func rendered(version string) string {
+	return `{"name": "x", "services": {"web": {"command": null, "image": "demo/app:` + version + `", "environment": {"API_TOKEN": "secret-value"}, "networks": {"default": null}}}}`
+}
+
+// dockerScript writes a program that takes the place of docker. Asked how
+// Compose reads a stack, it prints the file with the name of the stack next to
+// it, which exists for the stacks of newRepository. For everything else it
+// records its arguments, one per line, and its environment, and then runs body.
+// The question is recorded too, in files with the ending .config.
 func dockerScript(t *testing.T, body string) (command, record string) {
 	t.Helper()
 	directory := t.TempDir()
 	command, record = filepath.Join(directory, "docker"), filepath.Join(directory, "record")
-	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > " + record + "\nenv > " + record + ".env\npwd > " + record + ".pwd\n" + body
+	writeFiles(t, directory, map[string]string{"docs.json": rendered("1.8.0"), "notes.json": rendered("3.1.0")})
+	script := `#!/bin/sh
+project= previous= question=
+for argument; do
+	[ "$previous" = --project-name ] && project=$argument
+	[ "$argument" = config ] && question=1
+	previous=$argument
+done
+if [ -n "$question" ]; then
+	printf '%s\n' "$@" > ` + record + `.config
+	env > ` + record + `.config.env
+	if [ -e ` + directory + `/config-fails ]; then
+		cat ` + directory + `/config-fails >&2
+		exit 15
+	fi
+	exec cat ` + directory + `/"$project".json
+fi
+printf '%s\n' "$@" > ` + record + `
+env > ` + record + `.env
+pwd > ` + record + `.pwd
+` + body
 	if err := os.WriteFile(command, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -414,8 +492,10 @@ func TestApplyIsRefused(t *testing.T) {
 	if list := tracker.List(10); len(list) != 0 {
 		t.Errorf("runs = %+v, want none", list)
 	}
-	if _, err := os.Stat(record); err == nil {
-		t.Error("docker was called")
+	for _, file := range []string{record, record + ".config"} {
+		if _, err := os.Stat(file); err == nil {
+			t.Errorf("docker was called: %s exists", file)
+		}
 	}
 }
 

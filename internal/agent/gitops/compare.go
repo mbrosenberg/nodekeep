@@ -94,6 +94,7 @@ func (d *definition) summary() Stack {
 	slices.Sort(stack.Images)
 	stack.Images = slices.Compact(stack.Images)
 	if d.invalid != nil {
+		// The messages name files, lines, services, and variables, but no values.
 		stack.Drift, stack.Message = DriftFailed, runs.CleanText(d.invalid.Error())
 	}
 	return stack
@@ -106,7 +107,10 @@ func (d *definition) compare(containers []observed) (Stack, []ServiceDiff) {
 	live := map[string][]observed{}
 	var problems []string
 	for _, container := range slices.SortedFunc(slices.Values(containers), func(a, b observed) int { return strings.Compare(a.name, b.name) }) {
-		if container.OneOff || slices.Contains(d.optional, container.service) {
+		// A service whose profiles are not active should have no containers. One
+		// that has ended may be a job that somebody ran by hand. One that is alive
+		// is shown: if Nodekeep is wrong about the profiles, it is the only sign.
+		if container.OneOff || (slices.Contains(d.optional, container.service) && !container.alive()) {
 			continue
 		}
 		live[container.service] = append(live[container.service], container)
@@ -160,6 +164,11 @@ func (d *definition) compare(containers []observed) (Stack, []ServiceDiff) {
 		stack.Drift = DriftInSync
 	}
 	return stack, diffs
+}
+
+// alive reports whether the container runs, or will again by itself.
+func (o observed) alive() bool {
+	return o.State == "running" || o.State == "restarting" || o.State == "paused"
 }
 
 // problem describes why a container does not run properly, or returns an empty

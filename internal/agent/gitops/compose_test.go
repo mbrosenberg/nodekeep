@@ -174,7 +174,7 @@ func TestLoadErrors(t *testing.T) {
 		"memory":            {"services: {web: {image: a, mem_limit: lots}}\n", "the memory limit is not a size"},
 		"CPUs":              {"services: {web: {image: a, cpus: NaN}}\n", "the CPU limit is not a number of CPUs"},
 		"environment":       {"services: {web: {image: a, environment: " + secret + "}}\n", "environment is neither"},
-		"missing env_file":  {"services: {web: {image: a, env_file: b.env}}\n", `env_file "b.env" is missing`},
+		"missing env_file":  {"services: {web: {image: a, env_file: b.env}}\n", "file 1 of env_file is missing"},
 		"env_file outside":  {"services: {web: {image: a, env_file: ../../../secret.env}}\n", "leads out of the configuration repository"},
 		"absolute env_file": {"services: {web: {image: a, env_file: /etc/hostname}}\n", "leads out of the configuration repository"},
 	} {
@@ -297,12 +297,12 @@ func TestParseShortPort(t *testing.T) {
 		"8000-8001:80":      {"8000-8001:80/tcp"},
 		"8000-8001:90-91":   {"8000:90/tcp", "8001:91/tcp"},
 	} {
-		if got, err := parseShortPort(text); err != nil || !slices.Equal(got, want) {
+		if got, err := parseShortPort(text, newLimits()); err != nil || !slices.Equal(got, want) {
 			t.Errorf("parseShortPort(%q) = %q, %v; want %q", text, got, err, want)
 		}
 	}
 	for _, text := range []string{"", "x", "70000", "80/icmp", "host:80:80", "1-3:80-81", "2-1", "1-60000:1-60000"} {
-		if got, err := parseShortPort(text); err == nil {
+		if got, err := parseShortPort(text, newLimits()); err == nil {
 			t.Errorf("parseShortPort(%q) = %q, want an error", text, got)
 		}
 	}
@@ -330,21 +330,21 @@ func TestCompare(t *testing.T) {
 		changed    []Field // of the first service
 		message    string
 	}{
-		"in sync":           {one, DriftInSync, nil, ""},
-		"no containers":     {nil, DriftMissing, []Field{FieldImage, FieldPorts, FieldMemoryLimit, FieldCPULimit, FieldEnvKeys}, ""},
-		"image and memory":  {with(func(d *docker.Detail) { d.Image, d.MemoryLimit = "demo/docs:1.8.0", 64<<20 }), DriftDrifted, []Field{FieldImage, FieldMemoryLimit}, ""},
-		"no CPU limit":      {with(func(d *docker.Detail) { d.NanoCPUs = 0 }), DriftDrifted, []Field{FieldCPULimit}, ""},
-		"rounded CPU limit": {with(func(d *docker.Detail) { d.NanoCPUs = 499_999_968 }), DriftInSync, nil, ""},
-		"proxies":           {with(func(d *docker.Detail) { d.EnvKeys = append(slices.Clone(d.EnvKeys), "HTTP_PROXY", "http_proxy") }), DriftInSync, nil, ""},
-		"other port":        {with(func(d *docker.Detail) { d.Ports = nil }), DriftDrifted, []Field{FieldPorts}, ""},
-		"extra variable":    {with(func(d *docker.Detail) { d.EnvKeys = append(slices.Clone(d.EnvKeys), "DEBUG") }), DriftDrifted, []Field{FieldEnvKeys}, ""},
-		"image is gone":     {with(func(d *docker.Detail) { d.ImageKnown = false }), DriftInSync, nil, ""},
-		"unhealthy":         {with(func(d *docker.Detail) { d.Health = "unhealthy" }), DriftFailed, nil, "docs-web-1 is unhealthy"},
-		"crashed":           {with(func(d *docker.Detail) { d.State, d.ExitCode = "exited", 137 }), DriftFailed, nil, "docs-web-1 has exited with code 137"},
-		"finished job":      {with(func(d *docker.Detail) { d.State, d.RestartPolicy = "exited", "no" }), DriftInSync, nil, ""},
-		"drift and crash":   {with(func(d *docker.Detail) { d.State, d.NanoCPUs = "restarting", 0 }), DriftDrifted, []Field{FieldCPULimit}, ""},
-		"only a one-off":    {with(func(d *docker.Detail) { d.OneOff = true }), DriftMissing, []Field{FieldImage, FieldPorts, FieldMemoryLimit, FieldCPULimit, FieldEnvKeys}, ""},
-		"with a profile":    {append(slices.Clone(one), observed{name: "docs-tools-1", service: "tools", Detail: matching}), DriftInSync, nil, ""},
+		"in sync":            {one, DriftInSync, nil, ""},
+		"no containers":      {nil, DriftMissing, []Field{FieldImage, FieldPorts, FieldMemoryLimit, FieldCPULimit, FieldEnvKeys}, ""},
+		"image and memory":   {with(func(d *docker.Detail) { d.Image, d.MemoryLimit = "demo/docs:1.8.0", 64<<20 }), DriftDrifted, []Field{FieldImage, FieldMemoryLimit}, ""},
+		"no CPU limit":       {with(func(d *docker.Detail) { d.NanoCPUs = 0 }), DriftDrifted, []Field{FieldCPULimit}, ""},
+		"rounded CPU limit":  {with(func(d *docker.Detail) { d.NanoCPUs = 499_999_968 }), DriftInSync, nil, ""},
+		"proxies":            {with(func(d *docker.Detail) { d.EnvKeys = append(slices.Clone(d.EnvKeys), "HTTP_PROXY", "http_proxy") }), DriftInSync, nil, ""},
+		"other port":         {with(func(d *docker.Detail) { d.Ports = nil }), DriftDrifted, []Field{FieldPorts}, ""},
+		"extra variable":     {with(func(d *docker.Detail) { d.EnvKeys = append(slices.Clone(d.EnvKeys), "DEBUG") }), DriftDrifted, []Field{FieldEnvKeys}, ""},
+		"image is gone":      {with(func(d *docker.Detail) { d.ImageKnown = false }), DriftInSync, nil, ""},
+		"unhealthy":          {with(func(d *docker.Detail) { d.Health = "unhealthy" }), DriftFailed, nil, "docs-web-1 is unhealthy"},
+		"crashed":            {with(func(d *docker.Detail) { d.State, d.ExitCode = "exited", 137 }), DriftFailed, nil, "docs-web-1 has exited with code 137"},
+		"finished job":       {with(func(d *docker.Detail) { d.State, d.RestartPolicy = "exited", "no" }), DriftInSync, nil, ""},
+		"drift and crash":    {with(func(d *docker.Detail) { d.State, d.NanoCPUs = "restarting", 0 }), DriftDrifted, []Field{FieldCPULimit}, ""},
+		"only a one-off":     {with(func(d *docker.Detail) { d.OneOff = true }), DriftMissing, []Field{FieldImage, FieldPorts, FieldMemoryLimit, FieldCPULimit, FieldEnvKeys}, ""},
+		"job with a profile": {append(slices.Clone(one), observed{name: "docs-tools-1", service: "tools", Detail: with(func(d *docker.Detail) { d.State, d.ExitCode = "exited", 1 })[0].Detail}), DriftInSync, nil, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			summary, diffs := stack.compare(tt.containers)
@@ -367,6 +367,12 @@ func TestCompare(t *testing.T) {
 	summary, diffs := stack.compare(append(slices.Clone(one), observed{name: "docs-old-1", service: "old", Detail: matching}))
 	if summary.Drift != DriftDrifted || len(diffs) != 2 || diffs[0].State != ServiceUnexpected || diffs[1].State != ServiceInSync {
 		t.Errorf("unexpected service: %+v, %+v", summary, diffs)
+	}
+	// A service whose profile is not active, and which runs all the same. If Compose
+	// reads the profiles differently than Nodekeep, nothing else would show it.
+	summary, diffs = stack.compare(append(slices.Clone(one), observed{name: "docs-tools-1", service: "tools", Detail: matching}))
+	if summary.Drift != DriftDrifted || summary.Total != 2 || len(diffs) != 2 || diffs[0].Service != "tools" || diffs[0].State != ServiceUnexpected || diffs[1].State != ServiceInSync {
+		t.Errorf("running service with an inactive profile: %+v, %+v", summary, diffs)
 	}
 	// The order of the containers makes no difference.
 	replicas := []observed{{name: "docs-web-2", service: "web", Detail: with(func(d *docker.Detail) { d.NanoCPUs = 1 })[0].Detail}, one[0]}
@@ -435,23 +441,24 @@ services:
 	}
 }
 
-// TestPassedVariables checks that Nodekeep sees the variables that Compose gets
-// from the agent, and no others.
+// TestPassedVariables checks that a stack can pass the variables of the agent on
+// to a container, as Compose does, and that their values go nowhere else.
 func TestPassedVariables(t *testing.T) {
-	t.Setenv("HTTPS_PROXY", "http://proxy.example.net:3128")
+	t.Setenv("HTTPS_PROXY", "http://proxyuser:proxypass@proxy.example.net:3128")
 	t.Setenv("NODEKEEP_TEST", "x")
 	tree := newTree(t, map[string]string{
-		"stacks/app/.env":         "HTTPS_PROXY=http://other.example.net\n",
-		"stacks/app/compose.yaml": "services: {web: {image: 'demo/app:${NODEKEEP_TEST:-1}', environment: [HTTPS_PROXY, NODEKEEP_TEST, 'URL=${HTTPS_PROXY}']}}\n",
+		"stacks/app/.env":         "HTTPS_PROXY=http://other.example.net\nHTTPS_PROXY\n",
+		"stacks/app/web.env":      "HTTPS_PROXY\nNODEKEEP_TEST\n",
+		"stacks/app/compose.yaml": "services: {web: {image: 'demo/app:${NODEKEEP_TEST:-1}', environment: [HTTPS_PROXY, NODEKEEP_TEST]}, job: {image: b, env_file: web.env}}\n",
 	})
 	stack, err := tree.load("app")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if web := stack.services["web"]; web.image != "demo/app:1" || !slices.Equal(web.envKeys, []string{"HTTPS_PROXY", "URL"}) {
-		t.Errorf("service = %+v", web)
+	if web, job := stack.services["web"], stack.services["job"]; web.image != "demo/app:1" || !slices.Equal(web.envKeys, []string{"HTTPS_PROXY"}) || !slices.Equal(job.envKeys, []string{"HTTPS_PROXY"}) {
+		t.Errorf("services = %+v", stack.services)
 	}
-	if got := stack.redact("via http://proxy.example.net:3128"); got != "via [redacted]" {
+	if got := stack.redact("via http://proxyuser:proxypass@proxy.example.net:3128 and proxypass"); strings.Contains(got, "proxypass") {
 		t.Errorf("redact() = %q", got)
 	}
 }

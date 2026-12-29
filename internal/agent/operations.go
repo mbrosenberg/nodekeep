@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode"
+	"unicode/utf8"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -52,9 +52,10 @@ func gitopsError(ctx context.Context, err error) error {
 	return connect.NewError(connect.CodeFailedPrecondition, errors.New("the configuration repository cannot be read"))
 }
 
-// checkInitiator validates the name of a user. It ends up in logs only.
+// checkInitiator validates the name of a user. It ends up in logs only, where it
+// must not be able to pass for something else.
 func checkInitiator(name string) error {
-	if len(name) > maxInitiatorBytes || strings.ContainsFunc(name, unicode.IsControl) {
+	if len(name) > maxInitiatorBytes || !utf8.ValidString(name) || strings.ContainsFunc(name, runs.Unprintable) {
 		return connect.NewError(connect.CodeInvalidArgument, errors.New("invalid initiator"))
 	}
 	return nil
