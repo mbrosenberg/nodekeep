@@ -20,7 +20,7 @@ if [[ $# -eq 0 ]]; then
   # Each role has a namespace of its own, so they can run at the same time.
   jobs=() status=0
   for role in docker_host ssh_and_users firewall zram; do
-    "${enter[@]}" "$0" "$role" &
+    "${enter[@]}" bash "$0" "$role" &
     jobs+=("$!")
   done
   for job in "${jobs[@]}"; do wait "$job" || status=1; done
