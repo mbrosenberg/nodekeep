@@ -349,6 +349,11 @@ enum Decision {
 message ListAuditEventsRequest {
   // Number of events to return, from 1 to 500. Zero means 50.
   uint32 limit = 1;
+  // Return only changes of the host and denied requests. The agent keeps them
+  // apart from permitted reads, which are far more frequent, so they reach
+  // further back. They do not follow each other without gaps: each event can
+  // be verified by its own hash, but not against the one before.
+  bool notable_only = 2;
 }
 
 message ListAuditEventsResponse {
@@ -369,7 +374,10 @@ message AuditEvent {
   string action = 4;
   ActionClass action_class = 5;
   Decision decision = 6;
-  // Why the request was denied. Empty for allowed requests.
+  // Why the request was denied. Empty for allowed requests, unless the event
+  // stands for many: of the reads and denials of one user and one action, the
+  // agent records the first twelve of each minute one by one, and then a
+  // single event that tells here how many more there were.
   string reason = 7;
   // Hash of the previous event, or 64 zeros for the first one.
   string prev_hash = 8;

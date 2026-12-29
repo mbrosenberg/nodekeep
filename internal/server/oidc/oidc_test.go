@@ -155,9 +155,19 @@ func (f *fixture) login(target string) (*http.Cookie, url.Values) {
 // and prepares the provider for it.
 func (f *fixture) authorization(rec *httptest.ResponseRecorder) url.Values {
 	f.t.Helper()
-	location, err := url.Parse(rec.Header().Get("Location"))
-	if err != nil || rec.Code != http.StatusSeeOther || location.Path != "/authorize" {
-		f.t.Fatalf("response = %d to %q, %v; want a redirect to the provider", rec.Code, rec.Header().Get("Location"), err)
+	if rec.Code != http.StatusSeeOther {
+		f.t.Fatalf("response = %d to %q; want a redirect to the provider", rec.Code, rec.Header().Get("Location"))
+	}
+	return f.authorizationAt(rec.Header().Get("Location"))
+}
+
+// authorizationAt returns the authorization request at an address of the
+// provider, and prepares the provider for it.
+func (f *fixture) authorizationAt(address string) url.Values {
+	f.t.Helper()
+	location, err := url.Parse(address)
+	if err != nil || !strings.HasPrefix(address, f.provider.URL+"/authorize?") {
+		f.t.Fatalf("address = %q, %v; want the authorization endpoint of the provider", address, err)
 	}
 	query := location.Query()
 	f.provider.challenge, f.provider.nonce = query.Get("code_challenge"), query.Get("nonce")
@@ -406,11 +416,18 @@ func (f *fixture) stepUp(returnTo string) (map[string]*http.Cookie, *store.Sessi
 		f.t.Fatal("no session was created")
 	}
 	rec := httptest.NewRecorder()
-	f.StepUp(rec, httptest.NewRequest(http.MethodGet, "/api/v1/auth/step-up?return_to="+url.QueryEscape(returnTo), nil), *current)
+	address, err := f.StepUp(rec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/step-up?return_to="+url.QueryEscape(returnTo), nil), *current)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	// The page that asked opens the address. Nothing sends the browser there.
+	if rec.Code != http.StatusOK || rec.Header().Get("Location") != "" || rec.Body.Len() != 0 {
+		f.t.Fatalf("StepUp() wrote the response %d to %q", rec.Code, rec.Header().Get("Location"))
+	}
 	return map[string]*http.Cookie{
 		"session": cookieNamed(resp.Cookies(), "__Host-nodekeep_session"),
 		"login":   cookieNamed(rec.Result().Cookies(), "__Host-nodekeep_login"),
-	}, current, f.authorization(rec)
+	}, current, f.authorizationAt(address)
 }
 
 func (f *fixture) latestEvent() store.AuditEvent {
@@ -455,12 +472,19 @@ func TestStepUp(t *testing.T) {
 			if got := resp.Header.Get("Location"); got != tt.want {
 				t.Errorf("redirect = %q, want %q", got, tt.want)
 			}
-			if f.session(resp) != nil {
-				t.Error("the session was replaced")
+			// The step-up belongs to a new cookie, which only this browser has.
+			after := f.session(resp)
+			if after == nil {
+				t.Fatal("the session has no new cookie")
 			}
-			after, err := f.db.Session(t.Context(), before.ID)
-			if err != nil || time.Since(after.StepUpAt) > time.Minute || !reflect.DeepEqual(after.Identity, before.Identity) {
-				t.Errorf("session = %+v, %v; want a step-up and the identity %+v", after, err, before.Identity)
+			if after.ID == before.ID || time.Since(after.StepUpAt) > time.Minute || !reflect.DeepEqual(after.Identity, before.Identity) ||
+				!after.ExpiresAt.Equal(before.ExpiresAt) || !after.CreatedAt.Equal(before.CreatedAt) {
+				t.Errorf("session = %+v; want a step-up, and the identity and the times of %+v", after, before)
+			}
+			// A copy of the previous cookie gains nothing, and ends soon.
+			copied, err := f.db.Session(t.Context(), before.ID)
+			if err != nil || !copied.StepUpAt.IsZero() || time.Until(copied.ExpiresAt) > time.Minute || !reflect.DeepEqual(copied.Identity, before.Identity) {
+				t.Errorf("session of the previous cookie = %+v, %v; want none or one without a step-up that ends within a minute", copied, err)
 			}
 			if event := f.latestEvent(); event.Action != "session.step_up" || event.Outcome != store.OutcomeSuccess || event.Actor != "alex@example.com (user-1)" || !strings.Contains(event.Detail, tt.detail) {
 				t.Errorf("latest audit event = %+v", event)
@@ -519,7 +543,7 @@ func TestStepUpRejects(t *testing.T) {
 				t.Errorf("redirect = %q, want %q", got, want)
 			}
 			if f.session(resp) != nil {
-				t.Error("a session was created")
+				t.Error("a session was created, or got a new cookie")
 			}
 			if after, err := f.db.Session(t.Context(), before.ID); err != nil || !reflect.DeepEqual(after, *before) {
 				t.Errorf("session = %+v, %v; want it unchanged: %+v", after, err, *before)
@@ -539,8 +563,76 @@ func TestStepUpDuringOutage(t *testing.T) {
 	f := newFixture(t)
 	f.cfg.Issuer = "http://127.0.0.1:1"
 	rec := httptest.NewRecorder()
-	f.StepUp(rec, httptest.NewRequest(http.MethodGet, "/api/v1/auth/step-up?return_to=/step-up", nil), store.Session{ID: "a"})
-	if got := rec.Header().Get("Location"); got != "/step-up?step_up=failed" {
-		t.Errorf("redirect during an outage = %q", got)
+	address, err := f.StepUp(rec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/step-up?return_to=/step-up", nil), store.Session{ID: "a"})
+	if err == nil || address != "" {
+		t.Errorf("StepUp() during an outage = %q, %v; want an error", address, err)
+	}
+	if rec.Header().Get("Location") != "" || len(rec.Result().Cookies()) != 0 {
+		t.Errorf("response during an outage = %v, want no redirect and no cookie", rec.Header())
+	}
+}
+
+// TestStepUpOfCopiedSession plays the case that the step-up protects against:
+// someone holds a copy of the session cookie of an administrator, who then
+// confirms their identity. The copy does not get the step-up.
+func TestStepUpOfCopiedSession(t *testing.T) {
+	f := newFixture(t)
+	cookies, before, query := f.stepUp("/step-up")
+	stolen := *cookies["session"]
+	f.provider.idClaims["auth_time"] = time.Now().Unix()
+	resp := f.callbackWith(cookies, url.Values{"code": {"good-code"}, "state": {query.Get("state")}})
+	fresh := cookieNamed(resp.Cookies(), "__Host-nodekeep_session")
+	if fresh == nil || fresh.Value == stolen.Value {
+		t.Fatalf("cookies after the step-up = %v, want a new session cookie", resp.Cookies())
+	}
+
+	fromCookie := func(cookie *http.Cookie) (store.Session, error) {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.AddCookie(cookie)
+		return f.sessions.FromRequest(req)
+	}
+	if current, err := fromCookie(fresh); err != nil || current.StepUpAt.IsZero() {
+		t.Errorf("session of the browser = %+v, %v; want a step-up", current, err)
+	}
+	if copied, err := fromCookie(&stolen); err != nil || !copied.StepUpAt.IsZero() || copied.ID != before.ID {
+		t.Errorf("session of the copy = %+v, %v; want no step-up", copied, err)
+	}
+
+	// The attempt cannot be used again, with either cookie. A real provider would
+	// not accept the code twice either; the one of this test does.
+	for name, session := range map[string]*http.Cookie{"new": fresh, "previous": &stolen} {
+		again := f.callbackWith(map[string]*http.Cookie{"session": session, "login": cookies["login"]}, url.Values{"code": {"good-code"}, "state": {query.Get("state")}})
+		if got := again.Header.Get("Location"); got != "/step-up?step_up=failed" || cookieNamed(again.Cookies(), "__Host-nodekeep_session") != nil {
+			t.Errorf("second callback with the %s cookie = %q with cookies %v", name, got, again.Cookies())
+		}
+	}
+	if copied, err := fromCookie(&stolen); err != nil || !copied.StepUpAt.IsZero() {
+		t.Errorf("session of the copy after another callback = %+v, %v; want no step-up", copied, err)
+	}
+}
+
+// TestSignInFloodIsLimited checks that a user who signs in again and again adds
+// few events to the audit log, from which nothing is ever deleted.
+func TestSignInFloodIsLimited(t *testing.T) {
+	const recorded = 10 // for each user and minute
+	f := newFixture(t)
+	signIn := func(subject string) {
+		t.Helper()
+		f.provider.idClaims, f.provider.userInfo = map[string]any{"sub": subject}, map[string]any{"sub": subject}
+		cookie, query := f.login("/auth/login")
+		if resp := f.callback(cookie, url.Values{"code": {"good-code"}, "state": {query.Get("state")}}); f.session(resp) == nil {
+			t.Fatal("no session was created")
+		}
+	}
+	for range 3 * recorded {
+		signIn("user-1")
+	}
+	signIn("user-2")
+	count, err := f.db.VerifyAudit(t.Context())
+	if err != nil || count != recorded+1 {
+		t.Errorf("the audit log has %d events, %v; want %d", count, err, recorded+1)
+	}
+	if event := f.latestEvent(); event.Action != "session.login" || event.Actor != "user-2" {
+		t.Errorf("latest audit event = %+v, want the sign-in of the other user", event)
 	}
 }

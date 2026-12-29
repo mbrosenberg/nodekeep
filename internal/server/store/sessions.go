@@ -141,14 +141,74 @@ func (s *Store) DeleteSession(ctx context.Context, id string) error {
 }
 
 // PruneSessions removes sessions that expired before now or were last used
-// before idleSince, and all but the keep most recently used ones.
-func (s *Store) PruneSessions(ctx context.Context, now, idleSince time.Time, keep int) error {
-	_, err := s.db.ExecContext(ctx, `
-		DELETE FROM sessions WHERE expires_at <= ? OR last_seen_at <= ?
-		OR id NOT IN (SELECT id FROM sessions ORDER BY last_seen_at DESC, rowid DESC LIMIT ?)`,
-		now.UnixMicro(), idleSince.UnixMicro(), keep)
+// before idleSince, and then makes room for one more session of subject.
+//
+// Of the sessions of subject it keeps the perSubject-1 most recently used ones;
+// zero means that subject may have any number. If the table still holds total
+// sessions or more, it removes the least recently used session of whoever has
+// the most. So a user who signs in again and again replaces their own sessions,
+// and never those of others.
+//
+// Users in the group protected lose a session to the limit of the table only
+// once nobody else has one, unless protected is empty. Many users together
+// cannot end the sessions of the administrators this way either.
+func (s *Store) PruneSessions(ctx context.Context, now, idleSince time.Time, subject string, perSubject, total int, protected string) error {
+	err := write(ctx, s.db, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE expires_at <= ? OR last_seen_at <= ?`, now.UnixMicro(), idleSince.UnixMicro()); err != nil {
+			return err
+		}
+		if perSubject > 0 {
+			if _, err := tx.ExecContext(ctx, `
+				DELETE FROM sessions WHERE subject = ?1
+				AND id NOT IN (SELECT id FROM sessions WHERE subject = ?1 ORDER BY last_seen_at DESC, rowid DESC LIMIT ?2)`,
+				subject, perSubject-1); err != nil {
+				return err
+			}
+		}
+		for {
+			var count int
+			if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM sessions`).Scan(&count); err != nil {
+				return err
+			}
+			if count < max(total, 1) {
+				return nil
+			}
+			// The groups are a JSON list, or null.
+			if _, err := tx.ExecContext(ctx, `
+				DELETE FROM sessions WHERE id = (
+					SELECT id FROM sessions WHERE subject = (
+						SELECT subject FROM sessions GROUP BY subject
+						ORDER BY MAX(?1 <> '' AND EXISTS (SELECT 1 FROM json_each(sessions.groups) WHERE json_each.value = ?1)),
+							COUNT(*) DESC, MIN(last_seen_at), subject LIMIT 1)
+					ORDER BY last_seen_at, rowid LIMIT 1)`, protected); err != nil {
+				return err
+			}
+		}
+	})
 	if err != nil {
 		return fmt.Errorf("prune sessions: %w", err)
 	}
 	return nil
+}
+
+// RotateSession gives the session id of subject the new ID newID, with a step-up
+// at stepUpAt. The old ID keeps working until oldExpires at the latest, for
+// requests that are under way, but without any step-up. It returns ErrNotFound
+// if the session has ended or now belongs to someone else.
+func (s *Store) RotateSession(ctx context.Context, id, subject, newID string, stepUpAt, oldExpires time.Time) error {
+	err := write(ctx, s.db, func(tx *sql.Tx) error {
+		result, err := tx.ExecContext(ctx, `
+			INSERT INTO sessions (id, subject, display_name, email, groups, method, passkey, authenticated_at, created_at, last_seen_at, expires_at, step_up_at)
+			SELECT ?, subject, display_name, email, groups, method, passkey, authenticated_at, created_at, last_seen_at, expires_at, ?
+			FROM sessions WHERE id = ? AND subject = ?`, newID, stepUpAt.UnixMicro(), id, subject)
+		if err := requireRow(result, err); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE sessions SET step_up_at = NULL, expires_at = MIN(expires_at, ?) WHERE id = ?`, oldExpires.UnixMicro(), id)
+		return err
+	})
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return fmt.Errorf("rotate session: %w", err)
+	}
+	return err
 }
