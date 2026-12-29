@@ -1,8 +1,10 @@
 package store
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
@@ -16,10 +18,16 @@ func newScan(run string, ids ...string) telemetry.SecurityScan {
 	scan := telemetry.SecurityScan{
 		AgentRunID: run, FinishedAt: scannedAt, TargetCount: 8, FailedTargetCount: 1,
 		Counts: telemetry.SeverityCounts{Critical: 1, High: 2, Medium: 3, Low: 4, Unknown: 5}, Vulnerabilities: []telemetry.Vulnerability{},
+		Images: []telemetry.ScannedImage{
+			{Image: "demo/photos:2.4.1", LastScannedAt: &scannedAt, ContainerNames: []string{"photos-web", "photos-worker"}, StackName: "photos", Scope: telemetry.FindingApp, Counts: telemetry.SeverityCounts{High: len(ids)}},
+			{Image: "demo/traefik:3.8.1", ContainerNames: []string{"traefik"}, StackName: "traefik", Scope: telemetry.FindingPlatform, Failed: true},
+			{Image: telemetry.HostTarget, LastScannedAt: &scannedAt, ContainerNames: []string{}, Scope: telemetry.FindingHost},
+		},
 	}
 	for _, id := range ids {
 		scan.Vulnerabilities = append(scan.Vulnerabilities, telemetry.Vulnerability{
 			ID: id, Package: "libimage", InstalledVersion: "2.4.0-r1", FixedVersion: "2.4.0-r3", Severity: telemetry.SeverityHigh, Target: "demo/photos:2.4.1", Title: "Out-of-bounds read",
+			ContainerNames: []string{"photos-web", "photos-worker"}, StackName: "photos", Scope: telemetry.FindingApp,
 		})
 	}
 	return scan
@@ -52,13 +60,69 @@ func TestScans(t *testing.T) {
 	if scan, err := store.LastScan(t.Context()); err != nil || !reflect.DeepEqual(scan, &clean) {
 		t.Errorf("LastScan() without findings = %+v, %v", scan, err)
 	}
+	var targets int
+	if err := store.db.QueryRow(`SELECT COUNT(*) FROM scanned_images`).Scan(&targets); err != nil || targets != 3 {
+		t.Errorf("%d targets are stored, %v; want only those of the latest scan", targets, err)
+	}
 	invalid := newScan("run-4", "CVE-2099-0004")
 	invalid.Vulnerabilities[0].Severity = "severe"
 	if err := store.AddScan(t.Context(), invalid); err == nil {
 		t.Error("AddScan() accepts an unknown severity")
 	}
+	invalid = newScan("run-5")
+	invalid.Images[0].Scope = "cluster"
+	if err := store.AddScan(t.Context(), invalid); err == nil {
+		t.Error("AddScan() accepts an unknown scope")
+	}
 	if scan, err := store.LastScan(t.Context()); err != nil || scan.AgentRunID != "run-3" {
 		t.Errorf("a scan that cannot be stored left %+v, %v", scan, err)
+	}
+}
+
+// TestUpgradeKeepsScan applies the migration for the targets of a scan to a
+// database that has a scan from before.
+func TestUpgradeKeepsScan(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema := `CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL) STRICT;`
+	for version, name := range []string{"0001_init", "0002_runs_m2", "0003_step_up_m3", "0004_m4_posture_backups_updates", "0005_m5_baseline"} {
+		migration, err := migrationFiles.ReadFile("migrations/" + name + ".sql")
+		if err != nil {
+			t.Fatal(err)
+		}
+		schema += string(migration) + fmt.Sprintf("INSERT INTO schema_migrations VALUES (%d, 0);", version+1)
+	}
+	if _, err := db.Exec(schema + `
+		INSERT INTO security_scans (id, agent_run_id, finished_at, target_count, failed_target_count, critical, high, medium, low, unknown) VALUES (1, 'run-1', 1000000, 2, 0, 0, 1, 0, 0, 0);
+		INSERT INTO vulnerabilities VALUES (1, 0, 'CVE-2099-0001', 'libimage', '2.4.0-r1', '2.4.0-r3', 'high', 'demo/photos:2.4.1', 'Out-of-bounds read');`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	store, err := Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	// Nobody knows the containers of an old finding, or the targets of its scan.
+	want := &telemetry.SecurityScan{
+		AgentRunID: "run-1", FinishedAt: time.Unix(1, 0).UTC(), TargetCount: 2, Counts: telemetry.SeverityCounts{High: 1},
+		Vulnerabilities: []telemetry.Vulnerability{{
+			ID: "CVE-2099-0001", Package: "libimage", InstalledVersion: "2.4.0-r1", FixedVersion: "2.4.0-r3", Severity: telemetry.SeverityHigh,
+			Target: "demo/photos:2.4.1", Title: "Out-of-bounds read", ContainerNames: []string{}, Scope: telemetry.FindingApp,
+		}},
+		Images: []telemetry.ScannedImage{},
+	}
+	if scan, err := store.LastScan(t.Context()); err != nil || !reflect.DeepEqual(scan, want) {
+		t.Errorf("LastScan() after the upgrade = %+v, %v; want %+v", scan, err, want)
+	}
+	if err := store.AddScan(t.Context(), newScan("run-2", "CVE-2099-0002")); err != nil {
+		t.Errorf("AddScan() after the upgrade = %v", err)
 	}
 }
 

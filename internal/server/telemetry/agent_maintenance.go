@@ -16,25 +16,48 @@ func outcome(succeeded bool) string {
 	return OutcomeFailed
 }
 
+func countsFrom(counts *nodekeepv1.SeverityCounts) SeverityCounts {
+	return SeverityCounts{
+		Critical: int(counts.GetCritical()), High: int(counts.GetHigh()), Medium: int(counts.GetMedium()), Low: int(counts.GetLow()), Unknown: int(counts.GetUnknown()),
+	}
+}
+
+// findingScope returns what a target belongs to. An older agent does not say,
+// and knows no targets but images.
+func findingScope(scope nodekeepv1.VulnerabilityScope) string {
+	return enumNameOr(scope, "VULNERABILITY_SCOPE_", FindingApp)
+}
+
 func scanFrom(message *nodekeepv1.SecurityScan) *SecurityScan {
 	if message == nil {
 		return nil
 	}
-	counts := message.GetCounts()
 	scan := &SecurityScan{
 		AgentRunID:        message.GetRunId(),
 		FinishedAt:        message.GetFinishTime().AsTime(),
 		TargetCount:       int(message.GetTargetCount()),
 		FailedTargetCount: int(message.GetFailedTargetCount()),
-		Counts: SeverityCounts{
-			Critical: int(counts.GetCritical()), High: int(counts.GetHigh()), Medium: int(counts.GetMedium()), Low: int(counts.GetLow()), Unknown: int(counts.GetUnknown()),
-		},
-		Vulnerabilities: make([]Vulnerability, 0, len(message.GetVulnerabilities())),
+		Counts:            countsFrom(message.GetCounts()),
+		Vulnerabilities:   make([]Vulnerability, 0, len(message.GetVulnerabilities())),
+		Images:            make([]ScannedImage, 0, len(message.GetImages())),
+		WaivedCount:       int(message.GetWaivedCount()),
+		Partial:           message.GetPartial(),
 	}
 	for _, item := range message.GetVulnerabilities() {
-		scan.Vulnerabilities = append(scan.Vulnerabilities, Vulnerability{
+		finding := Vulnerability{
 			ID: item.GetId(), Package: item.GetPackage(), InstalledVersion: item.GetInstalledVersion(), FixedVersion: item.GetFixedVersion(),
 			Severity: enumName(item.GetSeverity(), "VULNERABILITY_SEVERITY_"), Target: item.GetTarget(), Title: item.GetTitle(),
+			ContainerNames: list(item.GetContainerNames()), StackName: item.GetStackName(), Scope: findingScope(item.GetScope()), Waived: item.GetWaived(),
+		}
+		if waiver := item.GetWaiver(); waiver != nil {
+			finding.Waiver = &FindingWaiver{Reason: waiver.GetReason(), ExpiresAt: optionalTime(waiver.GetExpireTime()), Expired: waiver.GetExpired()}
+		}
+		scan.Vulnerabilities = append(scan.Vulnerabilities, finding)
+	}
+	for _, item := range message.GetImages() {
+		scan.Images = append(scan.Images, ScannedImage{
+			Image: item.GetImage(), LastScannedAt: optionalTime(item.GetScanTime()), ContainerNames: list(item.GetContainerNames()), StackName: item.GetStackName(),
+			Scope: findingScope(item.GetScope()), Counts: countsFrom(item.GetCounts()), Failed: item.GetFailed(),
 		})
 	}
 	return scan
@@ -59,7 +82,15 @@ func (s *AgentSource) Posture(ctx context.Context) (Posture, error) {
 			Issuer:   certificate.GetIssuer(),
 			Message:  certificate.GetMessage(),
 		},
-		ObservedAt: resp.Msg.GetObserveTime().AsTime(),
+		Waivers:        make([]Waiver, 0, len(resp.Msg.GetWaivers())),
+		WaiversMessage: resp.Msg.GetWaiversMessage(),
+		ObservedAt:     resp.Msg.GetObserveTime().AsTime(),
+	}
+	for _, item := range resp.Msg.GetWaivers() {
+		posture.Waivers = append(posture.Waivers, Waiver{
+			CVEID: item.GetCveId(), Image: item.GetImage(), Stack: item.GetStack(), Reason: item.GetReason(),
+			ExpiresAt: optionalTime(item.GetExpireTime()), Expired: item.GetExpired(), MatchCount: int(item.GetMatchCount()),
+		})
 	}
 	if expires := optionalTime(certificate.GetExpireTime()); expires != nil {
 		days := int(certificate.GetDaysRemaining())
@@ -131,10 +162,12 @@ func (s *AgentSource) Updates(ctx context.Context) (Updates, error) {
 }
 
 // StartScan implements operations.Executor.
-func (s *AgentSource) StartScan(ctx context.Context, actor string) (runs.Run, error) {
-	resp, err := s.client.RunSecurityScan(ctx, connect.NewRequest(&nodekeepv1.RunSecurityScanRequest{Initiator: actor}))
+func (s *AgentSource) StartScan(ctx context.Context, filter ScanFilter, actor string) (runs.Run, error) {
+	resp, err := s.client.RunSecurityScan(ctx, connect.NewRequest(&nodekeepv1.RunSecurityScanRequest{
+		Initiator: actor, Image: filter.Image, Container: filter.Container, Stack: filter.Stack,
+	}))
 	if err != nil {
-		return runs.Run{}, translate(err)
+		return runs.Run{}, translateAs(err, ErrNoTarget)
 	}
 	return runFrom(resp.Msg.GetRun()), nil
 }

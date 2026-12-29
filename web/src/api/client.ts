@@ -12,28 +12,43 @@ export type BackupsStatus = Schemas['BackupsStatus']
 export type BackupSnapshot = Schemas['BackupSnapshot']
 export type CertificateStatus = Schemas['CertificateStatus']
 export type Container = Schemas['Container']
+export type ContainerHardening = Schemas['ContainerHardening']
 export type ContainerList = Schemas['ContainerList']
 export type CurrentUser = Schemas['CurrentUser']
 export type DemoRole = Schemas['DemoRoleRequest']['role']
 export type FieldDiff = Schemas['FieldDiff']
+export type Firewall = Schemas['Firewall']
+export type FirewallChange = Schemas['FirewallChange']
+export type FirewallRule = Schemas['FirewallRule']
 export type GitStatus = Schemas['GitStatus']
+export type HardeningFact = Schemas['HardeningFact']
 export type HostStatus = Schemas['HostStatus']
+export type ImageChange = Schemas['ImageChange']
+export type ImageUpdate = Schemas['ImageUpdate']
+export type ImageUpdateRequest = Schemas['ImageUpdateRequest']
 export type Launcher = Schemas['Launcher']
 export type LauncherTile = Schemas['LauncherTile']
 export type PackageUpdate = Schemas['PackageUpdate']
 export type Run = Schemas['Run']
 export type RunLogLine = Schemas['RunLogLine']
+export type ScanRequest = Schemas['ScanRequest']
+export type ScannedImage = Schemas['ScannedImage']
 export type Secret = Schemas['Secret']
+export type SecretRender = Schemas['SecretRender']
 export type SecretScope = Schemas['SecretScope']
 export type SecretsStatus = Schemas['SecretsStatus']
 export type SecurityPosture = Schemas['SecurityPosture']
 export type SecurityScan = Schemas['SecurityScan']
+export type SelfUpgrade = Schemas['SelfUpgrade']
 export type ServiceDiff = Schemas['ServiceDiff']
 export type Severity = Schemas['Severity']
 export type Stack = Schemas['Stack']
+export type StackRole = Schemas['StackRole']
+export type StackScope = Schemas['StackScope']
 export type ToolStatus = Schemas['ToolStatus']
 export type UpdatesStatus = Schemas['UpdatesStatus']
 export type Vulnerability = Schemas['Vulnerability']
+export type Waiver = Schemas['Waiver']
 
 /** Responses of the GET endpoints, by path without parameters. */
 interface Resources {
@@ -51,16 +66,21 @@ interface Resources {
   '/api/v1/admin/backups': BackupsStatus
   '/api/v1/admin/updates': UpdatesStatus
   '/api/v1/admin/baseline': Baseline
+  '/api/v1/admin/hardening': Schemas['HardeningList']
+  '/api/v1/admin/image-updates': Schemas['ImageUpdateList']
+  '/api/v1/admin/firewall': Firewall
+  '/api/v1/admin/self-upgrade': SelfUpgrade
 }
 
 type WithQuery<Path extends string> = Path | `${Path}?${string}`
 
 type ContainerLogsPath = WithQuery<`/api/v1/admin/containers/${string}/logs`>
 type StackDiffPath = `/api/v1/admin/stacks/${string}/diff`
+type ImageUpdatePath = `/api/v1/admin/stacks/${string}/image-update?${string}`
 type RunLogsPath = WithQuery<`/api/v1/admin/runs/${string}/logs`>
 type RunPath = `/api/v1/admin/runs/${string}`
 
-export type ResourcePath = WithQuery<keyof Resources> | ContainerLogsPath | StackDiffPath | RunLogsPath | RunPath
+export type ResourcePath = WithQuery<keyof Resources> | ContainerLogsPath | StackDiffPath | ImageUpdatePath | RunLogsPath | RunPath
 
 export type Resource<Path extends string> = Path extends WithQuery<infer Base extends keyof Resources>
   ? Resources[Base]
@@ -68,11 +88,13 @@ export type Resource<Path extends string> = Path extends WithQuery<infer Base ex
     ? Schemas['ContainerLogs']
     : Path extends StackDiffPath
       ? Schemas['StackDiff']
-      : Path extends RunLogsPath
-        ? Schemas['RunLogs']
-        : Path extends RunPath
-          ? Run
-          : never
+      : Path extends ImageUpdatePath
+        ? ImageChange
+        : Path extends RunLogsPath
+          ? Schemas['RunLogs']
+          : Path extends RunPath
+            ? Run
+            : never
 
 export class ApiError extends Error {
   readonly status: number
@@ -171,6 +193,32 @@ export function restartContainer(id: string): Promise<Run> {
 /** Starts to scan the images of all containers for known vulnerabilities. */
 export function startScan(): Promise<Run> {
   return post('/api/v1/admin/posture/scan')
+}
+
+/** Starts to scan the images of the containers that fit every field of the filter. */
+export function startScanOf(filter: ScanRequest): Promise<Run> {
+  return post('/api/v1/admin/posture/scan', filter)
+}
+
+/** Where to load the review of another tag for the image of a service, which changes nothing. */
+export function imageUpdatePath(stack: string, service: string, tag: string): ImageUpdatePath {
+  return `/api/v1/admin/stacks/${stack}/image-update?${new URLSearchParams({ service, tag }).toString()}`
+}
+
+/** Starts to commit a reviewed change of an image tag, and to apply the stack. Requires a step-up. */
+export function applyImageUpdate(review: ImageChange, tag: string): Promise<Run> {
+  const body: ImageUpdateRequest = { service: review.service, tag, commit_sha: review.commit_sha }
+  return post(`/api/v1/admin/stacks/${review.stack}/image-update`, body)
+}
+
+/** Starts to apply firewall.yaml. Fails if commitSha is not the current commit. Requires a step-up. */
+export function applyFirewall(commitSha: string): Promise<Run> {
+  return post('/api/v1/admin/firewall/apply', { commit_sha: commitSha } satisfies Schemas['ApplyFirewallRequest'])
+}
+
+/** Starts to upgrade Nodekeep to a release such as "v1.2.3". Requires a step-up. */
+export function applySelfUpgrade(version: string): Promise<Run> {
+  return post('/api/v1/admin/self-upgrade/apply', { version } satisfies Schemas['SelfUpgradeRequest'])
 }
 
 /** Starts a backup. */

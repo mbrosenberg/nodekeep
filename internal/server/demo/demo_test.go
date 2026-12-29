@@ -100,8 +100,8 @@ func TestApplyRemovesDrift(t *testing.T) {
 		drift := func() (drifted []string) {
 			t.Helper()
 			list, err := source.Stacks(t.Context())
-			if err != nil || len(list.Stacks) != 6 {
-				t.Fatalf("Stacks() = %+v, %v; want 6 stacks", list, err)
+			if err != nil || len(list.Stacks) != 10 {
+				t.Fatalf("Stacks() = %+v, %v; want 10 stacks", list, err)
 			}
 			if !slices.IsSortedFunc(list.Stacks, func(a, b telemetry.Stack) int { return strings.Compare(a.Name, b.Name) }) {
 				t.Errorf("the stacks are not sorted by name")
@@ -112,7 +112,7 @@ func TestApplyRemovesDrift(t *testing.T) {
 				}
 			}
 			git, err := source.Git(t.Context())
-			if err != nil || *git.DriftCount != len(drifted) || git.StackCount != 6 || git.Repository != "nodekeep-config" || git.Branch != "main" {
+			if err != nil || *git.DriftCount != len(drifted) || git.StackCount != 10 || git.Repository != "nodekeep-config" || git.Branch != "main" {
 				t.Errorf("Git() = %+v, %v; want %d drifted stacks", git, err, len(drifted))
 			}
 			return drifted
@@ -320,18 +320,18 @@ func TestMaintenance(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		source := NewSource()
 		for i := range vulnerabilities {
-			if !slices.Contains(images(containers), vulnerabilities[i].Target) {
-				t.Errorf("no container uses the image %s", vulnerabilities[i].Target)
+			if target := vulnerabilities[i].Target; target != telemetry.HostTarget && !slices.Contains(images(containers), target) {
+				t.Errorf("no container uses the image %s", target)
 			}
 		}
 		posture, err := source.Posture(t.Context())
-		if err != nil || posture.LastScan.Counts != (telemetry.SeverityCounts{High: 1, Medium: 4}) || *posture.Certificate.DaysRemaining != 61 {
+		if err != nil || posture.LastScan.Counts != (telemetry.SeverityCounts{High: 2, Medium: 6, Low: 1}) || *posture.Certificate.DaysRemaining != 61 {
 			t.Errorf("Posture() = %+v, %v", posture, err)
 		}
 
-		run, err := source.StartScan(t.Context(), "alex@example.com")
+		run, err := source.StartScan(t.Context(), telemetry.ScanFilter{}, "alex@example.com")
 		run = finished(t, source, run, err)
-		if posture, err := source.Posture(t.Context()); err != nil || posture.LastScan.AgentRunID != run.ID || posture.LastScan.TargetCount != 10 {
+		if posture, err := source.Posture(t.Context()); err != nil || posture.LastScan.AgentRunID != run.ID || posture.LastScan.TargetCount != 11 {
 			t.Errorf("Posture() after a scan = %+v, %v", posture.LastScan, err)
 		}
 

@@ -11,9 +11,12 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/backup"
+	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
+	"github.com/mbrosenberg/nodekeep/internal/agent/gitops"
 	"github.com/mbrosenberg/nodekeep/internal/agent/posture"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/internal/runs"
+	"github.com/mbrosenberg/nodekeep/internal/waivers"
 )
 
 var errNoBackups = connect.NewError(connect.CodeFailedPrecondition, errors.New("backups are not set up on this host"))
@@ -63,36 +66,96 @@ var certificateStates = map[posture.CertificateState]nodekeepv1.CertificateState
 	posture.CertificateUnavailable:   nodekeepv1.CertificateState_CERTIFICATE_STATE_UNAVAILABLE,
 }
 
-func scanToProto(scan *posture.Scan) *nodekeepv1.SecurityScan {
-	if scan == nil {
-		return nil
-	}
-	message := &nodekeepv1.SecurityScan{
-		RunId:      scan.Run,
-		FinishTime: timestamppb.New(scan.FinishedAt),
-		Counts: &nodekeepv1.SeverityCounts{
-			Critical: uint32(scan.Counts[posture.Critical]), High: uint32(scan.Counts[posture.High]), Medium: uint32(scan.Counts[posture.Medium]),
-			Low: uint32(scan.Counts[posture.Low]), Unknown: uint32(scan.Counts[posture.Unknown]),
-		},
-		TargetCount:       uint32(scan.Images),
-		FailedTargetCount: uint32(scan.Failed),
-	}
-	for _, item := range scan.Vulnerabilities {
-		message.Vulnerabilities = append(message.Vulnerabilities, &nodekeepv1.Vulnerability{
-			Id: item.ID, Package: item.Package, InstalledVersion: item.Installed, FixedVersion: item.Fixed,
-			Severity: severities[item.Severity], Target: item.Image, Title: item.Title,
-		})
-	}
-	return message
+var vulnerabilityScopes = map[posture.Scope]nodekeepv1.VulnerabilityScope{
+	posture.ScopeHost:     nodekeepv1.VulnerabilityScope_VULNERABILITY_SCOPE_HOST,
+	posture.ScopePlatform: nodekeepv1.VulnerabilityScope_VULNERABILITY_SCOPE_PLATFORM,
+	posture.ScopeApp:      nodekeepv1.VulnerabilityScope_VULNERABILITY_SCOPE_APP,
 }
 
-func (s *service) GetSecurityPosture(context.Context, *connect.Request[nodekeepv1.GetSecurityPostureRequest]) (*connect.Response[nodekeepv1.GetSecurityPostureResponse], error) {
+func countsToProto(counts posture.Counts) *nodekeepv1.SeverityCounts {
+	return &nodekeepv1.SeverityCounts{
+		Critical: uint32(counts[posture.Critical]), High: uint32(counts[posture.High]), Medium: uint32(counts[posture.Medium]),
+		Low: uint32(counts[posture.Low]), Unknown: uint32(counts[posture.Unknown]),
+	}
+}
+
+func waiverToProto(waiver waivers.Waiver, now time.Time) *nodekeepv1.Waiver {
+	return &nodekeepv1.Waiver{
+		CveId: waiver.ID, Image: waiver.Image, Stack: waiver.Stack, Reason: waiver.Reason,
+		ExpireTime: timestamp(waiver.ExpiresAt), Expired: waiver.Expired(now),
+	}
+}
+
+// accepted are the waivers of the configuration repository.
+type accepted struct {
+	list []waivers.Waiver
+	// problem explains in a sentence why the file cannot be used. No finding is
+	// waived then.
+	problem string
+}
+
+// waivers reads waivers.yaml. A repository without one has no waivers, and so
+// has a host without a repository.
+func (s *service) waivers(ctx context.Context) accepted {
+	list, _, _, problem := rootFile(ctx, s.GitOps, gitops.WaiversFile, &s.waiversFailing, waivers.Parse)
+	return accepted{list: list, problem: problem}
+}
+
+// scanToProto marks the findings that a waiver names, and returns the waivers
+// with the number of findings of each.
+func scanToProto(scan *posture.Scan, accepted accepted, now time.Time) (*nodekeepv1.SecurityScan, []*nodekeepv1.Waiver) {
+	list := make([]*nodekeepv1.Waiver, 0, len(accepted.list))
+	for _, waiver := range accepted.list {
+		list = append(list, waiverToProto(waiver, now))
+	}
+	if scan == nil {
+		return nil, list
+	}
+	message := &nodekeepv1.SecurityScan{
+		RunId:             scan.Run,
+		FinishTime:        timestamppb.New(scan.FinishedAt),
+		Counts:            countsToProto(scan.Counts),
+		TargetCount:       uint32(scan.Images),
+		FailedTargetCount: uint32(scan.Failed),
+		Partial:           scan.Partial,
+	}
+	for _, item := range scan.Vulnerabilities {
+		finding := &nodekeepv1.Vulnerability{
+			Id: item.ID, Package: item.Package, InstalledVersion: item.Installed, FixedVersion: item.Fixed,
+			Severity: severities[item.Severity], Target: item.Image, Title: item.Title,
+			ContainerNames: item.Containers, StackName: item.Stack, Scope: vulnerabilityScopes[item.Scope],
+		}
+		if index := waivers.Find(accepted.list, item.ID, item.Image, item.Stack, now); index >= 0 {
+			entry := list[index]
+			entry.MatchCount++
+			finding.Waiver = waiverToProto(accepted.list[index], now)
+			if finding.Waived = !entry.GetExpired(); finding.Waived {
+				message.WaivedCount++
+			}
+		}
+		message.Vulnerabilities = append(message.Vulnerabilities, finding)
+	}
+	for _, target := range scan.Targets {
+		message.Images = append(message.Images, &nodekeepv1.ScannedImage{
+			Image: target.Image, ScanTime: timestamp(target.ScannedAt), ContainerNames: target.Containers, StackName: target.Stack,
+			Scope: vulnerabilityScopes[target.Scope], Counts: countsToProto(target.Counts), Failed: target.Failed,
+		})
+	}
+	return message, list
+}
+
+func (s *service) GetSecurityPosture(ctx context.Context, _ *connect.Request[nodekeepv1.GetSecurityPostureRequest]) (*connect.Response[nodekeepv1.GetSecurityPostureResponse], error) {
 	now := time.Now()
 	scanner, certificate := s.Scanner.Status(), posture.ReadCertificate(s.CertificateFile, now)
+	accepted := s.waivers(ctx)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	scan, list := scanToProto(scanner.Last, accepted, now)
 	return connect.NewResponse(&nodekeepv1.GetSecurityPostureResponse{
 		ScannerState:   toolStates[scanner.State],
 		ScannerMessage: runs.Sentence(scanner.Problem),
-		LastScan:       scanToProto(scanner.Last),
+		LastScan:       scan,
 		Certificate: &nodekeepv1.Certificate{
 			State:         certificateStates[certificate.State],
 			Subject:       certificate.Subject,
@@ -102,16 +165,35 @@ func (s *service) GetSecurityPosture(context.Context, *connect.Request[nodekeepv
 			DaysRemaining: int32(certificate.Days),
 			Message:       runs.Sentence(certificate.Problem),
 		},
-		ObserveTime: timestamppb.New(now),
+		ObserveTime:    timestamppb.New(now),
+		Waivers:        list,
+		WaiversMessage: accepted.problem,
 	}), nil
 }
 
-func (s *service) RunSecurityScan(_ context.Context, req *connect.Request[nodekeepv1.RunSecurityScanRequest]) (*connect.Response[nodekeepv1.RunSecurityScanResponse], error) {
-	run, err := start(req.Msg.GetInitiator(), s.Scanner.Start)
-	if err != nil {
+func (s *service) RunSecurityScan(ctx context.Context, req *connect.Request[nodekeepv1.RunSecurityScanRequest]) (*connect.Response[nodekeepv1.RunSecurityScanResponse], error) {
+	if err := checkInitiator(req.Msg.GetInitiator()); err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&nodekeepv1.RunSecurityScanResponse{Run: run}), nil
+	filter := posture.Filter{Image: req.Msg.GetImage(), Container: req.Msg.GetContainer(), Stack: req.Msg.GetStack()}
+	run, err := s.Scanner.Start(ctx, req.Msg.GetInitiator(), filter)
+	switch {
+	case err == nil:
+	case ctx.Err() != nil:
+		return nil, ctx.Err()
+	case errors.Is(err, posture.ErrInvalidFilter):
+		return nil, connect.NewError(connect.CodeInvalidArgument, posture.ErrInvalidFilter)
+	case errors.Is(err, posture.ErrNoMatch):
+		return nil, connect.NewError(connect.CodeNotFound, posture.ErrNoMatch)
+	case errors.Is(err, runs.ErrBusy):
+		return nil, connect.NewError(connect.CodeAborted, runs.ErrBusy)
+	case errors.Is(err, docker.ErrUnavailable):
+		return nil, connect.NewError(connect.CodeUnavailable, docker.ErrUnavailable)
+	default:
+		// What is left tells what is missing on this host, and is safe to return.
+		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
+	}
+	return connect.NewResponse(&nodekeepv1.RunSecurityScanResponse{Run: started(run)}), nil
 }
 
 var backupStates = map[backup.State]nodekeepv1.BackupState{

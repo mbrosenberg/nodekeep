@@ -1,8 +1,10 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -19,9 +21,18 @@ const (
 	kindRestoreTest = "restore_test"
 )
 
-// AddScan stores the result of a scan. The vulnerabilities replace those of
-// earlier scans, of which only the counts stay. A scan that is stored already is
-// ignored.
+// names encodes the names of containers for a column.
+func names(list []string) (string, error) {
+	if list == nil {
+		list = []string{}
+	}
+	encoded, err := json.Marshal(list)
+	return string(encoded), err
+}
+
+// AddScan stores the result of a scan. The vulnerabilities and the targets
+// replace those of earlier scans, of which only the counts stay. A scan that is
+// stored already is ignored.
 func (s *Store) AddScan(ctx context.Context, scan telemetry.SecurityScan) error {
 	err := write(ctx, s.db, func(tx *sql.Tx) error {
 		counts := scan.Counts
@@ -40,16 +51,39 @@ func (s *Store) AddScan(ctx context.Context, scan telemetry.SecurityScan) error 
 			return err
 		}
 		insert, err := tx.PrepareContext(ctx, `
-			INSERT INTO vulnerabilities (scan_id, position, vulnerability_id, package, installed_version, fixed_version, severity, target, title)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+			INSERT INTO vulnerabilities (scan_id, position, vulnerability_id, package, installed_version, fixed_version, severity, target, title, container_names, stack_name, scope)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 		if err != nil {
 			return err
 		}
 		defer insert.Close()
 		for i, item := range scan.Vulnerabilities {
-			if _, err := insert.ExecContext(ctx, id, i, item.ID, item.Package, item.InstalledVersion, item.FixedVersion, item.Severity, item.Target, item.Title); err != nil {
+			containers, err := names(item.ContainerNames)
+			if err != nil {
 				return err
 			}
+			if _, err := insert.ExecContext(ctx, id, i, item.ID, item.Package, item.InstalledVersion, item.FixedVersion, item.Severity, item.Target, item.Title,
+				containers, item.StackName, cmp.Or(item.Scope, telemetry.FindingApp)); err != nil {
+				return err
+			}
+		}
+		for i, image := range scan.Images {
+			containers, err := names(image.ContainerNames)
+			if err != nil {
+				return err
+			}
+			counts := image.Counts
+			if _, err := tx.ExecContext(ctx, `
+				INSERT INTO scanned_images (scan_id, position, image, scanned_at, container_names, stack_name, scope, critical, high, medium, low, unknown, failed)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				id, i, image.Image, optionalMicros(image.LastScannedAt), containers, image.StackName, cmp.Or(image.Scope, telemetry.FindingApp),
+				counts.Critical, counts.High, counts.Medium, counts.Low, counts.Unknown, image.Failed); err != nil {
+				return err
+			}
+		}
+		// The rows of the scans before go with them.
+		if _, err := tx.ExecContext(ctx, `DELETE FROM scanned_images WHERE scan_id <> ?`, id); err != nil {
+			return err
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM vulnerabilities WHERE scan_id <> ?`, id); err != nil {
 			return err
@@ -65,7 +99,7 @@ func (s *Store) AddScan(ctx context.Context, scan telemetry.SecurityScan) error 
 
 // LastScan returns the latest scan, or nil if there is none.
 func (s *Store) LastScan(ctx context.Context) (*telemetry.SecurityScan, error) {
-	scan := telemetry.SecurityScan{Vulnerabilities: []telemetry.Vulnerability{}}
+	scan := telemetry.SecurityScan{Vulnerabilities: []telemetry.Vulnerability{}, Images: []telemetry.ScannedImage{}}
 	// A new scan deletes the vulnerabilities of this one.
 	err := read(ctx, s.db, func(tx *sql.Tx) error {
 		var id, finished int64
@@ -80,7 +114,7 @@ func (s *Store) LastScan(ctx context.Context) (*telemetry.SecurityScan, error) {
 		scan.FinishedAt = fromMicros(finished)
 
 		rows, err := tx.QueryContext(ctx, `
-			SELECT vulnerability_id, package, installed_version, fixed_version, severity, target, title
+			SELECT vulnerability_id, package, installed_version, fixed_version, severity, target, title, container_names, stack_name, scope
 			FROM vulnerabilities WHERE scan_id = ? ORDER BY position`, id)
 		if err != nil {
 			return err
@@ -88,12 +122,42 @@ func (s *Store) LastScan(ctx context.Context) (*telemetry.SecurityScan, error) {
 		defer rows.Close()
 		for rows.Next() {
 			var item telemetry.Vulnerability
-			if err := rows.Scan(&item.ID, &item.Package, &item.InstalledVersion, &item.FixedVersion, &item.Severity, &item.Target, &item.Title); err != nil {
+			var containers string
+			if err := rows.Scan(&item.ID, &item.Package, &item.InstalledVersion, &item.FixedVersion, &item.Severity, &item.Target, &item.Title, &containers, &item.StackName, &item.Scope); err != nil {
+				return err
+			}
+			if err := json.Unmarshal([]byte(containers), &item.ContainerNames); err != nil {
 				return err
 			}
 			scan.Vulnerabilities = append(scan.Vulnerabilities, item)
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+
+		images, err := tx.QueryContext(ctx, `
+			SELECT image, scanned_at, container_names, stack_name, scope, critical, high, medium, low, unknown, failed
+			FROM scanned_images WHERE scan_id = ? ORDER BY position`, id)
+		if err != nil {
+			return err
+		}
+		defer images.Close()
+		for images.Next() {
+			var image telemetry.ScannedImage
+			var scanned sql.NullInt64
+			var containers string
+			counts := &image.Counts
+			if err := images.Scan(&image.Image, &scanned, &containers, &image.StackName, &image.Scope,
+				&counts.Critical, &counts.High, &counts.Medium, &counts.Low, &counts.Unknown, &image.Failed); err != nil {
+				return err
+			}
+			if err := json.Unmarshal([]byte(containers), &image.ContainerNames); err != nil {
+				return err
+			}
+			image.LastScannedAt = optionalFromMicros(scanned)
+			scan.Images = append(scan.Images, image)
+		}
+		return images.Err()
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil

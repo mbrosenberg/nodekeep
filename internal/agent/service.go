@@ -17,10 +17,13 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/backup"
 	"github.com/mbrosenberg/nodekeep/internal/agent/baseline"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
+	"github.com/mbrosenberg/nodekeep/internal/agent/firewall"
 	"github.com/mbrosenberg/nodekeep/internal/agent/gitops"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
+	"github.com/mbrosenberg/nodekeep/internal/agent/imageupdate"
 	"github.com/mbrosenberg/nodekeep/internal/agent/openbao"
 	"github.com/mbrosenberg/nodekeep/internal/agent/posture"
+	"github.com/mbrosenberg/nodekeep/internal/agent/selfupgrade"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1/nodekeepv1connect"
 	"github.com/mbrosenberg/nodekeep/internal/runs"
@@ -46,6 +49,9 @@ type HostCollector interface {
 type Engine interface {
 	Containers(ctx context.Context) ([]docker.Container, error)
 	List(ctx context.Context) ([]docker.Container, error)
+	// Inspect returns the settings of a container, without the values of its
+	// environment variables.
+	Inspect(ctx context.Context, id string) (docker.Detail, error)
 	Restart(ctx context.Context, id string) error
 	Logs(ctx context.Context, id string, tail int, yield func(docker.LogLine) error) error
 }
@@ -70,6 +76,16 @@ type Options struct {
 	Backups  *backup.Restic
 	Updates  *posture.Updater
 	Baseline *baseline.Baseline
+	// ControlNetwork is the name of the network of Nodekeep and the identity
+	// provider in the container engine. It is empty if there is none that other
+	// containers should stay out of.
+	ControlNetwork string
+	// Images is nil if the agent must not ask registries for newer images.
+	Images *imageupdate.Checker
+	// Firewall is nil if the agent may not read or change the firewall.
+	Firewall *firewall.Firewall
+	// SelfUpgrade is nil if the agent cannot upgrade itself.
+	SelfUpgrade *selfupgrade.Upgrader
 }
 
 // service implements the AgentService contract. RPCs without a method here
@@ -83,6 +99,10 @@ type service struct {
 	backupsFailing  atomic.Bool
 	updatesFailing  atomic.Bool
 	baselineFailing atomic.Bool
+	firewallFailing atomic.Bool
+	// These tell that a file of the configuration repository could not be read.
+	firewallFileFailing atomic.Bool
+	waiversFailing      atomic.Bool
 }
 
 // newServiceHandler returns the route and handler of the AgentService.
@@ -168,7 +188,9 @@ func (s *service) ListContainers(ctx context.Context, _ *connect.Request[nodekee
 	}
 
 	response.DockerAvailable = true
+	classes := Classes(s.GitOps)
 	for _, container := range containers {
+		class := classes.Container(container.Stack, container.Name)
 		response.Containers = append(response.Containers, &nodekeepv1.Container{
 			Id:               container.ID,
 			Name:             container.Name,
@@ -182,6 +204,8 @@ func (s *service) ListContainers(ctx context.Context, _ *connect.Request[nodekee
 			CreateTime:       timestamppb.New(container.CreatedAt),
 			Stack:            container.Stack,
 			Service:          container.Service,
+			Scope:            stackScopes[class.Scope],
+			Role:             stackRoles[class.Role],
 		})
 	}
 	return connect.NewResponse(response), nil

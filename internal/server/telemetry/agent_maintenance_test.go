@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent"
 	"github.com/mbrosenberg/nodekeep/internal/agent/backup"
@@ -26,7 +25,7 @@ const snapshotID = "5f0c1e7a93bd42861f7e0c5da9b8347216ecf05d8a4b39c7721d60e8fb1a
 type imageEngine struct{ posture.Engine }
 
 func (imageEngine) List(context.Context) ([]docker.Container, error) {
-	return []docker.Container{{Image: "demo/photos:2.4.1"}}, nil
+	return []docker.Container{{ID: testID, Name: "photos-web", Image: "demo/photos:2.4.1", Stack: "photos"}}, nil
 }
 
 // maintainedHost runs an agent on a host whose programs are scripts.
@@ -66,15 +65,7 @@ esac`)
 // complete waits until a run has succeeded.
 func complete(t *testing.T, source *AgentSource, run runs.Run, err error) runs.Run {
 	t.Helper()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for deadline := time.Now().Add(10 * time.Second); run.Status == runs.StatusRunning && time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
-		if run, err = source.Run(t.Context(), run.ID); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if run.Status != runs.StatusSucceeded || run.Actor != "alex" {
+	if run = ended(t, source, run, err); run.Status != runs.StatusSucceeded || run.Actor != "alex" {
 		t.Errorf("run = %+v", run)
 	}
 	return run
@@ -87,15 +78,66 @@ func TestPostureOfAgent(t *testing.T) {
 		posture.Certificate.DNSNames == nil || posture.Certificate.ExpiresAt != nil || posture.Certificate.DaysRemaining != nil || posture.ObservedAt.IsZero() {
 		t.Errorf("Posture() before the first scan = %+v, %v", posture, err)
 	}
-	started, err := source.StartScan(t.Context(), "alex")
+	started, err := source.StartScan(t.Context(), ScanFilter{}, "alex")
 	run := complete(t, source, started, err)
 	posture, err = source.Posture(t.Context())
 	if err != nil || posture.LastScan == nil {
 		t.Fatalf("Posture() = %+v, %v", posture, err)
 	}
-	want := []Vulnerability{{ID: "CVE-2099-0001", Package: "libimage", InstalledVersion: "2.4.0-r1", FixedVersion: "2.4.0-r3", Severity: SeverityHigh, Target: "demo/photos:2.4.1", Title: "Out-of-bounds read"}}
-	if scan := posture.LastScan; scan.AgentRunID != run.ID || scan.Counts != (SeverityCounts{High: 1}) || scan.TargetCount != 1 || scan.FinishedAt.IsZero() || !slices.Equal(scan.Vulnerabilities, want) {
+	want := []Vulnerability{{
+		ID: "CVE-2099-0001", Package: "libimage", InstalledVersion: "2.4.0-r1", FixedVersion: "2.4.0-r3", Severity: SeverityHigh, Target: "demo/photos:2.4.1", Title: "Out-of-bounds read",
+		ContainerNames: []string{"photos-web"}, StackName: "photos", Scope: FindingApp,
+	}}
+	scan := posture.LastScan
+	if scan.AgentRunID != run.ID || scan.Counts != (SeverityCounts{High: 1}) || scan.TargetCount != 1 || scan.FinishedAt.IsZero() || !reflect.DeepEqual(scan.Vulnerabilities, want) || scan.Partial {
 		t.Errorf("scan = %+v", scan)
+	}
+	wantImages := []ScannedImage{{
+		Image: "demo/photos:2.4.1", LastScannedAt: scan.Images[0].LastScannedAt, ContainerNames: []string{"photos-web"}, StackName: "photos", Scope: FindingApp, Counts: SeverityCounts{High: 1},
+	}}
+	if !reflect.DeepEqual(scan.Images, wantImages) || scan.Images[0].LastScannedAt == nil || posture.Waivers == nil || len(posture.Waivers) != 0 {
+		t.Errorf("images = %+v with waivers %+v, want %+v", scan.Images, posture.Waivers, wantImages)
+	}
+}
+
+// TestScopedScanOfAgent scans the image of one container on an agent that knows
+// nothing else, which the server must be able to tell.
+func TestScopedScanOfAgent(t *testing.T) {
+	source := maintainedHost(t)
+	for name, filter := range map[string]ScanFilter{
+		"unknown container": {Container: "notes-web"},
+		"unknown stack":     {Stack: "notes"},
+		"other image":       {Image: "demo/notes:3.1.0", Container: "photos-web"},
+	} {
+		if _, err := source.StartScan(t.Context(), filter, "alex"); !errors.Is(err, ErrNoTarget) {
+			t.Errorf("scan of an %s = %v, want ErrNoTarget", name, err)
+		}
+	}
+	for name, filter := range map[string]ScanFilter{
+		"option":         {Image: "--config=/etc/passwd"},
+		"path":           {Image: "demo/../photos"},
+		"shell":          {Container: "photos-web; reboot"},
+		"stack in a way": {Stack: "../photos"},
+	} {
+		if _, err := source.StartScan(t.Context(), filter, "alex"); !errors.Is(err, ErrInvalid) {
+			t.Errorf("scan with an %s = %v, want ErrInvalid", name, err)
+		}
+	}
+	started, err := source.StartScan(t.Context(), ScanFilter{Container: "photos-web", Stack: "photos"}, "alex")
+	run := complete(t, source, started, err)
+	posture, err := source.Posture(t.Context())
+	if err != nil || posture.LastScan == nil || posture.LastScan.AgentRunID != run.ID || !posture.LastScan.Partial || len(posture.LastScan.Images) != 1 {
+		t.Fatalf("Posture() after a scan of one container = %+v, %v; want a partial scan", posture.LastScan, err)
+	}
+	started, err = source.StartScan(t.Context(), ScanFilter{}, "alex")
+	complete(t, source, started, err)
+	posture, err = source.Posture(t.Context())
+	if err != nil || posture.LastScan.Partial {
+		t.Errorf("Posture() after a scan of everything = %+v, %v; want a complete scan", posture.LastScan, err)
+	}
+	// JSON would show a nil list as null, where the contract promises a list.
+	if found := nilSlices(reflect.ValueOf(posture), "Posture"); len(found) > 0 {
+		t.Errorf("nil lists %q", found)
 	}
 }
 
@@ -184,7 +226,7 @@ func TestMaintenanceIsNotSetUp(t *testing.T) {
 	}
 	for name, start := range map[string]func() (runs.Run, error){
 		"No baseline is set up on this host.":  func() (runs.Run, error) { return source.StartBaselineCheck(t.Context(), "alex") },
-		"Trivy is not installed on this host.": func() (runs.Run, error) { return source.StartScan(t.Context(), "alex") },
+		"Trivy is not installed on this host.": func() (runs.Run, error) { return source.StartScan(t.Context(), ScanFilter{}, "alex") },
 		"Backups are not set up on this host.": func() (runs.Run, error) { return source.StartBackup(t.Context(), "alex") },
 		"This host has no apt-get.":            func() (runs.Run, error) { return source.StartUpdate(t.Context(), "alex") },
 	} {

@@ -105,7 +105,7 @@ CoreDNS answers private networks only. If the host has a public address, use `--
 
 ## 4. Connect the configuration repository
 
-Applications live in a private Git repository of yours. Copy [`deploy/examples/config-repo`](../../deploy/examples/config-repo/) as a start, and push it to your Git server. Then clone it on the host, with a deploy key or token that can only read:
+Applications live in a private Git repository of yours. Copy [`deploy/examples/config-repo`](../../deploy/examples/config-repo/) as a start, and push it to your Git server. Then clone it on the host, with a deploy key or token that can only read. To take over newer images in Nodekeep, it must also be able to write; see below:
 
 ```sh
 sudo git clone --branch main https://git.example.net/alex/nodekeep-config.git /var/lib/nodekeep-agent/config
@@ -121,6 +121,19 @@ sudo systemctl daemon-reload
 sudo systemctl restart nodekeep-agent
 ```
 
+With network access, the agent also asks the registries of your images for newer tags, and GitHub for newer releases of Nodekeep. It sends no credentials. `NODEKEEP_AGENT_IMAGE_UPDATE_CHECK=false` and `NODEKEEP_AGENT_RELEASE_CHECK=false` in `agent.env` switch that off.
+
+The example repository shows what else Nodekeep reads from it:
+
+| File | Purpose |
+| --- | --- |
+| `stacks/<name>/secrets.yaml` | Secrets that the stack reads from OpenBao. The agent writes them to a file in memory on each apply, so no `.env` file with passwords is needed; see [Secrets of a stack](../../deploy/README.md#secrets-of-a-stack). |
+| `waivers.yaml` | Findings of a scan that you accept, each with a reason; see [Waivers](../../deploy/README.md#waivers). |
+| `firewall.yaml` | Firewall of the host; see [step 6](#6-optional-firewall). |
+| `nodekeep.yaml` | Stacks to manage, and what each is for; see [Scope and role of a stack](../../deploy/README.md#scope-and-role-of-a-stack). |
+
+**Image updates need write access.** When you take over a newer tag in Nodekeep, the agent changes that tag in the Compose file, commits the file, and pushes the commit to the branch. With a key that can only read, or a branch that accepts changes through pull requests only, the push fails, and nothing changes. Change the tag with Git then, or give the key write access to this one repository; see [Image updates](../../deploy/README.md#image-updates).
+
 Add a file to `/srv/nodekeep/platform/traefik/dynamic/` for each application that Traefik should serve, and an entry to `/srv/nodekeep/platform/nodekeep/launcher.json` for the launcher.
 
 Traefik reaches applications in the Docker network `platform`. Two rules keep one application from attacking the others, or Nodekeep:
@@ -130,7 +143,7 @@ Traefik reaches applications in the Docker network `platform`. Two rules keep on
 
 For an application that you trust less than the others, create a network of its own, and add it to Traefik in `/srv/nodekeep/platform/traefik/compose.override.yaml`.
 
-The [deployment reference](../../deploy/README.md) covers SSH remotes, scans, backups, and updates.
+The [deployment reference](../../deploy/README.md) covers SSH remotes, scans, backups, updates, and every setting of the agent.
 
 ## 5. Optional: host baseline
 
@@ -154,6 +167,27 @@ Before you apply it for the first time:
 
 Your settings belong in `all.yml`. Upgrades replace the other files.
 
+## 6. Optional: firewall
+
+Nodekeep can show the firewall of the host, and apply the rules that `firewall.yaml` in the configuration repository describes, after a step-up. It uses UFW, which the baseline installs.
+
+**This removes the sandbox of the agent too,** because UFW changes the packet filter of the host. If you do not want that, manage the firewall in a terminal, or with the baseline alone.
+
+```sh
+sudo install -D -m 0644 /usr/local/share/nodekeep/systemd/nodekeep-agent-firewall.conf \
+  /etc/systemd/system/nodekeep-agent.service.d/zz-firewall.conf
+sudo systemctl daemon-reload
+sudo systemctl restart nodekeep-agent
+```
+
+Before you apply a `firewall.yaml` for the first time:
+
+- Keep a session open. Nodekeep never removes a rule that permits SSH, never adds one that blocks it, and never switches the firewall off. It turns the firewall on only if a rule permits SSH from every address. A file can still close the ports of your applications.
+- An apply removes the rules of the host that the file does not name, except those that permit SSH. Look at the difference that Nodekeep shows.
+- If you use the baseline as well, name the same ports in `all.yml` and in `firewall.yaml`. Otherwise, the baseline adds rules that an apply of `firewall.yaml` removes again.
+
+The [deployment reference](../../deploy/README.md#8-firewall) describes the file. To switch this off again, remove the drop-in, and restart the agent.
+
 ## Where everything is
 
 | Path | Content |
@@ -162,7 +196,8 @@ Your settings belong in `all.yml`. Upgrades replace the other files.
 | `/etc/nodekeep/baseline/` | Playbook, with `--enable-baseline` |
 | `/srv/nodekeep/platform/` | Compose files, `platform.env`, and keys |
 | `/srv/nodekeep/data/` | Data of the stacks |
-| `/var/lib/nodekeep-agent/` | Configuration repository |
+| `/var/lib/nodekeep-agent/` | Configuration repository, and the record of upgrades in `self-upgrade/` |
+| `/run/nodekeep/secrets/` | Secrets of the stacks that have a `secrets.yaml`, in memory and for root only |
 | `/usr/local/share/nodekeep/` | Files of the installed release, for reference |
 
 Back up `/srv/nodekeep/data` and your settings with [restic](../../deploy/README.md#5-backups); `/etc/nodekeep/agent.env` suggests the paths. **Leave the keys in `/srv/nodekeep/platform/*/secrets` and the credentials in `/etc/nodekeep` out,** and keep copies of the keys offline: OpenBao encrypts its data with `unseal.key`, so a backup that contains both protects no secret. The installer and the upgrade warn if `NODEKEEP_AGENT_BACKUP_PATHS` contains that key.
@@ -191,4 +226,4 @@ sudo bash nodekeep-release/deploy/install.sh --domain home.example.dev --acme-em
 
 If you omit `--archive` and `--checksums`, the extracted script downloads the latest release itself. For later upgrades, use `nodekeep-release/deploy/upgrade.sh`; see [Upgrade Nodekeep](upgrade.md).
 
-Next: [upgrade](upgrade.md), and [what to do when the web interface is down](break-glass.md).
+Next: [upgrade](upgrade.md), in a terminal or from the interface, and [what to do when the web interface is down](break-glass.md).

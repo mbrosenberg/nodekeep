@@ -66,6 +66,90 @@ func TestScanSurvivesRestartOfAgent(t *testing.T) {
 	}
 }
 
+// finding returns a finding in an image of a stack.
+func finding(id, severity, image, stack string) telemetry.Vulnerability {
+	return telemetry.Vulnerability{
+		ID: id, Package: "libimage", Severity: severity, Target: image, ContainerNames: []string{stack + "-web"}, StackName: stack, Scope: telemetry.FindingApp,
+	}
+}
+
+// target returns an image that was scanned at the given time.
+func target(image, stack string, at time.Time, counts telemetry.SeverityCounts) telemetry.ScannedImage {
+	return telemetry.ScannedImage{Image: image, LastScannedAt: &at, ContainerNames: []string{stack + "-web"}, StackName: stack, Scope: telemetry.FindingApp, Counts: counts}
+}
+
+// TestScanOfOneImageKeepsTheOthers restarts the agent, which forgets every
+// finding, and scans a single image afterwards.
+func TestScanOfOneImageKeepsTheOthers(t *testing.T) {
+	s, agent := newService(t)
+	const photos, notes = "demo/photos:2.4.1", "demo/notes:3.1.0"
+	agent.posture.LastScan = &telemetry.SecurityScan{
+		AgentRunID: "agent-1", FinishedAt: now, TargetCount: 2, Counts: telemetry.SeverityCounts{High: 1, Medium: 1},
+		Vulnerabilities: []telemetry.Vulnerability{finding("CVE-2099-0001", telemetry.SeverityHigh, photos, "photos"), finding("CVE-2099-0004", telemetry.SeverityMedium, notes, "notes")},
+		Images: []telemetry.ScannedImage{
+			target(notes, "notes", now, telemetry.SeverityCounts{Medium: 1}), target(photos, "photos", now, telemetry.SeverityCounts{High: 1}),
+		},
+	}
+	s.Record(t.Context(), ended(runs.KindSecurityScan, runs.StatusSucceeded, "Found 2"))
+
+	// The new agent knows one image, in which the finding is fixed and another
+	// one has appeared.
+	later := now.Add(time.Hour)
+	agent.posture.LastScan = &telemetry.SecurityScan{
+		AgentRunID: "agent-2", FinishedAt: later, TargetCount: 1, Counts: telemetry.SeverityCounts{Critical: 1}, Partial: true,
+		Vulnerabilities: []telemetry.Vulnerability{finding("CVE-2099-0009", telemetry.SeverityCritical, photos, "photos")},
+		Images:          []telemetry.ScannedImage{target(photos, "photos", later, telemetry.SeverityCounts{Critical: 1})},
+	}
+	agent.posture.Waivers = []telemetry.Waiver{{CVEID: "CVE-2099-0004", Stack: "notes", Reason: "Accepted."}}
+	check := func(scan *telemetry.SecurityScan, origin string) {
+		t.Helper()
+		if scan == nil || scan.AgentRunID != "agent-2" || !scan.FinishedAt.Equal(later) || scan.TargetCount != 2 || scan.Counts != (telemetry.SeverityCounts{Critical: 1, Medium: 1}) {
+			t.Fatalf("%s scan = %+v", origin, scan)
+		}
+		if len(scan.Vulnerabilities) != 2 || scan.Vulnerabilities[0].ID != "CVE-2099-0009" || scan.Vulnerabilities[1].ID != "CVE-2099-0004" {
+			t.Errorf("%s findings = %+v, want the new one of photos, and the one of notes", origin, scan.Vulnerabilities)
+		}
+		if len(scan.Images) != 2 || scan.Images[0].Image != notes || !scan.Images[0].LastScannedAt.Equal(now) || scan.Images[1].Image != photos || !scan.Images[1].LastScannedAt.Equal(later) {
+			t.Errorf("%s targets = %+v", origin, scan.Images)
+		}
+	}
+	posture, err := s.Posture(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(posture.LastScan, "merged")
+	// The waiver of the repository holds for a finding from the store too.
+	if kept := posture.LastScan.Vulnerabilities[1]; !kept.Waived || kept.Waiver == nil || kept.Waiver.Reason != "Accepted." || posture.LastScan.WaivedCount != 1 || posture.Waivers[0].MatchCount != 1 {
+		t.Errorf("finding = %+v with waivers %+v, want it waived", kept, posture.Waivers)
+	}
+
+	run := ended(runs.KindSecurityScan, runs.StatusSucceeded, "Found 1")
+	run.AgentRunID = "agent-2"
+	s.Record(t.Context(), run)
+	stored, err := s.store.LastScan(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(stored, "stored")
+	// After the next restart, the store alone answers.
+	agent.posture.LastScan = nil
+	if posture, err = s.Posture(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	check(posture.LastScan, "restored")
+	if posture.LastScan.WaivedCount != 1 || !posture.LastScan.Vulnerabilities[1].Waived {
+		t.Errorf("restored scan = %+v, want the waiver", posture.LastScan)
+	}
+
+	// A scan of everything replaces what the store knows: notes is gone.
+	agent.posture.LastScan = &telemetry.SecurityScan{
+		AgentRunID: "agent-3", FinishedAt: later, TargetCount: 1, Images: []telemetry.ScannedImage{target(photos, "photos", later, telemetry.SeverityCounts{})},
+	}
+	if posture, err = s.Posture(t.Context()); err != nil || len(posture.LastScan.Images) != 1 || len(posture.LastScan.Vulnerabilities) != 0 || posture.Waivers[0].MatchCount != 0 {
+		t.Errorf("Posture() after a scan of everything = %+v, %v", posture.LastScan, err)
+	}
+}
+
 func TestBackupResults(t *testing.T) {
 	s, agent := newService(t)
 	if backups, err := s.Backups(t.Context()); err != nil || backups.LastBackup != nil || backups.LastRestoreTest != nil || backups.Status != telemetry.BackupsHealthy {
