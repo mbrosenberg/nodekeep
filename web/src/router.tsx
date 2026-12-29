@@ -3,6 +3,7 @@ import { AddAppPage } from './pages/add-app'
 import { AppConfigurationPage, AppLogsPage, AppOverviewPage, AppVersionsPage } from './pages/app'
 import { ComposePage } from './pages/compose'
 import { ContainerLogsPage, ContainerOverviewPage, ContainerTerminalPage } from './pages/container'
+import { ImagesPage, UnmanagedPage, VolumeFilePage, VolumeFilesPage, VolumesPage } from './pages/docker'
 import { HistoryPage } from './pages/history'
 import { PlanPage } from './pages/plan'
 import { RunPage } from './pages/run'
@@ -21,7 +22,7 @@ const text = (value: unknown) => (typeof value === 'string' ? value : undefined)
 const routes = root.addChildren([
   createRoute({ getParentRoute: () => root, path: '/', beforeLoad: () => redirect({ to: '/apps', throw: true }) }),
   createRoute({ getParentRoute: () => root, path: '/apps', component: AppsPage }),
-  createRoute({ getParentRoute: () => root, path: '/add-app', component: AddAppPage }),
+  createRoute({ getParentRoute: () => root, path: '/add-app', component: AddAppPage, validateSearch: (search: Record<string, unknown>) => ({ container: text(search.container) }) }),
   createRoute({ getParentRoute: () => root, path: '/apps/$name', component: AppOverviewPage }),
   createRoute({ getParentRoute: () => root, path: '/apps/$name/configuration', component: AppConfigurationPage }),
   createRoute({ getParentRoute: () => root, path: '/apps/$name/compose', component: ComposePage }),
@@ -31,6 +32,21 @@ const routes = root.addChildren([
   createRoute({ getParentRoute: () => root, path: '/containers/$name/logs', component: ContainerLogsPage }),
   createRoute({ getParentRoute: () => root, path: '/containers/$name/terminal', component: ContainerTerminalPage }),
   createRoute({ getParentRoute: () => root, path: '/platform', component: PlatformPage }),
+  createRoute({ getParentRoute: () => root, path: '/docker', component: ImagesPage }),
+  createRoute({ getParentRoute: () => root, path: '/docker/volumes', component: VolumesPage }),
+  createRoute({ getParentRoute: () => root, path: '/docker/unmanaged', component: UnmanagedPage }),
+  createRoute({
+    getParentRoute: () => root,
+    path: '/docker/volumes/$name',
+    component: VolumeFilesPage,
+    validateSearch: (search: Record<string, unknown>) => ({ path: text(search.path) }),
+  }),
+  createRoute({
+    getParentRoute: () => root,
+    path: '/docker/volumes/$name/file',
+    component: VolumeFilePage,
+    validateSearch: (search: Record<string, unknown>) => ({ path: text(search.path), run: text(search.run) }),
+  }),
   createRoute({ getParentRoute: () => root, path: '/secrets', component: SecretListPage }),
   createRoute({ getParentRoute: () => root, path: '/secrets/access', component: SecretAccessPage }),
   createRoute({ getParentRoute: () => root, path: '/secrets/reads', component: SecretReadsPage }),

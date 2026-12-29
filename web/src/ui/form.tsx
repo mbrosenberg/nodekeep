@@ -59,9 +59,9 @@ export function TextField({ title, value, onChange, hint, placeholder, secret, r
   )
 }
 
-export function SelectField({ title, value, onChange, options, hint }: { title: string; value: string; onChange: (value: string) => void; options: [string, string][]; hint?: ReactNode }) {
+export function SelectField({ title, value, onChange, options }: { title: string; value: string; onChange: (value: string) => void; options: [string, string][] }) {
   return (
-    <Field title={title} hint={hint}>
+    <Field title={title}>
       {(props) => (
         <select {...props} value={value} onChange={(event) => onChange(event.target.value)}>
           {options.map(([value, title]) => (
@@ -71,6 +71,14 @@ export function SelectField({ title, value, onChange, options, hint }: { title: 
           ))}
         </select>
       )}
+    </Field>
+  )
+}
+
+export function FileField({ title, hint, accept, onChoose }: { title: string; hint?: ReactNode; accept?: string; onChoose: (file: File | undefined) => void }) {
+  return (
+    <Field title={title} hint={hint}>
+      {(props) => <input {...props} type="file" accept={accept} onChange={(event) => onChoose(event.target.files?.[0])} />}
     </Field>
   )
 }

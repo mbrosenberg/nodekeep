@@ -2,6 +2,7 @@ package fake
 
 import (
 	"bufio"
+	"cmp"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
@@ -10,10 +11,13 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -30,16 +34,27 @@ type Container struct {
 	Labels      map[string]string
 	Environment map[string]string
 	Networks    []string
+	Volumes     []string          // by name
 	Ports       map[string]string // the port of the container by that of the node
 
+	id      string
 	started time.Time
 	cpu     uint64
 	lines   []string // of its log, with the time in front
 	config  string   // from which it was made
 }
 
-// ID returns the ID of the container.
-func (c *Container) ID() string { return identifier(c.Name) }
+// created counts the containers, because no two have the same ID.
+var created atomic.Int64
+
+// ID returns the ID of the container, which a new name does not change.
+func (c *Container) ID() string { return cmp.Or(c.id, identifier(c.Name)) }
+
+func imageID(name string) string {
+	hash := fnv.New128a()
+	hash.Write([]byte(name))
+	return fmt.Sprintf("sha256:%x%x", hash.Sum(nil), hash.Sum(nil))
+}
 
 func identifier(name string) string {
 	return fmt.Sprintf("%x", name) + strings.Repeat("0", 64-2*len(name))
@@ -72,6 +87,9 @@ func (c *Container) log(text string) {
 }
 
 func (c *Container) start() {
+	if c.id == "" {
+		c.id = identifier(fmt.Sprintf("%.20s-%d", c.Name, created.Add(1)))
+	}
 	c.Running, c.OutOfMemory, c.started = true, false, time.Now()
 	c.log("Listening on port 8080")
 }
@@ -80,14 +98,19 @@ func (c *Container) start() {
 type Engine struct {
 	mu         sync.Mutex
 	Containers []*Container
-	networks   map[string]bool   // whether it is internal, by name
-	execs      map[string]string // the container by the ID
+	// Images are the names of images that no container has to use.
+	Images []string
+	// Volumes is a folder with one folder for each volume.
+	Volumes  string
+	networks map[string]bool   // whether it is internal, by name
+	execs    map[string]string // the container by the ID
 }
 
-// NewEngine returns an engine with the platform of Nodekeep and two apps.
-func NewEngine() *Engine {
+// NewEngine returns an engine with the platform of Nodekeep, two apps, and a container that
+// nobody manages. Its volumes are in a folder.
+func NewEngine(volumes string) *Engine {
 	container := func(name, image, project, service string, memory uint64) *Container {
-		c := &Container{Name: name, Image: image, Project: project, Service: service, Memory: memory << 20, Limit: 512 << 20, Networks: []string{project + "_default"}}
+		c := &Container{Name: name, Image: image, Project: project, Service: service, Memory: memory << 20, Limit: 512 << 20, Networks: []string{project + "_default"}, Volumes: []string{project + "_data"}}
 		c.start()
 		return c
 	}
@@ -101,6 +124,11 @@ func NewEngine() *Engine {
 		container("photos-db", "postgres:18.1", "photos", "db", 96),
 		container("recipes-web", "ghcr.io/example/recipes:1.9.2", "recipes", "web", 74),
 	}}
+	other := container("wiki", "ghcr.io/example/wiki:3.2.0", "", "", 40)
+	other.Volumes, other.Networks, other.Ports = []string{"old_wiki"}, []string{"bridge"}, map[string]string{"8088": "80/tcp"}
+	other.Environment = map[string]string{"WIKI_NAME": "Home $1", "WIKI_PASSWORD": "fake-wiki-password"}
+	e.Containers = append(e.Containers, other)
+	e.Images, e.Volumes = []string{"ghcr.io/example/photos:2.4.0", "ghcr.io/example/tools:0.3.0"}, volumes
 	e.Containers[3].Networks = []string{"nodekeep-secrets"}
 	e.Containers[5].log("GET /albums 200 in 12 ms")
 	e.Containers[5].log("ERROR cannot read the preview of album 7")
@@ -197,11 +225,27 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	switch {
+	case parts[1] == "system":
+		e.usage(w, r.URL.Query().Get("type"))
+	case parts[0] == "volumes":
+		e.volume(w, r, parts[1])
+	case r.Method == http.MethodDelete && parts[0] == "images":
+		name := strings.TrimPrefix(r.URL.Path, "/images/")
+		if slices.ContainsFunc(e.Containers, func(c *Container) bool { return c.Image == name }) {
+			respond(w, http.StatusConflict, map[string]string{"message": "image is in use"})
+			return
+		}
+		e.Images = slices.DeleteFunc(e.Images, func(image string) bool { return image == name })
+		respond(w, http.StatusOK, []any{})
+	case r.Method == http.MethodDelete && parts[0] == "containers":
+		e.Containers = slices.DeleteFunc(e.Containers, func(c *Container) bool { return c.ID() == parts[1] })
+		w.WriteHeader(http.StatusNoContent)
 	case parts[0] == "info":
 		respond(w, http.StatusOK, map[string]any{"SecurityOptions": []string{"name=seccomp,profile=builtin", "name=no-new-privileges"}})
 	case parts[0] == "images":
 		name, _ := strings.CutPrefix(r.URL.Path, "/images/")
-		respond(w, http.StatusOK, map[string]any{"RepoDigests": []string{"example/image@" + strings.TrimSuffix(name, "/json")}, "Config": map[string]any{"Env": []string{"PATH=/usr/bin"}}})
+		tags := slices.DeleteFunc(e.images(), func(image string) bool { return imageID(image)+"/json" != name })
+		respond(w, http.StatusOK, map[string]any{"RepoTags": tags, "RepoDigests": []string{"example/image@" + strings.TrimSuffix(name, "/json")}, "Config": map[string]any{"Env": []string{"PATH=/usr/bin"}}})
 	case parts[0] == "networks":
 		e.network(w, r, parts[1], parts[2])
 	case parts[0] == "exec" && parts[2] == "json":
@@ -216,7 +260,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			respond(w, http.StatusNotFound, map[string]string{"message": "No such container"})
 			return
 		}
-		e.container(w, c, parts[2])
+		e.container(w, r, c, parts[2])
 	default:
 		http.NotFound(w, r)
 	}
@@ -234,11 +278,63 @@ func (e *Engine) list() []map[string]any {
 		if c.Project != "" {
 			labels["com.docker.compose.project"], labels["com.docker.compose.service"] = c.Project, c.Service
 		}
+		mounts := []map[string]string{}
+		for _, volume := range c.Volumes {
+			mounts = append(mounts, map[string]string{"Type": "volume", "Name": volume})
+		}
 		list = append(list, map[string]any{
+			"ImageID": imageID(c.Image), "Mounts": mounts,
 			"Id": c.ID(), "Names": []string{"/" + c.Name}, "Image": c.Image, "Created": 1790000000, "State": c.state(), "Status": status, "Labels": labels,
 		})
 	}
 	return list
+}
+
+// images returns the names of all images.
+func (e *Engine) images() []string {
+	images := slices.Clone(e.Images)
+	for _, c := range e.Containers {
+		images = append(images, c.Image)
+	}
+	slices.Sort(images)
+	return slices.Compact(images)
+}
+
+func (e *Engine) usage(w http.ResponseWriter, kind string) {
+	images, volumes := []map[string]any{}, []map[string]any{}
+	if kind == "image" {
+		for i, name := range e.images() {
+			images = append(images, map[string]any{"Id": imageID(name), "RepoTags": []string{name}, "Created": 1790000000, "Size": (60 + 37*i) << 20, "SharedSize": 8 << 20})
+		}
+	} else if entries, err := os.ReadDir(e.Volumes); err == nil {
+		for i, entry := range entries {
+			volume := e.describe(entry.Name())
+			volume["UsageData"] = map[string]int{"Size": (3 + 41*i) << 20}
+			volumes = append(volumes, volume)
+		}
+	}
+	respond(w, http.StatusOK, map[string]any{"Images": images, "Volumes": volumes})
+}
+
+func (e *Engine) describe(volume string) map[string]any {
+	project, _, _ := strings.Cut(volume, "_")
+	return map[string]any{
+		"Name": volume, "Driver": "local", "Mountpoint": filepath.Join(e.Volumes, volume), "CreatedAt": time.Unix(1790000000, 0),
+		"Labels": map[string]string{"com.docker.compose.project": project},
+	}
+}
+
+func (e *Engine) volume(w http.ResponseWriter, r *http.Request, name string) {
+	if _, err := os.Stat(filepath.Join(e.Volumes, name)); err != nil {
+		respond(w, http.StatusNotFound, map[string]string{"message": "no such volume"})
+		return
+	}
+	if r.Method == http.MethodDelete {
+		_ = os.RemoveAll(filepath.Join(e.Volumes, name))
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	respond(w, http.StatusOK, e.describe(name))
 }
 
 func (e *Engine) network(w http.ResponseWriter, r *http.Request, name, action string) {
@@ -281,7 +377,7 @@ func (e *Engine) network(w http.ResponseWriter, r *http.Request, name, action st
 	}
 }
 
-func (e *Engine) container(w http.ResponseWriter, c *Container, action string) {
+func (e *Engine) container(w http.ResponseWriter, r *http.Request, c *Container, action string) {
 	switch action {
 	case "json":
 		networks, bindings, environment := map[string]any{}, map[string]any{}, []string{"PATH=/usr/bin"}
@@ -298,14 +394,16 @@ func (e *Engine) container(w http.ResponseWriter, c *Container, action string) {
 		if c.OutOfMemory {
 			exitCode = 137
 		}
-		hash := fnv.New128a()
-		hash.Write([]byte(c.Image))
+		mounts := []map[string]any{}
+		for _, volume := range c.Volumes {
+			mounts = append(mounts, map[string]any{"Type": "volume", "Name": volume, "Source": filepath.Join(e.Volumes, volume), "Destination": "/data", "RW": true})
+		}
 		respond(w, http.StatusOK, map[string]any{
-			"Image": fmt.Sprintf("sha256:%x%x", hash.Sum(nil), hash.Sum(nil)), "RestartCount": 0,
+			"Image": imageID(c.Image), "RestartCount": 0,
 			"State":           map[string]any{"Status": c.state(), "ExitCode": exitCode, "OOMKilled": c.OutOfMemory, "StartedAt": c.started, "Health": map[string]string{"Status": c.health()}},
 			"Config":          map[string]any{"Image": c.Image, "User": "1000", "Env": environment},
 			"HostConfig":      map[string]any{"Memory": c.Limit, "RestartPolicy": map[string]string{"Name": "unless-stopped"}, "PortBindings": bindings, "NetworkMode": "bridge"},
-			"Mounts":          []map[string]any{{"Type": "volume", "Name": c.Project + "_data", "Source": "/var/lib/docker/volumes/" + c.Project + "_data/_data", "Destination": "/data", "RW": true}},
+			"Mounts":          mounts,
 			"NetworkSettings": map[string]any{"Networks": networks},
 		})
 	case "stats":
@@ -319,6 +417,9 @@ func (e *Engine) container(w http.ResponseWriter, c *Container, action string) {
 		id := identifier(fmt.Sprintf("exec-%d", len(e.execs)+1))
 		e.execs[id] = c.Name
 		respond(w, http.StatusCreated, map[string]string{"Id": id})
+	case "rename":
+		c.Name = r.URL.Query().Get("name")
+		w.WriteHeader(http.StatusNoContent)
 	case "unpause":
 		c.Paused, c.started = false, time.Now()
 		w.WriteHeader(http.StatusNoContent)

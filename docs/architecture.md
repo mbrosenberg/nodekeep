@@ -63,5 +63,6 @@ A shell in a container is a run as well. It needs a passkey, ends after 15 minut
 | `/var/lib/nodekeep/keys` | The key that opens OpenBao, and the access of the agent to it |
 | `/var/lib/nodekeep/stacks` | The files of each service and app, as Docker Compose uses them |
 | `/var/lib/nodekeep/data` | The data of the services |
+| `/var/lib/nodekeep/copies` | What a changed file of a volume was before, for 30 days |
 
 Values of secrets reach Docker Compose through a file in memory, which exists only while a container is created.

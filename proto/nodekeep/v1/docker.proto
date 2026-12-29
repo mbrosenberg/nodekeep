@@ -1,0 +1,103 @@
+syntax = "proto3";
+
+package nodekeep.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
+
+message ListImagesRequest {}
+
+message ListImagesResponse {
+  // The largest first.
+  repeated Image images = 1;
+}
+
+message Image {
+  string id = 1;
+  // Such as "ghcr.io/example/photos:2.4.1". Empty if a newer image has its name now.
+  repeated string names = 2;
+  google.protobuf.Timestamp create_time = 3;
+  uint64 size_bytes = 4;
+  // How much space its removal frees. The rest belongs to other images too.
+  uint64 own_bytes = 5;
+  // Names of the containers that use it.
+  repeated string containers = 6;
+  // Titles of the apps that could go back to it. Empty if a container uses it.
+  repeated string kept_for = 7;
+}
+
+message ListVolumesRequest {}
+
+message ListVolumesResponse {
+  repeated Volume volumes = 1;
+}
+
+message Volume {
+  string name = 1;
+  // Title of the app whose data it has. Empty if there is no such app any more.
+  string app = 2;
+  // Names of the containers that use it.
+  repeated string containers = 3;
+  uint64 size_bytes = 4;
+  google.protobuf.Timestamp create_time = 5;
+  // Whether its files are on this node, where Nodekeep can show them.
+  bool has_files = 6;
+}
+
+message ListVolumeFilesRequest {
+  string volume = 1;
+  // Path of a folder in the volume. Empty for the volume itself.
+  string path = 2;
+}
+
+message ListVolumeFilesResponse {
+  // The folders first. Large folders are cut off.
+  repeated VolumeFile files = 1;
+  bool more = 2;
+  // Names of the containers that use the volume.
+  repeated string containers = 3;
+}
+
+message VolumeFile {
+  string name = 1;
+  bool folder = 2;
+  uint64 size_bytes = 3;
+  google.protobuf.Timestamp change_time = 4;
+}
+
+// RemoveImages removes images that no container uses.
+message RemoveImages {
+  // Empty for all that nobody needs.
+  repeated string ids = 1;
+}
+
+// RemoveVolume deletes a volume with its data.
+message RemoveVolume {
+  string name = 1;
+}
+
+// RemoveContainer removes a container that Nodekeep does not manage.
+message RemoveContainer {
+  string name = 1;
+}
+
+// ShowFile shows a text file of a volume once, to the user who has confirmed it.
+message ShowFile {
+  string volume = 1;
+  string path = 2;
+}
+
+// ChangeFile changes a file of a volume, and keeps a copy of what was there.
+message ChangeFile {
+  string volume = 1;
+  string path = 2;
+  oneof to {
+    // Folders that do not exist are created.
+    bytes content = 3 [debug_redact = true];
+    // The copy that a run has kept.
+    string copy_run_id = 4;
+    // Remove the file.
+    bool remove = 5;
+  }
+}

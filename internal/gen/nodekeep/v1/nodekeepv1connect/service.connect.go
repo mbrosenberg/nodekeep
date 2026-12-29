@@ -84,6 +84,15 @@ const (
 	// NodekeepServiceGetVaultProcedure is the fully-qualified name of the NodekeepService's GetVault
 	// RPC.
 	NodekeepServiceGetVaultProcedure = "/nodekeep.v1.NodekeepService/GetVault"
+	// NodekeepServiceListImagesProcedure is the fully-qualified name of the NodekeepService's
+	// ListImages RPC.
+	NodekeepServiceListImagesProcedure = "/nodekeep.v1.NodekeepService/ListImages"
+	// NodekeepServiceListVolumesProcedure is the fully-qualified name of the NodekeepService's
+	// ListVolumes RPC.
+	NodekeepServiceListVolumesProcedure = "/nodekeep.v1.NodekeepService/ListVolumes"
+	// NodekeepServiceListVolumeFilesProcedure is the fully-qualified name of the NodekeepService's
+	// ListVolumeFiles RPC.
+	NodekeepServiceListVolumeFilesProcedure = "/nodekeep.v1.NodekeepService/ListVolumeFiles"
 	// NodekeepServiceListHistoryProcedure is the fully-qualified name of the NodekeepService's
 	// ListHistory RPC.
 	NodekeepServiceListHistoryProcedure = "/nodekeep.v1.NodekeepService/ListHistory"
@@ -153,6 +162,12 @@ type NodekeepServiceClient interface {
 	ListSecretReads(context.Context, *connect.Request[v1.ListSecretReadsRequest]) (*connect.Response[v1.ListSecretReadsResponse], error)
 	// GetVault returns the state of OpenBao.
 	GetVault(context.Context, *connect.Request[v1.GetVaultRequest]) (*connect.Response[v1.GetVaultResponse], error)
+	// ListImages returns the images on the node.
+	ListImages(context.Context, *connect.Request[v1.ListImagesRequest]) (*connect.Response[v1.ListImagesResponse], error)
+	// ListVolumes returns the volumes on the node.
+	ListVolumes(context.Context, *connect.Request[v1.ListVolumesRequest]) (*connect.Response[v1.ListVolumesResponse], error)
+	// ListVolumeFiles returns what is in a folder of a volume.
+	ListVolumeFiles(context.Context, *connect.Request[v1.ListVolumeFilesRequest]) (*connect.Response[v1.ListVolumeFilesResponse], error)
 	// ListHistory returns what happened, newest first.
 	ListHistory(context.Context, *connect.Request[v1.ListHistoryRequest]) (*connect.Response[v1.ListHistoryResponse], error)
 	// PlanChange says exactly what a change will do, and changes nothing.
@@ -298,6 +313,27 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
+		listImages: connect.NewClient[v1.ListImagesRequest, v1.ListImagesResponse](
+			httpClient,
+			baseURL+NodekeepServiceListImagesProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("ListImages")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		listVolumes: connect.NewClient[v1.ListVolumesRequest, v1.ListVolumesResponse](
+			httpClient,
+			baseURL+NodekeepServiceListVolumesProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("ListVolumes")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		listVolumeFiles: connect.NewClient[v1.ListVolumeFilesRequest, v1.ListVolumeFilesResponse](
+			httpClient,
+			baseURL+NodekeepServiceListVolumeFilesProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("ListVolumeFiles")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
 		listHistory: connect.NewClient[v1.ListHistoryRequest, v1.ListHistoryResponse](
 			httpClient,
 			baseURL+NodekeepServiceListHistoryProcedure,
@@ -384,6 +420,9 @@ type nodekeepServiceClient struct {
 	listSecretAccess *connect.Client[v1.ListSecretAccessRequest, v1.ListSecretAccessResponse]
 	listSecretReads  *connect.Client[v1.ListSecretReadsRequest, v1.ListSecretReadsResponse]
 	getVault         *connect.Client[v1.GetVaultRequest, v1.GetVaultResponse]
+	listImages       *connect.Client[v1.ListImagesRequest, v1.ListImagesResponse]
+	listVolumes      *connect.Client[v1.ListVolumesRequest, v1.ListVolumesResponse]
+	listVolumeFiles  *connect.Client[v1.ListVolumeFilesRequest, v1.ListVolumeFilesResponse]
 	listHistory      *connect.Client[v1.ListHistoryRequest, v1.ListHistoryResponse]
 	planChange       *connect.Client[v1.PlanChangeRequest, v1.PlanChangeResponse]
 	getPlan          *connect.Client[v1.GetPlanRequest, v1.GetPlanResponse]
@@ -476,6 +515,21 @@ func (c *nodekeepServiceClient) GetVault(ctx context.Context, req *connect.Reque
 	return c.getVault.CallUnary(ctx, req)
 }
 
+// ListImages calls nodekeep.v1.NodekeepService.ListImages.
+func (c *nodekeepServiceClient) ListImages(ctx context.Context, req *connect.Request[v1.ListImagesRequest]) (*connect.Response[v1.ListImagesResponse], error) {
+	return c.listImages.CallUnary(ctx, req)
+}
+
+// ListVolumes calls nodekeep.v1.NodekeepService.ListVolumes.
+func (c *nodekeepServiceClient) ListVolumes(ctx context.Context, req *connect.Request[v1.ListVolumesRequest]) (*connect.Response[v1.ListVolumesResponse], error) {
+	return c.listVolumes.CallUnary(ctx, req)
+}
+
+// ListVolumeFiles calls nodekeep.v1.NodekeepService.ListVolumeFiles.
+func (c *nodekeepServiceClient) ListVolumeFiles(ctx context.Context, req *connect.Request[v1.ListVolumeFilesRequest]) (*connect.Response[v1.ListVolumeFilesResponse], error) {
+	return c.listVolumeFiles.CallUnary(ctx, req)
+}
+
 // ListHistory calls nodekeep.v1.NodekeepService.ListHistory.
 func (c *nodekeepServiceClient) ListHistory(ctx context.Context, req *connect.Request[v1.ListHistoryRequest]) (*connect.Response[v1.ListHistoryResponse], error) {
 	return c.listHistory.CallUnary(ctx, req)
@@ -560,6 +614,12 @@ type NodekeepServiceHandler interface {
 	ListSecretReads(context.Context, *connect.Request[v1.ListSecretReadsRequest]) (*connect.Response[v1.ListSecretReadsResponse], error)
 	// GetVault returns the state of OpenBao.
 	GetVault(context.Context, *connect.Request[v1.GetVaultRequest]) (*connect.Response[v1.GetVaultResponse], error)
+	// ListImages returns the images on the node.
+	ListImages(context.Context, *connect.Request[v1.ListImagesRequest]) (*connect.Response[v1.ListImagesResponse], error)
+	// ListVolumes returns the volumes on the node.
+	ListVolumes(context.Context, *connect.Request[v1.ListVolumesRequest]) (*connect.Response[v1.ListVolumesResponse], error)
+	// ListVolumeFiles returns what is in a folder of a volume.
+	ListVolumeFiles(context.Context, *connect.Request[v1.ListVolumeFilesRequest]) (*connect.Response[v1.ListVolumeFilesResponse], error)
 	// ListHistory returns what happened, newest first.
 	ListHistory(context.Context, *connect.Request[v1.ListHistoryRequest]) (*connect.Response[v1.ListHistoryResponse], error)
 	// PlanChange says exactly what a change will do, and changes nothing.
@@ -701,6 +761,27 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
+	nodekeepServiceListImagesHandler := connect.NewUnaryHandler(
+		NodekeepServiceListImagesProcedure,
+		svc.ListImages,
+		connect.WithSchema(nodekeepServiceMethods.ByName("ListImages")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceListVolumesHandler := connect.NewUnaryHandler(
+		NodekeepServiceListVolumesProcedure,
+		svc.ListVolumes,
+		connect.WithSchema(nodekeepServiceMethods.ByName("ListVolumes")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceListVolumeFilesHandler := connect.NewUnaryHandler(
+		NodekeepServiceListVolumeFilesProcedure,
+		svc.ListVolumeFiles,
+		connect.WithSchema(nodekeepServiceMethods.ByName("ListVolumeFiles")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
 	nodekeepServiceListHistoryHandler := connect.NewUnaryHandler(
 		NodekeepServiceListHistoryProcedure,
 		svc.ListHistory,
@@ -800,6 +881,12 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 			nodekeepServiceListSecretReadsHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetVaultProcedure:
 			nodekeepServiceGetVaultHandler.ServeHTTP(w, r)
+		case NodekeepServiceListImagesProcedure:
+			nodekeepServiceListImagesHandler.ServeHTTP(w, r)
+		case NodekeepServiceListVolumesProcedure:
+			nodekeepServiceListVolumesHandler.ServeHTTP(w, r)
+		case NodekeepServiceListVolumeFilesProcedure:
+			nodekeepServiceListVolumeFilesHandler.ServeHTTP(w, r)
 		case NodekeepServiceListHistoryProcedure:
 			nodekeepServiceListHistoryHandler.ServeHTTP(w, r)
 		case NodekeepServicePlanChangeProcedure:
@@ -891,6 +978,18 @@ func (UnimplementedNodekeepServiceHandler) ListSecretReads(context.Context, *con
 
 func (UnimplementedNodekeepServiceHandler) GetVault(context.Context, *connect.Request[v1.GetVaultRequest]) (*connect.Response[v1.GetVaultResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetVault is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) ListImages(context.Context, *connect.Request[v1.ListImagesRequest]) (*connect.Response[v1.ListImagesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListImages is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) ListVolumes(context.Context, *connect.Request[v1.ListVolumesRequest]) (*connect.Response[v1.ListVolumesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListVolumes is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) ListVolumeFiles(context.Context, *connect.Request[v1.ListVolumeFilesRequest]) (*connect.Response[v1.ListVolumeFilesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListVolumeFiles is not implemented"))
 }
 
 func (UnimplementedNodekeepServiceHandler) ListHistory(context.Context, *connect.Request[v1.ListHistoryRequest]) (*connect.Response[v1.ListHistoryResponse], error) {

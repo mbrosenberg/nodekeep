@@ -123,7 +123,11 @@ func (r *Run) SetSummary(summary string) {
 }
 
 // Result is something that a run has made for the user who started it.
-type Result struct{ Label, Value, Hint string }
+type Result struct {
+	Label, Value, Hint string
+	// File is where the value comes from, if it is the content of a file.
+	File *nodekeepv1.VolumePath
+}
 
 // SetResult keeps a result for the user for a while. It never reaches the log, the
 // history, or the disk.

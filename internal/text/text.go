@@ -59,6 +59,19 @@ func Count(number int, singular, plural string) string {
 	return strconv.Itoa(number) + " " + plural
 }
 
+// Size writes a number of bytes for people, such as "412 MB".
+func Size(bytes uint64) string {
+	number, units := float64(bytes), []string{"B", "KB", "MB", "GB", "TB"}
+	for number >= 1000 && len(units) > 1 {
+		number, units = number/1024, units[1:]
+	}
+	digits := 0
+	if number < 10 && units[0] != "B" {
+		digits = 1
+	}
+	return strconv.FormatFloat(number, 'f', digits, 64) + " " + units[0]
+}
+
 // Sentence turns the text of an error into a sentence for users.
 func Sentence(text string) string {
 	text = strings.TrimSuffix(Clean(text), ".")

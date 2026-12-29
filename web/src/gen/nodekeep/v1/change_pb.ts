@@ -10,6 +10,8 @@ import type { AddApp, ConfigureApp, EditApp, RemoveApp, RestoreAppVersion } from
 import { file_nodekeep_v1_app } from "./app_pb";
 import type { OpenTerminal } from "./container_pb";
 import { file_nodekeep_v1_container } from "./container_pb";
+import type { ChangeFile, RemoveContainer, RemoveImages, RemoveVolume, ShowFile } from "./docker_pb";
+import { file_nodekeep_v1_docker } from "./docker_pb";
 import type { RemoveSecret, RestoreSecret, SetSecretAccess, SetSecrets, ShowRecoveryKey, ShowSecret } from "./secret_pb";
 import { file_nodekeep_v1_secret } from "./secret_pb";
 import type { SetUp } from "./settings_pb";
@@ -20,7 +22,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/change.proto.
  */
 export const file_nodekeep_v1_change: GenFile = /*@__PURE__*/
-  fileDesc("Chhub2Rla2VlcC92MS9jaGFuZ2UucHJvdG8SC25vZGVrZWVwLnYxItQGCgZDaGFuZ2USKAoIdW5kb19ydW4YASABKAsyFC5ub2Rla2VlcC52MS5VbmRvUnVuSAASLgoHcmVzdGFydBgCIAEoCzIbLm5vZGVrZWVwLnYxLldvcmtsb2FkVGFyZ2V0SAASKwoEc3RvcBgDIAEoCzIbLm5vZGVrZWVwLnYxLldvcmtsb2FkVGFyZ2V0SAASLAoFc3RhcnQYBCABKAsyGy5ub2Rla2VlcC52MS5Xb3JrbG9hZFRhcmdldEgAEiQKBnNldF91cBgFIAEoCzISLm5vZGVrZWVwLnYxLlNldFVwSAASJgoHYWRkX2FwcBgGIAEoCzITLm5vZGVrZWVwLnYxLkFkZEFwcEgAEigKCGVkaXRfYXBwGAcgASgLMhQubm9kZWtlZXAudjEuRWRpdEFwcEgAEjIKDWNvbmZpZ3VyZV9hcHAYCCABKAsyGS5ub2Rla2VlcC52MS5Db25maWd1cmVBcHBIABI9ChNyZXN0b3JlX2FwcF92ZXJzaW9uGAkgASgLMh4ubm9kZWtlZXAudjEuUmVzdG9yZUFwcFZlcnNpb25IABIsCgpyZW1vdmVfYXBwGAogASgLMhYubm9kZWtlZXAudjEuUmVtb3ZlQXBwSAASLgoLc2V0X3NlY3JldHMYDCABKAsyFy5ub2Rla2VlcC52MS5TZXRTZWNyZXRzSAASMgoNcmVtb3ZlX3NlY3JldBgNIAEoCzIZLm5vZGVrZWVwLnYxLlJlbW92ZVNlY3JldEgAEjQKDnJlc3RvcmVfc2VjcmV0GA4gASgLMhoubm9kZWtlZXAudjEuUmVzdG9yZVNlY3JldEgAEi4KC3Nob3dfc2VjcmV0GA8gASgLMhcubm9kZWtlZXAudjEuU2hvd1NlY3JldEgAEjkKEXNldF9zZWNyZXRfYWNjZXNzGBAgASgLMhwubm9kZWtlZXAudjEuU2V0U2VjcmV0QWNjZXNzSAASOQoRc2hvd19yZWNvdmVyeV9rZXkYESABKAsyHC5ub2Rla2VlcC52MS5TaG93UmVjb3ZlcnlLZXlIABIyCg1vcGVuX3Rlcm1pbmFsGBIgASgLMhkubm9kZWtlZXAudjEuT3BlblRlcm1pbmFsSABCCAoGY2hhbmdlIhkKB1VuZG9SdW4SDgoGcnVuX2lkGAEgASgJIjUKDldvcmtsb2FkVGFyZ2V0EhAKCHdvcmtsb2FkGAEgASgJEhEKCWNvbnRhaW5lchgCIAEoCSI4ChFQbGFuQ2hhbmdlUmVxdWVzdBIjCgZjaGFuZ2UYASABKAsyEy5ub2Rla2VlcC52MS5DaGFuZ2UiNQoSUGxhbkNoYW5nZVJlc3BvbnNlEh8KBHBsYW4YASABKAsyES5ub2Rla2VlcC52MS5QbGFuIiEKDkdldFBsYW5SZXF1ZXN0Eg8KB3BsYW5faWQYASABKAkiMgoPR2V0UGxhblJlc3BvbnNlEh8KBHBsYW4YASABKAsyES5ub2Rla2VlcC52MS5QbGFuIvwBCgRQbGFuEgoKAmlkGAEgASgJEg0KBXRpdGxlGAIgASgJEg0KBXN0ZXBzGAMgAygJEiwKC2RpZmZlcmVuY2VzGAQgAygLMhcubm9kZWtlZXAudjEuRGlmZmVyZW5jZRIQCgh3YXJuaW5ncxgFIAMoCRIQCghkb3dudGltZRgGIAEoCRISCgpvbl9mYWlsdXJlGAcgASgJEhUKDW5lZWRzX3Bhc3NrZXkYCCABKAgSDQoFbm9uY2UYCSABKAkSLwoLZXhwaXJlX3RpbWUYCiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg0KBWxpbmVzGAsgAygJIjoKCkRpZmZlcmVuY2USDQoFbGFiZWwYASABKAkSDgoGYmVmb3JlGAIgASgJEg0KBWFmdGVyGAMgASgJIjoKEEFwcGx5UGxhblJlcXVlc3QSDwoHcGxhbl9pZBgBIAEoCRIVCghpZF90b2tlbhgCIAEoCUIDgAEBIjIKEUFwcGx5UGxhblJlc3BvbnNlEh0KA3J1bhgBIAEoCzIQLm5vZGVrZWVwLnYxLlJ1biIiChBDYW5jZWxSdW5SZXF1ZXN0Eg4KBnJ1bl9pZBgBIAEoCSITChFDYW5jZWxSdW5SZXNwb25zZSKpAgoDUnVuEgoKAmlkGAEgASgJEg0KBXRpdGxlGAIgASgJEg0KBWFjdG9yGAMgASgJEiYKBnN0YXR1cxgEIAEoDjIWLm5vZGVrZWVwLnYxLlJ1blN0YXR1cxIuCgpzdGFydF90aW1lGAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIsCghlbmRfdGltZRgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDwoHc3VtbWFyeRgHIAEoCRIjCgVzdGVwcxgIIAMoCzIULm5vZGVrZWVwLnYxLlJ1blN0ZXASEAoIY2FuX3VuZG8YCSABKAgSGAoQdW5kb25lX2J5X3J1bl9pZBgKIAEoCRIQCgh0ZXJtaW5hbBgLIAEoCCJBCgdSdW5TdGVwEg0KBXRpdGxlGAEgASgJEicKBnN0YXR1cxgCIAEoDjIXLm5vZGVrZWVwLnYxLlN0ZXBTdGF0dXMiIgoQU3RyZWFtUnVuUmVxdWVzdBIOCgZydW5faWQYASABKAkiWgoRU3RyZWFtUnVuUmVzcG9uc2USHQoDcnVuGAEgASgLMhAubm9kZWtlZXAudjEuUnVuEiYKBWxpbmVzGAIgAygLMhcubm9kZWtlZXAudjEuUnVuTG9nTGluZSJqCgpSdW5Mb2dMaW5lEigKBHRpbWUYASABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEiQKBWxldmVsGAIgASgOMhUubm9kZWtlZXAudjEuTG9nTGV2ZWwSDAoEdGV4dBgDIAEoCSIlChNHZXRSdW5SZXN1bHRSZXF1ZXN0Eg4KBnJ1bl9pZBgBIAEoCSJHChRHZXRSdW5SZXN1bHRSZXNwb25zZRINCgVsYWJlbBgBIAEoCRISCgV2YWx1ZRgCIAEoCUIDgAEBEgwKBGhpbnQYAyABKAkiFAoSV2F0Y2hFdmVudHNSZXF1ZXN0IjkKE1dhdGNoRXZlbnRzUmVzcG9uc2USIgoGdG9waWNzGAEgAygOMhIubm9kZWtlZXAudjEuVG9waWMqiQEKCVJ1blN0YXR1cxIaChZSVU5fU1RBVFVTX1VOU1BFQ0lGSUVEEAASFgoSUlVOX1NUQVRVU19SVU5OSU5HEAESGAoUUlVOX1NUQVRVU19TVUNDRUVERUQQAhIVChFSVU5fU1RBVFVTX0ZBSUxFRBADEhcKE1JVTl9TVEFUVVNfQ0FOQ0VMRUQQBCqhAQoKU3RlcFN0YXR1cxIbChdTVEVQX1NUQVRVU19VTlNQRUNJRklFRBAAEhcKE1NURVBfU1RBVFVTX1BFTkRJTkcQARIXChNTVEVQX1NUQVRVU19SVU5OSU5HEAISFAoQU1RFUF9TVEFUVVNfRE9ORRADEhYKElNURVBfU1RBVFVTX0ZBSUxFRBAEEhYKElNURVBfU1RBVFVTX1VORE9ORRAFKmUKCExvZ0xldmVsEhkKFUxPR19MRVZFTF9VTlNQRUNJRklFRBAAEhIKDkxPR19MRVZFTF9JTkZPEAESFQoRTE9HX0xFVkVMX1dBUk5JTkcQAhITCg9MT0dfTEVWRUxfRVJST1IQAypWCgVUb3BpYxIVChFUT1BJQ19VTlNQRUNJRklFRBAAEg4KClRPUElDX1JVTlMQARITCg9UT1BJQ19XT1JLTE9BRFMQAhIRCg1UT1BJQ19TRUNSRVRTEANCRVpDZ2l0aHViLmNvbS9tYnJvc2VuYmVyZy9ub2Rla2VlcC9pbnRlcm5hbC9nZW4vbm9kZWtlZXAvdjE7bm9kZWtlZXB2MWIGcHJvdG8z", [file_google_protobuf_timestamp, file_nodekeep_v1_app, file_nodekeep_v1_container, file_nodekeep_v1_secret, file_nodekeep_v1_settings]);
+  fileDesc("Chhub2Rla2VlcC92MS9jaGFuZ2UucHJvdG8SC25vZGVrZWVwLnYxItIICgZDaGFuZ2USKAoIdW5kb19ydW4YASABKAsyFC5ub2Rla2VlcC52MS5VbmRvUnVuSAASLgoHcmVzdGFydBgCIAEoCzIbLm5vZGVrZWVwLnYxLldvcmtsb2FkVGFyZ2V0SAASKwoEc3RvcBgDIAEoCzIbLm5vZGVrZWVwLnYxLldvcmtsb2FkVGFyZ2V0SAASLAoFc3RhcnQYBCABKAsyGy5ub2Rla2VlcC52MS5Xb3JrbG9hZFRhcmdldEgAEiQKBnNldF91cBgFIAEoCzISLm5vZGVrZWVwLnYxLlNldFVwSAASJgoHYWRkX2FwcBgGIAEoCzITLm5vZGVrZWVwLnYxLkFkZEFwcEgAEigKCGVkaXRfYXBwGAcgASgLMhQubm9kZWtlZXAudjEuRWRpdEFwcEgAEjIKDWNvbmZpZ3VyZV9hcHAYCCABKAsyGS5ub2Rla2VlcC52MS5Db25maWd1cmVBcHBIABI9ChNyZXN0b3JlX2FwcF92ZXJzaW9uGAkgASgLMh4ubm9kZWtlZXAudjEuUmVzdG9yZUFwcFZlcnNpb25IABIsCgpyZW1vdmVfYXBwGAogASgLMhYubm9kZWtlZXAudjEuUmVtb3ZlQXBwSAASLgoLc2V0X3NlY3JldHMYDCABKAsyFy5ub2Rla2VlcC52MS5TZXRTZWNyZXRzSAASMgoNcmVtb3ZlX3NlY3JldBgNIAEoCzIZLm5vZGVrZWVwLnYxLlJlbW92ZVNlY3JldEgAEjQKDnJlc3RvcmVfc2VjcmV0GA4gASgLMhoubm9kZWtlZXAudjEuUmVzdG9yZVNlY3JldEgAEi4KC3Nob3dfc2VjcmV0GA8gASgLMhcubm9kZWtlZXAudjEuU2hvd1NlY3JldEgAEjkKEXNldF9zZWNyZXRfYWNjZXNzGBAgASgLMhwubm9kZWtlZXAudjEuU2V0U2VjcmV0QWNjZXNzSAASOQoRc2hvd19yZWNvdmVyeV9rZXkYESABKAsyHC5ub2Rla2VlcC52MS5TaG93UmVjb3ZlcnlLZXlIABIyCg1vcGVuX3Rlcm1pbmFsGBIgASgLMhkubm9kZWtlZXAudjEuT3BlblRlcm1pbmFsSAASMgoNcmVtb3ZlX2ltYWdlcxgTIAEoCzIZLm5vZGVrZWVwLnYxLlJlbW92ZUltYWdlc0gAEjIKDXJlbW92ZV92b2x1bWUYFCABKAsyGS5ub2Rla2VlcC52MS5SZW1vdmVWb2x1bWVIABI4ChByZW1vdmVfY29udGFpbmVyGBUgASgLMhwubm9kZWtlZXAudjEuUmVtb3ZlQ29udGFpbmVySAASKgoJc2hvd19maWxlGBYgASgLMhUubm9kZWtlZXAudjEuU2hvd0ZpbGVIABIuCgtjaGFuZ2VfZmlsZRgXIAEoCzIXLm5vZGVrZWVwLnYxLkNoYW5nZUZpbGVIAEIICgZjaGFuZ2UiGQoHVW5kb1J1bhIOCgZydW5faWQYASABKAkiNQoOV29ya2xvYWRUYXJnZXQSEAoId29ya2xvYWQYASABKAkSEQoJY29udGFpbmVyGAIgASgJIjgKEVBsYW5DaGFuZ2VSZXF1ZXN0EiMKBmNoYW5nZRgBIAEoCzITLm5vZGVrZWVwLnYxLkNoYW5nZSI1ChJQbGFuQ2hhbmdlUmVzcG9uc2USHwoEcGxhbhgBIAEoCzIRLm5vZGVrZWVwLnYxLlBsYW4iIQoOR2V0UGxhblJlcXVlc3QSDwoHcGxhbl9pZBgBIAEoCSIyCg9HZXRQbGFuUmVzcG9uc2USHwoEcGxhbhgBIAEoCzIRLm5vZGVrZWVwLnYxLlBsYW4i/AEKBFBsYW4SCgoCaWQYASABKAkSDQoFdGl0bGUYAiABKAkSDQoFc3RlcHMYAyADKAkSLAoLZGlmZmVyZW5jZXMYBCADKAsyFy5ub2Rla2VlcC52MS5EaWZmZXJlbmNlEhAKCHdhcm5pbmdzGAUgAygJEhAKCGRvd250aW1lGAYgASgJEhIKCm9uX2ZhaWx1cmUYByABKAkSFQoNbmVlZHNfcGFzc2tleRgIIAEoCBINCgVub25jZRgJIAEoCRIvCgtleHBpcmVfdGltZRgKIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDQoFbGluZXMYCyADKAkiOgoKRGlmZmVyZW5jZRINCgVsYWJlbBgBIAEoCRIOCgZiZWZvcmUYAiABKAkSDQoFYWZ0ZXIYAyABKAkiOgoQQXBwbHlQbGFuUmVxdWVzdBIPCgdwbGFuX2lkGAEgASgJEhUKCGlkX3Rva2VuGAIgASgJQgOAAQEiMgoRQXBwbHlQbGFuUmVzcG9uc2USHQoDcnVuGAEgASgLMhAubm9kZWtlZXAudjEuUnVuIiIKEENhbmNlbFJ1blJlcXVlc3QSDgoGcnVuX2lkGAEgASgJIhMKEUNhbmNlbFJ1blJlc3BvbnNlIqkCCgNSdW4SCgoCaWQYASABKAkSDQoFdGl0bGUYAiABKAkSDQoFYWN0b3IYAyABKAkSJgoGc3RhdHVzGAQgASgOMhYubm9kZWtlZXAudjEuUnVuU3RhdHVzEi4KCnN0YXJ0X3RpbWUYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEiwKCGVuZF90aW1lGAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIPCgdzdW1tYXJ5GAcgASgJEiMKBXN0ZXBzGAggAygLMhQubm9kZWtlZXAudjEuUnVuU3RlcBIQCghjYW5fdW5kbxgJIAEoCBIYChB1bmRvbmVfYnlfcnVuX2lkGAogASgJEhAKCHRlcm1pbmFsGAsgASgIIkEKB1J1blN0ZXASDQoFdGl0bGUYASABKAkSJwoGc3RhdHVzGAIgASgOMhcubm9kZWtlZXAudjEuU3RlcFN0YXR1cyIiChBTdHJlYW1SdW5SZXF1ZXN0Eg4KBnJ1bl9pZBgBIAEoCSJaChFTdHJlYW1SdW5SZXNwb25zZRIdCgNydW4YASABKAsyEC5ub2Rla2VlcC52MS5SdW4SJgoFbGluZXMYAiADKAsyFy5ub2Rla2VlcC52MS5SdW5Mb2dMaW5lImoKClJ1bkxvZ0xpbmUSKAoEdGltZRgBIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASJAoFbGV2ZWwYAiABKA4yFS5ub2Rla2VlcC52MS5Mb2dMZXZlbBIMCgR0ZXh0GAMgASgJIiUKE0dldFJ1blJlc3VsdFJlcXVlc3QSDgoGcnVuX2lkGAEgASgJIm4KFEdldFJ1blJlc3VsdFJlc3BvbnNlEg0KBWxhYmVsGAEgASgJEhIKBXZhbHVlGAIgASgJQgOAAQESDAoEaGludBgDIAEoCRIlCgRmaWxlGAQgASgLMhcubm9kZWtlZXAudjEuVm9sdW1lUGF0aCIqCgpWb2x1bWVQYXRoEg4KBnZvbHVtZRgBIAEoCRIMCgRwYXRoGAIgASgJIhQKEldhdGNoRXZlbnRzUmVxdWVzdCI5ChNXYXRjaEV2ZW50c1Jlc3BvbnNlEiIKBnRvcGljcxgBIAMoDjISLm5vZGVrZWVwLnYxLlRvcGljKokBCglSdW5TdGF0dXMSGgoWUlVOX1NUQVRVU19VTlNQRUNJRklFRBAAEhYKElJVTl9TVEFUVVNfUlVOTklORxABEhgKFFJVTl9TVEFUVVNfU1VDQ0VFREVEEAISFQoRUlVOX1NUQVRVU19GQUlMRUQQAxIXChNSVU5fU1RBVFVTX0NBTkNFTEVEEAQqoQEKClN0ZXBTdGF0dXMSGwoXU1RFUF9TVEFUVVNfVU5TUEVDSUZJRUQQABIXChNTVEVQX1NUQVRVU19QRU5ESU5HEAESFwoTU1RFUF9TVEFUVVNfUlVOTklORxACEhQKEFNURVBfU1RBVFVTX0RPTkUQAxIWChJTVEVQX1NUQVRVU19GQUlMRUQQBBIWChJTVEVQX1NUQVRVU19VTkRPTkUQBSplCghMb2dMZXZlbBIZChVMT0dfTEVWRUxfVU5TUEVDSUZJRUQQABISCg5MT0dfTEVWRUxfSU5GTxABEhUKEUxPR19MRVZFTF9XQVJOSU5HEAISEwoPTE9HX0xFVkVMX0VSUk9SEAMqaAoFVG9waWMSFQoRVE9QSUNfVU5TUEVDSUZJRUQQABIOCgpUT1BJQ19SVU5TEAESEwoPVE9QSUNfV09SS0xPQURTEAISEQoNVE9QSUNfU0VDUkVUUxADEhAKDFRPUElDX0RPQ0tFUhAEQkVaQ2dpdGh1Yi5jb20vbWJyb3NlbmJlcmcvbm9kZWtlZXAvaW50ZXJuYWwvZ2VuL25vZGVrZWVwL3YxO25vZGVrZWVwdjFiBnByb3RvMw", [file_google_protobuf_timestamp, file_nodekeep_v1_app, file_nodekeep_v1_container, file_nodekeep_v1_docker, file_nodekeep_v1_secret, file_nodekeep_v1_settings]);
 
 /**
  * Change is one thing that a user wants to change. A field with debug_redact holds a
@@ -134,6 +136,36 @@ export type Change = Message<"nodekeep.v1.Change"> & {
      */
     value: OpenTerminal;
     case: "openTerminal";
+  } | {
+    /**
+     * @generated from field: nodekeep.v1.RemoveImages remove_images = 19;
+     */
+    value: RemoveImages;
+    case: "removeImages";
+  } | {
+    /**
+     * @generated from field: nodekeep.v1.RemoveVolume remove_volume = 20;
+     */
+    value: RemoveVolume;
+    case: "removeVolume";
+  } | {
+    /**
+     * @generated from field: nodekeep.v1.RemoveContainer remove_container = 21;
+     */
+    value: RemoveContainer;
+    case: "removeContainer";
+  } | {
+    /**
+     * @generated from field: nodekeep.v1.ShowFile show_file = 22;
+     */
+    value: ShowFile;
+    case: "showFile";
+  } | {
+    /**
+     * @generated from field: nodekeep.v1.ChangeFile change_file = 23;
+     */
+    value: ChangeFile;
+    case: "changeFile";
   } | { case: undefined; value?: undefined };
 };
 
@@ -662,6 +694,13 @@ export type GetRunResultResponse = Message<"nodekeep.v1.GetRunResultResponse"> &
    * @generated from field: string hint = 3;
    */
   hint: string;
+
+  /**
+   * The file whose content the value is, if it is one.
+   *
+   * @generated from field: nodekeep.v1.VolumePath file = 4;
+   */
+  file?: VolumePath | undefined;
 };
 
 /**
@@ -670,6 +709,28 @@ export type GetRunResultResponse = Message<"nodekeep.v1.GetRunResultResponse"> &
  */
 export const GetRunResultResponseSchema: GenMessage<GetRunResultResponse> = /*@__PURE__*/
   messageDesc(file_nodekeep_v1_change, 19);
+
+/**
+ * @generated from message nodekeep.v1.VolumePath
+ */
+export type VolumePath = Message<"nodekeep.v1.VolumePath"> & {
+  /**
+   * @generated from field: string volume = 1;
+   */
+  volume: string;
+
+  /**
+   * @generated from field: string path = 2;
+   */
+  path: string;
+};
+
+/**
+ * Describes the message nodekeep.v1.VolumePath.
+ * Use `create(VolumePathSchema)` to create a new message.
+ */
+export const VolumePathSchema: GenMessage<VolumePath> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_change, 20);
 
 /**
  * @generated from message nodekeep.v1.WatchEventsRequest
@@ -682,7 +743,7 @@ export type WatchEventsRequest = Message<"nodekeep.v1.WatchEventsRequest"> & {
  * Use `create(WatchEventsRequestSchema)` to create a new message.
  */
 export const WatchEventsRequestSchema: GenMessage<WatchEventsRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_change, 20);
+  messageDesc(file_nodekeep_v1_change, 21);
 
 /**
  * @generated from message nodekeep.v1.WatchEventsResponse
@@ -701,7 +762,7 @@ export type WatchEventsResponse = Message<"nodekeep.v1.WatchEventsResponse"> & {
  * Use `create(WatchEventsResponseSchema)` to create a new message.
  */
 export const WatchEventsResponseSchema: GenMessage<WatchEventsResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_change, 21);
+  messageDesc(file_nodekeep_v1_change, 22);
 
 /**
  * @generated from enum nodekeep.v1.RunStatus
@@ -840,6 +901,11 @@ export enum Topic {
    * @generated from enum value: TOPIC_SECRETS = 3;
    */
   SECRETS = 3,
+
+  /**
+   * @generated from enum value: TOPIC_DOCKER = 4;
+   */
+  DOCKER = 4,
 }
 
 /**

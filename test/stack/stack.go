@@ -52,7 +52,10 @@ type Stack struct {
 // Start starts everything on free ports, or the web interface on address if it is not
 // empty. dir takes the sockets.
 func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err error) {
-	s := &Stack{Identity: fake.NewIdentity(clientID), Engine: fake.NewEngine(), Vault: fake.NewVault(), Socket: filepath.Join(dir, "agent.sock")}
+	s := &Stack{Identity: fake.NewIdentity(clientID), Engine: fake.NewEngine(filepath.Join(dir, "volumes")), Vault: fake.NewVault(), Socket: filepath.Join(dir, "agent.sock")}
+	if err := addVolumes(s.Engine.Volumes); err != nil {
+		return nil, err
+	}
 	s.Host = &fake.Host{Engine: s.Engine}
 	defer func() {
 		if err != nil {
@@ -127,6 +130,19 @@ func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err er
 	}
 	s.run(&http.Server{Handler: gateway}, public)
 	return s, nil
+}
+
+// addVolumes writes the files of the volumes that the fake engine has.
+func addVolumes(dir string) error {
+	var failed error
+	for name, content := range map[string]string{
+		"photos_data/settings.json": "{\n  \"language\": \"en\",\n  \"trash_days\": 30\n}\n", "photos_data/albums/holiday.txt": "12 pictures\n",
+		"recipes_data/recipes.db": "\x00\x01", "old_wiki/pages/home.md": "# Home\n", "nobody_data/left.txt": "left\n",
+	} {
+		file := filepath.Join(dir, name)
+		failed = errors.Join(failed, os.MkdirAll(filepath.Dir(file), 0o750), os.WriteFile(file, []byte(content), 0o600))
+	}
+	return failed
 }
 
 // platform prepares a node that is set up already.

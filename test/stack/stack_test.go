@@ -329,7 +329,7 @@ func TestWorkloads(t *testing.T) {
 	if got := names(response.Msg.GetPlatform()); got != "OpenBao, CoreDNS, Pocket ID, Traefik, Nodekeep" {
 		t.Errorf("platform = %s", got)
 	}
-	if got := response.Msg.GetUnmanaged(); len(got) != 1 || got[0].GetName() != "stray" {
+	if got := response.Msg.GetUnmanaged(); len(got) != 2 || got[0].GetName() != "stray" || got[1].GetName() != "wiki" {
 		t.Errorf("unmanaged = %v", got)
 	}
 

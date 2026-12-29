@@ -172,6 +172,7 @@ func (s *service) ListRepositories(ctx context.Context, _ *connect.Request[nodek
 
 func (s *service) DraftApp(ctx context.Context, req *connect.Request[nodekeepv1.DraftAppRequest]) (*connect.Response[nodekeepv1.DraftAppResponse], error) {
 	var draft apps.Draft
+	var taken takeOver
 	var err error
 	switch source := req.Msg.GetSource().(type) {
 	case *nodekeepv1.DraftAppRequest_Repository:
@@ -183,6 +184,9 @@ func (s *service) DraftApp(ctx context.Context, req *connect.Request[nodekeepv1.
 		draft, err = s.Apps.FromImage(ctx, strings.TrimSpace(source.Image))
 	case *nodekeepv1.DraftAppRequest_Compose:
 		draft, err = s.Apps.FromCompose(ctx, source.Compose)
+	case *nodekeepv1.DraftAppRequest_Container:
+		taken, err = s.takeOver(ctx, source.Container)
+		draft = taken.draft
 	default:
 		err = fault.New("choose what to run")
 	}
@@ -196,10 +200,14 @@ func (s *service) DraftApp(ctx context.Context, req *connect.Request[nodekeepv1.
 		}
 		draft.Name, draft.App.Title = fmt.Sprintf("%s-%d", name, number), fmt.Sprintf("%s %d", title, number)
 	}
+	if len(taken.containers) > 0 {
+		draft.App.Title = titleOf(taken.draft.Name) // The containers of this name are its own.
+	}
 	values, err := s.Apps.Values(ctx, draft.Name)
 	if err != nil {
 		return nil, err
 	}
+	addMissing(values, taken.values)
 	composition, err := s.composition(ctx, draft.Name, draft.App.Compose, values)
 	if err != nil {
 		return nil, err
@@ -217,7 +225,7 @@ func (s *service) DraftApp(ctx context.Context, req *connect.Request[nodekeepv1.
 			}}
 		}
 	}
-	return connect.NewResponse(&nodekeepv1.DraftAppResponse{App: app, Workflow: draft.Workflow}), nil
+	return connect.NewResponse(&nodekeepv1.DraftAppResponse{App: app, Workflow: draft.Workflow, Replaces: namesOf(taken.containers)}), nil
 }
 
 func (s *service) registerApps() {
@@ -398,9 +406,16 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 	}
 	// An app that had the name before may have left some, which its volumes need.
 	kept := maps.Clone(values)
+	var taken takeOver
+	if request.GetTakeOver() != "" {
+		if taken, err = s.takeOver(ctx, request.GetTakeOver()); err != nil {
+			return nil, err
+		}
+	}
 	if err := addValues(values, request.GetValues()); err != nil {
 		return nil, err
 	}
+	addMissing(values, taken.values)
 	file, definition, err := s.Apps.Define(ctx, name, app.Compose, values)
 	if err != nil {
 		return nil, err
@@ -426,7 +441,7 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 		return nil, err
 	}
 	for _, service := range definition.Services {
-		if slices.ContainsFunc(containers, func(c docker.Container) bool { return c.Name == service.Container && c.Stack != name }) {
+		if slices.ContainsFunc(containers, func(c docker.Container) bool { return c.Name == service.Container && !taken.has(c) }) {
 			return nil, fault.Newf("There is a container named %s already. Remove it first, or choose another name.", service.Container)
 		}
 	}
@@ -444,7 +459,7 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 	for _, service := range definition.Services {
 		differ(service.Container, service.Image)
 	}
-	if len(request.GetValues()) > 0 {
+	if !maps.Equal(values, kept) {
 		plan.Steps = append(plan.Steps, change.Step{Title: "Save the secrets in OpenBao", Do: func(ctx context.Context, _ *change.Run) error {
 			return s.Platform.Vault.Replace(ctx, vault.App(name), values)
 		}, Undo: func(ctx context.Context, _ *change.Run) error {
@@ -471,8 +486,18 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 		}
 		return s.sameSecrets(ctx, vault.App(name), kept)
 	}
+	// What the app replaces ends as late as possible, and goes when the app works.
+	replace := func(steps ...change.Step) []change.Step {
+		if len(taken.containers) == 0 {
+			return steps
+		}
+		plan.Title, plan.Undo = "Take over "+app.Title, nil
+		plan.OnFailure = "Nodekeep removes the app again, and starts the containers from before."
+		plan.Downtime = app.Title + " is not reachable until the app has started."
+		return append(append([]change.Step{s.setAsideStep(taken.containers)}, steps...), s.removeOldStep(taken.containers))
+	}
 	if request.GetRoute() == nil {
-		plan.Steps = guarded(append(plan.Steps, start, save), unchanged)
+		plan.Steps = guarded(append(plan.Steps, replace(start, save)...), unchanged)
 		return plan, nil
 	}
 	route, err := s.checkRoute(ctx, name, request.GetRoute())
@@ -485,7 +510,7 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 	differ("Address", "https://"+route.Host)
 	differ("Who can open it", describeAccess(route))
 	// The app joins the network of its address when it starts, so the address comes first.
-	plan.Steps = guarded(append(plan.Steps, s.saveRouteStep(user, route), start, save, s.refreshStep()), unchanged)
+	plan.Steps = guarded(append(plan.Steps, replace(s.saveRouteStep(user, route), start, save, s.refreshStep())...), unchanged)
 	plan.Summary = app.Title + " works at https://" + route.Host + "."
 	return plan, nil
 }
@@ -499,6 +524,14 @@ func (s *service) freeName(ctx context.Context, name string) error {
 		return fault.Newf("There is an app named %s already.", name)
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return err
+	}
+	containers, err := s.Docker.List(ctx)
+	if err != nil {
+		return err
+	}
+	// Docker Compose would take them for its own, and replace them.
+	if slices.ContainsFunc(containers, func(c docker.Container) bool { return c.Stack == name }) {
+		return fault.Newf("There are containers of another %s already. Take them over, remove them, or choose another name.", name)
 	}
 	return nil
 }

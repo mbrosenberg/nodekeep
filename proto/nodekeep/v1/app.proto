@@ -129,6 +129,8 @@ message DraftAppRequest {
     string image = 2;
     // Content of a Compose file.
     string compose = 3;
+    // Name of a container that nobody manages. All of its project come along.
+    string container = 4;
   }
 }
 
@@ -137,6 +139,8 @@ message DraftAppResponse {
   App app = 1;
   // File for the repository with which GitHub builds the image, if there is none yet.
   string workflow = 2;
+  // The containers that the app would replace.
+  repeated string replaces = 3;
 }
 
 // AddApp starts a new app.
@@ -151,6 +155,8 @@ message AddApp {
   Route route = 6;
   // Whether the app may open ports of the node, past Traefik.
   bool keep_ports = 7;
+  // Name of a container that the app replaces, with all others of its project.
+  string take_over = 8;
 }
 
 // EditApp replaces the Compose file of an app.

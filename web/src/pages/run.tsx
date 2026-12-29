@@ -4,7 +4,7 @@ import { useParams } from '@tanstack/react-router'
 import { lazy, type ReactNode, Suspense, useEffect, useState } from 'react'
 import { api, follow, messageOf } from '../api'
 import { LogLevel, type Run, RunStatus, StepStatus } from '../gen/nodekeep/v1/change_pb'
-import { Button, ChangeButton } from '../ui/action'
+import { Button, ButtonLink, ChangeButton } from '../ui/action'
 import { clockWithSeconds, duration, nameOf } from '../ui/format'
 import { Icon, type IconName } from '../ui/icons'
 import { Log, type LogLine } from '../ui/log'
@@ -85,12 +85,16 @@ function Result({ run }: { run: string }) {
   const [copied, setCopied] = useState(false)
   const notice = useNotice()
   if (!result.data) return null
-  const { label, value, hint } = result.data
+  const { label, value, hint, file } = result.data
   const copy = () => navigator.clipboard.writeText(value).then(() => setCopied(true), () => notice('The browser does not allow it. Select the value instead.'))
   return (
-    <Section title={label} note={hint}>
+    <Section
+      title={label}
+      note={hint}
+      actions={file && <ButtonLink word="Change" to="/docker/volumes/$name/file" params={{ name: file.volume }} search={{ path: file.path, run }} />}
+    >
       <div className="border-primary bg-log flex flex-wrap items-center gap-4 rounded-[10px] border px-4 py-3">
-        <code className="min-w-0 flex-1 basis-60 break-all whitespace-pre-wrap">{value}</code>
+        <code className="max-h-[60vh] min-w-0 flex-1 basis-60 overflow-auto break-all whitespace-pre-wrap">{value}</code>
         <Button word={copied ? 'Copied' : 'Copy'} onClick={() => void copy()} />
       </div>
     </Section>

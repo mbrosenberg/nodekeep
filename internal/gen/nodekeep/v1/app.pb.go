@@ -966,6 +966,7 @@ type DraftAppRequest struct {
 	//	*DraftAppRequest_Repository
 	//	*DraftAppRequest_Image
 	//	*DraftAppRequest_Compose
+	//	*DraftAppRequest_Container
 	Source        isDraftAppRequest_Source `protobuf_oneof:"source"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1035,6 +1036,15 @@ func (x *DraftAppRequest) GetCompose() string {
 	return ""
 }
 
+func (x *DraftAppRequest) GetContainer() string {
+	if x != nil {
+		if x, ok := x.Source.(*DraftAppRequest_Container); ok {
+			return x.Container
+		}
+	}
+	return ""
+}
+
 type isDraftAppRequest_Source interface {
 	isDraftAppRequest_Source()
 }
@@ -1054,18 +1064,27 @@ type DraftAppRequest_Compose struct {
 	Compose string `protobuf:"bytes,3,opt,name=compose,proto3,oneof"`
 }
 
+type DraftAppRequest_Container struct {
+	// Name of a container that nobody manages. All of its project come along.
+	Container string `protobuf:"bytes,4,opt,name=container,proto3,oneof"`
+}
+
 func (*DraftAppRequest_Repository) isDraftAppRequest_Source() {}
 
 func (*DraftAppRequest_Image) isDraftAppRequest_Source() {}
 
 func (*DraftAppRequest_Compose) isDraftAppRequest_Source() {}
 
+func (*DraftAppRequest_Container) isDraftAppRequest_Source() {}
+
 // DraftAppResponse is a first version of an app, which the user can change.
 type DraftAppResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	App   *App                   `protobuf:"bytes,1,opt,name=app,proto3" json:"app,omitempty"`
 	// File for the repository with which GitHub builds the image, if there is none yet.
-	Workflow      string `protobuf:"bytes,2,opt,name=workflow,proto3" json:"workflow,omitempty"`
+	Workflow string `protobuf:"bytes,2,opt,name=workflow,proto3" json:"workflow,omitempty"`
+	// The containers that the app would replace.
+	Replaces      []string `protobuf:"bytes,3,rep,name=replaces,proto3" json:"replaces,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1114,6 +1133,13 @@ func (x *DraftAppResponse) GetWorkflow() string {
 	return ""
 }
 
+func (x *DraftAppResponse) GetReplaces() []string {
+	if x != nil {
+		return x.Replaces
+	}
+	return nil
+}
+
 // AddApp starts a new app.
 type AddApp struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
@@ -1126,7 +1152,9 @@ type AddApp struct {
 	// Absent if the app gets no address.
 	Route *Route `protobuf:"bytes,6,opt,name=route,proto3" json:"route,omitempty"`
 	// Whether the app may open ports of the node, past Traefik.
-	KeepPorts     bool `protobuf:"varint,7,opt,name=keep_ports,json=keepPorts,proto3" json:"keep_ports,omitempty"`
+	KeepPorts bool `protobuf:"varint,7,opt,name=keep_ports,json=keepPorts,proto3" json:"keep_ports,omitempty"`
+	// Name of a container that the app replaces, with all others of its project.
+	TakeOver      string `protobuf:"bytes,8,opt,name=take_over,json=takeOver,proto3" json:"take_over,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1208,6 +1236,13 @@ func (x *AddApp) GetKeepPorts() bool {
 		return x.KeepPorts
 	}
 	return false
+}
+
+func (x *AddApp) GetTakeOver() string {
+	if x != nil {
+		return x.TakeOver
+	}
+	return ""
 }
 
 // EditApp replaces the Compose file of an app.
@@ -1625,17 +1660,19 @@ const file_nodekeep_v1_app_proto_rawDesc = "" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\x12\x18\n" +
 	"\aprivate\x18\x03 \x01(\bR\aprivate\x127\n" +
-	"\tpush_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\bpushTime\"q\n" +
+	"\tpush_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\bpushTime\"\x91\x01\n" +
 	"\x0fDraftAppRequest\x12 \n" +
 	"\n" +
 	"repository\x18\x01 \x01(\tH\x00R\n" +
 	"repository\x12\x16\n" +
 	"\x05image\x18\x02 \x01(\tH\x00R\x05image\x12\x1a\n" +
-	"\acompose\x18\x03 \x01(\tH\x00R\acomposeB\b\n" +
-	"\x06source\"R\n" +
+	"\acompose\x18\x03 \x01(\tH\x00R\acompose\x12\x1e\n" +
+	"\tcontainer\x18\x04 \x01(\tH\x00R\tcontainerB\b\n" +
+	"\x06source\"n\n" +
 	"\x10DraftAppResponse\x12\"\n" +
 	"\x03app\x18\x01 \x01(\v2\x10.nodekeep.v1.AppR\x03app\x12\x1a\n" +
-	"\bworkflow\x18\x02 \x01(\tR\bworkflow\"\xf7\x01\n" +
+	"\bworkflow\x18\x02 \x01(\tR\bworkflow\x12\x1a\n" +
+	"\breplaces\x18\x03 \x03(\tR\breplaces\"\x94\x02\n" +
 	"\x06AddApp\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12.\n" +
@@ -1644,7 +1681,8 @@ const file_nodekeep_v1_app_proto_rawDesc = "" +
 	"\x06values\x18\x05 \x03(\v2\x18.nodekeep.v1.SecretValueR\x06values\x12(\n" +
 	"\x05route\x18\x06 \x01(\v2\x12.nodekeep.v1.RouteR\x05route\x12\x1d\n" +
 	"\n" +
-	"keep_ports\x18\a \x01(\bR\tkeepPorts\"Q\n" +
+	"keep_ports\x18\a \x01(\bR\tkeepPorts\x12\x1b\n" +
+	"\ttake_over\x18\b \x01(\tR\btakeOver\"Q\n" +
 	"\aEditApp\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\acompose\x18\x02 \x01(\tR\acompose\x12\x18\n" +
@@ -1747,6 +1785,7 @@ func file_nodekeep_v1_app_proto_init() {
 		(*DraftAppRequest_Repository)(nil),
 		(*DraftAppRequest_Image)(nil),
 		(*DraftAppRequest_Compose)(nil),
+		(*DraftAppRequest_Container)(nil),
 	}
 	file_nodekeep_v1_app_proto_msgTypes[21].OneofWrappers = []any{}
 	type x struct{}

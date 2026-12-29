@@ -5,6 +5,7 @@ package nodekeep.v1;
 import "google/protobuf/timestamp.proto";
 import "nodekeep/v1/app.proto";
 import "nodekeep/v1/container.proto";
+import "nodekeep/v1/docker.proto";
 import "nodekeep/v1/secret.proto";
 import "nodekeep/v1/settings.proto";
 
@@ -31,6 +32,11 @@ message Change {
     SetSecretAccess set_secret_access = 16;
     ShowRecoveryKey show_recovery_key = 17;
     OpenTerminal open_terminal = 18;
+    RemoveImages remove_images = 19;
+    RemoveVolume remove_volume = 20;
+    RemoveContainer remove_container = 21;
+    ShowFile show_file = 22;
+    ChangeFile change_file = 23;
   }
 }
 
@@ -192,6 +198,13 @@ message GetRunResultResponse {
   string value = 2 [debug_redact = true];
   // What to do with it.
   string hint = 3;
+  // The file whose content the value is, if it is one.
+  VolumePath file = 4;
+}
+
+message VolumePath {
+  string volume = 1;
+  string path = 2;
 }
 
 message WatchEventsRequest {}
@@ -207,4 +220,5 @@ enum Topic {
   TOPIC_RUNS = 1;
   TOPIC_WORKLOADS = 2;
   TOPIC_SECRETS = 3;
+  TOPIC_DOCKER = 4;
 }

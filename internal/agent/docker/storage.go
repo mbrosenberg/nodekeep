@@ -1,0 +1,157 @@
+package docker
+
+import (
+	"cmp"
+	"context"
+	"net/http"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+)
+
+// validVolume matches the name of a volume, which becomes a part of paths.
+var validVolume = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$`)
+
+// Image is an image on this node.
+type Image struct {
+	ID string
+	// Names are such as "ghcr.io/example/photos:2.4.1". An image that a newer one has
+	// replaced has none.
+	Names     []string
+	CreatedAt time.Time
+	Size      uint64
+	// Own is how much space would be free without it. The rest belongs to other images too.
+	Own uint64
+}
+
+// Volume keeps data of containers.
+type Volume struct {
+	Name string
+	// Project is the project of Docker Compose that has made it.
+	Project   string
+	CreatedAt time.Time
+	// Folder is where its files are on this node. Empty if they are somewhere else.
+	Folder string
+	Size   uint64
+}
+
+// Images returns the images on this node, the largest first.
+func (c *Client) Images(ctx context.Context) ([]Image, error) {
+	var usage struct {
+		Images []struct {
+			ID               string `json:"Id"`
+			RepoTags         []string
+			Created          int64
+			Size, SharedSize int64
+		}
+	}
+	if err := c.usage(ctx, "image", &usage); err != nil {
+		return nil, err
+	}
+	images := make([]Image, 0, len(usage.Images))
+	for _, item := range usage.Images {
+		size, shared := max(0, item.Size), max(0, item.SharedSize)
+		images = append(images, Image{
+			ID: item.ID, CreatedAt: time.Unix(item.Created, 0), Size: uint64(size), Own: uint64(max(0, size-shared)),
+			Names: slices.DeleteFunc(item.RepoTags, func(name string) bool { return name == "<none>:<none>" }),
+		})
+	}
+	slices.SortFunc(images, func(a, b Image) int { return cmp.Compare(b.Size, a.Size) })
+	return images, nil
+}
+
+type volume struct {
+	Name, Driver, Mountpoint string
+	CreatedAt                time.Time
+	Labels, Options          map[string]string
+	UsageData                struct{ Size int64 }
+}
+
+func (v volume) read() Volume {
+	result := Volume{Name: v.Name, Project: v.Labels["com.docker.compose.project"], CreatedAt: v.CreatedAt, Size: uint64(max(0, v.UsageData.Size))}
+	if v.Driver == "local" && len(v.Options) == 0 {
+		result.Folder = v.Mountpoint
+	}
+	return result
+}
+
+// Volumes returns the volumes on this node by name. It takes a while if they have many
+// files, because the engine counts them.
+func (c *Client) Volumes(ctx context.Context) ([]Volume, error) {
+	var usage struct{ Volumes []volume }
+	if err := c.usage(ctx, "volume", &usage); err != nil {
+		return nil, err
+	}
+	volumes := make([]Volume, 0, len(usage.Volumes))
+	for _, item := range usage.Volumes {
+		volumes = append(volumes, item.read())
+	}
+	slices.SortFunc(volumes, func(a, b Volume) int { return strings.Compare(a.Name, b.Name) })
+	return volumes, nil
+}
+
+// Volume returns a volume without its size.
+func (c *Client) Volume(ctx context.Context, name string) (Volume, error) {
+	if !validVolume.MatchString(name) {
+		return Volume{}, ErrNotFound
+	}
+	var item volume
+	err := c.getJSON(ctx, "/volumes/"+name, nil, &item)
+	return item.read(), err
+}
+
+// usage asks for the use of the disk. Later versions of the API answer in another form.
+func (c *Client) usage(ctx context.Context, kind string, target any) error {
+	resp, err := accepted(send(ctx, c.slow, http.MethodGet, "/v1.44/system/df", url.Values{"type": {kind}}, nil))
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	return decode(resp, target)
+}
+
+// RemoveImage removes an image with all its names. The engine refuses it if a container
+// uses it.
+func (c *Client) RemoveImage(ctx context.Context, id string) error {
+	if !validImageID.MatchString(id) {
+		return ErrInvalidID
+	}
+	var image struct{ RepoTags []string }
+	if err := c.getJSON(ctx, "/images/"+id+"/json", nil, &image); err != nil {
+		return err
+	}
+	if len(image.RepoTags) == 0 {
+		return c.do(ctx, http.MethodDelete, "/images/"+id, nil, nil)
+	}
+	// The image itself goes with the last of its names.
+	for _, name := range image.RepoTags {
+		if err := c.do(ctx, http.MethodDelete, "/images/"+name, nil, nil); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// RemoveVolume deletes a volume with its data. The engine refuses it if a container uses
+// it.
+func (c *Client) RemoveVolume(ctx context.Context, name string) error {
+	if !validVolume.MatchString(name) {
+		return ErrNotFound
+	}
+	return c.do(ctx, http.MethodDelete, "/volumes/"+name, nil, nil)
+}
+
+// Remove removes a container, also if it runs. Its volumes stay.
+func (c *Client) Remove(ctx context.Context, id string) error {
+	if !validID.MatchString(id) {
+		return ErrInvalidID
+	}
+	return c.do(ctx, http.MethodDelete, "/containers/"+id, url.Values{"force": {"1"}}, nil)
+}
+
+// Rename gives a container another name.
+func (c *Client) Rename(ctx context.Context, id, name string) error {
+	return c.act(ctx, id, "rename", url.Values{"name": {name}})
+}

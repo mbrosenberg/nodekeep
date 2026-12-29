@@ -68,6 +68,8 @@ func NewServer(opts Options) *http.Server {
 	s.registerApps()
 	s.registerSecrets()
 	s.registerTerminal()
+	s.registerDocker()
+	s.registerFiles()
 
 	mux := http.NewServeMux()
 	options := connect.WithHandlerOptions(connect.WithInterceptors(errorInterceptor{}), connect.WithReadMaxBytes(maxRequestBytes))

@@ -14,7 +14,7 @@ test('no page is wider than a phone', async ({ page }) => {
   await signIn(page, '/apps')
   for (const path of [
     '/apps', '/apps/photos', '/apps/photos/configuration', '/apps/photos/compose', '/apps/photos/versions', '/add-app',
-    '/containers/photos-web', '/containers/photos-web/logs', '/containers/photos-web/terminal', '/platform',
+    '/containers/photos-web', '/containers/photos-web/logs', '/containers/photos-web/terminal', '/platform', '/docker', '/docker/volumes', '/docker/volumes/photos_data', '/docker/volumes/photos_data/file', '/docker/unmanaged', '/add-app?container=wiki',
     '/secrets', '/secrets/access', '/secrets/reads', '/secrets/vault', '/secrets/add', '/secrets/edit?path=apps/photos&name=DB_PASSWORD', '/history',
   ]) {
     await page.goto(path)

@@ -35,12 +35,17 @@ function ContainerPage({ children }: { children: (shown: Shown) => ReactNode }) 
           <Page
             title={name}
             path={[
-              ...(app ? [{ title: 'Apps', link: { to: '/apps' } as const }] : [{ title: 'Platform', link: { to: '/platform' } as const }]),
+              ...(app ? [{ title: 'Apps', link: { to: '/apps' } as const }] : [platform ? { title: 'Platform', link: { to: '/platform' } as const } : { title: 'Docker', link: { to: '/docker/unmanaged' } as const }]),
               ...(app ? [{ title: workloadTitle, link: { to: '/apps/$name', params: { name: workload } } as const }] : []),
             ]}
             status={<Status tone={state.tone}>{state.text}</Status>}
             text={container.image}
-            actions={workload && <Power single subject={name} workload={workload} containers={[container]} canStop={canStop} />}
+            actions={
+              <>
+                {!workload && <ButtonLink word="Take over" to="/add-app" search={{ container: name }} />}
+                <Power single subject={name} workload={workload} containers={[container]} canStop={canStop} />
+              </>
+            }
           >
             <Tabs
               label={name}
@@ -153,7 +158,14 @@ function Overview({ shown }: { shown: Shown }) {
             empty="It keeps nothing outside of itself."
             columns={[
               { title: 'In the container', cell: (mount) => <span className="break-all">{mount.target}</span> },
-              { title: 'On the node', cell: (mount) => <span className="break-all">{mount.source || 'In memory'}</span> },
+              { title: 'On the node', cell: (mount) =>
+                  mount.source && !mount.source.startsWith('/') ? (
+                    <Link to="/docker/volumes/$name" params={{ name: mount.source }} className="link break-all">
+                      {mount.source}
+                    </Link>
+                  ) : (
+                    <span className="break-all">{mount.source || 'In memory'}</span>
+                  ) },
               { title: 'Access', cell: (mount) => (mount.readOnly ? 'read only' : 'read, write') },
             ]}
           />

@@ -1,6 +1,6 @@
 import { type FormEvent, useState } from 'react'
-import { useMutation } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { useNavigate, useSearch } from '@tanstack/react-router'
 import { api, messageOf, Topic, useCall } from '../api'
 import type { App, DraftAppResponse, Repository } from '../gen/nodekeep/v1/app_pb'
 import { Access } from '../gen/nodekeep/v1/route_pb'
@@ -16,6 +16,24 @@ import { useComposition } from './use-composition'
 type Source = { case: 'repository' | 'image' | 'compose'; value: string }
 
 export function AddAppPage() {
+  const { container } = useSearch({ from: '/add-app' })
+  return container ? <TakeOver container={container} /> : <New />
+}
+
+/** Makes an app of a container that nobody manages. */
+function TakeOver({ container }: { container: string }) {
+  const navigate = useNavigate()
+  // The user edits the proposal, so it must not change on its own.
+  const draft = useQuery({ queryKey: ['take-over', container], queryFn: ({ signal }) => api.draftApp({ source: { case: 'container', value: container } }, { signal }), staleTime: Infinity, gcTime: 0 })
+  if (draft.data?.app) return <SetUpApp app={draft.data.app} draft={draft.data} takeOver={container} onBack={() => void navigate({ to: '/docker/unmanaged' })} />
+  return (
+    <Page title={`Take over ${container}`} path={[{ title: 'Docker', link: { to: '/docker/unmanaged' } }]}>
+      <Load from={draft}>{() => null}</Load>
+    </Page>
+  )
+}
+
+function New() {
   const draft = useMutation({ mutationFn: (source: Source) => api.draftApp({ source }) })
   const app = draft.data?.app
   if (app && draft.data) return <SetUpApp app={app} draft={draft.data} onBack={() => draft.reset()} />
@@ -155,7 +173,7 @@ function Repositories({ value, onChange }: { value: string; onChange: (value: st
   )
 }
 
-function SetUpApp({ app, draft, onBack }: { app: App; draft: DraftAppResponse; onBack: () => void }) {
+function SetUpApp({ app, draft, takeOver, onBack }: { app: App; draft: DraftAppResponse; takeOver?: string; onBack: () => void }) {
   const suggested = app.routes[0]
   const [title, setTitle] = useState(app.title)
   const [compose, setCompose] = useState(app.compose)
@@ -181,6 +199,7 @@ function SetUpApp({ app, draft, onBack }: { app: App; draft: DraftAppResponse; o
         compose,
         values: missing.map(({ name }) => ({ name, value: values[name] ?? '' })),
         keepPorts,
+        takeOver,
         route: address
           ? {
               host: route.host,
@@ -198,6 +217,11 @@ function SetUpApp({ app, draft, onBack }: { app: App; draft: DraftAppResponse; o
   return (
     <Page title={`Set up ${app.title}`} path={[{ title: 'Apps', link: { to: '/apps' } }]} text={app.source && `From ${app.source.repository} on GitHub`}>
       <form onSubmit={save} className="flex flex-col gap-6">
+        {draft.replaces.length > 0 && (
+          <Note tone="calm" title={`The app takes the place of ${draft.replaces.join(', ')}`}>
+            It uses the same volumes. If it does not work, Nodekeep starts the old {draft.replaces.length > 1 ? 'containers' : 'container'} again.
+          </Note>
+        )}
         {draft.workflow && (
           <Note tone="high" title="The repository has no image yet">
             <p>Add this file as .github/workflows/image.yaml to the repository, and publish a release. GitHub then builds the image, and you can add the app. A private image also needs the token for private images, under Secrets.</p>

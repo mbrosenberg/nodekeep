@@ -1,6 +1,7 @@
 package fake
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -73,9 +74,12 @@ func (h *Host) resolve(ctx context.Context, c command.Command, project string) (
 	if err != nil {
 		return nil, err
 	}
+	// Compose escapes the dollar signs of its answer.
+	data = bytes.ReplaceAll(data, []byte("$$"), []byte("$"))
 	var file struct {
 		Services map[string]json.RawMessage
 		Networks map[string]struct{ Name string }
+		Volumes  map[string]struct{ Name string }
 	}
 	if err := json.Unmarshal(data, &file); err != nil {
 		return nil, err
@@ -89,6 +93,7 @@ func (h *Host) resolve(ctx context.Context, c command.Command, project string) (
 			Labels      map[string]string
 			Networks    map[string]any
 			Memory      string `json:"mem_limit"`
+			Volumes     []struct{ Type, Source string }
 			Ports       []struct {
 				Target    int
 				Published string
@@ -110,6 +115,11 @@ func (h *Host) resolve(ctx context.Context, c command.Command, project string) (
 		}
 		for _, port := range service.Ports {
 			container.Ports[port.Published] = strconv.Itoa(port.Target) + "/tcp"
+		}
+		for _, volume := range service.Volumes {
+			if volume.Type == "volume" {
+				container.Volumes = append(container.Volumes, file.Volumes[volume.Source].Name)
+			}
 		}
 		slices.Sort(container.Networks)
 		containers = append(containers, container)

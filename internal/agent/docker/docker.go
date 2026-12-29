@@ -61,11 +61,13 @@ type Container struct {
 	ID          string
 	Name        string
 	Image       string
-	Status      string // for example "Up 2 days (healthy)"
-	State       string // for example "running"
-	Health      string // "none", "starting", "healthy", or "unhealthy"
-	Stack       string // Compose project
-	Service     string // Compose service
+	ImageID     string
+	Volumes     []string // by name
+	Status      string   // for example "Up 2 days (healthy)"
+	State       string   // for example "running"
+	Health      string   // "none", "starting", "healthy", or "unhealthy"
+	Stack       string   // Compose project
+	Service     string   // Compose service
 	CreatedAt   time.Time
 	MemoryBytes *uint64
 	MemoryLimit *uint64
@@ -175,6 +177,10 @@ func (c *Client) getJSON(ctx context.Context, path string, query url.Values, tar
 		return err
 	}
 	defer resp.Body.Close()
+	return decode(resp, target)
+}
+
+func decode(resp *http.Response, target any) error {
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(target); err != nil {
 		return fmt.Errorf("%w: decode response: %w", ErrUnavailable, err)
 	}
@@ -199,10 +205,12 @@ func (c *Client) List(ctx context.Context) ([]Container, error) {
 		ID      string `json:"Id"`
 		Names   []string
 		Image   string
+		ImageID string
 		Created int64
 		State   string
 		Status  string
 		Labels  map[string]string
+		Mounts  []struct{ Type, Name string }
 	}
 	if err := c.getJSON(ctx, "/containers/json", url.Values{"all": {"1"}}, &list); err != nil {
 		return nil, err
@@ -216,7 +224,15 @@ func (c *Client) List(ctx context.Context) ([]Container, error) {
 		// Labels come from images too, so this one may have any content.
 		var secrets map[string]string
 		_ = json.Unmarshal([]byte(item.Labels[SecretsLabel]), &secrets)
+		var volumes []string
+		for _, mount := range item.Mounts {
+			if mount.Type == "volume" {
+				volumes = append(volumes, mount.Name)
+			}
+		}
 		containers = append(containers, Container{
+			ImageID:   item.ImageID,
+			Volumes:   volumes,
 			Secrets:   secrets,
 			ID:        item.ID,
 			Name:      name,
