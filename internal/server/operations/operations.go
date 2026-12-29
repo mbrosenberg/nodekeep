@@ -36,12 +36,27 @@ type Executor interface {
 	StartSync(ctx context.Context, actor string) (runs.Run, error)
 	StartApply(ctx context.Context, stack, commit, actor string) (runs.Run, error)
 	StartRestart(ctx context.Context, containerID, actor string) (runs.Run, error)
-	StartScan(ctx context.Context, actor string) (runs.Run, error)
+	// StartScan scans the images of all containers, or of those that the filter
+	// names. It returns telemetry.ErrNoTarget if the filter names none.
+	StartScan(ctx context.Context, filter telemetry.ScanFilter, actor string) (runs.Run, error)
 	StartBackup(ctx context.Context, actor string) (runs.Run, error)
 	StartRestoreTest(ctx context.Context, actor string) (runs.Run, error)
 	StartUpdate(ctx context.Context, actor string) (runs.Run, error)
 	StartBaselineCheck(ctx context.Context, actor string) (runs.Run, error)
 	StartBaselineApply(ctx context.Context, actor string) (runs.Run, error)
+	// StartImageUpdate changes the tag of the image of a service in the
+	// configuration repository, and applies the stack. The commit is the one of
+	// the review.
+	StartImageUpdate(ctx context.Context, stack, service, tag, commit, actor string) (runs.Run, error)
+	// StartFirewallApply brings the firewall of the host to the state in
+	// firewall.yaml. The commit is the one of the review, or empty.
+	StartFirewallApply(ctx context.Context, commit, actor string) (runs.Run, error)
+	// StartSelfUpgrade upgrades Nodekeep on the host to a version like "v1.2.3".
+	StartSelfUpgrade(ctx context.Context, version, actor string) (runs.Run, error)
+	// Upgrade returns the state of the upgrade of Nodekeep that a run has
+	// started. Unlike the run, the executor remembers it after a restart. It
+	// returns runs.ErrNotFound if the run has not begun an upgrade.
+	Upgrade(ctx context.Context, id string) (runs.Run, error)
 	// Run and RunLogs return runs.ErrNotFound for runs that the executor does not
 	// know, for example because it was restarted.
 	Run(ctx context.Context, id string) (runs.Run, error)
@@ -100,10 +115,21 @@ func (m *Manager) Restart(ctx context.Context, container telemetry.Container, ac
 	return m.start(ctx, run, func(ctx context.Context) (runs.Run, error) { return m.executor.StartRestart(ctx, container.ID, actor) })
 }
 
-// Scan looks for vulnerabilities in the images of the containers.
-func (m *Manager) Scan(ctx context.Context, actor string) (runs.Run, <-chan struct{}, error) {
-	run := runs.Run{Kind: runs.KindSecurityScan, Title: "Scan images for vulnerabilities", Target: runs.TargetImages, Actor: actor}
-	return m.start(ctx, run, func(ctx context.Context) (runs.Run, error) { return m.executor.StartScan(ctx, actor) })
+// Scan looks for vulnerabilities in the images of the containers: of all of
+// them, or of those that the filter names.
+func (m *Manager) Scan(ctx context.Context, filter telemetry.ScanFilter, actor string) (runs.Run, <-chan struct{}, error) {
+	title := "Scan images for vulnerabilities"
+	switch {
+	case filter.Image != "":
+		title = "Scan the image " + filter.Image
+	case filter.Container != "":
+		title = "Scan the image of " + filter.Container
+	case filter.Stack != "":
+		title = "Scan the images of " + filter.Stack
+	}
+	// One scan at a time, whatever it covers: the target is the same.
+	run := runs.Run{Kind: runs.KindSecurityScan, Title: title, Target: runs.TargetImages, Actor: actor}
+	return m.start(ctx, run, func(ctx context.Context) (runs.Run, error) { return m.executor.StartScan(ctx, filter, actor) })
 }
 
 // Backup backs up the host.
@@ -134,6 +160,27 @@ func (m *Manager) CheckBaseline(ctx context.Context, actor string) (runs.Run, <-
 func (m *Manager) ApplyBaseline(ctx context.Context, actor string) (runs.Run, <-chan struct{}, error) {
 	run := runs.Run{Kind: runs.KindBaselineApply, Title: "Apply host baseline", Target: runs.TargetHost, Actor: actor}
 	return m.start(ctx, run, func(ctx context.Context) (runs.Run, error) { return m.executor.StartBaselineApply(ctx, actor) })
+}
+
+// UpdateImage changes the tag of the image of a service in the configuration
+// repository, and applies the stack.
+func (m *Manager) UpdateImage(ctx context.Context, stack, service, tag, commit, actor string) (runs.Run, <-chan struct{}, error) {
+	run := runs.Run{Kind: runs.KindImageUpdate, Title: fmt.Sprintf("Update %s of %s to %s", service, stack, tag), Target: stack, Actor: actor, CommitSHA: commit}
+	return m.start(ctx, run, func(ctx context.Context) (runs.Run, error) {
+		return m.executor.StartImageUpdate(ctx, stack, service, tag, commit, actor)
+	})
+}
+
+// ApplyFirewall brings the firewall of the host to the state in firewall.yaml.
+func (m *Manager) ApplyFirewall(ctx context.Context, commit, actor string) (runs.Run, <-chan struct{}, error) {
+	run := runs.Run{Kind: runs.KindFirewallApply, Title: "Apply firewall rules", Target: runs.TargetHost, Actor: actor, CommitSHA: commit}
+	return m.start(ctx, run, func(ctx context.Context) (runs.Run, error) { return m.executor.StartFirewallApply(ctx, commit, actor) })
+}
+
+// SelfUpgrade upgrades Nodekeep on the host to the given version.
+func (m *Manager) SelfUpgrade(ctx context.Context, version, actor string) (runs.Run, <-chan struct{}, error) {
+	run := runs.Run{Kind: runs.KindSelfUpgrade, Title: "Upgrade Nodekeep to " + version, Target: runs.TargetHost, Actor: actor}
+	return m.start(ctx, run, func(ctx context.Context) (runs.Run, error) { return m.executor.StartSelfUpgrade(ctx, version, actor) })
 }
 
 // claim reserves the target for a run and returns a function that releases it, or
@@ -200,8 +247,10 @@ func reason(err error) string {
 	case errors.Is(err, context.DeadlineExceeded):
 		// The answer is missing, which does not mean that nothing happened.
 		return "The host agent did not confirm the run in time. The outcome is unknown"
-	case errors.Is(err, telemetry.ErrNotFound), errors.Is(err, telemetry.ErrNoStack):
+	case errors.Is(err, telemetry.ErrNotFound), errors.Is(err, telemetry.ErrNoStack), errors.Is(err, telemetry.ErrNoService), errors.Is(err, telemetry.ErrNoTarget):
 		return "The target does not exist"
+	case errors.Is(err, telemetry.ErrInvalid):
+		return "The host agent does not accept the request"
 	case errors.Is(err, telemetry.ErrUnavailable):
 		return "The host agent is unavailable"
 	}
@@ -259,6 +308,9 @@ func (m *Manager) follow(run runs.Run, lastLine int, release func()) <-chan stru
 
 			state, line, err := m.copyProgress(run, lastLine)
 			lastLine = line
+			if run.Kind == runs.KindSelfUpgrade {
+				state, err = m.upgradeState(run, state, err)
+			}
 			switch {
 			case m.ctx.Err() != nil:
 				return
@@ -285,6 +337,28 @@ func (m *Manager) follow(run runs.Run, lastLine int, release func()) <-chan stru
 		}
 	})
 	return done
+}
+
+// upgradeState returns the state of an upgrade of Nodekeep, given what the agent
+// says about its run. The run does not tell how the upgrade ends: the upgrade
+// restarts the agent, which ends the run, and the next agent does not know it.
+// The record that the agent keeps of the upgrade does, also after this server
+// was restarted too.
+func (m *Manager) upgradeState(run, state runs.Run, err error) (runs.Run, error) {
+	switch {
+	case err == nil && state.Status == runs.StatusRunning:
+		// The record ends with the run or after it, so it has nothing to add yet.
+		return state, nil
+	case err != nil && !errors.Is(err, runs.ErrNotFound):
+		return state, err
+	}
+	recorded, recordErr := m.executor.Upgrade(m.ctx, run.AgentRunID)
+	if errors.Is(recordErr, runs.ErrNotFound) {
+		// The run has ended before the upgrade began, and tells why, or the agent
+		// has lost both.
+		return state, err
+	}
+	return recorded, recordErr
 }
 
 // copyProgress stores new log lines of a run. It returns the state of the run

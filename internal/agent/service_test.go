@@ -19,11 +19,13 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/baseline/baselinetest"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/faketool"
+	"github.com/mbrosenberg/nodekeep/internal/agent/firewall"
 	"github.com/mbrosenberg/nodekeep/internal/agent/gitops"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 	"github.com/mbrosenberg/nodekeep/internal/agent/openbao"
 	"github.com/mbrosenberg/nodekeep/internal/agent/openbao/openbaotest"
 	"github.com/mbrosenberg/nodekeep/internal/agent/posture"
+	"github.com/mbrosenberg/nodekeep/internal/agent/selfupgrade"
 	"github.com/mbrosenberg/nodekeep/internal/agentclient"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1/nodekeepv1connect"
@@ -46,13 +48,23 @@ type fakeEngine struct{ err error }
 
 func (e fakeEngine) Containers(context.Context) ([]docker.Container, error) {
 	used := uint64(74 << 20)
-	return []docker.Container{{ID: testID, Name: "budget-web", Image: "demo/budget:1.4.2", State: "running", Health: "healthy", MemoryBytes: &used}}, e.err
+	return []docker.Container{{
+		ID: testID, Name: "budget-web", Image: "demo/budget:1.4.2", State: "running", Health: "healthy", MemoryBytes: &used, Stack: "budget", Service: "web",
+	}}, e.err
 }
 
 func (e fakeEngine) List(ctx context.Context) ([]docker.Container, error) { return e.Containers(ctx) }
 
+// Inspect describes a container that is confined in every way but one: it
+// publishes a port to other hosts.
 func (e fakeEngine) Inspect(context.Context, string) (docker.Detail, error) {
-	return docker.Detail{Image: "demo/budget:1.4.2", State: "running"}, e.err
+	return docker.Detail{
+		Image: "demo/budget:1.4.2", State: "running", MemoryLimit: 256 << 20,
+		Confinement: docker.Confinement{
+			User: "10001:10001", ReadonlyRootfs: true, CapDrop: []string{"ALL"}, NoNewPrivileges: true, NetworkMode: "budget_default", Networks: []string{"budget_default"},
+			Published: []docker.PublishedPort{{HostPort: 8080, Port: 8080, Protocol: "tcp"}},
+		},
+	}, e.err
 }
 
 func (e fakeEngine) Restart(context.Context, string) error { return e.err }
@@ -78,8 +90,28 @@ func newRepository(t *testing.T) string {
 	if err := os.MkdirAll(stack, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(stack, "compose.yaml"), []byte("services:\n  web:\n    image: demo/budget:1.4.2\n"), 0o600); err != nil {
-		t.Fatal(err)
+	for path, content := range map[string]string{
+		filepath.Join(stack, "compose.yaml"): "services:\n  web:\n    image: demo/budget:1.4.2\n",
+		filepath.Join(directory, "waivers.yaml"): `version: 1
+waivers:
+  - cve_id: CVE-2099-0001
+    image: demo/budget
+    reason: The service never calls the vulnerable function.
+    expires_at: 2099-12-31
+  - cve_id: CVE-2099-0002
+    stack: notes
+    reason: Accepted until the next release.
+    expires_at: 2020-01-31
+`,
+		filepath.Join(directory, "firewall.yaml"): `version: 1
+rules:
+  - {port: 22, proto: tcp, action: limit, comment: SSH}
+  - {port: "80,443", proto: tcp, action: allow, comment: Reverse proxy}
+`,
+	} {
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for _, args := range [][]string{
 		{"init", "--quiet", "--initial-branch=main"},
@@ -145,7 +177,34 @@ esac`)
 	opts.Scanner = posture.NewScanner(posture.ScannerConfig{}, opts.Engine, opts.Runs)
 	opts.Updates = posture.NewUpdater(posture.UpdaterConfig{Schedule: "Sundays at 05:00", RebootSchedule: "Sundays at 05:30"}, opts.Runs)
 	opts.Baseline = baselinetest.New(t, opts.Runs)
+
+	// A firewall that is on, with a rule for SSH and one that nobody has declared.
+	// Every change succeeds, and is written to the file that the test may read.
+	firewallCalls = filepath.Join(directory, "ufw-calls")
+	faketool.Install(t, "ufw", `case "$*" in
+"status verbose") printf 'Status: active\nDefault: deny (incoming), allow (outgoing), disabled (routed)\n' ;;
+"show added") printf "Added user rules (see 'ufw status' for running firewall):\nufw limit 22/tcp comment 'SSH'\nufw allow 9000/tcp\n" ;;
+*) echo "$*" >> '`+firewallCalls+`'; echo "Rules updated" ;;
+esac`)
+	faketool.Install(t, "sshd", `echo "port 22"`)
+	opts.Firewall = firewall.New(firewall.Config{}, opts.Runs)
+
+	// An installation whose upgrade script never gets to run: systemd takes the
+	// unit and reports that it is not active.
+	script := filepath.Join(directory, "upgrade.sh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	upgradeCalls = filepath.Join(directory, "systemd-run-calls")
+	faketool.Install(t, "systemd-run", `for argument; do printf '%s\n' "$argument" >> '`+upgradeCalls+`'; done`)
+	faketool.Install(t, "systemctl", "exit 3")
+	opts.SelfUpgrade = selfupgrade.New(selfupgrade.Config{Version: "1.2.3", Script: script, StateDir: filepath.Join(directory, "self-upgrade")}, opts.Runs)
 }
+
+// firewallCalls and upgradeCalls are the files in which the programs that stand
+// for UFW and systemd-run record what they were asked to do. Tests that install
+// programs cannot run in parallel, so one of each is enough.
+var firewallCalls, upgradeCalls string
 
 // newStoreClient returns a client for a fake OpenBao server.
 func newStoreClient(t *testing.T, store *openbaotest.Server) *openbao.Client {
@@ -313,6 +372,40 @@ func calls(client nodekeepv1connect.AgentServiceClient) map[string]func(context.
 		},
 		"updates.apply": func(ctx context.Context) error {
 			_, err := client.ApplyHostUpdates(ctx, connect.NewRequest(&nodekeepv1.ApplyHostUpdatesRequest{Initiator: "alex@example.com"}))
+			return err
+		},
+		"containers.hardening.read": func(ctx context.Context) error {
+			_, err := client.GetContainerHardening(ctx, connect.NewRequest(&nodekeepv1.GetContainerHardeningRequest{}))
+			return err
+		},
+		"images.updates.read": func(ctx context.Context) error {
+			_, err := client.GetImageUpdates(ctx, connect.NewRequest(&nodekeepv1.GetImageUpdatesRequest{}))
+			return err
+		},
+		// The review and the apply ask for different tags, so that each of them is a
+		// change whichever comes first.
+		"images.update.review": func(ctx context.Context) error {
+			_, err := client.ReviewImageUpdate(ctx, connect.NewRequest(&nodekeepv1.ReviewImageUpdateRequest{Stack: "budget", Service: "web", Tag: "1.5.0"}))
+			return err
+		},
+		"images.update.apply": func(ctx context.Context) error {
+			_, err := client.ApplyImageUpdate(ctx, connect.NewRequest(&nodekeepv1.ApplyImageUpdateRequest{Stack: "budget", Service: "web", Tag: "1.6.0", Initiator: "alex@example.com"}))
+			return err
+		},
+		"firewall.status.read": func(ctx context.Context) error {
+			_, err := client.GetFirewallStatus(ctx, connect.NewRequest(&nodekeepv1.GetFirewallStatusRequest{}))
+			return err
+		},
+		"firewall.apply": func(ctx context.Context) error {
+			_, err := client.ApplyFirewall(ctx, connect.NewRequest(&nodekeepv1.ApplyFirewallRequest{Initiator: "alex@example.com"}))
+			return err
+		},
+		"self_upgrade.status.read": func(ctx context.Context) error {
+			_, err := client.GetSelfUpgradeStatus(ctx, connect.NewRequest(&nodekeepv1.GetSelfUpgradeStatusRequest{}))
+			return err
+		},
+		"self_upgrade.apply": func(ctx context.Context) error {
+			_, err := client.ApplySelfUpgrade(ctx, connect.NewRequest(&nodekeepv1.ApplySelfUpgradeRequest{Version: "v1.2.4", Initiator: "alex@example.com"}))
 			return err
 		},
 	}

@@ -71,6 +71,11 @@ reset 1.0.0 1.0.0
 run_test script install.sh "release=$root/release; install_files"
 expect "The old version is known until the installation is complete" test "$(cat "$root/share/VERSION")" = 1.0.0
 expect "The reference files are replaced" test -f "$root/share/platform/nodekeep/compose.yaml"
+# The agent starts this copy when an administrator upgrades Nodekeep from its interface.
+unit=$deploy/systemd/nodekeep-agent.service
+expect "The upgrade script is among them" test -f "$root/share/upgrade.sh"
+expect "The unit names that upgrade script" grep -qx \
+  "Environment=NODEKEEP_AGENT_UPGRADE_SCRIPT=$(sed -n 's/^readonly share=//p' "$deploy/install.sh")/upgrade.sh" "$unit"
 
 fake docker </dev/null
 existing='adopt=true network=platform; check_existing'
@@ -91,22 +96,34 @@ reset 1.0.0 1.1.0
 run_test script install.sh "version=1.0.0; $existing"
 expect "The stacks must have the same version" prints 'has NODEKEEP_VERSION=1.1.0, not 1.0.0'
 
-# --- Drop-ins. The network drop-in would limit the agent if systemd read it last.
+# --- Drop-ins. The network drop-in would limit the agent if systemd read it after one that
+# removes the sandbox.
 reset 1.0.0 1.0.0
 fake ansible-playbook </dev/null
 run_test script install.sh 'dry_run=true; enable_baseline'
 expect "The drop-in of the baseline is installed" prints 'nodekeep-agent.service.d/zz-baseline.conf'
-last=$(printf '%s\n' network.conf backups.conf updates.conf zz-baseline.conf | LC_ALL=C sort | tail -n 1)
-expect "systemd reads it last" test "$last" = zz-baseline.conf
-cp "$deploy/systemd/nodekeep-agent-baseline.conf" "$root/share/systemd/"
-echo '# older' | tee -a "$root/share/systemd/nodekeep-agent-baseline.conf" >"$root/units/nodekeep-agent.service.d/zz-baseline.conf"
-cp "$root/share/systemd/nodekeep-agent-baseline.conf" "$root/units/nodekeep-agent.service.d/zz-baseline.conf"
-run_test script install.sh "release=$root/release; install_files"
-expect "The drop-in is updated" cmp "$deploy/systemd/nodekeep-agent-baseline.conf" "$root/units/nodekeep-agent.service.d/zz-baseline.conf"
-echo '# local' >>"$root/units/nodekeep-agent.service.d/zz-baseline.conf"
-run_test script install.sh "release=$root/release; install_files"
-expect "Local changes of the drop-in are reported" prints 'zz-baseline.conf has local changes'
-expect "Local changes of the drop-in stay" grep -q '^# local' "$root/units/nodekeep-agent.service.d/zz-baseline.conf"
+expect "The drop-in of the firewall switches the firewall on" grep -qx 'Environment=NODEKEEP_AGENT_FIREWALL=true' \
+  "$deploy/systemd/nodekeep-agent-firewall.conf"
+# The agent asks the kernel for the network interfaces to find out whether it has network
+# access, and looks for newer images and releases only then.
+expect "The network drop-in lets the agent see the network interfaces" grep -q '^RestrictAddressFamilies=.* AF_NETLINK$' \
+  "$deploy/systemd/nodekeep-agent-network.conf"
+for name in baseline firewall; do
+  installed=$root/units/nodekeep-agent.service.d/zz-$name.conf
+  last=$(printf '%s\n' network.conf backups.conf updates.conf "zz-$name.conf" | LC_ALL=C sort | tail -n 1)
+  expect "systemd reads the drop-in last ($name)" test "$last" = "zz-$name.conf"
+  for installer in install.sh upgrade.sh; do
+    cp "$deploy/systemd/nodekeep-agent-$name.conf" "$root/share/systemd/"
+    echo '# older' >>"$root/share/systemd/nodekeep-agent-$name.conf"
+    cp "$root/share/systemd/nodekeep-agent-$name.conf" "$installed"
+    run_test script "$installer" "release=$root/release; install_files"
+    expect "The drop-in is updated ($name, $installer)" cmp "$deploy/systemd/nodekeep-agent-$name.conf" "$installed"
+  done
+  echo '# local' >>"$installed"
+  run_test script install.sh "release=$root/release; install_files"
+  expect "Local changes of the drop-in are reported ($name)" prints "zz-$name.conf has local changes"
+  expect "Local changes of the drop-in stay ($name)" grep -q '^# local' "$installed"
+done
 
 # --- Packages for the baseline
 if ! /usr/bin/python3 -c 'import apt' 2>/dev/null; then
@@ -328,6 +345,16 @@ expect "The example stacks stay out of the network of the control plane" not gre
 for name in CONTROL_NETWORK POCKET_ID_UID POCKET_ID_TRUST_PROXY; do
   expect "The example settings contain $name" grep -q "^$name=." "$deploy/platform/platform.env.example"
 done
+
+# --- The secrets of a stack with a secrets.yaml. The agent writes them where the unit lets
+# it, and where the example stack looks for them.
+secrets=$(sed -n 's/^Environment=NODEKEEP_AGENT_SECRETS_DIR=//p' "$unit")
+expect "The unit names a directory in memory for the secrets" test "$secrets" != "${secrets#/run/}"
+expect "systemd creates that directory" grep -qx "RuntimeDirectory=${secrets#/run/}" "$unit"
+expect "Only root can open it" grep -qx 'RuntimeDirectoryMode=0700' "$unit"
+expect "It stays when the agent restarts" grep -qx 'RuntimeDirectoryPreserve=yes' "$unit"
+expect "The example stack reads its secrets there" grep -qx "      - $secrets/budget/secrets.env" \
+  "$deploy/examples/config-repo/stacks/budget/compose.yaml"
 
 # --- Credentials for OpenBao. The secret IDs are files.
 fake docker <<'END'

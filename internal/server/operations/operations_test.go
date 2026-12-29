@@ -28,6 +28,8 @@ type fakeAgent struct {
 	lines    []runs.LogLine
 	started  int
 	observed func() // called before a run is started
+	// upgrade is the record of the upgrade that the run agent-1 has begun, if any.
+	upgrade *runs.Run
 }
 
 func (a *fakeAgent) start(kind string) (runs.Run, error) {
@@ -56,8 +58,46 @@ func (a *fakeAgent) StartRestart(context.Context, string, string) (runs.Run, err
 	return a.start(runs.KindContainerRestart)
 }
 
-func (a *fakeAgent) StartScan(context.Context, string) (runs.Run, error) {
+func (a *fakeAgent) StartScan(context.Context, telemetry.ScanFilter, string) (runs.Run, error) {
 	return a.start(runs.KindSecurityScan)
+}
+
+func (a *fakeAgent) StartImageUpdate(context.Context, string, string, string, string, string) (runs.Run, error) {
+	return a.start(runs.KindImageUpdate)
+}
+
+func (a *fakeAgent) StartFirewallApply(context.Context, string, string) (runs.Run, error) {
+	return a.start(runs.KindFirewallApply)
+}
+
+func (a *fakeAgent) StartSelfUpgrade(context.Context, string, string) (runs.Run, error) {
+	return a.start(runs.KindSelfUpgrade)
+}
+
+func (a *fakeAgent) Upgrade(_ context.Context, id string) (runs.Run, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.failure != nil && !errors.Is(a.failure, runs.ErrNotFound) {
+		return runs.Run{}, a.failure
+	}
+	if a.upgrade == nil || id != "agent-1" {
+		return runs.Run{}, runs.ErrNotFound
+	}
+	return *a.upgrade, nil
+}
+
+// record sets what the agent remembers of the upgrade.
+func (a *fakeAgent) record(status, summary string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.upgrade = &runs.Run{ID: "agent-1", Status: status, Summary: summary}
+}
+
+// fail makes the agent answer every question about a run with an error.
+func (a *fakeAgent) fail(err error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.failure = err
 }
 
 func (a *fakeAgent) StartBackup(context.Context, string) (runs.Run, error) {
@@ -213,7 +253,15 @@ func TestMaintenanceIsRecorded(t *testing.T) {
 			start        func(context.Context, string) (runs.Run, <-chan struct{}, error)
 			kind, target string
 		}{
-			{m.Scan, runs.KindSecurityScan, "images"},
+			{func(ctx context.Context, actor string) (runs.Run, <-chan struct{}, error) {
+				return m.Scan(ctx, telemetry.ScanFilter{}, actor)
+			}, runs.KindSecurityScan, "images"},
+			{func(ctx context.Context, actor string) (runs.Run, <-chan struct{}, error) {
+				return m.ApplyFirewall(ctx, "", actor)
+			}, runs.KindFirewallApply, "host"},
+			{func(ctx context.Context, actor string) (runs.Run, <-chan struct{}, error) {
+				return m.SelfUpgrade(ctx, "v1.3.0", actor)
+			}, runs.KindSelfUpgrade, "host"},
 			{m.Backup, runs.KindBackup, "backups"},
 			{m.RestoreTest, runs.KindRestoreTest, "backups"},
 			{m.Update, runs.KindHostUpdates, "host"},
@@ -235,6 +283,144 @@ func TestMaintenanceIsRecorded(t *testing.T) {
 		}
 		expectAudit(t, db, want...)
 	})
+}
+
+func TestScopeOfScanIsInTitle(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		db, agent := openStore(t), &fakeAgent{}
+		m := NewManager(db, agent, sse.NewBroker(), nil)
+		defer m.Close()
+		for title, filter := range map[string]telemetry.ScanFilter{
+			"Scan images for vulnerabilities":    {},
+			"Scan the image demo/photos:2.4.1":   {Image: "demo/photos:2.4.1"},
+			"Scan the image of photos-web":       {Container: "photos-web"},
+			"Scan the images of photos":          {Stack: "photos"},
+			"Scan the image demo/notes:0.108.26": {Image: "demo/notes:0.108.26", Stack: "notes"},
+		} {
+			run, done, err := m.Scan(t.Context(), filter, alex)
+			if err != nil || run.Title != title || run.Target != runs.TargetImages {
+				t.Errorf("Scan(%+v) = %+v, %v; want the title %q", filter, run, err, title)
+			}
+			agent.finish(runs.StatusSucceeded, "Done", "")
+			<-done
+		}
+	})
+}
+
+func TestImageUpdateIsRecorded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		db, agent := openStore(t), &fakeAgent{}
+		m := NewManager(db, agent, sse.NewBroker(), nil)
+		defer m.Close()
+		run, done, err := m.UpdateImage(t.Context(), "photos", "web", "2.5.0", commit, alex)
+		if err != nil || run.Kind != runs.KindImageUpdate || run.Title != "Update web of photos to 2.5.0" || run.Target != "photos" || run.CommitSHA != commit {
+			t.Fatalf("UpdateImage() = %+v, %v", run, err)
+		}
+		if _, _, err := m.UpdateImage(t.Context(), "photos", "worker", "2.5.0", commit, alex); !errors.As(err, new(*telemetry.ConflictError)) {
+			t.Errorf("second UpdateImage() of the stack = %v, want a conflict", err)
+		}
+		next := strings.Repeat("b", 40)
+		agent.finish(runs.StatusSucceeded, "Updated", next)
+		<-done
+		if run, err = db.Runs.Get(t.Context(), run.ID); err != nil || run.Status != runs.StatusSucceeded || run.CommitSHA != next {
+			t.Errorf("finished run = %+v, %v; want the commit of the change", run, err)
+		}
+		expectAudit(t, db,
+			alex+" | image.update | photos | success | run 1 requested at commit 0123456789ab",
+			alex+" | run.finish | photos | success | run 1 succeeded: Updated")
+
+		agent.refusal = telemetry.ErrNoService
+		if _, _, err := m.UpdateImage(t.Context(), "photos", "none", "2.5.0", commit, alex); !errors.Is(err, telemetry.ErrNoService) {
+			t.Errorf("UpdateImage() of an unknown service = %v, want ErrNoService", err)
+		}
+		if run, err := db.Runs.Get(t.Context(), "2"); err != nil || run.Status != runs.StatusFailed || run.Summary != "The target does not exist" {
+			t.Errorf("refused run = %+v, %v", run, err)
+		}
+	})
+}
+
+// TestSelfUpgradeOutlivesRestarts follows an upgrade, which restarts the agent
+// and the server.
+func TestSelfUpgradeOutlivesRestarts(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		db, agent := openStore(t), &fakeAgent{}
+		first := NewManager(db, agent, sse.NewBroker(), nil)
+		run, _, err := first.SelfUpgrade(t.Context(), "v1.3.0", alex)
+		if err != nil || run.Title != "Upgrade Nodekeep to v1.3.0" {
+			t.Fatalf("SelfUpgrade() = %+v, %v", run, err)
+		}
+		agent.log("Upgrading Nodekeep from v1.2.3 to v1.3.0")
+		agent.record(runs.StatusRunning, "")
+		time.Sleep(2 * fastInterval)
+
+		// The agent stops, which ends its run, but not the upgrade.
+		agent.finish(runs.StatusFailed, "The agent was stopped", "")
+		time.Sleep(2 * fastInterval)
+		if got, err := db.Runs.Get(t.Context(), run.ID); err != nil || got.Status != runs.StatusRunning {
+			t.Fatalf("run while the agent stops = %+v, %v; want it in progress", got, err)
+		}
+		agent.fail(telemetry.ErrUnavailable)
+		time.Sleep(5 * time.Second)
+		// The server is restarted as well.
+		first.Close()
+		second := NewManager(db, agent, sse.NewBroker(), nil)
+		defer second.Close()
+		if err := second.Resume(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		// The next agent does not know the run, and the upgrade is not over yet.
+		agent.fail(runs.ErrNotFound)
+		time.Sleep(5 * time.Second)
+		if got, err := db.Runs.Get(t.Context(), run.ID); err != nil || got.Status != runs.StatusRunning {
+			t.Fatalf("run after the restarts = %+v, %v; want it in progress", got, err)
+		}
+
+		agent.record(runs.StatusSucceeded, "Nodekeep v1.3.0 is running.")
+		time.Sleep(2 * slowInterval)
+		if got, err := db.Runs.Get(t.Context(), run.ID); err != nil || got.Status != runs.StatusSucceeded || got.Summary != "Nodekeep v1.3.0 is running." {
+			t.Errorf("finished run = %+v, %v", got, err)
+		}
+		if lines, err := db.Runs.Logs(t.Context(), run.ID, 0); err != nil || len(lines) != 1 {
+			t.Errorf("log = %+v, %v; want the line from before the restart", lines, err)
+		}
+		expectAudit(t, db,
+			alex+" | self.upgrade | host | success | run 1 requested",
+			alex+" | run.finish | host | success | run 1 succeeded: Nodekeep v1.3.0 is running.")
+	})
+}
+
+func TestSelfUpgradeThatFails(t *testing.T) {
+	for name, tt := range map[string]struct {
+		prepare func(*fakeAgent)
+		want    string
+	}{
+		"rolled back": {func(agent *fakeAgent) {
+			agent.record(runs.StatusFailed, "The upgrade to v1.3.0 did not take effect.")
+			agent.fail(runs.ErrNotFound)
+		}, "The upgrade to v1.3.0 did not take effect."},
+		// The run tells why no upgrade has begun.
+		"never begun": {func(agent *fakeAgent) {
+			agent.finish(runs.StatusFailed, "The upgrade script cannot be copied.", "")
+		}, "The upgrade script cannot be copied."},
+		"forgotten": {func(agent *fakeAgent) { agent.fail(runs.ErrNotFound) }, "The host agent was restarted during the run. The outcome is unknown"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				db, agent := openStore(t), &fakeAgent{}
+				m := NewManager(db, agent, sse.NewBroker(), nil)
+				defer m.Close()
+				run, done, err := m.SelfUpgrade(t.Context(), "v1.3.0", alex)
+				if err != nil {
+					t.Fatal(err)
+				}
+				tt.prepare(agent)
+				<-done
+				if run, err = db.Runs.Get(t.Context(), run.ID); err != nil || run.Status != runs.StatusFailed || run.Summary != tt.want {
+					t.Errorf("run = %+v, %v; want %q", run, err, tt.want)
+				}
+			})
+		})
+	}
 }
 
 func TestFailedAndRefusedRuns(t *testing.T) {

@@ -20,6 +20,7 @@ import (
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/runs"
+	"github.com/mbrosenberg/nodekeep/internal/stackclass"
 )
 
 const (
@@ -68,6 +69,13 @@ type Config struct {
 	// may name files in them in env_file, by their absolute path, and nowhere else.
 	// Without any, a stack uses files of the repository only.
 	EnvFileDirs []string
+	// SecretsDir is the absolute path of the directory to which the agent writes
+	// the secrets of the stacks that have a secrets.yaml. It should be in memory.
+	// Without it, such a stack is invalid.
+	SecretsDir string
+	// Secrets reads the values for those stacks. It is nil if the agent has no
+	// access to a secret store.
+	Secrets SecretReader
 	// DockerSocket is the socket that Compose connects to.
 	DockerSocket string
 	// GitCommand and DockerCommand are the programs to run, by default "git" and
@@ -79,6 +87,7 @@ type Config struct {
 type Engine struct {
 	config  Config
 	envDirs envDirs
+	render  renderDir
 	docker  Docker
 	tracker *runs.Tracker
 
@@ -109,13 +118,20 @@ func New(config Config, docker Docker, tracker *runs.Tracker) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
+	render, err := openRenderDir(config.Directory, config.SecretsDir)
+	if err != nil {
+		return nil, err
+	}
+	if render.configured != "" && envDirs.overlap(render.root) {
+		return nil, fmt.Errorf("--secrets-dir %q overlaps with a directory of --env-file-dir", config.SecretsDir)
+	}
 	if config.GitCommand == "" {
 		config.GitCommand = "git"
 	}
 	if config.DockerCommand == "" {
 		config.DockerCommand = "docker"
 	}
-	return &Engine{config: config, envDirs: envDirs, docker: docker, tracker: tracker, slot: make(chan struct{}, 1), settleTime: settleTime}, nil
+	return &Engine{config: config, envDirs: envDirs, render: render, docker: docker, tracker: tracker, slot: make(chan struct{}, 1), settleTime: settleTime}, nil
 }
 
 // name returns the name of the local copy, which is the target of a sync.
@@ -247,9 +263,23 @@ func (e *Engine) open(ctx context.Context) (revision string, files tree, names [
 	if files, err = openTree(e.config.Directory); err != nil {
 		return "", tree{}, nil, err
 	}
-	files.envDirs = e.envDirs
-	names, err = files.stackNames()
+	files.envDirs, files.render = e.envDirs, e.render
+	names, files.classes, err = files.stackNames()
 	return head.SHA, files, names, err
+}
+
+// Classes tells what the stacks are for, as far as nodekeep.yaml says so. For
+// every other stack, and for one that is not in the repository, the name
+// decides: see stackclass.Default.
+func (e *Engine) Classes() (stackclass.Classes, error) {
+	e.files.RLock()
+	defer e.files.RUnlock()
+	files, err := openTree(e.config.Directory)
+	if err != nil {
+		return nil, err
+	}
+	_, classes, err := files.listed()
+	return classes, err
 }
 
 // definitions reads all stacks in the local copy, including invalid ones.
@@ -280,23 +310,36 @@ func (e *Engine) definitions(ctx context.Context) (definitions map[string]defini
 
 // definition reads one stack in the local copy. It may be invalid.
 func (e *Engine) definition(ctx context.Context, name string) (stack definition, revision string, err error) {
+	stack, revision, _, err = e.definitionWith(ctx, name, nil)
+	return stack, revision, err
+}
+
+// definitionWith is like definition, and calls read with the stack before
+// anybody can change the files again, so that what read finds in them belongs to
+// the same commit as the definition. It returns what read returns.
+func (e *Engine) definitionWith(ctx context.Context, name string, read func(definition) ([]byte, error)) (stack definition, revision string, content []byte, err error) {
 	if !ValidName(name) {
-		return definition{}, "", ErrInvalidName
+		return definition{}, "", nil, ErrInvalidName
 	}
 	e.files.RLock()
 	defer e.files.RUnlock()
 	revision, files, names, err := e.open(ctx)
 	if err != nil {
-		return definition{}, "", err
+		return definition{}, "", nil, err
 	}
 	if !slices.Contains(names, name) {
-		return definition{}, "", ErrNotFound
+		return definition{}, "", nil, ErrNotFound
 	}
 	stacks := map[string]definition{name: files.definition(name)}
 	if err := e.committed(ctx, stacks); err != nil {
-		return definition{}, "", err
+		return definition{}, "", nil, err
 	}
-	return stacks[name], revision, nil
+	if read != nil {
+		if content, err = read(stacks[name]); err != nil {
+			return definition{}, "", nil, err
+		}
+	}
+	return stacks[name], revision, content, nil
 }
 
 // containers returns the containers of the wanted Compose projects by project.
@@ -468,6 +511,15 @@ func (e *Engine) apply(ctx context.Context, log *runs.Log, name, revision string
 		return runs.Result{}, err
 	}
 
+	// Compose reads the file with the secrets when it is asked about the stack,
+	// so the file comes first.
+	var sources []renderSource
+	if stack.render != nil {
+		if sources, err = e.renderSecrets(ctx, &stack); err != nil {
+			return runs.Result{}, err
+		}
+		log.Info("Wrote %s from the secret store for the containers", runs.Count(len(stack.render.entries), "secret value", "secret values"))
+	}
 	redactor := stack.redactor()
 	if err := e.confirm(ctx, stack, redactor); err != nil {
 		return runs.Result{}, err
@@ -480,6 +532,12 @@ func (e *Engine) apply(ctx context.Context, log *runs.Log, name, revision string
 	})
 	if err != nil {
 		return runs.Result{}, err
+	}
+	if stack.render != nil {
+		// Only now do the containers run with what was written.
+		if err := e.recordRender(&stack, revision, sources); err != nil {
+			slog.Warn("cannot note the rendered secrets of a stack", "stack", name, "error", err)
+		}
 	}
 
 	// Compose reports success once the containers were started. Look at them too.

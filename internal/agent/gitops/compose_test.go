@@ -85,7 +85,7 @@ func TestStackNames(t *testing.T) {
 			if tt.config != "" {
 				files["nodekeep.yaml"] = tt.config
 			}
-			got, err := newTree(t, files).stackNames()
+			got, _, err := newTree(t, files).stackNames()
 			if tt.err != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.err) {
 					t.Errorf("error = %v, want %q", err, tt.err)
@@ -97,7 +97,7 @@ func TestStackNames(t *testing.T) {
 			}
 		})
 	}
-	if names, err := newTree(t, nil).stackNames(); err != nil || len(names) != 0 {
+	if names, _, err := newTree(t, nil).stackNames(); err != nil || len(names) != 0 {
 		t.Errorf("empty repository: %q, %v", names, err)
 	}
 }

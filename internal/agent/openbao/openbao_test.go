@@ -439,3 +439,45 @@ func TestNewRejectsInvalidSettings(t *testing.T) {
 		}
 	}
 }
+
+func TestRead(t *testing.T) {
+	server, client := newFixture(t)
+	server.Readable = true
+	server.Entries["apps/budget/db"] = &openbaotest.Entry{Values: map[string]string{"DB_PASSWORD": "correct horse"}, Version: 4}
+	server.Entries["apps/budget/old"] = &openbaotest.Entry{Values: map[string]string{"KEY": "gone"}, Version: 2, Deleted: true}
+
+	values, version, err := client.Read(t.Context(), budget)
+	if err != nil || version != 4 || len(values) != 1 || values["DB_PASSWORD"] != "correct horse" {
+		t.Errorf("Read = %d values, version %d, %v", len(values), version, err)
+	}
+	for name, path := range map[string]secrets.Path{
+		"missing": {Scope: secrets.ScopeApps, Target: "budget", Topic: "none"},
+		"deleted": {Scope: secrets.ScopeApps, Target: "budget", Topic: "old"},
+	} {
+		if _, _, err := client.Read(t.Context(), path); !errors.Is(err, ErrNotFound) {
+			t.Errorf("%s: %v, want ErrNotFound", name, err)
+		}
+	}
+	// Nothing outside the naming scheme is asked for.
+	before := len(server.Requests)
+	if _, _, err := client.Read(t.Context(), secrets.Path{Scope: "sys", Target: "policies", Topic: "acl"}); !errors.Is(err, secrets.ErrInvalidPath) {
+		t.Errorf("invalid path: %v, want ErrInvalidPath", err)
+	}
+	if len(server.Requests) != before {
+		t.Errorf("an invalid path was sent: %q", server.Requests[before:])
+	}
+}
+
+// A policy that does not permit reading is the default, and the error says what
+// to change. It does not contain what the server answered.
+func TestReadNeedsItsOwnPermission(t *testing.T) {
+	server, client := newFixture(t)
+	server.Entries["apps/budget/db"] = &openbaotest.Entry{Values: map[string]string{"DB_PASSWORD": "correct horse"}, Version: 1}
+	values, _, err := client.Read(t.Context(), budget)
+	if !errors.Is(err, ErrReadDenied) || values != nil {
+		t.Errorf("Read = %v, %v, want ErrReadDenied", values, err)
+	}
+	if strings.Contains(err.Error(), "permission denied") {
+		t.Errorf("the error quotes the server: %v", err)
+	}
+}
