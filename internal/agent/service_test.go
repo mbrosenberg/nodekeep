@@ -18,6 +18,8 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/gitops"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
+	"github.com/mbrosenberg/nodekeep/internal/agent/openbao"
+	"github.com/mbrosenberg/nodekeep/internal/agent/openbao/openbaotest"
 	"github.com/mbrosenberg/nodekeep/internal/agentclient"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1/nodekeepv1connect"
@@ -98,7 +100,25 @@ func serveAgent(t *testing.T, allowlist Allowlist, engine fakeEngine) (nodekeepv
 	if err != nil {
 		t.Fatal(err)
 	}
-	return serveOptions(t, Options{Engine: engine, Allowlist: allowlist, Runs: tracker, GitOps: config})
+	store := openbaotest.New(t)
+	for _, topic := range []string{"written", "deleted"} {
+		store.Entries["apps/budget/"+topic] = &openbaotest.Entry{Values: map[string]string{"KEY": "value"}, Version: 1}
+	}
+	return serveOptions(t, Options{Engine: engine, Allowlist: allowlist, Runs: tracker, GitOps: config, Secrets: newStoreClient(t, store)})
+}
+
+// newStoreClient returns a client for a fake OpenBao server.
+func newStoreClient(t *testing.T, store *openbaotest.Server) *openbao.Client {
+	t.Helper()
+	client, err := openbao.New(openbao.Config{Address: store.URL, TokenFile: openbaotest.WriteFile(t, openbaotest.Token)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return client
+}
+
+func budgetSecret(topic string) *nodekeepv1.SecretPath {
+	return &nodekeepv1.SecretPath{Scope: nodekeepv1.SecretScope_SECRET_SCOPE_APPS, Target: "budget", Topic: topic}
 }
 
 // serveOptions fills in what the tests have in common.
@@ -188,6 +208,22 @@ func calls(client nodekeepv1connect.AgentServiceClient) map[string]func(context.
 		},
 		"runs.logs.read": func(ctx context.Context) error {
 			_, err := client.GetRunLogs(ctx, connect.NewRequest(&nodekeepv1.GetRunLogsRequest{Id: "none"}))
+			return err
+		},
+		"secrets.status.read": func(ctx context.Context) error {
+			_, err := client.GetSecretsStatus(ctx, connect.NewRequest(&nodekeepv1.GetSecretsStatusRequest{}))
+			return err
+		},
+		"secrets.list": func(ctx context.Context) error {
+			_, err := client.ListSecrets(ctx, connect.NewRequest(&nodekeepv1.ListSecretsRequest{}))
+			return err
+		},
+		"secrets.write": func(ctx context.Context) error {
+			_, err := client.PutSecret(ctx, connect.NewRequest(&nodekeepv1.PutSecretRequest{Path: budgetSecret("written"), Values: map[string]string{"KEY": "value"}}))
+			return err
+		},
+		"secrets.delete": func(ctx context.Context) error {
+			_, err := client.DeleteSecret(ctx, connect.NewRequest(&nodekeepv1.DeleteSecretRequest{Path: budgetSecret("deleted")}))
 			return err
 		},
 	}
