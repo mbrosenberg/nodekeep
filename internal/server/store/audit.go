@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/mbrosenberg/nodekeep/internal/hashchain"
+	"github.com/mbrosenberg/nodekeep/internal/runs"
 )
 
 const (
@@ -57,16 +57,7 @@ func (e AuditEvent) sum() (string, error) {
 // valid UTF-8. The hash covers the JSON encoding, in which all invalid bytes look
 // the same, so changes to them would go unnoticed.
 func auditText(text string) string {
-	const ellipsis = "…"
-	text = strings.ToValidUTF8(text, "?")
-	if len(text) > maxAuditText {
-		end := maxAuditText - len(ellipsis)
-		for !utf8.RuneStart(text[end]) {
-			end--
-		}
-		text = text[:end] + ellipsis
-	}
-	return text
+	return runs.Truncate(strings.ToValidUTF8(text, "?"), maxAuditText)
 }
 
 // AppendAudit adds a record to the end of the chain. A zero OccurredAt means
@@ -84,7 +75,7 @@ func (s *Store) AppendAudit(ctx context.Context, record AuditRecord) error {
 	// The hash covers the time, so it must have the precision that is stored.
 	record.OccurredAt = record.OccurredAt.UTC().Truncate(time.Microsecond)
 
-	err := s.write(ctx, func(tx *sql.Tx) error {
+	err := write(ctx, s.db, func(tx *sql.Tx) error {
 		event := AuditEvent{AuditRecord: record, PrevHash: hashchain.Genesis}
 		err := tx.QueryRowContext(ctx, `SELECT sequence, hash FROM audit_events ORDER BY sequence DESC LIMIT 1`).Scan(&event.Sequence, &event.PrevHash)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {

@@ -139,12 +139,20 @@ func (a *API) listContainers(w http.ResponseWriter, r *http.Request, _ user) err
 
 var containerID = regexp.MustCompile(`^[0-9a-f]{12,64}$`)
 
-func (a *API) getContainerLogs(w http.ResponseWriter, r *http.Request, _ user) error {
+func containerParameter(r *http.Request) (string, error) {
 	id := r.PathValue("id")
 	if !containerID.MatchString(id) {
-		return problem{http.StatusBadRequest, "The container ID must consist of 12 to 64 hexadecimal digits."}
+		return "", problem{http.StatusBadRequest, "The container ID must consist of 12 to 64 hexadecimal digits."}
 	}
-	tail, err := intParameter(r, "tail", 200, 1000)
+	return id, nil
+}
+
+func (a *API) getContainerLogs(w http.ResponseWriter, r *http.Request, _ user) error {
+	id, err := containerParameter(r)
+	if err != nil {
+		return err
+	}
+	tail, err := intParameter(r, "tail", 200, 1, 1000)
 	if err != nil {
 		return err
 	}
@@ -159,23 +167,8 @@ func (a *API) getContainerLogs(w http.ResponseWriter, r *http.Request, _ user) e
 	return nil
 }
 
-func (a *API) listRuns(w http.ResponseWriter, r *http.Request, _ user) error {
-	limit, err := intParameter(r, "limit", 50, 200)
-	if err != nil {
-		return err
-	}
-	runs, err := a.Store.Runs(r.Context(), limit)
-	if err != nil {
-		return err
-	}
-	writeJSON(w, http.StatusOK, struct {
-		Runs []store.Run `json:"runs"`
-	}{runs})
-	return nil
-}
-
 func (a *API) listAudit(w http.ResponseWriter, r *http.Request, _ user) error {
-	limit, err := intParameter(r, "limit", 50, 200)
+	limit, err := intParameter(r, "limit", 50, 1, 200)
 	if err != nil {
 		return err
 	}
@@ -190,14 +183,14 @@ func (a *API) listAudit(w http.ResponseWriter, r *http.Request, _ user) error {
 	return nil
 }
 
-func intParameter(r *http.Request, name string, fallback, maximum int) (int, error) {
+func intParameter(r *http.Request, name string, fallback, minimum, maximum int) (int, error) {
 	text := r.URL.Query().Get(name)
 	if text == "" {
 		return fallback, nil
 	}
 	value, err := strconv.Atoi(text)
-	if err != nil || value < 1 || value > maximum {
-		return 0, problem{http.StatusBadRequest, fmt.Sprintf("%s must be between 1 and %d.", name, maximum)}
+	if err != nil || value < minimum || value > maximum {
+		return 0, problem{http.StatusBadRequest, fmt.Sprintf("%s must be between %d and %d.", name, minimum, maximum)}
 	}
 	return value, nil
 }

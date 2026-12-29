@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/mbrosenberg/nodekeep/internal/server/demo"
+	"github.com/mbrosenberg/nodekeep/internal/server/operations"
 	"github.com/mbrosenberg/nodekeep/internal/server/rbac"
 	"github.com/mbrosenberg/nodekeep/internal/server/session"
 	"github.com/mbrosenberg/nodekeep/internal/server/sse"
@@ -40,11 +41,14 @@ func newFixture(t *testing.T, demoMode bool) *fixture {
 	text := func(body string) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, body) })
 	}
+	source, events := demo.NewSource(), sse.NewBroker()
+	manager := operations.NewManager(db, source, events, nil)
+	t.Cleanup(manager.Close)
 	opts := Options{
 		Version: "1.2.3", Health: NewHealth(version.Info{}), Store: db,
 		Sessions:  session.NewManager(db, session.DefaultLifetime, false),
 		Roles:     rbac.Mapper{AdminGroup: rbac.DefaultAdminGroup},
-		Telemetry: demo.NewSource(), Events: sse.NewBroker(), Launcher: demo.Launcher(),
+		Telemetry: source, Operations: manager, Events: events, Launcher: demo.Launcher(),
 		PublicOrigin: "https://node.home.example.dev", Demo: demoMode,
 		Login: text("login"), Callback: text("callback"), UI: text("app"),
 	}
@@ -199,7 +203,7 @@ func TestLauncherIsFilteredByRole(t *testing.T) {
 		t.Fatalf("admin groups = %+v", admin.Groups)
 	}
 	for _, tile := range admin.Groups[1].Tiles {
-		if planned := tile.ID != "apps" && tile.ID != "host"; planned != (tile.PlannedMilestone != "") || tile.Status != "unknown" {
+		if planned := tile.ID != "apps" && tile.ID != "host" && tile.ID != "platform"; planned != (tile.PlannedMilestone != "") || tile.Status != "unknown" {
 			t.Errorf("admin tile = %+v", tile)
 		}
 	}

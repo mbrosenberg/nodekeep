@@ -410,6 +410,419 @@ func (Decision) EnumDescriptor() ([]byte, []int) {
 	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{6}
 }
 
+// GitSyncState relates the local copy of the configuration repository to its
+// remote.
+type GitSyncState int32
+
+const (
+	GitSyncState_GIT_SYNC_STATE_UNSPECIFIED GitSyncState = 0
+	// The agent was started without a configuration repository.
+	GitSyncState_GIT_SYNC_STATE_NOT_CONFIGURED GitSyncState = 1
+	// No sync has run since the agent started.
+	GitSyncState_GIT_SYNC_STATE_NOT_SYNCED GitSyncState = 2
+	GitSyncState_GIT_SYNC_STATE_SYNCING    GitSyncState = 3
+	// The last sync succeeded.
+	GitSyncState_GIT_SYNC_STATE_SYNCED GitSyncState = 4
+	// The local copy contains changes that are not committed. Nothing can be
+	// applied, because the result would not match any commit.
+	GitSyncState_GIT_SYNC_STATE_DIRTY GitSyncState = 5
+	// The last sync failed, or the repository cannot be read.
+	GitSyncState_GIT_SYNC_STATE_FAILED GitSyncState = 6
+)
+
+// Enum value maps for GitSyncState.
+var (
+	GitSyncState_name = map[int32]string{
+		0: "GIT_SYNC_STATE_UNSPECIFIED",
+		1: "GIT_SYNC_STATE_NOT_CONFIGURED",
+		2: "GIT_SYNC_STATE_NOT_SYNCED",
+		3: "GIT_SYNC_STATE_SYNCING",
+		4: "GIT_SYNC_STATE_SYNCED",
+		5: "GIT_SYNC_STATE_DIRTY",
+		6: "GIT_SYNC_STATE_FAILED",
+	}
+	GitSyncState_value = map[string]int32{
+		"GIT_SYNC_STATE_UNSPECIFIED":    0,
+		"GIT_SYNC_STATE_NOT_CONFIGURED": 1,
+		"GIT_SYNC_STATE_NOT_SYNCED":     2,
+		"GIT_SYNC_STATE_SYNCING":        3,
+		"GIT_SYNC_STATE_SYNCED":         4,
+		"GIT_SYNC_STATE_DIRTY":          5,
+		"GIT_SYNC_STATE_FAILED":         6,
+	}
+)
+
+func (x GitSyncState) Enum() *GitSyncState {
+	p := new(GitSyncState)
+	*p = x
+	return p
+}
+
+func (x GitSyncState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (GitSyncState) Descriptor() protoreflect.EnumDescriptor {
+	return file_nodekeep_v1_agent_proto_enumTypes[7].Descriptor()
+}
+
+func (GitSyncState) Type() protoreflect.EnumType {
+	return &file_nodekeep_v1_agent_proto_enumTypes[7]
+}
+
+func (x GitSyncState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use GitSyncState.Descriptor instead.
+func (GitSyncState) EnumDescriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{7}
+}
+
+// StackDrift is the result of comparing a stack with its containers.
+type StackDrift int32
+
+const (
+	// The state could not be determined, because the container engine is
+	// unreachable.
+	StackDrift_STACK_DRIFT_UNSPECIFIED StackDrift = 0
+	StackDrift_STACK_DRIFT_IN_SYNC     StackDrift = 1
+	// At least one compared setting differs.
+	StackDrift_STACK_DRIFT_DRIFTED StackDrift = 2
+	// The stack has no containers.
+	StackDrift_STACK_DRIFT_MISSING StackDrift = 3
+	// The definition of the stack is invalid, or its containers match the
+	// definition but do not run properly.
+	StackDrift_STACK_DRIFT_FAILED StackDrift = 4
+)
+
+// Enum value maps for StackDrift.
+var (
+	StackDrift_name = map[int32]string{
+		0: "STACK_DRIFT_UNSPECIFIED",
+		1: "STACK_DRIFT_IN_SYNC",
+		2: "STACK_DRIFT_DRIFTED",
+		3: "STACK_DRIFT_MISSING",
+		4: "STACK_DRIFT_FAILED",
+	}
+	StackDrift_value = map[string]int32{
+		"STACK_DRIFT_UNSPECIFIED": 0,
+		"STACK_DRIFT_IN_SYNC":     1,
+		"STACK_DRIFT_DRIFTED":     2,
+		"STACK_DRIFT_MISSING":     3,
+		"STACK_DRIFT_FAILED":      4,
+	}
+)
+
+func (x StackDrift) Enum() *StackDrift {
+	p := new(StackDrift)
+	*p = x
+	return p
+}
+
+func (x StackDrift) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (StackDrift) Descriptor() protoreflect.EnumDescriptor {
+	return file_nodekeep_v1_agent_proto_enumTypes[8].Descriptor()
+}
+
+func (StackDrift) Type() protoreflect.EnumType {
+	return &file_nodekeep_v1_agent_proto_enumTypes[8]
+}
+
+func (x StackDrift) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use StackDrift.Descriptor instead.
+func (StackDrift) EnumDescriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{8}
+}
+
+// ServiceState tells on which sides of a comparison a service exists.
+type ServiceState int32
+
+const (
+	ServiceState_SERVICE_STATE_UNSPECIFIED ServiceState = 0
+	ServiceState_SERVICE_STATE_IN_SYNC     ServiceState = 1
+	ServiceState_SERVICE_STATE_DRIFTED     ServiceState = 2
+	// The service is defined but has no container.
+	ServiceState_SERVICE_STATE_MISSING ServiceState = 3
+	// The service has a container but is not defined. Applying the stack removes
+	// the container.
+	ServiceState_SERVICE_STATE_UNEXPECTED ServiceState = 4
+)
+
+// Enum value maps for ServiceState.
+var (
+	ServiceState_name = map[int32]string{
+		0: "SERVICE_STATE_UNSPECIFIED",
+		1: "SERVICE_STATE_IN_SYNC",
+		2: "SERVICE_STATE_DRIFTED",
+		3: "SERVICE_STATE_MISSING",
+		4: "SERVICE_STATE_UNEXPECTED",
+	}
+	ServiceState_value = map[string]int32{
+		"SERVICE_STATE_UNSPECIFIED": 0,
+		"SERVICE_STATE_IN_SYNC":     1,
+		"SERVICE_STATE_DRIFTED":     2,
+		"SERVICE_STATE_MISSING":     3,
+		"SERVICE_STATE_UNEXPECTED":  4,
+	}
+)
+
+func (x ServiceState) Enum() *ServiceState {
+	p := new(ServiceState)
+	*p = x
+	return p
+}
+
+func (x ServiceState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ServiceState) Descriptor() protoreflect.EnumDescriptor {
+	return file_nodekeep_v1_agent_proto_enumTypes[9].Descriptor()
+}
+
+func (ServiceState) Type() protoreflect.EnumType {
+	return &file_nodekeep_v1_agent_proto_enumTypes[9]
+}
+
+func (x ServiceState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ServiceState.Descriptor instead.
+func (ServiceState) EnumDescriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{9}
+}
+
+// DiffField names a compared setting.
+type DiffField int32
+
+const (
+	DiffField_DIFF_FIELD_UNSPECIFIED  DiffField = 0
+	DiffField_DIFF_FIELD_IMAGE        DiffField = 1
+	DiffField_DIFF_FIELD_PORTS        DiffField = 2
+	DiffField_DIFF_FIELD_MEMORY_LIMIT DiffField = 3
+	DiffField_DIFF_FIELD_CPU_LIMIT    DiffField = 4
+	// Names of environment variables. Values are never part of a comparison.
+	DiffField_DIFF_FIELD_ENV_KEYS DiffField = 5
+)
+
+// Enum value maps for DiffField.
+var (
+	DiffField_name = map[int32]string{
+		0: "DIFF_FIELD_UNSPECIFIED",
+		1: "DIFF_FIELD_IMAGE",
+		2: "DIFF_FIELD_PORTS",
+		3: "DIFF_FIELD_MEMORY_LIMIT",
+		4: "DIFF_FIELD_CPU_LIMIT",
+		5: "DIFF_FIELD_ENV_KEYS",
+	}
+	DiffField_value = map[string]int32{
+		"DIFF_FIELD_UNSPECIFIED":  0,
+		"DIFF_FIELD_IMAGE":        1,
+		"DIFF_FIELD_PORTS":        2,
+		"DIFF_FIELD_MEMORY_LIMIT": 3,
+		"DIFF_FIELD_CPU_LIMIT":    4,
+		"DIFF_FIELD_ENV_KEYS":     5,
+	}
+)
+
+func (x DiffField) Enum() *DiffField {
+	p := new(DiffField)
+	*p = x
+	return p
+}
+
+func (x DiffField) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (DiffField) Descriptor() protoreflect.EnumDescriptor {
+	return file_nodekeep_v1_agent_proto_enumTypes[10].Descriptor()
+}
+
+func (DiffField) Type() protoreflect.EnumType {
+	return &file_nodekeep_v1_agent_proto_enumTypes[10]
+}
+
+func (x DiffField) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use DiffField.Descriptor instead.
+func (DiffField) EnumDescriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{10}
+}
+
+// RunKind is the type of operation a run performs.
+type RunKind int32
+
+const (
+	RunKind_RUN_KIND_UNSPECIFIED       RunKind = 0
+	RunKind_RUN_KIND_GIT_SYNC          RunKind = 1
+	RunKind_RUN_KIND_STACK_APPLY       RunKind = 2
+	RunKind_RUN_KIND_CONTAINER_RESTART RunKind = 3
+)
+
+// Enum value maps for RunKind.
+var (
+	RunKind_name = map[int32]string{
+		0: "RUN_KIND_UNSPECIFIED",
+		1: "RUN_KIND_GIT_SYNC",
+		2: "RUN_KIND_STACK_APPLY",
+		3: "RUN_KIND_CONTAINER_RESTART",
+	}
+	RunKind_value = map[string]int32{
+		"RUN_KIND_UNSPECIFIED":       0,
+		"RUN_KIND_GIT_SYNC":          1,
+		"RUN_KIND_STACK_APPLY":       2,
+		"RUN_KIND_CONTAINER_RESTART": 3,
+	}
+)
+
+func (x RunKind) Enum() *RunKind {
+	p := new(RunKind)
+	*p = x
+	return p
+}
+
+func (x RunKind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (RunKind) Descriptor() protoreflect.EnumDescriptor {
+	return file_nodekeep_v1_agent_proto_enumTypes[11].Descriptor()
+}
+
+func (RunKind) Type() protoreflect.EnumType {
+	return &file_nodekeep_v1_agent_proto_enumTypes[11]
+}
+
+func (x RunKind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use RunKind.Descriptor instead.
+func (RunKind) EnumDescriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{11}
+}
+
+// RunStatus is the progress of a run.
+type RunStatus int32
+
+const (
+	RunStatus_RUN_STATUS_UNSPECIFIED RunStatus = 0
+	RunStatus_RUN_STATUS_RUNNING     RunStatus = 1
+	RunStatus_RUN_STATUS_SUCCEEDED   RunStatus = 2
+	RunStatus_RUN_STATUS_FAILED      RunStatus = 3
+	// The agent shut down before the run was finished.
+	RunStatus_RUN_STATUS_CANCELED RunStatus = 4
+)
+
+// Enum value maps for RunStatus.
+var (
+	RunStatus_name = map[int32]string{
+		0: "RUN_STATUS_UNSPECIFIED",
+		1: "RUN_STATUS_RUNNING",
+		2: "RUN_STATUS_SUCCEEDED",
+		3: "RUN_STATUS_FAILED",
+		4: "RUN_STATUS_CANCELED",
+	}
+	RunStatus_value = map[string]int32{
+		"RUN_STATUS_UNSPECIFIED": 0,
+		"RUN_STATUS_RUNNING":     1,
+		"RUN_STATUS_SUCCEEDED":   2,
+		"RUN_STATUS_FAILED":      3,
+		"RUN_STATUS_CANCELED":    4,
+	}
+)
+
+func (x RunStatus) Enum() *RunStatus {
+	p := new(RunStatus)
+	*p = x
+	return p
+}
+
+func (x RunStatus) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (RunStatus) Descriptor() protoreflect.EnumDescriptor {
+	return file_nodekeep_v1_agent_proto_enumTypes[12].Descriptor()
+}
+
+func (RunStatus) Type() protoreflect.EnumType {
+	return &file_nodekeep_v1_agent_proto_enumTypes[12]
+}
+
+func (x RunStatus) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use RunStatus.Descriptor instead.
+func (RunStatus) EnumDescriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{12}
+}
+
+// RunLogLevel is the severity of a log line.
+type RunLogLevel int32
+
+const (
+	RunLogLevel_RUN_LOG_LEVEL_UNSPECIFIED RunLogLevel = 0
+	RunLogLevel_RUN_LOG_LEVEL_INFO        RunLogLevel = 1
+	RunLogLevel_RUN_LOG_LEVEL_WARN        RunLogLevel = 2
+	RunLogLevel_RUN_LOG_LEVEL_ERROR       RunLogLevel = 3
+)
+
+// Enum value maps for RunLogLevel.
+var (
+	RunLogLevel_name = map[int32]string{
+		0: "RUN_LOG_LEVEL_UNSPECIFIED",
+		1: "RUN_LOG_LEVEL_INFO",
+		2: "RUN_LOG_LEVEL_WARN",
+		3: "RUN_LOG_LEVEL_ERROR",
+	}
+	RunLogLevel_value = map[string]int32{
+		"RUN_LOG_LEVEL_UNSPECIFIED": 0,
+		"RUN_LOG_LEVEL_INFO":        1,
+		"RUN_LOG_LEVEL_WARN":        2,
+		"RUN_LOG_LEVEL_ERROR":       3,
+	}
+)
+
+func (x RunLogLevel) Enum() *RunLogLevel {
+	p := new(RunLogLevel)
+	*p = x
+	return p
+}
+
+func (x RunLogLevel) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (RunLogLevel) Descriptor() protoreflect.EnumDescriptor {
+	return file_nodekeep_v1_agent_proto_enumTypes[13].Descriptor()
+}
+
+func (RunLogLevel) Type() protoreflect.EnumType {
+	return &file_nodekeep_v1_agent_proto_enumTypes[13]
+}
+
+func (x RunLogLevel) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use RunLogLevel.Descriptor instead.
+func (RunLogLevel) EnumDescriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{13}
+}
+
 type GetHealthRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -1764,6 +2177,1454 @@ func (x *PeerCredentials) GetPid() int32 {
 	return 0
 }
 
+// GitCommit describes the commit that defines the desired state.
+type GitCommit struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Full hexadecimal object name.
+	Sha string `protobuf:"bytes,1,opt,name=sha,proto3" json:"sha,omitempty"`
+	// First line of the commit message.
+	Subject string `protobuf:"bytes,2,opt,name=subject,proto3" json:"subject,omitempty"`
+	// Name of the author, without the email address.
+	Author        string                 `protobuf:"bytes,3,opt,name=author,proto3" json:"author,omitempty"`
+	CommitTime    *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=commit_time,json=commitTime,proto3" json:"commit_time,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GitCommit) Reset() {
+	*x = GitCommit{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GitCommit) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GitCommit) ProtoMessage() {}
+
+func (x *GitCommit) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GitCommit.ProtoReflect.Descriptor instead.
+func (*GitCommit) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *GitCommit) GetSha() string {
+	if x != nil {
+		return x.Sha
+	}
+	return ""
+}
+
+func (x *GitCommit) GetSubject() string {
+	if x != nil {
+		return x.Subject
+	}
+	return ""
+}
+
+func (x *GitCommit) GetAuthor() string {
+	if x != nil {
+		return x.Author
+	}
+	return ""
+}
+
+func (x *GitCommit) GetCommitTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CommitTime
+	}
+	return nil
+}
+
+type GetGitConfigStatusRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetGitConfigStatusRequest) Reset() {
+	*x = GetGitConfigStatusRequest{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetGitConfigStatusRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetGitConfigStatusRequest) ProtoMessage() {}
+
+func (x *GetGitConfigStatusRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetGitConfigStatusRequest.ProtoReflect.Descriptor instead.
+func (*GetGitConfigStatusRequest) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{21}
+}
+
+type GetGitConfigStatusResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Address of the remote without credentials, or the directory name of a
+	// repository that has none.
+	Repository string `protobuf:"bytes,1,opt,name=repository,proto3" json:"repository,omitempty"`
+	Branch     string `protobuf:"bytes,2,opt,name=branch,proto3" json:"branch,omitempty"`
+	// Absent if the repository cannot be read or has no commits.
+	Head      *GitCommit   `protobuf:"bytes,3,opt,name=head,proto3" json:"head,omitempty"`
+	SyncState GitSyncState `protobuf:"varint,4,opt,name=sync_state,json=syncState,proto3,enum=nodekeep.v1.GitSyncState" json:"sync_state,omitempty"`
+	// Explains the state if it needs attention. Empty otherwise.
+	Message string `protobuf:"bytes,5,opt,name=message,proto3" json:"message,omitempty"`
+	// Time of the last successful sync since the agent started.
+	SyncTime   *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=sync_time,json=syncTime,proto3" json:"sync_time,omitempty"`
+	StackCount uint32                 `protobuf:"varint,7,opt,name=stack_count,json=stackCount,proto3" json:"stack_count,omitempty"`
+	// Number of stacks that are drifted or missing. Absent if the container engine
+	// cannot be reached.
+	DriftCount    *uint32                `protobuf:"varint,8,opt,name=drift_count,json=driftCount,proto3,oneof" json:"drift_count,omitempty"`
+	ObserveTime   *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=observe_time,json=observeTime,proto3" json:"observe_time,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetGitConfigStatusResponse) Reset() {
+	*x = GetGitConfigStatusResponse{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetGitConfigStatusResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetGitConfigStatusResponse) ProtoMessage() {}
+
+func (x *GetGitConfigStatusResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetGitConfigStatusResponse.ProtoReflect.Descriptor instead.
+func (*GetGitConfigStatusResponse) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *GetGitConfigStatusResponse) GetRepository() string {
+	if x != nil {
+		return x.Repository
+	}
+	return ""
+}
+
+func (x *GetGitConfigStatusResponse) GetBranch() string {
+	if x != nil {
+		return x.Branch
+	}
+	return ""
+}
+
+func (x *GetGitConfigStatusResponse) GetHead() *GitCommit {
+	if x != nil {
+		return x.Head
+	}
+	return nil
+}
+
+func (x *GetGitConfigStatusResponse) GetSyncState() GitSyncState {
+	if x != nil {
+		return x.SyncState
+	}
+	return GitSyncState_GIT_SYNC_STATE_UNSPECIFIED
+}
+
+func (x *GetGitConfigStatusResponse) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+func (x *GetGitConfigStatusResponse) GetSyncTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.SyncTime
+	}
+	return nil
+}
+
+func (x *GetGitConfigStatusResponse) GetStackCount() uint32 {
+	if x != nil {
+		return x.StackCount
+	}
+	return 0
+}
+
+func (x *GetGitConfigStatusResponse) GetDriftCount() uint32 {
+	if x != nil && x.DriftCount != nil {
+		return *x.DriftCount
+	}
+	return 0
+}
+
+func (x *GetGitConfigStatusResponse) GetObserveTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ObserveTime
+	}
+	return nil
+}
+
+type SyncGitConfigRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Name of the user on whose behalf the server calls, for the log of the agent.
+	// The agent cannot verify it.
+	Initiator     string `protobuf:"bytes,1,opt,name=initiator,proto3" json:"initiator,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SyncGitConfigRequest) Reset() {
+	*x = SyncGitConfigRequest{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SyncGitConfigRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SyncGitConfigRequest) ProtoMessage() {}
+
+func (x *SyncGitConfigRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SyncGitConfigRequest.ProtoReflect.Descriptor instead.
+func (*SyncGitConfigRequest) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *SyncGitConfigRequest) GetInitiator() string {
+	if x != nil {
+		return x.Initiator
+	}
+	return ""
+}
+
+type SyncGitConfigResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Run           *Run                   `protobuf:"bytes,1,opt,name=run,proto3" json:"run,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SyncGitConfigResponse) Reset() {
+	*x = SyncGitConfigResponse{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SyncGitConfigResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SyncGitConfigResponse) ProtoMessage() {}
+
+func (x *SyncGitConfigResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SyncGitConfigResponse.ProtoReflect.Descriptor instead.
+func (*SyncGitConfigResponse) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *SyncGitConfigResponse) GetRun() *Run {
+	if x != nil {
+		return x.Run
+	}
+	return nil
+}
+
+// Stack is one Compose project in the configuration repository.
+type Stack struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Directory name below stacks/, which is also the Compose project name.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// Path of the Compose file within the repository.
+	Path  string     `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
+	Drift StackDrift `protobuf:"varint,3,opt,name=drift,proto3,enum=nodekeep.v1.StackDrift" json:"drift,omitempty"`
+	// Explains a failed state. Empty otherwise.
+	Message string `protobuf:"bytes,4,opt,name=message,proto3" json:"message,omitempty"`
+	// Services in the definition, sorted by name.
+	Services []string `protobuf:"bytes,5,rep,name=services,proto3" json:"services,omitempty"`
+	// Images in the definition, sorted and without duplicates.
+	Images []string `protobuf:"bytes,6,rep,name=images,proto3" json:"images,omitempty"`
+	// Number of settings that differ, where a missing or unexpected service counts
+	// as one.
+	ChangeCount       uint32 `protobuf:"varint,7,opt,name=change_count,json=changeCount,proto3" json:"change_count,omitempty"`
+	RunningContainers uint32 `protobuf:"varint,8,opt,name=running_containers,json=runningContainers,proto3" json:"running_containers,omitempty"`
+	TotalContainers   uint32 `protobuf:"varint,9,opt,name=total_containers,json=totalContainers,proto3" json:"total_containers,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *Stack) Reset() {
+	*x = Stack{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Stack) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Stack) ProtoMessage() {}
+
+func (x *Stack) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Stack.ProtoReflect.Descriptor instead.
+func (*Stack) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *Stack) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Stack) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *Stack) GetDrift() StackDrift {
+	if x != nil {
+		return x.Drift
+	}
+	return StackDrift_STACK_DRIFT_UNSPECIFIED
+}
+
+func (x *Stack) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+func (x *Stack) GetServices() []string {
+	if x != nil {
+		return x.Services
+	}
+	return nil
+}
+
+func (x *Stack) GetImages() []string {
+	if x != nil {
+		return x.Images
+	}
+	return nil
+}
+
+func (x *Stack) GetChangeCount() uint32 {
+	if x != nil {
+		return x.ChangeCount
+	}
+	return 0
+}
+
+func (x *Stack) GetRunningContainers() uint32 {
+	if x != nil {
+		return x.RunningContainers
+	}
+	return 0
+}
+
+func (x *Stack) GetTotalContainers() uint32 {
+	if x != nil {
+		return x.TotalContainers
+	}
+	return 0
+}
+
+type ListStacksRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListStacksRequest) Reset() {
+	*x = ListStacksRequest{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListStacksRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListStacksRequest) ProtoMessage() {}
+
+func (x *ListStacksRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListStacksRequest.ProtoReflect.Descriptor instead.
+func (*ListStacksRequest) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{26}
+}
+
+type ListStacksResponse struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Stacks []*Stack               `protobuf:"bytes,1,rep,name=stacks,proto3" json:"stacks,omitempty"`
+	// False if the container engine could not be reached.
+	DockerAvailable bool `protobuf:"varint,2,opt,name=docker_available,json=dockerAvailable,proto3" json:"docker_available,omitempty"`
+	// Commit the stacks were read from.
+	Revision      string                 `protobuf:"bytes,3,opt,name=revision,proto3" json:"revision,omitempty"`
+	ObserveTime   *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=observe_time,json=observeTime,proto3" json:"observe_time,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListStacksResponse) Reset() {
+	*x = ListStacksResponse{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListStacksResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListStacksResponse) ProtoMessage() {}
+
+func (x *ListStacksResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListStacksResponse.ProtoReflect.Descriptor instead.
+func (*ListStacksResponse) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *ListStacksResponse) GetStacks() []*Stack {
+	if x != nil {
+		return x.Stacks
+	}
+	return nil
+}
+
+func (x *ListStacksResponse) GetDockerAvailable() bool {
+	if x != nil {
+		return x.DockerAvailable
+	}
+	return false
+}
+
+func (x *ListStacksResponse) GetRevision() string {
+	if x != nil {
+		return x.Revision
+	}
+	return ""
+}
+
+func (x *ListStacksResponse) GetObserveTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ObserveTime
+	}
+	return nil
+}
+
+type DiffStackRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Must match ^[a-z0-9][a-z0-9_-]{0,63}$.
+	Name          string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DiffStackRequest) Reset() {
+	*x = DiffStackRequest{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DiffStackRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DiffStackRequest) ProtoMessage() {}
+
+func (x *DiffStackRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DiffStackRequest.ProtoReflect.Descriptor instead.
+func (*DiffStackRequest) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *DiffStackRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+type DiffStackResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Stack *Stack                 `protobuf:"bytes,1,opt,name=stack,proto3" json:"stack,omitempty"`
+	// Commit the desired state was read from. Pass it to ApplyStack.
+	Revision      string                 `protobuf:"bytes,2,opt,name=revision,proto3" json:"revision,omitempty"`
+	Services      []*ServiceDiff         `protobuf:"bytes,3,rep,name=services,proto3" json:"services,omitempty"`
+	ObserveTime   *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=observe_time,json=observeTime,proto3" json:"observe_time,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DiffStackResponse) Reset() {
+	*x = DiffStackResponse{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DiffStackResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DiffStackResponse) ProtoMessage() {}
+
+func (x *DiffStackResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DiffStackResponse.ProtoReflect.Descriptor instead.
+func (*DiffStackResponse) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *DiffStackResponse) GetStack() *Stack {
+	if x != nil {
+		return x.Stack
+	}
+	return nil
+}
+
+func (x *DiffStackResponse) GetRevision() string {
+	if x != nil {
+		return x.Revision
+	}
+	return ""
+}
+
+func (x *DiffStackResponse) GetServices() []*ServiceDiff {
+	if x != nil {
+		return x.Services
+	}
+	return nil
+}
+
+func (x *DiffStackResponse) GetObserveTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ObserveTime
+	}
+	return nil
+}
+
+// ServiceDiff compares one service of a stack.
+type ServiceDiff struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Service string                 `protobuf:"bytes,1,opt,name=service,proto3" json:"service,omitempty"`
+	State   ServiceState           `protobuf:"varint,2,opt,name=state,proto3,enum=nodekeep.v1.ServiceState" json:"state,omitempty"`
+	// One entry per compared field, whether it differs or not.
+	Fields        []*FieldDiff `protobuf:"bytes,3,rep,name=fields,proto3" json:"fields,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ServiceDiff) Reset() {
+	*x = ServiceDiff{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ServiceDiff) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ServiceDiff) ProtoMessage() {}
+
+func (x *ServiceDiff) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ServiceDiff.ProtoReflect.Descriptor instead.
+func (*ServiceDiff) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *ServiceDiff) GetService() string {
+	if x != nil {
+		return x.Service
+	}
+	return ""
+}
+
+func (x *ServiceDiff) GetState() ServiceState {
+	if x != nil {
+		return x.State
+	}
+	return ServiceState_SERVICE_STATE_UNSPECIFIED
+}
+
+func (x *ServiceDiff) GetFields() []*FieldDiff {
+	if x != nil {
+		return x.Fields
+	}
+	return nil
+}
+
+// FieldDiff holds both sides of a compared setting. An empty side means that the
+// setting is not set there.
+type FieldDiff struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Field         DiffField              `protobuf:"varint,1,opt,name=field,proto3,enum=nodekeep.v1.DiffField" json:"field,omitempty"`
+	Changed       bool                   `protobuf:"varint,2,opt,name=changed,proto3" json:"changed,omitempty"`
+	Desired       []string               `protobuf:"bytes,3,rep,name=desired,proto3" json:"desired,omitempty"`
+	Live          []string               `protobuf:"bytes,4,rep,name=live,proto3" json:"live,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FieldDiff) Reset() {
+	*x = FieldDiff{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FieldDiff) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FieldDiff) ProtoMessage() {}
+
+func (x *FieldDiff) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FieldDiff.ProtoReflect.Descriptor instead.
+func (*FieldDiff) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *FieldDiff) GetField() DiffField {
+	if x != nil {
+		return x.Field
+	}
+	return DiffField_DIFF_FIELD_UNSPECIFIED
+}
+
+func (x *FieldDiff) GetChanged() bool {
+	if x != nil {
+		return x.Changed
+	}
+	return false
+}
+
+func (x *FieldDiff) GetDesired() []string {
+	if x != nil {
+		return x.Desired
+	}
+	return nil
+}
+
+func (x *FieldDiff) GetLive() []string {
+	if x != nil {
+		return x.Live
+	}
+	return nil
+}
+
+type ApplyStackRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Must match ^[a-z0-9][a-z0-9_-]{0,63}$.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// Commit the user has reviewed. If it is set and no longer the current one, the
+	// call fails with FAILED_PRECONDITION.
+	ExpectedRevision string `protobuf:"bytes,2,opt,name=expected_revision,json=expectedRevision,proto3" json:"expected_revision,omitempty"`
+	// See SyncGitConfigRequest.
+	Initiator     string `protobuf:"bytes,3,opt,name=initiator,proto3" json:"initiator,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ApplyStackRequest) Reset() {
+	*x = ApplyStackRequest{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApplyStackRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApplyStackRequest) ProtoMessage() {}
+
+func (x *ApplyStackRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApplyStackRequest.ProtoReflect.Descriptor instead.
+func (*ApplyStackRequest) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *ApplyStackRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ApplyStackRequest) GetExpectedRevision() string {
+	if x != nil {
+		return x.ExpectedRevision
+	}
+	return ""
+}
+
+func (x *ApplyStackRequest) GetInitiator() string {
+	if x != nil {
+		return x.Initiator
+	}
+	return ""
+}
+
+type ApplyStackResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Run           *Run                   `protobuf:"bytes,1,opt,name=run,proto3" json:"run,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ApplyStackResponse) Reset() {
+	*x = ApplyStackResponse{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApplyStackResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApplyStackResponse) ProtoMessage() {}
+
+func (x *ApplyStackResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApplyStackResponse.ProtoReflect.Descriptor instead.
+func (*ApplyStackResponse) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *ApplyStackResponse) GetRun() *Run {
+	if x != nil {
+		return x.Run
+	}
+	return nil
+}
+
+type RestartContainerRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Container ID: 12 to 64 lowercase hexadecimal digits.
+	ContainerId string `protobuf:"bytes,1,opt,name=container_id,json=containerId,proto3" json:"container_id,omitempty"`
+	// See SyncGitConfigRequest.
+	Initiator     string `protobuf:"bytes,2,opt,name=initiator,proto3" json:"initiator,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RestartContainerRequest) Reset() {
+	*x = RestartContainerRequest{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RestartContainerRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RestartContainerRequest) ProtoMessage() {}
+
+func (x *RestartContainerRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RestartContainerRequest.ProtoReflect.Descriptor instead.
+func (*RestartContainerRequest) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *RestartContainerRequest) GetContainerId() string {
+	if x != nil {
+		return x.ContainerId
+	}
+	return ""
+}
+
+func (x *RestartContainerRequest) GetInitiator() string {
+	if x != nil {
+		return x.Initiator
+	}
+	return ""
+}
+
+type RestartContainerResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Run           *Run                   `protobuf:"bytes,1,opt,name=run,proto3" json:"run,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RestartContainerResponse) Reset() {
+	*x = RestartContainerResponse{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[35]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RestartContainerResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RestartContainerResponse) ProtoMessage() {}
+
+func (x *RestartContainerResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[35]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RestartContainerResponse.ProtoReflect.Descriptor instead.
+func (*RestartContainerResponse) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{35}
+}
+
+func (x *RestartContainerResponse) GetRun() *Run {
+	if x != nil {
+		return x.Run
+	}
+	return nil
+}
+
+// Run is one operation on the host.
+type Run struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Random identifier chosen by the agent.
+	Id   string  `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Kind RunKind `protobuf:"varint,2,opt,name=kind,proto3,enum=nodekeep.v1.RunKind" json:"kind,omitempty"`
+	// Repository, stack, or container the run works on.
+	Target    string                 `protobuf:"bytes,3,opt,name=target,proto3" json:"target,omitempty"`
+	Initiator string                 `protobuf:"bytes,4,opt,name=initiator,proto3" json:"initiator,omitempty"`
+	Status    RunStatus              `protobuf:"varint,5,opt,name=status,proto3,enum=nodekeep.v1.RunStatus" json:"status,omitempty"`
+	StartTime *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=start_time,json=startTime,proto3" json:"start_time,omitempty"`
+	// Absent while the run is in progress.
+	FinishTime *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=finish_time,json=finishTime,proto3" json:"finish_time,omitempty"`
+	// Result in one line. Empty while the run is in progress.
+	Summary string `protobuf:"bytes,8,opt,name=summary,proto3" json:"summary,omitempty"`
+	// Commit the run worked with, or arrived at. Empty if there is none.
+	Revision      string `protobuf:"bytes,9,opt,name=revision,proto3" json:"revision,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Run) Reset() {
+	*x = Run{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[36]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Run) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Run) ProtoMessage() {}
+
+func (x *Run) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[36]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Run.ProtoReflect.Descriptor instead.
+func (*Run) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{36}
+}
+
+func (x *Run) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *Run) GetKind() RunKind {
+	if x != nil {
+		return x.Kind
+	}
+	return RunKind_RUN_KIND_UNSPECIFIED
+}
+
+func (x *Run) GetTarget() string {
+	if x != nil {
+		return x.Target
+	}
+	return ""
+}
+
+func (x *Run) GetInitiator() string {
+	if x != nil {
+		return x.Initiator
+	}
+	return ""
+}
+
+func (x *Run) GetStatus() RunStatus {
+	if x != nil {
+		return x.Status
+	}
+	return RunStatus_RUN_STATUS_UNSPECIFIED
+}
+
+func (x *Run) GetStartTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.StartTime
+	}
+	return nil
+}
+
+func (x *Run) GetFinishTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.FinishTime
+	}
+	return nil
+}
+
+func (x *Run) GetSummary() string {
+	if x != nil {
+		return x.Summary
+	}
+	return ""
+}
+
+func (x *Run) GetRevision() string {
+	if x != nil {
+		return x.Revision
+	}
+	return ""
+}
+
+type ListRunsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Number of runs to return, from 1 to 100. Zero means 20.
+	Limit         uint32 `protobuf:"varint,1,opt,name=limit,proto3" json:"limit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListRunsRequest) Reset() {
+	*x = ListRunsRequest{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[37]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListRunsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListRunsRequest) ProtoMessage() {}
+
+func (x *ListRunsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[37]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListRunsRequest.ProtoReflect.Descriptor instead.
+func (*ListRunsRequest) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{37}
+}
+
+func (x *ListRunsRequest) GetLimit() uint32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+type ListRunsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Most recently started first.
+	Runs          []*Run `protobuf:"bytes,1,rep,name=runs,proto3" json:"runs,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListRunsResponse) Reset() {
+	*x = ListRunsResponse{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[38]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListRunsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListRunsResponse) ProtoMessage() {}
+
+func (x *ListRunsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[38]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListRunsResponse.ProtoReflect.Descriptor instead.
+func (*ListRunsResponse) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{38}
+}
+
+func (x *ListRunsResponse) GetRuns() []*Run {
+	if x != nil {
+		return x.Runs
+	}
+	return nil
+}
+
+type GetRunRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetRunRequest) Reset() {
+	*x = GetRunRequest{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[39]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetRunRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetRunRequest) ProtoMessage() {}
+
+func (x *GetRunRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[39]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetRunRequest.ProtoReflect.Descriptor instead.
+func (*GetRunRequest) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{39}
+}
+
+func (x *GetRunRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+type GetRunResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Run           *Run                   `protobuf:"bytes,1,opt,name=run,proto3" json:"run,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetRunResponse) Reset() {
+	*x = GetRunResponse{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[40]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetRunResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetRunResponse) ProtoMessage() {}
+
+func (x *GetRunResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[40]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetRunResponse.ProtoReflect.Descriptor instead.
+func (*GetRunResponse) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{40}
+}
+
+func (x *GetRunResponse) GetRun() *Run {
+	if x != nil {
+		return x.Run
+	}
+	return nil
+}
+
+type GetRunLogsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// Return only lines with a higher sequence number.
+	AfterSequence uint32 `protobuf:"varint,2,opt,name=after_sequence,json=afterSequence,proto3" json:"after_sequence,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetRunLogsRequest) Reset() {
+	*x = GetRunLogsRequest{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[41]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetRunLogsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetRunLogsRequest) ProtoMessage() {}
+
+func (x *GetRunLogsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[41]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetRunLogsRequest.ProtoReflect.Descriptor instead.
+func (*GetRunLogsRequest) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{41}
+}
+
+func (x *GetRunLogsRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *GetRunLogsRequest) GetAfterSequence() uint32 {
+	if x != nil {
+		return x.AfterSequence
+	}
+	return 0
+}
+
+type GetRunLogsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Lines         []*RunLogLine          `protobuf:"bytes,1,rep,name=lines,proto3" json:"lines,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetRunLogsResponse) Reset() {
+	*x = GetRunLogsResponse{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[42]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetRunLogsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetRunLogsResponse) ProtoMessage() {}
+
+func (x *GetRunLogsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[42]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetRunLogsResponse.ProtoReflect.Descriptor instead.
+func (*GetRunLogsResponse) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{42}
+}
+
+func (x *GetRunLogsResponse) GetLines() []*RunLogLine {
+	if x != nil {
+		return x.Lines
+	}
+	return nil
+}
+
+// RunLogLine is one line of output of a run.
+type RunLogLine struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Position in the log, starting at 1.
+	Sequence uint32                 `protobuf:"varint,1,opt,name=sequence,proto3" json:"sequence,omitempty"`
+	LogTime  *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=log_time,json=logTime,proto3" json:"log_time,omitempty"`
+	Level    RunLogLevel            `protobuf:"varint,3,opt,name=level,proto3,enum=nodekeep.v1.RunLogLevel" json:"level,omitempty"`
+	// Text without line breaks. Known secret values are replaced, and long lines
+	// are cut.
+	Message       string `protobuf:"bytes,4,opt,name=message,proto3" json:"message,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RunLogLine) Reset() {
+	*x = RunLogLine{}
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[43]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunLogLine) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunLogLine) ProtoMessage() {}
+
+func (x *RunLogLine) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_agent_proto_msgTypes[43]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunLogLine.ProtoReflect.Descriptor instead.
+func (*RunLogLine) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_agent_proto_rawDescGZIP(), []int{43}
+}
+
+func (x *RunLogLine) GetSequence() uint32 {
+	if x != nil {
+		return x.Sequence
+	}
+	return 0
+}
+
+func (x *RunLogLine) GetLogTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LogTime
+	}
+	return nil
+}
+
+func (x *RunLogLine) GetLevel() RunLogLevel {
+	if x != nil {
+		return x.Level
+	}
+	return RunLogLevel_RUN_LOG_LEVEL_UNSPECIFIED
+}
+
+func (x *RunLogLine) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
 var File_nodekeep_v1_agent_proto protoreflect.FileDescriptor
 
 const file_nodekeep_v1_agent_proto_rawDesc = "" +
@@ -1880,7 +3741,108 @@ const file_nodekeep_v1_agent_proto_rawDesc = "" +
 	"\x0fPeerCredentials\x12\x10\n" +
 	"\x03uid\x18\x01 \x01(\rR\x03uid\x12\x10\n" +
 	"\x03gid\x18\x02 \x01(\rR\x03gid\x12\x10\n" +
-	"\x03pid\x18\x03 \x01(\x05R\x03pid*g\n" +
+	"\x03pid\x18\x03 \x01(\x05R\x03pid\"\x8c\x01\n" +
+	"\tGitCommit\x12\x10\n" +
+	"\x03sha\x18\x01 \x01(\tR\x03sha\x12\x18\n" +
+	"\asubject\x18\x02 \x01(\tR\asubject\x12\x16\n" +
+	"\x06author\x18\x03 \x01(\tR\x06author\x12;\n" +
+	"\vcommit_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"commitTime\"\x1b\n" +
+	"\x19GetGitConfigStatusRequest\"\xa3\x03\n" +
+	"\x1aGetGitConfigStatusResponse\x12\x1e\n" +
+	"\n" +
+	"repository\x18\x01 \x01(\tR\n" +
+	"repository\x12\x16\n" +
+	"\x06branch\x18\x02 \x01(\tR\x06branch\x12*\n" +
+	"\x04head\x18\x03 \x01(\v2\x16.nodekeep.v1.GitCommitR\x04head\x128\n" +
+	"\n" +
+	"sync_state\x18\x04 \x01(\x0e2\x19.nodekeep.v1.GitSyncStateR\tsyncState\x12\x18\n" +
+	"\amessage\x18\x05 \x01(\tR\amessage\x127\n" +
+	"\tsync_time\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\bsyncTime\x12\x1f\n" +
+	"\vstack_count\x18\a \x01(\rR\n" +
+	"stackCount\x12$\n" +
+	"\vdrift_count\x18\b \x01(\rH\x00R\n" +
+	"driftCount\x88\x01\x01\x12=\n" +
+	"\fobserve_time\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\vobserveTimeB\x0e\n" +
+	"\f_drift_count\"4\n" +
+	"\x14SyncGitConfigRequest\x12\x1c\n" +
+	"\tinitiator\x18\x01 \x01(\tR\tinitiator\";\n" +
+	"\x15SyncGitConfigResponse\x12\"\n" +
+	"\x03run\x18\x01 \x01(\v2\x10.nodekeep.v1.RunR\x03run\"\xa9\x02\n" +
+	"\x05Stack\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
+	"\x04path\x18\x02 \x01(\tR\x04path\x12-\n" +
+	"\x05drift\x18\x03 \x01(\x0e2\x17.nodekeep.v1.StackDriftR\x05drift\x12\x18\n" +
+	"\amessage\x18\x04 \x01(\tR\amessage\x12\x1a\n" +
+	"\bservices\x18\x05 \x03(\tR\bservices\x12\x16\n" +
+	"\x06images\x18\x06 \x03(\tR\x06images\x12!\n" +
+	"\fchange_count\x18\a \x01(\rR\vchangeCount\x12-\n" +
+	"\x12running_containers\x18\b \x01(\rR\x11runningContainers\x12)\n" +
+	"\x10total_containers\x18\t \x01(\rR\x0ftotalContainers\"\x13\n" +
+	"\x11ListStacksRequest\"\xc6\x01\n" +
+	"\x12ListStacksResponse\x12*\n" +
+	"\x06stacks\x18\x01 \x03(\v2\x12.nodekeep.v1.StackR\x06stacks\x12)\n" +
+	"\x10docker_available\x18\x02 \x01(\bR\x0fdockerAvailable\x12\x1a\n" +
+	"\brevision\x18\x03 \x01(\tR\brevision\x12=\n" +
+	"\fobserve_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\vobserveTime\"&\n" +
+	"\x10DiffStackRequest\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\"\xce\x01\n" +
+	"\x11DiffStackResponse\x12(\n" +
+	"\x05stack\x18\x01 \x01(\v2\x12.nodekeep.v1.StackR\x05stack\x12\x1a\n" +
+	"\brevision\x18\x02 \x01(\tR\brevision\x124\n" +
+	"\bservices\x18\x03 \x03(\v2\x18.nodekeep.v1.ServiceDiffR\bservices\x12=\n" +
+	"\fobserve_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\vobserveTime\"\x88\x01\n" +
+	"\vServiceDiff\x12\x18\n" +
+	"\aservice\x18\x01 \x01(\tR\aservice\x12/\n" +
+	"\x05state\x18\x02 \x01(\x0e2\x19.nodekeep.v1.ServiceStateR\x05state\x12.\n" +
+	"\x06fields\x18\x03 \x03(\v2\x16.nodekeep.v1.FieldDiffR\x06fields\"\x81\x01\n" +
+	"\tFieldDiff\x12,\n" +
+	"\x05field\x18\x01 \x01(\x0e2\x16.nodekeep.v1.DiffFieldR\x05field\x12\x18\n" +
+	"\achanged\x18\x02 \x01(\bR\achanged\x12\x18\n" +
+	"\adesired\x18\x03 \x03(\tR\adesired\x12\x12\n" +
+	"\x04live\x18\x04 \x03(\tR\x04live\"r\n" +
+	"\x11ApplyStackRequest\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12+\n" +
+	"\x11expected_revision\x18\x02 \x01(\tR\x10expectedRevision\x12\x1c\n" +
+	"\tinitiator\x18\x03 \x01(\tR\tinitiator\"8\n" +
+	"\x12ApplyStackResponse\x12\"\n" +
+	"\x03run\x18\x01 \x01(\v2\x10.nodekeep.v1.RunR\x03run\"Z\n" +
+	"\x17RestartContainerRequest\x12!\n" +
+	"\fcontainer_id\x18\x01 \x01(\tR\vcontainerId\x12\x1c\n" +
+	"\tinitiator\x18\x02 \x01(\tR\tinitiator\">\n" +
+	"\x18RestartContainerResponse\x12\"\n" +
+	"\x03run\x18\x01 \x01(\v2\x10.nodekeep.v1.RunR\x03run\"\xd3\x02\n" +
+	"\x03Run\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12(\n" +
+	"\x04kind\x18\x02 \x01(\x0e2\x14.nodekeep.v1.RunKindR\x04kind\x12\x16\n" +
+	"\x06target\x18\x03 \x01(\tR\x06target\x12\x1c\n" +
+	"\tinitiator\x18\x04 \x01(\tR\tinitiator\x12.\n" +
+	"\x06status\x18\x05 \x01(\x0e2\x16.nodekeep.v1.RunStatusR\x06status\x129\n" +
+	"\n" +
+	"start_time\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tstartTime\x12;\n" +
+	"\vfinish_time\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"finishTime\x12\x18\n" +
+	"\asummary\x18\b \x01(\tR\asummary\x12\x1a\n" +
+	"\brevision\x18\t \x01(\tR\brevision\"'\n" +
+	"\x0fListRunsRequest\x12\x14\n" +
+	"\x05limit\x18\x01 \x01(\rR\x05limit\"8\n" +
+	"\x10ListRunsResponse\x12$\n" +
+	"\x04runs\x18\x01 \x03(\v2\x10.nodekeep.v1.RunR\x04runs\"\x1f\n" +
+	"\rGetRunRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"4\n" +
+	"\x0eGetRunResponse\x12\"\n" +
+	"\x03run\x18\x01 \x01(\v2\x10.nodekeep.v1.RunR\x03run\"J\n" +
+	"\x11GetRunLogsRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12%\n" +
+	"\x0eafter_sequence\x18\x02 \x01(\rR\rafterSequence\"C\n" +
+	"\x12GetRunLogsResponse\x12-\n" +
+	"\x05lines\x18\x01 \x03(\v2\x17.nodekeep.v1.RunLogLineR\x05lines\"\xa9\x01\n" +
+	"\n" +
+	"RunLogLine\x12\x1a\n" +
+	"\bsequence\x18\x01 \x01(\rR\bsequence\x125\n" +
+	"\blog_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\alogTime\x12.\n" +
+	"\x05level\x18\x03 \x01(\x0e2\x18.nodekeep.v1.RunLogLevelR\x05level\x12\x18\n" +
+	"\amessage\x18\x04 \x01(\tR\amessage*g\n" +
 	"\fHealthStatus\x12\x1d\n" +
 	"\x19HEALTH_STATUS_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15HEALTH_STATUS_SERVING\x10\x01\x12\x1d\n" +
@@ -1918,14 +3880,71 @@ const file_nodekeep_v1_agent_proto_rawDesc = "" +
 	"\bDecision\x12\x18\n" +
 	"\x14DECISION_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eDECISION_ALLOW\x10\x01\x12\x11\n" +
-	"\rDECISION_DENY\x10\x022\xd3\x04\n" +
+	"\rDECISION_DENY\x10\x02*\xdc\x01\n" +
+	"\fGitSyncState\x12\x1e\n" +
+	"\x1aGIT_SYNC_STATE_UNSPECIFIED\x10\x00\x12!\n" +
+	"\x1dGIT_SYNC_STATE_NOT_CONFIGURED\x10\x01\x12\x1d\n" +
+	"\x19GIT_SYNC_STATE_NOT_SYNCED\x10\x02\x12\x1a\n" +
+	"\x16GIT_SYNC_STATE_SYNCING\x10\x03\x12\x19\n" +
+	"\x15GIT_SYNC_STATE_SYNCED\x10\x04\x12\x18\n" +
+	"\x14GIT_SYNC_STATE_DIRTY\x10\x05\x12\x19\n" +
+	"\x15GIT_SYNC_STATE_FAILED\x10\x06*\x8c\x01\n" +
+	"\n" +
+	"StackDrift\x12\x1b\n" +
+	"\x17STACK_DRIFT_UNSPECIFIED\x10\x00\x12\x17\n" +
+	"\x13STACK_DRIFT_IN_SYNC\x10\x01\x12\x17\n" +
+	"\x13STACK_DRIFT_DRIFTED\x10\x02\x12\x17\n" +
+	"\x13STACK_DRIFT_MISSING\x10\x03\x12\x16\n" +
+	"\x12STACK_DRIFT_FAILED\x10\x04*\x9c\x01\n" +
+	"\fServiceState\x12\x1d\n" +
+	"\x19SERVICE_STATE_UNSPECIFIED\x10\x00\x12\x19\n" +
+	"\x15SERVICE_STATE_IN_SYNC\x10\x01\x12\x19\n" +
+	"\x15SERVICE_STATE_DRIFTED\x10\x02\x12\x19\n" +
+	"\x15SERVICE_STATE_MISSING\x10\x03\x12\x1c\n" +
+	"\x18SERVICE_STATE_UNEXPECTED\x10\x04*\xa3\x01\n" +
+	"\tDiffField\x12\x1a\n" +
+	"\x16DIFF_FIELD_UNSPECIFIED\x10\x00\x12\x14\n" +
+	"\x10DIFF_FIELD_IMAGE\x10\x01\x12\x14\n" +
+	"\x10DIFF_FIELD_PORTS\x10\x02\x12\x1b\n" +
+	"\x17DIFF_FIELD_MEMORY_LIMIT\x10\x03\x12\x18\n" +
+	"\x14DIFF_FIELD_CPU_LIMIT\x10\x04\x12\x17\n" +
+	"\x13DIFF_FIELD_ENV_KEYS\x10\x05*t\n" +
+	"\aRunKind\x12\x18\n" +
+	"\x14RUN_KIND_UNSPECIFIED\x10\x00\x12\x15\n" +
+	"\x11RUN_KIND_GIT_SYNC\x10\x01\x12\x18\n" +
+	"\x14RUN_KIND_STACK_APPLY\x10\x02\x12\x1e\n" +
+	"\x1aRUN_KIND_CONTAINER_RESTART\x10\x03*\x89\x01\n" +
+	"\tRunStatus\x12\x1a\n" +
+	"\x16RUN_STATUS_UNSPECIFIED\x10\x00\x12\x16\n" +
+	"\x12RUN_STATUS_RUNNING\x10\x01\x12\x18\n" +
+	"\x14RUN_STATUS_SUCCEEDED\x10\x02\x12\x15\n" +
+	"\x11RUN_STATUS_FAILED\x10\x03\x12\x17\n" +
+	"\x13RUN_STATUS_CANCELED\x10\x04*u\n" +
+	"\vRunLogLevel\x12\x1d\n" +
+	"\x19RUN_LOG_LEVEL_UNSPECIFIED\x10\x00\x12\x16\n" +
+	"\x12RUN_LOG_LEVEL_INFO\x10\x01\x12\x16\n" +
+	"\x12RUN_LOG_LEVEL_WARN\x10\x02\x12\x17\n" +
+	"\x13RUN_LOG_LEVEL_ERROR\x10\x032\xd6\n" +
+	"\n" +
 	"\fAgentService\x12O\n" +
 	"\tGetHealth\x12\x1d.nodekeep.v1.GetHealthRequest\x1a\x1e.nodekeep.v1.GetHealthResponse\"\x03\x90\x02\x01\x12[\n" +
 	"\rGetHostStatus\x12!.nodekeep.v1.GetHostStatusRequest\x1a\".nodekeep.v1.GetHostStatusResponse\"\x03\x90\x02\x01\x12a\n" +
 	"\x0fListAppStatuses\x12#.nodekeep.v1.ListAppStatusesRequest\x1a$.nodekeep.v1.ListAppStatusesResponse\"\x03\x90\x02\x01\x12^\n" +
 	"\x0eListContainers\x12\".nodekeep.v1.ListContainersRequest\x1a#.nodekeep.v1.ListContainersResponse\"\x03\x90\x02\x01\x12o\n" +
 	"\x13StreamContainerLogs\x12'.nodekeep.v1.StreamContainerLogsRequest\x1a(.nodekeep.v1.StreamContainerLogsResponse\"\x03\x90\x02\x010\x01\x12a\n" +
-	"\x0fListAuditEvents\x12#.nodekeep.v1.ListAuditEventsRequest\x1a$.nodekeep.v1.ListAuditEventsResponse\"\x03\x90\x02\x01B\xaf\x01\n" +
+	"\x0fListAuditEvents\x12#.nodekeep.v1.ListAuditEventsRequest\x1a$.nodekeep.v1.ListAuditEventsResponse\"\x03\x90\x02\x01\x12j\n" +
+	"\x12GetGitConfigStatus\x12&.nodekeep.v1.GetGitConfigStatusRequest\x1a'.nodekeep.v1.GetGitConfigStatusResponse\"\x03\x90\x02\x01\x12V\n" +
+	"\rSyncGitConfig\x12!.nodekeep.v1.SyncGitConfigRequest\x1a\".nodekeep.v1.SyncGitConfigResponse\x12R\n" +
+	"\n" +
+	"ListStacks\x12\x1e.nodekeep.v1.ListStacksRequest\x1a\x1f.nodekeep.v1.ListStacksResponse\"\x03\x90\x02\x01\x12O\n" +
+	"\tDiffStack\x12\x1d.nodekeep.v1.DiffStackRequest\x1a\x1e.nodekeep.v1.DiffStackResponse\"\x03\x90\x02\x01\x12M\n" +
+	"\n" +
+	"ApplyStack\x12\x1e.nodekeep.v1.ApplyStackRequest\x1a\x1f.nodekeep.v1.ApplyStackResponse\x12_\n" +
+	"\x10RestartContainer\x12$.nodekeep.v1.RestartContainerRequest\x1a%.nodekeep.v1.RestartContainerResponse\x12L\n" +
+	"\bListRuns\x12\x1c.nodekeep.v1.ListRunsRequest\x1a\x1d.nodekeep.v1.ListRunsResponse\"\x03\x90\x02\x01\x12F\n" +
+	"\x06GetRun\x12\x1a.nodekeep.v1.GetRunRequest\x1a\x1b.nodekeep.v1.GetRunResponse\"\x03\x90\x02\x01\x12R\n" +
+	"\n" +
+	"GetRunLogs\x12\x1e.nodekeep.v1.GetRunLogsRequest\x1a\x1f.nodekeep.v1.GetRunLogsResponse\"\x03\x90\x02\x01B\xaf\x01\n" +
 	"\x0fcom.nodekeep.v1B\n" +
 	"AgentProtoP\x01ZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1\xa2\x02\x03NXX\xaa\x02\vNodekeep.V1\xca\x02\vNodekeep\\V1\xe2\x02\x17Nodekeep\\V1\\GPBMetadata\xea\x02\fNodekeep::V1b\x06proto3"
 
@@ -1941,8 +3960,8 @@ func file_nodekeep_v1_agent_proto_rawDescGZIP() []byte {
 	return file_nodekeep_v1_agent_proto_rawDescData
 }
 
-var file_nodekeep_v1_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
-var file_nodekeep_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
+var file_nodekeep_v1_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 14)
+var file_nodekeep_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 44)
 var file_nodekeep_v1_agent_proto_goTypes = []any{
 	(HealthStatus)(0),                   // 0: nodekeep.v1.HealthStatus
 	(AppState)(0),                       // 1: nodekeep.v1.AppState
@@ -1951,71 +3970,146 @@ var file_nodekeep_v1_agent_proto_goTypes = []any{
 	(LogStream)(0),                      // 4: nodekeep.v1.LogStream
 	(ActionClass)(0),                    // 5: nodekeep.v1.ActionClass
 	(Decision)(0),                       // 6: nodekeep.v1.Decision
-	(*GetHealthRequest)(nil),            // 7: nodekeep.v1.GetHealthRequest
-	(*GetHealthResponse)(nil),           // 8: nodekeep.v1.GetHealthResponse
-	(*GetHostStatusRequest)(nil),        // 9: nodekeep.v1.GetHostStatusRequest
-	(*GetHostStatusResponse)(nil),       // 10: nodekeep.v1.GetHostStatusResponse
-	(*SwapDevice)(nil),                  // 11: nodekeep.v1.SwapDevice
-	(*LoadAverage)(nil),                 // 12: nodekeep.v1.LoadAverage
-	(*MemoryUsage)(nil),                 // 13: nodekeep.v1.MemoryUsage
-	(*FilesystemUsage)(nil),             // 14: nodekeep.v1.FilesystemUsage
-	(*ListAppStatusesRequest)(nil),      // 15: nodekeep.v1.ListAppStatusesRequest
-	(*ListAppStatusesResponse)(nil),     // 16: nodekeep.v1.ListAppStatusesResponse
-	(*AppStatus)(nil),                   // 17: nodekeep.v1.AppStatus
-	(*ListContainersRequest)(nil),       // 18: nodekeep.v1.ListContainersRequest
-	(*ListContainersResponse)(nil),      // 19: nodekeep.v1.ListContainersResponse
-	(*Container)(nil),                   // 20: nodekeep.v1.Container
-	(*StreamContainerLogsRequest)(nil),  // 21: nodekeep.v1.StreamContainerLogsRequest
-	(*StreamContainerLogsResponse)(nil), // 22: nodekeep.v1.StreamContainerLogsResponse
-	(*ListAuditEventsRequest)(nil),      // 23: nodekeep.v1.ListAuditEventsRequest
-	(*ListAuditEventsResponse)(nil),     // 24: nodekeep.v1.ListAuditEventsResponse
-	(*AuditEvent)(nil),                  // 25: nodekeep.v1.AuditEvent
-	(*PeerCredentials)(nil),             // 26: nodekeep.v1.PeerCredentials
-	(*timestamppb.Timestamp)(nil),       // 27: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),         // 28: google.protobuf.Duration
+	(GitSyncState)(0),                   // 7: nodekeep.v1.GitSyncState
+	(StackDrift)(0),                     // 8: nodekeep.v1.StackDrift
+	(ServiceState)(0),                   // 9: nodekeep.v1.ServiceState
+	(DiffField)(0),                      // 10: nodekeep.v1.DiffField
+	(RunKind)(0),                        // 11: nodekeep.v1.RunKind
+	(RunStatus)(0),                      // 12: nodekeep.v1.RunStatus
+	(RunLogLevel)(0),                    // 13: nodekeep.v1.RunLogLevel
+	(*GetHealthRequest)(nil),            // 14: nodekeep.v1.GetHealthRequest
+	(*GetHealthResponse)(nil),           // 15: nodekeep.v1.GetHealthResponse
+	(*GetHostStatusRequest)(nil),        // 16: nodekeep.v1.GetHostStatusRequest
+	(*GetHostStatusResponse)(nil),       // 17: nodekeep.v1.GetHostStatusResponse
+	(*SwapDevice)(nil),                  // 18: nodekeep.v1.SwapDevice
+	(*LoadAverage)(nil),                 // 19: nodekeep.v1.LoadAverage
+	(*MemoryUsage)(nil),                 // 20: nodekeep.v1.MemoryUsage
+	(*FilesystemUsage)(nil),             // 21: nodekeep.v1.FilesystemUsage
+	(*ListAppStatusesRequest)(nil),      // 22: nodekeep.v1.ListAppStatusesRequest
+	(*ListAppStatusesResponse)(nil),     // 23: nodekeep.v1.ListAppStatusesResponse
+	(*AppStatus)(nil),                   // 24: nodekeep.v1.AppStatus
+	(*ListContainersRequest)(nil),       // 25: nodekeep.v1.ListContainersRequest
+	(*ListContainersResponse)(nil),      // 26: nodekeep.v1.ListContainersResponse
+	(*Container)(nil),                   // 27: nodekeep.v1.Container
+	(*StreamContainerLogsRequest)(nil),  // 28: nodekeep.v1.StreamContainerLogsRequest
+	(*StreamContainerLogsResponse)(nil), // 29: nodekeep.v1.StreamContainerLogsResponse
+	(*ListAuditEventsRequest)(nil),      // 30: nodekeep.v1.ListAuditEventsRequest
+	(*ListAuditEventsResponse)(nil),     // 31: nodekeep.v1.ListAuditEventsResponse
+	(*AuditEvent)(nil),                  // 32: nodekeep.v1.AuditEvent
+	(*PeerCredentials)(nil),             // 33: nodekeep.v1.PeerCredentials
+	(*GitCommit)(nil),                   // 34: nodekeep.v1.GitCommit
+	(*GetGitConfigStatusRequest)(nil),   // 35: nodekeep.v1.GetGitConfigStatusRequest
+	(*GetGitConfigStatusResponse)(nil),  // 36: nodekeep.v1.GetGitConfigStatusResponse
+	(*SyncGitConfigRequest)(nil),        // 37: nodekeep.v1.SyncGitConfigRequest
+	(*SyncGitConfigResponse)(nil),       // 38: nodekeep.v1.SyncGitConfigResponse
+	(*Stack)(nil),                       // 39: nodekeep.v1.Stack
+	(*ListStacksRequest)(nil),           // 40: nodekeep.v1.ListStacksRequest
+	(*ListStacksResponse)(nil),          // 41: nodekeep.v1.ListStacksResponse
+	(*DiffStackRequest)(nil),            // 42: nodekeep.v1.DiffStackRequest
+	(*DiffStackResponse)(nil),           // 43: nodekeep.v1.DiffStackResponse
+	(*ServiceDiff)(nil),                 // 44: nodekeep.v1.ServiceDiff
+	(*FieldDiff)(nil),                   // 45: nodekeep.v1.FieldDiff
+	(*ApplyStackRequest)(nil),           // 46: nodekeep.v1.ApplyStackRequest
+	(*ApplyStackResponse)(nil),          // 47: nodekeep.v1.ApplyStackResponse
+	(*RestartContainerRequest)(nil),     // 48: nodekeep.v1.RestartContainerRequest
+	(*RestartContainerResponse)(nil),    // 49: nodekeep.v1.RestartContainerResponse
+	(*Run)(nil),                         // 50: nodekeep.v1.Run
+	(*ListRunsRequest)(nil),             // 51: nodekeep.v1.ListRunsRequest
+	(*ListRunsResponse)(nil),            // 52: nodekeep.v1.ListRunsResponse
+	(*GetRunRequest)(nil),               // 53: nodekeep.v1.GetRunRequest
+	(*GetRunResponse)(nil),              // 54: nodekeep.v1.GetRunResponse
+	(*GetRunLogsRequest)(nil),           // 55: nodekeep.v1.GetRunLogsRequest
+	(*GetRunLogsResponse)(nil),          // 56: nodekeep.v1.GetRunLogsResponse
+	(*RunLogLine)(nil),                  // 57: nodekeep.v1.RunLogLine
+	(*timestamppb.Timestamp)(nil),       // 58: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),         // 59: google.protobuf.Duration
 }
 var file_nodekeep_v1_agent_proto_depIdxs = []int32{
 	0,  // 0: nodekeep.v1.GetHealthResponse.status:type_name -> nodekeep.v1.HealthStatus
-	27, // 1: nodekeep.v1.GetHealthResponse.start_time:type_name -> google.protobuf.Timestamp
-	27, // 2: nodekeep.v1.GetHostStatusResponse.boot_time:type_name -> google.protobuf.Timestamp
-	12, // 3: nodekeep.v1.GetHostStatusResponse.load_average:type_name -> nodekeep.v1.LoadAverage
-	13, // 4: nodekeep.v1.GetHostStatusResponse.memory:type_name -> nodekeep.v1.MemoryUsage
-	14, // 5: nodekeep.v1.GetHostStatusResponse.filesystems:type_name -> nodekeep.v1.FilesystemUsage
-	27, // 6: nodekeep.v1.GetHostStatusResponse.observe_time:type_name -> google.protobuf.Timestamp
-	28, // 7: nodekeep.v1.GetHostStatusResponse.uptime:type_name -> google.protobuf.Duration
-	11, // 8: nodekeep.v1.GetHostStatusResponse.swap_devices:type_name -> nodekeep.v1.SwapDevice
-	17, // 9: nodekeep.v1.ListAppStatusesResponse.app_statuses:type_name -> nodekeep.v1.AppStatus
+	58, // 1: nodekeep.v1.GetHealthResponse.start_time:type_name -> google.protobuf.Timestamp
+	58, // 2: nodekeep.v1.GetHostStatusResponse.boot_time:type_name -> google.protobuf.Timestamp
+	19, // 3: nodekeep.v1.GetHostStatusResponse.load_average:type_name -> nodekeep.v1.LoadAverage
+	20, // 4: nodekeep.v1.GetHostStatusResponse.memory:type_name -> nodekeep.v1.MemoryUsage
+	21, // 5: nodekeep.v1.GetHostStatusResponse.filesystems:type_name -> nodekeep.v1.FilesystemUsage
+	58, // 6: nodekeep.v1.GetHostStatusResponse.observe_time:type_name -> google.protobuf.Timestamp
+	59, // 7: nodekeep.v1.GetHostStatusResponse.uptime:type_name -> google.protobuf.Duration
+	18, // 8: nodekeep.v1.GetHostStatusResponse.swap_devices:type_name -> nodekeep.v1.SwapDevice
+	24, // 9: nodekeep.v1.ListAppStatusesResponse.app_statuses:type_name -> nodekeep.v1.AppStatus
 	1,  // 10: nodekeep.v1.AppStatus.state:type_name -> nodekeep.v1.AppState
-	27, // 11: nodekeep.v1.AppStatus.observe_time:type_name -> google.protobuf.Timestamp
-	20, // 12: nodekeep.v1.ListContainersResponse.containers:type_name -> nodekeep.v1.Container
-	27, // 13: nodekeep.v1.ListContainersResponse.observe_time:type_name -> google.protobuf.Timestamp
+	58, // 11: nodekeep.v1.AppStatus.observe_time:type_name -> google.protobuf.Timestamp
+	27, // 12: nodekeep.v1.ListContainersResponse.containers:type_name -> nodekeep.v1.Container
+	58, // 13: nodekeep.v1.ListContainersResponse.observe_time:type_name -> google.protobuf.Timestamp
 	2,  // 14: nodekeep.v1.Container.state:type_name -> nodekeep.v1.ContainerState
 	3,  // 15: nodekeep.v1.Container.health:type_name -> nodekeep.v1.ContainerHealth
-	27, // 16: nodekeep.v1.Container.create_time:type_name -> google.protobuf.Timestamp
-	27, // 17: nodekeep.v1.StreamContainerLogsResponse.log_time:type_name -> google.protobuf.Timestamp
+	58, // 16: nodekeep.v1.Container.create_time:type_name -> google.protobuf.Timestamp
+	58, // 17: nodekeep.v1.StreamContainerLogsResponse.log_time:type_name -> google.protobuf.Timestamp
 	4,  // 18: nodekeep.v1.StreamContainerLogsResponse.stream:type_name -> nodekeep.v1.LogStream
-	25, // 19: nodekeep.v1.ListAuditEventsResponse.events:type_name -> nodekeep.v1.AuditEvent
-	27, // 20: nodekeep.v1.AuditEvent.event_time:type_name -> google.protobuf.Timestamp
-	26, // 21: nodekeep.v1.AuditEvent.peer:type_name -> nodekeep.v1.PeerCredentials
+	32, // 19: nodekeep.v1.ListAuditEventsResponse.events:type_name -> nodekeep.v1.AuditEvent
+	58, // 20: nodekeep.v1.AuditEvent.event_time:type_name -> google.protobuf.Timestamp
+	33, // 21: nodekeep.v1.AuditEvent.peer:type_name -> nodekeep.v1.PeerCredentials
 	5,  // 22: nodekeep.v1.AuditEvent.action_class:type_name -> nodekeep.v1.ActionClass
 	6,  // 23: nodekeep.v1.AuditEvent.decision:type_name -> nodekeep.v1.Decision
-	7,  // 24: nodekeep.v1.AgentService.GetHealth:input_type -> nodekeep.v1.GetHealthRequest
-	9,  // 25: nodekeep.v1.AgentService.GetHostStatus:input_type -> nodekeep.v1.GetHostStatusRequest
-	15, // 26: nodekeep.v1.AgentService.ListAppStatuses:input_type -> nodekeep.v1.ListAppStatusesRequest
-	18, // 27: nodekeep.v1.AgentService.ListContainers:input_type -> nodekeep.v1.ListContainersRequest
-	21, // 28: nodekeep.v1.AgentService.StreamContainerLogs:input_type -> nodekeep.v1.StreamContainerLogsRequest
-	23, // 29: nodekeep.v1.AgentService.ListAuditEvents:input_type -> nodekeep.v1.ListAuditEventsRequest
-	8,  // 30: nodekeep.v1.AgentService.GetHealth:output_type -> nodekeep.v1.GetHealthResponse
-	10, // 31: nodekeep.v1.AgentService.GetHostStatus:output_type -> nodekeep.v1.GetHostStatusResponse
-	16, // 32: nodekeep.v1.AgentService.ListAppStatuses:output_type -> nodekeep.v1.ListAppStatusesResponse
-	19, // 33: nodekeep.v1.AgentService.ListContainers:output_type -> nodekeep.v1.ListContainersResponse
-	22, // 34: nodekeep.v1.AgentService.StreamContainerLogs:output_type -> nodekeep.v1.StreamContainerLogsResponse
-	24, // 35: nodekeep.v1.AgentService.ListAuditEvents:output_type -> nodekeep.v1.ListAuditEventsResponse
-	30, // [30:36] is the sub-list for method output_type
-	24, // [24:30] is the sub-list for method input_type
-	24, // [24:24] is the sub-list for extension type_name
-	24, // [24:24] is the sub-list for extension extendee
-	0,  // [0:24] is the sub-list for field type_name
+	58, // 24: nodekeep.v1.GitCommit.commit_time:type_name -> google.protobuf.Timestamp
+	34, // 25: nodekeep.v1.GetGitConfigStatusResponse.head:type_name -> nodekeep.v1.GitCommit
+	7,  // 26: nodekeep.v1.GetGitConfigStatusResponse.sync_state:type_name -> nodekeep.v1.GitSyncState
+	58, // 27: nodekeep.v1.GetGitConfigStatusResponse.sync_time:type_name -> google.protobuf.Timestamp
+	58, // 28: nodekeep.v1.GetGitConfigStatusResponse.observe_time:type_name -> google.protobuf.Timestamp
+	50, // 29: nodekeep.v1.SyncGitConfigResponse.run:type_name -> nodekeep.v1.Run
+	8,  // 30: nodekeep.v1.Stack.drift:type_name -> nodekeep.v1.StackDrift
+	39, // 31: nodekeep.v1.ListStacksResponse.stacks:type_name -> nodekeep.v1.Stack
+	58, // 32: nodekeep.v1.ListStacksResponse.observe_time:type_name -> google.protobuf.Timestamp
+	39, // 33: nodekeep.v1.DiffStackResponse.stack:type_name -> nodekeep.v1.Stack
+	44, // 34: nodekeep.v1.DiffStackResponse.services:type_name -> nodekeep.v1.ServiceDiff
+	58, // 35: nodekeep.v1.DiffStackResponse.observe_time:type_name -> google.protobuf.Timestamp
+	9,  // 36: nodekeep.v1.ServiceDiff.state:type_name -> nodekeep.v1.ServiceState
+	45, // 37: nodekeep.v1.ServiceDiff.fields:type_name -> nodekeep.v1.FieldDiff
+	10, // 38: nodekeep.v1.FieldDiff.field:type_name -> nodekeep.v1.DiffField
+	50, // 39: nodekeep.v1.ApplyStackResponse.run:type_name -> nodekeep.v1.Run
+	50, // 40: nodekeep.v1.RestartContainerResponse.run:type_name -> nodekeep.v1.Run
+	11, // 41: nodekeep.v1.Run.kind:type_name -> nodekeep.v1.RunKind
+	12, // 42: nodekeep.v1.Run.status:type_name -> nodekeep.v1.RunStatus
+	58, // 43: nodekeep.v1.Run.start_time:type_name -> google.protobuf.Timestamp
+	58, // 44: nodekeep.v1.Run.finish_time:type_name -> google.protobuf.Timestamp
+	50, // 45: nodekeep.v1.ListRunsResponse.runs:type_name -> nodekeep.v1.Run
+	50, // 46: nodekeep.v1.GetRunResponse.run:type_name -> nodekeep.v1.Run
+	57, // 47: nodekeep.v1.GetRunLogsResponse.lines:type_name -> nodekeep.v1.RunLogLine
+	58, // 48: nodekeep.v1.RunLogLine.log_time:type_name -> google.protobuf.Timestamp
+	13, // 49: nodekeep.v1.RunLogLine.level:type_name -> nodekeep.v1.RunLogLevel
+	14, // 50: nodekeep.v1.AgentService.GetHealth:input_type -> nodekeep.v1.GetHealthRequest
+	16, // 51: nodekeep.v1.AgentService.GetHostStatus:input_type -> nodekeep.v1.GetHostStatusRequest
+	22, // 52: nodekeep.v1.AgentService.ListAppStatuses:input_type -> nodekeep.v1.ListAppStatusesRequest
+	25, // 53: nodekeep.v1.AgentService.ListContainers:input_type -> nodekeep.v1.ListContainersRequest
+	28, // 54: nodekeep.v1.AgentService.StreamContainerLogs:input_type -> nodekeep.v1.StreamContainerLogsRequest
+	30, // 55: nodekeep.v1.AgentService.ListAuditEvents:input_type -> nodekeep.v1.ListAuditEventsRequest
+	35, // 56: nodekeep.v1.AgentService.GetGitConfigStatus:input_type -> nodekeep.v1.GetGitConfigStatusRequest
+	37, // 57: nodekeep.v1.AgentService.SyncGitConfig:input_type -> nodekeep.v1.SyncGitConfigRequest
+	40, // 58: nodekeep.v1.AgentService.ListStacks:input_type -> nodekeep.v1.ListStacksRequest
+	42, // 59: nodekeep.v1.AgentService.DiffStack:input_type -> nodekeep.v1.DiffStackRequest
+	46, // 60: nodekeep.v1.AgentService.ApplyStack:input_type -> nodekeep.v1.ApplyStackRequest
+	48, // 61: nodekeep.v1.AgentService.RestartContainer:input_type -> nodekeep.v1.RestartContainerRequest
+	51, // 62: nodekeep.v1.AgentService.ListRuns:input_type -> nodekeep.v1.ListRunsRequest
+	53, // 63: nodekeep.v1.AgentService.GetRun:input_type -> nodekeep.v1.GetRunRequest
+	55, // 64: nodekeep.v1.AgentService.GetRunLogs:input_type -> nodekeep.v1.GetRunLogsRequest
+	15, // 65: nodekeep.v1.AgentService.GetHealth:output_type -> nodekeep.v1.GetHealthResponse
+	17, // 66: nodekeep.v1.AgentService.GetHostStatus:output_type -> nodekeep.v1.GetHostStatusResponse
+	23, // 67: nodekeep.v1.AgentService.ListAppStatuses:output_type -> nodekeep.v1.ListAppStatusesResponse
+	26, // 68: nodekeep.v1.AgentService.ListContainers:output_type -> nodekeep.v1.ListContainersResponse
+	29, // 69: nodekeep.v1.AgentService.StreamContainerLogs:output_type -> nodekeep.v1.StreamContainerLogsResponse
+	31, // 70: nodekeep.v1.AgentService.ListAuditEvents:output_type -> nodekeep.v1.ListAuditEventsResponse
+	36, // 71: nodekeep.v1.AgentService.GetGitConfigStatus:output_type -> nodekeep.v1.GetGitConfigStatusResponse
+	38, // 72: nodekeep.v1.AgentService.SyncGitConfig:output_type -> nodekeep.v1.SyncGitConfigResponse
+	41, // 73: nodekeep.v1.AgentService.ListStacks:output_type -> nodekeep.v1.ListStacksResponse
+	43, // 74: nodekeep.v1.AgentService.DiffStack:output_type -> nodekeep.v1.DiffStackResponse
+	47, // 75: nodekeep.v1.AgentService.ApplyStack:output_type -> nodekeep.v1.ApplyStackResponse
+	49, // 76: nodekeep.v1.AgentService.RestartContainer:output_type -> nodekeep.v1.RestartContainerResponse
+	52, // 77: nodekeep.v1.AgentService.ListRuns:output_type -> nodekeep.v1.ListRunsResponse
+	54, // 78: nodekeep.v1.AgentService.GetRun:output_type -> nodekeep.v1.GetRunResponse
+	56, // 79: nodekeep.v1.AgentService.GetRunLogs:output_type -> nodekeep.v1.GetRunLogsResponse
+	65, // [65:80] is the sub-list for method output_type
+	50, // [50:65] is the sub-list for method input_type
+	50, // [50:50] is the sub-list for extension type_name
+	50, // [50:50] is the sub-list for extension extendee
+	0,  // [0:50] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_agent_proto_init() }
@@ -2024,13 +4118,14 @@ func file_nodekeep_v1_agent_proto_init() {
 		return
 	}
 	file_nodekeep_v1_agent_proto_msgTypes[13].OneofWrappers = []any{}
+	file_nodekeep_v1_agent_proto_msgTypes[22].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_nodekeep_v1_agent_proto_rawDesc), len(file_nodekeep_v1_agent_proto_rawDesc)),
-			NumEnums:      7,
-			NumMessages:   20,
+			NumEnums:      14,
+			NumMessages:   44,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

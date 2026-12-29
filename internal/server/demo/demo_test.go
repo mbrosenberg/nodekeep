@@ -2,8 +2,13 @@ package demo
 
 import (
 	"errors"
+	"slices"
+	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
+	"github.com/mbrosenberg/nodekeep/internal/runs"
 	"github.com/mbrosenberg/nodekeep/internal/server/launcher"
 	"github.com/mbrosenberg/nodekeep/internal/server/rbac"
 	"github.com/mbrosenberg/nodekeep/internal/server/store"
@@ -58,4 +63,119 @@ func TestSeed(t *testing.T) {
 	if count, err := db.VerifyAudit(t.Context()); err != nil || count == 0 {
 		t.Errorf("VerifyAudit() = %d, %v", count, err)
 	}
+	list, err := db.Runs.List(t.Context(), store.RunFilter{Limit: 100})
+	if err != nil || len(list) != len(history) {
+		t.Fatalf("%d runs, %v; want %d", len(list), err, len(history))
+	}
+	for _, run := range list {
+		if lines, err := db.Runs.Logs(t.Context(), run.ID, 0); err != nil || len(lines) == 0 {
+			t.Errorf("%s has %d log lines, %v", run.Title, len(lines), err)
+		}
+	}
+}
+
+// finished waits until a simulated run has ended.
+func finished(t *testing.T, source *Source, run runs.Run, err error) runs.Run {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(time.Minute)
+	if run, err = source.Run(t.Context(), run.ID); err != nil || run.Status != runs.StatusSucceeded {
+		t.Errorf("run = %+v, %v; want success", run, err)
+	}
+	if lines, err := source.RunLogs(t.Context(), run.ID, 0); err != nil || len(lines) == 0 {
+		t.Errorf("the run has %d log lines, %v", len(lines), err)
+	}
+	return run
+}
+
+func TestApplyRemovesDrift(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		source := NewSource()
+		drift := func() (drifted []string) {
+			t.Helper()
+			list, err := source.Stacks(t.Context())
+			if err != nil || len(list.Stacks) != 6 {
+				t.Fatalf("Stacks() = %+v, %v; want 6 stacks", list, err)
+			}
+			for _, stack := range list.Stacks {
+				if *stack.Drift != telemetry.DriftInSync {
+					drifted = append(drifted, stack.Name+" "+*stack.Drift)
+				}
+			}
+			git, err := source.Git(t.Context())
+			if err != nil || *git.DriftCount != len(drifted) || git.StackCount != 6 || git.Repository != "nodekeep-config" || git.Branch != "main" {
+				t.Errorf("Git() = %+v, %v; want %d drifted stacks", git, err, len(drifted))
+			}
+			return drifted
+		}
+		if got := drift(); !slices.Equal(got, []string{"docs drifted"}) {
+			t.Errorf("drift at the start = %q", got)
+		}
+		diff, err := source.StackDiff(t.Context(), "docs")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var changed []string
+		for _, field := range diff.Services[0].Fields {
+			if field.Changed {
+				changed = append(changed, field.Field)
+			}
+		}
+		if want := []string{telemetry.FieldImage, telemetry.FieldMemoryLimit}; !slices.Equal(changed, want) || diff.Stack.ChangeCount != 2 {
+			t.Errorf("changed fields = %q, want %q", changed, want)
+		}
+
+		var conflict *telemetry.ConflictError
+		if _, err := source.StartApply(t.Context(), "docs", previousSHA, "alex"); !errors.As(err, &conflict) {
+			t.Errorf("apply of another commit = %v, want a conflict", err)
+		}
+		if _, err := source.StartApply(t.Context(), "unknown", "", "alex"); !errors.Is(err, telemetry.ErrNoStack) {
+			t.Errorf("apply of an unknown stack = %v, want ErrNoStack", err)
+		}
+		run, err := source.StartApply(t.Context(), "docs", diff.CommitSHA, "alex")
+		if _, again := source.StartApply(t.Context(), "docs", "", "alex"); !errors.As(again, &conflict) {
+			t.Errorf("second apply = %v, want a conflict", again)
+		}
+		finished(t, source, run, err)
+		if got := drift(); len(got) != 0 {
+			t.Errorf("drift after the apply = %q", got)
+		}
+		list, err := source.Containers(t.Context())
+		if err != nil || Launcher().Statuses(list)["docs"] != launcher.StatusRunning {
+			t.Errorf("docs does not run after the apply: %v", err)
+		}
+		run, err = source.StartApply(t.Context(), "docs", "", "alex")
+		finished(t, source, run, err)
+	})
+}
+
+func TestSyncAndRestart(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		source := NewSource()
+		before, _ := source.Git(t.Context())
+		run, err := source.StartSync(t.Context(), "alex")
+		if during, _ := source.Git(t.Context()); during.SyncState != telemetry.SyncSyncing {
+			t.Errorf("state during a sync = %s", during.SyncState)
+		}
+		finished(t, source, run, err)
+		if after, _ := source.Git(t.Context()); after.SyncState != telemetry.SyncSynced || !after.SyncedAt.After(*before.SyncedAt) {
+			t.Errorf("state after a sync = %+v", after)
+		}
+
+		list, _ := source.Containers(t.Context())
+		container := list.Containers[0]
+		run, err = source.StartRestart(t.Context(), container.ID, "alex")
+		if run = finished(t, source, run, err); run.Target != container.Name {
+			t.Errorf("target = %s, want %s", run.Target, container.Name)
+		}
+		list, _ = source.Containers(t.Context())
+		if got := list.Containers[0]; got.ID != container.ID || !strings.Contains(got.Status, "seconds") {
+			t.Errorf("container after the restart = %+v", got)
+		}
+		if _, err := source.StartRestart(t.Context(), "ffffffffffff", "alex"); !errors.Is(err, telemetry.ErrNotFound) {
+			t.Errorf("restart of an unknown container = %v, want ErrNotFound", err)
+		}
+	})
 }

@@ -52,6 +52,27 @@ const (
 	// AgentServiceListAuditEventsProcedure is the fully-qualified name of the AgentService's
 	// ListAuditEvents RPC.
 	AgentServiceListAuditEventsProcedure = "/nodekeep.v1.AgentService/ListAuditEvents"
+	// AgentServiceGetGitConfigStatusProcedure is the fully-qualified name of the AgentService's
+	// GetGitConfigStatus RPC.
+	AgentServiceGetGitConfigStatusProcedure = "/nodekeep.v1.AgentService/GetGitConfigStatus"
+	// AgentServiceSyncGitConfigProcedure is the fully-qualified name of the AgentService's
+	// SyncGitConfig RPC.
+	AgentServiceSyncGitConfigProcedure = "/nodekeep.v1.AgentService/SyncGitConfig"
+	// AgentServiceListStacksProcedure is the fully-qualified name of the AgentService's ListStacks RPC.
+	AgentServiceListStacksProcedure = "/nodekeep.v1.AgentService/ListStacks"
+	// AgentServiceDiffStackProcedure is the fully-qualified name of the AgentService's DiffStack RPC.
+	AgentServiceDiffStackProcedure = "/nodekeep.v1.AgentService/DiffStack"
+	// AgentServiceApplyStackProcedure is the fully-qualified name of the AgentService's ApplyStack RPC.
+	AgentServiceApplyStackProcedure = "/nodekeep.v1.AgentService/ApplyStack"
+	// AgentServiceRestartContainerProcedure is the fully-qualified name of the AgentService's
+	// RestartContainer RPC.
+	AgentServiceRestartContainerProcedure = "/nodekeep.v1.AgentService/RestartContainer"
+	// AgentServiceListRunsProcedure is the fully-qualified name of the AgentService's ListRuns RPC.
+	AgentServiceListRunsProcedure = "/nodekeep.v1.AgentService/ListRuns"
+	// AgentServiceGetRunProcedure is the fully-qualified name of the AgentService's GetRun RPC.
+	AgentServiceGetRunProcedure = "/nodekeep.v1.AgentService/GetRun"
+	// AgentServiceGetRunLogsProcedure is the fully-qualified name of the AgentService's GetRunLogs RPC.
+	AgentServiceGetRunLogsProcedure = "/nodekeep.v1.AgentService/GetRunLogs"
 )
 
 // AgentServiceClient is a client for the nodekeep.v1.AgentService service.
@@ -61,7 +82,8 @@ type AgentServiceClient interface {
 	// GetHostStatus returns a snapshot of host resource usage.
 	GetHostStatus(context.Context, *connect.Request[v1.GetHostStatusRequest]) (*connect.Response[v1.GetHostStatusResponse], error)
 	// ListAppStatuses returns the observed state of managed applications. It
-	// returns UNIMPLEMENTED until the configuration repository arrives with M2.
+	// returns UNIMPLEMENTED. Use ListStacks, which reports the state of each stack
+	// in the configuration repository.
 	ListAppStatuses(context.Context, *connect.Request[v1.ListAppStatusesRequest]) (*connect.Response[v1.ListAppStatusesResponse], error)
 	// ListContainers returns the containers known to the container engine.
 	ListContainers(context.Context, *connect.Request[v1.ListContainersRequest]) (*connect.Response[v1.ListContainersResponse], error)
@@ -70,6 +92,32 @@ type AgentServiceClient interface {
 	StreamContainerLogs(context.Context, *connect.Request[v1.StreamContainerLogsRequest]) (*connect.ServerStreamForClient[v1.StreamContainerLogsResponse], error)
 	// ListAuditEvents returns the agent's most recent authorization decisions.
 	ListAuditEvents(context.Context, *connect.Request[v1.ListAuditEventsRequest]) (*connect.Response[v1.ListAuditEventsResponse], error)
+	// GetGitConfigStatus describes the configuration repository, which holds the
+	// desired state of the host.
+	GetGitConfigStatus(context.Context, *connect.Request[v1.GetGitConfigStatusRequest]) (*connect.Response[v1.GetGitConfigStatusResponse], error)
+	// SyncGitConfig starts a run that fetches the configured branch and moves the
+	// local copy forward to it. It never discards local commits or changes, and it
+	// changes no container.
+	SyncGitConfig(context.Context, *connect.Request[v1.SyncGitConfigRequest]) (*connect.Response[v1.SyncGitConfigResponse], error)
+	// ListStacks compares each stack in the configuration repository with the
+	// containers on the host.
+	ListStacks(context.Context, *connect.Request[v1.ListStacksRequest]) (*connect.Response[v1.ListStacksResponse], error)
+	// DiffStack compares one stack in detail. It returns the names of environment
+	// variables, and never their values.
+	DiffStack(context.Context, *connect.Request[v1.DiffStackRequest]) (*connect.Response[v1.DiffStackResponse], error)
+	// ApplyStack starts a run that brings the containers of one stack to the state
+	// in the configuration repository. The caller chooses the stack, but cannot
+	// influence its content. Repeating an interrupted run is safe.
+	ApplyStack(context.Context, *connect.Request[v1.ApplyStackRequest]) (*connect.Response[v1.ApplyStackResponse], error)
+	// RestartContainer starts a run that restarts one container.
+	RestartContainer(context.Context, *connect.Request[v1.RestartContainerRequest]) (*connect.Response[v1.RestartContainerResponse], error)
+	// ListRuns returns the most recent runs. The agent keeps a limited number of
+	// them in memory, and forgets them when it restarts.
+	ListRuns(context.Context, *connect.Request[v1.ListRunsRequest]) (*connect.Response[v1.ListRunsResponse], error)
+	// GetRun returns the current state of one run.
+	GetRun(context.Context, *connect.Request[v1.GetRunRequest]) (*connect.Response[v1.GetRunResponse], error)
+	// GetRunLogs returns log lines of one run, oldest first.
+	GetRunLogs(context.Context, *connect.Request[v1.GetRunLogsRequest]) (*connect.Response[v1.GetRunLogsResponse], error)
 }
 
 // NewAgentServiceClient constructs a client for the nodekeep.v1.AgentService service. By default,
@@ -125,6 +173,66 @@ func NewAgentServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
+		getGitConfigStatus: connect.NewClient[v1.GetGitConfigStatusRequest, v1.GetGitConfigStatusResponse](
+			httpClient,
+			baseURL+AgentServiceGetGitConfigStatusProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("GetGitConfigStatus")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		syncGitConfig: connect.NewClient[v1.SyncGitConfigRequest, v1.SyncGitConfigResponse](
+			httpClient,
+			baseURL+AgentServiceSyncGitConfigProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("SyncGitConfig")),
+			connect.WithClientOptions(opts...),
+		),
+		listStacks: connect.NewClient[v1.ListStacksRequest, v1.ListStacksResponse](
+			httpClient,
+			baseURL+AgentServiceListStacksProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("ListStacks")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		diffStack: connect.NewClient[v1.DiffStackRequest, v1.DiffStackResponse](
+			httpClient,
+			baseURL+AgentServiceDiffStackProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("DiffStack")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		applyStack: connect.NewClient[v1.ApplyStackRequest, v1.ApplyStackResponse](
+			httpClient,
+			baseURL+AgentServiceApplyStackProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("ApplyStack")),
+			connect.WithClientOptions(opts...),
+		),
+		restartContainer: connect.NewClient[v1.RestartContainerRequest, v1.RestartContainerResponse](
+			httpClient,
+			baseURL+AgentServiceRestartContainerProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("RestartContainer")),
+			connect.WithClientOptions(opts...),
+		),
+		listRuns: connect.NewClient[v1.ListRunsRequest, v1.ListRunsResponse](
+			httpClient,
+			baseURL+AgentServiceListRunsProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("ListRuns")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		getRun: connect.NewClient[v1.GetRunRequest, v1.GetRunResponse](
+			httpClient,
+			baseURL+AgentServiceGetRunProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("GetRun")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		getRunLogs: connect.NewClient[v1.GetRunLogsRequest, v1.GetRunLogsResponse](
+			httpClient,
+			baseURL+AgentServiceGetRunLogsProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("GetRunLogs")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -136,6 +244,15 @@ type agentServiceClient struct {
 	listContainers      *connect.Client[v1.ListContainersRequest, v1.ListContainersResponse]
 	streamContainerLogs *connect.Client[v1.StreamContainerLogsRequest, v1.StreamContainerLogsResponse]
 	listAuditEvents     *connect.Client[v1.ListAuditEventsRequest, v1.ListAuditEventsResponse]
+	getGitConfigStatus  *connect.Client[v1.GetGitConfigStatusRequest, v1.GetGitConfigStatusResponse]
+	syncGitConfig       *connect.Client[v1.SyncGitConfigRequest, v1.SyncGitConfigResponse]
+	listStacks          *connect.Client[v1.ListStacksRequest, v1.ListStacksResponse]
+	diffStack           *connect.Client[v1.DiffStackRequest, v1.DiffStackResponse]
+	applyStack          *connect.Client[v1.ApplyStackRequest, v1.ApplyStackResponse]
+	restartContainer    *connect.Client[v1.RestartContainerRequest, v1.RestartContainerResponse]
+	listRuns            *connect.Client[v1.ListRunsRequest, v1.ListRunsResponse]
+	getRun              *connect.Client[v1.GetRunRequest, v1.GetRunResponse]
+	getRunLogs          *connect.Client[v1.GetRunLogsRequest, v1.GetRunLogsResponse]
 }
 
 // GetHealth calls nodekeep.v1.AgentService.GetHealth.
@@ -168,6 +285,51 @@ func (c *agentServiceClient) ListAuditEvents(ctx context.Context, req *connect.R
 	return c.listAuditEvents.CallUnary(ctx, req)
 }
 
+// GetGitConfigStatus calls nodekeep.v1.AgentService.GetGitConfigStatus.
+func (c *agentServiceClient) GetGitConfigStatus(ctx context.Context, req *connect.Request[v1.GetGitConfigStatusRequest]) (*connect.Response[v1.GetGitConfigStatusResponse], error) {
+	return c.getGitConfigStatus.CallUnary(ctx, req)
+}
+
+// SyncGitConfig calls nodekeep.v1.AgentService.SyncGitConfig.
+func (c *agentServiceClient) SyncGitConfig(ctx context.Context, req *connect.Request[v1.SyncGitConfigRequest]) (*connect.Response[v1.SyncGitConfigResponse], error) {
+	return c.syncGitConfig.CallUnary(ctx, req)
+}
+
+// ListStacks calls nodekeep.v1.AgentService.ListStacks.
+func (c *agentServiceClient) ListStacks(ctx context.Context, req *connect.Request[v1.ListStacksRequest]) (*connect.Response[v1.ListStacksResponse], error) {
+	return c.listStacks.CallUnary(ctx, req)
+}
+
+// DiffStack calls nodekeep.v1.AgentService.DiffStack.
+func (c *agentServiceClient) DiffStack(ctx context.Context, req *connect.Request[v1.DiffStackRequest]) (*connect.Response[v1.DiffStackResponse], error) {
+	return c.diffStack.CallUnary(ctx, req)
+}
+
+// ApplyStack calls nodekeep.v1.AgentService.ApplyStack.
+func (c *agentServiceClient) ApplyStack(ctx context.Context, req *connect.Request[v1.ApplyStackRequest]) (*connect.Response[v1.ApplyStackResponse], error) {
+	return c.applyStack.CallUnary(ctx, req)
+}
+
+// RestartContainer calls nodekeep.v1.AgentService.RestartContainer.
+func (c *agentServiceClient) RestartContainer(ctx context.Context, req *connect.Request[v1.RestartContainerRequest]) (*connect.Response[v1.RestartContainerResponse], error) {
+	return c.restartContainer.CallUnary(ctx, req)
+}
+
+// ListRuns calls nodekeep.v1.AgentService.ListRuns.
+func (c *agentServiceClient) ListRuns(ctx context.Context, req *connect.Request[v1.ListRunsRequest]) (*connect.Response[v1.ListRunsResponse], error) {
+	return c.listRuns.CallUnary(ctx, req)
+}
+
+// GetRun calls nodekeep.v1.AgentService.GetRun.
+func (c *agentServiceClient) GetRun(ctx context.Context, req *connect.Request[v1.GetRunRequest]) (*connect.Response[v1.GetRunResponse], error) {
+	return c.getRun.CallUnary(ctx, req)
+}
+
+// GetRunLogs calls nodekeep.v1.AgentService.GetRunLogs.
+func (c *agentServiceClient) GetRunLogs(ctx context.Context, req *connect.Request[v1.GetRunLogsRequest]) (*connect.Response[v1.GetRunLogsResponse], error) {
+	return c.getRunLogs.CallUnary(ctx, req)
+}
+
 // AgentServiceHandler is an implementation of the nodekeep.v1.AgentService service.
 type AgentServiceHandler interface {
 	// GetHealth reports whether the agent is able to serve requests.
@@ -175,7 +337,8 @@ type AgentServiceHandler interface {
 	// GetHostStatus returns a snapshot of host resource usage.
 	GetHostStatus(context.Context, *connect.Request[v1.GetHostStatusRequest]) (*connect.Response[v1.GetHostStatusResponse], error)
 	// ListAppStatuses returns the observed state of managed applications. It
-	// returns UNIMPLEMENTED until the configuration repository arrives with M2.
+	// returns UNIMPLEMENTED. Use ListStacks, which reports the state of each stack
+	// in the configuration repository.
 	ListAppStatuses(context.Context, *connect.Request[v1.ListAppStatusesRequest]) (*connect.Response[v1.ListAppStatusesResponse], error)
 	// ListContainers returns the containers known to the container engine.
 	ListContainers(context.Context, *connect.Request[v1.ListContainersRequest]) (*connect.Response[v1.ListContainersResponse], error)
@@ -184,6 +347,32 @@ type AgentServiceHandler interface {
 	StreamContainerLogs(context.Context, *connect.Request[v1.StreamContainerLogsRequest], *connect.ServerStream[v1.StreamContainerLogsResponse]) error
 	// ListAuditEvents returns the agent's most recent authorization decisions.
 	ListAuditEvents(context.Context, *connect.Request[v1.ListAuditEventsRequest]) (*connect.Response[v1.ListAuditEventsResponse], error)
+	// GetGitConfigStatus describes the configuration repository, which holds the
+	// desired state of the host.
+	GetGitConfigStatus(context.Context, *connect.Request[v1.GetGitConfigStatusRequest]) (*connect.Response[v1.GetGitConfigStatusResponse], error)
+	// SyncGitConfig starts a run that fetches the configured branch and moves the
+	// local copy forward to it. It never discards local commits or changes, and it
+	// changes no container.
+	SyncGitConfig(context.Context, *connect.Request[v1.SyncGitConfigRequest]) (*connect.Response[v1.SyncGitConfigResponse], error)
+	// ListStacks compares each stack in the configuration repository with the
+	// containers on the host.
+	ListStacks(context.Context, *connect.Request[v1.ListStacksRequest]) (*connect.Response[v1.ListStacksResponse], error)
+	// DiffStack compares one stack in detail. It returns the names of environment
+	// variables, and never their values.
+	DiffStack(context.Context, *connect.Request[v1.DiffStackRequest]) (*connect.Response[v1.DiffStackResponse], error)
+	// ApplyStack starts a run that brings the containers of one stack to the state
+	// in the configuration repository. The caller chooses the stack, but cannot
+	// influence its content. Repeating an interrupted run is safe.
+	ApplyStack(context.Context, *connect.Request[v1.ApplyStackRequest]) (*connect.Response[v1.ApplyStackResponse], error)
+	// RestartContainer starts a run that restarts one container.
+	RestartContainer(context.Context, *connect.Request[v1.RestartContainerRequest]) (*connect.Response[v1.RestartContainerResponse], error)
+	// ListRuns returns the most recent runs. The agent keeps a limited number of
+	// them in memory, and forgets them when it restarts.
+	ListRuns(context.Context, *connect.Request[v1.ListRunsRequest]) (*connect.Response[v1.ListRunsResponse], error)
+	// GetRun returns the current state of one run.
+	GetRun(context.Context, *connect.Request[v1.GetRunRequest]) (*connect.Response[v1.GetRunResponse], error)
+	// GetRunLogs returns log lines of one run, oldest first.
+	GetRunLogs(context.Context, *connect.Request[v1.GetRunLogsRequest]) (*connect.Response[v1.GetRunLogsResponse], error)
 }
 
 // NewAgentServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -235,6 +424,66 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
+	agentServiceGetGitConfigStatusHandler := connect.NewUnaryHandler(
+		AgentServiceGetGitConfigStatusProcedure,
+		svc.GetGitConfigStatus,
+		connect.WithSchema(agentServiceMethods.ByName("GetGitConfigStatus")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentServiceSyncGitConfigHandler := connect.NewUnaryHandler(
+		AgentServiceSyncGitConfigProcedure,
+		svc.SyncGitConfig,
+		connect.WithSchema(agentServiceMethods.ByName("SyncGitConfig")),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentServiceListStacksHandler := connect.NewUnaryHandler(
+		AgentServiceListStacksProcedure,
+		svc.ListStacks,
+		connect.WithSchema(agentServiceMethods.ByName("ListStacks")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentServiceDiffStackHandler := connect.NewUnaryHandler(
+		AgentServiceDiffStackProcedure,
+		svc.DiffStack,
+		connect.WithSchema(agentServiceMethods.ByName("DiffStack")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentServiceApplyStackHandler := connect.NewUnaryHandler(
+		AgentServiceApplyStackProcedure,
+		svc.ApplyStack,
+		connect.WithSchema(agentServiceMethods.ByName("ApplyStack")),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentServiceRestartContainerHandler := connect.NewUnaryHandler(
+		AgentServiceRestartContainerProcedure,
+		svc.RestartContainer,
+		connect.WithSchema(agentServiceMethods.ByName("RestartContainer")),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentServiceListRunsHandler := connect.NewUnaryHandler(
+		AgentServiceListRunsProcedure,
+		svc.ListRuns,
+		connect.WithSchema(agentServiceMethods.ByName("ListRuns")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentServiceGetRunHandler := connect.NewUnaryHandler(
+		AgentServiceGetRunProcedure,
+		svc.GetRun,
+		connect.WithSchema(agentServiceMethods.ByName("GetRun")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentServiceGetRunLogsHandler := connect.NewUnaryHandler(
+		AgentServiceGetRunLogsProcedure,
+		svc.GetRunLogs,
+		connect.WithSchema(agentServiceMethods.ByName("GetRunLogs")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/nodekeep.v1.AgentService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case AgentServiceGetHealthProcedure:
@@ -249,6 +498,24 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 			agentServiceStreamContainerLogsHandler.ServeHTTP(w, r)
 		case AgentServiceListAuditEventsProcedure:
 			agentServiceListAuditEventsHandler.ServeHTTP(w, r)
+		case AgentServiceGetGitConfigStatusProcedure:
+			agentServiceGetGitConfigStatusHandler.ServeHTTP(w, r)
+		case AgentServiceSyncGitConfigProcedure:
+			agentServiceSyncGitConfigHandler.ServeHTTP(w, r)
+		case AgentServiceListStacksProcedure:
+			agentServiceListStacksHandler.ServeHTTP(w, r)
+		case AgentServiceDiffStackProcedure:
+			agentServiceDiffStackHandler.ServeHTTP(w, r)
+		case AgentServiceApplyStackProcedure:
+			agentServiceApplyStackHandler.ServeHTTP(w, r)
+		case AgentServiceRestartContainerProcedure:
+			agentServiceRestartContainerHandler.ServeHTTP(w, r)
+		case AgentServiceListRunsProcedure:
+			agentServiceListRunsHandler.ServeHTTP(w, r)
+		case AgentServiceGetRunProcedure:
+			agentServiceGetRunHandler.ServeHTTP(w, r)
+		case AgentServiceGetRunLogsProcedure:
+			agentServiceGetRunLogsHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -280,4 +547,40 @@ func (UnimplementedAgentServiceHandler) StreamContainerLogs(context.Context, *co
 
 func (UnimplementedAgentServiceHandler) ListAuditEvents(context.Context, *connect.Request[v1.ListAuditEventsRequest]) (*connect.Response[v1.ListAuditEventsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.AgentService.ListAuditEvents is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) GetGitConfigStatus(context.Context, *connect.Request[v1.GetGitConfigStatusRequest]) (*connect.Response[v1.GetGitConfigStatusResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.AgentService.GetGitConfigStatus is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) SyncGitConfig(context.Context, *connect.Request[v1.SyncGitConfigRequest]) (*connect.Response[v1.SyncGitConfigResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.AgentService.SyncGitConfig is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) ListStacks(context.Context, *connect.Request[v1.ListStacksRequest]) (*connect.Response[v1.ListStacksResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.AgentService.ListStacks is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) DiffStack(context.Context, *connect.Request[v1.DiffStackRequest]) (*connect.Response[v1.DiffStackResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.AgentService.DiffStack is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) ApplyStack(context.Context, *connect.Request[v1.ApplyStackRequest]) (*connect.Response[v1.ApplyStackResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.AgentService.ApplyStack is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) RestartContainer(context.Context, *connect.Request[v1.RestartContainerRequest]) (*connect.Response[v1.RestartContainerResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.AgentService.RestartContainer is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) ListRuns(context.Context, *connect.Request[v1.ListRunsRequest]) (*connect.Response[v1.ListRunsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.AgentService.ListRuns is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) GetRun(context.Context, *connect.Request[v1.GetRunRequest]) (*connect.Response[v1.GetRunResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.AgentService.GetRun is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) GetRunLogs(context.Context, *connect.Request[v1.GetRunLogsRequest]) (*connect.Response[v1.GetRunLogsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.AgentService.GetRunLogs is not implemented"))
 }
