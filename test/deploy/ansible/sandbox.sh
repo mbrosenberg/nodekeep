@@ -17,16 +17,20 @@ if [[ $# -eq 0 ]]; then
     echo "Skipping $0: it needs root or user namespaces"
     exit 0
   fi
+  # Each role compares its mount namespace with this one.
+  outside=$(readlink /proc/self/ns/mnt)
   # Without a namespace of its own, a role would mount over directories of this computer.
-  if bash "$0" zram 2>/dev/null || NODEKEEP_BASELINE_SANDBOX=1 bash "$0" zram 2>/dev/null; then
-    echo "FAILED: Sandbox: a role is refused outside of a mount namespace"
-    exit 1
-  fi
+  for value in '' 1 "$outside"; do
+    if NODEKEEP_BASELINE_SANDBOX=$value bash "$0" zram 2>/dev/null; then
+      echo "FAILED: Sandbox: a role is refused outside of a mount namespace"
+      exit 1
+    fi
+  done
   echo "ok: Sandbox: a role is refused outside of a mount namespace"
   # Each role has a namespace of its own, so they can run at the same time.
   jobs=() status=0
   for role in docker_host ssh_and_users firewall zram; do
-    "${enter[@]}" env NODEKEEP_BASELINE_SANDBOX=1 bash "$0" "$role" &
+    "${enter[@]}" env "NODEKEEP_BASELINE_SANDBOX=$outside" bash "$0" "$role" &
     jobs+=("$!")
   done
   for job in "${jobs[@]}"; do wait "$job" || status=1; done
@@ -34,9 +38,13 @@ if [[ $# -eq 0 ]]; then
 fi
 
 # The rest mounts over /run, /etc, and /usr/sbin, which must never happen to the computer
-# itself: only the part above starts it, in a mount namespace of its own.
-own=$(readlink /proc/self/ns/mnt) first=$(readlink /proc/1/ns/mnt 2>/dev/null || true)
-if [[ ${NODEKEEP_BASELINE_SANDBOX:-} != 1 || $own == "$first" ]]; then
+# itself: only the part above starts it, in a mount namespace of its own, and names the
+# namespace that it left. The namespace of process 1 is only a second check, because it
+# cannot be read in a user namespace and in some containers.
+outside=${NODEKEEP_BASELINE_SANDBOX:-}
+own=$(readlink /proc/self/ns/mnt)
+first=$(readlink /proc/1/ns/mnt 2>/dev/null || true)
+if [[ ! $outside =~ ^mnt:\[[0-9]+\]$ || $own == "$outside" || $own == "$first" ]]; then
   echo "Run $0 without arguments. It tests each role in a mount namespace of its own." >&2
   exit 1
 fi
