@@ -37,6 +37,7 @@ If the server is healthy, look at the proxy in the same way in `/srv/nodekeep/pl
   sudo docker exec pocket-id /app/pocket-id one-time-access-token alex
   ```
 
+- **The browser asks for a user and a password at `id.home.example.dev`:** the lock for the setup of Pocket ID is still there. [Install Nodekeep](install.md#3-openbao-sign-in-and-nodekeep) tells how to remove it.
 - **Sign-in works, but administration is missing:** the user must be in the group `nodekeep-admins`, and sign in again.
 
 ## The agent does not answer
@@ -70,6 +71,16 @@ sudo docker compose logs --tail 50
 ```
 
 If the key is missing, restore it from your offline copy, owned by 65532 and with mode `0400`. A new key cannot open the existing data, and neither can the recovery key.
+
+If OpenBao runs but answers every request with an error, look at its audit log: it refuses requests that it cannot record. `/srv/nodekeep/data/openbao-audit` must belong to 65532, and have free space.
+
+`setup.sh` revokes the root token. To get a new one, for example to replace the credentials of the agent after they have expired, use the recovery key:
+
+```sh
+sudo docker exec -it openbao bao operator generate-root -init
+sudo docker exec -it openbao bao operator generate-root
+sudo bash /srv/nodekeep/platform/openbao/setup.sh
+```
 
 ## SSH or the firewall locks you out
 
@@ -109,6 +120,6 @@ Correct `/etc/nodekeep/baseline/group_vars/all.yml` before you apply the baselin
 
 ## Restore after a disaster
 
-Install the same version on a new host with [`install.sh`](install.md), and stop the platform stacks. Restore `/etc/nodekeep` and `/srv/nodekeep` from the backup, including `platform/openbao/secrets` and `platform/pocket-id/secrets`, start the stacks again, and run `sudo nodekeepctl doctor`. Then clone the configuration repository, and apply its stacks.
+Install the same version on a new host with [`install.sh`](install.md), and stop the platform stacks. Restore `/srv/nodekeep/data` and your settings from the backup, and delete the lock `platform/traefik/dynamic/pocket-id-setup.yaml`, because Pocket ID has its accounts again. Copy `platform/openbao/secrets/unseal.key` and `platform/pocket-id/secrets/encryption_key` from your offline copies, because the backup does not contain them. They need the mode `0400` and the user of their container: 65532 for OpenBao, and `POCKET_ID_UID` in `platform.env` for Pocket ID, or 65532 without that setting. Start the stacks again, create new credentials for the agent with `openbao/setup.sh` as [described above](#openbao-is-sealed), and run `sudo nodekeepctl doctor`. Then clone the configuration repository, and apply its stacks.
 
 Try this once before you need it.

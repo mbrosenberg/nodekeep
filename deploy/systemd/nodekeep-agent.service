@@ -7,14 +7,31 @@ After=nodekeep-agent.socket docker.service
 [Service]
 Type=exec
 # 65532 is the user of the nodekeep-server container image. Set
-# NODEKEEP_AGENT_ALLOWED_UID in agent.env if the server runs as another user.
+# NODEKEEP_AGENT_ALLOWED_UID in agent.env if the server runs as another user. No
+# other container may run as this user and mount /run/nodekeep.
+#
+# Stricter: admit the user only together with the group of the socket. In
+# agent.env, set NODEKEEP_AGENT_ALLOWED_UID to nothing, and
+# NODEKEEP_AGENT_ALLOWED_PEER to 65532:GID, with the number from
+# "getent group nodekeep". Avoid NODEKEEP_AGENT_ALLOWED_GID: it admits every
+# member of a group, whatever their user.
 Environment=NODEKEEP_AGENT_ALLOWED_UID=65532
 EnvironmentFile=-/etc/nodekeep/agent.env
 ExecStart=/usr/local/bin/nodekeep-agent
 Restart=on-failure
 RestartSec=2
 # The journal holds the complete audit trail. By default it drops messages when a
-# service writes many, which a compromised server could cause on purpose.
+# service writes many, which a compromised server could cause on purpose. The
+# agent bounds what its callers can make it write instead: it records each change,
+# of which a caller gets 120 at once and two more each second, and of the reads
+# and denials of one kind twelve each minute and then their number.
+#
+# The journal still deletes its oldest entries when it is full, those of all
+# services alike. To give the agent a journal of its own, with its own size, add
+# LogNamespace=nodekeep in a drop-in, set SystemMaxUse in
+# /etc/systemd/journald@nodekeep.conf, and read it with
+# "journalctl --namespace nodekeep". Forward the journal to another host if you
+# need the trail to survive this one.
 LogRateLimitIntervalSec=0
 # Includes what the agent starts when needed: Git, Docker Compose, Trivy, restic,
 # apt-get, and Ansible. If one of them uses too much, only that program ends.

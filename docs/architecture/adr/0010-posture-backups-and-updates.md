@@ -25,6 +25,8 @@ Administrators want to see in one place whether images have known vulnerabilitie
 
 - restic reads the password from the file in `RESTIC_PASSWORD_FILE`. The agent checks that the file belongs to root and is closed to everyone else, but never reads it.
 - The address of the repository is in the environment of restic, not in its arguments, which every user can see. The agent removes credentials from the address, and their values from every line of output, before anything reaches a log, an error, or an answer.
+- The agent can do that only where it recognizes the credentials: a user name and a password in a URL, percent-encoded, or the environment variables of restic. It does not start with an address that has a `?` or `#`, settings of an rclone connection, an `@` outside the user part (write `%40`), an unknown or upper-case kind of repository, or a password of fewer than four bytes. Shorter values of environment variables are not removed from output.
+- A restore test takes the latest snapshot that names this host and exactly the configured paths. The identifier of a snapshot must be 64 hexadecimal digits.
 - A restore test writes to a new directory with mode `0700`, compares every file with the checksums in the repository (`restic restore --verify`), counts the results, and deletes the directory. It starts only if there is enough free space. It never touches the original files. If the copies cannot be deleted, the test fails. What remains of a test because the agent was killed is deleted when the agent starts.
 
 ### Updates
@@ -47,6 +49,7 @@ Administrators want to see in one place whether images have known vulnerabilitie
 
 - **A compromised server can start each of these jobs without a step-up, including updates**, as the agent cannot check one. It can cause load and restart services at a bad time, but cannot choose packages, archives, paths, or images. It also learns which vulnerabilities and pending updates the host has.
 - The systemd sandbox of the agent has to be opened for some of this. Backups need capabilities to read all files. **Installing packages is incompatible with a sandbox**, so the drop-in for updates removes it. Both are optional; Nodekeep shows pending updates without either.
+- **A repository that several hosts share is shared trust.** Every host that can write to it can add a snapshot with the name and the paths of another. The restore test tells snapshots apart by both, which does not prove where one comes from. It compares the size that a snapshot reports with the free space, without relying on it otherwise.
 - A restore test proves that the repository is readable, the password is correct, and the files are complete. It does not prove that an application starts from them, or that a database was copied in a consistent state. It runs on the same host, so it does not replace a rehearsal on another one.
 - Trivy compares versions with a database that it downloads. A scan needs network access at least once, and finds only what is known.
 - Updates of Docker restart its containers, including the one of the server. The run continues in the agent, and the server picks it up again.

@@ -32,9 +32,11 @@
 
 ### Step-up
 
-- The server stores the time of the last step-up in the session. Changes to secrets require one within the last five minutes (`--step-up-window`, one minute to one hour). Otherwise they return 403 with the code `step_up_required` and the address that starts one.
+- The server stores the time of the last step-up in the session. Changes to secrets require one within the last five minutes (`--step-up-window`, one minute to one hour). Otherwise they return 403 with the code `step_up_required`, and the address and method that start one.
+- A step-up starts with a `POST` request, which the protection against requests from other sites covers. The answer contains the address at the provider. A `GET` request is answered with 405, so a link on another site cannot start a step-up that the user did not ask for.
 - The browser goes to the provider with `prompt=login` and `max_age=0`. The step-up counts only if the browser still has the same session, the ID token names the same user, and `auth_time` is at most two minutes old. A failed attempt changes nothing in the session.
 - A step-up belongs to one session and one user. It ends with either.
+- A completed step-up gives the session a new cookie. The previous one keeps working for 30 seconds, for requests that are under way, without the step-up and without a way to obtain one.
 - Nodekeep does not reject a step-up because the provider reports no passkey. Common providers leave out `amr` and `acr`, even if they accept nothing but passkeys. The audit log records whether one was reported.
 - The interface opens the provider in a second window and repeats the request afterwards. A redirect in the same window would lose what the user has entered, or require storing it in the browser.
 

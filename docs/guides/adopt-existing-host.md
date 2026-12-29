@@ -12,6 +12,12 @@ bash install.sh --adopt --domain home.example.dev --dry-run
 
 `--dry-run` works without root, but listing containers needs access to Docker, so you may have to use `sudo`. The output names the containers that it found, and the network that Nodekeep will join. That is the network of the running Traefik. If there are several, choose one with `--network`.
 
+Every container in that network reaches Nodekeep without the reverse proxy, and can read the traffic between the two if it has the capability `NET_RAW`. A network for the reverse proxy and Nodekeep alone is safer. Name one that does not exist yet, and the installer creates it; [step 4](#4-add-a-route) connects Traefik:
+
+```sh
+bash install.sh --adopt --domain home.example.dev --network nodekeep-control --dry-run
+```
+
 ## 2. Create the OIDC client
 
 Create a public client with PKCE and the callback URL `https://nodekeep.home.example.dev/auth/callback` at your provider, and put administrators into the group `nodekeep-admins`. The provider must support `prompt=login` and report `auth_time`, which Nodekeep needs for the step-up.
@@ -32,6 +38,12 @@ services:
   nodekeep:
     ports:
       - "127.0.0.1:8080:8080"
+```
+
+If Nodekeep has a network of its own, connect the reverse proxy to it, and add the network to the Compose file of the proxy, so that it stays connected:
+
+```sh
+sudo docker network connect nodekeep-control traefik
 ```
 
 The reverse proxy must not buffer `/api/v1/events`.
