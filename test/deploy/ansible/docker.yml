@@ -1,0 +1,36 @@
+---
+# Tests how the role finds arguments of dockerd that conflict with its settings.
+- name: Settings of the Docker daemon
+  hosts: localhost
+  gather_facts: false
+  vars:
+    cases:
+      - { name: Default, arguments: [/usr/bin/dockerd, -H, "fd://", --containerd=/run/containerd/containerd.sock], conflicts: [] }
+      - { name: Unknown arguments, arguments: [], conflicts: [] }
+      - { name: Setting, arguments: [/usr/bin/dockerd, --log-driver=journald], conflicts: [--log-driver] }
+      - { name: Setting without value, arguments: [/usr/bin/dockerd, --live-restore], conflicts: [--live-restore] }
+      - { name: Value as an argument, arguments: [/usr/bin/dockerd, --log-driver, journald], conflicts: [--log-driver] }
+      - { name: Lists, arguments: [/usr/bin/dockerd, --log-opt=max-size=1m, --log-opt, max-file=2], conflicts: [--log-opt] }
+      - { name: Similar name, arguments: [/usr/bin/dockerd, --log-level=info, --live-restore-x], conflicts: [] }
+  tasks:
+    - name: Load the defaults
+      ansible.builtin.include_vars: ../../../deploy/ansible/roles/docker_host/defaults/main.yml
+
+    - name: Run the cases
+      ansible.builtin.include_tasks: tasks/docker.yml
+      loop: "{{ cases }}"
+      loop_control:
+        loop_var: case
+        label: "{{ case.name }}"
+
+    - name: Quote the arguments for the validation
+      ansible.builtin.include_tasks: ../../../deploy/ansible/roles/docker_host/tasks/settings.yml
+      vars:
+        docker_host_current: { stdout: "" }
+        docker_host_arguments: { stdout_lines: [/usr/bin/dockerd, "--label=a=50% b"] }
+
+    - name: Expect valid arguments
+      ansible.builtin.assert:
+        that: docker_host_validation | trim == "dockerd '--label=a=50%% b' --validate --config-file %s"
+        fail_msg: "The command is: {{ docker_host_validation }}"
+        quiet: true

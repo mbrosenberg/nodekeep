@@ -126,6 +126,19 @@ service AgentService {
   // and removes no packages, and it does not reboot the host. The caller cannot
   // choose packages.
   rpc ApplyHostUpdates(ApplyHostUpdatesRequest) returns (ApplyHostUpdatesResponse);
+
+  // GetBaselineStatus describes how the host compares with its Ansible playbook,
+  // the host baseline. It runs nothing. Problems are part of the response. The
+  // agent forgets the last result when it restarts.
+  rpc GetBaselineStatus(GetBaselineStatusRequest) returns (GetBaselineStatusResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // RunBaselineCheck starts a run that compares the host with the playbook in
+  // the check mode of Ansible, which changes nothing.
+  rpc RunBaselineCheck(RunBaselineCheckRequest) returns (RunBaselineCheckResponse);
+  // ApplyBaseline starts a run that brings the host to the state in the
+  // playbook. The caller can choose neither the playbook nor its variables.
+  rpc ApplyBaseline(ApplyBaselineRequest) returns (ApplyBaselineResponse);
 }
 
 // HealthStatus is the serving state of the agent.
@@ -565,6 +578,8 @@ enum RunKind {
   RUN_KIND_BACKUP = 5;
   RUN_KIND_RESTORE_TEST = 6;
   RUN_KIND_HOST_UPDATES = 7;
+  RUN_KIND_BASELINE_CHECK = 8;
+  RUN_KIND_BASELINE_APPLY = 9;
 }
 
 // RunStatus is the progress of a run.
@@ -976,5 +991,75 @@ message ApplyHostUpdatesRequest {
 }
 
 message ApplyHostUpdatesResponse {
+  Run run = 1;
+}
+
+// BaselineControlState is the state of one control when it was last examined.
+enum BaselineControlState {
+  // The control has not been examined, or the run ended before it was reached.
+  BASELINE_CONTROL_STATE_UNSPECIFIED = 0;
+  BASELINE_CONTROL_STATE_PASS = 1;
+  // The host differs from the playbook. Applying the baseline corrects this.
+  BASELINE_CONTROL_STATE_DRIFTED = 2;
+  // A task of the control failed.
+  BASELINE_CONTROL_STATE_FAILED = 3;
+}
+
+// BaselineControl is one requirement of the baseline. Several tasks of the
+// playbook can belong to it.
+message BaselineControl {
+  // Identifier in the list of controls, for example "ssh-root-login".
+  string id = 1;
+  string name = 2;
+  // For example "Access" or "Network".
+  string category = 3;
+  BaselineControlState state = 4;
+  // Describes the state in one sentence.
+  string summary = 5;
+}
+
+// BaselineResult is the result of the last run that examined the host.
+message BaselineResult {
+  string run_id = 1;
+  // RUN_KIND_BASELINE_CHECK or RUN_KIND_BASELINE_APPLY.
+  RunKind kind = 2;
+  google.protobuf.Timestamp finish_time = 3;
+  // Whether the playbook ran to its end. A check that finds drift succeeds.
+  bool succeeded = 4;
+  // Explains a failure. Empty otherwise.
+  string message = 5;
+}
+
+message GetBaselineStatusRequest {}
+
+message GetBaselineStatusResponse {
+  // Whether the baseline can be checked and applied.
+  ToolState state = 1;
+  // Explains a state that needs attention. Empty otherwise.
+  string message = 2;
+  // File name of the playbook in the baseline directory, for example "site.yml".
+  // Empty if no baseline is set up.
+  string playbook = 3;
+  // In the order of the list of controls.
+  repeated BaselineControl controls = 4;
+  // Absent if there is none since the agent started.
+  BaselineResult last_result = 5;
+}
+
+message RunBaselineCheckRequest {
+  // See SyncGitConfigRequest.
+  string initiator = 1;
+}
+
+message RunBaselineCheckResponse {
+  Run run = 1;
+}
+
+message ApplyBaselineRequest {
+  // See SyncGitConfigRequest.
+  string initiator = 1;
+}
+
+message ApplyBaselineResponse {
   Run run = 1;
 }

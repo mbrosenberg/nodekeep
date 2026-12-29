@@ -197,10 +197,70 @@ func (u *Updates) SetUpdates(list []PackageUpdate) {
 	}
 }
 
-// MaintenanceSource provides the state of scans, backups, and updates, as far as
-// the host agent knows it. Results from before its start are missing.
+// States of a control of the host baseline, and of the baseline as a whole.
+const (
+	BaselinePass    = "pass"
+	BaselineDrifted = "drifted"
+	BaselineFailed  = "failed"
+	BaselineUnknown = "unknown"
+)
+
+// BaselineControl is one requirement of the host baseline.
+type BaselineControl struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Category string `json:"category"`
+	Status   string `json:"status"`
+	Summary  string `json:"summary"`
+}
+
+// BaselineResult is the result of the last run of the baseline.
+type BaselineResult struct {
+	AgentRunID string
+	FinishedAt time.Time
+	// Applied tells whether the run was an apply instead of a check.
+	Applied bool
+	// Status is OutcomeSucceeded or OutcomeFailed. A check that finds drift
+	// succeeds.
+	Status, Message string
+}
+
+// Baseline describes how the host compares with its Ansible playbook.
+type Baseline struct {
+	// Playbook is empty if no baseline is set up.
+	Playbook string `json:"playbook"`
+	// Status is that of the control that needs the most attention.
+	Status string     `json:"status"`
+	Runner ToolStatus `json:"runner"`
+	// LastCheckedAt is when the controls were examined, by a check or an apply.
+	LastCheckedAt *time.Time `json:"last_checked_at"`
+	// LastAppliedAt comes from the store, because a source knows only the last run.
+	LastAppliedAt *time.Time        `json:"last_applied_at"`
+	Controls      []BaselineControl `json:"controls"`
+	// LastResult is nil if the host agent does not know it.
+	LastResult *BaselineResult `json:"-"`
+}
+
+// SetControls stores the controls together with the status that follows.
+func (b *Baseline) SetControls(controls []BaselineControl) {
+	b.Controls, b.Status = controls, BaselineUnknown
+	found := map[string]bool{}
+	for _, control := range controls {
+		found[control.Status] = true
+	}
+	for _, status := range []string{BaselineFailed, BaselineDrifted, BaselineUnknown, BaselinePass} {
+		if found[status] {
+			b.Status = status
+			return
+		}
+	}
+}
+
+// MaintenanceSource provides the state of scans, backups, updates, and the host
+// baseline, as far as the host agent knows it. Results from before its start are missing.
 type MaintenanceSource interface {
 	Posture(ctx context.Context) (Posture, error)
 	Backups(ctx context.Context) (Backups, error)
 	Updates(ctx context.Context) (Updates, error)
+	Baseline(ctx context.Context) (Baseline, error)
 }

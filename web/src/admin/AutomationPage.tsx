@@ -1,13 +1,12 @@
 import { useState, type ReactNode } from 'react'
 import { applyUpdates, startBackup, startRestoreTest, type BackupSnapshot, type BackupsStatus, type PackageUpdate, type UpdatesStatus } from '../api/client'
 import { Cell, Row, Table, type Column } from '../components/Table'
-import { Button, Card, Empty, ErrorLine, Fact, Message, Notice, Pill } from '../components/ui'
-import { useStartJob } from '../lib/actions'
+import { Address, Button, Card, Empty, ErrorLine, Fact, Message, Notice, Pill } from '../components/ui'
+import { useProtectedJob, useStartJob } from '../lib/actions'
 import { matches } from '../lib/filter'
 import { count, dayAndTime, milliseconds, size } from '../lib/format'
 import { backupsState, updatesState, useBackups, useUpdates } from '../lib/maintenance'
-import { useStepUp, useStepUpFailed } from '../lib/stepUp'
-import { useResource } from '../lib/useResource'
+import { useStepUpFailed } from '../lib/stepUp'
 import { JobProgress } from './JobProgress'
 import { PageHeader } from './PageHeader'
 import { RunPill } from './RunView'
@@ -49,7 +48,7 @@ function BackupFacts({ backups }: { backups: BackupsStatus }) {
     <div className="grid border-b border-line lg:grid-cols-2 lg:divide-x lg:divide-line">
       <dl className="max-lg:border-b max-lg:border-line">
         <Fact name="Repository">
-          <span className="font-mono text-xs">{backups.repository}</span>
+          <Address>{backups.repository}</Address>
         </Fact>
         <Fact name="Contains">
           <span className="font-mono text-xs">{backups.paths.join(', ') || '–'}</span>
@@ -290,10 +289,7 @@ function UpdateFacts({ updates }: { updates: UpdatesStatus }) {
 
 function UpdatesCard({ query, onApply }: { query: string; onApply: () => void }) {
   const { data: updates, error } = useUpdates()
-  const job = useStartJob('updates.apply')
-  const { request, run } = useStepUp()
-  // A step-up can happen between any two of these.
-  const { data: me } = useResource('/api/v1/me', undefined, `${job.runId} ${job.busy}`)
+  const job = useProtectedJob('updates.apply')
   const state = updates && updatesState(updates)
   const usable = updates !== undefined && updates.status !== 'unavailable'
   return (
@@ -304,14 +300,14 @@ function UpdatesCard({ query, onApply }: { query: string; onApply: () => void })
         <>
           {updates?.reboot_required && <Pill tone="warn">Reboot required</Pill>}
           {state && <Pill tone={state.tone}>{state.label}</Pill>}
-          {usable && <StepUpBadge key={me?.step_up_valid_until} validUntil={me?.step_up_valid_until} />}
+          {usable && <StepUpBadge key={job.validUntil} validUntil={job.validUntil} />}
           <Button
             kind="primary"
             icon="lock"
             disabled={!usable || job.busy}
             onClick={() => {
               onApply()
-              void job.start(() => run(applyUpdates))
+              void job.start(applyUpdates)
             }}
           >
             {job.busy ? 'Applying…' : 'Apply OS updates'}
@@ -334,7 +330,7 @@ function UpdatesCard({ query, onApply }: { query: string; onApply: () => void })
           Applying updates downloads the package lists first and can restart services. Nodekeep never reboots the host.
         </p>
       )}
-      {request && <StepUpModal key={request.id} request={request} />}
+      {job.request && <StepUpModal key={job.request.id} request={job.request} />}
     </Card>
   )
 }

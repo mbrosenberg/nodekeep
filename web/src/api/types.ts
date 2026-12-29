@@ -663,6 +663,78 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/baseline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the state of the host baseline
+         * @description Describes how the host compares with its Ansible playbook, as of the last
+         *     check or apply. This runs nothing. Problems of Ansible, or of the files of the
+         *     baseline, are part of the response.
+         */
+        get: operations["getBaseline"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/baseline/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check the host baseline
+         * @description Starts a run that compares the host with the playbook in the check mode of
+         *     Ansible, which changes nothing, and returns without waiting for it. The log
+         *     contains the differences.
+         *
+         *     The request is rejected with 409 while another check is in progress, and if
+         *     Ansible or the baseline is not set up on the host.
+         */
+        post: operations["checkBaseline"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/baseline/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply the host baseline
+         * @description Starts a run that brings the host to the state in the playbook, and returns
+         *     without waiting for it. The client can choose neither the playbook nor its
+         *     variables. Services of the host can restart.
+         *
+         *     This requires a step-up. The request is rejected with 409 while another apply
+         *     is in progress, and if Ansible or the baseline is not set up on the host.
+         */
+        post: operations["applyBaseline"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/audit": {
         parameters: {
             query?: never;
@@ -1070,7 +1142,8 @@ export interface components {
             id: string;
             /**
              * @description Type of operation: `git.sync`, `stack.apply`, `container.restart`,
-             *     `security.scan`, `backup.run`, `backup.restore_test`, or `updates.apply`.
+             *     `security.scan`, `backup.run`, `backup.restore_test`, `updates.apply`,
+             *     `baseline.check`, or `baseline.apply`.
              *     Later versions may add others.
              */
             kind: string;
@@ -1078,7 +1151,7 @@ export interface components {
             /**
              * @description Name of the stack or container, `git` for the configuration repository,
              *     `images` for scans, `backups` for backups and restore tests, or `host` for
-             *     updates of the operating system.
+             *     updates of the operating system and for the host baseline.
              */
             target: string;
             status: components["schemas"]["RunStatus"];
@@ -1359,6 +1432,48 @@ export interface components {
             /** @description Archives that offer the update. */
             origin: string;
         };
+        Baseline: {
+            /**
+             * @description File name of the playbook in the baseline directory of the host, or an empty
+             *     string if no baseline is set up.
+             */
+            playbook: string;
+            /** @description Status of the control that needs the most attention. */
+            status: components["schemas"]["BaselineControlStatus"];
+            /** @description Whether the baseline can be checked and applied. */
+            runner: {
+                status: components["schemas"]["ToolStatus"];
+                /** @description Explains the state if it needs attention. */
+                message: string;
+            };
+            /**
+             * Format: date-time
+             * @description Time at which a check or an apply has last examined the controls. Null if
+             *     there has been none.
+             */
+            last_checked_at: string | null;
+            /**
+             * Format: date-time
+             * @description Time of the last successful apply. Null if there has been none.
+             */
+            last_applied_at: string | null;
+            controls: components["schemas"]["BaselineControl"][];
+        };
+        /** @description One requirement of the host baseline. */
+        BaselineControl: {
+            id: string;
+            name: string;
+            category: string;
+            status: components["schemas"]["BaselineControlStatus"];
+            /** @description Describes the status in one sentence. */
+            summary: string;
+        };
+        /**
+         * @description `drifted` means that the host differs from the playbook, `failed` that a task
+         *     failed, and `unknown` that the control has not been examined.
+         * @enum {string}
+         */
+        BaselineControlStatus: "pass" | "drifted" | "failed" | "unknown";
         AuditEventList: {
             events: components["schemas"]["AuditEvent"][];
             /** @description Whether the hashes of the returned events are correct and form a chain. */
@@ -2990,6 +3105,141 @@ export interface operations {
                      *       "id": "487",
                      *       "kind": "updates.apply",
                      *       "title": "Apply host updates",
+                     *       "target": "host",
+                     *       "status": "running",
+                     *       "actor": "alex@example.com (6f1d2c0e-user)",
+                     *       "initiator": "alex@example.com (6f1d2c0e-user)",
+                     *       "commit_sha": "",
+                     *       "started_at": "2026-01-02T03:04:05Z",
+                     *       "finished_at": null,
+                     *       "summary": ""
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Run"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["ForbiddenOrStepUp"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["AgentUnavailable"];
+        };
+    };
+    getBaseline: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The requested data. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "playbook": "site.yml",
+                     *       "status": "drifted",
+                     *       "runner": {
+                     *         "status": "ready",
+                     *         "message": ""
+                     *       },
+                     *       "last_checked_at": "2026-01-02T03:04:05Z",
+                     *       "last_applied_at": "2026-01-01T02:03:04Z",
+                     *       "controls": [
+                     *         {
+                     *           "id": "ssh-root-login",
+                     *           "name": "SSH root login disabled",
+                     *           "category": "Access",
+                     *           "status": "pass",
+                     *           "summary": "Matches the playbook."
+                     *         },
+                     *         {
+                     *           "id": "docker-log-rotation",
+                     *           "name": "Docker daemon log rotation",
+                     *           "category": "Containers",
+                     *           "status": "drifted",
+                     *           "summary": "Differs from the playbook: Configure the Docker daemon."
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Baseline"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["AgentUnavailable"];
+        };
+    };
+    checkBaseline: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run has started. */
+            202: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "488",
+                     *       "kind": "baseline.check",
+                     *       "title": "Check host baseline",
+                     *       "target": "host",
+                     *       "status": "running",
+                     *       "actor": "alex@example.com (6f1d2c0e-user)",
+                     *       "initiator": "alex@example.com (6f1d2c0e-user)",
+                     *       "commit_sha": "",
+                     *       "started_at": "2026-01-02T03:04:05Z",
+                     *       "finished_at": null,
+                     *       "summary": ""
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Run"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["AgentUnavailable"];
+        };
+    };
+    applyBaseline: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run has started. */
+            202: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "489",
+                     *       "kind": "baseline.apply",
+                     *       "title": "Apply host baseline",
                      *       "target": "host",
                      *       "status": "running",
                      *       "actor": "alex@example.com (6f1d2c0e-user)",
