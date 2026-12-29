@@ -16,7 +16,7 @@ func TestInspect(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /containers/"+webID+"/json", func(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprintf(w, `{"Image":%q,"State":{"Status":"running","ExitCode":0,"Health":{"Status":"healthy"}},
-			"Config":{"Image":"demo/photos:2.4.1","Env":["TOKEN=secret=value","PATH=/usr/bin","EMPTY"],"Labels":{"com.docker.compose.oneoff":"False"}},
+			"Config":{"Image":"demo/photos:2.4.1","Env":["TOKEN=secret=value","PATH=/usr/bin","EMPTY=","UNSET"],"Labels":{"com.docker.compose.oneoff":"False"}},
 			"HostConfig":{"Memory":134217728,"NanoCpus":1500000000,"RestartPolicy":{"Name":"always"},
 				"PortBindings":{"8080/tcp":[{"HostIp":"127.0.0.1","HostPort":"8102"}]}}}`, imageID)
 	})
@@ -64,10 +64,13 @@ func TestInspect(t *testing.T) {
 func TestRestart(t *testing.T) {
 	status := http.StatusNoContent
 	client := NewClient(serveEngine(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/containers/"+webID+"/restart" || r.URL.RawQuery != "t=10" {
+		if r.Method != http.MethodPost || r.URL.Path != "/containers/"+webID+"/restart" || r.URL.RawQuery != "" {
 			t.Errorf("request = %s %s", r.Method, r.URL)
 		}
 		w.WriteHeader(status)
+		if status == http.StatusInternalServerError {
+			fmt.Fprint(w, `{"message":"port is already allocated"}`)
+		}
 	})), 0)
 	if err := client.Restart(t.Context(), webID); err != nil {
 		t.Errorf("Restart() = %v", err)
@@ -77,8 +80,8 @@ func TestRestart(t *testing.T) {
 		t.Errorf("Restart() of an unknown container = %v, want ErrNotFound", err)
 	}
 	status = http.StatusInternalServerError
-	if err := client.Restart(t.Context(), webID); err == nil {
-		t.Error("Restart() = nil error although the engine failed")
+	if err := client.Restart(t.Context(), webID); err == nil || err.Error() != "port is already allocated" {
+		t.Errorf("Restart() = %v, want the reason of the engine", err)
 	}
 	if err := client.Restart(t.Context(), "photos-web"); !errors.Is(err, ErrInvalidID) {
 		t.Errorf("Restart() of a name = %v, want ErrInvalidID", err)

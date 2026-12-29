@@ -1,6 +1,7 @@
 package gitops
 
 import (
+	"bytes"
 	"cmp"
 	"errors"
 	"fmt"
@@ -62,7 +63,7 @@ type definition struct {
 	// directory and file are absolute paths without symbolic links.
 	directory, file string
 	services        map[string]service
-	// optional are services that run only with a profile.
+	// optional are services that run only with a profile that is not active.
 	optional []string
 	// invalid tells what is wrong with the definition. The path is still known.
 	invalid error
@@ -250,7 +251,9 @@ type rawService struct {
 	CPUs        string      `yaml:"cpus"`
 	Environment yaml.Node   `yaml:"environment"`
 	EnvFile     yaml.Node   `yaml:"env_file"`
+	Scale       string      `yaml:"scale"`
 	Deploy      struct {
+		Replicas  string `yaml:"replicas"`
 		Resources struct {
 			Limits struct {
 				Memory string `yaml:"memory"`
@@ -258,6 +261,13 @@ type rawService struct {
 			} `yaml:"limits"`
 		} `yaml:"resources"`
 	} `yaml:"deploy"`
+}
+
+// active reports whether the service runs with the given profiles.
+func (s rawService) active(profiles []string) bool {
+	return len(s.Profiles) == 0 || slices.ContainsFunc(profiles, func(profile string) bool {
+		return profile == "*" || slices.Contains(s.Profiles, profile)
+	})
 }
 
 // definition reads the definition of a stack and records whether it is valid.
@@ -284,24 +294,33 @@ func (t tree) load(name string) (definition, error) {
 	stack.file, stack.directory = file, filepath.Dir(file)
 
 	// Compose reads .env from the project directory by itself.
-	unset := func(string) (string, bool) { return "", false }
 	variables := map[string]string{}
 	dotenv, _, err := t.read(stack.directory, ".env")
 	if err == nil {
-		variables, err = parseEnvFile(string(dotenv), unset)
+		variables, err = parseEnvFile(string(dotenv), passedVariable)
 	}
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return stack, fmt.Errorf(".env: %w", err)
 	}
 	stack.keepSecret(variables)
 	get := func(name string) (string, bool) {
+		if value, ok := passedVariable(name); ok {
+			return value, true
+		}
 		value, ok := variables[name]
 		return value, ok
+	}
+	var profiles []string
+	for profile := range strings.SplitSeq(variables["COMPOSE_PROFILES"], ",") {
+		profiles = append(profiles, strings.TrimSpace(profile))
 	}
 
 	var document yaml.Node
 	if err := yaml.Unmarshal(content, &document); err != nil {
 		return stack, fmt.Errorf("%s: %w", composeFile, yamlError(err))
+	}
+	if severalDocuments(content) {
+		return stack, fmt.Errorf("%s: several YAML documents are not supported, because Compose would merge them", composeFile)
 	}
 	if err := expandNode(&document, get); err != nil {
 		return stack, fmt.Errorf("%s: %w", composeFile, err)
@@ -319,7 +338,7 @@ func (t tree) load(name string) (definition, error) {
 	stack.services = make(map[string]service, len(raw.Services))
 	for _, serviceName := range slices.Sorted(maps.Keys(raw.Services)) {
 		item := raw.Services[serviceName]
-		if len(item.Profiles) > 0 {
+		if !item.active(profiles) {
 			stack.optional = append(stack.optional, serviceName)
 			continue
 		}
@@ -327,12 +346,25 @@ func (t tree) load(name string) (definition, error) {
 		if err != nil {
 			return stack, fmt.Errorf("service %s: %w", serviceName, err)
 		}
-		stack.services[serviceName] = parsed
+		// Compose removes the containers of a service that is scaled to zero.
+		if cmp.Or(item.Scale, item.Deploy.Replicas) != "0" {
+			stack.services[serviceName] = parsed
+		}
 	}
 	if len(stack.services) == 0 {
 		return stack, fmt.Errorf("%s defines no services", composeFile)
 	}
 	return stack, nil
+}
+
+// severalDocuments reports whether anything follows the first YAML document.
+func severalDocuments(content []byte) bool {
+	decoder := yaml.NewDecoder(bytes.NewReader(content))
+	var document yaml.Node
+	if decoder.Decode(&document) != nil {
+		return false
+	}
+	return !errors.Is(decoder.Decode(&document), io.EOF)
 }
 
 // keepSecret remembers the values of variables, so that they can be removed from

@@ -3,6 +3,7 @@ package gitops
 import (
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -73,6 +74,8 @@ type Stack struct {
 	Changes    int
 	// Running and Total count containers.
 	Running, Total int
+	// starting counts containers whose health is not known yet.
+	starting int
 }
 
 // observed is a container of a stack.
@@ -109,6 +112,9 @@ func (d *definition) compare(containers []observed) (Stack, []ServiceDiff) {
 		stack.Total++
 		if container.State == "running" {
 			stack.Running++
+			if container.Health == "starting" {
+				stack.starting++
+			}
 		}
 		if problem := container.problem(); problem != "" {
 			problems = append(problems, container.name+" "+problem)
@@ -182,9 +188,10 @@ func (s service) compare(live docker.Detail) (fields []FieldDiff, changes int) {
 		// Without the image, nobody can tell where a variable comes from.
 		imageKeys = live.EnvKeys
 	}
-	// Variables of the image are not drift, unless the definition sets them too.
+	// Variables of the image and proxies that Compose adds are not drift, unless
+	// the definition sets them too.
 	keys := slices.DeleteFunc(slices.Clone(live.EnvKeys), func(key string) bool {
-		return slices.Contains(imageKeys, key) && !slices.Contains(s.envKeys, key)
+		return (slices.Contains(imageKeys, key) || slices.Contains(proxyVariables, key)) && !slices.Contains(s.envKeys, key)
 	})
 	fields = []FieldDiff{
 		{Field: FieldImage, Desired: []string{s.image}, Live: []string{canonicalImage(live.Image)}},
@@ -243,9 +250,11 @@ func formatBytes(bytes int64) []string {
 	return []string{fmt.Sprintf("%d %s", bytes, units[unit])}
 }
 
+// formatCPUs returns a number of CPUs, or nothing for zero. Compose calculates
+// with 32 bits and turns 2.25 CPUs into 2.249999872, so it is rounded.
 func formatCPUs(nano int64) []string {
 	if nano <= 0 {
 		return nil
 	}
-	return []string{strconv.FormatFloat(float64(nano)/1e9, 'f', -1, 64)}
+	return []string{strconv.FormatFloat(math.Round(float64(nano)/1e5)/1e4, 'f', -1, 64)}
 }

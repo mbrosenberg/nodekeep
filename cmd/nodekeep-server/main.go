@@ -104,6 +104,8 @@ func run(ctx context.Context, cfg config) error {
 	srv := lifecycle.NewServer(handler)
 	// Event streams never finish by themselves.
 	srv.RegisterOnShutdown(opts.Events.Close)
+	// Neither do requests that wait for a sync, for a while.
+	srv.RegisterOnShutdown(opts.Operations.Stop)
 
 	monitorCtx, stopMonitor := context.WithCancel(ctx)
 	defer stopMonitor()

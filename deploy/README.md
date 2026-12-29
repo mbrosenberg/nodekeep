@@ -58,13 +58,20 @@ sudo systemctl daemon-reload
 sudo systemctl restart nodekeep-agent
 ```
 
-Use a deploy key or token that can only read. The home directory of the agent is `/var/lib/nodekeep-agent`, so Git settings and credentials belong there, as does the `.docker/config.json` for private image registries. Without the drop-in, the Docker CLI cannot reach a registry to sign in, but the Docker Engine still pulls public images.
+Use a deploy key or token that can only read. The home directory of the agent is `/var/lib/nodekeep-agent`, so Git settings and credentials belong there, as does the `.docker/config.json` for private image registries. SSH ignores this setting and looks in `/root`, which the agent cannot read. For a remote with SSH, name the files in the clone:
+
+```sh
+sudo git -C /var/lib/nodekeep-agent/config config core.sshCommand \
+  'ssh -i /var/lib/nodekeep-agent/.ssh/id_ed25519 -o UserKnownHostsFile=/var/lib/nodekeep-agent/.ssh/known_hosts'
+```
+
+Without the drop-in, the Docker CLI cannot reach a registry to sign in, but the Docker Engine still pulls public images.
 
 Points to note:
 
 - Whoever can push to the branch controls the host once a change is applied. Protect it like root access.
 - Do not edit the clone. The agent refuses to sync or apply while it contains uncommitted changes or has diverged from the remote.
-- `include`, `extends`, and building images are not supported.
+- `include`, `extends`, several YAML documents in one file, and building images are not supported.
 - If containers of a project were started from another directory, the first apply may recreate them.
 
 ## 3. OIDC provider

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -24,8 +25,27 @@ const (
 
 // passedVariables are the variables of the agent that commands may see. All
 // others are left out, so that nothing on the outside changes what a stack
-// resolves to.
-var passedVariables = []string{"PATH", "HOME", "DOCKER_CONFIG", "SSL_CERT_FILE", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY"}
+// resolves to. Git reads http_proxy in lower case only.
+var passedVariables = append([]string{"PATH", "HOME", "DOCKER_CONFIG", "SSL_CERT_FILE"}, proxyVariables...)
+
+// proxyVariables configure proxies. Compose adds them to every container if the
+// config.json of the Docker CLI contains proxies.
+var proxyVariables = []string{
+	"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "FTP_PROXY", "ALL_PROXY",
+	"http_proxy", "https_proxy", "no_proxy", "ftp_proxy", "all_proxy",
+}
+
+// passedVariable returns a variable that commands see. Compose prefers these to
+// the ones in .env files.
+func passedVariable(name string) (string, bool) {
+	if name == "LC_ALL" {
+		return "C", true
+	}
+	if !slices.Contains(passedVariables, name) {
+		return "", false
+	}
+	return os.LookupEnv(name)
+}
 
 // environment returns the environment of a command.
 func environment(extra ...string) []string {
@@ -38,8 +58,9 @@ func environment(extra ...string) []string {
 	return append(env, extra...)
 }
 
-// urlCredentials matches the credentials in a URL.
-var urlCredentials = regexp.MustCompile(`(://)[^/@\s]+@`)
+// urlCredentials matches the credentials in a URL. They end at the last @ before
+// the path, because a password may contain one.
+var urlCredentials = regexp.MustCompile(`(://)[^/\s]+@`)
 
 // withoutCredentials removes credentials from all URLs in text.
 func withoutCredentials(text string) string { return urlCredentials.ReplaceAllString(text, "$1") }
@@ -61,6 +82,17 @@ func (c command) prepare(ctx context.Context) *exec.Cmd {
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
 	cmd.WaitDelay = killDelay
 	return cmd
+}
+
+// run runs a process of prepare. If ctx is done, no child survives: the caller
+// may start the next command, which must not meet a leftover of this one.
+func run(ctx context.Context, cmd *exec.Cmd) error {
+	err := cmd.Run()
+	if ctx.Err() != nil && cmd.Process != nil {
+		// WaitDelay kills the process itself only, and children can ignore SIGTERM.
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
+	return err
 }
 
 // failure describes why a command failed, in words fit for users.
@@ -92,7 +124,7 @@ func (c command) output(ctx context.Context) (string, error) {
 	cmd := c.prepare(ctx)
 	stdout, stderr := limitedBuffer{limit: maxOutputBytes}, limitedBuffer{limit: maxOutputLine}
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
+	if err := run(ctx, cmd); err != nil {
 		return "", c.failure(ctx, err, stderr.String())
 	}
 	if stdout.exceeded {
@@ -115,7 +147,7 @@ func (c command) stream(ctx context.Context, yield func(line string) string) err
 	}}
 	// The same writer for both keeps the order, and is never called concurrently.
 	cmd.Stdout, cmd.Stderr = &lines, &lines
-	err := cmd.Run()
+	err := run(ctx, cmd)
 	lines.flush()
 	if err != nil {
 		return c.failure(ctx, err, last)

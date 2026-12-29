@@ -54,7 +54,10 @@ SystemCallFilter=@system-service
 SystemCallFilter=~@privileged @resources
 # Fail a blocked call instead of ending the process.
 SystemCallErrorNumber=EPERM
-UMask=0077
+# Git creates the files of the configuration repository with it, and containers
+# that mount them often run as other users. On the host, StateDirectoryMode keeps
+# everyone else out, and the agent restricts its socket itself.
+UMask=0022
 
 [Install]
 WantedBy=multi-user.target

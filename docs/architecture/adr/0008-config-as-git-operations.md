@@ -27,7 +27,7 @@
 - Nodekeep compares the image, published ports, memory limit, CPU limit, and names of environment variables of each service with the running containers. It reads the Compose file itself, so that reviewing a stack does not start a process.
 - The values of environment variables never leave the agent. The interface says that they are not compared.
 - The interface sends the commit that the administrator has reviewed with each apply, and the agent refuses if the repository has moved on. The field is optional for other API clients; without it, the current commit is applied.
-- An apply runs `docker compose up`, then compares again. It succeeds only if the stack is in sync. Repeating an interrupted apply is safe, because Compose changes only what differs.
+- An apply runs `docker compose up`, then observes the containers for five seconds, and for up to two minutes while health checks are pending. It succeeds only if the stack is in sync and its containers still run. Repeating an interrupted apply is safe, because Compose changes only what differs.
 - Only one sync or apply works with the repository at a time, so files do not change while Compose reads them. Others wait. A second sync, or a second apply of the same stack, is refused.
 
 ### Runs and audit trail
@@ -43,7 +43,7 @@
 - **Whoever can push to the configured branch controls the host** once an administrator applies the change. A Compose file can mount any directory and start privileged containers, and Nodekeep does not restrict that. Protect the branch accordingly.
 - A compromised server can sync, restart containers, and apply what is already in Git. It cannot introduce configuration. It can also name any user as the initiator, so the agent's own trail remains the reliable record of what was requested.
 - A changed value of an environment variable is not reported as drift. Applying the stack still makes it effective. The same holds for settings that are not compared, such as volumes, commands, and networks.
-- `include` and `extends` are rejected, because Nodekeep would compare something other than what Compose applies.
+- `include`, `extends`, and several YAML documents in one file are rejected, because Nodekeep would compare something other than what Compose applies.
 - Secrets in `.env` files work but are stored in Git. References to OpenBao arrive with M3.
 - Runs in progress are lost if the agent restarts. The server then marks them as failed.
 - A pending summary of denied requests is lost if the server stops within that minute.

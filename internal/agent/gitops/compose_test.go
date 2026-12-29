@@ -166,6 +166,7 @@ func TestLoadErrors(t *testing.T) {
 		"unset variable":    {"services: {web: {image: '${TAG:?" + secret + "}'}}\n", "the required variable TAG is not set"},
 		"bad interpolation": {"services: {web: {image: 'a$'}}\n", "line 1: invalid use of $"},
 		"include":           {"include: [other.yaml]\nservices: {web: {image: a}}\n", "include is not supported"},
+		"second document":   {"services: {web: {image: a}}\n---\nservices: {web: {image: b, privileged: true}}\n", "several YAML documents are not supported"},
 		"extends":           {"services: {web: {image: a, extends: {file: ../b.yaml, service: b}}}\n", "extends is not supported"},
 		"wrong type":        {"services:\n  web:\n    image: [" + secret + "]\n", "line 3 has an unexpected key or type"},
 		"broken document":   {"services: {web: \"" + secret + "\n", "compose.yaml: line"},
@@ -262,7 +263,7 @@ func TestExpand(t *testing.T) {
 func TestParseEnvFile(t *testing.T) {
 	unset := func(string) (string, bool) { return "", false }
 	got, err := parseEnvFile("A=1 # one\nB='$A # x'\nC=\"$A\nsecond \\\" line\"\n\nexport D=${A}2\nNONE\nE=\n", unset)
-	want := map[string]string{"A": "1", "B": "$A # x", "C": "1\nsecond \\\" line", "D": "12", "E": ""}
+	want := map[string]string{"A": "1", "B": "$A # x", "C": "1\nsecond \" line", "D": "12", "E": ""}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("parseEnvFile() = %q, %v; want %q", got, err, want)
 	}
@@ -329,19 +330,21 @@ func TestCompare(t *testing.T) {
 		changed    []Field // of the first service
 		message    string
 	}{
-		"in sync":          {one, DriftInSync, nil, ""},
-		"no containers":    {nil, DriftMissing, []Field{FieldImage, FieldPorts, FieldMemoryLimit, FieldCPULimit, FieldEnvKeys}, ""},
-		"image and memory": {with(func(d *docker.Detail) { d.Image, d.MemoryLimit = "demo/docs:1.8.0", 64<<20 }), DriftDrifted, []Field{FieldImage, FieldMemoryLimit}, ""},
-		"no CPU limit":     {with(func(d *docker.Detail) { d.NanoCPUs = 0 }), DriftDrifted, []Field{FieldCPULimit}, ""},
-		"other port":       {with(func(d *docker.Detail) { d.Ports = nil }), DriftDrifted, []Field{FieldPorts}, ""},
-		"extra variable":   {with(func(d *docker.Detail) { d.EnvKeys = append(slices.Clone(d.EnvKeys), "DEBUG") }), DriftDrifted, []Field{FieldEnvKeys}, ""},
-		"image is gone":    {with(func(d *docker.Detail) { d.ImageKnown = false }), DriftInSync, nil, ""},
-		"unhealthy":        {with(func(d *docker.Detail) { d.Health = "unhealthy" }), DriftFailed, nil, "docs-web-1 is unhealthy"},
-		"crashed":          {with(func(d *docker.Detail) { d.State, d.ExitCode = "exited", 137 }), DriftFailed, nil, "docs-web-1 has exited with code 137"},
-		"finished job":     {with(func(d *docker.Detail) { d.State, d.RestartPolicy = "exited", "no" }), DriftInSync, nil, ""},
-		"drift and crash":  {with(func(d *docker.Detail) { d.State, d.NanoCPUs = "restarting", 0 }), DriftDrifted, []Field{FieldCPULimit}, ""},
-		"only a one-off":   {with(func(d *docker.Detail) { d.OneOff = true }), DriftMissing, []Field{FieldImage, FieldPorts, FieldMemoryLimit, FieldCPULimit, FieldEnvKeys}, ""},
-		"with a profile":   {append(slices.Clone(one), observed{name: "docs-tools-1", service: "tools", Detail: matching}), DriftInSync, nil, ""},
+		"in sync":           {one, DriftInSync, nil, ""},
+		"no containers":     {nil, DriftMissing, []Field{FieldImage, FieldPorts, FieldMemoryLimit, FieldCPULimit, FieldEnvKeys}, ""},
+		"image and memory":  {with(func(d *docker.Detail) { d.Image, d.MemoryLimit = "demo/docs:1.8.0", 64<<20 }), DriftDrifted, []Field{FieldImage, FieldMemoryLimit}, ""},
+		"no CPU limit":      {with(func(d *docker.Detail) { d.NanoCPUs = 0 }), DriftDrifted, []Field{FieldCPULimit}, ""},
+		"rounded CPU limit": {with(func(d *docker.Detail) { d.NanoCPUs = 499_999_968 }), DriftInSync, nil, ""},
+		"proxies":           {with(func(d *docker.Detail) { d.EnvKeys = append(slices.Clone(d.EnvKeys), "HTTP_PROXY", "http_proxy") }), DriftInSync, nil, ""},
+		"other port":        {with(func(d *docker.Detail) { d.Ports = nil }), DriftDrifted, []Field{FieldPorts}, ""},
+		"extra variable":    {with(func(d *docker.Detail) { d.EnvKeys = append(slices.Clone(d.EnvKeys), "DEBUG") }), DriftDrifted, []Field{FieldEnvKeys}, ""},
+		"image is gone":     {with(func(d *docker.Detail) { d.ImageKnown = false }), DriftInSync, nil, ""},
+		"unhealthy":         {with(func(d *docker.Detail) { d.Health = "unhealthy" }), DriftFailed, nil, "docs-web-1 is unhealthy"},
+		"crashed":           {with(func(d *docker.Detail) { d.State, d.ExitCode = "exited", 137 }), DriftFailed, nil, "docs-web-1 has exited with code 137"},
+		"finished job":      {with(func(d *docker.Detail) { d.State, d.RestartPolicy = "exited", "no" }), DriftInSync, nil, ""},
+		"drift and crash":   {with(func(d *docker.Detail) { d.State, d.NanoCPUs = "restarting", 0 }), DriftDrifted, []Field{FieldCPULimit}, ""},
+		"only a one-off":    {with(func(d *docker.Detail) { d.OneOff = true }), DriftMissing, []Field{FieldImage, FieldPorts, FieldMemoryLimit, FieldCPULimit, FieldEnvKeys}, ""},
+		"with a profile":    {append(slices.Clone(one), observed{name: "docs-tools-1", service: "tools", Detail: matching}), DriftInSync, nil, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			summary, diffs := stack.compare(tt.containers)
@@ -372,5 +375,92 @@ func TestCompare(t *testing.T) {
 	second, secondDiffs := stack.compare(replicas)
 	if first.Drift != DriftDrifted || !reflect.DeepEqual(first, second) || !reflect.DeepEqual(firstDiffs, secondDiffs) {
 		t.Errorf("results depend on the order: %+v, %+v", first, second)
+	}
+}
+
+// TestEnvFileQuotes uses the rules of Compose. A value that is read differently
+// would not be recognized in its output.
+func TestEnvFileQuotes(t *testing.T) {
+	get := func(name string) (string, bool) { return "outer", name == "OUTER" }
+	for text, want := range map[string]string{
+		`A="pass\"word"`:             `pass"word`,
+		`A='it\'s \n $OUTER'`:        `it's \n $OUTER`,
+		`A="back\\slash\ttab \x"`:    "back\\slash\ttab \\x",
+		`A="\$OUTER $$OUTER $OUTER"`: "$OUTER $OUTER outer",
+		`A="octal \0041"`:            "octal !",
+		"A: http://b/?c=d":           "http://b/?c=d",
+		"OUTER=inner\nA=$OUTER":      "outer",
+	} {
+		if got, err := parseEnvFile(text, get); err != nil || got["A"] != want {
+			t.Errorf("parseEnvFile(%s) = %q, %v; want %q", text, got["A"], err, want)
+		}
+	}
+
+	tree := newTree(t, map[string]string{
+		"stacks/app/.env":         `PASSWORD="hunter\"2\$hunter"`,
+		"stacks/app/compose.yaml": "services: {web: {image: a}}\n",
+	})
+	stack, err := tree.load("app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := stack.redact(`login with hunter"2$hunter failed`); got != "login with [redacted] failed" {
+		t.Errorf("redact() = %q", got)
+	}
+}
+
+func TestProfilesAndScale(t *testing.T) {
+	const compose = `
+services:
+  web: {image: a}
+  tools: {image: b, profiles: [tools, debug]}
+  none: {image: c, scale: 0}
+  zero: {image: d, deploy: {replicas: "${ZERO:-0}"}}
+  two: {image: e, deploy: {replicas: 2}}
+`
+	for env, want := range map[string][]string{
+		"":                              {"two", "web"},
+		"COMPOSE_PROFILES=other":        {"two", "web"},
+		"COMPOSE_PROFILES=other, debug": {"tools", "two", "web"},
+		"COMPOSE_PROFILES=*":            {"tools", "two", "web"},
+	} {
+		tree := newTree(t, map[string]string{"stacks/app/.env": env, "stacks/app/compose.yaml": compose})
+		stack, err := tree.load("app")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := stack.summary().Services; !slices.Equal(got, want) {
+			t.Errorf("services with %q = %q, want %q", env, got, want)
+		}
+	}
+}
+
+// TestPassedVariables checks that Nodekeep sees the variables that Compose gets
+// from the agent, and no others.
+func TestPassedVariables(t *testing.T) {
+	t.Setenv("HTTPS_PROXY", "http://proxy.example.net:3128")
+	t.Setenv("NODEKEEP_TEST", "x")
+	tree := newTree(t, map[string]string{
+		"stacks/app/.env":         "HTTPS_PROXY=http://other.example.net\n",
+		"stacks/app/compose.yaml": "services: {web: {image: 'demo/app:${NODEKEEP_TEST:-1}', environment: [HTTPS_PROXY, NODEKEEP_TEST, 'URL=${HTTPS_PROXY}']}}\n",
+	})
+	stack, err := tree.load("app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if web := stack.services["web"]; web.image != "demo/app:1" || !slices.Equal(web.envKeys, []string{"HTTPS_PROXY", "URL"}) {
+		t.Errorf("service = %+v", web)
+	}
+	if got := stack.redact("via http://proxy.example.net:3128"); got != "via [redacted]" {
+		t.Errorf("redact() = %q", got)
+	}
+}
+
+func TestFormatCPUs(t *testing.T) {
+	// The first is what Compose makes of 2.25.
+	for nano, want := range map[int64][]string{2_249_999_872: {"2.25"}, 2_250_000_000: {"2.25"}, 500_000_000: {"0.5"}, 10_000_000: {"0.01"}, 0: nil} {
+		if got := formatCPUs(nano); !slices.Equal(got, want) {
+			t.Errorf("formatCPUs(%d) = %q, want %q", nano, got, want)
+		}
 	}
 }

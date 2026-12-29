@@ -1435,7 +1435,7 @@ components:
         drift_count:
           type: [integer, 'null']
           minimum: 0
-          description: Number of stacks that are drifted or missing. Null if the containers are unknown.
+          description: Number of stacks that are not in sync, including failed ones. Null if the containers are unknown.
         observed_at:
           type: string
           format: date-time

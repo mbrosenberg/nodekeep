@@ -3,20 +3,15 @@ package docker
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
-	"time"
 )
-
-// stopTimeout is how long a container may take to stop before it is killed.
-const stopTimeout = 10 * time.Second
 
 var validImageID = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
@@ -51,20 +46,25 @@ type Detail struct {
 	OneOff bool
 }
 
-// envKey is a "NAME=value" pair of which only the name is kept.
+// envKey is a "NAME=value" pair of which only the name is kept. It is empty for a
+// name without a value: the engine lists it, but does not set the variable.
 type envKey string
 
 // UnmarshalText implements encoding.TextUnmarshaler.
 func (k *envKey) UnmarshalText(text []byte) error {
-	name, _, _ := strings.Cut(string(text), "=")
-	*k = envKey(name)
+	*k = ""
+	if name, _, ok := strings.Cut(string(text), "="); ok {
+		*k = envKey(name)
+	}
 	return nil
 }
 
 func names(keys []envKey) []string {
 	list := make([]string, 0, len(keys))
 	for _, key := range keys {
-		list = append(list, string(key))
+		if key != "" {
+			list = append(list, string(key))
+		}
 	}
 	slices.Sort(list)
 	return slices.Compact(list)
@@ -137,23 +137,27 @@ func (c *Client) Inspect(ctx context.Context, id string) (Detail, error) {
 }
 
 // Restart stops a container, killing it if it does not stop in time, and starts
-// it again. It returns when the container was started.
+// it again. It returns when the container was started. How long the container may
+// take to stop is part of its configuration, and a database may need minutes.
 func (c *Client) Restart(ctx context.Context, id string) error {
 	if !validID.MatchString(id) {
 		return ErrInvalidID
 	}
-	query := url.Values{"t": {strconv.Itoa(int(stopTimeout.Seconds()))}}
-	resp, err := send(ctx, c.slow, http.MethodPost, "/containers/"+id+"/restart", query)
+	resp, err := send(ctx, c.slow, http.MethodPost, "/containers/"+id+"/restart", nil)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxResponseBytes))
+	var problem struct{ Message string }
+	_ = json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(&problem)
 	switch resp.StatusCode {
 	case http.StatusNoContent, http.StatusOK:
 		return nil
 	case http.StatusNotFound:
 		return ErrNotFound
+	}
+	if problem.Message != "" {
+		return errors.New(problem.Message)
 	}
 	return fmt.Errorf("engine answered %s", resp.Status)
 }
