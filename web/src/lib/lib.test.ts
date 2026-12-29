@@ -21,6 +21,8 @@ function container(values: Partial<Container>): Container {
     stack: '',
     service: '',
     group: 'platform',
+    scope: 'app',
+    role: 'app',
     ...values,
   }
 }

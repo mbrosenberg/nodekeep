@@ -60,6 +60,15 @@ var actions = map[string]Action{
 	nodekeepv1connect.AgentServiceGetBaselineStatusProcedure:   {"baseline.status.read", Read},
 	nodekeepv1connect.AgentServiceRunBaselineCheckProcedure:    {"baseline.check", Mutate},
 	nodekeepv1connect.AgentServiceApplyBaselineProcedure:       baselineApply,
+
+	nodekeepv1connect.AgentServiceGetContainerHardeningProcedure: {"containers.hardening.read", Read},
+	nodekeepv1connect.AgentServiceGetImageUpdatesProcedure:       {"images.updates.read", Read},
+	nodekeepv1connect.AgentServiceReviewImageUpdateProcedure:     {"images.update.review", Read},
+	nodekeepv1connect.AgentServiceApplyImageUpdateProcedure:      {"images.update.apply", Mutate},
+	nodekeepv1connect.AgentServiceGetFirewallStatusProcedure:     {"firewall.status.read", Read},
+	nodekeepv1connect.AgentServiceApplyFirewallProcedure:         firewallApply,
+	nodekeepv1connect.AgentServiceGetSelfUpgradeStatusProcedure:  {"self_upgrade.status.read", Read},
+	nodekeepv1connect.AgentServiceApplySelfUpgradeProcedure:      selfUpgradeApply,
 }
 
 var (
@@ -69,11 +78,15 @@ var (
 	// baselineApply changes the configuration of the host, including who can sign in
 	// to it.
 	baselineApply = Action{"baseline.apply", Destructive}
+	// firewallApply changes who can reach the host over the network.
+	firewallApply = Action{"firewall.apply", Destructive}
+	// selfUpgradeApply replaces Nodekeep itself, the agent included.
+	selfUpgradeApply = Action{"self_upgrade.apply", Destructive}
 )
 
 // permittedDestructive lists the destructive actions that are permitted all the
 // same. The server asks the user for a step-up before each of them.
-var permittedDestructive = map[Action]bool{secretsDelete: true, updatesApply: true, baselineApply: true}
+var permittedDestructive = map[Action]bool{secretsDelete: true, updatesApply: true, baselineApply: true, firewallApply: true, selfUpgradeApply: true}
 
 // Lookup returns the action for an RPC procedure, or Unknown.
 func Lookup(procedure string) Action {

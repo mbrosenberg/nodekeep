@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"github.com/mbrosenberg/nodekeep/internal/stackclass"
 )
 
 // Errors returned by a Source.
@@ -13,6 +15,12 @@ var (
 	ErrUnavailable = errors.New("host agent is unavailable")
 	ErrNotFound    = errors.New("no such container")
 	ErrNoStack     = errors.New("no such stack")
+	ErrNoService   = errors.New("the stack has no such service")
+	// ErrNoTarget means that a scan was limited to containers that do not exist.
+	ErrNoTarget = errors.New("no container matches")
+	// ErrInvalid means that the agent refuses a request as malformed. The server
+	// checks the same things first, so this is rare.
+	ErrInvalid = errors.New("the host agent does not accept the request")
 )
 
 // ConflictError explains why the state of the host does not permit a request.
@@ -81,6 +89,22 @@ type Container struct {
 	// Group tells launcher applications from the platform. The agent does not
 	// know the launcher, so the Source of nodekeep-server sets it.
 	Group string `json:"group"`
+	// Scope and Role tell what the stack of the container is for.
+	Scope string `json:"scope"`
+	Role  string `json:"role"`
+}
+
+// Scopes of a stack.
+const (
+	ScopePlatform = string(stackclass.Platform)
+	ScopeApp      = string(stackclass.App)
+)
+
+// Class returns the scope and the role of a stack, or of a container without
+// one, by its name alone. It is what an agent says that knows nothing better.
+func Class(stack, container string) (scope, role string) {
+	class := stackclass.Classes(nil).Container(stack, container)
+	return string(class.Scope), string(class.Role)
 }
 
 // LogLine is one line of container output.
@@ -101,4 +125,13 @@ type Source interface {
 	// StackDiff compares one stack. It returns ErrNoStack if there is none with
 	// that name.
 	StackDiff(ctx context.Context, name string) (StackDiff, error)
+	// Hardening tells how each container is confined.
+	Hardening(ctx context.Context) (HardeningList, error)
+	// ImageUpdates tells for which images there is a newer one.
+	ImageUpdates(ctx context.Context) (ImageUpdateList, error)
+	// ImageUpdate shows how the Compose file of a stack would change with another
+	// tag for the image of a service. It returns ErrNoStack and ErrNoService.
+	ImageUpdate(ctx context.Context, stack, service, tag string) (ImageChange, error)
+	Firewall(ctx context.Context) (Firewall, error)
+	SelfUpgrade(ctx context.Context) (SelfUpgrade, error)
 }

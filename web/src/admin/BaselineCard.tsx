@@ -1,72 +1,38 @@
 import { useState } from 'react'
-import { applyBaseline, checkBaseline, type Baseline, type BaselineControl } from '../api/client'
-import { Cell, Row, Table, type Column } from '../components/Table'
-import { Button, Card, Empty, ErrorLine, Fact, Message, Pill } from '../components/ui'
+import { applyBaseline, checkBaseline, type BaselineControl } from '../api/client'
+import { Button, Card, Disclosure, Empty, ErrorLine, Message, Pill } from '../components/ui'
 import { useProtectedJob, useStartJob } from '../lib/actions'
-import { matches } from '../lib/filter'
-import { dayAndTime } from '../lib/format'
+import { ago } from '../lib/format'
 import { baselineState, controlStates, useBaseline } from '../lib/maintenance'
 import { JobProgress } from './JobProgress'
 import { StepUpBadge } from './StepUpBadge'
 import { StepUpModal } from './StepUpModal'
 
-const columns: Column[] = [
-  { title: 'Control', width: 'w-[32%]' },
-  { title: 'Category', width: 'w-[13%]' },
-  { title: 'Summary' },
-  { title: 'Status', width: 'w-[12%]', right: true },
-]
-
 function ControlRow({ control }: { control: BaselineControl }) {
   const state = controlStates[control.status]
   return (
-    <Row>
-      <Cell label="Control" place="title">
-        <b className="block text-[13px] font-semibold">{control.name}</b>
-      </Cell>
-      <Cell label="Category">
-        <span className="text-[12.5px] text-muted">{control.category}</span>
-      </Cell>
-      <Cell label="Summary">
-        <span className="text-[12.5px] text-muted [overflow-wrap:anywhere]">{control.summary || '–'}</span>
-      </Cell>
-      <Cell label="Status" place="status">
-        <div className="lg:text-right">
-          <Pill tone={state.tone}>{state.label}</Pill>
-        </div>
-      </Cell>
-    </Row>
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line/60 px-4 py-3 last:border-b-0 lg:px-5">
+      <div className="min-w-0 flex-1 basis-56">
+        <b className="block text-[13px] font-medium">{control.name}</b>
+        <span className="block text-[12.5px] text-faint [overflow-wrap:anywhere]">
+          {control.category}
+          {control.summary && ` · ${control.summary}`}
+        </span>
+      </div>
+      <Pill tone={state.tone}>{state.label}</Pill>
+    </li>
   )
 }
 
 function When({ at }: { at: string | null }) {
-  return at === null ? <span className="text-faint">Never</span> : <time dateTime={at}>{dayAndTime(at)}</time>
+  return at === null ? 'never' : <time dateTime={at}>{ago(at)}</time>
 }
 
-function BaselineFacts({ baseline }: { baseline: Baseline }) {
-  const passed = baseline.controls.filter(({ status }) => status === 'pass').length
-  return (
-    <div className="grid border-b border-line lg:grid-cols-2 lg:divide-x lg:divide-line">
-      <dl className="max-lg:border-b max-lg:border-line">
-        <Fact name="Playbook">
-          <span className="font-mono text-xs">{baseline.playbook}</span>
-        </Fact>
-        <Fact name="Controls">{`${passed} of ${baseline.controls.length} pass`}</Fact>
-      </dl>
-      <dl>
-        <Fact name="Last checked">
-          <When at={baseline.last_checked_at} />
-        </Fact>
-        <Fact name="Last applied">
-          <When at={baseline.last_applied_at} />
-        </Fact>
-      </dl>
-    </div>
-  )
-}
-
-/** Compares the host with an Ansible playbook, and applies it after a step-up. */
-export function BaselineCard({ query, onApply }: { query: string; onApply: () => void }) {
+/**
+ * Compares the host with an Ansible playbook, and applies it after a step-up.
+ * Controls that need attention are listed, and those that pass are behind one line.
+ */
+export function BaselineCard({ onApply }: { onApply: () => void }) {
   const { data: baseline, error } = useBaseline()
   const check = useStartJob('baseline.check')
   const apply = useProtectedJob('baseline.apply')
@@ -75,16 +41,23 @@ export function BaselineCard({ query, onApply }: { query: string; onApply: () =>
   const usable = configured && baseline.runner.status !== 'unavailable'
   const disabled = !usable || check.busy || apply.busy
   const state = baseline && baselineState(baseline)
-  const shown = baseline?.controls.filter(({ name, category, status, summary }) => matches(query, [name, category, status, summary])) ?? []
+  const controls = baseline?.controls ?? []
+  const passing = controls.filter(({ status }) => status === 'pass')
+  const attention = controls.filter(({ status }) => status !== 'pass')
+  const counted = ['drifted', 'failed', 'unknown'].flatMap((status) => {
+    const number = attention.filter((control) => control.status === status).length
+    return number > 0 ? [`${number} ${status}`] : []
+  })
   return (
     <Card
       title="Host baseline"
       note="Ansible"
       actions={
         <>
-          {state && <Pill tone={state.tone}>{state.label}</Pill>}
-          {usable && <StepUpBadge key={apply.validUntil} validUntil={apply.validUntil} />}
+          {state && state.tone !== 'ok' && <Pill tone={state.tone}>{state.label}</Pill>}
+          <StepUpBadge validUntil={apply.validUntil} />
           <Button
+            icon="sync"
             disabled={disabled}
             onClick={() => {
               setLatest('check')
@@ -94,7 +67,7 @@ export function BaselineCard({ query, onApply }: { query: string; onApply: () =>
             {check.busy ? 'Checking…' : 'Check baseline'}
           </Button>
           <Button
-            kind="primary"
+            kind={attention.length > 0 && usable ? 'mint' : 'secondary'}
             icon="lock"
             disabled={disabled}
             onClick={() => {
@@ -112,7 +85,7 @@ export function BaselineCard({ query, onApply }: { query: string; onApply: () =>
       {error && <ErrorLine>{error}</ErrorLine>}
       {!baseline && !error && <Empty>Loading the baseline…</Empty>}
       {baseline && !configured && (
-        <p className="px-4 py-5 text-[13px] text-muted">
+        <p className="px-4 py-5 text-[13px] text-muted lg:px-5">
           No baseline is set up. Start nodekeep-agent with <code className="font-mono text-ink">--baseline-dir</code> to compare this host with an Ansible
           playbook. The installation guide explains how.
         </p>
@@ -120,21 +93,27 @@ export function BaselineCard({ query, onApply }: { query: string; onApply: () =>
       {configured && (
         <>
           {baseline.runner.message && <Message>{baseline.runner.message}</Message>}
-          <BaselineFacts baseline={baseline} />
-          {shown.length === 0 ? (
-            <Empty>{baseline.controls.length === 0 ? 'The playbook has no controls.' : 'No control matches the filter.'}</Empty>
-          ) : (
-            <Table label="Controls of the host baseline" columns={columns}>
-              {shown.map((control) => (
+          {controls.length === 0 && <Empty>The playbook has no controls.</Empty>}
+          {attention.length > 0 && (
+            <ul aria-label="Controls that need attention" className="border-b border-line/70">
+              {attention.map((control) => (
                 <ControlRow key={control.id} control={control} />
               ))}
-            </Table>
+            </ul>
           )}
-          {usable && (
-            <p className="border-t border-line px-4 py-3 text-[12.5px] text-faint">
-              A check changes nothing. Applying the playbook can restart SSH, Docker, and therefore containers.
-            </p>
+          {passing.length > 0 && (
+            <Disclosure plain title="Passing controls" summary={[`${passing.length}/${controls.length} passed`, ...counted].join(' · ')}>
+              <ul aria-label="Passing controls">
+                {passing.map((control) => (
+                  <ControlRow key={control.id} control={control} />
+                ))}
+              </ul>
+            </Disclosure>
           )}
+          <p className="border-t border-line/70 px-4 py-3 text-[12.5px] text-faint lg:px-5">
+            <span className="font-mono text-muted">{baseline.playbook}</span> · checked <When at={baseline.last_checked_at} /> · applied{' '}
+            <When at={baseline.last_applied_at} />. {usable && 'A check changes nothing. Applying the playbook can restart SSH, Docker, and therefore containers.'}
+          </p>
         </>
       )}
       {apply.request && <StepUpModal key={apply.request.id} request={apply.request} />}

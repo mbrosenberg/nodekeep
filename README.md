@@ -37,11 +37,13 @@ The web server faces the network but cannot touch the host. A separate agent can
 
 ## Key features
 
-- **Passkey-first sign-in.** OIDC single sign-on, and a second identity check (step-up) before changes to secrets, host updates, and the host baseline.
-- **Config as Git.** The desired state lives in a Git repository you own. Nodekeep shows where running containers have drifted, and applies a commit once you have reviewed it.
-- **Write-only secrets.** Values live in OpenBao. Nodekeep stores new versions and shows which stacks mention them, but never displays a value.
-- **Security posture in one place.** Image vulnerabilities from Trivy, certificate expiry, pending host updates, and an Ansible host baseline that shows which controls have drifted.
+- **Passkey-first sign-in.** OIDC single sign-on, and a second identity check (step-up) before changes to secrets, images, the firewall, and the host.
+- **Config as Git.** The desired state lives in a Git repository you own. Nodekeep shows where running containers have drifted, and applies a commit once you have reviewed it. It tells you when an image has a newer tag, and the change is a commit too.
+- **Write-only secrets.** Values live in OpenBao. Nodekeep stores new versions and shows which stacks mention them, but never displays a value. A stack lists the secrets it needs in a `secrets.yaml`, and the agent hands them to its containers through a file in memory, so no `.env` file with passwords remains on the host or in Git.
+- **Security posture in one place.** Image vulnerabilities from Trivy with waivers in Git, hardening checks for each container, certificate expiry, pending host updates, and an Ansible host baseline that shows which controls have drifted.
+- **A firewall that keeps you in.** Optional: UFW rules live in Git, and Nodekeep shows the difference and applies it. It never removes a rule that permits SSH, and never switches the firewall off.
 - **Backups that are tested.** Run a restic backup, or restore the latest snapshot to a temporary directory and verify every file. Schedules stay with systemd timers.
+- **Upgrades from the interface.** Nodekeep shows when a newer release exists and upgrades itself on request, with a copy of the database and a return to the previous version if the new one does not become healthy.
 - **A history you can check.** Every run, step-up, and change to a secret is recorded in a hash-chained audit log, and each run keeps its log.
 
 ## Try the demo
@@ -56,8 +58,9 @@ make build-all
 Open <http://localhost:8080>. The demo needs no sign-in, agent, or Docker, and its data is synthetic.
 
 - **Apps:** review and apply the stack Docs, which has drifted.
-- **Security:** change a secret after a simulated step-up, or start a scan.
-- **Host:** apply the baseline to fix the drifted control.
+- **Security:** scan everything, open the vulnerabilities of an image, or apply the pending host updates after a simulated step-up.
+- **Platform:** apply the baseline under Host to fix the drifted control, apply the firewall rules from Git, or change a secret.
+- **Settings:** upgrade Nodekeep to the newer release.
 
 Nothing on your machine is changed, and a restart resets the demo.
 

@@ -2,7 +2,9 @@
 # Prepares OpenBao for Nodekeep after "bao operator init": the engine at secret/, the
 # policy of the agent, and its credentials. Running it again is safe, and replaces the
 # credentials: the old ones cannot sign in any more. Tokens that they received before stay
-# valid until they expire; docs/guides/break-glass.md tells how to revoke them.
+# valid until they expire; docs/guides/break-glass.md tells how to revoke them. Each run
+# also writes the policy again, from policies/nodekeep.hcl next to this script. That is
+# how a changed policy takes effect.
 #
 # Usage, as root: bash setup.sh [--keep-root-token]
 #

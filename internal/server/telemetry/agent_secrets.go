@@ -63,11 +63,48 @@ func (s *AgentSource) Secrets(ctx context.Context) (SecretList, error) {
 	if err != nil {
 		return SecretList{}, translate(err)
 	}
-	list := SecretList{Secrets: make([]Secret, 0, len(resp.Msg.GetSecrets())), ObservedAt: resp.Msg.GetObserveTime().AsTime()}
+	list := SecretList{
+		Secrets: make([]Secret, 0, len(resp.Msg.GetSecrets())), Renders: make([]SecretRender, 0, len(resp.Msg.GetRenders())),
+		ObservedAt: resp.Msg.GetObserveTime().AsTime(),
+	}
 	for _, message := range resp.Msg.GetSecrets() {
 		list.Secrets = append(list.Secrets, secretFromProto(message))
 	}
+	for _, message := range resp.Msg.GetRenders() {
+		list.Renders = append(list.Renders, renderFromProto(message))
+	}
 	return list, nil
+}
+
+// optionalVersion returns nil for the version that stands for none.
+func optionalVersion(number uint32) *int {
+	if number == 0 {
+		return nil
+	}
+	value := int(number)
+	return &value
+}
+
+func renderFromProto(message *nodekeepv1.SecretRender) SecretRender {
+	render := SecretRender{
+		Stack:          message.GetStack(),
+		RenderMode:     enumNameOr(message.GetMode(), "SECRET_RENDER_MODE_", RenderNone),
+		SavedVersion:   optionalVersion(message.GetSavedVersion()),
+		RunningVersion: optionalVersion(message.GetRunningVersion()),
+		Drifted:        message.GetDrifted(),
+		RenderedAt:     optionalTime(message.GetRenderTime()),
+		SecretKeys:     list(message.GetSecretKeys()),
+		Sources:        make([]SecretRenderSource, 0, len(message.GetSources())),
+		Message:        message.GetMessage(),
+	}
+	for _, source := range message.GetSources() {
+		path := source.GetPath()
+		render.Sources = append(render.Sources, SecretRenderSource{
+			Path:         secrets.Path{Scope: enumName(path.GetScope(), "SECRET_SCOPE_"), Target: path.GetTarget(), Topic: path.GetTopic()}.String(),
+			SavedVersion: optionalVersion(source.GetSavedVersion()), RunningVersion: optionalVersion(source.GetRunningVersion()),
+		})
+	}
+	return render
 }
 
 // PutSecret implements SecretStore.

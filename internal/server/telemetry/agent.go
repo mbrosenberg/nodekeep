@@ -35,6 +35,8 @@ func translate(err error) error {
 	switch connect.CodeOf(err) {
 	case connect.CodeNotFound:
 		return ErrNotFound
+	case connect.CodeInvalidArgument:
+		return ErrInvalid
 	case connect.CodeAborted, connect.CodeFailedPrecondition:
 		var known *connect.Error
 		if errors.As(err, &known) {
@@ -107,6 +109,7 @@ func (s *AgentSource) Containers(ctx context.Context) (ContainerList, error) {
 		ObservedAt:      resp.Msg.GetObserveTime().AsTime(),
 	}
 	for _, item := range resp.Msg.GetContainers() {
+		scope, role := classFrom(item.GetScope(), item.GetRole(), item.GetStack(), item.GetName())
 		list.Containers = append(list.Containers, Container{
 			ID:               item.GetId(),
 			Name:             item.GetName(),
@@ -121,6 +124,8 @@ func (s *AgentSource) Containers(ctx context.Context) (ContainerList, error) {
 			Stack:            item.GetStack(),
 			Service:          item.GetService(),
 			Group:            s.groupOf(item.GetStack()),
+			Scope:            scope,
+			Role:             role,
 		})
 	}
 	return list, nil
@@ -137,6 +142,15 @@ func enumNameOr(value fmt.Stringer, prefix, fallback string) string {
 		return fallback
 	}
 	return strings.ToLower(name)
+}
+
+// classFrom returns the scope and the role that the agent reports for a stack,
+// or for a container of it. An older agent reports neither, and then the names
+// decide, as they do for the agent.
+func classFrom(scope nodekeepv1.StackScope, role nodekeepv1.StackRole, stack, container string) (string, string) {
+	fallbackScope, fallbackRole := Class(stack, container)
+	// The names of the roles have hyphens: "secret-store".
+	return enumNameOr(scope, "STACK_SCOPE_", fallbackScope), strings.ReplaceAll(enumNameOr(role, "STACK_ROLE_", fallbackRole), "_", "-")
 }
 
 // optionalTime returns nil if the time is not known.

@@ -60,6 +60,8 @@ sudo docker compose -p photos up -d
 
 To return to an earlier state, revert the commit in your repository, and update the clone with `git pull`. Do not edit the clone: Nodekeep refuses to sync while it contains changes.
 
+A stack with a [`secrets.yaml`](../../deploy/README.md#secrets-of-a-stack) needs one more step. Its services read a file below `/run/nodekeep/secrets`, which the agent writes on each apply, and which is gone after a reboot. Compose then stops with an error that names the file. The existing containers keep their variables, and `docker restart` works. To start the stack with Compose all the same, write the file yourself, as root and with the mode `0600`: one line `NAME='value'` for each entry of `secrets.yaml`.
+
 ## OpenBao is sealed
 
 It unseals itself with `/srv/nodekeep/platform/openbao/secrets/unseal.key`.
@@ -92,7 +94,7 @@ rm /etc/ssh/sshd_config.d/00-nodekeep.conf
 systemctl try-reload-or-restart ssh
 ```
 
-Correct `/etc/nodekeep/baseline/group_vars/all.yml` before you apply the baseline again.
+Correct `/etc/nodekeep/baseline/group_vars/all.yml` before you apply the baseline again, and `firewall.yaml` in the configuration repository before you apply the firewall again. Nodekeep does not turn the firewall on unless a rule permits SSH from every address.
 
 ## Do you suspect an intrusion?
 
