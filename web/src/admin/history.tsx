@@ -1,12 +1,16 @@
+import { useState, type ReactNode } from 'react'
 import type { AuditEvent, Run } from '../api/client'
-import { Card, Empty, Pill } from '../components/ui'
+import { Card, Empty, ErrorLine, Pill } from '../components/ui'
+import { matches } from '../lib/filter'
 import { dayAndTime, duration } from '../lib/format'
+import { useLive, useRunsVersion } from '../lib/live'
+import { latestRun } from '../lib/runs'
 import type { Tone } from '../lib/tones'
 import { useResource } from '../lib/useResource'
+import { RunDrawer, RunPill } from './RunView'
 
 const REFRESH_MS = 30_000
 
-const runTones: Record<Run['status'], Tone> = { running: 'info', succeeded: 'ok', failed: 'fail', canceled: 'muted' }
 const outcomeTones: Record<AuditEvent['outcome'], Tone> = { success: 'ok', denied: 'warn', failure: 'fail' }
 
 function capitalize(text: string): string {
@@ -14,45 +18,60 @@ function capitalize(text: string): string {
 }
 
 function filterBy<T>(items: T[], query: string, text: (item: T) => string[]): T[] {
-  return items.filter((item) => text(item).some((value) => value.toLowerCase().includes(query)))
+  return items.filter((item) => matches(query, text(item)))
 }
 
-function ErrorLine({ children }: { children: string }) {
-  return (
-    <p role="alert" className="px-4 py-3 text-[13px] text-rose">
-      {children}
-    </p>
-  )
+export interface RunFilter {
+  kind: string
+  status: '' | Run['status']
 }
 
-export function RunsCard({ limit, query }: { limit: number; query: string }) {
-  const { data, error } = useResource(`/api/v1/admin/runs?limit=${limit}`, REFRESH_MS)
-  const runs = filterBy(data?.runs ?? [], query, (run) => [run.title, run.kind, run.status, run.initiator, run.summary])
+const anyRun: RunFilter = { kind: '', status: '' }
+
+/** Recent runs. Selecting one shows its details and log. */
+export function RunsCard({ limit, query, filter = anyRun, actions }: { limit: number; query: string; filter?: RunFilter; actions?: ReactNode }) {
+  const { runs: announced } = useLive()
+  const parameters = new URLSearchParams({ limit: String(limit), ...(filter.kind && { kind: filter.kind }), ...(filter.status && { status: filter.status }) })
+  const { data, error } = useResource(`/api/v1/admin/runs?${parameters.toString()}`, REFRESH_MS, useRunsVersion())
+  const [selected, setSelected] = useState<string>()
+  const runs = filterBy(data?.runs ?? [], query, (run) => [run.title, run.kind, run.target, run.status, run.actor, run.summary, run.commit_sha])
+  const filtered = query !== '' || filter.kind !== '' || filter.status !== ''
   return (
-    <Card title="Runs" note="Newest first">
+    <Card title="Runs" note="Newest first" actions={actions}>
       {error && <ErrorLine>{error}</ErrorLine>}
       {!data && !error && <Empty>Loading runs…</Empty>}
-      {data && runs.length === 0 && <Empty>{query ? 'Nothing matches the filter.' : 'Nothing has run yet. Runs arrive with M2.'}</Empty>}
+      {data && runs.length === 0 && <Empty>{filtered ? 'Nothing matches the filter.' : 'Nothing has run yet.'}</Empty>}
       <ul>
-        {runs.map((run) => (
-          <li key={run.id} className="flex items-center gap-3 border-b border-line px-4 py-2.5 last:border-b-0">
-            <div className="min-w-0 flex-1">
-              <b className="block truncate text-[13px] font-semibold">
-                {run.title} <span className="font-mono text-[11.5px] font-normal text-faint">#{run.id}</span>
-              </b>
-              <span className="block truncate text-[11.5px] text-faint">
-                {run.summary && `${run.summary} · `}
-                {run.initiator}
-              </span>
-            </div>
-            <div className="hidden text-right text-[11.5px] whitespace-nowrap text-faint sm:block">
-              {dayAndTime(run.started_at)}
-              <span className="block">{run.finished_at ? duration(run.started_at, run.finished_at) : 'In progress'}</span>
-            </div>
-            <Pill tone={runTones[run.status]}>{capitalize(run.status)}</Pill>
-          </li>
-        ))}
+        {runs.map((listed) => {
+          const known = announced[listed.id]
+          const run = known ? latestRun(listed, known) : listed
+          return (
+            <li key={run.id} className="relative flex items-center gap-3 border-b border-line px-4 py-2.5 last:border-b-0 hover:bg-raised/60">
+              <div className="min-w-0 flex-1">
+                {/* The button covers the whole row. */}
+                <button
+                  type="button"
+                  aria-haspopup="dialog"
+                  onClick={() => setSelected(run.id)}
+                  className="block max-w-full truncate text-left text-[13px] font-semibold after:absolute after:inset-0"
+                >
+                  {run.title} <span className="font-mono text-[11.5px] font-normal text-faint">#{run.id}</span>
+                </button>
+                <span className="block truncate text-[11.5px] text-faint">
+                  {run.summary && `${run.summary} · `}
+                  {run.actor}
+                </span>
+              </div>
+              <div className="hidden text-right text-[11.5px] whitespace-nowrap text-faint sm:block">
+                {dayAndTime(run.started_at)}
+                <span className="block">{run.finished_at ? duration(run.started_at, run.finished_at) : 'In progress'}</span>
+              </div>
+              <RunPill status={run.status} />
+            </li>
+          )
+        })}
       </ul>
+      {selected && <RunDrawer id={selected} onClose={() => setSelected(undefined)} />}
     </Card>
   )
 }
@@ -66,7 +85,7 @@ function Hash({ value }: { value: string }) {
 }
 
 export function AuditCard({ limit, query, hashes = false }: { limit: number; query: string; hashes?: boolean }) {
-  const { data, error } = useResource(`/api/v1/admin/audit?limit=${limit}`, REFRESH_MS)
+  const { data, error } = useResource(`/api/v1/admin/audit?limit=${limit}`, REFRESH_MS, useRunsVersion())
   const events = filterBy(data?.events ?? [], query, (event) => [event.actor, event.action, event.target, event.outcome, event.detail])
   return (
     <Card

@@ -1,5 +1,5 @@
 import { createContext, use } from 'react'
-import type { AppStatus, ContainerList, HostStatus } from '../api/client'
+import type { AppStatus, ContainerList, GitStatus, HostStatus, Run } from '../api/client'
 
 export type Connection = 'connecting' | 'live' | 'offline'
 
@@ -15,10 +15,40 @@ export interface Live {
   hostError?: string
   containers?: ContainerList
   containersError?: string
+  git?: GitStatus
+  gitError?: string
+  /** Runs that started or changed since the page loaded, by ID. */
+  runs: Readonly<Record<string, Run>>
+  /** Takes over what the response to an action contains. */
+  receiveGit: (git: GitStatus) => void
+  receiveRun: (run: Run) => void
 }
 
-export const LiveContext = createContext<Live>({ connection: 'connecting', apps: {} })
+export const initialLive: Live = {
+  connection: 'connecting',
+  apps: {},
+  runs: {},
+  receiveGit: () => undefined,
+  receiveRun: () => undefined,
+}
+
+export const LiveContext = createContext<Live>(initialLive)
 
 export function useLive(): Live {
   return use(LiveContext)
+}
+
+/** A text that changes whenever a run starts or ends, but not in between. */
+export function useRunsVersion(): string {
+  return Object.values(useLive().runs)
+    .map(({ id, status }) => `${id} ${status}`)
+    .join()
+}
+
+/** A text that changes whenever a run ends, which is when the host may be different. */
+export function useFinishedRuns(): string {
+  return Object.values(useLive().runs)
+    .filter(({ status }) => status !== 'running')
+    .map(({ id }) => id)
+    .join()
 }

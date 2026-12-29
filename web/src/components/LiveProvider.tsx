@@ -1,6 +1,7 @@
-import { useEffect, useState, type ReactNode } from 'react'
-import { errorMessage, get, type AppStatusEvent, type ContainerList, type HostStatus } from '../api/client'
-import { LiveContext, type Live } from '../lib/live'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { errorMessage, get, type AppStatusEvent, type ContainerList, type GitStatus, type HostStatus, type Resource, type ResourcePath, type Run } from '../api/client'
+import { initialLive, LiveContext, type Live } from '../lib/live'
+import { latestRun } from '../lib/runs'
 
 const RETRY_MS = 10_000
 
@@ -10,7 +11,15 @@ const RETRY_MS = 10_000
  * change of roles.
  */
 export function LiveProvider({ admin, children }: { admin: boolean; children: ReactNode }) {
-  const [live, setLive] = useState<Live>({ connection: 'connecting', apps: {} })
+  const [live, setLive] = useState<Live>(initialLive)
+  const receive = useMemo(
+    () => ({
+      receiveGit: (git: GitStatus) => setLive((previous) => ({ ...previous, git, gitError: undefined })),
+      receiveRun: (run: Run) =>
+        setLive((previous) => ({ ...previous, runs: { ...previous.runs, [run.id]: latestRun(previous.runs[run.id], run) } })),
+    }),
+    [],
+  )
 
   useEffect(() => {
     const controller = new AbortController()
@@ -23,12 +32,28 @@ export function LiveProvider({ admin, children }: { admin: boolean; children: Re
     // The stream sends the current state too, but only a request reports errors.
     const load = (background: boolean) => {
       if (!admin) return
-      get('/api/v1/admin/host', controller.signal, background).then(setHost, (cause: unknown) => {
-        if (!controller.signal.aborted) update({ hostError: errorMessage(cause) })
-      })
-      get('/api/v1/admin/containers', controller.signal, background).then(setContainers, (cause: unknown) => {
-        if (!controller.signal.aborted) update({ containersError: errorMessage(cause) })
-      })
+      const request = <Path extends ResourcePath>(path: Path, handle: (data: Resource<Path>) => void, error: 'hostError' | 'containersError' | 'gitError') => {
+        get(path, controller.signal, background).then(handle, (cause: unknown) => {
+          if (!controller.signal.aborted) update({ [error]: errorMessage(cause) })
+        })
+      }
+      request('/api/v1/admin/host', setHost, 'hostError')
+      request('/api/v1/admin/containers', setContainers, 'containersError')
+      request('/api/v1/admin/git', receive.receiveGit, 'gitError')
+    }
+
+    // The stream does not repeat what happened to runs while it was interrupted.
+    let interrupted = false
+    const catchUp = () => {
+      get('/api/v1/admin/runs?limit=100', controller.signal, true).then(
+        ({ runs }) => {
+          setLive((previous) => {
+            const known = runs.filter(({ id }) => id in previous.runs).map((run) => [run.id, latestRun(previous.runs[run.id], run)] as const)
+            return { ...previous, runs: { ...previous.runs, ...Object.fromEntries(known) } }
+          })
+        },
+        () => undefined,
+      )
     }
 
     const connect = () => {
@@ -36,13 +61,20 @@ export function LiveProvider({ admin, children }: { admin: boolean; children: Re
       const on = <T,>(name: string, handle: (data: T) => void) => {
         source?.addEventListener(name, (event: MessageEvent<string>) => handle(JSON.parse(event.data) as T))
       }
-      on('connected', () => update({ connection: 'live' }))
+      on('connected', () => {
+        update({ connection: 'live' })
+        if (admin && interrupted) catchUp()
+        interrupted = false
+      })
       on<AppStatusEvent>('app.status', ({ appId, status }) => {
         setLive((previous) => ({ ...previous, apps: { ...previous.apps, [appId]: status } }))
       })
       on<HostStatus>('host.status', setHost)
       on<ContainerList>('containers.status', setContainers)
+      on<GitStatus>('git.status', receive.receiveGit)
+      on<Run>('run.updated', receive.receiveRun)
       source.onerror = () => {
+        interrupted = true
         if (source?.readyState !== EventSource.CLOSED) {
           // The browser reconnects by itself.
           update({ connection: 'connecting' })
@@ -66,7 +98,8 @@ export function LiveProvider({ admin, children }: { admin: boolean; children: Re
       source?.close()
       window.clearTimeout(retry)
     }
-  }, [admin])
+  }, [admin, receive])
 
-  return <LiveContext value={live}>{children}</LiveContext>
+  const value = useMemo(() => ({ ...live, ...receive }), [live, receive])
+  return <LiveContext value={value}>{children}</LiveContext>
 }

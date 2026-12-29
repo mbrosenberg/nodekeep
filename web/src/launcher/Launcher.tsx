@@ -7,6 +7,7 @@ import { Link } from '../components/Link'
 import { Dot, Notice } from '../components/ui'
 import { useAccount } from '../lib/account'
 import { summarizeContainers, summarizeHost, type Status } from '../lib/containers'
+import { summarizeGit } from '../lib/git'
 import { useLive, type Live } from '../lib/live'
 import { iconColors } from '../lib/tones'
 import { useStaleSince } from '../lib/useStaleSince'
@@ -51,8 +52,9 @@ function adminStatus(tile: LauncherTile, live: Live, stale: boolean): Status {
   if (stale) return { tone: 'warn', label: 'No recent data' }
   if (tile.id === 'apps' && live.containers) return summarizeContainers(live.containers)
   if (tile.id === 'host' && live.host) return summarizeHost(live.host.value)
-  const failed = tile.id === 'apps' ? live.containersError : live.hostError
-  return failed ? { tone: 'warn', label: 'Agent unavailable' } : { tone: 'muted', label: 'Checking…' }
+  if (tile.id === 'platform' && live.git) return summarizeGit(live.git)
+  const errors: Record<string, string | undefined> = { apps: live.containersError, host: live.hostError, platform: live.gitError }
+  return errors[tile.id] ? { tone: 'warn', label: 'Agent unavailable' } : { tone: 'muted', label: 'Checking…' }
 }
 
 function AdminTile({ tile, live, stale }: { tile: LauncherTile; live: Live; stale: boolean }) {

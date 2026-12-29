@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import type { Container, ContainerList } from '../api/client'
-import { containerStatus, groupStacks, summarizeContainers } from './containers'
+import type { Container, ContainerList, GitStatus, Run } from '../api/client'
+import { containerStatus, summarizeContainers } from './containers'
 import { duration, mib, parseLog, percent, uptime } from './format'
+import { stackStatus, summarizeGit } from './git'
+import { latestRun } from './runs'
 
 function container(values: Partial<Container>): Container {
   return {
@@ -44,33 +46,44 @@ describe('containers', () => {
     expect(containerStatus({ state: 'running', health: 'unhealthy' }).tone).toBe('fail')
   })
 
-  it('groups containers and shows the worst status', () => {
-    const tile = { id: 'photos', name: 'Photos', url: 'https://photos.home.example.dev/', status: 'running', requiresStepUp: false } as const
-    const [photos, single] = groupStacks(
-      [
-        container({ name: 'cache', memory_limit_bytes: null }),
-        container({ name: 'photos-web', stack: 'photos', group: 'application' }),
-        container({ name: 'photos-worker', stack: 'photos', group: 'application', state: 'restarting', memory_bytes: null }),
-      ],
-      [tile],
-    )
-    expect(photos).toMatchObject({ name: 'Photos', host: 'photos.home.example.dev', application: true, memoryBytes: 50, memoryLimitBytes: 200 })
-    expect(photos?.status.label).toBe('Restarting')
-    expect(single).toMatchObject({ id: 'cache', application: false, memoryLimitBytes: null })
-  })
-
-  it('tells stacks that run in part from stopped ones', () => {
-    const web = container({ stack: 'photos' })
-    const stopped = container({ stack: 'photos', state: 'exited', health: 'none', memory_bytes: null, memory_limit_bytes: null })
-    expect(groupStacks([web, stopped], [])[0]).toMatchObject({ status: { tone: 'warn', label: 'Partly running' }, memoryLimitBytes: 100 })
-    expect(groupStacks([stopped], [])[0]).toMatchObject({ status: { tone: 'muted', label: 'Stopped' }, memoryLimitBytes: null })
-  })
-
   it('does not report an unreachable engine as healthy', () => {
     const list: ContainerList = { docker_available: false, containers: [], observed_at: '' }
     expect(summarizeContainers(list)).toEqual({ tone: 'warn', label: 'Docker unavailable' })
     expect(summarizeContainers({ ...list, docker_available: true }).tone).toBe('muted')
     const stopped = container({ state: 'exited', health: 'none' })
     expect(summarizeContainers({ ...list, docker_available: true, containers: [stopped] })).toEqual({ tone: 'muted', label: '0 running' })
+  })
+})
+
+describe('git', () => {
+  const summary = (sync_state: GitStatus['sync_state'], drift_count: number | null) => {
+    const { label, tone } = summarizeGit({ sync_state, drift_count } as GitStatus)
+    return [label, tone]
+  }
+
+  it('reports only a synced repository without drift as ok', () => {
+    expect(summary('synced', 0)).toEqual(['Git in sync', 'ok'])
+    expect(summary('synced', 1)).toEqual(['Git synced · 1 drift', 'warn'])
+    expect(summary('synced', null)).toEqual(['Drift unknown', 'muted'])
+    expect(summary('not_synced', 0)).toEqual(['Git not synced yet', 'muted'])
+    expect(summary('not_synced', 2)).toEqual(['Not synced · 2 drift', 'warn'])
+    expect(summary('dirty', 0)[1]).toBe('warn')
+    expect(summary('failed', 0)[1]).toBe('fail')
+    expect(summary('not_configured', null)[1]).toBe('muted')
+  })
+
+  it('does not guess the drift of a stack', () => {
+    expect(stackStatus({ drift: null })).toEqual({ tone: 'muted', label: 'Unknown' })
+    expect(stackStatus({ drift: 'in_sync' }).tone).toBe('ok')
+  })
+})
+
+describe('runs', () => {
+  it('does not revive a run that has ended', () => {
+    const running = { id: '1', status: 'running', finished_at: null } as Run
+    const finished = { id: '1', status: 'succeeded', finished_at: '2026-01-02T03:04:05Z' } as Run
+    expect(latestRun(undefined, running)).toBe(running)
+    expect(latestRun(running, finished)).toBe(finished)
+    expect(latestRun(finished, running)).toBe(finished)
   })
 })

@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 import { dotColors, usageTone, type Tone } from '../lib/tones'
+import { Icon, type IconName } from './Icon'
 
 export function Dot({ tone }: { tone: Tone }) {
   return <span aria-hidden="true" data-tone={tone} className={`inline-block size-[7px] shrink-0 rounded-full ${dotColors[tone]}`} />
@@ -23,6 +24,39 @@ export function Pill({ tone, children }: { tone: Tone; children: ReactNode }) {
 }
 
 const barColors: Record<Tone, string> = { ok: 'bg-emerald', info: 'bg-sky', warn: 'bg-amber', fail: 'bg-rose', muted: 'bg-faint' }
+
+const buttonColors = {
+  primary: 'bg-emerald font-semibold text-[#03130d] hover:bg-mint disabled:bg-emerald/35',
+  secondary: 'border border-line-strong bg-raised font-medium text-ink hover:border-mint/45 disabled:text-faint disabled:hover:border-line-strong',
+}
+
+/** A button that starts an action. */
+export function Button({ kind = 'secondary', icon, children, ...props }: { kind?: 'primary' | 'secondary'; icon?: IconName } & ComponentProps<'button'>) {
+  return (
+    <button type="button" {...props} className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-3 text-[12.5px] whitespace-nowrap ${buttonColors[kind]}`}>
+      {icon && <Icon name={icon} className="size-[15px]" />}
+      {children}
+    </button>
+  )
+}
+
+/** A choice between a few filters, with the number of matches for each. */
+export function FilterButtons<T extends string>({ options, value, onChange }: { options: { value: T; label: string; count: number; tone?: Tone }[]; value: T; onChange: (value: T) => void }) {
+  return options.map((option) => (
+    <button
+      key={option.value}
+      type="button"
+      aria-pressed={option.value === value}
+      onClick={() => onChange(option.value)}
+      className={`inline-flex h-[26px] items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium ${
+        option.value === value ? 'border-line-strong bg-raised text-ink' : 'border-line text-muted hover:text-ink'
+      }`}
+    >
+      {option.tone && <Dot tone={option.tone} />}
+      {option.label} {option.count}
+    </button>
+  ))
+}
 
 /** Shows how much of a resource is used. */
 export function Bar({ percent, label }: { percent: number; label: string }) {
@@ -57,6 +91,15 @@ export function Notice({ tone, children }: { tone: 'warn' | 'fail'; children: Re
   const colors = tone === 'warn' ? 'border-amber/30 bg-amber/7' : 'border-rose/30 bg-rose/7'
   return (
     <p role="status" className={`mb-4 rounded-xl border px-4 py-3 text-[13px] text-muted ${colors}`}>
+      {children}
+    </p>
+  )
+}
+
+/** Explains why something failed, within the card or panel that it affects. */
+export function ErrorLine({ children }: { children: ReactNode }) {
+  return (
+    <p role="alert" className="px-4 py-3 text-[13px] text-rose">
       {children}
     </p>
   )

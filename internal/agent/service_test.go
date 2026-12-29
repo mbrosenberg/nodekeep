@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
@@ -15,10 +16,12 @@ import (
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/audit"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
+	"github.com/mbrosenberg/nodekeep/internal/agent/gitops"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 	"github.com/mbrosenberg/nodekeep/internal/agentclient"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1/nodekeepv1connect"
+	"github.com/mbrosenberg/nodekeep/internal/runs"
 	"github.com/mbrosenberg/nodekeep/internal/version"
 )
 
@@ -40,6 +43,14 @@ func (e fakeEngine) Containers(context.Context) ([]docker.Container, error) {
 	return []docker.Container{{ID: testID, Name: "budget-web", State: "running", Health: "healthy", MemoryBytes: &used}}, e.err
 }
 
+func (e fakeEngine) List(ctx context.Context) ([]docker.Container, error) { return e.Containers(ctx) }
+
+func (e fakeEngine) Inspect(context.Context, string) (docker.Detail, error) {
+	return docker.Detail{Image: "demo/budget:1.4.2", State: "running"}, e.err
+}
+
+func (e fakeEngine) Restart(context.Context, string) error { return e.err }
+
 func (e fakeEngine) Logs(_ context.Context, id string, tail int, yield func(docker.LogLine) error) error {
 	if id != testID {
 		return docker.ErrNotFound
@@ -52,9 +63,46 @@ func (e fakeEngine) Logs(_ context.Context, id string, tail int, yield func(dock
 	return e.err
 }
 
+// newRepository creates a configuration repository with the stack budget and
+// returns its path.
+func newRepository(t *testing.T) string {
+	t.Helper()
+	directory := filepath.Join(t.TempDir(), "nodekeep-config")
+	stack := filepath.Join(directory, "stacks", "budget")
+	if err := os.MkdirAll(stack, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stack, "compose.yaml"), []byte("services:\n  web:\n    image: demo/budget:1.4.2\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"init", "--quiet", "--initial-branch=main"},
+		{"add", "--all"},
+		{"-c", "user.name=Alex", "-c", "user.email=alex@example.com", "-c", "commit.gpgsign=false", "commit", "--quiet", "--message=Add Budget"},
+	} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = directory
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %q: %v: %s", args, err, out)
+		}
+	}
+	return directory
+}
+
 // serveAgent runs an agent on a real Unix socket, so that the kernel reports the
 // credentials of this test process.
-func serveAgent(t *testing.T, allowlist Allowlist, engine Engine) (nodekeepv1connect.AgentServiceClient, *audit.Log) {
+func serveAgent(t *testing.T, allowlist Allowlist, engine fakeEngine) (nodekeepv1connect.AgentServiceClient, *audit.Log) {
+	t.Helper()
+	tracker := runs.NewTracker()
+	config, err := gitops.New(gitops.Config{Directory: newRepository(t), Branch: "main", DockerCommand: "true"}, engine, tracker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return serveOptions(t, Options{Engine: engine, Allowlist: allowlist, Runs: tracker, GitOps: config})
+}
+
+// serveOptions fills in what the tests have in common.
+func serveOptions(t *testing.T, opts Options) (nodekeepv1connect.AgentServiceClient, *audit.Log) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "agent.sock")
 	listener, err := Listen(path)
@@ -62,19 +110,18 @@ func serveAgent(t *testing.T, allowlist Allowlist, engine Engine) (nodekeepv1con
 		t.Fatal(err)
 	}
 	log := audit.NewLog(slog.New(slog.NewJSONHandler(io.Discard, nil)), 64)
-	srv := NewServer(Options{
-		Health:    NewHealthProvider(version.Info{Version: "1.2.3"}, time.Now()),
-		Host:      fakeHost{},
-		Engine:    engine,
-		Audit:     log,
-		Allowlist: allowlist,
-	})
+	opts.Health, opts.Host, opts.Audit = NewHealthProvider(version.Info{Version: "1.2.3"}, time.Now()), fakeHost{}, log
+	srv := NewServer(opts)
 	go func() { _ = srv.Serve(listener) }()
-	t.Cleanup(func() { _ = srv.Close() })
+	t.Cleanup(func() {
+		_ = srv.Close()
+		opts.Runs.Close(context.Background())
+	})
 	return agentclient.New(path), log
 }
 
-// calls invokes every RPC of the contract.
+// calls invokes every RPC of the contract. Those that refer to a run fail with
+// CodeNotFound.
 func calls(client nodekeepv1connect.AgentServiceClient) map[string]func(context.Context) error {
 	return map[string]func(context.Context) error{
 		"health.read": func(ctx context.Context) error {
@@ -107,6 +154,42 @@ func calls(client nodekeepv1connect.AgentServiceClient) map[string]func(context.
 			_, err := client.ListAuditEvents(ctx, connect.NewRequest(&nodekeepv1.ListAuditEventsRequest{}))
 			return err
 		},
+		"git.status.read": func(ctx context.Context) error {
+			_, err := client.GetGitConfigStatus(ctx, connect.NewRequest(&nodekeepv1.GetGitConfigStatusRequest{}))
+			return err
+		},
+		"git.sync": func(ctx context.Context) error {
+			_, err := client.SyncGitConfig(ctx, connect.NewRequest(&nodekeepv1.SyncGitConfigRequest{Initiator: "alex@example.com"}))
+			return err
+		},
+		"stacks.list": func(ctx context.Context) error {
+			_, err := client.ListStacks(ctx, connect.NewRequest(&nodekeepv1.ListStacksRequest{}))
+			return err
+		},
+		"stacks.diff": func(ctx context.Context) error {
+			_, err := client.DiffStack(ctx, connect.NewRequest(&nodekeepv1.DiffStackRequest{Name: "budget"}))
+			return err
+		},
+		"stacks.apply": func(ctx context.Context) error {
+			_, err := client.ApplyStack(ctx, connect.NewRequest(&nodekeepv1.ApplyStackRequest{Name: "budget", Initiator: "alex@example.com"}))
+			return err
+		},
+		"containers.restart": func(ctx context.Context) error {
+			_, err := client.RestartContainer(ctx, connect.NewRequest(&nodekeepv1.RestartContainerRequest{ContainerId: testID, Initiator: "alex@example.com"}))
+			return err
+		},
+		"runs.list": func(ctx context.Context) error {
+			_, err := client.ListRuns(ctx, connect.NewRequest(&nodekeepv1.ListRunsRequest{}))
+			return err
+		},
+		"runs.read": func(ctx context.Context) error {
+			_, err := client.GetRun(ctx, connect.NewRequest(&nodekeepv1.GetRunRequest{Id: "none"}))
+			return err
+		},
+		"runs.logs.read": func(ctx context.Context) error {
+			_, err := client.GetRunLogs(ctx, connect.NewRequest(&nodekeepv1.GetRunLogsRequest{Id: "none"}))
+			return err
+		},
 	}
 }
 
@@ -117,13 +200,19 @@ func TestAuthorizedPeer(t *testing.T) {
 			client, log := serveAgent(t, allowlist, fakeEngine{})
 			for action, call := range calls(client) {
 				err := call(t.Context())
-				if action == "apps.status.read" {
-					// Permitted, but not available before M2.
+				switch action {
+				case "apps.status.read": // permitted, but replaced by stacks.list
 					if connect.CodeOf(err) != connect.CodeUnimplemented {
 						t.Errorf("%s = %v, want unimplemented", action, err)
 					}
-				} else if err != nil {
-					t.Errorf("%s = %v, want success", action, err)
+				case "runs.read", "runs.logs.read":
+					if connect.CodeOf(err) != connect.CodeNotFound {
+						t.Errorf("%s = %v, want not found", action, err)
+					}
+				default:
+					if err != nil {
+						t.Errorf("%s = %v, want success", action, err)
+					}
 				}
 				event := log.Recent(1)[0]
 				if event.Action != action || !event.Allowed {
@@ -238,8 +327,9 @@ func TestAuditEventsSurviveTransport(t *testing.T) {
 	for _, message := range resp.Msg.GetEvents() {
 		events = append(events, audit.FromProto(message))
 	}
-	if len(events) != 7 {
-		t.Errorf("got %d events, want 7", len(events))
+	// One for each RPC, and the call above.
+	if want := len(calls(client)) + 1; len(events) != want {
+		t.Errorf("got %d events, want %d", len(events), want)
 	}
 	if err := audit.Verify(events); err != nil {
 		t.Error(err)

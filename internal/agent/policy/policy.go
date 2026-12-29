@@ -37,6 +37,15 @@ var actions = map[string]Action{
 	nodekeepv1connect.AgentServiceListContainersProcedure:      {"containers.list", Read},
 	nodekeepv1connect.AgentServiceStreamContainerLogsProcedure: {"containers.logs.read", Read},
 	nodekeepv1connect.AgentServiceListAuditEventsProcedure:     {"audit.list", Read},
+	nodekeepv1connect.AgentServiceGetGitConfigStatusProcedure:  {"git.status.read", Read},
+	nodekeepv1connect.AgentServiceSyncGitConfigProcedure:       {"git.sync", Mutate},
+	nodekeepv1connect.AgentServiceListStacksProcedure:          {"stacks.list", Read},
+	nodekeepv1connect.AgentServiceDiffStackProcedure:           {"stacks.diff", Read},
+	nodekeepv1connect.AgentServiceApplyStackProcedure:          {"stacks.apply", Mutate},
+	nodekeepv1connect.AgentServiceRestartContainerProcedure:    {"containers.restart", Mutate},
+	nodekeepv1connect.AgentServiceListRunsProcedure:            {"runs.list", Read},
+	nodekeepv1connect.AgentServiceGetRunProcedure:              {"runs.read", Read},
+	nodekeepv1connect.AgentServiceGetRunLogsProcedure:          {"runs.logs.read", Read},
 }
 
 // Lookup returns the action for an RPC procedure, or Unknown.
@@ -48,16 +57,17 @@ func Lookup(procedure string) Action {
 }
 
 // Evaluate decides whether a caller may perform action. peerAuthorized tells
-// whether the caller passed the peer credential check. Only reads are permitted
-// in M1.
+// whether the caller passed the peer credential check. Reads and mutations are
+// permitted, and destructive actions are not. The agent cannot tell for which
+// user the server calls, so checking the role is up to the server.
 func Evaluate(action Action, peerAuthorized bool) Decision {
 	switch {
 	case !peerAuthorized:
 		return Decision{Action: action, Reason: "peer is not on the allowlist"}
 	case action == Unknown:
 		return Decision{Action: action, Reason: "procedure has no policy entry"}
-	case action.Class != Read:
-		return Decision{Action: action, Reason: "only read actions are permitted"}
+	case action.Class != Read && action.Class != Mutate:
+		return Decision{Action: action, Reason: "destructive actions are not permitted"}
 	}
 	return Decision{Action: action, Allowed: true}
 }

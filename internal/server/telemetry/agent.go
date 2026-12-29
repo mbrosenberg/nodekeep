@@ -2,6 +2,7 @@ package telemetry
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -10,6 +11,7 @@ import (
 
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1/nodekeepv1connect"
+	"github.com/mbrosenberg/nodekeep/internal/runs"
 )
 
 // agentTimeout bounds each call to the agent.
@@ -29,10 +31,24 @@ func NewAgentSource(client nodekeepv1connect.AgentServiceClient, groupOf func(st
 
 // translate maps an RPC error to an error of this package.
 func translate(err error) error {
-	if connect.CodeOf(err) == connect.CodeNotFound {
+	switch connect.CodeOf(err) {
+	case connect.CodeNotFound:
 		return ErrNotFound
+	case connect.CodeAborted, connect.CodeFailedPrecondition:
+		var known *connect.Error
+		if errors.As(err, &known) {
+			return &ConflictError{runs.Sentence(known.Message())}
+		}
 	}
 	return fmt.Errorf("%w: %w", ErrUnavailable, err)
+}
+
+// translateAs is like translate, but returns notFound instead of ErrNotFound.
+func translateAs(err, notFound error) error {
+	if err = translate(err); errors.Is(err, ErrNotFound) {
+		return notFound
+	}
+	return err
 }
 
 // Host implements Source.

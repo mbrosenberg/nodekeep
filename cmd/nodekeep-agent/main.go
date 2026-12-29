@@ -19,10 +19,12 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent"
 	"github.com/mbrosenberg/nodekeep/internal/agent/audit"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
+	"github.com/mbrosenberg/nodekeep/internal/agent/gitops"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 	"github.com/mbrosenberg/nodekeep/internal/agentclient"
 	"github.com/mbrosenberg/nodekeep/internal/envflag"
 	"github.com/mbrosenberg/nodekeep/internal/lifecycle"
+	"github.com/mbrosenberg/nodekeep/internal/runs"
 	"github.com/mbrosenberg/nodekeep/internal/version"
 )
 
@@ -32,6 +34,8 @@ const auditCapacity = 1024
 type config struct {
 	socket       string
 	dockerSocket string
+	configRepo   string
+	configBranch string
 	allowlist    agent.Allowlist
 	showVersion  bool
 }
@@ -41,6 +45,8 @@ func parseConfig(args []string) (config, error) {
 	flags := flag.NewFlagSet("nodekeep-agent", flag.ContinueOnError)
 	flags.StringVar(&cfg.socket, "socket", agentclient.DefaultSocket, "Unix socket path to listen on; ignored with systemd socket activation")
 	flags.StringVar(&cfg.dockerSocket, "docker-socket", "/var/run/docker.sock", "Unix socket of the Docker Engine")
+	flags.StringVar(&cfg.configRepo, "config-repo", "", "absolute path of the local clone of the configuration repository; without it, stacks cannot be compared or applied")
+	flags.StringVar(&cfg.configBranch, "config-branch", "main", "branch of the configuration repository that defines the desired state")
 	flags.Func("allowed-uid", "numeric user IDs that may call the agent, separated by commas; the agent's own user is always allowed", idList(&cfg.allowlist.UIDs))
 	flags.Func("allowed-gid", "numeric primary group IDs that may call the agent, separated by commas", idList(&cfg.allowlist.GIDs))
 	flags.BoolVar(&cfg.showVersion, "version", false, "print version information and exit")
@@ -105,6 +111,22 @@ func run(ctx context.Context, cfg config, logger *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("read host memory: %w", err)
 	}
+	engine := docker.NewClient(cfg.dockerSocket, memory.Total)
+	tracker := runs.NewTracker()
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), lifecycle.ShutdownTimeout)
+		defer cancel()
+		tracker.Close(ctx)
+	}()
+	var config *gitops.Engine
+	if cfg.configRepo != "" {
+		config, err = gitops.New(gitops.Config{Directory: cfg.configRepo, Branch: cfg.configBranch, DockerSocket: cfg.dockerSocket}, engine, tracker)
+		if err != nil {
+			return fmt.Errorf("--config-repo: %w", err)
+		}
+	} else {
+		slog.Warn("no configuration repository is set up; use --config-repo to compare and apply stacks")
+	}
 	listener, err := listen(cfg.socket)
 	if err != nil {
 		return err
@@ -114,9 +136,11 @@ func run(ctx context.Context, cfg config, logger *slog.Logger) error {
 	srv := agent.NewServer(agent.Options{
 		Health:    agent.NewHealthProvider(info, time.Now()),
 		Host:      collector,
-		Engine:    docker.NewClient(cfg.dockerSocket, memory.Total),
+		Engine:    engine,
 		Audit:     audit.NewLog(logger, auditCapacity),
 		Allowlist: cfg.allowlist,
+		Runs:      tracker,
+		GitOps:    config,
 	})
 
 	slog.Info("nodekeep-agent started", "socket", listener.Addr().String(), "version", info.Version,

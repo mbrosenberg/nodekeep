@@ -2,6 +2,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,8 +11,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mbrosenberg/nodekeep/internal/runs"
 	"github.com/mbrosenberg/nodekeep/internal/server/demo"
 	"github.com/mbrosenberg/nodekeep/internal/server/launcher"
+	"github.com/mbrosenberg/nodekeep/internal/server/operations"
 	"github.com/mbrosenberg/nodekeep/internal/server/rbac"
 	"github.com/mbrosenberg/nodekeep/internal/server/session"
 	"github.com/mbrosenberg/nodekeep/internal/server/sse"
@@ -30,8 +33,10 @@ type Options struct {
 	Sessions  *session.Manager
 	Roles     rbac.Mapper
 	Telemetry telemetry.Source
-	Events    *sse.Broker
-	Launcher  launcher.Config
+	// Operations performs what changes the host.
+	Operations *operations.Manager
+	Events     *sse.Broker
+	Launcher   launcher.Config
 	// PublicOrigin is the origin browsers use, if it is known.
 	PublicOrigin string
 	// Demo signs every visitor in as a synthetic user.
@@ -46,6 +51,7 @@ type Options struct {
 // API serves the endpoints.
 type API struct {
 	Options
+	denials *denialLog
 }
 
 // user is the authenticated user of a request.
@@ -74,7 +80,15 @@ func (a *API) routes() []route {
 		{http.MethodGet, "/api/v1/admin/host", rbac.Admin, a.getHost},
 		{http.MethodGet, "/api/v1/admin/containers", rbac.Admin, a.listContainers},
 		{http.MethodGet, "/api/v1/admin/containers/{id}/logs", rbac.Admin, a.getContainerLogs},
+		{http.MethodPost, "/api/v1/admin/containers/{id}/restart", rbac.Admin, a.restartContainer},
+		{http.MethodGet, "/api/v1/admin/git", rbac.Admin, a.getGit},
+		{http.MethodPost, "/api/v1/admin/git/sync", rbac.Admin, a.syncGit},
+		{http.MethodGet, "/api/v1/admin/stacks", rbac.Admin, a.listStacks},
+		{http.MethodGet, "/api/v1/admin/stacks/{name}/diff", rbac.Admin, a.getStackDiff},
+		{http.MethodPost, "/api/v1/admin/stacks/{name}/apply", rbac.Admin, a.applyStack},
 		{http.MethodGet, "/api/v1/admin/runs", rbac.Admin, a.listRuns},
+		{http.MethodGet, "/api/v1/admin/runs/{id}", rbac.Admin, a.getRun},
+		{http.MethodGet, "/api/v1/admin/runs/{id}/logs", rbac.Admin, a.getRunLogs},
 		{http.MethodGet, "/api/v1/admin/audit", rbac.Admin, a.listAudit},
 	}
 	if a.Demo {
@@ -86,6 +100,7 @@ func (a *API) routes() []route {
 // New returns the handler for all requests to nodekeep-server.
 func New(opts Options) (http.Handler, error) {
 	a := &API{Options: opts}
+	a.denials = newDenialLog(func(event store.AuditRecord) { a.appendAudit(context.Background(), event) })
 	mux := http.NewServeMux()
 	mux.Handle("GET /healthz", a.Health)
 	for _, route := range a.routes() {
@@ -181,7 +196,7 @@ func (a *API) protect(route route) http.Handler {
 		}
 		u := user{Session: current, Role: a.Roles.RoleFor(current.Groups)}
 		if !u.Role.Permits(route.role) {
-			a.audit(r, u, store.AuditRecord{Action: "access.denied", Target: r.URL.Path, Outcome: store.OutcomeDenied, Detail: "requires the " + string(route.role) + " role"})
+			a.denials.add(store.AuditRecord{Actor: u.Actor(), Action: "access.denied", Target: r.URL.Path, Outcome: store.OutcomeDenied, Detail: "requires the " + string(route.role) + " role"})
 			writeProblem(w, http.StatusForbidden, "This requires the "+string(route.role)+" role.")
 			return
 		}
@@ -200,11 +215,15 @@ func (a *API) authenticate(w http.ResponseWriter, r *http.Request) (store.Sessio
 	return current, err
 }
 
-// audit records what u did. The request continues if that fails, because no
-// audited action of the server affects the host; the agent keeps its own log.
+// audit records what u did. The request continues if that fails, because what is
+// recorded here does not affect the host. Package operations is stricter.
 func (a *API) audit(r *http.Request, u user, record store.AuditRecord) {
 	record.Actor = u.Actor()
-	if err := a.Store.AppendAudit(r.Context(), record); err != nil {
+	a.appendAudit(r.Context(), record)
+}
+
+func (a *API) appendAudit(ctx context.Context, record store.AuditRecord) {
+	if err := a.Store.AppendAudit(ctx, record); err != nil {
 		slog.Error("cannot record audit event", "action", record.Action, "error", err)
 	}
 }
@@ -219,13 +238,20 @@ func (p problem) Error() string { return p.detail }
 
 func (a *API) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	var known problem
+	var conflict *telemetry.ConflictError
 	switch {
 	case errors.As(err, &known):
 		writeProblem(w, known.status, known.detail)
+	case errors.As(err, &conflict):
+		writeProblem(w, http.StatusConflict, conflict.Reason)
 	case r.Context().Err() != nil:
 		// The client is gone.
 	case errors.Is(err, telemetry.ErrNotFound):
 		writeProblem(w, http.StatusNotFound, "No such container.")
+	case errors.Is(err, telemetry.ErrNoStack):
+		writeProblem(w, http.StatusNotFound, "No such stack.")
+	case errors.Is(err, runs.ErrNotFound):
+		writeProblem(w, http.StatusNotFound, "No such run.")
 	case errors.Is(err, telemetry.ErrUnavailable):
 		slog.Warn("host agent call failed", "path", r.URL.Path, "error", err)
 		writeProblem(w, http.StatusServiceUnavailable, "The host agent is unavailable.")

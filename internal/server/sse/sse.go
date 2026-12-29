@@ -68,7 +68,8 @@ func NewBroker() *Broker {
 }
 
 // Publish sends data to all permitted subscribers. The key identifies what the
-// event describes; a later event with the same key replaces it.
+// event describes; a later event with the same key replaces it. An event with an
+// empty key is not remembered for new subscribers.
 func (b *Broker) Publish(name, key string, adminOnly bool, data any) error {
 	payload, err := json.Marshal(data)
 	if err != nil {
@@ -78,10 +79,12 @@ func (b *Broker) Publish(name, key string, adminOnly bool, data any) error {
 	defer b.mu.Unlock()
 	b.lastID++
 	event := Event{ID: b.lastID, Name: name, AdminOnly: adminOnly, Data: payload}
-	if _, ok := b.latest[key]; !ok {
-		b.keys = append(b.keys, key)
+	if key != "" {
+		if _, ok := b.latest[key]; !ok {
+			b.keys = append(b.keys, key)
+		}
+		b.latest[key] = event
 	}
-	b.latest[key] = event
 	for sub := range b.subscribers {
 		if event.AdminOnly && !sub.admin {
 			continue
@@ -111,6 +114,18 @@ func (b *Broker) Active() bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return len(b.subscribers) > 0
+}
+
+// AdminActive reports whether an administrator is listening.
+func (b *Broker) AdminActive() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for sub := range b.subscribers {
+		if sub.admin {
+			return true
+		}
+	}
+	return false
 }
 
 // Close ends all streams and refuses new ones.

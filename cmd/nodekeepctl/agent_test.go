@@ -45,6 +45,10 @@ func (e fakeEngine) Containers(context.Context) ([]docker.Container, error) {
 	}}, e.err
 }
 
+func (e fakeEngine) List(ctx context.Context) ([]docker.Container, error) { return e.Containers(ctx) }
+
+func (fakeEngine) Restart(context.Context, string) error { return nil }
+
 func (fakeEngine) Logs(context.Context, string, int, func(docker.LogLine) error) error { return nil }
 
 func serveAgent(t *testing.T, engine agent.Engine, allowed uint32) string {

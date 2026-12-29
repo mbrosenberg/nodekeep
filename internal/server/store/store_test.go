@@ -2,16 +2,18 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/mbrosenberg/nodekeep/internal/runs"
 )
 
 var start = time.Date(2026, 1, 2, 3, 4, 5, 6000, time.UTC)
@@ -47,7 +49,7 @@ func TestOpenConfiguresDatabase(t *testing.T) {
 
 func TestMigrationsRunOnce(t *testing.T) {
 	store, path := open(t)
-	if _, err := store.AddRun(t.Context(), Run{Kind: "backup", Status: "succeeded", StartedAt: start}); err != nil {
+	if _, err := store.Runs.Add(t.Context(), runs.Run{Kind: "backup", Status: runs.StatusSucceeded, StartedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	_ = store.Close()
@@ -57,8 +59,8 @@ func TestMigrationsRunOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer again.Close()
-	if runs, err := again.Runs(t.Context(), 10); err != nil || len(runs) != 1 {
-		t.Errorf("Runs() after reopening = %v, %v; want one run", runs, err)
+	if list, err := again.Runs.List(t.Context(), RunFilter{Limit: 10}); err != nil || len(list) != 1 {
+		t.Errorf("runs after reopening = %v, %v; want one run", list, err)
 	}
 
 	if _, err := again.db.Exec(`INSERT INTO schema_migrations VALUES (999, 0)`); err != nil {
@@ -126,26 +128,37 @@ func TestPruneSessions(t *testing.T) {
 	}
 }
 
-func TestRuns(t *testing.T) {
-	store, _ := open(t)
-	finished := start.Add(time.Minute)
-	runs := []Run{
-		{Kind: "backup", Title: "First", Status: "succeeded", Initiator: "system", StartedAt: start, FinishedAt: &finished, Summary: "done"},
-		{Kind: "check", Title: "Second", Status: "running", Initiator: "alex@example.com", StartedAt: start.Add(time.Hour)},
+// TestUpgradeKeepsRuns applies the later migrations to a database of the first
+// version that is in use.
+func TestUpgradeKeepsRuns(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for i := range runs {
-		id, err := store.AddRun(t.Context(), runs[i])
-		if err != nil {
-			t.Fatal(err)
-		}
-		runs[i].ID = id
+	first, err := migrationFiles.ReadFile("migrations/0001_init.sql")
+	if err != nil {
+		t.Fatal(err)
 	}
-	slices.Reverse(runs)
-	if got, err := store.Runs(t.Context(), 10); err != nil || !reflect.DeepEqual(got, runs) {
-		t.Errorf("Runs() = %+v, %v; want %+v", got, err, runs)
+	if _, err := db.Exec(`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL) STRICT;` + string(first) + `
+		INSERT INTO schema_migrations VALUES (1, 0);
+		INSERT INTO runs (kind, title, status, initiator, started_at, finished_at, summary) VALUES ('backup', 'Nightly', 'succeeded', 'system', 1000000, 2000000, 'done');`); err != nil {
+		t.Fatal(err)
 	}
-	if got, err := store.Runs(t.Context(), 1); err != nil || len(got) != 1 || got[0].Title != "Second" {
-		t.Errorf("Runs(1) = %+v, %v", got, err)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	store, err := Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	list, err := store.Runs.List(t.Context(), RunFilter{Limit: 10})
+	finished := time.Unix(2, 0).UTC()
+	want := []runs.Run{{ID: "1", Kind: "backup", Title: "Nightly", Actor: "system", Status: runs.StatusSucceeded, StartedAt: time.Unix(1, 0).UTC(), FinishedAt: &finished, Summary: "done"}}
+	if err != nil || !reflect.DeepEqual(list, want) {
+		t.Errorf("runs after the upgrade = %+v, %v; want %+v", list, err, want)
 	}
 }
 

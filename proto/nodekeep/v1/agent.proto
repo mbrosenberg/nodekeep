@@ -21,7 +21,8 @@ service AgentService {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
   // ListAppStatuses returns the observed state of managed applications. It
-  // returns UNIMPLEMENTED until the configuration repository arrives with M2.
+  // returns UNIMPLEMENTED. Use ListStacks, which reports the state of each stack
+  // in the configuration repository.
   rpc ListAppStatuses(ListAppStatusesRequest) returns (ListAppStatusesResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
@@ -36,6 +37,45 @@ service AgentService {
   }
   // ListAuditEvents returns the agent's most recent authorization decisions.
   rpc ListAuditEvents(ListAuditEventsRequest) returns (ListAuditEventsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
+  // GetGitConfigStatus describes the configuration repository, which holds the
+  // desired state of the host.
+  rpc GetGitConfigStatus(GetGitConfigStatusRequest) returns (GetGitConfigStatusResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // SyncGitConfig starts a run that fetches the configured branch and moves the
+  // local copy forward to it. It never discards local commits or changes, and it
+  // changes no container.
+  rpc SyncGitConfig(SyncGitConfigRequest) returns (SyncGitConfigResponse);
+  // ListStacks compares each stack in the configuration repository with the
+  // containers on the host.
+  rpc ListStacks(ListStacksRequest) returns (ListStacksResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // DiffStack compares one stack in detail. It returns the names of environment
+  // variables, and never their values.
+  rpc DiffStack(DiffStackRequest) returns (DiffStackResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // ApplyStack starts a run that brings the containers of one stack to the state
+  // in the configuration repository. The caller chooses the stack, but cannot
+  // influence its content. Repeating an interrupted run is safe.
+  rpc ApplyStack(ApplyStackRequest) returns (ApplyStackResponse);
+  // RestartContainer starts a run that restarts one container.
+  rpc RestartContainer(RestartContainerRequest) returns (RestartContainerResponse);
+  // ListRuns returns the most recent runs. The agent keeps a limited number of
+  // them in memory, and forgets them when it restarts.
+  rpc ListRuns(ListRunsRequest) returns (ListRunsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // GetRun returns the current state of one run.
+  rpc GetRun(GetRunRequest) returns (GetRunResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // GetRunLogs returns log lines of one run, oldest first.
+  rpc GetRunLogs(GetRunLogsRequest) returns (GetRunLogsResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
 }
@@ -281,4 +321,271 @@ message PeerCredentials {
   uint32 uid = 1;
   uint32 gid = 2;
   int32 pid = 3;
+}
+
+// GitSyncState relates the local copy of the configuration repository to its
+// remote.
+enum GitSyncState {
+  GIT_SYNC_STATE_UNSPECIFIED = 0;
+  // The agent was started without a configuration repository.
+  GIT_SYNC_STATE_NOT_CONFIGURED = 1;
+  // No sync has run since the agent started.
+  GIT_SYNC_STATE_NOT_SYNCED = 2;
+  GIT_SYNC_STATE_SYNCING = 3;
+  // The last sync succeeded.
+  GIT_SYNC_STATE_SYNCED = 4;
+  // The local copy contains changes that are not committed. Nothing can be
+  // applied, because the result would not match any commit.
+  GIT_SYNC_STATE_DIRTY = 5;
+  // The last sync failed, or the repository cannot be read.
+  GIT_SYNC_STATE_FAILED = 6;
+}
+
+// GitCommit describes the commit that defines the desired state.
+message GitCommit {
+  // Full hexadecimal object name.
+  string sha = 1;
+  // First line of the commit message.
+  string subject = 2;
+  // Name of the author, without the email address.
+  string author = 3;
+  google.protobuf.Timestamp commit_time = 4;
+}
+
+message GetGitConfigStatusRequest {}
+
+message GetGitConfigStatusResponse {
+  // Address of the remote without credentials, or the directory name of a
+  // repository that has none.
+  string repository = 1;
+  string branch = 2;
+  // Absent if the repository cannot be read or has no commits.
+  GitCommit head = 3;
+  GitSyncState sync_state = 4;
+  // Explains the state if it needs attention. Empty otherwise.
+  string message = 5;
+  // Time of the last successful sync since the agent started.
+  google.protobuf.Timestamp sync_time = 6;
+  uint32 stack_count = 7;
+  // Number of stacks that are not in sync, including failed ones. Absent if the
+  // container engine cannot be reached.
+  optional uint32 drift_count = 8;
+  google.protobuf.Timestamp observe_time = 9;
+}
+
+message SyncGitConfigRequest {
+  // Name of the user on whose behalf the server calls, for the log of the agent.
+  // The agent cannot verify it.
+  string initiator = 1;
+}
+
+message SyncGitConfigResponse {
+  Run run = 1;
+}
+
+// StackDrift is the result of comparing a stack with its containers.
+enum StackDrift {
+  // The state could not be determined, because the container engine is
+  // unreachable.
+  STACK_DRIFT_UNSPECIFIED = 0;
+  STACK_DRIFT_IN_SYNC = 1;
+  // At least one compared setting differs.
+  STACK_DRIFT_DRIFTED = 2;
+  // The stack has no containers.
+  STACK_DRIFT_MISSING = 3;
+  // The definition of the stack is invalid, or its containers match the
+  // definition but do not run properly.
+  STACK_DRIFT_FAILED = 4;
+}
+
+// Stack is one Compose project in the configuration repository.
+message Stack {
+  // Directory name below stacks/, which is also the Compose project name.
+  string name = 1;
+  // Path of the Compose file within the repository.
+  string path = 2;
+  StackDrift drift = 3;
+  // Explains a failed state. Empty otherwise.
+  string message = 4;
+  // Services in the definition, sorted by name.
+  repeated string services = 5;
+  // Images in the definition, sorted and without duplicates.
+  repeated string images = 6;
+  // Number of settings that differ, where a missing or unexpected service counts
+  // as one.
+  uint32 change_count = 7;
+  uint32 running_containers = 8;
+  uint32 total_containers = 9;
+}
+
+message ListStacksRequest {}
+
+message ListStacksResponse {
+  repeated Stack stacks = 1;
+  // False if the container engine could not be reached.
+  bool docker_available = 2;
+  // Commit the stacks were read from.
+  string revision = 3;
+  google.protobuf.Timestamp observe_time = 4;
+}
+
+message DiffStackRequest {
+  // Must match ^[a-z0-9][a-z0-9_-]{0,63}$.
+  string name = 1;
+}
+
+message DiffStackResponse {
+  Stack stack = 1;
+  // Commit the desired state was read from. Pass it to ApplyStack.
+  string revision = 2;
+  repeated ServiceDiff services = 3;
+  google.protobuf.Timestamp observe_time = 4;
+}
+
+// ServiceState tells on which sides of a comparison a service exists.
+enum ServiceState {
+  SERVICE_STATE_UNSPECIFIED = 0;
+  SERVICE_STATE_IN_SYNC = 1;
+  SERVICE_STATE_DRIFTED = 2;
+  // The service is defined but has no container.
+  SERVICE_STATE_MISSING = 3;
+  // The service has a container but is not defined. Applying the stack removes
+  // the container.
+  SERVICE_STATE_UNEXPECTED = 4;
+}
+
+// ServiceDiff compares one service of a stack.
+message ServiceDiff {
+  string service = 1;
+  ServiceState state = 2;
+  // One entry per compared field, whether it differs or not.
+  repeated FieldDiff fields = 3;
+}
+
+// DiffField names a compared setting.
+enum DiffField {
+  DIFF_FIELD_UNSPECIFIED = 0;
+  DIFF_FIELD_IMAGE = 1;
+  DIFF_FIELD_PORTS = 2;
+  DIFF_FIELD_MEMORY_LIMIT = 3;
+  DIFF_FIELD_CPU_LIMIT = 4;
+  // Names of environment variables. Values are never part of a comparison.
+  DIFF_FIELD_ENV_KEYS = 5;
+}
+
+// FieldDiff holds both sides of a compared setting. An empty side means that the
+// setting is not set there.
+message FieldDiff {
+  DiffField field = 1;
+  bool changed = 2;
+  repeated string desired = 3;
+  repeated string live = 4;
+}
+
+message ApplyStackRequest {
+  // Must match ^[a-z0-9][a-z0-9_-]{0,63}$.
+  string name = 1;
+  // Commit the user has reviewed. If it is set and no longer the current one, the
+  // call fails with FAILED_PRECONDITION.
+  string expected_revision = 2;
+  // See SyncGitConfigRequest.
+  string initiator = 3;
+}
+
+message ApplyStackResponse {
+  Run run = 1;
+}
+
+message RestartContainerRequest {
+  // Container ID: 12 to 64 lowercase hexadecimal digits.
+  string container_id = 1;
+  // See SyncGitConfigRequest.
+  string initiator = 2;
+}
+
+message RestartContainerResponse {
+  Run run = 1;
+}
+
+// RunKind is the type of operation a run performs.
+enum RunKind {
+  RUN_KIND_UNSPECIFIED = 0;
+  RUN_KIND_GIT_SYNC = 1;
+  RUN_KIND_STACK_APPLY = 2;
+  RUN_KIND_CONTAINER_RESTART = 3;
+}
+
+// RunStatus is the progress of a run.
+enum RunStatus {
+  RUN_STATUS_UNSPECIFIED = 0;
+  RUN_STATUS_RUNNING = 1;
+  RUN_STATUS_SUCCEEDED = 2;
+  RUN_STATUS_FAILED = 3;
+  // The agent shut down before the run was finished.
+  RUN_STATUS_CANCELED = 4;
+}
+
+// Run is one operation on the host.
+message Run {
+  // Random identifier chosen by the agent.
+  string id = 1;
+  RunKind kind = 2;
+  // Repository, stack, or container the run works on.
+  string target = 3;
+  string initiator = 4;
+  RunStatus status = 5;
+  google.protobuf.Timestamp start_time = 6;
+  // Absent while the run is in progress.
+  google.protobuf.Timestamp finish_time = 7;
+  // Result in one line. Empty while the run is in progress.
+  string summary = 8;
+  // Commit the run worked with, or arrived at. Empty if there is none.
+  string revision = 9;
+}
+
+message ListRunsRequest {
+  // Number of runs to return, from 1 to 100. Zero means 20.
+  uint32 limit = 1;
+}
+
+message ListRunsResponse {
+  // Most recently started first.
+  repeated Run runs = 1;
+}
+
+message GetRunRequest {
+  string id = 1;
+}
+
+message GetRunResponse {
+  Run run = 1;
+}
+
+message GetRunLogsRequest {
+  string id = 1;
+  // Return only lines with a higher sequence number.
+  uint32 after_sequence = 2;
+}
+
+message GetRunLogsResponse {
+  repeated RunLogLine lines = 1;
+}
+
+// RunLogLevel is the severity of a log line.
+enum RunLogLevel {
+  RUN_LOG_LEVEL_UNSPECIFIED = 0;
+  RUN_LOG_LEVEL_INFO = 1;
+  RUN_LOG_LEVEL_WARN = 2;
+  RUN_LOG_LEVEL_ERROR = 3;
+}
+
+// RunLogLine is one line of output of a run.
+message RunLogLine {
+  // Position in the log, starting at 1.
+  uint32 sequence = 1;
+  google.protobuf.Timestamp log_time = 2;
+  RunLogLevel level = 3;
+  // Text without line breaks. Known secret values are replaced, and long lines
+  // are cut.
+  string message = 4;
 }

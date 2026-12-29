@@ -20,7 +20,7 @@ func TestAuthorizationMatrix(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fill := strings.NewReplacer("{id}", list.Containers[0].ID)
+	fill := strings.NewReplacer("/containers/{id}", "/containers/"+list.Containers[0].ID, "/runs/{id}", "/runs/1", "{name}", "docs")
 
 	adminRoutes := 0
 	for _, route := range f.api.routes() {
@@ -75,7 +75,7 @@ func TestAuthorizationMatrix(t *testing.T) {
 			}
 		})
 	}
-	if adminRoutes < 5 {
-		t.Errorf("found %d administration routes, want at least 5", adminRoutes)
+	if adminRoutes < 13 {
+		t.Errorf("found %d administration routes, want at least 13", adminRoutes)
 	}
 }

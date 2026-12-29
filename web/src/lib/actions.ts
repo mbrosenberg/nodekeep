@@ -1,0 +1,51 @@
+import { useRef, useState } from 'react'
+import { errorMessage, syncGit, type Run } from '../api/client'
+import { useLive } from './live'
+
+/** Starts a sync. The run is known once it has ended, or takes long. */
+export function useSync() {
+  const { git, receiveGit } = useLive()
+  const [state, setState] = useState<{ requested: boolean; runId?: string; failure?: string }>({ requested: false })
+  const sync = async () => {
+    setState({ requested: true })
+    try {
+      const { run_id: runId, git } = await syncGit()
+      receiveGit(git)
+      setState({ requested: false, runId })
+    } catch (cause) {
+      setState({ requested: false, failure: errorMessage(cause) })
+    }
+  }
+  return { ...state, sync, syncing: state.requested || git?.sync_state === 'syncing' }
+}
+
+export type Sync = ReturnType<typeof useSync>
+
+/**
+ * Starts one run at a time. The last one stays known until the server has
+ * accepted the next. After a reset, a late answer is not shown any more.
+ */
+export function useStartRun() {
+  const { receiveRun, runs } = useLive()
+  const [state, setState] = useState<{ starting: boolean; runId?: string; failure?: string }>({ starting: false })
+  const latest = useRef(0)
+  const start = async (request: () => Promise<Run>) => {
+    const attempt = ++latest.current
+    setState(({ runId }) => ({ starting: true, runId }))
+    try {
+      const run = await request()
+      receiveRun(run)
+      if (latest.current === attempt) setState({ starting: false, runId: run.id })
+    } catch (cause) {
+      if (latest.current === attempt) setState(({ runId }) => ({ starting: false, runId, failure: errorMessage(cause) }))
+    }
+  }
+  const busy = state.starting || (state.runId !== undefined && runs[state.runId]?.status === 'running')
+  const reset = () => {
+    latest.current++
+    setState({ starting: false })
+  }
+  return { runId: state.runId, failure: state.failure, busy, start, reset }
+}
+
+export type StartRun = ReturnType<typeof useStartRun>

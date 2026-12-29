@@ -177,6 +177,37 @@ func TestForget(t *testing.T) {
 	}
 }
 
+func TestEventsWithoutKeyAreNotKept(t *testing.T) {
+	broker := NewBroker()
+	sub, _, err := broker.subscribe("", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	publish(t, broker, "run.updated", "", true, "x")
+	if len(sub.queue) != 1 {
+		t.Errorf("the subscriber received %d events, want 1", len(sub.queue))
+	}
+	if _, current, _ := broker.subscribe("", true); len(current) != 0 {
+		t.Errorf("current state = %v, want none", current)
+	}
+}
+
+func TestAdminActive(t *testing.T) {
+	broker := NewBroker()
+	if _, _, err := broker.subscribe("sam", false); err != nil {
+		t.Fatal(err)
+	}
+	if !broker.Active() || broker.AdminActive() {
+		t.Errorf("with a member: Active() = %t, AdminActive() = %t", broker.Active(), broker.AdminActive())
+	}
+	if _, _, err := broker.subscribe("alex", true); err != nil {
+		t.Fatal(err)
+	}
+	if !broker.AdminActive() {
+		t.Error("AdminActive() = false with an administrator")
+	}
+}
+
 func TestOneUserCannotTakeAllStreams(t *testing.T) {
 	broker := NewBroker()
 	for range maxPerUser {

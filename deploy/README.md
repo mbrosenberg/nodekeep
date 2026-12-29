@@ -1,6 +1,6 @@
 # Deployment guide
 
-The agent runs on the host as a systemd service, and the server runs in a container. M1 has no installer yet, so these are manual steps.
+The agent runs on the host as a systemd service, and the server runs in a container. There is no installer yet, so these are manual steps.
 
 ## 1. Agent
 
@@ -22,11 +22,63 @@ NODEKEEP_AGENT_ALLOWED_UID=65532,1001
 
 The audit trail is in the journal: `journalctl -u nodekeep-agent`. `nodekeepctl audit` shows the latest entries.
 
-## 2. OIDC provider
+## 2. Configuration repository
+
+Without this step, Nodekeep shows containers but cannot compare or apply stacks.
+
+Create a private Git repository with one directory for each Compose project:
+
+```text
+nodekeep.yaml
+stacks/
+├── photos/compose.yaml
+└── recipes/compose.yaml
+```
+
+The directory name is the project name. `nodekeep.yaml` is optional. Without a list of stacks, Nodekeep manages every directory in `stacks/`:
+
+```yaml
+version: 1
+stacks: [photos, recipes]
+```
+
+Clone it on the host as root, and tell the agent where it is in `/etc/nodekeep/agent.env`. The agent needs `git` and the Docker CLI with the Compose plugin:
+
+```sh
+sudo install -d -m 0700 /var/lib/nodekeep-agent
+sudo git clone --branch main https://git.example.net/alex/nodekeep-config.git /var/lib/nodekeep-agent/config
+echo 'NODEKEEP_AGENT_CONFIG_REPO=/var/lib/nodekeep-agent/config' | sudo tee -a /etc/nodekeep/agent.env
+```
+
+The agent has no network access by default, so it can only sync from a remote on the same host, such as a bare repository in `/srv/git`. For a remote on the network, install the drop-in, which allows outgoing connections:
+
+```sh
+sudo install -D -m 0644 deploy/systemd/nodekeep-agent-network.conf /etc/systemd/system/nodekeep-agent.service.d/network.conf
+sudo systemctl daemon-reload
+sudo systemctl restart nodekeep-agent
+```
+
+Use a deploy key or token that can only read. The home directory of the agent is `/var/lib/nodekeep-agent`, so Git settings and credentials belong there, as does the `.docker/config.json` for private image registries. SSH ignores this setting and looks in `/root`, which the agent cannot read. For a remote with SSH, name the files in the clone:
+
+```sh
+sudo git -C /var/lib/nodekeep-agent/config config core.sshCommand \
+  'ssh -i /var/lib/nodekeep-agent/.ssh/id_ed25519 -o UserKnownHostsFile=/var/lib/nodekeep-agent/.ssh/known_hosts'
+```
+
+Without the drop-in, the Docker CLI cannot reach a registry to sign in, but the Docker Engine still pulls public images.
+
+Points to note:
+
+- Whoever can push to the branch controls the host once a change is applied. Protect it like root access.
+- Do not edit the clone. The agent refuses to sync or apply while it contains uncommitted changes or has diverged from the remote.
+- `include`, `extends`, several YAML documents in one file, and building images are not supported.
+- If containers of a project were started from another directory, the first apply may recreate them.
+
+## 3. OIDC provider
 
 Register a client with the redirect URI `https://nodekeep.home.example.dev/auth/callback`, and enable PKCE. Put administrators into the group `nodekeep-admins`. Every other user who can sign in sees the launcher only.
 
-## 3. Launcher
+## 4. Launcher
 
 List your applications in `launcher.json`. The status of an application comes from the containers of the Compose project named like its `id`. Applications elsewhere have an unknown status.
 
@@ -45,7 +97,7 @@ List your applications in `launcher.json`. The status of an application comes fr
 }
 ```
 
-## 4. Server
+## 5. Server
 
 ```sh
 docker build -f deploy/Dockerfile.server -t nodekeep-server .
@@ -70,7 +122,14 @@ Put a reverse proxy with TLS in front of port 8080. It must not buffer `/api/v1/
 
 ## Settings
 
-Each flag has an environment variable with the prefix `NODEKEEP_`, for example `NODEKEEP_PUBLIC_URL` for `--public-url`. A flag takes precedence. `nodekeep-server --help` lists all of them.
+The agent has two settings for the configuration repository, besides `--allowed-uid`:
+
+| Flag | Environment variable | Default | Purpose |
+| --- | --- | --- | --- |
+| `--config-repo` | `NODEKEEP_AGENT_CONFIG_REPO` | none | Absolute path of the local clone |
+| `--config-branch` | `NODEKEEP_AGENT_CONFIG_BRANCH` | `main` | Branch with the desired state |
+
+The rest of this section is about the server. Each flag has an environment variable with the prefix `NODEKEEP_`, for example `NODEKEEP_PUBLIC_URL` for `--public-url`. A flag takes precedence. `nodekeep-server --help` lists all of them.
 
 | Flag | Default | Purpose |
 | --- | --- | --- |

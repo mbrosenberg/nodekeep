@@ -54,7 +54,7 @@ flowchart TB
 | Server to agent | Unix socket with mode `0660`, allowlist of peer user IDs, typed RPCs with validated input, deny-by-default policy |
 | Agent to engines | Fixed operations with arguments built by the agent; no shell and no pass-through of commands |
 
-The agent identifies the calling process, not the person behind it. If the server is compromised, the attacker can call every RPC available to the server. The RPC list is therefore kept short, and each addition needs an ADR. The agent writes its own hash-chained audit trail to the systemd journal, which the server cannot alter. In M1, all RPCs are read-only.
+The agent identifies the calling process, not the person behind it. If the server is compromised, the attacker can call every RPC available to the server. The RPC list is therefore kept short, and each addition needs an ADR. Three RPCs change the host: they sync the configuration repository, apply a stack from it, and restart a container. None of them accepts configuration or commands. The agent writes its own hash-chained audit trail to the systemd journal, which the server cannot alter.
 
 `nodekeepctl` does not depend on the server, the OIDC provider, or the network. It remains available when they fail.
 
@@ -70,9 +70,41 @@ The agent identifies the calling process, not the person behind it. If the serve
 Rules that follow from this:
 
 - Git refers to secrets by path and never contains their values.
-- SQLite never holds configuration. Editing a setting in the interface creates a commit. Until M2 provides the Git repository, the launcher reads its applications from a file (`--launcher-config`).
+- SQLite never holds configuration. Changes are made with Git; the interface does not create commits yet. The launcher reads its applications from a file (`--launcher-config`), which can be kept in the same repository.
 - Each change to the host is a **run**: an operation with an initiator, an input revision, a log, and a result. The agent performs it, and SQLite records it.
 - Drift is the difference between Git and observed state. Nodekeep reports it and does not silently correct it.
+
+## Configuration as Git
+
+The agent works on a local clone of the configuration repository:
+
+```text
+nodekeep.yaml                 Optional: layout version, stacks to manage
+stacks/<name>/compose.yaml    One Compose project for each stack
+```
+
+```mermaid
+sequenceDiagram
+    actor admin as Administrator
+    participant server as nodekeep-server
+    participant agent as nodekeep-agent
+    participant docker as Docker
+
+    admin->>server: Review a stack
+    server->>agent: DiffStack
+    agent->>docker: Inspect containers
+    agent-->>admin: Desired and live values, commit
+    admin->>server: Apply this commit
+    server->>server: Store run and audit event
+    server->>agent: ApplyStack (stack, commit)
+    agent->>docker: docker compose up
+    server->>agent: GetRun, GetRunLogs
+    server-->>admin: Progress (SSE)
+    agent->>docker: Compare again
+    server->>server: Store result and audit event
+```
+
+A stack is **in sync**, **drifted** (a compared setting differs), **missing** (it has no containers), or **failed** (its definition is invalid, or a container does not run properly). [ADR 0008](adr/0008-config-as-git-operations.md) lists what is compared and what is not.
 
 ## Memory budget
 
@@ -147,3 +179,4 @@ Every pull request must pass these gates:
 - [0005: Public code, private configuration](adr/0005-public-oss-and-private-config-separation.md)
 - [0006: Read-only agent RPCs, peer check, and audit trail](adr/0006-read-only-agent-rpcs.md)
 - [0007: Member and admin roles](adr/0007-member-and-admin-roles.md)
+- [0008: Operations that change the host](adr/0008-config-as-git-operations.md)

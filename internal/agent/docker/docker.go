@@ -1,5 +1,6 @@
-// Package docker is a read-only client for the Docker Engine API. It offers
-// two fixed operations and no way to pass a request through to the engine.
+// Package docker is a client for the Docker Engine API. It offers a few fixed
+// operations, of which only Restart changes anything, and no way to pass a
+// request through to the engine.
 package docker
 
 import (
@@ -45,6 +46,9 @@ var (
 
 var validID = regexp.MustCompile(`^[0-9a-f]{12,64}$`)
 
+// ValidID reports whether id has the form of a container ID.
+func ValidID(id string) bool { return validID.MatchString(id) }
+
 // Container is the observed state of a container. Usage fields are nil if they
 // are unknown.
 type Container struct {
@@ -70,7 +74,9 @@ type cpuSample struct {
 // Client talks to the engine over its Unix socket. It is safe for concurrent
 // use.
 type Client struct {
-	http       *http.Client
+	http *http.Client
+	// slow is for requests that the engine answers only when it is done.
+	slow       *http.Client
 	hostMemory uint64
 
 	mu      sync.Mutex
@@ -81,32 +87,43 @@ type Client struct {
 // the physical memory in bytes, which the engine reports as the limit of
 // containers that have none.
 func NewClient(socket string, hostMemory uint64) *Client {
+	dial := func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{Timeout: 2 * time.Second}).DialContext(ctx, "unix", socket)
+	}
 	return &Client{
 		hostMemory: hostMemory,
 		samples:    map[string]cpuSample{},
 		http: &http.Client{Transport: &http.Transport{
-			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-				return (&net.Dialer{Timeout: 2 * time.Second}).DialContext(ctx, "unix", socket)
-			},
+			DialContext:           dial,
 			ResponseHeaderTimeout: headerTimeout,
 			MaxIdleConnsPerHost:   statsWorkers,
 			IdleConnTimeout:       time.Minute,
 		}},
+		slow: &http.Client{Transport: &http.Transport{DialContext: dial, DisableKeepAlives: true}},
 	}
 }
 
-func (c *Client) get(ctx context.Context, path string, query url.Values) (*http.Response, error) {
+// send returns the response of the engine, whatever its status is.
+func send(ctx context.Context, client *http.Client, method, path string, query url.Values) (*http.Response, error) {
 	target := url.URL{Scheme: "http", Host: "docker", Path: path, RawQuery: query.Encode()}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
+	req, err := http.NewRequestWithContext(ctx, method, target.String(), nil)
 	if err != nil {
 		return nil, err
 	}
-	resp, err := c.http.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
 		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+	return resp, nil
+}
+
+func (c *Client) get(ctx context.Context, path string, query url.Values) (*http.Response, error) {
+	resp, err := send(ctx, c.http, http.MethodGet, path, query)
+	if err != nil {
+		return nil, err
 	}
 	if resp.StatusCode == http.StatusOK {
 		return resp, nil
@@ -132,6 +149,17 @@ func (c *Client) getJSON(ctx context.Context, path string, query url.Values, tar
 
 // Containers lists all containers, including stopped ones, sorted by name.
 func (c *Client) Containers(ctx context.Context) ([]Container, error) {
+	containers, err := c.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	c.addUsage(ctx, containers)
+	return containers, nil
+}
+
+// List is like Containers, but leaves out the resource usage, which takes the
+// engine much longer to determine.
+func (c *Client) List(ctx context.Context) ([]Container, error) {
 	var list []struct {
 		ID      string `json:"Id"`
 		Names   []string
@@ -163,7 +191,6 @@ func (c *Client) Containers(ctx context.Context) ([]Container, error) {
 		})
 	}
 	slices.SortFunc(containers, func(a, b Container) int { return strings.Compare(a.Name, b.Name) })
-	c.addUsage(ctx, containers)
 	return containers, nil
 }
 

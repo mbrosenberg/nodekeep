@@ -114,11 +114,11 @@ type Group struct {
 
 // adminTiles lead to the administration areas.
 var adminTiles = []Tile{
-	{ID: "apps", Name: "Apps", Description: "Containers and logs", URL: "/admin/apps", Icon: "apps", Status: StatusUnknown},
+	{ID: "apps", Name: "Apps", Description: "Stacks, containers, and logs", URL: "/admin/apps", Icon: "apps", Status: StatusUnknown},
 	{ID: "host", Name: "Host", Description: "Resources and activity", URL: "/admin/host", Icon: "host", Status: StatusUnknown},
 	{ID: "security", Name: "Security", Description: "Secrets and vulnerabilities", URL: "/admin/security", Icon: "security", PlannedMilestone: "M3/M4", Status: StatusUnknown},
 	{ID: "automation", Name: "Automation", Description: "Backups and updates", URL: "/admin/automation", Icon: "automation", PlannedMilestone: "M4", Status: StatusUnknown},
-	{ID: "platform", Name: "Platform", Description: "Configuration and drift", URL: "/admin/platform", Icon: "platform", PlannedMilestone: "M2", Status: StatusUnknown},
+	{ID: "platform", Name: "Platform", Description: "Configuration and drift", URL: "/admin/platform", Icon: "platform", Status: StatusUnknown},
 }
 
 // Groups returns the tiles a user may see. Empty groups are left out.
