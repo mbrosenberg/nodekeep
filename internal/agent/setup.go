@@ -31,6 +31,11 @@ func (s *service) planSetup(ctx context.Context, user store.User, c *nodekeepv1.
 	if settings.Certificate.Method == choices.CertificateDNS && token == "" && s.checkToken(ctx, settings, "") != nil {
 		return nil, fault.New("The certificate needs a token of the DNS provider. Name the domain again to enter it, or use --dns-token-file.")
 	}
+	if token != "" {
+		if err := s.Platform.CheckProviderToken(ctx, settings, token); err != nil {
+			return nil, err
+		}
+	}
 	admin := strings.TrimSpace(request.GetAdminName())
 	if admin == "" {
 		admin = "Admin"
@@ -40,10 +45,6 @@ func (s *service) planSetup(ctx context.Context, user store.User, c *nodekeepv1.
 		return change.Step{Title: "Start " + found.Title, Do: func(ctx context.Context, run *change.Run) error {
 			return s.Platform.Deploy(ctx, name, run.Log)
 		}}
-	}
-	var locks []string
-	for _, service := range platform.Services {
-		locks = append(locks, workloadLock(service.Name))
 	}
 	plan := &change.Plan{
 		Title: "Set up Nodekeep for " + settings.Domain,
@@ -61,7 +62,7 @@ func (s *service) planSetup(ctx context.Context, user store.User, c *nodekeepv1.
 				return s.checkToken(ctx, settings, token)
 			}},
 			deploy(platform.CoreDNS), deploy(platform.PocketID),
-			{Title: "Prepare the sign-in with passkeys", Do: func(ctx context.Context, _ *change.Run) error { return s.Platform.SetUpSignIn(ctx) }},
+			s.signInStep(),
 			deploy(platform.Traefik), deploy(platform.Nodekeep),
 			{Title: "Create the account of " + admin, Do: func(ctx context.Context, run *change.Run) error {
 				link, err := s.Platform.AddFirstAdmin(ctx, admin)
@@ -72,11 +73,24 @@ func (s *service) planSetup(ctx context.Context, user store.User, c *nodekeepv1.
 			}},
 		},
 		OnFailure: "What is done stays. Run the setup again, and it continues.",
-		Locks:     locks,
+		Locks:     platformLocks(),
 		Topics:    []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_WORKLOADS},
 		Summary:   "Nodekeep runs at " + settings.URL() + ".",
 	}
 	return plan, nil
+}
+
+// platformLocks are for a change of all services.
+func platformLocks() []string {
+	var locks []string
+	for _, service := range platform.Services {
+		locks = append(locks, workloadLock(service.Name))
+	}
+	return locks
+}
+
+func (s *service) signInStep() change.Step {
+	return change.Step{Title: "Prepare the sign-in with passkeys", Do: func(ctx context.Context, _ *change.Run) error { return s.Platform.SetUpSignIn(ctx) }}
 }
 
 // setupSettings returns the settings of the request, or those of an earlier attempt.
@@ -119,10 +133,7 @@ func (s *service) checkToken(ctx context.Context, settings platform.Settings, to
 	}
 	path := vault.Service(platform.Traefik)
 	if token != "" {
-		if err := s.Platform.Vault.Set(ctx, path, "DNS_TOKEN", token); err != nil {
-			return err
-		}
-		return s.Platform.CheckProviderToken(ctx, settings)
+		return s.Platform.Vault.Set(ctx, path, "DNS_TOKEN", token)
 	}
 	values, err := s.Platform.Vault.Values(ctx, path)
 	if err != nil {

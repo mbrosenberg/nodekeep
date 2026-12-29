@@ -108,9 +108,9 @@ func (p *Platform) authority(ctx context.Context) (*x509.Certificate, *ecdsa.Pri
 
 func (p *Platform) authorityFile() string { return filepath.Join(p.Dir, "authority.crt") }
 
-// SaveAuthority writes the certificate of the authority to a file, for the devices that
+// saveAuthority writes the certificate of the authority to a file, for the devices that
 // should trust it. They need it before the first certificate that it signs.
-func (p *Platform) SaveAuthority(ctx context.Context) error {
+func (p *Platform) saveAuthority(ctx context.Context) error {
 	authority, _, err := p.authority(ctx)
 	if err != nil {
 		return err
@@ -123,9 +123,6 @@ func (p *Platform) Authority() string {
 	data, _ := os.ReadFile(p.authorityFile())
 	return string(data)
 }
-
-// ErrNoCertificate means that Traefik has none for a name yet.
-var ErrNoCertificate = fault.New("there is no certificate yet")
 
 // Served returns the certificate that a browser gets for a name.
 func (p *Platform) Served(ctx context.Context, host string) (*x509.Certificate, error) {
@@ -144,7 +141,7 @@ func (p *Platform) Served(ctx context.Context, host string) (*x509.Certificate, 
 	served := client.ConnectionState().PeerCertificates[0]
 	// Traefik makes one of its own as long as it has no other one.
 	if served.VerifyHostname(host) != nil {
-		return nil, ErrNoCertificate
+		return nil, fault.New("there is no certificate yet")
 	}
 	return served, nil
 }

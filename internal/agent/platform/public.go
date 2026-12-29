@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	cloudflare = "https://api.cloudflare.com/client/v4"
+	cloudflare = "https://api.cloudflare.com/client/v4/zones"
 	// whoAmI answers with the address that a request comes from. A name in it would need a
 	// resolver, and could have an IPv6 address.
 	whoAmI = "https://1.1.1.1/cdn-cgi/trace"
@@ -26,6 +26,8 @@ const (
 	madeBy = "Made by Nodekeep"
 
 	kindPublic = "public-record"
+	// verifyInterval is how often Nodekeep looks at a record that should be right.
+	verifyInterval = 24 * time.Hour
 )
 
 // PublicRecord is what Nodekeep knows about the record on the internet that leads to the
@@ -34,7 +36,9 @@ type PublicRecord struct {
 	Name    string    `json:"name"`
 	Address string    `json:"address,omitempty"`
 	Checked time.Time `json:"checked"`
-	Problem string    `json:"problem,omitempty"`
+	// Verified is when the provider has said that the record is right.
+	Verified time.Time `json:"verified"`
+	Problem  string    `json:"problem,omitempty"`
 }
 
 // PublicRecord returns what the last look has found.
@@ -60,11 +64,15 @@ func (p *Platform) UpdatePublicRecord(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	record := PublicRecord{Name: settings.PublicName(), Address: last.Address, Checked: time.Now()}
+	record := PublicRecord{Name: settings.PublicName(), Address: last.Address, Checked: time.Now(), Verified: last.Verified}
 	address, err := p.publicAddress(ctx)
 	if err == nil {
 		record.Address = address
-		err = p.setPublicRecord(ctx, settings, address)
+		if last.Name != record.Name || last.Address != address || last.Problem != "" || time.Since(last.Verified) > verifyInterval {
+			if err = p.setPublicRecord(ctx, settings, address); err == nil {
+				record.Verified = record.Checked
+			}
+		}
 	}
 	if err != nil {
 		record.Problem = text.Sentence(err.Error())
@@ -88,11 +96,11 @@ func (p *Platform) publicAddress(ctx context.Context) (string, error) {
 
 // CheckProviderToken asks Cloudflare whether the token reaches the domain. Other providers
 // tell only when there is a certificate, or none.
-func (p *Platform) CheckProviderToken(ctx context.Context, settings Settings) error {
-	if !settings.Certificate.ProviderToken() {
+func (p *Platform) CheckProviderToken(ctx context.Context, settings Settings, token string) error {
+	if !settings.Certificate.changesRecords() {
 		return nil
 	}
-	_, _, err := p.publicRecords(ctx, settings)
+	_, err := p.openZone(ctx, settings, token)
 	return err
 }
 
@@ -107,64 +115,87 @@ type cloudflareRecord struct {
 }
 
 func (p *Platform) setPublicRecord(ctx context.Context, settings Settings, address string) error {
-	zone, records, err := p.publicRecords(ctx, settings)
+	zone, err := p.openZone(ctx, settings, "")
 	if err != nil {
 		return err
 	}
 	wanted := cloudflareRecord{Type: "A", Name: settings.PublicName(), Content: address, TTL: 120, Comment: madeBy}
-	if len(records) == 0 {
-		return p.cloudflare(ctx, http.MethodPost, "/zones/"+zone+"/dns_records", wanted, nil)
+	if len(zone.records) == 0 {
+		return zone.call(ctx, http.MethodPost, "", wanted, nil)
 	}
-	current := records[0]
+	current := zone.records[0]
 	if current.Content == address && !current.Proxied {
 		return nil
 	}
-	return p.cloudflare(ctx, http.MethodPatch, "/zones/"+zone+"/dns_records/"+url.PathEscape(current.ID), wanted, nil)
+	return zone.call(ctx, http.MethodPatch, "/"+url.PathEscape(current.ID), wanted, nil)
 }
 
-// RemovePublicRecord removes the record of some settings, if Nodekeep has made it.
-func (p *Platform) RemovePublicRecord(ctx context.Context, settings Settings) error {
-	zone, records, err := p.publicRecords(ctx, settings)
+// RemovePublicRecord removes the record of some settings, if Nodekeep has made it. An empty
+// token stands for the one of today.
+func (p *Platform) RemovePublicRecord(ctx context.Context, settings Settings, token string) error {
+	if last, err := p.PublicRecord(ctx); err != nil {
+		return err
+	} else if last.Name == settings.PublicName() {
+		if err := p.Store.RemoveFact(ctx, kindPublic, "record"); err != nil {
+			return err
+		}
+	}
+	zone, err := p.openZone(ctx, settings, token)
 	if err != nil {
 		return err
 	}
-	for _, record := range records {
+	for _, record := range zone.records {
 		if record.Comment == madeBy {
-			if err := p.cloudflare(ctx, http.MethodDelete, "/zones/"+zone+"/dns_records/"+url.PathEscape(record.ID), nil, nil); err != nil {
+			if err := zone.call(ctx, http.MethodDelete, "/"+url.PathEscape(record.ID), nil, nil); err != nil {
 				return err
 			}
 		}
 	}
-	return p.Store.RemoveFact(ctx, kindPublic, "record")
+	return nil
 }
 
-// publicRecords returns the zone of the domain, and the records that it has for all names
-// below the domain.
-func (p *Platform) publicRecords(ctx context.Context, settings Settings) (zone string, records []cloudflareRecord, err error) {
+// zone is what a token reaches at Cloudflare.
+type zone struct {
+	http      *http.Client
+	token, id string
+	// records are those for all names below the domain.
+	records []cloudflareRecord
+}
+
+// openZone finds the zone of the domain. An empty token stands for the one of today.
+func (p *Platform) openZone(ctx context.Context, settings Settings, token string) (*zone, error) {
+	if token == "" {
+		values, err := p.Vault.Values(ctx, vault.Service(Traefik))
+		if err != nil {
+			return nil, err
+		}
+		token = values["DNS_TOKEN"]
+	}
+	z := &zone{http: p.Internet, token: token}
 	// The zone is the domain itself, or what it is below of.
 	for name := settings.Domain; strings.Contains(name, "."); _, name, _ = strings.Cut(name, ".") {
 		var zones []struct{ ID string }
-		if err := p.cloudflare(ctx, http.MethodGet, "/zones?name="+url.QueryEscape(name), nil, &zones); err != nil {
-			return "", nil, err
+		if err := z.send(ctx, http.MethodGet, "?name="+url.QueryEscape(name), nil, &zones); err != nil {
+			return nil, err
 		}
 		if len(zones) > 0 {
-			zone = url.PathEscape(zones[0].ID)
+			z.id = url.PathEscape(zones[0].ID)
 			break
 		}
 	}
-	if zone == "" {
-		return "", nil, fault.Newf("the token of Cloudflare does not reach %s", settings.Domain)
+	if z.id == "" {
+		return nil, fault.Newf("the token of Cloudflare does not reach %s", settings.Domain)
 	}
-	err = p.cloudflare(ctx, http.MethodGet, "/zones/"+zone+"/dns_records?type=A&name="+url.QueryEscape(settings.PublicName()), nil, &records)
-	return zone, records, err
+	return z, z.call(ctx, http.MethodGet, "?type=A&name="+url.QueryEscape(settings.PublicName()), nil, &z.records)
 }
 
-func (p *Platform) cloudflare(ctx context.Context, method, path string, body, target any) error {
-	values, err := p.Vault.Values(ctx, vault.Service(Traefik))
-	if err != nil {
-		return err
-	}
-	status, data, err := rest.Send(ctx, p.Internet, method, cloudflare+path, map[string]string{"Authorization": "Bearer " + values["DNS_TOKEN"]}, body)
+// call sends a request about the records.
+func (z *zone) call(ctx context.Context, method, path string, body, target any) error {
+	return z.send(ctx, method, "/"+z.id+"/dns_records"+path, body, target)
+}
+
+func (z *zone) send(ctx context.Context, method, path string, body, target any) error {
+	status, data, err := rest.Send(ctx, z.http, method, cloudflare+path, map[string]string{"Authorization": "Bearer " + z.token}, body)
 	if err != nil {
 		return fault.New("Cloudflare does not answer")
 	}

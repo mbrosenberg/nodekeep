@@ -46,6 +46,8 @@ const (
 // there directly, so it depends neither on DNS, nor on Traefik, nor on a certificate.
 const InternalPocketID = "http://pocket-id:1411"
 
+const pocketIDPort = 1411
+
 const (
 	// Kinds of documents.
 	KindSettings = "platform"
@@ -126,11 +128,13 @@ type Platform struct {
 	// Dial connects to a container by its name, and Internet to the rest of the world.
 	Dial     rest.Dial
 	Internet *http.Client
+	// LookUp asks a DNS server for the addresses of a name.
+	LookUp func(ctx context.Context, server, name string) ([]string, error)
 }
 
 // New completes p with clients for OpenBao and Pocket ID.
 func New(p Platform) *Platform {
-	p.Dial, p.Internet = p.Docker.DialContext, &http.Client{Timeout: 20 * time.Second}
+	p.Dial, p.Internet, p.LookUp = p.Docker.DialContext, &http.Client{Timeout: 20 * time.Second}, lookUp
 	p.Vault = vault.New(vault.Address, filepath.Join(p.keys(), "agent.json"), p.Dial)
 	p.People = pocketid.New(InternalPocketID, func(ctx context.Context) (string, error) {
 		values, err := p.Vault.Values(ctx, vault.Service(PocketID))
@@ -282,26 +286,31 @@ func render(stack compose.Stack, v view) error {
 	})
 }
 
-func dnsRecords(settings Settings, routes []Route) []dnsRecord {
-	records := []dnsRecord{{settings.Domain, "A", settings.Address}}
+// OwnNames returns the names at home that lead to the node itself. A star stands for all
+// names below a domain.
+func OwnNames(settings Settings, routes []Route) []Record {
+	names := []Record{{Name: settings.PublicName(), Address: settings.Address}}
 	if settings.Previous != "" {
-		records = append(records, dnsRecord{settings.Previous, "A", settings.Address})
-	}
-	add := func(name, value string) {
-		kind := "A"
-		if strings.Contains(value, ":") {
-			kind = "AAAA"
-		}
-		records = append(records, dnsRecord{name, kind, value})
+		names = append(names, Record{Name: Settings{Domain: settings.Previous}.PublicName(), Address: settings.Address})
 	}
 	for _, route := range routes {
 		// Names below the domain have an answer already.
 		if !strings.HasSuffix(route.Host, "."+settings.Domain) {
-			add(route.Host, settings.Address)
+			names = append(names, Record{Name: route.Host, Address: settings.Address})
 		}
 	}
-	for _, record := range settings.Records {
-		add(record.Name, record.Address)
+	return names
+}
+
+func dnsRecords(settings Settings, routes []Route) []dnsRecord {
+	var records []dnsRecord
+	for _, record := range append(OwnNames(settings, routes), settings.Records...) {
+		kind := "A"
+		if strings.Contains(record.Address, ":") {
+			kind = "AAAA"
+		}
+		// CoreDNS answers with the record of a domain for all names below it.
+		records = append(records, dnsRecord{strings.TrimPrefix(record.Name, "*."), kind, record.Address})
 	}
 	return records
 }
@@ -391,7 +400,7 @@ func (p *Platform) prepare(ctx context.Context, name string, log func(string)) e
 		if err := p.ensureNetworks(ctx, networks(routes), false); err != nil {
 			return err
 		}
-		return errors.Join(p.SaveAuthority(ctx), p.ownCertificate(ctx))
+		return errors.Join(p.saveAuthority(ctx), p.ownCertificate(ctx))
 	case Nodekeep:
 		return p.buildServer(ctx, log)
 	}

@@ -22,6 +22,7 @@ export function RouteFields({ route, onChange, services, example }: { route: Rou
       </Fields>
       <div className="card">
         <Toggle title="Reachable from the internet" text="Otherwise only from your home network." checked={route.internet} onChange={(internet) => change({ internet })} />
+        <Toggle title="The container speaks HTTPS itself" text="Only a few do. Its certificate is not checked." checked={route.https} onChange={(https) => change({ https })} />
       </div>
     </>
   )

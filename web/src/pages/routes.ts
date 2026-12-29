@@ -17,6 +17,7 @@ export interface RouteDraft {
   host: string
   container: string
   port: string
+  https: boolean
   access: Access
   groups: string
   internet: boolean
@@ -26,6 +27,7 @@ export const draftOf = (route?: Route): RouteDraft => ({
   host: route?.host ?? '',
   container: route?.container ?? '',
   port: route?.port ? String(route.port) : '',
+  https: route?.https ?? false,
   access: route?.access ?? Access.GROUPS,
   groups: route?.groups.join(', ') ?? '',
   internet: route?.internet ?? false,
@@ -36,6 +38,7 @@ export const routeOf = (draft: RouteDraft, app: string) => ({
   app,
   container: draft.container,
   port: Number(draft.port),
+  https: draft.https,
   access: draft.access,
   groups: draft.access === Access.GROUPS ? draft.groups.split(',').map((group) => group.trim()).filter(Boolean) : [],
   internet: draft.internet,

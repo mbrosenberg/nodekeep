@@ -82,12 +82,18 @@ func (b *browser) plan(change *nodekeepv1.Change) *nodekeepv1.Plan {
 // apply plans a change, confirms it with a passkey, and waits for the end of the run.
 func (b *browser) apply(change *nodekeepv1.Change) (*nodekeepv1.Run, []string) {
 	b.Helper()
-	target := b.visit("/auth/confirm?plan=" + b.plan(change).GetId())
+	return b.follow(b.begin(b.plan(change)))
+}
+
+// begin confirms a plan with a passkey, and returns the ID of its run.
+func (b *browser) begin(plan *nodekeepv1.Plan) string {
+	b.Helper()
+	target := b.visit("/auth/confirm?plan=" + plan.GetId())
 	id, ok := strings.CutPrefix(target.Path, "/runs/")
 	if !ok {
 		b.Fatalf("the confirmation ended at %s", target)
 	}
-	return b.follow(id)
+	return id
 }
 
 // follow waits until a run has ended, and returns it with its log.

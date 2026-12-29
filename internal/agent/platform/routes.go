@@ -69,16 +69,18 @@ func (r *Route) Check(s Settings) error {
 
 // Routes returns the addresses of Nodekeep itself, next to those of the apps.
 func (s Settings) Routes(routes []Route) []Route {
+	server, _ := Find(Nodekeep)
+	people, _ := Find(PocketID)
 	own := []Route{
-		{Host: s.Host(), App: Nodekeep, Container: "nodekeep-server", Port: 8080, Access: AccessGroups, Groups: []string{AdminGroup}, Internet: s.Internet},
+		{Host: s.Host(), App: Nodekeep, Container: server.Container, Port: 8080, Access: AccessGroups, Groups: []string{AdminGroup}, Internet: s.Internet},
 		// Nobody can sign in to an app from outside if the sign-in cannot be reached.
-		{Host: s.PeopleHost(), App: PocketID, Container: "pocket-id", Port: 1411, Access: AccessPublic, Internet: s.Internet || slices.ContainsFunc(routes, func(r Route) bool {
+		{Host: s.PeopleHost(), App: PocketID, Container: people.Container, Port: pocketIDPort, Access: AccessPublic, Internet: s.Internet || slices.ContainsFunc(routes, func(r Route) bool {
 			return r.Internet && r.Access != AccessPublic
 		})},
 	}
 	if s.Previous != "" {
 		previous := own[0]
-		previous.Host = "nodekeep." + s.Previous
+		previous.Host = Settings{Domain: s.Previous}.Host()
 		own = append(own, previous)
 	}
 	return own

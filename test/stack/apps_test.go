@@ -458,11 +458,7 @@ func TestWhoReadWhat(t *testing.T) {
 // confirm applies a plan that was made before.
 func (b *browser) confirm(plan *nodekeepv1.Plan) *nodekeepv1.Run {
 	b.Helper()
-	id, ok := strings.CutPrefix(b.visit("/auth/confirm?plan="+plan.GetId()).Path, "/runs/")
-	if !ok {
-		b.Fatal("the plan was not accepted")
-	}
-	run, _ := b.follow(id)
+	run, _ := b.follow(b.begin(plan))
 	return run
 }
 

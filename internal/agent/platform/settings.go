@@ -2,6 +2,7 @@ package platform
 
 import (
 	"cmp"
+	"context"
 	"net"
 	"net/mail"
 	"net/netip"
@@ -56,6 +57,12 @@ func (c Certificate) provider() (choices.Provider, bool) {
 	return choices.Providers[i], true
 }
 
+// ProviderTitle returns the name of the DNS provider, or nothing if there is none.
+func (c Certificate) ProviderTitle() string {
+	provider, _ := c.provider()
+	return provider.Title
+}
+
 func (s Settings) resolver() (choices.Resolver, error) {
 	if i := slices.IndexFunc(choices.Resolvers, func(r choices.Resolver) bool { return r.ID == s.Resolver }); i >= 0 {
 		return choices.Resolvers[i], nil
@@ -66,6 +73,12 @@ func (s Settings) resolver() (choices.Resolver, error) {
 		return choices.Resolver{}, fault.Newf("%q is neither a known DNS resolver nor an address", s.Resolver)
 	}
 	return choices.Resolver{ID: s.Resolver, Title: s.Resolver, Addresses: address.String()}, nil
+}
+
+// ResolverTitle returns the name of the resolver, or its address if it has none.
+func (s Settings) ResolverTitle() string {
+	resolver, _ := s.resolver()
+	return resolver.Title
 }
 
 // Host returns the public name of Nodekeep.
@@ -83,9 +96,12 @@ func (s Settings) Issuer() string { return "https://" + s.PeopleHost() }
 // hosts are the names that no app and no record can have.
 func (s Settings) hosts() []string { return []string{s.Domain, s.Host(), s.PeopleHost()} }
 
+// cleanName brings a name into the form in which names are stored.
+func cleanName(name string) string { return strings.ToLower(strings.Trim(name, ". ")) }
+
 // Below returns a name as it is below the domain, if it is a single word.
 func (s Settings) Below(name string) string {
-	name = strings.ToLower(strings.Trim(name, ". "))
+	name = cleanName(name)
 	if name != "" && !strings.Contains(name, ".") {
 		name += "." + s.Domain
 	}
@@ -95,26 +111,27 @@ func (s Settings) Below(name string) string {
 // PublicName stands for all names below the domain.
 func (s Settings) PublicName() string { return "*." + s.Domain }
 
-// ProviderToken tells that Nodekeep has a token with which it can change the records of the
+// changesRecords tells that Nodekeep has a token with which it can change the records of the
 // domain on the internet.
-func (c Certificate) ProviderToken() bool {
-	return c.Method == choices.CertificateDNS && c.Provider == choices.Cloudflare
+func (c Certificate) changesRecords() bool {
+	provider, _ := c.provider()
+	return c.Method == choices.CertificateDNS && provider.Records
 }
 
 // PublicResolver returns the address of a resolver that knows what everybody gets.
 func (s Settings) PublicResolver() string {
-	for _, resolver := range choices.Resolvers {
-		if resolver.ID == s.Resolver {
-			first, _, _ := strings.Cut(resolver.Addresses, " ")
-			return strings.TrimPrefix(first, "tls://")
-		}
+	resolver, _ := s.resolver()
+	if resolver.TLSName == "" { // It is at home, such as the router.
+		resolver = choices.Resolvers[0]
 	}
-	return "9.9.9.9"
+	first, _, _ := strings.Cut(resolver.Addresses, " ")
+	return strings.TrimPrefix(first, "tls://")
 }
 
 // Move returns the settings and the routes for another domain. What is below the old one is
 // below the new one then.
 func (s Settings) Move(domain string, routes []Route) (Settings, []Route) {
+	domain = cleanName(domain)
 	rename := func(name string) string {
 		if first, below := strings.CutSuffix(name, "."+s.Domain); below {
 			return first + "." + domain
@@ -142,7 +159,7 @@ func ValidName(name string) bool { return len(name) <= 253 && validDomain.MatchS
 // Check fills in what the user left out, and returns what is wrong in words that fit
 // for them.
 func (s *Settings) Check() error {
-	s.Domain = strings.ToLower(strings.Trim(s.Domain, ". "))
+	s.Domain = cleanName(s.Domain)
 	if len(s.Domain) > 200 || !validDomain.MatchString(s.Domain) {
 		return fault.Newf("%q is not a domain such as home.example.dev", s.Domain)
 	}
@@ -155,7 +172,6 @@ func (s *Settings) Check() error {
 	if _, err := s.resolver(); err != nil {
 		return err
 	}
-	names := map[string]bool{}
 	for i := range s.Records {
 		record := &s.Records[i]
 		record.Name = s.Below(record.Name)
@@ -165,10 +181,6 @@ func (s *Settings) Check() error {
 		if slices.Contains(s.hosts(), record.Name) {
 			return fault.Newf("%s belongs to Nodekeep", record.Name)
 		}
-		if names[record.Name] {
-			return fault.Newf("%s has an address already", record.Name)
-		}
-		names[record.Name] = true
 		// CoreDNS cannot do anything with the zone of an address.
 		if address, err := netip.ParseAddr(record.Address); err != nil || address.Zone() != "" {
 			return fault.Newf("%q is not an address such as 192.168.1.20", record.Address)
@@ -177,8 +189,40 @@ func (s *Settings) Check() error {
 	if err := s.Certificate.check(); err != nil {
 		return err
 	}
-	if s.PublicRecord && !s.Certificate.ProviderToken() {
+	if s.PublicRecord && !s.Certificate.changesRecords() {
 		return fault.New("Nodekeep can keep the record on the internet only with a certificate over Cloudflare")
+	}
+	return nil
+}
+
+// CheckNetwork checks the settings together with the addresses of all apps, and that no name
+// leads to two places.
+func CheckNetwork(settings *Settings, routes []Route) error {
+	if err := settings.Check(); err != nil {
+		return err
+	}
+	targets := map[string]string{}
+	add := func(name, target string) error {
+		if other, taken := targets[name]; taken && other == target {
+			return fault.Newf("%s leads to %s already", name, target)
+		} else if taken {
+			return fault.Newf("%s would lead to both %s and %s", name, other, target)
+		}
+		targets[name] = target
+		return nil
+	}
+	for _, record := range settings.Records {
+		if err := add(record.Name, record.Address); err != nil {
+			return err
+		}
+	}
+	for i := range routes {
+		if err := routes[i].Check(*settings); err != nil {
+			return err
+		}
+		if err := add(routes[i].Host, routes[i].Container); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -201,6 +245,15 @@ func (c *Certificate) check() error {
 		return fault.Newf("%q is not an email address, which Let's Encrypt needs", c.Email)
 	}
 	return nil
+}
+
+// lookUp asks a DNS server for the addresses of a name.
+func lookUp(ctx context.Context, server, name string) ([]string, error) {
+	resolver := net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, net.JoinHostPort(server, "53"))
+	}}
+	// The dot keeps the resolver from adding a domain.
+	return resolver.LookupHost(ctx, name+".")
 }
 
 // HomeAddress returns the IPv4 address that this host uses in its network.

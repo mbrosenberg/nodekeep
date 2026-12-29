@@ -271,6 +271,17 @@ func (s *service) registerApps() {
 	})
 }
 
+// differences returns the items that change. Each has a label, and what is before and after.
+func differences(items ...[3]string) []*nodekeepv1.Difference {
+	var changed []*nodekeepv1.Difference
+	for _, item := range items {
+		if item[1] != item[2] {
+			changed = append(changed, &nodekeepv1.Difference{Label: item[0], Before: item[1], After: item[2]})
+		}
+	}
+	return changed
+}
+
 // guarded returns steps of which the first one does nothing if check fails, neither when it
 // is performed nor when it is taken back. Things can change until the user confirms a plan.
 func guarded(steps []change.Step, check func(context.Context) error) []change.Step {

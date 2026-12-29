@@ -34,25 +34,21 @@ export function DnsPage() {
 
 function Names({ network, settings }: { network: GetNetworkResponse; settings: Settings }) {
   const [changed, setChanged] = useState<Name>()
-  const own = `*.${settings.domain}`
-  const outside = network.addresses.flatMap(({ route }) => (route && !route.host.endsWith(`.${settings.domain}`) ? [route.host] : []))
-  const rows = [own, ...outside].map((name) => ({ name, address: settings.address, entry: undefined as Name | undefined }))
-  rows.push(...network.names.map((entry) => ({ name: entry.name, address: entry.address, entry })))
   return (
     <Section title="Names at home" note={`Your router has to give out ${settings.address} as DNS server`}>
       <Table
         label="Names at home"
-        rows={rows}
+        rows={network.names}
         rowKey={({ name }) => name}
         empty="There is none."
         columns={[
           { title: 'Name', cell: ({ name }) => <span className="break-all">{name}</span> },
           { title: 'Leads to', cell: ({ address }) => address },
-          { title: 'From', wide: true, cell: ({ entry }) => (entry ? 'You' : 'Nodekeep, for its addresses') },
+          { title: 'From', wide: true, cell: ({ own }) => (own ? 'Nodekeep, for its addresses' : 'You') },
           {
             title: '',
-            cell: ({ entry }) =>
-              entry && (
+            cell: (entry) =>
+              !entry.own && (
                 <Actions>
                   <Button word="Change" label={`Change ${entry.name}`} pressed={changed === entry} onClick={() => setChanged(changed === entry ? undefined : entry)} />
                   <ChangeButton compact word="Remove" subject={entry.name} change={{ case: 'removeName', value: { name: entry.name } }} />

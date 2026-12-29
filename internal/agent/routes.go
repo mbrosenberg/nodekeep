@@ -63,21 +63,15 @@ func (s *service) checkRoute(ctx context.Context, app, old string, wanted *nodek
 			route.Access = name
 		}
 	}
-	if err := route.Check(settings); err != nil {
+	routes, err := s.Platform.Routes(ctx)
+	if err != nil {
 		return platform.Route{}, err
 	}
-	if route.Host == old {
-		return route, nil
-	}
-	if slices.ContainsFunc(settings.Records, func(r platform.Record) bool { return r.Name == route.Host }) {
-		return platform.Route{}, fault.Newf("%s is a name of its own already. Remove it under DNS first.", route.Host)
-	}
-	if other, _, err := store.Load[platform.Route](ctx, s.Store, platform.KindRoute, route.Host); err == nil {
-		return platform.Route{}, fault.Newf("%s leads to %s already.", route.Host, other.Container)
-	} else if !errors.Is(err, store.ErrNotFound) {
+	routes = append(slices.DeleteFunc(routes, func(r platform.Route) bool { return r.Host == old }), route)
+	if err := platform.CheckNetwork(&settings, routes); err != nil {
 		return platform.Route{}, err
 	}
-	return route, nil
+	return routes[len(routes)-1], nil
 }
 
 // replaceRoute stores an address in the place of another one. Each of them can be missing.
@@ -164,15 +158,15 @@ func (s *service) planRoute(user store.User, app string, before, after *platform
 		if route == nil {
 			return "", "", ""
 		}
-		return route.Host, fmt.Sprintf("%s, port %d", route.Container, route.Port), describeAccess(*route)
+		target = fmt.Sprintf("%s, port %d", route.Container, route.Port)
+		if route.Scheme == "https" {
+			target += ", with HTTPS"
+		}
+		return route.Host, target, describeAccess(*route)
 	}
 	oldHost, oldTarget, oldAccess := words(before)
 	host, target, access := words(after)
-	for _, item := range [][3]string{{"Address", oldHost, host}, {"Leads to", oldTarget, target}, {"Who can open it", oldAccess, access}} {
-		if item[1] != item[2] {
-			plan.Differences = append(plan.Differences, &nodekeepv1.Difference{Label: item[0], Before: item[1], After: item[2]})
-		}
-	}
+	plan.Differences = differences([3]string{"Address", oldHost, host}, [3]string{"Leads to", oldTarget, target}, [3]string{"Who can open it", oldAccess, access})
 	switch {
 	case after == nil:
 		plan.Title, plan.Summary, plan.Downtime = "Remove "+oldHost, oldHost+" leads nowhere now.", oldHost+" leads nowhere."

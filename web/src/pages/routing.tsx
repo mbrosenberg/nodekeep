@@ -138,7 +138,7 @@ export function AddressPage() {
 }
 
 function AddressForm({ host, route, suggested, domain }: { host?: string; route?: Route; suggested?: string; domain: string }) {
-  const apps = useWorkloads().data?.apps ?? []
+  const apps = useWorkloads(!route).data?.apps ?? []
   const [chosen, setChosen] = useState(route?.app ?? suggested)
   const name = chosen ?? apps[0]?.name ?? ''
   const app = useCall(['app', name], (signal) => api.getApp({ name }, { signal }), { topics: [Topic.WORKLOADS], enabled: name !== '' })

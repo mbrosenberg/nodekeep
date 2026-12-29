@@ -68,7 +68,7 @@ type GetNetworkResponse struct {
 	Address string `protobuf:"bytes,2,opt,name=address,proto3" json:"address,omitempty"`
 	// First those of Nodekeep itself, without an app. Then those of the apps, by host.
 	Addresses []*Address `protobuf:"bytes,3,rep,name=addresses,proto3" json:"addresses,omitempty"`
-	// Names at home that the user has added.
+	// Names at home.
 	Names []*Name `protobuf:"bytes,4,rep,name=names,proto3" json:"names,omitempty"`
 	// What the user can choose from.
 	DnsProviders []*Option `protobuf:"bytes,5,rep,name=dns_providers,json=dnsProviders,proto3" json:"dns_providers,omitempty"`
@@ -299,7 +299,10 @@ type Name struct {
 	// Such as "printer.home.example.dev". A single word is completed with the domain.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// IPv4 or IPv6 address.
-	Address       string `protobuf:"bytes,2,opt,name=address,proto3" json:"address,omitempty"`
+	Address string `protobuf:"bytes,2,opt,name=address,proto3" json:"address,omitempty"`
+	// Whether Nodekeep has made it for its addresses. Nobody can change it. A star stands for
+	// all names below a domain.
+	Own           bool `protobuf:"varint,3,opt,name=own,proto3" json:"own,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -348,10 +351,19 @@ func (x *Name) GetAddress() string {
 	return ""
 }
 
+func (x *Name) GetOwn() bool {
+	if x != nil {
+		return x.Own
+	}
+	return false
+}
+
 type Option struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Title         string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Title string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	// Whether Nodekeep can keep a record on the internet current at this DNS provider.
+	KeepsRecord   bool `protobuf:"varint,3,opt,name=keeps_record,json=keepsRecord,proto3" json:"keeps_record,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -398,6 +410,13 @@ func (x *Option) GetTitle() string {
 		return x.Title
 	}
 	return ""
+}
+
+func (x *Option) GetKeepsRecord() bool {
+	if x != nil {
+		return x.KeepsRecord
+	}
+	return false
 }
 
 // PublicRecord leads everybody on the internet to the router at home.
@@ -912,13 +931,15 @@ const file_nodekeep_v1_network_proto_rawDesc = "" +
 	"\arunning\x18\x04 \x01(\bR\arunning\"b\n" +
 	"\x11ServedCertificate\x12\x16\n" +
 	"\x06issuer\x18\x01 \x01(\tR\x06issuer\x125\n" +
-	"\bend_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\aendTime\"4\n" +
+	"\bend_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\aendTime\"F\n" +
 	"\x04Name\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
-	"\aaddress\x18\x02 \x01(\tR\aaddress\".\n" +
+	"\aaddress\x18\x02 \x01(\tR\aaddress\x12\x10\n" +
+	"\x03own\x18\x03 \x01(\bR\x03own\"Q\n" +
 	"\x06Option\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
-	"\x05title\x18\x02 \x01(\tR\x05title\"\x91\x01\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12!\n" +
+	"\fkeeps_record\x18\x03 \x01(\bR\vkeepsRecord\"\x91\x01\n" +
 	"\fPublicRecord\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\aaddress\x18\x02 \x01(\tR\aaddress\x129\n" +

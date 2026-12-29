@@ -124,7 +124,7 @@ func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err er
 		Version: version.Get(), Allowlist: allowlist, Store: s.Store, Events: bus, Changes: changes,
 		Docker: engine, Host: collector, Platform: services, Apps: hosted, Metrics: recorder,
 		Packages: packages, Hardening: &hardening.Node{Root: s.Host.Root, Runner: s.Host, Packages: packages}, Trial: trial,
-		Scanner: scanner, LookUp: s.lookUp,
+		Scanner:  scanner,
 		Identity: identity.NewVerifier(func(context.Context) (string, error) { return s.Identity.URL, nil }, clientID, oidc.NewRemoteKeySet(ctx, s.Identity.URL+"/.well-known/jwks.json")),
 	})
 	if missing := changes.Missing(); len(missing) > 0 {
@@ -204,6 +204,7 @@ func (s *Stack) platform(ctx context.Context, dir string, engine *docker.Client)
 		}
 		return "Example CA"
 	})))
+	services.LookUp = s.lookUp
 	services.Dial = func(ctx context.Context, network, _ string) (net.Conn, error) {
 		return direct(ctx, network, traefik.Addr().String())
 	}

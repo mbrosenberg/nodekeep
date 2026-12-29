@@ -22,19 +22,18 @@ export function DomainPage() {
 
 function DomainForm({ network, settings }: { network: GetNetworkResponse; settings: Settings }) {
   const [domain, setDomain] = useState(settings.domain)
-  const [certificate, setCertificate] = useState({ method: settings.certificate?.method ?? '', email: settings.certificate?.email ?? '', provider: settings.certificate?.provider || 'cloudflare' })
+  const [certificate, setCertificate] = useState({ method: settings.certificate?.method ?? '', email: settings.certificate?.email ?? '', provider: settings.certificate?.provider || (network.dnsProviders[0]?.id ?? '') })
   const [token, setToken] = useState('')
   const [internet, setInternet] = useState(settings.internet)
   const [record, setRecord] = useState(settings.publicRecord)
   const propose = usePropose()
   const overDns = certificate.method === 'dns'
-  const overCloudflare = overDns && certificate.provider === 'cloudflare'
+  const keeper = overDns ? network.dnsProviders.find(({ id, keepsRecord }) => keepsRecord && id === certificate.provider) : undefined
   // There is no token yet for a provider that the node does not use.
   const hasToken = settings.certificate?.method === 'dns' && settings.certificate.provider === certificate.provider
   const save = (event: FormEvent) => {
     event.preventDefault()
-    const provider = overDns ? certificate.provider : ''
-    propose.mutate({ case: 'changeSettings', value: { settings: { ...settings, domain, certificate: create(CertificateSchema, { ...certificate, provider }), internet, publicRecord: record && overCloudflare }, dnsToken: overDns ? token : '' } })
+    propose.mutate({ case: 'changeSettings', value: { settings: { ...settings, domain, certificate: create(CertificateSchema, certificate), internet, publicRecord: record && !!keeper }, dnsToken: token } })
   }
   return (
     <Columns side={<Outside network={network} settings={settings} />}>
@@ -53,23 +52,23 @@ function DomainForm({ network, settings }: { network: GetNetworkResponse; settin
             <Fields>
               <TextField title="Email address" value={certificate.email} onChange={(email) => setCertificate({ ...certificate, email })} required hint="For Let’s Encrypt" />
               {overDns && (
-                <SelectField title="DNS provider" value={certificate.provider} onChange={(provider) => setCertificate({ ...certificate, provider })} options={network.dnsProviders.map(({ id, title }) => [id, title])} />
-              )}
-              {overDns && (
-                <TextField
-                  title="Token"
-                  secret
-                  value={token}
-                  onChange={setToken}
-                  required={!hasToken}
-                  hint={`${hasToken ? 'Leave it empty to keep the one of today.' : 'OpenBao keeps it.'}${overCloudflare ? ' It needs the rights Zone, Zone, Read and Zone, DNS, Edit.' : ''}`}
-                />
+                <>
+                  <SelectField title="DNS provider" value={certificate.provider} onChange={(provider) => setCertificate({ ...certificate, provider })} options={network.dnsProviders.map(({ id, title }) => [id, title])} />
+                  <TextField
+                    title="Token"
+                    secret
+                    value={token}
+                    onChange={setToken}
+                    required={!hasToken}
+                    hint={`${hasToken ? 'Leave it empty to keep the one of today.' : 'OpenBao keeps it.'}${certificate.provider === 'cloudflare' ? ' It needs the rights Zone, Zone, Read and Zone, DNS, Edit.' : ''}`}
+                  />
+                </>
               )}
             </Fields>
           )}
-          {overCloudflare && (
+          {keeper && (
             <div className="card">
-              <Toggle title={`Lead *.${domain} to your router`} text="Nodekeep makes this record at Cloudflare, and changes it whenever your router gets another address." checked={record} onChange={setRecord} />
+              <Toggle title={`Lead *.${domain} to your router`} text={`Nodekeep makes this record at ${keeper.title}, and changes it whenever your router gets another address.`} checked={record} onChange={setRecord} />
             </div>
           )}
         </Section>
@@ -84,7 +83,7 @@ function DomainForm({ network, settings }: { network: GetNetworkResponse; settin
 /** What the internet and the devices at home have to know. */
 function Outside({ network, settings }: { network: GetNetworkResponse; settings: Settings }) {
   const record = network.publicRecord
-  const served = network.addresses.find(({ route }) => route?.host === `nodekeep.${settings.domain}`)?.certificate
+  const served = network.addresses[0]?.certificate // The first address is that of Nodekeep itself.
   return (
     <>
       <Section title="From the internet">
@@ -94,7 +93,7 @@ function Outside({ network, settings }: { network: GetNetworkResponse; settings:
             [
               'DNS record',
               record
-                ? `*.${settings.domain} leads to ${record.address || 'an unknown address'}, ${record.problem ? `but there is a problem: ${record.problem}` : record.checkTime ? `checked ${when(record.checkTime)}` : 'not checked yet'}`
+                ? `${record.name} leads to ${record.address || 'an unknown address'}, ${record.problem ? `but there is a problem: ${record.problem}` : record.checkTime ? `checked ${when(record.checkTime)}` : 'not checked yet'}`
                 : `*.${settings.domain} needs an A record at your DNS provider, which leads to your router.`,
             ],
           ]}

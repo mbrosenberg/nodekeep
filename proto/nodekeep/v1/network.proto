@@ -19,7 +19,7 @@ message GetNetworkResponse {
   string address = 2;
   // First those of Nodekeep itself, without an app. Then those of the apps, by host.
   repeated Address addresses = 3;
-  // Names at home that the user has added.
+  // Names at home.
   repeated Name names = 4;
   // What the user can choose from.
   repeated Option dns_providers = 5;
@@ -54,11 +54,16 @@ message Name {
   string name = 1;
   // IPv4 or IPv6 address.
   string address = 2;
+  // Whether Nodekeep has made it for its addresses. Nobody can change it. A star stands for
+  // all names below a domain.
+  bool own = 3;
 }
 
 message Option {
   string id = 1;
   string title = 2;
+  // Whether Nodekeep can keep a record on the internet current at this DNS provider.
+  bool keeps_record = 3;
 }
 
 // PublicRecord leads everybody on the internet to the router at home.
