@@ -183,6 +183,9 @@ func (s *service) GetSession(ctx context.Context, _ *connect.Request[nodekeepv1.
 		response.Version = s.Version.Version
 		name, system := s.Host.Name()
 		response.Node = &nodekeepv1.Node{Name: name, OperatingSystem: system, Architecture: runtime.GOARCH}
+		if run := s.Changes.Asking(); run != nil {
+			response.WaitingRun = &nodekeepv1.WaitingRun{Id: run.ID(), Title: run.State().Title}
+		}
 	}
 	return connect.NewResponse(response), nil
 }

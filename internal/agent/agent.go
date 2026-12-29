@@ -59,6 +59,8 @@ type Options struct {
 	Hardening *hardening.Node
 	// Trial is how long the user can try whether signing in still works.
 	Trial time.Duration
+	// LookUp asks a DNS server for the addresses of a name.
+	LookUp func(ctx context.Context, server, name string) ([]string, error)
 }
 
 type service struct {
@@ -83,6 +85,7 @@ func NewServer(opts Options) *http.Server {
 	s.registerFiles()
 	s.registerSecurity()
 	s.registerHardening()
+	s.registerNetwork()
 
 	mux := http.NewServeMux()
 	options := connect.WithHandlerOptions(connect.WithInterceptors(errorInterceptor{}), connect.WithReadMaxBytes(maxRequestBytes))

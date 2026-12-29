@@ -92,9 +92,8 @@ func (s *service) setupSettings(ctx context.Context, request *nodekeepv1.SetUp) 
 	if err != nil && !errors.Is(err, platform.ErrNoSettings) {
 		return settings, err
 	}
-	certificate := wanted.GetCertificate()
-	settings.Domain, settings.Address, settings.Resolver = wanted.GetDomain(), wanted.GetAddress(), wanted.GetResolver()
-	settings.Certificate = platform.Certificate{Method: certificate.GetMethod(), Email: certificate.GetEmail(), Provider: certificate.GetProvider()}
+	settings.Domain = wanted.GetDomain()
+	readSettings(&settings, wanted)
 	if settings.Address == "" {
 		if settings.Address, err = platform.HomeAddress(); err != nil {
 			return settings, fault.New("The address of this node in the network is not known. Name it.")
@@ -106,6 +105,13 @@ func (s *service) setupSettings(ctx context.Context, request *nodekeepv1.SetUp) 
 	return settings, nil
 }
 
+// readSettings takes what every request says, but the domain.
+func readSettings(settings *platform.Settings, wanted *nodekeepv1.Settings) {
+	certificate := wanted.GetCertificate()
+	settings.Address, settings.Resolver = wanted.GetAddress(), wanted.GetResolver()
+	settings.Certificate = platform.Certificate{Method: certificate.GetMethod(), Email: certificate.GetEmail(), Provider: certificate.GetProvider()}
+}
+
 // checkToken stores the token of the DNS provider, or checks that there is one.
 func (s *service) checkToken(ctx context.Context, settings platform.Settings, token string) error {
 	if settings.Certificate.Method != choices.CertificateDNS {
@@ -113,7 +119,10 @@ func (s *service) checkToken(ctx context.Context, settings platform.Settings, to
 	}
 	path := vault.Service(platform.Traefik)
 	if token != "" {
-		return s.Platform.Vault.Set(ctx, path, "DNS_TOKEN", token)
+		if err := s.Platform.Vault.Set(ctx, path, "DNS_TOKEN", token); err != nil {
+			return err
+		}
+		return s.Platform.CheckProviderToken(ctx, settings)
 	}
 	values, err := s.Platform.Vault.Values(ctx, path)
 	if err != nil {

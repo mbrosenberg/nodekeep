@@ -70,6 +70,14 @@ A patch changes one thing:
 
 Each one is a plan with an undo. A container that does not get healthy with the new image goes back to the old one. An accepted risk leaves the list until a day, and comes back earlier if it turns out to be worse.
 
+## Addresses, names, and the domain
+
+One list of addresses is the source for everything that makes them work: the routes of Traefik, the names in CoreDNS, the certificates, and the sign-in in front of each app. An address is for the home network only, unless its app may be reached from the internet. Nodekeep itself has the same choice.
+
+- **Names at home.** CoreDNS leads all names below the domain to the node, and further names to other devices. It asks an encrypted resolver for the rest.
+- **The record on the internet.** With Cloudflare, Nodekeep can lead `*.<domain>` to the router, and changes the record when the provider gives the router another address. It changes no other record.
+- **Another domain.** Passkeys belong to a domain. Nodekeep therefore serves the old one and the new one next to each other, gives a link for a new passkey, and waits until the user has signed in at the new address and pressed `Keep`. If nobody does so in time, the old domain stays.
+
 ## Hardening
 
 About 100 rules follow the CIS Benchmark for Debian 13, Level 1 Server, and add some for Docker. They are part of the agent, in [`internal/agent/hardening`](../internal/agent/hardening). A rule finds how the node differs from it. This difference is what the web interface shows, what a fix changes, and what an undo takes back.

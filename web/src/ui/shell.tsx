@@ -1,10 +1,11 @@
-import { Link, type LinkProps } from '@tanstack/react-router'
+import { Link, type LinkProps, useRouterState } from '@tanstack/react-router'
 import { type ReactNode, useState, useSyncExternalStore } from 'react'
 import { api, useCall, useEvents } from '../api'
 import type { GetSessionResponse } from '../gen/nodekeep/v1/session_pb'
-import { Button } from './action'
+import { Button, ButtonLink } from './action'
 import { Icon, type IconName } from './icons'
 import { useNotice } from './notice-context'
+import { Note } from './parts'
 
 interface Entry {
   title: string
@@ -21,6 +22,13 @@ const navigation: { title: string; entries: Entry[] }[] = [
       { title: 'Apps', icon: 'apps', to: '/apps', main: true },
       { title: 'Platform', icon: 'layers', to: '/platform', main: true },
       { title: 'Docker', icon: 'image', to: '/docker' },
+    ],
+  },
+  {
+    title: 'Network',
+    entries: [
+      { title: 'Routing', icon: 'route', to: '/routing' },
+      { title: 'DNS', icon: 'globe', to: '/dns' },
     ],
   },
   { title: 'Access', entries: [{ title: 'Secrets', icon: 'key', to: '/secrets' }] },
@@ -133,6 +141,18 @@ function TopBar({ session }: { session: GetSessionResponse }) {
   )
 }
 
+/** Leads to a run that goes back by itself unless the user agrees to it. */
+function Waiting({ session }: { session: GetSessionResponse }) {
+  const here = useRouterState({ select: (state) => state.location.pathname })
+  const run = session.waitingRun
+  if (!run || here === `/runs/${run.id}`) return null
+  return (
+    <Note tone="high" title={`“${run.title}” waits for you`} action={<ButtonLink word="Continue" to="/runs/$id" params={{ id: run.id }} />}>
+      It goes back by itself unless you agree to it.
+    </Note>
+  )
+}
+
 export function Shell({ session, children }: { session: GetSessionResponse; children: ReactNode }) {
   const [menu, setMenu] = useState(false)
   useEvents()
@@ -147,6 +167,7 @@ export function Shell({ session, children }: { session: GetSessionResponse; chil
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar session={session} />
         <main id="content" className="flex min-w-0 flex-1 flex-col gap-5.5 px-4 pt-5.5 pb-28 md:px-8 md:pb-10">
+          <Waiting session={session} />
           {children}
         </main>
       </div>

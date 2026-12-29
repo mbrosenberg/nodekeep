@@ -3,15 +3,20 @@ package fake
 import (
 	"compress/gzip"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"runtime"
 	"strings"
+	"sync"
 )
 
-// Token is the access to GitHub that the fake accepts.
-const Token = "fake-github-token"
+// What the fakes accept as access to GitHub and to Cloudflare.
+const (
+	Token    = "fake-github-token"
+	DNSToken = "fake-dns-token"
+)
 
 // Image is an image in a fake registry.
 type Image struct {
@@ -31,11 +36,17 @@ type Internet struct {
 	Releases map[string]string
 	// Images are in registries, by "ghcr.io/example/photos".
 	Images map[string]Image
+	// Address is the one of the router, and Records are those at Cloudflare by name.
+	Address string
+	Records map[string]string
+
+	mu sync.Mutex
 }
 
 // NewInternet returns two repositories, and the images of the apps.
 func NewInternet() *Internet {
 	return &Internet{
+		Address: "203.0.113.7", Records: map[string]string{},
 		Files: map[string]string{
 			"example/budget/compose.yaml": "name: budget\nservices:\n  web:\n    build: .\n    ports: [\"8080:8080\"]\n    mem_limit: 256m\n    environment:\n      DATABASE_URL: postgres://budget:${DB_PASSWORD}@db/budget\n  db:\n    image: postgres:18.1\n    mem_limit: 256m\n    environment:\n      POSTGRES_USER: budget\n      POSTGRES_PASSWORD: ${DB_PASSWORD}\n    volumes: [data:/var/lib/postgresql]\nvolumes:\n  data:\n",
 			"example/budget/Dockerfile":   "FROM scratch\n",
@@ -68,12 +79,60 @@ func (n *Internet) RoundTrip(r *http.Request) (*http.Response, error) {
 		list := gzip.NewWriter(answer)
 		_, _ = list.Write([]byte("#model_version:v1\ncve,epss,percentile\nCVE-2099-0101,0.92,0.99\nCVE-2099-0201,0.06,0.5\nCVE-2099-0301,0.004,0.1\n"))
 		_ = list.Close()
+	case "1.1.1.1":
+		_, _ = answer.WriteString("fl=1\nip=" + n.Address + "\ntls=TLSv1.3\n")
+	case "api.cloudflare.com":
+		n.cloudflare(answer, r)
 	default:
 		n.registry(answer, r)
 	}
 	response := answer.Result()
 	response.Request = r
 	return response, nil
+}
+
+// cloudflare has the zone example.dev.
+func (n *Internet) cloudflare(w http.ResponseWriter, r *http.Request) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	result := func(value any) { respond(w, http.StatusOK, map[string]any{"success": true, "result": value}) }
+	if r.Header.Get("Authorization") != "Bearer "+DNSToken {
+		respond(w, http.StatusForbidden, map[string]any{"success": false, "errors": []any{map[string]string{"message": "Authentication error"}}})
+		return
+	}
+	record := func(name string) map[string]any {
+		return map[string]any{"id": name, "type": "A", "name": name, "content": n.Records[name], "comment": "Made by Nodekeep"}
+	}
+	_, id, one := strings.Cut(r.URL.Path, "/dns_records/")
+	switch {
+	case strings.HasSuffix(r.URL.Path, "/zones"):
+		zones := []any{}
+		if r.URL.Query().Get("name") == "example.dev" {
+			zones = append(zones, map[string]string{"id": "zone"})
+		}
+		result(zones)
+	case r.Method == http.MethodDelete && one:
+		delete(n.Records, id)
+		result(map[string]string{"id": id})
+	case r.Method == http.MethodGet:
+		records := []any{}
+		if name := r.URL.Query().Get("name"); n.Records[name] != "" {
+			records = append(records, record(name))
+		}
+		result(records)
+	default:
+		var body struct{ Name, Content string }
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		n.Records[body.Name] = body.Content
+		result(record(body.Name))
+	}
+}
+
+// Record returns the address of a name at Cloudflare.
+func (n *Internet) Record(name string) string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.Records[name]
 }
 
 func (n *Internet) github(w http.ResponseWriter, r *http.Request) {

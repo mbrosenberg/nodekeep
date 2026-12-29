@@ -38,13 +38,10 @@ type Route struct {
 
 // Check returns what is wrong with a route, in words that fit for users.
 func (r *Route) Check(s Settings) error {
-	r.Host = strings.ToLower(strings.Trim(r.Host, ". "))
-	if !strings.Contains(r.Host, ".") {
-		r.Host += "." + s.Domain
-	}
+	r.Host = s.Below(r.Host)
 	name, below := strings.CutSuffix(r.Host, "."+s.Domain)
 	switch {
-	case !validDomain.MatchString(r.Host):
+	case !ValidName(r.Host):
 		return fault.Newf("%q is not an address such as photos.%s", r.Host, s.Domain)
 	case slices.Contains(s.hosts(), r.Host):
 		return fault.Newf("%s belongs to Nodekeep", r.Host)
@@ -68,6 +65,23 @@ func (r *Route) Check(s Settings) error {
 		return fault.Newf("choose who can open %s", r.Host)
 	}
 	return nil
+}
+
+// Routes returns the addresses of Nodekeep itself, next to those of the apps.
+func (s Settings) Routes(routes []Route) []Route {
+	own := []Route{
+		{Host: s.Host(), App: Nodekeep, Container: "nodekeep-server", Port: 8080, Access: AccessGroups, Groups: []string{AdminGroup}, Internet: s.Internet},
+		// Nobody can sign in to an app from outside if the sign-in cannot be reached.
+		{Host: s.PeopleHost(), App: PocketID, Container: "pocket-id", Port: 1411, Access: AccessPublic, Internet: s.Internet || slices.ContainsFunc(routes, func(r Route) bool {
+			return r.Internet && r.Access != AccessPublic
+		})},
+	}
+	if s.Previous != "" {
+		previous := own[0]
+		previous.Host = "nodekeep." + s.Previous
+		own = append(own, previous)
+	}
+	return own
 }
 
 // networks returns the networks that Traefik has to be in.
@@ -99,8 +113,10 @@ func dynamicConfig(s Settings, routes []Route) (string, error) {
 		}
 		return []string{"home"}
 	}
-	add("nodekeep", s.Host(), "http://nodekeep-server:8080", scope(s.Internet)...)
-	add("pocket-id", s.PeopleHost(), InternalPocketID, scope(s.Internet)...)
+	name := func(route Route) string { return "app-" + strings.ReplaceAll(route.Host, ".", "-") }
+	for _, route := range s.Routes(routes) { // They ask for the sign-in themselves.
+		add(name(route), route.Host, fmt.Sprintf("http://%s:%d", route.Container, route.Port), scope(route.Internet)...)
+	}
 	for _, route := range routes {
 		middlewares := scope(route.Internet)
 		if route.Access != AccessPublic {
@@ -112,11 +128,10 @@ func dynamicConfig(s Settings, routes []Route) (string, error) {
 		if scheme == "" {
 			scheme = "http"
 		}
-		name := "app-" + strings.ReplaceAll(route.Host, ".", "-")
-		add(name, route.Host, fmt.Sprintf("%s://%s:%d", scheme, route.Container, route.Port), middlewares...)
+		add(name(route), route.Host, fmt.Sprintf("%s://%s:%d", scheme, route.Container, route.Port), middlewares...)
 		if scheme == "https" {
 			// The certificate inside of the network of an app has no public name.
-			services[name].(object)["loadBalancer"].(object)["serversTransport"] = "own-certificate"
+			services[name(route)].(object)["loadBalancer"].(object)["serversTransport"] = "own-certificate"
 		}
 	}
 	// The app learns who the visitor is from these headers, so nobody else may set them.

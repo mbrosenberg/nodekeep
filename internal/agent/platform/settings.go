@@ -24,8 +24,14 @@ type Settings struct {
 	Resolver string `json:"resolver"`
 	// Records are names at home that do not belong to an app.
 	Records []Record `json:"records,omitempty"`
-	// Internet tells that Nodekeep and Pocket ID can be reached from outside.
+	// Internet tells that Nodekeep can be opened from outside of the home.
 	Internet bool `json:"internet,omitempty"`
+	// PublicRecord tells that Nodekeep keeps a record on the internet, which leads all
+	// names below the domain to the router at home.
+	PublicRecord bool `json:"publicRecord,omitempty"`
+	// Previous is the domain from before, while the node moves to another one. Nodekeep
+	// answers there until the user has signed in at the new one.
+	Previous string `json:"previous,omitempty"`
 }
 
 // Certificate says how the node gets its certificate. The token of the DNS provider is
@@ -75,14 +81,63 @@ func (s Settings) PeopleHost() string { return "id." + s.Domain }
 func (s Settings) Issuer() string { return "https://" + s.PeopleHost() }
 
 // hosts are the names that no app and no record can have.
-func (s Settings) hosts() []string { return []string{s.Host(), s.PeopleHost()} }
+func (s Settings) hosts() []string { return []string{s.Domain, s.Host(), s.PeopleHost()} }
+
+// Below returns a name as it is below the domain, if it is a single word.
+func (s Settings) Below(name string) string {
+	name = strings.ToLower(strings.Trim(name, ". "))
+	if name != "" && !strings.Contains(name, ".") {
+		name += "." + s.Domain
+	}
+	return name
+}
+
+// PublicName stands for all names below the domain.
+func (s Settings) PublicName() string { return "*." + s.Domain }
+
+// ProviderToken tells that Nodekeep has a token with which it can change the records of the
+// domain on the internet.
+func (c Certificate) ProviderToken() bool {
+	return c.Method == choices.CertificateDNS && c.Provider == choices.Cloudflare
+}
+
+// PublicResolver returns the address of a resolver that knows what everybody gets.
+func (s Settings) PublicResolver() string {
+	for _, resolver := range choices.Resolvers {
+		if resolver.ID == s.Resolver {
+			first, _, _ := strings.Cut(resolver.Addresses, " ")
+			return strings.TrimPrefix(first, "tls://")
+		}
+	}
+	return "9.9.9.9"
+}
+
+// Move returns the settings and the routes for another domain. What is below the old one is
+// below the new one then.
+func (s Settings) Move(domain string, routes []Route) (Settings, []Route) {
+	rename := func(name string) string {
+		if first, below := strings.CutSuffix(name, "."+s.Domain); below {
+			return first + "." + domain
+		}
+		return name
+	}
+	moved, renamed := s, slices.Clone(routes)
+	moved.Domain, moved.Records = domain, slices.Clone(s.Records)
+	for i := range moved.Records {
+		moved.Records[i].Name = rename(moved.Records[i].Name)
+	}
+	for i := range renamed {
+		renamed[i].Host = rename(renamed[i].Host)
+	}
+	return moved, renamed
+}
 
 const label = `[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?`
 
-var (
-	validDomain = regexp.MustCompile(`^(` + label + `\.)+` + label + `$`)
-	validLabel  = regexp.MustCompile(`^` + label + `$`)
-)
+var validDomain = regexp.MustCompile(`^(` + label + `\.)+` + label + `$`)
+
+// ValidName tells whether something can be the full name of an address or a device.
+func ValidName(name string) bool { return len(name) <= 253 && validDomain.MatchString(name) }
 
 // Check fills in what the user left out, and returns what is wrong in words that fit
 // for them.
@@ -100,20 +155,32 @@ func (s *Settings) Check() error {
 	if _, err := s.resolver(); err != nil {
 		return err
 	}
+	names := map[string]bool{}
 	for i := range s.Records {
 		record := &s.Records[i]
-		record.Name = strings.ToLower(strings.Trim(record.Name, ". "))
-		if !validDomain.MatchString(record.Name) && !validLabel.MatchString(record.Name) {
+		record.Name = s.Below(record.Name)
+		if !ValidName(record.Name) {
 			return fault.Newf("%q is not a name such as printer.%s", record.Name, s.Domain)
 		}
-		if record.Name == s.Domain || slices.Contains(s.hosts(), record.Name) {
+		if slices.Contains(s.hosts(), record.Name) {
 			return fault.Newf("%s belongs to Nodekeep", record.Name)
 		}
-		if _, err := netip.ParseAddr(record.Address); err != nil {
-			return fault.Newf("%q is not an address", record.Address)
+		if names[record.Name] {
+			return fault.Newf("%s has an address already", record.Name)
+		}
+		names[record.Name] = true
+		// CoreDNS cannot do anything with the zone of an address.
+		if address, err := netip.ParseAddr(record.Address); err != nil || address.Zone() != "" {
+			return fault.Newf("%q is not an address such as 192.168.1.20", record.Address)
 		}
 	}
-	return s.Certificate.check()
+	if err := s.Certificate.check(); err != nil {
+		return err
+	}
+	if s.PublicRecord && !s.Certificate.ProviderToken() {
+		return fault.New("Nodekeep can keep the record on the internet only with a certificate over Cloudflare")
+	}
+	return nil
 }
 
 func (c *Certificate) check() error {

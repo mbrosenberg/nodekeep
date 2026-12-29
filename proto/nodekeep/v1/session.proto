@@ -28,9 +28,17 @@ message GetSessionRequest {}
 
 message GetSessionResponse {
   User user = 1;
-  // Only administrators see these two.
+  // Only administrators see these.
   Node node = 2;
   string version = 3;
+  // The run that waits for the user, or nothing.
+  WaitingRun waiting_run = 4;
+}
+
+// WaitingRun goes back by itself unless somebody agrees to it.
+message WaitingRun {
+  string id = 1;
+  string title = 2;
 }
 
 // User is a person who is signed in.

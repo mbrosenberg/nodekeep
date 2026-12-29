@@ -50,6 +50,9 @@ const (
 	auditInterval = 6 * time.Hour
 	// renewInterval is how often the agent looks whether its certificate ends soon.
 	renewInterval = 24 * time.Hour
+	// publicRecordInterval is how often the agent asks which address the router has on the
+	// internet.
+	publicRecordInterval = 10 * time.Minute
 	// rotateInterval is how often the agent looks how large the log of OpenBao is.
 	rotateInterval = time.Hour
 	// copiesInterval is how often the agent looks for copies of files that are too old.
@@ -150,7 +153,7 @@ func run(ctx context.Context, cfg config) error {
 	srv := agent.NewServer(agent.Options{
 		Version: version.Get(), Allowlist: allowlist,
 		Store: db, Events: bus, Changes: changes, Docker: engine, Host: collector, Platform: services, Apps: apps.New(services), Metrics: recorder,
-		Scanner: scanner, Packages: packages, Hardening: &hardening.Node{Runner: runner, Packages: packages}, Trial: 3 * time.Minute,
+		Scanner: scanner, Packages: packages, Hardening: &hardening.Node{Runner: runner, Packages: packages}, Trial: 3 * time.Minute, LookUp: agent.LookUp,
 		Identity: identity.NewVerifier(issuer, platform.ClientID, pocketIDKeySet(ctx, engine)),
 	})
 	if missing := changes.Missing(); len(missing) > 0 {
@@ -170,6 +173,7 @@ func run(ctx context.Context, cfg config) error {
 		return db.CheckAudit(ctx).Err
 	})
 	go every(ctx, renewInterval, "cannot renew the certificate of this node", services.RenewCertificate)
+	go every(ctx, publicRecordInterval, "cannot keep the record on the internet current", services.UpdatePublicRecord)
 	go every(ctx, rotateInterval, "cannot begin a new log for OpenBao", services.RotateVaultLog)
 	go every(ctx, copiesInterval, "cannot remove old copies of files", func(context.Context) error { return agent.RemoveOldCopies(cfg.stateDir) })
 	go recorder.Run(ctx)

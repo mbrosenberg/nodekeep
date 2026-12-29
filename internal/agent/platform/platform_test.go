@@ -140,7 +140,7 @@ func TestStacks(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, want := range map[string]string{
-		"nodekeep": "Host(`nodekeep.home.example.dev`) home", "app-photos-home-example-dev": "Host(`photos.home.example.dev`) home sign-in",
+		"app-nodekeep-home-example-dev": "Host(`nodekeep.home.example.dev`) home", "app-photos-home-example-dev": "Host(`photos.home.example.dev`) home sign-in",
 		"app-blog-example-com": "Host(`blog.example.com`) no-user",
 	} {
 		router := config.HTTP.Routers[name]

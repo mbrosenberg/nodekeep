@@ -6,7 +6,10 @@ import { ContainerLogsPage, ContainerOverviewPage, ContainerTerminalPage } from 
 import { ImagesPage, UnmanagedPage, VolumeFilePage, VolumeFilesPage, VolumesPage } from './pages/docker'
 import { HardeningPage } from './pages/hardening'
 import { HistoryPage } from './pages/history'
+import { DnsPage } from './pages/dns'
+import { DomainPage } from './pages/domain'
 import { PlanPage } from './pages/plan'
+import { AddressesPage, AddressPage } from './pages/routing'
 import { RunPage } from './pages/run'
 import { AddSecretPage, SecretAccessPage, SecretListPage, SecretPage, SecretReadsPage, VaultPage } from './pages/secrets'
 import { AcceptedPage, PatchesPage, VulnerabilitiesPage } from './pages/security'
@@ -50,6 +53,15 @@ const routes = root.addChildren([
     component: VolumeFilePage,
     validateSearch: (search: Record<string, unknown>) => ({ path: text(search.path), run: text(search.run) }),
   }),
+  createRoute({ getParentRoute: () => root, path: '/routing', component: AddressesPage }),
+  createRoute({
+    getParentRoute: () => root,
+    path: '/routing/address',
+    component: AddressPage,
+    validateSearch: (search: Record<string, unknown>) => ({ host: text(search.host), app: text(search.app) }),
+  }),
+  createRoute({ getParentRoute: () => root, path: '/routing/domain', component: DomainPage }),
+  createRoute({ getParentRoute: () => root, path: '/dns', component: DnsPage }),
   createRoute({ getParentRoute: () => root, path: '/secrets', component: SecretListPage }),
   createRoute({ getParentRoute: () => root, path: '/secrets/access', component: SecretAccessPage }),
   createRoute({ getParentRoute: () => root, path: '/secrets/reads', component: SecretReadsPage }),

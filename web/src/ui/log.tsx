@@ -3,6 +3,7 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from './action'
 import { clockWithSeconds, count } from './format'
 import { Section } from './parts'
+import { saveFile } from './save-file'
 
 export interface LogLine {
   /** Tells the line apart from all others of the log. */
@@ -21,11 +22,7 @@ const levels = { problem: 'text-critical', warning: 'text-medium' }
 
 function download(name: string, lines: LogLine[]) {
   const text = lines.map((line) => [line.time && clockWithSeconds(line.time), line.source, line.text].filter(Boolean).join(' ')).join('\n')
-  const link = document.createElement('a')
-  link.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }))
-  link.download = `${name}.log`
-  link.click()
-  URL.revokeObjectURL(link.href)
+  saveFile(`${name}.log`, text)
 }
 
 interface LogProps {

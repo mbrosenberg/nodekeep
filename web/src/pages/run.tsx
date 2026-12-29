@@ -144,7 +144,8 @@ export function RunPage() {
     >
       {run.trial && <Question run={id} trial={run.trial} />}
       {run.status === RunStatus.FAILED && <Note title="This did not work">{run.summary}</Note>}
-      {run.status === RunStatus.SUCCEEDED && <Result run={id} />}
+      {/* A trial may need what the run has made. */}
+      {(run.trial || run.status === RunStatus.SUCCEEDED) && <Result run={id} />}
       <dl className="card flex flex-wrap gap-x-9 gap-y-3 px-4 py-3.5">
         <Fact name="Started by">{nameOf(run.actor)}</Fact>
         <Fact name="Started">{run.startTime && clockWithSeconds(run.startTime)}</Fact>

@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/settings.proto.
  */
 export const file_nodekeep_v1_settings: GenFile = /*@__PURE__*/
-  fileDesc("Chpub2Rla2VlcC92MS9zZXR0aW5ncy5wcm90bxILbm9kZWtlZXAudjEiXAoFU2V0VXASJwoIc2V0dGluZ3MYASABKAsyFS5ub2Rla2VlcC52MS5TZXR0aW5ncxISCgphZG1pbl9uYW1lGAIgASgJEhYKCWRuc190b2tlbhgDIAEoCUIDgAEBImwKCFNldHRpbmdzEg4KBmRvbWFpbhgBIAEoCRIPCgdhZGRyZXNzGAIgASgJEi0KC2NlcnRpZmljYXRlGAMgASgLMhgubm9kZWtlZXAudjEuQ2VydGlmaWNhdGUSEAoIcmVzb2x2ZXIYBCABKAkiPgoLQ2VydGlmaWNhdGUSDgoGbWV0aG9kGAEgASgJEg0KBWVtYWlsGAIgASgJEhAKCHByb3ZpZGVyGAMgASgJQkVaQ2dpdGh1Yi5jb20vbWJyb3NlbmJlcmcvbm9kZWtlZXAvaW50ZXJuYWwvZ2VuL25vZGVrZWVwL3YxO25vZGVrZWVwdjFiBnByb3RvMw");
+  fileDesc("Chpub2Rla2VlcC92MS9zZXR0aW5ncy5wcm90bxILbm9kZWtlZXAudjEiXAoFU2V0VXASJwoIc2V0dGluZ3MYASABKAsyFS5ub2Rla2VlcC52MS5TZXR0aW5ncxISCgphZG1pbl9uYW1lGAIgASgJEhYKCWRuc190b2tlbhgDIAEoCUIDgAEBIpUBCghTZXR0aW5ncxIOCgZkb21haW4YASABKAkSDwoHYWRkcmVzcxgCIAEoCRItCgtjZXJ0aWZpY2F0ZRgDIAEoCzIYLm5vZGVrZWVwLnYxLkNlcnRpZmljYXRlEhAKCHJlc29sdmVyGAQgASgJEhAKCGludGVybmV0GAUgASgIEhUKDXB1YmxpY19yZWNvcmQYBiABKAgiPgoLQ2VydGlmaWNhdGUSDgoGbWV0aG9kGAEgASgJEg0KBWVtYWlsGAIgASgJEhAKCHByb3ZpZGVyGAMgASgJQkVaQ2dpdGh1Yi5jb20vbWJyb3NlbmJlcmcvbm9kZWtlZXAvaW50ZXJuYWwvZ2VuL25vZGVrZWVwL3YxO25vZGVrZWVwdjFiBnByb3RvMw");
 
 /**
  * SetUp installs the platform on a new node. Only root on the node can do it, because
@@ -79,6 +79,21 @@ export type Settings = Message<"nodekeep.v1.Settings"> & {
    * @generated from field: string resolver = 4;
    */
   resolver: string;
+
+  /**
+   * Whether Nodekeep itself can be opened from the internet.
+   *
+   * @generated from field: bool internet = 5;
+   */
+  internet: boolean;
+
+  /**
+   * Whether Nodekeep keeps a record on the internet that leads all names below the domain to
+   * the router at home. It needs Cloudflare.
+   *
+   * @generated from field: bool public_record = 6;
+   */
+  publicRecord: boolean;
 };
 
 /**

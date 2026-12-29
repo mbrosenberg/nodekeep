@@ -1,0 +1,223 @@
+package stack
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
+
+	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
+	"github.com/mbrosenberg/nodekeep/test/fake"
+)
+
+func (b *browser) network() *nodekeepv1.GetNetworkResponse {
+	b.Helper()
+	response, err := b.api.GetNetwork(b.Context(), connect.NewRequest(&nodekeepv1.GetNetworkRequest{}))
+	if err != nil {
+		b.Fatal(err)
+	}
+	return response.Msg
+}
+
+func (b *browser) address(host string) *nodekeepv1.Address {
+	b.Helper()
+	for _, address := range b.network().GetAddresses() {
+		if address.GetRoute().GetHost() == host {
+			return address
+		}
+	}
+	return nil
+}
+
+func setRoute(host string, route *nodekeepv1.Route) *nodekeepv1.Change {
+	return &nodekeepv1.Change{Change: &nodekeepv1.Change_SetRoute{SetRoute: &nodekeepv1.SetRoute{Host: host, Route: route}}}
+}
+
+func setName(old, name, address string) *nodekeepv1.Change {
+	return &nodekeepv1.Change{Change: &nodekeepv1.Change_SetName{SetName: &nodekeepv1.SetName{OldName: old, Name: &nodekeepv1.Name{Name: name, Address: address}}}}
+}
+
+// settings plans the settings of today with a difference.
+func (b *browser) settings(token string, edit func(*nodekeepv1.Settings)) *nodekeepv1.Change {
+	b.Helper()
+	settings := b.network().GetSettings()
+	edit(settings)
+	return &nodekeepv1.Change{Change: &nodekeepv1.Change_ChangeSettings{ChangeSettings: &nodekeepv1.ChangeSettings{Settings: settings, DnsToken: token}}}
+}
+
+func useCloudflare(settings *nodekeepv1.Settings) {
+	settings.Certificate.Method, settings.Certificate.Provider = "dns", "cloudflare"
+}
+
+func TestAddresses(t *testing.T) {
+	_, b := admin(t)
+	photos := b.address("photos.home.example.dev")
+	if !photos.GetRunning() || photos.GetTitle() != "Photos" || photos.GetCertificate().GetIssuer() != "Example CA" {
+		t.Errorf("address = %v", photos)
+	}
+	if people := b.address("id.home.example.dev"); people.GetRoute().GetInternet() || people.GetTitle() != "Pocket ID" {
+		t.Errorf("address of the sign-in = %v", people)
+	}
+
+	route := &nodekeepv1.Route{Host: "albums", App: "photos", Container: "photos-web", Port: 8080, Access: nodekeepv1.Access_ACCESS_EVERYONE, Internet: true}
+	added := b.must(setRoute("", route))
+	if !b.address("albums.home.example.dev").GetRoute().GetInternet() {
+		t.Error("the address is missing")
+	}
+	if !b.address("id.home.example.dev").GetRoute().GetInternet() {
+		t.Error("nobody can sign in from the internet")
+	}
+	for name, change := range map[string]*nodekeepv1.Change{
+		"leads to":         setRoute("", route),
+		"belongs to":       setRoute("", &nodekeepv1.Route{Host: "home.example.dev", App: "photos", Container: "photos-web", Port: 80, Access: nodekeepv1.Access_ACCESS_PUBLIC}),
+		"name of its own":  setRoute("", &nodekeepv1.Route{Host: "printer", App: "photos", Container: "photos-web", Port: 80, Access: nodekeepv1.Access_ACCESS_PUBLIC}),
+		"no container":     setRoute("albums.home.example.dev", &nodekeepv1.Route{Host: "albums", Container: "recipes-web", Port: 80, Access: nodekeepv1.Access_ACCESS_PUBLIC}),
+		"no address":       setRoute("nobody.home.example.dev", route),
+		"leads to an app":  setName("", "albums", "192.168.1.40"),
+		"Nothing would":    setRoute("albums.home.example.dev", route),
+		"has an address":   setName("", "printer", "192.168.1.40"),
+		"not an address":   setName("", "camera", "camera.example.com"),
+		"There is no name": setName("camera.home.example.dev", "camera", "192.168.1.40"),
+	} {
+		if problem := b.refused(change); !strings.Contains(problem, name) {
+			t.Errorf("problem = %q, want %q", problem, name)
+		}
+	}
+
+	renamed := proto.Clone(route).(*nodekeepv1.Route)
+	renamed.Host, renamed.Access, renamed.Internet = "pictures", nodekeepv1.Access_ACCESS_GROUPS, false
+	renamed.Groups = []string{"family"}
+	changed := b.must(setRoute("albums.home.example.dev", renamed))
+	if b.address("albums.home.example.dev") != nil || b.address("pictures.home.example.dev") == nil {
+		t.Error("the address has not changed")
+	}
+	b.undo(changed)
+	if b.address("pictures.home.example.dev") != nil || b.address("albums.home.example.dev") == nil {
+		t.Error("the address has not changed back")
+	}
+	b.undo(added)
+	if b.address("albums.home.example.dev") != nil {
+		t.Error("the address is still there")
+	}
+}
+
+func TestNames(t *testing.T) {
+	_, b := admin(t)
+	names := func() string {
+		var all []string
+		for _, name := range b.network().GetNames() {
+			all = append(all, name.GetName()+"="+name.GetAddress())
+		}
+		return strings.Join(all, " ")
+	}
+	before := names()
+	added := b.must(setName("", "camera", "192.168.1.40"))
+	b.must(setName("camera.home.example.dev", "camera", "fd00::40"))
+	if want := before + " camera.home.example.dev=fd00::40"; names() != want {
+		t.Errorf("names = %q, want %q", names(), want)
+	}
+	b.undo(added)
+	if names() != before {
+		t.Errorf("names = %q, want %q", names(), before)
+	}
+
+	for name, want := range map[string]string{"photos": "192.168.1.20 ", "example.com": " 203.0.113.80", "nobody.example.com": " "} {
+		response, err := b.api.LookUpName(t.Context(), connect.NewRequest(&nodekeepv1.LookUpNameRequest{Name: name}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(response.Msg.GetHome().GetAddresses(), ",") + " " + strings.Join(response.Msg.GetInternet().GetAddresses(), ","); got != want && name == "photos" || response.Msg.GetHome().GetError() != "" {
+			t.Errorf("%s = %q, want %q", name, got, want)
+		}
+	}
+}
+
+func TestSettings(t *testing.T) {
+	s, b := admin(t)
+	if problem := b.refused(b.settings("", useCloudflare)); !strings.Contains(problem, "token") {
+		t.Errorf("without a token: %s", problem)
+	}
+	run, lines := b.apply(b.settings("wrong-token", useCloudflare))
+	if run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || b.network().GetSettings().GetCertificate().GetMethod() != "https" {
+		t.Errorf("a wrong token: %v", run)
+	}
+	if strings.Contains(strings.Join(lines, "\n"), "wrong-token") {
+		t.Error("the log has the token")
+	}
+	if run = b.must(b.settings(fake.DNSToken, useCloudflare)); run.GetCanUndo() {
+		t.Error("the run can be undone, but the old token is gone")
+	}
+	shared := b.must(b.settings("", func(s *nodekeepv1.Settings) { s.PublicRecord, s.Internet = true, true }))
+	record := b.network().GetPublicRecord()
+	if s.Internet.Record("*.home.example.dev") != "203.0.113.7" || record.GetAddress() != "203.0.113.7" || record.GetProblem() != "" || record.GetCheckTime() == nil {
+		t.Errorf("record = %v", record)
+	}
+	b.undo(shared)
+	if s.Internet.Record("*.home.example.dev") != "" || b.network().GetPublicRecord() != nil {
+		t.Error("the record is still there")
+	}
+}
+
+func TestMoveToAnotherDomain(t *testing.T) {
+	s, b := admin(t)
+	// move starts the change, and returns when it asks the user.
+	move := func() string {
+		plan := b.plan(b.settings("", func(s *nodekeepv1.Settings) { s.Domain = "home.example.org" }))
+		id := strings.TrimPrefix(b.visit("/auth/confirm?plan="+plan.GetId()).Path, "/runs/")
+		stream, err := b.api.StreamRun(t.Context(), connect.NewRequest(&nodekeepv1.StreamRunRequest{RunId: id}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer stream.Close()
+		for stream.Receive() {
+			if stream.Msg().GetRun().GetTrial() != nil {
+				return id
+			}
+		}
+		t.Fatalf("the run does not ask the user: %v", stream.Err())
+		return ""
+	}
+	hosts := func() string {
+		var all []string
+		for _, address := range b.network().GetAddresses() {
+			all = append(all, address.GetRoute().GetHost())
+		}
+		slices.Sort(all)
+		return strings.Join(all, " ")
+	}
+	before := hosts()
+
+	// Nobody signs in at the new domain, so everything goes back.
+	id := move()
+	session, err := b.api.GetSession(t.Context(), connect.NewRequest(&nodekeepv1.GetSessionRequest{}))
+	if err != nil || session.Msg.GetWaitingRun().GetId() != id {
+		t.Errorf("GetSession() = %v, %v", session, err)
+	}
+	if !strings.Contains(hosts(), "nodekeep.home.example.dev") || !strings.Contains(hosts(), "nodekeep.home.example.org") {
+		t.Errorf("addresses during the move = %s", hosts())
+	}
+	if run, _ := b.follow(id); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || hosts() != before {
+		t.Errorf("run = %v, addresses %s", run, hosts())
+	}
+
+	id = move()
+	result, err := b.api.GetRunResult(t.Context(), connect.NewRequest(&nodekeepv1.GetRunResultRequest{RunId: id}))
+	if err != nil || !strings.HasPrefix(result.Msg.GetValue(), "https://id.home.example.org/lc/code-") {
+		t.Fatalf("result = %v, %v", result, err)
+	}
+	if _, err := b.api.KeepRun(t.Context(), connect.NewRequest(&nodekeepv1.KeepRunRequest{RunId: id})); err != nil {
+		t.Fatal(err)
+	}
+	run, lines := b.follow(id)
+	if run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED || hosts() != strings.ReplaceAll(before, ".dev", ".org") {
+		t.Errorf("run = %v, log %v, addresses %s", run, lines, hosts())
+	}
+	if name := b.network().GetNames()[0].GetName(); name != "printer.home.example.org" {
+		t.Errorf("name = %s", name)
+	}
+	if callbacks := s.People.Client("nodekeep")["callbackURLs"].([]any); callbacks[0] != "https://nodekeep.home.example.org/auth/callback" {
+		t.Errorf("Pocket ID sends people to %v", callbacks)
+	}
+}

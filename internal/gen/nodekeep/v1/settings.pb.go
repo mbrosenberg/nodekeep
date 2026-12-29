@@ -95,7 +95,12 @@ type Settings struct {
 	Address     string       `protobuf:"bytes,2,opt,name=address,proto3" json:"address,omitempty"`
 	Certificate *Certificate `protobuf:"bytes,3,opt,name=certificate,proto3" json:"certificate,omitempty"`
 	// Name or address of the resolver for all names on the internet.
-	Resolver      string `protobuf:"bytes,4,opt,name=resolver,proto3" json:"resolver,omitempty"`
+	Resolver string `protobuf:"bytes,4,opt,name=resolver,proto3" json:"resolver,omitempty"`
+	// Whether Nodekeep itself can be opened from the internet.
+	Internet bool `protobuf:"varint,5,opt,name=internet,proto3" json:"internet,omitempty"`
+	// Whether Nodekeep keeps a record on the internet that leads all names below the domain to
+	// the router at home. It needs Cloudflare.
+	PublicRecord  bool `protobuf:"varint,6,opt,name=public_record,json=publicRecord,proto3" json:"public_record,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -156,6 +161,20 @@ func (x *Settings) GetResolver() string {
 		return x.Resolver
 	}
 	return ""
+}
+
+func (x *Settings) GetInternet() bool {
+	if x != nil {
+		return x.Internet
+	}
+	return false
+}
+
+func (x *Settings) GetPublicRecord() bool {
+	if x != nil {
+		return x.PublicRecord
+	}
+	return false
 }
 
 // Certificate says how the node gets its certificate.
@@ -232,12 +251,14 @@ const file_nodekeep_v1_settings_proto_rawDesc = "" +
 	"\bsettings\x18\x01 \x01(\v2\x15.nodekeep.v1.SettingsR\bsettings\x12\x1d\n" +
 	"\n" +
 	"admin_name\x18\x02 \x01(\tR\tadminName\x12 \n" +
-	"\tdns_token\x18\x03 \x01(\tB\x03\x80\x01\x01R\bdnsToken\"\x94\x01\n" +
+	"\tdns_token\x18\x03 \x01(\tB\x03\x80\x01\x01R\bdnsToken\"\xd5\x01\n" +
 	"\bSettings\x12\x16\n" +
 	"\x06domain\x18\x01 \x01(\tR\x06domain\x12\x18\n" +
 	"\aaddress\x18\x02 \x01(\tR\aaddress\x12:\n" +
 	"\vcertificate\x18\x03 \x01(\v2\x18.nodekeep.v1.CertificateR\vcertificate\x12\x1a\n" +
-	"\bresolver\x18\x04 \x01(\tR\bresolver\"W\n" +
+	"\bresolver\x18\x04 \x01(\tR\bresolver\x12\x1a\n" +
+	"\binternet\x18\x05 \x01(\bR\binternet\x12#\n" +
+	"\rpublic_record\x18\x06 \x01(\bR\fpublicRecord\"W\n" +
 	"\vCertificate\x12\x16\n" +
 	"\x06method\x18\x01 \x01(\tR\x06method\x12\x14\n" +
 	"\x05email\x18\x02 \x01(\tR\x05email\x12\x1a\n" +

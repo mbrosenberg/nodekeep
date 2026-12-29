@@ -200,6 +200,7 @@ const (
 	Topic_TOPIC_DOCKER      Topic = 4
 	Topic_TOPIC_SECURITY    Topic = 5
 	Topic_TOPIC_HARDENING   Topic = 6
+	Topic_TOPIC_NETWORK     Topic = 7
 )
 
 // Enum value maps for Topic.
@@ -212,6 +213,7 @@ var (
 		4: "TOPIC_DOCKER",
 		5: "TOPIC_SECURITY",
 		6: "TOPIC_HARDENING",
+		7: "TOPIC_NETWORK",
 	}
 	Topic_value = map[string]int32{
 		"TOPIC_UNSPECIFIED": 0,
@@ -221,6 +223,7 @@ var (
 		"TOPIC_DOCKER":      4,
 		"TOPIC_SECURITY":    5,
 		"TOPIC_HARDENING":   6,
+		"TOPIC_NETWORK":     7,
 	}
 )
 
@@ -290,6 +293,11 @@ type Change struct {
 	//	*Change_FixHardening
 	//	*Change_RestoreHardening
 	//	*Change_AcceptHardening
+	//	*Change_SetRoute
+	//	*Change_RemoveRoute
+	//	*Change_SetName
+	//	*Change_RemoveName
+	//	*Change_ChangeSettings
 	Change        isChange_Change `protobuf_oneof:"change"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -629,6 +637,51 @@ func (x *Change) GetAcceptHardening() *AcceptHardening {
 	return nil
 }
 
+func (x *Change) GetSetRoute() *SetRoute {
+	if x != nil {
+		if x, ok := x.Change.(*Change_SetRoute); ok {
+			return x.SetRoute
+		}
+	}
+	return nil
+}
+
+func (x *Change) GetRemoveRoute() *RemoveRoute {
+	if x != nil {
+		if x, ok := x.Change.(*Change_RemoveRoute); ok {
+			return x.RemoveRoute
+		}
+	}
+	return nil
+}
+
+func (x *Change) GetSetName() *SetName {
+	if x != nil {
+		if x, ok := x.Change.(*Change_SetName); ok {
+			return x.SetName
+		}
+	}
+	return nil
+}
+
+func (x *Change) GetRemoveName() *RemoveName {
+	if x != nil {
+		if x, ok := x.Change.(*Change_RemoveName); ok {
+			return x.RemoveName
+		}
+	}
+	return nil
+}
+
+func (x *Change) GetChangeSettings() *ChangeSettings {
+	if x != nil {
+		if x, ok := x.Change.(*Change_ChangeSettings); ok {
+			return x.ChangeSettings
+		}
+	}
+	return nil
+}
+
 type isChange_Change interface {
 	isChange_Change()
 }
@@ -765,6 +818,26 @@ type Change_AcceptHardening struct {
 	AcceptHardening *AcceptHardening `protobuf:"bytes,34,opt,name=accept_hardening,json=acceptHardening,proto3,oneof"`
 }
 
+type Change_SetRoute struct {
+	SetRoute *SetRoute `protobuf:"bytes,35,opt,name=set_route,json=setRoute,proto3,oneof"`
+}
+
+type Change_RemoveRoute struct {
+	RemoveRoute *RemoveRoute `protobuf:"bytes,36,opt,name=remove_route,json=removeRoute,proto3,oneof"`
+}
+
+type Change_SetName struct {
+	SetName *SetName `protobuf:"bytes,37,opt,name=set_name,json=setName,proto3,oneof"`
+}
+
+type Change_RemoveName struct {
+	RemoveName *RemoveName `protobuf:"bytes,38,opt,name=remove_name,json=removeName,proto3,oneof"`
+}
+
+type Change_ChangeSettings struct {
+	ChangeSettings *ChangeSettings `protobuf:"bytes,39,opt,name=change_settings,json=changeSettings,proto3,oneof"`
+}
+
 func (*Change_UndoRun) isChange_Change() {}
 
 func (*Change_Restart) isChange_Change() {}
@@ -830,6 +903,16 @@ func (*Change_FixHardening) isChange_Change() {}
 func (*Change_RestoreHardening) isChange_Change() {}
 
 func (*Change_AcceptHardening) isChange_Change() {}
+
+func (*Change_SetRoute) isChange_Change() {}
+
+func (*Change_RemoveRoute) isChange_Change() {}
+
+func (*Change_SetName) isChange_Change() {}
+
+func (*Change_RemoveName) isChange_Change() {}
+
+func (*Change_ChangeSettings) isChange_Change() {}
 
 // Several changes happen one after the other. Only an undo needs that.
 type Several struct {
@@ -2274,7 +2357,7 @@ var File_nodekeep_v1_change_proto protoreflect.FileDescriptor
 
 const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\n" +
-	"\x18nodekeep/v1/change.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x15nodekeep/v1/app.proto\x1a\x1bnodekeep/v1/container.proto\x1a\x18nodekeep/v1/docker.proto\x1a\x1bnodekeep/v1/hardening.proto\x1a\x18nodekeep/v1/secret.proto\x1a\x1anodekeep/v1/security.proto\x1a\x1anodekeep/v1/settings.proto\"\xd6\x10\n" +
+	"\x18nodekeep/v1/change.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x15nodekeep/v1/app.proto\x1a\x1bnodekeep/v1/container.proto\x1a\x18nodekeep/v1/docker.proto\x1a\x1bnodekeep/v1/hardening.proto\x1a\x19nodekeep/v1/network.proto\x1a\x18nodekeep/v1/secret.proto\x1a\x1anodekeep/v1/security.proto\x1a\x1anodekeep/v1/settings.proto\"\x82\x13\n" +
 	"\x06Change\x121\n" +
 	"\bundo_run\x18\x01 \x01(\v2\x14.nodekeep.v1.UndoRunH\x00R\aundoRun\x127\n" +
 	"\arestart\x18\x02 \x01(\v2\x1b.nodekeep.v1.WorkloadTargetH\x00R\arestart\x121\n" +
@@ -2313,7 +2396,13 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\x0fcheck_hardening\x18\x1f \x01(\v2\x1b.nodekeep.v1.CheckHardeningH\x00R\x0echeckHardening\x12@\n" +
 	"\rfix_hardening\x18  \x01(\v2\x19.nodekeep.v1.FixHardeningH\x00R\ffixHardening\x12L\n" +
 	"\x11restore_hardening\x18! \x01(\v2\x1d.nodekeep.v1.RestoreHardeningH\x00R\x10restoreHardening\x12I\n" +
-	"\x10accept_hardening\x18\" \x01(\v2\x1c.nodekeep.v1.AcceptHardeningH\x00R\x0facceptHardeningB\b\n" +
+	"\x10accept_hardening\x18\" \x01(\v2\x1c.nodekeep.v1.AcceptHardeningH\x00R\x0facceptHardening\x124\n" +
+	"\tset_route\x18# \x01(\v2\x15.nodekeep.v1.SetRouteH\x00R\bsetRoute\x12=\n" +
+	"\fremove_route\x18$ \x01(\v2\x18.nodekeep.v1.RemoveRouteH\x00R\vremoveRoute\x121\n" +
+	"\bset_name\x18% \x01(\v2\x14.nodekeep.v1.SetNameH\x00R\asetName\x12:\n" +
+	"\vremove_name\x18& \x01(\v2\x17.nodekeep.v1.RemoveNameH\x00R\n" +
+	"removeName\x12F\n" +
+	"\x0fchange_settings\x18' \x01(\v2\x1b.nodekeep.v1.ChangeSettingsH\x00R\x0echangeSettingsB\b\n" +
 	"\x06change\"8\n" +
 	"\aSeveral\x12-\n" +
 	"\achanges\x18\x01 \x03(\v2\x13.nodekeep.v1.ChangeR\achanges\" \n" +
@@ -2425,7 +2514,7 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\x15LOG_LEVEL_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eLOG_LEVEL_INFO\x10\x01\x12\x15\n" +
 	"\x11LOG_LEVEL_WARNING\x10\x02\x12\x13\n" +
-	"\x0fLOG_LEVEL_ERROR\x10\x03*\x91\x01\n" +
+	"\x0fLOG_LEVEL_ERROR\x10\x03*\xa4\x01\n" +
 	"\x05Topic\x12\x15\n" +
 	"\x11TOPIC_UNSPECIFIED\x10\x00\x12\x0e\n" +
 	"\n" +
@@ -2434,7 +2523,8 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\rTOPIC_SECRETS\x10\x03\x12\x10\n" +
 	"\fTOPIC_DOCKER\x10\x04\x12\x12\n" +
 	"\x0eTOPIC_SECURITY\x10\x05\x12\x13\n" +
-	"\x0fTOPIC_HARDENING\x10\x06BEZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1b\x06proto3"
+	"\x0fTOPIC_HARDENING\x10\x06\x12\x11\n" +
+	"\rTOPIC_NETWORK\x10\aBEZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1b\x06proto3"
 
 var (
 	file_nodekeep_v1_change_proto_rawDescOnce sync.Once
@@ -2509,8 +2599,13 @@ var file_nodekeep_v1_change_proto_goTypes = []any{
 	(*FixHardening)(nil),          // 55: nodekeep.v1.FixHardening
 	(*RestoreHardening)(nil),      // 56: nodekeep.v1.RestoreHardening
 	(*AcceptHardening)(nil),       // 57: nodekeep.v1.AcceptHardening
-	(*timestamppb.Timestamp)(nil), // 58: google.protobuf.Timestamp
-	(*ClosedVulnerability)(nil),   // 59: nodekeep.v1.ClosedVulnerability
+	(*SetRoute)(nil),              // 58: nodekeep.v1.SetRoute
+	(*RemoveRoute)(nil),           // 59: nodekeep.v1.RemoveRoute
+	(*SetName)(nil),               // 60: nodekeep.v1.SetName
+	(*RemoveName)(nil),            // 61: nodekeep.v1.RemoveName
+	(*ChangeSettings)(nil),        // 62: nodekeep.v1.ChangeSettings
+	(*timestamppb.Timestamp)(nil), // 63: google.protobuf.Timestamp
+	(*ClosedVulnerability)(nil),   // 64: nodekeep.v1.ClosedVulnerability
 }
 var file_nodekeep_v1_change_proto_depIdxs = []int32{
 	6,  // 0: nodekeep.v1.Change.undo_run:type_name -> nodekeep.v1.UndoRun
@@ -2546,32 +2641,37 @@ var file_nodekeep_v1_change_proto_depIdxs = []int32{
 	55, // 30: nodekeep.v1.Change.fix_hardening:type_name -> nodekeep.v1.FixHardening
 	56, // 31: nodekeep.v1.Change.restore_hardening:type_name -> nodekeep.v1.RestoreHardening
 	57, // 32: nodekeep.v1.Change.accept_hardening:type_name -> nodekeep.v1.AcceptHardening
-	4,  // 33: nodekeep.v1.Several.changes:type_name -> nodekeep.v1.Change
-	4,  // 34: nodekeep.v1.PlanChangeRequest.change:type_name -> nodekeep.v1.Change
-	12, // 35: nodekeep.v1.PlanChangeResponse.plan:type_name -> nodekeep.v1.Plan
-	12, // 36: nodekeep.v1.GetPlanResponse.plan:type_name -> nodekeep.v1.Plan
-	13, // 37: nodekeep.v1.Plan.differences:type_name -> nodekeep.v1.Difference
-	58, // 38: nodekeep.v1.Plan.expire_time:type_name -> google.protobuf.Timestamp
-	59, // 39: nodekeep.v1.Plan.closes:type_name -> nodekeep.v1.ClosedVulnerability
-	20, // 40: nodekeep.v1.ApplyPlanResponse.run:type_name -> nodekeep.v1.Run
-	0,  // 41: nodekeep.v1.Run.status:type_name -> nodekeep.v1.RunStatus
-	58, // 42: nodekeep.v1.Run.start_time:type_name -> google.protobuf.Timestamp
-	58, // 43: nodekeep.v1.Run.end_time:type_name -> google.protobuf.Timestamp
-	22, // 44: nodekeep.v1.Run.steps:type_name -> nodekeep.v1.RunStep
-	21, // 45: nodekeep.v1.Run.trial:type_name -> nodekeep.v1.Trial
-	58, // 46: nodekeep.v1.Trial.end_time:type_name -> google.protobuf.Timestamp
-	1,  // 47: nodekeep.v1.RunStep.status:type_name -> nodekeep.v1.StepStatus
-	20, // 48: nodekeep.v1.StreamRunResponse.run:type_name -> nodekeep.v1.Run
-	25, // 49: nodekeep.v1.StreamRunResponse.lines:type_name -> nodekeep.v1.RunLogLine
-	58, // 50: nodekeep.v1.RunLogLine.time:type_name -> google.protobuf.Timestamp
-	2,  // 51: nodekeep.v1.RunLogLine.level:type_name -> nodekeep.v1.LogLevel
-	28, // 52: nodekeep.v1.GetRunResultResponse.file:type_name -> nodekeep.v1.VolumePath
-	3,  // 53: nodekeep.v1.WatchEventsResponse.topics:type_name -> nodekeep.v1.Topic
-	54, // [54:54] is the sub-list for method output_type
-	54, // [54:54] is the sub-list for method input_type
-	54, // [54:54] is the sub-list for extension type_name
-	54, // [54:54] is the sub-list for extension extendee
-	0,  // [0:54] is the sub-list for field type_name
+	58, // 33: nodekeep.v1.Change.set_route:type_name -> nodekeep.v1.SetRoute
+	59, // 34: nodekeep.v1.Change.remove_route:type_name -> nodekeep.v1.RemoveRoute
+	60, // 35: nodekeep.v1.Change.set_name:type_name -> nodekeep.v1.SetName
+	61, // 36: nodekeep.v1.Change.remove_name:type_name -> nodekeep.v1.RemoveName
+	62, // 37: nodekeep.v1.Change.change_settings:type_name -> nodekeep.v1.ChangeSettings
+	4,  // 38: nodekeep.v1.Several.changes:type_name -> nodekeep.v1.Change
+	4,  // 39: nodekeep.v1.PlanChangeRequest.change:type_name -> nodekeep.v1.Change
+	12, // 40: nodekeep.v1.PlanChangeResponse.plan:type_name -> nodekeep.v1.Plan
+	12, // 41: nodekeep.v1.GetPlanResponse.plan:type_name -> nodekeep.v1.Plan
+	13, // 42: nodekeep.v1.Plan.differences:type_name -> nodekeep.v1.Difference
+	63, // 43: nodekeep.v1.Plan.expire_time:type_name -> google.protobuf.Timestamp
+	64, // 44: nodekeep.v1.Plan.closes:type_name -> nodekeep.v1.ClosedVulnerability
+	20, // 45: nodekeep.v1.ApplyPlanResponse.run:type_name -> nodekeep.v1.Run
+	0,  // 46: nodekeep.v1.Run.status:type_name -> nodekeep.v1.RunStatus
+	63, // 47: nodekeep.v1.Run.start_time:type_name -> google.protobuf.Timestamp
+	63, // 48: nodekeep.v1.Run.end_time:type_name -> google.protobuf.Timestamp
+	22, // 49: nodekeep.v1.Run.steps:type_name -> nodekeep.v1.RunStep
+	21, // 50: nodekeep.v1.Run.trial:type_name -> nodekeep.v1.Trial
+	63, // 51: nodekeep.v1.Trial.end_time:type_name -> google.protobuf.Timestamp
+	1,  // 52: nodekeep.v1.RunStep.status:type_name -> nodekeep.v1.StepStatus
+	20, // 53: nodekeep.v1.StreamRunResponse.run:type_name -> nodekeep.v1.Run
+	25, // 54: nodekeep.v1.StreamRunResponse.lines:type_name -> nodekeep.v1.RunLogLine
+	63, // 55: nodekeep.v1.RunLogLine.time:type_name -> google.protobuf.Timestamp
+	2,  // 56: nodekeep.v1.RunLogLine.level:type_name -> nodekeep.v1.LogLevel
+	28, // 57: nodekeep.v1.GetRunResultResponse.file:type_name -> nodekeep.v1.VolumePath
+	3,  // 58: nodekeep.v1.WatchEventsResponse.topics:type_name -> nodekeep.v1.Topic
+	59, // [59:59] is the sub-list for method output_type
+	59, // [59:59] is the sub-list for method input_type
+	59, // [59:59] is the sub-list for extension type_name
+	59, // [59:59] is the sub-list for extension extendee
+	0,  // [0:59] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_change_proto_init() }
@@ -2583,6 +2683,7 @@ func file_nodekeep_v1_change_proto_init() {
 	file_nodekeep_v1_container_proto_init()
 	file_nodekeep_v1_docker_proto_init()
 	file_nodekeep_v1_hardening_proto_init()
+	file_nodekeep_v1_network_proto_init()
 	file_nodekeep_v1_secret_proto_init()
 	file_nodekeep_v1_security_proto_init()
 	file_nodekeep_v1_settings_proto_init()
@@ -2620,6 +2721,11 @@ func file_nodekeep_v1_change_proto_init() {
 		(*Change_FixHardening)(nil),
 		(*Change_RestoreHardening)(nil),
 		(*Change_AcceptHardening)(nil),
+		(*Change_SetRoute)(nil),
+		(*Change_RemoveRoute)(nil),
+		(*Change_SetName)(nil),
+		(*Change_RemoveName)(nil),
+		(*Change_ChangeSettings)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

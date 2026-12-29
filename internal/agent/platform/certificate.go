@@ -5,6 +5,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
@@ -13,11 +14,16 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
+	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/owner"
 	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
 	"github.com/mbrosenberg/nodekeep/internal/choices"
+	"github.com/mbrosenberg/nodekeep/internal/text"
 )
 
 const (
@@ -27,6 +33,14 @@ const (
 	renewBefore = 60 * 24 * time.Hour
 	// routesFile is what Traefik reads again whenever it changes, within its stack.
 	routesFile = "dynamic/routes.yaml"
+	// authorityName is the issuer of the certificates that this node makes itself.
+	authorityName = "Nodekeep"
+
+	serveTimeout        = 5 * time.Second
+	certificateInterval = 2 * time.Second
+	// certificateTimeout is how long an authority may take. A new record at a DNS provider
+	// needs a while to arrive everywhere.
+	certificateTimeout = 5 * time.Minute
 )
 
 // ownCertificate makes a certificate for the domain, signed by an authority of this
@@ -40,16 +54,12 @@ func (p *Platform) ownCertificate(ctx context.Context) error {
 	if data, err := os.ReadFile(certFile); err == nil {
 		if block, _ := pem.Decode(data); block != nil {
 			current, err := x509.ParseCertificate(block.Bytes)
-			if err == nil && time.Until(current.NotAfter) > renewBefore && current.VerifyHostname(settings.Host()) == nil {
+			if err == nil && time.Until(current.NotAfter) > renewBefore && slices.Equal(current.DNSNames, ownNames(settings)) {
 				return nil
 			}
 		}
 	}
-	values, err := p.Vault.Ensure(ctx, vault.Service("authority"), map[string]func() string{"AUTHORITY": func() string { return newAuthority() }})
-	if err != nil {
-		return err
-	}
-	authority, authorityKey, err := parsePair(values["AUTHORITY"])
+	authority, authorityKey, err := p.authority(ctx)
 	if err != nil {
 		return err
 	}
@@ -58,7 +68,7 @@ func (p *Platform) ownCertificate(ctx context.Context) error {
 		return err
 	}
 	leaf := certificate(settings.Domain, ownLifetime)
-	leaf.DNSNames = []string{settings.Domain, "*." + settings.Domain}
+	leaf.DNSNames = ownNames(settings)
 	leaf.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}
 	der, err := x509.CreateCertificate(rand.Reader, leaf, authority, &key.PublicKey, authorityKey)
 	if err != nil {
@@ -70,7 +80,6 @@ func (p *Platform) ownCertificate(ctx context.Context) error {
 	}
 	chain := append(encodeCertificate(der), encodeCertificate(authority.Raw)...)
 	err = errors.Join(
-		os.WriteFile(filepath.Join(p.Dir, "authority.crt"), encodeCertificate(authority.Raw), 0o644),
 		os.WriteFile(keyFile, keyPEM, 0o600), owner.Set(keyFile, traefikUID, traefikUID),
 		os.WriteFile(certFile, chain, 0o644),
 	)
@@ -78,6 +87,102 @@ func (p *Platform) ownCertificate(ctx context.Context) error {
 		return err
 	}
 	return touch(filepath.Join(p.Compose.Path(Traefik), routesFile))
+}
+
+func ownNames(settings Settings) []string {
+	names := []string{settings.Domain, "*." + settings.Domain}
+	if settings.Previous != "" {
+		names = append(names, "*."+settings.Previous)
+	}
+	return names
+}
+
+// authority returns the authority of this node, and makes it the first time.
+func (p *Platform) authority(ctx context.Context) (*x509.Certificate, *ecdsa.PrivateKey, error) {
+	values, err := p.Vault.Ensure(ctx, vault.Service("authority"), map[string]func() string{"AUTHORITY": newAuthority})
+	if err != nil {
+		return nil, nil, err
+	}
+	return parsePair(values["AUTHORITY"])
+}
+
+func (p *Platform) authorityFile() string { return filepath.Join(p.Dir, "authority.crt") }
+
+// SaveAuthority writes the certificate of the authority to a file, for the devices that
+// should trust it. They need it before the first certificate that it signs.
+func (p *Platform) SaveAuthority(ctx context.Context) error {
+	authority, _, err := p.authority(ctx)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(p.authorityFile(), encodeCertificate(authority.Raw), 0o644)
+}
+
+// Authority returns the certificate of the authority, or nothing if there is none yet.
+func (p *Platform) Authority() string {
+	data, _ := os.ReadFile(p.authorityFile())
+	return string(data)
+}
+
+// ErrNoCertificate means that Traefik has none for a name yet.
+var ErrNoCertificate = fault.New("there is no certificate yet")
+
+// Served returns the certificate that a browser gets for a name.
+func (p *Platform) Served(ctx context.Context, host string) (*x509.Certificate, error) {
+	ctx, cancel := context.WithTimeout(ctx, serveTimeout)
+	defer cancel()
+	conn, err := p.Dial(ctx, "tcp", "traefik:443")
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+	// The caller only wants to know the certificate, whoever has signed it.
+	client := tls.Client(conn, &tls.Config{ServerName: host, InsecureSkipVerify: true})
+	if err := client.HandshakeContext(ctx); err != nil {
+		return nil, err
+	}
+	served := client.ConnectionState().PeerCertificates[0]
+	// Traefik makes one of its own as long as it has no other one.
+	if served.VerifyHostname(host) != nil {
+		return nil, ErrNoCertificate
+	}
+	return served, nil
+}
+
+// WaitForCertificate waits until a browser gets the kind of certificate that the settings
+// want.
+func (p *Platform) WaitForCertificate(ctx context.Context, settings Settings) error {
+	own := settings.Certificate.Method == choices.CertificateOwn
+	ctx, cancel := context.WithTimeout(ctx, certificateTimeout)
+	defer cancel()
+	for {
+		served, err := p.Served(ctx, settings.Host())
+		if err == nil && (served.Issuer.CommonName == authorityName) == own {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return p.whyNoCertificate(context.WithoutCancel(ctx))
+		case <-time.After(certificateInterval):
+		}
+	}
+}
+
+// whyNoCertificate finds the reason in the log of Traefik.
+func (p *Platform) whyNoCertificate(ctx context.Context) error {
+	reason := ""
+	if container, err := p.Docker.Named(ctx, Traefik); err == nil {
+		_ = p.Docker.Logs(ctx, container.ID, 500, false, func(line docker.LogLine) error {
+			if strings.Contains(line.Message, "ERR") && strings.Contains(line.Message, "acme") {
+				reason = line.Message
+			}
+			return nil
+		})
+	}
+	if reason == "" {
+		return fault.New("there is no certificate after five minutes")
+	}
+	return fault.Newf("there is no certificate after five minutes; Traefik says: %s", text.Truncate(text.Clean(reason), 400))
 }
 
 // RenewCertificate replaces the certificate that ownCertificate has made, if it ends soon.
@@ -117,7 +222,7 @@ func newAuthority() string {
 	if err != nil {
 		return ""
 	}
-	authority := certificate("Nodekeep", authorityLifetime)
+	authority := certificate(authorityName, authorityLifetime)
 	authority.IsCA, authority.MaxPathLenZero, authority.KeyUsage = true, true, x509.KeyUsageCertSign
 	der, err := x509.CreateCertificate(rand.Reader, authority, authority, &key.PublicKey, key)
 	if err != nil {

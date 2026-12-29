@@ -1,0 +1,56 @@
+import { expect, test } from '@playwright/test'
+import { confirm, signIn } from './node'
+
+test('gives an app a second address, changes it, and removes it', async ({ page }) => {
+  await signIn(page, '/routing')
+  await page.getByRole('link', { name: 'Add address' }).click()
+  await page.getByRole('combobox', { name: 'App', exact: true }).selectOption('Recipes')
+  await page.getByRole('textbox', { name: 'Address' }).fill('cook.home.example.dev')
+  await page.getByRole('combobox', { name: 'Who can open it' }).selectOption('Everyone who has an account')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await confirm(page, 'Add cook.home.example.dev')
+
+  await page.goto('/routing')
+  const row = page.getByRole('row', { name: /^cook\.home\.example\.dev/ })
+  await expect(row).toContainText('Recipes')
+  await expect(row).toContainText('Home only')
+  await row.getByRole('link', { name: 'Change cook.home.example.dev' }).click()
+  await page.getByRole('checkbox', { name: /^Reachable from the internet/ }).click()
+  await page.getByRole('button', { name: 'Save' }).click()
+  await confirm(page, 'Change cook.home.example.dev')
+
+  await page.goto('/routing')
+  await page.getByRole('button', { name: /^Internet/ }).click()
+  await page.getByRole('button', { name: 'Remove cook.home.example.dev' }).click()
+  await confirm(page, 'Remove cook.home.example.dev')
+  await page.goto('/routing')
+  await expect(page.getByRole('row', { name: /^photos/ })).toBeVisible()
+  await expect(page.getByRole('row', { name: /^cook/ })).toHaveCount(0)
+})
+
+test('gives a device a name, and tests it', async ({ page }) => {
+  await signIn(page, '/dns')
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('camera')
+  await page.getByRole('textbox', { name: 'Address of the device' }).fill('192.168.1.40')
+  await page.getByRole('button', { name: 'Add name' }).click()
+  await confirm(page, 'Add camera.home.example.dev')
+  await page.goto('/dns')
+  await expect(page.getByRole('row', { name: /^camera\.home\.example\.dev/ })).toContainText('192.168.1.40')
+  await page.getByRole('textbox', { name: 'Name to test' }).fill('printer')
+  await page.getByRole('button', { name: 'Test' }).click()
+  await expect(page.getByRole('region', { name: 'Test a name' })).toContainText('192.168.1.31')
+  await page.getByRole('button', { name: 'Remove camera.home.example.dev' }).click()
+  await confirm(page, 'Remove camera.home.example.dev')
+})
+
+test('gets the certificates over the DNS provider', async ({ page }) => {
+  await signIn(page, '/routing/domain')
+  await page.getByRole('radio', { name: /over your DNS provider/ }).check()
+  await page.getByRole('combobox', { name: 'DNS provider' }).selectOption('Cloudflare')
+  await page.getByLabel('Token').fill('fake-dns-token')
+  await page.getByRole('checkbox', { name: /to your router/ }).click()
+  await page.getByRole('button', { name: 'Save' }).click()
+  await confirm(page, 'Change the settings of the network')
+  await page.goto('/routing/domain')
+  await expect(page.getByRole('region', { name: 'From the internet' })).toContainText('203.0.113.7')
+})

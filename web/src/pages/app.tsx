@@ -111,6 +111,21 @@ function Containers({ workload }: { workload: Workload }) {
   )
 }
 
+function Addresses({ app }: { app: App }) {
+  if (app.routes.length === 0) {
+    return (
+      <Link to="/routing/address" search={{ app: app.name }} className="link">
+        Add address
+      </Link>
+    )
+  }
+  return app.routes.map(({ host }) => (
+    <Link key={host} to="/routing/address" search={{ host }} className="link block">
+      {host}
+    </Link>
+  ))
+}
+
 function secretsOf(app: App): ReactNode {
   const names = app.composition?.variables.filter((variable) => variable.hasValue).map((variable) => variable.name) ?? []
   if (names.length === 0) return 'None'
@@ -130,7 +145,7 @@ export function AppOverviewPage() {
             <Section title="About">
               <Facts
                 facts={[
-                  ['Address', app.routes.length > 0 ? app.routes.map((route) => <span key={route.host} className="block">{route.host}</span>) : 'None'],
+                  ['Address', <Addresses key="address" app={app} />],
                   ['Who can open', app.routes[0] ? `${accessOf(app.routes[0])}${app.routes[0].internet ? ', also from the internet' : ', from the home network'}` : 'Nobody'],
                   ['Source', app.source ? `GitHub, ${app.source.repository}` : 'Your compose.yaml'],
                   ['Version', `${app.version}`],

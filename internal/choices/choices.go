@@ -16,12 +16,15 @@ const (
 	CertificateOwn = "own"
 )
 
+// Cloudflare is the DNS provider whose records Nodekeep can change itself.
+const Cloudflare = "cloudflare"
+
 // Provider is a DNS provider that takes a single token.
 type Provider struct{ ID, Title, Variable string }
 
 // Providers are the DNS providers that Traefik can prove a domain with.
 var Providers = []Provider{
-	{"cloudflare", "Cloudflare", "CF_DNS_API_TOKEN"},
+	{Cloudflare, "Cloudflare", "CF_DNS_API_TOKEN"},
 	{"digitalocean", "DigitalOcean", "DO_AUTH_TOKEN"},
 	{"duckdns", "DuckDNS", "DUCKDNS_TOKEN"},
 	{"gandiv5", "Gandi", "GANDIV5_PERSONAL_ACCESS_TOKEN"},
@@ -42,6 +45,26 @@ var Resolvers = []Resolver{
 	{"quad9", "Quad9", "tls://9.9.9.9 tls://149.112.112.112", "dns.quad9.net"},
 	{"cloudflare", "Cloudflare", "tls://1.1.1.1 tls://1.0.0.1", "cloudflare-dns.com"},
 	{"google", "Google", "tls://8.8.8.8 tls://8.8.4.4", "dns.google"},
+}
+
+// ProviderTitle returns the title of a DNS provider.
+func ProviderTitle(id string) string {
+	for _, provider := range Providers {
+		if provider.ID == id {
+			return provider.Title
+		}
+	}
+	return id
+}
+
+// ResolverTitle returns the title of a resolver, or the address of one without a name.
+func ResolverTitle(id string) string {
+	for _, resolver := range Resolvers {
+		if resolver.ID == id {
+			return resolver.Title
+		}
+	}
+	return id
 }
 
 // Names returns the IDs of a list, as a sentence has them: "a, b, or c".

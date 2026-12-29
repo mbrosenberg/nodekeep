@@ -11,6 +11,7 @@ import "nodekeep/v1/container.proto";
 import "nodekeep/v1/docker.proto";
 import "nodekeep/v1/hardening.proto";
 import "nodekeep/v1/history.proto";
+import "nodekeep/v1/network.proto";
 import "nodekeep/v1/secret.proto";
 import "nodekeep/v1/security.proto";
 import "nodekeep/v1/session.proto";
@@ -124,6 +125,15 @@ service NodekeepService {
 
   // ListHardening returns the rules for the node, and which of them it fulfills.
   rpc ListHardening(ListHardeningRequest) returns (ListHardeningResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
+  // GetNetwork returns the domain, the addresses, and the names at home.
+  rpc GetNetwork(GetNetworkRequest) returns (GetNetworkResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // LookUpName asks for the addresses of a name, at home and on the internet.
+  rpc LookUpName(LookUpNameRequest) returns (LookUpNameResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
 

@@ -12,4 +12,33 @@ export const accessOptions = Object.entries(accesses)
 export const accessOf = (route: Route): string =>
   route.access === Access.GROUPS || route.access === Access.UNSPECIFIED ? route.groups.join(', ') : accesses[route.access]
 
+/** An address while the user writes it. */
+export interface RouteDraft {
+  host: string
+  container: string
+  port: string
+  access: Access
+  groups: string
+  internet: boolean
+}
+
+export const draftOf = (route?: Route): RouteDraft => ({
+  host: route?.host ?? '',
+  container: route?.container ?? '',
+  port: route?.port ? String(route.port) : '',
+  access: route?.access ?? Access.GROUPS,
+  groups: route?.groups.join(', ') ?? '',
+  internet: route?.internet ?? false,
+})
+
+export const routeOf = (draft: RouteDraft, app: string) => ({
+  host: draft.host,
+  app,
+  container: draft.container,
+  port: Number(draft.port),
+  access: draft.access,
+  groups: draft.access === Access.GROUPS ? draft.groups.split(',').map((group) => group.trim()).filter(Boolean) : [],
+  internet: draft.internet,
+})
+
 export const addressOf = (host: string) => `https://${host}`

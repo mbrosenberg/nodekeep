@@ -3,14 +3,14 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { api, messageOf, Topic, useCall } from '../api'
 import type { App, DraftAppResponse, Repository } from '../gen/nodekeep/v1/app_pb'
-import { Access } from '../gen/nodekeep/v1/route_pb'
 import { Button, ButtonLink } from '../ui/action'
-import { Choice, CodeField, Fields, SelectField, TextField, Toggle } from '../ui/form'
+import { Choice, CodeField, Fields, TextField, Toggle } from '../ui/form'
 import { when } from '../ui/format'
 import { Load, Note, Page, Section } from '../ui/parts'
 import { usePropose } from '../ui/propose'
 import { Findings } from './compose-check'
-import { accessOptions } from './routes'
+import { RouteFields } from './route-fields'
+import { draftOf, routeOf } from './routes'
 import { useComposition } from './use-composition'
 
 type Source = { case: 'repository' | 'image' | 'compose'; value: string }
@@ -179,7 +179,7 @@ function SetUpApp({ app, draft, takeOver, onBack }: { app: App; draft: DraftAppR
   const [compose, setCompose] = useState(app.compose)
   const [values, setValues] = useState<Record<string, string>>({})
   const [address, setAddress] = useState(suggested !== undefined)
-  const [route, setRoute] = useState({ host: suggested?.host ?? '', container: suggested?.container ?? '', port: String(suggested?.port ?? ''), access: suggested?.access ?? Access.GROUPS, groups: suggested?.groups.join(', ') ?? '', internet: false })
+  const [route, setRoute] = useState({ ...draftOf(suggested), internet: false })
   const [keepPorts, setKeepPorts] = useState(false)
   const propose = usePropose()
   const navigate = useNavigate()
@@ -189,7 +189,6 @@ function SetUpApp({ app, draft, takeOver, onBack }: { app: App; draft: DraftAppR
   const known = app.composition?.variables.filter((variable) => variable.hasValue).map(({ name }) => name) ?? []
   const missing = found?.variables.filter((variable) => !variable.hasValue && !known.includes(variable.name)) ?? []
   const opens = found?.services.flatMap((service) => service.publishedPorts) ?? []
-  const change = (part: Partial<typeof route>) => setRoute({ ...route, ...part })
   const save = (event: FormEvent) => {
     event.preventDefault()
     propose.mutate({
@@ -202,17 +201,7 @@ function SetUpApp({ app, draft, takeOver, onBack }: { app: App; draft: DraftAppR
         values: missing.map(({ name }) => ({ name, value: values[name] ?? '' })),
         keepPorts,
         takeOver,
-        route: address
-          ? {
-              host: route.host,
-              app: app.name,
-              container: route.container,
-              port: Number(route.port),
-              access: route.access,
-              groups: route.access === Access.GROUPS ? route.groups.split(',').map((group) => group.trim()).filter(Boolean) : [],
-              internet: route.internet,
-            }
-          : undefined,
+        route: address ? routeOf(route, app.name) : undefined,
       },
     })
   }
@@ -250,25 +239,7 @@ function SetUpApp({ app, draft, takeOver, onBack }: { app: App; draft: DraftAppR
           <div className="card">
             <Toggle title="People open it in the browser" text="Nodekeep creates the address and its certificate." checked={address} onChange={setAddress} />
           </div>
-          {address && (
-            <>
-              <Fields>
-                <TextField title="Address" value={route.host} onChange={(host) => change({ host })} required />
-                <SelectField
-                  title="Container"
-                  value={route.container}
-                  onChange={(container) => change({ container, port: String(found?.services.find((service) => service.container === container)?.ports[0] ?? route.port) })}
-                  options={(found?.services ?? []).map((service) => [service.container, service.container])}
-                />
-                <TextField title="Port in the container" numeric value={route.port} onChange={(port) => change({ port: port.replace(/\D/g, '') })} required />
-                <SelectField title="Who can open it" value={String(route.access)} onChange={(access) => change({ access: Number(access) as Access })} options={accessOptions} />
-                {route.access === Access.GROUPS && <TextField title="Groups" value={route.groups} onChange={(groups) => change({ groups })} hint="Separate several with a comma" required />}
-              </Fields>
-              <div className="card">
-                <Toggle title="Reachable from the internet" text="Otherwise only from your home network." checked={route.internet} onChange={(internet) => change({ internet })} />
-              </div>
-            </>
-          )}
+          {address && <RouteFields route={route} onChange={setRoute} services={found?.services ?? []} />}
         </Section>
         {opens.length > 0 && (
           <Section title="Ports of the node">

@@ -41,6 +41,16 @@ Set the address of the node as the DNS server in your router. All devices then f
 
 Open the link from the end of the setup, and add a passkey. It works once, for 24 hours. From then on, you sign in at `https://nodekeep.home.example.dev`.
 
+## Reach it from the internet
+
+An app is reachable from the internet once three things are true:
+
+1. **Its address allows it.** Turn on "Reachable from the internet" for the address under Routing.
+2. **Your router forwards port 443** (TCP) to the node. Nodekeep cannot do this for you.
+3. **The name leads to your router.** Under Routing, "Domain and certificate", Nodekeep can keep this record current at Cloudflare. At any other provider, add an A record for `*.home.example.dev` with the public address of your router.
+
+Everything else stays at home, also when somebody knows its name.
+
 ## If something does not work
 
 Sign in to the node with SSH and run:

@@ -450,6 +450,18 @@ func (e *Engine) Running(id string) *Run {
 	return e.running[id]
 }
 
+// Asking returns a run that waits for the user, or nil.
+func (e *Engine) Asking() *Run {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, run := range e.running {
+		if run.Question() != nil {
+			return run
+		}
+	}
+	return nil
+}
+
 // Close lets the runs in progress end, until ctx is done. It then cancels them.
 func (e *Engine) Close(ctx context.Context) {
 	e.mu.Lock()

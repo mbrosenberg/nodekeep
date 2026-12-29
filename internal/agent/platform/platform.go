@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,6 +24,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/owner"
 	"github.com/mbrosenberg/nodekeep/internal/agent/pocketid"
+	"github.com/mbrosenberg/nodekeep/internal/agent/rest"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
 	"github.com/mbrosenberg/nodekeep/internal/choices"
@@ -121,15 +123,19 @@ type Platform struct {
 	Runner  command.Runner
 	Vault   *vault.Client
 	People  *pocketid.Client
+	// Dial connects to a container by its name, and Internet to the rest of the world.
+	Dial     rest.Dial
+	Internet *http.Client
 }
 
 // New completes p with clients for OpenBao and Pocket ID.
 func New(p Platform) *Platform {
-	p.Vault = vault.New(vault.Address, filepath.Join(p.keys(), "agent.json"), p.Docker.DialContext)
+	p.Dial, p.Internet = p.Docker.DialContext, &http.Client{Timeout: 20 * time.Second}
+	p.Vault = vault.New(vault.Address, filepath.Join(p.keys(), "agent.json"), p.Dial)
 	p.People = pocketid.New(InternalPocketID, func(ctx context.Context) (string, error) {
 		values, err := p.Vault.Values(ctx, vault.Service(PocketID))
 		return values["API_KEY"], err
-	}, p.Docker.DialContext)
+	}, p.Dial)
 	return &p
 }
 
@@ -278,6 +284,9 @@ func render(stack compose.Stack, v view) error {
 
 func dnsRecords(settings Settings, routes []Route) []dnsRecord {
 	records := []dnsRecord{{settings.Domain, "A", settings.Address}}
+	if settings.Previous != "" {
+		records = append(records, dnsRecord{settings.Previous, "A", settings.Address})
+	}
 	add := func(name, value string) {
 		kind := "A"
 		if strings.Contains(value, ":") {
@@ -382,7 +391,7 @@ func (p *Platform) prepare(ctx context.Context, name string, log func(string)) e
 		if err := p.ensureNetworks(ctx, networks(routes), false); err != nil {
 			return err
 		}
-		return p.ownCertificate(ctx)
+		return errors.Join(p.SaveAuthority(ctx), p.ownCertificate(ctx))
 	case Nodekeep:
 		return p.buildServer(ctx, log)
 	}

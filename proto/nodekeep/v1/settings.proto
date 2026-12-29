@@ -24,6 +24,11 @@ message Settings {
   Certificate certificate = 3;
   // Name or address of the resolver for all names on the internet.
   string resolver = 4;
+  // Whether Nodekeep itself can be opened from the internet.
+  bool internet = 5;
+  // Whether Nodekeep keeps a record on the internet that leads all names below the domain to
+  // the router at home. It needs Cloudflare.
+  bool public_record = 6;
 }
 
 // Certificate says how the node gets its certificate.

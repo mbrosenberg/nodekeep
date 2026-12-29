@@ -111,6 +111,12 @@ const (
 	// NodekeepServiceListHardeningProcedure is the fully-qualified name of the NodekeepService's
 	// ListHardening RPC.
 	NodekeepServiceListHardeningProcedure = "/nodekeep.v1.NodekeepService/ListHardening"
+	// NodekeepServiceGetNetworkProcedure is the fully-qualified name of the NodekeepService's
+	// GetNetwork RPC.
+	NodekeepServiceGetNetworkProcedure = "/nodekeep.v1.NodekeepService/GetNetwork"
+	// NodekeepServiceLookUpNameProcedure is the fully-qualified name of the NodekeepService's
+	// LookUpName RPC.
+	NodekeepServiceLookUpNameProcedure = "/nodekeep.v1.NodekeepService/LookUpName"
 	// NodekeepServicePlanChangeProcedure is the fully-qualified name of the NodekeepService's
 	// PlanChange RPC.
 	NodekeepServicePlanChangeProcedure = "/nodekeep.v1.NodekeepService/PlanChange"
@@ -197,6 +203,10 @@ type NodekeepServiceClient interface {
 	GetVulnerability(context.Context, *connect.Request[v1.GetVulnerabilityRequest]) (*connect.Response[v1.GetVulnerabilityResponse], error)
 	// ListHardening returns the rules for the node, and which of them it fulfills.
 	ListHardening(context.Context, *connect.Request[v1.ListHardeningRequest]) (*connect.Response[v1.ListHardeningResponse], error)
+	// GetNetwork returns the domain, the addresses, and the names at home.
+	GetNetwork(context.Context, *connect.Request[v1.GetNetworkRequest]) (*connect.Response[v1.GetNetworkResponse], error)
+	// LookUpName asks for the addresses of a name, at home and on the internet.
+	LookUpName(context.Context, *connect.Request[v1.LookUpNameRequest]) (*connect.Response[v1.LookUpNameResponse], error)
 	// PlanChange says exactly what a change will do, and changes nothing.
 	PlanChange(context.Context, *connect.Request[v1.PlanChangeRequest]) (*connect.Response[v1.PlanChangeResponse], error)
 	// GetPlan returns a plan that was not applied yet, to the user who made it.
@@ -405,6 +415,20 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
+		getNetwork: connect.NewClient[v1.GetNetworkRequest, v1.GetNetworkResponse](
+			httpClient,
+			baseURL+NodekeepServiceGetNetworkProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("GetNetwork")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		lookUpName: connect.NewClient[v1.LookUpNameRequest, v1.LookUpNameResponse](
+			httpClient,
+			baseURL+NodekeepServiceLookUpNameProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("LookUpName")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
 		planChange: connect.NewClient[v1.PlanChangeRequest, v1.PlanChangeResponse](
 			httpClient,
 			baseURL+NodekeepServicePlanChangeProcedure,
@@ -499,6 +523,8 @@ type nodekeepServiceClient struct {
 	listVulnerabilities *connect.Client[v1.ListVulnerabilitiesRequest, v1.ListVulnerabilitiesResponse]
 	getVulnerability    *connect.Client[v1.GetVulnerabilityRequest, v1.GetVulnerabilityResponse]
 	listHardening       *connect.Client[v1.ListHardeningRequest, v1.ListHardeningResponse]
+	getNetwork          *connect.Client[v1.GetNetworkRequest, v1.GetNetworkResponse]
+	lookUpName          *connect.Client[v1.LookUpNameRequest, v1.LookUpNameResponse]
 	planChange          *connect.Client[v1.PlanChangeRequest, v1.PlanChangeResponse]
 	getPlan             *connect.Client[v1.GetPlanRequest, v1.GetPlanResponse]
 	applyPlan           *connect.Client[v1.ApplyPlanRequest, v1.ApplyPlanResponse]
@@ -636,6 +662,16 @@ func (c *nodekeepServiceClient) ListHardening(ctx context.Context, req *connect.
 	return c.listHardening.CallUnary(ctx, req)
 }
 
+// GetNetwork calls nodekeep.v1.NodekeepService.GetNetwork.
+func (c *nodekeepServiceClient) GetNetwork(ctx context.Context, req *connect.Request[v1.GetNetworkRequest]) (*connect.Response[v1.GetNetworkResponse], error) {
+	return c.getNetwork.CallUnary(ctx, req)
+}
+
+// LookUpName calls nodekeep.v1.NodekeepService.LookUpName.
+func (c *nodekeepServiceClient) LookUpName(ctx context.Context, req *connect.Request[v1.LookUpNameRequest]) (*connect.Response[v1.LookUpNameResponse], error) {
+	return c.lookUpName.CallUnary(ctx, req)
+}
+
 // PlanChange calls nodekeep.v1.NodekeepService.PlanChange.
 func (c *nodekeepServiceClient) PlanChange(ctx context.Context, req *connect.Request[v1.PlanChangeRequest]) (*connect.Response[v1.PlanChangeResponse], error) {
 	return c.planChange.CallUnary(ctx, req)
@@ -738,6 +774,10 @@ type NodekeepServiceHandler interface {
 	GetVulnerability(context.Context, *connect.Request[v1.GetVulnerabilityRequest]) (*connect.Response[v1.GetVulnerabilityResponse], error)
 	// ListHardening returns the rules for the node, and which of them it fulfills.
 	ListHardening(context.Context, *connect.Request[v1.ListHardeningRequest]) (*connect.Response[v1.ListHardeningResponse], error)
+	// GetNetwork returns the domain, the addresses, and the names at home.
+	GetNetwork(context.Context, *connect.Request[v1.GetNetworkRequest]) (*connect.Response[v1.GetNetworkResponse], error)
+	// LookUpName asks for the addresses of a name, at home and on the internet.
+	LookUpName(context.Context, *connect.Request[v1.LookUpNameRequest]) (*connect.Response[v1.LookUpNameResponse], error)
 	// PlanChange says exactly what a change will do, and changes nothing.
 	PlanChange(context.Context, *connect.Request[v1.PlanChangeRequest]) (*connect.Response[v1.PlanChangeResponse], error)
 	// GetPlan returns a plan that was not applied yet, to the user who made it.
@@ -942,6 +982,20 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
+	nodekeepServiceGetNetworkHandler := connect.NewUnaryHandler(
+		NodekeepServiceGetNetworkProcedure,
+		svc.GetNetwork,
+		connect.WithSchema(nodekeepServiceMethods.ByName("GetNetwork")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceLookUpNameHandler := connect.NewUnaryHandler(
+		NodekeepServiceLookUpNameProcedure,
+		svc.LookUpName,
+		connect.WithSchema(nodekeepServiceMethods.ByName("LookUpName")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
 	nodekeepServicePlanChangeHandler := connect.NewUnaryHandler(
 		NodekeepServicePlanChangeProcedure,
 		svc.PlanChange,
@@ -1058,6 +1112,10 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 			nodekeepServiceGetVulnerabilityHandler.ServeHTTP(w, r)
 		case NodekeepServiceListHardeningProcedure:
 			nodekeepServiceListHardeningHandler.ServeHTTP(w, r)
+		case NodekeepServiceGetNetworkProcedure:
+			nodekeepServiceGetNetworkHandler.ServeHTTP(w, r)
+		case NodekeepServiceLookUpNameProcedure:
+			nodekeepServiceLookUpNameHandler.ServeHTTP(w, r)
 		case NodekeepServicePlanChangeProcedure:
 			nodekeepServicePlanChangeHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetPlanProcedure:
@@ -1185,6 +1243,14 @@ func (UnimplementedNodekeepServiceHandler) GetVulnerability(context.Context, *co
 
 func (UnimplementedNodekeepServiceHandler) ListHardening(context.Context, *connect.Request[v1.ListHardeningRequest]) (*connect.Response[v1.ListHardeningResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListHardening is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) GetNetwork(context.Context, *connect.Request[v1.GetNetworkRequest]) (*connect.Response[v1.GetNetworkResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetNetwork is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) LookUpName(context.Context, *connect.Request[v1.LookUpNameRequest]) (*connect.Response[v1.LookUpNameResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.LookUpName is not implemented"))
 }
 
 func (UnimplementedNodekeepServiceHandler) PlanChange(context.Context, *connect.Request[v1.PlanChangeRequest]) (*connect.Response[v1.PlanChangeResponse], error) {

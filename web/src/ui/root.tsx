@@ -1,5 +1,5 @@
 import { Navigate, Outlet, useRouterState } from '@tanstack/react-router'
-import { api, isSignedOut, useCall } from '../api'
+import { api, isSignedOut, Topic, useCall } from '../api'
 import { Load, Page } from './parts'
 import { Shell } from './shell'
 
@@ -10,7 +10,7 @@ export function Root() {
 }
 
 function SignedIn({ href }: { href: string }) {
-  const session = useCall(['session'], (signal) => api.getSession({}, { signal }))
+  const session = useCall(['session'], (signal) => api.getSession({}, { signal }), { topics: [Topic.RUNS] })
   if (isSignedOut(session.error)) return <Navigate to="/sign-in" search={{ return_to: href }} />
   return (
     <Load from={session}>

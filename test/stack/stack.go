@@ -4,6 +4,7 @@ package stack
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -11,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
@@ -27,6 +29,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/identity"
 	"github.com/mbrosenberg/nodekeep/internal/agent/metrics"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
+	"github.com/mbrosenberg/nodekeep/internal/agent/pocketid"
 	"github.com/mbrosenberg/nodekeep/internal/agent/scan"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
@@ -48,6 +51,8 @@ type Stack struct {
 	Engine   *fake.Engine
 	Host     *fake.Host
 	Vault    *fake.Vault
+	People   *fake.People
+	Internet *fake.Internet
 	Store    *store.Store
 
 	stop []func()
@@ -59,7 +64,7 @@ var trial = 3 * time.Minute
 // Start starts everything on free ports, or the web interface on address if it is not
 // empty. dir takes the sockets.
 func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err error) {
-	s := &Stack{Identity: fake.NewIdentity(clientID), Engine: fake.NewEngine(filepath.Join(dir, "volumes")), Vault: fake.NewVault(), Socket: filepath.Join(dir, "agent.sock")}
+	s := &Stack{Identity: fake.NewIdentity(clientID), Engine: fake.NewEngine(filepath.Join(dir, "volumes")), Vault: fake.NewVault(), People: fake.NewPeople(), Internet: fake.NewInternet(), Socket: filepath.Join(dir, "agent.sock")}
 	if err := addVolumes(s.Engine.Volumes); err != nil {
 		return nil, err
 	}
@@ -99,7 +104,7 @@ func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err er
 		return nil, err
 	}
 	hosted := apps.New(services)
-	internet := &http.Client{Transport: fake.NewInternet()}
+	internet := services.Internet
 	hosted.GitHub.HTTP, hosted.Registry.HTTP = internet, internet
 	if err := s.addApps(ctx, hosted); err != nil {
 		return nil, err
@@ -119,7 +124,7 @@ func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err er
 		Version: version.Get(), Allowlist: allowlist, Store: s.Store, Events: bus, Changes: changes,
 		Docker: engine, Host: collector, Platform: services, Apps: hosted, Metrics: recorder,
 		Packages: packages, Hardening: &hardening.Node{Root: s.Host.Root, Runner: s.Host, Packages: packages}, Trial: trial,
-		Scanner:  scanner,
+		Scanner: scanner, LookUp: s.lookUp,
 		Identity: identity.NewVerifier(func(context.Context) (string, error) { return s.Identity.URL, nil }, clientID, oidc.NewRemoteKeySet(ctx, s.Identity.URL+"/.well-known/jwks.json")),
 	})
 	if missing := changes.Missing(); len(missing) > 0 {
@@ -180,10 +185,32 @@ func (s *Stack) platform(ctx context.Context, dir string, engine *docker.Client)
 	); err != nil {
 		return nil, err
 	}
-	services.Vault = vault.New(address, filepath.Join(keys, "agent.json"), (&net.Dialer{}).DialContext)
+	direct := (&net.Dialer{}).DialContext
+	services.Vault = vault.New(address, filepath.Join(keys, "agent.json"), direct)
+	services.Internet = &http.Client{Transport: s.Internet}
+	people, err := s.serve("tcp", "127.0.0.1:0", s.People)
+	if err != nil {
+		return nil, err
+	}
+	services.People = pocketid.New(people, func(context.Context) (string, error) { return "fake", nil }, direct)
+	// Only the certificates of Traefik matter.
+	traefik, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return nil, err
+	}
+	s.run(&http.Server{}, tls.NewListener(traefik, fake.Certificates(func() string {
+		if settings, err := services.Settings(context.Background()); err == nil && settings.Certificate.Method == choices.CertificateOwn {
+			return "Nodekeep"
+		}
+		return "Example CA"
+	})))
+	services.Dial = func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return direct(ctx, network, traefik.Addr().String())
+	}
 	s.Vault.Set(vault.Service(platform.PocketID), map[string]string{"ENCRYPTION_KEY": "fake", "API_KEY": "fake"})
 	return services, services.SaveSettings(ctx, actor, platform.Settings{
 		Domain: "home.example.dev", Address: "192.168.1.20", Resolver: "quad9", Certificate: platform.Certificate{Method: choices.CertificateHTTPS, Email: "alex@example.com"},
+		Records: []platform.Record{{Name: "printer.home.example.dev", Address: "192.168.1.31"}},
 	})
 }
 
@@ -228,6 +255,19 @@ func (s *Stack) addApps(ctx context.Context, hosted *apps.Apps) error {
 		route("photos", platform.Route{Access: platform.AccessGroups, Groups: []string{"family"}}),
 		route("recipes", platform.Route{Access: platform.AccessPublic}),
 	)
+}
+
+// lookUp answers like CoreDNS for the names below the domain, and like the internet for a few.
+func (s *Stack) lookUp(_ context.Context, server, name string) ([]string, error) {
+	switch {
+	case server == "192.168.1.20" && name == "printer.home.example.dev":
+		return []string{"192.168.1.31"}, nil
+	case server == "192.168.1.20" && strings.HasSuffix(name, ".home.example.dev"):
+		return []string{server}, nil
+	case name == "example.com":
+		return []string{"203.0.113.80"}, nil
+	}
+	return nil, &net.DNSError{Name: name, IsNotFound: true}
 }
 
 func (s *Stack) serve(network, address string, handler http.Handler) (string, error) {

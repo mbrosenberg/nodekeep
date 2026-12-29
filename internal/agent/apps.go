@@ -493,7 +493,7 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 	}}
 	steps := []change.Step{start, save}
 	if request.GetRoute() != nil {
-		route, err := s.checkRoute(ctx, name, request.GetRoute())
+		route, err := s.checkRoute(ctx, name, "", request.GetRoute())
 		if err != nil {
 			return nil, err
 		}
@@ -503,7 +503,8 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 		differ("Address", "https://"+route.Host)
 		differ("Who can open it", describeAccess(route))
 		// The app joins the network of its address when it starts, so the address comes first.
-		steps = []change.Step{s.saveRouteStep(user, route), start, save, s.refreshStep()}
+		steps = []change.Step{s.routeStep("Save the address", user, nil, &route), start, save, s.refreshStep()}
+		plan.Locks, plan.Topics = append(plan.Locks, networkLock), append(plan.Topics, nodekeepv1.Topic_TOPIC_NETWORK)
 		plan.Summary = app.Title + " works at https://" + route.Host + "."
 	}
 	if len(replaced) > 0 {
@@ -603,6 +604,9 @@ func (s *service) planRemoveApp(ctx context.Context, user store.User, c *nodekee
 				}
 			}
 		}
+	}
+	if len(routes) > 0 {
+		plan.Locks, plan.Topics = append(plan.Locks, networkLock), append(plan.Topics, nodekeepv1.Topic_TOPIC_NETWORK)
 	}
 	for _, route := range routes {
 		plan.Steps = append(plan.Steps, change.Step{Title: "Remove " + route.Host, Do: func(ctx context.Context, _ *change.Run) error {

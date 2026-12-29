@@ -110,9 +110,10 @@ func (r *Run) Question() *Question {
 
 func (r *Run) setQuestion(question *Question) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	r.question = question
 	r.notify()
+	r.mu.Unlock()
+	r.engine.events.Publish(nodekeepv1.Topic_TOPIC_RUNS)
 }
 
 // try waits until the user agrees to what a step has changed, or takes it back.
