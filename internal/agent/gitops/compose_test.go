@@ -25,6 +25,16 @@ func writeFiles(t *testing.T, directory string, files map[string]string) {
 	}
 }
 
+func symlink(t *testing.T, target, link string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func newTree(t *testing.T, files map[string]string) tree {
 	t.Helper()
 	directory := t.TempDir()
@@ -220,13 +230,7 @@ func TestSymbolicLinks(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			tree := newTree(t, tt.files)
 			for link, target := range tt.links {
-				path := filepath.Join(tree.root, link)
-				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Symlink(target, path); err != nil {
-					t.Fatal(err)
-				}
+				symlink(t, target, filepath.Join(tree.root, link))
 			}
 			_, err := tree.load("app")
 			if tt.ok && err != nil {

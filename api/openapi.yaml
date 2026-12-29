@@ -251,6 +251,8 @@ paths:
                         url: /admin/backups
                         status: unknown
                         requiresStepUp: true
+                adminLinks:
+                  openbao: https://openbao.example.home.arpa/
         '401':
           $ref: '#/components/responses/Unauthorized'
         '500':
@@ -2001,6 +2003,16 @@ components:
             $ref: '#/components/schemas/LauncherGroup'
         instance:
           $ref: '#/components/schemas/InstanceInfo'
+        adminLinks:
+          type: object
+          description: |
+            Addresses of the web interfaces of platform services, by the ID of the
+            service, such as `openbao`, `pocket-id`, or `traefik`. Present only for
+            administrators, and only if the installation has any.
+          additionalProperties:
+            type: string
+            format: uri
+            pattern: '^https?://'
 
     InstanceInfo:
       description: Facts about this installation. Host details are present only for administrators.

@@ -53,6 +53,23 @@ func TestParseConfig(t *testing.T) {
 		t.Errorf("configuration repository = %q on branch %q, %v", cfg.configRepo, cfg.configBranch, err)
 	}
 
+	// Off by default. The variable has a name of its own, without AGENT.
+	if len(cfg.envFileDirs) != 0 {
+		t.Errorf("directories for env_file = %q, want none", cfg.envFileDirs)
+	}
+	t.Setenv("NODEKEEP_ENV_FILE_DIR", "/srv/env, /etc/stacks/env")
+	if cfg, err = parseConfig(nil); err != nil || !slices.Equal(cfg.envFileDirs, []string{"/srv/env", "/etc/stacks/env"}) {
+		t.Errorf("directories for env_file = %q, %v", cfg.envFileDirs, err)
+	}
+	if cfg, err = parseConfig([]string{"--env-file-dir", "/a", "--env-file-dir", "/b,/c"}); err != nil || !slices.Equal(cfg.envFileDirs, []string{"/a", "/b", "/c"}) {
+		t.Errorf("directories for env_file = %q, %v; want those of the flags alone", cfg.envFileDirs, err)
+	}
+	t.Setenv("NODEKEEP_AGENT_CONFIG_REPO", "")
+	if _, err := parseConfig(nil); err == nil {
+		t.Error("a directory for env_file without a configuration repository was accepted")
+	}
+	t.Setenv("NODEKEEP_ENV_FILE_DIR", "")
+
 	t.Setenv("NODEKEEP_AGENT_OPENBAO_ADDR", "unix:///run/openbao/openbao.sock")
 	if cfg, err = parseConfig([]string{"--openbao-token-file", "/etc/nodekeep/openbao-token"}); err != nil || cfg.openbao.Address != "unix:///run/openbao/openbao.sock" || cfg.openbao.TokenFile != "/etc/nodekeep/openbao-token" {
 		t.Errorf("OpenBao = %+v, %v", cfg.openbao, err)

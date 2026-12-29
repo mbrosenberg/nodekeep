@@ -69,6 +69,13 @@ describe('App', () => {
     expect((await screen.findByRole('link', { name: 'Sign in' })).getAttribute('href')).toBe('/auth/login?returnTo=%2Fadmin%2Fapps')
   })
 
+  it('returns to the part of the page that the address names', async () => {
+    window.history.replaceState(null, '', '/admin/apps?stack=docs')
+    serve(null)
+    render(<App />)
+    expect((await screen.findByRole('link', { name: 'Sign in' })).getAttribute('href')).toBe('/auth/login?returnTo=%2Fadmin%2Fapps%3Fstack%3Ddocs')
+  })
+
   it('reports a failed sign-in', async () => {
     window.history.replaceState(null, '', '/?login=failed')
     serve(null)

@@ -361,12 +361,7 @@ func TestLinksDoNotRevealFiles(t *testing.T) {
 		"shared/real.env":         "A=1\n", ".git/config": "[remote \"origin\"]\n\turl = https://token@git.example.net/config.git\n",
 	})
 	for link, target := range map[string]string{"stacks/app/first.env": "second.env", "stacks/app/second.env": "../../shared/link.env", "shared/link.env": "real.env", "stacks/loop/compose.yaml": "compose.yaml"} {
-		if err := os.MkdirAll(filepath.Dir(filepath.Join(tree.root, link)), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Symlink(target, filepath.Join(tree.root, link)); err != nil {
-			t.Fatal(err)
-		}
+		symlink(t, target, filepath.Join(tree.root, link))
 	}
 	if path, err := tree.resolve(filepath.Join(tree.root, "stacks/app"), "first.env"); err != nil || path != filepath.Join(tree.root, "shared/real.env") {
 		t.Errorf("resolve() of links within the repository = %q, %v", path, err)
@@ -376,5 +371,80 @@ func TestLinksDoNotRevealFiles(t *testing.T) {
 	}
 	if _, err := tree.load("loop"); err == nil || !strings.Contains(err.Error(), "too many symbolic links") {
 		t.Errorf("load() of a link to itself = %v", err)
+	}
+}
+
+// TestEnvDirIsBounded checks that files in a directory for env_file have the same
+// limits as those in the repository, and that nothing in them is shown.
+func TestEnvDirIsBounded(t *testing.T) {
+	var doubling strings.Builder
+	doubling.WriteString("V0=0123456789abcdef\n")
+	for i := 1; i < 26; i++ {
+		fmt.Fprintf(&doubling, "V%d=${V%d}${V%d}\n", i, i-1, i-1)
+	}
+	variables := ""
+	for i := range maxVariables + 1 {
+		variables += fmt.Sprintf("K%d=1\n", i)
+	}
+	const secret = "hunter2-hunter2"
+	for name, tt := range map[string]struct{ content, setting, want string }{
+		"large file":            {strings.Repeat("# comment\n", maxFileBytes/10+1), "ENV_DIR/a.env", "file 1 of env_file is too large"},
+		"values that double":    {doubling.String(), "ENV_DIR/a.env", "a value is longer than 64 KiB"},
+		"variables":             {variables, "ENV_DIR/a.env", "more than 10000 variables"},
+		"files":                 {"", "[" + strings.Repeat("ENV_DIR/a.env, ", maxEnvFiles) + "ENV_DIR/a.env]", "more than 32 files in env_file"},
+		"byte order mark":       {"\uFEFFA=1\n", "ENV_DIR/a.env", "starts with a byte order mark"},
+		"variable of the agent": {"A=$DOCKER_HOST\n", "ENV_DIR/a.env", "belongs to the agent or to Compose"},
+		"not a variable":        {secret + " " + secret + "\n", "ENV_DIR/a.env", "line 1 is not a variable"},
+		"open quote":            {"A='" + secret + "\n", "ENV_DIR/a.env", "the quote on line 1 is not closed"},
+		"invalid value":         {"A=" + secret + "${\n", "ENV_DIR/a.env", "line 1: invalid use of $"},
+		"format":                {"A=" + secret + "\n", "[{path: ENV_DIR/a.env, format: raw}]", "has a format"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tree := newTreeWithEnvDir(t, map[string]string{"stacks/app/compose.yaml": webWith("env_file: " + tt.setting)}, newEnvDir(t, map[string]string{"a.env": tt.content}))
+			var stack definition
+			elapsed, allocated := measure(func() { stack = tree.definition("app") })
+			if stack.invalid == nil || !strings.Contains(stack.invalid.Error(), tt.want) {
+				t.Fatalf("invalid = %.200v, want %q", stack.invalid, tt.want)
+			}
+			if strings.Contains(fmt.Sprint(stack.summary()), secret) {
+				t.Errorf("the result reveals a value: %+v", stack.summary())
+			}
+			if elapsed > 3*time.Second || allocated > 96<<20 {
+				t.Errorf("reading took %s and allocated %d MiB", elapsed, allocated>>20)
+			}
+		})
+	}
+
+	// So is what comparing other settings with the directories takes.
+	var list, values strings.Builder
+	for i := range 600 {
+		fmt.Fprintf(&list, "'/srv/%d:/%d', ", i, i)
+	}
+	services := ""
+	for i := range maxServices {
+		services += fmt.Sprintf("  s%d: {image: a, volumes: *v}\n", i)
+	}
+	fmt.Fprintf(&values, "V=%s\n", strings.Repeat("a/", 30_000))
+	links := map[string]string{}
+	for i := range 40 {
+		links[fmt.Sprintf("stacks/app/l%d", i)] = strings.Repeat(fmt.Sprintf("l%d/", (i+1)%40), 100)
+	}
+	for name, compose := range map[string]string{
+		"many volumes": "x-v: &v [" + list.String() + "]\nservices:\n" + services,
+		"long paths":   "services: {web: {image: a, future: [" + strings.Repeat("'$V', ", 60) + "]}}\n",
+		"links":        "services: {web: {image: a, future: [" + strings.Repeat("l0/x, ", 1000) + "]}}\n",
+	} {
+		tree := newTreeWithEnvDir(t, map[string]string{"stacks/app/compose.yaml": compose, "stacks/app/.env": values.String()}, newEnvDir(t, nil))
+		for link, target := range links {
+			symlink(t, target, filepath.Join(tree.root, link))
+		}
+		var err error
+		elapsed, allocated := measure(func() { _, err = tree.load("app") })
+		if !errors.Is(err, errPathParts) {
+			t.Errorf("%s: load() = %.200v, want %v", name, err, errPathParts)
+		}
+		if elapsed > 3*time.Second || allocated > 256<<20 {
+			t.Errorf("%s: reading took %s and allocated %d MiB", name, elapsed, allocated>>20)
+		}
 	}
 }

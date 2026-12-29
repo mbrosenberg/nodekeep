@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"regexp"
@@ -39,6 +40,9 @@ type Config struct {
 	// BaseDomain is shown in the greeting.
 	BaseDomain   string        `json:"baseDomain"`
 	Applications []Application `json:"applications"`
+	// AdminLinks are the addresses of the web interfaces of platform services, by
+	// the ID of the service, such as "openbao". Only administrators see them.
+	AdminLinks map[string]string `json:"adminLinks"`
 }
 
 var validID = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
@@ -76,6 +80,14 @@ func (c Config) validate() error {
 		}
 		if err := validateURL(app.URL); err != nil {
 			return fmt.Errorf("application %q: %w", app.ID, err)
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(c.AdminLinks)) {
+		if !validID.MatchString(id) {
+			return fmt.Errorf("adminLinks: id %q must consist of lowercase letters, digits, and single hyphens", id)
+		}
+		if err := validateURL(c.AdminLinks[id]); err != nil {
+			return fmt.Errorf("adminLinks: %q: %w", id, err)
 		}
 	}
 	return nil

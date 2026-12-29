@@ -17,12 +17,14 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"unicode"
 	"unicode/utf8"
 
 	"go.yaml.in/yaml/v3"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
+	"github.com/mbrosenberg/nodekeep/internal/secrets"
 )
 
 const (
@@ -100,12 +102,19 @@ type definition struct {
 	// out of every message.
 	secrets map[string]struct{}
 	// files are the files that define the stack, relative to the repository and
-	// without symbolic links.
+	// without symbolic links. Those in a directory for env_file are not among them.
 	files []string
+	// mentioned are the secrets whose paths the files in a directory for env_file
+	// contain.
+	mentioned map[secrets.Path]struct{}
 }
 
 // tree gives access to the files of the repository.
-type tree struct{ root string }
+type tree struct {
+	root string
+	// envDirs are the other directories whose files env_file may name.
+	envDirs envDirs
+}
 
 // openTree returns the tree at directory.
 func openTree(directory string) (tree, error) {
@@ -113,7 +122,7 @@ func openTree(directory string) (tree, error) {
 	if err != nil {
 		return tree{}, fmt.Errorf("the configuration repository cannot be opened: %w", withoutPath(err))
 	}
-	return tree{root}, nil
+	return tree{root: root}, nil
 }
 
 // withoutPath reduces an error of the file system to its cause.
@@ -187,12 +196,22 @@ func (t tree) resolve(directory, name string) (string, error) {
 // itself is not: it holds settings and credentials of the host, not
 // configuration.
 func (t tree) contains(path string) bool {
+	return within(t.root, path) && !within(filepath.Join(t.root, ".git"), path)
+}
+
+// open opens a resolved path. Even if somebody replaces a part of it by a symbolic
+// link meanwhile, the file is within the tree, and a named pipe does not block.
+func (t tree) open(path string) (*os.File, error) {
 	relative, err := filepath.Rel(t.root, path)
-	if err != nil || !filepath.IsLocal(relative) {
-		return false
+	if err != nil {
+		return nil, err
 	}
-	first, _, _ := strings.Cut(relative, string(filepath.Separator))
-	return first != ".git"
+	root, err := os.OpenRoot(t.root)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	return root.OpenFile(relative, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 }
 
 // read returns the content of a regular file, and its resolved path.
@@ -200,18 +219,18 @@ func (t tree) read(directory, name string) (content []byte, path string, err err
 	if path, err = t.resolve(directory, name); err != nil {
 		return nil, "", err
 	}
-	info, err := os.Stat(path)
+	file, err := t.open(path)
+	if err != nil {
+		return nil, "", withoutPath(err)
+	}
+	defer file.Close()
+	info, err := file.Stat()
 	if err != nil {
 		return nil, "", withoutPath(err)
 	}
 	if !info.Mode().IsRegular() {
 		return nil, "", errors.New("is not a regular file")
 	}
-	file, err := os.Open(path)
-	if err != nil {
-		return nil, "", withoutPath(err)
-	}
-	defer file.Close()
 	content, err = io.ReadAll(io.LimitReader(file, maxFileBytes+1))
 	if err != nil {
 		return nil, "", withoutPath(err)
@@ -367,7 +386,7 @@ func (d *definition) track(t tree, path string) {
 // load reads the definition of a stack. If the definition is invalid, the result
 // still tells where it is.
 func (t tree) load(name string) (definition, error) {
-	stack := definition{name: name, path: filepath.ToSlash(filepath.Join(stacksDirectory, name, composeFile))}
+	stack := definition{name: name, path: filepath.ToSlash(filepath.Join(stacksDirectory, name, composeFile)), mentioned: map[secrets.Path]struct{}{}}
 	if !ValidName(name) {
 		return stack, ErrInvalidName
 	}
@@ -467,6 +486,9 @@ func (t tree) load(name string) (definition, error) {
 	}
 	if len(stack.services) == 0 {
 		return stack, fmt.Errorf("%s defines no services", composeFile)
+	}
+	if err := t.envDirs.protect(stack.directory, &document); err != nil {
+		return stack, fmt.Errorf("%s: %w", composeFile, err)
 	}
 	return stack, nil
 }
@@ -669,7 +691,7 @@ func (t tree) parseService(stack *definition, name string, raw rawService, get l
 		if file.Format != "" {
 			return service{}, fmt.Errorf("%s has a format, which is not supported", entry)
 		}
-		content, path, err := t.read(stack.directory, file.Path)
+		content, path, host, err := t.readEnvFile(stack.directory, file.Path)
 		if errors.Is(err, fs.ErrNotExist) {
 			if !file.required() {
 				continue
@@ -679,7 +701,11 @@ func (t tree) parseService(stack *definition, name string, raw rawService, get l
 		if err != nil {
 			return service{}, fmt.Errorf("%s %w", entry, err)
 		}
-		stack.track(t, path)
+		if host {
+			mentionedSecrets(content, stack.mentioned)
+		} else {
+			stack.track(t, path)
+		}
 		variables, err := envFileParser{get: get, limits: limits}.parse(string(content))
 		if err != nil {
 			return service{}, fmt.Errorf("%s: %w", entry, err)

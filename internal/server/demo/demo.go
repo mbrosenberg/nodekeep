@@ -44,5 +44,10 @@ func Launcher() launcher.Config {
 			app("notes", "Notes", "Shared notes"),
 			app("docs", "Docs", "Manuals and papers"),
 		},
+		AdminLinks: map[string]string{
+			"traefik":   "https://traefik.home.example.dev/",
+			"pocket-id": "https://id.home.example.dev/",
+			"openbao":   "https://openbao.home.example.dev/",
+		},
 	}
 }

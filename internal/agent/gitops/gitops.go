@@ -64,6 +64,10 @@ type Config struct {
 	Directory string
 	// Branch is the branch that defines the desired state.
 	Branch string
+	// EnvFileDirs are absolute paths of directories outside the repository. A stack
+	// may name files in them in env_file, by their absolute path, and nowhere else.
+	// Without any, a stack uses files of the repository only.
+	EnvFileDirs []string
 	// DockerSocket is the socket that Compose connects to.
 	DockerSocket string
 	// GitCommand and DockerCommand are the programs to run, by default "git" and
@@ -74,6 +78,7 @@ type Config struct {
 // Engine is safe for concurrent use.
 type Engine struct {
 	config  Config
+	envDirs envDirs
 	docker  Docker
 	tracker *runs.Tracker
 
@@ -100,13 +105,17 @@ func New(config Config, docker Docker, tracker *runs.Tracker) (*Engine, error) {
 		return nil, fmt.Errorf("%q is not a valid branch name", config.Branch)
 	}
 	config.Directory = filepath.Clean(config.Directory)
+	envDirs, err := openEnvDirs(config.Directory, config.EnvFileDirs)
+	if err != nil {
+		return nil, err
+	}
 	if config.GitCommand == "" {
 		config.GitCommand = "git"
 	}
 	if config.DockerCommand == "" {
 		config.DockerCommand = "docker"
 	}
-	return &Engine{config: config, docker: docker, tracker: tracker, slot: make(chan struct{}, 1), settleTime: settleTime}, nil
+	return &Engine{config: config, envDirs: envDirs, docker: docker, tracker: tracker, slot: make(chan struct{}, 1), settleTime: settleTime}, nil
 }
 
 // name returns the name of the local copy, which is the target of a sync.
@@ -238,6 +247,7 @@ func (e *Engine) open(ctx context.Context) (revision string, files tree, names [
 	if files, err = openTree(e.config.Directory); err != nil {
 		return "", tree{}, nil, err
 	}
+	files.envDirs = e.envDirs
 	names, err = files.stackNames()
 	return head.SHA, files, names, err
 }

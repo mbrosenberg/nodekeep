@@ -91,6 +91,31 @@ Points to note:
 - `include`, `extends`, several YAML documents in one file, and building images are not supported.
 - If containers of a project were started from another directory, the first apply may recreate them.
 
+### Environment files of the host
+
+By default, a stack can use files of the repository only. If stacks read secrets from `.env` files elsewhere on the host, for example because a tool writes them from OpenBao, permit the directory of these files in `/etc/nodekeep/agent.env`:
+
+```sh
+NODEKEEP_ENV_FILE_DIR=/etc/nodekeep-env
+```
+
+The flag is `--env-file-dir`. It can be repeated, and both forms accept several directories separated by commas. Unlike the other variables of the agent, this one has no `AGENT` in its name. A stack then names a file by its absolute path:
+
+```yaml
+services:
+  photos:
+    env_file:
+      - /etc/nodekeep-env/photos.env
+```
+
+- The agent does not start unless each directory is an absolute path, exists, and does not overlap with the clone.
+- Only `env_file` may name these files, and only by an absolute path without `..`. Symbolic links must not lead out of the directory. Nodekeep rejects a stack in which any other setting leads into the directory, such as a volume, `configs`, `secrets`, or `label_file`.
+- **A stack cannot mount a directory above it either**, such as `/` or `/etc`, because the container would see the files. Monitoring tools often do. Choose a directory that no stack needs to mount from above, or manage such a stack outside of Nodekeep.
+- These checks prevent mistakes and hidden access, but they do not contain a hostile stack: one that is privileged, or that uses the Docker socket or a disk of the host, can read every file. Review what you apply.
+- Nodekeep shows the names of the variables in a review, never the values. If a file mentions the path of a secret in OpenBao, such as `# secret/apps/photos/db`, the stack appears under **Used by**.
+- **These files are in no commit.** Whoever can write to the directory changes what a container receives without a review. A new value takes effect with the next apply, and is no drift.
+- Use a directory for this purpose only, not `/etc/nodekeep`, which contains the credentials of the agent. It and its files should belong to root, with the modes `0700` and `0600`. The agent runs without the capability to ignore permissions, so it cannot read files that only another user may read, and its sandbox hides `/home` and `/root`.
+
 ## 3. OpenBao
 
 Without this step, Nodekeep cannot manage secrets. It needs an OpenBao server that is initialized and unsealed, and a KV version 2 engine at `secret/`:
@@ -320,9 +345,15 @@ List your applications in `launcher.json`. The status of an application comes fr
       "url": "https://photos.home.example.dev",
       "icon": "photos"
     }
-  ]
+  ],
+  "adminLinks": {
+    "openbao": "https://openbao.home.example.dev",
+    "pocket-id": "https://id.home.example.dev"
+  }
 }
 ```
+
+`adminLinks` is optional. It turns the services on the **Platform** page into links to their web interfaces, and only administrators receive it. The services are `traefik`, `coredns`, `pocket-id`, `openbao`, and `nodekeep`, and the addresses must start with `https://` or `http://`.
 
 ## 10. Server
 
@@ -373,6 +404,7 @@ Settings of the agent, besides `--allowed-uid`:
 | --- | --- | --- | --- |
 | `--config-repo` | `NODEKEEP_AGENT_CONFIG_REPO` | none | Absolute path of the local clone |
 | `--config-branch` | `NODEKEEP_AGENT_CONFIG_BRANCH` | `main` | Branch with the desired state |
+| `--env-file-dir` | `NODEKEEP_ENV_FILE_DIR` | none | Directories outside the clone, separated by commas, whose files `env_file` may name; see [Environment files of the host](#environment-files-of-the-host) |
 | `--openbao-addr` | `NODEKEEP_AGENT_OPENBAO_ADDR` | none | Address of OpenBao: `https://`, `http://localhost`, or `unix://` |
 | `--openbao-approle-file` | `NODEKEEP_AGENT_OPENBAO_APPROLE_FILE` | none | JSON file with `role_id` and `secret_id` |
 | `--openbao-token-file` | `NODEKEEP_AGENT_OPENBAO_TOKEN_FILE` | none | File with a token, instead of an AppRole |

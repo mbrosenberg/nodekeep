@@ -197,7 +197,8 @@ type launcherBody struct {
 		ID    string
 		Tiles []struct{ ID, Status, PlannedMilestone string }
 	}
-	Instance map[string]string
+	Instance   map[string]string
+	AdminLinks map[string]string
 }
 
 func TestLauncherIsFilteredByRole(t *testing.T) {
@@ -208,6 +209,9 @@ func TestLauncherIsFilteredByRole(t *testing.T) {
 
 	if len(member.Groups) != 1 || member.Groups[0].ID != "applications" || len(member.Groups[0].Tiles) != 5 {
 		t.Errorf("member groups = %+v", member.Groups)
+	}
+	if member.AdminLinks != nil || admin.AdminLinks["openbao"] != "https://openbao.home.example.dev/" {
+		t.Errorf("admin links = %v for a member, and %v for an administrator", member.AdminLinks, admin.AdminLinks)
 	}
 	for _, name := range []string{"hostname", "os", "adminGroup"} {
 		if member.Instance[name] != "" {

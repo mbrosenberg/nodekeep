@@ -106,11 +106,11 @@ func (r *repository) commit(directory, message string, files map[string]string, 
 	return git(r.t, directory, "rev-parse", "HEAD")
 }
 
-func (r *repository) engine(engine Docker, dockerCommand string) (*Engine, *runs.Tracker) {
+func (r *repository) engine(engine Docker, dockerCommand string, envFileDirs ...string) (*Engine, *runs.Tracker) {
 	r.t.Helper()
 	tracker := runs.NewTracker()
 	r.t.Cleanup(func() { tracker.Close(context.Background()) })
-	e, err := New(Config{Directory: r.local, Branch: "main", DockerSocket: "/run/fake.sock", DockerCommand: dockerCommand}, engine, tracker)
+	e, err := New(Config{Directory: r.local, Branch: "main", DockerSocket: "/run/fake.sock", DockerCommand: dockerCommand, EnvFileDirs: envFileDirs}, engine, tracker)
 	if err != nil {
 		r.t.Fatal(err)
 	}
