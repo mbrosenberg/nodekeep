@@ -24,12 +24,10 @@ The installer sets up Docker, the agent as a systemd service, and five Compose s
 
 ## 1. Run the installer
 
-Download the script and its checksum from the [latest release](https://github.com/mbrosenberg/nodekeep/releases/latest), and read it before you run it as root:
+Download the script from the `main` branch, and read it before you run it as root. Without `--version`, it downloads the [latest release](https://github.com/mbrosenberg/nodekeep/releases/latest) for your architecture and verifies its SHA-256 checksum. You can also [use the script from a release archive](#install-from-a-downloaded-archive):
 
 ```sh
-base=https://github.com/mbrosenberg/nodekeep/releases/latest/download
-curl -fsSLO "$base/install.sh" -O "$base/checksums.txt"
-sha256sum --check --ignore-missing checksums.txt
+curl -fsSLO https://raw.githubusercontent.com/mbrosenberg/nodekeep/main/deploy/install.sh
 less install.sh
 ```
 
@@ -168,5 +166,29 @@ Your settings belong in `all.yml`. Upgrades replace the other files.
 | `/usr/local/share/nodekeep/` | Files of the installed release, for reference |
 
 Back up `/srv/nodekeep/data` and your settings with [restic](../../deploy/README.md#5-backups); `/etc/nodekeep/agent.env` suggests the paths. **Leave the keys in `/srv/nodekeep/platform/*/secrets` and the credentials in `/etc/nodekeep` out,** and keep copies of the keys offline: OpenBao encrypts its data with `unseal.key`, so a backup that contains both protects no secret. The installer and the upgrade warn if `NODEKEEP_AGENT_BACKUP_PATHS` contains that key.
+
+## Install from a downloaded archive
+
+Each release contains one archive for `linux_amd64`, one for `linux_arm64`, their SBOMs, and `checksums.txt`. Both the installer and the upgrade script are in the `deploy/` directory of each archive. To download and verify the latest release yourself, run this in an empty directory:
+
+```sh
+latest=$(curl -fsSI --output /dev/null --write-out '%{redirect_url}' https://github.com/mbrosenberg/nodekeep/releases/latest)
+tag=${latest##*/}
+archive=nodekeep_${tag#v}_linux_$(dpkg --print-architecture).tar.gz
+base=https://github.com/mbrosenberg/nodekeep/releases/download/$tag
+curl -fsSLO "$base/$archive" -O "$base/checksums.txt"
+sha256sum --check --ignore-missing checksums.txt
+mkdir nodekeep-release
+tar -xzf "$archive" -C nodekeep-release
+```
+
+Read `nodekeep-release/deploy/install.sh`, then install from that archive:
+
+```sh
+sudo bash nodekeep-release/deploy/install.sh --domain home.example.dev --acme-email alex@example.com \
+  --archive "$archive" --checksums checksums.txt
+```
+
+If you omit `--archive` and `--checksums`, the extracted script downloads the latest release itself. For later upgrades, use `nodekeep-release/deploy/upgrade.sh`; see [Upgrade Nodekeep](upgrade.md).
 
 Next: [upgrade](upgrade.md), and [what to do when the web interface is down](break-glass.md).

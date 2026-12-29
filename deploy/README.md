@@ -2,6 +2,15 @@
 
 **To install Nodekeep, use the [installer](../docs/guides/install.md).** This document describes the same steps by hand, for hosts where the installer does not fit, and all settings. The agent runs on the host as a systemd service, and the server runs in a container.
 
+`install.sh` and `upgrade.sh` are in this directory and in the `deploy/` directory of every release archive. Download them from `main`:
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/mbrosenberg/nodekeep/main/deploy/install.sh   # for a new installation
+curl -fsSLO https://raw.githubusercontent.com/mbrosenberg/nodekeep/main/deploy/upgrade.sh   # for an existing installation
+```
+
+Both scripts download and verify the [latest release](https://github.com/mbrosenberg/nodekeep/releases/latest) unless you pass `--version` or a local archive. See [Install Nodekeep](../docs/guides/install.md) and [Upgrade Nodekeep](../docs/guides/upgrade.md).
+
 | Path | Content |
 | --- | --- |
 | `install.sh`, `upgrade.sh` | Installer and upgrade; see the [guides](../docs/guides/) |

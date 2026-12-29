@@ -9,12 +9,19 @@
 
 ## Upgrade
 
+Download the script from the `main` branch, and read it before you run it as root. Without `--version`, it downloads the [latest release](https://github.com/mbrosenberg/nodekeep/releases/latest) and verifies its SHA-256 checksum.
+
 ```sh
-base=https://github.com/mbrosenberg/nodekeep/releases/latest/download
-curl -fsSLO "$base/upgrade.sh" -O "$base/checksums.txt"
-sha256sum --check --ignore-missing checksums.txt
+curl -fsSLO https://raw.githubusercontent.com/mbrosenberg/nodekeep/main/deploy/upgrade.sh
+less upgrade.sh
 bash upgrade.sh --dry-run
 sudo bash upgrade.sh
+```
+
+If you [downloaded and verified a release archive](install.md#install-from-a-downloaded-archive), you can use the script inside it instead, in the same shell:
+
+```sh
+sudo bash nodekeep-release/deploy/upgrade.sh --archive "$archive" --checksums checksums.txt
 ```
 
 `--version VERSION` selects a version, and `--archive FILE --checksums FILE` installs without a download. The script then:
