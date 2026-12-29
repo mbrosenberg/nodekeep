@@ -50,15 +50,6 @@ func (s *service) project(ctx context.Context, name string) ([]docker.Container,
 	return slices.DeleteFunc(unmanaged, func(c docker.Container) bool { return c.Stack != found.Stack }), nil
 }
 
-// addMissing adds the values whose names are not there yet.
-func addMissing(values, more map[string]string) {
-	for name, value := range more {
-		if _, ok := values[name]; !ok {
-			values[name] = value
-		}
-	}
-}
-
 // aside is the name of a container while another takes its place.
 func aside(name string) string { return name + "-before" }
 

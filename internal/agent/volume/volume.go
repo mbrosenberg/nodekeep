@@ -156,9 +156,9 @@ func (v Volume) Size(name string) (size int64, exists bool, err error) {
 	return info.Size(), true, nil
 }
 
-// Copy writes a file of the volume to a file outside.
+// Copy writes a file of the volume to a file outside, with the same owner and rights.
 func (v Volume) Copy(name, target string) error {
-	name, _, err := v.regular(name)
+	name, info, err := v.regular(name)
 	if err != nil {
 		return err
 	}
@@ -172,7 +172,11 @@ func (v Volume) Copy(name, target string) error {
 		return err
 	}
 	_, err = io.Copy(to, from)
-	return errors.Join(err, to.Close())
+	if err = errors.Join(err, dress(to, info, info.Mode().Perm()), to.Close()); err != nil {
+		// A part of it is of no use, and the disk may be full.
+		return errors.Join(err, os.Remove(target))
+	}
+	return nil
 }
 
 // Remove removes a file.
@@ -184,9 +188,19 @@ func (v Volume) Remove(name string) error {
 	return explain(v.root.Remove(name))
 }
 
-// Write replaces a file in one step, or creates it. It keeps the owner and the rights,
-// and a new one gets the owner of its folder.
-func (v Volume) Write(name string, content io.Reader) error {
+// dress gives a file the owner of another one, and rights.
+func dress(file *os.File, like fs.FileInfo, mode fs.FileMode) error {
+	if owner, ok := like.Sys().(*syscall.Stat_t); ok && os.Geteuid() == 0 {
+		if err := file.Chown(int(owner.Uid), int(owner.Gid)); err != nil {
+			return err
+		}
+	}
+	return file.Chmod(mode)
+}
+
+// Write replaces a file in one step, or creates it. It keeps the owner and the rights. A
+// new one gets those of like, or the owner of its folder if like is nil.
+func (v Volume) Write(name string, content io.Reader, like fs.FileInfo) error {
 	name, info, err := v.regular(name)
 	if err != nil && !errors.Is(err, errNoFile) {
 		return err
@@ -199,6 +213,8 @@ func (v Volume) Write(name string, content io.Reader) error {
 		mode = info.Mode().Perm()
 	} else if info, err = v.folder(folder); err != nil {
 		return err
+	} else if like != nil {
+		info, mode = like, like.Mode().Perm()
 	}
 	draft := path.Join(folder, ".nodekeep-"+path.Base(name))
 	_ = v.root.Remove(draft)
@@ -207,10 +223,7 @@ func (v Volume) Write(name string, content io.Reader) error {
 		return explain(err)
 	}
 	_, err = io.Copy(file, content)
-	if owner, ok := info.Sys().(*syscall.Stat_t); ok && err == nil && os.Geteuid() == 0 {
-		err = file.Chown(int(owner.Uid), int(owner.Gid))
-	}
-	if err = errors.Join(err, file.Chmod(mode), file.Sync(), file.Close()); err == nil {
+	if err = errors.Join(err, dress(file, info, mode), file.Sync(), file.Close()); err == nil {
 		err = v.root.Rename(draft, name)
 	}
 	if err != nil {
@@ -240,6 +253,10 @@ func (v Volume) folder(name string) (fs.FileInfo, error) {
 		if err := v.root.Lchown(name, int(owner.Uid), int(owner.Gid)); err != nil {
 			return nil, explain(err)
 		}
+	}
+	// The mask of the process has taken away some of the rights.
+	if err := v.root.Chmod(name, above.Mode()&(fs.ModePerm|fs.ModeSetgid)); err != nil {
+		return nil, explain(err)
 	}
 	return v.root.Stat(name)
 }

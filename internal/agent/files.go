@@ -125,7 +125,7 @@ func (s *service) planChangeFile(ctx context.Context, _ store.User, c *nodekeepv
 	switch to := request.GetTo().(type) {
 	case *nodekeepv1.ChangeFile_Content:
 		plan.Title, plan.Summary = "Save "+name+" in "+request.GetVolume(), name+" is saved."
-		write = func(files volume.Volume) error { return files.Write(name, bytes.NewReader(to.Content)) }
+		write = func(files volume.Volume) error { return files.Write(name, bytes.NewReader(to.Content), nil) }
 	case *nodekeepv1.ChangeFile_CopyRunId:
 		plan.Title, plan.Summary = "Bring back "+name+" in "+request.GetVolume(), name+" is as it was before."
 		if !validRunID.MatchString(to.CopyRunId) {
@@ -141,7 +141,11 @@ func (s *service) planChangeFile(ctx context.Context, _ store.User, c *nodekeepv
 				return err
 			}
 			defer content.Close()
-			return files.Write(name, content)
+			info, err := content.Stat()
+			if err != nil {
+				return err
+			}
+			return files.Write(name, content, info)
 		}
 	case *nodekeepv1.ChangeFile_Remove:
 		if !exists {
@@ -162,7 +166,15 @@ func (s *service) planChangeFile(ctx context.Context, _ store.User, c *nodekeepv
 		}})
 	}
 	plan.Steps = append(plan.Steps, change.Step{Title: plan.Title, Do: func(ctx context.Context, run *change.Run) error {
-		if err := s.withVolume(ctx, request.GetVolume(), write); err != nil {
+		if err := s.withVolume(ctx, request.GetVolume(), func(files volume.Volume) error {
+			// Without a copy of a file that is new since the plan, nothing could bring it back.
+			if _, now, err := files.Size(name); err != nil {
+				return err
+			} else if now != exists {
+				return fault.New("The file has changed in the meantime. Make the change again.")
+			}
+			return write(files)
+		}); err != nil {
 			return err
 		}
 		if exists && !keep {

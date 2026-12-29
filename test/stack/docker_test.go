@@ -127,11 +127,20 @@ func TestVolumeFiles(t *testing.T) {
 	if read("albums/holiday.txt") == "" {
 		t.Error("the undo did not bring the file back")
 	}
+
+	plan := b.plan(change(&nodekeepv1.ChangeFile{Path: "late.txt", To: &nodekeepv1.ChangeFile_Content{Content: []byte("mine")}}))
+	if err := os.WriteFile(filepath.Join(s.Engine.Volumes, "photos_data", "late.txt"), []byte("of the app"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if run := b.confirm(plan); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || read("late.txt") != "of the app" {
+		t.Errorf("run = %v, and the file has %q", run, read("late.txt"))
+	}
 	b.refused(change(&nodekeepv1.ChangeFile{Path: "albums/../../secret", To: &nodekeepv1.ChangeFile_CopyRunId{CopyRunId: "../x"}}))
 }
 
 func TestTakeOver(t *testing.T) {
 	s, b := admin(t)
+	s.Vault.Set("apps/wiki", map[string]string{"WIKI_PASSWORD": "of an app from before"})
 	response, err := b.api.DraftApp(t.Context(), connect.NewRequest(&nodekeepv1.DraftAppRequest{Source: &nodekeepv1.DraftAppRequest_Container{Container: "wiki"}}))
 	if err != nil {
 		t.Fatal(err)
@@ -157,7 +166,10 @@ func TestTakeOver(t *testing.T) {
 		t.Errorf("after a failure, the container is %v", old)
 	}
 
-	b.must(add(app.GetCompose()))
+	// An empty value, or that of an app from before, must not replace the one in use.
+	taken := add(app.GetCompose())
+	taken.GetAddApp().Values = []*nodekeepv1.SecretValue{{Name: "WIKI_PASSWORD"}}
+	b.must(taken)
 	container := s.Engine.Find("wiki")
 	if s.Engine.Find("wiki-before") != nil || container == nil || container.Project != "wiki" {
 		t.Fatalf("container = %v", container)

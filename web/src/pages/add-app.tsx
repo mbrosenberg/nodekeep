@@ -185,7 +185,9 @@ function SetUpApp({ app, draft, takeOver, onBack }: { app: App; draft: DraftAppR
   const navigate = useNavigate()
   const composition = useComposition(app.name, compose, app)
   const found = composition.data
-  const missing = found?.variables.filter((variable) => !variable.hasValue) ?? []
+  // Only the draft knows the values of a container that the app replaces.
+  const known = app.composition?.variables.filter((variable) => variable.hasValue).map(({ name }) => name) ?? []
+  const missing = found?.variables.filter((variable) => !variable.hasValue && !known.includes(variable.name)) ?? []
   const opens = found?.services.flatMap((service) => service.publishedPorts) ?? []
   const change = (part: Partial<typeof route>) => setRoute({ ...route, ...part })
   const save = (event: FormEvent) => {

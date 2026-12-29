@@ -271,7 +271,8 @@ function FileEditor({ volume, path: before, text: old }: { volume: string; path:
   const propose = usePropose()
   const save = async (event: FormEvent) => {
     event.preventDefault()
-    const content = file ? new Uint8Array(await file.arrayBuffer()) : new TextEncoder().encode(text)
+    // A text field turns the line endings of Windows into others.
+    const content = file ? new Uint8Array(await file.arrayBuffer()) : new TextEncoder().encode(old?.includes('\r\n') ? text.replace(/\r?\n/g, '\r\n') : text)
     propose.mutate({ case: 'changeFile', value: { volume, path, to: { case: 'content', value: content } } })
   }
   const choose = (file: File | undefined) => {

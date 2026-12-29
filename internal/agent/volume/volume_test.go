@@ -19,6 +19,7 @@ func TestVolume(t *testing.T) {
 	must(os.Symlink(outside, filepath.Join(dir, "away")))
 	must(os.Symlink(filepath.Join(outside, "secret"), filepath.Join(dir, "link")))
 	must(os.Mkdir(filepath.Join(dir, "logs"), 0o750))
+	must(os.Chmod(filepath.Join(dir, "logs"), 0o770)) // more than the usual mask allows
 	must(os.WriteFile(filepath.Join(dir, "a.json"), []byte("{}"), 0o640))
 	v, err := Open(dir)
 	must(err)
@@ -35,17 +36,17 @@ func TestVolume(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"away/new", "link", "logs", "", "a.json/x"} {
-		if v.Write(name, strings.NewReader("y")) == nil {
+		if v.Write(name, strings.NewReader("y"), nil) == nil {
 			t.Errorf("Write(%q) did not fail", name)
 		}
 	}
 
-	must(v.Write("a.json", strings.NewReader("{1}")))
+	must(v.Write("a.json", strings.NewReader("{1}"), nil))
 	if info, err := os.Stat(filepath.Join(dir, "a.json")); err != nil || info.Mode().Perm() != 0o640 {
 		t.Errorf("info = %v, %v", info, err)
 	}
-	must(v.Write("logs/new/b.txt", strings.NewReader("b")))
-	if info, err := os.Stat(filepath.Join(dir, "logs/new")); err != nil || info.Mode().Perm() != 0o750 {
+	must(v.Write("logs/new/b.txt", strings.NewReader("b"), nil))
+	if info, err := os.Stat(filepath.Join(dir, "logs/new")); err != nil || info.Mode().Perm() != 0o770 {
 		t.Errorf("info = %v, %v", info, err)
 	}
 	if text, err := v.Text("/logs/new/b.txt"); text != "b" || err != nil {
@@ -53,6 +54,16 @@ func TestVolume(t *testing.T) {
 	}
 	kept := filepath.Join(outside, "copy")
 	must(v.Copy("a.json", kept))
+	must(v.Remove("a.json"))
+	from, err := os.Open(kept)
+	must(err)
+	defer from.Close()
+	like, err := from.Stat()
+	must(err)
+	must(v.Write("a.json", from, like))
+	if info, err := os.Stat(filepath.Join(dir, "a.json")); err != nil || info.Mode().Perm() != 0o640 {
+		t.Errorf("info = %v, %v", info, err)
+	}
 	must(v.Remove("a.json"))
 	if _, exists, err := v.Size("a.json"); exists || err != nil {
 		t.Errorf("Size() = %v, %v", exists, err)

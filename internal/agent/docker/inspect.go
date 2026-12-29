@@ -113,6 +113,14 @@ type hostConfig struct {
 	Devices              []struct{ PathOnHost, PathInContainer, CgroupPermissions string }
 	ExtraHosts, GroupAdd []string
 	Tmpfs, Sysctls       map[string]string
+	// AutoRemove tells that the engine removes the container when it stops.
+	AutoRemove              bool
+	Runtime, CpusetCpus     string
+	ShmSize                 int64
+	NanoCpus, CPUQuota      int64
+	Init                    *bool
+	DNS                     []string
+	Ulimits, DeviceRequests []struct{}
 }
 
 // noNewPrivileges returns the option that counts: like in the engine, the last. It is

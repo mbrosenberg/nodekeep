@@ -19,7 +19,9 @@ type Image struct {
 	ID string
 	// Names are such as "ghcr.io/example/photos:2.4.1". An image that a newer one has
 	// replaced has none.
-	Names     []string
+	Names []string
+	// Digests are such as "ghcr.io/example/photos@sha256:...", also without a name.
+	Digests   []string
 	CreatedAt time.Time
 	Size      uint64
 	// Own is how much space would be free without it. The rest belongs to other images too.
@@ -41,6 +43,7 @@ func (c *Client) Images(ctx context.Context) ([]Image, error) {
 		Images []struct {
 			ID               string `json:"Id"`
 			RepoTags         []string
+			RepoDigests      []string
 			Created          int64
 			Size, SharedSize int64
 		}
@@ -53,7 +56,8 @@ func (c *Client) Images(ctx context.Context) ([]Image, error) {
 		size, shared := max(0, item.Size), max(0, item.SharedSize)
 		images = append(images, Image{
 			ID: item.ID, CreatedAt: time.Unix(item.Created, 0), Size: uint64(size), Own: uint64(max(0, size-shared)),
-			Names: slices.DeleteFunc(item.RepoTags, func(name string) bool { return name == "<none>:<none>" }),
+			Digests: slices.DeleteFunc(item.RepoDigests, func(name string) bool { return name == "<none>@<none>" }),
+			Names:   slices.DeleteFunc(item.RepoTags, func(name string) bool { return name == "<none>:<none>" }),
 		})
 	}
 	slices.SortFunc(images, func(a, b Image) int { return cmp.Compare(b.Size, a.Size) })

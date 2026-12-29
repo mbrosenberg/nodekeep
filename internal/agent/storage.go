@@ -48,7 +48,10 @@ func sameImage(name string) string {
 	if err != nil {
 		return name
 	}
-	return r.Registry + "/" + r.Repository + ":" + r.Tag + r.Digest
+	if r.Digest != "" { // Docker ignores the tag then.
+		return r.Registry + "/" + r.Repository + "@" + r.Digest
+	}
+	return r.Registry + "/" + r.Repository + ":" + r.Tag
 }
 
 func (s *service) images(ctx context.Context) ([]usedImage, error) {
@@ -95,7 +98,7 @@ func (s *service) images(ctx context.Context) ([]usedImage, error) {
 				item.containers = append(item.containers, container.Name)
 			}
 		}
-		for _, name := range image.Names {
+		for _, name := range slices.Concat(image.Names, image.Digests) {
 			item.keptFor = append(item.keptFor, kept[sameImage(name)]...)
 		}
 		slices.Sort(item.keptFor)
@@ -213,6 +216,7 @@ func (s *service) planRemoveImages(ctx context.Context, _ store.User, c *nodekee
 	}
 	id := c.GetRemoveImages().GetId()
 	var freed uint64
+	var now []usedImage // when the run begins, because an app may need one of them since the plan
 	for _, image := range images {
 		if id != "" && image.ID != id || id == "" && image.needed() {
 			continue
@@ -224,7 +228,22 @@ func (s *service) planRemoveImages(ctx context.Context, _ store.User, c *nodekee
 			plan.Warnings = append(plan.Warnings, "To go back to the version before, "+strings.Join(image.keptFor, " and ")+" would have to download it again.")
 		}
 		freed += image.Own
-		plan.Steps = append(plan.Steps, change.Step{Title: "Remove " + image.title(), Do: func(ctx context.Context, _ *change.Run) error {
+		plan.Steps = append(plan.Steps, change.Step{Title: "Remove " + image.title(), Do: func(ctx context.Context, run *change.Run) error {
+			if now == nil {
+				if now, err = s.images(ctx); err != nil {
+					return err
+				}
+			}
+			// Docker would take away its other names before it refuses the last one.
+			if i := slices.IndexFunc(now, func(other usedImage) bool { return other.ID == image.ID }); i >= 0 {
+				if id != "" && len(now[i].containers) > 0 {
+					return fault.Newf("%s runs with this image.", now[i].containers[0])
+				}
+				if id == "" && now[i].needed() {
+					run.Warn(image.title() + " stays, because it is needed by now.")
+					return nil
+				}
+			}
 			if err := s.Docker.RemoveImage(ctx, image.ID); err != nil && !errors.Is(err, docker.ErrNotFound) {
 				return err
 			}

@@ -202,7 +202,7 @@ func (s *service) DraftApp(ctx context.Context, req *connect.Request[nodekeepv1.
 	if err != nil {
 		return nil, err
 	}
-	addMissing(values, taken)
+	maps.Copy(values, taken)
 	composition, err := s.composition(ctx, draft.Name, draft.App.Compose, values)
 	if err != nil {
 		return nil, err
@@ -402,15 +402,22 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 	// An app that had the name before may have left some, which its volumes need.
 	kept := maps.Clone(values)
 	var replaced []docker.Container
-	if err := addValues(values, request.GetValues()); err != nil {
-		return nil, err
-	}
+	wanted := request.GetValues()
 	if request.GetTakeOver() != "" {
 		var taken map[string]string
 		if _, taken, replaced, err = s.draftTakeOver(ctx, request.GetTakeOver()); err != nil {
 			return nil, err
 		}
-		addMissing(values, taken)
+		// The data in the volumes fits the values of the containers, and not those that
+		// another app has left, or random ones.
+		maps.Copy(values, taken)
+		wanted = slices.DeleteFunc(slices.Clone(wanted), func(item *nodekeepv1.SecretValue) bool {
+			_, known := taken[item.GetName()]
+			return known && item.GetValue() == ""
+		})
+	}
+	if err := addValues(values, wanted); err != nil {
+		return nil, err
 	}
 	file, definition, err := s.Apps.Define(ctx, name, app.Compose, values)
 	if err != nil {
@@ -582,6 +589,14 @@ func (s *service) planRemoveApp(ctx context.Context, user store.User, c *nodekee
 	}
 	if data {
 		plan.Warnings = []string{"All data and secrets of " + app.Title + " are deleted. Only a backup can bring them back."}
+		if file, err := apps.Parse(app.Compose); err == nil {
+			if external := file.ExternalVolumes(); len(external) > 0 {
+				plan.Warnings = []string{
+					"The secrets of " + app.Title + " and the volumes that it has made are deleted. Only a backup can bring them back.",
+					"These volumes are older than the app, and stay: " + strings.Join(external, ", ") + ". Remove them under Docker.",
+				}
+			}
+		}
 	}
 	for _, route := range routes {
 		plan.Steps = append(plan.Steps, change.Step{Title: "Remove " + route.Host, Do: func(ctx context.Context, _ *change.Run) error {

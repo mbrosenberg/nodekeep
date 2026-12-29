@@ -3,6 +3,8 @@ package docker
 import (
 	"cmp"
 	"context"
+	"errors"
+	"maps"
 	"net"
 	"reflect"
 	"slices"
@@ -18,11 +20,15 @@ type Blueprint struct {
 	Command, Entrypoint []string
 	User, WorkingDir    string
 	// Environment has the values too, which may be secrets.
-	Environment            map[string]string
-	Mounts                 []Mount
-	Tmpfs                  []string
-	Published              []PublishedPort
-	RestartPolicy          string
+	Environment   map[string]string
+	Mounts        []Mount
+	Tmpfs         []string
+	Published     []PublishedPort
+	RestartPolicy string
+	// Ended tells that it has done its job, and does not run any more.
+	Ended bool
+	// AutoRemove tells that the engine removes it when it stops.
+	AutoRemove             bool
 	Memory                 uint64
 	NetworkMode            string // "host", "none", or empty
 	Privileged, ReadOnly   bool
@@ -33,6 +39,9 @@ type Blueprint struct {
 	// Lost are the settings of the container that a blueprint does not have.
 	Lost []string
 }
+
+// defaultShmSize is what the engine gives a container that asks for nothing else.
+const defaultShmSize = 64 << 20
 
 type imageConfig struct {
 	Env, Cmd, Entrypoint []string
@@ -49,10 +58,15 @@ func (c *Client) Blueprint(ctx context.Context, container Container) (Blueprint,
 		Image  string
 		Config struct {
 			imageConfig
-			Image string
+			Image, Hostname string
 		}
-		HostConfig hostConfig
-		Mounts     []mount
+		State struct {
+			Status   string
+			ExitCode int
+		}
+		HostConfig      hostConfig
+		Mounts          []mount
+		NetworkSettings struct{ Networks map[string]struct{} }
 	}
 	if err := c.getJSON(ctx, "/containers/"+container.ID+"/json", nil, &detail); err != nil {
 		return Blueprint{}, err
@@ -65,12 +79,15 @@ func (c *Client) Blueprint(ctx context.Context, container Container) (Blueprint,
 	config, host := detail.Config, detail.HostConfig
 	b := Blueprint{
 		Name: container.Name, Image: config.Image, Service: container.Service,
-		RestartPolicy: host.RestartPolicy.Name, Memory: uint64(max(0, host.Memory)), Published: published(host.PortBindings),
+		RestartPolicy: host.RestartPolicy.Name, Ended: detail.State.Status == "exited" && detail.State.ExitCode == 0, AutoRemove: host.AutoRemove, Memory: uint64(max(0, host.Memory)), Published: published(host.PortBindings),
 		Privileged: host.Privileged, ReadOnly: host.ReadonlyRootfs, NoNewPrivileges: host.noNewPrivileges() > 0, Environment: map[string]string{},
 		CapAdd: host.CapAdd, CapDrop: host.CapDrop, Hosts: host.ExtraHosts, Groups: host.GroupAdd, Sysctls: host.Sysctls,
 	}
 	if !slices.Equal(config.Entrypoint, image.Config.Entrypoint) {
 		b.Entrypoint, b.Command = config.Entrypoint, config.Cmd
+		if len(b.Entrypoint) == 0 {
+			b.Entrypoint = []string{""} // This is how to ask for none.
+		}
 	} else if !slices.Equal(config.Cmd, image.Config.Cmd) {
 		b.Command = config.Cmd
 	}
@@ -108,7 +125,49 @@ func (c *Client) Blueprint(ctx context.Context, container Container) (Blueprint,
 	if slices.Contains([]string{host.PidMode, host.IpcMode, host.UsernsMode}, "host") {
 		b.Lost = append(b.Lost, "that it sees the processes of the node")
 	}
+	if !strings.HasPrefix(config.Image, "sha256:") {
+		var named struct {
+			ID string `json:"Id"`
+		}
+		err := c.getJSON(ctx, "/images/"+config.Image+"/json", nil, &named)
+		if errors.Is(err, ErrNotFound) || err == nil && named.ID != "" && named.ID != detail.Image {
+			b.Lost = append(b.Lost, "the version that runs, because "+config.Image+" is another image by now")
+		}
+	}
+	if strings.HasPrefix(host.NetworkMode, "container:") {
+		b.Lost = append(b.Lost, "that it uses the network of another container, such as a VPN")
+	}
+	for _, network := range slices.Sorted(maps.Keys(detail.NetworkSettings.Networks)) {
+		if !slices.Contains([]string{"bridge", "host", "none", container.Stack + "_default"}, network) {
+			b.Lost = append(b.Lost, "its network "+network)
+		}
+	}
+	if config.Hostname != "" && host.NetworkMode != "host" && !strings.HasPrefix(host.NetworkMode, "container:") && !strings.HasPrefix(container.ID, config.Hostname) {
+		b.Lost = append(b.Lost, "its host name")
+	}
+	b.Lost = append(b.Lost, host.lost()...)
 	return b, nil
+}
+
+// lost names the settings that a blueprint does not have.
+func (h hostConfig) lost() []string {
+	var lost []string
+	for _, setting := range []struct {
+		set  bool
+		name string
+	}{
+		{len(h.DeviceRequests) > 0 || h.Runtime != "" && h.Runtime != "runc", "its access to devices such as a GPU"},
+		{h.ShmSize > 0 && h.ShmSize != defaultShmSize, "the size of its shared memory"},
+		{h.NanoCpus > 0 || h.CPUQuota > 0 || h.CpusetCpus != "", "its processor limit"},
+		{len(h.Ulimits) > 0, "its ulimits"},
+		{len(h.DNS) > 0, "its DNS servers"},
+		{h.Init != nil && *h.Init, "its init process"},
+	} {
+		if setting.set {
+			lost = append(lost, setting.name)
+		}
+	}
+	return lost
 }
 
 // String returns the port like a Compose file has it.
