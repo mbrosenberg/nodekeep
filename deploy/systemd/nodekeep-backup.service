@@ -1,0 +1,35 @@
+# Backs up the host with restic. It reads the same settings as nodekeep-agent, so its
+# snapshots appear in Nodekeep like those that were started there.
+[Unit]
+Description=Nodekeep nightly backup
+Documentation=https://github.com/mbrosenberg/nodekeep
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/nodekeep/agent.env
+Environment=RESTIC_CACHE_DIR=/var/cache/nodekeep-backup
+CacheDirectory=nodekeep-backup
+CacheDirectoryMode=0700
+# The repository may contain credentials, so it must not become an argument. The
+# paths are separated by commas, and the agent ignores spaces around them. restic only
+# warns if a path does not exist, so this fails instead. systemd turns $$ into $, and
+# %% into %.
+ExecStart=/bin/sh -eufc '\
+  export RESTIC_REPOSITORY="$$NODEKEEP_AGENT_RESTIC_REPOSITORY" RESTIC_PASSWORD_FILE="$$NODEKEEP_AGENT_RESTIC_PASSWORD_FILE"; \
+  IFS=,; \
+  for path in $$NODEKEEP_AGENT_BACKUP_PATHS; do \
+    path="$${path#"$${path%%%%[![:space:]]*}"}"; \
+    path="$${path%%"$${path##*[![:space:]]}"}"; \
+    case "$$path" in /*) ;; *) echo "NODEKEEP_AGENT_BACKUP_PATHS: $$path is not an absolute path" >&2; exit 1 ;; esac; \
+    if [ ! -e "$$path" ]; then echo "NODEKEEP_AGENT_BACKUP_PATHS: $$path does not exist" >&2; exit 1; fi; \
+    set -- "$$@" "$$path"; \
+  done; \
+  if [ "$$#" -eq 0 ]; then echo "NODEKEEP_AGENT_BACKUP_PATHS is empty" >&2; exit 1; fi; \
+  exec restic backup --tag nightly -- "$$@"'
+Nice=10
+IOSchedulingClass=idle
+PrivateTmp=yes
+ProtectSystem=full
+NoNewPrivileges=yes
