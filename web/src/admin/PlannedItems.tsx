@@ -22,3 +22,14 @@ export function PlannedItems({ items }: { items: PlannedItem[] }) {
     </ul>
   )
 }
+
+/** The end of a page that does not do everything yet. */
+export function PlannedSection({ items }: { items: PlannedItem[] }) {
+  return (
+    <>
+      <h2 className="section-label mt-6 mb-1">Not available yet</h2>
+      <p className="mb-3 text-[13px] text-muted">Nodekeep does not check or manage any of this yet.</p>
+      <PlannedItems items={items} />
+    </>
+  )
+}

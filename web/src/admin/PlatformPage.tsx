@@ -8,11 +8,10 @@ import { useLive } from '../lib/live'
 import { useStacks } from '../lib/useStacks'
 import { SyncButton, SyncResult } from './GitBar'
 import { PageHeader } from './PageHeader'
-import { PlannedItems, type PlannedItem } from './PlannedItems'
+import { PlannedSection, type PlannedItem } from './PlannedItems'
 
 // Matches the roadmap in docs/architecture/overview.md.
 const planned: PlannedItem[] = [
-  { title: 'Secrets', detail: 'Values will stay in OpenBao. Nodekeep will show where they are used, and never what they are.', milestone: 'M3' },
   { title: 'Backups', detail: 'Snapshots with restic, and regular tests that they can be restored.', milestone: 'M4' },
 ]
 
@@ -120,13 +119,11 @@ export function PlatformPage() {
       {git?.drift_count === null && git.sync_state !== 'not_configured' && git.commit && (
         <Notice tone="warn">The host agent cannot reach Docker, so nobody knows whether the containers match the repository.</Notice>
       )}
-      <div className="mb-6 grid items-start gap-4 xl:grid-cols-2">
+      <div className="grid items-start gap-4 xl:grid-cols-2">
         <RepositoryCard />
         <StacksSummary />
       </div>
-      <h2 className="section-label mb-1">Not available yet</h2>
-      <p className="mb-3 text-[13px] text-muted">Nodekeep does not check or manage any of this yet.</p>
-      <PlannedItems items={planned} />
+      <PlannedSection items={planned} />
     </>
   )
 }

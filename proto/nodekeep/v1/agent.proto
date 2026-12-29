@@ -78,6 +78,23 @@ service AgentService {
   rpc GetRunLogs(GetRunLogsRequest) returns (GetRunLogsResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
+
+  // GetSecretsStatus describes the secret store, which is an OpenBao server.
+  // Problems of the store are part of the response.
+  rpc GetSecretsStatus(GetSecretsStatusRequest) returns (GetSecretsStatusResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // ListSecrets describes the secrets in the store. It returns the names of
+  // their keys, and never their values. There is no RPC that returns a value.
+  rpc ListSecrets(ListSecretsRequest) returns (ListSecretsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // PutSecret stores a new version of a secret. The version consists of exactly
+  // the given keys, so keys that are missing from the request are missing from
+  // the new version as well.
+  rpc PutSecret(PutSecretRequest) returns (PutSecretResponse);
+  // DeleteSecret removes a secret with all its versions. This cannot be undone.
+  rpc DeleteSecret(DeleteSecretRequest) returns (DeleteSecretResponse);
 }
 
 // HealthStatus is the serving state of the agent.
@@ -589,3 +606,94 @@ message RunLogLine {
   // are cut.
   string message = 4;
 }
+
+// SecretScope tells what kind of service a secret belongs to.
+enum SecretScope {
+  SECRET_SCOPE_UNSPECIFIED = 0;
+  // secret/platform/<service>/<topic>
+  SECRET_SCOPE_PLATFORM = 1;
+  // secret/apps/<app>/<topic>
+  SECRET_SCOPE_APPS = 2;
+}
+
+// SecretPath names a secret. Other paths of the store are out of reach.
+message SecretPath {
+  SecretScope scope = 1;
+  // Name of the service or application. Must match ^[a-z0-9][a-z0-9_-]{0,63}$.
+  string target = 2;
+  // What the secret is for, for example "db". Must match
+  // ^[a-z0-9][a-z0-9_-]{0,63}$.
+  string topic = 3;
+}
+
+// Secret describes a secret without its values.
+message Secret {
+  SecretPath path = 1;
+  // Names of the keys, sorted. Empty if the current version was deleted.
+  repeated string keys = 2;
+  // Number of the current version, starting at 1.
+  uint32 version = 3;
+  // Time at which the current version was stored.
+  google.protobuf.Timestamp update_time = 4;
+  // Absent if the configuration repository could not be read.
+  SecretReferences references = 5;
+}
+
+// SecretReferences lists where a secret is used.
+message SecretReferences {
+  // Stacks whose Compose file contains the path of the secret, sorted by name.
+  repeated string stacks = 1;
+}
+
+message GetSecretsStatusRequest {}
+
+message GetSecretsStatusResponse {
+  // Whether the agent has the address and credentials of a store. If not, the
+  // other fields have no meaning.
+  bool configured = 1;
+  bool reachable = 2;
+  bool initialized = 3;
+  // A sealed store cannot decrypt its content until it is unsealed on the host.
+  bool sealed = 4;
+  // Version of OpenBao, for example "2.7.4".
+  string version = 5;
+  // Path of the KV version 2 secrets engine that contains the secrets.
+  string mount = 6;
+  // Absent if the secrets could not be counted.
+  optional uint32 secret_count = 7;
+  // Explains a state that needs attention. Empty otherwise.
+  string message = 8;
+  google.protobuf.Timestamp observe_time = 9;
+}
+
+message ListSecretsRequest {}
+
+message ListSecretsResponse {
+  // Sorted by path.
+  repeated Secret secrets = 1;
+  google.protobuf.Timestamp observe_time = 2;
+}
+
+message PutSecretRequest {
+  SecretPath path = 1;
+  // From 1 to 64 keys that match ^[A-Z][A-Z0-9_]{0,127}$, with values of 1 to
+  // 16384 bytes and 49152 bytes in total. Values are never logged or returned.
+  map<string, string> values = 2 [debug_redact = true];
+  // Version that the new one replaces, or zero if the secret must not exist yet.
+  // If it is set and does not match, the call fails with ABORTED.
+  optional uint32 expected_version = 3;
+  // See SyncGitConfigRequest.
+  string initiator = 4;
+}
+
+message PutSecretResponse {
+  Secret secret = 1;
+}
+
+message DeleteSecretRequest {
+  SecretPath path = 1;
+  // See SyncGitConfigRequest.
+  string initiator = 2;
+}
+
+message DeleteSecretResponse {}

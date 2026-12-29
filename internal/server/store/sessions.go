@@ -41,9 +41,12 @@ type Session struct {
 	CreatedAt  time.Time
 	LastSeenAt time.Time
 	ExpiresAt  time.Time
+	// StepUpAt is when the user last confirmed their identity in this session. It
+	// is zero if they have not.
+	StepUpAt time.Time
 }
 
-// CreateSession adds a session.
+// CreateSession adds a session, which starts without a step-up.
 func (s *Store) CreateSession(ctx context.Context, session Session) error {
 	groups, err := json.Marshal(session.Groups)
 	if err != nil {
@@ -65,10 +68,11 @@ func (s *Store) Session(ctx context.Context, id string) (Session, error) {
 	session := Session{ID: id}
 	var groups string
 	var authenticated, created, seen, expires int64
+	var stepUp sql.NullInt64
 	err := s.db.QueryRowContext(ctx, `
-		SELECT subject, display_name, email, groups, method, passkey, authenticated_at, created_at, last_seen_at, expires_at
+		SELECT subject, display_name, email, groups, method, passkey, authenticated_at, created_at, last_seen_at, expires_at, step_up_at
 		FROM sessions WHERE id = ?`, id).
-		Scan(&session.Subject, &session.DisplayName, &session.Email, &groups, &session.Method, &session.Passkey, &authenticated, &created, &seen, &expires)
+		Scan(&session.Subject, &session.DisplayName, &session.Email, &groups, &session.Method, &session.Passkey, &authenticated, &created, &seen, &expires, &stepUp)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Session{}, ErrNotFound
 	}
@@ -80,18 +84,35 @@ func (s *Store) Session(ctx context.Context, id string) (Session, error) {
 	}
 	session.AuthenticatedAt, session.CreatedAt = fromMicros(authenticated), fromMicros(created)
 	session.LastSeenAt, session.ExpiresAt = fromMicros(seen), fromMicros(expires)
+	if stepUp.Valid {
+		session.StepUpAt = fromMicros(stepUp.Int64)
+	}
 	return session, nil
 }
 
-// SetSessionIdentity changes the user of an existing session.
+// SetSessionIdentity changes the user of an existing session. A step-up of the
+// previous user does not count for the new one.
 func (s *Store) SetSessionIdentity(ctx context.Context, id string, identity Identity) error {
 	groups, err := json.Marshal(identity.Groups)
 	if err != nil {
 		return err
 	}
 	result, err := s.db.ExecContext(ctx, `
-		UPDATE sessions SET subject = ?, display_name = ?, email = ?, groups = ?, method = ?, passkey = ?, authenticated_at = ? WHERE id = ?`,
+		UPDATE sessions SET subject = ?, display_name = ?, email = ?, groups = ?, method = ?, passkey = ?, authenticated_at = ?, step_up_at = NULL WHERE id = ?`,
 		identity.Subject, identity.DisplayName, identity.Email, string(groups), identity.Method, identity.Passkey, identity.AuthenticatedAt.UnixMicro(), id)
+	return requireRow(result, err)
+}
+
+// SetSessionStepUp records that the user of a session has confirmed their
+// identity. It returns ErrNotFound if the session has ended or now belongs to
+// someone other than subject.
+func (s *Store) SetSessionStepUp(ctx context.Context, id, subject string, at time.Time) error {
+	result, err := s.db.ExecContext(ctx, `UPDATE sessions SET step_up_at = ? WHERE id = ? AND subject = ?`, at.UnixMicro(), id, subject)
+	return requireRow(result, err)
+}
+
+// requireRow returns ErrNotFound if an update changed nothing.
+func requireRow(result sql.Result, err error) error {
 	if err != nil {
 		return fmt.Errorf("update session: %w", err)
 	}

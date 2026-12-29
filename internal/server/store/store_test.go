@@ -93,6 +93,23 @@ func TestSessions(t *testing.T) {
 		t.Errorf("Session() after update = %+v, %v; want %+v", got, err, want)
 	}
 
+	stepUp := start.Add(2 * time.Minute)
+	if err := store.SetSessionStepUp(t.Context(), "a", "1", stepUp); !errors.Is(err, ErrNotFound) {
+		t.Errorf("SetSessionStepUp() for another user = %v, want ErrNotFound", err)
+	}
+	if err := store.SetSessionStepUp(t.Context(), "a", "2", stepUp); err != nil {
+		t.Error(err)
+	}
+	if got, err := store.Session(t.Context(), "a"); err != nil || !got.StepUpAt.Equal(stepUp) {
+		t.Errorf("step-up = %v, %v; want %v", got.StepUpAt, err, stepUp)
+	}
+	if err := store.SetSessionIdentity(t.Context(), "a", want.Identity); err != nil {
+		t.Error(err)
+	}
+	if got, err := store.Session(t.Context(), "a"); err != nil || !got.StepUpAt.IsZero() {
+		t.Errorf("step-up after a change of the user = %v, %v; want none", got.StepUpAt, err)
+	}
+
 	if err := store.DeleteSession(t.Context(), "a"); err != nil {
 		t.Fatal(err)
 	}
