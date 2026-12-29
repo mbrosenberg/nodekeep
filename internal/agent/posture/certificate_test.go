@@ -114,3 +114,15 @@ func TestUnreadableCertificates(t *testing.T) {
 		}
 	}
 }
+
+// Whoever issues a certificate chooses its names. They must not carry anything
+// into the interface or a terminal that changes how they are shown.
+func TestCertificateNamesAreCleaned(t *testing.T) {
+	template := leaf("home.example.dev", 90)
+	template.Subject = pkix.Name{CommonName: "home.example.dev\x1b[2J\u202eved"}
+	template.DNSNames = []string{"home.example.dev\nroot", "plain.example.dev"}
+	got := ReadCertificate(write(t, newCertificate(t, template)), issued)
+	if got.Subject != "home.example.dev ved" || !slices.Equal(got.DNSNames, []string{"home.example.dev root", "plain.example.dev"}) {
+		t.Errorf("certificate = %+v", got)
+	}
+}

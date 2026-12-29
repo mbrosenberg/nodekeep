@@ -2270,7 +2270,12 @@ func (x *StreamContainerLogsResponse) GetMessage() string {
 type ListAuditEventsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Number of events to return, from 1 to 500. Zero means 50.
-	Limit         uint32 `protobuf:"varint,1,opt,name=limit,proto3" json:"limit,omitempty"`
+	Limit uint32 `protobuf:"varint,1,opt,name=limit,proto3" json:"limit,omitempty"`
+	// Return only changes of the host and denied requests. The agent keeps them
+	// apart from permitted reads, which are far more frequent, so they reach
+	// further back. They do not follow each other without gaps: each event can
+	// be verified by its own hash, but not against the one before.
+	NotableOnly   bool `protobuf:"varint,2,opt,name=notable_only,json=notableOnly,proto3" json:"notable_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2310,6 +2315,13 @@ func (x *ListAuditEventsRequest) GetLimit() uint32 {
 		return x.Limit
 	}
 	return 0
+}
+
+func (x *ListAuditEventsRequest) GetNotableOnly() bool {
+	if x != nil {
+		return x.NotableOnly
+	}
+	return false
 }
 
 type ListAuditEventsResponse struct {
@@ -2371,7 +2383,10 @@ type AuditEvent struct {
 	Action      string      `protobuf:"bytes,4,opt,name=action,proto3" json:"action,omitempty"`
 	ActionClass ActionClass `protobuf:"varint,5,opt,name=action_class,json=actionClass,proto3,enum=nodekeep.v1.ActionClass" json:"action_class,omitempty"`
 	Decision    Decision    `protobuf:"varint,6,opt,name=decision,proto3,enum=nodekeep.v1.Decision" json:"decision,omitempty"`
-	// Why the request was denied. Empty for allowed requests.
+	// Why the request was denied. Empty for allowed requests, unless the event
+	// stands for many: of the reads and denials of one user and one action, the
+	// agent records the first twelve of each minute one by one, and then a
+	// single event that tells here how many more there were.
 	Reason string `protobuf:"bytes,7,opt,name=reason,proto3" json:"reason,omitempty"`
 	// Hash of the previous event, or 64 zeros for the first one.
 	PrevHash string `protobuf:"bytes,8,opt,name=prev_hash,json=prevHash,proto3" json:"prev_hash,omitempty"`
@@ -6664,9 +6679,10 @@ const file_nodekeep_v1_agent_proto_rawDesc = "" +
 	"\x1bStreamContainerLogsResponse\x125\n" +
 	"\blog_time\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\alogTime\x12.\n" +
 	"\x06stream\x18\x02 \x01(\x0e2\x16.nodekeep.v1.LogStreamR\x06stream\x12\x18\n" +
-	"\amessage\x18\x03 \x01(\tR\amessage\".\n" +
+	"\amessage\x18\x03 \x01(\tR\amessage\"Q\n" +
 	"\x16ListAuditEventsRequest\x12\x14\n" +
-	"\x05limit\x18\x01 \x01(\rR\x05limit\"J\n" +
+	"\x05limit\x18\x01 \x01(\rR\x05limit\x12!\n" +
+	"\fnotable_only\x18\x02 \x01(\bR\vnotableOnly\"J\n" +
 	"\x17ListAuditEventsResponse\x12/\n" +
 	"\x06events\x18\x01 \x03(\v2\x17.nodekeep.v1.AuditEventR\x06events\"\xe6\x02\n" +
 	"\n" +
