@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -59,6 +60,43 @@ func checkInitiator(name string) error {
 		return connect.NewError(connect.CodeInvalidArgument, errors.New("invalid initiator"))
 	}
 	return nil
+}
+
+// checkRevision validates the commit that a request expects, if it names one.
+func checkRevision(expected string) error {
+	if expected != "" && !gitops.ValidRevision(expected) {
+		return connect.NewError(connect.CodeInvalidArgument, errors.New("expected_revision is not a full commit hash"))
+	}
+	return nil
+}
+
+// rootFile reads one of the files at the root of the configuration repository
+// with parse. found is false if there is no such file, or no repository, and
+// problem explains in a sentence why a file that is there cannot be used.
+// failing remembers that the file could not be read, so that the reason is
+// logged once, and not for each of the requests that ask again and again.
+func rootFile[T any](ctx context.Context, engine *gitops.Engine, name string, failing *atomic.Bool, parse func([]byte) (T, error)) (value T, revision string, found bool, problem string) {
+	if engine == nil {
+		return value, "", false, ""
+	}
+	content, revision, found, err := engine.RootFile(ctx, name)
+	if err != nil {
+		// GetGitConfigStatus explains the state of the repository. The text of this
+		// error may name paths of the host.
+		if ctx.Err() == nil && !failing.Swap(true) {
+			slog.Warn("cannot read a file of the configuration repository", "file", name, "error", err)
+		}
+		return value, "", true, "The file " + name + " of the configuration repository cannot be read."
+	}
+	failing.Store(false)
+	if !found {
+		return value, "", false, ""
+	}
+	parsed, err := parse(content)
+	if err != nil {
+		return value, revision, true, runs.Sentence("The file " + name + " cannot be used: " + err.Error())
+	}
+	return parsed, revision, true, ""
 }
 
 // started logs a run together with its initiator, whom the audit trail of the
@@ -131,6 +169,8 @@ func stackToProto(stack gitops.Stack) *nodekeepv1.Stack {
 		ChangeCount:       uint32(stack.Changes),
 		RunningContainers: uint32(stack.Running),
 		TotalContainers:   uint32(stack.Total),
+		Scope:             stackScopes[stack.Class.Scope],
+		Role:              stackRoles[stack.Class.Role],
 	}
 }
 
@@ -188,8 +228,8 @@ func (s *service) ApplyStack(ctx context.Context, req *connect.Request[nodekeepv
 	if err := checkInitiator(req.Msg.GetInitiator()); err != nil {
 		return nil, err
 	}
-	if revision := req.Msg.GetExpectedRevision(); revision != "" && !gitops.ValidRevision(revision) {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("expected_revision is not a full commit hash"))
+	if err := checkRevision(req.Msg.GetExpectedRevision()); err != nil {
+		return nil, err
 	}
 	if s.GitOps == nil {
 		return nil, errNoRepository
@@ -250,6 +290,9 @@ var runKinds = map[string]nodekeepv1.RunKind{
 	runs.KindHostUpdates:      nodekeepv1.RunKind_RUN_KIND_HOST_UPDATES,
 	runs.KindBaselineCheck:    nodekeepv1.RunKind_RUN_KIND_BASELINE_CHECK,
 	runs.KindBaselineApply:    nodekeepv1.RunKind_RUN_KIND_BASELINE_APPLY,
+	runs.KindFirewallApply:    nodekeepv1.RunKind_RUN_KIND_FIREWALL_APPLY,
+	runs.KindImageUpdate:      nodekeepv1.RunKind_RUN_KIND_IMAGE_UPDATE,
+	runs.KindSelfUpgrade:      nodekeepv1.RunKind_RUN_KIND_SELF_UPGRADE,
 }
 
 var runStatuses = map[string]nodekeepv1.RunStatus{

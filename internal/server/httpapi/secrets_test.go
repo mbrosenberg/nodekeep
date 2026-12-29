@@ -24,7 +24,7 @@ import (
 const (
 	budgetSecret = "/api/v1/admin/secrets/apps/budget/db"
 	secretValue  = "correct-horse-battery-staple"
-	putBody      = `{"values":{"DATABASE_URL":"` + secretValue + `"},"expected_version":4}`
+	putBody      = `{"values":{"DATABASE_URL":"` + secretValue + `"},"expected_version":5}`
 )
 
 // steppedUp signs an administrator in whose step-up happened some time ago.
@@ -70,7 +70,7 @@ func TestStepUpIsRequired(t *testing.T) {
 	}
 	var list telemetry.SecretList
 	f.decode(f.do(http.MethodGet, "/api/v1/admin/secrets", "", f.signIn(rbac.Admin)), &list)
-	if index := slices.IndexFunc(list.Secrets, func(s telemetry.Secret) bool { return s.Path == "secret/apps/budget/db" }); index < 0 || list.Secrets[index].Version != 4 {
+	if index := slices.IndexFunc(list.Secrets, func(s telemetry.Secret) bool { return s.Path == "secret/apps/budget/db" }); index < 0 || list.Secrets[index].Version != 5 {
 		t.Errorf("a rejected request changed a secret: %+v", list.Secrets)
 	}
 }
@@ -135,7 +135,7 @@ func TestSecretChanges(t *testing.T) {
 
 	var secret telemetry.Secret
 	f.decode(do(http.MethodPut, budgetSecret, putBody, 200), &secret)
-	if secret.Path != "secret/apps/budget/db" || secret.Version != 5 || !slices.Equal(secret.Keys, []string{"DATABASE_URL"}) || !slices.Equal(secret.ReferencedBy, []string{"budget"}) {
+	if secret.Path != "secret/apps/budget/db" || secret.Version != 6 || !slices.Equal(secret.Keys, []string{"DATABASE_URL"}) || !slices.Equal(secret.ReferencedBy, []string{"budget"}) {
 		t.Errorf("updated secret = %+v", secret)
 	}
 	do(http.MethodPut, budgetSecret, putBody, 409)
@@ -157,7 +157,7 @@ func TestSecretChanges(t *testing.T) {
 	}
 
 	events := do(http.MethodGet, "/api/v1/admin/audit?limit=200", "", 200).Body.String()
-	if !strings.Contains(events, "version 5, keys DATABASE_URL") || !strings.Contains(events, `"verified":true`) {
+	if !strings.Contains(events, "version 6, keys DATABASE_URL") || !strings.Contains(events, `"verified":true`) {
 		t.Errorf("audit log = %s", events)
 	}
 	do(http.MethodGet, "/api/v1/admin/secrets", "", 200)

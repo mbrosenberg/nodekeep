@@ -118,7 +118,7 @@ func (a *API) routes() []route {
 		{method: http.MethodPut, path: secretPath, role: rbac.Admin, handle: a.putSecret, stepUp: true, maxBody: maxSecretBodyBytes},
 		{method: http.MethodDelete, path: secretPath, role: rbac.Admin, handle: a.deleteSecret, stepUp: true},
 		{method: http.MethodGet, path: "/api/v1/admin/posture", role: rbac.Admin, handle: read(a.Maintenance.Posture)},
-		{method: http.MethodPost, path: "/api/v1/admin/posture/scan", role: rbac.Admin, handle: startRun(a.Operations.Scan)},
+		{method: http.MethodPost, path: "/api/v1/admin/posture/scan", role: rbac.Admin, handle: a.scanPosture},
 		{method: http.MethodGet, path: "/api/v1/admin/backups", role: rbac.Admin, handle: read(a.Maintenance.Backups)},
 		{method: http.MethodPost, path: "/api/v1/admin/backups/run", role: rbac.Admin, handle: startRun(a.Operations.Backup)},
 		{method: http.MethodPost, path: "/api/v1/admin/backups/restore-test", role: rbac.Admin, handle: startRun(a.Operations.RestoreTest)},
@@ -127,6 +127,14 @@ func (a *API) routes() []route {
 		{method: http.MethodGet, path: "/api/v1/admin/baseline", role: rbac.Admin, handle: read(a.Maintenance.Baseline)},
 		{method: http.MethodPost, path: "/api/v1/admin/baseline/check", role: rbac.Admin, handle: startRun(a.Operations.CheckBaseline)},
 		{method: http.MethodPost, path: "/api/v1/admin/baseline/apply", role: rbac.Admin, handle: startRun(a.Operations.ApplyBaseline), stepUp: true},
+		{method: http.MethodGet, path: "/api/v1/admin/hardening", role: rbac.Admin, handle: read(a.Telemetry.Hardening)},
+		{method: http.MethodGet, path: "/api/v1/admin/image-updates", role: rbac.Admin, handle: read(a.Telemetry.ImageUpdates)},
+		{method: http.MethodGet, path: imageUpdatePath, role: rbac.Admin, handle: a.reviewImageUpdate},
+		{method: http.MethodPost, path: imageUpdatePath, role: rbac.Admin, handle: a.applyImageUpdate, stepUp: true},
+		{method: http.MethodGet, path: "/api/v1/admin/firewall", role: rbac.Admin, handle: read(a.Telemetry.Firewall)},
+		{method: http.MethodPost, path: "/api/v1/admin/firewall/apply", role: rbac.Admin, handle: a.applyFirewall, stepUp: true},
+		{method: http.MethodGet, path: "/api/v1/admin/self-upgrade", role: rbac.Admin, handle: read(a.Telemetry.SelfUpgrade)},
+		{method: http.MethodPost, path: "/api/v1/admin/self-upgrade/apply", role: rbac.Admin, handle: a.applySelfUpgrade, stepUp: true},
 	}
 	if a.Demo {
 		routes = append(routes,
@@ -320,6 +328,12 @@ func (a *API) writeError(w http.ResponseWriter, r *http.Request, err error) {
 		writeProblem(w, http.StatusNotFound, "No such stack.")
 	case errors.Is(err, telemetry.ErrNoSecret):
 		writeProblem(w, http.StatusNotFound, "No such secret.")
+	case errors.Is(err, telemetry.ErrNoService):
+		writeProblem(w, http.StatusNotFound, "The stack has no such service.")
+	case errors.Is(err, telemetry.ErrNoTarget):
+		writeProblem(w, http.StatusNotFound, "No container matches.")
+	case errors.Is(err, telemetry.ErrInvalid):
+		writeProblem(w, http.StatusBadRequest, "The host agent does not accept the request.")
 	case errors.Is(err, runs.ErrNotFound):
 		writeProblem(w, http.StatusNotFound, "No such run.")
 	case errors.Is(err, telemetry.ErrUnavailable):

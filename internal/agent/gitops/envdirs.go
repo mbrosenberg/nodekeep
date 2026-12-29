@@ -29,7 +29,7 @@ var (
 	// errOutsideEnvDirs replaces errOutside for absolute paths if there are
 	// directories for env_file.
 	errOutsideEnvDirs = fmt.Errorf("%w, and is not in a directory that --env-file-dir permits", errOutside)
-	errOnlyEnvFile    = errors.New("a path that leads into a directory of --env-file-dir, or contains one, and only env_file may name its files")
+	errOnlyEnvFile    = errors.New("a path that leads into a directory of --env-file-dir or --secrets-dir, or contains one of --env-file-dir, and only env_file may name its files")
 	errProcessPath    = errors.New("a path of a process below /proc, which can stand for any file of the host")
 	errPathParts      = errors.New("the paths of the stack are too many or too long to compare them with --env-file-dir")
 )
@@ -43,6 +43,9 @@ type envDir struct {
 	tree
 	// configured is the path as the administrator wrote it.
 	configured string
+	// inner tells that only paths into the directory count as leading to it. For
+	// the others, a path that contains the directory does as well.
+	inner bool
 }
 
 // envDirs are all directories for env_file.
@@ -351,7 +354,7 @@ func (g *pathGuard) check(path string, setting []string) error {
 // overlap reports whether path is in one of the directories, or contains one.
 func (dirs envDirs) overlap(path string) bool {
 	return slices.ContainsFunc(dirs, func(dir envDir) bool {
-		return within(dir.root, path) || within(dir.configured, path) || within(path, dir.root)
+		return within(dir.root, path) || within(dir.configured, path) || (!dir.inner && within(path, dir.root))
 	})
 }
 

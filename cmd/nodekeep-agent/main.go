@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -21,14 +22,18 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/backup"
 	"github.com/mbrosenberg/nodekeep/internal/agent/baseline"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
+	"github.com/mbrosenberg/nodekeep/internal/agent/firewall"
 	"github.com/mbrosenberg/nodekeep/internal/agent/gitops"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
+	"github.com/mbrosenberg/nodekeep/internal/agent/imageupdate"
 	"github.com/mbrosenberg/nodekeep/internal/agent/openbao"
 	"github.com/mbrosenberg/nodekeep/internal/agent/posture"
+	"github.com/mbrosenberg/nodekeep/internal/agent/selfupgrade"
 	"github.com/mbrosenberg/nodekeep/internal/agentclient"
 	"github.com/mbrosenberg/nodekeep/internal/envflag"
 	"github.com/mbrosenberg/nodekeep/internal/lifecycle"
 	"github.com/mbrosenberg/nodekeep/internal/runs"
+	"github.com/mbrosenberg/nodekeep/internal/stackclass"
 	"github.com/mbrosenberg/nodekeep/internal/version"
 )
 
@@ -50,6 +55,18 @@ type config struct {
 	cacheDir     string
 	allowlist    agent.Allowlist
 	showVersion  bool
+
+	// secretsDir is where the secrets of stacks with a secrets.yaml are written.
+	secretsDir     string
+	controlNetwork string
+	scanHost       bool
+	// imageUpdates and releaseCheck permit questions to container registries and
+	// to GitHub. The agent asks nobody if it has no network.
+	imageUpdates, releaseCheck bool
+	firewall                   bool
+	// upgradeScript is the upgrade script of the installation, and stateDir a
+	// directory that only the agent writes to.
+	upgradeScript, stateDir string
 }
 
 func parseConfig(args []string) (config, error) {
@@ -76,6 +93,14 @@ func parseConfig(args []string) (config, error) {
 	flags.StringVar(&cfg.baseline.Dir, "baseline-dir", "", "absolute path of the directory with the Ansible playbook for this host; must belong to root and be writable by nobody else; without it, the host baseline cannot be checked or applied")
 	flags.StringVar(&cfg.baseline.Playbook, "baseline-playbook", "site.yml", "playbook in the baseline directory")
 	flags.StringVar(&cfg.cacheDir, "cache-dir", "", "directory for the caches of Trivy and restic instead of their own defaults")
+	flags.StringVar(&cfg.secretsDir, "secrets-dir", "", "absolute path of a directory in memory, such as /run/nodekeep/secrets, that only root can read; on each apply, the agent writes the secrets of a stack with a secrets.yaml there, for Docker Compose alone; without it, such a stack cannot be applied")
+	flags.StringVar(&cfg.controlNetwork, "control-network", "nodekeep-control", "name of the Docker network of Nodekeep and the identity provider; a container in it that is not part of the platform is reported as not isolated; an empty --control-network tells that there is no such network")
+	flags.BoolVar(&cfg.scanHost, "scan-host", false, "include the packages of the operating system of the host in a scan of everything")
+	flags.BoolVar(&cfg.imageUpdates, "image-update-check", true, "ask the registries of the images in use for newer tags; needs network access, and sends no credentials")
+	flags.BoolVar(&cfg.releaseCheck, "release-check", true, "ask GitHub for the latest release of Nodekeep; needs network access")
+	flags.BoolVar(&cfg.firewall, "firewall", false, "read the firewall of the host with ufw, and apply firewall.yaml of the configuration repository on request; needs the drop-in nodekeep-agent-firewall.conf, which sets this")
+	flags.StringVar(&cfg.upgradeScript, "upgrade-script", "", "absolute path of the upgrade script of the installation, usually /usr/local/share/nodekeep/upgrade.sh; must belong to root and be writable by nobody else; without it, the host cannot upgrade Nodekeep on request")
+	flags.StringVar(&cfg.stateDir, "state-dir", "", "absolute path of a directory for what the agent has to remember across its restarts, such as the result of an upgrade; must belong to root alone")
 	flags.Func("allowed-uid", "numeric user IDs that may call the agent, separated by commas; the agent's own user is always allowed", idList(&cfg.allowlist.UIDs))
 	flags.Func("allowed-gid", "numeric group IDs whose members may call the agent, separated by commas; the effective group of the caller counts, which every member of a group can choose, so this admits all of them", idList(&cfg.allowlist.GIDs))
 	flags.Func("allowed-peer", "pairs UID:GID that may call the agent, separated by commas; stricter than --allowed-uid, because the caller needs both the user and the effective group", func(value string) error {
@@ -95,6 +120,17 @@ func parseConfig(args []string) (config, error) {
 	if cfg.configRepo == "" && len(cfg.envFileDirs) > 0 {
 		return config{}, errors.New("--env-file-dir requires --config-repo")
 	}
+	for name, path := range map[string]string{"--secrets-dir": cfg.secretsDir, "--upgrade-script": cfg.upgradeScript, "--state-dir": cfg.stateDir} {
+		if path != "" && (!filepath.IsAbs(path) || filepath.Clean(path) != path) {
+			return config{}, fmt.Errorf("%s must be an absolute path without detours", name)
+		}
+	}
+	if cfg.upgradeScript != "" && cfg.stateDir == "" {
+		return config{}, errors.New("--upgrade-script requires --state-dir")
+	}
+	if cfg.controlNetwork != "" && !docker.ValidNetwork(cfg.controlNetwork) {
+		return config{}, errors.New("--control-network is not the name of a Docker network")
+	}
 	if cfg.openbao.Address == "" && cfg.openbao != (openbao.Config{}) {
 		return config{}, errors.New("the other --openbao settings require --openbao-addr")
 	}
@@ -104,6 +140,22 @@ func parseConfig(args []string) (config, error) {
 	cfg.backup.CacheDir = cfg.cacheDir
 	cfg.allowlist.UIDs = append(cfg.allowlist.UIDs, uint32(os.Getuid()))
 	return cfg, nil
+}
+
+// online reports whether the agent can reach other hosts at all. In the sandbox
+// of its unit it has no network interface but the loopback, and may not even
+// ask for the others, until a drop-in permits the network.
+func online() bool {
+	interfaces, err := net.Interfaces()
+	if err != nil {
+		return false
+	}
+	for _, link := range interfaces {
+		if link.Flags&net.FlagUp != 0 && link.Flags&net.FlagLoopback == 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // pathList returns a flag parser that adds comma-separated paths to target.
@@ -186,15 +238,6 @@ func run(ctx context.Context, cfg config, logger *slog.Logger) error {
 		defer cancel()
 		tracker.Close(ctx)
 	}()
-	var config *gitops.Engine
-	if cfg.configRepo != "" {
-		config, err = gitops.New(gitops.Config{Directory: cfg.configRepo, Branch: cfg.configBranch, EnvFileDirs: cfg.envFileDirs, DockerSocket: cfg.dockerSocket}, engine, tracker)
-		if err != nil {
-			return fmt.Errorf("configuration repository: %w", err)
-		}
-	} else {
-		slog.Warn("no configuration repository is set up; use --config-repo to compare and apply stacks")
-	}
 	var store *openbao.Client
 	if cfg.openbao.Address != "" {
 		if store, err = openbao.New(cfg.openbao); err != nil {
@@ -202,6 +245,35 @@ func run(ctx context.Context, cfg config, logger *slog.Logger) error {
 		}
 	} else {
 		slog.Warn("OpenBao is not set up; use --openbao-addr to manage secrets")
+	}
+	var config *gitops.Engine
+	if cfg.configRepo != "" {
+		repository := gitops.Config{Directory: cfg.configRepo, Branch: cfg.configBranch, EnvFileDirs: cfg.envFileDirs, DockerSocket: cfg.dockerSocket}
+		// A stack with a secrets.yaml needs both the directory and the store. Without
+		// one of them, the agent still serves every other stack, and tells what is
+		// missing when somebody applies such a stack.
+		if cfg.secretsDir != "" {
+			if err := gitops.PrepareSecretsDir(cfg.secretsDir); err != nil {
+				slog.Warn("stacks with a secrets.yaml cannot be applied, because the directory for their secrets cannot be used", "directory", cfg.secretsDir, "error", err)
+			} else {
+				repository.SecretsDir = cfg.secretsDir
+				// The agent works with what the administrator has chosen, and says what
+				// that means: nothing else tells that the values outlast a reboot.
+				if gitops.SecretsDirOnDisk(cfg.secretsDir) {
+					slog.Warn("the directory for the secrets of stacks is not in memory, so the values that the agent writes there stay on a disk after a reboot, and may reach backups; use a directory below /run", "directory", cfg.secretsDir)
+				}
+			}
+		}
+		// Not a nil pointer in the interface.
+		if store != nil {
+			repository.Secrets = store
+		}
+		config, err = gitops.New(repository, engine, tracker)
+		if err != nil {
+			return fmt.Errorf("configuration repository: %w", err)
+		}
+	} else {
+		slog.Warn("no configuration repository is set up; use --config-repo to compare and apply stacks")
 	}
 	var backups *backup.Restic
 	if cfg.backup.Repository != "" {
@@ -213,6 +285,18 @@ func run(ctx context.Context, cfg config, logger *slog.Logger) error {
 	}
 	if cfg.baseline.Dir == "" {
 		slog.Warn("no host baseline is set up; use --baseline-dir to check and apply an Ansible playbook")
+	}
+	// The sandbox of the unit decides whether the agent reaches other hosts. If
+	// it does not, asking them would only produce errors.
+	if (cfg.imageUpdates || cfg.releaseCheck) && !online() {
+		slog.Warn("the agent has no network access, so it looks neither for newer images nor for newer releases; the drop-in nodekeep-agent-network.conf permits it")
+		cfg.imageUpdates, cfg.releaseCheck = false, false
+	}
+	images := imageupdate.New(imageupdate.Config{Enabled: cfg.imageUpdates})
+	defer images.Close()
+	var hostFirewall *firewall.Firewall
+	if cfg.firewall {
+		hostFirewall = firewall.New(firewall.Config{}, tracker)
 	}
 	listener, err := listen(cfg.socket)
 	if err != nil {
@@ -233,6 +317,10 @@ func run(ctx context.Context, cfg config, logger *slog.Logger) error {
 	listener = agent.LimitPeers(listener, cfg.allowlist, trail)
 
 	info := version.Get()
+	upgrades := selfupgrade.Config{Version: info.Version, Script: cfg.upgradeScript, CheckReleases: cfg.releaseCheck}
+	if cfg.stateDir != "" {
+		upgrades.StateDir = filepath.Join(cfg.stateDir, "self-upgrade")
+	}
 	srv := agent.NewServer(agent.Options{
 		Health:    agent.NewHealthProvider(info, time.Now()),
 		Host:      collector,
@@ -242,12 +330,20 @@ func run(ctx context.Context, cfg config, logger *slog.Logger) error {
 		Runs:      tracker,
 		GitOps:    config,
 		Secrets:   store,
-		Scanner:   posture.NewScanner(posture.ScannerConfig{DockerSocket: cfg.dockerSocket, CacheDir: cfg.cacheDir}, engine, tracker),
-		Backups:   backups,
-		Updates:   posture.NewUpdater(cfg.updates, tracker),
-		Baseline:  baseline.New(cfg.baseline, tracker),
+		Scanner: posture.NewScanner(posture.ScannerConfig{
+			DockerSocket: cfg.dockerSocket, CacheDir: cfg.cacheDir, Host: cfg.scanHost,
+			// What the repository says about its stacks decides, as everywhere else.
+			Classes: func() stackclass.Classes { return agent.Classes(config) },
+		}, engine, tracker),
+		Backups:  backups,
+		Updates:  posture.NewUpdater(cfg.updates, tracker),
+		Baseline: baseline.New(cfg.baseline, tracker),
 
 		CertificateFile: cfg.certificate,
+		ControlNetwork:  cfg.controlNetwork,
+		Images:          images,
+		Firewall:        hostFirewall,
+		SelfUpgrade:     selfupgrade.New(upgrades, tracker),
 	})
 
 	slog.Info("nodekeep-agent started", "socket", listener.Addr().String(), "version", info.Version,

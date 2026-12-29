@@ -177,7 +177,7 @@ install_files() {
   local name installed source previous=''
   local -a drop_ins=()
   # The prefix zz- makes systemd read a drop-in last.
-  for name in network backups updates zz-baseline; do
+  for name in network backups updates zz-baseline zz-firewall; do
     installed=$units/nodekeep-agent.service.d/$name.conf
     source=$share/systemd/nodekeep-agent-${name#zz-}.conf
     [[ -f $installed ]] || continue

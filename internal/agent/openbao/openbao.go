@@ -1,7 +1,11 @@
 // Package openbao manages secrets in the KV version 2 engine of an OpenBao
-// server. It writes and deletes secrets and reads their metadata, but it never
-// reads a value: names of keys come from an endpoint that leaves the values out,
-// so the policy of the agent does not have to permit more.
+// server. It writes and deletes secrets and reads their metadata. Names of keys
+// come from an endpoint that leaves the values out.
+//
+// Read is the one function that reads values. The agent uses it for a single
+// purpose: to write the secrets of a stack that has a secrets.yaml where the
+// containers of that stack find them. Without such a stack, the policy of the
+// agent does not have to permit reading.
 //
 // No error of this package contains a value, a credential, or text that OpenBao
 // has returned.
@@ -17,6 +21,7 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"math"
 	"net"
 	"net/http"
 	"slices"
@@ -48,6 +53,7 @@ var (
 	ErrNoEngine       = errors.New("the agent has no access to a KV version 2 engine at secret/; check that it is mounted, and the policy of the agent")
 	ErrTooMany        = fmt.Errorf("OpenBao contains more than %d secrets", maxSecrets)
 	ErrNotFound       = errors.New("no such secret")
+	ErrReadDenied     = errors.New("OpenBao does not let the agent read values; its policy needs the capability \"read\" on secret/data/*")
 	ErrConflict       = errors.New("the secret has changed in the meantime; load it again and repeat the change")
 )
 
@@ -384,6 +390,49 @@ func (c *Client) Put(ctx context.Context, path secrets.Path, values map[string]s
 		return Secret{}, err
 	}
 	return Secret{Path: path, Keys: slices.Sorted(maps.Keys(values)), Version: stored.Version, UpdatedAt: stored.CreatedTime}, nil
+}
+
+// Read returns the values of the current version of a secret, and the number of
+// that version. Values that are not texts are left out: Nodekeep stores none,
+// and an environment variable cannot hold them.
+//
+// The result is for the containers of the stack that the secret belongs to, and
+// must not reach a log, a message, or the server.
+func (c *Client) Read(ctx context.Context, path secrets.Path) (map[string]string, uint32, error) {
+	if err := path.Check(); err != nil {
+		return nil, 0, err
+	}
+	resp, err := c.call(ctx, http.MethodGet, secrets.Mount+"/data/"+path.Relative(), nil)
+	if err != nil {
+		return nil, 0, err
+	}
+	switch resp.status {
+	case http.StatusOK:
+	case http.StatusNotFound:
+		// Also if the current version was deleted.
+		return nil, 0, ErrNotFound
+	case http.StatusForbidden:
+		return nil, 0, ErrReadDenied
+	default:
+		return nil, 0, resp.failure()
+	}
+	var data struct {
+		Data     map[string]any `json:"data"`
+		Metadata version        `json:"metadata"`
+	}
+	if err := resp.decode(&data); err != nil {
+		return nil, 0, err
+	}
+	if data.Metadata.Version <= 0 || data.Metadata.Version > math.MaxUint32 {
+		return nil, 0, ErrNoAnswer
+	}
+	values := make(map[string]string, len(data.Data))
+	for key, value := range data.Data {
+		if text, ok := value.(string); ok {
+			values[key] = text
+		}
+	}
+	return values, uint32(data.Metadata.Version), nil
 }
 
 // Delete removes a secret with all its versions.
