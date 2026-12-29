@@ -355,6 +355,81 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/image-updates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List image updates
+         * @description Tells for the image of every container whether its registry has a newer
+         *     version. The containers of a service are one entry, and so are containers
+         *     without a service that run the same image. Sorted by stack, service, and
+         *     image.
+         *
+         *     The host agent asks the registries in the background and keeps each answer
+         *     for six hours, so this request never waits for a registry. It only reads
+         *     what a registry tells everybody, and sends no credentials. Until an image
+         *     was asked about, its status is `unknown`. If the agent may not contact
+         *     registries, `enabled` is false and the list is empty.
+         */
+        get: operations["listImageUpdates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/stacks/{name}/image-update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Name of a stack in the configuration repository. */
+                name: components["parameters"]["StackName"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Review the change of an image tag
+         * @description Shows how the Compose file of the stack would change if the image of one
+         *     service got another tag. Nothing changes. Only the tag can be chosen: the
+         *     registry and the name of the image stay as they are.
+         *
+         *     The response is 404 if the stack or the service does not exist. It is 409 if
+         *     the service has the tag already, if its image is pinned to a digest, if the
+         *     line that names the image cannot be changed safely, and if the local copy
+         *     of the repository contains changes that are not committed.
+         */
+        get: operations["reviewImageUpdate"];
+        put?: never;
+        /**
+         * Change an image tag and apply the stack
+         * @description Starts a run that commits the reviewed change to the configuration
+         *     repository, publishes the commit if the repository has a remote, and applies
+         *     the stack. It returns without waiting for the run. The audit log records the
+         *     request before anything happens.
+         *
+         *     This requires a step-up. Clients must send the commit of the review. If the
+         *     repository has moved on since, the request is rejected with 409, and so in
+         *     every case in which the review is. A request that is rejected here changes
+         *     nothing and starts no run.
+         *
+         *     If the remote does not accept the commit, the run takes it back and fails.
+         *     If the stack cannot be applied afterwards, the commit stays, the run fails
+         *     and names the commit, and the stack shows as drifted.
+         */
+        post: operations["applyImageUpdate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/runs": {
         parameters: {
             query?: never;
@@ -454,6 +529,10 @@ export interface paths {
          *
          *     Only `secret/platform/<service>/<topic>` and `secret/apps/<app>/<topic>` are
          *     listed. If OpenBao cannot be used, the response is 409 with the reason.
+         *
+         *     `renders` tells for each stack how its containers get their secrets, and
+         *     whether they run with the versions that are stored: a secret that was
+         *     changed reaches the containers when the stack is applied again.
          */
         get: operations["listSecrets"];
         put?: never;
@@ -514,11 +593,19 @@ export interface paths {
         };
         /**
          * Get the security posture
-         * @description Describes known vulnerabilities in the images of the containers, as found by
-         *     the last Trivy scan, and the TLS certificate. Problems of the scanner and of
-         *     the certificate are part of the response.
+         * @description Describes known vulnerabilities in the images of the containers, and in the
+         *     packages of the host if the agent scans them, as found by the last Trivy
+         *     scans, and the TLS certificate. Problems of the scanner, of the certificate,
+         *     and of `waivers.yaml` are part of the response.
          *
-         *     The server keeps the last scan, so it survives a restart of the host agent.
+         *     Each vulnerability names the containers and the stack that it affects, so
+         *     clients can show it per container, and filter by host, platform, and
+         *     applications. A vulnerability that `waivers.yaml` in the configuration
+         *     repository accepts is still listed and counted, and marked as `waived`.
+         *     When its waiver has expired, it counts as before and still shows the waiver.
+         *
+         *     The server keeps the result of every image, so it survives a restart of the
+         *     host agent, and a scan of a single image leaves the others as they are.
          */
         get: operations["getSecurityPosture"];
         put?: never;
@@ -540,11 +627,48 @@ export interface paths {
         put?: never;
         /**
          * Scan images for vulnerabilities
-         * @description Starts a run that scans the image of each container with Trivy, and returns
-         *     without waiting for it. The request is rejected with 409 while another scan
-         *     is in progress, and if Trivy is not installed.
+         * @description Starts a run that scans images with Trivy, and returns without waiting for
+         *     it. Without a body, the scan covers the image of each container, and the
+         *     packages of the host if the agent scans them.
+         *
+         *     The body can limit the scan to the containers with a given image, name, or
+         *     stack, for example to scan a single image again after an update. If no
+         *     container of the host fits, the response is 404 and nothing is recorded: an
+         *     image that the host does not use cannot be scanned. The results of all other
+         *     images stay as they are.
+         *
+         *     The request is rejected with 409 while another scan is in progress, and if
+         *     Trivy is not installed.
          */
         post: operations["runSecurityScan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/hardening": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List how the containers are confined
+         * @description Returns for every container, sorted by name, the result of nine checks that
+         *     tell what a compromised program in it could do. The host agent derives them
+         *     from the settings that the container engine reports. It reads no file and
+         *     nothing inside a container, and **never the value of an environment
+         *     variable**.
+         *
+         *     A check that does not pass is not always a weakness: the reverse proxy has to
+         *     publish ports, and Nodekeep has to be in its own network. Such a fact has
+         *     `expected` set, by the role of the stack, and does not count as a finding.
+         */
+        get: operations["listContainerHardening"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -737,6 +861,136 @@ export interface paths {
          *     is in progress, and if Ansible or the baseline is not set up on the host.
          */
         post: operations["applyBaseline"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/firewall": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the state of the firewall
+         * @description Describes the firewall of the host, UFW, and compares it with `firewall.yaml`
+         *     in the configuration repository. This changes nothing. Problems of the
+         *     firewall and of the file are part of the response.
+         *
+         *     `changes` lists what an apply would do. Rules that permit incoming
+         *     connections to a port of the SSH server are marked as `protected`: no apply
+         *     removes them, whatever the file says.
+         */
+        get: operations["getFirewall"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/firewall/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply the firewall rules
+         * @description Starts a run that brings the firewall to the state in `firewall.yaml`, and
+         *     returns without waiting for it. The client can choose no rule: the file in
+         *     the configuration repository is all that counts. The audit log records the
+         *     request before anything happens.
+         *
+         *     This requires a step-up. Clients should send the commit whose changes the
+         *     user has reviewed. If the repository has moved on since, the request is
+         *     rejected with 409.
+         *
+         *     **Access by SSH cannot be locked out.** Before anything changes, the host
+         *     agent asks the SSH server for its ports, and checks that incoming connections
+         *     to each of them stay permitted. It refuses the whole file with 409 if one of
+         *     its rules blocks such a port, if the firewall would start to block
+         *     connections by default while no rule permits such a port, and if the ports
+         *     are not known. It never removes a protected rule, and it leaves rules alone
+         *     that it cannot read. `desired_message` of the state tells in advance why an
+         *     apply would be refused.
+         *
+         *     The request is also rejected with 409 while another apply is in progress,
+         *     if there is no `firewall.yaml` or it cannot be used, and if the agent may
+         *     not change the firewall.
+         */
+        post: operations["applyFirewall"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/self-upgrade": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the state of Nodekeep upgrades
+         * @description Compares the version of Nodekeep on this host with the latest release, and
+         *     describes the last upgrade that this host has started. Problems are part of
+         *     the response.
+         *
+         *     The host agent reads the latest release at most every six hours, so this
+         *     request does not wait long for another host. If the releases cannot be
+         *     read, `latest_version` is null and `message` tells why.
+         */
+        get: operations["getSelfUpgrade"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/self-upgrade/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upgrade Nodekeep
+         * @description Starts a run that upgrades Nodekeep on this host to a release, and returns
+         *     without waiting for it. The audit log records the request before anything
+         *     happens.
+         *
+         *     This requires a step-up. The version is all that a request chooses, and it
+         *     must be that of a release that is newer than the installed version. The
+         *     upgrade downloads the release and its `checksums.txt`, verifies the SHA-256
+         *     checksum of what it has downloaded, installs the files, and restarts the
+         *     services. If the new version does not become healthy, it puts the previous
+         *     one back.
+         *
+         *     The upgrade runs apart from Nodekeep, so that it survives the restart. The
+         *     server and the agent are briefly unavailable in between: clients should
+         *     expect failed requests, and then read the run again. The run ends when the
+         *     upgrade has, with its result.
+         *
+         *     The request is rejected with 409 while another upgrade is in progress, if
+         *     the version is not newer than the installed one, and if this host cannot
+         *     upgrade itself.
+         */
+        post: operations["applySelfUpgrade"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1034,7 +1288,28 @@ export interface components {
              * @enum {string}
              */
             group: "application" | "platform";
+            /** @description Scope of the stack, or of the container by its name if it has no stack. */
+            scope: components["schemas"]["StackScope"];
+            /** @description Role of the stack, or of the container by its name if it has no stack. */
+            role: components["schemas"]["StackRole"];
         };
+        /**
+         * @description Whether a stack is part of the platform that the host needs to work, or an
+         *     application. The configuration repository can say so in `nodekeep.yaml`.
+         *     Without that, the stacks `traefik`, `coredns`, `pocket-id`, `openbao`, and
+         *     `nodekeep` belong to the platform, and all others are applications.
+         * @enum {string}
+         */
+        StackScope: "platform" | "app";
+        /**
+         * @description What a stack is for. The role decides which behavior of its containers is
+         *     expected: the reverse proxy (`ingress`) publishes ports, for example. Without
+         *     a role in `nodekeep.yaml`, the five stacks named under the scope have the
+         *     roles `ingress`, `dns`, `identity`, `secret-store`, and `control-plane`, in
+         *     that order, and all others have the role `app`.
+         * @enum {string}
+         */
+        StackRole: "ingress" | "dns" | "identity" | "secret-store" | "control-plane" | "app";
         ContainerLogs: {
             container_id: string;
             lines: components["schemas"]["LogLine"][];
@@ -1117,6 +1392,8 @@ export interface components {
             change_count: number;
             running_containers: number;
             total_containers: number;
+            scope: components["schemas"]["StackScope"];
+            role: components["schemas"]["StackRole"];
         };
         /**
          * @description - `in_sync`: The containers match the repository.
@@ -1160,6 +1437,83 @@ export interface components {
         ApplyStackRequest: {
             commit_sha?: components["schemas"]["CommitSHA"];
         };
+        /** @description Name of a service in a Compose file. */
+        ServiceName: string;
+        /** @description Tag of an image, without the name of the image. */
+        ImageTag: string;
+        ImageUpdateList: {
+            /** @description Whether the host agent asks registries. If not, the list is empty. */
+            enabled: boolean;
+            /** @description Whether the container engine could be reached. If not, the list is empty. */
+            docker_available: boolean;
+            updates: components["schemas"]["ImageUpdate"][];
+            /** Format: date-time */
+            observed_at: string;
+        };
+        /** @description Whether there is a newer image for a service, or for containers without one. */
+        ImageUpdate: {
+            /** @description The image in use, as the Compose file or the container engine names it. */
+            image: string;
+            /** @description Stack of the service, or an empty string. */
+            stack: string;
+            /** @description Compose service, or an empty string. */
+            service: string;
+            /** @description Containers that run the image, sorted. */
+            container_names: string[];
+            scope: components["schemas"]["StackScope"];
+            /** @description Tag of the image in use. Empty if the image is named by a digest only. */
+            current_tag: string;
+            /**
+             * @description The newest tag with a higher version of the same form. For a tag without a
+             *     version, such as `latest`, it is the same tag if the registry has another
+             *     image under it by now. Null if there is no update.
+             */
+            available_tag: string | null;
+            update_available: boolean;
+            /**
+             * @description - `current`: The registry has nothing newer.
+             *     - `available`: There is an update.
+             *     - `pinned`: The image is named by a digest, so it never changes. No
+             *       registry is asked.
+             *     - `failed`: The registry could not be asked, or the image cannot be
+             *       compared. `message` tells why.
+             *     - `unknown`: The registry was not asked yet.
+             * @enum {string}
+             */
+            status: "current" | "available" | "pinned" | "failed" | "unknown";
+            /** @description Explains the status `failed`. */
+            message: string;
+            /**
+             * Format: date-time
+             * @description When the registry answered. Null if it was not asked yet.
+             */
+            checked_at: string | null;
+            /**
+             * @description Whether the configuration repository defines the image, so that its tag
+             *     can be changed with a review of the image update.
+             */
+            managed: boolean;
+        };
+        /** @description The change of the tag of the image of one service in the configuration repository. */
+        ImageChange: {
+            stack: string;
+            service: string;
+            /** @description Compose file within the repository. */
+            path: string;
+            /** @description Line of the file that names the image. */
+            line: number;
+            current_image: string;
+            proposed_image: string;
+            /** @description Commit that the file was read from. The apply needs it. */
+            commit_sha: components["schemas"]["CommitSHA"];
+            /** @description Whether the repository has a remote, to which the apply publishes its commit. */
+            has_remote: boolean;
+        };
+        ImageUpdateRequest: {
+            service: components["schemas"]["ServiceName"];
+            tag: components["schemas"]["ImageTag"];
+            commit_sha: components["schemas"]["CommitSHA"];
+        };
         RunList: {
             runs: components["schemas"]["Run"][];
         };
@@ -1169,7 +1523,8 @@ export interface components {
             /**
              * @description Type of operation: `git.sync`, `stack.apply`, `container.restart`,
              *     `security.scan`, `backup.run`, `backup.restore_test`, `updates.apply`,
-             *     `baseline.check`, or `baseline.apply`.
+             *     `baseline.check`, `baseline.apply`, `image.update`, `firewall.apply`, or
+             *     `self.upgrade`.
              *     Later versions may add others.
              */
             kind: string;
@@ -1177,7 +1532,8 @@ export interface components {
             /**
              * @description Name of the stack or container, `git` for the configuration repository,
              *     `images` for scans, `backups` for backups and restore tests, or `host` for
-             *     updates of the operating system and for the host baseline.
+             *     updates of the operating system, the host baseline, the firewall, and
+             *     upgrades of Nodekeep.
              */
             target: string;
             status: components["schemas"]["RunStatus"];
@@ -1236,6 +1592,11 @@ export interface components {
         SecretScope: "platform" | "apps";
         SecretList: {
             secrets: components["schemas"]["Secret"][];
+            /**
+             * @description One entry for each stack of the configuration repository, sorted by stack.
+             *     Empty if the repository cannot be read.
+             */
+            renders: components["schemas"]["SecretRender"][];
             /** Format: date-time */
             observed_at: string;
         };
@@ -1256,10 +1617,66 @@ export interface components {
              */
             updated_at: string;
             /**
-             * @description Stacks whose Compose file contains the path of the secret. Null if the
-             *     configuration repository cannot be read.
+             * @description Stacks whose Compose file or `secrets.yaml` contains the path of the
+             *     secret. Null if the configuration repository cannot be read.
              */
             referenced_by: string[] | null;
+        };
+        /**
+         * @description How one stack gets its secrets, without any value.
+         *
+         *     A stack with a `secrets.yaml` next to its Compose file names secrets of its
+         *     own namespace, `secret/<scope>/<stack>/<topic>`, and the variables that take
+         *     their values. When the stack is applied, the host agent reads the values
+         *     from OpenBao and writes them to a file in memory that only root can read,
+         *     for the container engine. The values never reach nodekeep-server, and are
+         *     not written to disk.
+         */
+        SecretRender: {
+            stack: string;
+            /**
+             * @description - `tmpfs`: The stack has a `secrets.yaml`, and gets its secrets as
+             *       described above.
+             *     - `env_file`: The stack reads a file of the host that an administrator
+             *       maintains. Nodekeep knows nothing about its content.
+             *     - `none`: The stack has neither.
+             * @enum {string}
+             */
+            render_mode: "tmpfs" | "env_file" | "none";
+            /**
+             * @description Current version of the secret in OpenBao. With several secrets, it is that
+             *     of the one that has drifted, or else of the first. Null if it is not known.
+             */
+            saved_version: number | null;
+            /**
+             * @description Version that the containers were started with. Null if no apply has
+             *     written the secrets since the host started.
+             */
+            running_version: number | null;
+            /**
+             * @description Whether the containers run with another version of a secret than OpenBao
+             *     holds. Applying the stack corrects that.
+             */
+            drifted: boolean;
+            /**
+             * Format: date-time
+             * @description When the secrets were last written for the stack. Null if not since the host started.
+             */
+            rendered_at: string | null;
+            /** @description Names of the environment variables that the stack gets, sorted. Never their values. */
+            secret_keys: string[];
+            /** @description The secrets that the stack reads, in the order of `secrets.yaml`. */
+            sources: components["schemas"]["SecretRenderSource"][];
+            /** @description Explains a `secrets.yaml` that cannot be used. Empty otherwise. */
+            message: string;
+        };
+        /** @description One secret that a stack reads. */
+        SecretRenderSource: {
+            /** @description Complete path of the secret. */
+            path: string;
+            /** @description Null if the secret does not exist, or OpenBao cannot be asked. */
+            saved_version: number | null;
+            running_version: number | null;
         };
         PutSecretRequest: {
             /** @description The complete content of the new version, up to 48 KiB in total. */
@@ -1286,22 +1703,41 @@ export interface components {
             /** @description Null if there has been no scan. */
             last_scan: components["schemas"]["SecurityScan"] | null;
             certificate: components["schemas"]["CertificateStatus"];
+            /**
+             * @description The entries of `waivers.yaml` in the configuration repository, in the order
+             *     of the file. Empty if there is no such file, or it cannot be used.
+             */
+            waivers: components["schemas"]["Waiver"][];
+            /** @description Explains why `waivers.yaml` cannot be used. Empty otherwise. */
+            waivers_message: string;
             /** Format: date-time */
             observed_at: string;
         };
+        /** @description The results of the last scan of every target. */
         SecurityScan: {
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description When the last scan ended, whatever it covered.
+             */
             finished_at: string;
-            /** @description Number of images that were scanned. */
+            /** @description Number of targets whose last scan succeeded. */
             target_count: number;
-            /** @description Number of images that could not be scanned. */
+            /** @description Number of targets whose last scan failed. */
             failed_target_count: number;
+            /** @description All vulnerabilities, including waived ones. */
             counts: components["schemas"]["SeverityCounts"];
             /**
              * @description Most severe first. The counts include vulnerabilities that are left out
              *     because there are too many.
              */
             vulnerabilities: components["schemas"]["Vulnerability"][];
+            /**
+             * @description The targets of the scans, sorted by name: the images of the containers,
+             *     and `host` if the packages of the host are scanned.
+             */
+            images: components["schemas"]["ScannedImage"][];
+            /** @description Number of listed vulnerabilities that a waiver covers which has not expired. */
+            waived_count: number;
         };
         /** @description Number of vulnerabilities by severity. */
         SeverityCounts: {
@@ -1319,9 +1755,95 @@ export interface components {
             /** @description Empty if there is no version without the vulnerability yet. */
             fixed_version: string;
             severity: components["schemas"]["Severity"];
-            /** @description Image that contains the package. */
+            /** @description Image that contains the package, or `host` for a package of the operating system. */
             target: string;
             title: string;
+            /** @description Containers that run the image, sorted. Empty for the host. */
+            container_names: string[];
+            /** @description Stack of these containers. Empty if they have none or several, and for the host. */
+            stack_name: string;
+            scope: components["schemas"]["FindingScope"];
+            /** @description Whether a waiver that has not expired covers the vulnerability. */
+            waived: boolean;
+            /** @description The waiver that names the vulnerability, expired or not. Null if there is none. */
+            waiver: components["schemas"]["FindingWaiver"] | null;
+        };
+        /**
+         * @description What a vulnerability belongs to: the operating system of the host, a stack
+         *     of the platform, or an application. Containers without a stack count as
+         *     applications.
+         * @enum {string}
+         */
+        FindingScope: "host" | "platform" | "app";
+        /** @description The part of a waiver that a vulnerability shows. */
+        FindingWaiver: {
+            reason: string;
+            /**
+             * Format: date-time
+             * @description Null if the waiver never expires.
+             */
+            expires_at: string | null;
+            expired: boolean;
+        };
+        /**
+         * @description An entry of `waivers.yaml` in the configuration repository: the decision to
+         *     accept a vulnerability, with its reason. Waivers are changed with a commit
+         *     to the repository, so each of them has an author and a history.
+         */
+        Waiver: {
+            /** @description ID of the vulnerability. */
+            cve_id: string;
+            /**
+             * @description Limits the waiver to an image. Without a tag, it stands for every version
+             *     of the image. Empty means every image.
+             */
+            image: string;
+            /** @description Limits the waiver to a stack. Empty means every stack. */
+            stack: string;
+            reason: string;
+            /**
+             * Format: date-time
+             * @description When the waiver stops to hold. A day in the file stands for the end of
+             *     that day in UTC. Null if the waiver never expires.
+             */
+            expires_at: string | null;
+            expired: boolean;
+            /** @description Number of listed vulnerabilities that the waiver names. */
+            match_count: number;
+        };
+        /** @description One target of the scans, with the result of its last scan. */
+        ScannedImage: {
+            /** @description Reference of the image, or `host` for the packages of the operating system. */
+            image: string;
+            /**
+             * Format: date-time
+             * @description When the target was last scanned with success. Null if it never was.
+             */
+            last_scanned_at: string | null;
+            /** @description Containers that run the image, sorted. Empty for the host. */
+            container_names: string[];
+            /** @description Stack of these containers. Empty if they have none or several, and for the host. */
+            stack_name: string;
+            scope: components["schemas"]["FindingScope"];
+            /** @description Vulnerabilities of the target, including waived ones. */
+            counts: components["schemas"]["SeverityCounts"];
+            /**
+             * @description Whether the last attempt to scan the target failed. Its vulnerabilities
+             *     are then those of the scan before.
+             */
+            failed: boolean;
+        };
+        /**
+         * @description Limits a scan to the containers that fit every field that is set. A field
+         *     that is empty or left out limits nothing.
+         */
+        ScanRequest: {
+            /** @description Image of the containers, exactly as the container list names it. */
+            image?: string;
+            /** @description Name of a container, or at least the first 12 characters of its ID. */
+            container?: string;
+            /** @description Name of a stack. */
+            stack?: string;
         };
         /**
          * @description The TLS certificate of the host. If the configured file contains several, it
@@ -1500,6 +2022,230 @@ export interface components {
          * @enum {string}
          */
         BaselineControlStatus: "pass" | "drifted" | "failed" | "unknown";
+        HardeningList: {
+            /** @description Whether the container engine could be reached. If not, the list is empty. */
+            docker_available: boolean;
+            containers: components["schemas"]["ContainerHardening"][];
+            /** Format: date-time */
+            observed_at: string;
+        };
+        /** @description How one container is confined. */
+        ContainerHardening: {
+            container_id: string;
+            container_name: string;
+            /** @description Compose project, or an empty string. */
+            stack: string;
+            scope: components["schemas"]["StackScope"];
+            role: components["schemas"]["StackRole"];
+            /** @description One fact for each check, in the order of the checks. */
+            facts: components["schemas"]["HardeningFact"][];
+            /** @description Number of facts that neither passed nor are expected. */
+            finding_count: number;
+        };
+        /**
+         * @description - `non_root`: The main process does not run as root.
+         *     - `not_privileged`: The container is not privileged.
+         *     - `read_only_rootfs`: The root file system is read-only.
+         *     - `no_docker_sock`: The socket of the container engine is not mounted.
+         *     - `caps_dropped`: All capabilities are dropped. Single ones may be added
+         *       back.
+         *     - `no_new_privileges`: The processes cannot gain privileges.
+         *     - `memory_limit_set`: The container has a memory limit.
+         *     - `isolated_from_control_net`: The container is not in the network of
+         *       Nodekeep and the identity provider. Expected otherwise for the roles
+         *       `ingress`, `identity`, and `control-plane`.
+         *     - `no_public_ports`: No port is published on an address that other hosts
+         *       reach. Expected otherwise for ports 80 and 443 of the role `ingress`, and
+         *       for port 53 of the role `dns`.
+         * @enum {string}
+         */
+        HardeningCheck: "non_root" | "not_privileged" | "read_only_rootfs" | "no_docker_sock" | "caps_dropped" | "no_new_privileges" | "memory_limit_set" | "isolated_from_control_net" | "no_public_ports";
+        /** @description The result of one check for one container. */
+        HardeningFact: {
+            check: components["schemas"]["HardeningCheck"];
+            passed: boolean;
+            /**
+             * @description Whether the check did not pass and the role of the stack requires that.
+             *     Such a fact is not a finding. Always false if the check passed.
+             */
+            expected: boolean;
+            /**
+             * @description Explains in a sentence why the check did not pass, or why that is expected.
+             *     Empty if the check passed.
+             */
+            reason: string;
+        };
+        /**
+         * @description The firewall of the host, and how it differs from `firewall.yaml` in the
+         *     configuration repository.
+         */
+        Firewall: {
+            /**
+             * @description Whether the host agent can read the firewall. `unavailable` also means that
+             *     the agent was set up without access to it. The fields about the host have
+             *     no meaning then.
+             */
+            status: components["schemas"]["ToolStatus"];
+            /** @description Explains the status if it needs attention. */
+            message: string;
+            /** @description Whether the firewall is on. */
+            enabled: boolean;
+            /** @description What happens to incoming connections that no rule names. Null if it is not known, which is so while the firewall is off. */
+            default_incoming: components["schemas"]["FirewallPolicy"] | null;
+            /** @description What happens to outgoing connections that no rule names. Null if it is not known. */
+            default_outgoing: components["schemas"]["FirewallPolicy"] | null;
+            /** @description Rules of the host, in the order of the firewall. */
+            rules: components["schemas"]["FirewallRule"][];
+            /** @description Ports on which the SSH server listens. Empty if it did not tell them. */
+            ssh_ports: number[];
+            sync_state: components["schemas"]["FirewallSyncState"];
+            /** @description Content of `firewall.yaml`. Null if there is no such file, or it cannot be used. */
+            desired: components["schemas"]["FirewallDesired"] | null;
+            /**
+             * @description Explains why `firewall.yaml` cannot be used, or why an apply would refuse
+             *     it, for example because it would lock SSH out. Empty otherwise.
+             */
+            desired_message: string;
+            /** @description What an apply would do, in its order. Rules that permit SSH are added first. */
+            changes: components["schemas"]["FirewallChange"][];
+            /** @description Commit that `firewall.yaml` was read from, or an empty string if there is no repository. */
+            commit_sha: string;
+            /** Format: date-time */
+            observed_at: string;
+        };
+        /** @enum {string} */
+        FirewallPolicy: "allow" | "deny" | "reject";
+        /**
+         * @description - `synced`: The firewall matches `firewall.yaml`.
+         *     - `pending`: The file has rules or settings that the host lacks.
+         *     - `drifted`: The host has rules that are not in the file. An apply removes
+         *       them.
+         *     - `unmanaged`: The configuration repository has no `firewall.yaml`.
+         *     - `unknown`: The two cannot be compared, because the firewall or the file
+         *       cannot be read.
+         * @enum {string}
+         */
+        FirewallSyncState: "synced" | "pending" | "drifted" | "unmanaged" | "unknown";
+        /** @description One rule of the firewall, or of `firewall.yaml`. */
+        FirewallRule: {
+            /** @description A port such as `443`, a range `8000:8100`, or a list `80,443`. Empty means every port. */
+            port: string;
+            /**
+             * @description Empty means both protocols.
+             * @enum {string}
+             */
+            proto: "tcp" | "udp" | "";
+            /**
+             * @description Empty only for rules that are not managed.
+             * @enum {string}
+             */
+            direction: "in" | "out" | "";
+            /** @description An address or a network. Empty means every address. */
+            source: string;
+            /**
+             * @description `limit` permits connections, but only a few per minute from one address. Empty only for rules that are not managed.
+             * @enum {string}
+             */
+            action: "allow" | "deny" | "reject" | "limit" | "";
+            comment: string;
+            /**
+             * @description Whether the rule permits incoming connections to a port of the SSH server.
+             *     Nodekeep never removes such a rule. Only rules of the host have it set.
+             */
+            protected: boolean;
+            /** @description Network interface that the rule is limited to, or an empty string. */
+            interface: string;
+            /** @description The rule as the firewall prints it. Empty for rules of `firewall.yaml`. */
+            spec: string;
+            /**
+             * @description False for a rule of the host in a form that Nodekeep does not read, such as
+             *     a rule for forwarded traffic. It is shown as `spec` and left alone.
+             */
+            managed: boolean;
+        };
+        /** @description One step of an apply. */
+        FirewallChange: {
+            /**
+             * @description `enable` turns the firewall on. The other kinds add or remove `rule`, or
+             *     set a default to `policy`.
+             * @enum {string}
+             */
+            kind: "add_rule" | "remove_rule" | "set_default_incoming" | "set_default_outgoing" | "enable";
+            /** @description The rule to add or remove. Null for the other kinds. */
+            rule: components["schemas"]["FirewallRule"] | null;
+            /** @description The new default. Null for the other kinds. */
+            policy: components["schemas"]["FirewallPolicy"] | null;
+        };
+        /** @description The content of `firewall.yaml`. */
+        FirewallDesired: {
+            /** @description `deny` if the file does not set it. */
+            default_incoming: components["schemas"]["FirewallPolicy"];
+            /** @description `allow` if the file does not set it. */
+            default_outgoing: components["schemas"]["FirewallPolicy"];
+            rules: components["schemas"]["FirewallRule"][];
+        };
+        ApplyFirewallRequest: {
+            commit_sha?: components["schemas"]["CommitSHA"];
+        };
+        /** @description The version of Nodekeep on this host, compared with the latest release. */
+        SelfUpgrade: {
+            /**
+             * @description Whether the host can upgrade Nodekeep by itself.
+             * @enum {string}
+             */
+            status: "ready" | "unavailable";
+            /**
+             * @description Explains why the host cannot upgrade itself, or why the latest release is
+             *     not known. Empty otherwise.
+             */
+            message: string;
+            /** @description Installed version with a leading `v`, or an empty string for a build without a version. */
+            current_version: string;
+            /** @description Latest release with a leading `v`. Null if it is not known. */
+            latest_version: string | null;
+            /** @description Whether the latest release is newer than the installed version. */
+            update_available: boolean;
+            /** @description Page of the latest release, or an empty string. */
+            release_url: string;
+            /**
+             * @description Notes of the latest release as Markdown, shortened if they are long. They
+             *     come from another host: clients must show them as text, or render them
+             *     without raw HTML.
+             */
+            release_notes: string;
+            /** Format: date-time */
+            published_at: string | null;
+            /**
+             * Format: date-time
+             * @description When the releases were last read. Null if they were not read yet.
+             */
+            checked_at: string | null;
+            /** @description The last upgrade that this host has started. Null if there was none. */
+            last_upgrade: components["schemas"]["UpgradeResult"] | null;
+        };
+        /**
+         * @description An upgrade of Nodekeep. The host keeps this record apart from the runs, so it
+         *     is also there after the upgrade has restarted Nodekeep.
+         */
+        UpgradeResult: {
+            /** @enum {string} */
+            status: "running" | "succeeded" | "failed";
+            target_version: string;
+            /** @description The version that was installed before, to which a failed upgrade returns. */
+            previous_version: string;
+            /** @description User who started the upgrade, in the format of the audit log. */
+            actor: string;
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            finished_at: string | null;
+            /** @description Result in a sentence. Empty while the upgrade is in progress. */
+            message: string;
+        };
+        SelfUpgradeRequest: {
+            /** @description Version of the release to install, with a leading `v`. */
+            version: string;
+        };
         AuditEventList: {
             events: components["schemas"]["AuditEvent"][];
             /**
@@ -2138,7 +2884,9 @@ export interface operations {
                      *           "created_at": "2026-01-02T03:04:05Z",
                      *           "stack": "budget",
                      *           "service": "web",
-                     *           "group": "application"
+                     *           "group": "application",
+                     *           "scope": "app",
+                     *           "role": "app"
                      *         }
                      *       ]
                      *     }
@@ -2368,7 +3116,9 @@ export interface operations {
                      *           ],
                      *           "change_count": 2,
                      *           "running_containers": 0,
-                     *           "total_containers": 1
+                     *           "total_containers": 1,
+                     *           "scope": "app",
+                     *           "role": "app"
                      *         }
                      *       ]
                      *     }
@@ -2417,7 +3167,9 @@ export interface operations {
                      *         ],
                      *         "change_count": 2,
                      *         "running_containers": 0,
-                     *         "total_containers": 1
+                     *         "total_containers": 1,
+                     *         "scope": "app",
+                     *         "role": "app"
                      *       },
                      *       "commit_sha": "c4e8a17f0b9d52634e7a8c1f3d6b50927ae4f18d",
                      *       "observed_at": "2026-01-02T03:04:05Z",
@@ -2540,6 +3292,177 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["AgentUnavailable"];
+        };
+    };
+    listImageUpdates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The requested data. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "enabled": true,
+                     *       "docker_available": true,
+                     *       "observed_at": "2026-01-02T03:04:05Z",
+                     *       "updates": [
+                     *         {
+                     *           "image": "demo/photos:2.4.1",
+                     *           "stack": "photos",
+                     *           "service": "web",
+                     *           "container_names": [
+                     *             "photos-web"
+                     *           ],
+                     *           "scope": "app",
+                     *           "current_tag": "2.4.1",
+                     *           "available_tag": "2.5.0",
+                     *           "update_available": true,
+                     *           "status": "available",
+                     *           "message": "",
+                     *           "checked_at": "2026-01-02T01:04:05Z",
+                     *           "managed": true
+                     *         },
+                     *         {
+                     *           "image": "demo/recipes:0.9.6",
+                     *           "stack": "recipes",
+                     *           "service": "web",
+                     *           "container_names": [
+                     *             "recipes-web"
+                     *           ],
+                     *           "scope": "app",
+                     *           "current_tag": "0.9.6",
+                     *           "available_tag": null,
+                     *           "update_available": false,
+                     *           "status": "current",
+                     *           "message": "",
+                     *           "checked_at": "2026-01-02T01:04:05Z",
+                     *           "managed": true
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ImageUpdateList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["AgentUnavailable"];
+        };
+    };
+    reviewImageUpdate: {
+        parameters: {
+            query: {
+                /** @description Name of the service in the Compose file. */
+                service: components["schemas"]["ServiceName"];
+                /** @description The new tag. */
+                tag: components["schemas"]["ImageTag"];
+            };
+            header?: never;
+            path: {
+                /** @description Name of a stack in the configuration repository. */
+                name: components["parameters"]["StackName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "stack": "photos",
+                     *       "service": "web",
+                     *       "path": "stacks/photos/compose.yaml",
+                     *       "line": 3,
+                     *       "current_image": "demo/photos:2.4.1",
+                     *       "proposed_image": "demo/photos:2.5.0",
+                     *       "commit_sha": "c4e8a17f0b9d52634e7a8c1f3d6b50927ae4f18d",
+                     *       "has_remote": true
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ImageChange"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["AgentUnavailable"];
+        };
+    };
+    applyImageUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Name of a stack in the configuration repository. */
+                name: components["parameters"]["StackName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "service": "web",
+                 *       "tag": "2.5.0",
+                 *       "commit_sha": "c4e8a17f0b9d52634e7a8c1f3d6b50927ae4f18d"
+                 *     }
+                 */
+                "application/json": components["schemas"]["ImageUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The run has started. */
+            202: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "490",
+                     *       "kind": "image.update",
+                     *       "title": "Update web of photos to 2.5.0",
+                     *       "target": "photos",
+                     *       "status": "running",
+                     *       "actor": "alex@example.com (6f1d2c0e-user)",
+                     *       "initiator": "alex@example.com (6f1d2c0e-user)",
+                     *       "commit_sha": "c4e8a17f0b9d52634e7a8c1f3d6b50927ae4f18d",
+                     *       "started_at": "2026-01-02T03:04:05Z",
+                     *       "finished_at": null,
+                     *       "summary": ""
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Run"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["ForbiddenOrStepUp"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             500: components["responses"]["InternalError"];
@@ -2753,11 +3676,44 @@ export interface operations {
                      *             "DATABASE_URL",
                      *             "DB_PASSWORD"
                      *           ],
-                     *           "version": 4,
+                     *           "version": 5,
                      *           "updated_at": "2026-01-02T03:04:05Z",
                      *           "referenced_by": [
                      *             "budget"
                      *           ]
+                     *         }
+                     *       ],
+                     *       "renders": [
+                     *         {
+                     *           "stack": "budget",
+                     *           "render_mode": "tmpfs",
+                     *           "saved_version": 5,
+                     *           "running_version": 4,
+                     *           "drifted": true,
+                     *           "rendered_at": "2025-12-24T03:04:05Z",
+                     *           "secret_keys": [
+                     *             "DATABASE_URL",
+                     *             "DB_PASSWORD"
+                     *           ],
+                     *           "sources": [
+                     *             {
+                     *               "path": "secret/apps/budget/db",
+                     *               "saved_version": 5,
+                     *               "running_version": 4
+                     *             }
+                     *           ],
+                     *           "message": ""
+                     *         },
+                     *         {
+                     *           "stack": "notes",
+                     *           "render_mode": "env_file",
+                     *           "saved_version": null,
+                     *           "running_version": null,
+                     *           "drifted": false,
+                     *           "rendered_at": null,
+                     *           "secret_keys": [],
+                     *           "sources": [],
+                     *           "message": ""
                      *         }
                      *       ]
                      *     }
@@ -2892,12 +3848,12 @@ export interface operations {
                      *       },
                      *       "last_scan": {
                      *         "finished_at": "2026-01-02T03:04:05Z",
-                     *         "target_count": 8,
+                     *         "target_count": 2,
                      *         "failed_target_count": 0,
                      *         "counts": {
                      *           "critical": 0,
                      *           "high": 1,
-                     *           "medium": 0,
+                     *           "medium": 1,
                      *           "low": 0,
                      *           "unknown": 0
                      *         },
@@ -2909,9 +3865,75 @@ export interface operations {
                      *             "fixed_version": "2.4.0-r3",
                      *             "severity": "high",
                      *             "target": "demo/photos:2.4.1",
-                     *             "title": "Out-of-bounds read while parsing image metadata"
+                     *             "title": "Out-of-bounds read while parsing image metadata",
+                     *             "container_names": [
+                     *               "photos-web",
+                     *               "photos-worker"
+                     *             ],
+                     *             "stack_name": "photos",
+                     *             "scope": "app",
+                     *             "waived": false,
+                     *             "waiver": null
+                     *           },
+                     *           {
+                     *             "id": "CVE-2099-0005",
+                     *             "package": "yaml-reader",
+                     *             "installed_version": "3.0.1",
+                     *             "fixed_version": "",
+                     *             "severity": "medium",
+                     *             "target": "demo/recipes:0.9.6",
+                     *             "title": "Uncontrolled recursion in aliases",
+                     *             "container_names": [
+                     *               "recipes-web"
+                     *             ],
+                     *             "stack_name": "recipes",
+                     *             "scope": "app",
+                     *             "waived": true,
+                     *             "waiver": {
+                     *               "reason": "There is no fixed version yet, and only signed-in users reach Recipes.",
+                     *               "expires_at": "2026-03-01T00:00:00Z",
+                     *               "expired": false
+                     *             }
                      *           }
-                     *         ]
+                     *         ],
+                     *         "images": [
+                     *           {
+                     *             "image": "demo/photos:2.4.1",
+                     *             "last_scanned_at": "2026-01-02T03:04:05Z",
+                     *             "container_names": [
+                     *               "photos-web",
+                     *               "photos-worker"
+                     *             ],
+                     *             "stack_name": "photos",
+                     *             "scope": "app",
+                     *             "counts": {
+                     *               "critical": 0,
+                     *               "high": 1,
+                     *               "medium": 0,
+                     *               "low": 0,
+                     *               "unknown": 0
+                     *             },
+                     *             "failed": false
+                     *           },
+                     *           {
+                     *             "image": "demo/recipes:0.9.6",
+                     *             "last_scanned_at": "2026-01-02T03:04:05Z",
+                     *             "container_names": [
+                     *               "recipes-web"
+                     *             ],
+                     *             "stack_name": "recipes",
+                     *             "scope": "app",
+                     *             "counts": {
+                     *               "critical": 0,
+                     *               "high": 0,
+                     *               "medium": 1,
+                     *               "low": 0,
+                     *               "unknown": 0
+                     *             },
+                     *             "failed": false
+                     *           }
+                     *         ],
+                     *         "waived_count": 1
                      *       },
                      *       "certificate": {
                      *         "status": "valid",
@@ -2925,6 +3947,18 @@ export interface operations {
                      *         "days_remaining": 61,
                      *         "message": ""
                      *       },
+                     *       "waivers": [
+                     *         {
+                     *           "cve_id": "CVE-2099-0005",
+                     *           "image": "demo/recipes",
+                     *           "stack": "recipes",
+                     *           "reason": "There is no fixed version yet, and only signed-in users reach Recipes.",
+                     *           "expires_at": "2026-03-01T00:00:00Z",
+                     *           "expired": false,
+                     *           "match_count": 1
+                     *         }
+                     *       ],
+                     *       "waivers_message": "",
                      *       "observed_at": "2026-01-02T03:04:05Z"
                      *     }
                      */
@@ -2944,7 +3978,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ScanRequest"];
+            };
+        };
         responses: {
             /** @description The run has started. */
             202: {
@@ -2971,9 +4009,172 @@ export interface operations {
                     "application/json": components["schemas"]["Run"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["AgentUnavailable"];
+        };
+    };
+    listContainerHardening: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The requested data. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "docker_available": true,
+                     *       "observed_at": "2026-01-02T03:04:05Z",
+                     *       "containers": [
+                     *         {
+                     *           "container_id": "5dec5a599289a609a956627b65b1b36f49fcd3883d7a743dbf9f602666a04f1c",
+                     *           "container_name": "traefik",
+                     *           "stack": "traefik",
+                     *           "scope": "platform",
+                     *           "role": "ingress",
+                     *           "finding_count": 0,
+                     *           "facts": [
+                     *             {
+                     *               "check": "non_root",
+                     *               "passed": true,
+                     *               "expected": false,
+                     *               "reason": ""
+                     *             },
+                     *             {
+                     *               "check": "not_privileged",
+                     *               "passed": true,
+                     *               "expected": false,
+                     *               "reason": ""
+                     *             },
+                     *             {
+                     *               "check": "read_only_rootfs",
+                     *               "passed": true,
+                     *               "expected": false,
+                     *               "reason": ""
+                     *             },
+                     *             {
+                     *               "check": "no_docker_sock",
+                     *               "passed": true,
+                     *               "expected": false,
+                     *               "reason": ""
+                     *             },
+                     *             {
+                     *               "check": "caps_dropped",
+                     *               "passed": true,
+                     *               "expected": false,
+                     *               "reason": ""
+                     *             },
+                     *             {
+                     *               "check": "no_new_privileges",
+                     *               "passed": true,
+                     *               "expected": false,
+                     *               "reason": ""
+                     *             },
+                     *             {
+                     *               "check": "memory_limit_set",
+                     *               "passed": true,
+                     *               "expected": false,
+                     *               "reason": ""
+                     *             },
+                     *             {
+                     *               "check": "isolated_from_control_net",
+                     *               "passed": false,
+                     *               "expected": true,
+                     *               "reason": "Is in the network nodekeep-control, as the reverse proxy must be."
+                     *             },
+                     *             {
+                     *               "check": "no_public_ports",
+                     *               "passed": false,
+                     *               "expected": true,
+                     *               "reason": "Publishes ports 80/tcp and 443/tcp, as the reverse proxy must."
+                     *             }
+                     *           ]
+                     *         },
+                     *         {
+                     *           "container_id": "f56d82c9695c9755a8f63252d2e1300890d9315f88106c94f9984d28f2c9394c",
+                     *           "container_name": "notes-web",
+                     *           "stack": "notes",
+                     *           "scope": "app",
+                     *           "role": "app",
+                     *           "finding_count": 1,
+                     *           "facts": [
+                     *             {
+                     *               "check": "non_root",
+                     *               "passed": true,
+                     *               "expected": false,
+                     *               "reason": ""
+                     *             },
+                     *             {
+                     *               "check": "not_privileged",
+                     *               "passed": true,
+                     *               "expected": false,
+                     *               "reason": ""
+                     *             },
+                     *             {
+                     *               "check": "read_only_rootfs",
+                     *               "passed": false,
+                     *               "expected": false,
+                     *               "reason": "Can write to its root file system."
+                     *             },
+                     *             {
+                     *               "check": "no_docker_sock",
+                     *               "passed": true,
+                     *               "expected": false,
+                     *               "reason": ""
+                     *             },
+                     *             {
+                     *               "check": "caps_dropped",
+                     *               "passed": true,
+                     *               "expected": false,
+                     *               "reason": ""
+                     *             },
+                     *             {
+                     *               "check": "no_new_privileges",
+                     *               "passed": true,
+                     *               "expected": false,
+                     *               "reason": ""
+                     *             },
+                     *             {
+                     *               "check": "memory_limit_set",
+                     *               "passed": true,
+                     *               "expected": false,
+                     *               "reason": ""
+                     *             },
+                     *             {
+                     *               "check": "isolated_from_control_net",
+                     *               "passed": true,
+                     *               "expected": false,
+                     *               "reason": ""
+                     *             },
+                     *             {
+                     *               "check": "no_public_ports",
+                     *               "passed": true,
+                     *               "expected": false,
+                     *               "reason": ""
+                     *             }
+                     *           ]
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["HardeningList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             500: components["responses"]["InternalError"];
             503: components["responses"]["AgentUnavailable"];
         };
@@ -3347,6 +4548,282 @@ export interface operations {
                     "application/json": components["schemas"]["Run"];
                 };
             };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["ForbiddenOrStepUp"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["AgentUnavailable"];
+        };
+    };
+    getFirewall: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The requested data. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": "ready",
+                     *       "message": "",
+                     *       "enabled": true,
+                     *       "default_incoming": "deny",
+                     *       "default_outgoing": "allow",
+                     *       "ssh_ports": [
+                     *         22
+                     *       ],
+                     *       "sync_state": "pending",
+                     *       "rules": [
+                     *         {
+                     *           "port": "22",
+                     *           "proto": "tcp",
+                     *           "direction": "in",
+                     *           "source": "",
+                     *           "action": "allow",
+                     *           "comment": "SSH",
+                     *           "protected": true,
+                     *           "interface": "",
+                     *           "spec": "allow 22/tcp comment 'SSH'",
+                     *           "managed": true
+                     *         },
+                     *         {
+                     *           "port": "443",
+                     *           "proto": "tcp",
+                     *           "direction": "in",
+                     *           "source": "",
+                     *           "action": "allow",
+                     *           "comment": "HTTPS",
+                     *           "protected": false,
+                     *           "interface": "",
+                     *           "spec": "allow 443/tcp comment 'HTTPS'",
+                     *           "managed": true
+                     *         }
+                     *       ],
+                     *       "desired": {
+                     *         "default_incoming": "deny",
+                     *         "default_outgoing": "allow",
+                     *         "rules": [
+                     *           {
+                     *             "port": "22",
+                     *             "proto": "tcp",
+                     *             "direction": "in",
+                     *             "source": "",
+                     *             "action": "allow",
+                     *             "comment": "SSH",
+                     *             "protected": false,
+                     *             "interface": "",
+                     *             "spec": "",
+                     *             "managed": true
+                     *           },
+                     *           {
+                     *             "port": "443",
+                     *             "proto": "tcp",
+                     *             "direction": "in",
+                     *             "source": "",
+                     *             "action": "allow",
+                     *             "comment": "HTTPS",
+                     *             "protected": false,
+                     *             "interface": "",
+                     *             "spec": "",
+                     *             "managed": true
+                     *           },
+                     *           {
+                     *             "port": "443",
+                     *             "proto": "udp",
+                     *             "direction": "in",
+                     *             "source": "",
+                     *             "action": "allow",
+                     *             "comment": "HTTP/3",
+                     *             "protected": false,
+                     *             "interface": "",
+                     *             "spec": "",
+                     *             "managed": true
+                     *           }
+                     *         ]
+                     *       },
+                     *       "desired_message": "",
+                     *       "changes": [
+                     *         {
+                     *           "kind": "add_rule",
+                     *           "rule": {
+                     *             "port": "443",
+                     *             "proto": "udp",
+                     *             "direction": "in",
+                     *             "source": "",
+                     *             "action": "allow",
+                     *             "comment": "HTTP/3",
+                     *             "protected": false,
+                     *             "interface": "",
+                     *             "spec": "",
+                     *             "managed": true
+                     *           },
+                     *           "policy": null
+                     *         }
+                     *       ],
+                     *       "commit_sha": "c4e8a17f0b9d52634e7a8c1f3d6b50927ae4f18d",
+                     *       "observed_at": "2026-01-02T03:04:05Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Firewall"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["AgentUnavailable"];
+        };
+    };
+    applyFirewall: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                /**
+                 * @example {
+                 *       "commit_sha": "c4e8a17f0b9d52634e7a8c1f3d6b50927ae4f18d"
+                 *     }
+                 */
+                "application/json": components["schemas"]["ApplyFirewallRequest"];
+            };
+        };
+        responses: {
+            /** @description The run has started. */
+            202: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "491",
+                     *       "kind": "firewall.apply",
+                     *       "title": "Apply firewall rules",
+                     *       "target": "host",
+                     *       "status": "running",
+                     *       "actor": "alex@example.com (6f1d2c0e-user)",
+                     *       "initiator": "alex@example.com (6f1d2c0e-user)",
+                     *       "commit_sha": "c4e8a17f0b9d52634e7a8c1f3d6b50927ae4f18d",
+                     *       "started_at": "2026-01-02T03:04:05Z",
+                     *       "finished_at": null,
+                     *       "summary": ""
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Run"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["ForbiddenOrStepUp"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["AgentUnavailable"];
+        };
+    };
+    getSelfUpgrade: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The requested data. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": "ready",
+                     *       "message": "",
+                     *       "current_version": "v0.4.0",
+                     *       "latest_version": "v0.4.1",
+                     *       "update_available": true,
+                     *       "release_url": "https://releases.example.net/nodekeep/v0.4.1",
+                     *       "release_notes": "## What's changed\n\n- Scans of a single image keep the findings of the other images.",
+                     *       "published_at": "2026-01-01T12:00:00Z",
+                     *       "checked_at": "2026-01-02T02:50:05Z",
+                     *       "last_upgrade": {
+                     *         "status": "succeeded",
+                     *         "target_version": "v0.4.0",
+                     *         "previous_version": "v0.3.2",
+                     *         "actor": "alex@example.com (6f1d2c0e-user)",
+                     *         "started_at": "2025-12-20T03:04:05Z",
+                     *         "finished_at": "2025-12-20T03:05:19Z",
+                     *         "message": "Nodekeep v0.4.0 is running."
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["SelfUpgrade"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["AgentUnavailable"];
+        };
+    };
+    applySelfUpgrade: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "version": "v0.4.1"
+                 *     }
+                 */
+                "application/json": components["schemas"]["SelfUpgradeRequest"];
+            };
+        };
+        responses: {
+            /** @description The run has started. */
+            202: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "492",
+                     *       "kind": "self.upgrade",
+                     *       "title": "Upgrade Nodekeep to v0.4.1",
+                     *       "target": "host",
+                     *       "status": "running",
+                     *       "actor": "alex@example.com (6f1d2c0e-user)",
+                     *       "initiator": "alex@example.com (6f1d2c0e-user)",
+                     *       "commit_sha": "",
+                     *       "started_at": "2026-01-02T03:04:05Z",
+                     *       "finished_at": null,
+                     *       "summary": ""
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Run"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["ForbiddenOrStepUp"];
             409: components["responses"]["Conflict"];
