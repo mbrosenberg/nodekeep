@@ -134,11 +134,11 @@ func (l *peerListener) Accept() (net.Conn, error) {
 		if admitted {
 			return &peerConn{Conn: conn, peer: peer, release: func() { l.release(owner) }}, nil
 		}
-		_ = conn.Close()
 		record := audit.Record{Peer: peer, Action: connectAction, Class: "read", Reason: "this user has too many connections"}
 		if err := l.log.AppendLimited(record); err != nil {
 			slog.Error("cannot record audit event", "error", err)
 		}
+		_ = conn.Close()
 	}
 }
 
