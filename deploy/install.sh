@@ -26,8 +26,10 @@ Settings (needed once, then read from /srv/nodekeep/platform/platform.env):
   --host-ip ADDRESS          IPv4 address that CoreDNS answers with (default: detected)
   --oidc-issuer URL          OIDC provider (default: https://id.DOMAIN)
   --oidc-client-id ID        client of Nodekeep at the OIDC provider
-  --network NAME             Docker network of the reverse proxy (default: platform, or
-                             with --adopt the network of the running Traefik)
+  --network NAME             Docker network that connects Traefik with the applications
+                             (default: platform). With --adopt, it is the network in which
+                             Nodekeep meets the reverse proxy (default: the network of the
+                             running Traefik)
 
 Options:
   --adopt                    keep existing platform containers and their data
@@ -148,7 +150,7 @@ resolve_version() {
     die "--checksums needs --archive."
   elif [[ -z $version ]]; then
     local latest
-    latest=$(curl --fail --silent --show-error --head --proto '=https' --output /dev/null \
+    latest=$(curl --fail --silent --show-error --head --proto '=https' --tlsv1.2 --output /dev/null \
       --write-out '%{redirect_url}' "$repository/releases/latest") || die "Cannot reach $repository."
     [[ $latest == */tag/v* ]] || die "$repository has no release yet. Name one with --version, or use --archive."
     version=${latest##*/}
@@ -250,10 +252,32 @@ wait_for_agent() {
   warn "The agent did not answer $attempt times. See: journalctl -u nodekeep-agent"
   return 1
 }
+
+# Warns if the backups contain the key that unseals OpenBao. Whoever gets such a backup
+# can read every secret in it.
+check_backup_paths() {
+  local key=$platform/openbao/secrets/unseal.key paths path
+  paths=$(setting NODEKEEP_AGENT_BACKUP_PATHS "$settings/agent.env")
+  [[ -n $paths && -e $key ]] || return 0
+  local IFS=,
+  for path in $paths; do
+    path=${path#"${path%%[![:space:]]*}"}
+    path=${path%"${path##*[![:space:]]}"}
+    path=${path%/}
+    if [[ $key == "$path"/* ]]; then
+      warn "NODEKEEP_AGENT_BACKUP_PATHS in $settings/agent.env contains ${path:-/}, and so the key
+that unseals OpenBao, next to the data that it protects. Name the directories to back up one by one,
+without $platform/openbao/secrets, and keep a copy of the key offline."
+      return 0
+    fi
+  done
+}
 # --- end shared
 
 adopt=false skip_dns=false baseline=false
 domain='' acme_email='' acme_provider='' host_ip='' issuer='' client_id='' network=''
+# The network of Nodekeep and Pocket ID, and the user of the Pocket ID container.
+control='' pocket_id_uid=''
 
 parse_options() {
   while (($#)); do
@@ -331,11 +355,18 @@ load_settings() {
     host_ip=$(setting HOST_IP "$file")
     client_id=$(setting NODEKEEP_OIDC_CLIENT_ID "$file")
     network=$(setting PLATFORM_NETWORK "$file")
+    # Installations from before these settings have neither of them.
+    control=$(setting CONTROL_NETWORK "$file")
+    pocket_id_uid=$(setting POCKET_ID_UID "$file")
+    pocket_id_uid=${pocket_id_uid:-65532}
     data=$(setting DATA_DIR "$file")
     [[ -n $domain && $data == /* ]] || die "$file is incomplete."
+    expect "$control" '[A-Za-z0-9][A-Za-z0-9_.-]*' CONTROL_NETWORK
+    expect "$pocket_id_uid" '[1-9][0-9]{0,8}' POCKET_ID_UID
     return
   fi
   data=/srv/nodekeep/data
+  pocket_id_uid=65531
   [[ -n $domain ]] || die "--domain is missing. See --help."
   $adopt || [[ -n $acme_email ]] || die "--acme-email is missing. See --help."
   if [[ -z $host_ip ]]; then
@@ -399,11 +430,16 @@ installation\" in docs/guides/adopt-existing-host.md tells how to keep its data.
   if $adopt; then
     say "These containers stay as they are: $(paste -sd ' ' <<<"${foreign:-none}")"
     choose_network
+    # The reverse proxy of the host is in this network, and has to reach Nodekeep.
+    control=${control:-$network}
     return
   fi
   [[ -z $foreign ]] || die "This host has platform containers already: $(paste -sd ' ' <<<"$foreign")
 Nothing was changed. Use --adopt to keep them."
   network=${network:-platform}
+  control=${control:-nodekeep-control}
+  [[ $control != "$network" ]] ||
+    die "The applications need another network than Nodekeep and Pocket ID, which use $control. Choose one with --network."
   if [[ ! -e $platform/traefik ]]; then
     if listens -lnt 80 || listens -lnt 443; then
       die "Another program uses port 80 or 443. Stop it, or use --adopt to keep it."
@@ -436,7 +472,12 @@ show_plan() {
   say "Agent:     systemd service, socket $socket for root and the group nodekeep"
   say "Stacks:    $stacks, in $platform"
   say "Data:      $data"
-  say "Addresses: https://nodekeep.$domain, $host_ip, Docker network $network"
+  say "Addresses: https://nodekeep.$domain, $host_ip"
+  if $adopt; then
+    say "Network:   $control, in which the reverse proxy reaches Nodekeep"
+  else
+    say "Networks:  $control for Nodekeep and Pocket ID, $network for applications"
+  fi
   say "Baseline:  $($baseline && echo "enabled, which removes the sandbox of the agent" || echo "not changed")"
 }
 
@@ -477,8 +518,8 @@ install_agent() {
 
 # With --adopt, the settings are comments, because the paths are unknown.
 agent_settings() {
-  local off=''
-  if $adopt; then off='#'; fi
+  local off='' paths=$data,$platform/platform.env,$platform/nodekeep
+  if $adopt; then off='#'; else paths+=,$platform/traefik; fi
   cat <<EOF
 # Settings of nodekeep-agent. deploy/README.md describes all of them. Afterwards:
 # systemctl restart nodekeep-agent
@@ -493,10 +534,13 @@ ${off}NODEKEEP_AGENT_CERTIFICATE_FILE=$data/traefik/acme.json
 # Clone of the configuration repository.
 #NODEKEEP_AGENT_CONFIG_REPO=/var/lib/nodekeep-agent/config
 
-# Backups with restic, for the agent and for nodekeep-backup.timer.
+# Backups with restic, for the agent and for nodekeep-backup.timer. The paths leave out
+# the keys in $platform/openbao and $platform/pocket-id, and
+# the credentials in $settings: they must not lie next to the data that they protect.
+# Keep copies of the keys offline instead.
 #NODEKEEP_AGENT_RESTIC_REPOSITORY=/mnt/backup/restic
 #NODEKEEP_AGENT_RESTIC_PASSWORD_FILE=/etc/nodekeep/restic-password
-#NODEKEEP_AGENT_BACKUP_PATHS=/srv,/etc
+#NODEKEEP_AGENT_BACKUP_PATHS=$paths
 EOF
 }
 
@@ -510,11 +554,24 @@ start_agent() {
   wait_for_agent
 }
 
+# Prints the subnets of a Docker network, separated by commas, or nothing.
+subnets() {
+  local list
+  list=$(docker network inspect --format '{{range .IPAM.Config}}{{println .Subnet}}{{end}}' "$1" 2>/dev/null |
+    sed '/^$/d' | paste -sd, -) || return 0
+  if [[ $list =~ ^[0-9A-Fa-f:.]+/[0-9]+(,[0-9A-Fa-f:.]+/[0-9]+)*$ ]]; then say "$list"; fi
+}
+
 platform_settings() {
-  local challenge=tlschallenge=true
+  local challenge=tlschallenge=true proxies
   if [[ -n $acme_provider ]]; then challenge=dnschallenge.provider=$acme_provider; fi
+  # Without the subnets, Pocket ID believes the headers of every peer.
+  proxies=''
+  if ! $adopt; then proxies=$(subnets "$control"); fi
   sed -e "s|^DOMAIN=.*|DOMAIN=$domain|" -e "s|^HOST_IP=.*|HOST_IP=$host_ip|" \
     -e "s|^PLATFORM_NETWORK=.*|PLATFORM_NETWORK=$network|" -e "s|^ACME_EMAIL=.*|ACME_EMAIL=$acme_email|" \
+    -e "s|^CONTROL_NETWORK=.*|CONTROL_NETWORK=$control|" -e "s|^POCKET_ID_UID=.*|POCKET_ID_UID=$pocket_id_uid|" \
+    -e "s|^POCKET_ID_TRUST_PROXY=.*|POCKET_ID_TRUST_PROXY=${proxies:-true}|" \
     -e "s|^ACME_CHALLENGE=.*|ACME_CHALLENGE=$challenge|" -e "s|^NODEKEEP_VERSION=.*|NODEKEEP_VERSION=$version|" \
     -e "s|^NODEKEEP_GID=.*|NODEKEEP_GID=$(getent group nodekeep | cut -d: -f3)|" \
     -e "s|^NODEKEEP_OIDC_CLIENT_ID=.*|NODEKEEP_OIDC_CLIENT_ID=$client_id|" "$share/platform/platform.env.example"
@@ -523,7 +580,7 @@ platform_settings() {
 
 # Copies the files of a stack. It never replaces one that exists.
 install_stack() {
-  local stack=$1 source file
+  local stack=$1 source file mode
   source=$share/platform/$stack
   if $dry_run; then
     say "  would copy: $source to $platform/$stack, without replacing files"
@@ -532,19 +589,22 @@ install_stack() {
   while IFS= read -r -d '' file; do
     file=${file#"$source"/}
     if [[ $file != Dockerfile && ! -e $platform/$stack/$file ]]; then
-      install -D --mode="$(stat -c %a "$source/$file")" "$source/$file" "$platform/$stack/$file"
+      # Releases do not keep the modes of scripts.
+      mode=$(stat -c %a "$source/$file")
+      if [[ $file == *.sh ]]; then mode=755; fi
+      install -D --mode="$mode" "$source/$file" "$platform/$stack/$file"
     fi
   done < <(find "$source" -type f -print0)
   ln -sfn ../platform.env "$platform/$stack/.env"
 }
 
-# Creates a key for a stack: create_key STACK FILE DATA COMMAND... It never creates a new
-# key for existing data, which would become unreadable.
+# Creates a key for a stack: create_key STACK FILE DATA OWNER COMMAND... It never creates a
+# new key for existing data, which would become unreadable.
 create_key() {
-  local file=$platform/$1/secrets/$2 used=$3
-  shift 3
+  local file=$platform/$1/secrets/$2 used=$3 owner=$4
+  shift 4
   if [[ -s $file ]]; then return; fi
-  if [[ -d $used && -n $(ls -A "$used") ]]; then
+  if has_files "$used"; then
     die "$file is missing, but $used contains data that needs it. Restore the key from your copy."
   fi
   run install -d -m 0700 "${file%/*}"
@@ -553,14 +613,68 @@ create_key() {
     return
   fi
   (umask 077 && "$@" >"$file.new")
-  chown 65532:65532 "$file.new"
+  chown "$owner:$owner" "$file.new"
   chmod 0400 "$file.new"
   mv "$file.new" "$file"
 }
 
+has_files() { [[ -d $1 && -n $(ls -A "$1") ]]; }
+
+readonly setup_lock=$platform/traefik/dynamic/pocket-id-setup.yaml
+readonly setup_password=$platform/pocket-id/secrets/setup_password
+
+# Only a Pocket ID that has never run lacks an account for certain. The password stays when
+# the lock is deleted, so that no later run locks Pocket ID again.
+needs_setup_lock() { ! $adopt && [[ ! -e $setup_lock && ! -e $setup_password ]] && ! has_files "$data/pocket-id"; }
+
+# Closes Pocket ID with a password until its first account exists: whoever opens its setup
+# page first becomes its administrator, and the name of the host is public as soon as
+# Traefik has asked for a certificate.
+lock_setup() {
+  local lock=$setup_lock password=$setup_password hash
+  if $dry_run; then
+    say "  would write: $lock, which asks for a password until the first account exists"
+    return
+  fi
+  (umask 077 && openssl rand -hex 16 >"$password.new")
+  hash=$(openssl passwd -apr1 -stdin <"$password.new")
+  [[ $hash == \$apr1\$* ]] || die "openssl cannot hash the password for the setup of Pocket ID."
+  # Traefik reads the routes as a template, in which only {{ }} has a meaning.
+  write_file 0644 "$lock" <<EOF
+# Lock for the setup of Pocket ID, written by install.sh. Until the first account exists,
+# everyone who can open https://id.$domain/setup becomes the administrator of Pocket ID.
+# This route takes precedence over the one in platform.yaml, and asks for the user
+# "setup" and the password in $password.
+#
+# Delete this file as soon as your account exists. Until then, nobody else can sign in,
+# and Nodekeep cannot reach Pocket ID.
+http:
+  routers:
+    pocket-id-setup:
+      rule: Host(\`id.{{ env "DOMAIN" }}\`)
+      priority: 1000
+      entryPoints: [websecure]
+      middlewares: [pocket-id-setup]
+      service: pocket-id
+  middlewares:
+    pocket-id-setup:
+      basicAuth:
+        realm: Setup of Pocket ID
+        removeHeader: true
+        users:
+          - "setup:$hash"
+EOF
+  mv "$password.new" "$password"
+}
+
 install_platform() {
+  local name
   step "Prepare the platform stacks"
   run install -d -m 0755 "$platform" "$data"
+  # First, because the settings name the subnets of the network of Pocket ID.
+  for name in "$control" "$network"; do
+    if ! docker network inspect "$name" >/dev/null 2>&1; then run docker network create "$name"; fi
+  done
   if [[ ! -e $platform/platform.env ]]; then
     if $dry_run; then
       say "  would write: $platform/platform.env"
@@ -576,7 +690,6 @@ install_platform() {
 }"
   fi
   run install -d -m 0700 -o 65532 -g 65532 "$data/nodekeep"
-  if ! docker network inspect "$network" >/dev/null 2>&1; then run docker network create "$network"; fi
   if $adopt; then return; fi
 
   install_stack traefik
@@ -587,10 +700,13 @@ install_platform() {
     write_file 0600 "$platform/traefik/traefik.env" <<<"# Credentials for the DNS provider $acme_provider:
 # https://doc.traefik.io/traefik/https/acme/#providers"
   fi
-  create_key pocket-id encryption_key "$data/pocket-id" openssl rand -base64 32
-  create_key openbao unseal.key "$data/openbao" openssl rand 32
+  create_key pocket-id encryption_key "$data/pocket-id" "$pocket_id_uid" openssl rand -base64 32
+  create_key openbao unseal.key "$data/openbao" 65532 openssl rand 32
+  if needs_setup_lock; then lock_setup; fi
   run install -d -m 0700 "$data/traefik"
-  run install -d -m 0700 -o 65532 -g 65532 "$data/pocket-id" "$data/openbao"
+  # Pocket ID has a user of its own. The agent accepts only the user of Nodekeep on its socket.
+  run install -d -m 0700 -o "$pocket_id_uid" -g "$pocket_id_uid" "$data/pocket-id"
+  run install -d -m 0700 -o 65532 -g 65532 "$data/openbao" "$data/openbao-audit"
 }
 
 # Traefik needs the credentials before it can use the DNS challenge.
@@ -649,19 +765,32 @@ show_next_steps() {
     fi
     next "Let nodekeep.$domain and id.$domain resolve to $host_ip."
     if [[ ! -e $settings/openbao-approle.json ]]; then
-      next "Initialize OpenBao, and store the recovery key and the root token offline:
+      next "Initialize OpenBao, and store the recovery key offline. The second command asks for the root
+   token, and revokes it at its end:
    docker exec -it openbao bao operator init -recovery-shares=1 -recovery-threshold=1
-   $platform/openbao/setup.sh"
+   bash $platform/openbao/setup.sh"
     fi
-    next "Copy these keys to a safe place outside of this host. Backups are useless without them:
+    next "Copy these keys to a safe place outside of this host, and keep them out of its backups.
+   Backups are useless without them, and no longer secret with them:
    $platform/openbao/secrets/unseal.key
    $platform/pocket-id/secrets/encryption_key"
   else
-    next "Route nodekeep.$domain to http://nodekeep-server:8080 in the network $network.
-   $share/platform/traefik/dynamic/platform.yaml is an example for Traefik."
+    next "Route nodekeep.$domain to http://nodekeep-server:8080 in the network $control.
+   $share/platform/traefik/dynamic/platform.yaml is an example for Traefik.
+   Every container in that network reaches Nodekeep without the reverse proxy. A network for
+   the two alone is safer; docs/guides/adopt-existing-host.md tells how to move them."
+  fi
+  if [[ -e $setup_lock ]] || { $dry_run && needs_setup_lock; }; then
+    next "Create your account at https://id.$domain/setup now. Whoever opens that page first becomes
+   the administrator of Pocket ID, so the browser asks for a password before:
+   user:     setup
+   password: $(cat "$setup_password" 2>/dev/null || echo 'in the file setup_password next to the key of Pocket ID')
+   Then delete the lock. Until you do, nobody else can sign in, and Nodekeep cannot use Pocket ID:
+   rm $setup_lock"
+  elif [[ -z $client_id ]] && ! $adopt; then
+    next "Create your account at https://id.$domain/setup, if you have none yet."
   fi
   if [[ -z $client_id ]]; then
-    $adopt || next "Create your account at https://id.$domain/setup."
     next "Create a public OIDC client with PKCE and the callback URL
    https://nodekeep.$domain/auth/callback, and put administrators into the group nodekeep-admins."
     next "Enter its ID as NODEKEEP_OIDC_CLIENT_ID in $platform/platform.env, then start Nodekeep:
@@ -696,6 +825,7 @@ main() {
   install_platform
   start_platform
   write_file 0644 "$share/VERSION" <<<"$version"
+  check_backup_paths
   show_next_steps
   if $dry_run; then printf '\nThis was a dry run. Nothing was changed.\n'; fi
 }

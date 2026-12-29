@@ -1,6 +1,8 @@
 ---
 # sshd does not test its settings without /run/sshd, which does not exist until
-# ssh.service has been started.
+# ssh.service has been started. The tasks have tested the settings before they installed
+# them. If the test fails here all the same, the SSH server keeps running with its old
+# settings, and the next run tries again.
 - name: Reload SSH
   ansible.builtin.shell: >-
     install -d -m 0755 /run/sshd && /usr/sbin/sshd -t && systemctl try-reload-or-restart ssh.service

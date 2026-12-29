@@ -2,12 +2,14 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,7 +23,7 @@ Usage:
   nodekeepctl version
   nodekeepctl health [--server URL | --socket PATH] [--timeout DURATION]
   nodekeepctl status [--socket PATH] [--timeout DURATION] [--json]
-  nodekeepctl audit  [--socket PATH] [--timeout DURATION] [--json] [--limit N]
+  nodekeepctl audit  [--socket PATH] [--timeout DURATION] [--json] [--limit N] [--notable]
   nodekeepctl doctor [--socket PATH] [--timeout DURATION] [--json]
   nodekeepctl baseline check [--socket PATH] [--timeout DURATION] [--json]
 
@@ -48,7 +50,8 @@ func main() {
 	if err == nil || errors.Is(err, flag.ErrHelp) {
 		return
 	}
-	fmt.Fprintln(os.Stderr, "nodekeepctl:", err)
+	// An error can repeat what another program has answered.
+	fmt.Fprintln(os.Stderr, "nodekeepctl:", printable(err.Error()))
 	if errors.Is(err, errUsage) {
 		os.Exit(2)
 	}
@@ -130,9 +133,59 @@ func health(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("read health response: %w", err)
 	}
+	report, known := parseHealth(body)
+	// Neither the body nor the reason in the status line is printed as it is. On the
+	// port of the server, any local user may be the one who answers.
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("unhealthy: %s: %s", resp.Status, strings.TrimSpace(string(body)))
+		text := fmt.Sprintf("unhealthy: HTTP %d %s", resp.StatusCode, http.StatusText(resp.StatusCode))
+		if known && report.Status != "" {
+			text += ": status " + report.Status
+		}
+		return errors.New(text)
 	}
-	_, err = fmt.Fprintln(stdout, strings.TrimSpace(string(body)))
-	return err
+	if !known {
+		return errors.New("the answer is not a health report of Nodekeep")
+	}
+	if !slices.Contains(healthyStates, report.Status) {
+		return fmt.Errorf("unhealthy: status %q", report.Status)
+	}
+	// Without escaping, so that the text is the same as it was checked.
+	encoder := json.NewEncoder(stdout)
+	encoder.SetEscapeHTML(false)
+	return encoder.Encode(report)
+}
+
+// healthReport contains what the health checks of the server and of the agent
+// report. Other fields of an answer are not printed.
+type healthReport struct {
+	Status    string `json:"status"`
+	Version   string `json:"version,omitempty"`
+	Commit    string `json:"commit,omitempty"`
+	StartTime string `json:"startTime,omitempty"`
+}
+
+// healthyStates are the states of a server and of an agent that work.
+var healthyStates = []string{"ok", "HEALTH_STATUS_SERVING"}
+
+// maxHealthField bounds each field of a health report. Versions and commits are
+// short.
+const maxHealthField = 128
+
+// parseHealth reads a health report, and returns its fields as a terminal may
+// show them. It reports whether body is a JSON object at all.
+func parseHealth(body []byte) (healthReport, bool) {
+	var report healthReport
+	if err := json.Unmarshal(body, &report); err != nil {
+		return healthReport{}, false
+	}
+	report.Status = printableUpTo(report.Status, maxHealthField)
+	report.Version = printableUpTo(report.Version, maxHealthField)
+	report.Commit = printableUpTo(report.Commit, maxHealthField)
+	// A time has one notation only.
+	if started, err := time.Parse(time.RFC3339Nano, report.StartTime); err == nil {
+		report.StartTime = started.UTC().Format(time.RFC3339Nano)
+	} else {
+		report.StartTime = ""
+	}
+	return report, true
 }

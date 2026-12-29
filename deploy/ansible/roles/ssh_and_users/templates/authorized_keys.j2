@@ -1,0 +1,7 @@
+{% if ssh_and_users_service_user_keys | length > 0 %}
+# Managed by the host baseline of Nodekeep, which removes every key that is not in
+# ssh_and_users_service_user_keys.
+{% for key in ssh_and_users_service_user_keys %}
+{{ key | trim }}
+{% endfor %}
+{% endif %}

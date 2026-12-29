@@ -2,7 +2,9 @@
 # Settings of this host. Copy this file to all.yml, which upgrades never replace.
 # Every setting has a default in roles/*/defaults/main.yml.
 
-# Public keys that may sign in as the service user ansible.
+# Public keys that may sign in as the service user ansible, who may become root. The list
+# is complete: the playbook removes every other key of that user. It keeps them only if
+# the list is empty and no other user has a key, because nobody could sign in then.
 ssh_and_users_service_user_keys: []
 #  - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLE alex@example.com
 
