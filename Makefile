@@ -14,42 +14,77 @@ BUF     := npx --yes @bufbuild/buf@1.76.0
 .DEFAULT_GOAL := verify
 
 .PHONY: verify
-verify: lint test build web-verify ## Run every local quality gate
+verify: lint test web-verify build ## Run every local quality gate
 
 .PHONY: lint
 lint: lint-go lint-contracts ## Run all Go and contract linters
 
 .PHONY: lint-go
 lint-go: ## Check Go formatting and vet Go code
-	@unformatted="$$(gofmt -l cmd internal)"; \
+	@unformatted="$$(gofmt -l cmd internal web/*.go)"; \
 	if [ -n "$$unformatted" ]; then echo "Run gofmt on:"; echo "$$unformatted"; exit 1; fi
 	go vet ./...
 
-# Add `buf breaking` once main contains the first version of the contract.
 .PHONY: lint-contracts
-lint-contracts: ## Lint the OpenAPI and Protobuf contracts
+lint-contracts: breaking ## Lint the OpenAPI and Protobuf contracts
 	$(REDOCLY) lint api/openapi.yaml
 	$(BUF) lint proto
 	$(BUF) format proto --diff --exit-code
+
+# The comparison uses an extracted copy, so it does not depend on how the
+# repository was cloned.
+.PHONY: breaking
+breaking: ## Check that the Protobuf contract stays compatible with main
+	@base=; for ref in origin/main main; do \
+		if git rev-parse --verify --quiet "$$ref^{commit}" >/dev/null; then base=$$ref; break; fi; \
+	done; \
+	if [ -z "$$base" ]; then \
+		if [ -n "$$CI" ]; then echo "main is not available; fetch the full history"; exit 1; fi; \
+		echo "Skipping buf breaking: main is not available"; exit 0; \
+	fi; \
+	dir="$$(mktemp -d)"; trap 'rm -rf "$$dir"' EXIT; \
+	git archive "$$base" proto | tar -x -C "$$dir" && \
+	echo "$(BUF) breaking proto --against $$base" && \
+	$(BUF) breaking proto --against "$$dir/proto"
+
+.PHONY: generate
+generate: ## Generate code from the contracts
+	cd proto && $(BUF) generate
+	pnpm --dir web api:generate
+
+.PHONY: generate-check
+generate-check: ## Check that the generated Go code matches the contract
+	cd proto && $(BUF) generate
+	git diff --exit-code -- internal/gen
 
 .PHONY: test
 test: ## Run Go tests with the race detector
 	go test -race -count=1 ./...
 
 .PHONY: build
-build: ## Build static binaries into bin/
+build: ## Build static binaries into bin/, with the web interface if it was built
 	CGO_ENABLED=0 go build -trimpath -ldflags '$(LDFLAGS)' -o bin/ ./cmd/...
+
+.PHONY: build-all
+build-all: web-build build ## Build the web interface, then binaries that contain it
 
 .PHONY: web-install
 web-install: ## Install web dependencies from the lockfile
 	pnpm --dir web install --frozen-lockfile
 
+.PHONY: web-build
+web-build: web-install ## Build the web interface into web/dist/
+	pnpm --dir web build
+
 .PHONY: web-verify
-web-verify: web-install ## Type-check, lint, and build the web interface
+web-verify: web-install ## Check, test, and build the web interface
+	pnpm --dir web api:check
 	pnpm --dir web typecheck
 	pnpm --dir web lint
+	pnpm --dir web test
 	pnpm --dir web build
 
 .PHONY: clean
 clean: ## Remove build output
-	rm -rf bin dist web/dist
+	rm -rf bin dist
+	find web/dist -mindepth 1 ! -name .gitkeep -delete

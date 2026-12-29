@@ -27,6 +27,8 @@ jobs:
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: go.mod
+      # The web interface is not built here. The Go code must compile and pass its
+      # tests in a fresh checkout; the web job covers the interface.
       - run: make lint-go
       - run: make test
       - run: make build
@@ -38,11 +40,17 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          # The compatibility check compares with main.
+          fetch-depth: 0
           persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
       - run: make lint-contracts
+      - run: make generate-check
 
   web:
     name: Web

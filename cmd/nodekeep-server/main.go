@@ -3,50 +3,166 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
 	"net"
+	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
+	"github.com/mbrosenberg/nodekeep/internal/agentclient"
 	"github.com/mbrosenberg/nodekeep/internal/lifecycle"
-	"github.com/mbrosenberg/nodekeep/internal/server"
+	"github.com/mbrosenberg/nodekeep/internal/server/demo"
+	"github.com/mbrosenberg/nodekeep/internal/server/httpapi"
+	"github.com/mbrosenberg/nodekeep/internal/server/launcher"
+	"github.com/mbrosenberg/nodekeep/internal/server/monitor"
+	"github.com/mbrosenberg/nodekeep/internal/server/oidc"
+	"github.com/mbrosenberg/nodekeep/internal/server/rbac"
+	"github.com/mbrosenberg/nodekeep/internal/server/session"
+	"github.com/mbrosenberg/nodekeep/internal/server/sse"
+	"github.com/mbrosenberg/nodekeep/internal/server/store"
+	"github.com/mbrosenberg/nodekeep/internal/server/telemetry"
+	"github.com/mbrosenberg/nodekeep/internal/server/webui"
 	"github.com/mbrosenberg/nodekeep/internal/version"
+	"github.com/mbrosenberg/nodekeep/web"
 )
 
-func main() {
-	listen := flag.String("listen", "127.0.0.1:8080", "TCP address to listen on")
-	showVersion := flag.Bool("version", false, "print version information and exit")
-	flag.Parse()
+// cacheAge is how long live state is shared between requests. It is shorter
+// than the monitor's interval, so that each poll sees new data.
+const cacheAge = monitor.Interval / 2
 
-	if *showVersion {
+func main() {
+	cfg, err := parseConfig(os.Args[1:])
+	if errors.Is(err, flag.ErrHelp) {
+		return
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "nodekeep-server:", err)
+		os.Exit(2)
+	}
+	if cfg.showVersion {
 		fmt.Println("nodekeep-server", version.Get())
 		return
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, *listen); err != nil {
+	if err := run(ctx, cfg); err != nil {
 		slog.Error("nodekeep-server failed", "error", err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, address string) error {
-	listener, err := net.Listen("tcp", address)
+func run(ctx context.Context, cfg config) error {
+	info := version.Get()
+	health := httpapi.NewHealth(info)
+	opts := httpapi.Options{
+		Version:      info.Version,
+		Health:       health,
+		Events:       sse.NewBroker(),
+		PublicOrigin: cfg.origin(),
+		Demo:         cfg.demo,
+		UI:           webui.Handler(web.Dist()),
+	}
+
+	var err error
+	if cfg.demo {
+		err = setUpDemo(ctx, cfg, &opts)
+	} else {
+		err = setUp(ctx, cfg, &opts)
+	}
+	if opts.Store != nil {
+		defer opts.Store.Close()
+	}
 	if err != nil {
 		return err
 	}
 
-	info := version.Get()
-	health := server.NewHealth(info)
-	srv := lifecycle.NewServer(server.NewHandler(health))
+	handler, err := httpapi.New(opts)
+	if err != nil {
+		return err
+	}
+	listener, err := net.Listen("tcp", cfg.listen)
+	if err != nil {
+		return err
+	}
+	srv := lifecycle.NewServer(handler)
+	// Event streams never finish by themselves.
+	srv.RegisterOnShutdown(opts.Events.Close)
 
-	slog.Info("nodekeep-server started", "address", listener.Addr().String(), "version", info.Version)
-	return lifecycle.Serve(ctx, srv, listener, lifecycle.ShutdownTimeout, func() {
-		slog.Info("nodekeep-server shutting down")
-		health.SetReady(false)
+	monitorCtx, stopMonitor := context.WithCancel(ctx)
+	defer stopMonitor()
+	go monitor.New(opts.Telemetry, opts.Events, opts.Launcher).Run(monitorCtx)
+
+	slog.Info("nodekeep-server started", "address", listener.Addr().String(), "version", info.Version, "demo", cfg.demo)
+	return lifecycle.Serve(ctx, srv, listener, lifecycle.Options{
+		Drain:   cfg.drainDelay,
+		Timeout: lifecycle.ShutdownTimeout,
+		OnShutdown: func() {
+			slog.Info("nodekeep-server shutting down")
+			health.SetReady(false)
+		},
 	})
+}
+
+func setUpDemo(ctx context.Context, cfg config, opts *httpapi.Options) (err error) {
+	slog.Warn("demo mode: all data is synthetic, and every visitor is signed in as an administrator")
+	if opts.Store, err = store.Open(ctx, store.Memory); err != nil {
+		return err
+	}
+	if err := demo.Seed(ctx, opts.Store); err != nil {
+		return fmt.Errorf("create demo data: %w", err)
+	}
+	opts.Sessions = session.NewManager(opts.Store, cfg.sessionLifetime, cfg.insecureCookies)
+	opts.Roles = rbac.Mapper{AdminGroup: rbac.DefaultAdminGroup}
+	opts.Telemetry = demo.NewSource()
+	opts.Launcher = demo.Launcher()
+	return nil
+}
+
+func setUp(ctx context.Context, cfg config, opts *httpapi.Options) (err error) {
+	if cfg.launcherConfig != "" {
+		if opts.Launcher, err = launcher.Load(cfg.launcherConfig); err != nil {
+			return err
+		}
+	} else {
+		slog.Warn("no applications are configured; set --launcher-config to add some")
+	}
+	if opts.Launcher.BaseDomain == "" {
+		if public, err := url.Parse(cfg.publicURL); err == nil {
+			opts.Launcher.BaseDomain = public.Hostname()
+		}
+	}
+	if opts.Store, err = store.Open(ctx, cfg.database); err != nil {
+		return err
+	}
+	// Keep running if the chain is broken: administrators need the interface to
+	// investigate, and the evidence stays in place.
+	if count, err := opts.Store.VerifyAudit(ctx); err != nil {
+		slog.Error("the audit log fails verification", "error", err)
+	} else {
+		slog.Info("audit log verified", "events", count)
+	}
+
+	opts.Sessions = session.NewManager(opts.Store, cfg.sessionLifetime, cfg.insecureCookies)
+	opts.Roles = rbac.Mapper{AdminGroup: cfg.adminGroup}
+	opts.Telemetry = telemetry.NewCache(telemetry.NewAgentSource(agentclient.New(cfg.agentSocket), opts.Launcher.GroupOf), cacheAge)
+	login, err := oidc.NewHandler(oidc.Config{
+		Issuer:       cfg.issuer,
+		ClientID:     cfg.clientID,
+		ClientSecret: cfg.clientSecret,
+		PublicURL:    cfg.publicURL,
+		Scopes:       strings.Fields(cfg.scopes),
+		GroupsClaim:  cfg.groupsClaim,
+	}, opts.Sessions, opts.Store)
+	if err != nil {
+		return err
+	}
+	opts.Login, opts.Callback = http.HandlerFunc(login.Login), http.HandlerFunc(login.Callback)
+	return nil
 }

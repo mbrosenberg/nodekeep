@@ -5,9 +5,16 @@ info:
   description: |
     Contract for the Nodekeep web interface.
 
-    All `/api/v1` endpoints require a session cookie obtained through the OIDC
-    login flow. Errors use the RFC 9457 problem details format.
-  version: 0.1.0
+    All `/api/v1` endpoints require a session cookie. Browsers obtain it by
+    visiting `/auth/login`, which starts the OIDC login flow and returns through
+    `/auth/callback`. Errors use the RFC 9457 problem details format.
+
+    Requests that change state are rejected with 403 if the browser reports that
+    they come from another origin.
+
+    Fields of the administration endpoints are written in snake case. The older
+    endpoints keep their camel case names.
+  version: 0.2.0
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -25,6 +32,10 @@ tags:
     description: Application and administration shortcuts.
   - name: Events
     description: Live status updates.
+  - name: Administration
+    description: Read-only host, container, and history data for administrators.
+  - name: Demo
+    description: Available only while the server runs with synthetic demo data.
 
 paths:
   /healthz:
@@ -74,6 +85,9 @@ paths:
       responses:
         '200':
           description: The signed-in user.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
           content:
             application/json:
               schema:
@@ -94,6 +108,27 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/auth/logout:
+    post:
+      operationId: logout
+      summary: Sign out
+      description: |
+        Ends the session on the server and clears its cookie. The session at the
+        OIDC provider is not affected.
+      tags: [Identity]
+      responses:
+        '204':
+          description: The session has ended.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /api/v1/launcher:
     get:
       operationId: getLauncher
@@ -105,6 +140,9 @@ paths:
       responses:
         '200':
           description: The tiles visible to the signed-in user.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
           content:
             application/json:
               schema:
@@ -145,14 +183,19 @@ paths:
         clients ignore.
 
         Events are filtered by the user's roles. The stream ends when the
-        session expires; reconnecting then returns 401.
+        session expires or its roles change; reconnecting then returns 401, or
+        a stream for the new roles.
+
+        The first event is always `connected`. The latest known state follows,
+        and then changes as they are observed.
       tags: [Events]
       parameters:
         - name: Last-Event-ID
           in: header
           description: |
             ID of the last event received. The server resumes after it when
-            possible, and otherwise starts with current events.
+            possible, and otherwise starts with current events. The current
+            implementation always does the latter.
           required: false
           schema:
             type: string
@@ -174,12 +217,283 @@ paths:
                   items:
                     $ref: '#/components/schemas/ServerEvent'
               example: |+
+                id: 41
+                event: connected
+                data: {"roles":["member"]}
+
                 id: 42
                 event: app.status
                 data: {"appId":"photos-app","status":"running","observedAt":"2026-01-02T03:04:05Z"}
 
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/host:
+    get:
+      operationId: getHost
+      summary: Get host resource usage
+      description: |
+        Returns a snapshot taken by nodekeep-agent.
+      tags: [Administration]
+      responses:
+        '200':
+          description: The requested data.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HostStatus'
+              example:
+                hostname: node.example.net
+                os: Debian 13
+                kernel: 6.12.0
+                arch: arm64
+                uptime_seconds: 1051200
+                cpu_percent: 12
+                cpu_count: 4
+                load_average: [0.42, 0.38, 0.31]
+                memory: {total_bytes: 1929379840, used_bytes: 1061158912, available_bytes: 868220928}
+                swap: {total_bytes: 1929379840, used_bytes: 222298112, zram: true}
+                root_disk: {total_bytes: 916000000000, used_bytes: 24000000000, available_bytes: 892000000000}
+                observed_at: '2026-01-02T03:04:05Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/AgentUnavailable'
+
+  /api/v1/admin/containers:
+    get:
+      operationId: listContainers
+      summary: List containers
+      description: |
+        Returns every container known to the container engine, including stopped ones,
+        sorted by name. If the engine is unreachable, the list is empty and
+        `docker_available` is false.
+      tags: [Administration]
+      responses:
+        '200':
+          description: The requested data.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContainerList'
+              example:
+                docker_available: true
+                observed_at: '2026-01-02T03:04:05Z'
+                containers:
+                  - id: 3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1a
+                    name: budget-web
+                    image: demo/budget:1.4.2
+                    status: Up 2 days (healthy)
+                    state: running
+                    health: healthy
+                    memory_bytes: 77594624
+                    memory_limit_bytes: 134217728
+                    cpu_percent: 0.8
+                    created_at: '2026-01-02T03:04:05Z'
+                    stack: budget
+                    service: web
+                    group: application
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/AgentUnavailable'
+
+  /api/v1/admin/containers/{id}/logs:
+    get:
+      operationId: getContainerLogs
+      summary: Get recent container logs
+      description: |
+        Returns the last lines of a container's output, oldest first. Applications may
+        write sensitive data to their logs, so treat the response accordingly.
+      tags: [Administration]
+      parameters:
+        - name: id
+          in: path
+          description: Container ID.
+          required: true
+          schema:
+            type: string
+            pattern: '^[0-9a-f]{12,64}$'
+        - name: tail
+          in: query
+          description: Number of lines to return.
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 200
+      responses:
+        '200':
+          description: The requested data.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContainerLogs'
+              example:
+                container_id: 3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1a
+                lines:
+                  - timestamp: '2026-01-02T03:04:05Z'
+                    stream: stdout
+                    message: INFO GET /api/budgets 200 12ms
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/AgentUnavailable'
+
+  /api/v1/admin/runs:
+    get:
+      operationId: listRuns
+      summary: List recent runs
+      description: |
+        Returns runs, most recently started first.
+      tags: [Administration]
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: The requested data.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunList'
+              example:
+                runs:
+                  - id: '482'
+                    kind: backup
+                    title: Nightly backup
+                    status: succeeded
+                    initiator: system
+                    started_at: '2026-01-02T02:10:00Z'
+                    finished_at: '2026-01-02T02:12:41Z'
+                    summary: 5 volumes, 1.2 GB
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/admin/audit:
+    get:
+      operationId: listAuditEvents
+      summary: List audit events
+      description: |
+        Returns events recorded by nodekeep-server, newest first. Each event contains
+        the hash of the one before it. The agent keeps a separate log, which is
+        available through `nodekeepctl audit`.
+      tags: [Administration]
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: The requested data.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditEventList'
+              example:
+                verified: true
+                events:
+                  - sequence: 7
+                    occurred_at: '2026-01-02T03:04:05Z'
+                    actor: alex@example.com
+                    action: session.login
+                    target: nodekeep
+                    outcome: success
+                    detail: ''
+                    prev_hash: c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4
+                    hash: a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/demo/role:
+    post:
+      operationId: setDemoRole
+      summary: Switch the role of the demo session
+      description: |
+        Exists only if the server was started in demo mode; otherwise it returns
+        404. Changes the current session to a synthetic user with the given role.
+      tags: [Demo]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DemoRoleRequest'
+            example:
+              role: member
+      responses:
+        '200':
+          description: The user the session now belongs to.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrentUser'
+              example:
+                id: demo-member
+                displayName: Sam
+                email: sam@example.com
+                groups: [nodekeep-users]
+                roles: [member]
+                authentication:
+                  method: demo
+                  passkey: false
+                  authenticatedAt: '2026-01-02T03:04:05Z'
+                  stepUp:
+                    active: false
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -191,9 +505,21 @@ components:
       name: __Host-nodekeep_session
       description: Opaque session cookie (`Secure`, `HttpOnly`, `SameSite=Lax`) set after OIDC login.
 
+  parameters:
+    Limit:
+      name: limit
+      in: query
+      description: Maximum number of entries to return.
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+
   headers:
     NoStore:
-      description: Prevents caching of live state.
+      description: Prevents caching of live or personal data.
       schema:
         type: string
         const: no-store
@@ -210,6 +536,50 @@ components:
             title: Unauthorized
             status: 401
             detail: Sign in to continue.
+    BadRequest:
+      description: The request is malformed.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: about:blank
+            title: Bad Request
+            status: 400
+            detail: limit must be between 1 and 200.
+    Forbidden:
+      description: The user lacks the required role, or the request comes from another origin.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: about:blank
+            title: Forbidden
+            status: 403
+            detail: This requires the admin role.
+    NotFound:
+      description: The resource does not exist.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: about:blank
+            title: Not Found
+            status: 404
+            detail: No such container.
+    AgentUnavailable:
+      description: The server cannot reach nodekeep-agent.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: about:blank
+            title: Service Unavailable
+            status: 503
+            detail: The host agent is unavailable.
     InternalError:
       description: The server failed to handle the request.
       content:
@@ -239,9 +609,10 @@ components:
     Role:
       type: string
       description: |
-        `viewer` can open applications, `operator` can also run routine
-        operations, and `admin` can also change configuration.
-      enum: [viewer, operator, admin]
+        `member` can open applications, and `admin` can also use the
+        administration area. `viewer` and `operator` are reserved for finer
+        permissions and are not assigned yet.
+      enum: [viewer, operator, admin, member]
 
     CurrentUser:
       type: object
@@ -256,6 +627,11 @@ components:
           type: string
           format: email
           description: Present only if the OIDC provider releases it.
+        groups:
+          type: array
+          description: Groups reported by the OIDC provider.
+          items:
+            type: string
         roles:
           type: array
           uniqueItems: true
@@ -268,6 +644,10 @@ components:
       type: object
       required: [passkey, authenticatedAt, stepUp]
       properties:
+        method:
+          type: string
+          description: How the session was created. `demo` means without any authentication.
+          enum: [oidc, demo]
         passkey:
           type: boolean
           description: Whether the user signed in with a passkey.
@@ -299,6 +679,27 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/LauncherGroup'
+        instance:
+          $ref: '#/components/schemas/InstanceInfo'
+
+    InstanceInfo:
+      description: Facts about this installation. Host details are present only for administrators.
+      type: object
+      required: [baseDomain, version]
+      properties:
+        baseDomain:
+          type: string
+          description: Domain the applications are published under.
+        version:
+          type: string
+          description: Version of nodekeep-server.
+        adminGroup:
+          type: string
+          description: OIDC group that grants the admin role.
+        hostname:
+          type: string
+        os:
+          type: string
 
     LauncherGroup:
       type: object
@@ -333,6 +734,12 @@ components:
         iconUrl:
           type: string
           format: uri-reference
+        icon:
+          type: string
+          description: Name of a built-in icon. Clients show a generic icon for unknown names.
+        plannedMilestone:
+          type: string
+          description: Milestone that will deliver this area. Present only if it is not available yet.
         status:
           $ref: '#/components/schemas/AppStatus'
         requiresStepUp:
@@ -352,9 +759,25 @@ components:
           type: string
         event:
           type: string
-          enum: [app.status]
+          description: |
+            `host.status` and `containers.status` are sent to administrators only.
+          enum: [connected, app.status, host.status, containers.status]
         data:
-          $ref: '#/components/schemas/AppStatusEvent'
+          anyOf:
+            - $ref: '#/components/schemas/ConnectedEvent'
+            - $ref: '#/components/schemas/AppStatusEvent'
+            - $ref: '#/components/schemas/HostStatus'
+            - $ref: '#/components/schemas/ContainerList'
+
+    ConnectedEvent:
+      type: object
+      required: [roles]
+      properties:
+        roles:
+          type: array
+          description: Roles that this stream is filtered by.
+          items:
+            $ref: '#/components/schemas/Role'
 
     AppStatusEvent:
       type: object
@@ -367,6 +790,247 @@ components:
         observedAt:
           type: string
           format: date-time
+
+    HostStatus:
+      description: Snapshot of host resource usage.
+      type: object
+      required: [hostname, os, kernel, arch, uptime_seconds, cpu_percent, cpu_count, load_average, memory, swap, root_disk, observed_at]
+      properties:
+        hostname:
+          type: string
+        os:
+          type: string
+        kernel:
+          type: string
+        arch:
+          type: string
+          description: CPU architecture in Go notation, for example `arm64`.
+        uptime_seconds:
+          type: integer
+          minimum: 0
+        cpu_percent:
+          type: number
+          description: Share of all CPUs that is in use.
+          minimum: 0
+          maximum: 100
+        cpu_count:
+          type: integer
+        load_average:
+          type: array
+          description: Load averages over 1, 5, and 15 minutes.
+          minItems: 3
+          maxItems: 3
+          items:
+            type: number
+        memory:
+          $ref: '#/components/schemas/StorageUsage'
+        swap:
+          $ref: '#/components/schemas/SwapUsage'
+        root_disk:
+          $ref: '#/components/schemas/StorageUsage'
+        observed_at:
+          type: string
+          format: date-time
+
+    StorageUsage:
+      type: object
+      required: [total_bytes, used_bytes, available_bytes]
+      properties:
+        total_bytes:
+          type: integer
+          format: int64
+        used_bytes:
+          type: integer
+          format: int64
+        available_bytes:
+          type: integer
+          format: int64
+
+    SwapUsage:
+      type: object
+      required: [total_bytes, used_bytes, zram]
+      properties:
+        total_bytes:
+          type: integer
+          format: int64
+          description: Zero if the host has no swap.
+        used_bytes:
+          type: integer
+          format: int64
+        zram:
+          type: boolean
+          description: Whether all swap is compressed memory.
+
+    ContainerList:
+      type: object
+      required: [docker_available, containers, observed_at]
+      properties:
+        docker_available:
+          type: boolean
+          description: Whether the container engine could be reached.
+        containers:
+          type: array
+          items:
+            $ref: '#/components/schemas/Container'
+        observed_at:
+          type: string
+          format: date-time
+
+    Container:
+      type: object
+      required: [id, name, image, status, state, health, memory_bytes, memory_limit_bytes, cpu_percent, created_at, stack, service, group]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        image:
+          type: string
+        status:
+          type: string
+          description: Human-readable status from the container engine.
+        state:
+          type: string
+          enum: [created, running, paused, restarting, removing, exited, dead, unknown]
+        health:
+          type: string
+          description: Result of the container's own health check. `none` means that it has none.
+          enum: [none, starting, healthy, unhealthy, unknown]
+        memory_bytes:
+          type: [integer, 'null']
+          format: int64
+          description: Null if the usage is unknown, for example because the container is stopped.
+        memory_limit_bytes:
+          type: [integer, 'null']
+          format: int64
+          description: Null if the container has no limit of its own.
+        cpu_percent:
+          type: [number, 'null']
+          description: Percentage of one CPU, so it can exceed 100.
+        created_at:
+          type: string
+          format: date-time
+        stack:
+          type: string
+          description: Compose project, or an empty string.
+        service:
+          type: string
+          description: Compose service, or an empty string.
+        group:
+          type: string
+          description: "`application` if the stack belongs to a launcher application."
+          enum: [application, platform]
+
+    ContainerLogs:
+      type: object
+      required: [container_id, lines]
+      properties:
+        container_id:
+          type: string
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/LogLine'
+
+    LogLine:
+      type: object
+      required: [timestamp, stream, message]
+      properties:
+        timestamp:
+          type: [string, 'null']
+          format: date-time
+        stream:
+          type: string
+          enum: [stdout, stderr]
+        message:
+          type: string
+
+    RunList:
+      type: object
+      required: [runs]
+      properties:
+        runs:
+          type: array
+          items:
+            $ref: '#/components/schemas/Run'
+
+    Run:
+      description: One operation on the host.
+      type: object
+      required: [id, kind, title, status, initiator, started_at, finished_at, summary]
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          description: Type of operation, for example `backup`.
+        title:
+          type: string
+        status:
+          type: string
+          enum: [running, succeeded, failed, canceled]
+        initiator:
+          type: string
+          description: User who started the run, or `system`.
+        started_at:
+          type: string
+          format: date-time
+        finished_at:
+          type: [string, 'null']
+          format: date-time
+        summary:
+          type: string
+
+    AuditEventList:
+      type: object
+      required: [events, verified]
+      properties:
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditEvent'
+        verified:
+          type: boolean
+          description: Whether the hashes of the returned events are correct and form a chain.
+
+    AuditEvent:
+      type: object
+      required: [sequence, occurred_at, actor, action, target, outcome, detail, prev_hash, hash]
+      properties:
+        sequence:
+          type: integer
+          format: int64
+        occurred_at:
+          type: string
+          format: date-time
+        actor:
+          type: string
+        action:
+          type: string
+        target:
+          type: string
+        outcome:
+          type: string
+          enum: [success, denied, failure]
+        detail:
+          type: string
+        prev_hash:
+          type: string
+          description: Hash of the previous event, or 64 zeros for the first one.
+          pattern: '^[0-9a-f]{64}$'
+        hash:
+          type: string
+          description: SHA-256 over `prev_hash` and the other fields.
+          pattern: '^[0-9a-f]{64}$'
+
+    DemoRoleRequest:
+      type: object
+      required: [role]
+      properties:
+        role:
+          type: string
+          enum: [admin, member]
+      additionalProperties: false
 
     ProblemDetails:
       description: Error format defined by RFC 9457.

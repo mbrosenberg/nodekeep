@@ -12,15 +12,12 @@
 
 <p align="center">
   <a href="https://github.com/mbrosenberg/nodekeep/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/mbrosenberg/nodekeep/ci.yml?branch=main&label=CI&logo=github"></a>
-  <a href="https://github.com/mbrosenberg/nodekeep/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/mbrosenberg/nodekeep?label=release&color=10b981"></a>
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/github/license/mbrosenberg/nodekeep?color=10b981"></a>
   <a href="go.mod"><img alt="Go version" src="https://img.shields.io/github/go-mod/go-version/mbrosenberg/nodekeep?logo=go&logoColor=white"></a>
-  <a href="https://github.com/mbrosenberg/nodekeep/actions/workflows/ci.yml"><img alt="Security: Trivy and govulncheck" src="https://img.shields.io/badge/security-Trivy%20%7C%20govulncheck-10b981"></a>
-  <a href="CONTRIBUTING.md"><img alt="PRs welcome" src="https://img.shields.io/badge/PRs-welcome-10b981"></a>
 </p>
 
 > [!NOTE]
-> Nodekeep is at milestone **M0**. The architecture, API contracts, build pipeline, and runnable skeletons exist. The features below describe the design and arrive in the milestones listed in the [roadmap](#roadmap). It is not ready to manage a server yet.
+> Nodekeep is at milestone **M1**. Sign-in, roles, the launcher, and read-only views of containers, logs, and the host work. Nodekeep cannot change anything on the host yet: the features below describe the design and arrive in the milestones listed in the [roadmap](#roadmap).
 
 ## Overview
 
@@ -44,23 +41,32 @@ The server faces the network but cannot touch the host. The agent can touch the 
 - **Low memory use.** The server and agent share a budget of about 75 MB, sized for 2 GB ARM64 and AMD64 hosts.
 - **Security posture and backups built in.** Vulnerability scans, pending updates, backups, and restore tests in one place.
 
+## Try the demo
+
+Demo mode serves synthetic data without sign-in, an agent, or Docker:
+
+```sh
+make build-all
+./bin/nodekeep-server --demo
+```
+
+Open <http://localhost:8080>. The switch in the header changes between the administrator and the member view.
+
 ## Architecture
 
 ```mermaid
 flowchart LR
-    browser["Browser<br/>passkey"] -->|HTTPS| proxy["Reverse proxy<br/>TLS"]
-    proxy -->|HTTP| server
+    browser["Browser (passkey)"]
+    proxy["Reverse proxy (TLS)"]
+    ctl["nodekeepctl (break-glass CLI)"]
 
     subgraph unprivileged["Unprivileged"]
-        server["nodekeep-server<br/>non-root, read-only rootfs<br/>no docker.sock"]
+        server["nodekeep-server (non-root, read-only rootfs, no docker.sock)"]
     end
 
     subgraph privileged["Privileged"]
-        agent["nodekeep-agent<br/>systemd service"]
+        agent["nodekeep-agent (systemd service)"]
     end
-
-    server ==>|"Unix socket<br/>ConnectRPC"| agent
-    ctl["nodekeepctl<br/>break-glass CLI"] -->|Unix socket| agent
 
     subgraph engines["Host engines"]
         docker["Docker"]
@@ -72,7 +78,11 @@ flowchart LR
         ansible["Ansible"]
     end
 
-    agent --> docker & git & openbao & systemd & trivy & restic & ansible
+    browser -->|HTTPS| proxy
+    proxy -->|HTTP| server
+    server ==>|"Unix socket (ConnectRPC)"| agent
+    ctl -->|Unix socket| agent
+    agent --> engines
 ```
 
 The [architecture overview](docs/architecture/overview.md) covers the data model, memory budget, and quality gates. The [decision records](docs/architecture/adr/) explain why it is built this way.
@@ -88,11 +98,13 @@ The [architecture overview](docs/architecture/overview.md) covers the data model
 │   ├── nodekeep-agent/      Privileged host daemon
 │   └── nodekeepctl/         Break-glass CLI
 ├── internal/
-│   ├── agent/               Agent health and Unix socket
-│   ├── lifecycle/           Graceful startup and shutdown
-│   ├── server/              HTTP handlers
-│   └── version/             Build metadata
+│   ├── agent/               RPC service, peer check, policy, audit, collectors
+│   ├── agentclient/         Client for the agent socket
+│   ├── gen/                 Go code generated from proto/
+│   ├── server/              HTTP API, OIDC, sessions, roles, store, live events
+│   └── ...                  Shared helpers
 ├── web/                     React 19, Vite, and Tailwind CSS interface
+├── deploy/                  Container image, systemd units, setup guide
 ├── docs/architecture/       Overview and decision records
 └── assets/                  Logo files
 ```
@@ -101,8 +113,8 @@ The [architecture overview](docs/architecture/overview.md) covers the data model
 
 | Milestone | Scope | Status |
 | --- | --- | --- |
-| **M0** | Architecture, contracts, CI/CD, workspace scaffold | In progress |
-| **M1** | OIDC sign-in, roles, launcher, live status | Planned |
+| **M0** | Architecture, contracts, CI/CD, workspace scaffold | Done |
+| **M1** | OIDC sign-in, roles, launcher, live status, read-only host and container views | Done |
 | **M2** | Config as Git: review, apply, drift detection, run history | Planned |
 | **M3** | Secrets with OpenBao, passkey step-up for sensitive operations | Planned |
 | **M4** | Security posture, backups, restore tests, updates | Planned |
@@ -110,7 +122,7 @@ The [architecture overview](docs/architecture/overview.md) covers the data model
 
 ## Local development
 
-You need Go 1.24 or later, Node.js 22.13 or later, pnpm 10, and a C compiler for the race detector. Go downloads the pinned toolchain by itself.
+You need Go 1.26 or later, Node.js 22.13 or later, pnpm 10, and a C compiler for the race detector. Go downloads the pinned toolchain by itself.
 
 ```sh
 make verify              # every quality gate: lint, test, build, web
@@ -119,15 +131,18 @@ pnpm --dir web install   # once, before starting the web interface
 pnpm --dir web dev       # web interface with hot reload
 ```
 
-To try the programs, run each of the first two in its own terminal:
+`pnpm --dir web dev` forwards API requests to `127.0.0.1:8080`, so start `go run ./cmd/nodekeep-server --demo` next to it.
+
+To try the agent on your own machine, run it in one terminal and query it from another:
 
 ```sh
-go run ./cmd/nodekeep-server --listen 127.0.0.1:8080
 go run ./cmd/nodekeep-agent --socket /tmp/nodekeep-agent.sock
 
-go run ./cmd/nodekeepctl health
-go run ./cmd/nodekeepctl health --socket /tmp/nodekeep-agent.sock
+go run ./cmd/nodekeepctl status --socket /tmp/nodekeep-agent.sock
+go run ./cmd/nodekeepctl audit --socket /tmp/nodekeep-agent.sock
 ```
+
+To install Nodekeep with an OIDC provider, follow the [deployment guide](deploy/README.md).
 
 ## Contributing and security
 

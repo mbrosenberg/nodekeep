@@ -6,7 +6,7 @@ Thank you for helping. This project follows a [Code of Conduct](CODE_OF_CONDUCT.
 
 You need:
 
-- Go 1.24 or later (Go downloads the toolchain pinned in `go.mod`)
+- Go 1.26 or later (Go downloads the toolchain pinned in `go.mod`)
 - Node.js 22.13 or later, and pnpm 10
 - GNU Make, and a C compiler for the race detector
 
@@ -19,12 +19,12 @@ make verify
 | Command | Purpose |
 | --- | --- |
 | `make verify` | Everything below; run it before you push |
-| `make lint` | Go formatting and vet, OpenAPI and Protobuf lint |
+| `make lint` | Go formatting and vet, OpenAPI and Protobuf lint, Protobuf compatibility with `main` |
 | `make test` | Go tests with the race detector |
-| `make build` | Static binaries in `bin/` |
-| `make web-verify` | Web install, type check, lint, and build |
+| `make web-verify` | Web install, API type check, type check, lint, tests, and build |
+| `make build` | Static binaries in `bin/`, with the web interface if it was built |
 
-CI also runs `govulncheck` and Trivy.
+After changing a contract, run `make generate` and commit the result. CI fails if the generated code is out of date, and also runs `govulncheck` and Trivy.
 
 ## Pull requests
 
@@ -65,7 +65,7 @@ Everything here is public and in English. Never commit secrets, personal data, o
 
 | Kind | Examples |
 | --- | --- |
-| Host names | `node.example.net`, `example.home.arpa` |
+| Host names | `node.example.net`, `home.example.dev`, `example.home.arpa` |
 | IP addresses | `192.0.2.10`, `203.0.113.10` |
-| Email addresses | `user@example.com` |
-| Applications | `photos-app`, `finance-app` |
+| Email addresses | `alex@example.com`, `sam@example.com` |
+| Applications | `Photos`, `Budget`, `Recipes` |

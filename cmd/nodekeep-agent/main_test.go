@@ -1,0 +1,29 @@
+package main
+
+import (
+	"os"
+	"slices"
+	"testing"
+)
+
+func TestParseConfig(t *testing.T) {
+	own := uint32(os.Getuid())
+	t.Setenv("NODEKEEP_AGENT_ALLOWED_GID", "2000")
+
+	cfg, err := parseConfig([]string{"--allowed-uid", "65532, 1234", "--allowed-uid", "5"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []uint32{65532, 1234, 5, own}; !slices.Equal(cfg.allowlist.UIDs, want) {
+		t.Errorf("UIDs = %v, want %v", cfg.allowlist.UIDs, want)
+	}
+	if want := []uint32{2000}; !slices.Equal(cfg.allowlist.GIDs, want) {
+		t.Errorf("GIDs = %v, want %v", cfg.allowlist.GIDs, want)
+	}
+
+	for _, args := range [][]string{{"--allowed-uid", "root"}, {"--allowed-uid", "-1"}, {"--allowed-uid", ""}, {"extra"}} {
+		if _, err := parseConfig(args); err == nil {
+			t.Errorf("parseConfig(%q) = nil error, want an error", args)
+		}
+	}
+}

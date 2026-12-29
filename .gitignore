@@ -13,7 +13,10 @@
 
 # Node / Frontend
 node_modules/
-web/dist/
+# web/dist/.gitkeep lets the Go embed directive work without a web build. Vite
+# restores it from web/public/.gitkeep.
+web/dist/*
+!web/dist/.gitkeep
 web/.vite/
 .pnpm-store/
 

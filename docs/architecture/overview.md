@@ -22,37 +22,39 @@ flowchart TB
     browser["Browser with passkey"]
     idp["OIDC provider"]
     proxy["Reverse proxy, TLS"]
+    ctl["nodekeepctl (local administrator)"]
 
     subgraph zone1["Unprivileged zone"]
-        server["nodekeep-server<br/>non-root, read-only rootfs, no docker.sock"]
-        sqlite[("SQLite WAL<br/>observed state, history")]
+        server["nodekeep-server (non-root, read-only rootfs, no docker.sock)"]
+        sqlite[("SQLite WAL (observed state, history)")]
     end
 
     subgraph zone2["Privileged zone"]
-        agent["nodekeep-agent<br/>systemd service"]
-        repo[("Git repository<br/>desired state")]
-        bao[("OpenBao<br/>secret values")]
+        agent["nodekeep-agent (systemd service)"]
+        repo[("Git repository (desired state)")]
+        bao[("OpenBao (secret values)")]
         engines["Docker, systemd, Trivy, restic, Ansible"]
     end
 
-    ctl["nodekeepctl<br/>local administrator"]
-
-    browser -->|HTTPS| proxy --> server
+    browser -->|HTTPS| proxy
+    proxy --> server
     browser -.->|sign-in| idp
     server -.->|code exchange| idp
     server --> sqlite
     server ==>|"Unix socket, ConnectRPC"| agent
     ctl -->|Unix socket| agent
-    agent --> repo & bao & engines
+    agent --> repo
+    agent --> bao
+    agent --> engines
 ```
 
 | Boundary | Protection |
 | --- | --- |
-| Browser to server | TLS at the reverse proxy, OIDC session in a `__Host-` cookie, role checks on every request, step-up for sensitive operations |
-| Server to agent | Unix socket with mode `0660`, peer credential check, typed RPCs with validated input |
+| Browser to server | TLS at the reverse proxy, OIDC session in a `__Host-` cookie, role checks on every request, cross-origin checks on writes, step-up for sensitive operations (M3) |
+| Server to agent | Unix socket with mode `0660`, allowlist of peer user IDs, typed RPCs with validated input, deny-by-default policy |
 | Agent to engines | Fixed operations with arguments built by the agent; no shell and no pass-through of commands |
 
-The agent identifies the calling process, not the person behind it. If the server is compromised, the attacker can call every RPC available to the server. The RPC list is therefore kept short, and each addition needs an ADR. The agent writes its own audit trail to the systemd journal, which the server cannot alter.
+The agent identifies the calling process, not the person behind it. If the server is compromised, the attacker can call every RPC available to the server. The RPC list is therefore kept short, and each addition needs an ADR. The agent writes its own hash-chained audit trail to the systemd journal, which the server cannot alter. In M1, all RPCs are read-only.
 
 `nodekeepctl` does not depend on the server, the OIDC provider, or the network. It remains available when they fail.
 
@@ -68,7 +70,7 @@ The agent identifies the calling process, not the person behind it. If the serve
 Rules that follow from this:
 
 - Git refers to secrets by path and never contains their values.
-- SQLite never holds configuration. Editing a setting in the interface creates a commit.
+- SQLite never holds configuration. Editing a setting in the interface creates a commit. Until M2 provides the Git repository, the launcher reads its applications from a file (`--launcher-config`).
 - Each change to the host is a **run**: an operation with an initiator, an input revision, a log, and a result. The agent performs it, and SQLite records it.
 - Drift is the difference between Git and observed state. Nodekeep reports it and does not silently correct it.
 
@@ -109,7 +111,7 @@ These are planning limits, not measurements. The two Nodekeep processes together
 | Scans, backups, host setup | Trivy, restic, Ansible | Established tools, started only when needed |
 | Releases | GoReleaser | `linux/arm64` and `linux/amd64` archives, checksums, SBOMs |
 
-M0 uses only the Go standard library. Until M1 adds ConnectRPC and the generated code, the agent serves a plain `GET /healthz` on its socket.
+The SQLite driver is a pure Go port, so all programs build with `CGO_ENABLED=0`. The web interface is embedded in `nodekeep-server`. Generated code is committed, so building needs neither `buf` nor network access beyond the Go modules.
 
 ## Contracts
 
@@ -132,8 +134,8 @@ Contracts change before, or together with, the code that implements them. Errors
 Every pull request must pass these gates:
 
 - `gofmt`, `go vet`, race-enabled tests, and a build of all programs
-- OpenAPI and Protobuf lint
-- Type check, lint, and production build of the web interface
+- OpenAPI and Protobuf lint, Protobuf compatibility with `main`, and up-to-date generated code
+- Type check, lint, tests, and production build of the web interface
 - `govulncheck`, and no fixable high or critical Trivy findings
 
 ## Decision records
@@ -143,3 +145,5 @@ Every pull request must pass these gates:
 - [0003: Configuration as Git, observed state in SQLite](adr/0003-config-as-git-and-sqlite-wal.md)
 - [0004: OIDC sign-in with passkey step-up](adr/0004-oidc-and-passkey-step-up.md)
 - [0005: Public code, private configuration](adr/0005-public-oss-and-private-config-separation.md)
+- [0006: Read-only agent RPCs, peer check, and audit trail](adr/0006-read-only-agent-rpcs.md)
+- [0007: Member and admin roles](adr/0007-member-and-admin-roles.md)

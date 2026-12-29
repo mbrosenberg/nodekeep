@@ -6,6 +6,10 @@ updates:
       interval: weekly
     commit-message:
       prefix: chore(deps)
+    groups:
+      go-dependencies:
+        patterns:
+          - "*"
 
   - package-ecosystem: npm
     directory: /web
@@ -14,8 +18,9 @@ updates:
     commit-message:
       prefix: chore(deps)
     groups:
-      web-minor-and-patch:
-        update-types: [minor, patch]
+      web-dependencies:
+        patterns:
+          - "*"
 
   - package-ecosystem: github-actions
     directory: /
@@ -23,3 +28,18 @@ updates:
       interval: weekly
     commit-message:
       prefix: ci(deps)
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+
+  - package-ecosystem: docker
+    directory: /deploy
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      docker-dependencies:
+        patterns:
+          - "*"

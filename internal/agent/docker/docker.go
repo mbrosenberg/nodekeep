@@ -1,0 +1,267 @@
+// Package docker is a read-only client for the Docker Engine API. It offers
+// two fixed operations and no way to pass a request through to the engine.
+package docker
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	// statsTimeout bounds the collection of resource usage. Containers that do
+	// not answer in time are listed without it.
+	statsTimeout = 3 * time.Second
+	// statsWorkers limits concurrent stats requests.
+	statsWorkers = 8
+	// maxResponseBytes bounds a JSON response of the engine.
+	maxResponseBytes = 16 << 20
+)
+
+// Errors returned by Client.
+var (
+	ErrUnavailable = errors.New("container engine is unavailable")
+	ErrNotFound    = errors.New("no such container")
+	ErrInvalidID   = errors.New("invalid container ID")
+)
+
+var validID = regexp.MustCompile(`^[0-9a-f]{12,64}$`)
+
+// Container is the observed state of a container. Usage fields are nil if they
+// are unknown.
+type Container struct {
+	ID          string
+	Name        string
+	Image       string
+	Status      string // for example "Up 2 days (healthy)"
+	State       string // for example "running"
+	Health      string // "none", "starting", "healthy", or "unhealthy"
+	Stack       string // Compose project
+	Service     string // Compose service
+	CreatedAt   time.Time
+	MemoryBytes *uint64
+	MemoryLimit *uint64
+	CPUPercent  *float64 // of one CPU
+}
+
+type cpuSample struct {
+	at    time.Time
+	usage uint64 // nanoseconds
+}
+
+// Client talks to the engine over its Unix socket. It is safe for concurrent
+// use.
+type Client struct {
+	http       *http.Client
+	hostMemory uint64
+
+	mu      sync.Mutex
+	samples map[string]cpuSample // by container ID
+}
+
+// NewClient returns a client for the engine listening on socket. hostMemory is
+// the physical memory in bytes, which the engine reports as the limit of
+// containers that have none.
+func NewClient(socket string, hostMemory uint64) *Client {
+	return &Client{
+		hostMemory: hostMemory,
+		samples:    map[string]cpuSample{},
+		http: &http.Client{Transport: &http.Transport{
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return (&net.Dialer{Timeout: 2 * time.Second}).DialContext(ctx, "unix", socket)
+			},
+			ResponseHeaderTimeout: 10 * time.Second,
+			MaxIdleConnsPerHost:   statsWorkers,
+			IdleConnTimeout:       time.Minute,
+		}},
+	}
+}
+
+func (c *Client) get(ctx context.Context, path string, query url.Values) (*http.Response, error) {
+	target := url.URL{Scheme: "http", Host: "docker", Path: path, RawQuery: query.Encode()}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+	if resp.StatusCode == http.StatusOK {
+		return resp, nil
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, ErrNotFound
+	}
+	return nil, fmt.Errorf("%w: engine answered %s", ErrUnavailable, resp.Status)
+}
+
+func (c *Client) getJSON(ctx context.Context, path string, query url.Values, target any) error {
+	resp, err := c.get(ctx, path, query)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(target); err != nil {
+		return fmt.Errorf("%w: decode response: %w", ErrUnavailable, err)
+	}
+	return nil
+}
+
+// Containers lists all containers, including stopped ones, sorted by name.
+func (c *Client) Containers(ctx context.Context) ([]Container, error) {
+	var list []struct {
+		ID      string `json:"Id"`
+		Names   []string
+		Image   string
+		Created int64
+		State   string
+		Status  string
+		Labels  map[string]string
+	}
+	if err := c.getJSON(ctx, "/containers/json", url.Values{"all": {"1"}}, &list); err != nil {
+		return nil, err
+	}
+	containers := make([]Container, 0, len(list))
+	for _, item := range list {
+		name := item.ID[:min(12, len(item.ID))]
+		if len(item.Names) > 0 {
+			name = strings.TrimPrefix(item.Names[0], "/")
+		}
+		containers = append(containers, Container{
+			ID:        item.ID,
+			Name:      name,
+			Image:     item.Image,
+			Status:    item.Status,
+			State:     item.State,
+			Health:    healthFrom(item.Status),
+			Stack:     item.Labels["com.docker.compose.project"],
+			Service:   item.Labels["com.docker.compose.service"],
+			CreatedAt: time.Unix(item.Created, 0).UTC(),
+		})
+	}
+	slices.SortFunc(containers, func(a, b Container) int { return strings.Compare(a.Name, b.Name) })
+	c.addUsage(ctx, containers)
+	return containers, nil
+}
+
+// healthFrom extracts the health check result from a status such as
+// "Up 5 minutes (health: starting)".
+func healthFrom(status string) string {
+	switch {
+	case strings.HasSuffix(status, "(healthy)"):
+		return "healthy"
+	case strings.HasSuffix(status, "(unhealthy)"):
+		return "unhealthy"
+	case strings.HasSuffix(status, "(health: starting)"):
+		return "starting"
+	}
+	return "none"
+}
+
+// addUsage fills in the resource usage of running containers.
+func (c *Client) addUsage(ctx context.Context, containers []Container) {
+	ctx, cancel := context.WithTimeout(ctx, statsTimeout)
+	defer cancel()
+
+	slots := make(chan struct{}, statsWorkers)
+	var wg sync.WaitGroup
+	for i := range containers {
+		if containers[i].State != "running" {
+			continue
+		}
+		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			c.addContainerUsage(ctx, &containers[i])
+		})
+	}
+	wg.Wait()
+
+	// Forget containers that no longer exist.
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for id := range c.samples {
+		if !slices.ContainsFunc(containers, func(container Container) bool { return container.ID == id }) {
+			delete(c.samples, id)
+		}
+	}
+}
+
+func (c *Client) addContainerUsage(ctx context.Context, container *Container) {
+	var stats struct {
+		Read   time.Time `json:"read"`
+		Memory struct {
+			Usage uint64 `json:"usage"`
+			Limit uint64 `json:"limit"`
+			Stats struct {
+				InactiveFile uint64 `json:"inactive_file"`
+			} `json:"stats"`
+		} `json:"memory_stats"`
+		CPU struct {
+			Usage struct {
+				Total uint64 `json:"total_usage"`
+			} `json:"cpu_usage"`
+		} `json:"cpu_stats"`
+	}
+	query := url.Values{"stream": {"0"}, "one-shot": {"1"}}
+	if err := c.getJSON(ctx, "/containers/"+container.ID+"/stats", query, &stats); err != nil {
+		return
+	}
+	// Usage is zero if the memory controller is disabled, which is the default
+	// on some ARM boards.
+	if stats.Memory.Usage > 0 {
+		// The page cache can be reclaimed, so the docker CLI does not count it either.
+		used := stats.Memory.Usage - min(stats.Memory.Stats.InactiveFile, stats.Memory.Usage)
+		container.MemoryBytes = &used
+		if limit := stats.Memory.Limit; limit > 0 && (c.hostMemory == 0 || limit < c.hostMemory) {
+			container.MemoryLimit = &limit
+		}
+	}
+
+	if stats.Read.IsZero() {
+		return
+	}
+	sample := cpuSample{at: stats.Read, usage: stats.CPU.Usage.Total}
+	c.mu.Lock()
+	previous, ok := c.samples[container.ID]
+	c.samples[container.ID] = sample
+	c.mu.Unlock()
+	// The counter restarts with the container.
+	if elapsed := sample.at.Sub(previous.at); ok && elapsed > 0 && sample.usage >= previous.usage {
+		percent := 100 * float64(sample.usage-previous.usage) / float64(elapsed)
+		container.CPUPercent = &percent
+	}
+}
+
+// Logs calls yield for each of the last tail log lines of a container, oldest
+// first. It stops at the first error yield returns.
+func (c *Client) Logs(ctx context.Context, id string, tail int, yield func(LogLine) error) error {
+	// The ID becomes part of the request path.
+	if !validID.MatchString(id) {
+		return ErrInvalidID
+	}
+	resp, err := c.get(ctx, "/containers/"+id+"/logs", url.Values{
+		"stdout": {"1"}, "stderr": {"1"}, "timestamps": {"1"}, "tail": {strconv.Itoa(tail)},
+	})
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	return readLogs(resp.Body, yield)
+}
