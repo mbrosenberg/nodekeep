@@ -1,0 +1,202 @@
+package store
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+var start = time.Date(2026, 1, 2, 3, 4, 5, 6000, time.UTC)
+
+func open(t *testing.T) (*Store, string) {
+	t.Helper()
+	// The name has characters that are special in URIs.
+	path := filepath.Join(t.TempDir(), "node keep?#%.db")
+	store, err := Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	return store, path
+}
+
+func TestOpenConfiguresDatabase(t *testing.T) {
+	store, path := open(t)
+	for pragma, want := range map[string]string{"journal_mode": "wal", "foreign_keys": "1", "busy_timeout": "5000"} {
+		var got string
+		if err := store.db.QueryRow("PRAGMA " + pragma).Scan(&got); err != nil || got != want {
+			t.Errorf("%s = %q, %v; want %q", pragma, got, err, want)
+		}
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != 0o600 {
+		t.Errorf("database mode = %o, want 600", got)
+	}
+}
+
+func TestMigrationsRunOnce(t *testing.T) {
+	store, path := open(t)
+	if _, err := store.AddRun(t.Context(), Run{Kind: "backup", Status: "succeeded", StartedAt: start}); err != nil {
+		t.Fatal(err)
+	}
+	_ = store.Close()
+
+	again, err := Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	if runs, err := again.Runs(t.Context(), 10); err != nil || len(runs) != 1 {
+		t.Errorf("Runs() after reopening = %v, %v; want one run", runs, err)
+	}
+
+	if _, err := again.db.Exec(`INSERT INTO schema_migrations VALUES (999, 0)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(t.Context(), path); err == nil {
+		t.Error("Open() accepted a database with a newer schema")
+	}
+}
+
+func TestSessions(t *testing.T) {
+	store, _ := open(t)
+	want := Session{
+		ID: "a", CreatedAt: start, LastSeenAt: start, ExpiresAt: start.Add(time.Hour),
+		Identity: Identity{Subject: "1", DisplayName: "Alex", Email: "alex@example.com", Groups: []string{"nodekeep-admins"}, Method: "oidc", Passkey: true, AuthenticatedAt: start},
+	}
+	if err := store.CreateSession(t.Context(), want); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := store.Session(t.Context(), "a"); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("Session() = %+v, %v; want %+v", got, err, want)
+	}
+
+	want.Identity = Identity{Subject: "2", DisplayName: "Sam", Groups: []string{}, Method: "demo", AuthenticatedAt: start}
+	want.LastSeenAt = start.Add(time.Minute)
+	if err := errors.Join(store.SetSessionIdentity(t.Context(), "a", want.Identity), store.TouchSession(t.Context(), "a", want.LastSeenAt)); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := store.Session(t.Context(), "a"); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("Session() after update = %+v, %v; want %+v", got, err, want)
+	}
+
+	if err := store.DeleteSession(t.Context(), "a"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Session(t.Context(), "a"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("Session() after deletion = %v, want ErrNotFound", err)
+	}
+	if err := store.SetSessionIdentity(t.Context(), "a", want.Identity); !errors.Is(err, ErrNotFound) {
+		t.Errorf("SetSessionIdentity() after deletion = %v, want ErrNotFound", err)
+	}
+}
+
+func TestPruneSessions(t *testing.T) {
+	store, _ := open(t)
+	for id, times := range map[string][2]time.Duration{ // last seen, expiry
+		"expired": {0, -time.Minute},
+		"idle":    {-2 * time.Hour, time.Hour},
+		"oldest":  {-3 * time.Minute, time.Hour},
+		"older":   {-2 * time.Minute, time.Hour},
+		"recent":  {-time.Minute, time.Hour},
+	} {
+		if err := store.CreateSession(t.Context(), Session{ID: id, LastSeenAt: start.Add(times[0]), ExpiresAt: start.Add(times[1])}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The expired session is the most recently used one, so it counts for keep.
+	if err := store.PruneSessions(t.Context(), start, start.Add(-time.Hour), 3); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]bool{"expired": false, "idle": false, "oldest": false, "older": true, "recent": true} {
+		if _, err := store.Session(t.Context(), id); (err == nil) != want {
+			t.Errorf("session %q kept = %t, want %t", id, err == nil, want)
+		}
+	}
+}
+
+func TestRuns(t *testing.T) {
+	store, _ := open(t)
+	finished := start.Add(time.Minute)
+	runs := []Run{
+		{Kind: "backup", Title: "First", Status: "succeeded", Initiator: "system", StartedAt: start, FinishedAt: &finished, Summary: "done"},
+		{Kind: "check", Title: "Second", Status: "running", Initiator: "alex@example.com", StartedAt: start.Add(time.Hour)},
+	}
+	for i := range runs {
+		id, err := store.AddRun(t.Context(), runs[i])
+		if err != nil {
+			t.Fatal(err)
+		}
+		runs[i].ID = id
+	}
+	slices.Reverse(runs)
+	if got, err := store.Runs(t.Context(), 10); err != nil || !reflect.DeepEqual(got, runs) {
+		t.Errorf("Runs() = %+v, %v; want %+v", got, err, runs)
+	}
+	if got, err := store.Runs(t.Context(), 1); err != nil || len(got) != 1 || got[0].Title != "Second" {
+		t.Errorf("Runs(1) = %+v, %v", got, err)
+	}
+}
+
+func TestAuditChain(t *testing.T) {
+	store, _ := open(t)
+	if count, err := store.VerifyAudit(t.Context()); count != 0 || err != nil {
+		t.Errorf("empty chain: VerifyAudit() = %d, %v", count, err)
+	}
+
+	// Concurrent writers must not fork the chain.
+	var wg sync.WaitGroup
+	for i := range 20 {
+		wg.Go(func() {
+			if err := store.AppendAudit(t.Context(), AuditRecord{Actor: fmt.Sprintf("user-%d", i), Action: "session.login", Outcome: OutcomeSuccess}); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	if count, err := store.VerifyAudit(t.Context()); count != 20 || err != nil {
+		t.Errorf("VerifyAudit() = %d, %v; want 20 events", count, err)
+	}
+	events, err := store.AuditEvents(t.Context(), 5)
+	if err != nil || len(events) != 5 || events[0].Sequence != 20 {
+		t.Fatalf("AuditEvents() = %+v, %v", events, err)
+	}
+	if err := VerifyAuditEvents(events); err != nil {
+		t.Errorf("VerifyAuditEvents() = %v", err)
+	}
+	events[2].Actor = "someone else"
+	if err := VerifyAuditEvents(events); err == nil || !strings.Contains(err.Error(), "event 18 was altered") {
+		t.Errorf("VerifyAuditEvents() = %v, want event 18 altered", err)
+	}
+}
+
+func TestAuditEventsAreAppendOnly(t *testing.T) {
+	for _, statement := range []string{`UPDATE audit_events SET actor = 'sam' WHERE sequence = 2`, `DELETE FROM audit_events WHERE sequence = 2`} {
+		store, _ := open(t)
+		for range 3 {
+			if err := store.AppendAudit(t.Context(), AuditRecord{Actor: "alex", Outcome: OutcomeSuccess}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := store.db.Exec(statement); err == nil {
+			t.Errorf("%s succeeded", statement)
+		}
+		// Someone with access to the file can drop the triggers, but not hide the change.
+		if _, err := store.db.Exec(`DROP TRIGGER audit_events_no_update; DROP TRIGGER audit_events_no_delete; ` + statement); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.VerifyAudit(t.Context()); err == nil {
+			t.Errorf("VerifyAudit() did not notice: %s", statement)
+		}
+	}
+}
