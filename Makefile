@@ -32,7 +32,7 @@ lint-contracts: breaking ## Lint the OpenAPI and Protobuf contracts
 	$(BUF) format proto --diff --exit-code
 
 DEPLOY_SCRIPTS := deploy/install.sh deploy/upgrade.sh deploy/platform/openbao/setup.sh \
-	test/deploy/scripts.sh test/deploy/ansible/sandbox.sh
+	test/deploy/scripts.sh test/deploy/ansible/sandbox.sh test/system/run.sh test/system/guest.sh
 
 .PHONY: lint-deploy
 lint-deploy: ## Check the deployment scripts, and with shellcheck if it is installed
@@ -90,6 +90,12 @@ test-deploy: ## Test the deployment scripts with fake programs
 test-ansible: ## Test the roles of the host baseline without changing this host
 	ansible-playbook --inventory localhost, --connection local $(wildcard test/deploy/ansible/*.yml)
 	bash test/deploy/ansible/sandbox.sh
+
+# Needs Docker, and for SYSTEM=vm also QEMU and cloud-localds. It is not a part of verify.
+SYSTEM ?= container
+.PHONY: test-system
+test-system: ## Install Nodekeep on a new Debian 13 and test it there
+	bash test/system/run.sh $(SYSTEM)
 
 .PHONY: build
 build: ## Build static binaries into bin/, with the web interface if it was built

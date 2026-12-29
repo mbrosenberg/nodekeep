@@ -80,7 +80,7 @@ Nothing on your machine is changed, and a restart resets the demo.
 | `nodekeep-agent` | Privileged systemd service | Host operations, through a local Unix socket only |
 | `nodekeepctl` | Administrator on the host | Break-glass CLI for when the web interface or OIDC provider is down |
 
-Between the server and the agent is a small, typed API with no "run this command" call. The [architecture overview](docs/architecture/overview.md) covers the data model, memory budget, and quality gates, and the [decision records](docs/architecture/adr/) explain the reasons.
+Between the server and the agent is a small, typed API with no "run this command" call. The [architecture overview](docs/architecture/overview.md) covers the data model, memory budget, and quality gates.
 
 ## Contributing and security
 

@@ -53,6 +53,8 @@ go run ./cmd/nodekeepctl audit --socket /tmp/nodekeep-agent.sock
 
 The [deployment reference](deploy/README.md) describes every setting, and how to install the parts by hand.
 
+To test the installer and the whole platform, run `make test-system`. It installs Nodekeep on a new Debian 13 with 2 GB of RAM, restarts it, and checks it again. It needs Docker and about 5 GB of disk space, and leaves nothing behind. With QEMU, KVM, and `cloud-localds`, `make test-system SYSTEM=vm` does the same in a virtual machine with its own kernel.
+
 ## Project layout
 
 ```text
@@ -74,7 +76,8 @@ The [deployment reference](deploy/README.md) describes every setting, and how to
 ├── web/                     React 19, Vite, and Tailwind CSS interface
 ├── deploy/                  Installer, Ansible playbook, platform stacks, systemd units, examples
 ├── test/deploy/             Tests of the deployment scripts and the playbook
-├── docs/architecture/       Overview and decision records
+├── test/system/             Installs Nodekeep on a new Debian 13 and tests it there
+├── docs/architecture/       Overview
 ├── docs/guides/             Install, adopt, upgrade, break glass
 └── assets/                  Logo, diagrams, and screenshot
 ```
@@ -84,7 +87,7 @@ The [deployment reference](deploy/README.md) describes every setting, and how to
 1. For anything larger than a small fix, open an issue first so we can agree on the approach.
 2. Branch from `main`. Keep one topic per pull request.
 3. Add tests for new behavior, and update the documentation it affects.
-4. Run `make verify`.
+4. Run `make verify`. For changes to the installer, the units, or the platform stacks, also run `make test-system`.
 5. Open the pull request and fill in the template.
 
 Change a contract in `api/` or `proto/` before, or together with, the code that implements it. Contributions are licensed under [Apache-2.0](LICENSE).
@@ -96,7 +99,7 @@ Use [Conventional Commits](https://www.conventionalcommits.org/):
 ```text
 feat(server): stream app status events
 fix(agent): refuse to replace a live socket
-docs(adr): record the session storage decision
+docs(architecture): describe where sessions are stored
 ```
 
 Common types are `feat`, `fix`, `docs`, `refactor`, `test`, `ci`, and `chore`. Mark breaking changes with `!`, as in `feat(api)!: rename launcher groups`.
@@ -107,14 +110,11 @@ Every merge to `main` publishes a release. The version follows the commit messag
 
 ## Architectural changes
 
-Add an architecture decision record (ADR) when a change:
+Update the [architecture overview](docs/architecture/overview.md) in the same pull request when a change:
 
 - adds or widens a privileged operation in `nodekeep-agent`
 - changes the trust boundary, authentication, or where data is stored
 - adds a long-running process, a host engine, or a major dependency
-- reverses an earlier ADR
-
-Copy the structure of an existing record in [`docs/architecture/adr/`](docs/architecture/adr/), take the next number, and submit it with status "Proposed". Do not rewrite accepted records; supersede them with a new one.
 
 ## Public repository hygiene
 
