@@ -46,6 +46,14 @@ func TestParseConfig(t *testing.T) {
 	t.Setenv("NODEKEEP_AGENT_RESTIC_REPOSITORY", "")
 	t.Setenv("NODEKEEP_AGENT_BACKUP_SCHEDULE", "")
 
+	if cfg.baseline.Dir != "" || cfg.baseline.Playbook != "site.yml" {
+		t.Errorf("baseline = %+v, want none", cfg.baseline)
+	}
+	t.Setenv("NODEKEEP_AGENT_BASELINE_DIR", "/etc/nodekeep/baseline")
+	if cfg, err = parseConfig([]string{"--baseline-playbook", "host.yml"}); err != nil || cfg.baseline.Dir != "/etc/nodekeep/baseline" || cfg.baseline.Playbook != "host.yml" {
+		t.Errorf("baseline = %+v, %v", cfg.baseline, err)
+	}
+
 	for _, args := range [][]string{{"--backup-paths", "/srv"}, {"--restore-test-schedule", "Sundays"}, {"--openbao-token-file", "/etc/nodekeep/openbao-token"}, {"--allowed-uid", "root"}, {"--allowed-uid", "-1"}, {"--allowed-uid", ""}, {"extra"}} {
 		if _, err := parseConfig(args); err == nil {
 			t.Errorf("parseConfig(%q) = nil error, want an error", args)

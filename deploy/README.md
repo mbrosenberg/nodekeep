@@ -1,6 +1,14 @@
-# Deployment guide
+# Deployment reference
 
-The agent runs on the host as a systemd service, and the server runs in a container. There is no installer yet, so these are manual steps.
+**To install Nodekeep, use the [installer](../docs/guides/install.md).** This document describes the same steps by hand, for hosts where the installer does not fit, and all settings. The agent runs on the host as a systemd service, and the server runs in a container.
+
+| Path | Content |
+| --- | --- |
+| `install.sh`, `upgrade.sh` | Installer and upgrade; see the [guides](../docs/guides/) |
+| `ansible/` | Playbook of the host baseline |
+| `platform/` | Compose stacks: Traefik, CoreDNS, Pocket ID, OpenBao, Nodekeep |
+| `examples/config-repo/` | Example of a configuration repository |
+| `systemd/` | Units of the agent and the nightly backup, and drop-ins |
 
 ## 1. Agent
 
@@ -82,7 +90,7 @@ Without this step, Nodekeep cannot manage secrets. It needs an OpenBao server th
 bao secrets enable -path=secret -version=2 kv
 ```
 
-Create a policy for the agent. It permits no access to `secret/data/` for reading, so the agent cannot read a value:
+The rest of this step is what [`platform/openbao/setup.sh`](platform/openbao/setup.sh) does. Create a policy for the agent. It permits no access to `secret/data/` for reading, so the agent cannot read a value:
 
 ```sh
 bao policy write nodekeep - <<'EOF'
@@ -109,7 +117,7 @@ printf '{"role_id":"%s","secret_id":"%s"}\n' \
   sudo tee /etc/nodekeep/openbao-approle.json >/dev/null
 ```
 
-`--openbao-token-file` accepts a file with a token instead. The agent does not renew it, but reads the file again for each request. The file may also appear after the agent has started.
+`--openbao-token-file` accepts a file with a token instead. The agent does not renew it, but reads the file again for each request. Both files may also appear after the agent has started.
 
 The agent has no network access by default, not even to `localhost`. The simplest connection is therefore a Unix socket. Add a listener to the configuration of OpenBao. It ignores `socket_mode` unless user and group are set too:
 
@@ -184,14 +192,12 @@ sudo systemctl daemon-reload
 sudo systemctl restart nodekeep-agent
 ```
 
-**Nodekeep does not start backups by itself.** `NODEKEEP_AGENT_BACKUP_SCHEDULE` is a text for administrators. Let a systemd timer do the work, for example `/etc/systemd/system/restic-backup.service` with a `restic-backup.timer` that contains `OnCalendar=*-*-* 03:00`:
+**Nodekeep does not start backups by itself.** `NODEKEEP_AGENT_BACKUP_SCHEDULE` is a text for administrators. Let a systemd timer do the work. `nodekeep-backup.timer` runs at 03:00, and uses the repository and the paths from `agent.env`, so there is nothing to configure twice. It fails if one of the paths does not exist:
 
-```ini
-[Service]
-Type=oneshot
-Environment=RESTIC_REPOSITORY=rest:https://backup.example.net/node
-Environment=RESTIC_PASSWORD_FILE=/etc/nodekeep/restic-password
-ExecStart=/usr/bin/restic backup /srv/stacks /etc
+```sh
+sudo install -m 0644 deploy/systemd/nodekeep-backup.service deploy/systemd/nodekeep-backup.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now nodekeep-backup.timer
 ```
 
 Points to note:
@@ -224,11 +230,37 @@ Points to note:
 - Do not restart the agent while an update is in progress. If it was interrupted, run `sudo dpkg --configure -a`.
 - Nodekeep never reboots the host. `NODEKEEP_AGENT_UPDATE_SCHEDULE` and `NODEKEEP_AGENT_REBOOT_SCHEDULE` are texts for administrators, like the schedule of backups.
 
-## 7. OIDC provider
+## 7. Host baseline
+
+Without this step, Nodekeep does not compare the host with a baseline. It needs `ansible-playbook` (the package `ansible-core`), a playbook that only root can change, and the drop-in that removes the sandbox of the agent. Read [what the drop-in means](../docs/guides/install.md#5-optional-host-baseline) first. `install.sh --enable-baseline` does the same:
+
+```sh
+sudo apt-get install --no-install-recommends ansible-core python3-apt
+sudo cp -R deploy/ansible /etc/nodekeep/baseline
+sudo chown -R root:root /etc/nodekeep/baseline
+sudo chmod -R u=rwX,go=rX /etc/nodekeep/baseline
+sudo install -D -m 0644 deploy/systemd/nodekeep-agent-baseline.conf /etc/systemd/system/nodekeep-agent.service.d/zz-baseline.conf
+echo 'NODEKEEP_AGENT_BASELINE_DIR=/etc/nodekeep/baseline' | sudo tee -a /etc/nodekeep/agent.env
+sudo systemctl daemon-reload
+sudo systemctl restart nodekeep-agent
+```
+
+The name of the drop-in matters: systemd reads them in alphabetical order, and `network.conf` would limit the agent again if it came later.
+
+Points to note:
+
+- `nodekeepctl baseline check` compares the host and changes nothing. Applying the playbook from Nodekeep requires a step-up.
+- Several controls look at files in `/usr/local/share/nodekeep/systemd`, where the installer puts the units. Without them, these controls are unknown.
+- The log of a run contains the differences that Ansible prints. Do not put secrets into the playbook.
+- You can use a playbook of your own. Name each task `CONTROL-ID | description`, and list the controls in `controls.yml`.
+- Applying the playbook can restart Docker, and so the server. The run continues in the agent. If Docker does not start with the new settings, the playbook restores the previous ones.
+- The agent cannot restart itself while it runs the playbook. If its units have changed, the control `agent-socket` fails until you run `sudo systemctl restart nodekeep-agent.socket nodekeep-agent.service`.
+
+## 8. OIDC provider
 
 Register a client with the redirect URI `https://nodekeep.home.example.dev/auth/callback`, and enable PKCE. Put administrators into the group `nodekeep-admins`. Every other user who can sign in sees the launcher only.
 
-## 8. Launcher
+## 9. Launcher
 
 List your applications in `launcher.json`. The status of an application comes from the containers of the Compose project named like its `id`. Applications elsewhere have an unknown status.
 
@@ -247,7 +279,7 @@ List your applications in `launcher.json`. The status of an application comes fr
 }
 ```
 
-## 9. Server
+## 10. Server
 
 ```sh
 docker build -f deploy/Dockerfile.server -t nodekeep-server .
@@ -289,6 +321,8 @@ Settings of the agent, besides `--allowed-uid`:
 | `--restore-test-dir` | `NODEKEEP_AGENT_RESTORE_TEST_DIR` | `/var/tmp` | Directory for the temporary files of restore tests |
 | `--backup-schedule`, `--restore-test-schedule` | `NODEKEEP_AGENT_BACKUP_SCHEDULE`, `NODEKEEP_AGENT_RESTORE_TEST_SCHEDULE` | none | Texts that are shown, not executed |
 | `--update-schedule`, `--reboot-schedule` | `NODEKEEP_AGENT_UPDATE_SCHEDULE`, `NODEKEEP_AGENT_REBOOT_SCHEDULE` | none | Texts that are shown, not executed |
+| `--baseline-dir` | `NODEKEEP_AGENT_BASELINE_DIR` | none | Directory with the playbook of the host baseline |
+| `--baseline-playbook` | `NODEKEEP_AGENT_BASELINE_PLAYBOOK` | `site.yml` | Playbook in that directory |
 | `--cache-dir` | `NODEKEEP_AGENT_CACHE_DIR` | none | Directory for the caches of Trivy and restic; the systemd unit sets it |
 
 The rest of this section is about the server. Each flag has an environment variable with the prefix `NODEKEEP_`, for example `NODEKEEP_PUBLIC_URL` for `--public-url`. A flag takes precedence. `nodekeep-server --help` lists all of them.
@@ -305,5 +339,6 @@ The rest of this section is about the server. Each flag has an environment varia
 | `--agent-socket` | `/run/nodekeep/agent.sock` | Socket of the agent |
 | `--database` | `/var/lib/nodekeep/nodekeep.db` | SQLite database |
 | `--session-lifetime` | `12h` | Time after which users must sign in again |
-| `--step-up-window` | `5m` | How long administrators may change secrets and apply updates after a step-up |
+| `--step-up-window` | `5m` | How long administrators may change secrets, and apply updates and the host baseline, after a step-up |
 | `--drain-delay` | `0s` | How long `/healthz` reports 503 before a shutdown; set it to the health check interval of the proxy |
+| `--verify-audit` | off | Verify the hash chain of the audit log in the database, and exit; has no environment variable |

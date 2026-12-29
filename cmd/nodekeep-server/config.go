@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"flag"
 	"fmt"
@@ -32,6 +33,7 @@ type config struct {
 	insecureCookies bool
 	demo            bool
 	showVersion     bool
+	verifyAudit     bool
 
 	issuer           string
 	clientID         string
@@ -52,7 +54,7 @@ func parseConfig(args []string) (config, error) {
 	flags.StringVar(&cfg.launcherConfig, "launcher-config", "", "JSON file that lists the applications on the launcher")
 	flags.DurationVar(&cfg.drainDelay, "drain-delay", 0, "how long to keep serving after a shutdown signal while /healthz reports 503; set it to the health check interval of the reverse proxy")
 	flags.DurationVar(&cfg.sessionLifetime, "session-lifetime", session.DefaultLifetime, "time after which users must sign in again")
-	flags.DurationVar(&cfg.stepUpWindow, "step-up-window", httpapi.DefaultStepUpWindow, "how long administrators may change secrets and apply host updates after they have confirmed their identity")
+	flags.DurationVar(&cfg.stepUpWindow, "step-up-window", httpapi.DefaultStepUpWindow, "how long administrators may change secrets, apply host updates, and apply the host baseline after they have confirmed their identity")
 	flags.BoolVar(&cfg.insecureCookies, "insecure-cookies", false, "allow sign-in over plain HTTP; for local development only")
 	flags.BoolVar(&cfg.demo, "demo", false, "serve synthetic data without authentication; also set by NODEKEEP_DEMO_MODE")
 	flags.StringVar(&cfg.issuer, "oidc-issuer", "", "issuer URL of the OIDC provider")
@@ -61,12 +63,17 @@ func parseConfig(args []string) (config, error) {
 	flags.StringVar(&cfg.scopes, "oidc-scopes", "openid profile email groups", "scopes to request, separated by spaces")
 	flags.StringVar(&cfg.groupsClaim, "oidc-groups-claim", "groups", "claim that lists the user's groups")
 	flags.StringVar(&cfg.adminGroup, "oidc-admin-group", rbac.DefaultAdminGroup, "group whose members are administrators")
+	flags.BoolVar(&cfg.verifyAudit, "verify-audit", false, "verify the hash chain of the audit log in the database, and exit; the server may be running")
 	flags.BoolVar(&cfg.showVersion, "version", false, "print version information and exit")
 	// Deployments often keep the version to install in NODEKEEP_VERSION.
-	if err := envflag.Parse(flags, args, "NODEKEEP_", map[string]string{"demo": "NODEKEEP_DEMO_MODE", "version": ""}); err != nil {
+	if err := envflag.Parse(flags, args, "NODEKEEP_", map[string]string{"demo": "NODEKEEP_DEMO_MODE", "version": "", "verify-audit": ""}); err != nil {
 		return config{}, err
 	}
 	if cfg.showVersion {
+		return cfg, nil
+	}
+	if cfg.verifyAudit {
+		cfg.database = cmp.Or(cfg.database, defaultDatabase)
 		return cfg, nil
 	}
 	return cfg, cfg.complete()

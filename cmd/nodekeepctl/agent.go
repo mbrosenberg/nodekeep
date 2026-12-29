@@ -29,13 +29,13 @@ type agentFlags struct {
 	json    *bool
 }
 
-func newAgentFlags(name string, stderr io.Writer) agentFlags {
+func newAgentFlags(name string, timeout time.Duration, stderr io.Writer) agentFlags {
 	flags := flag.NewFlagSet(name, flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	return agentFlags{
 		FlagSet: flags,
 		socket:  flags.String("socket", agentclient.DefaultSocket, "Unix socket of nodekeep-agent"),
-		timeout: flags.Duration("timeout", 10*time.Second, "maximum time to wait for a response"),
+		timeout: flags.Duration("timeout", timeout, "maximum time to wait for a response"),
 		json:    flags.Bool("json", false, "print JSON"),
 	}
 }
@@ -50,13 +50,17 @@ func writeJSON(w io.Writer, messages map[string]proto.Message) error {
 		}
 		fields[key] = data
 	}
+	return encodeJSON(w, fields)
+}
+
+func encodeJSON(w io.Writer, value any) error {
 	encoder := json.NewEncoder(w)
 	encoder.SetIndent("", "  ")
-	return encoder.Encode(fields)
+	return encoder.Encode(value)
 }
 
 func status(args []string, stdout, stderr io.Writer) error {
-	flags := newAgentFlags("status", stderr)
+	flags := newAgentFlags("status", 10*time.Second, stderr)
 	if err := parse(flags.FlagSet, args); err != nil {
 		return err
 	}
@@ -128,7 +132,7 @@ func printContainers(w io.Writer, list *nodekeepv1.ListContainersResponse) {
 }
 
 func auditEvents(args []string, stdout, stderr io.Writer) error {
-	flags := newAgentFlags("audit", stderr)
+	flags := newAgentFlags("audit", 10*time.Second, stderr)
 	limit := flags.Uint("limit", 20, "number of events to show, at most 500")
 	if err := parse(flags.FlagSet, args); err != nil {
 		return err

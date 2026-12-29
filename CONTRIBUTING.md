@@ -19,12 +19,15 @@ make verify
 | Command | Purpose |
 | --- | --- |
 | `make verify` | Everything below; run it before you push |
-| `make lint` | Go formatting and vet, OpenAPI and Protobuf lint, Protobuf compatibility with `main` |
+| `make lint` | Go formatting and vet, OpenAPI and Protobuf lint, Protobuf compatibility with `main`, deployment scripts |
 | `make test` | Go tests with the race detector |
+| `make test-deploy` | Tests of the deployment scripts, with fake programs |
 | `make web-verify` | Web install, API type check, type check, lint, tests, and build |
 | `make build` | Static binaries in `bin/`, with the web interface if it was built |
 
 After changing a contract, run `make generate` and commit the result. CI fails if the generated code is out of date, and also runs `govulncheck` and Trivy.
+
+`deploy/install.sh` and `deploy/upgrade.sh` share a block of functions. Change it in both, because `make lint-deploy` compares them. That target uses [ShellCheck](https://www.shellcheck.net/) if it is installed. After changing the playbook in `deploy/ansible`, run `make lint-ansible` and `make test-ansible`, which need `ansible-lint`. If you add a control, add it to `controls.yml` and to the demo; a test compares them.
 
 ## Pull requests
 

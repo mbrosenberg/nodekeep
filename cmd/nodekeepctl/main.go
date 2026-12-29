@@ -22,16 +22,21 @@ Usage:
   nodekeepctl health [--server URL | --socket PATH] [--timeout DURATION]
   nodekeepctl status [--socket PATH] [--timeout DURATION] [--json]
   nodekeepctl audit  [--socket PATH] [--timeout DURATION] [--json] [--limit N]
+  nodekeepctl doctor [--socket PATH] [--timeout DURATION] [--json]
+  nodekeepctl baseline check [--socket PATH] [--timeout DURATION] [--json]
 
 Commands:
   version   Print version information
   health    Check nodekeep-server, or nodekeep-agent when --socket is set
   status    Show host resources and containers as seen by nodekeep-agent
   audit     Show recent authorization decisions of nodekeep-agent
+  doctor    Find problems of nodekeep-agent and what it depends on
+  baseline  Compare the host with its Ansible playbook, which changes nothing
 
 Exit codes:
   0  Success
-  1  The command failed, or the checked component is unhealthy
+  1  The command failed, the checked component is unhealthy, or the host differs
+     from its baseline
   2  Invalid usage
 `
 
@@ -65,6 +70,13 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return status(args[1:], stdout, stderr)
 	case "audit":
 		return auditEvents(args[1:], stdout, stderr)
+	case "doctor":
+		return doctor(args[1:], stdout, stderr)
+	case "baseline":
+		if len(args) < 2 || args[1] != "check" {
+			return fmt.Errorf("%w: use nodekeepctl baseline check", errUsage)
+		}
+		return baselineCheck(args[2:], stdout, stderr)
 	case "help", "-h", "--help":
 		_, err := fmt.Fprint(stdout, usage)
 		return err

@@ -23,7 +23,7 @@ info:
 
     Fields of the administration endpoints are written in snake case. The older
     endpoints keep their camel case names.
-  version: 0.5.0
+  version: 0.6.0
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -1371,6 +1371,143 @@ paths:
         '503':
           $ref: '#/components/responses/AgentUnavailable'
 
+  /api/v1/admin/baseline:
+    get:
+      operationId: getBaseline
+      summary: Get the state of the host baseline
+      description: |
+        Describes how the host compares with its Ansible playbook, as of the last
+        check or apply. This runs nothing. Problems of Ansible, or of the files of the
+        baseline, are part of the response.
+      tags: [Administration]
+      responses:
+        '200':
+          description: The requested data.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Baseline'
+              example:
+                playbook: site.yml
+                status: drifted
+                runner:
+                  status: ready
+                  message: ''
+                last_checked_at: '2026-01-02T03:04:05Z'
+                last_applied_at: '2026-01-01T02:03:04Z'
+                controls:
+                  - id: ssh-root-login
+                    name: SSH root login disabled
+                    category: Access
+                    status: pass
+                    summary: Matches the playbook.
+                  - id: docker-log-rotation
+                    name: Docker daemon log rotation
+                    category: Containers
+                    status: drifted
+                    summary: 'Differs from the playbook: Configure the Docker daemon.'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/AgentUnavailable'
+
+  /api/v1/admin/baseline/check:
+    post:
+      operationId: checkBaseline
+      summary: Check the host baseline
+      description: |
+        Starts a run that compares the host with the playbook in the check mode of
+        Ansible, which changes nothing, and returns without waiting for it. The log
+        contains the differences.
+
+        The request is rejected with 409 while another check is in progress, and if
+        Ansible or the baseline is not set up on the host.
+      tags: [Administration]
+      responses:
+        '202':
+          description: The run has started.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Run'
+              example:
+                id: '488'
+                kind: baseline.check
+                title: Check host baseline
+                target: host
+                status: running
+                actor: alex@example.com (6f1d2c0e-user)
+                initiator: alex@example.com (6f1d2c0e-user)
+                commit_sha: ''
+                started_at: '2026-01-02T03:04:05Z'
+                finished_at: null
+                summary: ''
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/AgentUnavailable'
+
+  /api/v1/admin/baseline/apply:
+    post:
+      operationId: applyBaseline
+      summary: Apply the host baseline
+      description: |
+        Starts a run that brings the host to the state in the playbook, and returns
+        without waiting for it. The client can choose neither the playbook nor its
+        variables. Services of the host can restart.
+
+        This requires a step-up. The request is rejected with 409 while another apply
+        is in progress, and if Ansible or the baseline is not set up on the host.
+      tags: [Administration]
+      responses:
+        '202':
+          description: The run has started.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Run'
+              example:
+                id: '489'
+                kind: baseline.apply
+                title: Apply host baseline
+                target: host
+                status: running
+                actor: alex@example.com (6f1d2c0e-user)
+                initiator: alex@example.com (6f1d2c0e-user)
+                commit_sha: ''
+                started_at: '2026-01-02T03:04:05Z'
+                finished_at: null
+                summary: ''
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/ForbiddenOrStepUp'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/AgentUnavailable'
+
   /api/v1/admin/audit:
     get:
       operationId: listAuditEvents
@@ -2294,7 +2431,8 @@ components:
           type: string
           description: |
             Type of operation: `git.sync`, `stack.apply`, `container.restart`,
-            `security.scan`, `backup.run`, `backup.restore_test`, or `updates.apply`.
+            `security.scan`, `backup.run`, `backup.restore_test`, `updates.apply`,
+            `baseline.check`, or `baseline.apply`.
             Later versions may add others.
         title:
           type: string
@@ -2303,7 +2441,7 @@ components:
           description: |
             Name of the stack or container, `git` for the configuration repository,
             `images` for scans, `backups` for backups and restore tests, or `host` for
-            updates of the operating system.
+            updates of the operating system and for the host baseline.
         status:
           $ref: '#/components/schemas/RunStatus'
         actor:
@@ -2810,6 +2948,67 @@ components:
         origin:
           type: string
           description: Archives that offer the update.
+
+    Baseline:
+      type: object
+      required: [playbook, status, runner, last_checked_at, last_applied_at, controls]
+      properties:
+        playbook:
+          type: string
+          description: |
+            File name of the playbook in the baseline directory of the host, or an empty
+            string if no baseline is set up.
+        status:
+          description: Status of the control that needs the most attention.
+          $ref: '#/components/schemas/BaselineControlStatus'
+        runner:
+          type: object
+          description: Whether the baseline can be checked and applied.
+          required: [status, message]
+          properties:
+            status:
+              $ref: '#/components/schemas/ToolStatus'
+            message:
+              type: string
+              description: Explains the state if it needs attention.
+        last_checked_at:
+          type: [string, 'null']
+          format: date-time
+          description: |
+            Time at which a check or an apply has last examined the controls. Null if
+            there has been none.
+        last_applied_at:
+          type: [string, 'null']
+          format: date-time
+          description: Time of the last successful apply. Null if there has been none.
+        controls:
+          type: array
+          items:
+            $ref: '#/components/schemas/BaselineControl'
+
+    BaselineControl:
+      description: One requirement of the host baseline.
+      type: object
+      required: [id, name, category, status, summary]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        category:
+          type: string
+        status:
+          $ref: '#/components/schemas/BaselineControlStatus'
+        summary:
+          type: string
+          description: Describes the status in one sentence.
+
+    BaselineControlStatus:
+      description: |
+        `drifted` means that the host differs from the playbook, `failed` that a task
+        failed, and `unknown` that the control has not been examined.
+      type: string
+      enum: [pass, drifted, failed, unknown]
 
     AuditEventList:
       type: object
