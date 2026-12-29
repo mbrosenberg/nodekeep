@@ -30,6 +30,7 @@ export function useResource<Path extends ResourcePath>(path: Path, refresh?: Ref
 export function useLoaded<Key extends string, T>(key: Key, load: Load<Key, T>, refresh?: Refresh<T>, version?: unknown): ResourceState<T> {
   const [state, setState] = useState<ResourceState<T> & { key: Key }>({ key })
   const known = useRef<{ key: Key; data?: T }>(undefined)
+  const reload = useRef<() => void>(undefined)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -37,7 +38,12 @@ export function useLoaded<Key extends string, T>(key: Key, load: Load<Key, T>, r
     const previous = known.current?.key === key ? known.current : undefined
     const current: { key: Key; data?: T } = previous ?? { key }
     known.current = current
+    let loading = false
+    let outdated = false
     const update = async (background: boolean) => {
+      window.clearTimeout(timer)
+      loading = true
+      outdated = false
       let delay = typeof refresh === 'number' ? refresh : undefined
       try {
         const data = await load(key, controller.signal, background, current.data)
@@ -50,7 +56,13 @@ export function useLoaded<Key extends string, T>(key: Key, load: Load<Key, T>, r
         setState({ key, data: current.data, error: errorMessage(cause) })
         delay ??= RETRY_MS
       }
-      if (delay !== undefined) timer = window.setTimeout(() => void update(true), delay)
+      loading = false
+      if (outdated) void update(true)
+      else if (delay !== undefined) timer = window.setTimeout(() => void update(true), delay)
+    }
+    reload.current = () => {
+      if (loading) outdated = true
+      else void update(true)
     }
     // Only a new key is the result of a user's action.
     void update(previous !== undefined)
@@ -58,7 +70,16 @@ export function useLoaded<Key extends string, T>(key: Key, load: Load<Key, T>, r
       controller.abort()
       window.clearTimeout(timer)
     }
-  }, [key, load, refresh, version])
+  }, [key, load, refresh])
+
+  // A request in progress is not canceled. Otherwise, a version that changes
+  // faster than the server answers would keep anything from being shown.
+  const seen = useRef(version)
+  useEffect(() => {
+    if (seen.current === version) return
+    seen.current = version
+    reload.current?.()
+  }, [version])
 
   // Never show the data of another key while the new one loads.
   return state.key === key ? state : {}
