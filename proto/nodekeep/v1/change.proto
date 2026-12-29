@@ -3,6 +3,9 @@ syntax = "proto3";
 package nodekeep.v1;
 
 import "google/protobuf/timestamp.proto";
+import "nodekeep/v1/app.proto";
+import "nodekeep/v1/container.proto";
+import "nodekeep/v1/secret.proto";
 import "nodekeep/v1/settings.proto";
 
 option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
@@ -16,6 +19,19 @@ message Change {
     WorkloadTarget stop = 3;
     WorkloadTarget start = 4;
     SetUp set_up = 5;
+    AddApp add_app = 6;
+    EditApp edit_app = 7;
+    ConfigureApp configure_app = 8;
+    RestoreAppVersion restore_app_version = 9;
+    RemoveApp remove_app = 10;
+    ConnectGitHub connect_github = 11;
+    SetSecrets set_secrets = 12;
+    RemoveSecret remove_secret = 13;
+    RestoreSecret restore_secret = 14;
+    ShowSecret show_secret = 15;
+    SetSecretAccess set_secret_access = 16;
+    ShowRecoveryKey show_recovery_key = 17;
+    OpenTerminal open_terminal = 18;
   }
 }
 
@@ -69,6 +85,8 @@ message Plan {
   // plan has the same one.
   string nonce = 9;
   google.protobuf.Timestamp expire_time = 10;
+  // Lines of a file that differ. Each starts with "+" or "-".
+  repeated string lines = 11;
 }
 
 // Difference compares one thing before and after a change.
@@ -111,6 +129,8 @@ message Run {
   bool can_undo = 9;
   // The run that took this one back, if any.
   string undone_by_run_id = 10;
+  // Whether it is a terminal that is still open.
+  bool terminal = 11;
 }
 
 enum RunStatus {
@@ -187,4 +207,5 @@ enum Topic {
   TOPIC_UNSPECIFIED = 0;
   TOPIC_RUNS = 1;
   TOPIC_WORKLOADS = 2;
+  TOPIC_SECRETS = 3;
 }

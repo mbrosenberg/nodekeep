@@ -72,6 +72,9 @@ func (r *Route) Check(s Settings) error {
 // Network is the name of the network in which Traefik reaches an app.
 func Network(app string) string { return app + "-web" }
 
+// VaultNetwork is the name of the network in which an app reaches OpenBao.
+func VaultNetwork(app string) string { return app + "-secrets" }
+
 // networks returns the networks that Traefik has to be in.
 func networks(routes []Route) []string {
 	var names []string

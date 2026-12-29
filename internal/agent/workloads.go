@@ -10,6 +10,7 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
@@ -28,11 +29,16 @@ type workload struct {
 func (w workload) canStop() bool { return w.service == nil || !w.service.Essential }
 
 // group sorts containers into workloads. The platform comes in the order of its start,
-// and the rest by name.
-func group(containers []docker.Container) (apps, services []workload, unmanaged []docker.Container) {
+// and the rest by name. Nobody manages a container that belongs to neither.
+func (s *service) group(ctx context.Context, containers []docker.Container) (apps, services []workload, unmanaged []docker.Container, err error) {
+	known, err := s.Apps.All(ctx)
+	if err != nil {
+		return nil, nil, nil, err
+	}
 	projects := map[string][]docker.Container{}
 	for _, container := range containers {
-		if container.Stack == "" {
+		_, isApp := known[container.Stack]
+		if _, isService := platform.Find(container.Stack); !isApp && !isService {
 			unmanaged = append(unmanaged, container)
 			continue
 		}
@@ -42,13 +48,12 @@ func group(containers []docker.Container) (apps, services []workload, unmanaged 
 		service := &platform.Services[i]
 		// Also without a container, because each of them should have one.
 		services = append(services, workload{service.Name, service.Title, service, projects[service.Name]})
-		delete(projects, service.Name)
 	}
-	for name, members := range projects {
-		apps = append(apps, workload{name: name, title: titleOf(name), containers: members})
+	for name, app := range known {
+		apps = append(apps, workload{name: name, title: app.Title, containers: projects[name]})
 	}
 	slices.SortFunc(apps, func(a, b workload) int { return cmp.Compare(a.name, b.name) })
-	return apps, services, unmanaged
+	return apps, services, unmanaged, nil
 }
 
 // titleOf makes a title from the name of a project, such as "Travel log" from
@@ -62,10 +67,23 @@ func (s *service) ListWorkloads(ctx context.Context, _ *connect.Request[nodekeep
 	if err != nil {
 		return nil, err
 	}
-	apps, services, unmanaged := group(containers)
+	apps, services, unmanaged, err := s.group(ctx, containers)
+	if err != nil {
+		return nil, err
+	}
+	routes, err := s.Platform.Routes(ctx)
+	if err != nil {
+		return nil, err
+	}
 	response := &nodekeepv1.ListWorkloadsResponse{Unmanaged: containersToProto(unmanaged)}
 	for _, app := range apps {
-		response.Apps = append(response.Apps, workloadToProto(app))
+		item := workloadToProto(app)
+		for _, route := range routes {
+			if route.App == app.name {
+				item.Hosts = append(item.Hosts, route.Host)
+			}
+		}
+		response.Apps = append(response.Apps, item)
 	}
 	for _, service := range services {
 		response.Platform = append(response.Platform, workloadToProto(service))
@@ -118,7 +136,10 @@ func (s *service) find(ctx context.Context, target *nodekeepv1.WorkloadTarget) (
 	if err != nil {
 		return workload{}, "", err
 	}
-	apps, services, unmanaged := group(containers)
+	apps, services, unmanaged, err := s.group(ctx, containers)
+	if err != nil {
+		return workload{}, "", err
+	}
 	found := workload{containers: unmanaged}
 	if name := target.GetWorkload(); name != "" {
 		all := append(apps, services...)
@@ -156,7 +177,22 @@ func (s *service) registerWorkloads() {
 		if w.service != nil && w.service.Front {
 			plan.Downtime = "This page loses its connection for a few seconds, and then comes back by itself."
 		}
+		outdated, err := s.outdated(ctx, w)
+		if err != nil {
+			return nil, err
+		}
+		if len(outdated) > 0 {
+			// Docker starts a container again with the values that it had before.
+			app, _, err := s.loadApp(ctx, w.name)
+			if err != nil {
+				return nil, err
+			}
+			plan.Steps = append(plan.Steps, s.appStep("Start "+strings.Join(outdated, " and ")+" with the current secrets", w.name, app, nil))
+		}
 		for _, container := range w.containers {
+			if slices.Contains(outdated, container.Name) {
+				continue
+			}
 			restart := s.control(s.Docker.Restart, container)
 			if w.service != nil && w.service.Front {
 				restart = afterPageLoad(restart)
@@ -218,6 +254,27 @@ func (s *service) registerWorkloads() {
 		plan.Summary = name + " works."
 		return plan, nil
 	})
+}
+
+// outdated returns the names of the containers that run with an older value of a secret.
+func (s *service) outdated(ctx context.Context, w workload) ([]string, error) {
+	if w.name == "" || w.service != nil || !slices.ContainsFunc(w.containers, func(c docker.Container) bool { return len(c.Secrets) > 0 }) {
+		return nil, nil
+	}
+	values, err := s.Apps.Values(ctx, w.name)
+	if err != nil {
+		return nil, say(err)
+	}
+	var names []string
+	for _, container := range w.containers {
+		for name, hash := range container.Secrets {
+			if value, ok := values[name]; ok && hash != apps.Hash(value) {
+				names = append(names, container.Name)
+				break
+			}
+		}
+	}
+	return names, nil
 }
 
 // undoTarget names the containers of w, which a change affects, for the change that takes

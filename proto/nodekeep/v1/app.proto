@@ -1,0 +1,206 @@
+syntax = "proto3";
+
+package nodekeep.v1;
+
+import "google/protobuf/timestamp.proto";
+import "nodekeep/v1/route.proto";
+
+option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
+
+// App is what the user has said about an app. Each change makes a new version.
+message App {
+  string name = 1;
+  string title = 2;
+  // Absent if the user has written the Compose file.
+  AppSource source = 3;
+  // Its compose.yaml.
+  string compose = 4;
+  // Number of the version that runs.
+  int32 version = 5;
+  // What Nodekeep has found in the Compose file.
+  Composition composition = 6;
+  repeated Route routes = 7;
+}
+
+// AppSource is where the Compose file of an app comes from.
+message AppSource {
+  // Repository on GitHub, such as "example/photos".
+  string repository = 1;
+  // Name of the release, or of the branch.
+  string ref = 2;
+}
+
+// Composition is what a Compose file describes.
+message Composition {
+  // Why the file cannot be used. Everything else is empty then.
+  string error = 1;
+  repeated AppService services = 2;
+  // The variables that the file asks for, such as ${DB_PASSWORD}.
+  repeated Variable variables = 3;
+  // What the user should know, in sentences.
+  repeated string warnings = 4;
+}
+
+// AppService is one container of an app, as the Compose file describes it.
+message AppService {
+  string name = 1;
+  // Name of its container.
+  string container = 2;
+  string image = 3;
+  // Zero if there is no limit.
+  uint64 memory_limit_bytes = 4;
+  // Values that the Compose file itself has.
+  repeated Setting settings = 5;
+  // Ports on which it may answer, inside its network.
+  repeated int32 ports = 6;
+  // Ports of the node that lead to it, past Traefik.
+  repeated string published_ports = 7;
+  // The variables that it gets.
+  repeated string variables = 8;
+}
+
+message Setting {
+  string name = 1;
+  string value = 2;
+}
+
+message Variable {
+  string name = 1;
+  // Whether OpenBao has a value, or the file has a default.
+  bool has_value = 2;
+}
+
+message GetAppRequest {
+  string name = 1;
+}
+
+message GetAppResponse {
+  App app = 1;
+}
+
+message CheckComposeRequest {
+  // Name of the app.
+  string name = 1;
+  string compose = 2;
+}
+
+message CheckComposeResponse {
+  Composition composition = 1;
+}
+
+message ListAppVersionsRequest {
+  string name = 1;
+}
+
+message ListAppVersionsResponse {
+  // The newest first. The first one runs.
+  repeated AppVersion versions = 1;
+}
+
+message AppVersion {
+  int32 version = 1;
+  google.protobuf.Timestamp create_time = 2;
+  string actor = 3;
+  repeated string images = 4;
+  // What differs from the version before, as lines that start with "+" or "-".
+  repeated string changes = 5;
+}
+
+message ListRepositoriesRequest {}
+
+message ListRepositoriesResponse {
+  // Whether Nodekeep has access to GitHub.
+  bool connected = 1;
+  repeated Repository repositories = 2;
+}
+
+// Repository is a repository on GitHub.
+message Repository {
+  // Such as "example/photos".
+  string name = 1;
+  string description = 2;
+  bool private = 3;
+  google.protobuf.Timestamp push_time = 4;
+}
+
+message DraftAppRequest {
+  oneof source {
+    // Repository on GitHub, by name or address.
+    string repository = 1;
+    // Image, such as "ghcr.io/example/photos:2.4.1".
+    string image = 2;
+    // Content of a Compose file.
+    string compose = 3;
+  }
+}
+
+// DraftAppResponse is a first version of an app, which the user can change.
+message DraftAppResponse {
+  App app = 1;
+  // File for the repository with which GitHub builds the image, if there is none yet.
+  string workflow = 2;
+}
+
+// AddApp starts a new app.
+message AddApp {
+  string name = 1;
+  string title = 2;
+  AppSource source = 3;
+  string compose = 4;
+  // Values of the variables.
+  repeated SecretValue values = 5;
+  // Absent if the app gets no address.
+  Route route = 6;
+  // Whether the app may open ports of the node, past Traefik.
+  bool keep_ports = 7;
+}
+
+// EditApp replaces the Compose file of an app.
+message EditApp {
+  string name = 1;
+  string compose = 2;
+  // The version that the user has seen.
+  int32 version = 3;
+}
+
+// ConfigureApp changes settings of an app without editing its Compose file.
+message ConfigureApp {
+  string name = 1;
+  // Only those that change.
+  repeated ServiceSettings services = 2;
+  // The version that the user has seen.
+  int32 version = 3;
+}
+
+message ServiceSettings {
+  string service = 1;
+  // Absent to keep the limit. Zero for none.
+  optional uint64 memory_limit_bytes = 2;
+  repeated Setting settings = 3;
+}
+
+// RestoreAppVersion goes back to an older version of an app.
+message RestoreAppVersion {
+  string name = 1;
+  int32 version = 2;
+}
+
+// RemoveApp removes the containers of an app, its address, and its access.
+message RemoveApp {
+  string name = 1;
+  // Whether its volumes and secrets are deleted too.
+  bool delete_data = 2;
+}
+
+// ConnectGitHub gives Nodekeep access to repositories and images.
+message ConnectGitHub {
+  // Empty to remove the access.
+  string token = 1 [debug_redact = true];
+}
+
+// SecretValue is a new value of a secret.
+message SecretValue {
+  string name = 1;
+  // Empty to let Nodekeep make a random value.
+  string value = 2 [debug_redact = true];
+}

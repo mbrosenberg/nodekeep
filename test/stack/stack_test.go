@@ -21,6 +21,7 @@ import (
 
 func start(t *testing.T) *Stack {
 	t.Helper()
+	t.Parallel()
 	s, err := Start(t.Context(), t.TempDir(), "", fstest.MapFS{"index.html": {Data: []byte("<title>Nodekeep</title>")}})
 	if err != nil {
 		t.Fatal(err)

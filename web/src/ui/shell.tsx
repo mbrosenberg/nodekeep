@@ -22,6 +22,7 @@ const navigation: { title: string; entries: Entry[] }[] = [
       { title: 'Platform', icon: 'layers', to: '/platform', main: true },
     ],
   },
+  { title: 'Access', entries: [{ title: 'Secrets', icon: 'key', to: '/secrets' }] },
   { title: 'Operations', entries: [{ title: 'History', icon: 'history', to: '/history', main: true }] },
 ]
 

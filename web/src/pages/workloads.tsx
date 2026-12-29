@@ -1,37 +1,10 @@
-import { api, Topic, useCall } from '../api'
-import { type Container, ContainerHealth, ContainerState, type Workload } from '../gen/nodekeep/v1/workload_pb'
-import { Actions, ChangeButton } from '../ui/action'
+import { Link } from '@tanstack/react-router'
+import type { Container, Workload } from '../gen/nodekeep/v1/workload_pb'
+import { Actions, ButtonLink, ChangeButton } from '../ui/action'
 import { bytes, count } from '../ui/format'
-import { type Column, Load, Meter, Page, Status, Table, type Tone } from '../ui/parts'
-
-const useWorkloads = () => useCall(['workloads'], (signal) => api.listWorkloads({}, { signal }), { topics: [Topic.WORKLOADS], every: 15 })
-
-const runs = (container: Container) => container.state === ContainerState.RUNNING || container.state === ContainerState.RESTARTING
-
-function stateOf(container: Container): { tone: Tone; text: string } {
-  switch (container.state) {
-    case ContainerState.RUNNING:
-      if (container.health === ContainerHealth.UNHEALTHY) return { tone: 'critical', text: 'unhealthy' }
-      if (container.health === ContainerHealth.STARTING) return { tone: 'running', text: 'starting' }
-      return { tone: 'good', text: container.health === ContainerHealth.HEALTHY ? 'healthy' : 'runs' }
-    case ContainerState.RESTARTING:
-      return { tone: 'critical', text: 'restarting' }
-    case ContainerState.PAUSED:
-      return { tone: 'medium', text: 'paused' }
-    default:
-      return { tone: 'muted', text: 'stopped' }
-  }
-}
-
-const order: Tone[] = ['critical', 'medium', 'running', 'good', 'muted']
-
-/** The state of a workload is the one of its container that needs most attention. */
-function stateOfAll(containers: Container[]) {
-  const states = containers.map(stateOf).sort((a, b) => order.indexOf(a.tone) - order.indexOf(b.tone))
-  const first = states[0] ?? { tone: 'critical' as const, text: 'missing' }
-  if (first.tone !== 'muted' && states.some((state) => state.tone === 'muted')) return { tone: 'medium' as const, text: 'partly stopped' }
-  return first
-}
+import { type Column, Load, Meter, Page, Status, Table } from '../ui/parts'
+import { runs, stateOf, stateOfAll } from './container-state'
+import { useWorkloads } from './use-workloads'
 
 interface Row {
   workload: Workload
@@ -62,20 +35,41 @@ function Memory({ containers, name }: { containers: Container[]; name: string })
   )
 }
 
+/** The name of a workload leads to its page. For a service with one container, that is the container. */
+function Name({ workload }: { workload: Workload }) {
+  const only = workload.containers.length === 1 ? workload.containers[0] : undefined
+  const look = 'link font-semibold'
+  if (!workload.description) {
+    return (
+      <Link to="/apps/$name" params={{ name: workload.name }} className={look}>
+        {workload.title}
+      </Link>
+    )
+  }
+  if (!only) return <span className="font-semibold">{workload.title}</span>
+  return (
+    <Link to="/containers/$name" params={{ name: only.name }} className={look}>
+      {workload.title}
+    </Link>
+  )
+}
+
 const columns = (kind: string): Column<Row>[] => [
   {
     title: kind,
     cell: ({ workload, container }) =>
       container ? (
         <span className="block md:pl-6">
-          {container.name}
+          <Link to="/containers/$name" params={{ name: container.name }} className="link">
+            {container.name}
+          </Link>
           <span className="text-muted block break-all">{container.image}</span>
         </span>
       ) : (
         <span className="block">
-          <span className="font-semibold">{workload.title}</span>
+          <Name workload={workload} />
           <span className="text-muted block break-all">
-            {workload.description || (workload.containers.length === 1 ? workload.containers[0]?.image : count(workload.containers.length, 'container'))}
+            {workload.description || [workload.hosts[0], count(workload.containers.length, 'container')].filter(Boolean).join(', ')}
           </span>
         </span>
       ),
@@ -111,7 +105,7 @@ const keyOf = (row: Row) => `${row.workload.name}/${row.container?.name ?? ''}`
 export function AppsPage() {
   const workloads = useWorkloads()
   return (
-    <Page title="Apps" text="What you host. Each app has one or more containers.">
+    <Page title="Apps" text="What you host. Each app has one or more containers." actions={<ButtonLink word="Add app" to="/add-app" />}>
       <Load from={workloads}>
         {({ apps }) => <Table label="Apps" columns={columns('App')} rows={rowsOf(apps)} rowKey={keyOf} empty="You host no app yet." />}
       </Load>

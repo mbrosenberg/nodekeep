@@ -47,6 +47,48 @@ export function Page({ title, text, path, status, actions, children }: PageProps
   )
 }
 
+/** The parts of a page that has several. Each has an address of its own. */
+export function Tabs({ label, tabs }: { label: string; tabs: { title: string; link: LinkProps }[] }) {
+  return (
+    <nav aria-label={label} className="border-line -mt-1 flex gap-6 overflow-x-auto border-b">
+      {tabs.map((tab) => (
+        <Link
+          key={tab.title}
+          {...tab.link}
+          activeOptions={{ exact: true }}
+          className="text-muted hover:text-ink -mb-px border-b-2 border-transparent py-2 whitespace-nowrap max-md:py-3"
+          activeProps={{ className: 'border-primary! text-ink! font-semibold' }}
+        >
+          {tab.title}
+        </Link>
+      ))}
+    </nav>
+  )
+}
+
+/** Two parts next to each other, of which the first is the wider one. */
+export function Columns({ children, side }: { children: ReactNode; side: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-start gap-x-8 gap-y-6">
+      <div className="flex min-w-0 flex-[7_1_460px] flex-col gap-6 max-md:basis-full">{children}</div>
+      <div className="flex min-w-0 flex-[4_1_300px] flex-col gap-6 max-md:basis-full">{side}</div>
+    </div>
+  )
+}
+
+/** The lines of a file that differ. */
+export function Difference({ lines }: { lines: string[] }) {
+  return (
+    <pre aria-label="Lines that differ" tabIndex={0} className="border-line bg-log max-h-[60vh] overflow-auto rounded-[10px] border py-2.5 font-mono text-[12.5px]">
+      {lines.map((line, index) => (
+        <div key={index} className={`px-4 ${line.startsWith('+') ? 'text-good' : 'text-critical'}`}>
+          {line}
+        </div>
+      ))}
+    </pre>
+  )
+}
+
 export function Section({ title, note, actions, children }: { title: string; note?: ReactNode; actions?: ReactNode; children: ReactNode }) {
   return (
     <section aria-label={title} className="flex min-w-0 flex-col gap-3">
@@ -120,7 +162,7 @@ interface TableProps<T> {
   rows: T[]
   rowKey: (row: T) => string
   /** What to say if there are no rows. */
-  empty: string
+  empty: ReactNode
 }
 
 /** A table that turns into a list on a phone. */
@@ -165,10 +207,12 @@ export function Empty({ children }: { children: ReactNode }) {
   return <p className="card text-muted px-4 py-6 font-sans">{children}</p>
 }
 
+const notes = { critical: 'border-critical bg-critical-bg', high: 'border-high bg-high-bg', calm: 'border-line bg-surface' }
+
 /** Something that the user has to know, with what to do about it. */
-export function Note({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
+export function Note({ title, children, action, tone = 'critical' }: { title: string; children?: ReactNode; action?: ReactNode; tone?: keyof typeof notes }) {
   return (
-    <div className="border-critical bg-critical-bg flex flex-wrap items-center gap-x-5 gap-y-3 rounded-[10px] border px-4 py-3.5 font-sans">
+    <div className={`${notes[tone]} flex flex-wrap items-center gap-x-5 gap-y-3 rounded-[10px] border px-4 py-3.5 font-sans`}>
       <div className="min-w-0 flex-1 basis-80">
         <p className="text-sm font-semibold">{title}</p>
         {children && <div className="text-muted">{children}</div>}

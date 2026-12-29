@@ -212,3 +212,39 @@ func Username(name string) string {
 	// Pocket ID refuses a name that ends with a dash.
 	return strings.TrimRight(string(username[:min(len(username), 40)]), "-")
 }
+
+// RecoveryKey returns the key that opens the backups, and OpenBao on another node.
+func (p *Platform) RecoveryKey() (string, error) {
+	key, err := os.ReadFile(filepath.Join(p.keys(), "recovery.key"))
+	return strings.TrimSpace(string(key)), err
+}
+
+// VaultLog is the file in which OpenBao records every request.
+func (p *Platform) VaultLog() string { return filepath.Join(p.data(OpenBao), "audit", "audit.log") }
+
+// OldVaultLog is the file with the requests before those in VaultLog.
+func (p *Platform) OldVaultLog() string { return p.VaultLog() + ".1" }
+
+// maxVaultLog is how large the log of OpenBao gets before a new one begins.
+const maxVaultLog = 20 << 20
+
+// RotateVaultLog begins a new log if the current one has become too large. OpenBao
+// refuses every request if it cannot write its log, so the disk must never be full of it.
+func (p *Platform) RotateVaultLog(ctx context.Context) error {
+	info, err := os.Stat(p.VaultLog())
+	if errors.Is(err, fs.ErrNotExist) || err == nil && info.Size() < maxVaultLog {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	container, err := p.Docker.Named(ctx, OpenBao)
+	if err != nil {
+		return err
+	}
+	if err := os.Rename(p.VaultLog(), p.OldVaultLog()); err != nil {
+		return err
+	}
+	// OpenBao opens its log again after this signal.
+	return p.Docker.Signal(ctx, container.ID, "SIGHUP")
+}

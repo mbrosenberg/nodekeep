@@ -15,13 +15,19 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent"
+	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
+	"github.com/mbrosenberg/nodekeep/internal/agent/compose"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/events"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 	"github.com/mbrosenberg/nodekeep/internal/agent/identity"
+	"github.com/mbrosenberg/nodekeep/internal/agent/metrics"
+	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
+	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
 	"github.com/mbrosenberg/nodekeep/internal/agentclient"
+	"github.com/mbrosenberg/nodekeep/internal/choices"
 	"github.com/mbrosenberg/nodekeep/internal/server"
 	"github.com/mbrosenberg/nodekeep/internal/server/login"
 	"github.com/mbrosenberg/nodekeep/internal/version"
@@ -36,6 +42,8 @@ type Stack struct {
 	Socket   string
 	Identity *fake.Identity
 	Engine   *fake.Engine
+	Host     *fake.Host
+	Vault    *fake.Vault
 	Store    *store.Store
 
 	stop []func()
@@ -44,7 +52,8 @@ type Stack struct {
 // Start starts everything on free ports, or the web interface on address if it is not
 // empty. dir takes the sockets.
 func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err error) {
-	s := &Stack{Identity: fake.NewIdentity(clientID), Engine: fake.NewEngine(), Socket: filepath.Join(dir, "agent.sock")}
+	s := &Stack{Identity: fake.NewIdentity(clientID), Engine: fake.NewEngine(), Vault: fake.NewVault(), Socket: filepath.Join(dir, "agent.sock")}
+	s.Host = &fake.Host{Engine: s.Engine}
 	defer func() {
 		if err != nil {
 			s.Close()
@@ -71,10 +80,26 @@ func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err er
 		return nil, err
 	}
 	s.stop = append(s.stop, func() { changes.Close(context.Background()) })
+	engine := docker.NewClient(engineSocket, 0)
+	services, err := s.platform(ctx, dir, engine)
+	if err != nil {
+		return nil, err
+	}
+	hosted := apps.New(services)
+	internet := &http.Client{Transport: fake.NewInternet()}
+	hosted.GitHub.HTTP, hosted.Registry.HTTP = internet, internet
+	if err := s.addApps(ctx, hosted); err != nil {
+		return nil, err
+	}
+	collector := host.NewCollector()
+	recorder := &metrics.Recorder{Docker: engine, Host: collector}
+	recording, stop := context.WithCancel(ctx)
+	go recorder.Run(recording)
+	s.stop = append(s.stop, stop)
 	allowlist := agent.Allowlist{uint32(os.Geteuid())}
 	srv := agent.NewServer(agent.Options{
 		Version: version.Get(), Allowlist: allowlist, Store: s.Store, Events: bus, Changes: changes,
-		Docker: docker.NewClient(engineSocket, 0), Host: host.NewCollector(),
+		Docker: engine, Host: collector, Platform: services, Apps: hosted, Metrics: recorder,
 		Identity: identity.NewVerifier(func(context.Context) (string, error) { return s.Identity.URL, nil }, clientID, oidc.NewRemoteKeySet(ctx, s.Identity.URL+"/.well-known/jwks.json")),
 	})
 	if missing := changes.Missing(); len(missing) > 0 {
@@ -102,6 +127,74 @@ func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err er
 	}
 	s.run(&http.Server{Handler: gateway}, public)
 	return s, nil
+}
+
+// platform prepares a node that is set up already.
+func (s *Stack) platform(ctx context.Context, dir string, engine *docker.Client) (*platform.Platform, error) {
+	address, err := s.serve("tcp", "127.0.0.1:0", s.Vault)
+	if err != nil {
+		return nil, err
+	}
+	services := platform.New(platform.Platform{
+		Dir: filepath.Join(dir, "state"), Version: version.Get().Version, SocketDir: dir, Store: s.Store, Docker: engine, Runner: s.Host,
+		Compose: &compose.Compose{Dir: filepath.Join(dir, "state", "stacks"), RuntimeDir: filepath.Join(dir, "run"), Runner: s.Host},
+	})
+	keys := filepath.Join(services.Dir, "keys")
+	if err := errors.Join(
+		os.MkdirAll(keys, 0o700),
+		os.WriteFile(filepath.Join(keys, "agent.json"), []byte(`{"role_id":"fake","secret_id":"fake"}`), 0o600),
+		os.WriteFile(filepath.Join(keys, "recovery.key"), []byte("fake-recovery-key\n"), 0o600),
+	); err != nil {
+		return nil, err
+	}
+	services.Vault = vault.New(address, filepath.Join(keys, "agent.json"), (&net.Dialer{}).DialContext)
+	s.Vault.Set(vault.Service(platform.PocketID), map[string]string{"ENCRYPTION_KEY": "fake", "API_KEY": "fake"})
+	return services, services.SaveSettings(ctx, actor, platform.Settings{
+		Domain: "home.example.dev", Address: "192.168.1.20", Resolver: "quad9", Certificate: platform.Certificate{Method: choices.CertificateHTTPS, Email: "alex@example.com"},
+	})
+}
+
+const (
+	actor = "Alex Example"
+
+	photosFile = `services:
+  web:
+    image: ghcr.io/example/photos:2.4.0
+    mem_limit: 512m
+    expose: ["8080"]
+    environment:
+      TITLE: Our photos
+      DATABASE_URL: postgres://photos:${DB_PASSWORD}@db/photos
+  db:
+    image: postgres:18.1
+    mem_limit: 512m
+    environment:
+      POSTGRES_USER: photos
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes: [data:/var/lib/postgresql]
+volumes:
+  data:
+`
+	recipesFile = "services:\n  web:\n    image: ghcr.io/example/recipes:1.9.2\n    mem_limit: 256m\n"
+)
+
+// addApps adds the apps whose containers run in the engine already.
+func (s *Stack) addApps(ctx context.Context, hosted *apps.Apps) error {
+	const password = "fake-password"
+	s.Vault.Set(vault.App("photos"), map[string]string{"DB_PASSWORD": password})
+	for _, name := range []string{"photos-web", "photos-db"} {
+		s.Engine.Find(name).Labels = map[string]string{docker.SecretsLabel: fmt.Sprintf("{%q:%q}", "DB_PASSWORD", apps.Hash(password))}
+	}
+	route := func(app string, access platform.Route) error {
+		access.Host, access.App, access.Container, access.Port = app+".home.example.dev", app, app+"-web", 8080
+		return store.Save(ctx, s.Store, actor, platform.KindRoute, access.Host, access)
+	}
+	return errors.Join(
+		hosted.Save(ctx, actor, "photos", apps.App{Title: "Photos", Compose: photosFile, Source: apps.Source{Repository: "example/photos", Ref: "v2.4.0"}}),
+		hosted.Save(ctx, actor, "recipes", apps.App{Title: "Recipes", Compose: recipesFile}),
+		route("photos", platform.Route{Access: platform.AccessGroups, Groups: []string{"family"}}),
+		route("recipes", platform.Route{Access: platform.AccessPublic}),
+	)
 }
 
 func (s *Stack) serve(network, address string, handler http.Handler) (string, error) {

@@ -1,0 +1,149 @@
+package apps
+
+import (
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/command"
+	"github.com/mbrosenberg/nodekeep/internal/agent/compose"
+	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
+)
+
+const example = `# Our photos
+services:
+  web:
+    image: ghcr.io/example/photos:2.4.0 # the app
+    ports: ["8080:8080"]
+    environment:
+      - TITLE=Photos
+      - URL=postgres://${DB_USER:-photos}:${DB_PASSWORD}@db/photos
+  db:
+    image: postgres:18.1
+    env_file: .env
+    deploy: {resources: {limits: {memory: 512m}}}
+`
+
+func parse(t *testing.T, text string) *File {
+	t.Helper()
+	file, err := Parse(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return file
+}
+
+func TestEditKeepsTheRest(t *testing.T) {
+	file := parse(t, example)
+	for _, err := range []error{
+		file.SetImage("web", "ghcr.io/example/photos:2.4.1"), file.SetMemory("web", 256<<20), file.SetMemory("db", 1<<30), file.Set("web", "TITLE", "Family: photos"),
+	} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	file.ClosePorts(map[string][]int{"web": {8080}})
+	got := file.String()
+	for _, want := range []string{"# Our photos", "photos:2.4.1 # the app", "${DB_USER:-photos}", "TITLE=Family: photos"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%q is missing in\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "8080:8080") {
+		t.Errorf("the port is still open:\n%s", got)
+	}
+	if err := file.SetImage("cache", "redis"); err == nil {
+		t.Error("an unknown service got an image")
+	}
+}
+
+func TestVariables(t *testing.T) {
+	file := parse(t, example)
+	if got := Missing(file, map[string]string{"OTHER": "x"}); !slices.Equal(got, []string{"DB_PASSWORD"}) {
+		t.Errorf("Missing() = %v", got)
+	}
+	if names, all := file.Uses("web"); all || !slices.Contains(names, "DB_PASSWORD") {
+		t.Errorf("web uses %v, %v", names, all)
+	}
+	if _, all := file.Uses("db"); !all {
+		t.Error("db gets .env, so it uses everything")
+	}
+	for _, text := range []string{"services: {web: {image: 'a:$$HOME'}}", "services: {web: {image: a, command: 'echo $$1 $${X}'}}"} {
+		if got := parse(t, text).References(); len(got) != 0 {
+			t.Errorf("References(%q) = %v", text, got)
+		}
+	}
+}
+
+func TestParseRefuses(t *testing.T) {
+	bomb := "a: &a [x,x,x,x,x,x,x,x,x]\nb: &b [*a,*a,*a,*a,*a,*a,*a,*a,*a]\nc: &c [*b,*b,*b,*b,*b,*b,*b,*b,*b]\nd: &d [*c,*c,*c,*c,*c,*c,*c,*c,*c]\ne: &e [*d,*d,*d,*d,*d,*d,*d,*d,*d]\nf: [*e,*e,*e,*e,*e,*e,*e,*e,*e]\nservices: {web: {image: a}}"
+	for _, text := range []string{"", "services:", "services: []", "- a", "services: {web: {image: a}}\n---\nservices: {web: {image: b}}", bomb} {
+		if _, err := Parse(text); err == nil {
+			t.Errorf("Parse(%q) succeeded", text[:min(len(text), 60)])
+		}
+	}
+}
+
+// TestDefine checks what an app may do, with the real Docker Compose.
+func TestDefine(t *testing.T) {
+	if exec.Command("docker", "compose", "version").Run() != nil {
+		t.Skip("Docker Compose is not installed")
+	}
+	dir := t.TempDir()
+	a := &Apps{Compose: &compose.Compose{Dir: filepath.Join(dir, "stacks"), RuntimeDir: t.TempDir(), Runner: command.Host{}}, Platform: &platform.Platform{Dir: dir}}
+	for name, test := range map[string]struct{ service, more, refusal, warning string }{
+		"harmless":            {"image: 'a:1', mem_limit: 1m, volumes: ['data:/data', './config:/config:ro']", "volumes: {data: {}}", "", ""},
+		"Docker":              {"image: a, volumes: ['/run/docker.sock:/s:ro']", "", "control the node", ""},
+		"Docker by its link":  {"image: a, volumes: ['/var/run:/s']", "", "control the node", ""},
+		"everything":          {"image: a, volumes: ['/:/host:ro']", "", "control the node", ""},
+		"our files":           {"image: a, volumes: ['" + dir + "/keys:/keys']", "", "control the node", ""},
+		"another app's files": {"image: a, volumes: ['../photos:/photos']", "", "control the node", ""},
+		"a volume elsewhere":  {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: none, o: bind, device: /run/nodekeep}}}", "control the node", ""},
+		"OpenBao":             {"image: a, networks: [n]", "networks: {n: {external: true, name: nodekeep-secrets}}", "belongs to Nodekeep", ""},
+		"two of them":         {"image: a, deploy: {replicas: 2}", "", "one of each", ""},
+		"a merged file":       {"image: a, <<: {env_file: /etc/shadow}", "", ".env only", ""},
+		"a file of labels":    {"image: a, label_file: /etc/passwd", "", "one file", ""},
+		"a program":           {"provider: {type: sh}", "", "program of the node", ""},
+		"the socket":          {"image: a, use_api_socket: true", "", "control the node", ""},
+		"other volumes":       {"image: a, volumes_from: ['container:openbao']", "", "outside of the app", ""},
+		"another's network":   {"image: a, network_mode: 'container:traefik'", "", "outside of the app", ""},
+		"files":               {"image: a, configs: [c]", "configs: {c: {file: ./c}}", "one file", ""},
+		"a file of variables": {"image: a, env_file: other.env", "", ".env only", ""},
+		"privileged":          {"image: 'a:1', mem_limit: 1m, privileged: true", "", "", "privileged"},
+		"its own port":        {"image: 'a:1', mem_limit: 1m, ports: ['53:53/udp']", "", "", "53/udp"},
+		"a port at home":      {"image: 'a:1', mem_limit: 1m, ports: ['127.0.0.1:53:53/udp']", "", "", ""},
+		"rights":              {"image: 'a:1', mem_limit: 1m, cap_add: [NET_ADMIN, CHOWN]", "", "", "NET_ADMIN."},
+		"settings of Debian":  {"image: 'a:1', mem_limit: 1m, volumes: ['/etc:/e']", "", "", "/etc"},
+		"no limit":            {"image: 'a:1'", "", "", "no memory limit"},
+		"no version":          {"image: a, mem_limit: 1m", "", "", "newest"},
+	} {
+		_, definition, err := a.Define(t.Context(), "links", "services: {web: {"+test.service+"}}\n"+test.more+"\n", nil)
+		if test.refusal != "" {
+			if err == nil || !strings.Contains(err.Error(), test.refusal) {
+				t.Errorf("%s: %v, want it refused with %q", name, err, test.refusal)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if got := strings.Join(definition.Warnings, " "); test.warning == "" && got != "" || !strings.Contains(got, test.warning) {
+			t.Errorf("%s: warnings %q, want %q", name, got, test.warning)
+		}
+		if got := definition.Services[0].Container; got != "links-web" {
+			t.Errorf("%s: container %s", name, got)
+		}
+	}
+}
+
+func TestDiff(t *testing.T) {
+	if got := Diff("a\nb\nc\n", "a\nx\nc\nd\n"); !slices.Equal(got, []string{"-b", "+x", "+d"}) {
+		t.Errorf("Diff() = %q", got)
+	}
+	if got := Diff("a\n", "a"); len(got) != 0 {
+		t.Errorf("Diff() of the same text = %q", got)
+	}
+}

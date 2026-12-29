@@ -16,6 +16,7 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent"
+	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 	"github.com/mbrosenberg/nodekeep/internal/agent/compose"
@@ -23,6 +24,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/events"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 	"github.com/mbrosenberg/nodekeep/internal/agent/identity"
+	"github.com/mbrosenberg/nodekeep/internal/agent/metrics"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/rest"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
@@ -44,6 +46,8 @@ const (
 	auditInterval = 6 * time.Hour
 	// renewInterval is how often the agent looks whether its certificate ends soon.
 	renewInterval = 24 * time.Hour
+	// rotateInterval is how often the agent looks how large the log of OpenBao is.
+	rotateInterval = time.Hour
 )
 
 type config struct {
@@ -129,9 +133,10 @@ func run(ctx context.Context, cfg config) error {
 		settings, err := services.Settings(ctx)
 		return settings.Issuer(), err
 	}
+	recorder := &metrics.Recorder{Docker: engine, Host: collector}
 	srv := agent.NewServer(agent.Options{
 		Version: version.Get(), Allowlist: allowlist,
-		Store: db, Events: bus, Changes: changes, Docker: engine, Host: collector, Platform: services,
+		Store: db, Events: bus, Changes: changes, Docker: engine, Host: collector, Platform: services, Apps: apps.New(services), Metrics: recorder,
 		Identity: identity.NewVerifier(issuer, platform.ClientID, pocketIDKeySet(ctx, engine)),
 	})
 	if missing := changes.Missing(); len(missing) > 0 {
@@ -142,8 +147,13 @@ func run(ctx context.Context, cfg config) error {
 	if err != nil {
 		return err
 	}
-	go verifyHistory(ctx, db)
-	go renewCertificate(ctx, services)
+	// A single check would say nothing about what happens to the database later.
+	go every(ctx, auditInterval, "the history fails verification; do not trust it until the cause is known", func(ctx context.Context) error {
+		return db.CheckAudit(ctx).Err
+	})
+	go every(ctx, renewInterval, "cannot renew the certificate of this node", services.RenewCertificate)
+	go every(ctx, rotateInterval, "cannot begin a new log for OpenBao", services.RotateVaultLog)
+	go recorder.Run(ctx)
 	slog.Info("nodekeep-agent started", "version", version.Get().Version, "address", listener.Addr().String())
 	return lifecycle.Serve(ctx, srv, agent.LimitPeers(listener, allowlist))
 }
@@ -152,31 +162,14 @@ func pocketIDKeySet(ctx context.Context, engine *docker.Client) oidc.KeySet {
 	return oidc.NewRemoteKeySet(oidc.ClientContext(ctx, rest.NewClient(engine.DialContext)), pocketIDKeys)
 }
 
-// renewCertificate replaces the certificate of this node before it ends. The certificates
-// of other authorities are renewed by Traefik.
-func renewCertificate(ctx context.Context, services *platform.Platform) {
-	ticker := time.NewTicker(renewInterval)
+// every does something at the start and then again and again. problem says what is wrong if
+// it fails.
+func every(ctx context.Context, interval time.Duration, problem string, do func(context.Context) error) {
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
-		if err := services.RenewCertificate(ctx); err != nil && ctx.Err() == nil {
-			slog.Error("cannot renew the certificate of this node", "error", err)
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
-	}
-}
-
-// verifyHistory checks the chain of the history at the start and again and again,
-// because a single check would say nothing about what happens to the database later.
-func verifyHistory(ctx context.Context, db *store.Store) {
-	ticker := time.NewTicker(auditInterval)
-	defer ticker.Stop()
-	for {
-		if check := db.CheckAudit(ctx); check.Err != nil && ctx.Err() == nil {
-			slog.Error("the history fails verification; do not trust it until the cause is known", "error", check.Err, "intact_events", check.Events)
+		if err := do(ctx); err != nil && ctx.Err() == nil {
+			slog.Error(problem, "error", err)
 		}
 		select {
 		case <-ctx.Done():

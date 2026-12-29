@@ -37,7 +37,7 @@ type Run struct {
 	mu    sync.Mutex
 	state store.Run
 	lines int
-	// changed is closed when the state or the log changes.
+	// changed is closed when the state or the log changes, and stays closed after the end.
 	changed chan struct{}
 }
 
@@ -63,6 +63,13 @@ func (r *Run) Changed() <-chan struct{} {
 func (r *Run) notify() {
 	close(r.changed)
 	r.changed = make(chan struct{})
+}
+
+// Notify wakes up whoever watches the run.
+func (r *Run) Notify() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.notify()
 }
 
 // Log adds a line to the log of the run.
@@ -235,7 +242,7 @@ func guard(do func() error) (err error) {
 // describe returns a plan as the user sees it.
 func describe(plan *Plan, expires time.Time) *nodekeepv1.Plan {
 	view := &nodekeepv1.Plan{
-		Id: newID(), Title: plan.Title, Differences: plan.Differences, Warnings: plan.Warnings, Downtime: plan.Downtime,
+		Id: newID(), Title: plan.Title, Differences: plan.Differences, Lines: plan.Lines, Warnings: plan.Warnings, Downtime: plan.Downtime,
 		OnFailure: onFailure(plan), NeedsPasskey: !plan.ReadOnly, Nonce: rand.Text() + rand.Text(), ExpireTime: timestamppb.New(expires),
 	}
 	for _, step := range plan.Steps {

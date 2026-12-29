@@ -54,3 +54,7 @@
 @utility card {
   @apply bg-surface border-line overflow-hidden rounded-[10px] border;
 }
+
+@utility link {
+  @apply decoration-muted underline underline-offset-4 hover:decoration-ink;
+}

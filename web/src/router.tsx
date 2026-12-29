@@ -1,7 +1,12 @@
 import { createRootRoute, createRoute, createRouter, redirect } from '@tanstack/react-router'
+import { AddAppPage } from './pages/add-app'
+import { AppConfigurationPage, AppLogsPage, AppOverviewPage, AppVersionsPage } from './pages/app'
+import { ComposePage } from './pages/compose'
+import { ContainerLogsPage, ContainerOverviewPage, ContainerTerminalPage } from './pages/container'
 import { HistoryPage } from './pages/history'
 import { PlanPage } from './pages/plan'
 import { RunPage } from './pages/run'
+import { AddSecretPage, SecretAccessPage, SecretListPage, SecretPage, SecretReadsPage, VaultPage } from './pages/secrets'
 import { SignInPage } from './pages/sign-in'
 import { AppsPage, PlatformPage } from './pages/workloads'
 import { NotFound, Root } from './ui/root'
@@ -16,7 +21,32 @@ const text = (value: unknown) => (typeof value === 'string' ? value : undefined)
 const routes = root.addChildren([
   createRoute({ getParentRoute: () => root, path: '/', beforeLoad: () => redirect({ to: '/apps', throw: true }) }),
   createRoute({ getParentRoute: () => root, path: '/apps', component: AppsPage }),
+  createRoute({ getParentRoute: () => root, path: '/add-app', component: AddAppPage }),
+  createRoute({ getParentRoute: () => root, path: '/apps/$name', component: AppOverviewPage }),
+  createRoute({ getParentRoute: () => root, path: '/apps/$name/configuration', component: AppConfigurationPage }),
+  createRoute({ getParentRoute: () => root, path: '/apps/$name/compose', component: ComposePage }),
+  createRoute({ getParentRoute: () => root, path: '/apps/$name/logs', component: AppLogsPage }),
+  createRoute({ getParentRoute: () => root, path: '/apps/$name/versions', component: AppVersionsPage }),
+  createRoute({ getParentRoute: () => root, path: '/containers/$name', component: ContainerOverviewPage }),
+  createRoute({ getParentRoute: () => root, path: '/containers/$name/logs', component: ContainerLogsPage }),
+  createRoute({ getParentRoute: () => root, path: '/containers/$name/terminal', component: ContainerTerminalPage }),
   createRoute({ getParentRoute: () => root, path: '/platform', component: PlatformPage }),
+  createRoute({ getParentRoute: () => root, path: '/secrets', component: SecretListPage }),
+  createRoute({ getParentRoute: () => root, path: '/secrets/access', component: SecretAccessPage }),
+  createRoute({ getParentRoute: () => root, path: '/secrets/reads', component: SecretReadsPage }),
+  createRoute({ getParentRoute: () => root, path: '/secrets/vault', component: VaultPage }),
+  createRoute({
+    getParentRoute: () => root,
+    path: '/secrets/add',
+    component: AddSecretPage,
+    validateSearch: (search: Record<string, unknown>) => ({ path: text(search.path), name: text(search.name) }),
+  }),
+  createRoute({
+    getParentRoute: () => root,
+    path: '/secrets/edit',
+    component: SecretPage,
+    validateSearch: (search: Record<string, unknown>) => ({ path: text(search.path) ?? '', name: text(search.name) ?? '' }),
+  }),
   createRoute({ getParentRoute: () => root, path: '/history', component: HistoryPage }),
   createRoute({ getParentRoute: () => root, path: '/runs/$id', component: RunPage }),
   createRoute({

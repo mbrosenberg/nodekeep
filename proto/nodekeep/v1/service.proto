@@ -5,8 +5,11 @@ syntax = "proto3";
 // agent decides what the user may see and do.
 package nodekeep.v1;
 
+import "nodekeep/v1/app.proto";
 import "nodekeep/v1/change.proto";
+import "nodekeep/v1/container.proto";
 import "nodekeep/v1/history.proto";
+import "nodekeep/v1/secret.proto";
 import "nodekeep/v1/session.proto";
 import "nodekeep/v1/workload.proto";
 
@@ -30,6 +33,57 @@ service NodekeepService {
   rpc ListWorkloads(ListWorkloadsRequest) returns (ListWorkloadsResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
+  // GetContainer describes one container.
+  rpc GetContainer(GetContainerRequest) returns (GetContainerResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // ListSamples returns how busy a container or the node was.
+  rpc ListSamples(ListSamplesRequest) returns (ListSamplesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // StreamLogs returns what containers write, and follows it.
+  rpc StreamLogs(StreamLogsRequest) returns (stream StreamLogsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
+  // GetApp describes one app.
+  rpc GetApp(GetAppRequest) returns (GetAppResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // ListAppVersions returns what an app was before.
+  rpc ListAppVersions(ListAppVersionsRequest) returns (ListAppVersionsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // ListRepositories returns the repositories on GitHub that Nodekeep can read.
+  rpc ListRepositories(ListRepositoriesRequest) returns (ListRepositoriesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // DraftApp proposes how to run something, and changes nothing.
+  rpc DraftApp(DraftAppRequest) returns (DraftAppResponse);
+  // CheckCompose says what a Compose file describes, and what is wrong with it.
+  rpc CheckCompose(CheckComposeRequest) returns (CheckComposeResponse);
+
+  // ListSecrets returns all secrets, without their values.
+  rpc ListSecrets(ListSecretsRequest) returns (ListSecretsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // GetSecret describes one secret, without its value.
+  rpc GetSecret(GetSecretRequest) returns (GetSecretResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // ListSecretAccess tells how each app gets its secrets.
+  rpc ListSecretAccess(ListSecretAccessRequest) returns (ListSecretAccessResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // ListSecretReads tells who has read what.
+  rpc ListSecretReads(ListSecretReadsRequest) returns (ListSecretReadsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // GetVault returns the state of OpenBao.
+  rpc GetVault(GetVaultRequest) returns (GetVaultResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
   // ListHistory returns what happened, newest first.
   rpc ListHistory(ListHistoryRequest) returns (ListHistoryResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
@@ -56,6 +110,11 @@ service NodekeepService {
   rpc GetRunResult(GetRunResultRequest) returns (GetRunResultResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
+  // StreamTerminal returns what the shell of a terminal writes.
+  rpc StreamTerminal(StreamTerminalRequest) returns (stream StreamTerminalResponse);
+  // WriteTerminal sends what the user types in a terminal.
+  rpc WriteTerminal(WriteTerminalRequest) returns (WriteTerminalResponse);
+
   // WatchEvents tells which data has changed, so that a view can load it again.
   rpc WatchEvents(WatchEventsRequest) returns (stream WatchEventsResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;

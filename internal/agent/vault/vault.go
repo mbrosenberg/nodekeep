@@ -20,6 +20,9 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/rest"
 )
 
+// Address is where OpenBao answers in the networks of Docker.
+const Address = "http://openbao:8200"
+
 // tokenReserve is how long before its end a token is replaced.
 const tokenReserve = 5 * time.Minute
 

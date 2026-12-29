@@ -1,10 +1,17 @@
 package fake
 
 import (
+	"bufio"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"hash/fnv"
+	"io"
+	"maps"
+	"net"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -18,14 +25,24 @@ type Container struct {
 	Broken bool
 	Memory uint64
 	Limit  uint64
+	// OutOfMemory containers ended because of their limit.
+	OutOfMemory bool
+	Labels      map[string]string
+	Environment map[string]string
+	Networks    []string
+	Ports       map[string]string // the port of the container by that of the node
 
 	started time.Time
 	cpu     uint64
+	lines   []string // of its log, with the time in front
+	config  string   // from which it was made
 }
 
 // ID returns the ID of the container.
-func (c *Container) ID() string {
-	return fmt.Sprintf("%x", c.Name) + strings.Repeat("0", 64-2*len(c.Name))
+func (c *Container) ID() string { return identifier(c.Name) }
+
+func identifier(name string) string {
+	return fmt.Sprintf("%x", name) + strings.Repeat("0", 64-2*len(name))
 }
 
 func (c *Container) health() string {
@@ -50,18 +67,31 @@ func (c *Container) state() string {
 	return "exited"
 }
 
+func (c *Container) log(text string) {
+	c.lines = append(c.lines, time.Now().UTC().Format(time.RFC3339Nano)+" "+text)
+}
+
+func (c *Container) start() {
+	c.Running, c.OutOfMemory, c.started = true, false, time.Now()
+	c.log("Listening on port 8080")
+}
+
 // Engine answers like the API of Docker.
 type Engine struct {
 	mu         sync.Mutex
 	Containers []*Container
+	networks   map[string]bool   // whether it is internal, by name
+	execs      map[string]string // the container by the ID
 }
 
 // NewEngine returns an engine with the platform of Nodekeep and two apps.
 func NewEngine() *Engine {
 	container := func(name, image, project, service string, memory uint64) *Container {
-		return &Container{Name: name, Image: image, Project: project, Service: service, Running: true, Memory: memory << 20, Limit: 512 << 20}
+		c := &Container{Name: name, Image: image, Project: project, Service: service, Memory: memory << 20, Limit: 512 << 20, Networks: []string{project + "_default"}}
+		c.start()
+		return c
 	}
-	return &Engine{Containers: []*Container{
+	e := &Engine{networks: map[string]bool{"nodekeep": false, "nodekeep-secrets": true, "photos-web": false, "recipes-web": false}, execs: map[string]string{}, Containers: []*Container{
 		container("traefik", "traefik:v3.8.3", "traefik", "traefik", 62),
 		container("coredns", "coredns/coredns:1.15.0", "coredns", "coredns", 28),
 		container("pocket-id", "ghcr.io/pocket-id/pocket-id:v3.5.0", "pocket-id", "pocket-id", 54),
@@ -71,75 +101,326 @@ func NewEngine() *Engine {
 		container("photos-db", "postgres:18.1", "photos", "db", 96),
 		container("recipes-web", "ghcr.io/example/recipes:1.9.2", "recipes", "web", 74),
 	}}
+	e.Containers[5].log("GET /albums 200 in 12 ms")
+	e.Containers[5].log("ERROR cannot read the preview of album 7")
+	return e
+}
+
+func (e *Engine) find(name string) *Container {
+	for _, c := range e.Containers {
+		if c.Name == name || c.ID() == name {
+			return c
+		}
+	}
+	return nil
 }
 
 // Find returns the container with a name.
 func (e *Engine) Find(name string) *Container {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	i := slices.IndexFunc(e.Containers, func(c *Container) bool { return c.Name == name })
-	if i < 0 {
-		return nil
+	return e.find(name)
+}
+
+// up starts the containers of a project, like Docker Compose does: only those that have
+// changed are new.
+func (e *Engine) up(project string, wanted []*Container, log func(string)) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, c := range wanted {
+		for _, network := range c.Networks {
+			if _, ok := e.networks[network]; !ok {
+				if !strings.HasPrefix(network, project+"_") {
+					return fmt.Errorf("network %s declared as external, but could not be found", network)
+				}
+				e.networks[network] = false
+			}
+		}
+		old := e.find(c.Name)
+		if old != nil && old.Project != project {
+			return fmt.Errorf("the container name %q is already in use", c.Name)
+		}
+		if old != nil && old.Running && old.config == c.config {
+			log("Container " + c.Name + " Running")
+			continue
+		}
+		c.start()
+		if old == nil {
+			e.Containers = append(e.Containers, c)
+			log("Container " + c.Name + " Created")
+		} else {
+			e.Containers[slices.Index(e.Containers, old)] = c
+			log("Container " + c.Name + " Recreated")
+		}
+		log("Container " + c.Name + " Started")
 	}
-	return e.Containers[i]
+	e.Containers = slices.DeleteFunc(e.Containers, func(c *Container) bool {
+		return c.Project == project && !slices.ContainsFunc(wanted, func(w *Container) bool { return w.Name == c.Name })
+	})
+	return nil
+}
+
+func (e *Engine) down(project string, log func(string)) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.Containers = slices.DeleteFunc(e.Containers, func(c *Container) bool {
+		if c.Project == project {
+			log("Container " + c.Name + " Removed")
+		}
+		return c.Project == project
+	})
+	maps.DeleteFunc(e.networks, func(name string, _ bool) bool { return strings.HasPrefix(name, project+"_") })
+}
+
+func respond(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(value)
 }
 
 func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	for len(parts) < 3 {
+		parts = append(parts, "")
+	}
+	// These two last.
+	if parts[0] == "containers" && parts[2] == "logs" {
+		e.logs(w, r, parts[1])
+		return
+	}
+	if parts[0] == "exec" && parts[2] == "start" {
+		_, _ = io.Copy(io.Discard, r.Body)
+		e.terminal(w, parts[1])
+		return
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	reply := func(value any) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(value)
-	}
-	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
-	if len(parts) == 2 && parts[0] == "containers" && parts[1] == "json" {
-		list := []map[string]any{}
-		for _, c := range e.Containers {
-			status := "Exited (0) 5 seconds ago"
-			if c.Running {
-				status = "Up 3 days (" + strings.Replace(c.health(), "starting", "health: starting", 1) + ")"
-			}
-			list = append(list, map[string]any{
-				"Id": c.ID(), "Names": []string{"/" + c.Name}, "Image": c.Image, "Created": 1790000000, "State": c.state(), "Status": status,
-				"Labels": map[string]string{"com.docker.compose.project": c.Project, "com.docker.compose.service": c.Service},
-			})
+	switch {
+	case parts[0] == "info":
+		respond(w, http.StatusOK, map[string]any{"SecurityOptions": []string{"name=seccomp,profile=builtin", "name=no-new-privileges"}})
+	case parts[0] == "images":
+		name, _ := strings.CutPrefix(r.URL.Path, "/images/")
+		respond(w, http.StatusOK, map[string]any{"RepoDigests": []string{"example/image@" + strings.TrimSuffix(name, "/json")}, "Config": map[string]any{"Env": []string{"PATH=/usr/bin"}}})
+	case parts[0] == "networks":
+		e.network(w, r, parts[1], parts[2])
+	case parts[0] == "exec" && parts[2] == "resize":
+		w.WriteHeader(http.StatusOK)
+	case parts[0] == "containers" && parts[1] == "json":
+		respond(w, http.StatusOK, e.list())
+	case parts[0] == "containers":
+		c := e.find(parts[1])
+		if c == nil {
+			respond(w, http.StatusNotFound, map[string]string{"message": "No such container"})
+			return
 		}
-		reply(list)
-		return
-	}
-	if len(parts) != 3 || parts[0] != "containers" {
+		e.container(w, c, parts[2])
+	default:
 		http.NotFound(w, r)
+	}
+}
+
+func (e *Engine) list() []map[string]any {
+	list := []map[string]any{}
+	for _, c := range e.Containers {
+		status := "Exited (0) 5 seconds ago"
+		if c.Running {
+			status = "Up 3 days (" + strings.Replace(c.health(), "starting", "health: starting", 1) + ")"
+		}
+		labels := map[string]string{}
+		maps.Copy(labels, c.Labels)
+		if c.Project != "" {
+			labels["com.docker.compose.project"], labels["com.docker.compose.service"] = c.Project, c.Service
+		}
+		list = append(list, map[string]any{
+			"Id": c.ID(), "Names": []string{"/" + c.Name}, "Image": c.Image, "Created": 1790000000, "State": c.state(), "Status": status, "Labels": labels,
+		})
+	}
+	return list
+}
+
+func (e *Engine) network(w http.ResponseWriter, r *http.Request, name, action string) {
+	var body struct {
+		Name, Container string
+		Internal        bool
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	if name == "create" {
+		e.networks[body.Name] = body.Internal
+		respond(w, http.StatusCreated, map[string]string{"Id": body.Name})
 		return
 	}
-	i := slices.IndexFunc(e.Containers, func(c *Container) bool { return c.ID() == parts[1] })
-	if i < 0 {
-		w.WriteHeader(http.StatusNotFound)
-		reply(map[string]string{"message": "No such container"})
+	if _, ok := e.networks[name]; !ok {
+		respond(w, http.StatusNotFound, map[string]string{"message": "network " + name + " not found"})
 		return
 	}
-	c := e.Containers[i]
-	switch parts[2] {
+	switch {
+	case r.Method == http.MethodDelete:
+		delete(e.networks, name)
+		w.WriteHeader(http.StatusNoContent)
+	case action == "connect":
+		if c := e.find(body.Container); c != nil {
+			c.Networks = append(c.Networks, name)
+		}
+		w.WriteHeader(http.StatusOK)
+	case action == "disconnect":
+		if c := e.find(body.Container); c != nil {
+			c.Networks = slices.DeleteFunc(c.Networks, func(n string) bool { return n == name })
+		}
+		w.WriteHeader(http.StatusOK)
+	default:
+		members := map[string]any{}
+		for _, c := range e.Containers {
+			if slices.Contains(c.Networks, name) {
+				members[c.ID()] = map[string]string{"Name": c.Name}
+			}
+		}
+		respond(w, http.StatusOK, map[string]any{"Name": name, "Internal": e.networks[name], "Containers": members})
+	}
+}
+
+func (e *Engine) container(w http.ResponseWriter, c *Container, action string) {
+	switch action {
 	case "json":
-		reply(map[string]any{"State": map[string]any{"Status": c.state(), "ExitCode": 0, "Health": map[string]string{"Status": c.health()}}})
+		networks, bindings, environment := map[string]any{}, map[string]any{}, []string{"PATH=/usr/bin"}
+		for i, name := range c.Networks {
+			networks[name] = map[string]string{"IPAddress": fmt.Sprintf("172.20.%d.2", i)}
+		}
+		for port, target := range c.Ports {
+			bindings[target] = []map[string]string{{"HostIp": "0.0.0.0", "HostPort": port}}
+		}
+		for name, value := range c.Environment {
+			environment = append(environment, name+"="+value)
+		}
+		exitCode := 0
+		if c.OutOfMemory {
+			exitCode = 137
+		}
+		hash := fnv.New128a()
+		hash.Write([]byte(c.Image))
+		respond(w, http.StatusOK, map[string]any{
+			"Image": fmt.Sprintf("sha256:%x%x", hash.Sum(nil), hash.Sum(nil)), "RestartCount": 0,
+			"State":           map[string]any{"Status": c.state(), "ExitCode": exitCode, "OOMKilled": c.OutOfMemory, "StartedAt": c.started, "Health": map[string]string{"Status": c.health()}},
+			"Config":          map[string]any{"Image": c.Image, "User": "1000", "Env": environment},
+			"HostConfig":      map[string]any{"Memory": c.Limit, "RestartPolicy": map[string]string{"Name": "unless-stopped"}, "PortBindings": bindings, "NetworkMode": "bridge"},
+			"Mounts":          []map[string]any{{"Type": "volume", "Name": c.Project + "_data", "Source": "/var/lib/docker/volumes/" + c.Project + "_data/_data", "Destination": "/data", "RW": true}},
+			"NetworkSettings": map[string]any{"Networks": networks},
+		})
 	case "stats":
-		c.cpu += uint64(c.Memory)
-		reply(map[string]any{
+		c.cpu += c.Memory
+		respond(w, http.StatusOK, map[string]any{
 			"read":         time.Now(),
 			"memory_stats": map[string]any{"usage": c.Memory, "limit": c.Limit},
 			"cpu_stats":    map[string]any{"cpu_usage": map[string]any{"total_usage": c.cpu}},
 		})
+	case "exec":
+		id := identifier(fmt.Sprintf("exec-%d", len(e.execs)+1))
+		e.execs[id] = c.Name
+		respond(w, http.StatusCreated, map[string]string{"Id": id})
 	case "unpause":
 		c.Paused, c.started = false, time.Now()
 		w.WriteHeader(http.StatusNoContent)
 	case "restart", "start", "stop":
-		if c.Paused && parts[2] == "start" {
-			w.WriteHeader(http.StatusConflict)
-			reply(map[string]string{"message": "cannot start a paused container, try unpause instead"})
+		if c.Paused && action == "start" {
+			respond(w, http.StatusConflict, map[string]string{"message": "cannot start a paused container, try unpause instead"})
 			return
 		}
-		c.Running, c.started = parts[2] != "stop", time.Now()
+		if action == "stop" {
+			c.Running = false
+			c.log("Shutting down")
+		} else {
+			c.start()
+		}
 		w.WriteHeader(http.StatusNoContent)
 	default:
-		http.NotFound(w, r)
+		w.WriteHeader(http.StatusNotFound)
+	}
+}
+
+// logs sends the log of a container in frames, and what is new if the client wants that.
+func (e *Engine) logs(w http.ResponseWriter, r *http.Request, name string) {
+	tail, _ := strconv.Atoi(r.URL.Query().Get("tail"))
+	next := -1
+	for {
+		e.mu.Lock()
+		c := e.find(name)
+		if c == nil {
+			e.mu.Unlock()
+			if next < 0 {
+				respond(w, http.StatusNotFound, map[string]string{"message": "No such container"})
+			}
+			return
+		}
+		if next < 0 {
+			next = max(0, len(c.lines)-tail)
+		}
+		lines := slices.Clone(c.lines[min(next, len(c.lines)):])
+		running := c.Running
+		e.mu.Unlock()
+		next += len(lines)
+		for _, line := range lines {
+			frame := binary.BigEndian.AppendUint32([]byte{1, 0, 0, 0}, uint32(len(line)+1)) //nolint:gosec // Short.
+			_, _ = w.Write(append(append(frame, line...), '\n'))
+		}
+		if r.URL.Query().Get("follow") != "1" || !running {
+			return
+		}
+		_ = http.NewResponseController(w).Flush()
+		select {
+		case <-r.Context().Done():
+			return
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+}
+
+// terminal is a shell that knows exit, and repeats everything else.
+func (e *Engine) terminal(w http.ResponseWriter, id string) {
+	e.mu.Lock()
+	name, ok := e.execs[id]
+	e.mu.Unlock()
+	if !ok {
+		http.Error(w, `{"message":"No such exec instance"}`, http.StatusNotFound)
+		return
+	}
+	conn, stream, err := http.NewResponseController(w).Hijack()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	defer conn.Close()
+	shell(conn, stream.Reader, name)
+}
+
+func shell(conn net.Conn, input *bufio.Reader, name string) {
+	prompt := name + ":/$ "
+	fmt.Fprintf(conn, "HTTP/1.1 101 UPGRADED\r\nContent-Type: application/vnd.docker.raw-stream\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\n%s", prompt)
+	var line []byte
+	for {
+		b, err := input.ReadByte()
+		switch {
+		case err != nil:
+			return
+		case b == '\r':
+			command := strings.TrimSpace(string(line))
+			line = nil
+			fmt.Fprint(conn, "\r\n")
+			switch {
+			case command == "exit":
+				return
+			case strings.HasPrefix(command, "echo "):
+				fmt.Fprint(conn, strings.TrimPrefix(command, "echo ")+"\r\n")
+			case command != "":
+				fmt.Fprint(conn, "sh: "+command+": not found\r\n")
+			}
+			fmt.Fprint(conn, prompt)
+		case b == 0x7f:
+			if len(line) > 0 {
+				line = line[:len(line)-1]
+				fmt.Fprint(conn, "\b \b")
+			}
+		default:
+			line = append(line, b)
+			_, _ = conn.Write([]byte{b})
+		}
 	}
 }

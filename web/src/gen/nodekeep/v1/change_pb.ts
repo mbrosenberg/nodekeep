@@ -6,6 +6,12 @@ import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2"
 import { enumDesc, fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv2";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
+import type { AddApp, ConfigureApp, ConnectGitHub, EditApp, RemoveApp, RestoreAppVersion } from "./app_pb";
+import { file_nodekeep_v1_app } from "./app_pb";
+import type { OpenTerminal } from "./container_pb";
+import { file_nodekeep_v1_container } from "./container_pb";
+import type { RemoveSecret, RestoreSecret, SetSecretAccess, SetSecrets, ShowRecoveryKey, ShowSecret } from "./secret_pb";
+import { file_nodekeep_v1_secret } from "./secret_pb";
 import type { SetUp } from "./settings_pb";
 import { file_nodekeep_v1_settings } from "./settings_pb";
 import type { Message } from "@bufbuild/protobuf";
@@ -14,7 +20,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/change.proto.
  */
 export const file_nodekeep_v1_change: GenFile = /*@__PURE__*/
-  fileDesc("Chhub2Rla2VlcC92MS9jaGFuZ2UucHJvdG8SC25vZGVrZWVwLnYxIu0BCgZDaGFuZ2USKAoIdW5kb19ydW4YASABKAsyFC5ub2Rla2VlcC52MS5VbmRvUnVuSAASLgoHcmVzdGFydBgCIAEoCzIbLm5vZGVrZWVwLnYxLldvcmtsb2FkVGFyZ2V0SAASKwoEc3RvcBgDIAEoCzIbLm5vZGVrZWVwLnYxLldvcmtsb2FkVGFyZ2V0SAASLAoFc3RhcnQYBCABKAsyGy5ub2Rla2VlcC52MS5Xb3JrbG9hZFRhcmdldEgAEiQKBnNldF91cBgFIAEoCzISLm5vZGVrZWVwLnYxLlNldFVwSABCCAoGY2hhbmdlIhkKB1VuZG9SdW4SDgoGcnVuX2lkGAEgASgJIjUKDldvcmtsb2FkVGFyZ2V0EhAKCHdvcmtsb2FkGAEgASgJEhEKCWNvbnRhaW5lchgCIAEoCSI4ChFQbGFuQ2hhbmdlUmVxdWVzdBIjCgZjaGFuZ2UYASABKAsyEy5ub2Rla2VlcC52MS5DaGFuZ2UiNQoSUGxhbkNoYW5nZVJlc3BvbnNlEh8KBHBsYW4YASABKAsyES5ub2Rla2VlcC52MS5QbGFuIiEKDkdldFBsYW5SZXF1ZXN0Eg8KB3BsYW5faWQYASABKAkiMgoPR2V0UGxhblJlc3BvbnNlEh8KBHBsYW4YASABKAsyES5ub2Rla2VlcC52MS5QbGFuIu0BCgRQbGFuEgoKAmlkGAEgASgJEg0KBXRpdGxlGAIgASgJEg0KBXN0ZXBzGAMgAygJEiwKC2RpZmZlcmVuY2VzGAQgAygLMhcubm9kZWtlZXAudjEuRGlmZmVyZW5jZRIQCgh3YXJuaW5ncxgFIAMoCRIQCghkb3dudGltZRgGIAEoCRISCgpvbl9mYWlsdXJlGAcgASgJEhUKDW5lZWRzX3Bhc3NrZXkYCCABKAgSDQoFbm9uY2UYCSABKAkSLwoLZXhwaXJlX3RpbWUYCiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIjoKCkRpZmZlcmVuY2USDQoFbGFiZWwYASABKAkSDgoGYmVmb3JlGAIgASgJEg0KBWFmdGVyGAMgASgJIjoKEEFwcGx5UGxhblJlcXVlc3QSDwoHcGxhbl9pZBgBIAEoCRIVCghpZF90b2tlbhgCIAEoCUIDgAEBIjIKEUFwcGx5UGxhblJlc3BvbnNlEh0KA3J1bhgBIAEoCzIQLm5vZGVrZWVwLnYxLlJ1biIiChBDYW5jZWxSdW5SZXF1ZXN0Eg4KBnJ1bl9pZBgBIAEoCSITChFDYW5jZWxSdW5SZXNwb25zZSKXAgoDUnVuEgoKAmlkGAEgASgJEg0KBXRpdGxlGAIgASgJEg0KBWFjdG9yGAMgASgJEiYKBnN0YXR1cxgEIAEoDjIWLm5vZGVrZWVwLnYxLlJ1blN0YXR1cxIuCgpzdGFydF90aW1lGAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIsCghlbmRfdGltZRgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDwoHc3VtbWFyeRgHIAEoCRIjCgVzdGVwcxgIIAMoCzIULm5vZGVrZWVwLnYxLlJ1blN0ZXASEAoIY2FuX3VuZG8YCSABKAgSGAoQdW5kb25lX2J5X3J1bl9pZBgKIAEoCSJBCgdSdW5TdGVwEg0KBXRpdGxlGAEgASgJEicKBnN0YXR1cxgCIAEoDjIXLm5vZGVrZWVwLnYxLlN0ZXBTdGF0dXMiIgoQU3RyZWFtUnVuUmVxdWVzdBIOCgZydW5faWQYASABKAkiWgoRU3RyZWFtUnVuUmVzcG9uc2USHQoDcnVuGAEgASgLMhAubm9kZWtlZXAudjEuUnVuEiYKBWxpbmVzGAIgAygLMhcubm9kZWtlZXAudjEuUnVuTG9nTGluZSJqCgpSdW5Mb2dMaW5lEigKBHRpbWUYASABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEiQKBWxldmVsGAIgASgOMhUubm9kZWtlZXAudjEuTG9nTGV2ZWwSDAoEdGV4dBgDIAEoCSIlChNHZXRSdW5SZXN1bHRSZXF1ZXN0Eg4KBnJ1bl9pZBgBIAEoCSJHChRHZXRSdW5SZXN1bHRSZXNwb25zZRINCgVsYWJlbBgBIAEoCRISCgV2YWx1ZRgCIAEoCUIDgAEBEgwKBGhpbnQYAyABKAkiFAoSV2F0Y2hFdmVudHNSZXF1ZXN0IjkKE1dhdGNoRXZlbnRzUmVzcG9uc2USIgoGdG9waWNzGAEgAygOMhIubm9kZWtlZXAudjEuVG9waWMqiQEKCVJ1blN0YXR1cxIaChZSVU5fU1RBVFVTX1VOU1BFQ0lGSUVEEAASFgoSUlVOX1NUQVRVU19SVU5OSU5HEAESGAoUUlVOX1NUQVRVU19TVUNDRUVERUQQAhIVChFSVU5fU1RBVFVTX0ZBSUxFRBADEhcKE1JVTl9TVEFUVVNfQ0FOQ0VMRUQQBCqhAQoKU3RlcFN0YXR1cxIbChdTVEVQX1NUQVRVU19VTlNQRUNJRklFRBAAEhcKE1NURVBfU1RBVFVTX1BFTkRJTkcQARIXChNTVEVQX1NUQVRVU19SVU5OSU5HEAISFAoQU1RFUF9TVEFUVVNfRE9ORRADEhYKElNURVBfU1RBVFVTX0ZBSUxFRBAEEhYKElNURVBfU1RBVFVTX1VORE9ORRAFKmUKCExvZ0xldmVsEhkKFUxPR19MRVZFTF9VTlNQRUNJRklFRBAAEhIKDkxPR19MRVZFTF9JTkZPEAESFQoRTE9HX0xFVkVMX1dBUk5JTkcQAhITCg9MT0dfTEVWRUxfRVJST1IQAypDCgVUb3BpYxIVChFUT1BJQ19VTlNQRUNJRklFRBAAEg4KClRPUElDX1JVTlMQARITCg9UT1BJQ19XT1JLTE9BRFMQAkJFWkNnaXRodWIuY29tL21icm9zZW5iZXJnL25vZGVrZWVwL2ludGVybmFsL2dlbi9ub2Rla2VlcC92MTtub2Rla2VlcHYxYgZwcm90bzM", [file_google_protobuf_timestamp, file_nodekeep_v1_settings]);
+  fileDesc("Chhub2Rla2VlcC92MS9jaGFuZ2UucHJvdG8SC25vZGVrZWVwLnYxIooHCgZDaGFuZ2USKAoIdW5kb19ydW4YASABKAsyFC5ub2Rla2VlcC52MS5VbmRvUnVuSAASLgoHcmVzdGFydBgCIAEoCzIbLm5vZGVrZWVwLnYxLldvcmtsb2FkVGFyZ2V0SAASKwoEc3RvcBgDIAEoCzIbLm5vZGVrZWVwLnYxLldvcmtsb2FkVGFyZ2V0SAASLAoFc3RhcnQYBCABKAsyGy5ub2Rla2VlcC52MS5Xb3JrbG9hZFRhcmdldEgAEiQKBnNldF91cBgFIAEoCzISLm5vZGVrZWVwLnYxLlNldFVwSAASJgoHYWRkX2FwcBgGIAEoCzITLm5vZGVrZWVwLnYxLkFkZEFwcEgAEigKCGVkaXRfYXBwGAcgASgLMhQubm9kZWtlZXAudjEuRWRpdEFwcEgAEjIKDWNvbmZpZ3VyZV9hcHAYCCABKAsyGS5ub2Rla2VlcC52MS5Db25maWd1cmVBcHBIABI9ChNyZXN0b3JlX2FwcF92ZXJzaW9uGAkgASgLMh4ubm9kZWtlZXAudjEuUmVzdG9yZUFwcFZlcnNpb25IABIsCgpyZW1vdmVfYXBwGAogASgLMhYubm9kZWtlZXAudjEuUmVtb3ZlQXBwSAASNAoOY29ubmVjdF9naXRodWIYCyABKAsyGi5ub2Rla2VlcC52MS5Db25uZWN0R2l0SHViSAASLgoLc2V0X3NlY3JldHMYDCABKAsyFy5ub2Rla2VlcC52MS5TZXRTZWNyZXRzSAASMgoNcmVtb3ZlX3NlY3JldBgNIAEoCzIZLm5vZGVrZWVwLnYxLlJlbW92ZVNlY3JldEgAEjQKDnJlc3RvcmVfc2VjcmV0GA4gASgLMhoubm9kZWtlZXAudjEuUmVzdG9yZVNlY3JldEgAEi4KC3Nob3dfc2VjcmV0GA8gASgLMhcubm9kZWtlZXAudjEuU2hvd1NlY3JldEgAEjkKEXNldF9zZWNyZXRfYWNjZXNzGBAgASgLMhwubm9kZWtlZXAudjEuU2V0U2VjcmV0QWNjZXNzSAASOQoRc2hvd19yZWNvdmVyeV9rZXkYESABKAsyHC5ub2Rla2VlcC52MS5TaG93UmVjb3ZlcnlLZXlIABIyCg1vcGVuX3Rlcm1pbmFsGBIgASgLMhkubm9kZWtlZXAudjEuT3BlblRlcm1pbmFsSABCCAoGY2hhbmdlIhkKB1VuZG9SdW4SDgoGcnVuX2lkGAEgASgJIjUKDldvcmtsb2FkVGFyZ2V0EhAKCHdvcmtsb2FkGAEgASgJEhEKCWNvbnRhaW5lchgCIAEoCSI4ChFQbGFuQ2hhbmdlUmVxdWVzdBIjCgZjaGFuZ2UYASABKAsyEy5ub2Rla2VlcC52MS5DaGFuZ2UiNQoSUGxhbkNoYW5nZVJlc3BvbnNlEh8KBHBsYW4YASABKAsyES5ub2Rla2VlcC52MS5QbGFuIiEKDkdldFBsYW5SZXF1ZXN0Eg8KB3BsYW5faWQYASABKAkiMgoPR2V0UGxhblJlc3BvbnNlEh8KBHBsYW4YASABKAsyES5ub2Rla2VlcC52MS5QbGFuIvwBCgRQbGFuEgoKAmlkGAEgASgJEg0KBXRpdGxlGAIgASgJEg0KBXN0ZXBzGAMgAygJEiwKC2RpZmZlcmVuY2VzGAQgAygLMhcubm9kZWtlZXAudjEuRGlmZmVyZW5jZRIQCgh3YXJuaW5ncxgFIAMoCRIQCghkb3dudGltZRgGIAEoCRISCgpvbl9mYWlsdXJlGAcgASgJEhUKDW5lZWRzX3Bhc3NrZXkYCCABKAgSDQoFbm9uY2UYCSABKAkSLwoLZXhwaXJlX3RpbWUYCiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg0KBWxpbmVzGAsgAygJIjoKCkRpZmZlcmVuY2USDQoFbGFiZWwYASABKAkSDgoGYmVmb3JlGAIgASgJEg0KBWFmdGVyGAMgASgJIjoKEEFwcGx5UGxhblJlcXVlc3QSDwoHcGxhbl9pZBgBIAEoCRIVCghpZF90b2tlbhgCIAEoCUIDgAEBIjIKEUFwcGx5UGxhblJlc3BvbnNlEh0KA3J1bhgBIAEoCzIQLm5vZGVrZWVwLnYxLlJ1biIiChBDYW5jZWxSdW5SZXF1ZXN0Eg4KBnJ1bl9pZBgBIAEoCSITChFDYW5jZWxSdW5SZXNwb25zZSKpAgoDUnVuEgoKAmlkGAEgASgJEg0KBXRpdGxlGAIgASgJEg0KBWFjdG9yGAMgASgJEiYKBnN0YXR1cxgEIAEoDjIWLm5vZGVrZWVwLnYxLlJ1blN0YXR1cxIuCgpzdGFydF90aW1lGAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIsCghlbmRfdGltZRgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDwoHc3VtbWFyeRgHIAEoCRIjCgVzdGVwcxgIIAMoCzIULm5vZGVrZWVwLnYxLlJ1blN0ZXASEAoIY2FuX3VuZG8YCSABKAgSGAoQdW5kb25lX2J5X3J1bl9pZBgKIAEoCRIQCgh0ZXJtaW5hbBgLIAEoCCJBCgdSdW5TdGVwEg0KBXRpdGxlGAEgASgJEicKBnN0YXR1cxgCIAEoDjIXLm5vZGVrZWVwLnYxLlN0ZXBTdGF0dXMiIgoQU3RyZWFtUnVuUmVxdWVzdBIOCgZydW5faWQYASABKAkiWgoRU3RyZWFtUnVuUmVzcG9uc2USHQoDcnVuGAEgASgLMhAubm9kZWtlZXAudjEuUnVuEiYKBWxpbmVzGAIgAygLMhcubm9kZWtlZXAudjEuUnVuTG9nTGluZSJqCgpSdW5Mb2dMaW5lEigKBHRpbWUYASABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEiQKBWxldmVsGAIgASgOMhUubm9kZWtlZXAudjEuTG9nTGV2ZWwSDAoEdGV4dBgDIAEoCSIlChNHZXRSdW5SZXN1bHRSZXF1ZXN0Eg4KBnJ1bl9pZBgBIAEoCSJHChRHZXRSdW5SZXN1bHRSZXNwb25zZRINCgVsYWJlbBgBIAEoCRISCgV2YWx1ZRgCIAEoCUIDgAEBEgwKBGhpbnQYAyABKAkiFAoSV2F0Y2hFdmVudHNSZXF1ZXN0IjkKE1dhdGNoRXZlbnRzUmVzcG9uc2USIgoGdG9waWNzGAEgAygOMhIubm9kZWtlZXAudjEuVG9waWMqiQEKCVJ1blN0YXR1cxIaChZSVU5fU1RBVFVTX1VOU1BFQ0lGSUVEEAASFgoSUlVOX1NUQVRVU19SVU5OSU5HEAESGAoUUlVOX1NUQVRVU19TVUNDRUVERUQQAhIVChFSVU5fU1RBVFVTX0ZBSUxFRBADEhcKE1JVTl9TVEFUVVNfQ0FOQ0VMRUQQBCqhAQoKU3RlcFN0YXR1cxIbChdTVEVQX1NUQVRVU19VTlNQRUNJRklFRBAAEhcKE1NURVBfU1RBVFVTX1BFTkRJTkcQARIXChNTVEVQX1NUQVRVU19SVU5OSU5HEAISFAoQU1RFUF9TVEFUVVNfRE9ORRADEhYKElNURVBfU1RBVFVTX0ZBSUxFRBAEEhYKElNURVBfU1RBVFVTX1VORE9ORRAFKmUKCExvZ0xldmVsEhkKFUxPR19MRVZFTF9VTlNQRUNJRklFRBAAEhIKDkxPR19MRVZFTF9JTkZPEAESFQoRTE9HX0xFVkVMX1dBUk5JTkcQAhITCg9MT0dfTEVWRUxfRVJST1IQAypWCgVUb3BpYxIVChFUT1BJQ19VTlNQRUNJRklFRBAAEg4KClRPUElDX1JVTlMQARITCg9UT1BJQ19XT1JLTE9BRFMQAhIRCg1UT1BJQ19TRUNSRVRTEANCRVpDZ2l0aHViLmNvbS9tYnJvc2VuYmVyZy9ub2Rla2VlcC9pbnRlcm5hbC9nZW4vbm9kZWtlZXAvdjE7bm9kZWtlZXB2MWIGcHJvdG8z", [file_google_protobuf_timestamp, file_nodekeep_v1_app, file_nodekeep_v1_container, file_nodekeep_v1_secret, file_nodekeep_v1_settings]);
 
 /**
  * Change is one thing that a user wants to change. A field with debug_redact holds a
@@ -56,6 +62,84 @@ export type Change = Message<"nodekeep.v1.Change"> & {
      */
     value: SetUp;
     case: "setUp";
+  } | {
+    /**
+     * @generated from field: nodekeep.v1.AddApp add_app = 6;
+     */
+    value: AddApp;
+    case: "addApp";
+  } | {
+    /**
+     * @generated from field: nodekeep.v1.EditApp edit_app = 7;
+     */
+    value: EditApp;
+    case: "editApp";
+  } | {
+    /**
+     * @generated from field: nodekeep.v1.ConfigureApp configure_app = 8;
+     */
+    value: ConfigureApp;
+    case: "configureApp";
+  } | {
+    /**
+     * @generated from field: nodekeep.v1.RestoreAppVersion restore_app_version = 9;
+     */
+    value: RestoreAppVersion;
+    case: "restoreAppVersion";
+  } | {
+    /**
+     * @generated from field: nodekeep.v1.RemoveApp remove_app = 10;
+     */
+    value: RemoveApp;
+    case: "removeApp";
+  } | {
+    /**
+     * @generated from field: nodekeep.v1.ConnectGitHub connect_github = 11;
+     */
+    value: ConnectGitHub;
+    case: "connectGithub";
+  } | {
+    /**
+     * @generated from field: nodekeep.v1.SetSecrets set_secrets = 12;
+     */
+    value: SetSecrets;
+    case: "setSecrets";
+  } | {
+    /**
+     * @generated from field: nodekeep.v1.RemoveSecret remove_secret = 13;
+     */
+    value: RemoveSecret;
+    case: "removeSecret";
+  } | {
+    /**
+     * @generated from field: nodekeep.v1.RestoreSecret restore_secret = 14;
+     */
+    value: RestoreSecret;
+    case: "restoreSecret";
+  } | {
+    /**
+     * @generated from field: nodekeep.v1.ShowSecret show_secret = 15;
+     */
+    value: ShowSecret;
+    case: "showSecret";
+  } | {
+    /**
+     * @generated from field: nodekeep.v1.SetSecretAccess set_secret_access = 16;
+     */
+    value: SetSecretAccess;
+    case: "setSecretAccess";
+  } | {
+    /**
+     * @generated from field: nodekeep.v1.ShowRecoveryKey show_recovery_key = 17;
+     */
+    value: ShowRecoveryKey;
+    case: "showRecoveryKey";
+  } | {
+    /**
+     * @generated from field: nodekeep.v1.OpenTerminal open_terminal = 18;
+     */
+    value: OpenTerminal;
+    case: "openTerminal";
   } | { case: undefined; value?: undefined };
 };
 
@@ -253,6 +337,13 @@ export type Plan = Message<"nodekeep.v1.Plan"> & {
    * @generated from field: google.protobuf.Timestamp expire_time = 10;
    */
   expireTime?: Timestamp | undefined;
+
+  /**
+   * Lines of a file that differ. Each starts with "+" or "-".
+   *
+   * @generated from field: repeated string lines = 11;
+   */
+  lines: string[];
 };
 
 /**
@@ -427,6 +518,13 @@ export type Run = Message<"nodekeep.v1.Run"> & {
    * @generated from field: string undone_by_run_id = 10;
    */
   undoneByRunId: string;
+
+  /**
+   * Whether it is a terminal that is still open.
+   *
+   * @generated from field: bool terminal = 11;
+   */
+  terminal: boolean;
 };
 
 /**
@@ -743,6 +841,11 @@ export enum Topic {
    * @generated from enum value: TOPIC_WORKLOADS = 2;
    */
   WORKLOADS = 2,
+
+  /**
+   * @generated from enum value: TOPIC_SECRETS = 3;
+   */
+  SECRETS = 3,
 }
 
 /**

@@ -45,35 +45,25 @@ var (
 // controls the host.
 var engineSockets = []string{"/var/run/docker.sock", "/run/docker.sock"}
 
-// Port is a published port. An empty HostPort means that the engine chooses one.
-type Port struct {
-	HostIP   string
-	HostPort string
-	// Container is the port and protocol inside the container, such as "80/tcp".
-	Container string
-}
-
 // Detail describes how a container was configured. It has the names of
 // environment variables only: their values are dropped while the response of the
 // engine is decoded.
 type Detail struct {
 	Image       string // as it was requested, for example "demo/photos:2.4.1"
-	Ports       []Port
-	MemoryLimit int64 // bytes, or zero
-	NanoCPUs    int64 // billionths of a CPU, or zero
+	MemoryLimit int64  // bytes, or zero
 	EnvKeys     []string
-	// ImageEnvKeys are the variables that the image defines. ImageKnown is false
-	// if the image no longer exists.
+	// ImageEnvKeys are the variables that the image defines.
 	ImageEnvKeys []string
-	ImageKnown   bool
 
 	State         string
-	Health        string
 	ExitCode      int
+	OutOfMemory   bool
+	Error         string    // why the engine could not start it
+	StartedAt     time.Time // zero if it never ran
+	Restarts      int
 	RestartPolicy string // "no" if there is none
-	// OneOff tells that the container was started with "docker compose run", so it
-	// is not part of the running stack.
-	OneOff bool
+	Mounts        []Mount
+	Addresses     []Address
 
 	// Confinement tells what limits the programs of the container.
 	Confinement Confinement
@@ -82,7 +72,20 @@ type Detail struct {
 	// tag as long as the tag stands for this image. Empty if the image no longer
 	// exists, or was never pulled.
 	ImageDigests []string
+	// ImageID is the digest of the image on this node.
+	ImageID string
 }
+
+// Mount is a volume or a folder of the node in a container.
+type Mount struct {
+	Target   string
+	Source   string // name of the volume, or path on the node
+	Volume   bool
+	ReadOnly bool
+}
+
+// Address is the place of a container in a network.
+type Address struct{ Network, IP string }
 
 // Confinement is how the engine confines a container, from "docker inspect". It
 // holds settings only, and nothing that a container keeps secret.
@@ -297,19 +300,20 @@ func (c *Client) Inspect(ctx context.Context, id string) (Detail, error) {
 	var container struct {
 		Image string
 		State struct {
-			Status   string
-			ExitCode int
-			Health   *struct{ Status string }
+			Status    string
+			ExitCode  int
+			OOMKilled bool
+			Error     string
+			StartedAt time.Time
 		}
-		Config struct {
-			Image  string
-			User   string
-			Env    []envKey
-			Labels map[string]string
+		RestartCount int
+		Config       struct {
+			Image string
+			User  string
+			Env   []envKey
 		}
 		HostConfig struct {
 			Memory         int64
-			NanoCPUs       int64 `json:"NanoCpus"`
 			RestartPolicy  struct{ Name string }
 			PortBindings   map[string][]binding
 			Privileged     bool
@@ -321,9 +325,12 @@ func (c *Client) Inspect(ctx context.Context, id string) (Detail, error) {
 			Binds       []string
 			NetworkMode string
 		}
-		Mounts          []struct{ Source string }
+		Mounts []struct {
+			Type, Name, Source, Destination string
+			RW                              bool
+		}
 		NetworkSettings struct {
-			Networks map[string]struct{}
+			Networks map[string]struct{ IPAddress string }
 			// What the engine has published in fact, also without a setting for it.
 			Ports map[string][]binding
 		}
@@ -331,25 +338,27 @@ func (c *Client) Inspect(ctx context.Context, id string) (Detail, error) {
 	if err := c.getJSON(ctx, "/containers/"+id+"/json", nil, &container); err != nil {
 		return Detail{}, err
 	}
+	state := container.State
 	detail := Detail{
-		Image:         container.Config.Image,
-		MemoryLimit:   container.HostConfig.Memory,
-		NanoCPUs:      container.HostConfig.NanoCPUs,
-		EnvKeys:       names(container.Config.Env),
-		State:         container.State.Status,
-		Health:        "none",
-		ExitCode:      container.State.ExitCode,
-		RestartPolicy: cmp.Or(container.HostConfig.RestartPolicy.Name, "no"),
-		OneOff:        strings.EqualFold(container.Config.Labels["com.docker.compose.oneoff"], "true"),
+		Image: container.Config.Image, ImageID: container.Image, MemoryLimit: container.HostConfig.Memory, EnvKeys: names(container.Config.Env),
+		State: state.Status, ExitCode: state.ExitCode, OutOfMemory: state.OOMKilled, Error: state.Error, StartedAt: state.StartedAt,
+		Restarts: container.RestartCount, RestartPolicy: cmp.Or(container.HostConfig.RestartPolicy.Name, "no"),
 	}
-	if container.State.Health != nil {
-		detail.Health = cmp.Or(container.State.Health.Status, "none")
+	if detail.StartedAt.Year() < 2000 { // The engine has a date for "never" too.
+		detail.StartedAt = time.Time{}
 	}
-	for port, bindings := range container.HostConfig.PortBindings {
-		for _, binding := range bindings {
-			detail.Ports = append(detail.Ports, Port{HostIP: binding.HostIP, HostPort: binding.HostPort, Container: port})
+	for _, mount := range container.Mounts {
+		item := Mount{Target: mount.Destination, Source: mount.Source, ReadOnly: !mount.RW, Volume: mount.Type == "volume"}
+		if item.Volume {
+			item.Source = mount.Name
 		}
+		detail.Mounts = append(detail.Mounts, item)
 	}
+	slices.SortFunc(detail.Mounts, func(a, b Mount) int { return cmp.Compare(a.Target, b.Target) })
+	for name, network := range container.NetworkSettings.Networks {
+		detail.Addresses = append(detail.Addresses, Address{name, network.IPAddress})
+	}
+	slices.SortFunc(detail.Addresses, func(a, b Address) int { return cmp.Compare(a.Network, b.Network) })
 
 	host := container.HostConfig
 	confinement := Confinement{
@@ -406,7 +415,7 @@ func (c *Client) Inspect(ctx context.Context, id string) (Detail, error) {
 	if err != nil {
 		return Detail{}, err
 	}
-	detail.ImageEnvKeys, detail.ImageKnown = names(image.Config.Env), true
+	detail.ImageEnvKeys = names(image.Config.Env)
 	for _, digest := range image.RepoDigests {
 		if validImageDigest.MatchString(digest) {
 			detail.ImageDigests = append(detail.ImageDigests, digest)

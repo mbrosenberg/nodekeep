@@ -8,10 +8,16 @@
 
 import type { GenFile, GenService } from "@bufbuild/protobuf/codegenv2";
 import { fileDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
+import type { CheckComposeRequestSchema, CheckComposeResponseSchema, DraftAppRequestSchema, DraftAppResponseSchema, GetAppRequestSchema, GetAppResponseSchema, ListAppVersionsRequestSchema, ListAppVersionsResponseSchema, ListRepositoriesRequestSchema, ListRepositoriesResponseSchema } from "./app_pb";
+import { file_nodekeep_v1_app } from "./app_pb";
 import type { ApplyPlanRequestSchema, ApplyPlanResponseSchema, CancelRunRequestSchema, CancelRunResponseSchema, GetPlanRequestSchema, GetPlanResponseSchema, GetRunResultRequestSchema, GetRunResultResponseSchema, PlanChangeRequestSchema, PlanChangeResponseSchema, StreamRunRequestSchema, StreamRunResponseSchema, WatchEventsRequestSchema, WatchEventsResponseSchema } from "./change_pb";
 import { file_nodekeep_v1_change } from "./change_pb";
+import type { GetContainerRequestSchema, GetContainerResponseSchema, ListSamplesRequestSchema, ListSamplesResponseSchema, StreamLogsRequestSchema, StreamLogsResponseSchema, StreamTerminalRequestSchema, StreamTerminalResponseSchema, WriteTerminalRequestSchema, WriteTerminalResponseSchema } from "./container_pb";
+import { file_nodekeep_v1_container } from "./container_pb";
 import type { ListHistoryRequestSchema, ListHistoryResponseSchema } from "./history_pb";
 import { file_nodekeep_v1_history } from "./history_pb";
+import type { GetSecretRequestSchema, GetSecretResponseSchema, GetVaultRequestSchema, GetVaultResponseSchema, ListSecretAccessRequestSchema, ListSecretAccessResponseSchema, ListSecretReadsRequestSchema, ListSecretReadsResponseSchema, ListSecretsRequestSchema, ListSecretsResponseSchema } from "./secret_pb";
+import { file_nodekeep_v1_secret } from "./secret_pb";
 import type { GetLoadRequestSchema, GetLoadResponseSchema, GetSessionRequestSchema, GetSessionResponseSchema, SignInRequestSchema, SignInResponseSchema, SignOutRequestSchema, SignOutResponseSchema } from "./session_pb";
 import { file_nodekeep_v1_session } from "./session_pb";
 import type { ListWorkloadsRequestSchema, ListWorkloadsResponseSchema } from "./workload_pb";
@@ -21,7 +27,7 @@ import { file_nodekeep_v1_workload } from "./workload_pb";
  * Describes the file nodekeep/v1/service.proto.
  */
 export const file_nodekeep_v1_service: GenFile = /*@__PURE__*/
-  fileDesc("Chlub2Rla2VlcC92MS9zZXJ2aWNlLnByb3RvEgtub2Rla2VlcC52MTKcBwoPTm9kZWtlZXBTZXJ2aWNlElIKCkdldFNlc3Npb24SHi5ub2Rla2VlcC52MS5HZXRTZXNzaW9uUmVxdWVzdBofLm5vZGVrZWVwLnYxLkdldFNlc3Npb25SZXNwb25zZSIDkAIBEkkKB0dldExvYWQSGy5ub2Rla2VlcC52MS5HZXRMb2FkUmVxdWVzdBocLm5vZGVrZWVwLnYxLkdldExvYWRSZXNwb25zZSIDkAIBElsKDUxpc3RXb3JrbG9hZHMSIS5ub2Rla2VlcC52MS5MaXN0V29ya2xvYWRzUmVxdWVzdBoiLm5vZGVrZWVwLnYxLkxpc3RXb3JrbG9hZHNSZXNwb25zZSIDkAIBElUKC0xpc3RIaXN0b3J5Eh8ubm9kZWtlZXAudjEuTGlzdEhpc3RvcnlSZXF1ZXN0GiAubm9kZWtlZXAudjEuTGlzdEhpc3RvcnlSZXNwb25zZSIDkAIBEk0KClBsYW5DaGFuZ2USHi5ub2Rla2VlcC52MS5QbGFuQ2hhbmdlUmVxdWVzdBofLm5vZGVrZWVwLnYxLlBsYW5DaGFuZ2VSZXNwb25zZRJJCgdHZXRQbGFuEhsubm9kZWtlZXAudjEuR2V0UGxhblJlcXVlc3QaHC5ub2Rla2VlcC52MS5HZXRQbGFuUmVzcG9uc2UiA5ACARJKCglBcHBseVBsYW4SHS5ub2Rla2VlcC52MS5BcHBseVBsYW5SZXF1ZXN0Gh4ubm9kZWtlZXAudjEuQXBwbHlQbGFuUmVzcG9uc2USSgoJQ2FuY2VsUnVuEh0ubm9kZWtlZXAudjEuQ2FuY2VsUnVuUmVxdWVzdBoeLm5vZGVrZWVwLnYxLkNhbmNlbFJ1blJlc3BvbnNlElEKCVN0cmVhbVJ1bhIdLm5vZGVrZWVwLnYxLlN0cmVhbVJ1blJlcXVlc3QaHi5ub2Rla2VlcC52MS5TdHJlYW1SdW5SZXNwb25zZSIDkAIBMAESWAoMR2V0UnVuUmVzdWx0EiAubm9kZWtlZXAudjEuR2V0UnVuUmVzdWx0UmVxdWVzdBohLm5vZGVrZWVwLnYxLkdldFJ1blJlc3VsdFJlc3BvbnNlIgOQAgESVwoLV2F0Y2hFdmVudHMSHy5ub2Rla2VlcC52MS5XYXRjaEV2ZW50c1JlcXVlc3QaIC5ub2Rla2VlcC52MS5XYXRjaEV2ZW50c1Jlc3BvbnNlIgOQAgEwATKZAQoOR2F0ZXdheVNlcnZpY2USQQoGU2lnbkluEhoubm9kZWtlZXAudjEuU2lnbkluUmVxdWVzdBobLm5vZGVrZWVwLnYxLlNpZ25JblJlc3BvbnNlEkQKB1NpZ25PdXQSGy5ub2Rla2VlcC52MS5TaWduT3V0UmVxdWVzdBocLm5vZGVrZWVwLnYxLlNpZ25PdXRSZXNwb25zZUJFWkNnaXRodWIuY29tL21icm9zZW5iZXJnL25vZGVrZWVwL2ludGVybmFsL2dlbi9ub2Rla2VlcC92MTtub2Rla2VlcHYxYgZwcm90bzM", [file_nodekeep_v1_change, file_nodekeep_v1_history, file_nodekeep_v1_session, file_nodekeep_v1_workload]);
+  fileDesc("Chlub2Rla2VlcC92MS9zZXJ2aWNlLnByb3RvEgtub2Rla2VlcC52MTLGEQoPTm9kZWtlZXBTZXJ2aWNlElIKCkdldFNlc3Npb24SHi5ub2Rla2VlcC52MS5HZXRTZXNzaW9uUmVxdWVzdBofLm5vZGVrZWVwLnYxLkdldFNlc3Npb25SZXNwb25zZSIDkAIBEkkKB0dldExvYWQSGy5ub2Rla2VlcC52MS5HZXRMb2FkUmVxdWVzdBocLm5vZGVrZWVwLnYxLkdldExvYWRSZXNwb25zZSIDkAIBElsKDUxpc3RXb3JrbG9hZHMSIS5ub2Rla2VlcC52MS5MaXN0V29ya2xvYWRzUmVxdWVzdBoiLm5vZGVrZWVwLnYxLkxpc3RXb3JrbG9hZHNSZXNwb25zZSIDkAIBElgKDEdldENvbnRhaW5lchIgLm5vZGVrZWVwLnYxLkdldENvbnRhaW5lclJlcXVlc3QaIS5ub2Rla2VlcC52MS5HZXRDb250YWluZXJSZXNwb25zZSIDkAIBElUKC0xpc3RTYW1wbGVzEh8ubm9kZWtlZXAudjEuTGlzdFNhbXBsZXNSZXF1ZXN0GiAubm9kZWtlZXAudjEuTGlzdFNhbXBsZXNSZXNwb25zZSIDkAIBElQKClN0cmVhbUxvZ3MSHi5ub2Rla2VlcC52MS5TdHJlYW1Mb2dzUmVxdWVzdBofLm5vZGVrZWVwLnYxLlN0cmVhbUxvZ3NSZXNwb25zZSIDkAIBMAESRgoGR2V0QXBwEhoubm9kZWtlZXAudjEuR2V0QXBwUmVxdWVzdBobLm5vZGVrZWVwLnYxLkdldEFwcFJlc3BvbnNlIgOQAgESYQoPTGlzdEFwcFZlcnNpb25zEiMubm9kZWtlZXAudjEuTGlzdEFwcFZlcnNpb25zUmVxdWVzdBokLm5vZGVrZWVwLnYxLkxpc3RBcHBWZXJzaW9uc1Jlc3BvbnNlIgOQAgESZAoQTGlzdFJlcG9zaXRvcmllcxIkLm5vZGVrZWVwLnYxLkxpc3RSZXBvc2l0b3JpZXNSZXF1ZXN0GiUubm9kZWtlZXAudjEuTGlzdFJlcG9zaXRvcmllc1Jlc3BvbnNlIgOQAgESRwoIRHJhZnRBcHASHC5ub2Rla2VlcC52MS5EcmFmdEFwcFJlcXVlc3QaHS5ub2Rla2VlcC52MS5EcmFmdEFwcFJlc3BvbnNlElMKDENoZWNrQ29tcG9zZRIgLm5vZGVrZWVwLnYxLkNoZWNrQ29tcG9zZVJlcXVlc3QaIS5ub2Rla2VlcC52MS5DaGVja0NvbXBvc2VSZXNwb25zZRJVCgtMaXN0U2VjcmV0cxIfLm5vZGVrZWVwLnYxLkxpc3RTZWNyZXRzUmVxdWVzdBogLm5vZGVrZWVwLnYxLkxpc3RTZWNyZXRzUmVzcG9uc2UiA5ACARJPCglHZXRTZWNyZXQSHS5ub2Rla2VlcC52MS5HZXRTZWNyZXRSZXF1ZXN0Gh4ubm9kZWtlZXAudjEuR2V0U2VjcmV0UmVzcG9uc2UiA5ACARJkChBMaXN0U2VjcmV0QWNjZXNzEiQubm9kZWtlZXAudjEuTGlzdFNlY3JldEFjY2Vzc1JlcXVlc3QaJS5ub2Rla2VlcC52MS5MaXN0U2VjcmV0QWNjZXNzUmVzcG9uc2UiA5ACARJhCg9MaXN0U2VjcmV0UmVhZHMSIy5ub2Rla2VlcC52MS5MaXN0U2VjcmV0UmVhZHNSZXF1ZXN0GiQubm9kZWtlZXAudjEuTGlzdFNlY3JldFJlYWRzUmVzcG9uc2UiA5ACARJMCghHZXRWYXVsdBIcLm5vZGVrZWVwLnYxLkdldFZhdWx0UmVxdWVzdBodLm5vZGVrZWVwLnYxLkdldFZhdWx0UmVzcG9uc2UiA5ACARJVCgtMaXN0SGlzdG9yeRIfLm5vZGVrZWVwLnYxLkxpc3RIaXN0b3J5UmVxdWVzdBogLm5vZGVrZWVwLnYxLkxpc3RIaXN0b3J5UmVzcG9uc2UiA5ACARJNCgpQbGFuQ2hhbmdlEh4ubm9kZWtlZXAudjEuUGxhbkNoYW5nZVJlcXVlc3QaHy5ub2Rla2VlcC52MS5QbGFuQ2hhbmdlUmVzcG9uc2USSQoHR2V0UGxhbhIbLm5vZGVrZWVwLnYxLkdldFBsYW5SZXF1ZXN0Ghwubm9kZWtlZXAudjEuR2V0UGxhblJlc3BvbnNlIgOQAgESSgoJQXBwbHlQbGFuEh0ubm9kZWtlZXAudjEuQXBwbHlQbGFuUmVxdWVzdBoeLm5vZGVrZWVwLnYxLkFwcGx5UGxhblJlc3BvbnNlEkoKCUNhbmNlbFJ1bhIdLm5vZGVrZWVwLnYxLkNhbmNlbFJ1blJlcXVlc3QaHi5ub2Rla2VlcC52MS5DYW5jZWxSdW5SZXNwb25zZRJRCglTdHJlYW1SdW4SHS5ub2Rla2VlcC52MS5TdHJlYW1SdW5SZXF1ZXN0Gh4ubm9kZWtlZXAudjEuU3RyZWFtUnVuUmVzcG9uc2UiA5ACATABElgKDEdldFJ1blJlc3VsdBIgLm5vZGVrZWVwLnYxLkdldFJ1blJlc3VsdFJlcXVlc3QaIS5ub2Rla2VlcC52MS5HZXRSdW5SZXN1bHRSZXNwb25zZSIDkAIBElsKDlN0cmVhbVRlcm1pbmFsEiIubm9kZWtlZXAudjEuU3RyZWFtVGVybWluYWxSZXF1ZXN0GiMubm9kZWtlZXAudjEuU3RyZWFtVGVybWluYWxSZXNwb25zZTABElYKDVdyaXRlVGVybWluYWwSIS5ub2Rla2VlcC52MS5Xcml0ZVRlcm1pbmFsUmVxdWVzdBoiLm5vZGVrZWVwLnYxLldyaXRlVGVybWluYWxSZXNwb25zZRJXCgtXYXRjaEV2ZW50cxIfLm5vZGVrZWVwLnYxLldhdGNoRXZlbnRzUmVxdWVzdBogLm5vZGVrZWVwLnYxLldhdGNoRXZlbnRzUmVzcG9uc2UiA5ACATABMpkBCg5HYXRld2F5U2VydmljZRJBCgZTaWduSW4SGi5ub2Rla2VlcC52MS5TaWduSW5SZXF1ZXN0Ghsubm9kZWtlZXAudjEuU2lnbkluUmVzcG9uc2USRAoHU2lnbk91dBIbLm5vZGVrZWVwLnYxLlNpZ25PdXRSZXF1ZXN0Ghwubm9kZWtlZXAudjEuU2lnbk91dFJlc3BvbnNlQkVaQ2dpdGh1Yi5jb20vbWJyb3NlbmJlcmcvbm9kZWtlZXAvaW50ZXJuYWwvZ2VuL25vZGVrZWVwL3YxO25vZGVrZWVwdjFiBnByb3RvMw", [file_nodekeep_v1_app, file_nodekeep_v1_change, file_nodekeep_v1_container, file_nodekeep_v1_history, file_nodekeep_v1_secret, file_nodekeep_v1_session, file_nodekeep_v1_workload]);
 
 /**
  * NodekeepService is everything that Nodekeep can show and do.
@@ -61,6 +67,136 @@ export const NodekeepService: GenService<{
     methodKind: "unary";
     input: typeof ListWorkloadsRequestSchema;
     output: typeof ListWorkloadsResponseSchema;
+  },
+  /**
+   * GetContainer describes one container.
+   *
+   * @generated from rpc nodekeep.v1.NodekeepService.GetContainer
+   */
+  getContainer: {
+    methodKind: "unary";
+    input: typeof GetContainerRequestSchema;
+    output: typeof GetContainerResponseSchema;
+  },
+  /**
+   * ListSamples returns how busy a container or the node was.
+   *
+   * @generated from rpc nodekeep.v1.NodekeepService.ListSamples
+   */
+  listSamples: {
+    methodKind: "unary";
+    input: typeof ListSamplesRequestSchema;
+    output: typeof ListSamplesResponseSchema;
+  },
+  /**
+   * StreamLogs returns what containers write, and follows it.
+   *
+   * @generated from rpc nodekeep.v1.NodekeepService.StreamLogs
+   */
+  streamLogs: {
+    methodKind: "server_streaming";
+    input: typeof StreamLogsRequestSchema;
+    output: typeof StreamLogsResponseSchema;
+  },
+  /**
+   * GetApp describes one app.
+   *
+   * @generated from rpc nodekeep.v1.NodekeepService.GetApp
+   */
+  getApp: {
+    methodKind: "unary";
+    input: typeof GetAppRequestSchema;
+    output: typeof GetAppResponseSchema;
+  },
+  /**
+   * ListAppVersions returns what an app was before.
+   *
+   * @generated from rpc nodekeep.v1.NodekeepService.ListAppVersions
+   */
+  listAppVersions: {
+    methodKind: "unary";
+    input: typeof ListAppVersionsRequestSchema;
+    output: typeof ListAppVersionsResponseSchema;
+  },
+  /**
+   * ListRepositories returns the repositories on GitHub that Nodekeep can read.
+   *
+   * @generated from rpc nodekeep.v1.NodekeepService.ListRepositories
+   */
+  listRepositories: {
+    methodKind: "unary";
+    input: typeof ListRepositoriesRequestSchema;
+    output: typeof ListRepositoriesResponseSchema;
+  },
+  /**
+   * DraftApp proposes how to run something, and changes nothing.
+   *
+   * @generated from rpc nodekeep.v1.NodekeepService.DraftApp
+   */
+  draftApp: {
+    methodKind: "unary";
+    input: typeof DraftAppRequestSchema;
+    output: typeof DraftAppResponseSchema;
+  },
+  /**
+   * CheckCompose says what a Compose file describes, and what is wrong with it.
+   *
+   * @generated from rpc nodekeep.v1.NodekeepService.CheckCompose
+   */
+  checkCompose: {
+    methodKind: "unary";
+    input: typeof CheckComposeRequestSchema;
+    output: typeof CheckComposeResponseSchema;
+  },
+  /**
+   * ListSecrets returns all secrets, without their values.
+   *
+   * @generated from rpc nodekeep.v1.NodekeepService.ListSecrets
+   */
+  listSecrets: {
+    methodKind: "unary";
+    input: typeof ListSecretsRequestSchema;
+    output: typeof ListSecretsResponseSchema;
+  },
+  /**
+   * GetSecret describes one secret, without its value.
+   *
+   * @generated from rpc nodekeep.v1.NodekeepService.GetSecret
+   */
+  getSecret: {
+    methodKind: "unary";
+    input: typeof GetSecretRequestSchema;
+    output: typeof GetSecretResponseSchema;
+  },
+  /**
+   * ListSecretAccess tells how each app gets its secrets.
+   *
+   * @generated from rpc nodekeep.v1.NodekeepService.ListSecretAccess
+   */
+  listSecretAccess: {
+    methodKind: "unary";
+    input: typeof ListSecretAccessRequestSchema;
+    output: typeof ListSecretAccessResponseSchema;
+  },
+  /**
+   * ListSecretReads tells who has read what.
+   *
+   * @generated from rpc nodekeep.v1.NodekeepService.ListSecretReads
+   */
+  listSecretReads: {
+    methodKind: "unary";
+    input: typeof ListSecretReadsRequestSchema;
+    output: typeof ListSecretReadsResponseSchema;
+  },
+  /**
+   * GetVault returns the state of OpenBao.
+   *
+   * @generated from rpc nodekeep.v1.NodekeepService.GetVault
+   */
+  getVault: {
+    methodKind: "unary";
+    input: typeof GetVaultRequestSchema;
+    output: typeof GetVaultResponseSchema;
   },
   /**
    * ListHistory returns what happened, newest first.
@@ -133,6 +269,26 @@ export const NodekeepService: GenService<{
     methodKind: "unary";
     input: typeof GetRunResultRequestSchema;
     output: typeof GetRunResultResponseSchema;
+  },
+  /**
+   * StreamTerminal returns what the shell of a terminal writes.
+   *
+   * @generated from rpc nodekeep.v1.NodekeepService.StreamTerminal
+   */
+  streamTerminal: {
+    methodKind: "server_streaming";
+    input: typeof StreamTerminalRequestSchema;
+    output: typeof StreamTerminalResponseSchema;
+  },
+  /**
+   * WriteTerminal sends what the user types in a terminal.
+   *
+   * @generated from rpc nodekeep.v1.NodekeepService.WriteTerminal
+   */
+  writeTerminal: {
+    methodKind: "unary";
+    input: typeof WriteTerminalRequestSchema;
+    output: typeof WriteTerminalResponseSchema;
   },
   /**
    * WatchEvents tells which data has changed, so that a view can load it again.

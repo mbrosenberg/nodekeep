@@ -1,14 +1,19 @@
 import { timestampMs } from '@bufbuild/protobuf/wkt'
+import { useQuery } from '@tanstack/react-query'
 import { useParams } from '@tanstack/react-router'
-import { memo, type ReactNode, useEffect, useRef, useState } from 'react'
+import { lazy, type ReactNode, Suspense, useEffect, useMemo, useState } from 'react'
 import { api, messageOf } from '../api'
 import { LogLevel, type Run, type RunLogLine, RunStatus, StepStatus } from '../gen/nodekeep/v1/change_pb'
 import { Button, ChangeButton } from '../ui/action'
-import { clockWithSeconds, count, duration, nameOf } from '../ui/format'
+import { clockWithSeconds, duration, nameOf } from '../ui/format'
 import { Icon, type IconName } from '../ui/icons'
+import { Log, type LogLine } from '../ui/log'
 import { useNotice } from '../ui/notice-context'
 import { Note, Page, Section, Status, type Tone } from '../ui/parts'
 import { runStatuses } from './run-status'
+
+// Few people ever open one, and it is as large as everything else together.
+const Terminal = lazy(() => import('../ui/terminal'))
 
 /** Follows a run until its end, also after the connection was lost. */
 function useRun(id: string) {
@@ -48,12 +53,7 @@ const steps: Record<StepStatus, { icon: IconName; text: string; className: strin
   [StepStatus.UNDONE]: { icon: 'backups', text: 'taken back', className: 'text-medium' },
 }
 
-const levels: Record<LogLevel, string> = {
-  [LogLevel.UNSPECIFIED]: '',
-  [LogLevel.INFO]: '',
-  [LogLevel.WARNING]: 'text-medium',
-  [LogLevel.ERROR]: 'text-critical',
-}
+const levels: Partial<Record<LogLevel, LogLine['level']>> = { [LogLevel.WARNING]: 'warning', [LogLevel.ERROR]: 'problem' }
 
 /** How long a run has taken so far. A component of its own, because it changes each second. */
 function Took({ run }: { run: Run }) {
@@ -67,46 +67,6 @@ function Took({ run }: { run: Run }) {
   return startTime ? duration((endTime ? timestampMs(endTime) : now) - timestampMs(startTime)) : ''
 }
 
-const Log = memo(function Log({ lines, running, name }: { lines: RunLogLine[]; running: boolean; name: string }) {
-  const [problems, setProblems] = useState(false)
-  const box = useRef<HTMLOListElement>(null)
-  const shown = problems ? lines.filter((line) => line.level > LogLevel.INFO) : lines
-  useEffect(() => {
-    if (running) box.current?.scrollTo({ top: box.current.scrollHeight })
-  }, [shown.length, running])
-  const download = () => {
-    const text = lines.map((line) => `${line.time ? clockWithSeconds(line.time) : ''} ${line.text}`).join('\n')
-    const link = document.createElement('a')
-    link.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }))
-    link.download = `${name}.log`
-    link.click()
-    URL.revokeObjectURL(link.href)
-  }
-  return (
-    <Section
-      title="Log"
-      note={count(lines.length, 'line')}
-      actions={
-        <>
-          <Button word="Only problems" pressed={problems} onClick={() => setProblems(!problems)} />
-          <Button word="Download" onClick={download} disabled={lines.length === 0} />
-        </>
-      }
-    >
-      <ol ref={box} tabIndex={0} aria-label="Log" className="border-line bg-log max-h-[70vh] overflow-auto rounded-[10px] border py-2 text-[12.5px]">
-        {shown.map((line, index) => (
-          <li key={index} className={`flex gap-4 px-4 py-0.5 whitespace-pre ${levels[line.level]}`}>
-            <span className="text-muted">{line.time && clockWithSeconds(line.time)}</span>
-            {line.text}
-          </li>
-        ))}
-        {running && <li className="text-muted px-4 py-0.5">waiting for more output</li>}
-        {!running && shown.length === 0 && <li className="text-muted px-4 py-0.5">Nothing.</li>}
-      </ol>
-    </Section>
-  )
-})
-
 function Fact({ name, children }: { name: string; children: ReactNode }) {
   return (
     <div>
@@ -116,11 +76,35 @@ function Fact({ name, children }: { name: string; children: ReactNode }) {
   )
 }
 
+/** What the run has made for the user who started it, such as a link. The node forgets it soon. */
+function Result({ run }: { run: string }) {
+  const result = useQuery({
+    queryKey: ['run-result', run],
+    queryFn: ({ signal }) => api.getRunResult({ runId: run }, { signal }).catch(() => null),
+    // Nobody finds a secret in the memory of the page after leaving it.
+    gcTime: 0,
+  })
+  const [copied, setCopied] = useState(false)
+  const notice = useNotice()
+  if (!result.data) return null
+  const { label, value, hint } = result.data
+  const copy = () => navigator.clipboard.writeText(value).then(() => setCopied(true), () => notice('The browser does not allow it. Select the value instead.'))
+  return (
+    <Section title={label} note={hint}>
+      <div className="border-primary bg-log flex flex-wrap items-center gap-4 rounded-[10px] border px-4 py-3">
+        <code className="min-w-0 flex-1 basis-60 break-all whitespace-pre-wrap">{value}</code>
+        <Button word={copied ? 'Copied' : 'Copy'} onClick={() => void copy()} />
+      </div>
+    </Section>
+  )
+}
+
 export function RunPage() {
   const { id } = useParams({ from: '/runs/$id' })
   const { run, lines, error } = useRun(id)
   const notice = useNotice()
   const running = run?.status === RunStatus.RUNNING
+  const shown = useMemo(() => lines.map((line): LogLine => ({ time: line.time, text: line.text, level: levels[line.level] })), [lines])
   const path = [{ title: 'History', link: { to: '/history' } as const }]
   if (!run) {
     return (
@@ -138,12 +122,13 @@ export function RunPage() {
       status={<Status tone={status.tone}>{status.text}</Status>}
       actions={
         <>
-          {running && <Button word="Cancel" onClick={() => void cancel()} />}
+          {running && <Button word={run.terminal ? 'End' : 'Cancel'} onClick={() => void cancel()} />}
           {run.canUndo && <ChangeButton word="Undo" subject={run.title} change={{ case: 'undoRun', value: { runId: id } }} />}
         </>
       }
     >
       {run.status === RunStatus.FAILED && <Note title="This did not work">{run.summary}</Note>}
+      {run.status === RunStatus.SUCCEEDED && <Result run={id} />}
       <dl className="card flex flex-wrap gap-x-9 gap-y-3 px-4 py-3.5">
         <Fact name="Started by">{nameOf(run.actor)}</Fact>
         <Fact name="Started">{run.startTime && clockWithSeconds(run.startTime)}</Fact>
@@ -152,6 +137,11 @@ export function RunPage() {
         </Fact>
         <Fact name="Result">{running ? 'Not known yet' : run.summary}</Fact>
       </dl>
+      {run.terminal && (
+        <Suspense fallback={<p role="status">Loading</p>}>
+          <Terminal run={id} />
+        </Suspense>
+      )}
       <div className="flex flex-wrap items-start gap-5">
         <div className="min-w-0 flex-[1_1_280px]">
           <Section title="Steps">
@@ -174,7 +164,7 @@ export function RunPage() {
           </Section>
         </div>
         <div className="min-w-0 flex-[3_1_480px] max-md:basis-full">
-          <Log lines={lines} running={running} name={run.title} />
+          <Log lines={shown} live={running} name={run.title} />
         </div>
       </div>
     </Page>

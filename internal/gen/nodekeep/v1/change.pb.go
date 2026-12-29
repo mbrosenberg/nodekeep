@@ -196,6 +196,7 @@ const (
 	Topic_TOPIC_UNSPECIFIED Topic = 0
 	Topic_TOPIC_RUNS        Topic = 1
 	Topic_TOPIC_WORKLOADS   Topic = 2
+	Topic_TOPIC_SECRETS     Topic = 3
 )
 
 // Enum value maps for Topic.
@@ -204,11 +205,13 @@ var (
 		0: "TOPIC_UNSPECIFIED",
 		1: "TOPIC_RUNS",
 		2: "TOPIC_WORKLOADS",
+		3: "TOPIC_SECRETS",
 	}
 	Topic_value = map[string]int32{
 		"TOPIC_UNSPECIFIED": 0,
 		"TOPIC_RUNS":        1,
 		"TOPIC_WORKLOADS":   2,
+		"TOPIC_SECRETS":     3,
 	}
 )
 
@@ -250,6 +253,19 @@ type Change struct {
 	//	*Change_Stop
 	//	*Change_Start
 	//	*Change_SetUp
+	//	*Change_AddApp
+	//	*Change_EditApp
+	//	*Change_ConfigureApp
+	//	*Change_RestoreAppVersion
+	//	*Change_RemoveApp
+	//	*Change_ConnectGithub
+	//	*Change_SetSecrets
+	//	*Change_RemoveSecret
+	//	*Change_RestoreSecret
+	//	*Change_ShowSecret
+	//	*Change_SetSecretAccess
+	//	*Change_ShowRecoveryKey
+	//	*Change_OpenTerminal
 	Change        isChange_Change `protobuf_oneof:"change"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -337,6 +353,123 @@ func (x *Change) GetSetUp() *SetUp {
 	return nil
 }
 
+func (x *Change) GetAddApp() *AddApp {
+	if x != nil {
+		if x, ok := x.Change.(*Change_AddApp); ok {
+			return x.AddApp
+		}
+	}
+	return nil
+}
+
+func (x *Change) GetEditApp() *EditApp {
+	if x != nil {
+		if x, ok := x.Change.(*Change_EditApp); ok {
+			return x.EditApp
+		}
+	}
+	return nil
+}
+
+func (x *Change) GetConfigureApp() *ConfigureApp {
+	if x != nil {
+		if x, ok := x.Change.(*Change_ConfigureApp); ok {
+			return x.ConfigureApp
+		}
+	}
+	return nil
+}
+
+func (x *Change) GetRestoreAppVersion() *RestoreAppVersion {
+	if x != nil {
+		if x, ok := x.Change.(*Change_RestoreAppVersion); ok {
+			return x.RestoreAppVersion
+		}
+	}
+	return nil
+}
+
+func (x *Change) GetRemoveApp() *RemoveApp {
+	if x != nil {
+		if x, ok := x.Change.(*Change_RemoveApp); ok {
+			return x.RemoveApp
+		}
+	}
+	return nil
+}
+
+func (x *Change) GetConnectGithub() *ConnectGitHub {
+	if x != nil {
+		if x, ok := x.Change.(*Change_ConnectGithub); ok {
+			return x.ConnectGithub
+		}
+	}
+	return nil
+}
+
+func (x *Change) GetSetSecrets() *SetSecrets {
+	if x != nil {
+		if x, ok := x.Change.(*Change_SetSecrets); ok {
+			return x.SetSecrets
+		}
+	}
+	return nil
+}
+
+func (x *Change) GetRemoveSecret() *RemoveSecret {
+	if x != nil {
+		if x, ok := x.Change.(*Change_RemoveSecret); ok {
+			return x.RemoveSecret
+		}
+	}
+	return nil
+}
+
+func (x *Change) GetRestoreSecret() *RestoreSecret {
+	if x != nil {
+		if x, ok := x.Change.(*Change_RestoreSecret); ok {
+			return x.RestoreSecret
+		}
+	}
+	return nil
+}
+
+func (x *Change) GetShowSecret() *ShowSecret {
+	if x != nil {
+		if x, ok := x.Change.(*Change_ShowSecret); ok {
+			return x.ShowSecret
+		}
+	}
+	return nil
+}
+
+func (x *Change) GetSetSecretAccess() *SetSecretAccess {
+	if x != nil {
+		if x, ok := x.Change.(*Change_SetSecretAccess); ok {
+			return x.SetSecretAccess
+		}
+	}
+	return nil
+}
+
+func (x *Change) GetShowRecoveryKey() *ShowRecoveryKey {
+	if x != nil {
+		if x, ok := x.Change.(*Change_ShowRecoveryKey); ok {
+			return x.ShowRecoveryKey
+		}
+	}
+	return nil
+}
+
+func (x *Change) GetOpenTerminal() *OpenTerminal {
+	if x != nil {
+		if x, ok := x.Change.(*Change_OpenTerminal); ok {
+			return x.OpenTerminal
+		}
+	}
+	return nil
+}
+
 type isChange_Change interface {
 	isChange_Change()
 }
@@ -361,6 +494,58 @@ type Change_SetUp struct {
 	SetUp *SetUp `protobuf:"bytes,5,opt,name=set_up,json=setUp,proto3,oneof"`
 }
 
+type Change_AddApp struct {
+	AddApp *AddApp `protobuf:"bytes,6,opt,name=add_app,json=addApp,proto3,oneof"`
+}
+
+type Change_EditApp struct {
+	EditApp *EditApp `protobuf:"bytes,7,opt,name=edit_app,json=editApp,proto3,oneof"`
+}
+
+type Change_ConfigureApp struct {
+	ConfigureApp *ConfigureApp `protobuf:"bytes,8,opt,name=configure_app,json=configureApp,proto3,oneof"`
+}
+
+type Change_RestoreAppVersion struct {
+	RestoreAppVersion *RestoreAppVersion `protobuf:"bytes,9,opt,name=restore_app_version,json=restoreAppVersion,proto3,oneof"`
+}
+
+type Change_RemoveApp struct {
+	RemoveApp *RemoveApp `protobuf:"bytes,10,opt,name=remove_app,json=removeApp,proto3,oneof"`
+}
+
+type Change_ConnectGithub struct {
+	ConnectGithub *ConnectGitHub `protobuf:"bytes,11,opt,name=connect_github,json=connectGithub,proto3,oneof"`
+}
+
+type Change_SetSecrets struct {
+	SetSecrets *SetSecrets `protobuf:"bytes,12,opt,name=set_secrets,json=setSecrets,proto3,oneof"`
+}
+
+type Change_RemoveSecret struct {
+	RemoveSecret *RemoveSecret `protobuf:"bytes,13,opt,name=remove_secret,json=removeSecret,proto3,oneof"`
+}
+
+type Change_RestoreSecret struct {
+	RestoreSecret *RestoreSecret `protobuf:"bytes,14,opt,name=restore_secret,json=restoreSecret,proto3,oneof"`
+}
+
+type Change_ShowSecret struct {
+	ShowSecret *ShowSecret `protobuf:"bytes,15,opt,name=show_secret,json=showSecret,proto3,oneof"`
+}
+
+type Change_SetSecretAccess struct {
+	SetSecretAccess *SetSecretAccess `protobuf:"bytes,16,opt,name=set_secret_access,json=setSecretAccess,proto3,oneof"`
+}
+
+type Change_ShowRecoveryKey struct {
+	ShowRecoveryKey *ShowRecoveryKey `protobuf:"bytes,17,opt,name=show_recovery_key,json=showRecoveryKey,proto3,oneof"`
+}
+
+type Change_OpenTerminal struct {
+	OpenTerminal *OpenTerminal `protobuf:"bytes,18,opt,name=open_terminal,json=openTerminal,proto3,oneof"`
+}
+
 func (*Change_UndoRun) isChange_Change() {}
 
 func (*Change_Restart) isChange_Change() {}
@@ -370,6 +555,32 @@ func (*Change_Stop) isChange_Change() {}
 func (*Change_Start) isChange_Change() {}
 
 func (*Change_SetUp) isChange_Change() {}
+
+func (*Change_AddApp) isChange_Change() {}
+
+func (*Change_EditApp) isChange_Change() {}
+
+func (*Change_ConfigureApp) isChange_Change() {}
+
+func (*Change_RestoreAppVersion) isChange_Change() {}
+
+func (*Change_RemoveApp) isChange_Change() {}
+
+func (*Change_ConnectGithub) isChange_Change() {}
+
+func (*Change_SetSecrets) isChange_Change() {}
+
+func (*Change_RemoveSecret) isChange_Change() {}
+
+func (*Change_RestoreSecret) isChange_Change() {}
+
+func (*Change_ShowSecret) isChange_Change() {}
+
+func (*Change_SetSecretAccess) isChange_Change() {}
+
+func (*Change_ShowRecoveryKey) isChange_Change() {}
+
+func (*Change_OpenTerminal) isChange_Change() {}
 
 // UndoRun takes back what a run has done.
 type UndoRun struct {
@@ -667,8 +878,10 @@ type Plan struct {
 	NeedsPasskey bool `protobuf:"varint,8,opt,name=needs_passkey,json=needsPasskey,proto3" json:"needs_passkey,omitempty"`
 	// The identity provider must put this into the ID token that confirms the plan. No other
 	// plan has the same one.
-	Nonce         string                 `protobuf:"bytes,9,opt,name=nonce,proto3" json:"nonce,omitempty"`
-	ExpireTime    *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=expire_time,json=expireTime,proto3" json:"expire_time,omitempty"`
+	Nonce      string                 `protobuf:"bytes,9,opt,name=nonce,proto3" json:"nonce,omitempty"`
+	ExpireTime *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=expire_time,json=expireTime,proto3" json:"expire_time,omitempty"`
+	// Lines of a file that differ. Each starts with "+" or "-".
+	Lines         []string `protobuf:"bytes,11,rep,name=lines,proto3" json:"lines,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -769,6 +982,13 @@ func (x *Plan) GetNonce() string {
 func (x *Plan) GetExpireTime() *timestamppb.Timestamp {
 	if x != nil {
 		return x.ExpireTime
+	}
+	return nil
+}
+
+func (x *Plan) GetLines() []string {
+	if x != nil {
+		return x.Lines
 	}
 	return nil
 }
@@ -1029,6 +1249,8 @@ type Run struct {
 	CanUndo bool `protobuf:"varint,9,opt,name=can_undo,json=canUndo,proto3" json:"can_undo,omitempty"`
 	// The run that took this one back, if any.
 	UndoneByRunId string `protobuf:"bytes,10,opt,name=undone_by_run_id,json=undoneByRunId,proto3" json:"undone_by_run_id,omitempty"`
+	// Whether it is a terminal that is still open.
+	Terminal      bool `protobuf:"varint,11,opt,name=terminal,proto3" json:"terminal,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1131,6 +1353,13 @@ func (x *Run) GetUndoneByRunId() string {
 		return x.UndoneByRunId
 	}
 	return ""
+}
+
+func (x *Run) GetTerminal() bool {
+	if x != nil {
+		return x.Terminal
+	}
+	return false
 }
 
 type RunStep struct {
@@ -1536,13 +1765,30 @@ var File_nodekeep_v1_change_proto protoreflect.FileDescriptor
 
 const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\n" +
-	"\x18nodekeep/v1/change.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1anodekeep/v1/settings.proto\"\x93\x02\n" +
+	"\x18nodekeep/v1/change.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x15nodekeep/v1/app.proto\x1a\x1bnodekeep/v1/container.proto\x1a\x18nodekeep/v1/secret.proto\x1a\x1anodekeep/v1/settings.proto\"\xe1\b\n" +
 	"\x06Change\x121\n" +
 	"\bundo_run\x18\x01 \x01(\v2\x14.nodekeep.v1.UndoRunH\x00R\aundoRun\x127\n" +
 	"\arestart\x18\x02 \x01(\v2\x1b.nodekeep.v1.WorkloadTargetH\x00R\arestart\x121\n" +
 	"\x04stop\x18\x03 \x01(\v2\x1b.nodekeep.v1.WorkloadTargetH\x00R\x04stop\x123\n" +
 	"\x05start\x18\x04 \x01(\v2\x1b.nodekeep.v1.WorkloadTargetH\x00R\x05start\x12+\n" +
-	"\x06set_up\x18\x05 \x01(\v2\x12.nodekeep.v1.SetUpH\x00R\x05setUpB\b\n" +
+	"\x06set_up\x18\x05 \x01(\v2\x12.nodekeep.v1.SetUpH\x00R\x05setUp\x12.\n" +
+	"\aadd_app\x18\x06 \x01(\v2\x13.nodekeep.v1.AddAppH\x00R\x06addApp\x121\n" +
+	"\bedit_app\x18\a \x01(\v2\x14.nodekeep.v1.EditAppH\x00R\aeditApp\x12@\n" +
+	"\rconfigure_app\x18\b \x01(\v2\x19.nodekeep.v1.ConfigureAppH\x00R\fconfigureApp\x12P\n" +
+	"\x13restore_app_version\x18\t \x01(\v2\x1e.nodekeep.v1.RestoreAppVersionH\x00R\x11restoreAppVersion\x127\n" +
+	"\n" +
+	"remove_app\x18\n" +
+	" \x01(\v2\x16.nodekeep.v1.RemoveAppH\x00R\tremoveApp\x12C\n" +
+	"\x0econnect_github\x18\v \x01(\v2\x1a.nodekeep.v1.ConnectGitHubH\x00R\rconnectGithub\x12:\n" +
+	"\vset_secrets\x18\f \x01(\v2\x17.nodekeep.v1.SetSecretsH\x00R\n" +
+	"setSecrets\x12@\n" +
+	"\rremove_secret\x18\r \x01(\v2\x19.nodekeep.v1.RemoveSecretH\x00R\fremoveSecret\x12C\n" +
+	"\x0erestore_secret\x18\x0e \x01(\v2\x1a.nodekeep.v1.RestoreSecretH\x00R\rrestoreSecret\x12:\n" +
+	"\vshow_secret\x18\x0f \x01(\v2\x17.nodekeep.v1.ShowSecretH\x00R\n" +
+	"showSecret\x12J\n" +
+	"\x11set_secret_access\x18\x10 \x01(\v2\x1c.nodekeep.v1.SetSecretAccessH\x00R\x0fsetSecretAccess\x12J\n" +
+	"\x11show_recovery_key\x18\x11 \x01(\v2\x1c.nodekeep.v1.ShowRecoveryKeyH\x00R\x0fshowRecoveryKey\x12@\n" +
+	"\ropen_terminal\x18\x12 \x01(\v2\x19.nodekeep.v1.OpenTerminalH\x00R\fopenTerminalB\b\n" +
 	"\x06change\" \n" +
 	"\aUndoRun\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\"J\n" +
@@ -1556,7 +1802,7 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\x0eGetPlanRequest\x12\x17\n" +
 	"\aplan_id\x18\x01 \x01(\tR\x06planId\"8\n" +
 	"\x0fGetPlanResponse\x12%\n" +
-	"\x04plan\x18\x01 \x01(\v2\x11.nodekeep.v1.PlanR\x04plan\"\xcc\x02\n" +
+	"\x04plan\x18\x01 \x01(\v2\x11.nodekeep.v1.PlanR\x04plan\"\xe2\x02\n" +
 	"\x04Plan\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x14\n" +
@@ -1570,7 +1816,8 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\x05nonce\x18\t \x01(\tR\x05nonce\x12;\n" +
 	"\vexpire_time\x18\n" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"expireTime\"P\n" +
+	"expireTime\x12\x14\n" +
+	"\x05lines\x18\v \x03(\tR\x05lines\"P\n" +
 	"\n" +
 	"Difference\x12\x14\n" +
 	"\x05label\x18\x01 \x01(\tR\x05label\x12\x16\n" +
@@ -1583,7 +1830,7 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\x03run\x18\x01 \x01(\v2\x10.nodekeep.v1.RunR\x03run\")\n" +
 	"\x10CancelRunRequest\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\"\x13\n" +
-	"\x11CancelRunResponse\"\xed\x02\n" +
+	"\x11CancelRunResponse\"\x89\x03\n" +
 	"\x03Run\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x14\n" +
@@ -1596,7 +1843,8 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\x05steps\x18\b \x03(\v2\x14.nodekeep.v1.RunStepR\x05steps\x12\x19\n" +
 	"\bcan_undo\x18\t \x01(\bR\acanUndo\x12'\n" +
 	"\x10undone_by_run_id\x18\n" +
-	" \x01(\tR\rundoneByRunId\"P\n" +
+	" \x01(\tR\rundoneByRunId\x12\x1a\n" +
+	"\bterminal\x18\v \x01(\bR\bterminal\"P\n" +
 	"\aRunStep\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12/\n" +
 	"\x06status\x18\x02 \x01(\x0e2\x17.nodekeep.v1.StepStatusR\x06status\")\n" +
@@ -1637,12 +1885,13 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\x15LOG_LEVEL_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eLOG_LEVEL_INFO\x10\x01\x12\x15\n" +
 	"\x11LOG_LEVEL_WARNING\x10\x02\x12\x13\n" +
-	"\x0fLOG_LEVEL_ERROR\x10\x03*C\n" +
+	"\x0fLOG_LEVEL_ERROR\x10\x03*V\n" +
 	"\x05Topic\x12\x15\n" +
 	"\x11TOPIC_UNSPECIFIED\x10\x00\x12\x0e\n" +
 	"\n" +
 	"TOPIC_RUNS\x10\x01\x12\x13\n" +
-	"\x0fTOPIC_WORKLOADS\x10\x02BEZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1b\x06proto3"
+	"\x0fTOPIC_WORKLOADS\x10\x02\x12\x11\n" +
+	"\rTOPIC_SECRETS\x10\x03BEZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1b\x06proto3"
 
 var (
 	file_nodekeep_v1_change_proto_rawDescOnce sync.Once
@@ -1686,7 +1935,20 @@ var file_nodekeep_v1_change_proto_goTypes = []any{
 	(*WatchEventsRequest)(nil),    // 24: nodekeep.v1.WatchEventsRequest
 	(*WatchEventsResponse)(nil),   // 25: nodekeep.v1.WatchEventsResponse
 	(*SetUp)(nil),                 // 26: nodekeep.v1.SetUp
-	(*timestamppb.Timestamp)(nil), // 27: google.protobuf.Timestamp
+	(*AddApp)(nil),                // 27: nodekeep.v1.AddApp
+	(*EditApp)(nil),               // 28: nodekeep.v1.EditApp
+	(*ConfigureApp)(nil),          // 29: nodekeep.v1.ConfigureApp
+	(*RestoreAppVersion)(nil),     // 30: nodekeep.v1.RestoreAppVersion
+	(*RemoveApp)(nil),             // 31: nodekeep.v1.RemoveApp
+	(*ConnectGitHub)(nil),         // 32: nodekeep.v1.ConnectGitHub
+	(*SetSecrets)(nil),            // 33: nodekeep.v1.SetSecrets
+	(*RemoveSecret)(nil),          // 34: nodekeep.v1.RemoveSecret
+	(*RestoreSecret)(nil),         // 35: nodekeep.v1.RestoreSecret
+	(*ShowSecret)(nil),            // 36: nodekeep.v1.ShowSecret
+	(*SetSecretAccess)(nil),       // 37: nodekeep.v1.SetSecretAccess
+	(*ShowRecoveryKey)(nil),       // 38: nodekeep.v1.ShowRecoveryKey
+	(*OpenTerminal)(nil),          // 39: nodekeep.v1.OpenTerminal
+	(*timestamppb.Timestamp)(nil), // 40: google.protobuf.Timestamp
 }
 var file_nodekeep_v1_change_proto_depIdxs = []int32{
 	5,  // 0: nodekeep.v1.Change.undo_run:type_name -> nodekeep.v1.UndoRun
@@ -1694,27 +1956,40 @@ var file_nodekeep_v1_change_proto_depIdxs = []int32{
 	6,  // 2: nodekeep.v1.Change.stop:type_name -> nodekeep.v1.WorkloadTarget
 	6,  // 3: nodekeep.v1.Change.start:type_name -> nodekeep.v1.WorkloadTarget
 	26, // 4: nodekeep.v1.Change.set_up:type_name -> nodekeep.v1.SetUp
-	4,  // 5: nodekeep.v1.PlanChangeRequest.change:type_name -> nodekeep.v1.Change
-	11, // 6: nodekeep.v1.PlanChangeResponse.plan:type_name -> nodekeep.v1.Plan
-	11, // 7: nodekeep.v1.GetPlanResponse.plan:type_name -> nodekeep.v1.Plan
-	12, // 8: nodekeep.v1.Plan.differences:type_name -> nodekeep.v1.Difference
-	27, // 9: nodekeep.v1.Plan.expire_time:type_name -> google.protobuf.Timestamp
-	17, // 10: nodekeep.v1.ApplyPlanResponse.run:type_name -> nodekeep.v1.Run
-	0,  // 11: nodekeep.v1.Run.status:type_name -> nodekeep.v1.RunStatus
-	27, // 12: nodekeep.v1.Run.start_time:type_name -> google.protobuf.Timestamp
-	27, // 13: nodekeep.v1.Run.end_time:type_name -> google.protobuf.Timestamp
-	18, // 14: nodekeep.v1.Run.steps:type_name -> nodekeep.v1.RunStep
-	1,  // 15: nodekeep.v1.RunStep.status:type_name -> nodekeep.v1.StepStatus
-	17, // 16: nodekeep.v1.StreamRunResponse.run:type_name -> nodekeep.v1.Run
-	21, // 17: nodekeep.v1.StreamRunResponse.lines:type_name -> nodekeep.v1.RunLogLine
-	27, // 18: nodekeep.v1.RunLogLine.time:type_name -> google.protobuf.Timestamp
-	2,  // 19: nodekeep.v1.RunLogLine.level:type_name -> nodekeep.v1.LogLevel
-	3,  // 20: nodekeep.v1.WatchEventsResponse.topics:type_name -> nodekeep.v1.Topic
-	21, // [21:21] is the sub-list for method output_type
-	21, // [21:21] is the sub-list for method input_type
-	21, // [21:21] is the sub-list for extension type_name
-	21, // [21:21] is the sub-list for extension extendee
-	0,  // [0:21] is the sub-list for field type_name
+	27, // 5: nodekeep.v1.Change.add_app:type_name -> nodekeep.v1.AddApp
+	28, // 6: nodekeep.v1.Change.edit_app:type_name -> nodekeep.v1.EditApp
+	29, // 7: nodekeep.v1.Change.configure_app:type_name -> nodekeep.v1.ConfigureApp
+	30, // 8: nodekeep.v1.Change.restore_app_version:type_name -> nodekeep.v1.RestoreAppVersion
+	31, // 9: nodekeep.v1.Change.remove_app:type_name -> nodekeep.v1.RemoveApp
+	32, // 10: nodekeep.v1.Change.connect_github:type_name -> nodekeep.v1.ConnectGitHub
+	33, // 11: nodekeep.v1.Change.set_secrets:type_name -> nodekeep.v1.SetSecrets
+	34, // 12: nodekeep.v1.Change.remove_secret:type_name -> nodekeep.v1.RemoveSecret
+	35, // 13: nodekeep.v1.Change.restore_secret:type_name -> nodekeep.v1.RestoreSecret
+	36, // 14: nodekeep.v1.Change.show_secret:type_name -> nodekeep.v1.ShowSecret
+	37, // 15: nodekeep.v1.Change.set_secret_access:type_name -> nodekeep.v1.SetSecretAccess
+	38, // 16: nodekeep.v1.Change.show_recovery_key:type_name -> nodekeep.v1.ShowRecoveryKey
+	39, // 17: nodekeep.v1.Change.open_terminal:type_name -> nodekeep.v1.OpenTerminal
+	4,  // 18: nodekeep.v1.PlanChangeRequest.change:type_name -> nodekeep.v1.Change
+	11, // 19: nodekeep.v1.PlanChangeResponse.plan:type_name -> nodekeep.v1.Plan
+	11, // 20: nodekeep.v1.GetPlanResponse.plan:type_name -> nodekeep.v1.Plan
+	12, // 21: nodekeep.v1.Plan.differences:type_name -> nodekeep.v1.Difference
+	40, // 22: nodekeep.v1.Plan.expire_time:type_name -> google.protobuf.Timestamp
+	17, // 23: nodekeep.v1.ApplyPlanResponse.run:type_name -> nodekeep.v1.Run
+	0,  // 24: nodekeep.v1.Run.status:type_name -> nodekeep.v1.RunStatus
+	40, // 25: nodekeep.v1.Run.start_time:type_name -> google.protobuf.Timestamp
+	40, // 26: nodekeep.v1.Run.end_time:type_name -> google.protobuf.Timestamp
+	18, // 27: nodekeep.v1.Run.steps:type_name -> nodekeep.v1.RunStep
+	1,  // 28: nodekeep.v1.RunStep.status:type_name -> nodekeep.v1.StepStatus
+	17, // 29: nodekeep.v1.StreamRunResponse.run:type_name -> nodekeep.v1.Run
+	21, // 30: nodekeep.v1.StreamRunResponse.lines:type_name -> nodekeep.v1.RunLogLine
+	40, // 31: nodekeep.v1.RunLogLine.time:type_name -> google.protobuf.Timestamp
+	2,  // 32: nodekeep.v1.RunLogLine.level:type_name -> nodekeep.v1.LogLevel
+	3,  // 33: nodekeep.v1.WatchEventsResponse.topics:type_name -> nodekeep.v1.Topic
+	34, // [34:34] is the sub-list for method output_type
+	34, // [34:34] is the sub-list for method input_type
+	34, // [34:34] is the sub-list for extension type_name
+	34, // [34:34] is the sub-list for extension extendee
+	0,  // [0:34] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_change_proto_init() }
@@ -1722,6 +1997,9 @@ func file_nodekeep_v1_change_proto_init() {
 	if File_nodekeep_v1_change_proto != nil {
 		return
 	}
+	file_nodekeep_v1_app_proto_init()
+	file_nodekeep_v1_container_proto_init()
+	file_nodekeep_v1_secret_proto_init()
 	file_nodekeep_v1_settings_proto_init()
 	file_nodekeep_v1_change_proto_msgTypes[0].OneofWrappers = []any{
 		(*Change_UndoRun)(nil),
@@ -1729,6 +2007,19 @@ func file_nodekeep_v1_change_proto_init() {
 		(*Change_Stop)(nil),
 		(*Change_Start)(nil),
 		(*Change_SetUp)(nil),
+		(*Change_AddApp)(nil),
+		(*Change_EditApp)(nil),
+		(*Change_ConfigureApp)(nil),
+		(*Change_RestoreAppVersion)(nil),
+		(*Change_RemoveApp)(nil),
+		(*Change_ConnectGithub)(nil),
+		(*Change_SetSecrets)(nil),
+		(*Change_RemoveSecret)(nil),
+		(*Change_RestoreSecret)(nil),
+		(*Change_ShowSecret)(nil),
+		(*Change_SetSecretAccess)(nil),
+		(*Change_ShowRecoveryKey)(nil),
+		(*Change_OpenTerminal)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

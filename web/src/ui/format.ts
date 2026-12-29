@@ -49,3 +49,10 @@ export const count = (number: number, singular: string, plural = `${singular}s`)
 
 /** The history records the subject of a user too. Nobody has to read it. */
 export const nameOf = (actor: string) => actor.replace(/ \([^()]*\)$/, '')
+
+/** Returns a round number that is not less than value. */
+export function ceiling(value: number): number {
+  if (value <= 0) return 1
+  const power = 10 ** Math.floor(Math.log10(value))
+  return [1, 2, 5, 10].map((step) => step * power).find((step) => step >= value) ?? value
+}

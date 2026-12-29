@@ -46,6 +46,44 @@ const (
 	// NodekeepServiceListWorkloadsProcedure is the fully-qualified name of the NodekeepService's
 	// ListWorkloads RPC.
 	NodekeepServiceListWorkloadsProcedure = "/nodekeep.v1.NodekeepService/ListWorkloads"
+	// NodekeepServiceGetContainerProcedure is the fully-qualified name of the NodekeepService's
+	// GetContainer RPC.
+	NodekeepServiceGetContainerProcedure = "/nodekeep.v1.NodekeepService/GetContainer"
+	// NodekeepServiceListSamplesProcedure is the fully-qualified name of the NodekeepService's
+	// ListSamples RPC.
+	NodekeepServiceListSamplesProcedure = "/nodekeep.v1.NodekeepService/ListSamples"
+	// NodekeepServiceStreamLogsProcedure is the fully-qualified name of the NodekeepService's
+	// StreamLogs RPC.
+	NodekeepServiceStreamLogsProcedure = "/nodekeep.v1.NodekeepService/StreamLogs"
+	// NodekeepServiceGetAppProcedure is the fully-qualified name of the NodekeepService's GetApp RPC.
+	NodekeepServiceGetAppProcedure = "/nodekeep.v1.NodekeepService/GetApp"
+	// NodekeepServiceListAppVersionsProcedure is the fully-qualified name of the NodekeepService's
+	// ListAppVersions RPC.
+	NodekeepServiceListAppVersionsProcedure = "/nodekeep.v1.NodekeepService/ListAppVersions"
+	// NodekeepServiceListRepositoriesProcedure is the fully-qualified name of the NodekeepService's
+	// ListRepositories RPC.
+	NodekeepServiceListRepositoriesProcedure = "/nodekeep.v1.NodekeepService/ListRepositories"
+	// NodekeepServiceDraftAppProcedure is the fully-qualified name of the NodekeepService's DraftApp
+	// RPC.
+	NodekeepServiceDraftAppProcedure = "/nodekeep.v1.NodekeepService/DraftApp"
+	// NodekeepServiceCheckComposeProcedure is the fully-qualified name of the NodekeepService's
+	// CheckCompose RPC.
+	NodekeepServiceCheckComposeProcedure = "/nodekeep.v1.NodekeepService/CheckCompose"
+	// NodekeepServiceListSecretsProcedure is the fully-qualified name of the NodekeepService's
+	// ListSecrets RPC.
+	NodekeepServiceListSecretsProcedure = "/nodekeep.v1.NodekeepService/ListSecrets"
+	// NodekeepServiceGetSecretProcedure is the fully-qualified name of the NodekeepService's GetSecret
+	// RPC.
+	NodekeepServiceGetSecretProcedure = "/nodekeep.v1.NodekeepService/GetSecret"
+	// NodekeepServiceListSecretAccessProcedure is the fully-qualified name of the NodekeepService's
+	// ListSecretAccess RPC.
+	NodekeepServiceListSecretAccessProcedure = "/nodekeep.v1.NodekeepService/ListSecretAccess"
+	// NodekeepServiceListSecretReadsProcedure is the fully-qualified name of the NodekeepService's
+	// ListSecretReads RPC.
+	NodekeepServiceListSecretReadsProcedure = "/nodekeep.v1.NodekeepService/ListSecretReads"
+	// NodekeepServiceGetVaultProcedure is the fully-qualified name of the NodekeepService's GetVault
+	// RPC.
+	NodekeepServiceGetVaultProcedure = "/nodekeep.v1.NodekeepService/GetVault"
 	// NodekeepServiceListHistoryProcedure is the fully-qualified name of the NodekeepService's
 	// ListHistory RPC.
 	NodekeepServiceListHistoryProcedure = "/nodekeep.v1.NodekeepService/ListHistory"
@@ -66,6 +104,12 @@ const (
 	// NodekeepServiceGetRunResultProcedure is the fully-qualified name of the NodekeepService's
 	// GetRunResult RPC.
 	NodekeepServiceGetRunResultProcedure = "/nodekeep.v1.NodekeepService/GetRunResult"
+	// NodekeepServiceStreamTerminalProcedure is the fully-qualified name of the NodekeepService's
+	// StreamTerminal RPC.
+	NodekeepServiceStreamTerminalProcedure = "/nodekeep.v1.NodekeepService/StreamTerminal"
+	// NodekeepServiceWriteTerminalProcedure is the fully-qualified name of the NodekeepService's
+	// WriteTerminal RPC.
+	NodekeepServiceWriteTerminalProcedure = "/nodekeep.v1.NodekeepService/WriteTerminal"
 	// NodekeepServiceWatchEventsProcedure is the fully-qualified name of the NodekeepService's
 	// WatchEvents RPC.
 	NodekeepServiceWatchEventsProcedure = "/nodekeep.v1.NodekeepService/WatchEvents"
@@ -83,6 +127,32 @@ type NodekeepServiceClient interface {
 	GetLoad(context.Context, *connect.Request[v1.GetLoadRequest]) (*connect.Response[v1.GetLoadResponse], error)
 	// ListWorkloads returns the apps, the platform, and all other containers.
 	ListWorkloads(context.Context, *connect.Request[v1.ListWorkloadsRequest]) (*connect.Response[v1.ListWorkloadsResponse], error)
+	// GetContainer describes one container.
+	GetContainer(context.Context, *connect.Request[v1.GetContainerRequest]) (*connect.Response[v1.GetContainerResponse], error)
+	// ListSamples returns how busy a container or the node was.
+	ListSamples(context.Context, *connect.Request[v1.ListSamplesRequest]) (*connect.Response[v1.ListSamplesResponse], error)
+	// StreamLogs returns what containers write, and follows it.
+	StreamLogs(context.Context, *connect.Request[v1.StreamLogsRequest]) (*connect.ServerStreamForClient[v1.StreamLogsResponse], error)
+	// GetApp describes one app.
+	GetApp(context.Context, *connect.Request[v1.GetAppRequest]) (*connect.Response[v1.GetAppResponse], error)
+	// ListAppVersions returns what an app was before.
+	ListAppVersions(context.Context, *connect.Request[v1.ListAppVersionsRequest]) (*connect.Response[v1.ListAppVersionsResponse], error)
+	// ListRepositories returns the repositories on GitHub that Nodekeep can read.
+	ListRepositories(context.Context, *connect.Request[v1.ListRepositoriesRequest]) (*connect.Response[v1.ListRepositoriesResponse], error)
+	// DraftApp proposes how to run something, and changes nothing.
+	DraftApp(context.Context, *connect.Request[v1.DraftAppRequest]) (*connect.Response[v1.DraftAppResponse], error)
+	// CheckCompose says what a Compose file describes, and what is wrong with it.
+	CheckCompose(context.Context, *connect.Request[v1.CheckComposeRequest]) (*connect.Response[v1.CheckComposeResponse], error)
+	// ListSecrets returns all secrets, without their values.
+	ListSecrets(context.Context, *connect.Request[v1.ListSecretsRequest]) (*connect.Response[v1.ListSecretsResponse], error)
+	// GetSecret describes one secret, without its value.
+	GetSecret(context.Context, *connect.Request[v1.GetSecretRequest]) (*connect.Response[v1.GetSecretResponse], error)
+	// ListSecretAccess tells how each app gets its secrets.
+	ListSecretAccess(context.Context, *connect.Request[v1.ListSecretAccessRequest]) (*connect.Response[v1.ListSecretAccessResponse], error)
+	// ListSecretReads tells who has read what.
+	ListSecretReads(context.Context, *connect.Request[v1.ListSecretReadsRequest]) (*connect.Response[v1.ListSecretReadsResponse], error)
+	// GetVault returns the state of OpenBao.
+	GetVault(context.Context, *connect.Request[v1.GetVaultRequest]) (*connect.Response[v1.GetVaultResponse], error)
 	// ListHistory returns what happened, newest first.
 	ListHistory(context.Context, *connect.Request[v1.ListHistoryRequest]) (*connect.Response[v1.ListHistoryResponse], error)
 	// PlanChange says exactly what a change will do, and changes nothing.
@@ -99,6 +169,10 @@ type NodekeepServiceClient interface {
 	// GetRunResult returns what a run has made for the user who started it. It is kept for a
 	// few minutes only.
 	GetRunResult(context.Context, *connect.Request[v1.GetRunResultRequest]) (*connect.Response[v1.GetRunResultResponse], error)
+	// StreamTerminal returns what the shell of a terminal writes.
+	StreamTerminal(context.Context, *connect.Request[v1.StreamTerminalRequest]) (*connect.ServerStreamForClient[v1.StreamTerminalResponse], error)
+	// WriteTerminal sends what the user types in a terminal.
+	WriteTerminal(context.Context, *connect.Request[v1.WriteTerminalRequest]) (*connect.Response[v1.WriteTerminalResponse], error)
 	// WatchEvents tells which data has changed, so that a view can load it again.
 	WatchEvents(context.Context, *connect.Request[v1.WatchEventsRequest]) (*connect.ServerStreamForClient[v1.WatchEventsResponse], error)
 }
@@ -132,6 +206,95 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+NodekeepServiceListWorkloadsProcedure,
 			connect.WithSchema(nodekeepServiceMethods.ByName("ListWorkloads")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		getContainer: connect.NewClient[v1.GetContainerRequest, v1.GetContainerResponse](
+			httpClient,
+			baseURL+NodekeepServiceGetContainerProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("GetContainer")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		listSamples: connect.NewClient[v1.ListSamplesRequest, v1.ListSamplesResponse](
+			httpClient,
+			baseURL+NodekeepServiceListSamplesProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("ListSamples")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		streamLogs: connect.NewClient[v1.StreamLogsRequest, v1.StreamLogsResponse](
+			httpClient,
+			baseURL+NodekeepServiceStreamLogsProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("StreamLogs")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		getApp: connect.NewClient[v1.GetAppRequest, v1.GetAppResponse](
+			httpClient,
+			baseURL+NodekeepServiceGetAppProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("GetApp")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		listAppVersions: connect.NewClient[v1.ListAppVersionsRequest, v1.ListAppVersionsResponse](
+			httpClient,
+			baseURL+NodekeepServiceListAppVersionsProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("ListAppVersions")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		listRepositories: connect.NewClient[v1.ListRepositoriesRequest, v1.ListRepositoriesResponse](
+			httpClient,
+			baseURL+NodekeepServiceListRepositoriesProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("ListRepositories")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		draftApp: connect.NewClient[v1.DraftAppRequest, v1.DraftAppResponse](
+			httpClient,
+			baseURL+NodekeepServiceDraftAppProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("DraftApp")),
+			connect.WithClientOptions(opts...),
+		),
+		checkCompose: connect.NewClient[v1.CheckComposeRequest, v1.CheckComposeResponse](
+			httpClient,
+			baseURL+NodekeepServiceCheckComposeProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("CheckCompose")),
+			connect.WithClientOptions(opts...),
+		),
+		listSecrets: connect.NewClient[v1.ListSecretsRequest, v1.ListSecretsResponse](
+			httpClient,
+			baseURL+NodekeepServiceListSecretsProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("ListSecrets")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		getSecret: connect.NewClient[v1.GetSecretRequest, v1.GetSecretResponse](
+			httpClient,
+			baseURL+NodekeepServiceGetSecretProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("GetSecret")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		listSecretAccess: connect.NewClient[v1.ListSecretAccessRequest, v1.ListSecretAccessResponse](
+			httpClient,
+			baseURL+NodekeepServiceListSecretAccessProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("ListSecretAccess")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		listSecretReads: connect.NewClient[v1.ListSecretReadsRequest, v1.ListSecretReadsResponse](
+			httpClient,
+			baseURL+NodekeepServiceListSecretReadsProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("ListSecretReads")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		getVault: connect.NewClient[v1.GetVaultRequest, v1.GetVaultResponse](
+			httpClient,
+			baseURL+NodekeepServiceGetVaultProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("GetVault")),
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
@@ -181,6 +344,18 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
+		streamTerminal: connect.NewClient[v1.StreamTerminalRequest, v1.StreamTerminalResponse](
+			httpClient,
+			baseURL+NodekeepServiceStreamTerminalProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("StreamTerminal")),
+			connect.WithClientOptions(opts...),
+		),
+		writeTerminal: connect.NewClient[v1.WriteTerminalRequest, v1.WriteTerminalResponse](
+			httpClient,
+			baseURL+NodekeepServiceWriteTerminalProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("WriteTerminal")),
+			connect.WithClientOptions(opts...),
+		),
 		watchEvents: connect.NewClient[v1.WatchEventsRequest, v1.WatchEventsResponse](
 			httpClient,
 			baseURL+NodekeepServiceWatchEventsProcedure,
@@ -193,17 +368,32 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 
 // nodekeepServiceClient implements NodekeepServiceClient.
 type nodekeepServiceClient struct {
-	getSession    *connect.Client[v1.GetSessionRequest, v1.GetSessionResponse]
-	getLoad       *connect.Client[v1.GetLoadRequest, v1.GetLoadResponse]
-	listWorkloads *connect.Client[v1.ListWorkloadsRequest, v1.ListWorkloadsResponse]
-	listHistory   *connect.Client[v1.ListHistoryRequest, v1.ListHistoryResponse]
-	planChange    *connect.Client[v1.PlanChangeRequest, v1.PlanChangeResponse]
-	getPlan       *connect.Client[v1.GetPlanRequest, v1.GetPlanResponse]
-	applyPlan     *connect.Client[v1.ApplyPlanRequest, v1.ApplyPlanResponse]
-	cancelRun     *connect.Client[v1.CancelRunRequest, v1.CancelRunResponse]
-	streamRun     *connect.Client[v1.StreamRunRequest, v1.StreamRunResponse]
-	getRunResult  *connect.Client[v1.GetRunResultRequest, v1.GetRunResultResponse]
-	watchEvents   *connect.Client[v1.WatchEventsRequest, v1.WatchEventsResponse]
+	getSession       *connect.Client[v1.GetSessionRequest, v1.GetSessionResponse]
+	getLoad          *connect.Client[v1.GetLoadRequest, v1.GetLoadResponse]
+	listWorkloads    *connect.Client[v1.ListWorkloadsRequest, v1.ListWorkloadsResponse]
+	getContainer     *connect.Client[v1.GetContainerRequest, v1.GetContainerResponse]
+	listSamples      *connect.Client[v1.ListSamplesRequest, v1.ListSamplesResponse]
+	streamLogs       *connect.Client[v1.StreamLogsRequest, v1.StreamLogsResponse]
+	getApp           *connect.Client[v1.GetAppRequest, v1.GetAppResponse]
+	listAppVersions  *connect.Client[v1.ListAppVersionsRequest, v1.ListAppVersionsResponse]
+	listRepositories *connect.Client[v1.ListRepositoriesRequest, v1.ListRepositoriesResponse]
+	draftApp         *connect.Client[v1.DraftAppRequest, v1.DraftAppResponse]
+	checkCompose     *connect.Client[v1.CheckComposeRequest, v1.CheckComposeResponse]
+	listSecrets      *connect.Client[v1.ListSecretsRequest, v1.ListSecretsResponse]
+	getSecret        *connect.Client[v1.GetSecretRequest, v1.GetSecretResponse]
+	listSecretAccess *connect.Client[v1.ListSecretAccessRequest, v1.ListSecretAccessResponse]
+	listSecretReads  *connect.Client[v1.ListSecretReadsRequest, v1.ListSecretReadsResponse]
+	getVault         *connect.Client[v1.GetVaultRequest, v1.GetVaultResponse]
+	listHistory      *connect.Client[v1.ListHistoryRequest, v1.ListHistoryResponse]
+	planChange       *connect.Client[v1.PlanChangeRequest, v1.PlanChangeResponse]
+	getPlan          *connect.Client[v1.GetPlanRequest, v1.GetPlanResponse]
+	applyPlan        *connect.Client[v1.ApplyPlanRequest, v1.ApplyPlanResponse]
+	cancelRun        *connect.Client[v1.CancelRunRequest, v1.CancelRunResponse]
+	streamRun        *connect.Client[v1.StreamRunRequest, v1.StreamRunResponse]
+	getRunResult     *connect.Client[v1.GetRunResultRequest, v1.GetRunResultResponse]
+	streamTerminal   *connect.Client[v1.StreamTerminalRequest, v1.StreamTerminalResponse]
+	writeTerminal    *connect.Client[v1.WriteTerminalRequest, v1.WriteTerminalResponse]
+	watchEvents      *connect.Client[v1.WatchEventsRequest, v1.WatchEventsResponse]
 }
 
 // GetSession calls nodekeep.v1.NodekeepService.GetSession.
@@ -219,6 +409,71 @@ func (c *nodekeepServiceClient) GetLoad(ctx context.Context, req *connect.Reques
 // ListWorkloads calls nodekeep.v1.NodekeepService.ListWorkloads.
 func (c *nodekeepServiceClient) ListWorkloads(ctx context.Context, req *connect.Request[v1.ListWorkloadsRequest]) (*connect.Response[v1.ListWorkloadsResponse], error) {
 	return c.listWorkloads.CallUnary(ctx, req)
+}
+
+// GetContainer calls nodekeep.v1.NodekeepService.GetContainer.
+func (c *nodekeepServiceClient) GetContainer(ctx context.Context, req *connect.Request[v1.GetContainerRequest]) (*connect.Response[v1.GetContainerResponse], error) {
+	return c.getContainer.CallUnary(ctx, req)
+}
+
+// ListSamples calls nodekeep.v1.NodekeepService.ListSamples.
+func (c *nodekeepServiceClient) ListSamples(ctx context.Context, req *connect.Request[v1.ListSamplesRequest]) (*connect.Response[v1.ListSamplesResponse], error) {
+	return c.listSamples.CallUnary(ctx, req)
+}
+
+// StreamLogs calls nodekeep.v1.NodekeepService.StreamLogs.
+func (c *nodekeepServiceClient) StreamLogs(ctx context.Context, req *connect.Request[v1.StreamLogsRequest]) (*connect.ServerStreamForClient[v1.StreamLogsResponse], error) {
+	return c.streamLogs.CallServerStream(ctx, req)
+}
+
+// GetApp calls nodekeep.v1.NodekeepService.GetApp.
+func (c *nodekeepServiceClient) GetApp(ctx context.Context, req *connect.Request[v1.GetAppRequest]) (*connect.Response[v1.GetAppResponse], error) {
+	return c.getApp.CallUnary(ctx, req)
+}
+
+// ListAppVersions calls nodekeep.v1.NodekeepService.ListAppVersions.
+func (c *nodekeepServiceClient) ListAppVersions(ctx context.Context, req *connect.Request[v1.ListAppVersionsRequest]) (*connect.Response[v1.ListAppVersionsResponse], error) {
+	return c.listAppVersions.CallUnary(ctx, req)
+}
+
+// ListRepositories calls nodekeep.v1.NodekeepService.ListRepositories.
+func (c *nodekeepServiceClient) ListRepositories(ctx context.Context, req *connect.Request[v1.ListRepositoriesRequest]) (*connect.Response[v1.ListRepositoriesResponse], error) {
+	return c.listRepositories.CallUnary(ctx, req)
+}
+
+// DraftApp calls nodekeep.v1.NodekeepService.DraftApp.
+func (c *nodekeepServiceClient) DraftApp(ctx context.Context, req *connect.Request[v1.DraftAppRequest]) (*connect.Response[v1.DraftAppResponse], error) {
+	return c.draftApp.CallUnary(ctx, req)
+}
+
+// CheckCompose calls nodekeep.v1.NodekeepService.CheckCompose.
+func (c *nodekeepServiceClient) CheckCompose(ctx context.Context, req *connect.Request[v1.CheckComposeRequest]) (*connect.Response[v1.CheckComposeResponse], error) {
+	return c.checkCompose.CallUnary(ctx, req)
+}
+
+// ListSecrets calls nodekeep.v1.NodekeepService.ListSecrets.
+func (c *nodekeepServiceClient) ListSecrets(ctx context.Context, req *connect.Request[v1.ListSecretsRequest]) (*connect.Response[v1.ListSecretsResponse], error) {
+	return c.listSecrets.CallUnary(ctx, req)
+}
+
+// GetSecret calls nodekeep.v1.NodekeepService.GetSecret.
+func (c *nodekeepServiceClient) GetSecret(ctx context.Context, req *connect.Request[v1.GetSecretRequest]) (*connect.Response[v1.GetSecretResponse], error) {
+	return c.getSecret.CallUnary(ctx, req)
+}
+
+// ListSecretAccess calls nodekeep.v1.NodekeepService.ListSecretAccess.
+func (c *nodekeepServiceClient) ListSecretAccess(ctx context.Context, req *connect.Request[v1.ListSecretAccessRequest]) (*connect.Response[v1.ListSecretAccessResponse], error) {
+	return c.listSecretAccess.CallUnary(ctx, req)
+}
+
+// ListSecretReads calls nodekeep.v1.NodekeepService.ListSecretReads.
+func (c *nodekeepServiceClient) ListSecretReads(ctx context.Context, req *connect.Request[v1.ListSecretReadsRequest]) (*connect.Response[v1.ListSecretReadsResponse], error) {
+	return c.listSecretReads.CallUnary(ctx, req)
+}
+
+// GetVault calls nodekeep.v1.NodekeepService.GetVault.
+func (c *nodekeepServiceClient) GetVault(ctx context.Context, req *connect.Request[v1.GetVaultRequest]) (*connect.Response[v1.GetVaultResponse], error) {
+	return c.getVault.CallUnary(ctx, req)
 }
 
 // ListHistory calls nodekeep.v1.NodekeepService.ListHistory.
@@ -256,6 +511,16 @@ func (c *nodekeepServiceClient) GetRunResult(ctx context.Context, req *connect.R
 	return c.getRunResult.CallUnary(ctx, req)
 }
 
+// StreamTerminal calls nodekeep.v1.NodekeepService.StreamTerminal.
+func (c *nodekeepServiceClient) StreamTerminal(ctx context.Context, req *connect.Request[v1.StreamTerminalRequest]) (*connect.ServerStreamForClient[v1.StreamTerminalResponse], error) {
+	return c.streamTerminal.CallServerStream(ctx, req)
+}
+
+// WriteTerminal calls nodekeep.v1.NodekeepService.WriteTerminal.
+func (c *nodekeepServiceClient) WriteTerminal(ctx context.Context, req *connect.Request[v1.WriteTerminalRequest]) (*connect.Response[v1.WriteTerminalResponse], error) {
+	return c.writeTerminal.CallUnary(ctx, req)
+}
+
 // WatchEvents calls nodekeep.v1.NodekeepService.WatchEvents.
 func (c *nodekeepServiceClient) WatchEvents(ctx context.Context, req *connect.Request[v1.WatchEventsRequest]) (*connect.ServerStreamForClient[v1.WatchEventsResponse], error) {
 	return c.watchEvents.CallServerStream(ctx, req)
@@ -269,6 +534,32 @@ type NodekeepServiceHandler interface {
 	GetLoad(context.Context, *connect.Request[v1.GetLoadRequest]) (*connect.Response[v1.GetLoadResponse], error)
 	// ListWorkloads returns the apps, the platform, and all other containers.
 	ListWorkloads(context.Context, *connect.Request[v1.ListWorkloadsRequest]) (*connect.Response[v1.ListWorkloadsResponse], error)
+	// GetContainer describes one container.
+	GetContainer(context.Context, *connect.Request[v1.GetContainerRequest]) (*connect.Response[v1.GetContainerResponse], error)
+	// ListSamples returns how busy a container or the node was.
+	ListSamples(context.Context, *connect.Request[v1.ListSamplesRequest]) (*connect.Response[v1.ListSamplesResponse], error)
+	// StreamLogs returns what containers write, and follows it.
+	StreamLogs(context.Context, *connect.Request[v1.StreamLogsRequest], *connect.ServerStream[v1.StreamLogsResponse]) error
+	// GetApp describes one app.
+	GetApp(context.Context, *connect.Request[v1.GetAppRequest]) (*connect.Response[v1.GetAppResponse], error)
+	// ListAppVersions returns what an app was before.
+	ListAppVersions(context.Context, *connect.Request[v1.ListAppVersionsRequest]) (*connect.Response[v1.ListAppVersionsResponse], error)
+	// ListRepositories returns the repositories on GitHub that Nodekeep can read.
+	ListRepositories(context.Context, *connect.Request[v1.ListRepositoriesRequest]) (*connect.Response[v1.ListRepositoriesResponse], error)
+	// DraftApp proposes how to run something, and changes nothing.
+	DraftApp(context.Context, *connect.Request[v1.DraftAppRequest]) (*connect.Response[v1.DraftAppResponse], error)
+	// CheckCompose says what a Compose file describes, and what is wrong with it.
+	CheckCompose(context.Context, *connect.Request[v1.CheckComposeRequest]) (*connect.Response[v1.CheckComposeResponse], error)
+	// ListSecrets returns all secrets, without their values.
+	ListSecrets(context.Context, *connect.Request[v1.ListSecretsRequest]) (*connect.Response[v1.ListSecretsResponse], error)
+	// GetSecret describes one secret, without its value.
+	GetSecret(context.Context, *connect.Request[v1.GetSecretRequest]) (*connect.Response[v1.GetSecretResponse], error)
+	// ListSecretAccess tells how each app gets its secrets.
+	ListSecretAccess(context.Context, *connect.Request[v1.ListSecretAccessRequest]) (*connect.Response[v1.ListSecretAccessResponse], error)
+	// ListSecretReads tells who has read what.
+	ListSecretReads(context.Context, *connect.Request[v1.ListSecretReadsRequest]) (*connect.Response[v1.ListSecretReadsResponse], error)
+	// GetVault returns the state of OpenBao.
+	GetVault(context.Context, *connect.Request[v1.GetVaultRequest]) (*connect.Response[v1.GetVaultResponse], error)
 	// ListHistory returns what happened, newest first.
 	ListHistory(context.Context, *connect.Request[v1.ListHistoryRequest]) (*connect.Response[v1.ListHistoryResponse], error)
 	// PlanChange says exactly what a change will do, and changes nothing.
@@ -285,6 +576,10 @@ type NodekeepServiceHandler interface {
 	// GetRunResult returns what a run has made for the user who started it. It is kept for a
 	// few minutes only.
 	GetRunResult(context.Context, *connect.Request[v1.GetRunResultRequest]) (*connect.Response[v1.GetRunResultResponse], error)
+	// StreamTerminal returns what the shell of a terminal writes.
+	StreamTerminal(context.Context, *connect.Request[v1.StreamTerminalRequest], *connect.ServerStream[v1.StreamTerminalResponse]) error
+	// WriteTerminal sends what the user types in a terminal.
+	WriteTerminal(context.Context, *connect.Request[v1.WriteTerminalRequest]) (*connect.Response[v1.WriteTerminalResponse], error)
 	// WatchEvents tells which data has changed, so that a view can load it again.
 	WatchEvents(context.Context, *connect.Request[v1.WatchEventsRequest], *connect.ServerStream[v1.WatchEventsResponse]) error
 }
@@ -314,6 +609,95 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 		NodekeepServiceListWorkloadsProcedure,
 		svc.ListWorkloads,
 		connect.WithSchema(nodekeepServiceMethods.ByName("ListWorkloads")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceGetContainerHandler := connect.NewUnaryHandler(
+		NodekeepServiceGetContainerProcedure,
+		svc.GetContainer,
+		connect.WithSchema(nodekeepServiceMethods.ByName("GetContainer")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceListSamplesHandler := connect.NewUnaryHandler(
+		NodekeepServiceListSamplesProcedure,
+		svc.ListSamples,
+		connect.WithSchema(nodekeepServiceMethods.ByName("ListSamples")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceStreamLogsHandler := connect.NewServerStreamHandler(
+		NodekeepServiceStreamLogsProcedure,
+		svc.StreamLogs,
+		connect.WithSchema(nodekeepServiceMethods.ByName("StreamLogs")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceGetAppHandler := connect.NewUnaryHandler(
+		NodekeepServiceGetAppProcedure,
+		svc.GetApp,
+		connect.WithSchema(nodekeepServiceMethods.ByName("GetApp")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceListAppVersionsHandler := connect.NewUnaryHandler(
+		NodekeepServiceListAppVersionsProcedure,
+		svc.ListAppVersions,
+		connect.WithSchema(nodekeepServiceMethods.ByName("ListAppVersions")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceListRepositoriesHandler := connect.NewUnaryHandler(
+		NodekeepServiceListRepositoriesProcedure,
+		svc.ListRepositories,
+		connect.WithSchema(nodekeepServiceMethods.ByName("ListRepositories")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceDraftAppHandler := connect.NewUnaryHandler(
+		NodekeepServiceDraftAppProcedure,
+		svc.DraftApp,
+		connect.WithSchema(nodekeepServiceMethods.ByName("DraftApp")),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceCheckComposeHandler := connect.NewUnaryHandler(
+		NodekeepServiceCheckComposeProcedure,
+		svc.CheckCompose,
+		connect.WithSchema(nodekeepServiceMethods.ByName("CheckCompose")),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceListSecretsHandler := connect.NewUnaryHandler(
+		NodekeepServiceListSecretsProcedure,
+		svc.ListSecrets,
+		connect.WithSchema(nodekeepServiceMethods.ByName("ListSecrets")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceGetSecretHandler := connect.NewUnaryHandler(
+		NodekeepServiceGetSecretProcedure,
+		svc.GetSecret,
+		connect.WithSchema(nodekeepServiceMethods.ByName("GetSecret")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceListSecretAccessHandler := connect.NewUnaryHandler(
+		NodekeepServiceListSecretAccessProcedure,
+		svc.ListSecretAccess,
+		connect.WithSchema(nodekeepServiceMethods.ByName("ListSecretAccess")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceListSecretReadsHandler := connect.NewUnaryHandler(
+		NodekeepServiceListSecretReadsProcedure,
+		svc.ListSecretReads,
+		connect.WithSchema(nodekeepServiceMethods.ByName("ListSecretReads")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceGetVaultHandler := connect.NewUnaryHandler(
+		NodekeepServiceGetVaultProcedure,
+		svc.GetVault,
+		connect.WithSchema(nodekeepServiceMethods.ByName("GetVault")),
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
@@ -363,6 +747,18 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
+	nodekeepServiceStreamTerminalHandler := connect.NewServerStreamHandler(
+		NodekeepServiceStreamTerminalProcedure,
+		svc.StreamTerminal,
+		connect.WithSchema(nodekeepServiceMethods.ByName("StreamTerminal")),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceWriteTerminalHandler := connect.NewUnaryHandler(
+		NodekeepServiceWriteTerminalProcedure,
+		svc.WriteTerminal,
+		connect.WithSchema(nodekeepServiceMethods.ByName("WriteTerminal")),
+		connect.WithHandlerOptions(opts...),
+	)
 	nodekeepServiceWatchEventsHandler := connect.NewServerStreamHandler(
 		NodekeepServiceWatchEventsProcedure,
 		svc.WatchEvents,
@@ -378,6 +774,32 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 			nodekeepServiceGetLoadHandler.ServeHTTP(w, r)
 		case NodekeepServiceListWorkloadsProcedure:
 			nodekeepServiceListWorkloadsHandler.ServeHTTP(w, r)
+		case NodekeepServiceGetContainerProcedure:
+			nodekeepServiceGetContainerHandler.ServeHTTP(w, r)
+		case NodekeepServiceListSamplesProcedure:
+			nodekeepServiceListSamplesHandler.ServeHTTP(w, r)
+		case NodekeepServiceStreamLogsProcedure:
+			nodekeepServiceStreamLogsHandler.ServeHTTP(w, r)
+		case NodekeepServiceGetAppProcedure:
+			nodekeepServiceGetAppHandler.ServeHTTP(w, r)
+		case NodekeepServiceListAppVersionsProcedure:
+			nodekeepServiceListAppVersionsHandler.ServeHTTP(w, r)
+		case NodekeepServiceListRepositoriesProcedure:
+			nodekeepServiceListRepositoriesHandler.ServeHTTP(w, r)
+		case NodekeepServiceDraftAppProcedure:
+			nodekeepServiceDraftAppHandler.ServeHTTP(w, r)
+		case NodekeepServiceCheckComposeProcedure:
+			nodekeepServiceCheckComposeHandler.ServeHTTP(w, r)
+		case NodekeepServiceListSecretsProcedure:
+			nodekeepServiceListSecretsHandler.ServeHTTP(w, r)
+		case NodekeepServiceGetSecretProcedure:
+			nodekeepServiceGetSecretHandler.ServeHTTP(w, r)
+		case NodekeepServiceListSecretAccessProcedure:
+			nodekeepServiceListSecretAccessHandler.ServeHTTP(w, r)
+		case NodekeepServiceListSecretReadsProcedure:
+			nodekeepServiceListSecretReadsHandler.ServeHTTP(w, r)
+		case NodekeepServiceGetVaultProcedure:
+			nodekeepServiceGetVaultHandler.ServeHTTP(w, r)
 		case NodekeepServiceListHistoryProcedure:
 			nodekeepServiceListHistoryHandler.ServeHTTP(w, r)
 		case NodekeepServicePlanChangeProcedure:
@@ -392,6 +814,10 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 			nodekeepServiceStreamRunHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetRunResultProcedure:
 			nodekeepServiceGetRunResultHandler.ServeHTTP(w, r)
+		case NodekeepServiceStreamTerminalProcedure:
+			nodekeepServiceStreamTerminalHandler.ServeHTTP(w, r)
+		case NodekeepServiceWriteTerminalProcedure:
+			nodekeepServiceWriteTerminalHandler.ServeHTTP(w, r)
 		case NodekeepServiceWatchEventsProcedure:
 			nodekeepServiceWatchEventsHandler.ServeHTTP(w, r)
 		default:
@@ -413,6 +839,58 @@ func (UnimplementedNodekeepServiceHandler) GetLoad(context.Context, *connect.Req
 
 func (UnimplementedNodekeepServiceHandler) ListWorkloads(context.Context, *connect.Request[v1.ListWorkloadsRequest]) (*connect.Response[v1.ListWorkloadsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListWorkloads is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) GetContainer(context.Context, *connect.Request[v1.GetContainerRequest]) (*connect.Response[v1.GetContainerResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetContainer is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) ListSamples(context.Context, *connect.Request[v1.ListSamplesRequest]) (*connect.Response[v1.ListSamplesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListSamples is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) StreamLogs(context.Context, *connect.Request[v1.StreamLogsRequest], *connect.ServerStream[v1.StreamLogsResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.StreamLogs is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) GetApp(context.Context, *connect.Request[v1.GetAppRequest]) (*connect.Response[v1.GetAppResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetApp is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) ListAppVersions(context.Context, *connect.Request[v1.ListAppVersionsRequest]) (*connect.Response[v1.ListAppVersionsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListAppVersions is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) ListRepositories(context.Context, *connect.Request[v1.ListRepositoriesRequest]) (*connect.Response[v1.ListRepositoriesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListRepositories is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) DraftApp(context.Context, *connect.Request[v1.DraftAppRequest]) (*connect.Response[v1.DraftAppResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.DraftApp is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) CheckCompose(context.Context, *connect.Request[v1.CheckComposeRequest]) (*connect.Response[v1.CheckComposeResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.CheckCompose is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) ListSecrets(context.Context, *connect.Request[v1.ListSecretsRequest]) (*connect.Response[v1.ListSecretsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListSecrets is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) GetSecret(context.Context, *connect.Request[v1.GetSecretRequest]) (*connect.Response[v1.GetSecretResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetSecret is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) ListSecretAccess(context.Context, *connect.Request[v1.ListSecretAccessRequest]) (*connect.Response[v1.ListSecretAccessResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListSecretAccess is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) ListSecretReads(context.Context, *connect.Request[v1.ListSecretReadsRequest]) (*connect.Response[v1.ListSecretReadsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListSecretReads is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) GetVault(context.Context, *connect.Request[v1.GetVaultRequest]) (*connect.Response[v1.GetVaultResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetVault is not implemented"))
 }
 
 func (UnimplementedNodekeepServiceHandler) ListHistory(context.Context, *connect.Request[v1.ListHistoryRequest]) (*connect.Response[v1.ListHistoryResponse], error) {
@@ -441,6 +919,14 @@ func (UnimplementedNodekeepServiceHandler) StreamRun(context.Context, *connect.R
 
 func (UnimplementedNodekeepServiceHandler) GetRunResult(context.Context, *connect.Request[v1.GetRunResultRequest]) (*connect.Response[v1.GetRunResultResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetRunResult is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) StreamTerminal(context.Context, *connect.Request[v1.StreamTerminalRequest], *connect.ServerStream[v1.StreamTerminalResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.StreamTerminal is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) WriteTerminal(context.Context, *connect.Request[v1.WriteTerminalRequest]) (*connect.Response[v1.WriteTerminalResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.WriteTerminal is not implemented"))
 }
 
 func (UnimplementedNodekeepServiceHandler) WatchEvents(context.Context, *connect.Request[v1.WatchEventsRequest], *connect.ServerStream[v1.WatchEventsResponse]) error {

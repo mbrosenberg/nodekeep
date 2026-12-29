@@ -1,0 +1,357 @@
+package apps
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"go.yaml.in/yaml/v3"
+)
+
+// File is a Compose file that is changed in place, so that comments and the order stay.
+type File struct{ root *yaml.Node }
+
+// maxNodes bounds a file, in which a few bytes can otherwise stand for a huge document.
+const maxNodes = 50_000
+
+// Parse reads a Compose file.
+func Parse(text string) (*File, error) {
+	var document yaml.Node
+	decoder := yaml.NewDecoder(strings.NewReader(text))
+	if err := decoder.Decode(&document); err != nil && !errors.Is(err, io.EOF) {
+		return nil, errors.New(strings.TrimPrefix(err.Error(), "yaml: "))
+	}
+	// Compose would merge them.
+	if err := decoder.Decode(&yaml.Node{}); !errors.Is(err, io.EOF) {
+		return nil, errors.New("the file has more than one document")
+	}
+	if len(document.Content) != 1 || document.Content[0].Kind != yaml.MappingNode {
+		return nil, errors.New("this is not a Compose file")
+	}
+	if size(&document, maxNodes) < 0 {
+		return nil, errors.New("the file is too large")
+	}
+	file := &File{root: &document}
+	if services := value(document.Content[0], "services"); services == nil || services.Kind != yaml.MappingNode {
+		return nil, errors.New("the file has no services")
+	}
+	return file, nil
+}
+
+// size subtracts the number of nodes from left, where an alias counts as what it stands for.
+func size(node *yaml.Node, left int) int {
+	if left--; left < 0 {
+		return left
+	}
+	if node.Alias != nil {
+		return size(node.Alias, left)
+	}
+	for _, child := range node.Content {
+		if left = size(child, left); left < 0 {
+			return left
+		}
+	}
+	return left
+}
+
+// String returns the file.
+func (f *File) String() string {
+	var text bytes.Buffer
+	encoder := yaml.NewEncoder(&text)
+	encoder.SetIndent(2)
+	_ = encoder.Encode(f.root) // a buffer never fails
+	return text.String()
+}
+
+// value returns the value of a key, or nil.
+func value(mapping *yaml.Node, key string) *yaml.Node {
+	if mapping == nil {
+		return nil
+	}
+	if mapping.Alias != nil {
+		mapping = mapping.Alias
+	}
+	if mapping.Kind != yaml.MappingNode {
+		return nil
+	}
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		if mapping.Content[i].Value == key {
+			return mapping.Content[i+1]
+		}
+	}
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		if mapping.Content[i].Value != "<<" {
+			continue
+		}
+		merged := []*yaml.Node{mapping.Content[i+1]}
+		if merged[0].Kind == yaml.SequenceNode {
+			merged = merged[0].Content
+		}
+		for _, other := range merged {
+			if node := value(other, key); node != nil {
+				return node
+			}
+		}
+	}
+	return nil
+}
+
+func set(mapping *yaml.Node, key string, node *yaml.Node) {
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		if mapping.Content[i].Value == key {
+			node.HeadComment, node.LineComment = mapping.Content[i+1].HeadComment, mapping.Content[i+1].LineComment
+			mapping.Content[i+1] = node
+			return
+		}
+	}
+	mapping.Content = append(mapping.Content, scalar(key), node)
+}
+
+func remove(mapping *yaml.Node, key string) {
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		if mapping.Content[i].Value == key {
+			mapping.Content = slices.Delete(mapping.Content, i, i+2)
+			return
+		}
+	}
+}
+
+func scalar(text string) *yaml.Node {
+	node := &yaml.Node{}
+	node.SetString(text)
+	return node
+}
+
+// Services returns the names of the services in the order of the file.
+func (f *File) Services() []string {
+	services := value(f.root.Content[0], "services")
+	var names []string
+	for i := 0; i+1 < len(services.Content); i += 2 {
+		names = append(names, services.Content[i].Value)
+	}
+	return names
+}
+
+// Images returns the images as the file names them, sorted.
+func (f *File) Images() []string {
+	var images []string
+	for _, name := range f.Services() {
+		if image := f.image(name); image != "" {
+			images = append(images, image)
+		}
+	}
+	slices.Sort(images)
+	return slices.Compact(images)
+}
+
+func (f *File) service(name string) (*yaml.Node, error) {
+	service := value(value(f.root.Content[0], "services"), name)
+	if service == nil || service.Kind != yaml.MappingNode {
+		return nil, fmt.Errorf("the app has no service %s", name)
+	}
+	return service, nil
+}
+
+// SetImage changes the image of a service.
+func (f *File) SetImage(service, image string) error {
+	node, err := f.service(service)
+	if err == nil {
+		set(node, "image", scalar(image))
+		remove(node, "build")
+	}
+	return err
+}
+
+// SetMemory changes the memory limit of a service. Zero removes it.
+func (f *File) SetMemory(service string, bytes uint64) error {
+	node, err := f.service(service)
+	if err != nil {
+		return err
+	}
+	// Compose refuses a file that has the limit twice.
+	if limits := value(value(value(node, "deploy"), "resources"), "limits"); limits != nil {
+		remove(limits, "memory")
+	}
+	if bytes == 0 {
+		remove(node, "mem_limit")
+		return nil
+	}
+	set(node, "mem_limit", scalar(size64(bytes)))
+	return nil
+}
+
+// size64 writes a size as Compose reads it, such as "512m".
+func size64(bytes uint64) string {
+	if bytes%(1<<30) == 0 {
+		return strconv.FormatUint(bytes>>30, 10) + "g"
+	}
+	if bytes%(1<<20) == 0 {
+		return strconv.FormatUint(bytes>>20, 10) + "m"
+	}
+	return strconv.FormatUint(bytes, 10) + "b"
+}
+
+// Setting is a variable of a service whose value the file itself has.
+type Setting struct{ Name, Value string }
+
+// Settings returns the variables of a service that contain no reference to a secret.
+func (f *File) Settings(service string) []Setting {
+	node, err := f.service(service)
+	if err != nil {
+		return nil
+	}
+	var settings []Setting
+	add := func(name, text string) {
+		if len(references(text)) == 0 {
+			settings = append(settings, Setting{name, strings.ReplaceAll(text, "$$", "$")})
+		}
+	}
+	environment := value(node, "environment")
+	if environment != nil && environment.Alias != nil {
+		environment = environment.Alias
+	}
+	switch {
+	case environment == nil:
+	case environment.Kind == yaml.MappingNode:
+		for i := 0; i+1 < len(environment.Content); i += 2 {
+			if environment.Content[i+1].Kind == yaml.ScalarNode {
+				add(environment.Content[i].Value, environment.Content[i+1].Value)
+			}
+		}
+	case environment.Kind == yaml.SequenceNode:
+		for _, item := range environment.Content {
+			if name, text, ok := strings.Cut(item.Value, "="); ok {
+				add(name, text)
+			}
+		}
+	}
+	return settings
+}
+
+// Set changes a variable of a service.
+func (f *File) Set(service, name, text string) error {
+	node, err := f.service(service)
+	if err != nil {
+		return err
+	}
+	text = strings.ReplaceAll(text, "$", "$$")
+	environment := value(node, "environment")
+	if environment != nil && environment.Kind == yaml.SequenceNode {
+		for _, item := range environment.Content {
+			if key, _, _ := strings.Cut(item.Value, "="); key == name {
+				item.SetString(name + "=" + text)
+				return nil
+			}
+		}
+		environment.Content = append(environment.Content, scalar(name+"="+text))
+		return nil
+	}
+	if environment == nil || environment.Kind != yaml.MappingNode {
+		environment = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+		set(node, "environment", environment)
+	}
+	set(environment, name, scalar(text))
+	return nil
+}
+
+// ClosePorts removes all ports of the node that lead to a service, and keeps them as
+// ports inside the network of the app.
+func (f *File) ClosePorts(expose map[string][]int) {
+	for _, name := range f.Services() {
+		node, err := f.service(name)
+		if err != nil || value(node, "ports") == nil {
+			continue
+		}
+		remove(node, "ports")
+		if len(expose[name]) > 0 && value(node, "expose") == nil {
+			ports := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
+			for _, port := range expose[name] {
+				ports.Content = append(ports.Content, scalar(strconv.Itoa(port)))
+			}
+			set(node, "expose", ports)
+		}
+	}
+}
+
+// Reference is a variable that a Compose file asks for.
+type Reference struct {
+	Name string
+	// Default tells that the file has a value for the case that there is none.
+	Default bool
+}
+
+var reference = regexp.MustCompile(`\$\$|\$\{([A-Za-z_][A-Za-z0-9_]*)(?:(:?[-?+])[^}]*)?\}|\$([A-Za-z_][A-Za-z0-9_]*)`)
+
+func references(text string) []Reference {
+	var list []Reference
+	for _, match := range reference.FindAllStringSubmatch(text, -1) {
+		if name := match[1] + match[3]; name != "" {
+			list = append(list, Reference{name, strings.HasSuffix(match[2], "-") || strings.HasSuffix(match[2], "+")})
+		}
+	}
+	return list
+}
+
+// collect calls yield for each reference within node.
+func collect(node *yaml.Node, yield func(Reference)) {
+	if node == nil {
+		return
+	}
+	if node.Alias != nil {
+		node = node.Alias
+	}
+	if node.Kind == yaml.ScalarNode {
+		for _, item := range references(node.Value) {
+			yield(item)
+		}
+	}
+	for _, child := range node.Content {
+		collect(child, yield)
+	}
+}
+
+// References returns the variables of the whole file in the order in which they appear.
+func (f *File) References() []Reference { return distinct(f.root) }
+
+// Uses returns the names of the variables that a service gets. all is true if it gets
+// every one, as the file .env.
+func (f *File) Uses(service string) (names []string, all bool) {
+	node, err := f.service(service)
+	if err != nil {
+		return nil, false
+	}
+	for _, item := range distinct(node) {
+		names = append(names, item.Name)
+	}
+	files := value(node, "env_file")
+	if files == nil {
+		return names, false
+	}
+	for _, file := range append([]*yaml.Node{files}, files.Content...) {
+		if file.Kind == yaml.MappingNode {
+			file = value(file, "path")
+		}
+		if file != nil && strings.TrimPrefix(file.Value, "./") == ".env" {
+			return names, true
+		}
+	}
+	return names, false
+}
+
+func distinct(node *yaml.Node) []Reference {
+	var list []Reference
+	collect(node, func(item Reference) {
+		i := slices.IndexFunc(list, func(other Reference) bool { return other.Name == item.Name })
+		if i < 0 {
+			list = append(list, item)
+		} else {
+			list[i].Default = list[i].Default && item.Default
+		}
+	})
+	return list
+}

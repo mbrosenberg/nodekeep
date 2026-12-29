@@ -5,6 +5,7 @@ package compose
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
+	"github.com/mbrosenberg/nodekeep/internal/agent/registry"
 )
 
 const (
@@ -46,14 +48,16 @@ type Compose struct {
 	// RuntimeDir is in memory, and accessible to root alone.
 	RuntimeDir string
 	Runner     command.Runner
+	// Access returns the names and passwords for registries by their address, or is nil.
+	Access func(ctx context.Context) (map[string]registry.Login, error)
 }
 
 // Path returns the directory of a stack.
 func (c *Compose) Path(name string) string { return filepath.Join(c.Dir, name) }
 
-// Write writes the files of a stack, and removes those that do not belong to it any
-// more. Files that a container has open are written in place, because a container that
-// mounts a single file would not see a new one.
+// Write writes the files of a stack. It leaves others alone, which may be the data of a
+// container. Files that a container has open are written in place, because a container
+// that mounts a single file would not see a new one.
 func (c *Compose) Write(stack Stack) error {
 	if !ValidName.MatchString(stack.Name) {
 		return fmt.Errorf("%q is not a valid name", stack.Name)
@@ -74,30 +78,21 @@ func (c *Compose) Write(stack Stack) error {
 			return err
 		}
 	}
-	return filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() {
-			return err
-		}
-		name, err := filepath.Rel(root, path)
-		if _, keep := stack.Files[name]; err != nil || keep {
-			return err
-		}
-		return os.Remove(path)
-	})
+	return nil
 }
 
 // Up writes a stack, and starts its containers. It creates those again that have
 // changed.
 func (c *Compose) Up(ctx context.Context, stack Stack, log func(string)) error {
-	return c.withFiles(stack, func() error {
-		return c.stream(ctx, stack, log, "up", "--detach", "--remove-orphans", "--quiet-pull", "--no-build")
+	return c.withFiles(ctx, stack, func(env []string) error {
+		return c.stream(ctx, stack, env, log, "up", "--detach", "--remove-orphans", "--quiet-pull", "--no-build")
 	})
 }
 
 // Pull downloads the images of a stack, while its containers still run.
 func (c *Compose) Pull(ctx context.Context, stack Stack, log func(string)) error {
-	return c.withFiles(stack, func() error {
-		return c.stream(ctx, stack, log, "pull", "--quiet", "--ignore-buildable", "--policy", "missing")
+	return c.withFiles(ctx, stack, func(env []string) error {
+		return c.stream(ctx, stack, env, log, "pull", "--quiet", "--ignore-buildable", "--policy", "missing")
 	})
 }
 
@@ -120,7 +115,7 @@ func (c *Compose) Delete(name string) error {
 	return os.RemoveAll(c.Path(name))
 }
 
-func (c *Compose) withFiles(stack Stack, do func() error) error {
+func (c *Compose) withFiles(ctx context.Context, stack Stack, do func(env []string) error) error {
 	if err := c.Write(stack); err != nil {
 		return err
 	}
@@ -128,7 +123,36 @@ func (c *Compose) withFiles(stack Stack, do func() error) error {
 	if err != nil {
 		return err
 	}
-	return errors.Join(do(), cleanup())
+	env, remove, err := c.provideLogins(ctx, stack.Name)
+	if err != nil {
+		return errors.Join(err, cleanup())
+	}
+	return errors.Join(do(env), remove(), cleanup())
+}
+
+// provideLogins gives Docker the accounts for registries, for one command.
+func (c *Compose) provideLogins(ctx context.Context, name string) (env []string, cleanup func() error, err error) {
+	none := func() error { return nil }
+	if c.Access == nil {
+		return nil, none, nil
+	}
+	logins, err := c.Access(ctx)
+	if err != nil || len(logins) == 0 {
+		return nil, none, err
+	}
+	auths := map[string]any{}
+	for registry, login := range logins {
+		auths[registry] = map[string]string{"auth": base64.StdEncoding.EncodeToString([]byte(login.Username + ":" + login.Password))}
+	}
+	data, err := json.Marshal(map[string]any{"auths": auths})
+	if err != nil {
+		return nil, none, err
+	}
+	dir := filepath.Join(c.RuntimeDir, name+".docker")
+	if err := errors.Join(os.MkdirAll(dir, 0o700), os.WriteFile(filepath.Join(dir, "config.json"), data, 0o600)); err != nil {
+		return nil, none, err
+	}
+	return []string{"DOCKER_CONFIG=" + dir}, func() error { return os.RemoveAll(dir) }, nil
 }
 
 func (c *Compose) command(dir string, stack Stack, args ...string) command.Command {
@@ -140,8 +164,10 @@ func (c *Compose) command(dir string, stack Stack, args ...string) command.Comma
 	}
 }
 
-func (c *Compose) stream(ctx context.Context, stack Stack, log func(string), args ...string) error {
-	return c.Runner.Stream(ctx, c.command(c.Path(stack.Name), stack, args...), log)
+func (c *Compose) stream(ctx context.Context, stack Stack, env []string, log func(string), args ...string) error {
+	run := c.command(c.Path(stack.Name), stack, args...)
+	run.Env = env
+	return c.Runner.Stream(ctx, run, log)
 }
 
 // Resolve returns a stack as Compose understands it, with all values filled in, in

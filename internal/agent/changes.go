@@ -106,6 +106,7 @@ func (s *service) StreamRun(ctx context.Context, req *connect.Request[nodekeepv1
 		}
 		sent += len(lines)
 		response := &nodekeepv1.StreamRunResponse{Run: runToProto(run)}
+		response.Run.Terminal = s.terminals.has(id)
 		for _, line := range lines {
 			response.Lines = append(response.Lines, &nodekeepv1.RunLogLine{Time: timestamppb.New(line.Time), Level: levels[line.Level], Text: line.Text})
 		}

@@ -227,3 +227,9 @@ func query[T any](ctx context.Context, db *sql.DB, scan func(*sql.Rows) (T, erro
 	}
 	return list, rows.Err()
 }
+
+// RunsNamed returns the newest runs whose title starts with prefix.
+func (s *Store) RunsNamed(ctx context.Context, prefix string, limit int) ([]Run, error) {
+	return query(ctx, s.db, func(rows *sql.Rows) (Run, error) { return scanRun(rows.Scan) },
+		`SELECT `+runColumns+` FROM runs WHERE substr(title, 1, ?) = ? ORDER BY started_at DESC LIMIT ?`, len(prefix), prefix, limit)
+}

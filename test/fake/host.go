@@ -1,0 +1,119 @@
+package fake
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/command"
+)
+
+// Host runs programs like the node does, but Docker Compose starts its containers in the
+// fake engine, and nothing else happens. Only the check of a Compose file is real.
+type Host struct {
+	Engine *Engine
+
+	mu sync.Mutex
+	// inputs are what programs in containers have got, by the name of the container.
+	inputs map[string][]string
+}
+
+// Inputs returns what programs in a container have read from their standard input.
+func (h *Host) Inputs(container string) []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return slices.Clone(h.inputs[container])
+}
+
+// Output implements [command.Runner].
+func (h *Host) Output(ctx context.Context, c command.Command) ([]byte, error) {
+	if slices.Contains(c.Args, "config") {
+		return command.Host{}.Output(ctx, c)
+	}
+	if len(c.Args) > 3 && c.Args[1] == "exec" {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if h.inputs == nil {
+			h.inputs = map[string][]string{}
+		}
+		h.inputs[c.Args[3]] = append(h.inputs[c.Args[3]], c.Stdin)
+	}
+	return nil, nil
+}
+
+// Stream implements [command.Runner].
+func (h *Host) Stream(ctx context.Context, c command.Command, yield func(string)) error {
+	if len(c.Args) < 4 || c.Args[1] != "compose" {
+		return nil
+	}
+	project := c.Args[3]
+	switch {
+	case slices.Contains(c.Args, "down"):
+		h.Engine.down(project, yield)
+	case slices.Contains(c.Args, "pull"):
+		yield("Image Pulled")
+	case slices.Contains(c.Args, "up"):
+		containers, err := h.resolve(ctx, c, project)
+		if err != nil {
+			return err
+		}
+		return h.Engine.up(project, containers, yield)
+	}
+	return nil
+}
+
+// resolve reads the files of a project like Docker Compose does.
+func (h *Host) resolve(ctx context.Context, c command.Command, project string) ([]*Container, error) {
+	c.Args = append(slices.Clone(c.Args[:slices.Index(c.Args, "up")]), "config", "--format", "json")
+	data, err := command.Host{}.Output(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	var file struct {
+		Services map[string]json.RawMessage
+		Networks map[string]struct{ Name string }
+	}
+	if err := json.Unmarshal(data, &file); err != nil {
+		return nil, err
+	}
+	var containers []*Container
+	for name, config := range file.Services {
+		var service struct {
+			Image       string
+			Container   string `json:"container_name"`
+			Environment map[string]string
+			Labels      map[string]string
+			Networks    map[string]any
+			Memory      string `json:"mem_limit"`
+			Ports       []struct {
+				Target    int
+				Published string
+			}
+		}
+		if err := json.Unmarshal(config, &service); err != nil {
+			return nil, err
+		}
+		if service.Container == "" {
+			return nil, errors.New(name + " has no name for its container")
+		}
+		container := &Container{
+			Name: service.Container, Image: service.Image, Project: project, Service: name, Labels: service.Labels, Environment: service.Environment,
+			Memory: 64 << 20, Broken: strings.Contains(service.Image, "broken"), Ports: map[string]string{}, config: string(config),
+		}
+		container.Limit, _ = strconv.ParseUint(service.Memory, 10, 64)
+		for network := range service.Networks {
+			container.Networks = append(container.Networks, file.Networks[network].Name)
+		}
+		for _, port := range service.Ports {
+			container.Ports[port.Published] = strconv.Itoa(port.Target) + "/tcp"
+		}
+		slices.Sort(container.Networks)
+		containers = append(containers, container)
+	}
+	slices.SortFunc(containers, func(a, b *Container) int { return strings.Compare(a.Name, b.Name) })
+	return containers, nil
+}

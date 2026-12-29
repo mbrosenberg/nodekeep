@@ -140,7 +140,7 @@ func TestUnavailableEngine(t *testing.T) {
 		if _, err := client.Containers(context.Background()); !errors.Is(err, ErrUnavailable) {
 			t.Errorf("%s: Containers() = %v, want ErrUnavailable", name, err)
 		}
-		if err := client.Logs(context.Background(), webID, 10, nil); !errors.Is(err, ErrUnavailable) {
+		if err := client.Logs(context.Background(), webID, 10, false, nil); !errors.Is(err, ErrUnavailable) {
 			t.Errorf("%s: Logs() = %v, want ErrUnavailable", name, err)
 		}
 	}
@@ -160,14 +160,14 @@ func TestLogsRequest(t *testing.T) {
 
 	var got []string
 	yield := func(line LogLine) error { got = append(got, line.Message); return nil }
-	if err := client.Logs(context.Background(), webID, 5, yield); err != nil || len(got) != 1 || got[0] != "hello" {
+	if err := client.Logs(context.Background(), webID, 5, false, yield); err != nil || len(got) != 1 || got[0] != "hello" {
 		t.Errorf("Logs() = %q, %v", got, err)
 	}
-	if err := client.Logs(context.Background(), oldID, 5, yield); !errors.Is(err, ErrNotFound) {
+	if err := client.Logs(context.Background(), oldID, 5, false, yield); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unknown container: %v, want ErrNotFound", err)
 	}
 	for _, id := range []string{"", "photos-web", "../info", webID + "/../../info", strings.ToUpper(webID)} {
-		if err := client.Logs(context.Background(), id, 5, yield); !errors.Is(err, ErrInvalidID) {
+		if err := client.Logs(context.Background(), id, 5, false, yield); !errors.Is(err, ErrInvalidID) {
 			t.Errorf("Logs(%q) = %v, want ErrInvalidID", id, err)
 		}
 	}

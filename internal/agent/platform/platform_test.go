@@ -4,6 +4,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -185,5 +186,21 @@ func TestUsername(t *testing.T) {
 	}
 	if got := Username("李"); !strings.HasPrefix(got, "user-") {
 		t.Errorf("Username() of a name without Latin letters = %q", got)
+	}
+}
+
+func TestRotateVaultLog(t *testing.T) {
+	p := testPlatform(t)
+	if err := p.RotateVaultLog(t.Context()); err != nil {
+		t.Errorf("without a log: %v", err)
+	}
+	if err := errors.Join(os.MkdirAll(filepath.Dir(p.VaultLog()), 0o700), os.WriteFile(p.VaultLog(), []byte("{}\n"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.RotateVaultLog(t.Context()); err != nil {
+		t.Errorf("with a small log: %v", err)
+	}
+	if _, err := os.Stat(p.OldVaultLog()); err == nil {
+		t.Error("a small log was replaced")
 	}
 }

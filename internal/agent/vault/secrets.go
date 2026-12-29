@@ -17,6 +17,7 @@ const (
 	ScopePlatform = "platform"
 	mount         = "secret"
 	maxVersions   = 20
+	accessPrefix  = "access-"
 )
 
 // App returns the path of the secret of an app.
@@ -24,6 +25,9 @@ func App(name string) string { return ref(ScopeApps, name) }
 
 // Service returns the path of the secret of a service of the platform.
 func Service(name string) string { return ref(ScopePlatform, name) }
+
+// Access returns the path of the credentials with which an app itself asks OpenBao.
+func Access(app string) string { return ref(ScopePlatform, accessPrefix+app) }
 
 // Version is one version of a secret, without its values.
 type Version struct {
@@ -58,7 +62,8 @@ func (c *Client) List(ctx context.Context) ([]string, error) {
 			return nil, err
 		}
 		for _, name := range data.Keys {
-			if path := ref(scope, name); checkPath(path) == nil {
+			// The credentials of apps are not secrets of the user.
+			if path := ref(scope, name); checkPath(path) == nil && !strings.HasPrefix(path, Access("")) {
 				paths = append(paths, path)
 			}
 		}

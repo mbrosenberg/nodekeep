@@ -1,0 +1,145 @@
+import { type ReactNode, useId } from 'react'
+
+const box = 'border-line bg-log text-ink placeholder:text-muted min-h-9 w-full rounded-md border px-3 py-1.5 font-mono text-[13px] max-md:min-h-11 max-md:text-base'
+
+interface FieldProps {
+  title: string
+  hint?: ReactNode
+  children: (props: { id: string; 'aria-describedby': string | undefined; className: string }) => ReactNode
+}
+
+/** A name, the control for it, and what helps to fill it in. */
+export function Field({ title, hint, children }: FieldProps) {
+  const id = useId()
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <label htmlFor={id} className="font-sans font-medium">
+        {title}
+      </label>
+      {children({ id, 'aria-describedby': hint ? `${id}-hint` : undefined, className: box })}
+      {hint && (
+        <p id={`${id}-hint`} className="text-muted font-sans">
+          {hint}
+        </p>
+      )}
+    </div>
+  )
+}
+
+interface TextFieldProps {
+  title: string
+  value: string
+  onChange: (value: string) => void
+  hint?: ReactNode
+  placeholder?: string
+  /** Hides the value, and keeps the browser from storing it. */
+  secret?: boolean
+  required?: boolean
+  numeric?: boolean
+}
+
+export function TextField({ title, value, onChange, hint, placeholder, secret, required, numeric }: TextFieldProps) {
+  return (
+    <Field title={title} hint={hint}>
+      {(props) => (
+        <input
+          {...props}
+          type={secret ? 'password' : 'text'}
+          inputMode={numeric ? 'numeric' : undefined}
+          autoComplete={secret ? 'new-password' : 'off'}
+          autoCapitalize="off"
+          spellCheck={false}
+          required={required}
+          placeholder={placeholder}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      )}
+    </Field>
+  )
+}
+
+export function SelectField({ title, value, onChange, options, hint }: { title: string; value: string; onChange: (value: string) => void; options: [string, string][]; hint?: ReactNode }) {
+  return (
+    <Field title={title} hint={hint}>
+      {(props) => (
+        <select {...props} value={value} onChange={(event) => onChange(event.target.value)}>
+          {options.map(([value, title]) => (
+            <option key={value} value={value}>
+              {title}
+            </option>
+          ))}
+        </select>
+      )}
+    </Field>
+  )
+}
+
+export interface Option<T extends string> {
+  value: T
+  title: string
+  text?: ReactNode
+  note?: ReactNode
+}
+
+/** One of several answers, each with its explanation. */
+export function Choice<T extends string>({ label, options, value, onChange }: { label: string; options: Option<T>[]; value: T | undefined; onChange: (value: T) => void }) {
+  const name = useId()
+  return (
+    <fieldset className="card [&>label+label]:border-line [&>label+label]:border-t">
+      <legend className="sr-only">{label}</legend>
+      {options.map((option) => (
+        <label key={option.value} className="hover:bg-raised has-checked:bg-raised has-focus-visible:outline-primary flex cursor-pointer items-center gap-3.5 px-4 py-2.5 has-focus-visible:outline-2">
+          <input type="radio" name={name} checked={option.value === value} onChange={() => onChange(option.value)} className="accent-primary size-4 flex-none" />
+          <span className="min-w-0 flex-1">
+            <span className="block break-words">{option.title}</span>
+            {option.text && <span className="text-muted block font-sans">{option.text}</span>}
+          </span>
+          {option.note && <span className="text-muted text-right font-sans">{option.note}</span>}
+        </label>
+      ))}
+    </fieldset>
+  )
+}
+
+export function Toggle({ title, text, checked, onChange }: { title: string; text?: ReactNode; checked: boolean; onChange: (checked: boolean) => void }) {
+  return (
+    <label className="flex cursor-pointer items-center gap-3.5 px-4 py-2.5">
+      <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} className="accent-primary size-4 flex-none" />
+      <span className="min-w-0 flex-1">
+        <span className="block">{title}</span>
+        {text && <span className="text-muted block font-sans">{text}</span>}
+      </span>
+    </label>
+  )
+}
+
+/** Fields next to each other, if there is space. */
+export function Fields({ children }: { children: ReactNode }) {
+  return <div className="card grid gap-x-6 gap-y-4 px-4 py-4 md:grid-cols-[repeat(auto-fit,minmax(220px,1fr))]">{children}</div>
+}
+
+/** A text of many lines with their numbers, such as a Compose file. */
+export function CodeField({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+  const lines = value.split('\n').length
+  return (
+    <div className="border-line bg-log focus-within:outline-primary flex overflow-auto rounded-[10px] border text-[12.5px] leading-5 focus-within:outline-2 max-md:text-base max-md:leading-6">
+      <ol aria-hidden="true" className="text-muted border-line sticky left-0 flex-none border-r bg-inherit px-3 py-2.5 text-right select-none">
+        {Array.from({ length: lines }, (_, index) => (
+          <li key={index}>{index + 1}</li>
+        ))}
+      </ol>
+      <textarea
+        aria-label={label}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        rows={Math.max(lines, 12)}
+        cols={Math.max(...value.split('\n').map((line) => line.length), 40) + 2}
+        wrap="off"
+        spellCheck={false}
+        autoCapitalize="off"
+        className="flex-1 resize-none overflow-hidden bg-transparent px-4 py-2.5 font-mono whitespace-pre outline-none"
+      />
+    </div>
+  )
+}

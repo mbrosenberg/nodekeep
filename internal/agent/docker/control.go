@@ -2,10 +2,8 @@ package docker
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -61,15 +59,7 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 	if resp.StatusCode < 300 || resp.StatusCode == http.StatusNotModified {
 		return nil
 	}
-	var problem struct{ Message string }
-	_ = json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(&problem)
-	switch {
-	case resp.StatusCode == http.StatusNotFound:
-		return fmt.Errorf("%w: %s", ErrNotFound, problem.Message)
-	case problem.Message != "":
-		return errors.New(problem.Message)
-	}
-	return fmt.Errorf("Docker answered %s", resp.Status) //nolint:staticcheck // A name.
+	return problemOf(resp)
 }
 
 // Named returns the container with a name.

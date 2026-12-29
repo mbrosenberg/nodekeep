@@ -60,7 +60,9 @@ type Plan struct {
 	Title       string
 	Steps       []Step
 	Differences []*nodekeepv1.Difference
-	Warnings    []string
+	// Lines are those of a file that differ, with "+" or "-" in front.
+	Lines    []string
+	Warnings []string
 	// Downtime says what is not reachable meanwhile, and for how long.
 	Downtime string
 	// OnFailure says what happens if a step fails. The default fits steps that take
@@ -342,9 +344,10 @@ func (e *Engine) finish(run *Run) {
 	delete(e.running, run.state.ID)
 	e.mu.Unlock()
 	run.cancel(nil)
-	// Whoever watches the run learns only now that it has ended.
+	// Whoever watches the run learns only now that it has ended. The channel stays closed,
+	// because someone may have found the run before, and asks for the channel only now.
 	run.mu.Lock()
-	run.notify()
+	close(run.changed)
 	run.mu.Unlock()
 	e.jobs.Done()
 }

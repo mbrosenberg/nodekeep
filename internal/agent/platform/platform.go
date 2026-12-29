@@ -47,10 +47,13 @@ const (
 	KindSettings = "platform"
 	KindService  = "service"
 	KindRoute    = "route"
+	KindApp      = "app"
 
 	// ControlNetwork connects Traefik, Pocket ID, and the web interface. An app must
 	// never be in it.
 	ControlNetwork = "nodekeep"
+	// SecretsNetwork has OpenBao alone.
+	SecretsNetwork = "nodekeep-secrets"
 
 	// ServerUID is the user of the web interface, the only one besides root that the
 	// agent answers.
@@ -122,7 +125,7 @@ type Platform struct {
 
 // New completes p with clients for OpenBao and Pocket ID.
 func New(p Platform) *Platform {
-	p.Vault = vault.New("http://openbao:8200", filepath.Join(p.keys(), "agent.json"), p.Docker.DialContext)
+	p.Vault = vault.New(vault.Address, filepath.Join(p.keys(), "agent.json"), p.Docker.DialContext)
 	p.People = pocketid.New(InternalPocketID, func(ctx context.Context) (string, error) {
 		values, err := p.Vault.Values(ctx, vault.Service(PocketID))
 		return values["API_KEY"], err
@@ -206,6 +209,8 @@ func (p *Platform) Stack(ctx context.Context, name string) (compose.Stack, error
 		return compose.Stack{}, err
 	}
 	switch name {
+	case OpenBao:
+		v.Networks, err = p.vaultNetworks(ctx)
 	case PocketID:
 		stack.Values, err = p.pocketIDValues(ctx)
 	case Traefik:
@@ -350,6 +355,15 @@ func (p *Platform) prepare(ctx context.Context, name string, log func(string)) e
 		if err := p.unsealKey(); err != nil {
 			return err
 		}
+		networks, err := p.vaultNetworks(ctx)
+		if err != nil {
+			return err
+		}
+		for _, network := range networks {
+			if err := p.Docker.EnsureNetwork(ctx, network, true); err != nil {
+				return err
+			}
+		}
 		return errors.Join(p.ownDir(name+"/storage", openbaoUID), p.ownDir(name+"/audit", openbaoUID))
 	case PocketID:
 		return errors.Join(p.ownDir(name, pocketUID), p.Docker.EnsureNetwork(ctx, ControlNetwork, false))
@@ -362,6 +376,32 @@ func (p *Platform) prepare(ctx context.Context, name string, log func(string)) e
 		return p.buildServer(ctx, log)
 	}
 	return nil
+}
+
+// vaultNetworks returns the networks in which apps reach OpenBao themselves.
+func (p *Platform) vaultNetworks(ctx context.Context) ([]string, error) {
+	apps, err := store.LoadAll[struct {
+		Direct []string `json:"direct"`
+	}](ctx, p.Store, KindApp)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for name, app := range apps {
+		if len(app.Direct) > 0 {
+			names = append(names, VaultNetwork(name))
+		}
+	}
+	slices.Sort(names)
+	return names, nil
+}
+
+// OpenVault connects OpenBao with the network in which an app reaches it.
+func (p *Platform) OpenVault(ctx context.Context, app string) error {
+	if err := p.Docker.EnsureNetwork(ctx, VaultNetwork(app), true); err != nil {
+		return err
+	}
+	return p.Docker.Join(ctx, VaultNetwork(app), "openbao")
 }
 
 // ownDir creates a directory for the data of a service, which only its user can open.

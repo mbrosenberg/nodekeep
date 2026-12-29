@@ -18,6 +18,10 @@ const words = {
   Update: { look: 'primary' },
   Fix: { look: 'primary' },
   Save: { look: 'primary' },
+  'Add app': { look: 'primary', icon: 'plus' },
+  'Add secret': { look: 'primary', icon: 'plus' },
+  Continue: { look: 'primary' },
+  Back: {},
   'Confirm with passkey': { look: 'primary', icon: 'key' },
   'Sign in with passkey': { look: 'primary', icon: 'key' },
   Scan: { icon: 'security' },
@@ -26,10 +30,23 @@ const words = {
   Stop: { icon: 'stop' },
   Start: { icon: 'play' },
   Undo: {},
-  Open: {},
+  'Go back': {},
+  Remove: { icon: 'trash' },
+  Change: {},
+  'Edit compose.yaml': { icon: 'file' },
+  'Open logs': { icon: 'history' },
+  'Open terminal': { icon: 'terminal' },
+  'Show value': {},
+  'Connect GitHub': { icon: 'github' },
+  Open: { icon: 'open' },
+  Discard: {},
+  End: {},
   Cancel: {},
+  Copy: {},
+  Copied: { icon: 'check' },
   Download: { icon: 'down' },
   'Only problems': {},
+  Follow: {},
   'Show older': {},
   'Try again': {},
   'Sign out': {},
@@ -62,6 +79,8 @@ function Face({ word }: { word: Word }) {
 
 interface ButtonProps {
   word: Word
+  /** Sends the form around the button. */
+  submit?: boolean
   /** Says more than the word, for people who cannot see what is around the button. */
   label?: string
   onClick?: () => void
@@ -70,9 +89,9 @@ interface ButtonProps {
   className?: string
 }
 
-export function Button({ word, label, onClick, disabled, pressed, className = '' }: ButtonProps) {
+export function Button({ word, submit, label, onClick, disabled, pressed, className = '' }: ButtonProps) {
   return (
-    <button type="button" aria-label={label} className={lookOf(word, `${className} ${pressed ? 'border-primary!' : ''}`)} onClick={onClick} disabled={disabled} aria-pressed={pressed}>
+    <button type={submit ? 'submit' : 'button'} aria-label={label} className={lookOf(word, `${className} ${pressed ? 'border-primary!' : ''}`)} onClick={onClick} disabled={disabled} aria-pressed={pressed}>
       <Face word={word} />
     </button>
   )
@@ -87,10 +106,19 @@ export function ButtonLink({ word, className = '', ...link }: { word: Word; clas
   )
 }
 
-/** A link to a page of the server, such as the sign-in. */
-export function ServerLink({ word, href, className = '' }: { word: Word; href: string; className?: string }) {
+interface ServerLinkProps {
+  word: Word
+  href: string
+  label?: string
+  /** Opens a new tab, for a page that does not belong to Nodekeep. */
+  away?: boolean
+  className?: string
+}
+
+/** A link to a page of the server, such as the sign-in, or to an app. */
+export function ServerLink({ word, href, label, away, className = '' }: ServerLinkProps) {
   return (
-    <a href={href} className={lookOf(word, className)}>
+    <a href={href} aria-label={label} target={away ? '_blank' : undefined} rel={away ? 'noreferrer' : undefined} className={lookOf(word, className)}>
       <Face word={word} />
     </a>
   )

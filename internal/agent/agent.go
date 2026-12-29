@@ -11,11 +11,13 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/events"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 	"github.com/mbrosenberg/nodekeep/internal/agent/identity"
+	"github.com/mbrosenberg/nodekeep/internal/agent/metrics"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1/nodekeepv1connect"
@@ -43,12 +45,16 @@ type Options struct {
 	Docker   *docker.Client
 	Host     *host.Collector
 	Platform *platform.Platform
+	Apps     *apps.Apps
+	Metrics  *metrics.Recorder
 }
 
 type service struct {
 	nodekeepv1connect.UnimplementedNodekeepServiceHandler
 	nodekeepv1connect.UnimplementedGatewayServiceHandler
 	Options
+
+	terminals terminals
 }
 
 // NewServer returns the HTTP server for the agent's Unix socket. It accepts HTTP/1.1
@@ -57,6 +63,9 @@ func NewServer(opts Options) *http.Server {
 	s := &service{Options: opts}
 	s.registerWorkloads()
 	s.registerSetup()
+	s.registerApps()
+	s.registerSecrets()
+	s.registerTerminal()
 
 	mux := http.NewServeMux()
 	options := connect.WithHandlerOptions(connect.WithInterceptors(errorInterceptor{}), connect.WithReadMaxBytes(maxRequestBytes))

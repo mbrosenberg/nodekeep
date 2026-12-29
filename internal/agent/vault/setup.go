@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 const (
@@ -142,26 +141,28 @@ func (c *Client) Renew(ctx context.Context) error {
 	return nil
 }
 
-// Access is what an app needs to read its secret from OpenBao itself.
-type Access struct{ RoleID, SecretID string }
-
-// Grant lets an app read its own secret from OpenBao, and nothing else. It replaces the
-// access that the app had before.
-func (c *Client) Grant(ctx context.Context, app string) (Access, error) {
+// Grant lets an app read its own secret from OpenBao, and nothing else. If write is set,
+// the app can change it too. Grant replaces the access that the app had before, and stores
+// the credentials at Access.
+func (c *Client) Grant(ctx context.Context, app string, write bool) error {
 	if !plain(app) {
-		return Access{}, fmt.Errorf("%q is not the name of an app", app)
+		return fmt.Errorf("%q is not the name of an app", app)
 	}
 	role := "auth/approle/role/app-" + app
-	policy := fmt.Sprintf("path \"%[1]s/data/%[2]s\" { capabilities = [\"read\"] }\npath \"%[1]s/metadata/%[2]s\" { capabilities = [\"read\"] }\n", mount, App(app))
+	rights := `"read"`
+	if write {
+		rights = `"create", "read", "update"`
+	}
+	policy := fmt.Sprintf("path \"%[1]s/data/%[2]s\" { capabilities = [%[3]s] }\npath \"%[1]s/metadata/%[2]s\" { capabilities = [\"read\"] }\n", mount, App(app), rights)
 	// Deleting the role ends the access that the app had before.
 	if err := c.Revoke(ctx, app); err != nil {
-		return Access{}, err
+		return err
 	}
 	if err := c.fetch(ctx, http.MethodPut, "sys/policies/acl/app-"+app, map[string]string{"policy": policy}, nil); err != nil {
-		return Access{}, err
+		return err
 	}
 	if err := c.fetch(ctx, http.MethodPost, role, map[string]any{"token_policies": "app-" + app, "token_ttl": "1h", "token_max_ttl": "24h", "secret_id_num_uses": 0, "secret_id_ttl": 0}, nil); err != nil {
-		return Access{}, err
+		return err
 	}
 	var id struct {
 		ID string `json:"role_id"`
@@ -170,12 +171,17 @@ func (c *Client) Grant(ctx context.Context, app string) (Access, error) {
 		ID string `json:"secret_id"`
 	}
 	if err := c.fetch(ctx, http.MethodGet, role+"/role-id", nil, &id); err != nil {
-		return Access{}, err
+		return err
 	}
 	if err := c.fetch(ctx, http.MethodPost, role+"/secret-id", nil, &secret); err != nil {
-		return Access{}, err
+		return err
 	}
-	return Access{id.ID, secret.ID}, nil
+	_, version, err := c.Read(ctx, Access(app), 0)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return err
+	}
+	_, err = c.Write(ctx, Access(app), map[string]string{"OPENBAO_ROLE_ID": id.ID, "OPENBAO_SECRET_ID": secret.ID}, version)
+	return err
 }
 
 // Revoke ends the access of an app to OpenBao.
@@ -186,20 +192,6 @@ func (c *Client) Revoke(ctx context.Context, app string) error {
 	return errors.Join(
 		c.fetch(ctx, http.MethodDelete, "auth/approle/role/app-"+app, nil, nil),
 		c.fetch(ctx, http.MethodDelete, "sys/policies/acl/app-"+app, nil, nil),
+		c.Delete(ctx, Access(app)),
 	)
-}
-
-// Granted returns the names of the apps that can read their secret from OpenBao.
-func (c *Client) Granted(ctx context.Context) ([]string, error) {
-	var data struct{ Keys []string }
-	if err := c.fetch(ctx, http.MethodGet, "auth/approle/role?list=true", nil, &data); err != nil {
-		return nil, err
-	}
-	var apps []string
-	for _, role := range data.Keys {
-		if name, ok := strings.CutPrefix(role, "app-"); ok {
-			apps = append(apps, name)
-		}
-	}
-	return apps, nil
 }

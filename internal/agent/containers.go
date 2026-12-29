@@ -1,0 +1,199 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
+	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
+	"github.com/mbrosenberg/nodekeep/internal/text"
+)
+
+// maxTail bounds how many old lines a stream of logs begins with.
+const maxTail = 5000
+
+func (s *service) GetContainer(ctx context.Context, req *connect.Request[nodekeepv1.GetContainerRequest]) (*connect.Response[nodekeepv1.GetContainerResponse], error) {
+	name := req.Msg.GetName()
+	containers, err := s.Docker.Containers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	i := slices.IndexFunc(containers, func(c docker.Container) bool { return c.Name == name })
+	if i < 0 {
+		return nil, docker.ErrNotFound
+	}
+	container := containers[i]
+	detail, err := s.Docker.Inspect(ctx, container.ID)
+	if err != nil {
+		return nil, err
+	}
+	response := &nodekeepv1.GetContainerResponse{
+		Container: containersToProto(containers[i : i+1])[0], CanStop: true, ImageDigest: imageDigest(detail),
+		Restarts: int32(detail.Restarts), RestartPolicy: detail.RestartPolicy, //nolint:gosec // Docker counts up from zero.
+		Problem: problemOf(container, detail), Isolation: isolation(detail),
+	}
+	apps, services, _, err := s.group(ctx, containers)
+	if err != nil {
+		return nil, err
+	}
+	for _, w := range append(apps, services...) {
+		if w.name == container.Stack {
+			response.Workload, response.WorkloadTitle, response.Platform, response.CanStop = w.name, w.title, w.service != nil, w.canStop()
+		}
+	}
+	if !detail.StartedAt.IsZero() {
+		response.StartTime = timestamppb.New(detail.StartedAt)
+	}
+	for _, mount := range detail.Mounts {
+		response.Mounts = append(response.Mounts, &nodekeepv1.Mount{Target: mount.Target, Source: mount.Source, ReadOnly: mount.ReadOnly})
+	}
+	for _, address := range detail.Addresses {
+		response.Networks = append(response.Networks, &nodekeepv1.ContainerNetwork{Name: address.Network, Address: address.IP})
+	}
+	for _, key := range detail.EnvKeys {
+		origin := nodekeepv1.EnvironmentOrigin_ENVIRONMENT_ORIGIN_COMPOSE
+		if _, ok := container.Secrets[key]; ok {
+			origin = nodekeepv1.EnvironmentOrigin_ENVIRONMENT_ORIGIN_SECRET
+		} else if slices.Contains(detail.ImageEnvKeys, key) {
+			origin = nodekeepv1.EnvironmentOrigin_ENVIRONMENT_ORIGIN_IMAGE
+		}
+		response.Environment = append(response.Environment, &nodekeepv1.Environment{Name: key, Origin: origin})
+	}
+	return connect.NewResponse(response), nil
+}
+
+// imageDigest returns the digest under which registries know the image, if there is one.
+func imageDigest(detail docker.Detail) string {
+	if len(detail.ImageDigests) > 0 {
+		_, digest, _ := strings.Cut(detail.ImageDigests[0], "@")
+		return digest
+	}
+	return detail.ImageID
+}
+
+// problemOf says why a container does not work, for the causes that Docker knows.
+func problemOf(container docker.Container, detail docker.Detail) *nodekeepv1.Problem {
+	problem := func(solution nodekeepv1.ProblemSolution, title, format string, args ...any) *nodekeepv1.Problem {
+		return &nodekeepv1.Problem{Title: title, Text: fmt.Sprintf(format, args...), Solution: solution}
+	}
+	const configuration, logs = nodekeepv1.ProblemSolution_PROBLEM_SOLUTION_CONFIGURATION, nodekeepv1.ProblemSolution_PROBLEM_SOLUTION_LOGS
+	stopped := container.State == "exited" || container.State == "dead" || container.State == "restarting"
+	switch {
+	case detail.OutOfMemory && stopped || detail.OutOfMemory && detail.Restarts > 0:
+		return problem(configuration, container.Name+" needed more memory than it may use", "Docker ended it. Raise its memory limit.")
+	case strings.Contains(detail.Error, "port is already allocated"), strings.Contains(detail.Error, "address already in use"):
+		return problem(configuration, container.Name+" wants a port of the node that is taken", "Remove the port from its Compose file. Traefik brings the traffic to the app.")
+	case detail.Error != "":
+		return problem(configuration, "Docker cannot start "+container.Name, "%s", text.Sentence(detail.Error))
+	case container.State == "restarting":
+		return problem(logs, container.Name+" keeps restarting", "It ended with code %d, and was started %s. Its last lines tell why.", detail.ExitCode, text.Count(detail.Restarts, "time", "times"))
+	case container.Health == "unhealthy":
+		return problem(logs, container.Name+" does not answer its health check", "It runs, but its last checks have failed.")
+	case stopped && detail.ExitCode != 0 && detail.ExitCode != 143 && detail.ExitCode != 137:
+		return problem(logs, container.Name+" has ended by itself", "It ended with code %d. Its last lines tell why.", detail.ExitCode)
+	}
+	return nil
+}
+
+// isolation says what keeps a container away from the node.
+func isolation(detail docker.Detail) []*nodekeepv1.IsolationCheck {
+	c := detail.Confinement
+	user, _, _ := strings.Cut(c.User, ":")
+	root := user == "" || user == "root" || user == "0"
+	var checks []*nodekeepv1.IsolationCheck
+	add := func(passed bool, good, bad string) {
+		title := good
+		if !passed {
+			title = bad
+		}
+		checks = append(checks, &nodekeepv1.IsolationCheck{Title: title, Passed: passed})
+	}
+	add(!root, "Runs as user "+user+", not as root", "Runs as root inside the container")
+	add(!c.Privileged, "Has no control over the node", "Is privileged, so it can control the node")
+	add(slices.Contains(c.CapDrop, "ALL") && len(c.CapAdd) == 0, "Has no special rights", "Has special rights of Linux that it may not need")
+	add(c.NoNewPrivileges, "Cannot get more rights", "Its programs can get more rights")
+	add(!c.DockerSocket, "Has no access to Docker", "Has access to Docker, so it can control the node")
+	add(detail.MemoryLimit > 0, "Has a memory limit", "Has no memory limit")
+	add(c.ReadonlyRootfs, "Cannot change its own files", "Can change its own files")
+	add(c.NetworkMode != "host", "Has a network of its own", "Uses the network of the node")
+	add(len(c.Published) == 0, "Opens no port of the node", "Opens a port of the node, past Traefik")
+	return checks
+}
+
+func (s *service) ListSamples(_ context.Context, req *connect.Request[nodekeepv1.ListSamplesRequest]) (*connect.Response[nodekeepv1.ListSamplesResponse], error) {
+	response := &nodekeepv1.ListSamplesResponse{}
+	for _, sample := range s.Metrics.Of(req.Msg.GetContainer()) {
+		response.Samples = append(response.Samples, &nodekeepv1.Sample{Time: timestamppb.New(sample.Time), CpuPercent: sample.CPU, MemoryBytes: sample.Memory})
+	}
+	return connect.NewResponse(response), nil
+}
+
+// problemLine matches a line of a log that tells of a problem.
+var problemLine = regexp.MustCompile(`(?i)\b(error|err|fatal|panic|critical|crit|warn|warning|exception|traceback|failed|failure|denied|refused)\b`)
+
+func (s *service) StreamLogs(ctx context.Context, req *connect.Request[nodekeepv1.StreamLogsRequest], stream *connect.ServerStream[nodekeepv1.StreamLogsResponse]) error {
+	containers, err := s.Docker.List(ctx)
+	if err != nil {
+		return err
+	}
+	tail := min(max(int(req.Msg.GetTail()), 0), maxTail)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	entries, failed := make(chan *nodekeepv1.LogEntry, 1024), make(chan error, len(req.Msg.GetContainers()))
+	following := 0
+	for _, name := range req.Msg.GetContainers() {
+		i := slices.IndexFunc(containers, func(c docker.Container) bool { return c.Name == name })
+		if i < 0 {
+			return docker.ErrNotFound
+		}
+		following++
+		go func() {
+			failed <- s.Docker.Logs(ctx, containers[i].ID, tail, true, func(line docker.LogLine) error {
+				message := text.Clean(line.Message)
+				entry := &nodekeepv1.LogEntry{Container: name, Text: message, Problem: problemLine.MatchString(message)}
+				if !line.Time.IsZero() {
+					entry.Time = timestamppb.New(line.Time)
+				}
+				select {
+				case entries <- entry:
+					return nil
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			})
+		}()
+	}
+	for following > 0 || len(entries) > 0 {
+		var batch []*nodekeepv1.LogEntry
+		select {
+		case entry := <-entries:
+			batch = append(batch, entry)
+		case err := <-failed:
+			// The container has ended. Its log stays.
+			if following--; err != nil && !errors.Is(err, context.Canceled) {
+				return err
+			}
+			continue
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		// Programs write many lines at once. One message for all of them is enough.
+		time.Sleep(streamInterval)
+		for len(entries) > 0 {
+			batch = append(batch, <-entries)
+		}
+		slices.SortStableFunc(batch, func(a, b *nodekeepv1.LogEntry) int { return a.GetTime().AsTime().Compare(b.GetTime().AsTime()) })
+		if err := stream.Send(&nodekeepv1.StreamLogsResponse{Entries: batch}); err != nil {
+			return err
+		}
+	}
+	return nil
+}

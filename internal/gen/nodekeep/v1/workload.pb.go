@@ -253,7 +253,9 @@ type Workload struct {
 	Containers  []*Container `protobuf:"bytes,4,rep,name=containers,proto3" json:"containers,omitempty"`
 	// Whether the user can stop it here. Nobody could start the services again that this
 	// interface itself needs.
-	CanStop       bool `protobuf:"varint,5,opt,name=can_stop,json=canStop,proto3" json:"can_stop,omitempty"`
+	CanStop bool `protobuf:"varint,5,opt,name=can_stop,json=canStop,proto3" json:"can_stop,omitempty"`
+	// Where it can be opened, such as "photos.home.example.dev".
+	Hosts         []string `protobuf:"bytes,6,rep,name=hosts,proto3" json:"hosts,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -321,6 +323,13 @@ func (x *Workload) GetCanStop() bool {
 		return x.CanStop
 	}
 	return false
+}
+
+func (x *Workload) GetHosts() []string {
+	if x != nil {
+		return x.Hosts
+	}
+	return nil
 }
 
 type Container struct {
@@ -452,7 +461,7 @@ const file_nodekeep_v1_workload_proto_rawDesc = "" +
 	"\x15ListWorkloadsResponse\x12)\n" +
 	"\x04apps\x18\x01 \x03(\v2\x15.nodekeep.v1.WorkloadR\x04apps\x121\n" +
 	"\bplatform\x18\x02 \x03(\v2\x15.nodekeep.v1.WorkloadR\bplatform\x124\n" +
-	"\tunmanaged\x18\x03 \x03(\v2\x16.nodekeep.v1.ContainerR\tunmanaged\"\xa9\x01\n" +
+	"\tunmanaged\x18\x03 \x03(\v2\x16.nodekeep.v1.ContainerR\tunmanaged\"\xbf\x01\n" +
 	"\bWorkload\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12 \n" +
@@ -460,7 +469,8 @@ const file_nodekeep_v1_workload_proto_rawDesc = "" +
 	"\n" +
 	"containers\x18\x04 \x03(\v2\x16.nodekeep.v1.ContainerR\n" +
 	"containers\x12\x19\n" +
-	"\bcan_stop\x18\x05 \x01(\bR\acanStop\"\xbc\x03\n" +
+	"\bcan_stop\x18\x05 \x01(\bR\acanStop\x12\x14\n" +
+	"\x05hosts\x18\x06 \x03(\tR\x05hosts\"\xbc\x03\n" +
 	"\tContainer\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +

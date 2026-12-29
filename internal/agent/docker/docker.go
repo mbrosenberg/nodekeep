@@ -1,6 +1,5 @@
-// Package docker is a client for the Docker Engine API. It offers a few fixed
-// operations, of which only Restart changes anything, and no way to pass a
-// request through to the engine.
+// Package docker is a client for the Docker Engine API. It offers fixed operations, and no
+// way to pass a request through to the engine.
 package docker
 
 import (
@@ -20,6 +19,9 @@ import (
 	"sync"
 	"time"
 )
+
+// SecretsLabel tells which values a container has got: hashes by name, in JSON.
+const SecretsLabel = "dev.nodekeep.secrets"
 
 const (
 	// headerTimeout is how long the engine may take to start a response. Together
@@ -65,6 +67,8 @@ type Container struct {
 	MemoryBytes *uint64
 	MemoryLimit *uint64
 	CPUPercent  *float64 // of one CPU
+	// Secrets are hashes of the values that the container got from OpenBao, by name.
+	Secrets map[string]string
 }
 
 type cpuSample struct {
@@ -144,7 +148,11 @@ func send(ctx context.Context, client *http.Client, method, path string, query u
 }
 
 func (c *Client) get(ctx context.Context, path string, query url.Values) (*http.Response, error) {
-	resp, err := send(ctx, c.http, http.MethodGet, path, query, nil)
+	return accepted(send(ctx, c.http, http.MethodGet, path, query, nil))
+}
+
+// accepted passes on the response to a request that the engine has accepted.
+func accepted(resp *http.Response, err error) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
@@ -201,7 +209,11 @@ func (c *Client) List(ctx context.Context) ([]Container, error) {
 		if len(item.Names) > 0 {
 			name = strings.TrimPrefix(item.Names[0], "/")
 		}
+		// Labels come from images too, so this one may have any content.
+		var secrets map[string]string
+		_ = json.Unmarshal([]byte(item.Labels[SecretsLabel]), &secrets)
 		containers = append(containers, Container{
+			Secrets:   secrets,
 			ID:        item.ID,
 			Name:      name,
 			Image:     item.Image,
@@ -306,16 +318,21 @@ func (c *Client) addContainerUsage(ctx context.Context, container *Container) {
 	}
 }
 
-// Logs calls yield for each of the last tail log lines of a container, oldest
-// first. It stops at the first error yield returns.
-func (c *Client) Logs(ctx context.Context, id string, tail int, yield func(LogLine) error) error {
+// Logs calls yield for each of the last tail log lines of a container, oldest first, and
+// then for each new one if follow is set. It stops at the first error yield returns.
+func (c *Client) Logs(ctx context.Context, id string, tail int, follow bool, yield func(LogLine) error) error {
 	// The ID becomes part of the request path.
 	if !validID.MatchString(id) {
 		return ErrInvalidID
 	}
-	resp, err := c.get(ctx, "/containers/"+id+"/logs", url.Values{
-		"stdout": {"1"}, "stderr": {"1"}, "timestamps": {"1"}, "tail": {strconv.Itoa(tail)},
-	})
+	query := url.Values{"stdout": {"1"}, "stderr": {"1"}, "timestamps": {"1"}, "tail": {strconv.Itoa(tail)}}
+	client := c.http
+	if follow {
+		// The engine answers only once there is a line.
+		query.Set("follow", "1")
+		client = c.slow
+	}
+	resp, err := accepted(send(ctx, client, http.MethodGet, "/containers/"+id+"/logs", query, nil))
 	if err != nil {
 		return err
 	}

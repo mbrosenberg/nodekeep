@@ -14,7 +14,11 @@ services:
       - [[ .Data ]]/storage:/openbao/file
       - [[ .Data ]]/audit:/openbao/audit
     tmpfs: [/tmp]
-    networks: [secrets]
+    networks:
+      - secrets
+[[- range .Networks ]]
+      - [[ . ]]
+[[- end ]]
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -34,3 +38,7 @@ networks:
   secrets:
     name: nodekeep-secrets
     internal: true
+[[- range .Networks ]]
+  [[ . ]]:
+    external: true
+[[- end ]]

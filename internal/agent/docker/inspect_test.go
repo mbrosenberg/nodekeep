@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 const imageID = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
@@ -17,13 +18,15 @@ func TestInspect(t *testing.T) {
 	image := `{"Config":{"Env":["PATH=/usr/bin"]}}`
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /containers/"+webID+"/json", func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprintf(w, `{"Image":%q,"State":{"Status":"running","ExitCode":0,"Health":{"Status":"healthy"}},
+		fmt.Fprintf(w, `{"Image":%q,"State":{"Status":"running","ExitCode":0,"StartedAt":"2026-12-01T10:00:00Z"},"RestartCount":2,
 			"Config":{"Image":"demo/photos:2.4.1","Env":["TOKEN=secret=value","PATH=/usr/bin","EMPTY=","UNSET"],"Labels":{"com.docker.compose.oneoff":"False"}},
-			"HostConfig":{"Memory":134217728,"NanoCpus":1500000000,"RestartPolicy":{"Name":"always"},
-				"PortBindings":{"8080/tcp":[{"HostIp":"127.0.0.1","HostPort":"8102"}]}}}`, imageID)
+			"HostConfig":{"Memory":134217728,"RestartPolicy":{"Name":"always"},
+				"PortBindings":{"8080/tcp":[{"HostIp":"127.0.0.1","HostPort":"8102"}]}},
+			"Mounts":[{"Type":"volume","Name":"photos_data","Source":"/var/lib/docker/volumes/photos_data/_data","Destination":"/data","RW":true},{"Type":"bind","Source":"/srv/photos","Destination":"/albums"}],
+			"NetworkSettings":{"Networks":{"photos-web":{"IPAddress":"172.18.0.5"}}}}`, imageID)
 	})
 	mux.HandleFunc("GET /containers/"+oldID+"/json", func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprint(w, `{"Image":"../../info","State":{"Status":"exited","ExitCode":137},"Config":{"Image":"demo/old:1"}}`)
+		fmt.Fprint(w, `{"Image":"../../info","State":{"Status":"exited","ExitCode":137,"OOMKilled":true,"StartedAt":"0001-01-01T00:00:00Z"},"Config":{"Image":"demo/old:1"}}`)
 	})
 	mux.HandleFunc("GET /images/"+imageID+"/json", func(w http.ResponseWriter, r *http.Request) {
 		if image == "" {
@@ -35,10 +38,11 @@ func TestInspect(t *testing.T) {
 	client := NewClient(serveEngine(t, mux), hostMB)
 
 	want := Detail{
-		Image: "demo/photos:2.4.1", Ports: []Port{{HostIP: "127.0.0.1", HostPort: "8102", Container: "8080/tcp"}},
-		MemoryLimit: 128 << 20, NanoCPUs: 1_500_000_000, EnvKeys: []string{"EMPTY", "PATH", "TOKEN"}, ImageEnvKeys: []string{"PATH"}, ImageKnown: true,
-		State: "running", Health: "healthy", RestartPolicy: "always",
-		Confinement: Confinement{Published: []PublishedPort{{HostIP: "127.0.0.1", HostPort: 8102, Port: 8080, Protocol: "tcp"}}},
+		Image: "demo/photos:2.4.1", ImageID: imageID, MemoryLimit: 128 << 20, EnvKeys: []string{"EMPTY", "PATH", "TOKEN"}, ImageEnvKeys: []string{"PATH"},
+		State: "running", StartedAt: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC), Restarts: 2, RestartPolicy: "always",
+		Mounts:      []Mount{{Target: "/albums", Source: "/srv/photos", ReadOnly: true}, {Target: "/data", Source: "photos_data", Volume: true}},
+		Addresses:   []Address{{Network: "photos-web", IP: "172.18.0.5"}},
+		Confinement: Confinement{Networks: []string{"photos-web"}, Published: []PublishedPort{{HostIP: "127.0.0.1", HostPort: 8102, Port: 8080, Protocol: "tcp"}}},
 	}
 	got, err := client.Inspect(t.Context(), webID)
 	if err != nil || !reflect.DeepEqual(got, want) {
@@ -49,11 +53,11 @@ func TestInspect(t *testing.T) {
 	}
 
 	image = ""
-	if got, err := client.Inspect(t.Context(), webID); err != nil || got.ImageKnown {
+	if got, err := client.Inspect(t.Context(), webID); err != nil || got.ImageEnvKeys != nil {
 		t.Errorf("Inspect() without the image = %+v, %v", got, err)
 	}
 	// The ID of the image is not used in a request unless it is one.
-	if got, err := client.Inspect(t.Context(), oldID); err != nil || got.ImageKnown || got.ExitCode != 137 || got.Health != "none" || got.RestartPolicy != "no" {
+	if got, err := client.Inspect(t.Context(), oldID); err != nil || got.ExitCode != 137 || !got.OutOfMemory || !got.StartedAt.IsZero() || got.RestartPolicy != "no" {
 		t.Errorf("Inspect() of a stopped container = %+v, %v", got, err)
 	}
 	if _, err := client.Inspect(t.Context(), "ffffffffffff"); !errors.Is(err, ErrNotFound) {

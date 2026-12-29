@@ -15,9 +15,9 @@ func newCompose(t *testing.T) *Compose {
 	return &Compose{Dir: t.TempDir(), RuntimeDir: t.TempDir(), Runner: command.Host{}}
 }
 
-func TestWriteReplacesTheFilesOfAStack(t *testing.T) {
+func TestWrite(t *testing.T) {
 	c := newCompose(t)
-	if err := c.Write(Stack{Name: "photos", Files: map[string]string{"compose.yaml": "a", "config/old.yaml": "b"}}); err != nil {
+	if err := c.Write(Stack{Name: "photos", Files: map[string]string{"compose.yaml": "a", "data/album.txt": "b"}}); err != nil {
 		t.Fatal(err)
 	}
 	before, _ := os.Stat(filepath.Join(c.Path("photos"), "compose.yaml"))
@@ -28,8 +28,8 @@ func TestWriteReplacesTheFilesOfAStack(t *testing.T) {
 	if err != nil || !os.SameFile(before, after) {
 		t.Errorf("a container would not see the new content: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(c.Path("photos"), "config/old.yaml")); !os.IsNotExist(err) {
-		t.Errorf("the old file is still there: %v", err)
+	if _, err := os.Stat(filepath.Join(c.Path("photos"), "data/album.txt")); err != nil {
+		t.Errorf("the data of a container is gone: %v", err)
 	}
 	for _, stack := range []Stack{{Name: "../x"}, {Name: "UP"}, {Name: "photos", Files: map[string]string{"../x": ""}}} {
 		if c.Write(stack) == nil {

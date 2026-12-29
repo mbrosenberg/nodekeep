@@ -29,6 +29,8 @@ message Workload {
   // Whether the user can stop it here. Nobody could start the services again that this
   // interface itself needs.
   bool can_stop = 5;
+  // Where it can be opened, such as "photos.home.example.dev".
+  repeated string hosts = 6;
 }
 
 message Container {

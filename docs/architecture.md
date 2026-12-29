@@ -45,6 +45,16 @@ The agent renders the files of five services from the settings, and starts them 
 
 No container has the socket of Docker. Traefik reads its routes from files. The services share a network that no app is in. Each app has networks of its own, and OpenBao is in none of them unless an app reads its secret itself.
 
+## Apps
+
+An app is a Compose file with a name. The agent keeps every version of it, writes it as it is, and puts what it adds into a second file next to it: the names of the containers, their networks, and the secrets.
+
+A Compose file cannot take over the node: the agent refuses the socket of Docker, the networks and the names of the platform, files outside of the app, and everything else that would get past its checks. What is only unwise, such as a container that runs as root, is a warning in the plan.
+
+The variables in a Compose file, such as `${DB_PASSWORD}`, come from OpenBao, where each app has a place of its own. An app that wants to talk to OpenBao itself gets a role that can open this place only, and the variables `OPENBAO_ADDR`, `OPENBAO_ROLE_ID` and `OPENBAO_SECRET_ID`. OpenBao records each of its requests.
+
+A shell in a container is a run as well. It needs a passkey, ends after 15 minutes at the latest, and everything it shows stays in the history.
+
 ## Data
 
 | Path | Content |
