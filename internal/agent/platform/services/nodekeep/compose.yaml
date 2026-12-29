@@ -1,0 +1,35 @@
+services:
+  nodekeep:
+    # Nodekeep builds this image from its own program.
+    image: nodekeep-server:[[ .Version ]]
+    pull_policy: never
+    container_name: nodekeep-server
+    restart: unless-stopped
+    # The group may open the socket of the agent. Never mount the socket of Docker here.
+    user: "[[ .UID ]]:[[ .GID ]]"
+    environment:
+      NODEKEEP_LISTEN: ":8080"
+      NODEKEEP_PUBLIC_URL: [[ .URL ]]
+      NODEKEEP_OIDC_ISSUER: [[ .Issuer ]]
+      NODEKEEP_OIDC_ADDRESS: [[ .PocketID ]]
+      NODEKEEP_OIDC_CLIENT_ID: [[ .ClientID ]]
+    volumes:
+      # The directory, not the socket, so that a new socket appears here too.
+      - [[ .Socket ]]:/run/nodekeep:ro
+    networks: [nodekeep]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    stop_grace_period: 30s
+    healthcheck:
+      test: [CMD, /nodekeep-server, --check]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
+
+networks:
+  nodekeep:
+    external: true

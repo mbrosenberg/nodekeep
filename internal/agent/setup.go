@@ -1,0 +1,125 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"strings"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/change"
+	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
+	"github.com/mbrosenberg/nodekeep/internal/agent/store"
+	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
+	"github.com/mbrosenberg/nodekeep/internal/choices"
+	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
+)
+
+func (s *service) registerSetup() { s.Changes.Handle("set_up", s.planSetup) }
+
+// planSetup plans the installation of the platform. Each step can be repeated, so that
+// another attempt continues where the last one has stopped.
+func (s *service) planSetup(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
+	if user.Subject != rootSubject {
+		return nil, change.Refusal("Only root on the node can set it up. Run this there: sudo nodekeepctl setup")
+	}
+	request := c.GetSetUp()
+	settings, err := s.setupSettings(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+	token := strings.TrimSpace(request.GetDnsToken())
+	if settings.Certificate.Method == choices.CertificateDNS && token == "" && s.checkToken(ctx, settings, "") != nil {
+		return nil, change.Refusal("The certificate needs a token of the DNS provider. Name the domain again to enter it, or use --dns-token-file.")
+	}
+	admin := strings.TrimSpace(request.GetAdminName())
+	if admin == "" {
+		admin = "Admin"
+	}
+	deploy := func(name string) change.Step {
+		found, _ := platform.Find(name)
+		return change.Step{Title: "Start " + found.Title, Do: func(ctx context.Context, run *change.Run) error {
+			return s.Platform.Deploy(ctx, name, run.Log)
+		}}
+	}
+	var locks []string
+	for _, service := range platform.Services {
+		locks = append(locks, workloadLock(service.Name))
+	}
+	plan := &change.Plan{
+		Title: "Set up Nodekeep for " + settings.Domain,
+		Steps: []change.Step{
+			{Title: "Save the settings", Do: func(ctx context.Context, _ *change.Run) error {
+				return s.Platform.SaveSettings(ctx, user.Actor(), settings)
+			}},
+			{Title: "Install Docker, and the tools of Nodekeep", Do: func(ctx context.Context, run *change.Run) error {
+				return s.Platform.InstallTools(ctx, run.Log)
+			}},
+			{Title: "Start OpenBao, and create its keys", Do: func(ctx context.Context, run *change.Run) error {
+				if err := s.Platform.SetUpVault(ctx, run.Log); err != nil {
+					return err
+				}
+				return s.checkToken(ctx, settings, token)
+			}},
+			deploy(platform.CoreDNS), deploy(platform.PocketID),
+			{Title: "Prepare the sign-in with passkeys", Do: func(ctx context.Context, _ *change.Run) error { return s.Platform.SetUpSignIn(ctx) }},
+			deploy(platform.Traefik), deploy(platform.Nodekeep),
+			{Title: "Create the account of " + admin, Do: func(ctx context.Context, run *change.Run) error {
+				link, err := s.Platform.AddFirstAdmin(ctx, admin)
+				if err == nil && link != "" {
+					run.SetResult(change.Result{Label: "Link for the first sign-in", Value: link, Hint: "Open it once within 24 hours, and add a passkey."})
+				}
+				return err
+			}},
+		},
+		OnFailure: "What is done stays. Run the setup again, and it continues.",
+		Locks:     locks,
+		Topics:    []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_WORKLOADS},
+		Summary:   "Nodekeep runs at " + settings.URL() + ".",
+	}
+	return plan, nil
+}
+
+// setupSettings returns the settings of the request, or those of an earlier attempt.
+func (s *service) setupSettings(ctx context.Context, request *nodekeepv1.SetUp) (platform.Settings, error) {
+	settings, err := s.Platform.Settings(ctx)
+	wanted := request.GetSettings()
+	if wanted == nil {
+		if errors.Is(err, platform.ErrNoSettings) {
+			return settings, change.Refusal("This node has no settings yet. Name a domain.")
+		}
+		return settings, err
+	}
+	if err != nil && !errors.Is(err, platform.ErrNoSettings) {
+		return settings, err
+	}
+	certificate := wanted.GetCertificate()
+	settings.Domain, settings.Address, settings.Resolver = wanted.GetDomain(), wanted.GetAddress(), wanted.GetResolver()
+	settings.Certificate = platform.Certificate{Method: certificate.GetMethod(), Email: certificate.GetEmail(), Provider: certificate.GetProvider()}
+	if settings.Address == "" {
+		if settings.Address, err = platform.HomeAddress(); err != nil {
+			return settings, change.Refusal("The address of this node in the network is not known. Name it.")
+		}
+	}
+	if err := settings.Check(); err != nil {
+		return settings, change.Refusef("%s.", err)
+	}
+	return settings, nil
+}
+
+// checkToken stores the token of the DNS provider, or checks that there is one.
+func (s *service) checkToken(ctx context.Context, settings platform.Settings, token string) error {
+	if settings.Certificate.Method != choices.CertificateDNS {
+		return nil
+	}
+	path := vault.Service(platform.Traefik)
+	if token != "" {
+		return s.Platform.Vault.Set(ctx, path, "DNS_TOKEN", token)
+	}
+	values, err := s.Platform.Vault.Values(ctx, path)
+	if err != nil {
+		return err
+	}
+	if values["DNS_TOKEN"] == "" {
+		return errors.New("the certificate needs a token of the DNS provider")
+	}
+	return nil
+}

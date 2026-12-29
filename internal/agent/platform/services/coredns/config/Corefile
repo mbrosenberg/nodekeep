@@ -1,0 +1,33 @@
+(common) {
+    # An open resolver would be abused for attacks on others, so only private networks
+    # get answers.
+    acl {
+        allow net [[ join .HomeNetworks " " ]]
+        block
+    }
+    errors
+    # Loads this file again when it has changed.
+    reload 5s 2s
+}
+[[ range .Records ]]
+[[ .Name ]]:53 {
+    import common
+    template IN [[ .Type ]] {
+        answer "{{ .Name }} 300 IN [[ .Type ]] [[ .Value ]]"
+    }
+    # No other records exist, which is not the same as an unknown name.
+    template ANY ANY {
+        rcode NOERROR
+        authority "{{ .Zone }} 300 IN SOA ns.{{ .Zone }} hostmaster.{{ .Zone }} (1 3600 600 86400 300)"
+    }
+}
+[[ end ]]
+.:53 {
+    import common
+    forward . [[ .Resolver.Addresses ]][[ if .Resolver.TLSName ]] {
+        tls_servername [[ .Resolver.TLSName ]]
+        health_check 30s
+    }[[ end ]]
+    cache 300
+    loop
+}

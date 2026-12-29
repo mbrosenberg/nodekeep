@@ -1,108 +1,56 @@
 @import 'tailwindcss';
+@import '@fontsource-variable/geist';
+@import '@fontsource-variable/geist-mono';
 
 @theme {
-  --font-sans: Inter, ui-sans-serif, system-ui, sans-serif;
-  --font-mono: ui-monospace, 'SF Mono', 'Cascadia Code', Menlo, monospace;
+  --font-sans: 'Geist Variable', system-ui, sans-serif;
+  --font-mono: 'Geist Mono Variable', ui-monospace, monospace;
 
-  --color-canvas: #070b14;
-  --color-rail: #0a101c;
-  --color-surface: #0e1524;
-  --color-surface-2: #111a2c;
-  --color-raised: #131c31;
-  --color-line: #1e293b;
-  --color-line-strong: #2a3a56;
-  --color-ink: #f1f5f9;
-  --color-muted: #94a3b8;
-  --color-faint: #7c8ca5;
-  --color-mint: #34d399;
-  --color-emerald: #10b981;
-  --color-sky: #7cb7fb;
-  --color-amber: #f59e0b;
-  --color-gold: #fbbf24;
-  --color-violet: #b9a4fb;
-  --color-red: #ef4444;
-  --color-rose: #f87171;
-
-  --animate-slide: slide 1.4s ease-in-out infinite;
-  --animate-ring: ring 1.6s ease-out infinite;
-  --animate-drawer: drawer 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
-  --animate-rise: rise 0.2s ease-out;
-
-  /* The moving part of a progress bar without a known length. */
-  @keyframes slide {
-    from {
-      transform: translateX(-100%);
-    }
-    to {
-      transform: translateX(350%);
-    }
-  }
-  /* The ring around the dot of something that is in progress. */
-  @keyframes ring {
-    from {
-      transform: scale(0.55);
-      opacity: 1;
-    }
-    to {
-      transform: scale(1.6);
-      opacity: 0;
-    }
-  }
-  @keyframes drawer {
-    from {
-      transform: translateX(28px);
-      opacity: 0;
-    }
-  }
-  @keyframes rise {
-    from {
-      transform: translateY(4px);
-      opacity: 0;
-    }
-  }
+  --color-*: initial;
+  --color-bg: #0a0a0a;
+  --color-side: #101010;
+  --color-surface: #161616;
+  --color-raised: #1d1d1d;
+  --color-soft: #232323;
+  --color-line: #2c2c2c;
+  --color-log: #050505;
+  --color-ink: #f4f4f4;
+  --color-muted: #a3a3a3;
+  --color-primary: #63e6b8;
+  --color-on-primary: #04180f;
+  --color-critical: #ff5c6c;
+  --color-critical-bg: #2a1316;
+  --color-on-critical: #1a0306;
+  --color-high: #ff9f45;
+  --color-high-bg: #2b1d0f;
+  --color-medium: #f0cb4b;
+  --color-low: #8fb0c8;
+  --color-good: #34d399;
+  --color-running: #6bb2ff;
 }
 
 @layer base {
-  html {
+  :root {
     color-scheme: dark;
   }
   body {
-    @apply bg-canvas text-sm text-ink font-sans antialiased tabular-nums;
+    @apply bg-bg text-ink font-mono text-[13px] leading-normal;
   }
-  button {
-    @apply cursor-pointer disabled:cursor-default;
+  h1,
+  h2,
+  h3 {
+    @apply font-sans font-semibold;
   }
   :focus-visible {
-    @apply outline-2 outline-offset-2 outline-mint;
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+  button:not(:disabled),
+  summary {
+    cursor: pointer;
   }
 }
 
-/* Nothing moves for people who have asked their system for less motion. */
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
-  }
-}
-
-/* Controls are large enough for a finger, except on large screens. */
-@utility touch-target {
-  @apply min-h-[44px] lg:min-h-0;
-}
-
-@utility section-label {
-  @apply text-[11px] font-semibold tracking-[0.08em] text-faint uppercase;
-}
-
-/*
- * A row of controls that scrolls sideways on small screens, without a scrollbar.
- * It is positioned, so that it also clips what is positioned inside it, such as
- * text for screen readers. Otherwise, that text would make the whole page wider.
- */
-@utility scroll-row {
-  @apply relative flex flex-nowrap overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden;
+@utility card {
+  @apply bg-surface border-line overflow-hidden rounded-[10px] border;
 }

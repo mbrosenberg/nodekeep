@@ -1,0 +1,467 @@
+// Package change is the only way to change anything on the host. A planner says what
+// a change will do. The user confirms the plan with a passkey. A run then performs its
+// steps, and takes back what it has done if one of them fails.
+package change
+
+import (
+	"cmp"
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/types/descriptorpb"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/events"
+	"github.com/mbrosenberg/nodekeep/internal/agent/store"
+	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
+)
+
+const (
+	// planLifetime is how long a user can think about a plan.
+	planLifetime = 15 * time.Minute
+	// maxPlans bounds the plans that wait. They can contain secrets, so they are
+	// kept in memory only.
+	maxPlans = 100
+	// resultLifetime is how long the result of a run can be read.
+	resultLifetime = 15 * time.Minute
+	// undoTimeout bounds each step that takes something back.
+	undoTimeout = 10 * time.Minute
+)
+
+// Errors that are fit for users.
+var (
+	ErrNoPlan   = errors.New("the plan has expired; make the change again")
+	ErrNoRun    = errors.New("there is no such run")
+	ErrBusy     = errors.New("another run is changing the same thing; wait until it has ended")
+	ErrNoResult = errors.New("the result of this run is not available any more")
+	ErrNoUndo   = errors.New("this run cannot be undone")
+	ErrStopped  = errors.New("Nodekeep is about to restart; try again in a minute")
+)
+
+// Refusal is why a change cannot be made, in a sentence for the user.
+type Refusal string
+
+func (r Refusal) Error() string { return string(r) }
+
+// Refusef returns a Refusal.
+func Refusef(format string, args ...any) error { return Refusal(fmt.Sprintf(format, args...)) }
+
+// Plan is what a planner makes of a change.
+type Plan struct {
+	Title       string
+	Steps       []Step
+	Differences []*nodekeepv1.Difference
+	Warnings    []string
+	// Downtime says what is not reachable meanwhile, and for how long.
+	Downtime string
+	// OnFailure says what happens if a step fails. The default fits steps that take
+	// back what they have done.
+	OnFailure string
+	// ReadOnly tells that the change only looks at things. It needs no passkey.
+	ReadOnly bool
+	// Undo is the change that takes everything back later, or nil. It is stored, so
+	// it must not contain a secret.
+	Undo *nodekeepv1.Change
+	// Locks names what the run changes. No two runs change the same thing at once.
+	Locks []string
+	// Topics are the data that is different afterwards.
+	Topics []nodekeepv1.Topic
+	// Summary says in a sentence what was achieved. The default is "Done.".
+	Summary string
+}
+
+// Step is one part of a plan.
+type Step struct {
+	Title string
+	// Do performs the step. The text of its error is shown to the user.
+	Do func(ctx context.Context, run *Run) error
+	// Undo takes the step back, after a later step or the step itself has failed. It
+	// may be nil.
+	Undo func(ctx context.Context, run *Run) error
+}
+
+// Planner says what a change will do, without changing anything.
+type Planner func(ctx context.Context, user store.User, change *nodekeepv1.Change) (*Plan, error)
+
+type waiting struct {
+	plan    *Plan
+	proto   *nodekeepv1.Plan
+	subject string
+	made    time.Time
+	undoes  string
+}
+
+// Engine plans and performs changes. It is safe for concurrent use.
+type Engine struct {
+	store  *store.Store
+	events *events.Bus
+	now    func() time.Time
+
+	planners map[protoreflect.Name]Planner
+
+	jobs   sync.WaitGroup
+	ctx    context.Context
+	cancel context.CancelFunc
+
+	mu      sync.Mutex
+	stopped bool
+	plans   map[string]*waiting
+	running map[string]*Run
+	results map[string]keptResult
+}
+
+type keptResult struct {
+	Result
+	subject string
+	expires time.Time
+}
+
+// NewEngine returns an engine without planners. Runs that a restart has interrupted
+// count as failed.
+func NewEngine(ctx context.Context, db *store.Store, bus *events.Bus) (*Engine, error) {
+	jobs, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	engine := &Engine{
+		store: db, events: bus, now: time.Now, ctx: jobs, cancel: cancel,
+		planners: map[protoreflect.Name]Planner{}, plans: map[string]*waiting{}, running: map[string]*Run{}, results: map[string]keptResult{},
+	}
+	interrupted, err := db.UnfinishedRuns(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, run := range interrupted {
+		at := engine.now()
+		run.Status, run.FinishedAt, run.Summary, run.Undo = store.RunFailed, &at, "Nodekeep was restarted during this run.", ""
+		if err := db.UpdateRun(ctx, run); err != nil {
+			return nil, err
+		}
+	}
+	engine.Handle("undo_run", engine.planUndo)
+	return engine, nil
+}
+
+// Handle sets the planner for one kind of change, which is named after its field in
+// the contract.
+func (e *Engine) Handle(field protoreflect.Name, planner Planner) {
+	fields := (&nodekeepv1.Change{}).ProtoReflect().Descriptor().Fields()
+	if fields.ByName(field) == nil {
+		panic("the contract has no change " + string(field))
+	}
+	e.planners[field] = planner
+}
+
+// Missing returns the changes of the contract that have no planner.
+func (e *Engine) Missing() []string {
+	var missing []string
+	fields := (&nodekeepv1.Change{}).ProtoReflect().Descriptor().Fields()
+	for i := range fields.Len() {
+		if name := fields.Get(i).Name(); e.planners[name] == nil {
+			missing = append(missing, string(name))
+		}
+	}
+	return missing
+}
+
+func (e *Engine) plan(ctx context.Context, user store.User, change *nodekeepv1.Change) (*Plan, error) {
+	message := change.ProtoReflect()
+	field := message.WhichOneof(message.Descriptor().Oneofs().Get(0))
+	if field == nil {
+		return nil, Refusal("The request names no change.")
+	}
+	planner := e.planners[field.Name()]
+	if planner == nil {
+		return nil, Refusal("This node cannot do that.")
+	}
+	return planner(ctx, user, change)
+}
+
+// Plan returns what change will do. The plan waits for the user until it expires.
+func (e *Engine) Plan(ctx context.Context, user store.User, change *nodekeepv1.Change) (*nodekeepv1.Plan, error) {
+	plan, err := e.plan(ctx, user, change)
+	if err != nil {
+		return nil, err
+	}
+	if plan.Undo != nil && hasSecret(plan.Undo.ProtoReflect()) {
+		return nil, errors.New("the undo of a plan contains a secret")
+	}
+	now := e.now()
+	view := describe(plan, now.Add(planLifetime))
+	item := &waiting{plan: plan, proto: view, subject: user.Subject, made: now, undoes: change.GetUndoRun().GetRunId()}
+
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for id, old := range e.plans {
+		if now.After(old.proto.GetExpireTime().AsTime()) {
+			delete(e.plans, id)
+		}
+	}
+	if len(e.plans) >= maxPlans {
+		oldest := ""
+		for id, old := range e.plans {
+			if oldest == "" || old.made.Before(e.plans[oldest].made) {
+				oldest = id
+			}
+		}
+		delete(e.plans, oldest)
+	}
+	e.plans[view.GetId()] = item
+	return view, nil
+}
+
+// Waiting returns a plan that user has made and not applied yet.
+func (e *Engine) Waiting(user store.User, id string) (*nodekeepv1.Plan, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	item, err := e.waiting(user, id)
+	if err != nil {
+		return nil, err
+	}
+	return item.proto, nil
+}
+
+func (e *Engine) waiting(user store.User, id string) (*waiting, error) {
+	item := e.plans[id]
+	if item == nil || item.subject != user.Subject || e.now().After(item.proto.GetExpireTime().AsTime()) {
+		return nil, ErrNoPlan
+	}
+	return item, nil
+}
+
+// Confirm checks that the user agrees to a plan. It gets the nonce of the plan, and
+// when it was made.
+type Confirm func(nonce string, made time.Time) error
+
+// Apply starts a run for a plan. It calls confirm first if the plan needs a passkey.
+// A plan can be applied once.
+func (e *Engine) Apply(ctx context.Context, user store.User, id string, confirm Confirm) (store.Run, error) {
+	e.mu.Lock()
+	item, err := e.waiting(user, id)
+	e.mu.Unlock()
+	if err != nil {
+		return store.Run{}, err
+	}
+	if item.proto.GetNeedsPasskey() {
+		if err := confirm(item.proto.GetNonce(), item.made); err != nil {
+			return store.Run{}, err
+		}
+	}
+	e.mu.Lock()
+	// Another request may have applied it meanwhile.
+	if e.plans[id] != item {
+		e.mu.Unlock()
+		return store.Run{}, ErrNoPlan
+	}
+	run, err := e.reserve(user, item.plan, item.undoes)
+	if err == nil {
+		delete(e.plans, id)
+	}
+	e.mu.Unlock()
+	if err != nil {
+		return store.Run{}, err
+	}
+	return e.start(ctx, run)
+}
+
+// Perform plans a change and starts it at once. Jobs use it, for changes that only
+// look at things.
+func (e *Engine) Perform(ctx context.Context, actor string, change *nodekeepv1.Change) (store.Run, error) {
+	user := store.User{Subject: actor, Name: actor}
+	plan, err := e.plan(ctx, user, change)
+	if err != nil {
+		return store.Run{}, err
+	}
+	if !plan.ReadOnly {
+		return store.Run{}, errors.New("a job must not change anything")
+	}
+	e.mu.Lock()
+	run, err := e.reserve(user, plan, "")
+	e.mu.Unlock()
+	if err != nil {
+		return store.Run{}, err
+	}
+	return e.start(ctx, run)
+}
+
+// reserve makes the run and takes its locks. The caller holds e.mu.
+func (e *Engine) reserve(user store.User, plan *Plan, undoes string) (*Run, error) {
+	if e.stopped {
+		return nil, ErrStopped
+	}
+	for _, other := range e.running {
+		if slices.ContainsFunc(plan.Locks, func(lock string) bool { return slices.Contains(other.plan.Locks, lock) }) {
+			return nil, ErrBusy
+		}
+	}
+	ctx, cancel := context.WithCancelCause(e.ctx)
+	run := &Run{engine: e, plan: plan, undoes: undoes, subject: user.Subject, ctx: ctx, cancel: cancel, changed: make(chan struct{})}
+	run.state = store.Run{ID: newID(), Title: plan.Title, Actor: user.Actor(), Status: store.RunRunning, StartedAt: e.now()}
+	for _, step := range plan.Steps {
+		run.state.Steps = append(run.state.Steps, store.Step{Title: step.Title, Status: store.StepPending})
+	}
+	e.running[run.state.ID] = run
+	e.jobs.Add(1)
+	return run, nil
+}
+
+func (e *Engine) start(ctx context.Context, run *Run) (store.Run, error) {
+	state := run.State()
+	// What cannot be recorded must not happen.
+	err := e.store.AddRun(ctx, state)
+	if err == nil {
+		// Otherwise the run would seem to be in progress for ever.
+		defer func() {
+			if err != nil {
+				at := e.now()
+				state.Status, state.FinishedAt, state.Summary = store.RunFailed, &at, "The run could not be recorded, so it did not start."
+				if err := e.store.UpdateRun(context.WithoutCancel(ctx), state); err != nil {
+					slog.Error("cannot store the state of a run", "run", state.ID, "error", err)
+				}
+			}
+		}()
+		err = e.store.AppendAudit(ctx, store.AuditRecord{Actor: state.Actor, Action: store.ActionRunStart, Target: state.Title, Outcome: store.OutcomeSuccess, RunID: state.ID})
+	}
+	if err != nil {
+		e.finish(run)
+		return store.Run{}, err
+	}
+	e.events.Publish(nodekeepv1.Topic_TOPIC_RUNS)
+	go run.perform()
+	return state, nil
+}
+
+func (e *Engine) finish(run *Run) {
+	e.mu.Lock()
+	delete(e.running, run.state.ID)
+	e.mu.Unlock()
+	run.cancel(nil)
+	// Whoever watches the run learns only now that it has ended.
+	run.mu.Lock()
+	run.notify()
+	run.mu.Unlock()
+	e.jobs.Done()
+}
+
+// Cancel asks a run to stop. It then takes back what it has done.
+func (e *Engine) Cancel(id string) error {
+	run := e.Running(id)
+	if run == nil {
+		return ErrNoRun
+	}
+	run.cancel(errCanceled)
+	return nil
+}
+
+// Result returns what a run has made for user.
+func (e *Engine) Result(user store.User, id string) (Result, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for id, result := range e.results {
+		if e.now().After(result.expires) {
+			delete(e.results, id)
+		}
+	}
+	result, ok := e.results[id]
+	if !ok || result.subject != user.Subject {
+		return Result{}, ErrNoResult
+	}
+	return result.Result, nil
+}
+
+// Running returns a run that is in progress, or nil.
+func (e *Engine) Running(id string) *Run {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.running[id]
+}
+
+// Close lets the runs in progress end, until ctx is done. It then cancels them.
+func (e *Engine) Close(ctx context.Context) {
+	e.mu.Lock()
+	e.stopped = true
+	e.mu.Unlock()
+	done := make(chan struct{})
+	go func() { e.jobs.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		slog.Warn("runs are canceled, because the agent stops")
+		e.cancel()
+		<-done
+	}
+}
+
+// planUndo plans the change that takes a run back.
+func (e *Engine) planUndo(ctx context.Context, user store.User, change *nodekeepv1.Change) (*Plan, error) {
+	run, err := e.store.Run(ctx, change.GetUndoRun().GetRunId())
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, ErrNoRun
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !CanUndo(run) {
+		return nil, ErrNoUndo
+	}
+	undo := &nodekeepv1.Change{}
+	if err := protojson.Unmarshal([]byte(run.Undo), undo); err != nil {
+		return nil, fmt.Errorf("read the undo of a run: %w", err)
+	}
+	plan, err := e.plan(ctx, user, undo)
+	if err != nil {
+		return nil, err
+	}
+	plan.Title = "Undo: " + run.Title
+	return plan, nil
+}
+
+// CanUndo reports whether a run can be taken back.
+func CanUndo(run store.Run) bool {
+	return run.Undo != "" && run.UndoneBy == "" && run.Status == store.RunSucceeded
+}
+
+func newID() string { return strings.ToLower(rand.Text()) }
+
+// hasSecret reports whether a field that the contract marks as a secret is set.
+func hasSecret(message protoreflect.Message) bool {
+	found := false
+	message.Range(func(field protoreflect.FieldDescriptor, value protoreflect.Value) bool {
+		options, _ := field.Options().(*descriptorpb.FieldOptions)
+		switch {
+		case options.GetDebugRedact():
+			found = true
+		case field.Message() == nil || field.IsMap():
+		case field.IsList():
+			for i := range value.List().Len() {
+				found = found || hasSecret(value.List().Get(i).Message())
+			}
+		default:
+			found = hasSecret(value.Message())
+		}
+		return !found
+	})
+	return found
+}
+
+func encode(change *nodekeepv1.Change) (string, error) {
+	if change == nil {
+		return "", nil
+	}
+	data, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(proto.Clone(change))
+	return string(data), err
+}
+
+func onFailure(plan *Plan) string {
+	fallback := ""
+	if !plan.ReadOnly && slices.ContainsFunc(plan.Steps, func(step Step) bool { return step.Undo != nil }) {
+		fallback = "Nodekeep goes back to how it was before."
+	}
+	return cmp.Or(plan.OnFailure, fallback)
+}

@@ -1,0 +1,180 @@
+import { Link, type LinkProps } from '@tanstack/react-router'
+import { type ReactNode, useState, useSyncExternalStore } from 'react'
+import { api, useCall, useEvents } from '../api'
+import type { GetSessionResponse } from '../gen/nodekeep/v1/session_pb'
+import { Button } from './action'
+import { Icon, type IconName } from './icons'
+import { useNotice } from './notice-context'
+
+interface Entry {
+  title: string
+  icon: IconName
+  to: LinkProps['to']
+  /** Whether a phone shows it in its bar. The rest is behind "More". */
+  main?: boolean
+}
+
+const navigation: { title: string; entries: Entry[] }[] = [
+  {
+    title: 'Workloads',
+    entries: [
+      { title: 'Apps', icon: 'apps', to: '/apps', main: true },
+      { title: 'Platform', icon: 'layers', to: '/platform', main: true },
+    ],
+  },
+  { title: 'Operations', entries: [{ title: 'History', icon: 'history', to: '/history', main: true }] },
+]
+
+const main = navigation.flatMap((group) => group.entries).filter((entry) => entry.main)
+
+export function Logo() {
+  return (
+    <svg aria-hidden="true" width="26" height="26" viewBox="0 0 26 26" className="flex-none">
+      <path d="M13 1.5l10 5.7v11.6L13 24.5 3 18.8V7.2z" className="fill-primary" />
+      <path d="M8.5 17V9l9 8V9" fill="none" className="stroke-on-primary" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+function NavLink({ entry, onClick }: { entry: Entry; onClick?: () => void }) {
+  return (
+    <Link
+      to={entry.to}
+      onClick={onClick}
+      className="text-muted hover:text-ink flex min-h-[34px] items-center gap-2.5 rounded-[7px] px-2.5 max-md:min-h-11"
+      activeProps={{ className: 'bg-soft text-ink! font-semibold [&>svg]:text-primary' }}
+    >
+      <Icon name={entry.icon} />
+      {entry.title}
+    </Link>
+  )
+}
+
+function Navigation({ session, onClick }: { session: GetSessionResponse; onClick?: () => void }) {
+  return (
+    <nav aria-label="Main" className="flex flex-1 flex-col gap-4.5">
+      <div className="flex items-center gap-2.5 px-2 font-sans text-[15px] font-semibold">
+        <Logo />
+        Nodekeep
+      </div>
+      {navigation.map((group) => (
+        <div key={group.title} className="flex flex-col gap-0.5">
+          <h2 className="text-muted px-2.5 pb-1 font-mono text-xs font-normal">{group.title}</h2>
+          {group.entries.map((entry) => (
+            <NavLink key={entry.title} entry={entry} onClick={onClick} />
+          ))}
+        </div>
+      ))}
+      <Account session={session} />
+    </nav>
+  )
+}
+
+function Account({ session }: { session: GetSessionResponse }) {
+  const notice = useNotice()
+  const signOut = async () => {
+    const response = await fetch('/auth/logout', { method: 'POST' }).catch(() => undefined)
+    // The session still works, so nobody may believe that it has ended.
+    if (response?.ok) window.location.assign('/sign-in')
+    else notice('You are still signed in, because Nodekeep does not answer. Try it again.')
+  }
+  return (
+    <div className="border-line mt-auto flex flex-col gap-3 border-t px-2.5 pt-4">
+      <p className="truncate">
+        {session.user?.name}
+        <span className="text-muted block truncate text-xs">{session.version && `Nodekeep ${session.version}`}</span>
+      </p>
+      <Button word="Sign out" onClick={() => void signOut()} />
+    </div>
+  )
+}
+
+function Load({ name, value }: { name: string; value: string }) {
+  return (
+    <span className="whitespace-nowrap">
+      <span className="text-muted">{name}</span> {value}
+    </span>
+  )
+}
+
+const percent = (used: bigint, total: bigint) => `${total > 0n ? Math.round((Number(used) / Number(total)) * 100) : 0} %`
+
+const wide = window.matchMedia('(min-width: 48rem)')
+const watchWidth = (changed: () => void) => {
+  wide.addEventListener('change', changed)
+  return () => wide.removeEventListener('change', changed)
+}
+
+/** Whether the bar is shown. A phone has no space for it. */
+const useWide = () => useSyncExternalStore(watchWidth, () => wide.matches)
+
+function TopBar({ session }: { session: GetSessionResponse }) {
+  const { data: load } = useCall(['load'], (signal) => api.getLoad({}, { signal }), { every: 10, enabled: useWide() })
+  return (
+    <header className="border-line flex min-h-[52px] items-center gap-5 border-b px-4 py-2 max-md:hidden md:px-8">
+      <span className="flex items-center gap-2.5">
+        <span aria-hidden="true" className={`size-2 rounded-full ${load ? 'bg-good' : 'bg-muted'}`} />
+        {session.node?.name}
+        <span className="text-muted">{session.node?.operatingSystem}</span>
+      </span>
+      <span className="flex-1" />
+      {load && (
+        <>
+          <Load name="CPU" value={`${Math.round(load.cpuPercent)} %`} />
+          <Load name="MEM" value={percent(load.memoryUsedBytes, load.memoryTotalBytes)} />
+          <Load name="DISK" value={percent(load.diskUsedBytes, load.diskTotalBytes)} />
+          {load.temperatureCelsius !== undefined && <Load name="TEMP" value={`${Math.round(load.temperatureCelsius)} °C`} />}
+        </>
+      )}
+    </header>
+  )
+}
+
+export function Shell({ session, children }: { session: GetSessionResponse; children: ReactNode }) {
+  const [menu, setMenu] = useState(false)
+  useEvents()
+  return (
+    <div className="flex min-h-dvh">
+      <a href="#content" className="bg-primary text-on-primary sr-only z-50 rounded px-3 py-2 focus:not-sr-only focus:fixed focus:top-2 focus:left-2">
+        Skip to the content
+      </a>
+      <div className="border-line bg-side sticky top-0 flex h-dvh w-[216px] flex-none overflow-y-auto border-r px-3 py-4 max-md:hidden">
+        <Navigation session={session} />
+      </div>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <TopBar session={session} />
+        <main id="content" className="flex min-w-0 flex-1 flex-col gap-5.5 px-4 pt-5.5 pb-28 md:px-8 md:pb-10">
+          {children}
+        </main>
+      </div>
+      {menu && (
+        <div className="bg-side fixed inset-0 z-30 flex overflow-y-auto px-4 pt-6 pb-28 md:hidden">
+          <Navigation session={session} onClick={() => setMenu(false)} />
+        </div>
+      )}
+      <nav aria-label="Phone" className="border-line bg-side fixed inset-x-0 bottom-0 z-40 flex border-t pb-[env(safe-area-inset-bottom)] md:hidden">
+        {main.map((entry) => (
+          <Link
+            key={entry.title}
+            to={entry.to}
+            onClick={() => setMenu(false)}
+            className="text-muted flex min-h-16 flex-1 flex-col items-center justify-center gap-1.5 text-xs"
+            activeProps={{ className: 'text-primary!' }}
+          >
+            <Icon name={entry.icon} size={19} />
+            {entry.title}
+          </Link>
+        ))}
+        <button
+          type="button"
+          aria-expanded={menu}
+          onClick={() => setMenu(!menu)}
+          className={`flex min-h-16 flex-1 flex-col items-center justify-center gap-1.5 text-xs ${menu ? 'text-primary' : 'text-muted'}`}
+        >
+          <Icon name={menu ? 'close' : 'more'} size={19} />
+          More
+        </button>
+      </nav>
+    </div>
+  )
+}

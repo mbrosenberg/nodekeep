@@ -1,0 +1,189 @@
+package platform
+
+import (
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/compose"
+	"github.com/mbrosenberg/nodekeep/internal/agent/store"
+	"github.com/mbrosenberg/nodekeep/internal/choices"
+)
+
+func settings() Settings {
+	return Settings{Domain: "home.example.dev", Address: "192.168.1.10", Resolver: "quad9", Certificate: Certificate{Method: choices.CertificateDNS, Email: "alex@example.com", Provider: "cloudflare"}}
+}
+
+func TestCheckSettings(t *testing.T) {
+	good := settings()
+	good.Domain, good.Resolver = " Home.Example.dev. ", ""
+	if err := good.Check(); err != nil || good.Domain != "home.example.dev" || good.Resolver != "quad9" {
+		t.Errorf("Check() = %v with %+v", err, good)
+	}
+	for name, change := range map[string]func(*Settings){
+		"no domain":             func(s *Settings) { s.Domain = "" },
+		"single name":           func(s *Settings) { s.Domain = "home" },
+		"domain with injection": func(s *Settings) { s.Domain = "home.example.dev\n  privileged: true" },
+		"public address":        func(s *Settings) { s.Address = "203.0.113.7" },
+		"loopback":              func(s *Settings) { s.Address = "127.0.0.1" },
+		"unknown resolver":      func(s *Settings) { s.Resolver = "evil }" },
+		"unknown method":        func(s *Settings) { s.Certificate.Method = "" },
+		"unknown provider":      func(s *Settings) { s.Certificate.Provider = "nobody" },
+		"no email":              func(s *Settings) { s.Certificate.Email = "" },
+		"email with injection":  func(s *Settings) { s.Certificate.Email = "\"a\\\nb\"@example.com" },
+		"record of Nodekeep":    func(s *Settings) { s.Records = []Record{{"id.home.example.dev", "192.168.1.11"}} },
+		"record without target": func(s *Settings) { s.Records = []Record{{"printer.home.example.dev", "printer"}} },
+	} {
+		s := settings()
+		change(&s)
+		if err := s.Check(); err == nil {
+			t.Errorf("%s: Check() accepts it", name)
+		}
+	}
+}
+
+func TestCheckRoute(t *testing.T) {
+	route := Route{Host: "Photos", App: "photos", Container: "photos-web", Port: 8080, Access: AccessGroups, Groups: []string{"friends", "family", "family"}}
+	if err := route.Check(settings()); err != nil || route.Host != "photos.home.example.dev" || strings.Join(route.Groups, ",") != "family,friends" {
+		t.Errorf("Check() = %v with %+v", err, route)
+	}
+	for name, change := range map[string]func(*Route){
+		"address of Nodekeep":      func(r *Route) { r.Host = "nodekeep" },
+		"address of Pocket ID":     func(r *Route) { r.Host = "id.home.example.dev" },
+		"rule in the name":         func(r *Route) { r.Host = "x`) || Host(`id" },
+		"without a certificate":    func(r *Route) { r.Host = "a.b.home.example.dev" },
+		"another domain":           func(r *Route) { r.Host = "photos.example.com" },
+		"no port":                  func(r *Route) { r.Port = 0 },
+		"nobody can open it":       func(r *Route) { r.Groups = nil },
+		"no decision about access": func(r *Route) { r.Access = "" },
+	} {
+		r := route
+		change(&r)
+		if err := r.Check(settings()); err == nil {
+			t.Errorf("%s: Check() accepts it", name)
+		}
+	}
+}
+
+func testPlatform(t *testing.T) *Platform {
+	db, err := store.Open(t.Context(), store.Memory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	dir := t.TempDir()
+	return &Platform{Dir: dir, Version: "1.2.3", SocketDir: "/run/nodekeep", SocketGID: ServerUID, Store: db, Compose: &compose.Compose{Dir: filepath.Join(dir, "stacks"), RuntimeDir: dir}}
+}
+
+func TestStacks(t *testing.T) {
+	p := testPlatform(t)
+	if _, err := p.Stack(t.Context(), CoreDNS); err != ErrNoSettings { //nolint:errorlint // It must not be wrapped.
+		t.Fatalf("Stack() without settings = %v", err)
+	}
+	s := settings()
+	s.Certificate = Certificate{Method: choices.CertificateHTTPS, Email: "alex@example.com"}
+	s.Records = []Record{{"printer.home.example.dev", "192.168.1.11"}, {"nas", "fd00::1"}}
+	if err := p.SaveSettings(t.Context(), "alex", s); err != nil {
+		t.Fatal(err)
+	}
+	for _, route := range []Route{
+		{Host: "photos.home.example.dev", App: "photos", Container: "photos-web", Port: 80, Access: AccessGroups, Groups: []string{"family"}},
+		{Host: "blog.example.com", App: "blog", Container: "blog", Port: 443, Scheme: "https", Access: AccessPublic, Internet: true},
+	} {
+		if err := store.Save(t.Context(), p.Store, "alex", KindRoute, route.Host, route); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.Save(t.Context(), p.Store, "alex", KindService, CoreDNS, serviceDocument{Image: "coredns/coredns:9.9.9"}); err != nil {
+		t.Fatal(err)
+	}
+
+	dns, err := p.Stack(t.Context(), CoreDNS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(dns.Files["compose.yaml"], "image: coredns/coredns:9.9.9\n") {
+		t.Error("the version that the user has installed is not used")
+	}
+	for _, want := range []string{
+		`{{ .Name }} 300 IN A 192.168.1.10`, "blog.example.com:53 {", "nas:53 {", `{{ .Name }} 300 IN AAAA fd00::1`,
+		"forward . tls://9.9.9.9 tls://149.112.112.112 {",
+	} {
+		if !strings.Contains(dns.Files["config/Corefile"], want) {
+			t.Errorf("the Corefile lacks %q:\n%s", want, dns.Files["config/Corefile"])
+		}
+	}
+
+	traefik, err := p.Stack(t.Context(), Traefik)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"tlschallenge=true", "      photos-web:\n        aliases: *names", "  blog-web:\n    external: true"} {
+		if !strings.Contains(traefik.Files["compose.yaml"], want) {
+			t.Errorf("the stack of Traefik lacks %q:\n%s", want, traefik.Files["compose.yaml"])
+		}
+	}
+	var config struct {
+		HTTP struct {
+			Routers map[string]struct {
+				Rule        string
+				Middlewares []string
+			}
+		}
+	}
+	if err := json.Unmarshal([]byte(traefik.Files["dynamic/routes.yaml"]), &config); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{
+		"nodekeep": "Host(`nodekeep.home.example.dev`) home", "app-photos-home-example-dev": "Host(`photos.home.example.dev`) home sign-in",
+		"app-blog-example-com": "Host(`blog.example.com`) no-user",
+	} {
+		router := config.HTTP.Routers[name]
+		if got := router.Rule + " " + strings.Join(router.Middlewares, " "); got != want {
+			t.Errorf("router %s = %q, want %q", name, got, want)
+		}
+	}
+}
+
+func TestUnsealKeyIsNeverReplaced(t *testing.T) {
+	p := testPlatform(t)
+	storage := filepath.Join(p.data(OpenBao), "storage")
+	if err := os.MkdirAll(storage, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(storage, "vault.db"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.unsealKey(); err == nil {
+		t.Error("a new key was made for data that needs the old one")
+	}
+}
+
+func TestAuthority(t *testing.T) {
+	authority, key, err := parsePair(newAuthority())
+	if err != nil || key == nil || !authority.IsCA {
+		t.Fatalf("parsePair() = %v", err)
+	}
+	if _, _, err := parsePair(""); err == nil {
+		t.Error("parsePair() accepts nothing")
+	}
+	block, _ := pem.Decode(encodeCertificate(authority.Raw))
+	if parsed, err := x509.ParseCertificate(block.Bytes); err != nil || parsed.CheckSignatureFrom(authority) != nil {
+		t.Errorf("the authority has not signed itself: %v", err)
+	}
+}
+
+func TestUsername(t *testing.T) {
+	for name, want := range map[string]string{"Alex Example": "alex-example", " Zoë!": "zo", "a--b": "a-b", strings.Repeat("a", 60): strings.Repeat("a", 40), strings.Repeat("a", 39) + " b": strings.Repeat("a", 39)} {
+		if got := Username(name); got != want {
+			t.Errorf("Username(%q) = %q, want %q", name, got, want)
+		}
+	}
+	if got := Username("李"); !strings.HasPrefix(got, "user-") {
+		t.Errorf("Username() of a name without Latin letters = %q", got)
+	}
+}

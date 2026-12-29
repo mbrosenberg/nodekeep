@@ -1,0 +1,36 @@
+services:
+  openbao:
+    image: [[ image "openbao/openbao:2.7.4" ]]
+    container_name: openbao
+    restart: unless-stopped
+    user: "[[ .UID ]]:[[ .UID ]]"
+    command: [server]
+    environment:
+      BAO_ADDR: http://127.0.0.1:8200
+      SKIP_CHOWN: "true"
+    volumes:
+      - ./openbao.hcl:/openbao/config/openbao.hcl:ro
+      - [[ .Keys ]]/unseal.key:/openbao/unseal.key:ro
+      - [[ .Data ]]/storage:/openbao/file
+      - [[ .Data ]]/audit:/openbao/audit
+    tmpfs: [/tmp]
+    networks: [secrets]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 384m
+    healthcheck:
+      # Fails while OpenBao is locked, or not set up.
+      test: [CMD, bao, status]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
+
+networks:
+  # The agent comes from the host. An app that reads its secret itself is connected to
+  # OpenBao in a network of its own.
+  secrets:
+    name: nodekeep-secrets
+    internal: true

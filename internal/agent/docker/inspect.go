@@ -3,11 +3,7 @@ package docker
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
-	"net/http"
 	"net/netip"
 	"path/filepath"
 	"regexp"
@@ -418,30 +414,4 @@ func (c *Client) Inspect(ctx context.Context, id string) (Detail, error) {
 	}
 	detail.ImageDigests = bounded(detail.ImageDigests, maxImageDigests)
 	return detail, nil
-}
-
-// Restart stops a container, killing it if it does not stop in time, and starts
-// it again. It returns when the container was started. How long the container may
-// take to stop is part of its configuration, and a database may need minutes.
-func (c *Client) Restart(ctx context.Context, id string) error {
-	if !validID.MatchString(id) {
-		return ErrInvalidID
-	}
-	resp, err := send(ctx, c.slow, http.MethodPost, "/containers/"+id+"/restart", nil)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	var problem struct{ Message string }
-	_ = json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(&problem)
-	switch resp.StatusCode {
-	case http.StatusNoContent, http.StatusOK:
-		return nil
-	case http.StatusNotFound:
-		return ErrNotFound
-	}
-	if problem.Message != "" {
-		return errors.New(problem.Message)
-	}
-	return fmt.Errorf("engine answered %s", resp.Status)
 }

@@ -1,5 +1,0 @@
----
-profile: production
-skip_list:
-  # The names start with the ID of a control, which is in lower case.
-  - name[casing]

@@ -13,7 +13,7 @@ set -euo pipefail
 directory=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 readonly directory dist=$directory/../../dist name=nodekeep-system-test
 readonly images=https://cloud.debian.org/images/cloud/trixie/latest
-readonly image=debian-13-genericcloud-amd64.qcow2 ssh_port=22022
+readonly image=debian-13-genericcloud-amd64.qcow2 ssh_port=22022 web_port=22443
 
 die() {
   echo "$*" >&2
@@ -25,8 +25,9 @@ mode=${1:-}
 [[ $mode == vm || $mode == container ]] || die "Usage: $0 vm|container"
 work=$(mktemp -d)
 
-# Each mode has the functions start, run, restart, and stop. run executes a command as
-# root on the machine, with the standard input of the caller.
+# Each mode has the functions start, run, address, restart, and stop. run executes a
+# command as root on the machine, with the standard input of the caller. address prints
+# where this computer reaches port 443 of the machine.
 
 start_container() {
   docker build --quiet --tag "$name" - <<'EOF' >/dev/null
@@ -42,6 +43,7 @@ EOF
     --tmpfs /run --tmpfs /tmp:exec --volume /var/lib/docker --volume /var/lib/containerd "$name" >/dev/null
 }
 run_container() { docker exec --interactive "$name" bash -c "$1"; }
+address_container() { docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}:443' "$name"; }
 restart_container() { docker restart --time 60 "$name" >/dev/null; }
 stop_container() { docker rm --force --volumes "$name" >/dev/null 2>&1 || true; }
 
@@ -69,7 +71,7 @@ EOF
   qemu-system-x86_64 -accel "$acceleration" -cpu "$cpu" -smp 2 -m 2048 -display none -daemonize \
     -pidfile "$work/pid" -serial "file:$work/console.log" \
     -drive "file=$work/$image,if=virtio,cache=unsafe" -drive "file=$work/seed.img,if=virtio,format=raw" \
-    -nic "user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:$ssh_port-:22"
+    -nic "user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:$ssh_port-:22,hostfwd=tcp:127.0.0.1:$web_port-:443"
 }
 run_vm() {
   # shellcheck disable=SC2029 # The command is quoted for the shell of the machine.
@@ -78,6 +80,7 @@ run_vm() {
     -o LogLevel=ERROR -o ConnectTimeout=5 -o ServerAliveInterval=15 \
     debian@127.0.0.1 "sudo bash -c $(printf '%q' "$1")"
 }
+address_vm() { echo "127.0.0.1:$web_port"; }
 # /run is empty after a boot, so the mark tells that the old system still runs.
 restart_vm() { run_vm 'touch /run/nodekeep-test-old-boot; systemctl reboot' || true; }
 stop_vm() { if [[ -f $work/pid ]]; then kill "$(cat "$work/pid")" 2>/dev/null || true; fi; }
@@ -129,8 +132,10 @@ tar --create --directory "$work/files" . |
 
 phase prepare
 phase install
-phase openbao
 phase check
+step "Add a passkey, sign in, and confirm a change"
+link=$(phase link | tail -n 1)
+NODEKEEP_TEST_ADDRESS=$("address_$mode") NODEKEEP_TEST_LINK=$link pnpm --dir "$directory/../../web" e2e:system
 step "Restart the machine"
 "restart_$mode"
 wait_for_machine

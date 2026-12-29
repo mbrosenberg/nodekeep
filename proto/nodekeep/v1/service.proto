@@ -1,0 +1,71 @@
+syntax = "proto3";
+
+// The contract of Nodekeep. The web interface, nodekeep-server, and nodekeep-agent all
+// speak it. The server only passes calls on: it adds the session of the browser, and the
+// agent decides what the user may see and do.
+package nodekeep.v1;
+
+import "nodekeep/v1/change.proto";
+import "nodekeep/v1/history.proto";
+import "nodekeep/v1/session.proto";
+import "nodekeep/v1/workload.proto";
+
+option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
+
+// NodekeepService is everything that Nodekeep can show and do.
+//
+// Only an administrator may use it, except for GetSession. Nothing on the host changes
+// except through PlanChange and ApplyPlan.
+service NodekeepService {
+  // GetSession returns who is signed in, and where.
+  rpc GetSession(GetSessionRequest) returns (GetSessionResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
+  // GetLoad returns how busy the node is.
+  rpc GetLoad(GetLoadRequest) returns (GetLoadResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // ListWorkloads returns the apps, the platform, and all other containers.
+  rpc ListWorkloads(ListWorkloadsRequest) returns (ListWorkloadsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // ListHistory returns what happened, newest first.
+  rpc ListHistory(ListHistoryRequest) returns (ListHistoryResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
+  // PlanChange says exactly what a change will do, and changes nothing.
+  rpc PlanChange(PlanChangeRequest) returns (PlanChangeResponse);
+  // GetPlan returns a plan that was not applied yet, to the user who made it.
+  rpc GetPlan(GetPlanRequest) returns (GetPlanResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // ApplyPlan starts a run that performs the plan. A plan that needs a passkey also needs
+  // an ID token that the identity provider issued for this plan alone.
+  rpc ApplyPlan(ApplyPlanRequest) returns (ApplyPlanResponse);
+  // CancelRun asks a run to stop. What it has done already is taken back.
+  rpc CancelRun(CancelRunRequest) returns (CancelRunResponse);
+
+  // StreamRun returns the state and the log of a run, and follows it until its end.
+  rpc StreamRun(StreamRunRequest) returns (stream StreamRunResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // GetRunResult returns what a run has made for the user who started it. It is kept for a
+  // few minutes only.
+  rpc GetRunResult(GetRunResultRequest) returns (GetRunResultResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // WatchEvents tells which data has changed, so that a view can load it again.
+  rpc WatchEvents(WatchEventsRequest) returns (stream WatchEventsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+}
+
+// GatewayService is for nodekeep-server itself. It passes none of these calls on.
+service GatewayService {
+  // SignIn starts a session for the user of an ID token.
+  rpc SignIn(SignInRequest) returns (SignInResponse);
+  // SignOut ends the session.
+  rpc SignOut(SignOutRequest) returns (SignOutResponse);
+}

@@ -40,14 +40,14 @@ archives:
       - LICENSE
       - README.md
       - SECURITY.md
-      # deploy/install.sh installs these files next to the programs.
-      - deploy/install.sh
-      - deploy/upgrade.sh
-      - deploy/**/*
+      # install.sh installs the programs and this unit.
+      - deploy/nodekeep-agent.service
 
 checksum:
   name_template: checksums.txt
   algorithm: sha256
+  extra_files:
+    - glob: deploy/install.sh
 
 sboms:
   - artifacts: archive
@@ -62,4 +62,7 @@ changelog:
       - "^test"
 
 release:
+  # A user fetches the installer without the archive.
+  extra_files:
+    - glob: deploy/install.sh
   prerelease: auto

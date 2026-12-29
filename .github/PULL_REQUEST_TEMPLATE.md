@@ -10,6 +10,5 @@
 
 - [ ] `make verify` passes
 - [ ] New behavior has tests
-- [ ] Documentation and contracts (`api/`, `proto/`) match the change
-- [ ] Architectural changes update `docs/architecture/overview.md`
+- [ ] The documentation and the contract in `proto/` match the change
 - [ ] No secrets, personal data, or real host names, domains, or IP addresses are included

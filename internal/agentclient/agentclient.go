@@ -15,25 +15,61 @@ import (
 // DefaultSocket is where the agent listens unless configured otherwise.
 const DefaultSocket = "/run/nodekeep/agent.sock"
 
-// maxMessageBytes bounds a single response of the agent.
-const maxMessageBytes = 8 << 20
+const (
+	// SessionHeader carries the token of the session that a call belongs to.
+	SessionHeader = "Nodekeep-Session"
+	// LocalHeader tells that root on the host makes the call, and no user of the web
+	// interface. nodekeep-server never sends it.
+	LocalHeader = "Nodekeep-Local"
 
-// NewHTTPClient returns an HTTP client that sends every request to the Unix
-// socket, whatever the host in its URL.
-func NewHTTPClient(socket string) *http.Client {
-	return &http.Client{
-		Transport: &http.Transport{
-			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-				return (&net.Dialer{}).DialContext(ctx, "unix", socket)
-			},
-			IdleConnTimeout: 30 * time.Second,
+	// maxMessageBytes bounds a single response of the agent.
+	maxMessageBytes = 8 << 20
+)
+
+// NewTransport returns a transport that sends every request to the Unix socket,
+// whatever the host in its URL.
+func NewTransport(socket string) *http.Transport {
+	return &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", socket)
 		},
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		IdleConnTimeout: 30 * time.Second,
 	}
 }
 
-// New returns a client for the AgentService behind socket. It connects on first
-// use and reconnects as needed.
-func New(socket string) nodekeepv1connect.AgentServiceClient {
-	return nodekeepv1connect.NewAgentServiceClient(NewHTTPClient(socket), "http://agent", connect.WithReadMaxBytes(maxMessageBytes))
+const address = "http://agent"
+
+var limit = connect.WithReadMaxBytes(maxMessageBytes)
+
+// Client makes the calls of nodekeep-server.
+type Client struct {
+	nodekeepv1connect.NodekeepServiceClient
+	nodekeepv1connect.GatewayServiceClient
+}
+
+// New returns a client for nodekeep-server. It connects on first use and reconnects as
+// needed.
+func New(socket string) Client {
+	client := newClient(NewTransport(socket))
+	return Client{nodekeepv1connect.NewNodekeepServiceClient(client, address, limit), nodekeepv1connect.NewGatewayServiceClient(client, address, limit)}
+}
+
+// NewLocal returns a client that acts for root on the host.
+func NewLocal(socket string) nodekeepv1connect.NodekeepServiceClient {
+	return nodekeepv1connect.NewNodekeepServiceClient(newClient(local{NewTransport(socket)}), address, limit)
+}
+
+type local struct{ next http.RoundTripper }
+
+func (l local) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set(LocalHeader, "1")
+	return l.next.RoundTrip(r)
+}
+
+func newClient(transport http.RoundTripper) *http.Client {
+	return &http.Client{
+		Transport:     transport,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
 }

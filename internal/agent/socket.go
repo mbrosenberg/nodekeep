@@ -6,52 +6,20 @@ import (
 	"io/fs"
 	"net"
 	"os"
-	"strconv"
 	"syscall"
 	"time"
 )
 
-// socketMode lets only the socket's owner and group connect. The group is the
-// one shared with nodekeep-server.
+// socketMode lets only the socket's owner and group connect. The group is that of
+// nodekeep-server.
 const socketMode = 0o660
 
-// firstActivationFD is the first file descriptor systemd passes to a service.
-const firstActivationFD = 3
-
-// Activated returns the socket passed by systemd socket activation, or nil if
-// the process was started without one. systemd then owns the socket file and its
-// permissions.
-func Activated() (net.Listener, error) {
-	// LISTEN_PID guards against variables inherited from a parent process.
-	if os.Getenv("LISTEN_PID") != strconv.Itoa(os.Getpid()) {
-		return nil, nil
-	}
-	if count := os.Getenv("LISTEN_FDS"); count != "1" {
-		return nil, fmt.Errorf("systemd passed %q sockets, want exactly one", count)
-	}
-	return listenerFromFD(firstActivationFD)
-}
-
-func listenerFromFD(fd uintptr) (net.Listener, error) {
-	file := os.NewFile(fd, "agent-socket")
-	defer file.Close()
-	listener, err := net.FileListener(file)
-	if err != nil {
-		return nil, fmt.Errorf("use activated socket: %w", err)
-	}
-	if _, ok := listener.(*net.UnixListener); !ok {
-		_ = listener.Close()
-		return nil, errors.New("activated socket is not a Unix socket")
-	}
-	return listener, nil
-}
-
-// Listen opens the agent's Unix socket at path. It replaces a stale socket left
+// Listen opens the agent's Unix socket at path for root and group. It replaces a stale socket left
 // by a crashed agent, but refuses to touch a live socket or any other file.
 //
 // Listen briefly changes the process-wide umask, so call it during startup,
 // before other goroutines create files.
-func Listen(path string) (net.Listener, error) {
+func Listen(path string, group int) (net.Listener, error) {
 	if err := removeStaleSocket(path); err != nil {
 		return nil, err
 	}
@@ -64,7 +32,7 @@ func Listen(path string) (net.Listener, error) {
 	if err != nil {
 		return nil, fmt.Errorf("listen on agent socket: %w", err)
 	}
-	if err := os.Chmod(path, socketMode); err != nil {
+	if err := errors.Join(os.Chown(path, -1, group), os.Chmod(path, socketMode)); err != nil {
 		_ = listener.Close()
 		return nil, fmt.Errorf("restrict agent socket: %w", err)
 	}

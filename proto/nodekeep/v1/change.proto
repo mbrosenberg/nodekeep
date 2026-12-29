@@ -1,0 +1,190 @@
+syntax = "proto3";
+
+package nodekeep.v1;
+
+import "google/protobuf/timestamp.proto";
+import "nodekeep/v1/settings.proto";
+
+option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
+
+// Change is one thing that a user wants to change. A field with debug_redact holds a
+// secret: it is neither stored nor logged.
+message Change {
+  oneof change {
+    UndoRun undo_run = 1;
+    WorkloadTarget restart = 2;
+    WorkloadTarget stop = 3;
+    WorkloadTarget start = 4;
+    SetUp set_up = 5;
+  }
+}
+
+// UndoRun takes back what a run has done.
+message UndoRun {
+  string run_id = 1;
+}
+
+// WorkloadTarget names an app, a service of the platform, or one container.
+message WorkloadTarget {
+  // Name of the workload. Empty for a container that nobody manages.
+  string workload = 1;
+  // Name of the container. Empty for all containers of the workload.
+  string container = 2;
+}
+
+message PlanChangeRequest {
+  Change change = 1;
+}
+
+message PlanChangeResponse {
+  Plan plan = 1;
+}
+
+message GetPlanRequest {
+  string plan_id = 1;
+}
+
+message GetPlanResponse {
+  Plan plan = 1;
+}
+
+// Plan is what a change will do. The agent keeps it until it is applied or expires.
+message Plan {
+  string id = 1;
+  // For example "Restart Photos".
+  string title = 2;
+  // What happens, in this order.
+  repeated string steps = 3;
+  // What will be different afterwards.
+  repeated Difference differences = 4;
+  // What the user should know before they agree.
+  repeated string warnings = 5;
+  // What is not reachable meanwhile, and for how long. Empty if nothing is.
+  string downtime = 6;
+  // What happens if a step fails.
+  string on_failure = 7;
+  // Whether the user must confirm the plan with a passkey.
+  bool needs_passkey = 8;
+  // The identity provider must put this into the ID token that confirms the plan. No other
+  // plan has the same one.
+  string nonce = 9;
+  google.protobuf.Timestamp expire_time = 10;
+}
+
+// Difference compares one thing before and after a change.
+message Difference {
+  string label = 1;
+  string before = 2;
+  string after = 3;
+}
+
+message ApplyPlanRequest {
+  string plan_id = 1;
+  // ID token that confirms the plan. It is empty if the plan needs no passkey.
+  string id_token = 2 [debug_redact = true];
+}
+
+message ApplyPlanResponse {
+  Run run = 1;
+}
+
+message CancelRunRequest {
+  string run_id = 1;
+}
+
+message CancelRunResponse {}
+
+// Run is a change that is being made, or that was made.
+message Run {
+  string id = 1;
+  string title = 2;
+  // Who started it, or the name of the job.
+  string actor = 3;
+  RunStatus status = 4;
+  google.protobuf.Timestamp start_time = 5;
+  // Absent while the run is in progress.
+  google.protobuf.Timestamp end_time = 6;
+  // What came out of it, in one sentence.
+  string summary = 7;
+  repeated RunStep steps = 8;
+  // Whether UndoRun can take it back.
+  bool can_undo = 9;
+  // The run that took this one back, if any.
+  string undone_by_run_id = 10;
+}
+
+enum RunStatus {
+  RUN_STATUS_UNSPECIFIED = 0;
+  RUN_STATUS_RUNNING = 1;
+  RUN_STATUS_SUCCEEDED = 2;
+  // A step failed. The run has taken back what it had done before.
+  RUN_STATUS_FAILED = 3;
+  RUN_STATUS_CANCELED = 4;
+}
+
+message RunStep {
+  string title = 1;
+  StepStatus status = 2;
+}
+
+enum StepStatus {
+  STEP_STATUS_UNSPECIFIED = 0;
+  STEP_STATUS_PENDING = 1;
+  STEP_STATUS_RUNNING = 2;
+  STEP_STATUS_DONE = 3;
+  STEP_STATUS_FAILED = 4;
+  // The step was done, and then taken back.
+  STEP_STATUS_UNDONE = 5;
+}
+
+message StreamRunRequest {
+  string run_id = 1;
+}
+
+message StreamRunResponse {
+  // The run, if it has changed.
+  Run run = 1;
+  // New lines of its log.
+  repeated RunLogLine lines = 2;
+}
+
+message RunLogLine {
+  google.protobuf.Timestamp time = 1;
+  LogLevel level = 2;
+  string text = 3;
+}
+
+enum LogLevel {
+  LOG_LEVEL_UNSPECIFIED = 0;
+  LOG_LEVEL_INFO = 1;
+  LOG_LEVEL_WARNING = 2;
+  LOG_LEVEL_ERROR = 3;
+}
+
+message GetRunResultRequest {
+  string run_id = 1;
+}
+
+// GetRunResultResponse is something that a run has made for the user who started it, and
+// that is not stored: a link, or a secret.
+message GetRunResultResponse {
+  // For example "Link for Alex".
+  string label = 1;
+  string value = 2 [debug_redact = true];
+  // What to do with it.
+  string hint = 3;
+}
+
+message WatchEventsRequest {}
+
+message WatchEventsResponse {
+  // The first response has none. It tells that the stream works.
+  repeated Topic topics = 1;
+}
+
+// Topic is a part of the data that can change by itself.
+enum Topic {
+  TOPIC_UNSPECIFIED = 0;
+  TOPIC_RUNS = 1;
+  TOPIC_WORKLOADS = 2;
+}

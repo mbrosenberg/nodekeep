@@ -1,0 +1,324 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+var start = time.Date(2026, 1, 2, 3, 4, 5, 6000, time.UTC)
+
+func open(t *testing.T) (*Store, string) {
+	t.Helper()
+	// The name has characters that are special in URIs.
+	path := filepath.Join(t.TempDir(), "node keep?#%.db")
+	store, err := Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	return store, path
+}
+
+func TestOpenConfiguresDatabase(t *testing.T) {
+	store, path := open(t)
+	for pragma, want := range map[string]string{"journal_mode": "wal", "foreign_keys": "1", "busy_timeout": "5000"} {
+		var got string
+		if err := store.db.QueryRow("PRAGMA " + pragma).Scan(&got); err != nil || got != want {
+			t.Errorf("%s = %q, %v; want %q", pragma, got, err, want)
+		}
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != 0o600 {
+		t.Errorf("database mode = %o, want 600", got)
+	}
+}
+
+func TestMigrationsRunOnce(t *testing.T) {
+	store, path := open(t)
+	if err := store.AddRun(t.Context(), Run{ID: "run-1", Status: RunSucceeded, StartedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	_ = store.Close()
+
+	again, err := Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	if _, err := again.Run(t.Context(), "run-1"); err != nil {
+		t.Errorf("run after reopening: %v", err)
+	}
+
+	if _, err := again.db.Exec(`INSERT INTO schema_migrations VALUES (999, 0)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(t.Context(), path); err == nil {
+		t.Error("Open() accepted a database with a newer schema")
+	}
+}
+
+func TestSessions(t *testing.T) {
+	store, _ := open(t)
+	ctx := t.Context()
+	want := Session{ID: "hash", User: User{Subject: "user-1", Name: "Alex", Email: "alex@example.com", Groups: []string{"family"}}, CreatedAt: start, LastSeenAt: start, ExpiresAt: start.Add(time.Hour)}
+	if err := store.CreateSession(ctx, want, start.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := store.Session(ctx, "hash"); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("Session() = %+v, %v; want %+v", got, err, want)
+	}
+	if err := store.TouchSession(ctx, "hash", start.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := store.Session(ctx, "hash"); err != nil || !got.LastSeenAt.Equal(start.Add(time.Minute)) {
+		t.Errorf("Session() after its use = %+v, %v", got, err)
+	}
+	if err := store.DeleteSession(ctx, "hash"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Session(ctx, "hash"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("Session() after the sign-out = %v, want ErrNotFound", err)
+	}
+}
+
+// TestCreateSessionPrunes checks that a sign-in removes what has ended, and the oldest
+// sessions of the same user only.
+func TestCreateSessionPrunes(t *testing.T) {
+	store, _ := open(t)
+	add := func(id, subject string, seen, expires time.Duration) {
+		t.Helper()
+		session := Session{ID: id, User: User{Subject: subject}, CreatedAt: start, LastSeenAt: start.Add(seen), ExpiresAt: start.Add(expires)}
+		if err := store.CreateSession(t.Context(), session, start.Add(-time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("expired", "user-1", 0, 0)
+	add("idle", "user-1", -2*time.Hour, time.Hour)
+	add("other", "user-2", -time.Minute, time.Hour)
+	for i := range maxSessionsPerUser + 2 {
+		add(fmt.Sprintf("session-%d", i), "user-1", time.Duration(i)*time.Second, time.Hour)
+	}
+	for id, exists := range map[string]bool{"expired": false, "idle": false, "other": true, "session-0": false, "session-1": false, "session-2": true, "session-11": true} {
+		if _, err := store.Session(t.Context(), id); (err == nil) != exists {
+			t.Errorf("session %s: %v, want it to exist: %t", id, err, exists)
+		}
+	}
+	if err := store.DeleteSessionsOf(t.Context(), "user-1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Session(t.Context(), "session-11"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("Session() after the user was signed out everywhere = %v", err)
+	}
+	if _, err := store.Session(t.Context(), "other"); err != nil {
+		t.Errorf("Session() of someone else = %v", err)
+	}
+}
+
+func TestRuns(t *testing.T) {
+	store, _ := open(t)
+	ctx := t.Context()
+	run := Run{ID: "run-1", Title: "Restart photos", Actor: "alex", Status: RunRunning, StartedAt: start, Steps: []Step{{"Restart", StepRunning}, {"Test", StepPending}}}
+	if err := store.AddRun(ctx, run); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := store.UnfinishedRuns(ctx); err != nil || len(list) != 1 || !reflect.DeepEqual(list[0], run) {
+		t.Errorf("UnfinishedRuns() = %+v, %v; want %+v", list, err, run)
+	}
+	for i, text := range []string{"one", "two", "three"} {
+		if err := store.AppendLine(ctx, run.ID, i+1, Line{Time: start, Level: LevelInfo, Text: text}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if lines, err := store.Lines(ctx, run.ID, 1); err != nil || len(lines) != 2 || lines[0].Text != "two" || lines[1].Text != "three" {
+		t.Errorf("Lines() after the first = %+v, %v", lines, err)
+	}
+	finished := start.Add(time.Second)
+	run.Status, run.FinishedAt, run.Summary, run.Undo, run.Steps[0].Status = RunSucceeded, &finished, "Done.", "{}", StepDone
+	if err := store.UpdateRun(ctx, run); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := store.Run(ctx, run.ID); err != nil || !reflect.DeepEqual(got, run) {
+		t.Errorf("Run() = %+v, %v; want %+v", got, err, run)
+	}
+	if err := store.UpdateRun(ctx, Run{ID: "unknown", Status: RunFailed}); !errors.Is(err, ErrNotFound) {
+		t.Errorf("UpdateRun() of an unknown run = %v", err)
+	}
+}
+
+func TestHistory(t *testing.T) {
+	store, _ := open(t)
+	ctx := t.Context()
+	if err := store.AddRun(ctx, Run{ID: "run-1", Status: RunRunning, StartedAt: start}); err != nil {
+		t.Fatal(err)
+	}
+	for _, record := range []AuditRecord{
+		{Actor: "alex", Action: "session", Target: "Signed in"},
+		{Actor: "alex", Action: ActionRunStart, Target: "Restart photos", RunID: "run-1"},
+		{Actor: "alex", Action: ActionRunEnd, Target: "Restart photos", RunID: "run-1"},
+		{Actor: "sam", Action: ActionRunStart, Target: "Restart budget", RunID: "gone"},
+	} {
+		record.Outcome = OutcomeSuccess
+		if err := store.AppendAudit(ctx, record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	titles := func(before int64, limit int, search string) string {
+		t.Helper()
+		events, err := store.History(ctx, before, limit, search)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var list []string
+		for _, event := range events {
+			list = append(list, fmt.Sprintf("%d %s %s", event.Sequence, event.Target, event.RunID))
+		}
+		return strings.Join(list, ", ")
+	}
+	for _, test := range []struct {
+		before int64
+		limit  int
+		search string
+		want   string
+	}{
+		{0, 10, "", "4 Restart budget gone, 2 Restart photos run-1, 1 Signed in "},
+		{4, 1, "", "2 Restart photos run-1"},
+		{0, 10, "PHOTOS", "2 Restart photos run-1"},
+		{0, 10, "sam", "4 Restart budget gone"},
+	} {
+		if got := titles(test.before, test.limit, test.search); got != test.want {
+			t.Errorf("History(%d, %d, %q) = %q, want %q", test.before, test.limit, test.search, got, test.want)
+		}
+	}
+}
+
+func TestDocuments(t *testing.T) {
+	store, _ := open(t)
+	ctx := t.Context()
+	save := func(content string, removed bool, want int) {
+		t.Helper()
+		if version, err := store.SaveDocument(ctx, Document{Kind: "app", Name: "photos", Actor: "alex", Content: content, Removed: removed}); err != nil || version != want {
+			t.Errorf("SaveDocument(%q) = %d, %v; want %d", content, version, err, want)
+		}
+	}
+	save("one", false, 1)
+	save("one", false, 1)
+	save("two", false, 2)
+	if document, err := store.Document(ctx, "app", "photos", 0); err != nil || document.Content != "two" {
+		t.Errorf("latest = %+v, %v", document, err)
+	}
+	if document, err := store.Document(ctx, "app", "photos", 1); err != nil || document.Content != "one" {
+		t.Errorf("version 1 = %+v, %v", document, err)
+	}
+	if list, err := store.Documents(ctx, "app"); err != nil || len(list) != 1 || list[0].Version != 2 {
+		t.Errorf("Documents() = %+v, %v", list, err)
+	}
+	save("", true, 3)
+	if _, err := store.Document(ctx, "app", "photos", 0); !errors.Is(err, ErrNotFound) {
+		t.Errorf("Document() after its removal = %v", err)
+	}
+	if list, err := store.Documents(ctx, "app"); err != nil || len(list) != 0 {
+		t.Errorf("Documents() after the removal = %+v, %v", list, err)
+	}
+	if list, err := store.Versions(ctx, "app", "photos"); err != nil || len(list) != 3 || list[0].Version != 3 {
+		t.Errorf("Versions() = %+v, %v", list, err)
+	}
+}
+
+func TestAuditChain(t *testing.T) {
+	store, _ := open(t)
+	if count, err := store.VerifyAudit(t.Context()); count != 0 || err != nil {
+		t.Errorf("empty chain: VerifyAudit() = %d, %v", count, err)
+	}
+
+	// Concurrent writers must not fork the chain.
+	var wg sync.WaitGroup
+	for i := range 20 {
+		wg.Go(func() {
+			if err := store.AppendAudit(t.Context(), AuditRecord{Actor: fmt.Sprintf("user-%d", i), Action: "session.login", Outcome: OutcomeSuccess}); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	if count, err := store.VerifyAudit(t.Context()); count != 20 || err != nil {
+		t.Errorf("VerifyAudit() = %d, %v; want 20 events", count, err)
+	}
+}
+
+func TestAuditEventsAreAppendOnly(t *testing.T) {
+	for _, statement := range []string{`UPDATE audit_events SET actor = 'sam' WHERE sequence = 2`, `DELETE FROM audit_events WHERE sequence = 2`} {
+		store, _ := open(t)
+		for range 3 {
+			if err := store.AppendAudit(t.Context(), AuditRecord{Actor: "alex", Outcome: OutcomeSuccess}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := store.db.Exec(statement); err == nil {
+			t.Errorf("%s succeeded", statement)
+		}
+		// Someone with access to the file can drop the triggers, but not hide the change.
+		if _, err := store.db.Exec(`DROP TRIGGER audit_events_no_update; DROP TRIGGER audit_events_no_delete; ` + statement); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.VerifyAudit(t.Context()); err == nil {
+			t.Errorf("VerifyAudit() did not notice: %s", statement)
+		}
+	}
+}
+
+func TestAuditIgnoresCancellation(t *testing.T) {
+	store, _ := open(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := store.AppendAudit(ctx, AuditRecord{Actor: "sam", Action: "access.denied", Outcome: OutcomeDenied}); err != nil {
+		t.Errorf("AppendAudit() for a client that left = %v", err)
+	}
+	if events, err := store.History(t.Context(), 0, 1, ""); err != nil || len(events) != 1 {
+		t.Errorf("History() = %v, %v; want one event", events, err)
+	}
+}
+
+func TestAuditTextIsBounded(t *testing.T) {
+	store, _ := open(t)
+	for target, want := range map[string]string{
+		"/api":                     "/api",
+		"/a\xff\xfeb":              "/a?b",
+		strings.Repeat("a", 1<<20): strings.Repeat("a", maxAuditText-3) + "…",
+		strings.Repeat("é", 1000):  strings.Repeat("é", (maxAuditText-3)/2) + "…",
+	} {
+		if err := store.AppendAudit(t.Context(), AuditRecord{Target: target, Outcome: OutcomeDenied}); err != nil {
+			t.Fatal(err)
+		}
+		events, err := store.History(t.Context(), 0, 1, "")
+		if err != nil || events[0].Target != want {
+			t.Errorf("target %.20q was recorded as %.20q (%d bytes), %v", target, events[0].Target, len(events[0].Target), err)
+		}
+	}
+	if _, err := store.VerifyAudit(t.Context()); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestActorContainsSubject(t *testing.T) {
+	for want, identity := range map[string]User{
+		"user-1":                               {Subject: "user-1"},
+		"Alex Example (user-1)":                {Subject: "user-1", Name: "Alex Example", Email: "alex@example.com"},
+		"root":                                 {Subject: "root", Name: "root"},
+		strings.Repeat("ä", 100) + " (user-2)": {Subject: "user-2", Name: strings.Repeat("ä", 600)},
+	} {
+		if got := identity.Actor(); got != want {
+			t.Errorf("Actor() = %q, want %q", got, want)
+		}
+	}
+}

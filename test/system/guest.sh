@@ -3,7 +3,7 @@
 # root. Never run this on a computer that you use: it installs Nodekeep.
 set -euo pipefail
 
-readonly files=/root/nodekeep platform=/srv/nodekeep/platform domain=home.example.test
+readonly files=/root/nodekeep domain=home.example.test
 failures=0
 
 # expect NAME COMMAND...: the command must succeed. The test continues if it does not.
@@ -28,7 +28,6 @@ prints() {
     return 1
   }
 }
-fails() { ! "$@"; }
 # within SECONDS COMMAND...: repeats the command until it succeeds.
 within() {
   local end=$((SECONDS + $1))
@@ -44,13 +43,11 @@ within() {
 page() {
   local host=$1 path=$2
   shift 2
-  curl --silent --insecure --max-time 10 --output /dev/null --write-out '%{http_code}' \
+  curl --silent --insecure --noproxy '*' --max-time 10 --output /dev/null --write-out '%{http_code}' \
     --resolve "$host.$domain:443:127.0.0.1" "$@" "https://$host.$domain$path"
 }
 # Prints the health of a container, or its state if it has no health check.
 health() { docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$1"; }
-bao() { docker exec --env BAO_TOKEN openbao bao "$@"; }
-waits_for_initialization() { grep -q '"initialized": false' <<<"$(bao status -format=json)"; }
 
 # What a host has before the installation.
 prepare() {
@@ -59,53 +56,36 @@ prepare() {
     update-ca-certificates >/dev/null 2>&1
   fi
   apt-get update -qq
-  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl openssl iproute2 dnsutils >/dev/null
-  # No test may ask Let's Encrypt for a certificate.
-  mkdir -p "$platform/traefik"
-  cat >"$platform/traefik/compose.override.yaml" <<'EOF'
-services:
-  traefik:
-    extra_hosts: ["acme-v02.api.letsencrypt.org:127.0.0.1"]
-EOF
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl dnsutils iproute2 >/dev/null
 }
 
 install_nodekeep() {
-  local -a installer=(bash "$files/install.sh" --domain "$domain" --acme-email alex@example.com
-    --oidc-client-id nodekeep --archive "$files"/nodekeep_*.tar.gz --checksums "$files/checksums.txt")
-  expect "The installer shows a plan" "${installer[@]}" --dry-run
-  expect "The dry run installs nothing" test ! -e /usr/local/share/nodekeep
-  expect "The installer succeeds" "${installer[@]}"
+  local -a installer=(bash "$files/install.sh" --archive "$files"/nodekeep_*.tar.gz --checksums "$files/checksums.txt" --)
+  # No test may ask Let's Encrypt for a certificate.
+  expect "The installer succeeds" "${installer[@]}" --domain "$domain" --certificate own --name "Alex Example"
   if ((failures == 0)); then expect "The installer can run again" "${installer[@]}"; fi
 }
 
-set_up_openbao() {
-  expect "OpenBao waits for its initialization" within 60 waits_for_initialization
-  BAO_TOKEN=$(docker exec openbao bao operator init -recovery-shares=1 -recovery-threshold=1 -format=json |
-    sed -n 's/.*"root_token": "\(.*\)".*/\1/p')
-  export BAO_TOKEN
-  expect "OpenBao is set up" bash "$platform/openbao/setup.sh" </dev/null
-  expect "The root token is revoked" fails bao token lookup
-}
+# Prints the link with which the first administrator adds a passkey.
+link() { nodekeepctl setup | sed -n 's/^ *\(https:.*\/lc\/.*\)/\1/p'; }
 
 # What must be true at any time after the installation.
 check() {
-  local container file address
-  address=$(sed -n 's/^HOST_IP=//p' "$platform/platform.env")
-  expect "The agent answers" within 60 nodekeepctl health --socket /run/nodekeep/agent.sock
-  for container in traefik pocket-id openbao nodekeep-server; do
+  local container address
+  address=$(ip -4 route get 192.0.2.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+  expect "The agent answers" within 60 nodekeepctl history
+  for container in openbao pocket-id traefik nodekeep-server; do
     expect "$container is healthy" within 120 prints healthy health "$container"
   done
   expect "coredns runs" prints running health coredns
-  expect "Only root and nodekeep may open the socket" prints "660 root nodekeep" stat -c '%a %U %G' /run/nodekeep/agent.sock
-  expect "The setup of Pocket ID asks for a password" within 30 prints 401 page id /setup
-  expect "The password opens the setup" prints 200 page id /setup --user "setup:$(cat "$platform/pocket-id/secrets/setup_password")"
+  expect "Only root and the web interface may open the socket" prints "660 0 65532" stat -c '%a %u %g' /run/nodekeep/agent.sock
+  expect "Pocket ID answers behind Traefik" within 30 prints 204 page id /healthz
   expect "Nodekeep answers behind Traefik" within 30 prints 200 page nodekeep /healthz
-  expect "HTTP leads to HTTPS" prints "https://nodekeep.$domain/" curl --silent --output /dev/null \
+  expect "HTTP leads to HTTPS" prints "https://nodekeep.$domain/" curl --silent --noproxy '*' --output /dev/null \
     --write-out '%{redirect_url}' --header "Host: nodekeep.$domain" http://127.0.0.1/
   expect "CoreDNS answers for the domain" prints "$address" dig +short +time=2 +tries=1 "@$address" "nodekeep.$domain"
-  for file in "$platform/openbao/secrets/unseal.key" "$platform/pocket-id/secrets/encryption_key" /etc/nodekeep/openbao-approle.json; do
-    expect "Only its owner can read ${file##*/}" prints "" find "$file" -perm /077
-  done
+  expect "Only root can open the data" prints "700 0" stat -c '%a %u' /var/lib/nodekeep
+  expect "The root token of OpenBao is gone" test ! -e /var/lib/nodekeep/keys/root-token
   expect "nodekeepctl doctor finds no problem" nodekeepctl doctor
   echo "Memory: $(free --mega | awk '/^Mem:/ { print $3 " of " $2 " MB used" }')"
 }
@@ -128,9 +108,8 @@ diagnose() {
   exit 1
 }
 case ${1:-} in
-  prepare | check | diagnose) "$1" ;;
+  prepare | link | check | diagnose) "$1" ;;
   install) install_nodekeep ;;
-  openbao) set_up_openbao ;;
   *) exit 2 ;;
 esac
 ((failures == 0)) || {

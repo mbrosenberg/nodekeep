@@ -1,8 +1,0 @@
----
-# deploy/install.sh puts the unit files here.
-nodekeep_agent_share_dir: /usr/local/share/nodekeep
-# Names of the containers that are examined. An empty name skips the controls.
-nodekeep_agent_server_container: nodekeep-server
-nodekeep_agent_openbao_container: openbao
-# Name another timer if the host has its own backups.
-nodekeep_agent_backup_timer: nodekeep-backup.timer

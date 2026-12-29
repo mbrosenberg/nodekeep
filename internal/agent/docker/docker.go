@@ -4,6 +4,7 @@
 package docker
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -115,11 +116,22 @@ func NewClient(socket string, hostMemory uint64) *Client {
 }
 
 // send returns the response of the engine, whatever its status is.
-func send(ctx context.Context, client *http.Client, method, path string, query url.Values) (*http.Response, error) {
+func send(ctx context.Context, client *http.Client, method, path string, query url.Values, body any) (*http.Response, error) {
 	target := url.URL{Scheme: "http", Host: "docker", Path: path, RawQuery: query.Encode()}
-	req, err := http.NewRequestWithContext(ctx, method, target.String(), nil)
+	var content io.Reader
+	if body != nil {
+		data, err := json.Marshal(body)
+		if err != nil {
+			return nil, err
+		}
+		content = bytes.NewReader(data)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, target.String(), content)
 	if err != nil {
 		return nil, err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
 	}
 	resp, err := client.Do(req)
 	if err != nil {
@@ -132,7 +144,7 @@ func send(ctx context.Context, client *http.Client, method, path string, query u
 }
 
 func (c *Client) get(ctx context.Context, path string, query url.Values) (*http.Response, error) {
-	resp, err := send(ctx, c.http, http.MethodGet, path, query)
+	resp, err := send(ctx, c.http, http.MethodGet, path, query, nil)
 	if err != nil {
 		return nil, err
 	}

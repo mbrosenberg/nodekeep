@@ -1,0 +1,39 @@
+[Unit]
+Description=Nodekeep host agent
+Documentation=https://github.com/mbrosenberg/nodekeep
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+ExecStart=/usr/local/bin/nodekeep-agent
+Restart=on-failure
+RestartSec=2
+# A run in progress may end before the agent stops.
+TimeoutStopSec=2min
+# Only the agent gets the signal to stop, and not the programs of the run, such as apt.
+KillMode=mixed
+
+# The agent installs packages, sets up the firewall, and controls Docker, so it needs all
+# rights of root. A sandbox here would only look like protection. What protects the host
+# is that only root and the web interface can talk to the agent, and that it changes
+# nothing without a passkey.
+User=root
+StateDirectory=nodekeep
+StateDirectoryMode=0700
+CacheDirectory=nodekeep
+CacheDirectoryMode=0700
+# The container of the web interface has this directory mounted, so it has to stay.
+RuntimeDirectory=nodekeep
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+UMask=0022
+Environment=HOME=/root
+
+# The journal has a copy of the history, so it must not drop messages.
+LogRateLimitIntervalSec=0
+# If a program that the agent starts needs too much memory, only that program ends.
+OOMPolicy=continue
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,17 @@
+services:
+  coredns:
+    image: [[ image "coredns/coredns:1.15.0" ]]
+    container_name: coredns
+    restart: unless-stopped
+    command: [-conf, /etc/coredns/Corefile]
+    ports:
+      # Not on all addresses, because the host may have a resolver of its own.
+      - "[[ .Address ]]:53:53/udp"
+      - "[[ .Address ]]:53:53/tcp"
+    volumes:
+      - ./config:/etc/coredns:ro
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m

@@ -2,8 +2,11 @@
 package webui
 
 import (
+	"bytes"
+	"compress/gzip"
 	"errors"
 	"io/fs"
+	"mime"
 	"net/http"
 	"path"
 	"strings"
@@ -26,7 +29,7 @@ func Handler(files fs.FS) http.Handler {
 	if err != nil {
 		index = []byte(placeholder)
 	}
-	server := http.FileServerFS(files)
+	server, packed := http.FileServerFS(files), compress(files)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
 		info, err := fs.Stat(files, name)
@@ -35,6 +38,15 @@ func Handler(files fs.FS) http.Handler {
 			// The build puts a hash of the content in the names of its assets.
 			if strings.HasPrefix(name, "assets/") {
 				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			}
+			if data, ok := packed[name]; ok {
+				w.Header().Set("Vary", "Accept-Encoding")
+				if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+					w.Header().Set("Content-Encoding", "gzip")
+					w.Header().Set("Content-Type", mime.TypeByExtension(path.Ext(name)))
+					_, _ = w.Write(data)
+					return
+				}
 			}
 			server.ServeHTTP(w, r)
 		case strings.HasPrefix(name, "assets/"):
@@ -48,4 +60,25 @@ func Handler(files fs.FS) http.Handler {
 			_, _ = w.Write(index)
 		}
 	})
+}
+
+// compress packs the scripts and styles once, because phones load them over slow
+// connections.
+func compress(files fs.FS) map[string][]byte {
+	packed := map[string][]byte{}
+	for _, pattern := range []string{"assets/*.js", "assets/*.css"} {
+		names, _ := fs.Glob(files, pattern) // The patterns are valid.
+		for _, name := range names {
+			data, err := fs.ReadFile(files, name)
+			if err != nil {
+				continue
+			}
+			var buffer bytes.Buffer
+			writer := gzip.NewWriter(&buffer)
+			_, _ = writer.Write(data) // A buffer takes everything.
+			_ = writer.Close()
+			packed[name] = buffer.Bytes()
+		}
+	}
+	return packed
 }

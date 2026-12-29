@@ -5,7 +5,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "feat/**"]
   pull_request:
 
 permissions:
@@ -13,7 +13,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   go:
@@ -33,51 +33,29 @@ jobs:
       - run: make test
       - run: make build
 
-  contracts:
-    name: Contracts
+  contract:
+    name: Contract and scripts
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The compatibility check compares with main.
-          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - run: make lint-contracts
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: make lint-proto
       - run: make generate-check
-
-  deploy:
-    name: Deployment
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # The runner has shellcheck, pipx, and Docker.
-      - run: make lint-deploy
-      - run: make test-deploy
-      - run: pipx install --include-deps ansible-lint==26.11.1
-      - run: make lint-ansible
-      - run: make test-ansible
-      - name: Check the Compose files
-        env:
-          # Has no example value, because Pocket ID creates it.
-          NODEKEEP_OIDC_CLIENT_ID: nodekeep
-        run: |
-          # On a host, the agent writes this file for the example stack with a secrets.yaml.
-          # Compose only needs it to exist.
-          sudo install -D -m 0644 /dev/null /run/nodekeep/secrets/budget/secrets.env
-          for file in deploy/platform/*/compose.yaml deploy/examples/config-repo/stacks/*/compose.yaml; do
-            echo "$file"
-            docker compose --env-file deploy/platform/platform.env.example --file "$file" config --quiet
-          done
+      # The runner has shellcheck.
+      - run: make lint-scripts
 
   web:
     name: Web
@@ -95,7 +73,12 @@ jobs:
           node-version: 22
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
       - run: make web-verify
+      - run: pnpm --dir web exec playwright install --with-deps chromium
+      - run: pnpm --dir web e2e
 
   archive:
     name: Release archive
@@ -149,6 +132,18 @@ jobs:
         with:
           name: archive
           path: dist
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: Install the browser
+        run: |
+          pnpm --dir web install --frozen-lockfile
+          pnpm --dir web exec playwright install --with-deps chromium
       - name: Prepare QEMU
         if: matrix.mode == 'vm'
         run: |

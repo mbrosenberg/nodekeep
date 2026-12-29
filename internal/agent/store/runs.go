@@ -1,0 +1,229 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+)
+
+const (
+	// maxRuns bounds the history. The oldest runs go first.
+	maxRuns = 2000
+	// maxTotalLines bounds the lines of all logs together. The logs of the oldest
+	// runs go first, and the runs themselves stay.
+	maxTotalLines = 100_000
+)
+
+// Statuses of a run.
+const (
+	RunRunning   = "running"
+	RunSucceeded = "succeeded"
+	RunFailed    = "failed"
+	RunCanceled  = "canceled"
+)
+
+// Statuses of a step.
+const (
+	StepPending = "pending"
+	StepRunning = "running"
+	StepDone    = "done"
+	StepFailed  = "failed"
+	StepUndone  = "undone"
+)
+
+// Levels of a line in the log of a run.
+const (
+	LevelInfo    = "info"
+	LevelWarning = "warning"
+	LevelError   = "error"
+)
+
+// Run is a change that is being made, or that was made.
+type Run struct {
+	ID         string
+	Title      string
+	Actor      string
+	Status     string
+	StartedAt  time.Time
+	FinishedAt *time.Time
+	Summary    string
+	Steps      []Step
+	// Undo is the change that takes the run back, as JSON. It is empty if nothing
+	// can.
+	Undo string
+	// UndoneBy is the ID of the run that did.
+	UndoneBy string
+}
+
+// Step is one part of a run.
+type Step struct {
+	Title  string `json:"title"`
+	Status string `json:"status"`
+}
+
+// Line is one line in the log of a run.
+type Line struct {
+	Time  time.Time
+	Level string
+	Text  string
+}
+
+const runColumns = `id, title, actor, status, started_at, finished_at, summary, steps, undo, undone_by`
+
+func scanRun(scan func(...any) error) (Run, error) {
+	var run Run
+	var started int64
+	var finished sql.NullInt64
+	var steps string
+	if err := scan(&run.ID, &run.Title, &run.Actor, &run.Status, &started, &finished, &run.Summary, &steps, &run.Undo, &run.UndoneBy); err != nil {
+		return Run{}, err
+	}
+	run.StartedAt, run.FinishedAt = fromMicros(started), optionalFromMicros(finished)
+	return run, json.Unmarshal([]byte(steps), &run.Steps)
+}
+
+// AddRun stores a new run, and removes what exceeds the history.
+func (s *Store) AddRun(ctx context.Context, run Run) error {
+	steps, err := json.Marshal(run.Steps)
+	if err != nil {
+		return err
+	}
+	err = write(ctx, s.db, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO runs (`+runColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			run.ID, run.Title, run.Actor, run.Status, run.StartedAt.UnixMicro(), optionalMicros(run.FinishedAt), run.Summary, string(steps), run.Undo, run.UndoneBy); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `
+			DELETE FROM runs WHERE status <> 'running' AND sequence <= (SELECT MAX(sequence) FROM runs) - ?`, maxRuns); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `
+			DELETE FROM run_lines WHERE run_id IN (
+				SELECT id FROM (
+					SELECT runs.id, runs.status, SUM(lines.count) OVER (ORDER BY runs.sequence DESC) AS total
+					FROM runs JOIN (SELECT run_id, COUNT(*) AS count FROM run_lines GROUP BY run_id) AS lines ON lines.run_id = runs.id
+				) WHERE total > ? AND status <> 'running')`, maxTotalLines)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("add run: %w", err)
+	}
+	return nil
+}
+
+// UpdateRun stores the state of a run that exists.
+func (s *Store) UpdateRun(ctx context.Context, run Run) error {
+	steps, err := json.Marshal(run.Steps)
+	if err != nil {
+		return err
+	}
+	result, err := s.db.ExecContext(ctx, `
+		UPDATE runs SET status = ?, finished_at = ?, summary = ?, steps = ?, undo = ?, undone_by = ? WHERE id = ?`,
+		run.Status, optionalMicros(run.FinishedAt), run.Summary, string(steps), run.Undo, run.UndoneBy, run.ID)
+	if err != nil {
+		return fmt.Errorf("update run: %w", err)
+	}
+	if count, err := result.RowsAffected(); err != nil || count == 0 {
+		return errors.Join(err, ErrNotFound)
+	}
+	return nil
+}
+
+// Run returns the run with the given ID.
+func (s *Store) Run(ctx context.Context, id string) (Run, error) {
+	run, err := scanRun(s.db.QueryRowContext(ctx, `SELECT `+runColumns+` FROM runs WHERE id = ?`, id).Scan)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Run{}, ErrNotFound
+	}
+	if err != nil {
+		return Run{}, fmt.Errorf("read run: %w", err)
+	}
+	return run, nil
+}
+
+// Runs returns the runs with the given IDs that are still stored.
+func (s *Store) Runs(ctx context.Context, ids []string) (map[string]Run, error) {
+	list, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	runs, err := query(ctx, s.db, func(rows *sql.Rows) (Run, error) { return scanRun(rows.Scan) },
+		`SELECT `+runColumns+` FROM runs WHERE id IN (SELECT value FROM json_each(?))`, string(list))
+	byID := make(map[string]Run, len(runs))
+	for _, run := range runs {
+		byID[run.ID] = run
+	}
+	return byID, err
+}
+
+// UnfinishedRuns returns the runs that were in progress when the agent stopped.
+func (s *Store) UnfinishedRuns(ctx context.Context) ([]Run, error) {
+	return query(ctx, s.db, func(rows *sql.Rows) (Run, error) { return scanRun(rows.Scan) },
+		`SELECT `+runColumns+` FROM runs WHERE status = 'running' ORDER BY sequence`)
+}
+
+// AppendLine adds a line to the log of a run. The caller numbers the lines, from 1.
+func (s *Store) AppendLine(ctx context.Context, runID string, sequence int, line Line) error {
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO run_lines (run_id, sequence, logged_at, level, text) VALUES (?, ?, ?, ?, ?)`,
+		runID, sequence, line.Time.UnixMicro(), line.Level, line.Text); err != nil {
+		return fmt.Errorf("append to the log of a run: %w", err)
+	}
+	return nil
+}
+
+// Lines returns the log of a run after the given number of lines.
+func (s *Store) Lines(ctx context.Context, runID string, after int) ([]Line, error) {
+	return query(ctx, s.db, func(rows *sql.Rows) (Line, error) {
+		var line Line
+		var logged int64
+		err := rows.Scan(&logged, &line.Level, &line.Text)
+		line.Time = fromMicros(logged)
+		return line, err
+	}, `SELECT logged_at, level, text FROM run_lines WHERE run_id = ? AND sequence > ? ORDER BY sequence`, runID, after)
+}
+
+// ActionRunStart is the action of the event that starts a run, and ActionRunEnd
+// of the one that ends it. The history shows only the first.
+const (
+	ActionRunStart = "run.start"
+	ActionRunEnd   = "run.end"
+)
+
+// History returns up to limit events that contain search, newest first. before leaves
+// out the events from this sequence number on, unless it is zero.
+func (s *Store) History(ctx context.Context, before int64, limit int, search string) ([]AuditEvent, error) {
+	return query(ctx, s.db, func(rows *sql.Rows) (AuditEvent, error) {
+		var event AuditEvent
+		var occurred int64
+		err := rows.Scan(&event.Sequence, &occurred, &event.Actor, &event.Action, &event.Target, &event.Outcome, &event.Detail, &event.RunID)
+		event.OccurredAt = fromMicros(occurred)
+		return event, err
+	}, `
+		SELECT events.sequence, occurred_at, events.actor, action, target, outcome, detail, run_id
+		FROM audit_events AS events
+		WHERE action <> 'run.end' AND (?1 = 0 OR events.sequence < ?1)
+			AND (?2 = '' OR instr(lower(events.actor || ' ' || target || ' ' || detail), lower(?2)) > 0)
+		ORDER BY events.sequence DESC LIMIT ?3`, before, search, limit)
+}
+
+// query returns what scan makes of each row.
+func query[T any](ctx context.Context, db *sql.DB, scan func(*sql.Rows) (T, error), statement string, args ...any) ([]T, error) {
+	rows, err := db.QueryContext(ctx, statement, args...)
+	if err != nil {
+		return nil, fmt.Errorf("read database: %w", err)
+	}
+	defer rows.Close()
+	var list []T
+	for rows.Next() {
+		item, err := scan(rows)
+		if err != nil {
+			return nil, fmt.Errorf("read database: %w", err)
+		}
+		list = append(list, item)
+	}
+	return list, rows.Err()
+}

@@ -1,0 +1,63 @@
+syntax = "proto3";
+
+package nodekeep.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
+
+message SignInRequest {
+  // ID token of the identity provider.
+  string id_token = 1 [debug_redact = true];
+  // The nonce that the server has asked for.
+  string nonce = 2;
+}
+
+message SignInResponse {
+  // Token of the new session. The server keeps it in a cookie.
+  string session_token = 1 [debug_redact = true];
+  // When the session ends at the latest.
+  google.protobuf.Timestamp expire_time = 2;
+}
+
+message SignOutRequest {}
+
+message SignOutResponse {}
+
+message GetSessionRequest {}
+
+message GetSessionResponse {
+  User user = 1;
+  // Only administrators see these two.
+  Node node = 2;
+  string version = 3;
+}
+
+// User is a person who is signed in.
+message User {
+  string name = 1;
+  string email = 2;
+  // Whether the user may manage the node.
+  bool admin = 3;
+}
+
+// Node is a server that Nodekeep manages.
+message Node {
+  string name = 1;
+  // For example "Debian GNU/Linux 13 (trixie)".
+  string operating_system = 2;
+  string architecture = 3;
+}
+
+message GetLoadRequest {}
+
+message GetLoadResponse {
+  // Of all processor cores together.
+  double cpu_percent = 1;
+  uint64 memory_used_bytes = 2;
+  uint64 memory_total_bytes = 3;
+  uint64 disk_used_bytes = 4;
+  uint64 disk_total_bytes = 5;
+  // Of the processor. Absent if it has no sensor.
+  optional double temperature_celsius = 6;
+}

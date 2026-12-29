@@ -1,6 +1,0 @@
----
-# Size of the compressed swap, in the notation of zram-generator.
-zram_size: min(ram, 4096)
-zram_algorithm: zstd
-# The kernel prefers compressed swap to dropping files from memory.
-zram_swappiness: 100

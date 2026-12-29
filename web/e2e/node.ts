@@ -1,0 +1,19 @@
+import { expect, type Page } from '@playwright/test'
+
+/** Signs in through the identity provider, and ends on the page of the path. */
+export async function signIn(page: Page, path = '/', person = 'Alex Example') {
+  await page.goto(path)
+  await page.getByRole('link', { name: 'Sign in with passkey' }).click()
+  await page.getByRole('link', { name: person }).click()
+  await expect(page.getByRole('main')).toBeVisible()
+}
+
+/** Confirms the plan on the page, and waits until its run has ended. */
+export async function confirm(page: Page, title: string, status = 'succeeded') {
+  await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible()
+  await page.getByRole('link', { name: 'Confirm with passkey' }).click()
+  await expect(page.getByRole('heading', { name: 'Confirm with your passkey' })).toBeVisible()
+  await page.getByRole('link', { name: 'Alex Example' }).click()
+  await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible()
+  await expect(page.getByRole('main').getByText(status, { exact: true })).toBeVisible({ timeout: 20_000 })
+}

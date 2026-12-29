@@ -1,0 +1,35 @@
+/// <reference types="node" />
+import { expect, test } from '@playwright/test'
+
+test('the first administrator adds a passkey, signs in, and confirms a change with it', async ({ page, context }) => {
+  const devtools = await context.newCDPSession(page)
+  await devtools.send('WebAuthn.enable')
+  await devtools.send('WebAuthn.addVirtualAuthenticator', {
+    options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
+  })
+
+  await page.goto(process.env.NODEKEEP_TEST_LINK ?? '')
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await page.getByRole('button', { name: 'Don’t stay signed in' }).click()
+  await expect(page.getByRole('button', { name: 'Add passkey' })).toBeVisible()
+
+  // The code opens the account in Pocket ID, but not Nodekeep, which wants a passkey.
+  await page.goto('https://nodekeep.home.example.test/auth/login')
+  await expect(page).toHaveURL('https://nodekeep.home.example.test/sign-in?problem=denied')
+
+  await page.goto('https://id.home.example.test/signup/add-passkey')
+  await page.getByRole('button', { name: 'Add passkey' }).click()
+  await expect(page).toHaveURL(/settings\/account/)
+  await context.clearCookies()
+
+  await page.goto('https://nodekeep.home.example.test/platform')
+  await page.getByRole('link', { name: 'Sign in with passkey' }).click()
+  await page.getByRole('button', { name: 'Sign in with passkey' }).click()
+  await expect(page.getByRole('heading', { name: 'Platform', level: 1 })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Restart CoreDNS' }).click()
+  await page.getByRole('link', { name: 'Confirm with passkey' }).click()
+  await page.getByRole('button', { name: 'Sign in with passkey' }).click()
+  await expect(page.getByRole('heading', { name: 'Restart CoreDNS', level: 1 })).toBeVisible()
+  await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible()
+})

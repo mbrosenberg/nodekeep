@@ -2,15 +2,10 @@ package agent
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"net"
 	"slices"
-	"strconv"
-	"strings"
 	"sync"
-
-	"github.com/mbrosenberg/nodekeep/internal/agent/audit"
 )
 
 const (
@@ -21,6 +16,12 @@ const (
 	maxConnections      = 256
 	maxOtherConnections = 8
 )
+
+// Peer is the process at the other end of a connection.
+type Peer struct {
+	UID, GID uint32
+	PID      int32
+}
 
 type peerKey struct{}
 
@@ -42,53 +43,23 @@ func ConnContext(ctx context.Context, conn net.Conn) context.Context {
 }
 
 // peerFrom returns the credentials attached by ConnContext, or nil.
-func peerFrom(ctx context.Context) *audit.Peer {
-	peer, _ := ctx.Value(peerKey{}).(*audit.Peer)
+func peerFrom(ctx context.Context) *Peer {
+	peer, _ := ctx.Value(peerKey{}).(*Peer)
 	return peer
 }
 
-// PeerID is a user ID together with a group ID.
-type PeerID struct{ UID, GID uint32 }
+// Allowlist names the users whose processes may call the agent, by the credentials
+// that the kernel reports for their connection.
+type Allowlist []uint32
 
-// ParsePeerID reads the form "UID:GID".
-func ParsePeerID(text string) (PeerID, error) {
-	user, group, ok := strings.Cut(strings.TrimSpace(text), ":")
-	uid, uidErr := strconv.ParseUint(user, 10, 32)
-	gid, gidErr := strconv.ParseUint(group, 10, 32)
-	if !ok || uidErr != nil || gidErr != nil {
-		return PeerID{}, fmt.Errorf("%q is not a pair of numeric IDs such as 65532:994", text)
-	}
-	return PeerID{uint32(uid), uint32(gid)}, nil
-}
-
-// Allowlist names the processes that may call the agent, by the credentials
-// that the kernel reports for their connection: the effective user and the
-// effective group at the time they connected.
-//
-// The effective group is the primary group of a process unless the process
-// changed it. Every member of a group can do that with newgrp or sg, also those
-// who have it as a supplementary group. A listed group thus admits all its
-// members, whatever their user.
-type Allowlist struct {
-	// UIDs admits a user with any group.
-	UIDs []uint32
-	// GIDs admits a group with any user.
-	GIDs []uint32
-	// Peers admits a user only together with a group. It is the strictest form.
-	Peers []PeerID
-}
-
-func (a Allowlist) allows(peer *audit.Peer) bool {
-	return peer != nil && (slices.Contains(a.UIDs, peer.UID) || slices.Contains(a.GIDs, peer.GID) ||
-		slices.Contains(a.Peers, PeerID{peer.UID, peer.GID}))
-}
+func (a Allowlist) allows(peer *Peer) bool { return peer != nil && slices.Contains(a, peer.UID) }
 
 // LimitPeers returns a listener that identifies the peer of each connection as
 // soon as it is accepted, and closes the connection at once if its user has too
-// many already. It records that in log. No user can then keep the others from
-// connecting, or use up the memory of the agent with connections.
-func LimitPeers(listener net.Listener, allowlist Allowlist, log *audit.Log) net.Listener {
-	return &peerListener{Listener: listener, allowlist: allowlist, log: log, open: map[connOwner]int{}}
+// many already. No user can then keep the others from connecting, or use up the memory
+// of the agent with connections.
+func LimitPeers(listener net.Listener, allowlist Allowlist) net.Listener {
+	return &peerListener{Listener: listener, allowlist: allowlist, open: map[connOwner]int{}}
 }
 
 // connOwner is who a connection counts for.
@@ -100,7 +71,6 @@ type connOwner struct {
 type peerListener struct {
 	net.Listener
 	allowlist Allowlist
-	log       *audit.Log
 
 	mu   sync.Mutex
 	open map[connOwner]int
@@ -134,17 +104,10 @@ func (l *peerListener) Accept() (net.Conn, error) {
 		if admitted {
 			return &peerConn{Conn: conn, peer: peer, release: func() { l.release(owner) }}, nil
 		}
-		record := audit.Record{Peer: peer, Action: connectAction, Class: "read", Reason: "this user has too many connections"}
-		if err := l.log.AppendLimited(record); err != nil {
-			slog.Error("cannot record audit event", "error", err)
-		}
+		slog.Warn("a connection was refused, because its user has too many", "uid", owner.uid)
 		_ = conn.Close()
 	}
 }
-
-// connectAction is the action that is recorded for a connection that was not
-// accepted. No RPC has this name.
-const connectAction = "socket.connect"
 
 func (l *peerListener) release(owner connOwner) {
 	l.mu.Lock()
@@ -157,7 +120,7 @@ func (l *peerListener) release(owner connOwner) {
 // peerConn is a connection whose peer is known.
 type peerConn struct {
 	net.Conn
-	peer    *audit.Peer
+	peer    *Peer
 	release func()
 	once    sync.Once
 }

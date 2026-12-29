@@ -4,6 +4,7 @@ package host
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -38,7 +39,9 @@ type Status struct {
 	Memory        Memory
 	Swaps         []Swap
 	Root          Filesystem
-	ObservedAt    time.Time
+	// Temperature of the processor in degrees Celsius, or nil without a sensor.
+	Temperature *float64
+	ObservedAt  time.Time
 }
 
 // Memory describes physical memory and swap, in bytes.
@@ -112,8 +115,21 @@ func (c *Collector) Collect(ctx context.Context) (Status, error) {
 		return Status{}, err
 	}
 	status.OSName = c.osName()
+	if text, err := c.line("sys/class/thermal/thermal_zone0/temp"); err == nil {
+		if value, err := strconv.ParseFloat(text, 64); err == nil {
+			value /= 1000
+			status.Temperature = &value
+		}
+	}
 	status.ObservedAt = time.Now().UTC()
 	return status, nil
+}
+
+// Name returns the host name, and the name of the operating system. They are empty if
+// they cannot be read.
+func (c *Collector) Name() (hostname, system string) {
+	hostname, _ = c.line("proc/sys/kernel/hostname")
+	return hostname, c.osName()
 }
 
 func (c *Collector) line(name string) (string, error) {
@@ -287,23 +303,27 @@ func (c *Collector) swaps() ([]Swap, error) {
 	return swaps, scanner.Err()
 }
 
-// osName returns PRETTY_NAME from os-release. The file is optional.
-func (c *Collector) osName() string {
+// osName returns the name of the system for people.
+func (c *Collector) osName() string { return cmp.Or(Release(c.files)["PRETTY_NAME"], "Linux") }
+
+// Release returns what os-release says about the system in files. The file is optional.
+func Release(files fs.FS) map[string]string {
+	values := map[string]string{}
 	// /etc/os-release is usually a relative symlink to this file, and fs.FS
 	// implementations may refuse to follow it.
 	for _, name := range []string{"etc/os-release", "usr/lib/os-release"} {
-		data, err := fs.ReadFile(c.files, name)
+		data, err := fs.ReadFile(files, name)
 		if err != nil {
 			continue
 		}
 		for line := range strings.Lines(string(data)) {
-			value, ok := strings.CutPrefix(strings.TrimSpace(line), "PRETTY_NAME=")
-			if ok {
-				return strings.Trim(value, `"'`)
+			if name, value, ok := strings.Cut(strings.TrimSpace(line), "="); ok {
+				values[name] = strings.Trim(value, `"'`)
 			}
 		}
+		break
 	}
-	return "Linux"
+	return values
 }
 
 func statfs(path string) (Filesystem, error) {

@@ -51,3 +51,17 @@ func TestHandlerWithoutBuild(t *testing.T) {
 		t.Errorf("placeholder = %d %q", rec.Code, rec.Body)
 	}
 }
+
+func TestCompression(t *testing.T) {
+	handler := Handler(fstest.MapFS{"assets/index-abc1.js": {Data: []byte(strings.Repeat("run();", 100))}})
+	for _, accept := range []string{"", "br, gzip"} {
+		request := httptest.NewRequest(http.MethodGet, "/assets/index-abc1.js", nil)
+		request.Header.Set("Accept-Encoding", accept)
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		packed := response.Header().Get("Content-Encoding") == "gzip"
+		if packed != (accept != "") || packed == (response.Body.Len() == 600) || !strings.HasPrefix(response.Header().Get("Content-Type"), "text/javascript") {
+			t.Errorf("Accept-Encoding %q: %d bytes with %v", accept, response.Body.Len(), response.Header())
+		}
+	}
+}

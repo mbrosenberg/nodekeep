@@ -1,0 +1,25 @@
+import { defineConfig, devices } from '@playwright/test'
+
+const address = '127.0.0.1:8099'
+
+// The tests use the real server and agent, with stand-ins for everything around them.
+export default defineConfig({
+  testDir: 'e2e',
+  outputDir: '../dist/e2e',
+  forbidOnly: true,
+  // All tests share one node, and change it.
+  workers: 1,
+  reporter: 'list',
+  use: { baseURL: `http://${address}`, trace: 'retain-on-failure' },
+  webServer: {
+    command: `go run ./test/dev -listen ${address}`,
+    cwd: '..',
+    url: `http://${address}/healthz`,
+    timeout: 120_000,
+    gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 },
+  },
+  projects: [
+    { name: 'desktop', use: devices['Desktop Chrome'], testIgnore: ['phone.spec.ts', 'system/**'] },
+    { name: 'phone', use: devices['Pixel 7'], testMatch: 'phone.spec.ts' },
+  ],
+})

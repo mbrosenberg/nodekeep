@@ -1,0 +1,52 @@
+# Install Nodekeep
+
+Nodekeep runs on Debian 13 with a 64-bit processor (arm64 or amd64), such as a Raspberry Pi 4 or 5 with 2 GB of memory. Use a new system: Nodekeep takes over Docker, DNS, and the ports 80 and 443.
+
+## Before you start
+
+1. **A domain.** Passkeys need a real domain with HTTPS. Nodekeep uses one name below it for each app, such as `photos.home.example.dev`.
+2. **A way to get a certificate.** Choose one:
+
+   | Method | What you need | Good for |
+   | --- | --- | --- |
+   | `dns` | An API token of your DNS provider: Cloudflare, DigitalOcean, DuckDNS, Gandi, Hetzner, Infomaniak, or Njalla | Nodes that nobody reaches from the internet. Recommended. |
+   | `https` | Port 443 of your router leads to the node | Domains at any other provider |
+   | `own` | You install the authority of the node on each device | Tests |
+
+3. **A fixed address.** Let your router always give the node the same address.
+
+## Install
+
+Run this on the node:
+
+```bash
+curl -fsSLO https://github.com/mbrosenberg/nodekeep/releases/latest/download/install.sh
+```
+
+```bash
+sudo bash install.sh
+```
+
+The script compares the checksum of the release, installs three programs and one service, and starts the setup. The setup asks for the domain and the certificate. It then installs Docker and the platform, and ends with a link. If it stops, run `sudo nodekeepctl setup` again: it continues where it stopped.
+
+To answer the questions in advance, for example in a script:
+
+```bash
+sudo bash install.sh -- --domain home.example.dev --name "Alex Example" --certificate dns --email alex@example.com --dns-provider cloudflare --dns-token-file /root/dns-token
+```
+
+## Use it at home
+
+Set the address of the node as the DNS server in your router. All devices then find `nodekeep.home.example.dev`. Without that, add these records at your DNS provider, both with the address of the node at home: `home.example.dev` and `*.home.example.dev`.
+
+Open the link from the end of the setup, and add a passkey. It works once, for 24 hours. From then on, you sign in at `https://nodekeep.home.example.dev`.
+
+## If something does not work
+
+Sign in to the node with SSH and run:
+
+```bash
+sudo nodekeepctl doctor
+```
+
+It names each part that does not work, and how to read its log. Add a second passkey on another device at `https://id.home.example.dev`, as long as you can sign in. Nodekeep has no way yet to let you in again after you have lost all passkeys.

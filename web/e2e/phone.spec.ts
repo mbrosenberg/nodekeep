@@ -1,0 +1,21 @@
+import { expect, test } from '@playwright/test'
+import { confirm, signIn } from './node'
+
+test('restarts an app on a phone', async ({ page }) => {
+  await signIn(page, '/apps')
+  await page.getByRole('button', { name: 'Restart Recipes' }).click()
+  await confirm(page, 'Restart Recipes')
+  await page.getByRole('button', { name: 'More' }).click()
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'History' }).click()
+  await expect(page.getByRole('heading', { name: 'History' })).toBeVisible()
+})
+
+test('no page is wider than a phone', async ({ page }) => {
+  await signIn(page, '/apps')
+  for (const path of ['/apps', '/platform', '/history']) {
+    await page.goto(path)
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    await page.waitForLoadState('load')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), path).toBeLessThanOrEqual(0)
+  }
+})

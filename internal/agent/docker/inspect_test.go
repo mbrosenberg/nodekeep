@@ -283,30 +283,3 @@ func TestPublishedKeepsPublicPorts(t *testing.T) {
 		t.Errorf("published() kept %d ports, the last of them %+v", len(got), got[len(got)-1])
 	}
 }
-
-func TestRestart(t *testing.T) {
-	status := http.StatusNoContent
-	client := NewClient(serveEngine(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/containers/"+webID+"/restart" || r.URL.RawQuery != "" {
-			t.Errorf("request = %s %s", r.Method, r.URL)
-		}
-		w.WriteHeader(status)
-		if status == http.StatusInternalServerError {
-			fmt.Fprint(w, `{"message":"port is already allocated"}`)
-		}
-	})), 0)
-	if err := client.Restart(t.Context(), webID); err != nil {
-		t.Errorf("Restart() = %v", err)
-	}
-	status = http.StatusNotFound
-	if err := client.Restart(t.Context(), webID); !errors.Is(err, ErrNotFound) {
-		t.Errorf("Restart() of an unknown container = %v, want ErrNotFound", err)
-	}
-	status = http.StatusInternalServerError
-	if err := client.Restart(t.Context(), webID); err == nil || err.Error() != "port is already allocated" {
-		t.Errorf("Restart() = %v, want the reason of the engine", err)
-	}
-	if err := client.Restart(t.Context(), "photos-web"); !errors.Is(err, ErrInvalidID) {
-		t.Errorf("Restart() of a name = %v, want ErrInvalidID", err)
-	}
-}

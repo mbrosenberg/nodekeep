@@ -16,6 +16,9 @@ import (
 const ShutdownTimeout = 10 * time.Second
 
 const (
+	// streamGrace is how long streams go on after shutdown was requested, so that short
+	// requests can finish.
+	streamGrace = 2 * time.Second
 	// bodyTimeout is how long a client may take to send the body of a request.
 	// Bodies are small: the largest one that a daemon accepts has 128 KiB.
 	bodyTimeout = 30 * time.Second
@@ -74,23 +77,12 @@ func (b *deadlineBody) Read(data []byte) (int, error) {
 	return n, err
 }
 
-// Options control how Serve shuts down.
-type Options struct {
-	// Drain is how long the server keeps accepting requests after shutdown was
-	// requested. A reverse proxy notices a failing readiness check only if the
-	// server still answers it. Zero closes the listener at once.
-	Drain time.Duration
-	// Timeout is how long in-flight requests may take to finish after the
-	// listener is closed.
-	Timeout time.Duration
-	// OnShutdown, if not nil, is called when shutdown is requested, before the
-	// drain period.
-	OnShutdown func()
-}
-
-// Serve runs srv on listener until ctx is canceled. It then drains and shuts
-// down as described by opts.
-func Serve(ctx context.Context, srv *http.Server, listener net.Listener, opts Options) error {
+// Serve runs srv on listener until ctx is canceled. It then gives requests
+// ShutdownTimeout to finish, and cancels streams and all that still runs after streamGrace.
+func Serve(ctx context.Context, srv *http.Server, listener net.Listener) error {
+	requests, stopStreams := context.WithCancel(context.WithoutCancel(ctx))
+	defer stopStreams()
+	srv.BaseContext = func(net.Listener) context.Context { return requests }
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(listener) }()
 
@@ -99,18 +91,12 @@ func Serve(ctx context.Context, srv *http.Server, listener net.Listener, opts Op
 		return fmt.Errorf("serve: %w", err)
 	case <-ctx.Done():
 	}
-
-	if opts.OnShutdown != nil {
-		opts.OnShutdown()
-	}
-	select {
-	case err := <-serveErr:
-		return fmt.Errorf("serve: %w", err)
-	case <-time.After(opts.Drain):
-	}
-
-	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), opts.Timeout)
+	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), ShutdownTimeout)
 	defer cancel()
+	// A stream would otherwise never end. Its context is that of all other requests too,
+	// so those get a moment to finish first.
+	timer := time.AfterFunc(streamGrace, stopStreams)
+	defer timer.Stop()
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		return fmt.Errorf("graceful shutdown: %w", errors.Join(err, srv.Close()))
 	}

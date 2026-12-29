@@ -1,0 +1,74 @@
+services:
+  traefik:
+    # It has no access to Docker. Nodekeep writes the routes into dynamic/.
+    image: [[ image "traefik:v3.8.3" ]]
+    container_name: traefik
+    restart: unless-stopped
+    user: "[[ .UID ]]:[[ .UID ]]"
+    command:
+      - --entrypoints.web.address=:80
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --entrypoints.websecure.address=:443
+      - --entrypoints.websecure.http.middlewares=headers@file
+      - --providers.file.directory=/etc/traefik/dynamic
+      - --providers.file.watch=true
+[[- if ne .Certificate.Method "own" ]]
+      - --entrypoints.websecure.http.tls.certresolver=acme
+      - --certificatesresolvers.acme.acme.email=[[ .Certificate.Email ]]
+      - --certificatesresolvers.acme.acme.storage=/data/acme.json
+[[- if eq .Certificate.Method "dns" ]]
+      - --entrypoints.websecure.http.tls.domains[0].main=[[ .Domain ]]
+      - --entrypoints.websecure.http.tls.domains[0].sans=*.[[ .Domain ]]
+      - --certificatesresolvers.acme.acme.dnschallenge.provider=[[ .Certificate.Provider ]]
+      - --certificatesresolvers.acme.acme.dnschallenge.resolvers=1.1.1.1:53,9.9.9.9:53
+[[- else ]]
+      - --certificatesresolvers.acme.acme.tlschallenge=true
+[[- end ]]
+[[- else ]]
+      - --entrypoints.websecure.http.tls=true
+[[- end ]]
+      - --ping=true
+      - --accesslog=true
+      - --accesslog.format=json
+      - --accesslog.filters.statuscodes=400-599
+      - --global.checknewversion=false
+      - --global.sendanonymoususage=false
+[[- if eq .Certificate.Method "dns" ]]
+    environment:
+      [[ .TokenVariable ]]: ${DNS_TOKEN}
+[[- end ]]
+    ports:
+      # IPv4 only: Docker hides who comes over IPv6, so everyone would seem to be at home.
+      - "0.0.0.0:80:80"
+      - "0.0.0.0:443:443"
+    volumes:
+      - ./dynamic:/etc/traefik/dynamic:ro
+      - [[ .Data ]]:/data
+    networks:
+      nodekeep:
+        aliases: &names
+          - [[ .Host ]]
+          - [[ .PeopleHost ]]
+[[- range .Networks ]]
+      [[ . ]]:
+        aliases: *names
+[[- end ]]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    healthcheck:
+      test: [CMD, traefik, healthcheck, --ping]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
+
+networks:
+  nodekeep:
+    external: true
+[[- range .Networks ]]
+  [[ . ]]:
+    external: true
+[[- end ]]

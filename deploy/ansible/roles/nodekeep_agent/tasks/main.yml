@@ -1,9 +1,0 @@
----
-- name: Agent
-  ansible.builtin.import_tasks: agent.yml
-
-- name: Backups
-  ansible.builtin.import_tasks: backups.yml
-
-- name: Platform
-  ansible.builtin.import_tasks: platform.yml
