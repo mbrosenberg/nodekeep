@@ -310,7 +310,7 @@ func (e *Engine) reserve(user store.User, kind string, plan *Plan, undoes string
 	}
 	ctx, cancel := context.WithCancelCause(e.ctx)
 	run := &Run{engine: e, plan: plan, undoes: undoes, subject: user.Subject, ctx: ctx, cancel: cancel, changed: make(chan struct{}), watched: make(chan struct{})}
-	run.state = store.Run{ID: newID(), Kind: kind, Subject: plan.Subject, Title: plan.Title, Actor: user.Actor(), Status: store.RunRunning, StartedAt: e.now()}
+	run.state = store.Run{ID: NewID(), Kind: kind, Subject: plan.Subject, Title: plan.Title, Actor: user.Actor(), Status: store.RunRunning, StartedAt: e.now()}
 	for _, step := range plan.Steps {
 		run.state.Steps = append(run.state.Steps, store.Step{Title: step.Title, Status: store.StepPending})
 	}
@@ -449,16 +449,16 @@ func (e *Engine) planSeveral(ctx context.Context, user store.User, change *nodek
 	if len(plans) == 0 {
 		return nil, fault.New("Nothing would change.")
 	}
-	return Merge("Several changes", plans...), nil
+	return Merge(plans...), nil
 }
 
 // Merge makes one plan of several, which happen one after the other. If one of them fails,
 // the run takes back all.
-func Merge(title string, plans ...*Plan) *Plan {
+func Merge(plans ...*Plan) *Plan {
 	if len(plans) == 1 {
 		return plans[0]
 	}
-	merged := &Plan{Title: title, ReadOnly: true}
+	merged := &Plan{Title: "Several changes", ReadOnly: true}
 	var downtimes, summaries []string
 	var undos []*nodekeepv1.Change
 	for _, plan := range plans {
@@ -468,22 +468,11 @@ func Merge(title string, plans ...*Plan) *Plan {
 		merged.Closes = append(merged.Closes, plan.Closes...)
 		merged.ReadOnly = merged.ReadOnly && plan.ReadOnly
 		merged.OnFailure = cmp.Or(merged.OnFailure, plan.OnFailure)
-		add := func(list *[]string, items ...string) {
-			for _, item := range items {
-				if item != "" && !slices.Contains(*list, item) {
-					*list = append(*list, item)
-				}
-			}
-		}
-		add(&merged.Warnings, plan.Warnings...)
-		add(&merged.Locks, plan.Locks...)
-		add(&downtimes, plan.Downtime)
-		add(&summaries, plan.Summary)
-		for _, topic := range plan.Topics {
-			if !slices.Contains(merged.Topics, topic) {
-				merged.Topics = append(merged.Topics, topic)
-			}
-		}
+		merged.Warnings = appendNew(merged.Warnings, plan.Warnings...)
+		merged.Locks = appendNew(merged.Locks, plan.Locks...)
+		merged.Topics = appendNew(merged.Topics, plan.Topics...)
+		downtimes = appendNew(downtimes, plan.Downtime)
+		summaries = appendNew(summaries, plan.Summary)
 		if plan.Undo != nil {
 			undos = append(undos, plan.Undo)
 		}
@@ -496,12 +485,24 @@ func Merge(title string, plans ...*Plan) *Plan {
 	return merged
 }
 
+// appendNew appends the items that are not in a list yet, and not empty.
+func appendNew[T comparable](list []T, items ...T) []T {
+	var empty T
+	for _, item := range items {
+		if item != empty && !slices.Contains(list, item) {
+			list = append(list, item)
+		}
+	}
+	return list
+}
+
 // CanUndo reports whether a run can be taken back.
 func CanUndo(run store.Run) bool {
 	return run.Undo != "" && run.UndoneBy == "" && run.Status == store.RunSucceeded
 }
 
-func newID() string { return strings.ToLower(rand.Text()) }
+// NewID returns an ID that nobody can guess.
+func NewID() string { return strings.ToLower(rand.Text()) }
 
 // hasSecret reports whether a field that the contract marks as a secret is set.
 func hasSecret(message protoreflect.Message) bool {

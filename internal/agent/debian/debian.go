@@ -5,6 +5,7 @@ package debian
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -23,8 +24,8 @@ const (
 	// lockTimeout is how long another run of apt may take.
 	lockTimeout  = 5 * time.Minute
 	lockInterval = 5 * time.Second
-	// addedFile lists the packages that a patch has added, next to those from before.
-	addedFile = "added"
+	// upgradesFile has the upgrades of a patch, next to the packages from before.
+	upgradesFile = "upgrades.json"
 )
 
 // Upgrade is another version of a package that apt would install.
@@ -36,8 +37,16 @@ type Upgrade struct {
 	Source string
 	// From is empty if the package is new.
 	From, To string
-	// Origin says where it comes from, such as "Debian-Security:13/stable-security".
-	Origin string
+}
+
+// Kernel reports whether the package only does something after the next start of the node.
+func (u Upgrade) Kernel() bool {
+	return strings.HasPrefix(u.Package, "linux-image-") || strings.HasPrefix(u.Source, "linux-signed-") || u.Source == "linux"
+}
+
+// RestartsDocker reports whether all containers stop for a moment.
+func (u Upgrade) RestartsDocker() bool {
+	return u.Package == "docker-ce" || u.Package == "containerd.io"
 }
 
 // Packages are those of the node.
@@ -114,7 +123,7 @@ func (p Packages) installed(ctx context.Context, names ...string) (map[string]st
 // installLine matches a package that apt would install, for example:
 //
 //	Inst sudo [1.9.16p2-3] (1.9.16p2-4 Debian-Security:13/stable-security [amd64])
-var installLine = regexp.MustCompile(`^Inst (\S+) (?:\[([^]]+)\] )?\((\S+)(?: ([^\[)]*))?`)
+var installLine = regexp.MustCompile(`^Inst (\S+) (?:\[([^]]+)\] )?\((\S+)`)
 
 // Refresh downloads the lists of the packages.
 func (p Packages) Refresh(ctx context.Context, log func(string)) error {
@@ -153,9 +162,7 @@ func (p Packages) simulate(ctx context.Context, args ...string) ([]Upgrade, erro
 	var upgrades []Upgrade
 	for line := range strings.Lines(string(output)) {
 		if match := installLine.FindStringSubmatch(line); match != nil {
-			upgrades = append(upgrades, Upgrade{
-				Package: match[1], Source: cmp.Or(sources[match[1]], match[1]), From: match[2], To: match[3], Origin: strings.TrimSpace(match[4]),
-			})
+			upgrades = append(upgrades, Upgrade{Package: match[1], Source: cmp.Or(sources[match[1]], match[1]), From: match[2], To: match[3]})
 		}
 	}
 	slices.SortFunc(upgrades, func(a, b Upgrade) int { return cmp.Compare(a.Package, b.Package) })
@@ -169,16 +176,23 @@ func (p Packages) Keep(ctx context.Context, dir string, upgrades []Upgrade, log 
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	args, added := []string{"dpkg-repack"}, ""
+	data, err := json.Marshal(upgrades)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(dir, upgradesFile), data, 0o600); err != nil {
+		return err
+	}
+	// The files stay for a month only, so the usual compression is not worth its time.
+	args := []string{"dpkg-repack", "--deb-option=-Zgzip", "--deb-option=-z1"}
+	replaced := false
 	for _, upgrade := range upgrades {
-		if upgrade.From == "" {
-			added += upgrade.Package + "\n"
-		} else {
-			args = append(args, upgrade.Package)
+		if upgrade.From != "" {
+			args, replaced = append(args, upgrade.Package), true
 		}
 	}
-	if err := os.WriteFile(filepath.Join(dir, addedFile), []byte(added), 0o600); err != nil || len(args) == 1 {
-		return err
+	if !replaced {
+		return nil
 	}
 	return p.Runner.Stream(ctx, command.Command{Args: args, Dir: dir, Timeout: aptTimeout}, log)
 }
@@ -197,24 +211,32 @@ func (p Packages) Upgrade(ctx context.Context, upgrades []Upgrade, log func(stri
 // ErrNothingKept means that nobody can go back any more.
 var ErrNothingKept = fault.New("the packages from before are not kept any more")
 
-// Kept returns the names of the packages in a directory that Keep has filled, and of those
-// that Restore removes.
-func Kept(dir string) (files, added []string, err error) {
-	files, _ = filepath.Glob(filepath.Join(dir, "*.deb"))
-	data, err := os.ReadFile(filepath.Join(dir, addedFile))
+// Kept returns the upgrades of which a directory has the packages from before.
+func Kept(dir string) ([]Upgrade, error) {
+	data, err := os.ReadFile(filepath.Join(dir, upgradesFile))
 	if errors.Is(err, os.ErrNotExist) {
-		err = ErrNothingKept
+		return nil, ErrNothingKept
 	}
-	return files, strings.Fields(string(data)), err
+	if err != nil {
+		return nil, err
+	}
+	var upgrades []Upgrade
+	return upgrades, json.Unmarshal(data, &upgrades)
 }
 
 // Restore installs the versions that Keep has stored, and removes what came along since.
 func (p Packages) Restore(ctx context.Context, dir string, log func(string)) error {
-	files, added, err := Kept(dir)
+	upgrades, err := Kept(dir)
 	if err != nil {
 		return err
 	}
-	if len(files) > 0 {
+	var added []string
+	for _, upgrade := range upgrades {
+		if upgrade.From == "" {
+			added = append(added, upgrade.Package)
+		}
+	}
+	if files, _ := filepath.Glob(filepath.Join(dir, "*.deb")); len(files) > 0 {
 		if err := p.apt(ctx, log, append([]string{"install", "--yes", "--no-remove", "--no-install-recommends", "--allow-downgrades", "--reinstall"}, files...)...); err != nil {
 			return err
 		}

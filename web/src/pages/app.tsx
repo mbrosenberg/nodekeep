@@ -13,7 +13,7 @@ import { stateOf, stateOfAll } from './container-state'
 import { Memory } from './memory'
 import { Power } from './power'
 import { accessOf, addressOf } from './routes'
-import { ImageCounts } from './severity'
+import { ContainerCounts } from './severity'
 import { useWorkloads } from './use-workloads'
 import { Warnings } from './warnings'
 
@@ -92,7 +92,7 @@ function Containers({ workload }: { workload: Workload }) {
           ),
         },
         { title: 'State', cell: (container) => <Status tone={stateOf(container).tone}>{stateOf(container).text}</Status> },
-        { title: 'Vulnerabilities', wide: true, cell: (container) => <ImageCounts images={[container.image]} name={container.name} /> },
+        { title: 'Vulnerabilities', wide: true, cell: (container) => <ContainerCounts containers={[container.name]} name={container.name} /> },
         {
           title: 'Memory',
           wide: true,

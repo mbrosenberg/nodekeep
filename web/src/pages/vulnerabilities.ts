@@ -1,8 +1,19 @@
 import { api, Topic, useCall } from '../api'
-import { type Patch, PatchKind, type ScanTarget } from '../gen/nodekeep/v1/security_pb'
+import { type Patch, PatchKind, Reach, type ScanTarget } from '../gen/nodekeep/v1/security_pb'
 
 /** All that the last scan has found. */
 export const useSecurity = () => useCall(['security'], (signal) => api.listVulnerabilities({}, { signal }), { topics: [Topic.SECURITY, Topic.WORKLOADS] })
+
+/** What can be scanned, with numbers of vulnerabilities. */
+export const useScanTargets = () => useCall(['security', 'targets'], (signal) => api.listScanTargets({}, { signal }), { topics: [Topic.SECURITY, Topic.WORKLOADS] })
+
+/** From where somebody can reach a target. */
+export const reaches: Record<Reach, { title: string; text: string }> = {
+  [Reach.UNSPECIFIED]: { title: '', text: '' },
+  [Reach.CONTAINERS]: { title: 'Other containers', text: 'Only other containers reach it' },
+  [Reach.HOME]: { title: 'Home', text: 'Reachable at home' },
+  [Reach.INTERNET]: { title: 'Internet', text: 'Reachable from the internet' },
+}
 
 /** Says what a patch installs, such as "2.4.1 to 2.5.0". */
 export function versionsOf(patch: Patch, target?: ScanTarget) {

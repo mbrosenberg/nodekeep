@@ -2,6 +2,7 @@ package scan
 
 import (
 	"bufio"
+	"bytes"
 	"compress/gzip"
 	"context"
 	"encoding/json"
@@ -9,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"time"
 )
 
@@ -89,16 +89,17 @@ func readLikely(file *os.File, ids map[string]bool, threats map[string]Threat) e
 	if err != nil {
 		return err
 	}
+	// There are hundreds of thousands of lines, so this makes no text of each.
 	lines := bufio.NewScanner(content)
 	for lines.Scan() {
-		id, rest, _ := strings.Cut(lines.Text(), ",")
-		if !ids[id] {
+		id, rest, _ := bytes.Cut(lines.Bytes(), []byte(","))
+		if !ids[string(id)] {
 			continue
 		}
-		value, _, _ := strings.Cut(rest, ",")
-		threat := threats[id]
-		threat.Likelihood, _ = strconv.ParseFloat(value, 64)
-		threats[id] = threat
+		value, _, _ := bytes.Cut(rest, []byte(","))
+		threat := threats[string(id)]
+		threat.Likelihood, _ = strconv.ParseFloat(string(value), 64)
+		threats[string(id)] = threat
 	}
 	return lines.Err()
 }

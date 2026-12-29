@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { confirm, signIn } from './node'
+import { confirm, scan, signIn } from './node'
 
 test('restarts an app on a phone', async ({ page }) => {
   await signIn(page, '/apps')
@@ -11,9 +11,7 @@ test('restarts an app on a phone', async ({ page }) => {
 })
 
 test('no page is wider than a phone', async ({ page }) => {
-  await signIn(page, '/security')
-  await page.getByRole('button', { name: 'Scan everything' }).click()
-  await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible({ timeout: 20_000 })
+  await scan(page)
   for (const path of [
     '/apps', '/apps/photos', '/apps/photos/configuration', '/apps/photos/compose', '/apps/photos/versions', '/add-app',
     '/containers/photos-web', '/containers/photos-web/logs', '/containers/photos-web/terminal', '/platform', '/docker', '/docker/volumes', '/docker/volumes/photos_data', '/docker/volumes/photos_data/file', '/docker/unmanaged', '/add-app?container=wiki',

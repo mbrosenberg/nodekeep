@@ -41,7 +41,7 @@ func TestParse(t *testing.T) {
 	if kernel.ID != "CVE-2099-2" || kernel.Severity != Critical || !kernel.Refused || kernel.Title != "The kernel is broken" || kernel.Package != "linux" {
 		t.Errorf("kernel = %+v", kernel)
 	}
-	if openssl.Package != "openssl" || strings.Join(openssl.Parts, " ") != "openssl libssl3t64" || openssl.Score != 7.5 || len(openssl.References) != 2 || openssl.Library {
+	if openssl.Package != "openssl" || strings.Join(openssl.Parts, " ") != "openssl libssl3t64" || openssl.Score != 7.5 || len(report.Details[openssl.ID].References) != 2 || openssl.Library {
 		t.Errorf("openssl = %+v", openssl)
 	}
 	if !library.Library || library.Severity != Unknown || library.Title != "GHSA-1" || library.Parts != nil {
@@ -49,16 +49,6 @@ func TestParse(t *testing.T) {
 	}
 	if _, err := parse([]byte("no JSON"), ""); err == nil {
 		t.Error("parse() takes everything")
-	}
-}
-
-func TestMerge(t *testing.T) {
-	old := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
-	now := old.AddDate(0, 0, 1)
-	before := Report{Findings: []Finding{{ID: "CVE-1", Package: "a", FirstSeen: old}}}
-	report := Report{At: now, Findings: []Finding{{ID: "CVE-1", Package: "a"}, {ID: "CVE-1", Package: "b"}}}.Merge(before)
-	if !report.Findings[0].FirstSeen.Equal(old) || !report.Findings[1].FirstSeen.Equal(now) {
-		t.Errorf("findings = %+v", report.Findings)
 	}
 }
 

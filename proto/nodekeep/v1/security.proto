@@ -6,6 +6,13 @@ import "google/protobuf/timestamp.proto";
 
 option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
 
+message ListScanTargetsRequest {}
+
+message ListScanTargetsResponse {
+  // The node comes first.
+  repeated ScanTarget targets = 1;
+}
+
 message ListVulnerabilitiesRequest {}
 
 message ListVulnerabilitiesResponse {
@@ -38,9 +45,17 @@ enum Reach {
   REACH_INTERNET = 3;
 }
 
+enum TargetKind {
+  TARGET_KIND_UNSPECIFIED = 0;
+  TARGET_KIND_NODE = 1;
+  // An image of the platform, of an app, or of a container that nobody manages.
+  TARGET_KIND_PLATFORM = 2;
+  TARGET_KIND_APP = 3;
+  TARGET_KIND_CONTAINER = 4;
+}
+
 // ScanTarget is the node, or an image that runs on it.
 message ScanTarget {
-  // "node", or the name of the image.
   string id = 1;
   // Name of the node, or titles of the apps that use the image.
   string title = 2;
@@ -53,8 +68,14 @@ message ScanTarget {
   // Why the last scan has failed. Empty if it has not.
   string problem = 7;
   int32 packages = 8;
-  // Whether the image belongs to the platform.
-  bool platform = 9;
+  TargetKind kind = 9;
+  // Name of the image. Empty for the node.
+  string image = 10;
+  // Numbers of vulnerabilities by severity, without accepted ones.
+  int32 critical = 11;
+  int32 high = 12;
+  int32 medium = 13;
+  int32 low = 14;
 }
 
 message Vulnerability {
@@ -80,7 +101,6 @@ message Vulnerability {
   bool library = 12;
   // The patch that closes it. Empty if there is none.
   string patch_id = 13;
-  google.protobuf.Timestamp first_seen_time = 14;
 }
 
 // Patch is a newer version of one thing.
@@ -92,18 +112,16 @@ message Patch {
   string target = 3;
   string from = 4;
   string to = 5;
-  // Such as "a new version", "a package in the image".
   PatchKind kind = 6;
   // The vulnerabilities that it closes, by severity. All are zero for an update.
   int32 critical = 7;
   int32 high = 8;
   int32 medium = 9;
   int32 low = 10;
-  Reach reach = 11;
   // Whether some of the closed ones are exploited already.
-  bool exploited = 12;
+  bool exploited = 11;
   // Whether the first number of the version is new, so that it may need other settings.
-  bool major = 13;
+  bool major = 12;
 }
 
 enum PatchKind {
@@ -149,6 +167,7 @@ message VulnerablePlace {
   repeated string hosts = 6;
   // Whether one of its containers runs as root.
   bool root = 7;
+  google.protobuf.Timestamp first_seen_time = 8;
 }
 
 // Scan looks for vulnerabilities and for patches. It changes nothing.
@@ -186,12 +205,11 @@ message AcceptVulnerability {
 
 message AcceptedVulnerability {
   string id = 1;
-  // ID of the target.
+  // Name of the image, or ID of the node.
   string target = 2;
   string target_title = 3;
   string reason = 4;
   string actor = 5;
-  google.protobuf.Timestamp accept_time = 6;
-  google.protobuf.Timestamp until_time = 7;
-  Severity severity = 8;
+  google.protobuf.Timestamp until_time = 6;
+  Severity severity = 7;
 }

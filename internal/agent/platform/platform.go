@@ -196,25 +196,30 @@ type dnsRecord struct{ Name, Type, Value string }
 
 // Stack returns the files and values of a service.
 func (p *Platform) Stack(ctx context.Context, name string) (compose.Stack, error) {
+	stack, _, err := p.stack(ctx, name)
+	return stack, err
+}
+
+func (p *Platform) stack(ctx context.Context, name string) (compose.Stack, Release, error) {
 	service, ok := Find(name)
 	if !ok {
-		return compose.Stack{}, fmt.Errorf("there is no service %s", name)
+		return compose.Stack{}, Release{}, fmt.Errorf("there is no service %s", name)
 	}
 	settings, err := p.Settings(ctx)
 	if err != nil {
-		return compose.Stack{}, err
+		return compose.Stack{}, Release{}, err
 	}
 	routes, err := p.Routes(ctx)
 	if err != nil {
-		return compose.Stack{}, err
+		return compose.Stack{}, Release{}, err
 	}
 	release, _, err := p.Release(ctx, service)
 	if err != nil {
-		return compose.Stack{}, err
+		return compose.Stack{}, Release{}, err
 	}
 	extra, err := override(name, release)
 	if err != nil {
-		return compose.Stack{}, err
+		return compose.Stack{}, Release{}, err
 	}
 	stack := compose.Stack{Name: name, Files: map[string]string{compose.OverrideName: extra}}
 	v := view{
@@ -223,7 +228,7 @@ func (p *Platform) Stack(ctx context.Context, name string) (compose.Stack, error
 		Records: dnsRecords(settings, routes), HomeNetworks: homeNetworks, PocketID: InternalPocketID, ClientID: ClientID,
 	}
 	if v.Resolver, err = settings.resolver(); err != nil {
-		return compose.Stack{}, err
+		return compose.Stack{}, Release{}, err
 	}
 	switch name {
 	case OpenBao:
@@ -233,7 +238,7 @@ func (p *Platform) Stack(ctx context.Context, name string) (compose.Stack, error
 	case Traefik:
 		v.Networks = networks(routes)
 		if stack.Files[routesFile], err = dynamicConfig(settings, routes); err != nil {
-			return compose.Stack{}, err
+			return compose.Stack{}, Release{}, err
 		}
 		if provider, ok := settings.Certificate.provider(); ok && settings.Certificate.Method == choices.CertificateDNS {
 			v.TokenVariable = provider.Variable
@@ -241,9 +246,9 @@ func (p *Platform) Stack(ctx context.Context, name string) (compose.Stack, error
 		}
 	}
 	if err != nil {
-		return compose.Stack{}, err
+		return compose.Stack{}, Release{}, err
 	}
-	return stack, render(stack, v)
+	return stack, release, render(stack, v)
 }
 
 // render adds the files of the templates to a stack.
@@ -301,20 +306,17 @@ func (p *Platform) Deploy(ctx context.Context, name string, log func(string)) er
 }
 
 func (p *Platform) start(ctx context.Context, name string, log func(string)) error {
-	stack, err := p.Stack(ctx, name)
+	stack, release, err := p.stack(ctx, name)
 	if err != nil {
 		return err
 	}
 	if err := p.prepare(ctx, name, log); err != nil {
 		return err
 	}
-	service, _ := Find(name)
-	release, _, err := p.Release(ctx, service)
-	if err != nil {
-		return err
-	}
-	if err := p.PrepareImage(ctx, release.Image, release.Pin, log); err != nil {
-		return err
+	if !release.Pin.Equal(Pin{}) {
+		if err := p.EnsureImage(ctx, release.Image, release.Pin, log); err != nil {
+			return err
+		}
 	}
 	return p.Compose.Up(ctx, stack, log)
 }

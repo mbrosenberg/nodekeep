@@ -1,19 +1,16 @@
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
-import { type ReactNode, useState } from 'react'
-import { type ListVulnerabilitiesResponse, type Patch, PatchKind, Reach, type ScanTarget, Severity, type Vulnerability } from '../gen/nodekeep/v1/security_pb'
+import { type ReactNode, useDeferredValue, useMemo, useState } from 'react'
+import { type ListVulnerabilitiesResponse, type Patch, PatchKind, type ScanTarget, Severity, TargetKind, type Vulnerability } from '../gen/nodekeep/v1/security_pb'
 import { Actions, Button, ButtonLink, ChangeButton, Filters } from '../ui/action'
 import { SearchField } from '../ui/form'
 import { count, nameOf, when } from '../ui/format'
 import { Load, Note, Page, Table, Tabs } from '../ui/parts'
 import { usePropose } from '../ui/propose'
 import { Counts, SeverityMark } from './severity'
-import { likelihood, useSecurity, versionsOf } from './vulnerabilities'
+import { likelihood, reaches, useSecurity, versionsOf } from './vulnerabilities'
 
-/** How many rows a page has at first. */
-const pageLength = 100
-
-const reaches: Record<Reach, string> = {
-  [Reach.UNSPECIFIED]: '', [Reach.CONTAINERS]: 'Other containers', [Reach.HOME]: 'Home', [Reach.INTERNET]: 'Internet',
+const places: Record<TargetKind, string> = {
+  [TargetKind.UNSPECIFIED]: '', [TargetKind.NODE]: 'Node', [TargetKind.PLATFORM]: 'Platform', [TargetKind.APP]: 'App', [TargetKind.CONTAINER]: 'Container',
 }
 
 const closes = (patch: Patch) => patch.critical + patch.high + patch.medium + patch.low
@@ -43,7 +40,7 @@ function SecurityPage({ children }: { children: (data: ListVulnerabilitiesRespon
         ]}
       />
       {failed.map((target) => (
-        <Note key={target.id} tone="high" title={`${target.id === 'node' ? target.title : target.id} could not be scanned`} action={<ScanButton target={target} />}>
+        <Note key={target.id} tone="high" title={`${target.image || target.title} could not be scanned`} action={<ScanButton target={target} />}>
           {target.problem}
         </Note>
       ))}
@@ -58,17 +55,11 @@ function ScanButton({ target }: { target: ScanTarget }) {
 
 const targetsOf = (data: ListVulnerabilitiesResponse) => new Map(data.targets.map((target) => [target.id, target]))
 
-function whereOf(target?: ScanTarget) {
-  if (!target) return ''
-  if (target.id === 'node') return 'Node'
-  return target.platform ? 'Platform' : target.workloads.length > 0 ? 'App' : 'Container'
-}
-
-function reasonOf(patch: Patch) {
+function reasonOf(patch: Patch, target?: ScanTarget) {
   if (closes(patch) === 0) return patch.major ? 'A new first number, so read its notes first' : 'Closes nothing, only newer'
   if (patch.exploited) return <span className="text-critical">Attacks are known</span>
   if (patch.kind === PatchKind.PACKAGE) return 'Part of the node'
-  return { [Reach.UNSPECIFIED]: '', [Reach.CONTAINERS]: 'Only other containers reach it', [Reach.HOME]: 'Reachable at home', [Reach.INTERNET]: 'Reachable from the internet' }[patch.reach]
+  return target && reaches[target.reach].text
 }
 
 export function PatchesPage() {
@@ -83,13 +74,14 @@ function Patches({ data }: { data: ListVulnerabilitiesResponse }) {
   const selected = data.patches.filter((patch) => chosen.includes(patch.id))
   // A new first number can need other settings, so somebody has to choose it.
   const all = data.patches.filter((patch) => closes(patch) > 0 && !patch.major)
+  const closed = all.reduce((sum, patch) => sum + closes(patch), 0)
   const apply = (patches: Patch[]) => propose.mutate({ case: 'applyPatches', value: { patchIds: patches.map((patch) => patch.id) } })
   return (
     <>
       {all.length > 1 && (
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
           <p className="text-muted min-w-0 flex-1 basis-60 font-sans">
-            {selected.length > 0 ? `${selected.length} chosen` : `${all.length} patches close ${count(new Set(data.vulnerabilities.filter((item) => item.patchId).map((item) => `${item.id} ${item.target}`)).size, 'vulnerability', 'vulnerabilities')}.`}
+            {selected.length > 0 ? `${selected.length} chosen` : `${all.length} patches close ${count(closed, 'vulnerability', 'vulnerabilities')}.`}
           </p>
           {selected.length > 0 ? (
             <Button word="Apply selected" disabled={propose.isPending} onClick={() => apply(selected)} />
@@ -122,9 +114,9 @@ function Patches({ data }: { data: ListVulnerabilitiesResponse }) {
               </span>
             ),
           },
-          { title: 'Where', wide: true, cell: (patch) => whereOf(targets.get(patch.target)) },
+          { title: 'Where', wide: true, cell: (patch) => places[targets.get(patch.target)?.kind ?? TargetKind.UNSPECIFIED] },
           { title: 'Closes', cell: (patch) => <Counts numbers={patch} /> },
-          { title: 'Matters because', wide: true, cell: (patch) => <span className="font-sans">{reasonOf(patch)}</span> },
+          { title: 'Matters because', wide: true, cell: (patch) => <span className="font-sans">{reasonOf(patch, targets.get(patch.target))}</span> },
           {
             title: '',
             cell: (patch) => (
@@ -155,15 +147,17 @@ function Vulnerabilities({ data }: { data: ListVulnerabilitiesResponse }) {
   const { target, text = '' } = useSearch({ from: '/security/cves' })
   const navigate = useNavigate({ from: '/security/cves' })
   const [filter, setFilter] = useState(0)
-  const [length, setLength] = useState(pageLength)
-  const targets = targetsOf(data)
-  const patches = new Map(data.patches.map((patch) => [patch.id, patch]))
-  const terms = text.toLowerCase().split(/\s+/)
-  const found = data.vulnerabilities.filter((item) => {
-    if (target && item.target !== target) return false
-    const about = [item.id, item.title, item.package, item.target, targets.get(item.target)?.title].join(' ').toLowerCase()
-    return terms.every((term: string) => about.includes(term))
-  })
+  const wanted = useDeferredValue(text)
+  const targets = useMemo(() => targetsOf(data), [data])
+  const patches = useMemo(() => new Map(data.patches.map((patch) => [patch.id, patch])), [data])
+  const found = useMemo(() => {
+    const terms = wanted.toLowerCase().split(/\s+/)
+    return data.vulnerabilities.filter((item) => {
+      if (target && item.target !== target) return false
+      const about = [item.id, item.title, item.package, item.target, targets.get(item.target)?.title].join(' ').toLowerCase()
+      return terms.every((term: string) => about.includes(term))
+    })
+  }, [data, target, targets, wanted])
   const rows = found.filter(filters[filter]?.matches ?? (() => true))
   const only = target ? targets.get(target) : undefined
   return (
@@ -177,7 +171,7 @@ function Vulnerabilities({ data }: { data: ListVulnerabilitiesResponse }) {
       {only && (
         <Note
           tone="calm"
-          title={only.id === 'node' ? only.title : only.id}
+          title={only.image || only.title}
           action={
             <>
               <ScanButton target={only} />
@@ -190,7 +184,7 @@ function Vulnerabilities({ data }: { data: ListVulnerabilitiesResponse }) {
       )}
       <Table
         label="Vulnerabilities"
-        rows={rows.slice(0, length)}
+        rows={rows}
         rowKey={(item) => `${item.id} ${item.target} ${item.package}`}
         empty={data.scanTime ? 'No vulnerability.' : 'Start a scan to see what this node has.'}
         columns={[
@@ -218,7 +212,7 @@ function Vulnerabilities({ data }: { data: ListVulnerabilitiesResponse }) {
           { title: 'Where', cell: (item) => targets.get(item.target)?.title },
           { title: 'Score', wide: true, cell: (item) => item.score > 0 && item.score.toFixed(1) },
           { title: 'Attack within 30 days', wide: true, cell: (item) => (item.exploited ? <span className="text-critical">known already</span> : likelihood(item)) },
-          { title: 'Reachable from', wide: true, cell: (item) => reaches[targets.get(item.target)?.reach ?? Reach.UNSPECIFIED] },
+          { title: 'Reachable from', wide: true, cell: (item) => reaches[targets.get(item.target)?.reach ?? 0].title },
           {
             title: '',
             cell: (item) => {
@@ -228,7 +222,6 @@ function Vulnerabilities({ data }: { data: ListVulnerabilitiesResponse }) {
           },
         ]}
       />
-      {rows.length > length && <Button word="Show more" className="self-center" onClick={() => setLength(length + pageLength)} />}
     </>
   )
 }

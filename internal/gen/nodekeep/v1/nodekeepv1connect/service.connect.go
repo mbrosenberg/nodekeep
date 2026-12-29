@@ -99,6 +99,9 @@ const (
 	// NodekeepServiceListHistoryProcedure is the fully-qualified name of the NodekeepService's
 	// ListHistory RPC.
 	NodekeepServiceListHistoryProcedure = "/nodekeep.v1.NodekeepService/ListHistory"
+	// NodekeepServiceListScanTargetsProcedure is the fully-qualified name of the NodekeepService's
+	// ListScanTargets RPC.
+	NodekeepServiceListScanTargetsProcedure = "/nodekeep.v1.NodekeepService/ListScanTargets"
 	// NodekeepServiceListVulnerabilitiesProcedure is the fully-qualified name of the NodekeepService's
 	// ListVulnerabilities RPC.
 	NodekeepServiceListVulnerabilitiesProcedure = "/nodekeep.v1.NodekeepService/ListVulnerabilities"
@@ -181,6 +184,8 @@ type NodekeepServiceClient interface {
 	ListVolumeFiles(context.Context, *connect.Request[v1.ListVolumeFilesRequest]) (*connect.Response[v1.ListVolumeFilesResponse], error)
 	// ListHistory returns what happened, newest first.
 	ListHistory(context.Context, *connect.Request[v1.ListHistoryRequest]) (*connect.Response[v1.ListHistoryResponse], error)
+	// ListScanTargets returns what can be scanned, with numbers of vulnerabilities.
+	ListScanTargets(context.Context, *connect.Request[v1.ListScanTargetsRequest]) (*connect.Response[v1.ListScanTargetsResponse], error)
 	// ListVulnerabilities returns what the last scans have found, and what can be patched.
 	ListVulnerabilities(context.Context, *connect.Request[v1.ListVulnerabilitiesRequest]) (*connect.Response[v1.ListVulnerabilitiesResponse], error)
 	// GetVulnerability describes one vulnerability, and what it means on this node.
@@ -363,6 +368,13 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
+		listScanTargets: connect.NewClient[v1.ListScanTargetsRequest, v1.ListScanTargetsResponse](
+			httpClient,
+			baseURL+NodekeepServiceListScanTargetsProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("ListScanTargets")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
 		listVulnerabilities: connect.NewClient[v1.ListVulnerabilitiesRequest, v1.ListVulnerabilitiesResponse](
 			httpClient,
 			baseURL+NodekeepServiceListVulnerabilitiesProcedure,
@@ -461,6 +473,7 @@ type nodekeepServiceClient struct {
 	getVolumeSizes      *connect.Client[v1.GetVolumeSizesRequest, v1.GetVolumeSizesResponse]
 	listVolumeFiles     *connect.Client[v1.ListVolumeFilesRequest, v1.ListVolumeFilesResponse]
 	listHistory         *connect.Client[v1.ListHistoryRequest, v1.ListHistoryResponse]
+	listScanTargets     *connect.Client[v1.ListScanTargetsRequest, v1.ListScanTargetsResponse]
 	listVulnerabilities *connect.Client[v1.ListVulnerabilitiesRequest, v1.ListVulnerabilitiesResponse]
 	getVulnerability    *connect.Client[v1.GetVulnerabilityRequest, v1.GetVulnerabilityResponse]
 	planChange          *connect.Client[v1.PlanChangeRequest, v1.PlanChangeResponse]
@@ -579,6 +592,11 @@ func (c *nodekeepServiceClient) ListHistory(ctx context.Context, req *connect.Re
 	return c.listHistory.CallUnary(ctx, req)
 }
 
+// ListScanTargets calls nodekeep.v1.NodekeepService.ListScanTargets.
+func (c *nodekeepServiceClient) ListScanTargets(ctx context.Context, req *connect.Request[v1.ListScanTargetsRequest]) (*connect.Response[v1.ListScanTargetsResponse], error) {
+	return c.listScanTargets.CallUnary(ctx, req)
+}
+
 // ListVulnerabilities calls nodekeep.v1.NodekeepService.ListVulnerabilities.
 func (c *nodekeepServiceClient) ListVulnerabilities(ctx context.Context, req *connect.Request[v1.ListVulnerabilitiesRequest]) (*connect.Response[v1.ListVulnerabilitiesResponse], error) {
 	return c.listVulnerabilities.CallUnary(ctx, req)
@@ -678,6 +696,8 @@ type NodekeepServiceHandler interface {
 	ListVolumeFiles(context.Context, *connect.Request[v1.ListVolumeFilesRequest]) (*connect.Response[v1.ListVolumeFilesResponse], error)
 	// ListHistory returns what happened, newest first.
 	ListHistory(context.Context, *connect.Request[v1.ListHistoryRequest]) (*connect.Response[v1.ListHistoryResponse], error)
+	// ListScanTargets returns what can be scanned, with numbers of vulnerabilities.
+	ListScanTargets(context.Context, *connect.Request[v1.ListScanTargetsRequest]) (*connect.Response[v1.ListScanTargetsResponse], error)
 	// ListVulnerabilities returns what the last scans have found, and what can be patched.
 	ListVulnerabilities(context.Context, *connect.Request[v1.ListVulnerabilitiesRequest]) (*connect.Response[v1.ListVulnerabilitiesResponse], error)
 	// GetVulnerability describes one vulnerability, and what it means on this node.
@@ -856,6 +876,13 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
+	nodekeepServiceListScanTargetsHandler := connect.NewUnaryHandler(
+		NodekeepServiceListScanTargetsProcedure,
+		svc.ListScanTargets,
+		connect.WithSchema(nodekeepServiceMethods.ByName("ListScanTargets")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
 	nodekeepServiceListVulnerabilitiesHandler := connect.NewUnaryHandler(
 		NodekeepServiceListVulnerabilitiesProcedure,
 		svc.ListVulnerabilities,
@@ -972,6 +999,8 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 			nodekeepServiceListVolumeFilesHandler.ServeHTTP(w, r)
 		case NodekeepServiceListHistoryProcedure:
 			nodekeepServiceListHistoryHandler.ServeHTTP(w, r)
+		case NodekeepServiceListScanTargetsProcedure:
+			nodekeepServiceListScanTargetsHandler.ServeHTTP(w, r)
 		case NodekeepServiceListVulnerabilitiesProcedure:
 			nodekeepServiceListVulnerabilitiesHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetVulnerabilityProcedure:
@@ -1085,6 +1114,10 @@ func (UnimplementedNodekeepServiceHandler) ListVolumeFiles(context.Context, *con
 
 func (UnimplementedNodekeepServiceHandler) ListHistory(context.Context, *connect.Request[v1.ListHistoryRequest]) (*connect.Response[v1.ListHistoryResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListHistory is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) ListScanTargets(context.Context, *connect.Request[v1.ListScanTargetsRequest]) (*connect.Response[v1.ListScanTargetsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListScanTargets is not implemented"))
 }
 
 func (UnimplementedNodekeepServiceHandler) ListVulnerabilities(context.Context, *connect.Request[v1.ListVulnerabilitiesRequest]) (*connect.Response[v1.ListVulnerabilitiesResponse], error) {

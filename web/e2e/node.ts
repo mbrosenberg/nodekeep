@@ -8,6 +8,13 @@ export async function signIn(page: Page, path = '/', person = 'Alex Example') {
   await expect(page.getByRole('main')).toBeVisible()
 }
 
+/** Signs in, and looks for vulnerabilities. */
+export async function scan(page: Page) {
+  await signIn(page, '/security')
+  await page.getByRole('button', { name: 'Scan everything' }).click()
+  await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible({ timeout: 20_000 })
+}
+
 /** Confirms the plan on the page, and waits until its run has ended. */
 export async function confirm(page: Page, title: string, status = 'succeeded') {
   await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible()

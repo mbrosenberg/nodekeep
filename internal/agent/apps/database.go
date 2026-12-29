@@ -1,7 +1,6 @@
 package apps
 
 import (
-	"path"
 	"slices"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/registry"
@@ -31,7 +30,7 @@ func databaseOf(image string) *Database {
 	if err != nil {
 		return nil
 	}
-	name := path.Base(r.Repository)
+	name := r.Base()
 	i := slices.IndexFunc(databases, func(d *Database) bool { return slices.Contains(d.images, name) })
 	if i < 0 {
 		return nil

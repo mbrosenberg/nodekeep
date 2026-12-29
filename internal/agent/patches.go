@@ -1,13 +1,12 @@
 package agent
 
 import (
+	"cmp"
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"maps"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -31,8 +30,6 @@ const (
 	// maxAcceptance is how long a risk can be accepted.
 	maxAcceptance = 366 * 24 * time.Hour
 )
-
-var validKeptID = regexp.MustCompile(`^[a-z0-9]{26}$`)
 
 func (s *service) registerSecurity() {
 	s.Changes.Handle("scan", s.planScan)
@@ -64,11 +61,11 @@ func hasDatabase(image string) bool { return apps.Service{Image: image}.Database
 func (s *service) pinOf(ctx context.Context, target *target) platform.Pin {
 	for _, w := range target.workloads {
 		if w.service != nil {
-			if release, _, err := s.Platform.Release(ctx, *w.service); err == nil && release.Image == target.id {
+			if release, _, err := s.Platform.Release(ctx, *w.service); err == nil && release.Image == target.image {
 				return release.Pin
 			}
 		} else if app, _, err := s.Apps.Load(ctx, w.name); err == nil {
-			if pin, ok := app.Images[target.id]; ok {
+			if pin, ok := app.Images[target.image]; ok {
 				return pin
 			}
 		}
@@ -82,49 +79,37 @@ type imageChange struct {
 	pin      platform.Pin
 }
 
+// workloadChange is what changes in one app or service.
+type workloadChange struct {
+	workload
+	images []imageChange
+}
+
 func (s *service) planPatches(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 	view, err := s.security(ctx)
 	if err != nil {
 		return nil, err
 	}
-	var upgrades []debian.Upgrade
+	ids := c.GetApplyPatches().GetPatchIds()
+	replaced := map[*target]bool{}
 	var chosen []*patch
-	images := map[*target]*imageChange{}
-	for _, id := range slices.Compact(slices.Sorted(slices.Values(c.GetApplyPatches().GetPatchIds()))) {
-		i := slices.IndexFunc(view.patches, func(p *patch) bool { return p.id == id })
-		if i < 0 {
-			return nil, fault.New("There is no such patch any more. Scan again.")
+	for _, patch := range view.patches {
+		if slices.Contains(ids, patch.id) {
+			chosen = append(chosen, patch)
+			replaced[patch.target] = replaced[patch.target] || patch.newer.Image != ""
 		}
-		found := view.patches[i]
-		if found.kind == nodekeepv1.PatchKind_PATCH_KIND_IMAGE_PACKAGE && slices.ContainsFunc(chosen, func(p *patch) bool { return p.target == found.target && p.newer.Image != "" }) {
-			continue // The newer image, which comes before it, has its own packages.
-		}
-		chosen = append(chosen, found)
-		if found.kind == nodekeepv1.PatchKind_PATCH_KIND_PACKAGE {
-			upgrades = append(upgrades, found.upgrades...)
-			continue
-		}
-		planned := images[found.target]
-		if planned == nil {
-			pin := s.pinOf(ctx, found.target)
-			if pin.Digest == "" {
-				pin.Digest = s.digestOf(ctx, found.target)
-			}
-			planned = &imageChange{from: found.target.id, to: found.target.id, pin: pin}
-			images[found.target] = planned
-		}
-		if found.newer.Image != "" {
-			// It has the newest packages itself, and those of the older one may not fit.
-			planned.to, planned.pin = found.newer.Image, platform.Pin{Digest: found.newer.Digest}
-			continue
-		}
-		planned.pin.Tool, planned.pin.At = found.target.report.Tool, time.Now().UTC().Truncate(time.Second)
-		planned.pin.Packages = slices.Compact(slices.Sorted(slices.Values(append(slices.Clone(planned.pin.Packages), found.parts...))))
 	}
-	if len(chosen) == 0 {
-		return nil, fault.New("Choose a patch.")
+	if len(ids) == 0 || len(chosen) < len(slices.Compact(slices.Sorted(slices.Values(ids)))) {
+		return nil, fault.New("There is no such patch any more. Scan again.")
 	}
+	// A newer image has the newest packages itself, and those of the older one may not fit.
+	chosen = slices.DeleteFunc(chosen, func(p *patch) bool { return p.newer.Image == "" && replaced[p.target] })
+
 	var plans []*change.Plan
+	var upgrades []debian.Upgrade
+	for _, patch := range chosen {
+		upgrades = append(upgrades, patch.upgrades...)
+	}
 	if len(upgrades) > 0 {
 		plan, err := s.planUpgrades(ctx, upgrades)
 		if err != nil {
@@ -132,42 +117,20 @@ func (s *service) planPatches(ctx context.Context, user store.User, c *nodekeepv
 		}
 		plans = append(plans, plan)
 	}
-	// The images of one workload change together.
-	byWorkload := map[string][]imageChange{}
-	workloads := map[string]workload{}
-	for target, planned := range images {
-		for _, w := range target.workloads {
-			byWorkload[w.name], workloads[w.name] = append(byWorkload[w.name], *planned), w
-		}
-	}
-	order := func(name string) int {
-		return slices.IndexFunc(platform.Services, func(s platform.Service) bool { return s.Name == name })
-	}
-	names := slices.SortedFunc(maps.Keys(byWorkload), func(a, b string) int { return order(a) - order(b) })
-	for _, name := range names {
+	for _, item := range s.workloadChanges(ctx, chosen) {
 		var plan *change.Plan
-		if w := workloads[name]; w.service != nil {
-			plan, err = s.planRelease(ctx, user, *w.service, platform.Release{Image: byWorkload[name][0].to, Pin: byWorkload[name][0].pin})
+		if item.service != nil {
+			plan, err = s.planRelease(ctx, user, *item.service, platform.Release{Image: item.images[0].to, Pin: item.images[0].pin})
 		} else {
-			plan, err = s.planImages(ctx, user, name, byWorkload[name])
+			plan, err = s.planImages(ctx, user, item.name, item.images)
 		}
 		if err != nil {
 			return nil, err
 		}
 		plans = append(plans, plan)
 	}
-	title := "Apply " + text.Count(len(chosen), "patch", "patches")
-	if len(chosen) == 1 {
-		title = "Patch " + chosen[0].title
-		if chosen[0].kind == nodekeepv1.PatchKind_PATCH_KIND_IMAGE_PACKAGE {
-			title += " in " + chosen[0].target.title
-		}
-		if len(chosen[0].closes) == 0 {
-			title = "Update " + chosen[0].title
-		}
-	}
-	plan := change.Merge(title, plans...)
-	plan.Title = title
+	plan := change.Merge(plans...)
+	plan.Title = titleOfPatches(chosen)
 	for _, patch := range chosen {
 		for _, finding := range patch.closes {
 			plan.Closes = append(plan.Closes, &nodekeepv1.ClosedVulnerability{Id: finding.ID, Title: finding.Title, Severity: nodekeepv1.Severity(finding.Severity)}) //nolint:gosec // One of five.
@@ -177,45 +140,101 @@ func (s *service) planPatches(ctx context.Context, user store.User, c *nodekeepv
 	if len(plan.Closes) > 0 {
 		plan.Summary = text.Count(len(plan.Closes), "vulnerability is", "vulnerabilities are") + " closed. " + plan.Summary
 	}
-	plan.Steps = append(plan.Steps, s.scanAgain(len(upgrades) > 0, slices.Collect(maps.Values(images))))
+	plan.Steps = append(plan.Steps, s.scanAgain(len(upgrades) > 0))
 	plan.Topics = append(plan.Topics, nodekeepv1.Topic_TOPIC_SECURITY)
 	return plan, nil
 }
 
-// digestOf returns the digest with which the registry knows the image of a target.
-func (s *service) digestOf(ctx context.Context, target *target) string {
-	image, err := s.Docker.Image(ctx, target.containers[0].ImageID)
-	if err != nil {
-		return ""
+// workloadChanges returns what patches change in the apps and services. The images of one
+// app change together, and the services come in the order of their start.
+func (s *service) workloadChanges(ctx context.Context, patches []*patch) []workloadChange {
+	images := map[*target]*imageChange{}
+	for _, patch := range patches {
+		target := patch.target
+		if target.image == "" {
+			continue
+		}
+		if patch.newer.Image != "" {
+			images[target] = &imageChange{from: target.image, to: patch.newer.Image, pin: platform.Pin{Digest: patch.newer.Digest}}
+			continue
+		}
+		if images[target] == nil {
+			pin := s.pinOf(ctx, target)
+			if pin.Digest == "" {
+				pin.Digest = s.digestOf(ctx, target)
+			}
+			images[target] = &imageChange{from: target.image, to: target.image, pin: pin}
+		}
+		pin := &images[target].pin
+		pin.Tool, pin.At = target.report.Tool, time.Now().UTC().Truncate(time.Second)
+		pin.Packages = slices.Compact(slices.Sorted(slices.Values(append(slices.Clone(pin.Packages), patch.parts...))))
 	}
-	for _, name := range image.Digests {
-		if _, digest, ok := strings.Cut(name, "@"); ok {
-			return digest
+	var changes []workloadChange
+	for target, image := range images {
+		for _, w := range target.workloads {
+			i := slices.IndexFunc(changes, func(c workloadChange) bool { return c.name == w.name })
+			if i < 0 {
+				i = len(changes)
+				changes = append(changes, workloadChange{workload: w})
+			}
+			changes[i].images = append(changes[i].images, *image)
 		}
 	}
-	return ""
+	order := func(c workloadChange) int {
+		return slices.IndexFunc(platform.Services, func(s platform.Service) bool { return s.Name == c.name })
+	}
+	slices.SortFunc(changes, func(a, b workloadChange) int {
+		return cmp.Or(cmp.Compare(order(a), order(b)), cmp.Compare(a.name, b.name))
+	})
+	for _, item := range changes {
+		slices.SortFunc(item.images, func(a, b imageChange) int { return cmp.Compare(a.from, b.from) })
+	}
+	return changes
 }
 
-// scanAgain shows that the vulnerabilities are gone. The patch stays if that fails.
-func (s *service) scanAgain(node bool, images []*imageChange) change.Step {
+func titleOfPatches(patches []*patch) string {
+	if len(patches) > 1 {
+		return "Apply " + text.Count(len(patches), "patch", "patches")
+	}
+	switch only := patches[0]; {
+	case len(only.closes) == 0:
+		return "Update " + only.title
+	case only.kind == nodekeepv1.PatchKind_PATCH_KIND_IMAGE_PACKAGE:
+		return "Patch " + only.title + " in " + only.target.title
+	default:
+		return "Patch " + only.title
+	}
+}
+
+// digestOf returns the digest with which the registry knows the image of a target.
+func (s *service) digestOf(ctx context.Context, target *target) string {
+	image, err := s.Docker.Image(ctx, target.imageID)
+	if err != nil || len(image.Digests) == 0 {
+		return ""
+	}
+	return image.Digests[0]
+}
+
+// scanAgain scans the images that are new, and the node if its packages are. What was done
+// before stays if that fails.
+func (s *service) scanAgain(node bool) change.Step {
 	return change.Step{Title: "Scan again", Do: func(ctx context.Context, run *change.Run) error {
-		targets, err := s.scanTargets(ctx)
+		view, err := s.scanned(ctx)
 		if err != nil {
 			return err
 		}
-		for _, target := range targets {
-			changed := node && target.id == nodeTarget || slices.ContainsFunc(images, func(c *imageChange) bool { return c.to == target.id })
-			if !changed {
-				continue
-			}
-			if err := s.scanTarget(ctx, target.id, target.containers); err != nil {
-				run.Warn(err.Error())
-			}
-			if target.id == nodeTarget {
-				if err := s.saveUpgrades(ctx); err != nil {
-					run.Warn(err.Error())
+		for _, target := range view.targets {
+			var err error
+			switch {
+			case target.kind == nodekeepv1.TargetKind_TARGET_KIND_NODE && node:
+				err = errors.Join(s.scanTarget(ctx, target), s.saveUpgrades(ctx))
+			case target.kind != nodekeepv1.TargetKind_TARGET_KIND_NODE && len(target.workloads) > 0 && !target.scanned():
+				err = s.scanTarget(ctx, target)
+				if !s.isServer(target) {
+					err = errors.Join(err, s.findImage(ctx, target, false, run))
 				}
-			} else if err := s.findImage(ctx, target, false, run); err != nil {
+			}
+			if err != nil {
 				run.Warn(err.Error())
 			}
 		}
@@ -251,16 +270,15 @@ func (s *service) planImages(ctx context.Context, user store.User, name string, 
 	for _, item := range changes {
 		plan.Differences = append(plan.Differences, item.difference())
 		if !platform.Follows(item.from, item.to) {
-			plan.Warnings = append(plan.Warnings, tagOf(item.to)+" has a new first number. Read its release notes before, because it may not understand the data of "+tagOf(item.from)+".")
+			plan.Warnings = append(plan.Warnings, fmt.Sprintf("%s has a new first number. Read its release notes before, because it may not understand the data of %s.", readImage(item.to).Version(), readImage(item.from).Version()))
 		}
 	}
 	return plan, nil
 }
 
 func (c imageChange) difference() *nodekeepv1.Difference {
-	name, _, _ := strings.Cut(c.from, "@")
-	name = strings.TrimSuffix(name, ":"+tagOf(c.from))
-	item := &nodekeepv1.Difference{Label: name, Before: tagOf(c.from), After: tagOf(c.to)}
+	from := readImage(c.from)
+	item := &nodekeepv1.Difference{Label: from.Name(), Before: from.Version(), After: readImage(c.to).Version()}
 	switch {
 	case len(c.pin.Packages) > 0:
 		item.After += ", with the newest " + strings.Join(c.pin.Packages, ", ")
@@ -277,7 +295,7 @@ func (s *service) planRelease(ctx context.Context, user store.User, service plat
 		return nil, err
 	}
 	if !platform.Follows(service.Image, after.Image) {
-		return nil, fault.Newf("%s does not work with this version of %s.", "Nodekeep", service.Title)
+		return nil, fault.Newf("Nodekeep does not work with this version of %s.", service.Title)
 	}
 	deploy := func(release platform.Release) func(context.Context, *change.Run) error {
 		return func(ctx context.Context, run *change.Run) error {
@@ -293,7 +311,7 @@ func (s *service) planRelease(ctx context.Context, user store.User, service plat
 		Downtime:    service.Title + " is not reachable for a few seconds.",
 		Steps: guarded([]change.Step{
 			{Title: "Get the image of " + service.Title, Do: func(ctx context.Context, run *change.Run) error {
-				return s.Platform.FetchImage(ctx, after.Image, after.Pin, run.Log)
+				return s.Platform.EnsureImage(ctx, after.Image, after.Pin, run.Log)
 			}},
 			{Title: "Start " + service.Title + ", and test it", Do: deploy(after), Undo: deploy(before), Disconnects: service.Front},
 		}, func(ctx context.Context) error {
@@ -322,7 +340,7 @@ func (s *service) planUpgrades(ctx context.Context, wanted []debian.Upgrade) (*c
 	if len(needed) == 0 {
 		return nil, fault.New("The packages are up to date already. Scan again.")
 	}
-	kept := strings.ToLower(rand.Text())
+	kept := change.NewID()
 	dir := filepath.Join(s.copies(), kept)
 	plan := &change.Plan{
 		Title: "Patch the node", Locks: []string{packagesLock}, OnFailure: "Nodekeep brings the packages from before back.",
@@ -331,13 +349,9 @@ func (s *service) planUpgrades(ctx context.Context, wanted []debian.Upgrade) (*c
 	}
 	engine := false
 	for _, upgrade := range needed {
-		before := upgrade.From
-		if before == "" {
-			before = "not installed"
-		}
-		plan.Differences = append(plan.Differences, &nodekeepv1.Difference{Label: upgrade.Package, Before: before, After: upgrade.To})
-		engine = engine || upgrade.Source == "docker-ce" || upgrade.Source == "containerd.io"
-		if strings.HasPrefix(upgrade.Package, "linux-image-") && len(plan.Warnings) == 0 {
+		plan.Differences = append(plan.Differences, &nodekeepv1.Difference{Label: upgrade.Package, Before: cmp.Or(upgrade.From, "not installed"), After: upgrade.To})
+		engine = engine || upgrade.RestartsDocker()
+		if upgrade.Kernel() && len(plan.Warnings) == 0 {
 			plan.Warnings = append(plan.Warnings, "The new kernel runs only after the next restart of the node.")
 		}
 	}
@@ -374,11 +388,11 @@ func (s *service) restartServicesStep() change.Step {
 
 func (s *service) planRestorePackages(_ context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 	id := c.GetRestorePackages().GetKeptId()
-	if !validKeptID.MatchString(id) {
+	if !validCopyID.MatchString(id) {
 		return nil, debian.ErrNothingKept
 	}
 	dir := filepath.Join(s.copies(), id)
-	files, added, err := debian.Kept(dir)
+	upgrades, err := debian.Kept(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -387,18 +401,12 @@ func (s *service) planRestorePackages(_ context.Context, _ store.User, c *nodeke
 		Warnings:  []string{"The vulnerabilities of the older versions are back too."},
 		OnFailure: "The newer packages stay.", Summary: "The node has the packages from before.",
 	}
-	for _, file := range files {
-		// Such as openssl_3.5.1-1_arm64.deb.
-		if parts := strings.Split(filepath.Base(file), "_"); len(parts) == 3 {
-			plan.Differences = append(plan.Differences, &nodekeepv1.Difference{Label: parts[0], Before: "newer", After: strings.ReplaceAll(parts[1], "%3a", ":")})
-		}
-	}
-	for _, name := range added {
-		plan.Differences = append(plan.Differences, &nodekeepv1.Difference{Label: name, Before: "installed", After: "removed"})
+	for _, upgrade := range upgrades {
+		plan.Differences = append(plan.Differences, &nodekeepv1.Difference{Label: upgrade.Package, Before: upgrade.To, After: cmp.Or(upgrade.From, "removed")})
 	}
 	plan.Steps = []change.Step{
 		{Title: "Install the older packages", Do: func(ctx context.Context, run *change.Run) error { return s.Packages.Restore(ctx, dir, run.Log) }},
-		s.restartServicesStep(), s.scanAgain(true, nil),
+		s.restartServicesStep(), s.scanAgain(true),
 	}
 	return plan, nil
 }
@@ -434,11 +442,11 @@ func (s *service) planAccept(ctx context.Context, user store.User, c *nodekeepv1
 			}
 		}
 		if severity < 0 {
-			return nil, fault.Newf("%s does not have %s any more.", id, request.GetId())
+			return nil, fault.Newf("%s is not there any more.", request.GetId())
 		}
-		risks = append(risks, acceptedRisk{ID: request.GetId(), Target: id, Reason: reason, Actor: user.Actor(), Until: until, Severity: severity})
+		risks = append(risks, acceptedRisk{ID: request.GetId(), Target: target.name(), Reason: reason, Actor: user.Actor(), Until: until, Severity: severity})
 		places = append(places, target.title)
-		undos = append(undos, &nodekeepv1.Change{Change: &nodekeepv1.Change_EndAcceptance{EndAcceptance: &nodekeepv1.AcceptedVulnerability{Id: request.GetId(), Target: id}}})
+		undos = append(undos, &nodekeepv1.Change{Change: &nodekeepv1.Change_EndAcceptance{EndAcceptance: &nodekeepv1.AcceptedVulnerability{Id: request.GetId(), Target: target.name()}}})
 	}
 	return &change.Plan{
 		Title: "Accept " + request.GetId(), Subject: request.GetId(), Locks: []string{"accepted"}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_SECURITY},
@@ -448,7 +456,6 @@ func (s *service) planAccept(ctx context.Context, user store.User, c *nodekeepv1
 		Warnings: []string{"Nothing is repaired. It only leaves the list until then, or until it turns out to be worse."},
 		Steps: []change.Step{{Title: "Accept " + request.GetId(), Do: func(ctx context.Context, _ *change.Run) error {
 			for _, risk := range risks {
-				risk.At = time.Now().UTC()
 				if err := store.Save(ctx, s.Store, user.Actor(), kindAccepted, acceptedName(risk.ID, risk.Target), risk); err != nil {
 					return err
 				}
@@ -470,9 +477,13 @@ func (s *service) planEndAcceptance(ctx context.Context, user store.User, c *nod
 	if err != nil {
 		return nil, err
 	}
+	where := risk.Target
+	if where == nodeTarget {
+		where = "The node"
+	}
 	return &change.Plan{
 		Title: "Stop accepting " + risk.ID, Subject: risk.ID, Locks: []string{"accepted"}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_SECURITY},
-		Differences: []*nodekeepv1.Difference{{Label: "Where", After: risk.Target}},
+		Differences: []*nodekeepv1.Difference{{Label: "Where", After: where}},
 		Steps: []change.Step{{Title: "Put " + risk.ID + " back into the list", Do: func(ctx context.Context, _ *change.Run) error {
 			return store.Remove(ctx, s.Store, user.Actor(), kindAccepted, name)
 		}}},

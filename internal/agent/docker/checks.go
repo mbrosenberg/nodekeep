@@ -24,7 +24,7 @@ var harmless = []string{"AUDIT_WRITE", "CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETI
 func (c Confinement) OpenPorts() []string {
 	var ports []string
 	for _, port := range c.Published {
-		if !strings.HasPrefix(port.HostIP, "127.") && port.HostIP != "::1" {
+		if isOpen(port.HostIP) {
 			ports = append(ports, fmt.Sprintf("%d/%s", port.HostPort, port.Protocol))
 		}
 	}
@@ -32,10 +32,20 @@ func (c Confinement) OpenPorts() []string {
 	return slices.Compact(ports)
 }
 
+// isOpen reports whether other devices reach a port on an address of the node.
+func isOpen(address string) bool {
+	return !strings.HasPrefix(address, "127.") && address != "::1"
+}
+
+// Root reports whether the container runs as root.
+func (c Confinement) Root() bool {
+	user, _, _ := strings.Cut(c.User, ":")
+	return user == "" || user == "root" || user == "0"
+}
+
 // Checks judges how a container is confined.
 func (c Confinement) Checks() []Check {
 	user, _, _ := strings.Cut(c.User, ":")
-	root := user == "" || user == "root" || user == "0"
 	powers := slices.DeleteFunc(slices.Clone(c.CapAdd), func(name string) bool { return slices.Contains(harmless, name) })
 	ports := c.OpenPorts()
 	return []Check{
@@ -47,7 +57,7 @@ func (c Confinement) Checks() []Check {
 		{"Has a network of its own", "Uses the network of the node itself", c.NetworkMode != "host", true},
 		{"Opens no port of the node", "Opens the port " + strings.Join(ports, ", ") + " of the node, past Traefik and the sign-in", len(ports) == 0, true},
 		{"Has a memory limit", "Has no memory limit, so it can take the memory of all others", c.MemoryLimited, true},
-		{"Runs as user " + user + ", not as root", "Runs as root inside the container", !root, false},
+		{"Runs as user " + user + ", not as root", "Runs as root inside the container", !c.Root(), false},
 		{"Has only the rights that it needs", "Keeps the usual rights of Linux, although it may not need them", slices.Contains(c.CapDrop, "ALL"), false},
 		{"Cannot get more rights", "Its programs can get more rights", c.NoNewPrivileges, false},
 		{"Cannot change its own files", "Can change its own files", c.ReadonlyRootfs, false},

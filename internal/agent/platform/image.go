@@ -30,6 +30,9 @@ type Pin struct {
 	At       time.Time `json:"at,omitzero"`
 }
 
+// Base returns the pin of the image from the registry, without the newer packages.
+func (p Pin) Base() Pin { return Pin{Digest: p.Digest} }
+
 const buildTimeout = 30 * time.Minute
 
 // patchedPrefix is in front of the names of the images that this node has made.
@@ -40,9 +43,11 @@ func (p Pin) Reference(image string) string {
 	if len(p.Packages) > 0 {
 		data, _ := json.Marshal([]any{image, p})
 		sum := sha256.Sum256(data)
-		name, _, _ := strings.Cut(image[strings.LastIndexByte(image, '/')+1:], "@")
-		name, _, _ = strings.Cut(name, ":")
-		return patchedPrefix + strings.ToLower(name) + ":" + hex.EncodeToString(sum[:8])
+		name := "image"
+		if r, err := registry.Parse(image); err == nil {
+			name = r.Base()
+		}
+		return patchedPrefix + name + ":" + hex.EncodeToString(sum[:8])
 	}
 	if p.Digest == "" || strings.Contains(image, "@") {
 		return image
@@ -54,16 +59,22 @@ func (p Pin) Reference(image string) string {
 // command.
 var validPackage = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9+._-]*$`)
 
-// PrepareImage makes the image of a pin with newer packages, if this node does not have it.
-// Docker downloads all others itself.
-func (p *Platform) PrepareImage(ctx context.Context, image string, pin Pin, log func(string)) (err error) {
-	if len(pin.Packages) == 0 {
-		return nil
-	}
-	target, base := pin.Reference(image), Pin{Digest: pin.Digest}.Reference(image)
-	if _, err := p.Docker.Image(ctx, target); !errors.Is(err, docker.ErrNotFound) {
+// EnsureImage gets the image of a pin if this node does not have it. It makes one with newer
+// packages itself.
+func (p *Platform) EnsureImage(ctx context.Context, image string, pin Pin, log func(string)) error {
+	if _, err := p.Docker.Image(ctx, pin.Reference(image)); !errors.Is(err, docker.ErrNotFound) {
 		return err
 	}
+	if len(pin.Packages) > 0 {
+		return p.build(ctx, image, pin, log)
+	}
+	return p.withLogins(ctx, func(env []string) error {
+		return p.Runner.Stream(ctx, command.Command{Args: []string{"docker", "pull", "--quiet", pin.Reference(image)}, Env: env, Timeout: buildTimeout}, log)
+	})
+}
+
+// build makes the image of a pin with newer packages.
+func (p *Platform) build(ctx context.Context, image string, pin Pin, log func(string)) error {
 	install := map[string]string{
 		"apt-get": "export DEBIAN_FRONTEND=noninteractive && apt-get update && apt-get install --yes --only-upgrade --no-install-recommends " + strings.Join(pin.Packages, " ") + " && rm -rf /var/lib/apt/lists/*",
 		"apk":     "apk upgrade --no-cache " + strings.Join(pin.Packages, " "),
@@ -71,43 +82,31 @@ func (p *Platform) PrepareImage(ctx context.Context, image string, pin Pin, log 
 	if install == "" || slices.ContainsFunc(pin.Packages, func(name string) bool { return !validPackage.MatchString(name) }) {
 		return fault.New("the packages of this image cannot be patched one by one")
 	}
-	env, cleanup, err := p.Compose.ProvideLogins(ctx, "patch")
+	base := pin.Base()
+	if err := p.EnsureImage(ctx, image, base, log); err != nil {
+		return err
+	}
+	found, err := p.Docker.Image(ctx, base.Reference(image))
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, cleanup()) }()
-	found, err := p.Docker.Image(ctx, base)
-	if errors.Is(err, docker.ErrNotFound) {
-		if err := p.pull(ctx, base, env, log); err != nil {
-			return err
-		}
-		found, err = p.Docker.Image(ctx, base)
-	}
+	return p.withLogins(ctx, func(env []string) error {
+		return p.Runner.Stream(ctx, command.Command{
+			// There is no context, because the new image needs nothing from this node.
+			Args:  []string{"docker", "build", "--progress", "plain", "--tag", pin.Reference(image), "-"},
+			Stdin: "FROM " + base.Reference(image) + "\nUSER root\nRUN " + install + "\nUSER " + cmp.Or(found.User, "root") + "\n",
+			Env:   env, Timeout: buildTimeout,
+		}, log)
+	})
+}
+
+// withLogins runs a program with the accounts for registries.
+func (p *Platform) withLogins(ctx context.Context, run func(env []string) error) error {
+	env, cleanup, err := p.Compose.ProvideLogins(ctx, "image")
 	if err != nil {
 		return err
 	}
-	return p.Runner.Stream(ctx, command.Command{
-		// There is no context, because the new image needs nothing from this node.
-		Args:  []string{"docker", "build", "--progress", "plain", "--tag", target, "-"},
-		Stdin: "FROM " + base + "\nUSER root\nRUN " + install + "\nUSER " + cmp.Or(found.User, "root") + "\n",
-		Env:   env, Timeout: buildTimeout,
-	}, log)
-}
-
-// FetchImage gets the image of a pin, while the container with the old one still runs.
-func (p *Platform) FetchImage(ctx context.Context, image string, pin Pin, log func(string)) error {
-	if len(pin.Packages) > 0 {
-		return p.PrepareImage(ctx, image, pin, log)
-	}
-	name := pin.Reference(image)
-	if _, err := p.Docker.Image(ctx, name); !errors.Is(err, docker.ErrNotFound) {
-		return err
-	}
-	return p.pull(ctx, name, nil, log)
-}
-
-func (p *Platform) pull(ctx context.Context, name string, env []string, log func(string)) error {
-	return p.Runner.Stream(ctx, command.Command{Args: []string{"docker", "pull", "--quiet", name}, Env: env, Timeout: buildTimeout}, log)
+	return errors.Join(run(env), cleanup())
 }
 
 // Release is which image a service runs, if that is not what Nodekeep comes with.

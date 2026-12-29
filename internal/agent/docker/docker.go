@@ -246,7 +246,7 @@ func (c *Client) List(ctx context.Context) ([]Container, error) {
 		}
 		published := false
 		for _, port := range item.Ports {
-			published = published || port.PublicPort != 0 && port.IP != "127.0.0.1" && port.IP != "::1"
+			published = published || port.PublicPort != 0 && isOpen(port.IP)
 		}
 		containers = append(containers, Container{
 			Published: published,

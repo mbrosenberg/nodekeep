@@ -1,6 +1,8 @@
 package registry
 
 import (
+	"cmp"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -66,6 +68,15 @@ func Parse(text string) (Reference, error) {
 	r.Registry, r.Repository = host, repository
 	return r, nil
 }
+
+// Name returns the image without its version, as it was written.
+func (r Reference) Name() string { return r.name }
+
+// Base returns the last part of the name, such as "nginx".
+func (r Reference) Base() string { return path.Base(r.Repository) }
+
+// Version returns the tag, or the start of the digest if there is none.
+func (r Reference) Version() string { return cmp.Or(r.Tag, r.Digest[:min(len(r.Digest), 19)]) }
 
 // With returns the image with another tag, written like the first one.
 func (r Reference) With(tag string) string { return r.name + ":" + tag }

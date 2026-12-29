@@ -69,7 +69,7 @@ func TestScan(t *testing.T) {
 	run, lines := b.scan(&nodekeepv1.Scan{})
 	t.Log(run.GetSummary(), "\n", strings.Join(lines, "\n"))
 	security := b.security()
-	if security.GetScanTime() == nil || security.GetTargets()[0].GetId() != "node" {
+	if security.GetScanTime() == nil || security.GetTargets()[0].GetId() != "@node" {
 		t.Errorf("after the scan: %v", security)
 	}
 	if worst := security.GetVulnerabilities()[0]; worst.GetId() != "CVE-2099-0101" || !worst.GetExploited() || worst.GetPatchId() != "image/ghcr.io/example/photos:2.4.0" {
@@ -103,12 +103,12 @@ func TestPatchTheNode(t *testing.T) {
 	if s.Host.Package("openssl") != "3.5.1-1+deb13u1" || s.Host.Package("libssl3t64") != "3.5.1-1+deb13u1" || s.Host.Package("sudo") != "1.9.16p2-3" {
 		t.Error("not exactly the packages of openssl are new")
 	}
-	if got, want := b.found("node"), []string{"CVE-2099-0301", "CVE-2099-0401", "CVE-2099-0801"}; !slices.Equal(got, want) {
+	if got, want := b.found("@node"), []string{"CVE-2099-0301", "CVE-2099-0401", "CVE-2099-0801"}; !slices.Equal(got, want) {
 		t.Errorf("the node still has %q, want %q", got, want)
 	}
 	b.refused(applyPatches("node/openssl"))
 	b.undo(run)
-	if s.Host.Package("openssl") != "3.5.1-1" || !slices.Contains(b.found("node"), "CVE-2099-0201") {
+	if s.Host.Package("openssl") != "3.5.1-1" || !slices.Contains(b.found("@node"), "CVE-2099-0201") {
 		t.Error("the undo did not bring the old packages back")
 	}
 }
@@ -142,6 +142,9 @@ func TestPatchAnApp(t *testing.T) {
 	if compose := b.app("photos").GetCompose(); !strings.Contains(compose, "photos:2.4.0") {
 		t.Errorf("compose.yaml = %s", compose)
 	}
+	if got := b.found("ghcr.io/example/photos:2.4.0"); !slices.Contains(got, "CVE-2099-0101") {
+		t.Errorf("the report of the older version is gone, there is %q", got)
+	}
 }
 
 func TestPatchAll(t *testing.T) {
@@ -151,7 +154,7 @@ func TestPatchAll(t *testing.T) {
 	plan := b.plan(applyPatches(ids...))
 	t.Log(plan.GetTitle(), "\n", strings.Join(plan.GetSteps(), "\n"))
 	run := b.must(applyPatches(ids...))
-	if got := b.found("node"); !slices.Equal(got, []string{"CVE-2099-0801"}) {
+	if got := b.found("@node"); !slices.Equal(got, []string{"CVE-2099-0801"}) {
 		t.Errorf("the node still has %q", got)
 	}
 	if restart := b.security().GetRestartFor(); !slices.Equal(restart, []string{"dbus"}) {
@@ -168,20 +171,20 @@ func TestAcceptAVulnerability(t *testing.T) {
 	b.scan(&nodekeepv1.Scan{})
 	accept := func(reason string, days int) *nodekeepv1.Change {
 		return &nodekeepv1.Change{Change: &nodekeepv1.Change_AcceptVulnerability{AcceptVulnerability: &nodekeepv1.AcceptVulnerability{
-			Id: "CVE-2099-0801", Targets: []string{"node"}, Reason: reason, UntilTime: timestamppb.New(time.Now().AddDate(0, 0, days)),
+			Id: "CVE-2099-0801", Targets: []string{"@node"}, Reason: reason, UntilTime: timestamppb.New(time.Now().AddDate(0, 0, days)),
 		}}}
 	}
 	b.refused(accept(" ", 30))
 	b.refused(accept("Nobody sorts files of others here.", 800))
 	run := b.must(accept("Nobody sorts files of others here.", 30))
-	if slices.Contains(b.found("node"), "CVE-2099-0801") {
+	if slices.Contains(b.found("@node"), "CVE-2099-0801") {
 		t.Error("it is still in the list")
 	}
 	if accepted := b.security().GetAccepted(); len(accepted) != 1 || accepted[0].GetReason() == "" || accepted[0].GetActor() == "" {
 		t.Errorf("accepted = %v", accepted)
 	}
 	b.undo(run)
-	if !slices.Contains(b.found("node"), "CVE-2099-0801") {
+	if !slices.Contains(b.found("@node"), "CVE-2099-0801") {
 		t.Error("it is not in the list again")
 	}
 }

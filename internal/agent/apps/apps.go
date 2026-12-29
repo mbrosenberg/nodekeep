@@ -312,17 +312,17 @@ func (a *Apps) Pull(ctx context.Context, name string, app App, log func(string))
 	if err != nil {
 		return err
 	}
-	if err := a.prepareImages(ctx, app, definition, log); err != nil {
+	if err := a.ensureImages(ctx, app, definition, log); err != nil {
 		return err
 	}
 	return a.Compose.Pull(ctx, stack, log)
 }
 
-// prepareImages makes the images that no registry has.
-func (a *Apps) prepareImages(ctx context.Context, app App, definition Definition, log func(string)) error {
+// ensureImages gets the images that have a pin.
+func (a *Apps) ensureImages(ctx context.Context, app App, definition Definition, log func(string)) error {
 	for _, service := range definition.Services {
 		if pin, ok := app.Images[service.Image]; ok {
-			if err := a.Platform.PrepareImage(ctx, service.Image, pin, log); err != nil {
+			if err := a.Platform.EnsureImage(ctx, service.Image, pin, log); err != nil {
 				return err
 			}
 		}
@@ -340,7 +340,7 @@ func (a *Apps) Deploy(ctx context.Context, name string, app App, log func(string
 	if err := a.Platform.Connect(ctx); err != nil {
 		return err
 	}
-	if err := a.prepareImages(ctx, app, definition, log); err != nil {
+	if err := a.ensureImages(ctx, app, definition, log); err != nil {
 		return err
 	}
 	if err := a.Compose.Up(ctx, stack, log); err != nil {

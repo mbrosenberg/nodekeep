@@ -275,7 +275,7 @@ func describe(plan *Plan, expires time.Time) *nodekeepv1.Plan {
 		downtime = "This page loses its connection for a few seconds, and then comes back by itself."
 	}
 	view := &nodekeepv1.Plan{
-		Id: newID(), Title: plan.Title, Differences: plan.Differences, Lines: plan.Lines, Warnings: plan.Warnings, Closes: plan.Closes, Downtime: downtime,
+		Id: NewID(), Title: plan.Title, Differences: plan.Differences, Lines: plan.Lines, Warnings: plan.Warnings, Closes: plan.Closes, Downtime: downtime,
 		OnFailure: onFailure(plan), NeedsPasskey: !plan.ReadOnly, Nonce: rand.Text() + rand.Text(), ExpireTime: timestamppb.New(expires),
 	}
 	for _, step := range plan.Steps {

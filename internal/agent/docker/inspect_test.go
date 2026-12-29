@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -120,7 +121,9 @@ func TestInspectConfinement(t *testing.T) {
 	if !reflect.DeepEqual(got.Confinement, want) {
 		t.Errorf("Confinement = %+v, want %+v", got.Confinement, want)
 	}
-	digests := []string{imageDigest, "mirror.example.net:5000/demo/photos@sha256:" + strings.Repeat("e", 64)}
+	_, digest, _ := strings.Cut(imageDigest, "@")
+	digests := []string{digest, "sha256:" + strings.Repeat("e", 64)}
+	slices.Sort(digests)
 	if !reflect.DeepEqual(got.ImageDigests, digests) {
 		t.Errorf("ImageDigests = %q, want %q", got.ImageDigests, digests)
 	}

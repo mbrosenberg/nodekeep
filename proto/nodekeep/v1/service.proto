@@ -108,6 +108,10 @@ service NodekeepService {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
 
+  // ListScanTargets returns what can be scanned, with numbers of vulnerabilities.
+  rpc ListScanTargets(ListScanTargetsRequest) returns (ListScanTargetsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // ListVulnerabilities returns what the last scans have found, and what can be patched.
   rpc ListVulnerabilities(ListVulnerabilitiesRequest) returns (ListVulnerabilitiesResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;

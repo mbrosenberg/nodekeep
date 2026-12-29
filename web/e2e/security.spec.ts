@@ -1,11 +1,5 @@
-import { expect, type Page, test } from '@playwright/test'
-import { confirm, signIn } from './node'
-
-async function scan(page: Page) {
-  await signIn(page, '/security')
-  await page.getByRole('button', { name: 'Scan everything' }).click()
-  await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible({ timeout: 20_000 })
-}
+import { expect, test } from '@playwright/test'
+import { confirm, scan } from './node'
 
 test('patches one package of the node, and goes back', async ({ page }) => {
   await scan(page)

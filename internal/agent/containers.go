@@ -107,8 +107,7 @@ func (s *service) secretVariables(ctx context.Context, container docker.Containe
 // imageDigest returns the digest under which registries know the image, if there is one.
 func imageDigest(detail docker.Detail) string {
 	if len(detail.ImageDigests) > 0 {
-		_, digest, _ := strings.Cut(detail.ImageDigests[0], "@")
-		return digest
+		return detail.ImageDigests[0]
 	}
 	return detail.ImageID
 }

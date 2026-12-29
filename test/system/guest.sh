@@ -57,7 +57,6 @@ prepare() {
   fi
   apt-get update -qq
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl dnsutils iproute2 openssl >/dev/null
-  age_openssl
 }
 
 # Gives openssl an old version, so that there is always something to patch.
@@ -81,6 +80,7 @@ install_nodekeep() {
   # No test may ask Let's Encrypt for a certificate.
   expect "The installer succeeds" "${installer[@]}" --domain "$domain" --certificate own --name "Alex Example"
   if ((failures == 0)); then expect "The installer can run again" "${installer[@]}"; fi
+  age_openssl
 }
 
 # What must be true after the test in the browser, which has patched openssl and gone back.

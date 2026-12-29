@@ -79,6 +79,6 @@ Each one is a plan with an undo. A container that does not get healthy with the 
 | `/var/lib/nodekeep/stacks` | The files of each service and app, as Docker Compose uses them |
 | `/var/lib/nodekeep/data` | The data of the services |
 | `/var/lib/nodekeep/copies` | What a changed file of a volume was before, and the packages from before a patch, for 30 days |
-| `/var/lib/nodekeep/scanner` | The scanner and its lists, which it downloads again if they are missing |
+| `/var/lib/nodekeep/scanner` | The scanner and its lists, about 2 GB, which it downloads again if they are missing |
 
 Values of secrets reach Docker Compose through a file in memory, which exists only while a container is created.

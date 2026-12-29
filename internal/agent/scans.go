@@ -1,14 +1,13 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
 	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
-	"github.com/mbrosenberg/nodekeep/internal/agent/debian"
-	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/registry"
@@ -27,10 +26,13 @@ func (s *service) planScan(ctx context.Context, _ store.User, c *nodekeepv1.Chan
 	if err != nil {
 		return nil, err
 	}
+	var names []string
 	for _, id := range request.GetTargets() {
-		if !slices.ContainsFunc(targets, func(t *target) bool { return t.id == id }) {
+		i := slices.IndexFunc(targets, func(t *target) bool { return t.id == id })
+		if i < 0 {
 			return nil, fault.Newf("%s does not run here.", id)
 		}
+		names = append(names, targets[i].title)
 	}
 	plan := &change.Plan{Title: "Scan everything", ReadOnly: true, Locks: []string{scanLock}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_SECURITY}}
 	plan.Steps = []change.Step{{Title: "Get the list of vulnerabilities", Do: func(ctx context.Context, run *change.Run) error {
@@ -41,7 +43,7 @@ func (s *service) planScan(ctx context.Context, _ store.User, c *nodekeepv1.Chan
 	case request.GetVersionsOnly():
 		plan.Title = "Look for new versions"
 	case !all:
-		plan.Title = "Scan " + request.GetTargets()[0]
+		plan.Title = "Scan " + names[0]
 		if n := len(request.GetTargets()); n > 1 {
 			plan.Title = "Scan " + text.Count(n, "target", "targets")
 		}
@@ -58,14 +60,14 @@ func (s *service) planScan(ctx context.Context, _ store.User, c *nodekeepv1.Chan
 			change.Step{Title: "Look for new packages", Do: s.findUpgrades},
 			change.Step{Title: "Look for new images", Do: func(ctx context.Context, run *change.Run) error {
 				for _, target := range targets {
-					if target.id == nodeTarget || len(target.workloads) == 0 || s.isServer(target) {
+					if len(target.workloads) == 0 || s.isServer(target) {
 						continue
 					}
 					if err := s.findImage(ctx, target, !request.GetVersionsOnly(), run); err != nil {
 						if ctx.Err() != nil {
 							return err
 						}
-						run.Warn(target.id + ": " + err.Error())
+						run.Warn(target.image + ": " + err.Error())
 					}
 				}
 				return nil
@@ -73,17 +75,30 @@ func (s *service) planScan(ctx context.Context, _ store.User, c *nodekeepv1.Chan
 		)
 	}
 	plan.Steps = append(plan.Steps, change.Step{Title: "Look for known attacks", Do: func(ctx context.Context, run *change.Run) error {
-		if err := s.findThreats(ctx); err != nil {
-			run.Warn(err.Error())
-		}
-		if all && !request.GetVersionsOnly() {
-			if err := s.Store.SaveFact(ctx, factScan, "all", time.Now().UTC()); err != nil {
-				return err
+		if !request.GetVersionsOnly() {
+			if err := s.findThreats(ctx); err != nil {
+				run.Warn(err.Error())
+			}
+			if all {
+				if err := s.endScan(ctx); err != nil {
+					return err
+				}
 			}
 		}
 		return s.summarizeScan(ctx, run)
 	}})
 	return plan, nil
+}
+
+// endScan stores that everything was scanned, and forgets images that are gone for long.
+func (s *service) endScan(ctx context.Context) error {
+	now := time.Now().UTC()
+	for _, kind := range []string{factReport, factDetails, factNewer, factSeen} {
+		if err := s.Store.ForgetFacts(ctx, kind, now.Add(-copyLifetime)); err != nil {
+			return err
+		}
+	}
+	return s.Store.SaveFact(ctx, factScan, "all", now)
 }
 
 // isServer reports whether an image is that of the web interface, which comes with Nodekeep.
@@ -92,8 +107,8 @@ func (s *service) isServer(t *target) bool {
 }
 
 func (s *service) scanStep(target *target) change.Step {
-	return change.Step{Title: "Scan " + target.id, Do: func(ctx context.Context, run *change.Run) error {
-		err := s.scanTarget(ctx, target.id, target.containers)
+	return change.Step{Title: "Scan " + cmp.Or(target.image, target.title), Do: func(ctx context.Context, run *change.Run) error {
+		err := s.scanTarget(ctx, target)
 		if ctx.Err() != nil {
 			return err
 		}
@@ -104,31 +119,44 @@ func (s *service) scanStep(target *target) change.Step {
 	}}
 }
 
-// scanTarget scans the node, or each image that has a name.
-func (s *service) scanTarget(ctx context.Context, id string, containers []docker.Container) error {
-	before, err := store.Fact[scan.Report](ctx, s.Store, factReport, id)
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
-		return err
-	}
+func (s *service) scanTarget(ctx context.Context, target *target) error {
 	var report scan.Report
-	if id == nodeTarget {
+	var err error
+	if target.kind == nodekeepv1.TargetKind_TARGET_KIND_NODE {
 		var kernel string
 		if kernel, err = s.Host.Kernel(); err == nil {
 			report, err = s.Scanner.Node(ctx, kernel)
 		}
-	} else if len(containers) == 0 {
-		return nil
 	} else {
-		report, err = s.Scanner.Image(ctx, containers[0].ImageID)
+		report, err = s.Scanner.Image(ctx, target.imageID)
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	if err != nil {
+		before, loadErr := optionalFact[scan.Report](ctx, s.Store, factReport, target.fact())
+		if loadErr != nil {
+			return errors.Join(err, loadErr)
+		}
 		before.Problem = err.Error()
-		return errors.Join(err, s.Store.SaveFact(ctx, factReport, id, before))
+		return errors.Join(err, s.Store.SaveFact(ctx, factReport, target.fact(), before))
 	}
-	return s.Store.SaveFact(ctx, factReport, id, report.Merge(before))
+	before, err := optionalFact[map[string]time.Time](ctx, s.Store, factSeen, target.name())
+	if err != nil {
+		return err
+	}
+	seen := map[string]time.Time{}
+	for _, finding := range report.Findings {
+		seen[finding.Key()] = report.At
+		if at, ok := before[finding.Key()]; ok {
+			seen[finding.Key()] = at
+		}
+	}
+	return errors.Join(
+		s.Store.SaveFact(ctx, factReport, target.fact(), report),
+		s.Store.SaveFact(ctx, factDetails, target.fact(), report.Details),
+		s.Store.SaveFact(ctx, factSeen, target.name(), seen),
+	)
 }
 
 func (s *service) findUpgrades(ctx context.Context, run *change.Run) error {
@@ -147,9 +175,6 @@ func (s *service) saveUpgrades(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if upgrades == nil {
-		upgrades = []debian.Upgrade{}
-	}
 	pending, err := s.Packages.Pending(ctx)
 	return errors.Join(err, s.Store.SaveFact(ctx, factUpgrades, nodeTarget, upgrades), s.Store.SaveFact(ctx, factPending, nodeTarget, pending))
 }
@@ -162,14 +187,14 @@ func (s *service) findImage(ctx context.Context, target *target, again bool, run
 		return err
 	}
 	if newer.Image == "" {
-		return s.Store.RemoveFact(ctx, factNewer, target.id)
+		return s.Store.RemoveFact(ctx, factNewer, target.fact())
 	}
-	before, err := store.Fact[newerImage](ctx, s.Store, factNewer, target.id)
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
+	before, err := optionalFact[newerImage](ctx, s.Store, factNewer, target.fact())
+	if err != nil {
 		return err
 	}
 	if before.Digest == newer.Digest && before.Remaining != nil && !again {
-		return nil
+		return s.Store.SaveFact(ctx, factNewer, target.fact(), before)
 	}
 	run.Log("Scan " + newer.Image)
 	report, err := s.Scanner.Remote(ctx, platform.Pin{Digest: newer.Digest}.Reference(newer.Image))
@@ -184,25 +209,25 @@ func (s *service) findImage(ctx context.Context, target *target, again bool, run
 			newer.Remaining = append(newer.Remaining, finding.ID)
 		}
 	}
-	return s.Store.SaveFact(ctx, factNewer, target.id, newer)
+	return s.Store.SaveFact(ctx, factNewer, target.fact(), newer)
 }
 
 // newerImage returns the image that can replace that of a target, or none.
 func (s *service) newerImage(ctx context.Context, target *target) (newerImage, error) {
-	reference, err := registry.Parse(target.id)
+	reference, err := registry.Parse(target.image)
 	if err != nil {
 		return newerImage{}, err
 	}
 	if reference.Tag == "" { // Somebody wants exactly this one.
 		return newerImage{}, nil
 	}
-	image, err := s.Docker.Image(ctx, target.containers[0].ImageID)
+	image, err := s.Docker.Image(ctx, target.imageID)
 	if err != nil {
 		return newerImage{}, err
 	}
 	digests := image.Digests
 	if pin := s.pinOf(ctx, target); pin.Digest != "" {
-		digests = append(digests, "@"+pin.Digest)
+		digests = append(digests, pin.Digest)
 	}
 	if len(digests) == 0 { // It was built here.
 		return newerImage{}, nil
@@ -213,7 +238,7 @@ func (s *service) newerImage(ctx context.Context, target *target) (newerImage, e
 	}
 	after := registry.After(reference.Tag, tags)
 	next := after.Same
-	if next == "" && !target.platform() && !hasDatabase(target.id) {
+	if next == "" && target.kind == nodekeepv1.TargetKind_TARGET_KIND_APP && !hasDatabase(target.image) {
 		next = after.Major
 	}
 	if next != "" {
@@ -228,20 +253,20 @@ func (s *service) newerImage(ctx context.Context, target *target) (newerImage, e
 		return newerImage{}, nil
 	}
 	digest, err := s.Apps.Registry.Digest(ctx, reference)
-	if err != nil || slices.ContainsFunc(digests, func(known string) bool { return known[len(known)-len(digest):] == digest }) {
+	if err != nil || slices.Contains(digests, digest) {
 		return newerImage{}, err
 	}
-	return newerImage{Image: target.id, Digest: digest}, nil
+	return newerImage{Image: target.image, Digest: digest}, nil
 }
 
 func (s *service) findThreats(ctx context.Context) error {
-	reports, err := store.Facts[scan.Report](ctx, s.Store, factReport)
+	view, err := s.scanned(ctx)
 	if err != nil {
 		return err
 	}
 	ids := map[string]bool{}
-	for _, report := range reports {
-		for _, finding := range report.Findings {
+	for _, target := range view.targets {
+		for _, finding := range target.report.Findings {
 			ids[finding.ID] = true
 		}
 	}
@@ -252,30 +277,16 @@ func (s *service) findThreats(ctx context.Context) error {
 	return errors.Join(err, s.Store.SaveFact(ctx, factThreats, "all", threats))
 }
 
-// summarizeScan says in a sentence what is known now, and forgets what does not run any
-// more.
+// summarizeScan says in a sentence what is known now.
 func (s *service) summarizeScan(ctx context.Context, run *change.Run) error {
 	view, err := s.security(ctx)
 	if err != nil {
 		return err
 	}
-	for _, kind := range []string{factReport, factNewer} {
-		names, err := store.Facts[any](ctx, s.Store, kind)
-		if err != nil {
-			return err
-		}
-		for name := range names {
-			if view.target(name) == nil {
-				if err := s.Store.RemoveFact(ctx, kind, name); err != nil {
-					return err
-				}
-			}
-		}
-	}
 	open, closed := 0, 0
 	for _, target := range view.targets {
 		for _, finding := range target.report.Findings {
-			if view.acceptance(target.id, finding) == nil {
+			if view.acceptance(target, finding) == nil {
 				open++
 				if view.patchOf(target, finding) != nil {
 					closed++

@@ -66,22 +66,21 @@ func (c *Client) Images(ctx context.Context) ([]Image, error) {
 
 // ImageDetail is what an image says about itself.
 type ImageDetail struct {
-	ID, User string
-	// Digests are those of the repositories, such as "ghcr.io/example/photos@sha256:...".
+	User string
+	// Digests are those with which registries know it, such as "sha256:...".
 	Digests []string
 }
 
 // Image returns an image on this node by its name or its ID.
 func (c *Client) Image(ctx context.Context, name string) (ImageDetail, error) {
 	var image struct {
-		ID          string `json:"Id"`
 		RepoDigests []string
 		Config      struct{ User string }
 	}
 	if err := c.getJSON(ctx, "/images/"+name+"/json", nil, &image); err != nil {
 		return ImageDetail{}, err
 	}
-	return ImageDetail{ID: image.ID, User: image.Config.User, Digests: image.RepoDigests}, nil
+	return ImageDetail{User: image.Config.User, Digests: digestsOf(image.RepoDigests)}, nil
 }
 
 type volume struct {

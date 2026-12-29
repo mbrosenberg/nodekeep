@@ -58,10 +58,9 @@ var severities = map[string]Severity{"LOW": Low, "MEDIUM": Medium, "HIGH": High,
 
 // Finding is a vulnerability in one package of one target.
 type Finding struct {
-	ID          string   `json:"id"`
-	Title       string   `json:"title"`
-	Description string   `json:"description,omitempty"`
-	Severity    Severity `json:"severity"`
+	ID       string   `json:"id"`
+	Title    string   `json:"title"`
+	Severity Severity `json:"severity"`
 	// Score is that of CVSS, or zero if there is none.
 	Score float64 `json:"score,omitempty"`
 	// Package is what one patch fixes: for a package of the distribution, that from which
@@ -74,19 +73,21 @@ type Finding struct {
 	// Refused tells that the distribution will not fix it.
 	Refused bool `json:"refused,omitempty"`
 	// Library tells that the package belongs to an app, and not to the distribution.
-	Library    bool      `json:"library,omitempty"`
-	References []string  `json:"references,omitempty"`
-	Published  time.Time `json:"published,omitzero"`
-	FirstSeen  time.Time `json:"first_seen,omitzero"`
+	Library bool `json:"library,omitempty"`
 }
 
 // Key tells the findings of a target apart.
 func (f Finding) Key() string { return f.ID + "|" + f.Package }
 
+// Detail is what somebody has written about a vulnerability.
+type Detail struct {
+	Description string    `json:"description,omitempty"`
+	References  []string  `json:"references,omitempty"`
+	Published   time.Time `json:"published,omitzero"`
+}
+
 // Report is what a scan has found in a target.
 type Report struct {
-	// ImageID is that of the image on this node, or empty.
-	ImageID  string    `json:"image_id,omitempty"`
 	At       time.Time `json:"at"`
 	Packages int       `json:"packages"`
 	// Tool is the program that installs packages in an image: "apt-get", "apk", or empty.
@@ -94,6 +95,8 @@ type Report struct {
 	Findings []Finding `json:"findings"`
 	// Problem says why the target could not be scanned. The findings are the old ones then.
 	Problem string `json:"problem,omitempty"`
+	// Details are by ID. They are much larger than all else.
+	Details map[string]Detail `json:"-"`
 }
 
 // Scanner runs Trivy. One scan runs at a time, because each needs more than 100 MB.
@@ -211,9 +214,7 @@ func (s *Scanner) Node(ctx context.Context, kernel string) (Report, error) {
 
 // Image scans an image on this node.
 func (s *Scanner) Image(ctx context.Context, id string) (Report, error) {
-	report, err := s.scan(ctx, nil, "", "image", "--image-src", "docker", id)
-	report.ImageID = id
-	return report, err
+	return s.scan(ctx, nil, "", "image", "--image-src", "docker", id)
 }
 
 // Remote scans an image in its registry, without installing it.
@@ -259,7 +260,7 @@ func parse(data []byte, kernel string) (Report, error) {
 	if err := json.Unmarshal(data, &answer); err != nil {
 		return Report{}, fmt.Errorf("read the answer of the scanner: %w", err)
 	}
-	report := Report{At: time.Now().UTC(), Findings: []Finding{}}
+	report := Report{At: time.Now().UTC(), Findings: []Finding{}, Details: map[string]Detail{}}
 	found := map[string]int{}
 	for _, result := range answer.Results {
 		library := result.Class != "os-pkgs"
@@ -276,9 +277,9 @@ func parse(data []byte, kernel string) (Report, error) {
 				continue
 			}
 			f := Finding{
-				ID: v.VulnerabilityID, Title: cmp.Or(v.Title, firstSentence(v.Description), v.VulnerabilityID), Description: text.Truncate(v.Description, maxDescription),
+				ID: v.VulnerabilityID, Title: cmp.Or(v.Title, firstSentence(v.Description), v.VulnerabilityID),
 				Severity: severities[v.Severity], Package: v.PkgName, Installed: v.InstalledVersion, Fixed: v.FixedVersion,
-				Refused: v.Status == "will_not_fix" || v.Status == "end_of_life", Library: library, Published: v.PublishedDate,
+				Refused: v.Status == "will_not_fix" || v.Status == "end_of_life", Library: library,
 			}
 			if !library {
 				f.Package = cmp.Or(sources[v.PkgName], v.PkgName)
@@ -289,7 +290,9 @@ func parse(data []byte, kernel string) (Report, error) {
 					break
 				}
 			}
-			f.References = references(v.PrimaryURL, v.References)
+			if _, ok := report.Details[f.ID]; !ok {
+				report.Details[f.ID] = Detail{Description: text.Truncate(v.Description, maxDescription), References: references(v.PrimaryURL, v.References), Published: v.PublishedDate}
+			}
 			if i, ok := found[f.Key()]; ok {
 				if f.Parts != nil && !slices.Contains(report.Findings[i].Parts, v.PkgName) {
 					report.Findings[i].Parts = append(report.Findings[i].Parts, v.PkgName)
@@ -325,20 +328,4 @@ func references(primary string, others []string) []string {
 		}
 	}
 	return list
-}
-
-// Merge returns the report with the time at which each finding was seen first.
-func (r Report) Merge(before Report) Report {
-	seen := map[string]time.Time{}
-	for _, finding := range before.Findings {
-		seen[finding.Key()] = finding.FirstSeen
-	}
-	r.Findings = slices.Clone(r.Findings)
-	for i := range r.Findings {
-		f := &r.Findings[i]
-		if f.FirstSeen = seen[f.Key()]; f.FirstSeen.IsZero() {
-			f.FirstSeen = r.At
-		}
-	}
-	return r
 }

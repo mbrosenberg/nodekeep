@@ -66,9 +66,9 @@ func TestUpgrades(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []Upgrade{
-		{Package: "libssl3t64", Source: "openssl", From: "3.5.1-1", To: "3.5.1-1+deb13u1", Origin: "Debian-Security:13/stable-security"},
-		{Package: "linux-image-6.12.63+deb13-arm64", Source: "linux-image-6.12.63+deb13-arm64", To: "6.12.63-1", Origin: "Debian:13.3/stable"},
-		{Package: "linux-image-arm64", Source: "linux-signed-arm64", From: "6.12.57-1", To: "6.12.63-1", Origin: "Debian:13.3/stable"},
+		{Package: "libssl3t64", Source: "openssl", From: "3.5.1-1", To: "3.5.1-1+deb13u1"},
+		{Package: "linux-image-6.12.63+deb13-arm64", Source: "linux-image-6.12.63+deb13-arm64", To: "6.12.63-1"},
+		{Package: "linux-image-arm64", Source: "linux-signed-arm64", From: "6.12.57-1", To: "6.12.63-1"},
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("Upgrades() = %+v", got)
@@ -85,7 +85,7 @@ func TestKeepAndRestore(t *testing.T) {
 	if err := p.Keep(t.Context(), dir, []Upgrade{{Package: "linux-image-arm64", From: "1", To: "2"}, {Package: "linux-image-2", To: "2"}}, log); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"dpkg-repack linux-image-arm64"}; !slices.Equal(run.ran, want) {
+	if want := []string{"dpkg-repack --deb-option=-Zgzip --deb-option=-z1 linux-image-arm64"}; !slices.Equal(run.ran, want) {
 		t.Errorf("ran %q", run.ran)
 	}
 	deb := filepath.Join(dir, "linux-image-arm64_1_arm64.deb")

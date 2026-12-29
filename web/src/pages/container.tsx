@@ -11,7 +11,7 @@ import { Icon } from '../ui/icons'
 import { Facts, Lines, Load, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
 import { runs, stateOf } from './container-state'
 import { Power } from './power'
-import { ImageCounts } from './severity'
+import { ContainerCounts } from './severity'
 
 type Shown = GetContainerResponse & { container: NonNullable<GetContainerResponse['container']> }
 
@@ -130,7 +130,7 @@ function Overview({ shown }: { shown: Shown }) {
           <Facts
             facts={[
               ['Image', <span key="image" className="break-all">{container.image}<span className="text-muted block font-mono text-xs">{shown.imageDigest.slice(0, 19)}</span></span>],
-              ['Vulnerabilities', <ImageCounts key="vulnerabilities" images={[container.image]} name={container.name} />],
+              ['Vulnerabilities', <ContainerCounts key="vulnerabilities" containers={[container.name]} name={container.name} />],
               ['Started', shown.startTime ? when(shown.startTime) : 'Never'],
               ['Restarts', String(shown.restarts)],
               ['Starts again', restarts[shown.restartPolicy] ?? 'Never'],

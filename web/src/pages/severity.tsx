@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import { Severity } from '../gen/nodekeep/v1/security_pb'
-import { useSecurity } from './vulnerabilities'
+import { useScanTargets } from './vulnerabilities'
 
 const names: Record<Severity, string> = {
   [Severity.UNSPECIFIED]: 'Unknown', [Severity.LOW]: 'Low', [Severity.MEDIUM]: 'Medium', [Severity.HIGH]: 'High', [Severity.CRITICAL]: 'Critical',
@@ -45,15 +45,16 @@ export function Counts({ numbers }: { numbers: Numbers }) {
   )
 }
 
-/** The vulnerabilities of some images, with a link to them. */
-export function ImageCounts({ images, name }: { images: string[]; name: string }) {
-  const { data } = useSecurity()
-  if (!data?.targets.some((target) => images.includes(target.id) && target.scanTime)) return <span className="text-muted">not scanned</span>
-  const found = data.vulnerabilities.filter((item) => images.includes(item.target))
-  const of = (...severities: Severity[]) => found.filter((item) => severities.includes(item.severity)).length
+/** The vulnerabilities in the images of some containers, with a link to them. */
+export function ContainerCounts({ containers, name }: { containers: string[]; name: string }) {
+  const { data } = useScanTargets()
+  const targets = data?.targets.filter((target) => target.scanTime && target.containers.some((container) => containers.includes(container))) ?? []
+  if (targets.length === 0) return <span className="text-muted">not scanned</span>
+  const numbers = { critical: 0, high: 0, medium: 0, low: 0 }
+  for (const target of targets) for (const [kind] of kinds) numbers[kind] += target[kind]
   return (
-    <Link to="/security/cves" search={{ target: images.length === 1 ? images[0] : undefined, text: images.length === 1 ? undefined : name }} aria-label={`Vulnerabilities of ${name}`}>
-      <Counts numbers={{ critical: of(Severity.CRITICAL), high: of(Severity.HIGH), medium: of(Severity.MEDIUM), low: of(Severity.LOW, Severity.UNSPECIFIED) }} />
+    <Link to="/security/cves" search={targets.length === 1 ? { target: targets[0]?.id } : { text: name }} aria-label={`Vulnerabilities of ${name}`}>
+      <Counts numbers={numbers} />
     </Link>
   )
 }

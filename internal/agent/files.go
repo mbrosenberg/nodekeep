@@ -29,7 +29,7 @@ const (
 	maxCopy = 100 << 20
 )
 
-var validRunID = regexp.MustCompile(`^[a-z0-9]{1,64}$`)
+var validCopyID = regexp.MustCompile(`^[a-z0-9]{1,64}$`)
 
 func copiesIn(stateDir string) string { return filepath.Join(stateDir, "copies") }
 
@@ -128,7 +128,7 @@ func (s *service) planChangeFile(ctx context.Context, _ store.User, c *nodekeepv
 		write = func(files volume.Volume) error { return files.Write(name, bytes.NewReader(to.Content), nil) }
 	case *nodekeepv1.ChangeFile_CopyRunId:
 		plan.Title, plan.Summary = "Bring back "+name+" in "+request.GetVolume(), name+" is as it was before."
-		if !validRunID.MatchString(to.CopyRunId) {
+		if !validCopyID.MatchString(to.CopyRunId) {
 			return nil, fault.New("There is no such copy.")
 		}
 		kept := filepath.Join(s.copies(), to.CopyRunId)

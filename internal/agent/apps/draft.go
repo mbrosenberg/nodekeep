@@ -136,7 +136,7 @@ func (a *Apps) FromImage(ctx context.Context, image string) (Draft, error) {
 	if err != nil {
 		return Draft{}, err
 	}
-	d := draft(path.Base(r.Repository))
+	d := draft(r.Base())
 	d.Service, d.Port = d.Name, lowestPort(config)
 	d.App.Compose = composeFor(d.Name, image, slices.Sorted(maps.Keys(config.Volumes)))
 	return d, nil

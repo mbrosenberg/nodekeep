@@ -60,10 +60,9 @@ type Detail struct {
 
 	// Confinement tells what limits the programs of the container.
 	Confinement Confinement
-	// ImageDigests name the image in its repositories, in the form
-	// "demo/photos@sha256:...", sorted. A registry reports the same digest for a
-	// tag as long as the tag stands for this image. Empty if the image no longer
-	// exists, or was never pulled.
+	// ImageDigests are those with which registries know the image, sorted. A registry
+	// reports the same digest for a tag as long as the tag stands for this image. Empty
+	// if the image no longer exists, or was never pulled.
 	ImageDigests []string
 	// ImageID is the digest of the image on this node.
 	ImageID string
@@ -434,11 +433,18 @@ func (c *Client) Inspect(ctx context.Context, id string) (Detail, error) {
 		return Detail{}, err
 	}
 	detail.ImageEnvKeys = names(image.Config.Env)
-	for _, digest := range image.RepoDigests {
-		if validImageDigest.MatchString(digest) {
-			detail.ImageDigests = append(detail.ImageDigests, digest)
+	detail.ImageDigests = digestsOf(image.RepoDigests)
+	return detail, nil
+}
+
+// digestsOf returns the digests of an image from its names in repositories.
+func digestsOf(names []string) []string {
+	var digests []string
+	for _, name := range names {
+		if validImageDigest.MatchString(name) {
+			_, digest, _ := strings.Cut(name, "@")
+			digests = append(digests, digest)
 		}
 	}
-	detail.ImageDigests = bounded(detail.ImageDigests, maxImageDigests)
-	return detail, nil
+	return bounded(digests, maxImageDigests)
 }

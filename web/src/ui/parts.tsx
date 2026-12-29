@@ -1,5 +1,5 @@
 import { Link, type LinkProps } from '@tanstack/react-router'
-import type { ReactNode } from 'react'
+import { type ReactNode, useState } from 'react'
 import { messageOf } from '../api'
 import { Button } from './action'
 import { Icon } from './icons'
@@ -167,41 +167,48 @@ interface TableProps<T> {
   empty: ReactNode
 }
 
+/** How many rows a table shows at first. */
+const pageLength = 100
+
 /** A table that turns into a list on a phone. */
 export function Table<T>({ label, columns, rows, rowKey, empty }: TableProps<T>) {
+  const [length, setLength] = useState(pageLength)
   if (rows.length === 0) return <Empty>{empty}</Empty>
   return (
-    <div className="card overflow-x-auto!">
-      <table aria-label={label} className="w-full max-md:block">
-        <thead className="max-md:hidden">
-          <tr className="bg-raised text-muted text-left text-xs">
-            {columns.map((column) => (
-              <th key={column.title} scope="col" className="px-3.5 py-2 font-medium">
-                {column.title || <span className="sr-only">Actions</span>}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody className="max-md:block">
-          {rows.map((row) => (
-            <tr key={rowKey(row)} className="border-line max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-4 max-md:gap-y-1 max-md:border-b max-md:px-4 max-md:py-3 max-md:last:border-b-0 md:border-t">
-              {columns.map((column, index) => {
-                const Cell = index === 0 ? 'th' : 'td'
-                return (
-                  <Cell
-                    key={column.title}
-                    scope={index === 0 ? 'row' : undefined}
-                    className={`text-left align-middle font-normal md:px-3.5 md:py-2 ${index === 0 ? 'max-md:flex-1 max-md:basis-40' : ''} ${column.wide ? 'max-md:hidden' : ''}`}
-                  >
-                    {column.cell(row)}
-                  </Cell>
-                )
-              })}
+    <>
+      <div className="card overflow-x-auto!">
+        <table aria-label={label} className="w-full max-md:block">
+          <thead className="max-md:hidden">
+            <tr className="bg-raised text-muted text-left text-xs">
+              {columns.map((column) => (
+                <th key={column.title} scope="col" className="px-3.5 py-2 font-medium">
+                  {column.title || <span className="sr-only">Actions</span>}
+                </th>
+              ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody className="max-md:block">
+            {rows.slice(0, length).map((row) => (
+              <tr key={rowKey(row)} className="border-line max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-4 max-md:gap-y-1 max-md:border-b max-md:px-4 max-md:py-3 max-md:last:border-b-0 md:border-t">
+                {columns.map((column, index) => {
+                  const Cell = index === 0 ? 'th' : 'td'
+                  return (
+                    <Cell
+                      key={column.title}
+                      scope={index === 0 ? 'row' : undefined}
+                      className={`text-left align-middle font-normal md:px-3.5 md:py-2 ${index === 0 ? 'max-md:flex-1 max-md:basis-40' : ''} ${column.wide ? 'max-md:hidden' : ''}`}
+                    >
+                      {column.cell(row)}
+                    </Cell>
+                  )
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {rows.length > length && <Button word="Show more" className="self-center" onClick={() => setLength(length + pageLength)} />}
+    </>
   )
 }
 

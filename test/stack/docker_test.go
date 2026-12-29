@@ -20,7 +20,9 @@ func (b *browser) images() map[string]*nodekeepv1.Image {
 	}
 	images := map[string]*nodekeepv1.Image{}
 	for _, image := range response.Msg.GetImages() {
-		images[image.GetNames()[0]] = image
+		for _, name := range image.GetNames() {
+			images[name] = image
+		}
 	}
 	return images
 }
