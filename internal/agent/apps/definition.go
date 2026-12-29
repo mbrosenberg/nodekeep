@@ -246,10 +246,8 @@ func define(app string, data []byte, dir string, protected []string) (Definition
 				}
 			}
 		}
-		for _, check := range confinement.Checks() {
-			if check.Power && !check.Passed {
-				warn("%s", strings.ToLower(check.Bad[:1])+check.Bad[1:])
-			}
+		for _, power := range confinement.Powers() {
+			warn("%s", strings.ToLower(power[:1])+power[1:])
 		}
 		if r, err := registry.Parse(s.Image); err == nil && r.Digest == "" && r.Tag == "latest" {
 			warn("uses whatever version is the newest. With a version, Nodekeep can tell what is new, and go back")

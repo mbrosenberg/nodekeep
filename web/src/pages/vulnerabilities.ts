@@ -8,7 +8,7 @@ export const useSecurity = () => useCall(['security'], (signal) => api.listVulne
 export const useScanTargets = () => useCall(['security', 'targets'], (signal) => api.listScanTargets({}, { signal }), { topics: [Topic.SECURITY, Topic.WORKLOADS] })
 
 /** The rules for the node, and which of them it fulfills. */
-export const useHardening = () => useCall(['hardening'], (signal) => api.listHardening({}, { signal }), { topics: [Topic.SECURITY] })
+export const useHardening = () => useCall(['hardening'], (signal) => api.listHardening({}, { signal }), { topics: [Topic.HARDENING] })
 
 /** From where somebody can reach a target. */
 export const reaches: Record<Reach, { title: string; text: string }> = {

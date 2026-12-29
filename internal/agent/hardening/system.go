@@ -1,6 +1,7 @@
 package hardening
 
 import (
+	"cmp"
 	"fmt"
 	"io/fs"
 	"path/filepath"
@@ -55,7 +56,7 @@ var serviceRules = []Rule{
 				return nil
 			}
 		}
-		return firstError(
+		return cmp.Or(
 			d.installed("systemd-timesyncd"),
 			d.own("/etc/systemd/timesyncd.conf.d/nodekeep.conf", "[Time]", "NTP="+timeServers, "FallbackNTP="+timeServers),
 			d.on("systemd-timesyncd.service"),
@@ -74,7 +75,7 @@ var serviceRules = []Rule{
 					return err
 				}
 			}
-			if err := firstError(d.atMost("/etc/cron.allow", 0o640, root), d.atMost("/etc/cron.deny", 0o640, root), d.atMost("/etc/crontab", 0o600, root)); err != nil {
+			if err := cmp.Or(d.atMost("/etc/cron.allow", 0o640, root), d.atMost("/etc/cron.deny", 0o640, root), d.atMost("/etc/crontab", 0o600, root)); err != nil {
 				return err
 			}
 		}
@@ -90,7 +91,7 @@ var serviceRules = []Rule{
 					return err
 				}
 			}
-			return firstError(d.atMost("/etc/at.allow", 0o640, root, Owner{0, Any}), d.atMost("/etc/at.deny", 0o640, root))
+			return cmp.Or(d.atMost("/etc/at.allow", 0o640, root, Owner{0, Any}), d.atMost("/etc/at.deny", 0o640, root))
 		}
 		return nil
 	}},
@@ -101,9 +102,6 @@ var serviceRules = []Rule{
 		return nil
 	}},
 }
-
-// systemUser is above the numbers of all users that belong to Debian itself.
-const systemUser = 1000
 
 var fileRules = []Rule{
 	{ID: "user-files", Group: Files, Title: "Only root changes the list of users", Why: "Whoever can write it is root", check: func(n *Node, d *Draft) error {
@@ -121,7 +119,7 @@ var fileRules = []Rule{
 				return err
 			}
 		}
-		return firstError(d.atMost("/etc/security/opasswd", 0o600, root), d.atMost("/etc/security/opasswd.old", 0o600, root))
+		return cmp.Or(d.atMost("/etc/security/opasswd", 0o600, root), d.atMost("/etc/security/opasswd.old", 0o600, root))
 	}},
 	{ID: "ssh-files", Group: Files, Title: "Only root reads the settings of SSH", Why: "The keys of the node stay secret", check: func(n *Node, d *Draft) error {
 		for pattern, mode := range map[string]uint32{"/etc/ssh/sshd_config": 0o600, "/etc/ssh/sshd_config.d/*.conf": 0o600, "/etc/ssh/ssh_host_*_key": 0o600, "/etc/ssh/ssh_host_*_key.pub": 0o644} {
@@ -186,65 +184,109 @@ var fileRules = []Rule{
 		})
 	}},
 	{ID: "everyone", Group: Files, Title: "No file that everybody can change", Why: "Anybody could give root something to run", Slow: true, check: func(n *Node, d *Draft) error {
-		return n.walk(func(path string, info fs.FileInfo) error {
-			now := rightsOf(info)
-			if now.Mode&0o002 == 0 {
-				return nil
-			}
-			want := now
-			switch {
-			case info.IsDir() && now.Mode&0o1000 == 0:
+		found, err := n.look()
+		if err != nil {
+			return err
+		}
+		for _, item := range found.open {
+			want := item.Rights
+			if item.dir {
 				want.Mode |= 0o1000 // Everybody can add files there, and remove only their own.
-			case info.Mode().IsRegular():
+			} else {
 				want.Mode &^= 0o002
-			default:
-				return nil
 			}
-			d.add(Change{Kind: kindRights, Path: path, Rights: &now, Wanted: &want})
-			return nil
-		})
+			d.add(Change{Kind: kindRights, Path: item.path, Rights: &item.Rights, Wanted: &want})
+		}
+		if found.moreOpen > 0 {
+			d.found("%d more are like that. Fix these first, and check again.", found.moreOpen)
+		}
+		return nil
 	}},
 	{ID: "unowned", Group: Files, Title: "Each file belongs to somebody", Why: "The next new account would get those of a removed one", Slow: true, check: func(n *Node, d *Draft) error {
-		users, err := n.users()
+		found, err := n.look()
 		if err != nil {
 			return err
 		}
-		groups, err := n.groups()
-		if err != nil {
-			return err
+		for _, item := range found.unowned {
+			d.found("%s belongs to the user %d and the group %d, and one of them does not exist.", item.path, item.User, item.Group)
 		}
-		known := map[int]bool{}
-		for _, user := range users {
-			known[user.User] = true
+		if found.moreUnowned > 0 {
+			d.found("%d more files are like that.", found.moreUnowned)
 		}
-		knownGroups := map[int]bool{}
-		for _, group := range groups {
-			knownGroups[group.id] = true
-		}
-		more := 0
-		err = n.walk(func(path string, info fs.FileInfo) error {
-			owner := rightsOf(info).Owner
-			switch {
-			case known[owner.User] && knownGroups[owner.Group]:
-			case len(d.Details) < 20:
-				d.found("%s belongs to the user %d and the group %d, and one of them does not exist.", path, owner.User, owner.Group)
-			default:
-				more++
-			}
-			return nil
-		})
-		if more > 0 {
-			d.found("%d more files are like that.", more)
-		}
-		return err
+		return nil
 	}},
+}
+
+const (
+	// maxOpen and maxUnowned bound what one check finds on a disk.
+	maxOpen    = 1000
+	maxUnowned = 20
+)
+
+// place is a file or a directory with its rights.
+type place struct {
+	Rights
+	path string
+	dir  bool
+}
+
+// disk is what is wrong with the files of the node.
+type disk struct {
+	// open can be changed by everybody, and unowned belong to nobody.
+	open, unowned         []place
+	moreOpen, moreUnowned int
+}
+
+// look reads all disks once, for all rules about them.
+func (n *Node) look() (*disk, error) {
+	if n.disk != nil {
+		return n.disk, nil
+	}
+	users, err := n.users()
+	if err != nil {
+		return nil, err
+	}
+	groups, err := n.groups()
+	if err != nil {
+		return nil, err
+	}
+	known, knownGroups := map[int]bool{}, map[int]bool{}
+	for _, user := range users {
+		known[user.User] = true
+	}
+	for _, group := range groups {
+		knownGroups[group.id] = true
+	}
+	found := &disk{}
+	err = n.walk(func(path string, info fs.FileInfo) {
+		item := place{Rights: rightsOf(info), path: path, dir: info.IsDir()}
+		if !known[item.User] || !knownGroups[item.Group] {
+			if len(found.unowned) < maxUnowned {
+				found.unowned = append(found.unowned, item)
+			} else {
+				found.moreUnowned++
+			}
+		}
+		if item.Mode&0o002 != 0 && (item.dir && item.Mode&0o1000 == 0 || info.Mode().IsRegular()) {
+			if len(found.open) < maxOpen {
+				found.open = append(found.open, item)
+			} else {
+				found.moreOpen++
+			}
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	n.disk = found
+	return found, nil
 }
 
 // containerData are the directories whose files belong to users inside containers.
 var containerData = []string{"/var/lib/docker", "/var/lib/containerd", "/var/lib/nodekeep", "/var/lib/containers"}
 
 // walk calls visit for each file on the disks of the node, without those of containers.
-func (n *Node) walk(visit func(path string, info fs.FileInfo) error) error {
+func (n *Node) walk(visit func(path string, info fs.FileInfo)) error {
 	content, _, err := n.read("/proc/self/mounts")
 	if err != nil {
 		return err
@@ -279,7 +321,8 @@ func (n *Node) walk(visit func(path string, info fs.FileInfo) error) error {
 					return filepath.SkipDir // Another disk, or none, such as /proc.
 				}
 			}
-			return visit(name, info)
+			visit(name, info)
+			return nil
 		})
 		if err != nil {
 			return err
@@ -350,11 +393,11 @@ var bootRules = []Rule{
 			d.found("/tmp is on the same disk as the system. Remove its entry in /etc/fstab, or unmask tmp.mount, and restart the node.")
 			return nil
 		}
-		return firstError(err, d.mounted("/tmp", "nosuid", "nodev", "noexec"))
+		return cmp.Or(err, d.mounted("/tmp", "nosuid", "nodev", "noexec"))
 	}},
 	{ID: "shared-memory", Group: Boot, Title: "Nothing runs from the shared memory", Why: "Bad software hides there, because no file stays behind", check: mounted("/dev/shm", "nodev", "nosuid", "noexec")},
 	{ID: "partitions", Group: Boot, Title: "Data disks run no programs as root", Why: "A file on them cannot become root", check: func(_ *Node, d *Draft) error {
-		return firstError(
+		return cmp.Or(
 			d.mounted("/home", "nodev", "nosuid"), d.mounted("/var", "nodev", "nosuid"), d.mounted("/var/tmp", "nodev", "nosuid", "noexec"),
 			d.mounted("/var/log", "nodev", "nosuid", "noexec"), d.mounted("/var/log/audit", "nodev", "nosuid", "noexec"),
 		)
@@ -365,11 +408,8 @@ var bootRules = []Rule{
 		ID: "usb-disks", Group: Boot, Title: "No USB disks", Why: "Nobody can carry data away on a stick",
 		Except: "Backups go to a USB disk, and the node itself may start from one.", Warning: "A node that starts from a USB disk does not start any more.",
 		check: func(n *Node, d *Draft) error {
-			if err := modules("usb-storage")(n, d); err != nil {
-				return err
-			}
-			loaded, _, err := n.read("/proc/modules")
-			if strings.Contains("\n"+loaded, "\nusb_storage ") && len(d.Changes) > 0 {
+			err := modules("usb-storage")(n, d)
+			if d.Restart && len(d.Changes) > 0 {
 				d.Blocked, d.Restart = "The node uses a USB disk right now.", false
 			}
 			return err
@@ -409,7 +449,7 @@ var bootRules = []Rule{
 		return nil
 	}},
 	{ID: "boot-files", Group: Boot, Title: "Only root reads how the node starts", Why: "Nobody learns a password from there", check: func(_ *Node, d *Draft) error {
-		return firstError(d.atMost("/boot/grub/grub.cfg", 0o600, root), d.atMost("/boot/grub/user.cfg", 0o600, root))
+		return cmp.Or(d.atMost("/boot/grub/grub.cfg", 0o600, root), d.atMost("/boot/grub/user.cfg", 0o600, root))
 	}},
 	{ID: "boot-password", Group: Boot, Title: "A password for the start of the node", Why: "Nobody can start another system at the device itself", Except: "A Raspberry Pi has no such password, and whoever holds the device can take its disk anyway.", check: func(n *Node, d *Draft) error {
 		content, _, err := n.read("/boot/grub/grub.cfg")
@@ -421,30 +461,17 @@ var bootRules = []Rule{
 }
 
 var dockerRules = []Rule{
-	{ID: "docker-restart", Group: Docker, Title: "Containers go on while Docker restarts", Why: "A patch of Docker does not stop your apps", check: func(n *Node, d *Draft) error {
-		if !n.exists("/etc/docker") {
-			return nil
-		}
-		return d.key(dockerConfig, "live-restore", true)
-	}},
-	{ID: "docker-rights", Group: Docker, Title: "Programs in containers get no more rights", Why: "Someone who breaks into an app does not become root in it", Warning: "It holds for each container once it is made again. A few images that use sudo do not start with it.", check: func(n *Node, d *Draft) error {
-		if !n.exists("/etc/docker") {
-			return nil
-		}
-		return d.key(dockerConfig, "no-new-privileges", true)
-	}},
+	{ID: "docker-restart", Group: Docker, Title: "Containers go on while Docker restarts", Why: "A patch of Docker does not stop your apps", check: func(_ *Node, d *Draft) error { return d.docker("live-restore", true) }},
+	{ID: "docker-rights", Group: Docker, Title: "Programs in containers get no more rights", Why: "Someone who breaks into an app does not become root in it", Warning: "It holds for each container once it is made again. A few images that use sudo do not start with it.", check: func(_ *Node, d *Draft) error { return d.docker("no-new-privileges", true) }},
 	{ID: "docker-logs", Group: Docker, Title: "Logs of containers have a limit", Why: "An app cannot fill the disk with messages", Warning: "It holds for each container once it is made again.", check: func(n *Node, d *Draft) error {
-		if !n.exists("/etc/docker") {
-			return nil
-		}
-		keys, err := n.keys(dockerConfig)
+		keys, err := n.dockerKeys()
 		if err != nil || keys["log-driver"] != nil || keys["log-opts"] != nil {
 			return err // Somebody has chosen something else.
 		}
-		return d.key(dockerConfig, "log-driver", "local")
+		return d.docker("log-driver", "local")
 	}},
 	{ID: "docker-network", Group: Docker, Title: "Docker is not in the network", Why: "Docker access is root access", check: func(n *Node, d *Draft) error {
-		keys, err := n.keys(dockerConfig)
+		keys, err := n.dockerKeys()
 		if err != nil {
 			return err
 		}
@@ -475,7 +502,7 @@ var dockerRules = []Rule{
 		if g, ok := n.group("docker"); ok {
 			engine.Group = g.id
 		}
-		return firstError(
+		return cmp.Or(
 			d.atMost("/etc/docker", 0o755, root), d.atMost(dockerConfig, 0o644, root), d.atMost("/run/docker.sock", 0o660, engine, root), d.atMost("/run/containerd/containerd.sock", 0o660, root),
 			d.atMost("/usr/lib/systemd/system/docker.service", 0o644, root), d.atMost("/usr/lib/systemd/system/docker.socket", 0o644, root), d.atMost("/etc/docker/certs.d", 0o755, root),
 		)

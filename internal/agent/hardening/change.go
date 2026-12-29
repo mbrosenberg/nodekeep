@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -56,27 +55,26 @@ type Change struct {
 	// Do is a command, and Undo another one that takes it back.
 	Do   []string `json:"do,omitempty"`
 	Undo []string `json:"undo,omitempty"`
-
-	reversed bool
 }
 
-// Package returns the package that the change installs or removes, or an empty string.
-func (c Change) Package() (name string, install bool) {
-	if c.Kind != kindPackage {
-		return "", false
+// Packages returns those that changes install and remove.
+func Packages(changes []Change) (install, remove []string) {
+	for _, change := range changes {
+		switch {
+		case change.Kind != kindPackage:
+		case change.New:
+			install = append(install, change.Path)
+		default:
+			remove = append(remove, change.Path)
+		}
 	}
-	return c.Path, c.New
+	return install, remove
 }
 
 // Describe says what the change does, for the comparison in a plan. Those in files have
-// lines instead.
+// lines instead, and PlanPackages knows more about packages.
 func (c Change) Describe() (label, before, after string) {
 	switch c.Kind {
-	case kindPackage:
-		if c.New {
-			return c.Path, "not installed", "installed"
-		}
-		return c.Path, "installed", "removed"
 	case kindRights:
 		return c.Path, c.Rights.describe(*c.Wanted), c.Wanted.describe(*c.Rights)
 	case kindValue:
@@ -99,12 +97,12 @@ func (r Rights) describe(other Rights) string {
 }
 
 // RestartsDocker reports whether the change makes Docker restart.
-func (c Change) RestartsDocker() bool { return c.Kind == kindKey && c.Path == dockerConfig }
+func (c Change) RestartsDocker() bool { return c.Kind == kindKey }
 
-// Reverse returns the change the other way round, to describe it.
+// Reverse returns the change the other way round.
 func (c Change) Reverse() Change {
 	c.Before, c.After = c.After, c.Before
-	c.reversed = !c.reversed
+	c.Rights, c.Wanted = c.Wanted, c.Rights
 	return c
 }
 
@@ -115,10 +113,7 @@ func (c Change) Lines() []string {
 	case kindFile, kindLine:
 		before, after = c.Before, c.After
 	case kindWord:
-		before, after = c.Key+" "+c.Before, c.Key
-		if c.reversed {
-			before, after = c.Key, c.Key+" "+c.After
-		}
+		before, after = strings.TrimSpace(c.Key+" "+c.Before), strings.TrimSpace(c.Key+" "+c.After)
 	case kindKey:
 		if c.Before != "" {
 			before = fmt.Sprintf("%q: %s", c.Key, c.Before)
@@ -129,13 +124,7 @@ func (c Change) Lines() []string {
 	default:
 		return nil
 	}
-	lines := []string{c.Path}
-	for _, part := range []struct{ sign, content string }{{"-", before}, {"+", after}} {
-		for line := range strings.Lines(part.content) {
-			lines = append(lines, part.sign+strings.TrimRight(line, "\n"))
-		}
-	}
-	return lines
+	return append([]string{c.Path}, text.Diff(before, after)...)
 }
 
 // settingKinds are the changes that programs have to be told about.
@@ -177,14 +166,7 @@ func Saved(dir string) ([]Change, error) {
 // PlanPackages plans the packages that changes install and remove. It refuses to remove what
 // no rule has named.
 func (n *Node) PlanPackages(ctx context.Context, changes []Change) ([]debian.Upgrade, error) {
-	var install, remove []string
-	for _, change := range changes {
-		if name, isNew := change.Package(); name != "" && isNew {
-			install = append(install, name)
-		} else if name != "" {
-			remove = append(remove, name)
-		}
-	}
+	install, remove := Packages(changes)
 	var all []debian.Upgrade
 	if len(install) > 0 {
 		added, err := n.Packages.NeededFor(ctx, install)
@@ -211,8 +193,11 @@ func (n *Node) PlanPackages(ctx context.Context, changes []Change) ([]debian.Upg
 // Unique returns changes without those that another rule asks for too.
 func Unique(changes []Change) []Change {
 	var unique []Change
+	seen := map[string]bool{}
 	for _, change := range changes {
-		if !slices.ContainsFunc(unique, func(c Change) bool { return reflect.DeepEqual(c, change) }) {
+		key, _ := json.Marshal(change) // It always works for texts and numbers.
+		if !seen[string(key)] {
+			seen[string(key)] = true
 			unique = append(unique, change)
 		}
 	}
@@ -233,7 +218,7 @@ func byKind(changes []Change, kinds ...string) []Change {
 
 // Apply makes changes, except those of packages.
 func (n *Node) Apply(ctx context.Context, changes []Change, log func(string)) error {
-	n.forget(ctx)
+	n = n.now(ctx)
 	settings := byKind(changes, settingKinds...)
 	for _, change := range settings {
 		if err := n.apply(change, log); err != nil {
@@ -255,7 +240,7 @@ func (n *Node) Apply(ctx context.Context, changes []Change, log func(string)) er
 // left out. It goes on after an error, because each step brings the node closer to its old
 // state.
 func (n *Node) Revert(ctx context.Context, changes []Change, log func(string)) error {
-	n.forget(ctx)
+	n = n.now(ctx)
 	var problems []error
 	revert := func(changes []Change) {
 		for _, change := range slices.Backward(changes) {
@@ -304,18 +289,22 @@ func (n *Node) apply(c Change, log func(string)) error {
 			}
 			for line := range strings.Lines(content) {
 				if line = strings.TrimRight(line, "\n"); isSetting(line, c.Key) {
-					return n.swap(c.Path, line, c.After, false)
+					return n.swap(c.Path, line, c.After)
 				}
 			}
 		}
-		return n.swap(c.Path, c.Before, c.After, c.New)
+		return n.swap(c.Path, c.Before, c.After)
 	case kindKey:
 		log("Change " + c.Path)
-		return n.setKey(c.Path, c.Key, c.After)
+		return n.setDockerKey(c.Key, c.After)
 	case kindWord:
 		log("Change " + c.Path)
 		return n.word(c, false)
 	case kindRights:
+		// Somebody can have removed the file, or changed it, since it was found.
+		if now, exists, err := n.rights(c.Path); err != nil || !exists || now != *c.Rights {
+			return err
+		}
 		log(fmt.Sprintf("Set the rights of %s to %04o", c.Path, c.Wanted.Mode))
 		return n.setRights(c.Path, *c.Wanted)
 	case kindValue:
@@ -366,26 +355,12 @@ func (n *Node) revert(c Change, log func(string)) error {
 			return err
 		}
 		log("Change " + c.Path)
-		if c.New {
-			return n.drop(c.Path, c.After)
-		}
-		return n.swap(c.Path, c.After, c.Before, false)
-	case kindKey:
-		log("Change " + c.Path)
-		return n.setKey(c.Path, c.Key, c.Before)
+		return n.swap(c.Path, c.After, c.Before)
+	case kindKey, kindValue, kindRights:
+		return n.apply(c.Reverse(), log)
 	case kindWord:
 		log("Change " + c.Path)
 		return n.word(c, true)
-	case kindRights:
-		now, exists, err := n.rights(c.Path)
-		if err != nil || !exists || now != *c.Wanted {
-			return err
-		}
-		log(fmt.Sprintf("Set the rights of %s to %04o", c.Path, c.Rights.Mode))
-		return n.setRights(c.Path, *c.Rights)
-	case kindValue:
-		log(fmt.Sprintf("Set %s to %s", strings.ReplaceAll(c.Path, "/", "."), c.Before))
-		return os.WriteFile(n.path("/proc/sys/"+c.Path), []byte(c.Before), 0o644) //nolint:gosec // The kernel decides about the rights.
 	case kindUnit:
 		return n.restoreUnit(c, log)
 	}
@@ -440,8 +415,9 @@ func (n *Node) replace(name, content string, mode uint32) error {
 	)
 }
 
-// swap puts one line in the place of another one, or at the end.
-func (n *Node) swap(name, before, after string, atEnd bool) error {
+// swap puts one line in the place of another one. Without a line before, it comes at the
+// end, and without one after, the line before goes.
+func (n *Node) swap(name, before, after string) error {
 	content, _, err := n.read(name)
 	if err != nil {
 		return err
@@ -450,14 +426,18 @@ func (n *Node) swap(name, before, after string, atEnd bool) error {
 	if content == "" {
 		lines = nil
 	}
-	if atEnd {
+	switch i := slices.Index(lines, before); {
+	case before == "":
 		lines = append(lines, after)
-	} else {
-		i := slices.Index(lines, before)
-		if i < 0 {
-			return fault.New("it has changed in the meantime")
-		}
+	case i < 0:
+		return fault.New("it has changed in the meantime")
+	case after == "":
+		lines = slices.Delete(lines, i, i+1)
+	default:
 		lines[i] = after
+	}
+	if len(lines) == 0 {
+		return n.replace(name, "", 0)
 	}
 	return n.replace(name, strings.Join(lines, "\n")+"\n", 0)
 }
@@ -484,18 +464,9 @@ func (n *Node) word(c Change, add bool) error {
 	return n.replace(c.Path, strings.Join(lines, "\n"), 0)
 }
 
-func (n *Node) drop(name, line string) error {
-	content, _, err := n.read(name)
-	if err != nil {
-		return err
-	}
-	lines := strings.Split(content, "\n")
-	i := slices.Index(lines, line)
-	return n.replace(name, strings.Join(slices.Delete(lines, i, i+1), "\n"), 0)
-}
-
-func (n *Node) keys(name string) (map[string]json.RawMessage, error) {
-	content, _, err := n.read(name)
+// dockerKeys returns the settings of Docker.
+func (n *Node) dockerKeys() (map[string]json.RawMessage, error) {
+	content, _, err := n.read(dockerConfig)
 	if err != nil {
 		return nil, err
 	}
@@ -504,14 +475,14 @@ func (n *Node) keys(name string) (map[string]json.RawMessage, error) {
 		return keys, nil
 	}
 	if err := json.Unmarshal([]byte(content), &keys); err != nil {
-		return nil, fault.Newf("%s is not valid JSON.", name)
+		return nil, fault.Newf("%s is not valid JSON.", dockerConfig)
 	}
 	return keys, nil
 }
 
-// setKey sets a setting in a JSON file, or removes it if the value is empty.
-func (n *Node) setKey(name, key, value string) error {
-	keys, err := n.keys(name)
+// setDockerKey sets a setting of Docker, or removes it if the value is empty.
+func (n *Node) setDockerKey(key, value string) error {
+	keys, err := n.dockerKeys()
 	if err != nil {
 		return err
 	}
@@ -520,18 +491,21 @@ func (n *Node) setKey(name, key, value string) error {
 		keys[key] = json.RawMessage(value)
 	}
 	if len(keys) == 0 { // Nobody had one before.
-		return os.Remove(n.path(name))
+		return os.Remove(n.path(dockerConfig))
 	}
 	data, err := json.MarshalIndent(keys, "", "  ")
 	if err != nil {
 		return err
 	}
-	return n.replace(name, string(data)+"\n", 0)
+	return n.replace(dockerConfig, string(data)+"\n", 0)
 }
 
-// key asks for a setting in a JSON file.
-func (d *Draft) key(path, key string, value any) error {
-	keys, err := d.node.keys(path)
+// docker asks for a setting of Docker, if it is there.
+func (d *Draft) docker(key string, value any) error {
+	if !d.node.exists(filepath.Dir(dockerConfig)) {
+		return nil
+	}
+	keys, err := d.node.dockerKeys()
 	if err != nil {
 		return err
 	}
@@ -546,7 +520,7 @@ func (d *Draft) key(path, key string, value any) error {
 		}
 	}
 	if now.String() != string(want) {
-		d.add(Change{Kind: kindKey, Path: path, Key: key, Before: now.String(), After: string(want)})
+		d.add(Change{Kind: kindKey, Path: dockerConfig, Key: key, Before: now.String(), After: string(want)})
 	}
 	return nil
 }
@@ -623,7 +597,7 @@ func (n *Node) takeEffect(changes []Change, log func(string)) error {
 	}
 	if touches(dockerConfig) && (!n.exists(dockerConfig) || run("dockerd", "--validate", "--config-file", dockerConfig)) {
 		// The containers go on during a restart only if Docker knows about it before.
-		keys, err := n.keys(dockerConfig)
+		keys, err := n.dockerKeys()
 		switch reloaded := run("systemctl", "reload", "docker.service"); {
 		case err != nil:
 			problems = append(problems, err)

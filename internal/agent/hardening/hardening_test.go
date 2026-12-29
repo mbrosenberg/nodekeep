@@ -2,6 +2,7 @@ package hardening_test
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -87,7 +88,7 @@ func put(t *testing.T, root, name, content string) {
 func TestRulesAreComplete(t *testing.T) {
 	seen := map[string]bool{}
 	for _, rule := range hardening.Rules {
-		if seen[rule.ID] || rule.ID == "" || rule.Title == "" || rule.Why == "" || !slices.Contains(hardening.Groups, rule.Group) {
+		if seen[rule.ID] || rule.ID == "" || rule.Title == "" || rule.Why == "" || rule.Group == "" {
 			t.Errorf("rule = %+v", rule)
 		}
 		seen[rule.ID] = true
@@ -128,14 +129,7 @@ func TestFixAndUndo(t *testing.T) {
 	}
 
 	log := func(string) {}
-	var add, remove []string
-	for _, change := range changes {
-		if name, install := change.Package(); install {
-			add = append(add, name)
-		} else if name != "" {
-			remove = append(remove, name)
-		}
-	}
+	add, remove := hardening.Packages(changes)
 	if len(add) > 0 {
 		if err := node.Packages.Add(t.Context(), log, add); err != nil {
 			t.Fatal(err)
@@ -166,6 +160,45 @@ func TestFixAndUndo(t *testing.T) {
 		if now[name] != content {
 			t.Errorf("%s is not as before:\n%s\nbut:\n%s", name, content, now[name])
 		}
+	}
+}
+
+// What decides who can sign in must change on trial.
+func TestSignInChangesOnTrial(t *testing.T) {
+	node, _ := newNode(t)
+	for id, finding := range check(t, node) {
+		for _, change := range finding.Changes {
+			for _, path := range []string{"/etc/ssh/", "/etc/sudoers", "/etc/pam.d/", "/usr/share/pam-configs/"} {
+				if strings.HasPrefix(change.Path, path) && change.Rights == nil && !finding.Rule.SignIn {
+					t.Errorf("%s changes %s, and is not on trial", id, change.Path)
+				}
+			}
+		}
+	}
+}
+
+func TestFindingsGrowOld(t *testing.T) {
+	node, host := newNode(t)
+	for _, name := range []string{"srv/fixed", "srv/open", "srv/gone"} {
+		put(t, host.Root, name, "")
+		if err := os.Chmod(filepath.Join(host.Root, name), 0o666); err != nil { //nolint:gosec // It has to be wrong.
+			t.Fatal(err)
+		}
+	}
+	finding := check(t, node, "everyone")["everyone"]
+	if err := errors.Join(os.Remove(filepath.Join(host.Root, "srv/gone")), os.Chmod(filepath.Join(host.Root, "srv/fixed"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	left := node.Left(finding)
+	if len(finding.Changes) != 3 || len(left.Changes) != 1 || left.Changes[0].Path != "/srv/open" {
+		t.Errorf("found %d, left = %+v", len(finding.Changes), left.Changes)
+	}
+	// The older finding does no harm either.
+	if err := node.Apply(t.Context(), finding.Changes, func(string) {}); err != nil {
+		t.Error(err)
+	}
+	if left := node.Left(finding); !left.Holds() {
+		t.Errorf("left = %+v", left)
 	}
 }
 

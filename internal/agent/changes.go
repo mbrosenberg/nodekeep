@@ -115,8 +115,8 @@ func (s *service) StreamRun(ctx context.Context, req *connect.Request[nodekeepv1
 		response := &nodekeepv1.StreamRunResponse{Run: runToProto(run)}
 		response.Run.Terminal = s.terminals.has(id)
 		if running != nil {
-			if trial := running.Trial(); trial != nil {
-				response.Run.Trial = &nodekeepv1.Trial{Question: trial.Question, EndTime: timestamppb.New(trial.Until)}
+			if trial := running.Question(); trial != nil {
+				response.Run.Trial = &nodekeepv1.Trial{Question: trial.Text, EndTime: timestamppb.New(trial.Until)}
 			}
 		}
 		for _, line := range lines {

@@ -133,7 +133,7 @@ func (s *service) ListAppVersions(ctx context.Context, req *connect.Request[node
 			return nil, err
 		}
 		if newer != nil {
-			newer.Changes = limited(apps.Diff(app.Compose, newerText))
+			newer.Changes = limited(text.Diff(app.Compose, newerText))
 		}
 		newer = &nodekeepv1.AppVersion{Version: int32(document.Version), CreateTime: timestamppb.New(document.CreatedAt), Actor: document.Actor} //nolint:gosec // It counts up from one.
 		newerText = app.Compose
@@ -336,7 +336,7 @@ func (s *service) planAppVersion(ctx context.Context, user store.User, verb, nam
 	if err := edit(&after); err != nil {
 		return nil, err
 	}
-	lines := apps.Diff(before.Compose, after.Compose)
+	lines := text.Diff(before.Compose, after.Compose)
 	samePins := maps.EqualFunc(before.Images, after.Images, platform.Pin.Equal)
 	if len(lines) == 0 && samePins {
 		return nil, fault.New("Nothing would change.")

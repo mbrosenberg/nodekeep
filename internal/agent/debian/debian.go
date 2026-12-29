@@ -105,7 +105,8 @@ func (p Packages) apt(ctx context.Context, log func(string), args ...string) err
 
 // NeededFor returns what comes along with packages that are not installed yet.
 func (p Packages) NeededFor(ctx context.Context, names []string) ([]Upgrade, error) {
-	return p.simulate(ctx, installOf(names)...)
+	output, err := p.simulate(ctx, installOf(names)...)
+	return readUpgrades(output), err
 }
 
 // Add installs packages, and nothing that NeededFor does not know.
@@ -114,6 +115,7 @@ func (p Packages) Add(ctx context.Context, log func(string), names []string) err
 }
 
 func installOf(names []string) []string {
+	// It fails instead of removing something else.
 	return append([]string{"install", "--yes", "--no-remove", "--no-install-recommends"}, names...)
 }
 
@@ -124,12 +126,12 @@ var removeLine = regexp.MustCompile(`^Remv (\S+) \[([^]]+)\]`)
 
 // RemovedWith returns packages with all others that need them.
 func (p Packages) RemovedWith(ctx context.Context, names []string) ([]Upgrade, error) {
-	output, err := p.Runner.Output(ctx, command.Command{Args: append([]string{"apt-get", "--simulate", "remove"}, names...), Timeout: 2 * time.Minute})
+	output, err := p.simulate(ctx, append([]string{"remove"}, names...)...)
 	if err != nil {
 		return nil, err
 	}
 	var gone []Upgrade
-	for line := range strings.Lines(string(output)) {
+	for line := range strings.Lines(output) {
 		if match := removeLine.FindStringSubmatch(line); match != nil {
 			gone = append(gone, Upgrade{Package: match[1], From: match[2]})
 		}
@@ -204,21 +206,38 @@ func (p Packages) Refresh(ctx context.Context, log func(string)) error {
 
 // Upgrades returns all packages for which the lists have a newer version.
 func (p Packages) Upgrades(ctx context.Context) ([]Upgrade, error) {
-	return p.simulate(ctx, "dist-upgrade")
+	return p.upgrades(ctx, "dist-upgrade")
 }
 
 // Needed returns what an upgrade of some packages alone would install.
 func (p Packages) Needed(ctx context.Context, names []string) ([]Upgrade, error) {
-	return p.simulate(ctx, upgradeOf(names)...)
+	return p.upgrades(ctx, upgradeOf(names)...)
 }
 
 func upgradeOf(names []string) []string {
-	// It fails instead of removing something else.
-	return append([]string{"install", "--yes", "--no-remove", "--only-upgrade", "--no-install-recommends"}, names...)
+	return installOf(append([]string{"--only-upgrade"}, names...))
 }
 
-func (p Packages) simulate(ctx context.Context, args ...string) ([]Upgrade, error) {
+// simulate returns what apt would do.
+func (p Packages) simulate(ctx context.Context, args ...string) (string, error) {
 	output, err := p.Runner.Output(ctx, command.Command{Args: append([]string{"apt-get", "--simulate"}, args...), Timeout: 2 * time.Minute})
+	return string(output), err
+}
+
+func readUpgrades(simulation string) []Upgrade {
+	var upgrades []Upgrade
+	for line := range strings.Lines(simulation) {
+		if match := installLine.FindStringSubmatch(line); match != nil {
+			upgrades = append(upgrades, Upgrade{Package: match[1], From: match[2], To: match[3]})
+		}
+	}
+	slices.SortFunc(upgrades, func(a, b Upgrade) int { return cmp.Compare(a.Package, b.Package) })
+	return upgrades
+}
+
+// upgrades returns what apt would install, with the sources of the packages.
+func (p Packages) upgrades(ctx context.Context, args ...string) ([]Upgrade, error) {
+	output, err := p.simulate(ctx, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -226,13 +245,10 @@ func (p Packages) simulate(ctx context.Context, args ...string) ([]Upgrade, erro
 	if err != nil {
 		return nil, err
 	}
-	var upgrades []Upgrade
-	for line := range strings.Lines(string(output)) {
-		if match := installLine.FindStringSubmatch(line); match != nil {
-			upgrades = append(upgrades, Upgrade{Package: match[1], Source: cmp.Or(sources[match[1]], match[1]), From: match[2], To: match[3]})
-		}
+	upgrades := readUpgrades(output)
+	for i, upgrade := range upgrades {
+		upgrades[i].Source = cmp.Or(sources[upgrade.Package], upgrade.Package)
 	}
-	slices.SortFunc(upgrades, func(a, b Upgrade) int { return cmp.Compare(a.Package, b.Package) })
 	return upgrades, p.addSourceVersions(ctx, upgrades)
 }
 

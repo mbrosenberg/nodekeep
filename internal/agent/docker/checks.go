@@ -43,6 +43,17 @@ func (c Confinement) Root() bool {
 	return user == "" || user == "root" || user == "0"
 }
 
+// Powers returns what gives a container power over the node or other containers, in words.
+func (c Confinement) Powers() []string {
+	var powers []string
+	for _, check := range c.Checks() {
+		if check.Power && !check.Passed {
+			powers = append(powers, check.Bad)
+		}
+	}
+	return powers
+}
+
 // Checks judges how a container is confined.
 func (c Confinement) Checks() []Check {
 	user, _, _ := strings.Cut(c.User, ":")

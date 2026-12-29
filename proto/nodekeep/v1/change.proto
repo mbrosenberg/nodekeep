@@ -259,4 +259,5 @@ enum Topic {
   TOPIC_SECRETS = 3;
   TOPIC_DOCKER = 4;
   TOPIC_SECURITY = 5;
+  TOPIC_HARDENING = 6;
 }

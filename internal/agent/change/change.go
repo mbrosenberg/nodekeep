@@ -35,6 +35,9 @@ const (
 	maxPlans = 20
 	// resultLifetime is how long the result of a run can be read.
 	resultLifetime = 15 * time.Minute
+	// recoveryLifetime is how long a repair is tried again. Later, the node may have
+	// changed on purpose.
+	recoveryLifetime = 24 * time.Hour
 	// undoTimeout bounds each step that takes something back.
 	undoTimeout = 10 * time.Minute
 )
@@ -92,6 +95,22 @@ type Step struct {
 	// Disconnects tells that the step cuts the connection of the browser. The step waits
 	// until the browser shows the run, which connects again by itself.
 	Disconnects bool
+	// Trial lets the user find out whether everything still works. Without an answer, the
+	// step goes back. It may be nil.
+	Trial *Trial
+	// Recovery is the change that repairs the node if the agent ends after this step and
+	// before the end of the run, or before the user has agreed in a trial. It may be nil.
+	Recovery *nodekeepv1.Change
+}
+
+// Trial is a time in which the user tries what a step has changed.
+type Trial struct {
+	// Question is what the user should try.
+	Question string
+	Lifetime time.Duration
+	// Otherwise goes on with the run if nobody has agreed in time. Without it, the run
+	// fails, and all of it goes back.
+	Otherwise func(run *Run)
 }
 
 // Planner says what a change will do, without changing anything.
@@ -123,8 +142,6 @@ type Engine struct {
 	plans   map[string]*waiting
 	running map[string]*Run
 	results map[string]keptResult
-	// recoveries repair what the last runs have left behind, as JSON.
-	recoveries []string
 }
 
 type keptResult struct {
@@ -149,10 +166,8 @@ func NewEngine(ctx context.Context, db *store.Store, bus *events.Bus) (*Engine, 
 		at := engine.now()
 		run.Status, run.FinishedAt, run.Summary, run.Undo = store.RunFailed, &at, "Nodekeep was restarted during this run.", ""
 		if run.Recovery != "" {
-			engine.recoveries = append(engine.recoveries, run.Recovery)
 			run.Summary += " Another run brings the node back to how it was before."
 		}
-		run.Recovery = ""
 		if err := db.UpdateRun(ctx, run); err != nil {
 			return nil, err
 		}
@@ -289,10 +304,10 @@ func (e *Engine) Apply(ctx context.Context, user store.User, id string, confirm 
 // Perform plans a change and starts it at once. Jobs use it, for changes that only
 // look at things.
 func (e *Engine) Perform(ctx context.Context, actor string, change *nodekeepv1.Change) (store.Run, error) {
-	return e.perform(ctx, actor, change, true)
+	return e.perform(ctx, actor, change, true, "")
 }
 
-func (e *Engine) perform(ctx context.Context, actor string, change *nodekeepv1.Change, readOnly bool) (store.Run, error) {
+func (e *Engine) perform(ctx context.Context, actor string, change *nodekeepv1.Change, readOnly bool, undoes string) (store.Run, error) {
 	user := store.User{Subject: actor, Name: actor}
 	plan, kind, err := e.plan(ctx, user, change)
 	if err != nil {
@@ -302,7 +317,7 @@ func (e *Engine) perform(ctx context.Context, actor string, change *nodekeepv1.C
 		return store.Run{}, errors.New("a job must not change anything")
 	}
 	e.mu.Lock()
-	run, err := e.reserve(user, kind, plan, "")
+	run, err := e.reserve(user, kind, plan, undoes)
 	e.mu.Unlock()
 	if err != nil {
 		return store.Run{}, err
@@ -310,20 +325,22 @@ func (e *Engine) perform(ctx context.Context, actor string, change *nodekeepv1.C
 	return e.start(ctx, run)
 }
 
-// Recover repairs what runs have left behind when the agent ended during them. All
-// planners have to be there.
+// Recoverer is who repairs the node after an interruption, in the history.
+const Recoverer = "Nodekeep"
+
+// Recover repairs what runs have left behind when the agent ended during them. It tries
+// again at each start for a day, until it has worked. All planners have to be there.
 func (e *Engine) Recover(ctx context.Context) error {
-	var failed error
-	for _, encoded := range e.recoveries {
+	broken, err := e.store.RunsToRecover(ctx, e.now().Add(-recoveryLifetime))
+	for _, run := range broken {
 		change := &nodekeepv1.Change{}
-		err := protojson.Unmarshal([]byte(encoded), change)
-		if err == nil {
-			_, err = e.perform(ctx, "Nodekeep", change, false)
+		problem := protojson.Unmarshal([]byte(run.Recovery), change)
+		if problem == nil {
+			_, problem = e.perform(ctx, Recoverer, change, false, run.ID)
 		}
-		failed = errors.Join(failed, err)
+		err = errors.Join(err, problem)
 	}
-	e.recoveries = nil
-	return failed
+	return err
 }
 
 // reserve makes the run and takes its locks. The caller holds e.mu.

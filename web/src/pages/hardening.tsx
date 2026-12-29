@@ -3,7 +3,7 @@ import { type HardeningRule, HardeningState, type ListHardeningResponse } from '
 import { Actions, Button, ChangeButton, Filters } from '../ui/action'
 import { TextField } from '../ui/form'
 import { when } from '../ui/format'
-import { Lines, Load, Section, Status, type Tone } from '../ui/parts'
+import { Empty, Lines, Load, Section, Status, type Tone } from '../ui/parts'
 import { usePropose } from '../ui/propose'
 import { SecurityFrame } from './security'
 import { useHardening } from './vulnerabilities'
@@ -17,7 +17,8 @@ const states: Record<HardeningState, { tone: Tone; text: string }> = {
 }
 
 const filters: { title: string; matches: (rule: HardeningRule) => boolean }[] = [
-  { title: 'Open', matches: (rule) => rule.state === HardeningState.OPEN || rule.state === HardeningState.RESTART },
+  { title: 'Open', matches: (rule) => rule.state === HardeningState.OPEN },
+  { title: 'After a restart', matches: (rule) => rule.state === HardeningState.RESTART },
   { title: 'Accepted', matches: (rule) => rule.state === HardeningState.ACCEPTED },
   { title: 'All', matches: () => true },
 ]
@@ -30,7 +31,7 @@ export function HardeningPage() {
       text={data && (data.checkTime ? `Checked ${when(data.checkTime)}. The rules follow the CIS Benchmark for Debian 13, Level 1 Server.` : 'Nobody has compared the node with the rules yet.')}
       actions={<ChangeButton word="Check" subject="the hardening" change={{ case: 'checkHardening', value: {} }} />}
     >
-      <Load from={hardening}>{(data) => (data.checkTime ? <Rules data={data} /> : <p className="font-sans">Start a check to see how well this node is protected.</p>)}</Load>
+      <Load from={hardening}>{(data) => (data.checkTime ? <Rules data={data} /> : <Empty>Start a check to see how well this node is protected.</Empty>)}</Load>
     </SecurityFrame>
   )
 }
@@ -47,13 +48,13 @@ function Rules({ data }: { data: ListHardeningResponse }) {
         <Filters filters={filters.map(({ title, matches }) => `${title} ${data.rules.filter(matches).length}`)} chosen={filter} onChoose={setFilter} />
         {fixable.length > 1 && <Button word="Fix all" className="ml-auto" disabled={propose.isPending} onClick={() => propose.mutate({ case: 'fixHardening', value: {} })} />}
       </div>
-      {shown.length === 0 && <p className="font-sans">{filter === 0 ? 'Nothing is open.' : 'There is none.'}</p>}
+      {shown.length === 0 && <Empty>{filter === 0 ? 'Nothing is open.' : 'There is none.'}</Empty>}
       {groups.map((group) => {
         const rules = data.rules.filter((rule) => rule.group === group)
         const rows = shown.filter((rule) => rule.group === group)
         return (
           rows.length > 0 && (
-            <Section key={group} title={group} note={`${rules.filter((rule) => rule.state !== HardeningState.OPEN).length} of ${rules.length}`}>
+            <Section key={group} title={group} note={`${rules.filter((rule) => rule.state === HardeningState.FULFILLED).length} of ${rules.length}`}>
               <Lines>
                 {rows.map((rule) => (
                   <Rule key={rule.id} rule={rule} />

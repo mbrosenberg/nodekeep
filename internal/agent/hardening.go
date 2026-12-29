@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -28,10 +27,8 @@ const (
 	// kindHardening is what the user has decided about a rule, by its ID.
 	kindHardening = "hardening"
 	factHardening = "hardening"
+	factSlowRules = "hardening-slow"
 	hardeningLock = "hardening"
-
-	// maxReason bounds why something is accepted.
-	maxReason = 500
 )
 
 // hardeningDecision says whether a rule may stay open.
@@ -40,11 +37,24 @@ type hardeningDecision struct {
 	Reason   string `json:"reason,omitempty"`
 }
 
+// ruleReport is what the last check has found about one rule. A fix looks at the node
+// again, so the changes themselves are not stored.
+type ruleReport struct {
+	Holds    bool     `json:"holds,omitempty"`
+	Fixable  bool     `json:"fixable,omitempty"`
+	Restart  bool     `json:"restart,omitempty"`
+	Problems []string `json:"problems,omitempty"`
+}
+
 // hardeningReport is what the last check has found, by the IDs of the rules.
 type hardeningReport struct {
-	At       time.Time                    `json:"at"`
-	Findings map[string]hardening.Finding `json:"findings"`
+	At    time.Time             `json:"at"`
+	Rules map[string]ruleReport `json:"rules"`
 }
+
+// slowFindings are those of the rules that read the whole disk, by their IDs. Nobody wants
+// to wait for them again before a fix.
+type slowFindings map[string]hardening.Finding
 
 func (s *service) registerHardening() {
 	s.Hardening.Containers = s.foreignContainers
@@ -70,13 +80,7 @@ func (s *service) foreignContainers(ctx context.Context) ([]hardening.Container,
 		if err != nil {
 			return nil, err
 		}
-		item := hardening.Container{Name: container.Name}
-		for _, check := range detail.Confinement.Checks() {
-			if check.Power && !check.Passed {
-				item.Problems = append(item.Problems, check.Bad)
-			}
-		}
-		found = append(found, item)
+		found = append(found, hardening.Container{Name: container.Name, Problems: detail.Confinement.Powers()})
 	}
 	return found, nil
 }
@@ -109,27 +113,32 @@ func (s *service) ListHardening(ctx context.Context, _ *connect.Request[nodekeep
 		response.CheckTime = timestamppb.New(report.At)
 	}
 	for _, rule := range hardening.Rules {
-		finding, checked := report.Findings[rule.ID]
+		found, checked := report.Rules[rule.ID]
 		if !checked {
 			continue
 		}
-		item := &nodekeepv1.HardeningRule{Id: rule.ID, Group: rule.Group, Title: rule.Title, Why: rule.Why, CanFix: finding.Fixable(), Problems: finding.Details}
-		if finding.Blocked != "" {
-			item.Problems = append(item.Problems, finding.Blocked)
+		item := &nodekeepv1.HardeningRule{
+			Id: rule.ID, Group: rule.Group, Title: rule.Title, Why: rule.Why, CanFix: found.Fixable, Problems: found.Problems, State: found.state(decisions[rule.ID]),
 		}
-		switch decision := decisions[rule.ID]; {
-		case finding.Holds():
-			item.State = nodekeepv1.HardeningState_HARDENING_STATE_FULFILLED
-		case decision.Accepted:
-			item.State, item.Reason = nodekeepv1.HardeningState_HARDENING_STATE_ACCEPTED, decision.Reason
-		case finding.Restart && len(finding.Changes) == 0:
-			item.State = nodekeepv1.HardeningState_HARDENING_STATE_RESTART
-		default:
-			item.State = nodekeepv1.HardeningState_HARDENING_STATE_OPEN
+		if item.GetState() == nodekeepv1.HardeningState_HARDENING_STATE_ACCEPTED {
+			item.Reason = decisions[rule.ID].Reason
 		}
 		response.Rules = append(response.Rules, item)
 	}
 	return connect.NewResponse(response), nil
+}
+
+// state says how a rule counts after a decision about it.
+func (r ruleReport) state(decision hardeningDecision) nodekeepv1.HardeningState {
+	switch {
+	case r.Holds:
+		return nodekeepv1.HardeningState_HARDENING_STATE_FULFILLED
+	case decision.Accepted:
+		return nodekeepv1.HardeningState_HARDENING_STATE_ACCEPTED
+	case r.Restart:
+		return nodekeepv1.HardeningState_HARDENING_STATE_RESTART
+	}
+	return nodekeepv1.HardeningState_HARDENING_STATE_OPEN
 }
 
 // checkHardening compares the node with rules, and keeps what was found about the others.
@@ -138,21 +147,39 @@ func (s *service) checkHardening(ctx context.Context, rules []hardening.Rule) (h
 	if err != nil {
 		return hardeningReport{}, err
 	}
+	return s.reportHardening(ctx, findings)
+}
+
+func (s *service) reportHardening(ctx context.Context, findings []hardening.Finding) (hardeningReport, error) {
 	report, err := optionalFact[hardeningReport](ctx, s.Store, factHardening, nodeTarget)
 	if err != nil {
 		return hardeningReport{}, err
 	}
-	if report.Findings == nil {
-		report.Findings = map[string]hardening.Finding{}
+	if report.Rules == nil {
+		report.Rules = map[string]ruleReport{}
 	}
 	report.At = time.Now()
-	for _, finding := range findings {
-		report.Findings[finding.Rule.ID] = finding
+	slow, err := optionalFact[slowFindings](ctx, s.Store, factSlowRules, nodeTarget)
+	if err != nil {
+		return hardeningReport{}, err
 	}
-	return report, s.Store.SaveFact(ctx, factHardening, nodeTarget, report)
+	if slow == nil {
+		slow = slowFindings{}
+	}
+	for _, finding := range findings {
+		found := ruleReport{Holds: finding.Holds(), Fixable: finding.Fixable(), Restart: finding.Restart && len(finding.Changes) == 0, Problems: finding.Details}
+		if finding.Blocked != "" {
+			found.Problems = append(found.Problems, finding.Blocked)
+		}
+		report.Rules[finding.Rule.ID] = found
+		if finding.Rule.Slow {
+			slow[finding.Rule.ID] = finding
+		}
+	}
+	return report, errors.Join(s.Store.SaveFact(ctx, factHardening, nodeTarget, report), s.Store.SaveFact(ctx, factSlowRules, nodeTarget, slow))
 }
 
-// openRules returns the rules that are neither fulfilled nor accepted.
+// openRules returns the rules that wait for a fix or a decision.
 func (s *service) openRules(ctx context.Context, report hardeningReport) ([]hardening.Rule, error) {
 	decisions, err := s.decisions(ctx)
 	if err != nil {
@@ -160,7 +187,7 @@ func (s *service) openRules(ctx context.Context, report hardeningReport) ([]hard
 	}
 	var open []hardening.Rule
 	for _, rule := range hardening.Rules {
-		if finding, checked := report.Findings[rule.ID]; checked && !finding.Holds() && !decisions[rule.ID].Accepted {
+		if found, checked := report.Rules[rule.ID]; checked && found.state(decisions[rule.ID]) == nodekeepv1.HardeningState_HARDENING_STATE_OPEN {
 			open = append(open, rule)
 		}
 	}
@@ -176,7 +203,7 @@ func summaryOf(open int) string {
 
 func (s *service) planCheckHardening(context.Context, store.User, *nodekeepv1.Change) (*change.Plan, error) {
 	return &change.Plan{
-		Title: "Check the hardening", ReadOnly: true, Locks: []string{hardeningLock}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_SECURITY},
+		Title: "Check the hardening", ReadOnly: true, Locks: []string{hardeningLock}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_HARDENING},
 		Steps: []change.Step{{Title: "Compare the node with " + text.Count(len(hardening.Rules), "rule", "rules"), Do: func(ctx context.Context, run *change.Run) error {
 			report, err := s.checkHardening(ctx, hardening.Rules)
 			if err != nil {
@@ -192,23 +219,37 @@ func (s *service) planCheckHardening(context.Context, store.User, *nodekeepv1.Ch
 	}, nil
 }
 
+// quickRules returns those that do not read the whole disk.
+func quickRules(rules []hardening.Rule) []hardening.Rule {
+	return slices.DeleteFunc(slices.Clone(rules), func(rule hardening.Rule) bool { return rule.Slow })
+}
+
 // checkHardeningAgain says what is still open after a change. What was done before stays
 // if that fails.
 func (s *service) checkHardeningAgain(changed []hardening.Rule) change.Step {
 	return change.Step{Title: "Check again", Do: func(ctx context.Context, run *change.Run) error {
-		rules := slices.DeleteFunc(slices.Clone(hardening.Rules), func(rule hardening.Rule) bool {
-			return rule.Slow && !slices.ContainsFunc(changed, func(r hardening.Rule) bool { return r.ID == rule.ID })
-		})
-		report, err := s.checkHardening(ctx, rules)
+		findings, err := s.Hardening.Check(ctx, quickRules(hardening.Rules))
+		if err == nil {
+			var slow slowFindings
+			slow, err = optionalFact[slowFindings](ctx, s.Store, factSlowRules, nodeTarget)
+			for id, finding := range slow {
+				finding.Rule, _ = hardening.Find(id)
+				findings = append(findings, s.Hardening.Left(finding))
+			}
+		}
+		var report hardeningReport
+		if err == nil {
+			report, err = s.reportHardening(ctx, findings)
+		}
 		if err != nil {
 			run.Warn(err.Error())
 			return nil
 		}
 		holding := 0
 		for _, rule := range changed {
-			if finding := report.Findings[rule.ID]; finding.Restart {
+			if found := report.Rules[rule.ID]; found.Restart {
 				run.Log("This holds after the next restart of the node: " + rule.Title)
-			} else if !finding.Holds() {
+			} else if !found.Holds {
 				run.Warn("This is still open: " + rule.Title)
 			} else {
 				holding++
@@ -238,18 +279,18 @@ type fix struct {
 // draftFix compares the node with rules once more, because it may have changed since the
 // last check. Reading the whole disk again would take too long.
 func (s *service) draftFix(ctx context.Context, rules []hardening.Rule) (fix, error) {
-	report, err := optionalFact[hardeningReport](ctx, s.Store, factHardening, nodeTarget)
+	slow, err := optionalFact[slowFindings](ctx, s.Store, factSlowRules, nodeTarget)
 	if err != nil {
 		return fix{}, err
 	}
-	findings, err := s.Hardening.Check(ctx, slices.DeleteFunc(slices.Clone(rules), func(rule hardening.Rule) bool { return rule.Slow }))
+	findings, err := s.Hardening.Check(ctx, quickRules(rules))
 	if err != nil {
 		return fix{}, err
 	}
 	for _, rule := range rules {
-		if finding, ok := report.Findings[rule.ID]; ok && rule.Slow {
+		if finding, ok := slow[rule.ID]; ok {
 			finding.Rule = rule
-			findings = append(findings, finding)
+			findings = append(findings, s.Hardening.Left(finding))
 		}
 	}
 	var draft fix
@@ -298,27 +339,14 @@ func (s *service) planFixHardening(ctx context.Context, _ store.User, c *nodekee
 }
 
 func (s *service) planFix(asked []hardening.Rule, draft fix) *change.Plan {
-	plan := &change.Plan{
-		Title: "Fix " + text.Count(len(draft.rules), "rule", "rules"), Locks: []string{hardeningLock, packagesLock}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_SECURITY},
-	}
+	all := slices.Concat(draft.settings, draft.access)
+	plan := hardeningPlan("Fix "+text.Count(len(draft.rules), "rule", "rules"), all, draft.packages)
 	if len(draft.rules) == 1 {
 		plan.Title = "Fix: " + draft.rules[0].Title
 	}
 	for _, rule := range draft.rules {
 		if rule.Warning != "" && !slices.Contains(plan.Warnings, rule.Warning) {
 			plan.Warnings = append(plan.Warnings, rule.Warning)
-		}
-	}
-	for _, upgrade := range draft.packages {
-		plan.Differences = append(plan.Differences, &nodekeepv1.Difference{Label: upgrade.Package, Before: cmp.Or(upgrade.From, "not installed"), After: cmp.Or(upgrade.To, "removed")})
-	}
-	all := slices.Concat(draft.settings, draft.access)
-	docker := false
-	for _, item := range all {
-		plan.Lines = append(plan.Lines, item.Lines()...)
-		docker = docker || item.RestartsDocker()
-		if label, before, after := item.Describe(); label != "" {
-			plan.Differences = append(plan.Differences, &nodekeepv1.Difference{Label: label, Before: before, After: after})
 		}
 	}
 
@@ -328,26 +356,18 @@ func (s *service) planFix(asked []hardening.Rule, draft fix) *change.Plan {
 		return &nodekeepv1.Change{Change: &nodekeepv1.Change_RestoreHardening{RestoreHardening: &nodekeepv1.RestoreHardening{KeptId: id}}}
 	}
 	undoSettings, undoAccess := restore(settingsID), restore(accessID)
-	hasSettings := len(draft.settings) > 0 || len(draft.packages) > 0
 	switch {
-	case !hasSettings:
+	case len(draft.settings) == 0:
 		plan.Undo = undoAccess
 	case len(draft.access) == 0:
 		plan.Undo = undoSettings
 	default:
 		plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_Several{Several: &nodekeepv1.Several{Changes: []*nodekeepv1.Change{undoAccess, undoSettings}}}}
 	}
-	undo := plan.Undo
 
-	plan.Steps = []change.Step{{Title: "Keep how it is today", Do: func(ctx context.Context, run *change.Run) error {
-		now, err := s.draftFix(ctx, asked)
-		if err != nil {
-			return err
-		}
-		if !reflect.DeepEqual(now.settings, draft.settings) || !reflect.DeepEqual(now.access, draft.access) || !slices.Equal(now.packages, draft.packages) {
-			return fault.New("The node has changed in the meantime. Make the change again.")
-		}
-		if hasSettings {
+	plan.Steps = guarded([]change.Step{{Title: "Keep how it is today", Recovery: plan.Undo, Do: func(ctx context.Context, run *change.Run) error {
+		var err error
+		if len(draft.settings) > 0 {
 			err = hardening.Save(settingsDir, draft.settings)
 		}
 		if len(draft.packages) > 0 {
@@ -356,27 +376,24 @@ func (s *service) planFix(asked []hardening.Rule, draft fix) *change.Plan {
 		if len(draft.access) > 0 {
 			err = errors.Join(err, hardening.Save(accessDir, draft.access))
 		}
-		if err != nil {
-			return err
+		return err
+	}}}, func(ctx context.Context) error {
+		now, err := s.draftFix(ctx, asked)
+		if err == nil && (!reflect.DeepEqual(now.settings, draft.settings) || !reflect.DeepEqual(now.access, draft.access) || !slices.Equal(now.packages, draft.packages)) {
+			err = fault.New("The node has changed in the meantime. Make the change again.")
 		}
-		return run.SetRecovery(undo)
-	}}}
+		return err
+	})
 	if len(draft.packages) > 0 {
-		var added, removed []string
-		for _, item := range all {
-			if name, install := item.Package(); install {
-				added = append(added, name)
-			} else if name != "" {
-				removed = append(removed, name)
-			}
+		added, removed := hardening.Packages(all)
+		var parts []string
+		if len(added) > 0 {
+			parts = append(parts, "install "+strings.Join(added, ", "))
 		}
-		title := "Install " + strings.Join(added, ", ")
-		if len(added) == 0 {
-			title = "Remove " + strings.Join(removed, ", ")
-		} else if len(removed) > 0 {
-			title += ", and remove " + strings.Join(removed, ", ")
+		if len(removed) > 0 {
+			parts = append(parts, "remove "+strings.Join(removed, ", "))
 		}
-		plan.Steps = append(plan.Steps, change.Step{Title: title, Do: func(ctx context.Context, run *change.Run) error {
+		plan.Steps = append(plan.Steps, change.Step{Title: text.Capitalize(strings.Join(parts, ", and ")), Do: func(ctx context.Context, run *change.Run) error {
 			if len(added) > 0 {
 				if err := s.Packages.Add(ctx, run.Log, added); err != nil {
 					return err
@@ -388,47 +405,57 @@ func (s *service) planFix(asked []hardening.Rule, draft fix) *change.Plan {
 			return nil
 		}, Undo: func(ctx context.Context, run *change.Run) error { return s.Packages.Restore(ctx, settingsDir, run.Log) }})
 	}
+	step := func(title string, changes []hardening.Change) change.Step {
+		return change.Step{
+			Title: title, Disconnects: restartsDocker(changes),
+			Do:   func(ctx context.Context, run *change.Run) error { return s.Hardening.Apply(ctx, changes, run.Log) },
+			Undo: func(ctx context.Context, run *change.Run) error { return s.Hardening.Revert(ctx, changes, run.Log) },
+		}
+	}
 	if len(draft.settings) > 0 {
-		plan.Steps = append(plan.Steps, change.Step{
-			Title: "Change the settings", Disconnects: docker,
-			Do: func(ctx context.Context, run *change.Run) error {
-				return s.Hardening.Apply(ctx, draft.settings, run.Log)
-			},
-			Undo: func(ctx context.Context, run *change.Run) error {
-				return s.Hardening.Revert(ctx, draft.settings, run.Log)
-			},
-		})
+		plan.Steps = append(plan.Steps, step("Change the settings", draft.settings))
 	}
 	if len(draft.access) > 0 {
 		plan.Warnings = append(plan.Warnings, "How people sign in to the console changes on trial. It goes back by itself unless you press Keep within "+text.Count(int(s.Trial.Minutes()), "minute", "minutes")+".")
-		plan.Steps = append(plan.Steps, change.Step{
-			Title: "Change how people sign in, and wait for you",
-			Do: func(ctx context.Context, run *change.Run) error {
-				if err := s.Hardening.Apply(ctx, draft.access, run.Log); err != nil {
-					return err
-				}
-				kept, err := run.Wait("Can you still sign in? Open a new SSH connection to the node, and try sudo there.", s.Trial)
-				if err != nil || kept {
-					return err
-				}
-				if !hasSettings {
-					return fault.New("Nobody has pressed Keep in time.")
-				}
-				if err := s.Hardening.Revert(ctx, draft.access, run.Log); err != nil {
-					return err
-				}
+		access := step("Change how people sign in, and wait for you", draft.access)
+		access.Trial = &change.Trial{Question: "Can you still sign in? Open a new SSH connection to the node, and try sudo there.", Lifetime: s.Trial}
+		if len(draft.settings) > 0 {
+			access.Trial.Otherwise = func(run *change.Run) {
 				run.SetUndo(undoSettings)
 				run.SetSummary("The settings hold now. How people sign in is as before, because nobody has pressed Keep in time.")
-				run.Warn("How people sign in is as before, because nobody has pressed Keep in time.")
-				return nil
-			},
-			Undo: func(ctx context.Context, run *change.Run) error {
-				return s.Hardening.Revert(ctx, draft.access, run.Log)
-			},
-		})
+			}
+		}
+		plan.Steps = append(plan.Steps, access)
 	}
-	plan.Steps = append(plan.Steps, change.Step{Title: "Leave it like that", Do: func(_ context.Context, run *change.Run) error { return run.SetRecovery(nil) }}, s.checkHardeningAgain(draft.rules))
+	plan.Steps = append(plan.Steps, s.checkHardeningAgain(draft.rules))
 	return plan
+}
+
+// hardeningPlan describes changes and packages.
+func hardeningPlan(title string, changes []hardening.Change, packages []debian.Upgrade) *change.Plan {
+	plan := &change.Plan{Title: title, Locks: []string{hardeningLock, packagesLock}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_HARDENING}}
+	for _, item := range packages {
+		plan.Differences = append(plan.Differences, packageDifference(item.Package, item.From, item.To))
+	}
+	more := 0
+	for _, item := range changes {
+		plan.Lines = append(plan.Lines, item.Lines()...)
+		switch label, before, after := item.Describe(); {
+		case label == "":
+		case len(plan.Differences) < maxLines:
+			plan.Differences = append(plan.Differences, &nodekeepv1.Difference{Label: label, Before: before, After: after})
+		default:
+			more++
+		}
+	}
+	if more > 0 {
+		plan.Differences = append(plan.Differences, &nodekeepv1.Difference{Label: "More like that", After: text.Count(more, "change", "changes")})
+	}
+	return plan
+}
+
+func restartsDocker(changes []hardening.Change) bool {
+	return slices.ContainsFunc(changes, hardening.Change.RestartsDocker)
 }
 
 func (s *service) planRestoreHardening(_ context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
@@ -445,20 +472,17 @@ func (s *service) planRestoreHardening(_ context.Context, _ store.User, c *nodek
 	if err != nil && !errors.Is(err, debian.ErrNothingKept) {
 		return nil, err
 	}
-	plan := &change.Plan{
-		Title: "Bring back how the node was", Locks: []string{hardeningLock, packagesLock}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_SECURITY},
-		OnFailure: "What was brought back already stays.", Summary: "The node is as it was before.",
-	}
-	for _, upgrade := range packages {
-		plan.Differences = append(plan.Differences, &nodekeepv1.Difference{Label: upgrade.Package, Before: cmp.Or(upgrade.To, "removed"), After: cmp.Or(upgrade.From, "removed")})
-	}
+	var reversed []hardening.Change
 	for _, item := range changes {
-		plan.Lines = append(plan.Lines, item.Reverse().Lines()...)
-		if label, before, after := item.Describe(); label != "" {
-			plan.Differences = append(plan.Differences, &nodekeepv1.Difference{Label: label, Before: after, After: before})
-		}
+		reversed = append(reversed, item.Reverse())
 	}
-	plan.Steps = []change.Step{{Title: "Take back the settings", Do: func(ctx context.Context, run *change.Run) error { return s.Hardening.Revert(ctx, changes, run.Log) }}}
+	var older []debian.Upgrade
+	for _, item := range packages {
+		older = append(older, debian.Upgrade{Package: item.Package, From: item.To, To: item.From})
+	}
+	plan := hardeningPlan("Bring back how the node was", reversed, older)
+	plan.OnFailure, plan.Summary = "What was brought back already stays.", "The node is as it was before."
+	plan.Steps = []change.Step{{Title: "Take back the settings", Disconnects: restartsDocker(changes), Do: func(ctx context.Context, run *change.Run) error { return s.Hardening.Revert(ctx, changes, run.Log) }}}
 	if len(packages) > 0 {
 		plan.Steps = append(plan.Steps, change.Step{Title: "Take back the packages", Do: func(ctx context.Context, run *change.Run) error {
 			return s.Packages.Restore(ctx, dir, run.Log)
@@ -481,19 +505,15 @@ func (s *service) planAcceptHardening(ctx context.Context, user store.User, c *n
 	before := decisions[rule.ID]
 	after := hardeningDecision{Accepted: request.GetAccepted()}
 	if after.Accepted {
-		after.Reason = strings.TrimSpace(request.GetReason())
-		if after.Reason == "" {
-			return nil, fault.New("Say why, so that you still know it later.")
-		}
-		if len(after.Reason) > maxReason {
-			return nil, fault.New("The reason is too long.")
+		if after.Reason, err = checkReason(request.GetReason()); err != nil {
+			return nil, err
 		}
 	}
 	if before == after {
 		return nil, fault.New("It is like that already.")
 	}
 	plan := &change.Plan{
-		Title: "Accept: " + rule.Title, Subject: rule.ID, Locks: []string{hardeningLock}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_SECURITY},
+		Title: "Accept: " + rule.Title, Subject: rule.ID, Locks: []string{hardeningLock}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_HARDENING},
 		Differences: []*nodekeepv1.Difference{{Label: "Reason", Before: before.Reason, After: after.Reason}},
 		Warnings:    []string{"Nothing is fixed. The rule only does not count any more."},
 		Steps: []change.Step{{Title: "Keep your decision", Do: func(ctx context.Context, _ *change.Run) error {

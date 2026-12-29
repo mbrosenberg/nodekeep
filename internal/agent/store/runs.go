@@ -173,6 +173,13 @@ func (s *Store) UnfinishedRuns(ctx context.Context) ([]Run, error) {
 		`SELECT `+runColumns+` FROM runs WHERE status = 'running' ORDER BY sequence`)
 }
 
+// RunsToRecover returns the runs that an end of the agent has interrupted since a time,
+// and whose recovery has not worked yet.
+func (s *Store) RunsToRecover(ctx context.Context, since time.Time) ([]Run, error) {
+	return query(ctx, s.db, func(rows *sql.Rows) (Run, error) { return scanRun(rows.Scan) },
+		`SELECT `+runColumns+` FROM runs WHERE status = 'failed' AND recovery != '' AND started_at >= ? ORDER BY sequence`, since.UnixMicro())
+}
+
 // AppendLines adds lines to the log of a run, which has count lines already.
 func (s *Store) AppendLines(ctx context.Context, runID string, count int, lines []Line) error {
 	err := write(ctx, s.db, func(tx *sql.Tx) error {

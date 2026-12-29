@@ -103,8 +103,13 @@ hardened() {
   expect "Alex can still use SSH" ssh -i /root/alex -o BatchMode=yes -o StrictHostKeyChecking=accept-new alex@127.0.0.1 true
   expect "OpenSCAP is there" env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends openscap-scanner linux-base
   dpkg-deb --extract "$files/cis.deb" "$work/cis"
-  # OpenSCAP takes a container for something else than a computer.
-  if [[ -e /.dockerenv ]]; then mv /.dockerenv "$work/dockerenv"; fi
+  # Lines about a container count only there.
+  if [[ -e /.dockerenv ]]; then
+    sed 's/^container: *//' "$files/cis-exceptions.txt"
+    mv /.dockerenv "$work/dockerenv" # OpenSCAP takes it for something else than a computer.
+  else
+    grep --invert-match '^container:' "$files/cis-exceptions.txt"
+  fi | sed 's/[[:space:]]*#.*//; /^$/d' >"$work/exceptions"
   # It reads only the main file of these programs, so it gets the settings that count.
   for file in ssh/sshd_config security/pwquality.conf systemd/journald.conf; do
     cp --preserve "/etc/$file" "$work/${file##*/}"
@@ -121,7 +126,7 @@ hardened() {
   if [[ -e $work/dockerenv ]]; then mv "$work/dockerenv" /.dockerenv; fi
 
   awk '/^Rule/ { rule = $2; sub(/.*content_rule_/, "", rule) } /^Result/ { print $2, rule }' "$work/report" | sort >"$work/results"
-  unexpected=$(sed -n 's/^fail //p' "$work/results" | grep --invert-match --line-regexp --file <(sed 's/[[:space:]]*#.*//; /^$/d' "$files/cis-exceptions.txt") || true)
+  unexpected=$(sed -n 's/^fail //p' "$work/results" | grep --invert-match --line-regexp --file "$work/exceptions" || true)
   expect "OpenSCAP has checked the node" test "$(grep --count '^pass' "$work/results")" -gt 300
   expect "OpenSCAP finds nothing unexpected" prints "" echo "$unexpected"
   echo "CIS Level 1 Server: $(cut --delimiter ' ' --fields 1 "$work/results" | sort | uniq --count | tr --squeeze-repeats ' \n' ' ')"

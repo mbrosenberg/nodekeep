@@ -1,5 +1,5 @@
 # Rules of the CIS Benchmark that OpenSCAP may report as failed after "Fix all", and why.
-# Each name is that of a rule in ComplianceAsCode.
+# Each name is that of a rule in ComplianceAsCode. Those after "container:" count only there.
 
 # Nodekeep accepts these by default. The web interface shows the reason.
 accounts_maximum_age_login_defs
@@ -43,15 +43,15 @@ sysctl_net_ipv4_conf_default_rp_filter
 file_permissions_ungroupowned
 no_files_unowned_by_user
 
-# A container has no kernel and no clock of its own, and maybe no IPv6.
-grub2_enable_apparmor
-package_apparmor_installed
-package_apparmor-utils_installed
-ntp_single_service_active
-service_timesyncd_enabled
-sysctl_kernel_apparmor_restrict_unprivileged_unconfined
-sysctl_kernel_yama_ptrace_scope
-sysctl_net_ipv6_conf_all_accept_redirects
-sysctl_net_ipv6_conf_all_accept_source_route
-sysctl_net_ipv6_conf_default_accept_redirects
-sysctl_net_ipv6_conf_default_accept_source_route
+# Only in a container, which has no kernel and no clock of its own, and maybe no IPv6.
+container: grub2_enable_apparmor
+container: package_apparmor_installed
+container: package_apparmor-utils_installed
+container: ntp_single_service_active
+container: service_timesyncd_enabled
+container: sysctl_kernel_apparmor_restrict_unprivileged_unconfined
+container: sysctl_kernel_yama_ptrace_scope
+container: sysctl_net_ipv6_conf_all_accept_redirects
+container: sysctl_net_ipv6_conf_all_accept_source_route
+container: sysctl_net_ipv6_conf_default_accept_redirects
+container: sysctl_net_ipv6_conf_default_accept_source_route

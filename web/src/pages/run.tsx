@@ -53,14 +53,21 @@ const steps: Record<StepStatus, { icon: IconName; text: string; className: strin
   [StepStatus.UNDONE]: { icon: 'backups', text: 'taken back', className: 'text-medium' },
 }
 
+/** The time, which goes on each second unless it has stopped. */
+function useNow(stopped = false) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (stopped) return
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [stopped])
+  return now
+}
+
 /** Asks whether everything still works, before the change goes back by itself. */
 function Question({ run, trial }: { run: string; trial: Trial }) {
   const notice = useNotice()
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [])
+  const now = useNow()
   const left = trial.endTime ? Math.max(0, timestampMs(trial.endTime) - now) : 0
   const keep = () => api.keepRun({ runId: run }).catch((error: unknown) => notice(messageOf(error)))
   return (
@@ -72,13 +79,8 @@ function Question({ run, trial }: { run: string; trial: Trial }) {
 
 /** How long a run has taken so far. A component of its own, because it changes each second. */
 function Took({ run }: { run: Run }) {
-  const [now, setNow] = useState(() => Date.now())
   const { startTime, endTime } = run
-  useEffect(() => {
-    if (endTime) return
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [endTime])
+  const now = useNow(endTime !== undefined)
   return startTime ? duration((endTime ? timestampMs(endTime) : now) - timestampMs(startTime)) : ''
 }
 

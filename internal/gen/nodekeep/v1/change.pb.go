@@ -199,6 +199,7 @@ const (
 	Topic_TOPIC_SECRETS     Topic = 3
 	Topic_TOPIC_DOCKER      Topic = 4
 	Topic_TOPIC_SECURITY    Topic = 5
+	Topic_TOPIC_HARDENING   Topic = 6
 )
 
 // Enum value maps for Topic.
@@ -210,6 +211,7 @@ var (
 		3: "TOPIC_SECRETS",
 		4: "TOPIC_DOCKER",
 		5: "TOPIC_SECURITY",
+		6: "TOPIC_HARDENING",
 	}
 	Topic_value = map[string]int32{
 		"TOPIC_UNSPECIFIED": 0,
@@ -218,6 +220,7 @@ var (
 		"TOPIC_SECRETS":     3,
 		"TOPIC_DOCKER":      4,
 		"TOPIC_SECURITY":    5,
+		"TOPIC_HARDENING":   6,
 	}
 )
 
@@ -2422,7 +2425,7 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\x15LOG_LEVEL_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eLOG_LEVEL_INFO\x10\x01\x12\x15\n" +
 	"\x11LOG_LEVEL_WARNING\x10\x02\x12\x13\n" +
-	"\x0fLOG_LEVEL_ERROR\x10\x03*|\n" +
+	"\x0fLOG_LEVEL_ERROR\x10\x03*\x91\x01\n" +
 	"\x05Topic\x12\x15\n" +
 	"\x11TOPIC_UNSPECIFIED\x10\x00\x12\x0e\n" +
 	"\n" +
@@ -2430,7 +2433,8 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\x0fTOPIC_WORKLOADS\x10\x02\x12\x11\n" +
 	"\rTOPIC_SECRETS\x10\x03\x12\x10\n" +
 	"\fTOPIC_DOCKER\x10\x04\x12\x12\n" +
-	"\x0eTOPIC_SECURITY\x10\x05BEZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1b\x06proto3"
+	"\x0eTOPIC_SECURITY\x10\x05\x12\x13\n" +
+	"\x0fTOPIC_HARDENING\x10\x06BEZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1b\x06proto3"
 
 var (
 	file_nodekeep_v1_change_proto_rawDescOnce sync.Once

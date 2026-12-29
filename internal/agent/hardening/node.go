@@ -1,7 +1,6 @@
 package hardening
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"io/fs"
@@ -24,7 +23,7 @@ type Container struct {
 	Problems []string
 }
 
-// Node is the host that the rules look at. It remembers what it has read during one check.
+// Node is the host that the rules look at.
 type Node struct {
 	// Root is in front of all paths. It is empty except in tests, where the files belong
 	// to whoever runs them.
@@ -34,17 +33,20 @@ type Node struct {
 	// Containers returns those of the apps, without the services of Nodekeep.
 	Containers func(ctx context.Context) ([]Container, error)
 
+	// What one check has read already. Checks can run at the same time, so each of them has
+	// a node of its own.
 	ctx       context.Context
 	sshd      map[string]string
-	sshdKnown bool
 	have      map[string]bool
 	accounts  []User
 	stored    map[string]string
 	container string
+	disk      *disk
 }
 
-func (n *Node) forget(ctx context.Context) {
-	n.ctx, n.sshd, n.sshdKnown, n.have, n.accounts, n.stored = ctx, nil, false, nil, nil, nil
+// now returns the node without what an earlier check has read.
+func (n *Node) now(ctx context.Context) *Node {
+	return &Node{Root: n.Root, Runner: n.Runner, Packages: n.Packages, Containers: n.Containers, ctx: ctx}
 }
 
 func (n *Node) path(name string) string { return filepath.Join(n.Root, name) }
@@ -159,28 +161,22 @@ func (n *Node) hasPackage(name string) bool {
 
 // ssh returns the settings of the SSH server that count, or nil if there is none.
 func (n *Node) ssh() (map[string]string, error) {
-	if n.sshdKnown {
-		return n.sshd, nil
-	}
 	have, err := n.packages()
+	if n.sshd != nil || err != nil || !have["openssh-server"] {
+		return n.sshd, err
+	}
+	output, err := n.output("sshd", "-T")
 	if err != nil {
 		return nil, err
 	}
-	if have["openssh-server"] {
-		output, err := n.output("sshd", "-T")
-		if err != nil {
-			return nil, err
+	n.sshd = map[string]string{}
+	for line := range strings.Lines(output) {
+		key, value, _ := strings.Cut(strings.TrimSpace(line), " ")
+		if before := n.sshd[key]; before != "" { // It can be there more than once.
+			value = before + " " + value
 		}
-		n.sshd = map[string]string{}
-		for line := range strings.Lines(output) {
-			key, value, _ := strings.Cut(strings.TrimSpace(line), " ")
-			if before := n.sshd[key]; before != "" { // It can be there more than once.
-				value = before + " " + value
-			}
-			n.sshd[key] = value
-		}
+		n.sshd[key] = value
 	}
-	n.sshdKnown = true
 	return n.sshd, nil
 }
 
@@ -205,14 +201,29 @@ func (n *Node) sshWritten() (map[string]bool, error) {
 	return written, nil
 }
 
+// records returns the lines of a file whose fields have colons in between.
+func (n *Node) records(name string, fields int) ([][]string, error) {
+	content, _, err := n.read(name)
+	var records [][]string
+	for line := range strings.Lines(content) {
+		if record := strings.Split(strings.TrimSpace(line), ":"); len(record) == fields {
+			records = append(records, record)
+		}
+	}
+	return records, err
+}
+
 // User is an account of the node.
 type User struct {
 	Name, Home, Shell string
 	Owner
 }
 
+// firstPerson is above the numbers of all users that belong to Debian itself.
+const firstPerson = 1000
+
 // Person reports whether somebody signs in with the account.
-func (u User) Person() bool { return u.User >= 1000 && u.User < 60000 && u.login() }
+func (u User) Person() bool { return u.User >= firstPerson && u.User < 60000 && u.login() }
 
 func (u User) login() bool {
 	return !strings.HasSuffix(u.Shell, "/nologin") && !strings.HasSuffix(u.Shell, "/false") && u.Shell != ""
@@ -222,15 +233,11 @@ func (n *Node) users() ([]User, error) {
 	if n.accounts != nil {
 		return n.accounts, nil
 	}
-	content, _, err := n.read("/etc/passwd")
+	records, err := n.records("/etc/passwd", 7)
 	if err != nil {
 		return nil, err
 	}
-	for line := range strings.Lines(content) {
-		fields := strings.Split(strings.TrimSpace(line), ":")
-		if len(fields) != 7 {
-			continue
-		}
+	for _, fields := range records {
 		uid, uidErr := strconv.Atoi(fields[2])
 		gid, gidErr := strconv.Atoi(fields[3])
 		if uidErr == nil && gidErr == nil {
@@ -247,21 +254,14 @@ type group struct {
 }
 
 func (n *Node) groups() ([]group, error) {
-	content, _, err := n.read("/etc/group")
-	if err != nil {
-		return nil, err
-	}
+	records, err := n.records("/etc/group", 4)
 	var groups []group
-	for line := range strings.Lines(content) {
-		fields := strings.Split(strings.TrimSpace(line), ":")
-		if len(fields) != 4 {
-			continue
-		}
+	for _, fields := range records {
 		if id, err := strconv.Atoi(fields[2]); err == nil {
 			groups = append(groups, group{fields[0], id, strings.FieldsFunc(fields[3], func(r rune) bool { return r == ',' })})
 		}
 	}
-	return groups, nil
+	return groups, err
 }
 
 func (n *Node) group(name string) (group, bool) {
@@ -435,16 +435,12 @@ func (n *Node) storedKernelValue(name string) (string, error) {
 
 // mount returns the options of the file system at a path, or nil if it has none of its own.
 func (n *Node) mount(path string) (kind string, options []string, err error) {
-	file, err := os.Open(n.path("/proc/self/mounts"))
-	if err != nil {
-		return "", nil, err
-	}
-	defer file.Close()
-	for lines := bufio.NewScanner(file); lines.Scan(); {
+	content, _, err := n.read("/proc/self/mounts")
+	for line := range strings.Lines(content) {
 		// The last one is on top of the others.
-		if fields := strings.Fields(lines.Text()); len(fields) >= 4 && fields[1] == path {
+		if fields := strings.Fields(line); len(fields) >= 4 && fields[1] == path {
 			kind, options = fields[2], strings.Split(fields[3], ",")
 		}
 	}
-	return kind, options, nil
+	return kind, options, err
 }

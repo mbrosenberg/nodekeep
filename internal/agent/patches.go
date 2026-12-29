@@ -297,6 +297,11 @@ func (c imageChange) difference() *nodekeepv1.Difference {
 	return item
 }
 
+// packageDifference compares two versions of a package. An empty one is no version.
+func packageDifference(name, before, after string) *nodekeepv1.Difference {
+	return &nodekeepv1.Difference{Label: name, Before: cmp.Or(before, "not installed"), After: cmp.Or(after, "removed")}
+}
+
 // planRelease plans another image for a service of the platform.
 func (s *service) planRelease(ctx context.Context, user store.User, service platform.Service, after platform.Release) (*change.Plan, error) {
 	before, version, err := s.Platform.Release(ctx, service)
@@ -358,7 +363,7 @@ func (s *service) planUpgrades(ctx context.Context, wanted []debian.Upgrade) (*c
 	}
 	engine := false
 	for _, upgrade := range needed {
-		plan.Differences = append(plan.Differences, &nodekeepv1.Difference{Label: upgrade.Package, Before: cmp.Or(upgrade.From, "not installed"), After: upgrade.To})
+		plan.Differences = append(plan.Differences, packageDifference(upgrade.Package, upgrade.From, upgrade.To))
 		engine = engine || upgrade.RestartsDocker()
 		if upgrade.Kernel() && len(plan.Warnings) == 0 {
 			plan.Warnings = append(plan.Warnings, "The new kernel runs only after the next restart of the node.")
@@ -411,7 +416,7 @@ func (s *service) planRestorePackages(_ context.Context, _ store.User, c *nodeke
 		OnFailure: "The newer packages stay.", Summary: "The node has the packages from before.",
 	}
 	for _, upgrade := range upgrades {
-		plan.Differences = append(plan.Differences, &nodekeepv1.Difference{Label: upgrade.Package, Before: upgrade.To, After: cmp.Or(upgrade.From, "removed")})
+		plan.Differences = append(plan.Differences, packageDifference(upgrade.Package, upgrade.To, upgrade.From))
 	}
 	plan.Steps = []change.Step{
 		{Title: "Install the older packages", Do: func(ctx context.Context, run *change.Run) error { return s.Packages.Restore(ctx, dir, run.Log) }},
@@ -420,14 +425,27 @@ func (s *service) planRestorePackages(_ context.Context, _ store.User, c *nodeke
 	return plan, nil
 }
 
+// maxReason bounds why something is accepted.
+const maxReason = 500
+
+func checkReason(reason string) (string, error) {
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		return "", fault.New("Say why, so that you still know it later.")
+	}
+	if len(reason) > maxReason {
+		return "", fault.New("The reason is too long.")
+	}
+	return reason, nil
+}
+
 func (s *service) planAccept(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 	request := c.GetAcceptVulnerability()
-	reason, until := strings.TrimSpace(request.GetReason()), request.GetUntilTime().AsTime()
+	until := request.GetUntilTime().AsTime()
+	reason, err := checkReason(request.GetReason())
 	switch {
-	case reason == "":
-		return nil, fault.New("Say why, so that you still know it when the time is over.")
-	case len(reason) > maxReason:
-		return nil, fault.New("The reason is too long.")
+	case err != nil:
+		return nil, err
 	case !until.After(time.Now()) || until.After(time.Now().Add(maxAcceptance)):
 		return nil, fault.New("Choose a day within the next year.")
 	case len(request.GetTargets()) == 0:

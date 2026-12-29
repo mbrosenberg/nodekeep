@@ -25,9 +25,6 @@ const (
 	Docker   = "Docker"
 )
 
-// Groups are all groups.
-var Groups = []string{Logins, Kernel, Audit, Services, Files, Boot, Docker}
-
 // Rule says how one thing should be.
 type Rule struct {
 	// ID never changes, because acceptances refer to it.
@@ -79,10 +76,10 @@ func Find(id string) (Rule, bool) {
 
 // Check compares the node with rules.
 func (n *Node) Check(ctx context.Context, rules []Rule) ([]Finding, error) {
-	n.forget(ctx)
+	n = n.now(ctx)
 	findings := make([]Finding, 0, len(rules))
 	for _, rule := range rules {
-		draft := &Draft{node: n, rule: rule}
+		draft := &Draft{node: n, Finding: Finding{Rule: rule}}
 		if err := rule.check(n, draft); err != nil {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
@@ -92,19 +89,29 @@ func (n *Node) Check(ctx context.Context, rules []Rule) ([]Finding, error) {
 				err = fmt.Errorf("this cannot be checked: %w", err)
 			}
 			// The other rules are worth it.
-			draft.Finding = Finding{Blocked: err.Error()}
+			draft.Finding = Finding{Rule: rule, Blocked: err.Error()}
 		}
-		draft.Finding.Rule = rule
 		findings = append(findings, draft.Finding)
 	}
 	return findings, nil
+}
+
+// Left returns what is still left of a finding, without reading the whole disk again.
+func (n *Node) Left(finding Finding) Finding {
+	finding.Changes = slices.DeleteFunc(slices.Clone(finding.Changes), func(c Change) bool {
+		if c.Kind != kindRights {
+			return false
+		}
+		now, exists, err := n.rights(c.Path)
+		return err == nil && (!exists || now != *c.Rights)
+	})
+	return finding
 }
 
 // Draft collects how the node differs from a rule.
 type Draft struct {
 	Finding
 	node *Node
-	rule Rule
 }
 
 func (d *Draft) add(changes ...Change) { d.Changes = append(d.Changes, changes...) }
@@ -124,7 +131,7 @@ func (d *Draft) own(path string, lines ...string) error {
 	case strings.HasPrefix(path, "/etc/ssh/"):
 		mode = 0o600
 	}
-	return d.write(path, "# Made by Nodekeep: "+d.rule.Title+".\n"+strings.Join(lines, "\n")+"\n", mode)
+	return d.write(path, "# Made by Nodekeep: "+d.Rule.Title+".\n"+strings.Join(lines, "\n")+"\n", mode)
 }
 
 // write asks for a whole file.
@@ -299,7 +306,7 @@ func (d *Draft) kernel(settings ...string) error {
 	if stored || len(lines) == 0 {
 		return nil
 	}
-	return d.own("/etc/sysctl.d/99-nodekeep-"+d.rule.ID+".conf", lines...)
+	return d.own("/etc/sysctl.d/99-nodekeep-"+d.Rule.ID+".conf", lines...)
 }
 
 // ssh asks for settings of the SSH server.
@@ -322,7 +329,7 @@ func (d *Draft) ssh(settings ...string) error {
 		return nil
 	}
 	// The first value counts, and this file is the first one.
-	return d.own("/etc/ssh/sshd_config.d/00-nodekeep-"+d.rule.ID+".conf", settings...)
+	return d.own("/etc/ssh/sshd_config.d/00-nodekeep-"+d.Rule.ID+".conf", settings...)
 }
 
 // do asks for a command of Debian, which another one takes back.

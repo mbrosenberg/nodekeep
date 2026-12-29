@@ -26,7 +26,10 @@ const (
 	watchTimeout = 5 * time.Second
 )
 
-var errCanceled = errors.New("the run was canceled")
+var (
+	errCanceled = errors.New("the run was canceled")
+	errNotKept  = errors.New("nobody has pressed Keep in time")
+)
 
 // Run is a plan that is being performed.
 type Run struct {
@@ -44,16 +47,16 @@ type Run struct {
 	// changed is closed when the state or the log changes, and stays closed after the end.
 	changed chan struct{}
 	// watched is closed once a browser shows the run.
-	watched chan struct{}
-	watch   sync.Once
-	trial   *Trial
+	watched  chan struct{}
+	watch    sync.Once
+	question *Question
 }
 
-// Trial is a time in which the user finds out whether everything still works.
-type Trial struct {
-	Question string
-	Until    time.Time
-	kept     chan struct{}
+// Question is a trial that waits for the user.
+type Question struct {
+	Text  string
+	Until time.Time
+	kept  chan struct{}
 }
 
 // ID identifies the run.
@@ -83,9 +86,9 @@ func (r *Run) notify() {
 // Watched tells that a browser shows the run now.
 func (r *Run) Watched() { r.watch.Do(func() { close(r.watched) }) }
 
-// SetRecovery sets the change that repairs the node if the agent ends before the run does.
-// Without a change, nothing has to be repaired any more.
-func (r *Run) SetRecovery(change *nodekeepv1.Change) error {
+// setRecovery stores the change that repairs the node if the agent ends before the run
+// does. Without a change, nothing has to be repaired any more.
+func (r *Run) setRecovery(change *nodekeepv1.Change) error {
 	encoded, err := encode(change)
 	if err != nil {
 		return err
@@ -94,45 +97,54 @@ func (r *Run) SetRecovery(change *nodekeepv1.Change) error {
 	return nil
 }
 
-// Trial returns the one that waits for the user, or nil.
-func (r *Run) Trial() *Trial {
+// Question returns the one that waits for the user, or nil.
+func (r *Run) Question() *Question {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.trial
+	return r.question
 }
 
-func (r *Run) setTrial(trial *Trial) {
+func (r *Run) setQuestion(question *Question) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.trial = trial
+	r.question = question
 	r.notify()
 }
 
-// Wait asks the user whether everything still works. It reports false if nobody has agreed
-// in time, so that the step can take back what might have locked out the user.
-func (r *Run) Wait(question string, lifetime time.Duration) (bool, error) {
-	trial := &Trial{Question: question, Until: r.engine.now().Add(lifetime), kept: make(chan struct{})}
-	r.setTrial(trial)
-	defer r.setTrial(nil)
-	r.Log(question)
+// try waits until the user agrees to what a step has changed, or takes it back.
+func (r *Run) try(step Step) error {
+	question := &Question{Text: step.Trial.Question, Until: r.engine.now().Add(step.Trial.Lifetime), kept: make(chan struct{})}
+	r.setQuestion(question)
+	defer r.setQuestion(nil)
+	r.Log(question.Text)
 	select {
-	case <-trial.kept:
-		return true, nil
-	case <-time.After(lifetime):
-		return false, nil
+	case <-question.kept:
+		return r.setRecovery(nil)
 	case <-r.ctx.Done():
-		return false, context.Cause(r.ctx)
+		return context.Cause(r.ctx)
+	case <-time.After(step.Trial.Lifetime):
 	}
+	if step.Trial.Otherwise == nil {
+		return errNotKept
+	}
+	r.Warn(text.Sentence(errNotKept.Error()))
+	if step.Undo != nil {
+		if err := step.Undo(r.ctx, r); err != nil {
+			return err
+		}
+	}
+	step.Trial.Otherwise(r)
+	return r.setRecovery(nil)
 }
 
 func (r *Run) keep() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.trial == nil {
+	if r.question == nil {
 		return false
 	}
-	close(r.trial.kept)
-	r.trial = nil // Nobody can agree twice.
+	close(r.question.kept)
+	r.question = nil // Nobody can agree twice.
 	return true
 }
 
@@ -254,7 +266,7 @@ func (r *Run) perform() {
 	ctx := context.WithoutCancel(r.ctx)
 	if status == store.RunSucceeded && r.undoes != "" {
 		if old, err := r.engine.store.Run(ctx, r.undoes); err == nil {
-			old.UndoneBy = r.state.ID
+			old.UndoneBy, old.Recovery = r.state.ID, ""
 			if err := r.engine.store.UpdateRun(ctx, old); err != nil {
 				slog.Error("cannot mark a run as undone", "run", r.undoes, "error", err)
 			}
@@ -284,7 +296,17 @@ func (r *Run) steps() (int, error) {
 			case <-r.ctx.Done():
 			}
 		}
-		if err := guard(func() error { return step.Do(r.ctx, r) }); err != nil {
+		err := guard(func() error {
+			err := step.Do(r.ctx, r)
+			if err == nil && step.Recovery != nil {
+				err = r.setRecovery(step.Recovery)
+			}
+			if err == nil && step.Trial != nil {
+				err = r.try(step)
+			}
+			return err
+		})
+		if err != nil {
 			r.setStep(i, store.StepFailed)
 			if cause := context.Cause(r.ctx); cause != nil {
 				err = cause

@@ -1,6 +1,7 @@
 package hardening
 
 import (
+	"cmp"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -49,7 +50,7 @@ func sudo(key, line string, fits func(value string) bool) func(*Node, *Draft) er
 		if holds {
 			return nil
 		}
-		return d.own("/etc/sudoers.d/nodekeep-"+d.rule.ID, line)
+		return d.own("/etc/sudoers.d/nodekeep-"+d.Rule.ID, line)
 	}
 }
 
@@ -128,7 +129,7 @@ var loginRules = []Rule{
 		return nil
 	}},
 	{ID: "lock", Group: Logins, Title: "Lock a user after 4 wrong passwords", Why: "Stops guessing on the console and with sudo, for 15 minutes", SignIn: true, check: func(_ *Node, d *Draft) error {
-		return firstError(
+		return cmp.Or(
 			d.write(pamProfiles+"nodekeep-lock", "Name: Nodekeep locks a user after wrong passwords\nDefault: yes\nPriority: 0\nAuth-Type: Primary\nAuth:\n\t[default=die]\tpam_faillock.so authfail\n", 0o644),
 			d.write(pamProfiles+"nodekeep-lock-check", "Name: Nodekeep refuses users that are locked\nDefault: yes\nPriority: 1024\nAuth-Type: Primary\nAuth:\n\trequisite\tpam_faillock.so preauth\nAccount-Type: Primary\nAccount:\n\trequired\tpam_faillock.so\n", 0o644),
 			d.setting("/etc/security/faillock.conf", "deny", " = ", "4"),
@@ -136,7 +137,7 @@ var loginRules = []Rule{
 		)
 	}},
 	{ID: "password-quality", Group: Logins, Title: "Passwords of 14 characters or more", Why: "Short ones are guessed in minutes", check: func(_ *Node, d *Draft) error {
-		return firstError(
+		return cmp.Or(
 			d.installed("libpam-pwquality", "cracklib-runtime"),
 			d.own("/etc/security/pwquality.conf.d/50-nodekeep.conf", "minlen = 14", "minclass = 4", "dcredit = -1", "ucredit = -1", "lcredit = -1", "ocredit = -1", "difok = 2", "maxrepeat = 3", "maxsequence = 3", "dictcheck = 1", "enforcing = 1", "enforce_for_root"),
 		)
@@ -168,16 +169,13 @@ var loginRules = []Rule{
 				}
 			}
 		}
-		content, _, err := n.read("/etc/shadow")
-		if err != nil {
-			return err
-		}
-		for line := range strings.Lines(content) {
-			if fields := strings.Split(line, ":"); len(fields) > 2 && fields[1] == "" {
+		accounts, err := n.records("/etc/shadow", 9)
+		for _, fields := range accounts {
+			if fields[1] == "" {
 				d.do("lock the account "+fields[0], []string{"passwd", "--lock", fields[0]}, []string{"passwd", "--delete", fields[0]})
 			}
 		}
-		return nil
+		return err
 	}},
 	{
 		ID: "password-age", Group: Logins, Title: "A new password each year", Why: "A stolen one becomes worthless some day",
@@ -187,13 +185,12 @@ var loginRules = []Rule{
 			if err := d.setting("/etc/login.defs", "PASS_MAX_DAYS", " ", "365"); err != nil {
 				return err
 			}
-			content, _, err := n.read("/etc/shadow")
+			accounts, err := n.records("/etc/shadow", 9)
 			if err != nil {
 				return err
 			}
-			for line := range strings.Lines(content) {
-				fields := strings.Split(strings.TrimSpace(line), ":")
-				if len(fields) < 7 || !strings.HasPrefix(fields[1], "$") {
+			for _, fields := range accounts {
+				if !strings.HasPrefix(fields[1], "$") {
 					continue
 				}
 				days, err := strconv.Atoi(fields[4])
@@ -246,32 +243,24 @@ var loginRules = []Rule{
 			}
 		}
 		const line = "auth       required   pam_wheel.so use_uid group=sugroup"
-		commented := ""
+		var comment, active string // Debian has the line there as a comment.
 		for old := range strings.Lines(content) {
 			old = strings.TrimRight(old, "\n")
 			fields := strings.Fields(strings.TrimLeft(old, "# "))
-			if len(fields) < 3 || fields[0] != "auth" || fields[1] != "required" || fields[2] != module {
-				continue
-			}
-			if !strings.HasPrefix(old, "#") {
-				if slices.Contains(fields, "group=sugroup") && slices.Contains(fields, "use_uid") {
-					commented = ""
-					break
-				}
-				commented = old
-				break
-			}
-			if commented == "" {
-				commented = old // Debian has it there, without effect.
+			switch {
+			case len(fields) < 3 || fields[0] != "auth" || fields[1] != "required" || fields[2] != module:
+			case !strings.HasPrefix(old, "#"):
+				active = cmp.Or(active, old)
+			default:
+				comment = cmp.Or(comment, old)
 			}
 		}
-		switch {
-		case commented != "":
-			d.add(Change{Kind: kindLine, Path: file, Before: commented, After: line})
-		case !strings.Contains(content, "\n"+line+"\n"):
-			if !strings.Contains(content, "group=sugroup") {
-				d.Blocked = file + " is not that of Debian, so Nodekeep does not touch it."
-			}
+		switch old := cmp.Or(active, comment); {
+		case strings.Contains(active, "group=sugroup") && strings.Contains(active, "use_uid"):
+		case old != "":
+			d.add(Change{Kind: kindLine, Path: file, Before: old, After: line})
+		default:
+			d.Blocked = file + " is not that of Debian, so Nodekeep does not touch it."
 		}
 		administrators, err := n.administrators()
 		if len(administrators) == 0 && len(d.Changes) > 0 {
@@ -283,7 +272,7 @@ var loginRules = []Rule{
 		return d.own("/etc/profile.d/nodekeep-timeout.sh", `if [ -n "$BASH_VERSION" ]; then`, "typeset -xr TMOUT=900", "fi")
 	}},
 	{ID: "umask", Group: Logins, Title: "New files are private", Why: "Other accounts cannot read them", check: func(_ *Node, d *Draft) error {
-		return firstError(
+		return cmp.Or(
 			d.setting("/etc/login.defs", "UMASK", " ", "027"),
 			d.own("/etc/profile.d/nodekeep-umask.sh", "umask 027"),
 			d.setting("/etc/bash.bashrc", "umask", " ", "027"),
@@ -296,7 +285,7 @@ var loginRules = []Rule{
 			return err
 		}
 		for _, user := range users {
-			if user.User < 1000 && user.Name != "root" && user.Name != "sync" && user.login() {
+			if user.User < firstPerson && user.Name != "root" && user.Name != "sync" && user.login() {
 				d.do("take the shell away from "+user.Name, []string{"usermod", "--shell", "/usr/sbin/nologin", user.Name}, []string{"usermod", "--shell", user.Shell, user.Name})
 			}
 		}
@@ -307,17 +296,20 @@ var loginRules = []Rule{
 		if err != nil {
 			return err
 		}
-		names, ids := map[string]bool{}, map[int]string{}
-		for _, user := range users {
-			switch other, used := ids[user.User]; {
-			case names[user.Name]:
-				d.found("There are two accounts named %s.", user.Name)
-			case used:
-				d.found("%s and %s have the number %d.", other, user.Name, user.User)
-			default:
-				ids[user.User] = user.Name
+		names, ids := map[string]bool{}, map[string]string{}
+		once := func(kind, name string, id int) {
+			key := fmt.Sprintf("%s %d", kind, id)
+			if names[kind+" "+name] {
+				d.found("There are two %s named %s.", kind, name)
+			} else if other := ids[key]; other != "" {
+				d.found("The %s %s and %s have the number %d.", kind, other, name, id)
+			} else {
+				ids[key] = name
 			}
-			names[user.Name] = true
+			names[kind+" "+name] = true
+		}
+		for _, user := range users {
+			once("accounts", user.Name, user.User)
 			if user.Name == "root" && user.Group != 0 {
 				d.found("root is not in the group root.")
 			}
@@ -326,32 +318,14 @@ var loginRules = []Rule{
 		if err != nil {
 			return err
 		}
-		groupNames, groupIDs := map[string]bool{}, map[int]string{}
 		for _, group := range groups {
-			switch other, used := groupIDs[group.id]; {
-			case groupNames[group.name]:
-				d.found("There are two groups named %s.", group.name)
-			case used:
-				d.found("The groups %s and %s have the number %d.", other, group.name, group.id)
-			default:
-				groupIDs[group.id] = group.name
-			}
-			groupNames[group.name] = true
+			once("groups", group.name, group.id)
 			if group.name == "shadow" && len(group.members) > 0 {
 				d.found("%s can read the stored passwords, because the group shadow has members.", strings.Join(group.members, ", "))
 			}
 		}
 		return nil
 	}},
-}
-
-func firstError(errs ...error) error {
-	for _, err := range errs {
-		if err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // kernel returns the check for values of the kernel.
@@ -380,7 +354,7 @@ func modules(names ...string) func(*Node, *Draft) error {
 			lines = append(lines, "install "+name+" /bin/false", "blacklist "+name)
 			d.Restart = d.Restart || strings.Contains("\n"+loaded, "\n"+strings.ReplaceAll(name, "-", "_")+" ")
 		}
-		return d.own("/etc/modprobe.d/nodekeep-"+d.rule.ID+".conf", lines...)
+		return d.own("/etc/modprobe.d/nodekeep-"+d.Rule.ID+".conf", lines...)
 	}
 }
 
@@ -414,7 +388,7 @@ var kernelRules = []Rule{
 	{ID: "links", Group: Kernel, Title: "Links cannot trick programs", Why: "A bad link does not make root write to the wrong file", check: kernel("fs.protected_hardlinks=1", "fs.protected_symlinks=1")},
 	{ID: "unconfined", Group: Kernel, Title: "No way around AppArmor", Why: "A program cannot leave its limits", check: kernel("kernel.apparmor_restrict_unprivileged_unconfined=1")},
 	{ID: "core-dumps", Group: Kernel, Title: "No copies of crashed programs", Why: "They can contain secrets", check: func(_ *Node, d *Draft) error {
-		return firstError(
+		return cmp.Or(
 			d.kernel("fs.suid_dumpable=0"),
 			d.own("/etc/security/limits.d/nodekeep-core-dumps.conf", "* hard core 0", "root hard core 0"),
 			d.own("/etc/systemd/coredump.conf.d/nodekeep.conf", "[Coredump]", "Storage=none", "ProcessSizeMax=0"),
@@ -422,34 +396,24 @@ var kernelRules = []Rule{
 	}},
 	{ID: "protocols", Group: Kernel, Title: "No rare network protocols", Why: "Each one is more to attack", Warning: "Add-on boards for a CAN bus do not work without the module can.", check: modules("atm", "can", "dccp", "rds", "sctp", "tipc")},
 	{ID: "wifi", Group: Kernel, Title: "Wi-Fi is off", Why: "Nobody can try from the street", Except: "It is the way back in if the cable fails.", check: func(n *Node, d *Draft) error {
+		if !slices.ContainsFunc(n.glob("/sys/class/rfkill/*/type"), func(file string) bool {
+			kind, _, _ := n.read(file)
+			blocked, _, _ := n.read(strings.TrimSuffix(file, "type") + "soft")
+			return strings.TrimSpace(kind) == "wlan" && strings.TrimSpace(blocked) == "0"
+		}) {
+			return nil // There is no Wi-Fi, or it is off.
+		}
+		routes, _, err := n.read("/proc/net/route")
+		if err != nil {
+			return err
+		}
 		for _, file := range n.glob("/sys/class/net/*/wireless") {
-			name := strings.Split(file, "/")[4]
-			routes, _, err := n.read("/proc/net/route")
-			if err != nil {
-				return err
-			}
-			if strings.Contains(routes, name+"\t00000000\t") {
+			if strings.Contains(routes, strings.Split(file, "/")[4]+"\t00000000\t") {
 				d.Blocked = "The node itself uses Wi-Fi."
 			}
 		}
-		for _, file := range n.glob("/sys/class/rfkill/*/type") {
-			kind, _, err := n.read(file)
-			if err != nil {
-				return err
-			}
-			if strings.TrimSpace(kind) != "wlan" {
-				continue
-			}
-			if soft, _, err := n.read(strings.TrimSuffix(file, "type") + "soft"); err != nil {
-				return err
-			} else if strings.TrimSpace(soft) == "0" {
-				d.installed("rfkill")
-				d.do("turn off Wi-Fi", []string{"rfkill", "block", "wlan"}, []string{"rfkill", "unblock", "wlan"})
-				return nil
-			}
-		}
-		d.Blocked = ""
-		return nil
+		d.do("turn off Wi-Fi", []string{"rfkill", "block", "wlan"}, []string{"rfkill", "unblock", "wlan"})
+		return d.installed("rfkill")
 	}},
 }
 
@@ -476,7 +440,7 @@ func audited(rules ...string) func(*Node, *Draft) error {
 			path, _, _ = strings.Cut(path, " ")
 			return ok && !n.exists(filepath.Dir(path))
 		})
-		return firstError(d.installed("auditd"), d.own("/etc/audit/rules.d/50-nodekeep-"+d.rule.ID+".rules", known...))
+		return cmp.Or(d.installed("auditd"), d.own("/etc/audit/rules.d/50-nodekeep-"+d.Rule.ID+".rules", known...))
 	}
 }
 
@@ -514,7 +478,7 @@ var auditRules = []Rule{
 		if !n.canAudit(d) {
 			return nil
 		}
-		return firstError(
+		return cmp.Or(
 			d.installed("auditd"),
 			d.setting("/etc/audit/auditd.conf", "max_log_file", " = ", "10"),
 			d.setting("/etc/audit/auditd.conf", "num_logs", " = ", "20"),
