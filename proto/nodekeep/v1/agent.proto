@@ -367,8 +367,8 @@ message GetGitConfigStatusResponse {
   // Time of the last successful sync since the agent started.
   google.protobuf.Timestamp sync_time = 6;
   uint32 stack_count = 7;
-  // Number of stacks that are drifted or missing. Absent if the container engine
-  // cannot be reached.
+  // Number of stacks that are not in sync, including failed ones. Absent if the
+  // container engine cannot be reached.
   optional uint32 drift_count = 8;
   google.protobuf.Timestamp observe_time = 9;
 }

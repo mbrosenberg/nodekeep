@@ -2,7 +2,9 @@ package operations
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -296,5 +298,105 @@ func TestTargetIsFreeAfterFailure(t *testing.T) {
 		if err == nil || errors.As(err, &conflict) {
 			t.Errorf("Sync() without a database = %v, want the error of the database", err)
 		}
+	}
+}
+
+// TestEndIsRecordedLater checks that a run does not stay in progress forever if
+// the database fails at the moment it ends.
+func TestEndIsRecordedLater(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "nodekeep.db")
+	db, err := store.Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	exec := func(statement string) {
+		t.Helper()
+		if _, err := raw.ExecContext(t.Context(), "PRAGMA busy_timeout = 5000; "+statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`CREATE TRIGGER broken BEFORE UPDATE OF status ON runs BEGIN SELECT RAISE(ABORT, 'disk full'); END`)
+
+	agent := &fakeAgent{}
+	m := NewManager(db, agent, sse.NewBroker(), nil)
+	defer m.Close()
+	run, done, err := m.Sync(t.Context(), alex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent.finish(runs.StatusSucceeded, "Updated", commit)
+	select {
+	case <-done:
+		t.Error("the run was given up although its end is not recorded")
+	case <-time.After(3 * fastInterval):
+	}
+	exec(`DROP TRIGGER broken`)
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the end was not recorded")
+	}
+	if run, err = db.Runs.Get(t.Context(), run.ID); err != nil || run.Status != runs.StatusSucceeded || run.CommitSHA != commit {
+		t.Errorf("run = %+v, %v", run, err)
+	}
+	expectAudit(t, db,
+		alex+" | git.sync | git | success | run 1 requested",
+		alex+" | run.finish | git | success | run 1 succeeded: Updated")
+}
+
+func TestUnknownStatusEndsRun(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		db, agent := openStore(t), &fakeAgent{}
+		m := NewManager(db, agent, sse.NewBroker(), nil)
+		defer m.Close()
+		run, done, err := m.Sync(t.Context(), alex)
+		if err != nil {
+			t.Fatal(err)
+		}
+		agent.finish("unknown", "Skipped", "")
+		<-done
+		if run, err = db.Runs.Get(t.Context(), run.ID); err != nil || run.Status != runs.StatusFailed || run.Summary != "Skipped" {
+			t.Errorf("run = %+v, %v", run, err)
+		}
+	})
+}
+
+// TestMissingAnswer checks that the history does not claim that nothing happened.
+func TestMissingAnswer(t *testing.T) {
+	db := openStore(t)
+	agent := &fakeAgent{refusal: fmt.Errorf("%w: %w", telemetry.ErrUnavailable, context.DeadlineExceeded)}
+	m := NewManager(db, agent, sse.NewBroker(), nil)
+	defer m.Close()
+	if _, _, err := m.Sync(t.Context(), alex); !errors.Is(err, telemetry.ErrUnavailable) {
+		t.Errorf("Sync() = %v", err)
+	}
+	if run, err := db.Runs.Get(t.Context(), "1"); err != nil || !strings.Contains(run.Summary, "The outcome is unknown") {
+		t.Errorf("run = %+v, %v", run, err)
+	}
+}
+
+// TestStop checks that a shutdown does not wait for a run.
+func TestStop(t *testing.T) {
+	db := openStore(t)
+	m := NewManager(db, &fakeAgent{}, sse.NewBroker(), nil)
+	defer m.Close()
+	run, done, err := m.Sync(t.Context(), alex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Stop()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the run is still followed")
+	}
+	if run, err = db.Runs.Get(t.Context(), run.ID); err != nil || run.Status != runs.StatusRunning {
+		t.Errorf("run = %+v, %v; want it in progress", run, err)
 	}
 }

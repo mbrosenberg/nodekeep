@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { errorMessage, syncGit, type Run } from '../api/client'
 import { useLive } from './live'
 
@@ -23,23 +23,29 @@ export type Sync = ReturnType<typeof useSync>
 
 /**
  * Starts one run at a time. The last one stays known until the server has
- * accepted the next.
+ * accepted the next. After a reset, a late answer is not shown any more.
  */
 export function useStartRun() {
   const { receiveRun, runs } = useLive()
   const [state, setState] = useState<{ starting: boolean; runId?: string; failure?: string }>({ starting: false })
+  const latest = useRef(0)
   const start = async (request: () => Promise<Run>) => {
+    const attempt = ++latest.current
     setState(({ runId }) => ({ starting: true, runId }))
     try {
       const run = await request()
       receiveRun(run)
-      setState({ starting: false, runId: run.id })
+      if (latest.current === attempt) setState({ starting: false, runId: run.id })
     } catch (cause) {
-      setState(({ runId }) => ({ starting: false, runId, failure: errorMessage(cause) }))
+      if (latest.current === attempt) setState(({ runId }) => ({ starting: false, runId, failure: errorMessage(cause) }))
     }
   }
   const busy = state.starting || (state.runId !== undefined && runs[state.runId]?.status === 'running')
-  return { runId: state.runId, failure: state.failure, busy, start, reset: () => setState({ starting: false }) }
+  const reset = () => {
+    latest.current++
+    setState({ starting: false })
+  }
+  return { runId: state.runId, failure: state.failure, busy, start, reset }
 }
 
 export type StartRun = ReturnType<typeof useStartRun>

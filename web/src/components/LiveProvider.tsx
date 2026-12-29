@@ -42,12 +42,30 @@ export function LiveProvider({ admin, children }: { admin: boolean; children: Re
       request('/api/v1/admin/git', receive.receiveGit, 'gitError')
     }
 
+    // The stream does not repeat what happened to runs while it was interrupted.
+    let interrupted = false
+    const catchUp = () => {
+      get('/api/v1/admin/runs?limit=100', controller.signal, true).then(
+        ({ runs }) => {
+          setLive((previous) => {
+            const known = runs.filter(({ id }) => id in previous.runs).map((run) => [run.id, latestRun(previous.runs[run.id], run)] as const)
+            return { ...previous, runs: { ...previous.runs, ...Object.fromEntries(known) } }
+          })
+        },
+        () => undefined,
+      )
+    }
+
     const connect = () => {
       source = new EventSource('/api/v1/events')
       const on = <T,>(name: string, handle: (data: T) => void) => {
         source?.addEventListener(name, (event: MessageEvent<string>) => handle(JSON.parse(event.data) as T))
       }
-      on('connected', () => update({ connection: 'live' }))
+      on('connected', () => {
+        update({ connection: 'live' })
+        if (admin && interrupted) catchUp()
+        interrupted = false
+      })
       on<AppStatusEvent>('app.status', ({ appId, status }) => {
         setLive((previous) => ({ ...previous, apps: { ...previous.apps, [appId]: status } }))
       })
@@ -56,6 +74,7 @@ export function LiveProvider({ admin, children }: { admin: boolean; children: Re
       on<GitStatus>('git.status', receive.receiveGit)
       on<Run>('run.updated', receive.receiveRun)
       source.onerror = () => {
+        interrupted = true
         if (source?.readyState !== EventSource.CLOSED) {
           // The browser reconnects by itself.
           update({ connection: 'connecting' })

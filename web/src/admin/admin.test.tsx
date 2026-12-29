@@ -254,6 +254,19 @@ describe('Apps', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
+  it('notices that a restart has ended while the stream was interrupted', async () => {
+    open('/admin/apps')
+    fireEvent.click(await screen.findByRole('button', { name: 'Restart docs-web' }))
+    const drawer = within(await screen.findByRole('dialog', { name: 'docs-web' }))
+    await drawer.findByText('Log of 1')
+    fireEvent.click(drawer.getByRole('button', { name: 'Close' }))
+    expect(screen.getByRole('button', { name: 'Restart docs-web' })).toHaveProperty('disabled', true)
+    act(() => FakeEventSource.latest.onerror?.())
+    host.finish('1', 'Restarted docs-web')
+    FakeEventSource.latest.send('connected', { roles: ['admin'] })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Restart docs-web' })).toHaveProperty('disabled', false))
+  })
+
   it('filters stacks by drift', async () => {
     open('/admin/apps')
     const stacks = within(await region('Stacks'))

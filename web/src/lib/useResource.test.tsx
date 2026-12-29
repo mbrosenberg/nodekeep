@@ -33,3 +33,15 @@ it('reloads in the background when the version changes, and keeps the old data u
   await act(() => Promise.resolve())
   expect(fetch.mock.calls.map(([, init]) => init?.headers)).toEqual([undefined, { 'Nodekeep-Background': '1' }])
 })
+
+it('shows an answer although the version changed meanwhile, and then loads again', async () => {
+  const answers: ((response: Response) => void)[] = []
+  vi.stubGlobal('fetch', vi.fn<typeof window.fetch>(() => new Promise((resolve) => answers.push(resolve))))
+  const { rerender } = render(<Probe version="1" />)
+  rerender(<Probe version="2" />)
+  rerender(<Probe version="3" />)
+  expect(answers).toHaveLength(1)
+  answers[0]?.(Response.json({ groups: [] }))
+  expect(await screen.findByText('loaded')).toBeTruthy()
+  expect(answers).toHaveLength(2)
+})

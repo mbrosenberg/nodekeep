@@ -20,8 +20,7 @@ const (
 	previousSHA = "7b21d9e4a6f03c8815d47be2905fa6c3be08d174"
 )
 
-// stackNames returns the stacks in the repository, in the order in which the
-// launcher lists the applications.
+// stackNames returns the stacks in the repository, sorted by name.
 func stackNames() []string {
 	var names []string
 	for _, c := range containers {
@@ -29,6 +28,7 @@ func stackNames() []string {
 			names = append(names, c.stack)
 		}
 	}
+	slices.Sort(names)
 	return names
 }
 

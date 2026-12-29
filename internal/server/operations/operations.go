@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -64,10 +65,13 @@ func NewManager(store *store.Store, executor Executor, events *sse.Broker, chang
 	return &Manager{store: store, executor: executor, events: events, changed: changed, ctx: ctx, cancel: cancel, active: map[string]bool{}}
 }
 
-// Close stops following runs. They continue on the host, and Resume finds them
-// again.
+// Stop ends the wait for runs, without waiting itself. Runs continue on the host,
+// and Resume finds them again.
+func (m *Manager) Stop() { m.cancel() }
+
+// Close is like Stop, but returns when no run is followed any more.
 func (m *Manager) Close() {
-	m.cancel()
+	m.Stop()
 	m.followers.Wait()
 }
 
@@ -151,6 +155,9 @@ func reason(err error) string {
 	switch {
 	case errors.As(err, &conflict):
 		return conflict.Reason
+	case errors.Is(err, context.DeadlineExceeded):
+		// The answer is missing, which does not mean that nothing happened.
+		return "The host agent did not confirm the run in time. The outcome is unknown"
 	case errors.Is(err, telemetry.ErrNotFound), errors.Is(err, telemetry.ErrNoStack):
 		return "The target does not exist"
 	case errors.Is(err, telemetry.ErrUnavailable):
@@ -215,17 +222,23 @@ func (m *Manager) follow(run runs.Run, lastLine int, release func()) <-chan stru
 				return
 			case err == nil:
 				reachable = time.Now()
-				if state.Status != runs.StatusRunning {
-					m.finish(m.ctx, run, state.Status, state.Summary, state.CommitSHA)
+				if !slices.Contains(runs.Statuses, state.Status) {
+					// A newer agent may know more. The history cannot store them.
+					state.Status = runs.StatusFailed
+				}
+				// If the end cannot be recorded, the next round tries again.
+				if state.Status != runs.StatusRunning && m.finish(m.ctx, run, state.Status, state.Summary, state.CommitSHA) {
 					return
 				}
 			case errors.Is(err, runs.ErrNotFound):
-				m.finish(m.ctx, run, runs.StatusFailed, "The host agent was restarted during the run. The outcome is unknown", "")
-				return
+				if m.finish(m.ctx, run, runs.StatusFailed, "The host agent was restarted during the run. The outcome is unknown", "") {
+					return
+				}
 			case time.Since(reachable) > lostAfter:
 				slog.Warn("lost a run", "run", run.ID, "error", err)
-				m.finish(m.ctx, run, runs.StatusFailed, "The host agent stopped responding. The outcome is unknown", "")
-				return
+				if m.finish(m.ctx, run, runs.StatusFailed, "The host agent stopped responding. The outcome is unknown", "") {
+					return
+				}
 			}
 		}
 	})
@@ -275,15 +288,16 @@ func FinishedEvent(run runs.Run) store.AuditRecord {
 	}
 }
 
-// finish records the end of a run in the history and in the audit log.
-func (m *Manager) finish(ctx context.Context, run runs.Run, status, summary, commit string) {
+// finish records the end of a run in the history and in the audit log. It reports
+// whether the history has it. Otherwise, the run still counts as in progress.
+func (m *Manager) finish(ctx context.Context, run runs.Run, status, summary, commit string) bool {
 	// Past this point, the end of the run must be recorded even during a shutdown.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), startTimeout)
 	defer cancel()
 	finished, err := m.store.Runs.Finish(ctx, run.ID, status, summary, commit, time.Now())
 	if err != nil {
 		slog.Error("cannot record the end of a run", "run", run.ID, "error", err)
-		return
+		return false
 	}
 	if err := m.store.AppendAudit(ctx, FinishedEvent(finished)); err != nil {
 		slog.Error("cannot record audit event", "action", "run.finish", "error", err)
@@ -293,6 +307,7 @@ func (m *Manager) finish(ctx context.Context, run runs.Run, status, summary, com
 		m.changed()
 	}
 	m.publish(finished)
+	return true
 }
 
 // publish tells administrators about the state of a run. New subscribers load

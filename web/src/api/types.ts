@@ -653,7 +653,7 @@ export interface components {
              */
             synced_at: string | null;
             stack_count: number;
-            /** @description Number of stacks that are drifted or missing. Null if the containers are unknown. */
+            /** @description Number of stacks that are not in sync, including failed ones. Null if the containers are unknown. */
             drift_count: number | null;
             /** Format: date-time */
             observed_at: string;
