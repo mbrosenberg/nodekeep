@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/runs"
 )
@@ -191,7 +192,7 @@ func (s service) compare(live docker.Detail) (fields []FieldDiff, changes int) {
 	// Variables of the image and proxies that Compose adds are not drift, unless
 	// the definition sets them too.
 	keys := slices.DeleteFunc(slices.Clone(live.EnvKeys), func(key string) bool {
-		return (slices.Contains(imageKeys, key) || slices.Contains(proxyVariables, key)) && !slices.Contains(s.envKeys, key)
+		return (slices.Contains(imageKeys, key) || slices.Contains(command.ProxyVariables, key)) && !slices.Contains(s.envKeys, key)
 	})
 	fields = []FieldDiff{
 		{Field: FieldImage, Desired: []string{s.image}, Live: []string{canonicalImage(live.Image)}},

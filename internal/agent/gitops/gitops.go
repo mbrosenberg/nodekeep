@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/runs"
 )
@@ -143,7 +144,7 @@ type Status struct {
 func (e *Engine) Status(ctx context.Context) (Status, error) {
 	status := Status{Branch: e.config.Branch, Repository: e.name()}
 	if address := e.remote(ctx); address != "" {
-		status.Repository = withoutCredentials(address)
+		status.Repository = command.WithoutCredentials(address)
 	}
 	// First, so that the result of a sync that ends right now is not missed.
 	syncing := e.tracker.Running(runs.KindGitSync, e.name())
@@ -444,17 +445,17 @@ func (e *Engine) apply(ctx context.Context, log *runs.Log, name, revision string
 	}
 
 	log.Info("Applying %s at commit %s", name, shortSHA(revision))
-	err = command{
-		dir:     stack.directory,
-		env:     environment("DOCKER_HOST=unix://" + e.config.DockerSocket),
-		timeout: composeTimeout,
-		argv: []string{
+	err = command.Command{
+		Dir:     stack.directory,
+		Env:     command.Environment("DOCKER_HOST=unix://" + e.config.DockerSocket),
+		Timeout: composeTimeout,
+		Args: []string{
 			e.config.DockerCommand, "compose", "--ansi", "never", "--progress", "plain",
 			"--project-name", name, "--project-directory", stack.directory, "--file", stack.file,
 			"up", "--detach", "--no-build", "--remove-orphans", "--",
 		},
-	}.stream(ctx, func(line string) string {
-		line = stack.redact(withoutCredentials(line))
+	}.Stream(ctx, func(line string) string {
+		line = stack.redact(command.WithoutCredentials(line))
 		log.Info("%s", line)
 		return line
 	})

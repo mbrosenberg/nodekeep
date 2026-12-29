@@ -17,8 +17,9 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/privatefile"
 )
 
 const (
@@ -141,9 +142,8 @@ func readPrivate(path string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read OpenBao credentials: %w", err)
 	}
-	owner, ok := info.Sys().(*syscall.Stat_t)
-	if !info.Mode().IsRegular() || !ok || (owner.Uid != 0 && int(owner.Uid) != os.Geteuid()) || info.Mode().Perm()&0o077 != 0 {
-		return nil, fmt.Errorf("%s must be a regular file that belongs to root and that nobody else can access (mode 0600 or 0400)", path)
+	if err := privatefile.Check(info, path); err != nil {
+		return nil, err
 	}
 	data, err := io.ReadAll(io.LimitReader(file, maxCredentialBytes+1))
 	if err != nil {

@@ -89,9 +89,7 @@ func (s *service) GetGitConfigStatus(ctx context.Context, _ *connect.Request[nod
 	if head := status.Head; head != nil {
 		response.Head = &nodekeepv1.GitCommit{Sha: head.SHA, Subject: head.Subject, Author: head.Author, CommitTime: timestamppb.New(head.Time)}
 	}
-	if !status.SyncedAt.IsZero() {
-		response.SyncTime = timestamppb.New(status.SyncedAt)
-	}
+	response.SyncTime = timestamp(status.SyncedAt)
 	response.StackCount = uint32(status.Stacks)
 	if status.Drifted != nil {
 		count := uint32(*status.Drifted)
@@ -245,6 +243,10 @@ var runKinds = map[string]nodekeepv1.RunKind{
 	runs.KindGitSync:          nodekeepv1.RunKind_RUN_KIND_GIT_SYNC,
 	runs.KindStackApply:       nodekeepv1.RunKind_RUN_KIND_STACK_APPLY,
 	runs.KindContainerRestart: nodekeepv1.RunKind_RUN_KIND_CONTAINER_RESTART,
+	runs.KindSecurityScan:     nodekeepv1.RunKind_RUN_KIND_SECURITY_SCAN,
+	runs.KindBackup:           nodekeepv1.RunKind_RUN_KIND_BACKUP,
+	runs.KindRestoreTest:      nodekeepv1.RunKind_RUN_KIND_RESTORE_TEST,
+	runs.KindHostUpdates:      nodekeepv1.RunKind_RUN_KIND_HOST_UPDATES,
 }
 
 var runStatuses = map[string]nodekeepv1.RunStatus{
