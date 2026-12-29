@@ -32,7 +32,9 @@ func TestServeFinishesInFlightRequests(t *testing.T) {
 
 	served := make(chan error, 1)
 	// The request is released only once shutdown has begun.
-	go func() { served <- Serve(ctx, srv, listener, 5*time.Second, func() { close(release) }) }()
+	go func() {
+		served <- Serve(ctx, srv, listener, Options{Timeout: 5 * time.Second, OnShutdown: func() { close(release) }})
+	}()
 
 	type result struct {
 		body string
@@ -71,7 +73,7 @@ func TestServeReportsShutdownTimeout(t *testing.T) {
 	defer cancel()
 
 	served := make(chan error, 1)
-	go func() { served <- Serve(ctx, srv, listener, 10*time.Millisecond, nil) }()
+	go func() { served <- Serve(ctx, srv, listener, Options{Timeout: 10 * time.Millisecond}) }()
 	go func() {
 		if resp, err := http.Get("http://" + listener.Addr().String()); err == nil {
 			_ = resp.Body.Close()
@@ -88,7 +90,47 @@ func TestServeReportsShutdownTimeout(t *testing.T) {
 func TestServeReportsListenerFailure(t *testing.T) {
 	listener := listen(t)
 	_ = listener.Close()
-	if err := Serve(context.Background(), &http.Server{}, listener, time.Second, nil); err == nil {
+	if err := Serve(context.Background(), &http.Server{}, listener, Options{Timeout: time.Second}); err == nil {
 		t.Error("Serve() on a closed listener = nil, want error")
+	}
+}
+
+func TestServeAnswersWhileDraining(t *testing.T) {
+	draining := make(chan struct{})
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		select {
+		case <-draining:
+			w.WriteHeader(http.StatusServiceUnavailable)
+		default:
+		}
+	})}
+	listener := listen(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	served := make(chan error, 1)
+	go func() {
+		served <- Serve(ctx, srv, listener, Options{
+			Drain: 500 * time.Millisecond, Timeout: time.Second, OnShutdown: func() { close(draining) },
+		})
+	}()
+
+	cancel()
+	<-draining
+	// A new connection, as a health check of a reverse proxy would open.
+	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+	resp, err := client.Get("http://" + listener.Addr().String())
+	if err != nil {
+		t.Fatalf("request while draining: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Errorf("status while draining = %d, want 503", resp.StatusCode)
+	}
+	if err := <-served; err != nil {
+		t.Errorf("Serve() = %v, want nil", err)
+	}
+	if _, err := client.Get("http://" + listener.Addr().String()); err == nil {
+		t.Error("server still accepts connections after shutdown")
 	}
 }

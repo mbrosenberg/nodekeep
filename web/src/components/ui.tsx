@@ -1,0 +1,79 @@
+import type { ReactNode } from 'react'
+import { dotColors, usageTone, type Tone } from '../lib/tones'
+
+export function Dot({ tone }: { tone: Tone }) {
+  return <span aria-hidden="true" data-tone={tone} className={`inline-block size-[7px] shrink-0 rounded-full ${dotColors[tone]}`} />
+}
+
+const pillColors: Record<Tone, string> = {
+  ok: 'border-mint/28 bg-emerald/12 text-mint',
+  info: 'border-sky/30 bg-sky/12 text-sky',
+  warn: 'border-amber/30 bg-amber/10 text-amber',
+  fail: 'border-rose/32 bg-rose/12 text-rose',
+  muted: 'border-muted/20 bg-muted/9 text-muted',
+}
+
+export function Pill({ tone, children }: { tone: Tone; children: ReactNode }) {
+  return (
+    <span className={`inline-flex h-[22px] items-center gap-1.5 rounded-full border px-2.5 text-[11.5px] leading-none font-semibold whitespace-nowrap ${pillColors[tone]}`}>
+      <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
+      {children}
+    </span>
+  )
+}
+
+const barColors: Record<Tone, string> = { ok: 'bg-emerald', info: 'bg-sky', warn: 'bg-amber', fail: 'bg-rose', muted: 'bg-faint' }
+
+/** Shows how much of a resource is used. */
+export function Bar({ percent, label }: { percent: number; label: string }) {
+  return (
+    <div
+      role="progressbar"
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={Math.round(percent)}
+      className="h-1.5 overflow-hidden rounded-full bg-muted/14"
+    >
+      <div className={`h-full rounded-full ${barColors[usageTone(percent)]}`} style={{ width: `${percent}%` }} />
+    </div>
+  )
+}
+
+export function Card({ title, note, actions, children }: { title: string; note?: ReactNode; actions?: ReactNode; children: ReactNode }) {
+  return (
+    <section aria-label={title} className="min-w-0 rounded-[14px] border border-line bg-surface">
+      <header className="flex min-h-[50px] flex-wrap items-center gap-x-2.5 gap-y-2 border-b border-line px-4 py-2.5">
+        <h2 className="text-[13.5px] font-semibold whitespace-nowrap">{title}</h2>
+        {note && <span className="text-xs text-faint">{note}</span>}
+        {actions && <div className="ml-auto flex flex-wrap items-center gap-1.5">{actions}</div>}
+      </header>
+      {children}
+    </section>
+  )
+}
+
+export function Notice({ tone, children }: { tone: 'warn' | 'fail'; children: ReactNode }) {
+  const colors = tone === 'warn' ? 'border-amber/30 bg-amber/7' : 'border-rose/30 bg-rose/7'
+  return (
+    <p role="status" className={`mb-4 rounded-xl border px-4 py-3 text-[13px] text-muted ${colors}`}>
+      {children}
+    </p>
+  )
+}
+
+/** Placeholder for a list without entries. */
+export function Empty({ children }: { children: ReactNode }) {
+  return <p className="px-4 py-8 text-center text-[13px] text-faint">{children}</p>
+}
+
+export function Avatar({ name }: { name: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="grid size-[30px] shrink-0 place-items-center rounded-full bg-linear-135 from-[#6ee7b7] to-emerald text-[12.5px] font-bold text-[#03130d]"
+    >
+      {name.charAt(0).toUpperCase()}
+    </span>
+  )
+}

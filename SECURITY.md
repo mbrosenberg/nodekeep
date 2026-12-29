@@ -39,9 +39,11 @@ Consequences worth knowing:
 
 - **A compromised server can call every RPC the agent offers it.** The agent cannot tell a legitimate request from a forged one by a compromised server. The set of RPCs is therefore the real privilege of the server, and each addition is reviewed as such.
 - **Root on the host is outside the model.** Anyone with root can control the agent and everything it manages.
-- **Access to the agent socket is equivalent to agent access.** The socket has mode `0660`; treat membership in its group as an administrative privilege.
+- **Access to the agent socket is equivalent to agent access.** The socket has mode `0660`, and the agent accepts only allowed user IDs; treat both as administrative privileges.
+- **Container logs can contain secrets.** Applications decide what they log. Administrators, and therefore a compromised server, can read the logs of every container.
+- **Every signed-in user is at least a member.** Members see the launcher and nothing else. Restrict who may sign in at the OIDC provider.
 
-See [ADR 0002](docs/architecture/adr/0002-trust-boundary-unix-socket-connectrpc.md) for the reasoning.
+See [ADR 0002](docs/architecture/adr/0002-trust-boundary-unix-socket-connectrpc.md), [ADR 0006](docs/architecture/adr/0006-read-only-agent-rpcs.md), and [ADR 0007](docs/architecture/adr/0007-member-and-admin-roles.md) for the reasoning.
 
 ### In scope
 

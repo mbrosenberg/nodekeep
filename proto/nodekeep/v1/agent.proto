@@ -4,6 +4,7 @@ syntax = "proto3";
 // and the privileged nodekeep-agent. It is served over a local Unix socket only.
 package nodekeep.v1;
 
+import "google/protobuf/duration.proto";
 import "google/protobuf/timestamp.proto";
 
 option go_package = "github.com/mbrosenberg/nodekeep/gen/nodekeep/v1;nodekeepv1";
@@ -19,8 +20,22 @@ service AgentService {
   rpc GetHostStatus(GetHostStatusRequest) returns (GetHostStatusResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
-  // ListAppStatuses returns the observed state of managed applications.
+  // ListAppStatuses returns the observed state of managed applications. It
+  // returns UNIMPLEMENTED until the configuration repository arrives with M2.
   rpc ListAppStatuses(ListAppStatusesRequest) returns (ListAppStatusesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // ListContainers returns the containers known to the container engine.
+  rpc ListContainers(ListContainersRequest) returns (ListContainersResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // StreamContainerLogs returns the most recent log lines of one container,
+  // oldest first, and then ends.
+  rpc StreamContainerLogs(StreamContainerLogsRequest) returns (stream StreamContainerLogsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // ListAuditEvents returns the agent's most recent authorization decisions.
+  rpc ListAuditEvents(ListAuditEventsRequest) returns (ListAuditEventsResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
 }
@@ -72,6 +87,24 @@ message GetHostStatusResponse {
   repeated FilesystemUsage filesystems = 8;
   // Time at which the snapshot was taken.
   google.protobuf.Timestamp observe_time = 9;
+  google.protobuf.Duration uptime = 10;
+  // CPU time spent on work since the previous snapshot, or during a short
+  // measurement if that is over a minute old, from 0 to 100 across all logical
+  // CPUs.
+  double cpu_usage_percent = 11;
+  // Number of logical CPUs.
+  uint32 cpu_count = 12;
+  repeated SwapDevice swap_devices = 13;
+}
+
+// SwapDevice describes one active swap area.
+message SwapDevice {
+  // Path of the device or file, for example "/dev/zram0".
+  string path = 1;
+  uint64 total_bytes = 2;
+  uint64 used_bytes = 3;
+  // Whether the device is compressed memory rather than disk space.
+  bool zram = 4;
 }
 
 // LoadAverage holds the system load averages.
@@ -118,4 +151,134 @@ message AppStatus {
   // application was never deployed.
   string applied_revision = 5;
   google.protobuf.Timestamp observe_time = 6;
+}
+
+// ContainerState is the lifecycle state reported by the container engine.
+enum ContainerState {
+  CONTAINER_STATE_UNSPECIFIED = 0;
+  CONTAINER_STATE_CREATED = 1;
+  CONTAINER_STATE_RUNNING = 2;
+  CONTAINER_STATE_PAUSED = 3;
+  CONTAINER_STATE_RESTARTING = 4;
+  CONTAINER_STATE_REMOVING = 5;
+  CONTAINER_STATE_EXITED = 6;
+  CONTAINER_STATE_DEAD = 7;
+}
+
+// ContainerHealth is the result of a container's own health check.
+enum ContainerHealth {
+  CONTAINER_HEALTH_UNSPECIFIED = 0;
+  // The container defines no health check.
+  CONTAINER_HEALTH_NONE = 1;
+  CONTAINER_HEALTH_STARTING = 2;
+  CONTAINER_HEALTH_HEALTHY = 3;
+  CONTAINER_HEALTH_UNHEALTHY = 4;
+}
+
+message ListContainersRequest {}
+
+message ListContainersResponse {
+  repeated Container containers = 1;
+  // False if the container engine could not be reached. The list is then empty.
+  bool docker_available = 2;
+  google.protobuf.Timestamp observe_time = 3;
+}
+
+// Container is the observed state of one container.
+message Container {
+  // Full container ID: 64 hexadecimal digits.
+  string id = 1;
+  string name = 2;
+  string image = 3;
+  // Human-readable status from the engine, for example "Up 2 days (healthy)".
+  string status = 4;
+  ContainerState state = 5;
+  ContainerHealth health = 6;
+  // Resource usage is absent if the container is not running or did not report
+  // it in time.
+  optional uint64 memory_bytes = 7;
+  // Absent if the container has no memory limit of its own.
+  optional uint64 memory_limit_bytes = 8;
+  // Percentage of one CPU, so it can exceed 100. It is measured between two
+  // observations, and absent if the previous one is missing or over a minute old.
+  optional double cpu_percent = 9;
+  google.protobuf.Timestamp create_time = 10;
+  // Compose project the container belongs to. Empty if there is none.
+  string stack = 11;
+  // Compose service the container runs. Empty if there is none.
+  string service = 12;
+}
+
+message StreamContainerLogsRequest {
+  // Container ID: 12 to 64 lowercase hexadecimal digits.
+  string container_id = 1;
+  // Number of lines to return, from 1 to 1000. Zero means 200.
+  uint32 tail = 2;
+}
+
+// LogStream is the output stream a log line was written to.
+enum LogStream {
+  LOG_STREAM_UNSPECIFIED = 0;
+  LOG_STREAM_STDOUT = 1;
+  LOG_STREAM_STDERR = 2;
+}
+
+message StreamContainerLogsResponse {
+  google.protobuf.Timestamp log_time = 1;
+  LogStream stream = 2;
+  // One line without its line break. Very long lines are cut.
+  string message = 3;
+}
+
+// ActionClass ranks RPCs by what they can do to the host.
+enum ActionClass {
+  ACTION_CLASS_UNSPECIFIED = 0;
+  ACTION_CLASS_READ = 1;
+  ACTION_CLASS_MUTATE = 2;
+  ACTION_CLASS_DESTRUCTIVE = 3;
+}
+
+// Decision is the outcome of an authorization check.
+enum Decision {
+  DECISION_UNSPECIFIED = 0;
+  DECISION_ALLOW = 1;
+  DECISION_DENY = 2;
+}
+
+message ListAuditEventsRequest {
+  // Number of events to return, from 1 to 500. Zero means 50.
+  uint32 limit = 1;
+}
+
+message ListAuditEventsResponse {
+  // Newest first. The agent keeps a limited number of events in memory; the
+  // complete record is its log output.
+  repeated AuditEvent events = 1;
+}
+
+// AuditEvent records one authorization decision of the agent.
+message AuditEvent {
+  // Position in the chain. Starts at 1 whenever the agent starts.
+  uint64 sequence = 1;
+  google.protobuf.Timestamp event_time = 2;
+  // Identity of the calling process as reported by the kernel. Absent if it
+  // could not be determined.
+  PeerCredentials peer = 3;
+  // Policy action, for example "host.status.read".
+  string action = 4;
+  ActionClass action_class = 5;
+  Decision decision = 6;
+  // Why the request was denied. Empty for allowed requests.
+  string reason = 7;
+  // Hash of the previous event, or 64 zeros for the first one.
+  string prev_hash = 8;
+  // Hexadecimal SHA-256 over prev_hash and the other fields of this event.
+  string hash = 9;
+}
+
+// PeerCredentials identify a process connected to the agent's socket.
+message PeerCredentials {
+  uint32 uid = 1;
+  uint32 gid = 2;
+  int32 pid = 3;
 }

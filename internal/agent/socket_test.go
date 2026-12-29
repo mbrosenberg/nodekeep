@@ -4,6 +4,8 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
+	"syscall"
 	"testing"
 )
 
@@ -86,5 +88,49 @@ func TestListenRefusesRegularFile(t *testing.T) {
 	}
 	if got, err := os.ReadFile(path); err != nil || string(got) != "keep" {
 		t.Errorf("file content = %q, %v; want it untouched", got, err)
+	}
+}
+
+func TestActivated(t *testing.T) {
+	// Variables inherited from another process must not be used.
+	t.Setenv("LISTEN_PID", "1")
+	t.Setenv("LISTEN_FDS", "1")
+	if listener, err := Activated(); listener != nil || err != nil {
+		t.Errorf("foreign LISTEN_PID: Activated() = %v, %v; want nil", listener, err)
+	}
+	t.Setenv("LISTEN_PID", strconv.Itoa(os.Getpid()))
+	t.Setenv("LISTEN_FDS", "2")
+	if _, err := Activated(); err == nil {
+		t.Error("two sockets: Activated() = nil error, want an error")
+	}
+}
+
+func TestListenerFromFD(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "agent.sock")
+	original, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer original.Close()
+	file, err := original.(*net.UnixListener).File()
+	if err != nil {
+		t.Fatal(err)
+	}
+	fd, err := syscall.Dup(int(file.Fd()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = file.Close()
+
+	listener, err := listenerFromFD(uintptr(fd))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// systemd keeps the socket across restarts of the service.
+	if _, err := os.Lstat(path); err != nil {
+		t.Errorf("closing an activated socket removed its file: %v", err)
 	}
 }

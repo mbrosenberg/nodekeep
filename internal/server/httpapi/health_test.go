@@ -1,4 +1,4 @@
-package server
+package httpapi
 
 import (
 	"encoding/json"
@@ -26,7 +26,7 @@ func TestHealthz(t *testing.T) {
 			health.SetReady(tt.ready)
 
 			rec := httptest.NewRecorder()
-			NewHandler(health).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+			health.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
 
 			if rec.Code != tt.wantCode {
 				t.Errorf("status code = %d, want %d", rec.Code, tt.wantCode)
@@ -48,23 +48,5 @@ func TestHealthz(t *testing.T) {
 				t.Errorf("body = %v, want %v", got, want)
 			}
 		})
-	}
-}
-
-func TestRoutesRejectUnknownRequests(t *testing.T) {
-	handler := NewHandler(NewHealth(version.Info{}))
-	tests := []struct {
-		method, path string
-		want         int
-	}{
-		{http.MethodPost, "/healthz", http.StatusMethodNotAllowed},
-		{http.MethodGet, "/", http.StatusNotFound},
-	}
-	for _, tt := range tests {
-		rec := httptest.NewRecorder()
-		handler.ServeHTTP(rec, httptest.NewRequest(tt.method, tt.path, nil))
-		if rec.Code != tt.want {
-			t.Errorf("%s %s = %d, want %d", tt.method, tt.path, rec.Code, tt.want)
-		}
 	}
 }

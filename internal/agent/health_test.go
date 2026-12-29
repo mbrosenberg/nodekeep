@@ -34,7 +34,7 @@ func TestHealth(t *testing.T) {
 			}
 
 			rec := httptest.NewRecorder()
-			NewHandler(provider).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+			NewHandler(Options{Health: provider}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
 			if rec.Code != tt.wantCode {
 				t.Errorf("status code = %d, want %d", rec.Code, tt.wantCode)
 			}

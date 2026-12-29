@@ -1,0 +1,41 @@
+# syntax=docker/dockerfile:1
+
+# Builds the unprivileged nodekeep-server. Run from the repository root:
+#   docker build -f deploy/Dockerfile.server -t nodekeep-server .
+# The agent is not part of the image, because it runs on the host.
+
+FROM --platform=$BUILDPLATFORM node:22-bookworm-slim AS web
+WORKDIR /src/web
+RUN corepack enable
+COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
+RUN pnpm install --frozen-lockfile
+COPY assets /src/assets
+COPY web ./
+RUN pnpm build
+
+FROM --platform=$BUILDPLATFORM golang:1.27-bookworm AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+COPY --from=web /src/web/dist ./web/dist
+ARG TARGETOS TARGETARCH VERSION=dev COMMIT=unknown DATE=unknown
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
+      -ldflags "-s -w \
+        -X github.com/mbrosenberg/nodekeep/internal/version.Version=$VERSION \
+        -X github.com/mbrosenberg/nodekeep/internal/version.Commit=$COMMIT \
+        -X github.com/mbrosenberg/nodekeep/internal/version.Date=$DATE" \
+      -o /out/nodekeep-server ./cmd/nodekeep-server
+# An empty directory that the final stage can copy with its owner.
+RUN mkdir -p /out/data
+
+FROM gcr.io/distroless/static-debian12:nonroot
+COPY --from=build /out/nodekeep-server /usr/local/bin/nodekeep-server
+# The only path the server writes to. Mount a volume here and run the container
+# with a read-only root filesystem.
+COPY --from=build --chown=nonroot:nonroot /out/data /var/lib/nodekeep
+VOLUME /var/lib/nodekeep
+ENV NODEKEEP_LISTEN=:8080
+EXPOSE 8080
+USER nonroot:nonroot
+ENTRYPOINT ["/usr/local/bin/nodekeep-server"]

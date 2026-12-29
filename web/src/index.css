@@ -1,20 +1,42 @@
-@import "tailwindcss";
+@import 'tailwindcss';
 
 @theme {
-  --font-sans: ui-sans-serif, system-ui, sans-serif;
-  --font-mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, monospace;
+  --font-sans: Inter, ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', 'Cascadia Code', Menlo, monospace;
 
-  --color-canvas: #0b1220;
-  --color-surface: #111b2e;
-  --color-line: #24324a;
+  --color-canvas: #070b14;
+  --color-rail: #0a101c;
+  --color-surface: #0e1524;
+  --color-surface-2: #121b2d;
+  --color-raised: #141d30;
+  --color-line: #1e293b;
+  --color-line-strong: #2a3a56;
   --color-ink: #f8fafc;
-  --color-muted: #a3b1c6;
-  --color-mint: #6ee7b7;
-  --color-emerald: #34d399;
+  --color-muted: #94a3b8;
+  --color-faint: #7c8ca5;
+  --color-mint: #34d399;
+  --color-emerald: #10b981;
+  --color-sky: #7cb7fb;
+  --color-amber: #fbbf24;
+  --color-violet: #b9a4fb;
+  --color-rose: #fb8ea0;
 }
 
 @layer base {
-  body {
-    @apply bg-canvas text-ink font-sans antialiased;
+  html {
+    color-scheme: dark;
   }
+  body {
+    @apply bg-canvas text-sm text-ink font-sans antialiased tabular-nums;
+  }
+  button {
+    @apply cursor-pointer disabled:cursor-default;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-mint;
+  }
+}
+
+@utility section-label {
+  @apply text-[11px] font-semibold tracking-[0.08em] text-faint uppercase;
 }

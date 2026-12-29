@@ -1,0 +1,234 @@
+package docker
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+const (
+	webID  = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	oldID  = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	hostMB = 1840 << 20
+)
+
+// serveEngine runs a fake engine on a Unix socket and returns its path.
+func serveEngine(t *testing.T, handler http.Handler) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "docker.sock")
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: handler}
+	go func() { _ = srv.Serve(listener) }()
+	t.Cleanup(func() { _ = srv.Close() })
+	return path
+}
+
+func frame(stream byte, payload string) string {
+	header := make([]byte, frameHeaderBytes)
+	header[0] = stream
+	binary.BigEndian.PutUint32(header[4:], uint32(len(payload)))
+	return string(header) + payload
+}
+
+func collect(t *testing.T, input string) []LogLine {
+	t.Helper()
+	var lines []LogLine
+	if err := readLogs(strings.NewReader(input), func(line LogLine) error {
+		lines = append(lines, line)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return lines
+}
+
+func TestContainers(t *testing.T) {
+	var polls atomic.Int64
+	start := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /containers/json", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("all") != "1" {
+			t.Errorf("query = %q, want all=1", r.URL.RawQuery)
+		}
+		fmt.Fprintf(w, `[
+			{"Id":%q,"Names":["/photos-web"],"Image":"demo/photos:2.4.1","Created":1767323045,"State":"running","Status":"Up 2 days (healthy)",
+			 "Labels":{"com.docker.compose.project":"photos","com.docker.compose.service":"web"}},
+			{"Id":%q,"Names":["/old"],"Image":"demo/old:1","Created":1767323045,"State":"exited","Status":"Exited (0) 3 days ago","Labels":null}]`, webID, oldID)
+	})
+	mux.HandleFunc("GET /containers/"+webID+"/stats", func(w http.ResponseWriter, _ *http.Request) {
+		n := polls.Add(1)
+		// 50 ms of CPU time per second.
+		fmt.Fprintf(w, `{"read":%q,"memory_stats":{"usage":110,"limit":134217728,"stats":{"inactive_file":10}},"cpu_stats":{"cpu_usage":{"total_usage":%d}}}`,
+			start.Add(time.Duration(n)*time.Second).Format(time.RFC3339Nano), n*50_000_000)
+	})
+	client := NewClient(serveEngine(t, mux), hostMB)
+
+	first, err := client.Containers(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first) != 2 || first[0].Name != "old" || first[1].Name != "photos-web" {
+		t.Fatalf("containers = %+v", first)
+	}
+	if first[1].CPUPercent != nil {
+		t.Error("CPUPercent is set after a single sample")
+	}
+	if first[0].MemoryBytes != nil || first[0].Health != "none" {
+		t.Errorf("stopped container = %+v", first[0])
+	}
+
+	second, err := client.Containers(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	used, limit, percent := uint64(100), uint64(128<<20), 5.0
+	want := Container{
+		ID: webID, Name: "photos-web", Image: "demo/photos:2.4.1", Status: "Up 2 days (healthy)", State: "running",
+		Health: "healthy", Stack: "photos", Service: "web", CreatedAt: start,
+		MemoryBytes: &used, MemoryLimit: &limit, CPUPercent: &percent,
+	}
+	if !reflect.DeepEqual(second[1], want) {
+		t.Errorf("container = %+v, want %+v", second[1], want)
+	}
+
+	polls.Add(3600)
+	if third, err := client.Containers(context.Background()); err != nil || third[1].CPUPercent != nil {
+		t.Errorf("CPUPercent after an hour = %v, %v; want none", third[1].CPUPercent, err)
+	}
+}
+
+func TestContainersWithoutOwnMemoryLimit(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /containers/json", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprintf(w, `[{"Id":%q,"State":"running","Status":"Up"}]`, webID)
+	})
+	mux.HandleFunc("GET /containers/"+webID+"/stats", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprintf(w, `{"memory_stats":{"usage":100,"limit":%d}}`, hostMB)
+	})
+	got, err := NewClient(serveEngine(t, mux), hostMB).Containers(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[0].MemoryBytes == nil || got[0].MemoryLimit != nil {
+		t.Errorf("container = %+v, want usage without a limit", got[0])
+	}
+	if got[0].Name != webID[:12] {
+		t.Errorf("Name = %q, want the short ID", got[0].Name)
+	}
+}
+
+func TestUnavailableEngine(t *testing.T) {
+	broken := serveEngine(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	for name, socket := range map[string]string{"missing socket": filepath.Join(t.TempDir(), "none.sock"), "server error": broken} {
+		client := NewClient(socket, 0)
+		if _, err := client.Containers(context.Background()); !errors.Is(err, ErrUnavailable) {
+			t.Errorf("%s: Containers() = %v, want ErrUnavailable", name, err)
+		}
+		if err := client.Logs(context.Background(), webID, 10, nil); !errors.Is(err, ErrUnavailable) {
+			t.Errorf("%s: Logs() = %v, want ErrUnavailable", name, err)
+		}
+	}
+}
+
+func TestLogsRequest(t *testing.T) {
+	client := NewClient(serveEngine(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/containers/"+webID+"/logs" {
+			http.NotFound(w, r)
+			return
+		}
+		if got, want := r.URL.RawQuery, "stderr=1&stdout=1&tail=5&timestamps=1"; got != want {
+			t.Errorf("query = %q, want %q", got, want)
+		}
+		_, _ = io.WriteString(w, frame(1, "2026-01-02T03:04:05.5Z hello\n"))
+	})), 0)
+
+	var got []string
+	yield := func(line LogLine) error { got = append(got, line.Message); return nil }
+	if err := client.Logs(context.Background(), webID, 5, yield); err != nil || len(got) != 1 || got[0] != "hello" {
+		t.Errorf("Logs() = %q, %v", got, err)
+	}
+	if err := client.Logs(context.Background(), oldID, 5, yield); !errors.Is(err, ErrNotFound) {
+		t.Errorf("unknown container: %v, want ErrNotFound", err)
+	}
+	for _, id := range []string{"", "photos-web", "../info", webID + "/../../info", strings.ToUpper(webID)} {
+		if err := client.Logs(context.Background(), id, 5, yield); !errors.Is(err, ErrInvalidID) {
+			t.Errorf("Logs(%q) = %v, want ErrInvalidID", id, err)
+		}
+	}
+}
+
+func TestReadLogs(t *testing.T) {
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	const stamp = "2026-01-02T03:04:05Z "
+	long := strings.Repeat("x", 2*maxLineBytes)
+
+	tests := []struct {
+		name, input string
+		want        []LogLine
+	}{
+		{"empty", "", nil},
+		{"frames", frame(1, stamp+"out\n") + frame(2, stamp+"err\n"), []LogLine{{at, false, "out"}, {at, true, "err"}}},
+		{"tty", stamp + "one\r\n" + stamp + "two\r\n", []LogLine{{at, false, "one"}, {at, false, "two"}}},
+		{"short tty output", "hi\n", []LogLine{{Message: "hi"}}},
+		{"no timestamp", frame(1, "plain message\n"), []LogLine{{Message: "plain message"}}},
+		{"invalid UTF-8", frame(1, stamp+"a\xffb\n"), []LogLine{{at, false, "a\uFFFDb"}}},
+		{"empty line", frame(1, stamp+"\n"), []LogLine{{at, false, ""}}},
+		{"long line", frame(1, stamp+long+"\n") + frame(1, stamp+"next\n"), []LogLine{{at, false, long[:maxLineBytes-len(stamp)]}, {at, false, "next"}}},
+		{
+			"split line",
+			frame(1, stamp+long[:maxLineBytes]) + frame(2, stamp+"other\n") + frame(1, stamp+"rest\n") + frame(1, stamp+"next\n"),
+			[]LogLine{{at, false, long[:maxLineBytes-len(stamp)]}, {at, true, "other"}, {at, false, "next"}},
+		},
+		{"output without final line break", frame(1, stamp+"exit") + frame(1, stamp+"restart\n"), []LogLine{{at, false, "exit"}, {at, false, "restart"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := collect(t, tt.input); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("got %d lines, want %d:\n%.200q", len(got), len(tt.want), fmt.Sprint(got))
+			}
+		})
+	}
+}
+
+func TestReadLogsRejectsMalformedFrames(t *testing.T) {
+	truncated := frame(1, "complete payload")
+	oversized := append([]byte{1, 0, 0, 0}, 0xff, 0xff, 0xff, 0xff)
+	for name, input := range map[string][]byte{
+		"truncated payload": []byte(truncated[:len(truncated)-4]),
+		"oversized frame":   oversized,
+		"truncated header":  append([]byte(frame(1, "ok\n")), 1, 0),
+	} {
+		if err := readLogs(bytes.NewReader(input), func(LogLine) error { return nil }); err == nil {
+			t.Errorf("%s: want an error", name)
+		}
+	}
+}
+
+func TestHangingEngine(t *testing.T) {
+	t.Parallel()
+	release := make(chan struct{})
+	socket := serveEngine(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
+	defer close(release)
+	// nodekeep-server waits 10 seconds for the agent.
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second-statsTimeout)
+	defer cancel()
+	if _, err := NewClient(socket, 0).Containers(ctx); !errors.Is(err, ErrUnavailable) {
+		t.Errorf("Containers() = %v, want ErrUnavailable before the caller gives up", err)
+	}
+}

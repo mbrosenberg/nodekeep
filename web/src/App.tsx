@@ -1,134 +1,164 @@
-import logoMark from '../../assets/logo-mark.svg'
+import { lazy, Suspense, useEffect, useState } from 'react'
+import { ApiError, errorMessage, get, isAdmin, logout, SESSION_ENDED, setDemoRole, type CurrentUser, type DemoRole } from './api/client'
+import { ErrorBoundary } from './components/ErrorBoundary'
+import { Link } from './components/Link'
+import { LiveProvider } from './components/LiveProvider'
+import { Screen } from './components/Screen'
+import { Launcher } from './launcher/Launcher'
+import { AccountContext } from './lib/account'
+import { navigate, usePath } from './lib/router'
+import { useResource } from './lib/useResource'
 
-interface Component {
-  name: string
-  role: string
-  privilege: string
-  facts: string[]
-}
+const button = 'inline-flex h-10 items-center rounded-[10px] bg-emerald px-5 text-sm font-semibold text-[#03130d] hover:bg-mint'
 
-const gateway: Component = {
-  name: 'nodekeep-server',
-  role: 'Web interface, OIDC sessions, API',
-  privilege: 'Unprivileged',
-  facts: ['Runs as non-root', 'Read-only root filesystem', 'No access to docker.sock'],
-}
+// The administration area is a separate download, which browsers of members
+// never request.
+const AdminShell = lazy(() => import('./admin/AdminShell'))
 
-const agent: Component = {
-  name: 'nodekeep-agent',
-  role: 'Host operations, run as a systemd service',
-  privilege: 'Privileged',
-  facts: ['Listens on a Unix socket only', 'Fixed set of typed RPCs', 'No generic command execution'],
-}
-
-const launcherGroups = [
-  {
-    title: 'Applications',
-    tiles: [
-      { name: 'photos-app', description: 'Photo library' },
-      { name: 'finance-app', description: 'Household budget' },
-    ],
-  },
-  {
-    title: 'Admin',
-    tiles: [
-      { name: 'Backups', description: 'Snapshots and restore tests' },
-      { name: 'Security posture', description: 'Vulnerabilities and updates' },
-    ],
-  },
-]
-
-function ComponentCard({ name, role, privilege, facts }: Component) {
-  return (
-    <article className="flex-1 rounded-xl border border-line bg-surface p-6">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h3 className="font-mono text-lg font-semibold">{name}</h3>
-        <span className="text-sm text-mint">{privilege}</span>
-      </div>
-      <p className="mt-1 text-muted">{role}</p>
-      <ul className="mt-5 space-y-2 border-t border-line pt-5 text-sm">
-        {facts.map((fact) => (
-          <li key={fact}>{fact}</li>
-        ))}
-      </ul>
-      <p className="mt-5 text-sm text-muted">Status: scaffolded, not connected yet</p>
-    </article>
-  )
-}
-
-function TrustBoundary() {
-  return (
-    <div className="flex items-center justify-center gap-3 lg:w-36 lg:flex-col">
-      <span aria-hidden="true" className="h-px flex-1 bg-emerald lg:h-auto lg:w-px" />
-      <p className="text-center text-sm text-mint">
-        Trust boundary
-        <span className="block font-mono text-xs text-muted">Unix socket</span>
-      </p>
-      <span aria-hidden="true" className="h-px flex-1 bg-emerald lg:h-auto lg:w-px" />
-    </div>
-  )
-}
+type Session =
+  | { phase: 'loading' }
+  | { phase: 'signed-out'; reason: 'none' | 'failed' | 'left' }
+  | { phase: 'failed'; message: string }
+  | { phase: 'active'; user: CurrentUser }
 
 export function App() {
+  const [session, setSession] = useState<Session>({ phase: 'loading' })
+  const [attempt, setAttempt] = useState(0)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    get('/api/v1/me', controller.signal).then(
+      (user) => setSession({ phase: 'active', user }),
+      (cause: unknown) => {
+        // The SESSION_ENDED event takes care of missing sessions.
+        if (controller.signal.aborted || (cause instanceof ApiError && cause.status === 401)) return
+        setSession({ phase: 'failed', message: errorMessage(cause) })
+      },
+    )
+    return () => controller.abort()
+  }, [attempt])
+
+  useEffect(() => {
+    const end = () => {
+      const failed = new URLSearchParams(window.location.search).get('login') === 'failed'
+      setSession((previous) =>
+        previous.phase === 'signed-out' ? previous : { phase: 'signed-out', reason: failed ? 'failed' : 'none' },
+      )
+    }
+    window.addEventListener(SESSION_ENDED, end)
+    return () => window.removeEventListener(SESSION_ENDED, end)
+  }, [])
+
+  const switchRole = async (role: DemoRole) => {
+    const user = await setDemoRole(role)
+    if (!isAdmin(user)) navigate('/')
+    setSession({ phase: 'active', user })
+  }
+  const signOut = async () => {
+    try {
+      await logout()
+    } catch (cause) {
+      // Without a session there is nothing left to end.
+      if (!(cause instanceof ApiError && cause.status === 401)) throw cause
+    }
+    navigate('/', { replace: true })
+    setSession({ phase: 'signed-out', reason: 'left' })
+  }
+
+  switch (session.phase) {
+    case 'loading':
+      return <Loading />
+    case 'failed':
+      return (
+        <Screen title="Something went wrong">
+          <p className="text-muted">{session.message}</p>
+          <button
+            type="button"
+            className={button}
+            onClick={() => {
+              setSession({ phase: 'loading' })
+              setAttempt((previous) => previous + 1)
+            }}
+          >
+            Try again
+          </button>
+        </Screen>
+      )
+    case 'signed-out':
+      return <SignIn reason={session.reason} />
+    case 'active':
+      return <Signed key={`${session.user.id} ${session.user.roles.join()}`} user={session.user} switchRole={switchRole} signOut={signOut} />
+  }
+}
+
+function Loading() {
   return (
-    <div className="mx-auto max-w-5xl px-6 py-10 sm:py-14">
-      <header className="flex items-center gap-4">
-        <img src={logoMark} alt="" width={56} height={56} />
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Nodekeep</h1>
-          <p className="text-muted">Control plane for one self-hosted Linux server</p>
-        </div>
-      </header>
+    <p role="status" className="grid min-h-dvh place-items-center text-muted">
+      Loading…
+    </p>
+  )
+}
 
-      <main>
-        <p className="mt-10 max-w-2xl text-lg leading-relaxed">
-          This is the M0 scaffold. It shows how Nodekeep is put together; sign-in and live data
-          arrive with M1.
+function SignIn({ reason }: { reason: 'none' | 'failed' | 'left' }) {
+  const path = usePath()
+  const login = path === '/' ? '/auth/login' : `/auth/login?returnTo=${encodeURIComponent(path)}`
+  return (
+    <Screen title={reason === 'left' ? 'You are signed out' : 'Sign in to Nodekeep'}>
+      {reason === 'failed' ? (
+        <p role="alert" className="text-rose">
+          The sign-in did not succeed. Try again, or ask your administrator for help.
         </p>
+      ) : (
+        <p className="text-muted">Nodekeep uses the single sign-on of this server.</p>
+      )}
+      <a href={login} className={`mt-2 ${button}`}>
+        Sign in
+      </a>
+    </Screen>
+  )
+}
 
-        <section aria-labelledby="boundary-heading" className="mt-12">
-          <h2 id="boundary-heading" className="text-xl font-semibold">
-            Two processes, one boundary
-          </h2>
-          <div className="mt-5 flex flex-col gap-4 lg:flex-row lg:gap-0">
-            <ComponentCard {...gateway} />
-            <TrustBoundary />
-            <ComponentCard {...agent} />
-          </div>
-        </section>
+interface SignedProps {
+  user: CurrentUser
+  switchRole: (role: DemoRole) => Promise<void>
+  signOut: () => Promise<void>
+}
 
-        <section aria-labelledby="launcher-heading" className="mt-14">
-          <h2 id="launcher-heading" className="text-xl font-semibold">
-            Launcher preview
-          </h2>
-          <p className="mt-1 text-muted">Example tiles. The M1 launcher shows only what your role permits.</p>
-          <div className="mt-5 grid gap-8 md:grid-cols-2">
-            {launcherGroups.map((group) => (
-              <div key={group.title}>
-                <h3 className="text-sm font-medium text-muted">{group.title}</h3>
-                <ul className="mt-3 grid gap-3 sm:grid-cols-2">
-                  {group.tiles.map((tile) => (
-                    <li key={tile.name} className="rounded-lg border border-dashed border-line p-4">
-                      <p className="font-medium">{tile.name}</p>
-                      <p className="mt-1 text-sm text-muted">{tile.description}</p>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </div>
-        </section>
-      </main>
+function Signed({ user, switchRole, signOut }: SignedProps) {
+  const path = usePath()
+  const admin = isAdmin(user)
+  const { data: launcher, error: launcherError } = useResource('/api/v1/launcher')
 
-      <footer className="mt-16 border-t border-line pt-6 text-sm text-muted">
-        Open source under Apache-2.0.{' '}
-        <a
-          className="text-mint underline underline-offset-4 hover:text-ink"
-          href="https://github.com/mbrosenberg/nodekeep"
-        >
-          View the source on GitHub
-        </a>
-      </footer>
-    </div>
+  let page
+  if (path === '/') {
+    page = <Launcher />
+  } else if (path !== '/admin' && !path.startsWith('/admin/')) {
+    page = <Unavailable title="Page not found" detail="There is nothing at this address." />
+  } else if (!admin) {
+    page = <Unavailable title="Administrators only" detail="Your account does not have access to this area." />
+  } else {
+    page = (
+      <ErrorBoundary>
+        <Suspense fallback={<Loading />}>
+          <AdminShell path={path} />
+        </Suspense>
+      </ErrorBoundary>
+    )
+  }
+  return (
+    <AccountContext value={{ user, launcher, launcherError, switchRole, signOut }}>
+      <LiveProvider admin={admin}>{page}</LiveProvider>
+    </AccountContext>
+  )
+}
+
+function Unavailable({ title, detail }: { title: string; detail: string }) {
+  return (
+    <Screen title={title}>
+      <p className="text-muted">{detail}</p>
+      <Link href="/" className={`mt-2 ${button}`}>
+        Back to the launcher
+      </Link>
+    </Screen>
   )
 }

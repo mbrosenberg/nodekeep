@@ -6,6 +6,7 @@ before:
   hooks:
     - go vet ./...
     - go test ./...
+    - make web-build
 
 builds:
   - &build
