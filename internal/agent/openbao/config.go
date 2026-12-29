@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -41,7 +43,7 @@ type Config struct {
 }
 
 // New returns a client. It reads the credentials once to report mistakes early,
-// but does not contact OpenBao.
+// but does not contact OpenBao. A token file may appear later.
 func New(cfg Config) (*Client, error) {
 	transport := &http.Transport{
 		// No proxy: the token must not reach another program.
@@ -87,7 +89,12 @@ func New(cfg Config) (*Client, error) {
 	case (cfg.TokenFile == "") == (cfg.AppRoleFile == ""):
 		return nil, errors.New("either a token file or an AppRole file is required")
 	case cfg.TokenFile != "":
-		_, err = readToken(cfg.TokenFile)
+		// The program that writes the file may not have started yet, or may be
+		// waiting until OpenBao is unsealed. The rest of the agent must work anyway.
+		if _, err = readToken(cfg.TokenFile); errors.Is(err, fs.ErrNotExist) {
+			slog.Warn("the OpenBao token file does not exist yet", "path", cfg.TokenFile)
+			err = nil
+		}
 	default:
 		_, err = readAppRole(cfg.AppRoleFile)
 	}
@@ -212,8 +219,9 @@ func (c *Client) token(ctx context.Context, rejected string) (token string, reus
 	switch {
 	case err != nil:
 		return "", false, err
-	case resp.status == http.StatusServiceUnavailable:
-		return "", false, ErrSealed
+	case resp.status >= 500:
+		// The credentials are not to blame.
+		return "", false, resp.failure()
 	}
 	var result struct {
 		Auth struct {

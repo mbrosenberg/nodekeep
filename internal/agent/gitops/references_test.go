@@ -14,7 +14,7 @@ func TestSecretReferences(t *testing.T) {
 		"stacks/docs/compose.yaml": "x-nodekeep-secrets:\n  - secret/apps/docs/oidc\n  - secret/apps/docs/oidc\n  - \"secret/data/platform/pocket-id/encryption\"\n" + compose("1.8.0"),
 		// Invalid stacks may use secrets too.
 		"stacks/notes/compose.yaml":  "include: [x.yaml] # secret/apps/docs/oidc, http://localhost/v1/secret/data/apps/notes/db\n",
-		"stacks/photos/compose.yaml": "# secret/apps/photos/db/more secret/apps/photos my-secret/apps/photos/db secret/other/photos/db secret/apps/../x\n",
+		"stacks/photos/compose.yaml": "# secret/apps/photos/db/more secret/apps/photos my-secret/apps/photos/db secret/other/photos/db secret/apps/photos/dbBackup secret/apps/../x\n",
 	})
 	e, _ := r.engine(&fakeDocker{}, "")
 	got, err := e.SecretReferences(t.Context())

@@ -45,6 +45,7 @@ var (
 	ErrCredentials    = errors.New("the agent cannot sign in to OpenBao; check its credentials file")
 	ErrDenied         = errors.New("OpenBao denied access; check the credentials and the policy of the agent")
 	ErrRejected       = errors.New("OpenBao rejected the request; check that a KV version 2 engine is mounted at secret/")
+	ErrNoEngine       = errors.New("the agent has no access to a KV version 2 engine at secret/; check that it is mounted, and the policy of the agent")
 	ErrTooMany        = fmt.Errorf("OpenBao contains more than %d secrets", maxSecrets)
 	ErrNotFound       = errors.New("no such secret")
 	ErrConflict       = errors.New("the secret has changed in the meantime; load it again and repeat the change")
@@ -221,6 +222,35 @@ func (c *Client) Status(ctx context.Context) (Status, error) {
 	return status, nil
 }
 
+// checkEngine returns an error unless a KV version 2 engine is mounted. A missing
+// engine would look like an empty one, and version 1 would store a value at
+// another path.
+func (c *Client) checkEngine(ctx context.Context) error {
+	// Every token that has access to a path of the engine may read this.
+	resp, err := c.call(ctx, http.MethodGet, "sys/internal/ui/mounts/"+secrets.Mount, nil)
+	switch {
+	case err != nil:
+		return err
+	case resp.status == http.StatusForbidden && bytes.Contains(resp.body, []byte("preflight capability check")):
+		return ErrNoEngine // the token is valid
+	case resp.status != http.StatusOK:
+		return resp.failure()
+	}
+	var mount struct {
+		Type    string `json:"type"`
+		Options struct {
+			Version string `json:"version"`
+		} `json:"options"`
+	}
+	if err := resp.decode(&mount); err != nil {
+		return err
+	}
+	if mount.Type != "kv" || mount.Options.Version != "2" {
+		return ErrNoEngine
+	}
+	return nil
+}
+
 // children lists the names directly below a directory of the engine. Names of
 // directories end with a slash.
 func (c *Client) children(ctx context.Context, directory string) ([]string, error) {
@@ -244,6 +274,9 @@ func (c *Client) children(ctx context.Context, directory string) ([]string, erro
 
 // paths returns the paths of all secrets that follow the naming scheme, sorted.
 func (c *Client) paths(ctx context.Context) ([]secrets.Path, error) {
+	if err := c.checkEngine(ctx); err != nil {
+		return nil, err
+	}
 	var paths []secrets.Path
 	for _, scope := range []string{secrets.ScopeApps, secrets.ScopePlatform} {
 		targets, err := c.children(ctx, scope)
@@ -328,6 +361,9 @@ func (c *Client) List(ctx context.Context) ([]Secret, error) {
 // secret that does not exist.
 func (c *Client) Put(ctx context.Context, path secrets.Path, values map[string]string, expected *int) (Secret, error) {
 	if err := errors.Join(path.Check(), secrets.CheckValues(values)); err != nil {
+		return Secret{}, err
+	}
+	if err := c.checkEngine(ctx); err != nil {
 		return Secret{}, err
 	}
 	body := map[string]any{"data": values}

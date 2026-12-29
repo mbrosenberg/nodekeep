@@ -38,6 +38,7 @@ type Server struct {
 	sync.Mutex
 	Entries                    map[string]*Entry // by path within the engine
 	Sealed, Uninitialized      bool
+	Engine                     string   // version of the KV engine, or empty if none is mounted
 	Requests                   []string // methods and paths
 	Tokens                     []string // accepted tokens
 	Logins                     int
@@ -47,7 +48,7 @@ type Server struct {
 // New starts a server that accepts Token.
 func New(t *testing.T) *Server {
 	t.Helper()
-	s := &Server{Entries: map[string]*Entry{}, Tokens: []string{Token}}
+	s := &Server{Entries: map[string]*Entry{}, Engine: "2", Tokens: []string{Token}}
 	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(s.Close)
 	return s
@@ -112,6 +113,14 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.DenyRequests || !slices.Contains(s.Tokens, r.Header.Get("X-Vault-Token")) {
 		fail(w, http.StatusForbidden, "permission denied")
+		return
+	}
+	if path == "sys/internal/ui/mounts/secret" {
+		if s.Engine == "" {
+			fail(w, http.StatusForbidden, `preflight capability check returned 403, please ensure client's policies grant access to path "secret/"`)
+			return
+		}
+		reply(w, http.StatusOK, map[string]any{"data": map[string]any{"type": "kv", "path": "secret/", "options": map[string]any{"version": s.Engine}}})
 		return
 	}
 	engine, name, _ := strings.Cut(strings.TrimPrefix(path, "secret/"), "/")

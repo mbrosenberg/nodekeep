@@ -176,7 +176,10 @@ func TestStepUp(t *testing.T) {
 		t.Fatalf("new session = %+v, %v; want no step-up", before, err)
 	}
 	f.clock = f.clock.Add(time.Minute)
-	if _, err := f.StepUp(t.Context(), before, "confirmed with a passkey"); err != nil {
+	// The user may close the window at any time.
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := f.StepUp(canceled, before, "confirmed with a passkey"); err != nil {
 		t.Fatal(err)
 	}
 	after, err := f.FromRequest(request(cookie))

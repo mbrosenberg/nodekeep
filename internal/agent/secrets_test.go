@@ -2,6 +2,7 @@ package agent
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"log/slog"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -101,6 +103,35 @@ func TestSecrets(t *testing.T) {
 
 	if text := logs.String(); strings.Contains(text, value) || !strings.Contains(text, "secret/apps/budget/db") || !strings.Contains(text, "alex@example.com") {
 		t.Errorf("the log contains a value, or lacks the path or the user: %s", text)
+	}
+}
+
+// TestSlowReferencesPreventWrite checks that a write that cannot answer in time,
+// because the repository is busy, does not happen.
+func TestSlowReferencesPreventWrite(t *testing.T) {
+	store, tracker := openbaotest.New(t), runs.NewTracker()
+	config, err := gitops.New(gitops.Config{Directory: newRepository(t), Branch: "main", DockerCommand: "true"}, fakeEngine{}, tracker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, _ := serveOptions(t, Options{Engine: fakeEngine{}, Allowlist: ownUser(), Runs: tracker, GitOps: config, Secrets: newStoreClient(t, store)})
+	// Git takes longer than the caller waits.
+	directory := t.TempDir()
+	if err := os.WriteFile(filepath.Join(directory, "git"), []byte("#!/bin/sh\nexec sleep 5\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", directory+string(os.PathListSeparator)+os.Getenv("PATH"))
+	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer cancel()
+	if err := calls(client)["secrets.write"](ctx); connect.CodeOf(err) != connect.CodeDeadlineExceeded {
+		t.Errorf("write = %v, want deadline exceeded", err)
+	}
+	// The handler may still be running.
+	time.Sleep(200 * time.Millisecond)
+	store.Lock()
+	defer store.Unlock()
+	if len(store.Entries) != 0 {
+		t.Error("the secret was written, although the caller was told that the call failed")
 	}
 }
 

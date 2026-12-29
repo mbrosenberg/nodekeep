@@ -49,14 +49,21 @@ func secretPath(message *nodekeepv1.SecretPath) (secrets.Path, error) {
 	return path, nil
 }
 
-// secretsToProto adds to each secret where it is used, if that is known.
-func (s *service) secretsToProto(ctx context.Context, list ...openbao.Secret) []*nodekeepv1.Secret {
-	var references map[secrets.Path][]string
-	if s.GitOps != nil {
-		// Nil on failure. GetGitConfigStatus explains why the repository cannot be
-		// read.
-		references, _ = s.GitOps.SecretReferences(ctx)
+// secretReferences returns which stacks mention each secret, or nil if that is
+// not known. GetGitConfigStatus explains why the repository cannot be read.
+func (s *service) secretReferences(ctx context.Context) map[secrets.Path][]string {
+	if s.GitOps == nil {
+		return nil
 	}
+	references, err := s.GitOps.SecretReferences(ctx)
+	if err != nil {
+		return nil
+	}
+	return references
+}
+
+// secretsToProto adds to each secret where it is used, unless references is nil.
+func secretsToProto(references map[secrets.Path][]string, list ...openbao.Secret) []*nodekeepv1.Secret {
 	messages := make([]*nodekeepv1.Secret, 0, len(list))
 	for _, secret := range list {
 		message := &nodekeepv1.Secret{
@@ -107,7 +114,7 @@ func (s *service) ListSecrets(ctx context.Context, _ *connect.Request[nodekeepv1
 	if err != nil {
 		return nil, openbaoError(ctx, err)
 	}
-	response.Secrets = s.secretsToProto(ctx, list...)
+	response.Secrets = secretsToProto(s.secretReferences(ctx), list...)
 	return connect.NewResponse(response), nil
 }
 
@@ -130,6 +137,12 @@ func (s *service) PutSecret(ctx context.Context, req *connect.Request[nodekeepv1
 		version := int(req.Msg.GetExpectedVersion())
 		expected = &version
 	}
+	// Before the change: this may wait for a sync, and a change that was made must
+	// not be reported as failed because the time ran out afterwards.
+	references := s.secretReferences(ctx)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	// Before the call, so that the journal names every attempt.
 	slog.Info("writing a secret", "path", path.String(), "keys", len(req.Msg.GetValues()), "initiator", req.Msg.GetInitiator())
 	secret, err := s.Secrets.Put(ctx, path, req.Msg.GetValues(), expected)
@@ -137,7 +150,7 @@ func (s *service) PutSecret(ctx context.Context, req *connect.Request[nodekeepv1
 		slog.Warn("cannot write a secret", "path", path.String(), "error", err)
 		return nil, openbaoError(ctx, err)
 	}
-	return connect.NewResponse(&nodekeepv1.PutSecretResponse{Secret: s.secretsToProto(ctx, secret)[0]}), nil
+	return connect.NewResponse(&nodekeepv1.PutSecretResponse{Secret: secretsToProto(references, secret)[0]}), nil
 }
 
 func (s *service) DeleteSecret(ctx context.Context, req *connect.Request[nodekeepv1.DeleteSecretRequest]) (*connect.Response[nodekeepv1.DeleteSecretResponse], error) {

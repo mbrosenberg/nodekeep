@@ -110,11 +110,13 @@ export function SecretDrawer({ secret, run, onClose, onSaved, onFailed }: Props)
       title={secret ? 'Update secret' : 'Add secret'}
       subtitle={fullPath}
       closeOnBackdrop={false}
-      onClose={onClose}
+      onClose={() => !saving && onClose()}
       footer={
         <>
           <p className="min-w-0 flex-1 text-[12px] text-faint">{secret ? `Replaces version ${secret.version}` : 'Creates version 1'}</p>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button disabled={saving} onClick={onClose}>
+            Cancel
+          </Button>
           <Button type="submit" form={form} kind="primary" disabled={saving}>
             {saving ? 'Saving…' : 'Save secret'}
           </Button>

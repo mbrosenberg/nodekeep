@@ -140,6 +140,8 @@ func TestStatusProblems(t *testing.T) {
 	}{
 		"sealed":          {func(s *openbaotest.Server) { s.Sealed = true }, ErrSealed, true},
 		"not initialized": {func(s *openbaotest.Server) { s.Uninitialized = true }, ErrNotInitialized, true},
+		"no engine":       {func(s *openbaotest.Server) { s.Engine = "" }, ErrNoEngine, true},
+		"old engine":      {func(s *openbaotest.Server) { s.Engine = "1" }, ErrNoEngine, true},
 		"denied":          {func(s *openbaotest.Server) { s.DenyRequests = true }, ErrDenied, true},
 		"down":            {func(s *openbaotest.Server) { s.Close() }, ErrUnreachable, false},
 		"another program": {func(s *openbaotest.Server) { s.Config.Handler = http.NotFoundHandler() }, ErrUnreachable, false},
@@ -155,9 +157,35 @@ func TestStatusProblems(t *testing.T) {
 	}
 }
 
+func TestNoWriteToOtherEngine(t *testing.T) {
+	server, client := newFixture(t)
+	server.Engine = "1"
+	if _, err := client.Put(t.Context(), budget, map[string]string{"KEY": "x"}, nil); !errors.Is(err, ErrNoEngine) || len(server.Entries) != 0 {
+		t.Errorf("Put() to KV version 1 = %v, stored %v; want ErrNoEngine and nothing", err, server.Entries)
+	}
+}
+
+// TestTokenFileAppearsLater checks that the agent starts although the program that
+// writes the token has not done so yet, for example because OpenBao is sealed.
+func TestTokenFileAppearsLater(t *testing.T) {
+	server := openbaotest.New(t)
+	path := filepath.Join(t.TempDir(), "token")
+	client := newClient(t, Config{Address: server.URL, TokenFile: path})
+	if _, err := client.List(t.Context()); !errors.Is(err, ErrCredentials) {
+		t.Errorf("List() without a token = %v, want ErrCredentials", err)
+	}
+	if err := os.WriteFile(path, []byte(openbaotest.Token), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.List(t.Context()); err != nil {
+		t.Errorf("List() with the token = %v", err)
+	}
+}
+
 func TestAppRole(t *testing.T) {
 	server := openbaotest.New(t)
 	server.Tokens = nil
+	working := server.Config.Handler
 	role := openbaotest.WriteFile(t, `{"role_id": "`+openbaotest.RoleID+`", "secret_id": "`+openbaotest.SecretID+`"}`)
 	client := newClient(t, Config{Address: server.URL, AppRoleFile: role})
 	list := func(when string, wantLogins int) {
@@ -181,7 +209,13 @@ func TestAppRole(t *testing.T) {
 	if _, err := client.List(t.Context()); !errors.Is(err, ErrDenied) || server.Logins != 4 {
 		t.Errorf("denied request = %v after %d logins", err, server.Logins)
 	}
-	server.Tokens, server.RejectLogins = nil, true
+	server.Tokens, client.login.current = nil, ""
+	server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) })
+	if _, err := client.List(t.Context()); !errors.Is(err, ErrNoAnswer) {
+		t.Errorf("login at a broken server = %v, want ErrNoAnswer", err)
+	}
+	server.Config.Handler = working
+	server.RejectLogins = true
 	if _, err := client.List(t.Context()); !errors.Is(err, ErrCredentials) {
 		t.Errorf("rejected login = %v, want ErrCredentials", err)
 	}
@@ -367,7 +401,7 @@ func TestNewRejectsInvalidSettings(t *testing.T) {
 		"relative socket":     {Address: "unix://openbao.sock", TokenFile: token},
 		"no credentials":      {Address: local},
 		"two credentials":     {Address: local, TokenFile: token, AppRoleFile: token},
-		"missing token file":  {Address: local, TokenFile: token + "x"},
+		"missing AppRole":     {Address: local, AppRoleFile: token + "x"},
 		"readable token file": {Address: local, TokenFile: readable},
 		"directory":           {Address: local, TokenFile: t.TempDir()},
 		"empty token file":    {Address: local, TokenFile: openbaotest.WriteFile(t, "\n")},

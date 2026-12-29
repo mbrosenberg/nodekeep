@@ -165,8 +165,10 @@ func (m *Manager) SetIdentity(ctx context.Context, session store.Session, identi
 
 // StepUp records that the user of a session has confirmed their identity again,
 // and returns the updated session. detail describes how, for the audit log. There
-// is no step-up without a record of it.
+// is no step-up without a record of it, and closing the connection does not leave
+// a record without a step-up.
 func (m *Manager) StepUp(ctx context.Context, session store.Session, detail string) (store.Session, error) {
+	ctx = context.WithoutCancel(ctx)
 	record := store.AuditRecord{Actor: session.Actor(), Action: "session.step_up", Target: "nodekeep", Outcome: store.OutcomeSuccess, Detail: detail}
 	if err := m.store.AppendAudit(ctx, record); err != nil {
 		return store.Session{}, err

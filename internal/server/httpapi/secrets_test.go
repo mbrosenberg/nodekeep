@@ -221,6 +221,52 @@ func (s failingStore) PutSecret(context.Context, secrets.Path, map[string]string
 
 func (s failingStore) DeleteSecret(context.Context, secrets.Path, string) error { return s.err }
 
+// TestAuditNamesAllKeys checks that the longest list of keys is recorded in full.
+func TestAuditNamesAllKeys(t *testing.T) {
+	f := newFixture(t, false)
+	values := map[string]string{}
+	for i := range secrets.MaxKeys {
+		values[fmt.Sprintf("K%s_%02d", strings.Repeat("A", 124), i)] = "x"
+	}
+	body, err := json.Marshal(map[string]any{"values": values})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec := f.do(http.MethodPut, budgetSecret, string(body), f.steppedUp(0)); rec.Code != http.StatusOK {
+		t.Fatalf("PUT = %d %s", rec.Code, rec.Body)
+	}
+	events, err := f.api.Store.AuditEvents(t.Context(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key := range values {
+		if !strings.Contains(events[0].Detail, key) {
+			t.Errorf("the audit event lacks the key %s", key)
+		}
+	}
+}
+
+// closingStore makes a change, after which the audit log cannot be written.
+type closingStore struct {
+	telemetry.SecretStore
+	db *store.Store
+}
+
+func (s closingStore) DeleteSecret(context.Context, secrets.Path, string) error { return s.db.Close() }
+
+func TestUnrecordedSecretChange(t *testing.T) {
+	f := newFixture(t, false)
+	f.api.Secrets = closingStore{demo.NewSource(), f.api.Store}
+	handler, err := New(f.api.Options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.handler = handler
+	if rec := f.do(http.MethodDelete, budgetSecret, "", f.steppedUp(0)); rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), "could not be recorded") {
+		t.Errorf("DELETE = %d %s, want 500 that explains what happened", rec.Code, rec.Body)
+	}
+}
+
 func TestFailedSecretChanges(t *testing.T) {
 	for _, tt := range []struct {
 		err    error

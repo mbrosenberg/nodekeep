@@ -19,10 +19,12 @@ export function DeleteSecretModal({ secret, run, onClose, onDeleted, onFailed }:
     <Modal
       title="Delete this secret?"
       icon="trash"
-      onClose={onClose}
+      onClose={() => !deleting && onClose()}
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button disabled={deleting} onClick={onClose}>
+            Cancel
+          </Button>
           <Button kind="danger" disabled={deleting} onClick={() => void submit(() => deleteSecret(secret), onDeleted)}>
             {deleting ? 'Deleting…' : 'Delete secret'}
           </Button>

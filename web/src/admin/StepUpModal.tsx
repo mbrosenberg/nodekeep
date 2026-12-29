@@ -70,15 +70,21 @@ export function StepUpModal({ request: { cause, settle } }: { request: StepUpReq
     setState('waiting')
   }
 
+  // A window that stays open could still activate the step-up.
+  const cancel = () => {
+    popup.current?.close()
+    settle(false)
+  }
+
   const waiting = state === 'waiting'
   return (
     <Modal
       title="Confirm it’s you"
       icon="lock"
-      onClose={() => settle(false)}
+      onClose={cancel}
       footer={
         <>
-          <Button onClick={() => settle(false)}>Cancel</Button>
+          <Button onClick={cancel}>Cancel</Button>
           <Button kind="primary" disabled={demo && waiting} onClick={() => void confirm()}>
             {demo ? 'Simulate passkey' : waiting ? 'Open the window again' : 'Confirm with passkey'}
           </Button>

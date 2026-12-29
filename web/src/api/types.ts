@@ -951,7 +951,11 @@ export interface components {
             version: string;
             /** @description Path of the KV version 2 secrets engine. */
             mount: string;
-            /** @description Null if the secrets cannot be counted, for example because OpenBao is sealed. */
+            /**
+             * @description Null if the secrets cannot be counted, for example because OpenBao is
+             *     sealed. Includes paths for which another tool has stored metadata but no
+             *     version yet; the list of secrets leaves them out.
+             */
             secret_count: number | null;
             /** @description Explains the state if it needs attention. */
             message: string;

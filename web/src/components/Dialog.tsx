@@ -5,6 +5,7 @@ interface Props {
   className: string
   /** Set to false if a click next to the dialog would lose what the user has entered. */
   closeOnBackdrop?: boolean
+  /** Asks to close the dialog. It stays open for as long as it is rendered. */
   onClose: () => void
   children: ReactNode
 }
@@ -29,6 +30,8 @@ export function Dialog({ title, className, closeOnBackdrop = true, onClose, chil
         event.preventDefault()
         onClose()
       }}
+      // A second Escape closes the element even if onCancel prevents it.
+      onClose={({ currentTarget: element }) => element.isConnected && !element.open && element.showModal()}
       // Only clicks on the backdrop reach the dialog element itself.
       onClick={(event) => closeOnBackdrop && event.target === event.currentTarget && onClose()}
       className={`bg-surface-2 text-ink backdrop:bg-canvas/60 ${className}`}

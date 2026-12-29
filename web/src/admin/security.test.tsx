@@ -279,6 +279,46 @@ describe('Secret editor', () => {
   })
 })
 
+describe('A change in progress', () => {
+  /** Lets the server answer changes only when the result is called. */
+  function delayChanges() {
+    let release = () => {}
+    const released = new Promise<void>((resolve) => (release = resolve))
+    const answer = fetch
+    vi.stubGlobal('fetch', async (path: string, init?: RequestInit) => {
+      if (init?.method) await released
+      return answer(path, init)
+    })
+    return () => release()
+  }
+
+  it.each([
+    ['Update', 'Update secret', 'Save secret', 'Saved secret/apps/budget/db as version 5.'],
+    ['Delete', 'Delete this secret?', 'Delete secret', 'Deleted secret/apps/budget/db.'],
+  ])('keeps the dialog open until the server answers: %s', async (action, title, submit, result) => {
+    server.steppedUp = true
+    open()
+    const release = delayChanges()
+    if (action === 'Update') await updateBudget()
+    else fireEvent.click(await screen.findByRole('button', { name: 'Delete secret/apps/budget/db' }))
+    const question = await dialog(title)
+    click(question, submit)
+    expect(question.getByRole<HTMLButtonElement>('button', { name: 'Cancel' }).disabled).toBe(true)
+
+    const element = screen.getByRole<HTMLDialogElement>('dialog', { name: title })
+    fireEvent(element, new Event('cancel', { cancelable: true }))
+    expect(screen.getByRole('dialog', { name: title })).toBe(element)
+    // Browsers close the element at the second Escape, whatever the page does.
+    element.close()
+    fireEvent(element, new Event('close'))
+    expect(element.open).toBe(true)
+
+    act(release)
+    expect(await screen.findByText(result)).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+})
+
 describe('Deletion', () => {
   it('asks for confirmation first, and for a step-up after that', async () => {
     open()
@@ -364,6 +404,18 @@ describe('Step-up with an identity provider', () => {
     server.steppedUp = true
     fireEvent.focus(window)
     expect(await screen.findByText('Saved secret/apps/budget/db as version 5.')).toBeTruthy()
+  })
+
+  it('closes the window of the provider if the user cancels', async () => {
+    const { popup } = stubPopup()
+    open('oidc')
+    click(await updateBudget(), 'Save secret')
+    const modal = await dialog('Confirm it’s you')
+    click(modal, 'Confirm with passkey')
+    await modal.findByText(/Waiting for you/)
+    click(modal, 'Cancel')
+    expect(popup.close).toHaveBeenCalled()
+    expect(server.changes()).toEqual([put])
   })
 
   it('offers a redirect if the browser blocks the window', async () => {

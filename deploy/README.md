@@ -109,7 +109,7 @@ printf '{"role_id":"%s","secret_id":"%s"}\n' \
   sudo tee /etc/nodekeep/openbao-approle.json >/dev/null
 ```
 
-`--openbao-token-file` accepts a file with a token instead. The agent does not renew it, but reads the file again for each request.
+`--openbao-token-file` accepts a file with a token instead. The agent does not renew it, but reads the file again for each request. The file may also appear after the agent has started.
 
 The agent has no network access by default, not even to `localhost`. The simplest connection is therefore a Unix socket. Add a listener to the configuration of OpenBao. It ignores `socket_mode` unless user and group are set too:
 

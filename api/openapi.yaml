@@ -2036,7 +2036,10 @@ components:
         secret_count:
           type: [integer, 'null']
           minimum: 0
-          description: Null if the secrets cannot be counted, for example because OpenBao is sealed.
+          description: |
+            Null if the secrets cannot be counted, for example because OpenBao is
+            sealed. Includes paths for which another tool has stored metadata but no
+            version yet; the list of secrets leaves them out.
         message:
           type: string
           description: Explains the state if it needs attention.
@@ -2114,6 +2117,7 @@ components:
         expected_version:
           type: integer
           minimum: 0
+          maximum: 2147483647
           description: Version that the new one replaces, or 0 if the secret must not exist yet.
       additionalProperties: false
 
