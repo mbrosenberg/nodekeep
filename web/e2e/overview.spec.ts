@@ -20,6 +20,19 @@ test('shows the state of the node, and leads to what is behind it', async ({ pag
   await expect(page).toHaveURL('/security')
 })
 
+test('shows how busy the node was over a longer time', async ({ page }) => {
+  await signIn(page)
+  const load = page.getByRole('region', { name: 'Load' })
+  await expect(load.getByRole('button', { name: '24 hours' })).toHaveAttribute('aria-pressed', 'true')
+  await load.getByRole('button', { name: '30 days' }).click()
+  await expect(page).toHaveURL('/?days=30')
+  // The first and the last day below both charts.
+  await expect(load.getByText(/^\d+ [A-Z][a-z]+$/)).toHaveCount(4)
+  await expect(load.getByRole('img', { name: /^CPU: now / })).toBeVisible()
+  await page.reload()
+  await expect(load.getByRole('button', { name: '30 days' })).toHaveAttribute('aria-pressed', 'true')
+})
+
 test('hides the first steps', async ({ page }) => {
   await signIn(page)
   const steps = page.getByRole('region', { name: 'First steps' })

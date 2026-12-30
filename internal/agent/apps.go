@@ -147,14 +147,23 @@ func (s *service) ListRepositories(ctx context.Context, _ *connect.Request[nodek
 	if err != nil {
 		return nil, err
 	}
-	if token == "" {
-		return connect.NewResponse(&nodekeepv1.ListRepositoriesResponse{}), nil
-	}
-	repositories, err := s.Apps.GitHub.Repositories(ctx)
+	logins, err := s.Apps.Logins(ctx)
 	if err != nil {
 		return nil, err
 	}
-	response := &nodekeepv1.ListRepositoriesResponse{Connected: true}
+	response := &nodekeepv1.ListRepositoriesResponse{Connected: token != "", ImagesConnected: len(logins) > 0}
+	if !response.GetConnected() {
+		return connect.NewResponse(response), nil
+	}
+	repositories, err := s.Apps.GitHub.Repositories(ctx)
+	var public *fault.Error
+	if errors.As(err, &public) { // The user can still change the tokens.
+		response.Problem, response.Refused = text.Sentence(public.Error()), public.Code == connect.CodePermissionDenied
+		return connect.NewResponse(response), nil
+	}
+	if err != nil {
+		return nil, err
+	}
 	for _, repository := range repositories {
 		response.Repositories = append(response.Repositories, &nodekeepv1.Repository{
 			Name: repository.Name, Description: repository.Description, Private: repository.Private, PushTime: timestamppb.New(repository.Pushed),

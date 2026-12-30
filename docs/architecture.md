@@ -117,6 +117,21 @@ Private addresses count as home, and so does the public IPv6 network that the no
 - The rules are in `/var/lib/nodekeep/firewall.nft`. A small service loads them before the network starts, and the agent compares them every minute.
 - nftables itself remembers who was refused, for a day. The web interface shows it, and turns an entry into a rule.
 
+### Attackers
+
+Two things protect the addresses that the internet reaches, next to the sign-in:
+
+- **A limit.** Traefik answers up to 100 requests per second from one address, after a first burst of 500. Devices at home have no limit.
+- **A block.** The agent follows the log of Traefik, which has the requests that failed. It gives an address to nftables that, within ten minutes, has tried 20 passwords at an app that asks for them itself, has looked three times for programs with known gaps or for secret files, or was refused 10,000 times because of the limit. The address then reaches nothing on the node for a day. nftables remembers it, so a restart of the node lets everyone in again.
+
+Devices at home and in the VPN are never blocked, and neither is an address that a rule of yours allows. A rule also lets in who is blocked already. Requests that the page of another site causes, such as for a picture, do not count as a look for gaps.
+
+The block does not see everything:
+
+- An app that answers a wrong password with a page instead of an error leaves nothing in the log to count.
+- Passwords that a program sends along with every request, as for WebDAV or Git, do not count. A phone with an old password would look the same.
+- Behind the proxy of Cloudflare, all visitors have its address, so nobody there is limited or blocked. Cloudflare has protections of its own.
+
 ## VPN
 
 Tailscale connects the devices of the user with the node, wherever they are. The agent installs it from the packages of its makers, with their key, and talks to its service over a socket on the node.
@@ -133,7 +148,9 @@ About 100 rules follow the CIS Benchmark for Debian 13, Level 1 Server, and add 
 
 - Nodekeep adds files of its own, such as `/etc/ssh/sshd_config.d/00-nodekeep-….conf`, wherever Debian reads a directory. It changes a file of Debian only where there is no other way.
 - Rules that do not fit a home server, such as "No IP forwarding" on a node with Docker, are accepted from the start, with the reason. The user can decide otherwise.
-- The check also keeps what a fix changes and what it does besides, such as a restart of Docker. The web interface shows both before the user chooses the rules for a run. The fix compares the node with these rules once more.
+- A rule that this node cannot fulfill as it is, such as the audit log on a kernel without one, is "Not possible here". It does not count as open, and nobody has to fix or accept it. The page says why. If the user can do something about it, such as add an SSH key first or take `audit=0` out of the options of the kernel, the rule stays open and says what to do.
+- After a restart that Nodekeep has started, it compares the node with the rules again. Another kernel can make a rule possible, and then it is open. What somebody has accepted stays accepted.
+- The check also keeps what a fix changes and what it does besides, such as a restart of Docker. The web interface shows both in the details of a rule, and what a run does besides also next to the button that starts it. The user chooses rules one by one, by group, or all together, and fixes or accepts them in one run. The fix compares the node with these rules once more.
 - What could lock out the user changes last, and on trial: the run waits until the user has signed in again and presses `Keep`. If nobody does so in 3 minutes, it goes back.
 - If the agent ends during a fix, for example because the power fails, it brings back the old state when it starts again.
 
@@ -147,7 +164,7 @@ The system test fixes all rules on a new Debian, and lets OpenSCAP look for what
 - **A database** of PostgreSQL, MariaDB, or MySQL also writes everything it has as SQL into the backup. Another major version can read that, which cannot read its files. If a database cannot do so, the backup has its files alone, and the log of the run says it. A database whose data the user leaves out of the backups writes nothing.
 - **Nodekeep** is backed up with its database, all secrets of OpenBao, and the accounts of Pocket ID.
 - **Before a change** that brings another version of an app, OpenBao, or Pocket ID, the agent makes a backup, if there is a place for them. A backup that fails stops the change, unless the last one failed as well.
-- **A second place** gets a copy of every backup after each run of the job, and what it has missed because nobody could reach it. The agent never deletes a copy because the backup in the first place is gone. If that place breaks, the user swaps the two, and restores from the copies.
+- **A second place** gets the copies whenever everything is backed up, and with them what it has missed because nobody could reach it. One run copies for up to 12 hours, and the next one copies the rest. Meanwhile, backups of single apps still go to the first place. The agent never deletes a copy because the backup in the first place is gone. If that place breaks, the user swaps the two, and restores from the copies.
 - **A test** restores a backup into a folder on the node, and compares each file with its checksum. If there is no space for that, the test reads and checks all of it instead.
 - **A restored app** starts next to the running one, with an address of its own that only administrators can open, or takes its place. In that case, the agent makes a backup of the running one first, and an undo brings it back.
 - **A volume, a folder, or a file** comes back on its own, while everything else of the app stays as it is. The app stands still meanwhile, and there is a backup and an undo here too. If another container uses the same files, the user has to stop it first. A folder that has backups of Nodekeep in it does not come back as a whole, because they would be deleted. The agent does not follow a link on the way to a file, because a container can put one there that leads out of its volume. The user can also download a file, or a folder as a ZIP file of up to 2 GB. The history shows who has done so.
@@ -213,6 +230,7 @@ The agent changes the settings of Debian through the programs that keep them, an
 | `/var/lib/nodekeep/data` | The data of the services |
 | `/var/lib/nodekeep/copies` | What a changed file of a volume was before, and the packages and settings from before a patch or a fix, for 30 days |
 | `/var/lib/nodekeep/update` | The programs and the database from before, during an update of Nodekeep |
+| `/var/lib/nodekeep/load.jsonl` | How busy the node and its containers were in the last 30 days. The agent writes averages over ten minutes, once an hour. |
 | `/var/lib/nodekeep/firewall.nft` | The rules of the firewall, if it is on |
 | `/var/cache/nodekeep` | What makes backups faster. It may be deleted. |
 | `/var/lib/nodekeep/scanner` | The scanner and its lists, about 2 GB. It downloads them again about once a day, so a disk or a durable card is better than a cheap one |

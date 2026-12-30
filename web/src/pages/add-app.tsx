@@ -1,7 +1,7 @@
 import { type FormEvent, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useSearch } from '@tanstack/react-router'
-import { api, messageOf } from '../api'
+import { api } from '../api'
 import type { App, DraftAppResponse } from '../gen/nodekeep/v1/app_pb'
 import { Button } from '../ui/action'
 import { Choice, CodeField, Fields, TextField, Toggle } from '../ui/form'
@@ -10,7 +10,7 @@ import { usePropose } from '../ui/propose'
 import { useLeave } from '../ui/way-back'
 import { callbacksIn } from './callbacks'
 import { Findings } from './compose-check'
-import { GitHub, Repositories } from './github'
+import { GitHubAccess, Repositories, type TokenKind } from './github'
 import { RouteFields } from './route-fields'
 import { draftOf, routeOf, withContainer } from './routes'
 import { CallbacksField } from './sign-on'
@@ -42,8 +42,7 @@ function New() {
   if (app && draft.data) return <SetUpApp app={app} draft={draft.data} onBack={() => draft.reset()} />
   return (
     <Page title="Add app" path={[{ title: 'Apps', link: { to: '/apps' } }]} text="Choose what you want to run. Nothing starts before you press Save.">
-      {draft.error && <Note title="This cannot be used">{messageOf(draft.error)}</Note>}
-      <Choose onChoose={(source) => draft.mutate(source)} busy={draft.isPending} />
+      <Choose onChoose={(source) => draft.mutate(source)} onSwitch={draft.reset} busy={draft.isPending} error={draft.error} />
     </Page>
   )
 }
@@ -54,19 +53,38 @@ const kinds = [
   { value: 'compose', title: 'A Compose file', text: 'If you already have one.' },
 ] as const
 
-function Choose({ onChoose, busy }: { onChoose: (source: Source) => void; busy: boolean }) {
+interface ChooseProps {
+  onChoose: (source: Source) => void
+  /** Forgets what was wrong with another kind of source. */
+  onSwitch: () => void
+  busy: boolean
+  error: unknown
+}
+
+/** The tokens that can help if a source cannot be read. Only GitHub gives them out. */
+function tokensFor(kind: Source['case'], value: string): TokenKind[] {
+  if (kind === 'repository') return ['repositories', 'images']
+  const image = value.trim()
+  // The name can still be on its way to one of GitHub.
+  return kind === 'image' && (image.startsWith('ghcr.io/') || 'ghcr.io/'.startsWith(image)) ? ['images'] : []
+}
+
+function Choose({ onChoose, onSwitch, busy, error }: ChooseProps) {
   const cancel = useLeave({ to: '/apps' })
   const [kind, setKind] = useState<Source['case']>('repository')
   const [value, setValue] = useState<Record<Source['case'], string>>({ repository: '', image: '', compose: '' })
   const set = (text: string) => setValue({ ...value, [kind]: text })
+  const change = (kind: Source['case']) => {
+    setKind(kind)
+    onSwitch()
+  }
   const send = (event: FormEvent) => {
     event.preventDefault()
     onChoose({ case: kind, value: value[kind] })
   }
   return (
     <>
-      <Choice label="What to run" options={[...kinds]} value={kind} onChange={setKind} />
-      {kind === 'repository' && <GitHub />}
+      <Choice label="What to run" options={[...kinds]} value={kind} onChange={change} />
       <form onSubmit={send} className="flex flex-col gap-5">
         {kind === 'repository' && <Repositories value={value.repository} onChange={set} />}
         {kind === 'image' && (
@@ -84,6 +102,7 @@ function Choose({ onChoose, busy }: { onChoose: (source: Source) => void; busy: 
           <Button word="Continue" submit disabled={!value[kind].trim() || busy} />
         </div>
       </form>
+      <GitHubAccess needs={tokensFor(kind, value[kind])} error={error} />
     </>
   )
 }
@@ -139,18 +158,21 @@ function SetUpApp({ app, draft, takeOver, onBack }: { app: App; draft: DraftAppR
   }
   return (
     <Page title={`Set up ${app.title}`} path={[{ title: 'Apps', link: { to: '/apps' } }]} text={app.source && `From ${app.source.repository} on GitHub`}>
+      {draft.workflow && (
+        <>
+          <Note tone="high" title="The repository has no image yet">
+            <p>Add this file as .github/workflows/image.yaml to the repository, and publish a release. GitHub then builds the image, and you can add the app. A private image also needs the token for private images.</p>
+            <pre tabIndex={0} aria-label="Workflow" className="border-line bg-log mt-3 max-h-80 overflow-auto rounded-md border p-3 font-mono text-xs">
+              {draft.workflow}
+            </pre>
+          </Note>
+          <GitHubAccess needs={['images']} />
+        </>
+      )}
       <form onSubmit={save} className="flex flex-col gap-6">
         {draft.replaces.length > 0 && (
           <Note tone="calm" title={`The app takes the place of ${draft.replaces.join(', ')}`}>
             It uses the same volumes. If it does not work, Nodekeep starts the old {draft.replaces.length > 1 ? 'containers' : 'container'} again.
-          </Note>
-        )}
-        {draft.workflow && (
-          <Note tone="high" title="The repository has no image yet">
-            <p>Add this file as .github/workflows/image.yaml to the repository, and publish a release. GitHub then builds the image, and you can add the app. A private image also needs the token for private images, under Secrets.</p>
-            <pre tabIndex={0} aria-label="Workflow" className="border-line bg-log mt-3 max-h-80 overflow-auto rounded-md border p-3 font-mono text-xs">
-              {draft.workflow}
-            </pre>
           </Note>
         )}
         <Section title="Basics">

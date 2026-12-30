@@ -1,15 +1,18 @@
 package stack
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"connectrpc.com/connect"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/backup"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
@@ -345,6 +348,9 @@ func TestBackupThatFails(t *testing.T) {
 			t.Errorf("item = %v", item)
 		}
 	}
+	if b.backups().GetProblem() == "" {
+		t.Error("nothing says that the place does not answer")
+	}
 	if s.Engine.Find("photos-db").Paused {
 		t.Error("the app stands still")
 	}
@@ -430,18 +436,34 @@ func TestSecondPlace(t *testing.T) {
 	}
 	b.must(backUp())
 
-	// The first place loses its backups.
+	swap := &nodekeepv1.Change{Change: &nodekeepv1.Change_SwapBackupTargets{SwapBackupTargets: &nodekeepv1.SwapBackupTargets{}}}
 	disk := s.Host.Disk(portable)
-	if err := os.Rename(filepath.Join(disk, "nodekeep"), filepath.Join(disk, "broken")); err != nil {
-		t.Fatal(err)
+	move := func(from, to string) {
+		t.Helper()
+		_ = os.Remove(filepath.Join(disk, to)) // The agent makes the folder, if there is none.
+		if err := os.Rename(filepath.Join(disk, from), filepath.Join(disk, to)); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if run, _ := b.apply(backUp("photos")); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED {
+	// Without the backups in the second place, the first one stays the first one.
+	move("copies", "gone")
+	if run, _ := b.apply(swap); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED {
 		t.Errorf("run = %v", run)
 	}
-	if second := b.backups().GetSecond(); second.GetProblem() == "" {
-		t.Errorf("second place = %v", second)
+	if got := b.backups(); got.GetTarget().GetTitle() != "/nodekeep on USB disk backup" || got.GetSecond().GetTarget().GetTitle() != "/copies on USB disk backup" || got.GetProblem() != "" || len(b.saved("photos")) != 2 {
+		t.Errorf("after a swap that has failed, the backups are %v", got)
 	}
-	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_SwapBackupTargets{SwapBackupTargets: &nodekeepv1.SwapBackupTargets{}}})
+	move("gone", "copies")
+
+	// The first place loses its backups.
+	move("nodekeep", "broken")
+	if run, _ := b.apply(backUp()); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || !strings.Contains(run.GetSummary(), "the first place cannot be read") {
+		t.Errorf("run = %v", run)
+	}
+	if got := b.backups(); got.GetProblem() == "" || got.GetSecond().GetProblem() == "" {
+		t.Errorf("backups = %v", got)
+	}
+	b.must(swap)
 	if got := b.backups(); got.GetTarget().GetTitle() != "/copies on USB disk backup" || got.GetSecond().GetTarget().GetTitle() != "/nodekeep on USB disk backup" || len(b.saved("photos")) != 2 {
 		t.Errorf("backups = %v", got)
 	}
@@ -450,8 +472,86 @@ func TestSecondPlace(t *testing.T) {
 	if read(photo) != before {
 		t.Errorf("the file has %q", read(photo))
 	}
+	// The broken place is empty, and gets everything again.
+	b.must(backUp())
+	if second := b.backups().GetSecond(); second.GetCopyTime() == nil || second.GetProblem() != "" {
+		t.Errorf("second place = %v", second)
+	}
+
+	// The backup of one app does not need the second place.
+	move("nodekeep", "gone")
+	write(t, filepath.Join(disk, "nodekeep"), "not a folder")
+	b.must(backUp("photos"))
+	if run, _ := b.apply(backUp()); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || b.backups().GetProblem() != "" || b.backups().GetSecond().GetProblem() == "" {
+		t.Errorf("run = %v, and the backups are %v", run, b.backups())
+	}
 	b.must(setTarget(&nodekeepv1.SetBackupTarget{Second: true}))
 	if got := b.backups(); got.GetSecond() != nil || got.GetTarget() == nil {
 		t.Errorf("backups = %v", got)
+	}
+}
+
+// TestSlowCopy goes on with other changes while the first copies take their time, and keeps
+// the second place if somebody cancels them.
+func TestSlowCopy(t *testing.T) {
+	s, b, _ := withBackups(t)
+	b.must(backUp("photos"))
+	copying := make(chan struct{})
+	s.Host.Copying = func(ctx context.Context) {
+		close(copying)
+		<-ctx.Done()
+	}
+	id := b.begin(b.plan(setTarget(&nodekeepv1.SetBackupTarget{Second: true, Target: onDisk("/copies")})))
+	<-copying
+	// Nothing frees the space of old backups while the copies read them, even if it is time to.
+	const frees = "Free the space of old backups"
+	status, err := store.OptionalFact[backup.Status](t.Context(), s.Store, "backup", "status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	status.CleanedAt = time.Now().AddDate(0, -1, 0)
+	if err := s.Store.SaveFact(t.Context(), "backup", "status", status); err != nil {
+		t.Fatal(err)
+	}
+	if run, lines := b.apply(backUp("photos")); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED || slices.Contains(lines, frees) {
+		t.Errorf("run = %v, log: %q", run, lines)
+	}
+	for _, plan := range []*nodekeepv1.Plan{b.plan(backUp()), b.plan(setTarget(&nodekeepv1.SetBackupTarget{}))} {
+		if _, err := b.api.ApplyPlan(t.Context(), connect.NewRequest(&nodekeepv1.ApplyPlanRequest{PlanId: plan.GetId()})); connect.CodeOf(err) != connect.CodeAborted {
+			t.Errorf("%s while the copies go on: %v", plan.GetTitle(), err)
+		}
+	}
+	if _, err := b.api.CancelRun(t.Context(), connect.NewRequest(&nodekeepv1.CancelRunRequest{RunId: id})); err != nil {
+		t.Fatal(err)
+	}
+	run, _ := b.follow(id)
+	if run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED || !strings.Contains(run.GetSummary(), "copies the rest") {
+		t.Errorf("run = %v", run)
+	}
+	if second := b.backups().GetSecond(); second.GetTarget() == nil || second.GetCopyTime() != nil || second.GetProblem() != "" {
+		t.Errorf("second place = %v", second)
+	}
+
+	// The nightly backup does not keep the other jobs waiting for its copies.
+	copying = make(chan struct{})
+	s.overdue(t, 0, "scan", "hardening", "versions")
+	s.overdue(t, 25*time.Hour, "backup")
+	if err := s.Agent.StartJobs(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	<-copying
+	s.overdue(t, 25*time.Hour, "scan")
+	if run := s.tick(b, "scan"); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED {
+		t.Errorf("scan = %v", run)
+	}
+	b.cancel(b.job("backup").GetLastRun().GetId())
+	if _, lines := b.follow(b.job("backup").GetLastRun().GetId()); !slices.Contains(lines, frees) {
+		t.Errorf("the backup of everything has not freed the space: %q", lines)
+	}
+
+	s.Host.Copying = nil
+	b.must(backUp())
+	if second := b.backups().GetSecond(); second.GetCopyTime() == nil {
+		t.Errorf("second place = %v", second)
 	}
 }

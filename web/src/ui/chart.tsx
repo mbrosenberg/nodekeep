@@ -1,7 +1,7 @@
 import type { Timestamp } from '@bufbuild/protobuf/wkt'
-import { timestampMs } from '@bufbuild/protobuf/wkt'
+import { timestampFromMs, timestampMs } from '@bufbuild/protobuf/wkt'
 import { useState } from 'react'
-import { ceiling, clock } from './format'
+import { ceiling } from './format'
 
 export interface Point {
   time: Timestamp
@@ -19,11 +19,18 @@ interface ChartProps {
   /** Drawn as a line that the values should not reach. */
   limit?: number
   /** Says when a value was measured. */
-  at?: (time: Timestamp) => string
+  at: (time: Timestamp) => string
+  /** Says when the chart begins and ends. */
+  ends?: (time: Timestamp) => string
+  /** When the chart ends, in milliseconds. The last value can be older, and is not the one of now then. */
+  until?: number
 }
 
+/** How old the value of now can be, in milliseconds. */
+const recent = 5 * 60_000
+
 /** The course of one value over time. */
-export function Chart({ title, points, format, limit, at: timeOf = clock }: ChartProps) {
+export function Chart({ title, points, format, limit, at: timeOf, ends = timeOf, until = 0 }: ChartProps) {
   const [picked, setPicked] = useState<number>()
   const last = points.at(-1)
   if (points.length < 2 || !points[0] || !last) {
@@ -35,7 +42,9 @@ export function Chart({ title, points, format, limit, at: timeOf = clock }: Char
     )
   }
   const from = timestampMs(points[0].time)
-  const span = Math.max(1, timestampMs(last.time) - from)
+  const to = Math.max(until, timestampMs(last.time))
+  const span = Math.max(1, to - from)
+  const newest = to - timestampMs(last.time) > recent ? timeOf(last.time) : 'now'
   const highest = Math.max(...points.map((point) => point.value))
   const top = limit && highest > limit / 3 ? limit * 1.1 : ceiling(highest * 1.1)
   const x = (point: Point) => inset.left + ((timestampMs(point.time) - from) / span) * (width - inset.left - inset.right)
@@ -56,12 +65,12 @@ export function Chart({ title, points, format, limit, at: timeOf = clock }: Char
       <figcaption className="flex justify-between gap-4">
         <span className="text-muted">{title}</span>
         <span>
-          <span className="text-muted">{picked === undefined ? 'now' : timeOf(point.time)}</span> <span className="font-semibold">{format(point.value)}</span>
+          <span className="text-muted">{picked === undefined ? newest : timeOf(point.time)}</span> <span className="font-semibold">{format(point.value)}</span>
         </span>
       </figcaption>
       <svg
         role="img"
-        aria-label={`${title}: now ${format(last.value)}, at most ${format(highest)}`}
+        aria-label={`${title}: ${newest} ${format(last.value)}, highest ${format(highest)}`}
         viewBox={`0 0 ${width} ${height}`}
         preserveAspectRatio="none"
         className="mt-2 h-[170px] w-full touch-pan-y"
@@ -79,12 +88,12 @@ export function Chart({ title, points, format, limit, at: timeOf = clock }: Char
         {picked !== undefined && <line x1={x(point)} x2={x(point)} y1={0} y2={height} className="stroke-muted" vectorEffect="non-scaling-stroke" />}
       </svg>
       <div className="text-muted flex justify-between text-xs">
-        <span>{timeOf(points[0].time)}</span>
+        <span>{ends(points[0].time)}</span>
         <span>
           0 to {format(top)}
           {limit !== undefined && limit <= top && `, limit ${format(limit)}`}
         </span>
-        <span>{timeOf(last.time)}</span>
+        <span>{ends(timestampFromMs(to))}</span>
       </div>
     </figure>
   )

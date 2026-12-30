@@ -41,6 +41,7 @@ const words = {
   'Swap places': {},
   Allow: {},
   Block: {},
+  Unblock: {},
   'Turn on': { look: 'primary' },
   'Turn off': {},
   Continue: { look: 'primary' },
@@ -196,7 +197,7 @@ export function ChangeButton({ word, change, subject, compact, quiet, then }: Ch
 }
 
 export function Actions({ children }: { children: ReactNode }) {
-  return <div className="flex flex-wrap items-center gap-1 md:justify-end">{children}</div>
+  return <div className="flex flex-wrap items-center gap-1 md:justify-end lg:flex-nowrap">{children}</div>
 }
 
 /** Shows a part of a list. One filter is always chosen. */

@@ -13,6 +13,7 @@ import { stateOf } from './container-state'
 import { Exposure } from './exposure'
 import { FirstSteps } from './first-steps'
 import { Entry } from './history'
+import { MovedNote } from './moved-note'
 import { RestartNote } from './restart-note'
 import { toneOfRisk } from './risk-look'
 import { Usage } from './usage'
@@ -26,13 +27,12 @@ export function OverviewPage() {
   const node = useNode().data
   return (
     <Page title="Overview">
+      <MovedNote />
       <FirstSteps />
       <RestartNote />
       <Strip />
       <Exposure />
-      <Section title="Load" note="Last 24 hours">
-        <Usage limit={node?.memoryBytes} />
-      </Section>
+      <Usage limit={node?.memoryBytes} />
       <Changes />
     </Page>
   )
@@ -111,9 +111,9 @@ function lastBackup(backups: GetBackupsResponse): Fact {
   const failed = backups.items.find((item) => item.problem)
   // The test of one item says nothing about the others.
   const broken = backups.items.find((item) => testedOf([item])?.testProblem)
-  if (backups.problem) return { value, text: 'The place for them does not answer', tone: 'critical' }
-  if (backups.second?.problem) return { value, text: 'The copies are not up to date', tone: 'critical' }
+  if (backups.problem) return { value, text: 'They cannot be read', tone: 'critical' }
   if (failed) return { value, text: `The one of ${failed.title} has failed`, tone: 'critical' }
+  if (backups.second?.problem) return { value, text: 'The copies are not up to date', tone: 'critical' }
   if (broken) return { value, text: `The one of ${broken.title} cannot be restored`, tone: 'critical' }
   const overdue = backups.items.find((item) => item.overdue)
   if (overdue) return { value, text: `The one of ${overdue.title} is too old`, tone: 'high' }

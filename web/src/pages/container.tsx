@@ -6,7 +6,7 @@ import { ButtonLink, ChangeButton } from '../ui/action'
 import { bytes, count, when } from '../ui/format'
 import { Icon } from '../ui/icons'
 import { LiveLog } from '../ui/live-log'
-import { Facts, Lines, Load, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
+import { Facts, Lines, Load, LongName, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
 import { runs, stateOf } from './container-state'
 import { Power } from './power'
 import { PlaceRisk } from './severity'
@@ -113,7 +113,7 @@ function Overview({ shown }: { shown: Shown }) {
         <Section title="Runtime">
           <Facts
             facts={[
-              ['Image', <span key="image" className="break-all">{container.image}<span className="text-muted block font-mono text-xs">{shown.imageDigest.slice(0, 19)}</span><NewerVersion container={container.name} /></span>],
+              ['Image', <span key="image"><LongName>{container.image}</LongName><span className="text-muted block font-mono text-xs">{shown.imageDigest.slice(0, 19)}</span><NewerVersion container={container.name} /></span>],
               ['Vulnerabilities', <PlaceRisk key="vulnerabilities" name={container.name} where={`container/${container.name}`} />],
               ['Started', shown.startTime ? when(shown.startTime) : 'Never'],
               ['Restarts', String(shown.restarts)],

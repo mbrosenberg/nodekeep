@@ -14,7 +14,7 @@ import { useNotice } from '../ui/notice-context'
 import { useSettled } from '../ui/use-settled'
 import { useLeave } from '../ui/way-back'
 import { LastRun, PlaybookState } from './automation'
-import { GitHub, Repositories } from './github'
+import { GitHubAccess, Repositories } from './github'
 import { useReading } from './use-automation'
 import { usePlaybook } from './use-playbook'
 import { VariableFields } from './variable-fields'
@@ -87,12 +87,7 @@ function NewPlaybook() {
           { value: 'github', title: 'Take it from GitHub', text: 'Nodekeep keeps a copy, and gets a newer one when you say so.' },
         ]}
       />
-      {from === 'github' && (
-        <>
-          <GitHub />
-          <Repository onOpen={setText} />
-        </>
-      )}
+      {from === 'github' && <Repository onOpen={setText} />}
       {text.content !== '' && <Editor text={text} onChange={(content) => setText({ ...text, content })} />}
     </Page>
   )
@@ -100,11 +95,9 @@ function NewPlaybook() {
 
 /** Gets a playbook from GitHub. */
 function useFetch(onOpen: (text: Text) => void) {
-  const notice = useNotice()
   return useMutation({
     mutationFn: async ({ repository, path }: { repository: string; path: string }) => ({ ...(await api.readPlaybook({ source: { repository }, path })), path }),
     onSuccess: ({ content, source, path }) => onOpen({ content, source, path }),
-    onError: (error) => notice(messageOf(error)),
   })
 }
 
@@ -113,19 +106,22 @@ function Repository({ onOpen }: { onOpen: (text: Text) => void }) {
   const [path, setPath] = useState('')
   const fetch = useFetch(onOpen)
   return (
-    <form
-      className="flex flex-col gap-5"
-      onSubmit={(event) => {
-        event.preventDefault()
-        fetch.mutate({ repository, path })
-      }}
-    >
-      <Repositories value={repository} onChange={setRepository} />
-      <Fields>
-        <TextField title="File" required value={path} onChange={setPath} placeholder="deploy/release.yml" />
-        <Button word="Open" submit label="Open the playbook" className="self-end justify-self-start" disabled={!repository.trim() || fetch.isPending} />
-      </Fields>
-    </form>
+    <>
+      <form
+        className="flex flex-col gap-5"
+        onSubmit={(event) => {
+          event.preventDefault()
+          fetch.mutate({ repository, path })
+        }}
+      >
+        <Repositories value={repository} onChange={setRepository} />
+        <Fields>
+          <TextField title="File" required value={path} onChange={setPath} placeholder="deploy/release.yml" />
+          <Button word="Open" submit label="Open the playbook" className="self-end justify-self-start" disabled={!repository.trim() || fetch.isPending} />
+        </Fields>
+      </form>
+      <GitHubAccess needs={['repositories']} error={fetch.error} />
+    </>
   )
 }
 
@@ -135,6 +131,7 @@ function Existing({ data: { playbook, content, versions } }: { data: GetPlaybook
   const [values, setValues] = useState<Record<string, string>>({})
   // Saving makes a new version, also of an older one. This address may stay with the one that it shows.
   const propose = usePropose({ to: { to: '/automation/playbook', search: { name: playbook?.name } } })
+  const notice = useNotice()
   const fetch = useFetch(setText)
   if (!playbook) return null
   const { name, source } = playbook
@@ -150,7 +147,7 @@ function Existing({ data: { playbook, content, versions } }: { data: GetPlaybook
       actions={
         <>
           <ChangeButton word="Remove" subject={name} change={{ case: 'removePlaybook', value: { name } }} then={{ to: { to: '/automation/playbooks' } }} />
-          {source && <Button word="Update" quiet label={`Update ${name} from GitHub`} disabled={fetch.isPending} onClick={() => fetch.mutate({ repository: source.repository, path: playbook.path })} />}
+          {source && <Button word="Update" quiet label={`Update ${name} from GitHub`} disabled={fetch.isPending} onClick={() => fetch.mutate({ repository: source.repository, path: playbook.path }, { onError: (error) => notice(messageOf(error)) })} />}
           {!changed && <Button word="Check" disabled={propose.isPending} onClick={() => propose.mutate({ case: 'checkPlaybook', value: { name, variables: values } })} />}
           {!changed && playbook.check && <Button word="Run" disabled={propose.isPending} onClick={() => propose.mutate({ case: 'runPlaybook', value: { name, variables: values } })} />}
           <Button word="Save" disabled={!changed || propose.isPending} onClick={() => propose.mutate({ case: 'savePlaybook', value: { name, ...text } })} />

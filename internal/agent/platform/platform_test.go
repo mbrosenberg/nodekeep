@@ -147,7 +147,7 @@ func TestStacks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"tlschallenge=true", "aliasheadersstrategy=delete", "      photos-web:\n        aliases: *names", "  blog-web:\n    external: true"} {
+	for _, want := range []string{"tlschallenge=true", "aliasheadersstrategy=delete", "queryparameters.defaultmode=drop", "names.Sec-Fetch-Site=keep", "names.Cf-Ray=redact", "      photos-web:\n        aliases: *names", "  blog-web:\n    external: true"} {
 		if !strings.Contains(traefik.Files["compose.yaml"], want) {
 			t.Errorf("the stack of Traefik lacks %q:\n%s", want, traefik.Files["compose.yaml"])
 		}
@@ -165,8 +165,9 @@ func TestStacks(t *testing.T) {
 	}
 	for name, want := range map[string]string{
 		"app-home_example_dev": "Host(`home.example.dev`) home", "app-photos_home_example_dev": "Host(`photos.home.example.dev`) home sign-in",
-		"app-blog_example_com": "Host(`blog.example.com`) no-user", "app-notes_home_example_dev": "Host(`notes.home.example.dev`) home no-user",
-		"app-wiki_home_example_dev": "Host(`wiki.home.example.dev`) home sign-in",
+		"app-blog_example_com": "Host(`blog.example.com`) limit no-user", "app-notes_home_example_dev": "Host(`notes.home.example.dev`) home no-user",
+		"app-wiki_home_example_dev":  "Host(`wiki.home.example.dev`) home sign-in",
+		"unlimited-blog_example_com": "Host(`blog.example.com`) && " + unlimited + " no-user", "unlimited-wiki_home_example_dev": " ",
 	} {
 		router := config.HTTP.Routers[name]
 		if got := router.Rule + " " + strings.Join(router.Middlewares, " "); got != want {

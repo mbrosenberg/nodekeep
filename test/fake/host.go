@@ -27,6 +27,9 @@ type Host struct {
 	Ansible bool
 	// BrokenBackups tells that nothing can be restored from a backup.
 	BrokenBackups bool
+	// Copying is called before backups are copied to another place, and can hold that up. It may
+	// be nil.
+	Copying func(ctx context.Context)
 	// PurgeFails tells that no package can be removed right now.
 	PurgeFails bool
 
@@ -43,6 +46,8 @@ type Host struct {
 	addresses []string
 	// rules are what nftables has loaded.
 	rules string
+	// attackers are why nftables keeps somebody out, by address.
+	attackers map[string]string
 }
 
 // Inputs returns what programs in a container have read from their standard input.
@@ -58,6 +63,9 @@ func (h *Host) Output(ctx context.Context, c command.Command) ([]byte, error) {
 		return command.Host{}.Output(ctx, c)
 	}
 	if isRestic(c) {
+		if h.Copying != nil && slices.Contains(c.Args, "copy") {
+			h.Copying(ctx)
+		}
 		return command.Host{}.Output(ctx, c)
 	}
 	switch c.Args[0] {

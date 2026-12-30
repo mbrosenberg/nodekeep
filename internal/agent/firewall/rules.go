@@ -115,6 +115,18 @@ func ParseSource(source string) (string, error) {
 	return "", fault.Newf("%q is not an address, or a network such as 10.8.0.0/24.", source)
 }
 
+// Trusts reports whether the rule lets in this address, or its network, by name.
+func (r Rule) Trusts(address netip.Addr) bool {
+	if r.Block || r.Ended() {
+		return false
+	}
+	if single, err := netip.ParseAddr(r.Source); err == nil {
+		return single == address
+	}
+	network, err := netip.ParsePrefix(r.Source)
+	return err == nil && network.Contains(address)
+}
+
 // Ended reports whether the time of a rule is over.
 func (r Rule) Ended() bool { return !r.Until.IsZero() && !r.Until.After(time.Now()) }
 

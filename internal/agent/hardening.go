@@ -43,10 +43,12 @@ type hardeningDecision struct {
 // ruleReport is what the last check has found about one rule. A fix looks at the node
 // again, so the changes themselves are not stored.
 type ruleReport struct {
-	Holds    bool     `json:"holds,omitempty"`
-	Fixable  bool     `json:"fixable,omitempty"`
-	Restart  bool     `json:"restart,omitempty"`
-	Problems []string `json:"problems,omitempty"`
+	Holds   bool `json:"holds,omitempty"`
+	Fixable bool `json:"fixable,omitempty"`
+	Restart bool `json:"restart,omitempty"`
+	// Impossible tells that the node cannot fulfill the rule as it is, for the last of the problems.
+	Impossible bool     `json:"impossible,omitempty"`
+	Problems   []string `json:"problems,omitempty"`
 	// Effects are what the user has to know before a fix, and Lines what it changes.
 	Effects []string `json:"effects,omitempty"`
 	Lines   []string `json:"lines,omitempty"`
@@ -154,6 +156,8 @@ func (r ruleReport) state(decision hardeningDecision) nodekeepv1.HardeningState 
 		return nodekeepv1.HardeningState_HARDENING_STATE_FULFILLED
 	case decision.Accepted:
 		return nodekeepv1.HardeningState_HARDENING_STATE_ACCEPTED
+	case r.Impossible:
+		return nodekeepv1.HardeningState_HARDENING_STATE_IMPOSSIBLE
 	case r.Restart:
 		return nodekeepv1.HardeningState_HARDENING_STATE_RESTART
 	}
@@ -195,7 +199,10 @@ func (s *service) reportHardening(ctx context.Context, findings []hardening.Find
 	}
 	report.At = time.Now()
 	for _, finding := range findings {
-		found := ruleReport{Holds: finding.Holds(), Fixable: finding.Fixable(), Restart: finding.Restart && len(finding.Changes) == 0, Problems: finding.Details}
+		found := ruleReport{
+			Holds: finding.Holds(), Fixable: finding.Fixable(), Restart: finding.Restart && len(finding.Changes) == 0,
+			Impossible: finding.Impossible, Problems: finding.Details,
+		}
 		if finding.Blocked != "" {
 			found.Problems = append(found.Problems, finding.Blocked)
 		}
@@ -249,7 +256,7 @@ func (s *service) openRules(ctx context.Context, report hardeningReport) ([]hard
 
 func summaryOf(open int) string {
 	if open == 0 {
-		return "The node fulfills all rules that are not accepted."
+		return "No rule is open."
 	}
 	return text.Count(open, "rule is", "rules are") + " open."
 }

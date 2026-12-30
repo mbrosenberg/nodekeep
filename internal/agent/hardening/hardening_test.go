@@ -314,6 +314,68 @@ func TestNobodyIsLockedOut(t *testing.T) {
 	}
 }
 
+// container is a node that shares its kernel with another one.
+type container struct{ *fake.Host }
+
+func (c container) Output(ctx context.Context, run command.Command) ([]byte, error) {
+	if run.Args[0] == "systemd-detect-virt" {
+		return []byte("docker\n"), nil
+	}
+	return c.Host.Output(ctx, run)
+}
+
+// Only what the node can never fulfill as it is does not count. Whatever the user can do
+// something about stays open.
+func TestWhatIsNotPossible(t *testing.T) {
+	const loginuid, cmdline, apparmor, pi = "proc/self/loginuid", "proc/cmdline", "sys/module/apparmor/parameters/enabled", "boot/firmware/cmdline.txt"
+	audited := func(options string) map[string]string { return map[string]string{loginuid: "", cmdline: options} }
+	for name, test := range map[string]struct {
+		files      map[string]string
+		gone       []string
+		container  bool
+		rule       string
+		impossible bool
+		// why is a part of what the user reads. Without it, Nodekeep can fix the rule.
+		why string
+	}{
+		"no audit log in the kernel":       {rule: "audit-users", impossible: true, why: "has no audit log"},
+		"no audit log, and its size":       {rule: "audit-size", impossible: true, why: "has no audit log"},
+		"an audit log":                     {files: audited("root=/dev/sda1 audit=1\n"), rule: "audit-users"},
+		"the audit log of another node":    {files: audited(""), container: true, rule: "audit-users", impossible: true, why: "belongs to its host"},
+		"the start turns off the log":      {files: audited("audit=0 rootwait\n"), rule: "audit-users", why: `"audit=0"`},
+		"the start turns it off for good":  {files: audited("audit=OFF audit=1\n"), rule: "audit-size", why: "/boot/firmware/cmdline.txt"},
+		"GRUB turns off the log":           {files: map[string]string{loginuid: "", cmdline: "audit=0\n", "etc/default/grub": ""}, gone: []string{pi}, rule: "audit-users", why: "run update-grub"},
+		"AppArmor is off":                  {rule: "apparmor"},
+		"no AppArmor in the kernel":        {gone: []string{apparmor}, rule: "apparmor", impossible: true, why: "has no AppArmor"},
+		"the AppArmor of another node":     {container: true, rule: "apparmor", impossible: true, why: "belongs to its host"},
+		"AppArmor, and an unknown start":   {gone: []string{pi}, rule: "apparmor", why: "how this node starts"},
+		"a start without GRUB":             {rule: "boot-password", impossible: true, why: "without GRUB"},
+		"a start with GRUB":                {files: map[string]string{"boot/grub/grub.cfg": ""}, rule: "boot-password", why: "restart by itself"},
+		"a disk that fstab does not know":  {files: map[string]string{"proc/self/mounts": "/dev/sda1 /home ext4 rw 0 0\n"}, rule: "partitions", why: "/etc/fstab"},
+		"nobody has a key":                 {gone: []string{"home/alex/.ssh/authorized_keys"}, rule: "ssh-keys", why: "Add one"},
+		"a program that the user installs": {rule: "file-watch", why: "install AIDE"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			node, host := newNode(t)
+			if test.container {
+				node.Runner = container{host}
+			}
+			for file, content := range test.files {
+				put(t, host.Root, file, content)
+			}
+			for _, file := range test.gone {
+				if err := os.Remove(filepath.Join(host.Root, file)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			finding := check(t, node, test.rule)[test.rule]
+			if finding.Holds() || finding.Impossible != test.impossible || finding.Fixable() != (test.why == "") || !strings.Contains(finding.Blocked, test.why) {
+				t.Errorf("finding = %+v", finding)
+			}
+		})
+	}
+}
+
 func TestChecksFollowTheNode(t *testing.T) {
 	for name, test := range map[string]struct {
 		files map[string]string
