@@ -127,7 +127,7 @@ func (s *service) joinStep(route platform.Route) change.Step {
 			return nil
 		}
 		if network := platform.Network(route.App); err == nil && !slices.Contains(networks, network) {
-			err = s.Docker.Join(ctx, network, route.Container)
+			err = s.Docker.Join(ctx, network, route.Container, platform.Alias(route.Container))
 		}
 		return err
 	}}

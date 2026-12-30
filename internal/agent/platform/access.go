@@ -33,6 +33,19 @@ func OwnsNetwork(name string) bool {
 	return name == ControlNetwork || strings.HasSuffix(name, Network("")) || strings.HasSuffix(name, VaultNetwork(""))
 }
 
+// ownDomain is that of the names under which Traefik finds containers. Compose also gives
+// each container the name of its service, so without a domain of its own, an app could take
+// the place of Nodekeep or of another app: Traefik is in the networks of all of them.
+const ownDomain = "nodekeep.internal"
+
+// Alias is the name of a container in the network that it shares with Traefik.
+func Alias(container string) string { return container + "." + ownDomain }
+
+// OwnsName reports whether no app may use a name in a network.
+func OwnsName(name string) bool {
+	return strings.HasSuffix(strings.TrimRight(strings.ToLower(name), "."), ownDomain)
+}
+
 // OwnsContainer reports whether the name of a container belongs to Nodekeep.
 func OwnsContainer(name string) bool {
 	return slices.ContainsFunc(Services, func(s Service) bool { return s.Container == name })

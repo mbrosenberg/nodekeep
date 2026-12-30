@@ -54,15 +54,15 @@ func (s *service) planSetup(ctx context.Context, user store.User, c *nodekeepv1.
 			{Title: "Install Docker, and the tools of Nodekeep", Do: func(ctx context.Context, run *change.Run) error {
 				return s.Platform.InstallTools(ctx, run.Log)
 			}},
-		}, s.platformSteps(func(ctx context.Context) error { return s.checkToken(ctx, settings, token) }), []change.Step{
-			{Title: "Create the account of " + admin, Do: func(ctx context.Context, run *change.Run) error {
+		}, s.platformSteps(func(ctx context.Context) error { return s.checkToken(ctx, settings, token) }, change.Step{
+			Title: "Create the account of " + admin, Do: func(ctx context.Context, run *change.Run) error {
 				link, err := s.Platform.AddFirstAdmin(ctx, admin)
 				if err == nil && link != "" {
 					run.SetResult(change.Result{Label: "Link for the first sign-in", Value: link, Link: true, Hint: "Open it once within 24 hours, and add a passkey."})
 				}
 				return err
-			}},
-		}),
+			},
+		})),
 		OnFailure: "What is done stays. Run the setup again, and it continues.",
 		Locks:     networkLocks(),
 		Topics:    []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_WORKLOADS},
@@ -71,8 +71,10 @@ func (s *service) planSetup(ctx context.Context, user store.User, c *nodekeepv1.
 	return plan, nil
 }
 
-// platformSteps start all services on a new node. withVault is done as soon as OpenBao works.
-func (s *service) platformSteps(withVault func(context.Context) error) []change.Step {
+// platformSteps start all services on a new node. withVault is done as soon as OpenBao works,
+// and withPeople before anybody else reaches Pocket ID: until there is an account, it gives the
+// first visitor one that may do everything.
+func (s *service) platformSteps(withVault func(context.Context) error, withPeople ...change.Step) []change.Step {
 	var steps []change.Step
 	for _, service := range platform.Services {
 		if service.Name != platform.OpenBao {
@@ -88,7 +90,7 @@ func (s *service) platformSteps(withVault func(context.Context) error) []change.
 			}})
 		}
 		if service.Name == platform.PocketID {
-			steps = append(steps, s.signInStep())
+			steps = append(append(steps, s.signInStep()), withPeople...)
 		}
 	}
 	return steps

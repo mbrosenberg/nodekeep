@@ -118,6 +118,8 @@ func Run(ctx context.Context, runner command.Runner, job Job, log Log) (changed 
 			"ANSIBLE_CONFIG=" + settings, "ANSIBLE_HOME=" + filepath.Join(job.Dir, "home"), "ANSIBLE_COLLECTIONS_PATH=" + filepath.Join(job.Dir, "collections"),
 			"ANSIBLE_REMOTE_TMP=" + temporary, "ANSIBLE_SYSTEM_TMPDIRS=" + temporary,
 			"ANSIBLE_STDOUT_CALLBACK=" + Collection + ".lines", "ANSIBLE_LOCALHOST_WARNING=False", "ANSIBLE_NOCOLOR=True", "ANSIBLE_RETRY_FILES_ENABLED=False",
+			// Otherwise, each module writes its arguments into the log of the system, with secrets.
+			"ANSIBLE_NO_TARGET_SYSLOG=True",
 			"ANSIBLE_PYTHON_INTERPRETER=auto_silent", "PYTHONDONTWRITEBYTECODE=1", "PYTHONUNBUFFERED=1",
 			agentclient.SocketVariable + "=" + job.Socket, agentclient.RunVariable + "=" + job.Run,
 		},

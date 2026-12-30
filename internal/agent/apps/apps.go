@@ -279,7 +279,7 @@ func (a *Apps) stack(ctx context.Context, name string, app App) (compose.Stack, 
 		}
 		joined := object{}
 		if slices.ContainsFunc(routes, func(r platform.Route) bool { return r.Container == service.Container }) {
-			joined[platform.Network(name)] = nil
+			joined[platform.Network(name)] = object{"aliases": []string{platform.Alias(service.Container)}}
 		}
 		if slices.Contains(access.Services, service.Name) {
 			joined[platform.VaultNetwork(name)] = nil

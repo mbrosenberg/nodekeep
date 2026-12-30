@@ -93,7 +93,7 @@ func (s Settings) Routes(routes []Route) []Route {
 	people, _ := Find(PocketID)
 	own := []Route{
 		// Whoever is no administrator sees only the page with their apps.
-		{Host: s.Host(), App: Nodekeep, Container: server.Container, Port: 8080, Access: AccessEveryone, Internet: s.Internet},
+		{Host: s.Host(), App: Nodekeep, Container: server.Container, Port: serverPort, Access: AccessEveryone, Internet: s.Internet},
 		// Nobody can sign in to an app from outside if the sign-in cannot be reached.
 		{Host: s.PeopleHost(), App: PocketID, Container: people.Container, Port: pocketIDPort, Access: AccessPublic, Internet: s.Internet || slices.ContainsFunc(routes, func(r Route) bool {
 			return r.Internet && r.Access != AccessPublic
@@ -122,6 +122,7 @@ type object = map[string]any
 // dynamicConfig returns the routes as Traefik reads them. JSON is valid YAML, and has no
 // special cases in names that come from users.
 func dynamicConfig(s Settings, routes []Route) (string, error) {
+	server, _ := Find(Nodekeep)
 	routers, services := object{}, object{}
 	add := func(name, host, backend string, middlewares ...string) {
 		routers[name] = object{"rule": "Host(`" + host + "`)", "entryPoints": []string{"websecure"}, "service": name, "middlewares": middlewares}
@@ -135,7 +136,7 @@ func dynamicConfig(s Settings, routes []Route) (string, error) {
 	}
 	name := func(route Route) string { return "app-" + strings.ReplaceAll(route.Host, ".", "_") }
 	for _, route := range s.Routes(routes) { // They ask for the sign-in themselves.
-		add(name(route), route.Host, fmt.Sprintf("http://%s:%d", route.Container, route.Port), scope(route.Internet)...)
+		add(name(route), route.Host, fmt.Sprintf("http://%s:%d", Alias(route.Container), route.Port), scope(route.Internet)...)
 	}
 	for _, route := range routes {
 		middlewares := scope(route.Internet)
@@ -148,7 +149,7 @@ func dynamicConfig(s Settings, routes []Route) (string, error) {
 		if scheme == "" {
 			scheme = "http"
 		}
-		add(name(route), route.Host, fmt.Sprintf("%s://%s:%d", scheme, route.Container, route.Port), middlewares...)
+		add(name(route), route.Host, fmt.Sprintf("%s://%s:%d", scheme, Alias(route.Container), route.Port), middlewares...)
 		if scheme == "https" {
 			// The certificate inside of the network of an app has no public name.
 			services[name(route)].(object)["loadBalancer"].(object)["serversTransport"] = "own-certificate"
@@ -168,7 +169,7 @@ func dynamicConfig(s Settings, routes []Route) (string, error) {
 				"headers": object{"headers": object{"stsSeconds": 31536000, "contentTypeNosniff": true, "referrerPolicy": "same-origin"}},
 				"home":    object{"ipAllowList": object{"sourceRange": homenet.Networks}},
 				"no-user": object{"headers": object{"customRequestHeaders": unset}},
-				"sign-in": object{"forwardAuth": object{"address": "http://nodekeep-server:8080/auth/visit", "authResponseHeaders": user}},
+				"sign-in": object{"forwardAuth": object{"address": fmt.Sprintf("http://%s:%d/auth/visit", Alias(server.Container), serverPort), "authResponseHeaders": user}},
 			},
 		},
 		"tls": object{"options": object{"default": object{"minVersion": "VersionTLS12", "sniStrict": false}}},

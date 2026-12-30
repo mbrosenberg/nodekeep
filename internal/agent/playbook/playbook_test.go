@@ -278,6 +278,20 @@ func TestRunCanceled(t *testing.T) {
 	}
 }
 
+// TestRunIsQuiet checks that modules do not write their arguments, which can be secrets, into
+// the log of the system.
+func TestRunIsQuiet(t *testing.T) {
+	const content = `
+- hosts: localhost
+  gather_facts: false
+  tasks:
+    - ansible.builtin.assert: {that: "lookup('ansible.builtin.config', 'DEFAULT_NO_TARGET_SYSLOG')"}
+`
+	if _, err := Run(t.Context(), command.Host{}, Job{Dir: filepath.Join(t.TempDir(), "run"), TempDir: t.TempDir(), Content: content}, &book{}); err != nil {
+		t.Error(err)
+	}
+}
+
 // TestCheckRunsNoProgram checks that a check runs no program, also if a playbook hides the name
 // of the lookup from Read.
 func TestCheckRunsNoProgram(t *testing.T) {

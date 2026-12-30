@@ -126,12 +126,15 @@ type resolved struct {
 				} `json:"reservations"`
 			} `json:"resources"`
 		} `json:"deploy"`
-		Scale       *int                       `json:"scale"`
-		Restart     string                     `json:"restart"`
-		Logging     json.RawMessage            `json:"logging"`
-		NetworkMode string                     `json:"network_mode"`
-		Networks    map[string]json.RawMessage `json:"networks"`
-		Volumes     []struct {
+		Scale       *int            `json:"scale"`
+		Restart     string          `json:"restart"`
+		Logging     json.RawMessage `json:"logging"`
+		NetworkMode string          `json:"network_mode"`
+		Hostname    string          `json:"hostname"`
+		Networks    map[string]struct {
+			Aliases []string `json:"aliases"`
+		} `json:"networks"`
+		Volumes []struct {
 			Type     string `json:"type"`
 			Source   string `json:"source"`
 			ReadOnly bool   `json:"read_only"`
@@ -230,6 +233,14 @@ func define(app string, data []byte, dir string, protected []string) (Definition
 			return Definition{}, fault.Newf("%s wants %d containers; one node runs one of each", name, replicas)
 		case platform.OwnsContainer(service.Container):
 			return Definition{}, fault.Newf("the container name %s belongs to Nodekeep", service.Container)
+		}
+		// Others find a container under each of these names.
+		names := []string{service.Container, s.Hostname}
+		for _, network := range s.Networks {
+			names = append(names, network.Aliases...)
+		}
+		if i := slices.IndexFunc(names, platform.OwnsName); i >= 0 {
+			return Definition{}, fault.Newf("the name %s belongs to Nodekeep", names[i])
 		}
 		// Another container may be one of Nodekeep.
 		for _, shared := range append([]string{s.NetworkMode, s.PID, s.IPC}, s.VolumesFrom...) {

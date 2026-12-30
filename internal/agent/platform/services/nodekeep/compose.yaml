@@ -15,7 +15,10 @@ services:
     volumes:
       # The directory, not the socket, so that a new socket appears here too.
       - [[ .Socket ]]:/run/nodekeep:ro
-    networks: [nodekeep]
+    networks:
+      nodekeep:
+        # No app can have this name, so Traefik finds nobody else under it.
+        aliases: [nodekeep-server.nodekeep.internal]
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

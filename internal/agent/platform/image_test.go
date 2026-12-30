@@ -36,6 +36,14 @@ func TestFollows(t *testing.T) {
 	}
 }
 
+func TestValidUser(t *testing.T) {
+	for user, want := range map[string]bool{"root": true, "1000:1000": true, "www-data": true, "root\nRUN id": false, "a b": false, "": false, "a:": false, "root\n": false} {
+		if got := validUser.MatchString(user); got != want {
+			t.Errorf("%q is a user: %t", user, got)
+		}
+	}
+}
+
 func TestValidPackage(t *testing.T) {
 	for _, name := range []string{"zlib; reboot", "--help", "$(id)", ""} {
 		if validPackage.MatchString(name) {

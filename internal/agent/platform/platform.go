@@ -50,6 +50,9 @@ const InternalPocketID = "http://pocket-id:1411"
 
 const pocketIDPort = 1411
 
+// serverPort is where the web interface answers in its container.
+const serverPort = 8080
+
 const (
 	// Kinds of documents.
 	KindSettings = "platform"

@@ -20,6 +20,7 @@ import (
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/rest"
+	"github.com/mbrosenberg/nodekeep/internal/agent/wait"
 )
 
 // Address is where OpenBao answers in the networks of Docker.
@@ -96,13 +97,25 @@ func (c *Client) send(ctx context.Context, method, path, token string, body any)
 	if token != "" {
 		header["X-Vault-Token"] = token
 	}
-	status, data, err := rest.Send(ctx, c.http, method, c.address+"/v1/"+path, header, body)
-	if errors.Is(err, rest.ErrUnreachable) {
-		slog.Debug("request to OpenBao failed", "error", err)
-		return answer{}, ErrUnreachable
+	for deadline := time.Now().Add(preparing); ; {
+		status, data, err := rest.Send(ctx, c.http, method, c.address+"/v1/"+path, header, body)
+		if errors.Is(err, rest.ErrUnreachable) {
+			slog.Debug("request to OpenBao failed", "error", err)
+			return answer{}, ErrUnreachable
+		}
+		result := answer{status, data}
+		// The engine for secrets refuses everything for a moment after it was made.
+		if err != nil || status != http.StatusBadRequest || !result.is("from non-versioned to versioned data") || time.Now().After(deadline) {
+			return result, err
+		}
+		if err := wait.For(ctx, 200*time.Millisecond); err != nil {
+			return answer{}, err
+		}
 	}
-	return answer{status, data}, err
 }
+
+// preparing is how long the engine for secrets may take until it works.
+const preparing = 30 * time.Second
 
 // call makes a request with the access of the agent.
 func (c *Client) call(ctx context.Context, method, path string, body any) (answer, error) {

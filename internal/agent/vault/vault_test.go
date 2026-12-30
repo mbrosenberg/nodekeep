@@ -10,6 +10,23 @@ import (
 	"testing"
 )
 
+// TestSendWaitsForEngine checks that a new engine for secrets, which refuses everything at
+// first, does not end the setup.
+func TestSendWaitsForEngine(t *testing.T) {
+	asked := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if asked++; asked < 3 {
+			w.WriteHeader(http.StatusBadRequest)
+			fmt.Fprint(w, `{"errors": ["Upgrading from non-versioned to versioned data. This backend will be unavailable for a brief period and will resume service shortly."]}`)
+		}
+	}))
+	defer server.Close()
+	result, err := New(server.URL, "", (&net.Dialer{}).DialContext).send(t.Context(), http.MethodPost, "secret/config", "", map[string]int{"max_versions": 10})
+	if err != nil || result.failure() != nil || asked != 3 {
+		t.Errorf("send() = %v, %v after %d requests", result.failure(), err, asked)
+	}
+}
+
 // Apps with an access of their own can write anything. A value that got lost here would be
 // missing from the next version.
 func TestReadKeepsValuesThatAreNoText(t *testing.T) {

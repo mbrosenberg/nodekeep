@@ -18,7 +18,10 @@ services:
     tmpfs:
       - /tmp
       - /app/cache:uid=[[ .UID ]],gid=[[ .UID ]],mode=0700
-    networks: [nodekeep]
+    networks:
+      nodekeep:
+        # No app can have this name, so Traefik finds nobody else under it.
+        aliases: [pocket-id.nodekeep.internal]
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

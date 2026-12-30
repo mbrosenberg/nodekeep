@@ -56,6 +56,9 @@ func (p Pin) Reference(image string) string {
 // command.
 var validPackage = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9+._-]*$`)
 
+// validUser matches the user of an image, with a group or without one.
+var validUser = regexp.MustCompile(`^[A-Za-z0-9_.-]+(:[A-Za-z0-9_.-]+)?$`)
+
 // EnsureImage gets the image of a pin if this node does not have it. It makes one with newer
 // packages itself.
 func (p *Platform) EnsureImage(ctx context.Context, image string, pin Pin, log func(string)) error {
@@ -87,12 +90,16 @@ func (p *Platform) build(ctx context.Context, image string, pin Pin, log func(st
 	if err != nil {
 		return err
 	}
+	user := cmp.Or(found.User, "root")
+	if !validUser.MatchString(user) {
+		return fault.Newf("this image runs as %q, which is not a user", user)
+	}
 	return p.withLogins(ctx, func(env []string) error {
 		return p.Runner.Stream(ctx, command.Command{
 			// There is no context, because the new image needs nothing from this node. The
 			// cache would answer the same command with the packages of an earlier patch.
 			Args:  []string{"docker", "build", "--no-cache", "--progress", "plain", "--tag", pin.Reference(image), "-"},
-			Stdin: "FROM " + base.Reference(image) + "\nUSER root\nRUN " + install + "\nUSER " + cmp.Or(found.User, "root") + "\n",
+			Stdin: "FROM " + base.Reference(image) + "\nUSER root\nRUN " + install + "\nUSER " + user + "\n",
 			Env:   env, Timeout: buildTimeout,
 		}, log)
 	})

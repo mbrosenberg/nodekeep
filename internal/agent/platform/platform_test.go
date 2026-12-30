@@ -255,6 +255,20 @@ func TestRotateVaultLog(t *testing.T) {
 	}
 }
 
+// TestDynamicConfigNames checks that Traefik goes to no name that an app can give to one of
+// its services.
+func TestDynamicConfigNames(t *testing.T) {
+	config, err := dynamicConfig(Settings{Domain: "home.example.dev"}, []Route{{Host: "photos.home.example.dev", App: "photos", Container: "photos-web", Port: 80, Access: AccessEveryone}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, container := range []string{"nodekeep-server", "pocket-id", "photos-web"} {
+		if !strings.Contains(config, `"http://`+container+`.nodekeep.internal:`) || strings.Contains(config, `"http://`+container+`:`) {
+			t.Errorf("Traefik goes to %s in\n%s", container, config)
+		}
+	}
+}
+
 // TestWaitForRoutes checks that a change ends only when Traefik uses the new addresses.
 func TestWaitForRoutes(t *testing.T) {
 	config, err := dynamicConfig(Settings{Domain: "home.example.dev"}, nil)
