@@ -22,9 +22,9 @@ func (b *browser) security() *nodekeepv1.ListVulnerabilitiesResponse {
 }
 
 // scan looks for vulnerabilities.
-func (b *browser) scan(request *nodekeepv1.Scan) {
+func (b *browser) scan(request *nodekeepv1.Scan) *nodekeepv1.Run {
 	b.Helper()
-	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_Scan{Scan: request}})
+	return b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_Scan{Scan: request}})
 }
 
 func (b *browser) summary() *nodekeepv1.GetSecuritySummaryResponse {

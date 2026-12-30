@@ -181,7 +181,7 @@ message VulnerablePlace {
 
 // Scan looks for vulnerabilities and for patches. It changes nothing.
 message Scan {
-  // IDs of the targets. Empty for all, and then also for new versions.
+  // IDs of the targets. Empty for all.
   repeated string targets = 1;
   // Look for new versions only.
   bool versions_only = 2;

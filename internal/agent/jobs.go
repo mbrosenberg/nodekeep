@@ -30,6 +30,8 @@ const (
 
 	factJob  = "job"  // a jobState
 	factNews = "news" // when Nodekeep has found the newest version of an app
+	// factAnnounced is the digest of the newest image that jobs have heard of, by app and name.
+	factAnnounced = "announced"
 
 	// scheduler is who starts jobs, in the history.
 	scheduler = "Schedule"
@@ -72,24 +74,27 @@ type builtInJob struct {
 	// first tells that it starts at once on a new node.
 	first  bool
 	change *nodekeepv1.Change
+	// look reports whether there is something to do. If not, no run starts at the time. It may
+	// be nil.
+	look func(*service, context.Context) (bool, error)
 }
 
 var builtInJobs = []builtInJob{
 	{
 		"backup", "Backup", "Backs up all apps and Nodekeep, and restores one backup for a test", schedule.Schedule{Time: "03:00"}, false,
-		&nodekeepv1.Change{Change: &nodekeepv1.Change_BackUp{BackUp: &nodekeepv1.BackUp{Test: true}}},
+		&nodekeepv1.Change{Change: &nodekeepv1.Change_BackUp{BackUp: &nodekeepv1.BackUp{Test: true}}}, nil,
 	},
 	{
 		"scan", "Vulnerability scan", "Scans the node and all images", schedule.Schedule{Time: "03:40"}, true,
-		&nodekeepv1.Change{Change: &nodekeepv1.Change_Scan{Scan: &nodekeepv1.Scan{}}},
+		&nodekeepv1.Change{Change: &nodekeepv1.Change_Scan{Scan: &nodekeepv1.Scan{}}}, nil,
 	},
 	{
-		"versions", "New versions", "Looks for new packages and images", schedule.Schedule{EveryHours: 12}, false,
-		&nodekeepv1.Change{Change: &nodekeepv1.Change_Scan{Scan: &nodekeepv1.Scan{VersionsOnly: true}}},
+		"versions", "New versions", "Looks for new packages and images", schedule.Schedule{EveryHours: 1}, false,
+		&nodekeepv1.Change{Change: &nodekeepv1.Change_Scan{Scan: &nodekeepv1.Scan{VersionsOnly: true}}}, (*service).lookForVersions,
 	},
 	{
 		"hardening", "Hardening check", "Checks the hardening of the node", schedule.Schedule{Time: "04:20", Days: []time.Weekday{time.Sunday}}, true,
-		&nodekeepv1.Change{Change: &nodekeepv1.Change_CheckHardening{CheckHardening: &nodekeepv1.CheckHardening{}}},
+		&nodekeepv1.Change{Change: &nodekeepv1.Change_CheckHardening{CheckHardening: &nodekeepv1.CheckHardening{}}}, nil,
 	},
 }
 
@@ -475,6 +480,18 @@ func (s *service) startJob(ctx context.Context, item job) (started bool, err err
 		}
 		if item.builtIn == nil && now.Sub(due) > maxDelay {
 			return false, s.Store.SaveFact(ctx, factJob, item.name, jobState{Done: now, Problem: "It did not start " + text.When(due) + ", because the node was off or busy."})
+		}
+	}
+	if item.builtIn != nil && item.builtIn.look != nil {
+		found, err := item.builtIn.look(s, ctx)
+		if ctx.Err() != nil {
+			return false, ctx.Err()
+		}
+		if err != nil {
+			slog.Warn("a job cannot look at everything", "job", item.name, "error", err)
+		}
+		if !found {
+			return false, s.Store.SaveFact(ctx, factJob, item.name, jobState{Done: now})
 		}
 	}
 	run, err := s.Changes.Perform(ctx, scheduler, &nodekeepv1.Change{Change: &nodekeepv1.Change_RunJob{RunJob: &nodekeepv1.RunJob{Name: item.name}}})

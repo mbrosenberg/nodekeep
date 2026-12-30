@@ -248,7 +248,7 @@ func (s *service) scanAgain(node bool) change.Step {
 				err = errors.Join(s.scanTarget(ctx, target), s.saveUpgrades(ctx))
 			case target.kind != nodekeepv1.TargetKind_TARGET_KIND_NODE && len(target.workloads) > 0 && !target.scanned():
 				err = s.scanTarget(ctx, target)
-				if !s.isServer(target) {
+				if target.canUpdate() {
 					err = errors.Join(err, s.findImage(ctx, target, false, run))
 				}
 			}

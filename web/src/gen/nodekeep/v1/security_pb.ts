@@ -569,7 +569,7 @@ export const VulnerablePlaceSchema: GenMessage<VulnerablePlace> = /*@__PURE__*/
  */
 export type Scan = Message<"nodekeep.v1.Scan"> & {
   /**
-   * IDs of the targets. Empty for all, and then also for new versions.
+   * IDs of the targets. Empty for all.
    *
    * @generated from field: repeated string targets = 1;
    */

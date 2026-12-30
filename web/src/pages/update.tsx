@@ -13,6 +13,13 @@ export function NewerVersion({ container }: { container: string }) {
   )
 }
 
+/** Asks the registries at once whether there is a newer version. Without containers, of everything. */
+export function CheckVersions({ containers }: { containers?: string[] }) {
+  const targets = useTargetsOf(containers ?? []).map((target) => target.id)
+  if (containers && targets.length === 0) return null
+  return <ChangeButton word="Check" subject="for new versions" change={{ case: 'scan', value: { targets, versionsOnly: true } }} />
+}
+
 interface UpdateButtonProps {
   /** What it is about, as the user knows it. */
   subject: string
