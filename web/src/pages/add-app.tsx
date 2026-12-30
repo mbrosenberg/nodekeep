@@ -1,4 +1,4 @@
-import { type ComponentProps, type FormEvent, useState } from 'react'
+import { type FormEvent, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useSearch } from '@tanstack/react-router'
 import { api } from '../api'
@@ -10,7 +10,7 @@ import { usePropose } from '../ui/propose'
 import { useLeave } from '../ui/way-back'
 import { callbacksIn } from './callbacks'
 import { Findings } from './compose-check'
-import { GitHubAccess, Repositories } from './github'
+import { GitHubAccess, Repositories, type TokenKind } from './github'
 import { RouteFields } from './route-fields'
 import { draftOf, routeOf, withContainer } from './routes'
 import { CallbacksField } from './sign-on'
@@ -62,7 +62,7 @@ interface ChooseProps {
 }
 
 /** The tokens that can help if a source cannot be read. Only GitHub gives them out. */
-function tokensFor(kind: Source['case'], value: string): ComponentProps<typeof GitHubAccess>['needs'] {
+function tokensFor(kind: Source['case'], value: string): TokenKind[] {
   if (kind === 'repository') return ['repositories', 'images']
   return kind === 'image' && (value === '' || value.trim().startsWith('ghcr.io/')) ? ['images'] : []
 }

@@ -10,9 +10,12 @@ import { usePropose } from '../ui/propose'
 
 const useRepositories = () => useCall(['repositories'], (signal) => api.listRepositories({}, { signal }), { topics: [Topic.SECRETS] })
 
-type Kind = 'repositories' | 'images'
+/** What a token of GitHub is for. */
+export type TokenKind = 'repositories' | 'images'
 
-const kinds: Record<Kind, { title: string; token: string; field: string; hint: string; createAt: string }> = {
+const all: TokenKind[] = ['repositories', 'images']
+
+const kinds: Record<TokenKind, { title: string; token: string; field: string; hint: string; createAt: string }> = {
   repositories: {
     title: 'Private repositories',
     token: 'TOKEN',
@@ -29,10 +32,10 @@ const kinds: Record<Kind, { title: string; token: string; field: string; hint: s
   },
 }
 
-const hasToken = ({ connected, imagesConnected }: ListRepositoriesResponse, kind: Kind) => (kind === 'repositories' ? connected : imagesConnected)
+const hasToken = ({ connected, imagesConnected }: ListRepositoriesResponse, kind: TokenKind) => (kind === 'repositories' ? connected : imagesConnected)
 
 /** Leads to a token that Nodekeep has already. */
-function ChangeToken({ kind }: { kind: Kind }) {
+function ChangeToken({ kind }: { kind: TokenKind }) {
   return <ButtonLink word="Change" label={`Change the ${kinds[kind].field.toLowerCase()}`} to="/secrets/edit" search={{ path: 'platform/github', name: kinds[kind].token }} />
 }
 
@@ -56,8 +59,8 @@ export function GitHubSettings() {
   return (
     <Load from={repositories}>
       {(access) => {
-        if (!access.connected && !access.imagesConnected) return <Connect needs={['repositories', 'images']} />
-        return (['repositories', 'images'] as const).map((kind) =>
+        if (!access.connected && !access.imagesConnected) return <Connect needs={all} />
+        return all.map((kind) =>
           hasToken(access, kind) ? (
             <Item key={kind} title={kinds[kind].title} action={<ChangeToken kind={kind} />}>
               {kind === 'repositories' ? `Connected, with ${count(access.repositories.length, 'repository', 'repositories')}` : 'Connected'}
@@ -75,7 +78,7 @@ export function GitHubSettings() {
  * Says why something cannot be read, and leads to the tokens for what is private on GitHub. The
  * first of needs is the one without which it does not work. Without needs, no token helps.
  */
-export function GitHubAccess({ needs, error }: { needs: Kind[]; error?: unknown }) {
+export function GitHubAccess({ needs, error }: { needs: TokenKind[]; error?: unknown }) {
   const { data: access, error: problem } = useRepositories()
   const [first] = needs
   const refused = [error, first === 'repositories' && problem].find(isRefused)
@@ -84,7 +87,7 @@ export function GitHubAccess({ needs, error }: { needs: Kind[]; error?: unknown 
   const missing = access && first && !hasToken(access, first) ? needs.filter((kind) => !hasToken(access, kind)) : []
   return (
     <>
-      {error !== undefined && error !== null && (
+      {Boolean(error) && (
         <Note title="This cannot be used" action={hidden && missing.length === 0 && <ChangeToken kind={first} />}>
           {messageOf(error)}
           {hidden && ` If it is private, ${missing.length > 0 ? 'Nodekeep needs a token for it' : 'the token of Nodekeep may not include it'}.`}
@@ -96,9 +99,9 @@ export function GitHubAccess({ needs, error }: { needs: Kind[]; error?: unknown 
 }
 
 /** Offers a connection, and asks for the tokens once somebody wants it. */
-function Connect({ needs, open = false }: { needs: Kind[]; open?: boolean }) {
+function Connect({ needs, open = false }: { needs: TokenKind[]; open?: boolean }) {
   const [asked, setAsked] = useState(open)
-  const [tokens, setTokens] = useState<Partial<Record<Kind, string>>>({})
+  const [tokens, setTokens] = useState<Partial<Record<TokenKind, string>>>({})
   const propose = usePropose()
   if (!asked) {
     return (
