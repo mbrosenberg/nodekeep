@@ -22,6 +22,21 @@ message App {
   repeated Route routes = 7;
   // Absent if the app does not sign people in with their account of Nodekeep.
   SignOn sign_on = 8;
+  // Absent if the Compose file in the repository is still the one that the app comes from.
+  SourceChange source_change = 9;
+}
+
+// SourceChange is a newer Compose file in the repository of an app.
+message SourceChange {
+  string id = 1;
+  // Name of the release, or of the branch.
+  string ref = 2;
+  // What has changed there, as lines that start with "+" or "-".
+  repeated string changes = 3;
+  // The Compose file of the app with these changes.
+  string compose = 4;
+  // The changes that are not in it, because the app has something else there.
+  repeated string conflicts = 5;
 }
 
 // SignOn is the single sign-on of an app, with OpenID Connect at Pocket ID.
@@ -198,6 +213,8 @@ message EditApp {
   string compose = 2;
   // The version that the user has seen.
   int32 version = 3;
+  // ID of the SourceChange that the user has dealt with. Empty if there is none.
+  string source_change = 4;
 }
 
 // ConfigureApp changes settings of an app without editing its Compose file.
@@ -234,6 +251,12 @@ message SecretValue {
   string name = 1;
   // Empty to let Nodekeep make a random value.
   string value = 2 [debug_redact = true];
+}
+
+// UpdateWorkloads gives several apps and services the newest versions that Nodekeep has found.
+// Those with a new first number stay as they are, because they can need other settings.
+message UpdateWorkloads {
+  repeated string names = 1;
 }
 
 // SetAppVersion changes the version of one image of an app.

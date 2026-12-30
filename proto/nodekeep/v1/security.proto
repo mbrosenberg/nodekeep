@@ -172,6 +172,8 @@ message Patch {
   int32 remaining_risk = 14;
   // Whether it closes something, and needs no second thought.
   bool harmless = 15;
+  // The page that says what is new. Empty if nobody knows it.
+  string notes_url = 16;
 }
 
 enum PatchKind {

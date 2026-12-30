@@ -167,15 +167,10 @@ func composeFor(name, image string, volumes []string) string {
 
 // FromRepository makes a draft from a repository on GitHub.
 func (a *Apps) FromRepository(ctx context.Context, name string) (Draft, error) {
-	repository, err := a.GitHub.Repository(ctx, name)
+	source, release, err := a.newest(ctx, name)
 	if err != nil {
 		return Draft{}, err
 	}
-	release, err := a.GitHub.LatestRelease(ctx, name)
-	if err != nil {
-		return Draft{}, err
-	}
-	source := Source{Repository: name, Ref: cmp.Or(release, repository.DefaultBranch)}
 	files, err := a.GitHub.Files(ctx, name, source.Ref)
 	if err != nil {
 		return Draft{}, err
@@ -208,37 +203,57 @@ func (a *Apps) FromRepository(ctx context.Context, name string) (Draft, error) {
 		return Draft{}, fault.Newf("%s: %w", composeNames[found], err)
 	}
 	d.App.Compose = content
-	if building := file.building(); len(building) > 0 {
-		// GitHub has built the images, and the node builds none.
-		var unnamed []string
-		for _, service := range building {
-			image := file.image(service)
-			if other, err := a.published(ctx, name, image); err != nil {
-				return Draft{}, err
-			} else if !other {
-				unnamed = append(unnamed, service)
-			} else if err := file.SetImage(service, image); err != nil {
-				return Draft{}, err
-			}
+	if len(file.building()) > 0 {
+		images, built, err := a.imagesFor(ctx, name, release, file)
+		if err != nil {
+			return Draft{}, err
 		}
-		if len(unnamed) > 0 {
-			image, built, err := a.builtImage(ctx, name, release)
-			if err != nil {
+		if !built {
+			d.Workflow = workflow
+		}
+		for service, image := range images {
+			if err := file.SetImage(service, image); err != nil {
 				return Draft{}, err
-			}
-			if !built {
-				d.Workflow = workflow
-			}
-			for _, service := range unnamed {
-				if err := file.SetImage(service, image); err != nil {
-					return Draft{}, err
-				}
 			}
 		}
 		d.App.Compose = file.String()
 	}
 	a.findPort(ctx, &d, file)
 	return d, nil
+}
+
+// newest returns the latest release of a repository as a source, or else its default branch.
+// release is empty if there is none.
+func (a *Apps) newest(ctx context.Context, name string) (source Source, release string, err error) {
+	repository, err := a.GitHub.Repository(ctx, name)
+	if err != nil {
+		return Source{}, "", err
+	}
+	release, err = a.GitHub.LatestRelease(ctx, name)
+	return Source{Repository: name, Ref: cmp.Or(release, repository.DefaultBranch)}, release, err
+}
+
+// imagesFor returns the images of the services that a Compose file builds. GitHub has built
+// them, and the node builds none. built is false if there is no image of the repository yet.
+func (a *Apps) imagesFor(ctx context.Context, repository, release string, file *File) (images map[string]string, built bool, err error) {
+	images, built = map[string]string{}, true
+	var unnamed []string
+	for _, service := range file.building() {
+		images[service] = file.image(service)
+		if other, err := a.published(ctx, repository, images[service]); err != nil {
+			return nil, false, err
+		} else if !other {
+			unnamed = append(unnamed, service)
+		}
+	}
+	if len(unnamed) == 0 {
+		return images, true, nil
+	}
+	image, built, err := a.builtImage(ctx, repository, release)
+	for _, service := range unnamed {
+		images[service] = image
+	}
+	return images, built, err
 }
 
 // building returns the services whose image Compose would build.

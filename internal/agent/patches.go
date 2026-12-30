@@ -155,6 +155,12 @@ func (s *service) finishPatches(plan *change.Plan, patches []*patch, there strin
 	plan.Topics = append(plan.Topics, nodekeepv1.Topic_TOPIC_SECURITY)
 }
 
+// startOrder says where a service of the platform comes in the order of its start. Apps are
+// before all of them.
+func startOrder(name string) int {
+	return slices.IndexFunc(platform.Services, func(s platform.Service) bool { return s.Name == name })
+}
+
 // workloadChanges returns what patches change in the apps and services. The images of one
 // app change together, and the services come in the order of their start.
 func (s *service) workloadChanges(ctx context.Context, patches []*patch) []workloadChange {
@@ -190,11 +196,8 @@ func (s *service) workloadChanges(ctx context.Context, patches []*patch) []workl
 			changes[i].images = append(changes[i].images, *image)
 		}
 	}
-	order := func(c workloadChange) int {
-		return slices.IndexFunc(platform.Services, func(s platform.Service) bool { return s.Name == c.name })
-	}
 	slices.SortFunc(changes, func(a, b workloadChange) int {
-		return cmp.Or(cmp.Compare(order(a), order(b)), cmp.Compare(a.name, b.name))
+		return cmp.Or(cmp.Compare(startOrder(a.name), startOrder(b.name)), cmp.Compare(a.name, b.name))
 	})
 	for _, item := range changes {
 		slices.SortFunc(item.images, func(a, b imageChange) int { return cmp.Compare(a.from, b.from) })

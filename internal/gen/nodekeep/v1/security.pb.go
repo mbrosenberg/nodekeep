@@ -1075,7 +1075,9 @@ type Patch struct {
 	// What stays of that risk with the patch.
 	RemainingRisk int32 `protobuf:"varint,14,opt,name=remaining_risk,json=remainingRisk,proto3" json:"remaining_risk,omitempty"`
 	// Whether it closes something, and needs no second thought.
-	Harmless      bool `protobuf:"varint,15,opt,name=harmless,proto3" json:"harmless,omitempty"`
+	Harmless bool `protobuf:"varint,15,opt,name=harmless,proto3" json:"harmless,omitempty"`
+	// The page that says what is new. Empty if nobody knows it.
+	NotesUrl      string `protobuf:"bytes,16,opt,name=notes_url,json=notesUrl,proto3" json:"notes_url,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1213,6 +1215,13 @@ func (x *Patch) GetHarmless() bool {
 		return x.Harmless
 	}
 	return false
+}
+
+func (x *Patch) GetNotesUrl() string {
+	if x != nil {
+		return x.NotesUrl
+	}
+	return ""
 }
 
 type GetVulnerabilityRequest struct {
@@ -1891,7 +1900,7 @@ const file_nodekeep_v1_security_proto_rawDesc = "" +
 	"likelihood\x12\x18\n" +
 	"\alibrary\x18\f \x01(\bR\alibrary\x12\x19\n" +
 	"\bpatch_id\x18\r \x01(\tR\apatchId\x12\x12\n" +
-	"\x04risk\x18\x0e \x01(\x05R\x04risk\"\xfa\x02\n" +
+	"\x04risk\x18\x0e \x01(\x05R\x04risk\"\x97\x03\n" +
 	"\x05Patch\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x16\n" +
@@ -1908,7 +1917,8 @@ const file_nodekeep_v1_security_proto_rawDesc = "" +
 	"\x05major\x18\f \x01(\bR\x05major\x12\x12\n" +
 	"\x04risk\x18\r \x01(\x05R\x04risk\x12%\n" +
 	"\x0eremaining_risk\x18\x0e \x01(\x05R\rremainingRisk\x12\x1a\n" +
-	"\bharmless\x18\x0f \x01(\bR\bharmless\")\n" +
+	"\bharmless\x18\x0f \x01(\bR\bharmless\x12\x1b\n" +
+	"\tnotes_url\x18\x10 \x01(\tR\bnotesUrl\")\n" +
 	"\x17GetVulnerabilityRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\xc7\x01\n" +
 	"\x18GetVulnerabilityResponse\x124\n" +

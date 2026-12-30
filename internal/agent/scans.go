@@ -99,6 +99,19 @@ func (s *service) planScan(ctx context.Context, _ store.User, c *nodekeepv1.Chan
 	step("Look for new images", images, func(ctx context.Context, target *target, run *change.Run) error {
 		return s.findImage(ctx, target, !request.GetVersionsOnly(), run)
 	})
+	if sources := appsOf(images); len(sources) > 0 {
+		plan.Topics = append(plan.Topics, nodekeepv1.Topic_TOPIC_WORKLOADS)
+		plan.Steps = append(plan.Steps, change.Step{Title: "Look for new Compose files", Do: func(ctx context.Context, run *change.Run) error {
+			for _, name := range sources {
+				if err := s.findUpstream(ctx, name, run); ctx.Err() != nil {
+					return ctx.Err()
+				} else if err != nil {
+					run.Warn(titleOf(name) + ": " + err.Error())
+				}
+			}
+			return nil
+		}})
+	}
 	if request.GetVersionsOnly() {
 		plan.Steps = append(plan.Steps, change.Step{Title: "Compare them with what runs", Do: func(ctx context.Context, run *change.Run) error {
 			return s.summarizeVersions(ctx, chosen, unknown, run)
@@ -122,7 +135,7 @@ func (s *service) planScan(ctx context.Context, _ store.User, c *nodekeepv1.Chan
 // endScan stores that everything was scanned, and forgets images that are gone for long.
 func (s *service) endScan(ctx context.Context) error {
 	now := time.Now().UTC()
-	for _, kind := range []string{factReport, factDetails, factNewer, factNews, factAnnounced, factSeen} {
+	for _, kind := range []string{factReport, factDetails, factNewer, factNews, factAnnounced, factSeen, factUpstream} {
 		if err := s.Store.ForgetFacts(ctx, kind, now.Add(-copyLifetime)); err != nil {
 			return err
 		}
@@ -234,6 +247,16 @@ func (s *service) findImage(ctx context.Context, target *target, again bool, run
 			}
 		}
 	}
+	if before.Digest == newer.Digest {
+		newer.Notes = before.Notes
+	}
+	if newer.Notes == "" {
+		if newer.Notes, err = s.Apps.Notes(ctx, newer.Image); ctx.Err() != nil {
+			return ctx.Err()
+		} else if err != nil { // The version matters more. The next scan asks again.
+			run.Log("Nodekeep cannot find out what is new in " + newer.Image + ": " + err.Error())
+		}
+	}
 	if before.Digest == newer.Digest && before.Findings != nil && !again {
 		newer.Findings = before.Findings
 		return s.Store.SaveFact(ctx, factNewer, target.version(), newer)
@@ -256,6 +279,20 @@ func (s *service) findImage(ctx context.Context, target *target, again bool, run
 		newer.Findings = append([]scan.Finding{}, report.Findings...)
 	}
 	return s.Store.SaveFact(ctx, factNewer, target.version(), newer)
+}
+
+// appsOf returns the names of the apps that use some images.
+func appsOf(images []*target) []string {
+	var names []string
+	for _, image := range images {
+		for _, w := range image.workloads {
+			if w.service == nil {
+				names = append(names, w.name)
+			}
+		}
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
 }
 
 // announce lets the jobs start that wait for a new version of an app. They do not start again

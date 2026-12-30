@@ -407,44 +407,33 @@ func lastCheck(check playbookCheck) string {
 func (s *service) planSetAppVersion(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 	request := c.GetSetAppVersion()
 	name := request.GetApp()
-	if service, ok := platform.Find(name); ok {
-		if request.GetVersion() != "" {
-			return nil, fault.Newf("Nodekeep chooses the version of %s itself. Only the newest one is possible.", service.Title)
-		}
-		release, _, err := s.Platform.Release(ctx, service)
+	title, images, err := s.imagesOf(ctx, name, request.GetService())
+	if err != nil {
+		return nil, err
+	}
+	version := request.GetVersion()
+	if version == "" {
+		view, err := s.security(ctx)
 		if err != nil {
 			return nil, err
 		}
-		return s.planNewestVersion(ctx, user, name, service.Title, []string{release.Image})
-	}
-	app, _, err := s.loadApp(ctx, name)
-	if err != nil {
-		return nil, err
-	}
-	definition, err := s.Apps.Definition(ctx, name, app)
-	if err != nil {
-		return nil, err
-	}
-	services := definition.Services
-	if wanted := request.GetService(); wanted != "" {
-		service := definition.Service(wanted)
-		if service == nil {
-			return nil, fault.Newf("%s has no service %s.", app.Title, wanted)
+		chosen := view.newest(name, images)
+		if len(chosen) == 0 {
+			return nil, change.ErrNothing
 		}
-		services = []apps.Service{*service}
+		plan, err := s.planVersions(ctx, user, name, chosen)
+		if err != nil {
+			return nil, err
+		}
+		plan.Title = "Update " + title
+		s.finishPatches(plan, chosen, " in "+title)
+		return plan, nil
 	}
-	var images []string
-	for _, service := range services {
-		images = append(images, service.Image)
-	}
-	slices.Sort(images)
-	images = slices.Compact(images)
-	version := request.GetVersion()
-	if version == "" {
-		return s.planNewestVersion(ctx, user, name, app.Title, images)
+	if _, ok := platform.Find(name); ok {
+		return nil, fault.Newf("Nodekeep chooses the version of %s itself. Only the newest one is possible.", title)
 	}
 	if len(images) != 1 {
-		return nil, fault.Newf("%s has several images. Say which service gets the version.", app.Title)
+		return nil, fault.Newf("%s has several images. Say which service gets the version.", title)
 	}
 	if readImage(images[0]).Tag == version {
 		return nil, change.ErrNothing
@@ -461,47 +450,108 @@ func (s *service) planSetAppVersion(ctx context.Context, user store.User, c *nod
 	if err != nil {
 		return nil, err
 	}
-	plan.Title = "Update " + app.Title + " to " + version
+	plan.Title = "Update " + title + " to " + version
 	return plan, nil
 }
 
-// planNewestVersion plans the newest versions of images that the last scan has found. Another
-// app with the same image keeps its version.
-func (s *service) planNewestVersion(ctx context.Context, user store.User, name, title string, images []string) (*change.Plan, error) {
-	view, err := s.security(ctx)
-	if err != nil {
-		return nil, err
+// imagesOf returns the title of an app or a service of the platform, and its images. only is
+// the name of a service in the Compose file, or empty for all.
+func (s *service) imagesOf(ctx context.Context, name, only string) (title string, images []string, err error) {
+	if service, ok := platform.Find(name); ok {
+		release, _, err := s.Platform.Release(ctx, service)
+		return service.Title, []string{release.Image}, err
 	}
+	app, _, err := s.loadApp(ctx, name)
+	if err != nil {
+		return "", nil, err
+	}
+	definition, err := s.Apps.Definition(ctx, name, app)
+	if err != nil {
+		return "", nil, err
+	}
+	if only != "" && definition.Service(only) == nil {
+		return "", nil, fault.Newf("%s has no service %s.", app.Title, only)
+	}
+	for _, service := range definition.Services {
+		if only == "" || service.Name == only {
+			images = append(images, service.Image)
+		}
+	}
+	slices.Sort(images)
+	return app.Title, slices.Compact(images), nil
+}
+
+// newest returns the newest versions of images of an app or a service that the last scan has
+// found. They come by the name of the image.
+func (v *securityView) newest(name string, images []string) []*patch {
 	var chosen []*patch
-	for _, item := range view.patches {
+	for _, item := range v.patches {
 		// One name can belong to an older and a newer image, and both get the same version.
 		known := slices.ContainsFunc(chosen, func(other *patch) bool { return other.target.image == item.target.image })
 		if item.newer.Image != "" && !known && item.target.belongsTo(name) && slices.Contains(images, item.target.image) {
 			chosen = append(chosen, item)
 		}
 	}
-	if len(chosen) == 0 {
-		return nil, change.ErrNothing
-	}
 	// A new first number can need other settings, so it does not come along with another update.
 	if slices.ContainsFunc(chosen, func(p *patch) bool { return !p.major }) {
 		chosen = slices.DeleteFunc(chosen, func(p *patch) bool { return p.major })
 	}
+	slices.SortFunc(chosen, func(a, b *patch) int { return cmp.Compare(a.target.image, b.target.image) })
+	return chosen
+}
+
+// planVersions plans newer versions of the images of one app or service. Another app with the
+// same image keeps its version.
+func (s *service) planVersions(ctx context.Context, user store.User, name string, chosen []*patch) (*change.Plan, error) {
 	var changes []imageChange
 	for _, item := range chosen {
 		changes = append(changes, imageChange{from: item.target.image, to: item.newer.Image, pin: platform.Pin{Digest: item.newer.Digest}})
 	}
-	slices.SortFunc(changes, func(a, b imageChange) int { return cmp.Compare(a.from, b.from) })
-	var plan *change.Plan
 	if service, ok := platform.Find(name); ok {
-		plan, err = s.planRelease(ctx, user, service, platform.Release{Image: changes[0].to, Pin: changes[0].pin})
-	} else {
-		plan, err = s.planImages(ctx, user, name, changes)
+		return s.planRelease(ctx, user, service, platform.Release{Image: changes[0].to, Pin: changes[0].pin})
 	}
+	return s.planImages(ctx, user, name, changes)
+}
+
+// planUpdateWorkloads plans the newest versions of several apps and services.
+func (s *service) planUpdateWorkloads(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
+	view, err := s.security(ctx)
 	if err != nil {
 		return nil, err
 	}
-	plan.Title = "Update " + title
-	s.finishPatches(plan, chosen, " in "+title)
+	names := slices.Compact(slices.Sorted(slices.Values(c.GetUpdateWorkloads().GetNames())))
+	slices.SortStableFunc(names, func(a, b string) int { return cmp.Compare(startOrder(a), startOrder(b)) })
+	var plans []*change.Plan
+	var patches []*patch
+	var titles []string
+	for _, name := range names {
+		title, images, err := s.imagesOf(ctx, name, "")
+		if err != nil {
+			return nil, err
+		}
+		chosen := view.newest(name, images)
+		if len(chosen) == 0 || chosen[0].major {
+			continue
+		}
+		plan, err := s.planVersions(ctx, user, name, chosen)
+		if err != nil {
+			return nil, fault.Newf("%s: %w", title, err)
+		}
+		plans, titles = append(plans, plan), append(titles, title)
+		for _, item := range chosen {
+			if !slices.Contains(patches, item) { // Two apps can have the same image.
+				patches = append(patches, item)
+			}
+		}
+	}
+	if len(plans) == 0 {
+		return nil, change.ErrNothing
+	}
+	plan := change.Merge(plans...)
+	if len(titles) > 3 {
+		titles = append(titles[:2], fmt.Sprintf("and %d more", len(titles)-2))
+	}
+	plan.Title = "Update " + strings.Join(titles, ", ")
+	s.finishPatches(plan, patches, "")
 	return plan, nil
 }

@@ -265,7 +265,9 @@ type Workload struct {
 	// Where it can be opened.
 	Routes []*Route `protobuf:"bytes,6,rep,name=routes,proto3" json:"routes,omitempty"`
 	// Why it does not work. Empty if it does, or if somebody has stopped it.
-	Problem       string `protobuf:"bytes,7,opt,name=problem,proto3" json:"problem,omitempty"`
+	Problem string `protobuf:"bytes,7,opt,name=problem,proto3" json:"problem,omitempty"`
+	// Whether there is a newer Compose file in the repository of the app.
+	SourceChanged bool `protobuf:"varint,8,opt,name=source_changed,json=sourceChanged,proto3" json:"source_changed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -347,6 +349,13 @@ func (x *Workload) GetProblem() string {
 		return x.Problem
 	}
 	return ""
+}
+
+func (x *Workload) GetSourceChanged() bool {
+	if x != nil {
+		return x.SourceChanged
+	}
+	return false
 }
 
 type Container struct {
@@ -471,7 +480,7 @@ const file_nodekeep_v1_workload_proto_rawDesc = "" +
 	"\x15ListWorkloadsResponse\x12)\n" +
 	"\x04apps\x18\x01 \x03(\v2\x15.nodekeep.v1.WorkloadR\x04apps\x121\n" +
 	"\bplatform\x18\x02 \x03(\v2\x15.nodekeep.v1.WorkloadR\bplatform\x124\n" +
-	"\tunmanaged\x18\x03 \x03(\v2\x16.nodekeep.v1.ContainerR\tunmanaged\"\xef\x01\n" +
+	"\tunmanaged\x18\x03 \x03(\v2\x16.nodekeep.v1.ContainerR\tunmanaged\"\x96\x02\n" +
 	"\bWorkload\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12 \n" +
@@ -481,7 +490,8 @@ const file_nodekeep_v1_workload_proto_rawDesc = "" +
 	"containers\x12\x19\n" +
 	"\bcan_stop\x18\x05 \x01(\bR\acanStop\x12*\n" +
 	"\x06routes\x18\x06 \x03(\v2\x12.nodekeep.v1.RouteR\x06routes\x12\x18\n" +
-	"\aproblem\x18\a \x01(\tR\aproblem\"\xff\x02\n" +
+	"\aproblem\x18\a \x01(\tR\aproblem\x12%\n" +
+	"\x0esource_changed\x18\b \x01(\bR\rsourceChanged\"\xff\x02\n" +
 	"\tContainer\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
