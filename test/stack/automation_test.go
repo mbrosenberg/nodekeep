@@ -10,6 +10,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 )
 
@@ -312,15 +313,45 @@ func TestPlaybookForApps(t *testing.T) {
 	}
 }
 
-// TestNewestVersionOfOneApp checks that a playbook leaves an app alone that it does not name.
-func TestNewestVersionOfOneApp(t *testing.T) {
+// TestNewestVersion checks that an app or a service gets the newest version alone, and a new
+// first number only if there is no other update.
+func TestNewestVersion(t *testing.T) {
 	_, b := admin(t)
-	b.must(addApp(&nodekeepv1.AddApp{Name: "gallery", Compose: "services:\n  web:\n    image: ghcr.io/example/photos:2.4.0\n"}))
+	newest := func(name, service string) *nodekeepv1.Change {
+		return &nodekeepv1.Change{Change: &nodekeepv1.Change_SetAppVersion{SetAppVersion: &nodekeepv1.SetAppVersion{App: name, Service: service}}}
+	}
+	b.must(addApp(&nodekeepv1.AddApp{Name: "gallery", Compose: "services:\n  web:\n    image: ghcr.io/example/photos:2.4.0\n  old:\n    image: ghcr.io/example/photos:2.4.1\n"}))
 	b.scan(&nodekeepv1.Scan{})
-	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_SetAppVersion{SetAppVersion: &nodekeepv1.SetAppVersion{App: "photos", Service: "web"}}})
+	targets, err := b.api.ListScanTargets(t.Context(), connect.NewRequest(&nodekeepv1.ListScanTargetsRequest{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	versions := map[string]string{}
+	for _, target := range targets.Msg.GetTargets() {
+		versions[target.GetImage()] = target.GetUpdate().GetTo()
+	}
+	if versions["ghcr.io/example/photos:2.4.0"] != "2.4.1" || versions["ghcr.io/example/photos:2.4.1"] != "3.0.0" {
+		t.Fatalf("newer versions = %v", versions)
+	}
+	plan := b.plan(newest("photos", "web"))
+	if plan.GetTitle() != "Update Photos" {
+		t.Errorf("title = %q", plan.GetTitle())
+	}
+	run, _ := b.follow(b.begin(plan))
+	if !strings.Contains(run.GetSummary(), "closed in Photos") {
+		t.Errorf("run = %v", run)
+	}
 	if photos, gallery := b.app("photos").GetCompose(), b.app("gallery").GetCompose(); !strings.Contains(photos, "photos:2.4.1") || !strings.Contains(gallery, "photos:2.4.0") {
 		t.Errorf("photos: %s, gallery: %s", photos, gallery)
 	}
+	b.must(newest("gallery", ""))
+	if gallery := b.app("gallery").GetCompose(); strings.Contains(gallery, "3.0.0") || strings.Contains(gallery, "2.4.0") {
+		t.Errorf("gallery: %s", gallery)
+	}
+	if run := b.must(newest(platform.Traefik, "")); !strings.HasPrefix(run.GetTitle(), "Update Traefik") {
+		t.Errorf("run = %v", run)
+	}
+	b.refused(newest(platform.Traefik, ""))
 }
 
 // TestJobWaitsForPlaybook checks that no job begins during a playbook that somebody has started.

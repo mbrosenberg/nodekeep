@@ -1292,10 +1292,8 @@ func (x *Scan) GetVersionsOnly() bool {
 
 // ApplyPatches installs patches.
 type ApplyPatches struct {
-	state    protoimpl.MessageState `protogen:"open.v1"`
-	PatchIds []string               `protobuf:"bytes,1,rep,name=patch_ids,json=patchIds,proto3" json:"patch_ids,omitempty"`
-	// Name of the only app or service that gets them. Empty for all that use the images.
-	Workload      string `protobuf:"bytes,2,opt,name=workload,proto3" json:"workload,omitempty"`
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	PatchIds      []string               `protobuf:"bytes,1,rep,name=patch_ids,json=patchIds,proto3" json:"patch_ids,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1335,13 +1333,6 @@ func (x *ApplyPatches) GetPatchIds() []string {
 		return x.PatchIds
 	}
 	return nil
-}
-
-func (x *ApplyPatches) GetWorkload() string {
-	if x != nil {
-		return x.Workload
-	}
-	return ""
 }
 
 // RestorePackages brings back the packages of the node that a patch has replaced.
@@ -1697,10 +1688,9 @@ const file_nodekeep_v1_security_proto_rawDesc = "" +
 	"\x0ffirst_seen_time\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\rfirstSeenTime\"E\n" +
 	"\x04Scan\x12\x18\n" +
 	"\atargets\x18\x01 \x03(\tR\atargets\x12#\n" +
-	"\rversions_only\x18\x02 \x01(\bR\fversionsOnly\"G\n" +
+	"\rversions_only\x18\x02 \x01(\bR\fversionsOnly\"+\n" +
 	"\fApplyPatches\x12\x1b\n" +
-	"\tpatch_ids\x18\x01 \x03(\tR\bpatchIds\x12\x1a\n" +
-	"\bworkload\x18\x02 \x01(\tR\bworkload\"*\n" +
+	"\tpatch_ids\x18\x01 \x03(\tR\bpatchIds\"*\n" +
 	"\x0fRestorePackages\x12\x17\n" +
 	"\akept_id\x18\x01 \x01(\tR\x06keptId\"D\n" +
 	"\x0eRestoreRelease\x12\x18\n" +

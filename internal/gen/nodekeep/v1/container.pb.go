@@ -184,11 +184,13 @@ type GetContainerResponse struct {
 	// What Docker does after it has ended, such as "unless-stopped".
 	RestartPolicy string `protobuf:"bytes,9,opt,name=restart_policy,json=restartPolicy,proto3" json:"restart_policy,omitempty"`
 	// Why it does not work, and what helps. Absent if it works.
-	Problem       *Problem            `protobuf:"bytes,10,opt,name=problem,proto3" json:"problem,omitempty"`
-	Isolation     []*IsolationCheck   `protobuf:"bytes,11,rep,name=isolation,proto3" json:"isolation,omitempty"`
-	Mounts        []*Mount            `protobuf:"bytes,12,rep,name=mounts,proto3" json:"mounts,omitempty"`
-	Networks      []*ContainerNetwork `protobuf:"bytes,13,rep,name=networks,proto3" json:"networks,omitempty"`
-	Environment   []*Environment      `protobuf:"bytes,14,rep,name=environment,proto3" json:"environment,omitempty"`
+	Problem     *Problem            `protobuf:"bytes,10,opt,name=problem,proto3" json:"problem,omitempty"`
+	Isolation   []*IsolationCheck   `protobuf:"bytes,11,rep,name=isolation,proto3" json:"isolation,omitempty"`
+	Mounts      []*Mount            `protobuf:"bytes,12,rep,name=mounts,proto3" json:"mounts,omitempty"`
+	Networks    []*ContainerNetwork `protobuf:"bytes,13,rep,name=networks,proto3" json:"networks,omitempty"`
+	Environment []*Environment      `protobuf:"bytes,14,rep,name=environment,proto3" json:"environment,omitempty"`
+	// Its service in the compose.yaml of the app or service that it belongs to.
+	Service       string `protobuf:"bytes,15,opt,name=service,proto3" json:"service,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -319,6 +321,13 @@ func (x *GetContainerResponse) GetEnvironment() []*Environment {
 		return x.Environment
 	}
 	return nil
+}
+
+func (x *GetContainerResponse) GetService() string {
+	if x != nil {
+		return x.Service
+	}
+	return ""
 }
 
 type Problem struct {
@@ -1195,7 +1204,7 @@ const file_nodekeep_v1_container_proto_rawDesc = "" +
 	"\n" +
 	"\x1bnodekeep/v1/container.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1anodekeep/v1/workload.proto\")\n" +
 	"\x13GetContainerRequest\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\"\xf5\x04\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\"\x8f\x05\n" +
 	"\x14GetContainerResponse\x124\n" +
 	"\tcontainer\x18\x01 \x01(\v2\x16.nodekeep.v1.ContainerR\tcontainer\x12\x1a\n" +
 	"\bworkload\x18\x02 \x01(\tR\bworkload\x12%\n" +
@@ -1212,7 +1221,8 @@ const file_nodekeep_v1_container_proto_rawDesc = "" +
 	"\tisolation\x18\v \x03(\v2\x1b.nodekeep.v1.IsolationCheckR\tisolation\x12*\n" +
 	"\x06mounts\x18\f \x03(\v2\x12.nodekeep.v1.MountR\x06mounts\x129\n" +
 	"\bnetworks\x18\r \x03(\v2\x1d.nodekeep.v1.ContainerNetworkR\bnetworks\x12:\n" +
-	"\venvironment\x18\x0e \x03(\v2\x18.nodekeep.v1.EnvironmentR\venvironment\"m\n" +
+	"\venvironment\x18\x0e \x03(\v2\x18.nodekeep.v1.EnvironmentR\venvironment\x12\x18\n" +
+	"\aservice\x18\x0f \x01(\tR\aservice\"m\n" +
 	"\aProblem\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x128\n" +

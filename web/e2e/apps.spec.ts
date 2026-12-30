@@ -119,5 +119,5 @@ test('updates an app from the list of apps', async ({ page }) => {
   await ended(page, 'Update Photos')
   await page.goto('/apps/photos')
   await expect(page.getByRole('row', { name: /photos-web/ })).toContainText('photos:2.4.1')
-  await expect(page.getByRole('row', { name: /photos-web/ })).toContainText('3.0.0 is there, with a new first number.')
+  await expect(page.getByRole('row', { name: /photos-web/ })).toContainText('3.0.0 is there. A new first number')
 })

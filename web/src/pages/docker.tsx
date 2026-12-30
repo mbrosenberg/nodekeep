@@ -10,7 +10,7 @@ import { Icon } from '../ui/icons'
 import { Load, Page, Section, Table, Tabs } from '../ui/parts'
 import { sections } from '../ui/sections'
 import { usePropose } from '../ui/propose'
-import { containerColumns } from './container-columns'
+import { ContainerName, ContainerStatus } from './container-name'
 import { Power } from './power'
 import { useRunResult } from './use-run-result'
 import { useVolumeSizes } from './use-volume-sizes'
@@ -145,7 +145,8 @@ export function UnmanagedPage() {
             rowKey={(container: Container) => container.id}
             empty="Nodekeep manages all containers."
             columns={[
-              ...containerColumns,
+              { title: 'Container', cell: (container) => <ContainerName container={container} /> },
+              { title: 'State', cell: (container) => <ContainerStatus container={container} /> },
               {
                 title: '',
                 cell: (container) => (

@@ -44,7 +44,7 @@ function ContainerPage({ children }: { children: (shown: Shown) => ReactNode }) 
             text={container.image}
             actions={
               <>
-                {workload && <UpdateButton subject={name} workload={workload} containers={[name]} />}
+                {workload && <UpdateButton subject={name} workload={workload} containers={[name]} service={platform ? undefined : shown.service} />}
                 {!workload && <ButtonLink word="Take over" to="/add-app" search={{ container: name }} />}
                 <ChangeButton word="Scan" subject={name} change={{ case: 'scan', value: { targets: [container.image] } }} />
                 <Power single subject={name} workload={workload} containers={[container]} canStop={canStop} />

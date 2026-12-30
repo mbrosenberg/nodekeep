@@ -92,11 +92,11 @@ func (s *service) planPatches(ctx context.Context, user store.User, c *nodekeepv
 	if err != nil {
 		return nil, err
 	}
-	ids, only := c.GetApplyPatches().GetPatchIds(), c.GetApplyPatches().GetWorkload()
+	ids := c.GetApplyPatches().GetPatchIds()
 	replaced := map[*target]bool{}
 	var chosen []*patch
 	for _, patch := range view.patches {
-		if slices.Contains(ids, patch.id) && (only == "" || patch.target.belongsTo(only)) {
+		if slices.Contains(ids, patch.id) {
 			chosen = append(chosen, patch)
 			replaced[patch.target] = replaced[patch.target] || patch.newer.Image != ""
 		}
@@ -119,13 +119,7 @@ func (s *service) planPatches(ctx context.Context, user store.User, c *nodekeepv
 		}
 		plans = append(plans, plan)
 	}
-	changes := s.workloadChanges(ctx, chosen)
-	title, where := titleOfPatches(chosen), ""
-	if only != "" {
-		changes = slices.DeleteFunc(changes, func(c workloadChange) bool { return c.name != only })
-		title, where = "Update "+changes[0].title, " in "+changes[0].title
-	}
-	for _, item := range changes {
+	for _, item := range s.workloadChanges(ctx, chosen) {
 		var plan *change.Plan
 		var err error
 		if item.service != nil {
@@ -139,20 +133,26 @@ func (s *service) planPatches(ctx context.Context, user store.User, c *nodekeepv
 		plans = append(plans, plan)
 	}
 	plan := change.Merge(plans...)
-	plan.Title = title
-	closes := 0
-	for _, patch := range chosen {
-		closes += len(patch.closes)
+	plan.Title = titleOfPatches(chosen)
+	s.finishPatches(plan, chosen, "")
+	return plan, nil
+}
+
+// finishPatches adds to a plan what its patches close, there if they do so in one place only,
+// and a new scan.
+func (s *service) finishPatches(plan *change.Plan, patches []*patch, there string) {
+	closes, node := 0, false
+	for _, patch := range patches {
+		closes, node = closes+len(patch.closes), node || len(patch.upgrades) > 0
 		for _, finding := range patch.closes {
 			plan.Lines = append(plan.Lines, "It closes "+finding.ID+": "+finding.Title)
 		}
 	}
 	if closes > 0 {
-		plan.Summary = text.Count(closes, "vulnerability is", "vulnerabilities are") + " closed" + where + ". " + plan.Summary
+		plan.Summary = text.Count(closes, "vulnerability is", "vulnerabilities are") + " closed" + there + ". " + plan.Summary
 	}
-	plan.Steps = append(plan.Steps, s.scanAgain(len(upgrades) > 0))
+	plan.Steps = append(plan.Steps, s.scanAgain(node))
 	plan.Topics = append(plan.Topics, nodekeepv1.Topic_TOPIC_SECURITY)
-	return plan, nil
 }
 
 // workloadChanges returns what patches change in the apps and services. The images of one

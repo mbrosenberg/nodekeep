@@ -205,6 +205,7 @@ message SecretValue {
 
 // SetAppVersion changes the version of one image of an app.
 message SetAppVersion {
+  // Can also be a service of the platform, which only gets the newest version.
   string app = 1;
   // Service in the compose.yaml. Empty if the app has only one image.
   string service = 2;

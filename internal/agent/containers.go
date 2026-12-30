@@ -52,7 +52,8 @@ func (s *service) GetContainer(ctx context.Context, req *connect.Request[nodekee
 	}
 	for _, w := range append(hosted, services...) {
 		if w.name == container.Stack {
-			response.Workload, response.WorkloadTitle, response.Platform, response.CanStop = w.name, w.title, w.service != nil, w.canStop()
+			response.Workload, response.WorkloadTitle, response.Service = w.name, w.title, container.Service
+			response.Platform, response.CanStop = w.service != nil, w.canStop()
 		}
 	}
 	if !detail.StartedAt.IsZero() {

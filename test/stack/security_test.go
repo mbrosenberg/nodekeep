@@ -163,34 +163,6 @@ func TestPatchAnApp(t *testing.T) {
 	}
 }
 
-// TestUpdateOneApp checks that an app gets a newer image alone, also if another one has the
-// same.
-func TestUpdateOneApp(t *testing.T) {
-	_, b := admin(t)
-	const image = "ghcr.io/example/photos:2.4.0"
-	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_AddApp{AddApp: &nodekeepv1.AddApp{Name: "album", Title: "Album", Compose: "services:\n  web: {image: '" + image + "'}\n"}}})
-	b.scan(&nodekeepv1.Scan{VersionsOnly: true})
-	targets, err := b.api.ListScanTargets(t.Context(), connect.NewRequest(&nodekeepv1.ListScanTargetsRequest{}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	i := slices.IndexFunc(targets.Msg.GetTargets(), func(target *nodekeepv1.ScanTarget) bool { return target.GetImage() == image })
-	if i < 0 || len(targets.Msg.GetTargets()[i].GetWorkloads()) != 2 || targets.Msg.GetTargets()[i].GetUpdate().GetTo() != "2.4.1" {
-		t.Fatalf("targets = %v", targets.Msg.GetTargets())
-	}
-	update := applyPatches(targets.Msg.GetTargets()[i].GetUpdate().GetId())
-	update.GetApplyPatches().Workload = "recipes"
-	b.refused(update)
-	update.GetApplyPatches().Workload = "photos"
-	if title := b.plan(update).GetTitle(); title != "Update Photos" {
-		t.Errorf("title = %q", title)
-	}
-	b.must(update)
-	if !strings.Contains(b.app("photos").GetCompose(), "photos:2.4.1") || !strings.Contains(b.app("album").GetCompose(), image) {
-		t.Error("not exactly one app has the new version")
-	}
-}
-
 func TestPatchAll(t *testing.T) {
 	s, b := admin(t)
 	b.scan(&nodekeepv1.Scan{})

@@ -1595,7 +1595,8 @@ func (x *SecretValue) GetValue() string {
 // SetAppVersion changes the version of one image of an app.
 type SetAppVersion struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	App   string                 `protobuf:"bytes,1,opt,name=app,proto3" json:"app,omitempty"`
+	// Can also be a service of the platform, which only gets the newest version.
+	App string `protobuf:"bytes,1,opt,name=app,proto3" json:"app,omitempty"`
 	// Service in the compose.yaml. Empty if the app has only one image.
 	Service string `protobuf:"bytes,2,opt,name=service,proto3" json:"service,omitempty"`
 	// The new tag. Empty for the newest version that Nodekeep has found, of all images.

@@ -190,8 +190,6 @@ message Scan {
 // ApplyPatches installs patches.
 message ApplyPatches {
   repeated string patch_ids = 1;
-  // Name of the only app or service that gets them. Empty for all that use the images.
-  string workload = 2;
 }
 
 // RestorePackages brings back the packages of the node that a patch has replaced.

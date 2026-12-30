@@ -33,6 +33,8 @@ message GetContainerResponse {
   repeated Mount mounts = 12;
   repeated ContainerNetwork networks = 13;
   repeated Environment environment = 14;
+  // Its service in the compose.yaml of the app or service that it belongs to.
+  string service = 15;
 }
 
 message Problem {

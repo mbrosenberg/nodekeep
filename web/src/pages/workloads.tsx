@@ -3,6 +3,7 @@ import type { Container, Workload } from '../gen/nodekeep/v1/workload_pb'
 import { Actions, ButtonLink } from '../ui/action'
 import { count, sum } from '../ui/format'
 import { type Column, Load, Page, Status, Table } from '../ui/parts'
+import { ContainerName } from './container-name'
 import { stateOf, stateOfAll } from './container-state'
 import { Memory } from './memory'
 import { Power } from './power'
@@ -50,11 +51,7 @@ const columns = (kind: string): Column<Row>[] => [
     cell: ({ workload, container }) =>
       container ? (
         <span className="block md:pl-6">
-          <Link to="/containers/$name" params={{ name: container.name }} className="link">
-            {container.name}
-          </Link>
-          <span className="text-muted block break-all">{container.image}</span>
-          <NewerVersion container={container.name} />
+          <ContainerName managed container={container} />
         </span>
       ) : (
         <span className="block">
@@ -82,7 +79,7 @@ const columns = (kind: string): Column<Row>[] => [
       const { workload, container } = row
       return (
         <Actions>
-          {!container && <UpdateButton compact subject={workload.title} workload={workload.name} containers={workload.containers.map(({ name }) => name)} />}
+          {!container && <UpdateButton quiet subject={workload.title} workload={workload.name} containers={workload.containers.map(({ name }) => name)} />}
           <Power
             compact
             single={container !== undefined}
