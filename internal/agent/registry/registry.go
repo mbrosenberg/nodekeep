@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"iter"
 	"net/http"
 	"net/url"
 	"runtime"
@@ -23,6 +24,9 @@ const (
 	timeout  = 30 * time.Second
 	maxBytes = 4 << 20
 	maxPages = 20
+	// maxAttached bounds how many files of an image are read, and maxFile how large one is.
+	maxAttached = 20
+	maxFile     = 1 << 20
 
 	manifestTypes = "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, " +
 		"application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json"
@@ -33,6 +37,10 @@ var (
 	ErrNotFound = fault.Of(connect.CodeNotFound, "the registry has no such image, or Nodekeep may not see it")
 	ErrLimited  = fault.New("the registry accepts no more requests for now")
 	ErrAnswer   = fault.New("the registry did not answer properly")
+	// ErrUnsupported means that a registry has no answer to this kind of request.
+	ErrUnsupported = fault.New("the registry does not support this")
+	// ErrTooMany means that an image has more files than Nodekeep reads.
+	ErrTooMany = fault.New("the registry has too many files for this image")
 )
 
 // Login is an account at a registry.
@@ -86,6 +94,8 @@ func (s *session) send(ctx context.Context, method, target, accept string) (*htt
 			return nil, nil, ErrNotFound
 		case resp.StatusCode == http.StatusTooManyRequests:
 			return nil, nil, ErrLimited
+		case resp.StatusCode == http.StatusBadRequest, resp.StatusCode == http.StatusMethodNotAllowed, resp.StatusCode == http.StatusNotAcceptable, resp.StatusCode == http.StatusNotImplemented:
+			return nil, nil, ErrUnsupported
 		default:
 			return nil, nil, ErrAnswer
 		}
@@ -169,19 +179,26 @@ func (c *Client) Tags(ctx context.Context, r Reference) ([]string, error) {
 			return nil, ErrAnswer
 		}
 		tags = append(tags, list.Tags...)
-		// The address of the next page stands in a header such as `</v2/...>; rel="next"`.
-		next, _, ok := strings.Cut(strings.TrimPrefix(resp.Header.Get("Link"), "<"), ">")
-		if !ok {
+		if target = pageAfter(target, resp); target == "" {
 			break
 		}
-		base, _ := url.Parse(target)
-		page, err := base.Parse(next)
-		if err != nil || page.Host != base.Host || page.Scheme != "https" {
-			break
-		}
-		target = page.String()
 	}
 	return tags, nil
+}
+
+// pageAfter returns the address of the page that follows one of a list, or nothing. It stands in
+// a header such as `</v2/...>; rel="next"`.
+func pageAfter(target string, resp *http.Response) string {
+	next, _, ok := strings.Cut(strings.TrimPrefix(resp.Header.Get("Link"), "<"), ">")
+	if !ok {
+		return ""
+	}
+	base, _ := url.Parse(target)
+	page, err := base.Parse(next)
+	if err != nil || page.Host != base.Host || page.Scheme != "https" {
+		return ""
+	}
+	return page.String()
 }
 
 func (r Reference) version() string { return cmp.Or(r.Digest, r.Tag) }
@@ -212,6 +229,106 @@ func (c *Client) digest(ctx context.Context, s *session, version string) (string
 		return "", ErrAnswer
 	}
 	return digest, nil
+}
+
+// Attached goes through the files of a type that a registry keeps for the image with a digest,
+// such as its signatures. wanted decides by what the registry says about a file whether it is
+// worth a request. There is an error at the end if some of the files are missing.
+func (c *Client) Attached(ctx context.Context, r Reference, digest, fileType string, wanted func(annotations map[string]string) bool) iter.Seq2[[]byte, error] {
+	return func(yield func([]byte, error) bool) {
+		s := &session{client: c, r: r}
+		keep := func(item descriptor) bool {
+			return validDigest.MatchString(item.Digest) && (item.ArtifactType == "" || item.ArtifactType == fileType) && wanted(item.Annotations)
+		}
+		items, err := s.attachments(ctx, "/referrers/"+digest, keep)
+		if isMissing(err) {
+			// A registry that does not know this request has the list under a tag.
+			items, err = s.attachments(ctx, "/manifests/"+strings.Replace(digest, ":", "-", 1), keep)
+		}
+		if isMissing(err) {
+			return
+		}
+		files := 0
+		for _, item := range items {
+			manifest, _, problem := s.list(ctx, c.address(r, "/manifests/"+item.Digest))
+			if isMissing(problem) { // The list can still have what somebody has removed.
+				continue
+			}
+			if problem != nil {
+				yield(nil, problem)
+				return
+			}
+			for _, layer := range manifest.Layers {
+				if layer.MediaType != fileType || layer.Size > maxFile || !validDigest.MatchString(layer.Digest) {
+					continue
+				}
+				if files++; files > maxAttached {
+					yield(nil, ErrTooMany)
+					return
+				}
+				_, body, problem := s.send(ctx, http.MethodGet, c.address(r, "/blobs/"+layer.Digest), "*/*")
+				if isMissing(problem) {
+					continue
+				}
+				if !yield(body, problem) || problem != nil {
+					return
+				}
+			}
+		}
+		if err != nil {
+			yield(nil, err)
+		}
+	}
+}
+
+func isMissing(err error) bool { return errors.Is(err, ErrNotFound) || errors.Is(err, ErrUnsupported) }
+
+// descriptor points to something in a registry.
+type descriptor struct {
+	MediaType, ArtifactType, Digest string
+	Size                            int64
+	Annotations                     map[string]string
+}
+
+// list is what a manifest points to.
+type list struct{ Manifests, Layers []descriptor }
+
+// list returns what a manifest points to, and the address of its next page if there is one.
+func (s *session) list(ctx context.Context, target string) (found list, next string, err error) {
+	resp, body, err := s.send(ctx, http.MethodGet, target, manifestTypes)
+	if err != nil {
+		return list{}, "", err
+	}
+	if json.Unmarshal(body, &found) != nil {
+		return list{}, "", ErrUnsupported
+	}
+	return found, pageAfter(target, resp), nil
+}
+
+// attachments returns the entries of a list that somebody wants to keep. If there are too many,
+// it returns the first ones with ErrTooMany.
+func (s *session) attachments(ctx context.Context, path string, keep func(descriptor) bool) ([]descriptor, error) {
+	var items []descriptor
+	target := s.client.address(s.r, path)
+	for range maxPages {
+		page, next, err := s.list(ctx, target)
+		if err != nil {
+			return nil, err
+		}
+		for _, item := range page.Manifests {
+			if !keep(item) {
+				continue
+			}
+			if len(items) == maxAttached {
+				return items, ErrTooMany
+			}
+			items = append(items, item)
+		}
+		if target = next; target == "" {
+			break
+		}
+	}
+	return items, nil
 }
 
 // Config is how an image says that it wants to run.

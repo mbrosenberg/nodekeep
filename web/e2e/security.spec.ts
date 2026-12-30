@@ -53,6 +53,9 @@ test('shows one place only, and patches just that', async ({ page }) => {
   await page.getByRole('link', { name: 'Show all' }).click()
   await expect(page.getByRole('link', { name: 'CVE-2099-0101' })).toBeVisible()
 
+  await page.goto('/security/place?id=ghcr.io%2Fexample%2Fphotos%3A2.4.0')
+  await expect(page.getByRole('main').getByText('release@example.com (accounts.example.com)')).toBeVisible()
+
   await page.goto('/security/patches?where=node')
   await page.getByRole('button', { name: 'Apply all patches' }).click()
   await ended(page, /^Apply \d+ patches$/)
@@ -78,6 +81,36 @@ test('patches one package of the node, and goes back', async ({ page }) => {
   await ended(page, 'Undo: Apply patch to openssl')
   await page.goto('/security/cves')
   await expect(page.getByRole('link', { name: 'CVE-2099-0201' })).toBeVisible()
+})
+
+test('installs a version that may be from somebody else only on the page that says so', async ({ page }) => {
+  await scan(page)
+  const doubt = 'release@example.com has signed the version that runs, but nobody this one.'
+  // What the agent says about it, without the packages in the image that have patches of their own.
+  await page.route(/\/(ListVulnerabilities|ListScanTargets|GetVulnerability)$/, async (route) => {
+    const response = await route.fetch()
+    const text = (await response.text()).replaceAll(/("id":\s*"image\/ghcr\.io\/example\/photos:2\.4\.0)"/g, `$1@sha256:1","doubt":${JSON.stringify(doubt)}`)
+    const answer = JSON.parse(text, (_, value) => (value?.doubt ? { ...value, harmless: false } : value))
+    await route.fulfill({ response, json: answer })
+  })
+  await page.goto('/security/patches')
+  const row = page.getByRole('row', { name: /Photos/ }).filter({ hasText: 'It may be from somebody else' })
+  await expect(row).toHaveCount(1)
+  await expect(row.getByRole('checkbox')).toHaveCount(0)
+  await expect(row.getByRole('button', { name: /^(Apply patch|Update)/ })).toHaveCount(0)
+
+  await page.goto('/apps')
+  await expect(page.getByRole('link', { name: 'It may be from somebody else' }).first()).toBeVisible()
+
+  await page.goto('/security/patches')
+  await row.getByRole('link', { name: 'Show Photos' }).click()
+  await expect(page.getByText(doubt)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Apply patch Photos' })).toBeVisible()
+
+  await page.goto('/security/cves/CVE-2099-0101')
+  await expect(page.getByText(doubt)).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Show Photos' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Apply patch Photos' })).toHaveCount(0)
 })
 
 test('leads from a vulnerability to its patch', async ({ page }) => {

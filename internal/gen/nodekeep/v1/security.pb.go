@@ -737,7 +737,9 @@ type ScanTarget struct {
 	// The risk of its worst vulnerability, from 0 to 100, without accepted ones.
 	Risk int32 `protobuf:"varint,16,opt,name=risk,proto3" json:"risk,omitempty"`
 	// What stays of the risk with all patches that are harmless.
-	PatchedRisk   int32 `protobuf:"varint,17,opt,name=patched_risk,json=patchedRisk,proto3" json:"patched_risk,omitempty"`
+	PatchedRisk int32 `protobuf:"varint,17,opt,name=patched_risk,json=patchedRisk,proto3" json:"patched_risk,omitempty"`
+	// Who has signed the image, such as "github.com/example/photos".
+	Signers       []string `protobuf:"bytes,18,rep,name=signers,proto3" json:"signers,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -889,6 +891,13 @@ func (x *ScanTarget) GetPatchedRisk() int32 {
 		return x.PatchedRisk
 	}
 	return 0
+}
+
+func (x *ScanTarget) GetSigners() []string {
+	if x != nil {
+		return x.Signers
+	}
+	return nil
 }
 
 type Vulnerability struct {
@@ -1077,7 +1086,10 @@ type Patch struct {
 	// Whether it closes something, and needs no second thought.
 	Harmless bool `protobuf:"varint,15,opt,name=harmless,proto3" json:"harmless,omitempty"`
 	// The page that says what is new. Empty if nobody knows it.
-	NotesUrl      string `protobuf:"bytes,16,opt,name=notes_url,json=notesUrl,proto3" json:"notes_url,omitempty"`
+	NotesUrl string `protobuf:"bytes,16,opt,name=notes_url,json=notesUrl,proto3" json:"notes_url,omitempty"`
+	// Why the new version may be from somebody else than the one that runs. Empty if nothing
+	// speaks for that.
+	Doubt         string `protobuf:"bytes,17,opt,name=doubt,proto3" json:"doubt,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1220,6 +1232,13 @@ func (x *Patch) GetHarmless() bool {
 func (x *Patch) GetNotesUrl() string {
 	if x != nil {
 		return x.NotesUrl
+	}
+	return ""
+}
+
+func (x *Patch) GetDoubt() string {
+	if x != nil {
+		return x.Doubt
 	}
 	return ""
 }
@@ -1860,7 +1879,7 @@ const file_nodekeep_v1_security_proto_rawDesc = "" +
 	"\vSecurityDay\x12.\n" +
 	"\x04time\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x04time\x12\x12\n" +
 	"\x04risk\x18\x02 \x01(\x05R\x04risk\x12(\n" +
-	"\x0fvulnerabilities\x18\x03 \x01(\x05R\x0fvulnerabilities\"\x89\x04\n" +
+	"\x0fvulnerabilities\x18\x03 \x01(\x05R\x0fvulnerabilities\"\xa3\x04\n" +
 	"\n" +
 	"ScanTarget\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
@@ -1882,7 +1901,8 @@ const file_nodekeep_v1_security_proto_rawDesc = "" +
 	"\x03low\x18\x0e \x01(\x05R\x03low\x12*\n" +
 	"\x06update\x18\x0f \x01(\v2\x12.nodekeep.v1.PatchR\x06update\x12\x12\n" +
 	"\x04risk\x18\x10 \x01(\x05R\x04risk\x12!\n" +
-	"\fpatched_risk\x18\x11 \x01(\x05R\vpatchedRisk\"\x85\x03\n" +
+	"\fpatched_risk\x18\x11 \x01(\x05R\vpatchedRisk\x12\x18\n" +
+	"\asigners\x18\x12 \x03(\tR\asigners\"\x85\x03\n" +
 	"\rVulnerability\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x16\n" +
@@ -1900,7 +1920,7 @@ const file_nodekeep_v1_security_proto_rawDesc = "" +
 	"likelihood\x12\x18\n" +
 	"\alibrary\x18\f \x01(\bR\alibrary\x12\x19\n" +
 	"\bpatch_id\x18\r \x01(\tR\apatchId\x12\x12\n" +
-	"\x04risk\x18\x0e \x01(\x05R\x04risk\"\x97\x03\n" +
+	"\x04risk\x18\x0e \x01(\x05R\x04risk\"\xad\x03\n" +
 	"\x05Patch\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x16\n" +
@@ -1918,7 +1938,8 @@ const file_nodekeep_v1_security_proto_rawDesc = "" +
 	"\x04risk\x18\r \x01(\x05R\x04risk\x12%\n" +
 	"\x0eremaining_risk\x18\x0e \x01(\x05R\rremainingRisk\x12\x1a\n" +
 	"\bharmless\x18\x0f \x01(\bR\bharmless\x12\x1b\n" +
-	"\tnotes_url\x18\x10 \x01(\tR\bnotesUrl\")\n" +
+	"\tnotes_url\x18\x10 \x01(\tR\bnotesUrl\x12\x14\n" +
+	"\x05doubt\x18\x11 \x01(\tR\x05doubt\")\n" +
 	"\x17GetVulnerabilityRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\xc7\x01\n" +
 	"\x18GetVulnerabilityResponse\x124\n" +

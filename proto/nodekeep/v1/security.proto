@@ -117,6 +117,8 @@ message ScanTarget {
   int32 risk = 16;
   // What stays of the risk with all patches that are harmless.
   int32 patched_risk = 17;
+  // Who has signed the image, such as "github.com/example/photos".
+  repeated string signers = 18;
 }
 
 message Vulnerability {
@@ -174,6 +176,9 @@ message Patch {
   bool harmless = 15;
   // The page that says what is new. Empty if nobody knows it.
   string notes_url = 16;
+  // Why the new version may be from somebody else than the one that runs. Empty if nothing
+  // speaks for that.
+  string doubt = 17;
 }
 
 enum PatchKind {

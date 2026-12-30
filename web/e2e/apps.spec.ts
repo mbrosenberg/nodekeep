@@ -341,7 +341,7 @@ test('looks for newer versions of one app, and of all', async ({ page }) => {
 test('updates all services at once, and leads to the release notes', async ({ page }) => {
   await scan(page)
   await page.goto('/apps')
-  await expect(page.getByRole('row', { name: /photos-web/ }).getByRole('link', { name: 'release notes' })).toHaveAttribute('href', 'https://github.com/example/photos/releases/tag/v2.4.1')
+  await expect(page.getByRole('row', { name: /photos-web/ }).getByRole('link', { name: 'Release notes' })).toHaveAttribute('href', 'https://github.com/example/photos/releases/tag/v2.4.1')
   await page.goto('/platform')
   await expect(page.getByRole('row', { name: /Traefik/ })).toContainText('v3.8.4 is there')
   await page.getByRole('button', { name: /^Update all/ }).click()

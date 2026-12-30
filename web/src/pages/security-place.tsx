@@ -6,7 +6,7 @@ import { count, when } from '../ui/format'
 import { Columns, Empty, Facts, Load, Note, Page, Section } from '../ui/parts'
 import { PatchButton, PlaceAction, ScanButton } from './patch-button'
 import { indexOf, likelihood, newVersionOf, reaches, reasonOf, stepFor, versionsOf } from './patches'
-import { MajorNote, ReleaseNotes } from './release-notes'
+import { VersionNote } from './release-notes'
 import { RiskBand, RiskMark } from './risk'
 import { type Package, packagesOf } from './security-groups'
 import { AcceptLink, CveLink } from './security-links'
@@ -48,8 +48,25 @@ function Place({ data, target }: { data: ListVulnerabilitiesResponse; target: Sc
       {target.problem}
     </Note>
   )
+  const newer = update && (
+    <Note
+      tone={update.doubt ? 'critical' : 'good'}
+      title={`${target.title} ${newVersionOf(update)}`}
+      // The button above does the same if there is nothing else.
+      action={!(button && others.length === 0 && only?.id === update.id) && <PatchButton explained quiet={button} patch={update} />}
+    >
+      {totalOf(update) > 0 ? `It closes ${totalOf(update)} of ${count(totalOf(target), 'CVE')}.` : 'It closes nothing, and is only newer.'} {update.doubt || <VersionNote patch={update} />}
+    </Note>
+  )
   // Nobody knows what it has, so a risk of zero would be wrong.
-  if (!target.scanTime) return problem || <Empty>Start a scan to see what it has.</Empty>
+  if (!target.scanTime) {
+    return (
+      <>
+        {problem || <Empty>Start a scan to see what it has.</Empty>}
+        {update?.doubt && newer}
+      </>
+    )
+  }
   return (
     <>
       {problem}
@@ -67,22 +84,7 @@ function Place({ data, target }: { data: ListVulnerabilitiesResponse; target: Sc
         }
         action={button && <PlaceAction target={target} patches={patches} />}
       />
-      {update && (
-        <Note
-          tone="good"
-          title={`${target.title} ${newVersionOf(update)}`}
-          // The button above does the same if there is nothing else.
-          action={!(button && others.length === 0 && only?.id === update.id) && <PatchButton quiet={button} patch={update} />}
-        >
-          {totalOf(update) > 0 ? `It closes ${totalOf(update)} of ${count(totalOf(target), 'CVE')}.` : 'It closes nothing, and is only newer.'} {update.major ? (
-            <>
-              <MajorNote patch={update} />.
-            </>
-          ) : (
-            <ReleaseNotes patch={update} />
-          )}
-        </Note>
-      )}
+      {newer}
       <Columns
         side={
           <Section title="About it">
@@ -104,6 +106,7 @@ function factsOf(target: ScanTarget) {
     ['Packages', count(target.packages, 'package')],
     ['Scanned', target.scanTime ? when(target.scanTime) : 'Not yet'],
   ]
+  if (target.signers.length > 0) facts.unshift(['Signed by', <span className="wrap-anywhere">{target.signers.join(', ')}</span>])
   if (target.containers.length > 0) {
     const names = target.containers.map((name) => (
       <Link key={name} to="/containers/$name" params={{ name }} className="link wrap-anywhere">

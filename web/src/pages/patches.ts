@@ -3,6 +3,12 @@ import { type ListVulnerabilitiesResponse, type Patch, PatchKind, Reach, type Sc
 /** The patches that somebody can apply without a second thought. */
 export const harmless = (patches: Patch[]) => patches.filter((patch) => patch.harmless)
 
+/** What Update installs: a new first number only if there is nothing else, and nothing that may be from somebody else. */
+export function newest(updates: Patch[]) {
+  const small = updates.filter((patch) => !patch.major)
+  return (small.length > 0 ? small : updates).filter((patch) => !patch.doubt)
+}
+
 /** What a button applies: all that need no second thought, or else the first one. */
 export function offered(patches: Patch[]) {
   const all = harmless(patches)

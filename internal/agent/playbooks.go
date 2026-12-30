@@ -420,7 +420,7 @@ func (s *service) planSetAppVersion(ctx context.Context, user store.User, c *nod
 		}
 		chosen := view.newest(name, images)
 		if len(chosen) == 0 {
-			return nil, change.ErrNothing
+			return nil, cmp.Or(view.doubt(name, images), change.ErrNothing)
 		}
 		plan, err := s.planVersions(ctx, user, name, chosen)
 		if err != nil {
@@ -443,14 +443,32 @@ func (s *service) planSetAppVersion(ctx context.Context, user store.User, c *nod
 	if err != nil {
 		return nil, fault.Newf("%q is not a version.", version)
 	}
-	digest, err := s.Apps.Registry.Digest(ctx, wanted)
+	newer := newerImage{Image: readImage(images[0]).With(version)}
+	if newer.Digest, err = s.Apps.Registry.Digest(ctx, wanted); err != nil {
+		return nil, err
+	}
+	targets, err := s.scanTargets(ctx)
 	if err != nil {
 		return nil, err
 	}
-	plan, err := s.planImages(ctx, user, name, []imageChange{{from: images[0], to: readImage(images[0]).With(version), pin: platform.Pin{Digest: digest}}})
+	var warnings []string
+	for _, target := range targets {
+		if target.image != images[0] || !target.belongsTo(name) {
+			continue
+		}
+		doubt, err := s.doubt(ctx, target, newer, false)
+		if doubt != "" {
+			return nil, fault.New(doubt)
+		}
+		if err != nil {
+			warnings = append(warnings, "Nodekeep cannot find out who has signed "+target.image+": "+err.Error())
+		}
+	}
+	plan, err := s.planImages(ctx, user, name, []imageChange{{from: images[0], to: newer.Image, pin: platform.Pin{Digest: newer.Digest}}})
 	if err != nil {
 		return nil, err
 	}
+	plan.Warnings = append(plan.Warnings, warnings...)
 	plan.Title = "Update " + title + " to " + version
 	return plan, nil
 }
@@ -483,7 +501,8 @@ func (s *service) imagesOf(ctx context.Context, name, only string) (title string
 }
 
 // newest returns the newest versions of images of an app or a service that the last scan has
-// found. They come by the name of the image.
+// found. They come by the name of the image. Those that may be from somebody else are not there:
+// they need the click on the patch itself.
 func (v *securityView) newest(name string, images []string) []*patch {
 	var chosen []*patch
 	for _, item := range v.patches {
@@ -497,8 +516,20 @@ func (v *securityView) newest(name string, images []string) []*patch {
 	if slices.ContainsFunc(chosen, func(p *patch) bool { return !p.major }) {
 		chosen = slices.DeleteFunc(chosen, func(p *patch) bool { return p.major })
 	}
+	chosen = slices.DeleteFunc(chosen, func(p *patch) bool { return p.newer.Doubt != "" })
 	slices.SortFunc(chosen, func(a, b *patch) int { return cmp.Compare(a.target.image, b.target.image) })
 	return chosen
+}
+
+// doubt returns why Nodekeep does not offer a newer version of some images of an app or a service
+// among the newest ones, or nil.
+func (v *securityView) doubt(name string, images []string) error {
+	for _, item := range v.patches {
+		if item.newer.Doubt != "" && item.target.belongsTo(name) && slices.Contains(images, item.target.image) {
+			return change.Nothing(item.newer.Doubt)
+		}
+	}
+	return nil
 }
 
 // runs reports whether an app or a service has a container that runs.

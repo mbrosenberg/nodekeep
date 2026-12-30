@@ -1,8 +1,8 @@
 import type { Workload } from '../gen/nodekeep/v1/workload_pb'
-import { ChangeButton } from '../ui/action'
+import { ButtonLink, ChangeButton } from '../ui/action'
 import { runs } from './container-state'
-import { newVersionOf } from './patches'
-import { MajorNote, ReleaseNotes } from './release-notes'
+import { newest, newVersionOf } from './patches'
+import { VersionNote } from './release-notes'
 import { useScanTargets, useTargetsOf } from './vulnerabilities'
 
 /** Says which newer version there is for a container, if there is one. */
@@ -10,15 +10,8 @@ export function NewerVersion({ container }: { container: string }) {
   const update = useTargetsOf([container]).find((target) => target.update)?.update
   if (!update) return null
   return (
-    <span className={`${update.major ? 'text-medium' : 'text-primary'} block font-sans`}>
-      {newVersionOf(update)}
-      {update.major ? (
-        <>
-          . <MajorNote patch={update} />.
-        </>
-      ) : (
-        <ReleaseNotes patch={update} />
-      )}
+    <span className={`${update.doubt ? 'text-critical' : update.major ? 'text-medium' : 'text-primary'} block font-sans`}>
+      {newVersionOf(update)}. <VersionNote patch={update} />
     </span>
   )
 }
@@ -32,7 +25,7 @@ export function CheckVersions({ containers }: { containers?: string[] }) {
 
 /** Gives all of some workloads that run the newer versions of their images, if there are at least two. */
 export function UpdateAll({ workloads }: { workloads: Workload[] }) {
-  const targets = useScanTargets().data?.targets.filter((target) => target.update && !target.update.major) ?? []
+  const targets = useScanTargets().data?.targets.filter(({ update }) => update && !update.major && !update.doubt) ?? []
   const names = workloads.filter(({ name, containers }) => containers.some(runs) && targets.some((target) => target.workloads.includes(name))).map(({ name }) => name)
   if (names.length < 2) return null
   return <ChangeButton word="Update all" subject="with a newer version" change={{ case: 'updateWorkloads', value: { names } }} />
@@ -50,6 +43,10 @@ interface UpdateButtonProps {
 
 /** Gives an app or a service the newer versions of its images, if there are any. */
 export function UpdateButton({ subject, workload, containers, service, quiet }: UpdateButtonProps) {
-  if (!useTargetsOf(containers).some((target) => target.update)) return null
+  const updates = useTargetsOf(containers).flatMap(({ update }) => update ?? [])
+  const doubted = updates.find((patch) => patch.doubt)
+  if (updates.length === 0) return null
+  // The page about the image says what to think of before.
+  if (doubted && newest(updates).length === 0) return <ButtonLink word="Show" label={`Show the new version of ${subject}`} quiet={quiet} to="/security/place" search={{ id: doubted.target }} />
   return <ChangeButton word="Update" quiet={quiet} subject={subject} change={{ case: 'setAppVersion', value: { app: workload, service } }} />
 }

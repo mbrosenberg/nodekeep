@@ -112,9 +112,11 @@ Every hour, the job "New versions" under Automation asks the registries whether 
 - **An image with a version**, such as `ghcr.io/example/photos:2.4.1`, gets the newest one with the same first number. If there is none, Nodekeep offers the next first number too, and says that you should read its notes before. It never does that for a database, and never together with a smaller update of another container.
 - **An image with a name that moves**, such as `latest`, gets what this name stands for now.
 
-`Update all` does it for all apps, or all services, in one run. It leaves out versions with a new first number, and apps that you have stopped. An app that Nodekeep cannot update stays as it is, and the log says why. If a new version does not work, all of them get their old version back.
+`Update all` does it for all apps, or all services, in one run. It leaves out versions with a new first number, versions in doubt, and apps that you have stopped. An app that Nodekeep cannot update stays as it is, and the log says why. If a new version does not work, all of them get their old version back.
 
 Nodekeep links the release notes of a new version if the image says where its code is on GitHub, and there is a release for the version.
+
+Many images carry a signature of [Sigstore](https://www.sigstore.dev), which says from which repository they come. Nodekeep checks it, and Security names who has signed the image that runs. If nobody of them has signed a new version, it may be from somebody who has broken into the registry. Nodekeep then warns you, and neither `Update`, `Update all`, nor a job installs it. `Show` says who has signed what, and you can still install the version there. The first signature that Nodekeep sees for an image counts as the right one, so it cannot notice what was wrong before.
 
 If the new version does not work, the old one comes back. `Undo` and the page Versions of the app bring it back later, but not the data that the new version has changed.
 

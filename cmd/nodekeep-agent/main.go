@@ -35,6 +35,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/rest"
 	"github.com/mbrosenberg/nodekeep/internal/agent/scan"
+	"github.com/mbrosenberg/nodekeep/internal/agent/signature"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/agent/system"
 	"github.com/mbrosenberg/nodekeep/internal/agent/update"
@@ -181,7 +182,7 @@ func run(ctx context.Context, cfg config) error {
 		Store: db, Events: bus, Changes: changes, Docker: engine, Host: collector, Platform: services, Apps: hosted, Metrics: recorder, Backups: backups,
 		Messages: messages.New(db, services.Vault), HoldTime: 3 * time.Minute,
 		Updater: &update.Updater{Runner: runner, HTTP: &http.Client{}, Releases: cfg.releases, StateDir: stateDir},
-		Scanner: scanner, Packages: packages, Hardening: &hardening.Node{Runner: runner, Packages: packages}, Trial: 3 * time.Minute,
+		Scanner: scanner, Signed: &signature.Checker{Registry: hosted.Registry, Verifier: signature.Sigstore(filepath.Join(stateDir, "sigstore"), &http.Client{Timeout: 10 * time.Second})}, Packages: packages, Hardening: &hardening.Node{Runner: runner, Packages: packages}, Trial: 3 * time.Minute,
 		Firewall: &firewall.Firewall{File: filepath.Join(stateDir, "firewall.nft"), Runner: runner, Bridges: engine.Bridges, Networks: homenet.Own},
 		VPN:      vpn.Tailscale{Runner: runner, Root: "/"},
 		System:   node, Runner: runner, Socket: agentclient.DefaultSocket, TempDir: "/var/tmp",

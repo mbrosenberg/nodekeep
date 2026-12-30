@@ -19,6 +19,9 @@ const (
 	DNSToken = "fake-dns-token"
 )
 
+// photosSigners have signed the image of Photos.
+var photosSigners = []string{"release@example.com"}
+
 // Image is an image in a fake registry.
 type Image struct {
 	Tags    []string
@@ -26,6 +29,8 @@ type Image struct {
 	Volumes []string
 	// Rebuilt images have another content than those on the node, for the same tags.
 	Rebuilt bool
+	// Signers are those of the versions, by tag.
+	Signers map[string][]string
 }
 
 // Internet answers for GitHub and the registries. It is an [http.RoundTripper], so that
@@ -51,8 +56,12 @@ type Internet struct {
 	Revoked bool
 	// Limited tells that GitHub answers no more requests for now.
 	Limited bool
+	// Reluctant tells that the registries do not say who has signed an image.
+	Reluctant bool
 
 	mu sync.Mutex
+	// asked is how often somebody wanted to know who has signed an image.
+	asked int
 	// messages are the titles of those that have arrived.
 	messages []string
 }
@@ -92,7 +101,7 @@ func NewInternet() *Internet {
 		},
 		Releases: map[string]string{"example/budget": "v1.2.0", "example/photos": "v2.4.1"},
 		Images: map[string]Image{
-			"ghcr.io/example/photos":      {Tags: []string{"2.4.0", "2.4.1", "3.0.0"}, Ports: []string{"8080/tcp"}},
+			"ghcr.io/example/photos":      {Tags: []string{"2.4.0", "2.4.1", "3.0.0"}, Ports: []string{"8080/tcp"}, Signers: map[string][]string{"2.4.0": photosSigners, "2.4.1": photosSigners, "3.0.0": photosSigners}},
 			"ghcr.io/example/budget":      {Tags: []string{"1.2.0"}, Ports: []string{"8080/tcp"}},
 			"ghcr.io/example/links":       {Tags: []string{"1.0.0"}, Ports: []string{"9090/tcp"}, Volumes: []string{"/data"}},
 			"ghcr.io/example/recipes":     {Tags: []string{"1.9.2"}},
@@ -144,6 +153,15 @@ func (n *Internet) push(w http.ResponseWriter, r *http.Request) {
 	}
 	n.messages = append(n.messages, message.Title)
 	respond(w, http.StatusOK, map[string]string{})
+}
+
+// Asked returns how often somebody wanted to know who has signed an image since the last call.
+func (n *Internet) Asked() int {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	asked := n.asked
+	n.asked = 0
+	return asked
 }
 
 // Messages returns the titles of the push messages since the last call.
@@ -285,6 +303,15 @@ func (n *Internet) registry(w http.ResponseWriter, r *http.Request) {
 	if host == "registry-1.docker.io" {
 		host = "docker.io"
 	}
+	if strings.Contains(path, "/referrers/") {
+		n.mu.Lock()
+		n.asked++
+		n.mu.Unlock()
+		if n.Reluctant {
+			http.Error(w, "try again later", http.StatusServiceUnavailable)
+			return
+		}
+	}
 	name, rest := "", ""
 	for _, kind := range []string{"/tags/", "/manifests/", "/blobs/"} {
 		if i := strings.LastIndex(path, kind); i > 0 {
@@ -294,6 +321,10 @@ func (n *Internet) registry(w http.ResponseWriter, r *http.Request) {
 	image, known := n.Images[host+"/"+name]
 	if !ok || !known {
 		http.NotFound(w, r)
+		return
+	}
+	if answer := image.signature(name, rest); answer != nil {
+		_, _ = w.Write(answer)
 		return
 	}
 	config := map[string]any{"architecture": runtime.GOARCH, "config": map[string]any{"ExposedPorts": set(image.Ports), "Volumes": set(image.Volumes)}}
@@ -317,6 +348,35 @@ func (n *Internet) registry(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Docker-Content-Digest", digest(name+reference))
 		respond(w, http.StatusOK, map[string]any{"config": map[string]string{"digest": digest("config of " + name)}})
 	}
+}
+
+// signature answers for the signatures of an image: the list of them, which has the name of the
+// digest that is signed, the manifest of one, and the signature itself. It is nil for the rest.
+func (i Image) signature(name, path string) []byte {
+	answer := func(content []byte, err error) []byte {
+		if err != nil {
+			panic(err)
+		}
+		return content
+	}
+	for tag, signers := range i.Signers {
+		signed := digest(name + tag)
+		var files []map[string]string
+		for _, signer := range signers {
+			file := map[string]string{"mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json", "digest": digest(signer + " has signed " + signed)}
+			files = append(files, file)
+			switch path {
+			case "/manifests/" + file["digest"]:
+				return answer(json.Marshal(map[string]any{"layers": []any{file}}))
+			case "/blobs/" + file["digest"]:
+				return answer(Signature(signer, signed, Signed))
+			}
+		}
+		if path == "/manifests/"+strings.Replace(signed, ":", "-", 1) {
+			return answer(json.Marshal(map[string]any{"manifests": files}))
+		}
+	}
+	return nil
 }
 
 func set(items []string) map[string]any {

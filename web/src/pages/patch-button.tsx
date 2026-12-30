@@ -4,7 +4,17 @@ import type { Then } from '../ui/way-back'
 import { offered, stepFor } from './patches'
 import { totalOf } from './severity-names'
 
-export function PatchButton({ patch, quiet, then }: { patch: Patch; quiet?: boolean; then?: Then }) {
+interface PatchButtonProps {
+  patch: Patch
+  quiet?: boolean
+  then?: Then
+  /** Tells that the page says what to think of before. */
+  explained?: boolean
+}
+
+/** Applies a patch. If it may be from somebody else, only the page that says why does that. */
+export function PatchButton({ patch, quiet, then, explained }: PatchButtonProps) {
+  if (patch.doubt && !explained) return <ButtonLink word="Show" label={`Show ${patch.title}`} quiet={quiet} to="/security/place" search={{ id: patch.target }} />
   return <ChangeButton then={then} word={totalOf(patch) > 0 ? 'Apply patch' : 'Update'} quiet={quiet} subject={patch.title} change={{ case: 'applyPatches', value: { patchIds: [patch.id] } }} />
 }
 
