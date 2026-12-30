@@ -11,7 +11,10 @@ author: Nodekeep
 import difflib
 import json
 
+from ansible import context
+from ansible.errors import AnsibleError
 from ansible.plugins.callback import CallbackBase
+from ansible.plugins.loader import lookup_loader
 
 MAX_LINES = 200
 # A log has no longer lines. Nodekeep looks for secrets before it cuts one.
@@ -20,6 +23,15 @@ MAX_LINE = 2000
 MAX_SIZE = 16_000
 # What Ansible adds to the variable that ansible.builtin.debug shows.
 HIDDEN = ("changed", "failed", "warnings", "deprecations", "exception", "ansible_loop_var", "ansible_index_var", "ansible_loop")
+
+
+# Lookups run during a check too, and these run a program. Nodekeep looks for them in the text
+# before, but a playbook can put a name together.
+PROGRAMS = ("pipe", "lines")
+
+
+def refuse(self, terms, variables=None, **options):
+    raise AnsibleError("This lookup is not possible during a check, because it would run a program.")
 
 
 def shortened(lines):
@@ -44,6 +56,13 @@ class CallbackModule(CallbackBase):
     CALLBACK_VERSION = 2.0
     CALLBACK_TYPE = "stdout"
     CALLBACK_NAME = "nodekeep.core.lines"
+
+    def __init__(self, *args, **options):
+        super().__init__(*args, **options)
+        if context.CLIARGS.get("check"):
+            # All tasks get this, because their processes come from this one.
+            for name in PROGRAMS:
+                lookup_loader.get("ansible.builtin." + name, class_only=True).run = refuse
 
     def _write(self, **event):
         self._display.display(json.dumps(event))

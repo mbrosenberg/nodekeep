@@ -356,8 +356,8 @@ func (s *service) planPlaybook(ctx context.Context, name string, variables map[s
 	}
 	if checkOnly {
 		plan.Title = "Check the playbook " + name
-		// The user has agreed to the text with a passkey, but to no other values in it.
-		plan.ReadOnly = len(missing) == 0 && len(variables) == 0
+		// The modules run as root, and nothing but themselves keeps them from changing something.
+		plan.ReadOnly, plan.Sensitive = len(missing) == 0, true
 	} else {
 		// A job in the meantime would hold what the playbook needs, such as the backups.
 		plan.Locks = append(plan.Locks, jobLock)

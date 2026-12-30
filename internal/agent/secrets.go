@@ -237,7 +237,8 @@ func (s *service) registerSecrets() {
 	s.Changes.Handle("restore_secret", func(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 		request := c.GetRestoreSecret()
 		title := cmp.Or(request.GetName(), "the secrets")
-		return s.planSecrets(ctx, request.GetPath(), "Go back to an older value of "+title, func(values map[string]string) error {
+		var differences []*nodekeepv1.Difference
+		plan, err := s.planSecrets(ctx, request.GetPath(), "Go back to an older value of "+title, func(values map[string]string) error {
 			var old map[string]string // of version zero, before there were any
 			if version := int(request.GetVersion()); version > 0 {
 				values, err := s.Platform.Vault.Read(ctx, request.GetPath(), version)
@@ -253,10 +254,16 @@ func (s *service) registerSecrets() {
 				values[name] = old[name]
 				return nil
 			}
+			differences = olderSecrets(values, old)
 			clear(values)
 			maps.Copy(values, old)
 			return nil
 		})
+		if err != nil {
+			return nil, err
+		}
+		plan.Differences = differences
+		return plan, nil
 	})
 	s.Changes.Handle("show_secret", s.planShowSecret)
 	s.Changes.Handle("set_secret_access", s.planSecretAccess)
@@ -269,6 +276,33 @@ func (s *service) registerSecrets() {
 			return err
 		}}}}, nil
 	})
+}
+
+// olderSecrets names the values that change if all go back to old ones. The title of such a
+// change does not tell which others somebody has saved since then.
+func olderSecrets(now, old map[string]string) []*nodekeepv1.Difference {
+	all := maps.Clone(old)
+	if all == nil {
+		all = map[string]string{}
+	}
+	maps.Copy(all, now)
+	var changed []*nodekeepv1.Difference
+	for _, name := range slices.Sorted(maps.Keys(all)) {
+		value, exists := now[name]
+		before, existed := old[name]
+		if exists && existed && value == before {
+			continue
+		}
+		item := &nodekeepv1.Difference{Label: name, Before: "The value of today", After: "The older value"}
+		if !exists {
+			item.Before = ""
+		}
+		if !existed {
+			item.After = "Removed"
+		}
+		changed = append(changed, item)
+	}
+	return changed
 }
 
 // planSecrets plans new values for an app or a service, which edit makes of the current
@@ -355,6 +389,7 @@ func (s *service) planSecrets(ctx context.Context, path, title string, edit func
 	if !used {
 		if _, ok := after[changed[0]]; !ok {
 			plan.Summary = "It is gone."
+			plan.Expect(unchanged)
 			return plan, nil
 		}
 		plan.Summary = "It is saved in OpenBao."

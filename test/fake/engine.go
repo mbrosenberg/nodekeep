@@ -215,7 +215,8 @@ func (e *Engine) up(project string, wanted []*Container, log func(string)) error
 			log("Container " + c.Name + " Running")
 			continue
 		}
-		c.Broken = c.Broken || c.Image == e.broken
+		image, _, _ := strings.Cut(c.Image, "@")
+		c.Broken = c.Broken || image == e.broken
 		c.start()
 		if old == nil {
 			e.Containers = append(e.Containers, c)

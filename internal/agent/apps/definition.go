@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -120,6 +121,9 @@ type resolved struct {
 				Limits struct {
 					Memory json.Number `json:"memory"`
 				} `json:"limits"`
+				Reservations struct {
+					Devices []json.RawMessage `json:"devices"`
+				} `json:"reservations"`
 			} `json:"resources"`
 		} `json:"deploy"`
 		Scale       *int                       `json:"scale"`
@@ -135,6 +139,9 @@ type resolved struct {
 		Privileged  bool              `json:"privileged"`
 		CapAdd      []string          `json:"cap_add"`
 		Devices     []json.RawMessage `json:"devices"`
+		DeviceRules []string          `json:"device_cgroup_rules"`
+		GPUs        []json.RawMessage `json:"gpus"`
+		SecurityOpt []string          `json:"security_opt"`
 		PID         string            `json:"pid"`
 		IPC         string            `json:"ipc"`
 		UserNS      string            `json:"userns_mode"`
@@ -240,15 +247,16 @@ func define(app string, data []byte, dir string, protected []string) (Definition
 			}
 		}
 		confinement := docker.Confinement{
-			Privileged: s.Privileged || slices.ContainsFunc(slices.Concat(s.PostStart, s.PreStop), func(h hook) bool { return h.Privileged }), CapAdd: docker.Capabilities(s.CapAdd), NetworkMode: s.NetworkMode, Devices: len(s.Devices) > 0,
+			Privileged: s.Privileged || slices.ContainsFunc(slices.Concat(s.PostStart, s.PreStop), func(h hook) bool { return h.Privileged }), CapAdd: docker.Capabilities(s.CapAdd), NetworkMode: s.NetworkMode,
+			Devices:       len(s.Devices)+len(s.DeviceRules)+len(s.GPUs)+len(s.Deploy.Resources.Reservations.Devices) > 0,
+			Unconfined:    slices.ContainsFunc(s.SecurityOpt, docker.Unconfined),
 			HostProcesses: slices.Contains([]string{s.PID, s.IPC, s.UserNS}, "host"), MemoryLimited: service.MemoryLimit > 0,
 		}
 		for _, port := range s.Ports {
 			service.Ports = append(service.Ports, port.Target)
-			if port.Published != "" {
-				number, _ := strconv.ParseUint(port.Published, 10, 16) // zero for a range
-				confinement.Published = append(confinement.Published, docker.PublishedPort{HostIP: port.HostIP, HostPort: uint16(number), Protocol: port.Protocol})
-			}
+			// Docker chooses the port for a range, and also if the file names none.
+			number, _ := strconv.ParseUint(port.Published, 10, 16)
+			confinement.Published = append(confinement.Published, docker.PublishedPort{HostIP: port.HostIP, HostPort: uint16(number), Protocol: port.Protocol})
 		}
 		service.Published = confinement.OpenPorts()
 		for _, port := range s.Expose {
@@ -263,7 +271,7 @@ func define(app string, data []byte, dir string, protected []string) (Definition
 		for _, volume := range s.Volumes {
 			var folders []string
 			if volume.Type == "bind" {
-				folder := volume.Source
+				folder := expandHome(volume.Source)
 				if !filepath.IsAbs(folder) {
 					folder = filepath.Join(dir, folder)
 				}
@@ -291,7 +299,11 @@ func define(app string, data []byte, dir string, protected []string) (Definition
 					return Definition{}, fault.Newf("%s must not see %s, because it could then control the node", name, folder)
 				}
 				system := sensitive(folder) || sensitive(target)
-				if !volume.ReadOnly && system {
+				switch {
+				case host.Within(target, "/run"):
+					// A socket works in a folder that nobody can change, too.
+					warn("can talk to the programs of the node in %s, which can give it control over the node", folder)
+				case !volume.ReadOnly && system:
 					warn("can change %s on the node", folder)
 				}
 				if volume.Type == "bind" {
@@ -315,15 +327,41 @@ func define(app string, data []byte, dir string, protected []string) (Definition
 // written are the files that Nodekeep writes into the folder of an app.
 var written = []string{"compose.yaml", "compose.override.yaml", ".env"}
 
-// mounted returns the folders of the node that a volume shows because of the options of
-// its driver: its device, or the layers of an overlay.
-func mounted(options map[string]string) []string {
-	paths := []string{options["device"]}
-	for option := range strings.SplitSeq(options["o"], ",") {
-		_, value, _ := strings.Cut(option, "=")
-		paths = append(paths, strings.Split(value, ":")...)
+// expandHome replaces "~" at the beginning of a path like Docker Compose does when it starts
+// the app: by the home directory of the agent, whatever comes next.
+func expandHome(path string) string {
+	rest, ok := strings.CutPrefix(path, "~")
+	if !ok {
+		return path
 	}
-	return slices.DeleteFunc(paths, func(path string) bool { return !filepath.IsAbs(path) })
+	home, err := os.UserHomeDir()
+	if err != nil {
+		home = "/root"
+	}
+	return filepath.Join(home, rest)
+}
+
+// mounted returns the folders of the node that a volume shows because of the options of
+// its driver: its device, or the layers of an overlay. Docker looks for a relative one from
+// its own working directory, which is that of the whole node.
+func mounted(options map[string]string) []string {
+	var paths []string
+	add := func(path string, relative bool) {
+		if filepath.IsAbs(path) {
+			paths = append(paths, path)
+		} else if relative && path != "" {
+			paths = append(paths, filepath.Join("/", path))
+		}
+	}
+	list := strings.Split(options["o"], ",")
+	add(options["device"], slices.Contains(list, "bind") || slices.Contains(list, "rbind"))
+	for _, option := range list {
+		name, value, _ := strings.Cut(option, "=")
+		for path := range strings.SplitSeq(value, ":") {
+			add(path, strings.HasSuffix(strings.TrimSuffix(name, "+"), "dir"))
+		}
+	}
+	return paths
 }
 
 // resolve follows the links in a path, as far as it exists.

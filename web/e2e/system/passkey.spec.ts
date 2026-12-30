@@ -200,9 +200,8 @@ async function runPlaybook(page: Page) {
   await page.getByRole('button', { name: 'Save' }).click()
   await confirm(page, 'Save the playbook restart-notes')
   await page.goto('https://nodekeep.home.example.test/automation/playbooks')
-  // A check changes nothing, so it needs no passkey.
   await page.getByRole('button', { name: 'Check restart-notes' }).click()
-  await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible({ timeout: 60_000 })
+  await confirm(page, 'Check the playbook restart-notes')
   await page.goto('https://nodekeep.home.example.test/automation/playbooks')
   await page.getByRole('button', { name: 'Run restart-notes' }).click()
   await confirm(page, 'Run the playbook restart-notes')

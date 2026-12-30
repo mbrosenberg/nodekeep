@@ -16,7 +16,7 @@ export function MessagesPage() {
           path={[{ title: 'Settings', link: { to: '/settings' } }]}
           actions={messages.settings && goesAnywhere(messages.settings) && <ChangeButton word="Turn off" subject="messages" change={{ case: 'setMessages', value: {} }} />}
         >
-          <MessagesForm messages={messages} />
+          <MessagesForm key={JSON.stringify(messages.settings)} messages={messages} />
         </Page>
       )}
     </Load>

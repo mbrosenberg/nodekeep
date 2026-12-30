@@ -1,3 +1,4 @@
+import type { AppService } from '../gen/nodekeep/v1/app_pb'
 import type { Group } from '../gen/nodekeep/v1/people_pb'
 import { Access, type Route } from '../gen/nodekeep/v1/route_pb'
 
@@ -36,6 +37,14 @@ export const draftOf = (route?: Route): RouteDraft => ({
   groups: route?.groups ?? [],
   internet: route?.internet ?? false,
 })
+
+/** The draft with a container of the app. Until the user chooses, the first one that listens to something is the best guess. */
+export function withContainer(draft: RouteDraft, services: AppService[], routes: Route[] = []): RouteDraft {
+  const first = services.find((service) => service.ports.length > 0) ?? services[0]
+  if (!first || services.some((service) => service.container === draft.container)) return draft
+  const port = first.ports[0] ?? routes.find((other) => other.container === first.container)?.port
+  return { ...draft, container: first.container, port: String(port ?? draft.port) }
+}
 
 export const routeOf = (draft: RouteDraft, app: string) => ({
   host: draft.host,

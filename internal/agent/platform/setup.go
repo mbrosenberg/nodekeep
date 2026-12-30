@@ -294,18 +294,23 @@ const maxVaultLog = 20 << 20
 // refuses every request if it cannot write its log, so the disk must never be full of it.
 func (p *Platform) RotateVaultLog(ctx context.Context) error {
 	info, err := os.Stat(p.VaultLog())
-	if errors.Is(err, fs.ErrNotExist) || err == nil && info.Size() < maxVaultLog {
+	// If the signal has failed the last time, OpenBao still writes into the old log.
+	_, failed := os.Stat(p.OldVaultLog())
+	again := errors.Is(err, fs.ErrNotExist) && failed == nil
+	if errors.Is(err, fs.ErrNotExist) && !again || err == nil && info.Size() < maxVaultLog {
 		return nil
 	}
-	if err != nil {
+	if err != nil && !again {
 		return err
 	}
 	container, err := p.Docker.Named(ctx, OpenBao)
 	if err != nil {
 		return err
 	}
-	if err := os.Rename(p.VaultLog(), p.OldVaultLog()); err != nil {
-		return err
+	if !again {
+		if err := os.Rename(p.VaultLog(), p.OldVaultLog()); err != nil {
+			return err
+		}
 	}
 	// OpenBao opens its log again after this signal.
 	return p.Docker.Signal(ctx, container.ID, "SIGHUP")

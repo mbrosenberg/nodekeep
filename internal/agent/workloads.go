@@ -233,7 +233,18 @@ func (s *service) registerWorkloads() {
 			if slices.Contains(outdated, container.Name) {
 				continue
 			}
-			plan.Steps = append(plan.Steps, change.Step{Title: "Restart " + container.Name, Do: s.control(s.Docker.Restart, container), Disconnects: front}, s.testStep(container))
+			// Compose may have created it again in the first step, such as one that uses the
+			// network of an outdated one, and it has another ID then.
+			byName := func(action func(context.Context, string) error) func(context.Context, *change.Run) error {
+				return func(ctx context.Context, _ *change.Run) error {
+					now, err := s.Docker.Named(ctx, container.Name)
+					if err != nil {
+						return err
+					}
+					return action(ctx, now.ID)
+				}
+			}
+			plan.Steps = append(plan.Steps, change.Step{Title: "Restart " + container.Name, Do: byName(s.Docker.Restart), Disconnects: front}, change.Step{Title: "Test " + container.Name, Do: byName(s.Docker.WaitHealthy)})
 		}
 		plan.Summary = name + " works again."
 		return plan, nil

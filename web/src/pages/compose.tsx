@@ -1,6 +1,7 @@
+import { useQuery } from '@tanstack/react-query'
 import { useParams, useRouter } from '@tanstack/react-router'
 import { useState } from 'react'
-import { api, useCall } from '../api'
+import { api } from '../api'
 import type { App } from '../gen/nodekeep/v1/app_pb'
 import { Button } from '../ui/action'
 import { CodeField } from '../ui/form'
@@ -10,12 +11,15 @@ import { ComposeCheck } from './compose-check'
 
 export function ComposePage() {
   const { name } = useParams({ from: '/apps/$name/compose' })
-  // The text on the page must not change while someone edits it.
-  const app = useCall(['compose', name], async (signal) => (await api.getApp({ name }, { signal })).app ?? null)
-  return <Load from={app}>{(app) => app && <Editor app={app} />}</Load>
+  // The page always begins with the newest text, and it must not change while someone edits it.
+  const app = useQuery({ queryKey: ['compose', name], queryFn: async ({ signal }) => (await api.getApp({ name }, { signal })).app ?? null, staleTime: Infinity, gcTime: 0 })
+  return <Load from={app}>{(app) => app && <Editor key={name} current={app} />}</Load>
 }
 
-function Editor({ app }: { app: App }) {
+function Editor({ current }: { current: App }) {
+  // The agent refuses to save the text if there is a newer version than the one that it comes
+  // from, so both stay together, also if the app is loaded again.
+  const [app] = useState(current)
   const [text, setText] = useState(app.compose)
   const router = useRouter()
   const propose = usePropose()

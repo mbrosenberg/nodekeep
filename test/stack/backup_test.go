@@ -254,6 +254,14 @@ func TestRestoreBesideSharedFiles(t *testing.T) {
 	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_EditApp{EditApp: &nodekeepv1.EditApp{Name: "photos", Version: app.GetVersion(), Compose: compose + " {driver_opts: {type: none, o: bind, device: /srv/photos}}"}}})
 	b.must(backUp("photos"))
 	b.refused(restoreApp(b.saved("photos")[0].GetId(), true))
+
+	// The name of a volume can come from an anchor too.
+	merged := "x-data: &data {external: true, name: photos_data}\n" + compose + " {<<: *data}"
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_EditApp{EditApp: &nodekeepv1.EditApp{Name: "photos", Version: b.app("photos").GetVersion(), Compose: merged}}})
+	b.must(backUp("photos"))
+	if got := b.refused(restoreApp(b.saved("photos")[0].GetId(), true)); !strings.Contains(got, "both would use the volume photos_data") {
+		t.Errorf("a volume from an anchor: %q", got)
+	}
 }
 
 func TestRestoreRemovedApp(t *testing.T) {

@@ -30,7 +30,7 @@ export function BackupTargetPage() {
 type Kind = 'disk' | 'server' | 'bucket' | 'rest' | 'folder'
 
 export function BackupTargetForm({ target }: { target?: BackupTarget }) {
-  return <Load from={useCall(['backup-options'], (signal) => api.getBackupOptions({}, { signal }))}>{(options) => <TargetForm target={target} options={options} />}</Load>
+  return <Load from={useCall(['backup-options'], (signal) => api.getBackupOptions({}, { signal }))}>{(options) => <TargetForm key={JSON.stringify(target)} target={target} options={options} />}</Load>
 }
 
 function TargetForm({ target, options: { disks, publicKey } }: { target?: BackupTarget; options: GetBackupOptionsResponse }) {

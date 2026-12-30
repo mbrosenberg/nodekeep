@@ -156,7 +156,8 @@ func (h hostConfig) lost() []string {
 		set  bool
 		name string
 	}{
-		{len(h.DeviceRequests) > 0 || h.Runtime != "" && h.Runtime != "runc", "its access to devices such as a GPU"},
+		{len(h.DeviceRequests)+len(h.DeviceCgroupRules) > 0 || h.Runtime != "" && h.Runtime != "runc", "its access to devices such as a GPU"},
+		{h.unconfined(), "that it runs without a protection of Docker, such as AppArmor"},
 		{h.ShmSize > 0 && h.ShmSize != defaultShmSize, "the size of its shared memory"},
 		{h.NanoCpus > 0 || h.CPUQuota > 0 || h.CpusetCpus != "", "its processor limit"},
 		{len(h.Ulimits) > 0, "its ulimits"},

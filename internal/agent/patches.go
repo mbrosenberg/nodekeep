@@ -498,7 +498,7 @@ func (s *service) planEndAcceptance(ctx context.Context, user store.User, c *nod
 	name := acceptedName(request.GetId(), request.GetTarget())
 	risk, _, err := store.Load[acceptedRisk](ctx, s.Store, kindAccepted, name)
 	if errors.Is(err, store.ErrNotFound) {
-		return nil, fault.New("This risk is not accepted any more.")
+		return nil, change.Nothing("This risk is not accepted any more.")
 	}
 	if err != nil {
 		return nil, err

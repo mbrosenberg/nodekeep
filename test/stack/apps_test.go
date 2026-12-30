@@ -155,6 +155,27 @@ func TestAddAppFromGitHub(t *testing.T) {
 	}
 }
 
+// TestDraftWithSeveralImages checks that only a service without an image that a registry has
+// gets the one that is named like the repository.
+func TestDraftWithSeveralImages(t *testing.T) {
+	s, b := admin(t)
+	s.Internet.Files["example/budget/compose.yaml"] = `services:
+  web: {image: "ghcr.io/example/photos:${VERSION:-2.4.0}", build: web, ports: ["8080:8080"]}
+  worker: {image: ghcr.io/example/photos-worker, build: worker}
+  jobs: {image: budget-jobs, build: jobs}
+  main: {build: .}
+`
+	b.must(setSecret("platform/github", "TOKEN", fake.Token))
+	draft, err := b.api.DraftApp(t.Context(), connect.NewRequest(&nodekeepv1.DraftAppRequest{Source: &nodekeepv1.DraftAppRequest_Repository{Repository: "example/budget"}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	compose := draft.Msg.GetApp().GetCompose()
+	if strings.Contains(compose, "build:") || !strings.Contains(compose, "ghcr.io/example/photos:${VERSION:-2.4.0}") || strings.Count(compose, "ghcr.io/example/budget:1.2.0") != 3 {
+		t.Errorf("compose.yaml = %s", compose)
+	}
+}
+
 // TestAddAppFails checks that a failure leaves nothing behind.
 func TestAddAppFails(t *testing.T) {
 	s, b := admin(t)
@@ -196,6 +217,16 @@ func TestRefusedComposeFiles(t *testing.T) {
 			t.Errorf("%s: %q, want %q", name, got, test.want)
 		}
 		b.refused(addApp(&nodekeepv1.AddApp{Name: "links", Compose: test.file}))
+	}
+	// Nodekeep closes the ports of a new app, or does not add it.
+	hidden := "x-all: &all\n  web: {image: a, ports: ['8080:80']}\nservices:\n  <<: *all\n"
+	if got := b.refused(addApp(&nodekeepv1.AddApp{Name: "links", Compose: hidden})); !strings.Contains(got, "cannot close the ports of web") {
+		t.Errorf("a port that Nodekeep does not find: %q", got)
+	}
+	// Docker chooses a port of the node for one without a number.
+	b.must(addApp(&nodekeepv1.AddApp{Name: "random", Compose: "services: {web: {image: 'ghcr.io/example/links:1.0.0', ports: ['8080']}}\n"}))
+	if got := b.app("random").GetCompose(); strings.Contains(got, "ports:") {
+		t.Errorf("the port is still open: %s", got)
 	}
 	for _, name := range []string{"traefik", "nodekeep", "Links", "photos", ""} {
 		b.refused(addApp(&nodekeepv1.AddApp{Name: name, Compose: "services: {web: {image: 'a:1'}}"}))
@@ -289,6 +320,15 @@ func TestSecrets(t *testing.T) {
 	b.refused(setSecret("apps/photos", "COMPOSE_FILE", "other.yaml"))
 	b.refused(&nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveSecret{RemoveSecret: &nodekeepv1.RemoveSecret{Path: "apps/photos", Name: "DB_PASSWORD"}}})
 
+	// The undo also takes back what somebody has saved since then, and tells so.
+	b.must(setSecret("apps/photos", "OTHER", "x"))
+	var names []string
+	for _, item := range b.plan(undo(run)).GetDifferences() {
+		names = append(names, item.GetLabel()+": "+item.GetAfter())
+	}
+	if !slices.Equal(names, []string{"DB_PASSWORD: The older value", "OTHER: Removed"}) {
+		t.Errorf("the undo changes %q", names)
+	}
 	b.undo(run)
 	if got := s.Vault.Get("apps/photos")["DB_PASSWORD"]; got != "fake-password" {
 		t.Errorf("the password after the undo = %q", got)
@@ -340,7 +380,7 @@ func TestContainer(t *testing.T) {
 		}
 		return response.Msg
 	}
-	if got := get("photos-web"); got.GetWorkloadTitle() != "Photos" || got.GetProblem() != nil || got.GetStartTime() == nil || len(got.GetIsolation()) != 12 || !strings.HasPrefix(got.GetImageDigest(), "sha256:") {
+	if got := get("photos-web"); got.GetWorkloadTitle() != "Photos" || got.GetProblem() != nil || got.GetStartTime() == nil || len(got.GetIsolation()) != 13 || !strings.HasPrefix(got.GetImageDigest(), "sha256:") {
 		t.Errorf("container = %v", got)
 	}
 	web := s.Engine.Find("photos-web")
@@ -430,6 +470,18 @@ func TestRestartHandsOverNewSecrets(t *testing.T) {
 	if after := s.Engine.Find("photos-web").Labels[docker.SecretsLabel]; after == before || !strings.Contains(after, apps.Hash("changed by the app")) {
 		t.Errorf("the container has the values %s, and had %s before", after, before)
 	}
+
+	// One that uses the network of another one is created again together with it.
+	b.must(addApp(&nodekeepv1.AddApp{
+		Name: "links", Values: []*nodekeepv1.SecretValue{{Name: "KEY", Value: "old"}},
+		Compose: "services:\n  vpn: {image: 'ghcr.io/example/links:1.0.0', environment: {KEY: '${KEY}'}}\n  web: {image: 'ghcr.io/example/links:1.0.0', network_mode: 'service:vpn'}\n",
+	}))
+	s.Vault.Set("apps/links", map[string]string{"KEY": "changed by the app"})
+	id := s.Engine.Find("links-web").ID()
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_Restart{Restart: &nodekeepv1.WorkloadTarget{Workload: "links"}}})
+	if s.Engine.Find("links-web").ID() == id {
+		t.Error("links-web is still the container from before")
+	}
 }
 
 func TestWhoReadWhat(t *testing.T) {
@@ -493,6 +545,15 @@ func TestPlansThatAreTooOld(t *testing.T) {
 	}
 	if got := s.Vault.Get("apps/photos"); got["TOKEN"] != "from the app" || got["OTHER"] != "" {
 		t.Errorf("secrets = %v", got)
+	}
+
+	// Nothing uses this one, so no container starts again.
+	remove := b.plan(&nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveSecret{RemoveSecret: &nodekeepv1.RemoveSecret{Path: "apps/photos", Name: "TOKEN"}}})
+	values = maps.Clone(s.Vault.Get("apps/photos"))
+	values["OTHER"] = "from the app"
+	s.Vault.Set("apps/photos", values)
+	if run := b.confirm(remove); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || s.Vault.Get("apps/photos")["OTHER"] != "from the app" {
+		t.Errorf("run = %v, secrets = %v", run, s.Vault.Get("apps/photos"))
 	}
 
 	request := &nodekeepv1.AddApp{Name: "links", Title: "Links", Compose: "services: {web: {image: 'ghcr.io/example/links:1.0.0'}}"}

@@ -326,11 +326,17 @@ func (s *service) saveRestoredStep(user store.User, r restoration) change.Step {
 // backups does not answer any more.
 func (s *service) readBackupsStep() change.Step {
 	return change.Step{Title: "Look which backups are there", Do: func(ctx context.Context, run *change.Run) error {
-		if err := s.Backups.Refresh(ctx); err != nil {
-			run.Warn("The list of backups is not up to date. " + text.Sentence(err.Error()))
-		}
+		s.readBackups(ctx, run)
 		return nil
 	}}
+}
+
+// readBackups reads the list again after a backup. The backup itself is there, even if that
+// fails.
+func (s *service) readBackups(ctx context.Context, run *change.Run) {
+	if err := s.Backups.Refresh(ctx); err != nil {
+		run.Warn("The list of backups is not up to date. " + text.Sentence(err.Error()))
+	}
 }
 
 // addAddresses plans the addresses of an app that comes back. Something else can have one of
@@ -377,10 +383,22 @@ func (s *service) planRestoreBeside(ctx context.Context, user store.User, plan *
 	if err := s.findName(ctx, &draft); err != nil {
 		return nil, err
 	}
-	old := r.definition
+	old, title := r.definition, r.app.Title
 	r.name, r.app = draft.Name, draft.App
 	if _, r.definition, err = s.Apps.Define(ctx, r.name, r.app.Compose, r.record.Secrets); err != nil {
 		return nil, err
+	}
+	// A name that comes from an anchor is still there. Both would then use the same data,
+	// and removing the copy would delete it.
+	for _, volume := range r.definition.Volumes {
+		if volume.External || !strings.HasPrefix(volume.Name, r.name+"_") {
+			return nil, fault.Newf("%s cannot run twice, because both would use the volume %s. Replace the running app.", title, volume.Name)
+		}
+	}
+	for _, service := range r.definition.Services {
+		if slices.ContainsFunc(old.Services, func(other apps.Service) bool { return other.Container == service.Container }) {
+			return nil, fault.Newf("%s cannot run twice, because both would have a container named %s. Replace the running app.", title, service.Container)
+		}
 	}
 	secrets, err := s.Apps.Values(ctx, r.name)
 	if err != nil {

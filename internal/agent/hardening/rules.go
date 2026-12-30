@@ -3,12 +3,13 @@ package hardening
 import (
 	"cmp"
 	"fmt"
-	"github.com/mbrosenberg/nodekeep/internal/agent/accounts"
 	"math"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/accounts"
 )
 
 // Rules are all rules, by group.

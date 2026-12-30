@@ -351,7 +351,8 @@ func Kept(dir string) ([]Upgrade, error) {
 	return upgrades, json.Unmarshal(data, &upgrades)
 }
 
-// Restore installs the versions that Keep has stored, and removes what came along since.
+// Restore installs the versions that Keep has stored, and removes what came along since,
+// unless something else needs it by now.
 func (p Packages) Restore(ctx context.Context, dir string, log func(string)) error {
 	upgrades, err := Kept(dir)
 	if err != nil {
@@ -376,10 +377,45 @@ func (p Packages) Restore(ctx context.Context, dir string, log func(string)) err
 			return err
 		}
 	}
-	if len(added) > 0 {
-		return p.Remove(ctx, log, added)
+	if added, err = p.unneeded(ctx, added, log); err != nil || len(added) == 0 {
+		return err
 	}
-	return nil
+	return p.Remove(ctx, log, added)
+}
+
+// unneeded returns those of some packages that no other package needs by now. Otherwise,
+// apt would remove the others too.
+func (p Packages) unneeded(ctx context.Context, names []string, log func(string)) ([]string, error) {
+	// others returns what goes with some packages, and is not one of them.
+	others := func(remove ...string) ([]string, error) {
+		gone, err := p.RemovedWith(ctx, remove)
+		var others []string
+		for _, item := range gone {
+			if !slices.Contains(names, item.Package) {
+				others = append(others, item.Package)
+			}
+		}
+		return others, err
+	}
+	if len(names) == 0 {
+		return nil, nil
+	}
+	if needing, err := others(names...); err != nil || len(needing) == 0 {
+		return names, err
+	}
+	var unneeded []string
+	for _, name := range names {
+		needing, err := others(name)
+		if err != nil {
+			return nil, err
+		}
+		if len(needing) == 0 {
+			unneeded = append(unneeded, name)
+		} else {
+			log(name + " stays, because it is needed by now: " + strings.Join(needing, ", "))
+		}
+	}
+	return unneeded, nil
 }
 
 // RestartServices restarts the services that still use a file of an older package. Those

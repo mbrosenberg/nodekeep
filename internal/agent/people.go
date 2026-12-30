@@ -416,9 +416,17 @@ func (s *service) planRemovePerson(ctx context.Context, _ store.User, c *nodekee
 		return nil, err
 	}
 	person := all.toProto(user)
+	// Nobody finds the sessions of somebody whom Pocket ID does not know any more, so they
+	// have to end before, whatever happens afterwards.
 	plan, err := peoplePlan(ctx, "Remove "+person.Name, person.Name+" cannot sign in any more.", s.samePerson(person, nil, ""),
-		change.Step{Title: "Tell Pocket ID", Do: func(ctx context.Context, _ *change.Run) error { return s.Platform.People.DeleteUser(ctx, user.ID) }},
-		change.Step{Title: "End their sessions", Do: func(ctx context.Context, _ *change.Run) error { return s.Store.DeleteSessionsOf(ctx, user.ID) }})
+		change.Step{Title: "End their sessions", Do: func(ctx context.Context, _ *change.Run) error { return s.Store.DeleteSessionsOf(ctx, user.ID) }},
+		change.Step{Title: "Tell Pocket ID", Do: func(ctx context.Context, _ *change.Run) error {
+			if err := s.Platform.People.DeleteUser(ctx, user.ID); err != nil {
+				return err
+			}
+			// They can have signed in again in between.
+			return s.Store.DeleteSessionsOf(context.WithoutCancel(ctx), user.ID)
+		}})
 	if err != nil {
 		return nil, err
 	}

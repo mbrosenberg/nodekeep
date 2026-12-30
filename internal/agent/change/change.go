@@ -85,7 +85,7 @@ type Plan struct {
 	// ReadOnly tells that the change only looks at things. It needs no passkey.
 	ReadOnly bool
 	// Sensitive tells that a change which only looks at things needs a passkey nevertheless,
-	// because it shows a secret.
+	// because it shows a secret, or lets programs of others look.
 	Sensitive bool
 	// Agreed tells that an administrator has agreed to the change before, so that a job may
 	// make it.

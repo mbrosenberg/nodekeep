@@ -161,7 +161,7 @@ func (p *Platform) data(service string) string { return filepath.Join(p.Dir, "da
 // Protected returns the directories that no app may see, because it could then control the
 // node.
 func (p *Platform) Protected() []string {
-	return []string{p.Dir, "/run/docker.sock", p.SocketDir, p.Compose.RuntimeDir, "/var/lib/docker"}
+	return []string{p.Dir, "/run/docker.sock", "/run/containerd", p.SocketDir, p.Compose.RuntimeDir, "/var/lib/docker", "/var/lib/containerd"}
 }
 
 // Settings returns the settings, or ErrNoSettings.

@@ -383,6 +383,9 @@ func (f *File) ClosePorts(expose map[string][]int) {
 			continue
 		}
 		remove(node, "ports")
+		if value(node, "ports") != nil { // They come from an anchor, and only a list of its own hides them.
+			set(node, "ports", &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq", Style: yaml.FlowStyle})
+		}
 		if len(expose[name]) > 0 && value(node, "expose") == nil {
 			ports := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
 			for _, port := range expose[name] {

@@ -21,6 +21,21 @@ test('adds an app from an image, and removes it', async ({ page }) => {
   await expect(page.getByRole('row', { name: /^Links/ })).toHaveCount(0)
 })
 
+test('gives an address to an app whose file names no port', async ({ page }) => {
+  await signIn(page, '/add-app')
+  await page.getByRole('radio', { name: /^A Compose file/ }).check()
+  await page.getByRole('textbox', { name: 'compose.yaml' }).fill("name: notes\nservices:\n  web:\n    image: 'postgres:18.1'\n")
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page.getByRole('heading', { name: 'Set up Notes' })).toBeVisible()
+  await page.getByRole('checkbox', { name: /^People open it in the browser/ }).check()
+  await expect(page.getByRole('combobox', { name: 'Container' })).toHaveValue('notes-web')
+  await page.getByRole('textbox', { name: 'Address' }).fill('notes.home.example.dev')
+  await page.getByRole('textbox', { name: 'Port in the container' }).fill('8080')
+  await page.getByRole('checkbox', { name: /^Family/ }).check()
+  await page.getByRole('button', { name: 'Save' }).click()
+  await confirm(page, 'Add Notes')
+})
+
 test('connects GitHub, and adds an app from a private repository', async ({ page }) => {
   await signIn(page, '/add-app')
   await page.getByLabel('Token for private repositories').fill('fake-github-token')
@@ -51,6 +66,25 @@ test('says what is wrong with a Compose file', async ({ page }) => {
   await page.goto('/apps/photos/versions')
   await page.getByRole('button', { name: 'Go back to version 1' }).click()
   await confirm(page, 'Go back to version 1 of Photos')
+})
+
+test('edits the newest compose.yaml, also if another tab has changed it', async ({ page, context }) => {
+  await signIn(page, '/apps/recipes/configuration')
+  const edit = page.getByRole('link', { name: 'Edit compose.yaml' })
+  const file = page.getByRole('textbox', { name: 'compose.yaml' })
+  await edit.click()
+  await expect(file).toHaveValue(/recipes:1\.9\.2/)
+  await page.getByRole('button', { name: 'Cancel' }).click()
+
+  const other = await context.newPage()
+  await other.goto('/apps/recipes/compose')
+  const sameFile = other.getByRole('textbox', { name: 'compose.yaml' })
+  await sameFile.fill(`${await sameFile.inputValue()}\nx-note: from the other tab\n`)
+  await other.getByRole('button', { name: 'Save' }).click()
+  await confirm(other, 'Edit Recipes')
+
+  await edit.click()
+  await expect(file).toHaveValue(/from the other tab/)
 })
 
 test('changes a setting', async ({ page }) => {

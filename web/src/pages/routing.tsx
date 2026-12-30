@@ -10,7 +10,7 @@ import { Load, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
 import { sections } from '../ui/sections'
 import { usePropose } from '../ui/propose'
 import { RouteFields } from './route-fields'
-import { accessOf, addressOf, draftOf, routeOf } from './routes'
+import { accessOf, addressOf, draftOf, routeOf, withContainer } from './routes'
 import { useNetwork } from './use-network'
 import { useGroups } from './use-people'
 import { useWorkloads } from './use-workloads'
@@ -141,11 +141,7 @@ function AddressForm({ host, route, suggested, domain }: { host?: string; route?
   const app = useCall(['app', name], (signal) => api.getApp({ name }, { signal }), { topics: [Topic.WORKLOADS], enabled: name !== '' })
   const services = app.data?.app?.composition?.services ?? []
   const [draft, setDraft] = useState(() => draftOf(route))
-  const first = services.find((service) => service.ports.length > 0) ?? services[0]
-  // Until the user chooses, the first container that listens to something is the best guess.
-  const port = first?.ports[0] ?? app.data?.app?.routes.find((other) => other.container === first?.container)?.port
-  const known = services.some((service) => service.container === draft.container)
-  const shown = known || !first ? draft : { ...draft, container: first.container, port: String(port ?? draft.port) }
+  const shown = withContainer(draft, services, app.data?.app?.routes)
   const propose = usePropose()
   const navigate = useNavigate()
   return (

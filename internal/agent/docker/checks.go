@@ -1,8 +1,8 @@
 package docker
 
 import (
-	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -20,12 +20,16 @@ type Check struct {
 var harmless = []string{"AUDIT_WRITE", "CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "KILL", "MKNOD", "NET_BIND_SERVICE", "SETFCAP", "SETGID", "SETPCAP", "SETUID", "SYS_CHROOT"}
 
 // OpenPorts returns the ports of the node, such as "8443/tcp", that lead to the container
-// from other devices.
+// from other devices. It is "random/tcp" if Docker chooses the port.
 func (c Confinement) OpenPorts() []string {
 	var ports []string
 	for _, port := range c.Published {
 		if isOpen(port.HostIP) {
-			ports = append(ports, fmt.Sprintf("%d/%s", port.HostPort, port.Protocol))
+			number := "random"
+			if port.HostPort > 0 {
+				number = strconv.Itoa(int(port.HostPort))
+			}
+			ports = append(ports, number+"/"+port.Protocol)
 		}
 	}
 	slices.Sort(ports)
@@ -65,6 +69,7 @@ func (c Confinement) Checks() []Check {
 		{"Has no special rights", "Has more rights than usual: " + strings.Join(powers, ", "), len(powers) == 0, true},
 		{"Is separated from the programs of the node", "Is not separated from the programs of the node", !c.HostProcesses, true},
 		{"Uses no devices of the node", "Uses devices of the node", !c.Devices, true},
+		{"Keeps the protection that Docker gives to each container", "Switches off a protection that Docker gives to each container, so it can get control over the node", !c.Unconfined, true},
 		{"Has a network of its own", "Uses the network of the node itself", c.NetworkMode != "host", true},
 		{"Opens no port of the node", "Opens the port " + strings.Join(ports, ", ") + " of the node, past Traefik and the sign-in", len(ports) == 0, true},
 		{"Has a memory limit", "Has no memory limit, so it can take the memory of all others", c.MemoryLimited, true},

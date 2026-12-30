@@ -388,7 +388,7 @@ func (s *service) planAppVersion(ctx context.Context, user store.User, verb, nam
 		s.appStep("Start "+before.Title+", and test it", name, after, &before),
 		change.Step{Title: "Save the new version", Do: func(ctx context.Context, _ *change.Run) error {
 			return s.Apps.Save(ctx, user.Actor(), name, after)
-		}},
+		}, Undo: func(ctx context.Context, _ *change.Run) error { return s.Apps.Save(ctx, user.Actor(), name, before) }},
 	)
 	plan.Expect(func(ctx context.Context) error { return s.sameApp(ctx, name, version) })
 	return plan, nil
@@ -459,6 +459,12 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 			app.Compose = file.String()
 			if file, definition, err = s.Apps.Define(ctx, name, app.Compose, values); err != nil {
 				return nil, err
+			}
+			// Whoever has not agreed to open ports must not get some.
+			for _, service := range definition.Services {
+				if len(service.Published) > 0 {
+					return nil, fault.Newf("Nodekeep cannot close the ports of %s. Remove them from the Compose file, or let the app open them.", service.Name)
+				}
 			}
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/compose"
+	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/choices"
 )
@@ -216,6 +218,40 @@ func TestRotateVaultLog(t *testing.T) {
 	}
 	if _, err := os.Stat(p.OldVaultLog()); err == nil {
 		t.Error("a small log was replaced")
+	}
+
+	// If OpenBao does not get the signal, it still writes into the old log, so the next try
+	// has to send it again.
+	socket := filepath.Join(t.TempDir(), "docker.sock")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signals := 0
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/kill") {
+			fmt.Fprintf(w, `[{"Id":%q,"Names":["/openbao"],"State":"running"}]`, strings.Repeat("a", 64))
+		} else if signals++; signals == 1 {
+			http.Error(w, `{"message":"timeout"}`, http.StatusInternalServerError)
+		} else {
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+	server.Listener = listener
+	server.Start()
+	defer server.Close()
+	p.Docker = docker.NewClient(socket, 1<<30)
+	if err := os.Truncate(p.VaultLog(), maxVaultLog); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.RotateVaultLog(t.Context()); err == nil {
+		t.Error("RotateVaultLog() does not say that the signal has failed")
+	}
+	if err := p.RotateVaultLog(t.Context()); err != nil || signals != 2 {
+		t.Errorf("RotateVaultLog() = %v after %d signals", err, signals)
+	}
+	if info, err := os.Stat(p.OldVaultLog()); err != nil || info.Size() != maxVaultLog {
+		t.Errorf("the old log is gone: %v", err)
 	}
 }
 

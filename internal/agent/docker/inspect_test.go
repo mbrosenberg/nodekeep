@@ -90,6 +90,23 @@ func inspectOne(t *testing.T, container, image string) Detail {
 	return detail
 }
 
+// TestInspectPower checks what gives a container power without the word "privileged".
+func TestInspectPower(t *testing.T) {
+	for config, want := range map[string]Confinement{
+		`"DeviceCgroupRules":["b 8:* rwm"]`:                         {Devices: true},
+		`"DeviceRequests":[{"Count":-1,"Capabilities":[["gpu"]]}]`:  {Devices: true},
+		`"SecurityOpt":["no-new-privileges","seccomp:unconfined"]`:  {Unconfined: true, NoNewPrivileges: true},
+		`"SecurityOpt":["apparmor=unconfined"]`:                     {Unconfined: true},
+		`"SecurityOpt":["label=disable"],"MaskedPaths":["/proc/x"]`: {},
+		`"MaskedPaths":[]`:   {Unconfined: true},
+		`"MaskedPaths":null`: {},
+	} {
+		if got := inspectOne(t, `{"HostConfig":{`+config+`}}`, "").Confinement; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %+v, want %+v", config, got, want)
+		}
+	}
+}
+
 func TestInspectConfinement(t *testing.T) {
 	container := fmt.Sprintf(`{"Image":%q,"State":{"Status":"running"},
 		"Config":{"Image":"demo/photos:2.4.1","User":"1000:1000","Env":["API_TOKEN=secret-in-env"],

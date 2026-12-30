@@ -183,6 +183,24 @@ func TestPatchAll(t *testing.T) {
 	}
 }
 
+// TestPatchAllFails checks that the version of an app is the one that runs, if the patch of
+// another app fails afterwards.
+func TestPatchAllFails(t *testing.T) {
+	s, b := admin(t)
+	recipes := s.Internet.Images["ghcr.io/example/recipes"]
+	recipes.Tags = append(recipes.Tags, "1.9.3")
+	s.Internet.Images["ghcr.io/example/recipes"] = recipes
+	b.scan(&nodekeepv1.Scan{})
+	s.Engine.Break("ghcr.io/example/recipes:1.9.3")
+	run, _ := b.apply(applyPatches("image/ghcr.io/example/photos:2.4.0", "image/ghcr.io/example/recipes:1.9.2"))
+	if run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED {
+		t.Fatalf("run = %v", run)
+	}
+	if image, compose := s.Engine.Find("photos-web").Image, b.app("photos").GetCompose(); !strings.Contains(image, "photos:2.4.0") || !strings.Contains(compose, "photos:2.4.0") {
+		t.Errorf("%s runs, and compose.yaml = %s", image, compose)
+	}
+}
+
 func TestAcceptAVulnerability(t *testing.T) {
 	_, b := admin(t)
 	b.scan(&nodekeepv1.Scan{})
@@ -203,6 +221,19 @@ func TestAcceptAVulnerability(t *testing.T) {
 	b.undo(run)
 	if !slices.Contains(b.found("@node"), "CVE-2099-0801") {
 		t.Error("it is not in the list again")
+	}
+
+	// One place where the user has ended it does not keep the undo of the others back.
+	b.must(addApp(&nodekeepv1.AddApp{Name: "links", Compose: "services: {web: {image: 'ghcr.io/example/photos:2.4.1'}}"}))
+	b.scan(&nodekeepv1.Scan{})
+	places := []string{"ghcr.io/example/photos:2.4.0", "ghcr.io/example/photos:2.4.1"}
+	several := accept("Nobody uploads archives.", 30)
+	several.GetAcceptVulnerability().Id, several.GetAcceptVulnerability().Targets = "CVE-2099-0104", places
+	run = b.must(several)
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_EndAcceptance{EndAcceptance: &nodekeepv1.AcceptedVulnerability{Id: "CVE-2099-0104", Target: places[0]}}})
+	b.undo(run)
+	if accepted := b.security().GetAccepted(); len(accepted) != 0 {
+		t.Errorf("accepted = %v", accepted)
 	}
 }
 

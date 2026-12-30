@@ -209,17 +209,30 @@ func (a *Apps) FromRepository(ctx context.Context, name string) (Draft, error) {
 	}
 	d.App.Compose = content
 	if building := file.building(); len(building) > 0 {
-		// GitHub has built this image, and the node builds none.
-		image, built, err := a.builtImage(ctx, name, release)
-		if err != nil {
-			return Draft{}, err
-		}
-		if !built {
-			d.Workflow = workflow
-		}
+		// GitHub has built the images, and the node builds none.
+		var unnamed []string
 		for _, service := range building {
-			if err := file.SetImage(service, image); err != nil {
+			image := file.image(service)
+			if other, err := a.published(ctx, name, image); err != nil {
 				return Draft{}, err
+			} else if !other {
+				unnamed = append(unnamed, service)
+			} else if err := file.SetImage(service, image); err != nil {
+				return Draft{}, err
+			}
+		}
+		if len(unnamed) > 0 {
+			image, built, err := a.builtImage(ctx, name, release)
+			if err != nil {
+				return Draft{}, err
+			}
+			if !built {
+				d.Workflow = workflow
+			}
+			for _, service := range unnamed {
+				if err := file.SetImage(service, image); err != nil {
+					return Draft{}, err
+				}
 			}
 		}
 		d.App.Compose = file.String()
@@ -234,6 +247,23 @@ func (f *File) building() []string {
 		node, err := f.service(name)
 		return err != nil || value(node, "build") == nil
 	})
+}
+
+// usualValue is a variable with the value that it has if nobody chooses another one.
+var usualValue = regexp.MustCompile(`\$\{[A-Za-z_][A-Za-z0-9_]*:?-([^}]*)\}`)
+
+// published reports whether a registry has the image that a Compose file names next to its
+// build, and which is not the one of the repository itself. A repository can have several of
+// them. A name without an owner is only for the computer that builds it.
+func (a *Apps) published(ctx context.Context, repository, image string) (bool, error) {
+	r, err := registry.Parse(usualValue.ReplaceAllString(image, "$1"))
+	if err != nil || !strings.Contains(image, "/") || r.Registry == "ghcr.io" && strings.EqualFold(r.Repository, repository) {
+		return false, nil
+	}
+	if _, err = a.Registry.Digest(ctx, r); errors.Is(err, registry.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // builtImage returns the image that GitHub has built for a release, or the newest one. ok

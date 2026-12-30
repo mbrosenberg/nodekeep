@@ -277,3 +277,35 @@ func TestRunCanceled(t *testing.T) {
 		t.Error("the task did not begin")
 	}
 }
+
+// TestCheckRunsNoProgram checks that a check runs no program, also if a playbook hides the name
+// of the lookup from Read.
+func TestCheckRunsNoProgram(t *testing.T) {
+	for name, expression := range map[string]string{
+		"variable": "{{ lookup(kind, 'touch ' ~ path) }}",
+		"joined":   "{{ query('ansible.builtin.' ~ 'pi' ~ 'pe', 'touch ' ~ path) }}",
+		"legacy":   "{{ lookup('ansible.legacy.' ~ 'pipe', 'touch ' ~ path) }}",
+		"renamed":  "{% set find = lookup %}{{ find('li' ~ 'nes', 'touch ' ~ path) }}",
+	} {
+		t.Run(name, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), "file")
+			content := "- hosts: localhost\n  gather_facts: false\n  vars: {kind: pipe, path: " + file + "}\n  tasks:\n    - ansible.builtin.debug: {msg: \"" + expression + "\"}\n"
+			run := func(check bool) error {
+				_, err := Run(t.Context(), command.Host{}, Job{Dir: filepath.Join(t.TempDir(), "run"), TempDir: t.TempDir(), Content: content, Check: check}, &book{})
+				return err
+			}
+			if err := run(true); err == nil || !strings.Contains(err.Error(), "during a check") {
+				t.Errorf("a check = %v", err)
+			}
+			if _, err := os.Stat(file); !os.IsNotExist(err) {
+				t.Error("a check has run a program")
+			}
+			if err := run(false); err != nil {
+				t.Errorf("a run = %v", err)
+			}
+			if _, err := os.Stat(file); err != nil {
+				t.Errorf("the lookup does not work in a run: %v", err)
+			}
+		})
+	}
+}

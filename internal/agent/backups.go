@@ -459,8 +459,11 @@ func (s *service) backupFirst(ctx context.Context, item, title string, plan *cha
 			run.Log("This run has made one already.")
 			return nil
 		}
-		_, err := s.Backups.Save(ctx, item, true, run)
-		return errors.Join(err, s.Backups.Refresh(ctx))
+		if _, err := s.Backups.Save(ctx, item, true, run); err != nil {
+			return errors.Join(err, s.Backups.Refresh(ctx))
+		}
+		s.readBackups(ctx, run)
+		return nil
 	}})
 	plan.Locks = append(plan.Locks, backupLock)
 	plan.Topics = append(plan.Topics, nodekeepv1.Topic_TOPIC_BACKUPS)

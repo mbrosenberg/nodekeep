@@ -191,16 +191,13 @@ func TestPlaybook(t *testing.T) {
 	b.must(savePlaybook("greeting", content))
 	b.refused(runPlaybook("greeting", nil)) // Nobody has checked it.
 
-	// The first one installs Ansible, so it needs a passkey.
+	// Its modules run as root, so a check needs a passkey. The first one installs Ansible.
 	if plan := b.plan(checkPlaybook("greeting", nil)); !plan.GetNeedsPasskey() || len(plan.GetSteps()) != 2 {
 		t.Errorf("plan = %v", plan)
 	}
 	b.must(checkPlaybook("greeting", nil))
-	if plan := b.plan(checkPlaybook("greeting", nil)); plan.GetNeedsPasskey() || len(plan.GetSteps()) != 1 {
+	if plan := b.plan(checkPlaybook("greeting", nil)); !plan.GetNeedsPasskey() || len(plan.GetSteps()) != 1 {
 		t.Errorf("plan = %v", plan)
-	}
-	if plan := b.plan(checkPlaybook("greeting", map[string]string{"text": "x"})); !plan.GetNeedsPasskey() {
-		t.Error("anybody can check a playbook with other values")
 	}
 	if _, err := os.Stat(file); err == nil {
 		t.Fatal("the check has written the file")

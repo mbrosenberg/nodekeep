@@ -97,8 +97,52 @@ func TestKeepAndRestore(t *testing.T) {
 	if err := p.Restore(t.Context(), dir, log); err != nil {
 		t.Fatal(err)
 	}
-	if len(run.ran) != 3 || !strings.HasSuffix(run.ran[0], "--configure --pending") || !strings.HasSuffix(run.ran[1], "--allow-downgrades --reinstall "+deb) || !strings.HasSuffix(run.ran[2], "remove --yes linux-image-2") {
+	if len(run.ran) != 4 || !strings.HasSuffix(run.ran[0], "--configure --pending") || !strings.HasSuffix(run.ran[1], "--allow-downgrades --reinstall "+deb) || !strings.HasSuffix(run.ran[3], "remove --yes linux-image-2") {
 		t.Errorf("ran %q", run.ran)
+	}
+}
+
+// needs says what apt would remove together with some packages.
+type needs struct {
+	runner
+	by map[string]string
+}
+
+func (n *needs) Output(ctx context.Context, c command.Command) ([]byte, error) {
+	if !slices.Contains(c.Args, "--simulate") {
+		return n.runner.Output(ctx, c)
+	}
+	var text strings.Builder
+	for _, name := range c.Args[slices.Index(c.Args, "remove")+1:] {
+		for ; name != ""; name = n.by[name] {
+			text.WriteString("Remv " + name + " [1]\n")
+		}
+	}
+	return []byte(text.String()), nil
+}
+
+func (n *needs) Stream(ctx context.Context, c command.Command, _ func(string)) error {
+	_, err := n.Output(ctx, c)
+	return err
+}
+
+// TestRestoreKeepsWhatOthersNeed checks that going back removes nothing that came later.
+func TestRestoreKeepsWhatOthersNeed(t *testing.T) {
+	run, dir := &needs{by: map[string]string{"libpython3": "python3", "python3": "ansible-core", "libapparmor": "apparmor-utils"}}, t.TempDir()
+	p := Packages{Runner: run}
+	added := []Upgrade{{Package: "apparmor-utils", To: "4"}, {Package: "libapparmor", To: "4"}, {Package: "libpython3", To: "3"}, {Package: "python3", To: "3"}}
+	if err := p.Keep(t.Context(), dir, added, func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	if err := p.Restore(t.Context(), dir, func(line string) { lines = append(lines, line) }); err != nil {
+		t.Fatal(err)
+	}
+	if got := run.ran[len(run.ran)-1]; !strings.HasSuffix(got, " remove --yes apparmor-utils libapparmor") {
+		t.Errorf("ran %q", got)
+	}
+	if len(lines) != 2 || lines[1] != "python3 stays, because it is needed by now: ansible-core" {
+		t.Errorf("log = %q", lines)
 	}
 }
 

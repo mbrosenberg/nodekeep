@@ -25,6 +25,24 @@ test('sends messages', async ({ page }) => {
   await confirm(page, 'Turn off messages')
 })
 
+test('shows the settings of now, also if another tab has changed them', async ({ page, context }) => {
+  await signIn(page, '/settings/messages')
+  const storage = page.getByRole('checkbox', { name: 'Storage' })
+  await expect(storage).toBeChecked()
+
+  const other = await context.newPage()
+  await other.goto('/settings/messages')
+  await other.getByRole('checkbox', { name: 'Storage' }).uncheck()
+  await other.getByRole('button', { name: 'Save' }).click()
+  await confirm(other, 'Change the messages')
+
+  await expect(storage).not.toBeChecked()
+
+  await other.goto('/settings/messages')
+  await other.getByRole('button', { name: 'Turn off messages' }).click()
+  await confirm(other, 'Turn off messages')
+})
+
 test('asks for a mail server, and says what is missing', async ({ page }) => {
   await signIn(page, '/settings/messages')
   await page.getByRole('checkbox', { name: 'Push messages' }).uncheck()

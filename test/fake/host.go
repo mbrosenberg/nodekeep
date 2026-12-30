@@ -171,6 +171,7 @@ func (h *Host) resolve(ctx context.Context, c command.Command, project string) (
 			Environment map[string]string
 			Labels      map[string]string
 			Networks    map[string]any
+			NetworkMode string `json:"network_mode"`
 			Memory      string `json:"mem_limit"`
 			Volumes     []struct{ Type, Source string }
 			Ports       []struct {
@@ -187,6 +188,9 @@ func (h *Host) resolve(ctx context.Context, c command.Command, project string) (
 		container := &Container{
 			Name: service.Container, Image: service.Image, Project: project, Service: name, Labels: service.Labels, Environment: service.Environment,
 			Memory: 64 << 20, Broken: strings.Contains(service.Image, "broken"), Ports: map[string]string{}, config: string(config),
+		}
+		if other, shared := strings.CutPrefix(service.NetworkMode, "service:"); shared {
+			container.config += string(file.Services[other]) // Compose creates both again.
 		}
 		container.Limit, _ = strconv.ParseUint(service.Memory, 10, 64)
 		for network := range service.Networks {

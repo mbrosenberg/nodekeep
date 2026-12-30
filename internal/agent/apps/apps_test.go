@@ -63,6 +63,25 @@ func TestEditKeepsTheRest(t *testing.T) {
 	}
 }
 
+// TestClosePortsOfAnAnchor checks ports that a service only has through another part of the file.
+func TestClosePortsOfAnAnchor(t *testing.T) {
+	file := parse(t, "x-base: &base {ports: ['8080:80'], restart: always}\nservices: {web: {<<: *base, image: a}, db: {<<: *base, image: b}}")
+	file.ClosePorts(map[string][]int{"web": {80}})
+	var got struct {
+		Services map[string]struct {
+			Ports   []string
+			Expose  []string
+			Restart string
+		}
+	}
+	if err := yaml.Unmarshal([]byte(file.String()), &got); err != nil {
+		t.Fatal(err)
+	}
+	if web := got.Services["web"]; len(web.Ports) != 0 || !slices.Equal(web.Expose, []string{"80"}) || web.Restart != "always" || len(got.Services["db"].Ports) != 0 {
+		t.Errorf("the services are %+v in\n%s", got.Services, file)
+	}
+}
+
 func TestSetLeavesOthersAlone(t *testing.T) {
 	for name, text := range map[string]string{
 		"alias":    "x-env: &env {A: '1', B: '2'}\nservices: {web: {image: a, environment: *env}, db: {image: b, environment: *env}}",
@@ -181,6 +200,7 @@ func TestDefine(t *testing.T) {
 	dir := t.TempDir()
 	c := &compose.Compose{Dir: filepath.Join(dir, "stacks"), RuntimeDir: t.TempDir(), Runner: command.Host{}}
 	a := &Apps{Compose: c, Platform: &platform.Platform{Dir: dir, SocketDir: "/run/nodekeep", Compose: c}, resolved: newResolutions()}
+	t.Setenv("HOME", t.TempDir())
 	data := filepath.Join(c.Path("links"), "data")
 	if err := errors.Join(os.MkdirAll(data, 0o755), os.Symlink(dir, filepath.Join(data, "link"))); err != nil {
 		t.Fatal(err)
@@ -215,6 +235,20 @@ func TestDefine(t *testing.T) {
 		"privileged":          {"image: 'a:1', mem_limit: 1m, privileged: true", "", "", "control the node"},
 		"its own port":        {"image: 'a:1', mem_limit: 1m, ports: ['53:53/udp']", "", "", "53/udp"},
 		"a port at home":      {"image: 'a:1', mem_limit: 1m, ports: ['127.0.0.1:53:53/udp']", "", "", ""},
+		"a random port":       {"image: 'a:1', mem_limit: 1m, ports: ['8080']", "", "", "random/tcp"},
+		"a random one inside": {"image: 'a:1', mem_limit: 1m, ports: ['127.0.0.1::8080']", "", "", ""},
+		"a home folder":       {"image: 'a:1', mem_limit: 1m, volumes: ['~/photos:/p']", "", "", ""},
+		"ours from home":      {"image: a, volumes: ['~/../" + filepath.Base(dir) + "/keys:/k:ro']", "", "control the node", ""},
+		"a relative device":   {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: none, o: 'ro,bind', device: run/docker.sock}}}", "control the node", ""},
+		"a relative layer":    {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: overlay, device: overlay, o: 'lowerdir=srv:run/nodekeep'}}}", "control the node", ""},
+		"a network drive":     {"image: 'a:1', mem_limit: 1m, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: nfs, device: ':/run/nodekeep', o: 'addr=192.0.2.1,rw'}}}", "", ""},
+		"containerd":          {"image: a, volumes: ['/run/containerd/containerd.sock:/s:ro']", "", "control the node", ""},
+		"another socket":      {"image: 'a:1', mem_limit: 1m, volumes: ['/run/dbus:/d:ro']", "", "", "programs of the node in /run/dbus"},
+		"rules for devices":   {"image: 'a:1', mem_limit: 1m, device_cgroup_rules: ['b 8:* rwm']", "", "", "devices of the node"},
+		"a GPU":               {"image: 'a:1', mem_limit: 1m, gpus: all", "", "", "devices of the node"},
+		"a reserved GPU":      {"image: 'a:1', mem_limit: 1m, deploy: {resources: {reservations: {devices: [{capabilities: [gpu], count: 1}]}}}", "", "", "devices of the node"},
+		"no AppArmor":         {"image: 'a:1', mem_limit: 1m, security_opt: ['apparmor:unconfined']", "", "", "switches off"},
+		"all of the kernel":   {"image: 'a:1', mem_limit: 1m, security_opt: ['no-new-privileges:true', 'systempaths=unconfined']", "", "", "switches off"},
 		"rights":              {"image: 'a:1', mem_limit: 1m, cap_add: [NET_ADMIN, CHOWN]", "", "", "NET_ADMIN"},
 		"settings of Debian":  {"image: 'a:1', mem_limit: 1m, volumes: ['/etc:/e']", "", "", "/etc"},
 		"no limit":            {"image: 'a:1'", "", "", "no memory limit"},

@@ -26,7 +26,7 @@ export function JobPage() {
               {({ apps }) => {
                 const job = jobs.find((job) => job.name === name)
                 if (name && !job) return <Page title="Job"><Empty>There is no such job.</Empty></Page>
-                return <Editor key={name} job={job} playbooks={playbooks} apps={apps} timeZone={timeZone} />
+                return <Editor key={JSON.stringify([name, job?.settings])} job={job} playbooks={playbooks} apps={apps} timeZone={timeZone} />
               }}
             </Load>
           )}

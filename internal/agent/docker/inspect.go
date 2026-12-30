@@ -101,12 +101,16 @@ func readMounts(mounts []mount) []Mount {
 
 // hostConfig is what somebody has set for a container, as the engine says it.
 type hostConfig struct {
-	Memory                                    int64
-	RestartPolicy                             struct{ Name string }
-	PortBindings                              map[string][]binding
-	Privileged, ReadonlyRootfs                bool
-	CapDrop, CapAdd                           []string
-	SecurityOpt                               []privilegeOption
+	Memory                     int64
+	RestartPolicy              struct{ Name string }
+	PortBindings               map[string][]binding
+	Privileged, ReadonlyRootfs bool
+	CapDrop, CapAdd            []string
+	SecurityOpt                []privilegeOption
+	// MaskedPaths are the files of the kernel that the container does not see. An empty
+	// list, other than none at all, tells that somebody has switched this off.
+	MaskedPaths                               []string
+	DeviceCgroupRules                         []string
 	NetworkMode, PidMode, IpcMode, UsernsMode string
 	// Each entry has the form SOURCE:TARGET[:OPTIONS].
 	Binds                []string
@@ -128,11 +132,26 @@ type hostConfig struct {
 func (h hostConfig) noNewPrivileges() privilegeOption {
 	var decided privilegeOption
 	for _, option := range h.SecurityOpt {
-		if option != 0 {
+		if option == 1 || option == -1 {
 			decided = option
 		}
 	}
 	return decided
+}
+
+// unconfined reports whether a protection is switched off that each container has.
+func (h hostConfig) unconfined() bool {
+	return h.MaskedPaths != nil && len(h.MaskedPaths) == 0 || slices.Contains(h.SecurityOpt, unconfined)
+}
+
+// Unconfined reports whether an option of security_opt, such as "seccomp=unconfined", takes
+// a protection away that Docker gives to each container.
+func Unconfined(option string) bool {
+	name, value, ok := strings.Cut(option, "=")
+	if !ok {
+		name, value, _ = strings.Cut(option, ":")
+	}
+	return value == "unconfined" && slices.Contains([]string{"apparmor", "seccomp", "systempaths"}, name)
 }
 
 // Address is the place of a container in a network.
@@ -163,6 +182,8 @@ type Confinement struct {
 	HostProcesses bool
 	// Devices tells that the container uses devices of the host.
 	Devices bool
+	// Unconfined tells that a protection is switched off, such as AppArmor or seccomp.
+	Unconfined bool
 	// MemoryLimited tells that the container cannot use all memory of the host.
 	MemoryLimited bool
 	// Published are the ports that the host forwards to the container, sorted.
@@ -183,15 +204,22 @@ type PublishedPort struct {
 
 // privilegeOption is an entry of the security options of which only the setting
 // no-new-privileges is kept: 1 if the entry turns it on, -1 if it turns it off,
-// and 0 for every other entry. A profile for seccomp, which can be long, is
-// dropped while the response of the engine is decoded.
+// unconfined if it switches off another protection, and 0 for every other entry. A
+// profile for seccomp, which can be long, is dropped while the response of the engine
+// is decoded.
 type privilegeOption int8
+
+const unconfined privilegeOption = 2
 
 // UnmarshalText implements encoding.TextUnmarshaler. It reads an entry like the
 // engine does.
 func (o *privilegeOption) UnmarshalText(text []byte) error {
 	*o = 0
 	option := string(text)
+	if Unconfined(option) {
+		*o = unconfined
+		return nil
+	}
 	if option == "no-new-privileges" {
 		*o = 1
 		return nil
@@ -399,7 +427,8 @@ func (c *Client) Inspect(ctx context.Context, id string) (Detail, error) {
 		NetworkMode:    setting(host.NetworkMode),
 		Published:      published(host.PortBindings),
 		HostProcesses:  slices.Contains([]string{host.PidMode, host.IpcMode, host.UsernsMode}, "host"),
-		Devices:        len(host.Devices) > 0,
+		Devices:        len(host.Devices)+len(host.DeviceCgroupRules)+len(host.DeviceRequests) > 0,
+		Unconfined:     host.unconfined(),
 		MemoryLimited:  host.Memory > 0,
 	}
 	option := host.noNewPrivileges()

@@ -1,4 +1,4 @@
-import { type Timestamp, timestampFromDate } from '@bufbuild/protobuf/wkt'
+import { type Timestamp, timestampFromDate, timestampMs } from '@bufbuild/protobuf/wkt'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { type ReactNode, useState } from 'react'
 import { type FirewallRule, FirewallSource, type GetFirewallResponse, type OpenPort, PortProtocol, type RefusedVisitor } from '../gen/nodekeep/v1/firewall_pb'
@@ -199,7 +199,7 @@ export function FirewallRulePage() {
     <Page title={id ? `Change ${rule?.title ?? 'rule'}` : 'Add rule'} path={[{ title: 'Firewall', link: { to: '/firewall' } }]}>
       {id ? (
         <Load from={firewall}>
-          {() => (rule ? <RuleForm key={id} id={id} suggested={rule} /> : <Note title="There is no such rule of yours" action={<ButtonLink word="Back" to="/firewall" />} />)}
+          {() => (rule ? <RuleForm key={contentOf(rule)} id={id} suggested={rule} /> : <Note title="There is no such rule of yours" action={<ButtonLink word="Back" to="/firewall" />} />)}
         </Load>
       ) : (
         <RuleForm key={JSON.stringify(suggested)} suggested={{ ...suggested, source: suggested.address ? FirewallSource.ADDRESS : FirewallSource.HOME }} />
@@ -207,6 +207,10 @@ export function FirewallRulePage() {
     </Page>
   )
 }
+
+/** What a user can change of a rule, unlike the number of its connections. */
+const contentOf = ({ id, title, ports, protocol, source, address, block, limited, endTime }: FirewallRule) =>
+  JSON.stringify([id, title, ports, protocol, source, address, block, limited, endTime && timestampMs(endTime)])
 
 const stays = 'stays'
 const ends = 'ends'

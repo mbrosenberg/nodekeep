@@ -10,7 +10,7 @@ import { usePropose } from '../ui/propose'
 import { Findings } from './compose-check'
 import { GitHub, Repositories } from './github'
 import { RouteFields } from './route-fields'
-import { draftOf, routeOf } from './routes'
+import { draftOf, routeOf, withContainer } from './routes'
 import { useComposition } from './use-composition'
 
 type Source = { case: 'repository' | 'image' | 'compose'; value: string }
@@ -105,6 +105,8 @@ function SetUpApp({ app, draft, takeOver, onBack }: { app: App; draft: DraftAppR
   const navigate = useNavigate()
   const composition = useComposition(app.name, compose, app)
   const found = composition.data
+  // The draft may know no container, and the user can rename one in the file.
+  const shown = withContainer(route, found?.services ?? [])
   // Only the draft knows the values of a container that the app replaces.
   const known = app.composition?.variables.filter((variable) => variable.hasValue).map(({ name }) => name) ?? []
   const missing = found?.variables.filter((variable) => !variable.hasValue && !known.includes(variable.name)) ?? []
@@ -121,7 +123,7 @@ function SetUpApp({ app, draft, takeOver, onBack }: { app: App; draft: DraftAppR
         values: missing.map(({ name }) => ({ name, value: values[name] ?? '' })),
         keepPorts,
         takeOver,
-        route: address ? routeOf(route, app.name) : undefined,
+        route: address ? routeOf(shown, app.name) : undefined,
       },
     })
   }
@@ -159,7 +161,7 @@ function SetUpApp({ app, draft, takeOver, onBack }: { app: App; draft: DraftAppR
           <div className="card">
             <Toggle title="People open it in the browser" text="Nodekeep creates the address and its certificate." checked={address} onChange={setAddress} />
           </div>
-          {address && <RouteFields route={route} onChange={setRoute} services={found?.services ?? []} />}
+          {address && <RouteFields route={shown} onChange={setRoute} services={found?.services ?? []} />}
         </Section>
         {opens.length > 0 && (
           <Section title="Ports of the node">
