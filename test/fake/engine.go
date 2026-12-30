@@ -92,6 +92,13 @@ func (c *Container) log(text string) {
 	c.lines = append(c.lines, time.Now().UTC().Format(time.RFC3339Nano)+" "+text)
 }
 
+// Say adds a line to the log of a container.
+func (e *Engine) Say(name, text string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.find(name).log(text)
+}
+
 func (c *Container) start() {
 	if c.id == "" {
 		c.id = identifier(fmt.Sprintf("%.20s-%d", c.Name, created.Add(1)))

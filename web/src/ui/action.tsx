@@ -39,6 +39,7 @@ const words = {
   'Add playbook': { look: 'primary', icon: 'plus' },
   Allow: {},
   Block: {},
+  Unblock: {},
   'Turn on': { look: 'primary' },
   'Turn off': {},
   Continue: { look: 'primary' },

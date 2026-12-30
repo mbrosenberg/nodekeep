@@ -143,7 +143,7 @@ func dynamicConfig(s Settings, routes []Route) (string, error) {
 	}
 	scope := func(internet bool) []string {
 		if internet {
-			return []string{}
+			return []string{"limit"}
 		}
 		return []string{"home"}
 	}
@@ -180,6 +180,8 @@ func dynamicConfig(s Settings, routes []Route) (string, error) {
 			"serversTransports": object{"own-certificate": object{"insecureSkipVerify": true}},
 			"middlewares": object{
 				"headers": object{"headers": object{"stsSeconds": 31536000, "contentTypeNosniff": true, "referrerPolicy": "same-origin"}},
+				// The page of an app can have hundreds of pictures, but nobody needs that many every second.
+				"limit":   object{"rateLimit": object{"average": 100, "burst": 500}},
 				"home":    object{"ipAllowList": object{"sourceRange": homenet.Networks}},
 				"no-user": object{"headers": object{"customRequestHeaders": unset}},
 				"sign-in": object{"forwardAuth": object{"address": fmt.Sprintf("http://%s:%d/auth/visit", Alias(server.Container), serverPort), "authResponseHeaders": user}},

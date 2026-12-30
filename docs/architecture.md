@@ -117,6 +117,15 @@ Private addresses count as home, and so does the public IPv6 network that the no
 - The rules are in `/var/lib/nodekeep/firewall.nft`. A small service loads them before the network starts, and the agent compares them every minute.
 - nftables itself remembers who was refused, for a day. The web interface shows it, and turns an entry into a rule.
 
+### Attackers
+
+Two things protect the addresses that the internet reaches, next to the sign-in:
+
+- **A limit.** Traefik answers up to 100 requests per second from one address, after a first burst of 500.
+- **A block.** The agent follows the log of Traefik, which has the requests that failed. It gives an address to nftables that has tried 20 passwords within ten minutes at an app that asks for them itself, or that has looked for programs with known gaps. The address then reaches nothing on the node for a day. nftables remembers it, so a restart of the node lets everyone in again.
+
+Devices at home and in the VPN are never blocked, and neither is an address that a rule of yours allows. An app that answers a wrong password with a page instead of an error leaves nothing in the log to count.
+
 ## VPN
 
 Tailscale connects the devices of the user with the node, wherever they are. The agent installs it from the packages of its makers, with their key, and talks to its service over a socket on the node.

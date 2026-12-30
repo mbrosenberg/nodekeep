@@ -50,6 +50,8 @@ const (
 type firewallConfig struct {
 	On    bool            `json:"on"`
 	Rules []firewall.Rule `json:"rules,omitempty"`
+	// SparesAttackers tells that nobody is blocked without a rule.
+	SparesAttackers bool `json:"sparesAttackers,omitempty"`
 }
 
 // firewallState is what the firewall has to do: what the user has decided, and what Nodekeep
@@ -85,6 +87,8 @@ func (s *service) registerFirewall() {
 	s.Changes.Handle("set_firewall", s.planSetFirewall)
 	s.Changes.Handle("save_firewall_rule", s.planSaveFirewallRule)
 	s.Changes.Handle("remove_firewall_rule", s.planRemoveFirewallRule)
+	s.Changes.Handle("set_attacker_blocking", s.planSetAttackerBlocking)
+	s.Changes.Handle("unblock_attacker", s.planUnblockAttacker)
 }
 
 // firewallState returns what the firewall has to do now, without rules that have ended.
@@ -205,7 +209,7 @@ func (s *service) GetFirewall(ctx context.Context, _ *connect.Request[nodekeepv1
 	if err != nil {
 		return nil, err
 	}
-	response := &nodekeepv1.GetFirewallResponse{On: state.On}
+	response := &nodekeepv1.GetFirewallResponse{On: state.On, BlocksAttackers: !state.SparesAttackers}
 	rules := state.all()
 	var (
 		seen     firewall.Seen
@@ -229,6 +233,12 @@ func (s *service) GetFirewall(ctx context.Context, _ *connect.Request[nodekeepv1
 	for _, refused := range seen.Refused[:min(len(seen.Refused), maxRefused)] {
 		response.Refused = append(response.Refused, &nodekeepv1.RefusedVisitor{
 			Address: refused.Address, Port: uint32(refused.Port), Protocol: protocolNames[refused.Protocol], Attempts: refused.Attempts, LastTime: timestamppb.New(refused.Last),
+		})
+	}
+	for _, attacker := range seen.Attackers[:min(len(seen.Attackers), maxRefused)] {
+		kind, host, _ := strings.Cut(attacker.Reason, " ")
+		response.Attackers = append(response.Attackers, &nodekeepv1.Attacker{
+			Address: attacker.Address.String(), Kind: attackKinds[kind], Host: host, Attempts: attacker.Attempts, EndTime: timestamppb.New(attacker.Until),
 		})
 	}
 	return connect.NewResponse(response), nil
@@ -484,13 +494,7 @@ func (s *service) planFirewall(ctx context.Context, user store.User, plan *chang
 		plan.Warnings = append(plan.Warnings, trial.Warning("Everything goes back by itself"))
 	}
 	plan.Steps = append(plan.Steps, save)
-	plan.Expect(func(ctx context.Context) error {
-		now, err := s.firewallState(ctx)
-		if err == nil && !reflect.DeepEqual(now, before) {
-			err = errNetworkChanged
-		}
-		return err
-	})
+	plan.Expect(s.sameFirewall(before))
 	return nil
 }
 

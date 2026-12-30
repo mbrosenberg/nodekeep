@@ -86,6 +86,8 @@ type service struct {
 	terminals     terminals
 	volumeSizes   volumeSizes
 	knownSSHPorts sshPorts
+	// lastVisit is until when WatchVisitors has read the log of Traefik.
+	lastVisit time.Time
 	// firewallChange is locked while the firewall is brought in line with what is stored, so
 	// that rules from before never replace newer ones.
 	firewallChange sync.Mutex
@@ -108,6 +110,8 @@ type Server struct {
 	*http.Server
 	// HoldFirewall brings the firewall in line with the rules and the addresses of today.
 	HoldFirewall func(context.Context) error
+	// WatchVisitors blocks who attacks an app, for as long as Traefik runs.
+	WatchVisitors func(context.Context) error
 	// HoldVPN leads the devices of the VPN to the address that the node has today.
 	HoldVPN func(context.Context) error
 	// FollowAddress goes back to the address from before if the node does not work with
@@ -160,7 +164,7 @@ func NewServer(opts Options) *Server {
 	srv.Protocols = new(http.Protocols)
 	srv.Protocols.SetHTTP1(true)
 	srv.Protocols.SetUnencryptedHTTP2(true)
-	return &Server{srv, s.HoldFirewall, s.holdVPN, s.FollowAddress, s.StartJobs, s.FollowVersion, s.findRelease, s.WatchNode}
+	return &Server{srv, s.HoldFirewall, s.WatchVisitors, s.holdVPN, s.FollowAddress, s.StartJobs, s.FollowVersion, s.findRelease, s.WatchNode}
 }
 
 // errorInterceptor gives errors the code that fits, and hides those that are not meant

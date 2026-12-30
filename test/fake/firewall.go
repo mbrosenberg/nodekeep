@@ -8,14 +8,33 @@ import (
 	"strings"
 )
 
-var counterLine = regexp.MustCompile(`(?m)^\tcounter (\w+) `)
+var (
+	counterLine = regexp.MustCompile(`(?m)^\tcounter (\w+) `)
+	blockLine   = regexp.MustCompile(`^add element inet nodekeep attackers \{ (\S+) comment "(.*)" \}\n$`)
+	unblockLine = regexp.MustCompile(`^delete element inet nodekeep attackers \{ (\S+) \}\n$`)
+)
 
 // nft keeps the last script, and answers as if it had counted something.
 func (h *Host) nft(args []string, script string) ([]byte, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	block, unblock := blockLine.FindStringSubmatch(script), unblockLine.FindStringSubmatch(script)
 	switch {
+	case block != nil && h.rules != "":
+		h.attackers[block[1]] = block[2]
+		return nil, nil
+	case unblock != nil && h.attackers[unblock[1]] != "":
+		delete(h.attackers, unblock[1])
+		return nil, nil
+	case script == "flush set inet nodekeep attackers\n" && h.rules != "":
+		clear(h.attackers)
+		return nil, nil
+	case block != nil || unblock != nil || strings.HasPrefix(script, "flush set"):
+		return nil, errors.New("no such file or directory")
 	case slices.Contains(args, "--file"):
+		if h.rules == "" {
+			h.attackers = map[string]string{"203.0.113.50": "probe photos.home.example.dev"}
+		}
 		if h.rules = script; !strings.Contains(script, "chain input") {
 			h.rules = ""
 		}
@@ -34,7 +53,11 @@ func (h *Host) nft(args []string, script string) ([]byte, error) {
 		refused := func(address, protocol string, port, attempts, left int) object {
 			return object{"elem": object{"val": object{"concat": []any{address, protocol, port}}, "expires": left, "counter": object{"packets": attempts}}}
 		}
-		objects = append(objects, object{"set": object{"name": "refused4", "elem": []object{refused("192.168.1.44", "tcp", 8088, 3, 86100), refused("203.0.113.7", "tcp", 23, 57, 79200)}}})
+		attackers := []object{}
+		for address, reason := range h.attackers {
+			attackers = append(attackers, object{"elem": object{"val": address, "comment": reason, "expires": 80000, "counter": object{"packets": 31}}})
+		}
+		objects = append(objects, object{"set": object{"name": "attackers", "elem": attackers}}, object{"set": object{"name": "refused4", "elem": []object{refused("192.168.1.44", "tcp", 8088, 3, 86100), refused("203.0.113.7", "tcp", 23, 57, 79200)}}})
 	}
 	return json.Marshal(object{"nftables": objects})
 }

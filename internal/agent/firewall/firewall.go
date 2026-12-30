@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -51,6 +53,8 @@ WantedBy=sysinit.target
 	cutTime = 2 * time.Second
 	// refusedLifetime is how long nftables remembers what it has refused, as in the script.
 	refusedLifetime = 24 * time.Hour
+	// BlockTime is how long an attacker stays out.
+	BlockTime = 24 * time.Hour
 )
 
 // Firewall loads rules into the kernel. It is safe for concurrent use.
@@ -338,6 +342,43 @@ type Seen struct {
 	Connections map[string]uint64
 	// Refused are those of the last day, with the latest first.
 	Refused []Refused
+	// Attackers are those that Block keeps out, with the latest first.
+	Attackers []Attacker
+}
+
+// Attacker is an address that reaches no port of the node for a while. Docker publishes the
+// ports of Traefik only for IPv4, so it has no other addresses.
+type Attacker struct {
+	Address netip.Addr
+	// Reason says why, in letters, digits, dots, hyphens, and spaces.
+	Reason string
+	// Attempts are the packets since then.
+	Attempts uint64
+	Until    time.Time
+}
+
+// Block keeps an address out for BlockTime. The kernel remembers it until the node restarts.
+func (f *Firewall) Block(ctx context.Context, address netip.Addr, reason string) error {
+	if !address.Is4() || !plainReason.MatchString(reason) {
+		return fmt.Errorf("cannot block %s because of %q", address, reason)
+	}
+	_, err := f.nft(ctx, fmt.Sprintf("add element inet nodekeep attackers { %s comment \"%s\" }\n", address, reason), "--file", "-")
+	return err
+}
+
+// plainReason is a comment that nftables takes as it is.
+var plainReason = regexp.MustCompile(`^[\w. -]{1,120}$`)
+
+// Unblock lets an address in again.
+func (f *Firewall) Unblock(ctx context.Context, address netip.Addr) error {
+	_, err := f.nft(ctx, fmt.Sprintf("delete element inet nodekeep attackers { %s }\n", address), "--file", "-")
+	return err
+}
+
+// UnblockAll lets all attackers in again.
+func (f *Firewall) UnblockAll(ctx context.Context) error {
+	_, err := f.nft(ctx, "flush set inet nodekeep attackers\n", "--file", "-")
+	return err
 }
 
 // Seen returns what the firewall has counted.
@@ -351,17 +392,35 @@ func (f *Firewall) Seen(ctx context.Context) (Seen, error) {
 		if id, ok := strings.CutPrefix(object.Counter.Name, "rule_"); ok {
 			seen.Connections[id] = object.Counter.Packets
 		}
-		if !strings.HasPrefix(object.Set.Name, "refused") {
-			continue
-		}
 		for _, data := range object.Set.Elem {
-			if refused, ok := parseRefused(data); ok {
+			if object.Set.Name == "attackers" {
+				if attacker, ok := parseAttacker(data); ok {
+					seen.Attackers = append(seen.Attackers, attacker)
+				}
+			} else if !strings.HasPrefix(object.Set.Name, "refused") {
+				break
+			} else if refused, ok := parseRefused(data); ok {
 				seen.Refused = append(seen.Refused, refused)
 			}
 		}
 	}
 	slices.SortFunc(seen.Refused, func(a, b Refused) int { return b.Last.Compare(a.Last) })
+	slices.SortFunc(seen.Attackers, func(a, b Attacker) int { return b.Until.Compare(a.Until) })
 	return seen, nil
+}
+
+func parseAttacker(data []byte) (Attacker, bool) {
+	var element struct {
+		Elem struct {
+			Val     netip.Addr
+			Comment string
+			Expires int64
+			Counter struct{ Packets uint64 }
+		}
+	}
+	err := json.Unmarshal(data, &element)
+	elem := element.Elem
+	return Attacker{Address: elem.Val, Reason: elem.Comment, Attempts: elem.Counter.Packets, Until: time.Now().Add(time.Duration(elem.Expires) * time.Second)}, err == nil
 }
 
 func parseRefused(data []byte) (Refused, bool) {

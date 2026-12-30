@@ -164,7 +164,7 @@ func TestStacks(t *testing.T) {
 	}
 	for name, want := range map[string]string{
 		"app-home_example_dev": "Host(`home.example.dev`) home", "app-photos_home_example_dev": "Host(`photos.home.example.dev`) home sign-in",
-		"app-blog_example_com": "Host(`blog.example.com`) no-user", "app-notes_home_example_dev": "Host(`notes.home.example.dev`) home no-user",
+		"app-blog_example_com": "Host(`blog.example.com`) limit no-user", "app-notes_home_example_dev": "Host(`notes.home.example.dev`) home no-user",
 		"app-wiki_home_example_dev": "Host(`wiki.home.example.dev`) home sign-in",
 	} {
 		router := config.HTTP.Routers[name]
