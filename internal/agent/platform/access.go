@@ -65,8 +65,9 @@ func (p *Platform) AllAccess(ctx context.Context) (map[string]Access, error) {
 	return store.LoadAll[Access](ctx, p.Store, KindAccess)
 }
 
-// SaveAccess gives an app access to OpenBao, or ends it if access has no services. It
-// takes effect when the app starts again.
+// SaveAccess says how an app gets its secrets when it starts again, and makes credentials if
+// it asks OpenBao itself. Those that it had before work until EndOldAccess, so that the
+// running app is not cut off.
 func (p *Platform) SaveAccess(ctx context.Context, actor, app string, access Access) error {
 	if len(access.Services) > 0 {
 		if err := p.Vault.Grant(ctx, app, access.Write); err != nil {
@@ -79,7 +80,27 @@ func (p *Platform) SaveAccess(ctx context.Context, actor, app string, access Acc
 	} else if err != nil {
 		return err
 	}
-	return errors.Join(p.Vault.Revoke(ctx, app), store.Remove(ctx, p.Store, actor, KindAccess, app))
+	return store.Remove(ctx, p.Store, actor, KindAccess, app)
+}
+
+// EndOldAccess ends all credentials of an app that it does not need any more.
+func (p *Platform) EndOldAccess(ctx context.Context, app string) error {
+	access, err := p.Access(ctx, app)
+	if err != nil {
+		return err
+	}
+	if len(access.Services) > 0 {
+		return p.Vault.EndOld(ctx, app)
+	}
+	return p.Vault.Revoke(ctx, app)
+}
+
+// EndAccess ends the access of an app to OpenBao.
+func (p *Platform) EndAccess(ctx context.Context, actor, app string) error {
+	if err := p.SaveAccess(ctx, actor, app, Access{}); err != nil {
+		return err
+	}
+	return p.EndOldAccess(ctx, app)
 }
 
 // vaultNetworks returns the networks in which apps reach OpenBao themselves.

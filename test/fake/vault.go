@@ -56,11 +56,17 @@ func (v *Vault) Access() []string {
 	return slices.Sorted(maps.Keys(v.access))
 }
 
-// Policy returns the name of the policy of a role, or nothing if there is no such role.
-func (v *Vault) Policy(role string) string {
+// Roles returns the names of the roles that begin with a prefix.
+func (v *Vault) Roles(prefix string) []string {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	return v.roles[role]
+	var roles []string
+	for role := range v.roles {
+		if strings.HasPrefix(role, prefix) {
+			roles = append(roles, role)
+		}
+	}
+	return roles
 }
 
 func (v *Vault) ServeHTTP(w http.ResponseWriter, r *http.Request) {

@@ -17,8 +17,8 @@ import (
 const (
 	// rolePrefix begins the names of the roles and policies that the agent can make.
 	rolePrefix = "app-"
-	// agentPrefix begins the names of its own roles. No app has a name with a dot.
-	agentPrefix = rolePrefix + "nodekeep."
+	// agentPrefix begins the names of its own roles. The name of an app comes before the dot.
+	agentPrefix = rolePrefix + "."
 	// firstAgentRole is the role of the agent on a node that began with version 1.0.
 	firstAgentRole = "nodekeep"
 	// agentPolicy lets the agent manage secrets, and the access of apps and of itself. As it
@@ -105,18 +105,20 @@ func (c *Client) newAccess(ctx context.Context, call caller) error {
 	if err := c.use(ctx, access); err != nil {
 		return err
 	}
-	var roles struct{ Keys []string }
-	if err := c.fetch(ctx, http.MethodGet, "auth/approle/role?list=true", nil, &roles); err != nil {
-		return err
-	}
-	for _, other := range roles.Keys {
+	roles, err := c.roles(ctx)
+	for _, other := range roles {
 		if other != role && (other == firstAgentRole || strings.HasPrefix(other, agentPrefix)) {
-			if err := c.asAgent(ctx).end(other); err != nil {
-				return err
-			}
+			err = errors.Join(err, c.asAgent(ctx).end(other))
 		}
 	}
-	return nil
+	return err
+}
+
+// roles returns the names of all roles.
+func (c *Client) roles(ctx context.Context) ([]string, error) {
+	var roles struct{ Keys []string }
+	err := c.fetch(ctx, http.MethodGet, "auth/approle/role?list=true", nil, &roles)
+	return roles.Keys, err
 }
 
 // use signs in with other credentials, and stores them if that works.
@@ -137,50 +139,78 @@ func (c *Client) use(ctx context.Context, access approle) error {
 }
 
 // Grant lets an app read its own secret from OpenBao, and nothing else. If write is set,
-// the app can change it too. Grant ends the access that the app had before, together with
-// its tokens, and stores the credentials at Access.
+// the app can change it too. Grant stores the credentials at Access. Those that the app had
+// before work until EndOld.
 func (c *Client) Grant(ctx context.Context, app string, write bool) error {
-	if err := c.Revoke(ctx, app); err != nil {
-		return err
+	if !plain(app) {
+		return fmt.Errorf("%q is not the name of an app", app)
 	}
 	rights := `"read"`
 	if write {
 		rights = `"create", "read", "update"`
 	}
 	policy := fmt.Sprintf("path \"%[1]s/data/%[2]s\" { capabilities = [%[3]s] }\npath \"%[1]s/metadata/%[2]s\" { capabilities = [\"read\"] }\n", mount, App(app), rights)
-	access, err := c.asAgent(ctx).register(rolePrefix+app, policy, false)
+	access, err := c.asAgent(ctx).register(rolePrefix+app+"."+unique(), policy, false)
 	if err != nil {
 		return err
 	}
-	_, err = c.Write(ctx, Access(app), map[string]string{"OPENBAO_ROLE_ID": access.RoleID, "OPENBAO_SECRET_ID": access.SecretID}, 0)
+	_, version, err := c.current(ctx, Access(app))
+	if err != nil {
+		return err
+	}
+	_, err = c.Write(ctx, Access(app), map[string]string{roleIDName: access.RoleID, "OPENBAO_SECRET_ID": access.SecretID}, version)
 	return err
 }
 
-// Revoke ends the access of an app to OpenBao, and takes the rights of its tokens.
-func (c *Client) Revoke(ctx context.Context, app string) error {
-	if !plain(app) {
-		return fmt.Errorf("%q is not the name of an app", app)
+// roleIDName is the variable in which an app finds its role.
+const roleIDName = "OPENBAO_ROLE_ID"
+
+// EndOld ends all credentials of an app but those at Access, and takes the rights of the
+// tokens that somebody has made with them.
+func (c *Client) EndOld(ctx context.Context, app string) error {
+	current, err := c.Values(ctx, Access(app))
+	if err != nil {
+		return err
 	}
-	return errors.Join(c.asAgent(ctx).end(rolePrefix+app), c.Delete(ctx, Access(app)))
+	roles, err := c.roles(ctx)
+	for _, role := range roles {
+		// A node that began with version 1.0 has roles without the dot.
+		if name := rolePrefix + app; role != name && !strings.HasPrefix(role, name+".") {
+			continue
+		}
+		var id approle
+		if failed := c.fetch(ctx, http.MethodGet, "auth/approle/role/"+role+"/role-id", nil, &id); failed != nil {
+			err = errors.Join(err, failed)
+		} else if id.RoleID != current[roleIDName] {
+			err = errors.Join(err, c.asAgent(ctx).end(role))
+		}
+	}
+	return err
+}
+
+// Revoke ends the access of an app to OpenBao.
+func (c *Client) Revoke(ctx context.Context, app string) error {
+	if err := c.Delete(ctx, Access(app)); err != nil {
+		return err
+	}
+	return c.EndOld(ctx, app)
 }
 
 // unique returns a part of a name that nobody has used before.
 func unique() string { return strings.ToLower(rand.Text()) }
 
-// register makes a role with the rights of a policy, and returns credentials for it. With
-// strict, its tokens have no other rights at all, not even to renew themselves.
+// register makes a role with the rights of a policy, and returns credentials for it. The name
+// must be new: tokens outlive their role, and would get the rights of the next one with that
+// name. With strict, tokens have no other rights at all, not even to renew themselves.
 func (call caller) register(role, policy string, strict bool) (approle, error) {
 	path := "auth/approle/role/" + role
-	// Tokens outlive their role, and have the rights of their policy. With a name that is new
-	// each time, an old token gets none of the new rights. The role comes first, because end
-	// finds the policy through it.
-	name := role + "." + unique()
+	// The role comes first, because end finds the policy through it.
 	if err := call.fetch(http.MethodPost, path, map[string]any{
-		"token_policies": name, "token_no_default_policy": strict, "token_ttl": "1h", "token_max_ttl": "24h", "secret_id_num_uses": 0, "secret_id_ttl": 0,
+		"token_policies": role, "token_no_default_policy": strict, "token_ttl": "1h", "token_max_ttl": "24h", "secret_id_num_uses": 0, "secret_id_ttl": 0,
 	}, nil); err != nil {
 		return approle{}, err
 	}
-	if err := call.fetch(http.MethodPut, "sys/policies/acl/"+name, map[string]string{"policy": policy}, nil); err != nil {
+	if err := call.fetch(http.MethodPut, "sys/policies/acl/"+role, map[string]string{"policy": policy}, nil); err != nil {
 		return approle{}, err
 	}
 	var access approle
@@ -203,6 +233,9 @@ func (call caller) end(role string) error {
 	}
 	// The role goes last, because only it knows the policies.
 	for _, policy := range current.Policies {
+		if policy != firstAgentRole && !strings.HasPrefix(policy, rolePrefix) {
+			continue // It is not from the agent.
+		}
 		if err := call.fetch(http.MethodDelete, "sys/policies/acl/"+policy, nil, nil); err != nil {
 			return err
 		}
