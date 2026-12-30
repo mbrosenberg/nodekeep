@@ -6,7 +6,6 @@ import { LogLevel, type Run, RunStatus, StepStatus, type Trial } from '../gen/no
 import { Button, ButtonLink, ChangeButton, ServerLink } from '../ui/action'
 import { clockWithSeconds, duration, nameOf } from '../ui/format'
 import { CopyText } from '../ui/copy-text'
-import { forgetSaved } from '../ui/draft'
 import { Icon, type IconName } from '../ui/icons'
 import { Log, type LogLine } from '../ui/log'
 import { useNotice } from '../ui/notice-context'
@@ -114,9 +113,6 @@ export function RunPage() {
   const leave = useWayBack()
   const running = run?.status === RunStatus.RUNNING
   const succeeded = run?.status === RunStatus.SUCCEEDED
-  useEffect(() => {
-    if (succeeded) forgetSaved(id)
-  }, [id, succeeded])
   const path = [{ title: 'History', link: { to: '/history' } as const }]
   if (!run) {
     return (

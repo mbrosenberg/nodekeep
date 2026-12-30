@@ -92,7 +92,9 @@ function Parts({ app }: { app: BackupItem }) {
 }
 
 function PartsForm({ app, parts }: { app: BackupItem; parts: BackupPart[] }) {
-  const { draft: { skipped }, change, savedBy } = useDraft('parts', { skipped: parts.filter((part) => part.skipped).map((part) => part.name) })
+  const { draft, change, savedBy } = useDraft('parts', { skipped: parts.filter((part) => part.skipped).map((part) => part.name) })
+  // A new Compose file may have dropped a part.
+  const skipped = draft.skipped.filter((name) => parts.some((part) => part.name === name))
   const propose = usePropose(undefined, savedBy)
   const changed = parts.some((part) => part.skipped !== skipped.includes(part.name))
   return (

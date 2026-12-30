@@ -39,7 +39,7 @@ function TargetForm({ target, options: { disks, publicKey } }: { target?: Backup
   const current = kindOf(place)
   const saved = place?.case === 'folder' ? place.value : undefined
   const { draft, change, savedBy } = useDraft('target', {
-    kind: current ?? (disks.length > 0 ? 'disk' : 'folder'),
+    kind: current,
     disk: saved?.disk,
     diskPath: (saved?.disk && saved.path) || '/nodekeep',
     path: (!saved?.disk && saved?.path) || '/var/backups/nodekeep',
@@ -51,7 +51,7 @@ function TargetForm({ target, options: { disks, publicKey } }: { target?: Backup
     // Only for a place with backups of another Nodekeep.
     recoveryKey: undefined as string | undefined,
   })
-  const { kind, diskPath, path, server, bucket, rest, user, password, recoveryKey } = draft
+  const { kind = disks.length > 0 ? 'disk' : 'folder', diskPath, path, server, bucket, rest, user, password, recoveryKey } = draft
   const changeServer = (part: Partial<typeof server>) => change({ server: { ...server, ...part } })
   const changeBucket = (part: Partial<typeof bucket>) => change({ bucket: { ...bucket, ...part } })
   // The list can still change, and the form shows its first disk.

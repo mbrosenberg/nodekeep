@@ -150,9 +150,10 @@ export function AddKeyPage() {
 }
 
 function KeyForm({ node }: { node: GetNodeResponse }) {
+  const { draft, change, savedBy } = useDraft('key', { user: '', key: '' })
+  const { key } = draft
   // Root usually cannot sign in over SSH.
-  const { draft, change, savedBy } = useDraft('key', { user: node.users.find((user) => user.name !== 'root')?.name ?? 'root', key: '' })
-  const { user, key } = draft
+  const user = (node.users.find(({ name }) => name === draft.user) ?? node.users.find(({ name }) => name !== 'root'))?.name ?? 'root'
   const { propose } = useForm({ to: '/nodes/system' }, savedBy)
   const save = (event: FormEvent) => {
     event.preventDefault()

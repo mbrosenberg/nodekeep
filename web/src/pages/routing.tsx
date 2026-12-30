@@ -141,7 +141,8 @@ export function AddressPage() {
 function AddressForm({ host, route, suggested, domain }: { host?: string; route?: Route; suggested?: string; domain: string }) {
   const apps = useWorkloads({ enabled: !route }).data?.apps ?? []
   const { draft, change, savedBy } = useDraft('address', { chosen: route?.app ?? suggested, route: draftOf(route) })
-  const name = draft.chosen ?? apps[0]?.name ?? ''
+  // The list can still change, and the form shows the first of it.
+  const name = (apps.find(({ name }) => name === draft.chosen) ?? apps[0])?.name ?? draft.chosen ?? ''
   const app = useApp(name).data
   const services = app?.composition?.services ?? []
   const shown = withContainer(draft.route, services, app?.routes)

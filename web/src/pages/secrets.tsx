@@ -101,9 +101,10 @@ export function SecretListPage() {
 }
 
 function AccessRow({ access }: { access: SecretAccess }) {
+  const { draft, change, savedBy } = useDraft(`access of ${access.app}`, { direct: access.services, write: access.canWrite })
+  const { write } = draft
   // A new Compose file may have dropped a service that had access.
-  const { draft, change, savedBy } = useDraft(`access of ${access.app}`, { direct: access.services.filter((name) => access.availableServices.includes(name)), write: access.canWrite })
-  const { direct, write } = draft
+  const direct = draft.direct.filter((name) => access.availableServices.includes(name))
   const propose = usePropose(undefined, savedBy)
   const changed = write !== access.canWrite || direct.toSorted().join() !== access.services.toSorted().join()
   return (
@@ -246,10 +247,13 @@ export function AddSecretPage() {
 }
 
 function AddSecret({ owners, initial, name: asked }: { owners: SecretOwner[]; initial?: string; name?: string }) {
-  const { draft, change, savedBy } = useDraft('secret', { path: initial ?? owners[0]?.path ?? '', name: asked ?? '', way: 'own' as Way, value: '', file: '' })
-  const { path, name, way, value, file } = draft
+  const { draft, change, savedBy } = useDraft('secret', { path: initial, name: asked ?? '', way: 'own' as Way, value: '', file: '' })
+  const { name, way, value, file } = draft
   const { propose, cancel } = useForm({ to: '/secrets' }, savedBy)
-  const fixed = owners.find((owner) => owner.path === path)?.only
+  // The list can still change, and the form shows the first of it.
+  const owner = owners.find(({ path }) => path === draft.path) ?? owners[0]
+  const path = owner?.path ?? ''
+  const fixed = owner?.only
   const chosen: Way = fixed ? 'own' : way
   const many = parseEnv(file)
   const values = chosen === 'file' ? many : [{ name: fixed || name.trim(), value: chosen === 'random' ? '' : value }]

@@ -143,9 +143,11 @@ export function PersonPage() {
 function PersonForm({ person, groups }: { person?: Person; groups: Group[] }) {
   const { draft, change, savedBy } = useDraft('person', { name: person?.name ?? '', email: person?.email ?? '', username: '', groups: person?.groups ?? [], blocked: person?.blocked ?? false })
   const { propose, cancel } = useForm({ to: '/people' }, savedBy)
+  // Somebody may have removed a group.
+  const chosen = draft.groups.filter((name) => groups.some((group) => group.name === name))
   const save = (event: FormEvent) => {
     event.preventDefault()
-    propose.mutate({ case: 'savePerson', value: { person: { id: person?.id, ...draft } } })
+    propose.mutate({ case: 'savePerson', value: { person: { id: person?.id, ...draft, groups: chosen } } })
   }
   return (
     <form onSubmit={save} className="flex flex-col gap-6">
@@ -157,7 +159,7 @@ function PersonForm({ person, groups }: { person?: Person; groups: Group[] }) {
         </Fields>
       </Section>
       <Section title="Groups">
-        <GroupChoice groups={groups} chosen={draft.groups} onChange={(groups) => change({ groups })} text={opens} />
+        <GroupChoice groups={groups} chosen={chosen} onChange={(groups) => change({ groups })} text={opens} />
       </Section>
       {person && (
         <div className="card">
