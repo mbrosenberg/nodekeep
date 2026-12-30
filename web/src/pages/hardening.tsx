@@ -193,24 +193,21 @@ function Fixable({ rules }: { rules: HardeningRule[] }) {
   )
 }
 
-/** What the user has to know before the fix of several rules, also of those that are folded. The number tells how many there are, because the list scrolls. */
+/** What the user has to know before the fix of several rules, also of those that are folded. */
 function Effects({ rules }: { rules: HardeningRule[] }) {
-  const title = useId()
   const effects = effectsOf(rules)
   if (effects.length === 0) return null
   return (
-    <div className="flex flex-col gap-1.5 font-sans">
-      <p id={title} className="text-muted">
-        {count(effects.length, 'thing')} to know before a fix
-      </p>
-      <ul aria-labelledby={title} tabIndex={0} className="border-line flex max-h-32 flex-col gap-1 overflow-y-auto border-l pl-3">
+    <details className="font-sans">
+      <summary className="text-muted cursor-pointer">{count(effects.length, 'thing')} to know before a fix</summary>
+      <ul className="border-line mt-2 flex max-h-60 flex-col gap-1 overflow-y-auto border-l pl-3">
         {effects.map(([effect, titles]) => (
           <li key={effect}>
             {effect} <span className="text-muted">{titles.length > 1 ? count(titles.length, 'rule') : titles[0]}</span>
           </li>
         ))}
       </ul>
-    </div>
+    </details>
   )
 }
 

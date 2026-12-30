@@ -155,10 +155,12 @@ test('fixes only the rules that somebody has chosen', async ({ page }) => {
 
 test('says what a fix does besides, also while the rules are folded', async ({ page }) => {
   await check(page)
-  const effects = page.getByRole('list', { name: /to know before a fix$/ })
+  const effects = page.locator('details', { hasText: /to know before a fix/ })
+  await effects.locator('summary').click()
   await expect(effects).toContainText('It goes back by itself unless you press Keep.')
   await page.getByRole('checkbox', { name: 'Choose all of Services and packages' }).check()
   await expect(page.getByRole('button', { name: 'Fix selected' })).toBeVisible()
+  await effects.locator('summary').click()
   await expect(effects.getByRole('listitem')).toHaveText(['Computers that use these files over the network lose them. No file sharing without an app', 'It removes telnet. No programs for old protocols'])
   await page.getByRole('checkbox', { name: 'Choose all of Services and packages' }).uncheck()
   await page.getByRole('checkbox', { name: 'Choose all of Files and rights' }).check()
