@@ -251,6 +251,13 @@ func (e *Engine) Runs(name string) bool {
 	return e.find(name).Running
 }
 
+// Paused is like Runs, for a container that stands still.
+func (e *Engine) Paused(name string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.find(name).Paused
+}
+
 // up starts the containers of a project, like Docker Compose does: only those that have
 // changed are new.
 func (e *Engine) up(project string, wanted []*Container, only []string, log func(string)) error {

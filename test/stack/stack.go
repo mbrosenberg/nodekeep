@@ -139,7 +139,7 @@ func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err er
 func (s *Stack) startAgent(ctx context.Context, first bool, watch func(event string) error) (err error) {
 	alive, end := context.WithCancel(ctx)
 	if !first {
-		s.life.programs.Wait()
+		s.life.wait()
 	}
 	life, dir := newLife(), s.dir
 	life.watch = watch

@@ -27,7 +27,9 @@ type life struct {
 	// programs are those that run.
 	programs sync.WaitGroup
 
-	mu sync.Mutex
+	// watching lets watch learn about one call after the other.
+	watching sync.Mutex
+	mu       sync.Mutex
 	// watch learns about each call before it happens. It can let it fail, or kill the agent.
 	watch func(event string) error
 }
@@ -48,11 +50,15 @@ func (l *life) meet(event string) error {
 	watch := l.watch
 	l.mu.Unlock()
 	var err error
-	if !l.dead() && watch != nil {
-		err = watch(event)
-	}
-	if errors.Is(err, errKilled) {
-		l.kill()
+	if watch != nil {
+		l.watching.Lock()
+		if !l.dead() {
+			err = watch(event)
+		}
+		if errors.Is(err, errKilled) {
+			l.kill()
+		}
+		l.watching.Unlock()
 	}
 	if l.dead() {
 		select {}
@@ -98,13 +104,31 @@ type runner struct {
 	life *life
 }
 
-// run runs a program. The next agent has to wait for its end, because the program of a dead agent
-// ends together with that, which this stand-in cannot do.
+// begin counts a program that is about to run. It does not return if the agent is dead.
+func (l *life) begin() {
+	l.mu.Lock()
+	if l.dead() {
+		l.mu.Unlock()
+		select {}
+	}
+	l.programs.Add(1)
+	l.mu.Unlock()
+}
+
+// wait returns when nothing of a dead agent goes on. Its programs would end together with it,
+// which these stand-ins cannot do.
+func (l *life) wait() {
+	<-l.killed
+	l.mu.Lock() // The kill has it until all is stopped.
+	defer l.mu.Unlock()
+	l.programs.Wait()
+}
+
 func (r runner) run(c command.Command, do func() error) error {
 	if err := r.life.meet("run " + strings.Join(c.Args, " ")); err != nil {
 		return err
 	}
-	r.life.programs.Add(1)
+	r.life.begin()
 	defer r.life.programs.Done()
 	return do()
 }

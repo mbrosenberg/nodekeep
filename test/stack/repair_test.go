@@ -182,7 +182,7 @@ func TestRestorationIsInterrupted(t *testing.T) {
 	}{
 		"Before the backup": {at: func(*Stack, string) moment { return before(resticSave) }, unchanged: true},
 		"While the database is copied": {at: func(s *Stack, _ string) moment {
-			return func(event string) bool { return before(resticSave)(event) && s.Engine.Find("photos-db").Paused }
+			return func(event string) bool { return before(resticSave)(event) && s.Engine.Paused("photos-db") }
 		}, unchanged: true},
 		"Before the stop":         {at: func(*Stack, string) moment { return before(composeDown) }},
 		"After the stop":          {at: func(*Stack, string) moment { return after(before(composeDown)) }},
@@ -210,7 +210,7 @@ func TestRestorationIsInterrupted(t *testing.T) {
 			id := b.killDuring(restoreApp(b.saved("photos")[0].GetId(), false), at)
 			b.restart(nil)
 			run := b.repaired(id)
-			b.eventually("the database goes on", func() bool { return !s.Engine.Find("photos-db").Paused })
+			b.eventually("the database goes on", func() bool { return !s.Engine.Paused("photos-db") })
 			b.photosRun()
 			password := s.Vault.Get("apps/photos")["DB_PASSWORD"]
 			if test.done {

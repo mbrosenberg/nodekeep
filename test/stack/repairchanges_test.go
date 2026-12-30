@@ -285,16 +285,16 @@ func TestRestorationOfRemovedAppIsInterrupted(t *testing.T) {
 // TestBackupIsInterrupted lets a database go on that a backup has paused.
 func TestBackupIsInterrupted(t *testing.T) {
 	s, b, _ := withBackups(t)
-	b.killDuring(backUp("photos"), func(event string) bool { return before(resticSave)(event) && s.Engine.Find("photos-db").Paused })
+	b.killDuring(backUp("photos"), func(event string) bool { return before(resticSave)(event) && s.Engine.Paused("photos-db") })
 	b.restart(func(event string) error {
 		if strings.HasPrefix(event, "docker") {
 			return os.ErrDeadlineExceeded
 		}
 		return nil
 	})
-	if !s.Engine.Find("photos-db").Paused {
+	if !s.Engine.Paused("photos-db") {
 		t.Fatal("the database is not paused")
 	}
 	s.life.onEvent(nil)
-	b.eventually("the database goes on", func() bool { return !s.Engine.Find("photos-db").Paused })
+	b.eventually("the database goes on", func() bool { return !s.Engine.Paused("photos-db") })
 }
