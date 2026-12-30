@@ -19,6 +19,19 @@ message GetBackupsResponse {
   optional uint64 free_bytes = 4;
   // Why the backups could not be read the last time. Empty if they could.
   string problem = 5;
+  // Absent if there is only one place.
+  SecondBackupPlace second = 6;
+}
+
+// SecondBackupPlace gets a copy of every backup.
+message SecondBackupPlace {
+  BackupTarget target = 1;
+  // When it had all backups. Absent if it never had.
+  google.protobuf.Timestamp copy_time = 2;
+  // Why it did not get the new ones the last time. Empty if it did.
+  string problem = 3;
+  // Absent if the place does not say it.
+  optional uint64 free_bytes = 4;
 }
 
 // BackupTarget is where backups go.
@@ -32,6 +45,8 @@ message BackupTarget {
   }
   // Such as "/nodekeep on Example Disk". Only in answers.
   string title = 5;
+  // Whether it is on the same disk as the apps, and so gets lost with them. Only in answers.
+  bool with_apps = 6;
 }
 
 message BackupFolder {
@@ -128,7 +143,7 @@ message BackupPart {
 
 // SetBackupTarget says where backups go, or that there are none.
 message SetBackupTarget {
-  // Absent to stop backups. Those that exist stay where they are.
+  // Absent to stop backups, or only the copies. Those that exist stay where they are.
   BackupTarget target = 1;
   // Name of the user, or ID of the access key.
   string user = 2;
@@ -137,7 +152,13 @@ message SetBackupTarget {
   // Recovery key of the node that has made the backups which are there already, if it was
   // another one.
   string recovery_key = 4 [debug_redact = true];
+  // Whether this is about the second place, which gets a copy of every backup.
+  bool second = 5;
 }
+
+// SwapBackupTargets makes the second place the first one, for example because that one is
+// broken. The other place gets the copies then.
+message SwapBackupTargets {}
 
 // SkipBackupParts chooses what the backups of an app leave out.
 message SkipBackupParts {

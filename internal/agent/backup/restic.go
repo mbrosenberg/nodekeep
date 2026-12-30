@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -42,7 +43,7 @@ const (
 
 // What is wrong with a repository, as restic says it with its exit code.
 var (
-	errNoRepository = errors.New("there are no backups yet")
+	errNoRepository = errors.New("there are no backups in this place")
 	errWrongKey     = fault.New("There are backups of another Nodekeep already. Enter its recovery key, or choose another place.")
 	errOtherKey     = fault.New("This recovery key does not open the backups that are there.")
 	errIncomplete   = errors.New("some files are missing")
@@ -64,6 +65,9 @@ type repository struct {
 	env     []string // NAME=value
 	options []string
 	secrets []string
+	// known is the file with the keys of servers, and knownKey that of this one. Both are
+	// empty for other places.
+	known, knownKey string
 }
 
 func (r repository) command(timeout time.Duration, args ...string) command.Command {
@@ -151,11 +155,23 @@ func (r repository) stream(ctx context.Context, log Log, args ...string) (messag
 }
 
 // prepare makes the repository if there is none. It adds the key of this node if another
-// one has made the backups, whose key the user knows. dir is in memory.
-func (r repository) prepare(ctx context.Context, dir, other string) error {
+// one has made the backups, whose key the user knows. dir is in memory. A new repository cuts
+// files into the same parts as like, if there is one. Whatever goes to both needs its space
+// only once. Both cannot be the same.
+func (r repository) prepare(ctx context.Context, dir, other string, like *repository) error {
 	_, err := r.query(ctx, "cat", "config")
+	if err == nil && like != nil {
+		return r.differs(ctx, *like)
+	}
 	if errors.Is(err, errNoRepository) {
-		_, err = r.query(ctx, "init")
+		args := []string{"init"}
+		if like != nil {
+			if r, err = r.reading(*like); err != nil {
+				return err
+			}
+			args = append(args, "--copy-chunker-params")
+		}
+		_, err = r.query(ctx, args...)
 		return err
 	}
 	if !errors.Is(err, errWrongKey) || other == "" {
@@ -170,6 +186,20 @@ func (r repository) prepare(ctx context.Context, dir, other string) error {
 		return err
 	}
 	return r.addKey(ctx, dir, own)
+}
+
+// differs returns an error if another repository is the same one. There can be several ways to
+// a place, such as the name and the address of a server.
+func (r repository) differs(ctx context.Context, other repository) error {
+	own, err := r.query(ctx, "--no-lock", "cat", "config")
+	if err != nil {
+		return err
+	}
+	config, err := other.query(ctx, "--no-lock", "cat", "config")
+	if err == nil && bytes.Equal(own, config) {
+		err = errSame
+	}
+	return err
 }
 
 // mark keeps a repository on this node out of all backups.
@@ -289,10 +319,31 @@ func (r repository) readAll(ctx context.Context, log Log, id string) error {
 	return err
 }
 
+// policy says which backups are not too old.
+var policy = []string{"--host", hostname, "--group-by", "tags", "--keep-within", "3d", "--keep-daily", "14", "--keep-weekly", "8", "--keep-monthly", "12"}
+
+// old returns the IDs of the backups that keep would remove.
+func (r repository) old(ctx context.Context) (ids []string, err error) {
+	output, err := r.query(ctx, append([]string{"--no-lock", "forget", "--dry-run"}, policy...)...)
+	if err != nil {
+		return nil, err
+	}
+	var groups []struct{ Remove []snapshot }
+	if json.Unmarshal(output, &groups) != nil {
+		return nil, errAnswer
+	}
+	for _, group := range groups {
+		for _, s := range group.Remove {
+			ids = append(ids, s.ID)
+		}
+	}
+	return ids, nil
+}
+
 // keep removes backups that are too old, and drafts. With clean, it also frees their space,
 // which takes a while.
 func (r repository) keep(ctx context.Context, log Log, drafts []string, clean bool) error {
-	calls := [][]string{{"--host", hostname, "--group-by", "tags", "--keep-within", "3d", "--keep-daily", "14", "--keep-weekly", "8", "--keep-monthly", "12"}}
+	calls := [][]string{policy}
 	if len(drafts) > 0 {
 		calls = append(calls, drafts)
 	}
