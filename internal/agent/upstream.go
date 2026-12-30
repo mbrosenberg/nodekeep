@@ -36,7 +36,7 @@ func (s *service) findUpstream(ctx context.Context, name string, run *change.Run
 // rememberUpstream looks at the repository of a new app, so that later scans know what is new
 // there. An app that had the name before can have left something else.
 func (s *service) rememberUpstream(name string) change.Step {
-	return change.Step{Title: "Remember the Compose file of the repository", Do: func(ctx context.Context, run *change.Run) error {
+	return change.Step{Title: "Remember the Compose file of the repository", Extra: true, Do: func(ctx context.Context, run *change.Run) error {
 		err := s.Store.RemoveFact(ctx, factUpstream, name)
 		if err == nil {
 			err = s.findUpstream(ctx, name, run)

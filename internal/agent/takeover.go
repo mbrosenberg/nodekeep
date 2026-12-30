@@ -3,6 +3,7 @@ package agent
 import (
 	"cmp"
 	"context"
+	"errors"
 	"slices"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
@@ -84,14 +85,48 @@ func (s *service) setAsideStep(containers []docker.Container) change.Step {
 	}}
 }
 
+const removeOldTitle = "Remove the containers from before"
+
 func (s *service) removeOldStep(containers []docker.Container) change.Step {
-	return change.Step{Title: "Remove the containers from before", Do: func(ctx context.Context, run *change.Run) error {
-		for _, container := range containers {
-			// The app works already, so this must not take it back.
-			if err := s.Docker.Remove(ctx, container.ID); err != nil {
-				run.Warn("Nodekeep cannot remove " + aside(container.Name) + ". Remove it under Docker.")
-			}
-		}
+	return change.Step{Title: removeOldTitle, Do: func(ctx context.Context, run *change.Run) error {
+		s.removeOld(ctx, run, namesOf(containers))
 		return nil
 	}}
+}
+
+// removeOld removes the containers whose place an app has taken. It works already, so nothing
+// here must take it back.
+func (s *service) removeOld(ctx context.Context, run *change.Run, names []string) {
+	for _, name := range names {
+		old, err := s.Docker.Named(ctx, aside(name))
+		if err == nil {
+			err = s.Docker.Remove(ctx, old.ID)
+		}
+		if err != nil && !errors.Is(err, docker.ErrNotFound) {
+			run.Warn("Nodekeep cannot remove " + aside(name) + ". Remove it under Docker.")
+		}
+	}
+}
+
+// bringOldBack gives containers their names back, and starts those in running.
+func (s *service) bringOldBack(ctx context.Context, names, running []string) error {
+	containers, err := s.Docker.List(ctx)
+	if err != nil {
+		return err
+	}
+	var start []docker.Container
+	for _, name := range names {
+		i := slices.IndexFunc(containers, func(c docker.Container) bool { return c.Name == aside(name) })
+		if i >= 0 {
+			if err := s.Docker.Rename(ctx, containers[i].ID, name); err != nil {
+				return err
+			}
+		} else if i = slices.IndexFunc(containers, func(c docker.Container) bool { return c.Name == name }); i < 0 {
+			continue // Somebody has removed it.
+		}
+		if slices.Contains(running, name) && !runs(containers[i]) {
+			start = append(start, containers[i])
+		}
+	}
+	return s.startAll(ctx, start)
 }

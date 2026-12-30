@@ -10,6 +10,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
 	"github.com/mbrosenberg/nodekeep/internal/agent/backup"
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
+	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
@@ -125,7 +126,11 @@ func (s *service) planSignOn(user store.User, a *signingApp, title string, signO
 	}}, s.refreshStep()}
 	if restarts {
 		plan.Downtime = a.app.Title + " is not reachable for a few seconds."
-		plan.Steps = append(plan.Steps, change.Step{Title: "Start " + a.app.Title + " again, and test it", Do: s.startAgain(user, a)})
+		plan.Steps = append(plan.Steps, change.Step{Title: "Start " + a.app.Title + " again, and test it", Do: s.startAgain(user, a), Settles: true})
+		guard := s.repairer(a.name).guard(nil)
+		for i := range plan.Steps {
+			plan.Steps[i].Guard = guard
+		}
 	}
 	plan.Expect(func(ctx context.Context) error {
 		return errors.Join(
@@ -297,8 +302,13 @@ func (s *service) newIssuerStep(user store.User) change.Step {
 			run.Warn("If you have entered the address of the sign-in in the settings of " + a.app.Title + ", change it there to " + a.settings.Issuer() + ".")
 			return nil
 		}
-		if len(inState(app.containers, true)) == 0 {
-			return nil // It gets the new address when the user starts it.
+		if err := s.incomplete(app.name); err != nil {
+			return err
+		}
+		// Those that somebody has stopped get the new address when they start again. A container
+		// that never ran is what an interrupted start has left behind.
+		if len(app.containers) > 0 && !slices.ContainsFunc(app.containers, func(c docker.Container) bool { return runs(c) || c.State == "created" }) {
+			return nil
 		}
 		return s.startAgain(user, a)(ctx, run)
 	}

@@ -155,6 +155,7 @@ func NewServer(opts Options) *Server {
 	s.registerPlaybooks()
 	s.registerMessages()
 	s.registerRelease()
+	s.registerRepairs()
 
 	mux := http.NewServeMux()
 	options := connect.WithHandlerOptions(connect.WithInterceptors(errorInterceptor{}), connect.WithReadMaxBytes(maxRequestBytes))

@@ -1,0 +1,134 @@
+package stack
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/command"
+	"github.com/mbrosenberg/nodekeep/test/fake"
+)
+
+// errKilled is what a watcher returns to end the agent at once, as a power failure does.
+var errKilled = errors.New("the agent is killed")
+
+// life is the time from a start of the agent to its end. All that the agent asks for goes
+// through it: programs, Docker, and OpenBao. After a kill, nothing answers any more, so that
+// what was in progress never goes on.
+type life struct {
+	// stop ends what belongs to the agent alone, in reverse order.
+	stop []func()
+	// killed is closed after a kill.
+	killed chan struct{}
+
+	mu sync.Mutex
+	// watch learns about each call before it happens. It can let it fail, or kill the agent.
+	watch func(event string) error
+}
+
+func newLife() *life { return &life{killed: make(chan struct{})} }
+
+// onEvent sets who learns about the calls of the agent. Events begin with "run", "docker", or
+// "openbao".
+func (l *life) onEvent(watch func(event string) error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.watch = watch
+}
+
+// meet tells about a call. It does not return if the agent is dead.
+func (l *life) meet(event string) error {
+	l.mu.Lock()
+	watch := l.watch
+	l.mu.Unlock()
+	var err error
+	if !l.dead() && watch != nil {
+		err = watch(event)
+	}
+	if errors.Is(err, errKilled) {
+		l.kill()
+	}
+	if l.dead() {
+		select {}
+	}
+	return err
+}
+
+func (l *life) dead() bool {
+	select {
+	case <-l.killed:
+		return true
+	default:
+		return false
+	}
+}
+
+func (l *life) kill() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.dead() {
+		return
+	}
+	close(l.killed)
+	for i := len(l.stop) - 1; i >= 0; i-- {
+		l.stop[i]()
+	}
+}
+
+// handler is a service that only this agent asks.
+func (l *life) handler(name string, service http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := l.meet(name + " " + r.Method + " " + r.URL.Path); err != nil {
+			http.Error(w, `{"message":"`+err.Error()+`","errors":["`+err.Error()+`"]}`, http.StatusServiceUnavailable)
+			return
+		}
+		service.ServeHTTP(w, r)
+	})
+}
+
+// runner is the host for this agent.
+type runner struct {
+	*fake.Host
+	life *life
+}
+
+func (r runner) meet(c command.Command) error { return r.life.meet("run " + strings.Join(c.Args, " ")) }
+
+func (r runner) Output(ctx context.Context, c command.Command) ([]byte, error) {
+	if err := r.meet(c); err != nil {
+		return nil, err
+	}
+	return r.Host.Output(ctx, c)
+}
+
+func (r runner) Pipe(ctx context.Context, c command.Command, to io.Writer) error {
+	if err := r.meet(c); err != nil {
+		return err
+	}
+	return r.Host.Pipe(ctx, c, to)
+}
+
+func (r runner) Stream(ctx context.Context, c command.Command, yield func(string)) error {
+	if err := r.meet(c); err != nil {
+		return err
+	}
+	return r.Host.Stream(ctx, c, yield)
+}
+
+// every does something again and again until the agent ends.
+func every(ctx context.Context, do func(context.Context) error) {
+	ticker := time.NewTicker(20 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		_ = do(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}

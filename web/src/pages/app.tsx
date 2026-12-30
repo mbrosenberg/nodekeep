@@ -2,7 +2,7 @@ import { Link, useParams } from '@tanstack/react-router'
 import { type FormEvent, type ReactNode, useState } from 'react'
 import { api, Topic, useCall } from '../api'
 import type { App, AppService } from '../gen/nodekeep/v1/app_pb'
-import type { Container, Workload } from '../gen/nodekeep/v1/workload_pb'
+import type { Container, Interruption, Workload } from '../gen/nodekeep/v1/workload_pb'
 import { Actions, Button, ButtonLink, ChangeButton, ServerLink } from '../ui/action'
 import { useDraft } from '../ui/draft'
 import { LiveLog } from '../ui/live-log'
@@ -48,7 +48,7 @@ function AppPage({ children }: { children: (shown: Shown) => ReactNode }) {
               <>
                 {containers && <UpdateButton subject={app.title} workload={name} containers={containers} />}
                 {containers && <CheckVersions containers={containers} />}
-                {workload && <Power subject={app.title} workload={name} containers={workload.containers} canStop={workload.canStop} />}
+                {workload && <Power subject={app.title} workload={name} containers={workload.containers} canStop={workload.canStop} gone={workload.interruption?.incomplete} />}
                 {route && <ServerLink word="Open" href={addressOf(route.host)} label={`Open ${app.title}`} away />}
               </>
             }
@@ -70,13 +70,26 @@ function AppPage({ children }: { children: (shown: Shown) => ReactNode }) {
   )
 }
 
+/** An app that waits for its repair after an interruption. */
+function Interrupted({ title, name, interruption }: { title: string; name: string; interruption: Interruption }) {
+  return (
+    <Note
+      title={interruption.incomplete ? `${title} stays stopped, because its data may be incomplete` : `${title} is not repaired yet`}
+      action={<ChangeButton word="Try again" subject={`to repair ${title}`} change={{ case: 'repairWorkload', value: { workload: name } }} />}
+    >
+      “{interruption.runTitle}” was interrupted. {interruption.problem}
+      {interruption.nextTime && ` Nodekeep tries again ${when(interruption.nextTime)}.`}
+    </Note>
+  )
+}
+
 function Containers({ workload }: { workload: Workload }) {
   return (
     <Table<Container>
       label="Containers"
       rows={workload.containers}
       rowKey={(container) => container.name}
-      empty="Its containers are gone. Start it again with a change in its configuration."
+      empty={workload.interruption ? 'Its containers are gone.' : 'Its containers are gone. Start it again with a change in its configuration.'}
       columns={[
         { title: 'Container', cell: (container) => <ContainerName managed container={container} /> },
         { title: 'State', cell: (container) => <ContainerStatus container={container} /> },
@@ -135,11 +148,13 @@ export function AppOverviewPage() {
               {app.composition.error}
             </Note>
           )}
-          {workload?.problem && (
+          {workload?.interruption ? (
+            <Interrupted title={app.title} name={app.name} interruption={workload.interruption} />
+          ) : workload?.problem ? (
             <Note title={`${app.title} does not work`} action={<ButtonLink word="Open logs" to="/apps/$name/logs" params={{ name: app.name }} />}>
               {workload.problem}
             </Note>
-          )}
+          ) : null}
           {app.source && app.sourceChange && (
             <Note tone="good" title={`compose.yaml has changed in ${app.source.repository}`} action={<ButtonLink word="Show" to="/apps/$name/compose" params={{ name: app.name }} search={{ repository: true }} />}>
               {app.sourceChange.ref} has {count(app.sourceChange.changes.length, 'line')} that differ. {app.title} goes on with its own file until you save another one.

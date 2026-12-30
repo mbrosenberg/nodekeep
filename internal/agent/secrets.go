@@ -436,7 +436,7 @@ func (s *service) planSecrets(ctx context.Context, path, title string, edit func
 		plan.Expect(unchanged)
 		return plan, nil
 	}
-	steps, err := s.databaseSteps(ctx, plan, name, file, before, after)
+	steps, databases, err := s.databaseSteps(ctx, plan, name, file, before, after)
 	if err != nil {
 		return nil, err
 	}
@@ -448,6 +448,12 @@ func (s *service) planSecrets(ctx context.Context, path, title string, edit func
 			return err
 		}
 		return s.Apps.Deploy(ctx, name, app, run.Log)
+	}
+	guard := s.repairer(name).guard(func(repair *nodekeepv1.RepairWorkload) {
+		repair.Secrets, repair.Databases = &undo.Version, databases
+	})
+	for i := range plan.Steps {
+		plan.Steps[i].Guard, plan.Steps[i].Settles = guard, i == len(plan.Steps)-1
 	}
 	plan.Expect(unchanged)
 	plan.Downtime = app.Title + " is not reachable for a few seconds."
@@ -475,7 +481,7 @@ func (s *service) usePlatformSecrets(ctx context.Context, plan *change.Plan, pat
 		}
 		plan.Locks = append(plan.Locks, workloadLock(service.Name))
 		start := func(ctx context.Context, run *change.Run) error { return s.Platform.Deploy(ctx, service.Name, run.Log) }
-		plan.Steps = append(plan.Steps, change.Step{Title: "Start " + service.Title + " again", Disconnects: service.Front, Do: start})
+		plan.Steps = append(plan.Steps, change.Step{Title: "Start " + service.Title + " again", Disconnects: service.Front, Do: start, Guard: startsService(service.Name)})
 		// Whatever fails, it has to run with the old value again.
 		restore := plan.Steps[0].Undo
 		plan.Steps[0].Undo = func(ctx context.Context, run *change.Run) error {
@@ -488,17 +494,17 @@ func (s *service) usePlatformSecrets(ctx context.Context, plan *change.Plan, pat
 	return nil
 }
 
-// databaseSteps change the password inside of a PostgreSQL database.
-func (s *service) databaseSteps(ctx context.Context, plan *change.Plan, app string, file *apps.File, before, after map[string]string) ([]change.Step, error) {
+// databaseSteps change the password inside of the PostgreSQL databases of an app, and names
+// their containers.
+func (s *service) databaseSteps(ctx context.Context, plan *change.Plan, app string, file *apps.File, before, after map[string]string) (steps []change.Step, databases []string, err error) {
 	_, definition, err := s.Apps.Define(ctx, app, file.String(), after)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	_, old, err := s.Apps.Define(ctx, app, file.String(), before)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var steps []change.Step
 	for i, service := range definition.Services {
 		was := old.Services[i]
 		kind := service.Database()
@@ -511,26 +517,26 @@ func (s *service) databaseSteps(ctx context.Context, plan *change.Plan, app stri
 			plan.Warnings = append(plan.Warnings, service.Container+" keeps its old password, because this database reads the variable only once. Change the password in the database too.")
 			continue
 		}
-		password, previous := service.Variable("POSTGRES_PASSWORD"), was.Variable("POSTGRES_PASSWORD")
-		user := cmp.Or(service.Variable("POSTGRES_USER"), "postgres")
-		database := cmp.Or(service.Variable("POSTGRES_DB"), user)
-		set := func(password string) func(context.Context, *change.Run) error {
-			return func(ctx context.Context, _ *change.Run) error {
-				return s.setPostgresPassword(ctx, service.Container, user, database, password)
-			}
+		set := func(service apps.Service) func(context.Context, *change.Run) error {
+			return func(ctx context.Context, _ *change.Run) error { return s.setPostgresPassword(ctx, service) }
 		}
-		steps = append(steps, change.Step{Title: "Change the password in " + service.Container, Do: set(password), Undo: set(previous)})
+		steps = append(steps, change.Step{Title: "Change the password in " + service.Container, Do: set(service), Undo: set(was)})
+		databases = append(databases, service.Container)
 	}
-	return steps, nil
+	return steps, databases, nil
 }
 
-// setPostgresPassword runs inside the container, where the database asks for no password.
-// The password travels through the standard input, so that no list of processes shows it.
-func (s *service) setPostgresPassword(ctx context.Context, container, user, database, password string) error {
+// setPostgresPassword gives a database the password that its variable has. It runs inside the
+// container, where the database asks for no password. The password travels through the standard
+// input, so that no list of processes shows it.
+func (s *service) setPostgresPassword(ctx context.Context, service apps.Service) error {
+	password := service.Variable("POSTGRES_PASSWORD")
+	user := cmp.Or(service.Variable("POSTGRES_USER"), "postgres")
+	database := cmp.Or(service.Variable("POSTGRES_DB"), user)
 	quoted := "'" + strings.ReplaceAll(password, "'", "''") + "'"
 	statement := `ALTER USER "` + strings.ReplaceAll(user, `"`, `""`) + `" PASSWORD ` + quoted + ";\n"
 	_, err := s.Platform.Runner.Output(ctx, command.Command{
-		Args:    []string{"docker", "exec", "--interactive", container, "psql", "--quiet", "--no-psqlrc", "--set", "ON_ERROR_STOP=1", "--username", user, "--dbname", database},
+		Args:    []string{"docker", "exec", "--interactive", service.Container, "psql", "--quiet", "--no-psqlrc", "--set", "ON_ERROR_STOP=1", "--username", user, "--dbname", database},
 		Stdin:   "SET standard_conforming_strings = on;\n" + statement,
 		Secrets: []string{password},
 	})

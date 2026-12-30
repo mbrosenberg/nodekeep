@@ -190,11 +190,14 @@ func (e *Engine) Attach(container, volume string) {
 }
 
 // Settle lets every container finish its start.
-func (e *Engine) Settle() {
+func (e *Engine) Settle() { e.Age(time.Second) }
+
+// Age lets every container run for longer.
+func (e *Engine) Age(by time.Duration) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for _, c := range e.Containers {
-		c.started = c.started.Add(-time.Second)
+		c.started = c.started.Add(-by)
 	}
 }
 

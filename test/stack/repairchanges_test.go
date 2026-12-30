@@ -1,0 +1,204 @@
+package stack
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"connectrpc.com/connect"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/store"
+	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
+)
+
+// interrupted kills the agent during a change, starts it again, and waits for the repair.
+func (b *browser) interrupted(change *nodekeepv1.Change, at moment) store.Run {
+	b.Helper()
+	id := b.killDuring(change, at)
+	b.restart(nil)
+	return b.repaired(id)
+}
+
+// TestUpdateIsInterrupted brings back the version of before.
+func TestUpdateIsInterrupted(t *testing.T) {
+	for name, at := range map[string]moment{
+		"Before the start": before(composeUp, "--project-name photos "), "While the app starts": after(before(composeUp, "--project-name photos ")),
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, b := admin(t)
+			b.scan(&nodekeepv1.Scan{VersionsOnly: true})
+			run := b.interrupted(updateAll("photos"), at)
+			if run.Status != store.RunFailed || run.UndoneBy == "" {
+				t.Errorf("run = %+v", run)
+			}
+			b.photosRun()
+			if got := s.Engine.Find("photos-web").Image; !strings.HasSuffix(got, ":2.4.0") {
+				t.Errorf("the image is %s", got)
+			}
+			if got := b.app("photos").GetCompose(); !strings.Contains(got, "photos:2.4.0") {
+				t.Errorf("compose.yaml = %s", got)
+			}
+		})
+	}
+}
+
+// TestUpdateAllIsInterrupted keeps the apps that were finished, and repairs the one that was
+// not.
+func TestUpdateAllIsInterrupted(t *testing.T) {
+	s, b := admin(t)
+	b.scan(&nodekeepv1.Scan{VersionsOnly: true})
+	run := b.interrupted(updateAll("photos", "traefik"), after(before(composeUp, "--project-name traefik ")))
+	if run.Status != store.RunFailed || run.UndoneBy == "" {
+		t.Errorf("run = %+v", run)
+	}
+	b.photosRun()
+	photos, traefik := s.Engine.Find("photos-web"), s.Engine.Find("traefik")
+	if !strings.Contains(photos.Image, "photos:2.4.1") || !strings.Contains(b.app("photos").GetCompose(), "photos:2.4.1") {
+		t.Errorf("Photos has %s", photos.Image)
+	}
+	if !strings.Contains(traefik.Image, ":v3.8.3") || !traefik.Running {
+		t.Errorf("Traefik has %s", traefik.Image)
+	}
+}
+
+// TestComposeFileIsInterrupted brings back the file of before.
+func TestComposeFileIsInterrupted(t *testing.T) {
+	s, b := admin(t)
+	app := b.app("photos")
+	edit := &nodekeepv1.EditApp{Name: "photos", Version: app.GetVersion(), Compose: strings.Replace(app.GetCompose(), "    environment:\n", "    environment:\n      COLOR: red\n", 1)}
+	b.interrupted(&nodekeepv1.Change{Change: &nodekeepv1.Change_EditApp{EditApp: edit}}, after(before(composeUp)))
+	b.photosRun()
+	if got := b.app("photos"); got.GetCompose() != app.GetCompose() || s.Engine.Find("photos-web").Environment["COLOR"] != "" {
+		t.Errorf("compose.yaml = %s", got.GetCompose())
+	}
+}
+
+// TestSecretIsInterrupted brings back the value of before, also inside of the database.
+func TestSecretIsInterrupted(t *testing.T) {
+	s, b := admin(t)
+	b.interrupted(setSecret("apps/photos", "DB_PASSWORD", "new"), before(composeUp))
+	b.photosRun()
+	if got := s.Vault.Get("apps/photos")["DB_PASSWORD"]; got != "fake-password" {
+		t.Errorf("OpenBao has %q", got)
+	}
+	if got := s.Host.Inputs("photos-db"); len(got) == 0 || !strings.Contains(got[len(got)-1], "PASSWORD 'fake-password'") {
+		t.Errorf("the database has got %q", got)
+	}
+}
+
+// TestRestartIsInterrupted has the moment at which Docker has stopped a container, but not
+// started it again.
+func TestRestartIsInterrupted(t *testing.T) {
+	s, b := admin(t)
+	stop := func() {
+		s.Engine.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/containers/"+s.Engine.Find("photos-web").ID()+"/stop", nil))
+	}
+	run := b.interrupted(&nodekeepv1.Change{Change: &nodekeepv1.Change_Restart{Restart: &nodekeepv1.WorkloadTarget{Workload: "photos"}}}, with(before("docker POST", "/containers/", "/restart"), stop))
+	if run.UndoneBy == "" {
+		t.Errorf("run = %+v", run)
+	}
+	b.photosRun()
+}
+
+// TestNewAppIsInterrupted removes what there is of an app that was not complete.
+func TestNewAppIsInterrupted(t *testing.T) {
+	board := &nodekeepv1.AddApp{
+		Name:    "board",
+		Compose: "services:\n  db:\n    image: postgres:18.1\n    environment: {POSTGRES_PASSWORD: \"${PASSWORD}\"}\n    volumes: [data:/var/lib/postgresql]\nvolumes: {data: {}}\n",
+		Values:  []*nodekeepv1.SecretValue{{Name: "PASSWORD"}},
+	}
+	for name, at := range map[string]moment{"Before the start": before(composeUp), "While the app starts": after(before(composeUp))} {
+		t.Run(name, func(t *testing.T) {
+			s, b := admin(t)
+			run := b.interrupted(addApp(board), at)
+			if run.Status != store.RunFailed {
+				t.Errorf("run = %+v", run)
+			}
+			folder := filepath.Join(filepath.Dir(s.Socket), "state", "stacks", "board")
+			if _, err := os.Stat(folder); s.Engine.Find("board-db") != nil || s.Vault.Get("apps/board") != nil || err == nil || b.workload("board") != nil {
+				t.Error("something of the app is left")
+			}
+			b.must(addApp(board))
+		})
+	}
+}
+
+// TestTakeOverIsInterrupted lets either the container from before run, or the new app.
+func TestTakeOverIsInterrupted(t *testing.T) {
+	for name, test := range map[string]struct {
+		at    moment
+		taken bool
+	}{
+		"Before the start":           {at: before(composeUp)},
+		"While the app starts":       {at: after(before(composeUp))},
+		"Before the old one is gone": {at: before("docker DELETE", "/containers/"), taken: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, b := admin(t)
+			response, err := b.api.DraftApp(t.Context(), connect.NewRequest(&nodekeepv1.DraftAppRequest{Source: &nodekeepv1.DraftAppRequest_Container{Container: "wiki"}}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			app := response.Msg.GetApp()
+			b.interrupted(addApp(&nodekeepv1.AddApp{Name: app.GetName(), Title: app.GetTitle(), Compose: app.GetCompose(), Route: app.GetRoutes()[0], TakeOver: "wiki"}), test.at)
+			container := s.Engine.Find("wiki")
+			if container == nil || !container.Running || (container.Project == "wiki") != test.taken || s.Engine.Find("wiki-before") != nil {
+				t.Errorf("container = %+v", container)
+			}
+			if (b.workload("wiki") != nil) != test.taken {
+				t.Errorf("app = %v", b.workload("wiki"))
+			}
+		})
+	}
+}
+
+// TestRestorationOfRemovedAppIsInterrupted also has a copy next to an app.
+func TestRestorationOfRemovedAppIsInterrupted(t *testing.T) {
+	t.Run("Removed", func(t *testing.T) {
+		s, b, photo := withBackups(t)
+		b.must(backUp("photos"))
+		b.must(removeApp("photos", true))
+		_ = os.RemoveAll(filepath.Dir(s.Engine.Folder("photos_data")))
+		id := b.saved("photos")[0].GetId()
+		b.interrupted(restoreApp(id, false), after(before(composeUp)))
+		if s.Engine.Find("photos-web") != nil || b.workload("photos") != nil {
+			t.Error("half of the app is there")
+		}
+		b.must(restoreApp(id, false))
+		if read(photo) != "12 pictures\n" {
+			t.Errorf("the file has %q", read(photo))
+		}
+	})
+	t.Run("Beside", func(t *testing.T) {
+		s, b, photo := withBackups(t)
+		b.must(backUp("photos"))
+		write(t, photo, "today")
+		change := restoreApp(b.saved("photos")[0].GetId(), true)
+		b.interrupted(change, after(before(composeUp)))
+		if s.Engine.Find("photos-restored-web") != nil || b.workload("photos-restored") != nil || read(photo) != "today" {
+			t.Error("half of the copy is there, or the app has changed")
+		}
+		b.photosRun()
+		b.must(change)
+	})
+}
+
+// TestBackupIsInterrupted lets a database go on that a backup has paused.
+func TestBackupIsInterrupted(t *testing.T) {
+	s, b, _ := withBackups(t)
+	b.killDuring(backUp("photos"), func(event string) bool { return before(resticSave)(event) && s.Engine.Find("photos-db").Paused })
+	b.restart(func(event string) error {
+		if strings.HasPrefix(event, "docker") {
+			return os.ErrDeadlineExceeded
+		}
+		return nil
+	})
+	if !s.Engine.Find("photos-db").Paused {
+		t.Fatal("the database is not paused")
+	}
+	s.life.onEvent(nil)
+	b.eventually("the database goes on", func() bool { return !s.Engine.Find("photos-db").Paused })
+}

@@ -185,7 +185,7 @@ func (s *service) planSecretAccess(ctx context.Context, user store.User, c *node
 			{Label: "Path", After: vault.DataPath(vault.App(name))},
 		}
 	}
-	plan.Steps = []change.Step{{Title: "Change the access, and start " + app.Title + " again", Do: s.useAccess(user, name, app, after), Undo: s.useAccess(user, name, app, before)}}
+	plan.Steps = []change.Step{{Title: "Change the access, and start " + app.Title + " again", Do: s.useAccess(user, name, app, after), Undo: s.useAccess(user, name, app, before), Guard: s.repairer(name).guard(nil), Settles: true}}
 	plan.Expect(s.sameAccess(app.Title, name, version, saved))
 	return plan, nil
 }
@@ -244,7 +244,8 @@ func (s *service) planRenewAccess(ctx context.Context, user store.User, c *nodek
 	}
 	plan.Steps = []change.Step{{
 		Title: "Make new credentials, start " + app.Title + " with them, and end the old ones", Do: s.useAccess(user, name, app, access),
-		Undo: func(ctx context.Context, run *change.Run) error { return s.Apps.Deploy(ctx, name, app, run.Log) },
+		Undo:  func(ctx context.Context, run *change.Run) error { return s.Apps.Deploy(ctx, name, app, run.Log) },
+		Guard: s.repairer(name).guard(nil), Settles: true,
 	}}
 	plan.Expect(s.sameAccess(app.Title, name, version, saved))
 	return plan, nil

@@ -11,17 +11,19 @@ interface PowerProps {
   single?: boolean
   canStop: boolean
   compact?: boolean
+  /** Whether it can start although its containers are gone. */
+  gone?: boolean
 }
 
 /** The buttons that restart, stop, and start a workload or one of its containers. */
-export function Power({ subject, workload, containers, single, canStop, compact }: PowerProps) {
+export function Power({ subject, workload, containers, single, canStop, compact, gone }: PowerProps) {
   const target = { workload, container: single ? (containers[0]?.name ?? '') : '' }
   const running = containers.some(runs)
   return (
     <>
       {running && <ChangeButton compact={compact} word="Restart" subject={subject} change={{ case: 'restart', value: target }} />}
       {running && canStop && <ChangeButton compact={compact} word="Stop" subject={subject} change={{ case: 'stop', value: target }} />}
-      {!containers.every(runs) && <ChangeButton compact={compact} word="Start" subject={subject} change={{ case: 'start', value: target }} />}
+      {(!containers.every(runs) || (gone && containers.length === 0)) && <ChangeButton compact={compact} word="Start" subject={subject} change={{ case: 'start', value: target }} />}
     </>
   )
 }

@@ -29,6 +29,9 @@ const (
 	maxWaiting = 200
 )
 
+// done is the summary of a run that has no better one.
+const done = "Done."
+
 var (
 	errCanceled = errors.New("the run was canceled")
 	// errRestarts tells that the run goes on after the restart.
@@ -46,9 +49,11 @@ type Run struct {
 	// change is what the plan is about.
 	change *nodekeepv1.Change
 	// first is the step with which the run begins, or goes on.
-	first  int
-	ctx    context.Context
-	cancel context.CancelCauseFunc
+	first int
+	// complete tells that only extra steps are left. Nothing takes the change back any more.
+	complete bool
+	ctx      context.Context
+	cancel   context.CancelCauseFunc
 
 	mu    sync.Mutex
 	state store.Run
@@ -189,16 +194,54 @@ func (r *Run) Watched() { r.watch.Do(func() { close(r.watched) }) }
 // setRecovery stores the change that repairs the node if the agent ends before the run
 // does. Without a change, nothing has to be repaired any more.
 func (r *Run) setRecovery(change *nodekeepv1.Change) error {
+	ctx := context.WithoutCancel(r.ctx)
+	if repairs, err := r.engine.advance(ctx, r, change); repairs || err != nil {
+		return err
+	}
 	encoded, err := encode(change)
-	if err != nil {
+	if err != nil || encoded == r.State().Recovery {
 		return err
 	}
 	r.update(func(state *store.Run) { state.Recovery = encoded })
-	if change == nil {
-		return nil
+	// The next step may be what the node does not survive. A repair that is not needed any more
+	// must not come back either.
+	return r.engine.store.Sync(ctx)
+}
+
+// recovery returns what repairs the node if the agent ends during a step, or nil.
+func (s Step) recovery(ctx context.Context) (*nodekeepv1.Change, error) {
+	if s.Guard == nil {
+		return nil, nil
 	}
-	// The next step may be what the node does not survive.
-	return r.engine.store.Sync(context.WithoutCancel(r.ctx))
+	return s.Guard(ctx)
+}
+
+// settle notes that what the run has done so far stays. If the steps after index are extra, the
+// change is complete.
+func (r *Run) settle(index int) error {
+	r.complete = !slices.ContainsFunc(r.plan.Steps[index+1:], func(step Step) bool { return !step.Extra })
+	if !r.complete {
+		return r.setRecovery(nil)
+	}
+	undo := r.undo()
+	r.update(func(state *store.Run) {
+		state.Undo, state.Summary, state.Recovery = undo, cmp.Or(state.Summary, r.plan.Summary, done), ""
+	})
+	ctx := context.WithoutCancel(r.ctx)
+	return errors.Join(r.engine.repaired(ctx, r), r.engine.store.Sync(ctx))
+}
+
+// undo returns the change that takes the run back, as the store keeps it.
+func (r *Run) undo() string {
+	if r.plan.Undo != nil && hasSecret(r.plan.Undo.ProtoReflect()) {
+		slog.Error("cannot store how to undo a run", "run", r.state.ID, "error", "it contains a secret")
+		return ""
+	}
+	undo, err := encode(r.plan.Undo)
+	if err != nil {
+		slog.Error("cannot store how to undo a run", "run", r.state.ID, "error", err)
+	}
+	return undo
 }
 
 // Question returns the one that waits for the user, or nil.
@@ -395,18 +438,10 @@ func (r *Run) perform() {
 	if errors.Is(err, errRestarts) {
 		return
 	}
-	status, summary := store.RunSucceeded, cmp.Or(r.State().Summary, r.plan.Summary, "Done.")
-	undo := ""
+	status, summary := store.RunSucceeded, cmp.Or(r.State().Summary, r.plan.Summary, done)
+	undo, recovery := "", ""
 	if err == nil {
-		var encodeErr error
-		if r.plan.Undo != nil && hasSecret(r.plan.Undo.ProtoReflect()) {
-			encodeErr = errors.New("it contains a secret")
-		} else {
-			undo, encodeErr = encode(r.plan.Undo)
-		}
-		if encodeErr != nil {
-			slog.Error("cannot store how to undo a run", "run", r.state.ID, "error", encodeErr)
-		}
+		undo = r.undo()
 	} else {
 		status, summary = store.RunFailed, text.Sentence(err.Error())
 		r.DropResult()
@@ -414,26 +449,36 @@ func (r *Run) perform() {
 		if errors.Is(err, errCanceled) {
 			status = store.RunCanceled
 		}
-		if problem := r.takeBack(failed); problem != nil {
+		left, problem := r.takeBack(failed)
+		if problem != nil {
 			// The user has to know that the host is neither in the old nor the new state.
 			summary += " It could not be taken back completely: " + text.Sentence(problem.Error())
+		}
+		if left != nil {
+			summary += " Another run repairs what is left."
+			if recovery, err = encode(left); err == nil {
+				r.engine.owe(r.state.ID, r.state.Title, left, text.Sentence(problem.Error()))
+			}
 		}
 		r.SetSummary(summary)
 		summary = r.State().Summary
 	}
 
+	repairable := r.State().Recovery
 	r.update(func(state *store.Run) {
 		at := r.engine.now()
 		state.Status, state.Summary, state.FinishedAt, state.Undo = status, summary, &at, undo
-		state.Recovery, state.Boot, state.Unchanged = "", "", ""
+		state.Recovery, state.Boot, state.Unchanged = recovery, "", ""
 	})
 	ctx := context.WithoutCancel(r.ctx)
-	if status == store.RunSucceeded && r.undoes != "" {
-		if old, err := r.engine.store.Run(ctx, r.undoes); err == nil {
-			old.UndoneBy, old.Recovery = r.state.ID, ""
-			if err := r.engine.store.UpdateRun(ctx, old); err != nil {
-				slog.Error("cannot mark a run as undone", "run", r.undoes, "error", err)
-			}
+	if repairable != recovery { // It must not come back, because the data may be newer then.
+		if err := r.engine.store.Sync(ctx); err != nil {
+			slog.Error("cannot store the end of a run", "run", r.state.ID, "error", err)
+		}
+	}
+	if status == store.RunSucceeded {
+		if err := r.engine.repaired(ctx, r); err != nil {
+			slog.Error("cannot mark a run as undone", "run", r.undoes, "error", err)
 		}
 	}
 	outcome := store.OutcomeSuccess
@@ -454,6 +499,9 @@ func (r *Run) steps() (int, error) {
 	for i := r.first; i < len(r.plan.Steps); i++ {
 		step := r.plan.Steps[i]
 		if err := context.Cause(r.ctx); err != nil {
+			if r.complete {
+				break
+			}
 			return i - 1, err
 		}
 		r.setStep(i, store.StepRunning)
@@ -468,14 +516,24 @@ func (r *Run) steps() (int, error) {
 		if len(step.Frees) > 0 {
 			r.engine.free(r, step.Frees)
 		}
-		begun := step.Check == nil
+		if step.Undo != nil || step.Guard != nil {
+			r.update(func(state *store.Run) { state.Unchanged = "" })
+		}
+		begun := false
 		err := guard(func() error {
-			if !begun {
+			if step.Check != nil {
 				if err := step.Check(r.ctx); err != nil {
 					return err
 				}
-				begun = true
 			}
+			if recovery, err := step.recovery(r.ctx); err != nil {
+				return err
+			} else if recovery != nil {
+				if err := r.setRecovery(recovery); err != nil {
+					return err
+				}
+			}
+			begun = true
 			if step.Restarts {
 				return r.restart(step)
 			}
@@ -486,6 +544,9 @@ func (r *Run) steps() (int, error) {
 			if err == nil && step.Trial != nil {
 				err = r.try(step)
 			}
+			if err == nil && step.Settles {
+				err = r.settle(i)
+			}
 			return err
 		})
 		if err != nil {
@@ -493,6 +554,10 @@ func (r *Run) steps() (int, error) {
 				return i, err
 			}
 			r.setStep(i, store.StepFailed)
+			if r.complete {
+				r.Warn(text.Sentence(err.Error()))
+				continue
+			}
 			if cause := context.Cause(r.ctx); cause != nil {
 				err = cause
 			}
@@ -530,26 +595,38 @@ func (r *Run) restart(step Step) error {
 }
 
 // takeBack undoes the steps up to last, in reverse order. It continues after an error,
-// because each step that is taken back brings the host closer to its old state.
-func (r *Run) takeBack(last int) error {
+// because each step that is taken back brings the host closer to its old state. But nothing may
+// start with incomplete data: a repair does the rest then. left is that repair, or nil.
+func (r *Run) takeBack(last int) (left *nodekeepv1.Change, err error) {
 	var problems []error
 	for i := last; i >= 0; i-- {
 		step := r.plan.Steps[i]
 		if step.Undo == nil {
 			continue
 		}
-		r.Logf("Take back: %s", step.Title)
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.ctx), cmp.Or(step.UndoTimeout, UndoTimeout))
-		err := guard(func() error { return step.Undo(ctx, r) })
+		recovery, err := step.recovery(ctx)
+		if r.engine.sameThing(left, recovery) {
+			cancel()
+			continue
+		}
+		r.Logf("Take back: %s", step.Title)
+		if err == nil && recovery != nil && left == nil { // Otherwise, there is more to repair.
+			err = r.setRecovery(recovery)
+		}
+		err = errors.Join(err, guard(func() error { return step.Undo(ctx, r) }))
 		cancel()
 		if err != nil {
 			r.log(store.LevelError, text.Sentence(err.Error()))
 			problems = append(problems, err)
+			if _, holds := r.engine.about(recovery); holds && left == nil {
+				left = recovery
+			}
 		} else if i != last || r.State().Steps[i].Status != store.StepFailed {
 			r.setStep(i, store.StepUndone)
 		}
 	}
-	return errors.Join(problems...)
+	return left, errors.Join(problems...)
 }
 
 // guard turns a panic into an error, so that the rest of a run is still taken back.

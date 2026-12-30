@@ -92,6 +92,8 @@ Add a second place to have both: for example, a folder of the node to go back qu
 
 To bring something back, open an app under Backups. `Restore` brings back the whole app, next to the running one or in its place. `Show files` shows what is in the backup, to restore or download a single file, a folder, or a volume.
 
+If the power fails in the middle of that, Nodekeep brings back the data of before when the node runs again, and starts the app. If the disk with the backups is not there, the app stays stopped and says so. Connect the disk, and press `Try again`, or wait: Nodekeep tries it again by itself.
+
 Of PostgreSQL, MariaDB, and MySQL, a backup also has a file with everything as SQL. You need it only to move to another major version of the database, or to another server. Download it, start the new database without data, and let it read the file:
 
 ```bash

@@ -23,13 +23,14 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
 	"github.com/mbrosenberg/nodekeep/internal/agent/backup"
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
+	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 	"github.com/mbrosenberg/nodekeep/internal/agent/compose"
 	"github.com/mbrosenberg/nodekeep/internal/agent/debian"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/events"
 	"github.com/mbrosenberg/nodekeep/internal/agent/firewall"
 	"github.com/mbrosenberg/nodekeep/internal/agent/hardening"
-	"github.com/mbrosenberg/nodekeep/internal/agent/host"
+	hostinfo "github.com/mbrosenberg/nodekeep/internal/agent/host"
 	"github.com/mbrosenberg/nodekeep/internal/agent/identity"
 	"github.com/mbrosenberg/nodekeep/internal/agent/messages"
 	"github.com/mbrosenberg/nodekeep/internal/agent/metrics"
@@ -74,6 +75,8 @@ type Stack struct {
 	stop                []func()
 	// dir has the files of the agent.
 	dir string
+	// life is that of the agent.
+	life *life
 }
 
 // runs is the version of Nodekeep.
@@ -106,82 +109,12 @@ func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err er
 	if s.Identity.URL, err = s.serve("tcp", "127.0.0.1:0", s.Identity); err != nil {
 		return nil, err
 	}
-	engineSocket := filepath.Join(dir, "docker.sock")
-	if _, err = s.serve("unix", engineSocket, s.Engine); err != nil {
+	if err = os.WriteFile(filepath.Join(dir, "load.jsonl"), loadOfDays(20), 0o600); err != nil {
 		return nil, err
 	}
-
-	if s.Store, err = store.Open(ctx, filepath.Join(dir, "nodekeep.db")); err != nil {
+	if err = s.startAgent(ctx, true, nil); err != nil {
 		return nil, err
 	}
-	s.stop = append(s.stop, func() { _ = s.Store.Close() })
-	bus, node := &events.Bus{}, &system.System{Runner: s.Host, Root: s.Host.Root}
-	changes, err := change.NewEngine(ctx, s.Store, bus, node.Boot())
-	if err != nil {
-		return nil, err
-	}
-	s.changes = changes
-	s.stop = append(s.stop, func() { changes.Close(context.Background()) })
-	engine := docker.NewClient(engineSocket, 0)
-	services, err := s.platform(ctx, dir, engine)
-	if err != nil {
-		return nil, err
-	}
-	hosted := apps.New(services)
-	internet := services.Internet
-	hosted.GitHub.HTTP, hosted.Registry.HTTP = internet, internet
-	if err := s.addApps(ctx, hosted); err != nil {
-		return nil, err
-	}
-	scanner := &scan.Scanner{Dir: filepath.Join(dir, "scanner"), Runner: s.Host, HTTP: internet}
-	if err := errors.Join(os.MkdirAll(scanner.Dir, 0o700), os.WriteFile(scanner.Program(), nil, 0o600)); err != nil {
-		return nil, err
-	}
-	messenger := messages.New(s.Store, services.Vault)
-	messenger.HTTP = internet
-	collector := host.NewCollector()
-	recorder := &metrics.Recorder{Docker: engine, Host: collector, File: filepath.Join(dir, "load.jsonl")}
-	if err := os.WriteFile(recorder.File, loadOfDays(20), 0o600); err != nil {
-		return nil, err
-	}
-	recording, stop := context.WithCancel(ctx)
-	go recorder.Run(recording)
-	s.stop = append(s.stop, stop)
-	allowlist := agent.Allowlist{uint32(os.Geteuid())}
-	packages := debian.Packages{Runner: s.Host}
-	backups := &backup.Backups{Store: s.Store, Docker: engine, Platform: services, Apps: hosted, Runner: s.Host, CacheDir: filepath.Join(dir, "cache")}
-	private, err := s.serve("tcp", "127.0.0.1:0", s.VPN)
-	if err != nil {
-		return nil, err
-	}
-	tailscale := vpn.Tailscale{Runner: s.Host, Root: s.Host.Root, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
-		if !s.VPN.Node().Runs {
-			return nil, errors.New("there is no socket")
-		}
-		return (&net.Dialer{}).DialContext(ctx, network, strings.TrimPrefix(private, "http://"))
-	}}
-	srv := agent.NewServer(agent.Options{
-		Version: runs, Allowlist: allowlist, Store: s.Store, Events: bus, Changes: changes,
-		Docker: engine, Host: collector, Platform: services, Apps: hosted, Metrics: recorder, Backups: backups,
-		Packages: packages, Hardening: &hardening.Node{Root: s.Host.Root, Runner: s.Host, Packages: packages}, Trial: trial,
-		Firewall: &firewall.Firewall{File: filepath.Join(dir, "firewall.nft"), Runner: s.Host, Root: s.Host.Root, Bridges: engine.Bridges},
-		Scanner:  scanner,
-		Signed:   &signature.Checker{Registry: hosted.Registry, Verifier: fake.Verifier},
-		VPN:      tailscale,
-		Messages: messenger,
-		Updater:  &update.Updater{Runner: s.Host, HTTP: internet, Releases: update.Releases, StateDir: services.Dir},
-		System:   node, Runner: s.Host, Socket: s.Socket, TempDir: dir,
-		Identity: identity.NewVerifier(func(context.Context) (string, error) { return s.Identity.URL, nil }, oidc.NewRemoteKeySet(ctx, s.Identity.URL+"/.well-known/jwks.json")),
-	})
-	s.Agent = srv
-	if missing := changes.Missing(); len(missing) > 0 {
-		return nil, fmt.Errorf("nothing performs these changes: %v", missing)
-	}
-	listener, err := agent.Listen(s.Socket, os.Getgid())
-	if err != nil {
-		return nil, err
-	}
-	s.run(srv.Server, agent.LimitPeers(listener, allowlist))
 
 	// The server has to know its own address before it starts.
 	public, err := net.Listen("tcp", address)
@@ -201,6 +134,102 @@ func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err er
 	return s, nil
 }
 
+// startAgent starts the agent like its program does. first tells that the node is new. watch
+// learns about the calls of the agent, and may be nil.
+func (s *Stack) startAgent(ctx context.Context, first bool, watch func(event string) error) (err error) {
+	alive, end := context.WithCancel(ctx)
+	life, dir := newLife(), s.dir
+	life.watch = watch
+	s.life = life
+	host := runner{s.Host, life}
+	engineSocket := filepath.Join(dir, "docker-"+change.NewID()[:8]+".sock")
+	if _, err = s.serve("unix", engineSocket, life.handler("docker", s.Engine)); err != nil {
+		end()
+		return err
+	}
+	if s.Store, err = store.Open(ctx, filepath.Join(dir, "nodekeep.db")); err != nil {
+		end()
+		return err
+	}
+	db := s.Store
+	life.stop = append(life.stop, func() { _ = db.Close() }, end)
+	bus, node := &events.Bus{}, &system.System{Runner: host, Root: s.Host.Root}
+	changes, err := change.NewEngine(ctx, s.Store, bus, node.Boot())
+	if err != nil {
+		return err
+	}
+	changes.Pause = 50 * time.Millisecond
+	s.changes = changes
+	engine := docker.NewClient(engineSocket, 0)
+	services, err := s.platform(ctx, engine, host, first)
+	if err != nil {
+		return err
+	}
+	hosted := apps.New(services)
+	internet := services.Internet
+	hosted.GitHub.HTTP, hosted.Registry.HTTP = internet, internet
+	if first {
+		if err := s.addApps(ctx, hosted); err != nil {
+			return err
+		}
+	}
+	scanner := &scan.Scanner{Dir: filepath.Join(dir, "scanner"), Runner: host, HTTP: internet}
+	if err := errors.Join(os.MkdirAll(scanner.Dir, 0o700), os.WriteFile(scanner.Program(), nil, 0o600)); err != nil {
+		return err
+	}
+	messenger := messages.New(s.Store, services.Vault)
+	messenger.HTTP = internet
+	collector := hostinfo.NewCollector()
+	recorder := &metrics.Recorder{Docker: engine, Host: collector, File: filepath.Join(dir, "load.jsonl")}
+	go recorder.Run(alive)
+	allowlist := agent.Allowlist{uint32(os.Geteuid())}
+	packages := debian.Packages{Runner: host}
+	backups := &backup.Backups{Store: s.Store, Docker: engine, Platform: services, Apps: hosted, Runner: host, CacheDir: filepath.Join(dir, "cache")}
+	private, err := s.serve("tcp", "127.0.0.1:0", s.VPN)
+	if err != nil {
+		return err
+	}
+	tailscale := vpn.Tailscale{Runner: host, Root: s.Host.Root, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+		if !s.VPN.Node().Runs {
+			return nil, errors.New("there is no socket")
+		}
+		return (&net.Dialer{}).DialContext(ctx, network, strings.TrimPrefix(private, "http://"))
+	}}
+	srv := agent.NewServer(agent.Options{
+		Version: runs, Allowlist: allowlist, Store: s.Store, Events: bus, Changes: changes,
+		Docker: engine, Host: collector, Platform: services, Apps: hosted, Metrics: recorder, Backups: backups,
+		Packages: packages, Hardening: &hardening.Node{Root: s.Host.Root, Runner: host, Packages: packages}, Trial: trial,
+		Firewall: &firewall.Firewall{File: filepath.Join(dir, "firewall.nft"), Runner: host, Root: s.Host.Root, Bridges: engine.Bridges},
+		Scanner:  scanner,
+		Signed:   &signature.Checker{Registry: hosted.Registry, Verifier: fake.Verifier},
+		VPN:      tailscale,
+		Messages: messenger,
+		Updater:  &update.Updater{Runner: host, HTTP: internet, Releases: update.Releases, StateDir: services.Dir},
+		System:   node, Runner: host, Socket: s.Socket, TempDir: dir,
+		Identity: identity.NewVerifier(func(context.Context) (string, error) { return s.Identity.URL, nil }, oidc.NewRemoteKeySet(ctx, s.Identity.URL+"/.well-known/jwks.json")),
+	})
+	s.Agent = srv
+	if missing := changes.Missing(); len(missing) > 0 {
+		return fmt.Errorf("nothing performs these changes: %v", missing)
+	}
+	if !first {
+		// Docker may not answer yet, and the agent starts in any case.
+		_ = backups.CleanUp(ctx)
+		if err := errors.Join(changes.Recover(ctx), changes.Resume(ctx)); err != nil {
+			return err
+		}
+	}
+	listener, err := agent.Listen(s.Socket, os.Getgid())
+	if err != nil {
+		return err
+	}
+	go func() { _ = srv.Serve(agent.LimitPeers(listener, allowlist)) }()
+	life.stop = append(life.stop, func() { _ = srv.Close() })
+	go every(alive, changes.Retry)
+	go every(alive, backups.Wake)
+	return nil
+}
+
 // addVolumes writes the files of the volumes that the fake engine has.
 func addVolumes(engine *fake.Engine) error {
 	var failed error
@@ -216,14 +245,15 @@ func addVolumes(engine *fake.Engine) error {
 }
 
 // platform prepares a node that is set up already.
-func (s *Stack) platform(ctx context.Context, dir string, engine *docker.Client) (*platform.Platform, error) {
-	address, err := s.serve("tcp", "127.0.0.1:0", s.Vault)
+func (s *Stack) platform(ctx context.Context, engine *docker.Client, host command.Runner, first bool) (*platform.Platform, error) {
+	dir := s.dir
+	address, err := s.serve("tcp", "127.0.0.1:0", s.life.handler("openbao", s.Vault))
 	if err != nil {
 		return nil, err
 	}
 	services := platform.New(platform.Platform{
-		Dir: filepath.Join(dir, "state"), Version: runs.Version, SocketDir: dir, Store: s.Store, Docker: engine, Runner: s.Host,
-		Compose: &compose.Compose{Dir: filepath.Join(dir, "state", "stacks"), RuntimeDir: filepath.Join(dir, "run"), Runner: s.Host},
+		Dir: filepath.Join(dir, "state"), Version: runs.Version, SocketDir: dir, Store: s.Store, Docker: engine, Runner: host,
+		Compose: &compose.Compose{Dir: filepath.Join(dir, "state", "stacks"), RuntimeDir: filepath.Join(dir, "run"), Runner: host},
 	})
 	keys := filepath.Join(services.Dir, "keys")
 	if err := errors.Join(
@@ -275,6 +305,9 @@ func (s *Stack) platform(ctx context.Context, dir string, engine *docker.Client)
 			return direct(ctx, network, strings.TrimPrefix(checks, "http://"))
 		}
 		return direct(ctx, network, traefik.Addr().String())
+	}
+	if !first {
+		return services, nil
 	}
 	s.Vault.Set(vault.Service(platform.PocketID), map[string]string{"ENCRYPTION_KEY": "fake", "API_KEY": "fake"})
 	return services, services.SaveSettings(ctx, actor, platform.Settings{
@@ -375,6 +408,12 @@ func (s *Stack) AsRoot(ctx context.Context, wanted *nodekeepv1.Change) error {
 
 // Close stops everything, in reverse order.
 func (s *Stack) Close() {
+	if s.life != nil && !s.life.dead() {
+		if s.changes != nil {
+			s.changes.Close(context.Background())
+		}
+		s.life.kill()
+	}
 	for i := len(s.stop) - 1; i >= 0; i-- {
 		s.stop[i]()
 	}

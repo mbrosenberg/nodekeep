@@ -20,6 +20,7 @@ import "nodekeep/v1/secret.proto";
 import "nodekeep/v1/security.proto";
 import "nodekeep/v1/settings.proto";
 import "nodekeep/v1/vpn.proto";
+import "nodekeep/v1/workload.proto";
 
 option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
 
@@ -113,6 +114,7 @@ message Change {
     UnblockAttacker unblock_attacker = 85;
     UpdateWorkloads update_workloads = 86;
     RestoreFiles restore_files = 87;
+    RepairWorkload repair_workload = 88;
   }
 }
 

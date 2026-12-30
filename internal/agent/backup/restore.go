@@ -5,12 +5,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
@@ -58,7 +61,8 @@ type Copy struct {
 	More bool
 }
 
-// Restore brings files back, and compares them with the backup.
+// Restore brings files back, and compares them with the backup. They are on the disk then, and
+// survive a power failure.
 func (b *Backups) Restore(ctx context.Context, id string, copies []Copy, log Log) error {
 	return b.with(ctx, func(r repository) error {
 		for _, item := range copies {
@@ -75,9 +79,28 @@ func (b *Backups) Restore(ctx context.Context, id string, copies []Copy, log Log
 			if err != nil {
 				return err
 			}
+			if err := flush(item.To); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
+}
+
+// flush writes all changes of a file system to the disk. The folder in it may be gone.
+func flush(folder string) error {
+	file, err := os.Open(folder)
+	if errors.Is(err, os.ErrNotExist) {
+		file, err = os.Open(filepath.Dir(folder))
+	}
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	if err := unix.Syncfs(int(file.Fd())); err != nil {
+		return fmt.Errorf("write %s to the disk: %w", folder, err)
+	}
+	return nil
 }
 
 func (b *Backups) testDir() string { return filepath.Join(b.Platform.Dir, "backup-test") }

@@ -295,6 +295,14 @@ func (s *service) planRestoreFiles(ctx context.Context, _ store.User, c *nodekee
 	var safety backup.Place
 	var safetyID string
 	var stopped []docker.Container
+	repairer := s.repairer(record.Name)
+	guard := func(replaced bool, startedWith string) func(context.Context) (*nodekeepv1.Change, error) {
+		return repairer.guard(func(repair *nodekeepv1.RepairWorkload) {
+			if repair.Create = false; replaced {
+				repair.Data, repair.More, repair.StartedWith = &nodekeepv1.BackupPath{Id: safetyID, Part: target.name, Path: before}, more, startedWith
+			}
+		})
+	}
 	plan.Steps = []change.Step{{Title: "Back up " + app.Title + " as it is now", Check: func(ctx context.Context) error {
 		if more {
 			return nil
@@ -317,7 +325,7 @@ func (s *service) planRestoreFiles(ctx context.Context, _ store.User, c *nodekee
 			What: &nodekeepv1.BackupPath{Id: safetyID, Part: target.name, Path: before},
 		}}})
 		return s.readBackupsStep().Do(ctx, run)
-	}}, {Title: "Stop " + app.Title, Do: func(ctx context.Context, run *change.Run) error {
+	}}, {Title: "Stop " + app.Title, Guard: guard(false, ""), Do: func(ctx context.Context, run *change.Run) error {
 		containers, err := s.Docker.List(ctx)
 		if err != nil {
 			return err
@@ -340,11 +348,11 @@ func (s *service) planRestoreFiles(ctx context.Context, _ store.User, c *nodekee
 		return nil
 	}, Undo: func(ctx context.Context, _ *change.Run) error {
 		return s.startAll(ctx, stopped)
-	}}, {Title: "Bring back " + title, Check: check, Do: func(ctx context.Context, run *change.Run) error {
+	}}, {Title: "Bring back " + title, Check: check, Guard: guard(true, ""), Do: func(ctx context.Context, run *change.Run) error {
 		return s.Backups.Restore(ctx, saved.ID, []backup.Copy{{From: place.Path, To: target.folder, Path: name, Gone: !exists, More: more}}, run)
 	}, UndoTimeout: backup.Timeout, Undo: func(ctx context.Context, run *change.Run) error {
 		return s.Backups.Restore(ctx, safetyID, []backup.Copy{{From: safety.Path, To: target.folder, Path: before, Gone: !had, More: more}}, run)
-	}}, {Title: "Start " + app.Title + ", and test it", Do: func(ctx context.Context, run *change.Run) error {
+	}}, {Title: "Start " + app.Title + ", and test it", Guard: guard(true, saved.ID), Settles: true, Do: func(ctx context.Context, run *change.Run) error {
 		if err := s.startAll(ctx, stopped); err != nil {
 			return err
 		}
