@@ -3,6 +3,7 @@ package stack
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -35,6 +36,10 @@ func (b *browser) checkHardening() {
 
 func fixHardening(ids ...string) *nodekeepv1.Change {
 	return &nodekeepv1.Change{Change: &nodekeepv1.Change_FixHardening{FixHardening: &nodekeepv1.FixHardening{RuleIds: ids}}}
+}
+
+func acceptHardening(reason string, ids ...string) *nodekeepv1.Change {
+	return &nodekeepv1.Change{Change: &nodekeepv1.Change_AcceptHardening{AcceptHardening: &nodekeepv1.AcceptHardening{RuleIds: ids, Accepted: reason != "", Reason: reason}}}
 }
 
 // Nobody waits for minutes in a test.
@@ -78,6 +83,73 @@ func TestHardening(t *testing.T) {
 	if run, _ = b.apply(fixHardening("sudo-log")); run.GetStatus() == nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED || there(access) {
 		t.Errorf("run = %v, access = %v", run, there(access))
 	}
+}
+
+func TestFixChosenRules(t *testing.T) {
+	_, b := admin(t)
+	b.checkHardening()
+	if rule := b.rule("umask"); !slices.Contains(rule.GetLines(), "+umask 027") || len(rule.GetEffects()) != 0 {
+		t.Errorf("umask = %v", rule)
+	}
+	if rule := b.rule("ssh-hosts"); len(rule.GetEffects()) != 1 {
+		t.Errorf("no word about the trial: %v", rule)
+	}
+	// One that comes twice counts once.
+	run := b.must(fixHardening("umask", "clients", "umask"))
+	if run.GetTitle() != "Fix 2 rules" {
+		t.Errorf("title = %q", run.GetTitle())
+	}
+	for id, want := range map[string]nodekeepv1.HardeningState{
+		"umask": nodekeepv1.HardeningState_HARDENING_STATE_FULFILLED, "clients": nodekeepv1.HardeningState_HARDENING_STATE_FULFILLED,
+		"docker-group": nodekeepv1.HardeningState_HARDENING_STATE_OPEN, "sharing": nodekeepv1.HardeningState_HARDENING_STATE_OPEN,
+	} {
+		if rule := b.rule(id); rule.GetState() != want || want == nodekeepv1.HardeningState_HARDENING_STATE_FULFILLED && len(rule.GetLines()) > 0 {
+			t.Errorf("%s = %v, want %s", id, rule, want)
+		}
+	}
+
+	b.refused(fixHardening("docker-group", "unknown"))
+	b.refused(fixHardening("umask"))
+	// Without IP forwarding, no container has a network.
+	b.refused(fixHardening("docker-group", "forwarding"))
+	// The others are fixed all the same.
+	if run := b.must(fixHardening("umask", "docker-group")); run.GetTitle() != "Fix: Nobody uses Docker without sudo" {
+		t.Errorf("title = %q", run.GetTitle())
+	}
+}
+
+func TestAcceptRules(t *testing.T) {
+	_, b := admin(t)
+	b.checkHardening()
+	const older, newer = "The television needs it.", "Not at home."
+	b.must(acceptHardening(older, "sharing"))
+	accepted := func(want map[string]string) {
+		t.Helper()
+		for id, reason := range want {
+			if rule := b.rule(id); (rule.GetState() == nodekeepv1.HardeningState_HARDENING_STATE_ACCEPTED) != (reason != "") || rule.GetReason() != reason {
+				t.Errorf("%s = %v, want the reason %q", id, rule, reason)
+			}
+		}
+	}
+	docker := b.rule("forwarding").GetReason()
+
+	run := b.must(acceptHardening(newer, "sharing", "clients", "umask", "forwarding"))
+	accepted(map[string]string{"sharing": newer, "clients": newer, "umask": newer, "forwarding": newer, "docker-group": ""})
+	b.undo(run)
+	accepted(map[string]string{"sharing": older, "clients": "", "umask": "", "forwarding": docker})
+
+	run = b.must(acceptHardening("", "sharing", "forwarding", "clients"))
+	if run.GetTitle() != "End the acceptance of 2 rules" {
+		t.Errorf("title = %q", run.GetTitle())
+	}
+	accepted(map[string]string{"sharing": "", "forwarding": "", "clients": ""})
+	b.undo(run)
+	accepted(map[string]string{"sharing": older, "forwarding": docker, "clients": ""})
+
+	b.refused(acceptHardening(newer, "umask", "unknown"))
+	b.refused(acceptHardening(newer))
+	b.refused(acceptHardening(older, "sharing"))
+	b.refused(acceptHardening("", "umask"))
 }
 
 // Reading the whole disk again takes too long, and still an undo opens the rule again.

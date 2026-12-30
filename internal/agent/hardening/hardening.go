@@ -65,6 +65,37 @@ func (f Finding) Holds() bool {
 // Fixable reports whether Nodekeep can do something.
 func (f Finding) Fixable() bool { return len(f.Changes) > 0 && f.Blocked == "" }
 
+// Effects says what the user has to know before a fix, in short sentences.
+func (n *Node) Effects(f Finding) []string {
+	var effects []string
+	if f.Rule.Warning != "" {
+		effects = append(effects, f.Rule.Warning)
+	}
+	install, remove := Packages(f.Changes)
+	if len(install) > 0 {
+		effects = append(effects, "It installs "+strings.Join(install, ", ")+".")
+	}
+	if len(remove) > 0 {
+		effects = append(effects, "It removes "+strings.Join(remove, ", ")+".")
+	}
+	if slices.ContainsFunc(f.Changes, Change.RestartsDocker) {
+		// Without this setting, a restart would stop all containers, so there is none.
+		keys, err := n.dockerKeys()
+		if err == nil && string(keys[liveRestore]) == "true" || slices.ContainsFunc(f.Changes, func(c Change) bool { return c.Key == liveRestore }) {
+			effects = append(effects, "Docker restarts, while the containers go on.")
+		} else {
+			effects = append(effects, "Docker uses it after its next restart.")
+		}
+	}
+	if f.Restart {
+		effects = append(effects, "It holds after the next restart of the node.")
+	}
+	if f.Rule.SignIn {
+		effects = append(effects, "It goes back by itself unless you press Keep.")
+	}
+	return effects
+}
+
 // Find returns the rule with an ID.
 func Find(id string) (Rule, bool) {
 	i := slices.IndexFunc(Rules, func(r Rule) bool { return r.ID == id })

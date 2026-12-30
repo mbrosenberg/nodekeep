@@ -2,6 +2,7 @@ import { type ReactNode, useCallback, useMemo, useState } from 'react'
 import { HardeningState } from '../gen/nodekeep/v1/hardening_pb'
 import { type AcceptedVulnerability, type ListVulnerabilitiesResponse, type Patch, Reach, type ScanTarget, Severity, type Vulnerability } from '../gen/nodekeep/v1/security_pb'
 import { Actions, Button, ChangeButton } from '../ui/action'
+import { CheckBox } from '../ui/form'
 import { count, nameOf, sum, when } from '../ui/format'
 import { Icon } from '../ui/icons'
 import { Load, Note, Page, Table, Tabs } from '../ui/parts'
@@ -121,12 +122,10 @@ function Patches({ data }: { data: ListVulnerabilitiesResponse }) {
                   title: 'Patch',
                   cell: (patch) => (
                     <span className="flex items-center gap-3.5">
-                      <input
-                        type="checkbox"
-                        aria-label={`Choose ${patch.title}`}
+                      <CheckBox
+                        label={`Choose ${patch.title}`}
                         checked={chosen.includes(patch.id)}
-                        onChange={(event) => setChosen(event.target.checked ? [...chosen, patch.id] : chosen.filter((id) => id !== patch.id))}
-                        className="accent-primary size-4 flex-none max-md:size-5"
+                        onChange={(checked) => setChosen(checked ? [...chosen, patch.id] : chosen.filter((id) => id !== patch.id))}
                       />
                       <span className="min-w-0">
                         <span className="block font-semibold break-words">{patch.title}</span>

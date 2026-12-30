@@ -164,6 +164,54 @@ func TestFixAndUndo(t *testing.T) {
 	}
 }
 
+// Nobody should be surprised by what a fix does.
+func TestEffects(t *testing.T) {
+	const later, now = "Docker uses it after its next restart.", "Docker restarts, while the containers go on."
+	for name, test := range map[string]struct {
+		rule, file, content string
+		want                []string
+	}{
+		"nothing special":        {rule: "umask"},
+		"on trial":               {rule: "sudo-log", want: []string{"It goes back by itself unless you press Keep."}},
+		"a package goes":         {rule: "clients", want: []string{"It removes telnet."}},
+		"Docker restarts":        {rule: "docker-restart", want: []string{now}},
+		"Docker does not":        {rule: "docker-logs", want: []string{"It holds for each container once it is made again.", later}},
+		"Docker restarts for it": {rule: "docker-logs", file: "etc/docker/daemon.json", content: `{"live-restore": true}`, want: []string{"It holds for each container once it is made again.", now}},
+		"the node has to restart": {
+			rule: "file-systems", file: "proc/modules", content: "hfs 1 0 - Live 0x0\n", want: []string{"It holds after the next restart of the node."},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			node, host := newNode(t)
+			if test.file != "" {
+				put(t, host.Root, test.file, test.content)
+			}
+			if effects := node.Effects(check(t, node, test.rule)[test.rule]); !slices.Equal(effects, test.want) {
+				t.Errorf("Effects() = %q, want %q", effects, test.want)
+			}
+		})
+	}
+}
+
+func TestPreview(t *testing.T) {
+	node, _ := newNode(t)
+	for id, want := range map[string][]string{
+		"ssh-root":       {"/etc/ssh/sshd_config.d/00-nodekeep-ssh-root.conf", "+# Made by Nodekeep: No SSH for root.", "+PermitRootLogin no"},
+		"docker-restart": {"/etc/docker/daemon.json", `+"live-restore": true`},
+		"docker-group":   {"Take alex out of the group docker"},
+		"logs":           {"/var/log/dpkg.log", "-0644", "+0640"},
+		"clients":        nil,
+	} {
+		var lines []string
+		for _, change := range check(t, node, id)[id].Changes {
+			lines = append(lines, change.Preview()...)
+		}
+		if !slices.Equal(lines, want) {
+			t.Errorf("%s: Preview() = %q, want %q", id, lines, want)
+		}
+	}
+}
+
 // What decides who can sign in must change on trial.
 func TestSignInChangesOnTrial(t *testing.T) {
 	node, _ := newNode(t)

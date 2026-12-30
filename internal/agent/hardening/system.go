@@ -142,7 +142,7 @@ var fileRules = []Rule{
 				continue
 			}
 			if !n.exists(user.Home) {
-				d.found("%s has no home directory.", user.Name)
+				d.found("%s has no home directory. Run \"mkhomedir_helper %s\", or remove the account.", user.Name, user.Name)
 				continue
 			}
 			own := Owner{user.UID, Any}
@@ -212,6 +212,9 @@ var fileRules = []Rule{
 		}
 		if found.moreUnowned > 0 {
 			d.found("%d more files are like that.", found.moreUnowned)
+		}
+		if len(found.unowned) > 0 {
+			d.found("Give them to somebody with chown, or remove them.")
 		}
 		return nil
 	}},
@@ -373,7 +376,7 @@ func (d *Draft) mounted(path string, wanted ...string) error {
 			return err
 		}
 	case len(missing) > 0:
-		d.Blocked = "/etc/fstab does not say how " + path + " is mounted."
+		d.Blocked = "/etc/fstab does not say how " + path + " is mounted. Add a line for it there, and check again."
 		return nil
 	}
 	if len(missing) > 0 {
@@ -418,7 +421,7 @@ var bootRules = []Rule{
 	{ID: "automount", Group: Boot, Title: "Nothing opens a disk by itself", Why: "Nobody can start something with a stick", check: off("autofs.service", "udisks2.service")},
 	{ID: "apparmor", Group: Boot, Title: "AppArmor limits programs", Why: "A program that was broken into does not get further", Warning: "It works after the next restart of the node.", check: func(n *Node, d *Draft) error {
 		if n.isContainer() {
-			d.Blocked = "This node is a container. Its host has AppArmor."
+			d.Blocked = "This node is a container. Its host has AppArmor. Accept the rule."
 			return nil
 		}
 		if err := d.installed("apparmor", "apparmor-utils"); err != nil {
@@ -437,7 +440,7 @@ var bootRules = []Rule{
 		case err != nil:
 			return err
 		case !known:
-			d.Blocked = "This kernel has no AppArmor."
+			d.Blocked = "This kernel has no AppArmor. Accept the rule."
 		case isPi && !strings.Contains(content, options):
 			before, _, _ := strings.Cut(content, "\n")
 			d.add(Change{Kind: kindLine, Path: pi, Before: before, After: strings.TrimSpace(before) + " " + options})
@@ -465,7 +468,7 @@ var bootRules = []Rule{
 }
 
 var dockerRules = []Rule{
-	{ID: "docker-restart", Group: Docker, Title: "Containers go on while Docker restarts", Why: "A patch of Docker does not stop your apps", check: func(_ *Node, d *Draft) error { return d.docker("live-restore", true) }},
+	{ID: "docker-restart", Group: Docker, Title: "Containers go on while Docker restarts", Why: "A patch of Docker does not stop your apps", check: func(_ *Node, d *Draft) error { return d.docker(liveRestore, true) }},
 	{ID: "docker-rights", Group: Docker, Title: "Programs in containers get no more rights", Why: "Someone who breaks into an app does not become root in it", Warning: "It holds for each container once it is made again. A few images that use sudo do not start with it.", check: func(_ *Node, d *Draft) error { return d.docker("no-new-privileges", true) }},
 	{ID: "docker-logs", Group: Docker, Title: "Logs of containers have a limit", Why: "An app cannot fill the disk with messages", Warning: "It holds for each container once it is made again.", check: func(n *Node, d *Draft) error {
 		keys, err := n.dockerKeys()

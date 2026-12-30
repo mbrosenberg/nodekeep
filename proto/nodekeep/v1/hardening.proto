@@ -30,6 +30,11 @@ message HardeningRule {
   bool can_fix = 7;
   // Why Nodekeep cannot fix it, or what the user has to look at.
   repeated string problems = 8;
+  // What the user has to know before a fix, in short sentences.
+  repeated string effects = 9;
+  // What a fix changes: the name of a file or a setting, and below it the lines that differ,
+  // with "-" or "+" in front.
+  repeated string lines = 10;
 }
 
 enum HardeningState {
@@ -56,10 +61,10 @@ message RestoreHardening {
   string kept_id = 1;
 }
 
-// AcceptHardening leaves a rule open for a reason, or ends that.
+// AcceptHardening leaves rules open for a reason, or ends that.
 message AcceptHardening {
-  string rule_id = 1;
+  repeated string rule_ids = 1;
   bool accepted = 2;
-  // Empty if the rule is not accepted any more.
+  // Empty if the rules are not accepted any more.
   string reason = 3;
 }

@@ -189,6 +189,31 @@ export function Choice<T extends string>({ label, options, value, onChange }: { 
   )
 }
 
+interface CheckBoxProps {
+  /** What it chooses, for people who cannot see what is next to it. */
+  label: string
+  checked: boolean
+  /** Tells that it stands for several things, and only some of them are chosen. */
+  some?: boolean
+  onChange: (checked: boolean) => void
+}
+
+/** Chooses something in a list. */
+export function CheckBox({ label, checked, some = false, onChange }: CheckBoxProps) {
+  return (
+    <input
+      type="checkbox"
+      aria-label={label}
+      ref={(box) => {
+        if (box) box.indeterminate = some
+      }}
+      checked={checked}
+      onChange={(event) => onChange(event.target.checked)}
+      className="accent-primary size-4 flex-none max-md:size-5"
+    />
+  )
+}
+
 export function Toggle({ title, text, checked, onChange }: { title: string; text?: ReactNode; checked: boolean; onChange: (checked: boolean) => void }) {
   return (
     <label className="flex cursor-pointer items-center gap-3.5 px-4 py-2.5">

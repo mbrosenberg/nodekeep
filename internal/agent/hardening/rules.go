@@ -18,7 +18,7 @@ var Rules = slices.Concat(loginRules, kernelRules, auditRules, serviceRules, fil
 const (
 	banner = "Authorized users only. All activity may be monitored and reported."
 	// needsKey is why the rules for SSH have to wait.
-	needsKey = "Nobody has an SSH key on this node yet, so this would lock out everybody."
+	needsKey = "Nobody has an SSH key on this node yet, so this would lock out everybody. Add one under Nodes, System."
 )
 
 // ssh returns the check for settings of the SSH server.
@@ -95,7 +95,7 @@ var loginRules = []Rule{
 			return err
 		}
 		if !slices.ContainsFunc(holders, func(u accounts.User) bool { return slices.Contains(administrators, u.Name) }) {
-			d.Blocked = "Nobody else has an SSH key and may use sudo, so this would lock out everybody."
+			d.Blocked = "Nobody else has an SSH key and may use sudo, so this would lock out everybody. Add a key for such a user under Nodes, System."
 		}
 		return nil
 	}},
@@ -248,8 +248,13 @@ var loginRules = []Rule{
 				return err
 			}
 			for line := range strings.Lines(content) {
-				if line = strings.TrimSpace(line); !strings.HasPrefix(line, "#") && (strings.Contains(line, "!authenticate") || strings.Contains(line, "NOPASSWD:")) {
-					d.found("%s turns it off: %s", file, line)
+				if line = strings.TrimSpace(line); strings.HasPrefix(line, "#") {
+					continue
+				}
+				for _, word := range []string{"!authenticate", "NOPASSWD:"} {
+					if strings.Contains(line, word) {
+						d.found("%s turns it off. Give the user a password, and then take %s out of this line: %s", file, word, line)
+					}
 				}
 			}
 		}
@@ -286,11 +291,11 @@ var loginRules = []Rule{
 		case old != "":
 			d.add(Change{Kind: kindLine, Path: file, Before: old, After: line})
 		default:
-			d.Blocked = file + " is not that of Debian, so Nodekeep does not touch it."
+			d.Blocked = file + " is not that of Debian, so Nodekeep does not touch it. Add this line there: " + line
 		}
 		administrators, err := n.administrators()
 		if len(administrators) == 0 && len(d.Changes) > 0 {
-			d.Blocked = "Nobody may use sudo yet, so su is the only way to root."
+			d.Blocked = "Nobody may use sudo yet, so su is the only way to root. Add somebody to the group sudo first."
 		}
 		return err
 	}},
@@ -334,9 +339,9 @@ var loginRules = []Rule{
 		once := func(kind, name string, id int) {
 			key := fmt.Sprintf("%s %d", kind, id)
 			if names[kind+" "+name] {
-				d.found("There are two %s named %s.", kind, name)
+				d.found("There are two %s named %s. Remove one of them.", kind, name)
 			} else if other := ids[key]; other != "" {
-				d.found("The %s %s and %s have the number %d.", kind, other, name, id)
+				d.found("The %s %s and %s have the number %d. Give one of them another number, or remove it.", kind, other, name, id)
 			} else {
 				ids[key] = name
 			}
@@ -345,7 +350,7 @@ var loginRules = []Rule{
 		for _, user := range users {
 			once("accounts", user.Name, user.UID)
 			if user.Name == "root" && user.GID != 0 {
-				d.found("root is not in the group root.")
+				d.found("root is not in the group root. Run \"usermod --gid 0 root\".")
 			}
 		}
 		groups, err := n.groups()
@@ -355,7 +360,7 @@ var loginRules = []Rule{
 		for _, group := range groups {
 			once("groups", group.Name, group.ID)
 			if group.Name == "shadow" && len(group.Members) > 0 {
-				d.found("%s can read the stored passwords, because the group shadow has members.", strings.Join(group.Members, ", "))
+				d.found("%s can read the stored passwords, because the group shadow has members. Take them out of it.", strings.Join(group.Members, ", "))
 			}
 		}
 		return nil
@@ -455,9 +460,9 @@ var kernelRules = []Rule{
 func (n *Node) canAudit(d *Draft) bool {
 	switch {
 	case !n.exists("/proc/self/loginuid"):
-		d.Blocked = "This kernel has no audit log."
+		d.Blocked = "This kernel has no audit log. Accept the rule."
 	case n.isContainer():
-		d.Blocked = "This node is a container. Its host has the audit log."
+		d.Blocked = "This node is a container. Its host has the audit log. Accept the rule."
 	}
 	return d.Blocked == ""
 }
