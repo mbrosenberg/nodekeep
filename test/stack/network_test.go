@@ -169,6 +169,14 @@ func TestSettings(t *testing.T) {
 	if names := b.network().GetPublicRecord().GetNames(); s.Internet.Record(domain) != router || !slices.Equal(names, []string{domain, apps}) {
 		t.Errorf("%s leads to %q, records %q", domain, s.Internet.Record(domain), names)
 	}
+	// Nodekeep has to leave the internet even if Cloudflare does not accept the token any more.
+	s.Vault.Set("platform/traefik", map[string]string{"DNS_TOKEN": "revoked"})
+	closed := b.must(b.settings("", func(s *nodekeepv1.Settings) { s.Internet = false }))
+	if names := b.network().GetPublicRecord().GetNames(); closed.GetSummary() == "" || !slices.Equal(names, []string{apps}) {
+		t.Errorf("run = %v, records %q", closed, names)
+	}
+	s.Vault.Set("platform/traefik", map[string]string{"DNS_TOKEN": fake.DNSToken})
+	b.undo(closed)
 	b.undo(opened)
 	if s.Internet.Record(domain) != "" || s.Internet.Record(apps) != router {
 		t.Errorf("records after the undo: %q, %q", s.Internet.Record(domain), s.Internet.Record(apps))

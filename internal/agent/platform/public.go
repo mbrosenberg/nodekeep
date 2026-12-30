@@ -126,27 +126,31 @@ func (p *Platform) setPublicRecords(ctx context.Context, settings Settings, addr
 	if err != nil {
 		return err
 	}
-	names := settings.PublicNames()
-	current := make([][]cloudflareRecord, len(names))
-	for i, name := range names { // All of them, before anything changes.
-		if current[i], err = zone.records(ctx, name); err != nil {
-			return err
-		}
-		// The user may still need it, and an undo could not bring it back.
-		if slices.ContainsFunc(current[i], func(r cloudflareRecord) bool { return r.Comment != madeBy }) {
-			return fault.Newf("%s has a record already that Nodekeep has not made; remove it at Cloudflare first", name)
+	for _, name := range settings.PublicNames() {
+		// A problem with one name must not cut off those of the other.
+		if problem := zone.lead(ctx, name, address); err == nil {
+			err = problem
 		}
 	}
-	for i, name := range names {
-		wanted := cloudflareRecord{Type: "A", Name: name, Content: address, TTL: 120, Comment: madeBy}
-		if len(current[i]) == 0 {
-			err = zone.call(ctx, http.MethodPost, "", wanted, nil)
-		} else if now := current[i][0]; now.Content != address || now.Proxied {
-			err = zone.call(ctx, http.MethodPatch, "/"+url.PathEscape(now.ID), wanted, nil)
-		}
-		if err != nil {
-			return err
-		}
+	return err
+}
+
+// lead makes a name lead to an address, unless the user has a record for it.
+func (z *zone) lead(ctx context.Context, name, address string) error {
+	records, err := z.records(ctx, name)
+	if err != nil {
+		return err
+	}
+	// The user may still need it, and an undo could not bring it back.
+	if slices.ContainsFunc(records, func(r cloudflareRecord) bool { return r.Comment != madeBy }) {
+		return fault.Newf("%s has a record already that Nodekeep has not made; remove it at Cloudflare first", name)
+	}
+	wanted := cloudflareRecord{Type: "A", Name: name, Content: address, TTL: 120, Comment: madeBy}
+	if len(records) == 0 {
+		return z.call(ctx, http.MethodPost, "", wanted, nil)
+	}
+	if now := records[0]; now.Content != address || now.Proxied {
+		return z.call(ctx, http.MethodPatch, "/"+url.PathEscape(now.ID), wanted, nil)
 	}
 	return nil
 }
@@ -156,12 +160,21 @@ func (p *Platform) setPublicRecords(ctx context.Context, settings Settings, addr
 func (p *Platform) RemovePublicRecords(ctx context.Context, settings Settings, names []string, token string) error {
 	p.record.Lock()
 	defer p.record.Unlock()
-	if last, err := p.PublicRecord(ctx); err != nil {
+	last, err := p.PublicRecord(ctx)
+	if err != nil {
 		return err
-	} else if slices.ContainsFunc(last.Names, func(name string) bool { return slices.Contains(names, name) }) {
-		if err := p.Store.RemoveFact(ctx, kindPublic, "record"); err != nil {
-			return err
-		}
+	}
+	known := len(last.Names)
+	last.Names = slices.DeleteFunc(last.Names, func(name string) bool { return slices.Contains(names, name) })
+	switch {
+	case len(last.Names) == known: // It is about other names.
+	case len(last.Names) == 0 || last.Problem != "": // Only another look shows whether the problem is gone.
+		err = p.Store.RemoveFact(ctx, kindPublic, "record")
+	default:
+		err = p.Store.SaveFact(ctx, kindPublic, "record", last)
+	}
+	if err != nil {
+		return err
 	}
 	zone, err := p.openZone(ctx, settings, token)
 	if err != nil {
@@ -216,10 +229,11 @@ func (p *Platform) openZone(ctx context.Context, settings Settings, token string
 	return z, nil
 }
 
-// records returns the IPv4 records of a name.
+// records returns what decides where a name leads.
 func (z *zone) records(ctx context.Context, name string) ([]cloudflareRecord, error) {
 	var records []cloudflareRecord
-	return records, z.call(ctx, http.MethodGet, "?type=A&name="+url.QueryEscape(name), nil, &records)
+	err := z.call(ctx, http.MethodGet, "?name="+url.QueryEscape(name), nil, &records)
+	return slices.DeleteFunc(records, func(r cloudflareRecord) bool { return !slices.Contains([]string{"A", "AAAA", "CNAME"}, r.Type) }), err
 }
 
 // call sends a request about the records.

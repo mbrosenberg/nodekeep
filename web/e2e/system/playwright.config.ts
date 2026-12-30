@@ -18,9 +18,9 @@ export default defineConfig({
     // The certificate comes from an authority of the node. Chromium offers no passkeys on
     // a page with an error, so the setting of Playwright is not enough.
     launchOptions: {
-      args: ['--ignore-certificate-errors', `--host-resolver-rules=MAP *.home.example.test ${process.env.NODEKEEP_TEST_ADDRESS}`],
+      args: ['--ignore-certificate-errors', `--host-resolver-rules=${['', '*.'].map((below) => `MAP ${below}home.example.test ${process.env.NODEKEEP_TEST_ADDRESS}`).join(', ')}`],
       // The test needs nothing but the node.
-      proxy: { server: 'http://proxy.invalid', bypass: '*.home.example.test' },
+      proxy: { server: 'http://proxy.invalid', bypass: 'home.example.test,*.home.example.test' },
     },
   },
 })

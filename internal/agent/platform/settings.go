@@ -196,6 +196,9 @@ func (s *Settings) Check() error {
 	if err != nil || !address.Is4() || !homenet.Contains(address) || address.IsLoopback() {
 		return fault.Newf("%q is not an IPv4 address of a home network, such as 192.168.1.10", s.Address)
 	}
+	if s.Previous != "" && s.previous().Host() == s.PeopleHost() {
+		return fault.Newf("The sign-in needs %s, which Nodekeep has until the move is over. Move to another domain in between.", s.PeopleHost())
+	}
 	s.Resolver = cmp.Or(s.Resolver, choices.Resolvers[0].ID)
 	if _, err := s.resolver(); err != nil {
 		return err

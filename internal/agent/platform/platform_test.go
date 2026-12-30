@@ -43,6 +43,7 @@ func TestCheckSettings(t *testing.T) {
 		"no email":              func(s *Settings) { s.Certificate.Email = "" },
 		"email with injection":  func(s *Settings) { s.Certificate.Email = "\"a\\\nb\"@example.com" },
 		"record of Nodekeep":    func(s *Settings) { s.Records = []Record{{"id.home.example.dev", "192.168.1.11"}} },
+		"move away from id":     func(s *Settings) { s.Previous = "id." + s.Domain },
 		"record without target": func(s *Settings) { s.Records = []Record{{"printer.home.example.dev", "printer"}} },
 	} {
 		s := settings()

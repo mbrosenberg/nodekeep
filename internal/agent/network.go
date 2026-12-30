@@ -443,23 +443,31 @@ func (s *service) tryDomainStep(user store.User, after platform.Settings, finish
 func (s *service) publicRecordSteps(before, after platform.Settings, token *replacedToken) []change.Step {
 	moves := before.Domain != after.Domain
 	old, names := before.PublicNames(), after.PublicNames()
+	without := func(all, others []string) []string {
+		return slices.DeleteFunc(slices.Clone(all), func(name string) bool { return slices.Contains(others, name) })
+	}
+	remove := func(ctx context.Context, run *change.Run, settings platform.Settings, names []string, token string) {
+		if err := s.Platform.RemovePublicRecords(ctx, settings, names, token); err != nil {
+			run.Warn("Nodekeep cannot remove what leads " + strings.Join(names, " and ") + " to your router. You can do it at Cloudflare: " + err.Error())
+		}
+	}
 	var steps []change.Step
-	if after.PublicRecord && !slices.Equal(old, names) {
-		steps = append(steps, change.Step{Title: "Lead " + strings.Join(names, " and ") + " to your router", Do: func(ctx context.Context, run *change.Run) error {
+	if added := without(names, old); len(added) > 0 {
+		steps = append(steps, change.Step{Title: "Lead " + strings.Join(added, " and ") + " to your router", Do: func(ctx context.Context, run *change.Run) error {
 			err := s.Platform.UpdatePublicRecord(ctx)
 			if err != nil && moves { // The user has moved already. Nodekeep tries it again later.
 				run.Warn(err.Error())
 				return nil
 			}
 			return err
+		}, Undo: func(ctx context.Context, run *change.Run) error { // One of them may be there already.
+			remove(ctx, run, after, added, "")
+			return nil
 		}})
 	}
-	gone := slices.DeleteFunc(old, func(name string) bool { return slices.Contains(names, name) })
-	if len(gone) > 0 {
+	if gone := without(old, names); len(gone) > 0 {
 		steps = append(steps, change.Step{Title: "Remove " + strings.Join(gone, " and ") + " from the internet", Do: func(ctx context.Context, run *change.Run) error {
-			if err := s.Platform.RemovePublicRecords(ctx, before, gone, token.old); err != nil {
-				run.Warn("It is still there, and you can remove it at Cloudflare: " + err.Error())
-			}
+			remove(ctx, run, before, gone, token.old)
 			return nil
 		}})
 	}

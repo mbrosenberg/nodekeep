@@ -153,14 +153,17 @@ func (p *Platform) Served(ctx context.Context, host string) (*x509.Certificate, 
 }
 
 // WaitForCertificate waits until a browser gets the kind of certificate that the settings
-// want.
+// want, for Nodekeep and for the sign-in. That of a domain above can cover Nodekeep alone.
 func (p *Platform) WaitForCertificate(ctx context.Context, settings Settings) error {
 	own := settings.Certificate.Method == choices.CertificateOwn
+	hosts := []string{settings.Host(), settings.PeopleHost()}
 	ctx, cancel := context.WithTimeout(ctx, certificateTimeout)
 	defer cancel()
 	for {
-		served, err := p.Served(ctx, settings.Host())
-		if err == nil && (served.Issuer.CommonName == authorityName) == own {
+		if !slices.ContainsFunc(hosts, func(host string) bool {
+			served, err := p.Served(ctx, host)
+			return err != nil || (served.Issuer.CommonName == authorityName) != own
+		}) {
 			return nil
 		}
 		if wait.For(ctx, certificateInterval) != nil {
