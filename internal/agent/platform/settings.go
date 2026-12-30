@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"net"
-	"net/mail"
 	"net/netip"
 	"regexp"
 	"slices"
@@ -13,6 +12,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/homenet"
 	"github.com/mbrosenberg/nodekeep/internal/choices"
+	"github.com/mbrosenberg/nodekeep/internal/text"
 )
 
 // Settings describe the domain of the node and its place in the network.
@@ -247,7 +247,7 @@ func (c *Certificate) check() error {
 	default:
 		return fault.New("choose how this node gets its certificate")
 	}
-	if address, err := mail.ParseAddress(c.Email); err != nil || address.Address != c.Email || strings.ContainsAny(c.Email, "\"'$\\ ") {
+	if !text.ValidEmail(c.Email) || strings.ContainsAny(c.Email, "\"'$\\ ") {
 		return fault.Newf("%q is not an email address, which Let's Encrypt needs", c.Email)
 	}
 	return nil

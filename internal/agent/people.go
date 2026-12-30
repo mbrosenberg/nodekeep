@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"net/mail"
 	"slices"
 	"strings"
 
@@ -301,7 +300,7 @@ func (s *service) planSavePerson(ctx context.Context, _ store.User, c *nodekeepv
 	if after.Name == "" {
 		return nil, fault.New("Enter a name.")
 	}
-	if address, err := mail.ParseAddress(after.Email); after.Email != "" && (err != nil || address.Address != after.Email) {
+	if after.Email != "" && !text.ValidEmail(after.Email) {
 		return nil, fault.Newf("%q is not an email address.", after.Email)
 	}
 	// In the order of Pocket ID, so that they can be compared.

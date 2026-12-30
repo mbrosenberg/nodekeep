@@ -116,8 +116,8 @@ type Release struct {
 // Release returns the image that a service has to run, and the number of the version in
 // which it was chosen, which is zero if nobody has chosen one.
 func (p *Platform) Release(ctx context.Context, service Service) (Release, int, error) {
-	release, version, err := store.Load[Release](ctx, p.Store, KindService, service.Name)
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
+	release, version, err := store.Optional[Release](ctx, p.Store, KindService, service.Name)
+	if err != nil {
 		return Release{}, 0, err
 	}
 	// A newer Nodekeep comes with newer services.

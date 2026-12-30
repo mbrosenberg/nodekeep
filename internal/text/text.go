@@ -2,6 +2,7 @@
 package text
 
 import (
+	"net/mail"
 	"regexp"
 	"strconv"
 	"strings"
@@ -95,4 +96,10 @@ func Capitalize(text string) string {
 		return ""
 	}
 	return string(unicode.ToUpper(first)) + text[size:]
+}
+
+// ValidEmail reports whether a text is an email address, and nothing else.
+func ValidEmail(address string) bool {
+	parsed, err := mail.ParseAddress(address)
+	return err == nil && parsed.Address == address
 }

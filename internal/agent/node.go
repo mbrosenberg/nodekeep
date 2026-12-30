@@ -23,6 +23,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/agent/system"
+	"github.com/mbrosenberg/nodekeep/internal/agent/wait"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/internal/text"
 )
@@ -228,10 +229,8 @@ func (s *service) waitForContainers(ctx context.Context, run *change.Run) error 
 			run.SetSummary("The node runs again, but not " + strings.Join(missing, ", ") + ".")
 			return nil
 		}
-		select {
-		case <-time.After(returnInterval):
-		case <-ctx.Done():
-			return ctx.Err()
+		if err := wait.For(ctx, returnInterval); err != nil {
+			return err
 		}
 	}
 }

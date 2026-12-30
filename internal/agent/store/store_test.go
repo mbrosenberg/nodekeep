@@ -240,8 +240,13 @@ func TestDocuments(t *testing.T) {
 	if list, err := store.Documents(ctx, "app"); err != nil || len(list) != 0 {
 		t.Errorf("Documents() after the removal = %+v, %v", list, err)
 	}
-	if list, err := store.Versions(ctx, "app", "photos", 10); err != nil || len(list) != 3 || list[0].Version != 3 {
-		t.Errorf("Versions() = %+v, %v", list, err)
+	if list, err := store.Versions(ctx, "app", "photos", 10); err != nil || len(list) != 0 {
+		t.Errorf("Versions() after the removal = %+v, %v", list, err)
+	}
+	save("three", false, 4)
+	save("four", false, 5)
+	if list, err := store.Versions(ctx, "app", "photos", 10); err != nil || len(list) != 2 || list[0].Version != 5 {
+		t.Errorf("Versions() of the new life = %+v, %v", list, err)
 	}
 }
 

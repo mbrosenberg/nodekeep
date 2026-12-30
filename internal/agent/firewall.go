@@ -88,8 +88,8 @@ func (s *service) registerFirewall() {
 
 // firewallState returns what the firewall has to do now, without rules that have ended.
 func (s *service) firewallState(ctx context.Context) (firewallState, error) {
-	config, _, err := store.Load[firewallConfig](ctx, s.Store, kindFirewall, nodeTarget)
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
+	config, _, err := store.Optional[firewallConfig](ctx, s.Store, kindFirewall, nodeTarget)
+	if err != nil {
 		return firewallState{}, err
 	}
 	config.Rules = slices.DeleteFunc(config.Rules, firewall.Rule.Ended)

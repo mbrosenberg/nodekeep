@@ -304,8 +304,8 @@ func (s *service) planSaveJob(ctx context.Context, user store.User, c *nodekeepv
 			return nil, err
 		}
 	}
-	_, version, err := store.Load[job](ctx, s.Store, kindJob, name)
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
+	_, version, err := store.Optional[job](ctx, s.Store, kindJob, name)
+	if err != nil {
 		return nil, err
 	}
 	next, err := s.scheduleText(ctx, wanted)
@@ -333,7 +333,7 @@ func (s *service) planSaveJob(ctx context.Context, user store.User, c *nodekeepv
 	}
 	plan.Summary = title + " is saved."
 	plan.Steps = []change.Step{{Title: "Save the job", Do: func(ctx context.Context, _ *change.Run) error {
-		if _, now, err := store.Load[job](ctx, s.Store, kindJob, name); err != nil && !errors.Is(err, store.ErrNotFound) {
+		if _, now, err := store.Optional[job](ctx, s.Store, kindJob, name); err != nil {
 			return err
 		} else if now != version {
 			return fault.New("The job has changed in the meantime. Open it again.")

@@ -16,6 +16,7 @@ import (
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
+	"github.com/mbrosenberg/nodekeep/internal/agent/wait"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/internal/text"
 )
@@ -116,10 +117,8 @@ func (r *Run) takeBackChild(ctx context.Context, child store.Run) error {
 	change := &nodekeepv1.Change{Change: &nodekeepv1.Change_UndoRun{UndoRun: &nodekeepv1.UndoRun{RunId: child.ID}}}
 	undo, err := r.engine.perform(ctx, r.state.Actor, change, false, child.ID, true)
 	for errors.Is(err, ErrBusy) { // For example, a backup is in progress.
-		select {
-		case <-ctx.Done():
+		if wait.For(ctx, time.Second) != nil {
 			return err
-		case <-time.After(time.Second):
 		}
 		undo, err = r.engine.perform(ctx, r.state.Actor, change, false, child.ID, true)
 	}

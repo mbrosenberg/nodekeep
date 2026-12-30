@@ -18,9 +18,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/atomicfile"
+	"github.com/mbrosenberg/nodekeep/internal/agent/wait"
+
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
-	"github.com/mbrosenberg/nodekeep/internal/agent/owner"
 	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
 	"github.com/mbrosenberg/nodekeep/internal/choices"
 	"github.com/mbrosenberg/nodekeep/internal/text"
@@ -80,8 +82,8 @@ func (p *Platform) ownCertificate(ctx context.Context) error {
 	}
 	chain := append(encodeCertificate(der), encodeCertificate(authority.Raw)...)
 	err = errors.Join(
-		os.WriteFile(keyFile, keyPEM, 0o600), owner.Set(keyFile, traefikUID, traefikUID),
-		os.WriteFile(certFile, chain, 0o644),
+		atomicfile.WriteAs(keyFile, string(keyPEM), 0o600, traefikUID, traefikUID),
+		atomicfile.Write(certFile, string(chain), 0o644),
 	)
 	if err != nil {
 		return err
@@ -161,10 +163,8 @@ func (p *Platform) WaitForCertificate(ctx context.Context, settings Settings) er
 		if err == nil && (served.Issuer.CommonName == authorityName) == own {
 			return nil
 		}
-		select {
-		case <-ctx.Done():
+		if wait.For(ctx, certificateInterval) != nil {
 			return p.whyNoCertificate(context.WithoutCancel(ctx))
-		case <-time.After(certificateInterval):
 		}
 	}
 }

@@ -126,9 +126,6 @@ func (s *service) ListAppVersions(ctx context.Context, req *connect.Request[node
 	var newer *nodekeepv1.AppVersion
 	newerText := ""
 	for _, document := range documents {
-		if document.Removed {
-			break // What was before belongs to another life of the name.
-		}
 		app, err := store.Decode[apps.App](document)
 		if err != nil {
 			return nil, err

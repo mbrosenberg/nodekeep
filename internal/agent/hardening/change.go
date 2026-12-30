@@ -15,6 +15,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/atomicfile"
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 	"github.com/mbrosenberg/nodekeep/internal/agent/debian"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
@@ -420,12 +421,8 @@ func (n *Node) restoreUnit(c Change, log func(string)) error {
 // replace writes a file in one step, so that nobody ever reads half of it. Without a mode,
 // it keeps that of today.
 func (n *Node) replace(name, content string, mode uint32) error {
-	path := n.path(name)
 	before, exists, err := n.rights(name)
 	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil { //nolint:gosec // Directories in /etc are public.
 		return err
 	}
 	want := Rights{Mode: mode}
@@ -438,16 +435,7 @@ func (n *Node) replace(name, content string, mode uint32) error {
 			want.Mode = before.Mode
 		}
 	}
-	// A program that reads all files of the directory must not see it.
-	temporary := filepath.Join(filepath.Dir(path), ".nodekeep-"+filepath.Base(path))
-	defer os.Remove(temporary)
-	if err := errors.Join(
-		os.WriteFile(temporary, []byte(content), 0o600), os.Chmod(temporary, fs.FileMode(want.Mode)),
-		owner.Set(temporary, want.User, want.Group),
-	); err != nil { // Half a file, for example on a full disk, must not replace the old one.
-		return err
-	}
-	return os.Rename(temporary, path)
+	return atomicfile.WriteAs(n.path(name), content, modeOf(want.Mode), want.User, want.Group)
 }
 
 // swap puts one line in the place of another one. Without a line before, it comes at the

@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"slices"
 	"time"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/wait"
 )
 
 // healthInterval is how often WaitHealthy looks.
@@ -123,9 +125,7 @@ func (c *Client) WaitHealthy(ctx context.Context, id string) error {
 		case time.Since(since) > 3*time.Second:
 			return nil
 		}
-		select {
-		case <-time.After(healthInterval):
-		case <-ctx.Done():
+		if wait.For(ctx, healthInterval) != nil {
 			return errors.New("the container does not work after its start")
 		}
 	}

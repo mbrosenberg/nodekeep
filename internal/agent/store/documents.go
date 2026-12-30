@@ -82,10 +82,13 @@ func (s *Store) latest(ctx context.Context, condition string, args ...any) ([]Do
 		ORDER BY kind, name`, args...)
 }
 
-// Versions returns all versions of a document, newest first.
+// Versions returns the versions of a document, newest first. What was before it was removed
+// belongs to another life of the name.
 func (s *Store) Versions(ctx context.Context, kind, name string, limit int) ([]Document, error) {
 	return query(ctx, s.db, func(rows *sql.Rows) (Document, error) { return scanDocument(rows.Scan) },
-		`SELECT `+documentColumns+` FROM documents WHERE kind = ? AND name = ? ORDER BY version DESC LIMIT ?`, kind, name, limit)
+		`SELECT `+documentColumns+` FROM documents WHERE kind = ?1 AND name = ?2
+		AND version > (SELECT COALESCE(MAX(version), 0) FROM documents WHERE kind = ?1 AND name = ?2 AND removed = 1)
+		ORDER BY version DESC LIMIT ?3`, kind, name, limit)
 }
 
 // Decode reads the content of a document into a new T.
@@ -101,6 +104,15 @@ func Decode[T any](document Document) (T, error) {
 // that version.
 func Load[T any](ctx context.Context, s *Store, kind, name string) (T, int, error) {
 	return LoadVersion[T](ctx, s, kind, name, 0)
+}
+
+// Optional is like Load, but returns an empty value and zero if there is nothing.
+func Optional[T any](ctx context.Context, s *Store, kind, name string) (T, int, error) {
+	value, version, err := Load[T](ctx, s, kind, name)
+	if errors.Is(err, ErrNotFound) {
+		err = nil
+	}
+	return value, version, err
 }
 
 // LoadVersion is like Load for one version of a document.

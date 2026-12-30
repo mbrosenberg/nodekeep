@@ -11,12 +11,15 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/wait"
 )
 
 // sampleInterval is the shortest period over which CPU usage is measured.
@@ -157,11 +160,9 @@ func (c *Collector) cpu(ctx context.Context) (float64, int, error) {
 			return 0, 0, err
 		}
 		c.previous, c.sampled = first, time.Now()
-		select {
-		case <-ctx.Done():
+		if err := wait.For(ctx, sampleInterval); err != nil {
 			c.sampled = time.Time{}
-			return 0, 0, ctx.Err()
-		case <-time.After(sampleInterval):
+			return 0, 0, err
 		}
 	} else if time.Since(c.sampled) < sampleInterval {
 		// Too short to measure; callers in quick succession share a result.
@@ -344,6 +345,12 @@ func Statfs(path string) (Filesystem, error) {
 
 // SystemDirs are the folders of the operating system.
 var SystemDirs = []string{"/bin", "/boot", "/dev", "/etc", "/lib", "/proc", "/run", "/sbin", "/sys", "/usr"}
+
+// Within reports whether a path is a folder, or in it.
+func Within(path, folder string) bool {
+	relative, err := filepath.Rel(folder, path)
+	return err == nil && filepath.IsLocal(relative)
+}
 
 // OnOtherDisk reports whether two paths are on different filesystems.
 func OnOtherDisk(a, b string) (bool, error) {

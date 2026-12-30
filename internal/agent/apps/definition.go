@@ -280,7 +280,7 @@ func define(app string, data []byte, dir string, protected []string) (Definition
 			for _, folder := range folders {
 				// A container can put links into its own folder, and Docker follows them.
 				target := resolve(folder)
-				if own := resolve(dir); within(target, own) {
+				if own := resolve(dir); host.Within(target, own) {
 					// Nodekeep writes there as root, and then lets Compose read it.
 					if !volume.ReadOnly && (target == own || slices.Contains(written, target[len(own)+1:])) {
 						return Definition{}, fault.Newf("%s must not change its own compose.yaml, because it could then control the node; mount a folder such as ./data", name)
@@ -340,17 +340,12 @@ func resolve(path string) string {
 	}
 }
 
-func within(path, dir string) bool {
-	relative, err := filepath.Rel(dir, path)
-	return err == nil && filepath.IsLocal(relative)
-}
-
 // overlaps reports whether one path contains the other. /var/run is a link to /run.
 func overlaps(a, b string) bool {
 	if rest, ok := strings.CutPrefix(filepath.Clean(a), "/var/run"); ok && (rest == "" || rest[0] == '/') {
 		a = "/run" + rest
 	}
-	return within(a, b) || within(b, a)
+	return host.Within(a, b) || host.Within(b, a)
 }
 
 func sensitive(folder string) bool {

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
+	"github.com/mbrosenberg/nodekeep/internal/agent/wait"
 )
 
 // Addressing is how the node gets its address at home.
@@ -478,9 +479,7 @@ func (s *System) WaitForNetwork(ctx context.Context, wanted Addressing) bool {
 		if time.Now().After(end) {
 			return false
 		}
-		select {
-		case <-time.After(3 * time.Second):
-		case <-ctx.Done():
+		if wait.For(ctx, 3*time.Second) != nil {
 			return false
 		}
 	}

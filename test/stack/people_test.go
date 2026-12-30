@@ -295,8 +295,10 @@ func TestLastAdministrator(t *testing.T) {
 	first := b.plan(removePasskey)
 	second := b.plan(&nodekeepv1.Change{Change: &nodekeepv1.Change_RemovePasskey{RemovePasskey: &nodekeepv1.RemovePasskey{PersonId: alex.GetId(), PasskeyId: b.somebody("alex").GetPasskeys()[1].GetId()}}})
 	id := b.begin(first)
-	for connect.CodeOf(b.signedIn()) != connect.CodeUnauthenticated { // The last step signs Alex out.
-		time.Sleep(10 * time.Millisecond)
+	for end := time.Now().Add(10 * time.Second); connect.CodeOf(b.signedIn()) != connect.CodeUnauthenticated; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the last step does not sign Alex out")
+		}
 	}
 	b.visit("/auth/login")
 	if run, _ := b.follow(id); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED {

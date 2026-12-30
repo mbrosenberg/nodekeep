@@ -62,7 +62,7 @@ func apply(t *testing.T, engine *Engine, change *nodekeepv1.Change) store.Run {
 	return run
 }
 
-func wait(t *testing.T, engine *Engine, id string) store.Run {
+func finish(t *testing.T, engine *Engine, id string) store.Run {
 	t.Helper()
 	for engine.Running(id) != nil {
 		time.Sleep(time.Millisecond)
@@ -89,7 +89,7 @@ func TestRunPerformsSteps(t *testing.T) {
 	handle(engine, func() *Plan {
 		return &Plan{Title: "Restart photos", Steps: []Step{recorder(&log, "one", nil), recorder(&log, "two", nil)}, Undo: stop("photos"), Summary: "It works."}
 	})
-	run := wait(t, engine, apply(t, engine, restart("photos")).ID)
+	run := finish(t, engine, apply(t, engine, restart("photos")).ID)
 	if run.Status != store.RunSucceeded || run.Summary != "It works." || !CanUndo(run) || run.FinishedAt == nil {
 		t.Errorf("run = %+v", run)
 	}
@@ -117,7 +117,7 @@ func TestFailureTakesBack(t *testing.T) {
 			handle(engine, func() *Plan {
 				return &Plan{Steps: []Step{recorder(&log, "one", nil), recorder(&log, "two", nil), fail, recorder(&log, "four", nil)}, Undo: stop("photos")}
 			})
-			run := wait(t, engine, apply(t, engine, restart("photos")).ID)
+			run := finish(t, engine, apply(t, engine, restart("photos")).ID)
 			if !slices.Equal(log, []string{"one", "two", "undo two", "undo one"}) {
 				t.Errorf("steps = %v", log)
 			}
@@ -144,7 +144,7 @@ func TestIncompleteUndoIsReported(t *testing.T) {
 			Undo:  func(context.Context, *Run) error { return errors.New("disk is gone") },
 		}}}
 	})
-	run := wait(t, engine, apply(t, engine, restart("photos")).ID)
+	run := finish(t, engine, apply(t, engine, restart("photos")).ID)
 	if !strings.Contains(run.Summary, "could not be taken back completely") || !strings.Contains(strings.ToLower(run.Summary), "disk is gone") {
 		t.Errorf("summary = %q", run.Summary)
 	}
@@ -166,7 +166,7 @@ func TestCancel(t *testing.T) {
 	if err := engine.Cancel(id); err != nil {
 		t.Fatal(err)
 	}
-	if run := wait(t, engine, id); run.Status != store.RunCanceled || !slices.Equal(log, []string{"one", "undo one"}) {
+	if run := finish(t, engine, id); run.Status != store.RunCanceled || !slices.Equal(log, []string{"one", "undo one"}) {
 		t.Errorf("run = %+v, steps %v", run, log)
 	}
 	if err := engine.Cancel(id); !errors.Is(err, ErrNoRun) {
@@ -256,9 +256,9 @@ func TestUndo(t *testing.T) {
 	engine.Handle("stop", func(_ context.Context, _ store.User, c *nodekeepv1.Change) (*Plan, error) {
 		return &Plan{Title: "Stop photos", Steps: []Step{{Title: "Stop", Do: func(context.Context, *Run) error { stopped = c.GetStop().GetContainer(); return nil }}}}, nil
 	})
-	first := wait(t, engine, apply(t, engine, restart("photos")).ID)
+	first := finish(t, engine, apply(t, engine, restart("photos")).ID)
 	undo := &nodekeepv1.Change{Change: &nodekeepv1.Change_UndoRun{UndoRun: &nodekeepv1.UndoRun{RunId: first.ID}}}
-	second := wait(t, engine, apply(t, engine, undo).ID)
+	second := finish(t, engine, apply(t, engine, undo).ID)
 	if stopped != "photos" || second.Title != "Undo: Restart photos" {
 		t.Errorf("run = %+v, stopped %q", second, stopped)
 	}
@@ -340,7 +340,7 @@ func TestTrial(t *testing.T) {
 	if err := engine.Keep(id); err != nil {
 		t.Errorf("Keep() = %v", err)
 	}
-	if run := wait(t, engine, id); run.Status != store.RunSucceeded || run.Recovery != "" || back.Load() != 0 || after.Load() != 1 || !strings.Contains(recovery, "photos") {
+	if run := finish(t, engine, id); run.Status != store.RunSucceeded || run.Recovery != "" || back.Load() != 0 || after.Load() != 1 || !strings.Contains(recovery, "photos") {
 		t.Errorf("the user has agreed: run = %+v, finished by %q", run, recovery)
 	}
 	if err := engine.Keep(id); !errors.Is(err, ErrNoTrial) {
@@ -352,16 +352,16 @@ func TestTrial(t *testing.T) {
 	if err := engine.Cancel(id); err != nil {
 		t.Fatal(err)
 	}
-	if run := wait(t, engine, id); run.Status != store.RunCanceled || back.Load() != 1 {
+	if run := finish(t, engine, id); run.Status != store.RunCanceled || back.Load() != 1 {
 		t.Errorf("canceled: run = %+v", run)
 	}
 
 	trial.Lifetime = time.Millisecond
-	if run := wait(t, engine, apply(t, engine, restart("photos")).ID); run.Status != store.RunFailed || back.Load() != 2 || after.Load() != 1 {
+	if run := finish(t, engine, apply(t, engine, restart("photos")).ID); run.Status != store.RunFailed || back.Load() != 2 || after.Load() != 1 {
 		t.Errorf("nobody has agreed: run = %+v", run)
 	}
 	trial.Otherwise = func(run *Run) { run.SetSummary("The rest stays.") }
-	if run := wait(t, engine, apply(t, engine, restart("photos")).ID); run.Status != store.RunSucceeded || run.Summary != "The rest stays." || back.Load() != 3 || after.Load() != 2 {
+	if run := finish(t, engine, apply(t, engine, restart("photos")).ID); run.Status != store.RunSucceeded || run.Summary != "The rest stays." || back.Load() != 3 || after.Load() != 2 {
 		t.Errorf("nobody has agreed, and the run goes on: run = %+v", run)
 	}
 }
@@ -429,7 +429,7 @@ func TestNobodyAgreesAfterTheTrial(t *testing.T) {
 			Trial: &Trial{Question: "Does it work?", Lifetime: time.Millisecond, Otherwise: func(*Run) {}},
 		}}}
 	})
-	wait(t, engine, apply(t, engine, restart("photos")).ID)
+	finish(t, engine, apply(t, engine, restart("photos")).ID)
 	if !errors.Is(late, ErrNoTrial) {
 		t.Errorf("Keep() while the step goes back = %v", late)
 	}
@@ -682,7 +682,7 @@ func TestChild(t *testing.T) {
 		}}}}
 	})
 
-	run := wait(t, engine, apply(t, engine, restart("photos")).ID)
+	run := finish(t, engine, apply(t, engine, restart("photos")).ID)
 	if run.Status != store.RunFailed || strings.Contains(run.Summary, "horse") || !strings.Contains(run.Summary, "refuses ***") || strings.Contains(run.Summary, "completely") {
 		t.Errorf("the run ends with %s: %s", run.Status, run.Summary)
 	}
@@ -708,7 +708,7 @@ func TestChild(t *testing.T) {
 	}
 
 	readOnly = true
-	if run := wait(t, engine, apply(t, engine, restart("photos")).ID); !strings.Contains(run.Summary, "only looks") || stopped != 1 {
+	if run := finish(t, engine, apply(t, engine, restart("photos")).ID); !strings.Contains(run.Summary, "only looks") || stopped != 1 {
 		t.Errorf("a check ends with %q, and %d containers are stopped", run.Summary, stopped)
 	}
 }
@@ -767,7 +767,7 @@ func TestTakeBackWhileBusy(t *testing.T) {
 	})
 	run := apply(t, engine, restart("photos"))
 	<-closed
-	if run = wait(t, engine, run.ID); stopped || strings.Contains(run.Summary, "completely") {
+	if run = finish(t, engine, run.ID); stopped || strings.Contains(run.Summary, "completely") {
 		t.Errorf("the run ends with %q, and the app is stopped: %t", run.Summary, stopped)
 	}
 }

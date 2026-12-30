@@ -17,6 +17,7 @@ import (
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
+	"github.com/mbrosenberg/nodekeep/internal/agent/wait"
 )
 
 const (
@@ -102,10 +103,8 @@ func (p Packages) apt(ctx context.Context, log func(string), args ...string) err
 		if err == nil || !strings.Contains(err.Error(), "Unable to lock") || time.Now().After(end) {
 			return err
 		}
-		select {
-		case <-time.After(lockInterval):
-		case <-ctx.Done():
-			return ctx.Err()
+		if err := wait.For(ctx, lockInterval); err != nil {
+			return err
 		}
 	}
 }

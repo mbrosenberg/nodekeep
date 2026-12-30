@@ -5,11 +5,11 @@ import (
 	_ "embed"
 	"errors"
 	"os"
-	"path/filepath"
 	"runtime"
 	"slices"
 	"time"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/atomicfile"
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 	"github.com/mbrosenberg/nodekeep/internal/agent/debian"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
@@ -77,8 +77,7 @@ func addDockerSource() error {
 	}
 	line := "deb [arch=" + runtime.GOARCH + " signed-by=" + dockerKeyFile + "] https://download.docker.com/linux/" + distribution + " " + release["VERSION_CODENAME"] + " stable\n"
 	return errors.Join(
-		os.MkdirAll(filepath.Dir(dockerKeyFile), 0o755),
-		os.WriteFile(dockerKeyFile, dockerKey, 0o644),
-		os.WriteFile(dockerSource, []byte(line), 0o644),
+		atomicfile.Write(dockerKeyFile, string(dockerKey), 0o644),
+		atomicfile.Write(dockerSource, line, 0o644),
 	)
 }

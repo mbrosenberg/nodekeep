@@ -17,6 +17,7 @@ import (
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/atomicfile"
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
+	"github.com/mbrosenberg/nodekeep/internal/agent/wait"
 )
 
 const (
@@ -131,10 +132,8 @@ func (f *Firewall) Try(ctx context.Context, rules []Rule, begins bool) error {
 		if err := f.load(ctx, first); err != nil {
 			return err
 		}
-		select {
-		case <-time.After(cutTime):
-		case <-ctx.Done():
-			return ctx.Err()
+		if err := wait.For(ctx, cutTime); err != nil {
+			return err
 		}
 	}
 	script, err := f.Script(ctx, rules)

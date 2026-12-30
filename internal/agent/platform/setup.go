@@ -14,7 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mbrosenberg/nodekeep/internal/agent/owner"
+	"github.com/mbrosenberg/nodekeep/internal/agent/atomicfile"
+	"github.com/mbrosenberg/nodekeep/internal/agent/wait"
+
 	"github.com/mbrosenberg/nodekeep/internal/agent/pocketid"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
@@ -52,11 +54,7 @@ func (p *Platform) unsealKey() error {
 	if err := os.MkdirAll(p.keys(), 0o700); err != nil {
 		return err
 	}
-	temporary := path + ".new"
-	if err := os.WriteFile(temporary, randomBytes(32), 0o400); err != nil {
-		return err
-	}
-	return errors.Join(owner.Set(temporary, openbaoUID, openbaoUID), os.Rename(temporary, path))
+	return atomicfile.WriteAs(path, string(randomBytes(32)), 0o400, openbaoUID, openbaoUID)
 }
 
 // SetUpVault starts OpenBao, and prepares it if it is new.
@@ -110,10 +108,8 @@ func (p *Platform) vaultStatus(ctx context.Context, wanted func(vault.Status) bo
 		if err == nil && wanted(status) {
 			return status, nil
 		}
-		select {
-		case <-ctx.Done():
+		if wait.For(ctx, time.Second) != nil {
 			return vault.Status{}, cmp.Or(err, vault.ErrSealed)
-		case <-time.After(time.Second):
 		}
 	}
 }
@@ -162,8 +158,8 @@ func (p *Platform) saveCallbacks(ctx context.Context, always bool) error {
 			callbacks = append(callbacks, agentclient.VisitCallbackURL(route.Host))
 		}
 	}
-	last, err := store.Fact[[]string](ctx, p.Store, kindCallbacks, "apps")
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
+	last, err := store.OptionalFact[[]string](ctx, p.Store, kindCallbacks, "apps")
+	if err != nil {
 		return err
 	}
 	if !always && slices.Equal(last, callbacks) {
@@ -279,7 +275,10 @@ func (p *Platform) SetRecoveryKey(key string) error {
 	if key = strings.TrimSpace(key); key == "" {
 		return os.Remove(path)
 	}
-	return errors.Join(os.MkdirAll(p.keys(), 0o700), os.WriteFile(path, []byte(key+"\n"), 0o600))
+	if err := os.MkdirAll(p.keys(), 0o700); err != nil {
+		return err
+	}
+	return atomicfile.Write(path, key+"\n", 0o600)
 }
 
 // VaultLog is the file in which OpenBao records every request.

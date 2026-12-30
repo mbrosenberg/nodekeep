@@ -74,9 +74,6 @@ func (s *service) images(ctx context.Context) ([]usedImage, error) {
 			return nil, err
 		}
 		for _, document := range versions {
-			if document.Removed {
-				break
-			}
 			version, err := store.Decode[apps.App](document)
 			if err != nil {
 				return nil, err

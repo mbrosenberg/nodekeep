@@ -85,7 +85,7 @@ func (s Settings) Check() error {
 		return fault.New("Enter the port of the server. It is mostly 465 or 587.")
 	}
 	for _, address := range []string{s.Email.From, s.Email.To} {
-		if parsed, err := mail.ParseAddress(address); err != nil || parsed.Address != address {
+		if !text.ValidEmail(address) {
 			return fault.Newf("%q is not an email address.", address)
 		}
 	}

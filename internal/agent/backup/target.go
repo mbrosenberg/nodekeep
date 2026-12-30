@@ -146,7 +146,7 @@ func (f *Folder) check(protected []string) error {
 		return fault.New("Enter a folder of the node, such as /mnt/backup.")
 	}
 	for _, dir := range append(host.SystemDirs, append(protected, "/tmp")...) {
-		if f.Path == dir || strings.HasPrefix(f.Path, dir+"/") {
+		if host.Within(f.Path, dir) {
 			return fault.Newf("Backups cannot be in %s.", dir)
 		}
 	}

@@ -15,6 +15,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 	"github.com/mbrosenberg/nodekeep/internal/agent/debian"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
+	"github.com/mbrosenberg/nodekeep/internal/agent/wait"
 )
 
 // settleTime is how long a service may take to find out that it cannot run.
@@ -228,10 +229,8 @@ func (s *System) systemctl(ctx context.Context, args ...string) error {
 
 // runs reports an error if the service has ended again, unless that is all it does.
 func (s *System) runs(ctx context.Context, service Service) error {
-	select {
-	case <-time.After(settleTime):
-	case <-ctx.Done():
-		return ctx.Err()
+	if err := wait.For(ctx, settleTime); err != nil {
+		return err
 	}
 	now, err := s.state(ctx, service)
 	if err != nil {

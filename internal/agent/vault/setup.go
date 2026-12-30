@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/atomicfile"
 )
 
 const (
@@ -108,12 +110,8 @@ func (c *Client) newAccess(roleID string, call caller) error {
 	if err := os.MkdirAll(filepath.Dir(c.credentials), 0o700); err != nil {
 		return err
 	}
-	temporary := c.credentials + ".new"
-	if err := os.WriteFile(temporary, data, 0o600); err != nil {
-		return err
-	}
 	c.forget()
-	return os.Rename(temporary, c.credentials)
+	return atomicfile.Write(c.credentials, string(data), 0o600)
 }
 
 // Renew replaces the access of the agent. The old one does not work any more.

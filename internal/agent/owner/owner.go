@@ -2,10 +2,20 @@
 package owner
 
 import (
+	"io/fs"
 	"os"
+	"syscall"
 
 	"golang.org/x/sys/unix"
 )
+
+// Of returns the user and the group of a file.
+func Of(info fs.FileInfo) (uid, gid int) {
+	if stat, ok := info.Sys().(*syscall.Stat_t); ok {
+		return int(stat.Uid), int(stat.Gid)
+	}
+	return os.Geteuid(), os.Getegid()
+}
 
 // Set gives a file to a user and a group. The agent runs as root. In a test it may not,
 // and then all files belong to whoever runs it.

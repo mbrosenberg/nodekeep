@@ -11,11 +11,11 @@ import (
 	"path"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 	"unicode/utf8"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
+	"github.com/mbrosenberg/nodekeep/internal/agent/owner"
 )
 
 const (
@@ -190,12 +190,8 @@ func (v Volume) Remove(name string) error {
 
 // dress gives a file the owner of another one, and rights.
 func dress(file *os.File, like fs.FileInfo, mode fs.FileMode) error {
-	if owner, ok := like.Sys().(*syscall.Stat_t); ok && os.Geteuid() == 0 {
-		if err := file.Chown(int(owner.Uid), int(owner.Gid)); err != nil {
-			return err
-		}
-	}
-	return file.Chmod(mode)
+	uid, gid := owner.Of(like)
+	return errors.Join(owner.SetOpen(int(file.Fd()), uid, gid), file.Chmod(mode))
 }
 
 // Write replaces a file in one step, or creates it. It keeps the owner and the rights. A
@@ -249,10 +245,9 @@ func (v Volume) folder(name string) (fs.FileInfo, error) {
 	if err := v.root.Mkdir(name, above.Mode().Perm()); err != nil {
 		return nil, explain(err)
 	}
-	if owner, ok := above.Sys().(*syscall.Stat_t); ok && os.Geteuid() == 0 {
-		if err := v.root.Lchown(name, int(owner.Uid), int(owner.Gid)); err != nil {
-			return nil, explain(err)
-		}
+	uid, gid := owner.Of(above)
+	if err := owner.SetIn(v.root, name, uid, gid); err != nil {
+		return nil, explain(err)
 	}
 	// The mask of the process has taken away some of the rights.
 	if err := v.root.Chmod(name, above.Mode()&(fs.ModePerm|fs.ModeSetgid)); err != nil {

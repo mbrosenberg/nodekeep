@@ -177,9 +177,7 @@ func (s *service) GetPlaybook(ctx context.Context, req *connect.Request[nodekeep
 	}
 	response := &nodekeepv1.GetPlaybookResponse{Playbook: item, Content: stored.Content}
 	for _, version := range versions {
-		if !version.Removed {
-			response.Versions = append(response.Versions, &nodekeepv1.PlaybookVersion{Number: int32(version.Version), CreateTime: timestamppb.New(version.CreatedAt), Actor: version.Actor}) //nolint:gosec // It counts up from one.
-		}
+		response.Versions = append(response.Versions, &nodekeepv1.PlaybookVersion{Number: int32(version.Version), CreateTime: timestamppb.New(version.CreatedAt), Actor: version.Actor}) //nolint:gosec // It counts up from one.
 	}
 	return connect.NewResponse(response), nil
 }
@@ -251,11 +249,11 @@ func (s *service) planSavePlaybook(ctx context.Context, user store.User, c *node
 	if !compose.ValidName.MatchString(name) {
 		return nil, fault.New("The name may have lowercase letters, digits, and dashes only.")
 	}
-	before, version, err := store.Load[playbookFile](ctx, s.Store, kindPlaybook, name)
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
+	before, version, err := store.Optional[playbookFile](ctx, s.Store, kindPlaybook, name)
+	if err != nil {
 		return nil, err
 	}
-	if err == nil && request.GetNew() {
+	if version > 0 && request.GetNew() {
 		return nil, fault.Newf("There is a playbook named %s already.", name)
 	}
 	after := playbookFile{Content: strings.TrimRight(request.GetContent(), " \n") + "\n"}
@@ -287,7 +285,7 @@ func (s *service) planSavePlaybook(ctx context.Context, user store.User, c *node
 	}
 	plan.Summary = name + " is saved. Check it to see what it would change."
 	plan.Steps = []change.Step{{Title: "Save the playbook", Do: func(ctx context.Context, _ *change.Run) error {
-		if _, now, err := store.Load[playbookFile](ctx, s.Store, kindPlaybook, name); err != nil && !errors.Is(err, store.ErrNotFound) {
+		if _, now, err := store.Optional[playbookFile](ctx, s.Store, kindPlaybook, name); err != nil {
 			return err
 		} else if now != version {
 			return fault.New("The playbook has changed in the meantime. Open it again.")
