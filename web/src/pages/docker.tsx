@@ -42,7 +42,7 @@ export function ImagesPage() {
   const images = useCall(['images'], (signal) => api.listImages({}, { signal }), { topics })
   const unused = images.data?.images.filter((image) => !needed(image)) ?? []
   return (
-    <DockerPage actions={unused.length > 0 && <ChangeButton word="Clean up" subject="the node" change={{ case: 'cleanUp', value: {} }} />}>
+    <DockerPage actions={unused.length > 0 && <ChangeButton word="Clean up" subject="the images" change={{ case: 'cleanUp', value: { onlyImages: true } }} />}>
       <Load from={images}>
         {({ images }) => (
           <Section title={count(images.length, 'image')} note={unused.length > 0 && `Nobody needs ${unused.length}, which frees ${bytes(sum(unused.map((image) => Number(image.ownBytes))))}`}>

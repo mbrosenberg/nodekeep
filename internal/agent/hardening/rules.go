@@ -3,6 +3,7 @@ package hardening
 import (
 	"cmp"
 	"fmt"
+	"github.com/mbrosenberg/nodekeep/internal/agent/accounts"
 	"math"
 	"path/filepath"
 	"slices"
@@ -92,7 +93,7 @@ var loginRules = []Rule{
 		if err != nil {
 			return err
 		}
-		if !slices.ContainsFunc(holders, func(u User) bool { return slices.Contains(administrators, u.Name) }) {
+		if !slices.ContainsFunc(holders, func(u accounts.User) bool { return slices.Contains(administrators, u.Name) }) {
 			d.Blocked = "Nobody else has an SSH key and may use sudo, so this would lock out everybody."
 		}
 		return nil
@@ -262,7 +263,7 @@ var loginRules = []Rule{
 		if g, ok := n.group("sugroup"); !ok {
 			d.do("add the group sugroup, which stays empty", []string{"groupadd", "--system", "sugroup"}, []string{"groupdel", "sugroup"})
 		} else {
-			for _, name := range g.members {
+			for _, name := range g.Members {
 				d.do("take "+name+" out of the group sugroup", []string{"gpasswd", "--delete", name, "sugroup"}, []string{"gpasswd", "--add", name, "sugroup"})
 			}
 		}
@@ -317,7 +318,7 @@ var loginRules = []Rule{
 			return err
 		}
 		for _, user := range users {
-			if user.User < firstPerson && user.Name != "root" && user.Name != "sync" && user.login() {
+			if user.Service() && user.Name != "root" && user.Name != "sync" && user.CanSignIn() {
 				d.do("take the shell away from "+user.Name, []string{"usermod", "--shell", "/usr/sbin/nologin", user.Name}, []string{"usermod", "--shell", user.Shell, user.Name})
 			}
 		}
@@ -341,8 +342,8 @@ var loginRules = []Rule{
 			names[kind+" "+name] = true
 		}
 		for _, user := range users {
-			once("accounts", user.Name, user.User)
-			if user.Name == "root" && user.Group != 0 {
+			once("accounts", user.Name, user.UID)
+			if user.Name == "root" && user.GID != 0 {
 				d.found("root is not in the group root.")
 			}
 		}
@@ -351,9 +352,9 @@ var loginRules = []Rule{
 			return err
 		}
 		for _, group := range groups {
-			once("groups", group.name, group.id)
-			if group.name == "shadow" && len(group.members) > 0 {
-				d.found("%s can read the stored passwords, because the group shadow has members.", strings.Join(group.members, ", "))
+			once("groups", group.Name, group.ID)
+			if group.Name == "shadow" && len(group.Members) > 0 {
+				d.found("%s can read the stored passwords, because the group shadow has members.", strings.Join(group.Members, ", "))
 			}
 		}
 		return nil

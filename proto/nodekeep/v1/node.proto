@@ -178,4 +178,7 @@ enum ServiceAction {
 
 // CleanUp removes what nobody needs: old images, what remains of builds and downloads, and
 // old lines of the log.
-message CleanUp {}
+message CleanUp {
+  // Leaves everything but the images as it is.
+  bool only_images = 1;
+}

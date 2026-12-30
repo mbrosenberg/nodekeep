@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/atomicfile"
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 )
 
@@ -183,7 +184,7 @@ func (f *Firewall) apply(ctx context.Context, script string) error {
 	if err := f.load(ctx, script); err != nil {
 		return err
 	}
-	if err := errors.Join(write(f.File, script, 0o600), f.enable(ctx)); err != nil {
+	if err := errors.Join(atomicfile.Write(f.File, script, 0o600), f.enable(ctx)); err != nil {
 		return err
 	}
 	f.known = true
@@ -197,7 +198,7 @@ func (f *Firewall) enable(ctx context.Context) error {
 	if _, err := os.Lstat(filepath.Join(f.Root, wantedPath)); err == nil && string(now) == content {
 		return nil
 	}
-	if err := write(path, content, 0o644); err != nil {
+	if err := atomicfile.Write(path, content, 0o644); err != nil {
 		return err
 	}
 	if err := f.systemctl(ctx, "daemon-reload"); err != nil {
@@ -291,23 +292,6 @@ func (f *Firewall) nft(ctx context.Context, input string, args ...string) ([]byt
 func (f *Firewall) systemctl(ctx context.Context, args ...string) error {
 	_, err := f.Runner.Output(ctx, command.Command{Args: append([]string{"systemctl", "--quiet"}, args...)})
 	return err
-}
-
-// write replaces a file at once, so that the node never starts with half of it.
-func write(path, content string, mode os.FileMode) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	file, err := os.CreateTemp(filepath.Dir(path), ".nodekeep-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(file.Name())
-	_, err = file.WriteString(content)
-	if err := errors.Join(err, file.Chmod(mode), file.Sync(), file.Close()); err != nil {
-		return err
-	}
-	return os.Rename(file.Name(), path)
 }
 
 // object is one part of the table as nft describes it.

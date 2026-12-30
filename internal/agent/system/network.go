@@ -28,6 +28,9 @@ type Addressing struct {
 // ErrNoNetwork tells that the node has no way to other networks.
 var ErrNoNetwork = fault.New("The node has no network.")
 
+// ErrNoKeeper tells that nobody can change the address.
+var ErrNoKeeper = fault.New("Nodekeep does not know the program that sets up the network of this node.")
+
 // Network is the way of the node to its router.
 type Network struct {
 	Interface string
@@ -52,8 +55,10 @@ type keeper interface {
 
 // Kept is the configuration of an interface from before a change.
 type Kept struct {
-	// Files are those of the configuration, by their path. An empty one was not there.
-	Files map[string]string `json:"files,omitempty"`
+	// File is that with the configuration, and Content what it had. An empty one was not
+	// there.
+	File    string `json:"file,omitempty"`
+	Content string `json:"content,omitempty"`
 	// Values are those of a connection of NetworkManager.
 	Values []string `json:"values,omitempty"`
 }
@@ -91,6 +96,15 @@ func (s *System) ip(ctx context.Context, target any, args ...string) error {
 
 // Network returns how the node reaches its router, or ErrNoNetwork.
 func (s *System) Network(ctx context.Context) (Network, error) {
+	network, err := s.route(ctx)
+	if err == nil {
+		network.keeper = s.keeperOf(ctx, network.Interface)
+	}
+	return network, err
+}
+
+// route returns the network without the program that sets it up.
+func (s *System) route(ctx context.Context) (Network, error) {
 	var routes []struct {
 		Gateway netip.Addr `json:"gateway"`
 		Device  string     `json:"dev"`
@@ -121,9 +135,7 @@ func (s *System) Network(ctx context.Context) (Network, error) {
 	if i := slices.IndexFunc(addresses, func(a ipv4) bool { return a.Local == route.Source }); i >= 0 {
 		used = addresses[i]
 	}
-	return Network{
-		Interface: route.Device, Addressing: Addressing{Automatic: used.Dynamic, Address: netip.PrefixFrom(used.Local, used.Length), Router: route.Gateway}, keeper: s.keeperOf(ctx, route.Device),
-	}, nil
+	return Network{Interface: route.Device, Addressing: Addressing{Automatic: used.Dynamic, Address: netip.PrefixFrom(used.Local, used.Length), Router: route.Gateway}}, nil
 }
 
 func (s *System) keeperOf(ctx context.Context, device string) keeper {
@@ -132,14 +144,14 @@ func (s *System) keeperOf(ctx context.Context, device string) keeper {
 	}
 	if index := s.line("/sys/class/net/" + device + "/ifindex"); index != "" {
 		if state := s.line("/run/systemd/netif/links/" + index); strings.Contains("\n"+state, "\nADMIN_STATE=configured") {
-			return networkd{s, device}
+			return networkd{file{s, networkdFile}, device}
 		}
 	}
 	files, _ := filepath.Glob(s.path("/etc/network/interfaces.d/*"))
 	for _, path := range append([]string{s.path("/etc/network/interfaces")}, files...) {
 		if data, err := os.ReadFile(path); err == nil {
 			if _, ok := replaceStanza(string(data), device, nil); ok {
-				return ifupdown{s, device, strings.TrimPrefix(path, s.Root)}
+				return ifupdown{file{s, strings.TrimPrefix(path, s.Root)}, device}
 			}
 		}
 	}
@@ -259,7 +271,7 @@ func (s *System) Restore(ctx context.Context, device string, kept Kept, now bool
 
 // Works reports whether the node has its address, and reaches the router.
 func (s *System) Works(ctx context.Context, wanted Addressing) bool {
-	network, err := s.Network(ctx)
+	network, err := s.route(ctx)
 	if err != nil || !wanted.Automatic && network.Address != wanted.Address {
 		return false
 	}
@@ -332,16 +344,38 @@ func (n networkManager) reload(ctx context.Context) error {
 	return err
 }
 
+// file is the configuration of a program that keeps it in one.
+type file struct {
+	system *System
+	name   string
+}
+
+func (f file) kept(context.Context) (Kept, error) {
+	data, err := os.ReadFile(f.system.path(f.name))
+	if errors.Is(err, fs.ErrNotExist) {
+		err = nil
+	}
+	return Kept{File: f.name, Content: string(data)}, err
+}
+
+func (f file) restore(_ context.Context, kept Kept) error {
+	if kept.Content != "" {
+		return f.system.write(kept.File, kept.Content)
+	}
+	if err := os.Remove(f.system.path(kept.File)); !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
 // networkd is a part of systemd. Netplan uses it on servers.
 type networkd struct {
-	system *System
+	file
 	device string
 }
 
 // networkdFile comes before all others. Only the first file for an interface counts.
 const networkdFile = "/etc/systemd/network/00-nodekeep.network"
-
-func (n networkd) kept(context.Context) (Kept, error) { return n.system.keptFile(networkdFile) }
 
 func (n networkd) configure(_ context.Context, addressing Addressing, dns []string) error {
 	text := "# From Nodekeep\n[Match]\nName=" + n.device + "\n\n[Network]\n"
@@ -353,10 +387,8 @@ func (n networkd) configure(_ context.Context, addressing Addressing, dns []stri
 			text += "DNS=" + server + "\n"
 		}
 	}
-	return n.system.write(networkdFile, text)
+	return n.system.write(n.name, text)
 }
-
-func (n networkd) restore(_ context.Context, kept Kept) error { return n.system.restoreFiles(kept) }
 
 func (n networkd) reload(ctx context.Context) error {
 	if _, err := n.system.output(ctx, "networkctl", "reload"); err != nil {
@@ -368,11 +400,9 @@ func (n networkd) reload(ctx context.Context) error {
 
 // ifupdown sets up the network of a Debian that its installer has set up.
 type ifupdown struct {
-	system       *System
-	device, file string
+	file
+	device string
 }
-
-func (n ifupdown) kept(context.Context) (Kept, error) { return n.system.keptFile(n.file) }
 
 func (n ifupdown) configure(_ context.Context, addressing Addressing, dns []string) error {
 	stanza := []string{"iface " + n.device + " inet dhcp"}
@@ -382,14 +412,12 @@ func (n ifupdown) configure(_ context.Context, addressing Addressing, dns []stri
 			"\tdns-nameservers " + strings.Join(dns, " "),
 		}
 	}
-	text, ok := replaceStanza(n.system.line(n.file)+"\n", n.device, stanza)
+	text, ok := replaceStanza(n.system.line(n.name)+"\n", n.device, stanza)
 	if !ok {
 		return fault.New("The file with the network of the node has changed in the meantime.")
 	}
-	return n.system.write(n.file, text)
+	return n.system.write(n.name, text)
 }
-
-func (n ifupdown) restore(_ context.Context, kept Kept) error { return n.system.restoreFiles(kept) }
 
 func (n ifupdown) reload(ctx context.Context) error {
 	_, down := n.system.output(ctx, "ifdown", "--force", n.device)
@@ -426,33 +454,10 @@ func replaceStanza(file, device string, stanza []string) (string, bool) {
 	return text.String(), found
 }
 
-func (s *System) keptFile(name string) (Kept, error) {
-	data, err := os.ReadFile(s.path(name))
-	if errors.Is(err, fs.ErrNotExist) {
-		err = nil
-	}
-	return Kept{Files: map[string]string{name: string(data)}}, err
-}
-
-func (s *System) restoreFiles(kept Kept) error {
-	var failed error
-	for name, content := range kept.Files {
-		if content != "" {
-			failed = errors.Join(failed, s.write(name, content))
-		} else if err := os.Remove(s.path(name)); !errors.Is(err, fs.ErrNotExist) {
-			failed = errors.Join(failed, err)
-		}
-	}
-	return failed
-}
-
-// startTime is how long the network may take after a start of the node.
-const startTime = 2 * time.Minute
-
 // WaitForNetwork waits after a start of the node until it reaches its router, and reports
 // whether it does.
 func (s *System) WaitForNetwork(ctx context.Context, wanted Addressing) bool {
-	for end := time.Now().Add(startTime); ; {
+	for end := time.Now().Add(s.StartTime); ; {
 		if s.Works(ctx, wanted) {
 			return true
 		}

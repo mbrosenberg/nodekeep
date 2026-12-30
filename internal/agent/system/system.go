@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/atomicfile"
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 )
@@ -23,6 +24,8 @@ type System struct {
 	Runner command.Runner
 	// Root is in front of all paths. It is empty except in tests.
 	Root string
+	// StartTime is how long the network may take after a start of the node.
+	StartTime time.Duration
 }
 
 func (s *System) path(name string) string { return filepath.Join(s.Root, name) }
@@ -47,19 +50,7 @@ func (s *System) write(name, content string) error {
 	if info, err := os.Stat(path); err == nil {
 		mode = info.Mode().Perm()
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	file, err := os.CreateTemp(filepath.Dir(path), ".nodekeep-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(file.Name())
-	_, err = file.WriteString(content)
-	if err := errors.Join(err, file.Chmod(mode), file.Sync(), file.Close()); err != nil {
-		return err
-	}
-	return os.Rename(file.Name(), path)
+	return atomicfile.Write(path, content, mode)
 }
 
 // Model returns the name of the computer, such as "Raspberry Pi 5 Model B Rev 1.0". It is

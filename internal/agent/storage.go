@@ -212,31 +212,19 @@ func (s *service) registerDocker() {
 }
 
 func (s *service) planRemoveImage(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
-	images, err := s.images(ctx)
+	image, err := s.unusedImage(ctx, c.GetRemoveImage().GetId())
 	if err != nil {
 		return nil, err
-	}
-	i := slices.IndexFunc(images, func(image usedImage) bool { return image.ID == c.GetRemoveImage().GetId() })
-	if i < 0 {
-		return nil, fault.New("This image is not here any more.")
-	}
-	image := images[i]
-	if len(image.containers) > 0 {
-		return nil, fault.Newf("%s runs with this image.", image.containers[0])
 	}
 	plan := &change.Plan{
 		Title: "Remove " + image.title(), Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_DOCKER}, Locks: []string{imagesLock},
 		Differences: []*nodekeepv1.Difference{{Label: "Free again", After: text.Size(image.Own)}}, Summary: text.Size(image.Own) + " are free again.",
 		Steps: []change.Step{{Title: "Remove " + image.title(), Do: func(ctx context.Context, _ *change.Run) error {
-			return s.removeImages(ctx, func(now usedImage) (bool, error) {
-				if now.ID != image.ID {
-					return false, nil
-				}
-				if len(now.containers) > 0 { // Docker would take away its other names before it refuses the last one.
-					return false, fault.Newf("%s runs with this image.", now.containers[0])
-				}
-				return true, nil
-			})
+			_, err := s.unusedImage(ctx, image.ID)
+			if err != nil { // Docker would take away its other names before it refuses the last one.
+				return err
+			}
+			return s.Docker.RemoveImage(ctx, image.ID)
 		}}},
 	}
 	if len(image.keptFor) > 0 {
@@ -247,24 +235,39 @@ func (s *service) planRemoveImage(ctx context.Context, _ store.User, c *nodekeep
 
 const imagesLock = "images"
 
-// removeImages removes the images that wanted says, as they are now.
-func (s *service) removeImages(ctx context.Context, wanted func(usedImage) (bool, error)) error {
+// unusedImage returns an image if no container uses it.
+func (s *service) unusedImage(ctx context.Context, id string) (usedImage, error) {
 	images, err := s.images(ctx)
 	if err != nil {
-		return err
+		return usedImage{}, err
 	}
-	for _, image := range images {
-		remove, err := wanted(image)
+	i := slices.IndexFunc(images, func(image usedImage) bool { return image.ID == id })
+	if i < 0 {
+		return usedImage{}, fault.New("This image is not here any more.")
+	}
+	if len(images[i].containers) > 0 {
+		return usedImage{}, fault.Newf("%s runs with this image.", images[i].containers[0])
+	}
+	return images[i], nil
+}
+
+// unusedImages are those that neither a container nor a version of an app needs.
+func (s *service) unusedImages(size uint64) rest {
+	return rest{"Images that nobody needs", size, func(ctx context.Context, _ *change.Run) error {
+		images, err := s.images(ctx) // Somebody can need one in the meantime.
 		if err != nil {
 			return err
 		}
-		if remove {
+		for _, image := range images {
+			if image.needed() {
+				continue
+			}
 			if err := s.Docker.RemoveImage(ctx, image.ID); err != nil && !errors.Is(err, docker.ErrNotFound) {
 				return err
 			}
 		}
-	}
-	return nil
+		return nil
+	}}
 }
 
 func (s *service) findVolume(ctx context.Context, name string) (docker.Volume, error) {

@@ -23,3 +23,11 @@ func SetOpen(fd, uid, gid int) error {
 	}
 	return unix.Fchownat(fd, "", uid, gid, unix.AT_EMPTY_PATH)
 }
+
+// SetIn is like Set for a file below a directory that belongs to somebody else.
+func SetIn(root *os.Root, name string, uid, gid int) error {
+	if os.Geteuid() != 0 {
+		return nil
+	}
+	return root.Lchown(name, uid, gid)
+}

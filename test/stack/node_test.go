@@ -1,11 +1,13 @@
 package stack
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -179,5 +181,41 @@ func TestAddressOfTheNode(t *testing.T) {
 	b.must(fixed("192.168.1.20/24"))
 	if !strings.Contains(configured(), "iface end0 inet static") {
 		t.Errorf("configured:\n%s", configured())
+	}
+}
+
+func TestAddressThatDoesNotWork(t *testing.T) {
+	s, b := admin(t)
+	interfaces := filepath.Join(s.Host.Root, "etc/network/interfaces")
+	before, err := os.ReadFile(interfaces)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_ChangeNodeAddress{ChangeNodeAddress: &nodekeepv1.ChangeNodeAddress{Addressing: &nodekeepv1.NodeAddressing{Address: "192.168.1.21"}}}})
+	if err := s.Agent.FollowAddress(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if after, err := os.ReadFile(interfaces); err != nil || string(after) == string(before) {
+		t.Fatalf("the node waits for its restart, but it has %s, %v", after, err)
+	}
+
+	// After its restart, the node does not have the address.
+	first := filepath.Join(s.Host.Root, "proc/1/stat")
+	if err := errors.Join(os.MkdirAll(filepath.Dir(first), 0o700), os.WriteFile(first, []byte("1 (systemd) S"+strings.Repeat(" 7", 30)), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Agent.FollowAddress(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(10 * time.Second); b.network().GetSettings().GetAddress() != "192.168.1.20"; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the platform still uses the other address")
+		}
+	}
+	if after, err := os.ReadFile(interfaces); err != nil || string(after) != string(before) {
+		t.Errorf("the node has %s, %v", after, err)
+	}
+	if next := b.node().GetNetwork().GetNext(); next != nil {
+		t.Errorf("the next address is %v", next)
 	}
 }

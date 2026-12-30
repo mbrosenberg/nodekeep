@@ -6,15 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
-
-	"golang.org/x/sys/unix"
+	"sync"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
+	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 	"github.com/mbrosenberg/nodekeep/internal/text"
 )
 
@@ -84,12 +83,8 @@ func (b block) title() string {
 }
 
 func (s *System) measure(path string) (Mount, error) {
-	var stat unix.Statfs_t
-	if err := unix.Statfs(s.path(path), &stat); err != nil {
-		return Mount{}, err
-	}
-	size := uint64(stat.Bsize)
-	return Mount{Path: path, Total: stat.Blocks * size, Used: (stat.Blocks - stat.Bfree) * size}, nil
+	disk, err := host.Statfs(s.path(path))
+	return Mount{Path: path, Total: disk.Total, Used: disk.Total - disk.Available}, err
 }
 
 // Disks returns those of the node.
@@ -104,15 +99,20 @@ func (s *System) Disks(ctx context.Context) ([]Disk, error) {
 	if err := json.Unmarshal([]byte(output), &list); err != nil {
 		return nil, fmt.Errorf("read the list of disks: %w", err)
 	}
-	var disks []Disk
+	var devices []block
 	for _, device := range list.Devices {
 		if device.Type != "disk" || device.Size == 0 || strings.HasPrefix(device.Name, "zram") || strings.HasPrefix(device.Name, "mmcblk") && strings.Contains(device.Name, "boot") {
 			continue
 		}
-		disk := Disk{Title: device.title(), Model: strings.TrimSpace(device.Model), Size: device.Size, Mounts: device.mounts(s.measure)}
-		s.examine(ctx, device, &disk)
-		disks = append(disks, disk)
+		devices = append(devices, device)
 	}
+	disks := make([]Disk, len(devices))
+	var jobs sync.WaitGroup
+	for i, device := range devices { // Some take a while to answer.
+		disks[i] = Disk{Title: device.title(), Model: strings.TrimSpace(device.Model), Size: device.Size, Mounts: device.mounts(s.measure)}
+		jobs.Go(func() { s.examine(ctx, device, &disks[i]) })
+	}
+	jobs.Wait()
 	return disks, nil
 }
 
@@ -165,13 +165,10 @@ const (
 )
 
 // Downloads returns the size of the packages that apt keeps although they are installed.
-func (s *System) Downloads() uint64 {
-	files, _ := filepath.Glob(s.path(downloadsDir + "/*.deb"))
-	return sizeOf(files)
-}
+func (s *System) Downloads() uint64 { return SizeOf(s.path(downloadsDir)) }
 
 // SizeOf returns the size of all files in a directory.
-func (s *System) SizeOf(dir string) uint64 {
+func SizeOf(dir string) uint64 {
 	var size uint64
 	_ = filepath.WalkDir(dir, func(_ string, entry fs.DirEntry, err error) error {
 		if err == nil && entry.Type().IsRegular() {
@@ -182,22 +179,6 @@ func (s *System) SizeOf(dir string) uint64 {
 		return nil // Some files are gone in the meantime.
 	})
 	return size
-}
-
-func sizeOf(files []string) uint64 {
-	var size uint64
-	for _, file := range files {
-		if info, err := os.Stat(file); err == nil {
-			size += uint64(info.Size())
-		}
-	}
-	return size
-}
-
-// RemoveDownloads deletes them.
-func (s *System) RemoveDownloads(ctx context.Context) error {
-	_, err := s.output(ctx, "apt-get", "clean")
-	return err
 }
 
 var journalSize = regexp.MustCompile(`take up ([0-9.]+)([BKMGT])`)

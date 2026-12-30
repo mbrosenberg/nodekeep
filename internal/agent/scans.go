@@ -190,11 +190,16 @@ func (s *service) saveUpgrades(ctx context.Context) error {
 	if err == nil {
 		err = s.Store.SaveFact(ctx, factUpgrades, nodeTarget, upgrades)
 	}
-	pending, pendingErr := s.Packages.Pending(ctx)
-	if pendingErr == nil {
-		pendingErr = s.Store.SaveFact(ctx, factPending, nodeTarget, pending)
+	return errors.Join(err, s.savePending(ctx))
+}
+
+// savePending stores what still uses older packages.
+func (s *service) savePending(ctx context.Context) error {
+	pending, err := s.Packages.Pending(ctx)
+	if err != nil {
+		return err
 	}
-	return errors.Join(err, pendingErr)
+	return s.Store.SaveFact(ctx, factPending, nodeTarget, pending)
 }
 
 // findImage looks for an image that can replace that of a target, and scans it in its

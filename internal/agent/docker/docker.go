@@ -97,6 +97,11 @@ type Container struct {
 	Secrets map[string]string
 }
 
+// Works reports whether the container runs, and has no problem that its check has found.
+func (c Container) Works() bool {
+	return c.State == "running" && (c.Health == "none" || c.Health == "healthy")
+}
+
 // Port is one of the node that leads to a container.
 type Port struct {
 	Number uint16

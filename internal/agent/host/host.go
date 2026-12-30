@@ -81,7 +81,7 @@ type Collector struct {
 
 // NewCollector returns a collector for the local host.
 func NewCollector() *Collector {
-	return &Collector{files: os.DirFS("/"), statfs: statfs}
+	return &Collector{files: os.DirFS("/"), statfs: Statfs}
 }
 
 // Collect takes a snapshot. CPU usage covers the time since the previous call.
@@ -329,7 +329,8 @@ func Release(files fs.FS) map[string]string {
 	return values
 }
 
-func statfs(path string) (Filesystem, error) {
+// Statfs measures the filesystem of a path.
+func Statfs(path string) (Filesystem, error) {
 	var stat syscall.Statfs_t
 	if err := syscall.Statfs(path, &stat); err != nil {
 		return Filesystem{}, err

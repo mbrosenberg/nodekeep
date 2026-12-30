@@ -52,7 +52,7 @@ function Overview({ node }: { node: GetNodeResponse }) {
   const target = useScanTargets().data?.targets.find((target) => target.kind === TargetKind.NODE)
   return (
     <>
-      <RestartNote versions={node.restartFor} rules={node.restartForRules} />
+      <RestartNote />
       <Usage limit={node.memoryBytes} />
       <Facts
         facts={[

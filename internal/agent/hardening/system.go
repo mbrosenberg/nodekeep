@@ -107,7 +107,7 @@ var fileRules = []Rule{
 	{ID: "user-files", Group: Files, Title: "Only root changes the list of users", Why: "Whoever can write it is root", check: func(n *Node, d *Draft) error {
 		shadow := root
 		if g, ok := n.group("shadow"); ok {
-			shadow.Group = g.id
+			shadow.Group = g.ID
 		}
 		for _, name := range []string{"/etc/passwd", "/etc/passwd-", "/etc/group", "/etc/group-", "/etc/shells"} {
 			if err := d.atMost(name, 0o644, root); err != nil {
@@ -145,7 +145,7 @@ var fileRules = []Rule{
 				d.found("%s has no home directory.", user.Name)
 				continue
 			}
-			own := Owner{user.User, Any}
+			own := Owner{user.UID, Any}
 			if err := d.atMost(user.Home, 0o750, own); err != nil {
 				return err
 			}
@@ -252,10 +252,10 @@ func (n *Node) look() (*disk, error) {
 	}
 	known, knownGroups := map[int]bool{}, map[int]bool{}
 	for _, user := range users {
-		known[user.User] = true
+		known[user.UID] = true
 	}
 	for _, group := range groups {
-		knownGroups[group.id] = true
+		knownGroups[group.ID] = true
 	}
 	found := &disk{}
 	err = n.walk(func(path string, info fs.FileInfo) {
@@ -495,7 +495,7 @@ var dockerRules = []Rule{
 	}},
 	{ID: "docker-group", Group: Docker, Title: "Nobody uses Docker without sudo", Why: "Whoever can start a container can become root without a password", Warning: "Who works with Docker on the console has to use sudo.", check: func(n *Node, d *Draft) error {
 		if g, ok := n.group("docker"); ok {
-			for _, name := range g.members {
+			for _, name := range g.Members {
 				d.do("take "+name+" out of the group docker", []string{"gpasswd", "--delete", name, "docker"}, []string{"gpasswd", "--add", name, "docker"})
 			}
 		}
@@ -504,7 +504,7 @@ var dockerRules = []Rule{
 	{ID: "docker-files", Group: Docker, Title: "Only root changes the settings of Docker", Why: "Whoever can write them is root", check: func(n *Node, d *Draft) error {
 		engine := root
 		if g, ok := n.group("docker"); ok {
-			engine.Group = g.id
+			engine.Group = g.ID
 		}
 		return cmp.Or(
 			d.atMost("/etc/docker", 0o755, root), d.atMost(dockerConfig, 0o644, root), d.atMost("/run/docker.sock", 0o660, engine, root), d.atMost("/run/containerd/containerd.sock", 0o660, root),

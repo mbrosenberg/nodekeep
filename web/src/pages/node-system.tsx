@@ -1,6 +1,5 @@
 import { create } from '@bufbuild/protobuf'
-import { useSearch } from '@tanstack/react-router'
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, useMemo, useState } from 'react'
 import { type GetNodeResponse, NodeAddressingSchema, type NodeNetwork, type NodeUser, type SshKey } from '../gen/nodekeep/v1/node_pb'
 import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
 import { Fields, SelectField, TextField } from '../ui/form'
@@ -37,13 +36,13 @@ function NameAndTime({ node }: { node: GetNodeResponse }) {
     propose.mutate({ case: 'changeNode', value: { hostName: name, timeZone: zone } })
   }
   // The browser does not have to know the one of today.
-  const zones = [...new Set([...Intl.supportedValuesOf('timeZone'), 'UTC', node.timeZone])].sort()
+  const zones = useMemo(() => [...new Set([...Intl.supportedValuesOf('timeZone'), 'UTC', node.timeZone])].sort().map((zone): [string, string] => [zone, zone.replaceAll('_', ' ')]), [node.timeZone])
   return (
     <Section title="Name and time">
       <form onSubmit={save} className="flex flex-col gap-4">
         <Fields>
           <TextField title="Name" value={name} onChange={setName} required hint="Your router and other devices show it" />
-          <SelectField title="Time zone" value={zone} onChange={setZone} options={zones.map((zone) => [zone, zone.replaceAll('_', ' ')])} />
+          <SelectField title="Time zone" value={zone} onChange={setZone} options={zones} />
         </Fields>
         <Button word="Save" label="Save name and time" submit className="self-start" disabled={propose.isPending} />
       </form>
@@ -52,25 +51,12 @@ function NameAndTime({ node }: { node: GetNodeResponse }) {
 }
 
 function Network({ network }: { network: NodeNetwork }) {
-  const { now, next } = network
-  const [fixed, setFixed] = useState(!now?.automatic)
-  const [address, setAddress] = useState(now?.address ?? '')
-  const [router, setRouter] = useState(now?.router ?? '')
-  const propose = usePropose()
-  const save = (event: FormEvent) => {
-    event.preventDefault()
-    propose.mutate({ case: 'changeNodeAddress', value: { addressing: create(NodeAddressingSchema, fixed ? { address, router } : { automatic: true }) } })
-  }
-  if (network.blocked) {
-    return (
-      <Section title="Network at home">
-        <Facts facts={[['Address', now?.address], ['Router', now?.router], ['Change it', network.blocked]]} />
-      </Section>
-    )
-  }
-  if (next) {
-    return (
-      <Section title="Network at home">
+  const { now, next, blocked } = network
+  return (
+    <Section title="Network at home">
+      {blocked && <Facts facts={[['Address', now?.address], ['Router', now?.router], ['Change it', blocked]]} />}
+      {!blocked && !next && <NetworkForm network={network} />}
+      {!blocked && next && (
         <Note
           tone="high"
           title={next.automatic ? 'The router decides about the address after the next restart' : `The address after the next restart is ${next.address}`}
@@ -83,36 +69,45 @@ function Network({ network }: { network: NodeNetwork }) {
         >
           Until then, {now?.address} works too. If the node does not reach the router afterwards, it goes back by itself.
         </Note>
-      </Section>
-    )
+      )}
+    </Section>
+  )
+}
+
+function NetworkForm({ network: { now, interface: name } }: { network: NodeNetwork }) {
+  const [fixed, setFixed] = useState(!now?.automatic)
+  const [address, setAddress] = useState(now?.address ?? '')
+  const [router, setRouter] = useState(now?.router ?? '')
+  const propose = usePropose()
+  const save = (event: FormEvent) => {
+    event.preventDefault()
+    propose.mutate({ case: 'changeNodeAddress', value: { addressing: create(NodeAddressingSchema, fixed ? { address, router } : { automatic: true }) } })
   }
   return (
-    <Section title="Network at home">
-      <form onSubmit={save} className="flex flex-col gap-4">
-        <Fields>
-          <SelectField
-            title="Address"
-            value={fixed ? 'fixed' : 'automatic'}
-            onChange={(value) => setFixed(value === 'fixed')}
-            options={[
-              ['automatic', 'From the router'],
-              ['fixed', 'Fixed'],
-            ]}
-          />
-          {fixed ? (
-            <>
-              <TextField title="IPv4 address" value={address} onChange={setAddress} required hint="With the length of the network, such as /24" />
-              <TextField title="Router" value={router} onChange={setRouter} required />
-            </>
-          ) : (
-            <p className="text-muted self-end pb-2 font-sans">
-              {now?.address} today, over {network.interface}
-            </p>
-          )}
-        </Fields>
-        <Button word="Save" label="Save network" submit className="self-start" disabled={propose.isPending} />
-      </form>
-    </Section>
+    <form onSubmit={save} className="flex flex-col gap-4">
+      <Fields>
+        <SelectField
+          title="Address"
+          value={fixed ? 'fixed' : 'automatic'}
+          onChange={(value) => setFixed(value === 'fixed')}
+          options={[
+            ['automatic', 'From the router'],
+            ['fixed', 'Fixed'],
+          ]}
+        />
+        {fixed ? (
+          <>
+            <TextField title="IPv4 address" value={address} onChange={setAddress} required hint="With the length of the network, such as /24" />
+            <TextField title="Router" value={router} onChange={setRouter} required />
+          </>
+        ) : (
+          <p className="text-muted self-end pb-2 font-sans">
+            {now?.address} today, over {name}
+          </p>
+        )}
+      </Fields>
+      <Button word="Save" label="Save network" submit className="self-start" disabled={propose.isPending} />
+    </form>
   )
 }
 
@@ -155,9 +150,8 @@ export function AddKeyPage() {
 }
 
 function KeyForm({ node }: { node: GetNodeResponse }) {
-  const search = useSearch({ from: '/nodes/add-key' })
   // Root usually cannot sign in over SSH.
-  const [user, setUser] = useState(search.user ?? node.users.find((user) => user.name !== 'root')?.name ?? 'root')
+  const [user, setUser] = useState(node.users.find((user) => user.name !== 'root')?.name ?? 'root')
   const [key, setKey] = useState('')
   const propose = usePropose()
   const save = (event: FormEvent) => {

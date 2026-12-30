@@ -77,16 +77,16 @@ func (s *service) planSetup(ctx context.Context, user store.User, c *nodekeepv1.
 			}},
 		},
 		OnFailure: "What is done stays. Run the setup again, and it continues.",
-		Locks:     append(platformLocks(), networkLock),
+		Locks:     networkLocks(),
 		Topics:    []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_WORKLOADS},
 		Summary:   "Nodekeep runs at " + settings.URL() + ".",
 	}
 	return plan, nil
 }
 
-// platformLocks are for a change of all services.
-func platformLocks() []string {
-	var locks []string
+// networkLocks are for a change of the network and all services, with others next to it.
+func networkLocks(others ...string) []string {
+	locks := append([]string{networkLock}, others...)
 	for _, service := range platform.Services {
 		locks = append(locks, workloadLock(service.Name))
 	}

@@ -1434,7 +1434,9 @@ func (x *ControlService) GetAction() ServiceAction {
 // CleanUp removes what nobody needs: old images, what remains of builds and downloads, and
 // old lines of the log.
 type CleanUp struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Leaves everything but the images as it is.
+	OnlyImages    bool `protobuf:"varint,1,opt,name=only_images,json=onlyImages,proto3" json:"only_images,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1467,6 +1469,13 @@ func (x *CleanUp) ProtoReflect() protoreflect.Message {
 // Deprecated: Use CleanUp.ProtoReflect.Descriptor instead.
 func (*CleanUp) Descriptor() ([]byte, []int) {
 	return file_nodekeep_v1_node_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *CleanUp) GetOnlyImages() bool {
+	if x != nil {
+		return x.OnlyImages
+	}
+	return false
 }
 
 var File_nodekeep_v1_node_proto protoreflect.FileDescriptor
@@ -1566,8 +1575,10 @@ const file_nodekeep_v1_node_proto_rawDesc = "" +
 	"\vfingerprint\x18\x02 \x01(\tR\vfingerprint\"X\n" +
 	"\x0eControlService\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x122\n" +
-	"\x06action\x18\x02 \x01(\x0e2\x1a.nodekeep.v1.ServiceActionR\x06action\"\t\n" +
-	"\aCleanUp*\x99\x01\n" +
+	"\x06action\x18\x02 \x01(\x0e2\x1a.nodekeep.v1.ServiceActionR\x06action\"*\n" +
+	"\aCleanUp\x12\x1f\n" +
+	"\vonly_images\x18\x01 \x01(\bR\n" +
+	"onlyImages*\x99\x01\n" +
 	"\fServiceState\x12\x1d\n" +
 	"\x19SERVICE_STATE_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15SERVICE_STATE_RUNNING\x10\x01\x12\x19\n" +

@@ -148,7 +148,7 @@ func TestPatchAll(t *testing.T) {
 	if got := b.found("@node"); !slices.Equal(got, []string{"CVE-2099-0801"}) {
 		t.Errorf("the node still has %q", got)
 	}
-	if restart := b.security().GetRestartFor(); !slices.Equal(restart, []string{"dbus"}) {
+	if restart := b.node().GetRestartFor(); !slices.Equal(restart, []string{"dbus"}) {
 		t.Errorf("the node should restart for %q", restart)
 	}
 	b.undo(run)

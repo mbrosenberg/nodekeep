@@ -11,11 +11,13 @@ import (
 	"io/fs"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/accounts"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
+	"github.com/mbrosenberg/nodekeep/internal/agent/owner"
+	"github.com/mbrosenberg/nodekeep/internal/agent/sshd"
 )
 
 const (
@@ -29,13 +31,10 @@ const (
 
 // User is somebody who could sign in at the node itself.
 type User struct {
-	Name string
+	accounts.User
 	// Admin tells that the user may become root.
 	Admin bool
 	Keys  []Key
-
-	home     string
-	uid, gid int
 }
 
 // Key is a public key with which a user signs in over SSH.
@@ -46,34 +45,21 @@ type Key struct {
 
 // Users returns root and all people with an account.
 func (s *System) Users() ([]User, error) {
-	accounts, err := os.ReadFile(s.path("/etc/passwd"))
+	passwd, err := os.ReadFile(s.path("/etc/passwd"))
 	if err != nil {
 		return nil, err
 	}
-	groups, err := os.ReadFile(s.path("/etc/group"))
+	group, err := os.ReadFile(s.path("/etc/group"))
 	if err != nil {
 		return nil, err
 	}
-	var admins []string
-	var adminGroup string
-	for line := range strings.Lines(string(groups)) {
-		if fields := strings.Split(strings.TrimSpace(line), ":"); len(fields) == 4 && fields[0] == "sudo" {
-			adminGroup, admins = fields[2], strings.Split(fields[3], ",")
-		}
-	}
+	admins, _ := accounts.Find(accounts.Groups(string(group)), accounts.AdminGroup)
 	var users []User
-	for line := range strings.Lines(string(accounts)) {
-		fields := strings.Split(strings.TrimSpace(line), ":")
-		if len(fields) != 7 {
+	for _, account := range accounts.Users(string(passwd)) {
+		if !account.Person() && account.UID != 0 {
 			continue
 		}
-		uid, uidErr := strconv.Atoi(fields[2])
-		gid, gidErr := strconv.Atoi(fields[3])
-		shell := fields[6]
-		if uidErr != nil || gidErr != nil || uid != 0 && uid < 1000 || strings.HasSuffix(shell, "/nologin") || strings.HasSuffix(shell, "/false") {
-			continue
-		}
-		user := User{Name: fields[0], Admin: uid == 0 || fields[3] == adminGroup || slices.Contains(admins, fields[0]), home: fields[5], uid: uid, gid: gid}
+		user := User{User: account, Admin: account.UID == 0 || admins.Has(account)}
 		file, err := s.keysOf(user)
 		if err != nil {
 			return nil, err
@@ -102,7 +88,7 @@ func (s *System) User(name string) (User, error) {
 }
 
 // inHome opens the home of a user. No link of the user leads out of it.
-func (s *System) inHome(user User) (*os.Root, error) { return os.OpenRoot(s.path(user.home)) }
+func (s *System) inHome(user User) (*os.Root, error) { return os.OpenRoot(s.path(user.Home)) }
 
 func (s *System) keysOf(user User) (string, error) {
 	home, err := s.inHome(user)
@@ -192,8 +178,8 @@ func part(data []byte) (first, rest []byte) {
 
 // NeedsKey reports whether users can sign in over SSH only with a key.
 func (s *System) NeedsKey(ctx context.Context) bool {
-	output, err := s.output(ctx, "sshd", "-G")
-	return err == nil && strings.Contains("\n"+output, "\npasswordauthentication no")
+	settings, err := sshd.Settings(ctx, s.Runner)
+	return err == nil && settings["passwordauthentication"] == "no"
 }
 
 // AddKey lets a user sign in with another key.
@@ -235,14 +221,8 @@ func (s *System) writeKeys(user User, content string) error {
 		return err
 	}
 	defer home.Close()
-	own := func(name string) error {
-		if os.Geteuid() != 0 { // In a test, all files belong to whoever runs it.
-			return nil
-		}
-		return home.Lchown(name, user.uid, user.gid)
-	}
 	if err := home.Mkdir(keysDir, 0o700); err == nil {
-		if err := own(keysDir); err != nil {
+		if err := owner.SetIn(home, keysDir, user.UID, user.GID); err != nil {
 			return err
 		}
 	} else if !errors.Is(err, fs.ErrExist) {
@@ -257,7 +237,7 @@ func (s *System) writeKeys(user User, content string) error {
 		return err
 	}
 	_, err = file.WriteString(content)
-	if err := errors.Join(err, file.Sync(), file.Close(), own(draft)); err != nil {
+	if err := errors.Join(err, file.Sync(), file.Close(), owner.SetIn(home, draft, user.UID, user.GID)); err != nil {
 		return errors.Join(err, home.Remove(draft))
 	}
 	return home.Rename(draft, keysFile)

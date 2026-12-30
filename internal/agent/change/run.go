@@ -371,7 +371,7 @@ func (r *Run) restart(step Step) error {
 		return err
 	}
 	select {
-	case <-r.engine.stopping:
+	case <-r.engine.stopping.Done():
 		return errRestarts
 	case <-time.After(restartTimeout):
 		return errors.New("the node did not restart")

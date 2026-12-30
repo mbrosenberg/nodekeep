@@ -57,7 +57,7 @@ function SecurityPage({ children }: { children: (data: ListVulnerabilitiesRespon
           {target.problem}
         </Note>
       ))}
-      <RestartNote versions={data?.restartFor} />
+      <RestartNote />
       <Load from={security}>{children}</Load>
     </SecurityFrame>
   )

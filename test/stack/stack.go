@@ -54,6 +54,7 @@ type Stack struct {
 	People   *fake.People
 	Internet *fake.Internet
 	Store    *store.Store
+	Agent    *agent.Server
 
 	stop []func()
 }
@@ -130,6 +131,7 @@ func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err er
 		System:   node,
 		Identity: identity.NewVerifier(func(context.Context) (string, error) { return s.Identity.URL, nil }, oidc.NewRemoteKeySet(ctx, s.Identity.URL+"/.well-known/jwks.json")),
 	})
+	s.Agent = srv
 	if missing := changes.Missing(); len(missing) > 0 {
 		return nil, fmt.Errorf("nothing performs these changes: %v", missing)
 	}

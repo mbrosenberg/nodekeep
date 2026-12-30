@@ -80,6 +80,9 @@ func (p Packages) Install(ctx context.Context, log func(string), names ...string
 	return p.apt(ctx, log, append([]string{"install", "--yes", "--no-install-recommends", onlyNamed}, names...)...)
 }
 
+// Clean removes the packages that apt has downloaded.
+func (p Packages) Clean(ctx context.Context, log func(string)) error { return p.apt(ctx, log, "clean") }
+
 // apt runs apt-get. Another run of apt, such as that of the system itself, has to end
 // first. The option for that covers the lock of dpkg only, and not those of the package
 // lists and the downloads.

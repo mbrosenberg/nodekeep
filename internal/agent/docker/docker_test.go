@@ -255,3 +255,14 @@ func TestImageName(t *testing.T) {
 		}
 	}
 }
+
+func TestWorks(t *testing.T) {
+	for status, want := range map[string]bool{"Up 5 minutes": true, "Up 5 minutes (healthy)": true, "Up 5 minutes (unhealthy)": false, "Up 1 second (health: starting)": false} {
+		if got := (Container{State: "running", Health: healthFrom(status)}).Works(); got != want {
+			t.Errorf("%s: %t", status, got)
+		}
+	}
+	if (Container{State: "exited", Health: "none"}).Works() {
+		t.Error("a container that has ended works")
+	}
+}

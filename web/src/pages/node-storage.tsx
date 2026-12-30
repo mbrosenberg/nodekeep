@@ -2,7 +2,7 @@ import { api, Topic, useCall } from '../api'
 import { type Disk, DiskHealth, type StorageUse } from '../gen/nodekeep/v1/node_pb'
 import { ChangeButton } from '../ui/action'
 import { bytes, count, sum } from '../ui/format'
-import { Columns, Lines, Load, Meter, Section, Status, Table, type Tone } from '../ui/parts'
+import { Columns, Empty, Lines, Load, Meter, Section, Status, Table, type Tone } from '../ui/parts'
 import { NodeFrame } from './node'
 import { useVolumeSizes } from './use-volume-sizes'
 
@@ -112,7 +112,7 @@ function CleanUp({ removable }: { removable: StorageUse[] }) {
       note={total > 0 && bytes(total)}
       actions={total > 0 && <ChangeButton word="Clean up" subject="the node" change={{ case: 'cleanUp', value: {} }} />}
     >
-      {total > 0 ? <Amounts uses={removable} /> : <p className="card text-muted px-4 py-3 font-sans">There is nothing to clean up.</p>}
+      {total > 0 ? <Amounts uses={removable} /> : <Empty>There is nothing to clean up.</Empty>}
     </Section>
   )
 }

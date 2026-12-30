@@ -3,6 +3,7 @@ package system
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -166,9 +167,9 @@ func TestServices(t *testing.T) {
 	}
 	var got []string
 	for _, service := range services {
-		got = append(got, service.Name+" "+string(service.State))
+		got = append(got, fmt.Sprint(service.Name, " ", service.State))
 	}
-	if want := []string{"logrotate failed", "ssh running", "bluetooth stopped"}; !slices.Equal(got, want) {
+	if want := []string{"logrotate 0", "ssh 2", "bluetooth 3"}; !slices.Equal(got, want) {
 		t.Errorf("services = %q", got)
 	}
 	if strings.Contains(runner.calls[1], "getty@") {

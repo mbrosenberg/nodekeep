@@ -131,10 +131,8 @@ type waiting struct {
 	change  *nodekeepv1.Change
 	plan    *Plan
 	proto   *nodekeepv1.Plan
-	kind    string
 	subject string
 	made    time.Time
-	undoes  string
 }
 
 // Engine plans and performs changes. It is safe for concurrent use.
@@ -152,11 +150,11 @@ type Engine struct {
 	jobs   sync.WaitGroup
 	ctx    context.Context
 	cancel context.CancelFunc
-	// stopping is closed when the agent is about to end.
-	stopping chan struct{}
+	// stopping is done when the agent is about to end. No run begins any more.
+	stopping context.Context
+	stop     context.CancelFunc
 
 	mu      sync.Mutex
-	stopped bool
 	plans   map[string]*waiting
 	running map[string]*Run
 	results map[string]keptResult
@@ -173,8 +171,9 @@ type keptResult struct {
 // last start.
 func NewEngine(ctx context.Context, db *store.Store, bus *events.Bus, boot string) (*Engine, error) {
 	jobs, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	stopping, stop := context.WithCancel(jobs)
 	engine := &Engine{
-		store: db, events: bus, now: time.Now, boot: boot, ctx: jobs, cancel: cancel, stopping: make(chan struct{}),
+		store: db, events: bus, now: time.Now, boot: boot, ctx: jobs, cancel: cancel, stopping: stopping, stop: stop,
 		planners: map[protoreflect.Name]Planner{}, plans: map[string]*waiting{}, running: map[string]*Run{}, results: map[string]keptResult{},
 	}
 	interrupted, err := db.UnfinishedRuns(ctx)
@@ -225,24 +224,31 @@ func (e *Engine) Missing() []string {
 	return missing
 }
 
-// plan returns what change will do, and the kind of the change.
-func (e *Engine) plan(ctx context.Context, user store.User, change *nodekeepv1.Change) (*Plan, string, error) {
+// kindOf returns the name of a change in the contract, or nothing.
+func kindOf(change *nodekeepv1.Change) protoreflect.Name {
 	message := change.ProtoReflect()
-	field := message.WhichOneof(message.Descriptor().Oneofs().Get(0))
-	if field == nil {
-		return nil, "", fault.New("The request names no change.")
+	if field := message.WhichOneof(message.Descriptor().Oneofs().Get(0)); field != nil {
+		return field.Name()
 	}
-	planner := e.planners[field.Name()]
+	return ""
+}
+
+// plan returns what change will do.
+func (e *Engine) plan(ctx context.Context, user store.User, change *nodekeepv1.Change) (*Plan, error) {
+	kind := kindOf(change)
+	if kind == "" {
+		return nil, fault.New("The request names no change.")
+	}
+	planner := e.planners[kind]
 	if planner == nil {
-		return nil, "", fault.New("This node cannot do that.")
+		return nil, fault.New("This node cannot do that.")
 	}
-	plan, err := planner(ctx, user, change)
-	return plan, string(field.Name()), err
+	return planner(ctx, user, change)
 }
 
 // Plan returns what change will do. The plan waits for the user until it expires.
 func (e *Engine) Plan(ctx context.Context, user store.User, change *nodekeepv1.Change) (*nodekeepv1.Plan, error) {
-	plan, kind, err := e.plan(ctx, user, change)
+	plan, err := e.plan(ctx, user, change)
 	if err != nil {
 		return nil, err
 	}
@@ -251,7 +257,7 @@ func (e *Engine) Plan(ctx context.Context, user store.User, change *nodekeepv1.C
 	}
 	now := e.now()
 	view := describe(plan, now.Add(planLifetime))
-	item := &waiting{change: change, plan: plan, proto: view, kind: kind, subject: user.Subject, made: now, undoes: change.GetUndoRun().GetRunId()}
+	item := &waiting{change: change, plan: plan, proto: view, subject: user.Subject, made: now}
 
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -316,7 +322,7 @@ func (e *Engine) Apply(ctx context.Context, user store.User, id string, confirm 
 		e.mu.Unlock()
 		return store.Run{}, ErrNoPlan
 	}
-	run, err := e.reserve(user, item.change, item.kind, item.plan, item.undoes)
+	run, err := e.reserve(user, item.change, item.plan, item.change.GetUndoRun().GetRunId())
 	if err == nil {
 		delete(e.plans, id)
 	}
@@ -335,7 +341,7 @@ func (e *Engine) Perform(ctx context.Context, actor string, change *nodekeepv1.C
 
 func (e *Engine) perform(ctx context.Context, actor string, change *nodekeepv1.Change, readOnly bool, undoes string) (store.Run, error) {
 	user := store.User{Subject: actor, Name: actor}
-	plan, kind, err := e.plan(ctx, user, change)
+	plan, err := e.plan(ctx, user, change)
 	if err != nil {
 		return store.Run{}, err
 	}
@@ -343,7 +349,7 @@ func (e *Engine) perform(ctx context.Context, actor string, change *nodekeepv1.C
 		return store.Run{}, errors.New("a job must not change anything")
 	}
 	e.mu.Lock()
-	run, err := e.reserve(user, change, kind, plan, undoes)
+	run, err := e.reserve(user, change, plan, undoes)
 	e.mu.Unlock()
 	if err != nil {
 		return store.Run{}, err
@@ -395,7 +401,7 @@ func (e *Engine) resume(ctx context.Context, state store.Run) error {
 	if err := protojson.Unmarshal([]byte(state.Recovery), change); err != nil {
 		return err
 	}
-	plan, _, err := e.plan(ctx, store.User{Subject: Recoverer, Name: Recoverer}, change)
+	plan, err := e.plan(ctx, store.User{Subject: Recoverer, Name: Recoverer}, change)
 	if err != nil {
 		return err
 	}
@@ -426,8 +432,8 @@ func (e *Engine) newRun(plan *Plan, state store.Run) *Run {
 }
 
 // reserve makes the run and takes its locks. The caller holds e.mu.
-func (e *Engine) reserve(user store.User, change *nodekeepv1.Change, kind string, plan *Plan, undoes string) (*Run, error) {
-	if e.stopped {
+func (e *Engine) reserve(user store.User, change *nodekeepv1.Change, plan *Plan, undoes string) (*Run, error) {
+	if e.stopping.Err() != nil {
 		return nil, ErrStopped
 	}
 	for _, other := range e.running {
@@ -438,7 +444,7 @@ func (e *Engine) reserve(user store.User, change *nodekeepv1.Change, kind string
 			return nil, fault.Newf("“%s” is still in progress. Wait until it has ended.", other.State().Title)
 		}
 	}
-	run := e.newRun(plan, store.Run{ID: NewID(), Kind: kind, Subject: plan.Subject, Title: plan.Title, Actor: user.Actor(), Status: store.RunRunning, StartedAt: e.now()})
+	run := e.newRun(plan, store.Run{ID: NewID(), Kind: string(kindOf(change)), Subject: plan.Subject, Title: plan.Title, Actor: user.Actor(), Status: store.RunRunning, StartedAt: e.now()})
 	run.undoes, run.subject, run.change = undoes, user.Subject, change
 	for _, step := range plan.Steps {
 		run.state.Steps = append(run.state.Steps, store.Step{Title: step.Title, Status: store.StepPending})
@@ -549,10 +555,7 @@ func (e *Engine) Asking() *Run {
 // Close lets the runs in progress end, until ctx is done. It then cancels them.
 func (e *Engine) Close(ctx context.Context) {
 	e.mu.Lock()
-	if !e.stopped {
-		e.stopped = true
-		close(e.stopping)
-	}
+	e.stop()
 	e.mu.Unlock()
 	done := make(chan struct{})
 	go func() { e.jobs.Wait(); close(done) }()
@@ -581,7 +584,7 @@ func (e *Engine) planUndo(ctx context.Context, user store.User, change *nodekeep
 	if err := protojson.Unmarshal([]byte(run.Undo), undo); err != nil {
 		return nil, fmt.Errorf("read the undo of a run: %w", err)
 	}
-	plan, _, err := e.plan(ctx, user, undo)
+	plan, err := e.plan(ctx, user, undo)
 	if err != nil {
 		return nil, err
 	}
@@ -593,7 +596,7 @@ func (e *Engine) planUndo(ctx context.Context, user store.User, change *nodekeep
 func (e *Engine) planSeveral(ctx context.Context, user store.User, change *nodekeepv1.Change) (*Plan, error) {
 	var plans []*Plan
 	for _, item := range change.GetSeveral().GetChanges() {
-		plan, _, err := e.plan(ctx, user, item)
+		plan, err := e.plan(ctx, user, item)
 		if err != nil {
 			return nil, err
 		}

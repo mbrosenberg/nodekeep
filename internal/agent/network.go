@@ -287,7 +287,7 @@ func (s *service) planChangeSettings(ctx context.Context, user store.User, c *no
 	}
 
 	plan := &change.Plan{
-		Title: "Change the settings of the network", Locks: append(platformLocks(), networkLock), Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_NETWORK, nodekeepv1.Topic_TOPIC_WORKLOADS},
+		Title: "Change the settings of the network", Locks: networkLocks(), Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_NETWORK, nodekeepv1.Topic_TOPIC_WORKLOADS},
 		Differences: settingsDifferences(before, after, token), Summary: "The settings of the network are in effect.",
 	}
 	for i, route := range routes {
@@ -315,21 +315,7 @@ func (s *service) planChangeSettings(ctx context.Context, user store.User, c *no
 	if trial {
 		during.Previous = before.Domain
 	}
-	var effects []change.Step
-	if moves || repair || before.Address != after.Address {
-		effects = append(effects, s.deployStep(platform.CoreDNS))
-	}
-	if moves || repair {
-		effects = append(effects, s.deployStep(platform.PocketID), s.signInStep())
-	}
-	if certificate {
-		effects = append(effects, s.deployStep(platform.Traefik))
-	}
-	if moves || repair {
-		effects = append(effects, s.deployStep(platform.Nodekeep))
-	}
-	effects = append(effects, s.refreshStep())
-
+	effects := s.settingsEffects(before, after, repair, certificate)
 	replaced := &replacedToken{token: token}
 	save := s.settingsStep(user, before, during, oldRoutes, routes, replaced, effects)
 	save.Recovery = back
@@ -357,6 +343,26 @@ func (s *service) planChangeSettings(ctx context.Context, user store.User, c *no
 		return errors.Join(err, s.sameSettings(ctx, before))
 	})
 	return plan, nil
+}
+
+// settingsEffects are what brings other settings into effect. With all, no service is as it
+// should be.
+func (s *service) settingsEffects(before, after platform.Settings, all, certificate bool) []change.Step {
+	all = all || before.Domain != after.Domain
+	var steps []change.Step
+	if all || before.Address != after.Address {
+		steps = append(steps, s.deployStep(platform.CoreDNS))
+	}
+	if all {
+		steps = append(steps, s.deployStep(platform.PocketID), s.signInStep())
+	}
+	if certificate {
+		steps = append(steps, s.deployStep(platform.Traefik))
+	}
+	if all {
+		steps = append(steps, s.deployStep(platform.Nodekeep))
+	}
+	return append(steps, s.refreshStep())
 }
 
 func (s *service) deployStep(name string) change.Step {

@@ -8,10 +8,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/accounts"
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 	"github.com/mbrosenberg/nodekeep/internal/agent/debian"
 	"github.com/mbrosenberg/nodekeep/internal/agent/sshd"
@@ -39,7 +39,7 @@ type Node struct {
 	ctx       context.Context
 	sshd      map[string]string
 	have      map[string]bool
-	accounts  []User
+	accounts  []accounts.User
 	stored    map[string]string
 	container string
 	disk      *disk
@@ -191,85 +191,39 @@ func (n *Node) sshWritten() (map[string]bool, error) {
 	return written, nil
 }
 
-// records returns the lines of a file whose fields have colons in between.
 func (n *Node) records(name string, fields int) ([][]string, error) {
 	content, _, err := n.read(name)
-	var records [][]string
-	for line := range strings.Lines(content) {
-		if record := strings.Split(strings.TrimSpace(line), ":"); len(record) == fields {
-			records = append(records, record)
+	return accounts.Records(content, fields), err
+}
+
+func (n *Node) users() ([]accounts.User, error) {
+	if n.accounts == nil {
+		content, _, err := n.read("/etc/passwd")
+		if err != nil {
+			return nil, err
 		}
-	}
-	return records, err
-}
-
-// User is an account of the node.
-type User struct {
-	Name, Home, Shell string
-	Owner
-}
-
-// firstPerson is above the numbers of all users that belong to Debian itself.
-const firstPerson = 1000
-
-// Person reports whether somebody signs in with the account.
-func (u User) Person() bool { return u.User >= firstPerson && u.User < 60000 && u.login() }
-
-func (u User) login() bool {
-	return !strings.HasSuffix(u.Shell, "/nologin") && !strings.HasSuffix(u.Shell, "/false") && u.Shell != ""
-}
-
-func (n *Node) users() ([]User, error) {
-	if n.accounts != nil {
-		return n.accounts, nil
-	}
-	records, err := n.records("/etc/passwd", 7)
-	if err != nil {
-		return nil, err
-	}
-	for _, fields := range records {
-		uid, uidErr := strconv.Atoi(fields[2])
-		gid, gidErr := strconv.Atoi(fields[3])
-		if uidErr == nil && gidErr == nil {
-			n.accounts = append(n.accounts, User{Name: fields[0], Home: fields[5], Shell: fields[6], Owner: Owner{uid, gid}})
-		}
+		n.accounts = accounts.Users(content)
 	}
 	return n.accounts, nil
 }
 
-type group struct {
-	name    string
-	id      int
-	members []string
+func (n *Node) groups() ([]accounts.Group, error) {
+	content, _, err := n.read("/etc/group")
+	return accounts.Groups(content), err
 }
 
-func (n *Node) groups() ([]group, error) {
-	records, err := n.records("/etc/group", 4)
-	var groups []group
-	for _, fields := range records {
-		if id, err := strconv.Atoi(fields[2]); err == nil {
-			groups = append(groups, group{fields[0], id, strings.FieldsFunc(fields[3], func(r rune) bool { return r == ',' })})
-		}
-	}
-	return groups, err
-}
-
-func (n *Node) group(name string) (group, bool) {
-	groups, err := n.groups()
-	i := slices.IndexFunc(groups, func(g group) bool { return g.name == name })
-	if err != nil || i < 0 {
-		return group{}, false
-	}
-	return groups[i], true
+func (n *Node) group(name string) (accounts.Group, bool) {
+	groups, _ := n.groups()
+	return accounts.Find(groups, name)
 }
 
 // keyHolders returns the people who can sign in with an SSH key.
-func (n *Node) keyHolders() ([]User, error) {
+func (n *Node) keyHolders() ([]accounts.User, error) {
 	users, err := n.users()
 	if err != nil {
 		return nil, err
 	}
-	var holders []User
+	var holders []accounts.User
 	for _, user := range users {
 		if !user.Person() {
 			continue
@@ -297,10 +251,10 @@ func (n *Node) administrators() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	sudo, _ := n.group("sudo")
+	sudo, _ := n.group(accounts.AdminGroup)
 	var names []string
 	for _, user := range users {
-		if user.Person() && (slices.Contains(sudo.members, user.Name) || user.Group == sudo.id && sudo.id != 0) {
+		if user.Person() && sudo.Has(user) {
 			names = append(names, user.Name)
 		}
 	}

@@ -51,6 +51,15 @@ health() { docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}
 
 # What a host has before the installation, such as somebody who administers it over SSH.
 prepare() {
+  local file content
+  if [[ -e /.dockerenv ]]; then
+    # Docker mounts these files, and nobody can replace them until they are ordinary ones.
+    for file in /etc/hostname /etc/hosts /etc/resolv.conf; do
+      content=$(<"$file")
+      umount "$file"
+      echo "$content" >"$file"
+    done
+  fi
   if [[ -f $files/proxy.crt ]]; then
     cp "$files/proxy.crt" /usr/local/share/ca-certificates/
     update-ca-certificates >/dev/null 2>&1
@@ -91,8 +100,11 @@ install_nodekeep() {
 
 # What must be true after the test in the browser has restarted the machine.
 restarted() {
-  expect "The node keeps its new name" prints cellar hostname
-  expect "The node finds itself" getent hosts cellar
+  # Docker decides about the name of a container again when it starts.
+  if [[ ! -e /.dockerenv ]]; then
+    expect "The node keeps its new name" prints cellar hostname
+    expect "The node finds itself" getent hosts cellar
+  fi
   expect "The node keeps its time zone" prints Europe/Lisbon timedatectl show --property Timezone --value
   # The network of a container is not its own business.
   if [[ -e /etc/systemd/network/00-nodekeep.network ]]; then

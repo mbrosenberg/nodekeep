@@ -452,15 +452,11 @@ func (s *service) ListVulnerabilities(ctx context.Context, _ *connect.Request[no
 	if err != nil {
 		return nil, err
 	}
-	pending, err := optionalFact[debian.Pending](ctx, s.Store, factPending, nodeTarget)
-	if err != nil {
-		return nil, err
-	}
 	at, err := optionalFact[time.Time](ctx, s.Store, factScan, "all")
 	if err != nil {
 		return nil, err
 	}
-	response := &nodekeepv1.ListVulnerabilitiesResponse{RestartFor: pending.Node}
+	response := &nodekeepv1.ListVulnerabilitiesResponse{}
 	if !at.IsZero() {
 		response.ScanTime = timestamppb.New(at)
 	}

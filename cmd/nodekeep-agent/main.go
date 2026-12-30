@@ -129,7 +129,7 @@ func run(ctx context.Context, cfg config) error {
 
 	bus := &events.Bus{}
 	runner := command.Host{}
-	node := &system.System{Runner: runner}
+	node := &system.System{Runner: runner, StartTime: 2 * time.Minute}
 	changes, err := change.NewEngine(ctx, db, bus, node.Boot())
 	if err != nil {
 		return err

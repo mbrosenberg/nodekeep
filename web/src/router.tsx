@@ -116,7 +116,7 @@ const routes = root.addChildren([
   createRoute({ getParentRoute: () => root, path: '/security/hardening', component: HardeningPage }),
   createRoute({ getParentRoute: () => root, path: '/nodes', component: NodePage }),
   createRoute({ getParentRoute: () => root, path: '/nodes/system', component: SystemPage }),
-  createRoute({ getParentRoute: () => root, path: '/nodes/add-key', component: AddKeyPage, validateSearch: (search: Record<string, unknown>) => ({ user: text(search.user) }) }),
+  createRoute({ getParentRoute: () => root, path: '/nodes/add-key', component: AddKeyPage }),
   createRoute({ getParentRoute: () => root, path: '/nodes/services', component: ServicesPage }),
   createRoute({ getParentRoute: () => root, path: '/nodes/services/$name', component: ServicePage }),
   createRoute({ getParentRoute: () => root, path: '/nodes/storage', component: StoragePage }),

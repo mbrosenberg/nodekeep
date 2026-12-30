@@ -372,9 +372,7 @@ type ListVulnerabilitiesResponse struct {
 	Patches  []*Patch                 `protobuf:"bytes,3,rep,name=patches,proto3" json:"patches,omitempty"`
 	Accepted []*AcceptedVulnerability `protobuf:"bytes,4,rep,name=accepted,proto3" json:"accepted,omitempty"`
 	// Absent if nobody has looked yet.
-	ScanTime *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=scan_time,json=scanTime,proto3" json:"scan_time,omitempty"`
-	// Why the node should restart, such as "the kernel 6.12.57". Empty if it need not.
-	RestartFor    []string `protobuf:"bytes,6,rep,name=restart_for,json=restartFor,proto3" json:"restart_for,omitempty"`
+	ScanTime      *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=scan_time,json=scanTime,proto3" json:"scan_time,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -440,13 +438,6 @@ func (x *ListVulnerabilitiesResponse) GetAccepted() []*AcceptedVulnerability {
 func (x *ListVulnerabilitiesResponse) GetScanTime() *timestamppb.Timestamp {
 	if x != nil {
 		return x.ScanTime
-	}
-	return nil
-}
-
-func (x *ListVulnerabilitiesResponse) GetRestartFor() []string {
-	if x != nil {
-		return x.RestartFor
 	}
 	return nil
 }
@@ -1540,15 +1531,13 @@ const file_nodekeep_v1_security_proto_rawDesc = "" +
 	"\x16ListScanTargetsRequest\"L\n" +
 	"\x17ListScanTargetsResponse\x121\n" +
 	"\atargets\x18\x01 \x03(\v2\x17.nodekeep.v1.ScanTargetR\atargets\"\x1c\n" +
-	"\x1aListVulnerabilitiesRequest\"\xde\x02\n" +
+	"\x1aListVulnerabilitiesRequest\"\xbd\x02\n" +
 	"\x1bListVulnerabilitiesResponse\x121\n" +
 	"\atargets\x18\x01 \x03(\v2\x17.nodekeep.v1.ScanTargetR\atargets\x12D\n" +
 	"\x0fvulnerabilities\x18\x02 \x03(\v2\x1a.nodekeep.v1.VulnerabilityR\x0fvulnerabilities\x12,\n" +
 	"\apatches\x18\x03 \x03(\v2\x12.nodekeep.v1.PatchR\apatches\x12>\n" +
 	"\baccepted\x18\x04 \x03(\v2\".nodekeep.v1.AcceptedVulnerabilityR\baccepted\x127\n" +
-	"\tscan_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\bscanTime\x12\x1f\n" +
-	"\vrestart_for\x18\x06 \x03(\tR\n" +
-	"restartFor\"\xa6\x03\n" +
+	"\tscan_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\bscanTime\"\xa6\x03\n" +
 	"\n" +
 	"ScanTarget\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +

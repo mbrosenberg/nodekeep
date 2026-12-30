@@ -21,14 +21,14 @@ import (
 const settleTime = 2 * time.Second
 
 // State is what a service does.
-type State string
+type State int
 
-// States of a service.
+// States of a service. What needs attention comes first.
 const (
-	Failed   State = "failed"
-	Starting State = "starting"
-	Running  State = "running"
-	Stopped  State = "stopped"
+	Failed State = iota
+	Starting
+	Running
+	Stopped
 )
 
 // Service is a program that systemd keeps running.
@@ -83,9 +83,8 @@ func (s *System) Services(ctx context.Context) ([]Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	order := []State{Failed, Starting, Running, Stopped}
 	slices.SortFunc(services, func(a, b Service) int {
-		return cmp.Or(cmp.Compare(slices.Index(order, a.State), slices.Index(order, b.State)), strings.Compare(a.Name, b.Name))
+		return cmp.Or(cmp.Compare(a.State, b.State), strings.Compare(a.Name, b.Name))
 	})
 	return slices.CompactFunc(services, func(a, b Service) bool { return a.Name == b.Name }), nil
 }
@@ -101,8 +100,10 @@ func (s *System) Service(ctx context.Context, name string) (Service, error) {
 			return services[0], nil
 		}
 	}
-	return Service{}, fault.New("The node has no such service.")
+	return Service{}, errNoService
 }
+
+var errNoService = fault.New("The node has no such service.")
 
 // validService excludes options and patterns.
 var validService = regexp.MustCompile(`^[\w][\w.@:\\-]*$`)
@@ -222,7 +223,7 @@ func (s *System) Log(ctx context.Context, service string, tail int, yield func(E
 	args := []string{"journalctl", "--follow", "--lines=" + strconv.Itoa(tail), "--no-pager", "--output=json", "--output-fields=MESSAGE,PRIORITY,SYSLOG_IDENTIFIER"}
 	if service != "" {
 		if !validService.MatchString(service) {
-			return fault.New("The node has no such service.")
+			return errNoService
 		}
 		args = append(args, "--unit="+service+serviceSuffix)
 	}
