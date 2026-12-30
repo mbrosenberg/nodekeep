@@ -166,7 +166,7 @@ func TestFixAndUndo(t *testing.T) {
 
 // Nobody should be surprised by what a fix does.
 func TestEffects(t *testing.T) {
-	const later, now = "Docker uses it after its next restart.", "Docker restarts, while the containers go on."
+	const later, now = "Docker uses it after its next restart, or at once together with “Containers go on while Docker restarts”.", "Docker restarts, while the containers go on."
 	for name, test := range map[string]struct {
 		rule, file, content string
 		want                []string
@@ -248,6 +248,23 @@ func TestFindingsGrowOld(t *testing.T) {
 	}
 	if left := node.Left(finding); !left.Holds() {
 		t.Errorf("left = %+v", left)
+	}
+}
+
+// The files of an app are often for others than the one who owns them.
+func TestFilesOfContainers(t *testing.T) {
+	node, host := newNode(t)
+	for _, name := range []string{"srv/photos/a.jpg", "srv/settings", "srv/other"} {
+		put(t, host.Root, name, "")
+		if err := os.Chmod(filepath.Join(host.Root, name), 0o666); err != nil { //nolint:gosec // It has to be wrong.
+			t.Fatal(err)
+		}
+	}
+	node.Containers = func(context.Context) ([]hardening.Container, error) {
+		return []hardening.Container{{Folders: []string{"/", "/srv/photos", "/srv/settings"}}}, nil
+	}
+	if found := check(t, node, "everyone")["everyone"].Changes; len(found) != 1 || found[0].Path != "/srv/other" {
+		t.Errorf("found = %+v", found)
 	}
 }
 

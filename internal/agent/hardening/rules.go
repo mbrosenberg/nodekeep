@@ -109,7 +109,7 @@ var loginRules = []Rule{
 		}
 		return err
 	}},
-	{ID: "ssh-users", Group: Logins, Title: "SSH for named people only", Why: "An account that somebody adds later does not open a door", Warning: "Who gets an account on the node later cannot use SSH at first.", SignIn: true, check: func(n *Node, d *Draft) error {
+	{ID: "ssh-users", Group: Logins, Title: "SSH for named people only", Why: "An account that somebody adds later does not open a door", Warning: "Only people who have an SSH key today can still use SSH. Who gets an account later cannot at first.", SignIn: true, check: func(n *Node, d *Draft) error {
 		now, err := n.ssh()
 		if err != nil || now == nil || now["allowusers"]+now["allowgroups"]+now["denyusers"]+now["denygroups"] != "" {
 			return err

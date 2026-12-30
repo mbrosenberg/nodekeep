@@ -22,6 +22,8 @@ type Container struct {
 	Name string
 	// Problems are its powers over the node and other containers, in words.
 	Problems []string
+	// Folders are those of the node in which it writes.
+	Folders []string
 }
 
 // Node is the host that the rules look at.

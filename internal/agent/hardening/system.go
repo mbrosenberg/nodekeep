@@ -290,6 +290,15 @@ var containerData = []string{"/var/lib/docker", "/var/lib/containerd", "/var/lib
 
 // walk calls visit for each file on the disks of the node, without those of containers.
 func (n *Node) walk(visit func(path string, info fs.FileInfo)) error {
+	containers, err := n.Containers(n.ctx)
+	if err != nil {
+		return err
+	}
+	theirs := slices.Clone(containerData)
+	for _, container := range containers {
+		theirs = append(theirs, container.Folders...)
+	}
+	theirs = slices.DeleteFunc(theirs, func(folder string) bool { return folder == "/" }) // Such as a tool that watches the node.
 	content, _, err := n.read("/proc/self/mounts")
 	if err != nil {
 		return err
@@ -301,6 +310,9 @@ func (n *Node) walk(visit func(path string, info fs.FileInfo)) error {
 		}
 	}
 	for _, place := range places {
+		if slices.ContainsFunc(theirs, func(folder string) bool { return strings.HasPrefix(place, folder+"/") }) {
+			continue
+		}
 		var disk uint64
 		err := filepath.WalkDir(n.path(place), func(path string, entry fs.DirEntry, err error) error {
 			if n.ctx.Err() != nil {
@@ -310,8 +322,11 @@ func (n *Node) walk(visit func(path string, info fs.FileInfo)) error {
 				return nil //nolint:nilerr // Files come and go meanwhile.
 			}
 			name := "/" + strings.TrimPrefix(strings.TrimPrefix(path, n.Root), "/")
-			if entry.IsDir() && slices.Contains(containerData, name) {
-				return filepath.SkipDir
+			if slices.Contains(theirs, name) {
+				if entry.IsDir() {
+					return filepath.SkipDir
+				}
+				return nil
 			}
 			info, err := entry.Info()
 			if err != nil {
@@ -419,7 +434,7 @@ var bootRules = []Rule{
 		},
 	},
 	{ID: "automount", Group: Boot, Title: "Nothing opens a disk by itself", Why: "Nobody can start something with a stick", check: off("autofs.service", "udisks2.service")},
-	{ID: "apparmor", Group: Boot, Title: "AppArmor limits programs", Why: "A program that was broken into does not get further", Warning: "It works after the next restart of the node.", check: func(n *Node, d *Draft) error {
+	{ID: "apparmor", Group: Boot, Title: "AppArmor limits programs", Why: "A program that was broken into does not get further", check: func(n *Node, d *Draft) error {
 		if n.isContainer() {
 			d.Blocked = "This node is a container. Its host has AppArmor. Accept the rule."
 			return nil
@@ -444,12 +459,12 @@ var bootRules = []Rule{
 		case isPi && !strings.Contains(content, options):
 			before, _, _ := strings.Cut(content, "\n")
 			d.add(Change{Kind: kindLine, Path: pi, Before: before, After: strings.TrimSpace(before) + " " + options})
+			d.Restart = true
 		case isPi:
 			d.Restart = true
 		case n.exists("/etc/default/grub"):
-			err := d.own("/etc/default/grub.d/nodekeep-apparmor.cfg", fmt.Sprintf(`GRUB_CMDLINE_LINUX="$GRUB_CMDLINE_LINUX %s"`, options))
-			d.Restart = err == nil && len(d.Changes) == 0
-			return err
+			d.Restart = true
+			return d.own("/etc/default/grub.d/nodekeep-apparmor.cfg", fmt.Sprintf(`GRUB_CMDLINE_LINUX="$GRUB_CMDLINE_LINUX %s"`, options))
 		default:
 			d.Blocked = "Nodekeep does not know how this node starts."
 		}

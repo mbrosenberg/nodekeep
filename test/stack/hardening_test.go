@@ -94,6 +94,9 @@ func TestFixChosenRules(t *testing.T) {
 	if rule := b.rule("ssh-hosts"); len(rule.GetEffects()) != 1 {
 		t.Errorf("no word about the trial: %v", rule)
 	}
+	if rule := b.rule("send-redirects"); len(rule.GetLines()) == 0 || !strings.HasPrefix(rule.GetLines()[0], "/etc/sysctl.d/") {
+		t.Errorf("the file that lasts does not come first: %q", rule.GetLines())
+	}
 	// One that comes twice counts once.
 	run := b.must(fixHardening("umask", "clients", "umask"))
 	if run.GetTitle() != "Fix 2 rules" {
@@ -115,6 +118,20 @@ func TestFixChosenRules(t *testing.T) {
 	// The others are fixed all the same.
 	if run := b.must(fixHardening("umask", "docker-group")); run.GetTitle() != "Fix: Nobody uses Docker without sudo" {
 		t.Errorf("title = %q", run.GetTitle())
+	}
+}
+
+// An update does not check the rules again, and the user can fix them all the same.
+func TestRulesFromOlderVersion(t *testing.T) {
+	s, b := admin(t)
+	older := map[string]any{"at": time.Now(), "rules": map[string]any{"ssh-hosts": map[string]any{"fixable": true}, "docker-logs": map[string]any{"fixable": true}, "umask": map[string]any{"fixable": true}}}
+	if err := s.Store.SaveFact(t.Context(), "hardening", "@node", older); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]int{"ssh-hosts": 1, "docker-logs": 1, "umask": 0} {
+		if rule := b.rule(id); !rule.GetCanFix() || len(rule.GetEffects()) != want {
+			t.Errorf("%s = %v", id, rule)
+		}
 	}
 }
 

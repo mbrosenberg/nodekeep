@@ -106,6 +106,33 @@ test('accepts the rules that somebody has chosen, and keeps the filter', async (
   await ended(page, 'Undo: Accept 2 rules')
 })
 
+test('accepts together what Nodekeep cannot fix', async ({ page }) => {
+  await check(page)
+  await page.getByRole('checkbox', { name: 'Choose all of Audit log' }).check()
+  await expect(page.getByText('15 chosen. Nodekeep can fix 1 of them.')).toBeVisible()
+  await page.getByRole('checkbox', { name: 'Choose all of Audit log' }).uncheck()
+  await page.getByRole('checkbox', { name: 'Choose Record sign-ins' }).check()
+  await page.getByRole('checkbox', { name: 'Choose Record new services' }).check()
+  await expect(page.getByText('2 chosen. Nodekeep cannot fix that.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Fix selected' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Accept selected' }).click()
+  await page.getByRole('textbox', { name: 'Reason' }).fill('The kernel has no audit log.')
+  await page.getByRole('button', { name: 'Accept', exact: true }).click()
+  await ended(page, 'Accept 2 rules')
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await ended(page, 'Undo: Accept 2 rules')
+})
+
+test('leaves the caret where somebody types', async ({ page }) => {
+  await check(page)
+  const search = page.getByRole('searchbox')
+  await search.fill('sshroot')
+  for (let i = 0; i < 4; i++) await search.press('ArrowLeft')
+  await search.pressSequentially('-no-')
+  await expect(search).toHaveValue('ssh-no-root')
+  await expect(page).toHaveURL(/text=ssh-no-root/)
+})
+
 test('fixes everything at once', async ({ page }) => {
   await check(page)
   await page.getByRole('button', { name: 'Fix all' }).click()

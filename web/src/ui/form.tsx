@@ -1,4 +1,4 @@
-import { type ReactNode, useId, useMemo } from 'react'
+import { type ReactNode, useId, useMemo, useState } from 'react'
 
 const box = 'border-line bg-log text-ink placeholder:text-muted min-h-9 w-full rounded-md border px-3 py-1.5 font-mono text-[13px] max-md:min-h-11 max-md:text-base'
 
@@ -110,7 +110,23 @@ export function DaysField({ title, value, onChange }: { title: string; value: nu
 
 /** Finds something in what the page shows. */
 export function SearchField({ title, value, onChange }: { title: string; value: string; onChange: (value: string) => void }) {
-  return <input type="search" aria-label={title} placeholder={title} value={value} onChange={(event) => onChange(event.target.value)} className={box} />
+  // The value may come back from the address, which takes a moment. The caret would jump.
+  const [typed, setTyped] = useState<string>()
+  return (
+    <input
+      type="search"
+      aria-label={title}
+      placeholder={title}
+      value={typed ?? value}
+      onFocus={() => setTyped(value)}
+      onBlur={() => setTyped(undefined)}
+      onChange={(event) => {
+        setTyped(event.target.value)
+        onChange(event.target.value)
+      }}
+      className={box}
+    />
+  )
 }
 
 export function SelectField({ title, value, onChange, options }: { title: string; value: string; onChange: (value: string) => void; options: [string, string][] }) {

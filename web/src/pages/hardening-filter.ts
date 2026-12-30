@@ -1,9 +1,12 @@
 import { type HardeningRule, HardeningState } from '../gen/nodekeep/v1/hardening_pb'
 import { finds, searchText, wordsOf } from './security-filter'
 
+/** Whether a rule waits for a fix or a decision. */
+export const isOpen = (rule: HardeningRule) => rule.state === HardeningState.OPEN
+
 /** The rules that somebody can look at, by their state. The first one is there without a choice. */
 export const stateFilters = [
-  { state: undefined, title: 'Open', matches: (rule: HardeningRule) => rule.state === HardeningState.OPEN },
+  { state: undefined, title: 'Open', matches: isOpen },
   { state: 'restart', title: 'After a restart', matches: (rule: HardeningRule) => rule.state === HardeningState.RESTART },
   { state: 'accepted', title: 'Accepted', matches: (rule: HardeningRule) => rule.state === HardeningState.ACCEPTED },
   { state: 'all', title: 'All', matches: () => true },
@@ -30,7 +33,7 @@ export function rulesIn(rules: HardeningRule[], { group, text }: HardeningFilter
 }
 
 /** Whether Nodekeep can fix a rule that waits for it. */
-export const canFix = (rule: HardeningRule) => rule.state === HardeningState.OPEN && rule.canFix
+export const canFix = (rule: HardeningRule) => isOpen(rule) && rule.canFix
 
 /** The groups in their order, with how many of their rules hold. */
 export const groupsOf = (all: HardeningRule[]) =>

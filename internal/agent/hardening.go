@@ -85,7 +85,13 @@ func (s *service) foreignContainers(ctx context.Context) ([]hardening.Container,
 		if err != nil {
 			return nil, err
 		}
-		found = append(found, hardening.Container{Name: container.Name, Problems: detail.Confinement.Powers()})
+		item := hardening.Container{Name: container.Name, Problems: detail.Confinement.Powers()}
+		for _, mount := range detail.Mounts {
+			if mount.Path != "" && !mount.ReadOnly {
+				item.Folders = append(item.Folders, mount.Path)
+			}
+		}
+		found = append(found, item)
 	}
 	return found, nil
 }
@@ -125,6 +131,9 @@ func (s *service) ListHardening(ctx context.Context, _ *connect.Request[nodekeep
 		item := &nodekeepv1.HardeningRule{
 			Id: rule.ID, Group: rule.Group, Title: rule.Title, Why: rule.Why, State: found.state(decisions[rule.ID]),
 			CanFix: found.Fixable, Problems: found.Problems, Effects: found.Effects, Lines: found.Lines,
+		}
+		if found.Fixable && len(found.Effects)+len(found.Lines) == 0 { // An older version has checked it.
+			item.Effects = s.Hardening.Effects(hardening.Finding{Rule: rule})
 		}
 		if item.GetState() == nodekeepv1.HardeningState_HARDENING_STATE_ACCEPTED {
 			item.Reason = decisions[rule.ID].Reason
@@ -194,8 +203,18 @@ func (s *service) reportHardening(ctx context.Context, findings []hardening.Find
 	return report, s.Store.SaveFact(ctx, factHardening, nodeTarget, report)
 }
 
-// previewOf returns what changes do, as the lines of a comparison.
+// previewOf returns what changes do, as the lines of a comparison. Files come first, because
+// they last, and there can be a value for each of many networks.
 func previewOf(changes []hardening.Change) []string {
+	var files, values []hardening.Change
+	for _, item := range changes {
+		if item.Lines() != nil {
+			files = append(files, item)
+		} else {
+			values = append(values, item)
+		}
+	}
+	changes = append(files, values...)
 	var lines []string
 	for i, item := range changes {
 		preview := item.Preview()

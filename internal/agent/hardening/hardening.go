@@ -84,7 +84,7 @@ func (n *Node) Effects(f Finding) []string {
 		if err == nil && string(keys[liveRestore]) == "true" || slices.ContainsFunc(f.Changes, func(c Change) bool { return c.Key == liveRestore }) {
 			effects = append(effects, "Docker restarts, while the containers go on.")
 		} else {
-			effects = append(effects, "Docker uses it after its next restart.")
+			effects = append(effects, "Docker uses it after its next restart, or at once together with “Containers go on while Docker restarts”.")
 		}
 	}
 	if f.Restart {

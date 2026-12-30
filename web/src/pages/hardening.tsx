@@ -7,7 +7,7 @@ import { count, sum, when } from '../ui/format'
 import { Difference, Empty, Lines, Load, Meter, Section, Status } from '../ui/parts'
 import type { Tone } from '../ui/tone'
 import { usePropose } from '../ui/propose'
-import { canFix, groupsOf, type HardeningFilter, rulesIn, stateFilters } from './hardening-filter'
+import { canFix, groupsOf, type HardeningFilter, isOpen, rulesIn, stateFilters } from './hardening-filter'
 import { RestartNote } from './restart-note'
 import { SecurityFrame } from './security'
 import { useHardening } from './vulnerabilities'
@@ -41,7 +41,7 @@ function Rules({ data }: { data: ListHardeningResponse }) {
   const shown = found.filter((stateFilters.find(({ state }) => state === filter.state) ?? stateFilters[0]).matches)
   const fixable = shown.filter(canFix)
   // A fix or a filter can take one away while it is chosen.
-  const selected = fixable.filter((rule) => chosen.includes(rule.id))
+  const selected = shown.filter((rule) => isOpen(rule) && chosen.includes(rule.id))
   const change = (changed: HardeningFilter) => void navigate({ to: '.', search: { ...filter, ...changed }, replace: true })
   const choose = (rules: HardeningRule[], checked: boolean) => {
     const others = chosen.filter((id) => !rules.some((rule) => rule.id === id))
@@ -65,16 +65,16 @@ function Rules({ data }: { data: ListHardeningResponse }) {
       {shown.length === 0 && <Empty>{filter.group || filter.text ? 'Nothing fits what you have chosen.' : filter.state ? 'There is none.' : 'Nothing is open.'}</Empty>}
       {groupsOf(shown).map(({ title }) => {
         const rules = shown.filter((rule) => rule.group === title)
-        const fixable = rules.filter(canFix)
-        const ticked = fixable.filter((rule) => selected.includes(rule)).length
+        const open = rules.filter(isOpen)
+        const ticked = open.filter((rule) => selected.includes(rule)).length
         return (
           <Section
             key={title}
             title={title}
             choice={
-              fixable.length > 0 && (
+              open.length > 0 && (
                 <span className="flex pl-4">
-                  <CheckBox label={`Choose all of ${title}`} checked={ticked === fixable.length} some={ticked > 0 && ticked < fixable.length} onChange={(checked) => choose(fixable, checked)} />
+                  <CheckBox label={`Choose all of ${title}`} checked={ticked === open.length} some={ticked > 0 && ticked < open.length} onChange={(checked) => choose(open, checked)} />
                 </span>
               )
             }
@@ -86,9 +86,9 @@ function Rules({ data }: { data: ListHardeningResponse }) {
                   rule={rule}
                   withState={filter.state === 'all'}
                   choice={
-                    fixable.length > 0 && (
+                    open.length > 0 && (
                       <span className="flex w-4 max-md:w-5">
-                        {canFix(rule) && <CheckBox label={`Choose ${rule.title}`} checked={selected.includes(rule)} onChange={(checked) => choose([rule], checked)} />}
+                        {isOpen(rule) && <CheckBox label={`Choose ${rule.title}`} checked={selected.includes(rule)} onChange={(checked) => choose([rule], checked)} />}
                       </span>
                     )
                   }
@@ -149,12 +149,15 @@ function Fixable({ rules }: { rules: HardeningRule[] }) {
 function Selected({ rules }: { rules: HardeningRule[] }) {
   const [asking, setAsking] = useState(false)
   const propose = usePropose()
+  const fixable = rules.filter(canFix)
   return (
     <div className="border-primary bg-surface sticky top-3 z-10 flex flex-col gap-3 rounded-[10px] border px-4 py-2.5">
       <div className="flex flex-wrap items-center gap-2">
-        <p className="flex-1 font-sans max-md:basis-full">{rules.length} chosen</p>
+        <p className="flex-1 font-sans max-md:basis-full">
+          {rules.length} chosen{fixable.length < rules.length && (fixable.length > 0 ? `. Nodekeep can fix ${fixable.length} of them.` : '. Nodekeep cannot fix that.')}
+        </p>
         <Button word="Accept selected" pressed={asking} onClick={() => setAsking(!asking)} />
-        <Button word="Fix selected" disabled={propose.isPending} onClick={() => propose.mutate({ case: 'fixHardening', value: { ruleIds: idsOf(rules) } })} />
+        {fixable.length > 0 && <Button word="Fix selected" disabled={propose.isPending} onClick={() => propose.mutate({ case: 'fixHardening', value: { ruleIds: idsOf(fixable) } })} />}
       </div>
       {asking && <Reason rules={rules} />}
     </div>
@@ -164,7 +167,7 @@ function Selected({ rules }: { rules: HardeningRule[] }) {
 function Rule({ rule, withState, choice }: { rule: HardeningRule; withState: boolean; choice: ReactNode }) {
   const [asking, setAsking] = useState(false)
   const { tone, text } = states[rule.state]
-  const open = rule.state === HardeningState.OPEN
+  const open = isOpen(rule)
   return (
     <div className="flex flex-col gap-3 px-4 py-2.5">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
