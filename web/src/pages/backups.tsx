@@ -1,7 +1,7 @@
-import type { BackupItem, GetBackupsResponse } from '../gen/nodekeep/v1/backup_pb'
+import type { BackupItem, GetBackupsResponse, SecondBackupPlace } from '../gen/nodekeep/v1/backup_pb'
 import { Actions, ButtonLink, ChangeButton } from '../ui/action'
 import { bytes, count, sum, when } from '../ui/format'
-import { Columns, Facts, Load, Note, Page, Section, Status, Table } from '../ui/parts'
+import { Columns, Empty, Facts, Load, Note, Page, Section, Status, Table } from '../ui/parts'
 import { BackupTargetForm } from './backup-target'
 import { newestOf, testedOf, useBackups } from './use-backups'
 
@@ -18,10 +18,19 @@ function NoBackups() {
 }
 
 function Backups({ backups }: { backups: GetBackupsResponse }) {
+  const { target, second, problem } = backups
   return (
     <Page title="Backups">
       <Summary backups={backups} />
-      <Columns side={<Setup backups={backups} />}>
+      <OnOneDisk backups={backups} />
+      <Columns
+        side={
+          <>
+            <Setup backups={backups} />
+            {second ? <SecondPlace second={second} swappable={!problem} /> : !target?.withApps && <NoSecondPlace />}
+          </>
+        }
+      >
         <Table
           label="Backups"
           rows={backups.items}
@@ -72,7 +81,7 @@ function Last({ item }: { item: BackupItem }) {
 }
 
 /** Says in a sentence whether the user can rely on the backups. */
-function Summary({ backups: { items, problem } }: { backups: GetBackupsResponse }) {
+function Summary({ backups: { items, problem, second } }: { backups: GetBackupsResponse }) {
   const newest = newestOf(items)
   const tested = testedOf(items)
   // The test of one item says nothing about the others.
@@ -81,8 +90,16 @@ function Summary({ backups: { items, problem } }: { backups: GetBackupsResponse 
   const overdue = items.filter((item) => item.overdue)
   const missing = items.filter((item) => item.present && item.backups.length === 0)
   const action = <ChangeButton word="Back up" subject="everything" change={{ case: 'backUp', value: {} }} quiet={newest !== undefined} />
-  if (problem) return <Note title="The place with the backups does not answer" action={action}>{problem}</Note>
+  if (problem) {
+    return (
+      <Note title="The backups cannot be read" action={second ? swap : action}>
+        {problem}
+        {second && ` You can use the copies at ${second.target?.title} instead.`}
+      </Note>
+    )
+  }
   if (failed.length > 0) return <Note title={`The last backup of ${failed.map((item) => item.title).join(', ')} has failed`} action={action} />
+  if (second?.problem) return <Note title={`The copies at ${second.target?.title} are not up to date`} action={action}>{second.problem}</Note>
   if (broken) return <Note title={`The backup of ${broken.title} cannot be restored`} action={action}>{broken.problem}</Note>
   if (overdue.length > 0) {
     return (
@@ -100,11 +117,56 @@ function Summary({ backups: { items, problem } }: { backups: GetBackupsResponse 
   )
 }
 
+const swap = <ChangeButton word="Swap places" subject="for backups" change={{ case: 'swapBackupTargets', value: {} }} quiet />
+
+/** Stays until there are backups that survive a broken disk. */
+function OnOneDisk({ backups: { target, second } }: { backups: GetBackupsResponse }) {
+  if (!target?.withApps || (second && !second.target?.withApps)) return null
+  return (
+    <Note tone="high" title="The backups are on the same disk as the apps" action={!second && <ButtonLink word="Add place" label="Add a second place" {...toSecond} />}>
+      If it breaks, both are gone. {second ? 'That also holds for the second place.' : 'A second place gets a copy of every backup.'}
+    </Note>
+  )
+}
+
+const toSecond = { to: '/backups/target', search: { second: true } } as const
+
+function NoSecondPlace() {
+  return (
+    <Section title="Second place" actions={<ButtonLink word="Add place" quiet label="Add a second place" {...toSecond} />}>
+      <Empty>Every backup is only in one place.</Empty>
+    </Section>
+  )
+}
+
+/** The sentence at the top has the button to swap if the first place is the broken one. */
+function SecondPlace({ second: { target, copyTime, freeBytes, problem }, swappable }: { second: SecondBackupPlace; swappable: boolean }) {
+  return (
+    <Section
+      title="Second place"
+      actions={
+        <>
+          {swappable && swap}
+          <ButtonLink word="Change" label="Change the second place" {...toSecond} />
+        </>
+      }
+    >
+      <Facts
+        facts={[
+          ['Goes to', `${target?.title}, encrypted`],
+          ['Up to date', problem ? <Status tone="critical">{copyTime ? `Not since ${when(copyTime)}` : 'No'}</Status> : copyTime ? when(copyTime) : 'With the next backup'],
+          ...(freeBytes === undefined ? [] : [['Space', `${bytes(freeBytes)} free`] satisfies [string, string]]),
+        ]}
+      />
+    </Section>
+  )
+}
+
 function Setup({ backups }: { backups: GetBackupsResponse }) {
   const { target, storedBytes, freeBytes, items } = backups
   const number = sum(items.map((item) => item.backups.length))
   return (
-    <Section title="How it is set up" actions={<ButtonLink word="Change" label="Change where the backups go" to="/backups/target" />}>
+    <Section title="How it is set up" actions={<ButtonLink word="Change" label="Change where the backups go" to="/backups/target" search={{ second: undefined }} />}>
       <Facts
         facts={[
           ['Goes to', `${target?.title}, encrypted`],

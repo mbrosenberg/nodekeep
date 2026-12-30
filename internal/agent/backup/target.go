@@ -169,6 +169,25 @@ func (t *Target) Title() string {
 	return address.Host + strings.TrimSuffix(address.Path, "/")
 }
 
+// Same reports whether another target is the same place. The name of a disk can change.
+func (t *Target) Same(other *Target) bool {
+	switch {
+	case t.Folder != nil && other.Folder != nil:
+		return t.Folder.Disk == other.Folder.Disk && t.Folder.Path == other.Folder.Path
+	case t.Server != nil && other.Server != nil:
+		return t.Server.Host == other.Server.Host && t.Server.Port == other.Server.Port && t.Server.Path == other.Server.Path
+	case t.Bucket != nil && other.Bucket != nil:
+		return t.Bucket.Endpoint == other.Bucket.Endpoint && t.Bucket.Name == other.Bucket.Name && t.Bucket.Path == other.Bucket.Path
+	}
+	return t.REST != "" && strings.TrimSuffix(t.REST, "/") == strings.TrimSuffix(other.REST, "/")
+}
+
+// WithApps reports whether the backups are on the same disk as the apps, and so get lost
+// together with them.
+func (t *Target) WithApps() bool {
+	return t.Folder != nil && t.Folder.Disk == "" && !t.Folder.Apart
+}
+
 // SameDoor reports whether the login of another target opens this one. A password must never
 // go to a server for which it is not.
 func (t *Target) SameDoor(other *Target) bool {
@@ -291,14 +310,24 @@ func (b *Backups) open(ctx context.Context, target *Target, login Login) (_ repo
 		s, file, known := target.Server, filepath.Join(dir, "key"), filepath.Join(dir, "known")
 		r.address = fmt.Sprintf("sftp://%s@%s/%s", s.User, net.JoinHostPort(s.Host, strconv.Itoa(s.Port)), s.Path)
 		r.options = []string{"--option", "sftp.args=-i " + file + " -o UserKnownHostsFile=" + known + " -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=30"}
-		return r, close, errors.Join(os.WriteFile(file, privateKey(key), 0o600), os.WriteFile(known, []byte(s.Key+"\n"), 0o600))
+		r.known, r.knownKey = known, s.Key+"\n"
+		return r, close, errors.Join(os.WriteFile(file, privateKey(key), 0o600), os.WriteFile(known, []byte(r.knownKey), 0o600))
 	case target.Bucket != nil:
 		r.address = "s3:" + target.Bucket.Endpoint + "/" + path.Join(target.Bucket.Name, target.Bucket.Path)
 		r.env = append(r.env, "AWS_ACCESS_KEY_ID="+login.User, "AWS_SECRET_ACCESS_KEY="+login.Password, "AWS_DEFAULT_REGION="+target.Bucket.Region)
 		return r, close, nil
 	}
-	r.address = "rest:" + strings.TrimSuffix(target.REST, "/") + "/"
-	r.env = append(r.env, "RESTIC_REST_USERNAME="+login.User, "RESTIC_REST_PASSWORD="+login.Password)
+	address, err := url.Parse(strings.TrimSuffix(target.REST, "/") + "/")
+	if err != nil {
+		return r, close, err
+	}
+	if login != (Login{}) {
+		// The variables for them would also hold for the other place, while restic copies.
+		address.User = url.UserPassword(login.User, login.Password)
+		_, encoded, _ := strings.Cut(address.User.String(), ":")
+		r.secrets = append(r.secrets, encoded)
+	}
+	r.address = "rest:" + address.String()
 	return r, close, nil
 }
 
@@ -359,16 +388,34 @@ func (b *Backups) removeLeftovers(ctx context.Context) error {
 // apart reports whether a folder is on another file system than the system and the data of the
 // node, which can have one each.
 func (b *Backups) apart(folder string) (bool, error) {
-	for { // The folder may not exist yet.
-		if _, err := os.Stat(folder); err == nil || folder == "/" {
-			break
-		}
-		folder = filepath.Dir(folder)
-	}
+	folder = existing(folder)
 	if other, err := host.OnOtherDisk(folder, "/"); err != nil || !other {
 		return false, err
 	}
 	return host.OnOtherDisk(folder, b.Platform.Dir)
+}
+
+// existing returns a folder, or the nearest one above it that is there already.
+func existing(folder string) string {
+	for folder != "/" {
+		if _, err := os.Stat(folder); err == nil {
+			break
+		}
+		folder = filepath.Dir(folder)
+	}
+	return folder
+}
+
+// SameDisk reports whether a broken disk of this node would take both places with it.
+func SameDisk(one, two *Target) (bool, error) {
+	if one.Folder == nil || two.Folder == nil || one.Folder.Disk != two.Folder.Disk {
+		return false, nil
+	}
+	if one.Folder.Disk != "" {
+		return true, nil
+	}
+	other, err := host.OnOtherDisk(existing(one.Folder.Path), existing(two.Folder.Path))
+	return !other, err
 }
 
 // free returns the space that is left at a target, or nil if it does not say it.

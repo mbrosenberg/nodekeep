@@ -31,26 +31,29 @@ func scanDocument(scan func(...any) error) (Document, error) {
 
 // SaveDocument adds the next version of a document, and returns its number. It
 // adds none if the content is the same as before.
-func (s *Store) SaveDocument(ctx context.Context, document Document) (int, error) {
-	err := write(ctx, s.db, func(tx *sql.Tx) error {
-		latest, err := scanDocument(tx.QueryRowContext(ctx, `
-			SELECT `+documentColumns+` FROM documents WHERE kind = ? AND name = ? ORDER BY version DESC LIMIT 1`, document.Kind, document.Name).Scan)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		document.Version = latest.Version
-		if latest.Version > 0 && latest.Content == document.Content && latest.Removed == document.Removed {
-			return nil
-		}
-		document.Version++
-		_, err = tx.ExecContext(ctx, `INSERT INTO documents (`+documentColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			document.Kind, document.Name, document.Version, time.Now().UnixMicro(), document.Actor, document.Content, document.Removed)
+func (s *Store) SaveDocument(ctx context.Context, document Document) (version int, err error) {
+	err = write(ctx, s.db, func(tx *sql.Tx) error {
+		version, err = addVersion(ctx, tx, document)
 		return err
 	})
 	if err != nil {
 		return 0, fmt.Errorf("save document: %w", err)
 	}
-	return document.Version, nil
+	return version, nil
+}
+
+func addVersion(ctx context.Context, tx *sql.Tx, document Document) (int, error) {
+	latest, err := scanDocument(tx.QueryRowContext(ctx, `
+		SELECT `+documentColumns+` FROM documents WHERE kind = ? AND name = ? ORDER BY version DESC LIMIT 1`, document.Kind, document.Name).Scan)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return 0, err
+	}
+	if latest.Version > 0 && latest.Content == document.Content && latest.Removed == document.Removed {
+		return latest.Version, nil
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO documents (`+documentColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		document.Kind, document.Name, latest.Version+1, time.Now().UnixMicro(), document.Actor, document.Content, document.Removed)
+	return latest.Version + 1, err
 }
 
 // Document returns a version of a document, or the latest one if version is zero.
@@ -149,6 +152,26 @@ func Save(ctx context.Context, s *Store, actor, kind, name string, value any) er
 	}
 	_, err = s.SaveDocument(ctx, Document{Kind: kind, Name: name, Actor: actor, Content: string(content)})
 	return err
+}
+
+// SaveAll is Save for several documents of a kind, by name. It saves either all or none.
+func SaveAll[T any](ctx context.Context, s *Store, actor, kind string, values map[string]T) error {
+	err := write(ctx, s.db, func(tx *sql.Tx) error {
+		for name, value := range values {
+			content, err := json.Marshal(value)
+			if err != nil {
+				return err
+			}
+			if _, err := addVersion(ctx, tx, Document{Kind: kind, Name: name, Actor: actor, Content: string(content)}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("save documents: %w", err)
+	}
+	return nil
 }
 
 // Remove marks a document as removed. Its versions stay.
