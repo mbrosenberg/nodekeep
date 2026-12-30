@@ -115,7 +115,7 @@ func TestDownload(t *testing.T) {
 		"missing script":       {files: complete[:6], problem: "not complete"},
 		"file outside":         {files: append([]string{"../evil"}, complete...), problem: "escapes"},
 		"other than agreed":    {files: complete, version: "1.0.5", problem: "named after"},
-		"not signed":           {files: complete, signed: "none", problem: "does not have the file nodekeep.sigstore.json"},
+		"not signed":           {files: complete, signed: "none", problem: "signature"},
 		"not signed in a test": {files: complete, signed: "none", unsigned: true},
 		"from another tag":     {files: complete, signer: from("refs/tags/v1.0.0"), problem: "signature"},
 		"from somebody else":   {files: complete, signer: fake.Account("release@example.com"), problem: "signature"},

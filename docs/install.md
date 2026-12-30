@@ -108,7 +108,7 @@ Under Settings, choose whether Nodekeep reaches you on the phone, by email, or b
 
 Nodekeep looks for a new version every hour. Every page says when there is one, and `Update` installs it. To look at once, press `Check` under Settings. If the new version does not work on your node, the old one comes back by itself. Your apps go on meanwhile.
 
-Nodekeep installs a version only if this repository has built it, which its signature proves. If Nodekeep cannot check that, it installs nothing, and says why. Look then whether the node reaches the internet, and whether its clock is right. If it still does not work, or if Nodekeep says that the signature is wrong, check the release by hand.
+Nodekeep installs a version only if this repository has built it, which its signature proves. If it cannot check that, it installs nothing, and says why. Look then whether the node reaches the internet, and whether its clock is right. If it still does not work, or if the release has no right signature, check it by hand.
 
 ### Check a release by hand
 
@@ -121,23 +121,26 @@ for file in install.sh checksums.txt nodekeep.sigstore.json "nodekeep_${version}
 done
 ```
 
-Then check who has built the installer and the archive:
+Then check who has built the installer and the archive, and whether they are from this version:
 
 ```bash
 for file in install.sh "nodekeep_${version}_linux_$architecture.tar.gz"; do
   gh attestation verify "$file" --bundle nodekeep.sigstore.json --repo mbrosenberg/nodekeep \
-    --signer-workflow mbrosenberg/nodekeep/.github/workflows/release.yml --source-ref refs/heads/main &&
-    echo "$file is right" || echo "DO NOT INSTALL $file"
+    --signer-workflow mbrosenberg/nodekeep/.github/workflows/release.yml --format json --jq ".[].verificationResult
+      | select(.signature.certificate.sourceRepositoryRef | IN(\"refs/heads/main\", \"refs/tags/v$version\"))
+      | .statement.subject[].name | select(. == \"nodekeep_${version}_linux_$architecture.tar.gz\") | \"$file is right\""
 done
 ```
 
-If both are right, install them on the node, also over the version that runs:
+Only if it says `is right` for both files, install them on the node:
 
 ```bash
 sudo bash install.sh --archive "nodekeep_${version}_linux_$architecture.tar.gz" --checksums checksums.txt
 ```
 
-If one of them is not right, do not install it, and [report it](../SECURITY.md#reporting-a-vulnerability).
+This also works over the version that runs. Press Enter when the installer asks for the domain, so that the node keeps its settings.
+
+If it does not say so, do not install anything, and [report it](../SECURITY.md#reporting-a-vulnerability).
 
 ## Move to another node, or replace a broken one
 

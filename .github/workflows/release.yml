@@ -285,6 +285,10 @@ jobs:
     if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # The nodes trust the signature, so whoever has to agree to a release does it here.
+    # Protect this environment in the settings of the repository, with required
+    # reviewers and a rule that admits tags and main only. Without rules it changes nothing.
+    environment: release
     permissions:
       id-token: write
       attestations: write
@@ -330,11 +334,15 @@ jobs:
           cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: release*
+          name: release
           path: release
-          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-signature
+          path: release
       - name: Download and check it with the code of the agent
         env:
+          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           set -euo pipefail
@@ -343,9 +351,10 @@ jobs:
             exit 0
           fi
           go run ./test/release "$PWD/release" "${VERSION#v}"
-          # The nodes still run the release before, which has to accept this one too.
-          before=$(git describe --tags --abbrev=0 --match 'v*' --exclude '*-*' "$GITHUB_SHA^" 2>/dev/null || true)
-          if [[ -n $before ]] && git cat-file -e "$before:test/release/main.go" 2>/dev/null; then
+          # The nodes still run the release before, which has to accept this one too. That is
+          # the last one that was published, because a tag can stay without a release.
+          before=$(gh release view --json tagName --jq .tagName)
+          if git cat-file -e "$before:test/release/main.go" 2>/dev/null; then
             git worktree add --quiet --detach "$RUNNER_TEMP/before" "$before"
             go -C "$RUNNER_TEMP/before" run ./test/release "$PWD/release" "${VERSION#v}"
           fi
@@ -356,20 +365,32 @@ jobs:
     if: ${{ !cancelled() && needs.check.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # Protect this environment in the settings of the repository, with required
-    # reviewers and a rule that admits tags and main only. Without rules it changes nothing.
-    environment: release
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: release*
+          name: release
           path: release
-          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-signature
+          path: release
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: notes
+      # Code of the repository has run since the release was built.
+      - name: Check that these are the signed files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for file in release/*; do
+            if [[ $file == release/checksums.txt || $file == release/nodekeep.sigstore.json ]]; then continue; fi
+            gh attestation verify "$file" --bundle release/nodekeep.sigstore.json --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" --source-digest "$GITHUB_SHA"
+          done
+          cd release && sha256sum --check --strict checksums.txt
       # gh keeps the release as a draft until it has all files, so that no node ever
       # finds one without a signature.
       - name: Publish the release

@@ -66,7 +66,11 @@ func Newer(release, than string) bool {
 // look says what is wrong most often. With a wrong clock, no certificate counts.
 const look = "Look whether the node reaches the internet and whether its clock is right"
 
-var errNoAnswer = fault.New("The page with the releases of Nodekeep does not answer. " + look + ".")
+var (
+	errNoAnswer = fault.New("The page with the releases of Nodekeep does not answer. " + look + ".")
+	errUnsigned = fault.New("The release has no right signature, so somebody else may have built it. Nothing was installed. " +
+		"Do not install it in another way before you have checked it by hand. The installation guide says how.")
+)
 
 // Updater replaces Nodekeep.
 type Updater struct {
@@ -76,7 +80,7 @@ type Updater struct {
 	Releases string
 	// Verifier returns what knows whose certificates and logs count.
 	Verifier func() (*verify.Verifier, error)
-	// Unsigned accepts releases that nobody has signed. It is for tests with an own address.
+	// Unsigned accepts releases that nobody has signed. It is for tests, which have releases of their own.
 	Unsigned bool
 	// StateDir has the database. The new release, and the one from before, are in a directory
 	// below it.
@@ -163,20 +167,27 @@ func (u *Updater) fetch(ctx context.Context, address, file string, limit int64) 
 	switch {
 	case errors.Is(err, rest.ErrUnreachable):
 		return "", errNoAnswer
+	case errors.Is(err, rest.ErrMissing) && name == signatureFile:
+		return "", errUnsigned
 	case errors.Is(err, rest.ErrMissing):
 		return "", fault.Newf("The release does not have the file %s. Nothing was installed.", name)
 	}
 	return sum, err
 }
 
+// read downloads a small file of a release that says something about the others.
+func (u *Updater) read(ctx context.Context, address, name string) ([]byte, error) {
+	file := filepath.Join(u.dir(), name)
+	if _, err := u.fetch(ctx, address, file, maxNote); err != nil {
+		return nil, err
+	}
+	return os.ReadFile(file)
+}
+
 // compare compares a checksum with the one in the list of the release, to detect a damaged
 // download.
 func (u *Updater) compare(ctx context.Context, address, name, sum string) error {
-	list := filepath.Join(u.dir(), "checksums.txt")
-	if _, err := u.fetch(ctx, address, list, maxNote); err != nil {
-		return err
-	}
-	content, err := os.ReadFile(list)
+	content, err := u.read(ctx, address, "checksums.txt")
 	if err != nil {
 		return err
 	}
@@ -191,11 +202,7 @@ func (u *Updater) compare(ctx context.Context, address, name, sum string) error 
 // checkSignature checks that the release workflow has built an archive, from the main branch
 // or from the tag of the version.
 func (u *Updater) checkSignature(ctx context.Context, address, name, sum, version string, log func(string)) error {
-	file := filepath.Join(u.dir(), signatureFile)
-	if _, err := u.fetch(ctx, address, file, maxNote); err != nil {
-		return err
-	}
-	signed, err := os.ReadFile(file)
+	signed, err := u.read(ctx, address, signatureFile)
 	if err != nil {
 		return err
 	}
@@ -207,8 +214,7 @@ func (u *Updater) checkSignature(ctx context.Context, address, name, sum, versio
 	commit, err := workflow.Built(verifier, signed, name, sum, "refs/heads/main", "refs/tags/v"+version)
 	if err != nil {
 		log("The signature is not right: " + err.Error())
-		return fault.New("The signature of the release is wrong, so somebody else may have built it. Nothing was installed. " +
-			"Do not install it in another way before you have checked it by hand. The installation guide says how.")
+		return errUnsigned
 	}
 	log("The release workflow of Nodekeep has built it from the commit " + commit)
 	return nil
