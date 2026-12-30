@@ -6,7 +6,7 @@ import type { Answer, GetNetworkResponse, Name } from '../gen/nodekeep/v1/networ
 import type { Settings } from '../gen/nodekeep/v1/settings_pb'
 import { Actions, Button, ChangeButton } from '../ui/action'
 import { Fields, SelectField, TextField } from '../ui/form'
-import { Columns, Facts, Load, Note, Page, Section, Table } from '../ui/parts'
+import { Columns, Facts, Load, LongName, Note, Page, Section, Table } from '../ui/parts'
 import { usePropose } from '../ui/propose'
 import { useNetwork } from './use-network'
 
@@ -40,7 +40,7 @@ function Names({ network, settings }: { network: GetNetworkResponse; settings: S
         rowKey={({ name }) => name}
         empty="There is none."
         columns={[
-          { title: 'Name', cell: ({ name }) => <span className="break-all">{name}</span> },
+          { title: 'Name', cell: ({ name }) => <LongName>{name}</LongName> },
           { title: 'Leads to', cell: ({ address }) => address },
           { title: 'From', wide: true, cell: ({ own }) => (own ? 'Nodekeep, for its addresses' : 'You') },
           {

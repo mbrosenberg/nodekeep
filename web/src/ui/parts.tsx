@@ -1,6 +1,6 @@
 import { Code, ConnectError } from '@connectrpc/connect'
 import { Link, type LinkProps } from '@tanstack/react-router'
-import { type ReactNode, useState } from 'react'
+import { Fragment, type ReactNode, useState } from 'react'
 import { messageOf } from '../api'
 import { Button } from './action'
 import { number } from './format'
@@ -176,6 +176,24 @@ export function Meter({ value, label, share }: { value: number; label: string; s
   )
 }
 
+/**
+ * An address, or the name of an image. It does not break inside a word, but between its parts:
+ * an address after a dot, and an image after a slash.
+ */
+export function LongName({ children, className = '' }: { children: string; className?: string }) {
+  const parts = children.split(children.includes('/') ? /(?<=[/@])/ : /(?<=\.)/)
+  return (
+    <span className={`break-words ${className}`}>
+      {parts.map((part, index) => (
+        <Fragment key={index}>
+          {index > 0 && <wbr />}
+          {part}
+        </Fragment>
+      ))}
+    </span>
+  )
+}
+
 export interface Column<T> {
   title: string
   cell: (row: T) => ReactNode
@@ -221,7 +239,7 @@ export function Table<T>({ label, columns, rows, rowKey, empty }: TableProps<T>)
                     <Cell
                       key={column.title}
                       scope={index === 0 ? 'row' : undefined}
-                      className={`text-left align-middle font-normal md:px-3.5 md:py-2 ${index === 0 ? 'max-md:flex-1 max-md:basis-40' : ''} ${column.wide ? 'max-md:hidden' : ''}`}
+                      className={`text-left align-middle font-normal md:px-3.5 md:py-2 ${index === 0 ? 'max-md:min-w-0 max-md:flex-1 max-md:basis-40' : ''} ${column.wide ? 'max-md:hidden' : ''}`}
                     >
                       {column.cell(row)}
                     </Cell>

@@ -5,7 +5,7 @@ import type { Route } from '../gen/nodekeep/v1/route_pb'
 import { Actions, Button, ButtonLink, ChangeButton, Filters, ServerLink } from '../ui/action'
 import { Fields, SelectField } from '../ui/form'
 import { dayOf } from '../ui/format'
-import { Load, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
+import { Load, LongName, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
 import { sections } from '../ui/sections'
 import { useForm } from '../ui/propose'
 import { useShow } from '../ui/way-back'
@@ -51,7 +51,17 @@ export function AddressesPage() {
             rowKey={({ route }) => route?.host ?? ''}
             empty="There is none."
             columns={[
-              { title: 'Address', cell: ({ route }) => <span className="break-all">{route?.host}</span> },
+              {
+                title: 'Address',
+                cell: ({ route, certificate }) => (
+                  <span className="block md:min-w-48">
+                    <LongName>{route?.host ?? ''}</LongName>
+                    <span className={`block font-sans max-md:hidden ${certificate?.endTime ? 'text-muted' : 'text-high'}`}>
+                      {certificate?.endTime ? `Certificate until ${dayOf(certificate.endTime)}` : 'No certificate yet'}
+                    </span>
+                  </span>
+                ),
+              },
               {
                 title: 'Leads to',
                 cell: ({ title, route }) => (
@@ -79,7 +89,6 @@ export function AddressesPage() {
                     </>
                   ),
               },
-              { title: 'Certificate', wide: true, cell: ({ certificate }) => (certificate?.endTime ? <Status tone="good">until {dayOf(certificate.endTime)}</Status> : <Status tone="high">none yet</Status>) },
               { title: 'State', cell: ({ running }) => (running ? <Status tone="good">runs</Status> : <Status tone="critical">does not run</Status>) },
               { title: '', cell: (address) => <AddressActions address={address} /> },
             ]}

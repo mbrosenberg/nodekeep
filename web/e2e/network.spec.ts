@@ -69,3 +69,16 @@ test('says on one page only that the address of the node has changed', async ({ 
     await expect(note).toHaveCount(0)
   }
 })
+
+test('keeps an address and its buttons on one line each', async ({ page }) => {
+  await signIn(page, '/routing')
+  const row = page.getByRole('row', { name: /^recipes/ })
+  const top = async (name: string, role: 'link' | 'button') => {
+    const box = await row.getByRole(role, { name }).boundingBox()
+    return box ? box.y + box.height / 2 : 0
+  }
+  const change = await top('Change recipes.home.example.dev', 'link')
+  expect(Math.abs((await top('Remove recipes.home.example.dev', 'button')) - change)).toBeLessThan(2)
+  expect(Math.abs((await top('Open recipes.home.example.dev', 'link')) - change)).toBeLessThan(2)
+  expect((await row.getByText('recipes.home.example.dev', { exact: true }).boundingBox())?.height).toBeLessThan(24)
+})
