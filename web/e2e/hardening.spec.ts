@@ -131,6 +131,18 @@ test('leaves the caret where somebody types', async ({ page }) => {
   await search.pressSequentially('-no-')
   await expect(search).toHaveValue('ssh-no-root')
   await expect(page).toHaveURL(/text=ssh-no-root/)
+
+  // On a phone, the field is far down.
+  await page.setViewportSize({ width: 390, height: 500 })
+  await search.fill('')
+  await search.evaluate((field) => field.scrollIntoView({ block: 'start' }))
+  const before = await page.evaluate(() => window.scrollY)
+  expect(before).toBeGreaterThan(200)
+  await search.pressSequentially('ss')
+  await expect(page).toHaveURL(/text=ss/)
+  await page.getByRole('button', { name: /^All \d/ }).click()
+  await expect(page).toHaveURL(/state=all/)
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(200)
 })
 
 test('fixes everything at once', async ({ page }) => {

@@ -15,6 +15,7 @@ import (
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
 	"github.com/mbrosenberg/nodekeep/internal/agent/debian"
+	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/hardening"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
@@ -82,6 +83,9 @@ func (s *service) foreignContainers(ctx context.Context) ([]hardening.Container,
 			continue
 		}
 		detail, err := s.Docker.Inspect(ctx, container.ID)
+		if errors.Is(err, docker.ErrNotFound) {
+			continue // It has ended meanwhile.
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -171,7 +175,7 @@ func (s *service) checkHardening(ctx context.Context, rules []hardening.Rule) (h
 	}
 	// They are stored as they were found. What is left of them can grow again with an undo.
 	for _, finding := range findings {
-		if finding.Rule.Slow {
+		if finding.Rule.Slow && !finding.Failed {
 			slow[finding.Rule.ID] = finding
 		}
 	}
@@ -593,13 +597,20 @@ func (s *service) planAcceptHardening(ctx context.Context, user store.User, c *n
 		undos = append(undos, &nodekeepv1.Change{Change: &nodekeepv1.Change_AcceptHardening{AcceptHardening: &nodekeepv1.AcceptHardening{RuleIds: ids, Accepted: old.Accepted, Reason: old.Reason}}})
 	}
 	plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_Several{Several: &nodekeepv1.Several{Changes: undos}}}
-	plan.Steps = []change.Step{{Title: "Keep your decision", Do: func(ctx context.Context, _ *change.Run) error {
-		for _, rule := range rules {
-			if err := store.Save(ctx, s.Store, user.Actor(), kindHardening, rule.ID, after); err != nil {
-				return err
+	keep := func(decide func(rule string) hardeningDecision) func(context.Context, *change.Run) error {
+		return func(ctx context.Context, _ *change.Run) error {
+			for _, rule := range rules {
+				if err := store.Save(ctx, s.Store, user.Actor(), kindHardening, rule.ID, decide(rule.ID)); err != nil {
+					return err
+				}
 			}
+			return nil
 		}
-		return nil
-	}}}
+	}
+	plan.Steps = []change.Step{{
+		Title: "Keep your decision",
+		Do:    keep(func(string) hardeningDecision { return after }),
+		Undo:  keep(func(rule string) hardeningDecision { return decisions[rule] }),
+	}}
 	return plan, nil
 }

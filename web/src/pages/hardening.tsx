@@ -43,7 +43,7 @@ function Rules({ data }: { data: ListHardeningResponse }) {
   const fixable = shown.filter(canFix)
   // A fix or a filter can take one away while it is chosen.
   const selected = shown.filter((rule) => isOpen(rule) && chosen.includes(rule.id))
-  const change = (changed: HardeningFilter) => void navigate({ to: '.', search: { ...filter, ...changed }, replace: true })
+  const change = (changed: HardeningFilter) => void navigate({ to: '.', search: { ...filter, ...changed }, replace: true, resetScroll: false })
   const choose = (rules: HardeningRule[], checked: boolean) => {
     const ids = idsOf(rules)
     const others = chosen.filter((id) => !ids.includes(id))
@@ -117,6 +117,7 @@ function Groups({ rules, filter }: { rules: HardeningRule[]; filter: HardeningFi
             to="/security/hardening"
             search={{ ...filter, group: title }}
             replace
+            resetScroll={false}
             activeOptions={{ exact: true }}
             activeProps={{ className: 'bg-raised [&>span:first-child]:text-primary' }}
             className="border-line hover:bg-raised -mr-px -mb-px flex flex-col gap-1.5 border-r border-b px-4 py-2.5"

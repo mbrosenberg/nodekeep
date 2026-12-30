@@ -258,17 +258,25 @@ func TestFindingsGrowOld(t *testing.T) {
 // The files of an app are often for others than the one who owns them.
 func TestFilesOfContainers(t *testing.T) {
 	node, host := newNode(t)
-	for _, name := range []string{"srv/photos/a.jpg", "srv/settings", "srv/other"} {
+	for _, name := range []string{"srv/photos/a.jpg", "srv/settings", "srv/other", "usr/local/bin/backup", "home/alex/notes", "home/alex/photos/b.jpg"} {
 		put(t, host.Root, name, "")
 		if err := os.Chmod(filepath.Join(host.Root, name), 0o666); err != nil { //nolint:gosec // It has to be wrong.
 			t.Fatal(err)
 		}
 	}
 	node.Containers = func(context.Context) ([]hardening.Container, error) {
-		return []hardening.Container{{Folders: []string{"/", "/srv", "/srv/photos", "/srv/settings"}}}, nil
+		return []hardening.Container{{Folders: []string{"/", "/srv", "/usr/local/bin", "/home/alex", "/home/alex/photos", "/srv/photos", "/srv/settings"}}}, nil
 	}
-	if found := check(t, node, "everyone")["everyone"].Changes; len(found) != 1 || found[0].Path != "/srv/other" {
-		t.Errorf("found = %+v", found)
+	var found []string
+	for _, item := range check(t, node, "everyone")["everyone"].Changes {
+		found = append(found, item.Path)
+	}
+	if want := []string{"/home/alex/notes", "/srv/other", "/usr/local/bin/backup"}; !slices.Equal(found, want) {
+		t.Errorf("found = %q, want %q", found, want)
+	}
+	node.Containers = func(context.Context) ([]hardening.Container, error) { return nil, errors.New("no answer") }
+	if finding := check(t, node, "everyone")["everyone"]; !finding.Failed || finding.Holds() {
+		t.Errorf("without an answer of Docker: %+v", finding)
 	}
 }
 
@@ -285,6 +293,14 @@ func TestNobodyIsLockedOut(t *testing.T) {
 			t.Helper()
 			put(t, root, "etc/group", "root:x:0:\nsudo:x:27:\nalex:x:1000:\n")
 		}, []string{"ssh-root", "su"}},
+		"nobody may use sudo, and su is not that of Debian": {func(t *testing.T, root string) {
+			t.Helper()
+			put(t, root, "etc/group", "root:x:0:\nsudo:x:27:\nsugroup:x:900:\nalex:x:1000:\n")
+			put(t, root, "etc/pam.d/su", "auth sufficient pam_rootok.so\n")
+			if finding := check(t, &hardening.Node{Root: root, Runner: &fake.Host{Root: root}}, "su")["su"]; strings.Contains(finding.Blocked, "Add this line") {
+				t.Errorf("the advice takes the only way to root: %s", finding.Blocked)
+			}
+		}, []string{"su"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			node, host := newNode(t)

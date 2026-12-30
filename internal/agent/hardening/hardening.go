@@ -55,6 +55,8 @@ type Finding struct {
 	Blocked string `json:"blocked,omitempty"`
 	// Restart tells that it holds after the next restart of the node.
 	Restart bool `json:"restart,omitempty"`
+	// Failed tells that nobody knows whether it holds, because the check did not work.
+	Failed bool `json:"-"`
 }
 
 // Holds reports whether the rule is fulfilled.
@@ -133,7 +135,7 @@ func (n *Node) Check(ctx context.Context, rules []Rule) ([]Finding, error) {
 				err = fmt.Errorf("this cannot be checked: %w", err)
 			}
 			// The other rules are worth it.
-			draft.Finding = Finding{Rule: rule, Blocked: err.Error()}
+			draft.Finding = Finding{Rule: rule, Blocked: err.Error(), Failed: true}
 		}
 		findings = append(findings, draft.Finding)
 	}

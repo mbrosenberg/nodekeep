@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"io/fs"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -290,9 +291,13 @@ func (n *Node) look() (*disk, error) {
 // containerData are the directories whose files belong to users inside containers.
 var containerData = []string{"/var/lib/docker", "/var/lib/containerd", "/var/lib/nodekeep", "/var/lib/containers"}
 
-// systemFolders have files of the node itself, also if a container can write there, such as one
-// that watches the node or backs it up.
-var systemFolders = []string{"/boot", "/etc", "/home", "/opt", "/root", "/srv", "/usr", "/var/lib", "/var/log"}
+// ofSystem reports whether a folder has files of the node itself, also if a container can write
+// there, such as one that watches the node or backs it up.
+func ofSystem(folder string) bool {
+	return path.Dir(folder) == "/home" ||
+		slices.ContainsFunc([]string{"/boot", "/etc", "/root", "/usr"}, func(system string) bool { return host.Within(folder, system) }) ||
+		slices.ContainsFunc([]string{"/boot", "/etc", "/home", "/opt", "/root", "/srv", "/usr", "/var/lib", "/var/log"}, func(system string) bool { return host.Within(system, folder) })
+}
 
 // containerFolders returns the folders whose files belong to containers.
 func (n *Node) containerFolders() ([]string, error) {
@@ -300,7 +305,7 @@ func (n *Node) containerFolders() ([]string, error) {
 	theirs := slices.Clone(containerData)
 	for _, container := range containers {
 		for _, folder := range container.Folders {
-			if !slices.ContainsFunc(systemFolders, func(system string) bool { return host.Within(system, folder) }) {
+			if !ofSystem(folder) {
 				theirs = append(theirs, folder)
 			}
 		}

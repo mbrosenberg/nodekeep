@@ -293,8 +293,9 @@ var loginRules = []Rule{
 		default:
 			d.Blocked = file + " is not that of Debian, so Nodekeep does not touch it. Add this line there: " + line
 		}
+		// Whoever follows that without sudo cannot become root any more.
 		administrators, err := n.administrators()
-		if len(administrators) == 0 && len(d.Changes) > 0 {
+		if len(administrators) == 0 && (len(d.Changes) > 0 || d.Blocked != "") {
 			d.Blocked = "Nobody may use sudo yet, so su is the only way to root. Add somebody to the group sudo first."
 		}
 		return err
