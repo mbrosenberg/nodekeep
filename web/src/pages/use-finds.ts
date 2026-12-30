@@ -12,26 +12,33 @@ import { useSecurity } from './vulnerabilities'
 
 /** Everything that the search can find. Until somebody opens it, nothing is loaded for it. */
 export function useFinds(pages: Place[], open: boolean) {
-  const loaded = {
-    workloads: useWorkloads({ enabled: open }),
-    network: useNetwork(open),
-    secrets: useSecrets(open),
-    people: usePeople(open),
-    jobs: useJobs(open),
-    playbooks: usePlaybooks(open),
-    services: useServices(open),
-    volumes: useVolumes(open),
-    images: useImages(open),
-    security: useSecurity(open),
-    backups: useBackups(open),
-  }
-  const [workloads, network, secrets, people, jobs, playbooks, services, volumes, images, security, backups] = [
-    loaded.workloads.data, loaded.network.data, loaded.secrets.data, loaded.people.data, loaded.jobs.data, loaded.playbooks.data,
-    loaded.services.data, loaded.volumes.data, loaded.images.data, loaded.security.data, loaded.backups.data,
-  ]
-  const all = useMemo(
-    () => (open ? findsIn(pages, { workloads, network, secrets, people, jobs, playbooks, services, volumes, images, security, backups }) : []),
-    [pages, open, workloads, network, secrets, people, jobs, playbooks, services, volumes, images, security, backups],
-  )
-  return { all, loading: Object.values(loaded).some((part) => part.isLoading) }
+  const workloads = useWorkloads({ enabled: open })
+  const network = useNetwork(open)
+  const secrets = useSecrets(open)
+  const people = usePeople(open)
+  const jobs = useJobs(open)
+  const playbooks = usePlaybooks(open)
+  const services = useServices(open)
+  const volumes = useVolumes(open)
+  const images = useImages(open)
+  const security = useSecurity(open)
+  const backups = useBackups(open)
+  const all = useMemo(() => {
+    if (!open) return []
+    return findsIn(pages, {
+      workloads: workloads.data,
+      network: network.data,
+      secrets: secrets.data,
+      people: people.data,
+      jobs: jobs.data,
+      playbooks: playbooks.data,
+      services: services.data,
+      volumes: volumes.data,
+      images: images.data,
+      security: security.data,
+      backups: backups.data,
+    })
+  }, [pages, open, workloads.data, network.data, secrets.data, people.data, jobs.data, playbooks.data, services.data, volumes.data, images.data, security.data, backups.data])
+  const parts = [workloads, network, secrets, people, jobs, playbooks, services, volumes, images, security, backups]
+  return { all, loading: parts.some((part) => part.isLoading), failed: parts.some((part) => part.isError) }
 }

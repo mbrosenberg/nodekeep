@@ -1,5 +1,5 @@
 import { Link, type LinkProps, useRouterState } from '@tanstack/react-router'
-import { type MouseEvent, type ReactNode, useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+import { type MouseEvent, type ReactNode, useEffect, useState, useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
 import { api, useCall, useEvents } from '../api'
 import type { GetSessionResponse } from '../gen/nodekeep/v1/session_pb'
@@ -229,23 +229,22 @@ const skip = (event: MouseEvent) => {
 }
 
 /** Goes to the search with Ctrl K. Without a bar at the top, it is in the menu. */
-function useShortcut(openMenu: () => void) {
+function useShortcut(setMenu: (open: boolean) => void) {
   useEffect(() => {
     const search = (event: KeyboardEvent) => {
       if (event.key.toLowerCase() !== 'k' || !(event.ctrlKey || event.metaKey)) return
       event.preventDefault()
-      if (!wide.matches) flushSync(openMenu)
+      if (!wide.matches) flushSync(() => setMenu(true))
       document.getElementById(wide.matches ? 'search' : 'menu-search')?.focus()
     }
     window.addEventListener('keydown', search)
     return () => window.removeEventListener('keydown', search)
-  }, [openMenu])
+  }, [setMenu])
 }
 
 export function Shell({ session, children }: { session: GetSessionResponse; children: ReactNode }) {
   const [menu, setMenu] = useState(false)
-  const openMenu = useCallback(() => setMenu(true), [])
-  useShortcut(openMenu)
+  useShortcut(setMenu)
   useEvents()
   return (
     <div className="flex min-h-dvh">

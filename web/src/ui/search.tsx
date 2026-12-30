@@ -28,11 +28,13 @@ export function Search({ id, pages, shortcut, onChosen }: SearchProps) {
   const list = useId()
   const navigate = useNavigate()
   const propose = usePropose()
-  const { all, loading } = useFinds(pages, open)
+  const { all, loading, failed } = useFinds(pages, open)
   const found = useMemo(() => matching(all, text), [all, text])
   const items = found.slice(0, most)
   const chosen = Math.max(0, items.findIndex((item) => item.key === key))
   const shown = open && text.trim() !== ''
+  const result = found.length === 0 ? 'Nothing has this name.' : found.length > most ? `The first ${most} of ${count(found.length, 'result')}` : count(found.length, 'result')
+  const status = loading ? 'Loading' : failed ? 'Nodekeep could not look everywhere.' : result
   const optionId = (index: number) => `${list}-${index}`
 
   const choose = (index: number) => {
@@ -108,8 +110,8 @@ export function Search({ id, pages, shortcut, onChosen }: SearchProps) {
             </li>
           ))}
         </ul>
-        <p role="status" className={`text-muted px-3 py-1.5 font-sans ${items.length > 0 && items.length === found.length && !loading ? 'sr-only' : ''}`}>
-          {loading ? 'Loading' : found.length === 0 ? 'Nothing has this name.' : found.length > most ? `The first ${most} of ${count(found.length, 'result')}` : count(found.length, 'result')}
+        <p role="status" className={`text-muted px-3 py-1.5 font-sans ${items.length > 0 && items.length === found.length && !loading && !failed ? 'sr-only' : ''}`}>
+          {status}
         </p>
       </div>
     </div>

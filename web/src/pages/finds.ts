@@ -13,7 +13,7 @@ import type { Word } from '../ui/action'
 import { count } from '../ui/format'
 import { nameOfImage, shortName } from './docker-names'
 import { type Offer, powerOf, powerOfService, updatable } from './offers'
-import { newest } from './patches'
+import { newest, targetsOf } from './patches'
 import { wordsOf } from './security-filter'
 
 interface Found {
@@ -81,7 +81,7 @@ function workloadPlace({ name, title, containers }: Workload, app: boolean): Fin
 function workloadActions(workload: Workload, kind: string, targets: ScanTarget[]): Find[] {
   const { name, title, containers, canStop } = workload
   const names = containers.map((container) => container.name)
-  const own = targets.filter((target) => target.containers.some((container) => names.includes(container)))
+  const own = targetsOf(targets, names)
   const ids = own.map((target) => target.id)
   const offers = powerOf({ workload: name, containers, canStop })
   if (newest(own.flatMap(({ update }) => update ?? [])).length > 0) offers.push({ word: 'Update', change: { case: 'setAppVersion', value: { app: name } } })
@@ -112,7 +112,12 @@ function actionsIn({ workloads, services, jobs, playbooks, security, backups }: 
   return [
     ...apps.flatMap((app) => workloadActions(app, 'App', targets)),
     ...platform.flatMap((service) => workloadActions(service, 'Platform', targets)),
-    ...unmanaged.flatMap((container) => powerOf({ workload: '', containers: [container], single: true, canStop: true }).map((offer) => action(offer, container.name, 'Container'))),
+    ...unmanaged.flatMap((container) => {
+      const offers = powerOf({ workload: '', containers: [container], single: true, canStop: true })
+      const ids = targetsOf(targets, [container.name]).map((target) => target.id)
+      if (ids.length > 0) offers.push({ word: 'Scan', change: { case: 'scan', value: { targets: ids } } })
+      return offers.map((offer) => action(offer, container.name, 'Container'))
+    }),
     ...updateAll(apps, 'Apps'),
     ...updateAll(platform, 'Platform'),
     ...backupsIn(backups),

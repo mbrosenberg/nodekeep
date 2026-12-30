@@ -30,6 +30,9 @@ export const versionsOf = ({ kind, from, to }: Patch) => (kind === PatchKind.REB
 /** Says which version is there, such as "2.5.0 is there". */
 export const newVersionOf = ({ kind, to }: Patch) => (kind === PatchKind.REBUILD ? `${to} was built again` : `${to} is there`)
 
+/** The targets of a scan that some containers belong to. */
+export const targetsOf = (targets: ScanTarget[], containers: string[]) => targets.filter((target) => target.containers.some((container) => containers.includes(container)))
+
 /** From where somebody can reach a target. */
 export const reaches: Record<Reach, { title: string; text: string }> = {
   [Reach.UNSPECIFIED]: { title: 'Nobody', text: 'nobody can reach it' },
