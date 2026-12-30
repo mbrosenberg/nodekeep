@@ -24,12 +24,28 @@ func (s *service) findUpstream(ctx context.Context, name string, run *change.Run
 	}
 	found, err := s.Apps.LookUpstream(ctx, app, known)
 	if err != nil {
-		return err
+		// Without this, what is known would be forgotten if GitHub does not answer for long.
+		return errors.Join(err, s.Store.SaveFact(ctx, factUpstream, name, known))
 	}
 	if found.Changed(app) {
 		run.Log("The Compose file of " + app.Title + " has changed in " + app.Source.Repository)
 	}
 	return s.Store.SaveFact(ctx, factUpstream, name, found)
+}
+
+// rememberUpstream looks at the repository of a new app, so that later scans know what is new
+// there. An app that had the name before can have left something else.
+func (s *service) rememberUpstream(name string) change.Step {
+	return change.Step{Title: "Remember the Compose file of the repository", Do: func(ctx context.Context, run *change.Run) error {
+		err := s.Store.RemoveFact(ctx, factUpstream, name)
+		if err == nil {
+			err = s.findUpstream(ctx, name, run)
+		}
+		if err != nil { // The app works. The next scan looks again.
+			run.Warn(err.Error())
+		}
+		return nil
+	}}
 }
 
 // changedSources returns the names of the apps whose repository has a newer Compose file.

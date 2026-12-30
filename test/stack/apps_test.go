@@ -743,3 +743,56 @@ func TestFollowTheRepository(t *testing.T) {
 		t.Errorf("the next change = %v", got)
 	}
 }
+
+// TestFollowTheRepositoryAgain checks an app that has the name of one that was there before,
+// and one whose repository nobody may see any more.
+func TestFollowTheRepositoryAgain(t *testing.T) {
+	const file = "example/budget/compose.yaml"
+	s, b := admin(t)
+	delete(s.Internet.Releases, "example/budget") // It follows the branch main then.
+	b.must(setSecret("platform/github", "TOKEN", fake.Token))
+	add := func() {
+		t.Helper()
+		draft, err := b.api.DraftApp(t.Context(), connect.NewRequest(&nodekeepv1.DraftAppRequest{Source: &nodekeepv1.DraftAppRequest_Repository{Repository: "example/budget"}}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		app := draft.Msg.GetApp()
+		b.must(addApp(&nodekeepv1.AddApp{Name: "budget", Source: app.GetSource(), Compose: app.GetCompose(), Values: []*nodekeepv1.SecretValue{{Name: "DB_PASSWORD"}}}))
+	}
+	edit := func(line string) {
+		s.Internet.Files[file] = strings.Replace(s.Internet.Files[file], "      DATABASE_URL", "      "+line+"\n      DATABASE_URL", 1)
+	}
+	changes := func() []string {
+		b.scan(&nodekeepv1.Scan{VersionsOnly: true})
+		return b.app("budget").GetSourceChange().GetChanges()
+	}
+
+	add()
+	edit("CURRENCY: CHF") // Before the first scan.
+	if got := changes(); !slices.Equal(got, []string{"+      CURRENCY: CHF"}) {
+		t.Errorf("changes = %q", got)
+	}
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveApp{RemoveApp: &nodekeepv1.RemoveApp{Name: "budget"}}})
+	add()
+	if got := b.app("budget").GetSourceChange(); got != nil {
+		t.Errorf("the new app has what the old one had: %v", got)
+	}
+	if got := changes(); got != nil {
+		t.Errorf("the new app has the changes %q", got)
+	}
+
+	edit("LANGUAGE: en")
+	want := []string{"+      LANGUAGE: en"}
+	if got := changes(); !slices.Equal(got, want) {
+		t.Errorf("changes = %q", got)
+	}
+	s.Internet.Revoked = true
+	if got := changes(); !slices.Equal(got, want) {
+		t.Errorf("with a revoked token, the changes = %q", got)
+	}
+
+	if got := b.refused(addApp(&nodekeepv1.AddApp{Name: "links", Compose: "services: {web: {image: ghcr.io/example/links:1.0.0}}", Source: &nodekeepv1.AppSource{Repository: "../user"}})); !strings.Contains(got, "not a repository") {
+		t.Errorf("a wrong repository: %s", got)
+	}
+}

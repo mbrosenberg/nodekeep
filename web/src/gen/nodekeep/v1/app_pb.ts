@@ -985,7 +985,8 @@ export const SecretValueSchema: GenMessage<SecretValue> = /*@__PURE__*/
 
 /**
  * UpdateWorkloads gives several apps and services the newest versions that Nodekeep has found.
- * Those with a new first number stay as they are, because they can need other settings.
+ * Those with a new first number stay as they are, because they can need other settings, and so
+ * do apps that somebody has stopped, or that cannot be updated.
  *
  * @generated from message nodekeep.v1.UpdateWorkloads
  */

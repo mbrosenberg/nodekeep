@@ -486,6 +486,11 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 			return known && item.GetValue() == ""
 		})
 	}
+	if app.Source.Repository != "" {
+		if app.Source.Repository, err = github.Name(app.Source.Repository); err != nil {
+			return nil, err
+		}
+	}
 	settings, err := s.Platform.Settings(ctx)
 	if err != nil {
 		return nil, err
@@ -605,6 +610,9 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 		plan.Locks = append(plan.Locks, containerLocks(replaced)...)
 		// They stop as late as possible, and go when the app works.
 		steps = append(append([]change.Step{s.setAsideStep(replaced)}, steps...), s.removeOldStep(replaced))
+	}
+	if app.Source.Repository != "" {
+		steps = append(steps, s.rememberUpstream(name))
 	}
 	plan.Steps = append(plan.Steps, steps...)
 	plan.Expect(func(ctx context.Context) error {

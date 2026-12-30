@@ -17,6 +17,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
 	"github.com/mbrosenberg/nodekeep/internal/agent/compose"
+	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/github"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
@@ -467,10 +468,10 @@ func (s *service) imagesOf(ctx context.Context, name, only string) (title string
 	}
 	definition, err := s.Apps.Definition(ctx, name, app)
 	if err != nil {
-		return "", nil, err
+		return app.Title, nil, err
 	}
 	if only != "" && definition.Service(only) == nil {
-		return "", nil, fault.Newf("%s has no service %s.", app.Title, only)
+		return app.Title, nil, fault.Newf("%s has no service %s.", app.Title, only)
 	}
 	for _, service := range definition.Services {
 		if only == "" || service.Name == only {
@@ -500,6 +501,13 @@ func (v *securityView) newest(name string, images []string) []*patch {
 	return chosen
 }
 
+// runs reports whether an app or a service has a container that runs.
+func (v *securityView) runs(name string) bool {
+	return slices.ContainsFunc(v.targets, func(t *target) bool {
+		return slices.ContainsFunc(t.containers, func(c docker.Container) bool { return c.Stack == name && runs(c) })
+	})
+}
+
 // planVersions plans newer versions of the images of one app or service. Another app with the
 // same image keeps its version.
 func (s *service) planVersions(ctx context.Context, user store.User, name string, chosen []*patch) (*change.Plan, error) {
@@ -510,7 +518,8 @@ func (s *service) planVersions(ctx context.Context, user store.User, name string
 	return s.planWorkload(ctx, user, name, changes)
 }
 
-// planUpdateWorkloads plans the newest versions of several apps and services.
+// planUpdateWorkloads plans the newest versions of several apps and services. Those that do not
+// run stay as they are, because an update would start them.
 func (s *service) planUpdateWorkloads(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 	view, err := s.security(ctx)
 	if err != nil {
@@ -520,19 +529,20 @@ func (s *service) planUpdateWorkloads(ctx context.Context, user store.User, c *n
 	slices.SortStableFunc(names, func(a, b string) int { return cmp.Compare(startOrder(a), startOrder(b)) })
 	var plans []*change.Plan
 	var patches []*patch
-	var titles []string
+	var titles, stay []string
+	var problems []error
 	for _, name := range names {
-		title, images, err := s.imagesOf(ctx, name, "")
+		title, plan, chosen, err := s.planNewest(ctx, user, view, name)
+		var known *fault.Error
+		if title != "" && errors.As(err, &known) { // The others are worth it.
+			stay, problems = append(stay, title), append(problems, fault.Newf("%s: %w", title, err))
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
-		chosen := view.newest(name, images)
-		if len(chosen) == 0 || chosen[0].major {
+		if plan == nil {
 			continue
-		}
-		plan, err := s.planVersions(ctx, user, name, chosen)
-		if err != nil {
-			return nil, fault.Newf("%s: %w", title, err)
 		}
 		plans, titles = append(plans, plan), append(titles, title)
 		for _, item := range chosen {
@@ -541,14 +551,39 @@ func (s *service) planUpdateWorkloads(ctx context.Context, user store.User, c *n
 			}
 		}
 	}
+	if len(plans) == 0 && len(problems) > 0 {
+		return nil, problems[0]
+	}
 	if len(plans) == 0 {
 		return nil, change.ErrNothing
 	}
 	plan := change.Merge(plans...)
+	for _, problem := range problems {
+		plan.Warnings = append(plan.Warnings, text.Sentence(problem.Error()))
+	}
+	if len(stay) > 0 {
+		plan.Summary += " Nodekeep could not update " + strings.Join(stay, ", ") + ". The log says why."
+	}
 	if len(titles) > 3 {
 		titles = append(titles[:2], fmt.Sprintf("and %d more", len(titles)-2))
 	}
 	plan.Title = "Update " + strings.Join(titles, ", ")
 	s.finishPatches(plan, patches, "")
 	return plan, nil
+}
+
+// planNewest plans the newest versions of one app or service for planUpdateWorkloads. There is
+// no plan if it has none, or only those with a new first number. title is empty if there is no
+// such app.
+func (s *service) planNewest(ctx context.Context, user store.User, view *securityView, name string) (title string, plan *change.Plan, chosen []*patch, err error) {
+	title, images, err := s.imagesOf(ctx, name, "")
+	if err != nil {
+		return title, nil, nil, err
+	}
+	chosen = view.newest(name, images)
+	if len(chosen) == 0 || chosen[0].major || !view.runs(name) {
+		return title, nil, nil, nil
+	}
+	plan, err = s.planVersions(ctx, user, name, chosen)
+	return title, plan, chosen, err
 }

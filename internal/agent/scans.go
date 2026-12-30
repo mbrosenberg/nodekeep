@@ -96,9 +96,8 @@ func (s *service) planScan(ctx context.Context, _ store.User, c *nodekeepv1.Chan
 	step("Look for new packages", node, func(ctx context.Context, _ *target, run *change.Run) error {
 		return s.findUpgrades(ctx, run.Log)
 	})
-	step("Look for new images", images, func(ctx context.Context, target *target, run *change.Run) error {
-		return s.findImage(ctx, target, !request.GetVersionsOnly(), run)
-	})
+	// They come before the images, whose release notes matter less if GitHub answers only a few
+	// requests.
 	if sources := appsOf(images); len(sources) > 0 {
 		plan.Topics = append(plan.Topics, nodekeepv1.Topic_TOPIC_WORKLOADS)
 		plan.Steps = append(plan.Steps, change.Step{Title: "Look for new Compose files", Do: func(ctx context.Context, run *change.Run) error {
@@ -112,6 +111,9 @@ func (s *service) planScan(ctx context.Context, _ store.User, c *nodekeepv1.Chan
 			return nil
 		}})
 	}
+	step("Look for new images", images, func(ctx context.Context, target *target, run *change.Run) error {
+		return s.findImage(ctx, target, !request.GetVersionsOnly(), run)
+	})
 	if request.GetVersionsOnly() {
 		plan.Steps = append(plan.Steps, change.Step{Title: "Compare them with what runs", Do: func(ctx context.Context, run *change.Run) error {
 			return s.summarizeVersions(ctx, chosen, unknown, run)
@@ -249,17 +251,20 @@ func (s *service) findImage(ctx context.Context, target *target, again bool, run
 	}
 	if before.Digest == newer.Digest {
 		newer.Notes = before.Notes
-	}
-	if newer.Notes == "" {
-		if newer.Notes, err = s.Apps.Notes(ctx, newer.Image); ctx.Err() != nil {
-			return ctx.Err()
-		} else if err != nil { // The version matters more. The next scan asks again.
-			run.Log("Nodekeep cannot find out what is new in " + newer.Image + ": " + err.Error())
+		if before.Findings != nil && !again {
+			newer.Findings = before.Findings
+			return s.Store.SaveFact(ctx, factNewer, target.version(), newer)
 		}
 	}
-	if before.Digest == newer.Digest && before.Findings != nil && !again {
-		newer.Findings = before.Findings
-		return s.Store.SaveFact(ctx, factNewer, target.version(), newer)
+	if newer.Notes == "" {
+		notes, err := s.Apps.Notes(ctx, newer.Image)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err != nil { // The version matters more. The next scan for vulnerabilities asks again.
+			run.Log("Nodekeep cannot find out what is new in " + newer.Image + ": " + err.Error())
+		}
+		newer.Notes = notes
 	}
 	run.Log("Scan " + newer.Image)
 	var report scan.Report

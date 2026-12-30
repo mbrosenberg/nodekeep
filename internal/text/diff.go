@@ -14,6 +14,18 @@ func Diff(before, after string) []string { return diff(lines(before), lines(afte
 // Same reports whether two texts have the same lines for Diff, which takes far less time.
 func Same(a, b string) bool { return slices.Equal(lines(a), lines(b)) }
 
+// Distance returns how many lines differ between two texts, together with those that Diff
+// leaves out because they only look different.
+func Distance(before, after string) int {
+	a, b := split(before), split(after)
+	return len(diff(a[:min(len(a), maxDiffLines)], b[:min(len(b), maxDiffLines)]))
+}
+
+// split returns all lines of a text, however it ends them.
+func split(text string) []string {
+	return strings.Split(strings.TrimRight(strings.ReplaceAll(text, "\r\n", "\n"), "\n"), "\n")
+}
+
 func diff(a, b []string) []string {
 	var result []string
 	j := 0
@@ -38,7 +50,6 @@ func diff(a, b []string) []string {
 // first. What both have changed stays as it is in the third one, and the lines that differ
 // there come back too, as Diff shows them.
 func Merge(before, after, own string) (merged string, conflicts []string) {
-	split := func(text string) []string { return strings.Split(strings.TrimRight(text, "\n"), "\n") }
 	base, theirs, ours := split(before), split(after), split(own)
 	if max(len(base), len(theirs), len(ours)) > maxDiffLines {
 		return own, Diff(before, after)

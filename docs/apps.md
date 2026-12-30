@@ -112,7 +112,7 @@ Every hour, the job "New versions" under Automation asks the registries whether 
 - **An image with a version**, such as `ghcr.io/example/photos:2.4.1`, gets the newest one with the same first number. If there is none, Nodekeep offers the next first number too, and says that you should read its notes before. It never does that for a database, and never together with a smaller update of another container.
 - **An image with a name that moves**, such as `latest`, gets what this name stands for now.
 
-`Update all` does it for all apps, or all services, in one run. It leaves out versions with a new first number. If one of them does not work, all of them get their old version back.
+`Update all` does it for all apps, or all services, in one run. It leaves out versions with a new first number, and apps that you have stopped. An app that Nodekeep cannot update stays as it is, and the log says why. If a new version does not work, all of them get their old version back.
 
 Nodekeep links the release notes of a new version if the image says where its code is on GitHub, and there is a release for the version.
 
@@ -123,6 +123,7 @@ If the new version does not work, the old one comes back. `Undo` and the page Ve
 An app from GitHub has a copy of the Compose file in its repository. Once a day, and with each `Check`, Nodekeep compares it with the one of the newest release, or of the main branch if there is no release. If it has changed, the app says so. `Show` opens your file with the changes in it:
 
 - What you have changed yourself stays. Where the repository has changed the same lines, your lines stay too, and Nodekeep shows the others beside the file.
+- If your app opens no ports of the node, it stays like that. Nodekeep shows new ports beside the file too.
 - Nothing changes before you press `Save`. You can also save your file as it was, and then the app does not mention this change again.
 
 ## What is not possible

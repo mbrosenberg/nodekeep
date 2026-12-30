@@ -33,6 +33,10 @@ func (a *Apps) LookUpstream(ctx context.Context, app App, known Upstream) (Upstr
 	if err != nil {
 		return Upstream{}, err
 	}
+	// The latest release can be one for an older version, and an app never goes back by itself.
+	if own := app.Source.Ref; registry.IsVersion(release) && registry.After(release, []string{own}) != (registry.Newer{}) {
+		source.Ref, release = own, own
+	}
 	found := Upstream{From: Source{Repository: name, Ref: app.Source.Ref}, Ref: source.Ref}
 	if release != "" && known.From.Repository == name && known.Ref == release {
 		// The file of a release stays the same, and without a token GitHub answers only a few
@@ -141,21 +145,40 @@ func (u Upstream) merge(seen, own string) (merged string, conflicts []string) {
 	if errors.Join(err, afterErr, ownErr) != nil {
 		return text.Merge(seen, u.Compose, own)
 	}
-	builds := false
+	// The file of the app names the images that GitHub has built from the repository, and an
+	// update changes them there. Others change with the file of the repository.
+	named := map[string]bool{}
+	for _, service := range after.building() {
+		image := after.image(service)
+		named[service] = image != "" && image == u.Images[service]
+	}
+	anew := false
 	for _, file := range []*File{before, after} {
 		for _, service := range file.building() {
-			builds = true
-			if image := cmp.Or(mine.image(service), u.Images[service]); image != "" {
+			anew = true
+			image := cmp.Or(mine.image(service), u.Images[service])
+			if named[service] {
+				image = cmp.Or(file.image(service), image)
+			}
+			if image != "" {
 				_ = file.SetImage(service, image) // If not, the check of the Compose file says so.
 			}
 		}
 	}
+	// Whoever has not agreed to open ports must not get some.
+	var ports []string
+	if !mine.opens() && (before.opens() || after.opens()) {
+		anew, ports = true, text.Diff(before.ports(), after.ports())
+		before.ClosePorts(mine.exposed())
+		after.ClosePorts(mine.exposed())
+	}
 	// Nodekeep may have written the file of the app anew, for example to close its ports. All
 	// three then need this form, because lines that only look different would be conflicts.
-	if builds || len(text.Diff(before.String(), own)) < len(text.Diff(seen, own)) {
-		return text.Merge(before.String(), after.String(), mine.String())
+	if !anew && text.Distance(before.String(), own) >= text.Distance(seen, own) {
+		return text.Merge(seen, u.Compose, own)
 	}
-	return text.Merge(seen, u.Compose, own)
+	merged, conflicts = text.Merge(before.String(), after.String(), mine.String())
+	return merged, append(conflicts, ports...)
 }
 
 // Notes returns the address of the page that says what is new in an image, or an empty text if
@@ -181,7 +204,8 @@ func (a *Apps) Notes(ctx context.Context, image string) (string, error) {
 		return "", nil //nolint:nilerr // The label can have anything.
 	}
 	var tags []string
-	for _, tag := range []string{config.Labels["org.opencontainers.image.version"], r.Tag} {
+	// The label can come from the image on which this one is built.
+	for _, tag := range []string{r.Tag, config.Labels["org.opencontainers.image.version"]} {
 		// Some images have a suffix, such as "-alpine", which the release does not have.
 		number, _, _ := strings.Cut(strings.TrimPrefix(tag, "v"), "-")
 		if registry.IsVersion(number) && !slices.Contains(tags, number) {

@@ -1954,7 +1954,8 @@ func (x *SecretValue) GetValue() string {
 }
 
 // UpdateWorkloads gives several apps and services the newest versions that Nodekeep has found.
-// Those with a new first number stay as they are, because they can need other settings.
+// Those with a new first number stay as they are, because they can need other settings, and so
+// do apps that somebody has stopped, or that cannot be updated.
 type UpdateWorkloads struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Names         []string               `protobuf:"bytes,1,rep,name=names,proto3" json:"names,omitempty"`

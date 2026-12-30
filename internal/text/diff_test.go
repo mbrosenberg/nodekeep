@@ -32,3 +32,27 @@ func TestMerge(t *testing.T) {
 		}
 	}
 }
+
+// TestMergeRepeatedLines checks the merge with short texts of few different lines.
+func TestMergeRepeatedLines(t *testing.T) {
+	var texts []string
+	for n := range 3 * 3 * 3 * 3 {
+		line := func(of int) string { return string(rune('a'+n/of%3)) + "\n" }
+		texts = append(texts, line(1)+line(3)+line(9)+line(27))
+	}
+	texts = append(texts, "a\nb\n", "b\na\nb\na\nb\n")
+	for _, base := range texts {
+		for _, other := range texts {
+			for _, merge := range []struct{ after, own string }{{base, other}, {other, base}, {other, other}} {
+				if got, conflicts := Merge(base, merge.after, merge.own); got != other || conflicts != nil {
+					t.Fatalf("Merge(%q, %q, %q) = %q, %q", base, merge.after, merge.own, got, conflicts)
+				}
+			}
+		}
+	}
+	const service = "  web:\n    mem_limit: 1g\n  db:\n    mem_limit: 1g\n"
+	got, conflicts := Merge(service, "  web:\n    mem_limit: 1g\n  cache:\n    mem_limit: 1g\n  db:\n    mem_limit: 1g\n", "  web:\n    mem_limit: 1g\n  db:\n    mem_limit: 2g\n")
+	if want := "  web:\n    mem_limit: 1g\n  cache:\n    mem_limit: 1g\n  db:\n    mem_limit: 2g\n"; got != want || conflicts != nil {
+		t.Errorf("Merge() = %q, %q", got, conflicts)
+	}
+}

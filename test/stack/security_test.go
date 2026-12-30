@@ -305,6 +305,10 @@ func TestGetVulnerability(t *testing.T) {
 	}
 }
 
+func updateAll(names ...string) *nodekeepv1.Change {
+	return &nodekeepv1.Change{Change: &nodekeepv1.Change_UpdateWorkloads{UpdateWorkloads: &nodekeepv1.UpdateWorkloads{Names: names}}}
+}
+
 // TestUpdateAll checks that several workloads get their newest versions in one run, without
 // those that have a new first number.
 func TestUpdateAll(t *testing.T) {
@@ -313,9 +317,6 @@ func TestUpdateAll(t *testing.T) {
 	recipes.Tags = append(recipes.Tags, "2.0.0")
 	s.Internet.Images["ghcr.io/example/recipes"] = recipes
 	b.scan(&nodekeepv1.Scan{VersionsOnly: true})
-	update := func(names ...string) *nodekeepv1.Change {
-		return &nodekeepv1.Change{Change: &nodekeepv1.Change_UpdateWorkloads{UpdateWorkloads: &nodekeepv1.UpdateWorkloads{Names: names}}}
-	}
 	notes := false
 	for _, patch := range b.security().GetPatches() {
 		notes = notes || patch.GetNotesUrl() == "https://github.com/example/photos/releases/tag/v2.4.1"
@@ -323,13 +324,13 @@ func TestUpdateAll(t *testing.T) {
 	if !notes {
 		t.Error("no patch leads to the release notes of Photos")
 	}
-	if got := b.refused(update("recipes")); got == "" {
+	if got := b.refused(updateAll("recipes")); got == "" {
 		t.Error("a new first number comes along")
 	}
-	if got := b.refused(update("photos", "wrong")); got == "" {
+	if got := b.refused(updateAll("photos", "wrong")); got == "" {
 		t.Error("an app that does not exist is updated")
 	}
-	run := b.must(update("traefik", "recipes", "photos"))
+	run := b.must(updateAll("traefik", "recipes", "photos"))
 	if run.GetTitle() != "Update Photos, Traefik" {
 		t.Errorf("title = %q", run.GetTitle())
 	}
@@ -342,5 +343,87 @@ func TestUpdateAll(t *testing.T) {
 	b.undo(run)
 	if got := images(); !strings.Contains(got, "photos:2.4.0") || !strings.Contains(got, "traefik:v3.8.3") {
 		t.Errorf("after the undo, images = %s", got)
+	}
+}
+
+// TestUpdateAllBringsEverythingBack checks that one version which does not work takes back the
+// others too.
+func TestUpdateAllBringsEverythingBack(t *testing.T) {
+	s, b := admin(t)
+	b.scan(&nodekeepv1.Scan{VersionsOnly: true})
+	s.Engine.Break("traefik:v3.8.4")
+	run, lines := b.apply(updateAll("photos", "traefik"))
+	if run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || run.GetCanUndo() || strings.Contains(run.GetSummary(), "taken back completely") {
+		t.Errorf("run = %v, log:\n%s", run, strings.Join(lines, "\n"))
+	}
+	for container, want := range map[string]string{"photos-web": "photos:2.4.0", "photos-db": "postgres:18.1", "traefik": "traefik:v3.8.3"} {
+		if got := s.Engine.Find(container); !strings.Contains(got.Image, want) || !got.Running {
+			t.Errorf("%s has %s, want %s", container, got.Image, want)
+		}
+	}
+	if got := b.app("photos").GetCompose(); !strings.Contains(got, "photos:2.4.0") || !strings.Contains(got, "postgres:18.1") {
+		t.Errorf("compose.yaml = %s", got)
+	}
+}
+
+// TestUpdateAllLeavesSomeOut checks that an app which cannot be updated does not hold up the
+// others, and that a stopped one does not start.
+func TestUpdateAllLeavesSomeOut(t *testing.T) {
+	s, b := admin(t)
+	for name, tag := range map[string]string{"links": "1.1.0", "recipes": "1.9.3"} {
+		image := s.Internet.Images["ghcr.io/example/"+name]
+		image.Tags = append(image.Tags, tag)
+		s.Internet.Images["ghcr.io/example/"+name] = image
+	}
+	b.must(addApp(&nodekeepv1.AddApp{Name: "links", Compose: "services:\n  web:\n    image: ghcr.io/example/links:${VERSION:-1.0.0}\n"}))
+	b.scan(&nodekeepv1.Scan{VersionsOnly: true})
+	b.must(stop("recipes", ""))
+	if got := b.refused(updateAll("recipes")); !strings.Contains(got, "Nothing would change") {
+		t.Errorf("a stopped app: %s", got)
+	}
+	if got := b.refused(updateAll("links")); !strings.Contains(got, "variables") {
+		t.Errorf("an app that makes its image of variables: %s", got)
+	}
+	run, lines := b.apply(updateAll("links", "photos", "recipes"))
+	if run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED || run.GetTitle() != "Update Photos" || !strings.Contains(run.GetSummary(), "could not update Links") {
+		t.Errorf("run = %v", run)
+	}
+	if !strings.Contains(strings.Join(lines, "\n"), "Links: ") {
+		t.Errorf("the log does not say why: %q", lines)
+	}
+	if got := s.Engine.Find("photos-web").Image; !strings.Contains(got, "photos:2.4.1") {
+		t.Errorf("photos-web has %s", got)
+	}
+	if got := s.Engine.Find("recipes-web"); got.Running || !strings.Contains(got.Image, "recipes:1.9.2") {
+		t.Errorf("recipes-web = %v", got)
+	}
+}
+
+// TestScanWithoutGitHub checks that a newer image is scanned also if nobody knows what is new
+// in it.
+func TestScanWithoutGitHub(t *testing.T) {
+	s, b := admin(t)
+	patch := func() *nodekeepv1.Patch {
+		for _, patch := range b.security().GetPatches() {
+			if patch.GetId() == "image/ghcr.io/example/photos:2.4.0" {
+				return patch
+			}
+		}
+		t.Fatal("there is no newer version of Photos")
+		return nil
+	}
+	closes := func(patch *nodekeepv1.Patch) int32 {
+		return patch.GetCritical() + patch.GetHigh() + patch.GetMedium() + patch.GetLow()
+	}
+	s.Internet.Limited = true
+	b.scan(&nodekeepv1.Scan{})
+	before := patch()
+	if closes(before) == 0 || before.GetNotesUrl() != "" {
+		t.Errorf("without GitHub, the patch = %v", before)
+	}
+	s.Internet.Limited = false
+	b.scan(&nodekeepv1.Scan{})
+	if after := patch(); closes(after) != closes(before) || after.GetNotesUrl() == "" {
+		t.Errorf("with GitHub, the patch = %v", after)
 	}
 }

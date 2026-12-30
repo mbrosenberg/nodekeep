@@ -49,6 +49,8 @@ type Internet struct {
 	Silent bool
 	// Revoked tells that GitHub does not accept the token any more.
 	Revoked bool
+	// Limited tells that GitHub answers no more requests for now.
+	Limited bool
 
 	mu sync.Mutex
 	// messages are the titles of those that have arrived.
@@ -202,6 +204,10 @@ func (n *Internet) Record(name string) string {
 }
 
 func (n *Internet) github(w http.ResponseWriter, r *http.Request) {
+	if n.Limited {
+		http.Error(w, "API rate limit exceeded", http.StatusForbidden)
+		return
+	}
 	if token := r.Header.Get("Authorization"); token != "" && (n.Revoked || token != "Bearer "+Token) {
 		http.Error(w, "Bad credentials", http.StatusUnauthorized)
 		return

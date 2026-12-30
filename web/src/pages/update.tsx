@@ -1,5 +1,6 @@
 import type { Workload } from '../gen/nodekeep/v1/workload_pb'
 import { ChangeButton } from '../ui/action'
+import { runs } from './container-state'
 import { newVersionOf } from './patches'
 import { MajorNote, ReleaseNotes } from './release-notes'
 import { useScanTargets, useTargetsOf } from './vulnerabilities'
@@ -29,10 +30,10 @@ export function CheckVersions({ containers }: { containers?: string[] }) {
   return <ChangeButton word="Check" subject="for new versions" change={{ case: 'scan', value: { targets, versionsOnly: true } }} />
 }
 
-/** Gives all of some workloads the newer versions of their images, if there are at least two. */
+/** Gives all of some workloads that run the newer versions of their images, if there are at least two. */
 export function UpdateAll({ workloads }: { workloads: Workload[] }) {
   const targets = useScanTargets().data?.targets.filter((target) => target.update && !target.update.major) ?? []
-  const names = workloads.map(({ name }) => name).filter((name) => targets.some((target) => target.workloads.includes(name)))
+  const names = workloads.filter(({ name, containers }) => containers.some(runs) && targets.some((target) => target.workloads.includes(name))).map(({ name }) => name)
   if (names.length < 2) return null
   return <ChangeButton word="Update all" subject="with a newer version" change={{ case: 'updateWorkloads', value: { names } }} />
 }
