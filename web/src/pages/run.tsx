@@ -1,6 +1,6 @@
 import { timestampMs } from '@bufbuild/protobuf/wkt'
 import { Link, useParams } from '@tanstack/react-router'
-import { lazy, type ReactNode, Suspense, useEffect, useState } from 'react'
+import { lazy, type ReactNode, Suspense, useEffect, useMemo, useState } from 'react'
 import { api, follow, messageOf, queries } from '../api'
 import { LogLevel, type Run, RunStatus, StepStatus, type Trial } from '../gen/nodekeep/v1/change_pb'
 import { Button, ButtonLink, ChangeButton, ServerLink } from '../ui/action'
@@ -106,6 +106,13 @@ function Result({ run, running }: { run: string; running: boolean }) {
   )
 }
 
+/** The log of a run, which is here as a whole. */
+function RunLog({ name, lines, live }: { name: string; lines: LogLine[]; live: boolean }) {
+  const [problems, setProblems] = useState(false)
+  const shown = useMemo(() => (problems ? lines.filter((line) => line.level) : lines), [lines, problems])
+  return <Log name={name} lines={shown} live={live} problems={problems} onProblems={setProblems} />
+}
+
 export function RunPage() {
   const { id } = useParams({ from: '/runs/$id' })
   const { run, lines, error } = useRun(id)
@@ -193,7 +200,7 @@ export function RunPage() {
         {/* The log of a terminal repeats what the terminal shows. */}
         {!run.terminal && (
           <div className="min-w-0 flex-[3_1_480px] max-md:basis-full">
-            <Log lines={lines.slice(warnings.length)} live={running} name={run.title} />
+            <RunLog lines={lines.slice(warnings.length)} live={running} name={run.title} />
           </div>
         )}
       </div>

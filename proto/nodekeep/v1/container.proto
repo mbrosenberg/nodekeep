@@ -109,16 +109,34 @@ message Sample {
 message StreamLogsRequest {
   // Names of the containers.
   repeated string containers = 1;
-  // How many of the last lines to begin with, for each container.
+  // How many of the last lines that fit to begin with, up to 5000.
   int32 tail = 2;
   // Instead of containers, the log of the node itself.
   bool node = 3;
   // Only the lines of this service of the node, such as "ssh".
   string service = 4;
+  // Only lines with this text, in capital or small letters. In the log of the whole node, it
+  // can also be in the name of the program.
+  string text = 5;
+  // Only lines that look like a problem.
+  bool problems = 6;
+  // Only lines of the last hours. Zero for all that is still there.
+  int32 hours = 7;
 }
 
 message StreamLogsResponse {
+  // The oldest first.
   repeated LogEntry entries = 1;
+  // Comes with the last of the lines that were there before. All others are new.
+  LogPast past = 2;
+}
+
+// LogPast tells what is missing of the lines that were there before.
+message LogPast {
+  // Whether there are more lines that fit, which are older.
+  bool more = 1;
+  // From when on the agent has read all lines. Absent if it did not have to stop earlier.
+  google.protobuf.Timestamp read_since = 2;
 }
 
 message LogEntry {

@@ -1,6 +1,5 @@
 import { Link, useParams, useSearch } from '@tanstack/react-router'
-import { api, Topic, useCall } from '../api'
-import { type NodeService, ServiceAction, ServiceState } from '../gen/nodekeep/v1/node_pb'
+import { type NodeService, ServiceState } from '../gen/nodekeep/v1/node_pb'
 import { Actions, ChangeButton } from '../ui/action'
 import { SearchField } from '../ui/form'
 import { bytes, count, when } from '../ui/format'
@@ -9,6 +8,8 @@ import { Load, Page, Section, Status, Table } from '../ui/parts'
 import type { Tone } from '../ui/tone'
 import { useShow } from '../ui/way-back'
 import { NodeFrame } from './node'
+import { powerOfService } from './offers'
+import { useServices } from './use-node'
 
 const states: Record<ServiceState, { tone: Tone; text: string }> = {
   [ServiceState.UNSPECIFIED]: { tone: 'muted', text: 'Unknown' },
@@ -18,22 +19,13 @@ const states: Record<ServiceState, { tone: Tone; text: string }> = {
   [ServiceState.FAILED]: { tone: 'critical', text: 'Failed' },
 }
 
-const useServices = () => useCall(['services'], (signal) => api.listServices({}, { signal }), { topics: [Topic.NODE], every: 30 })
-
 function ServiceStateOf({ service }: { service: NodeService }) {
   const { tone, text } = states[service.state]
   return <Status tone={tone}>{text}</Status>
 }
 
 function ServicePower({ service, compact }: { service: NodeService; compact?: boolean }) {
-  const button = (word: 'Start' | 'Stop' | 'Restart', action: ServiceAction) => <ChangeButton compact={compact} word={word} subject={service.name} change={{ case: 'controlService', value: { name: service.name, action } }} />
-  if (service.state === ServiceState.STOPPED) return button('Start', ServiceAction.START)
-  return (
-    <>
-      {service.canRestart && button('Restart', ServiceAction.RESTART)}
-      {service.canStop && button('Stop', ServiceAction.STOP)}
-    </>
-  )
+  return powerOfService(service).map(({ word, change }) => <ChangeButton key={word} compact={compact} word={word} subject={service.name} change={change} />)
 }
 
 export function ServicesPage() {
