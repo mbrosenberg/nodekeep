@@ -35,6 +35,8 @@ const (
 	maxPlans = 20
 	// resultLifetime is how long the result of a run can be read.
 	resultLifetime = 15 * time.Minute
+	// restartTimeout is how long the node may take until it begins to restart.
+	restartTimeout = 5 * time.Minute
 	// recoveryLifetime is how long a repair is tried again. Later, the node may have
 	// changed on purpose.
 	recoveryLifetime = 24 * time.Hour
@@ -75,6 +77,8 @@ type Plan struct {
 	Undo *nodekeepv1.Change
 	// Locks names what the run changes. No two runs change the same thing at once.
 	Locks []string
+	// Exclusive tells that nothing else may change the node meanwhile.
+	Exclusive bool
 	// Topics are the data that is different afterwards.
 	Topics []nodekeepv1.Topic
 	// Summary says in a sentence what was achieved. The default is "Done.".
@@ -95,6 +99,10 @@ type Step struct {
 	// Disconnects tells that the step cuts the connection of the browser. The step waits
 	// until the browser shows the run, which connects again by itself.
 	Disconnects bool
+	// Restarts tells that the step ends the agent together with the node. The run goes on
+	// with the next step after the node has started again. For that, the engine makes the
+	// plan anew, from the change itself.
+	Restarts bool
 	// Trial lets the user find out whether everything still works. Without an answer, the
 	// step goes back. It may be nil.
 	Trial *Trial
@@ -120,6 +128,7 @@ type Trial struct {
 type Planner func(ctx context.Context, user store.User, change *nodekeepv1.Change) (*Plan, error)
 
 type waiting struct {
+	change  *nodekeepv1.Change
 	plan    *Plan
 	proto   *nodekeepv1.Plan
 	kind    string
@@ -135,10 +144,16 @@ type Engine struct {
 	now    func() time.Time
 
 	planners map[protoreflect.Name]Planner
+	// boot identifies the last start of the node.
+	boot string
+	// returning are the runs that go on after they have restarted the node.
+	returning []store.Run
 
 	jobs   sync.WaitGroup
 	ctx    context.Context
 	cancel context.CancelFunc
+	// stopping is closed when the agent is about to end.
+	stopping chan struct{}
 
 	mu      sync.Mutex
 	stopped bool
@@ -153,12 +168,13 @@ type keptResult struct {
 	expires time.Time
 }
 
-// NewEngine returns an engine without planners. Runs that a restart has interrupted
-// count as failed.
-func NewEngine(ctx context.Context, db *store.Store, bus *events.Bus) (*Engine, error) {
+// NewEngine returns an engine without planners. Runs that the end of the agent has
+// interrupted count as failed, unless they have restarted the node. boot identifies its
+// last start.
+func NewEngine(ctx context.Context, db *store.Store, bus *events.Bus, boot string) (*Engine, error) {
 	jobs, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	engine := &Engine{
-		store: db, events: bus, now: time.Now, ctx: jobs, cancel: cancel,
+		store: db, events: bus, now: time.Now, boot: boot, ctx: jobs, cancel: cancel, stopping: make(chan struct{}),
 		planners: map[protoreflect.Name]Planner{}, plans: map[string]*waiting{}, running: map[string]*Run{}, results: map[string]keptResult{},
 	}
 	interrupted, err := db.UnfinishedRuns(ctx)
@@ -166,7 +182,14 @@ func NewEngine(ctx context.Context, db *store.Store, bus *events.Bus) (*Engine, 
 		return nil, err
 	}
 	for _, run := range interrupted {
+		if run.Boot != "" && run.Boot != boot {
+			engine.returning = append(engine.returning, run)
+			continue
+		}
 		at := engine.now()
+		if run.Boot != "" {
+			run.Boot, run.Recovery = "", ""
+		}
 		run.Status, run.FinishedAt, run.Summary, run.Undo = store.RunFailed, &at, "Nodekeep was restarted during this run.", ""
 		if run.Recovery != "" {
 			run.Summary += " Another run brings the node back to how it was before."
@@ -228,7 +251,7 @@ func (e *Engine) Plan(ctx context.Context, user store.User, change *nodekeepv1.C
 	}
 	now := e.now()
 	view := describe(plan, now.Add(planLifetime))
-	item := &waiting{plan: plan, proto: view, kind: kind, subject: user.Subject, made: now, undoes: change.GetUndoRun().GetRunId()}
+	item := &waiting{change: change, plan: plan, proto: view, kind: kind, subject: user.Subject, made: now, undoes: change.GetUndoRun().GetRunId()}
 
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -293,7 +316,7 @@ func (e *Engine) Apply(ctx context.Context, user store.User, id string, confirm 
 		e.mu.Unlock()
 		return store.Run{}, ErrNoPlan
 	}
-	run, err := e.reserve(user, item.kind, item.plan, item.undoes)
+	run, err := e.reserve(user, item.change, item.kind, item.plan, item.undoes)
 	if err == nil {
 		delete(e.plans, id)
 	}
@@ -320,7 +343,7 @@ func (e *Engine) perform(ctx context.Context, actor string, change *nodekeepv1.C
 		return store.Run{}, errors.New("a job must not change anything")
 	}
 	e.mu.Lock()
-	run, err := e.reserve(user, kind, plan, undoes)
+	run, err := e.reserve(user, change, kind, plan, undoes)
 	e.mu.Unlock()
 	if err != nil {
 		return store.Run{}, err
@@ -346,8 +369,64 @@ func (e *Engine) Recover(ctx context.Context) error {
 	return err
 }
 
+// Repair starts a change that nobody has asked for, because the node does not work as it
+// should without it.
+func (e *Engine) Repair(ctx context.Context, change *nodekeepv1.Change) error {
+	_, err := e.perform(ctx, Recoverer, change, false, "")
+	return err
+}
+
+// Resume goes on with the runs that have restarted the node. All planners have to be there.
+func (e *Engine) Resume(ctx context.Context) error {
+	var failed error
+	for _, state := range e.returning {
+		if err := e.resume(ctx, state); err != nil {
+			at := e.now()
+			state.Status, state.FinishedAt, state.Summary, state.Recovery, state.Boot = store.RunFailed, &at, "The node has restarted, but Nodekeep could not go on.", "", ""
+			failed = errors.Join(failed, err, e.store.UpdateRun(ctx, state))
+		}
+	}
+	e.returning = nil
+	return failed
+}
+
+func (e *Engine) resume(ctx context.Context, state store.Run) error {
+	change := &nodekeepv1.Change{}
+	if err := protojson.Unmarshal([]byte(state.Recovery), change); err != nil {
+		return err
+	}
+	plan, _, err := e.plan(ctx, store.User{Subject: Recoverer, Name: Recoverer}, change)
+	if err != nil {
+		return err
+	}
+	first := slices.IndexFunc(plan.Steps, func(step Step) bool { return step.Restarts }) + 1
+	if len(plan.Steps) != len(state.Steps) || first == 0 {
+		return errors.New("the plan is not the same any more")
+	}
+	lines, err := e.store.Lines(ctx, state.ID, 0)
+	if err != nil {
+		return err
+	}
+	state.Steps[first-1].Status, state.Recovery, state.Boot = store.StepDone, "", ""
+	run := e.newRun(plan, state)
+	run.first, run.lines = first, len(lines)
+	e.mu.Lock()
+	e.running[state.ID] = run
+	e.jobs.Add(1)
+	e.mu.Unlock()
+	run.update(func(*store.Run) {})
+	run.Log("The node runs again")
+	go run.perform()
+	return nil
+}
+
+func (e *Engine) newRun(plan *Plan, state store.Run) *Run {
+	ctx, cancel := context.WithCancelCause(e.ctx)
+	return &Run{engine: e, plan: plan, state: state, ctx: ctx, cancel: cancel, changed: make(chan struct{}), watched: make(chan struct{})}
+}
+
 // reserve makes the run and takes its locks. The caller holds e.mu.
-func (e *Engine) reserve(user store.User, kind string, plan *Plan, undoes string) (*Run, error) {
+func (e *Engine) reserve(user store.User, change *nodekeepv1.Change, kind string, plan *Plan, undoes string) (*Run, error) {
 	if e.stopped {
 		return nil, ErrStopped
 	}
@@ -355,10 +434,12 @@ func (e *Engine) reserve(user store.User, kind string, plan *Plan, undoes string
 		if slices.ContainsFunc(plan.Locks, func(lock string) bool { return slices.Contains(other.plan.Locks, lock) }) {
 			return nil, ErrBusy
 		}
+		if other.plan.Exclusive || plan.Exclusive && len(other.plan.Locks) > 0 {
+			return nil, fault.Newf("“%s” is still in progress. Wait until it has ended.", other.State().Title)
+		}
 	}
-	ctx, cancel := context.WithCancelCause(e.ctx)
-	run := &Run{engine: e, plan: plan, undoes: undoes, subject: user.Subject, ctx: ctx, cancel: cancel, changed: make(chan struct{}), watched: make(chan struct{})}
-	run.state = store.Run{ID: NewID(), Kind: kind, Subject: plan.Subject, Title: plan.Title, Actor: user.Actor(), Status: store.RunRunning, StartedAt: e.now()}
+	run := e.newRun(plan, store.Run{ID: NewID(), Kind: kind, Subject: plan.Subject, Title: plan.Title, Actor: user.Actor(), Status: store.RunRunning, StartedAt: e.now()})
+	run.undoes, run.subject, run.change = undoes, user.Subject, change
 	for _, step := range plan.Steps {
 		run.state.Steps = append(run.state.Steps, store.Step{Title: step.Title, Status: store.StepPending})
 	}
@@ -468,7 +549,10 @@ func (e *Engine) Asking() *Run {
 // Close lets the runs in progress end, until ctx is done. It then cancels them.
 func (e *Engine) Close(ctx context.Context) {
 	e.mu.Lock()
-	e.stopped = true
+	if !e.stopped {
+		e.stopped = true
+		close(e.stopping)
+	}
 	e.mu.Unlock()
 	done := make(chan struct{})
 	go func() { e.jobs.Wait(); close(done) }()

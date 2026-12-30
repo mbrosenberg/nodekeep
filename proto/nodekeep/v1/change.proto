@@ -9,6 +9,7 @@ import "nodekeep/v1/docker.proto";
 import "nodekeep/v1/firewall.proto";
 import "nodekeep/v1/hardening.proto";
 import "nodekeep/v1/network.proto";
+import "nodekeep/v1/node.proto";
 import "nodekeep/v1/people.proto";
 import "nodekeep/v1/secret.proto";
 import "nodekeep/v1/security.proto";
@@ -37,7 +38,7 @@ message Change {
     SetSecretAccess set_secret_access = 16;
     ShowRecoveryKey show_recovery_key = 17;
     OpenTerminal open_terminal = 18;
-    RemoveImages remove_images = 19;
+    RemoveImage remove_image = 19;
     RemoveVolume remove_volume = 20;
     RemoveContainer remove_container = 21;
     VolumePath show_file = 22;
@@ -68,6 +69,14 @@ message Change {
     SetFirewall set_firewall = 47;
     SaveFirewallRule save_firewall_rule = 48;
     RemoveFirewallRule remove_firewall_rule = 49;
+    RestartNode restart_node = 50;
+    ShutDownNode shut_down_node = 51;
+    ChangeNode change_node = 52;
+    ChangeNodeAddress change_node_address = 53;
+    AddSshKey add_ssh_key = 54;
+    RemoveSshKey remove_ssh_key = 55;
+    ControlService control_service = 56;
+    CleanUp clean_up = 57;
   }
 }
 
@@ -283,4 +292,5 @@ enum Topic {
   TOPIC_NETWORK = 7;
   TOPIC_PEOPLE = 8;
   TOPIC_FIREWALL = 9;
+  TOPIC_NODE = 10;
 }

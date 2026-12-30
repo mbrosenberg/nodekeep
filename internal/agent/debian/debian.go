@@ -408,6 +408,9 @@ type Pending struct {
 // network, or all containers.
 var keptServices = regexp.MustCompile(`^(containerd|dbus|dbus-broker|docker|getty@.*|ifup@.*|init|networking|NetworkManager|nodekeep-agent|serial-getty@.*|systemd-(journald|logind|networkd|resolved|udevd)|user@.*|wpa_supplicant.*)(\.service)?$`)
 
+// RestartsWithNode reports whether a service only restarts together with the node.
+func RestartsWithNode(service string) bool { return keptServices.MatchString(service) }
+
 // Pending returns what still uses an older version of a package.
 func (p Packages) Pending(ctx context.Context) (Pending, error) {
 	output, err := p.Runner.Output(ctx, command.Command{Args: []string{"needrestart", "-b", "-r", "l"}, Env: []string{"DEBIAN_FRONTEND=noninteractive"}, Timeout: 2 * time.Minute})

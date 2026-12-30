@@ -1,0 +1,181 @@
+syntax = "proto3";
+
+package nodekeep.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
+
+message GetNodeRequest {}
+
+message GetNodeResponse {
+  string host_name = 1;
+  // For example "Raspberry Pi 5 Model B Rev 1.0". Empty if the computer does not say it.
+  string model = 2;
+  string operating_system = 3;
+  string kernel = 4;
+  string architecture = 5;
+  int32 cpu_count = 6;
+  uint64 memory_bytes = 7;
+  google.protobuf.Timestamp boot_time = 8;
+  // Such as "Europe/Zurich".
+  string time_zone = 9;
+  // Why the node should restart, such as "the kernel 6.12.57".
+  repeated string restart_for = 10;
+  // The settings that hold only after the next restart.
+  repeated string restart_for_rules = 11;
+  // Absent if the node has no network.
+  NodeNetwork network = 12;
+  // Those who could sign in at the node itself, over SSH.
+  repeated NodeUser users = 13;
+}
+
+// NodeNetwork is how the node is reached at home.
+message NodeNetwork {
+  string interface = 1;
+  NodeAddressing now = 2;
+  // What holds after the next restart. Absent if that is the same.
+  NodeAddressing next = 3;
+  // Why Nodekeep cannot change it. Empty if it can.
+  string blocked = 4;
+}
+
+message NodeAddressing {
+  // Whether the router decides about the address.
+  bool automatic = 1;
+  // With the length of the network, such as "192.168.1.20/24".
+  string address = 2;
+  string router = 3;
+}
+
+message NodeUser {
+  string name = 1;
+  // Whether the user may become root.
+  bool admin = 2;
+  repeated SshKey keys = 3;
+}
+
+message SshKey {
+  string fingerprint = 1;
+  // Such as "ssh-ed25519".
+  string type = 2;
+  // What it was called when it was made, such as "alex@laptop".
+  string comment = 3;
+}
+
+message ListServicesRequest {}
+
+message ListServicesResponse {
+  // Those with a problem first, then those that run.
+  repeated NodeService services = 1;
+}
+
+// NodeService is a program that systemd keeps running.
+message NodeService {
+  // Such as "ssh".
+  string name = 1;
+  string description = 2;
+  ServiceState state = 3;
+  // Zero if it is not known.
+  uint64 memory_bytes = 4;
+  // Since when it is in this state.
+  google.protobuf.Timestamp since = 5;
+  // Whether it can restart without the node.
+  bool can_restart = 6;
+  // Whether the node works without it.
+  bool can_stop = 7;
+}
+
+enum ServiceState {
+  SERVICE_STATE_UNSPECIFIED = 0;
+  SERVICE_STATE_RUNNING = 1;
+  SERVICE_STATE_STOPPED = 2;
+  SERVICE_STATE_STARTING = 3;
+  SERVICE_STATE_FAILED = 4;
+}
+
+message GetStorageRequest {}
+
+message GetStorageResponse {
+  repeated Disk disks = 1;
+  // What Nodekeep knows about the space that is used, without the volumes.
+  repeated StorageUse uses = 2;
+  // What a clean-up removes.
+  repeated StorageUse removable = 3;
+}
+
+message Disk {
+  // Such as "NVMe disk" or "SD card".
+  string title = 1;
+  string model = 2;
+  uint64 size_bytes = 3;
+  repeated DiskMount mounts = 4;
+  DiskHealth health = 5;
+  // How much of its life is used. Absent if the disk does not say it.
+  optional int32 worn_percent = 6;
+  optional int32 temperature_celsius = 7;
+}
+
+message DiskMount {
+  string path = 1;
+  uint64 used_bytes = 2;
+  uint64 total_bytes = 3;
+}
+
+enum DiskHealth {
+  // The disk does not say it.
+  DISK_HEALTH_UNSPECIFIED = 0;
+  DISK_HEALTH_GOOD = 1;
+  // It reports errors, or is about to fail.
+  DISK_HEALTH_FAILING = 2;
+}
+
+message StorageUse {
+  string title = 1;
+  uint64 size_bytes = 2;
+}
+
+// RestartNode restarts the computer. The run goes on afterwards.
+message RestartNode {}
+
+// ShutDownNode turns the computer off.
+message ShutDownNode {}
+
+message ChangeNode {
+  string host_name = 1;
+  string time_zone = 2;
+}
+
+// ChangeNodeAddress gives the node another address at home. The old one works too until the
+// next restart.
+message ChangeNodeAddress {
+  NodeAddressing addressing = 1;
+}
+
+message AddSshKey {
+  string user = 1;
+  // As it is in a file such as id_ed25519.pub.
+  string public_key = 2;
+}
+
+message RemoveSshKey {
+  string user = 1;
+  string fingerprint = 2;
+}
+
+message ControlService {
+  string name = 1;
+  ServiceAction action = 2;
+}
+
+enum ServiceAction {
+  SERVICE_ACTION_UNSPECIFIED = 0;
+  SERVICE_ACTION_RESTART = 1;
+  // It then stays stopped, also after a restart of the node.
+  SERVICE_ACTION_STOP = 2;
+  SERVICE_ACTION_START = 3;
+}
+
+// CleanUp removes what nobody needs: old images, what remains of builds and downloads, and
+// old lines of the log.
+message CleanUp {}

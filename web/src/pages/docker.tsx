@@ -1,6 +1,5 @@
 import { Link, useParams, useSearch } from '@tanstack/react-router'
 import { type FormEvent, type ReactNode, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
 import { api, Topic, useCall } from '../api'
 import type { Image } from '../gen/nodekeep/v1/docker_pb'
 import type { Container } from '../gen/nodekeep/v1/workload_pb'
@@ -13,6 +12,7 @@ import { usePropose } from '../ui/propose'
 import { stateOf } from './container-state'
 import { Power } from './power'
 import { useRunResult } from './use-run-result'
+import { useVolumeSizes } from './use-volume-sizes'
 import { useWorkloads } from './use-workloads'
 
 const topics = [Topic.DOCKER, Topic.WORKLOADS]
@@ -42,7 +42,7 @@ export function ImagesPage() {
   const images = useCall(['images'], (signal) => api.listImages({}, { signal }), { topics })
   const unused = images.data?.images.filter((image) => !needed(image)) ?? []
   return (
-    <DockerPage actions={unused.length > 0 && <ChangeButton word="Clean up" subject="images" change={{ case: 'removeImages', value: {} }} />}>
+    <DockerPage actions={unused.length > 0 && <ChangeButton word="Clean up" subject="the node" change={{ case: 'cleanUp', value: {} }} />}>
       <Load from={images}>
         {({ images }) => (
           <Section title={count(images.length, 'image')} note={unused.length > 0 && `Nobody needs ${unused.length}, which frees ${bytes(sum(unused.map((image) => Number(image.ownBytes))))}`}>
@@ -77,7 +77,7 @@ export function ImagesPage() {
                   cell: (image) =>
                     image.containers.length === 0 && (
                       <Actions>
-                        <ChangeButton compact word="Remove" subject={nameOfImage(image)} change={{ case: 'removeImages', value: { id: image.id } }} />
+                        <ChangeButton compact word="Remove" subject={nameOfImage(image)} change={{ case: 'removeImage', value: { id: image.id } }} />
                       </Actions>
                     ),
                 },
@@ -94,8 +94,7 @@ export function ImagesPage() {
 const shortName = (name: string) => (/^[0-9a-f]{64}$/.test(name) ? name.slice(0, 12) : name)
 
 export function VolumesPage() {
-  // Docker reads all folders to find out, so this comes later, and only once.
-  const { data: { sizes } = {} } = useQuery({ queryKey: ['volume-sizes'], queryFn: ({ signal }) => api.getVolumeSizes({}, { signal }), staleTime: Infinity })
+  const { data: { sizes } = {} } = useVolumeSizes()
   const volumes = useCall(['volumes'], (signal) => api.listVolumes({}, { signal }), { topics })
   return (
     <DockerPage>

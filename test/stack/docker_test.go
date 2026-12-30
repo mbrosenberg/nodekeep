@@ -27,8 +27,8 @@ func (b *browser) images() map[string]*nodekeepv1.Image {
 	return images
 }
 
-func removeImages(id string) *nodekeepv1.Change {
-	return &nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveImages{RemoveImages: &nodekeepv1.RemoveImages{Id: id}}}
+func removeImage(id string) *nodekeepv1.Change {
+	return &nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveImage{RemoveImage: &nodekeepv1.RemoveImage{Id: id}}}
 }
 
 func TestImages(t *testing.T) {
@@ -40,14 +40,14 @@ func TestImages(t *testing.T) {
 	if !slices.Equal(now.GetContainers(), []string{"photos-web"}) || len(before.GetContainers()) > 0 || !slices.Equal(before.GetKeptFor(), []string{"Photos"}) {
 		t.Errorf("images = %v and %v", now, before)
 	}
-	b.refused(removeImages(now.GetId()))
-	b.must(removeImages(""))
+	b.refused(removeImage(now.GetId()))
+	b.must(cleanUp())
 	images = b.images()
 	if images["ghcr.io/example/photos:2.4.0"] == nil || images["ghcr.io/example/tools:0.3.0"] != nil {
 		t.Errorf("images = %v", images)
 	}
-	b.refused(removeImages(""))
-	b.must(removeImages(before.GetId()))
+	b.refused(cleanUp())
+	b.must(removeImage(before.GetId()))
 	if b.images()["ghcr.io/example/photos:2.4.0"] != nil {
 		t.Error("the image is still there")
 	}

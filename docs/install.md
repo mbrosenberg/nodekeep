@@ -13,7 +13,7 @@ Nodekeep runs on Debian 13 with a 64-bit processor (arm64 or amd64), such as a R
    | `https` | Port 443 of your router leads to the node | Domains at any other provider |
    | `own` | You install the authority of the node on each device | Tests |
 
-3. **A fixed address.** Let your router always give the node the same address.
+3. **A fixed address.** Let your router always give the node the same address. You can also set a fixed one later, under Nodes.
 
 ## Install
 
@@ -56,6 +56,10 @@ An app is reachable from the internet once three things are true:
 3. **The name leads to your router.** Under Routing, "Domain and certificate", Nodekeep can keep this record current at Cloudflare. At any other provider, add an A record for `*.home.example.dev` with the public address of your router.
 
 Everything else stays at home, also when somebody knows its name.
+
+## Look after the node
+
+Under Nodes, you change its name, time zone, and address, add keys for SSH, restart its services, read its log, see the health of its disks, and make space. Restart and shut it down there too. Only the power button brings it back after `Shut down`.
 
 ## If something does not work
 

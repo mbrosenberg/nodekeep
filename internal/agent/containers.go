@@ -10,14 +10,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mbrosenberg/nodekeep/internal/agent/metrics"
-
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
+	"github.com/mbrosenberg/nodekeep/internal/agent/metrics"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
+	"github.com/mbrosenberg/nodekeep/internal/agent/system"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/internal/text"
 )
@@ -176,10 +176,6 @@ func (s *service) ListSamples(_ context.Context, req *connect.Request[nodekeepv1
 var problemLine = regexp.MustCompile(`(?i)\b(error|err|fatal|panic|critical|crit|warn|warning|exception|traceback|failed|failure|denied|refused)\b`)
 
 func (s *service) StreamLogs(ctx context.Context, req *connect.Request[nodekeepv1.StreamLogsRequest], stream *connect.ServerStream[nodekeepv1.StreamLogsResponse]) error {
-	containers, err := s.Docker.List(ctx)
-	if err != nil {
-		return err
-	}
 	type end struct {
 		err error
 		ran bool // whether the container ran at the beginning
@@ -187,30 +183,47 @@ func (s *service) StreamLogs(ctx context.Context, req *connect.Request[nodekeepv
 	tail := min(max(int(req.Msg.GetTail()), 0), maxTail)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	entries, failed := make(chan *nodekeepv1.LogEntry, 1024), make(chan end, len(req.Msg.GetContainers()))
-	following := 0
-	for _, name := range req.Msg.GetContainers() {
-		i := slices.IndexFunc(containers, func(c docker.Container) bool { return c.Name == name })
-		if i < 0 {
-			return docker.ErrNotFound
+	entries, failed := make(chan *nodekeepv1.LogEntry, 1024), make(chan end, len(req.Msg.GetContainers())+1)
+	add := func(source, message string, at time.Time, problem bool) error {
+		entry := &nodekeepv1.LogEntry{Source: source, Text: message, Problem: problem}
+		if !at.IsZero() {
+			entry.Time = timestamppb.New(at)
 		}
+		select {
+		case entries <- entry:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	following := 0
+	if req.Msg.GetNode() {
 		following++
 		go func() {
-			err := s.Docker.Logs(ctx, containers[i].ID, tail, true, func(line docker.LogLine) error {
-				message := text.Clean(line.Message)
-				entry := &nodekeepv1.LogEntry{Container: name, Text: message, Problem: problemLine.MatchString(message)}
-				if !line.Time.IsZero() {
-					entry.Time = timestamppb.New(line.Time)
-				}
-				select {
-				case entries <- entry:
-					return nil
-				case <-ctx.Done():
-					return ctx.Err()
-				}
+			err := s.System.Log(ctx, req.Msg.GetService(), tail, func(entry system.Entry) {
+				_ = add(entry.Program, text.Clean(entry.Text), entry.Time, entry.Problem) // It ends with ctx.
 			})
-			failed <- end{err, containers[i].State == "running"}
+			failed <- end{err: err}
 		}()
+	} else {
+		containers, err := s.Docker.List(ctx)
+		if err != nil {
+			return err
+		}
+		for _, name := range req.Msg.GetContainers() {
+			i := slices.IndexFunc(containers, func(c docker.Container) bool { return c.Name == name })
+			if i < 0 {
+				return docker.ErrNotFound
+			}
+			following++
+			go func() {
+				err := s.Docker.Logs(ctx, containers[i].ID, tail, true, func(line docker.LogLine) error {
+					message := text.Clean(line.Message)
+					return add(name, message, line.Time, problemLine.MatchString(message))
+				})
+				failed <- end{err, containers[i].State == "running"}
+			}()
+		}
 	}
 	for following > 0 || len(entries) > 0 {
 		var batch []*nodekeepv1.LogEntry

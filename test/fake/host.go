@@ -25,8 +25,12 @@ type Host struct {
 	inputs map[string][]string
 	// packages are the versions of those that a newer one exists for, by name.
 	packages map[string]string
-	// off are the services that are locked.
-	off []string
+	// units are the states of the services that a test has changed, by name.
+	units map[string]unit
+	// shortened tells that the old lines of the log are gone.
+	shortened bool
+	// addresses are those of the node, with the length of the network.
+	addresses []string
 	// rules are what nftables has loaded.
 	rules string
 }
@@ -61,11 +65,15 @@ func (h *Host) Output(ctx context.Context, c command.Command) ([]byte, error) {
 	case "systemd-detect-virt":
 		return []byte("none\n"), nil
 	case "systemctl":
-		if c.Args[1] == "show" {
-			return h.services(c.Args), nil
-		}
-		h.turn(c.Args[1], c.Args[len(c.Args)-1])
-		return nil, nil
+		return h.systemctl(c.Args[1:])
+	case "journalctl":
+		return h.logSize(c.Args), nil
+	case "lsblk":
+		return []byte(disks), nil
+	case "smartctl":
+		return []byte(`{"smart_status":{"passed":true},"temperature":{"current":41},"nvme_smart_health_information_log":{"percentage_used":3}}`), nil
+	case "ip", "ping", "hostnamectl", "timedatectl":
+		return h.configure(c.Args)
 	}
 	if len(c.Args) > 3 && c.Args[1] == "exec" {
 		h.mu.Lock()
@@ -81,6 +89,8 @@ func (h *Host) Output(ctx context.Context, c command.Command) ([]byte, error) {
 // Stream implements [command.Runner].
 func (h *Host) Stream(ctx context.Context, c command.Command, yield func(string)) error {
 	switch {
+	case c.Args[0] == "journalctl":
+		return journal(ctx, c.Args, yield)
 	case c.Args[0] == "apt-get":
 		return h.install(c.Args, yield)
 	case c.Args[0] == "dpkg-repack":

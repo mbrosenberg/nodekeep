@@ -768,7 +768,11 @@ type StreamLogsRequest struct {
 	// Names of the containers.
 	Containers []string `protobuf:"bytes,1,rep,name=containers,proto3" json:"containers,omitempty"`
 	// How many of the last lines to begin with, for each container.
-	Tail          int32 `protobuf:"varint,2,opt,name=tail,proto3" json:"tail,omitempty"`
+	Tail int32 `protobuf:"varint,2,opt,name=tail,proto3" json:"tail,omitempty"`
+	// Instead of containers, the log of the node itself.
+	Node bool `protobuf:"varint,3,opt,name=node,proto3" json:"node,omitempty"`
+	// Only the lines of this service of the node, such as "ssh".
+	Service       string `protobuf:"bytes,4,opt,name=service,proto3" json:"service,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -817,6 +821,20 @@ func (x *StreamLogsRequest) GetTail() int32 {
 	return 0
 }
 
+func (x *StreamLogsRequest) GetNode() bool {
+	if x != nil {
+		return x.Node
+	}
+	return false
+}
+
+func (x *StreamLogsRequest) GetService() string {
+	if x != nil {
+		return x.Service
+	}
+	return ""
+}
+
 type StreamLogsResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Entries       []*LogEntry            `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`
@@ -862,10 +880,11 @@ func (x *StreamLogsResponse) GetEntries() []*LogEntry {
 }
 
 type LogEntry struct {
-	state     protoimpl.MessageState `protogen:"open.v1"`
-	Time      *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=time,proto3" json:"time,omitempty"`
-	Container string                 `protobuf:"bytes,2,opt,name=container,proto3" json:"container,omitempty"`
-	Text      string                 `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Time  *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=time,proto3" json:"time,omitempty"`
+	// Name of the container or the program that has written it.
+	Source string `protobuf:"bytes,2,opt,name=source,proto3" json:"source,omitempty"`
+	Text   string `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
 	// Whether it looks like a problem.
 	Problem       bool `protobuf:"varint,4,opt,name=problem,proto3" json:"problem,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -909,9 +928,9 @@ func (x *LogEntry) GetTime() *timestamppb.Timestamp {
 	return nil
 }
 
-func (x *LogEntry) GetContainer() string {
+func (x *LogEntry) GetSource() string {
 	if x != nil {
-		return x.Container
+		return x.Source
 	}
 	return ""
 }
@@ -1220,17 +1239,19 @@ const file_nodekeep_v1_container_proto_rawDesc = "" +
 	"\x04time\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x04time\x12\x1f\n" +
 	"\vcpu_percent\x18\x02 \x01(\x02R\n" +
 	"cpuPercent\x12!\n" +
-	"\fmemory_bytes\x18\x03 \x01(\x04R\vmemoryBytes\"G\n" +
+	"\fmemory_bytes\x18\x03 \x01(\x04R\vmemoryBytes\"u\n" +
 	"\x11StreamLogsRequest\x12\x1e\n" +
 	"\n" +
 	"containers\x18\x01 \x03(\tR\n" +
 	"containers\x12\x12\n" +
-	"\x04tail\x18\x02 \x01(\x05R\x04tail\"E\n" +
+	"\x04tail\x18\x02 \x01(\x05R\x04tail\x12\x12\n" +
+	"\x04node\x18\x03 \x01(\bR\x04node\x12\x18\n" +
+	"\aservice\x18\x04 \x01(\tR\aservice\"E\n" +
 	"\x12StreamLogsResponse\x12/\n" +
-	"\aentries\x18\x01 \x03(\v2\x15.nodekeep.v1.LogEntryR\aentries\"\x86\x01\n" +
+	"\aentries\x18\x01 \x03(\v2\x15.nodekeep.v1.LogEntryR\aentries\"\x80\x01\n" +
 	"\bLogEntry\x12.\n" +
-	"\x04time\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x04time\x12\x1c\n" +
-	"\tcontainer\x18\x02 \x01(\tR\tcontainer\x12\x12\n" +
+	"\x04time\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x04time\x12\x16\n" +
+	"\x06source\x18\x02 \x01(\tR\x06source\x12\x12\n" +
 	"\x04text\x18\x03 \x01(\tR\x04text\x12\x18\n" +
 	"\aproblem\x18\x04 \x01(\bR\aproblem\",\n" +
 	"\fOpenTerminal\x12\x1c\n" +

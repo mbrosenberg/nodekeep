@@ -614,29 +614,28 @@ func (x *VolumeFile) GetChangeTime() *timestamppb.Timestamp {
 	return nil
 }
 
-// RemoveImages removes images that no container uses.
-type RemoveImages struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// Empty for all that nobody needs.
-	Id            string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+// RemoveImage removes an image that no container uses.
+type RemoveImage struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *RemoveImages) Reset() {
-	*x = RemoveImages{}
+func (x *RemoveImage) Reset() {
+	*x = RemoveImage{}
 	mi := &file_nodekeep_v1_docker_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *RemoveImages) String() string {
+func (x *RemoveImage) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*RemoveImages) ProtoMessage() {}
+func (*RemoveImage) ProtoMessage() {}
 
-func (x *RemoveImages) ProtoReflect() protoreflect.Message {
+func (x *RemoveImage) ProtoReflect() protoreflect.Message {
 	mi := &file_nodekeep_v1_docker_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -648,12 +647,12 @@ func (x *RemoveImages) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use RemoveImages.ProtoReflect.Descriptor instead.
-func (*RemoveImages) Descriptor() ([]byte, []int) {
+// Deprecated: Use RemoveImage.ProtoReflect.Descriptor instead.
+func (*RemoveImage) Descriptor() ([]byte, []int) {
 	return file_nodekeep_v1_docker_proto_rawDescGZIP(), []int{11}
 }
 
-func (x *RemoveImages) GetId() string {
+func (x *RemoveImage) GetId() string {
 	if x != nil {
 		return x.Id
 	}
@@ -921,8 +920,8 @@ const file_nodekeep_v1_docker_proto_rawDesc = "" +
 	"\n" +
 	"size_bytes\x18\x03 \x01(\x04R\tsizeBytes\x12;\n" +
 	"\vchange_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"changeTime\"\x1e\n" +
-	"\fRemoveImages\x12\x0e\n" +
+	"changeTime\"\x1d\n" +
+	"\vRemoveImage\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\"\n" +
 	"\fRemoveVolume\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\"%\n" +
@@ -962,7 +961,7 @@ var file_nodekeep_v1_docker_proto_goTypes = []any{
 	(*ListVolumeFilesRequest)(nil),  // 8: nodekeep.v1.ListVolumeFilesRequest
 	(*ListVolumeFilesResponse)(nil), // 9: nodekeep.v1.ListVolumeFilesResponse
 	(*VolumeFile)(nil),              // 10: nodekeep.v1.VolumeFile
-	(*RemoveImages)(nil),            // 11: nodekeep.v1.RemoveImages
+	(*RemoveImage)(nil),             // 11: nodekeep.v1.RemoveImage
 	(*RemoveVolume)(nil),            // 12: nodekeep.v1.RemoveVolume
 	(*RemoveContainer)(nil),         // 13: nodekeep.v1.RemoveContainer
 	(*ChangeFile)(nil),              // 14: nodekeep.v1.ChangeFile

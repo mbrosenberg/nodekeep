@@ -11,7 +11,7 @@ export function Root() {
 }
 
 function SignedIn({ href }: { href: string }) {
-  const session = useCall(['session'], (signal) => api.getSession({}, { signal }), { topics: [Topic.RUNS] })
+  const session = useCall(['session'], (signal) => api.getSession({}, { signal }), { topics: [Topic.RUNS, Topic.NODE] })
   if (isSignedOut(session.error)) return <Navigate to="/sign-in" search={{ return_to: href }} />
   return (
     <Load from={session}>

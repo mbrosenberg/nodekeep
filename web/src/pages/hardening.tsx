@@ -5,6 +5,7 @@ import { TextField } from '../ui/form'
 import { when } from '../ui/format'
 import { Empty, Lines, Load, Section, Status, type Tone } from '../ui/parts'
 import { usePropose } from '../ui/propose'
+import { RestartNote } from './restart-note'
 import { SecurityFrame } from './security'
 import { useHardening } from './vulnerabilities'
 
@@ -44,6 +45,7 @@ function Rules({ data }: { data: ListHardeningResponse }) {
   const groups = [...new Set(data.rules.map((rule) => rule.group))]
   return (
     <>
+      <RestartNote rules={data.rules.filter((rule) => rule.state === HardeningState.RESTART).map((rule) => rule.title)} />
       <div className="flex flex-wrap items-center gap-2">
         <Filters filters={filters.map(({ title, matches }) => `${title} ${data.rules.filter(matches).length}`)} chosen={filter} onChoose={setFilter} />
         {fixable.length > 1 && <Button word="Fix all" className="ml-auto" disabled={propose.isPending} onClick={() => propose.mutate({ case: 'fixHardening', value: {} })} />}

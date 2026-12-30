@@ -4,7 +4,7 @@ import { api, Topic, useCall } from '../api'
 import type { App, AppService } from '../gen/nodekeep/v1/app_pb'
 import type { Container, Workload } from '../gen/nodekeep/v1/workload_pb'
 import { Actions, Button, ButtonLink, ChangeButton, ServerLink } from '../ui/action'
-import { ContainerLog } from '../ui/container-log'
+import { LiveLog } from '../ui/live-log'
 import { Fields, TextField, Toggle } from '../ui/form'
 import { count, nameOf, when } from '../ui/format'
 import { Columns, Difference, Facts, Lines, Load, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
@@ -272,7 +272,7 @@ export function AppConfigurationPage() {
 }
 
 export function AppLogsPage() {
-  return <AppPage>{({ app, workload }) => workload && <ContainerLog name={app.name} containers={workload.containers.map((container) => container.name)} />}</AppPage>
+  return <AppPage>{({ app, workload }) => workload && <LiveLog name={app.name} from={{ containers: workload.containers.map((container) => container.name) }} />}</AppPage>
 }
 
 export function AppVersionsPage() {

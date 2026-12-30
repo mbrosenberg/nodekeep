@@ -206,67 +206,65 @@ func (s *service) GetVolumeSizes(ctx context.Context, _ *connect.Request[nodekee
 }
 
 func (s *service) registerDocker() {
-	s.Changes.Handle("remove_images", s.planRemoveImages)
+	s.Changes.Handle("remove_image", s.planRemoveImage)
 	s.Changes.Handle("remove_volume", s.planRemoveVolume)
 	s.Changes.Handle("remove_container", s.planRemoveContainer)
 }
 
-func (s *service) planRemoveImages(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
+func (s *service) planRemoveImage(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 	images, err := s.images(ctx)
 	if err != nil {
 		return nil, err
 	}
-	plan := &change.Plan{
-		Title: "Remove the images that nobody needs", Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_DOCKER}, Locks: []string{"images"},
-		OnFailure: "The images that are removed already stay removed. Nodekeep downloads them again if an app needs them.",
+	i := slices.IndexFunc(images, func(image usedImage) bool { return image.ID == c.GetRemoveImage().GetId() })
+	if i < 0 {
+		return nil, fault.New("This image is not here any more.")
 	}
-	id := c.GetRemoveImages().GetId()
-	var freed uint64
-	var now []usedImage // when the run begins, because an app may need one of them since the plan
+	image := images[i]
+	if len(image.containers) > 0 {
+		return nil, fault.Newf("%s runs with this image.", image.containers[0])
+	}
+	plan := &change.Plan{
+		Title: "Remove " + image.title(), Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_DOCKER}, Locks: []string{imagesLock},
+		Differences: []*nodekeepv1.Difference{{Label: "Free again", After: text.Size(image.Own)}}, Summary: text.Size(image.Own) + " are free again.",
+		Steps: []change.Step{{Title: "Remove " + image.title(), Do: func(ctx context.Context, _ *change.Run) error {
+			return s.removeImages(ctx, func(now usedImage) (bool, error) {
+				if now.ID != image.ID {
+					return false, nil
+				}
+				if len(now.containers) > 0 { // Docker would take away its other names before it refuses the last one.
+					return false, fault.Newf("%s runs with this image.", now.containers[0])
+				}
+				return true, nil
+			})
+		}}},
+	}
+	if len(image.keptFor) > 0 {
+		plan.Warnings = []string{"To go back to the version before, " + strings.Join(image.keptFor, " and ") + " would have to download it again."}
+	}
+	return plan, nil
+}
+
+const imagesLock = "images"
+
+// removeImages removes the images that wanted says, as they are now.
+func (s *service) removeImages(ctx context.Context, wanted func(usedImage) (bool, error)) error {
+	images, err := s.images(ctx)
+	if err != nil {
+		return err
+	}
 	for _, image := range images {
-		if id != "" && image.ID != id || id == "" && image.needed() {
-			continue
+		remove, err := wanted(image)
+		if err != nil {
+			return err
 		}
-		if len(image.containers) > 0 {
-			return nil, fault.Newf("%s runs with this image.", image.containers[0])
-		}
-		if len(image.keptFor) > 0 {
-			plan.Warnings = append(plan.Warnings, "To go back to the version before, "+strings.Join(image.keptFor, " and ")+" would have to download it again.")
-		}
-		freed += image.Own
-		plan.Steps = append(plan.Steps, change.Step{Title: "Remove " + image.title(), Do: func(ctx context.Context, run *change.Run) error {
-			if now == nil {
-				if now, err = s.images(ctx); err != nil {
-					return err
-				}
-			}
-			// Docker would take away its other names before it refuses the last one.
-			if i := slices.IndexFunc(now, func(other usedImage) bool { return other.ID == image.ID }); i >= 0 {
-				if id != "" && len(now[i].containers) > 0 {
-					return fault.Newf("%s runs with this image.", now[i].containers[0])
-				}
-				if id == "" && now[i].needed() {
-					run.Warn(image.title() + " stays, because it is needed by now.")
-					return nil
-				}
-			}
+		if remove {
 			if err := s.Docker.RemoveImage(ctx, image.ID); err != nil && !errors.Is(err, docker.ErrNotFound) {
 				return err
 			}
-			return nil
-		}})
+		}
 	}
-	switch {
-	case len(plan.Steps) == 0 && id != "":
-		return nil, fault.New("This image is not here any more.")
-	case len(plan.Steps) == 0:
-		return nil, fault.New("There is nothing to clean up. All images are in use, or kept to go back to.")
-	case id != "":
-		plan.Title = plan.Steps[0].Title
-	}
-	plan.Differences = []*nodekeepv1.Difference{{Label: "Free again", After: text.Size(freed)}}
-	plan.Summary = text.Size(freed) + " are free again."
-	return plan, nil
+	return nil
 }
 
 func (s *service) findVolume(ctx context.Context, name string) (docker.Volume, error) {

@@ -23,7 +23,7 @@ func newEngine(t *testing.T) (*Engine, *store.Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	engine, err := NewEngine(t.Context(), db, &events.Bus{})
+	engine, err := NewEngine(t.Context(), db, &events.Bus{}, "first")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,7 +288,7 @@ func TestInterruptedRunsHaveFailed(t *testing.T) {
 	if err := db.AddRun(t.Context(), store.Run{ID: "old", Status: store.RunRunning, StartedAt: time.Now(), Undo: "{}"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NewEngine(t.Context(), db, &events.Bus{}); err != nil {
+	if _, err := NewEngine(t.Context(), db, &events.Bus{}, "first"); err != nil {
 		t.Fatal(err)
 	}
 	if run, err := db.Run(t.Context(), "old"); err != nil || run.Status != store.RunFailed || run.FinishedAt == nil || CanUndo(run) {
@@ -381,7 +381,7 @@ func TestRecovery(t *testing.T) {
 	works := false
 	repair := func() store.Run {
 		t.Helper()
-		next, err := NewEngine(t.Context(), db, &events.Bus{})
+		next, err := NewEngine(t.Context(), db, &events.Bus{}, "first")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -432,5 +432,66 @@ func TestNobodyAgreesAfterTheTrial(t *testing.T) {
 	wait(t, engine, apply(t, engine, restart("photos")).ID)
 	if !errors.Is(late, ErrNoTrial) {
 		t.Errorf("Keep() while the step goes back = %v", late)
+	}
+}
+
+func TestRestartOfTheNode(t *testing.T) {
+	engine, db := newEngine(t)
+	restarted := make(chan struct{})
+	var after bool
+	plan := func() *Plan {
+		return &Plan{Title: "Restart", Exclusive: true, Locks: []string{"node"}, Steps: []Step{
+			{Title: "Restart", Restarts: true, Do: func(context.Context, *Run) error { close(restarted); return nil }},
+			{Title: "Look", Do: func(context.Context, *Run) error { after = true; return nil }},
+		}}
+	}
+	handle(engine, plan)
+	engine.Handle("stop", func(context.Context, store.User, *nodekeepv1.Change) (*Plan, error) {
+		return &Plan{Locks: []string{"app"}, Steps: []Step{{Title: "Stop"}}}, nil
+	})
+	run := apply(t, engine, restart("node"))
+	<-restarted
+	other, err := engine.Plan(t.Context(), alex, stop("photos"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := engine.Apply(t.Context(), alex, other.GetId(), always); err == nil {
+		t.Error("something changes while the node restarts")
+	}
+	engine.Close(t.Context()) // It must not wait for the timeout of the restart.
+	if state, err := db.Run(t.Context(), run.ID); err != nil || state.Status != store.RunRunning || after {
+		t.Fatalf("run = %+v, %v", state, err)
+	}
+
+	next, err := NewEngine(t.Context(), db, &events.Bus{}, "second")
+	if err != nil {
+		t.Fatal(err)
+	}
+	handle(next, plan)
+	if err := next.Resume(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	next.Close(t.Context())
+	state, err := db.Run(t.Context(), run.ID)
+	if err != nil || state.Status != store.RunSucceeded || !after || state.Boot != "" || state.Recovery != "" || state.Steps[0].Status != store.StepDone || state.Steps[1].Status != store.StepDone {
+		t.Errorf("run = %+v, %v", state, err)
+	}
+}
+
+// The agent can end without the node, such as after a crash.
+func TestRestartThatDidNotHappen(t *testing.T) {
+	engine, db := newEngine(t)
+	restarted := make(chan struct{})
+	handle(engine, func() *Plan {
+		return &Plan{Steps: []Step{{Title: "Restart", Restarts: true, Do: func(context.Context, *Run) error { close(restarted); return nil }}}}
+	})
+	run := apply(t, engine, restart("node"))
+	<-restarted
+	engine.Close(t.Context())
+	if _, err := NewEngine(t.Context(), db, &events.Bus{}, "first"); err != nil {
+		t.Fatal(err)
+	}
+	if state, err := db.Run(t.Context(), run.ID); err != nil || state.Status != store.RunFailed || state.Recovery != "" {
+		t.Errorf("run = %+v, %v", state, err)
 	}
 }

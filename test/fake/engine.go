@@ -97,6 +97,8 @@ func (c *Container) start() {
 
 // Engine answers like the API of Docker.
 type Engine struct {
+	// pruned tells that nothing remains of builds.
+	pruned     bool
 	mu         sync.Mutex
 	Containers []*Container
 	// Images are the names of images that no container has to use.
@@ -228,6 +230,9 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	switch {
+	case parts[0] == "build":
+		e.pruned = true
+		respond(w, http.StatusOK, map[string]any{"SpaceReclaimed": 310 << 20})
 	case parts[0] == "system":
 		e.usage(w, r.URL.Query().Get("type"))
 	case parts[0] == "volumes":
@@ -364,7 +369,11 @@ func (e *Engine) usage(w http.ResponseWriter, kind string) {
 			volumes = append(volumes, volume)
 		}
 	}
-	respond(w, http.StatusOK, map[string]any{"Images": images, "Volumes": volumes})
+	builds := []map[string]any{}
+	if !e.pruned {
+		builds = append(builds, map[string]any{"Size": 310 << 20})
+	}
+	respond(w, http.StatusOK, map[string]any{"Images": images, "Volumes": volumes, "BuildCache": builds, "LayersSize": len(e.images()) * 60 << 20})
 }
 
 func (e *Engine) describe(volume string) map[string]any {

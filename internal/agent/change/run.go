@@ -28,6 +28,8 @@ const (
 
 var (
 	errCanceled = errors.New("the run was canceled")
+	// errRestarts tells that the run goes on after the restart of the node.
+	errRestarts = errors.New("the node restarts")
 	errNotKept  = errors.New("nobody has pressed Keep in time")
 )
 
@@ -38,8 +40,12 @@ type Run struct {
 	undoes string
 	// subject is the user who started the run.
 	subject string
-	ctx     context.Context
-	cancel  context.CancelCauseFunc
+	// change is what the plan is about.
+	change *nodekeepv1.Change
+	// first is the step with which the run begins, or goes on.
+	first  int
+	ctx    context.Context
+	cancel context.CancelCauseFunc
 
 	mu    sync.Mutex
 	state store.Run
@@ -257,6 +263,9 @@ func (r *Run) perform() {
 	defer r.engine.finish(r)
 
 	failed, err := r.steps()
+	if errors.Is(err, errRestarts) {
+		return
+	}
 	status, summary := store.RunSucceeded, cmp.Or(r.State().Summary, r.plan.Summary, "Done.")
 	undo := ""
 	if err == nil {
@@ -284,7 +293,7 @@ func (r *Run) perform() {
 	r.update(func(state *store.Run) {
 		at := r.engine.now()
 		state.Status, state.Summary, state.FinishedAt, state.Undo = status, summary, &at, undo
-		state.Recovery = ""
+		state.Recovery, state.Boot = "", ""
 	})
 	ctx := context.WithoutCancel(r.ctx)
 	if status == store.RunSucceeded && r.undoes != "" {
@@ -306,7 +315,8 @@ func (r *Run) perform() {
 
 // steps performs the steps in order. It returns the index of the one that failed.
 func (r *Run) steps() (int, error) {
-	for i, step := range r.plan.Steps {
+	for i := r.first; i < len(r.plan.Steps); i++ {
+		step := r.plan.Steps[i]
 		if err := context.Cause(r.ctx); err != nil {
 			return i - 1, err
 		}
@@ -320,6 +330,9 @@ func (r *Run) steps() (int, error) {
 			}
 		}
 		err := guard(func() error {
+			if step.Restarts {
+				return r.restart(step)
+			}
 			err := step.Do(r.ctx, r)
 			if err == nil && step.Recovery != nil {
 				err = r.setRecovery(step.Recovery)
@@ -330,6 +343,9 @@ func (r *Run) steps() (int, error) {
 			return err
 		})
 		if err != nil {
+			if errors.Is(err, errRestarts) {
+				return i, err
+			}
 			r.setStep(i, store.StepFailed)
 			if cause := context.Cause(r.ctx); cause != nil {
 				err = cause
@@ -339,6 +355,27 @@ func (r *Run) steps() (int, error) {
 		r.setStep(i, store.StepDone)
 	}
 	return len(r.plan.Steps), nil
+}
+
+// restart performs a step that restarts the node, and waits for the end of the agent.
+func (r *Run) restart(step Step) error {
+	next, err := encode(r.change)
+	if err != nil {
+		return err
+	}
+	r.update(func(state *store.Run) { state.Recovery, state.Boot = next, r.engine.boot })
+	if err := r.engine.store.Sync(context.WithoutCancel(r.ctx)); err != nil {
+		return err
+	}
+	if err := step.Do(r.ctx, r); err != nil {
+		return err
+	}
+	select {
+	case <-r.engine.stopping:
+		return errRestarts
+	case <-time.After(restartTimeout):
+		return errors.New("the node did not restart")
+	}
 }
 
 // takeBack undoes the steps up to last, in reverse order. It continues after an error,

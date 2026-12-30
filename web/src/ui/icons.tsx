@@ -147,6 +147,12 @@ const paths = {
       <path d="M12 5v14M5 12h14" />
     </>
   ),
+  power: (
+    <>
+      <path d="M12 3v9" />
+      <path d="M7 6.5a8 8 0 1010 0" />
+    </>
+  ),
   restart: (
     <>
       <path d="M20 12a8 8 0 1 1-3-6.2" />

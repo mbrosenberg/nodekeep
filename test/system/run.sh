@@ -28,7 +28,7 @@ mode=${1:-}
 [[ $mode == vm || $mode == container ]] || die "Usage: $0 vm|container"
 work=$(mktemp -d)
 
-# Each mode has the functions start, run, address, restart, and stop. run executes a
+# Each mode has the functions start, run, address, and stop. run executes a
 # command as root on the machine, with the standard input of the caller. address prints
 # where this computer reaches port 443 of the machine.
 
@@ -44,12 +44,12 @@ CMD ["/sbin/init"]
 EOF
   stop_container
   # Docker inside needs its own file system, because it cannot use an overlay on an overlay.
-  docker run --detach --name "$name" --privileged --cgroupns private --memory 2g --memory-swap 3g \
+  # A restart from inside ends the container.
+  docker run --detach --name "$name" --restart unless-stopped --privileged --cgroupns private --memory 2g --memory-swap 3g \
     --tmpfs /run --tmpfs /tmp:exec --volume /var/lib/docker --volume /var/lib/containerd "$name" >/dev/null
 }
 run_container() { docker exec --interactive "$name" bash -c "$1"; }
 address_container() { docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}:443' "$name"; }
-restart_container() { docker restart --time 60 "$name" >/dev/null; }
 stop_container() { docker rm --force --volumes "$name" >/dev/null 2>&1 || true; }
 
 start_vm() {
@@ -86,14 +86,12 @@ run_vm() {
     debian@127.0.0.1 "sudo bash -c $(printf '%q' "$1")"
 }
 address_vm() { echo "127.0.0.1:$web_port"; }
-# /run is empty after a boot, so the mark tells that the old system still runs.
-restart_vm() { run_vm 'touch /run/nodekeep-test-old-boot; systemctl reboot' || true; }
 stop_vm() { if [[ -f $work/pid ]]; then kill "$(cat "$work/pid")" 2>/dev/null || true; fi; }
 
 wait_for_machine() {
   local state
   for _ in {1..150}; do
-    state=$("run_$mode" 'test ! -e /run/nodekeep-test-old-boot && systemctl is-system-running' </dev/null 2>/dev/null || true)
+    state=$("run_$mode" 'systemctl is-system-running' </dev/null 2>/dev/null || true)
     if [[ $state == running || $state == degraded ]]; then return; fi
     sleep 2
   done
@@ -140,14 +138,11 @@ tar --create --directory "$work/files" . |
 phase prepare
 phase install
 phase check
-step "Add a passkey, sign in, confirm a change, open an app, patch a package, harden the node, and close its ports"
+step "Add a passkey, sign in, confirm a change, open an app, patch a package, harden the node, close its ports, and restart it"
 link=$(phase link | tail -n 1)
 NODEKEEP_TEST_ADDRESS=$("address_$mode") NODEKEEP_TEST_LINK=$link pnpm --dir "$directory/../../web" e2e:system
+phase restarted
 phase patched
-phase closed
-phase hardened
-step "Restart the machine"
-"restart_$mode"
-wait_for_machine
 phase check
 phase closed
+phase hardened

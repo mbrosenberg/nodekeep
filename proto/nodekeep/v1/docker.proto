@@ -71,9 +71,8 @@ message VolumeFile {
   google.protobuf.Timestamp change_time = 4;
 }
 
-// RemoveImages removes images that no container uses.
-message RemoveImages {
-  // Empty for all that nobody needs.
+// RemoveImage removes an image that no container uses.
+message RemoveImage {
   string id = 1;
 }
 

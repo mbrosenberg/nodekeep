@@ -203,21 +203,23 @@ const (
 	Topic_TOPIC_NETWORK     Topic = 7
 	Topic_TOPIC_PEOPLE      Topic = 8
 	Topic_TOPIC_FIREWALL    Topic = 9
+	Topic_TOPIC_NODE        Topic = 10
 )
 
 // Enum value maps for Topic.
 var (
 	Topic_name = map[int32]string{
-		0: "TOPIC_UNSPECIFIED",
-		1: "TOPIC_RUNS",
-		2: "TOPIC_WORKLOADS",
-		3: "TOPIC_SECRETS",
-		4: "TOPIC_DOCKER",
-		5: "TOPIC_SECURITY",
-		6: "TOPIC_HARDENING",
-		7: "TOPIC_NETWORK",
-		8: "TOPIC_PEOPLE",
-		9: "TOPIC_FIREWALL",
+		0:  "TOPIC_UNSPECIFIED",
+		1:  "TOPIC_RUNS",
+		2:  "TOPIC_WORKLOADS",
+		3:  "TOPIC_SECRETS",
+		4:  "TOPIC_DOCKER",
+		5:  "TOPIC_SECURITY",
+		6:  "TOPIC_HARDENING",
+		7:  "TOPIC_NETWORK",
+		8:  "TOPIC_PEOPLE",
+		9:  "TOPIC_FIREWALL",
+		10: "TOPIC_NODE",
 	}
 	Topic_value = map[string]int32{
 		"TOPIC_UNSPECIFIED": 0,
@@ -230,6 +232,7 @@ var (
 		"TOPIC_NETWORK":     7,
 		"TOPIC_PEOPLE":      8,
 		"TOPIC_FIREWALL":    9,
+		"TOPIC_NODE":        10,
 	}
 )
 
@@ -283,7 +286,7 @@ type Change struct {
 	//	*Change_SetSecretAccess
 	//	*Change_ShowRecoveryKey
 	//	*Change_OpenTerminal
-	//	*Change_RemoveImages
+	//	*Change_RemoveImage
 	//	*Change_RemoveVolume
 	//	*Change_RemoveContainer
 	//	*Change_ShowFile
@@ -314,6 +317,14 @@ type Change struct {
 	//	*Change_SetFirewall
 	//	*Change_SaveFirewallRule
 	//	*Change_RemoveFirewallRule
+	//	*Change_RestartNode
+	//	*Change_ShutDownNode
+	//	*Change_ChangeNode
+	//	*Change_ChangeNodeAddress
+	//	*Change_AddSshKey
+	//	*Change_RemoveSshKey
+	//	*Change_ControlService
+	//	*Change_CleanUp
 	Change        isChange_Change `protobuf_oneof:"change"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -509,10 +520,10 @@ func (x *Change) GetOpenTerminal() *OpenTerminal {
 	return nil
 }
 
-func (x *Change) GetRemoveImages() *RemoveImages {
+func (x *Change) GetRemoveImage() *RemoveImage {
 	if x != nil {
-		if x, ok := x.Change.(*Change_RemoveImages); ok {
-			return x.RemoveImages
+		if x, ok := x.Change.(*Change_RemoveImage); ok {
+			return x.RemoveImage
 		}
 	}
 	return nil
@@ -788,6 +799,78 @@ func (x *Change) GetRemoveFirewallRule() *RemoveFirewallRule {
 	return nil
 }
 
+func (x *Change) GetRestartNode() *RestartNode {
+	if x != nil {
+		if x, ok := x.Change.(*Change_RestartNode); ok {
+			return x.RestartNode
+		}
+	}
+	return nil
+}
+
+func (x *Change) GetShutDownNode() *ShutDownNode {
+	if x != nil {
+		if x, ok := x.Change.(*Change_ShutDownNode); ok {
+			return x.ShutDownNode
+		}
+	}
+	return nil
+}
+
+func (x *Change) GetChangeNode() *ChangeNode {
+	if x != nil {
+		if x, ok := x.Change.(*Change_ChangeNode); ok {
+			return x.ChangeNode
+		}
+	}
+	return nil
+}
+
+func (x *Change) GetChangeNodeAddress() *ChangeNodeAddress {
+	if x != nil {
+		if x, ok := x.Change.(*Change_ChangeNodeAddress); ok {
+			return x.ChangeNodeAddress
+		}
+	}
+	return nil
+}
+
+func (x *Change) GetAddSshKey() *AddSshKey {
+	if x != nil {
+		if x, ok := x.Change.(*Change_AddSshKey); ok {
+			return x.AddSshKey
+		}
+	}
+	return nil
+}
+
+func (x *Change) GetRemoveSshKey() *RemoveSshKey {
+	if x != nil {
+		if x, ok := x.Change.(*Change_RemoveSshKey); ok {
+			return x.RemoveSshKey
+		}
+	}
+	return nil
+}
+
+func (x *Change) GetControlService() *ControlService {
+	if x != nil {
+		if x, ok := x.Change.(*Change_ControlService); ok {
+			return x.ControlService
+		}
+	}
+	return nil
+}
+
+func (x *Change) GetCleanUp() *CleanUp {
+	if x != nil {
+		if x, ok := x.Change.(*Change_CleanUp); ok {
+			return x.CleanUp
+		}
+	}
+	return nil
+}
+
 type isChange_Change interface {
 	isChange_Change()
 }
@@ -860,8 +943,8 @@ type Change_OpenTerminal struct {
 	OpenTerminal *OpenTerminal `protobuf:"bytes,18,opt,name=open_terminal,json=openTerminal,proto3,oneof"`
 }
 
-type Change_RemoveImages struct {
-	RemoveImages *RemoveImages `protobuf:"bytes,19,opt,name=remove_images,json=removeImages,proto3,oneof"`
+type Change_RemoveImage struct {
+	RemoveImage *RemoveImage `protobuf:"bytes,19,opt,name=remove_image,json=removeImage,proto3,oneof"`
 }
 
 type Change_RemoveVolume struct {
@@ -984,6 +1067,38 @@ type Change_RemoveFirewallRule struct {
 	RemoveFirewallRule *RemoveFirewallRule `protobuf:"bytes,49,opt,name=remove_firewall_rule,json=removeFirewallRule,proto3,oneof"`
 }
 
+type Change_RestartNode struct {
+	RestartNode *RestartNode `protobuf:"bytes,50,opt,name=restart_node,json=restartNode,proto3,oneof"`
+}
+
+type Change_ShutDownNode struct {
+	ShutDownNode *ShutDownNode `protobuf:"bytes,51,opt,name=shut_down_node,json=shutDownNode,proto3,oneof"`
+}
+
+type Change_ChangeNode struct {
+	ChangeNode *ChangeNode `protobuf:"bytes,52,opt,name=change_node,json=changeNode,proto3,oneof"`
+}
+
+type Change_ChangeNodeAddress struct {
+	ChangeNodeAddress *ChangeNodeAddress `protobuf:"bytes,53,opt,name=change_node_address,json=changeNodeAddress,proto3,oneof"`
+}
+
+type Change_AddSshKey struct {
+	AddSshKey *AddSshKey `protobuf:"bytes,54,opt,name=add_ssh_key,json=addSshKey,proto3,oneof"`
+}
+
+type Change_RemoveSshKey struct {
+	RemoveSshKey *RemoveSshKey `protobuf:"bytes,55,opt,name=remove_ssh_key,json=removeSshKey,proto3,oneof"`
+}
+
+type Change_ControlService struct {
+	ControlService *ControlService `protobuf:"bytes,56,opt,name=control_service,json=controlService,proto3,oneof"`
+}
+
+type Change_CleanUp struct {
+	CleanUp *CleanUp `protobuf:"bytes,57,opt,name=clean_up,json=cleanUp,proto3,oneof"`
+}
+
 func (*Change_UndoRun) isChange_Change() {}
 
 func (*Change_Restart) isChange_Change() {}
@@ -1018,7 +1133,7 @@ func (*Change_ShowRecoveryKey) isChange_Change() {}
 
 func (*Change_OpenTerminal) isChange_Change() {}
 
-func (*Change_RemoveImages) isChange_Change() {}
+func (*Change_RemoveImage) isChange_Change() {}
 
 func (*Change_RemoveVolume) isChange_Change() {}
 
@@ -1079,6 +1194,22 @@ func (*Change_SetFirewall) isChange_Change() {}
 func (*Change_SaveFirewallRule) isChange_Change() {}
 
 func (*Change_RemoveFirewallRule) isChange_Change() {}
+
+func (*Change_RestartNode) isChange_Change() {}
+
+func (*Change_ShutDownNode) isChange_Change() {}
+
+func (*Change_ChangeNode) isChange_Change() {}
+
+func (*Change_ChangeNodeAddress) isChange_Change() {}
+
+func (*Change_AddSshKey) isChange_Change() {}
+
+func (*Change_RemoveSshKey) isChange_Change() {}
+
+func (*Change_ControlService) isChange_Change() {}
+
+func (*Change_CleanUp) isChange_Change() {}
 
 // Several changes happen one after the other. Only an undo needs that.
 type Several struct {
@@ -2532,7 +2663,7 @@ var File_nodekeep_v1_change_proto protoreflect.FileDescriptor
 
 const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\n" +
-	"\x18nodekeep/v1/change.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x15nodekeep/v1/app.proto\x1a\x1bnodekeep/v1/container.proto\x1a\x18nodekeep/v1/docker.proto\x1a\x1anodekeep/v1/firewall.proto\x1a\x1bnodekeep/v1/hardening.proto\x1a\x19nodekeep/v1/network.proto\x1a\x18nodekeep/v1/people.proto\x1a\x18nodekeep/v1/secret.proto\x1a\x1anodekeep/v1/security.proto\x1a\x1anodekeep/v1/settings.proto\"\xaf\x18\n" +
+	"\x18nodekeep/v1/change.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x15nodekeep/v1/app.proto\x1a\x1bnodekeep/v1/container.proto\x1a\x18nodekeep/v1/docker.proto\x1a\x1anodekeep/v1/firewall.proto\x1a\x1bnodekeep/v1/hardening.proto\x1a\x19nodekeep/v1/network.proto\x1a\x16nodekeep/v1/node.proto\x1a\x18nodekeep/v1/people.proto\x1a\x18nodekeep/v1/secret.proto\x1a\x1anodekeep/v1/security.proto\x1a\x1anodekeep/v1/settings.proto\"\xb4\x1c\n" +
 	"\x06Change\x121\n" +
 	"\bundo_run\x18\x01 \x01(\v2\x14.nodekeep.v1.UndoRunH\x00R\aundoRun\x127\n" +
 	"\arestart\x18\x02 \x01(\v2\x1b.nodekeep.v1.WorkloadTargetH\x00R\arestart\x121\n" +
@@ -2554,8 +2685,8 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"showSecret\x12J\n" +
 	"\x11set_secret_access\x18\x10 \x01(\v2\x1c.nodekeep.v1.SetSecretAccessH\x00R\x0fsetSecretAccess\x12J\n" +
 	"\x11show_recovery_key\x18\x11 \x01(\v2\x1c.nodekeep.v1.ShowRecoveryKeyH\x00R\x0fshowRecoveryKey\x12@\n" +
-	"\ropen_terminal\x18\x12 \x01(\v2\x19.nodekeep.v1.OpenTerminalH\x00R\fopenTerminal\x12@\n" +
-	"\rremove_images\x18\x13 \x01(\v2\x19.nodekeep.v1.RemoveImagesH\x00R\fremoveImages\x12@\n" +
+	"\ropen_terminal\x18\x12 \x01(\v2\x19.nodekeep.v1.OpenTerminalH\x00R\fopenTerminal\x12=\n" +
+	"\fremove_image\x18\x13 \x01(\v2\x18.nodekeep.v1.RemoveImageH\x00R\vremoveImage\x12@\n" +
 	"\rremove_volume\x18\x14 \x01(\v2\x19.nodekeep.v1.RemoveVolumeH\x00R\fremoveVolume\x12I\n" +
 	"\x10remove_container\x18\x15 \x01(\v2\x1c.nodekeep.v1.RemoveContainerH\x00R\x0fremoveContainer\x126\n" +
 	"\tshow_file\x18\x16 \x01(\v2\x17.nodekeep.v1.VolumePathH\x00R\bshowFile\x12:\n" +
@@ -2588,7 +2719,16 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\fremove_group\x18. \x01(\v2\x18.nodekeep.v1.RemoveGroupH\x00R\vremoveGroup\x12=\n" +
 	"\fset_firewall\x18/ \x01(\v2\x18.nodekeep.v1.SetFirewallH\x00R\vsetFirewall\x12M\n" +
 	"\x12save_firewall_rule\x180 \x01(\v2\x1d.nodekeep.v1.SaveFirewallRuleH\x00R\x10saveFirewallRule\x12S\n" +
-	"\x14remove_firewall_rule\x181 \x01(\v2\x1f.nodekeep.v1.RemoveFirewallRuleH\x00R\x12removeFirewallRuleB\b\n" +
+	"\x14remove_firewall_rule\x181 \x01(\v2\x1f.nodekeep.v1.RemoveFirewallRuleH\x00R\x12removeFirewallRule\x12=\n" +
+	"\frestart_node\x182 \x01(\v2\x18.nodekeep.v1.RestartNodeH\x00R\vrestartNode\x12A\n" +
+	"\x0eshut_down_node\x183 \x01(\v2\x19.nodekeep.v1.ShutDownNodeH\x00R\fshutDownNode\x12:\n" +
+	"\vchange_node\x184 \x01(\v2\x17.nodekeep.v1.ChangeNodeH\x00R\n" +
+	"changeNode\x12P\n" +
+	"\x13change_node_address\x185 \x01(\v2\x1e.nodekeep.v1.ChangeNodeAddressH\x00R\x11changeNodeAddress\x128\n" +
+	"\vadd_ssh_key\x186 \x01(\v2\x16.nodekeep.v1.AddSshKeyH\x00R\taddSshKey\x12A\n" +
+	"\x0eremove_ssh_key\x187 \x01(\v2\x19.nodekeep.v1.RemoveSshKeyH\x00R\fremoveSshKey\x12F\n" +
+	"\x0fcontrol_service\x188 \x01(\v2\x1b.nodekeep.v1.ControlServiceH\x00R\x0econtrolService\x121\n" +
+	"\bclean_up\x189 \x01(\v2\x14.nodekeep.v1.CleanUpH\x00R\acleanUpB\b\n" +
 	"\x06change\"8\n" +
 	"\aSeveral\x12-\n" +
 	"\achanges\x18\x01 \x03(\v2\x13.nodekeep.v1.ChangeR\achanges\" \n" +
@@ -2701,7 +2841,7 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\x15LOG_LEVEL_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eLOG_LEVEL_INFO\x10\x01\x12\x15\n" +
 	"\x11LOG_LEVEL_WARNING\x10\x02\x12\x13\n" +
-	"\x0fLOG_LEVEL_ERROR\x10\x03*\xca\x01\n" +
+	"\x0fLOG_LEVEL_ERROR\x10\x03*\xda\x01\n" +
 	"\x05Topic\x12\x15\n" +
 	"\x11TOPIC_UNSPECIFIED\x10\x00\x12\x0e\n" +
 	"\n" +
@@ -2713,7 +2853,10 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\x0fTOPIC_HARDENING\x10\x06\x12\x11\n" +
 	"\rTOPIC_NETWORK\x10\a\x12\x10\n" +
 	"\fTOPIC_PEOPLE\x10\b\x12\x12\n" +
-	"\x0eTOPIC_FIREWALL\x10\tBEZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1b\x06proto3"
+	"\x0eTOPIC_FIREWALL\x10\t\x12\x0e\n" +
+	"\n" +
+	"TOPIC_NODE\x10\n" +
+	"BEZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1b\x06proto3"
 
 var (
 	file_nodekeep_v1_change_proto_rawDescOnce sync.Once
@@ -2774,7 +2917,7 @@ var file_nodekeep_v1_change_proto_goTypes = []any{
 	(*SetSecretAccess)(nil),       // 41: nodekeep.v1.SetSecretAccess
 	(*ShowRecoveryKey)(nil),       // 42: nodekeep.v1.ShowRecoveryKey
 	(*OpenTerminal)(nil),          // 43: nodekeep.v1.OpenTerminal
-	(*RemoveImages)(nil),          // 44: nodekeep.v1.RemoveImages
+	(*RemoveImage)(nil),           // 44: nodekeep.v1.RemoveImage
 	(*RemoveVolume)(nil),          // 45: nodekeep.v1.RemoveVolume
 	(*RemoveContainer)(nil),       // 46: nodekeep.v1.RemoveContainer
 	(*ChangeFile)(nil),            // 47: nodekeep.v1.ChangeFile
@@ -2803,8 +2946,16 @@ var file_nodekeep_v1_change_proto_goTypes = []any{
 	(*SetFirewall)(nil),           // 70: nodekeep.v1.SetFirewall
 	(*SaveFirewallRule)(nil),      // 71: nodekeep.v1.SaveFirewallRule
 	(*RemoveFirewallRule)(nil),    // 72: nodekeep.v1.RemoveFirewallRule
-	(*timestamppb.Timestamp)(nil), // 73: google.protobuf.Timestamp
-	(*ClosedVulnerability)(nil),   // 74: nodekeep.v1.ClosedVulnerability
+	(*RestartNode)(nil),           // 73: nodekeep.v1.RestartNode
+	(*ShutDownNode)(nil),          // 74: nodekeep.v1.ShutDownNode
+	(*ChangeNode)(nil),            // 75: nodekeep.v1.ChangeNode
+	(*ChangeNodeAddress)(nil),     // 76: nodekeep.v1.ChangeNodeAddress
+	(*AddSshKey)(nil),             // 77: nodekeep.v1.AddSshKey
+	(*RemoveSshKey)(nil),          // 78: nodekeep.v1.RemoveSshKey
+	(*ControlService)(nil),        // 79: nodekeep.v1.ControlService
+	(*CleanUp)(nil),               // 80: nodekeep.v1.CleanUp
+	(*timestamppb.Timestamp)(nil), // 81: google.protobuf.Timestamp
+	(*ClosedVulnerability)(nil),   // 82: nodekeep.v1.ClosedVulnerability
 }
 var file_nodekeep_v1_change_proto_depIdxs = []int32{
 	6,  // 0: nodekeep.v1.Change.undo_run:type_name -> nodekeep.v1.UndoRun
@@ -2824,7 +2975,7 @@ var file_nodekeep_v1_change_proto_depIdxs = []int32{
 	41, // 14: nodekeep.v1.Change.set_secret_access:type_name -> nodekeep.v1.SetSecretAccess
 	42, // 15: nodekeep.v1.Change.show_recovery_key:type_name -> nodekeep.v1.ShowRecoveryKey
 	43, // 16: nodekeep.v1.Change.open_terminal:type_name -> nodekeep.v1.OpenTerminal
-	44, // 17: nodekeep.v1.Change.remove_images:type_name -> nodekeep.v1.RemoveImages
+	44, // 17: nodekeep.v1.Change.remove_image:type_name -> nodekeep.v1.RemoveImage
 	45, // 18: nodekeep.v1.Change.remove_volume:type_name -> nodekeep.v1.RemoveVolume
 	46, // 19: nodekeep.v1.Change.remove_container:type_name -> nodekeep.v1.RemoveContainer
 	28, // 20: nodekeep.v1.Change.show_file:type_name -> nodekeep.v1.VolumePath
@@ -2855,32 +3006,40 @@ var file_nodekeep_v1_change_proto_depIdxs = []int32{
 	70, // 45: nodekeep.v1.Change.set_firewall:type_name -> nodekeep.v1.SetFirewall
 	71, // 46: nodekeep.v1.Change.save_firewall_rule:type_name -> nodekeep.v1.SaveFirewallRule
 	72, // 47: nodekeep.v1.Change.remove_firewall_rule:type_name -> nodekeep.v1.RemoveFirewallRule
-	4,  // 48: nodekeep.v1.Several.changes:type_name -> nodekeep.v1.Change
-	4,  // 49: nodekeep.v1.PlanChangeRequest.change:type_name -> nodekeep.v1.Change
-	12, // 50: nodekeep.v1.PlanChangeResponse.plan:type_name -> nodekeep.v1.Plan
-	12, // 51: nodekeep.v1.GetPlanResponse.plan:type_name -> nodekeep.v1.Plan
-	13, // 52: nodekeep.v1.Plan.differences:type_name -> nodekeep.v1.Difference
-	73, // 53: nodekeep.v1.Plan.expire_time:type_name -> google.protobuf.Timestamp
-	74, // 54: nodekeep.v1.Plan.closes:type_name -> nodekeep.v1.ClosedVulnerability
-	20, // 55: nodekeep.v1.ApplyPlanResponse.run:type_name -> nodekeep.v1.Run
-	0,  // 56: nodekeep.v1.Run.status:type_name -> nodekeep.v1.RunStatus
-	73, // 57: nodekeep.v1.Run.start_time:type_name -> google.protobuf.Timestamp
-	73, // 58: nodekeep.v1.Run.end_time:type_name -> google.protobuf.Timestamp
-	22, // 59: nodekeep.v1.Run.steps:type_name -> nodekeep.v1.RunStep
-	21, // 60: nodekeep.v1.Run.trial:type_name -> nodekeep.v1.Trial
-	73, // 61: nodekeep.v1.Trial.end_time:type_name -> google.protobuf.Timestamp
-	1,  // 62: nodekeep.v1.RunStep.status:type_name -> nodekeep.v1.StepStatus
-	20, // 63: nodekeep.v1.StreamRunResponse.run:type_name -> nodekeep.v1.Run
-	25, // 64: nodekeep.v1.StreamRunResponse.lines:type_name -> nodekeep.v1.RunLogLine
-	73, // 65: nodekeep.v1.RunLogLine.time:type_name -> google.protobuf.Timestamp
-	2,  // 66: nodekeep.v1.RunLogLine.level:type_name -> nodekeep.v1.LogLevel
-	28, // 67: nodekeep.v1.GetRunResultResponse.file:type_name -> nodekeep.v1.VolumePath
-	3,  // 68: nodekeep.v1.WatchEventsResponse.topics:type_name -> nodekeep.v1.Topic
-	69, // [69:69] is the sub-list for method output_type
-	69, // [69:69] is the sub-list for method input_type
-	69, // [69:69] is the sub-list for extension type_name
-	69, // [69:69] is the sub-list for extension extendee
-	0,  // [0:69] is the sub-list for field type_name
+	73, // 48: nodekeep.v1.Change.restart_node:type_name -> nodekeep.v1.RestartNode
+	74, // 49: nodekeep.v1.Change.shut_down_node:type_name -> nodekeep.v1.ShutDownNode
+	75, // 50: nodekeep.v1.Change.change_node:type_name -> nodekeep.v1.ChangeNode
+	76, // 51: nodekeep.v1.Change.change_node_address:type_name -> nodekeep.v1.ChangeNodeAddress
+	77, // 52: nodekeep.v1.Change.add_ssh_key:type_name -> nodekeep.v1.AddSshKey
+	78, // 53: nodekeep.v1.Change.remove_ssh_key:type_name -> nodekeep.v1.RemoveSshKey
+	79, // 54: nodekeep.v1.Change.control_service:type_name -> nodekeep.v1.ControlService
+	80, // 55: nodekeep.v1.Change.clean_up:type_name -> nodekeep.v1.CleanUp
+	4,  // 56: nodekeep.v1.Several.changes:type_name -> nodekeep.v1.Change
+	4,  // 57: nodekeep.v1.PlanChangeRequest.change:type_name -> nodekeep.v1.Change
+	12, // 58: nodekeep.v1.PlanChangeResponse.plan:type_name -> nodekeep.v1.Plan
+	12, // 59: nodekeep.v1.GetPlanResponse.plan:type_name -> nodekeep.v1.Plan
+	13, // 60: nodekeep.v1.Plan.differences:type_name -> nodekeep.v1.Difference
+	81, // 61: nodekeep.v1.Plan.expire_time:type_name -> google.protobuf.Timestamp
+	82, // 62: nodekeep.v1.Plan.closes:type_name -> nodekeep.v1.ClosedVulnerability
+	20, // 63: nodekeep.v1.ApplyPlanResponse.run:type_name -> nodekeep.v1.Run
+	0,  // 64: nodekeep.v1.Run.status:type_name -> nodekeep.v1.RunStatus
+	81, // 65: nodekeep.v1.Run.start_time:type_name -> google.protobuf.Timestamp
+	81, // 66: nodekeep.v1.Run.end_time:type_name -> google.protobuf.Timestamp
+	22, // 67: nodekeep.v1.Run.steps:type_name -> nodekeep.v1.RunStep
+	21, // 68: nodekeep.v1.Run.trial:type_name -> nodekeep.v1.Trial
+	81, // 69: nodekeep.v1.Trial.end_time:type_name -> google.protobuf.Timestamp
+	1,  // 70: nodekeep.v1.RunStep.status:type_name -> nodekeep.v1.StepStatus
+	20, // 71: nodekeep.v1.StreamRunResponse.run:type_name -> nodekeep.v1.Run
+	25, // 72: nodekeep.v1.StreamRunResponse.lines:type_name -> nodekeep.v1.RunLogLine
+	81, // 73: nodekeep.v1.RunLogLine.time:type_name -> google.protobuf.Timestamp
+	2,  // 74: nodekeep.v1.RunLogLine.level:type_name -> nodekeep.v1.LogLevel
+	28, // 75: nodekeep.v1.GetRunResultResponse.file:type_name -> nodekeep.v1.VolumePath
+	3,  // 76: nodekeep.v1.WatchEventsResponse.topics:type_name -> nodekeep.v1.Topic
+	77, // [77:77] is the sub-list for method output_type
+	77, // [77:77] is the sub-list for method input_type
+	77, // [77:77] is the sub-list for extension type_name
+	77, // [77:77] is the sub-list for extension extendee
+	0,  // [0:77] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_change_proto_init() }
@@ -2894,6 +3053,7 @@ func file_nodekeep_v1_change_proto_init() {
 	file_nodekeep_v1_firewall_proto_init()
 	file_nodekeep_v1_hardening_proto_init()
 	file_nodekeep_v1_network_proto_init()
+	file_nodekeep_v1_node_proto_init()
 	file_nodekeep_v1_people_proto_init()
 	file_nodekeep_v1_secret_proto_init()
 	file_nodekeep_v1_security_proto_init()
@@ -2916,7 +3076,7 @@ func file_nodekeep_v1_change_proto_init() {
 		(*Change_SetSecretAccess)(nil),
 		(*Change_ShowRecoveryKey)(nil),
 		(*Change_OpenTerminal)(nil),
-		(*Change_RemoveImages)(nil),
+		(*Change_RemoveImage)(nil),
 		(*Change_RemoveVolume)(nil),
 		(*Change_RemoveContainer)(nil),
 		(*Change_ShowFile)(nil),
@@ -2947,6 +3107,14 @@ func file_nodekeep_v1_change_proto_init() {
 		(*Change_SetFirewall)(nil),
 		(*Change_SaveFirewallRule)(nil),
 		(*Change_RemoveFirewallRule)(nil),
+		(*Change_RestartNode)(nil),
+		(*Change_ShutDownNode)(nil),
+		(*Change_ChangeNode)(nil),
+		(*Change_ChangeNodeAddress)(nil),
+		(*Change_AddSshKey)(nil),
+		(*Change_RemoveSshKey)(nil),
+		(*Change_ControlService)(nil),
+		(*Change_CleanUp)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

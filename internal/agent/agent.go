@@ -27,6 +27,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/scan"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
+	"github.com/mbrosenberg/nodekeep/internal/agent/system"
 	"github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1/nodekeepv1connect"
 	"github.com/mbrosenberg/nodekeep/internal/lifecycle"
 	"github.com/mbrosenberg/nodekeep/internal/text"
@@ -58,6 +59,7 @@ type Options struct {
 	Scanner  *scan.Scanner
 	Packages debian.Packages
 	Firewall *firewall.Firewall
+	System   *system.System
 	// Hardening is the node as the rules for its hardening see it.
 	Hardening *hardening.Node
 	// Trial is how long the user can try whether signing in still works.
@@ -75,6 +77,7 @@ type service struct {
 	// firewallChange is locked while the firewall is brought in line with what is stored, so
 	// that rules from before never replace newer ones.
 	firewallChange sync.Mutex
+	strange        strangeAddress
 }
 
 // Server answers calls.
@@ -82,6 +85,9 @@ type Server struct {
 	*http.Server
 	// HoldFirewall brings the firewall in line with the rules and the addresses of today.
 	HoldFirewall func(context.Context) error
+	// FollowAddress goes back to the address from before if the node does not work with
+	// another one, and tells the platform about an address that the router has given.
+	FollowAddress func(context.Context) error
 }
 
 // NewServer returns the HTTP server for the agent's Unix socket. It accepts HTTP/1.1
@@ -100,6 +106,7 @@ func NewServer(opts Options) *Server {
 	s.registerNetwork()
 	s.registerPeople()
 	s.registerFirewall()
+	s.registerNode()
 
 	mux := http.NewServeMux()
 	options := connect.WithHandlerOptions(connect.WithInterceptors(errorInterceptor{}), connect.WithReadMaxBytes(maxRequestBytes))
@@ -114,7 +121,7 @@ func NewServer(opts Options) *Server {
 	srv.Protocols = new(http.Protocols)
 	srv.Protocols.SetHTTP1(true)
 	srv.Protocols.SetUnencryptedHTTP2(true)
-	return &Server{srv, s.HoldFirewall}
+	return &Server{srv, s.HoldFirewall, s.FollowAddress}
 }
 
 // health answers every process that can open the socket, such as the installer. Only

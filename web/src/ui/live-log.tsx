@@ -6,23 +6,33 @@ import { Log, type LogLine } from './log'
 const tail = 500
 const most = 5000
 
-/** What containers write, as they write it. */
-export function ContainerLog({ name, containers }: { name: string; containers: string[] }) {
+interface Source {
+  containers?: string[]
+  /** The log of the node itself, or that of one of its services. */
+  node?: boolean
+  service?: string
+}
+
+/** What containers or services write, as they write it. */
+export function LiveLog({ name, from }: { name: string; from: Source }) {
   const [lines, setLines] = useState<LogLine[]>([])
-  const key = containers.join(' ')
+  const key = JSON.stringify(from)
+  const { containers = [], node, service } = from
+  const several = containers.length > 1
+  const named = several || (node && !service)
   useEffect(() => {
-    const names = key.split(' ').filter(Boolean)
+    const source = JSON.parse(key) as Source
     const abort = new AbortController()
     let count = 0
     const once = async () => {
       // A new connection begins with old lines again.
       let received: LogLine[] = []
       try {
-        for await (const { entries } of api.streamLogs({ containers: names, tail }, { signal: abort.signal })) {
+        for await (const { entries } of api.streamLogs({ ...source, tail }, { signal: abort.signal })) {
           const added = entries.map((entry): LogLine => ({
             key: count++,
             time: entry.time,
-            source: names.length > 1 ? entry.container : undefined,
+            source: named ? entry.source : undefined,
             text: entry.text,
             level: entry.problem ? 'problem' : undefined,
           }))
@@ -34,11 +44,10 @@ export function ContainerLog({ name, containers }: { name: string; containers: s
       }
       return received.length > 0
     }
-    if (names.length > 0) void follow(abort.signal, once)
+    if (source.node || source.containers?.length) void follow(abort.signal, once)
     return () => abort.abort()
-  }, [key])
+  }, [key, named])
   // Each container sends its old lines on its own.
-  const several = containers.length > 1
   const sorted = useMemo(() => (several ? lines.toSorted((a, b) => (a.time && b.time ? timestampMs(a.time) - timestampMs(b.time) : 0)) : lines), [lines, several])
   return <Log name={name} lines={sorted} live />
 }

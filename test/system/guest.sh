@@ -89,6 +89,18 @@ install_nodekeep() {
   age_openssl
 }
 
+# What must be true after the test in the browser has restarted the machine.
+restarted() {
+  expect "The node keeps its new name" prints cellar hostname
+  expect "The node finds itself" getent hosts cellar
+  expect "The node keeps its time zone" prints Europe/Lisbon timedatectl show --property Timezone --value
+  # The network of a container is not its own business.
+  if [[ -e /etc/systemd/network/00-nodekeep.network ]]; then
+    expect "The address is a fixed one" prints 0 bash -c 'ip -4 address show scope global dynamic | wc -l'
+    expect "The node reaches the internet" within 30 curl --silent --head --output /dev/null https://deb.debian.org/
+  fi
+}
+
 # What must be true after the test in the browser, which has patched openssl and gone back.
 patched() {
   # shellcheck disable=SC2016 # dpkg-query replaces it.
@@ -220,7 +232,7 @@ diagnose() {
   exit 1
 }
 case ${1:-} in
-  prepare | link | check | patched | hardened | closed | diagnose) "$1" ;;
+  prepare | link | check | restarted | patched | hardened | closed | diagnose) "$1" ;;
   install) install_nodekeep ;;
   *) exit 2 ;;
 esac

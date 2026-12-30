@@ -141,12 +141,12 @@ export function Status({ tone, children }: { tone: Tone; children: ReactNode }) 
   )
 }
 
-/** How much of a limit is used, from 0 to 1. */
-export function Meter({ value, label }: { value: number; label: string }) {
+/** How much of a limit is used, from 0 to 1. A mere share of something is never too much. */
+export function Meter({ value, label, share }: { value: number; label: string; share?: boolean }) {
   const percent = Math.round(Math.min(1, Math.max(0, value)) * 100)
   return (
     <div role="meter" aria-label={label} aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} className="bg-soft h-1 w-full max-w-24 rounded-sm">
-      <div className={`h-1 rounded-sm ${percent >= 90 ? 'bg-critical' : 'bg-primary'}`} style={{ width: `${percent}%` }} />
+      <div className={`h-1 rounded-sm ${percent >= 90 && !share ? 'bg-critical' : 'bg-primary'}`} style={{ width: `${percent}%` }} />
     </div>
   )
 }

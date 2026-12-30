@@ -1,15 +1,14 @@
 import { expect, test } from '@playwright/test'
 import { confirm, signIn } from './node'
 
-test('removes the images that nobody needs', async ({ page }) => {
+test('removes an image that nobody needs', async ({ page }) => {
   await signIn(page, '/docker')
   await expect(page.getByRole('row', { name: /example\/tools:0\.3\.0/ })).toContainText('nobody')
-  await page.getByRole('button', { name: 'Clean up images' }).click()
-  await confirm(page, 'Remove the images that nobody needs')
+  await page.getByRole('button', { name: 'Remove ghcr.io/example/tools:0.3.0' }).click()
+  await confirm(page, 'Remove ghcr.io/example/tools:0.3.0')
   await page.goto('/docker')
   await expect(page.getByRole('table', { name: 'Images' })).toBeVisible()
   await expect(page.getByRole('row', { name: /example\/tools/ })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Clean up images' })).toHaveCount(0)
 })
 
 test('changes a file of a volume, and takes it back', async ({ page }) => {

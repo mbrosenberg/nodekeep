@@ -34,6 +34,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/rest"
 	"github.com/mbrosenberg/nodekeep/internal/agent/scan"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
+	"github.com/mbrosenberg/nodekeep/internal/agent/system"
 	"github.com/mbrosenberg/nodekeep/internal/agentclient"
 	"github.com/mbrosenberg/nodekeep/internal/envflag"
 	"github.com/mbrosenberg/nodekeep/internal/lifecycle"
@@ -61,6 +62,8 @@ const (
 	copiesInterval = 24 * time.Hour
 	// firewallInterval is how often the agent looks whether the firewall is as it should be.
 	firewallInterval = time.Minute
+	// addressInterval is how often the agent looks whether the node has still its address.
+	addressInterval = time.Minute
 )
 
 type config struct {
@@ -125,7 +128,9 @@ func run(ctx context.Context, cfg config) error {
 	defer db.Close()
 
 	bus := &events.Bus{}
-	changes, err := change.NewEngine(ctx, db, bus)
+	runner := command.Host{}
+	node := &system.System{Runner: runner}
+	changes, err := change.NewEngine(ctx, db, bus, node.Boot())
 	if err != nil {
 		return err
 	}
@@ -136,7 +141,6 @@ func run(ctx context.Context, cfg config) error {
 	}()
 	engine := docker.NewClient(cfg.dockerSocket, memory.Total)
 	allowlist := agent.Allowlist{uint32(os.Geteuid()), platform.ServerUID}
-	runner := command.Host{}
 	services := platform.New(platform.Platform{
 		Dir: cfg.stateDir, Server: cfg.server, Version: version.Get().Version, SocketDir: filepath.Dir(cfg.socket), SocketGID: platform.ServerUID,
 		Store: db, Docker: engine, Runner: runner,
@@ -159,12 +163,16 @@ func run(ctx context.Context, cfg config) error {
 		Store: db, Events: bus, Changes: changes, Docker: engine, Host: collector, Platform: services, Apps: apps.New(services), Metrics: recorder,
 		Scanner: scanner, Packages: packages, Hardening: &hardening.Node{Runner: runner, Packages: packages}, Trial: 3 * time.Minute,
 		Firewall: &firewall.Firewall{File: filepath.Join(cfg.stateDir, "firewall.nft"), Runner: runner, Bridges: engine.Bridges, Networks: homenet.Own},
+		System:   node,
 		Identity: identity.NewVerifier(issuer, pocketIDKeySet(ctx, engine)),
 	})
 	if missing := changes.Missing(); len(missing) > 0 {
 		return fmt.Errorf("nothing performs these changes: %v", missing)
 	}
 
+	if err := changes.Resume(ctx); err != nil {
+		slog.Error("cannot go on with a run after the restart of the node", "error", err)
+	}
 	if err := changes.Recover(ctx); err != nil {
 		slog.Error("cannot repair what an interrupted run has left behind", "error", err)
 	}
@@ -182,6 +190,7 @@ func run(ctx context.Context, cfg config) error {
 	go every(ctx, rotateInterval, "cannot begin a new log for OpenBao", services.RotateVaultLog)
 	go every(ctx, copiesInterval, "cannot remove old copies of files", func(context.Context) error { return agent.RemoveOldCopies(cfg.stateDir) })
 	go every(ctx, firewallInterval, "cannot keep the firewall as it should be", srv.HoldFirewall)
+	go every(ctx, addressInterval, "cannot follow the address of the node", srv.FollowAddress)
 	go recorder.Run(ctx)
 	slog.Info("nodekeep-agent started", "version", version.Get().Version, "address", cfg.socket)
 	return lifecycle.Serve(ctx, srv.Server, agent.LimitPeers(listener, allowlist))

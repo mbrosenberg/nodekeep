@@ -7,6 +7,7 @@ import { SearchField } from '../ui/form'
 import { count, nameOf, when } from '../ui/format'
 import { Load, Note, Page, Table, Tabs } from '../ui/parts'
 import { usePropose } from '../ui/propose'
+import { RestartNote } from './restart-note'
 import { Counts, SeverityMark } from './severity'
 import { likelihood, reaches, useHardening, useSecurity, versionsOf } from './vulnerabilities'
 
@@ -56,11 +57,7 @@ function SecurityPage({ children }: { children: (data: ListVulnerabilitiesRespon
           {target.problem}
         </Note>
       ))}
-      {data && data.restartFor.length > 0 && (
-        <Note tone="high" title="The node has to restart">
-          It still uses older versions of {data.restartFor.join(', ')}. Until then, their vulnerabilities stay.
-        </Note>
-      )}
+      <RestartNote versions={data?.restartFor} />
       <Load from={security}>{children}</Load>
     </SecurityFrame>
   )

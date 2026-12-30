@@ -35,7 +35,10 @@ CREATE TABLE runs (
     undo        TEXT NOT NULL DEFAULT '',
     undone_by   TEXT NOT NULL DEFAULT '',
     -- The change that repairs the node if the agent ends during this run, as JSON.
-    recovery    TEXT NOT NULL DEFAULT ''
+    recovery    TEXT NOT NULL DEFAULT '',
+    -- The start of the node that a restart ends, after which the run goes on. Empty for a
+    -- run that does not restart the node.
+    boot        TEXT NOT NULL DEFAULT ''
 ) STRICT;
 
 CREATE TABLE run_lines (

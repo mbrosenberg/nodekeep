@@ -105,6 +105,10 @@ message StreamLogsRequest {
   repeated string containers = 1;
   // How many of the last lines to begin with, for each container.
   int32 tail = 2;
+  // Instead of containers, the log of the node itself.
+  bool node = 3;
+  // Only the lines of this service of the node, such as "ssh".
+  string service = 4;
 }
 
 message StreamLogsResponse {
@@ -113,7 +117,8 @@ message StreamLogsResponse {
 
 message LogEntry {
   google.protobuf.Timestamp time = 1;
-  string container = 2;
+  // Name of the container or the program that has written it.
+  string source = 2;
   string text = 3;
   // Whether it looks like a problem.
   bool problem = 4;

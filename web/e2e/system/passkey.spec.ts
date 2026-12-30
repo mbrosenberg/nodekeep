@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import { expect, type Page, test } from '@playwright/test'
 
-test('the first administrator adds a passkey, signs in, confirms a change, opens an app, patches a package, hardens the node, and turns the firewall on with it', async ({ page, context }) => {
+test('the first administrator adds a passkey, signs in, confirms a change, opens an app, patches a package, hardens the node, turns the firewall on, and restarts the node with it', async ({ page, context }) => {
   const devtools = await context.newCDPSession(page)
   await devtools.send('WebAuthn.enable')
   await devtools.send('WebAuthn.addVirtualAuthenticator', {
@@ -78,6 +78,25 @@ test('the first administrator adds a passkey, signs in, confirms a change, opens
   await page.goto('https://nodekeep.home.example.test/firewall')
   await page.getByRole('button', { name: 'Turn on the firewall' }).click()
   await keep(page)
+
+  await page.goto('https://nodekeep.home.example.test/nodes/system')
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('cellar')
+  await page.getByRole('combobox', { name: 'Time zone' }).selectOption('Europe/Lisbon')
+  await page.getByRole('button', { name: 'Save name and time' }).click()
+  await confirm(page, 'Change the node')
+  await page.goto('https://nodekeep.home.example.test/nodes/system')
+  await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('cellar')
+  // The test in a container cannot change its network.
+  const address = page.getByRole('combobox', { name: 'Address' })
+  if (await address.isVisible()) {
+    await address.selectOption('Fixed')
+    await page.getByRole('button', { name: 'Save network' }).click()
+    await confirm(page, 'Change the address of the node')
+  }
+  await page.goto('https://nodekeep.home.example.test/nodes')
+  await page.getByRole('button', { name: 'Restart the node' }).click()
+  await confirm(page, 'Restart the node')
+  await expect(page.getByText('The node has restarted, and everything runs again.')).toBeVisible()
 })
 
 async function keep(page: Page) {
@@ -91,5 +110,5 @@ async function confirm(page: Page, title: string) {
   await page.getByRole('link', { name: 'Confirm with passkey' }).click()
   await page.getByRole('button', { name: 'Sign in with passkey' }).click()
   await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible()
-  await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible({ timeout: 240_000 })
+  await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible({ timeout: 420_000 })
 }

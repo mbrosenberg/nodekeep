@@ -11,6 +11,13 @@ import (
 
 // nodeFiles are the files of a Debian that nobody has hardened yet.
 var nodeFiles = map[string]string{
+	"etc/hostname":                   "nodekeep\n",
+	"etc/hosts":                      "127.0.0.1\tlocalhost\n127.0.1.1\tnodekeep\n",
+	"etc/network/interfaces":         "auto lo\niface lo inet loopback\n\nallow-hotplug end0\niface end0 inet dhcp\n",
+	"proc/device-tree/model":         "Raspberry Pi 4 Model B Rev 1.5\x00",
+	"proc/sys/kernel/random/boot_id": "0a1b2c3d\n",
+	"proc/1/stat":                    "1 (systemd) S 0 1 1 0 -1 4194560 1 1 1 1 1 1 1 1 20 0 1 0 5 1\n",
+	"proc/stat":                      "btime 1789000000\n",
 	"etc/fstab":                      "PARTUUID=0a1b2c3d-02 / ext4 defaults,noatime 0 1\n",
 	"etc/profile":                    "PS1='$ '\n",
 	"etc/bash.bashrc":                "shopt -s checkwinsize\n",
@@ -26,7 +33,8 @@ var nodeFiles = map[string]string{
 	"etc/pam.d/common-password":      "password\t[success=1 default=ignore]\tpam_unix.so yescrypt\n",
 	"etc/sudoers":                    "Defaults\tenv_reset\nDefaults\tuse_pty\n",
 	"etc/docker/daemon.json":         "{\n  \"dns\": [\n    \"192.168.1.1\"\n  ]\n}\n",
-	"home/alex/.ssh/authorized_keys": "ssh-ed25519 AAAAexample alex\n",
+	"root/.profile":                  "umask 022\n",
+	"home/alex/.ssh/authorized_keys": "ssh-ed25519 " + exampleKey + " alex@laptop\n",
 	"proc/self/mounts":               "/dev/mmcblk0p2 / ext4 rw,relatime 0 0\ntmpfs /tmp tmpfs rw,nosuid,nodev 0 0\ntmpfs /dev/shm tmpfs rw,nosuid,nodev 0 0\n",
 	"proc/sys/net/ipv4/conf/all/send_redirects":     "1",
 	"proc/sys/net/ipv4/conf/default/send_redirects": "1",
@@ -39,12 +47,19 @@ var nodeFiles = map[string]string{
 	"var/log/dpkg.log":                              "installed\n",
 }
 
+// exampleKey is a public key whose private one nobody has.
+const exampleKey = "AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g"
+
 // MakeNode writes the files of the node into the directory [Host.Root].
 func (h *Host) MakeNode() error {
 	var failed error
 	for name, content := range nodeFiles {
 		file := filepath.Join(h.Root, name)
 		failed = errors.Join(failed, os.MkdirAll(filepath.Dir(file), 0o750), os.WriteFile(file, []byte(content), 0o600))
+	}
+	zone := filepath.Join(h.Root, "etc/localtime")
+	if _, err := os.Lstat(zone); err != nil {
+		failed = errors.Join(failed, os.Symlink("/usr/share/zoneinfo/Europe/Zurich", zone))
 	}
 	// Everybody can read it, which one of the rules does not like.
 	return errors.Join(failed, os.Chmod(filepath.Join(h.Root, "var/log/dpkg.log"), 0o644)) //nolint:gosec // The same.
@@ -74,36 +89,6 @@ func (h *Host) sshSettings() ([]byte, error) {
 		}
 	}
 	return []byte(text.String()), nil
-}
-
-// services answers like "systemctl show". Only one of the services that nobody needs is
-// there.
-func (h *Host) services(args []string) []byte {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	var blocks []string
-	for _, unit := range args[slices.Index(args, "--property")+2:] {
-		state := "LoadState=not-found\nUnitFileState=\nActiveState=inactive"
-		switch unit {
-		case "rpcbind.service", "systemd-timesyncd.service":
-			state = "LoadState=loaded\nUnitFileState=enabled\nActiveState=active"
-			if slices.Contains(h.off, unit) {
-				state = "LoadState=masked\nUnitFileState=masked\nActiveState=inactive"
-			}
-		}
-		blocks = append(blocks, state)
-	}
-	return []byte(strings.Join(blocks, "\n\n") + "\n")
-}
-
-// turn does what systemctl does with a service.
-func (h *Host) turn(verb, unit string) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.off = slices.DeleteFunc(h.off, func(name string) bool { return name == unit })
-	if verb == "mask" {
-		h.off = append(h.off, unit)
-	}
 }
 
 // updatePAM does what pam-auth-update does with the profiles of Nodekeep.

@@ -33,6 +33,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/pocketid"
 	"github.com/mbrosenberg/nodekeep/internal/agent/scan"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
+	"github.com/mbrosenberg/nodekeep/internal/agent/system"
 	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
 	"github.com/mbrosenberg/nodekeep/internal/agentclient"
 	"github.com/mbrosenberg/nodekeep/internal/choices"
@@ -92,8 +93,8 @@ func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err er
 		return nil, err
 	}
 	s.stop = append(s.stop, func() { _ = s.Store.Close() })
-	bus := &events.Bus{}
-	changes, err := change.NewEngine(ctx, s.Store, bus)
+	bus, node := &events.Bus{}, &system.System{Runner: s.Host, Root: s.Host.Root}
+	changes, err := change.NewEngine(ctx, s.Store, bus, node.Boot())
 	if err != nil {
 		return nil, err
 	}
@@ -126,6 +127,7 @@ func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err er
 		Packages: packages, Hardening: &hardening.Node{Root: s.Host.Root, Runner: s.Host, Packages: packages}, Trial: trial,
 		Firewall: &firewall.Firewall{File: filepath.Join(dir, "firewall.nft"), Runner: s.Host, Root: s.Host.Root, Bridges: engine.Bridges},
 		Scanner:  scanner,
+		System:   node,
 		Identity: identity.NewVerifier(func(context.Context) (string, error) { return s.Identity.URL, nil }, oidc.NewRemoteKeySet(ctx, s.Identity.URL+"/.well-known/jwks.json")),
 	})
 	if missing := changes.Missing(); len(missing) > 0 {

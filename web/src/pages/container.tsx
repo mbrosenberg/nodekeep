@@ -1,17 +1,16 @@
-import type { Timestamp } from '@bufbuild/protobuf/wkt'
 import { Link, useParams } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import { api, Topic, useCall } from '../api'
-import { EnvironmentOrigin, type GetContainerResponse, ProblemSolution, type Sample } from '../gen/nodekeep/v1/container_pb'
+import { EnvironmentOrigin, type GetContainerResponse, ProblemSolution } from '../gen/nodekeep/v1/container_pb'
 import { ButtonLink, ChangeButton } from '../ui/action'
-import { Chart } from '../ui/chart'
-import { ContainerLog } from '../ui/container-log'
 import { bytes, count, when } from '../ui/format'
 import { Icon } from '../ui/icons'
+import { LiveLog } from '../ui/live-log'
 import { Facts, Lines, Load, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
 import { runs, stateOf } from './container-state'
 import { Power } from './power'
 import { ContainerCounts } from './severity'
+import { Usage } from './usage'
 
 type Shown = GetContainerResponse & { container: NonNullable<GetContainerResponse['container']> }
 
@@ -80,23 +79,6 @@ const origins: Record<EnvironmentOrigin, string> = {
   [EnvironmentOrigin.SECRET]: 'Secrets',
 }
 
-const pointsOf = (samples: Sample[], value: (sample: Sample) => number) =>
-  samples.filter((sample): sample is Sample & { time: Timestamp } => sample.time !== undefined).map((sample) => ({ time: sample.time, value: value(sample) }))
-
-function Use({ name, limit }: { name: string; limit?: bigint }) {
-  const samples = useCall(['samples', name], (signal) => api.listSamples({ container: name }, { signal }), { every: 60 })
-  return (
-    <Load from={samples}>
-      {({ samples }) => (
-        <div className="grid gap-5 md:grid-cols-2">
-          <Chart title="CPU, of one core" points={pointsOf(samples, (sample) => sample.cpuPercent)} format={(value) => `${value.toFixed(1)} %`} />
-          <Chart title="Memory" points={pointsOf(samples, (sample) => Number(sample.memoryBytes))} format={bytes} limit={limit ? Number(limit) : undefined} />
-        </div>
-      )}
-    </Load>
-  )
-}
-
 function Problem({ shown }: { shown: Shown }) {
   const { problem, workload, platform, container } = shown
   if (!problem) return null
@@ -124,7 +106,7 @@ function Overview({ shown }: { shown: Shown }) {
   return (
     <>
       <Problem shown={shown} />
-      <Use name={container.name} limit={container.memoryLimitBytes} />
+      <Usage container={container.name} limit={container.memoryLimitBytes} />
       <div className="grid items-start gap-x-8 gap-y-6 md:grid-cols-2">
         <Section title="Runtime">
           <Facts
@@ -214,7 +196,7 @@ function Overview({ shown }: { shown: Shown }) {
 }
 
 export function ContainerLogsPage() {
-  return <ContainerPage>{({ container }) => <ContainerLog name={container.name} containers={[container.name]} />}</ContainerPage>
+  return <ContainerPage>{({ container }) => <LiveLog name={container.name} from={{ containers: [container.name] }} />}</ContainerPage>
 }
 
 export function ContainerTerminalPage() {

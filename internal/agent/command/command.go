@@ -20,8 +20,7 @@ const (
 	defaultTimeout = time.Minute
 	// maxOutput bounds the output that is kept in memory.
 	maxOutput = 64 << 20
-	// maxLine is where long lines of streamed output are cut.
-	maxLine = 4 << 10
+	maxLine   = 4 << 10
 	// killDelay is how long a canceled program may take to end by itself.
 	killDelay = 10 * time.Second
 )
@@ -43,6 +42,8 @@ type Command struct {
 	Stdin string
 	// Timeout is one minute if it is zero.
 	Timeout time.Duration
+	// MaxLine is where long lines of streamed output are cut. The default is 4 KB.
+	MaxLine int
 	// Secrets are values that must not appear in a log or an error.
 	Secrets []string
 }
@@ -97,7 +98,7 @@ func (Host) Output(ctx context.Context, c Command) ([]byte, error) {
 func (Host) Stream(ctx context.Context, c Command, yield func(line string)) error {
 	redactor := newRedactor(c.Secrets)
 	var last string
-	lines := &LineWriter{Yield: func(line string) {
+	lines := &LineWriter{Max: c.MaxLine, Yield: func(line string) {
 		line = redactor.clean(line)
 		last = cmp.Or(strings.TrimSpace(line), last)
 		yield(line)
@@ -174,7 +175,9 @@ func (b *limitedBuffer) Write(data []byte) (int, error) {
 
 // LineWriter calls Yield for each line that is written to it.
 type LineWriter struct {
-	Yield   func(line string)
+	Yield func(line string)
+	// Max is where long lines are cut. Zero stands for a default.
+	Max     int
 	partial []byte
 }
 
@@ -184,7 +187,7 @@ func (w *LineWriter) Write(data []byte) (int, error) {
 		// Progress indicators return to the start of the line instead of ending it.
 		if b == '\n' || b == '\r' {
 			w.Flush()
-		} else if len(w.partial) < maxLine {
+		} else if len(w.partial) < cmp.Or(w.Max, maxLine) {
 			w.partial = append(w.partial, b)
 		}
 	}

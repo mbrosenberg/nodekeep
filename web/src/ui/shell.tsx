@@ -40,7 +40,13 @@ const navigation: { title: string; entries: Entry[] }[] = [
     ],
   },
   { title: 'Protection', entries: [{ title: 'Security', icon: 'security', to: '/security', main: true }] },
-  { title: 'Operations', entries: [{ title: 'History', icon: 'history', to: '/history' }] },
+  {
+    title: 'Operations',
+    entries: [
+      { title: 'Nodes', icon: 'server', to: '/nodes' },
+      { title: 'History', icon: 'history', to: '/history' },
+    ],
+  },
 ]
 
 const main = navigation.flatMap((group) => group.entries).filter((entry) => entry.main)

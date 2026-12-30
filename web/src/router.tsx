@@ -9,6 +9,10 @@ import { HardeningPage } from './pages/hardening'
 import { HistoryPage } from './pages/history'
 import { DnsPage } from './pages/dns'
 import { DomainPage } from './pages/domain'
+import { NodeLogPage, NodePage } from './pages/node'
+import { ServicePage, ServicesPage } from './pages/node-services'
+import { StoragePage } from './pages/node-storage'
+import { AddKeyPage, SystemPage } from './pages/node-system'
 import { AddPersonPage, PeoplePage, PersonPage } from './pages/people'
 import { PlanPage } from './pages/plan'
 import { AddressesPage, AddressPage } from './pages/routing'
@@ -110,6 +114,13 @@ const routes = root.addChildren([
   createRoute({ getParentRoute: () => root, path: '/security/cves/$id', component: VulnerabilityPage }),
   createRoute({ getParentRoute: () => root, path: '/security/accepted', component: AcceptedPage }),
   createRoute({ getParentRoute: () => root, path: '/security/hardening', component: HardeningPage }),
+  createRoute({ getParentRoute: () => root, path: '/nodes', component: NodePage }),
+  createRoute({ getParentRoute: () => root, path: '/nodes/system', component: SystemPage }),
+  createRoute({ getParentRoute: () => root, path: '/nodes/add-key', component: AddKeyPage, validateSearch: (search: Record<string, unknown>) => ({ user: text(search.user) }) }),
+  createRoute({ getParentRoute: () => root, path: '/nodes/services', component: ServicesPage }),
+  createRoute({ getParentRoute: () => root, path: '/nodes/services/$name', component: ServicePage }),
+  createRoute({ getParentRoute: () => root, path: '/nodes/storage', component: StoragePage }),
+  createRoute({ getParentRoute: () => root, path: '/nodes/log', component: NodeLogPage }),
   createRoute({ getParentRoute: () => root, path: '/history', component: HistoryPage }),
   createRoute({ getParentRoute: () => root, path: '/runs/$id', component: RunPage }),
   createRoute({

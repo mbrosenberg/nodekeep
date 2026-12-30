@@ -96,6 +96,14 @@ const (
 	// NodekeepServiceListVolumeFilesProcedure is the fully-qualified name of the NodekeepService's
 	// ListVolumeFiles RPC.
 	NodekeepServiceListVolumeFilesProcedure = "/nodekeep.v1.NodekeepService/ListVolumeFiles"
+	// NodekeepServiceGetNodeProcedure is the fully-qualified name of the NodekeepService's GetNode RPC.
+	NodekeepServiceGetNodeProcedure = "/nodekeep.v1.NodekeepService/GetNode"
+	// NodekeepServiceListServicesProcedure is the fully-qualified name of the NodekeepService's
+	// ListServices RPC.
+	NodekeepServiceListServicesProcedure = "/nodekeep.v1.NodekeepService/ListServices"
+	// NodekeepServiceGetStorageProcedure is the fully-qualified name of the NodekeepService's
+	// GetStorage RPC.
+	NodekeepServiceGetStorageProcedure = "/nodekeep.v1.NodekeepService/GetStorage"
 	// NodekeepServiceListHistoryProcedure is the fully-qualified name of the NodekeepService's
 	// ListHistory RPC.
 	NodekeepServiceListHistoryProcedure = "/nodekeep.v1.NodekeepService/ListHistory"
@@ -177,7 +185,7 @@ type NodekeepServiceClient interface {
 	GetContainer(context.Context, *connect.Request[v1.GetContainerRequest]) (*connect.Response[v1.GetContainerResponse], error)
 	// ListSamples returns how busy a container or the node was.
 	ListSamples(context.Context, *connect.Request[v1.ListSamplesRequest]) (*connect.Response[v1.ListSamplesResponse], error)
-	// StreamLogs returns what containers write, and follows it.
+	// StreamLogs returns what containers or the services of the node write, and follows it.
 	StreamLogs(context.Context, *connect.Request[v1.StreamLogsRequest]) (*connect.ServerStreamForClient[v1.StreamLogsResponse], error)
 	// GetApp describes one app.
 	GetApp(context.Context, *connect.Request[v1.GetAppRequest]) (*connect.Response[v1.GetAppResponse], error)
@@ -207,6 +215,12 @@ type NodekeepServiceClient interface {
 	GetVolumeSizes(context.Context, *connect.Request[v1.GetVolumeSizesRequest]) (*connect.Response[v1.GetVolumeSizesResponse], error)
 	// ListVolumeFiles returns what is in a folder of a volume.
 	ListVolumeFiles(context.Context, *connect.Request[v1.ListVolumeFilesRequest]) (*connect.Response[v1.ListVolumeFilesResponse], error)
+	// GetNode describes the computer itself.
+	GetNode(context.Context, *connect.Request[v1.GetNodeRequest]) (*connect.Response[v1.GetNodeResponse], error)
+	// ListServices returns the programs that systemd keeps running.
+	ListServices(context.Context, *connect.Request[v1.ListServicesRequest]) (*connect.Response[v1.ListServicesResponse], error)
+	// GetStorage describes the disks, and what is on them.
+	GetStorage(context.Context, *connect.Request[v1.GetStorageRequest]) (*connect.Response[v1.GetStorageResponse], error)
 	// ListHistory returns what happened, newest first.
 	ListHistory(context.Context, *connect.Request[v1.ListHistoryRequest]) (*connect.Response[v1.ListHistoryResponse], error)
 	// ListScanTargets returns what can be scanned, with numbers of vulnerabilities.
@@ -402,6 +416,27 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
+		getNode: connect.NewClient[v1.GetNodeRequest, v1.GetNodeResponse](
+			httpClient,
+			baseURL+NodekeepServiceGetNodeProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("GetNode")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		listServices: connect.NewClient[v1.ListServicesRequest, v1.ListServicesResponse](
+			httpClient,
+			baseURL+NodekeepServiceListServicesProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("ListServices")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		getStorage: connect.NewClient[v1.GetStorageRequest, v1.GetStorageResponse](
+			httpClient,
+			baseURL+NodekeepServiceGetStorageProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("GetStorage")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
 		listHistory: connect.NewClient[v1.ListHistoryRequest, v1.ListHistoryResponse](
 			httpClient,
 			baseURL+NodekeepServiceListHistoryProcedure,
@@ -568,6 +603,9 @@ type nodekeepServiceClient struct {
 	listVolumes         *connect.Client[v1.ListVolumesRequest, v1.ListVolumesResponse]
 	getVolumeSizes      *connect.Client[v1.GetVolumeSizesRequest, v1.GetVolumeSizesResponse]
 	listVolumeFiles     *connect.Client[v1.ListVolumeFilesRequest, v1.ListVolumeFilesResponse]
+	getNode             *connect.Client[v1.GetNodeRequest, v1.GetNodeResponse]
+	listServices        *connect.Client[v1.ListServicesRequest, v1.ListServicesResponse]
+	getStorage          *connect.Client[v1.GetStorageRequest, v1.GetStorageResponse]
 	listHistory         *connect.Client[v1.ListHistoryRequest, v1.ListHistoryResponse]
 	listScanTargets     *connect.Client[v1.ListScanTargetsRequest, v1.ListScanTargetsResponse]
 	listVulnerabilities *connect.Client[v1.ListVulnerabilitiesRequest, v1.ListVulnerabilitiesResponse]
@@ -691,6 +729,21 @@ func (c *nodekeepServiceClient) ListVolumeFiles(ctx context.Context, req *connec
 	return c.listVolumeFiles.CallUnary(ctx, req)
 }
 
+// GetNode calls nodekeep.v1.NodekeepService.GetNode.
+func (c *nodekeepServiceClient) GetNode(ctx context.Context, req *connect.Request[v1.GetNodeRequest]) (*connect.Response[v1.GetNodeResponse], error) {
+	return c.getNode.CallUnary(ctx, req)
+}
+
+// ListServices calls nodekeep.v1.NodekeepService.ListServices.
+func (c *nodekeepServiceClient) ListServices(ctx context.Context, req *connect.Request[v1.ListServicesRequest]) (*connect.Response[v1.ListServicesResponse], error) {
+	return c.listServices.CallUnary(ctx, req)
+}
+
+// GetStorage calls nodekeep.v1.NodekeepService.GetStorage.
+func (c *nodekeepServiceClient) GetStorage(ctx context.Context, req *connect.Request[v1.GetStorageRequest]) (*connect.Response[v1.GetStorageResponse], error) {
+	return c.getStorage.CallUnary(ctx, req)
+}
+
 // ListHistory calls nodekeep.v1.NodekeepService.ListHistory.
 func (c *nodekeepServiceClient) ListHistory(ctx context.Context, req *connect.Request[v1.ListHistoryRequest]) (*connect.Response[v1.ListHistoryResponse], error) {
 	return c.listHistory.CallUnary(ctx, req)
@@ -808,7 +861,7 @@ type NodekeepServiceHandler interface {
 	GetContainer(context.Context, *connect.Request[v1.GetContainerRequest]) (*connect.Response[v1.GetContainerResponse], error)
 	// ListSamples returns how busy a container or the node was.
 	ListSamples(context.Context, *connect.Request[v1.ListSamplesRequest]) (*connect.Response[v1.ListSamplesResponse], error)
-	// StreamLogs returns what containers write, and follows it.
+	// StreamLogs returns what containers or the services of the node write, and follows it.
 	StreamLogs(context.Context, *connect.Request[v1.StreamLogsRequest], *connect.ServerStream[v1.StreamLogsResponse]) error
 	// GetApp describes one app.
 	GetApp(context.Context, *connect.Request[v1.GetAppRequest]) (*connect.Response[v1.GetAppResponse], error)
@@ -838,6 +891,12 @@ type NodekeepServiceHandler interface {
 	GetVolumeSizes(context.Context, *connect.Request[v1.GetVolumeSizesRequest]) (*connect.Response[v1.GetVolumeSizesResponse], error)
 	// ListVolumeFiles returns what is in a folder of a volume.
 	ListVolumeFiles(context.Context, *connect.Request[v1.ListVolumeFilesRequest]) (*connect.Response[v1.ListVolumeFilesResponse], error)
+	// GetNode describes the computer itself.
+	GetNode(context.Context, *connect.Request[v1.GetNodeRequest]) (*connect.Response[v1.GetNodeResponse], error)
+	// ListServices returns the programs that systemd keeps running.
+	ListServices(context.Context, *connect.Request[v1.ListServicesRequest]) (*connect.Response[v1.ListServicesResponse], error)
+	// GetStorage describes the disks, and what is on them.
+	GetStorage(context.Context, *connect.Request[v1.GetStorageRequest]) (*connect.Response[v1.GetStorageResponse], error)
 	// ListHistory returns what happened, newest first.
 	ListHistory(context.Context, *connect.Request[v1.ListHistoryRequest]) (*connect.Response[v1.ListHistoryResponse], error)
 	// ListScanTargets returns what can be scanned, with numbers of vulnerabilities.
@@ -1029,6 +1088,27 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
+	nodekeepServiceGetNodeHandler := connect.NewUnaryHandler(
+		NodekeepServiceGetNodeProcedure,
+		svc.GetNode,
+		connect.WithSchema(nodekeepServiceMethods.ByName("GetNode")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceListServicesHandler := connect.NewUnaryHandler(
+		NodekeepServiceListServicesProcedure,
+		svc.ListServices,
+		connect.WithSchema(nodekeepServiceMethods.ByName("ListServices")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceGetStorageHandler := connect.NewUnaryHandler(
+		NodekeepServiceGetStorageProcedure,
+		svc.GetStorage,
+		connect.WithSchema(nodekeepServiceMethods.ByName("GetStorage")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
 	nodekeepServiceListHistoryHandler := connect.NewUnaryHandler(
 		NodekeepServiceListHistoryProcedure,
 		svc.ListHistory,
@@ -1212,6 +1292,12 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 			nodekeepServiceGetVolumeSizesHandler.ServeHTTP(w, r)
 		case NodekeepServiceListVolumeFilesProcedure:
 			nodekeepServiceListVolumeFilesHandler.ServeHTTP(w, r)
+		case NodekeepServiceGetNodeProcedure:
+			nodekeepServiceGetNodeHandler.ServeHTTP(w, r)
+		case NodekeepServiceListServicesProcedure:
+			nodekeepServiceListServicesHandler.ServeHTTP(w, r)
+		case NodekeepServiceGetStorageProcedure:
+			nodekeepServiceGetStorageHandler.ServeHTTP(w, r)
 		case NodekeepServiceListHistoryProcedure:
 			nodekeepServiceListHistoryHandler.ServeHTTP(w, r)
 		case NodekeepServiceListScanTargetsProcedure:
@@ -1341,6 +1427,18 @@ func (UnimplementedNodekeepServiceHandler) GetVolumeSizes(context.Context, *conn
 
 func (UnimplementedNodekeepServiceHandler) ListVolumeFiles(context.Context, *connect.Request[v1.ListVolumeFilesRequest]) (*connect.Response[v1.ListVolumeFilesResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListVolumeFiles is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) GetNode(context.Context, *connect.Request[v1.GetNodeRequest]) (*connect.Response[v1.GetNodeResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetNode is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) ListServices(context.Context, *connect.Request[v1.ListServicesRequest]) (*connect.Response[v1.ListServicesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListServices is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) GetStorage(context.Context, *connect.Request[v1.GetStorageRequest]) (*connect.Response[v1.GetStorageResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetStorage is not implemented"))
 }
 
 func (UnimplementedNodekeepServiceHandler) ListHistory(context.Context, *connect.Request[v1.ListHistoryRequest]) (*connect.Response[v1.ListHistoryResponse], error) {
