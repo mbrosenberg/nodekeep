@@ -2,7 +2,7 @@ import { useParams, useSearch } from '@tanstack/react-router'
 import { useState } from 'react'
 import { api, Topic, useCall } from '../api'
 import type { Backup, BackupItem, BackupPart } from '../gen/nodekeep/v1/backup_pb'
-import { Button, ChangeButton } from '../ui/action'
+import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
 import { CopyText } from '../ui/copy-text'
 import { useDraft } from '../ui/draft'
 import { Choice, Toggle } from '../ui/form'
@@ -51,7 +51,12 @@ function Restore({ item }: { item: BackupItem }) {
               ['Test', testOf(chosen)],
             ]}
           />
-          {!node && <ChangeButton word="Restore" subject={`${item.title} from ${when(chosen.createTime)}`} change={{ case: 'restoreApp', value: { id: chosen.id, beside } }} then={{ to: beside ? { to: '/apps' } : { to: '/apps/$name', params: { name: item.name } } }} />}
+          {!node && (
+            <Actions>
+              <ButtonLink word="Show files" aria-label="Show the files of this backup" to="/backups/$name/files" params={{ name: item.name }} search={{ backup: chosen.id }} />
+              <ChangeButton word="Restore" subject={`${item.title} from ${when(chosen.createTime)}`} change={{ case: 'restoreApp', value: { id: chosen.id, beside } }} then={{ to: beside ? { to: '/apps' } : { to: '/apps/$name', params: { name: item.name } } }} />
+            </Actions>
+          )}
         </Section>
       }
     >

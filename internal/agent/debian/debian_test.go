@@ -35,6 +35,7 @@ func TestCompare(t *testing.T) {
 
 // runner answers programs by their name, and remembers what it has run.
 type runner struct {
+	command.Runner
 	answers map[string]string
 	ran     []string
 }

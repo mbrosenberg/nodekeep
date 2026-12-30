@@ -152,6 +152,7 @@ func TestBridges(t *testing.T) {
 
 // node keeps what programs have got, and has a table once it was loaded.
 type node struct {
+	command.Runner
 	calls  []string
 	loaded string
 	broken bool

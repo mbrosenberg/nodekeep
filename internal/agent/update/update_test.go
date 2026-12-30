@@ -36,6 +36,7 @@ func TestNewer(t *testing.T) {
 
 // host answers for the new agent, and remembers what else has started.
 type host struct {
+	command.Runner
 	version string
 	started [][]string
 }

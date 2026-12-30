@@ -460,6 +460,8 @@ type Record struct {
 	Volumes []Volume `json:"volumes,omitempty"`
 	// Folders are other folders of the node that the app uses.
 	Folders []string `json:"folders,omitempty"`
+	// Dumps are the files with databases as SQL.
+	Dumps []string `json:"dumps,omitempty"`
 }
 
 // Volume is a volume in a backup.
@@ -484,6 +486,10 @@ func (b *Backups) Parts(ctx context.Context, name string, app apps.App) ([]Part,
 	if err != nil {
 		return nil, err
 	}
+	return b.parts(ctx, name, definition)
+}
+
+func (b *Backups) parts(ctx context.Context, name string, definition apps.Definition) ([]Part, error) {
 	left, err := b.skipped(ctx, name)
 	if err != nil {
 		return nil, err
@@ -571,8 +577,12 @@ func (b *Backups) saveApp(ctx context.Context, r repository, name string, before
 	if err != nil {
 		return "", err
 	}
+	definition, err := b.Apps.Definition(ctx, name, app)
+	if err != nil {
+		return "", err
+	}
 	record := Record{Name: name, App: app, Dir: b.Platform.Compose.Path(name)}
-	parts, err := b.Parts(ctx, name, app)
+	parts, err := b.parts(ctx, name, definition)
 	if err != nil {
 		return "", err
 	}
@@ -580,9 +590,14 @@ func (b *Backups) saveApp(ctx context.Context, r repository, name string, before
 	if _, err := os.Stat(record.Dir); errors.Is(err, os.ErrNotExist) {
 		record.Dir, paths = "", nil
 	}
+	var left []string
 	for _, part := range parts {
+		skipped := part.Skipped && !slices.Contains(needed, part.Name)
+		if skipped {
+			left = append(left, part.Name)
+		}
 		switch {
-		case part.Folder == "" || part.Skipped && !slices.Contains(needed, part.Name):
+		case part.Folder == "" || skipped:
 			if part.Problem != "" {
 				log.Log("Without " + part.Name + ". " + part.Problem)
 			}
@@ -606,6 +621,11 @@ func (b *Backups) saveApp(ctx context.Context, r repository, name string, before
 	if record.Secrets, err = b.Apps.Values(ctx, name); err != nil {
 		return "", err
 	}
+	defer os.RemoveAll(b.dumpDir())
+	if record.Dumps, err = b.dump(ctx, log, name, definition, left); err != nil {
+		return "", err
+	}
+	paths = append(paths, record.Dumps...)
 	data, err := json.Marshal(record)
 	if err != nil {
 		return "", err
@@ -763,5 +783,5 @@ func (b *Backups) CleanUp(ctx context.Context) error {
 	if len(ids) > 0 { // The apps come first, because nobody can use them.
 		err = b.wake(ctx, ids)
 	}
-	return errors.Join(err, b.removeLeftovers(ctx), os.RemoveAll(b.testDir()), os.RemoveAll(filepath.Dir(b.nodeDatabase())))
+	return errors.Join(err, b.removeLeftovers(ctx), os.RemoveAll(b.testDir()), os.RemoveAll(b.dumpDir()), os.RemoveAll(filepath.Dir(b.nodeDatabase())))
 }

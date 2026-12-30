@@ -84,6 +84,8 @@ type Container struct {
 	Image   string
 	ImageID string
 	Volumes []string // by name
+	// Folders are the paths of the node that the container can write to.
+	Folders []string
 	// HostNetwork tells that its programs wait for connections like those of the node.
 	HostNetwork bool
 	// Ports are those that other devices reach on an address of the node.
@@ -255,8 +257,11 @@ func (c *Client) List(ctx context.Context) ([]Container, error) {
 		State   string
 		Status  string
 		Labels  map[string]string
-		Mounts  []struct{ Type, Name string }
-		Ports   []struct {
+		Mounts  []struct {
+			Type, Name, Source string
+			RW                 bool
+		}
+		Ports []struct {
 			IP         string
 			PublicPort uint16
 			Type       string
@@ -276,10 +281,13 @@ func (c *Client) List(ctx context.Context) ([]Container, error) {
 		// Labels come from images too, so this one may have any content.
 		var secrets map[string]string
 		_ = json.Unmarshal([]byte(item.Labels[SecretsLabel]), &secrets)
-		var volumes []string
+		var volumes, folders []string
 		for _, mount := range item.Mounts {
-			if mount.Type == "volume" {
+			switch {
+			case mount.Type == "volume":
 				volumes = append(volumes, mount.Name)
+			case mount.Type == "bind" && mount.RW:
+				folders = append(folders, mount.Source)
 			}
 		}
 		var ports []Port
@@ -293,6 +301,7 @@ func (c *Client) List(ctx context.Context) ([]Container, error) {
 			Ports:       ports,
 			ImageID:     item.ImageID,
 			Volumes:     volumes,
+			Folders:     folders,
 			Secrets:     secrets,
 			ID:          item.ID,
 			Name:        name,

@@ -338,6 +338,9 @@ func define(app string, data []byte, dir string, protected []string) (Definition
 // written are the files that Nodekeep writes into the folder of an app.
 var written = []string{"compose.yaml", "compose.override.yaml", ".env"}
 
+// Written reports whether a path in the folder of an app belongs to Nodekeep.
+func Written(path string) bool { return slices.Contains(written, path) }
+
 // expandHome replaces "~" at the beginning of a path like Docker Compose does when it starts
 // the app: by the home directory of the agent, whatever comes next.
 func expandHome(path string) string {

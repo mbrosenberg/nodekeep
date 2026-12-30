@@ -1048,6 +1048,346 @@ func (x *BackupPart) GetProblem() string {
 	return ""
 }
 
+// BackupPath is something in a backup of an app.
+type BackupPath struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// ID of the backup.
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// Name of a part, as ListBackupFiles returns it.
+	Part string `protobuf:"bytes,2,opt,name=part,proto3" json:"part,omitempty"`
+	// Path in the part. Empty for all of it.
+	Path          string `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BackupPath) Reset() {
+	*x = BackupPath{}
+	mi := &file_nodekeep_v1_backup_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BackupPath) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BackupPath) ProtoMessage() {}
+
+func (x *BackupPath) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_backup_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BackupPath.ProtoReflect.Descriptor instead.
+func (*BackupPath) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_backup_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *BackupPath) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *BackupPath) GetPart() string {
+	if x != nil {
+		return x.Part
+	}
+	return ""
+}
+
+func (x *BackupPath) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+type ListBackupFilesRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Without a part, the answer has the parts of the backup.
+	Folder        *BackupPath `protobuf:"bytes,1,opt,name=folder,proto3" json:"folder,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListBackupFilesRequest) Reset() {
+	*x = ListBackupFilesRequest{}
+	mi := &file_nodekeep_v1_backup_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListBackupFilesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListBackupFilesRequest) ProtoMessage() {}
+
+func (x *ListBackupFilesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_backup_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListBackupFilesRequest.ProtoReflect.Descriptor instead.
+func (*ListBackupFilesRequest) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_backup_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *ListBackupFilesRequest) GetFolder() *BackupPath {
+	if x != nil {
+		return x.Folder
+	}
+	return nil
+}
+
+type ListBackupFilesResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The folders first. Large folders are cut off.
+	Files         []*BackupFile `protobuf:"bytes,1,rep,name=files,proto3" json:"files,omitempty"`
+	More          bool          `protobuf:"varint,2,opt,name=more,proto3" json:"more,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListBackupFilesResponse) Reset() {
+	*x = ListBackupFilesResponse{}
+	mi := &file_nodekeep_v1_backup_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListBackupFilesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListBackupFilesResponse) ProtoMessage() {}
+
+func (x *ListBackupFilesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_backup_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListBackupFilesResponse.ProtoReflect.Descriptor instead.
+func (*ListBackupFilesResponse) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_backup_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *ListBackupFilesResponse) GetFiles() []*BackupFile {
+	if x != nil {
+		return x.Files
+	}
+	return nil
+}
+
+func (x *ListBackupFilesResponse) GetMore() bool {
+	if x != nil {
+		return x.More
+	}
+	return false
+}
+
+// BackupFile is a file or a folder in a backup, or a part of it.
+type BackupFile struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Name      string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Folder    bool                   `protobuf:"varint,2,opt,name=folder,proto3" json:"folder,omitempty"`
+	SizeBytes uint64                 `protobuf:"varint,3,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	// Absent for a volume.
+	ChangeTime *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=change_time,json=changeTime,proto3" json:"change_time,omitempty"`
+	// What a part is, such as "Volume". Empty for everything within one.
+	Kind string `protobuf:"bytes,5,opt,name=kind,proto3" json:"kind,omitempty"`
+	// Whether RestoreFiles can bring it back.
+	Restorable    bool `protobuf:"varint,6,opt,name=restorable,proto3" json:"restorable,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BackupFile) Reset() {
+	*x = BackupFile{}
+	mi := &file_nodekeep_v1_backup_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BackupFile) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BackupFile) ProtoMessage() {}
+
+func (x *BackupFile) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_backup_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BackupFile.ProtoReflect.Descriptor instead.
+func (*BackupFile) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_backup_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *BackupFile) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *BackupFile) GetFolder() bool {
+	if x != nil {
+		return x.Folder
+	}
+	return false
+}
+
+func (x *BackupFile) GetSizeBytes() uint64 {
+	if x != nil {
+		return x.SizeBytes
+	}
+	return 0
+}
+
+func (x *BackupFile) GetChangeTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ChangeTime
+	}
+	return nil
+}
+
+func (x *BackupFile) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *BackupFile) GetRestorable() bool {
+	if x != nil {
+		return x.Restorable
+	}
+	return false
+}
+
+type DownloadBackupRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// A folder arrives as a ZIP file.
+	File          *BackupPath `protobuf:"bytes,1,opt,name=file,proto3" json:"file,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DownloadBackupRequest) Reset() {
+	*x = DownloadBackupRequest{}
+	mi := &file_nodekeep_v1_backup_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DownloadBackupRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DownloadBackupRequest) ProtoMessage() {}
+
+func (x *DownloadBackupRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_backup_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DownloadBackupRequest.ProtoReflect.Descriptor instead.
+func (*DownloadBackupRequest) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_backup_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *DownloadBackupRequest) GetFile() *BackupPath {
+	if x != nil {
+		return x.File
+	}
+	return nil
+}
+
+type DownloadBackupResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The next piece of the file.
+	Content       []byte `protobuf:"bytes,1,opt,name=content,proto3" json:"content,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DownloadBackupResponse) Reset() {
+	*x = DownloadBackupResponse{}
+	mi := &file_nodekeep_v1_backup_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DownloadBackupResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DownloadBackupResponse) ProtoMessage() {}
+
+func (x *DownloadBackupResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_backup_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DownloadBackupResponse.ProtoReflect.Descriptor instead.
+func (*DownloadBackupResponse) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_backup_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *DownloadBackupResponse) GetContent() []byte {
+	if x != nil {
+		return x.Content
+	}
+	return nil
+}
+
 // SetBackupTarget says where backups go, or that there are none.
 type SetBackupTarget struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1068,7 +1408,7 @@ type SetBackupTarget struct {
 
 func (x *SetBackupTarget) Reset() {
 	*x = SetBackupTarget{}
-	mi := &file_nodekeep_v1_backup_proto_msgTypes[15]
+	mi := &file_nodekeep_v1_backup_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1080,7 +1420,7 @@ func (x *SetBackupTarget) String() string {
 func (*SetBackupTarget) ProtoMessage() {}
 
 func (x *SetBackupTarget) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_backup_proto_msgTypes[15]
+	mi := &file_nodekeep_v1_backup_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1093,7 +1433,7 @@ func (x *SetBackupTarget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetBackupTarget.ProtoReflect.Descriptor instead.
 func (*SetBackupTarget) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_backup_proto_rawDescGZIP(), []int{15}
+	return file_nodekeep_v1_backup_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *SetBackupTarget) GetTarget() *BackupTarget {
@@ -1141,7 +1481,7 @@ type SwapBackupTargets struct {
 
 func (x *SwapBackupTargets) Reset() {
 	*x = SwapBackupTargets{}
-	mi := &file_nodekeep_v1_backup_proto_msgTypes[16]
+	mi := &file_nodekeep_v1_backup_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1153,7 +1493,7 @@ func (x *SwapBackupTargets) String() string {
 func (*SwapBackupTargets) ProtoMessage() {}
 
 func (x *SwapBackupTargets) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_backup_proto_msgTypes[16]
+	mi := &file_nodekeep_v1_backup_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1166,7 +1506,7 @@ func (x *SwapBackupTargets) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SwapBackupTargets.ProtoReflect.Descriptor instead.
 func (*SwapBackupTargets) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_backup_proto_rawDescGZIP(), []int{16}
+	return file_nodekeep_v1_backup_proto_rawDescGZIP(), []int{22}
 }
 
 // SkipBackupParts chooses what the backups of an app leave out.
@@ -1180,7 +1520,7 @@ type SkipBackupParts struct {
 
 func (x *SkipBackupParts) Reset() {
 	*x = SkipBackupParts{}
-	mi := &file_nodekeep_v1_backup_proto_msgTypes[17]
+	mi := &file_nodekeep_v1_backup_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1192,7 +1532,7 @@ func (x *SkipBackupParts) String() string {
 func (*SkipBackupParts) ProtoMessage() {}
 
 func (x *SkipBackupParts) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_backup_proto_msgTypes[17]
+	mi := &file_nodekeep_v1_backup_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1205,7 +1545,7 @@ func (x *SkipBackupParts) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SkipBackupParts.ProtoReflect.Descriptor instead.
 func (*SkipBackupParts) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_backup_proto_rawDescGZIP(), []int{17}
+	return file_nodekeep_v1_backup_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *SkipBackupParts) GetApp() string {
@@ -1235,7 +1575,7 @@ type BackUp struct {
 
 func (x *BackUp) Reset() {
 	*x = BackUp{}
-	mi := &file_nodekeep_v1_backup_proto_msgTypes[18]
+	mi := &file_nodekeep_v1_backup_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1247,7 +1587,7 @@ func (x *BackUp) String() string {
 func (*BackUp) ProtoMessage() {}
 
 func (x *BackUp) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_backup_proto_msgTypes[18]
+	mi := &file_nodekeep_v1_backup_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1260,7 +1600,7 @@ func (x *BackUp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BackUp.ProtoReflect.Descriptor instead.
 func (*BackUp) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_backup_proto_rawDescGZIP(), []int{18}
+	return file_nodekeep_v1_backup_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *BackUp) GetItems() []string {
@@ -1288,7 +1628,7 @@ type TestBackup struct {
 
 func (x *TestBackup) Reset() {
 	*x = TestBackup{}
-	mi := &file_nodekeep_v1_backup_proto_msgTypes[19]
+	mi := &file_nodekeep_v1_backup_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1300,7 +1640,7 @@ func (x *TestBackup) String() string {
 func (*TestBackup) ProtoMessage() {}
 
 func (x *TestBackup) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_backup_proto_msgTypes[19]
+	mi := &file_nodekeep_v1_backup_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1313,7 +1653,7 @@ func (x *TestBackup) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TestBackup.ProtoReflect.Descriptor instead.
 func (*TestBackup) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_backup_proto_rawDescGZIP(), []int{19}
+	return file_nodekeep_v1_backup_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *TestBackup) GetId() string {
@@ -1335,7 +1675,7 @@ type RestoreApp struct {
 
 func (x *RestoreApp) Reset() {
 	*x = RestoreApp{}
-	mi := &file_nodekeep_v1_backup_proto_msgTypes[20]
+	mi := &file_nodekeep_v1_backup_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1347,7 +1687,7 @@ func (x *RestoreApp) String() string {
 func (*RestoreApp) ProtoMessage() {}
 
 func (x *RestoreApp) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_backup_proto_msgTypes[20]
+	mi := &file_nodekeep_v1_backup_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1360,7 +1700,7 @@ func (x *RestoreApp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RestoreApp.ProtoReflect.Descriptor instead.
 func (*RestoreApp) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_backup_proto_rawDescGZIP(), []int{20}
+	return file_nodekeep_v1_backup_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *RestoreApp) GetId() string {
@@ -1377,6 +1717,53 @@ func (x *RestoreApp) GetBeside() bool {
 	return false
 }
 
+// RestoreFiles brings back a part of an app, or a file or a folder in it, and leaves the rest
+// alone. Afterwards, it is as in the backup: what was not there then is gone. Only a whole folder
+// of the node keeps what is new in it, because other apps can have files there.
+type RestoreFiles struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	What          *BackupPath            `protobuf:"bytes,1,opt,name=what,proto3" json:"what,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RestoreFiles) Reset() {
+	*x = RestoreFiles{}
+	mi := &file_nodekeep_v1_backup_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RestoreFiles) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RestoreFiles) ProtoMessage() {}
+
+func (x *RestoreFiles) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_backup_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RestoreFiles.ProtoReflect.Descriptor instead.
+func (*RestoreFiles) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_backup_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *RestoreFiles) GetWhat() *BackupPath {
+	if x != nil {
+		return x.What
+	}
+	return nil
+}
+
 // RestoreNode makes a new node from the backups of another one. Only root can do that, with
 // nodekeepctl.
 type RestoreNode struct {
@@ -1388,7 +1775,7 @@ type RestoreNode struct {
 
 func (x *RestoreNode) Reset() {
 	*x = RestoreNode{}
-	mi := &file_nodekeep_v1_backup_proto_msgTypes[21]
+	mi := &file_nodekeep_v1_backup_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1400,7 +1787,7 @@ func (x *RestoreNode) String() string {
 func (*RestoreNode) ProtoMessage() {}
 
 func (x *RestoreNode) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_backup_proto_msgTypes[21]
+	mi := &file_nodekeep_v1_backup_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1413,7 +1800,7 @@ func (x *RestoreNode) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RestoreNode.ProtoReflect.Descriptor instead.
 func (*RestoreNode) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_backup_proto_rawDescGZIP(), []int{21}
+	return file_nodekeep_v1_backup_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *RestoreNode) GetSource() *SetBackupTarget {
@@ -1504,7 +1891,33 @@ const file_nodekeep_v1_backup_proto_rawDesc = "" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
 	"\x06folder\x18\x02 \x01(\bR\x06folder\x12\x18\n" +
 	"\askipped\x18\x03 \x01(\bR\askipped\x12\x18\n" +
-	"\aproblem\x18\x04 \x01(\tR\aproblem\"\xb9\x01\n" +
+	"\aproblem\x18\x04 \x01(\tR\aproblem\"D\n" +
+	"\n" +
+	"BackupPath\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04part\x18\x02 \x01(\tR\x04part\x12\x12\n" +
+	"\x04path\x18\x03 \x01(\tR\x04path\"I\n" +
+	"\x16ListBackupFilesRequest\x12/\n" +
+	"\x06folder\x18\x01 \x01(\v2\x17.nodekeep.v1.BackupPathR\x06folder\"\\\n" +
+	"\x17ListBackupFilesResponse\x12-\n" +
+	"\x05files\x18\x01 \x03(\v2\x17.nodekeep.v1.BackupFileR\x05files\x12\x12\n" +
+	"\x04more\x18\x02 \x01(\bR\x04more\"\xc8\x01\n" +
+	"\n" +
+	"BackupFile\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
+	"\x06folder\x18\x02 \x01(\bR\x06folder\x12\x1d\n" +
+	"\n" +
+	"size_bytes\x18\x03 \x01(\x04R\tsizeBytes\x12;\n" +
+	"\vchange_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"changeTime\x12\x12\n" +
+	"\x04kind\x18\x05 \x01(\tR\x04kind\x12\x1e\n" +
+	"\n" +
+	"restorable\x18\x06 \x01(\bR\n" +
+	"restorable\"D\n" +
+	"\x15DownloadBackupRequest\x12+\n" +
+	"\x04file\x18\x01 \x01(\v2\x17.nodekeep.v1.BackupPathR\x04file\"2\n" +
+	"\x16DownloadBackupResponse\x12\x18\n" +
+	"\acontent\x18\x01 \x01(\fR\acontent\"\xb9\x01\n" +
 	"\x0fSetBackupTarget\x121\n" +
 	"\x06target\x18\x01 \x01(\v2\x19.nodekeep.v1.BackupTargetR\x06target\x12\x12\n" +
 	"\x04user\x18\x02 \x01(\tR\x04user\x12\x1f\n" +
@@ -1524,7 +1937,9 @@ const file_nodekeep_v1_backup_proto_rawDesc = "" +
 	"\n" +
 	"RestoreApp\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
-	"\x06beside\x18\x02 \x01(\bR\x06beside\"C\n" +
+	"\x06beside\x18\x02 \x01(\bR\x06beside\";\n" +
+	"\fRestoreFiles\x12+\n" +
+	"\x04what\x18\x01 \x01(\v2\x17.nodekeep.v1.BackupPathR\x04what\"C\n" +
 	"\vRestoreNode\x124\n" +
 	"\x06source\x18\x01 \x01(\v2\x1c.nodekeep.v1.SetBackupTargetR\x06sourceBEZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1b\x06proto3"
 
@@ -1540,7 +1955,7 @@ func file_nodekeep_v1_backup_proto_rawDescGZIP() []byte {
 	return file_nodekeep_v1_backup_proto_rawDescData
 }
 
-var file_nodekeep_v1_backup_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
+var file_nodekeep_v1_backup_proto_msgTypes = make([]protoimpl.MessageInfo, 29)
 var file_nodekeep_v1_backup_proto_goTypes = []any{
 	(*GetBackupsRequest)(nil),        // 0: nodekeep.v1.GetBackupsRequest
 	(*GetBackupsResponse)(nil),       // 1: nodekeep.v1.GetBackupsResponse
@@ -1557,37 +1972,49 @@ var file_nodekeep_v1_backup_proto_goTypes = []any{
 	(*GetBackupPartsRequest)(nil),    // 12: nodekeep.v1.GetBackupPartsRequest
 	(*GetBackupPartsResponse)(nil),   // 13: nodekeep.v1.GetBackupPartsResponse
 	(*BackupPart)(nil),               // 14: nodekeep.v1.BackupPart
-	(*SetBackupTarget)(nil),          // 15: nodekeep.v1.SetBackupTarget
-	(*SwapBackupTargets)(nil),        // 16: nodekeep.v1.SwapBackupTargets
-	(*SkipBackupParts)(nil),          // 17: nodekeep.v1.SkipBackupParts
-	(*BackUp)(nil),                   // 18: nodekeep.v1.BackUp
-	(*TestBackup)(nil),               // 19: nodekeep.v1.TestBackup
-	(*RestoreApp)(nil),               // 20: nodekeep.v1.RestoreApp
-	(*RestoreNode)(nil),              // 21: nodekeep.v1.RestoreNode
-	(*timestamppb.Timestamp)(nil),    // 22: google.protobuf.Timestamp
+	(*BackupPath)(nil),               // 15: nodekeep.v1.BackupPath
+	(*ListBackupFilesRequest)(nil),   // 16: nodekeep.v1.ListBackupFilesRequest
+	(*ListBackupFilesResponse)(nil),  // 17: nodekeep.v1.ListBackupFilesResponse
+	(*BackupFile)(nil),               // 18: nodekeep.v1.BackupFile
+	(*DownloadBackupRequest)(nil),    // 19: nodekeep.v1.DownloadBackupRequest
+	(*DownloadBackupResponse)(nil),   // 20: nodekeep.v1.DownloadBackupResponse
+	(*SetBackupTarget)(nil),          // 21: nodekeep.v1.SetBackupTarget
+	(*SwapBackupTargets)(nil),        // 22: nodekeep.v1.SwapBackupTargets
+	(*SkipBackupParts)(nil),          // 23: nodekeep.v1.SkipBackupParts
+	(*BackUp)(nil),                   // 24: nodekeep.v1.BackUp
+	(*TestBackup)(nil),               // 25: nodekeep.v1.TestBackup
+	(*RestoreApp)(nil),               // 26: nodekeep.v1.RestoreApp
+	(*RestoreFiles)(nil),             // 27: nodekeep.v1.RestoreFiles
+	(*RestoreNode)(nil),              // 28: nodekeep.v1.RestoreNode
+	(*timestamppb.Timestamp)(nil),    // 29: google.protobuf.Timestamp
 }
 var file_nodekeep_v1_backup_proto_depIdxs = []int32{
 	3,  // 0: nodekeep.v1.GetBackupsResponse.target:type_name -> nodekeep.v1.BackupTarget
 	7,  // 1: nodekeep.v1.GetBackupsResponse.items:type_name -> nodekeep.v1.BackupItem
 	2,  // 2: nodekeep.v1.GetBackupsResponse.second:type_name -> nodekeep.v1.SecondBackupPlace
 	3,  // 3: nodekeep.v1.SecondBackupPlace.target:type_name -> nodekeep.v1.BackupTarget
-	22, // 4: nodekeep.v1.SecondBackupPlace.copy_time:type_name -> google.protobuf.Timestamp
+	29, // 4: nodekeep.v1.SecondBackupPlace.copy_time:type_name -> google.protobuf.Timestamp
 	4,  // 5: nodekeep.v1.BackupTarget.folder:type_name -> nodekeep.v1.BackupFolder
 	5,  // 6: nodekeep.v1.BackupTarget.server:type_name -> nodekeep.v1.BackupServer
 	6,  // 7: nodekeep.v1.BackupTarget.bucket:type_name -> nodekeep.v1.BackupBucket
 	8,  // 8: nodekeep.v1.BackupItem.backups:type_name -> nodekeep.v1.Backup
-	22, // 9: nodekeep.v1.BackupItem.problem_time:type_name -> google.protobuf.Timestamp
-	22, // 10: nodekeep.v1.Backup.create_time:type_name -> google.protobuf.Timestamp
-	22, // 11: nodekeep.v1.Backup.test_time:type_name -> google.protobuf.Timestamp
+	29, // 9: nodekeep.v1.BackupItem.problem_time:type_name -> google.protobuf.Timestamp
+	29, // 10: nodekeep.v1.Backup.create_time:type_name -> google.protobuf.Timestamp
+	29, // 11: nodekeep.v1.Backup.test_time:type_name -> google.protobuf.Timestamp
 	11, // 12: nodekeep.v1.GetBackupOptionsResponse.disks:type_name -> nodekeep.v1.BackupDisk
 	14, // 13: nodekeep.v1.GetBackupPartsResponse.parts:type_name -> nodekeep.v1.BackupPart
-	3,  // 14: nodekeep.v1.SetBackupTarget.target:type_name -> nodekeep.v1.BackupTarget
-	15, // 15: nodekeep.v1.RestoreNode.source:type_name -> nodekeep.v1.SetBackupTarget
-	16, // [16:16] is the sub-list for method output_type
-	16, // [16:16] is the sub-list for method input_type
-	16, // [16:16] is the sub-list for extension type_name
-	16, // [16:16] is the sub-list for extension extendee
-	0,  // [0:16] is the sub-list for field type_name
+	15, // 14: nodekeep.v1.ListBackupFilesRequest.folder:type_name -> nodekeep.v1.BackupPath
+	18, // 15: nodekeep.v1.ListBackupFilesResponse.files:type_name -> nodekeep.v1.BackupFile
+	29, // 16: nodekeep.v1.BackupFile.change_time:type_name -> google.protobuf.Timestamp
+	15, // 17: nodekeep.v1.DownloadBackupRequest.file:type_name -> nodekeep.v1.BackupPath
+	3,  // 18: nodekeep.v1.SetBackupTarget.target:type_name -> nodekeep.v1.BackupTarget
+	15, // 19: nodekeep.v1.RestoreFiles.what:type_name -> nodekeep.v1.BackupPath
+	21, // 20: nodekeep.v1.RestoreNode.source:type_name -> nodekeep.v1.SetBackupTarget
+	21, // [21:21] is the sub-list for method output_type
+	21, // [21:21] is the sub-list for method input_type
+	21, // [21:21] is the sub-list for extension type_name
+	21, // [21:21] is the sub-list for extension extendee
+	0,  // [0:21] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_backup_proto_init() }
@@ -1609,7 +2036,7 @@ func file_nodekeep_v1_backup_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_nodekeep_v1_backup_proto_rawDesc), len(file_nodekeep_v1_backup_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   22,
+			NumMessages:   29,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

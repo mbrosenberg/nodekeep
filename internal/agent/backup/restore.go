@@ -28,21 +28,19 @@ const (
 )
 
 // Record returns what a backup says about its app.
-func (b *Backups) Record(ctx context.Context, id string) (Record, error) {
-	var record Record
-	err := b.with(ctx, func(r repository) error {
-		data, err := r.read(ctx, id, b.recordFile())
-		if err != nil {
-			return err
-		}
-		record, err = readRecord(data)
+func (b *Backups) Record(ctx context.Context, id string) (record Record, err error) {
+	err = b.with(ctx, func(r repository) error {
+		record, err = b.record(ctx, r, id)
 		return err
 	})
 	return record, err
 }
 
-func readRecord(data []byte) (Record, error) {
-	var record Record
+func (b *Backups) record(ctx context.Context, r repository, id string) (record Record, err error) {
+	data, err := r.read(ctx, id, b.recordFile())
+	if err != nil {
+		return record, err
+	}
 	if json.Unmarshal(data, &record) != nil || !validItem(record.Name) || record.App.Compose == "" {
 		return record, errors.New("the backup does not describe an app")
 	}
@@ -52,6 +50,10 @@ func readRecord(data []byte) (Record, error) {
 // Copy is something to bring back from a backup.
 type Copy struct {
 	From, To string
+	// Path is what to bring back of it. Empty for all of it.
+	Path string
+	// Gone tells that the backup does not have it, so that it goes away.
+	Gone bool
 	// More leaves files alone that the backup does not have.
 	More bool
 }
@@ -60,8 +62,17 @@ type Copy struct {
 func (b *Backups) Restore(ctx context.Context, id string, copies []Copy, log Log) error {
 	return b.with(ctx, func(r repository) error {
 		for _, item := range copies {
-			log.Log("Bring back " + item.To)
-			if err := r.restore(ctx, log, id, item.From, item.To, item.More); err != nil {
+			log.Log("Bring back " + filepath.Join(item.To, item.Path))
+			var err error
+			switch {
+			case item.Path != "":
+				err = r.restoreIn(ctx, log, id, item)
+			case item.Gone:
+				err = os.RemoveAll(item.To)
+			default:
+				err = r.restore(ctx, log, id, item.From, item.To, item.More)
+			}
+			if err != nil {
 				return err
 			}
 		}
@@ -126,11 +137,7 @@ func (b *Backups) test(ctx context.Context, r repository, backup Backup, log Log
 	if backup.Item == Node {
 		return store.Check(ctx, filepath.Join(dir, b.nodeDatabase()))
 	}
-	data, err := r.read(ctx, backup.ID, b.recordFile())
-	if err != nil {
-		return err
-	}
-	record, err := readRecord(data)
+	record, err := b.record(ctx, r, backup.ID)
 	if err != nil {
 		return err
 	}

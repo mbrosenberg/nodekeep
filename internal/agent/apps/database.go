@@ -10,15 +10,33 @@ import (
 type Database struct {
 	// Passwords are the variables that it reads only once: when it is new.
 	Passwords []string
-	images    []string
+	// Dump is a script for the shell in its container that writes everything it has as SQL, or
+	// empty if there is none.
+	Dump   string
+	images []string
 }
 
 // Postgres can change a password while it runs.
-var Postgres = &Database{Passwords: []string{"POSTGRES_PASSWORD"}, images: []string{"postgres", "postgresql", "postgis", "pgvector", "timescaledb"}}
+var Postgres = &Database{Passwords: []string{"POSTGRES_PASSWORD"}, Dump: dumpPostgres, images: []string{"postgres", "postgresql", "postgis", "pgvector", "timescaledb"}}
+
+// The passwords stay in the environment, because everyone on the node can see arguments.
+const (
+	dumpPostgres = `export PGPASSWORD="$POSTGRES_PASSWORD"
+exec pg_dumpall --no-password --clean --if-exists --username="${POSTGRES_USER:-postgres}"`
+
+	// Without the password of root, there is only the database of the app.
+	dumpMariaDB = `dump=$(command -v mariadb-dump || command -v mysqldump) || exit 1
+export MYSQL_PWD="${MARIADB_ROOT_PASSWORD:-$MYSQL_ROOT_PASSWORD}"
+if [ -n "$MYSQL_PWD" ]; then
+  exec "$dump" --user=root --single-transaction --quick --routines --events --all-databases
+fi
+export MYSQL_PWD="${MARIADB_PASSWORD:-$MYSQL_PASSWORD}"
+exec "$dump" --user="${MARIADB_USER:-$MYSQL_USER}" --no-tablespaces --single-transaction --quick --databases "${MARIADB_DATABASE:-$MYSQL_DATABASE}"`
+)
 
 var databases = []*Database{
 	Postgres,
-	{Passwords: []string{"MYSQL_PASSWORD", "MYSQL_ROOT_PASSWORD", "MARIADB_PASSWORD", "MARIADB_ROOT_PASSWORD"}, images: []string{"mariadb", "mysql"}},
+	{Passwords: []string{"MYSQL_PASSWORD", "MYSQL_ROOT_PASSWORD", "MARIADB_PASSWORD", "MARIADB_ROOT_PASSWORD"}, Dump: dumpMariaDB, images: []string{"mariadb", "mysql"}},
 	{Passwords: []string{"MONGO_INITDB_ROOT_PASSWORD"}, images: []string{"mongo", "mongodb"}},
 	{images: []string{"redis", "valkey", "memcached", "rabbitmq", "elasticsearch"}},
 }

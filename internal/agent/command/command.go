@@ -54,6 +54,8 @@ type Runner interface {
 	Output(ctx context.Context, c Command) ([]byte, error)
 	// Stream calls yield for each line of its output.
 	Stream(ctx context.Context, c Command, yield func(line string)) error
+	// Pipe passes its standard output on as it is, however much that is.
+	Pipe(ctx context.Context, c Command, to io.Writer) error
 }
 
 // ExitError tells that a program ran, and ended with an error.
@@ -81,9 +83,7 @@ type Host struct{}
 // Output implements Runner.
 func (Host) Output(ctx context.Context, c Command) ([]byte, error) {
 	stdout := &limitedBuffer{}
-	var last string
-	stderr := &LineWriter{Yield: func(line string) { last = cmp.Or(strings.TrimSpace(line), last) }}
-	err := c.run(ctx, stdout, stderr, func() string { return last })
+	err := Host{}.Pipe(ctx, c, stdout)
 	if err == nil && stdout.exceeded {
 		err = fmt.Errorf("%s produced too much output", c.Args[0])
 	}
@@ -92,6 +92,13 @@ func (Host) Output(ctx context.Context, c Command) ([]byte, error) {
 		exit.Output = stdout.buffer.Bytes()
 	}
 	return stdout.buffer.Bytes(), err
+}
+
+// Pipe implements Runner.
+func (Host) Pipe(ctx context.Context, c Command, to io.Writer) error {
+	var last string
+	stderr := &LineWriter{Yield: func(line string) { last = cmp.Or(strings.TrimSpace(line), last) }}
+	return c.run(ctx, to, stderr, func() string { return last })
 }
 
 // Stream implements Runner.

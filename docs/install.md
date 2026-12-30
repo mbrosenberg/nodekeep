@@ -90,6 +90,14 @@ Nodekeep encrypts the backups with a key that it has made itself, and then shows
 
 Add a second place to have both: for example, a folder of the node to go back quickly, and a bucket or a server somewhere else for the day on which the node is gone. Nodekeep copies every backup there, and catches up if the place was not there for a while.
 
+To bring something back, open an app under Backups. `Restore` brings back the whole app, next to the running one or in its place. `Show files` shows what is in the backup, to restore or download a single file, a folder, or a volume.
+
+Of PostgreSQL, MariaDB, and MySQL, a backup also has a file with everything as SQL. You need it only to move to another major version of the database, or to another server. Download it, start the new database without data, and let it read the file:
+
+```bash
+docker exec -i shop-db psql --username=shop postgres < shop-db.sql
+```
+
 If you want nobody who breaks into the node to be able to delete the backups, use a [REST server of restic](https://github.com/restic/rest-server) with `--append-only`. It keeps all backups, so make space there from time to time.
 
 ## Get messages

@@ -20,6 +20,7 @@ const example = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhM
 
 // answers is a runner that gives answers by the beginning of the command.
 type answers struct {
+	command.Runner
 	outputs map[string]string
 	calls   []string
 }

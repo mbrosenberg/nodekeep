@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"slices"
 	"strconv"
 	"strings"
@@ -108,6 +109,11 @@ func (h *Host) Output(ctx context.Context, c command.Command) ([]byte, error) {
 		h.inputs[c.Args[3]] = append(h.inputs[c.Args[3]], c.Stdin)
 	}
 	return nil, nil
+}
+
+// Pipe implements [command.Runner].
+func (h *Host) Pipe(ctx context.Context, c command.Command, to io.Writer) error {
+	return command.Host{}.Pipe(ctx, c, to)
 }
 
 // Stream implements [command.Runner].

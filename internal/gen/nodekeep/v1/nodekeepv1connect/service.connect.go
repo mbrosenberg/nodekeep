@@ -113,6 +113,12 @@ const (
 	// NodekeepServiceGetBackupPartsProcedure is the fully-qualified name of the NodekeepService's
 	// GetBackupParts RPC.
 	NodekeepServiceGetBackupPartsProcedure = "/nodekeep.v1.NodekeepService/GetBackupParts"
+	// NodekeepServiceListBackupFilesProcedure is the fully-qualified name of the NodekeepService's
+	// ListBackupFiles RPC.
+	NodekeepServiceListBackupFilesProcedure = "/nodekeep.v1.NodekeepService/ListBackupFiles"
+	// NodekeepServiceDownloadBackupProcedure is the fully-qualified name of the NodekeepService's
+	// DownloadBackup RPC.
+	NodekeepServiceDownloadBackupProcedure = "/nodekeep.v1.NodekeepService/DownloadBackup"
 	// NodekeepServiceListJobsProcedure is the fully-qualified name of the NodekeepService's ListJobs
 	// RPC.
 	NodekeepServiceListJobsProcedure = "/nodekeep.v1.NodekeepService/ListJobs"
@@ -263,6 +269,10 @@ type NodekeepServiceClient interface {
 	GetBackupOptions(context.Context, *connect.Request[v1.GetBackupOptionsRequest]) (*connect.Response[v1.GetBackupOptionsResponse], error)
 	// GetBackupParts returns the volumes and folders of an app.
 	GetBackupParts(context.Context, *connect.Request[v1.GetBackupPartsRequest]) (*connect.Response[v1.GetBackupPartsResponse], error)
+	// ListBackupFiles returns what is in a backup of an app.
+	ListBackupFiles(context.Context, *connect.Request[v1.ListBackupFilesRequest]) (*connect.Response[v1.ListBackupFilesResponse], error)
+	// DownloadBackup returns a file or a folder of a backup. The history shows it.
+	DownloadBackup(context.Context, *connect.Request[v1.DownloadBackupRequest]) (*connect.ServerStreamForClient[v1.DownloadBackupResponse], error)
 	// ListJobs returns what Nodekeep does by itself, and when.
 	ListJobs(context.Context, *connect.Request[v1.ListJobsRequest]) (*connect.Response[v1.ListJobsResponse], error)
 	// ListPlaybooks returns the playbooks of the user.
@@ -517,6 +527,19 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
+		listBackupFiles: connect.NewClient[v1.ListBackupFilesRequest, v1.ListBackupFilesResponse](
+			httpClient,
+			baseURL+NodekeepServiceListBackupFilesProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("ListBackupFiles")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		downloadBackup: connect.NewClient[v1.DownloadBackupRequest, v1.DownloadBackupResponse](
+			httpClient,
+			baseURL+NodekeepServiceDownloadBackupProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("DownloadBackup")),
+			connect.WithClientOptions(opts...),
+		),
 		listJobs: connect.NewClient[v1.ListJobsRequest, v1.ListJobsResponse](
 			httpClient,
 			baseURL+NodekeepServiceListJobsProcedure,
@@ -750,6 +773,8 @@ type nodekeepServiceClient struct {
 	getBackups          *connect.Client[v1.GetBackupsRequest, v1.GetBackupsResponse]
 	getBackupOptions    *connect.Client[v1.GetBackupOptionsRequest, v1.GetBackupOptionsResponse]
 	getBackupParts      *connect.Client[v1.GetBackupPartsRequest, v1.GetBackupPartsResponse]
+	listBackupFiles     *connect.Client[v1.ListBackupFilesRequest, v1.ListBackupFilesResponse]
+	downloadBackup      *connect.Client[v1.DownloadBackupRequest, v1.DownloadBackupResponse]
 	listJobs            *connect.Client[v1.ListJobsRequest, v1.ListJobsResponse]
 	listPlaybooks       *connect.Client[v1.ListPlaybooksRequest, v1.ListPlaybooksResponse]
 	getPlaybook         *connect.Client[v1.GetPlaybookRequest, v1.GetPlaybookResponse]
@@ -910,6 +935,16 @@ func (c *nodekeepServiceClient) GetBackupOptions(ctx context.Context, req *conne
 // GetBackupParts calls nodekeep.v1.NodekeepService.GetBackupParts.
 func (c *nodekeepServiceClient) GetBackupParts(ctx context.Context, req *connect.Request[v1.GetBackupPartsRequest]) (*connect.Response[v1.GetBackupPartsResponse], error) {
 	return c.getBackupParts.CallUnary(ctx, req)
+}
+
+// ListBackupFiles calls nodekeep.v1.NodekeepService.ListBackupFiles.
+func (c *nodekeepServiceClient) ListBackupFiles(ctx context.Context, req *connect.Request[v1.ListBackupFilesRequest]) (*connect.Response[v1.ListBackupFilesResponse], error) {
+	return c.listBackupFiles.CallUnary(ctx, req)
+}
+
+// DownloadBackup calls nodekeep.v1.NodekeepService.DownloadBackup.
+func (c *nodekeepServiceClient) DownloadBackup(ctx context.Context, req *connect.Request[v1.DownloadBackupRequest]) (*connect.ServerStreamForClient[v1.DownloadBackupResponse], error) {
+	return c.downloadBackup.CallServerStream(ctx, req)
 }
 
 // ListJobs calls nodekeep.v1.NodekeepService.ListJobs.
@@ -1116,6 +1151,10 @@ type NodekeepServiceHandler interface {
 	GetBackupOptions(context.Context, *connect.Request[v1.GetBackupOptionsRequest]) (*connect.Response[v1.GetBackupOptionsResponse], error)
 	// GetBackupParts returns the volumes and folders of an app.
 	GetBackupParts(context.Context, *connect.Request[v1.GetBackupPartsRequest]) (*connect.Response[v1.GetBackupPartsResponse], error)
+	// ListBackupFiles returns what is in a backup of an app.
+	ListBackupFiles(context.Context, *connect.Request[v1.ListBackupFilesRequest]) (*connect.Response[v1.ListBackupFilesResponse], error)
+	// DownloadBackup returns a file or a folder of a backup. The history shows it.
+	DownloadBackup(context.Context, *connect.Request[v1.DownloadBackupRequest], *connect.ServerStream[v1.DownloadBackupResponse]) error
 	// ListJobs returns what Nodekeep does by itself, and when.
 	ListJobs(context.Context, *connect.Request[v1.ListJobsRequest]) (*connect.Response[v1.ListJobsResponse], error)
 	// ListPlaybooks returns the playbooks of the user.
@@ -1364,6 +1403,19 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 		svc.GetBackupParts,
 		connect.WithSchema(nodekeepServiceMethods.ByName("GetBackupParts")),
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceListBackupFilesHandler := connect.NewUnaryHandler(
+		NodekeepServiceListBackupFilesProcedure,
+		svc.ListBackupFiles,
+		connect.WithSchema(nodekeepServiceMethods.ByName("ListBackupFiles")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceDownloadBackupHandler := connect.NewServerStreamHandler(
+		NodekeepServiceDownloadBackupProcedure,
+		svc.DownloadBackup,
+		connect.WithSchema(nodekeepServiceMethods.ByName("DownloadBackup")),
 		connect.WithHandlerOptions(opts...),
 	)
 	nodekeepServiceListJobsHandler := connect.NewUnaryHandler(
@@ -1622,6 +1674,10 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 			nodekeepServiceGetBackupOptionsHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetBackupPartsProcedure:
 			nodekeepServiceGetBackupPartsHandler.ServeHTTP(w, r)
+		case NodekeepServiceListBackupFilesProcedure:
+			nodekeepServiceListBackupFilesHandler.ServeHTTP(w, r)
+		case NodekeepServiceDownloadBackupProcedure:
+			nodekeepServiceDownloadBackupHandler.ServeHTTP(w, r)
 		case NodekeepServiceListJobsProcedure:
 			nodekeepServiceListJobsHandler.ServeHTTP(w, r)
 		case NodekeepServiceListPlaybooksProcedure:
@@ -1793,6 +1849,14 @@ func (UnimplementedNodekeepServiceHandler) GetBackupOptions(context.Context, *co
 
 func (UnimplementedNodekeepServiceHandler) GetBackupParts(context.Context, *connect.Request[v1.GetBackupPartsRequest]) (*connect.Response[v1.GetBackupPartsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetBackupParts is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) ListBackupFiles(context.Context, *connect.Request[v1.ListBackupFilesRequest]) (*connect.Response[v1.ListBackupFilesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListBackupFiles is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) DownloadBackup(context.Context, *connect.Request[v1.DownloadBackupRequest], *connect.ServerStream[v1.DownloadBackupResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.DownloadBackup is not implemented"))
 }
 
 func (UnimplementedNodekeepServiceHandler) ListJobs(context.Context, *connect.Request[v1.ListJobsRequest]) (*connect.Response[v1.ListJobsResponse], error) {

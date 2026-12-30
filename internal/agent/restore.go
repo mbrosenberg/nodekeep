@@ -47,13 +47,16 @@ func (s *service) usedByOthers(ctx context.Context, r restoration) ([]string, er
 	var used []string
 	for _, volume := range r.definition.Volumes {
 		own := !volume.External && strings.HasPrefix(volume.Name, r.name+"_")
-		if !own && r.has(volume) && slices.ContainsFunc(containers, func(c docker.Container) bool {
-			return c.Stack != r.name && slices.Contains([]string{"running", "paused", "restarting"}, c.State) && slices.Contains(c.Volumes, volume.Name)
-		}) {
+		if !own && r.has(volume) && slices.ContainsFunc(usersOf(volume.Name, containers), func(c docker.Container) bool { return c.Stack != r.name && active(c) }) {
 			used = append(used, volume.Name)
 		}
 	}
 	return used, nil
+}
+
+// active reports whether the programs of a container can use its files.
+func active(c docker.Container) bool {
+	return slices.Contains([]string{"running", "paused", "restarting"}, c.State)
 }
 
 // copiesOf returns where the files of a backup belong.
@@ -100,6 +103,36 @@ func (s *service) copiesOf(ctx context.Context, r restoration, run *change.Run) 
 
 func staysInUse(volume string) string {
 	return "The volume " + volume + " stays as it is, because containers outside of the app use it."
+}
+
+// keepsBackups checks that none of the folders that a restoration replaces has backups in it.
+func (s *service) keepsBackups(ctx context.Context, r restoration) error {
+	used, err := s.usedByOthers(ctx, r)
+	if err != nil {
+		return err
+	}
+	folders := []string{s.Platform.Compose.Path(r.name)}
+	for _, volume := range r.definition.Volumes {
+		if !r.has(volume) || slices.Contains(used, volume.Name) {
+			continue
+		}
+		found, err := s.Docker.Volume(ctx, volume.Name)
+		if errors.Is(err, docker.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if found.Folder != "" {
+			folders = append(folders, found.Folder)
+		}
+	}
+	for _, folder := range folders {
+		if err := backup.CheckRemoval(ctx, folder); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *service) restoreFiles(ctx context.Context, r restoration, run *change.Run) error {
@@ -250,7 +283,9 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 	if !maps.Equal(secrets, restored) {
 		plan.Steps = append(plan.Steps, bringBack)
 	}
-	plan.Steps = append(plan.Steps, change.Step{Title: "Download the images", Do: func(ctx context.Context, run *change.Run) error {
+	plan.Steps = append(plan.Steps, change.Step{Title: "Download the images", Check: func(ctx context.Context) error {
+		return s.keepsBackups(ctx, r)
+	}, Do: func(ctx context.Context, run *change.Run) error {
 		return s.Apps.Pull(ctx, r.name, r.app, run.Log)
 	}})
 	if present {
