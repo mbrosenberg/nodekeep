@@ -3,6 +3,7 @@ package firewall
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -268,7 +269,8 @@ func TestSeen(t *testing.T) {
 		{"counter": {"family": "inet", "name": "rule_ssh", "packets": 6, "bytes": 360}}, {"counter": {"name": "rule_old", "packets": 1}},
 		{"set": {"name": "home4", "elem": [{"prefix": {"addr": "10.0.0.0", "len": 8}}]}},
 		{"set": {"name": "refused4", "elem": [{"elem": {"val": {"concat": ["203.0.113.7", "tcp", 23]}, "expires": 82800, "counter": {"packets": 9, "bytes": 1}}},
-			{"elem": {"val": {"concat": ["192.168.77.2", "udp", 161]}, "expires": 86398, "counter": {"packets": 2, "bytes": 1}}}]}}]}`}
+			{"elem": {"val": {"concat": ["192.168.77.2", "udp", 161]}, "expires": 86398, "counter": {"packets": 2, "bytes": 1}}}]}},
+		{"set": {"name": "attackers", "elem": [{"elem": {"val": "203.0.113.9", "expires": 3600, "comment": "probe photos.home.example.dev", "counter": {"packets": 4, "bytes": 1}}}]}}]}`}
 	f := &Firewall{File: filepath.Join(t.TempDir(), "firewall.nft"), Runner: n, Root: t.TempDir()}
 	seen, err := f.Seen(t.Context())
 	if err != nil {
@@ -277,11 +279,38 @@ func TestSeen(t *testing.T) {
 	if len(seen.Refused) != 2 || seen.Refused[0].Address != "192.168.77.2" || seen.Refused[1].Attempts != 9 || time.Since(seen.Refused[1].Last).Round(time.Minute) != time.Hour {
 		t.Errorf("refused = %+v", seen.Refused)
 	}
+	if len(seen.Attackers) != 1 || seen.Attackers[0].Address.String() != "203.0.113.9" || seen.Attackers[0].Reason != "probe photos.home.example.dev" || seen.Attackers[0].Attempts != 4 || time.Until(seen.Attackers[0].Until).Round(time.Minute) != time.Hour {
+		t.Errorf("attackers = %+v", seen.Attackers)
+	}
 	if want := map[string]uint64{"ssh": 6, "old": 1}; !reflect.DeepEqual(seen.Connections, want) {
 		t.Errorf("connections = %v, want %v", seen.Connections, want)
 	}
 	if err := f.Hold(t.Context(), needed); err != nil || !strings.Contains(n.loaded, "delete counter inet nodekeep rule_old\n") || strings.Contains(n.loaded, "delete counter inet nodekeep rule_ssh") {
 		t.Errorf("the counter of an old rule stays: %v", err)
+	}
+}
+
+// orders keeps the scripts for nft.
+type orders struct {
+	command.Runner
+	scripts []string
+}
+
+func (o *orders) Output(_ context.Context, c command.Command) ([]byte, error) {
+	o.scripts = append(o.scripts, c.Stdin)
+	return nil, nil
+}
+
+func TestBlock(t *testing.T) {
+	kernel := &orders{}
+	f := &Firewall{Runner: kernel}
+	if err := f.Block(t.Context(), netip.MustParseAddr("203.0.113.9"), "guess "+strings.Repeat("long.", 40)+"example.dev"); err != nil || len(kernel.scripts[0]) > 200 {
+		t.Errorf("Block() with a long name = %v, %q", err, kernel.scripts)
+	}
+	for address, reason := range map[string]string{"203.0.113.7": `x" }; flush ruleset`, "2001:db8::1": "probe", "203.0.113.8": ""} {
+		if err := f.Block(t.Context(), netip.MustParseAddr(address), reason); err == nil {
+			t.Errorf("Block(%s, %q) works", address, reason)
+		}
 	}
 }
 
@@ -305,7 +334,18 @@ func TestKernel(t *testing.T) {
 	if err := errors.Join(os.WriteFile(filepath.Join(dir, "a"), []byte(first), 0o600), os.WriteFile(filepath.Join(dir, "b"), []byte(second), 0o600), os.WriteFile(filepath.Join(dir, "c"), []byte(remove), 0o600)); err != nil {
 		t.Fatal(err)
 	}
-	if output, err := run("cd " + dir + " && nft --file c && nft --file a && nft --file b && nft --json list table inet nodekeep >/dev/null && nft --file c && test -z \"$(nft list tables)\""); err != nil {
+	orders := &orders{}
+	f := &Firewall{Runner: orders}
+	address := netip.MustParseAddr("203.0.113.7")
+	if err := errors.Join(f.Block(t.Context(), address, "guess "+strings.Repeat("long.", 40)), f.Unblock(t.Context(), address), f.UnblockAll(t.Context())); err != nil {
+		t.Fatal(err)
+	}
+	for i, name := range []string{"add", "remove", "flush"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(orders.scripts[i]), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if output, err := run("cd " + dir + " && nft --file c && nft --file a && nft --file add && nft --file add && nft --file b && nft list set inet nodekeep attackers | grep -q 203.0.113.7 && nft --file remove && nft --file remove && ! nft list set inet nodekeep attackers | grep -q 203.0.113.7 && nft --file flush && nft --json list table inet nodekeep >/dev/null && nft --file c && test -z \"$(nft list tables)\""); err != nil {
 		t.Errorf("nft: %v\n%s", err, output)
 	}
 }

@@ -131,6 +131,22 @@ func (c *Client) LatestRelease(ctx context.Context, name string) (string, error)
 	return release.Tag, nil
 }
 
+// ReleasePage returns the address of the page that says what is new in the first of some tags
+// that has a release, or an empty text.
+func (c *Client) ReleasePage(ctx context.Context, name string, tags ...string) (string, error) {
+	for _, tag := range tags {
+		var release struct{}
+		err := c.fetch(ctx, "/repos/"+name+"/releases/tags/"+url.PathEscape(tag), &release)
+		if err == nil {
+			return "https://github.com/" + name + "/releases/tag/" + url.PathEscape(tag), nil
+		}
+		if !errors.Is(err, ErrNotFound) {
+			return "", err
+		}
+	}
+	return "", nil
+}
+
 // Files returns the names of the files at the top of a repository.
 func (c *Client) Files(ctx context.Context, name, ref string) ([]string, error) {
 	var entries []struct{ Name, Type string }

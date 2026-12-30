@@ -9,7 +9,8 @@ import { sections } from '../ui/sections'
 import { usePropose } from '../ui/propose'
 import { isOpen } from './hardening-filter'
 import { PatchAll, PatchButton, ScanButton } from './patch-button'
-import { harmless, indexOf, likelihood, majorNote, versionsOf } from './patches'
+import { MajorNote } from './release-notes'
+import { harmless, indexOf, likelihood, versionsOf } from './patches'
 import { RestartNote } from './restart-note'
 import { RiskMark } from './risk'
 import { type Facts, nothing, wordsOf } from './security-filter'
@@ -167,7 +168,7 @@ function Effect({ patch }: { patch: Patch }) {
         <Icon name="arrow" size={14} className="text-muted" />
         <RiskMark risk={patch.remainingRisk} />
       </span>
-      {patch.major && <span className="text-medium block font-sans text-xs">{majorNote}</span>}
+      {patch.major && <span className="text-medium block font-sans text-xs"><MajorNote patch={patch} /></span>}
     </>
   )
 }

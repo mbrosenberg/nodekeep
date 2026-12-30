@@ -666,3 +666,133 @@ func TestSecretsOfARemovedApp(t *testing.T) {
 	}
 	b.refused(setSecret("apps/nobody", "KEY", "x"))
 }
+
+// TestFollowTheRepository checks that an app gets what is new in the Compose file of its
+// repository, and keeps what the user has changed.
+func TestFollowTheRepository(t *testing.T) {
+	s, b := admin(t)
+	const file = "example/budget/compose.yaml"
+	b.must(setSecret("platform/github", "TOKEN", fake.Token))
+	draft, err := b.api.DraftApp(t.Context(), connect.NewRequest(&nodekeepv1.DraftAppRequest{Source: &nodekeepv1.DraftAppRequest_Repository{Repository: "example/budget"}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := draft.Msg.GetApp()
+	b.must(addApp(&nodekeepv1.AddApp{
+		Name: "budget", Title: "Budget", Source: app.GetSource(), Compose: strings.Replace(app.GetCompose(), "image: postgres:18.1", "image: postgres:18.2", 1),
+		Values: []*nodekeepv1.SecretValue{{Name: "DB_PASSWORD"}},
+	}))
+	look := func() *nodekeepv1.SourceChange {
+		b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_Scan{Scan: &nodekeepv1.Scan{VersionsOnly: true}}})
+		return b.app("budget").GetSourceChange()
+	}
+	if got := look(); got != nil {
+		t.Fatalf("nothing has changed, but %v", got)
+	}
+
+	before := s.Internet.Files[file]
+	release := func(version string, changes ...string) {
+		s.Internet.Files["example/budget@"+s.Internet.Releases["example/budget"]+"/compose.yaml"] = s.Internet.Files[file]
+		s.Internet.Files[file], s.Internet.Releases["example/budget"] = strings.NewReplacer(changes...).Replace(before), version
+	}
+	release("v1.3.0", "      DATABASE_URL", "      CURRENCY: CHF\n      DATABASE_URL", "postgres:18.1", "postgres:18.3")
+	found := look()
+	if found.GetRef() != "v1.3.0" || !slices.Contains(found.GetChanges(), "+      CURRENCY: CHF") || !slices.Contains(found.GetConflicts(), "+    image: postgres:18.3") {
+		t.Fatalf("change = %v", found)
+	}
+	for text, want := range map[string]bool{"CURRENCY: CHF": true, "ghcr.io/example/budget:1.2.0": true, "postgres:18.2": true, "build:": false, "8080:8080": false} {
+		if strings.Contains(found.GetCompose(), text) != want {
+			t.Errorf("%q is in the file: %t\n%s", text, !want, found.GetCompose())
+		}
+	}
+	workloads, err := b.api.ListWorkloads(t.Context(), connect.NewRequest(&nodekeepv1.ListWorkloadsRequest{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range workloads.Msg.GetApps() {
+		if item.GetSourceChanged() == (item.GetName() == "recipes") {
+			t.Errorf("%s has changed: %t", item.GetName(), item.GetSourceChanged())
+		}
+	}
+
+	edit := func(compose, id string) *nodekeepv1.Change {
+		return &nodekeepv1.Change{Change: &nodekeepv1.Change_EditApp{EditApp: &nodekeepv1.EditApp{Name: "budget", Compose: compose, SourceChange: id}}}
+	}
+	if got := b.refused(edit(found.GetCompose(), "another")); !strings.Contains(got, "once more") {
+		t.Errorf("another change: %s", got)
+	}
+	run := b.must(edit(found.GetCompose(), found.GetId()))
+	if got := b.app("budget"); got.GetSourceChange() != nil || got.GetSource().GetRef() != "v1.3.0" || !strings.Contains(got.GetCompose(), "CURRENCY: CHF") {
+		t.Errorf("app = %v", got)
+	}
+	if got := look(); got != nil {
+		t.Errorf("the change is there again: %v", got)
+	}
+	b.undo(run)
+	if got := b.app("budget").GetSourceChange(); got.GetId() != found.GetId() {
+		t.Errorf("after the undo, the change is %v", got)
+	}
+
+	// The user can also stay with the own file.
+	b.must(edit(b.app("budget").GetCompose(), found.GetId()))
+	if got := b.app("budget"); got.GetSourceChange() != nil || strings.Contains(got.GetCompose(), "CURRENCY") {
+		t.Errorf("app = %v", got)
+	}
+	release("v1.4.0", "      DATABASE_URL", "      CURRENCY: EUR\n      DATABASE_URL")
+	if got := look(); got.GetRef() != "v1.4.0" || !slices.Contains(got.GetChanges(), "+      CURRENCY: EUR") {
+		t.Errorf("the next change = %v", got)
+	}
+}
+
+// TestFollowTheRepositoryAgain checks an app that has the name of one that was there before,
+// and one whose repository nobody may see any more.
+func TestFollowTheRepositoryAgain(t *testing.T) {
+	const file = "example/budget/compose.yaml"
+	s, b := admin(t)
+	delete(s.Internet.Releases, "example/budget") // It follows the branch main then.
+	b.must(setSecret("platform/github", "TOKEN", fake.Token))
+	add := func() {
+		t.Helper()
+		draft, err := b.api.DraftApp(t.Context(), connect.NewRequest(&nodekeepv1.DraftAppRequest{Source: &nodekeepv1.DraftAppRequest_Repository{Repository: "example/budget"}}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		app := draft.Msg.GetApp()
+		b.must(addApp(&nodekeepv1.AddApp{Name: "budget", Source: app.GetSource(), Compose: app.GetCompose(), Values: []*nodekeepv1.SecretValue{{Name: "DB_PASSWORD"}}}))
+	}
+	edit := func(line string) {
+		s.Internet.Files[file] = strings.Replace(s.Internet.Files[file], "      DATABASE_URL", "      "+line+"\n      DATABASE_URL", 1)
+	}
+	changes := func() []string {
+		b.scan(&nodekeepv1.Scan{VersionsOnly: true})
+		return b.app("budget").GetSourceChange().GetChanges()
+	}
+
+	add()
+	edit("CURRENCY: CHF") // Before the first scan.
+	if got := changes(); !slices.Equal(got, []string{"+      CURRENCY: CHF"}) {
+		t.Errorf("changes = %q", got)
+	}
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveApp{RemoveApp: &nodekeepv1.RemoveApp{Name: "budget"}}})
+	add()
+	if got := b.app("budget").GetSourceChange(); got != nil {
+		t.Errorf("the new app has what the old one had: %v", got)
+	}
+	if got := changes(); got != nil {
+		t.Errorf("the new app has the changes %q", got)
+	}
+
+	edit("LANGUAGE: en")
+	want := []string{"+      LANGUAGE: en"}
+	if got := changes(); !slices.Equal(got, want) {
+		t.Errorf("changes = %q", got)
+	}
+	s.Internet.Revoked = true
+	if got := changes(); !slices.Equal(got, want) {
+		t.Errorf("with a revoked token, the changes = %q", got)
+	}
+
+	if got := b.refused(addApp(&nodekeepv1.AddApp{Name: "links", Compose: "services: {web: {image: ghcr.io/example/links:1.0.0}}", Source: &nodekeepv1.AppSource{Repository: "../user"}})); !strings.Contains(got, "not a repository") {
+		t.Errorf("a wrong repository: %s", got)
+	}
+}

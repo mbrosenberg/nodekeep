@@ -267,6 +267,7 @@ func (s *session) list(ctx context.Context, path string) (list struct{ Manifests
 type Config struct {
 	ExposedPorts map[string]struct{}
 	Volumes      map[string]struct{}
+	Labels       map[string]string
 }
 
 // ErrArchitecture means that an image does not run on the processor of this node.

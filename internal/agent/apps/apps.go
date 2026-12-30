@@ -46,6 +46,9 @@ type App struct {
 type Source struct {
 	Repository string `json:"repository,omitempty"`
 	Ref        string `json:"ref,omitempty"`
+	// Compose is the file there with which the user has compared that of the app. It is empty
+	// if it is still the one of Ref with which the app has begun.
+	Compose string `json:"compose,omitempty"`
 }
 
 // Apps runs apps.

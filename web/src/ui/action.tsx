@@ -17,6 +17,7 @@ interface Style {
 const words = {
   'Apply patch': { look: 'primary' },
   Update: { look: 'primary' },
+  'Update all': { look: 'primary' },
   'Apply all patches': { look: 'primary' },
   'Apply selected': { look: 'primary' },
   Accept: {},
@@ -39,6 +40,7 @@ const words = {
   'Add playbook': { look: 'primary', icon: 'plus' },
   Allow: {},
   Block: {},
+  Unblock: {},
   'Turn on': { look: 'primary' },
   'Turn off': {},
   Continue: { look: 'primary' },

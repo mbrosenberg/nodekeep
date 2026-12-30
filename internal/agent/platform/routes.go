@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/attack"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/homenet"
 	"github.com/mbrosenberg/nodekeep/internal/agent/rest"
@@ -140,36 +141,42 @@ func networks(routes []Route) []string {
 
 type object = map[string]any
 
+// unlimited is the rule for visitors without a limit: devices at home, which may copy many
+// files at once, and the proxy of Cloudflare, which many visitors share.
+var unlimited = "(ClientIP(`" + strings.Join(slices.Concat(homenet.Networks, attack.Cloudflare), "`) || ClientIP(`") + "`))"
+
 // dynamicConfig returns the routes as Traefik reads them. JSON is valid YAML, and has no
 // special cases in names that come from users.
 func dynamicConfig(s Settings, routes []Route) (string, error) {
 	server, _ := Find(Nodekeep)
 	routers, services := object{}, object{}
-	add := func(name, host, backend string, middlewares ...string) {
-		routers[name] = object{"rule": "Host(`" + host + "`)", "entryPoints": []string{"websecure"}, "service": name, "middlewares": middlewares}
-		services[name] = object{"loadBalancer": object{"servers": []object{{"url": backend}}}}
-	}
-	scope := func(internet bool) []string {
-		if internet {
-			return []string{}
+	add := func(route Route, middlewares ...string) string {
+		host, rule := strings.ReplaceAll(route.Host, ".", "_"), "Host(`"+route.Host+"`)"
+		name := "app-" + host
+		router := func(id, rule string, scope ...string) {
+			routers[id] = object{"rule": rule, "entryPoints": []string{"websecure"}, "service": name, "middlewares": append(append([]string{}, scope...), middlewares...)}
 		}
-		return []string{"home"}
+		if route.Internet {
+			router(name, rule, "limit")
+			router("unlimited-"+host, rule+" && "+unlimited) // Traefik prefers the longer rule.
+		} else {
+			router(name, rule, "home")
+		}
+		services[name] = object{"loadBalancer": object{"servers": []object{{"url": route.backend(Alias(route.Container))}}}}
+		return name
 	}
-	name := func(route Route) string { return "app-" + strings.ReplaceAll(route.Host, ".", "_") }
 	for _, route := range s.Routes(routes) { // They ask for the sign-in themselves.
-		add(name(route), route.Host, route.backend(Alias(route.Container)), scope(route.Internet)...)
+		add(route)
 	}
 	for _, route := range routes {
-		middlewares := scope(route.Internet)
+		access := "sign-in"
 		if route.Open() {
-			middlewares = append(middlewares, "no-user")
-		} else {
-			middlewares = append(middlewares, "sign-in")
+			access = "no-user"
 		}
-		add(name(route), route.Host, route.backend(Alias(route.Container)), middlewares...)
+		name := add(route, access)
 		if route.Scheme == "https" {
 			// The certificate inside of the network of an app has no public name.
-			services[name(route)].(object)["loadBalancer"].(object)["serversTransport"] = "own-certificate"
+			services[name].(object)["loadBalancer"].(object)["serversTransport"] = "own-certificate"
 		}
 	}
 	// The app learns who the visitor is from these headers, so nobody else may set them.
@@ -184,6 +191,8 @@ func dynamicConfig(s Settings, routes []Route) (string, error) {
 			"serversTransports": object{"own-certificate": object{"insecureSkipVerify": true}},
 			"middlewares": object{
 				"headers": object{"headers": object{"stsSeconds": 31536000, "contentTypeNosniff": true, "referrerPolicy": "same-origin"}},
+				// The page of an app can have hundreds of pictures, but nobody needs that many every second.
+				"limit":   object{"rateLimit": object{"average": 100, "burst": 500}},
 				"home":    object{"ipAllowList": object{"sourceRange": homenet.Networks}},
 				"no-user": object{"headers": object{"customRequestHeaders": unset}},
 				"sign-in": object{"forwardAuth": object{"address": fmt.Sprintf("http://%s:%d/auth/visit", Alias(server.Container), serverPort), "authResponseHeaders": user}},

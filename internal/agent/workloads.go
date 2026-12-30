@@ -123,9 +123,14 @@ func (s *service) ListWorkloads(ctx context.Context, req *connect.Request[nodeke
 	if err != nil {
 		return nil, err
 	}
+	changed, err := s.changedSources(ctx)
+	if err != nil {
+		return nil, err
+	}
 	response := &nodekeepv1.ListWorkloadsResponse{Unmanaged: containersToProto(unmanaged)}
 	for _, app := range apps {
 		item := workloadToProto(app)
+		item.SourceChanged = changed[app.name]
 		for _, route := range routes {
 			if route.App == app.name {
 				item.Routes = append(item.Routes, routeToProto(route))
