@@ -108,8 +108,10 @@ function AccessRow({ access }: { access: SecretAccess }) {
       title={access.title}
       note={`${count(access.secrets, 'secret')}${access.lastReadTime ? `, last read ${when(access.lastReadTime)}` : ''}`}
       actions={
-        changed && (
+        changed ? (
           <ChangeButton word="Save" subject={`the access of ${access.title}`} change={{ case: 'setSecretAccess', value: { app: access.app, services: direct, canWrite: write && direct.length > 0 } }} />
+        ) : (
+          access.services.length > 0 && <ChangeButton word="Renew" subject={`the access of ${access.title}`} change={{ case: 'renewAccess', value: { app: access.app } }} />
         )
       }
     >
@@ -203,6 +205,14 @@ export function VaultPage() {
                 <ChangeButton word="Show value" subject="of the recovery key" change={{ case: 'showRecoveryKey', value: {} }} />
               </div>
             </Section>
+            {vault.open && (
+              <Section title="Access of Nodekeep">
+                <div className="card flex flex-wrap items-center gap-x-6 gap-y-3 px-4 py-3.5">
+                  <p className="flex-1 basis-72 font-sans">Nodekeep signs in to OpenBao with credentials in a file that only root can read. Renew them if somebody else may have seen it.</p>
+                  <ChangeButton word="Renew" subject="the access of Nodekeep" change={{ case: 'renewAccess', value: {} }} />
+                </div>
+              </Section>
+            )}
           </Columns>
         )}
       </Load>

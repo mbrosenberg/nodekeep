@@ -37,3 +37,11 @@ test('shows the recovery key', async ({ page }) => {
   await confirm(page, 'Show the recovery key')
   await expect(page.getByText('fake-recovery-key')).toBeVisible()
 })
+
+test('renews the access of Nodekeep to OpenBao', async ({ page }) => {
+  await signIn(page, '/secrets/vault')
+  await page.getByRole('button', { name: 'Renew the access of Nodekeep' }).click()
+  await confirm(page, 'Renew the access of Nodekeep to OpenBao')
+  await page.goto('/secrets')
+  await expect(page.getByRole('link', { name: 'DB_PASSWORD' }).first()).toBeVisible()
+})

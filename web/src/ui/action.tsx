@@ -49,6 +49,7 @@ const words = {
   Test: { icon: 'play' },
   Run: { icon: 'play' },
   Restart: { icon: 'restart' },
+  Renew: { icon: 'restart' },
   Stop: { icon: 'stop' },
   Start: { icon: 'play' },
   'Shut down': { icon: 'power' },

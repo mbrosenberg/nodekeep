@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import { expect, type Page, test } from '@playwright/test'
 
-test('the first administrator adds a passkey, signs in, confirms a change, opens an app, restores another one, runs a playbook, patches a package, hardens the node, turns the firewall on, updates Nodekeep, and restarts the node with it', async ({ page, context }) => {
+test('the first administrator adds a passkey, signs in, confirms a change, opens an app, renews its access to OpenBao, restores another one, runs a playbook, patches a package, hardens the node, turns the firewall on, updates Nodekeep, and restarts the node with it', async ({ page, context }) => {
   const devtools = await context.newCDPSession(page)
   await devtools.send('WebAuthn.enable')
   await devtools.send('WebAuthn.addVirtualAuthenticator', {
@@ -47,6 +47,7 @@ test('the first administrator adds a passkey, signs in, confirms a change, opens
   const stranger = await page.evaluate(async () => (await fetch('/', { headers: { 'Remote-User': 'alex-example' } })).status)
   expect(stranger).toBe(401)
 
+  await renewAccess(page)
   await restoreApp(page)
   await runPlaybook(page)
 
@@ -190,6 +191,20 @@ const playbook = `- name: Restart the notes
       retries: 20
       delay: 1
 `
+
+/** Replaces the credentials of Nodekeep and of an app in the real OpenBao. */
+async function renewAccess(page: Page) {
+  await page.goto('https://nodekeep.home.example.test/secrets/vault')
+  await page.getByRole('button', { name: 'Renew the access of Nodekeep' }).click()
+  await confirm(page, 'Renew the access of Nodekeep to OpenBao')
+  await page.goto('https://nodekeep.home.example.test/secrets/access')
+  await page.getByRole('region', { name: 'Whoami' }).getByRole('checkbox', { name: /^whoami asks/ }).check()
+  await page.getByRole('button', { name: 'Save the access of Whoami' }).click()
+  await confirm(page, 'Let Whoami read OpenBao')
+  await page.goto('https://nodekeep.home.example.test/secrets/access')
+  await page.getByRole('button', { name: 'Renew the access of Whoami' }).click()
+  await confirm(page, 'Renew the access of Whoami to OpenBao')
+}
 
 /** Runs a playbook with the Ansible of Debian. */
 async function runPlaybook(page: Page) {

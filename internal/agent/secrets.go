@@ -267,6 +267,7 @@ func (s *service) registerSecrets() {
 	})
 	s.Changes.Handle("show_secret", s.planShowSecret)
 	s.Changes.Handle("set_secret_access", s.planSecretAccess)
+	s.Changes.Handle("renew_access", s.planRenewAccess)
 	s.Changes.Handle("show_recovery_key", func(context.Context, store.User, *nodekeepv1.Change) (*change.Plan, error) {
 		return &change.Plan{Title: "Show the recovery key", Summary: "The recovery key was shown once.", Steps: []change.Step{{Title: "Read the key", Do: func(_ context.Context, run *change.Run) error {
 			key, err := s.Platform.RecoveryKey()

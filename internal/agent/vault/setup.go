@@ -2,12 +2,14 @@ package vault
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/atomicfile"
 )
@@ -29,7 +31,6 @@ path "auth/approle/role"           { capabilities = ["list"] }
 path "auth/approle/role/nodekeep/secret-id"                  { capabilities = ["update", "list"] }
 path "auth/approle/role/nodekeep/secret-id-accessor/destroy" { capabilities = ["update"] }
 path "auth/token/lookup-self"      { capabilities = ["read"] }
-path "sys/storage/raft/snapshot"   { capabilities = ["read"] }
 `
 )
 
@@ -69,7 +70,7 @@ func (c *Client) Configure(ctx context.Context, root string) error {
 		{http.MethodPost, mount + "/config", map[string]int{"max_versions": maxVersions}},
 		{http.MethodPost, "sys/auth/approle", map[string]string{"type": "approle"}},
 		{http.MethodPut, "sys/policies/acl/" + agentRole, map[string]string{"policy": agentPolicy}},
-		{http.MethodPost, "auth/approle/role/" + agentRole, map[string]any{"token_policies": agentRole, "token_no_default_policy": true, "token_ttl": "1h", "secret_id_num_uses": 0, "secret_id_ttl": 0}},
+		{http.MethodPost, "auth/approle/role/" + agentRole, map[string]any{"token_policies": agentRole, "token_no_default_policy": true, "token_ttl": TokenLifetime.String(), "secret_id_num_uses": 0, "secret_id_ttl": 0}},
 	}
 	for _, step := range steps {
 		result, err := c.send(ctx, step.method, step.path, root, step.body)
@@ -88,7 +89,7 @@ func (c *Client) Configure(ctx context.Context, root string) error {
 	if err := call.fetch(http.MethodGet, "auth/approle/role/"+agentRole+"/role-id", nil, &role); err != nil {
 		return err
 	}
-	if err := c.newAccess(role.ID, call); err != nil {
+	if err := c.newAccess(ctx, role.ID, call); err != nil {
 		return err
 	}
 	if err := c.Ready(ctx); err != nil {
@@ -97,26 +98,37 @@ func (c *Client) Configure(ctx context.Context, root string) error {
 	return call.fetch(http.MethodPost, "auth/token/revoke-self", nil, nil)
 }
 
-// newAccess creates credentials for the agent, and stores them.
-func (c *Client) newAccess(roleID string, call caller) error {
+// newAccess creates credentials for the agent, and stores them once they work.
+func (c *Client) newAccess(ctx context.Context, roleID string, call caller) error {
 	var secret struct {
 		ID string `json:"secret_id"`
 	}
 	if err := call.fetch(http.MethodPost, "auth/approle/role/"+agentRole+"/secret-id", nil, &secret); err != nil {
 		return err
 	}
-	data, err := json.Marshal(approle{roleID, secret.ID})
+	access := approle{roleID, secret.ID}
+	token, expires, err := c.logIn(ctx, access)
+	if err != nil {
+		return err
+	}
+	data, err := json.Marshal(access)
 	if err != nil {
 		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(c.credentials), 0o700); err != nil {
 		return err
 	}
-	c.forget()
-	return atomicfile.Write(c.credentials, string(data), 0o600)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := atomicfile.Write(c.credentials, string(data), 0o600); err != nil {
+		return err
+	}
+	c.token, c.expires = token, expires
+	return nil
 }
 
-// Renew replaces the access of the agent. The old one does not work any more.
+// Renew replaces the access of the agent. Nobody can sign in with the old one any more, but
+// OpenBao accepts a token that somebody already has for up to TokenLifetime.
 func (c *Client) Renew(ctx context.Context) error {
 	var old struct{ Keys []string }
 	if err := c.fetch(ctx, http.MethodGet, "auth/approle/role/"+agentRole+"/secret-id?list=true", nil, &old); err != nil {
@@ -130,7 +142,7 @@ func (c *Client) Renew(ctx context.Context) error {
 	if json.Unmarshal(data, &access) != nil {
 		return ErrCredentials
 	}
-	if err := c.newAccess(access.RoleID, c.asAgent(ctx)); err != nil {
+	if err := c.newAccess(ctx, access.RoleID, c.asAgent(ctx)); err != nil {
 		return err
 	}
 	for _, accessor := range old.Keys {
@@ -142,8 +154,8 @@ func (c *Client) Renew(ctx context.Context) error {
 }
 
 // Grant lets an app read its own secret from OpenBao, and nothing else. If write is set,
-// the app can change it too. Grant replaces the access that the app had before, and stores
-// the credentials at Access.
+// the app can change it too. Grant ends the access that the app had before, together with
+// its tokens, and stores the credentials at Access.
 func (c *Client) Grant(ctx context.Context, app string, write bool) error {
 	if !plain(app) {
 		return fmt.Errorf("%q is not the name of an app", app)
@@ -154,14 +166,16 @@ func (c *Client) Grant(ctx context.Context, app string, write bool) error {
 		rights = `"create", "read", "update"`
 	}
 	policy := fmt.Sprintf("path \"%[1]s/data/%[2]s\" { capabilities = [%[3]s] }\npath \"%[1]s/metadata/%[2]s\" { capabilities = [\"read\"] }\n", mount, App(app), rights)
-	// Deleting the role ends the access that the app had before.
 	if err := c.Revoke(ctx, app); err != nil {
 		return err
 	}
-	if err := c.fetch(ctx, http.MethodPut, "sys/policies/acl/"+rolePrefix+app, map[string]string{"policy": policy}, nil); err != nil {
+	// Tokens outlive their role, and have the rights of their policy. With a name that is new
+	// each time, an old token gets none of the new rights.
+	name := rolePrefix + app + "." + strings.ToLower(rand.Text())
+	if err := c.fetch(ctx, http.MethodPut, "sys/policies/acl/"+name, map[string]string{"policy": policy}, nil); err != nil {
 		return err
 	}
-	if err := c.fetch(ctx, http.MethodPost, role, map[string]any{"token_policies": rolePrefix + app, "token_ttl": "1h", "token_max_ttl": "24h", "secret_id_num_uses": 0, "secret_id_ttl": 0}, nil); err != nil {
+	if err := c.fetch(ctx, http.MethodPost, role, map[string]any{"token_policies": name, "token_ttl": TokenLifetime.String(), "token_max_ttl": "24h", "secret_id_num_uses": 0, "secret_id_ttl": 0}, nil); err != nil {
 		return err
 	}
 	var id struct {
@@ -180,14 +194,23 @@ func (c *Client) Grant(ctx context.Context, app string, write bool) error {
 	return err
 }
 
-// Revoke ends the access of an app to OpenBao.
+// Revoke ends the access of an app to OpenBao, and takes the rights of its tokens.
 func (c *Client) Revoke(ctx context.Context, app string) error {
 	if !plain(app) {
 		return fmt.Errorf("%q is not the name of an app", app)
 	}
-	return errors.Join(
-		c.fetch(ctx, http.MethodDelete, "auth/approle/role/"+rolePrefix+app, nil, nil),
-		c.fetch(ctx, http.MethodDelete, "sys/policies/acl/"+rolePrefix+app, nil, nil),
-		c.Delete(ctx, Access(app)),
-	)
+	role := "auth/approle/role/" + rolePrefix + app
+	var current struct {
+		Policies []string `json:"token_policies"`
+	}
+	if err := c.fetch(ctx, http.MethodGet, role, nil, &current); err != nil && !errors.Is(err, ErrNotFound) {
+		return err
+	}
+	// The role goes last, because only it knows the policies.
+	for _, policy := range current.Policies {
+		if err := c.fetch(ctx, http.MethodDelete, "sys/policies/acl/"+policy, nil, nil); err != nil {
+			return err
+		}
+	}
+	return errors.Join(c.fetch(ctx, http.MethodDelete, role, nil, nil), c.Delete(ctx, Access(app)))
 }

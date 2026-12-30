@@ -371,6 +371,34 @@ func TestDirectAccess(t *testing.T) {
 	}
 }
 
+func TestRenewAccess(t *testing.T) {
+	s, b := admin(t)
+	renew := func(app string) *nodekeepv1.Change {
+		return &nodekeepv1.Change{Change: &nodekeepv1.Change_RenewAccess{RenewAccess: &nodekeepv1.RenewAccess{App: app}}}
+	}
+	b.must(renew(""))
+	if access := s.Vault.Access(); len(access) != 1 || access[0] == "fake" {
+		t.Errorf("Nodekeep can sign in with %q", access)
+	}
+	// The new access works, and can be renewed too.
+	first := s.Vault.Access()
+	b.must(renew(""))
+	if access := s.Vault.Access(); len(access) != 1 || slices.Equal(access, first) {
+		t.Errorf("Nodekeep can sign in with %q, before with %q", access, first)
+	}
+
+	if _, err := b.api.PlanChange(t.Context(), connect.NewRequest(&nodekeepv1.PlanChangeRequest{Change: renew("photos")})); err == nil {
+		t.Error("an app without an access has a new one")
+	}
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_SetSecretAccess{SetSecretAccess: &nodekeepv1.SetSecretAccess{App: "photos", Services: []string{"web"}}}})
+	secret, policy := s.Engine.Find("photos-web").Environment["OPENBAO_SECRET_ID"], s.Vault.Policy("app-photos")
+	b.must(renew("photos"))
+	// An old token must not get the rights of the new one, so the policy has another name.
+	if now := s.Engine.Find("photos-web").Environment["OPENBAO_SECRET_ID"]; now == "" || now == secret || policy == "" || s.Vault.Policy("app-photos") == policy {
+		t.Errorf("the credentials are %q after %q, and the policy is %q after %q", now, secret, s.Vault.Policy("app-photos"), policy)
+	}
+}
+
 func TestContainer(t *testing.T) {
 	s, b := admin(t)
 	get := func(name string) *nodekeepv1.GetContainerResponse {

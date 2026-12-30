@@ -7,6 +7,9 @@ on:
   push:
     branches: [main, "feat/**"]
   pull_request:
+  # A new version of Debian or Docker, or a new vulnerability, can break what has worked.
+  schedule:
+    - cron: "17 2 * * *"
 
 permissions:
   contents: read

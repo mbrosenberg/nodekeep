@@ -1173,6 +1173,52 @@ func (x *SetSecretAccess) GetCanWrite() bool {
 	return false
 }
 
+// RenewAccess replaces the credentials with which an app or Nodekeep signs in to OpenBao.
+type RenewAccess struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Empty for the access of Nodekeep itself.
+	App           string `protobuf:"bytes,1,opt,name=app,proto3" json:"app,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RenewAccess) Reset() {
+	*x = RenewAccess{}
+	mi := &file_nodekeep_v1_secret_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RenewAccess) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RenewAccess) ProtoMessage() {}
+
+func (x *RenewAccess) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_secret_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RenewAccess.ProtoReflect.Descriptor instead.
+func (*RenewAccess) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_secret_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *RenewAccess) GetApp() string {
+	if x != nil {
+		return x.App
+	}
+	return ""
+}
+
 // ShowRecoveryKey shows the key that opens the backups and OpenBao on a new server.
 type ShowRecoveryKey struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1182,7 +1228,7 @@ type ShowRecoveryKey struct {
 
 func (x *ShowRecoveryKey) Reset() {
 	*x = ShowRecoveryKey{}
-	mi := &file_nodekeep_v1_secret_proto_msgTypes[20]
+	mi := &file_nodekeep_v1_secret_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1194,7 +1240,7 @@ func (x *ShowRecoveryKey) String() string {
 func (*ShowRecoveryKey) ProtoMessage() {}
 
 func (x *ShowRecoveryKey) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_secret_proto_msgTypes[20]
+	mi := &file_nodekeep_v1_secret_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1207,7 +1253,7 @@ func (x *ShowRecoveryKey) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShowRecoveryKey.ProtoReflect.Descriptor instead.
 func (*ShowRecoveryKey) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_secret_proto_rawDescGZIP(), []int{20}
+	return file_nodekeep_v1_secret_proto_rawDescGZIP(), []int{21}
 }
 
 var File_nodekeep_v1_secret_proto protoreflect.FileDescriptor
@@ -1291,7 +1337,9 @@ const file_nodekeep_v1_secret_proto_rawDesc = "" +
 	"\x0fSetSecretAccess\x12\x10\n" +
 	"\x03app\x18\x01 \x01(\tR\x03app\x12\x1a\n" +
 	"\bservices\x18\x02 \x03(\tR\bservices\x12\x1b\n" +
-	"\tcan_write\x18\x03 \x01(\bR\bcanWrite\"\x11\n" +
+	"\tcan_write\x18\x03 \x01(\bR\bcanWrite\"\x1f\n" +
+	"\vRenewAccess\x12\x10\n" +
+	"\x03app\x18\x01 \x01(\tR\x03app\"\x11\n" +
 	"\x0fShowRecoveryKeyBEZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1b\x06proto3"
 
 var (
@@ -1306,7 +1354,7 @@ func file_nodekeep_v1_secret_proto_rawDescGZIP() []byte {
 	return file_nodekeep_v1_secret_proto_rawDescData
 }
 
-var file_nodekeep_v1_secret_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
+var file_nodekeep_v1_secret_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
 var file_nodekeep_v1_secret_proto_goTypes = []any{
 	(*ListSecretsRequest)(nil),       // 0: nodekeep.v1.ListSecretsRequest
 	(*ListSecretsResponse)(nil),      // 1: nodekeep.v1.ListSecretsResponse
@@ -1328,22 +1376,23 @@ var file_nodekeep_v1_secret_proto_goTypes = []any{
 	(*RestoreSecret)(nil),            // 17: nodekeep.v1.RestoreSecret
 	(*ShowSecret)(nil),               // 18: nodekeep.v1.ShowSecret
 	(*SetSecretAccess)(nil),          // 19: nodekeep.v1.SetSecretAccess
-	(*ShowRecoveryKey)(nil),          // 20: nodekeep.v1.ShowRecoveryKey
-	(*timestamppb.Timestamp)(nil),    // 21: google.protobuf.Timestamp
-	(*SecretValue)(nil),              // 22: nodekeep.v1.SecretValue
+	(*RenewAccess)(nil),              // 20: nodekeep.v1.RenewAccess
+	(*ShowRecoveryKey)(nil),          // 21: nodekeep.v1.ShowRecoveryKey
+	(*timestamppb.Timestamp)(nil),    // 22: google.protobuf.Timestamp
+	(*SecretValue)(nil),              // 23: nodekeep.v1.SecretValue
 }
 var file_nodekeep_v1_secret_proto_depIdxs = []int32{
 	3,  // 0: nodekeep.v1.ListSecretsResponse.secrets:type_name -> nodekeep.v1.Secret
 	2,  // 1: nodekeep.v1.ListSecretsResponse.owners:type_name -> nodekeep.v1.SecretOwner
-	21, // 2: nodekeep.v1.Secret.change_time:type_name -> google.protobuf.Timestamp
+	22, // 2: nodekeep.v1.Secret.change_time:type_name -> google.protobuf.Timestamp
 	3,  // 3: nodekeep.v1.GetSecretResponse.secret:type_name -> nodekeep.v1.Secret
 	6,  // 4: nodekeep.v1.GetSecretResponse.versions:type_name -> nodekeep.v1.SecretVersion
-	21, // 5: nodekeep.v1.SecretVersion.create_time:type_name -> google.protobuf.Timestamp
+	22, // 5: nodekeep.v1.SecretVersion.create_time:type_name -> google.protobuf.Timestamp
 	9,  // 6: nodekeep.v1.ListSecretAccessResponse.apps:type_name -> nodekeep.v1.SecretAccess
-	21, // 7: nodekeep.v1.SecretAccess.last_read_time:type_name -> google.protobuf.Timestamp
+	22, // 7: nodekeep.v1.SecretAccess.last_read_time:type_name -> google.protobuf.Timestamp
 	12, // 8: nodekeep.v1.ListSecretReadsResponse.reads:type_name -> nodekeep.v1.SecretRead
-	21, // 9: nodekeep.v1.SecretRead.time:type_name -> google.protobuf.Timestamp
-	22, // 10: nodekeep.v1.SetSecrets.values:type_name -> nodekeep.v1.SecretValue
+	22, // 9: nodekeep.v1.SecretRead.time:type_name -> google.protobuf.Timestamp
+	23, // 10: nodekeep.v1.SetSecrets.values:type_name -> nodekeep.v1.SecretValue
 	11, // [11:11] is the sub-list for method output_type
 	11, // [11:11] is the sub-list for method input_type
 	11, // [11:11] is the sub-list for extension type_name
@@ -1363,7 +1412,7 @@ func file_nodekeep_v1_secret_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_nodekeep_v1_secret_proto_rawDesc), len(file_nodekeep_v1_secret_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   21,
+			NumMessages:   22,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

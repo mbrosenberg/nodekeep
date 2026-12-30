@@ -29,6 +29,9 @@ const Address = "http://openbao:8200"
 // tokenReserve is how long before its end a token is replaced.
 const tokenReserve = 5 * time.Minute
 
+// TokenLifetime is how long a token works that nobody renews.
+const TokenLifetime = time.Hour
+
 // Errors that are fit for users.
 var (
 	ErrUnreachable = fault.Of(connect.CodeUnavailable, "OpenBao does not run")
@@ -184,9 +187,19 @@ func (c *Client) signIn(ctx context.Context) (token string, fresh bool, err erro
 	if json.Unmarshal(data, &access) != nil {
 		return "", false, ErrCredentials
 	}
-	result, err := c.send(ctx, http.MethodPost, "auth/approle/login", "", access)
+	token, expires, err := c.logIn(ctx, access)
 	if err != nil {
 		return "", false, err
+	}
+	c.token, c.expires = token, expires
+	return token, true, nil
+}
+
+// logIn returns a new token.
+func (c *Client) logIn(ctx context.Context, access approle) (token string, expires time.Time, err error) {
+	result, err := c.send(ctx, http.MethodPost, "auth/approle/login", "", access)
+	if err != nil {
+		return "", time.Time{}, err
 	}
 	var login struct {
 		Auth struct {
@@ -196,12 +209,11 @@ func (c *Client) signIn(ctx context.Context) (token string, fresh bool, err erro
 	}
 	switch {
 	case result.status == http.StatusServiceUnavailable:
-		return "", false, ErrSealed
+		return "", time.Time{}, ErrSealed
 	case result.status != http.StatusOK || json.Unmarshal(result.body, &login) != nil || login.Auth.Token == "":
-		return "", false, ErrCredentials
+		return "", time.Time{}, ErrCredentials
 	}
-	c.token, c.expires = login.Auth.Token, time.Now().Add(time.Duration(login.Auth.Lease)*time.Second)
-	return c.token, true, nil
+	return login.Auth.Token, time.Now().Add(time.Duration(login.Auth.Lease) * time.Second), nil
 }
 
 // Status describes the server.

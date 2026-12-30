@@ -14,7 +14,7 @@ This runs the real server and the real agent at <http://127.0.0.1:8080>, with st
 
 | Command | What it does |
 | --- | --- |
-| `make verify` | Runs all linters and tests that need no other machine. CI runs the same. |
+| `make verify` | Runs all linters and tests that need no other machine. CI runs the same, for each push and every night. |
 | `make e2e` | Tests the web interface in a browser. Once before: `pnpm --dir web exec playwright install chromium` |
 | `make generate` | Generates the code of the contract after a change in `proto/` |
 | `make test-system` | Installs a release on a new Debian 13 in a container, and signs in with a passkey. Needs Docker and [GoReleaser](https://goreleaser.com). `SYSTEM=vm` uses a virtual machine. |

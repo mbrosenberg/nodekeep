@@ -352,6 +352,7 @@ type Change struct {
 	//	*Change_SendMessage
 	//	*Change_UpdateNodekeep
 	//	*Change_FollowVersion
+	//	*Change_RenewAccess
 	Change        isChange_Change `protobuf_oneof:"change"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1060,6 +1061,15 @@ func (x *Change) GetFollowVersion() *FollowVersion {
 	return nil
 }
 
+func (x *Change) GetRenewAccess() *RenewAccess {
+	if x != nil {
+		if x, ok := x.Change.(*Change_RenewAccess); ok {
+			return x.RenewAccess
+		}
+	}
+	return nil
+}
+
 type isChange_Change interface {
 	isChange_Change()
 }
@@ -1360,6 +1370,10 @@ type Change_FollowVersion struct {
 	FollowVersion *FollowVersion `protobuf:"bytes,75,opt,name=follow_version,json=followVersion,proto3,oneof"`
 }
 
+type Change_RenewAccess struct {
+	RenewAccess *RenewAccess `protobuf:"bytes,76,opt,name=renew_access,json=renewAccess,proto3,oneof"`
+}
+
 func (*Change_UndoRun) isChange_Change() {}
 
 func (*Change_Restart) isChange_Change() {}
@@ -1507,6 +1521,8 @@ func (*Change_SendMessage) isChange_Change() {}
 func (*Change_UpdateNodekeep) isChange_Change() {}
 
 func (*Change_FollowVersion) isChange_Change() {}
+
+func (*Change_RenewAccess) isChange_Change() {}
 
 // Several changes happen one after the other. Only an undo needs that.
 type Several struct {
@@ -2978,7 +2994,7 @@ var File_nodekeep_v1_change_proto protoreflect.FileDescriptor
 
 const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\n" +
-	"\x18nodekeep/v1/change.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x15nodekeep/v1/app.proto\x1a\x18nodekeep/v1/backup.proto\x1a\x1bnodekeep/v1/container.proto\x1a\x18nodekeep/v1/docker.proto\x1a\x1anodekeep/v1/firewall.proto\x1a\x1bnodekeep/v1/hardening.proto\x1a\x15nodekeep/v1/job.proto\x1a\x19nodekeep/v1/message.proto\x1a\x19nodekeep/v1/network.proto\x1a\x16nodekeep/v1/node.proto\x1a\x18nodekeep/v1/people.proto\x1a\x1anodekeep/v1/playbook.proto\x1a\x19nodekeep/v1/release.proto\x1a\x18nodekeep/v1/secret.proto\x1a\x1anodekeep/v1/security.proto\x1a\x1anodekeep/v1/settings.proto\"\xae%\n" +
+	"\x18nodekeep/v1/change.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x15nodekeep/v1/app.proto\x1a\x18nodekeep/v1/backup.proto\x1a\x1bnodekeep/v1/container.proto\x1a\x18nodekeep/v1/docker.proto\x1a\x1anodekeep/v1/firewall.proto\x1a\x1bnodekeep/v1/hardening.proto\x1a\x15nodekeep/v1/job.proto\x1a\x19nodekeep/v1/message.proto\x1a\x19nodekeep/v1/network.proto\x1a\x16nodekeep/v1/node.proto\x1a\x18nodekeep/v1/people.proto\x1a\x1anodekeep/v1/playbook.proto\x1a\x19nodekeep/v1/release.proto\x1a\x18nodekeep/v1/secret.proto\x1a\x1anodekeep/v1/security.proto\x1a\x1anodekeep/v1/settings.proto\"\xed%\n" +
 	"\x06Change\x121\n" +
 	"\bundo_run\x18\x01 \x01(\v2\x14.nodekeep.v1.UndoRunH\x00R\aundoRun\x127\n" +
 	"\arestart\x18\x02 \x01(\v2\x1b.nodekeep.v1.WorkloadTargetH\x00R\arestart\x121\n" +
@@ -3064,7 +3080,8 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\fset_messages\x18H \x01(\v2\x18.nodekeep.v1.SetMessagesH\x00R\vsetMessages\x12=\n" +
 	"\fsend_message\x18I \x01(\v2\x18.nodekeep.v1.SendMessageH\x00R\vsendMessage\x12F\n" +
 	"\x0fupdate_nodekeep\x18J \x01(\v2\x1b.nodekeep.v1.UpdateNodekeepH\x00R\x0eupdateNodekeep\x12C\n" +
-	"\x0efollow_version\x18K \x01(\v2\x1a.nodekeep.v1.FollowVersionH\x00R\rfollowVersionB\b\n" +
+	"\x0efollow_version\x18K \x01(\v2\x1a.nodekeep.v1.FollowVersionH\x00R\rfollowVersion\x12=\n" +
+	"\frenew_access\x18L \x01(\v2\x18.nodekeep.v1.RenewAccessH\x00R\vrenewAccessB\b\n" +
 	"\x06change\"8\n" +
 	"\aSeveral\x12-\n" +
 	"\achanges\x18\x01 \x03(\v2\x13.nodekeep.v1.ChangeR\achanges\" \n" +
@@ -3315,8 +3332,9 @@ var file_nodekeep_v1_change_proto_goTypes = []any{
 	(*SendMessage)(nil),           // 96: nodekeep.v1.SendMessage
 	(*UpdateNodekeep)(nil),        // 97: nodekeep.v1.UpdateNodekeep
 	(*FollowVersion)(nil),         // 98: nodekeep.v1.FollowVersion
-	(*timestamppb.Timestamp)(nil), // 99: google.protobuf.Timestamp
-	(*ClosedVulnerability)(nil),   // 100: nodekeep.v1.ClosedVulnerability
+	(*RenewAccess)(nil),           // 99: nodekeep.v1.RenewAccess
+	(*timestamppb.Timestamp)(nil), // 100: google.protobuf.Timestamp
+	(*ClosedVulnerability)(nil),   // 101: nodekeep.v1.ClosedVulnerability
 }
 var file_nodekeep_v1_change_proto_depIdxs = []int32{
 	6,   // 0: nodekeep.v1.Change.undo_run:type_name -> nodekeep.v1.UndoRun
@@ -3393,32 +3411,33 @@ var file_nodekeep_v1_change_proto_depIdxs = []int32{
 	96,  // 71: nodekeep.v1.Change.send_message:type_name -> nodekeep.v1.SendMessage
 	97,  // 72: nodekeep.v1.Change.update_nodekeep:type_name -> nodekeep.v1.UpdateNodekeep
 	98,  // 73: nodekeep.v1.Change.follow_version:type_name -> nodekeep.v1.FollowVersion
-	4,   // 74: nodekeep.v1.Several.changes:type_name -> nodekeep.v1.Change
-	4,   // 75: nodekeep.v1.PlanChangeRequest.change:type_name -> nodekeep.v1.Change
-	12,  // 76: nodekeep.v1.PlanChangeResponse.plan:type_name -> nodekeep.v1.Plan
-	12,  // 77: nodekeep.v1.GetPlanResponse.plan:type_name -> nodekeep.v1.Plan
-	13,  // 78: nodekeep.v1.Plan.differences:type_name -> nodekeep.v1.Difference
-	99,  // 79: nodekeep.v1.Plan.expire_time:type_name -> google.protobuf.Timestamp
-	100, // 80: nodekeep.v1.Plan.closes:type_name -> nodekeep.v1.ClosedVulnerability
-	20,  // 81: nodekeep.v1.ApplyPlanResponse.run:type_name -> nodekeep.v1.Run
-	0,   // 82: nodekeep.v1.Run.status:type_name -> nodekeep.v1.RunStatus
-	99,  // 83: nodekeep.v1.Run.start_time:type_name -> google.protobuf.Timestamp
-	99,  // 84: nodekeep.v1.Run.end_time:type_name -> google.protobuf.Timestamp
-	22,  // 85: nodekeep.v1.Run.steps:type_name -> nodekeep.v1.RunStep
-	21,  // 86: nodekeep.v1.Run.trial:type_name -> nodekeep.v1.Trial
-	99,  // 87: nodekeep.v1.Trial.end_time:type_name -> google.protobuf.Timestamp
-	1,   // 88: nodekeep.v1.RunStep.status:type_name -> nodekeep.v1.StepStatus
-	20,  // 89: nodekeep.v1.StreamRunResponse.run:type_name -> nodekeep.v1.Run
-	25,  // 90: nodekeep.v1.StreamRunResponse.lines:type_name -> nodekeep.v1.RunLogLine
-	99,  // 91: nodekeep.v1.RunLogLine.time:type_name -> google.protobuf.Timestamp
-	2,   // 92: nodekeep.v1.RunLogLine.level:type_name -> nodekeep.v1.LogLevel
-	28,  // 93: nodekeep.v1.GetRunResultResponse.file:type_name -> nodekeep.v1.VolumePath
-	3,   // 94: nodekeep.v1.WatchEventsResponse.topics:type_name -> nodekeep.v1.Topic
-	95,  // [95:95] is the sub-list for method output_type
-	95,  // [95:95] is the sub-list for method input_type
-	95,  // [95:95] is the sub-list for extension type_name
-	95,  // [95:95] is the sub-list for extension extendee
-	0,   // [0:95] is the sub-list for field type_name
+	99,  // 74: nodekeep.v1.Change.renew_access:type_name -> nodekeep.v1.RenewAccess
+	4,   // 75: nodekeep.v1.Several.changes:type_name -> nodekeep.v1.Change
+	4,   // 76: nodekeep.v1.PlanChangeRequest.change:type_name -> nodekeep.v1.Change
+	12,  // 77: nodekeep.v1.PlanChangeResponse.plan:type_name -> nodekeep.v1.Plan
+	12,  // 78: nodekeep.v1.GetPlanResponse.plan:type_name -> nodekeep.v1.Plan
+	13,  // 79: nodekeep.v1.Plan.differences:type_name -> nodekeep.v1.Difference
+	100, // 80: nodekeep.v1.Plan.expire_time:type_name -> google.protobuf.Timestamp
+	101, // 81: nodekeep.v1.Plan.closes:type_name -> nodekeep.v1.ClosedVulnerability
+	20,  // 82: nodekeep.v1.ApplyPlanResponse.run:type_name -> nodekeep.v1.Run
+	0,   // 83: nodekeep.v1.Run.status:type_name -> nodekeep.v1.RunStatus
+	100, // 84: nodekeep.v1.Run.start_time:type_name -> google.protobuf.Timestamp
+	100, // 85: nodekeep.v1.Run.end_time:type_name -> google.protobuf.Timestamp
+	22,  // 86: nodekeep.v1.Run.steps:type_name -> nodekeep.v1.RunStep
+	21,  // 87: nodekeep.v1.Run.trial:type_name -> nodekeep.v1.Trial
+	100, // 88: nodekeep.v1.Trial.end_time:type_name -> google.protobuf.Timestamp
+	1,   // 89: nodekeep.v1.RunStep.status:type_name -> nodekeep.v1.StepStatus
+	20,  // 90: nodekeep.v1.StreamRunResponse.run:type_name -> nodekeep.v1.Run
+	25,  // 91: nodekeep.v1.StreamRunResponse.lines:type_name -> nodekeep.v1.RunLogLine
+	100, // 92: nodekeep.v1.RunLogLine.time:type_name -> google.protobuf.Timestamp
+	2,   // 93: nodekeep.v1.RunLogLine.level:type_name -> nodekeep.v1.LogLevel
+	28,  // 94: nodekeep.v1.GetRunResultResponse.file:type_name -> nodekeep.v1.VolumePath
+	3,   // 95: nodekeep.v1.WatchEventsResponse.topics:type_name -> nodekeep.v1.Topic
+	96,  // [96:96] is the sub-list for method output_type
+	96,  // [96:96] is the sub-list for method input_type
+	96,  // [96:96] is the sub-list for extension type_name
+	96,  // [96:96] is the sub-list for extension extendee
+	0,   // [0:96] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_change_proto_init() }
@@ -3517,6 +3536,7 @@ func file_nodekeep_v1_change_proto_init() {
 		(*Change_SendMessage)(nil),
 		(*Change_UpdateNodekeep)(nil),
 		(*Change_FollowVersion)(nil),
+		(*Change_RenewAccess)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
