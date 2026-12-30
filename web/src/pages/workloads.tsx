@@ -7,6 +7,7 @@ import { stateOf, stateOfAll } from './container-state'
 import { Memory } from './memory'
 import { Power } from './power'
 import { ContainerCounts } from './severity'
+import { NewerVersion, UpdateButton } from './update'
 import { useWorkloads } from './use-workloads'
 
 interface Row {
@@ -53,6 +54,7 @@ const columns = (kind: string): Column<Row>[] => [
             {container.name}
           </Link>
           <span className="text-muted block break-all">{container.image}</span>
+          <NewerVersion container={container.name} />
         </span>
       ) : (
         <span className="block">
@@ -60,6 +62,7 @@ const columns = (kind: string): Column<Row>[] => [
           <span className="text-muted block break-all">
             {workload.description || [workload.routes[0]?.host, count(workload.containers.length, 'container')].filter(Boolean).join(', ')}
           </span>
+          {workload.containers.length === 1 && <NewerVersion container={workload.containers[0]?.name ?? ''} />}
         </span>
       ),
   },
@@ -79,6 +82,7 @@ const columns = (kind: string): Column<Row>[] => [
       const { workload, container } = row
       return (
         <Actions>
+          {!container && <UpdateButton compact subject={workload.title} workload={workload.name} containers={workload.containers.map(({ name }) => name)} />}
           <Power
             compact
             single={container !== undefined}

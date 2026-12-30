@@ -92,7 +92,7 @@ func (s *service) planPatches(ctx context.Context, user store.User, c *nodekeepv
 	if err != nil {
 		return nil, err
 	}
-	ids := c.GetApplyPatches().GetPatchIds()
+	ids, only := c.GetApplyPatches().GetPatchIds(), c.GetApplyPatches().GetWorkload()
 	replaced := map[*target]bool{}
 	var chosen []*patch
 	for _, patch := range view.patches {
@@ -119,7 +119,16 @@ func (s *service) planPatches(ctx context.Context, user store.User, c *nodekeepv
 		}
 		plans = append(plans, plan)
 	}
-	for _, item := range s.workloadChanges(ctx, chosen) {
+	changes := s.workloadChanges(ctx, chosen)
+	title := titleOfPatches(chosen)
+	if only != "" {
+		changes = slices.DeleteFunc(changes, func(c workloadChange) bool { return c.name != only })
+		if len(changes) == 0 || len(upgrades) > 0 {
+			return nil, fault.New("There is no such patch any more. Scan again.")
+		}
+		title = "Update " + changes[0].title
+	}
+	for _, item := range changes {
 		var plan *change.Plan
 		var err error
 		if item.service != nil {
@@ -133,7 +142,7 @@ func (s *service) planPatches(ctx context.Context, user store.User, c *nodekeepv
 		plans = append(plans, plan)
 	}
 	plan := change.Merge(plans...)
-	plan.Title = titleOfPatches(chosen)
+	plan.Title = title
 	closes := 0
 	for _, patch := range chosen {
 		closes += len(patch.closes)

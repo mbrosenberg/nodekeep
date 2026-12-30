@@ -89,6 +89,8 @@ message ScanTarget {
   int32 high = 12;
   int32 medium = 13;
   int32 low = 14;
+  // The newer version of the image. Absent if there is none.
+  Patch update = 15;
 }
 
 message Vulnerability {
@@ -188,6 +190,8 @@ message Scan {
 // ApplyPatches installs patches.
 message ApplyPatches {
   repeated string patch_ids = 1;
+  // Name of the only app or service that gets them. Empty for all that use the images.
+  string workload = 2;
 }
 
 // RestorePackages brings back the packages of the node that a patch has replaced.

@@ -73,6 +73,7 @@ type target struct {
 	reach          nodekeepv1.Reach
 	report         scan.Report
 	counts         counts // without accepted ones
+	update         *patch // to a newer version of the image, or nil
 }
 
 // name is what the user calls it, also after a new version with the same tag.
@@ -319,6 +320,9 @@ func (s *service) security(ctx context.Context) (*securityView, error) {
 	}
 	view.closing = map[string]*patch{}
 	for _, patch := range view.patches {
+		if patch.newer.Image != "" {
+			patch.target.update = patch
+		}
 		for _, finding := range patch.closes {
 			view.closing[patch.target.id+"|"+finding.Key()] = patch
 		}
@@ -427,7 +431,7 @@ func imagePatches(image *target, newer newerImage) []*patch {
 }
 
 func (s *service) ListScanTargets(ctx context.Context, _ *connect.Request[nodekeepv1.ListScanTargetsRequest]) (*connect.Response[nodekeepv1.ListScanTargetsResponse], error) {
-	view, err := s.scanned(ctx)
+	view, err := s.security(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -582,6 +586,9 @@ func (t *target) proto() *nodekeepv1.ScanTarget {
 	}
 	if t.scanned() {
 		result.ScanTime = timestamppb.New(t.report.At)
+	}
+	if t.update != nil {
+		result.Update = t.update.proto()
 	}
 	return result
 }

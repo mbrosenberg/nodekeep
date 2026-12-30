@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { agree, ended, signIn } from './node'
+import { agree, ended, scan, signIn } from './node'
 
 test('adds an app from an image, and removes it', async ({ page }) => {
   await signIn(page, '/apps')
@@ -109,4 +109,15 @@ test('shows the logs of a container, and opens a terminal', async ({ page }) => 
   await page.keyboard.type('exit\n')
   await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible()
   await expect(page.getByRole('list', { name: 'Log' })).toContainText('hello from the shell')
+})
+
+test('updates an app from the list of apps', async ({ page }) => {
+  await scan(page)
+  await page.goto('/apps')
+  await expect(page.getByRole('row', { name: /photos-web/ })).toContainText('2.4.1 is there')
+  await page.getByRole('button', { name: 'Update Photos' }).click()
+  await ended(page, 'Update Photos')
+  await page.goto('/apps/photos')
+  await expect(page.getByRole('row', { name: /photos-web/ })).toContainText('photos:2.4.1')
+  await expect(page.getByRole('row', { name: /photos-web/ })).toContainText('3.0.0 is there, with a new first number.')
 })
