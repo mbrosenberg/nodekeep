@@ -148,11 +148,12 @@ os.chdir("$work")
 http.server.HTTPServer(("127.0.0.1", 8097), Releases).serve_forever()
 EOF
   systemd-run --quiet --unit releases python3 "$work/server.py"
+  # The agent looks for a release when it starts, and then only once an hour.
+  within 10 curl --silent --fail --noproxy '*' --head --output /dev/null http://127.0.0.1:8097/latest || return
   mkdir /etc/systemd/system/nodekeep-agent.service.d
   printf '[Service]\nExecStart=\nExecStart=/usr/local/bin/nodekeep-agent --releases http://127.0.0.1:8097\n' >/etc/systemd/system/nodekeep-agent.service.d/releases.conf
   systemctl daemon-reload
   systemctl restart nodekeep-agent
-  within 10 curl --silent --fail --noproxy '*' --head --output /dev/null http://127.0.0.1:8097/latest
 }
 
 # What must be true after the test in the browser has restarted the machine.
