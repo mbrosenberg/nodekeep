@@ -39,15 +39,13 @@ function ChangeToken({ kind }: { kind: TokenKind }) {
   return <ButtonLink word="Change" label={`Change the ${kinds[kind].field.toLowerCase()}`} to="/secrets/edit" search={{ path: 'platform/github', name: kinds[kind].token }} />
 }
 
-const isRefused = (error: unknown) => ConnectError.from(error).code === Code.PermissionDenied
+const codeOf = (error: unknown) => ConnectError.from(error).code
 
-const isMissing = (error: unknown) => ConnectError.from(error).code === Code.NotFound
-
-/** Says that a token has ended, and leads to it. */
-function Refused({ error }: { error: unknown }) {
+/** Says why GitHub does not tell the repositories of the user. */
+function Unreadable({ access: { problem, refused }, onRetry }: { access: ListRepositoriesResponse; onRetry: () => unknown }) {
   return (
-    <Note title="GitHub cannot be read" action={<ChangeToken kind="repositories" />}>
-      {messageOf(error)}
+    <Note title="GitHub cannot be read" action={refused ? <ChangeToken kind="repositories" /> : <Button word="Try again" onClick={() => onRetry()} />}>
+      {problem}
     </Note>
   )
 }
@@ -55,21 +53,24 @@ function Refused({ error }: { error: unknown }) {
 /** Shows which access to GitHub there is. */
 export function GitHubSettings() {
   const repositories = useRepositories()
-  if (isRefused(repositories.error)) return <Refused error={repositories.error} />
   return (
     <Load from={repositories}>
-      {(access) => {
-        if (!access.connected && !access.imagesConnected) return <Connect needs={all} />
-        return all.map((kind) =>
-          hasToken(access, kind) ? (
-            <Item key={kind} title={kinds[kind].title} action={<ChangeToken kind={kind} />}>
-              {kind === 'repositories' ? `Connected, with ${count(access.repositories.length, 'repository', 'repositories')}` : 'Connected'}
-            </Item>
-          ) : (
-            <Connect key={kind} needs={[kind]} />
-          ),
-        )
-      }}
+      {(access) => (
+        <>
+          {access.problem && <Unreadable access={access} onRetry={repositories.refetch} />}
+          {all.map(
+            (kind) =>
+              hasToken(access, kind) &&
+              // What says that GitHub refuses this token leads to it already.
+              !(kind === 'repositories' && access.refused) && (
+                <Item key={kind} title={kinds[kind].title} action={<ChangeToken kind={kind} />}>
+                  {kind === 'repositories' && !access.problem ? `Connected, with ${count(access.repositories.length, 'repository', 'repositories')}` : 'Connected'}
+                </Item>
+              ),
+          )}
+          <Connect needs={all.filter((kind) => !hasToken(access, kind))} />
+        </>
+      )}
     </Load>
   )
 }
@@ -79,38 +80,47 @@ export function GitHubSettings() {
  * first of needs is the one without which it does not work. Without needs, no token helps.
  */
 export function GitHubAccess({ needs, error }: { needs: TokenKind[]; error?: unknown }) {
-  const { data: access, error: problem } = useRepositories()
+  const { data: access, refetch } = useRepositories()
   const [first] = needs
-  const refused = [error, first === 'repositories' && problem].find(isRefused)
-  if (refused) return <Refused error={refused} />
-  const hidden = first !== undefined && isMissing(error)
-  const missing = access && first && !hasToken(access, first) ? needs.filter((kind) => !hasToken(access, kind)) : []
+  const known = access !== undefined && first !== undefined
+  const connected = known && hasToken(access, first)
+  const hidden = known && Boolean(error) && codeOf(error) === Code.NotFound
+  const refused = Boolean(error) && codeOf(error) === Code.PermissionDenied
   return (
     <>
       {Boolean(error) && (
-        <Note title="This cannot be used" action={hidden && missing.length === 0 && <ChangeToken kind={first} />}>
+        <Note title="This cannot be used" action={connected && (hidden || refused) && <ChangeToken kind={first} />}>
           {messageOf(error)}
-          {hidden && ` If it is private, ${missing.length > 0 ? 'Nodekeep needs a token for it' : 'the token of Nodekeep may not include it'}.`}
+          {hidden && ` If it is private, ${connected ? 'the token of Nodekeep may not include it' : 'Nodekeep needs a token for it'}.`}
         </Note>
       )}
-      {missing.length > 0 && <Connect key={String(hidden)} needs={missing} open={hidden} />}
+      {!error && first === 'repositories' && access?.problem && <Unreadable access={access} onRetry={refetch} />}
+      <Connect needs={known && !connected ? needs.filter((kind) => !hasToken(access, kind)) : []} open={hidden} />
     </>
   )
 }
 
-/** Offers a connection, and asks for the tokens once somebody wants it. */
+/**
+ * Offers a connection, and asks for the tokens once somebody wants it, or if it is open. GitHub
+ * shows a token only once, so one that is typed in stays also while there is no need for it.
+ */
 function Connect({ needs, open = false }: { needs: TokenKind[]; open?: boolean }) {
-  const [asked, setAsked] = useState(open)
+  const [asked, setAsked] = useState(false)
   const [tokens, setTokens] = useState<Partial<Record<TokenKind, string>>>({})
   const propose = usePropose()
-  if (!asked) {
+  if (needs.length === 0) return null
+  const values = needs.flatMap((kind) => (tokens[kind]?.trim() ? [{ name: kinds[kind].token, value: tokens[kind].trim() }] : []))
+  if (!asked && !open && values.length === 0) {
     return (
       <Item title={needs.length > 1 ? 'Private repositories and images' : needs.map((kind) => kinds[kind].title)} action={<Button word="Connect GitHub" onClick={() => setAsked(true)} />}>
         Not connected. What is public needs no token.
       </Item>
     )
   }
-  const values = needs.flatMap((kind) => (tokens[kind]?.trim() ? [{ name: kinds[kind].token, value: tokens[kind].trim() }] : []))
+  const cancel = () => {
+    setAsked(false)
+    setTokens({})
+  }
   return (
     <form
       aria-label="Connect GitHub"
@@ -140,7 +150,7 @@ function Connect({ needs, open = false }: { needs: TokenKind[]; open?: boolean }
         ))}
       </Fields>
       <div className="flex gap-3">
-        {!open && <Button word="Cancel" onClick={() => setAsked(false)} />}
+        {!open && <Button word="Cancel" onClick={cancel} />}
         <Button word="Connect GitHub" submit disabled={values.length === 0 || propose.isPending} />
       </div>
     </form>
@@ -154,27 +164,24 @@ export function Repositories({ value, onChange }: { value: string; onChange: (va
   return (
     <>
       <Fields>
-        <TextField title="Repository" value={value} onChange={onChange} placeholder="example/photos" hint={`Name or address.${repositories.data?.connected ? ' You can also pick one below.' : ''}`} />
+        <TextField title="Repository" value={value} onChange={onChange} placeholder="example/photos" hint={`Name or address.${repositories.data?.repositories.length ? ' You can also pick one below.' : ''}`} />
       </Fields>
-      {/* The access to GitHub says itself if its token has ended. */}
-      {!isRefused(repositories.error) && (
-        <Load from={repositories}>
-          {({ connected, repositories }) => {
-            const found = repositories.filter((repository) => value === repository.name || repository.name.toLowerCase().includes(value.toLowerCase()))
-            if (!connected || found.length === 0) return null
-            return (
-              <Section title="Your repositories">
-                <Choice
-                  label="Your repositories"
-                  options={found.map((repository) => ({ value: repository.name, title: repository.name, text: repository.description, note: about(repository) }))}
-                  value={value}
-                  onChange={onChange}
-                />
-              </Section>
-            )
-          }}
-        </Load>
-      )}
+      <Load from={repositories}>
+        {({ repositories }) => {
+          const found = repositories.filter((repository) => value === repository.name || repository.name.toLowerCase().includes(value.toLowerCase()))
+          if (found.length === 0) return null
+          return (
+            <Section title="Your repositories">
+              <Choice
+                label="Your repositories"
+                options={found.map((repository) => ({ value: repository.name, title: repository.name, text: repository.description, note: about(repository) }))}
+                value={value}
+                onChange={onChange}
+              />
+            </Section>
+          )
+        }}
+      </Load>
     </>
   )
 }

@@ -178,7 +178,8 @@ export function Meter({ value, label, share }: { value: number; label: string; s
 
 /**
  * An address, or the name of an image. It does not break inside a word, but between its parts:
- * an address after a dot, and an image after a slash.
+ * an address after a dot, and an image after a slash. Only a digest is so long that it breaks
+ * anywhere.
  */
 export function LongName({ children, className = '' }: { children: string; className?: string }) {
   const parts = children.split(children.includes('/') ? /(?<=[/@])/ : /(?<=\.)/)
@@ -187,7 +188,7 @@ export function LongName({ children, className = '' }: { children: string; class
       {parts.map((part, index) => (
         <Fragment key={index}>
           {index > 0 && <wbr />}
-          {part}
+          {part.length > 60 ? <span className="wrap-anywhere">{part}</span> : part}
         </Fragment>
       ))}
     </span>

@@ -64,7 +64,9 @@ interface ChooseProps {
 /** The tokens that can help if a source cannot be read. Only GitHub gives them out. */
 function tokensFor(kind: Source['case'], value: string): TokenKind[] {
   if (kind === 'repository') return ['repositories', 'images']
-  return kind === 'image' && (value === '' || value.trim().startsWith('ghcr.io/')) ? ['images'] : []
+  const image = value.trim()
+  // The name can still be on its way to one of GitHub.
+  return kind === 'image' && (image.startsWith('ghcr.io/') || 'ghcr.io/'.startsWith(image)) ? ['images'] : []
 }
 
 function Choose({ onChoose, onSwitch, busy, error }: ChooseProps) {

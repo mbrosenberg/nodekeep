@@ -156,6 +156,11 @@ func (s *service) ListRepositories(ctx context.Context, _ *connect.Request[nodek
 		return connect.NewResponse(response), nil
 	}
 	repositories, err := s.Apps.GitHub.Repositories(ctx)
+	var public *fault.Error
+	if errors.As(err, &public) { // The user can still change the tokens.
+		response.Problem, response.Refused = text.Sentence(public.Error()), public.Code == connect.CodePermissionDenied
+		return connect.NewResponse(response), nil
+	}
 	if err != nil {
 		return nil, err
 	}

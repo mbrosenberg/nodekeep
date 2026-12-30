@@ -46,6 +46,8 @@ type Internet struct {
 	Newest string
 	// Silent tells that the service for push messages does not take any.
 	Silent bool
+	// Revoked tells that GitHub does not accept the token any more.
+	Revoked bool
 
 	mu sync.Mutex
 	// messages are the titles of those that have arrived.
@@ -176,7 +178,7 @@ func (n *Internet) Record(name string) string {
 }
 
 func (n *Internet) github(w http.ResponseWriter, r *http.Request) {
-	if token := r.Header.Get("Authorization"); token != "" && token != "Bearer "+Token {
+	if token := r.Header.Get("Authorization"); token != "" && (n.Revoked || token != "Bearer "+Token) {
 		http.Error(w, "Bad credentials", http.StatusUnauthorized)
 		return
 	}

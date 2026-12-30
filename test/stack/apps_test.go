@@ -109,6 +109,11 @@ func TestAddAppFromGitHub(t *testing.T) {
 	if got := list(); !got.GetConnected() || got.GetImagesConnected() || len(got.GetRepositories()) != 2 {
 		t.Errorf("repositories = %v", got)
 	}
+	s.Internet.Revoked = true
+	if got := list(); !got.GetConnected() || !got.GetRefused() || got.GetProblem() != "GitHub does not accept the access of Nodekeep." {
+		t.Errorf("repositories with a revoked token = %v", got)
+	}
+	s.Internet.Revoked = false
 
 	draft, err := b.api.DraftApp(t.Context(), connect.NewRequest(&nodekeepv1.DraftAppRequest{Source: &nodekeepv1.DraftAppRequest_Repository{Repository: "https://github.com/example/budget"}}))
 	if err != nil {

@@ -103,6 +103,13 @@ test('connects GitHub, and adds an app from a private repository', async ({ page
   await page.getByRole('button', { name: 'Continue' }).click()
   await expect(page.getByText('If it is private, Nodekeep needs a token for it.')).toBeVisible()
   await token.fill('fake-github-token')
+  // Looking at it again, or at something else, does not forget the token.
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page.getByText('If it is private, Nodekeep needs a token for it.')).toBeVisible()
+  await page.getByRole('radio', { name: /^A Compose file/ }).check()
+  await expect(token).toHaveCount(0)
+  await page.getByRole('radio', { name: /^A repository/ }).check()
+  await expect(token).toHaveValue('fake-github-token')
   await page.getByRole('button', { name: 'Connect GitHub' }).click()
   await ended(page, 'Save TOKEN of GitHub')
 
@@ -130,14 +137,17 @@ test('says what is wrong with a Compose file', async ({ page }) => {
   const before = await file.inputValue()
   await file.fill(before.replace('mem_limit: 512m', 'volumes: [/var/run/docker.sock:/var/run/docker.sock]'))
   await expect(page.getByText('This file cannot be used')).toBeVisible()
-  await file.fill(before.replace('photos:2.4.0', 'photos:2.4.1'))
+  await file.fill(before.replace('photos:2.4.0', `photos:2.4.1@sha256:${'5f'.repeat(32)}`))
   await expect(page.getByText('This file cannot be used')).toHaveCount(0)
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Edit Photos')
 
   await page.goto('/apps/photos/versions')
   await expect(page.getByLabel('Lines that differ')).toContainText('photos:2.4.1')
-  await page.getByRole('button', { name: 'Go back to version 1' }).click()
+  // The long name of the image leaves space for the button.
+  const back = page.getByRole('button', { name: 'Go back to version 1' })
+  await expect(back).toBeInViewport({ ratio: 1 })
+  await back.click()
   await ended(page, 'Go back to version 1 of Photos')
 })
 

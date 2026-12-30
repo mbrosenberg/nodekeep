@@ -85,6 +85,24 @@ test('connects private repositories, and then private images', async ({ page }) 
   }
 })
 
+test('offers the token for private images also if GitHub refuses the other one', async ({ page }) => {
+  await page.route('**/ListRepositories', (route) => route.fulfill({ json: { connected: true, refused: true, problem: 'GitHub does not accept the access of Nodekeep.' } }))
+  await signIn(page, '/settings')
+  const github = page.getByRole('region', { name: 'GitHub' })
+  await expect(github).toContainText('GitHub does not accept the access of Nodekeep.')
+  await expect(github.getByRole('link', { name: 'Change the token for private repositories' })).toHaveCount(1)
+  await github.getByRole('button', { name: 'Connect GitHub' }).click()
+  await expect(github.getByLabel('Token for private images')).toBeVisible()
+
+  // Nobody has a token for images yet, so none can miss this one.
+  await page.goto('/add-app')
+  await page.getByRole('radio', { name: /^An image/ }).check()
+  await page.getByRole('textbox', { name: 'Image' }).fill('ghcr.io/example/hidden:1')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page.getByText('If it is private, Nodekeep needs a token for it.')).toBeVisible()
+  await expect(page.getByLabel('Token for private images')).toBeVisible()
+})
+
 test('downloads all settings without a secret', async ({ page }) => {
   await signIn(page, '/settings')
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download all settings' }).click()])

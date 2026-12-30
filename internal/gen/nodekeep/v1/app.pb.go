@@ -1069,8 +1069,12 @@ type ListRepositoriesResponse struct {
 	Repositories []*Repository `protobuf:"bytes,2,rep,name=repositories,proto3" json:"repositories,omitempty"`
 	// Whether it has one for private images on ghcr.io.
 	ImagesConnected bool `protobuf:"varint,3,opt,name=images_connected,json=imagesConnected,proto3" json:"images_connected,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Why GitHub does not tell the repositories, although there is a token. Empty if it does.
+	Problem string `protobuf:"bytes,4,opt,name=problem,proto3" json:"problem,omitempty"`
+	// Whether that is because it does not accept the token.
+	Refused       bool `protobuf:"varint,5,opt,name=refused,proto3" json:"refused,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ListRepositoriesResponse) Reset() {
@@ -1120,6 +1124,20 @@ func (x *ListRepositoriesResponse) GetRepositories() []*Repository {
 func (x *ListRepositoriesResponse) GetImagesConnected() bool {
 	if x != nil {
 		return x.ImagesConnected
+	}
+	return false
+}
+
+func (x *ListRepositoriesResponse) GetProblem() string {
+	if x != nil {
+		return x.Problem
+	}
+	return ""
+}
+
+func (x *ListRepositoriesResponse) GetRefused() bool {
+	if x != nil {
+		return x.Refused
 	}
 	return false
 }
@@ -1972,11 +1990,13 @@ const file_nodekeep_v1_app_proto_rawDesc = "" +
 	"\x05actor\x18\x03 \x01(\tR\x05actor\x12\x16\n" +
 	"\x06images\x18\x04 \x03(\tR\x06images\x12\x18\n" +
 	"\achanges\x18\x05 \x03(\tR\achanges\"\x19\n" +
-	"\x17ListRepositoriesRequest\"\xa0\x01\n" +
+	"\x17ListRepositoriesRequest\"\xd4\x01\n" +
 	"\x18ListRepositoriesResponse\x12\x1c\n" +
 	"\tconnected\x18\x01 \x01(\bR\tconnected\x12;\n" +
 	"\frepositories\x18\x02 \x03(\v2\x17.nodekeep.v1.RepositoryR\frepositories\x12)\n" +
-	"\x10images_connected\x18\x03 \x01(\bR\x0fimagesConnected\"\x95\x01\n" +
+	"\x10images_connected\x18\x03 \x01(\bR\x0fimagesConnected\x12\x18\n" +
+	"\aproblem\x18\x04 \x01(\tR\aproblem\x12\x18\n" +
+	"\arefused\x18\x05 \x01(\bR\arefused\"\x95\x01\n" +
 	"\n" +
 	"Repository\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
