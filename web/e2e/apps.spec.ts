@@ -120,4 +120,9 @@ test('updates an app from the list of apps', async ({ page }) => {
   await page.goto('/apps/photos')
   await expect(page.getByRole('row', { name: /photos-web/ })).toContainText('photos:2.4.1')
   await expect(page.getByRole('row', { name: /photos-web/ })).toContainText('3.0.0 is there. A new first number')
+
+  // Other tests need the older version.
+  await page.goBack()
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await ended(page, 'Undo: Update Photos')
 })
