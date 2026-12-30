@@ -112,7 +112,7 @@ func (s *service) endScan(ctx context.Context) error {
 
 // isServer reports whether an image is that of the web interface, which comes with Nodekeep.
 func (s *service) isServer(t *target) bool {
-	return slices.ContainsFunc(t.workloads, func(w workload) bool { return w.name == platform.Nodekeep })
+	return t.belongsTo(platform.Nodekeep)
 }
 
 func (s *service) scanStep(target *target) change.Step {

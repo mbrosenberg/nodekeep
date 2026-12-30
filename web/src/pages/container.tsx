@@ -10,6 +10,7 @@ import { Facts, Lines, Load, Note, Page, Section, Status, Table, Tabs } from '..
 import { runs, stateOf } from './container-state'
 import { Power } from './power'
 import { ContainerCounts } from './severity'
+import { NewerVersion, UpdateButton } from './update'
 import { Usage } from './usage'
 
 type Shown = GetContainerResponse & { container: NonNullable<GetContainerResponse['container']> }
@@ -43,6 +44,7 @@ function ContainerPage({ children }: { children: (shown: Shown) => ReactNode }) 
             text={container.image}
             actions={
               <>
+                {workload && <UpdateButton subject={name} workload={workload} containers={[name]} service={platform ? undefined : shown.service} />}
                 {!workload && <ButtonLink word="Take over" to="/add-app" search={{ container: name }} />}
                 <ChangeButton word="Scan" subject={name} change={{ case: 'scan', value: { targets: [container.image] } }} />
                 <Power single subject={name} workload={workload} containers={[container]} canStop={canStop} />
@@ -111,7 +113,7 @@ function Overview({ shown }: { shown: Shown }) {
         <Section title="Runtime">
           <Facts
             facts={[
-              ['Image', <span key="image" className="break-all">{container.image}<span className="text-muted block font-mono text-xs">{shown.imageDigest.slice(0, 19)}</span></span>],
+              ['Image', <span key="image" className="break-all">{container.image}<span className="text-muted block font-mono text-xs">{shown.imageDigest.slice(0, 19)}</span><NewerVersion container={container.name} /></span>],
               ['Vulnerabilities', <ContainerCounts key="vulnerabilities" containers={[container.name]} name={container.name} />],
               ['Started', shown.startTime ? when(shown.startTime) : 'Never'],
               ['Restarts', String(shown.restarts)],

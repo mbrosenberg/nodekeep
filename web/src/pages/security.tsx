@@ -10,7 +10,7 @@ import { sections } from '../ui/sections'
 import { usePropose } from '../ui/propose'
 import { RestartNote } from './restart-note'
 import { Counts, SeverityMark } from './severity'
-import { likelihood, reaches, useHardening, useSecurity, versionsOf } from './vulnerabilities'
+import { likelihood, majorNote, reaches, useHardening, useSecurity, versionsOf } from './vulnerabilities'
 
 const places: Record<TargetKind, string> = {
   [TargetKind.UNSPECIFIED]: '', [TargetKind.NODE]: 'Node', [TargetKind.PLATFORM]: 'Platform', [TargetKind.APP]: 'App', [TargetKind.CONTAINER]: 'Container',
@@ -62,7 +62,7 @@ function ScanButton({ target }: { target: ScanTarget }) {
 const targetsOf = (data: ListVulnerabilitiesResponse) => new Map(data.targets.map((target) => [target.id, target]))
 
 function reasonOf(patch: Patch, target?: ScanTarget) {
-  if (patch.major) return <span className="text-medium">A new first number, so read its notes first</span>
+  if (patch.major) return <span className="text-medium">{majorNote}</span>
   if (closes(patch) === 0) return 'Closes nothing, only newer'
   if (patch.exploited) return <span className="text-critical">Attacks are known</span>
   if (patch.kind === PatchKind.PACKAGE) return 'Part of the node'

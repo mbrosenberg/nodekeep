@@ -403,10 +403,20 @@ func lastCheck(check playbookCheck) string {
 	return fmt.Sprintf("The check on %s has found %s.", text.When(check.At), text.Count(check.Changes, "change", "changes"))
 }
 
-// planSetAppVersion gives an app another version, for a playbook.
+// planSetAppVersion gives an app another version, or a service of the platform the newest one.
 func (s *service) planSetAppVersion(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 	request := c.GetSetAppVersion()
 	name := request.GetApp()
+	if service, ok := platform.Find(name); ok {
+		if request.GetVersion() != "" {
+			return nil, fault.Newf("Nodekeep chooses the version of %s itself. Only the newest one is possible.", service.Title)
+		}
+		release, _, err := s.Platform.Release(ctx, service)
+		if err != nil {
+			return nil, err
+		}
+		return s.planNewestVersion(ctx, user, name, service.Title, []string{release.Image})
+	}
 	app, _, err := s.loadApp(ctx, name)
 	if err != nil {
 		return nil, err
@@ -456,31 +466,42 @@ func (s *service) planSetAppVersion(ctx context.Context, user store.User, c *nod
 }
 
 // planNewestVersion plans the newest versions of images that the last scan has found. Another
-// app with the same image keeps its version, because the playbook does not name it.
+// app with the same image keeps its version.
 func (s *service) planNewestVersion(ctx context.Context, user store.User, name, title string, images []string) (*change.Plan, error) {
 	view, err := s.security(ctx)
 	if err != nil {
 		return nil, err
 	}
-	var changes []imageChange
-	for _, patch := range view.patches {
-		mine := slices.ContainsFunc(patch.target.workloads, func(w workload) bool { return w.service == nil && w.name == name })
+	var chosen []*patch
+	for _, item := range view.patches {
 		// One name can belong to an older and a newer image, and both get the same version.
-		known := slices.ContainsFunc(changes, func(c imageChange) bool { return c.from == patch.target.image })
-		if mine && !known && patch.newer.Image != "" && slices.Contains(images, patch.target.image) {
-			changes = append(changes, imageChange{from: patch.target.image, to: patch.newer.Image, pin: platform.Pin{Digest: patch.newer.Digest}})
+		known := slices.ContainsFunc(chosen, func(other *patch) bool { return other.target.image == item.target.image })
+		if item.newer.Image != "" && !known && item.target.belongsTo(name) && slices.Contains(images, item.target.image) {
+			chosen = append(chosen, item)
 		}
 	}
-	if len(changes) == 0 {
+	if len(chosen) == 0 {
 		return nil, change.ErrNothing
 	}
+	// A new first number can need other settings, so it does not come along with another update.
+	if slices.ContainsFunc(chosen, func(p *patch) bool { return !p.major }) {
+		chosen = slices.DeleteFunc(chosen, func(p *patch) bool { return p.major })
+	}
+	var changes []imageChange
+	for _, item := range chosen {
+		changes = append(changes, imageChange{from: item.target.image, to: item.newer.Image, pin: platform.Pin{Digest: item.newer.Digest}})
+	}
 	slices.SortFunc(changes, func(a, b imageChange) int { return cmp.Compare(a.from, b.from) })
-	plan, err := s.planImages(ctx, user, name, changes)
+	var plan *change.Plan
+	if service, ok := platform.Find(name); ok {
+		plan, err = s.planRelease(ctx, user, service, platform.Release{Image: changes[0].to, Pin: changes[0].pin})
+	} else {
+		plan, err = s.planImages(ctx, user, name, changes)
+	}
 	if err != nil {
 		return nil, err
 	}
 	plan.Title = "Update " + title
-	plan.Steps = append(plan.Steps, s.scanAgain(false))
-	plan.Topics = append(plan.Topics, nodekeepv1.Topic_TOPIC_SECURITY)
+	s.finishPatches(plan, chosen, " in "+title)
 	return plan, nil
 }

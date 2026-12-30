@@ -75,6 +75,15 @@ Each address under **Routing** says who may open it: some groups, everyone with 
 
 Nobody else can set them, and an address without a sign-in never has them.
 
+## Update an app
+
+Every 12 hours, Nodekeep asks the registries whether there is a newer image. If there is, the app says so, and `Update` installs it. To look at once, run the job "New versions" under Automation. The same goes for the services under Platform.
+
+- **An image with a version**, such as `ghcr.io/example/photos:2.4.1`, gets the newest one with the same first number. If there is none, Nodekeep offers the next first number too, and says that you should read its notes before. It never does that for a database, and never together with a smaller update of another container.
+- **An image with a name that moves**, such as `latest`, gets what this name stands for now.
+
+If the new version does not work, the old one comes back. `Undo` and the page Versions of the app bring it back later, but not the data that the new version has changed.
+
 ## What is not possible
 
 An app must not be able to take over the node. Nodekeep therefore refuses a Compose file that

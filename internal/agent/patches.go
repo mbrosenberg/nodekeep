@@ -134,19 +134,25 @@ func (s *service) planPatches(ctx context.Context, user store.User, c *nodekeepv
 	}
 	plan := change.Merge(plans...)
 	plan.Title = titleOfPatches(chosen)
-	closes := 0
-	for _, patch := range chosen {
-		closes += len(patch.closes)
+	s.finishPatches(plan, chosen, "")
+	return plan, nil
+}
+
+// finishPatches adds to a plan what its patches close, there if they do so in one place only,
+// and a new scan.
+func (s *service) finishPatches(plan *change.Plan, patches []*patch, there string) {
+	closes, node := 0, false
+	for _, patch := range patches {
+		closes, node = closes+len(patch.closes), node || len(patch.upgrades) > 0
 		for _, finding := range patch.closes {
 			plan.Lines = append(plan.Lines, "It closes "+finding.ID+": "+finding.Title)
 		}
 	}
 	if closes > 0 {
-		plan.Summary = text.Count(closes, "vulnerability is", "vulnerabilities are") + " closed. " + plan.Summary
+		plan.Summary = text.Count(closes, "vulnerability is", "vulnerabilities are") + " closed" + there + ". " + plan.Summary
 	}
-	plan.Steps = append(plan.Steps, s.scanAgain(len(upgrades) > 0))
+	plan.Steps = append(plan.Steps, s.scanAgain(node))
 	plan.Topics = append(plan.Topics, nodekeepv1.Topic_TOPIC_SECURITY)
-	return plan, nil
 }
 
 // workloadChanges returns what patches change in the apps and services. The images of one

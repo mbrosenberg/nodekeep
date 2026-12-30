@@ -585,10 +585,12 @@ type ScanTarget struct {
 	// Name of the image. Empty for the node.
 	Image string `protobuf:"bytes,10,opt,name=image,proto3" json:"image,omitempty"`
 	// Numbers of vulnerabilities by severity, without accepted ones.
-	Critical      int32 `protobuf:"varint,11,opt,name=critical,proto3" json:"critical,omitempty"`
-	High          int32 `protobuf:"varint,12,opt,name=high,proto3" json:"high,omitempty"`
-	Medium        int32 `protobuf:"varint,13,opt,name=medium,proto3" json:"medium,omitempty"`
-	Low           int32 `protobuf:"varint,14,opt,name=low,proto3" json:"low,omitempty"`
+	Critical int32 `protobuf:"varint,11,opt,name=critical,proto3" json:"critical,omitempty"`
+	High     int32 `protobuf:"varint,12,opt,name=high,proto3" json:"high,omitempty"`
+	Medium   int32 `protobuf:"varint,13,opt,name=medium,proto3" json:"medium,omitempty"`
+	Low      int32 `protobuf:"varint,14,opt,name=low,proto3" json:"low,omitempty"`
+	// The newer version of the image. Absent if there is none.
+	Update        *Patch `protobuf:"bytes,15,opt,name=update,proto3" json:"update,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -719,6 +721,13 @@ func (x *ScanTarget) GetLow() int32 {
 		return x.Low
 	}
 	return 0
+}
+
+func (x *ScanTarget) GetUpdate() *Patch {
+	if x != nil {
+		return x.Update
+	}
+	return nil
 }
 
 type Vulnerability struct {
@@ -1609,7 +1618,7 @@ const file_nodekeep_v1_security_proto_rawDesc = "" +
 	"\x0fvulnerabilities\x18\x02 \x03(\v2\x1a.nodekeep.v1.VulnerabilityR\x0fvulnerabilities\x12,\n" +
 	"\apatches\x18\x03 \x03(\v2\x12.nodekeep.v1.PatchR\apatches\x12>\n" +
 	"\baccepted\x18\x04 \x03(\v2\".nodekeep.v1.AcceptedVulnerabilityR\baccepted\x127\n" +
-	"\tscan_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\bscanTime\"\xa6\x03\n" +
+	"\tscan_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\bscanTime\"\xd2\x03\n" +
 	"\n" +
 	"ScanTarget\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
@@ -1628,7 +1637,8 @@ const file_nodekeep_v1_security_proto_rawDesc = "" +
 	"\bcritical\x18\v \x01(\x05R\bcritical\x12\x12\n" +
 	"\x04high\x18\f \x01(\x05R\x04high\x12\x16\n" +
 	"\x06medium\x18\r \x01(\x05R\x06medium\x12\x10\n" +
-	"\x03low\x18\x0e \x01(\x05R\x03low\"\xf1\x02\n" +
+	"\x03low\x18\x0e \x01(\x05R\x03low\x12*\n" +
+	"\x06update\x18\x0f \x01(\v2\x12.nodekeep.v1.PatchR\x06update\"\xf1\x02\n" +
 	"\rVulnerability\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x16\n" +
@@ -1778,23 +1788,24 @@ var file_nodekeep_v1_security_proto_depIdxs = []int32{
 	1,  // 8: nodekeep.v1.ScanTarget.reach:type_name -> nodekeep.v1.Reach
 	22, // 9: nodekeep.v1.ScanTarget.scan_time:type_name -> google.protobuf.Timestamp
 	2,  // 10: nodekeep.v1.ScanTarget.kind:type_name -> nodekeep.v1.TargetKind
-	0,  // 11: nodekeep.v1.Vulnerability.severity:type_name -> nodekeep.v1.Severity
-	3,  // 12: nodekeep.v1.Patch.kind:type_name -> nodekeep.v1.PatchKind
-	15, // 13: nodekeep.v1.GetVulnerabilityResponse.places:type_name -> nodekeep.v1.VulnerablePlace
-	22, // 14: nodekeep.v1.GetVulnerabilityResponse.publish_time:type_name -> google.protobuf.Timestamp
-	11, // 15: nodekeep.v1.VulnerablePlace.vulnerability:type_name -> nodekeep.v1.Vulnerability
-	10, // 16: nodekeep.v1.VulnerablePlace.target:type_name -> nodekeep.v1.ScanTarget
-	12, // 17: nodekeep.v1.VulnerablePlace.patch:type_name -> nodekeep.v1.Patch
-	21, // 18: nodekeep.v1.VulnerablePlace.accepted:type_name -> nodekeep.v1.AcceptedVulnerability
-	22, // 19: nodekeep.v1.VulnerablePlace.first_seen_time:type_name -> google.protobuf.Timestamp
-	22, // 20: nodekeep.v1.AcceptVulnerability.until_time:type_name -> google.protobuf.Timestamp
-	22, // 21: nodekeep.v1.AcceptedVulnerability.until_time:type_name -> google.protobuf.Timestamp
-	0,  // 22: nodekeep.v1.AcceptedVulnerability.severity:type_name -> nodekeep.v1.Severity
-	23, // [23:23] is the sub-list for method output_type
-	23, // [23:23] is the sub-list for method input_type
-	23, // [23:23] is the sub-list for extension type_name
-	23, // [23:23] is the sub-list for extension extendee
-	0,  // [0:23] is the sub-list for field type_name
+	12, // 11: nodekeep.v1.ScanTarget.update:type_name -> nodekeep.v1.Patch
+	0,  // 12: nodekeep.v1.Vulnerability.severity:type_name -> nodekeep.v1.Severity
+	3,  // 13: nodekeep.v1.Patch.kind:type_name -> nodekeep.v1.PatchKind
+	15, // 14: nodekeep.v1.GetVulnerabilityResponse.places:type_name -> nodekeep.v1.VulnerablePlace
+	22, // 15: nodekeep.v1.GetVulnerabilityResponse.publish_time:type_name -> google.protobuf.Timestamp
+	11, // 16: nodekeep.v1.VulnerablePlace.vulnerability:type_name -> nodekeep.v1.Vulnerability
+	10, // 17: nodekeep.v1.VulnerablePlace.target:type_name -> nodekeep.v1.ScanTarget
+	12, // 18: nodekeep.v1.VulnerablePlace.patch:type_name -> nodekeep.v1.Patch
+	21, // 19: nodekeep.v1.VulnerablePlace.accepted:type_name -> nodekeep.v1.AcceptedVulnerability
+	22, // 20: nodekeep.v1.VulnerablePlace.first_seen_time:type_name -> google.protobuf.Timestamp
+	22, // 21: nodekeep.v1.AcceptVulnerability.until_time:type_name -> google.protobuf.Timestamp
+	22, // 22: nodekeep.v1.AcceptedVulnerability.until_time:type_name -> google.protobuf.Timestamp
+	0,  // 23: nodekeep.v1.AcceptedVulnerability.severity:type_name -> nodekeep.v1.Severity
+	24, // [24:24] is the sub-list for method output_type
+	24, // [24:24] is the sub-list for method input_type
+	24, // [24:24] is the sub-list for extension type_name
+	24, // [24:24] is the sub-list for extension extendee
+	0,  // [0:24] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_security_proto_init() }

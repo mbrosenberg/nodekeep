@@ -789,6 +789,8 @@ export const SecretValueSchema: GenMessage<SecretValue> = /*@__PURE__*/
  */
 export type SetAppVersion = Message<"nodekeep.v1.SetAppVersion"> & {
   /**
+   * Can also be a service of the platform, which only gets the newest version.
+   *
    * @generated from field: string app = 1;
    */
   app: string;

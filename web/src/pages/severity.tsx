@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import { Severity } from '../gen/nodekeep/v1/security_pb'
-import { useScanTargets } from './vulnerabilities'
+import { useTargetsOf } from './vulnerabilities'
 
 const names: Record<Severity, string> = {
   [Severity.UNSPECIFIED]: 'Unknown', [Severity.LOW]: 'Low', [Severity.MEDIUM]: 'Medium', [Severity.HIGH]: 'High', [Severity.CRITICAL]: 'Critical',
@@ -47,8 +47,7 @@ export function Counts({ numbers }: { numbers: Numbers }) {
 
 /** The vulnerabilities in the images of some containers, with a link to them. */
 export function ContainerCounts({ containers, name }: { containers: string[]; name: string }) {
-  const { data } = useScanTargets()
-  const targets = data?.targets.filter((target) => target.scanTime && target.containers.some((container) => containers.includes(container))) ?? []
+  const targets = useTargetsOf(containers).filter((target) => target.scanTime)
   if (targets.length === 0) return <span className="text-muted">not scanned</span>
   const numbers = { critical: 0, high: 0, medium: 0, low: 0 }
   for (const target of targets) for (const [kind] of kinds) numbers[kind] += target[kind]

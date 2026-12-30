@@ -10,6 +10,9 @@ export const useSecuritySummary = () => useCall(['security', 'summary'], (signal
 /** What can be scanned, with numbers of vulnerabilities. */
 export const useScanTargets = () => useCall(['security', 'targets'], (signal) => api.listScanTargets({}, { signal }), { topics: [Topic.SECURITY, Topic.WORKLOADS] })
 
+/** What was scanned of some containers. */
+export const useTargetsOf = (containers: string[]) => useScanTargets().data?.targets.filter((target) => target.containers.some((container) => containers.includes(container))) ?? []
+
 /** The rules for the node, and which of them it fulfills. */
 export const useHardening = () => useCall(['hardening'], (signal) => api.listHardening({}, { signal }), { topics: [Topic.HARDENING] })
 
@@ -32,6 +35,12 @@ export function versionsOf(patch: Patch, target?: ScanTarget) {
       return `${patch.from} to ${patch.to}`
   }
 }
+
+/** What to think of before a version with a new first number. */
+export const majorNote = 'A new first number, so read its notes first'
+
+/** Says which version is there, such as "2.5.0 is there". */
+export const newVersionOf = ({ kind, to }: Patch) => (kind === PatchKind.REBUILD ? `${to} was built again` : `${to} is there`)
 
 /** Says how likely an attack within 30 days is, or nothing if nobody knows. */
 export function likelihood({ likelihood }: { likelihood: number }) {

@@ -9,12 +9,13 @@ import { Fields, TextField, Toggle } from '../ui/form'
 import { count, nameOf, when } from '../ui/format'
 import { Columns, Difference, Facts, Lines, Load, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
 import { usePropose } from '../ui/propose'
-import { containerColumns } from './container-columns'
+import { ContainerName, ContainerStatus } from './container-name'
 import { stateOfAll } from './container-state'
 import { Memory } from './memory'
 import { Power } from './power'
 import { accessOf, addressOf } from './routes'
 import { ContainerCounts } from './severity'
+import { UpdateButton } from './update'
 import { useGroups } from './use-people'
 import { useWorkloads } from './use-workloads'
 import { Warnings } from './warnings'
@@ -52,6 +53,7 @@ function AppPage({ children }: { children: (shown: Shown) => ReactNode }) {
             text={route?.host}
             actions={
               <>
+                {workload && <UpdateButton subject={app.title} workload={name} containers={workload.containers.map(({ name }) => name)} />}
                 {workload && <Power subject={app.title} workload={name} containers={workload.containers} canStop={workload.canStop} />}
                 {route && <ServerLink word="Open" href={addressOf(route.host)} label={`Open ${app.title}`} away />}
               </>
@@ -82,7 +84,8 @@ function Containers({ workload }: { workload: Workload }) {
       rowKey={(container) => container.name}
       empty="Its containers are gone. Start it again with a change in its configuration."
       columns={[
-        ...containerColumns,
+        { title: 'Container', cell: (container) => <ContainerName managed container={container} /> },
+        { title: 'State', cell: (container) => <ContainerStatus container={container} /> },
         { title: 'Vulnerabilities', wide: true, cell: (container) => <ContainerCounts containers={[container.name]} name={container.name} /> },
         {
           title: 'Memory',
