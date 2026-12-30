@@ -1,6 +1,7 @@
 package stack
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -396,6 +397,54 @@ func TestUpdateAllLeavesSomeOut(t *testing.T) {
 	}
 	if got := s.Engine.Find("recipes-web"); got.Running || !strings.Contains(got.Image, "recipes:1.9.2") {
 		t.Errorf("recipes-web = %v", got)
+	}
+}
+
+// TestVersionOfSomebodyElse checks that nothing installs a newer image by itself that those who
+// have signed the older one have not signed, and that a click on it still does.
+func TestVersionOfSomebodyElse(t *testing.T) {
+	s, b := admin(t)
+	const id, old = "image/ghcr.io/example/photos:2.4.0", "ghcr.io/example/photos:2.4.0"
+	signers := func(tags map[string]string) {
+		image := s.Internet.Images["ghcr.io/example/photos"]
+		image.Signers = tags
+		s.Internet.Images["ghcr.io/example/photos"] = image
+	}
+	look := func() *nodekeepv1.Patch {
+		t.Helper()
+		b.scan(&nodekeepv1.Scan{Targets: []string{old}, VersionsOnly: true})
+		for _, patch := range b.security().GetPatches() {
+			if patch.GetId() == id {
+				return patch
+			}
+		}
+		t.Fatal("there is no newer version of Photos")
+		return nil
+	}
+	const photos, other = "release@example.com", "somebody@example.net"
+	if patch := look(); patch.GetDoubt() != "" {
+		t.Errorf("doubt = %q", patch.GetDoubt())
+	}
+	// The signature of the image that runs is gone too, but Nodekeep has seen it.
+	signers(map[string]string{"2.4.1": other})
+	if patch := look(); !strings.Contains(patch.GetDoubt(), photos) || !strings.Contains(patch.GetDoubt(), other) || patch.GetHarmless() {
+		t.Errorf("patch = %v", patch)
+	}
+	newest := &nodekeepv1.Change{Change: &nodekeepv1.Change_SetAppVersion{SetAppVersion: &nodekeepv1.SetAppVersion{App: "photos"}}}
+	signers(nil)
+	if patch := look(); !strings.Contains(patch.GetDoubt(), "nobody this one") {
+		t.Errorf("patch = %v", patch)
+	}
+	b.scan(&nodekeepv1.Scan{VersionsOnly: true})
+	// The database of the app has a newer version that nobody doubts.
+	for _, c := range []*nodekeepv1.Change{newest, updateAll("photos")} {
+		if plan := fmt.Sprint(b.plan(c)); strings.Contains(plan, "photos:2.4.1") || !strings.Contains(plan, "postgres") {
+			t.Errorf("plan = %s", plan)
+		}
+	}
+	run := b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_ApplyPatches{ApplyPatches: &nodekeepv1.ApplyPatches{PatchIds: []string{id}}}})
+	if got := s.Engine.Find("photos-web").Image; !strings.Contains(got, "photos:2.4.1") {
+		t.Errorf("after %v, photos-web has %s", run, got)
 	}
 }
 

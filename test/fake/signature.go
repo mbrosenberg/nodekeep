@@ -36,7 +36,8 @@ func Verifier(context.Context) (*verify.Verifier, error) {
 // Signed is the statement of cosign that somebody vouches for an image.
 const Signed = "https://sigstore.dev/cosign/sign/v1"
 
-// Signature returns what a registry keeps for an image that somebody has signed.
+// Signature returns what a registry keeps for an image that somebody has signed, who has an
+// address such as "release@example.com".
 func Signature(signer, digest, statement string) ([]byte, error) {
 	body, err := json.Marshal(map[string]any{
 		"_type":         "https://in-toto.io/Statement/v1",
@@ -47,7 +48,7 @@ func Signature(signer, digest, statement string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	entity, err := Sigstore().AttestAtTime("https://"+signer, "https://token.actions.githubusercontent.com", body, time.Now().Add(5*time.Minute), true)
+	entity, err := Sigstore().AttestAtTime(signer, "https://accounts.example.com", body, time.Now().Add(5*time.Minute), true)
 	if err != nil {
 		return nil, err
 	}

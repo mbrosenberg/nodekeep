@@ -32,6 +32,7 @@ const (
 	factReport   = "report"   // a scan.Report
 	factDetails  = "details"  // what the report leaves out, by vulnerability
 	factNewer    = "newer"    // a newerImage
+	factSigners  = "signers"  // who has signed an image
 	factUpstream = "upstream" // the apps.Upstream of an app
 	factSeen     = "seen"     // since when a target has its findings
 	factUpgrades = "upgrades" // the packages that apt would install, for the node
@@ -68,6 +69,8 @@ type newerImage struct {
 	Findings []scan.Finding `json:"findings"`
 	// Notes is the address of the page that says what is new, if Nodekeep knows it.
 	Notes string `json:"notes,omitempty"`
+	// Doubt says why it may be from somebody else than the image that runs.
+	Doubt string `json:"doubt,omitempty"`
 }
 
 // securityDay is how it was at the end of a day.
@@ -94,6 +97,7 @@ type target struct {
 	// that somebody can apply without a second thought.
 	risk, patchedRisk int32
 	update            *patch // to a newer version of the image, or nil
+	signers           []string
 }
 
 // name is what the user calls it, also after a new version with the same tag.
@@ -155,7 +159,7 @@ type patch struct {
 
 // harmless reports whether somebody can apply the patch without a second thought. Settings
 // of a version with a new first number can be other ones.
-func (p *patch) harmless() bool { return len(p.closes) > 0 && !p.major }
+func (p *patch) harmless() bool { return len(p.closes) > 0 && !p.major && p.newer.Doubt == "" }
 
 // securityView is all that is known about vulnerabilities.
 type securityView struct {
@@ -397,6 +401,9 @@ func (s *service) security(ctx context.Context) (*securityView, error) {
 				return nil, err
 			}
 			view.patches = append(view.patches, imagePatches(target, newer)...)
+			if target.signers, err = store.OptionalFact[[]string](ctx, s.Store, factSigners, target.fact()); err != nil {
+				return nil, err
+			}
 		}
 	}
 	view.compare()
@@ -495,7 +502,7 @@ func imagePatches(image *target, newer newerImage) []*patch {
 	}
 	byPackage := map[string]*patch{}
 	for _, finding := range image.report.Findings {
-		if finding.Library || finding.Fixed == "" || image.report.Tool == "" || newer.Image != "" && !major && closed(finding) {
+		if finding.Library || finding.Fixed == "" || image.report.Tool == "" || newer.Image != "" && !major && newer.Doubt == "" && closed(finding) {
 			continue
 		}
 		found := byPackage[finding.Package]
@@ -708,7 +715,7 @@ func (t *target) proto() *nodekeepv1.ScanTarget {
 		Id: t.id, Title: t.title, Kind: t.kind, Image: t.image, Containers: namesOf(t.containers), Reach: t.reach, Problem: t.report.Problem,
 		Packages: int32(t.report.Packages), //nolint:gosec // Far below the limit.
 		Critical: t.counts[scan.Critical], High: t.counts[scan.High], Medium: t.counts[scan.Medium], Low: t.counts[scan.Low] + t.counts[scan.Unknown],
-		Risk: t.risk, PatchedRisk: t.patchedRisk,
+		Risk: t.risk, PatchedRisk: t.patchedRisk, Signers: t.signers,
 	}
 	for _, w := range t.workloads {
 		result.Workloads = append(result.Workloads, w.name)
@@ -738,7 +745,7 @@ func (v *securityView) proto(target *target, f scan.Finding) *nodekeepv1.Vulnera
 func (p *patch) proto() *nodekeepv1.Patch {
 	return &nodekeepv1.Patch{
 		Id: p.id, Title: p.title, Target: p.target.id, From: p.from, To: p.to, Kind: p.kind, Exploited: p.exploited, Major: p.major, Harmless: p.harmless(),
-		Risk: p.before, RemainingRisk: p.after, NotesUrl: p.newer.Notes,
+		Risk: p.before, RemainingRisk: p.after, NotesUrl: p.newer.Notes, Doubt: p.newer.Doubt,
 		Critical: p.counts[scan.Critical], High: p.counts[scan.High], Medium: p.counts[scan.Medium], Low: p.counts[scan.Low] + p.counts[scan.Unknown],
 	}
 }

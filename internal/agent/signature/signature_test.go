@@ -29,7 +29,7 @@ func (a answers) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 func TestSigners(t *testing.T) {
-	const signer = "github.com/example/photos"
+	const signer = "release@example.com"
 	digest, other := "sha256:"+strings.Repeat("a", 64), "sha256:"+strings.Repeat("b", 64)
 	sign := func(digest, statement string) []byte {
 		file, err := fake.Signature(signer, digest, statement)
@@ -44,7 +44,7 @@ func TestSigners(t *testing.T) {
 		untrusted bool
 		want      []string
 	}{
-		"signed":                  {files: [][]byte{right, right}, want: []string{signer + " (token.actions.githubusercontent.com)"}},
+		"signed":                  {files: [][]byte{right, right}, want: []string{signer + " (accounts.example.com)"}},
 		"not signed":              {},
 		"another image is signed": {files: [][]byte{sign(other, fake.Signed)}},
 		"only described":          {files: [][]byte{sign(digest, "https://cosign.sigstore.dev/attestation/vuln/v1")}},

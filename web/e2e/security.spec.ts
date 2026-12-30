@@ -53,6 +53,9 @@ test('shows one place only, and patches just that', async ({ page }) => {
   await page.getByRole('link', { name: 'Show all' }).click()
   await expect(page.getByRole('link', { name: 'CVE-2099-0101' })).toBeVisible()
 
+  await page.goto('/security/place?id=ghcr.io%2Fexample%2Fphotos%3A2.4.0')
+  await expect(page.getByRole('main').getByText('release@example.com (accounts.example.com)')).toBeVisible()
+
   await page.goto('/security/patches?where=node')
   await page.getByRole('button', { name: 'Apply all patches' }).click()
   await ended(page, /^Apply \d+ patches$/)

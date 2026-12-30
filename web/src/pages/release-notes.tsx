@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import type { Patch } from '../gen/nodekeep/v1/security_pb'
 
@@ -9,18 +10,15 @@ function Notes({ patch, children }: { patch: Patch; children: ReactNode }) {
   )
 }
 
-/** Leads to what is new in a version, if Nodekeep knows where that is. */
-export function ReleaseNotes({ patch }: { patch: Patch }) {
-  if (!patch.notesUrl) return null
-  return (
-    <>
-      {', '}
-      <Notes patch={patch}>release notes</Notes>
-    </>
-  )
-}
-
-/** Says what to think of before a version with a new first number. */
-export function MajorNote({ patch }: { patch: Patch }) {
-  return <>A new first number, so read its {patch.notesUrl ? <Notes patch={patch}>release notes</Notes> : 'release notes'} first</>
+/** Says what to think of before a new version, or leads to what is new in it, if Nodekeep knows where that is. */
+export function VersionNote({ patch }: { patch: Patch }) {
+  if (patch.doubt) {
+    return (
+      <Link to="/security/place" search={{ id: patch.target }} className="link">
+        It may be from somebody else
+      </Link>
+    )
+  }
+  if (patch.major) return <>A new first number, so read its {patch.notesUrl ? <Notes patch={patch}>release notes</Notes> : 'release notes'} first.</>
+  return patch.notesUrl && <Notes patch={patch}>Release notes</Notes>
 }

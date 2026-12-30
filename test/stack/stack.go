@@ -37,6 +37,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/pocketid"
 	"github.com/mbrosenberg/nodekeep/internal/agent/rest"
 	"github.com/mbrosenberg/nodekeep/internal/agent/scan"
+	"github.com/mbrosenberg/nodekeep/internal/agent/signature"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/agent/system"
 	"github.com/mbrosenberg/nodekeep/internal/agent/update"
@@ -165,6 +166,7 @@ func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err er
 		Packages: packages, Hardening: &hardening.Node{Root: s.Host.Root, Runner: s.Host, Packages: packages}, Trial: trial,
 		Firewall: &firewall.Firewall{File: filepath.Join(dir, "firewall.nft"), Runner: s.Host, Root: s.Host.Root, Bridges: engine.Bridges},
 		Scanner:  scanner,
+		Signed:   &signature.Checker{Registry: hosted.Registry, Verifier: fake.Verifier},
 		VPN:      tailscale,
 		Messages: messenger,
 		Updater:  &update.Updater{Runner: s.Host, HTTP: internet, Releases: update.Releases, StateDir: services.Dir},

@@ -420,7 +420,7 @@ func (s *service) planSetAppVersion(ctx context.Context, user store.User, c *nod
 		}
 		chosen := view.newest(name, images)
 		if len(chosen) == 0 {
-			return nil, change.ErrNothing
+			return nil, cmp.Or(view.doubt(name, images), change.ErrNothing)
 		}
 		plan, err := s.planVersions(ctx, user, name, chosen)
 		if err != nil {
@@ -483,13 +483,14 @@ func (s *service) imagesOf(ctx context.Context, name, only string) (title string
 }
 
 // newest returns the newest versions of images of an app or a service that the last scan has
-// found. They come by the name of the image.
+// found. They come by the name of the image. Those that may be from somebody else are not there:
+// they need the click on the patch itself.
 func (v *securityView) newest(name string, images []string) []*patch {
 	var chosen []*patch
 	for _, item := range v.patches {
 		// One name can belong to an older and a newer image, and both get the same version.
 		known := slices.ContainsFunc(chosen, func(other *patch) bool { return other.target.image == item.target.image })
-		if item.newer.Image != "" && !known && item.target.belongsTo(name) && slices.Contains(images, item.target.image) {
+		if item.newer.Image != "" && item.newer.Doubt == "" && !known && item.target.belongsTo(name) && slices.Contains(images, item.target.image) {
 			chosen = append(chosen, item)
 		}
 	}
@@ -499,6 +500,17 @@ func (v *securityView) newest(name string, images []string) []*patch {
 	}
 	slices.SortFunc(chosen, func(a, b *patch) int { return cmp.Compare(a.target.image, b.target.image) })
 	return chosen
+}
+
+// doubt returns why Nodekeep does not offer a newer version of some images of an app or a service
+// among the newest ones, or nil.
+func (v *securityView) doubt(name string, images []string) error {
+	for _, item := range v.patches {
+		if item.newer.Doubt != "" && item.target.belongsTo(name) && slices.Contains(images, item.target.image) {
+			return fault.New(item.newer.Doubt)
+		}
+	}
+	return nil
 }
 
 // runs reports whether an app or a service has a container that runs.

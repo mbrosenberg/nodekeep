@@ -82,6 +82,8 @@ A patch changes one thing:
 | The same version, built again | The new digest is pinned next to the Compose file. |
 | Packages in an image | The agent builds an image on top of the old one, with only these packages upgraded. Libraries of an app come with a new version only. |
 
+The agent also asks the registry for the signatures of the image that runs and of the newer one, and checks them with the keys of the public Sigstore. It remembers who has signed the image that runs, so it notices a version from somebody else also if the older signatures are gone. An image without a signature stays without a check.
+
 Each one is a plan with an undo. A container that does not get healthy with the new image goes back to the old one. An accepted risk leaves the list until a day, and comes back earlier if it turns out to be worse.
 
 ## Addresses, names, and the domain

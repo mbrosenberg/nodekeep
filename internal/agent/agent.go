@@ -29,6 +29,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/metrics"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/scan"
+	"github.com/mbrosenberg/nodekeep/internal/agent/signature"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/agent/system"
 	"github.com/mbrosenberg/nodekeep/internal/agent/update"
@@ -61,6 +62,7 @@ type Options struct {
 	Messages *messages.Messenger
 	Updater  *update.Updater
 	Scanner  *scan.Scanner
+	Signed   *signature.Checker
 	Packages debian.Packages
 	Firewall *firewall.Firewall
 	System   *system.System

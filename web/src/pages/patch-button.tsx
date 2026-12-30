@@ -33,6 +33,6 @@ export function PlaceAction({ target, patches, quiet }: { target: ScanTarget; pa
   if (step.kind === 'scan') return <ScanButton target={target} quiet={quiet} />
   if (step.kind === 'take over') return <ButtonLink word="Take over" label={`Take over ${target.containers[0]}`} quiet={quiet} to="/add-app" search={{ container: target.containers[0] }} />
   // Its page says what to think of before.
-  if (step.patches[0]?.major && !step.patches[0].harmless) return <ButtonLink word="Show" label={`Show ${target.title}`} quiet={quiet} to="/security/place" search={{ id: target.id }} />
+  if (step.patches[0] && (step.patches[0].major || step.patches[0].doubt) && !step.patches[0].harmless) return <ButtonLink word="Show" label={`Show ${target.title}`} quiet={quiet} to="/security/place" search={{ id: target.id }} />
   return <PatchAll quiet={quiet} subject={target.title} patches={step.patches} />
 }

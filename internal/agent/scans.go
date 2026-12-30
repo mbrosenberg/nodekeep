@@ -137,7 +137,7 @@ func (s *service) planScan(ctx context.Context, _ store.User, c *nodekeepv1.Chan
 // endScan stores that everything was scanned, and forgets images that are gone for long.
 func (s *service) endScan(ctx context.Context) error {
 	now := time.Now().UTC()
-	for _, kind := range []string{factReport, factDetails, factNewer, factNews, factAnnounced, factSeen, factUpstream} {
+	for _, kind := range []string{factReport, factDetails, factNewer, factNews, factAnnounced, factSeen, factSigners, factUpstream} {
 		if err := s.Store.ForgetFacts(ctx, kind, now.Add(-copyLifetime)); err != nil {
 			return err
 		}
@@ -228,6 +228,9 @@ func (s *service) compareImage(ctx context.Context, target *target) (newer, befo
 	if err != nil {
 		return newer, before, err
 	}
+	if newer.Doubt, err = s.doubt(ctx, target, newer); err != nil {
+		return newer, before, err
+	}
 	if newer.Image == "" {
 		return newer, before, s.Store.RemoveFact(ctx, factNewer, target.version())
 	}
@@ -242,8 +245,12 @@ func (s *service) findImage(ctx context.Context, target *target, again bool, run
 	if err != nil || newer.Image == "" {
 		return err
 	}
+	if newer.Doubt != "" {
+		run.Warn(newer.Image + ": " + newer.Doubt)
+	}
 	for _, w := range target.workloads {
-		if w.service == nil {
+		// No job installs what is in doubt.
+		if w.service == nil && newer.Doubt == "" {
 			if err := s.announce(ctx, w.name, newer); err != nil {
 				return err
 			}
@@ -286,6 +293,78 @@ func (s *service) findImage(ctx context.Context, target *target, again bool, run
 	return s.Store.SaveFact(ctx, factNewer, target.version(), newer)
 }
 
+// signers returns who has signed one of the images with some digests. What is known once stays,
+// because somebody who breaks into a registry can remove signatures there.
+func (s *service) signers(ctx context.Context, target *target, again bool) ([]string, error) {
+	known, err := store.Fact[[]string](ctx, s.Store, factSigners, target.fact())
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return nil, err
+	}
+	if len(known) == 0 && (again || err != nil) {
+		reference, digests, err := s.digestsOf(ctx, target)
+		if err != nil {
+			return nil, err
+		}
+		for _, digest := range digests {
+			found, err := s.Signed.Signers(ctx, reference, digest)
+			if err != nil {
+				return nil, err
+			}
+			known = append(known, found...)
+		}
+		slices.Sort(known)
+		known = slices.Compact(known)
+	}
+	return known, s.Store.SaveFact(ctx, factSigners, target.fact(), known)
+}
+
+// doubt says why a newer image may be from somebody else than the one that runs: nobody who has
+// signed that one has signed the newer one too. It says nothing if nobody has signed the one
+// that runs, or if there is no newer one.
+func (s *service) doubt(ctx context.Context, target *target, newer newerImage) (string, error) {
+	known, err := s.signers(ctx, target, newer.Image != "")
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	if err != nil || len(known) == 0 || newer.Image == "" {
+		return "", nil //nolint:nilerr // Most images have no signature, so a newer one matters more than this.
+	}
+	signed, err := s.Signed.Signers(ctx, readImage(newer.Image), newer.Digest)
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	who := strings.Join(known, " and ")
+	switch {
+	case err != nil:
+		return who + " has signed the version that runs. Nodekeep cannot find out now who has signed this one.", nil
+	case slices.ContainsFunc(signed, func(signer string) bool { return slices.Contains(known, signer) }):
+		return "", nil
+	case len(signed) > 0:
+		return who + " has signed the version that runs, but " + strings.Join(signed, " and ") + " this one.", nil
+	default:
+		return who + " has signed the version that runs, but nobody this one.", nil
+	}
+}
+
+// digestsOf returns the name of the image of a target, and the digests with which its registry
+// knows it. There are none if it was built here.
+func (s *service) digestsOf(ctx context.Context, target *target) (registry.Reference, []string, error) {
+	reference, err := registry.Parse(target.image)
+	if err != nil {
+		return reference, nil, err
+	}
+	image, err := s.Docker.Image(ctx, target.imageID)
+	if err != nil {
+		return reference, nil, err
+	}
+	digests := image.Digests
+	if pin := s.pinOf(ctx, target); pin.Digest != "" {
+		digests = append(digests, pin.Digest)
+	}
+	slices.Sort(digests)
+	return reference, slices.Compact(digests), nil
+}
+
 // appsOf returns the names of the apps that use some images.
 func appsOf(images []*target) []string {
 	var names []string
@@ -317,7 +396,7 @@ func (s *service) announce(ctx context.Context, app string, newer newerImage) er
 }
 
 // lookForVersions looks for new packages and images without a run, and reports whether there
-// is an image that nobody knows yet.
+// is an image that nobody knows yet, or that looks different now.
 func (s *service) lookForVersions(ctx context.Context) (bool, error) {
 	targets, err := s.scanTargets(ctx)
 	if err != nil {
@@ -334,7 +413,7 @@ func (s *service) lookForVersions(ctx context.Context) (bool, error) {
 			problems = append(problems, fmt.Errorf("%s: %w", target.image, err))
 			continue
 		}
-		found = found || newer.Image != before.Image || newer.Digest != before.Digest
+		found = found || newer.Image != before.Image || newer.Digest != before.Digest || newer.Doubt != before.Doubt
 	}
 	s.Events.Publish(nodekeepv1.Topic_TOPIC_SECURITY)
 	return found, errors.Join(problems...)
@@ -342,22 +421,12 @@ func (s *service) lookForVersions(ctx context.Context) (bool, error) {
 
 // newerImage returns the image that can replace that of a target, or none.
 func (s *service) newerImage(ctx context.Context, target *target) (newerImage, error) {
-	reference, err := registry.Parse(target.image)
+	reference, digests, err := s.digestsOf(ctx, target)
 	if err != nil {
 		return newerImage{}, err
 	}
-	if reference.Tag == "" { // Somebody wants exactly this one.
-		return newerImage{}, nil
-	}
-	image, err := s.Docker.Image(ctx, target.imageID)
-	if err != nil {
-		return newerImage{}, err
-	}
-	digests := image.Digests
-	if pin := s.pinOf(ctx, target); pin.Digest != "" {
-		digests = append(digests, pin.Digest)
-	}
-	if len(digests) == 0 { // It was built here.
+	// Somebody wants exactly this one, or has built it here.
+	if reference.Tag == "" || len(digests) == 0 {
 		return newerImage{}, nil
 	}
 	var tags []string
