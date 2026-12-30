@@ -132,7 +132,8 @@ func (s *service) ListAppVersions(ctx context.Context, req *connect.Request[node
 			return nil, err
 		}
 		if newer != nil {
-			newer.Changes = limited(text.Diff(app.Compose, newerText))
+			lines := text.Diff(app.Compose, newerText)
+			newer.Changes = lines[:min(len(lines), maxLines)]
 		}
 		newer = &nodekeepv1.AppVersion{Version: int32(document.Version), CreateTime: timestamppb.New(document.CreatedAt), Actor: document.Actor} //nolint:gosec // It counts up from one.
 		newerText = app.Compose
@@ -145,8 +146,6 @@ func (s *service) ListAppVersions(ctx context.Context, req *connect.Request[node
 	response.Versions = response.Versions[:min(len(response.Versions), maxVersions)]
 	return connect.NewResponse(response), nil
 }
-
-func limited(lines []string) []string { return lines[:min(len(lines), maxLines)] }
 
 func (s *service) ListRepositories(ctx context.Context, _ *connect.Request[nodekeepv1.ListRepositoriesRequest]) (*connect.Response[nodekeepv1.ListRepositoriesResponse], error) {
 	token, err := s.Apps.GitHub.Token(ctx)
@@ -626,10 +625,10 @@ func (s *service) planRemoveApp(ctx context.Context, user store.User, c *nodekee
 		return nil, err
 	}
 	plan := &change.Plan{
-		Title: "Remove " + app.Title, Final: data, Locks: []string{workloadLock(name)},
+		Title: "Remove " + app.Title, Final: true, Locks: []string{workloadLock(name)},
 		Topics:   []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_WORKLOADS, nodekeepv1.Topic_TOPIC_SECRETS},
 		Downtime: app.Title + " is gone.",
-		Warnings: []string{"The volumes and the secrets stay. If you add an app with the same name, it uses them again."},
+		Warnings: []string{"Its compose.yaml and its addresses are gone. Its volumes and secrets stay, and an app with the same name uses them again."},
 		Summary:  app.Title + " is removed.",
 	}
 	if data {

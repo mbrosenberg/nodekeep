@@ -553,9 +553,5 @@ func (r *Run) describe() {
 	for _, item := range r.plan.Differences {
 		lines = append(lines, item.GetLabel()+": "+cmp.Or(item.GetBefore(), "nothing")+" → "+cmp.Or(item.GetAfter(), "nothing"))
 	}
-	lines = append(lines, r.plan.Lines...)
-	for _, name := range r.plan.Closes {
-		lines = append(lines, "It closes "+name)
-	}
-	r.LogAll(lines)
+	r.LogAll(append(lines, r.plan.Lines...))
 }

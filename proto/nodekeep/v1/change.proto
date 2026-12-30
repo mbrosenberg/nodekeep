@@ -156,6 +156,8 @@ message Difference {
 }
 
 message ApplyPlanRequest {
+  // Whether the user has agreed to what nothing can take back. A final plan needs it.
+  bool agreed = 3;
   string plan_id = 1;
   reserved 2;
 }

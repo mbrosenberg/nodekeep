@@ -167,20 +167,22 @@ func (h *Handler) open(r *http.Request) (attempt, error) {
 }
 
 func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
-	h.send(w, r, attempt{ReturnTo: localPath(r.URL.Query().Get("return_to"))})
+	// Pocket ID may know the user already, but only a passkey opens Nodekeep.
+	h.send(w, r, attempt{ReturnTo: localPath(r.URL.Query().Get("return_to"))},
+		oauth2.SetAuthURLParam("max_age", "0"), oauth2.SetAuthURLParam("prompt", "login"))
 }
 
 // send remembers the attempt, and sends the browser to the provider.
 func (h *Handler) send(w http.ResponseWriter, r *http.Request, a attempt, options ...oauth2.AuthCodeOption) {
 	provider, err := h.discover(r.Context())
 	if err != nil {
-		h.fail(w, r, a, err)
+		h.fail(w, r, a.Host, err)
 		return
 	}
 	a.State, a.Nonce, a.Verifier, a.Expires = rand.Text(), rand.Text(), oauth2.GenerateVerifier(), h.now().Add(attemptTimeout)
 	sealed, err := h.seal(a)
 	if err != nil {
-		h.fail(w, r, a, err)
+		h.fail(w, r, a.Host, err)
 		return
 	}
 	h.setCookie(w, attemptCookie, sealed, attemptTimeout)
@@ -226,29 +228,29 @@ func (h *Handler) callback(w http.ResponseWriter, r *http.Request, host string) 
 		err = errors.New("the attempt is for another address")
 	}
 	if err != nil {
-		h.fail(w, r, attempt{Host: host}, err)
+		h.fail(w, r, host, err)
 		return
 	}
 	query := r.URL.Query()
 	if subtle.ConstantTimeCompare([]byte(query.Get("state")), []byte(a.State)) != 1 {
 		// Keep the cookie. It may belong to a newer attempt in another tab.
-		h.fail(w, r, a, errors.New("the state does not match the attempt"))
+		h.fail(w, r, host, errors.New("the state does not match the attempt"))
 		return
 	}
 	// An attempt can be used once.
 	h.setCookie(w, attemptCookie, "", 0)
 	if code := query.Get("error"); code != "" {
-		h.fail(w, r, a, fmt.Errorf("the identity provider answered %q: %q", code, query.Get("error_description")))
+		h.fail(w, r, host, fmt.Errorf("the identity provider answered %q: %q", code, query.Get("error_description")))
 		return
 	}
 	token, err := h.exchange(r.Context(), query.Get("code"), a)
 	if err != nil {
-		h.fail(w, r, a, err)
+		h.fail(w, r, host, err)
 		return
 	}
 	response, err := h.agent.SignIn(r.Context(), connect.NewRequest(&nodekeepv1.SignInRequest{IdToken: token, Nonce: a.Nonce, Host: host}))
 	if err != nil {
-		h.fail(w, r, a, err)
+		h.fail(w, r, host, err)
 		return
 	}
 	name, target := sessionCookie, a.ReturnTo
@@ -289,10 +291,11 @@ func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// fail logs the cause, and returns to the page for the sign-in. The address contains a code only, because anyone can make a link with a text of their own.
-func (h *Handler) fail(w http.ResponseWriter, r *http.Request, a attempt, err error) {
-	slog.Warn("an attempt at the identity provider has failed", "host", a.Host, "error", err)
-	if a.Host != "" {
+// fail logs the cause, and returns to the page for the sign-in. The address contains a code
+// only, because anyone can make a link with a text of their own.
+func (h *Handler) fail(w http.ResponseWriter, r *http.Request, host string, err error) {
+	slog.Warn("an attempt at the identity provider has failed", "host", host, "error", err)
+	if host != "" {
 		say(w, http.StatusForbidden, message{Title: "The sign-in did not work", Text: "Try it again.", Action: "Sign in with passkey", Href: "/"})
 		return
 	}

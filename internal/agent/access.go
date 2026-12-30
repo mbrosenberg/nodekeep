@@ -118,7 +118,7 @@ func (s *service) identify(r *http.Request, need access) (caller, error) {
 		}
 		return who, nil
 	}
-	session, err := s.session(r.Context(), "", r.Header.Get(agentclient.SessionHeader))
+	session, err := s.session(r.Context(), "", r.Header.Get(agentclient.SessionHeader), r.Header.Get(agentclient.UnattendedHeader) == "")
 	if err != nil {
 		return caller{}, err
 	}
@@ -141,8 +141,9 @@ func limits(host string) (lifetime, idle time.Duration) {
 }
 
 // session returns the session of a token, if it is for this host. The token of a visit is
-// known to the app, so it must not work anywhere else.
-func (s *service) session(ctx context.Context, host, token string) (store.Session, error) {
+// known to the app, so it must not work anywhere else. used tells whether that keeps the
+// session alive.
+func (s *service) session(ctx context.Context, host, token string, used bool) (store.Session, error) {
 	if token == "" {
 		return store.Session{}, errSignIn
 	}
@@ -158,7 +159,7 @@ func (s *service) session(ctx context.Context, host, token string) (store.Sessio
 	if session.Host != host || !now.Before(session.ExpiresAt) || !now.Before(session.IdleAt) {
 		return store.Session{}, errSignIn
 	}
-	if _, idle := limits(host); session.IdleAt.Sub(now) < idle-idle/touchPart {
+	if _, idle := limits(host); used && session.IdleAt.Sub(now) < idle-idle/touchPart {
 		if err := s.Store.TouchSession(ctx, session.ID, now.Add(idle)); err != nil {
 			slog.Warn("cannot store the use of a session", "error", err)
 		}
@@ -230,7 +231,7 @@ func (s *service) Visit(ctx context.Context, req *connect.Request[nodekeepv1.Vis
 	if route.Access == platform.AccessPublic {
 		return connect.NewResponse(&nodekeepv1.VisitResponse{Admitted: true}), nil
 	}
-	session, err := s.session(ctx, host, req.Msg.GetSessionToken())
+	session, err := s.session(ctx, host, req.Msg.GetSessionToken(), true)
 	if err != nil {
 		return nil, err
 	}
@@ -265,13 +266,6 @@ func (s *service) GetSession(ctx context.Context, _ *connect.Request[nodekeepv1.
 		response.Node = &nodekeepv1.Node{Name: name, OperatingSystem: system}
 		if run := s.Changes.Asking(); run != nil {
 			response.WaitingRun = &nodekeepv1.WaitingRun{Id: run.ID(), Title: run.State().Title}
-		}
-		found, err := s.newerRelease(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if found.Version != "" {
-			response.NewerVersion, response.NotesUrl = found.Version, s.Updater.Notes(found.Version)
 		}
 	}
 	return connect.NewResponse(response), nil

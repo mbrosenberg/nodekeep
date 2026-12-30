@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/release.proto.
  */
 export const file_nodekeep_v1_release: GenFile = /*@__PURE__*/
-  fileDesc("Chlub2Rla2VlcC92MS9yZWxlYXNlLnByb3RvEgtub2Rla2VlcC52MSITChFHZXRSZWxlYXNlUmVxdWVzdCJhChJHZXRSZWxlYXNlUmVzcG9uc2USDwoHdmVyc2lvbhgBIAEoCRIuCgpjaGVja190aW1lGAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcEoECAIQA0oECAMQBCIUChJGaW5kUmVsZWFzZVJlcXVlc3QiFQoTRmluZFJlbGVhc2VSZXNwb25zZSIhCg5VcGRhdGVOb2Rla2VlcBIPCgd2ZXJzaW9uGAEgASgJIjEKDUZvbGxvd1ZlcnNpb24SDwoHdmVyc2lvbhgBIAEoCRIPCgdiYWNrX3RvGAIgASgJIhcKFUV4cG9ydFNldHRpbmdzUmVxdWVzdCIpChZFeHBvcnRTZXR0aW5nc1Jlc3BvbnNlEg8KB2NvbnRlbnQYASABKAlCRVpDZ2l0aHViLmNvbS9tYnJvc2VuYmVyZy9ub2Rla2VlcC9pbnRlcm5hbC9nZW4vbm9kZWtlZXAvdjE7bm9kZWtlZXB2MWIGcHJvdG8z", [file_google_protobuf_timestamp]);
+  fileDesc("Chlub2Rla2VlcC92MS9yZWxlYXNlLnByb3RvEgtub2Rla2VlcC52MSITChFHZXRSZWxlYXNlUmVxdWVzdCJ3ChJHZXRSZWxlYXNlUmVzcG9uc2USDwoHdmVyc2lvbhgBIAEoCRINCgVuZXdlchgCIAEoCRIRCglub3Rlc191cmwYAyABKAkSLgoKY2hlY2tfdGltZRgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiFAoSRmluZFJlbGVhc2VSZXF1ZXN0IhUKE0ZpbmRSZWxlYXNlUmVzcG9uc2UiIQoOVXBkYXRlTm9kZWtlZXASDwoHdmVyc2lvbhgBIAEoCSIxCg1Gb2xsb3dWZXJzaW9uEg8KB3ZlcnNpb24YASABKAkSDwoHYmFja190bxgCIAEoCSIXChVFeHBvcnRTZXR0aW5nc1JlcXVlc3QiKQoWRXhwb3J0U2V0dGluZ3NSZXNwb25zZRIPCgdjb250ZW50GAEgASgJQkVaQ2dpdGh1Yi5jb20vbWJyb3NlbmJlcmcvbm9kZWtlZXAvaW50ZXJuYWwvZ2VuL25vZGVrZWVwL3YxO25vZGVrZWVwdjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message nodekeep.v1.GetReleaseRequest
@@ -39,7 +39,21 @@ export type GetReleaseResponse = Message<"nodekeep.v1.GetReleaseResponse"> & {
   version: string;
 
   /**
-   * When Nodekeep has looked for a newer one. Absent if it never did.
+   * A newer one. Empty if there is none, or if nobody knows.
+   *
+   * @generated from field: string newer = 2;
+   */
+  newer: string;
+
+  /**
+   * What is new in it.
+   *
+   * @generated from field: string notes_url = 3;
+   */
+  notesUrl: string;
+
+  /**
+   * When Nodekeep has looked for it. Absent if it never did.
    *
    * @generated from field: google.protobuf.Timestamp check_time = 4;
    */

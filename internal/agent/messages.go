@@ -149,6 +149,10 @@ func (s *service) planSetMessages(ctx context.Context, user store.User, c *nodek
 
 	plan := &change.Plan{Title: "Change the messages", Locks: []string{"settings"}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_SETTINGS}}
 	was, now := describeMessages(before), describeMessages(wanted)
+	// Whoever knows the address can read the messages, and the history keeps what it shows.
+	if now[0] != "" && now[0] != was[0] {
+		was[0], now[0] = "", "A new address"
+	}
 	for i, label := range messageLabels {
 		plan.Differences = append(plan.Differences, differences([3]string{label, was[i], now[i]})...)
 	}

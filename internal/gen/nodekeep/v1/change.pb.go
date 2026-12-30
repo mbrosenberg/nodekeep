@@ -1918,8 +1918,10 @@ func (x *Difference) GetAfter() string {
 }
 
 type ApplyPlanRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	PlanId        string                 `protobuf:"bytes,1,opt,name=plan_id,json=planId,proto3" json:"plan_id,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Whether the user has agreed to what nothing can take back. A final plan needs it.
+	Agreed        bool   `protobuf:"varint,3,opt,name=agreed,proto3" json:"agreed,omitempty"`
+	PlanId        string `protobuf:"bytes,1,opt,name=plan_id,json=planId,proto3" json:"plan_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1952,6 +1954,13 @@ func (x *ApplyPlanRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ApplyPlanRequest.ProtoReflect.Descriptor instead.
 func (*ApplyPlanRequest) Descriptor() ([]byte, []int) {
 	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *ApplyPlanRequest) GetAgreed() bool {
+	if x != nil {
+		return x.Agreed
+	}
+	return false
 }
 
 func (x *ApplyPlanRequest) GetPlanId() string {
@@ -2956,8 +2965,9 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"Difference\x12\x14\n" +
 	"\x05label\x18\x01 \x01(\tR\x05label\x12\x16\n" +
 	"\x06before\x18\x02 \x01(\tR\x06before\x12\x14\n" +
-	"\x05after\x18\x03 \x01(\tR\x05after\"1\n" +
-	"\x10ApplyPlanRequest\x12\x17\n" +
+	"\x05after\x18\x03 \x01(\tR\x05after\"I\n" +
+	"\x10ApplyPlanRequest\x12\x16\n" +
+	"\x06agreed\x18\x03 \x01(\bR\x06agreed\x12\x17\n" +
 	"\aplan_id\x18\x01 \x01(\tR\x06planIdJ\x04\b\x02\x10\x03\"7\n" +
 	"\x11ApplyPlanResponse\x12\"\n" +
 	"\x03run\x18\x01 \x01(\v2\x10.nodekeep.v1.RunR\x03run\")\n" +

@@ -53,7 +53,7 @@ func apply(t *testing.T, engine *Engine, change *nodekeepv1.Change) store.Run {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, err := engine.Apply(t.Context(), alex, plan.GetId(), nil)
+	run, err := engine.Apply(t.Context(), alex, plan.GetId(), false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,13 +179,13 @@ func TestPlanCanBeAppliedOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := engine.Apply(t.Context(), store.User{Subject: "sam"}, plan.GetId(), nil); !errors.Is(err, ErrNoPlan) {
+	if _, err := engine.Apply(t.Context(), store.User{Subject: "sam"}, plan.GetId(), false, nil); !errors.Is(err, ErrNoPlan) {
 		t.Errorf("Apply() by someone else = %v", err)
 	}
-	if _, err := engine.Apply(t.Context(), alex, plan.GetId(), nil); err != nil {
+	if _, err := engine.Apply(t.Context(), alex, plan.GetId(), false, nil); err != nil {
 		t.Errorf("Apply() = %v", err)
 	}
-	if _, err := engine.Apply(t.Context(), alex, plan.GetId(), nil); !errors.Is(err, ErrNoPlan) {
+	if _, err := engine.Apply(t.Context(), alex, plan.GetId(), false, nil); !errors.Is(err, ErrNoPlan) {
 		t.Errorf("second Apply() = %v", err)
 	}
 }
@@ -198,8 +198,27 @@ func TestPlanExpires(t *testing.T) {
 		t.Fatal(err)
 	}
 	engine.now = func() time.Time { return time.Now().Add(planLifetime + time.Second) }
-	if _, err := engine.Apply(t.Context(), alex, plan.GetId(), nil); !errors.Is(err, ErrNoPlan) {
+	if _, err := engine.Apply(t.Context(), alex, plan.GetId(), false, nil); !errors.Is(err, ErrNoPlan) {
 		t.Errorf("Apply() after the plan has expired = %v", err)
+	}
+}
+
+// TestFinalPlanNeedsAgreement checks that nothing happens that nobody can take back, unless
+// the user has agreed to it.
+func TestFinalPlanNeedsAgreement(t *testing.T) {
+	engine, _ := newEngine(t)
+	handle(engine, func() *Plan {
+		return &Plan{Final: true, Steps: []Step{{Title: "Remove", Do: func(context.Context, *Run) error { return nil }}}}
+	})
+	plan, err := engine.Plan(t.Context(), alex, restart("photos"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := engine.Apply(t.Context(), alex, plan.GetId(), false, nil); !errors.Is(err, errFinal) {
+		t.Errorf("Apply() without agreement = %v", err)
+	}
+	if _, err := engine.Apply(t.Context(), alex, plan.GetId(), true, nil); err != nil {
+		t.Errorf("Apply() with agreement = %v", err)
 	}
 }
 
@@ -208,7 +227,7 @@ func TestLogBeginsWithThePlan(t *testing.T) {
 	engine, db := newEngine(t)
 	handle(engine, func() *Plan {
 		return &Plan{
-			Warnings: []string{"The volumes stay."}, Downtime: "Photos is gone.", Closes: []string{"CVE-2099-0101: An example"}, Lines: []string{"+ new"},
+			Warnings: []string{"The volumes stay."}, Downtime: "Photos is gone.", Lines: []string{"+ new"},
 			Differences: []*nodekeepv1.Difference{{Label: "Image", Before: "photos:1", After: "photos:2"}, {Label: "Name", Before: "photos"}},
 			Steps:       []Step{{Title: "Restart", Do: func(context.Context, *Run) error { return nil }}},
 		}
@@ -224,7 +243,7 @@ func TestLogBeginsWithThePlan(t *testing.T) {
 	}
 	want := []string{
 		store.LevelWarning + ": The volumes stay.", store.LevelInfo + ": Photos is gone.", store.LevelInfo + ": Image: photos:1 → photos:2",
-		store.LevelInfo + ": Name: photos → nothing", store.LevelInfo + ": + new", store.LevelInfo + ": It closes CVE-2099-0101: An example", store.LevelInfo + ": Restart",
+		store.LevelInfo + ": Name: photos → nothing", store.LevelInfo + ": + new", store.LevelInfo + ": Restart",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("log = %q, want %q", got, want)
@@ -256,7 +275,7 @@ func TestLocks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := engine.Apply(t.Context(), alex, plan.GetId(), nil); !errors.Is(err, ErrBusy) {
+	if _, err := engine.Apply(t.Context(), alex, plan.GetId(), false, nil); !errors.Is(err, ErrBusy) {
 		t.Errorf("Apply() during another run = %v", err)
 	}
 	if len(engine.plans) != 1 {
@@ -471,7 +490,7 @@ func TestRestartOfTheNode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := engine.Apply(t.Context(), alex, other.GetId(), nil); err == nil {
+	if _, err := engine.Apply(t.Context(), alex, other.GetId(), false, nil); err == nil {
 		t.Error("something changes while the node restarts")
 	}
 	engine.Close(t.Context()) // It must not wait for the timeout of the restart.
@@ -670,7 +689,7 @@ func TestChild(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		started, err := engine.Apply(t.Context(), alex, plan.GetId(), run)
+		started, err := engine.Apply(t.Context(), alex, plan.GetId(), false, run)
 		if err != nil {
 			return err
 		}
@@ -752,7 +771,7 @@ func TestTakeBackWhileBusy(t *testing.T) {
 		plan, err := engine.Plan(t.Context(), alex, change)
 		if err == nil {
 			var started store.Run
-			if started, err = engine.Apply(t.Context(), alex, plan.GetId(), run); err == nil {
+			if started, err = engine.Apply(t.Context(), alex, plan.GetId(), false, run); err == nil {
 				_, err = engine.Wait(t.Context(), started.ID)
 			}
 		}

@@ -62,7 +62,11 @@ type GetReleaseResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The version that runs.
 	Version string `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"`
-	// When Nodekeep has looked for a newer one. Absent if it never did.
+	// A newer one. Empty if there is none, or if nobody knows.
+	Newer string `protobuf:"bytes,2,opt,name=newer,proto3" json:"newer,omitempty"`
+	// What is new in it.
+	NotesUrl string `protobuf:"bytes,3,opt,name=notes_url,json=notesUrl,proto3" json:"notes_url,omitempty"`
+	// When Nodekeep has looked for it. Absent if it never did.
 	CheckTime     *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=check_time,json=checkTime,proto3" json:"check_time,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -101,6 +105,20 @@ func (*GetReleaseResponse) Descriptor() ([]byte, []int) {
 func (x *GetReleaseResponse) GetVersion() string {
 	if x != nil {
 		return x.Version
+	}
+	return ""
+}
+
+func (x *GetReleaseResponse) GetNewer() string {
+	if x != nil {
+		return x.Newer
+	}
+	return ""
+}
+
+func (x *GetReleaseResponse) GetNotesUrl() string {
+	if x != nil {
+		return x.NotesUrl
 	}
 	return ""
 }
@@ -371,11 +389,13 @@ var File_nodekeep_v1_release_proto protoreflect.FileDescriptor
 const file_nodekeep_v1_release_proto_rawDesc = "" +
 	"\n" +
 	"\x19nodekeep/v1/release.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x13\n" +
-	"\x11GetReleaseRequest\"u\n" +
+	"\x11GetReleaseRequest\"\x9c\x01\n" +
 	"\x12GetReleaseResponse\x12\x18\n" +
-	"\aversion\x18\x01 \x01(\tR\aversion\x129\n" +
+	"\aversion\x18\x01 \x01(\tR\aversion\x12\x14\n" +
+	"\x05newer\x18\x02 \x01(\tR\x05newer\x12\x1b\n" +
+	"\tnotes_url\x18\x03 \x01(\tR\bnotesUrl\x129\n" +
 	"\n" +
-	"check_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\tcheckTimeJ\x04\b\x02\x10\x03J\x04\b\x03\x10\x04\"\x14\n" +
+	"check_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\tcheckTime\"\x14\n" +
 	"\x12FindReleaseRequest\"\x15\n" +
 	"\x13FindReleaseResponse\"*\n" +
 	"\x0eUpdateNodekeep\x12\x18\n" +

@@ -134,13 +134,15 @@ func (s *service) planPatches(ctx context.Context, user store.User, c *nodekeepv
 	}
 	plan := change.Merge(plans...)
 	plan.Title = titleOfPatches(chosen)
+	closes := 0
 	for _, patch := range chosen {
+		closes += len(patch.closes)
 		for _, finding := range patch.closes {
-			plan.Closes = append(plan.Closes, finding.ID+": "+finding.Title)
+			plan.Lines = append(plan.Lines, "It closes "+finding.ID+": "+finding.Title)
 		}
 	}
-	if len(plan.Closes) > 0 {
-		plan.Summary = text.Count(len(plan.Closes), "vulnerability is", "vulnerabilities are") + " closed. " + plan.Summary
+	if closes > 0 {
+		plan.Summary = text.Count(closes, "vulnerability is", "vulnerabilities are") + " closed. " + plan.Summary
 	}
 	plan.Steps = append(plan.Steps, s.scanAgain(len(upgrades) > 0))
 	plan.Topics = append(plan.Topics, nodekeepv1.Topic_TOPIC_SECURITY)

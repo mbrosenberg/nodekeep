@@ -13,7 +13,7 @@ import { RoutingFrame } from './routing'
 const methods = [
   { value: 'dns', title: 'Let’s Encrypt, over your DNS provider', text: 'One certificate for all names below the domain. Nothing has to be reachable from the internet.' },
   { value: 'https', title: 'Let’s Encrypt, over HTTPS', text: 'A certificate for each address. All of them have to be reachable from the internet on port 443.' },
-  { value: 'own', title: 'From this node', text: 'Works without the internet and with any domain. Each device has to trust this node once.' },
+  { value: 'own', title: 'From this node', text: 'Works without the internet and with any domain. Install the authority of this node on each device first.' },
 ]
 
 export function DomainPage() {

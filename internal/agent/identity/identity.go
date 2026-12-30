@@ -16,10 +16,15 @@ import (
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
+	"github.com/mbrosenberg/nodekeep/internal/agentclient"
 )
 
-// passkeyMethod is how tokens name a passkey, "phishing-resistant" in RFC 8176.
-const passkeyMethod = "phr"
+const (
+	// passkeyMethod is how tokens name a passkey, "phishing-resistant" in RFC 8176.
+	passkeyMethod = "phr"
+	// maxAge is how long ago somebody may have used their passkey who signs in to Nodekeep.
+	maxAge = 2 * time.Minute
+)
 
 // ErrDenied means that a token does not prove what it should. The errors that wrap it
 // are fit for users.
@@ -63,6 +68,8 @@ func (v *Verifier) User(ctx context.Context, clientID, raw, nonce string) (store
 		Email    string `json:"email"`
 		Groups   groups `json:"groups"`
 		Methods  groups `json:"amr"`
+		// Authenticated is when the user has used the passkey, in seconds since 1970.
+		Authenticated int64 `json:"auth_time"`
 	}
 	if err := token.Claims(&claims); err != nil {
 		return store.User{}, denied("it cannot be read")
@@ -71,6 +78,10 @@ func (v *Verifier) User(ctx context.Context, clientID, raw, nonce string) (store
 	// meant for adding a passkey.
 	if !slices.Contains(claims.Methods, passkeyMethod) {
 		return store.User{Subject: token.Subject}, ErrNoPasskey
+	}
+	// An app also opens for those whom Pocket ID still knows.
+	if clientID == agentclient.ClientID && time.Unix(claims.Authenticated, 0).Before(v.now().Add(-maxAge)) {
+		return store.User{}, denied("the identity provider did not ask for your passkey")
 	}
 	return store.User{
 		Subject:  token.Subject,

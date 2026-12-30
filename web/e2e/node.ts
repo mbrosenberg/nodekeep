@@ -16,15 +16,15 @@ export async function scan(page: Page) {
 }
 
 /** Waits until the run of a change has ended. */
-export async function ended(page: Page, title: string | RegExp, status = 'succeeded') {
+export async function ended(page: Page, title: string | RegExp, { status = 'succeeded', timeout = 20_000 } = {}) {
   await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible()
-  await expect(page.getByRole('main').getByText(status, { exact: true })).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByRole('main').getByText(status, { exact: true })).toBeVisible({ timeout })
 }
 
 /** Agrees that everything still works, and waits until the run has ended. */
-export async function keep(page: Page, title: string | RegExp) {
-  await page.getByRole('button', { name: 'Keep' }).click({ timeout: 20_000 })
-  await ended(page, title)
+export async function keep(page: Page, title: string | RegExp, timeout = 20_000) {
+  await page.getByRole('button', { name: 'Keep', exact: true }).click({ timeout })
+  await ended(page, title, { timeout })
 }
 
 /** Agrees to what nothing can take back. */

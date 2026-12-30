@@ -14,7 +14,7 @@ export function usePropose() {
       const { plan } = await api.planChange({ change: { change } })
       if (!plan) throw new Error('There is no plan')
       if (plan.final && !(await ask(plan))) return
-      const { run } = await api.applyPlan({ planId: plan.id })
+      const { run } = await api.applyPlan({ planId: plan.id, agreed: plan.final })
       return navigate({ to: '/runs/$id', params: { id: run?.id ?? '' } })
     },
     onError: (error) => notice(messageOf(error)),

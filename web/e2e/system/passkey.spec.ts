@@ -1,5 +1,6 @@
 /// <reference types="node" />
 import { expect, type Page, test } from '@playwright/test'
+import * as node from '../node'
 
 test('the first administrator adds a passkey, signs in, makes a change, opens an app, renews its access to OpenBao, restores another one, runs a playbook, patches a package, hardens the node, turns the firewall on, updates Nodekeep, and restarts the node with it', async ({ page, context }) => {
   const devtools = await context.newCDPSession(page)
@@ -76,12 +77,12 @@ test('the first administrator adds a passkey, signs in, makes a change, opens an
   await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible({ timeout: 120_000 })
   await page.goto('https://home.example.test/security/hardening')
   await page.getByRole('button', { name: 'Fix all' }).click()
-  await keep(page)
+  await node.keep(page, /^Fix \d+ rules$/, 300_000)
   await expect(page.getByText('This is still open')).toHaveCount(0)
 
   await page.goto('https://home.example.test/firewall')
   await page.getByRole('button', { name: 'Turn on the firewall' }).click()
-  await keep(page)
+  await node.keep(page, 'Turn the firewall on', 300_000)
 
   // The node is made again from these later.
   await backUp(page)
@@ -247,14 +248,5 @@ async function backUp(page: Page) {
   await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible({ timeout: 120_000 })
 }
 
-/** Agrees that everything still works, and waits until the run has ended. */
-async function keep(page: Page) {
-  await page.getByRole('button', { name: 'Keep' }).click({ timeout: 300_000 })
-  await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible({ timeout: 120_000 })
-}
-
 /** Waits until the run of a change has ended. */
-async function ended(page: Page, title: string | RegExp, status = 'succeeded') {
-  await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible()
-  await expect(page.getByRole('main').getByText(status, { exact: true })).toBeVisible({ timeout: 420_000 })
-}
+const ended = (page: Page, title: string | RegExp, status = 'succeeded') => node.ended(page, title, { status, timeout: 420_000 })

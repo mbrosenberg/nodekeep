@@ -3,6 +3,8 @@ import { type ReactNode, useState, useSyncExternalStore } from 'react'
 import { api, useCall, useEvents } from '../api'
 import type { GetSessionResponse } from '../gen/nodekeep/v1/session_pb'
 import { Button, ButtonLink, ChangeButton } from './action'
+import logo from '../logo.svg'
+import { useRelease } from '../pages/use-session'
 import { Icon, type IconName } from './icons'
 import { useNotice } from './notice-context'
 import { Note } from './parts'
@@ -70,7 +72,7 @@ const pages: Place[] = [
 const main = navigation.flatMap((group) => group.entries).filter((entry) => entry.main)
 
 /** The name is always next to it. */
-export const Logo = () => <img src="/logo.svg" alt="" width="28" height="28" className="flex-none" />
+export const Logo = () => <img src={logo} alt="" width="28" height="28" className="flex-none" />
 
 function NavLink({ entry, onClick }: { entry: Entry; onClick?: () => void }) {
   return (
@@ -187,13 +189,14 @@ function Waiting({ session }: { session: GetSessionResponse }) {
 }
 
 /** Offers a newer version of Nodekeep. */
-function Newer({ session: { version, newerVersion, notesUrl } }: { session: GetSessionResponse }) {
+function Newer() {
+  const { data } = useRelease()
   const here = useRouterState({ select: (state) => state.location.pathname })
-  if (!newerVersion || here.startsWith('/runs/')) return null
+  if (!data?.newer || here.startsWith('/runs/')) return null
   return (
-    <Note tone="good" title={`Nodekeep ${newerVersion} is there`} action={<ChangeButton word="Update" subject="Nodekeep" change={{ case: 'updateNodekeep', value: { version: newerVersion } }} />}>
-      You have {version}.{' '}
-      <a href={notesUrl} target="_blank" rel="noreferrer" className="link">
+    <Note tone="good" title={`Nodekeep ${data.newer} is there`} action={<ChangeButton word="Update" subject="Nodekeep" change={{ case: 'updateNodekeep', value: { version: data.newer } }} />}>
+      You have {data.version}.{' '}
+      <a href={data.notesUrl} target="_blank" rel="noreferrer" className="link">
         What is new
       </a>
     </Note>
@@ -231,7 +234,7 @@ export function Shell({ session, children }: { session: GetSessionResponse; chil
         <TopBar session={session} />
         <main id="content" className="flex min-w-0 flex-1 flex-col gap-5.5 px-4 pt-5.5 pb-28 md:px-8 md:pb-10">
           <Waiting session={session} />
-          <Newer session={session} />
+          <Newer />
           {children}
         </main>
       </div>

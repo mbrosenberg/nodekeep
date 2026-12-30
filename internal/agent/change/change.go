@@ -55,6 +55,7 @@ var (
 	ErrNoUndo   = fault.New("this run cannot be undone")
 	ErrStopped  = fault.Of(connect.CodeAborted, "Nodekeep is about to restart; try again in a minute")
 	errEnding   = fault.Of(connect.CodeAborted, "the run that asks for this is ending")
+	errFinal    = fault.New("Nothing can take this back, so somebody has to agree to it. Load the page again.")
 	errOnlyLook = fault.New("a check only looks at things, and changes nothing")
 )
 
@@ -73,11 +74,9 @@ type Plan struct {
 	Title       string
 	Steps       []Step
 	Differences []*nodekeepv1.Difference
-	// Lines are those of a file that differ, with "+" or "-" in front.
+	// Lines tell more in the log, such as those of a file that differ, with "+" or "-" in front.
 	Lines    []string
 	Warnings []string
-	// Closes are the vulnerabilities that are gone afterwards.
-	Closes []string
 	// Downtime says what is not reachable meanwhile, and for how long.
 	Downtime string
 	// ReadOnly tells that the change only looks at things, so that a job may make it.
@@ -342,8 +341,8 @@ func (e *Engine) Plan(ctx context.Context, user store.User, change *nodekeepv1.C
 
 // Apply starts a run for a plan of user, who can apply it once. parent is the run that asks
 // for this one, or nil.
-func (e *Engine) Apply(ctx context.Context, user store.User, id string, parent *Run) (store.Run, error) {
-	run, err := e.take(user, id, parent)
+func (e *Engine) Apply(ctx context.Context, user store.User, id string, agreed bool, parent *Run) (store.Run, error) {
+	run, err := e.take(user, id, agreed, parent)
 	if err != nil {
 		return store.Run{}, err
 	}
@@ -351,7 +350,7 @@ func (e *Engine) Apply(ctx context.Context, user store.User, id string, parent *
 }
 
 // take makes the run for a plan, which does not wait any more then.
-func (e *Engine) take(user store.User, id string, parent *Run) (*Run, error) {
+func (e *Engine) take(user store.User, id string, agreed bool, parent *Run) (*Run, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	item := e.plans[id]
@@ -360,6 +359,9 @@ func (e *Engine) take(user store.User, id string, parent *Run) (*Run, error) {
 	}
 	if parent != nil && parent.plan.ReadOnly && !item.plan.ReadOnly {
 		return nil, errOnlyLook
+	}
+	if item.plan.Final && !agreed {
+		return nil, errFinal
 	}
 	run, err := e.reserve(user, item.change, item.plan, item.change.GetUndoRun().GetRunId(), parent, false)
 	if err == nil {
@@ -734,7 +736,6 @@ func Merge(plans ...*Plan) *Plan {
 		merged.Differences = append(merged.Differences, plan.Differences...)
 		merged.Lines = append(merged.Lines, plan.Lines...)
 		merged.Final = merged.Final || plan.Final
-		merged.Closes = append(merged.Closes, plan.Closes...)
 		merged.ReadOnly = merged.ReadOnly && plan.ReadOnly
 		merged.Sensitive = merged.Sensitive || plan.Sensitive
 		merged.Warnings = appendNew(merged.Warnings, plan.Warnings...)

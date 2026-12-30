@@ -79,7 +79,10 @@ func (s *service) GetRelease(ctx context.Context, _ *connect.Request[nodekeepv1.
 	if err != nil {
 		return nil, err
 	}
-	response := &nodekeepv1.GetReleaseResponse{Version: s.Version.Version}
+	response := &nodekeepv1.GetReleaseResponse{Version: s.Version.Version, Newer: found.Version}
+	if found.Version != "" {
+		response.NotesUrl = s.Updater.Notes(found.Version)
+	}
 	if !found.At.IsZero() {
 		response.CheckTime = timestamppb.New(found.At)
 	}

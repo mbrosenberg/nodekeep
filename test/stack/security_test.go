@@ -21,14 +21,10 @@ func (b *browser) security() *nodekeepv1.ListVulnerabilitiesResponse {
 	return response.Msg
 }
 
-// scan looks for vulnerabilities, and returns the log.
-func (b *browser) scan(request *nodekeepv1.Scan) (*nodekeepv1.Run, []string) {
+// scan looks for vulnerabilities.
+func (b *browser) scan(request *nodekeepv1.Scan) {
 	b.Helper()
-	run, lines := b.apply(&nodekeepv1.Change{Change: &nodekeepv1.Change_Scan{Scan: request}})
-	if run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED {
-		b.Fatalf("run = %v, log:\n%s", run, strings.Join(lines, "\n"))
-	}
-	return run, lines
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_Scan{Scan: request}})
 }
 
 func (b *browser) summary() *nodekeepv1.GetSecuritySummaryResponse {
@@ -87,8 +83,7 @@ func TestScan(t *testing.T) {
 	if security := b.security(); security.GetScanTime() != nil || len(security.GetVulnerabilities()) > 0 {
 		t.Errorf("before the first scan: %v", security)
 	}
-	run, lines := b.scan(&nodekeepv1.Scan{})
-	t.Log(run.GetSummary(), "\n", strings.Join(lines, "\n"))
+	b.scan(&nodekeepv1.Scan{})
 	security := b.security()
 	if security.GetScanTime() == nil || security.GetTargets()[0].GetId() != "@node" {
 		t.Errorf("after the scan: %v", security)

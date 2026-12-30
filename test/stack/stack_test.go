@@ -2,6 +2,8 @@ package stack
 
 import (
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -88,7 +90,7 @@ func (b *browser) apply(change *nodekeepv1.Change) (*nodekeepv1.Run, []string) {
 // begin applies a plan, and returns the ID of its run.
 func (b *browser) begin(plan *nodekeepv1.Plan) string {
 	b.Helper()
-	response, err := b.api.ApplyPlan(b.Context(), connect.NewRequest(&nodekeepv1.ApplyPlanRequest{PlanId: plan.GetId()}))
+	response, err := b.api.ApplyPlan(b.Context(), connect.NewRequest(&nodekeepv1.ApplyPlanRequest{PlanId: plan.GetId(), Agreed: plan.GetFinal()}))
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -198,6 +200,8 @@ func TestSignInNeedsTheRightToken(t *testing.T) {
 		"no passkey":      func(claims map[string]any) { claims["amr"] = []string{"otp"} },
 		"another client":  func(claims map[string]any) { claims["aud"] = "photos" },
 		"another sign-in": func(claims map[string]any) { claims["nonce"] = "the nonce of another sign-in" },
+		"an old passkey":  func(claims map[string]any) { claims["auth_time"] = time.Now().Add(-time.Hour).Unix() },
+		"no time":         func(claims map[string]any) { delete(claims, "auth_time") },
 		"too old":         func(claims map[string]any) { claims["exp"] = time.Now().Add(-time.Hour).Unix() },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -270,9 +274,39 @@ func TestSignOut(t *testing.T) {
 	}
 }
 
+// TestSessionEndsWithoutUse checks that a page that nobody looks at keeps no session alive.
+func TestSessionEndsWithoutUse(t *testing.T) {
+	s, b := admin(t)
+	target, _ := url.Parse(s.URL)
+	id := ""
+	for _, cookie := range b.client.Jar.Cookies(target) {
+		if session, err := s.Store.Session(t.Context(), fmt.Sprintf("%x", sha256.Sum256([]byte(cookie.Value)))); err == nil {
+			id = session.ID
+		}
+	}
+	soon := time.Now().Add(10 * time.Minute).Truncate(time.Second)
+	if err := s.Store.TouchSession(t.Context(), id, soon); err != nil {
+		t.Fatal(err)
+	}
+	for _, unattended := range []bool{true, false} {
+		request := connect.NewRequest(&nodekeepv1.GetLoadRequest{})
+		if unattended {
+			request.Header().Set(agentclient.UnattendedHeader, "1")
+		}
+		if _, err := b.api.GetLoad(t.Context(), request); err != nil {
+			t.Fatal(err)
+		}
+		session, err := s.Store.Session(t.Context(), id)
+		if err != nil || session.IdleAt.Equal(soon) != unattended {
+			t.Errorf("unattended %t: the session ends at %v, %v", unattended, session.IdleAt, err)
+		}
+	}
+}
+
 func TestOtherSitesCannotSendRequests(t *testing.T) {
 	s := start(t)
-	// An app is at an address below that of Nodekeep, and gets the cookie of the session too.
+	// The address of an app is below that of Nodekeep, so a browser sends the cookie of Nodekeep
+	// along with a request from the page of the app.
 	for origin, site := range map[string]string{"https://attacker.example": "cross-site", "https://photos.home.example.dev": "same-site"} {
 		for _, path := range []string{"/auth/logout", "/api" + nodekeepv1connect.NodekeepServiceApplyPlanProcedure} {
 			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, s.URL+path, strings.NewReader("{}"))

@@ -152,7 +152,7 @@ func (i *Identity) Token(person Person, nonce string) string {
 func (i *Identity) token(client string, person Person, nonce string) string {
 	now := time.Now().Unix()
 	claims := map[string]any{
-		"iss": i.URL, "aud": client, "sub": person.Subject, "iat": now, "exp": now + 300, "nonce": nonce, "amr": []string{"phr"},
+		"iss": i.URL, "aud": client, "sub": person.Subject, "iat": now, "exp": now + 300, "auth_time": now, "nonce": nonce, "amr": []string{"phr"},
 		"name": person.Name, "preferred_username": person.Username, "email": person.Email, "groups": person.Groups,
 	}
 	if i.Change != nil {

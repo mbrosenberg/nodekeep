@@ -9,13 +9,14 @@ import { CopyText } from '../ui/copy-text'
 import { Icon, type IconName } from '../ui/icons'
 import { Log, type LogLine } from '../ui/log'
 import { useNotice } from '../ui/notice-context'
-import { Note, Page, Section, Status } from '../ui/parts'
+import { Lines, Note, Page, Section, Status } from '../ui/parts'
 import type { Tone } from '../ui/tone'
 import { QrCode } from '../ui/qr-code'
 import { useNow } from '../ui/use-now'
 import { runStatuses } from './run-status'
 import { Took } from './took'
 import { useRunResult } from './use-run-result'
+import { Warnings } from './warnings'
 
 // Few people ever open one, and it is as large as everything else together.
 const Terminal = lazy(() => import('../ui/terminal'))
@@ -130,12 +131,11 @@ export function RunPage() {
       {run.status === RunStatus.FAILED && <Note title="This did not work">{run.summary}</Note>}
       {/* A trial may need what the run has made. */}
       {(run.trial || run.status === RunStatus.SUCCEEDED) && <Result run={id} />}
-      {warnings.map(({ key, text }) => (
-        <p key={key} className="text-medium flex gap-3 font-sans">
-          <Icon name="alert" size={18} />
-          {text}
-        </p>
-      ))}
+      {warnings.length > 0 && (
+        <Lines>
+          <Warnings warnings={warnings.map(({ text }) => text)} />
+        </Lines>
+      )}
       <dl className="card flex flex-wrap gap-x-9 gap-y-3 px-4 py-3.5">
         <Fact name="Started by">
           {nameOf(run.actor)}

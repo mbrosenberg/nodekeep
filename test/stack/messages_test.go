@@ -91,8 +91,9 @@ func TestMessages(t *testing.T) {
 	}
 	s.Engine.Find("wiki").Broken, s.Engine.Find("wiki").Running = false, true
 
-	// The first scan finds patches for old and new vulnerabilities, and a new Nodekeep.
+	// The first scan finds patches for old and new vulnerabilities.
 	s.tick(b, "scan")
+	b.findRelease()
 	s.Engine.Settle()
 	got := s.told(b)
 	if len(got) != 2 || !strings.Contains(got[0], "with a patch") || got[1] != "Nodekeep 1.1.0 is there" {
@@ -145,29 +146,30 @@ func TestFailedJobIsNews(t *testing.T) {
 	}
 }
 
+func (b *browser) findRelease() {
+	b.Helper()
+	if _, err := b.api.FindRelease(b.Context(), connect.NewRequest(&nodekeepv1.FindReleaseRequest{})); err != nil {
+		b.Fatal(err)
+	}
+}
+
 func TestRelease(t *testing.T) {
 	_, b := admin(t)
 	newer := func() string {
 		t.Helper()
-		session, err := b.api.GetSession(t.Context(), connect.NewRequest(&nodekeepv1.GetSessionRequest{}))
-		if err != nil {
-			t.Fatal(err)
-		}
 		release, err := b.api.GetRelease(t.Context(), connect.NewRequest(&nodekeepv1.GetReleaseRequest{}))
-		if err != nil || release.Msg.GetVersion() != "1.0.0" || (release.Msg.GetCheckTime() == nil) != (session.Msg.GetNewerVersion() == "") {
-			t.Errorf("release = %v, %v", release, err)
+		if err != nil || release.Msg.GetVersion() != "1.0.0" || (release.Msg.GetCheckTime() == nil) != (release.Msg.GetNewer() == "") {
+			t.Fatalf("release = %v, %v", release, err)
 		}
-		if notes := session.Msg.GetNotesUrl(); notes != "" && !strings.HasSuffix(notes, "/releases/tag/v1.1.0") {
+		if notes := release.Msg.GetNotesUrl(); notes != "" && !strings.HasSuffix(notes, "/releases/tag/v1.1.0") {
 			t.Errorf("notes = %s", notes)
 		}
-		return session.Msg.GetNewerVersion()
+		return release.Msg.GetNewer()
 	}
 	if got := newer(); got != "" {
 		t.Errorf("the newer version is %s before anything has looked for one", got)
 	}
-	if _, err := b.api.FindRelease(t.Context(), connect.NewRequest(&nodekeepv1.FindReleaseRequest{})); err != nil {
-		t.Fatal(err)
-	}
+	b.findRelease()
 	if got := newer(); got != "1.1.0" {
 		t.Errorf("the newer version is %q", got)
 	}

@@ -319,7 +319,7 @@ func (s *Stack) AsRoot(ctx context.Context, wanted *nodekeepv1.Change) error {
 	if err != nil {
 		return err
 	}
-	run, err := s.changes.Apply(ctx, root, plan.GetId(), nil)
+	run, err := s.changes.Apply(ctx, root, plan.GetId(), plan.GetFinal(), nil)
 	for err == nil && run.Status == store.RunRunning {
 		time.Sleep(20 * time.Millisecond)
 		run, err = s.Store.Run(ctx, run.ID)

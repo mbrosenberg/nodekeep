@@ -11,9 +11,12 @@ message GetReleaseRequest {}
 message GetReleaseResponse {
   // The version that runs.
   string version = 1;
-  // When Nodekeep has looked for a newer one. Absent if it never did.
+  // A newer one. Empty if there is none, or if nobody knows.
+  string newer = 2;
+  // What is new in it.
+  string notes_url = 3;
+  // When Nodekeep has looked for it. Absent if it never did.
   google.protobuf.Timestamp check_time = 4;
-  reserved 2, 3;
 }
 
 message FindReleaseRequest {}
