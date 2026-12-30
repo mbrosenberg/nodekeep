@@ -150,20 +150,14 @@ func (s *service) rulesAfterRestart(ctx context.Context) ([]hardening.Rule, erro
 	}), nil
 }
 
-// checkMissingRules looks again at the rules that the node did not fulfill before its restart.
-// Some have waited for it, and another kernel can make others possible.
-func (s *service) checkMissingRules(ctx context.Context) error {
+// checkRulesAfterRestart compares the node with the rules again, if somebody has done so before.
+// Some have waited for the restart, and another kernel can make others possible, or break them.
+func (s *service) checkRulesAfterRestart(ctx context.Context) error {
 	report, err := store.OptionalFact[hardeningReport](ctx, s.Store, factHardening, nodeTarget)
-	if err != nil {
+	if err != nil || report.At.IsZero() {
 		return err
 	}
-	missing := slices.DeleteFunc(quickRules(hardening.Rules), func(rule hardening.Rule) bool {
-		found, checked := report.Rules[rule.ID]
-		return !checked || found.Holds
-	})
-	if len(missing) > 0 {
-		_, err = s.checkHardening(ctx, missing)
-	}
+	_, err = s.checkHardening(ctx, quickRules(hardening.Rules))
 	return err
 }
 
@@ -211,7 +205,7 @@ func (s *service) addRestart(ctx context.Context, plan *change.Plan, off bool) e
 		}},
 		{Title: "Wait until everything runs again", Do: s.waitForContainers},
 		{Title: "Look at what is different now", Do: func(ctx context.Context, run *change.Run) error {
-			if err := errors.Join(s.checkMissingRules(ctx), s.savePending(ctx)); err != nil {
+			if err := errors.Join(s.checkRulesAfterRestart(ctx), s.savePending(ctx)); err != nil {
 				run.Warn(text.Sentence(err.Error())) // The next scan does the same.
 			}
 			return ctx.Err()
