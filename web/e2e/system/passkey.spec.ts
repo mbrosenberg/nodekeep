@@ -14,9 +14,9 @@ test('the first administrator adds a passkey, signs in, makes a change, opens an
   await page.getByRole('button', { name: 'Don’t stay signed in' }).click()
   await expect(page.getByRole('button', { name: 'Add passkey' })).toBeVisible()
 
-  // The code opens the account in Pocket ID, but not Nodekeep, which wants a passkey.
+  // The code opens the account in Pocket ID, but Nodekeep wants a passkey each time.
   await page.goto('https://home.example.test/auth/login')
-  await expect(page).toHaveURL('https://home.example.test/sign-in?problem=denied')
+  await expect(page.getByRole('button', { name: 'Continue with passkey' })).toBeVisible()
 
   await page.goto('https://id.home.example.test/signup/add-passkey')
   await page.getByRole('button', { name: 'Add passkey' }).click()
