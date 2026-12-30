@@ -11,6 +11,9 @@ export interface SecurityFilter {
   text?: string
 }
 
+/** What a list says if nothing in it fits the filter. */
+export const nothing = 'Nothing fits what you have chosen.'
+
 /** What somebody can look for besides the place and the severity. */
 export const traits = {
   patch: 'With a patch',
@@ -21,14 +24,15 @@ export const traits = {
 } as const
 export type Trait = keyof typeof traits
 
-const text = (value: unknown) => (typeof value === 'string' && value !== '' ? value : undefined)
+/** Reads a text that says something. */
+export const presentText = (value: unknown) => (typeof value === 'string' && value !== '' ? value : undefined)
 
 /** Reads what somebody looks for. An address can have a number there. */
-export const searchText = (value: unknown) => text(typeof value === 'number' ? String(value) : value)
+export const searchText = (value: unknown) => presentText(typeof value === 'number' ? String(value) : value)
 
 /** Reads the filter from the address, where anything can stand. */
 export const readFilter = ({ where, severity, only, ...search }: Record<string, unknown>): SecurityFilter => ({
-  where: text(where),
+  where: presentText(where),
   severity: severities.find(([, known]) => known === severity)?.[1],
   only: typeof only === 'string' && Object.hasOwn(traits, only) ? (only as Trait) : undefined,
   text: searchText(search.text),

@@ -45,11 +45,24 @@ type Node struct {
 	stored    map[string]string
 	container string
 	disk      *disk
+	foreign   []Container
 }
 
 // now returns the node without what an earlier check has read.
 func (n *Node) now(ctx context.Context) *Node {
 	return &Node{Root: n.Root, Runner: n.Runner, Packages: n.Packages, Containers: n.Containers, ctx: ctx}
+}
+
+// containers returns those of the apps, and asks Docker only once.
+func (n *Node) containers() ([]Container, error) {
+	if n.foreign == nil {
+		found, err := n.Containers(n.ctx)
+		if err != nil {
+			return nil, err
+		}
+		n.foreign = append([]Container{}, found...)
+	}
+	return n.foreign, nil
 }
 
 func (n *Node) path(name string) string { return filepath.Join(n.Root, name) }

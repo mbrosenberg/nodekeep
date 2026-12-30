@@ -154,8 +154,6 @@ export const CheckHardeningSchema: GenMessage<CheckHardening> = /*@__PURE__*/
  */
 export type FixHardening = Message<"nodekeep.v1.FixHardening"> & {
   /**
-   * Empty for all that are open.
-   *
    * @generated from field: repeated string rule_ids = 1;
    */
   ruleIds: string[];

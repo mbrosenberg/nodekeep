@@ -165,6 +165,10 @@ func TestFixAndUndo(t *testing.T) {
 }
 
 // Nobody should be surprised by what a fix does.
+func effectsOf(node *hardening.Node, found hardening.Finding) []string {
+	return slices.Concat(found.Rule.Notes(), node.Effects(found.Changes, found.Restart))
+}
+
 func TestEffects(t *testing.T) {
 	const later, now = "Docker uses it after its next restart, or at once together with “Containers go on while Docker restarts”.", "Docker restarts, while the containers go on."
 	for name, test := range map[string]struct {
@@ -186,7 +190,7 @@ func TestEffects(t *testing.T) {
 			if test.file != "" {
 				put(t, host.Root, test.file, test.content)
 			}
-			if effects := node.Effects(check(t, node, test.rule)[test.rule]); !slices.Equal(effects, test.want) {
+			if effects := effectsOf(node, check(t, node, test.rule)[test.rule]); !slices.Equal(effects, test.want) {
 				t.Errorf("Effects() = %q, want %q", effects, test.want)
 			}
 		})
@@ -261,7 +265,7 @@ func TestFilesOfContainers(t *testing.T) {
 		}
 	}
 	node.Containers = func(context.Context) ([]hardening.Container, error) {
-		return []hardening.Container{{Folders: []string{"/", "/srv/photos", "/srv/settings"}}}, nil
+		return []hardening.Container{{Folders: []string{"/", "/srv", "/srv/photos", "/srv/settings"}}}, nil
 	}
 	if found := check(t, node, "everyone")["everyone"].Changes; len(found) != 1 || found[0].Path != "/srv/other" {
 		t.Errorf("found = %+v", found)

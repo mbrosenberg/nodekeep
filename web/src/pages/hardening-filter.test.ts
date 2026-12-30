@@ -27,10 +27,10 @@ test('shows each state on its own, and fixes only what is open', () => {
   expect(all.filter(canFix)).toEqual([root])
 })
 
-test('counts the rules of each group', () => {
+test('puts the rules in their groups', () => {
   expect(groupsOf(all)).toEqual([
-    { title: 'SSH and logins', rules: 2, holding: 0, open: 2 },
-    { title: 'Services and packages', rules: 1, holding: 1, open: 0 },
-    { title: 'Kernel and network', rules: 1, holding: 0, open: 0 },
+    { title: 'SSH and logins', rules: [root, keys] },
+    { title: 'Services and packages', rules: [mail] },
+    { title: 'Kernel and network', rules: [wifi] },
   ])
 })

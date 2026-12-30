@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 )
 
 // off returns the check that services do not run.
@@ -288,17 +290,30 @@ func (n *Node) look() (*disk, error) {
 // containerData are the directories whose files belong to users inside containers.
 var containerData = []string{"/var/lib/docker", "/var/lib/containerd", "/var/lib/nodekeep", "/var/lib/containers"}
 
+// systemFolders have files of the node itself, also if a container can write there, such as one
+// that watches the node or backs it up.
+var systemFolders = []string{"/boot", "/etc", "/home", "/opt", "/root", "/srv", "/usr", "/var/lib", "/var/log"}
+
+// containerFolders returns the folders whose files belong to containers.
+func (n *Node) containerFolders() ([]string, error) {
+	containers, err := n.containers()
+	theirs := slices.Clone(containerData)
+	for _, container := range containers {
+		for _, folder := range container.Folders {
+			if !slices.ContainsFunc(systemFolders, func(system string) bool { return host.Within(system, folder) }) {
+				theirs = append(theirs, folder)
+			}
+		}
+	}
+	return theirs, err
+}
+
 // walk calls visit for each file on the disks of the node, without those of containers.
 func (n *Node) walk(visit func(path string, info fs.FileInfo)) error {
-	containers, err := n.Containers(n.ctx)
+	theirs, err := n.containerFolders()
 	if err != nil {
 		return err
 	}
-	theirs := slices.Clone(containerData)
-	for _, container := range containers {
-		theirs = append(theirs, container.Folders...)
-	}
-	theirs = slices.DeleteFunc(theirs, func(folder string) bool { return folder == "/" }) // Such as a tool that watches the node.
 	content, _, err := n.read("/proc/self/mounts")
 	if err != nil {
 		return err
@@ -310,7 +325,7 @@ func (n *Node) walk(visit func(path string, info fs.FileInfo)) error {
 		}
 	}
 	for _, place := range places {
-		if slices.ContainsFunc(theirs, func(folder string) bool { return strings.HasPrefix(place, folder+"/") }) {
+		if slices.ContainsFunc(theirs, func(folder string) bool { return host.Within(place, folder) }) {
 			continue
 		}
 		var disk uint64
@@ -456,12 +471,12 @@ var bootRules = []Rule{
 			return err
 		case !known:
 			d.Blocked = "This kernel has no AppArmor. Accept the rule."
-		case isPi && !strings.Contains(content, options):
-			before, _, _ := strings.Cut(content, "\n")
-			d.add(Change{Kind: kindLine, Path: pi, Before: before, After: strings.TrimSpace(before) + " " + options})
-			d.Restart = true
 		case isPi:
 			d.Restart = true
+			if !strings.Contains(content, options) {
+				before, _, _ := strings.Cut(content, "\n")
+				d.add(Change{Kind: kindLine, Path: pi, Before: before, After: strings.TrimSpace(before) + " " + options})
+			}
 		case n.exists("/etc/default/grub"):
 			d.Restart = true
 			return d.own("/etc/default/grub.d/nodekeep-apparmor.cfg", fmt.Sprintf(`GRUB_CMDLINE_LINUX="$GRUB_CMDLINE_LINUX %s"`, options))
@@ -530,7 +545,7 @@ var dockerRules = []Rule{
 		)
 	}},
 	{ID: "docker-power", Group: Docker, Title: "No container can harm the node or the others", Why: "Someone who breaks into an app does not get further", check: func(n *Node, d *Draft) error {
-		containers, err := n.Containers(n.ctx)
+		containers, err := n.containers()
 		for _, container := range containers {
 			for _, problem := range container.Problems {
 				d.found("%s: %s. Change its compose.yaml.", container.Name, problem)

@@ -130,10 +130,10 @@ func (s *service) ListHardening(ctx context.Context, _ *connect.Request[nodekeep
 		}
 		item := &nodekeepv1.HardeningRule{
 			Id: rule.ID, Group: rule.Group, Title: rule.Title, Why: rule.Why, State: found.state(decisions[rule.ID]),
-			CanFix: found.Fixable, Problems: found.Problems, Effects: found.Effects, Lines: found.Lines,
+			CanFix: found.Fixable, Problems: found.Problems, Lines: found.Lines,
 		}
-		if found.Fixable && len(found.Effects)+len(found.Lines) == 0 { // An older version has checked it.
-			item.Effects = s.Hardening.Effects(hardening.Finding{Rule: rule})
+		if found.Fixable {
+			item.Effects = slices.Concat(rule.Notes(), found.Effects)
 		}
 		if item.GetState() == nodekeepv1.HardeningState_HARDENING_STATE_ACCEPTED {
 			item.Reason = decisions[rule.ID].Reason
@@ -196,7 +196,7 @@ func (s *service) reportHardening(ctx context.Context, findings []hardening.Find
 			found.Problems = append(found.Problems, finding.Blocked)
 		}
 		if found.Fixable {
-			found.Effects, found.Lines = s.Hardening.Effects(finding), previewOf(finding.Changes)
+			found.Effects, found.Lines = s.Hardening.Effects(finding.Changes, finding.Restart), previewOf(finding.Changes)
 		}
 		report.Rules[finding.Rule.ID] = found
 	}
@@ -323,6 +323,8 @@ type fix struct {
 	settings []hardening.Change
 	access   []hardening.Change
 	packages []debian.Upgrade
+	// restart tells that something holds only after the next restart of the node.
+	restart bool
 }
 
 // draftFix compares the node with rules once more, because it may have changed since the
@@ -348,6 +350,7 @@ func (s *service) draftFix(ctx context.Context, rules []hardening.Rule) (fix, er
 			continue
 		}
 		draft.rules = append(draft.rules, finding.Rule)
+		draft.restart = draft.restart || finding.Restart
 		if finding.Rule.SignIn {
 			draft.access = append(draft.access, finding.Changes...)
 		} else {
@@ -383,15 +386,6 @@ func (s *service) planFixHardening(ctx context.Context, _ store.User, c *nodekee
 			return nil, fault.Newf("“%s” is accepted. End that before you fix it.", rule.Title)
 		}
 	}
-	if len(rules) == 0 {
-		report, err := store.OptionalFact[hardeningReport](ctx, s.Store, factHardening, nodeTarget)
-		if err != nil {
-			return nil, err
-		}
-		if rules, err = s.openRules(ctx, report); err != nil {
-			return nil, err
-		}
-	}
 	draft, err := s.draftFix(ctx, rules)
 	if err != nil {
 		return nil, err
@@ -413,6 +407,7 @@ func (s *service) planFix(asked []hardening.Rule, draft fix) *change.Plan {
 			plan.Warnings = append(plan.Warnings, rule.Warning)
 		}
 	}
+	plan.Warnings = append(plan.Warnings, s.Hardening.Restarts(all, draft.restart)...)
 
 	settingsID, accessID := change.NewID(), change.NewID()
 	settingsDir, accessDir := filepath.Join(s.copies(), settingsID), filepath.Join(s.copies(), accessID)

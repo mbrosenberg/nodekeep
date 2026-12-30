@@ -333,9 +333,8 @@ func (*CheckHardening) Descriptor() ([]byte, []int) {
 
 // FixHardening makes the node fulfill rules.
 type FixHardening struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// Empty for all that are open.
-	RuleIds       []string `protobuf:"bytes,1,rep,name=rule_ids,json=ruleIds,proto3" json:"rule_ids,omitempty"`
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RuleIds       []string               `protobuf:"bytes,1,rep,name=rule_ids,json=ruleIds,proto3" json:"rule_ids,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }

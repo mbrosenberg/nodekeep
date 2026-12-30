@@ -1,5 +1,5 @@
 import { type HardeningRule, HardeningState } from '../gen/nodekeep/v1/hardening_pb'
-import { finds, searchText, wordsOf } from './security-filter'
+import { finds, presentText, searchText, wordsOf } from './security-filter'
 
 /** Whether a rule waits for a fix or a decision. */
 export const isOpen = (rule: HardeningRule) => rule.state === HardeningState.OPEN
@@ -22,7 +22,7 @@ export interface HardeningFilter {
 /** Reads the filter from the address, where anything can stand. */
 export const readHardeningFilter = ({ state, group, text }: Record<string, unknown>): HardeningFilter => ({
   state: stateFilters.find((filter) => filter.state === state)?.state,
-  group: typeof group === 'string' && group !== '' ? group : undefined,
+  group: presentText(group),
   text: searchText(text),
 })
 
@@ -35,10 +35,5 @@ export function rulesIn(rules: HardeningRule[], { group, text }: HardeningFilter
 /** Whether Nodekeep can fix a rule that waits for it. */
 export const canFix = (rule: HardeningRule) => isOpen(rule) && rule.canFix
 
-/** The groups in their order, with how many of their rules hold. */
-export const groupsOf = (all: HardeningRule[]) =>
-  [...new Set(all.map((rule) => rule.group))].map((title) => {
-    const rules = all.filter((rule) => rule.group === title)
-    const numberOf = (state: HardeningState) => rules.filter((rule) => rule.state === state).length
-    return { title, rules: rules.length, holding: numberOf(HardeningState.FULFILLED), open: numberOf(HardeningState.OPEN) }
-  })
+/** The groups in their order, with their rules. */
+export const groupsOf = (all: HardeningRule[]) => [...new Set(all.map((rule) => rule.group))].map((title) => ({ title, rules: all.filter((rule) => rule.group === title) }))

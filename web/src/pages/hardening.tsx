@@ -3,13 +3,14 @@ import { type ReactNode, useState } from 'react'
 import { type HardeningRule, HardeningState, type ListHardeningResponse } from '../gen/nodekeep/v1/hardening_pb'
 import { Actions, Button, ChangeButton, Filters } from '../ui/action'
 import { CheckBox, SearchField, TextField } from '../ui/form'
-import { count, sum, when } from '../ui/format'
+import { count, when } from '../ui/format'
 import { Difference, Empty, Lines, Load, Meter, Section, Status } from '../ui/parts'
 import type { Tone } from '../ui/tone'
 import { usePropose } from '../ui/propose'
 import { canFix, groupsOf, type HardeningFilter, isOpen, rulesIn, stateFilters } from './hardening-filter'
 import { RestartNote } from './restart-note'
 import { SecurityFrame } from './security'
+import { nothing } from './security-filter'
 import { useHardening } from './vulnerabilities'
 
 const states: Record<HardeningState, { tone: Tone; text: string }> = {
@@ -44,8 +45,9 @@ function Rules({ data }: { data: ListHardeningResponse }) {
   const selected = shown.filter((rule) => isOpen(rule) && chosen.includes(rule.id))
   const change = (changed: HardeningFilter) => void navigate({ to: '.', search: { ...filter, ...changed }, replace: true })
   const choose = (rules: HardeningRule[], checked: boolean) => {
-    const others = chosen.filter((id) => !rules.some((rule) => rule.id === id))
-    setChosen(checked ? [...others, ...rules.map((rule) => rule.id)] : others)
+    const ids = idsOf(rules)
+    const others = chosen.filter((id) => !ids.includes(id))
+    setChosen(checked ? [...others, ...ids] : others)
   }
   return (
     <>
@@ -62,9 +64,8 @@ function Rules({ data }: { data: ListHardeningResponse }) {
         </div>
       </div>
       {selected.length > 0 ? <Selected rules={selected} /> : fixable.length > 1 && <Fixable rules={fixable} />}
-      {shown.length === 0 && <Empty>{filter.group || filter.text ? 'Nothing fits what you have chosen.' : filter.state ? 'There is none.' : 'Nothing is open.'}</Empty>}
-      {groupsOf(shown).map(({ title }) => {
-        const rules = shown.filter((rule) => rule.group === title)
+      {shown.length === 0 && <Empty>{filter.group || filter.text ? nothing : filter.state ? 'There is none.' : 'Nothing is open.'}</Empty>}
+      {groupsOf(shown).map(({ title, rules }) => {
         const open = rules.filter(isOpen)
         const ticked = open.filter((rule) => selected.includes(rule)).length
         return (
@@ -104,31 +105,33 @@ function Rules({ data }: { data: ListHardeningResponse }) {
 
 /** How many rules hold in each group. A click shows only that group. */
 function Groups({ rules, filter }: { rules: HardeningRule[]; filter: HardeningFilter }) {
-  const groups = groupsOf(rules)
-  // The filter below says how many of all are open.
-  const all = { title: undefined, rules: rules.length, holding: sum(groups.map(({ holding }) => holding)), open: 0 }
   return (
     <nav aria-label="Groups" className="card grid grid-cols-2 md:grid-cols-4">
-      {[all, ...groups].map(({ title, rules, holding, open }) => (
-        <Link
-          key={title ?? ''}
-          to="/security/hardening"
-          search={{ ...filter, group: title }}
-          replace
-          activeOptions={{ exact: true }}
-          activeProps={{ className: 'bg-raised [&>span:first-child]:text-primary' }}
-          className="border-line hover:bg-raised -mr-px -mb-px flex flex-col gap-1.5 border-r border-b px-4 py-2.5"
-        >
-          <span className="text-muted text-xs">{title ?? 'All rules'}</span>
-          <span className="flex flex-wrap items-baseline gap-x-2">
-            <span className="font-sans text-base font-semibold">
-              {holding} of {rules} hold
+      {[{ title: undefined, rules }, ...groupsOf(rules)].map(({ title, rules }) => {
+        const holding = rules.filter((rule) => rule.state === HardeningState.FULFILLED).length
+        // The filter below says how many of all are open.
+        const open = title ? rules.filter(isOpen).length : 0
+        return (
+          <Link
+            key={title ?? ''}
+            to="/security/hardening"
+            search={{ ...filter, group: title }}
+            replace
+            activeOptions={{ exact: true }}
+            activeProps={{ className: 'bg-raised [&>span:first-child]:text-primary' }}
+            className="border-line hover:bg-raised -mr-px -mb-px flex flex-col gap-1.5 border-r border-b px-4 py-2.5"
+          >
+            <span className="text-muted text-xs">{title ?? 'All rules'}</span>
+            <span className="flex flex-wrap items-baseline gap-x-2">
+              <span className="font-sans text-base font-semibold">
+                {holding} of {rules.length} hold
+              </span>
+              {open > 0 && <span className="text-high text-xs">{open} open</span>}
             </span>
-            {open > 0 && <span className="text-high text-xs">{open} open</span>}
-          </span>
-          <Meter share label={`Rules that hold: ${title ?? 'all'}`} value={holding / rules} />
-        </Link>
-      ))}
+            <Meter share label={`Rules that hold: ${title ?? 'all'}`} value={holding / rules.length} />
+          </Link>
+        )
+      })}
     </nav>
   )
 }
@@ -136,11 +139,10 @@ function Groups({ rules, filter }: { rules: HardeningRule[]; filter: HardeningFi
 const idsOf = (rules: HardeningRule[]) => rules.map((rule) => rule.id)
 
 function Fixable({ rules }: { rules: HardeningRule[] }) {
-  const propose = usePropose()
   return (
     <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-4">
       <p className="text-muted min-w-0 flex-1 font-sans">Nodekeep can fix {count(rules.length, 'rule')}.</p>
-      <Button word="Fix all" disabled={propose.isPending} onClick={() => propose.mutate({ case: 'fixHardening', value: { ruleIds: idsOf(rules) } })} />
+      <ChangeButton word="Fix all" subject="rules that are shown" change={{ case: 'fixHardening', value: { ruleIds: idsOf(rules) } }} />
     </div>
   )
 }
@@ -148,7 +150,6 @@ function Fixable({ rules }: { rules: HardeningRule[] }) {
 /** What can be done with all rules that somebody has chosen. */
 function Selected({ rules }: { rules: HardeningRule[] }) {
   const [asking, setAsking] = useState(false)
-  const propose = usePropose()
   const fixable = rules.filter(canFix)
   return (
     <div className="border-primary bg-surface sticky top-3 z-10 flex flex-col gap-3 rounded-[10px] border px-4 py-2.5">
@@ -157,7 +158,7 @@ function Selected({ rules }: { rules: HardeningRule[] }) {
           {rules.length} chosen{fixable.length < rules.length && (fixable.length > 0 ? `. Nodekeep can fix ${fixable.length} of them.` : '. Nodekeep cannot fix that.')}
         </p>
         <Button word="Accept selected" pressed={asking} onClick={() => setAsking(!asking)} />
-        {fixable.length > 0 && <Button word="Fix selected" disabled={propose.isPending} onClick={() => propose.mutate({ case: 'fixHardening', value: { ruleIds: idsOf(fixable) } })} />}
+        {fixable.length > 0 && <ChangeButton word="Fix selected" subject="rules" change={{ case: 'fixHardening', value: { ruleIds: idsOf(fixable) } }} />}
       </div>
       {asking && <Reason rules={rules} />}
     </div>
@@ -166,6 +167,7 @@ function Selected({ rules }: { rules: HardeningRule[] }) {
 
 function Rule({ rule, withState, choice }: { rule: HardeningRule; withState: boolean; choice: ReactNode }) {
   const [asking, setAsking] = useState(false)
+  const [preview, setPreview] = useState(false)
   const { tone, text } = states[rule.state]
   const open = isOpen(rule)
   return (
@@ -176,18 +178,22 @@ function Rule({ rule, withState, choice }: { rule: HardeningRule; withState: boo
           <h3 className="text-[13px] font-semibold">{rule.title}</h3>
           <p className="text-muted font-sans">{rule.state === HardeningState.ACCEPTED ? rule.reason : rule.why}</p>
         </div>
-        <div className="min-w-0 flex-1 basis-60 empty:hidden max-md:basis-full max-md:pl-9">
-          {open && rule.problems.map((problem) => <p key={problem} className="text-medium font-sans wrap-anywhere">{problem}</p>)}
-          {open && rule.effects.length > 0 && <p className="font-sans">{rule.effects.join(' ')}</p>}
-          {open && rule.lines.length > 0 && (
-            <details>
-              <summary className="text-muted hover:text-ink max-md:py-2">What changes</summary>
-              <div className="pt-2">
-                <Difference lines={rule.lines} />
-              </div>
-            </details>
-          )}
-        </div>
+        {open && (
+          <div className="min-w-0 flex-1 basis-60 empty:hidden max-md:basis-full max-md:pl-9">
+            {rule.problems.map((problem) => <p key={problem} className="text-medium font-sans wrap-anywhere">{problem}</p>)}
+            {rule.effects.length > 0 && <p className="font-sans">{rule.effects.join(' ')}</p>}
+            {rule.lines.length > 0 && (
+              <details onToggle={(event) => setPreview(event.currentTarget.open)}>
+                <summary className="text-muted hover:text-ink max-md:py-2">What changes</summary>
+                {preview && (
+                  <div className="pt-2">
+                    <Difference lines={rule.lines} />
+                  </div>
+                )}
+              </details>
+            )}
+          </div>
+        )}
         {withState && (
           <div className="w-32">
             <Status tone={tone}>{text}</Status>

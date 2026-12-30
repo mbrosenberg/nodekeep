@@ -52,7 +52,6 @@ message CheckHardening {}
 
 // FixHardening makes the node fulfill rules.
 message FixHardening {
-  // Empty for all that are open.
   repeated string rule_ids = 1;
 }
 

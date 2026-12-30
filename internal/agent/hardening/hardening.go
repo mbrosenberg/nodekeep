@@ -65,35 +65,48 @@ func (f Finding) Holds() bool {
 // Fixable reports whether Nodekeep can do something.
 func (f Finding) Fixable() bool { return len(f.Changes) > 0 && f.Blocked == "" }
 
-// Effects says what the user has to know before a fix, in short sentences.
-func (n *Node) Effects(f Finding) []string {
-	var effects []string
-	if f.Rule.Warning != "" {
-		effects = append(effects, f.Rule.Warning)
+// Notes are what the user has to know before a fix, whatever it changes.
+func (r Rule) Notes() []string {
+	var notes []string
+	if r.Warning != "" {
+		notes = append(notes, r.Warning)
 	}
-	install, remove := Packages(f.Changes)
+	if r.SignIn {
+		notes = append(notes, "It goes back by itself unless you press Keep.")
+	}
+	return notes
+}
+
+// Effects says what a fix does besides its changes, in short sentences.
+func (n *Node) Effects(changes []Change, restart bool) []string {
+	var effects []string
+	install, remove := Packages(changes)
 	if len(install) > 0 {
 		effects = append(effects, "It installs "+strings.Join(install, ", ")+".")
 	}
 	if len(remove) > 0 {
 		effects = append(effects, "It removes "+strings.Join(remove, ", ")+".")
 	}
-	if slices.ContainsFunc(f.Changes, Change.RestartsDocker) {
+	return append(effects, n.Restarts(changes, restart)...)
+}
+
+// Restarts says what has to restart for changes, and when. restart tells that they need one of
+// the node.
+func (n *Node) Restarts(changes []Change, restart bool) []string {
+	var sentences []string
+	if slices.ContainsFunc(changes, Change.RestartsDocker) {
 		// Without this setting, a restart would stop all containers, so there is none.
 		keys, err := n.dockerKeys()
-		if err == nil && string(keys[liveRestore]) == "true" || slices.ContainsFunc(f.Changes, func(c Change) bool { return c.Key == liveRestore }) {
-			effects = append(effects, "Docker restarts, while the containers go on.")
+		if err == nil && string(keys[liveRestore]) == "true" || slices.ContainsFunc(changes, func(c Change) bool { return c.Key == liveRestore }) {
+			sentences = append(sentences, "Docker restarts, while the containers go on.")
 		} else {
-			effects = append(effects, "Docker uses it after its next restart, or at once together with “Containers go on while Docker restarts”.")
+			sentences = append(sentences, "Docker uses it after its next restart, or at once together with “Containers go on while Docker restarts”.")
 		}
 	}
-	if f.Restart {
-		effects = append(effects, "It holds after the next restart of the node.")
+	if restart {
+		sentences = append(sentences, "It holds after the next restart of the node.")
 	}
-	if f.Rule.SignIn {
-		effects = append(effects, "It goes back by itself unless you press Keep.")
-	}
-	return effects
+	return sentences
 }
 
 // Find returns the rule with an ID.
