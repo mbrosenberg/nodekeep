@@ -14,7 +14,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/firewall.proto.
  */
 export const file_nodekeep_v1_firewall: GenFile = /*@__PURE__*/
-  fileDesc("Chpub2Rla2VlcC92MS9maXJld2FsbC5wcm90bxILbm9kZWtlZXAudjEiFAoSR2V0RmlyZXdhbGxSZXF1ZXN0IvMBChNHZXRGaXJld2FsbFJlc3BvbnNlEgoKAm9uGAEgASgIEigKBXJ1bGVzGAIgAygLMhkubm9kZWtlZXAudjEuRmlyZXdhbGxSdWxlEiQKBXBvcnRzGAMgAygLMhUubm9kZWtlZXAudjEuT3BlblBvcnQSLAoHcmVmdXNlZBgEIAMoCzIbLm5vZGVrZWVwLnYxLlJlZnVzZWRWaXNpdG9yEg4KBm90aGVycxgFIAMoCRIYChBibG9ja3NfYXR0YWNrZXJzGAYgASgIEigKCWF0dGFja2VycxgHIAMoCzIVLm5vZGVrZWVwLnYxLkF0dGFja2VyIpABCghBdHRhY2tlchIPCgdhZGRyZXNzGAEgASgJEiUKBGtpbmQYAiABKA4yFy5ub2Rla2VlcC52MS5BdHRhY2tLaW5kEgwKBGhvc3QYAyABKAkSEAoIYXR0ZW1wdHMYBCABKAQSLAoIZW5kX3RpbWUYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIpMCCgxGaXJld2FsbFJ1bGUSCgoCaWQYASABKAkSDQoFdGl0bGUYAiABKAkSDQoFYmxvY2sYAyABKAgSDQoFcG9ydHMYBCABKAkSKwoIcHJvdG9jb2wYBSABKA4yGS5ub2Rla2VlcC52MS5Qb3J0UHJvdG9jb2wSKwoGc291cmNlGAYgASgOMhsubm9kZWtlZXAudjEuRmlyZXdhbGxTb3VyY2USDwoHYWRkcmVzcxgHIAEoCRIPCgdsaW1pdGVkGAggASgIEiwKCGVuZF90aW1lGAkgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBILCgNvd24YCiABKAgSEwoLY29ubmVjdGlvbnMYCyABKAQingEKCE9wZW5Qb3J0Eg0KBW93bmVyGAEgASgJEhEKCWNvbnRhaW5lchgCIAEoCBIMCgRwb3J0GAMgASgNEisKCHByb3RvY29sGAQgASgOMhkubm9kZWtlZXAudjEuUG9ydFByb3RvY29sEhIKCmFsbG93ZWRfYnkYBSADKAkSIQoFcmVhY2gYBiABKA4yEi5ub2Rla2VlcC52MS5SZWFjaCKdAQoOUmVmdXNlZFZpc2l0b3ISDwoHYWRkcmVzcxgBIAEoCRIMCgRwb3J0GAIgASgNEisKCHByb3RvY29sGAMgASgOMhkubm9kZWtlZXAudjEuUG9ydFByb3RvY29sEhAKCGF0dGVtcHRzGAQgASgEEi0KCWxhc3RfdGltZRgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiGQoLU2V0RmlyZXdhbGwSCgoCb24YASABKAgiOwoQU2F2ZUZpcmV3YWxsUnVsZRInCgRydWxlGAEgASgLMhkubm9kZWtlZXAudjEuRmlyZXdhbGxSdWxlIiAKElJlbW92ZUZpcmV3YWxsUnVsZRIKCgJpZBgBIAEoCSIhChNTZXRBdHRhY2tlckJsb2NraW5nEgoKAm9uGAEgASgIIiIKD1VuYmxvY2tBdHRhY2tlchIPCgdhZGRyZXNzGAEgASgJKm4KCkF0dGFja0tpbmQSGwoXQVRUQUNLX0tJTkRfVU5TUEVDSUZJRUQQABIVChFBVFRBQ0tfS0lORF9HVUVTUxABEhUKEUFUVEFDS19LSU5EX1BST0JFEAISFQoRQVRUQUNLX0tJTkRfRkxPT0QQAypbCgxQb3J0UHJvdG9jb2wSHQoZUE9SVF9QUk9UT0NPTF9VTlNQRUNJRklFRBAAEhUKEVBPUlRfUFJPVE9DT0xfVENQEAESFQoRUE9SVF9QUk9UT0NPTF9VRFAQAiqmAQoORmlyZXdhbGxTb3VyY2USHwobRklSRVdBTExfU09VUkNFX1VOU1BFQ0lGSUVEEAASGAoURklSRVdBTExfU09VUkNFX0hPTUUQARIcChhGSVJFV0FMTF9TT1VSQ0VfRVZFUllPTkUQAhIeChpGSVJFV0FMTF9TT1VSQ0VfQ09OVEFJTkVSUxADEhsKF0ZJUkVXQUxMX1NPVVJDRV9BRERSRVNTEARCRVpDZ2l0aHViLmNvbS9tYnJvc2VuYmVyZy9ub2Rla2VlcC9pbnRlcm5hbC9nZW4vbm9kZWtlZXAvdjE7bm9kZWtlZXB2MWIGcHJvdG8z", [file_google_protobuf_timestamp, file_nodekeep_v1_security]);
+  fileDesc("Chpub2Rla2VlcC92MS9maXJld2FsbC5wcm90bxILbm9kZWtlZXAudjEiFAoSR2V0RmlyZXdhbGxSZXF1ZXN0IvMBChNHZXRGaXJld2FsbFJlc3BvbnNlEgoKAm9uGAEgASgIEigKBXJ1bGVzGAIgAygLMhkubm9kZWtlZXAudjEuRmlyZXdhbGxSdWxlEiQKBXBvcnRzGAMgAygLMhUubm9kZWtlZXAudjEuT3BlblBvcnQSLAoHcmVmdXNlZBgEIAMoCzIbLm5vZGVrZWVwLnYxLlJlZnVzZWRWaXNpdG9yEg4KBm90aGVycxgFIAMoCRIYChBibG9ja3NfYXR0YWNrZXJzGAYgASgIEigKCWF0dGFja2VycxgHIAMoCzIVLm5vZGVrZWVwLnYxLkF0dGFja2VyIpABCghBdHRhY2tlchIPCgdhZGRyZXNzGAEgASgJEiUKBGtpbmQYAiABKA4yFy5ub2Rla2VlcC52MS5BdHRhY2tLaW5kEgwKBGhvc3QYAyABKAkSEAoIYXR0ZW1wdHMYBCABKAQSLAoIZW5kX3RpbWUYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIpMCCgxGaXJld2FsbFJ1bGUSCgoCaWQYASABKAkSDQoFdGl0bGUYAiABKAkSDQoFYmxvY2sYAyABKAgSDQoFcG9ydHMYBCABKAkSKwoIcHJvdG9jb2wYBSABKA4yGS5ub2Rla2VlcC52MS5Qb3J0UHJvdG9jb2wSKwoGc291cmNlGAYgASgOMhsubm9kZWtlZXAudjEuRmlyZXdhbGxTb3VyY2USDwoHYWRkcmVzcxgHIAEoCRIPCgdsaW1pdGVkGAggASgIEiwKCGVuZF90aW1lGAkgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBILCgNvd24YCiABKAgSEwoLY29ubmVjdGlvbnMYCyABKAQingEKCE9wZW5Qb3J0Eg0KBW93bmVyGAEgASgJEhEKCWNvbnRhaW5lchgCIAEoCBIMCgRwb3J0GAMgASgNEisKCHByb3RvY29sGAQgASgOMhkubm9kZWtlZXAudjEuUG9ydFByb3RvY29sEhIKCmFsbG93ZWRfYnkYBSADKAkSIQoFcmVhY2gYBiABKA4yEi5ub2Rla2VlcC52MS5SZWFjaCKdAQoOUmVmdXNlZFZpc2l0b3ISDwoHYWRkcmVzcxgBIAEoCRIMCgRwb3J0GAIgASgNEisKCHByb3RvY29sGAMgASgOMhkubm9kZWtlZXAudjEuUG9ydFByb3RvY29sEhAKCGF0dGVtcHRzGAQgASgEEi0KCWxhc3RfdGltZRgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiGQoLU2V0RmlyZXdhbGwSCgoCb24YASABKAgiOwoQU2F2ZUZpcmV3YWxsUnVsZRInCgRydWxlGAEgASgLMhkubm9kZWtlZXAudjEuRmlyZXdhbGxSdWxlIiAKElJlbW92ZUZpcmV3YWxsUnVsZRIKCgJpZBgBIAEoCSIhChNTZXRBdHRhY2tlckJsb2NraW5nEgoKAm9uGAEgASgIIiIKD1VuYmxvY2tBdHRhY2tlchIPCgdhZGRyZXNzGAEgASgJImMKCE91dGdvaW5nEicKBG1vZGUYASABKA4yGS5ub2Rla2VlcC52MS5PdXRnb2luZ01vZGUSLgoMZGVzdGluYXRpb25zGAIgAygLMhgubm9kZWtlZXAudjEuRGVzdGluYXRpb24iVQoLRGVzdGluYXRpb24SCgoCdG8YASABKAkSDQoFcG9ydHMYAiABKAkSKwoIcHJvdG9jb2wYAyABKA4yGS5ub2Rla2VlcC52MS5Qb3J0UHJvdG9jb2wiIQoSR2V0T3V0Z29pbmdSZXF1ZXN0EgsKA2FwcBgBIAEoCSKiAQoTR2V0T3V0Z29pbmdSZXNwb25zZRInCghvdXRnb2luZxgBIAEoCzIVLm5vZGVrZWVwLnYxLk91dGdvaW5nEhMKC2ZpcmV3YWxsX29uGAIgASgIEjQKC2Nvbm5lY3Rpb25zGAMgAygLMh8ubm9kZWtlZXAudjEuT3V0Z29pbmdDb25uZWN0aW9uEhcKD2ZyZWVfY29udGFpbmVycxgEIAMoCSLVAQoST3V0Z29pbmdDb25uZWN0aW9uEg0KBW5hbWVzGAEgAygJEg8KB2FkZHJlc3MYAiABKAkSDAoEcG9ydBgDIAEoDRIrCghwcm90b2NvbBgEIAEoDjIZLm5vZGVrZWVwLnYxLlBvcnRQcm90b2NvbBITCgtjb25uZWN0aW9ucxgFIAEoBBIPCgdyZWZ1c2VkGAYgASgEEi0KCWxhc3RfdGltZRgHIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDwoHYWxsb3dlZBgIIAEoCCJDCgtTZXRPdXRnb2luZxILCgNhcHAYASABKAkSJwoIb3V0Z29pbmcYAiABKAsyFS5ub2Rla2VlcC52MS5PdXRnb2luZypuCgpBdHRhY2tLaW5kEhsKF0FUVEFDS19LSU5EX1VOU1BFQ0lGSUVEEAASFQoRQVRUQUNLX0tJTkRfR1VFU1MQARIVChFBVFRBQ0tfS0lORF9QUk9CRRACEhUKEUFUVEFDS19LSU5EX0ZMT09EEAMqWwoMUG9ydFByb3RvY29sEh0KGVBPUlRfUFJPVE9DT0xfVU5TUEVDSUZJRUQQABIVChFQT1JUX1BST1RPQ09MX1RDUBABEhUKEVBPUlRfUFJPVE9DT0xfVURQEAIqpgEKDkZpcmV3YWxsU291cmNlEh8KG0ZJUkVXQUxMX1NPVVJDRV9VTlNQRUNJRklFRBAAEhgKFEZJUkVXQUxMX1NPVVJDRV9IT01FEAESHAoYRklSRVdBTExfU09VUkNFX0VWRVJZT05FEAISHgoaRklSRVdBTExfU09VUkNFX0NPTlRBSU5FUlMQAxIbChdGSVJFV0FMTF9TT1VSQ0VfQUREUkVTUxAEKn4KDE91dGdvaW5nTW9kZRIdChlPVVRHT0lOR19NT0RFX1VOU1BFQ0lGSUVEEAASHAoYT1VUR09JTkdfTU9ERV9FVkVSWVRISU5HEAESFgoST1VUR09JTkdfTU9ERV9PTkxZEAISGQoVT1VUR09JTkdfTU9ERV9OT1RISU5HEANCRVpDZ2l0aHViLmNvbS9tYnJvc2VuYmVyZy9ub2Rla2VlcC9pbnRlcm5hbC9nZW4vbm9kZWtlZXAvdjE7bm9kZWtlZXB2MWIGcHJvdG8z", [file_google_protobuf_timestamp, file_nodekeep_v1_security]);
 
 /**
  * @generated from message nodekeep.v1.GetFirewallRequest
@@ -395,6 +395,206 @@ export const UnblockAttackerSchema: GenMessage<UnblockAttacker> = /*@__PURE__*/
   messageDesc(file_nodekeep_v1_firewall, 10);
 
 /**
+ * Outgoing is what the containers of an app may connect to outside of the app.
+ *
+ * @generated from message nodekeep.v1.Outgoing
+ */
+export type Outgoing = Message<"nodekeep.v1.Outgoing"> & {
+  /**
+   * @generated from field: nodekeep.v1.OutgoingMode mode = 1;
+   */
+  mode: OutgoingMode;
+
+  /**
+   * For OUTGOING_MODE_ONLY.
+   *
+   * @generated from field: repeated nodekeep.v1.Destination destinations = 2;
+   */
+  destinations: Destination[];
+};
+
+/**
+ * Describes the message nodekeep.v1.Outgoing.
+ * Use `create(OutgoingSchema)` to create a new message.
+ */
+export const OutgoingSchema: GenMessage<Outgoing> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_firewall, 11);
+
+/**
+ * @generated from message nodekeep.v1.Destination
+ */
+export type Destination = Message<"nodekeep.v1.Destination"> & {
+  /**
+   * A name such as "api.example.com" or "*.example.com", an address, or a network.
+   *
+   * @generated from field: string to = 1;
+   */
+  to: string;
+
+  /**
+   * Such as "443, 8000-8010". Empty for all ports.
+   *
+   * @generated from field: string ports = 2;
+   */
+  ports: string;
+
+  /**
+   * @generated from field: nodekeep.v1.PortProtocol protocol = 3;
+   */
+  protocol: PortProtocol;
+};
+
+/**
+ * Describes the message nodekeep.v1.Destination.
+ * Use `create(DestinationSchema)` to create a new message.
+ */
+export const DestinationSchema: GenMessage<Destination> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_firewall, 12);
+
+/**
+ * @generated from message nodekeep.v1.GetOutgoingRequest
+ */
+export type GetOutgoingRequest = Message<"nodekeep.v1.GetOutgoingRequest"> & {
+  /**
+   * @generated from field: string app = 1;
+   */
+  app: string;
+};
+
+/**
+ * Describes the message nodekeep.v1.GetOutgoingRequest.
+ * Use `create(GetOutgoingRequestSchema)` to create a new message.
+ */
+export const GetOutgoingRequestSchema: GenMessage<GetOutgoingRequest> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_firewall, 13);
+
+/**
+ * @generated from message nodekeep.v1.GetOutgoingResponse
+ */
+export type GetOutgoingResponse = Message<"nodekeep.v1.GetOutgoingResponse"> & {
+  /**
+   * @generated from field: nodekeep.v1.Outgoing outgoing = 1;
+   */
+  outgoing?: Outgoing | undefined;
+
+  /**
+   * Without the firewall, nothing is limited, and nobody notices connections.
+   *
+   * @generated from field: bool firewall_on = 2;
+   */
+  firewallOn: boolean;
+
+  /**
+   * Those of the last 30 days, with the latest first.
+   *
+   * @generated from field: repeated nodekeep.v1.OutgoingConnection connections = 3;
+   */
+  connections: OutgoingConnection[];
+
+  /**
+   * Names of the containers without a network of their own. No limit holds for them.
+   *
+   * @generated from field: repeated string free_containers = 4;
+   */
+  freeContainers: string[];
+};
+
+/**
+ * Describes the message nodekeep.v1.GetOutgoingResponse.
+ * Use `create(GetOutgoingResponseSchema)` to create a new message.
+ */
+export const GetOutgoingResponseSchema: GenMessage<GetOutgoingResponse> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_firewall, 14);
+
+/**
+ * OutgoingConnection is where an app has connected to, or has tried to.
+ *
+ * @generated from message nodekeep.v1.OutgoingConnection
+ */
+export type OutgoingConnection = Message<"nodekeep.v1.OutgoingConnection"> & {
+  /**
+   * There are several if services share the address, and none if nobody knows any.
+   *
+   * @generated from field: repeated string names = 1;
+   */
+  names: string[];
+
+  /**
+   * The latest one, if there are several.
+   *
+   * @generated from field: string address = 2;
+   */
+  address: string;
+
+  /**
+   * Zero for a protocol without ports.
+   *
+   * @generated from field: uint32 port = 3;
+   */
+  port: number;
+
+  /**
+   * @generated from field: nodekeep.v1.PortProtocol protocol = 4;
+   */
+  protocol: PortProtocol;
+
+  /**
+   * @generated from field: uint64 connections = 5;
+   */
+  connections: bigint;
+
+  /**
+   * How often the firewall has refused it.
+   *
+   * @generated from field: uint64 refused = 6;
+   */
+  refused: bigint;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp last_time = 7;
+   */
+  lastTime?: Timestamp | undefined;
+
+  /**
+   * Whether the app may connect to it now.
+   *
+   * @generated from field: bool allowed = 8;
+   */
+  allowed: boolean;
+};
+
+/**
+ * Describes the message nodekeep.v1.OutgoingConnection.
+ * Use `create(OutgoingConnectionSchema)` to create a new message.
+ */
+export const OutgoingConnectionSchema: GenMessage<OutgoingConnection> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_firewall, 15);
+
+/**
+ * SetOutgoing decides what the containers of an app may connect to outside of the app.
+ *
+ * @generated from message nodekeep.v1.SetOutgoing
+ */
+export type SetOutgoing = Message<"nodekeep.v1.SetOutgoing"> & {
+  /**
+   * @generated from field: string app = 1;
+   */
+  app: string;
+
+  /**
+   * @generated from field: nodekeep.v1.Outgoing outgoing = 2;
+   */
+  outgoing?: Outgoing | undefined;
+};
+
+/**
+ * Describes the message nodekeep.v1.SetOutgoing.
+ * Use `create(SetOutgoingSchema)` to create a new message.
+ */
+export const SetOutgoingSchema: GenMessage<SetOutgoing> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_firewall, 16);
+
+/**
  * @generated from enum nodekeep.v1.AttackKind
  */
 export enum AttackKind {
@@ -500,4 +700,35 @@ export enum FirewallSource {
  */
 export const FirewallSourceSchema: GenEnum<FirewallSource> = /*@__PURE__*/
   enumDesc(file_nodekeep_v1_firewall, 2);
+
+/**
+ * @generated from enum nodekeep.v1.OutgoingMode
+ */
+export enum OutgoingMode {
+  /**
+   * @generated from enum value: OUTGOING_MODE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: OUTGOING_MODE_EVERYTHING = 1;
+   */
+  EVERYTHING = 1,
+
+  /**
+   * @generated from enum value: OUTGOING_MODE_ONLY = 2;
+   */
+  ONLY = 2,
+
+  /**
+   * @generated from enum value: OUTGOING_MODE_NOTHING = 3;
+   */
+  NOTHING = 3,
+}
+
+/**
+ * Describes the enum nodekeep.v1.OutgoingMode.
+ */
+export const OutgoingModeSchema: GenEnum<OutgoingMode> = /*@__PURE__*/
+  enumDesc(file_nodekeep_v1_firewall, 3);
 

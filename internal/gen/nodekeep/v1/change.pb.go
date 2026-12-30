@@ -364,6 +364,7 @@ type Change struct {
 	//	*Change_UnblockAttacker
 	//	*Change_UpdateWorkloads
 	//	*Change_RestoreFiles
+	//	*Change_SetOutgoing
 	Change        isChange_Change `protobuf_oneof:"change"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1180,6 +1181,15 @@ func (x *Change) GetRestoreFiles() *RestoreFiles {
 	return nil
 }
 
+func (x *Change) GetSetOutgoing() *SetOutgoing {
+	if x != nil {
+		if x, ok := x.Change.(*Change_SetOutgoing); ok {
+			return x.SetOutgoing
+		}
+	}
+	return nil
+}
+
 type isChange_Change interface {
 	isChange_Change()
 }
@@ -1528,6 +1538,10 @@ type Change_RestoreFiles struct {
 	RestoreFiles *RestoreFiles `protobuf:"bytes,87,opt,name=restore_files,json=restoreFiles,proto3,oneof"`
 }
 
+type Change_SetOutgoing struct {
+	SetOutgoing *SetOutgoing `protobuf:"bytes,90,opt,name=set_outgoing,json=setOutgoing,proto3,oneof"`
+}
+
 func (*Change_UndoRun) isChange_Change() {}
 
 func (*Change_Restart) isChange_Change() {}
@@ -1699,6 +1713,8 @@ func (*Change_UnblockAttacker) isChange_Change() {}
 func (*Change_UpdateWorkloads) isChange_Change() {}
 
 func (*Change_RestoreFiles) isChange_Change() {}
+
+func (*Change_SetOutgoing) isChange_Change() {}
 
 // Several changes happen one after the other. Only an undo needs that.
 type Several struct {
@@ -3045,7 +3061,7 @@ var File_nodekeep_v1_change_proto protoreflect.FileDescriptor
 
 const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\n" +
-	"\x18nodekeep/v1/change.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x15nodekeep/v1/app.proto\x1a\x18nodekeep/v1/backup.proto\x1a\x1bnodekeep/v1/container.proto\x1a\x18nodekeep/v1/docker.proto\x1a\x1anodekeep/v1/firewall.proto\x1a\x1bnodekeep/v1/hardening.proto\x1a\x15nodekeep/v1/job.proto\x1a\x19nodekeep/v1/message.proto\x1a\x19nodekeep/v1/network.proto\x1a\x16nodekeep/v1/node.proto\x1a\x18nodekeep/v1/people.proto\x1a\x1anodekeep/v1/playbook.proto\x1a\x19nodekeep/v1/release.proto\x1a\x18nodekeep/v1/secret.proto\x1a\x1anodekeep/v1/security.proto\x1a\x1anodekeep/v1/settings.proto\x1a\x15nodekeep/v1/vpn.proto\"\xcb+\n" +
+	"\x18nodekeep/v1/change.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x15nodekeep/v1/app.proto\x1a\x18nodekeep/v1/backup.proto\x1a\x1bnodekeep/v1/container.proto\x1a\x18nodekeep/v1/docker.proto\x1a\x1anodekeep/v1/firewall.proto\x1a\x1bnodekeep/v1/hardening.proto\x1a\x15nodekeep/v1/job.proto\x1a\x19nodekeep/v1/message.proto\x1a\x19nodekeep/v1/network.proto\x1a\x16nodekeep/v1/node.proto\x1a\x18nodekeep/v1/people.proto\x1a\x1anodekeep/v1/playbook.proto\x1a\x19nodekeep/v1/release.proto\x1a\x18nodekeep/v1/secret.proto\x1a\x1anodekeep/v1/security.proto\x1a\x1anodekeep/v1/settings.proto\x1a\x15nodekeep/v1/vpn.proto\"\x8a,\n" +
 	"\x06Change\x121\n" +
 	"\bundo_run\x18\x01 \x01(\v2\x14.nodekeep.v1.UndoRunH\x00R\aundoRun\x127\n" +
 	"\arestart\x18\x02 \x01(\v2\x1b.nodekeep.v1.WorkloadTargetH\x00R\arestart\x121\n" +
@@ -3144,7 +3160,8 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\x15set_attacker_blocking\x18T \x01(\v2 .nodekeep.v1.SetAttackerBlockingH\x00R\x13setAttackerBlocking\x12I\n" +
 	"\x10unblock_attacker\x18U \x01(\v2\x1c.nodekeep.v1.UnblockAttackerH\x00R\x0funblockAttacker\x12I\n" +
 	"\x10update_workloads\x18V \x01(\v2\x1c.nodekeep.v1.UpdateWorkloadsH\x00R\x0fupdateWorkloads\x12@\n" +
-	"\rrestore_files\x18W \x01(\v2\x19.nodekeep.v1.RestoreFilesH\x00R\frestoreFilesB\b\n" +
+	"\rrestore_files\x18W \x01(\v2\x19.nodekeep.v1.RestoreFilesH\x00R\frestoreFiles\x12=\n" +
+	"\fset_outgoing\x18Z \x01(\v2\x18.nodekeep.v1.SetOutgoingH\x00R\vsetOutgoingB\b\n" +
 	"\x06change\"8\n" +
 	"\aSeveral\x12-\n" +
 	"\achanges\x18\x01 \x03(\v2\x13.nodekeep.v1.ChangeR\achanges\" \n" +
@@ -3395,7 +3412,8 @@ var file_nodekeep_v1_change_proto_goTypes = []any{
 	(*UnblockAttacker)(nil),       // 106: nodekeep.v1.UnblockAttacker
 	(*UpdateWorkloads)(nil),       // 107: nodekeep.v1.UpdateWorkloads
 	(*RestoreFiles)(nil),          // 108: nodekeep.v1.RestoreFiles
-	(*timestamppb.Timestamp)(nil), // 109: google.protobuf.Timestamp
+	(*SetOutgoing)(nil),           // 109: nodekeep.v1.SetOutgoing
+	(*timestamppb.Timestamp)(nil), // 110: google.protobuf.Timestamp
 }
 var file_nodekeep_v1_change_proto_depIdxs = []int32{
 	6,   // 0: nodekeep.v1.Change.undo_run:type_name -> nodekeep.v1.UndoRun
@@ -3484,29 +3502,30 @@ var file_nodekeep_v1_change_proto_depIdxs = []int32{
 	106, // 83: nodekeep.v1.Change.unblock_attacker:type_name -> nodekeep.v1.UnblockAttacker
 	107, // 84: nodekeep.v1.Change.update_workloads:type_name -> nodekeep.v1.UpdateWorkloads
 	108, // 85: nodekeep.v1.Change.restore_files:type_name -> nodekeep.v1.RestoreFiles
-	4,   // 86: nodekeep.v1.Several.changes:type_name -> nodekeep.v1.Change
-	4,   // 87: nodekeep.v1.PlanChangeRequest.change:type_name -> nodekeep.v1.Change
-	10,  // 88: nodekeep.v1.PlanChangeResponse.plan:type_name -> nodekeep.v1.Plan
-	11,  // 89: nodekeep.v1.Plan.differences:type_name -> nodekeep.v1.Difference
-	18,  // 90: nodekeep.v1.ApplyPlanResponse.run:type_name -> nodekeep.v1.Run
-	0,   // 91: nodekeep.v1.Run.status:type_name -> nodekeep.v1.RunStatus
-	109, // 92: nodekeep.v1.Run.start_time:type_name -> google.protobuf.Timestamp
-	109, // 93: nodekeep.v1.Run.end_time:type_name -> google.protobuf.Timestamp
-	20,  // 94: nodekeep.v1.Run.steps:type_name -> nodekeep.v1.RunStep
-	19,  // 95: nodekeep.v1.Run.trial:type_name -> nodekeep.v1.Trial
-	109, // 96: nodekeep.v1.Trial.end_time:type_name -> google.protobuf.Timestamp
-	1,   // 97: nodekeep.v1.RunStep.status:type_name -> nodekeep.v1.StepStatus
-	18,  // 98: nodekeep.v1.StreamRunResponse.run:type_name -> nodekeep.v1.Run
-	23,  // 99: nodekeep.v1.StreamRunResponse.lines:type_name -> nodekeep.v1.RunLogLine
-	109, // 100: nodekeep.v1.RunLogLine.time:type_name -> google.protobuf.Timestamp
-	2,   // 101: nodekeep.v1.RunLogLine.level:type_name -> nodekeep.v1.LogLevel
-	26,  // 102: nodekeep.v1.GetRunResultResponse.file:type_name -> nodekeep.v1.VolumePath
-	3,   // 103: nodekeep.v1.WatchEventsResponse.topics:type_name -> nodekeep.v1.Topic
-	104, // [104:104] is the sub-list for method output_type
-	104, // [104:104] is the sub-list for method input_type
-	104, // [104:104] is the sub-list for extension type_name
-	104, // [104:104] is the sub-list for extension extendee
-	0,   // [0:104] is the sub-list for field type_name
+	109, // 86: nodekeep.v1.Change.set_outgoing:type_name -> nodekeep.v1.SetOutgoing
+	4,   // 87: nodekeep.v1.Several.changes:type_name -> nodekeep.v1.Change
+	4,   // 88: nodekeep.v1.PlanChangeRequest.change:type_name -> nodekeep.v1.Change
+	10,  // 89: nodekeep.v1.PlanChangeResponse.plan:type_name -> nodekeep.v1.Plan
+	11,  // 90: nodekeep.v1.Plan.differences:type_name -> nodekeep.v1.Difference
+	18,  // 91: nodekeep.v1.ApplyPlanResponse.run:type_name -> nodekeep.v1.Run
+	0,   // 92: nodekeep.v1.Run.status:type_name -> nodekeep.v1.RunStatus
+	110, // 93: nodekeep.v1.Run.start_time:type_name -> google.protobuf.Timestamp
+	110, // 94: nodekeep.v1.Run.end_time:type_name -> google.protobuf.Timestamp
+	20,  // 95: nodekeep.v1.Run.steps:type_name -> nodekeep.v1.RunStep
+	19,  // 96: nodekeep.v1.Run.trial:type_name -> nodekeep.v1.Trial
+	110, // 97: nodekeep.v1.Trial.end_time:type_name -> google.protobuf.Timestamp
+	1,   // 98: nodekeep.v1.RunStep.status:type_name -> nodekeep.v1.StepStatus
+	18,  // 99: nodekeep.v1.StreamRunResponse.run:type_name -> nodekeep.v1.Run
+	23,  // 100: nodekeep.v1.StreamRunResponse.lines:type_name -> nodekeep.v1.RunLogLine
+	110, // 101: nodekeep.v1.RunLogLine.time:type_name -> google.protobuf.Timestamp
+	2,   // 102: nodekeep.v1.RunLogLine.level:type_name -> nodekeep.v1.LogLevel
+	26,  // 103: nodekeep.v1.GetRunResultResponse.file:type_name -> nodekeep.v1.VolumePath
+	3,   // 104: nodekeep.v1.WatchEventsResponse.topics:type_name -> nodekeep.v1.Topic
+	105, // [105:105] is the sub-list for method output_type
+	105, // [105:105] is the sub-list for method input_type
+	105, // [105:105] is the sub-list for extension type_name
+	105, // [105:105] is the sub-list for extension extendee
+	0,   // [0:105] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_change_proto_init() }
@@ -3618,6 +3637,7 @@ func file_nodekeep_v1_change_proto_init() {
 		(*Change_UnblockAttacker)(nil),
 		(*Change_UpdateWorkloads)(nil),
 		(*Change_RestoreFiles)(nil),
+		(*Change_SetOutgoing)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

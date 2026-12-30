@@ -60,6 +60,8 @@ type Apps struct {
 	Platform *platform.Platform
 	Registry *registry.Client
 	GitHub   *github.Client
+	// Joins is called with the networks of others that an app is about to join. It may be nil.
+	Joins func(ctx context.Context, name string, networks []string) error
 
 	resolved resolutions
 }
@@ -250,6 +252,10 @@ func (a *Apps) stack(ctx context.Context, name string, app App) (compose.Stack, 
 	if err != nil {
 		return compose.Stack{}, Definition{}, err
 	}
+	server, err := a.NamesServer(ctx, name)
+	if err != nil {
+		return compose.Stack{}, Definition{}, err
+	}
 	secrets := maps.Clone(values)
 	if len(access.Services) > 0 {
 		credentials, err := a.Vault.Values(ctx, vault.Access(name))
@@ -280,6 +286,12 @@ func (a *Apps) stack(ctx context.Context, name string, app App) (compose.Stack, 
 				return compose.Stack{}, Definition{}, err
 			}
 			labels[docker.SecretsLabel] = string(label)
+		}
+		if server != "" {
+			labels[docker.NamesLabel] = server
+			if service.joins && !service.dns {
+				add["dns"] = []string{server}
+			}
 		}
 		if len(labels) > 0 {
 			add["labels"] = labels
@@ -319,6 +331,19 @@ func (a *Apps) stack(ctx context.Context, name string, app App) (compose.Stack, 
 	return compose.Stack{Name: name, Values: values, Files: map[string]string{
 		compose.FileName: app.Compose, compose.OverrideName: string(data) + "\n",
 	}}, definition, nil
+}
+
+// NamesServer returns the address of the node if an app may only connect to some names, and
+// nothing otherwise. Docker would ask for the app, and Nodekeep would not hear for whom. The
+// firewall leads the questions to the agent, wherever they go. While it is off, CoreDNS is
+// there.
+func (a *Apps) NamesServer(ctx context.Context, name string) (string, error) {
+	limit, _, err := a.Platform.Outgoing(ctx, name)
+	if err != nil || !limit.Named() {
+		return "", err
+	}
+	settings, err := a.Platform.Settings(ctx)
+	return settings.Address, err
 }
 
 // used returns a hash of each secret that a service gets.
@@ -376,6 +401,11 @@ func (a *Apps) Deploy(ctx context.Context, name string, app App, log func(string
 	}
 	if err := a.ensureImages(ctx, app, definition, log); err != nil {
 		return err
+	}
+	if a.Joins != nil {
+		if err := a.Joins(ctx, name, definition.Shared); err != nil {
+			return err
+		}
 	}
 	if err := a.Compose.Up(ctx, stack, log, services...); err != nil {
 		return err

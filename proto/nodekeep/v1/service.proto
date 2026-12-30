@@ -208,6 +208,10 @@ service NodekeepService {
   rpc GetFirewall(GetFirewallRequest) returns (GetFirewallResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
+  // GetOutgoing returns what an app may connect to, and where it has connected to.
+  rpc GetOutgoing(GetOutgoingRequest) returns (GetOutgoingResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // GetVpn describes the network with which devices reach the node from anywhere.
   rpc GetVpn(GetVpnRequest) returns (GetVpnResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;

@@ -10,8 +10,10 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"slices"
@@ -27,6 +29,10 @@ import (
 
 // SecretsLabel tells which values a container has got: hashes by name, in JSON.
 const SecretsLabel = "dev.nodekeep.secrets"
+
+// NamesLabel tells which address of the node a container asks for names, if its app may only
+// connect to some.
+const NamesLabel = "dev.nodekeep.names"
 
 // ImageLabel tells how the user names the image of a container, if that is not the name with
 // which the container has started.
@@ -88,6 +94,10 @@ type Container struct {
 	Folders []string
 	// HostNetwork tells that its programs wait for connections like those of the node.
 	HostNetwork bool
+	// NetworkOf is the ID of the container whose network it uses, or empty if it has its own.
+	NetworkOf string
+	// Networks are those that it is in, also while it does not run.
+	Networks []Attachment
 	// Ports are those that other devices reach on an address of the node.
 	Ports  []Port
 	Status string // for example "Up 2 days (healthy)"
@@ -105,6 +115,16 @@ type Container struct {
 	CPUPercent  *float64 // of one CPU
 	// Secrets are hashes of the values that the container got from OpenBao, by name.
 	Secrets map[string]string
+	// Names is the address that it asks for names, or empty if Docker decides.
+	Names string
+}
+
+// Attachment is the place of a container in a network. It has no addresses while the container
+// does not run.
+type Attachment struct {
+	NetworkID string
+	MAC       string
+	Addresses []netip.Addr
 }
 
 // Works reports whether the container runs, and has no problem that its check has found.
@@ -266,7 +286,10 @@ func (c *Client) List(ctx context.Context) ([]Container, error) {
 			PublicPort uint16
 			Type       string
 		}
-		HostConfig struct{ NetworkMode string }
+		HostConfig      struct{ NetworkMode string }
+		NetworkSettings struct {
+			Networks map[string]struct{ NetworkID, MacAddress, IPAddress, GlobalIPv6Address string }
+		}
 	}
 	err := c.getJSON(ctx, "/containers/json", url.Values{"all": {"1"}}, &list)
 	if err != nil {
@@ -296,13 +319,31 @@ func (c *Client) List(ctx context.Context) ([]Container, error) {
 				ports = append(ports, Port{port.PublicPort, port.Type})
 			}
 		}
+		var networks []Attachment
+		for _, name := range slices.Sorted(maps.Keys(item.NetworkSettings.Networks)) {
+			network := item.NetworkSettings.Networks[name]
+			attachment := Attachment{NetworkID: network.NetworkID, MAC: network.MacAddress}
+			for _, text := range []string{network.IPAddress, network.GlobalIPv6Address} {
+				if address, err := netip.ParseAddr(text); err == nil {
+					attachment.Addresses = append(attachment.Addresses, address)
+				}
+			}
+			networks = append(networks, attachment)
+		}
+		other, shares := strings.CutPrefix(item.HostConfig.NetworkMode, "container:")
+		if !shares {
+			other = ""
+		}
 		containers = append(containers, Container{
 			HostNetwork: item.HostConfig.NetworkMode == "host",
+			NetworkOf:   other,
+			Networks:    networks,
 			Ports:       ports,
 			ImageID:     item.ImageID,
 			Volumes:     volumes,
 			Folders:     folders,
 			Secrets:     secrets,
+			Names:       item.Labels[NamesLabel],
 			ID:          item.ID,
 			Name:        name,
 			Image:       imageName(item.Image, item.Labels[ImageLabel]),

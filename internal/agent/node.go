@@ -425,11 +425,9 @@ func (s *service) planChangeNodeAddress(ctx context.Context, user store.User, c 
 		return s.keepAddress(ctx, *moved)
 	}})
 	if moves {
-		steps, err := s.addressSteps(ctx, user, now.Address.Addr(), wanted.Address.Addr())
-		if err != nil {
+		if err := s.planAddress(ctx, user, plan, now.Address.Addr(), wanted.Address.Addr()); err != nil {
 			return nil, err
 		}
-		plan.Steps = append(plan.Steps, steps...)
 	}
 	return plan, nil
 }
@@ -459,11 +457,9 @@ func (s *service) planReturnToAddress(ctx context.Context, user store.User) (*ch
 		return s.Store.RemoveFact(ctx, factMoved, nodeTarget)
 	}}}
 	if !moved.New.Automatic {
-		steps, err := s.addressSteps(ctx, user, moved.New.Address.Addr(), moved.Old.Address.Addr())
-		if err != nil {
+		if err := s.planAddress(ctx, user, plan, moved.New.Address.Addr(), moved.Old.Address.Addr()); err != nil {
 			return nil, err
 		}
-		plan.Steps = append(plan.Steps, steps...)
 	}
 	return plan, nil
 }
@@ -474,11 +470,9 @@ func (s *service) planKeepAddress(ctx context.Context, user store.User, plan *ch
 	plan.Differences = differences([3]string{"Address after the next restart", addressTitle(moved.New), addressTitle(moved.Old)})
 	moves := !moved.New.Automatic && moved.New.Address.Addr() != moved.Old.Address.Addr()
 	if moves {
-		steps, err := s.addressSteps(ctx, user, moved.New.Address.Addr(), moved.Old.Address.Addr())
-		if err != nil {
+		if err := s.planAddress(ctx, user, plan, moved.New.Address.Addr(), moved.Old.Address.Addr()); err != nil {
 			return nil, err
 		}
-		plan.Steps = steps
 	}
 	plan.Steps = append(plan.Steps, change.Step{Title: "Keep it after the next restart", Do: func(ctx context.Context, _ *change.Run) error {
 		if err := s.keepAddress(ctx, moved); err != nil || !moved.Added {
@@ -493,27 +487,37 @@ func (s *service) keepAddress(ctx context.Context, moved movedNode) error {
 	return errors.Join(s.System.Restore(ctx, moved.Interface, moved.Kept, false), s.Store.RemoveFact(ctx, factMoved, nodeTarget))
 }
 
-// addressSteps tell the platform about another address of the node, if it uses the old one.
-func (s *service) addressSteps(ctx context.Context, user store.User, from, to netip.Addr) ([]change.Step, error) {
+// planAddress adds what tells the platform about another address of the node, if it uses the
+// old one.
+func (s *service) planAddress(ctx context.Context, user store.User, plan *change.Plan, from, to netip.Addr) error {
 	before, err := s.Platform.Settings(ctx)
 	if err != nil || before.Address != from.String() {
-		return nil, err
+		return err
 	}
 	routes, err := s.Platform.Routes(ctx)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	after := before
 	after.Address = to.String()
 	if err := platform.CheckNetwork(&after, routes); err != nil {
-		return nil, err
+		return err
 	}
-	effects := s.settingsEffects(before, after, false, false)
+	asking, err := s.askingApps(ctx)
+	if err != nil {
+		return err
+	}
+	for _, app := range asking {
+		plan.Locks = append(plan.Locks, workloadLock(app))
+	}
+	effects := s.settingsEffects(before, after, asking, false, false)
 	save := s.settingsStep(user, before, after, routes, routes, &replacedToken{}, effects)
+	save.UndoTimeout = time.Duration(1+len(asking)) * change.UndoTimeout // It starts these apps again too.
 	// The node has the other address already, so there the platform belongs in any case.
 	save.Recovery = &nodekeepv1.Change{Change: &nodekeepv1.Change_ChangeSettings{ChangeSettings: &nodekeepv1.ChangeSettings{Settings: settingsToProto(after)}}}
 	save.Check = func(ctx context.Context) error { return s.sameSettings(ctx, before) }
-	return append([]change.Step{save}, effects...), nil
+	plan.Steps = append(append(plan.Steps, save), effects...)
+	return nil
 }
 
 // FollowAddress goes back to the address from before if the node does not work with another

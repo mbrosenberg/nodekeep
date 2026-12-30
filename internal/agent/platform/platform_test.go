@@ -7,6 +7,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -14,8 +15,10 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 	"github.com/mbrosenberg/nodekeep/internal/agent/compose"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/rest"
@@ -96,7 +99,35 @@ func testPlatform(t *testing.T) *Platform {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	dir := t.TempDir()
-	return &Platform{Dir: dir, Version: "1.2.3", SocketDir: "/run/nodekeep", Store: db, Compose: &compose.Compose{Dir: filepath.Join(dir, "stacks"), RuntimeDir: dir}}
+	return &Platform{gateway: &atomic.Bool{}, Runner: tools{"28.0.0\n", "2.33.1\n"}, Dir: dir, Version: "1.2.3", SocketDir: "/run/nodekeep", Store: db, Compose: &compose.Compose{Dir: filepath.Join(dir, "stacks"), RuntimeDir: dir}}
+}
+
+// tools are the versions of Docker and of Compose.
+type tools struct{ docker, compose string }
+
+func (t tools) Output(_ context.Context, c command.Command) ([]byte, error) {
+	if c.Args[1] == "compose" {
+		return []byte(t.compose), nil
+	}
+	return []byte(t.docker), nil
+}
+
+func (tools) Stream(context.Context, command.Command, func(string)) error { return nil }
+
+func (tools) Pipe(context.Context, command.Command, io.Writer) error { return nil }
+
+func TestChoosesGateway(t *testing.T) {
+	p := testPlatform(t)
+	for versions, want := range map[tools]bool{
+		{"27.5.1\n", "2.40.0\n"}: false, {"28.0.0\n", "2.33.0\n"}: false, {"", ""}: false,
+		{"28.0.0-1~debian.13\n", "v2.33.1\n"}: true, {"29.1\n", "5.0.0\n"}: true,
+	} {
+		p.Runner = versions
+		if got, err := p.ChoosesGateway(t.Context()); err != nil || got != want {
+			t.Errorf("ChoosesGateway() with %+q = %v, %v", versions, got, err)
+		}
+		p.gateway.Store(false)
+	}
 }
 
 // Without CoreDNS, the names at home keep their addresses, and the internet knows the others.
@@ -174,9 +205,23 @@ func TestStacks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"tlschallenge=true", "aliasheadersstrategy=delete", "queryparameters.defaultmode=drop", "names.Sec-Fetch-Site=keep", "names.Cf-Ray=redact", "      photos-web:\n        aliases: *names", "  blog-web:\n    external: true"} {
+	for _, want := range []string{"tlschallenge=true", "aliasheadersstrategy=delete", "queryparameters.defaultmode=drop", "names.Sec-Fetch-Site=keep", "names.Cf-Ray=redact", "      photos-web:\n        aliases: *names", "  blog-web:\n    external: true", "gw_priority: 1"} {
 		if !strings.Contains(traefik.Files["compose.yaml"], want) {
 			t.Errorf("the stack of Traefik lacks %q:\n%s", want, traefik.Files["compose.yaml"])
+		}
+	}
+	// Older ones would not start Traefik with it.
+	p.Runner = tools{"27.5.1", "2.32.0"}
+	p.gateway.Store(false)
+	if old, err := p.Stack(t.Context(), Traefik); err != nil || strings.Contains(old.Files["compose.yaml"], "gw_priority") {
+		t.Errorf("the stack of Traefik for an old Docker: %v\n%s", err, old.Files["compose.yaml"])
+	}
+	for name, want := range map[string]string{
+		"photos.home.example.dev": "192.168.1.10:53", "home.example.dev": "192.168.1.10:53", "blog.example.com": "192.168.1.10:53", "nas": "192.168.1.10:53",
+		"example.dev": "", "api.example.com": "",
+	} {
+		if got := p.OwnServer(t.Context(), name); got != want {
+			t.Errorf("OwnServer(%s) = %q, want %q", name, got, want)
 		}
 	}
 	var config struct {

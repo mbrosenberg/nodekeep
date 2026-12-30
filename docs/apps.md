@@ -105,6 +105,39 @@ Some apps only take them in their own settings. Copy the values from the page of
 - **Programs that cannot open a page**, such as the app on a phone, do not get past the sign-in of Nodekeep. Choose **Only the app asks for the sign-in** at the address of the app. Nodekeep then lets everyone through to the app, so its own sign-in has to be right. The app also decides how long a sign-in lasts: somebody who leaves a group, or is blocked, can stay signed in there.
 - **`Renew`** makes a new secret. The old one does not work any more.
 
+## What it may connect to
+
+**Apps → the app → Connections** shows where the app has connected to outside of its own containers in the last 30 days, also to devices at home. Decide there what it may do:
+
+| Choice | What the app reaches |
+| --- | --- |
+| Everything | Everything. This is so for a new app. |
+| Only these | The names, addresses, and networks that you enter, one on each line |
+| Nothing outside | Nothing |
+
+A line can end with ports, and with TCP or UDP:
+
+```text
+api.example.com 443
+*.example.net
+192.168.1.0/24 80, 8000-8010 TCP
+```
+
+`*.example.net` stands for all names below `example.net`, but not for `example.net` itself. When you choose **Only these** for the first time, the list begins with what the app has used so far. Later, `Allow` adds one that is closed. Services can share an address, and then the list has all of their names that Nodekeep knows. Remove those that the app does not need.
+
+These always work: the containers of the app among each other, visitors through the address of the app, DNS, the web addresses of this node with the sign-in, and OpenBao if the app may read it. With a name in the list, the app starts again once, because its DNS questions then go to Nodekeep.
+
+It needs the firewall. While that is off, Nodekeep sees no connections, and no limit holds. The limits come back when you turn it on, and apps with names in their list restart then. A limit also needs Docker 28 or newer.
+
+The limit makes it harder for an app that somebody has broken into to send data away, or to attack your other devices. It does not stop everything:
+
+- **What you allow can carry data away**, such as a service where everyone can store files. DNS questions can carry a little too, because names always work.
+- **Whoever owns an allowed name decides where it leads**, also to a device at home. Behind a large provider, many names share an address. With one of them, the app reaches the others there too.
+- **The app still reaches the addresses of your other apps**, like any visitor. Those without a sign-in are open to it.
+- **A container without a network of its own has no limit**, such as one with `network_mode: host`. The page names it. A privileged container can get past every limit.
+- **A network that several apps share is weaker.** They reach each other, and one that is broken into can pretend to be another one there.
+- **For a moment, less works.** While Nodekeep itself restarts, an app with names in its list cannot look up any, and a network that is new stays closed.
+
 ## Update an app
 
 Every hour, the job "New versions" under Automation asks the registries whether there is a newer image. If there is, the app says so, and `Update` installs it. `Check` looks at once. The same goes for the services under Platform.

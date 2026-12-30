@@ -3,7 +3,9 @@ package platform
 import (
 	"context"
 	_ "embed"
+	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
@@ -23,6 +25,35 @@ var (
 	// toolPackages are the programs of the distribution that the agent uses.
 	toolPackages = []string{"ansible-core", "ca-certificates", "dpkg-repack", "git", "needrestart", "nftables", "openssh-client", "restic", "smartmontools"}
 )
+
+// ChoosesGateway reports whether Docker lets a container choose the network through which it
+// connects to the outside. Without that, Traefik could do so through the network of an app
+// with a limit.
+func (p *Platform) ChoosesGateway(ctx context.Context) (bool, error) {
+	if p.gateway.Load() {
+		return true, nil
+	}
+	for _, tool := range []struct {
+		version []string
+		least   [3]int
+	}{
+		{[]string{"docker", "version", "--format", "{{.Server.Version}}"}, [3]int{28, 0, 0}},
+		{[]string{"docker", "compose", "version", "--short"}, [3]int{2, 33, 1}},
+	} {
+		output, err := p.Runner.Output(ctx, command.Command{Args: tool.version})
+		if err != nil {
+			return false, err
+		}
+		var version [3]int
+		// Something can follow the number, such as "-1~debian".
+		_, _ = fmt.Sscanf(strings.TrimPrefix(string(output), "v"), "%d.%d.%d", &version[0], &version[1], &version[2])
+		if slices.Compare(version[:], tool.least[:]) < 0 {
+			return false, nil
+		}
+	}
+	p.gateway.Store(true)
+	return true, nil
+}
 
 // InstallTools installs Docker and the programs that the agent uses, unless they are
 // there already.

@@ -32,6 +32,7 @@ type Service struct {
 	joins       bool // whether it can be in a network of its own
 	restart     bool
 	logging     bool
+	dns         bool // whether it asks DNS servers of its own
 	environment map[string]string
 }
 
@@ -131,6 +132,7 @@ type resolved struct {
 		Logging     json.RawMessage `json:"logging"`
 		NetworkMode string          `json:"network_mode"`
 		Hostname    string          `json:"hostname"`
+		DNS         []string        `json:"dns"`
 		Networks    map[string]struct {
 			Aliases []string `json:"aliases"`
 		} `json:"networks"`
@@ -211,7 +213,7 @@ func define(app string, data []byte, dir string, protected []string) (Definition
 	}
 	for _, name := range slices.Sorted(maps.Keys(file.Services)) {
 		s := file.Services[name]
-		service := Service{Name: name, Container: s.ContainerName, Image: s.Image, environment: s.Environment, restart: s.Restart != "" || jobs[name], logging: s.Logging != nil, joins: s.NetworkMode == "", networks: slices.Sorted(maps.Keys(s.Networks))}
+		service := Service{Name: name, Container: s.ContainerName, Image: s.Image, environment: s.Environment, restart: s.Restart != "" || jobs[name], logging: s.Logging != nil, dns: len(s.DNS) > 0, joins: s.NetworkMode == "", networks: slices.Sorted(maps.Keys(s.Networks))}
 		if service.Container == "" {
 			service.Container = containerName(app, name)
 		}

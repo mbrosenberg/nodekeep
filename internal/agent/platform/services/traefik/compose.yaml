@@ -55,6 +55,11 @@ services:
       - [[ .Data ]]:/data
     networks:
       nodekeep:
+[[- if .Gateway ]]
+        # Whatever Traefik begins itself goes through this network, and never through that of an
+        # app, which can have a limit.
+        gw_priority: 1
+[[- end ]]
         aliases: &names
           - [[ .Host ]]
           - [[ .PeopleHost ]]

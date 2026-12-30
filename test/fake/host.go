@@ -46,6 +46,8 @@ type Host struct {
 	addresses []string
 	// rules are what nftables has loaded.
 	rules string
+	// connections are what nftables has noticed of the containers.
+	connections []Connection
 	// attackers are why nftables keeps somebody out, by address.
 	attackers map[string]string
 }
@@ -99,6 +101,12 @@ func (h *Host) Output(ctx context.Context, c command.Command) ([]byte, error) {
 		return []byte(`{"smart_status":{"passed":true},"temperature":{"current":41},"nvme_smart_health_information_log":{"percentage_used":3}}`), nil
 	case "ip", "ping", "hostnamectl", "timedatectl":
 		return h.configure(c.Args)
+	}
+	if c.Args[1] == "version" {
+		return []byte("28.5.0\n"), nil
+	}
+	if strings.Join(c.Args[1:], " ") == "compose version --short" {
+		return []byte("2.40.0\n"), nil
 	}
 	if len(c.Args) > 3 && c.Args[1] == "exec" {
 		h.mu.Lock()

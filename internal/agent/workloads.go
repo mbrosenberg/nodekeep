@@ -245,7 +245,7 @@ func (s *service) registerWorkloads() {
 			if err != nil {
 				return nil, err
 			}
-			plan.Steps = append(plan.Steps, s.appStep("Start "+strings.Join(outdated, " and ")+" with the current secrets", w.name, app, nil))
+			plan.Steps = append(plan.Steps, s.appStep("Start "+strings.Join(outdated, " and ")+" with the current settings", w.name, app, nil))
 			plan.Expect(func(ctx context.Context) error { return s.sameApp(ctx, w.name, version) })
 		}
 		for _, container := range w.containers {
@@ -315,8 +315,8 @@ func (s *service) registerWorkloads() {
 	})
 }
 
-// renewStep plans to start the stopped containers of w with Compose if one of them has older
-// secrets, because Docker would start it with these again. It returns their names.
+// renewStep plans to start the stopped containers of w with Compose if one of them is outdated,
+// because Docker would start it as it was. It returns their names.
 func (s *service) renewStep(ctx context.Context, w workload, plan *change.Plan) ([]string, error) {
 	outdated, err := s.outdated(ctx, w)
 	if err != nil || len(outdated) == 0 {
@@ -333,7 +333,7 @@ func (s *service) renewStep(ctx context.Context, w workload, plan *change.Plan) 
 			names, services = append(names, container.Name), append(services, container.Service)
 		}
 	}
-	plan.Steps = append(plan.Steps, change.Step{Title: "Start " + strings.Join(names, " and ") + " with the current secrets", Do: func(ctx context.Context, run *change.Run) error {
+	plan.Steps = append(plan.Steps, change.Step{Title: "Start " + strings.Join(names, " and ") + " with the current settings", Do: func(ctx context.Context, run *change.Run) error {
 		return s.Apps.Deploy(ctx, w.name, app, run.Log, services...)
 	}, Undo: func(ctx context.Context, run *change.Run) error {
 		var problems []error
@@ -346,22 +346,31 @@ func (s *service) renewStep(ctx context.Context, w workload, plan *change.Plan) 
 	return names, nil
 }
 
-// outdated returns the names of the containers that run with an older value of a secret.
+// outdated returns the names of the containers that have an older value of a secret, or ask
+// another address for names than they should.
 func (s *service) outdated(ctx context.Context, w workload) ([]string, error) {
-	if w.name == "" || w.service != nil || !slices.ContainsFunc(w.containers, func(c docker.Container) bool { return len(c.Secrets) > 0 }) {
+	if w.name == "" || w.service != nil {
 		return nil, nil
 	}
-	values, err := s.Apps.Values(ctx, w.name)
+	server, err := s.Apps.NamesServer(ctx, w.name)
 	if err != nil {
 		return nil, err
 	}
+	var values map[string]string
+	if slices.ContainsFunc(w.containers, func(c docker.Container) bool { return len(c.Secrets) > 0 }) {
+		if values, err = s.Apps.Values(ctx, w.name); err != nil {
+			return nil, err
+		}
+	}
 	var names []string
 	for _, container := range w.containers {
+		old := container.Names != server
 		for name, hash := range container.Secrets {
-			if value, ok := values[name]; ok && hash != apps.Hash(value) {
-				names = append(names, container.Name)
-				break
-			}
+			value, ok := values[name]
+			old = old || ok && hash != apps.Hash(value)
+		}
+		if old {
+			names = append(names, container.Name)
 		}
 	}
 	return names, nil
