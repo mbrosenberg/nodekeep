@@ -218,6 +218,7 @@ func (c *Client) digest(ctx context.Context, s *session, version string) (string
 type Config struct {
 	ExposedPorts map[string]struct{}
 	Volumes      map[string]struct{}
+	Labels       map[string]string
 }
 
 // ErrArchitecture means that an image does not run on the processor of this node.

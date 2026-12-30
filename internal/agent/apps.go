@@ -90,6 +90,13 @@ func (s *service) GetApp(ctx context.Context, req *connect.Request[nodekeepv1.Ge
 		Name: name, Title: a.app.Title, Compose: a.app.Compose, Version: int32(a.version), Composition: composition, //nolint:gosec // It counts up from one.
 		Source: sourceToProto(a.app.Source), SignOn: a.toProto(),
 	}
+	if item, err := s.sourceChange(ctx, name, a.app); err != nil {
+		return nil, err
+	} else if item != nil {
+		result.SourceChange = &nodekeepv1.SourceChange{
+			Id: item.ID, Ref: item.Source.Ref, Changes: item.Changes[:min(len(item.Changes), maxLines)], Compose: item.Compose, Conflicts: item.Conflicts[:min(len(item.Conflicts), maxLines)],
+		}
+	}
 	for _, route := range a.routes {
 		result.Routes = append(result.Routes, routeToProto(route))
 	}
@@ -122,7 +129,7 @@ func (s *service) ListAppVersions(ctx context.Context, req *connect.Request[node
 	}
 	response := &nodekeepv1.ListAppVersionsResponse{}
 	var newer *nodekeepv1.AppVersion
-	newerText := ""
+	newerText, newerSource := "", apps.Source{}
 	for _, document := range documents {
 		app, err := store.Decode[apps.App](document)
 		if err != nil {
@@ -130,10 +137,13 @@ func (s *service) ListAppVersions(ctx context.Context, req *connect.Request[node
 		}
 		if newer != nil {
 			lines := text.Diff(app.Compose, newerText)
+			if app.Source != newerSource {
+				lines = append([]string{"+# Compared with " + newerSource.Repository + " " + newerSource.Ref}, lines...)
+			}
 			newer.Changes = lines[:min(len(lines), maxLines)]
 		}
 		newer = &nodekeepv1.AppVersion{Version: int32(document.Version), CreateTime: timestamppb.New(document.CreatedAt), Actor: document.Actor} //nolint:gosec // It counts up from one.
-		newerText = app.Compose
+		newerText, newerSource = app.Compose, app.Source
 		if file, err := apps.Parse(app.Compose); err == nil {
 			newer.Images = file.Images()
 		}
@@ -231,10 +241,22 @@ func (s *service) registerApps() {
 	s.Changes.Handle("add_app", s.planAddApp)
 	s.Changes.Handle("remove_app", s.planRemoveApp)
 	s.Changes.Handle("set_app_version", s.planSetAppVersion)
+	s.Changes.Handle("update_workloads", s.planUpdateWorkloads)
 	s.Changes.Handle("edit_app", func(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 		request := c.GetEditApp()
 		return s.planAppVersion(ctx, user, "Edit", request.GetName(), request.GetVersion(), func(app *apps.App) error {
 			app.Compose = strings.TrimSpace(request.GetCompose()) + "\n"
+			if request.GetSourceChange() == "" {
+				return nil
+			}
+			item, err := s.sourceChange(ctx, request.GetName(), *app)
+			if err != nil {
+				return err
+			}
+			if item == nil || item.ID != request.GetSourceChange() {
+				return fault.New("The Compose file in the repository has changed once more. Open it again.")
+			}
+			app.Source = item.Source
 			return nil
 		})
 	})
@@ -329,6 +351,10 @@ func (s *service) appStep(title, name string, app apps.App, undo *apps.App) chan
 	return step
 }
 
+func restoreVersion(name string, version int) *nodekeepv1.Change {
+	return &nodekeepv1.Change{Change: &nodekeepv1.Change_RestoreAppVersion{RestoreAppVersion: &nodekeepv1.RestoreAppVersion{Name: name, Version: int32(version)}}} //nolint:gosec // It counts up from one.
+}
+
 // planAppVersion plans a new version of an app, which edit makes of the current one. seen
 // is the version that the user has seen, or zero.
 func (s *service) planAppVersion(ctx context.Context, user store.User, verb, name string, seen int32, edit func(*apps.App) error) (*change.Plan, error) {
@@ -344,8 +370,19 @@ func (s *service) planAppVersion(ctx context.Context, user store.User, verb, nam
 		return nil, err
 	}
 	samePins := maps.EqualFunc(before.Images, after.Images, platform.Pin.Equal)
+	save := change.Step{Title: "Save the new version", Do: func(ctx context.Context, _ *change.Run) error {
+		return s.Apps.Save(ctx, user.Actor(), name, after)
+	}, Undo: func(ctx context.Context, _ *change.Run) error { return s.Apps.Save(ctx, user.Actor(), name, before) }}
 	if before.Compose == after.Compose && samePins {
-		return nil, change.ErrNothing
+		if before.Source == after.Source {
+			return nil, change.ErrNothing
+		}
+		plan := &change.Plan{
+			Title: verb + " " + before.Title, Locks: []string{workloadLock(name)}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_WORKLOADS},
+			Undo: restoreVersion(name, version), Summary: before.Title + " goes on as it is.", Steps: []change.Step{save},
+		}
+		plan.Expect(func(ctx context.Context) error { return s.sameApp(ctx, name, version) })
+		return plan, nil
 	}
 	values, err := s.Apps.Values(ctx, name)
 	if err != nil {
@@ -378,7 +415,7 @@ func (s *service) planAppVersion(ctx context.Context, user store.User, verb, nam
 		Title: verb + " " + before.Title, Warnings: definition.Warnings,
 		Downtime: before.Title + " is not reachable for a few seconds.",
 		Locks:    []string{workloadLock(name)}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_WORKLOADS},
-		Undo:    &nodekeepv1.Change{Change: &nodekeepv1.Change_RestoreAppVersion{RestoreAppVersion: &nodekeepv1.RestoreAppVersion{Name: name, Version: int32(version)}}}, //nolint:gosec // It counts up from one.
+		Undo:    restoreVersion(name, version),
 		Summary: before.Title + " works.",
 	}
 	for _, route := range routes {
@@ -397,9 +434,7 @@ func (s *service) planAppVersion(ctx context.Context, user store.User, verb, nam
 	}
 	plan.Steps = append(plan.Steps,
 		s.appStep("Start "+before.Title+", and test it", name, after, &before),
-		change.Step{Title: "Save the new version", Do: func(ctx context.Context, _ *change.Run) error {
-			return s.Apps.Save(ctx, user.Actor(), name, after)
-		}, Undo: func(ctx context.Context, _ *change.Run) error { return s.Apps.Save(ctx, user.Actor(), name, before) }},
+		save,
 	)
 	plan.Expect(func(ctx context.Context) error { return s.sameApp(ctx, name, version) })
 	return plan, nil
@@ -447,6 +482,11 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 		// The data in the volumes fits the values of the containers, and not those that
 		// another app has left, or random ones.
 		maps.Copy(values, taken)
+	}
+	if app.Source.Repository != "" {
+		if app.Source.Repository, err = github.Name(app.Source.Repository); err != nil {
+			return nil, err
+		}
 	}
 	wanted := slices.DeleteFunc(slices.Clone(request.GetValues()), func(item *nodekeepv1.SecretValue) bool {
 		_, known := values[item.GetName()]
@@ -604,6 +644,9 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 		plan.Locks = append(plan.Locks, containerLocks(replaced)...)
 		// They stop as late as possible, and go when the app works.
 		steps = append(append([]change.Step{s.setAsideStep(replaced)}, steps...), s.removeOldStep(replaced))
+	}
+	if app.Source.Repository != "" {
+		steps = append(steps, s.rememberUpstream(name))
 	}
 	plan.Steps = append(plan.Steps, steps...)
 	plan.Expect(func(ctx context.Context) error {

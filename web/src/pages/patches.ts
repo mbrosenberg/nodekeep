@@ -18,9 +18,6 @@ export function stepFor(target: ScanTarget, patches: Patch[]): { kind: 'scan' | 
   return { kind: all.length > 0 ? 'patch' : 'nothing', patches: all }
 }
 
-/** What to think of before a version with a new first number. */
-export const majorNote = 'A new first number, so read its notes first'
-
 /** Says what a patch installs, such as "2.4.1 to 2.5.0". */
 export const versionsOf = ({ kind, from, to }: Patch) => (kind === PatchKind.REBUILD ? `${from}, built again` : `${from} to ${to}`)
 

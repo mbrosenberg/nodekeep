@@ -111,6 +111,7 @@ message Change {
     SwapBackupTargets swap_backup_targets = 83;
     SetAttackerBlocking set_attacker_blocking = 84;
     UnblockAttacker unblock_attacker = 85;
+    UpdateWorkloads update_workloads = 86;
   }
 }
 

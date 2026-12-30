@@ -32,6 +32,7 @@ const (
 	factReport   = "report"   // a scan.Report
 	factDetails  = "details"  // what the report leaves out, by vulnerability
 	factNewer    = "newer"    // a newerImage
+	factUpstream = "upstream" // the apps.Upstream of an app
 	factSeen     = "seen"     // since when a target has its findings
 	factUpgrades = "upgrades" // the packages that apt would install, for the node
 	factPending  = "pending"  // what still uses an older package, for the node
@@ -65,6 +66,8 @@ type newerImage struct {
 	Digest string `json:"digest"`
 	// Findings are what it has, or nil if it was not scanned.
 	Findings []scan.Finding `json:"findings"`
+	// Notes is the address of the page that says what is new, if Nodekeep knows it.
+	Notes string `json:"notes,omitempty"`
 }
 
 // securityDay is how it was at the end of a day.
@@ -735,7 +738,7 @@ func (v *securityView) proto(target *target, f scan.Finding) *nodekeepv1.Vulnera
 func (p *patch) proto() *nodekeepv1.Patch {
 	return &nodekeepv1.Patch{
 		Id: p.id, Title: p.title, Target: p.target.id, From: p.from, To: p.to, Kind: p.kind, Exploited: p.exploited, Major: p.major, Harmless: p.harmless(),
-		Risk: p.before, RemainingRisk: p.after,
+		Risk: p.before, RemainingRisk: p.after, NotesUrl: p.newer.Notes,
 		Critical: p.counts[scan.Critical], High: p.counts[scan.High], Medium: p.counts[scan.Medium], Low: p.counts[scan.Low] + p.counts[scan.Unknown],
 	}
 }

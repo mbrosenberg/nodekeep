@@ -396,6 +396,54 @@ func (f *File) ClosePorts(expose map[string][]int) {
 	}
 }
 
+// opens reports whether a service opens ports of the node.
+func (f *File) opens() bool { return f.ports() != "" }
+
+// ports returns the part of the file that opens ports of the node, or an empty text.
+func (f *File) ports() string {
+	services := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+	for _, name := range f.Services() {
+		node, err := f.service(name)
+		if err != nil {
+			continue
+		}
+		ports := value(node, "ports")
+		if ports != nil && ports.Alias != nil {
+			ports = ports.Alias
+		}
+		if ports != nil && len(ports.Content) > 0 {
+			service := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+			set(service, "ports", copied(ports))
+			set(services, name, service)
+		}
+	}
+	if len(services.Content) == 0 {
+		return ""
+	}
+	root := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+	set(root, "services", services)
+	return (&File{root: root}).String()
+}
+
+// exposed returns the ports inside the network of the app that its services name.
+func (f *File) exposed() map[string][]int {
+	ports := map[string][]int{}
+	for _, name := range f.Services() {
+		node, err := f.service(name)
+		if err != nil {
+			continue
+		}
+		if expose := value(node, "expose"); expose != nil {
+			for _, item := range expose.Content {
+				if port, err := strconv.Atoi(item.Value); err == nil {
+					ports[name] = append(ports[name], port)
+				}
+			}
+		}
+	}
+	return ports
+}
+
 // Detach removes the names that the file has chosen itself for containers, volumes, and
 // networks, so that the app can run twice.
 func (f *File) Detach() {

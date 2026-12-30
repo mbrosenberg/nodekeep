@@ -337,3 +337,41 @@ test('looks for newer versions of one app, and of all', async ({ page }) => {
   await page.goto('/apps/photos')
   await expect(page.getByRole('button', { name: 'Update Photos' })).toBeVisible()
 })
+
+test('updates all services at once, and leads to the release notes', async ({ page }) => {
+  await scan(page)
+  await page.goto('/apps')
+  await expect(page.getByRole('row', { name: /photos-web/ }).getByRole('link', { name: 'release notes' })).toHaveAttribute('href', 'https://github.com/example/photos/releases/tag/v2.4.1')
+  await page.goto('/platform')
+  await expect(page.getByRole('row', { name: /Traefik/ })).toContainText('v3.8.4 is there')
+  await page.getByRole('button', { name: /^Update all/ }).click()
+  await ended(page, /^Update .*Traefik/)
+  await page.goto('/platform')
+  await expect(page.getByRole('row', { name: /Traefik/ })).not.toContainText('v3.8.4 is there')
+
+  // Other tests need the older versions.
+  await page.goBack()
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await ended(page, /^Undo: Update/)
+})
+
+test('takes over what is new in the Compose file of a repository', async ({ page }) => {
+  await scan(page)
+  await page.goto('/apps')
+  await page.getByRole('link', { name: 'compose.yaml has changed in its repository' }).click()
+  await expect(page.getByRole('region', { name: 'New in example/photos' })).toContainText('+      TITLE: Family photos')
+  await expect(page.getByRole('region', { name: 'Not in this file yet' })).toContainText('+      TITLE: Family photos')
+  const file = page.getByRole('textbox', { name: 'compose.yaml' })
+  await expect(file).toHaveValue(/TITLE: Our photos[^]*cache:/)
+  await page.getByRole('button', { name: 'Save' }).click()
+  await ended(page, 'Edit Photos')
+  await page.goto('/apps/photos')
+  await expect(page.getByText('compose.yaml has changed in example/photos')).toBeHidden()
+
+  // Other tests need the older file.
+  await page.goBack()
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await ended(page, 'Undo: Edit Photos')
+  await page.goto('/apps/photos')
+  await expect(page.getByText('compose.yaml has changed in example/photos')).toBeVisible()
+})
