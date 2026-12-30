@@ -60,7 +60,7 @@ export function TextField({ title, value, onChange, hint, placeholder, secret, r
 }
 
 /** Several values, each on a line of its own. */
-export function LinesField({ title, value, onChange, hint, placeholder, required }: Omit<TextFieldProps, 'secret' | 'numeric'>) {
+export function LinesField({ title, value, onChange, hint, placeholder }: Omit<TextFieldProps, 'secret' | 'numeric' | 'required'>) {
   return (
     <Field title={title} hint={hint}>
       {(props) => (
@@ -68,7 +68,6 @@ export function LinesField({ title, value, onChange, hint, placeholder, required
           {...props}
           autoCapitalize="off"
           spellCheck={false}
-          required={required}
           placeholder={placeholder}
           rows={Math.max(2, value.split('\n').length)}
           value={value}

@@ -15,17 +15,12 @@ import (
 	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/atomicfile"
-	"github.com/mbrosenberg/nodekeep/internal/agent/wait"
-
 	"github.com/mbrosenberg/nodekeep/internal/agent/pocketid"
-	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
-	"github.com/mbrosenberg/nodekeep/internal/agentclient"
+	"github.com/mbrosenberg/nodekeep/internal/agent/wait"
 )
 
 const (
-	// kindCallbacks is the kind of the fact that remembers what Pocket ID knows.
-	kindCallbacks = "callbacks"
 	// AdminGroup has the people who can change the node.
 	AdminGroup = "nodekeep-admins"
 	// SetupLifetime is how long a link works that lets someone add a passkey.
@@ -123,56 +118,14 @@ func (p *Platform) pocketIDValues(ctx context.Context) (map[string]string, error
 
 // SetUpSignIn prepares Pocket ID for Nodekeep.
 func (p *Platform) SetUpSignIn(ctx context.Context) error {
-	settings, err := p.Settings(ctx)
-	if err != nil {
-		return err
-	}
 	if err := p.People.Configure(ctx); err != nil {
 		return err
 	}
-	if err := p.People.SaveApp(ctx, pocketid.App{ID: agentclient.ClientID, Name: "Nodekeep", CallbackURLs: []string{settings.URL() + agentclient.CallbackPath}, LaunchURL: settings.URL()}); err != nil {
+	if err := p.saveClients(ctx, true); err != nil {
 		return err
 	}
-	if err := errors.Join(p.saveCallbacks(ctx, true), p.saveClients(ctx, true)); err != nil {
-		return err
-	}
-	_, err = p.adminGroup(ctx)
+	_, err := p.adminGroup(ctx)
 	return err
-}
-
-// saveCallbacks tells Pocket ID which addresses have a sign-in in front of them. Unless
-// always is set, it asks Pocket ID only if they have changed.
-func (p *Platform) saveCallbacks(ctx context.Context, always bool) error {
-	settings, err := p.Settings(ctx)
-	if err != nil {
-		return err
-	}
-	routes, err := p.Routes(ctx)
-	if err != nil {
-		return err
-	}
-	// The one of Nodekeep leads nowhere. It keeps the list from being empty.
-	callbacks := []string{agentclient.VisitCallbackURL(settings.Host())}
-	for _, route := range routes {
-		if !route.Open() {
-			callbacks = append(callbacks, agentclient.VisitCallbackURL(route.Host))
-		}
-	}
-	last, err := store.OptionalFact[[]string](ctx, p.Store, kindCallbacks, "apps")
-	if err != nil {
-		return err
-	}
-	if !always && slices.Equal(last, callbacks) {
-		return nil
-	}
-	// Pocket ID may have changed them even if it does not answer. An undo has to tell it again.
-	if err := p.Store.SaveFact(ctx, kindCallbacks, "apps", []string{}); err != nil {
-		return err
-	}
-	if err := p.People.SaveApp(ctx, pocketid.App{ID: agentclient.AppsClientID, Name: "Your apps", CallbackURLs: callbacks, LaunchURL: settings.URL() + "/start"}); err != nil {
-		return err
-	}
-	return p.Store.SaveFact(ctx, kindCallbacks, "apps", callbacks)
 }
 
 func (p *Platform) adminGroup(ctx context.Context) (pocketid.Group, error) {

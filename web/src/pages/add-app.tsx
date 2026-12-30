@@ -7,7 +7,7 @@ import { Button, ButtonLink } from '../ui/action'
 import { Choice, CodeField, Fields, TextField, Toggle } from '../ui/form'
 import { Load, Note, Page, Section } from '../ui/parts'
 import { usePropose } from '../ui/propose'
-import { callbacksIn, signOnVariables } from './callbacks'
+import { callbacksIn } from './callbacks'
 import { Findings } from './compose-check'
 import { GitHub, Repositories } from './github'
 import { RouteFields } from './route-fields'
@@ -113,10 +113,10 @@ function SetUpApp({ app, draft, takeOver, onBack }: { app: App; draft: DraftAppR
   // Only the draft knows the values of a container that the app replaces.
   const known = app.composition?.variables.filter((variable) => variable.hasValue).map(({ name }) => name) ?? []
   const missing = found?.variables.filter((variable) => !variable.hasValue && !known.includes(variable.name)) ?? []
-  const signsIn = missing.some(({ name }) => signOnVariables.includes(name))
+  const signsIn = missing.some(({ signOn }) => signOn)
   const callbacks = signsIn && address ? callbacksIn(callbackText) : []
   // With a callback, Nodekeep knows the values of the single sign-on.
-  const asked = missing.filter(({ name }) => callbacks.length === 0 || !signOnVariables.includes(name))
+  const asked = missing.filter(({ signOn }) => callbacks.length === 0 || !signOn)
   const opens = found?.services.flatMap((service) => service.publishedPorts) ?? []
   const save = (event: FormEvent) => {
     event.preventDefault()
@@ -164,8 +164,8 @@ function SetUpApp({ app, draft, takeOver, onBack }: { app: App; draft: DraftAppR
         {asked.length > 0 && (
           <Section title="Secrets it asks for" note="Leave one empty, and Nodekeep makes a random value">
             <Fields>
-              {asked.map(({ name }) => (
-                <TextField key={name} title={name} secret value={values[name] ?? ''} onChange={(value) => setValues({ ...values, [name]: value })} />
+              {asked.map(({ name, signOn }) => (
+                <TextField key={name} title={name} secret required={signOn} value={values[name] ?? ''} onChange={(value) => setValues({ ...values, [name]: value })} />
               ))}
             </Fields>
           </Section>

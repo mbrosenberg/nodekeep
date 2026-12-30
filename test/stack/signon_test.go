@@ -1,6 +1,7 @@
 package stack
 
 import (
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -61,7 +62,11 @@ func TestSignOn(t *testing.T) {
 		t.Errorf("client = %v", client)
 	}
 	signOn := b.app("photos").GetSignOn()
-	if signOn.GetUsed() || len(signOn.GetCallbacks()) != 2 || signOn.GetVariables()[0].GetValue() != "https://id.home.example.dev" || signOn.GetVariables()[1].GetValue() != "app-photos" {
+	variables := map[string]string{}
+	for _, variable := range signOn.GetVariables() {
+		variables[variable.GetName()] = variable.GetValue()
+	}
+	if want := map[string]string{platform.SignOnIssuer: "https://id.home.example.dev", platform.SignOnClient: "app-photos", platform.SignOnSecret: ""}; !maps.Equal(variables, want) || signOn.GetUsed() || len(signOn.GetCallbacks()) != 2 {
 		t.Errorf("sign-on = %v", signOn)
 	}
 
@@ -76,13 +81,10 @@ func TestSignOn(t *testing.T) {
 	}
 
 	// Only Nodekeep changes the values, because Pocket ID has to know them.
-	set := func(name string) *nodekeepv1.Change {
-		return &nodekeepv1.Change{Change: &nodekeepv1.Change_SetSecrets{SetSecrets: &nodekeepv1.SetSecrets{Path: "apps/photos", Values: []*nodekeepv1.SecretValue{{Name: name, Value: "another-value"}}}}}
-	}
-	if problem := b.refused(set(platform.SignOnSecret)); !strings.Contains(problem, "single sign-on") {
+	if problem := b.refused(setSecret("apps/photos", platform.SignOnSecret, "another-value")); !strings.Contains(problem, "single sign-on") {
 		t.Errorf("problem = %q", problem)
 	}
-	run := b.must(set("OTHER"))
+	run := b.must(setSecret("apps/photos", "OTHER", "another-value"))
 	b.must(renewSignOn("photos"))
 	now := checkSignOn(t, s, "photos", "photos-web")
 	b.undo(run)
@@ -144,6 +146,11 @@ func TestAppSignsIn(t *testing.T) {
 	if resp, _ := visitor.get("/"); resp.StatusCode != http.StatusSeeOther {
 		t.Errorf("without a single sign-on = %d", resp.StatusCode)
 	}
+	if plan := b.plan(setSignOn("photos", "/callback")); !slices.ContainsFunc(plan.GetWarnings(), func(warning string) bool {
+		return strings.HasPrefix(warning, "Only the app asks for the sign-in at photos.home.example.dev")
+	}) {
+		t.Errorf("warnings = %q", plan.GetWarnings())
+	}
 	b.undo(run)
 	if resp, _ := visitor.get("/"); resp.StatusCode != http.StatusOK {
 		t.Errorf("after the undo = %d", resp.StatusCode)
@@ -178,7 +185,7 @@ func TestAddAppWithSignOn(t *testing.T) {
 		Route:   &nodekeepv1.Route{Host: "wiki.home.example.dev", Container: "wiki-web", Port: 8080, Access: nodekeepv1.Access_ACCESS_EVERYONE},
 	}
 	// A random issuer would not work.
-	if problem := b.refused(addApp(request)); !strings.Contains(problem, "callbacks") {
+	if problem := b.refused(addApp(request)); !strings.Contains(problem, "A random value does not work") {
 		t.Errorf("problem = %q", problem)
 	}
 	request.Callbacks = []string{"/callback"}
@@ -197,6 +204,9 @@ func TestRestoreSignOn(t *testing.T) {
 	s, b, _ := withBackups(t)
 	b.must(setSignOn("photos", "/callback"))
 	b.useSignOn()
+	route := b.address("photos.home.example.dev").GetRoute()
+	route.AppSignsIn = true
+	b.must(setRoute(route.GetHost(), route))
 	b.must(backUp("photos"))
 	id := b.saved("photos")[0].GetId()
 
@@ -213,6 +223,9 @@ func TestRestoreSignOn(t *testing.T) {
 	if checkSignOn(t, s, "photos-restored", "photos-restored-web") == now {
 		t.Error("the copy has the secret of the app")
 	}
+	if b.address("photos-restored.home.example.dev").GetRoute().GetAppSignsIn() {
+		t.Error("the address of the copy asks for no sign-in")
+	}
 	b.undo(run)
 	if s.People.Client("app-photos-restored") != nil || s.People.Client("app-photos") == nil {
 		t.Error("the undo has not removed the client of the copy alone")
@@ -224,4 +237,7 @@ func TestRestoreSignOn(t *testing.T) {
 	}
 	b.must(restoreApp(id, false))
 	checkSignOn(t, s, "photos", "photos-web")
+	if !b.address("photos.home.example.dev").GetRoute().GetAppSignsIn() {
+		t.Error("the address asks for the sign-in itself")
+	}
 }

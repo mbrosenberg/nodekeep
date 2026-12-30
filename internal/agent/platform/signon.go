@@ -1,19 +1,24 @@
 package platform
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"maps"
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/pocketid"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
+	"github.com/mbrosenberg/nodekeep/internal/agentclient"
+	"github.com/mbrosenberg/nodekeep/internal/text"
 )
 
 // What an app gets for its single sign-on. It is among the secrets of the app.
@@ -27,12 +32,17 @@ const (
 // changes them.
 var SignOnNames = []string{SignOnIssuer, SignOnClient, SignOnSecret}
 
+// ForSignOn reports whether a variable is for the single sign-on of an app.
+func ForSignOn(name string) bool { return slices.Contains(SignOnNames, name) }
+
 const (
-	// kindClients is the kind of the fact that remembers which apps Pocket ID knows.
+	// kindClients is the kind of the fact that remembers what Pocket ID knows.
 	kindClients = "clients"
 	// clientPrefix keeps the names of apps apart from the clients of Nodekeep itself.
 	clientPrefix = "app-"
 	maxCallbacks = 20
+	// maxClientName is how much room Pocket ID has for a name.
+	maxClientName = 50
 	// minSecret is how long a secret has to be for Pocket ID.
 	minSecret = 16
 )
@@ -83,12 +93,9 @@ func checkCallback(callback string) error {
 	return nil
 }
 
-// URLs returns the callbacks for the addresses of an app. Without an address there are none.
+// URLs returns the callbacks for the addresses of an app.
 func (s SignOn) URLs(routes []Route) []string {
 	var urls []string
-	if len(routes) == 0 {
-		return nil
-	}
 	for _, callback := range s.Callbacks {
 		if !strings.HasPrefix(callback, "/") {
 			urls = append(urls, callback)
@@ -123,14 +130,17 @@ func SignOnValues(settings Settings, app, secret string) map[string]string {
 // WithoutSignOn returns the secrets of an app without what it had for its single sign-on.
 func WithoutSignOn(values map[string]string) map[string]string {
 	left := maps.Clone(values)
-	maps.DeleteFunc(left, func(name, _ string) bool { return slices.Contains(SignOnNames, name) })
+	maps.DeleteFunc(left, func(name, _ string) bool { return ForSignOn(name) })
 	return left
 }
 
-// SignOn returns the single sign-on of an app, and whether it has one.
-func (p *Platform) SignOn(ctx context.Context, app string) (SignOn, bool, error) {
+// SignOn returns the single sign-on of an app and its version, or nil if the app has none.
+func (p *Platform) SignOn(ctx context.Context, app string) (*SignOn, int, error) {
 	signOn, version, err := store.Optional[SignOn](ctx, p.Store, KindSignOn, app)
-	return signOn, version > 0, err
+	if version == 0 {
+		return nil, 0, err
+	}
+	return &signOn, version, err
 }
 
 // SignOns returns the single sign-on of each app that has one.
@@ -144,13 +154,13 @@ func (p *Platform) SaveSignOn(ctx context.Context, actor, app string, signOn *Si
 	if signOn != nil {
 		return store.Save(ctx, p.Store, actor, KindSignOn, app, *signOn)
 	}
-	if _, on, err := p.SignOn(ctx, app); err != nil || !on {
+	if before, _, err := p.SignOn(ctx, app); err != nil || before == nil {
 		return err
 	}
 	return store.Remove(ctx, p.Store, actor, KindSignOn, app)
 }
 
-// client is what Pocket ID has to know about an app.
+// client is what Pocket ID has to know about something that signs people in.
 type client struct {
 	pocketid.App
 	// Groups are the names of the groups.
@@ -163,80 +173,80 @@ func (c client) hash() (string, error) {
 	return hex.EncodeToString(sum[:]), err
 }
 
-// saveClients tells Pocket ID which apps sign people in, and gives these apps what they need
-// for it. Unless always is set, it asks Pocket ID only if something has changed. The apps
-// themselves notice it when they start again.
+// saveClients tells Pocket ID who signs people in: Nodekeep, and the apps with a single
+// sign-on, which also get what they need for it. Unless always is set, it asks Pocket ID only
+// if something has changed. The apps themselves notice it when they start again.
 func (p *Platform) saveClients(ctx context.Context, always bool) error {
 	p.clients.Lock()
 	defer p.clients.Unlock()
-	known, err := store.OptionalFact[map[string]string](ctx, p.Store, kindClients, "apps")
-	if err != nil {
-		return err
-	}
-	wanted, err := p.wantedClients(ctx)
+	known, err := store.OptionalFact[map[string]string](ctx, p.Store, kindClients, "")
 	if err != nil {
 		return err
 	}
 	if known == nil {
 		known = map[string]string{}
 	}
-	save := func() error { return p.Store.SaveFact(ctx, kindClients, "apps", known) }
-	for _, app := range slices.Sorted(maps.Keys(known)) {
-		if _, ok := wanted[app]; ok {
+	wanted, err := p.wantedClients(ctx)
+	if err != nil {
+		return err
+	}
+	save := func() error { return p.Store.SaveFact(ctx, kindClients, "", known) }
+	var problems []error
+	for _, id := range slices.Sorted(maps.Keys(known)) {
+		if slices.ContainsFunc(wanted, func(c client) bool { return c.ID == id }) {
 			continue
 		}
-		if err := p.People.DeleteApp(ctx, clientPrefix+app); err != nil {
-			return err
+		if err := p.People.DeleteApp(ctx, id); err != nil {
+			problems = append(problems, err)
+			continue
 		}
-		delete(known, app)
-		if err := save(); err != nil {
-			return err
-		}
+		delete(known, id)
+		problems = append(problems, save())
 	}
-	var groups []pocketid.Group
-	for _, app := range slices.Sorted(maps.Keys(wanted)) {
-		next := wanted[app]
+	groups := sync.OnceValues(func() ([]pocketid.Group, error) { return p.People.Groups(ctx) })
+	for _, next := range wanted {
 		hash, err := next.hash()
 		if err != nil {
 			return err
 		}
-		if !always && known[app] == hash {
+		if !always && known[next.ID] == hash {
 			continue
 		}
-		// Pocket ID may have changed something even if it does not answer.
-		known[app] = ""
+		// Pocket ID may have changed something even if it does not answer. An undo has to
+		// tell it again.
+		known[next.ID] = ""
 		if err := save(); err != nil {
 			return err
 		}
-		if next.Restricted && groups == nil {
-			if groups, err = p.People.Groups(ctx); err != nil {
-				return err
-			}
+		if err := p.saveClient(ctx, next, groups); err != nil {
+			problems = append(problems, err)
+			continue
 		}
-		next.GroupIDs = []string{}
-		for _, group := range groups {
-			if slices.Contains(next.Groups, group.Name) {
-				next.GroupIDs = append(next.GroupIDs, group.ID)
-			}
-		}
-		if err := p.People.SaveApp(ctx, next.App); err != nil {
-			return err
-		}
-		known[app] = hash
-		if err := save(); err != nil {
-			return err
-		}
+		known[next.ID] = hash
+		problems = append(problems, save())
 	}
-	return nil
+	return errors.Join(problems...)
 }
 
-// wantedClients returns what Pocket ID has to know, by the name of the app. An app without
-// an address is not among them: Pocket ID would take the first callback that somebody uses.
-func (p *Platform) wantedClients(ctx context.Context) (map[string]client, error) {
-	signOns, err := p.SignOns(ctx)
-	if err != nil || len(signOns) == 0 {
-		return nil, err
+func (p *Platform) saveClient(ctx context.Context, c client, groups func() ([]pocketid.Group, error)) error {
+	if c.Restricted {
+		all, err := groups()
+		if err != nil {
+			return err
+		}
+		c.GroupIDs = []string{}
+		for _, group := range all {
+			if slices.Contains(c.Groups, group.Name) {
+				c.GroupIDs = append(c.GroupIDs, group.ID)
+			}
+		}
 	}
+	return p.People.SaveApp(ctx, c.App)
+}
+
+// wantedClients returns what Pocket ID has to know. An app without an address is not among
+// it: Pocket ID would take the first callback that somebody uses.
+func (p *Platform) wantedClients(ctx context.Context) ([]client, error) {
 	settings, err := p.Settings(ctx)
 	if err != nil {
 		return nil, err
@@ -245,12 +255,26 @@ func (p *Platform) wantedClients(ctx context.Context) (map[string]client, error)
 	if err != nil {
 		return nil, err
 	}
+	signOns, err := p.SignOns(ctx)
+	if err != nil {
+		return nil, err
+	}
 	titles, err := store.LoadAll[struct{ Title string }](ctx, p.Store, KindApp)
 	if err != nil {
 		return nil, err
 	}
-	wanted := map[string]client{}
-	for app, signOn := range signOns {
+	// The one of Nodekeep leads nowhere. It keeps the list from being empty.
+	visits := []string{agentclient.VisitCallbackURL(settings.Host())}
+	for _, route := range routes {
+		if !route.Open() {
+			visits = append(visits, agentclient.VisitCallbackURL(route.Host))
+		}
+	}
+	wanted := []client{
+		{App: pocketid.App{ID: agentclient.ClientID, Name: "Nodekeep", CallbackURLs: []string{settings.URL() + agentclient.CallbackPath}, LaunchURL: settings.URL()}},
+		{App: pocketid.App{ID: agentclient.AppsClientID, Name: "Your apps", CallbackURLs: visits, LaunchURL: settings.URL() + "/start"}},
+	}
+	for _, app := range slices.Sorted(maps.Keys(signOns)) {
 		secret, err := p.signOnSecret(ctx, settings, app)
 		if err != nil {
 			return nil, err
@@ -259,16 +283,11 @@ func (p *Platform) wantedClients(ctx context.Context) (map[string]client, error)
 		if len(own) == 0 {
 			continue
 		}
-		title := titles[app].Title
-		if title == "" {
-			title = app
-		}
 		groups, restricted := SignOnGroups(own)
-		wanted[app] = client{Groups: groups, App: pocketid.App{
-			// Pocket ID has room for so many letters.
-			ID: clientPrefix + app, Name: string([]rune(title)[:min(len([]rune(title)), 50)]),
-			CallbackURLs: signOn.URLs(own), LaunchURL: "https://" + own[0].Host, Restricted: restricted, Secret: secret,
-		}}
+		wanted = append(wanted, client{Groups: groups, App: pocketid.App{
+			ID: clientPrefix + app, Name: text.Truncate(cmp.Or(titles[app].Title, app), maxClientName), CallbackURLs: signOns[app].URLs(own),
+			LaunchURL: "https://" + own[0].Host, Restricted: restricted, Secret: secret,
+		}})
 	}
 	return wanted, nil
 }
@@ -285,6 +304,10 @@ func (p *Platform) signOnSecret(ctx context.Context, settings Settings, app stri
 	if len(secret) < minSecret {
 		secret = RandomSecret()
 	}
-	maps.Copy(values, SignOnValues(settings, app, secret))
-	return secret, p.Vault.Replace(ctx, path, values)
+	wanted := maps.Clone(values)
+	maps.Copy(wanted, SignOnValues(settings, app, secret))
+	if maps.Equal(wanted, values) {
+		return secret, nil
+	}
+	return secret, p.Vault.Replace(ctx, path, wanted)
 }

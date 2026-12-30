@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
-	"strings"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
@@ -33,11 +32,8 @@ func routeToProto(route platform.Route) *nodekeepv1.Route {
 // describeAccess says who can open an address.
 func describeAccess(route platform.Route) string {
 	who := "Everyone, without a sign-in"
-	switch route.Access {
-	case platform.AccessGroups:
-		who = strings.Join(route.Groups, ", ")
-	case platform.AccessEveryone:
-		who = "Everyone who has an account"
+	if route.Access != platform.AccessPublic {
+		who = describeSignOn([]platform.Route{route})
 	}
 	if route.LeavesSignIn() {
 		who += ", after a sign-in at the app"
@@ -59,9 +55,11 @@ func (s *service) checkRoute(ctx context.Context, app, old string, wanted *nodek
 		Host: wanted.GetHost(), App: app, Container: wanted.GetContainer(), Port: int(wanted.GetPort()),
 		Groups: slices.Clone(wanted.GetGroups()), Internet: wanted.GetInternet(), AppSignsIn: wanted.GetAppSignsIn(),
 	}
-	if _, route.SignOn, err = s.Platform.SignOn(ctx, app); err != nil {
+	signOn, _, err := s.Platform.SignOn(ctx, app)
+	if err != nil {
 		return platform.Route{}, err
 	}
+	route.SignOn = signOn != nil
 	if wanted.GetHttps() {
 		route.Scheme = "https"
 	}

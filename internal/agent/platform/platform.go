@@ -145,7 +145,7 @@ type Platform struct {
 
 	// record keeps the job for the record on the internet apart from a run that removes it.
 	record *sync.Mutex
-	// clients is held while Pocket ID hears about the apps that sign people in.
+	// clients is held while Pocket ID hears who signs people in.
 	clients *sync.Mutex
 }
 
@@ -209,7 +209,8 @@ func (p *Platform) Route(ctx context.Context, host string) (Route, error) {
 	if err != nil {
 		return route, err
 	}
-	_, route.SignOn, err = p.SignOn(ctx, route.App)
+	signOn, _, err := p.SignOn(ctx, route.App)
+	route.SignOn = signOn != nil
 	return route, err
 }
 
@@ -406,7 +407,7 @@ func (p *Platform) Refresh(ctx context.Context) error {
 			config = stack.Files[routesFile]
 		}
 	}
-	return errors.Join(p.saveCallbacks(ctx, false), p.saveClients(ctx, false), p.waitForRoutes(ctx, config))
+	return errors.Join(p.saveClients(ctx, false), p.waitForRoutes(ctx, config))
 }
 
 // prepare creates what a service needs before its first start. It changes nothing that

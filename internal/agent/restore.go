@@ -295,10 +295,7 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 		plan.Steps = append(plan.Steps, start, save)
 	} else {
 		plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveApp{RemoveApp: &nodekeepv1.RemoveApp{Name: r.name}}}
-		s.addAddresses(ctx, user, plan, r.record.Routes)
-		if signOn != nil {
-			plan.Steps = append(plan.Steps, s.signOnStep(user, r.name, signOn))
-		}
+		s.addAddresses(ctx, user, plan, r.name, r.record.Routes, signOn)
 		if len(r.record.Access.Services) > 0 {
 			plan.Warnings = append(plan.Warnings, title+" can ask OpenBao for its secrets again.")
 			plan.Steps = append(plan.Steps, change.Step{Title: "Let it ask OpenBao for its secrets", Do: func(ctx context.Context, _ *change.Run) error {
@@ -349,18 +346,23 @@ func (s *service) readBackups(ctx context.Context, run *change.Run) {
 	}
 }
 
-// addAddresses plans the addresses of an app that comes back. Something else can have one of
-// them by now.
-func (s *service) addAddresses(ctx context.Context, user store.User, plan *change.Plan, routes []platform.Route) {
+// addAddresses plans the addresses of an app that comes back, and its single sign-on, if it
+// had one. Something else can have one of the addresses by now.
+func (s *service) addAddresses(ctx context.Context, user store.User, plan *change.Plan, app string, routes []platform.Route, signOn *platform.SignOn) {
 	plan.Locks, plan.Topics = append(plan.Locks, networkLock), append(plan.Topics, nodekeepv1.Topic_TOPIC_NETWORK)
 	for _, wanted := range routes {
+		wanted.SignOn = signOn != nil
 		route, err := s.checkRoute(ctx, wanted.App, "", routeToProto(wanted))
 		if err != nil {
 			plan.Warnings = append(plan.Warnings, fmt.Sprintf("%s does not come back. %s", wanted.Host, text.Sentence(err.Error())))
 			continue
 		}
+		route.SignOn = wanted.SignOn
 		plan.Differences = append(plan.Differences, &nodekeepv1.Difference{Label: "Address", After: "https://" + route.Host + ", " + describeAccess(route)})
 		plan.Steps = append(plan.Steps, s.routeStep("Save the address "+route.Host, user, nil, &route))
+	}
+	if signOn != nil {
+		plan.Steps = append(plan.Steps, s.signOnStep(user, app, signOn))
 	}
 }
 
@@ -431,6 +433,7 @@ func (s *service) planRestoreBeside(ctx context.Context, user store.User, plan *
 	}}, {Title: "Bring back its data", Do: func(ctx context.Context, run *change.Run) error {
 		return s.restoreFiles(ctx, r, run)
 	}, Undo: func(ctx context.Context, run *change.Run) error { return s.removeRestored(ctx, r, run) }}}
+	var routes []platform.Route
 	if len(r.record.Routes) > 0 {
 		settings, err := s.Platform.Settings(ctx)
 		if err != nil {
@@ -444,12 +447,10 @@ func (s *service) planRestoreBeside(ctx context.Context, user store.User, plan *
 		}
 		// Nobody but administrators should take it for the real one.
 		route.App, route.Host, route.Internet = r.name, r.name+"."+settings.Domain, false
-		route.Access, route.Groups = platform.AccessGroups, []string{platform.AdminGroup}
-		s.addAddresses(ctx, user, plan, []platform.Route{route})
+		route.Access, route.Groups, route.AppSignsIn = platform.AccessGroups, []string{platform.AdminGroup}, false
+		routes = append(routes, route)
 	}
-	if signOn != nil {
-		plan.Steps = append(plan.Steps, s.signOnStep(user, r.name, signOn))
-	}
+	s.addAddresses(ctx, user, plan, r.name, routes, signOn)
 	plan.Steps = append(plan.Steps, change.Step{Title: "Start it, and test it", Do: func(ctx context.Context, run *change.Run) error {
 		return s.Apps.Deploy(ctx, r.name, r.app, run.Log)
 	}}, s.saveRestoredStep(user, r), s.refreshStep())

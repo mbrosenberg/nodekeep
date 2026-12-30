@@ -69,7 +69,7 @@ func (s *service) composition(ctx context.Context, name, content string, values 
 	}
 	for _, item := range file.References() {
 		_, known := values[item.Name]
-		result.Variables = append(result.Variables, &nodekeepv1.Variable{Name: item.Name, HasValue: known || item.Default})
+		result.Variables = append(result.Variables, &nodekeepv1.Variable{Name: item.Name, HasValue: known || item.Default, SignOn: platform.ForSignOn(item.Name)})
 	}
 	return result, nil
 }
@@ -350,10 +350,14 @@ func (s *service) planAppVersion(ctx context.Context, user store.User, verb, nam
 		return !slices.ContainsFunc(definition.Services, func(service apps.Service) bool { return service.Image == image })
 	})
 	if missing := apps.Missing(file, values); len(missing) > 0 {
-		if slices.Contains(platform.SignOnNames, missing[0]) {
-			return nil, fault.Newf("Turn on the single sign-on of %s first. It has the value of %s.", before.Title, missing[0])
+		var problems []string
+		if i := slices.IndexFunc(missing, platform.ForSignOn); i >= 0 {
+			problems = append(problems, fmt.Sprintf("Turn on the single sign-on of %s first. It has the value of %s.", before.Title, missing[i]))
 		}
-		return nil, fault.Newf("Add a value for %s in Secrets first.", strings.Join(missing, ", "))
+		if others := slices.DeleteFunc(missing, platform.ForSignOn); len(others) > 0 {
+			problems = append(problems, fmt.Sprintf("Add a value for %s in Secrets first.", strings.Join(others, ", ")))
+		}
+		return nil, fault.New(strings.Join(problems, " "))
 	}
 	routes, err := s.Platform.RoutesOf(ctx, name)
 	if err != nil {
@@ -438,19 +442,11 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 			return known && item.GetValue() == ""
 		})
 	}
-	if err := addValues(values, wanted); err != nil {
-		return nil, err
-	}
 	settings, err := s.Platform.Settings(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var signOn *platform.SignOn
-	for _, item := range wanted {
-		if name := item.GetName(); len(request.GetCallbacks()) == 0 && item.GetValue() == "" && (name == platform.SignOnIssuer || name == platform.SignOnClient) {
-			return nil, fault.Newf("The app signs people in itself. Enter its callbacks, or a value for %s.", name)
-		}
-	}
 	if len(request.GetCallbacks()) > 0 {
 		if request.GetRoute() == nil {
 			return nil, fault.New("A single sign-on needs an address, to which people come back.")
@@ -460,6 +456,10 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 			return nil, err
 		}
 		maps.Copy(values, platform.SignOnValues(settings, name, platform.RandomSecret()))
+		wanted = slices.DeleteFunc(slices.Clone(wanted), func(item *nodekeepv1.SecretValue) bool { return platform.ForSignOn(item.GetName()) })
+	}
+	if err := addValues(values, wanted); err != nil {
+		return nil, err
 	}
 	file, definition, err := s.Apps.Define(ctx, name, app.Compose, values)
 	if err != nil {
@@ -535,6 +535,7 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 		if !slices.ContainsFunc(definition.Services, func(service apps.Service) bool { return service.Container == route.Container }) {
 			return nil, fault.Newf("The app has no container named %s.", route.Container)
 		}
+		route.SignOn = signOn != nil
 		differ("Address", "https://"+route.Host)
 		differ("Who can open it", describeAccess(route))
 		sameNetwork = func(ctx context.Context) error {
@@ -669,9 +670,9 @@ func (s *service) planRemoveApp(ctx context.Context, user store.User, c *nodekee
 			return store.Remove(ctx, s.Store, user.Actor(), platform.KindRoute, route.Host)
 		}})
 	}
-	if _, on, err := s.Platform.SignOn(ctx, name); err != nil {
+	if signOn, _, err := s.Platform.SignOn(ctx, name); err != nil {
 		return nil, err
-	} else if on {
+	} else if signOn != nil {
 		plan.Steps = append(plan.Steps, change.Step{Title: "End its single sign-on", Do: func(ctx context.Context, _ *change.Run) error {
 			values, err := s.Apps.Values(ctx, name)
 			if err != nil {

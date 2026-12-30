@@ -134,7 +134,7 @@ type SignOn struct {
 	// Where Pocket ID sends people back to: paths, which hold for each address of the app, or
 	// whole addresses with a scheme of their own, for apps on a phone.
 	Callbacks []string `protobuf:"bytes,1,rep,name=callbacks,proto3" json:"callbacks,omitempty"`
-	// What the app gets, except for the secret.
+	// What the app gets. The secret has no value here.
 	Variables []*Setting `protobuf:"bytes,2,rep,name=variables,proto3" json:"variables,omitempty"`
 	// Whether the app uses the variables, or reads its secrets from OpenBao itself.
 	Used          bool `protobuf:"varint,3,opt,name=used,proto3" json:"used,omitempty"`
@@ -617,7 +617,9 @@ type Variable struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// Whether OpenBao has a value, or the file has a default.
-	HasValue      bool `protobuf:"varint,2,opt,name=has_value,json=hasValue,proto3" json:"has_value,omitempty"`
+	HasValue bool `protobuf:"varint,2,opt,name=has_value,json=hasValue,proto3" json:"has_value,omitempty"`
+	// Whether the single sign-on of the app gives it a value.
+	SignOn        bool `protobuf:"varint,3,opt,name=sign_on,json=signOn,proto3" json:"sign_on,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -662,6 +664,13 @@ func (x *Variable) GetName() string {
 func (x *Variable) GetHasValue() bool {
 	if x != nil {
 		return x.HasValue
+	}
+	return false
+}
+
+func (x *Variable) GetSignOn() bool {
+	if x != nil {
+		return x.SignOn
 	}
 	return false
 }
@@ -1928,10 +1937,11 @@ const file_nodekeep_v1_app_proto_rawDesc = "" +
 	"\x0fpublished_ports\x18\a \x03(\tR\x0epublishedPorts\"3\n" +
 	"\aSetting\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value\";\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value\"T\n" +
 	"\bVariable\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1b\n" +
-	"\thas_value\x18\x02 \x01(\bR\bhasValue\"#\n" +
+	"\thas_value\x18\x02 \x01(\bR\bhasValue\x12\x17\n" +
+	"\asign_on\x18\x03 \x01(\bR\x06signOn\"#\n" +
 	"\rGetAppRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\"4\n" +
 	"\x0eGetAppResponse\x12\"\n" +

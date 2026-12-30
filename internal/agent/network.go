@@ -317,7 +317,7 @@ func (s *service) planChangeSettings(ctx context.Context, user store.User, c *no
 	effects := s.settingsEffects(before, after, repair, certificate)
 	replaced := &replacedToken{token: token}
 	var newIssuer []change.Step
-	if moves || repair {
+	if moves || repair && before.Address == after.Address { // Another address of the node leaves the issuer as it is.
 		signOns, err := s.Platform.SignOns(ctx)
 		if err != nil {
 			return nil, err

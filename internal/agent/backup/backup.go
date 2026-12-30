@@ -469,10 +469,8 @@ func (b *Backups) saveApp(ctx context.Context, r repository, name string, before
 	if record.Access, err = b.Platform.Access(ctx, name); err != nil {
 		return "", err
 	}
-	if signOn, on, err := b.Platform.SignOn(ctx, name); err != nil {
+	if record.SignOn, _, err = b.Platform.SignOn(ctx, name); err != nil {
 		return "", err
-	} else if on {
-		record.SignOn = &signOn
 	}
 	if record.Secrets, err = b.Apps.Values(ctx, name); err != nil {
 		return "", err

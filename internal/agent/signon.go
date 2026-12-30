@@ -31,7 +31,7 @@ type signingApp struct {
 	app      apps.App
 	version  int
 	signOn   *platform.SignOn // nil if it is off
-	saved    int              // the version of signOn
+	saved    int              // its version
 	values   map[string]string
 	access   platform.Access
 	routes   []platform.Route
@@ -44,12 +44,8 @@ func (s *service) loadSigningApp(ctx context.Context, name string) (*signingApp,
 		return nil, err
 	}
 	a := &signingApp{name: name, app: app, version: version}
-	signOn, saved, err := store.Optional[platform.SignOn](ctx, s.Store, platform.KindSignOn, name)
-	if err != nil {
+	if a.signOn, a.saved, err = s.Platform.SignOn(ctx, name); err != nil {
 		return nil, err
-	}
-	if a.saved = saved; saved > 0 {
-		a.signOn = &signOn
 	}
 	if a.values, err = s.Apps.Values(ctx, name); err != nil {
 		return nil, err
@@ -67,27 +63,22 @@ func (s *service) loadSigningApp(ctx context.Context, name string) (*signingApp,
 // gets reports whether the app gets the variables of its single sign-on when it starts, or
 // asks OpenBao for them.
 func (a *signingApp) gets() bool {
-	file, err := apps.Parse(a.app.Compose)
-	if err != nil {
-		return false
+	if len(a.access.Services) > 0 {
+		return true
 	}
-	return len(a.access.Services) > 0 || slices.ContainsFunc(file.Services(), func(service string) bool {
-		names, all := file.Uses(service)
-		return all || slices.ContainsFunc(names, func(name string) bool { return slices.Contains(platform.SignOnNames, name) })
-	})
+	file, err := apps.Parse(a.app.Compose)
+	return err == nil && file.UsesAny(platform.SignOnNames)
 }
 
 func (a *signingApp) toProto() *nodekeepv1.SignOn {
 	if a.signOn == nil {
 		return nil
 	}
-	result := &nodekeepv1.SignOn{Callbacks: a.signOn.Callbacks, Used: a.gets()}
-	for _, name := range platform.SignOnNames {
-		if name != platform.SignOnSecret {
-			result.Variables = append(result.Variables, &nodekeepv1.Setting{Name: name, Value: a.values[name]})
-		}
-	}
-	return result
+	return &nodekeepv1.SignOn{Callbacks: a.signOn.Callbacks, Used: a.gets(), Variables: []*nodekeepv1.Setting{
+		{Name: platform.SignOnIssuer, Value: a.values[platform.SignOnIssuer]},
+		{Name: platform.SignOnClient, Value: a.values[platform.SignOnClient]},
+		{Name: platform.SignOnSecret},
+	}}
 }
 
 // saveSignOn stores the single sign-on of an app, or that it has none, and its secrets.
@@ -196,6 +187,11 @@ func (s *service) planSetSignOn(ctx context.Context, user store.User, c *nodekee
 		plan.Undo = nil
 		plan.Warnings = append(plan.Warnings, "New values take the place of those that "+title+" has for another sign-in.")
 	}
+	for _, route := range a.routes {
+		if route.AppSignsIn {
+			plan.Warnings = append(plan.Warnings, "Only the app asks for the sign-in at "+route.Host+" then, as it was before.")
+		}
+	}
 	if !a.gets() {
 		plan.Warnings = append(plan.Warnings, title+" does not use it yet. Write ${"+strings.Join(platform.SignOnNames, "}, ${")+"} in its Compose file, or enter the values in its own settings.")
 	}
@@ -218,12 +214,8 @@ func (s *service) planRemoveSignOn(ctx context.Context, user store.User, c *node
 	}
 	title := a.app.Title
 	values := platform.WithoutSignOn(a.values)
-	file, err := apps.Parse(a.app.Compose)
-	if err != nil {
+	if _, err := fileWith(a.app, values); err != nil {
 		return nil, err
-	}
-	if missing := apps.Missing(file, values); len(missing) > 0 {
-		return nil, fault.Newf("%s needs %s. Remove it from the Compose file first.", title, strings.Join(missing, ", "))
 	}
 	plan := s.planSignOn(user, a, "Turn off the single sign-on of "+title, nil, values)
 	plan.Undo, plan.Summary = signOnChange(a.name, a.signOn.Callbacks), "Pocket ID does not sign people in to "+title+" any more."
@@ -241,7 +233,7 @@ func (s *service) planRenewSignOn(ctx context.Context, user store.User, c *nodek
 		return nil, err
 	}
 	values := maps.Clone(a.values)
-	maps.Copy(values, platform.SignOnValues(a.settings, a.name, platform.RandomSecret()))
+	values[platform.SignOnSecret] = platform.RandomSecret()
 	plan := s.planSignOn(user, a, "Renew the secret of the single sign-on of "+a.app.Title, a.signOn, values)
 	plan.Summary = a.app.Title + " has a new secret. Pocket ID does not accept the old one any more."
 	if !a.gets() {
@@ -259,46 +251,58 @@ func (s *service) loadSignOn(ctx context.Context, name string) (*signingApp, err
 	return a, err
 }
 
-// managedSecrets returns the names of those secrets of an app that Nodekeep keeps for its
-// single sign-on.
-func (s *service) managedSecrets(ctx context.Context, path string) ([]string, error) {
+// hasManagedSecrets reports whether an app has secrets that Nodekeep keeps for its single
+// sign-on.
+func (s *service) hasManagedSecrets(ctx context.Context, path string) (bool, error) {
 	name := vault.Name(path)
 	if path != vault.App(name) {
-		return nil, nil
+		return false, nil
 	}
-	_, on, err := s.Platform.SignOn(ctx, name)
-	if err != nil || !on {
+	signOn, _, err := s.Platform.SignOn(ctx, name)
+	return signOn != nil, err
+}
+
+// fileWith returns the Compose file of an app if it works with these secrets.
+func fileWith(app apps.App, values map[string]string) (*apps.File, error) {
+	file, err := apps.Parse(app.Compose)
+	if err != nil {
 		return nil, err
 	}
-	return platform.SignOnNames, nil
+	if missing := apps.Missing(file, values); len(missing) > 0 {
+		return nil, fault.Newf("%s needs %s. Remove it from the Compose file first.", app.Title, strings.Join(missing, ", "))
+	}
+	return file, nil
 }
 
 // newIssuerStep starts the apps with a single sign-on again after Pocket ID has got another
 // address. One that does not work must not take the whole move back.
 func (s *service) newIssuerStep(user store.User) change.Step {
-	return change.Step{Title: "Start the apps with a single sign-on again", Do: func(ctx context.Context, run *change.Run) error {
-		signOns, err := s.Platform.SignOns(ctx)
-		if err != nil {
+	use := func(ctx context.Context, run *change.Run, name string) error {
+		a, err := s.loadSigningApp(ctx, name)
+		if err != nil || a.signOn == nil {
 			return err
 		}
+		if !a.gets() {
+			run.Warn("If you have entered the address of the sign-in in the settings of " + a.app.Title + ", change it there to " + a.settings.Issuer() + ".")
+			return nil
+		}
+		return s.startAgain(user, a)(ctx, run)
+	}
+	return change.Step{Title: "Start the apps with a single sign-on again", Do: func(ctx context.Context, run *change.Run) error {
 		containers, err := s.Docker.List(ctx)
 		if err != nil {
 			return err
 		}
-		for _, container := range containers {
-			if _, on := signOns[container.Stack]; !on || !runs(container) {
+		all, _, _, err := s.group(ctx, containers)
+		if err != nil {
+			return err
+		}
+		for _, app := range all {
+			if len(inState(app.containers, true)) == 0 {
 				continue
 			}
-			name := container.Stack
-			delete(signOns, name) // The others belong to the same app.
-			a, err := s.loadSigningApp(ctx, name)
-			if err == nil && a.gets() {
-				err = s.startAgain(user, a)(ctx, run)
-			}
-			if err != nil {
-				run.Warn(name + " does not work with the new address of the sign-in. " + text.Sentence(err.Error()))
-			} else if !a.gets() {
-				run.Warn("If you have entered the address of the sign-in in the settings of " + a.app.Title + ", change it there to " + a.settings.Issuer() + ".")
+			if err := use(ctx, run, app.name); err != nil {
+				run.Warn(app.title + " does not work with the new address of the sign-in. " + text.Sentence(err.Error()))
 			}
 		}
 		return ctx.Err()
@@ -309,7 +313,7 @@ func (s *service) newIssuerStep(user store.User) change.Step {
 // to fit what Pocket ID knows today, and not what it knew then. If the single sign-on has to
 // come back too, it is returned, and signOnStep turns it on.
 func (s *service) restoredSecrets(ctx context.Context, name string, current map[string]string, record backup.Record) (map[string]string, *platform.SignOn, error) {
-	_, on, err := s.Platform.SignOn(ctx, name)
+	today, _, err := s.Platform.SignOn(ctx, name)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -317,7 +321,7 @@ func (s *service) restoredSecrets(ctx context.Context, name string, current map[
 	if values == nil {
 		values = map[string]string{}
 	}
-	if on {
+	if today != nil {
 		for _, name := range platform.SignOnNames {
 			values[name] = current[name]
 		}

@@ -55,9 +55,7 @@ type Route struct {
 func (r Route) Open() bool { return r.Access == AccessPublic || r.LeavesSignIn() }
 
 // LeavesSignIn reports whether the app itself asks for the sign-in that the address needs.
-func (r Route) LeavesSignIn() bool {
-	return r.Access != AccessPublic && r.AppSignsIn && r.SignOn
-}
+func (r Route) LeavesSignIn() bool { return r.AppSignsIn && r.SignOn }
 
 // Admits reports whether a member of some groups can open the address.
 func (r Route) Admits(groups []string) bool {
@@ -87,9 +85,10 @@ func (r *Route) Check(s Settings) error {
 		}
 		slices.Sort(r.Groups)
 		r.Groups = slices.Compact(r.Groups)
-	case AccessEveryone, AccessPublic:
+	case AccessEveryone:
 		r.Groups = nil
-		r.AppSignsIn = r.AppSignsIn && r.Access != AccessPublic
+	case AccessPublic: // There is no sign-in that the app could ask for.
+		r.Groups, r.AppSignsIn = nil, false
 	default:
 		return fault.Newf("choose who can open %s", r.Host)
 	}

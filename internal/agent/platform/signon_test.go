@@ -36,9 +36,6 @@ func TestSignOnOfAddresses(t *testing.T) {
 	if got := signOn.URLs([]Route{family, friends}); !slices.Equal(got, want) {
 		t.Errorf("URLs() = %q", got)
 	}
-	if got := signOn.URLs(nil); got != nil {
-		t.Errorf("URLs() = %q without an address", got)
-	}
 	if groups, restricted := SignOnGroups([]Route{family, friends}); !restricted || !slices.Equal(groups, []string{"family", "friends"}) {
 		t.Errorf("SignOnGroups() = %q, %v", groups, restricted)
 	}
