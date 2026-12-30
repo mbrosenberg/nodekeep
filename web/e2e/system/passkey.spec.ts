@@ -133,7 +133,8 @@ async function signOnToApp(page: Page) {
     await page.getByRole('button', { name: 'Sign in with passkey' }).click()
     await page.waitForURL(/whoami\.home\.example\.test\/callback/)
     const code = new URL(page.url()).searchParams.get('code') ?? ''
-    await page.goto('https://id.home.example.test/healthz')
+    // Any page there will do, but an empty one does not open.
+    await page.goto('https://id.home.example.test/.well-known/openid-configuration')
     return page.evaluate(
       async ([code, secret, callback]) => {
         const body = new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: callback, client_id: 'app-whoami', client_secret: secret })
