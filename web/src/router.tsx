@@ -1,6 +1,7 @@
 import { createRootRoute, createRoute, createRouter, redirect } from '@tanstack/react-router'
 import { AddAppPage } from './pages/add-app'
 import { AppConfigurationPage, AppLogsPage, AppOverviewPage, AppVersionsPage } from './pages/app'
+import { JobsPage, PlaybooksPage } from './pages/automation'
 import { BackupTargetPage } from './pages/backup-target'
 import { BackupsPage } from './pages/backups'
 import { ComposePage } from './pages/compose'
@@ -11,12 +12,14 @@ import { HardeningPage } from './pages/hardening'
 import { HistoryPage } from './pages/history'
 import { DnsPage } from './pages/dns'
 import { DomainPage } from './pages/domain'
+import { JobPage } from './pages/job'
 import { NodeLogPage, NodePage } from './pages/node'
 import { ServicePage, ServicesPage } from './pages/node-services'
 import { StoragePage } from './pages/node-storage'
 import { AddKeyPage, SystemPage } from './pages/node-system'
 import { AddPersonPage, PeoplePage, PersonPage } from './pages/people'
 import { PlanPage } from './pages/plan'
+import { PlaybookPage } from './pages/playbook'
 import { RestorePage } from './pages/restore'
 import { AddressesPage, AddressPage } from './pages/routing'
 import { RunPage } from './pages/run'
@@ -120,6 +123,15 @@ const routes = root.addChildren([
   createRoute({ getParentRoute: () => root, path: '/backups', component: BackupsPage }),
   createRoute({ getParentRoute: () => root, path: '/backups/target', component: BackupTargetPage }),
   createRoute({ getParentRoute: () => root, path: '/backups/$name', component: RestorePage }),
+  createRoute({ getParentRoute: () => root, path: '/automation', component: JobsPage }),
+  createRoute({ getParentRoute: () => root, path: '/automation/playbooks', component: PlaybooksPage }),
+  createRoute({ getParentRoute: () => root, path: '/automation/job', component: JobPage, validateSearch: (search: Record<string, unknown>) => ({ name: text(search.name) }) }),
+  createRoute({
+    getParentRoute: () => root,
+    path: '/automation/playbook',
+    component: PlaybookPage,
+    validateSearch: (search: Record<string, unknown>) => ({ name: text(search.name), version: typeof search.version === 'number' ? search.version : undefined }),
+  }),
   createRoute({ getParentRoute: () => root, path: '/nodes', component: NodePage }),
   createRoute({ getParentRoute: () => root, path: '/nodes/system', component: SystemPage }),
   createRoute({ getParentRoute: () => root, path: '/nodes/add-key', component: AddKeyPage }),

@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import { expect, type Page, test } from '@playwright/test'
 
-test('the first administrator adds a passkey, signs in, confirms a change, opens an app, restores another one, patches a package, hardens the node, turns the firewall on, and restarts the node with it', async ({ page, context }) => {
+test('the first administrator adds a passkey, signs in, confirms a change, opens an app, restores another one, runs a playbook, patches a package, hardens the node, turns the firewall on, and restarts the node with it', async ({ page, context }) => {
   const devtools = await context.newCDPSession(page)
   await devtools.send('WebAuthn.enable')
   await devtools.send('WebAuthn.addVirtualAuthenticator', {
@@ -48,6 +48,7 @@ test('the first administrator adds a passkey, signs in, confirms a change, opens
   expect(stranger).toBe(401)
 
   await restoreApp(page)
+  await runPlaybook(page)
 
   // The scanner downloads its lists first.
   await page.goto('https://nodekeep.home.example.test/security')
@@ -167,6 +168,42 @@ async function restoreApp(page: Page) {
   const restored = await lines()
   expect(restored).toEqual([first, expect.anything()])
   expect(restored).not.toEqual(second)
+}
+
+const playbook = `- name: Restart the notes
+  hosts: localhost
+  tasks:
+    - name: Write a file
+      ansible.builtin.copy:
+        dest: /etc/nodekeep-test.conf
+        content: "{{ ansible_facts.distribution }}"
+        mode: "0644"
+    - name: Restart the notes
+      nodekeep.core.app:
+        name: notes
+        state: restarted
+    - name: Wait until they answer
+      ansible.builtin.command: docker exec notes-notes-1 wget -qO- http://127.0.0.1:8080
+      register: answer
+      until: answer.rc == 0
+      retries: 20
+      delay: 1
+`
+
+/** Runs a playbook with the Ansible of Debian. */
+async function runPlaybook(page: Page) {
+  await page.goto('https://nodekeep.home.example.test/automation/playbook')
+  await page.getByRole('textbox', { name: 'Name' }).fill('restart-notes')
+  await page.getByRole('textbox', { name: 'Playbook' }).fill(playbook)
+  await expect(page.getByText('The playbook can run.')).toBeVisible()
+  await page.getByRole('button', { name: 'Save' }).click()
+  await confirm(page, 'Save the playbook restart-notes')
+  await page.goto('https://nodekeep.home.example.test/automation/playbooks')
+  await page.getByRole('button', { name: 'Check restart-notes' }).click()
+  await confirm(page, 'Check the playbook restart-notes')
+  await page.goto('https://nodekeep.home.example.test/automation/playbooks')
+  await page.getByRole('button', { name: 'Run restart-notes' }).click()
+  await confirm(page, 'Run the playbook restart-notes')
 }
 
 async function backUp(page: Page) {

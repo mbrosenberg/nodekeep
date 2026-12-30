@@ -223,7 +223,7 @@ func (s *service) planRoute(user store.User, app string, before, after *platform
 		plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveRoute{RemoveRoute: &nodekeepv1.RemoveRoute{Host: host}}}
 	default:
 		if reflect.DeepEqual(before, after) {
-			return nil, fault.New("Nothing would change.")
+			return nil, change.ErrNothing
 		}
 		plan.Title, plan.Summary = "Change "+oldHost, host+" leads to "+app+"."
 		plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_SetRoute{SetRoute: &nodekeepv1.SetRoute{Host: host, Route: routeToProto(*before)}}}

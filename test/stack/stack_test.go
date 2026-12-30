@@ -374,7 +374,7 @@ func TestWorkloads(t *testing.T) {
 		"a stopped app": stop("photos", ""), "the way in": stop("pocket-id", ""), "an unknown app": stop("music", ""),
 		"a container of another app": stop("recipes", "photos-web"), "a managed container without its app": stop("", "photos-web"), "nothing": stop("", ""),
 	} {
-		if _, err := b.api.PlanChange(t.Context(), connect.NewRequest(&nodekeepv1.PlanChangeRequest{Change: change})); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		if _, err := b.api.PlanChange(t.Context(), connect.NewRequest(&nodekeepv1.PlanChangeRequest{Change: change})); !isRefusal(err) {
 			t.Errorf("stopping %s: %v, want it refused", name, err)
 		}
 	}

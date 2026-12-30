@@ -18,6 +18,14 @@ const paths = {
       <path d="M9 6l6 6-6 6" />
     </>
   ),
+  automation: (
+    <>
+      <circle cx="6" cy="5" r="2" />
+      <circle cx="6" cy="19" r="2" />
+      <circle cx="18" cy="12" r="2" />
+      <path d="M8 5c5 0 3 7 8 7M8 19c5 0 3-7 8-7" />
+    </>
+  ),
   backups: (
     <>
       <path d="M4 12a8 8 0 1 0 3-6.2" />

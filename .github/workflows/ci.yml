@@ -28,6 +28,7 @@ jobs:
         with:
           go-version-file: go.mod
       - uses: ./.github/actions/restic
+      - run: pipx install ansible-core==2.19.4
       # The web interface is not built here. The Go code must compile and pass its
       # tests in a fresh checkout; the web job covers the interface.
       - run: make lint-go

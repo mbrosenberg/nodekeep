@@ -147,6 +147,8 @@ message SkipBackupParts {
 message BackUp {
   // Names of items. Empty for all of them.
   repeated string items = 1;
+  // Whether to restore the backup whose last test was longest ago, for a test.
+  bool test = 2;
 }
 
 // TestBackup restores a backup to a place that nobody uses, and compares its files.

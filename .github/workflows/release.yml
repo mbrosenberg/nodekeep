@@ -161,6 +161,7 @@ jobs:
         with:
           node-version: 22
       - uses: ./.github/actions/restic
+      - run: pipx install ansible-core==2.19.4
       - run: go vet ./...
       - run: go test ./...
       # The server binary contains the web interface.

@@ -6,6 +6,7 @@ syntax = "proto3";
 package nodekeep.v1;
 
 import "nodekeep/v1/app.proto";
+import "nodekeep/v1/automation.proto";
 import "nodekeep/v1/backup.proto";
 import "nodekeep/v1/change.proto";
 import "nodekeep/v1/container.proto";
@@ -134,6 +135,21 @@ service NodekeepService {
   rpc GetBackupParts(GetBackupPartsRequest) returns (GetBackupPartsResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
+
+  // ListJobs returns what Nodekeep does by itself, and when.
+  rpc ListJobs(ListJobsRequest) returns (ListJobsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // ListPlaybooks returns the playbooks of the user.
+  rpc ListPlaybooks(ListPlaybooksRequest) returns (ListPlaybooksResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // GetPlaybook returns the text of a playbook.
+  rpc GetPlaybook(GetPlaybookRequest) returns (GetPlaybookResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // ReadPlaybook says what a text does as a playbook, and what is wrong with it.
+  rpc ReadPlaybook(ReadPlaybookRequest) returns (ReadPlaybookResponse);
 
   // ListHistory returns what happened, newest first.
   rpc ListHistory(ListHistoryRequest) returns (ListHistoryResponse) {

@@ -202,3 +202,12 @@ message SecretValue {
   // Empty to let Nodekeep make a random value.
   string value = 2 [debug_redact = true];
 }
+
+// SetAppVersion changes the version of one image of an app.
+message SetAppVersion {
+  string app = 1;
+  // Service in the compose.yaml. Empty if the app has only one image.
+  string service = 2;
+  // The new tag. Empty for the newest version that Nodekeep has found, of all images.
+  string version = 3;
+}

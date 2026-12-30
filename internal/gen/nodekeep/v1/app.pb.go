@@ -1592,6 +1592,69 @@ func (x *SecretValue) GetValue() string {
 	return ""
 }
 
+// SetAppVersion changes the version of one image of an app.
+type SetAppVersion struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	App   string                 `protobuf:"bytes,1,opt,name=app,proto3" json:"app,omitempty"`
+	// Service in the compose.yaml. Empty if the app has only one image.
+	Service string `protobuf:"bytes,2,opt,name=service,proto3" json:"service,omitempty"`
+	// The new tag. Empty for the newest version that Nodekeep has found, of all images.
+	Version       string `protobuf:"bytes,3,opt,name=version,proto3" json:"version,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetAppVersion) Reset() {
+	*x = SetAppVersion{}
+	mi := &file_nodekeep_v1_app_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetAppVersion) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetAppVersion) ProtoMessage() {}
+
+func (x *SetAppVersion) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_app_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetAppVersion.ProtoReflect.Descriptor instead.
+func (*SetAppVersion) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *SetAppVersion) GetApp() string {
+	if x != nil {
+		return x.App
+	}
+	return ""
+}
+
+func (x *SetAppVersion) GetService() string {
+	if x != nil {
+		return x.Service
+	}
+	return ""
+}
+
+func (x *SetAppVersion) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
 var File_nodekeep_v1_app_proto protoreflect.FileDescriptor
 
 const file_nodekeep_v1_app_proto_rawDesc = "" +
@@ -1705,7 +1768,11 @@ const file_nodekeep_v1_app_proto_rawDesc = "" +
 	"deleteData\"<\n" +
 	"\vSecretValue\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x19\n" +
-	"\x05value\x18\x02 \x01(\tB\x03\x80\x01\x01R\x05valueBEZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1b\x06proto3"
+	"\x05value\x18\x02 \x01(\tB\x03\x80\x01\x01R\x05value\"U\n" +
+	"\rSetAppVersion\x12\x10\n" +
+	"\x03app\x18\x01 \x01(\tR\x03app\x12\x18\n" +
+	"\aservice\x18\x02 \x01(\tR\aservice\x12\x18\n" +
+	"\aversion\x18\x03 \x01(\tR\aversionBEZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1b\x06proto3"
 
 var (
 	file_nodekeep_v1_app_proto_rawDescOnce sync.Once
@@ -1719,7 +1786,7 @@ func file_nodekeep_v1_app_proto_rawDescGZIP() []byte {
 	return file_nodekeep_v1_app_proto_rawDescData
 }
 
-var file_nodekeep_v1_app_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
+var file_nodekeep_v1_app_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
 var file_nodekeep_v1_app_proto_goTypes = []any{
 	(*App)(nil),                      // 0: nodekeep.v1.App
 	(*AppSource)(nil),                // 1: nodekeep.v1.AppSource
@@ -1746,26 +1813,27 @@ var file_nodekeep_v1_app_proto_goTypes = []any{
 	(*RestoreAppVersion)(nil),        // 22: nodekeep.v1.RestoreAppVersion
 	(*RemoveApp)(nil),                // 23: nodekeep.v1.RemoveApp
 	(*SecretValue)(nil),              // 24: nodekeep.v1.SecretValue
-	(*Route)(nil),                    // 25: nodekeep.v1.Route
-	(*timestamppb.Timestamp)(nil),    // 26: google.protobuf.Timestamp
+	(*SetAppVersion)(nil),            // 25: nodekeep.v1.SetAppVersion
+	(*Route)(nil),                    // 26: nodekeep.v1.Route
+	(*timestamppb.Timestamp)(nil),    // 27: google.protobuf.Timestamp
 }
 var file_nodekeep_v1_app_proto_depIdxs = []int32{
 	1,  // 0: nodekeep.v1.App.source:type_name -> nodekeep.v1.AppSource
 	2,  // 1: nodekeep.v1.App.composition:type_name -> nodekeep.v1.Composition
-	25, // 2: nodekeep.v1.App.routes:type_name -> nodekeep.v1.Route
+	26, // 2: nodekeep.v1.App.routes:type_name -> nodekeep.v1.Route
 	3,  // 3: nodekeep.v1.Composition.services:type_name -> nodekeep.v1.AppService
 	5,  // 4: nodekeep.v1.Composition.variables:type_name -> nodekeep.v1.Variable
 	4,  // 5: nodekeep.v1.AppService.settings:type_name -> nodekeep.v1.Setting
 	0,  // 6: nodekeep.v1.GetAppResponse.app:type_name -> nodekeep.v1.App
 	2,  // 7: nodekeep.v1.CheckComposeResponse.composition:type_name -> nodekeep.v1.Composition
 	12, // 8: nodekeep.v1.ListAppVersionsResponse.versions:type_name -> nodekeep.v1.AppVersion
-	26, // 9: nodekeep.v1.AppVersion.create_time:type_name -> google.protobuf.Timestamp
+	27, // 9: nodekeep.v1.AppVersion.create_time:type_name -> google.protobuf.Timestamp
 	15, // 10: nodekeep.v1.ListRepositoriesResponse.repositories:type_name -> nodekeep.v1.Repository
-	26, // 11: nodekeep.v1.Repository.push_time:type_name -> google.protobuf.Timestamp
+	27, // 11: nodekeep.v1.Repository.push_time:type_name -> google.protobuf.Timestamp
 	0,  // 12: nodekeep.v1.DraftAppResponse.app:type_name -> nodekeep.v1.App
 	1,  // 13: nodekeep.v1.AddApp.source:type_name -> nodekeep.v1.AppSource
 	24, // 14: nodekeep.v1.AddApp.values:type_name -> nodekeep.v1.SecretValue
-	25, // 15: nodekeep.v1.AddApp.route:type_name -> nodekeep.v1.Route
+	26, // 15: nodekeep.v1.AddApp.route:type_name -> nodekeep.v1.Route
 	21, // 16: nodekeep.v1.ConfigureApp.services:type_name -> nodekeep.v1.ServiceSettings
 	4,  // 17: nodekeep.v1.ServiceSettings.settings:type_name -> nodekeep.v1.Setting
 	18, // [18:18] is the sub-list for method output_type
@@ -1794,7 +1862,7 @@ func file_nodekeep_v1_app_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_nodekeep_v1_app_proto_rawDesc), len(file_nodekeep_v1_app_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   25,
+			NumMessages:   26,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

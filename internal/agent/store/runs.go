@@ -258,6 +258,17 @@ func query[T any](ctx context.Context, db reader, scan func(*sql.Rows) (T, error
 	return list, rows.Err()
 }
 
+// LastRuns returns the newest run of one kind about each subject.
+func (s *Store) LastRuns(ctx context.Context, kind string) (map[string]Run, error) {
+	runs, err := query(ctx, s.db, func(rows *sql.Rows) (Run, error) { return scanRun(rows.Scan) },
+		`SELECT `+runColumns+` FROM runs WHERE sequence IN (SELECT MAX(sequence) FROM runs WHERE kind = ? GROUP BY subject)`, kind)
+	found := make(map[string]Run, len(runs))
+	for _, run := range runs {
+		found[run.Subject] = run
+	}
+	return found, err
+}
+
 // RunsOf returns the newest runs that have made one kind of change.
 func (s *Store) RunsOf(ctx context.Context, kind string, limit int) ([]Run, error) {
 	return query(ctx, s.db, func(rows *sql.Rows) (Run, error) { return scanRun(rows.Scan) },

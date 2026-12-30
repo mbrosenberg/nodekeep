@@ -210,7 +210,7 @@ func (s *service) registerWorkloads() {
 		all := len(w.containers)
 		w.containers = inState(w.containers, true)
 		if len(w.containers) == 0 {
-			return nil, fault.Newf("%s does not run.", name)
+			return nil, fault.Of(connect.CodeAlreadyExists, name+" does not run.")
 		}
 		plan := workloadPlan("Stop "+name, w)
 		plan.Downtime = name + " is not reachable until you start it again."
@@ -231,7 +231,7 @@ func (s *service) registerWorkloads() {
 		all := len(w.containers)
 		w.containers = inState(w.containers, false)
 		if len(w.containers) == 0 {
-			return nil, fault.Newf("%s runs already.", name)
+			return nil, fault.Of(connect.CodeAlreadyExists, name+" runs already.")
 		}
 		plan := workloadPlan("Start "+name, w)
 		for _, container := range w.containers {

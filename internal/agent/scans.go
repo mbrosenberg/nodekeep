@@ -216,6 +216,16 @@ func (s *service) findImage(ctx context.Context, target *target, again bool, run
 	if err != nil {
 		return err
 	}
+	if before.Digest != newer.Digest || before.Image != newer.Image {
+		// A job may wait for it.
+		for _, w := range target.workloads {
+			if w.service == nil {
+				if err := s.Store.SaveFact(ctx, factNews, w.name, time.Now()); err != nil {
+					return err
+				}
+			}
+		}
+	}
 	if before.Digest == newer.Digest && before.Remaining != nil && !again {
 		return s.Store.SaveFact(ctx, factNewer, target.fact(), before)
 	}

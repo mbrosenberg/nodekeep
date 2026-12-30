@@ -90,7 +90,7 @@ func TestFirewall(t *testing.T) {
 		"is not a port":      saveRule(&nodekeepv1.FirewallRule{Title: "Web", Ports: "http", Source: nodekeepv1.FirewallSource_FIREWALL_SOURCE_HOME}),
 		"Choose who":         saveRule(&nodekeepv1.FirewallRule{Title: "Web", Ports: "90"}),
 		"no such rule":       saveRule(&nodekeepv1.FirewallRule{Id: "ssh", Title: "SSH", Ports: "22", Source: nodekeepv1.FirewallSource_FIREWALL_SOURCE_EVERYONE}),
-		"already":            setFirewall(true),
+		"Nothing would":      setFirewall(true),
 	} {
 		if got := b.refused(change); !strings.Contains(got, want) {
 			t.Errorf("refused with %q, want %q", got, want)

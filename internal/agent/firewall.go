@@ -324,7 +324,7 @@ func (s *service) planSetFirewall(ctx context.Context, user store.User, c *nodek
 	}
 	after := before
 	if after.On = c.GetSetFirewall().GetOn(); before.On == after.On {
-		return nil, fault.New("It is like that already.")
+		return nil, change.ErrNothing
 	}
 	plan := &change.Plan{Title: "Turn the firewall off", Summary: "The firewall lets everyone in.", Warnings: []string{"Everyone who reaches the node reaches all of its ports."}}
 	var others []string
@@ -402,7 +402,7 @@ func (s *service) planSaveFirewallRule(ctx context.Context, user store.User, c *
 		}
 		old = before.Rules[i]
 		if reflect.DeepEqual(old, rule) {
-			return nil, fault.New("Nothing would change.")
+			return nil, change.ErrNothing
 		}
 		after.Rules[i] = rule
 		plan.Title, plan.Undo = "Change the rule "+old.Title, saveRule(old)

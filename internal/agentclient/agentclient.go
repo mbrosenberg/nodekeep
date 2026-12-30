@@ -22,6 +22,12 @@ const (
 	// LocalHeader tells that root on the host makes the call, and no user of the web
 	// interface. nodekeep-server never sends it.
 	LocalHeader = "Nodekeep-Local"
+	// RunHeader names the run of a playbook, together with LocalHeader. Its modules make
+	// changes that belong to that run.
+	RunHeader = "Nodekeep-Run"
+	// RunVariable and SocketVariable tell these modules the run, and where the agent listens.
+	RunVariable    = "NODEKEEP_RUN"
+	SocketVariable = "NODEKEEP_SOCKET"
 
 	// ClientID identifies Nodekeep itself at Pocket ID, and AppsClientID the sign-in that
 	// Nodekeep puts in front of apps. A token for an app is worth nothing at Nodekeep.

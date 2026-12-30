@@ -51,9 +51,10 @@ func NewInternet() *Internet {
 	return &Internet{
 		Address: "203.0.113.7", Records: map[string]string{},
 		Files: map[string]string{
-			"example/budget/compose.yaml": "name: budget\nservices:\n  web:\n    build: .\n    ports: [\"8080:8080\"]\n    mem_limit: 256m\n    environment:\n      DATABASE_URL: postgres://budget:${DB_PASSWORD}@db/budget\n  db:\n    image: postgres:18.1\n    mem_limit: 256m\n    environment:\n      POSTGRES_USER: budget\n      POSTGRES_PASSWORD: ${DB_PASSWORD}\n    volumes: [data:/var/lib/postgresql]\nvolumes:\n  data:\n",
-			"example/budget/Dockerfile":   "FROM scratch\n",
-			"example/notes/Dockerfile":    "FROM scratch\n",
+			"example/budget/compose.yaml":       "name: budget\nservices:\n  web:\n    build: .\n    ports: [\"8080:8080\"]\n    mem_limit: 256m\n    environment:\n      DATABASE_URL: postgres://budget:${DB_PASSWORD}@db/budget\n  db:\n    image: postgres:18.1\n    mem_limit: 256m\n    environment:\n      POSTGRES_USER: budget\n      POSTGRES_PASSWORD: ${DB_PASSWORD}\n    volumes: [data:/var/lib/postgresql]\nvolumes:\n  data:\n",
+			"example/budget/Dockerfile":         "FROM scratch\n",
+			"example/notes/Dockerfile":          "FROM scratch\n",
+			"example/budget/deploy/release.yml": "- name: Release the budget\n  hosts: localhost\n  vars:\n    release: newest\n  tasks:\n    - name: Update the budget\n      nodekeep.core.app:\n        name: photos\n        version: \"{{ release }}\"\n",
 		},
 		Releases: map[string]string{"example/budget": "v1.2.0"},
 		Images: map[string]Image{
@@ -167,7 +168,7 @@ func (n *Internet) github(w http.ResponseWriter, r *http.Request) {
 	name := parts[0] + "/" + parts[1]
 	var files []map[string]string
 	for file := range n.Files {
-		if rest, ok := strings.CutPrefix(file, name+"/"); ok {
+		if rest, ok := strings.CutPrefix(file, name+"/"); ok && !strings.Contains(rest, "/") {
 			files = append(files, map[string]string{"name": rest, "type": "file"})
 		}
 	}

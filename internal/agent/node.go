@@ -257,7 +257,7 @@ func (s *service) planChangeNode(_ context.Context, _ store.User, c *nodekeepv1.
 		plan.Steps = append(plan.Steps, change.Step{Title: "Set the time zone", Do: func(ctx context.Context, _ *change.Run) error { return s.System.SetTimeZone(ctx, zone) }, Undo: func(ctx context.Context, _ *change.Run) error { return s.System.SetTimeZone(ctx, oldZone) }})
 	}
 	if len(plan.Steps) == 0 {
-		return nil, fault.New("Nothing would change.")
+		return nil, change.ErrNothing
 	}
 	if name == oldName || system.CheckName(oldName) == nil {
 		plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_ChangeNode{ChangeNode: &nodekeepv1.ChangeNode{HostName: oldName, TimeZone: oldZone}}}
@@ -343,7 +343,7 @@ func (s *service) planChangeNodeAddress(ctx context.Context, user store.User, c 
 	}
 	switch same := sameAddressing(now, wanted); {
 	case moved == nil && same:
-		return nil, fault.New("Nothing would change.")
+		return nil, change.ErrNothing
 	case moved != nil && !same:
 		return nil, fault.New("The node gets another address with its next restart already. Restart it first, or take that change back.")
 	}

@@ -66,6 +66,9 @@ func (s *service) ApplyPlan(ctx context.Context, req *connect.Request[nodekeepv1
 	if err != nil {
 		return nil, err
 	}
+	if who.run != nil {
+		who.run.Adopt(run.ID)
+	}
 	return connect.NewResponse(&nodekeepv1.ApplyPlanResponse{Run: runToProto(run)}), nil
 }
 
@@ -84,9 +87,13 @@ func (s *service) KeepRun(_ context.Context, req *connect.Request[nodekeepv1.Kee
 }
 
 func (s *service) GetRunResult(ctx context.Context, req *connect.Request[nodekeepv1.GetRunResultRequest]) (*connect.Response[nodekeepv1.GetRunResultResponse], error) {
-	result, err := s.Changes.Result(callerFrom(ctx).User, req.Msg.GetRunId())
+	who := callerFrom(ctx)
+	result, err := s.Changes.Result(who.User, req.Msg.GetRunId())
 	if err != nil {
 		return nil, err
+	}
+	if who.run != nil {
+		who.run.Conceal(result.Value)
 	}
 	return connect.NewResponse(&nodekeepv1.GetRunResultResponse{Label: result.Label, Value: result.Value, Hint: result.Hint, Link: result.Link, File: result.File}), nil
 }

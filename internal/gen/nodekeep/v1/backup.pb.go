@@ -1080,7 +1080,9 @@ func (x *SkipBackupParts) GetParts() []string {
 type BackUp struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Names of items. Empty for all of them.
-	Items         []string `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	Items []string `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	// Whether to restore the backup whose last test was longest ago, for a test.
+	Test          bool `protobuf:"varint,2,opt,name=test,proto3" json:"test,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1120,6 +1122,13 @@ func (x *BackUp) GetItems() []string {
 		return x.Items
 	}
 	return nil
+}
+
+func (x *BackUp) GetTest() bool {
+	if x != nil {
+		return x.Test
+	}
+	return false
 }
 
 // TestBackup restores a backup to a place that nobody uses, and compares its files.
@@ -1347,9 +1356,10 @@ const file_nodekeep_v1_backup_proto_rawDesc = "" +
 	"\frecovery_key\x18\x04 \x01(\tB\x03\x80\x01\x01R\vrecoveryKey\"9\n" +
 	"\x0fSkipBackupParts\x12\x10\n" +
 	"\x03app\x18\x01 \x01(\tR\x03app\x12\x14\n" +
-	"\x05parts\x18\x02 \x03(\tR\x05parts\"\x1e\n" +
+	"\x05parts\x18\x02 \x03(\tR\x05parts\"2\n" +
 	"\x06BackUp\x12\x14\n" +
-	"\x05items\x18\x01 \x03(\tR\x05items\"\x1c\n" +
+	"\x05items\x18\x01 \x03(\tR\x05items\x12\x12\n" +
+	"\x04test\x18\x02 \x01(\bR\x04test\"\x1c\n" +
 	"\n" +
 	"TestBackup\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"4\n" +

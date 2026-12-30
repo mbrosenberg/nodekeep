@@ -323,7 +323,7 @@ func (s *service) planSavePerson(ctx context.Context, _ store.User, c *nodekeepv
 	before := all.toProto(user)
 	after.Username = before.Username
 	if proto.Equal(before, after) {
-		return nil, fault.New("Nothing would change.")
+		return nil, change.ErrNothing
 	}
 	plan, err := peoplePlan(ctx, "Change "+before.Name, after.Name+" is saved.", s.samePerson(before, after, ""), change.Step{
 		Title: "Tell Pocket ID",

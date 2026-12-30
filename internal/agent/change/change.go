@@ -51,8 +51,10 @@ var (
 	ErrBusy     = fault.Of(connect.CodeAborted, "another run is changing the same thing; wait until it has ended")
 	ErrNoResult = fault.Of(connect.CodeNotFound, "the result of this run is not available any more")
 	ErrNoTrial  = fault.New("this run does not wait for anybody any more")
-	ErrNoUndo   = fault.New("this run cannot be undone")
-	ErrStopped  = fault.Of(connect.CodeAborted, "Nodekeep is about to restart; try again in a minute")
+	// ErrNothing has a code of its own, because a playbook takes it for a success.
+	ErrNothing = fault.Of(connect.CodeAlreadyExists, "nothing would change")
+	ErrNoUndo  = fault.New("this run cannot be undone")
+	ErrStopped = fault.Of(connect.CodeAborted, "Nodekeep is about to restart; try again in a minute")
 )
 
 // Plan is what a planner makes of a change.
@@ -72,6 +74,9 @@ type Plan struct {
 	OnFailure string
 	// ReadOnly tells that the change only looks at things. It needs no passkey.
 	ReadOnly bool
+	// Agreed tells that an administrator has agreed to the change before, so that a job may
+	// make it.
+	Agreed bool
 	// Undo is the change that takes everything back later, or nil. It is stored, so
 	// it must not contain a secret.
 	Undo *nodekeepv1.Change
@@ -248,6 +253,11 @@ func (e *Engine) plan(ctx context.Context, user store.User, change *nodekeepv1.C
 	return planner(ctx, user, change)
 }
 
+// Prepare returns the plan of a change, for a change that consists of it.
+func (e *Engine) Prepare(ctx context.Context, user store.User, change *nodekeepv1.Change) (*Plan, error) {
+	return e.plan(ctx, user, change)
+}
+
 // Plan returns what change will do. The plan waits for the user until it expires.
 func (e *Engine) Plan(ctx context.Context, user store.User, change *nodekeepv1.Change) (*nodekeepv1.Plan, error) {
 	plan, err := e.plan(ctx, user, change)
@@ -335,20 +345,20 @@ func (e *Engine) Apply(ctx context.Context, user store.User, id string, confirm 
 	return e.start(ctx, run)
 }
 
-// Perform plans a change and starts it at once. Jobs use it, for changes that only
-// look at things.
+// Perform plans a change and starts it at once. Jobs use it, for changes that only look at
+// things, and for those to which somebody has agreed.
 func (e *Engine) Perform(ctx context.Context, actor string, change *nodekeepv1.Change) (store.Run, error) {
 	return e.perform(ctx, actor, change, true, "")
 }
 
-func (e *Engine) perform(ctx context.Context, actor string, change *nodekeepv1.Change, readOnly bool, undoes string) (store.Run, error) {
+func (e *Engine) perform(ctx context.Context, actor string, change *nodekeepv1.Change, job bool, undoes string) (store.Run, error) {
 	user := store.User{Subject: actor, Name: actor}
 	plan, err := e.plan(ctx, user, change)
 	if err != nil {
 		return store.Run{}, err
 	}
-	if readOnly && !plan.ReadOnly {
-		return store.Run{}, errors.New("a job must not change anything")
+	if job && !plan.ReadOnly && !plan.Agreed {
+		return store.Run{}, errors.New("nobody has agreed to this change")
 	}
 	e.mu.Lock()
 	run, err := e.reserve(user, change, plan, undoes)
@@ -444,7 +454,7 @@ func (e *Engine) reserve(user store.User, change *nodekeepv1.Change, plan *Plan,
 			return nil, ErrBusy
 		}
 		if other.plan.Exclusive || plan.Exclusive && len(other.plan.Locks) > 0 {
-			return nil, fault.Newf("“%s” is still in progress. Wait until it has ended.", other.State().Title)
+			return nil, fault.Of(connect.CodeAborted, "“"+other.State().Title+"” is still in progress. Wait until it has ended.")
 		}
 	}
 	run := e.newRun(plan, store.Run{ID: NewID(), Kind: string(kindOf(change)), Subject: plan.Subject, Title: plan.Title, Actor: user.Actor(), Status: store.RunRunning, StartedAt: e.now()})
@@ -536,6 +546,25 @@ func (e *Engine) forgetResults() {
 	}
 }
 
+// Wait returns a run once it has ended.
+func (e *Engine) Wait(ctx context.Context, id string) (store.Run, error) {
+	for {
+		run := e.Running(id)
+		if run == nil {
+			return e.store.Run(ctx, id)
+		}
+		changed := run.Changed()
+		if e.Running(id) == nil {
+			continue
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return store.Run{}, ctx.Err()
+		}
+	}
+}
+
 // Running returns a run that is in progress, or nil.
 func (e *Engine) Running(id string) *Run {
 	e.mu.Lock()
@@ -610,7 +639,7 @@ func (e *Engine) planSeveral(ctx context.Context, user store.User, change *nodek
 		plans = append(plans, plan)
 	}
 	if len(plans) == 0 {
-		return nil, fault.New("Nothing would change.")
+		return nil, ErrNothing
 	}
 	return Merge(plans...), nil
 }

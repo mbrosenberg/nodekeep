@@ -128,6 +128,19 @@ The system test fixes all rules on a new Debian, and lets OpenSCAP look for what
 
 The agent mounts a disk for backups only while it uses it. For SFTP, the node has a key of its own, which comes from the recovery key: a new node can therefore open the old backups without another change on the server.
 
+## Automation
+
+A job starts a change by itself: at a time, every few hours, or after there is a new version of an app. Four jobs come with Nodekeep. They back up everything and test a restore, scan for vulnerabilities, look for new versions, and check the hardening. None of them installs anything.
+
+Your own jobs run [playbooks](playbooks.md) for Ansible. The agent installs `ansible-core` from Debian with the first one, and runs a playbook as root on this node:
+
+- **A check comes first.** It says what a playbook would change, and Nodekeep runs a playbook only after a check of the same version. Whoever has confirmed the job with a passkey has agreed to its later runs.
+- **Apps change through Nodekeep.** The modules of the collection `nodekeep.core` ask the agent for the same plans that the web interface does. Each one is a run of its own in the history, below the run of the playbook.
+- **If a task fails**, Nodekeep takes back what the playbook has changed in apps. What other modules have changed on the node stays.
+- **The text is checked before it is saved.** A playbook is one file for this node, and nothing in it may change something during a check.
+
+One job runs at a time. One that could not start, for example because the node was off, starts up to an hour later, and otherwise waits for its next time.
+
 ## The node itself
 
 The agent changes the settings of Debian through the programs that keep them, and never beside them:

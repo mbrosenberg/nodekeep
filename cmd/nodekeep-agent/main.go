@@ -65,6 +65,8 @@ const (
 	firewallInterval = time.Minute
 	// addressInterval is how often the agent looks whether the node has still its address.
 	addressInterval = time.Minute
+	// jobInterval is how often the agent looks whether a job is due.
+	jobInterval = 30 * time.Second
 )
 
 type config struct {
@@ -166,7 +168,7 @@ func run(ctx context.Context, cfg config) error {
 		Store: db, Events: bus, Changes: changes, Docker: engine, Host: collector, Platform: services, Apps: hosted, Metrics: recorder, Backups: backups,
 		Scanner: scanner, Packages: packages, Hardening: &hardening.Node{Runner: runner, Packages: packages}, Trial: 3 * time.Minute,
 		Firewall: &firewall.Firewall{File: filepath.Join(cfg.stateDir, "firewall.nft"), Runner: runner, Bridges: engine.Bridges, Networks: homenet.Own},
-		System:   node,
+		System:   node, Runner: runner, Socket: cfg.socket,
 		Identity: identity.NewVerifier(issuer, pocketIDKeySet(ctx, engine)),
 	})
 	if missing := changes.Missing(); len(missing) > 0 {
@@ -198,6 +200,7 @@ func run(ctx context.Context, cfg config) error {
 	go every(ctx, copiesInterval, "cannot remove old copies of files", func(context.Context) error { return agent.RemoveOldCopies(cfg.stateDir) })
 	go every(ctx, firewallInterval, "cannot keep the firewall as it should be", srv.HoldFirewall)
 	go every(ctx, addressInterval, "cannot follow the address of the node", srv.FollowAddress)
+	go every(ctx, jobInterval, "cannot start the jobs", srv.StartJobs)
 	go recorder.Run(ctx)
 	if err := lifecycle.Ready(); err != nil {
 		return err

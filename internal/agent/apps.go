@@ -227,6 +227,7 @@ func (s *service) DraftApp(ctx context.Context, req *connect.Request[nodekeepv1.
 func (s *service) registerApps() {
 	s.Changes.Handle("add_app", s.planAddApp)
 	s.Changes.Handle("remove_app", s.planRemoveApp)
+	s.Changes.Handle("set_app_version", s.planSetAppVersion)
 	s.Changes.Handle("edit_app", func(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 		request := c.GetEditApp()
 		return s.planAppVersion(ctx, user, "Edit", request.GetName(), request.GetVersion(), func(app *apps.App) error {
@@ -351,7 +352,7 @@ func (s *service) planAppVersion(ctx context.Context, user store.User, verb, nam
 	lines := text.Diff(before.Compose, after.Compose)
 	samePins := maps.EqualFunc(before.Images, after.Images, platform.Pin.Equal)
 	if len(lines) == 0 && samePins {
-		return nil, fault.New("Nothing would change.")
+		return nil, change.ErrNothing
 	}
 	values, err := s.Apps.Values(ctx, name)
 	if err != nil {
@@ -562,6 +563,15 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 	return plan, nil
 }
 
+// freeOf returns the name, or the first one of "name-2", "name-3" and so on that is free.
+func freeOf(name string, used func(string) bool) string {
+	free := name
+	for number := 2; used(free); number++ {
+		free = fmt.Sprintf("%s-%d", name, number)
+	}
+	return free
+}
+
 // findName gives a draft a name and a title that are free, because the user cannot choose
 // the name.
 func (s *service) findName(ctx context.Context, draft *apps.Draft) error {
@@ -584,9 +594,7 @@ func (s *service) findName(ctx context.Context, draft *apps.Draft) error {
 	for name, app := range all {
 		used, titles = append(used, name), append(titles, app.Title)
 	}
-	for name, number := draft.Name, 2; slices.Contains(used, draft.Name); number++ {
-		draft.Name = fmt.Sprintf("%s-%d", name, number)
-	}
+	draft.Name = freeOf(draft.Name, func(name string) bool { return slices.Contains(used, name) })
 	for title, number := draft.App.Title, 2; slices.Contains(titles, draft.App.Title); number++ {
 		draft.App.Title = fmt.Sprintf("%s %d", title, number)
 	}

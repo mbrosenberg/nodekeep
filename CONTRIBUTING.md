@@ -4,7 +4,7 @@ Bug reports, ideas, and pull requests are welcome. For a larger change, open an 
 
 ## Development
 
-You need Go (the version in [`go.mod`](go.mod)), Node.js 22 or later, and [pnpm](https://pnpm.io). The tests of backups need [restic](https://restic.net) 0.17 or later. You need neither a server nor Docker:
+You need Go (the version in [`go.mod`](go.mod)), Node.js 22 or later, and [pnpm](https://pnpm.io). The tests also need [restic](https://restic.net) 0.17 or later and [ansible-core](https://docs.ansible.com/ansible-core/devel/index.html) 2.19 or later. You need neither a server nor Docker:
 
 ```bash
 make dev

@@ -230,7 +230,7 @@ func (s *service) planRecords(ctx context.Context, user store.User, plan *change
 		return nil, err
 	}
 	if reflect.DeepEqual(before, after) {
-		return nil, fault.New("Nothing would change.")
+		return nil, change.ErrNothing
 	}
 	plan.Differences = differences([3]string{"Name", old.Name, record.Name}, [3]string{"Leads to", old.Address, record.Address})
 	plan.Locks, plan.Topics = []string{networkLock}, []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_NETWORK}
@@ -270,7 +270,7 @@ func (s *service) planChangeSettings(ctx context.Context, user store.User, c *no
 	}
 	repair := user.Subject == change.Recoverer
 	if reflect.DeepEqual(before, after) && token == "" && !repair {
-		return nil, fault.New("Nothing would change.")
+		return nil, change.ErrNothing
 	}
 	moves := before.Domain != after.Domain
 	certificate := moves || repair || token != "" || before.Certificate != after.Certificate

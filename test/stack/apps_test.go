@@ -38,11 +38,17 @@ func (b *browser) must(change *nodekeepv1.Change) *nodekeepv1.Run {
 	return run
 }
 
+// isRefusal reports whether the agent has understood a change, but does not make it.
+func isRefusal(err error) bool {
+	code := connect.CodeOf(err)
+	return code == connect.CodeFailedPrecondition || code == connect.CodeAlreadyExists
+}
+
 // refused plans a change, and returns why the agent refuses it.
 func (b *browser) refused(change *nodekeepv1.Change) string {
 	b.Helper()
 	_, err := b.api.PlanChange(b.Context(), connect.NewRequest(&nodekeepv1.PlanChangeRequest{Change: change}))
-	if connect.CodeOf(err) != connect.CodeFailedPrecondition {
+	if !isRefusal(err) {
 		b.Errorf("PlanChange() = %v, want it refused", err)
 		return ""
 	}

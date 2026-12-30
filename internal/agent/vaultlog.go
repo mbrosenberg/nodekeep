@@ -245,7 +245,7 @@ func (s *service) planSecretAccess(ctx context.Context, user store.User, c *node
 		}
 	}
 	if slices.Equal(before.Services, after.Services) && before.Write == after.Write {
-		return nil, fault.New("Nothing would change.")
+		return nil, change.ErrNothing
 	}
 	plan := &change.Plan{
 		Title: "Let " + app.Title + " read OpenBao", Downtime: app.Title + " is not reachable for a few seconds.",

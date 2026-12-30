@@ -286,7 +286,7 @@ func (s *service) planSkipParts(ctx context.Context, user store.User, c *nodekee
 		}
 	}
 	if len(plan.Differences) == 0 {
-		return nil, fault.New("Nothing would change.")
+		return nil, change.ErrNothing
 	}
 	plan.Steps = []change.Step{{Title: "Save the choice", Do: func(ctx context.Context, _ *change.Run) error {
 		return s.Backups.Skip(ctx, user.Actor(), name, wanted)
@@ -342,7 +342,28 @@ func (s *service) planBackUp(ctx context.Context, _ store.User, c *nodekeepv1.Ch
 		}
 		return err
 	}})
+	if c.GetBackUp().GetTest() {
+		// It comes before the step that fails if a backup is not complete.
+		plan.Steps = slices.Insert(plan.Steps, len(plan.Steps)-1, change.Step{Title: "Restore one backup for a test", Do: func(ctx context.Context, run *change.Run) error {
+			return s.testLeastTested(ctx, run)
+		}})
+	}
 	return plan, nil
+}
+
+// testLeastTested restores the backup whose last test was longest ago.
+func (s *service) testLeastTested(ctx context.Context, run *change.Run) error {
+	if err := s.Backups.Refresh(ctx); err != nil {
+		return err
+	}
+	status, err := s.Backups.Status(ctx)
+	if err != nil {
+		return err
+	}
+	if saved, ok := status.Untested(); ok {
+		return s.Backups.Test(ctx, saved, run)
+	}
+	return nil
 }
 
 func (s *service) planTestBackup(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {

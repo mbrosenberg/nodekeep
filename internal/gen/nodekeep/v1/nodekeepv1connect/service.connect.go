@@ -113,6 +113,18 @@ const (
 	// NodekeepServiceGetBackupPartsProcedure is the fully-qualified name of the NodekeepService's
 	// GetBackupParts RPC.
 	NodekeepServiceGetBackupPartsProcedure = "/nodekeep.v1.NodekeepService/GetBackupParts"
+	// NodekeepServiceListJobsProcedure is the fully-qualified name of the NodekeepService's ListJobs
+	// RPC.
+	NodekeepServiceListJobsProcedure = "/nodekeep.v1.NodekeepService/ListJobs"
+	// NodekeepServiceListPlaybooksProcedure is the fully-qualified name of the NodekeepService's
+	// ListPlaybooks RPC.
+	NodekeepServiceListPlaybooksProcedure = "/nodekeep.v1.NodekeepService/ListPlaybooks"
+	// NodekeepServiceGetPlaybookProcedure is the fully-qualified name of the NodekeepService's
+	// GetPlaybook RPC.
+	NodekeepServiceGetPlaybookProcedure = "/nodekeep.v1.NodekeepService/GetPlaybook"
+	// NodekeepServiceReadPlaybookProcedure is the fully-qualified name of the NodekeepService's
+	// ReadPlaybook RPC.
+	NodekeepServiceReadPlaybookProcedure = "/nodekeep.v1.NodekeepService/ReadPlaybook"
 	// NodekeepServiceListHistoryProcedure is the fully-qualified name of the NodekeepService's
 	// ListHistory RPC.
 	NodekeepServiceListHistoryProcedure = "/nodekeep.v1.NodekeepService/ListHistory"
@@ -236,6 +248,14 @@ type NodekeepServiceClient interface {
 	GetBackupOptions(context.Context, *connect.Request[v1.GetBackupOptionsRequest]) (*connect.Response[v1.GetBackupOptionsResponse], error)
 	// GetBackupParts returns the volumes and folders of an app.
 	GetBackupParts(context.Context, *connect.Request[v1.GetBackupPartsRequest]) (*connect.Response[v1.GetBackupPartsResponse], error)
+	// ListJobs returns what Nodekeep does by itself, and when.
+	ListJobs(context.Context, *connect.Request[v1.ListJobsRequest]) (*connect.Response[v1.ListJobsResponse], error)
+	// ListPlaybooks returns the playbooks of the user.
+	ListPlaybooks(context.Context, *connect.Request[v1.ListPlaybooksRequest]) (*connect.Response[v1.ListPlaybooksResponse], error)
+	// GetPlaybook returns the text of a playbook.
+	GetPlaybook(context.Context, *connect.Request[v1.GetPlaybookRequest]) (*connect.Response[v1.GetPlaybookResponse], error)
+	// ReadPlaybook says what a text does as a playbook, and what is wrong with it.
+	ReadPlaybook(context.Context, *connect.Request[v1.ReadPlaybookRequest]) (*connect.Response[v1.ReadPlaybookResponse], error)
 	// ListHistory returns what happened, newest first.
 	ListHistory(context.Context, *connect.Request[v1.ListHistoryRequest]) (*connect.Response[v1.ListHistoryResponse], error)
 	// ListScanTargets returns what can be scanned, with numbers of vulnerabilities.
@@ -473,6 +493,33 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
+		listJobs: connect.NewClient[v1.ListJobsRequest, v1.ListJobsResponse](
+			httpClient,
+			baseURL+NodekeepServiceListJobsProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("ListJobs")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		listPlaybooks: connect.NewClient[v1.ListPlaybooksRequest, v1.ListPlaybooksResponse](
+			httpClient,
+			baseURL+NodekeepServiceListPlaybooksProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("ListPlaybooks")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		getPlaybook: connect.NewClient[v1.GetPlaybookRequest, v1.GetPlaybookResponse](
+			httpClient,
+			baseURL+NodekeepServiceGetPlaybookProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("GetPlaybook")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		readPlaybook: connect.NewClient[v1.ReadPlaybookRequest, v1.ReadPlaybookResponse](
+			httpClient,
+			baseURL+NodekeepServiceReadPlaybookProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("ReadPlaybook")),
+			connect.WithClientOptions(opts...),
+		),
 		listHistory: connect.NewClient[v1.ListHistoryRequest, v1.ListHistoryResponse](
 			httpClient,
 			baseURL+NodekeepServiceListHistoryProcedure,
@@ -645,6 +692,10 @@ type nodekeepServiceClient struct {
 	getBackups          *connect.Client[v1.GetBackupsRequest, v1.GetBackupsResponse]
 	getBackupOptions    *connect.Client[v1.GetBackupOptionsRequest, v1.GetBackupOptionsResponse]
 	getBackupParts      *connect.Client[v1.GetBackupPartsRequest, v1.GetBackupPartsResponse]
+	listJobs            *connect.Client[v1.ListJobsRequest, v1.ListJobsResponse]
+	listPlaybooks       *connect.Client[v1.ListPlaybooksRequest, v1.ListPlaybooksResponse]
+	getPlaybook         *connect.Client[v1.GetPlaybookRequest, v1.GetPlaybookResponse]
+	readPlaybook        *connect.Client[v1.ReadPlaybookRequest, v1.ReadPlaybookResponse]
 	listHistory         *connect.Client[v1.ListHistoryRequest, v1.ListHistoryResponse]
 	listScanTargets     *connect.Client[v1.ListScanTargetsRequest, v1.ListScanTargetsResponse]
 	listVulnerabilities *connect.Client[v1.ListVulnerabilitiesRequest, v1.ListVulnerabilitiesResponse]
@@ -796,6 +847,26 @@ func (c *nodekeepServiceClient) GetBackupOptions(ctx context.Context, req *conne
 // GetBackupParts calls nodekeep.v1.NodekeepService.GetBackupParts.
 func (c *nodekeepServiceClient) GetBackupParts(ctx context.Context, req *connect.Request[v1.GetBackupPartsRequest]) (*connect.Response[v1.GetBackupPartsResponse], error) {
 	return c.getBackupParts.CallUnary(ctx, req)
+}
+
+// ListJobs calls nodekeep.v1.NodekeepService.ListJobs.
+func (c *nodekeepServiceClient) ListJobs(ctx context.Context, req *connect.Request[v1.ListJobsRequest]) (*connect.Response[v1.ListJobsResponse], error) {
+	return c.listJobs.CallUnary(ctx, req)
+}
+
+// ListPlaybooks calls nodekeep.v1.NodekeepService.ListPlaybooks.
+func (c *nodekeepServiceClient) ListPlaybooks(ctx context.Context, req *connect.Request[v1.ListPlaybooksRequest]) (*connect.Response[v1.ListPlaybooksResponse], error) {
+	return c.listPlaybooks.CallUnary(ctx, req)
+}
+
+// GetPlaybook calls nodekeep.v1.NodekeepService.GetPlaybook.
+func (c *nodekeepServiceClient) GetPlaybook(ctx context.Context, req *connect.Request[v1.GetPlaybookRequest]) (*connect.Response[v1.GetPlaybookResponse], error) {
+	return c.getPlaybook.CallUnary(ctx, req)
+}
+
+// ReadPlaybook calls nodekeep.v1.NodekeepService.ReadPlaybook.
+func (c *nodekeepServiceClient) ReadPlaybook(ctx context.Context, req *connect.Request[v1.ReadPlaybookRequest]) (*connect.Response[v1.ReadPlaybookResponse], error) {
+	return c.readPlaybook.CallUnary(ctx, req)
 }
 
 // ListHistory calls nodekeep.v1.NodekeepService.ListHistory.
@@ -957,6 +1028,14 @@ type NodekeepServiceHandler interface {
 	GetBackupOptions(context.Context, *connect.Request[v1.GetBackupOptionsRequest]) (*connect.Response[v1.GetBackupOptionsResponse], error)
 	// GetBackupParts returns the volumes and folders of an app.
 	GetBackupParts(context.Context, *connect.Request[v1.GetBackupPartsRequest]) (*connect.Response[v1.GetBackupPartsResponse], error)
+	// ListJobs returns what Nodekeep does by itself, and when.
+	ListJobs(context.Context, *connect.Request[v1.ListJobsRequest]) (*connect.Response[v1.ListJobsResponse], error)
+	// ListPlaybooks returns the playbooks of the user.
+	ListPlaybooks(context.Context, *connect.Request[v1.ListPlaybooksRequest]) (*connect.Response[v1.ListPlaybooksResponse], error)
+	// GetPlaybook returns the text of a playbook.
+	GetPlaybook(context.Context, *connect.Request[v1.GetPlaybookRequest]) (*connect.Response[v1.GetPlaybookResponse], error)
+	// ReadPlaybook says what a text does as a playbook, and what is wrong with it.
+	ReadPlaybook(context.Context, *connect.Request[v1.ReadPlaybookRequest]) (*connect.Response[v1.ReadPlaybookResponse], error)
 	// ListHistory returns what happened, newest first.
 	ListHistory(context.Context, *connect.Request[v1.ListHistoryRequest]) (*connect.Response[v1.ListHistoryResponse], error)
 	// ListScanTargets returns what can be scanned, with numbers of vulnerabilities.
@@ -1190,6 +1269,33 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
+	nodekeepServiceListJobsHandler := connect.NewUnaryHandler(
+		NodekeepServiceListJobsProcedure,
+		svc.ListJobs,
+		connect.WithSchema(nodekeepServiceMethods.ByName("ListJobs")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceListPlaybooksHandler := connect.NewUnaryHandler(
+		NodekeepServiceListPlaybooksProcedure,
+		svc.ListPlaybooks,
+		connect.WithSchema(nodekeepServiceMethods.ByName("ListPlaybooks")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceGetPlaybookHandler := connect.NewUnaryHandler(
+		NodekeepServiceGetPlaybookProcedure,
+		svc.GetPlaybook,
+		connect.WithSchema(nodekeepServiceMethods.ByName("GetPlaybook")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceReadPlaybookHandler := connect.NewUnaryHandler(
+		NodekeepServiceReadPlaybookProcedure,
+		svc.ReadPlaybook,
+		connect.WithSchema(nodekeepServiceMethods.ByName("ReadPlaybook")),
+		connect.WithHandlerOptions(opts...),
+	)
 	nodekeepServiceListHistoryHandler := connect.NewUnaryHandler(
 		NodekeepServiceListHistoryProcedure,
 		svc.ListHistory,
@@ -1385,6 +1491,14 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 			nodekeepServiceGetBackupOptionsHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetBackupPartsProcedure:
 			nodekeepServiceGetBackupPartsHandler.ServeHTTP(w, r)
+		case NodekeepServiceListJobsProcedure:
+			nodekeepServiceListJobsHandler.ServeHTTP(w, r)
+		case NodekeepServiceListPlaybooksProcedure:
+			nodekeepServiceListPlaybooksHandler.ServeHTTP(w, r)
+		case NodekeepServiceGetPlaybookProcedure:
+			nodekeepServiceGetPlaybookHandler.ServeHTTP(w, r)
+		case NodekeepServiceReadPlaybookProcedure:
+			nodekeepServiceReadPlaybookHandler.ServeHTTP(w, r)
 		case NodekeepServiceListHistoryProcedure:
 			nodekeepServiceListHistoryHandler.ServeHTTP(w, r)
 		case NodekeepServiceListScanTargetsProcedure:
@@ -1538,6 +1652,22 @@ func (UnimplementedNodekeepServiceHandler) GetBackupOptions(context.Context, *co
 
 func (UnimplementedNodekeepServiceHandler) GetBackupParts(context.Context, *connect.Request[v1.GetBackupPartsRequest]) (*connect.Response[v1.GetBackupPartsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetBackupParts is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) ListJobs(context.Context, *connect.Request[v1.ListJobsRequest]) (*connect.Response[v1.ListJobsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListJobs is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) ListPlaybooks(context.Context, *connect.Request[v1.ListPlaybooksRequest]) (*connect.Response[v1.ListPlaybooksResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListPlaybooks is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) GetPlaybook(context.Context, *connect.Request[v1.GetPlaybookRequest]) (*connect.Response[v1.GetPlaybookResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetPlaybook is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) ReadPlaybook(context.Context, *connect.Request[v1.ReadPlaybookRequest]) (*connect.Response[v1.ReadPlaybookResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ReadPlaybook is not implemented"))
 }
 
 func (UnimplementedNodekeepServiceHandler) ListHistory(context.Context, *connect.Request[v1.ListHistoryRequest]) (*connect.Response[v1.ListHistoryResponse], error) {

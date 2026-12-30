@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/playbook"
 )
 
 // newestPackages are the packages of the node that apt has a newer version of, with their
@@ -103,6 +105,9 @@ func (h *Host) install(args []string, yield func(string)) error {
 	}
 	if !slices.Contains(args, "install") {
 		return nil
+	}
+	if slices.Contains(args, playbook.Package) {
+		h.installed()[playbook.Package] = "2.19.4-1"
 	}
 	for _, arg := range args {
 		if strings.HasSuffix(arg, ".deb") {

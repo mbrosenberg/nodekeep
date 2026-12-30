@@ -49,6 +49,7 @@ const navigation: { title: string; entries: Entry[] }[] = [
   {
     title: 'Operations',
     entries: [
+      { title: 'Automation', icon: 'automation', to: '/automation' },
       { title: 'Nodes', icon: 'server', to: '/nodes' },
       { title: 'History', icon: 'history', to: '/history' },
     ],

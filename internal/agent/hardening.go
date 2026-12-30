@@ -516,7 +516,7 @@ func (s *service) planAcceptHardening(ctx context.Context, user store.User, c *n
 		}
 	}
 	if before == after {
-		return nil, fault.New("It is like that already.")
+		return nil, change.ErrNothing
 	}
 	plan := &change.Plan{
 		Title: "Accept: " + rule.Title, Subject: rule.ID, Locks: []string{hardeningLock}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_HARDENING},

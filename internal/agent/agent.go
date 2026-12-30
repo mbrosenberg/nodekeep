@@ -16,6 +16,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
 	"github.com/mbrosenberg/nodekeep/internal/agent/backup"
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
+	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 	"github.com/mbrosenberg/nodekeep/internal/agent/debian"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/events"
@@ -64,6 +65,9 @@ type Options struct {
 	System   *system.System
 	// Hardening is the node as the rules for its hardening see it.
 	Hardening *hardening.Node
+	// Runner runs the playbooks of the user, whose modules ask the agent at Socket.
+	Runner command.Runner
+	Socket string
 	// Trial is how long the user can try whether signing in still works.
 	Trial time.Duration
 }
@@ -80,6 +84,8 @@ type service struct {
 	// that rules from before never replace newer ones.
 	firewallChange sync.Mutex
 	strange        strangeAddress
+	// lastJob is the run that the scheduler has started last. Only the scheduler uses it.
+	lastJob string
 }
 
 // Server answers calls.
@@ -90,6 +96,8 @@ type Server struct {
 	// FollowAddress goes back to the address from before if the node does not work with
 	// another one, and tells the platform about an address that the router has given.
 	FollowAddress func(context.Context) error
+	// StartJobs starts the next job that is due.
+	StartJobs func(context.Context) error
 }
 
 // NewServer returns the HTTP server for the agent's Unix socket. It accepts HTTP/1.1
@@ -110,6 +118,8 @@ func NewServer(opts Options) *Server {
 	s.registerFirewall()
 	s.registerNode()
 	s.registerBackups()
+	s.registerJobs()
+	s.registerPlaybooks()
 
 	mux := http.NewServeMux()
 	options := connect.WithHandlerOptions(connect.WithInterceptors(errorInterceptor{}), connect.WithReadMaxBytes(maxRequestBytes))
@@ -124,7 +134,7 @@ func NewServer(opts Options) *Server {
 	srv.Protocols = new(http.Protocols)
 	srv.Protocols.SetHTTP1(true)
 	srv.Protocols.SetUnencryptedHTTP2(true)
-	return &Server{srv, s.HoldFirewall, s.FollowAddress}
+	return &Server{srv, s.HoldFirewall, s.FollowAddress, s.StartJobs}
 }
 
 // health answers every process that can open the socket, such as the installer. Only

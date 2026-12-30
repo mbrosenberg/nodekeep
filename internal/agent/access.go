@@ -8,12 +8,14 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"os"
 	"runtime"
 	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/change"
 	"github.com/mbrosenberg/nodekeep/internal/agent/identity"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
@@ -65,6 +67,8 @@ type caller struct {
 	admin bool
 	// session is empty for root on the host.
 	session string
+	// run is the one of a playbook whose module makes the call, or nil.
+	run *change.Run
 }
 
 type callerKey struct{}
@@ -101,10 +105,19 @@ func (s *service) identify(r *http.Request, need access) (caller, error) {
 	if need == accessServer {
 		return caller{}, nil
 	}
-	// Root can change the host without Nodekeep too. nodekeepctl says explicitly that it
-	// acts for root, so that a server without a session can never pass for it.
-	if r.Header.Get(agentclient.LocalHeader) != "" && peer.UID == 0 {
-		return caller{User: store.User{Subject: rootSubject, Name: rootSubject}, admin: true}, nil
+	// The agent runs as root, who can change the host without Nodekeep too. nodekeepctl says
+	// explicitly that it acts for root, so that a server without a session can never pass
+	// for it.
+	if r.Header.Get(agentclient.LocalHeader) != "" && peer.UID == uint32(os.Geteuid()) { //nolint:gosec // The kernel has 32 bits.
+		who := caller{User: store.User{Subject: rootSubject, Name: rootSubject}, admin: true}
+		if id := r.Header.Get(agentclient.RunHeader); id != "" {
+			if who.run = s.Changes.Running(id); who.run == nil {
+				return caller{}, connect.NewError(connect.CodeFailedPrecondition, errors.New("the playbook has ended already"))
+			}
+			actor := "Playbook of " + who.run.State().Actor
+			who.User = store.User{Subject: actor, Name: actor}
+		}
+		return who, nil
 	}
 	session, err := s.session(r.Context(), "", r.Header.Get(agentclient.SessionHeader))
 	if err != nil {

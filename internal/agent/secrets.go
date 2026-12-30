@@ -296,7 +296,7 @@ func (s *service) planSecrets(ctx context.Context, path, title string, edit func
 	}
 	slices.Sort(changed)
 	if len(changed) == 0 {
-		return nil, fault.New("Nothing would change.")
+		return nil, change.ErrNothing
 	}
 	undo := &nodekeepv1.RestoreSecret{Path: path, Version: int32(current.Version.Number)} //nolint:gosec // At most a few.
 	plan := &change.Plan{

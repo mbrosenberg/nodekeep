@@ -63,6 +63,32 @@ export function DateField({ title, value, onChange, min, max }: { title: string;
   return <Field title={title}>{(props) => <input {...props} type="date" required min={min} max={max} value={value} onChange={(event) => onChange(event.target.value)} />}</Field>
 }
 
+export function TimeField({ title, value, onChange }: { title: string; value: string; onChange: (value: string) => void }) {
+  return <Field title={title}>{(props) => <input {...props} type="time" required value={value} onChange={(event) => onChange(event.target.value)} />}</Field>
+}
+
+const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+
+/** Days of the week, from 0 for Sunday. None stands for all of them. */
+export function DaysField({ title, value, onChange }: { title: string; value: number[]; onChange: (value: number[]) => void }) {
+  const chosen = value.length === 0 ? [0, 1, 2, 3, 4, 5, 6] : value
+  const toggle = (day: number) => {
+    const days = chosen.includes(day) ? chosen.filter((other) => other !== day) : [...chosen, day]
+    onChange(days.length === 0 ? [day] : days)
+  }
+  return (
+    <fieldset className="card flex flex-wrap gap-x-5 px-4 py-1.5">
+      <legend className="sr-only">{title}</legend>
+      {[1, 2, 3, 4, 5, 6, 0].map((day) => (
+        <label key={day} className="flex min-h-9 cursor-pointer items-center gap-2 max-md:min-h-11">
+          <input type="checkbox" checked={chosen.includes(day)} onChange={() => toggle(day)} className="accent-primary size-4" />
+          {dayNames[day]}
+        </label>
+      ))}
+    </fieldset>
+  )
+}
+
 /** Finds something in what the page shows. */
 export function SearchField({ title, value, onChange }: { title: string; value: string; onChange: (value: string) => void }) {
   return <input type="search" aria-label={title} placeholder={title} value={value} onChange={(event) => onChange(event.target.value)} className={box} />
