@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
-import { ended, signIn } from './node'
+import { ended, ok, signIn } from './node'
 
 test('sends messages', async ({ page }) => {
   await signIn(page, '/settings')
@@ -64,6 +64,25 @@ test('asks for a token of GitHub only if somebody wants to connect it', async ({
   await expect(github.getByLabel(/^Token/)).toHaveCount(2)
   await github.getByRole('button', { name: 'Cancel' }).click()
   await expect(github).toContainText('Not connected')
+})
+
+test('connects private repositories, and then private images', async ({ page }) => {
+  await signIn(page, '/settings')
+  const github = page.getByRole('region', { name: 'GitHub' })
+  for (const [kind, name] of [['repositories', 'TOKEN'], ['images', 'PACKAGES_TOKEN']] as const) {
+    await github.getByRole('button', { name: 'Connect GitHub' }).click()
+    await github.getByLabel(`Token for private ${kind}`).fill('fake-github-token')
+    await github.getByRole('button', { name: 'Connect GitHub' }).click()
+    await ended(page, `Save ${name} of GitHub`)
+    await ok(page)
+    await expect(github.getByRole('link', { name: `Change the token for private ${kind}` })).toBeVisible()
+  }
+  await expect(github.getByRole('button')).toHaveCount(0)
+  for (const name of ['TOKEN', 'PACKAGES_TOKEN']) {
+    await page.goto('/secrets')
+    await page.getByRole('button', { name: `Remove ${name} of GitHub`, exact: true }).click()
+    await ended(page, `Remove ${name} of GitHub`)
+  }
 })
 
 test('downloads all settings without a secret', async ({ page }) => {
