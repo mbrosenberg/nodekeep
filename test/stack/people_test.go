@@ -106,7 +106,7 @@ func TestVisits(t *testing.T) {
 	if resp, _ := b.visitor("recipes.home.example.dev").get("/"); resp.StatusCode != http.StatusOK || resp.Header.Get("Remote-User") != "" {
 		t.Errorf("a public address = %d, %v", resp.StatusCode, resp.Header)
 	}
-	if resp, _ := b.visitor("nodekeep.home.example.dev").get("/"); resp.StatusCode != http.StatusNotFound {
+	if resp, _ := b.visitor("home.example.dev").get("/"); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("an address of no app = %d", resp.StatusCode)
 	}
 

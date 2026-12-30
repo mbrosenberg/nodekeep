@@ -19,8 +19,6 @@ const (
 	rolePrefix = "app-"
 	// agentPrefix begins the names of its own roles. The name of an app comes before the dot.
 	agentPrefix = rolePrefix + "."
-	// firstAgentRole is the role of the agent on a node that began with version 1.0.
-	firstAgentRole = "nodekeep"
 	// agentPolicy lets the agent manage secrets, and the access of apps and of itself. As it
 	// writes the policies of others, whoever has its credentials can give themselves any right.
 	agentPolicy = `
@@ -28,10 +26,8 @@ path "secret/data/*"               { capabilities = ["create", "read", "update"]
 path "secret/metadata/*"           { capabilities = ["list", "read", "delete"] }
 path "secret/subkeys/*"            { capabilities = ["read"] }
 path "sys/policies/acl/` + rolePrefix + `*"      { capabilities = ["create", "read", "update", "delete"] }
-path "sys/policies/acl/` + firstAgentRole + `"   { capabilities = ["delete"] }
 path "auth/approle/role"           { capabilities = ["list"] }
 path "auth/approle/role/` + rolePrefix + `*"     { capabilities = ["create", "read", "update", "delete"] }
-path "auth/approle/role/` + firstAgentRole + `"  { capabilities = ["read", "delete"] }
 path "auth/token/lookup-self"      { capabilities = ["read"] }
 `
 )
@@ -107,7 +103,7 @@ func (c *Client) newAccess(ctx context.Context, call caller) error {
 	}
 	roles, err := c.roles(ctx)
 	for _, other := range roles {
-		if other != role && (other == firstAgentRole || strings.HasPrefix(other, agentPrefix)) {
+		if other != role && strings.HasPrefix(other, agentPrefix) {
 			err = errors.Join(err, c.asAgent(ctx).end(other))
 		}
 	}
@@ -174,8 +170,7 @@ func (c *Client) EndOld(ctx context.Context, app string) error {
 	}
 	roles, err := c.roles(ctx)
 	for _, role := range roles {
-		// A node that began with version 1.0 has roles without the dot.
-		if name := rolePrefix + app; role != name && !strings.HasPrefix(role, name+".") {
+		if !strings.HasPrefix(role, rolePrefix+app+".") {
 			continue
 		}
 		var id approle
@@ -233,7 +228,7 @@ func (call caller) end(role string) error {
 	}
 	// The role goes last, because only it knows the policies.
 	for _, policy := range current.Policies {
-		if policy != firstAgentRole && !strings.HasPrefix(policy, rolePrefix) {
+		if !strings.HasPrefix(policy, rolePrefix) {
 			continue // It is not from the agent.
 		}
 		if err := call.fetch(http.MethodDelete, "sys/policies/acl/"+policy, nil, nil); err != nil {

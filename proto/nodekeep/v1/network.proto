@@ -68,7 +68,7 @@ message Option {
 
 // PublicRecord leads everybody on the internet to the router at home.
 message PublicRecord {
-  string name = 1;
+  repeated string names = 1;
   string address = 2;
   // When Nodekeep has looked at it last.
   google.protobuf.Timestamp check_time = 3;

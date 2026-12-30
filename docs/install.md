@@ -2,11 +2,11 @@
 
 Nodekeep runs on Debian 13 with a 64-bit processor (arm64 or amd64), such as a Raspberry Pi 4 or 5 with 2 GB of memory. Use a new system: Nodekeep takes over Docker, DNS, the firewall, and the ports 80 and 443. There is no way to remove it other than to install Debian again.
 
-Version 1 cannot take over a node with version 0. Install it on a new system, and add your apps there.
+Nodekeep cannot take over a node with a version before 1.1. Install it on a new system, and add your apps there.
 
 ## Before you start
 
-1. **A domain.** Passkeys need a real domain with HTTPS. Nodekeep uses one name below it for each app, such as `photos.home.example.dev`.
+1. **A domain.** Passkeys need a real domain with HTTPS. The one that you choose, such as `home.example.dev`, is the address of Nodekeep. Each app gets a name below it, such as `photos.home.example.dev`. At home, all of these names lead to the node, so do not choose a domain that already has a website or a mail server.
 2. **A way to get a certificate.** Choose one:
 
    | Method | What you need | Good for |
@@ -39,9 +39,9 @@ sudo bash install.sh -- --domain home.example.dev --name "Alex Example" --certif
 
 ## Use it at home
 
-Set the address of the node as the DNS server in your router. All devices then find `nodekeep.home.example.dev`. Without that, add these records at your DNS provider, both with the address of the node at home: `home.example.dev` and `*.home.example.dev`.
+Set the address of the node as the DNS server in your router. All devices then find `home.example.dev`. Without that, add these records at your DNS provider, both with the address of the node at home: `home.example.dev` and `*.home.example.dev`.
 
-Open the link from the end of the setup, and add a passkey. It works once, for 24 hours. From then on, you sign in at `https://nodekeep.home.example.dev`.
+Open the link from the end of the setup, and add a passkey. It works once, for 24 hours. From then on, you sign in at `https://home.example.dev`.
 
 ## Add your apps
 
@@ -51,7 +51,7 @@ Under Apps, `Add app` takes a repository on GitHub, an image, or a Compose file.
 
 Under People, add everyone who uses your apps, and choose their groups. Nodekeep shows a link and a QR code for the first passkey. The address of an app says which groups can open it, and Nodekeep asks for a sign-in in front of it. [Apps](apps.md) explains how an app learns who the visitor is.
 
-Everyone finds their apps at `https://nodekeep.home.example.dev`. Only administrators see more there.
+Everyone finds their apps at `https://home.example.dev`. Only administrators see more there.
 
 ## Reach it from the internet
 
@@ -59,7 +59,7 @@ An app is reachable from the internet once three things are true:
 
 1. **Its address allows it.** Turn on "Reachable from the internet" for the address under Routing.
 2. **Your router forwards port 443** (TCP) to the node. Nodekeep cannot do this for you.
-3. **The name leads to your router.** Under Routing, "Domain and certificate", Nodekeep can keep this record current at Cloudflare. At any other provider, add an A record for `*.home.example.dev` with the public address of your router.
+3. **The name leads to your router.** Under Routing, "Domain and certificate", Nodekeep can keep this record current at Cloudflare. At any other provider, add an A record for `*.home.example.dev` with the public address of your router. If you also open Nodekeep itself from the internet, or if the certificate comes over `https`, `home.example.dev` needs one too.
 
 Everything else stays at home, also when somebody knows its name.
 

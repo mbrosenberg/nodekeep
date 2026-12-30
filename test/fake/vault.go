@@ -28,7 +28,7 @@ type Vault struct {
 
 // NewVault returns an open OpenBao without secrets.
 func NewVault() *Vault {
-	return &Vault{secrets: map[string][]vaultVersion{}, roles: map[string]string{"nodekeep": "nodekeep"}, access: map[string]string{"fake": "nodekeep"}}
+	return &Vault{secrets: map[string][]vaultVersion{}, roles: map[string]string{"app-.fake": "app-.fake"}, access: map[string]string{"fake": "app-.fake"}}
 }
 
 // Set stores a new version of a secret.

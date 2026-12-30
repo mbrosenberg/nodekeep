@@ -17,7 +17,8 @@ import (
 
 // Settings describe the domain of the node and its place in the network.
 type Settings struct {
-	// Domain has the addresses of all apps, such as photos.home.example.dev.
+	// Domain is the address of Nodekeep. Those of apps are below it, such as
+	// photos.home.example.dev.
 	Domain string `json:"domain"`
 	// Address is the IPv4 address of the node at home.
 	Address     string      `json:"address"`
@@ -28,8 +29,8 @@ type Settings struct {
 	Records []Record `json:"records,omitempty"`
 	// Internet tells that Nodekeep can be opened from outside of the home.
 	Internet bool `json:"internet,omitempty"`
-	// PublicRecord tells that Nodekeep keeps a record on the internet, which leads all
-	// names below the domain to the router at home.
+	// PublicRecord tells that Nodekeep keeps the records on the internet, which lead to the
+	// router at home.
 	PublicRecord bool `json:"publicRecord,omitempty"`
 	// Previous is the domain from before, while the node moves to another one. Nodekeep
 	// answers there until the user has signed in at the new one.
@@ -83,7 +84,7 @@ func (s Settings) ResolverTitle() string {
 }
 
 // Host returns the public name of Nodekeep.
-func (s Settings) Host() string { return "nodekeep." + s.Domain }
+func (s Settings) Host() string { return s.Domain }
 
 // URL returns the public address of Nodekeep.
 func (s Settings) URL() string { return "https://" + s.Host() }
@@ -95,7 +96,16 @@ func (s Settings) PeopleHost() string { return "id." + s.Domain }
 func (s Settings) Issuer() string { return "https://" + s.PeopleHost() }
 
 // hosts are the names that no app and no record can have.
-func (s Settings) hosts() []string { return []string{s.Domain, s.Host(), s.PeopleHost()} }
+func (s Settings) hosts() []string {
+	hosts := []string{s.Host(), s.PeopleHost()}
+	if s.Previous != "" {
+		hosts = append(hosts, s.previous().Host())
+	}
+	return hosts
+}
+
+// previous are the settings of the domain from before.
+func (s Settings) previous() Settings { return Settings{Domain: s.Previous} }
 
 // cleanName brings a name into the form in which names are stored.
 func cleanName(name string) string { return strings.ToLower(strings.Trim(name, ". ")) }
@@ -109,8 +119,20 @@ func (s Settings) Below(name string) string {
 	return name
 }
 
-// PublicName stands for all names below the domain.
-func (s Settings) PublicName() string { return "*." + s.Domain }
+// allBelow stands for all names below the domain.
+func (s Settings) allBelow() string { return "*." + s.Domain }
+
+// PublicNames are the names with a record on the internet that Nodekeep keeps. The domain
+// itself often leads to a website, so it is one of them only if Nodekeep needs it there.
+func (s Settings) PublicNames() []string {
+	switch {
+	case !s.PublicRecord:
+		return nil
+	case s.Internet:
+		return []string{s.Host(), s.allBelow()}
+	}
+	return []string{s.allBelow()}
+}
 
 // changesRecords tells that Nodekeep has a token with which it can change the records of the
 // domain on the internet.

@@ -68,7 +68,7 @@ func TestPush(t *testing.T) {
 	defer server.Close()
 	messenger := &Messenger{HTTP: server.Client()}
 	settings := Settings{Push: server.URL + "/push/home"}
-	message := Message{Title: "Photos does\nnot work", Link: "https://nodekeep.home.example.dev/apps/photos", Urgent: true}
+	message := Message{Title: "Photos does\nnot work", Link: "https://home.example.dev/apps/photos", Urgent: true}
 	sent, err := messenger.SendTo(t.Context(), settings, map[string]string{PushToken: "tk_1"}, message)
 	if err != nil || sent != 1 {
 		t.Fatalf("sent = %d, %v", sent, err)

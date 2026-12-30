@@ -80,7 +80,7 @@ func (s *service) GetNetwork(ctx context.Context, _ *connect.Request[nodekeepv1.
 		if err != nil {
 			return nil, err
 		}
-		response.PublicRecord = &nodekeepv1.PublicRecord{Name: settings.PublicName(), Address: record.Address, Problem: record.Problem}
+		response.PublicRecord = &nodekeepv1.PublicRecord{Names: settings.PublicNames(), Address: record.Address, Problem: record.Problem}
 		if !record.Checked.IsZero() {
 			response.PublicRecord.CheckTime = timestamppb.New(record.Checked)
 		}
@@ -263,14 +263,21 @@ func (s *service) planChangeSettings(ctx context.Context, user store.User, c *no
 	after, routes := before.Move(wanted.GetDomain(), oldRoutes)
 	readSettings(&after, wanted)
 	after.Internet, after.PublicRecord, after.Previous = wanted.GetInternet(), wanted.GetPublicRecord(), ""
-	if err := platform.CheckNetwork(&after, routes); err != nil {
+	moves, repair := before.Domain != after.Domain, user.Subject == change.Recoverer
+	// Root and a repair have nobody who could sign in at the new domain.
+	trial := moves && !repair && user.Subject != rootSubject
+	during := after
+	if trial { // An address must not be the one that Nodekeep has until the end.
+		during.Previous = before.Domain
+	}
+	if err := platform.CheckNetwork(&during, routes); err != nil {
 		return nil, err
 	}
-	repair := user.Subject == change.Recoverer
+	after = during
+	after.Previous = ""
 	if reflect.DeepEqual(before, after) && token == "" && !repair {
 		return nil, change.ErrNothing
 	}
-	moves := before.Domain != after.Domain
 	certificate := moves || repair || token != "" || before.Certificate != after.Certificate
 	if after.Certificate.Method != choices.CertificateDNS {
 		token = ""
@@ -307,12 +314,6 @@ func (s *service) planChangeSettings(ctx context.Context, user store.User, c *no
 		plan.Undo = back
 	}
 
-	// Root and a repair have nobody who could sign in at the new domain.
-	trial := moves && !repair && user.Subject != rootSubject
-	during := after
-	if trial {
-		during.Previous = before.Domain
-	}
 	effects := s.settingsEffects(before, after, repair, certificate)
 	replaced := &replacedToken{token: token}
 	save := s.settingsStep(user, before, during, oldRoutes, routes, replaced, effects)
@@ -438,12 +439,13 @@ func (s *service) tryDomainStep(user store.User, after platform.Settings, finish
 	}}
 }
 
-// publicRecordSteps bring the record on the internet in line with the settings.
+// publicRecordSteps bring the records on the internet in line with the settings.
 func (s *service) publicRecordSteps(before, after platform.Settings, token *replacedToken) []change.Step {
 	moves := before.Domain != after.Domain
+	old, names := before.PublicNames(), after.PublicNames()
 	var steps []change.Step
-	if after.PublicRecord && (moves || !before.PublicRecord) {
-		steps = append(steps, change.Step{Title: "Lead " + after.PublicName() + " to your router", Do: func(ctx context.Context, run *change.Run) error {
+	if after.PublicRecord && !slices.Equal(old, names) {
+		steps = append(steps, change.Step{Title: "Lead " + strings.Join(names, " and ") + " to your router", Do: func(ctx context.Context, run *change.Run) error {
 			err := s.Platform.UpdatePublicRecord(ctx)
 			if err != nil && moves { // The user has moved already. Nodekeep tries it again later.
 				run.Warn(err.Error())
@@ -452,9 +454,10 @@ func (s *service) publicRecordSteps(before, after platform.Settings, token *repl
 			return err
 		}})
 	}
-	if before.PublicRecord && (moves || !after.PublicRecord) {
-		steps = append(steps, change.Step{Title: "Remove " + before.PublicName() + " from the internet", Do: func(ctx context.Context, run *change.Run) error {
-			if err := s.Platform.RemovePublicRecord(ctx, before, token.old); err != nil {
+	gone := slices.DeleteFunc(old, func(name string) bool { return slices.Contains(names, name) })
+	if len(gone) > 0 {
+		steps = append(steps, change.Step{Title: "Remove " + strings.Join(gone, " and ") + " from the internet", Do: func(ctx context.Context, run *change.Run) error {
+			if err := s.Platform.RemovePublicRecords(ctx, before, gone, token.old); err != nil {
 				run.Warn("It is still there, and you can remove it at Cloudflare: " + err.Error())
 			}
 			return nil

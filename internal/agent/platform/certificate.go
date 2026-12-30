@@ -92,9 +92,9 @@ func (p *Platform) ownCertificate(ctx context.Context) error {
 }
 
 func ownNames(settings Settings) []string {
-	names := []string{settings.Domain, "*." + settings.Domain}
+	names := []string{settings.Domain, settings.allBelow()}
 	if settings.Previous != "" {
-		names = append(names, "*."+settings.Previous)
+		names = append(names, settings.Previous, settings.previous().allBelow())
 	}
 	return names
 }
