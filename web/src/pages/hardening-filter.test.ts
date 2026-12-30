@@ -1,7 +1,7 @@
 import { create } from '@bufbuild/protobuf'
 import { expect, test } from 'vitest'
 import { HardeningRuleSchema, HardeningState } from '../gen/nodekeep/v1/hardening_pb'
-import { canFix, foldGroup, foldRule, groupsOf, type HardeningFilter, holding, isUnfolded, readHardeningFilter, rulesIn, stateFilters } from './hardening-filter'
+import { canFix, effectsOf, foldGroup, foldRule, groupsOf, type HardeningFilter, holding, isUnfolded, readHardeningFilter, rulesIn, stateFilters } from './hardening-filter'
 
 const root = create(HardeningRuleSchema, { id: 'ssh-root', group: 'SSH and logins', title: 'No SSH for root', state: HardeningState.OPEN, canFix: true, lines: ['+PermitRootLogin no'] })
 const keys = create(HardeningRuleSchema, { id: 'ssh-keys', group: 'SSH and logins', title: 'SSH with keys only', state: HardeningState.OPEN, problems: ['Nobody has an SSH key'] })
@@ -63,4 +63,12 @@ test('keeps what was unfolded for the end of a search', () => {
   expect({ ...during, text: undefined, closed: undefined }).toEqual(before)
   expect(foldRule({ open: ['Docker'] }, 'docker-group')).toEqual({ open: ['Docker', 'docker-group'] })
   expect(foldRule({ open: ['docker-group'] }, 'docker-group')).toEqual({ open: undefined })
+})
+
+test('says once what a fix of several rules does besides', () => {
+  const [mdns, web, cups] = [['Names stop.', 'Docker restarts.'], ['Docker restarts.'], []].map((effects, index) => create(HardeningRuleSchema, { title: `Rule ${index}`, effects }))
+  expect(effectsOf([mdns, web, cups].filter((rule) => rule !== undefined))).toEqual([
+    ['Names stop.', ['Rule 0']],
+    ['Docker restarts.', ['Rule 0', 'Rule 1']],
+  ])
 })

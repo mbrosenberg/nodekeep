@@ -8,7 +8,7 @@ import { Difference, Empty, Load, Status } from '../ui/parts'
 import type { Tone } from '../ui/tone'
 import { usePropose } from '../ui/propose'
 import { useShow } from '../ui/way-back'
-import { canFix, foldGroup, foldRule, groupsOf, type HardeningFilter, holding, isOpen, isSearch, isUnfolded, rulesIn, stateFilters } from './hardening-filter'
+import { canFix, effectsOf, foldGroup, foldRule, groupsOf, type HardeningFilter, holding, isOpen, isSearch, isUnfolded, rulesIn, stateFilters } from './hardening-filter'
 import { RestartNote } from './restart-note'
 import { SecurityFrame } from './security'
 import { nothing } from './security-filter'
@@ -183,9 +183,33 @@ const idsOf = (rules: HardeningRule[]) => rules.map((rule) => rule.id)
 
 function Fixable({ rules }: { rules: HardeningRule[] }) {
   return (
-    <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-4">
-      <p className="text-muted min-w-0 flex-1 font-sans">Nodekeep can fix {count(rules.length, 'rule')}.</p>
-      <ChangeButton word="Fix all" subject="rules that Nodekeep can fix" change={{ case: 'fixHardening', value: { ruleIds: idsOf(rules) } }} />
+    <div className="flex flex-col gap-2 px-4">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+        <p className="text-muted min-w-0 flex-1 font-sans">Nodekeep can fix {count(rules.length, 'rule')}.</p>
+        <ChangeButton word="Fix all" subject="rules that Nodekeep can fix" change={{ case: 'fixHardening', value: { ruleIds: idsOf(rules) } }} />
+      </div>
+      <Effects rules={rules} />
+    </div>
+  )
+}
+
+/** What the user has to know before the fix of several rules, also of those that are folded. The number tells how many there are, because the list scrolls. */
+function Effects({ rules }: { rules: HardeningRule[] }) {
+  const title = useId()
+  const effects = effectsOf(rules)
+  if (effects.length === 0) return null
+  return (
+    <div className="flex flex-col gap-1.5 font-sans">
+      <p id={title} className="text-muted">
+        {count(effects.length, 'thing')} to know before a fix
+      </p>
+      <ul aria-labelledby={title} tabIndex={0} className="border-line flex max-h-32 flex-col gap-1 overflow-y-auto border-l pl-3">
+        {effects.map(([effect, titles]) => (
+          <li key={effect}>
+            {effect} <span className="text-muted">{titles.length > 1 ? count(titles.length, 'rule') : titles[0]}</span>
+          </li>
+        ))}
+      </ul>
     </div>
   )
 }
@@ -203,6 +227,7 @@ function Selected({ rules }: { rules: HardeningRule[] }) {
         <Button word="Accept selected" pressed={asking} onClick={() => setAsking(!asking)} />
         {fixable.length > 0 && <ChangeButton word="Fix selected" subject="rules" change={{ case: 'fixHardening', value: { ruleIds: idsOf(fixable) } }} />}
       </div>
+      <Effects rules={fixable} />
       {asking && <Reason rules={rules} />}
     </div>
   )

@@ -69,3 +69,12 @@ export function holding(rules: HardeningRule[]) {
   const possible = rules.filter((rule) => rule.state !== HardeningState.IMPOSSIBLE)
   return { hold: possible.filter(has(HardeningState.FULFILLED)).length, of: possible.length }
 }
+
+/** What a fix of several rules does besides its changes, each once, with the titles of its rules. */
+export function effectsOf(rules: HardeningRule[]) {
+  const effects = new Map<string, string[]>()
+  for (const { title, effects: found } of rules) {
+    for (const effect of found) effects.set(effect, [...(effects.get(effect) ?? []), title])
+  }
+  return [...effects]
+}
