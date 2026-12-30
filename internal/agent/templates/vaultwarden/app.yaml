@@ -1,0 +1,8 @@
+title: Vaultwarden
+text: Keeps your passwords, and works with the apps of Bitwarden.
+port: 80
+everyone: true
+app_signs_in: true
+callbacks: [/identity/connect/oidc-signin]
+limits: Everyone who uses it needs an email address in Nodekeep.
+first: Open it, and choose the single sign-on. Then choose a master password for your vault, which nobody can restore.

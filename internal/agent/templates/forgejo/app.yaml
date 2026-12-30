@@ -1,0 +1,7 @@
+title: Forgejo
+text: Git repositories with issues, pull requests, and releases.
+port: 3000
+app_signs_in: true
+callbacks: [/user/oauth2/Nodekeep/callback]
+limits: Git reaches it over HTTPS only, and not over SSH.
+first: For Git, make an access token in your settings there, and use it as the password.

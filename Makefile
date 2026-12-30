@@ -52,6 +52,11 @@ generate-check: generate ## Check that the generated code matches the contract
 test: ## Run Go tests with the race detector
 	go test -race -count=1 ./...
 
+# It asks the registries, so it is not a part of verify.
+.PHONY: test-templates
+test-templates: ## Check that the images of the known apps exist for each kind of node
+	go test -count=1 -tags network -run TestTemplateImages -v ./internal/agent/apps
+
 # Needs Docker, and for SYSTEM=vm also QEMU and cloud-localds. It is not a part of verify.
 SYSTEM ?= container
 .PHONY: test-system

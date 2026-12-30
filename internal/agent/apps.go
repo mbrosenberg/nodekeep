@@ -24,6 +24,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/github"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
+	"github.com/mbrosenberg/nodekeep/internal/agent/templates"
 	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/internal/text"
@@ -71,7 +72,7 @@ func (s *service) composition(ctx context.Context, name, content string, values 
 	}
 	for _, item := range file.References() {
 		_, known := values[item.Name]
-		result.Variables = append(result.Variables, &nodekeepv1.Variable{Name: item.Name, HasValue: known || item.Default, SignOn: platform.ForSignOn(item.Name)})
+		result.Variables = append(result.Variables, &nodekeepv1.Variable{Name: item.Name, HasValue: known || item.Default || item.Name == apps.HostVariable, SignOn: platform.ForSignOn(item.Name)})
 	}
 	return result, nil
 }
@@ -188,6 +189,7 @@ func (s *service) DraftApp(ctx context.Context, req *connect.Request[nodekeepv1.
 	var draft apps.Draft
 	var taken map[string]string // the secrets of the containers that the app replaces
 	var replaced []docker.Container
+	var template *templates.Template
 	var err error
 	switch source := req.Msg.GetSource().(type) {
 	case *nodekeepv1.DraftAppRequest_Repository:
@@ -202,6 +204,10 @@ func (s *service) DraftApp(ctx context.Context, req *connect.Request[nodekeepv1.
 	case *nodekeepv1.DraftAppRequest_Container:
 		if draft, taken, replaced, err = s.draftTakeOver(ctx, source.Container); err == nil {
 			s.Apps.FindPort(ctx, &draft)
+		}
+	case *nodekeepv1.DraftAppRequest_Template:
+		if template, err = findTemplate(source.Template); err == nil {
+			draft, err = s.Apps.FromTemplate(ctx, *template)
 		}
 	default:
 		err = fault.New("choose what to run")
@@ -234,7 +240,44 @@ func (s *service) DraftApp(ctx context.Context, req *connect.Request[nodekeepv1.
 			}}
 		}
 	}
-	return connect.NewResponse(&nodekeepv1.DraftAppResponse{App: app, Workflow: draft.Workflow, Replaces: namesOf(replaced)}), nil
+	response := &nodekeepv1.DraftAppResponse{App: app, Workflow: draft.Workflow, Replaces: namesOf(replaced)}
+	if template != nil {
+		response.Limits = template.Limits
+		for _, variable := range composition.GetVariables() {
+			// It gets a random value.
+			variable.HasValue = !variable.GetSignOn()
+		}
+		if len(template.Callbacks) > 0 {
+			app.SignOn = &nodekeepv1.SignOn{Callbacks: template.Callbacks, Where: template.Where}
+		}
+		for _, route := range app.GetRoutes() {
+			route.AppSignsIn = template.AppSignsIn
+			if template.Everyone {
+				route.Access, route.Groups = nodekeepv1.Access_ACCESS_EVERYONE, nil
+			}
+		}
+	}
+	return connect.NewResponse(response), nil
+}
+
+func (s *service) ListAppTemplates(context.Context, *connect.Request[nodekeepv1.ListAppTemplatesRequest]) (*connect.Response[nodekeepv1.ListAppTemplatesResponse], error) {
+	all, err := templates.All()
+	if err != nil {
+		return nil, err
+	}
+	response := &nodekeepv1.ListAppTemplatesResponse{}
+	for _, template := range all {
+		response.Templates = append(response.Templates, &nodekeepv1.AppTemplate{Name: template.Name, Title: template.Title, Text: template.Text})
+	}
+	return connect.NewResponse(response), nil
+}
+
+func findTemplate(name string) (*templates.Template, error) {
+	template, err := templates.Find(name)
+	if err == nil && template == nil {
+		err = fault.Missing("Nodekeep does not know an app named %s.", name)
+	}
+	return template, err
 }
 
 func (s *service) registerApps() {
@@ -384,6 +427,13 @@ func (s *service) planAppVersion(ctx context.Context, user store.User, verb, nam
 		plan.Expect(func(ctx context.Context) error { return s.sameApp(ctx, name, version) })
 		return plan, nil
 	}
+	routes, err := s.Platform.RoutesOf(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	if len(routes) > 0 {
+		after.Compose = apps.WithHost(after.Compose, routes[0].Host)
+	}
 	values, err := s.Apps.Values(ctx, name)
 	if err != nil {
 		return nil, err
@@ -398,6 +448,9 @@ func (s *service) planAppVersion(ctx context.Context, user store.User, verb, nam
 		return !slices.ContainsFunc(definition.Services, func(service apps.Service) bool { return service.Image == image })
 	})
 	if missing := apps.Missing(file, values); len(missing) > 0 {
+		if slices.Contains(missing, apps.HostVariable) {
+			return nil, fault.Newf("%s needs an address first, because ${%s} stands for it. Add one under Routing.", before.Title, apps.HostVariable)
+		}
 		var problems []string
 		if i := slices.IndexFunc(missing, platform.ForSignOn); i >= 0 {
 			problems = append(problems, fmt.Sprintf("Turn on the single sign-on of %s first. It has the value of %s.", before.Title, missing[i]))
@@ -407,12 +460,8 @@ func (s *service) planAppVersion(ctx context.Context, user store.User, verb, nam
 		}
 		return nil, fault.New(strings.Join(problems, " "))
 	}
-	routes, err := s.Platform.RoutesOf(ctx, name)
-	if err != nil {
-		return nil, err
-	}
 	plan := &change.Plan{
-		Title: verb + " " + before.Title, Warnings: definition.Warnings,
+		Title: verb + " " + before.Title, Warnings: append(lostAddresses(routes, before.Compose, after.Compose), definition.Warnings...),
 		Downtime: before.Title + " is not reachable for a few seconds.",
 		Locks:    []string{workloadLock(name)}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_WORKLOADS},
 		Undo:    restoreVersion(name, version),
@@ -469,7 +518,7 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 	name := request.GetName()
 	app := apps.App{
 		Title: cmp.Or(strings.TrimSpace(request.GetTitle()), titleOf(name)), Compose: strings.TrimSpace(request.GetCompose()) + "\n",
-		Source: apps.Source{Repository: request.GetSource().GetRepository(), Ref: request.GetSource().GetRef()},
+		Source: apps.Source{Repository: request.GetSource().GetRepository(), Ref: request.GetSource().GetRef()}, Template: request.GetTemplate(),
 	}
 	if !compose.ValidName.MatchString(name) {
 		return nil, fault.New("The name may have lowercase letters, digits, and dashes only.")
@@ -518,8 +567,39 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 		maps.Copy(values, platform.SignOnValues(settings, name, platform.RandomSecret()))
 		wanted = slices.DeleteFunc(wanted, func(item *nodekeepv1.SecretValue) bool { return platform.ForSignOn(item.GetName()) })
 	}
+	var template templates.Template
+	if app.Template != "" {
+		found, err := findTemplate(app.Template)
+		if err != nil {
+			return nil, err
+		}
+		template = *found
+		secrets, err := apps.SecretsOf(template)
+		if err != nil {
+			return nil, err
+		}
+		for _, name := range secrets {
+			_, known := values[name]
+			asked := slices.ContainsFunc(wanted, func(item *nodekeepv1.SecretValue) bool { return item.GetName() == name })
+			if !known && !asked && strings.Contains(app.Compose, "${"+name) {
+				wanted = append(wanted, &nodekeepv1.SecretValue{Name: name})
+			}
+		}
+	}
 	if err := addValues(values, wanted); err != nil {
 		return nil, err
+	}
+	var route *platform.Route
+	if request.GetRoute() != nil {
+		found, err := s.checkRoute(ctx, name, "", request.GetRoute())
+		if err != nil {
+			return nil, err
+		}
+		// The single sign-on begins with the app, so it was not there yet for the check.
+		found.SignOn = signOn != nil
+		found.AppSignsIn = request.GetRoute().GetAppSignsIn() && signOn != nil && found.Access != platform.AccessPublic
+		route = &found
+		app.Compose = apps.WithHost(app.Compose, route.Host)
 	}
 	random := map[string]string{}
 	for _, item := range wanted {
@@ -550,7 +630,9 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 			}
 		}
 	}
-	if missing := apps.Missing(file, values); len(missing) > 0 {
+	if missing := apps.Missing(file, values); slices.Contains(missing, apps.HostVariable) {
+		return nil, fault.Newf("%s needs an address, because ${%s} in its Compose file stands for it.", app.Title, apps.HostVariable)
+	} else if len(missing) > 0 {
 		return nil, fault.Newf("Enter a value for %s.", strings.Join(missing, ", "))
 	}
 	containers, err := s.Docker.List(ctx)
@@ -635,33 +717,32 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 	}}
 	steps := []change.Step{start, save}
 	sameNetwork := func(context.Context) error { return nil }
-	if request.GetRoute() != nil {
-		route, err := s.checkRoute(ctx, name, "", request.GetRoute())
-		if err != nil {
-			return nil, err
-		}
+	if route != nil {
 		if !slices.ContainsFunc(definition.Services, func(service apps.Service) bool { return service.Container == route.Container }) {
 			return nil, fault.Newf("The app has no container named %s.", route.Container)
 		}
-		route.SignOn = signOn != nil
 		differ("Address", "https://"+route.Host)
-		differ("Who can open it", describeAccess(route))
+		differ("Who can open it", describeAccess(*route))
+		plan.Warnings = append(plan.Warnings, openWarnings(*route)...)
 		sameNetwork = func(ctx context.Context) error {
 			if err := s.sameSettings(ctx, settings); err != nil {
 				return err
 			}
-			_, err := s.checkRoute(ctx, name, "", routeToProto(route))
+			_, err := s.checkRoute(ctx, name, "", routeToProto(*route))
 			return err
 		}
 		// The app joins the network of its address when it starts, so the address comes first.
-		steps = []change.Step{s.routeStep("Save the address", user, nil, &route), start, save, s.refreshStep()}
+		steps = []change.Step{s.routeStep("Save the address", user, nil, route), start, save, s.refreshStep()}
 		if signOn != nil {
-			differ("Who can sign in to it", describeSignOn([]platform.Route{route}))
+			differ("Who can sign in to it", describeSignOn([]platform.Route{*route}))
 			plan.Warnings = append(plan.Warnings, signOnWarnings(settings, app.Title)...)
 			steps = slices.Insert(steps, 1, s.signOnStep(user, name, signOn))
 		}
 		plan.Locks, plan.Topics = append(plan.Locks, networkLock), append(plan.Topics, nodekeepv1.Topic_TOPIC_NETWORK)
 		plan.Summary = app.Title + " works at https://" + route.Host + "."
+	}
+	if template.First != "" {
+		plan.Summary += " " + template.First
 	}
 	if len(replaced) > 0 {
 		plan.Title, plan.Undo = "Take over "+app.Title, nil

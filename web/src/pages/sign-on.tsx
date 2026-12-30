@@ -64,8 +64,8 @@ export function SingleSignOn({ app }: { app: App }) {
       ) : (
         <form onSubmit={save} className="flex flex-col gap-3">
           {signOn && !signOn.used && (
-            <Note tone="calm" title="The app gets these values when its compose.yaml uses them">
-              Write {signOn.variables.map(({ name }) => `\${${name}}`).join(', ')} where the app expects them, or enter the values in the settings of the app.
+            <Note tone="calm" title={signOn.where ? 'Enter these values in the app' : 'The app gets these values when its compose.yaml uses them'}>
+              {signOn.where || `Write ${signOn.variables.map(({ name }) => `\${${name}}`).join(', ')} where the app expects them, or enter the values in the settings of the app.`}
             </Note>
           )}
           {signOn && <Variables app={app} signOn={signOn} />}

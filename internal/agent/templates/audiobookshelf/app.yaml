@@ -1,0 +1,11 @@
+title: Audiobookshelf
+text: Plays your audiobooks and podcasts, and remembers where you were.
+port: 80
+everyone: true
+callbacks:
+  - /audiobookshelf/auth/openid/callback
+  - /audiobookshelf/auth/openid/mobile-redirect
+  - /auth/openid/callback
+  - /auth/openid/mobile-redirect
+where: In Audiobookshelf, turn on OpenID Connect under Settings, Authentication. After that, turn on “Only the app asks for the sign-in” at its address under Routing, so that the app on a phone works too.
+first: Open it now, because the first one who does it makes the account of the administrator. What the app on a phone needs is under Configuration.

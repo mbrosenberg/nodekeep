@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
@@ -20,6 +21,29 @@ var accessNames = map[string]nodekeepv1.Access{
 	platform.AccessGroups:   nodekeepv1.Access_ACCESS_GROUPS,
 	platform.AccessEveryone: nodekeepv1.Access_ACCESS_EVERYONE,
 	platform.AccessPublic:   nodekeepv1.Access_ACCESS_PUBLIC,
+}
+
+// openWarnings warns of an address at which Nodekeep does not ask for a sign-in.
+func openWarnings(route platform.Route) []string {
+	switch {
+	case route.Open() && route.Internet:
+		return []string{"Everyone on the internet can open it. Only the app itself protects its data."}
+	case route.LeavesSignIn():
+		return []string{"Nodekeep does not ask for a sign-in there. Only the app itself protects its data."}
+	}
+	return nil
+}
+
+// lostAddresses warns if an app gets a Compose file without an address of today that its file has
+// now. An older file can have the one from before.
+func lostAddresses(routes []platform.Route, before, after string) []string {
+	var warnings []string
+	for _, route := range routes {
+		if strings.Contains(before, route.Host) && !strings.Contains(after, route.Host) {
+			warnings = append(warnings, "Its compose.yaml does not have the address "+route.Host+" any more. If the app needs to know its address, change it there.")
+		}
+	}
+	return warnings
 }
 
 func routeToProto(route platform.Route) *nodekeepv1.Route {
@@ -182,6 +206,9 @@ func (s *service) planSetRoute(ctx context.Context, user store.User, c *nodekeep
 		return nil, err
 	}
 	plan.Locks = append(plan.Locks, workloadLock(name))
+	if before != nil && before.Host != after.Host && strings.Contains(app.Compose, before.Host) {
+		plan.Warnings = append(plan.Warnings, app.Title+" still has the address "+before.Host+" in its compose.yaml. Change it there too.")
+	}
 	if definition.Services[i].Joins() && (before == nil || before.Container != after.Container) {
 		plan.Steps = append(plan.Steps, s.joinStep(after))
 	}
@@ -229,12 +256,8 @@ func (s *service) planRoute(user store.User, app string, before, after *platform
 		plan.Title, plan.Summary = "Change "+oldHost, host+" leads to "+app+"."
 		plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_SetRoute{SetRoute: &nodekeepv1.SetRoute{Host: host, Route: routeToProto(*before)}}}
 	}
-	if after != nil && after.Open() {
-		if after.Internet {
-			plan.Warnings = append(plan.Warnings, "Everyone on the internet can open it. Only the app itself protects its data.")
-		} else if after.LeavesSignIn() {
-			plan.Warnings = append(plan.Warnings, "Nodekeep does not ask for a sign-in any more. Only the app itself protects its data.")
-		}
+	if after != nil {
+		plan.Warnings = append(plan.Warnings, openWarnings(*after)...)
 	}
 	plan.Steps = []change.Step{s.routeStep("Save the addresses", user, before, after), s.refreshStep()}
 	plan.Expect(func(ctx context.Context) error {

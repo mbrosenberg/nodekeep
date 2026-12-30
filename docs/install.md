@@ -45,7 +45,7 @@ Open the link from the end of the setup, and add a passkey. It works once, for 2
 
 ## Add your apps
 
-Under Apps, `Add app` takes a repository on GitHub, an image, or a Compose file. [Apps](apps.md) says what a good one looks like, and how it gets its secrets.
+Under Apps, `Add app` offers popular software that works at once. It also takes a repository on GitHub, an image, or a Compose file. [Apps](apps.md) says what a good one looks like, and how it gets its secrets.
 
 ## Let others in
 

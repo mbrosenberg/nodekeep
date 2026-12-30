@@ -15,7 +15,8 @@ import (
 // healthInterval is how often WaitHealthy looks.
 const healthInterval = 500 * time.Millisecond
 
-// startTimeout is how long a container may take until it works after a start.
+// startTimeout is how long a container may take until it works after a start, unless its health
+// check gives it more time.
 const startTimeout = 3 * time.Minute
 
 // Restart stops a container, killing it if it does not stop in time, and starts it
@@ -96,18 +97,19 @@ func IsUnhealthy(err error) bool {
 }
 
 // WaitHealthy waits until a container runs, and until its health check succeeds if it
-// has one. A container without one may also end without an error. It gives up after startTimeout.
+// has one. A container without one may also end without an error.
 func (c *Client) WaitHealthy(ctx context.Context, id string) error {
-	ctx, cancel := context.WithTimeout(ctx, startTimeout)
-	defer cancel()
 	if !validID.MatchString(id) {
 		return ErrInvalidID
 	}
 	// A container without a health check has to run for a moment, because one with a
 	// wrong configuration ends at once.
 	var since time.Time
-	for {
+	for begin := time.Now(); ; {
 		var container struct {
+			Config struct {
+				Healthcheck struct{ StartPeriod time.Duration }
+			}
 			State struct {
 				Status   string
 				ExitCode int
@@ -142,7 +144,7 @@ func (c *Client) WaitHealthy(ctx context.Context, id string) error {
 		case time.Since(since) > 3*time.Second:
 			return nil
 		}
-		if wait.For(ctx, healthInterval) != nil {
+		if wait.For(ctx, healthInterval) != nil || time.Since(begin) > max(startTimeout, container.Config.Healthcheck.StartPeriod) {
 			return unhealthy("the container does not work after its start")
 		}
 	}

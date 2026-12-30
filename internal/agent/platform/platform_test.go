@@ -174,7 +174,7 @@ func TestStacks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"tlschallenge=true", "aliasheadersstrategy=delete", "queryparameters.defaultmode=drop", "names.Sec-Fetch-Site=keep", "names.Cf-Ray=redact", "      photos-web:\n        aliases: *names", "  blog-web:\n    external: true"} {
+	for _, want := range []string{"tlschallenge=true", "aliasheadersstrategy=delete", "readtimeout=1h", "queryparameters.defaultmode=drop", "names.Sec-Fetch-Site=keep", "names.Cf-Ray=redact", "      photos-web:\n        aliases: *names", "  blog-web:\n    external: true"} {
 		if !strings.Contains(traefik.Files["compose.yaml"], want) {
 			t.Errorf("the stack of Traefik lacks %q:\n%s", want, traefik.Files["compose.yaml"])
 		}

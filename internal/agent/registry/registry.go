@@ -51,6 +51,9 @@ type Client struct {
 	HTTP *http.Client
 	// Access returns the accounts by registry. It may be nil.
 	Access func(ctx context.Context) (map[string]Login, error)
+	// Architecture is the processor that an image has to run on, such as "arm64". It is that of
+	// this computer if it is empty.
+	Architecture string
 }
 
 // New returns a client.
@@ -164,26 +167,42 @@ func (c *Client) address(r Reference, path string) string {
 	return "https://" + r.Registry + "/v2/" + r.Repository + path
 }
 
-// Tags returns the tags of a repository.
+// Tags returns the tags of a repository. If there are too many, it returns the first ones, and
+// those that are newer than the tag of the reference if the registry can tell.
 func (c *Client) Tags(ctx context.Context, r Reference) ([]string, error) {
 	s := &session{client: c, r: r}
-	target := c.address(r, "/tags/list?n=1000")
-	var tags []string
+	tags, more, err := s.tags(ctx, "")
+	// This registry has its tags in the order in which they were made, and not by name.
+	if err == nil && more && r.Registry == "ghcr.io" && r.Tag != "" {
+		var newer []string
+		newer, _, err = s.tags(ctx, r.Tag)
+		tags = append(tags, newer...)
+	}
+	return tags, err
+}
+
+// tags returns the tags that follow another one in the list, or all of them. more tells that
+// there are others.
+func (s *session) tags(ctx context.Context, last string) (tags []string, more bool, err error) {
+	target := s.client.address(s.r, "/tags/list?n=1000")
+	if last != "" {
+		target += "&last=" + url.QueryEscape(last)
+	}
 	for range maxPages {
 		resp, body, err := s.send(ctx, http.MethodGet, target, "application/json")
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		var list struct{ Tags []string }
 		if json.Unmarshal(body, &list) != nil {
-			return nil, ErrAnswer
+			return nil, false, ErrAnswer
 		}
 		tags = append(tags, list.Tags...)
 		if target = pageAfter(target, resp); target == "" {
-			break
+			return tags, false, nil
 		}
 	}
-	return tags, nil
+	return tags, true, nil
 }
 
 // pageAfter returns the address of the page that follows one of a list, or nothing. It stands in
@@ -341,10 +360,11 @@ type Config struct {
 // ErrArchitecture means that an image does not run on the processor of this node.
 var ErrArchitecture = fault.Newf("the image does not run on the processor of this node, which is %s", runtime.GOARCH)
 
-// Config returns the configuration of an image for the processor of this node.
+// Config returns the configuration of an image for the architecture of the client.
 func (c *Client) Config(ctx context.Context, r Reference) (Config, error) {
 	s := &session{client: c, r: r}
 	version := r.version()
+	architecture := cmp.Or(c.Architecture, runtime.GOARCH)
 	for range 2 {
 		_, body, err := s.send(ctx, http.MethodGet, c.address(r, "/manifests/"+version), manifestTypes)
 		if err != nil {
@@ -361,11 +381,11 @@ func (c *Client) Config(ctx context.Context, r Reference) (Config, error) {
 			return Config{}, ErrAnswer
 		}
 		if manifest.Config.Digest != "" {
-			return c.config(ctx, s, manifest.Config.Digest)
+			return c.config(ctx, s, manifest.Config.Digest, architecture)
 		}
 		version = ""
 		for _, item := range manifest.Manifests {
-			if item.Platform.OS == "linux" && item.Platform.Architecture == runtime.GOARCH && validDigest.MatchString(item.Digest) {
+			if item.Platform.OS == "linux" && item.Platform.Architecture == architecture && validDigest.MatchString(item.Digest) {
 				version = item.Digest
 				break
 			}
@@ -377,7 +397,7 @@ func (c *Client) Config(ctx context.Context, r Reference) (Config, error) {
 	return Config{}, ErrAnswer
 }
 
-func (c *Client) config(ctx context.Context, s *session, digest string) (Config, error) {
+func (c *Client) config(ctx context.Context, s *session, digest, architecture string) (Config, error) {
 	if !validDigest.MatchString(digest) {
 		return Config{}, ErrAnswer
 	}
@@ -392,7 +412,7 @@ func (c *Client) config(ctx context.Context, s *session, digest string) (Config,
 	if json.Unmarshal(body, &image) != nil {
 		return Config{}, ErrAnswer
 	}
-	if image.Architecture != "" && image.Architecture != runtime.GOARCH {
+	if image.Architecture != "" && image.Architecture != architecture {
 		return Config{}, ErrArchitecture
 	}
 	return image.Config, nil
