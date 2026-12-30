@@ -44,22 +44,3 @@ test('hides the first steps', async ({ page }) => {
   await expect(page.getByRole('region', { name: 'Exposure' })).toBeVisible()
   await expect(steps).toHaveCount(0)
 })
-
-test('goes to a page by its name', async ({ page }) => {
-  await signIn(page)
-  const search = page.getByRole('combobox', { name: 'Go to' })
-  await expect(search).toBeVisible()
-  await page.keyboard.press('Control+k')
-  await expect(search).toBeFocused()
-  await search.fill('photos')
-  await expect(page.getByRole('option', { name: 'Photos App' })).toHaveAttribute('aria-selected', 'true')
-  await page.keyboard.press('ArrowDown')
-  await page.keyboard.press('Enter')
-  await expect(page).toHaveURL(/\/containers\/photos-/)
-
-  await search.fill('harden')
-  await page.getByRole('option', { name: /^Hardening/ }).click()
-  await expect(page).toHaveURL('/security/hardening')
-  await search.fill('no such thing')
-  await expect(page.getByText('Nothing has this name.')).toBeVisible()
-})

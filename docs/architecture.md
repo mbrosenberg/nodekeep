@@ -224,6 +224,12 @@ The agent changes the settings of Debian through the programs that keep them, an
 - **Services** can be restarted and stopped, except those that Nodekeep or the network needs.
 - **A clean-up** removes images that nobody uses or needs to go back, what builds have left, downloads of `apt`, and old parts of the log. Volumes are data, and stay.
 
+## Logs and search
+
+The agent searches a log itself, because Docker and the journal have much more of it than a page can show. A text is only compared, and never a pattern or a part of a command. A search ends after 20 seconds or a million lines of each source, and an answer has at most 5000 lines. The page says if there are older ones, or how far back the agent has read. The same call then goes on with new lines that fit.
+
+The search of the web interface runs in the browser, on the same lists that the pages show. It loads them only once somebody opens it, and only administrators have it. It knows the names of secrets, and never their values. An action in it makes the same change as the button, and appears only where the button would, see [`offers.ts`](../web/src/pages/offers.ts).
+
 ## Data
 
 | Path | Content |

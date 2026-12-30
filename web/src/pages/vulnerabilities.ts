@@ -1,7 +1,7 @@
 import { api, Topic, useCall } from '../api'
 
 /** All that the last scan has found. */
-export const useSecurity = () => useCall(['security'], (signal) => api.listVulnerabilities({}, { signal }), { topics: [Topic.SECURITY, Topic.WORKLOADS] })
+export const useSecurity = (enabled = true) => useCall(['security'], (signal) => api.listVulnerabilities({}, { signal }), { topics: [Topic.SECURITY, Topic.WORKLOADS], enabled })
 
 /** How much the last scan has found. */
 export const useSecuritySummary = () => useCall(['security', 'summary'], (signal) => api.getSecuritySummary({}, { signal }), { topics: [Topic.SECURITY, Topic.WORKLOADS] })

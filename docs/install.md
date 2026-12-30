@@ -124,6 +124,12 @@ It asks where the backups are, and for the recovery key. Then it brings back eve
 
 Only the VPN does not come back, because the old node has its sign-in. Turn it on again, do the two steps at Tailscale, and remove the old node there.
 
+## Find something
+
+Press Ctrl K, or open More on a phone, and type a part of a name. The search finds pages, apps, containers, addresses, secrets, people, vulnerabilities, and more. It also does what the buttons do: `restart photos` offers `Restart Photos`.
+
+A log begins with its last lines. `Find in the log` looks through everything that the node still has of it, also through what the page does not show. `Download` saves the lines that you see.
+
 ## Look after the node
 
 Under Nodes, you change its name, time zone, and address, add keys for SSH, restart its services, read its log, see the health of its disks, and make space. Restart and shut it down there too. Only the power button brings it back after `Shut down`.

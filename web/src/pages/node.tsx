@@ -26,7 +26,7 @@ export function NodePage() {
     <NodeFrame
       actions={
         <>
-          <ChangeButton word="Scan" subject="the node" change={{ case: 'scan', value: { targets: ['node'] } }} />
+          <ChangeButton word="Scan" subject="the node" change={{ case: 'scan', value: { targets: ['@node'] } }} />
           <RestartNode />
           <ChangeButton word="Shut down" subject="the node" change={{ case: 'shutDownNode', value: {} }} />
         </>

@@ -1,24 +1,26 @@
 import { Link, useParams, useSearch } from '@tanstack/react-router'
 import type { FormEvent, ReactNode } from 'react'
-import { api, Topic, useCall } from '../api'
+import { api, useCall } from '../api'
 import type { Image } from '../gen/nodekeep/v1/docker_pb'
 import type { Container } from '../gen/nodekeep/v1/workload_pb'
 import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
 import { useDraft } from '../ui/draft'
-import { CodeField, Fields, FileField, TextField } from '../ui/form'
+import { CodeField, Fields, FileField, SearchField, TextField } from '../ui/form'
 import { bytes, count, sum, when } from '../ui/format'
 import { Icon } from '../ui/icons'
 import { useNotice } from '../ui/notice-context'
 import { Load, LongName, Page, Section, Table, Tabs } from '../ui/parts'
 import { sections } from '../ui/sections'
 import { useForm } from '../ui/propose'
+import { useShow } from '../ui/way-back'
 import { ContainerName, ContainerStatus } from './container-name'
+import { nameOfImage, shortName } from './docker-names'
 import { Power } from './power'
+import { finds, wordsOf } from './security-filter'
+import { dockerTopics, useImages, useVolumes } from './use-docker'
 import { useRunResult } from './use-run-result'
 import { useVolumeSizes } from './use-volume-sizes'
 import { useWorkloads } from './use-workloads'
-
-const topics = [Topic.DOCKER, Topic.WORKLOADS]
 
 function DockerPage({ actions, children }: { actions?: ReactNode; children: ReactNode }) {
   const { data } = useWorkloads()
@@ -32,21 +34,23 @@ function DockerPage({ actions, children }: { actions?: ReactNode; children: Reac
 }
 
 const needed = (image: Image) => image.containers.length > 0 || image.keptFor.length > 0
-const nameOfImage = (image: Image) => image.names[0] ?? image.id.replace('sha256:', '').slice(0, 12)
 
 export function ImagesPage() {
-  const images = useCall(['images'], (signal) => api.listImages({}, { signal }), { topics })
+  const { text = '' } = useSearch({ from: '/docker' })
+  const show = useShow<{ text: string }>()
+  const fits = finds(text)
+  const images = useImages()
   const unused = images.data?.images.filter((image) => !needed(image)) ?? []
   return (
     <DockerPage actions={unused.length > 0 && <ChangeButton word="Clean up" subject="the images" change={{ case: 'cleanUp', value: { onlyImages: true } }} />}>
       <Load from={images}>
         {({ images }) => (
-          <Section title={count(images.length, 'image')} note={unused.length > 0 && `Nobody needs ${unused.length}, which frees ${bytes(sum(unused.map((image) => Number(image.ownBytes))))}`}>
+          <Section title={count(images.length, 'image')} note={unused.length > 0 && `Nobody needs ${unused.length}, which frees ${bytes(sum(unused.map((image) => Number(image.ownBytes))))}`} actions={<SearchField title="Find an image" value={text} onChange={(text) => show({ text: text || undefined })} />}>
             <Table
               label="Images"
-              rows={images}
+              rows={images.filter((image) => fits(wordsOf(nameOfImage(image), ...image.names)))}
               rowKey={(image) => image.id}
-              empty="There is no image on this node."
+              empty={text ? 'No image has this name.' : 'There is no image on this node.'}
               columns={[
                 {
                   title: 'Image',
@@ -86,12 +90,9 @@ export function ImagesPage() {
   )
 }
 
-/** Docker makes up a long name if nobody gives one. */
-const shortName = (name: string) => (/^[0-9a-f]{64}$/.test(name) ? name.slice(0, 12) : name)
-
 export function VolumesPage() {
   const { data: { sizes } = {} } = useVolumeSizes()
-  const volumes = useCall(['volumes'], (signal) => api.listVolumes({}, { signal }), { topics })
+  const volumes = useVolumes()
   return (
     <DockerPage>
       <p className="text-muted max-w-[70ch] font-sans">Apps keep their data in volumes. The services of the platform use folders of the node instead, which the page of each of their containers shows.</p>
@@ -179,7 +180,7 @@ const join = (folder: string, name: string) => (folder ? `${folder}/${name}` : n
 export function VolumeFilesPage() {
   const { name } = useParams({ from: '/docker/volumes/$name' })
   const { path: folder = '' } = useSearch({ from: '/docker/volumes/$name' })
-  const files = useCall(['volume-files', name, folder], (signal) => api.listVolumeFiles({ volume: name, path: folder }, { signal }), { topics })
+  const files = useCall(['volume-files', name, folder], (signal) => api.listVolumeFiles({ volume: name, path: folder }, { signal }), { topics: dockerTopics })
   const folders = folder.split('/').filter(Boolean)
   return (
     <Page
