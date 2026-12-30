@@ -100,7 +100,7 @@ export function AddressesPage() {
                   ),
               },
               { title: 'Certificate', wide: true, cell: ({ certificate }) => (certificate?.endTime ? <Status tone={certificate.overdue ? 'critical' : 'good'}>until {dayOf(certificate.endTime)}</Status> : <Status tone="high">none yet</Status>) },
-              { title: 'State', cell: ({ running }) => (running ? <Status tone="good">runs</Status> : <Status tone="critical">does not run</Status>) },
+              { title: 'State', cell: ({ running, problem }) => (!running ? <Status tone="critical">does not run</Status> : problem ? <Status tone="critical">does not answer</Status> : <Status tone="good">runs</Status>) },
               { title: '', cell: (address) => <AddressActions address={address} /> },
             ]}
           />

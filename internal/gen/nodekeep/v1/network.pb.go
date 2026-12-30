@@ -177,7 +177,9 @@ type Address struct {
 	// Absent while there is no certificate for it.
 	Certificate *ServedCertificate `protobuf:"bytes,3,opt,name=certificate,proto3" json:"certificate,omitempty"`
 	// Whether its container runs.
-	Running       bool `protobuf:"varint,4,opt,name=running,proto3" json:"running,omitempty"`
+	Running bool `protobuf:"varint,4,opt,name=running,proto3" json:"running,omitempty"`
+	// Why the container does not answer although it runs. Empty if it does.
+	Problem       string `protobuf:"bytes,5,opt,name=problem,proto3" json:"problem,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -238,6 +240,13 @@ func (x *Address) GetRunning() bool {
 		return x.Running
 	}
 	return false
+}
+
+func (x *Address) GetProblem() string {
+	if x != nil {
+		return x.Problem
+	}
+	return ""
 }
 
 // ServedCertificate is the one that a browser gets.
@@ -932,12 +941,13 @@ const file_nodekeep_v1_network_proto_rawDesc = "" +
 	"\rdns_providers\x18\x05 \x03(\v2\x13.nodekeep.v1.OptionR\fdnsProviders\x121\n" +
 	"\tresolvers\x18\x06 \x03(\v2\x13.nodekeep.v1.OptionR\tresolvers\x12\x1c\n" +
 	"\tauthority\x18\a \x01(\tR\tauthority\x12>\n" +
-	"\rpublic_record\x18\b \x01(\v2\x19.nodekeep.v1.PublicRecordR\fpublicRecord\"\xa5\x01\n" +
+	"\rpublic_record\x18\b \x01(\v2\x19.nodekeep.v1.PublicRecordR\fpublicRecord\"\xbf\x01\n" +
 	"\aAddress\x12(\n" +
 	"\x05route\x18\x01 \x01(\v2\x12.nodekeep.v1.RouteR\x05route\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12@\n" +
 	"\vcertificate\x18\x03 \x01(\v2\x1e.nodekeep.v1.ServedCertificateR\vcertificate\x12\x18\n" +
-	"\arunning\x18\x04 \x01(\bR\arunning\"|\n" +
+	"\arunning\x18\x04 \x01(\bR\arunning\x12\x18\n" +
+	"\aproblem\x18\x05 \x01(\tR\aproblem\"|\n" +
 	"\x11ServedCertificate\x12\x16\n" +
 	"\x06issuer\x18\x01 \x01(\tR\x06issuer\x125\n" +
 	"\bend_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\aendTime\x12\x18\n" +

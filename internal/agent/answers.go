@@ -3,32 +3,56 @@ package agent
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 )
 
-// answers remembers which addresses of apps did not answer the last time.
+// answers remembers how the addresses of apps have answered the last time.
 type answers struct {
-	mu sync.Mutex
-	// problems say why, by app.
-	problems map[string]string
+	mu   sync.Mutex
+	last map[string]answer // by host
 }
 
-// problem says why an address of an app does not answer. It is empty if all of them do.
-func (a *answers) problem(app string) string {
+type answer struct {
+	app string
+	at  time.Time
+	// problem says why there is no page. It is empty if there is one.
+	problem string
+}
+
+// byHost says why an address does not answer. It is empty if it does.
+func (a *answers) byHost(host string) string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.problems[app]
+	return a.last[host].problem
 }
 
+// byApp says why the first address of an app that does not answer does not. It is empty if
+// all of them do.
+func (a *answers) byApp(app string) string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, host := range slices.Sorted(maps.Keys(a.last)) {
+		if last := a.last[host]; last.app == app && last.problem != "" {
+			return last.problem
+		}
+	}
+	return ""
+}
+
+// askAtOnce is how many apps have to make a page at the same time.
+const askAtOnce = 4
+
 // checkAnswers asks each address of an app that runs, at its container. Traefik would only
-// answer with the sign-in.
+// answer with the sign-in. One that has just answered is left alone for a while.
 func (s *service) checkAnswers(ctx context.Context) error {
 	routes, err := s.Platform.Routes(ctx)
-	if err != nil || len(routes) == 0 {
+	if err != nil {
 		return err
 	}
 	containers, err := s.Docker.List(ctx)
@@ -41,12 +65,23 @@ func (s *service) checkAnswers(ctx context.Context) error {
 	routes = slices.DeleteFunc(routes, func(route platform.Route) bool {
 		return s.Changes.Locked(workloadLock(route.App)) || !slices.ContainsFunc(containers, func(c docker.Container) bool { return c.Name == route.Container && c.Works() })
 	})
-	found := make([]string, len(routes))
+	s.answers.mu.Lock()
+	before := s.answers.last
+	s.answers.mu.Unlock()
+	found := make([]answer, len(routes))
+	slots := make(chan struct{}, askAtOnce)
 	var jobs sync.WaitGroup
 	for i, route := range routes {
+		if last, ok := before[route.Host]; ok && last.app == route.App && last.problem == "" && time.Since(last.at) < s.HoldTime {
+			found[i] = last
+			continue
+		}
 		jobs.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			found[i] = answer{app: route.App, at: time.Now()}
 			if err := s.Platform.Ask(ctx, route); err != nil {
-				found[i] = sentenceOf(err)
+				found[i].problem = sentenceOf(err)
 			}
 		})
 	}
@@ -54,14 +89,12 @@ func (s *service) checkAnswers(ctx context.Context) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	problems := map[string]string{}
+	last := map[string]answer{}
 	for i, route := range routes {
-		if found[i] != "" && problems[route.App] == "" {
-			problems[route.App] = found[i]
-		}
+		last[route.Host] = found[i]
 	}
 	s.answers.mu.Lock()
 	defer s.answers.mu.Unlock()
-	s.answers.problems = problems
+	s.answers.last = last
 	return nil
 }

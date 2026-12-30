@@ -173,17 +173,13 @@ func (p *Platform) WaitForCertificate(ctx context.Context, settings Settings) er
 			return nil
 		}
 		if wait.For(ctx, certificateInterval) != nil {
-			return p.whyNoCertificate(context.WithoutCancel(ctx))
+			problem := "there is no certificate after five minutes"
+			if reason := p.CertificateProblem(context.WithoutCancel(ctx)); reason != "" {
+				problem += "; Traefik says: " + reason
+			}
+			return fault.New(problem)
 		}
 	}
-}
-
-func (p *Platform) whyNoCertificate(ctx context.Context) error {
-	reason := p.CertificateProblem(ctx)
-	if reason == "" {
-		return fault.New("there is no certificate after five minutes")
-	}
-	return fault.Newf("there is no certificate after five minutes; Traefik says: %s", reason)
 }
 
 // CertificateProblem returns why the authority has made no certificate, as the log of Traefik

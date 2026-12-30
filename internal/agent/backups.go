@@ -55,7 +55,7 @@ func (s *service) GetBackups(ctx context.Context, _ *connect.Request[nodekeepv1.
 	if err != nil {
 		return nil, err
 	}
-	items := append([]string{backup.Node}, slices.Sorted(maps.Keys(all))...)
+	items := backupItems(all)
 	saved := map[string][]backup.Backup{}
 	for _, item := range status.Backups {
 		saved[item.Item] = append(saved[item.Item], item)
@@ -94,28 +94,26 @@ const (
 
 // backupDeadline returns the time since when everything should have a new backup.
 func (s *service) backupDeadline(ctx context.Context) (time.Time, error) {
-	jobs, err := s.jobs(ctx)
+	job, err := s.job(ctx, jobBackup)
 	if err != nil {
 		return time.Time{}, err
 	}
 	now := s.localTime()
-	for _, item := range jobs {
-		if item.name != jobBackup || !item.On {
-			continue
-		}
-		// A time comes at least once a week.
-		if times := item.Schedule.Between(now.Add(-missedBackups*oldBackup-24*time.Hour), now); len(times) >= missedBackups {
-			return earlier(times[len(times)-missedBackups], now.Add(-youngBackup)), nil
-		}
+	if !job.On {
+		return now.Add(-oldBackup), nil
 	}
-	return now.Add(-oldBackup), nil
+	// A time comes at least once a week.
+	times := job.Schedule.Between(now.Add(-missedBackups*oldBackup-24*time.Hour), now)
+	young := now.Add(-youngBackup)
+	if missed := times[max(0, len(times)-missedBackups):]; len(missed) > 0 && missed[0].Before(young) {
+		return missed[0], nil
+	}
+	return young, nil
 }
 
-func earlier(a, b time.Time) time.Time {
-	if a.Before(b) {
-		return a
-	}
-	return b
+// backupItems returns the names of what has backups: Nodekeep itself, and the apps.
+func backupItems(all map[string]apps.App) []string {
+	return append([]string{backup.Node}, slices.Sorted(maps.Keys(all))...)
 }
 
 // overdue reports whether the newest of some backups is from before a time. An item without
@@ -140,7 +138,7 @@ func (s *service) backupProblem(ctx context.Context) (old *problem, exist bool, 
 		return nil, false, err
 	}
 	var lines []string
-	for _, name := range append([]string{backup.Node}, slices.Sorted(maps.Keys(all))...) {
+	for _, name := range backupItems(all) {
 		if saved := status.Of(name); overdue(saved, deadline) {
 			lines = append(lines, backupTitle(name, all[name])+" has no backup since "+text.When(saved[0].At)+".")
 		}

@@ -63,9 +63,12 @@ func problemWith(c docker.Container) string {
 	return ""
 }
 
-// group sorts containers into workloads. The platform comes in the order of its start,
+// group sorts containers into workloads, and finds out which of them have failed. The platform comes in the order of its start,
 // and the rest by name. Nobody manages a container that belongs to neither.
 func (s *service) group(ctx context.Context, containers []docker.Container) (apps, services []workload, unmanaged []docker.Container, err error) {
+	if err := s.Docker.AddFailures(ctx, containers); err != nil {
+		return nil, nil, nil, err
+	}
 	known, err := s.Apps.All(ctx)
 	if err != nil {
 		return nil, nil, nil, err
@@ -85,7 +88,7 @@ func (s *service) group(ctx context.Context, containers []docker.Container) (app
 		services = append(services, workload{name: service.Name, title: service.Title, service: service, containers: projects[service.Name]})
 	}
 	for name, app := range known {
-		apps = append(apps, workload{name: name, title: app.Title, containers: projects[name], silent: s.answers.problem(name)})
+		apps = append(apps, workload{name: name, title: app.Title, containers: projects[name], silent: s.answers.byApp(name)})
 	}
 	slices.SortFunc(apps, func(a, b workload) int { return cmp.Compare(a.name, b.name) })
 	return apps, services, unmanaged, nil

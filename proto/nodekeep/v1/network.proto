@@ -40,6 +40,8 @@ message Address {
   ServedCertificate certificate = 3;
   // Whether its container runs.
   bool running = 4;
+  // Why the container does not answer although it runs. Empty if it does.
+  string problem = 5;
 }
 
 // ServedCertificate is the one that a browser gets.

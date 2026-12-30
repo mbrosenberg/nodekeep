@@ -220,15 +220,13 @@ func (s *service) changedProblems(ctx context.Context, known *told) ([]news, err
 // problems returns the problems of now. unknown tells which others there may be as well, and
 // ended which ones are over only because what they are about is not there any more.
 func (s *service) problems(ctx context.Context, known *told) (found map[string]problem, unknown, ended func(key string) bool, err error) {
-	const engine, history, disk, backups, tunnel, certificate, container = "docker", "history", "disk", "backups", "vpn/", "certificate/", "container/"
+	const engine, history, disk, backups, tunnel, certificate, container = "docker", "history", "disk", "backups", "vpn/", "certificate", "container/"
 	found = map[string]problem{}
 	unsure, working := map[string]bool{}, map[string]bool{}
 	unknown = func(key string) bool {
-		return unsure[key] || slices.ContainsFunc([]string{container, tunnel, certificate}, func(kind string) bool { return unsure[kind] && strings.HasPrefix(key, kind) })
+		return unsure[key] || unsure[key[:strings.Index(key, "/")+1]] // The kind ends with the slash.
 	}
-	ended = func(key string) bool {
-		return !working[key] && (key == backups || strings.HasPrefix(key, container) || strings.HasPrefix(key, certificate))
-	}
+	ended = func(key string) bool { return !working[key] }
 
 	if checked, altered := s.Store.LastAuditCheck(); !checked {
 		unsure[history] = true
@@ -258,15 +256,10 @@ func (s *service) problems(ctx context.Context, known *told) (found map[string]p
 	} else if working[backups] = exist; old != nil {
 		found[backups] = *old
 	}
-	if problems, visible, err := s.certificateProblems(ctx); err != nil {
-		unsure[certificate] = true
+	if old, visible, err := s.certificateProblem(ctx); old != nil {
+		found[certificate] = *old
 	} else {
-		for host, problem := range problems {
-			found[certificate+host] = problem
-		}
-		for host, seen := range visible {
-			working[certificate+host], unsure[certificate+host] = seen, !seen
-		}
+		working[certificate], unsure[certificate] = true, err != nil || !visible
 	}
 
 	containers, err := s.Docker.List(ctx)
@@ -278,6 +271,7 @@ func (s *service) problems(ctx context.Context, known *told) (found map[string]p
 		found[engine] = problem{lasting{aboutProblems, "Docker answers again"}, messages.Message{Title: "Docker does not answer", Text: "The apps may not work. Restart Docker, or the node.", Link: "/nodes/services"}}
 		return found, unknown, ended, nil
 	}
+	working[engine] = true
 	apps, services, others, err := s.group(ctx, containers)
 	if err != nil {
 		return nil, nil, nil, err
@@ -309,7 +303,7 @@ func (s *service) problems(ctx context.Context, known *told) (found map[string]p
 // without an error may have done its job.
 func running(containers []docker.Container) bool {
 	return slices.ContainsFunc(containers, runs) && !slices.ContainsFunc(containers, func(c docker.Container) bool {
-		return c.State == "exited" && !strings.HasPrefix(c.Status, "Exited (0)")
+		return c.State == "exited" && c.ExitCode != 0
 	})
 }
 

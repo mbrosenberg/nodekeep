@@ -137,17 +137,16 @@ func (c *Client) DialContext(ctx context.Context, network, address string) (net.
 	if err != nil {
 		return nil, err
 	}
-	container, err := c.Named(ctx, name)
-	if err != nil {
-		return nil, fmt.Errorf("find the container %s: %w", name, err)
+	if !validName.MatchString(name) {
+		return nil, fmt.Errorf("%s is not the name of a container", name)
 	}
 	var detail struct {
 		NetworkSettings struct {
 			Networks map[string]struct{ IPAddress string }
 		}
 	}
-	if err := c.getJSON(ctx, "/containers/"+container.ID+"/json", nil, &detail); err != nil {
-		return nil, err
+	if err := c.getJSON(ctx, "/containers/"+name+"/json", nil, &detail); err != nil {
+		return nil, fmt.Errorf("find the container %s: %w", name, err)
 	}
 	for _, item := range detail.NetworkSettings.Networks {
 		if item.IPAddress != "" {

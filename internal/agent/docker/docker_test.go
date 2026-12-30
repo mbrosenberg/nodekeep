@@ -156,8 +156,12 @@ func TestFailedContainers(t *testing.T) {
 			mux.HandleFunc("GET /containers/"+webID+"/json", func(w http.ResponseWriter, _ *http.Request) {
 				fmt.Fprintf(w, `{"State":{"ExitCode":%d,"OOMKilled":%t},"HostConfig":{"RestartPolicy":{"Name":%q}}}`, test.code, test.memory, test.policy)
 			})
-			got, err := NewClient(serveEngine(t, mux), hostMB).List(t.Context())
-			if err != nil || got[0].Failed != test.want {
+			client := NewClient(serveEngine(t, mux), hostMB)
+			got, err := client.List(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := client.AddFailures(t.Context(), got); err != nil || got[0].Failed != test.want {
 				t.Errorf("containers = %+v, %v", got, err)
 			}
 		})

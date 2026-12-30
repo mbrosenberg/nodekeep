@@ -36,6 +36,10 @@ func (s *service) GetContainer(ctx context.Context, req *connect.Request[nodekee
 		return nil, docker.ErrNotFound
 	}
 	s.Docker.AddUsage(ctx, containers[i:i+1])
+	hosted, services, _, err := s.group(ctx, containers)
+	if err != nil {
+		return nil, err
+	}
 	container := containers[i]
 	detail, err := s.Docker.Inspect(ctx, container.ID)
 	if err != nil {
@@ -45,10 +49,6 @@ func (s *service) GetContainer(ctx context.Context, req *connect.Request[nodekee
 		Container: containersToProto(containers[i : i+1])[0], CanStop: true, ImageDigest: imageDigest(detail),
 		Restarts: int32(detail.Restarts), RestartPolicy: detail.RestartPolicy, //nolint:gosec // Docker counts up from zero.
 		Problem: problemOf(container, detail), Isolation: isolation(detail.Confinement),
-	}
-	hosted, services, _, err := s.group(ctx, containers)
-	if err != nil {
-		return nil, err
 	}
 	for _, w := range append(hosted, services...) {
 		if w.name == container.Stack {

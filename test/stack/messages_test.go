@@ -101,6 +101,15 @@ func TestMessages(t *testing.T) {
 	if got := b.problemOf("photos"); got != "Nothing answers on port 8080 of photos-web, where photos.home.example.dev leads to." {
 		t.Errorf("problem = %q", got)
 	}
+	network, err := b.api.GetNetwork(t.Context(), connect.NewRequest(&nodekeepv1.GetNetworkRequest{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, address := range network.Msg.GetAddresses() {
+		if (address.GetProblem() != "") != (address.GetRoute().GetApp() == "photos") {
+			t.Errorf("address = %v", address)
+		}
+	}
 	s.Engine.Find("photos-web").Silent = false
 	if got := s.told(b); !slices.Equal(got, []string{"Photos works again"}) || b.problemOf("photos") != "" {
 		t.Errorf("the phone has %q", got)
@@ -119,14 +128,14 @@ func TestMessages(t *testing.T) {
 
 	// The authority has not renewed the certificate.
 	lifetime := s.certificateLifetime.Swap(int64(100 * time.Hour))
-	if got := s.told(b); len(got) == 0 || got[0] != "The certificate of home.example.dev ends soon" {
+	if got := s.told(b); !slices.Equal(got, []string{"A certificate has not been renewed"}) {
 		t.Errorf("the phone has %q", got)
 	}
 	if got := s.told(b); len(got) != 0 {
 		t.Errorf("the phone has %q again", got)
 	}
 	s.certificateLifetime.Store(lifetime)
-	if got := s.told(b); !slices.Contains(got, "The certificate of home.example.dev is renewed") {
+	if got := s.told(b); !slices.Equal(got, []string{"The certificates are renewed"}) {
 		t.Errorf("the phone has %q", got)
 	}
 

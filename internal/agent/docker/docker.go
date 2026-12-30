@@ -90,8 +90,10 @@ type Container struct {
 	Status string // for example "Up 2 days (healthy)"
 	State  string // for example "running"
 	Health string // "none", "starting", "healthy", or "unhealthy"
+	// ExitCode is zero if it has ended without an error, or has not ended.
+	ExitCode int
 	// Failed tells that it has ended by itself with an error, and that Docker does not start it
-	// again.
+	// again. Only AddFailures sets it.
 	Failed      bool
 	Stack       string // Compose project
 	Service     string // Compose service
@@ -297,22 +299,31 @@ func (c *Client) List(ctx context.Context) ([]Container, error) {
 			Status:      item.Status,
 			State:       item.State,
 			Health:      healthFrom(item.Status),
+			ExitCode:    exitCodeFrom(item.Status),
 			Stack:       item.Labels["com.docker.compose.project"],
 			Service:     item.Labels["com.docker.compose.service"],
 		})
-	}
-	for i := range containers {
-		if item := &containers[i]; item.State == "exited" && !strings.HasPrefix(item.Status, "Exited (0)") {
-			if item.Failed, err = c.failed(ctx, item.ID); err != nil {
-				return nil, err
-			}
-		}
 	}
 	slices.SortFunc(containers, func(a, b Container) int { return strings.Compare(a.Name, b.Name) })
 	return containers, nil
 }
 
-// failed reports whether a container that does not run has ended by itself with an error.
+// AddFailures finds out which containers have ended by themselves with an error. For most of
+// them, their exit code is enough.
+func (c *Client) AddFailures(ctx context.Context, containers []Container) error {
+	for i := range containers {
+		item := &containers[i]
+		if item.State != "exited" || item.ExitCode == 0 || item.ExitCode == endedByInterrupt || item.ExitCode == endedByTerm {
+			continue
+		}
+		var err error
+		if item.Failed, err = c.failed(ctx, item.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (c *Client) failed(ctx context.Context, id string) (bool, error) {
 	var detail struct {
 		State struct {
@@ -330,13 +341,14 @@ func (c *Client) failed(ctx context.Context, id string) (bool, error) {
 	case "always", "unless-stopped":
 		return false, nil // It would run again if nobody had stopped it.
 	}
-	switch detail.State.ExitCode {
-	case 0, endedByInterrupt, endedByTerm:
-		return false, nil
-	case endedByKill: // Docker does that to one that does not stop in time.
-		return detail.State.OOMKilled, nil
-	}
-	return true, nil
+	// Docker kills one that does not stop in time.
+	return detail.State.ExitCode != endedByKill || detail.State.OOMKilled, nil
+}
+
+// exitCodeFrom extracts the code from a status such as "Exited (1) 3 days ago".
+func exitCodeFrom(status string) (code int) {
+	_, _ = fmt.Sscanf(status, "Exited (%d)", &code)
+	return code
 }
 
 // healthFrom extracts the health check result from a status such as

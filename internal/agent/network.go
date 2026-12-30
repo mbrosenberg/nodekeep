@@ -89,7 +89,7 @@ func (s *service) GetNetwork(ctx context.Context, _ *connect.Request[nodekeepv1.
 	}
 	add := func(route platform.Route, title string) {
 		response.Addresses = append(response.Addresses, &nodekeepv1.Address{
-			Route: routeToProto(route), Title: title,
+			Route: routeToProto(route), Title: title, Problem: s.answers.byHost(route.Host),
 			Running: slices.ContainsFunc(containers, func(c docker.Container) bool { return c.Name == route.Container && runs(c) }),
 		})
 	}
@@ -153,40 +153,41 @@ func (s *service) servedCertificates(ctx context.Context, hosts []string) []*x50
 	return certificates
 }
 
-// certificateProblems returns the certificates that should have been renewed already, by
-// their name. visible has all names of the node, and whether a browser gets a certificate for
-// them.
-func (s *service) certificateProblems(ctx context.Context) (found map[string]problem, visible map[string]bool, err error) {
+// certificateProblem returns which certificates should have been renewed already. visible
+// tells whether a browser gets one at each address.
+func (s *service) certificateProblem(ctx context.Context) (old *problem, visible bool, err error) {
 	settings, err := s.Platform.Settings(ctx)
 	if err != nil || settings.Domain == "" {
-		return nil, nil, err
+		return nil, false, err
 	}
 	routes, err := s.Platform.Routes(ctx)
 	if err != nil {
-		return nil, nil, err
+		return nil, false, err
 	}
-	var hosts []string
+	var hosts, lines []string
 	for _, route := range slices.Concat(settings.Routes(routes), routes) {
 		hosts = append(hosts, route.Host)
 	}
-	found, visible = map[string]problem{}, map[string]bool{}
 	certificates := s.servedCertificates(ctx, hosts)
 	for i, served := range certificates {
-		host := hosts[i]
-		visible[host] = served != nil
-		// That of the first name counts only once.
-		if served != nil && platform.Overdue(served) && (i == 0 || served != certificates[0]) {
-			title, reason := "The certificate of "+host+" ends soon", "It ends "+text.When(served.NotAfter)+", and should have been renewed already."
-			if time.Now().After(served.NotAfter) {
-				title, reason = "The certificate of "+host+" has ended", "Browsers do not open the address without a warning any more."
-			}
-			if why := s.Platform.CertificateProblem(ctx); why != "" {
-				reason += " Traefik says: " + why
-			}
-			found[host] = problem{lasting{aboutProblems, "The certificate of " + host + " is renewed"}, messages.Message{Title: title, Text: reason, Link: "/routing/domain"}}
+		if served == nil || !platform.Overdue(served) || slices.ContainsFunc(certificates[:i], served.Equal) {
+			continue
+		}
+		if time.Now().After(served.NotAfter) {
+			lines = append(lines, "The certificate of "+hosts[i]+" has ended. Browsers warn about the address.")
+		} else {
+			lines = append(lines, "The certificate of "+hosts[i]+" ends "+text.When(served.NotAfter)+".")
 		}
 	}
-	return found, visible, nil
+	if len(lines) == 0 {
+		return nil, !slices.Contains(certificates, nil), nil
+	}
+	if reason := s.Platform.CertificateProblem(ctx); reason != "" {
+		lines = append(lines, "Traefik says: "+reason)
+	}
+	return &problem{lasting{aboutProblems, "The certificates are renewed"}, messages.Message{
+		Title: "A certificate has not been renewed", Text: strings.Join(lines, "\n"), Link: "/routing/domain",
+	}}, true, nil
 }
 
 func (s *service) LookUpName(ctx context.Context, req *connect.Request[nodekeepv1.LookUpNameRequest]) (*connect.Response[nodekeepv1.LookUpNameResponse], error) {
