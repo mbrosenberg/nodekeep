@@ -54,6 +54,8 @@ message Container {
   optional uint64 memory_limit_bytes = 8;
   // Of one processor core.
   optional double cpu_percent = 9;
+  // Whether it has ended by itself with an error, and nothing starts it again.
+  bool failed = 10;
 }
 
 enum ContainerState {

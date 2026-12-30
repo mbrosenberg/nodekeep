@@ -32,6 +32,8 @@ const (
 	HardeningState_HARDENING_STATE_ACCEPTED HardeningState = 3
 	// It holds after the next restart of the node.
 	HardeningState_HARDENING_STATE_RESTART HardeningState = 4
+	// The node cannot fulfill it as it is, for example because its kernel cannot do that.
+	HardeningState_HARDENING_STATE_IMPOSSIBLE HardeningState = 5
 )
 
 // Enum value maps for HardeningState.
@@ -42,6 +44,7 @@ var (
 		2: "HARDENING_STATE_OPEN",
 		3: "HARDENING_STATE_ACCEPTED",
 		4: "HARDENING_STATE_RESTART",
+		5: "HARDENING_STATE_IMPOSSIBLE",
 	}
 	HardeningState_value = map[string]int32{
 		"HARDENING_STATE_UNSPECIFIED": 0,
@@ -49,6 +52,7 @@ var (
 		"HARDENING_STATE_OPEN":        2,
 		"HARDENING_STATE_ACCEPTED":    3,
 		"HARDENING_STATE_RESTART":     4,
+		"HARDENING_STATE_IMPOSSIBLE":  5,
 	}
 )
 
@@ -183,7 +187,7 @@ type HardeningRule struct {
 	Reason string `protobuf:"bytes,6,opt,name=reason,proto3" json:"reason,omitempty"`
 	// Whether Nodekeep can fix it.
 	CanFix bool `protobuf:"varint,7,opt,name=can_fix,json=canFix,proto3" json:"can_fix,omitempty"`
-	// Why Nodekeep cannot fix it, or what the user has to look at.
+	// Why the rule cannot hold here, why Nodekeep cannot fix it, or what the user has to look at.
 	Problems []string `protobuf:"bytes,8,rep,name=problems,proto3" json:"problems,omitempty"`
 	// What the user has to know before a fix, in short sentences.
 	Effects []string `protobuf:"bytes,9,rep,name=effects,proto3" json:"effects,omitempty"`
@@ -513,13 +517,14 @@ const file_nodekeep_v1_hardening_proto_rawDesc = "" +
 	"\x0fAcceptHardening\x12\x19\n" +
 	"\brule_ids\x18\x01 \x03(\tR\aruleIds\x12\x1a\n" +
 	"\baccepted\x18\x02 \x01(\bR\baccepted\x12\x16\n" +
-	"\x06reason\x18\x03 \x01(\tR\x06reason*\xa5\x01\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason*\xc5\x01\n" +
 	"\x0eHardeningState\x12\x1f\n" +
 	"\x1bHARDENING_STATE_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19HARDENING_STATE_FULFILLED\x10\x01\x12\x18\n" +
 	"\x14HARDENING_STATE_OPEN\x10\x02\x12\x1c\n" +
 	"\x18HARDENING_STATE_ACCEPTED\x10\x03\x12\x1b\n" +
-	"\x17HARDENING_STATE_RESTART\x10\x04BEZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1b\x06proto3"
+	"\x17HARDENING_STATE_RESTART\x10\x04\x12\x1e\n" +
+	"\x1aHARDENING_STATE_IMPOSSIBLE\x10\x05BEZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1b\x06proto3"
 
 var (
 	file_nodekeep_v1_hardening_proto_rawDescOnce sync.Once

@@ -147,6 +147,15 @@ func (b *Backups) Target(ctx context.Context) (Target, error) {
 	return target, err
 }
 
+// TargetSince returns when the target was changed the last time. It is zero without one.
+func (b *Backups) TargetSince(ctx context.Context) (time.Time, error) {
+	document, err := b.Store.Document(ctx, kind, targetName, 0)
+	if errors.Is(err, store.ErrNotFound) {
+		return time.Time{}, nil
+	}
+	return document.CreatedAt, err
+}
+
 // Login returns what opens the target.
 func (b *Backups) Login(ctx context.Context) (Login, error) {
 	values, err := b.Platform.Vault.Values(ctx, vault.Service(secretName))

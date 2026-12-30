@@ -73,6 +73,8 @@ message BackupItem {
   // Why there was no new backup the last time. Empty if there was one.
   string problem = 5;
   google.protobuf.Timestamp problem_time = 6;
+  // Whether the newest backup is older than it should be.
+  bool overdue = 7;
 }
 
 message Backup {

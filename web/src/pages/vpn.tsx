@@ -4,7 +4,7 @@ import { type GetVpnResponse, type VpnDevice, VpnState } from '../gen/nodekeep/v
 import { ButtonLink, ChangeButton, ServerLink } from '../ui/action'
 import { CopyButton, CopyText } from '../ui/copy-text'
 import { when } from '../ui/format'
-import { Columns, Facts, Load, Note, Page, Section, Status, Table } from '../ui/parts'
+import { Columns, Facts, Load, LongName, Note, Page, Section, Status, Table } from '../ui/parts'
 import type { Tone } from '../ui/tone'
 import { useNow } from '../ui/use-now'
 import { useVpn } from './use-vpn'
@@ -105,7 +105,7 @@ function Advice({ vpn }: { vpn: GetVpnResponse }) {
     case VpnState.UNAPPROVED:
       return (
         <Step title="Approve the node" href={machines}>
-          An administrator of the network has to let it in. Choose “<NodeName name={vpn.name} />” under “Machines” at Tailscale, and then “Approve”.
+          An administrator of the network has to let it in. Choose “<LongName>{vpn.name}</LongName>” under “Machines” at Tailscale, and then “Approve”.
         </Step>
       )
     case VpnState.OFF:
@@ -127,7 +127,7 @@ function Steps({ vpn: { name, homeAddress, domain, routeAllowed, namesMissing } 
     <>
       {!routeAllowed && (
         <Step title="Allow the route to the apps" href={machines}>
-          Choose “<NodeName name={name} />” under “Machines” at Tailscale, then “Edit route settings”, and turn on the route with {homeAddress}.
+          Choose “<LongName>{name}</LongName>” under “Machines” at Tailscale, then “Edit route settings”, and turn on the route with {homeAddress}.
         </Step>
       )}
       {namesMissing && (
@@ -150,9 +150,6 @@ function Step({ title, href, children }: { title: string; href: string; children
     </Note>
   )
 }
-
-/** It can be long, and then breaks anywhere. */
-const NodeName = ({ name }: { name: string }) => <span className="break-all">{name}</span>
 
 function Value({ name, value }: { name: string; value: string }) {
   return (

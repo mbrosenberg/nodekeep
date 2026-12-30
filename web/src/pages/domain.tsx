@@ -2,10 +2,10 @@ import { create } from '@bufbuild/protobuf'
 import { type FormEvent, useState } from 'react'
 import type { GetNetworkResponse } from '../gen/nodekeep/v1/network_pb'
 import { CertificateSchema, type Settings } from '../gen/nodekeep/v1/settings_pb'
-import { Button } from '../ui/action'
+import { Button, ButtonLink } from '../ui/action'
 import { Choice, Fields, SelectField, TextField, Toggle } from '../ui/form'
 import { when } from '../ui/format'
-import { Columns, Facts, Section } from '../ui/parts'
+import { Columns, Facts, Note, Section } from '../ui/parts'
 import { usePropose } from '../ui/propose'
 import { saveFile } from '../ui/save-file'
 import { RoutingFrame } from './routing'
@@ -101,10 +101,15 @@ function Outside({ network, settings }: { network: GetNetworkResponse; settings:
         />
       </Section>
       <Section title="Certificate today">
+        {served?.overdue && (
+          <Note title="It should have been renewed already" action={<ButtonLink word="Open logs" to="/containers/$name/logs" params={{ name: 'traefik' }} />}>
+            The log of Traefik says why that does not work.
+          </Note>
+        )}
         <Facts
           facts={[
             ['From', served?.issuer ?? 'There is none yet'],
-            ['Ends', served?.endTime ? `${when(served.endTime)}, and Nodekeep renews it before` : ''],
+            ['Ends', served?.endTime ? `${when(served.endTime)}${served.overdue ? '' : ', and Nodekeep renews it before'}` : ''],
           ]}
         />
       </Section>

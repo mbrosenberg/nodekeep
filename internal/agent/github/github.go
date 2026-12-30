@@ -11,14 +11,16 @@ import (
 	"strings"
 	"time"
 
+	"connectrpc.com/connect"
+
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/rest"
 )
 
 // Errors that are fit for users.
 var (
-	ErrNotFound = fault.New("GitHub has no such repository, or Nodekeep may not see it")
-	ErrDenied   = fault.New("GitHub does not accept the access of Nodekeep")
+	ErrNotFound = fault.Of(connect.CodeNotFound, "GitHub has no such repository, or Nodekeep may not see it")
+	ErrDenied   = fault.Of(connect.CodePermissionDenied, "GitHub does not accept the access of Nodekeep")
 	ErrLimited  = fault.New("GitHub accepts no more requests for now; try again in an hour")
 	ErrAnswer   = fault.New("GitHub did not answer properly")
 

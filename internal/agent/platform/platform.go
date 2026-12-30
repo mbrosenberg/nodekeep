@@ -138,7 +138,9 @@ type Platform struct {
 	Vault   *vault.Client
 	People  *pocketid.Client
 	// Dial connects to a container by its name, and Internet to the rest of the world.
-	Dial     rest.Dial
+	Dial rest.Dial
+	// DialIn is Dial for the address that a container has in one network of Docker.
+	DialIn   func(within string) rest.Dial
 	Internet *http.Client
 	// LookUp asks a DNS server for the addresses of a name.
 	LookUp func(ctx context.Context, server, name string) ([]string, error)
@@ -153,6 +155,7 @@ type Platform struct {
 func New(p Platform) *Platform {
 	p.record, p.clients = &sync.Mutex{}, &sync.Mutex{}
 	p.Dial, p.Internet, p.LookUp = p.Docker.DialContext, &http.Client{Timeout: 20 * time.Second}, lookUp
+	p.DialIn = func(within string) rest.Dial { return p.Docker.DialIn(within) }
 	p.Vault = vault.New(vault.Address, filepath.Join(p.keys(), "agent.json"), p.Dial)
 	p.People = pocketid.New(InternalPocketID, func(ctx context.Context) (string, error) {
 		values, err := p.Vault.Values(ctx, vault.Service(PocketID))

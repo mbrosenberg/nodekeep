@@ -1,14 +1,17 @@
 package platform
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -56,6 +59,11 @@ func (r Route) Open() bool { return r.Access == AccessPublic || r.LeavesSignIn()
 
 // LeavesSignIn reports whether the app itself asks for the sign-in that the address needs.
 func (r Route) LeavesSignIn() bool { return r.AppSignsIn && r.SignOn }
+
+// backend returns where the app answers. host stands for its container.
+func (r Route) backend(host string) string {
+	return cmp.Or(r.Scheme, "http") + "://" + net.JoinHostPort(host, strconv.Itoa(r.Port))
+}
 
 // Admits reports whether a member of some groups can open the address.
 func (r Route) Admits(groups []string) bool {
@@ -149,7 +157,7 @@ func dynamicConfig(s Settings, routes []Route) (string, error) {
 	}
 	name := func(route Route) string { return "app-" + strings.ReplaceAll(route.Host, ".", "_") }
 	for _, route := range s.Routes(routes) { // They ask for the sign-in themselves.
-		add(name(route), route.Host, fmt.Sprintf("http://%s:%d", Alias(route.Container), route.Port), scope(route.Internet)...)
+		add(name(route), route.Host, route.backend(Alias(route.Container)), scope(route.Internet)...)
 	}
 	for _, route := range routes {
 		middlewares := scope(route.Internet)
@@ -158,12 +166,8 @@ func dynamicConfig(s Settings, routes []Route) (string, error) {
 		} else {
 			middlewares = append(middlewares, "sign-in")
 		}
-		scheme := route.Scheme
-		if scheme == "" {
-			scheme = "http"
-		}
-		add(name(route), route.Host, fmt.Sprintf("%s://%s:%d", scheme, Alias(route.Container), route.Port), middlewares...)
-		if scheme == "https" {
+		add(name(route), route.Host, route.backend(Alias(route.Container)), middlewares...)
+		if route.Scheme == "https" {
 			// The certificate inside of the network of an app has no public name.
 			services[name(route)].(object)["loadBalancer"].(object)["serversTransport"] = "own-certificate"
 		}

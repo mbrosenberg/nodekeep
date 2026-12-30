@@ -153,9 +153,15 @@ message AppVersion {
 message ListRepositoriesRequest {}
 
 message ListRepositoriesResponse {
-  // Whether Nodekeep has access to GitHub.
+  // Whether Nodekeep has a token for private repositories on GitHub.
   bool connected = 1;
   repeated Repository repositories = 2;
+  // Whether it has one for private images on ghcr.io.
+  bool images_connected = 3;
+  // Why GitHub does not tell the repositories, although there is a token. Empty if it does.
+  string problem = 4;
+  // Whether that is because it does not accept the token.
+  bool refused = 5;
 }
 
 // Repository is a repository on GitHub.

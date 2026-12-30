@@ -20,11 +20,13 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
+	"github.com/mbrosenberg/nodekeep/internal/agent/messages"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
 	"github.com/mbrosenberg/nodekeep/internal/choices"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
+	"github.com/mbrosenberg/nodekeep/internal/text"
 )
 
 const (
@@ -87,7 +89,7 @@ func (s *service) GetNetwork(ctx context.Context, _ *connect.Request[nodekeepv1.
 	}
 	add := func(route platform.Route, title string) {
 		response.Addresses = append(response.Addresses, &nodekeepv1.Address{
-			Route: routeToProto(route), Title: title,
+			Route: routeToProto(route), Title: title, Problem: s.answers.byHost(route.Host),
 			Running: slices.ContainsFunc(containers, func(c docker.Container) bool { return c.Name == route.Container && runs(c) }),
 		})
 	}
@@ -115,28 +117,87 @@ func (s *service) GetNetwork(ctx context.Context, _ *connect.Request[nodekeepv1.
 	return connect.NewResponse(response), nil
 }
 
-// addCertificates looks at what a browser gets at each address. Often, the certificate of
-// the first one, which is Nodekeep itself, is that of all others.
+// addCertificates looks at what a browser gets at each address.
 func (s *service) addCertificates(ctx context.Context, addresses []*nodekeepv1.Address) {
-	add := func(address *nodekeepv1.Address, served *x509.Certificate) {
-		issuer := cmp.Or(strings.Join(served.Issuer.Organization, " "), served.Issuer.CommonName)
-		address.Certificate = &nodekeepv1.ServedCertificate{Issuer: issuer, EndTime: timestamppb.New(served.NotAfter)}
+	hosts := make([]string, len(addresses))
+	for i, address := range addresses {
+		hosts[i] = address.GetRoute().GetHost()
 	}
-	shared, err := s.Platform.Served(ctx, addresses[0].GetRoute().GetHost())
+	for i, served := range s.servedCertificates(ctx, hosts) {
+		if served != nil {
+			issuer := cmp.Or(strings.Join(served.Issuer.Organization, " "), served.Issuer.CommonName)
+			addresses[i].Certificate = &nodekeepv1.ServedCertificate{Issuer: issuer, EndTime: timestamppb.New(served.NotAfter), Overdue: platform.Overdue(served)}
+		}
+	}
+}
+
+// servedCertificates returns the certificates that a browser gets for some names, or nil for
+// one that has none. Often, that of the first name, which is Nodekeep itself, is that of all
+// others.
+func (s *service) servedCertificates(ctx context.Context, hosts []string) []*x509.Certificate {
+	certificates := make([]*x509.Certificate, len(hosts))
+	shared, err := s.Platform.Served(ctx, hosts[0])
 	var jobs sync.WaitGroup
-	for _, address := range addresses {
-		host := address.GetRoute().GetHost()
+	for i, host := range hosts {
 		if err == nil && shared.VerifyHostname(host) == nil {
-			add(address, shared)
+			certificates[i] = shared
 			continue
 		}
 		jobs.Go(func() {
 			if served, err := s.Platform.Served(ctx, host); err == nil {
-				add(address, served)
+				certificates[i] = served
 			}
 		})
 	}
 	jobs.Wait()
+	return certificates
+}
+
+// certificateProblem returns which certificates should have been renewed already, and when each
+// of them ends, by the first address that has it.
+func (s *service) certificateProblem(ctx context.Context, known lasting) (*problem, map[string]time.Time, error) {
+	settings, err := s.Platform.Settings(ctx)
+	if err != nil || settings.Domain == "" {
+		return nil, nil, err
+	}
+	routes, err := s.Platform.Routes(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	var hosts, lines []string
+	for _, route := range slices.Concat(settings.Routes(routes), routes) {
+		hosts = append(hosts, route.Host)
+	}
+	ends, old := map[string]time.Time{}, map[string]time.Time{}
+	certificates := s.servedCertificates(ctx, hosts)
+	for i, served := range certificates {
+		host := hosts[i]
+		if served == nil {
+			if before, ok := known.Of[host]; ok { // Nobody can see now whether it is renewed.
+				old[host] = before
+			}
+			continue
+		}
+		ends[host] = served.NotAfter
+		if !platform.Overdue(served) || slices.ContainsFunc(certificates[:i], served.Equal) {
+			continue
+		}
+		old[host] = served.NotAfter
+		if time.Now().After(served.NotAfter) {
+			lines = append(lines, "The certificate of "+host+" has ended. Browsers warn about the address.")
+		} else {
+			lines = append(lines, "The certificate of "+host+" ends "+text.When(served.NotAfter)+".")
+		}
+	}
+	if len(old) == 0 {
+		return nil, ends, nil
+	}
+	if reason := s.Platform.CertificateProblem(ctx); reason != "" {
+		lines = append(lines, "Traefik says: "+reason)
+	}
+	return &problem{lasting{aboutProblems, "The certificates are renewed", old}, messages.Message{
+		Title: "A certificate has not been renewed", Text: strings.Join(lines, "\n"), Link: "/routing/domain",
+	}}, ends, nil
 }
 
 func (s *service) LookUpName(ctx context.Context, req *connect.Request[nodekeepv1.LookUpNameRequest]) (*connect.Response[nodekeepv1.LookUpNameResponse], error) {

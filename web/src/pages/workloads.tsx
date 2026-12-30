@@ -2,7 +2,7 @@ import { Link } from '@tanstack/react-router'
 import type { Container, Workload } from '../gen/nodekeep/v1/workload_pb'
 import { Actions, ButtonLink } from '../ui/action'
 import { count, sum } from '../ui/format'
-import { type Column, Load, Page, Status, Table } from '../ui/parts'
+import { type Column, Load, LongName, Page, Status, Table } from '../ui/parts'
 import { ContainerName } from './container-name'
 import { stateOf, stateOfAll } from './container-state'
 import { Memory } from './memory'
@@ -56,8 +56,13 @@ const columns = (kind: string): Column<Row>[] => [
       ) : (
         <span className="block">
           <Name workload={workload} />
-          <span className="text-muted block break-all">
-            {workload.description || [workload.routes[0]?.host, count(workload.containers.length, 'container')].filter(Boolean).join(', ')}
+          <span className="text-muted block">
+            {workload.description || (
+              <>
+                {workload.routes[0] && <LongName>{`${workload.routes[0].host}, `}</LongName>}
+                <span className="whitespace-nowrap">{count(workload.containers.length, 'container')}</span>
+              </>
+            )}
           </span>
           {workload.containers.length === 1 && <NewerVersion container={workload.containers[0]?.name ?? ''} />}
         </span>
@@ -66,7 +71,7 @@ const columns = (kind: string): Column<Row>[] => [
   {
     title: 'State',
     cell: (row) => {
-      const state = row.container ? stateOf(row.container) : stateOfAll(row.workload.containers)
+      const state = row.container ? stateOf(row.container) : stateOfAll(row.workload)
       return <Status tone={state.tone}>{state.text}</Status>
     },
   },

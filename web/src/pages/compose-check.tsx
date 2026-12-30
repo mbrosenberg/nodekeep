@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import type { App, Composition } from '../gen/nodekeep/v1/app_pb'
 import { Icon } from '../ui/icons'
-import { Lines, Load, Note, Section } from '../ui/parts'
+import { Lines, Load, LongName, Note, Section } from '../ui/parts'
 import { useComposition } from './use-composition'
 import { Warnings } from './warnings'
 
@@ -27,7 +27,7 @@ export function Findings({ composition, missing: tell = true, app }: FindingsPro
           {composition.services.map((service) => (
             <div key={service.name} className="px-4 py-2.5">
               {service.container}
-              <span className="text-muted block break-all">{service.image}</span>
+              <LongName className="text-muted block">{service.image}</LongName>
             </div>
           ))}
         </Lines>
