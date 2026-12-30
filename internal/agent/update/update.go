@@ -33,6 +33,8 @@ const (
 	// maxFile bounds the archive and each file in it.
 	maxFile = 200 << 20
 	timeout = 30 * time.Minute
+	// answerTimeout is how long the page with the releases may take to answer.
+	answerTimeout = 30 * time.Second
 )
 
 // needed are files that every release has.
@@ -71,9 +73,12 @@ func (u *Updater) Notes(version string) string { return u.Releases + "/tag/v" + 
 
 // Newest returns the version of the latest release.
 func (u *Updater) Newest(ctx context.Context) (string, error) {
+	// The scan that asks for it holds up all other jobs.
+	limited, cancel := context.WithTimeout(ctx, answerTimeout)
+	defer cancel()
 	client := *u.HTTP
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	request, err := http.NewRequestWithContext(ctx, http.MethodHead, u.Releases+"/latest", nil)
+	request, err := http.NewRequestWithContext(limited, http.MethodHead, u.Releases+"/latest", nil)
 	if err != nil {
 		return "", err
 	}
@@ -224,6 +229,13 @@ func (u *Updater) GoBack(ctx context.Context) error {
 		return err
 	}
 	return u.start(ctx, "back", "3s")
+}
+
+// WentBack reports whether an update has brought back this version. The other one may have
+// changed the platform before.
+func (u *Updater) WentBack() bool {
+	_, err := os.Stat(filepath.Join(u.dir(), "back"))
+	return err == nil
 }
 
 // CleanUp removes what an update has left behind.

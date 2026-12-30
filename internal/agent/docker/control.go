@@ -91,7 +91,10 @@ func (c *Client) WaitHealthy(ctx context.Context, id string) error {
 			State struct {
 				Status   string
 				ExitCode int
-				Health   *struct{ Status string }
+				Health   *struct {
+					Status        string
+					FailingStreak int
+				}
 			}
 			RestartCount int
 		}
@@ -107,11 +110,12 @@ func (c *Client) WaitHealthy(ctx context.Context, id string) error {
 		case state.Status != "running":
 			since = time.Time{}
 		case state.Health != nil && state.Health.Status != "none" && state.Health.Status != "":
-			// Docker calls a container unhealthy only after several failed checks.
-			switch state.Health.Status {
-			case "healthy":
+			// Docker calls a container unhealthy only after several failed checks. After its own
+			// restart, it does so without any, until the next check.
+			switch {
+			case state.Health.Status == "healthy":
 				return nil
-			case "unhealthy":
+			case state.Health.Status == "unhealthy" && state.Health.FailingStreak > 0:
 				return errors.New("the health check of the container fails")
 			}
 		case since.IsZero():

@@ -23,6 +23,9 @@ const (
 	// followAfter is when the agent looks whether the platform has its version. Before that,
 	// whoever has replaced the agent may do so.
 	followAfter = time.Minute
+	// followPause is how long the agent waits until it tries once more to bring the platform
+	// to its version.
+	followPause = time.Hour
 	followTitle = "Bring the platform to this version"
 )
 
@@ -125,14 +128,25 @@ func (s *service) planFollow(_ context.Context, _ store.User, c *nodekeepv1.Chan
 				return err
 			}
 		}
+		if request.GetBackTo() == "" {
+			return s.Updater.CleanUp()
+		}
 		return nil
 	}}
 	plan := &change.Plan{
 		Title: "Bring the platform to Nodekeep " + now, Locks: networkLocks(), Exclusive: true, Topics: versionTopics,
-		Summary: "Nodekeep " + now + " runs.", OnFailure: "What is done stays. Update Nodekeep again.",
+		Summary: "Nodekeep " + now + " runs.", OnFailure: "What is done stays. Nodekeep tries it again in an hour.",
 	}
 	if before := request.GetBackTo(); before != "" {
-		step.Undo = func(ctx context.Context, _ *change.Run) error { return s.Updater.GoBack(ctx) }
+		step.Undo = func(ctx context.Context, _ *change.Run) error {
+			// The run ends before the script begins, and FollowVersion must leave its files alone.
+			s.goesBack.Store(true)
+			err := s.Updater.GoBack(ctx)
+			if err != nil {
+				s.goesBack.Store(false)
+			}
+			return err
+		}
 		plan.OnFailure = "Nodekeep goes back to version " + before + " by itself."
 	}
 	plan.Steps = []change.Step{step}
@@ -142,7 +156,8 @@ func (s *service) planFollow(_ context.Context, _ store.User, c *nodekeepv1.Chan
 // FollowVersion brings the platform to the version of the agent, if somebody has replaced
 // only the agent. That is also so after an update that has gone back.
 func (s *service) FollowVersion(ctx context.Context) error {
-	if s.followed || time.Since(s.started) < followAfter || s.Changes.Locked(networkLocks()...) {
+	// In this order, because a run says that the old version comes back before it ends.
+	if s.followed || time.Now().Before(s.followNext) || s.Changes.Locked(networkLocks()...) || s.goesBack.Load() {
 		return nil
 	}
 	service, _ := platform.Find(platform.Nodekeep)
@@ -158,14 +173,16 @@ func (s *service) FollowVersion(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if detail.Image == s.Platform.ServerImage() {
-		err = s.Updater.CleanUp()
-	} else {
-		err = s.Changes.Repair(ctx, followChange("", ""))
+	// The web interface is the last service that a new version changes. After one that has
+	// failed before, only the others are not as this version wants them.
+	if detail.Image == s.Platform.ServerImage() && !s.Updater.WentBack() {
+		s.followed = true
+		return s.Updater.CleanUp()
 	}
-	if busy(err) {
+	// The run can fail, so the agent looks again later.
+	if err = s.Changes.Repair(ctx, followChange("", "")); busy(err) {
 		return nil
 	}
-	s.followed = true
+	s.followNext = time.Now().Add(followPause)
 	return err
 }

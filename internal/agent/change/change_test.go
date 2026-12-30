@@ -598,6 +598,32 @@ func TestRestartThatDidNotHappen(t *testing.T) {
 	}
 }
 
+// The power can go after the restart has failed, and before the run has.
+func TestRestartHadFailedBefore(t *testing.T) {
+	engine, db := newEngine(t)
+	next, err := encode(restart("node"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AddRun(t.Context(), store.Run{
+		ID: "failed", Kind: "restart_node", Title: "Restart", Status: store.RunRunning, Boot: "first", Recovery: next, StartedAt: engine.now(),
+		Steps: []store.Step{{Title: "Restart", Status: store.StepFailed}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	second, err := NewEngine(t.Context(), db, &events.Bus{}, "second")
+	if err != nil {
+		t.Fatal(err)
+	}
+	handle(second, func() *Plan { return &Plan{Steps: []Step{{Title: "Restart", Restarts: true}}} })
+	if err := second.Resume(t.Context()); err == nil {
+		t.Error("the run goes on")
+	}
+	if state, err := db.Run(t.Context(), "failed"); err != nil || state.Status != store.RunFailed || state.Boot != "" {
+		t.Errorf("run = %+v, %v", state, err)
+	}
+}
+
 // TestChild covers runs that another run starts, as a playbook does.
 func TestChild(t *testing.T) {
 	engine, db := newEngine(t)

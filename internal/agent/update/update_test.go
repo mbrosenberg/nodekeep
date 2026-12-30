@@ -133,6 +133,15 @@ func TestDownload(t *testing.T) {
 			if err := updater.GoBack(t.Context()); err == nil {
 				t.Error("it goes back to nothing")
 			}
+			if updater.WentBack() {
+				t.Error("it has gone back")
+			}
+			if err := os.WriteFile(filepath.Join(updater.dir(), "back"), nil, 0o600); err != nil || !updater.WentBack() {
+				t.Errorf("it has not gone back, %v", err)
+			}
+			if err := updater.CleanUp(); err != nil || updater.WentBack() {
+				t.Errorf("it is not clean, %v", err)
+			}
 		})
 	}
 	if err := (&Updater{StateDir: t.TempDir()}).Download(t.Context(), "../1", nil); err == nil {

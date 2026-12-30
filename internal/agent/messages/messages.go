@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"maps"
 	"mime"
 	"mime/quotedprintable"
 	"net"
@@ -17,6 +18,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
@@ -109,11 +111,18 @@ type Messenger struct {
 	// it. TLS may be nil.
 	Dial rest.Dial
 	TLS  *tls.Config
+
+	mu sync.Mutex
+	// remembered are the secrets as OpenBao had them last. It is nil until then.
+	remembered map[string]string
 }
 
 // New returns a messenger.
 func New(db *store.Store, secrets *vault.Client) *Messenger {
-	return &Messenger{Store: db, Vault: secrets, HTTP: &http.Client{Timeout: timeout}, Dial: (&net.Dialer{Timeout: timeout}).DialContext}
+	client := &http.Client{Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse // The message would get lost on the way, and nobody would notice.
+	}}
+	return &Messenger{Store: db, Vault: secrets, HTTP: client, Dial: (&net.Dialer{Timeout: timeout}).DialContext}
 }
 
 // Settings returns the settings. They are empty if there are none.
@@ -127,7 +136,32 @@ func (m *Messenger) Settings(ctx context.Context) (Settings, error) {
 
 // Secrets returns the secrets of the services.
 func (m *Messenger) Secrets(ctx context.Context) (map[string]string, error) {
-	return m.Vault.Values(ctx, vault.Service(Name))
+	secrets, err := m.Vault.Values(ctx, vault.Service(Name))
+	if err == nil {
+		m.remember(secrets)
+	}
+	return secrets, err
+}
+
+func (m *Messenger) remember(secrets map[string]string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.remembered = maps.Clone(secrets)
+}
+
+// Prepare reads the secrets once, for a message at a time when OpenBao does not answer.
+func (m *Messenger) Prepare(ctx context.Context) error {
+	if m.last() != nil {
+		return nil
+	}
+	_, err := m.Secrets(ctx)
+	return err
+}
+
+func (m *Messenger) last() map[string]string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.remembered
 }
 
 // Save stores the settings and all secrets.
@@ -142,6 +176,7 @@ func (m *Messenger) Save(ctx context.Context, actor string, settings Settings, s
 	if err != nil {
 		return err
 	}
+	m.remember(secrets)
 	return store.Save(ctx, m.Store, actor, Name, Name, settings)
 }
 
@@ -157,7 +192,18 @@ func (m *Messenger) Send(ctx context.Context, message Message) (int, error) {
 	}
 	secrets, err := m.Secrets(ctx)
 	if err != nil {
-		return 0, err
+		if ctx.Err() != nil {
+			return 0, ctx.Err()
+		}
+		// This can be the news itself: without Docker, nobody reaches OpenBao. Most topics need
+		// no token, but a mail server with a user needs the password.
+		secrets = m.last()
+		if settings.Email != nil && settings.Email.User != "" && secrets[EmailPassword] == "" {
+			settings.Email = nil
+		}
+		if !settings.Anywhere() {
+			return 0, err
+		}
 	}
 	return m.SendTo(ctx, settings, secrets, message)
 }
@@ -214,6 +260,8 @@ func (m *Messenger) push(ctx context.Context, address, token string, message Mes
 		return err
 	case status == http.StatusUnauthorized || status == http.StatusForbidden:
 		return fault.Newf("%s does not let Nodekeep write to this topic. Check the token.", topic.Host)
+	case status >= 300 && status < 400:
+		return fault.Newf("%s leads to another address, for example with https. Enter that one.", topic.Host)
 	case status != http.StatusOK:
 		return fault.Newf("%s has refused the message, with the code %d.", topic.Host, status)
 	}

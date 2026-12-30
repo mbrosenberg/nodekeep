@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"net"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -88,13 +90,17 @@ func messagesFromProto(wanted *nodekeepv1.MessageSettings) messages.Settings {
 	return settings
 }
 
-// describeMessages returns what a user sees of the settings before and after a change.
-func describeMessages(settings messages.Settings) (push, email, about string) {
+// messageLabels are the parts of the settings that a user sees before and after a change.
+var messageLabels = [...]string{"Push messages", "Email", "Sender", "Mail server", "User", "About"}
+
+// describeMessages returns the settings in the order of messageLabels.
+func describeMessages(settings messages.Settings) (parts [len(messageLabels)]string) {
 	if !settings.Anywhere() {
-		return "", "", ""
+		return parts
 	}
-	if to := settings.Email; to != nil {
-		email = to.To + " through " + to.Host
+	parts[0] = settings.Push
+	if email := settings.Email; email != nil {
+		parts[1], parts[2], parts[3], parts[4] = email.To, email.From, net.JoinHostPort(email.Host, strconv.Itoa(email.Port)), email.User
 	}
 	var kinds []string
 	for _, kind := range messageKinds {
@@ -102,7 +108,8 @@ func describeMessages(settings messages.Settings) (push, email, about string) {
 			kinds = append(kinds, kind.title)
 		}
 	}
-	return settings.Push, email, cmp.Or(strings.Join(kinds, ", "), "Only what you send yourself")
+	parts[5] = cmp.Or(strings.Join(kinds, ", "), "Only what you send yourself")
+	return parts
 }
 
 func (s *service) planSetMessages(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
@@ -139,9 +146,10 @@ func (s *service) planSetMessages(ctx context.Context, user store.User, c *nodek
 	}
 
 	plan := &change.Plan{Title: "Change the messages", Locks: []string{"settings"}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_SETTINGS}}
-	push, email, about := describeMessages(before)
-	newPush, newEmail, newAbout := describeMessages(wanted)
-	plan.Differences = differences([3]string{"Push messages", push, newPush}, [3]string{"Email", email, newEmail}, [3]string{"About", about, newAbout})
+	was, now := describeMessages(before), describeMessages(wanted)
+	for i, label := range messageLabels {
+		plan.Differences = append(plan.Differences, differences([3]string{label, was[i], now[i]})...)
+	}
 	for _, item := range [][2]string{{messages.PushToken, "Token for push messages"}, {messages.EmailPassword, "Password for the mail server"}} {
 		if secrets[item[0]] != "" && secrets[item[0]] != old[item[0]] {
 			plan.Differences = append(plan.Differences, &nodekeepv1.Difference{Label: item[1], After: "A new one"})

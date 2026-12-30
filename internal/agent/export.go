@@ -9,6 +9,7 @@ import (
 	"connectrpc.com/connect"
 	"go.yaml.in/yaml/v3"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/messages"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 )
@@ -26,6 +27,12 @@ func (s *service) ExportSettings(ctx context.Context, _ *connect.Request[nodekee
 		}
 		if all[document.Kind][document.Name], err = store.Decode[any](document); err != nil {
 			return nil, err
+		}
+	}
+	// Whoever knows the topic can read the messages.
+	for _, settings := range all[messages.Name] {
+		if values, ok := settings.(map[string]any); ok && values["push"] != nil {
+			values["push"] = "not in this file"
 		}
 	}
 	people, err := s.Platform.People.Users(ctx)

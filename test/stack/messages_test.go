@@ -80,6 +80,17 @@ func TestMessages(t *testing.T) {
 		t.Errorf("the phone has %q", got)
 	}
 
+	// One that somebody has stopped since does not work again.
+	s.Engine.Find("wiki").Broken = true
+	if got := s.told(b); !slices.Equal(got, []string{"wiki does not work"}) {
+		t.Errorf("the phone has %q", got)
+	}
+	s.Engine.Find("wiki").Running = false
+	if got := s.told(b); len(got) != 0 {
+		t.Errorf("the phone has %q about a container that does not run", got)
+	}
+	s.Engine.Find("wiki").Broken, s.Engine.Find("wiki").Running = false, true
+
 	// The first scan finds patches for old and new vulnerabilities, and a new Nodekeep.
 	s.tick(b, "scan")
 	s.Engine.Settle()
@@ -171,12 +182,12 @@ func TestExportSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	content := response.Msg.GetContent()
-	for _, part := range []string{"image: ghcr.io/example/photos:2.4.0", "home.example.dev", "photos.home.example.dev", topic, "people:"} {
+	for _, part := range []string{"image: ghcr.io/example/photos:2.4.0", "home.example.dev", "photos.home.example.dev", "push: not in this file", "people:"} {
 		if !strings.Contains(content, part) {
 			t.Errorf("the export has no %q", part)
 		}
 	}
-	for _, secret := range []string{"secret-token", s.Vault.Get("apps/photos")["DB_PASSWORD"]} {
+	for _, secret := range []string{"secret-token", topic, s.Vault.Get("apps/photos")["DB_PASSWORD"]} {
 		if strings.Contains(content, secret) {
 			t.Errorf("the export has the secret %q", secret)
 		}

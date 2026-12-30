@@ -10,7 +10,10 @@ new=$state/update/new old=$state/update/old
 
 # Puts a file in its place at once: put FILE DIRECTORY MODE.
 put() {
-  install -m "$3" "$1" "$2/.${1##*/}.new" && sync "$2/.${1##*/}.new" && mv -f "$2/.${1##*/}.new" "$2/${1##*/}"
+  fresh=$2/.${1##*/}.new
+  install -m "$3" "$1" "$fresh" && sync "$fresh" && mv -f "$fresh" "$2/${1##*/}" && return
+  rm -f "$fresh"
+  return 1
 }
 
 # Brings the programs of a release to their places. The agent is the last one, because it
@@ -45,6 +48,10 @@ works() {
 go_back() {
   echo "Go back to the version from before"
   systemctl stop "$service"
+  # Nobody needs these any more, and a full disk may be why the new version does not run.
+  rm -f "$new"/nodekeep*
+  # The new version may have changed the platform, so the agent has to look at all of it.
+  touch "$state/update/back"
   install_from "$old"
   # What the new version has added to the database belongs to that one alone.
   rm -f "$state"/nodekeep.db-*

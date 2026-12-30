@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"connectrpc.com/connect"
@@ -76,7 +77,7 @@ type Options struct {
 	TempDir string
 	// Trial is how long the user can try whether signing in still works.
 	Trial time.Duration
-	// HoldTime is how long a problem has to last until the user gets a message.
+	// HoldTime is how long a problem has to last, or to be over, until the user gets a message.
 	HoldTime time.Duration
 }
 
@@ -94,9 +95,12 @@ type service struct {
 	strange        strangeAddress
 	// imagesSeen are the images that have been scanned. Only the scheduler uses it.
 	imagesSeen map[string]bool
-	// followed tells that the platform has the version of the agent, which began at started.
-	followed bool
-	started  time.Time
+	// followed tells that the platform has the version of the agent. Until then, the agent
+	// looks again at followNext. Only FollowVersion uses both.
+	followed   bool
+	followNext time.Time
+	// goesBack tells that the version from before is about to come back.
+	goesBack atomic.Bool
 	watch    watch
 }
 
@@ -119,7 +123,7 @@ type Server struct {
 // NewServer returns the HTTP server for the agent's Unix socket. It accepts HTTP/1.1
 // and unencrypted HTTP/2, and identifies the peer of each connection.
 func NewServer(opts Options) *Server {
-	s := &service{Options: opts, started: time.Now()}
+	s := &service{Options: opts, followNext: time.Now().Add(followAfter)}
 	s.registerWorkloads()
 	s.registerSetup()
 	s.registerApps()

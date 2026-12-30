@@ -519,13 +519,17 @@ func (e *Engine) container(w http.ResponseWriter, r *http.Request, c *Container,
 		if c.OutOfMemory {
 			exitCode = 137
 		}
+		failures := 0
+		if c.Broken {
+			failures = 3
+		}
 		mounts := []map[string]any{}
 		for _, volume := range c.Volumes {
 			mounts = append(mounts, map[string]any{"Type": "volume", "Name": volume, "Source": e.Folder(volume), "Destination": "/data", "RW": true})
 		}
 		respond(w, http.StatusOK, map[string]any{
 			"Image": imageID(c.Image), "RestartCount": 0,
-			"State":           map[string]any{"Status": c.state(), "ExitCode": exitCode, "OOMKilled": c.OutOfMemory, "StartedAt": c.started, "Health": map[string]string{"Status": c.health()}},
+			"State":           map[string]any{"Status": c.state(), "ExitCode": exitCode, "OOMKilled": c.OutOfMemory, "StartedAt": c.started, "Health": map[string]any{"Status": c.health(), "FailingStreak": failures}},
 			"Config":          map[string]any{"Image": c.Image, "User": "1000", "Env": environment},
 			"HostConfig":      map[string]any{"Memory": c.Limit, "RestartPolicy": map[string]string{"Name": "unless-stopped"}, "PortBindings": bindings, "NetworkMode": "bridge"},
 			"Mounts":          mounts,

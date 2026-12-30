@@ -447,6 +447,9 @@ func (e *Engine) resume(ctx context.Context, state store.Run) error {
 		return err
 	}
 	done := slices.IndexFunc(state.Steps, func(step store.Step) bool { return step.Status == store.StepRunning }) + 1
+	if done == 0 { // The step had failed already when the agent ended.
+		return errors.New("no step of the run was in progress")
+	}
 	if slices.ContainsFunc(plan.Steps, func(step Step) bool { return step.Restarts }) {
 		if len(plan.Steps) != len(state.Steps) {
 			return errors.New("the plan is not the same any more")

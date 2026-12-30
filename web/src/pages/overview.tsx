@@ -107,14 +107,20 @@ function wall({ on, refused }: GetFirewallResponse): Fact {
 function lastBackup(backups: GetBackupsResponse): Fact {
   if (!backups.target) return { value: 'None', text: 'Choose where backups go', tone: 'high' }
   const newest = newestOf(backups.items)
+  const value = newest?.createTime ? when(newest.createTime) : 'None'
   const failed = backups.items.find((item) => item.problem)
-  if (failed) return { value: newest?.createTime ? when(newest.createTime) : 'None', text: `The one of ${failed.title} has failed`, tone: 'critical' }
+  // The test of one item says nothing about the others.
+  const broken = backups.items.find((item) => testedOf([item])?.testProblem)
+  if (backups.problem) return { value, text: 'The place for them does not answer', tone: 'critical' }
+  if (failed) return { value, text: `The one of ${failed.title} has failed`, tone: 'critical' }
+  if (broken) return { value, text: `The one of ${broken.title} cannot be restored`, tone: 'critical' }
   if (!newest?.createTime) return { value: 'None', text: 'The first one is tonight', tone: 'high' }
-  return { value: when(newest.createTime), text: testedOf(backups.items) ? 'A restore was tested' : 'Not tested yet' }
+  return { value, text: testedOf(backups.items) ? 'A restore was tested' : 'Not tested yet' }
 }
 
 function Changes() {
-  const history = useCall(['history', 'latest'], (signal) => api.listHistory({ pageSize: 6 }, { signal }), { topics: [Topic.RUNS] })
+  // Not below 'history', where the second part is what somebody searches for.
+  const history = useCall(['latest-history'], (signal) => api.listHistory({ pageSize: 6 }, { signal }), { topics: [Topic.RUNS] })
   return (
     <Section title="What changed" actions={<ButtonLink word="Show all" label="Show the whole history" to="/history" />}>
       <Load from={history}>{({ entries }) => (entries.length === 0 ? <Empty>Nothing yet.</Empty> : <ul className="card">{entries.map((entry, index) => <Entry key={index} entry={entry} dated />)}</ul>)}</Load>
