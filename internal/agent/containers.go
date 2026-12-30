@@ -36,6 +36,10 @@ func (s *service) GetContainer(ctx context.Context, req *connect.Request[nodekee
 		return nil, docker.ErrNotFound
 	}
 	s.Docker.AddUsage(ctx, containers[i:i+1])
+	hosted, services, _, err := s.group(ctx, containers)
+	if err != nil {
+		return nil, err
+	}
 	container := containers[i]
 	detail, err := s.Docker.Inspect(ctx, container.ID)
 	if err != nil {
@@ -45,10 +49,6 @@ func (s *service) GetContainer(ctx context.Context, req *connect.Request[nodekee
 		Container: containersToProto(containers[i : i+1])[0], CanStop: true, ImageDigest: imageDigest(detail),
 		Restarts: int32(detail.Restarts), RestartPolicy: detail.RestartPolicy, //nolint:gosec // Docker counts up from zero.
 		Problem: problemOf(container, detail), Isolation: isolation(detail.Confinement),
-	}
-	hosted, services, _, err := s.group(ctx, containers)
-	if err != nil {
-		return nil, err
 	}
 	for _, w := range append(hosted, services...) {
 		if w.name == container.Stack {
@@ -132,10 +132,10 @@ func problemOf(container docker.Container, detail docker.Detail) *nodekeepv1.Pro
 		return problem(logs, title, "It ended with code %d, and was started %s. Its last lines tell why.", detail.ExitCode, text.Count(detail.Restarts, "time", "times"))
 	case container.State == "dead":
 		return problem(logs, title, "Restart Docker, and try again.")
+	case container.Failed:
+		return problem(logs, title, "It ended with code %d. Its last lines tell why.", detail.ExitCode)
 	case title != "":
 		return problem(logs, title, "It runs, but its last checks have failed.")
-	case stopped && detail.ExitCode != 0 && detail.ExitCode != 143 && detail.ExitCode != 137:
-		return problem(logs, container.Name+" has ended by itself", "It ended with code %d. Its last lines tell why.", detail.ExitCode)
 	}
 	return nil
 }

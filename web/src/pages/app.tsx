@@ -34,7 +34,7 @@ function AppPage({ children }: { children: (shown: Shown) => ReactNode }) {
   return (
     <Load from={app}>
       {(app) => {
-        const state = workload && stateOfAll(workload.containers)
+        const state = workload && stateOfAll(workload)
         const containers = workload?.containers.map(({ name }) => name)
         const route = app.routes[0]
         return (
@@ -132,6 +132,11 @@ export function AppOverviewPage() {
           {app.composition?.error && (
             <Note title="Its compose.yaml cannot be used" action={<ButtonLink word="Edit compose.yaml" to="/apps/$name/compose" params={{ name: app.name }} />}>
               {app.composition.error}
+            </Note>
+          )}
+          {workload?.problem && (
+            <Note title={`${app.title} does not work`} action={<ButtonLink word="Open logs" to="/apps/$name/logs" params={{ name: app.name }} />}>
+              {workload.problem}
             </Note>
           )}
           {workload && (

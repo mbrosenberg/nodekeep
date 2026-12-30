@@ -168,7 +168,16 @@ One job runs at a time. If the node was off at its time, a job of Nodekeep start
 
 ## Messages
 
-Every minute, the agent looks for what the user does not know yet: a container that has not worked for some minutes, a job that has failed, a new vulnerability with a patch, a full disk, a sign-in of the VPN that ends soon, or a new version of Nodekeep. It sends each of these once, as a push message through [ntfy](https://ntfy.sh) or by email, always over an encrypted connection to the mail server. A message that nobody takes comes again later. The tokens and passwords for this are in OpenBao.
+Every minute, the agent looks for what the user does not know yet:
+
+- an app or a service that has not worked for some minutes. A container keeps restarting, fails its health check, or has ended with an error, or nothing answers at the address of the app. The agent asks for the page at the container itself, because Traefik would answer with the sign-in.
+- a job that has failed, or something that has had no new backup for long. That is after the job for the backups has missed its time three times, but not before two days, or after a week without the job.
+- a certificate that ends in less than two weeks, although Traefik should have renewed it, or a sign-in of the VPN that ends soon
+- a new vulnerability with a patch
+- a full disk
+- a new version of Nodekeep
+
+It sends each of these once, as a push message through [ntfy](https://ntfy.sh) or by email, always over an encrypted connection to the mail server. A message that nobody takes comes again later. The tokens and passwords for this are in OpenBao.
 
 ## A new version of Nodekeep
 

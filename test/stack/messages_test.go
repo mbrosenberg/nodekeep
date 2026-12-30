@@ -1,6 +1,8 @@
 package stack
 
 import (
+	"database/sql"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -8,6 +10,8 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/backup"
+	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 )
 
@@ -91,6 +95,64 @@ func TestMessages(t *testing.T) {
 	}
 	s.Engine.Find("wiki").Broken, s.Engine.Find("wiki").Running = false, true
 
+	// An app can run without an answer for its visitors.
+	s.Engine.Find("photos-web").Silent = true
+	if got := s.told(b); len(got) != 0 { // It may only need a moment.
+		t.Errorf("the phone has %q", got)
+	}
+	if got := s.told(b); !slices.Equal(got, []string{"Photos does not work"}) {
+		t.Errorf("the phone has %q", got)
+	}
+	if got := b.problemOf("photos"); got != "Nothing answers on port 8080 of photos-web, where photos.home.example.dev leads to." {
+		t.Errorf("problem = %q", got)
+	}
+	network, err := b.api.GetNetwork(t.Context(), connect.NewRequest(&nodekeepv1.GetNetworkRequest{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, address := range network.Msg.GetAddresses() {
+		if (address.GetProblem() != "") != (address.GetRoute().GetApp() == "photos") {
+			t.Errorf("address = %v", address)
+		}
+	}
+	s.Engine.Find("photos-web").Silent = false
+	if got := s.told(b); !slices.Equal(got, []string{"Photos works again"}) || b.problemOf("photos") != "" {
+		t.Errorf("the phone has %q", got)
+	}
+
+	// One that has ended with an error does not run again by itself.
+	job := s.Engine.Find("photos-db")
+	job.Running, job.Failed = false, true
+	if got := s.told(b); !slices.Equal(got, []string{"Photos does not work"}) || !strings.HasSuffix(b.problemOf("photos"), "has ended with an error.") {
+		t.Errorf("the phone has %q", got)
+	}
+	job.Running, job.Failed = true, false
+	if got := s.told(b); !slices.Equal(got, []string{"Photos works again"}) {
+		t.Errorf("the phone has %q", got)
+	}
+
+	// Somebody has stopped this one.
+	b.must(stop("photos", ""))
+	job.Failed = true
+	if got := s.told(b); len(got) != 0 {
+		t.Errorf("the phone has %q", got)
+	}
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_Start{Start: &nodekeepv1.WorkloadTarget{Workload: "photos"}}})
+	s.Engine.Settle()
+
+	// The authority has not renewed the certificate.
+	lifetime := s.certificateLifetime.Swap(int64(100 * time.Hour))
+	if got := s.told(b); !slices.Equal(got, []string{"A certificate has not been renewed"}) {
+		t.Errorf("the phone has %q", got)
+	}
+	if got := s.told(b); len(got) != 0 {
+		t.Errorf("the phone has %q again", got)
+	}
+	s.certificateLifetime.Store(lifetime)
+	if got := s.told(b); !slices.Equal(got, []string{"The certificates are renewed"}) {
+		t.Errorf("the phone has %q", got)
+	}
+
 	// The first scan finds patches for old and new vulnerabilities.
 	s.tick(b, "scan")
 	b.findRelease()
@@ -144,6 +206,85 @@ func TestFailedJobIsNews(t *testing.T) {
 	if got := s.told(b); !slices.Equal(got, []string{"The job Backup has failed"}) {
 		t.Errorf("the phone has %q", got)
 	}
+}
+
+// TestOldBackups checks that somebody hears of it if there are no new backups for long, also
+// without a job that fails.
+func TestOldBackups(t *testing.T) {
+	s, b, _ := withBackups(t)
+	b.must(backUp())
+	b.must(setMessages(&nodekeepv1.MessageSettings{PushAddress: topic, Muted: []string{"patches", "disk", "release"}}, ""))
+	s.Engine.Settle()
+	s.told(b)
+	database, err := sql.Open("sqlite", filepath.Join(s.dir, "nodekeep.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	age := func(item string, by time.Duration) {
+		t.Helper()
+		status, err := store.OptionalFact[backup.Status](t.Context(), s.Store, "backup", "status")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range status.Backups {
+			if status.Backups[i].Item == item {
+				status.Backups[i].At = status.Backups[i].At.Add(-by)
+			}
+		}
+		if err := s.Store.SaveFact(t.Context(), "backup", "status", status); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := func() (names []string) {
+		for _, item := range b.backups().GetItems() {
+			if item.GetOverdue() {
+				names = append(names, item.GetName())
+			}
+		}
+		return names
+	}
+	age("photos", 47*time.Hour)
+	if got := s.told(b); len(got) != 0 || old() != nil {
+		t.Errorf("the phone has %q, and too old are %q", got, old())
+	}
+	age("photos", 60*time.Hour)
+	if got := s.told(b); len(got) != 0 || old() != nil { // Backups are on only since a moment.
+		t.Errorf("the phone has %q, and too old are %q", got, old())
+	}
+	if _, err := database.ExecContext(t.Context(), "UPDATE documents SET created_at = ?", time.Now().Add(-30*24*time.Hour).UnixMicro()); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.told(b); !slices.Equal(got, []string{"The backups are too old"}) || !slices.Equal(old(), []string{"photos"}) {
+		t.Errorf("the phone has %q, and too old are %q", got, old())
+	}
+	if got := s.told(b); len(got) != 0 {
+		t.Errorf("the phone has %q again", got)
+	}
+	age(backup.Node, 5*24*time.Hour)
+	if got := s.told(b); !slices.Equal(got, []string{"The backups are too old"}) || !slices.Equal(old(), []string{backup.Node, "photos"}) {
+		t.Errorf("the phone has %q, and too old are %q", got, old())
+	}
+	b.must(backUp())
+	if got := s.told(b); !slices.Equal(got, []string{"The backups are up to date again"}) || old() != nil {
+		t.Errorf("the phone has %q, and too old are %q", got, old())
+	}
+}
+
+// problemOf returns why an app does not work.
+func (b *browser) problemOf(app string) string {
+	b.Helper()
+	list, err := b.api.ListWorkloads(b.Context(), connect.NewRequest(&nodekeepv1.ListWorkloadsRequest{}))
+	if err != nil {
+		b.Fatal(err)
+	}
+	for _, item := range list.Msg.GetApps() {
+		if item.GetName() == app {
+			return item.GetProblem()
+		}
+	}
+	b.Fatalf("there is no app %s", app)
+	return ""
 }
 
 func (b *browser) findRelease() {
