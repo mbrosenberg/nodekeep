@@ -1,4 +1,4 @@
-import { Link, useNavigate, useSearch } from '@tanstack/react-router'
+import { Link, useSearch } from '@tanstack/react-router'
 import { type ReactNode, useState } from 'react'
 import { type HardeningRule, HardeningState, type ListHardeningResponse } from '../gen/nodekeep/v1/hardening_pb'
 import { Actions, Button, ChangeButton, Filters } from '../ui/action'
@@ -7,6 +7,7 @@ import { count, when } from '../ui/format'
 import { Difference, Empty, Lines, Load, Meter, Section, Status } from '../ui/parts'
 import type { Tone } from '../ui/tone'
 import { usePropose } from '../ui/propose'
+import { useShow } from '../ui/way-back'
 import { canFix, groupsOf, type HardeningFilter, isOpen, rulesIn, stateFilters } from './hardening-filter'
 import { RestartNote } from './restart-note'
 import { SecurityFrame } from './security'
@@ -36,14 +37,14 @@ export function HardeningPage() {
 
 function Rules({ data }: { data: ListHardeningResponse }) {
   const filter = useSearch({ from: '/security/hardening' })
-  const navigate = useNavigate()
+  const show = useShow()
   const [chosen, setChosen] = useState<string[]>([])
   const found = rulesIn(data.rules, filter)
   const shown = found.filter((stateFilters.find(({ state }) => state === filter.state) ?? stateFilters[0]).matches)
   const fixable = shown.filter(canFix)
   // A fix or a filter can take one away while it is chosen.
   const selected = shown.filter((rule) => isOpen(rule) && chosen.includes(rule.id))
-  const change = (changed: HardeningFilter) => void navigate({ to: '.', search: { ...filter, ...changed }, replace: true, resetScroll: false })
+  const change = (changed: HardeningFilter) => show({ ...filter, ...changed })
   const choose = (rules: HardeningRule[], checked: boolean) => {
     const ids = idsOf(rules)
     const others = chosen.filter((id) => !ids.includes(id))

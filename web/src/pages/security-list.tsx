@@ -1,9 +1,9 @@
-import { useNavigate } from '@tanstack/react-router'
 import { type ReactNode, useDeferredValue, useMemo } from 'react'
 import type { ScanTarget } from '../gen/nodekeep/v1/security_pb'
 import { ButtonLink, Filters } from '../ui/action'
 import { ChoiceField, SearchField } from '../ui/form'
 import { number } from '../ui/format'
+import { useShow } from '../ui/way-back'
 import { type Facts, fitsIn, placesOf, type SecurityFilter, type Trait, traits } from './security-filter'
 import { severities, severityNames } from './severity-names'
 import { useSecurityFilter } from './use-security-filter'
@@ -28,7 +28,7 @@ interface FilteredProps<T, Row> {
 
 /** Lets somebody choose what a list about security shows. */
 export function Filtered<T, Row>({ items, targets, factsOf, only, none = '', search, rowsOf, children }: FilteredProps<T, Row>) {
-  const navigate = useNavigate()
+  const show = useShow()
   const filter = useSecurityFilter()
   const workloads = useWorkloads().data
   const wanted = useDeferredValue(filter)
@@ -44,7 +44,7 @@ export function Filtered<T, Row>({ items, targets, factsOf, only, none = '', sea
   )
   const shown = useMemo(() => children(lists.find(({ severity }) => severity === wanted.severity)?.rows ?? []), [lists, wanted, children])
 
-  const change = (changed: SecurityFilter) => void navigate({ to: '.', search: { ...filter, ...changed }, replace: true })
+  const change = (changed: SecurityFilter) => show({ ...filter, ...changed })
   return (
     <>
       <div role="search" aria-label="Filter" className="flex flex-wrap items-center gap-2">
