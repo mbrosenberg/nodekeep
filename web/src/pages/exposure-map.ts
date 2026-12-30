@@ -76,7 +76,7 @@ export function mapOf({ on, ports }: GetFirewallResponse, { apps, platform }: Li
     if (behind.length > 0) {
       const names = behind.map((container) => container.name.replace(`${app.name}-`, ''))
       const own = behind.some((container) => doors.has(container.name))
-      places.push({ id: `behind ${app.name}`, title: names.join(', '), text: own ? 'Has an open port of its own' : 'Only this app reaches it', tone: 'muted', column: 3, app: app.name })
+      places.push({ id: `behind ${app.name}`, title: names.join(', '), text: own ? 'Has an open port' : 'Only for this app', tone: 'muted', column: 3, app: app.name })
       ways.push({ from: id, to: `behind ${app.name}`, internet })
     }
   }

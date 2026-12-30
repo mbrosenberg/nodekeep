@@ -1,6 +1,8 @@
 # Install Nodekeep
 
-Nodekeep runs on Debian 13 with a 64-bit processor (arm64 or amd64), such as a Raspberry Pi 4 or 5 with 2 GB of memory. Use a new system: Nodekeep takes over Docker, DNS, and the ports 80 and 443.
+Nodekeep runs on Debian 13 with a 64-bit processor (arm64 or amd64), such as a Raspberry Pi 4 or 5 with 2 GB of memory. Use a new system: Nodekeep takes over Docker, DNS, the firewall, and the ports 80 and 443. There is no way to remove it other than to install Debian again.
+
+Version 1 cannot take over a node with version 0. Install it on a new system, and add your apps there.
 
 ## Before you start
 
@@ -41,9 +43,13 @@ Set the address of the node as the DNS server in your router. All devices then f
 
 Open the link from the end of the setup, and add a passkey. It works once, for 24 hours. From then on, you sign in at `https://nodekeep.home.example.dev`.
 
+## Add your apps
+
+Under Apps, `Add app` takes a repository on GitHub, an image, or a Compose file. [Apps](apps.md) says what a good one looks like, and how it gets its secrets.
+
 ## Let others in
 
-Under People, add everyone who uses your apps, and choose their groups. Nodekeep shows a link and a QR code for the first passkey. An address says which groups can open it, and Nodekeep asks for a sign-in in front of it. An app without a sign-in of its own needs nothing else. One that has its own can read who the visitor is from the headers `Remote-User`, `Remote-Name`, `Remote-Email`, and `Remote-Groups`.
+Under People, add everyone who uses your apps, and choose their groups. Nodekeep shows a link and a QR code for the first passkey. The address of an app says which groups can open it, and Nodekeep asks for a sign-in in front of it. [Apps](apps.md) explains how an app learns who the visitor is.
 
 Everyone finds their apps at `https://nodekeep.home.example.dev`. Only administrators see more there.
 

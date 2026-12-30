@@ -15,6 +15,10 @@
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/github/license/mbrosenberg/nodekeep?color=10b981"></a>
 </p>
 
+<p align="center">
+  <img alt="The overview: containers, vulnerabilities, patches, the firewall, the last backup, and a map of who can reach what" src="assets/overview.png">
+</p>
+
 Nodekeep turns a new Debian 13, such as a Raspberry Pi with 2 GB of memory, into a server for your own apps, and lets you manage all of it on one page.
 
 - **Passkeys only.** Nobody has a password. Each change shows first what it will do, and happens after you confirm it with your passkey.
@@ -26,9 +30,13 @@ Nodekeep turns a new Debian 13, such as a Raspberry Pi with 2 GB of memory, into
 - **It calls you.** A push message or an email says when something does not work, or when there is a patch.
 - **Always a way back.** A change that fails is taken back, and the history shows who did what.
 
+<p align="center">
+  <img alt="The list of patches: what each one closes, why it matters, and a button to apply it" src="assets/security.png">
+</p>
+
 ## Install
 
-You need a domain and a new Debian 13. On the node:
+You need a domain and a new Debian 13 (arm64 or amd64). On the node:
 
 ```bash
 curl -fsSLO https://github.com/mbrosenberg/nodekeep/releases/latest/download/install.sh
@@ -38,10 +46,23 @@ curl -fsSLO https://github.com/mbrosenberg/nodekeep/releases/latest/download/ins
 sudo bash install.sh
 ```
 
-[The guide](docs/install.md) explains the choices.
+[The guide](docs/install.md) explains the choices. To look around first, `make dev` runs the web interface on your computer with [made-up data](CONTRIBUTING.md#development).
 
-## More
+## Documentation
 
-[Architecture](docs/architecture.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+| | |
+| --- | --- |
+| [Install and use](docs/install.md) | Domain, certificate, people, backups, updates, and what to do if something does not work |
+| [Apps](docs/apps.md) | What an app needs, how it gets its secrets, and who can open it |
+| [Playbooks](docs/playbooks.md) | Changes with several steps, written for Ansible |
+| [Architecture](docs/architecture.md) | How the parts work together, and why |
+| [Security policy](SECURITY.md) | The security model, and how to report a vulnerability |
+| [Releases](https://github.com/mbrosenberg/nodekeep/releases) | What is new in each version |
+
+## Contributing
+
+Bug reports, ideas, and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to start, and everyone follows the [code of conduct](CODE_OF_CONDUCT.md).
+
+## License
 
 Nodekeep is available under the [Apache License 2.0](LICENSE).

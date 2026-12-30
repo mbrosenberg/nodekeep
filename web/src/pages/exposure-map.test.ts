@@ -14,6 +14,6 @@ const behind = (reach: Reach) => {
 }
 
 test('says that only the app reaches a container without an open port', () => {
-  expect(behind(Reach.CONTAINERS)).toBe('Only this app reaches it')
-  expect(behind(Reach.HOME)).toBe('Has an open port of its own')
+  expect(behind(Reach.CONTAINERS)).toBe('Only for this app')
+  expect(behind(Reach.HOME)).toBe('Has an open port')
 })
