@@ -97,18 +97,34 @@ type FileSystem struct {
 	Size        uint64
 }
 
-// FileSystems returns those that the node could use, but not those that it has started from.
-func (s *System) FileSystems(ctx context.Context) ([]FileSystem, error) {
+// FileSystems returns those that the node could use, but not those that it has started from,
+// and not those with one of the folders in used.
+func (s *System) FileSystems(ctx context.Context, used ...string) ([]FileSystem, error) {
 	devices, err := s.devices(ctx)
 	if err != nil {
 		return nil, err
 	}
+	var mounted []string
+	var collect func(part block)
+	collect = func(part block) {
+		mounted = append(mounted, part.Mounts...)
+		for _, child := range part.Children {
+			collect(child)
+		}
+	}
+	for _, device := range devices {
+		collect(device)
+	}
+	taken := map[string]bool{}
+	for _, folder := range append([]string{"/", "/boot", "/boot/firmware", "/home", "/var"}, used...) {
+		for ; folder != "/" && !slices.Contains(mounted, folder); folder = filepath.Dir(folder) {
+		}
+		taken[folder] = true
+	}
 	var systems []FileSystem
 	var visit func(disk, part block)
 	visit = func(disk, part block) {
-		if slices.Contains([]string{"btrfs", "exfat", "ext4", "xfs"}, part.FileSystem) && part.UUID != "" && !slices.ContainsFunc(part.Mounts, func(path string) bool {
-			return path == "/" || path == "/home" || path == "/var" || strings.HasPrefix(path, "/boot")
-		}) {
+		if slices.Contains([]string{"btrfs", "exfat", "ext4", "xfs"}, part.FileSystem) && part.UUID != "" && !slices.ContainsFunc(part.Mounts, func(path string) bool { return taken[path] }) {
 			systems = append(systems, FileSystem{UUID: part.UUID, Title: strings.TrimSpace(disk.title() + " " + cmp.Or(part.Label, strings.TrimSpace(disk.Model))), Size: part.Size})
 		}
 		for _, child := range part.Children {

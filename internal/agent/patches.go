@@ -327,7 +327,7 @@ func (s *service) planRelease(ctx context.Context, user store.User, service plat
 		Undo:        &nodekeepv1.Change{Change: &nodekeepv1.Change_RestoreRelease{RestoreRelease: &nodekeepv1.RestoreRelease{Service: service.Name, Version: int32(version)}}}, //nolint:gosec // It counts up from one.
 		Summary:     service.Title + " works.",
 	}
-	if service.Name == platform.OpenBao || service.Name == platform.PocketID {
+	if service.Stateful {
 		if err := s.backupFirst(ctx, backup.Node, "Nodekeep", plan); err != nil {
 			return nil, err
 		}
@@ -485,7 +485,7 @@ func (s *service) planAccept(ctx context.Context, user store.User, c *nodekeepv1
 	return &change.Plan{
 		Title: "Accept " + request.GetId(), Subject: request.GetId(), Locks: []string{"accepted"}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_SECURITY},
 		Differences: []*nodekeepv1.Difference{
-			{Label: "Where", After: strings.Join(places, ", ")}, {Label: "Reason", After: reason}, {Label: "Until", After: until.Format("2 January 2006")},
+			{Label: "Where", After: strings.Join(places, ", ")}, {Label: "Reason", After: reason}, {Label: "Until", After: text.Day(until)},
 		},
 		Warnings: []string{"Nothing is repaired. It only leaves the list until then, or until it turns out to be worse."},
 		Steps: []change.Step{{Title: "Accept " + request.GetId(), Do: func(ctx context.Context, _ *change.Run) error {
@@ -497,7 +497,7 @@ func (s *service) planAccept(ctx context.Context, user store.User, c *nodekeepv1
 			return nil
 		}}},
 		Undo:    &nodekeepv1.Change{Change: &nodekeepv1.Change_Several{Several: &nodekeepv1.Several{Changes: undos}}},
-		Summary: fmt.Sprintf("%s is accepted until %s.", request.GetId(), until.Format("2 January 2006")),
+		Summary: fmt.Sprintf("%s is accepted until %s.", request.GetId(), text.Day(until)),
 	}, nil
 }
 

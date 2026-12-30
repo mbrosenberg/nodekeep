@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -58,6 +59,12 @@ func Count(number int, singular, plural string) string {
 	}
 	return strconv.Itoa(number) + " " + plural
 }
+
+// Day writes a date for people, such as "3 May 2026".
+func Day(at time.Time) string { return at.Local().Format("2 January 2006") }
+
+// When writes a time for people, such as "3 May 2026, 15:04".
+func When(at time.Time) string { return at.Local().Format("2 January 2006, 15:04") }
 
 // Size writes a number of bytes for people, such as "412 MB".
 func Size(bytes uint64) string {

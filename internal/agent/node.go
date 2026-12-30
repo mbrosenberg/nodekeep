@@ -91,7 +91,7 @@ func (s *service) GetNode(ctx context.Context, _ *connect.Request[nodekeepv1.Get
 	if started := s.System.Started(); !started.IsZero() {
 		response.BootTime = timestamppb.New(started)
 	}
-	pending, err := optionalFact[debian.Pending](ctx, s.Store, factPending, nodeTarget)
+	pending, err := store.OptionalFact[debian.Pending](ctx, s.Store, factPending, nodeTarget)
 	if err != nil {
 		return nil, err
 	}
@@ -136,7 +136,7 @@ func (s *service) GetNode(ctx context.Context, _ *connect.Request[nodekeepv1.Get
 // rulesAfterRestart returns the rules of the hardening that only hold after the next
 // restart of the node.
 func (s *service) rulesAfterRestart(ctx context.Context) ([]hardening.Rule, error) {
-	report, err := optionalFact[hardeningReport](ctx, s.Store, factHardening, nodeTarget)
+	report, err := store.OptionalFact[hardeningReport](ctx, s.Store, factHardening, nodeTarget)
 	if err != nil {
 		return nil, err
 	}
@@ -208,7 +208,7 @@ func (s *service) addRestart(ctx context.Context, plan *change.Plan, off bool) e
 
 // waitForContainers waits until all containers work that ran before the node has restarted.
 func (s *service) waitForContainers(ctx context.Context, run *change.Run) error {
-	names, err := optionalFact[[]string](ctx, s.Store, factRunning, nodeTarget)
+	names, err := store.OptionalFact[[]string](ctx, s.Store, factRunning, nodeTarget)
 	if err != nil {
 		return err
 	}
@@ -311,7 +311,7 @@ func addressTitle(a system.Addressing) string {
 
 // movedNode returns the address that waits for a restart of the node, or nil.
 func (s *service) movedNode(ctx context.Context) (*movedNode, error) {
-	moved, err := optionalFact[movedNode](ctx, s.Store, factMoved, nodeTarget)
+	moved, err := store.OptionalFact[movedNode](ctx, s.Store, factMoved, nodeTarget)
 	if err != nil || moved.Boot != s.System.Boot() {
 		return nil, err
 	}
@@ -420,7 +420,7 @@ func changeAddress(a system.Addressing) *nodekeepv1.Change {
 // planReturnToAddress gives the node its old address at once, because it does not work with
 // the other one after its restart.
 func (s *service) planReturnToAddress(ctx context.Context, user store.User) (*change.Plan, error) {
-	moved, err := optionalFact[movedNode](ctx, s.Store, factMoved, nodeTarget)
+	moved, err := store.OptionalFact[movedNode](ctx, s.Store, factMoved, nodeTarget)
 	if err != nil {
 		return nil, err
 	}
@@ -498,7 +498,7 @@ func (s *service) addressSteps(ctx context.Context, user store.User, from, to ne
 // one after a restart, and tells the platform about an address that the router has given.
 // It must not run twice at once.
 func (s *service) FollowAddress(ctx context.Context) error {
-	moved, err := optionalFact[movedNode](ctx, s.Store, factMoved, nodeTarget)
+	moved, err := store.OptionalFact[movedNode](ctx, s.Store, factMoved, nodeTarget)
 	if err != nil {
 		return err
 	}

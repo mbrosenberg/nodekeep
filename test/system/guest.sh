@@ -178,10 +178,11 @@ rebuild() {
   expect "The installer restores the node" bash "$files/install.sh" --archive "$files"/nodekeep_*.tar.gz --checksums "$files/checksums.txt" --restore -- \
     --from sftp://alex@127.0.0.1/backups --recovery-key-file "$key"
   expect "The data of the app is back" prints "$old" head -n 1 "$data"
-  expect "The app runs" within 60 prints running health notes-notes
+  expect "The app runs" within 60 prints running health notes
   # shellcheck disable=SC2016 # The other shell replaces it.
   expect "The people are back" bash -c 'nodekeepctl passkey alex-example | grep "https://id.$1/lc/"' _ "$domain"
-  expect "The firewall is back" within 30 systemctl is-active nodekeep-firewall.service
+  expect "The firewall is back" nft list table inet nodekeep
+  expect "The firewall loads before the agent" systemctl is-enabled nodekeep-firewall.service
 }
 
 # Prints the address of the node at home.

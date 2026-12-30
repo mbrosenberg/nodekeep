@@ -1,12 +1,12 @@
 import { useParams } from '@tanstack/react-router'
 import { useState } from 'react'
 import { api, Topic, useCall } from '../api'
-import type { Backup, BackupItem } from '../gen/nodekeep/v1/backup_pb'
+import type { Backup, BackupItem, BackupPart } from '../gen/nodekeep/v1/backup_pb'
 import { Button, ChangeButton } from '../ui/action'
 import { CopyText } from '../ui/copy-text'
 import { Choice, Toggle } from '../ui/form'
 import { bytes, when } from '../ui/format'
-import { Columns, Empty, Facts, Load, Page, Section } from '../ui/parts'
+import { Columns, Empty, Facts, Lines, Load, Page, Section } from '../ui/parts'
 import { usePropose } from '../ui/propose'
 import { useBackups } from './use-backups'
 
@@ -86,13 +86,13 @@ function Parts({ app }: { app: BackupItem }) {
   return <Load from={parts}>{({ parts }) => (parts.length > 0 ? <PartsForm key={JSON.stringify(parts)} app={app} parts={parts} /> : null)}</Load>
 }
 
-function PartsForm({ app, parts }: { app: BackupItem; parts: { name: string; folder: boolean; skipped: boolean; problem: string }[] }) {
+function PartsForm({ app, parts }: { app: BackupItem; parts: BackupPart[] }) {
   const [skipped, setSkipped] = useState(parts.filter((part) => part.skipped).map((part) => part.name))
   const propose = usePropose()
   const changed = parts.some((part) => part.skipped !== skipped.includes(part.name))
   return (
     <Section title="What the next backups contain" note="The secrets and the compose.yaml are always in it">
-      <div className="card [&>*+*]:border-line [&>*+*]:border-t">
+      <Lines>
         {parts.map((part) =>
           part.problem ? (
             <div key={part.name} className="px-4 py-2.5">
@@ -109,7 +109,7 @@ function PartsForm({ app, parts }: { app: BackupItem; parts: { name: string; fol
             />
           ),
         )}
-      </div>
+      </Lines>
       {changed && <Button word="Save" label="Save what the backups contain" className="self-start" disabled={propose.isPending} onClick={() => propose.mutate({ case: 'skipBackupParts', value: { app: app.name, parts: skipped } })} />}
     </Section>
   )

@@ -1,7 +1,7 @@
 import { timestampMs } from '@bufbuild/protobuf/wkt'
 import type { BackupItem, GetBackupsResponse } from '../gen/nodekeep/v1/backup_pb'
 import { Actions, ButtonLink, ChangeButton } from '../ui/action'
-import { bytes, count, when } from '../ui/format'
+import { bytes, count, sum, when } from '../ui/format'
 import { Columns, Facts, Load, Note, Page, Section, Status, Table } from '../ui/parts'
 import { BackupTargetForm } from './backup-target'
 import { useBackups } from './use-backups'
@@ -102,7 +102,7 @@ function latest<T>(list: T[], time: (item: T) => Parameters<typeof timestampMs>[
 
 function Setup({ backups }: { backups: GetBackupsResponse }) {
   const { target, storedBytes, freeBytes, items } = backups
-  const number = items.reduce((total, item) => total + item.backups.length, 0)
+  const number = sum(items.map((item) => item.backups.length))
   return (
     <Section title="How it is set up" actions={<ButtonLink word="Change" label="Change where the backups go" to="/backups/target" />}>
       <Facts

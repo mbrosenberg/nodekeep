@@ -29,7 +29,8 @@ const (
 	draftTag = "draft"
 
 	queryTimeout = 5 * time.Minute
-	copyTimeout  = 12 * time.Hour
+	// Timeout bounds how long it takes to copy the files of an item.
+	Timeout = 12 * time.Hour
 	// maxLine is larger than any line that restic writes.
 	maxLine = 1 << 20
 )
@@ -38,6 +39,8 @@ const (
 var (
 	errNoRepository = errors.New("there are no backups yet")
 	errWrongKey     = fault.New("There are backups of another Nodekeep already. Enter its recovery key, or choose another place.")
+	errOtherKey     = fault.New("This recovery key does not open the backups that are there.")
+	errIncomplete   = errors.New("some files are missing")
 	errLocked       = fault.New("Another program is using the backups. Try again later.")
 	errAnswer       = errors.New("restic has given an unexpected answer")
 )
@@ -119,7 +122,7 @@ func (r repository) stream(ctx context.Context, log Log, args ...string) (messag
 	var last message
 	var failed string
 	shown := 0
-	err := r.runner.Stream(ctx, r.command(copyTimeout, args...), func(line string) {
+	err := r.runner.Stream(ctx, r.command(Timeout, args...), func(line string) {
 		m, ok := parse(line)
 		switch {
 		case !ok:
@@ -137,7 +140,7 @@ func (r repository) stream(ctx context.Context, log Log, args ...string) (messag
 		}
 	})
 	if failed != "" && command.ExitCode(err) >= 0 {
-		return last, fmt.Errorf("some files are missing: %s", failed)
+		return last, fmt.Errorf("%w: %s", errIncomplete, failed)
 	}
 	return last, explain(err)
 }
@@ -157,7 +160,7 @@ func (r repository) prepare(ctx context.Context, dir, other string) error {
 	r.key, r.secrets = other, append([]string{own}, r.secrets...)
 	if _, err := r.query(ctx, "cat", "config"); err != nil {
 		if errors.Is(err, errWrongKey) {
-			return fault.New("This recovery key does not open the backups that are there.")
+			return errOtherKey
 		}
 		return err
 	}
@@ -244,8 +247,11 @@ func (r repository) save(ctx context.Context, log Log, paths, excluded, tags []s
 			args = append(args, path)
 		}
 	}
-	m, err := r.stream(ctx, log, args...)
-	if err != nil {
+	var m message
+	if err := r.locking(ctx, func() (err error) {
+		m, err = r.stream(ctx, log, args...)
+		return err
+	}); err != nil {
 		return "", err
 	}
 	if !snapshotID.MatchString(m.Snapshot) {
@@ -261,8 +267,7 @@ func pattern(path string) string {
 
 // read returns a small file of a backup.
 func (r repository) read(ctx context.Context, id, path string) ([]byte, error) {
-	output, err := r.runner.Output(ctx, r.command(queryTimeout, "--no-lock", "dump", id, path))
-	return output, explain(err)
+	return r.query(ctx, "--no-lock", "dump", id, path)
 }
 
 // readAll reads and compares all files of a backup, but writes none.
@@ -275,23 +280,41 @@ func (r repository) readAll(ctx context.Context, log Log, id string) error {
 // which takes a while.
 func (r repository) keep(ctx context.Context, log Log, drafts []string, clean bool) error {
 	if len(drafts) > 0 {
-		if _, err := r.query(ctx, append([]string{"forget"}, drafts...)...); err != nil {
+		if err := r.forget(ctx, log, drafts...); err != nil {
 			return err
 		}
 	}
-	args := []string{"forget", "--host", hostname, "--group-by", "tags", "--keep-within", "3d", "--keep-daily", "14", "--keep-weekly", "8", "--keep-monthly", "12"}
+	args := []string{"--host", hostname, "--group-by", "tags", "--keep-within", "3d", "--keep-daily", "14", "--keep-weekly", "8", "--keep-monthly", "12"}
 	if clean {
 		log.Log("Free the space of old backups")
 		args = append(args, "--prune")
 	}
-	_, err := r.runner.Output(ctx, r.command(copyTimeout, args...))
-	return explain(err)
+	return r.forget(ctx, log, args...)
 }
 
-// unlock removes what a program has left behind that ended too early.
-func (r repository) unlock(ctx context.Context) error {
-	_, err := r.query(ctx, "unlock")
-	return err
+func (r repository) forget(ctx context.Context, log Log, args ...string) error {
+	return r.locking(ctx, func() error {
+		_, err := r.runner.Output(ctx, r.command(Timeout, append([]string{"forget"}, args...)...))
+		// A REST server can keep everything. Before 0.19, restic did not say so.
+		if command.ExitCode(err) == 3 {
+			log.Log("The place does not let this node remove old backups, so they stay.")
+			return nil
+		}
+		return explain(err)
+	})
+}
+
+// locking does something that waits for no other program. If one has ended too early, it has
+// left a lock behind, which goes away first.
+func (r repository) locking(ctx context.Context, do func() error) error {
+	err := do()
+	if !errors.Is(err, errLocked) {
+		return err
+	}
+	if _, err := r.query(ctx, "unlock"); err != nil { // It leaves the locks of programs that still run.
+		return err
+	}
+	return do()
 }
 
 // addKey lets another recovery key open the backups too.

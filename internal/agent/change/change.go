@@ -40,7 +40,7 @@ const (
 	// recoveryLifetime is how long a repair is tried again. Later, the node may have
 	// changed on purpose.
 	recoveryLifetime = 24 * time.Hour
-	// undoTimeout bounds each step that takes something back.
+	// undoTimeout bounds each step that takes something back, unless the step knows better.
 	undoTimeout = 10 * time.Minute
 )
 
@@ -96,6 +96,8 @@ type Step struct {
 	// Undo takes the step back, after a later step or the step itself has failed. It
 	// may be nil.
 	Undo func(ctx context.Context, run *Run) error
+	// UndoTimeout bounds Undo if that takes longer than for most steps.
+	UndoTimeout time.Duration
 	// Disconnects tells that the step cuts the connection of the browser. The step waits
 	// until the browser shows the run, which connects again by itself.
 	Disconnects bool

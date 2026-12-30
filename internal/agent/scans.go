@@ -143,14 +143,14 @@ func (s *service) scanTarget(ctx context.Context, target *target) error {
 		return ctx.Err()
 	}
 	if err != nil {
-		before, loadErr := optionalFact[scan.Report](ctx, s.Store, factReport, target.fact())
+		before, loadErr := store.OptionalFact[scan.Report](ctx, s.Store, factReport, target.fact())
 		if loadErr != nil {
 			return errors.Join(err, loadErr)
 		}
 		before.Problem = err.Error()
 		return errors.Join(err, s.Store.SaveFact(ctx, factReport, target.fact(), before))
 	}
-	before, err := optionalFact[map[string]time.Time](ctx, s.Store, factSeen, target.name())
+	before, err := store.OptionalFact[map[string]time.Time](ctx, s.Store, factSeen, target.name())
 	if err != nil {
 		return err
 	}
@@ -212,7 +212,7 @@ func (s *service) findImage(ctx context.Context, target *target, again bool, run
 	if newer.Image == "" {
 		return s.Store.RemoveFact(ctx, factNewer, target.fact())
 	}
-	before, err := optionalFact[newerImage](ctx, s.Store, factNewer, target.fact())
+	before, err := store.OptionalFact[newerImage](ctx, s.Store, factNewer, target.fact())
 	if err != nil {
 		return err
 	}

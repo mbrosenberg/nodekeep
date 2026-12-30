@@ -56,6 +56,8 @@ type Run struct {
 	watched  chan struct{}
 	watch    sync.Once
 	question *Question
+	// begun has what steps do only once in a run.
+	begun map[string]bool
 }
 
 // Question is a trial that waits for the user.
@@ -63,6 +65,21 @@ type Question struct {
 	Text  string
 	Until time.Time
 	kept  chan struct{}
+}
+
+// Once reports whether nobody has asked for the same thing in this run before. Several plans
+// that become one can have a step in common.
+func (r *Run) Once(thing string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.begun[thing] {
+		return false
+	}
+	if r.begun == nil {
+		r.begun = map[string]bool{}
+	}
+	r.begun[thing] = true
+	return true
 }
 
 // ID identifies the run.
@@ -388,7 +405,7 @@ func (r *Run) takeBack(last int) error {
 			continue
 		}
 		r.Logf("Take back: %s", step.Title)
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.ctx), undoTimeout)
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.ctx), cmp.Or(step.UndoTimeout, undoTimeout))
 		err := guard(func() error { return step.Undo(ctx, r) })
 		cancel()
 		if err != nil {

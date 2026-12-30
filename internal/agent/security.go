@@ -282,7 +282,7 @@ func (s *service) scanned(ctx context.Context) (*securityView, error) {
 	}
 	view := &securityView{targets: targets, accepted: accepted}
 	for _, target := range targets {
-		if target.report, err = optionalFact[scan.Report](ctx, s.Store, factReport, target.fact()); err != nil {
+		if target.report, err = store.OptionalFact[scan.Report](ctx, s.Store, factReport, target.fact()); err != nil {
 			return nil, err
 		}
 		for _, finding := range target.report.Findings {
@@ -294,32 +294,23 @@ func (s *service) scanned(ctx context.Context) (*securityView, error) {
 	return view, nil
 }
 
-// optionalFact returns what is known about something, or nothing.
-func optionalFact[T any](ctx context.Context, s *store.Store, kind, name string) (T, error) {
-	value, err := store.Fact[T](ctx, s, kind, name)
-	if errors.Is(err, store.ErrNotFound) {
-		err = nil
-	}
-	return value, err
-}
-
 func (s *service) security(ctx context.Context) (*securityView, error) {
 	view, err := s.scanned(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if view.threats, err = optionalFact[map[string]scan.Threat](ctx, s.Store, factThreats, "all"); err != nil {
+	if view.threats, err = store.OptionalFact[map[string]scan.Threat](ctx, s.Store, factThreats, "all"); err != nil {
 		return nil, err
 	}
 	for _, target := range view.targets {
 		if target.kind == nodekeepv1.TargetKind_TARGET_KIND_NODE {
-			upgrades, err := optionalFact[[]debian.Upgrade](ctx, s.Store, factUpgrades, nodeTarget)
+			upgrades, err := store.OptionalFact[[]debian.Upgrade](ctx, s.Store, factUpgrades, nodeTarget)
 			if err != nil {
 				return nil, err
 			}
 			view.patches = append(view.patches, nodePatches(target, upgrades)...)
 		} else if len(target.workloads) > 0 {
-			newer, err := optionalFact[newerImage](ctx, s.Store, factNewer, target.fact())
+			newer, err := store.OptionalFact[newerImage](ctx, s.Store, factNewer, target.fact())
 			if err != nil {
 				return nil, err
 			}
@@ -452,7 +443,7 @@ func (s *service) ListVulnerabilities(ctx context.Context, _ *connect.Request[no
 	if err != nil {
 		return nil, err
 	}
-	at, err := optionalFact[time.Time](ctx, s.Store, factScan, "all")
+	at, err := store.OptionalFact[time.Time](ctx, s.Store, factScan, "all")
 	if err != nil {
 		return nil, err
 	}
@@ -493,7 +484,7 @@ func (s *service) GetVulnerability(ctx context.Context, req *connect.Request[nod
 		if len(findings) == 0 {
 			continue
 		}
-		details, err := optionalFact[map[string]scan.Detail](ctx, s.Store, factDetails, target.fact())
+		details, err := store.OptionalFact[map[string]scan.Detail](ctx, s.Store, factDetails, target.fact())
 		if err != nil {
 			return nil, err
 		}
@@ -503,7 +494,7 @@ func (s *service) GetVulnerability(ctx context.Context, req *connect.Request[nod
 				response.PublishTime = timestamppb.New(detail.Published)
 			}
 		}
-		seen, err := optionalFact[map[string]time.Time](ctx, s.Store, factSeen, target.name())
+		seen, err := store.OptionalFact[map[string]time.Time](ctx, s.Store, factSeen, target.name())
 		if err != nil {
 			return nil, err
 		}

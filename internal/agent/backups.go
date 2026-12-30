@@ -7,7 +7,6 @@ import (
 	"maps"
 	"slices"
 	"strings"
-	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -54,16 +53,14 @@ func (s *service) GetBackups(ctx context.Context, _ *connect.Request[nodekeepv1.
 		return nil, err
 	}
 	items := append([]string{backup.Node}, slices.Sorted(maps.Keys(all))...)
-	var gone []string
+	saved := map[string][]backup.Backup{}
 	for _, item := range status.Backups {
-		if !slices.Contains(items, item.Item) && !slices.Contains(gone, item.Item) {
-			gone = append(gone, item.Item)
-		}
+		saved[item.Item] = append(saved[item.Item], item)
 	}
-	slices.Sort(gone)
-	for _, name := range append(items, gone...) {
+	gone := slices.DeleteFunc(slices.Sorted(maps.Keys(saved)), func(name string) bool { return slices.Contains(items, name) })
+	for _, name := range slices.Concat(items, gone) {
 		item := &nodekeepv1.BackupItem{Name: name, Title: backupTitle(name, all[name]), Present: slices.Contains(items, name)}
-		for _, saved := range status.Of(name) {
+		for _, saved := range saved[name] {
 			result := &nodekeepv1.Backup{Id: saved.ID, CreateTime: timestamppb.New(saved.At), SizeBytes: saved.Size, BeforeChange: saved.BeforeChange}
 			if test, ok := status.Tests[saved.ID]; ok {
 				result.TestTime, result.TestProblem = timestamppb.New(test.At), test.Problem
@@ -122,7 +119,7 @@ func (s *service) GetBackupOptions(ctx context.Context, _ *connect.Request[nodek
 	if err != nil {
 		return nil, err
 	}
-	systems, err := s.System.FileSystems(ctx)
+	systems, err := s.System.FileSystems(ctx, s.Platform.Protected()...)
 	if err != nil {
 		return nil, err
 	}
@@ -134,7 +131,7 @@ func (s *service) GetBackupOptions(ctx context.Context, _ *connect.Request[nodek
 }
 
 func (s *service) GetBackupParts(ctx context.Context, req *connect.Request[nodekeepv1.GetBackupPartsRequest]) (*connect.Response[nodekeepv1.GetBackupPartsResponse], error) {
-	parts, err := s.backupParts(ctx, req.Msg.GetApp())
+	_, parts, err := s.backupParts(ctx, req.Msg.GetApp())
 	if err != nil {
 		return nil, err
 	}
@@ -145,12 +142,13 @@ func (s *service) GetBackupParts(ctx context.Context, req *connect.Request[nodek
 	return connect.NewResponse(response), nil
 }
 
-func (s *service) backupParts(ctx context.Context, name string) ([]backup.Part, error) {
+func (s *service) backupParts(ctx context.Context, name string) (apps.App, []backup.Part, error) {
 	app, _, err := s.loadApp(ctx, name)
 	if err != nil {
-		return nil, err
+		return app, nil, err
 	}
-	return s.Backups.Parts(ctx, name, app)
+	parts, err := s.Backups.Parts(ctx, name, app)
+	return app, parts, err
 }
 
 func backupPlan(title string) *change.Plan {
@@ -165,7 +163,7 @@ func (s *service) readTarget(ctx context.Context, request *nodekeepv1.SetBackupT
 		return target, login, err
 	}
 	if target.Folder != nil && target.Folder.Disk != "" {
-		systems, err := s.System.FileSystems(ctx)
+		systems, err := s.System.FileSystems(ctx, s.Platform.Protected()...)
 		if err != nil {
 			return target, login, err
 		}
@@ -217,12 +215,12 @@ func (s *service) planBackupTarget(ctx context.Context, user store.User, c *node
 			return nil, err
 		}
 	}
-	if login.Password == "" && target.Title() == title {
+	if login.Password == "" && target.SameDoor(&before) {
 		login = backup.Login{User: cmp.Or(login.User, old.User), Password: old.Password}
 	}
 	if target.Server != nil || target.Folder != nil {
 		login = backup.Login{}
-	} else if target.NeedsLogin() && (login.User == "" || login.Password == "") {
+	} else if target.Bucket != nil && (login.User == "" || login.Password == "") {
 		return nil, fault.New("Enter the ID of the access key, and the key itself.")
 	}
 	plan := backupPlan("Set up backups")
@@ -268,11 +266,7 @@ func (s *service) planBackupTarget(ctx context.Context, user store.User, c *node
 
 func (s *service) planSkipParts(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 	name, wanted := c.GetSkipBackupParts().GetApp(), c.GetSkipBackupParts().GetParts()
-	app, _, err := s.loadApp(ctx, name)
-	if err != nil {
-		return nil, err
-	}
-	parts, err := s.Backups.Parts(ctx, name, app)
+	app, parts, err := s.backupParts(ctx, name)
 	if err != nil {
 		return nil, err
 	}
@@ -370,7 +364,7 @@ func (s *service) planTestBackup(ctx context.Context, _ store.User, c *nodekeepv
 	}
 	plan := backupPlan("Test the backup of " + title)
 	plan.ReadOnly = true
-	plan.Summary = "The backup of " + title + " from " + s.when(saved.At) + " can be restored."
+	plan.Summary = "The backup of " + title + " from " + text.When(saved.At) + " can be restored."
 	plan.Steps = []change.Step{{Title: "Restore it for a test, and compare all files", Do: func(ctx context.Context, run *change.Run) error {
 		return s.Backups.Test(ctx, saved, run)
 	}}}
@@ -384,9 +378,6 @@ func (s *service) titleOfItem(ctx context.Context, name string) (string, error) 
 	}
 	return backupTitle(name, app), err
 }
-
-// when returns a time as users of the node read it.
-func (s *service) when(at time.Time) string { return at.Local().Format("2 January 2006, 15:04") }
 
 // backupFirst plans a backup of an item before a change that could damage its data. A place
 // that does not answer must not keep anybody from closing a vulnerability.
@@ -408,6 +399,10 @@ func (s *service) backupFirst(ctx context.Context, item, title string, plan *cha
 		return nil
 	}
 	plan.Steps = append(plan.Steps, change.Step{Title: "Back up " + title, Do: func(ctx context.Context, run *change.Run) error {
+		if !run.Once("backup of " + item) {
+			run.Log("This run has made one already.")
+			return nil
+		}
 		_, err := s.Backups.Save(ctx, item, true, run)
 		return errors.Join(err, s.Backups.Refresh(ctx))
 	}})

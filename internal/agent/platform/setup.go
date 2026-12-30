@@ -81,7 +81,7 @@ func (p *Platform) SetUpVault(ctx context.Context, log func(string)) error {
 			return err
 		}
 		root = []byte(token)
-		if err := errors.Join(os.WriteFile(rootFile, root, 0o600), os.WriteFile(filepath.Join(p.keys(), "recovery.key"), []byte(recovery+"\n"), 0o600)); err != nil {
+		if err := errors.Join(os.WriteFile(rootFile, root, 0o600), p.SetRecoveryKey(recovery)); err != nil {
 			return err
 		}
 	}

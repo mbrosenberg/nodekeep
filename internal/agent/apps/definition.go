@@ -13,6 +13,7 @@ import (
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
+	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/registry"
 )
@@ -350,7 +351,7 @@ func overlaps(a, b string) bool {
 }
 
 func sensitive(folder string) bool {
-	return slices.ContainsFunc([]string{"/etc", "/usr", "/boot", "/bin", "/sbin", "/lib", "/root", "/proc", "/sys", "/dev", "/run"}, func(path string) bool {
+	return slices.ContainsFunc(append([]string{"/root"}, host.SystemDirs...), func(path string) bool {
 		return overlaps(folder, path)
 	})
 }

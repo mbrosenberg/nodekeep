@@ -521,7 +521,7 @@ func ruleDifferences(before, after firewall.Rule) []*nodekeepv1.Difference {
 			all[4] = firewall.Limit
 		}
 		if !rule.Until.IsZero() {
-			all[5] = rule.Until.Local().Format("2 January 2006, 15:04")
+			all[5] = text.When(rule.Until)
 		}
 		return all
 	}

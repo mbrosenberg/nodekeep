@@ -130,10 +130,10 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 		return nil, err
 	}
 	title := r.app.Title
-	plan.Title = "Restore " + title + " from " + s.when(at)
+	plan.Title = "Restore " + title + " from " + text.When(at)
 	plan.Locks = append(plan.Locks, workloadLock(r.name))
 	plan.Warnings = append(missingParts(r, "It stays as it is."), r.definition.Warnings...)
-	plan.Summary = title + " is as it was on " + s.when(at) + "."
+	plan.Summary = title + " is as it was on " + text.When(at) + "."
 	plan.OnFailure = "Nodekeep stops the app again."
 	safety := ""
 	if present {
@@ -147,16 +147,29 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 			}
 			run.SetUndo(&nodekeepv1.Change{Change: &nodekeepv1.Change_RestoreApp{RestoreApp: &nodekeepv1.RestoreApp{Id: safety}}})
 			return nil
-		}}, change.Step{Title: "Stop " + title, Do: func(ctx context.Context, run *change.Run) error {
-			return s.Platform.Compose.Down(ctx, r.name, false, run.Log)
-		}, Undo: func(ctx context.Context, run *change.Run) error { return s.Apps.Deploy(ctx, r.name, before, run.Log) }})
+		}})
 	}
+	bringBack := s.appSecretsStep("Bring back its secrets", r.name, secrets, r.record.Secrets)
 	if !maps.Equal(secrets, r.record.Secrets) {
-		plan.Steps = append(plan.Steps, s.secretsStep(r, secrets))
+		plan.Steps = append(plan.Steps, bringBack)
+	}
+	plan.Steps = append(plan.Steps, change.Step{Title: "Download the images", Do: func(ctx context.Context, run *change.Run) error {
+		return s.Apps.Pull(ctx, r.name, r.app, run.Log)
+	}})
+	if present {
+		plan.Steps = append(plan.Steps, change.Step{Title: "Stop " + title, Do: func(ctx context.Context, run *change.Run) error {
+			return s.Platform.Compose.Down(ctx, r.name, false, run.Log)
+		}, Undo: func(ctx context.Context, run *change.Run) error {
+			// It starts with the secrets of today.
+			if err := bringBack.Undo(ctx, run); err != nil {
+				return err
+			}
+			return s.Apps.Deploy(ctx, r.name, before, run.Log)
+		}})
 	}
 	plan.Steps = append(plan.Steps, change.Step{Title: "Bring back its data", Do: func(ctx context.Context, run *change.Run) error {
 		return s.restoreFiles(ctx, r, run)
-	}, Undo: func(ctx context.Context, run *change.Run) error {
+	}, UndoTimeout: backup.Timeout, Undo: func(ctx context.Context, run *change.Run) error {
 		if safety == "" {
 			return nil
 		}
@@ -171,9 +184,6 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 		return s.restoreFiles(ctx, restoration{record: old, id: safety, name: r.name, app: before, definition: definition}, run)
 	}})
 	start := change.Step{Title: "Start " + title + ", and test it", Do: func(ctx context.Context, run *change.Run) error {
-		if err := s.Apps.Pull(ctx, r.name, r.app, run.Log); err != nil {
-			return err
-		}
 		return s.Apps.Deploy(ctx, r.name, r.app, run.Log)
 	}, Undo: func(ctx context.Context, run *change.Run) error {
 		return s.Platform.Compose.Down(ctx, r.name, false, run.Log)
@@ -208,19 +218,6 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 		return s.sameSecrets(ctx, vault.App(r.name), secrets)
 	})
 	return plan, nil
-}
-
-func (s *service) secretsStep(r restoration, before map[string]string) change.Step {
-	path := vault.App(r.name)
-	replace := func(ctx context.Context, values map[string]string) error {
-		if len(values) == 0 {
-			return s.Platform.Vault.Delete(ctx, path)
-		}
-		return s.Platform.Vault.Replace(ctx, path, values)
-	}
-	return change.Step{Title: "Bring back its secrets", Do: func(ctx context.Context, _ *change.Run) error {
-		return replace(ctx, r.record.Secrets)
-	}, Undo: func(ctx context.Context, _ *change.Run) error { return replace(ctx, before) }}
 }
 
 func (s *service) readBackupsStep() change.Step {
@@ -276,7 +273,7 @@ func (s *service) planRestoreBeside(ctx context.Context, user store.User, plan *
 		return nil, err
 	}
 
-	plan.Title = "Restore " + backupTitle(r.record.Name, r.record.App) + " from " + s.when(at) + " next to the running app"
+	plan.Title = "Restore " + backupTitle(r.record.Name, r.record.App) + " from " + text.When(at) + " next to the running app"
 	plan.Locks = append(plan.Locks, workloadLock(r.name))
 	plan.Warnings = append(missingParts(r, "It is empty."), r.definition.Warnings...)
 	plan.Warnings = append(plan.Warnings, "It has the same secrets as the running one. If it sends messages or fetches mail, both do that now.")
@@ -284,7 +281,9 @@ func (s *service) planRestoreBeside(ctx context.Context, user store.User, plan *
 	plan.Summary = r.app.Title + " works. Remove it when you do not need it any more."
 	remove := &nodekeepv1.RemoveApp{Name: r.name, DeleteData: true}
 	plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveApp{RemoveApp: remove}}
-	plan.Steps = []change.Step{s.secretsStep(r, secrets), {Title: "Bring back its data", Do: func(ctx context.Context, run *change.Run) error {
+	plan.Steps = []change.Step{s.appSecretsStep("Bring back its secrets", r.name, secrets, r.record.Secrets), {Title: "Download the images", Do: func(ctx context.Context, run *change.Run) error {
+		return s.Apps.Pull(ctx, r.name, r.app, run.Log)
+	}}, {Title: "Bring back its data", Do: func(ctx context.Context, run *change.Run) error {
 		return s.restoreFiles(ctx, r, run)
 	}, Undo: func(ctx context.Context, run *change.Run) error { return s.removeRestored(ctx, r, run) }}}
 	if len(r.record.Routes) > 0 {
@@ -304,12 +303,7 @@ func (s *service) planRestoreBeside(ctx context.Context, user store.User, plan *
 		s.addAddresses(ctx, user, plan, []platform.Route{route})
 	}
 	plan.Steps = append(plan.Steps, change.Step{Title: "Start it, and test it", Do: func(ctx context.Context, run *change.Run) error {
-		if err := s.Apps.Pull(ctx, r.name, r.app, run.Log); err != nil {
-			return err
-		}
 		return s.Apps.Deploy(ctx, r.name, r.app, run.Log)
-	}, Undo: func(ctx context.Context, run *change.Run) error {
-		return s.Apps.Remove(ctx, r.name, true, run.Log)
 	}}, change.Step{Title: "Save the app", Do: func(ctx context.Context, _ *change.Run) error {
 		return s.Apps.Save(ctx, user.Actor(), r.name, r.app)
 	}}, s.refreshStep())

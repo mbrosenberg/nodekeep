@@ -30,11 +30,10 @@ import (
 const (
 	// Node is the item with the settings, the people, and the secrets of the node itself.
 	Node = "@node"
-	// Secret is the name of the secret with the login for the target.
-	Secret = "backups"
 
 	// kind is that of the documents and facts of this package.
 	kind       = "backup"
+	secretName = "backups" // The login for the target.
 	targetName = "target"
 	skipPrefix = "skip/"
 	statusName = "status"
@@ -115,11 +114,7 @@ func validItem(name string) bool { return name == Node || compose.ValidName.Matc
 
 // Status returns what the node knows about its backups.
 func (b *Backups) Status(ctx context.Context) (Status, error) {
-	status, err := store.Fact[Status](ctx, b.Store, kind, statusName)
-	if errors.Is(err, store.ErrNotFound) {
-		err = nil
-	}
-	return status, err
+	return store.OptionalFact[Status](ctx, b.Store, kind, statusName)
 }
 
 func (b *Backups) update(ctx context.Context, edit func(*Status)) error {
@@ -150,7 +145,7 @@ func (b *Backups) Target(ctx context.Context) (Target, error) {
 
 // Login returns what opens the target.
 func (b *Backups) Login(ctx context.Context) (Login, error) {
-	values, err := b.Platform.Vault.Values(ctx, vault.Service(Secret))
+	values, err := b.Platform.Vault.Values(ctx, vault.Service(secretName))
 	return Login{User: values["USER"], Password: values["PASSWORD"]}, err
 }
 
@@ -189,13 +184,13 @@ func (b *Backups) SetTarget(ctx context.Context, actor string, target *Target, l
 		return err
 	}
 	if target == nil {
-		return errors.Join(store.Remove(ctx, b.Store, actor, kind, targetName), b.Platform.Vault.Delete(ctx, vault.Service(Secret)))
+		return errors.Join(store.Remove(ctx, b.Store, actor, kind, targetName), b.Platform.Vault.Delete(ctx, vault.Service(secretName)))
 	}
 	if login != (Login{}) {
-		if err := b.Platform.Vault.Replace(ctx, vault.Service(Secret), map[string]string{"USER": login.User, "PASSWORD": login.Password}); err != nil {
+		if err := b.Platform.Vault.Replace(ctx, vault.Service(secretName), map[string]string{"USER": login.User, "PASSWORD": login.Password}); err != nil {
 			return err
 		}
-	} else if err := b.Platform.Vault.Delete(ctx, vault.Service(Secret)); err != nil {
+	} else if err := b.Platform.Vault.Delete(ctx, vault.Service(secretName)); err != nil {
 		return err
 	}
 	return store.Save(ctx, b.Store, actor, kind, targetName, *target)
@@ -226,23 +221,30 @@ func (b *Backups) with(ctx context.Context, do func(repository) error) error {
 // Refresh reads the list of backups again.
 func (b *Backups) Refresh(ctx context.Context) error {
 	return b.with(ctx, func(r repository) error {
-		_, err := b.refresh(ctx, r)
-		return err
+		status, err := b.Status(ctx)
+		if err != nil {
+			return err
+		}
+		return b.refresh(ctx, r, status.Stored == 0)
 	})
 }
 
-func (b *Backups) refresh(ctx context.Context, r repository) (drafts []string, err error) {
-	backups, drafts, err := r.list(ctx)
+// refresh reads the list again, and with measure also how much space all backups need. That
+// takes a while.
+func (b *Backups) refresh(ctx context.Context, r repository, measure bool) error {
+	backups, _, err := r.list(ctx)
 	var stored uint64
-	if err == nil {
+	if err == nil && measure && len(backups) > 0 {
 		stored, err = r.size(ctx)
 	}
-	return drafts, errors.Join(err, b.update(ctx, func(status *Status) {
+	return errors.Join(err, b.update(ctx, func(status *Status) {
 		if status.Problem = ""; err != nil {
 			status.Problem = err.Error()
 			return
 		}
-		status.Backups, status.Stored, status.Free = backups, stored, r.free()
+		if status.Backups, status.Free = backups, r.free(); measure {
+			status.Stored = stored
+		}
 		maps.DeleteFunc(status.Tests, func(id string, _ Test) bool {
 			return !slices.ContainsFunc(backups, func(b Backup) bool { return b.ID == id })
 		})
@@ -253,17 +255,19 @@ func (b *Backups) refresh(ctx context.Context, r repository) (drafts []string, e
 func (b *Backups) Save(ctx context.Context, item string, beforeChange bool, log Log) (id string, err error) {
 	err = b.with(ctx, func(r repository) error {
 		if item == Node {
-			id, err = b.saveNode(ctx, r, log)
+			id, err = b.saveNode(ctx, r, beforeChange, log)
 		} else {
 			id, err = b.saveApp(ctx, r, item, beforeChange, log)
 		}
 		return err
 	})
-	return id, errors.Join(err, b.update(context.WithoutCancel(ctx), func(status *Status) {
-		if delete(status.Failures, item); err != nil {
+	ctx = context.WithoutCancel(ctx)
+	if err != nil {
+		return "", errors.Join(err, b.update(ctx, func(status *Status) {
 			status.Failures[item] = Failure{At: time.Now().UTC(), Problem: err.Error()}
-		}
-	}))
+		}))
+	}
+	return id, b.update(ctx, func(status *Status) { delete(status.Failures, item) })
 }
 
 // Finish removes backups that are too old, and reads which there are now.
@@ -277,10 +281,6 @@ func (b *Backups) Finish(ctx context.Context, log Log) error {
 		if err != nil {
 			return err
 		}
-		// A program that has ended too early can have left a lock behind.
-		if err := r.unlock(ctx); err != nil {
-			return err
-		}
 		clean := !status.CleanedAt.IsZero() && time.Since(status.CleanedAt) > cleanInterval
 		if err := r.keep(ctx, log, drafts, clean); err != nil {
 			return err
@@ -290,8 +290,7 @@ func (b *Backups) Finish(ctx context.Context, log Log) error {
 				return err
 			}
 		}
-		_, err = b.refresh(ctx, r)
-		return err
+		return b.refresh(ctx, r, true)
 	})
 }
 
@@ -342,13 +341,13 @@ func (b *Backups) Parts(ctx context.Context, name string, app apps.App) ([]Part,
 	if err != nil {
 		return nil, err
 	}
-	skipped, err := b.Skipped(ctx, name)
+	left, err := b.skipped(ctx, name)
 	if err != nil {
 		return nil, err
 	}
 	var parts []Part
 	for _, volume := range definition.Volumes {
-		part := Part{Volume: Volume{Key: volume.Key, Name: volume.Name, External: volume.External}, Skipped: slices.Contains(skipped, volume.Name)}
+		part := Part{Volume: Volume{Key: volume.Key, Name: volume.Name, External: volume.External}, Skipped: slices.Contains(left, volume.Name)}
 		switch found, err := b.Docker.Volume(ctx, volume.Name); {
 		case errors.Is(err, docker.ErrNotFound):
 			part.Problem = "It does not exist yet."
@@ -365,7 +364,7 @@ func (b *Backups) Parts(ctx context.Context, name string, app apps.App) ([]Part,
 		if folder.ReadOnly && folder.System {
 			continue // Such as the time zone.
 		}
-		part := Part{Volume: Volume{Name: folder.Path, Folder: folder.Path}, Skipped: slices.Contains(skipped, folder.Path)}
+		part := Part{Volume: Volume{Name: folder.Path, Folder: folder.Path}, Skipped: slices.Contains(left, folder.Path)}
 		switch {
 		case folder.ReadOnly:
 			part.Folder, part.Problem = "", "The app only reads it."
@@ -377,8 +376,8 @@ func (b *Backups) Parts(ctx context.Context, name string, app apps.App) ([]Part,
 	return parts, nil
 }
 
-// Skipped returns the names of the parts that the backups of an app leave out.
-func (b *Backups) Skipped(ctx context.Context, app string) ([]string, error) {
+// skipped returns the names of the parts that the backups of an app leave out.
+func (b *Backups) skipped(ctx context.Context, app string) ([]string, error) {
 	names, _, err := store.Load[[]string](ctx, b.Store, kind, skipPrefix+app)
 	if errors.Is(err, store.ErrNotFound) {
 		err = nil
@@ -440,17 +439,13 @@ func (b *Backups) saveApp(ctx context.Context, r repository, name string, before
 	}
 	defer os.Remove(b.recordFile())
 
-	tags := []string{itemTag + name}
-	if beforeChange {
-		tags = append(tags, changeTag)
-	}
-	return b.save(ctx, r, log, name, append(paths, b.recordFile()), []string{filepath.Join(b.Platform.Compose.Path(name), ".env")}, tags, func(c docker.Container) bool { return c.Stack == name })
+	return b.save(ctx, r, log, name, beforeChange, append(paths, b.recordFile()), []string{filepath.Join(b.Platform.Compose.Path(name), ".env")}, func(c docker.Container) bool { return c.Stack == name })
 }
 
-func (b *Backups) saveNode(ctx context.Context, r repository, log Log) (string, error) {
-	dir := filepath.Join(b.Platform.Dir, "backup")
+func (b *Backups) saveNode(ctx context.Context, r repository, beforeChange bool, log Log) (string, error) {
+	database := b.nodeDatabase()
+	dir := filepath.Dir(database)
 	defer os.RemoveAll(dir)
-	database := filepath.Join(dir, filepath.Base(b.nodeDatabase()))
 	// What an earlier attempt has left is in the way.
 	if err := errors.Join(os.RemoveAll(dir), os.MkdirAll(dir, 0o700)); err != nil {
 		return "", err
@@ -458,9 +453,9 @@ func (b *Backups) saveNode(ctx context.Context, r repository, log Log) (string, 
 	if err := b.Store.CopyTo(ctx, database); err != nil {
 		return "", err
 	}
-	return b.save(ctx, r, log, Node, append(b.nodeFiles(), database), nil, []string{itemTag + Node}, func(c docker.Container) bool {
-		// These two write all the time, and nobody notices when they wait for a moment.
-		return c.Stack == platform.OpenBao || c.Stack == platform.PocketID
+	return b.save(ctx, r, log, Node, beforeChange, append(b.nodeFiles(), database), nil, func(c docker.Container) bool {
+		service, ok := platform.Find(c.Stack)
+		return ok && service.Stateful
 	})
 }
 
@@ -475,7 +470,11 @@ func (b *Backups) nodeFiles() []string {
 
 // save copies files while containers use them, and then once more while they stand still. The
 // second time takes a moment, because only what has changed meanwhile is copied.
-func (b *Backups) save(ctx context.Context, r repository, log Log, name string, paths, excluded, tags []string, uses func(docker.Container) bool) (id string, err error) {
+func (b *Backups) save(ctx context.Context, r repository, log Log, name string, beforeChange bool, paths, excluded []string, uses func(docker.Container) bool) (id string, err error) {
+	tags := []string{itemTag + name}
+	if beforeChange {
+		tags = append(tags, changeTag)
+	}
 	containers, err := b.Docker.List(ctx)
 	if err != nil {
 		return "", err
@@ -486,7 +485,7 @@ func (b *Backups) save(ctx context.Context, r repository, log Log, name string, 
 	}
 	log.Log("Copy what has changed")
 	draft, err := r.save(ctx, drafts{log}, paths, excluded, []string{itemTag + name, draftTag}, "")
-	if err != nil && ctx.Err() == nil && !strings.HasPrefix(err.Error(), "some files are missing") { // They have come and gone.
+	if err != nil && ctx.Err() == nil && !errors.Is(err, errIncomplete) { // They have come and gone.
 		return "", err
 	}
 	err = b.paused(ctx, containers, func(ctx context.Context) error {
@@ -545,10 +544,9 @@ func (b *Backups) wake(ctx context.Context, ids []string) error {
 
 // CleanUp takes back what a backup has left behind that ended together with the agent.
 func (b *Backups) CleanUp(ctx context.Context) error {
-	err := errors.Join(b.removeLeftovers(ctx), os.RemoveAll(b.testDir()), os.RemoveAll(filepath.Dir(b.nodeDatabase())))
-	ids, failed := store.Fact[[]string](ctx, b.Store, kind, pausedName)
-	if errors.Is(failed, store.ErrNotFound) {
-		return err
+	ids, err := store.OptionalFact[[]string](ctx, b.Store, kind, pausedName)
+	if len(ids) > 0 { // The apps come first, because nobody can use them.
+		err = b.wake(ctx, ids)
 	}
-	return errors.Join(err, failed, b.wake(ctx, ids))
+	return errors.Join(err, b.removeLeftovers(ctx), os.RemoveAll(b.testDir()), os.RemoveAll(filepath.Dir(b.nodeDatabase())))
 }

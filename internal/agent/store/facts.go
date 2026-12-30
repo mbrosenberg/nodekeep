@@ -52,3 +52,12 @@ func Fact[T any](ctx context.Context, s *Store, kind, name string) (T, error) {
 	}
 	return Decode[T](Document{Kind: kind, Name: name, Content: content})
 }
+
+// OptionalFact is like Fact, but returns an empty value if there is nothing.
+func OptionalFact[T any](ctx context.Context, s *Store, kind, name string) (T, error) {
+	value, err := Fact[T](ctx, s, kind, name)
+	if errors.Is(err, ErrNotFound) {
+		err = nil
+	}
+	return value, err
+}

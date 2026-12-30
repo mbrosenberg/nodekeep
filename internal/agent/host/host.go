@@ -339,6 +339,9 @@ func Statfs(path string) (Filesystem, error) {
 	return Filesystem{Total: stat.Blocks * size, Available: uint64(stat.Bavail) * size}, nil
 }
 
+// SystemDirs are the folders of the operating system.
+var SystemDirs = []string{"/bin", "/boot", "/dev", "/etc", "/lib", "/proc", "/run", "/sbin", "/sys", "/usr"}
+
 // OnOtherDisk reports whether two paths are on different filesystems.
 func OnOtherDisk(a, b string) (bool, error) {
 	var first, second syscall.Stat_t

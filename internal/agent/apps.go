@@ -404,6 +404,18 @@ func (s *service) planAppVersion(ctx context.Context, user store.User, verb, nam
 	return plan, nil
 }
 
+// appSecretsStep replaces all secrets of an app.
+func (s *service) appSecretsStep(title, name string, before, after map[string]string) change.Step {
+	replace := func(ctx context.Context, values map[string]string) error {
+		if len(values) == 0 {
+			return s.Platform.Vault.Delete(ctx, vault.App(name))
+		}
+		return s.Platform.Vault.Replace(ctx, vault.App(name), values)
+	}
+	return change.Step{Title: title, Do: func(ctx context.Context, _ *change.Run) error { return replace(ctx, after) },
+		Undo: func(ctx context.Context, _ *change.Run) error { return replace(ctx, before) }}
+}
+
 func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 	request := c.GetAddApp()
 	name := request.GetName()
@@ -487,14 +499,7 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 		differ(service.Container, service.Image)
 	}
 	if !maps.Equal(values, kept) {
-		plan.Steps = append(plan.Steps, change.Step{Title: "Save the secrets in OpenBao", Do: func(ctx context.Context, _ *change.Run) error {
-			return s.Platform.Vault.Replace(ctx, vault.App(name), values)
-		}, Undo: func(ctx context.Context, _ *change.Run) error {
-			if len(kept) > 0 {
-				return s.Platform.Vault.Replace(ctx, vault.App(name), kept)
-			}
-			return s.Platform.Vault.Delete(ctx, vault.App(name))
-		}})
+		plan.Steps = append(plan.Steps, s.appSecretsStep("Save the secrets in OpenBao", name, kept, values))
 	}
 	plan.Steps = append(plan.Steps, change.Step{Title: "Download the images", Do: func(ctx context.Context, run *change.Run) error {
 		return s.Apps.Pull(ctx, name, app, run.Log)

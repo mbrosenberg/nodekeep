@@ -100,7 +100,7 @@ func (s *service) decisions(ctx context.Context) (map[string]hardeningDecision, 
 }
 
 func (s *service) ListHardening(ctx context.Context, _ *connect.Request[nodekeepv1.ListHardeningRequest]) (*connect.Response[nodekeepv1.ListHardeningResponse], error) {
-	report, err := optionalFact[hardeningReport](ctx, s.Store, factHardening, nodeTarget)
+	report, err := store.OptionalFact[hardeningReport](ctx, s.Store, factHardening, nodeTarget)
 	if err != nil {
 		return nil, err
 	}
@@ -147,7 +147,7 @@ func (s *service) checkHardening(ctx context.Context, rules []hardening.Rule) (h
 	if err != nil {
 		return hardeningReport{}, err
 	}
-	slow, err := optionalFact[slowFindings](ctx, s.Store, factSlowRules, nodeTarget)
+	slow, err := store.OptionalFact[slowFindings](ctx, s.Store, factSlowRules, nodeTarget)
 	if err != nil {
 		return hardeningReport{}, err
 	}
@@ -167,7 +167,7 @@ func (s *service) checkHardening(ctx context.Context, rules []hardening.Rule) (h
 }
 
 func (s *service) reportHardening(ctx context.Context, findings []hardening.Finding) (hardeningReport, error) {
-	report, err := optionalFact[hardeningReport](ctx, s.Store, factHardening, nodeTarget)
+	report, err := store.OptionalFact[hardeningReport](ctx, s.Store, factHardening, nodeTarget)
 	if err != nil {
 		return hardeningReport{}, err
 	}
@@ -237,7 +237,7 @@ func (s *service) checkHardeningAgain(changed []hardening.Rule) change.Step {
 		findings, err := s.Hardening.Check(ctx, quickRules(hardening.Rules))
 		if err == nil {
 			var slow slowFindings
-			slow, err = optionalFact[slowFindings](ctx, s.Store, factSlowRules, nodeTarget)
+			slow, err = store.OptionalFact[slowFindings](ctx, s.Store, factSlowRules, nodeTarget)
 			for id, finding := range slow {
 				finding.Rule, _ = hardening.Find(id)
 				findings = append(findings, s.Hardening.Left(finding))
@@ -285,7 +285,7 @@ type fix struct {
 // draftFix compares the node with rules once more, because it may have changed since the
 // last check. Reading the whole disk again would take too long.
 func (s *service) draftFix(ctx context.Context, rules []hardening.Rule) (fix, error) {
-	slow, err := optionalFact[slowFindings](ctx, s.Store, factSlowRules, nodeTarget)
+	slow, err := store.OptionalFact[slowFindings](ctx, s.Store, factSlowRules, nodeTarget)
 	if err != nil {
 		return fix{}, err
 	}
@@ -326,7 +326,7 @@ func (s *service) planFixHardening(ctx context.Context, _ store.User, c *nodekee
 		rules = append(rules, rule)
 	}
 	if len(rules) == 0 {
-		report, err := optionalFact[hardeningReport](ctx, s.Store, factHardening, nodeTarget)
+		report, err := store.OptionalFact[hardeningReport](ctx, s.Store, factHardening, nodeTarget)
 		if err != nil {
 			return nil, err
 		}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -80,10 +81,7 @@ func (s Status) Untested() (Backup, bool) {
 			tested[backup.Item] = at
 		}
 	}
-	var items []Backup
-	for _, backup := range newest {
-		items = append(items, backup)
-	}
+	items := slices.Collect(maps.Values(newest))
 	if len(items) == 0 {
 		return Backup{}, false
 	}
@@ -160,7 +158,7 @@ func (b *Backups) RestoreNode(ctx context.Context, target Target, login Login, k
 	return b.at(ctx, target, login, func(r repository) error {
 		backups, _, err := r.list(ctx)
 		if errors.Is(err, errWrongKey) {
-			return fault.New("This recovery key does not open the backups that are there.")
+			return errOtherKey
 		} else if err != nil {
 			return err
 		}
@@ -168,7 +166,7 @@ func (b *Backups) RestoreNode(ctx context.Context, target Target, login Login, k
 		if i < 0 {
 			return fault.New("There is no backup of a node.")
 		}
-		log.Log("The backup is from " + backups[i].At.Local().Format("2 January 2006, 15:04"))
+		log.Log("The backup is from " + text.When(backups[i].At))
 		defer os.RemoveAll(filepath.Dir(b.nodeDatabase()))
 		if err := os.MkdirAll(filepath.Dir(b.nodeDatabase()), 0o700); err != nil {
 			return err

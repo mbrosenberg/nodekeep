@@ -24,6 +24,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
+	"github.com/mbrosenberg/nodekeep/internal/agent/system"
 )
 
 // Target is where backups go. One of its places is not nil or empty.
@@ -143,7 +144,7 @@ func (f *Folder) check(protected []string) error {
 	if f.Path == "/" || !validPath.MatchString(f.Path) {
 		return fault.New("Enter a folder of the node, such as /mnt/backup.")
 	}
-	for _, dir := range append([]string{"/bin", "/boot", "/dev", "/etc", "/lib", "/proc", "/run", "/sbin", "/sys", "/tmp", "/usr"}, protected...) {
+	for _, dir := range append(host.SystemDirs, append(protected, "/tmp")...) {
 		if f.Path == dir || strings.HasPrefix(f.Path, dir+"/") {
 			return fault.Newf("Backups cannot be in %s.", dir)
 		}
@@ -159,16 +160,22 @@ func (t *Target) Title() string {
 	case t.Folder != nil:
 		return t.Folder.Path + " on this node"
 	case t.Server != nil:
-		return t.Server.Host
+		return t.Server.Path + " on " + t.Server.Host
 	case t.Bucket != nil:
-		return t.Bucket.Name + " at " + t.Bucket.Endpoint[strings.Index(t.Bucket.Endpoint, "://")+3:]
+		return path.Join(t.Bucket.Name, t.Bucket.Path) + " at " + t.Bucket.Endpoint[strings.Index(t.Bucket.Endpoint, "://")+3:]
 	}
 	address, _ := url.Parse(t.REST)
-	return address.Host
+	return address.Host + strings.TrimSuffix(address.Path, "/")
 }
 
-// NeedsLogin reports whether the target asks for a user and a password.
-func (t *Target) NeedsLogin() bool { return t.Bucket != nil }
+// SameDoor reports whether the login of another target opens this one. A password must never
+// go to a server for which it is not.
+func (t *Target) SameDoor(other *Target) bool {
+	if t.Bucket != nil && other.Bucket != nil {
+		return t.Bucket.Endpoint == other.Bucket.Endpoint && t.Bucket.Name == other.Bucket.Name
+	}
+	return t.REST != "" && t.REST == other.REST
+}
 
 // signingKey is the key with which the node signs in at servers. It comes from the recovery
 // key, so that whoever has that can also reach the backups.
@@ -231,8 +238,7 @@ func (s *Server) Fingerprint() string {
 	for _, line := range s.Keys {
 		fields := strings.Fields(line)
 		if data, err := base64.StdEncoding.DecodeString(fields[2]); err == nil && (fields[1] == keyType || len(s.Keys) == 1) {
-			sum := sha256.Sum256(data)
-			return "SHA256:" + base64.RawStdEncoding.EncodeToString(sum[:])
+			return system.Fingerprint(data)
 		}
 	}
 	return ""

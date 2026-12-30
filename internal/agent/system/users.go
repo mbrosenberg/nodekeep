@@ -151,6 +151,12 @@ func ParseKey(text string) (Key, error) {
 	return key, nil
 }
 
+// Fingerprint returns the short form of a public key, as OpenSSH shows it.
+func Fingerprint(key []byte) string {
+	sum := sha256.Sum256(key)
+	return "SHA256:" + base64.RawStdEncoding.EncodeToString(sum[:])
+}
+
 var errNoKey = errors.New("no key")
 
 // parseKey reads a line of authorized_keys. Options can be before the key.
@@ -178,8 +184,7 @@ func parseKey(line string) (Key, error) {
 			modulus, _ := part(rest)
 			weak = len(bytes.TrimLeft(modulus, "\x00")) < minRSA
 		}
-		sum := sha256.Sum256(data)
-		return Key{Type: fields[i], Comment: strings.Join(fields[i+2:], " "), Fingerprint: "SHA256:" + base64.RawStdEncoding.EncodeToString(sum[:]), weak: weak}, nil
+		return Key{Type: fields[i], Comment: strings.Join(fields[i+2:], " "), Fingerprint: Fingerprint(data), weak: weak}, nil
 	}
 	return Key{}, errNoKey
 }
