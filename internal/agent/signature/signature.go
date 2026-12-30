@@ -1,5 +1,6 @@
-// Package signature finds out who has signed a container image. It knows the signatures of
-// Sigstore, which name the workflow that has built an image, and which a public log records.
+// Package signature finds out who has signed a container image or a release. It knows the
+// signatures of Sigstore, which name the workflow that has built something, and which a public
+// log records.
 package signature
 
 import (
@@ -37,7 +38,7 @@ const (
 
 // statements are those that vouch for an image. Others only describe it, for example what a
 // scan has found in it.
-var statements = []string{"https://sigstore.dev/cosign/sign/v1", "https://slsa.dev/provenance/v1"}
+var statements = []string{"https://sigstore.dev/cosign/sign/v1", provenance}
 
 // Signer is who has signed an image.
 type Signer struct {

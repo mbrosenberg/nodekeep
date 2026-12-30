@@ -29,7 +29,7 @@ curl -fsSLO https://github.com/mbrosenberg/nodekeep/releases/latest/download/ins
 sudo bash install.sh
 ```
 
-The script compares the checksum of the release, installs three programs and one service, and starts the setup. The setup asks for the domain and the certificate. It then installs Docker and the platform, and ends with a link. If it stops, run `sudo nodekeepctl setup` again: it continues where it stopped.
+The script compares the checksum of the release, which detects a damaged download. To know who has built it, [check it by hand](#check-a-release-by-hand) before. The script installs three programs and one service, and starts the setup. The setup asks for the domain and the certificate. It then installs Docker and the platform, and ends with a link. If it stops, run `sudo nodekeepctl setup` again: it continues where it stopped.
 
 To answer the questions in advance, for example in a script:
 
@@ -107,6 +107,40 @@ Under Settings, choose whether Nodekeep reaches you on the phone, by email, or b
 ## Update Nodekeep
 
 Nodekeep looks for a new version every hour. Every page says when there is one, and `Update` installs it. To look at once, press `Check` under Settings. If the new version does not work on your node, the old one comes back by itself. Your apps go on meanwhile.
+
+Nodekeep installs a version only if this repository has built it, which its signature proves. If it cannot check that, it installs nothing, and says why. Look then whether the node reaches the internet, and whether its clock is right. If it still does not work, or if the release has no right signature, check it by hand.
+
+### Check a release by hand
+
+You need the [command line of GitHub](https://cli.github.com), on the node or on another computer. No account is necessary. Download the files of the version, here for a Raspberry Pi. For a PC, write `amd64`.
+
+```bash
+version=1.18.0 architecture=arm64
+for file in install.sh checksums.txt nodekeep.sigstore.json "nodekeep_${version}_linux_$architecture.tar.gz"; do
+  curl -fsSLO "https://github.com/mbrosenberg/nodekeep/releases/download/v$version/$file"
+done
+```
+
+Then check who has built the installer and the archive, and whether they are from this version:
+
+```bash
+for file in install.sh "nodekeep_${version}_linux_$architecture.tar.gz"; do
+  gh attestation verify "$file" --bundle nodekeep.sigstore.json --repo mbrosenberg/nodekeep \
+    --signer-workflow mbrosenberg/nodekeep/.github/workflows/release.yml --format json --jq ".[].verificationResult
+      | select(.signature.certificate.sourceRepositoryRef | IN(\"refs/heads/main\", \"refs/tags/v$version\"))
+      | .statement.subject[].name | select(. == \"nodekeep_${version}_linux_$architecture.tar.gz\") | \"$file is right\""
+done
+```
+
+Only if it says `is right` for both files, install them on the node:
+
+```bash
+sudo bash install.sh --archive "nodekeep_${version}_linux_$architecture.tar.gz" --checksums checksums.txt
+```
+
+This also works over the version that runs. Press Enter when the installer asks for the domain, so that the node keeps its settings.
+
+If it does not say so, do not install anything, and [report it](../SECURITY.md#reporting-a-vulnerability).
 
 ## Move to another node, or replace a broken one
 
