@@ -5,6 +5,7 @@ import { api, messageOf } from '../api'
 import type { Answer, GetNetworkResponse, Name } from '../gen/nodekeep/v1/network_pb'
 import type { Settings } from '../gen/nodekeep/v1/settings_pb'
 import { Actions, Button, ChangeButton } from '../ui/action'
+import { useDraft } from '../ui/draft'
 import { Fields, SelectField, TextField } from '../ui/form'
 import { Columns, Facts, Load, LongName, Note, Page, Section, Table } from '../ui/parts'
 import { usePropose } from '../ui/propose'
@@ -31,7 +32,8 @@ export function DnsPage() {
 }
 
 function Names({ network, settings }: { network: GetNetworkResponse; settings: Settings }) {
-  const [changed, setChanged] = useState<Name>()
+  const { draft, change, savedBy } = useDraft('name', { old: '', name: '', address: '' })
+  const changed = network.names.find(({ name, own }) => name === draft.old && !own)
   return (
     <Section title="Names at home" note={`Your router has to give out ${settings.address} as DNS server`}>
       <Table
@@ -48,22 +50,30 @@ function Names({ network, settings }: { network: GetNetworkResponse; settings: S
             cell: (entry) =>
               !entry.own && (
                 <Actions>
-                  <Button word="Change" label={`Change ${entry.name}`} pressed={changed === entry} onClick={() => setChanged(changed === entry ? undefined : entry)} />
+                  <Button word="Change" label={`Change ${entry.name}`} pressed={changed === entry} onClick={() => change(changed === entry ? { old: '', name: '', address: '' } : { old: entry.name, name: entry.name, address: entry.address })} />
                   <ChangeButton compact word="Remove" subject={entry.name} change={{ case: 'removeName', value: { name: entry.name } }} />
                 </Actions>
               ),
           },
         ]}
       />
-      <NameForm key={changed?.name} entry={changed} domain={settings.domain} />
+      <NameForm entry={changed} domain={settings.domain} name={draft.name} address={draft.address} onChange={change} savedBy={savedBy} />
     </Section>
   )
 }
 
-function NameForm({ entry, domain }: { entry?: Name; domain: string }) {
-  const [name, setName] = useState(entry?.name ?? '')
-  const [address, setAddress] = useState(entry?.address ?? '')
-  const propose = usePropose()
+interface NameFormProps {
+  /** The one to change, or none to add one. */
+  entry?: Name
+  domain: string
+  name: string
+  address: string
+  onChange: (fields: { name?: string; address?: string }) => void
+  savedBy: (run: string) => void
+}
+
+function NameForm({ entry, domain, name, address, onChange, savedBy }: NameFormProps) {
+  const propose = usePropose(undefined, savedBy)
   return (
     <form
       aria-label={entry ? `Change ${entry.name}` : 'Add name'}
@@ -74,8 +84,8 @@ function NameForm({ entry, domain }: { entry?: Name; domain: string }) {
       }}
     >
       <Fields>
-        <TextField title="Name" value={name} onChange={setName} placeholder="camera" required hint={`A single word is a name below ${domain}`} />
-        <TextField title="Address of the device" value={address} onChange={setAddress} placeholder="192.168.1.40" required />
+        <TextField title="Name" value={name} onChange={(name) => onChange({ name })} placeholder="camera" required hint={`A single word is a name below ${domain}`} />
+        <TextField title="Address of the device" value={address} onChange={(address) => onChange({ address })} placeholder="192.168.1.40" required />
       </Fields>
       <Button word={entry ? 'Save' : 'Add name'} submit className="self-start" disabled={propose.isPending} />
     </form>
@@ -87,9 +97,9 @@ const other = 'other'
 /** Who knows all other names. */
 function Resolver({ network, settings }: { network: GetNetworkResponse; settings: Settings }) {
   const known = network.resolvers.some(({ id }) => id === settings.resolver)
-  const [choice, setChoice] = useState(known ? settings.resolver : other)
-  const [address, setAddress] = useState(known ? '' : settings.resolver)
-  const propose = usePropose()
+  const { draft, change, savedBy } = useDraft('resolver', { choice: known ? settings.resolver : other, address: known ? '' : settings.resolver })
+  const { choice, address } = draft
+  const propose = usePropose(undefined, savedBy)
   const resolver = choice === other ? address : choice
   return (
     <Section title="For all other names" note="CoreDNS asks this resolver">
@@ -101,8 +111,8 @@ function Resolver({ network, settings }: { network: GetNetworkResponse; settings
         }}
       >
         <Fields>
-          <SelectField title="DNS resolver" value={choice} onChange={setChoice} options={[...network.resolvers.map(({ id, title }): [string, string] => [id, `${title}, encrypted`]), [other, 'Another one']]} />
-          {choice === other && <TextField title="Address of the resolver" value={address} onChange={setAddress} placeholder="192.168.1.1" required hint="Without encryption" />}
+          <SelectField title="DNS resolver" value={choice} onChange={(choice) => change({ choice })} options={[...network.resolvers.map(({ id, title }): [string, string] => [id, `${title}, encrypted`]), [other, 'Another one']]} />
+          {choice === other && <TextField title="Address of the resolver" value={address} onChange={(address) => change({ address })} placeholder="192.168.1.1" required hint="Without encryption" />}
         </Fields>
         <Button word="Save" submit className="self-start" disabled={resolver === settings.resolver || propose.isPending} />
       </form>

@@ -286,6 +286,8 @@ message GetRunResultResponse {
   VolumePath file = 4;
   // Whether the value is an address to open, which a phone can scan.
   bool link = 5;
+  // Which version of the file the value is. ChangeFile takes it.
+  string version = 6;
 }
 
 // VolumePath is a file in a volume.

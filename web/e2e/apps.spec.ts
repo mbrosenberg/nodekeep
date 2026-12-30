@@ -25,6 +25,47 @@ test('adds an app from an image, and removes it', async ({ page }) => {
   await expect(page.getByRole('row', { name: /^Links/ })).toHaveCount(0)
 })
 
+test('keeps all that somebody has entered if a new app does not work', async ({ page }) => {
+  await signIn(page, '/apps')
+  await page.getByRole('link', { name: 'Add app' }).click()
+  await page.getByRole('radio', { name: /^A Compose file/ }).check()
+  const file = page.getByRole('textbox', { name: 'compose.yaml' })
+  await file.fill('name: board\nservices:\n  web:\n    image: ghcr.io/example/broken:1\n    environment: ["KEY=${KEY}"]\n')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page.getByRole('heading', { name: 'Set up Board' })).toBeVisible()
+  await page.getByRole('textbox', { name: 'Name' }).fill('Our board')
+  await page.getByLabel('KEY', { exact: true }).fill('a typed value')
+  await page.getByRole('checkbox', { name: /^People open it in the browser/ }).setChecked(true)
+  await page.getByRole('textbox', { name: 'Address' }).fill('board.home.example.dev')
+  await page.getByRole('textbox', { name: 'Port in the container' }).fill('8080')
+  await page.getByRole('combobox', { name: 'Who can open it' }).selectOption('Everyone who has an account')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await ended(page, 'Add Our board', { status: 'failed' })
+
+  await ok(page)
+  await expect(page.getByRole('heading', { name: 'Set up Board' })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue('Our board')
+  await expect(page.getByLabel('KEY', { exact: true })).toHaveValue('a typed value')
+  await expect(page.getByRole('textbox', { name: 'Address' })).toHaveValue('board.home.example.dev')
+  await expect(page.getByRole('textbox', { name: 'Port in the container' })).toHaveValue('8080')
+  await file.fill((await file.inputValue()).replace('broken:1', 'links:1.0.0'))
+  await page.getByRole('button', { name: 'Save' }).click()
+  await ended(page, 'Add Our board')
+  await ok(page)
+  await expect(page.getByRole('heading', { name: 'Our board', level: 1 })).toBeVisible()
+
+  await page.goBack()
+  await expect(page.getByRole('heading', { name: 'Add app' })).toBeVisible()
+  await page.getByRole('radio', { name: /^A Compose file/ }).check()
+  await expect(file).toHaveValue('')
+
+  await page.goto('/apps/board/configuration')
+  await page.getByRole('checkbox', { name: /^Delete its data/ }).check()
+  await page.getByRole('button', { name: 'Remove Our board' }).click()
+  await agree(page, 'Remove Our board?')
+  await ended(page, 'Remove Our board')
+})
+
 test('gives an address to an app whose file names no port', async ({ page }) => {
   await signIn(page, '/add-app')
   await page.getByRole('radio', { name: /^A Compose file/ }).check()
@@ -159,7 +200,56 @@ test('goes back to the file if a change does not work', async ({ page }) => {
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Edit Photos', { status: 'failed' })
   await ok(page)
+  await expect(file).toHaveValue(/example\/photos-broken:1/)
+
+  // Whoever opens the file again wants the one that is saved.
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await page.getByRole('link', { name: 'Edit compose.yaml' }).click()
   await expect(file).toHaveValue(/example\/photos:/)
+})
+
+test('shows the saved file after a change that works', async ({ page }) => {
+  await signIn(page, '/apps/recipes/configuration')
+  await page.getByRole('link', { name: 'Edit compose.yaml' }).click()
+  const file = page.getByRole('textbox', { name: 'compose.yaml' })
+  const save = page.getByRole('button', { name: 'Save' })
+  const before = await file.inputValue()
+  await file.fill(`${before}\nx-note: saved\n\n\n`)
+  await save.click()
+  await ended(page, 'Edit Recipes')
+  await page.goBack()
+  // Nodekeep leaves out the empty lines at the end.
+  await expect(file).toHaveValue(/x-note: saved\n$/)
+  await expect(save).toBeDisabled()
+  await file.fill(before)
+  await save.click()
+  await ended(page, 'Edit Recipes')
+})
+
+test('keeps what is written in a file, and does not overwrite a newer one with it', async ({ page, context }) => {
+  await signIn(page, '/apps/recipes/compose')
+  const file = page.getByRole('textbox', { name: 'compose.yaml' })
+  const before = await file.inputValue()
+  await file.fill(`${before}\nx-note: from this tab\n`)
+  await page.getByRole('navigation').first().getByRole('link', { name: 'Secrets' }).click()
+  await expect(page.getByRole('heading', { name: 'Secrets', level: 1 })).toBeVisible()
+
+  const other = await context.newPage()
+  await other.goto('/apps/recipes/compose')
+  const sameFile = other.getByRole('textbox', { name: 'compose.yaml' })
+  await expect(sameFile).toHaveValue(before)
+  await sameFile.fill(`${before}\nx-note: from the other tab\n`)
+  await other.getByRole('button', { name: 'Save' }).click()
+  await ended(other, 'Edit Recipes')
+
+  await page.goBack()
+  await expect(file).toHaveValue(/from this tab/)
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByText('The app has changed in the meantime.')).toBeVisible()
+  await expect(file).toHaveValue(/from this tab/)
+
+  await other.getByRole('button', { name: 'Undo' }).click()
+  await ended(other, 'Undo: Edit Recipes')
 })
 
 test('changes the address of an app, and comes back to the app', async ({ page }) => {

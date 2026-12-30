@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { api, messageOf, Topic, useCall } from '../api'
 import type { ListRepositoriesResponse, Repository } from '../gen/nodekeep/v1/app_pb'
 import { Button, ButtonLink } from '../ui/action'
+import { useDraft } from '../ui/draft'
 import { Choice, Fields, TextField } from '../ui/form'
 import { count, when } from '../ui/format'
 import { Item, Load, Note, Section } from '../ui/parts'
@@ -100,16 +101,18 @@ export function GitHubAccess({ needs, error }: { needs: TokenKind[]; error?: unk
   )
 }
 
+const nothing: Record<TokenKind, string> = { repositories: '', images: '' }
+
 /**
  * Offers a connection, and asks for the tokens once somebody wants it, or if it is open. GitHub
  * shows a token only once, so one that is typed in stays also while there is no need for it.
  */
 function Connect({ needs, open = false }: { needs: TokenKind[]; open?: boolean }) {
   const [asked, setAsked] = useState(false)
-  const [tokens, setTokens] = useState<Partial<Record<TokenKind, string>>>({})
-  const propose = usePropose()
+  const { draft: tokens, change, savedBy } = useDraft('github', nothing)
+  const propose = usePropose(undefined, savedBy)
   if (needs.length === 0) return null
-  const values = needs.flatMap((kind) => (tokens[kind]?.trim() ? [{ name: kinds[kind].token, value: tokens[kind].trim() }] : []))
+  const values = needs.flatMap((kind) => (tokens[kind].trim() ? [{ name: kinds[kind].token, value: tokens[kind].trim() }] : []))
   if (!asked && !open && values.length === 0) {
     return (
       <Item title={needs.length > 1 ? 'Private repositories and images' : needs.map((kind) => kinds[kind].title)} action={<Button word="Connect GitHub" onClick={() => setAsked(true)} />}>
@@ -119,7 +122,7 @@ function Connect({ needs, open = false }: { needs: TokenKind[]; open?: boolean }
   }
   const cancel = () => {
     setAsked(false)
-    setTokens({})
+    change(nothing)
   }
   return (
     <form
@@ -136,8 +139,8 @@ function Connect({ needs, open = false }: { needs: TokenKind[]; open?: boolean }
             key={kind}
             title={kinds[kind].field}
             secret
-            value={tokens[kind] ?? ''}
-            onChange={(token) => setTokens({ ...tokens, [kind]: token })}
+            value={tokens[kind]}
+            onChange={(token) => change({ [kind]: token })}
             hint={
               <>
                 {kinds[kind].hint}{' '}

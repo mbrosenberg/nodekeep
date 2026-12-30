@@ -11,6 +11,8 @@ interface GroupChoiceProps {
 }
 
 export function GroupChoice({ groups, chosen, onChange, text }: GroupChoiceProps) {
+  // Somebody may have removed a group that is chosen.
+  const names = groups.map((group) => group.name)
   return (
     <fieldset className="card [&>label+label]:border-line [&>label+label]:border-t">
       <legend className="sr-only">Groups</legend>
@@ -20,7 +22,7 @@ export function GroupChoice({ groups, chosen, onChange, text }: GroupChoiceProps
           title={group.title}
           text={text?.(group)}
           checked={chosen.includes(group.name)}
-          onChange={(checked) => onChange(checked ? [...chosen, group.name] : chosen.filter((name) => name !== group.name))}
+          onChange={(checked) => onChange(names.filter((name) => (name === group.name ? checked : chosen.includes(name))))}
         />
       ))}
     </fieldset>
