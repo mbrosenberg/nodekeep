@@ -190,7 +190,11 @@ func dynamicConfig(s Settings, routes []Route) (string, error) {
 			"routers": routers, "services": services,
 			"serversTransports": object{"own-certificate": object{"insecureSkipVerify": true}},
 			"middlewares": object{
-				"headers": object{"headers": object{"stsSeconds": 31536000, "contentTypeNosniff": true, "referrerPolicy": "same-origin"}},
+				"headers": object{"headers": object{
+					"stsSeconds": 31536000, "contentTypeNosniff": true, "referrerPolicy": "same-origin",
+					// Some apps believe this one too, and Nodekeep never sets it.
+					"customRequestHeaders": object{"X-WebAuth-User": ""},
+				}},
 				// The page of an app can have hundreds of pictures, but nobody needs that many every second.
 				"limit":   object{"rateLimit": object{"average": 100, "burst": 500}},
 				"home":    object{"ipAllowList": object{"sourceRange": homenet.Networks}},

@@ -70,6 +70,10 @@ service NodekeepService {
   rpc ListRepositories(ListRepositoriesRequest) returns (ListRepositoriesResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
+  // ListAppTemplates returns the software that Nodekeep knows how to run.
+  rpc ListAppTemplates(ListAppTemplatesRequest) returns (ListAppTemplatesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // DraftApp proposes how to run something, and changes nothing.
   rpc DraftApp(DraftAppRequest) returns (DraftAppResponse);
   // CheckCompose says what a Compose file describes, and what is wrong with it.

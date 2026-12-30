@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"go.yaml.in/yaml/v3"
 
@@ -156,6 +158,38 @@ func (f *File) Services() []string {
 		names = append(names, services.Content[i].Value)
 	}
 	return names
+}
+
+// HostVariable stands for the address of an app in its Compose file. Nodekeep writes the address
+// there as soon as it saves the file.
+const HostVariable = "NODEKEEP_HOST"
+
+// WithHost returns a Compose file with the address in the place of HostVariable.
+func WithHost(content, host string) string {
+	return strings.ReplaceAll(content, "${"+HostVariable+"}", host)
+}
+
+// MoveHost returns a Compose file with another address in the place of the old one. A longer
+// address that contains the old one stays.
+func MoveHost(content, from, to string) string {
+	inHost := func(r rune) bool { return r == '-' || r == '.' || unicode.IsLetter(r) || unicode.IsDigit(r) }
+	var moved strings.Builder
+	for {
+		start := strings.Index(content, from)
+		if start < 0 || from == "" {
+			return moved.String() + content
+		}
+		end := start + len(from)
+		before, _ := utf8.DecodeLastRuneInString(content[:start])
+		after, _ := utf8.DecodeRuneInString(content[end:])
+		moved.WriteString(content[:start])
+		if inHost(before) || inHost(after) {
+			moved.WriteString(from)
+		} else {
+			moved.WriteString(to)
+		}
+		content = content[end:]
+	}
 }
 
 // Images returns the images as the file names them, sorted.

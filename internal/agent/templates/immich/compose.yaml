@@ -1,0 +1,71 @@
+services:
+  immich:
+    image: ghcr.io/immich-app/immich-server:v4.0.1
+    mem_limit: 2g
+    environment:
+      DB_HOSTNAME: db
+      DB_USERNAME: immich
+      DB_DATABASE_NAME: immich
+      DB_PASSWORD: ${DB_PASSWORD}
+      REDIS_HOSTNAME: cache
+      IMMICH_MACHINE_LEARNING_URL: http://machine-learning:3003
+      # Only Traefik can reach the container.
+      IMMICH_TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+    volumes:
+      - photos:/data
+      - cache:/cache
+    healthcheck:
+      interval: 60s
+      start_period: 5m
+      start_interval: 3s
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+    security_opt: ["no-new-privileges:true"]
+  # Finds faces, and what is in a photo. Immich works without it too.
+  machine-learning:
+    image: ghcr.io/immich-app/immich-machine-learning:v4.0.1
+    mem_limit: 2g
+    environment:
+      # Works on a node without IPv6 too.
+      IMMICH_HOST: 0.0.0.0
+    volumes: [models:/cache]
+    healthcheck:
+      interval: 60s
+      start_period: 5m
+      start_interval: 3s
+    security_opt: ["no-new-privileges:true"]
+  # Only this image of PostgreSQL has what Immich needs.
+  db:
+    image: ghcr.io/immich-app/postgres:19-vectorchord1.5.0
+    mem_limit: 1g
+    shm_size: 128m
+    environment:
+      POSTGRES_USER: immich
+      POSTGRES_DB: immich
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_INITDB_ARGS: --data-checksums
+    volumes: [db:/var/lib/postgresql]
+    security_opt: ["no-new-privileges:true"]
+  cache:
+    image: valkey/valkey:9.2.2-alpine
+    mem_limit: 128m
+    user: valkey
+    volumes: [jobs:/data]
+    healthcheck:
+      test: [CMD, valkey-cli, ping]
+      interval: 30s
+      start_period: 30s
+      start_interval: 1s
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  photos:
+  cache:
+  models:
+  db:
+  jobs:

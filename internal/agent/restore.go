@@ -268,6 +268,11 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 		for _, container := range unnamed {
 			plan.Warnings = append([]string{container + " keeps data in a volume without a name, which is in no backup. It starts with an empty one, also after an undo."}, plan.Warnings...)
 		}
+		routes, err := s.Platform.RoutesOf(ctx, r.name)
+		if err != nil {
+			return nil, err
+		}
+		plan.Warnings = append(plan.Warnings, lostAddresses(routes, before.Compose, r.app.Compose)...)
 		plan.Downtime = title + " is not reachable until its data is back."
 		plan.Warnings = append([]string{"What " + title + " has stored since then is gone afterwards. Nodekeep backs it up first."}, plan.Warnings...)
 		plan.Steps = append(plan.Steps, change.Step{Title: "Back up " + title + " as it is now", Do: func(ctx context.Context, run *change.Run) error {
@@ -440,6 +445,16 @@ func (s *service) planRestoreBeside(ctx context.Context, user store.User, plan *
 	}
 	old, title := r.definition, r.app.Title
 	r.name, r.app = draft.Name, draft.App
+	host := ""
+	if len(r.record.Routes) > 0 {
+		settings, err := s.Platform.Settings(ctx)
+		if err != nil {
+			return nil, err
+		}
+		host = r.name + "." + settings.Domain
+		// An app that knows its address would send people from the copy to the running one.
+		r.app.Compose = apps.MoveHost(r.app.Compose, r.record.Routes[0].Host, host)
+	}
 	if _, r.definition, err = s.Apps.Define(ctx, r.name, r.app.Compose, r.record.Secrets); err != nil {
 		return nil, err
 	}
@@ -478,10 +493,6 @@ func (s *service) planRestoreBeside(ctx context.Context, user store.User, plan *
 	}, Undo: func(ctx context.Context, run *change.Run) error { return s.removeRestored(ctx, r, run) }}}
 	var routes []platform.Route
 	if len(r.record.Routes) > 0 {
-		settings, err := s.Platform.Settings(ctx)
-		if err != nil {
-			return nil, err
-		}
 		route := r.record.Routes[0]
 		for i, service := range old.Services {
 			if service.Container == route.Container {
@@ -489,7 +500,7 @@ func (s *service) planRestoreBeside(ctx context.Context, user store.User, plan *
 			}
 		}
 		// Nobody but administrators should take it for the real one.
-		route.App, route.Host, route.Internet = r.name, r.name+"."+settings.Domain, false
+		route.App, route.Host, route.Internet = r.name, host, false
 		route.Access, route.Groups, route.AppSignsIn = platform.AccessGroups, []string{platform.AdminGroup}, false
 		routes = append(routes, route)
 	}

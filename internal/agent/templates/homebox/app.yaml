@@ -1,0 +1,6 @@
+title: Homebox
+text: Knows what you own, where it is, and until when it has a warranty.
+port: 7745
+everyone: true
+callbacks: [/api/v1/users/login/oidc/callback]
+limits: Everyone who uses it needs an email address in Nodekeep.

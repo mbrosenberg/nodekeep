@@ -1,0 +1,5 @@
+title: FreshRSS
+text: Collects the news of the websites that you follow.
+port: 80
+limits: Apps on a phone cannot read from it, because Nodekeep asks for the sign-in in front of it.
+first: Open it, and follow its installation. Choose SQLite, the user name that you have in Nodekeep, and HTTP as the authentication method.

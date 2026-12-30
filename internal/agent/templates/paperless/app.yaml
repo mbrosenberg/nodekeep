@@ -1,0 +1,6 @@
+title: Paperless-ngx
+text: Reads your scanned documents, and finds them again.
+port: 8000
+app_signs_in: true
+callbacks: [/accounts/oidc/nodekeep/login/callback/]
+limits: It reads English documents. For other languages, change PAPERLESS_OCR_LANGUAGE in compose.yaml.

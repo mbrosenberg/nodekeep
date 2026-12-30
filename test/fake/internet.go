@@ -114,6 +114,9 @@ func NewInternet() *Internet {
 			"docker.io/coredns/coredns":   {Tags: []string{"1.15.0"}},
 			"ghcr.io/pocket-id/pocket-id": {Tags: []string{"v3.5.0"}},
 			"docker.io/library/postgres":  {Tags: []string{"18.1", "18.2"}, Ports: []string{"5432/tcp"}},
+			// These belong to templates. The others have no answer, and keep their version.
+			"ghcr.io/sysadminsmedia/homebox": {Tags: []string{"0.27.1-rootless", "0.99.0", "0.99.0-rootless", "1.0.0-rootless"}},
+			"ghcr.io/advplyr/audiobookshelf": {Tags: []string{"3.0.1"}},
 		},
 	}
 }

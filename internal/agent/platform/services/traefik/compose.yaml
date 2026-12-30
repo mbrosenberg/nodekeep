@@ -10,6 +10,9 @@ services:
       - --entrypoints.web.http.redirections.entrypoint.to=websecure
       - --entrypoints.websecure.address=:443
       - --entrypoints.websecure.http.middlewares=headers@file
+      # A phone sends a long video in one request, which takes longer than the minute that Traefik
+      # allows otherwise.
+      - --entrypoints.websecure.transport.respondingtimeouts.readtimeout=1h
       # Many apps read Remote_User as Remote-User, which only Nodekeep may set.
       - --entrypoints.websecure.http.aliasheadersstrategy=delete
       - --providers.file.directory=/etc/traefik/dynamic
