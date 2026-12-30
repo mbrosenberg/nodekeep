@@ -1238,7 +1238,7 @@ func (x *VulnerablePlace) GetFirstSeenTime() *timestamppb.Timestamp {
 // Scan looks for vulnerabilities and for patches. It changes nothing.
 type Scan struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// IDs of the targets. Empty for all, and then also for new versions.
+	// IDs of the targets. Empty for all.
 	Targets []string `protobuf:"bytes,1,rep,name=targets,proto3" json:"targets,omitempty"`
 	// Look for new versions only.
 	VersionsOnly  bool `protobuf:"varint,2,opt,name=versions_only,json=versionsOnly,proto3" json:"versions_only,omitempty"`

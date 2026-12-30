@@ -132,7 +132,7 @@ The agent mounts a disk for backups only while it uses it. For SFTP, the node ha
 
 ## Automation
 
-A job starts a change by itself: at a time, every few hours, or after there is a new version of an app. Four jobs come with Nodekeep. They back up everything and test a restore, scan for vulnerabilities, look for new versions, and check the hardening. None of them installs anything.
+A job starts a change by itself: at a time, every few hours, or after there is a new version of an app. Four jobs come with Nodekeep. They back up everything and test a restore, scan for vulnerabilities, look for new versions, and check the hardening. None of them installs anything. The search for new versions leaves a run only if there is something new.
 
 Your own jobs run [playbooks](playbooks.md) for Ansible. The agent installs `ansible-core` from Debian with the first one, and runs a playbook as root on this node:
 

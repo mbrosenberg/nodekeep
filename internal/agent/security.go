@@ -24,7 +24,7 @@ import (
 // nodeTarget is the ID of the node among the targets of a scan. No image can have this name.
 const nodeTarget = "@node"
 
-// Kinds of facts. Those about an image have its ID as their name, so that they are still
+// Kinds of facts. Those about an image have its ID in their name, so that they are still
 // known if somebody goes back to it.
 const (
 	factReport   = "report"   // a scan.Report
@@ -81,6 +81,15 @@ func (t *target) name() string { return cmp.Or(t.image, nodeTarget) }
 
 // fact is the name of the facts about it.
 func (t *target) fact() string { return cmp.Or(t.imageID, nodeTarget) }
+
+// version is the name of the fact about a newer version. Which one that is depends on the tag.
+func (t *target) version() string { return t.imageID + " " + t.image }
+
+// canUpdate reports whether Nodekeep looks for a newer image. That of the web interface comes
+// with Nodekeep.
+func (t *target) canUpdate() bool {
+	return len(t.workloads) > 0 && !t.belongsTo(platform.Nodekeep)
+}
 
 // belongsTo reports whether an app or a service has the image of the target.
 func (t *target) belongsTo(name string) bool {
@@ -316,7 +325,7 @@ func (s *service) security(ctx context.Context) (*securityView, error) {
 			}
 			view.patches = append(view.patches, nodePatches(target, upgrades)...)
 		} else if len(target.workloads) > 0 {
-			newer, err := store.OptionalFact[newerImage](ctx, s.Store, factNewer, target.fact())
+			newer, err := store.OptionalFact[newerImage](ctx, s.Store, factNewer, target.version())
 			if err != nil {
 				return nil, err
 			}

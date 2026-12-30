@@ -44,6 +44,8 @@ const nameWidth = 4 * hour
 function NextDay({ data, now }: { data: ListJobsResponse; now: number }) {
   const clock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: data.timeZone || undefined })
   const starts = data.jobs
+    // What starts all the time would cover the rest. The table says how often it does.
+    .filter((job) => job.starts.length <= 6)
     .flatMap((job) => job.starts.map((start) => ({ title: job.settings?.title ?? '', at: timestampMs(start) })))
     .filter((start) => start.at >= now)
     .sort((a, b) => a.at - b.at)

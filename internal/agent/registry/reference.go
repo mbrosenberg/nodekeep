@@ -110,6 +110,12 @@ func parseVersion(tag string) (version, bool) {
 	return v, true
 }
 
+// IsVersion reports whether a tag stands for a version, and not for something like "latest".
+func IsVersion(tag string) bool {
+	_, ok := parseVersion(tag)
+	return ok
+}
+
 // After returns the versions among tags that follow a tag: with the same form, so that
 // "17-alpine" is followed by "18-alpine", and neither by "18" nor by "17.4-alpine".
 func After(tag string, tags []string) Newer {

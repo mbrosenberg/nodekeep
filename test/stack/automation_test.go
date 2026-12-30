@@ -98,7 +98,7 @@ func TestJobsOfNodekeep(t *testing.T) {
 	if !job.GetBuiltIn() || !job.GetSettings().GetOn() || job.GetNextTime() == nil || len(job.GetStarts()) != 1 {
 		t.Errorf("backup = %v", job)
 	}
-	if got := b.job("versions"); len(got.GetStarts()) != 2 {
+	if got := b.job("versions"); len(got.GetStarts()) < 23 {
 		t.Errorf("versions = %v", got)
 	}
 
@@ -437,6 +437,60 @@ func TestJobAfterNewVersion(t *testing.T) {
 	if again := s.tick(b, "release"); again.GetId() != run.GetId() {
 		t.Error("the same version has started the job twice")
 	}
+	// Somebody may go back to an older image that nobody has seen here.
+	if err := s.Store.ForgetFacts(t.Context(), "newer", time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	b.scan(&nodekeepv1.Scan{VersionsOnly: true})
+	if again := s.tick(b, "release"); again.GetId() != run.GetId() {
+		t.Error("the same version has started the job again")
+	}
+}
+
+// TestQuietSearch checks that the search for new versions leaves a run only for an image that
+// nobody knows yet, and that somebody can look for that of one app at once.
+func TestQuietSearch(t *testing.T) {
+	s, b := admin(t)
+	b.scan(&nodekeepv1.Scan{})
+	s.overdue(t, 0, "scan", "hardening", "backup")
+	last := func() *nodekeepv1.Run {
+		t.Helper()
+		s.overdue(t, 2*time.Hour, "versions")
+		return s.tick(b, "versions")
+	}
+	const recipes = "ghcr.io/example/recipes"
+	image := s.Internet.Images[recipes]
+	publish := func(tags ...string) {
+		changed := image
+		changed.Tags = append(slices.Clone(image.Tags), tags...)
+		s.Internet.Images[recipes] = changed
+	}
+	check := func(want string) {
+		t.Helper()
+		if got := b.scan(&nodekeepv1.Scan{Targets: []string{recipes + ":1.9.2"}, VersionsOnly: true}).GetSummary(); got != want {
+			t.Errorf("the search says %q, want %q", got, want)
+		}
+	}
+	if run := last(); run != nil {
+		t.Fatalf("run without anything new: %v", run)
+	}
+	publish("1.9.3")
+	first := last()
+	if !strings.Contains(first.GetSummary(), "Recipes 1.9.3") {
+		t.Fatalf("run = %v", first)
+	}
+	if again := last(); again.GetId() != first.GetId() {
+		t.Error("the same version has left another run")
+	}
+	publish()
+	if again := last(); again.GetId() != first.GetId() {
+		t.Error("a version that is gone has left a run")
+	}
+	check("There is nothing newer.")
+	publish("1.9.4")
+	check("There is something newer: Recipes 1.9.4.")
+	delete(s.Internet.Images, recipes)
+	check("There is something newer: Recipes 1.9.4. Nodekeep could not check Recipes. The log says why.")
 }
 
 func TestPlaybookFromGitHub(t *testing.T) {
