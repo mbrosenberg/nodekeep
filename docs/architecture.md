@@ -53,7 +53,7 @@ A Compose file cannot take over the node: the agent refuses the socket of Docker
 
 The variables in a Compose file, such as `${DB_PASSWORD}`, come from OpenBao, where each app has a place of its own. An app that wants to talk to OpenBao itself gets a role that can open this place only, and the variables `OPENBAO_ADDR`, `OPENBAO_ROLE_ID` and `OPENBAO_SECRET_ID`. OpenBao records each of its requests.
 
-The credentials of such an app, and those of Nodekeep itself, can be renewed under Secrets. The old ones end at once. A token that an app has made with them loses its rights at the same moment. One of Nodekeep works for up to an hour, because the agent may not change its own rights.
+The credentials of such an app, and those of Nodekeep itself, can be renewed under Secrets. The old ones end at once, and tokens that somebody has made with them lose their rights at the same moment. Whoever has used the credentials of Nodekeep may know all secrets, so change those too.
 
 A shell in a container is a run as well. It needs a passkey, ends after 15 minutes at the latest, and everything it shows stays in the history.
 

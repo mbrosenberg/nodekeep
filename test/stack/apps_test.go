@@ -366,8 +366,8 @@ func TestDirectAccess(t *testing.T) {
 		t.Errorf("vault = %v, %v", vaultState, err)
 	}
 	b.undo(run)
-	if web := s.Engine.Find("photos-web"); web.Environment["OPENBAO_ROLE_ID"] != "" || slices.Contains(web.Networks, "photos-secrets") || len(s.Vault.Roles()) != 0 {
-		t.Errorf("after the undo: %+v, roles %v", web, s.Vault.Roles())
+	if web := s.Engine.Find("photos-web"); web.Environment["OPENBAO_ROLE_ID"] != "" || slices.Contains(web.Networks, "photos-secrets") || s.Vault.Policy("app-photos") != "" {
+		t.Errorf("after the undo: %+v, policy %q", web, s.Vault.Policy("app-photos"))
 	}
 }
 
@@ -376,20 +376,17 @@ func TestRenewAccess(t *testing.T) {
 	renew := func(app string) *nodekeepv1.Change {
 		return &nodekeepv1.Change{Change: &nodekeepv1.Change_RenewAccess{RenewAccess: &nodekeepv1.RenewAccess{App: app}}}
 	}
-	b.must(renew(""))
-	if access := s.Vault.Access(); len(access) != 1 || access[0] == "fake" {
-		t.Errorf("Nodekeep can sign in with %q", access)
-	}
-	// The new access works, and can be renewed too.
-	first := s.Vault.Access()
-	b.must(renew(""))
-	if access := s.Vault.Access(); len(access) != 1 || slices.Equal(access, first) {
-		t.Errorf("Nodekeep can sign in with %q, before with %q", access, first)
+	before := s.Vault.Access()
+	for range 2 { // The new access can be renewed too.
+		b.must(renew(""))
+		access := s.Vault.Access()
+		if len(access) != 1 || slices.Equal(access, before) {
+			t.Errorf("OpenBao accepts %q, and before %q", access, before)
+		}
+		before = access
 	}
 
-	if _, err := b.api.PlanChange(t.Context(), connect.NewRequest(&nodekeepv1.PlanChangeRequest{Change: renew("photos")})); err == nil {
-		t.Error("an app without an access has a new one")
-	}
+	b.refused(renew("photos"))
 	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_SetSecretAccess{SetSecretAccess: &nodekeepv1.SetSecretAccess{App: "photos", Services: []string{"web"}}}})
 	secret, policy := s.Engine.Find("photos-web").Environment["OPENBAO_SECRET_ID"], s.Vault.Policy("app-photos")
 	b.must(renew("photos"))
@@ -523,7 +520,8 @@ func TestWhoReadWhat(t *testing.T) {
 	}
 	if err := errors.Join(
 		os.WriteFile(log+".1", []byte(line("01", "read", "secret/data/apps/photos", "")), 0o600),
-		os.WriteFile(log, []byte(line("02", "update", "auth/approle/login", "")+line("03", "read", "secret/data/apps/recipes", "permission denied")), 0o600),
+		os.WriteFile(log, []byte(line("02", "update", "auth/approle/login", "")+line("03", "read", "secret/data/apps/recipes", "permission denied")+
+			strings.Replace(line("04", "read", "secret/data/apps/recipes", ""), "app-photos", "app-nodekeep.x", 1)), 0o600), // Nodekeep itself
 	); err != nil {
 		t.Fatal(err)
 	}

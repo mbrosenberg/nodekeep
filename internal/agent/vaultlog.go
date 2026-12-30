@@ -156,7 +156,7 @@ func (s *service) planSecretAccess(ctx context.Context, user store.User, c *node
 	if err != nil {
 		return nil, err
 	}
-	before, err := s.Platform.Access(ctx, name)
+	before, saved, err := store.Optional[platform.Access](ctx, s.Store, platform.KindAccess, name)
 	if err != nil {
 		return nil, err
 	}
@@ -186,8 +186,15 @@ func (s *service) planSecretAccess(ctx context.Context, user store.User, c *node
 		}
 	}
 	plan.Steps = []change.Step{{Title: "Change the access, and start " + app.Title + " again", Do: s.useAccess(user, name, app, after), Undo: s.useAccess(user, name, app, before)}}
-	plan.Expect(func(ctx context.Context) error { return s.sameApp(ctx, name, version) })
+	plan.Expect(s.sameAccess(app.Title, name, version, saved))
 	return plan, nil
+}
+
+// sameAccess checks that an app and its access are still those that a plan was made for.
+func (s *service) sameAccess(title, name string, version, saved int) func(context.Context) error {
+	return func(ctx context.Context) error {
+		return errors.Join(s.unchanged(platform.KindAccess, name, saved, "The access of "+title)(ctx), s.sameApp(ctx, name, version))
+	}
 }
 
 // useAccess gives an app new credentials for OpenBao, or takes them away, and starts it again.
@@ -211,7 +218,7 @@ func (s *service) planRenewAccess(ctx context.Context, user store.User, c *nodek
 	if name == "" {
 		return &change.Plan{
 			Title: "Renew the access of Nodekeep to OpenBao", Summary: "Nodekeep signs in to OpenBao with new credentials.",
-			Warnings:  []string{"Whoever has used the old credentials already can go on for up to an hour."},
+			Warnings:  []string{"Whoever has used the old credentials may know the secrets of all apps. Change those too."},
 			OnFailure: "Nodekeep keeps credentials that work. Renew them again to end all others.",
 			Locks:     []string{workloadLock(platform.OpenBao)}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_SECRETS},
 			Steps: []change.Step{{Title: "Make new credentials, test them, and end the old ones", Do: func(ctx context.Context, _ *change.Run) error {
@@ -223,7 +230,7 @@ func (s *service) planRenewAccess(ctx context.Context, user store.User, c *nodek
 	if err != nil {
 		return nil, err
 	}
-	access, err := s.Platform.Access(ctx, name)
+	access, saved, err := store.Optional[platform.Access](ctx, s.Store, platform.KindAccess, name)
 	if err != nil {
 		return nil, err
 	}
@@ -238,12 +245,6 @@ func (s *service) planRenewAccess(ctx context.Context, user store.User, c *nodek
 	}
 	renew := s.useAccess(user, name, app, access)
 	plan.Steps = []change.Step{{Title: "Make new credentials, and start " + app.Title + " with them", Do: renew, Undo: renew}}
-	plan.Expect(func(ctx context.Context) error {
-		now, err := s.Platform.Access(ctx, name)
-		if err == nil && (!slices.Equal(now.Services, access.Services) || now.Write != access.Write) {
-			err = fault.New("The access has changed in the meantime. Make the change again.")
-		}
-		return errors.Join(err, s.sameApp(ctx, name, version))
-	})
+	plan.Expect(s.sameAccess(app.Title, name, version, saved))
 	return plan, nil
 }

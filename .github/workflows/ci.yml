@@ -8,6 +8,7 @@ on:
     branches: [main, "feat/**"]
   pull_request:
   # A new version of Debian or Docker, or a new vulnerability, can break what has worked.
+  # The jobs that depend on nothing but the commit stay out.
   schedule:
     - cron: "17 2 * * *"
 
@@ -21,6 +22,7 @@ concurrency:
 jobs:
   go:
     name: Go
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -40,6 +42,7 @@ jobs:
 
   contract:
     name: Contract and scripts
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -64,6 +67,7 @@ jobs:
 
   web:
     name: Web
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

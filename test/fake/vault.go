@@ -20,15 +20,15 @@ type vaultVersion struct {
 type Vault struct {
 	mu      sync.Mutex
 	secrets map[string][]vaultVersion
-	// roles are the policies of the apps that can sign in themselves.
+	// roles are the policies of those who can sign in, by the names of their roles.
 	roles map[string]string
-	// access has the credentials of Nodekeep that work.
-	access []string
+	// access are the roles that credentials belong to.
+	access map[string]string
 }
 
 // NewVault returns an open OpenBao without secrets.
 func NewVault() *Vault {
-	return &Vault{secrets: map[string][]vaultVersion{}, roles: map[string]string{}, access: []string{"fake"}}
+	return &Vault{secrets: map[string][]vaultVersion{}, roles: map[string]string{"nodekeep": "nodekeep"}, access: map[string]string{"fake": "nodekeep"}}
 }
 
 // Set stores a new version of a secret.
@@ -49,11 +49,11 @@ func (v *Vault) Get(path string) map[string]string {
 	return maps.Clone(versions[len(versions)-1].values)
 }
 
-// Access returns the credentials with which Nodekeep can sign in.
+// Access returns the credentials that work.
 func (v *Vault) Access() []string {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	return slices.Clone(v.access)
+	return slices.Sorted(maps.Keys(v.access))
 }
 
 // Policy returns the name of the policy of a role, or nothing if there is no such role.
@@ -61,13 +61,6 @@ func (v *Vault) Policy(role string) string {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	return v.roles[role]
-}
-
-// Roles returns the names of the roles of apps.
-func (v *Vault) Roles() []string {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	return slices.Sorted(maps.Keys(v.roles))
 }
 
 func (v *Vault) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -83,34 +76,24 @@ func (v *Vault) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var access struct {
 			Secret string `json:"secret_id"`
 		}
-		if _ = json.NewDecoder(r.Body).Decode(&access); !slices.Contains(v.access, access.Secret) {
+		if _ = json.NewDecoder(r.Body).Decode(&access); v.access[access.Secret] == "" {
 			respond(w, http.StatusBadRequest, map[string]any{"errors": []string{"invalid role or secret ID"}})
 			return
 		}
-		respond(w, http.StatusOK, map[string]any{"auth": map[string]any{"client_token": "fake", "lease_duration": 3600}})
+		respond(w, http.StatusOK, map[string]any{"auth": map[string]any{"client_token": v.access[access.Secret], "lease_duration": 3600}})
 		return
-	case r.Header.Get("X-Vault-Token") != "fake":
+	case v.roles[r.Header.Get("X-Vault-Token")] == "": // Here, the token is the name of the role.
 		respond(w, http.StatusForbidden, map[string]any{"errors": []string{"permission denied"}})
 		return
 	case strings.HasSuffix(path, "/role-id"):
 		data(map[string]string{"role_id": "role-of-" + strings.Split(path, "/")[3]})
 		return
-	case path == "auth/approle/role/nodekeep/secret-id" && r.Method == http.MethodGet:
-		data(map[string]any{"keys": v.access}) // Here, each is its own accessor.
-		return
-	case path == "auth/approle/role/nodekeep/secret-id-accessor/destroy":
-		var body struct {
-			Accessor string `json:"secret_id_accessor"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&body)
-		v.access = slices.DeleteFunc(v.access, func(secret string) bool { return secret == body.Accessor })
-		w.WriteHeader(http.StatusNoContent)
+	case path == "auth/approle/role":
+		data(map[string]any{"keys": slices.Sorted(maps.Keys(v.roles))})
 		return
 	case strings.HasSuffix(path, "/secret-id"):
 		secret := "fake-" + strconv.FormatInt(time.Now().UnixNano(), 36)
-		if strings.Contains(path, "/nodekeep/") {
-			v.access = append(v.access, secret)
-		}
+		v.access[secret] = strings.Split(path, "/")[3]
 		data(map[string]string{"secret_id": secret})
 		return
 	}
@@ -195,6 +178,7 @@ func (v *Vault) serveRole(w http.ResponseWriter, r *http.Request, role string) {
 		return
 	case http.MethodDelete:
 		delete(v.roles, role)
+		maps.DeleteFunc(v.access, func(_, of string) bool { return of == role })
 	default:
 		var body struct {
 			Policy string `json:"token_policies"`
