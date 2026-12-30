@@ -30,6 +30,14 @@ import (
 // other.
 const backupLock = "backups"
 
+// copyLock is for the second place, and for where both places are. Copies can take hours, in
+// which backups still go to the first place.
+const copyLock = "backup copies"
+
+// freeForCopies are the locks that a run gives back before it copies to the second place.
+// Otherwise, no other job could start for hours, and those of the user would be left out.
+var freeForCopies = []string{backupLock, jobLock}
+
 func (s *service) registerBackups() {
 	s.Changes.Handle("set_backup_target", s.planBackupTarget)
 	s.Changes.Handle("swap_backup_targets", s.planSwapTargets)
@@ -49,7 +57,7 @@ func (s *service) GetBackups(ctx context.Context, _ *connect.Request[nodekeepv1.
 	if err != nil && !errors.Is(err, backup.ErrNoTarget) {
 		return nil, err
 	}
-	response := &nodekeepv1.GetBackupsResponse{StoredBytes: status.Stored, FreeBytes: status.Free, Problem: status.Problem}
+	response := &nodekeepv1.GetBackupsResponse{StoredBytes: status.Stored, FreeBytes: status.Free, Problem: text.Sentence(status.Problem)}
 	if err == nil {
 		response.Target = targetToProto(target)
 	}
@@ -75,13 +83,13 @@ func (s *service) GetBackups(ctx context.Context, _ *connect.Request[nodekeepv1.
 		for _, saved := range saved[name] {
 			result := &nodekeepv1.Backup{Id: saved.ID, CreateTime: timestamppb.New(saved.At), SizeBytes: saved.Size, BeforeChange: saved.BeforeChange}
 			if test, ok := status.Tests[saved.ID]; ok {
-				result.TestTime, result.TestProblem = timestamppb.New(test.At), test.Problem
+				result.TestTime, result.TestProblem = timestamppb.New(test.At), text.Sentence(test.Problem)
 			}
 			item.Backups = append(item.Backups, result)
 		}
 		item.Overdue = item.Present && overdue(saved[name], deadline)
 		if failure, ok := status.Failures[name]; ok && item.Present {
-			item.Problem, item.ProblemTime = failure.Problem, timestamppb.New(failure.At)
+			item.Problem, item.ProblemTime = text.Sentence(failure.Problem), timestamppb.New(failure.At)
 		}
 		response.Items = append(response.Items, item)
 	}
@@ -188,7 +196,7 @@ func (s *service) secondPlace(ctx context.Context) (*nodekeepv1.SecondBackupPlac
 	if err != nil {
 		return nil, err
 	}
-	place := &nodekeepv1.SecondBackupPlace{Target: targetToProto(*target), Problem: status.Problem, FreeBytes: status.Free}
+	place := &nodekeepv1.SecondBackupPlace{Target: targetToProto(*target), Problem: text.Sentence(status.Problem), FreeBytes: status.Free}
 	if !status.At.IsZero() {
 		place.CopyTime = timestamppb.New(status.At)
 	}
@@ -273,6 +281,13 @@ func (s *service) backupParts(ctx context.Context, name string) (apps.App, []bac
 
 func backupPlan(title string) *change.Plan {
 	return &change.Plan{Title: title, Locks: []string{backupLock}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_BACKUPS}}
+}
+
+// placePlan is for a change of the places.
+func placePlan(title string) *change.Plan {
+	plan := backupPlan(title)
+	plan.Locks = append(plan.Locks, copyLock)
+	return plan
 }
 
 // readTarget checks what the user has entered, and finds out the rest.
@@ -403,18 +418,20 @@ func (s *service) planNoTarget(user store.User, before backupPlaces, second bool
 		if before.second == nil {
 			return nil, fault.New("There is no second place to remove.")
 		}
-		plan := backupPlan("Remove the second place for backups")
+		plan := placePlan("Remove the second place for backups")
 		plan.Differences = differences([3]string{"Copies go to", before.second.Title(), "Nowhere"})
 		plan.Summary = "The backups are only at " + before.first.Title() + " from now on. The copies that exist stay where they are."
 		plan.Steps = []change.Step{{Title: "Forget the second place", Check: s.samePlaces(before), Do: func(ctx context.Context, _ *change.Run) error {
 			return s.Backups.SetSecond(ctx, user.Actor(), nil, backup.Login{})
+		}, Undo: func(ctx context.Context, _ *change.Run) error {
+			return s.Backups.SetSecond(ctx, user.Actor(), before.second, before.secondLogin)
 		}}}
 		return plan, nil
 	}
 	if before.first == nil {
 		return nil, fault.New("There are no backups to stop.")
 	}
-	plan := backupPlan("Turn off backups")
+	plan := placePlan("Turn off backups")
 	plan.Differences = differences([3]string{"Backups go to", before.first.Title(), "Nowhere"})
 	if before.second != nil {
 		plan.Differences = append(plan.Differences, differences([3]string{"Copies go to", before.second.Title(), "Nowhere"})...)
@@ -423,6 +440,10 @@ func (s *service) planNoTarget(user store.User, before backupPlaces, second bool
 	plan.Summary = "Nodekeep makes no backups any more."
 	plan.Steps = []change.Step{{Title: "Forget where the backups go", Check: s.samePlaces(before), Do: func(ctx context.Context, _ *change.Run) error {
 		return s.Backups.SetTarget(ctx, user.Actor(), nil, backup.Login{})
+	}, Undo: func(ctx context.Context, run *change.Run) error {
+		err := errors.Join(s.Backups.SetTarget(ctx, user.Actor(), before.first, before.firstLogin), s.Backups.SetSecond(ctx, user.Actor(), before.second, before.secondLogin))
+		s.readBackups(ctx, run)
+		return err
 	}}}
 	return plan, nil
 }
@@ -434,11 +455,15 @@ func (s *service) planFirstTarget(user store.User, before backupPlaces, target *
 		}
 	}
 	title := titleOfTarget(before.first)
-	plan := backupPlan("Set up backups")
+	plan := placePlan("Set up backups")
 	plan.Differences = differences([3]string{"Backups go to", title, target.Title()})
 	plan.Summary = "Backups go to " + target.Title() + "."
 	if target.WithApps() && (before.second == nil || before.second.WithApps()) {
 		plan.Warnings = append(plan.Warnings, "This folder is on the same disk as the apps. If the disk breaks, the backups are gone too.")
+	} else if before.second != nil {
+		if err := warnOfSameDisk(plan, target, before.second); err != nil {
+			return nil, err
+		}
 	}
 	if before.first != nil && target.Title() != title {
 		plan.Warnings = append(plan.Warnings, "The backups at "+title+" stay there, but this page does not show them any more.")
@@ -476,11 +501,11 @@ func (s *service) planSecondTarget(user store.User, before backupPlaces, target 
 	if err := backup.CheckCopy(*before.first, *target, before.firstLogin, login); err != nil {
 		return nil, err
 	}
-	plan := backupPlan("Set up a second place for backups")
+	plan := placePlan("Set up a second place for backups")
 	plan.Differences = differences([3]string{"Copies go to", titleOfTarget(before.second), target.Title()})
 	plan.Summary = "Every backup also goes to " + target.Title() + " from now on."
-	if before.first.SameDisk(target) {
-		plan.Warnings = append(plan.Warnings, "Both places are on the same disk. If it breaks, all backups are gone.")
+	if err := warnOfSameDisk(plan, before.first, target); err != nil {
+		return nil, err
 	}
 	plan.Steps = []change.Step{
 		{Title: "Open the place, and prepare it", Check: s.samePlaces(before), Do: func(ctx context.Context, _ *change.Run) error {
@@ -492,24 +517,25 @@ func (s *service) planSecondTarget(user store.User, before backupPlaces, target 
 			return s.Backups.SetSecond(ctx, user.Actor(), before.second, before.secondLogin)
 		}},
 	}
-	// This can take hours. If it ends too early, the next backup copies the rest.
-	var problem error
-	plan.Steps = append(plan.Steps, s.copyStep(target.Title(), &problem))
+	plan.Steps = append(plan.Steps, change.Step{Title: "Copy the backups to " + target.Title(), Frees: freeForCopies, Do: func(ctx context.Context, run *change.Run) error {
+		err := s.copyBackups(ctx, target, run)
+		if ctx.Err() != nil { // Nobody wants to set up the place again because the first copies took too long.
+			run.SetSummary("The second place is set up. The next backup of everything copies the rest.")
+		} else if err != nil {
+			run.Warn(text.Sentence(err.Error()))
+			run.SetSummary(text.Sentence("The second place is set up, but " + err.Error()))
+		}
+		return nil
+	}})
 	return plan, nil
 }
 
-// copyStep copies the backups to the second place. It notes an error in failed, and the run
-// goes on.
-func (s *service) copyStep(title string, failed *error) change.Step {
-	return change.Step{Title: "Copy the backups to " + title, Do: func(ctx context.Context, run *change.Run) error {
-		err := s.Backups.Copy(ctx, run)
-		if err == nil || ctx.Err() != nil {
-			return err
-		}
-		*failed = errors.Join(*failed, fmt.Errorf("the copies at %s are not up to date: %w", title, err))
-		run.Warn(text.Sentence(err.Error()))
-		return nil
-	}}
+func warnOfSameDisk(plan *change.Plan, first, second *backup.Target) error {
+	same, err := backup.SameDisk(first, second)
+	if same {
+		plan.Warnings = append(plan.Warnings, "Both places are on the same disk. If it breaks, all backups are gone.")
+	}
+	return err
 }
 
 func (s *service) planSwapTargets(ctx context.Context, user store.User, _ *nodekeepv1.Change) (*change.Plan, error) {
@@ -521,13 +547,14 @@ func (s *service) planSwapTargets(ctx context.Context, user store.User, _ *nodek
 		return nil, fault.New("There is no second place for backups.")
 	}
 	first, second := before.first.Title(), before.second.Title()
-	plan := backupPlan("Use the backups at " + second)
+	plan := placePlan("Use the backups at " + second)
 	plan.Differences = differences([3]string{"Backups go to", first, second}, [3]string{"Copies go to", second, first})
 	plan.Summary = "Backups go to " + second + ", and you can restore the ones that are there. Copies go to " + first + "."
-	swap := func(ctx context.Context, _ *change.Run) error { return s.Backups.Swap(ctx, user.Actor()) }
 	plan.Steps = []change.Step{
-		{Title: "Swap the places", Check: s.samePlaces(before), Do: swap, Undo: func(ctx context.Context, run *change.Run) error {
-			if err := swap(ctx, run); err != nil {
+		{Title: "Swap the places", Check: s.samePlaces(before), Do: func(ctx context.Context, _ *change.Run) error {
+			return s.Backups.Swap(ctx, user.Actor(), *before.second)
+		}, Undo: func(ctx context.Context, run *change.Run) error {
+			if err := s.Backups.Swap(ctx, user.Actor(), *before.first); err != nil {
 				return err
 			}
 			// The first place can be broken, which is why somebody wants to use the other one.
@@ -597,10 +624,12 @@ func (s *service) planBackUp(ctx context.Context, _ store.User, c *nodekeepv1.Ch
 		return nil, err
 	}
 	items := slices.Compact(slices.Sorted(slices.Values(c.GetBackUp().GetItems())))
-	plan := backupPlan("Back up everything")
-	if len(items) == 0 {
+	plan, everything := backupPlan("Back up everything"), len(items) == 0
+	if everything {
 		// The node comes last, so that its history has the backups of the apps.
 		items = append(slices.Sorted(maps.Keys(all)), backup.Node)
+		// It frees space, and copies. There may be a second place by the time it starts.
+		plan.Locks = append(plan.Locks, copyLock)
 	} else {
 		var titles []string
 		for _, name := range items {
@@ -616,7 +645,6 @@ func (s *service) planBackUp(ctx context.Context, _ store.User, c *nodekeepv1.Ch
 	plan.Downtime = "An app stands still for the moment in which its last changes are copied."
 	plan.Summary = text.Count(len(items), "backup is", "backups are") + " made."
 	var failed []string
-	var problem error // of the test, or of the copy
 	for _, name := range items {
 		title := backupTitle(name, all[name])
 		plan.Steps = append(plan.Steps, change.Step{Title: "Back up " + title, Do: func(ctx context.Context, run *change.Run) error {
@@ -629,29 +657,68 @@ func (s *service) planBackUp(ctx context.Context, _ store.User, c *nodekeepv1.Ch
 			return nil
 		}})
 	}
-	plan.Steps = append(plan.Steps, change.Step{Title: "Remove backups that are too old", Do: func(ctx context.Context, run *change.Run) error {
-		err := s.Backups.Finish(ctx, run)
-		if len(failed) > 0 {
-			err = errors.Join(fault.Newf("There is no complete backup of %s.", strings.Join(failed, ", ")), err)
-		}
-		return errors.Join(err, problem)
-	}})
-	if c.GetBackUp().GetTest() {
-		// It comes before the step that fails if a backup is not complete, or not good.
-		plan.Steps = slices.Insert(plan.Steps, len(plan.Steps)-1, change.Step{Title: "Restore one backup for a test", Do: func(ctx context.Context, run *change.Run) error {
-			err := s.testLeastTested(ctx, run)
+	var problems []error
+	// attempt is a step whose failure keeps no other one from doing its part.
+	attempt := func(step change.Step) change.Step {
+		do := step.Do
+		step.Do = func(ctx context.Context, run *change.Run) error {
+			err := do(ctx, run)
 			if err == nil || ctx.Err() != nil {
 				return err
 			}
-			problem = err
+			problems = append(problems, err)
 			run.Warn(text.Sentence(err.Error()))
 			return nil
-		}})
+		}
+		return step
 	}
-	if second != nil {
-		plan.Steps = slices.Insert(plan.Steps, len(plan.Steps)-1, s.copyStep(second.Title(), &problem))
+	if c.GetBackUp().GetTest() {
+		plan.Steps = append(plan.Steps, attempt(change.Step{Title: "Restore one backup for a test", Do: s.testLeastTested}))
 	}
+	plan.Steps = append(plan.Steps, attempt(change.Step{Title: "Remove backups that are too old", Do: func(ctx context.Context, run *change.Run) error {
+		return s.Backups.Finish(ctx, run, everything)
+	}}))
+	// Whoever backs up a single app does not wait for the second place, or need it.
+	if second != nil && everything {
+		plan.Steps = append(plan.Steps, attempt(change.Step{Title: "Copy the backups to " + second.Title(), Frees: freeForCopies, Do: func(ctx context.Context, run *change.Run) error {
+			return s.copyBackups(ctx, second, run)
+		}}))
+	}
+	plan.Steps = append(plan.Steps, change.Step{Title: "Look whether all of it has worked", Do: func(context.Context, *change.Run) error {
+		if len(failed) > 0 {
+			problems = append([]error{fmt.Errorf("there is no complete backup of %s", strings.Join(failed, ", "))}, problems...)
+		}
+		return sentences(problems...)
+	}})
 	return plan, nil
+}
+
+// copyBackups copies the backups to the second place. That can take hours.
+func (s *service) copyBackups(ctx context.Context, second *backup.Target, run *change.Run) error {
+	// The page shows the backups of this run already.
+	s.Events.Publish(nodekeepv1.Topic_TOPIC_BACKUPS)
+	err := s.Backups.Copy(ctx, run)
+	if err == nil || ctx.Err() != nil {
+		return err
+	}
+	return fmt.Errorf("the copies at %s are not up to date: %w", second.Title(), err)
+}
+
+// sentences makes one error of several, for the user. It says each thing once.
+func sentences(problems ...error) error {
+	var lines []string
+	for _, problem := range problems {
+		if problem == nil {
+			continue
+		}
+		if line := text.Sentence(problem.Error()); !slices.Contains(lines, line) {
+			lines = append(lines, line)
+		}
+	}
+	if len(lines) == 0 {
+		return nil
+	}
+	return errors.New(strings.Join(lines, " "))
 }
 
 // testLeastTested restores the backup whose last test was longest ago.

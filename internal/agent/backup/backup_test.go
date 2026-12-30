@@ -250,6 +250,22 @@ func TestApart(t *testing.T) {
 			t.Errorf("apart(%s) = %v, %v", folder, got, err)
 		}
 	}
+	at := func(path string) *Target { return &Target{Folder: &Folder{Path: path}} }
+	disk := &Target{Folder: &Folder{Disk: "5A1E-0F6C", Path: "/one"}}
+	for name, test := range map[string]struct {
+		one, two *Target
+		want     bool
+	}{
+		"two folders of a file system": {at(memory + "/one"), at(memory + "/two"), true},
+		"two file systems":             {at(memory + "/one"), at("/not-there/two"), false},
+		"two folders of a disk":        {disk, &Target{Folder: &Folder{Disk: "5A1E-0F6C", Path: "/two"}}, true},
+		"a disk and a folder":          {disk, at("/one"), false},
+		"a server":                     {disk, &Target{REST: "https://a.example.net"}, false},
+	} {
+		if got, err := SameDisk(test.one, test.two); err != nil || got != test.want {
+			t.Errorf("SameDisk() of %s = %v, %v", name, got, err)
+		}
+	}
 }
 
 // TestBackupsInFolderOfApp makes backups of a folder in which the backups are.
@@ -304,6 +320,7 @@ func TestServerKey(t *testing.T) {
 func TestCopy(t *testing.T) {
 	source := filepath.Join(t.TempDir(), "file")
 	from, to := testRepository(t, filepath.Join(t.TempDir(), "first"), "first"), testRepository(t, filepath.Join(t.TempDir(), "second"), "second")
+	to.env = from.env
 	if err := errors.Join(from.prepare(t.Context(), "", "", nil), to.prepare(t.Context(), "", "", &from)); err != nil {
 		t.Fatal(err)
 	}
@@ -319,7 +336,7 @@ func TestCopy(t *testing.T) {
 		return id
 	}
 	copied := func() []Backup {
-		if err := to.copyFrom(t.Context(), &log, from); err != nil {
+		if err := copyAll(t, &log, from, to); err != nil {
 			t.Fatal(err)
 		}
 		backups, drafts, err := to.list(t.Context())

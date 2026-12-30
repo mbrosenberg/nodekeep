@@ -188,11 +188,6 @@ func (t *Target) WithApps() bool {
 	return t.Folder != nil && t.Folder.Disk == "" && !t.Folder.Apart
 }
 
-// SameDisk reports whether a broken disk of this node would take both places with it.
-func (t *Target) SameDisk(other *Target) bool {
-	return t.WithApps() && other.WithApps() || t.Folder != nil && other.Folder != nil && t.Folder.Disk != "" && t.Folder.Disk == other.Folder.Disk
-}
-
 // SameDoor reports whether the login of another target opens this one. A password must never
 // go to a server for which it is not.
 func (t *Target) SameDoor(other *Target) bool {
@@ -393,16 +388,34 @@ func (b *Backups) removeLeftovers(ctx context.Context) error {
 // apart reports whether a folder is on another file system than the system and the data of the
 // node, which can have one each.
 func (b *Backups) apart(folder string) (bool, error) {
-	for { // The folder may not exist yet.
-		if _, err := os.Stat(folder); err == nil || folder == "/" {
-			break
-		}
-		folder = filepath.Dir(folder)
-	}
+	folder = existing(folder)
 	if other, err := host.OnOtherDisk(folder, "/"); err != nil || !other {
 		return false, err
 	}
 	return host.OnOtherDisk(folder, b.Platform.Dir)
+}
+
+// existing returns a folder, or the nearest one above it that is there already.
+func existing(folder string) string {
+	for folder != "/" {
+		if _, err := os.Stat(folder); err == nil {
+			break
+		}
+		folder = filepath.Dir(folder)
+	}
+	return folder
+}
+
+// SameDisk reports whether a broken disk of this node would take both places with it.
+func SameDisk(one, two *Target) (bool, error) {
+	if one.Folder == nil || two.Folder == nil || one.Folder.Disk != two.Folder.Disk {
+		return false, nil
+	}
+	if one.Folder.Disk != "" {
+		return true, nil
+	}
+	other, err := host.OnOtherDisk(existing(one.Folder.Path), existing(two.Folder.Path))
+	return !other, err
 }
 
 // free returns the space that is left at a target, or nil if it does not say it.

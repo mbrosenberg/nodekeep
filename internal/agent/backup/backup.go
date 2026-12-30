@@ -4,6 +4,7 @@
 package backup
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -44,14 +45,25 @@ const (
 	pauseTimeout = 30 * time.Minute
 )
 
-// place names what the node stores about a place for backups: a document, the secret with its
-// login, and a fact.
-type place struct{ target, secret, status string }
+// place names what the node stores about a place for backups: a document, and a fact.
+type place struct{ target, status string }
 
 var (
-	first  = place{"target", "backups", "status"}
-	second = place{"second", "backups-second", "second"}
+	first  = place{"target", "status"}
+	second = place{"second", "second"}
 )
+
+// saved is the document of a place.
+type saved struct {
+	Target
+	// Secret is the name of the one with the login. Without it, that is the first of secrets.
+	Secret string `json:"secret,omitempty"`
+}
+
+// secrets are the names for the logins: one for each place, and one for a change.
+var secrets = []string{"backups", "backups-2", "backups-3"}
+
+func (s saved) secret() string { return vault.Service(cmp.Or(s.Secret, secrets[0])) }
 
 // ErrNoTarget means that the node makes no backups.
 var ErrNoTarget = fault.New("Choose first where the backups go.")
@@ -145,14 +157,17 @@ func (b *Backups) update(ctx context.Context, edit func(*Status)) error {
 }
 
 // Target returns where the backups go, or ErrNoTarget.
-func (b *Backups) Target(ctx context.Context) (Target, error) { return b.placed(ctx, first) }
+func (b *Backups) Target(ctx context.Context) (Target, error) {
+	saved, err := b.placed(ctx, first)
+	return saved.Target, err
+}
 
-func (b *Backups) placed(ctx context.Context, p place) (Target, error) {
-	target, _, err := store.Load[Target](ctx, b.Store, kind, p.target)
+func (b *Backups) placed(ctx context.Context, p place) (saved, error) {
+	document, _, err := store.Load[saved](ctx, b.Store, kind, p.target)
 	if errors.Is(err, store.ErrNotFound) {
 		err = ErrNoTarget
 	}
-	return target, err
+	return document, err
 }
 
 // TargetSince returns when the target was changed the last time. It is zero without one.
@@ -168,7 +183,11 @@ func (b *Backups) TargetSince(ctx context.Context) (time.Time, error) {
 func (b *Backups) Login(ctx context.Context) (Login, error) { return b.login(ctx, first) }
 
 func (b *Backups) login(ctx context.Context, p place) (Login, error) {
-	values, err := b.Platform.Vault.Values(ctx, vault.Service(p.secret))
+	saved, err := b.placed(ctx, p)
+	if err != nil {
+		return Login{}, err
+	}
+	values, err := b.Platform.Vault.Values(ctx, saved.secret())
 	return Login{User: values["USER"], Password: values["PASSWORD"]}, err
 }
 
@@ -196,7 +215,22 @@ func (b *Backups) Examine(ctx context.Context, target *Target) (err error) {
 // Prepare checks that a target works, and makes it ready for the first backup. other is the
 // recovery key of another node, which has made backups there before.
 func (b *Backups) Prepare(ctx context.Context, target Target, login Login, other string) error {
-	return b.at(ctx, target, login, func(r repository) error { return b.prepare(ctx, r, other, nil) })
+	prepare := func(like *repository) error {
+		return b.at(ctx, target, login, func(r repository) error { return b.prepare(ctx, r, other, like) })
+	}
+	opened := false
+	err := b.in(ctx, second, func(r repository) error {
+		if _, err := r.query(ctx, "--no-lock", "cat", "config"); err != nil {
+			return err
+		}
+		opened = true
+		return prepare(&r)
+	})
+	if opened || ctx.Err() != nil {
+		return err
+	}
+	// There may be no second place, and a broken one must not keep anybody from having a first.
+	return prepare(nil)
 }
 
 func (b *Backups) prepare(ctx context.Context, r repository, other string, like *repository) error {
@@ -221,21 +255,58 @@ func (b *Backups) SetTarget(ctx context.Context, actor string, target *Target, l
 	return b.put(ctx, actor, first, target, login)
 }
 
+// put stores a place. It writes the login next to the one of today, so that neither ever
+// belongs to the other target, even if the agent ends meanwhile.
 func (b *Backups) put(ctx context.Context, actor string, p place, target *Target, login Login) error {
+	unused, err := b.unusedSecrets(ctx)
+	if err != nil {
+		return err
+	}
 	if err := b.Store.RemoveFact(ctx, kind, p.status); err != nil {
 		return err
 	}
 	if target == nil {
-		return errors.Join(store.Remove(ctx, b.Store, actor, kind, p.target), b.Platform.Vault.Delete(ctx, vault.Service(p.secret)))
-	}
-	if login != (Login{}) {
-		if err := b.Platform.Vault.Replace(ctx, vault.Service(p.secret), map[string]string{"USER": login.User, "PASSWORD": login.Password}); err != nil {
+		if err := store.Remove(ctx, b.Store, actor, kind, p.target); err != nil {
 			return err
 		}
-	} else if err := b.Platform.Vault.Delete(ctx, vault.Service(p.secret)); err != nil {
+		return b.dropSecrets(ctx)
+	}
+	document := saved{Target: *target, Secret: unused[0]}
+	if login != (Login{}) {
+		if err := b.Platform.Vault.Replace(ctx, document.secret(), map[string]string{"USER": login.User, "PASSWORD": login.Password}); err != nil {
+			return err
+		}
+	} else if err := b.Platform.Vault.Delete(ctx, document.secret()); err != nil {
 		return err
 	}
-	return store.Save(ctx, b.Store, actor, kind, p.target, *target)
+	if err := store.Save(ctx, b.Store, actor, kind, p.target, document); err != nil {
+		return err
+	}
+	return b.dropSecrets(ctx)
+}
+
+// unusedSecrets returns the names of secrets that belong to no place.
+func (b *Backups) unusedSecrets(ctx context.Context) ([]string, error) {
+	unused := slices.Clone(secrets)
+	for _, p := range []place{first, second} {
+		document, err := b.placed(ctx, p)
+		if err != nil && !errors.Is(err, ErrNoTarget) {
+			return nil, err
+		}
+		if err == nil {
+			unused = slices.DeleteFunc(unused, func(name string) bool { return vault.Service(name) == document.secret() })
+		}
+	}
+	return unused, nil
+}
+
+// dropSecrets deletes the logins that belong to no place.
+func (b *Backups) dropSecrets(ctx context.Context) error {
+	unused, err := b.unusedSecrets(ctx)
+	for _, name := range unused {
+		err = errors.Join(err, b.Platform.Vault.Delete(ctx, vault.Service(name)))
+	}
+	return err
 }
 
 // at opens a target, does something there, and closes it again.
@@ -247,55 +318,62 @@ func (b *Backups) at(ctx context.Context, target Target, login Login, do func(re
 	return errors.Join(err, closeTarget())
 }
 
-// with is at for the target of the node.
-func (b *Backups) with(ctx context.Context, do func(repository) error) error {
-	target, err := b.Target(ctx)
+// in is at for a place of the node.
+func (b *Backups) in(ctx context.Context, p place, do func(repository) error) error {
+	document, err := b.placed(ctx, p)
 	if err != nil {
 		return err
 	}
-	login, err := b.Login(ctx)
+	login, err := b.login(ctx, p)
 	if err != nil {
 		return err
 	}
-	return b.at(ctx, target, login, do)
+	return b.at(ctx, document.Target, login, do)
 }
 
-// Refresh reads the list of backups again.
+// with is in for the first place.
+func (b *Backups) with(ctx context.Context, do func(repository) error) error {
+	return b.in(ctx, first, do)
+}
+
+// Refresh reads the list of backups again, and notes if the place does not answer.
 func (b *Backups) Refresh(ctx context.Context) error {
-	return b.with(ctx, func(r repository) error {
+	err := b.with(ctx, func(r repository) error {
 		status, err := b.Status(ctx)
 		if err != nil {
 			return err
 		}
 		return b.refresh(ctx, r, status.Stored == 0)
 	})
+	if err == nil || ctx.Err() != nil || errors.Is(err, ErrNoTarget) {
+		return err
+	}
+	return errors.Join(err, b.update(ctx, func(status *Status) { status.Problem = err.Error() }))
 }
 
 // refresh reads the list again, and with measure also how much space all backups need. That
 // takes a while.
 func (b *Backups) refresh(ctx context.Context, r repository, measure bool) error {
 	backups, _, err := r.list(ctx)
+	if err != nil {
+		return err
+	}
 	var stored uint64
-	if err == nil && measure && len(backups) > 0 {
-		var problem error
-		if stored, problem = r.size(ctx); problem != nil {
+	if measure && len(backups) > 0 {
+		if stored, err = r.size(ctx); err != nil {
 			// That takes longest at a place that is new to this node. Only a number is missing.
-			slog.Warn("cannot measure the backups", "error", problem)
+			slog.Warn("cannot measure the backups", "error", err)
 			measure = false
 		}
 	}
-	return errors.Join(err, b.update(ctx, func(status *Status) {
-		if status.Problem = ""; err != nil {
-			status.Problem = err.Error()
-			return
-		}
-		if status.Backups, status.Free = backups, r.free(); measure {
+	return b.update(ctx, func(status *Status) {
+		if status.Problem, status.Backups, status.Free = "", backups, r.free(); measure {
 			status.Stored = stored
 		}
 		maps.DeleteFunc(status.Tests, func(id string, _ Test) bool {
 			return !slices.ContainsFunc(backups, func(b Backup) bool { return b.ID == id })
 		})
-	}))
+	})
 }
 
 // Save makes a backup of an item, and returns its ID. It has the parts in needed even if the
@@ -321,15 +399,17 @@ func (b *Backups) Save(ctx context.Context, item string, beforeChange bool, log 
 	return id, b.update(ctx, func(status *Status) { delete(status.Failures, item) })
 }
 
-// Finish removes backups that are too old, and reads which there are now.
-func (b *Backups) Finish(ctx context.Context, log Log) error {
+// Finish removes backups that are too old, and reads which there are now. With clean, it also
+// frees their space now and then. Nothing may copy the backups meanwhile, because that reads
+// them without a lock.
+func (b *Backups) Finish(ctx context.Context, log Log, clean bool) error {
 	status, err := b.Status(ctx)
 	if err != nil {
 		return err
 	}
-	return b.with(ctx, func(r repository) error {
+	err = b.with(ctx, func(r repository) error {
 		cleaned := status.CleanedAt
-		if err := r.tidy(ctx, log, &cleaned); err != nil {
+		if err := r.tidy(ctx, log, clean, &cleaned); err != nil {
 			return err
 		}
 		if err := b.update(ctx, func(status *Status) { status.CleanedAt = cleaned }); err != nil {
@@ -337,16 +417,21 @@ func (b *Backups) Finish(ctx context.Context, log Log) error {
 		}
 		return b.refresh(ctx, r, true)
 	})
+	if err != nil && ctx.Err() == nil {
+		// It fails for the same reason again if the place does not answer, and notes that.
+		_ = b.Refresh(ctx)
+	}
+	return err
 }
 
-// tidy removes backups that are too old. Now and then, it also frees their space. cleaned is
-// when it has done so the last time.
-func (r repository) tidy(ctx context.Context, log Log, cleaned *time.Time) error {
+// tidy removes backups that are too old. With clean, it also frees their space now and then.
+// cleaned is when it has done so the last time.
+func (r repository) tidy(ctx context.Context, log Log, clean bool, cleaned *time.Time) error {
 	_, drafts, err := r.list(ctx)
 	if err != nil {
 		return err
 	}
-	clean := !cleaned.IsZero() && time.Since(*cleaned) > cleanInterval
+	clean = clean && !cleaned.IsZero() && time.Since(*cleaned) > cleanInterval
 	if err := r.keep(ctx, log, drafts, clean); err != nil {
 		return err
 	}

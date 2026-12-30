@@ -1,10 +1,13 @@
 package backup
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
@@ -24,11 +27,11 @@ type SecondStatus struct {
 
 // Second returns the place that gets a copy of all backups, or nil if there is none.
 func (b *Backups) Second(ctx context.Context) (*Target, error) {
-	target, err := b.placed(ctx, second)
+	document, err := b.placed(ctx, second)
 	if errors.Is(err, ErrNoTarget) {
 		return nil, nil
 	}
-	return &target, err
+	return &document.Target, err
 }
 
 // SecondLogin returns what opens the second place.
@@ -45,21 +48,22 @@ func (b *Backups) SetSecond(ctx context.Context, actor string, target *Target, l
 	return b.put(ctx, actor, second, target, login)
 }
 
-// Swap makes the second place the first one. Backups go there from now on, and the other
-// place gets the copies.
-func (b *Backups) Swap(ctx context.Context, actor string) error {
-	var targets [2]Target
-	var logins [2]Login
-	for i, p := range []place{first, second} {
-		var err error
-		if targets[i], err = b.placed(ctx, p); err != nil {
-			return err
-		}
-		if logins[i], err = b.login(ctx, p); err != nil {
-			return err
-		}
+// Swap makes the second place, which is target, the first one. Backups go there from now on,
+// and the other place gets the copies. If target is the first one already, nothing happens.
+func (b *Backups) Swap(ctx context.Context, actor string, target Target) error {
+	one, err := b.placed(ctx, first)
+	if err != nil || one.Same(&target) {
+		return err
 	}
-	return errors.Join(b.put(ctx, actor, first, &targets[1], logins[1]), b.put(ctx, actor, second, &targets[0], logins[0]))
+	two, err := b.placed(ctx, second)
+	if err != nil {
+		return err
+	}
+	// The lists of backups go first. No place may ever have that of the other one.
+	if err := errors.Join(b.Store.RemoveFact(ctx, kind, first.status), b.Store.RemoveFact(ctx, kind, second.status)); err != nil {
+		return err
+	}
+	return store.SaveAll(ctx, b.Store, actor, kind, map[string]saved{first.target: two, second.target: one})
 }
 
 // PrepareSecond is Prepare for the second place.
@@ -69,14 +73,16 @@ func (b *Backups) PrepareSecond(ctx context.Context, target Target, login Login,
 	})
 }
 
+var errSame = fault.New("Both places are the same. Choose another one.")
+
 // CheckCopy says why restic cannot copy backups from one place to another one.
 func CheckCopy(from, to Target, fromLogin, toLogin Login) error {
 	if from.Same(&to) {
-		return fault.New("Both places are the same. Choose another one.")
+		return errSame
 	}
 	// It takes the access key and the region for both from the same variables.
 	if from.Bucket != nil && to.Bucket != nil && (fromLogin != toLogin || from.Bucket.Region != to.Bucket.Region) {
-		return fault.New("Nodekeep cannot copy from one bucket to another one with a different access key or region. Choose a disk, a server, or a REST server for one of them.")
+		return errLogins
 	}
 	return nil
 }
@@ -84,32 +90,38 @@ func CheckCopy(from, to Target, fromLogin, toLogin Login) error {
 // Copy brings all backups that the second place does not have yet there, and removes those
 // from it that are too old.
 func (b *Backups) Copy(ctx context.Context, log Log) error {
-	target, err := b.placed(ctx, second)
-	if err != nil {
-		return err
-	}
-	login, err := b.login(ctx, second)
-	if err != nil {
-		return err
-	}
 	status, err := b.SecondStatus(ctx)
 	if err != nil {
 		return err
 	}
+	listed := false
 	err = b.with(ctx, func(from repository) error {
-		return b.at(ctx, target, login, func(to repository) error {
-			if err := to.copyFrom(ctx, log, from); err != nil {
+		wanted, _, err := from.list(ctx)
+		if err != nil {
+			return err
+		}
+		listed = true
+		return b.in(ctx, second, func(to repository) error {
+			// It can be empty, for example after somebody has replaced what was broken.
+			if err := b.prepare(ctx, to, "", &from); err != nil {
 				return err
 			}
-			if err := to.tidy(ctx, log, &status.CleanedAt); err != nil {
-				return err
+			copying, cancel := context.WithTimeoutCause(ctx, Timeout, errTooMuch)
+			defer cancel()
+			err := to.copyFrom(copying, log, from, wanted)
+			if copying.Err() != nil { // Tidying up could remove what is there of the next backup.
+				return context.Cause(copying)
 			}
+			err = also(err, to.tidy(ctx, log, true, &status.CleanedAt))
 			status.Free = to.free()
-			return nil
+			return err
 		})
 	})
 	if err != nil && ctx.Err() != nil { // Somebody has canceled it, so nothing is wrong.
 		return err
+	}
+	if !listed {
+		err = fmt.Errorf("the first place cannot be read: %w", err)
 	}
 	if status.Problem = ""; err != nil {
 		status.Problem = err.Error()
@@ -119,12 +131,11 @@ func (b *Backups) Copy(ctx context.Context, log Log) error {
 	return errors.Join(err, b.Store.SaveFact(context.WithoutCancel(ctx), kind, second.status, status))
 }
 
-// copyFrom copies the backups that a repository does not have yet from another one.
-func (r repository) copyFrom(ctx context.Context, log Log, from repository) error {
-	wanted, _, err := from.list(ctx)
-	if err != nil {
-		return err
-	}
+var errTooMuch = fmt.Errorf("%d hours were not enough for all backups, so the next run copies the rest", int(Timeout.Hours()))
+
+// copyFrom copies the wanted backups of another repository that this one does not have yet. It
+// leaves out what is too old, because the other place may keep everything.
+func (r repository) copyFrom(ctx context.Context, log Log, from repository, wanted []Backup) error {
 	have, _, err := r.list(ctx)
 	if err != nil {
 		return err
@@ -136,11 +147,17 @@ func (r repository) copyFrom(ctx context.Context, log Log, from repository) erro
 	if len(missing) == 0 {
 		return nil
 	}
+	old, err := from.old(ctx)
+	if err != nil {
+		return err
+	}
+	missing = slices.DeleteFunc(missing, func(b Backup) bool { return slices.Contains(old, b.ID) })
 	if r, err = r.reading(from); err != nil {
 		return err
 	}
 	// The newest ones matter most if this ends too early. What they share is copied only once.
-	for len(missing) > 0 {
+	var problems error
+	for len(missing) > 0 && ctx.Err() == nil {
 		item := missing[0].Item
 		var ids []string
 		missing = slices.DeleteFunc(missing, func(b Backup) bool {
@@ -155,17 +172,36 @@ func (r repository) copyFrom(ctx context.Context, log Log, from repository) erro
 		}
 		log.Log("Copy " + text.Count(len(ids), "backup", "backups") + " of " + name)
 		if err := r.locking(ctx, func() error {
-			_, err := r.runner.Output(ctx, r.command(Timeout, append([]string{"copy"}, ids...)...))
+			// Only the other place stays unlocked, so that backups can go there meanwhile.
+			_, err := r.runner.Output(ctx, r.command(Timeout, append([]string{"--no-lock", "copy"}, ids...)...))
 			return explain(err)
-		}); err != nil {
-			return err
+		}); err != nil { // It can be a damaged backup, which must not keep the others back.
+			problems = also(problems, fmt.Errorf("%s: %w", name, err))
 		}
 	}
-	return nil
+	return problems
 }
 
-// reading returns the repository for a command that also reads another one.
+// errLogins tells that restic would sign in at one place with the login of the other one.
+var errLogins = fault.New("Two buckets need the same access key and region. To change those of both, remove the second place first, and add it again afterwards.")
+
+// also joins two errors in one line.
+func also(one, two error) error {
+	if one == nil || two == nil {
+		return cmp.Or(one, two)
+	}
+	return fmt.Errorf("%w; %w", one, two)
+}
+
+// reading returns the repository for a command that also reads another one. Both get the same
+// variables.
 func (r repository) reading(from repository) (repository, error) {
+	for _, own := range r.env {
+		name, _, _ := strings.Cut(own, "=")
+		if slices.ContainsFunc(from.env, func(other string) bool { return other != own && strings.HasPrefix(other, name+"=") }) {
+			return r, errLogins
+		}
+	}
 	r.env = slices.Concat(r.env, from.env, []string{"RESTIC_FROM_REPOSITORY=" + from.address, "RESTIC_FROM_PASSWORD=" + from.key})
 	r.secrets = slices.Concat(r.secrets, from.secrets)
 	switch {
