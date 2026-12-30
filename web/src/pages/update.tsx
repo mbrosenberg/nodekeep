@@ -13,7 +13,7 @@ export function NewerVersion({ container }: { container: string }) {
   const [update] = useUpdates([container])
   if (!update) return null
   return (
-    <span className={`${update.major ? 'text-medium' : 'text-accent'} block font-sans`}>
+    <span className={`${update.major ? 'text-medium' : 'text-primary'} block font-sans`}>
       {update.kind === PatchKind.REBUILD ? `${update.to} was built again` : `${update.to} is there`}
       {update.major && ', with a new first number. Read its notes first.'}
     </span>
@@ -28,9 +28,11 @@ interface UpdateButtonProps {
   compact?: boolean
 }
 
-/** Gives an app or a service the newer versions of its images. */
+/** Gives an app or a service the newer versions of its images. One with a new first number has to wait until there is no other. */
 export function UpdateButton({ subject, workload, containers, compact }: UpdateButtonProps) {
   const updates = useUpdates(containers)
-  if (updates.length === 0) return null
-  return <ChangeButton word="Update" quiet={compact} subject={subject} change={{ case: 'applyPatches', value: { patchIds: updates.map(({ id }) => id), workload } }} />
+  const small = updates.filter(({ major }) => !major)
+  const patchIds = (small.length > 0 ? small : updates).map(({ id }) => id)
+  if (patchIds.length === 0) return null
+  return <ChangeButton word="Update" quiet={compact} subject={subject} change={{ case: 'applyPatches', value: { patchIds, workload } }} />
 }

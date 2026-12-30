@@ -96,7 +96,7 @@ func (s *service) planPatches(ctx context.Context, user store.User, c *nodekeepv
 	replaced := map[*target]bool{}
 	var chosen []*patch
 	for _, patch := range view.patches {
-		if slices.Contains(ids, patch.id) {
+		if slices.Contains(ids, patch.id) && (only == "" || patch.target.belongsTo(only)) {
 			chosen = append(chosen, patch)
 			replaced[patch.target] = replaced[patch.target] || patch.newer.Image != ""
 		}
@@ -120,13 +120,10 @@ func (s *service) planPatches(ctx context.Context, user store.User, c *nodekeepv
 		plans = append(plans, plan)
 	}
 	changes := s.workloadChanges(ctx, chosen)
-	title := titleOfPatches(chosen)
+	title, where := titleOfPatches(chosen), ""
 	if only != "" {
 		changes = slices.DeleteFunc(changes, func(c workloadChange) bool { return c.name != only })
-		if len(changes) == 0 || len(upgrades) > 0 {
-			return nil, fault.New("There is no such patch any more. Scan again.")
-		}
-		title = "Update " + changes[0].title
+		title, where = "Update "+changes[0].title, " in "+changes[0].title
 	}
 	for _, item := range changes {
 		var plan *change.Plan
@@ -151,7 +148,7 @@ func (s *service) planPatches(ctx context.Context, user store.User, c *nodekeepv
 		}
 	}
 	if closes > 0 {
-		plan.Summary = text.Count(closes, "vulnerability is", "vulnerabilities are") + " closed. " + plan.Summary
+		plan.Summary = text.Count(closes, "vulnerability is", "vulnerabilities are") + " closed" + where + ". " + plan.Summary
 	}
 	plan.Steps = append(plan.Steps, s.scanAgain(len(upgrades) > 0))
 	plan.Topics = append(plan.Topics, nodekeepv1.Topic_TOPIC_SECURITY)

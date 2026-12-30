@@ -82,6 +82,11 @@ func (t *target) name() string { return cmp.Or(t.image, nodeTarget) }
 // fact is the name of the facts about it.
 func (t *target) fact() string { return cmp.Or(t.imageID, nodeTarget) }
 
+// belongsTo reports whether an app or a service has the image of the target.
+func (t *target) belongsTo(name string) bool {
+	return slices.ContainsFunc(t.workloads, func(w workload) bool { return w.name == name })
+}
+
 func (t *target) scanned() bool { return !t.report.At.IsZero() }
 
 // counts are numbers of findings by severity.
@@ -205,7 +210,7 @@ func (s *service) scanTargets(ctx context.Context) ([]*target, error) {
 			continue
 		}
 		w := workloads[i]
-		if !slices.ContainsFunc(found.workloads, func(other workload) bool { return other.name == w.name }) {
+		if !found.belongsTo(w.name) {
 			found.workloads = append(found.workloads, w)
 		}
 		if w.service == nil {
