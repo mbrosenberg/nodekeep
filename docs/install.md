@@ -80,6 +80,8 @@ An app is reachable from the internet once three things are true:
 
 Everything else stays at home, also when somebody knows its name.
 
+Turn the firewall on as well. Whoever guesses passwords or looks for gaps from the internet is then blocked for a day. Firewall, "Blocked" shows them, with `Unblock` in case it was one of you. Behind the proxy of Cloudflare, nobody is blocked, because all visitors have its address. If another proxy stands between the internet and your router, add a rule that allows its address, so that it is never blocked. All its visitors then share one limit of requests.
+
 ## Set up backups
 
 Under Backups, choose where they go. A folder of the node is the simplest place, and brings back what somebody deletes or breaks. If the disk of the node breaks, only backups on another disk help, and only a place outside of your home survives a fire or a thief.

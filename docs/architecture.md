@@ -119,6 +119,21 @@ Private addresses count as home, and so does the public IPv6 network that the no
 - The rules are in `/var/lib/nodekeep/firewall.nft`. A small service loads them before the network starts, and the agent compares them every minute.
 - nftables itself remembers who was refused, for a day. The web interface shows it, and turns an entry into a rule.
 
+### Attackers
+
+Two things protect the addresses that the internet reaches, next to the sign-in:
+
+- **A limit.** Traefik answers up to 100 requests per second from one address, after a first burst of 500. Devices at home have no limit.
+- **A block.** The agent follows the log of Traefik, which has the requests that failed. It gives an address to nftables that, within ten minutes, has tried 20 passwords at an app that asks for them itself, has looked three times for programs with known gaps or for secret files, or was refused 10,000 times because of the limit. The address then reaches nothing on the node for a day. nftables remembers it, so a restart of the node lets everyone in again.
+
+Devices at home and in the VPN are never blocked, and neither is an address that a rule of yours allows. A rule also lets in who is blocked already. Requests that the page of another site causes, such as for a picture, do not count as a look for gaps.
+
+The block does not see everything:
+
+- An app that answers a wrong password with a page instead of an error leaves nothing in the log to count.
+- Passwords that a program sends along with every request, as for WebDAV or Git, do not count. A phone with an old password would look the same.
+- Behind the proxy of Cloudflare, all visitors have its address, so nobody there is limited or blocked. Cloudflare has protections of its own.
+
 ## VPN
 
 Tailscale connects the devices of the user with the node, wherever they are. The agent installs it from the packages of its makers, with their key, and talks to its service over a socket on the node.

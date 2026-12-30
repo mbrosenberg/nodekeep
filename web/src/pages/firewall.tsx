@@ -1,7 +1,7 @@
 import { type Timestamp, timestampFromDate, timestampMs } from '@bufbuild/protobuf/wkt'
 import { Link, useSearch } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
-import { type FirewallRule, FirewallSource, type GetFirewallResponse, type OpenPort, PortProtocol, type RefusedVisitor } from '../gen/nodekeep/v1/firewall_pb'
+import { AttackKind, type Attacker, type FirewallRule, FirewallSource, type GetFirewallResponse, type OpenPort, PortProtocol, type RefusedVisitor } from '../gen/nodekeep/v1/firewall_pb'
 import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
 import { useDraft } from '../ui/draft'
 import { Choice, Fields, SelectField, TextField, Toggle } from '../ui/form'
@@ -154,38 +154,80 @@ function Ports({ ports, on }: { ports: OpenPort[]; on: boolean }) {
   )
 }
 
+/** What somebody has done, before "at" and an address. */
+const attacks: Record<AttackKind, string> = {
+  [AttackKind.UNSPECIFIED]: 'Attacked an app',
+  [AttackKind.GUESS]: 'Guessed passwords',
+  [AttackKind.PROBE]: 'Looked for gaps',
+  [AttackKind.FLOOD]: 'Sent too many requests',
+}
+
+function Attackers({ data: { on, blocksAttackers, attackers } }: { data: GetFirewallResponse }) {
+  return (
+    <Section
+      title="Attackers"
+      note="Who attacks an app from the internet reaches nothing here for a day"
+      actions={on && <ChangeButton word={blocksAttackers ? 'Turn off' : 'Turn on'} quiet subject="the blocking of attackers" change={{ case: 'setAttackerBlocking', value: { on: !blocksAttackers } }} />}
+    >
+      <Table<Attacker>
+        label="Attackers"
+        rows={attackers}
+        rowKey={({ address }) => address}
+        empty={!on ? 'The firewall is off, so nobody is blocked.' : blocksAttackers ? 'Nobody is blocked.' : 'Attackers are not blocked.'}
+        columns={[
+          { title: 'Address', cell: ({ address }) => address },
+          { title: 'Why', cell: ({ kind, host }) => <span className="font-sans break-words">{host ? `${attacks[kind]} at ${host}` : attacks[kind]}</span> },
+          { title: 'Attempts since', wide: true, cell: ({ attempts }) => String(attempts) },
+          { title: 'Until', cell: ({ endTime }) => endTime && when(endTime) },
+          {
+            title: '',
+            cell: ({ address }) => (
+              <Actions>
+                <ChangeButton word="Unblock" subject={address} change={{ case: 'unblockAttacker', value: { address } }} />
+              </Actions>
+            ),
+          },
+        ]}
+      />
+    </Section>
+  )
+}
+
 export function BlockedPage() {
   return (
     <FirewallFrame>
       {(data) => (
-        <Section title="Blocked" note="Who tried it within a day, and no rule allows it">
-          <Table<RefusedVisitor>
-            label="Blocked"
-            rows={data.refused}
-            rowKey={({ address, port, protocol }) => `${address} ${port} ${protocol}`}
-            empty={data.on ? 'Nobody was blocked.' : 'The firewall is off.'}
-            columns={[
-              { title: 'Address', cell: ({ address }) => <span className="break-all">{address}</span> },
-              { title: 'Port', cell: ({ port, protocol }) => `${port} ${protocols[protocol]}` },
-              { title: 'Attempts', wide: true, cell: ({ attempts }) => String(attempts) },
-              { title: 'Last', cell: ({ lastTime }) => lastTime && when(lastTime) },
-              {
-                title: '',
-                cell: ({ address, port, protocol }) => (
-                  <Actions>
-                    <ButtonLink
-                      word="Allow"
-                      aria-label={`Allow ${address} at port ${port}`}
-                      to="/firewall/rule"
-                      search={{ title: `Port ${port} for ${address}`, ports: String(port), protocol: protocol || undefined, address }}
-                    />
-                    <ButtonLink word="Block" aria-label={`Block ${address}`} to="/firewall/rule" search={{ title: `Block ${address}`, address, block: true }} />
-                  </Actions>
-                ),
-              },
-            ]}
-          />
-        </Section>
+        <>
+          <Attackers data={data} />
+          <Section title="Closed ports" note="Who tried it within a day, and no rule allows it">
+            <Table<RefusedVisitor>
+              label="Closed ports"
+              rows={data.refused}
+              rowKey={({ address, port, protocol }) => `${address} ${port} ${protocol}`}
+              empty={data.on ? 'Nobody was blocked.' : 'The firewall is off.'}
+              columns={[
+                { title: 'Address', cell: ({ address }) => <span className="break-all">{address}</span> },
+                { title: 'Port', cell: ({ port, protocol }) => `${port} ${protocols[protocol]}` },
+                { title: 'Attempts', wide: true, cell: ({ attempts }) => String(attempts) },
+                { title: 'Last', cell: ({ lastTime }) => lastTime && when(lastTime) },
+                {
+                  title: '',
+                  cell: ({ address, port, protocol }) => (
+                    <Actions>
+                      <ButtonLink
+                        word="Allow"
+                        aria-label={`Allow ${address} at port ${port}`}
+                        to="/firewall/rule"
+                        search={{ title: `Port ${port} for ${address}`, ports: String(port), protocol: protocol || undefined, address }}
+                      />
+                      <ButtonLink word="Block" aria-label={`Block ${address}`} to="/firewall/rule" search={{ title: `Block ${address}`, address, block: true }} />
+                    </Actions>
+                  ),
+                },
+              ]}
+            />
+          </Section>
+        </>
       )}
     </FirewallFrame>
   )
