@@ -65,7 +65,7 @@ Most vulnerabilities never matter to a home server, so each one gets a risk from
 
 | Part | How much it counts |
 | --- | --- |
-| The score (CVSS), from 0 to 10 | From 0 to 100 % |
+| The score (CVSS), from 0 to 10, or the severity if there is no score yet | From 0 to 100 % |
 | Attacks | 100 % if they are known already, 85 % or 70 % if one within 30 days has a likelihood of 10 % or 1 %, and 50 % otherwise |
 | From where somebody can reach the place | 100 % from the internet, 80 % from home, 50 % from other containers only |
 
