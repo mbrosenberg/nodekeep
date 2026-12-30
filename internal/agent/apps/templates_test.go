@@ -1,0 +1,119 @@
+package apps
+
+import (
+	"fmt"
+	"os/exec"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/command"
+	"github.com/mbrosenberg/nodekeep/internal/agent/compose"
+	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
+	"github.com/mbrosenberg/nodekeep/internal/agent/registry"
+	"github.com/mbrosenberg/nodekeep/internal/agent/templates"
+)
+
+// maxTemplateMemory is how much one container of a template may take of a node with 8 GB.
+const maxTemplateMemory = 2 << 30
+
+// randomName matches the variables that can have a random value. A template with another one, such
+// as a language, would get one too.
+var randomName = regexp.MustCompile(`^[A-Z][A-Z0-9_]*_(PASSWORD|SECRET|KEY|TOKEN)$`)
+
+// TestTemplates checks that each template works without a question, and gives its containers no
+// more than they need, with the real Docker Compose.
+func TestTemplates(t *testing.T) {
+	if exec.Command("docker", "compose", "version").Run() != nil {
+		t.Skip("Docker Compose is not installed")
+	}
+	c := &compose.Compose{Dir: t.TempDir(), RuntimeDir: t.TempDir(), Runner: command.Host{}}
+	a := &Apps{Compose: c, Platform: &platform.Platform{Dir: c.Dir, SocketDir: "/run/nodekeep", Compose: c}, resolved: newResolutions()}
+	all, err := templates.All()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, template := range all {
+		t.Run(template.Name, func(t *testing.T) {
+			for name, sentence := range map[string]string{"text": template.Text, "where": template.Where, "limits": template.Limits, "first": template.First} {
+				if (sentence != "" || name == "text") && !strings.HasSuffix(sentence, ".") {
+					t.Errorf("%s = %q, want a sentence", name, sentence)
+				}
+			}
+			file, definition, err := a.Define(t.Context(), template.Name, template.Compose, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(definition.Warnings) > 0 {
+				t.Errorf("Nodekeep warns of it: %v", definition.Warnings)
+			}
+			if template.Title == "" || template.Port == 0 || definition.Service(template.Name) == nil {
+				t.Error("it needs a title, a port, and a service with its own name, which answers there")
+			}
+			for _, service := range definition.Services {
+				if service.MemoryLimit > maxTemplateMemory {
+					t.Errorf("%s may take %d MB of memory", service.Name, service.MemoryLimit>>20)
+				}
+				if r, err := registry.Parse(service.Image); err != nil || !registry.IsVersion(r.Tag) {
+					t.Errorf("%s needs a version: %v", service.Image, err)
+				}
+			}
+			if got := strings.Count(template.Compose, "no-new-privileges:true"); got != len(definition.Services) {
+				t.Errorf("%d of %d containers cannot get more rights", got, len(definition.Services))
+			}
+			checkTemplateSignOn(t, template, file)
+			for _, item := range file.References() {
+				if item.Name != HostVariable && !platform.ForSignOn(item.Name) && !randomName.MatchString(item.Name) {
+					t.Errorf("%s would get a random value", item.Name)
+				}
+			}
+			if left := WithHost(template.Compose, "app.home.example.dev"); strings.Contains(left, HostVariable) {
+				t.Errorf("the address is not written as ${%s}", HostVariable)
+			}
+		})
+	}
+}
+
+func checkTemplateSignOn(t *testing.T, template templates.Template, file *File) {
+	t.Helper()
+	uses := file.UsesAny(platform.SignOnNames, file.Services()...)
+	if len(template.Callbacks) == 0 {
+		if uses || template.AppSignsIn || template.Where != "" {
+			t.Error("its single sign-on has no callbacks")
+		}
+		return
+	}
+	if signOn := (platform.SignOn{Callbacks: template.Callbacks}); signOn.Check() != nil {
+		t.Error(signOn.Check())
+	}
+	if uses == (template.Where != "") {
+		t.Error("either the Compose file has the values of the single sign-on, or a sentence says where to enter them")
+	}
+}
+
+// TestNewestImages checks which versions a template begins with.
+func TestNewestImages(t *testing.T) {
+	w, a := newWeb()
+	for name, tags := range map[string][]string{
+		"server":   {"v2.0.0", "v2.1.0", "v2.2.0", "v3.0.0"},
+		"helper":   {"v2.0.0", "v2.1.0"},
+		"postgres": {"18.1", "18.4", "19.0"},
+		"other":    {"1.0", "1.1"},
+	} {
+		w.answers["/v2/example/"+name+"/tags/list"] = fmt.Sprintf(`{"tags":["%s"]}`, strings.Join(tags, `","`))
+		for _, tag := range tags {
+			w.answers["/v2/example/"+name+"/manifests/"+tag] = `{"config":{"digest":"sha256:` + strings.Repeat("a", 64) + `"}}`
+		}
+		w.answers["/v2/example/"+name+"/blobs/sha256:"+strings.Repeat("a", 64)] = `{}`
+	}
+	w.answers["/v2/example/other/manifests/1.1"] = `{"manifests":[{"platform":{"os":"linux","architecture":"another"}}]}`
+	got := a.newestImages(t.Context(), []string{
+		"ghcr.io/example/server:v2.0.0", "ghcr.io/example/helper:v2.0.0", "ghcr.io/example/postgres:18.1", "ghcr.io/example/other:1.0", "ghcr.io/example/gone:1.0",
+	})
+	want := map[string]string{
+		"ghcr.io/example/server:v2.0.0": "ghcr.io/example/server:v2.1.0", "ghcr.io/example/helper:v2.0.0": "ghcr.io/example/helper:v2.1.0", "ghcr.io/example/postgres:18.1": "ghcr.io/example/postgres:18.4",
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("newestImages() = %v, want %v", got, want)
+	}
+}

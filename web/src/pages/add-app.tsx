@@ -12,12 +12,13 @@ import { useLeave } from '../ui/way-back'
 import { callbacksIn } from './callbacks'
 import { Findings } from './compose-check'
 import { GitHubAccess, Repositories, type TokenKind } from './github'
+import { KnownApps } from './known-apps'
 import { RouteFields } from './route-fields'
 import { draftOf, routeOf, withContainer } from './routes'
 import { CallbacksField } from './sign-on'
 import { useComposition } from './use-composition'
 
-type Kind = 'repository' | 'image' | 'compose'
+type Kind = 'template' | 'repository' | 'image' | 'compose'
 
 interface Chosen extends Record<Kind, string> {
   kind: Kind
@@ -44,10 +45,10 @@ function TakeOver({ container }: { container: string }) {
 }
 
 function New() {
-  const { draft: chosen, change, savedBy } = useDraft<Chosen>('source', { kind: 'repository', repository: '', image: '', compose: '' })
+  const { draft: chosen, change, savedBy } = useDraft<Chosen>('source', { kind: 'template', template: '', repository: '', image: '', compose: '' })
   const { kind, proposal } = chosen
   const draft = useMutation({ mutationFn: () => api.draftApp({ source: { case: kind, value: chosen[kind] } }) })
-  if (proposal?.app) return <SetUpApp app={proposal.app} draft={proposal} savedBy={savedBy} onBack={() => change({ proposal: undefined })} />
+  if (proposal?.app) return <SetUpApp app={proposal.app} draft={proposal} template={kind === 'template' ? chosen.template : undefined} savedBy={savedBy} onBack={() => change({ proposal: undefined })} />
   return (
     <Page title="Add app" path={[{ title: 'Apps', link: { to: '/apps' } }]} text="Choose what you want to run. Nothing starts before you press Save.">
       <Choose
@@ -63,6 +64,7 @@ function New() {
 }
 
 const kinds = [
+  { value: 'template', title: 'A known app', text: 'Popular software that works at once, such as Immich or Nextcloud.' },
   { value: 'repository', title: 'A repository on GitHub', text: 'Your own app, private or public.' },
   { value: 'image', title: 'An image', text: 'Software of others, such as ghcr.io/example/links:1.0.0.' },
   { value: 'compose', title: 'A Compose file', text: 'If you already have one.' },
@@ -88,7 +90,7 @@ function tokensFor(kind: Kind, value: string): TokenKind[] {
 
 function Choose({ chosen, onChange, onSwitch, onContinue, busy, error }: ChooseProps) {
   const cancel = useLeave({ to: '/apps' })
-  const { kind, repository, image, compose } = chosen
+  const { kind, template, repository, image, compose } = chosen
   const change = (kind: Kind) => {
     onChange({ kind })
     onSwitch()
@@ -101,6 +103,7 @@ function Choose({ chosen, onChange, onSwitch, onContinue, busy, error }: ChooseP
     <>
       <Choice label="What to run" options={[...kinds]} value={kind} onChange={change} />
       <form onSubmit={send} className="flex flex-col gap-5">
+        {kind === 'template' && <KnownApps value={template} onChange={(template) => onChange({ template })} />}
         {kind === 'repository' && <Repositories value={repository} onChange={(repository) => onChange({ repository })} />}
         {kind === 'image' && (
           <Fields>
@@ -134,20 +137,22 @@ function FileButton({ onText }: { onText: (text: string) => void }) {
 interface SetUpAppProps {
   app: App
   draft: DraftAppResponse
+  /** Name of the known app that it is. */
+  template?: string
   takeOver?: string
   /** Says which run saves what somebody has chosen before. */
   savedBy?: (run: string) => void
   onBack: () => void
 }
 
-function SetUpApp({ app, draft, takeOver, savedBy: chosenBy, onBack }: SetUpAppProps) {
+function SetUpApp({ app, draft, template, takeOver, savedBy: chosenBy, onBack }: SetUpAppProps) {
   const suggested = app.routes[0]
   // The changes belong to this proposal, and not to that for another source.
   const { draft: changed, change, savedBy } = useDraft(`set up ${app.name} ${app.compose}`, {
     title: app.title,
     compose: app.compose,
     values: {} as Record<string, string>,
-    callbackText: '',
+    callbackText: app.signOn?.callbacks.join('\n') ?? '',
     address: suggested !== undefined,
     route: { ...draftOf(suggested), internet: false },
     keepPorts: false,
@@ -162,10 +167,11 @@ function SetUpApp({ app, draft, takeOver, savedBy: chosenBy, onBack }: SetUpAppP
   const found = composition.data
   // The draft may know no container, and the user can rename one in the file.
   const shown = withContainer(route, found?.services ?? [])
-  // Only the draft knows the values of a container that the app replaces.
+  // Only the draft knows the values of a container that the app replaces, and what Nodekeep makes itself.
   const known = app.composition?.variables.filter((variable) => variable.hasValue).map(({ name }) => name) ?? []
   const missing = found?.variables.filter((variable) => !variable.hasValue && !known.includes(variable.name)) ?? []
-  const signsIn = missing.some(({ signOn }) => signOn)
+  // Some known apps take the values in their own settings only.
+  const signsIn = app.signOn !== undefined || missing.some(({ signOn }) => signOn)
   const callbacks = signsIn && address ? callbacksIn(callbackText) : []
   // With a callback, Nodekeep knows the values of the single sign-on.
   const asked = missing.filter(({ signOn }) => callbacks.length === 0 || !signOn)
@@ -182,13 +188,14 @@ function SetUpApp({ app, draft, takeOver, savedBy: chosenBy, onBack }: SetUpAppP
         values: asked.map(({ name }) => ({ name, value: values[name] ?? '' })),
         callbacks,
         keepPorts,
+        template,
         takeOver,
         route: address ? routeOf(shown, app.name) : undefined,
       },
     })
   }
   return (
-    <Page title={`Set up ${app.title}`} path={[{ title: 'Apps', link: { to: '/apps' } }]} text={app.source && `From ${app.source.repository} on GitHub`}>
+    <Page title={`Set up ${app.title}`} path={[{ title: 'Apps', link: { to: '/apps' } }]} text={draft.limits || (app.source && `From ${app.source.repository} on GitHub`)}>
       {draft.workflow && (
         <>
           <Note tone="high" title="The repository has no image yet">
@@ -229,7 +236,7 @@ function SetUpApp({ app, draft, takeOver, savedBy: chosenBy, onBack }: SetUpAppP
           <div className="card">
             <Toggle title="People open it in the browser" text="Nodekeep creates the address and its certificate." checked={address} onChange={(address) => change({ address })} />
           </div>
-          {address && <RouteFields route={shown} onChange={(route) => change({ route })} services={found?.services ?? []} />}
+          {address && <RouteFields route={shown} onChange={(route) => change({ route })} services={found?.services ?? []} signOn={callbacks.length > 0} />}
         </Section>
         {opens.length > 0 && (
           <Section title="Ports of the node">

@@ -1,0 +1,9 @@
+title: Immich
+text: Backs up the photos and videos of your phones, and finds them again.
+port: 2283
+everyone: true
+app_signs_in: true
+callbacks: [/auth/login, /user-settings, "app.immich:///oauth-callback"]
+where: In Immich, turn on OAuth under Administration, Settings, OAuth.
+limits: It needs about 2 GB of memory, and more while it looks through many new photos.
+first: Open it now, because the first one who does it makes the account of the administrator.

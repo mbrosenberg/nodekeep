@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -119,6 +120,23 @@ func TestConfig(t *testing.T) {
 	}
 	if _, err := client.Config(t.Context(), reference(t, "example/photos:2")); !errors.Is(err, ErrNotFound) {
 		t.Errorf("Config() of an unknown tag = %v", err)
+	}
+}
+
+// TestTagsOfALongList checks that the newest versions are found even if there are more tags than
+// Nodekeep reads.
+func TestTagsOfALongList(t *testing.T) {
+	client := &Client{HTTP: &http.Client{Transport: answers(func(r *http.Request) (int, http.Header, string) {
+		if r.URL.Query().Get("last") == "v2.0.0" {
+			return http.StatusOK, nil, `{"tags":["v2.1.0"]}`
+		}
+		return http.StatusOK, http.Header{"Link": {"<" + r.URL.Path + `?n=1000&last=other>; rel="next"`}}, `{"tags":["other"]}`
+	})}}
+	for image, want := range map[string]bool{"ghcr.io/example/photos:v2.0.0": true, "example/photos:v2.0.0": false} {
+		tags, err := client.Tags(t.Context(), reference(t, image))
+		if err != nil || slices.Contains(tags, "v2.1.0") != want {
+			t.Errorf("Tags(%s) = %v, %v", image, tags, err)
+		}
 	}
 }
 

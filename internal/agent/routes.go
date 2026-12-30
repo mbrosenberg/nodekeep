@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
@@ -21,6 +22,9 @@ var accessNames = map[string]nodekeepv1.Access{
 	platform.AccessEveryone: nodekeepv1.Access_ACCESS_EVERYONE,
 	platform.AccessPublic:   nodekeepv1.Access_ACCESS_PUBLIC,
 }
+
+// openWarning is for an address on the internet at which Nodekeep does not ask for a sign-in.
+const openWarning = "Everyone on the internet can open it. Only the app itself protects its data."
 
 func routeToProto(route platform.Route) *nodekeepv1.Route {
 	return &nodekeepv1.Route{
@@ -182,6 +186,9 @@ func (s *service) planSetRoute(ctx context.Context, user store.User, c *nodekeep
 		return nil, err
 	}
 	plan.Locks = append(plan.Locks, workloadLock(name))
+	if before != nil && before.Host != after.Host && strings.Contains(app.Compose, before.Host) {
+		plan.Warnings = append(plan.Warnings, app.Title+" still has the address "+before.Host+" in its compose.yaml. Change it there too.")
+	}
 	if definition.Services[i].Joins() && (before == nil || before.Container != after.Container) {
 		plan.Steps = append(plan.Steps, s.joinStep(after))
 	}
@@ -231,7 +238,7 @@ func (s *service) planRoute(user store.User, app string, before, after *platform
 	}
 	if after != nil && after.Open() {
 		if after.Internet {
-			plan.Warnings = append(plan.Warnings, "Everyone on the internet can open it. Only the app itself protects its data.")
+			plan.Warnings = append(plan.Warnings, openWarning)
 		} else if after.LeavesSignIn() {
 			plan.Warnings = append(plan.Warnings, "Nodekeep does not ask for a sign-in any more. Only the app itself protects its data.")
 		}

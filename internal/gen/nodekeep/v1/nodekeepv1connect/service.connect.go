@@ -63,6 +63,9 @@ const (
 	// NodekeepServiceListRepositoriesProcedure is the fully-qualified name of the NodekeepService's
 	// ListRepositories RPC.
 	NodekeepServiceListRepositoriesProcedure = "/nodekeep.v1.NodekeepService/ListRepositories"
+	// NodekeepServiceListAppTemplatesProcedure is the fully-qualified name of the NodekeepService's
+	// ListAppTemplates RPC.
+	NodekeepServiceListAppTemplatesProcedure = "/nodekeep.v1.NodekeepService/ListAppTemplates"
 	// NodekeepServiceDraftAppProcedure is the fully-qualified name of the NodekeepService's DraftApp
 	// RPC.
 	NodekeepServiceDraftAppProcedure = "/nodekeep.v1.NodekeepService/DraftApp"
@@ -235,6 +238,8 @@ type NodekeepServiceClient interface {
 	ListAppVersions(context.Context, *connect.Request[v1.ListAppVersionsRequest]) (*connect.Response[v1.ListAppVersionsResponse], error)
 	// ListRepositories returns the repositories on GitHub that Nodekeep can read.
 	ListRepositories(context.Context, *connect.Request[v1.ListRepositoriesRequest]) (*connect.Response[v1.ListRepositoriesResponse], error)
+	// ListAppTemplates returns the software that Nodekeep knows how to run.
+	ListAppTemplates(context.Context, *connect.Request[v1.ListAppTemplatesRequest]) (*connect.Response[v1.ListAppTemplatesResponse], error)
 	// DraftApp proposes how to run something, and changes nothing.
 	DraftApp(context.Context, *connect.Request[v1.DraftAppRequest]) (*connect.Response[v1.DraftAppResponse], error)
 	// CheckCompose says what a Compose file describes, and what is wrong with it.
@@ -407,6 +412,13 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+NodekeepServiceListRepositoriesProcedure,
 			connect.WithSchema(nodekeepServiceMethods.ByName("ListRepositories")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		listAppTemplates: connect.NewClient[v1.ListAppTemplatesRequest, v1.ListAppTemplatesResponse](
+			httpClient,
+			baseURL+NodekeepServiceListAppTemplatesProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("ListAppTemplates")),
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
@@ -756,6 +768,7 @@ type nodekeepServiceClient struct {
 	getApp              *connect.Client[v1.GetAppRequest, v1.GetAppResponse]
 	listAppVersions     *connect.Client[v1.ListAppVersionsRequest, v1.ListAppVersionsResponse]
 	listRepositories    *connect.Client[v1.ListRepositoriesRequest, v1.ListRepositoriesResponse]
+	listAppTemplates    *connect.Client[v1.ListAppTemplatesRequest, v1.ListAppTemplatesResponse]
 	draftApp            *connect.Client[v1.DraftAppRequest, v1.DraftAppResponse]
 	checkCompose        *connect.Client[v1.CheckComposeRequest, v1.CheckComposeResponse]
 	listSecrets         *connect.Client[v1.ListSecretsRequest, v1.ListSecretsResponse]
@@ -850,6 +863,11 @@ func (c *nodekeepServiceClient) ListAppVersions(ctx context.Context, req *connec
 // ListRepositories calls nodekeep.v1.NodekeepService.ListRepositories.
 func (c *nodekeepServiceClient) ListRepositories(ctx context.Context, req *connect.Request[v1.ListRepositoriesRequest]) (*connect.Response[v1.ListRepositoriesResponse], error) {
 	return c.listRepositories.CallUnary(ctx, req)
+}
+
+// ListAppTemplates calls nodekeep.v1.NodekeepService.ListAppTemplates.
+func (c *nodekeepServiceClient) ListAppTemplates(ctx context.Context, req *connect.Request[v1.ListAppTemplatesRequest]) (*connect.Response[v1.ListAppTemplatesResponse], error) {
+	return c.listAppTemplates.CallUnary(ctx, req)
 }
 
 // DraftApp calls nodekeep.v1.NodekeepService.DraftApp.
@@ -1117,6 +1135,8 @@ type NodekeepServiceHandler interface {
 	ListAppVersions(context.Context, *connect.Request[v1.ListAppVersionsRequest]) (*connect.Response[v1.ListAppVersionsResponse], error)
 	// ListRepositories returns the repositories on GitHub that Nodekeep can read.
 	ListRepositories(context.Context, *connect.Request[v1.ListRepositoriesRequest]) (*connect.Response[v1.ListRepositoriesResponse], error)
+	// ListAppTemplates returns the software that Nodekeep knows how to run.
+	ListAppTemplates(context.Context, *connect.Request[v1.ListAppTemplatesRequest]) (*connect.Response[v1.ListAppTemplatesResponse], error)
 	// DraftApp proposes how to run something, and changes nothing.
 	DraftApp(context.Context, *connect.Request[v1.DraftAppRequest]) (*connect.Response[v1.DraftAppResponse], error)
 	// CheckCompose says what a Compose file describes, and what is wrong with it.
@@ -1285,6 +1305,13 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 		NodekeepServiceListRepositoriesProcedure,
 		svc.ListRepositories,
 		connect.WithSchema(nodekeepServiceMethods.ByName("ListRepositories")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceListAppTemplatesHandler := connect.NewUnaryHandler(
+		NodekeepServiceListAppTemplatesProcedure,
+		svc.ListAppTemplates,
+		connect.WithSchema(nodekeepServiceMethods.ByName("ListAppTemplates")),
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
@@ -1640,6 +1667,8 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 			nodekeepServiceListAppVersionsHandler.ServeHTTP(w, r)
 		case NodekeepServiceListRepositoriesProcedure:
 			nodekeepServiceListRepositoriesHandler.ServeHTTP(w, r)
+		case NodekeepServiceListAppTemplatesProcedure:
+			nodekeepServiceListAppTemplatesHandler.ServeHTTP(w, r)
 		case NodekeepServiceDraftAppProcedure:
 			nodekeepServiceDraftAppHandler.ServeHTTP(w, r)
 		case NodekeepServiceCheckComposeProcedure:
@@ -1781,6 +1810,10 @@ func (UnimplementedNodekeepServiceHandler) ListAppVersions(context.Context, *con
 
 func (UnimplementedNodekeepServiceHandler) ListRepositories(context.Context, *connect.Request[v1.ListRepositoriesRequest]) (*connect.Response[v1.ListRepositoriesResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListRepositories is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) ListAppTemplates(context.Context, *connect.Request[v1.ListAppTemplatesRequest]) (*connect.Response[v1.ListAppTemplatesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListAppTemplates is not implemented"))
 }
 
 func (UnimplementedNodekeepServiceHandler) DraftApp(context.Context, *connect.Request[v1.DraftAppRequest]) (*connect.Response[v1.DraftAppResponse], error) {

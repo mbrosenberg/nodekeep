@@ -1,0 +1,18 @@
+services:
+  jellyfin:
+    image: jellyfin/jellyfin:12.4
+    mem_limit: 2g
+    volumes:
+      - config:/config
+      - cache:/cache
+      # Your films, series, and music. Put the folder here in which you have them.
+      - /srv/media:/media:ro
+    healthcheck:
+      start_period: 60s
+      start_interval: 3s
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  config:
+  cache:

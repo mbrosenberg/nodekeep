@@ -7,7 +7,8 @@ on:
   push:
     branches: [main]
   pull_request:
-  # A new version of Debian or Docker, or a new vulnerability, can break what has worked.
+  # A new version of Debian or Docker, a new vulnerability, or an image that somebody has
+  # removed can break what has worked.
   # The jobs that depend on nothing but the commit stay out.
   schedule:
     - cron: "17 2 * * *"
@@ -161,6 +162,20 @@ jobs:
           sudo apt-get install --quiet --yes --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils
           sudo chmod 0666 /dev/kvm
       - run: bash test/system/run.sh ${{ matrix.mode }}
+
+  templates:
+    name: Known apps
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: make test-templates
 
   security:
     name: Security

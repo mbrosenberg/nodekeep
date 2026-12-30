@@ -17,7 +17,31 @@ This runs the real server and the real agent at <http://127.0.0.1:8080>, with st
 | `make verify` | Runs all linters and tests that need no other machine. CI runs the same. |
 | `make e2e` | Tests the web interface in a browser. Once before: `pnpm --dir web exec playwright install chromium` |
 | `make generate` | Generates the code of the contract after a change in `proto/` |
+| `make test-templates` | Checks that the images of the known apps exist for arm64 and amd64. Needs the internet. |
 | `make test-system` | Installs a release on a new Debian 13 in a container, and signs in with a passkey. Needs Docker and [GoReleaser](https://goreleaser.com). `SYSTEM=vm` uses a virtual machine. CI also does this every night, because a new version of Debian or Docker can break the installation. |
+
+## Add a known app
+
+The software that **Add app → A known app** offers is in [`internal/agent/templates`](internal/agent/templates), one folder for each app. The name of the folder becomes the name of the app.
+
+- `compose.yaml` is the Compose file. The service that answers in the browser has the name of the folder. Each image has a full version, and each container a memory limit of 2 GB at most and `no-new-privileges`. Take away more rights only if the software really works without them.
+- Nodekeep makes a random value for each `${NAME}` that ends with `_PASSWORD`, `_SECRET`, `_KEY`, or `_TOKEN`. It fills in `${NODEKEEP_HOST}` with the address, and `${OIDC_ISSUER}`, `${OIDC_CLIENT_ID}`, and `${OIDC_CLIENT_SECRET}` for the single sign-on. Other variables are not possible, because nobody answers for them.
+- `app.yaml` says the rest:
+
+| Field | Content |
+| --- | --- |
+| `title`, `text` | The name of the software, and what it is for in one sentence |
+| `port` | Where it answers in its container |
+| `everyone` | `true` if it is for everyone with an account, and not only for administrators |
+| `callbacks` | Where people come back to after a single sign-on. Without them, Nodekeep asks for the sign-in in front of the app |
+| `app_signs_in` | `true` if it has clients that cannot open a page to sign in, such as an app on a phone |
+| `where` | Where to enter the values of the single sign-on, if the Compose file cannot have them |
+| `limits` | What does not work, in one sentence. The page shows it before the start |
+| `first` | What to do in the app first. The page shows it after the start |
+
+Only software that stays inside its containers fits: no access to Docker, no network of the node, and no special rights. The images have to exist for arm64 and amd64. `make test` checks the files, and `make test-templates` asks the registries. CI does the latter every night. Start the app once for real before you open a pull request.
+
+When somebody adds the app, Nodekeep takes the newest versions with the same first number. So a template only needs a change when the software gets a new first number.
 
 ## Where things are
 

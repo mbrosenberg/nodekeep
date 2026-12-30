@@ -168,6 +168,96 @@ func TestAddAppFromGitHub(t *testing.T) {
 	}
 }
 
+func draftOfTemplate(t *testing.T, b *browser, name string) *nodekeepv1.DraftAppResponse {
+	t.Helper()
+	draft, err := b.api.DraftApp(t.Context(), connect.NewRequest(&nodekeepv1.DraftAppRequest{Source: &nodekeepv1.DraftAppRequest_Template{Template: name}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return draft.Msg
+}
+
+// TestAddTemplate adds software that Nodekeep knows, which works without a question.
+func TestAddTemplate(t *testing.T) {
+	s, b := admin(t)
+	list, err := b.api.ListAppTemplates(t.Context(), connect.NewRequest(&nodekeepv1.ListAppTemplatesRequest{}))
+	if err != nil || !slices.ContainsFunc(list.Msg.GetTemplates(), func(template *nodekeepv1.AppTemplate) bool {
+		return template.GetName() == "homebox" && template.GetTitle() == "Homebox" && template.GetText() != ""
+	}) {
+		t.Fatalf("templates = %v, %v", list, err)
+	}
+	if _, err := b.api.DraftApp(t.Context(), connect.NewRequest(&nodekeepv1.DraftAppRequest{Source: &nodekeepv1.DraftAppRequest_Template{Template: "../homebox"}})); connect.CodeOf(err) != connect.CodeNotFound {
+		t.Errorf("an unknown template: %v", err)
+	}
+
+	draft := draftOfTemplate(t, b, "homebox")
+	app := draft.GetApp()
+	route := app.GetRoutes()[0]
+	if !strings.Contains(app.GetCompose(), "homebox:0.99.0-rootless\n") || draft.GetLimits() == "" || len(app.GetSignOn().GetCallbacks()) != 1 {
+		t.Errorf("draft = %v", draft)
+	}
+	if route.GetHost() != "homebox.home.example.dev" || route.GetContainer() != "homebox" || route.GetPort() != 7745 || route.GetAccess() != nodekeepv1.Access_ACCESS_EVERYONE || route.GetAppSignsIn() {
+		t.Errorf("route = %v", route)
+	}
+	for _, variable := range app.GetComposition().GetVariables() {
+		if variable.GetHasValue() == variable.GetSignOn() {
+			t.Errorf("variable = %v", variable)
+		}
+	}
+
+	request := &nodekeepv1.AddApp{Name: "homebox", Title: "Homebox", Compose: app.GetCompose(), Template: "homebox", Callbacks: app.GetSignOn().GetCallbacks()}
+	if got := b.refused(addApp(&nodekeepv1.AddApp{Name: "homebox", Compose: app.GetCompose(), Template: "homebox"})); !strings.Contains(got, "needs an address") {
+		t.Errorf("without an address: %s", got)
+	}
+	route.Host, route.AppSignsIn = "things.home.example.dev", true
+	request.Route = route
+	route.Internet = true
+	if got := b.plan(addApp(request)).GetWarnings(); !slices.ContainsFunc(got, func(warning string) bool { return strings.HasPrefix(warning, "Everyone on the internet can open it.") }) {
+		t.Errorf("warnings on the internet: %v", got)
+	}
+	route.Internet = false
+	b.must(addApp(request))
+	container, values := s.Engine.Find("homebox"), s.Vault.Get(vault.App("homebox"))
+	if container == nil || container.Environment["HBOX_OPTIONS_HOSTNAME"] != "things.home.example.dev" || len(values["API_KEY_SECRET"]) < 32 || container.Environment["HBOX_AUTH_API_KEY_PEPPER"] != values["API_KEY_SECRET"] {
+		t.Fatalf("container = %+v", container)
+	}
+	if got := b.app("homebox"); strings.Contains(got.GetCompose(), "NODEKEEP_HOST") || !got.GetRoutes()[0].GetAppSignsIn() || !got.GetSignOn().GetUsed() {
+		t.Errorf("app = %v", got)
+	}
+
+	// Its address is an ordinary setting afterwards.
+	plan := b.plan(&nodekeepv1.Change{Change: &nodekeepv1.Change_SetRoute{SetRoute: &nodekeepv1.SetRoute{Host: "things.home.example.dev", Route: &nodekeepv1.Route{
+		Host: "homebox.home.example.dev", Container: "homebox", Port: 7745, Access: nodekeepv1.Access_ACCESS_EVERYONE,
+	}}}})
+	if got := strings.Join(plan.GetWarnings(), " "); !strings.Contains(got, "still has the address things.home.example.dev") {
+		t.Errorf("warnings for another address: %s", got)
+	}
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_EditApp{EditApp: &nodekeepv1.EditApp{
+		Name: "homebox", Version: 1, Compose: strings.ReplaceAll(b.app("homebox").GetCompose(), "things.home.example.dev", "${NODEKEEP_HOST}") + "# mine\n",
+	}}})
+	if got := b.app("homebox").GetCompose(); !strings.Contains(got, "HBOX_OPTIONS_HOSTNAME: things.home.example.dev") {
+		t.Errorf("the edited file is\n%s", got)
+	}
+}
+
+// TestTemplateWithItsOwnSignOn checks software that takes the values of its single sign-on in its
+// own settings only.
+func TestTemplateWithItsOwnSignOn(t *testing.T) {
+	_, b := admin(t)
+	draft := draftOfTemplate(t, b, "audiobookshelf")
+	app := draft.GetApp()
+	if !app.GetRoutes()[0].GetAppSignsIn() {
+		t.Errorf("route = %v", app.GetRoutes()[0])
+	}
+	plan := b.must(addApp(&nodekeepv1.AddApp{Name: app.GetName(), Title: app.GetTitle(), Compose: app.GetCompose(), Template: "audiobookshelf", Callbacks: app.GetSignOn().GetCallbacks(), Route: app.GetRoutes()[0]}))
+	if !strings.Contains(plan.GetSummary(), "account of the administrator") {
+		t.Errorf("summary = %s", plan.GetSummary())
+	}
+	if signOn := b.app("audiobookshelf").GetSignOn(); signOn.GetUsed() || !strings.Contains(signOn.GetWhere(), "Authentication") {
+		t.Errorf("single sign-on = %v", signOn)
+	}
+}
+
 // TestDraftWithSeveralImages checks that only a service without an image that a registry has
 // gets the one that is named like the repository.
 func TestDraftWithSeveralImages(t *testing.T) {

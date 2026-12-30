@@ -25,6 +25,48 @@ test('adds an app from an image, and removes it', async ({ page }) => {
   await expect(page.getByRole('row', { name: /^Links/ })).toHaveCount(0)
 })
 
+test('adds a known app, and asks for nothing', async ({ page }) => {
+  await signIn(page, '/add-app')
+  await expect(page.getByRole('button', { name: 'Continue' })).toBeDisabled()
+  await page.getByRole('searchbox', { name: 'Find an app' }).fill('warranty')
+  await expect(page.getByRole('group', { name: 'Known apps' }).getByRole('radio')).toHaveCount(1)
+  await page.getByRole('radio', { name: /^Homebox/ }).check()
+  await page.getByRole('searchbox', { name: 'Find an app' }).fill('nothing of this')
+  await expect(page.getByRole('radio', { name: /^Homebox/ })).toBeChecked()
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page.getByRole('heading', { name: 'Set up Homebox' })).toBeVisible()
+  await expect(page.getByText('needs an email address in Nodekeep')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Secrets it asks for' })).toHaveCount(0)
+  await expect(page.getByRole('textbox', { name: 'Address' })).toHaveValue('homebox.home.example.dev')
+  await expect(page.getByRole('combobox', { name: 'Who can open it' }).locator('option:checked')).toHaveText('Everyone who has an account')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await ended(page, 'Add Homebox')
+
+  await page.goto('/apps/homebox/configuration')
+  await expect(page.getByRole('region', { name: 'Single sign-on' })).toContainText('app-homebox')
+  await page.getByRole('checkbox', { name: /^Delete its data/ }).check()
+  await page.getByRole('button', { name: 'Remove Homebox' }).click()
+  await agree(page, 'Remove Homebox?')
+  await ended(page, 'Remove Homebox')
+})
+
+test('says what is left to do in a known app', async ({ page }) => {
+  await signIn(page, '/add-app')
+  await page.getByRole('radio', { name: /^Audiobookshelf/ }).check()
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page.getByRole('checkbox', { name: /^Only the app asks for the sign-in/ })).toBeChecked()
+  await page.getByRole('button', { name: 'Save' }).click()
+  await ended(page, 'Add Audiobookshelf')
+  await expect(page.getByText('makes the account of the administrator')).toBeVisible()
+
+  await page.goto('/apps/audiobookshelf/configuration')
+  await expect(page.getByRole('region', { name: 'Single sign-on' })).toContainText('turn on OpenID Connect')
+  await page.getByRole('checkbox', { name: /^Delete its data/ }).check()
+  await page.getByRole('button', { name: 'Remove Audiobookshelf' }).click()
+  await agree(page, 'Remove Audiobookshelf?')
+  await ended(page, 'Remove Audiobookshelf')
+})
+
 test('keeps all that somebody has entered if a new app does not work', async ({ page }) => {
   await signIn(page, '/apps')
   await page.getByRole('link', { name: 'Add app' }).click()
@@ -138,6 +180,7 @@ test('adds an app with a single sign-on', async ({ page }) => {
 
 test('connects GitHub, and adds an app from a private repository', async ({ page }) => {
   await signIn(page, '/add-app')
+  await page.getByRole('radio', { name: /^A repository/ }).check()
   const token = page.getByLabel('Token for private repositories')
   await page.getByRole('textbox', { name: 'Repository' }).fill('example/budget')
   await expect(token).toHaveCount(0)
@@ -165,6 +208,7 @@ test('connects GitHub, and adds an app from a private repository', async ({ page
 
   // A token can miss a repository.
   await page.goto('/add-app')
+  await page.getByRole('radio', { name: /^A repository/ }).check()
   await page.getByRole('textbox', { name: 'Repository' }).fill('example/hidden')
   await page.getByRole('button', { name: 'Continue' }).click()
   await page.getByRole('link', { name: 'Change the token for private repositories' }).click()

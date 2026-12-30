@@ -1,0 +1,58 @@
+services:
+  paperless:
+    image: ghcr.io/paperless-ngx/paperless-ngx:3.6.3
+    mem_limit: 2g
+    environment:
+      # Works on a node without IPv6 too.
+      PAPERLESS_BIND_ADDR: 0.0.0.0
+      PAPERLESS_URL: https://${NODEKEEP_HOST}
+      PAPERLESS_SECRET_KEY: ${SECRET_KEY}
+      PAPERLESS_REDIS: redis://broker:6379
+      PAPERLESS_DBENGINE: sqlite
+      # The languages of your documents, such as deu+fra+eng. PAPERLESS_OCR_LANGUAGES installs
+      # those that are not there.
+      PAPERLESS_OCR_LANGUAGE: eng
+      # One document after the other needs less memory.
+      PAPERLESS_TASK_WORKERS: 1
+      PAPERLESS_APPS: allauth.socialaccount.providers.openid_connect
+      PAPERLESS_SOCIALACCOUNT_PROVIDERS: >-
+        {"openid_connect": {"SCOPE": ["openid", "profile", "email", "groups"], "OAUTH_PKCE_ENABLED": true,
+        "APPS": [{"provider_id": "nodekeep", "name": "Nodekeep", "client_id": "${OIDC_CLIENT_ID}",
+        "secret": "${OIDC_CLIENT_SECRET}", "settings": {"server_url": "${OIDC_ISSUER}"}}]}}
+      PAPERLESS_SOCIAL_AUTO_SIGNUP: "true"
+      PAPERLESS_DISABLE_REGULAR_LOGIN: "true"
+      PAPERLESS_REDIRECT_LOGIN_TO_SSO: "true"
+      # The administrators of Nodekeep are those of Paperless-ngx too.
+      PAPERLESS_SOCIAL_ACCOUNT_SYNC_SUPERUSER_GROUP: nodekeep-admins
+    volumes:
+      - data:/usr/src/paperless/data
+      - media:/usr/src/paperless/media
+      - consume:/usr/src/paperless/consume
+      - export:/usr/src/paperless/export
+    healthcheck:
+      start_period: 180s
+      start_interval: 3s
+    depends_on:
+      broker:
+        condition: service_healthy
+    security_opt: ["no-new-privileges:true"]
+  broker:
+    image: valkey/valkey:9.2.2-alpine
+    mem_limit: 128m
+    user: valkey
+    volumes: [broker:/data]
+    healthcheck:
+      test: [CMD, valkey-cli, ping]
+      interval: 30s
+      start_period: 30s
+      start_interval: 1s
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  data:
+  media:
+  consume:
+  export:
+  broker:

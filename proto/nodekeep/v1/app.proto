@@ -48,6 +48,8 @@ message SignOn {
   repeated Setting variables = 2;
   // Whether the app uses the variables, or reads its secrets from OpenBao itself.
   bool used = 3;
+  // Where the app takes the values in its own settings, in a sentence. Empty if nobody knows.
+  string where = 4;
 }
 
 // SetSignOn turns on the single sign-on of an app, or changes its callbacks.
@@ -108,7 +110,7 @@ message Setting {
 
 message Variable {
   string name = 1;
-  // Whether OpenBao has a value, or the file has a default.
+  // Whether OpenBao or Nodekeep has a value, or the file has a default.
   bool has_value = 2;
   // Whether the single sign-on of the app gives it a value.
   bool sign_on = 3;
@@ -173,6 +175,21 @@ message Repository {
   google.protobuf.Timestamp push_time = 4;
 }
 
+message ListAppTemplatesRequest {}
+
+message ListAppTemplatesResponse {
+  // By title.
+  repeated AppTemplate templates = 1;
+}
+
+// AppTemplate is software of others that Nodekeep knows how to run.
+message AppTemplate {
+  string name = 1;
+  string title = 2;
+  // What it is for, in a sentence.
+  string text = 3;
+}
+
 message DraftAppRequest {
   oneof source {
     // Repository on GitHub, by name or address.
@@ -183,6 +200,8 @@ message DraftAppRequest {
     string compose = 3;
     // Name of a container that nobody manages. All of its project come along.
     string container = 4;
+    // Name of a template.
+    string template = 5;
   }
 }
 
@@ -193,6 +212,8 @@ message DraftAppResponse {
   string workflow = 2;
   // The containers that the app would replace.
   repeated string replaces = 3;
+  // What does not work, or works in another way than people expect. Empty if there is nothing.
+  string limits = 4;
 }
 
 // AddApp starts a new app.
@@ -211,6 +232,8 @@ message AddApp {
   string take_over = 8;
   // The callbacks of its single sign-on, as in SetSignOn. Empty if the app needs none.
   repeated string callbacks = 9;
+  // Name of the template that the app comes from. It makes random values for its variables.
+  string template = 10;
 }
 
 // EditApp replaces the Compose file of an app.

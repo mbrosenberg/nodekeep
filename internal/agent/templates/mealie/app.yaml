@@ -1,0 +1,6 @@
+title: Mealie
+text: Keeps your recipes, plans the meals, and writes the shopping list.
+port: 9000
+everyone: true
+callbacks: [/login]
+limits: Everyone who uses it needs an email address in Nodekeep.

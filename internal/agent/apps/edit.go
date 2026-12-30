@@ -158,6 +158,15 @@ func (f *File) Services() []string {
 	return names
 }
 
+// HostVariable stands for the address of an app in its Compose file. Nodekeep writes the address
+// there as soon as it saves the file.
+const HostVariable = "NODEKEEP_HOST"
+
+// WithHost returns a Compose file with the address in the place of HostVariable.
+func WithHost(content, host string) string {
+	return strings.ReplaceAll(content, "${"+HostVariable+"}", host)
+}
+
 // Images returns the images as the file names them, sorted.
 func (f *File) Images() []string {
 	var images []string

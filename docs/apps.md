@@ -4,6 +4,7 @@ An app is one Compose file with one or more containers. Under **Apps → Add app
 
 | Source | What Nodekeep does |
 | --- | --- |
+| A known app | Has all that popular software needs: its Compose file, random secrets, and a single sign-on if the software supports one. See [Known apps](#known-apps). |
 | A repository on GitHub | Takes `compose.yaml` of the latest release, or the image that GitHub has built from the `Dockerfile`. Public repositories need no token. If Nodekeep cannot see a repository, the page asks for the one for private repositories. |
 | An image | Writes the Compose file for you, with a volume for each folder that the image declares. A private image on ghcr.io needs a token too. |
 | A Compose file | Uses it as it is |
@@ -47,6 +48,24 @@ volumes:
 - **A health check.** Nodekeep waits for it after each change, and goes back if it fails. Without one, a container only has to keep running.
 - **A memory limit.** One app then cannot take the memory of all others.
 - **No `ports`.** Visitors come through the address of the app. A published port gets past the sign-in.
+
+## Known apps
+
+Nodekeep knows how to run these apps. Choose one, look at the address and at who can open it, and press `Save`. It asks for no password: it makes the secrets itself.
+
+| App | Sign-in |
+| --- | --- |
+| Actual Budget, Forgejo, Homebox, Mealie, Nextcloud, Paperless-ngx, Vaultwarden | Single sign-on, from the start |
+| Audiobookshelf, Immich | Single sign-on, after you have entered its values in the app. Its page under **Configuration** has them, and says where they belong |
+| FreshRSS, Jellyfin, Uptime Kuma | Nodekeep asks for the sign-in in front of the app |
+
+- **The version** is the newest one with the first number that the Compose file was made for. A database stays with the version that the app supports.
+- **After that, it is an app like any other.** You can change its Compose file, and it gets the same checks, updates, and backups.
+- **What is left to do**, such as the first account, stands on the page of the run when the app has started. If an app gives the rights of an administrator to whoever comes first, open it at once.
+
+## The address in the Compose file
+
+Many apps need to know their own address. Write `${NODEKEEP_HOST}` for it, such as in `https://${NODEKEEP_HOST}/`. When you save the file, Nodekeep puts the address of the app there. If you change the address later, change it in the file too. Nodekeep reminds you.
 
 ## Secrets
 

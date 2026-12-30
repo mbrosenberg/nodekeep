@@ -1,0 +1,54 @@
+services:
+  forgejo:
+    image: data.forgejo.org/forgejo/forgejo:17.0.5-rootless
+    mem_limit: 512m
+    command: [sh, /start.sh]
+    environment:
+      FORGEJO__server__DOMAIN: ${NODEKEEP_HOST}
+      FORGEJO__server__ROOT_URL: https://${NODEKEEP_HOST}/
+      # Traefik passes on web pages only, so Git uses HTTPS too.
+      FORGEJO__server__DISABLE_SSH: "true"
+      FORGEJO__security__INSTALL_LOCK: "true"
+      FORGEJO__security__SECRET_KEY: ${SECRET_KEY}
+      FORGEJO__service__ALLOW_ONLY_EXTERNAL_REGISTRATION: "true"
+      FORGEJO__service__ENABLE_INTERNAL_SIGNIN: "false"
+      # Nobody sees anything without an account.
+      FORGEJO__service__REQUIRE_SIGNIN_VIEW: "true"
+      FORGEJO__oauth2_client__ENABLE_AUTO_REGISTRATION: "true"
+      FORGEJO__oauth2_client__USERNAME: nickname
+      FORGEJO__openid__ENABLE_OPENID_SIGNIN: "false"
+      FORGEJO__openid__ENABLE_OPENID_SIGNUP: "false"
+      OIDC_ISSUER: ${OIDC_ISSUER}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET}
+    configs:
+      - source: start
+        target: /start.sh
+    volumes: [data:/var/lib/gitea]
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, --output, /dev/null, "http://localhost:3000/api/healthz"]
+      interval: 60s
+      start_period: 120s
+      start_interval: 3s
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+configs:
+  # Forgejo has its single sign-on in the database. Each start brings the values there, so that
+  # a new secret gets there too.
+  start:
+    content: |
+      set -e
+      forgejo migrate
+      id=$$(forgejo admin auth list | awk '$$2 == "Nodekeep" { print $$1 }')
+      if [ -n "$$id" ]; then set -- update-oauth --id "$$id"; else set -- add-oauth; fi
+      forgejo admin auth "$$@" --name Nodekeep --provider openidConnect \
+        --key "$$OIDC_CLIENT_ID" --secret "$$OIDC_CLIENT_SECRET" \
+        --auto-discover-url "$$OIDC_ISSUER/.well-known/openid-configuration" \
+        --scopes email --scopes profile --scopes groups --group-claim-name groups --admin-group nodekeep-admins \
+        --skip-local-2fa ||
+        echo "The single sign-on does not work yet. Restart the app to try again."
+      exec forgejo web
+
+volumes:
+  data:
