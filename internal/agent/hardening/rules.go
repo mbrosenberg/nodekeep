@@ -449,7 +449,7 @@ var kernelRules = []Rule{
 		}
 		for _, file := range n.glob("/sys/class/net/*/wireless") {
 			if strings.Contains(routes, strings.Split(file, "/")[4]+"\t00000000\t") {
-				d.Blocked = "The node itself uses Wi-Fi."
+				d.Blocked = "The node itself uses Wi-Fi. Connect it with a cable first."
 			}
 		}
 		d.do("turn off Wi-Fi", []string{"rfkill", "block", "wlan"}, []string{"rfkill", "unblock", "wlan"})
@@ -457,22 +457,34 @@ var kernelRules = []Rule{
 	}},
 }
 
-// canAudit reports whether the kernel can record what happens, and blocks the rule if not.
-func (n *Node) canAudit(d *Draft) bool {
+// needsAudit blocks the rule if the kernel cannot record what happens.
+func (d *Draft) needsAudit() error {
+	n := d.node
+	options, _, err := n.read("/proc/cmdline")
 	switch {
+	case err != nil:
+		return err
 	case !n.exists("/proc/self/loginuid"):
-		d.Blocked = "This kernel has no audit log. Accept the rule."
+		d.impossible("The kernel of this node has no audit log.")
 	case n.isContainer():
-		d.Blocked = "This node is a container. Its host has the audit log. Accept the rule."
+		d.impossible("This node is a container. The audit log belongs to its host.")
+	default:
+		// Other options after it do not turn the audit log on again.
+		for _, option := range strings.Fields(options) {
+			if strings.EqualFold(option, "audit=0") || strings.EqualFold(option, "audit=off") {
+				d.Blocked = fmt.Sprintf("The node starts with %q, which turns off the audit log. Take it out of %s, and restart the node.", option, n.startOptions())
+				break
+			}
+		}
 	}
-	return d.Blocked == ""
+	return nil
 }
 
 // audited returns the check that the audit log has rules.
 func audited(rules ...string) func(*Node, *Draft) error {
 	return func(n *Node, d *Draft) error {
-		if !n.canAudit(d) {
-			return nil
+		if err := d.needsAudit(); err != nil || d.Blocked != "" {
+			return err
 		}
 		// One path that the kernel does not find would stop all rules after it.
 		known := slices.DeleteFunc(slices.Clone(rules), func(rule string) bool {
@@ -514,9 +526,9 @@ var auditRules = []Rule{
 	{ID: "audit-time", Group: Audit, Title: "Record changes to the time", Why: "A wrong time makes every log worthless", check: audited(append(calls("time", people, "adjtimex", "settimeofday", "clock_settime"), watch("time", "/etc/localtime")...)...)},
 	{ID: "audit-network", Group: Audit, Title: "Record changes to the network", Why: "You see who has changed the name of the node", check: audited(append(calls("network", people, "sethostname", "setdomainname"), watch("network", "/etc/hosts", "/etc/hostname", "/etc/issue", "/etc/issue.net")...)...)},
 	{ID: "audit-policy", Group: Audit, Title: "Record changes to AppArmor", Why: "You see it if a program gets more rights", check: audited(watch("policy", "/etc/apparmor", "/etc/apparmor.d")...)},
-	{ID: "audit-size", Group: Audit, Title: "Keep the audit log, up to 200 MB", Why: "It goes back far enough, and does not fill the disk", check: func(n *Node, d *Draft) error {
-		if !n.canAudit(d) {
-			return nil
+	{ID: "audit-size", Group: Audit, Title: "Keep the audit log, up to 200 MB", Why: "It goes back far enough, and does not fill the disk", check: func(_ *Node, d *Draft) error {
+		if err := d.needsAudit(); err != nil || d.Blocked != "" {
+			return err
 		}
 		return cmp.Or(
 			d.installed("auditd"),
