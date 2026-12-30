@@ -58,12 +58,27 @@ func (h *Host) MakeNode() error {
 		file := filepath.Join(h.Root, name)
 		failed = errors.Join(failed, os.MkdirAll(filepath.Dir(file), 0o750), os.WriteFile(file, []byte(content), 0o600))
 	}
+	// The files belong to whoever runs the tests, who needs an account like everybody else.
+	if id := os.Getuid(); id != 0 && id != 1000 {
+		failed = errors.Join(failed, appendTo(filepath.Join(h.Root, "etc/passwd"), fmt.Sprintf("tester:x:%d:%d::/nonexistent:/usr/sbin/nologin\n", id, os.Getgid())))
+	}
+	if id := os.Getgid(); id != 0 && id != 1000 {
+		failed = errors.Join(failed, appendTo(filepath.Join(h.Root, "etc/group"), fmt.Sprintf("tester:x:%d:\n", id)))
+	}
 	zone := filepath.Join(h.Root, "etc/localtime")
 	if _, err := os.Lstat(zone); err != nil {
 		failed = errors.Join(failed, os.Symlink("/usr/share/zoneinfo/Europe/Zurich", zone))
 	}
 	// Everybody can read it, which one of the rules does not like.
 	return errors.Join(failed, os.Chmod(filepath.Join(h.Root, "var/log/dpkg.log"), 0o644)) //nolint:gosec // The same.
+}
+
+func appendTo(name, text string) error {
+	content, err := os.ReadFile(name)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(name, append(content, text...), 0o600)
 }
 
 // sshSettings answers like "sshd -G": the first value of a setting counts.

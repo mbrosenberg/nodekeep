@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/hardening.proto.
  */
 export const file_nodekeep_v1_hardening: GenFile = /*@__PURE__*/
-  fileDesc("Chtub2Rla2VlcC92MS9oYXJkZW5pbmcucHJvdG8SC25vZGVrZWVwLnYxIhYKFExpc3RIYXJkZW5pbmdSZXF1ZXN0InIKFUxpc3RIYXJkZW5pbmdSZXNwb25zZRIpCgVydWxlcxgBIAMoCzIaLm5vZGVrZWVwLnYxLkhhcmRlbmluZ1J1bGUSLgoKY2hlY2tfdGltZRgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAipQEKDUhhcmRlbmluZ1J1bGUSCgoCaWQYASABKAkSDQoFZ3JvdXAYAiABKAkSDQoFdGl0bGUYAyABKAkSCwoDd2h5GAQgASgJEioKBXN0YXRlGAUgASgOMhsubm9kZWtlZXAudjEuSGFyZGVuaW5nU3RhdGUSDgoGcmVhc29uGAYgASgJEg8KB2Nhbl9maXgYByABKAgSEAoIcHJvYmxlbXMYCCADKAkiEAoOQ2hlY2tIYXJkZW5pbmciIAoMRml4SGFyZGVuaW5nEhAKCHJ1bGVfaWRzGAEgAygJIiMKEFJlc3RvcmVIYXJkZW5pbmcSDwoHa2VwdF9pZBgBIAEoCSJECg9BY2NlcHRIYXJkZW5pbmcSDwoHcnVsZV9pZBgBIAEoCRIQCghhY2NlcHRlZBgCIAEoCBIOCgZyZWFzb24YAyABKAkqpQEKDkhhcmRlbmluZ1N0YXRlEh8KG0hBUkRFTklOR19TVEFURV9VTlNQRUNJRklFRBAAEh0KGUhBUkRFTklOR19TVEFURV9GVUxGSUxMRUQQARIYChRIQVJERU5JTkdfU1RBVEVfT1BFThACEhwKGEhBUkRFTklOR19TVEFURV9BQ0NFUFRFRBADEhsKF0hBUkRFTklOR19TVEFURV9SRVNUQVJUEARCRVpDZ2l0aHViLmNvbS9tYnJvc2VuYmVyZy9ub2Rla2VlcC9pbnRlcm5hbC9nZW4vbm9kZWtlZXAvdjE7bm9kZWtlZXB2MWIGcHJvdG8z", [file_google_protobuf_timestamp]);
+  fileDesc("Chtub2Rla2VlcC92MS9oYXJkZW5pbmcucHJvdG8SC25vZGVrZWVwLnYxIhYKFExpc3RIYXJkZW5pbmdSZXF1ZXN0InIKFUxpc3RIYXJkZW5pbmdSZXNwb25zZRIpCgVydWxlcxgBIAMoCzIaLm5vZGVrZWVwLnYxLkhhcmRlbmluZ1J1bGUSLgoKY2hlY2tfdGltZRgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAixQEKDUhhcmRlbmluZ1J1bGUSCgoCaWQYASABKAkSDQoFZ3JvdXAYAiABKAkSDQoFdGl0bGUYAyABKAkSCwoDd2h5GAQgASgJEioKBXN0YXRlGAUgASgOMhsubm9kZWtlZXAudjEuSGFyZGVuaW5nU3RhdGUSDgoGcmVhc29uGAYgASgJEg8KB2Nhbl9maXgYByABKAgSEAoIcHJvYmxlbXMYCCADKAkSDwoHZWZmZWN0cxgJIAMoCRINCgVsaW5lcxgKIAMoCSIQCg5DaGVja0hhcmRlbmluZyIgCgxGaXhIYXJkZW5pbmcSEAoIcnVsZV9pZHMYASADKAkiIwoQUmVzdG9yZUhhcmRlbmluZxIPCgdrZXB0X2lkGAEgASgJIkUKD0FjY2VwdEhhcmRlbmluZxIQCghydWxlX2lkcxgBIAMoCRIQCghhY2NlcHRlZBgCIAEoCBIOCgZyZWFzb24YAyABKAkqpQEKDkhhcmRlbmluZ1N0YXRlEh8KG0hBUkRFTklOR19TVEFURV9VTlNQRUNJRklFRBAAEh0KGUhBUkRFTklOR19TVEFURV9GVUxGSUxMRUQQARIYChRIQVJERU5JTkdfU1RBVEVfT1BFThACEhwKGEhBUkRFTklOR19TVEFURV9BQ0NFUFRFRBADEhsKF0hBUkRFTklOR19TVEFURV9SRVNUQVJUEARCRVpDZ2l0aHViLmNvbS9tYnJvc2VuYmVyZy9ub2Rla2VlcC9pbnRlcm5hbC9nZW4vbm9kZWtlZXAvdjE7bm9kZWtlZXB2MWIGcHJvdG8z", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message nodekeep.v1.ListHardeningRequest
@@ -108,6 +108,21 @@ export type HardeningRule = Message<"nodekeep.v1.HardeningRule"> & {
    * @generated from field: repeated string problems = 8;
    */
   problems: string[];
+
+  /**
+   * What the user has to know before a fix, in short sentences.
+   *
+   * @generated from field: repeated string effects = 9;
+   */
+  effects: string[];
+
+  /**
+   * What a fix changes: the name of a file or a setting, and below it the lines that differ,
+   * with "-" or "+" in front.
+   *
+   * @generated from field: repeated string lines = 10;
+   */
+  lines: string[];
 };
 
 /**
@@ -139,8 +154,6 @@ export const CheckHardeningSchema: GenMessage<CheckHardening> = /*@__PURE__*/
  */
 export type FixHardening = Message<"nodekeep.v1.FixHardening"> & {
   /**
-   * Empty for all that are open.
-   *
    * @generated from field: repeated string rule_ids = 1;
    */
   ruleIds: string[];
@@ -173,15 +186,15 @@ export const RestoreHardeningSchema: GenMessage<RestoreHardening> = /*@__PURE__*
   messageDesc(file_nodekeep_v1_hardening, 5);
 
 /**
- * AcceptHardening leaves a rule open for a reason, or ends that.
+ * AcceptHardening leaves rules open for a reason, or ends that.
  *
  * @generated from message nodekeep.v1.AcceptHardening
  */
 export type AcceptHardening = Message<"nodekeep.v1.AcceptHardening"> & {
   /**
-   * @generated from field: string rule_id = 1;
+   * @generated from field: repeated string rule_ids = 1;
    */
-  ruleId: string;
+  ruleIds: string[];
 
   /**
    * @generated from field: bool accepted = 2;
@@ -189,7 +202,7 @@ export type AcceptHardening = Message<"nodekeep.v1.AcceptHardening"> & {
   accepted: boolean;
 
   /**
-   * Empty if the rule is not accepted any more.
+   * Empty if the rules are not accepted any more.
    *
    * @generated from field: string reason = 3;
    */

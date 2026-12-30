@@ -55,6 +55,8 @@ type Finding struct {
 	Blocked string `json:"blocked,omitempty"`
 	// Restart tells that it holds after the next restart of the node.
 	Restart bool `json:"restart,omitempty"`
+	// Failed tells that nobody knows whether it holds, because the check did not work.
+	Failed bool `json:"-"`
 }
 
 // Holds reports whether the rule is fulfilled.
@@ -64,6 +66,50 @@ func (f Finding) Holds() bool {
 
 // Fixable reports whether Nodekeep can do something.
 func (f Finding) Fixable() bool { return len(f.Changes) > 0 && f.Blocked == "" }
+
+// Notes are what the user has to know before a fix, whatever it changes.
+func (r Rule) Notes() []string {
+	var notes []string
+	if r.Warning != "" {
+		notes = append(notes, r.Warning)
+	}
+	if r.SignIn {
+		notes = append(notes, "It goes back by itself unless you press Keep.")
+	}
+	return notes
+}
+
+// Effects says what a fix does besides its changes, in short sentences.
+func (n *Node) Effects(changes []Change, restart bool) []string {
+	var effects []string
+	install, remove := Packages(changes)
+	if len(install) > 0 {
+		effects = append(effects, "It installs "+strings.Join(install, ", ")+".")
+	}
+	if len(remove) > 0 {
+		effects = append(effects, "It removes "+strings.Join(remove, ", ")+".")
+	}
+	return append(effects, n.Restarts(changes, restart)...)
+}
+
+// Restarts says what has to restart for changes, and when. restart tells that they need one of
+// the node.
+func (n *Node) Restarts(changes []Change, restart bool) []string {
+	var sentences []string
+	if slices.ContainsFunc(changes, Change.RestartsDocker) {
+		// Without this setting, a restart would stop all containers, so there is none.
+		keys, err := n.dockerKeys()
+		if err == nil && string(keys[liveRestore]) == "true" || slices.ContainsFunc(changes, func(c Change) bool { return c.Key == liveRestore }) {
+			sentences = append(sentences, "Docker restarts, while the containers go on.")
+		} else {
+			sentences = append(sentences, "Docker uses it after its next restart, or at once together with “Containers go on while Docker restarts”.")
+		}
+	}
+	if restart {
+		sentences = append(sentences, "It holds after the next restart of the node.")
+	}
+	return sentences
+}
 
 // Find returns the rule with an ID.
 func Find(id string) (Rule, bool) {
@@ -89,7 +135,7 @@ func (n *Node) Check(ctx context.Context, rules []Rule) ([]Finding, error) {
 				err = fmt.Errorf("this cannot be checked: %w", err)
 			}
 			// The other rules are worth it.
-			draft.Finding = Finding{Rule: rule, Blocked: err.Error()}
+			draft.Finding = Finding{Rule: rule, Blocked: err.Error(), Failed: true}
 		}
 		findings = append(findings, draft.Finding)
 	}

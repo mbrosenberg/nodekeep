@@ -4,10 +4,13 @@ import (
 	"cmp"
 	"fmt"
 	"io/fs"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 )
 
 // off returns the check that services do not run.
@@ -142,7 +145,7 @@ var fileRules = []Rule{
 				continue
 			}
 			if !n.exists(user.Home) {
-				d.found("%s has no home directory.", user.Name)
+				d.found("%s has no home directory. Run \"mkhomedir_helper %s\", or remove the account.", user.Name, user.Name)
 				continue
 			}
 			own := Owner{user.UID, Any}
@@ -212,6 +215,9 @@ var fileRules = []Rule{
 		}
 		if found.moreUnowned > 0 {
 			d.found("%d more files are like that.", found.moreUnowned)
+		}
+		if len(found.unowned) > 0 {
+			d.found("Give them to somebody with chown, or remove them.")
 		}
 		return nil
 	}},
@@ -285,8 +291,34 @@ func (n *Node) look() (*disk, error) {
 // containerData are the directories whose files belong to users inside containers.
 var containerData = []string{"/var/lib/docker", "/var/lib/containerd", "/var/lib/nodekeep", "/var/lib/containers"}
 
+// ofSystem reports whether a folder has files of the node itself, also if a container can write
+// there, such as one that watches the node or backs it up.
+func ofSystem(folder string) bool {
+	return path.Dir(folder) == "/home" ||
+		slices.ContainsFunc([]string{"/boot", "/etc", "/root", "/usr"}, func(system string) bool { return host.Within(folder, system) }) ||
+		slices.ContainsFunc([]string{"/boot", "/etc", "/home", "/opt", "/root", "/srv", "/usr", "/var/lib", "/var/log"}, func(system string) bool { return host.Within(system, folder) })
+}
+
+// containerFolders returns the folders whose files belong to containers.
+func (n *Node) containerFolders() ([]string, error) {
+	containers, err := n.containers()
+	theirs := slices.Clone(containerData)
+	for _, container := range containers {
+		for _, folder := range container.Folders {
+			if !ofSystem(folder) {
+				theirs = append(theirs, folder)
+			}
+		}
+	}
+	return theirs, err
+}
+
 // walk calls visit for each file on the disks of the node, without those of containers.
 func (n *Node) walk(visit func(path string, info fs.FileInfo)) error {
+	theirs, err := n.containerFolders()
+	if err != nil {
+		return err
+	}
 	content, _, err := n.read("/proc/self/mounts")
 	if err != nil {
 		return err
@@ -298,6 +330,9 @@ func (n *Node) walk(visit func(path string, info fs.FileInfo)) error {
 		}
 	}
 	for _, place := range places {
+		if slices.ContainsFunc(theirs, func(folder string) bool { return host.Within(place, folder) }) {
+			continue
+		}
 		var disk uint64
 		err := filepath.WalkDir(n.path(place), func(path string, entry fs.DirEntry, err error) error {
 			if n.ctx.Err() != nil {
@@ -307,8 +342,11 @@ func (n *Node) walk(visit func(path string, info fs.FileInfo)) error {
 				return nil //nolint:nilerr // Files come and go meanwhile.
 			}
 			name := "/" + strings.TrimPrefix(strings.TrimPrefix(path, n.Root), "/")
-			if entry.IsDir() && slices.Contains(containerData, name) {
-				return filepath.SkipDir
+			if slices.Contains(theirs, name) {
+				if entry.IsDir() {
+					return filepath.SkipDir
+				}
+				return nil
 			}
 			info, err := entry.Info()
 			if err != nil {
@@ -373,7 +411,7 @@ func (d *Draft) mounted(path string, wanted ...string) error {
 			return err
 		}
 	case len(missing) > 0:
-		d.Blocked = "/etc/fstab does not say how " + path + " is mounted."
+		d.Blocked = "/etc/fstab does not say how " + path + " is mounted. Add a line for it there, and check again."
 		return nil
 	}
 	if len(missing) > 0 {
@@ -416,9 +454,9 @@ var bootRules = []Rule{
 		},
 	},
 	{ID: "automount", Group: Boot, Title: "Nothing opens a disk by itself", Why: "Nobody can start something with a stick", check: off("autofs.service", "udisks2.service")},
-	{ID: "apparmor", Group: Boot, Title: "AppArmor limits programs", Why: "A program that was broken into does not get further", Warning: "It works after the next restart of the node.", check: func(n *Node, d *Draft) error {
+	{ID: "apparmor", Group: Boot, Title: "AppArmor limits programs", Why: "A program that was broken into does not get further", check: func(n *Node, d *Draft) error {
 		if n.isContainer() {
-			d.Blocked = "This node is a container. Its host has AppArmor."
+			d.Blocked = "This node is a container. Its host has AppArmor. Accept the rule."
 			return nil
 		}
 		if err := d.installed("apparmor", "apparmor-utils"); err != nil {
@@ -437,16 +475,16 @@ var bootRules = []Rule{
 		case err != nil:
 			return err
 		case !known:
-			d.Blocked = "This kernel has no AppArmor."
-		case isPi && !strings.Contains(content, options):
-			before, _, _ := strings.Cut(content, "\n")
-			d.add(Change{Kind: kindLine, Path: pi, Before: before, After: strings.TrimSpace(before) + " " + options})
+			d.Blocked = "This kernel has no AppArmor. Accept the rule."
 		case isPi:
 			d.Restart = true
+			if !strings.Contains(content, options) {
+				before, _, _ := strings.Cut(content, "\n")
+				d.add(Change{Kind: kindLine, Path: pi, Before: before, After: strings.TrimSpace(before) + " " + options})
+			}
 		case n.exists("/etc/default/grub"):
-			err := d.own("/etc/default/grub.d/nodekeep-apparmor.cfg", fmt.Sprintf(`GRUB_CMDLINE_LINUX="$GRUB_CMDLINE_LINUX %s"`, options))
-			d.Restart = err == nil && len(d.Changes) == 0
-			return err
+			d.Restart = true
+			return d.own("/etc/default/grub.d/nodekeep-apparmor.cfg", fmt.Sprintf(`GRUB_CMDLINE_LINUX="$GRUB_CMDLINE_LINUX %s"`, options))
 		default:
 			d.Blocked = "Nodekeep does not know how this node starts."
 		}
@@ -465,7 +503,7 @@ var bootRules = []Rule{
 }
 
 var dockerRules = []Rule{
-	{ID: "docker-restart", Group: Docker, Title: "Containers go on while Docker restarts", Why: "A patch of Docker does not stop your apps", check: func(_ *Node, d *Draft) error { return d.docker("live-restore", true) }},
+	{ID: "docker-restart", Group: Docker, Title: "Containers go on while Docker restarts", Why: "A patch of Docker does not stop your apps", check: func(_ *Node, d *Draft) error { return d.docker(liveRestore, true) }},
 	{ID: "docker-rights", Group: Docker, Title: "Programs in containers get no more rights", Why: "Someone who breaks into an app does not become root in it", Warning: "It holds for each container once it is made again. A few images that use sudo do not start with it.", check: func(_ *Node, d *Draft) error { return d.docker("no-new-privileges", true) }},
 	{ID: "docker-logs", Group: Docker, Title: "Logs of containers have a limit", Why: "An app cannot fill the disk with messages", Warning: "It holds for each container once it is made again.", check: func(n *Node, d *Draft) error {
 		keys, err := n.dockerKeys()
@@ -512,7 +550,7 @@ var dockerRules = []Rule{
 		)
 	}},
 	{ID: "docker-power", Group: Docker, Title: "No container can harm the node or the others", Why: "Someone who breaks into an app does not get further", check: func(n *Node, d *Draft) error {
-		containers, err := n.Containers(n.ctx)
+		containers, err := n.containers()
 		for _, container := range containers {
 			for _, problem := range container.Problems {
 				d.found("%s: %s. Change its compose.yaml.", container.Name, problem)

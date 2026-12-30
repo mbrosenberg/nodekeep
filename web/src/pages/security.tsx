@@ -1,17 +1,18 @@
 import { type ReactNode, useCallback, useMemo, useState } from 'react'
-import { HardeningState } from '../gen/nodekeep/v1/hardening_pb'
 import { type AcceptedVulnerability, type ListVulnerabilitiesResponse, type Patch, Reach, type ScanTarget, Severity, type Vulnerability } from '../gen/nodekeep/v1/security_pb'
 import { Actions, Button, ChangeButton } from '../ui/action'
+import { CheckBox } from '../ui/form'
 import { count, nameOf, sum, when } from '../ui/format'
 import { Icon } from '../ui/icons'
 import { Load, Note, Page, Table, Tabs } from '../ui/parts'
 import { sections } from '../ui/sections'
 import { usePropose } from '../ui/propose'
+import { isOpen } from './hardening-filter'
 import { PatchAll, PatchButton, ScanButton } from './patch-button'
 import { harmless, indexOf, likelihood, majorNote, versionsOf } from './patches'
 import { RestartNote } from './restart-note'
 import { RiskMark } from './risk'
-import { type Facts, wordsOf } from './security-filter'
+import { type Facts, nothing, wordsOf } from './security-filter'
 import { cvesOf } from './security-groups'
 import { AcceptLink, CveLink, PlaceLink } from './security-links'
 import { Filtered } from './security-list'
@@ -26,7 +27,7 @@ export function SecurityFrame({ text, actions, children }: { text?: string; acti
   const { where } = useSecurityFilter()
   // The place stays the same from one list to the next.
   const tabs = sections.security.tabs.map((tab) => ({ ...tab, link: { ...tab.link, search: { where } } }))
-  const open = useHardening().data?.rules.filter((rule) => rule.state === HardeningState.OPEN).length
+  const open = useHardening().data?.rules.filter(isOpen).length
   return (
     <Page title="Security" text={text} actions={actions}>
       <Tabs label="Security" tabs={tabs} counts={{ Patches: data?.patches.length, CVEs: data?.totals?.vulnerabilities, 'Accepted CVEs': data?.accepted.length, Hardening: open }} />
@@ -54,8 +55,6 @@ export function SecurityPage({ children }: { children: (data: ListVulnerabilitie
     </SecurityFrame>
   )
 }
-
-const nothing = 'Nothing fits what you have chosen.'
 
 /** The severity that a filter can have, because nobody chooses unknown ones. */
 const filterSeverity = (severity: Severity) => severity || Severity.LOW
@@ -121,12 +120,10 @@ function Patches({ data }: { data: ListVulnerabilitiesResponse }) {
                   title: 'Patch',
                   cell: (patch) => (
                     <span className="flex items-center gap-3.5">
-                      <input
-                        type="checkbox"
-                        aria-label={`Choose ${patch.title}`}
+                      <CheckBox
+                        label={`Choose ${patch.title}`}
                         checked={chosen.includes(patch.id)}
-                        onChange={(event) => setChosen(event.target.checked ? [...chosen, patch.id] : chosen.filter((id) => id !== patch.id))}
-                        className="accent-primary size-4 flex-none max-md:size-5"
+                        onChange={(checked) => setChosen(checked ? [...chosen, patch.id] : chosen.filter((id) => id !== patch.id))}
                       />
                       <span className="min-w-0">
                         <span className="block font-semibold break-words">{patch.title}</span>

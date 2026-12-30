@@ -11,6 +11,9 @@ export interface SecurityFilter {
   text?: string
 }
 
+/** What a list says if nothing in it fits the filter. */
+export const nothing = 'Nothing fits what you have chosen.'
+
 /** What somebody can look for besides the place and the severity. */
 export const traits = {
   patch: 'With a patch',
@@ -21,15 +24,18 @@ export const traits = {
 } as const
 export type Trait = keyof typeof traits
 
-const text = (value: unknown) => (typeof value === 'string' && value !== '' ? value : undefined)
+/** Reads a text that says something. */
+export const presentText = (value: unknown) => (typeof value === 'string' && value !== '' ? value : undefined)
+
+/** Reads what somebody looks for. An address can have a number there. */
+export const searchText = (value: unknown) => presentText(typeof value === 'number' ? String(value) : value)
 
 /** Reads the filter from the address, where anything can stand. */
 export const readFilter = ({ where, severity, only, ...search }: Record<string, unknown>): SecurityFilter => ({
-  where: text(where),
+  where: presentText(where),
   severity: severities.find(([, known]) => known === severity)?.[1],
   only: typeof only === 'string' && Object.hasOwn(traits, only) ? (only as Trait) : undefined,
-  // An address can have a number there.
-  text: text(typeof search.text === 'number' ? String(search.text) : search.text),
+  text: searchText(search.text),
 })
 
 const groups: Partial<Record<string, TargetKind>> = { node: TargetKind.NODE, apps: TargetKind.APP, platform: TargetKind.PLATFORM, others: TargetKind.CONTAINER }
@@ -66,9 +72,15 @@ export interface Facts {
 }
 
 /** Tells whether the place and the text of a row fit. */
-export function fitsIn({ where, text = '' }: SecurityFilter) {
+export function fitsIn({ where, text }: SecurityFilter) {
+  const hasText = finds(text)
+  return ({ targets, words }: Facts) => (!where || targets.some((target) => isIn(where, target))) && hasText(words)
+}
+
+/** Tells whether words have all that somebody looks for. */
+export function finds(text = '') {
   const terms = text.toLowerCase().split(/\s+/)
-  return ({ targets, words }: Facts) => (!where || targets.some((target) => isIn(where, target))) && terms.every((term) => words.includes(term))
+  return (words: string) => terms.every((term) => words.includes(term))
 }
 
 /** Joins what the text of the filter can find. */

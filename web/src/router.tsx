@@ -9,6 +9,7 @@ import { ContainerLogsPage, ContainerOverviewPage, ContainerTerminalPage } from 
 import { ImagesPage, UnmanagedPage, VolumeFilePage, VolumeFilesPage, VolumesPage } from './pages/docker'
 import { BlockedPage, FirewallPage, FirewallRulePage } from './pages/firewall'
 import { HardeningPage } from './pages/hardening'
+import { readHardeningFilter } from './pages/hardening-filter'
 import { HistoryPage } from './pages/history'
 import { DnsPage } from './pages/dns'
 import { DomainPage } from './pages/domain'
@@ -122,7 +123,7 @@ const routes = root.addChildren([
   createRoute({ getParentRoute: () => root, path: '/security/cves', component: VulnerabilitiesPage, validateSearch: readFilter }),
   createRoute({ getParentRoute: () => root, path: '/security/cves/$id', component: VulnerabilityPage }),
   createRoute({ getParentRoute: () => root, path: '/security/accepted', component: AcceptedPage, validateSearch: readFilter }),
-  createRoute({ getParentRoute: () => root, path: '/security/hardening', component: HardeningPage }),
+  createRoute({ getParentRoute: () => root, path: '/security/hardening', component: HardeningPage, validateSearch: readHardeningFilter }),
   createRoute({ getParentRoute: () => root, path: '/backups', component: BackupsPage }),
   createRoute({ getParentRoute: () => root, path: '/backups/target', component: BackupTargetPage }),
   createRoute({ getParentRoute: () => root, path: '/backups/$name', component: RestorePage }),

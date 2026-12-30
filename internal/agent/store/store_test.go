@@ -70,6 +70,37 @@ func TestMigrationsRunOnce(t *testing.T) {
 	}
 }
 
+// The undo of a run from before the second migration has to work later.
+func TestOlderAcceptance(t *testing.T) {
+	store, path := open(t)
+	undos := map[string]string{
+		`{"accept_hardening": {"rule_id": "umask"}}`:                                         `{"accept_hardening":{"rule_ids":["umask"]}}`,
+		`{"accept_hardening":{"rule_id":"umask", "accepted":true, "reason":"It \"must\"."}}`: `{"accept_hardening":{"accepted":true,"reason":"It \"must\".","rule_ids":["umask"]}}`,
+		`{"undo_run":{"run_id":"rule_id"}}`:                                                  `{"undo_run":{"run_id":"rule_id"}}`,
+		"":                                                                                   "",
+	}
+	for undo := range undos {
+		if err := store.AddRun(t.Context(), Run{ID: "run " + undo, Status: RunSucceeded, StartedAt: time.Now(), Undo: undo}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := store.db.Exec(`DELETE FROM schema_migrations WHERE version >= 2`); err != nil {
+		t.Fatal(err)
+	}
+	_ = store.Close()
+
+	again, err := Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	for undo, want := range undos {
+		if run, err := again.Run(t.Context(), "run "+undo); err != nil || run.Undo != want {
+			t.Errorf("undo = %s, %v, want %s", run.Undo, err, want)
+		}
+	}
+}
+
 func TestSessions(t *testing.T) {
 	store, _ := open(t)
 	ctx := t.Context()

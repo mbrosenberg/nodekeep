@@ -164,6 +164,58 @@ func TestFixAndUndo(t *testing.T) {
 	}
 }
 
+// Nobody should be surprised by what a fix does.
+func effectsOf(node *hardening.Node, found hardening.Finding) []string {
+	return slices.Concat(found.Rule.Notes(), node.Effects(found.Changes, found.Restart))
+}
+
+func TestEffects(t *testing.T) {
+	const later, now = "Docker uses it after its next restart, or at once together with “Containers go on while Docker restarts”.", "Docker restarts, while the containers go on."
+	for name, test := range map[string]struct {
+		rule, file, content string
+		want                []string
+	}{
+		"nothing special":        {rule: "umask"},
+		"on trial":               {rule: "sudo-log", want: []string{"It goes back by itself unless you press Keep."}},
+		"a package goes":         {rule: "clients", want: []string{"It removes telnet."}},
+		"Docker restarts":        {rule: "docker-restart", want: []string{now}},
+		"Docker does not":        {rule: "docker-logs", want: []string{"It holds for each container once it is made again.", later}},
+		"Docker restarts for it": {rule: "docker-logs", file: "etc/docker/daemon.json", content: `{"live-restore": true}`, want: []string{"It holds for each container once it is made again.", now}},
+		"the node has to restart": {
+			rule: "file-systems", file: "proc/modules", content: "hfs 1 0 - Live 0x0\n", want: []string{"It holds after the next restart of the node."},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			node, host := newNode(t)
+			if test.file != "" {
+				put(t, host.Root, test.file, test.content)
+			}
+			if effects := effectsOf(node, check(t, node, test.rule)[test.rule]); !slices.Equal(effects, test.want) {
+				t.Errorf("Effects() = %q, want %q", effects, test.want)
+			}
+		})
+	}
+}
+
+func TestPreview(t *testing.T) {
+	node, _ := newNode(t)
+	for id, want := range map[string][]string{
+		"ssh-root":       {"/etc/ssh/sshd_config.d/00-nodekeep-ssh-root.conf", "+# Made by Nodekeep: No SSH for root.", "+PermitRootLogin no"},
+		"docker-restart": {"/etc/docker/daemon.json", `+"live-restore": true`},
+		"docker-group":   {"Take alex out of the group docker"},
+		"logs":           {"/var/log/dpkg.log", "-0644", "+0640"},
+		"clients":        nil,
+	} {
+		var lines []string
+		for _, change := range check(t, node, id)[id].Changes {
+			lines = append(lines, change.Preview()...)
+		}
+		if !slices.Equal(lines, want) {
+			t.Errorf("%s: Preview() = %q, want %q", id, lines, want)
+		}
+	}
+}
+
 // What decides who can sign in must change on trial.
 func TestSignInChangesOnTrial(t *testing.T) {
 	node, _ := newNode(t)
@@ -203,6 +255,31 @@ func TestFindingsGrowOld(t *testing.T) {
 	}
 }
 
+// The files of an app are often for others than the one who owns them.
+func TestFilesOfContainers(t *testing.T) {
+	node, host := newNode(t)
+	for _, name := range []string{"srv/photos/a.jpg", "srv/settings", "srv/other", "usr/local/bin/backup", "home/alex/notes", "home/alex/photos/b.jpg"} {
+		put(t, host.Root, name, "")
+		if err := os.Chmod(filepath.Join(host.Root, name), 0o666); err != nil { //nolint:gosec // It has to be wrong.
+			t.Fatal(err)
+		}
+	}
+	node.Containers = func(context.Context) ([]hardening.Container, error) {
+		return []hardening.Container{{Folders: []string{"/", "/srv", "/usr/local/bin", "/home/alex", "/home/alex/photos", "/srv/photos", "/srv/settings"}}}, nil
+	}
+	var found []string
+	for _, item := range check(t, node, "everyone")["everyone"].Changes {
+		found = append(found, item.Path)
+	}
+	if want := []string{"/home/alex/notes", "/srv/other", "/usr/local/bin/backup"}; !slices.Equal(found, want) {
+		t.Errorf("found = %q, want %q", found, want)
+	}
+	node.Containers = func(context.Context) ([]hardening.Container, error) { return nil, errors.New("no answer") }
+	if finding := check(t, node, "everyone")["everyone"]; !finding.Failed || finding.Holds() {
+		t.Errorf("without an answer of Docker: %+v", finding)
+	}
+}
+
 func TestNobodyIsLockedOut(t *testing.T) {
 	for name, test := range map[string]struct {
 		change  func(t *testing.T, root string)
@@ -216,6 +293,14 @@ func TestNobodyIsLockedOut(t *testing.T) {
 			t.Helper()
 			put(t, root, "etc/group", "root:x:0:\nsudo:x:27:\nalex:x:1000:\n")
 		}, []string{"ssh-root", "su"}},
+		"nobody may use sudo, and su is not that of Debian": {func(t *testing.T, root string) {
+			t.Helper()
+			put(t, root, "etc/group", "root:x:0:\nsudo:x:27:\nsugroup:x:900:\nalex:x:1000:\n")
+			put(t, root, "etc/pam.d/su", "auth sufficient pam_rootok.so\n")
+			if finding := check(t, &hardening.Node{Root: root, Runner: &fake.Host{Root: root}}, "su")["su"]; strings.Contains(finding.Blocked, "Add this line") {
+				t.Errorf("the advice takes the only way to root: %s", finding.Blocked)
+			}
+		}, []string{"su"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			node, host := newNode(t)

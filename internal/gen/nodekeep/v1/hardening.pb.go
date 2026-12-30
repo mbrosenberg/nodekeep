@@ -184,7 +184,12 @@ type HardeningRule struct {
 	// Whether Nodekeep can fix it.
 	CanFix bool `protobuf:"varint,7,opt,name=can_fix,json=canFix,proto3" json:"can_fix,omitempty"`
 	// Why Nodekeep cannot fix it, or what the user has to look at.
-	Problems      []string `protobuf:"bytes,8,rep,name=problems,proto3" json:"problems,omitempty"`
+	Problems []string `protobuf:"bytes,8,rep,name=problems,proto3" json:"problems,omitempty"`
+	// What the user has to know before a fix, in short sentences.
+	Effects []string `protobuf:"bytes,9,rep,name=effects,proto3" json:"effects,omitempty"`
+	// What a fix changes: the name of a file or a setting, and below it the lines that differ,
+	// with "-" or "+" in front.
+	Lines         []string `protobuf:"bytes,10,rep,name=lines,proto3" json:"lines,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -275,6 +280,20 @@ func (x *HardeningRule) GetProblems() []string {
 	return nil
 }
 
+func (x *HardeningRule) GetEffects() []string {
+	if x != nil {
+		return x.Effects
+	}
+	return nil
+}
+
+func (x *HardeningRule) GetLines() []string {
+	if x != nil {
+		return x.Lines
+	}
+	return nil
+}
+
 // CheckHardening compares the node with the rules. It changes nothing.
 type CheckHardening struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -314,9 +333,8 @@ func (*CheckHardening) Descriptor() ([]byte, []int) {
 
 // FixHardening makes the node fulfill rules.
 type FixHardening struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// Empty for all that are open.
-	RuleIds       []string `protobuf:"bytes,1,rep,name=rule_ids,json=ruleIds,proto3" json:"rule_ids,omitempty"`
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RuleIds       []string               `protobuf:"bytes,1,rep,name=rule_ids,json=ruleIds,proto3" json:"rule_ids,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -403,12 +421,12 @@ func (x *RestoreHardening) GetKeptId() string {
 	return ""
 }
 
-// AcceptHardening leaves a rule open for a reason, or ends that.
+// AcceptHardening leaves rules open for a reason, or ends that.
 type AcceptHardening struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
-	RuleId   string                 `protobuf:"bytes,1,opt,name=rule_id,json=ruleId,proto3" json:"rule_id,omitempty"`
+	RuleIds  []string               `protobuf:"bytes,1,rep,name=rule_ids,json=ruleIds,proto3" json:"rule_ids,omitempty"`
 	Accepted bool                   `protobuf:"varint,2,opt,name=accepted,proto3" json:"accepted,omitempty"`
-	// Empty if the rule is not accepted any more.
+	// Empty if the rules are not accepted any more.
 	Reason        string `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -444,11 +462,11 @@ func (*AcceptHardening) Descriptor() ([]byte, []int) {
 	return file_nodekeep_v1_hardening_proto_rawDescGZIP(), []int{6}
 }
 
-func (x *AcceptHardening) GetRuleId() string {
+func (x *AcceptHardening) GetRuleIds() []string {
 	if x != nil {
-		return x.RuleId
+		return x.RuleIds
 	}
-	return ""
+	return nil
 }
 
 func (x *AcceptHardening) GetAccepted() bool {
@@ -474,7 +492,7 @@ const file_nodekeep_v1_hardening_proto_rawDesc = "" +
 	"\x15ListHardeningResponse\x120\n" +
 	"\x05rules\x18\x01 \x03(\v2\x1a.nodekeep.v1.HardeningRuleR\x05rules\x129\n" +
 	"\n" +
-	"check_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\tcheckTime\"\xdd\x01\n" +
+	"check_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\tcheckTime\"\x8d\x02\n" +
 	"\rHardeningRule\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05group\x18\x02 \x01(\tR\x05group\x12\x14\n" +
@@ -483,14 +501,17 @@ const file_nodekeep_v1_hardening_proto_rawDesc = "" +
 	"\x05state\x18\x05 \x01(\x0e2\x1b.nodekeep.v1.HardeningStateR\x05state\x12\x16\n" +
 	"\x06reason\x18\x06 \x01(\tR\x06reason\x12\x17\n" +
 	"\acan_fix\x18\a \x01(\bR\x06canFix\x12\x1a\n" +
-	"\bproblems\x18\b \x03(\tR\bproblems\"\x10\n" +
+	"\bproblems\x18\b \x03(\tR\bproblems\x12\x18\n" +
+	"\aeffects\x18\t \x03(\tR\aeffects\x12\x14\n" +
+	"\x05lines\x18\n" +
+	" \x03(\tR\x05lines\"\x10\n" +
 	"\x0eCheckHardening\")\n" +
 	"\fFixHardening\x12\x19\n" +
 	"\brule_ids\x18\x01 \x03(\tR\aruleIds\"+\n" +
 	"\x10RestoreHardening\x12\x17\n" +
-	"\akept_id\x18\x01 \x01(\tR\x06keptId\"^\n" +
-	"\x0fAcceptHardening\x12\x17\n" +
-	"\arule_id\x18\x01 \x01(\tR\x06ruleId\x12\x1a\n" +
+	"\akept_id\x18\x01 \x01(\tR\x06keptId\"`\n" +
+	"\x0fAcceptHardening\x12\x19\n" +
+	"\brule_ids\x18\x01 \x03(\tR\aruleIds\x12\x1a\n" +
 	"\baccepted\x18\x02 \x01(\bR\baccepted\x12\x16\n" +
 	"\x06reason\x18\x03 \x01(\tR\x06reason*\xa5\x01\n" +
 	"\x0eHardeningState\x12\x1f\n" +

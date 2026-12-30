@@ -130,6 +130,22 @@ func (c Change) Lines() []string {
 	return append([]string{c.Path}, text.Diff(before, after)...)
 }
 
+// Preview returns what the change does, as the lines of a comparison below a name. The
+// effects of a fix name the packages.
+func (c Change) Preview() []string {
+	if lines := c.Lines(); lines != nil {
+		return lines
+	}
+	switch label, before, after := c.Describe(); {
+	case label == "":
+		return nil
+	case c.Kind == kindCommand:
+		return []string{label}
+	default:
+		return []string{label, "-" + before, "+" + after}
+	}
+}
+
 // settingKinds are the changes that programs have to be told about.
 var settingKinds = []string{kindCommand, kindFile, kindLine, kindKey, kindWord, kindRights}
 
@@ -137,6 +153,8 @@ const (
 	changesFile  = "hardening.json"
 	pamProfiles  = "/usr/share/pam-configs/"
 	dockerConfig = "/etc/docker/daemon.json"
+	// liveRestore is the setting that lets containers go on while Docker restarts.
+	liveRestore = "live-restore"
 	// effectTimeout is long, because one of the commands reads the whole disk.
 	effectTimeout = 30 * time.Minute
 )
@@ -649,7 +667,7 @@ func (n *Node) takeEffect(changes []Change, log func(string)) error {
 			log("Start Docker")
 			run("systemctl", "reset-failed", "docker.service")
 			run("systemctl", "restart", "docker.service")
-		case string(keys["live-restore"]) == "true":
+		case string(keys[liveRestore]) == "true":
 			log("Restart Docker, while the containers go on")
 			run("systemctl", "restart", "docker.service")
 		default:
