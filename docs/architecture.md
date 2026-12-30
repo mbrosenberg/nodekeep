@@ -133,7 +133,9 @@ About 100 rules follow the CIS Benchmark for Debian 13, Level 1 Server, and add 
 
 - Nodekeep adds files of its own, such as `/etc/ssh/sshd_config.d/00-nodekeep-….conf`, wherever Debian reads a directory. It changes a file of Debian only where there is no other way.
 - Rules that do not fit a home server, such as "No IP forwarding" on a node with Docker, are accepted from the start, with the reason. The user can decide otherwise.
-- The check also keeps what a fix changes and what it does besides, such as a restart of Docker. The web interface shows both before the user chooses the rules for a run. The fix compares the node with these rules once more.
+- A rule that this node cannot fulfill as it is, such as the audit log on a kernel without one, is "Not possible here". It does not count as open, and nobody has to fix or accept it. The page says why. If the user can do something about it, such as add an SSH key first or take `audit=0` out of the options of the kernel, the rule stays open and says what to do.
+- After a restart that Nodekeep has started, it compares the node with the rules again. Another kernel can make a rule possible, and then it is open. What somebody has accepted stays accepted.
+- The check also keeps what a fix changes and what it does besides, such as a restart of Docker. The web interface shows both in the details of a rule, and what a run does besides also next to the button that starts it. The user chooses rules one by one, by group, or all together, and fixes or accepts them in one run. The fix compares the node with these rules once more.
 - What could lock out the user changes last, and on trial: the run waits until the user has signed in again and presses `Keep`. If nobody does so in 3 minutes, it goes back.
 - If the agent ends during a fix, for example because the power fails, it brings back the old state when it starts again.
 
@@ -211,6 +213,7 @@ The agent changes the settings of Debian through the programs that keep them, an
 | `/var/lib/nodekeep/data` | The data of the services |
 | `/var/lib/nodekeep/copies` | What a changed file of a volume was before, and the packages and settings from before a patch or a fix, for 30 days |
 | `/var/lib/nodekeep/update` | The programs and the database from before, during an update of Nodekeep |
+| `/var/lib/nodekeep/load.jsonl` | How busy the node and its containers were in the last 30 days. The agent writes averages over ten minutes, once an hour. |
 | `/var/lib/nodekeep/firewall.nft` | The rules of the firewall, if it is on |
 | `/var/cache/nodekeep` | What makes backups faster. It may be deleted. |
 | `/var/lib/nodekeep/scanner` | The scanner and its lists, about 2 GB. It downloads them again about once a day, so a disk or a durable card is better than a cheap one |

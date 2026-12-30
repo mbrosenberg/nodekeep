@@ -495,7 +495,7 @@ func TestQuietSearch(t *testing.T) {
 
 func TestPlaybookFromGitHub(t *testing.T) {
 	_, b := admin(t)
-	response, err := b.api.ReadPlaybook(t.Context(), connect.NewRequest(&nodekeepv1.ReadPlaybookRequest{Source: &nodekeepv1.AppSource{Repository: "https://github.com/example/budget"}, Path: "/deploy/release.yml"}))
+	response, err := b.api.ReadPlaybook(t.Context(), connect.NewRequest(&nodekeepv1.ReadPlaybookRequest{Source: &nodekeepv1.AppSource{Repository: "https://github.com/example/notes"}, Path: "/deploy/release.yml"}))
 	if err != nil {
 		t.Fatal(err)
 	}

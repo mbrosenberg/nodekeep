@@ -13,6 +13,7 @@ import { stateOf } from './container-state'
 import { Exposure } from './exposure'
 import { FirstSteps } from './first-steps'
 import { Entry } from './history'
+import { MovedNote } from './moved-note'
 import { RestartNote } from './restart-note'
 import { toneOfRisk } from './risk-look'
 import { Usage } from './usage'
@@ -26,13 +27,12 @@ export function OverviewPage() {
   const node = useNode().data
   return (
     <Page title="Overview">
+      <MovedNote />
       <FirstSteps />
       <RestartNote />
       <Strip />
       <Exposure />
-      <Section title="Load" note="Last 24 hours">
-        <Usage limit={node?.memoryBytes} />
-      </Section>
+      <Usage limit={node?.memoryBytes} />
       <Changes />
     </Page>
   )

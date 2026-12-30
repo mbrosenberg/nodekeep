@@ -20,34 +20,33 @@ export function RiskMark({ risk }: { risk: number }) {
 /** Where a risk is between 0 and 100, and where it would be with all patches. */
 function Scale({ risk, patched }: { risk: number; patched: number }) {
   const better = patched < risk
-  // The words stand next to the mark of the patches, on the side that has more space.
-  const left = patched >= 45
-  const both = risk - patched >= (left ? 14 : 50)
   return (
-    <div role="img" aria-label={better ? `Risk ${risk} now, ${patched} with all patches` : `Risk ${risk}`} className="relative py-6 text-xs">
-      <div className="bg-soft relative h-3 overflow-hidden rounded-md">
-        <span className={`absolute inset-y-0 left-0 ${lookOfRisk(risk).bg}`} style={{ width: `${risk}%` }} />
-        {better && (
-          <span className="bg-surface absolute inset-y-0 left-0" style={{ width: `${patched}%` }}>
-            <span className={`absolute inset-0 opacity-55 ${lookOfRisk(patched).bg}`} />
-          </span>
-        )}
-        {[25, 50, 75].map((step) => (
-          <span key={step} className="bg-surface absolute inset-y-0 w-0.5" style={{ left: `${step}%` }} />
-        ))}
-      </div>
+    <div role="img" aria-label={better ? `Risk ${risk} now, ${patched} with all patches` : `Risk ${risk}`} className="text-xs">
       {better && (
-        <span className="border-ink absolute top-0 h-10 border-l-2" style={{ left: `${patched}%` }}>
-          <span className={`absolute top-0 whitespace-nowrap ${left ? 'right-2' : 'left-2'}`}>{patched} with all patches</span>
-        </span>
+        // The words begin above their mark. They move to the left where the space on the right is too short.
+        <div className="flex pb-2">
+          <span style={{ width: `${patched}%` }} />
+          <span className="flex-none">{patched} with all patches</span>
+        </div>
       )}
-      {(both || !better) && risk > 0 && (
-        <span className={`absolute top-0 font-semibold whitespace-nowrap ${lookOfRisk(risk).text}`} style={risk > 15 ? { right: `${100 - risk}%` } : { left: `${risk}%` }}>
-          {risk} now
-        </span>
-      )}
-      <span className="text-muted absolute bottom-0 left-0">0</span>
-      <span className="text-muted absolute right-0 bottom-0">100</span>
+      <div className="relative">
+        <div className="bg-soft relative h-3 overflow-hidden rounded-md">
+          <span className={`absolute inset-y-0 left-0 ${lookOfRisk(risk).bg}`} style={{ width: `${risk}%` }} />
+          {better && (
+            <span className="bg-surface absolute inset-y-0 left-0" style={{ width: `${patched}%` }}>
+              <span className={`absolute inset-0 opacity-55 ${lookOfRisk(patched).bg}`} />
+            </span>
+          )}
+          {[25, 50, 75].map((step) => (
+            <span key={step} className="bg-surface absolute inset-y-0 w-0.5" style={{ left: `${step}%` }} />
+          ))}
+        </div>
+        {better && <span className="border-ink absolute -inset-y-1.5 border-l-2" style={{ left: `${patched}%` }} />}
+      </div>
+      <div className="text-muted flex justify-between pt-2">
+        <span>0</span>
+        <span>100</span>
+      </div>
     </div>
   )
 }

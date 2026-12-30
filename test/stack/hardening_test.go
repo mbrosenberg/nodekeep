@@ -1,6 +1,7 @@
 package stack
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -29,9 +30,9 @@ func (b *browser) rule(id string) *nodekeepv1.HardeningRule {
 	return nil
 }
 
-func (b *browser) checkHardening() {
+func (b *browser) checkHardening() *nodekeepv1.Run {
 	b.Helper()
-	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_CheckHardening{CheckHardening: &nodekeepv1.CheckHardening{}}})
+	return b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_CheckHardening{CheckHardening: &nodekeepv1.CheckHardening{}}})
 }
 
 func fixHardening(ids ...string) *nodekeepv1.Change {
@@ -82,6 +83,42 @@ func TestHardening(t *testing.T) {
 	// Alone, it fails.
 	if run, _ = b.apply(fixHardening("sudo-log")); run.GetStatus() == nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED || there(access) {
 		t.Errorf("run = %v, access = %v", run, there(access))
+	}
+}
+
+// What the node cannot fulfill is neither open nor accepted, and nobody can fix it.
+func TestImpossibleRules(t *testing.T) {
+	s, b := admin(t)
+	run := b.checkHardening()
+	response, err := b.api.ListHardening(t.Context(), connect.NewRequest(&nodekeepv1.ListHardeningRequest{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := 0
+	for _, rule := range response.Msg.GetRules() {
+		if rule.GetState() == nodekeepv1.HardeningState_HARDENING_STATE_OPEN {
+			open++
+		}
+	}
+	if want := fmt.Sprintf("%d rules are open.", open); run.GetSummary() != want {
+		t.Errorf("summary = %q, want %q", run.GetSummary(), want)
+	}
+	rule := b.rule("audit-users")
+	if rule.GetState() != nodekeepv1.HardeningState_HARDENING_STATE_IMPOSSIBLE || rule.GetCanFix() || len(rule.GetProblems()) != 1 {
+		t.Errorf("without an audit log: %v", rule)
+	}
+	b.refused(fixHardening("audit-users"))
+
+	// The kernel of the next start has one.
+	if err := os.MkdirAll(filepath.Join(s.Host.Root, "proc/self"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(s.Host.Root, "proc/self/loginuid"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b.checkHardening()
+	if rule := b.rule("audit-users"); rule.GetState() != nodekeepv1.HardeningState_HARDENING_STATE_OPEN || !rule.GetCanFix() {
+		t.Errorf("with an audit log: %v", rule)
 	}
 }
 

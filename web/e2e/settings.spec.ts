@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
-import { ended, signIn } from './node'
+import { ended, ok, signIn } from './node'
 
 test('sends messages', async ({ page }) => {
   await signIn(page, '/settings')
@@ -53,6 +53,54 @@ test('asks for a mail server, and says what is missing', async ({ page }) => {
   await page.getByRole('textbox', { name: 'User' }).fill('alex')
   await page.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByText('Enter the password for the mail server.')).toBeVisible()
+})
+
+test('asks for a token of GitHub only if somebody wants to connect it', async ({ page }) => {
+  await signIn(page, '/settings')
+  const github = page.getByRole('region', { name: 'GitHub' })
+  await expect(github).toContainText('Not connected')
+  await expect(github.getByLabel(/^Token/)).toHaveCount(0)
+  await github.getByRole('button', { name: 'Connect GitHub' }).click()
+  await expect(github.getByLabel(/^Token/)).toHaveCount(2)
+  await github.getByRole('button', { name: 'Cancel' }).click()
+  await expect(github).toContainText('Not connected')
+})
+
+test('connects private repositories, and then private images', async ({ page }) => {
+  await signIn(page, '/settings')
+  const github = page.getByRole('region', { name: 'GitHub' })
+  for (const [kind, name] of [['repositories', 'TOKEN'], ['images', 'PACKAGES_TOKEN']] as const) {
+    await github.getByRole('button', { name: 'Connect GitHub' }).click()
+    await github.getByLabel(`Token for private ${kind}`).fill('fake-github-token')
+    await github.getByRole('button', { name: 'Connect GitHub' }).click()
+    await ended(page, `Save ${name} of GitHub`)
+    await ok(page)
+    await expect(github.getByRole('link', { name: `Change the token for private ${kind}` })).toBeVisible()
+  }
+  await expect(github.getByRole('button')).toHaveCount(0)
+  for (const name of ['TOKEN', 'PACKAGES_TOKEN']) {
+    await page.goto('/secrets')
+    await page.getByRole('button', { name: `Remove ${name} of GitHub`, exact: true }).click()
+    await ended(page, `Remove ${name} of GitHub`)
+  }
+})
+
+test('offers the token for private images also if GitHub refuses the other one', async ({ page }) => {
+  await page.route('**/ListRepositories', (route) => route.fulfill({ json: { connected: true, refused: true, problem: 'GitHub does not accept the access of Nodekeep.' } }))
+  await signIn(page, '/settings')
+  const github = page.getByRole('region', { name: 'GitHub' })
+  await expect(github).toContainText('GitHub does not accept the access of Nodekeep.')
+  await expect(github.getByRole('link', { name: 'Change the token for private repositories' })).toHaveCount(1)
+  await github.getByRole('button', { name: 'Connect GitHub' }).click()
+  await expect(github.getByLabel('Token for private images')).toBeVisible()
+
+  // Nobody has a token for images yet, so none can miss this one.
+  await page.goto('/add-app')
+  await page.getByRole('radio', { name: /^An image/ }).check()
+  await page.getByRole('textbox', { name: 'Image' }).fill('ghcr.io/example/hidden:1')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page.getByText('If it is private, Nodekeep needs a token for it.')).toBeVisible()
+  await expect(page.getByLabel('Token for private images')).toBeVisible()
 })
 
 test('downloads all settings without a secret', async ({ page }) => {

@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"connectrpc.com/connect"
+
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 )
 
@@ -28,7 +30,7 @@ const (
 
 // Errors that are fit for users.
 var (
-	ErrNotFound = fault.New("the registry has no such image, or Nodekeep may not see it")
+	ErrNotFound = fault.Of(connect.CodeNotFound, "the registry has no such image, or Nodekeep may not see it")
 	ErrLimited  = fault.New("the registry accepts no more requests for now")
 	ErrAnswer   = fault.New("the registry did not answer properly")
 )

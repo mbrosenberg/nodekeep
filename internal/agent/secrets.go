@@ -51,7 +51,10 @@ var platformSecrets = []platformSecret{
 }
 
 func checkGitHub(ctx context.Context, s *service, token string) error {
-	return s.Apps.GitHub.Check(ctx, token)
+	if err := s.Apps.GitHub.Check(ctx, token); err != nil {
+		return fault.Newf("%w", err) // It is about the new token, and not about the access that Nodekeep has.
+	}
+	return nil
 }
 
 // findPlatformSecret returns nil for a secret that Nodekeep does not know.
@@ -144,7 +147,7 @@ func (s *service) ListSecrets(ctx context.Context, _ *connect.Request[nodekeepv1
 	}
 	slices.SortFunc(response.GetOwners(), func(a, b *nodekeepv1.SecretOwner) int { return cmp.Compare(a.GetTitle(), b.GetTitle()) })
 	for _, known := range platformSecrets {
-		if known.editable {
+		if known.editable && known.path != vault.Service(apps.GitHub) { // The settings connect GitHub.
 			response.Owners = append(response.Owners, &nodekeepv1.SecretOwner{Path: known.path, Title: owners[known.path].title, Only: known.name})
 		}
 	}
