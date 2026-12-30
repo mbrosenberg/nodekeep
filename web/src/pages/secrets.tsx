@@ -1,13 +1,14 @@
 import { Link, useSearch } from '@tanstack/react-router'
-import { type FormEvent, type ReactNode, useState } from 'react'
+import type { FormEvent, ReactNode } from 'react'
 import { api, Topic, useCall } from '../api'
 import type { Secret, SecretAccess, SecretOwner } from '../gen/nodekeep/v1/secret_pb'
 import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
+import { useDraft } from '../ui/draft'
 import { Choice, Fields, SelectField, TextField, Toggle } from '../ui/form'
 import { count, nameOf, when } from '../ui/format'
 import { type Column, Columns, Empty, Facts, Item, Lines, Load, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
 import { sections } from '../ui/sections'
-import { useForm } from '../ui/propose'
+import { useForm, usePropose } from '../ui/propose'
 import { useShow } from '../ui/way-back'
 import { parseEnv } from './env-file'
 
@@ -101,8 +102,9 @@ export function SecretListPage() {
 
 function AccessRow({ access }: { access: SecretAccess }) {
   // A new Compose file may have dropped a service that had access.
-  const [direct, setDirect] = useState(access.services.filter((name) => access.availableServices.includes(name)))
-  const [write, setWrite] = useState(access.canWrite)
+  const { draft, change, savedBy } = useDraft(`access of ${access.app}`, { direct: access.services.filter((name) => access.availableServices.includes(name)), write: access.canWrite })
+  const { direct, write } = draft
+  const propose = usePropose(undefined, savedBy)
   const changed = write !== access.canWrite || direct.toSorted().join() !== access.services.toSorted().join()
   return (
     <Section
@@ -110,7 +112,12 @@ function AccessRow({ access }: { access: SecretAccess }) {
       note={`${count(access.secrets, 'secret')}${access.lastReadTime ? `, last read ${when(access.lastReadTime)}` : ''}`}
       actions={
         changed ? (
-          <ChangeButton word="Save" subject={`the access of ${access.title}`} change={{ case: 'setSecretAccess', value: { app: access.app, services: direct, canWrite: write && direct.length > 0 } }} />
+          <Button
+            word="Save"
+            label={`Save the access of ${access.title}`}
+            disabled={propose.isPending}
+            onClick={() => propose.mutate({ case: 'setSecretAccess', value: { app: access.app, services: direct, canWrite: write && direct.length > 0 } })}
+          />
         ) : (
           access.services.length > 0 && <ChangeButton word="Renew" subject={`the access of ${access.title}`} change={{ case: 'renewAccess', value: { app: access.app } }} />
         )
@@ -123,10 +130,10 @@ function AccessRow({ access }: { access: SecretAccess }) {
             title={`${service} asks OpenBao itself`}
             text="It gets its own access and sees only the secrets of this app."
             checked={direct.includes(service)}
-            onChange={(on) => setDirect(on ? [...direct, service] : direct.filter((name) => name !== service))}
+            onChange={(on) => change({ direct: on ? [...direct, service] : direct.filter((name) => name !== service) })}
           />
         ))}
-        {direct.length > 0 && <Toggle title="It may change them too" checked={write} onChange={setWrite} />}
+        {direct.length > 0 && <Toggle title="It may change them too" checked={write} onChange={(write) => change({ write })} />}
       </Lines>
     </Section>
   )
@@ -233,18 +240,15 @@ export function AddSecretPage() {
   const secrets = useSecrets()
   return (
     <Page title="Add secret" path={[{ title: 'Secrets', link: { to: '/secrets' } }]}>
-      <Load from={secrets}>{({ owners }) => <AddSecret owners={owners} initial={search.path} name={search.name} />}</Load>
+      <Load from={secrets}>{({ owners }) => <AddSecret key={`${search.path} ${search.name}`} owners={owners} initial={search.path} name={search.name} />}</Load>
     </Page>
   )
 }
 
 function AddSecret({ owners, initial, name: asked }: { owners: SecretOwner[]; initial?: string; name?: string }) {
-  const [path, setPath] = useState(initial ?? owners[0]?.path ?? '')
-  const [name, setName] = useState(asked ?? '')
-  const [way, setWay] = useState<Way>('own')
-  const [value, setValue] = useState('')
-  const [file, setFile] = useState('')
-  const { propose, cancel } = useForm({ to: '/secrets' })
+  const { draft, change, savedBy } = useDraft('secret', { path: initial ?? owners[0]?.path ?? '', name: asked ?? '', way: 'own' as Way, value: '', file: '' })
+  const { path, name, way, value, file } = draft
+  const { propose, cancel } = useForm({ to: '/secrets' }, savedBy)
   const fixed = owners.find((owner) => owner.path === path)?.only
   const chosen: Way = fixed ? 'own' : way
   const many = parseEnv(file)
@@ -257,20 +261,20 @@ function AddSecret({ owners, initial, name: asked }: { owners: SecretOwner[]; in
   return (
     <form onSubmit={save} className="flex max-w-3xl flex-col gap-6">
       <Fields>
-        <SelectField title="Belongs to" value={path} onChange={setPath} options={owners.map((owner) => [owner.path, owner.title])} />
-        {!fixed && chosen !== 'file' && <TextField title="Name" value={name} onChange={setName} placeholder="DB_PASSWORD" hint="As the app expects it" required />}
+        <SelectField title="Belongs to" value={path} onChange={(path) => change({ path })} options={owners.map((owner) => [owner.path, owner.title])} />
+        {!fixed && chosen !== 'file' && <TextField title="Name" value={name} onChange={(name) => change({ name })} placeholder="DB_PASSWORD" hint="As the app expects it" required />}
       </Fields>
-      {!fixed && <Choice label="Value" options={[...ways]} value={way} onChange={setWay} />}
+      {!fixed && <Choice label="Value" options={[...ways]} value={way} onChange={(way) => change({ way })} />}
       {chosen === 'own' && (
         <Fields>
-          <TextField title="Value" value={value} onChange={setValue} secret required />
+          <TextField title="Value" value={value} onChange={(value) => change({ value })} secret required />
         </Fields>
       )}
       {chosen === 'file' && (
         <div className="card flex flex-wrap items-center gap-4 px-4 py-3.5">
           <label className="flex-1 font-sans">
             <span className="block pb-2">File</span>
-            <input type="file" onChange={(event) => void event.target.files?.[0]?.text().then(setFile)} />
+            <input type="file" onChange={(event) => void event.target.files?.[0]?.text().then((file) => change({ file }))} />
           </label>
           {file && <p className="text-muted basis-full break-all">{many.map((entry) => entry.name).join(', ') || 'There is no line such as NAME=value in this file.'}</p>}
         </div>
@@ -314,7 +318,7 @@ export function SecretPage() {
                 </Section>
               }
             >
-              {secret.editable && <NewValue secret={secret} />}
+              {secret.editable && <NewValue key={`${path}/${name}`} secret={secret} />}
               <Section title="Versions">
                 <Table
                   label="Versions"
@@ -346,9 +350,9 @@ export function SecretPage() {
 }
 
 function NewValue({ secret }: { secret: Secret }) {
-  const [way, setWay] = useState<'own' | 'random'>('own')
-  const [value, setValue] = useState('')
-  const { propose, cancel } = useForm({ to: '/secrets' })
+  const { draft, change, savedBy } = useDraft('value', { way: 'own' as 'own' | 'random', value: '' })
+  const { way, value } = draft
+  const { propose, cancel } = useForm({ to: '/secrets' }, savedBy)
   const save = (event: FormEvent) => {
     event.preventDefault()
     propose.mutate({ case: 'setSecrets', value: { path: secret.path, values: [{ name: secret.name, value: way === 'random' ? '' : value }] } })
@@ -357,10 +361,10 @@ function NewValue({ secret }: { secret: Secret }) {
     <Section title="New value">
       <form onSubmit={save} className="flex flex-col gap-4">
         {/* Nodekeep cannot make up what someone else gives out. */}
-        {ofApp(secret) && <Choice label="New value" options={[ways[0], ways[1]]} value={way} onChange={setWay} />}
+        {ofApp(secret) && <Choice label="New value" options={[ways[0], ways[1]]} value={way} onChange={(way) => change({ way })} />}
         {way === 'own' && (
           <Fields>
-            <TextField title="Value" value={value} onChange={setValue} secret required />
+            <TextField title="Value" value={value} onChange={(value) => change({ value })} secret required />
           </Fields>
         )}
         <div className="flex gap-3">

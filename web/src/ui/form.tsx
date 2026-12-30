@@ -170,10 +170,17 @@ export function ChoiceField({ title, none, value = '', onChange, groups }: Choic
   )
 }
 
-export function FileField({ title, hint, onChoose }: { title: string; hint?: ReactNode; onChoose: (file: File | undefined) => void }) {
+export function FileField({ title, hint, file, onChoose }: { title: string; hint?: ReactNode; file: File | undefined; onChoose: (file: File | undefined) => void }) {
+  // The field is empty at first, also if somebody comes back to a form with a file.
+  const show = (input: HTMLInputElement | null) => {
+    if (!input || !file || input.files?.length) return
+    const files = new DataTransfer()
+    files.items.add(file)
+    input.files = files.files
+  }
   return (
     <Field title={title} hint={hint}>
-      {(props) => <input {...props} type="file" onChange={(event) => onChoose(event.target.files?.[0])} />}
+      {(props) => <input {...props} ref={show} type="file" onChange={(event) => onChoose(event.target.files?.[0])} />}
     </Field>
   )
 }

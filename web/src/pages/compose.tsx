@@ -1,9 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
 import { useParams } from '@tanstack/react-router'
-import { useState } from 'react'
 import { api } from '../api'
 import type { App } from '../gen/nodekeep/v1/app_pb'
 import { Button } from '../ui/action'
+import { useDraft } from '../ui/draft'
 import { CodeField } from '../ui/form'
 import { Columns, Load, Page } from '../ui/parts'
 import { useForm } from '../ui/propose'
@@ -19,10 +19,9 @@ export function ComposePage() {
 function Editor({ current }: { current: App }) {
   // The agent refuses to save the text if there is a newer version than the one that it comes
   // from, so both stay together, also if the app is loaded again.
-  const [app] = useState(current)
-  const [text, setText] = useState(app.compose)
+  const { draft: { app, text }, change, savedBy } = useDraft('compose', { app: current, text: current.compose })
   const link = { to: '/apps/$name/configuration', params: { name: app.name } } as const
-  const { propose, cancel } = useForm(link)
+  const { propose, cancel } = useForm(link, savedBy)
   return (
     <Page
       title="compose.yaml"
@@ -43,7 +42,7 @@ function Editor({ current }: { current: App }) {
       }
     >
       <Columns side={<ComposeCheck app={app} compose={text} />}>
-        <CodeField label="compose.yaml" value={text} onChange={setText} />
+        <CodeField label="compose.yaml" value={text} onChange={(text) => change({ app, text })} />
       </Columns>
     </Page>
   )

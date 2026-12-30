@@ -1,7 +1,7 @@
-import { useState } from 'react'
 import { api, Topic, useCall } from '../api'
 import type { Repository } from '../gen/nodekeep/v1/app_pb'
 import { Button, ButtonLink } from '../ui/action'
+import { useDraft } from '../ui/draft'
 import { Choice, Fields, TextField } from '../ui/form'
 import { count, when } from '../ui/format'
 import { Item, Load, Section } from '../ui/parts'
@@ -33,9 +33,9 @@ export function GitHubSettings() {
 }
 
 function Connect() {
-  const [tokens, setTokens] = useState({ TOKEN: '', PACKAGES_TOKEN: '' })
+  const { draft: tokens, change, savedBy } = useDraft('github', { TOKEN: '', PACKAGES_TOKEN: '' })
   const values = Object.entries(tokens).flatMap(([name, value]) => (value.trim() ? [{ name, value: value.trim() }] : []))
-  const propose = usePropose()
+  const propose = usePropose(undefined, savedBy)
   return (
     <form
       onSubmit={(event) => {
@@ -49,7 +49,7 @@ function Connect() {
           title="Token for private repositories"
           secret
           value={tokens.TOKEN}
-          onChange={(TOKEN) => setTokens({ ...tokens, TOKEN })}
+          onChange={(TOKEN) => change({ TOKEN })}
           hint={
             <>
               Create a fine-grained token that can only read the contents of the repositories you want to run.{' '}
@@ -63,7 +63,7 @@ function Connect() {
           title="Token for private images"
           secret
           value={tokens.PACKAGES_TOKEN}
-          onChange={(PACKAGES_TOKEN) => setTokens({ ...tokens, PACKAGES_TOKEN })}
+          onChange={(PACKAGES_TOKEN) => change({ PACKAGES_TOKEN })}
           hint={
             <>
               Only if your images on ghcr.io are private. GitHub needs a classic token for them, with the scope read:packages alone.{' '}

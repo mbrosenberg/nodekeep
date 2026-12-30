@@ -1,8 +1,9 @@
 import { Link, useSearch } from '@tanstack/react-router'
-import { type ReactNode, useState } from 'react'
+import type { ReactNode } from 'react'
 import type { Address, GetNetworkResponse } from '../gen/nodekeep/v1/network_pb'
 import type { Route } from '../gen/nodekeep/v1/route_pb'
 import { Actions, Button, ButtonLink, ChangeButton, Filters, ServerLink } from '../ui/action'
+import { useDraft } from '../ui/draft'
 import { Fields, SelectField } from '../ui/form'
 import { dayOf } from '../ui/format'
 import { Load, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
@@ -131,7 +132,7 @@ export function AddressPage() {
   return (
     <Page title={title} path={[{ title: 'Routing', link: { to: '/routing' } }]}>
       <Load from={network}>
-        {({ settings }) => (host && !route?.app ? <Note title="There is no such address of an app" action={<ButtonLink word="Back" to="/routing" />} /> : <AddressForm key={JSON.stringify([host, route])} host={host} route={route} suggested={app} domain={settings?.domain ?? ''} />)}
+        {({ settings }) => (host && !route?.app ? <Note title="There is no such address of an app" action={<ButtonLink word="Back" to="/routing" />} /> : <AddressForm key={JSON.stringify([host, app, route])} host={host} route={route} suggested={app} domain={settings?.domain ?? ''} />)}
       </Load>
     </Page>
   )
@@ -139,13 +140,12 @@ export function AddressPage() {
 
 function AddressForm({ host, route, suggested, domain }: { host?: string; route?: Route; suggested?: string; domain: string }) {
   const apps = useWorkloads({ enabled: !route }).data?.apps ?? []
-  const [chosen, setChosen] = useState(route?.app ?? suggested)
-  const name = chosen ?? apps[0]?.name ?? ''
+  const { draft, change, savedBy } = useDraft('address', { chosen: route?.app ?? suggested, route: draftOf(route) })
+  const name = draft.chosen ?? apps[0]?.name ?? ''
   const app = useApp(name).data
   const services = app?.composition?.services ?? []
-  const [draft, setDraft] = useState(() => draftOf(route))
-  const shown = withContainer(draft, services, app?.routes)
-  const { propose, cancel } = useForm({ to: '/routing' })
+  const shown = withContainer(draft.route, services, app?.routes)
+  const { propose, cancel } = useForm({ to: '/routing' }, savedBy)
   return (
     <form
       className="flex flex-col gap-6"
@@ -156,11 +156,11 @@ function AddressForm({ host, route, suggested, domain }: { host?: string; route?
     >
       {!route && (
         <Fields>
-          <SelectField title="App" value={name} onChange={setChosen} options={apps.map((app) => [app.name, app.title])} />
+          <SelectField title="App" value={name} onChange={(chosen) => change({ chosen })} options={apps.map((app) => [app.name, app.title])} />
         </Fields>
       )}
       <Section title="Address" note="Nodekeep creates its name at home and its certificate">
-        <RouteFields route={shown} onChange={setDraft} services={services} example={`${name}.${domain}`} signOn={app?.signOn !== undefined} />
+        <RouteFields route={shown} onChange={(route) => change({ route })} services={services} example={`${name}.${domain}`} signOn={app?.signOn !== undefined} />
       </Section>
       <div className="flex gap-3">
         <Button word="Cancel" onClick={cancel} />

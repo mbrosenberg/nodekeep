@@ -1,8 +1,9 @@
 import { create } from '@bufbuild/protobuf'
-import { type FormEvent, useState } from 'react'
+import type { FormEvent } from 'react'
 import type { GetNetworkResponse } from '../gen/nodekeep/v1/network_pb'
 import { CertificateSchema, type Settings } from '../gen/nodekeep/v1/settings_pb'
 import { Button } from '../ui/action'
+import { useDraft } from '../ui/draft'
 import { Choice, Fields, SelectField, TextField, Toggle } from '../ui/form'
 import { when } from '../ui/format'
 import { Columns, Facts, Section } from '../ui/parts'
@@ -21,46 +22,51 @@ export function DomainPage() {
 }
 
 function DomainForm({ network, settings }: { network: GetNetworkResponse; settings: Settings }) {
-  const [domain, setDomain] = useState(settings.domain)
-  const [certificate, setCertificate] = useState({ method: settings.certificate?.method ?? '', email: settings.certificate?.email ?? '', provider: settings.certificate?.provider || (network.dnsProviders[0]?.id ?? '') })
-  const [token, setToken] = useState('')
-  const [internet, setInternet] = useState(settings.internet)
-  const [record, setRecord] = useState(settings.publicRecord)
-  const propose = usePropose()
-  const overDns = certificate.method === 'dns'
-  const keeper = overDns ? network.dnsProviders.find(({ id, keepsRecord }) => keepsRecord && id === certificate.provider) : undefined
+  const { draft, change, savedBy } = useDraft('domain', {
+    domain: settings.domain,
+    method: settings.certificate?.method ?? '',
+    email: settings.certificate?.email ?? '',
+    provider: settings.certificate?.provider || (network.dnsProviders[0]?.id ?? ''),
+    token: '',
+    internet: settings.internet,
+    record: settings.publicRecord,
+  })
+  const { domain, method, email, provider, token, internet, record } = draft
+  const propose = usePropose(undefined, savedBy)
+  const overDns = method === 'dns'
+  const keeper = overDns ? network.dnsProviders.find(({ id, keepsRecord }) => keepsRecord && id === provider) : undefined
   // There is no token yet for a provider that the node does not use.
-  const hasToken = settings.certificate?.method === 'dns' && settings.certificate.provider === certificate.provider
+  const hasToken = settings.certificate?.method === 'dns' && settings.certificate.provider === provider
   const save = (event: FormEvent) => {
     event.preventDefault()
-    propose.mutate({ case: 'changeSettings', value: { settings: { ...settings, domain, certificate: create(CertificateSchema, certificate), internet, publicRecord: record && !!keeper }, dnsToken: token } })
+    propose.mutate({ case: 'changeSettings', value: { settings: { ...settings, domain, certificate: create(CertificateSchema, { method, email, provider }), internet, publicRecord: record && !!keeper }, dnsToken: token } })
   }
   return (
     <Columns side={<Outside network={network} settings={settings} />}>
       <form onSubmit={save} className="flex flex-col gap-6">
         <Section title="Domain">
           <Fields>
-            <TextField title="Domain" value={domain} onChange={setDomain} required hint="The address of Nodekeep. Those of apps are below it." />
+            <TextField title="Domain" value={domain} onChange={(domain) => change({ domain })} required hint="The address of Nodekeep. Those of apps are below it." />
           </Fields>
           <div className="card">
-            <Toggle title="Open Nodekeep from the internet" text="Otherwise only from your home network. An app has its own setting." checked={internet} onChange={setInternet} />
+            <Toggle title="Open Nodekeep from the internet" text="Otherwise only from your home network. An app has its own setting." checked={internet} onChange={(internet) => change({ internet })} />
           </div>
         </Section>
         <Section title="Certificate">
-          <Choice label="Certificate" options={methods} value={certificate.method} onChange={(method) => setCertificate({ ...certificate, method })} />
-          {certificate.method !== 'own' && (
+          <Choice label="Certificate" options={methods} value={method} onChange={(method) => change({ method })} />
+          {method !== 'own' && (
             <Fields>
-              <TextField title="Email address" value={certificate.email} onChange={(email) => setCertificate({ ...certificate, email })} required hint="For Let’s Encrypt" />
+              <TextField title="Email address" value={email} onChange={(email) => change({ email })} required hint="For Let’s Encrypt" />
               {overDns && (
                 <>
-                  <SelectField title="DNS provider" value={certificate.provider} onChange={(provider) => setCertificate({ ...certificate, provider })} options={network.dnsProviders.map(({ id, title }) => [id, title])} />
+                  <SelectField title="DNS provider" value={provider} onChange={(provider) => change({ provider })} options={network.dnsProviders.map(({ id, title }) => [id, title])} />
                   <TextField
                     title="Token"
                     secret
                     value={token}
-                    onChange={setToken}
+                    onChange={(token) => change({ token })}
                     required={!hasToken}
-                    hint={`${hasToken ? 'Leave it empty to keep the one of today.' : 'OpenBao keeps it.'}${certificate.provider === 'cloudflare' ? ' It needs the rights Zone, Zone, Read and Zone, DNS, Edit.' : ''}`}
+                    hint={`${hasToken ? 'Leave it empty to keep the one of today.' : 'OpenBao keeps it.'}${provider === 'cloudflare' ? ' It needs the rights Zone, Zone, Read and Zone, DNS, Edit.' : ''}`}
                   />
                 </>
               )}
@@ -68,7 +74,7 @@ function DomainForm({ network, settings }: { network: GetNetworkResponse; settin
           )}
           {keeper && (
             <div className="card">
-              <Toggle title={`Lead ${internet ? `${domain} and ` : ''}*.${domain} to your router`} text={`Nodekeep makes the records at ${keeper.title}, and changes them whenever your router gets another address.`} checked={record} onChange={setRecord} />
+              <Toggle title={`Lead ${internet ? `${domain} and ` : ''}*.${domain} to your router`} text={`Nodekeep makes the records at ${keeper.title}, and changes them whenever your router gets another address.`} checked={record} onChange={(record) => change({ record })} />
             </div>
           )}
         </Section>

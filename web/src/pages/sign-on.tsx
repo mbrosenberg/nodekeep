@@ -1,7 +1,8 @@
-import { type FormEvent, useState } from 'react'
+import type { FormEvent } from 'react'
 import type { App, SignOn } from '../gen/nodekeep/v1/app_pb'
 import { Button, ButtonLink, ChangeButton } from '../ui/action'
 import { CopyButton } from '../ui/copy-text'
+import { useDraft } from '../ui/draft'
 import { Fields, LinesField } from '../ui/form'
 import { Facts, Item, Note, Section } from '../ui/parts'
 import { usePropose } from '../ui/propose'
@@ -43,8 +44,8 @@ function Variables({ app, signOn }: { app: App; signOn: SignOn }) {
 export function SingleSignOn({ app }: { app: App }) {
   const { signOn } = app
   const before = signOn?.callbacks.join('\n') ?? ''
-  const [text, setText] = useState(before)
-  const propose = usePropose()
+  const { draft: { text }, change, savedBy } = useDraft('sign-on', { text: before })
+  const propose = usePropose(undefined, savedBy)
   const callbacks = callbacksIn(text)
   const save = (event: FormEvent) => {
     event.preventDefault()
@@ -68,7 +69,7 @@ export function SingleSignOn({ app }: { app: App }) {
             </Note>
           )}
           {signOn && <Variables app={app} signOn={signOn} />}
-          <CallbacksField value={text} onChange={setText} />
+          <CallbacksField value={text} onChange={(text) => change({ text })} />
           {(!signOn || text !== before) && (
             <div className="flex gap-3">
               <Button word={signOn ? 'Save' : 'Turn on'} label={signOn ? 'Save the callbacks' : 'Turn on the single sign-on'} submit disabled={callbacks.length === 0 || propose.isPending} />

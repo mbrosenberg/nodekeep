@@ -1,8 +1,8 @@
 import { useSearch } from '@tanstack/react-router'
-import { useState } from 'react'
 import type { Job, Playbook } from '../gen/nodekeep/v1/automation_pb'
 import type { Workload } from '../gen/nodekeep/v1/workload_pb'
 import { Button, ChangeButton } from '../ui/action'
+import { useDraft } from '../ui/draft'
 import { DaysField, Fields, SelectField, TextField, TimeField, Toggle } from '../ui/form'
 import { when } from '../ui/format'
 import { Columns, Empty, Facts, Load, Note, Page, Section } from '../ui/parts'
@@ -37,11 +37,10 @@ export function JobPage() {
 }
 
 function Editor({ job, playbooks, apps, timeZone }: { job: Job | undefined; playbooks: Playbook[]; apps: Workload[]; timeZone: string }) {
-  const [chosen, setChosen] = useState<JobDraft>(() => draftOf(job?.settings))
+  const { draft: chosen, change, savedBy } = useDraft('job', draftOf(job?.settings))
   // The lists can still change, and the form shows the first of each.
   const draft = { ...chosen, playbook: chosen.playbook || (playbooks[0]?.name ?? ''), app: chosen.app || (apps[0]?.name ?? '') }
-  const change = (part: Partial<JobDraft>) => setChosen({ ...chosen, ...part })
-  const { propose, cancel } = useForm({ to: '/automation' })
+  const { propose, cancel } = useForm({ to: '/automation' }, savedBy)
   const own = !job?.builtIn
   const title = job?.settings?.title ?? 'New job'
   const kinds: [JobDraft['kind'], string][] = [

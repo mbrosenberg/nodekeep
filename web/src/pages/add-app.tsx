@@ -1,9 +1,10 @@
-import { type FormEvent, useState } from 'react'
+import type { FormEvent } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useSearch } from '@tanstack/react-router'
 import { api, messageOf } from '../api'
 import type { App, DraftAppResponse } from '../gen/nodekeep/v1/app_pb'
 import { Button } from '../ui/action'
+import { useDraft } from '../ui/draft'
 import { Choice, CodeField, Fields, TextField, Toggle } from '../ui/form'
 import { Load, Note, Page, Section } from '../ui/parts'
 import { usePropose } from '../ui/propose'
@@ -16,7 +17,13 @@ import { draftOf, routeOf, withContainer } from './routes'
 import { CallbacksField } from './sign-on'
 import { useComposition } from './use-composition'
 
-type Source = { case: 'repository' | 'image' | 'compose'; value: string }
+type Kind = 'repository' | 'image' | 'compose'
+
+interface Chosen extends Record<Kind, string> {
+  kind: Kind
+  /** What Nodekeep makes of the source. */
+  proposal?: DraftAppResponse
+}
 
 export function AddAppPage() {
   const { container } = useSearch({ from: '/add-app' })
@@ -28,7 +35,7 @@ function TakeOver({ container }: { container: string }) {
   const back = useLeave({ to: '/docker/unmanaged' })
   // The user edits the proposal, so it must not change on its own.
   const draft = useQuery({ queryKey: ['take-over', container], queryFn: ({ signal }) => api.draftApp({ source: { case: 'container', value: container } }, { signal }), staleTime: Infinity, gcTime: 0 })
-  if (draft.data?.app) return <SetUpApp app={draft.data.app} draft={draft.data} takeOver={container} onBack={back} />
+  if (draft.data?.app) return <SetUpApp key={container} app={draft.data.app} draft={draft.data} takeOver={container} onBack={back} />
   return (
     <Page title={`Take over ${container}`} path={[{ title: 'Docker', link: { to: '/docker/unmanaged' } }]}>
       <Load from={draft}>{() => null}</Load>
@@ -37,13 +44,14 @@ function TakeOver({ container }: { container: string }) {
 }
 
 function New() {
-  const draft = useMutation({ mutationFn: (source: Source) => api.draftApp({ source }) })
-  const app = draft.data?.app
-  if (app && draft.data) return <SetUpApp app={app} draft={draft.data} onBack={() => draft.reset()} />
+  const { draft: chosen, change, savedBy } = useDraft<Chosen>('source', { kind: 'repository', repository: '', image: '', compose: '' })
+  const { kind, proposal } = chosen
+  const draft = useMutation({ mutationFn: () => api.draftApp({ source: { case: kind, value: chosen[kind] } }) })
+  if (proposal?.app) return <SetUpApp app={proposal.app} draft={proposal} savedBy={savedBy} onBack={() => change({ proposal: undefined })} />
   return (
     <Page title="Add app" path={[{ title: 'Apps', link: { to: '/apps' } }]} text="Choose what you want to run. Nothing starts before you press Save.">
       {draft.error && <Note title="This cannot be used">{messageOf(draft.error)}</Note>}
-      <Choose onChoose={(source) => draft.mutate(source)} busy={draft.isPending} />
+      <Choose chosen={chosen} onChange={change} onContinue={() => draft.mutate(undefined, { onSuccess: (proposal) => change({ proposal }) })} busy={draft.isPending} />
     </Page>
   )
 }
@@ -54,34 +62,32 @@ const kinds = [
   { value: 'compose', title: 'A Compose file', text: 'If you already have one.' },
 ] as const
 
-function Choose({ onChoose, busy }: { onChoose: (source: Source) => void; busy: boolean }) {
+function Choose({ chosen, onChange, onContinue, busy }: { chosen: Chosen; onChange: (part: Partial<Chosen>) => void; onContinue: () => void; busy: boolean }) {
   const cancel = useLeave({ to: '/apps' })
-  const [kind, setKind] = useState<Source['case']>('repository')
-  const [value, setValue] = useState<Record<Source['case'], string>>({ repository: '', image: '', compose: '' })
-  const set = (text: string) => setValue({ ...value, [kind]: text })
+  const { kind, repository, image, compose } = chosen
   const send = (event: FormEvent) => {
     event.preventDefault()
-    onChoose({ case: kind, value: value[kind] })
+    onContinue()
   }
   return (
     <>
-      <Choice label="What to run" options={[...kinds]} value={kind} onChange={setKind} />
+      <Choice label="What to run" options={[...kinds]} value={kind} onChange={(kind) => onChange({ kind })} />
       {kind === 'repository' && <GitHub />}
       <form onSubmit={send} className="flex flex-col gap-5">
-        {kind === 'repository' && <Repositories value={value.repository} onChange={set} />}
+        {kind === 'repository' && <Repositories value={repository} onChange={(repository) => onChange({ repository })} />}
         {kind === 'image' && (
           <Fields>
-            <TextField title="Image" value={value.image} onChange={set} placeholder="ghcr.io/example/links:1.0.0" required />
+            <TextField title="Image" value={image} onChange={(image) => onChange({ image })} placeholder="ghcr.io/example/links:1.0.0" required />
           </Fields>
         )}
         {kind === 'compose' && (
-          <Section title="compose.yaml" actions={<FileButton onText={set} />}>
-            <CodeField label="compose.yaml" value={value.compose} onChange={set} />
+          <Section title="compose.yaml" actions={<FileButton onText={(compose) => onChange({ compose })} />}>
+            <CodeField label="compose.yaml" value={compose} onChange={(compose) => onChange({ compose })} />
           </Section>
         )}
         <div className="flex gap-3">
           <Button word="Cancel" onClick={cancel} />
-          <Button word="Continue" submit disabled={!value[kind].trim() || busy} />
+          <Button word="Continue" submit disabled={!chosen[kind].trim() || busy} />
         </div>
       </form>
     </>
@@ -97,16 +103,32 @@ function FileButton({ onText }: { onText: (text: string) => void }) {
   )
 }
 
-function SetUpApp({ app, draft, takeOver, onBack }: { app: App; draft: DraftAppResponse; takeOver?: string; onBack: () => void }) {
+interface SetUpAppProps {
+  app: App
+  draft: DraftAppResponse
+  takeOver?: string
+  /** Says which run saves what somebody has chosen before. */
+  savedBy?: (run: string) => void
+  onBack: () => void
+}
+
+function SetUpApp({ app, draft, takeOver, savedBy: chosenBy, onBack }: SetUpAppProps) {
   const suggested = app.routes[0]
-  const [title, setTitle] = useState(app.title)
-  const [compose, setCompose] = useState(app.compose)
-  const [values, setValues] = useState<Record<string, string>>({})
-  const [callbackText, setCallbackText] = useState('')
-  const [address, setAddress] = useState(suggested !== undefined)
-  const [route, setRoute] = useState({ ...draftOf(suggested), internet: false })
-  const [keepPorts, setKeepPorts] = useState(false)
-  const propose = usePropose({ to: { to: '/apps/$name', params: { name: app.name } } })
+  // The changes belong to this proposal, and not to that for another source.
+  const { draft: changed, change, savedBy } = useDraft(`set up ${app.name} ${app.compose}`, {
+    title: app.title,
+    compose: app.compose,
+    values: {} as Record<string, string>,
+    callbackText: '',
+    address: suggested !== undefined,
+    route: { ...draftOf(suggested), internet: false },
+    keepPorts: false,
+  })
+  const { title, compose, values, callbackText, address, route, keepPorts } = changed
+  const propose = usePropose({ to: { to: '/apps/$name', params: { name: app.name } } }, (run) => {
+    savedBy(run)
+    chosenBy?.(run)
+  })
   const cancel = useLeave({ to: '/apps' })
   const composition = useComposition(app.name, compose, app)
   const found = composition.data
@@ -155,28 +177,28 @@ function SetUpApp({ app, draft, takeOver, onBack }: { app: App; draft: DraftAppR
         )}
         <Section title="Basics">
           <Fields>
-            <TextField title="Name" value={title} onChange={setTitle} required />
+            <TextField title="Name" value={title} onChange={(title) => change({ title })} required />
           </Fields>
         </Section>
         {signsIn && address && (
           <Section title="Single sign-on" note="People sign in to the app with their account of Nodekeep">
-            <CallbacksField value={callbackText} onChange={setCallbackText} />
+            <CallbacksField value={callbackText} onChange={(callbackText) => change({ callbackText })} />
           </Section>
         )}
         {asked.length > 0 && (
           <Section title="Secrets it asks for" note="Leave one empty, and Nodekeep makes a random value">
             <Fields>
               {asked.map(({ name, signOn }) => (
-                <TextField key={name} title={name} secret required={signOn} value={values[name] ?? ''} onChange={(value) => setValues({ ...values, [name]: value })} />
+                <TextField key={name} title={name} secret required={signOn} value={values[name] ?? ''} onChange={(value) => change({ values: { ...values, [name]: value } })} />
               ))}
             </Fields>
           </Section>
         )}
         <Section title="Address">
           <div className="card">
-            <Toggle title="People open it in the browser" text="Nodekeep creates the address and its certificate." checked={address} onChange={setAddress} />
+            <Toggle title="People open it in the browser" text="Nodekeep creates the address and its certificate." checked={address} onChange={(address) => change({ address })} />
           </div>
-          {address && <RouteFields route={shown} onChange={setRoute} services={found?.services ?? []} />}
+          {address && <RouteFields route={shown} onChange={(route) => change({ route })} services={found?.services ?? []} />}
         </Section>
         {opens.length > 0 && (
           <Section title="Ports of the node">
@@ -185,14 +207,14 @@ function SetUpApp({ app, draft, takeOver, onBack }: { app: App; draft: DraftAppR
                 title={`Let it open ${opens.join(', ')} on the node`}
                 text="Not needed for the browser. Whoever uses these ports gets past the sign-in."
                 checked={keepPorts}
-                onChange={setKeepPorts}
+                onChange={(keepPorts) => change({ keepPorts })}
               />
             </div>
           </Section>
         )}
         <Section title="compose.yaml" note="You can change it before the first start">
           <div className="grid items-start gap-6 md:grid-cols-[7fr_4fr]">
-            <CodeField label="compose.yaml" value={compose} onChange={setCompose} />
+            <CodeField label="compose.yaml" value={compose} onChange={(compose) => change({ compose })} />
             <div className="flex min-w-0 flex-col gap-6">{found && <Findings composition={found} missing={false} />}</div>
           </div>
         </Section>

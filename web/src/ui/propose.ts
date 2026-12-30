@@ -8,8 +8,9 @@ import { type Then, useLeave, wayTo } from './way-back'
 /**
  * Makes a change at once, and shows its run. It only asks before what nothing can take back.
  * The page of the run leads back to this one. then names another page for a run that has succeeded.
+ * A form passes its savedBy, to begin with what is saved after that.
  */
-export function usePropose(then?: Then) {
+export function usePropose(then?: Then, savedBy?: (run: string) => void) {
   const router = useRouter()
   const notice = useNotice()
   const ask = useAsk()
@@ -21,7 +22,9 @@ export function usePropose(then?: Then) {
       if (!plan) throw new Error('There is no plan')
       if (plan.final && !(await ask(plan))) return
       const { run } = await api.applyPlan({ planId: plan.id, agreed: plan.final })
-      const link = { to: '/runs/$id', params: { id: run?.id ?? '' } } as const
+      const id = run?.id ?? ''
+      savedBy?.(id)
+      const link = { to: '/runs/$id', params: { id } } as const
       // Whoever has gone on in the meantime comes back to there.
       const { pathname, state } = router.state.location
       if (pathname !== from.pathname || state.__TSR_index !== from.state.__TSR_index) return router.navigate(link)
@@ -33,4 +36,4 @@ export function usePropose(then?: Then) {
 }
 
 /** What a form needs. Once it is saved or canceled, it leads to where it was opened from, or to its parent. */
-export const useForm = (parent: LinkProps) => ({ propose: usePropose({ leave: parent }), cancel: useLeave(parent) })
+export const useForm = (parent: LinkProps, savedBy: (run: string) => void) => ({ propose: usePropose({ leave: parent }, savedBy), cancel: useLeave(parent) })
