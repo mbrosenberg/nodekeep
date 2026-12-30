@@ -430,7 +430,6 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 	// An app that had the name before may have left some, which its volumes need.
 	kept := maps.Clone(values)
 	var replaced []docker.Container
-	wanted := request.GetValues()
 	if request.GetTakeOver() != "" {
 		var taken map[string]string
 		if _, taken, replaced, err = s.draftTakeOver(ctx, request.GetTakeOver()); err != nil {
@@ -439,11 +438,11 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 		// The data in the volumes fits the values of the containers, and not those that
 		// another app has left, or random ones.
 		maps.Copy(values, taken)
-		wanted = slices.DeleteFunc(slices.Clone(wanted), func(item *nodekeepv1.SecretValue) bool {
-			_, known := taken[item.GetName()]
-			return known && item.GetValue() == ""
-		})
 	}
+	wanted := slices.DeleteFunc(slices.Clone(request.GetValues()), func(item *nodekeepv1.SecretValue) bool {
+		_, known := values[item.GetName()]
+		return known && item.GetValue() == ""
+	})
 	settings, err := s.Platform.Settings(ctx)
 	if err != nil {
 		return nil, err
@@ -458,10 +457,16 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 			return nil, err
 		}
 		maps.Copy(values, platform.SignOnValues(settings, name, platform.RandomSecret()))
-		wanted = slices.DeleteFunc(slices.Clone(wanted), func(item *nodekeepv1.SecretValue) bool { return platform.ForSignOn(item.GetName()) })
+		wanted = slices.DeleteFunc(wanted, func(item *nodekeepv1.SecretValue) bool { return platform.ForSignOn(item.GetName()) })
 	}
 	if err := addValues(values, wanted); err != nil {
 		return nil, err
+	}
+	random := map[string]string{}
+	for _, item := range wanted {
+		if item.GetValue() == "" {
+			random[item.GetName()] = values[item.GetName()]
+		}
 	}
 	file, definition, err := s.Apps.Define(ctx, name, app.Compose, values)
 	if err != nil {
@@ -513,12 +518,21 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 	for _, service := range definition.Services {
 		differ(service.Container, service.Image)
 	}
+	// The undo deletes the data only if there was none before the run. A database that stays
+	// needs the random password that it began with, because the next try would make another one.
+	fresh, dataStays := false, false
 	if !maps.Equal(values, kept) {
-		plan.Steps = append(plan.Steps, s.appSecretsStep("Save the secrets in OpenBao", name, kept, values))
+		step := s.appSecretsStep("Save the secrets in OpenBao", name, kept, values)
+		step.Undo = func(ctx context.Context, _ *change.Run) error {
+			before := map[string]string{}
+			if dataStays {
+				maps.Copy(before, random)
+			}
+			maps.Copy(before, kept)
+			return s.replaceAppSecrets(ctx, name, before)
+		}
+		plan.Steps = append(plan.Steps, step)
 	}
-	// All data is of this run then. The next try can have other random secrets, which a database
-	// that is left behind would not accept.
-	fresh := false
 	plan.Steps = append(plan.Steps, change.Step{Title: "Download the images", Do: func(ctx context.Context, run *change.Run) error {
 		data, err := s.hasData(ctx, name, definition)
 		if err != nil {
@@ -534,7 +548,12 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 	}})
 	start := change.Step{Title: "Start " + app.Title + ", and test it", Do: func(ctx context.Context, run *change.Run) error {
 		return s.Apps.Deploy(ctx, name, app, run.Log)
-	}, Undo: func(ctx context.Context, run *change.Run) error { return s.Apps.Remove(ctx, name, fresh, run.Log) }}
+	}, Undo: func(ctx context.Context, run *change.Run) error {
+		err := s.Apps.Remove(ctx, name, fresh, run.Log)
+		// Docker does not delete what is in folders of the node.
+		dataStays = err != nil || !fresh || len(definition.Folders) > 0 || slices.ContainsFunc(definition.Volumes, func(volume apps.Volume) bool { return volume.Placed })
+		return err
+	}}
 	save := change.Step{Title: "Save the app", Do: func(ctx context.Context, _ *change.Run) error {
 		return s.Apps.Save(ctx, user.Actor(), name, app)
 	}, Undo: func(ctx context.Context, _ *change.Run) error {
