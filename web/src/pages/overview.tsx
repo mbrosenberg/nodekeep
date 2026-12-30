@@ -114,6 +114,8 @@ function lastBackup(backups: GetBackupsResponse): Fact {
   if (backups.problem) return { value, text: 'The place for them does not answer', tone: 'critical' }
   if (failed) return { value, text: `The one of ${failed.title} has failed`, tone: 'critical' }
   if (broken) return { value, text: `The one of ${broken.title} cannot be restored`, tone: 'critical' }
+  const overdue = backups.items.find((item) => item.overdue)
+  if (overdue) return { value, text: `The one of ${overdue.title} is too old`, tone: 'high' }
   if (!newest?.createTime) return { value: 'None', text: 'The first one is tonight', tone: 'high' }
   return { value, text: testedOf(backups.items) ? 'A restore was tested' : 'Not tested yet' }
 }

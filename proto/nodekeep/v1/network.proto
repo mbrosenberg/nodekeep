@@ -46,6 +46,8 @@ message Address {
 message ServedCertificate {
   string issuer = 1;
   google.protobuf.Timestamp end_time = 2;
+  // Whether it should have been renewed already.
+  bool overdue = 3;
 }
 
 // Name leads to a device at home.

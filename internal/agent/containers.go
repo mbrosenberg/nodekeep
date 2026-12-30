@@ -132,10 +132,10 @@ func problemOf(container docker.Container, detail docker.Detail) *nodekeepv1.Pro
 		return problem(logs, title, "It ended with code %d, and was started %s. Its last lines tell why.", detail.ExitCode, text.Count(detail.Restarts, "time", "times"))
 	case container.State == "dead":
 		return problem(logs, title, "Restart Docker, and try again.")
+	case container.Failed:
+		return problem(logs, title, "It ended with code %d. Its last lines tell why.", detail.ExitCode)
 	case title != "":
 		return problem(logs, title, "It runs, but its last checks have failed.")
-	case stopped && detail.ExitCode != 0 && detail.ExitCode != 143 && detail.ExitCode != 137:
-		return problem(logs, container.Name+" has ended by itself", "It ended with code %d. Its last lines tell why.", detail.ExitCode)
 	}
 	return nil
 }

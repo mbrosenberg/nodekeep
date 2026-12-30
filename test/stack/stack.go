@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
@@ -65,7 +66,9 @@ type Stack struct {
 	changes *change.Engine
 	// publicNames tells that the DNS provider has the names of the apps, with the address at home.
 	publicNames bool
-	stop        []func()
+	// certificateLifetime is how long the certificates of Traefik are still valid.
+	certificateLifetime atomic.Int64
+	stop                []func()
 }
 
 // runs is the version of Nodekeep.
@@ -79,6 +82,7 @@ var trial = 3 * time.Minute
 func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err error) {
 	people := fake.NewPeople()
 	s := &Stack{Identity: fake.NewIdentity(people), Engine: fake.NewEngine(filepath.Join(dir, "volumes")), Vault: fake.NewVault(), People: people, Internet: fake.NewInternet(), VPN: fake.NewTailscale(), Socket: filepath.Join(dir, "agent.sock")}
+	s.certificateLifetime.Store(int64(60 * 24 * time.Hour))
 	if err := addVolumes(s.Engine); err != nil {
 		return nil, err
 	}
@@ -238,13 +242,23 @@ func (s *Stack) platform(ctx context.Context, dir string, engine *docker.Client)
 			return "Nodekeep"
 		}
 		return "Example CA"
-	})))
+	}, func() time.Duration { return time.Duration(s.certificateLifetime.Load()) })))
 	services.LookUp = s.lookUp
 	checks, err := s.serve("tcp", "127.0.0.1:0", fake.Traefik(filepath.Join(services.Compose.Path(platform.Traefik), "dynamic", "routes.yaml")))
 	if err != nil {
 		return nil, err
 	}
+	pages, err := s.serve("tcp", "127.0.0.1:0", http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	if err != nil {
+		return nil, err
+	}
 	services.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
+		if name, _, _ := net.SplitHostPort(address); name != platform.Traefik {
+			if container := s.Engine.Find(name); container == nil || container.Silent {
+				return nil, errors.New("connection refused")
+			}
+			return direct(ctx, network, strings.TrimPrefix(pages, "http://"))
+		}
 		if address == "traefik:8080" {
 			return direct(ctx, network, strings.TrimPrefix(checks, "http://"))
 		}

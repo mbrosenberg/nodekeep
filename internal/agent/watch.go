@@ -42,7 +42,7 @@ const (
 )
 
 var messageKinds = []messageKind{
-	{aboutProblems, "Problems", "A container does not work for some minutes, or works again. Docker does not answer. Somebody has altered the history. The sign-in of the VPN ends soon."},
+	{aboutProblems, "Problems", "An app or a container does not work for some minutes, or works again. Docker does not answer. The backups are too old. A certificate or the sign-in of the VPN ends soon. Somebody has altered the history."},
 	{aboutJobs, "Failed jobs", "A backup, a scan, or a playbook has failed, or could not start."},
 	{aboutPatches, "Vulnerabilities", "The daily scan has found a new one that is critical or high, and there is a patch."},
 	{aboutDisk, "Storage", "The disk is nearly full."},
@@ -97,8 +97,13 @@ type watch struct {
 	pause time.Time
 }
 
-// WatchNode tells the user what has happened since the last time.
+// WatchNode looks at how the node does, and tells the user what has happened since the last
+// time.
 func (s *service) WatchNode(ctx context.Context) error {
+	return errors.Join(s.checkAnswers(ctx), s.tellNews(ctx))
+}
+
+func (s *service) tellNews(ctx context.Context) error {
 	settings, err := s.Messages.Settings(ctx)
 	if err != nil || !settings.Anywhere() || time.Now().Before(s.watch.pause) {
 		return err
@@ -213,15 +218,17 @@ func (s *service) changedProblems(ctx context.Context, known *told) ([]news, err
 }
 
 // problems returns the problems of now. unknown tells which others there may be as well, and
-// ended which ones are over only because the containers do not run any more.
+// ended which ones are over only because what they are about is not there any more.
 func (s *service) problems(ctx context.Context, known *told) (found map[string]problem, unknown, ended func(key string) bool, err error) {
-	const engine, history, disk, tunnel, container = "docker", "history", "disk", "vpn/", "container/"
+	const engine, history, disk, backups, tunnel, certificate, container = "docker", "history", "disk", "backups", "vpn/", "certificate/", "container/"
 	found = map[string]problem{}
 	unsure, working := map[string]bool{}, map[string]bool{}
 	unknown = func(key string) bool {
-		return unsure[key] || unsure[container] && strings.HasPrefix(key, container) || unsure[tunnel] && strings.HasPrefix(key, tunnel)
+		return unsure[key] || slices.ContainsFunc([]string{container, tunnel, certificate}, func(kind string) bool { return unsure[kind] && strings.HasPrefix(key, kind) })
 	}
-	ended = func(key string) bool { return strings.HasPrefix(key, container) && !working[key] }
+	ended = func(key string) bool {
+		return !working[key] && (key == backups || strings.HasPrefix(key, container) || strings.HasPrefix(key, certificate))
+	}
 
 	if checked, altered := s.Store.LastAuditCheck(); !checked {
 		unsure[history] = true
@@ -244,6 +251,21 @@ func (s *service) problems(ctx context.Context, known *told) (found map[string]p
 		for key, message := range problems {
 			message.Link = "/vpn"
 			found[tunnel+key] = problem{lasting{Kind: aboutProblems}, message}
+		}
+	}
+	if old, exist, err := s.backupProblem(ctx); err != nil || s.Changes.Locked(backupLock) { // There may be new ones soon.
+		unsure[backups] = true
+	} else if working[backups] = exist; old != nil {
+		found[backups] = *old
+	}
+	if problems, visible, err := s.certificateProblems(ctx); err != nil {
+		unsure[certificate] = true
+	} else {
+		for host, problem := range problems {
+			found[certificate+host] = problem
+		}
+		for host, seen := range visible {
+			working[certificate+host], unsure[certificate+host] = seen, !seen
 		}
 	}
 

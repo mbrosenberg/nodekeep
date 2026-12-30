@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -58,6 +59,11 @@ const (
 	maxSampleAge = time.Minute
 	// maxResponseBytes bounds a JSON response of the engine.
 	maxResponseBytes = 16 << 20
+
+	// The codes with which a container ends after a signal, such as when somebody stops it.
+	endedByInterrupt = 130
+	endedByKill      = 137
+	endedByTerm      = 143
 )
 
 // Errors returned by Client.
@@ -80,10 +86,13 @@ type Container struct {
 	// HostNetwork tells that its programs wait for connections like those of the node.
 	HostNetwork bool
 	// Ports are those that other devices reach on an address of the node.
-	Ports       []Port
-	Status      string // for example "Up 2 days (healthy)"
-	State       string // for example "running"
-	Health      string // "none", "starting", "healthy", or "unhealthy"
+	Ports  []Port
+	Status string // for example "Up 2 days (healthy)"
+	State  string // for example "running"
+	Health string // "none", "starting", "healthy", or "unhealthy"
+	// Failed tells that it has ended by itself with an error, and that Docker does not start it
+	// again.
+	Failed      bool
 	Stack       string // Compose project
 	Service     string // Compose service
 	MemoryBytes *uint64
@@ -251,7 +260,8 @@ func (c *Client) List(ctx context.Context) ([]Container, error) {
 		}
 		HostConfig struct{ NetworkMode string }
 	}
-	if err := c.getJSON(ctx, "/containers/json", url.Values{"all": {"1"}}, &list); err != nil {
+	err := c.getJSON(ctx, "/containers/json", url.Values{"all": {"1"}}, &list)
+	if err != nil {
 		return nil, err
 	}
 	containers := make([]Container, 0, len(list))
@@ -291,8 +301,42 @@ func (c *Client) List(ctx context.Context) ([]Container, error) {
 			Service:     item.Labels["com.docker.compose.service"],
 		})
 	}
+	for i := range containers {
+		if item := &containers[i]; item.State == "exited" && !strings.HasPrefix(item.Status, "Exited (0)") {
+			if item.Failed, err = c.failed(ctx, item.ID); err != nil {
+				return nil, err
+			}
+		}
+	}
 	slices.SortFunc(containers, func(a, b Container) int { return strings.Compare(a.Name, b.Name) })
 	return containers, nil
+}
+
+// failed reports whether a container that does not run has ended by itself with an error.
+func (c *Client) failed(ctx context.Context, id string) (bool, error) {
+	var detail struct {
+		State struct {
+			ExitCode  int
+			OOMKilled bool
+		}
+		HostConfig struct{ RestartPolicy struct{ Name string } }
+	}
+	if err := c.getJSON(ctx, "/containers/"+id+"/json", nil, &detail); errors.Is(err, ErrNotFound) {
+		return false, nil // It is gone since the list was made.
+	} else if err != nil {
+		return false, err
+	}
+	switch detail.HostConfig.RestartPolicy.Name {
+	case "always", "unless-stopped":
+		return false, nil // It would run again if nobody had stopped it.
+	}
+	switch detail.State.ExitCode {
+	case 0, endedByInterrupt, endedByTerm:
+		return false, nil
+	case endedByKill: // Docker does that to one that does not stop in time.
+		return detail.State.OOMKilled, nil
+	}
+	return true, nil
 }
 
 // healthFrom extracts the health check result from a status such as

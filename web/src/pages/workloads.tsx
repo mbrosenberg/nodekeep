@@ -66,7 +66,7 @@ const columns = (kind: string): Column<Row>[] => [
   {
     title: 'State',
     cell: (row) => {
-      const state = row.container ? stateOf(row.container) : stateOfAll(row.workload.containers)
+      const state = row.container ? stateOf(row.container) : stateOfAll(row.workload)
       return <Status tone={state.tone}>{state.text}</Status>
     },
   },

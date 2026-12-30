@@ -132,6 +132,38 @@ func TestContainersWithoutOwnMemoryLimit(t *testing.T) {
 	}
 }
 
+// TestFailedContainers checks who counts as failed: only a container that nobody has stopped.
+func TestFailedContainers(t *testing.T) {
+	for name, test := range map[string]struct {
+		code   int
+		memory bool
+		policy string
+		want   bool
+	}{
+		"ended with an error":          {1, false, "no", true},
+		"has given up":                 {1, false, "on-failure", true},
+		"without a policy":             {2, false, "", true},
+		"stopped, and fails at that":   {1, false, "unless-stopped", false},
+		"has not stopped in time":      {137, false, "no", false},
+		"needed too much memory":       {137, true, "no", true},
+		"has done what somebody asked": {143, false, "no", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mux := http.NewServeMux()
+			mux.HandleFunc("GET /containers/json", func(w http.ResponseWriter, _ *http.Request) {
+				fmt.Fprintf(w, `[{"Id":%q,"State":"exited","Status":"Exited (%d) 3 days ago"}]`, webID, test.code)
+			})
+			mux.HandleFunc("GET /containers/"+webID+"/json", func(w http.ResponseWriter, _ *http.Request) {
+				fmt.Fprintf(w, `{"State":{"ExitCode":%d,"OOMKilled":%t},"HostConfig":{"RestartPolicy":{"Name":%q}}}`, test.code, test.memory, test.policy)
+			})
+			got, err := NewClient(serveEngine(t, mux), hostMB).List(t.Context())
+			if err != nil || got[0].Failed != test.want {
+				t.Errorf("containers = %+v, %v", got, err)
+			}
+		})
+	}
+}
+
 func TestUnavailableEngine(t *testing.T) {
 	broken := serveEngine(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)

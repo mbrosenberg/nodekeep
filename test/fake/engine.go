@@ -33,6 +33,10 @@ type Container struct {
 	Limit  uint64
 	// OutOfMemory containers ended because of their limit.
 	OutOfMemory bool
+	// Failed containers ended with an error, and Docker does not start them again.
+	Failed bool
+	// Silent containers run, but nothing in them answers.
+	Silent      bool
 	Labels      map[string]string
 	Environment map[string]string
 	Networks    []string
@@ -88,6 +92,16 @@ func (c *Container) state() string {
 	return "exited"
 }
 
+func (c *Container) exitCode() int {
+	switch {
+	case c.OutOfMemory:
+		return 137
+	case c.Failed:
+		return 1
+	}
+	return 0
+}
+
 func (c *Container) log(text string) {
 	c.lines = append(c.lines, time.Now().UTC().Format(time.RFC3339Nano)+" "+text)
 }
@@ -96,7 +110,7 @@ func (c *Container) start() {
 	if c.id == "" {
 		c.id = identifier(fmt.Sprintf("%.20s-%d", c.Name, created.Add(1)))
 	}
-	c.Running, c.OutOfMemory, c.started = true, false, time.Now()
+	c.Running, c.OutOfMemory, c.Failed, c.started = true, false, false, time.Now()
 	c.log("Listening on port 8080")
 }
 
@@ -330,7 +344,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (e *Engine) list() []map[string]any {
 	list := []map[string]any{}
 	for _, c := range e.Containers {
-		status := "Exited (0) 5 seconds ago"
+		status := fmt.Sprintf("Exited (%d) 5 seconds ago", c.exitCode())
 		if c.Running {
 			status = "Up 3 days (" + strings.Replace(c.health(), "starting", "health: starting", 1) + ")"
 		}
@@ -520,9 +534,9 @@ func (e *Engine) container(w http.ResponseWriter, r *http.Request, c *Container,
 		for name, value := range c.Environment {
 			environment = append(environment, name+"="+value)
 		}
-		exitCode := 0
-		if c.OutOfMemory {
-			exitCode = 137
+		restart := "unless-stopped"
+		if c.Failed {
+			restart = "no"
 		}
 		failures := 0
 		if c.Broken {
@@ -534,9 +548,9 @@ func (e *Engine) container(w http.ResponseWriter, r *http.Request, c *Container,
 		}
 		respond(w, http.StatusOK, map[string]any{
 			"Image": imageID(c.Image), "RestartCount": 0,
-			"State":           map[string]any{"Status": c.state(), "ExitCode": exitCode, "OOMKilled": c.OutOfMemory, "StartedAt": c.started, "Health": map[string]any{"Status": c.health(), "FailingStreak": failures}},
+			"State":           map[string]any{"Status": c.state(), "ExitCode": c.exitCode(), "OOMKilled": c.OutOfMemory, "StartedAt": c.started, "Health": map[string]any{"Status": c.health(), "FailingStreak": failures}},
 			"Config":          map[string]any{"Image": c.Image, "User": "1000", "Env": environment},
-			"HostConfig":      map[string]any{"Memory": c.Limit, "RestartPolicy": map[string]string{"Name": "unless-stopped"}, "PortBindings": bindings, "NetworkMode": "bridge"},
+			"HostConfig":      map[string]any{"Memory": c.Limit, "RestartPolicy": map[string]string{"Name": restart}, "PortBindings": bindings, "NetworkMode": "bridge"},
 			"Mounts":          mounts,
 			"NetworkSettings": map[string]any{"Networks": networks},
 		})
