@@ -247,16 +247,25 @@ async function backUp(page: Page) {
   await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible({ timeout: 120_000 })
 }
 
-async function keep(page: Page) {
+/** Uses the passkey. After several times in a row, Pocket ID wants a pause of a few seconds. */
+async function confirmWithPasskey(page: Page) {
   await page.getByRole('link', { name: 'Confirm with passkey' }).click()
   await page.getByRole('button', { name: 'Sign in with passkey' }).click()
+  const again = page.getByRole('button', { name: 'Try again' })
+  await expect(async () => {
+    if (await again.isVisible()) await again.click()
+    await page.waitForURL('https://nodekeep.home.example.test/**', { timeout: 5_000 })
+  }).toPass({ timeout: 60_000 })
+}
+
+async function keep(page: Page) {
+  await confirmWithPasskey(page)
   await page.getByRole('button', { name: 'Keep' }).click({ timeout: 300_000 })
   await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible({ timeout: 120_000 })
 }
 
 async function confirm(page: Page, title: string | RegExp, status = 'succeeded') {
-  await page.getByRole('link', { name: 'Confirm with passkey' }).click()
-  await page.getByRole('button', { name: 'Sign in with passkey' }).click()
+  await confirmWithPasskey(page)
   await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible()
   await expect(page.getByRole('main').getByText(status, { exact: true })).toBeVisible({ timeout: 420_000 })
 }

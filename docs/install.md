@@ -107,6 +107,8 @@ sudo nodekeepctl doctor
 
 It names each part that does not work, and how to read its log.
 
+If Pocket ID says "Please try again" after many changes in a row, wait ten seconds. It limits how often somebody can use a passkey.
+
 If you have lost all your passkeys, let the node make a link for a new one:
 
 ```bash
