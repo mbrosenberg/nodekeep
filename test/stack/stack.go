@@ -137,7 +137,7 @@ func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err er
 	if err := errors.Join(os.MkdirAll(scanner.Dir, 0o700), os.WriteFile(scanner.Program(), nil, 0o600)); err != nil {
 		return nil, err
 	}
-	messenger := messages.New(s.Store, services.Vault)
+	messenger := messages.New(s.Store, services.Vault, services.FindName)
 	messenger.HTTP = internet
 	collector := host.NewCollector()
 	recorder := &metrics.Recorder{Docker: engine, Host: collector, File: filepath.Join(dir, "load.jsonl")}

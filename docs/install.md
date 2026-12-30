@@ -104,6 +104,8 @@ If you want nobody who breaks into the node to be able to delete the backups, us
 
 Under Settings, choose whether Nodekeep reaches you on the phone, by email, or both. For the phone, install the app [ntfy](https://ntfy.sh), and subscribe to the address that Nodekeep shows. `Test` sends a message. The page lists what Nodekeep tells you about, and you can turn off each kind.
 
+A node that is down cannot say so. For that, let a service somewhere else wait for its **sign of life**: make a check at [Healthchecks.io](https://healthchecks.io), a push monitor in an [Uptime Kuma](https://uptime.kuma.pet) that runs on another machine, or anything else that takes a GET request. Enter its address on the same page. Nodekeep calls it every 5 minutes, and once when you save, so a wrong address fails at once. Tell the service to expect a call every 5 minutes, and to wait 10 more before it calls you, because a restart of the node takes a moment too. If you empty the field, the calls stop. Turn off the check at the service then as well.
+
 ## Update Nodekeep
 
 Nodekeep looks for a new version every hour. Every page says when there is one, and `Update` installs it. To look at once, press `Check` under Settings. If the new version does not work on your node, the old one comes back by itself. Your apps go on meanwhile.

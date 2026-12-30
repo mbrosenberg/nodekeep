@@ -29,10 +29,13 @@ func (s *service) ExportSettings(ctx context.Context, _ *connect.Request[nodekee
 			return nil, err
 		}
 	}
-	// Whoever knows the topic can read the messages.
+	// Whoever knows one of these addresses can use it.
 	for _, settings := range all[messages.Name] {
-		if values, ok := settings.(map[string]any); ok && values["push"] != nil {
-			values["push"] = "not in this file"
+		values, _ := settings.(map[string]any)
+		for _, address := range []string{"push", "sign_of_life"} {
+			if values[address] != nil {
+				values[address] = "not in this file"
+			}
 		}
 	}
 	people, err := s.Platform.People.Users(ctx)

@@ -6,7 +6,7 @@ import type { GetReleaseResponse } from '../gen/nodekeep/v1/release_pb'
 import { Button, ButtonLink, ChangeButton } from '../ui/action'
 import { when } from '../ui/format'
 import { useNotice } from '../ui/notice-context'
-import { Facts, Item, Load, Note, Page, Section } from '../ui/parts'
+import { Facts, Item, Load, Note, Page, Section, Status } from '../ui/parts'
 import { saveFile } from '../ui/save-file'
 import { GitHubSettings } from './github'
 import { useRelease } from './use-session'
@@ -39,8 +39,9 @@ function Release({ release: { version, newer, checkTime } }: { release: GetRelea
   )
 }
 
-function Messages({ messages: { settings, kinds, problem, problemTime } }: { messages: GetMessagesResponse }) {
-  if (!settings || !goesAnywhere(settings)) {
+function Messages({ messages: { settings, kinds, problem, problemTime, signOfLifeProblem } }: { messages: GetMessagesResponse }) {
+  const on = settings && goesAnywhere(settings)
+  if (!on && !settings?.signOfLifeAddress) {
     return (
       <Section title="Messages">
         <Item title="Off" action={<ButtonLink word="Turn on" label="Turn on messages" to="/settings/messages" />}>
@@ -55,7 +56,7 @@ function Messages({ messages: { settings, kinds, problem, problemTime } }: { mes
       title="Messages"
       actions={
         <>
-          <ChangeButton word="Test" subject="messages" change={{ case: 'sendMessage', value: { title: 'A test', text: 'Messages from Nodekeep arrive here.' } }} />
+          {on && <ChangeButton word="Test" subject="messages" change={{ case: 'sendMessage', value: { title: 'A test', text: 'Messages from Nodekeep arrive here.' } }} />}
           <ButtonLink word="Change" label="Change messages" to="/settings/messages" />
         </>
       }
@@ -69,7 +70,8 @@ function Messages({ messages: { settings, kinds, problem, problemTime } }: { mes
         facts={[
           ...(settings.pushAddress ? [['Phone', settings.pushAddress] as [string, ReactNode]] : []),
           ...(settings.email ? [['Email', settings.email.to] as [string, ReactNode]] : []),
-          ['About', wanted.length > 0 ? wanted.map(({ title }) => title).join(', ') : 'Only what your playbooks send'],
+          on ? ['About', wanted.length > 0 ? wanted.map(({ title }) => title).join(', ') : 'Only what your playbooks send'] : ['Phone and email', 'Off'],
+          ...(settings.signOfLifeAddress ? [['Sign of life', signOfLifeProblem ? <Status tone="high">Does not work</Status> : settings.signOfLifeAddress] as [string, ReactNode]] : []),
         ]}
       />
     </Section>

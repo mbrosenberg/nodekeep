@@ -12,10 +12,10 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/message.proto.
  */
 export const file_nodekeep_v1_message: GenFile = /*@__PURE__*/
-  fileDesc("Chlub2Rla2VlcC92MS9tZXNzYWdlLnByb3RvEgtub2Rla2VlcC52MSJfCg9NZXNzYWdlU2V0dGluZ3MSFAoMcHVzaF9hZGRyZXNzGAEgASgJEicKBWVtYWlsGAIgASgLMhgubm9kZWtlZXAudjEuRW1haWxTZXJ2ZXISDQoFbXV0ZWQYAyADKAkiUQoLRW1haWxTZXJ2ZXISDAoEaG9zdBgBIAEoCRIMCgRwb3J0GAIgASgFEgwKBHVzZXIYAyABKAkSDAoEZnJvbRgEIAEoCRIKCgJ0bxgFIAEoCSJzCgtTZXRNZXNzYWdlcxIuCghzZXR0aW5ncxgBIAEoCzIcLm5vZGVrZWVwLnYxLk1lc3NhZ2VTZXR0aW5ncxIXCgpwdXNoX3Rva2VuGAIgASgJQgOAAQESGwoOZW1haWxfcGFzc3dvcmQYAyABKAlCA4ABASIqCgtTZW5kTWVzc2FnZRINCgV0aXRsZRgBIAEoCRIMCgR0ZXh0GAIgASgJIhQKEkdldE1lc3NhZ2VzUmVxdWVzdCKAAgoTR2V0TWVzc2FnZXNSZXNwb25zZRIuCghzZXR0aW5ncxgBIAEoCzIcLm5vZGVrZWVwLnYxLk1lc3NhZ2VTZXR0aW5ncxIWCg5oYXNfcHVzaF90b2tlbhgCIAEoCBIaChJoYXNfZW1haWxfcGFzc3dvcmQYAyABKAgSJwoFa2luZHMYBCADKAsyGC5ub2Rla2VlcC52MS5NZXNzYWdlS2luZBIPCgdwcm9ibGVtGAUgASgJEjAKDHByb2JsZW1fdGltZRgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASGQoRZnJlZV9wdXNoX2FkZHJlc3MYByABKAkiOAoLTWVzc2FnZUtpbmQSDAoEbmFtZRgBIAEoCRINCgV0aXRsZRgCIAEoCRIMCgR0ZXh0GAMgASgJQkVaQ2dpdGh1Yi5jb20vbWJyb3NlbmJlcmcvbm9kZWtlZXAvaW50ZXJuYWwvZ2VuL25vZGVrZWVwL3YxO25vZGVrZWVwdjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
+  fileDesc("Chlub2Rla2VlcC92MS9tZXNzYWdlLnByb3RvEgtub2Rla2VlcC52MSJ9Cg9NZXNzYWdlU2V0dGluZ3MSFAoMcHVzaF9hZGRyZXNzGAEgASgJEicKBWVtYWlsGAIgASgLMhgubm9kZWtlZXAudjEuRW1haWxTZXJ2ZXISDQoFbXV0ZWQYAyADKAkSHAoUc2lnbl9vZl9saWZlX2FkZHJlc3MYBCABKAkiUQoLRW1haWxTZXJ2ZXISDAoEaG9zdBgBIAEoCRIMCgRwb3J0GAIgASgFEgwKBHVzZXIYAyABKAkSDAoEZnJvbRgEIAEoCRIKCgJ0bxgFIAEoCSJzCgtTZXRNZXNzYWdlcxIuCghzZXR0aW5ncxgBIAEoCzIcLm5vZGVrZWVwLnYxLk1lc3NhZ2VTZXR0aW5ncxIXCgpwdXNoX3Rva2VuGAIgASgJQgOAAQESGwoOZW1haWxfcGFzc3dvcmQYAyABKAlCA4ABASIqCgtTZW5kTWVzc2FnZRINCgV0aXRsZRgBIAEoCRIMCgR0ZXh0GAIgASgJIhQKEkdldE1lc3NhZ2VzUmVxdWVzdCLdAgoTR2V0TWVzc2FnZXNSZXNwb25zZRIuCghzZXR0aW5ncxgBIAEoCzIcLm5vZGVrZWVwLnYxLk1lc3NhZ2VTZXR0aW5ncxIWCg5oYXNfcHVzaF90b2tlbhgCIAEoCBIaChJoYXNfZW1haWxfcGFzc3dvcmQYAyABKAgSJwoFa2luZHMYBCADKAsyGC5ub2Rla2VlcC52MS5NZXNzYWdlS2luZBIPCgdwcm9ibGVtGAUgASgJEjAKDHByb2JsZW1fdGltZRgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASGQoRZnJlZV9wdXNoX2FkZHJlc3MYByABKAkSHAoUc2lnbl9vZl9saWZlX3Byb2JsZW0YCCABKAkSPQoZc2lnbl9vZl9saWZlX3Byb2JsZW1fdGltZRgJIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiOAoLTWVzc2FnZUtpbmQSDAoEbmFtZRgBIAEoCRINCgV0aXRsZRgCIAEoCRIMCgR0ZXh0GAMgASgJQkVaQ2dpdGh1Yi5jb20vbWJyb3NlbmJlcmcvbm9kZWtlZXAvaW50ZXJuYWwvZ2VuL25vZGVrZWVwL3YxO25vZGVrZWVwdjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
 
 /**
- * MessageSettings say where messages go, and about what.
+ * MessageSettings say where messages go, and about what, and who expects a sign of life.
  *
  * @generated from message nodekeep.v1.MessageSettings
  */
@@ -40,6 +40,13 @@ export type MessageSettings = Message<"nodekeep.v1.MessageSettings"> & {
    * @generated from field: repeated string muted = 3;
    */
   muted: string[];
+
+  /**
+   * Address of a service that tells the user if the calls of the node stop. Empty for none.
+   *
+   * @generated from field: string sign_of_life_address = 4;
+   */
+  signOfLifeAddress: string;
 };
 
 /**
@@ -93,7 +100,8 @@ export const EmailServerSchema: GenMessage<EmailServer> = /*@__PURE__*/
   messageDesc(file_nodekeep_v1_message, 1);
 
 /**
- * SetMessages replaces the settings. Without a place in them, no messages are sent any more.
+ * SetMessages replaces the settings. Without a place in them, no messages are sent any more,
+ * and without an address for it, nobody gets a sign of life.
  *
  * @generated from message nodekeep.v1.SetMessages
  */
@@ -204,6 +212,18 @@ export type GetMessagesResponse = Message<"nodekeep.v1.GetMessagesResponse"> & {
    * @generated from field: string free_push_address = 7;
    */
   freePushAddress: string;
+
+  /**
+   * Why the service has not taken a sign of life, and since when. Empty if it has.
+   *
+   * @generated from field: string sign_of_life_problem = 8;
+   */
+  signOfLifeProblem: string;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp sign_of_life_problem_time = 9;
+   */
+  signOfLifeProblemTime?: Timestamp | undefined;
 };
 
 /**

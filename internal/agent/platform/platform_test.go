@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -96,6 +97,32 @@ func testPlatform(t *testing.T) *Platform {
 	t.Cleanup(func() { _ = db.Close() })
 	dir := t.TempDir()
 	return &Platform{Dir: dir, Version: "1.2.3", SocketDir: "/run/nodekeep", Store: db, Compose: &compose.Compose{Dir: filepath.Join(dir, "stacks"), RuntimeDir: dir}}
+}
+
+// Without CoreDNS, the names at home keep their addresses, and the internet knows the others.
+func TestFindName(t *testing.T) {
+	db, err := store.Open(t.Context(), store.Memory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	p := &Platform{Store: db, LookUp: func(_ context.Context, server, name string) ([]string, error) {
+		return []string{"from " + server + " for " + name}, nil
+	}}
+	settings := Settings{Domain: "home.example.dev", Address: "192.168.1.20", Records: []Record{{"kuma.home.example.dev", "192.168.1.31"}}}
+	if err := p.SaveSettings(t.Context(), "alex", settings); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{
+		"Kuma.home.example.dev": "192.168.1.31",
+		"wiki.home.example.dev": "192.168.1.20",
+		"home.example.dev":      "192.168.1.20",
+		"signs.example.com":     "from " + settings.PublicResolver() + " for signs.example.com",
+	} {
+		if got, err := p.FindName(t.Context(), name); err != nil || !slices.Equal(got, []string{want}) {
+			t.Errorf("%s has %q, err = %v", name, got, err)
+		}
+	}
 }
 
 func TestStacks(t *testing.T) {

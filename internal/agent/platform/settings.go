@@ -278,6 +278,29 @@ func (c *Certificate) check() error {
 	return nil
 }
 
+// FindName returns the addresses of a name while CoreDNS does not run. Names at home have the
+// address that CoreDNS would give, because the internet can know another one or none.
+func (p *Platform) FindName(ctx context.Context, name string) ([]string, error) {
+	settings, err := p.Settings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	name = cleanName(name)
+	var atHome []string
+	for _, record := range settings.Records {
+		if record.Name == name {
+			atHome = append(atHome, record.Address)
+		}
+	}
+	if len(atHome) > 0 {
+		return atHome, nil
+	}
+	if name == settings.Domain || strings.HasSuffix(name, "."+settings.Domain) {
+		return []string{settings.Address}, nil
+	}
+	return p.LookUp(ctx, settings.PublicResolver(), name)
+}
+
 // lookUp asks a DNS server for the addresses of a name.
 func lookUp(ctx context.Context, server, name string) ([]string, error) {
 	resolver := net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {

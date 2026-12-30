@@ -4,7 +4,8 @@ import { EmailServerSchema, type GetMessagesResponse } from '../gen/nodekeep/v1/
 import { Button, ChangeButton } from '../ui/action'
 import { useDraft } from '../ui/draft'
 import { Fields, TextField, Toggle } from '../ui/form'
-import { Lines, Load, Page, Section } from '../ui/parts'
+import { when } from '../ui/format'
+import { Lines, Load, Note, Page, Section } from '../ui/parts'
 import { useForm } from '../ui/propose'
 import { goesAnywhere, useMessages } from './use-messages'
 
@@ -15,7 +16,7 @@ export function MessagesPage() {
         <Page
           title="Messages"
           path={[{ title: 'Settings', link: { to: '/settings' } }]}
-          actions={messages.settings && goesAnywhere(messages.settings) && <ChangeButton word="Turn off" subject="messages" change={{ case: 'setMessages', value: {} }} then={{ leave: { to: '/settings' } }} />}
+          actions={messages.settings && goesAnywhere(messages.settings) && <ChangeButton word="Turn off" subject="messages" change={{ case: 'setMessages', value: { settings: { signOfLifeAddress: messages.settings.signOfLifeAddress } } }} then={{ leave: { to: '/settings' } }} />}
         >
           <MessagesForm key={JSON.stringify(messages.settings)} messages={messages} />
         </Page>
@@ -24,17 +25,18 @@ export function MessagesPage() {
   )
 }
 
-function MessagesForm({ messages: { settings, kinds, hasPushToken, hasEmailPassword, freePushAddress } }: { messages: GetMessagesResponse }) {
+function MessagesForm({ messages: { settings, kinds, hasPushToken, hasEmailPassword, freePushAddress, signOfLifeProblem, signOfLifeProblemTime } }: { messages: GetMessagesResponse }) {
   const { draft, change, savedBy } = useDraft('messages', {
-    push: Boolean(settings?.pushAddress) || !settings?.email,
+    push: Boolean(settings?.pushAddress) || !(settings?.email || settings?.signOfLifeAddress),
     address: settings?.pushAddress || freePushAddress,
     token: '',
     byEmail: Boolean(settings?.email),
     email: settings?.email ?? create(EmailServerSchema, { port: 465 }),
     password: '',
     muted: settings?.muted ?? [],
+    sign: settings?.signOfLifeAddress ?? '',
   })
-  const { push, address, token, byEmail, email, password, muted } = draft
+  const { push, address, token, byEmail, email, password, muted, sign } = draft
   const changeEmail = (part: Partial<typeof email>) => change({ email: { ...email, ...part } })
   const { propose } = useForm({ to: '/settings' }, savedBy)
 
@@ -42,7 +44,7 @@ function MessagesForm({ messages: { settings, kinds, hasPushToken, hasEmailPassw
     event.preventDefault()
     propose.mutate({
       case: 'setMessages',
-      value: { settings: { pushAddress: push ? address : '', email: byEmail ? email : undefined, muted }, pushToken: push ? token : '', emailPassword: byEmail ? password : '' },
+      value: { settings: { pushAddress: push ? address : '', email: byEmail ? email : undefined, muted, signOfLifeAddress: sign }, pushToken: push ? token : '', emailPassword: byEmail ? password : '' },
     })
   }
   const kept = 'Leave it empty to keep the one of today.'
@@ -81,7 +83,18 @@ function MessagesForm({ messages: { settings, kinds, hasPushToken, hasEmailPassw
           ))}
         </Lines>
       </Section>
-      <Button word="Save" submit className="self-start" disabled={propose.isPending || (!push && !byEmail)} />
+      <Section title="Sign of life">
+        <p className="text-muted font-sans">
+          If the whole node is down, it cannot send a message. A service somewhere else can, such as Healthchecks.io or Uptime Kuma. Nodekeep calls its address every 5 minutes, and the service tells you when the calls stop.
+        </p>
+        {signOfLifeProblem && signOfLifeProblemTime && (
+          <Note tone="high" title={`This has not worked since ${when(signOfLifeProblemTime)}`}>
+            {signOfLifeProblem} Nodekeep goes on trying.
+          </Note>
+        )}
+        <TextField title="Address of the service" value={sign} onChange={(sign) => change({ sign })} hint="Leave it empty for no sign of life. Whoever knows the address can give one too." />
+      </Section>
+      <Button word="Save" submit className="self-start" disabled={propose.isPending || !(push || byEmail || sign || settings?.signOfLifeAddress)} />
     </form>
   )
 }
