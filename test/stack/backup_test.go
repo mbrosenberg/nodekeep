@@ -191,7 +191,7 @@ func TestRestoreLeavesDataOfOthers(t *testing.T) {
 	if !slices.ContainsFunc(plan.GetWarnings(), func(warning string) bool { return strings.Contains(warning, "recipes_data stays as it is") }) {
 		t.Errorf("warnings = %q", plan.GetWarnings())
 	}
-	if run := b.confirm(plan); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED || read(recipes) != "newer" {
+	if run := b.finish(plan); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED || read(recipes) != "newer" {
 		t.Errorf("run = %v, and the other app has %q", run, read(recipes))
 	}
 }
@@ -288,7 +288,7 @@ func TestBackupLeavesOutParts(t *testing.T) {
 	if !slices.ContainsFunc(plan.GetWarnings(), func(warning string) bool { return strings.Contains(warning, "photos_data") }) {
 		t.Errorf("warnings = %q", plan.GetWarnings())
 	}
-	b.confirm(plan)
+	b.finish(plan)
 	if read(photo) != "today" {
 		t.Errorf("the file has %q", read(photo))
 	}

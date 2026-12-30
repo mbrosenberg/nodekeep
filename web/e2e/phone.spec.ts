@@ -1,10 +1,10 @@
 import { expect, test } from '@playwright/test'
-import { confirm, scan, signIn } from './node'
+import { ended, scan, signIn } from './node'
 
 test('restarts an app on a phone', async ({ page }) => {
   await signIn(page, '/apps')
   await page.getByRole('button', { name: 'Restart Recipes' }).click()
-  await confirm(page, 'Restart Recipes')
+  await ended(page, 'Restart Recipes')
   await page.getByRole('button', { name: 'More' }).click()
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'History' }).click()
   await expect(page.getByRole('heading', { name: 'History' })).toBeVisible()

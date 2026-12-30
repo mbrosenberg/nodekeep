@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"path"
 	"path/filepath"
 	"slices"
@@ -272,7 +271,7 @@ func (s *service) planSavePlaybook(ctx context.Context, user store.User, c *node
 	}
 	plan := automationPlan("Save the playbook " + name)
 	plan.Differences = differences([3]string{"From", before.origin(), after.origin()})
-	plan.Lines, plan.Warnings = limited(text.Diff(before.Content, after.Content)), book.Warnings
+	plan.Warnings = book.Warnings
 	jobs, err := s.jobs(ctx)
 	if err != nil {
 		return nil, err
@@ -351,9 +350,6 @@ func (s *service) planPlaybook(ctx context.Context, name string, variables map[s
 	plan := automationPlan("Run the playbook " + name)
 	plan.Subject, plan.Locks = name, []string{playbookLock}
 	plan.Topics = append(plan.Topics, nodekeepv1.Topic_TOPIC_WORKLOADS)
-	for _, key := range slices.Sorted(maps.Keys(variables)) {
-		plan.Differences = append(plan.Differences, &nodekeepv1.Difference{Label: key, After: variables[key]})
-	}
 	if checkOnly {
 		plan.Title = "Check the playbook " + name
 		// The modules run as root, and nothing but themselves keeps them from changing something.
@@ -362,7 +358,6 @@ func (s *service) planPlaybook(ctx context.Context, name string, variables map[s
 		// A job in the meantime would hold what the playbook needs, such as the backups.
 		plan.Locks = append(plan.Locks, jobLock)
 		plan.Warnings = append(plan.Warnings, "The playbook may change everything on this node. "+lastCheck(last))
-		plan.OnFailure = "Nodekeep takes back what the playbook has done to apps. What it has changed elsewhere stays."
 	}
 	if len(missing) > 0 {
 		plan.Differences = append(plan.Differences, &nodekeepv1.Difference{Label: "Package " + playbook.Package, After: "Installed"})

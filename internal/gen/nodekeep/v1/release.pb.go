@@ -130,6 +130,78 @@ func (x *GetReleaseResponse) GetCheckTime() *timestamppb.Timestamp {
 	return nil
 }
 
+type FindReleaseRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FindReleaseRequest) Reset() {
+	*x = FindReleaseRequest{}
+	mi := &file_nodekeep_v1_release_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FindReleaseRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FindReleaseRequest) ProtoMessage() {}
+
+func (x *FindReleaseRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_release_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FindReleaseRequest.ProtoReflect.Descriptor instead.
+func (*FindReleaseRequest) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_release_proto_rawDescGZIP(), []int{2}
+}
+
+type FindReleaseResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FindReleaseResponse) Reset() {
+	*x = FindReleaseResponse{}
+	mi := &file_nodekeep_v1_release_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FindReleaseResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FindReleaseResponse) ProtoMessage() {}
+
+func (x *FindReleaseResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_release_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FindReleaseResponse.ProtoReflect.Descriptor instead.
+func (*FindReleaseResponse) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_release_proto_rawDescGZIP(), []int{3}
+}
+
 // UpdateNodekeep replaces Nodekeep itself with another version.
 type UpdateNodekeep struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -140,7 +212,7 @@ type UpdateNodekeep struct {
 
 func (x *UpdateNodekeep) Reset() {
 	*x = UpdateNodekeep{}
-	mi := &file_nodekeep_v1_release_proto_msgTypes[2]
+	mi := &file_nodekeep_v1_release_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -152,7 +224,7 @@ func (x *UpdateNodekeep) String() string {
 func (*UpdateNodekeep) ProtoMessage() {}
 
 func (x *UpdateNodekeep) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_release_proto_msgTypes[2]
+	mi := &file_nodekeep_v1_release_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -165,7 +237,7 @@ func (x *UpdateNodekeep) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateNodekeep.ProtoReflect.Descriptor instead.
 func (*UpdateNodekeep) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_release_proto_rawDescGZIP(), []int{2}
+	return file_nodekeep_v1_release_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *UpdateNodekeep) GetVersion() string {
@@ -189,7 +261,7 @@ type FollowVersion struct {
 
 func (x *FollowVersion) Reset() {
 	*x = FollowVersion{}
-	mi := &file_nodekeep_v1_release_proto_msgTypes[3]
+	mi := &file_nodekeep_v1_release_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -201,7 +273,7 @@ func (x *FollowVersion) String() string {
 func (*FollowVersion) ProtoMessage() {}
 
 func (x *FollowVersion) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_release_proto_msgTypes[3]
+	mi := &file_nodekeep_v1_release_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -214,7 +286,7 @@ func (x *FollowVersion) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FollowVersion.ProtoReflect.Descriptor instead.
 func (*FollowVersion) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_release_proto_rawDescGZIP(), []int{3}
+	return file_nodekeep_v1_release_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *FollowVersion) GetVersion() string {
@@ -239,7 +311,7 @@ type ExportSettingsRequest struct {
 
 func (x *ExportSettingsRequest) Reset() {
 	*x = ExportSettingsRequest{}
-	mi := &file_nodekeep_v1_release_proto_msgTypes[4]
+	mi := &file_nodekeep_v1_release_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -251,7 +323,7 @@ func (x *ExportSettingsRequest) String() string {
 func (*ExportSettingsRequest) ProtoMessage() {}
 
 func (x *ExportSettingsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_release_proto_msgTypes[4]
+	mi := &file_nodekeep_v1_release_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -264,7 +336,7 @@ func (x *ExportSettingsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExportSettingsRequest.ProtoReflect.Descriptor instead.
 func (*ExportSettingsRequest) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_release_proto_rawDescGZIP(), []int{4}
+	return file_nodekeep_v1_release_proto_rawDescGZIP(), []int{6}
 }
 
 type ExportSettingsResponse struct {
@@ -277,7 +349,7 @@ type ExportSettingsResponse struct {
 
 func (x *ExportSettingsResponse) Reset() {
 	*x = ExportSettingsResponse{}
-	mi := &file_nodekeep_v1_release_proto_msgTypes[5]
+	mi := &file_nodekeep_v1_release_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -289,7 +361,7 @@ func (x *ExportSettingsResponse) String() string {
 func (*ExportSettingsResponse) ProtoMessage() {}
 
 func (x *ExportSettingsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_release_proto_msgTypes[5]
+	mi := &file_nodekeep_v1_release_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -302,7 +374,7 @@ func (x *ExportSettingsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExportSettingsResponse.ProtoReflect.Descriptor instead.
 func (*ExportSettingsResponse) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_release_proto_rawDescGZIP(), []int{5}
+	return file_nodekeep_v1_release_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *ExportSettingsResponse) GetContent() string {
@@ -323,7 +395,9 @@ const file_nodekeep_v1_release_proto_rawDesc = "" +
 	"\x05newer\x18\x02 \x01(\tR\x05newer\x12\x1b\n" +
 	"\tnotes_url\x18\x03 \x01(\tR\bnotesUrl\x129\n" +
 	"\n" +
-	"check_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\tcheckTime\"*\n" +
+	"check_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\tcheckTime\"\x14\n" +
+	"\x12FindReleaseRequest\"\x15\n" +
+	"\x13FindReleaseResponse\"*\n" +
 	"\x0eUpdateNodekeep\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\"B\n" +
 	"\rFollowVersion\x12\x18\n" +
@@ -345,18 +419,20 @@ func file_nodekeep_v1_release_proto_rawDescGZIP() []byte {
 	return file_nodekeep_v1_release_proto_rawDescData
 }
 
-var file_nodekeep_v1_release_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
+var file_nodekeep_v1_release_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_nodekeep_v1_release_proto_goTypes = []any{
 	(*GetReleaseRequest)(nil),      // 0: nodekeep.v1.GetReleaseRequest
 	(*GetReleaseResponse)(nil),     // 1: nodekeep.v1.GetReleaseResponse
-	(*UpdateNodekeep)(nil),         // 2: nodekeep.v1.UpdateNodekeep
-	(*FollowVersion)(nil),          // 3: nodekeep.v1.FollowVersion
-	(*ExportSettingsRequest)(nil),  // 4: nodekeep.v1.ExportSettingsRequest
-	(*ExportSettingsResponse)(nil), // 5: nodekeep.v1.ExportSettingsResponse
-	(*timestamppb.Timestamp)(nil),  // 6: google.protobuf.Timestamp
+	(*FindReleaseRequest)(nil),     // 2: nodekeep.v1.FindReleaseRequest
+	(*FindReleaseResponse)(nil),    // 3: nodekeep.v1.FindReleaseResponse
+	(*UpdateNodekeep)(nil),         // 4: nodekeep.v1.UpdateNodekeep
+	(*FollowVersion)(nil),          // 5: nodekeep.v1.FollowVersion
+	(*ExportSettingsRequest)(nil),  // 6: nodekeep.v1.ExportSettingsRequest
+	(*ExportSettingsResponse)(nil), // 7: nodekeep.v1.ExportSettingsResponse
+	(*timestamppb.Timestamp)(nil),  // 8: google.protobuf.Timestamp
 }
 var file_nodekeep_v1_release_proto_depIdxs = []int32{
-	6, // 0: nodekeep.v1.GetReleaseResponse.check_time:type_name -> google.protobuf.Timestamp
+	8, // 0: nodekeep.v1.GetReleaseResponse.check_time:type_name -> google.protobuf.Timestamp
 	1, // [1:1] is the sub-list for method output_type
 	1, // [1:1] is the sub-list for method input_type
 	1, // [1:1] is the sub-list for extension type_name
@@ -375,7 +451,7 @@ func file_nodekeep_v1_release_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_nodekeep_v1_release_proto_rawDesc), len(file_nodekeep_v1_release_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   6,
+			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

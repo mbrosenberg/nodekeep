@@ -1,6 +1,6 @@
 import { useMutation } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
-import { api, messageOf, Topic, useCall } from '../api'
+import { api, messageOf } from '../api'
 import type { GetMessagesResponse } from '../gen/nodekeep/v1/message_pb'
 import type { GetReleaseResponse } from '../gen/nodekeep/v1/release_pb'
 import { Button, ButtonLink, ChangeButton } from '../ui/action'
@@ -9,13 +9,14 @@ import { useNotice } from '../ui/notice-context'
 import { Facts, Item, Load, Note, Page, Section } from '../ui/parts'
 import { saveFile } from '../ui/save-file'
 import { GitHubSettings } from './github'
+import { useRelease } from './use-session'
 import { goesAnywhere, useMessages } from './use-messages'
 
 export function SettingsPage() {
   return (
     <Page title="Settings">
       <Section title="Nodekeep">
-        <Load from={useCall(['release'], (signal) => api.getRelease({}, { signal }), { topics: [Topic.SETTINGS] })}>{(release) => <Release release={release} />}</Load>
+        <Load from={useRelease()}>{(release) => <Release release={release} />}</Load>
       </Section>
       <Load from={useMessages()}>{(messages) => <Messages messages={messages} />}</Load>
       <Section title="GitHub">
@@ -28,18 +29,14 @@ export function SettingsPage() {
   )
 }
 
-function Release({ release: { version, newer, notesUrl, checkTime } }: { release: GetReleaseResponse }) {
-  if (newer) {
-    return (
-      <Item title={`Version ${version}`} action={<ChangeButton word="Update" subject="Nodekeep" change={{ case: 'updateNodekeep', value: { version: newer } }} />}>
-        Version {newer} is there.{' '}
-        <a href={notesUrl} target="_blank" rel="noreferrer" className="link">
-          What is new
-        </a>
-      </Item>
-    )
-  }
-  return <Item title={`Version ${version}`}>{checkTime ? `There was no newer version ${when(checkTime)}.` : 'The daily scan also looks for a new version.'}</Item>
+function Release({ release: { version, newer, checkTime } }: { release: GetReleaseResponse }) {
+  const notice = useNotice()
+  const check = useMutation({ mutationFn: () => api.findRelease({}), onError: (error) => notice(messageOf(error)) })
+  return (
+    <Item title={`Version ${version}`} action={<Button word="Check" label="Check for a new version" disabled={check.isPending} onClick={() => check.mutate()} />}>
+      {newer ? `Version ${newer} is there.` : checkTime ? 'This is the newest version.' : 'Nodekeep has not found out yet whether there is a newer one.'} It looks for one every hour{checkTime && `, last ${when(checkTime)}`}.
+    </Item>
+  )
 }
 
 function Messages({ messages: { settings, kinds, problem, problemTime } }: { messages: GetMessagesResponse }) {

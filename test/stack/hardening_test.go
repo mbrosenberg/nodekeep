@@ -28,23 +28,9 @@ func (b *browser) rule(id string) *nodekeepv1.HardeningRule {
 	return nil
 }
 
-// look performs a change that only looks at something, without a passkey.
-func (b *browser) look(change *nodekeepv1.Change) (*nodekeepv1.Run, []string) {
-	b.Helper()
-	response, err := b.api.ApplyPlan(b.Context(), connect.NewRequest(&nodekeepv1.ApplyPlanRequest{PlanId: b.plan(change).GetId()}))
-	if err != nil {
-		b.Fatal(err)
-	}
-	run, lines := b.follow(response.Msg.GetRun().GetId())
-	if run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED {
-		b.Fatalf("run = %v, log:\n%s", run, strings.Join(lines, "\n"))
-	}
-	return run, lines
-}
-
 func (b *browser) checkHardening() {
 	b.Helper()
-	b.look(&nodekeepv1.Change{Change: &nodekeepv1.Change_CheckHardening{CheckHardening: &nodekeepv1.CheckHardening{}}})
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_CheckHardening{CheckHardening: &nodekeepv1.CheckHardening{}}})
 }
 
 func fixHardening(ids ...string) *nodekeepv1.Change {

@@ -18,6 +18,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1/nodekeepv1connect"
 	"github.com/mbrosenberg/nodekeep/internal/server/login"
 	"github.com/mbrosenberg/nodekeep/internal/server/webui"
+	"github.com/mbrosenberg/nodekeep/internal/version"
 )
 
 // apiPrefix is where the calls of the web interface arrive.
@@ -72,6 +73,11 @@ func passOn(opts Options) http.Handler {
 			if token := opts.Login.Token(r.In); token != "" {
 				r.Out.Header.Set(agentclient.SessionHeader, token)
 			}
+		},
+		// A page of another version loads itself again.
+		ModifyResponse: func(r *http.Response) error {
+			r.Header.Set(agentclient.VersionHeader, version.Get().Version)
+			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			if r.Context().Err() != nil {

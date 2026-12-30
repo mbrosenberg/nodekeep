@@ -158,6 +158,7 @@ func (s *service) planRestartNode(ctx context.Context, _ store.User, _ *nodekeep
 
 func (s *service) planShutDownNode(ctx context.Context, _ store.User, _ *nodekeepv1.Change) (*change.Plan, error) {
 	plan := nodePlan("Shut down the node")
+	plan.Final = true
 	plan.Downtime, plan.Summary = "Nodekeep and all apps are not reachable until somebody turns the node on again.", "The node was off, and everything runs again."
 	plan.Warnings = []string{"Nodekeep cannot turn the node on. Somebody has to be at the computer, and connect it with the power again."}
 	return plan, s.addRestart(ctx, plan, true)
@@ -175,7 +176,6 @@ func (s *service) addRestart(ctx context.Context, plan *change.Plan, off bool) e
 	}
 	plan.Exclusive = true
 	plan.Topics = append(plan.Topics, nodekeepv1.Topic_TOPIC_WORKLOADS, nodekeepv1.Topic_TOPIC_SECURITY, nodekeepv1.Topic_TOPIC_HARDENING)
-	plan.OnFailure = "Nothing has to be taken back."
 	plan.Steps = []change.Step{
 		{Title: plan.Title, Restarts: true, Disconnects: true, Do: func(ctx context.Context, run *change.Run) error {
 			containers, err := s.Docker.List(ctx)
@@ -568,7 +568,7 @@ func (s *service) planAddSSHKey(ctx context.Context, _ store.User, c *nodekeepv1
 	plan.Summary = "Whoever has the key can sign in as " + user.Name + "."
 	plan.Differences = keyDifferences(key, false)
 	if user.Admin {
-		plan.Warnings = []string{user.Name + " can become root. Whoever has the key can change everything on the node, without a passkey."}
+		plan.Warnings = []string{user.Name + " can become root. Whoever has the key can change everything on the node."}
 	}
 	plan.Steps = []change.Step{{Title: "Let the key sign in as " + user.Name, Do: func(context.Context, *change.Run) error { return s.System.AddKey(user, line) }}}
 	plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveSshKey{RemoveSshKey: &nodekeepv1.RemoveSshKey{User: user.Name, Fingerprint: key.Fingerprint}}}
@@ -794,7 +794,6 @@ func (s *service) planCleanUp(ctx context.Context, _ store.User, c *nodekeepv1.C
 		return nil, fault.New("There is nothing to clean up.")
 	}
 	plan.Locks, plan.Topics = append(plan.Locks, imagesLock), append(plan.Topics, nodekeepv1.Topic_TOPIC_DOCKER)
-	plan.OnFailure = "What is removed until then stays so."
 	var total uint64
 	for _, rest := range rests {
 		total += rest.size

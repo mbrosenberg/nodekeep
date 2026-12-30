@@ -1,7 +1,8 @@
 /// <reference types="node" />
 import { expect, type Page, test } from '@playwright/test'
+import * as node from '../node'
 
-test('the first administrator adds a passkey, signs in, confirms a change, opens an app, renews its access to OpenBao, restores another one, runs a playbook, patches a package, hardens the node, turns the firewall on, updates Nodekeep, and restarts the node with it', async ({ page, context }) => {
+test('the first administrator adds a passkey, signs in, makes a change, opens an app, renews its access to OpenBao, restores another one, runs a playbook, patches a package, hardens the node, turns the firewall on, updates Nodekeep, and restarts the node with it', async ({ page, context }) => {
   const devtools = await context.newCDPSession(page)
   await devtools.send('WebAuthn.enable')
   await devtools.send('WebAuthn.addVirtualAuthenticator', {
@@ -13,9 +14,9 @@ test('the first administrator adds a passkey, signs in, confirms a change, opens
   await page.getByRole('button', { name: 'Don’t stay signed in' }).click()
   await expect(page.getByRole('button', { name: 'Add passkey' })).toBeVisible()
 
-  // The code opens the account in Pocket ID, but not Nodekeep, which wants a passkey.
+  // The code opens the account in Pocket ID, but Nodekeep wants a passkey each time.
   await page.goto('https://home.example.test/auth/login')
-  await expect(page).toHaveURL('https://home.example.test/sign-in?problem=denied')
+  await expect(page.getByRole('button', { name: 'Continue with passkey' })).toBeVisible()
 
   await page.goto('https://id.home.example.test/signup/add-passkey')
   await page.getByRole('button', { name: 'Add passkey' }).click()
@@ -28,7 +29,7 @@ test('the first administrator adds a passkey, signs in, confirms a change, opens
   await expect(page.getByRole('heading', { name: 'Platform', level: 1 })).toBeVisible()
 
   await page.getByRole('button', { name: 'Restart CoreDNS' }).click()
-  await confirm(page, 'Restart CoreDNS')
+  await ended(page, 'Restart CoreDNS')
 
   // The app shows the headers of each request.
   await page.goto('https://home.example.test/add-app')
@@ -36,7 +37,7 @@ test('the first administrator adds a passkey, signs in, confirms a change, opens
   await page.getByRole('textbox', { name: 'Image' }).fill('traefik/whoami:v1.11.0')
   await page.getByRole('button', { name: 'Continue' }).click()
   await page.getByRole('button', { name: 'Save' }).click()
-  await confirm(page, 'Add Whoami')
+  await ended(page, 'Add Whoami')
   await page.goto('https://whoami.home.example.test/hello?name=Alex')
   await page.getByRole('button', { name: 'Sign in with passkey' }).click()
   await expect(page.getByText('Remote-User: alex-example')).toBeVisible()
@@ -60,15 +61,15 @@ test('the first administrator adds a passkey, signs in, confirms a change, opens
 
   await page.goto('https://home.example.test/security')
   await page.getByRole('button', { name: 'Apply patch openssl' }).click()
-  await expect(page.getByRole('region', { name: 'What it closes' })).toContainText('CVE-')
-  await confirm(page, 'Apply patch to openssl')
+  await ended(page, 'Apply patch to openssl')
+  await expect(page.getByRole('list', { name: 'Log' })).toContainText('It closes CVE-')
   await page.goto('https://home.example.test/security')
   await expect(page.getByRole('table', { name: 'Patches' }).or(page.getByText('Everything is up to date.'))).toBeVisible()
   await expect(page.getByRole('button', { name: 'Apply patch openssl' })).toHaveCount(0)
 
   await page.goBack()
   await page.getByRole('button', { name: 'Undo' }).click()
-  await confirm(page, 'Undo: Apply patch to openssl')
+  await ended(page, 'Undo: Apply patch to openssl')
 
   // What locks nobody out stays after Keep. The rest of the test needs SSH and sudo.
   await page.goto('https://home.example.test/security/hardening')
@@ -76,12 +77,12 @@ test('the first administrator adds a passkey, signs in, confirms a change, opens
   await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible({ timeout: 120_000 })
   await page.goto('https://home.example.test/security/hardening')
   await page.getByRole('button', { name: 'Fix all' }).click()
-  await keep(page)
+  await node.keep(page, /^Fix \d+ rules$/, 300_000)
   await expect(page.getByText('This is still open')).toHaveCount(0)
 
   await page.goto('https://home.example.test/firewall')
   await page.getByRole('button', { name: 'Turn on the firewall' }).click()
-  await keep(page)
+  await node.keep(page, 'Turn the firewall on', 300_000)
 
   // The node is made again from these later.
   await backUp(page)
@@ -91,7 +92,7 @@ test('the first administrator adds a passkey, signs in, confirms a change, opens
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill('cellar')
   await page.getByRole('combobox', { name: 'Time zone' }).selectOption('Europe/Lisbon')
   await page.getByRole('button', { name: 'Save name and time' }).click()
-  await confirm(page, 'Change the node')
+  await ended(page, 'Change the node')
   await page.goto('https://home.example.test/nodes/system')
   await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('cellar')
   // The test in a container cannot change its network.
@@ -99,11 +100,11 @@ test('the first administrator adds a passkey, signs in, confirms a change, opens
   if (await address.isVisible()) {
     await address.selectOption('Fixed')
     await page.getByRole('button', { name: 'Save network' }).click()
-    await confirm(page, 'Change the address of the node')
+    await ended(page, 'Change the address of the node')
   }
   await page.goto('https://home.example.test/nodes')
   await page.getByRole('button', { name: 'Restart the node' }).click()
-  await confirm(page, 'Restart the node')
+  await ended(page, 'Restart the node')
   await expect(page.getByText('The node has restarted, and everything runs again.')).toBeVisible()
 })
 
@@ -127,7 +128,7 @@ async function restoreApp(page: Page) {
   await page.getByRole('button', { name: 'Continue' }).click()
   await page.getByRole('textbox', { name: 'Name' }).fill('Notes')
   await page.getByRole('button', { name: 'Save' }).click()
-  await confirm(page, 'Add Notes')
+  await ended(page, 'Add Notes')
 
   await page.goto('https://home.example.test/backups')
   await page.getByRole('radio', { name: /^A server/ }).check()
@@ -136,14 +137,14 @@ async function restoreApp(page: Page) {
   await page.getByRole('combobox', { name: 'User' }).selectOption('alex')
   await page.getByRole('textbox', { name: 'Public key' }).fill(key)
   await page.getByRole('button', { name: 'Save' }).click()
-  await confirm(page, 'Add a key for alex')
+  await ended(page, 'Add a key for alex')
   await page.goto('https://home.example.test/backups')
   await page.getByRole('radio', { name: /^A server/ }).check()
   await page.getByRole('textbox', { name: 'Server' }).fill('127.0.0.1')
   await page.getByRole('textbox', { name: 'User' }).fill('alex')
   await page.getByRole('textbox', { name: 'Folder' }).fill('backups')
   await page.getByRole('button', { name: 'Save' }).click()
-  await confirm(page, 'Set up backups')
+  await ended(page, 'Set up backups')
   await backUp(page)
 
   await page.goto('https://notes.home.example.test')
@@ -156,7 +157,7 @@ async function restoreApp(page: Page) {
   const [first] = await lines()
   await page.goto('https://home.example.test/apps')
   await page.getByRole('button', { name: 'Restart Notes' }).click()
-  await confirm(page, 'Restart Notes')
+  await ended(page, 'Restart Notes')
   const second = await lines()
   expect(second).toEqual([first, expect.anything()])
 
@@ -166,7 +167,7 @@ async function restoreApp(page: Page) {
   await page.goto('https://home.example.test/backups/notes')
   await page.getByRole('radio', { name: /^Replace/ }).check()
   await page.getByRole('button', { name: /^Restore Notes/ }).click()
-  await confirm(page, /^Restore Notes from/)
+  await ended(page, /^Restore Notes from/)
   const restored = await lines()
   expect(restored).toEqual([first, expect.anything()])
   expect(restored).not.toEqual(second)
@@ -196,14 +197,14 @@ const playbook = `- name: Restart the notes
 async function renewAccess(page: Page) {
   await page.goto('https://home.example.test/secrets/vault')
   await page.getByRole('button', { name: 'Renew the access of Nodekeep' }).click()
-  await confirm(page, 'Renew the access of Nodekeep to OpenBao')
+  await ended(page, 'Renew the access of Nodekeep to OpenBao')
   await page.goto('https://home.example.test/secrets/access')
   await page.getByRole('region', { name: 'Whoami' }).getByRole('checkbox', { name: /^whoami asks/ }).check()
   await page.getByRole('button', { name: 'Save the access of Whoami' }).click()
-  await confirm(page, 'Let Whoami read OpenBao')
+  await ended(page, 'Let Whoami read OpenBao')
   await page.goto('https://home.example.test/secrets/access')
   await page.getByRole('button', { name: 'Renew the access of Whoami' }).click()
-  await confirm(page, 'Renew the access of Whoami to OpenBao')
+  await ended(page, 'Renew the access of Whoami to OpenBao')
 }
 
 /** Runs a playbook with the Ansible of Debian. */
@@ -213,13 +214,13 @@ async function runPlaybook(page: Page) {
   await page.getByRole('textbox', { name: 'Playbook' }).fill(playbook)
   await expect(page.getByText('The playbook can run.')).toBeVisible()
   await page.getByRole('button', { name: 'Save' }).click()
-  await confirm(page, 'Save the playbook restart-notes')
+  await ended(page, 'Save the playbook restart-notes')
   await page.goto('https://home.example.test/automation/playbooks')
   await page.getByRole('button', { name: 'Check restart-notes' }).click()
-  await confirm(page, 'Check the playbook restart-notes')
+  await ended(page, 'Check the playbook restart-notes')
   await page.goto('https://home.example.test/automation/playbooks')
   await page.getByRole('button', { name: 'Run restart-notes' }).click()
-  await confirm(page, 'Run the playbook restart-notes')
+  await ended(page, 'Run the playbook restart-notes')
 }
 
 /** Updates Nodekeep. The first release does not start, so the old version has to come back. */
@@ -227,7 +228,7 @@ async function updateNodekeep(page: Page) {
   const update = async (status: string) => {
     await page.goto('https://home.example.test/settings')
     await page.getByRole('button', { name: 'Update Nodekeep' }).click()
-    await confirm(page, /^Update Nodekeep to/, status)
+    await ended(page, /^Update Nodekeep to/, status)
   }
   const version = page.getByRole('region', { name: 'Nodekeep' }).getByText(/^Version [^ ]+$/)
   await page.goto('https://home.example.test/settings')
@@ -247,25 +248,5 @@ async function backUp(page: Page) {
   await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible({ timeout: 120_000 })
 }
 
-/** Uses the passkey. After several times in a row, Pocket ID wants a pause of a few seconds. */
-async function confirmWithPasskey(page: Page) {
-  await page.getByRole('link', { name: 'Confirm with passkey' }).click()
-  await page.getByRole('button', { name: 'Sign in with passkey' }).click()
-  const again = page.getByRole('button', { name: 'Try again' })
-  await expect(async () => {
-    if (await again.isVisible()) await again.click()
-    await page.waitForURL('https://home.example.test/**', { timeout: 5_000 })
-  }).toPass({ timeout: 60_000 })
-}
-
-async function keep(page: Page) {
-  await confirmWithPasskey(page)
-  await page.getByRole('button', { name: 'Keep' }).click({ timeout: 300_000 })
-  await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible({ timeout: 120_000 })
-}
-
-async function confirm(page: Page, title: string | RegExp, status = 'succeeded') {
-  await confirmWithPasskey(page)
-  await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible()
-  await expect(page.getByRole('main').getByText(status, { exact: true })).toBeVisible({ timeout: 420_000 })
-}
+/** Waits until the run of a change has ended. */
+const ended = (page: Page, title: string | RegExp, status = 'succeeded') => node.ended(page, title, { status, timeout: 420_000 })

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { confirm, signIn } from './node'
+import { ended, signIn } from './node'
 
 test('changes the name of the node, and takes it back', async ({ page }) => {
   await signIn(page, '/nodes/system')
@@ -7,9 +7,9 @@ test('changes the name of the node, and takes it back', async ({ page }) => {
   await expect(name).toHaveValue('nodekeep')
   await name.fill('cellar')
   await page.getByRole('button', { name: 'Save name and time' }).click()
-  await confirm(page, 'Change the node')
+  await ended(page, 'Change the node')
   await page.getByRole('button', { name: 'Undo' }).click()
-  await confirm(page, 'Undo: Change the node')
+  await ended(page, 'Undo: Change the node')
 })
 
 test('gives the node a fixed address, and goes back before it restarts', async ({ page }) => {
@@ -18,11 +18,11 @@ test('gives the node a fixed address, and goes back before it restarts', async (
   await page.getByRole('textbox', { name: 'IPv4 address' }).fill('192.168.1.25/24')
   await page.getByRole('button', { name: 'Save network' }).click()
   await expect(page.getByText('it has to tell all devices the DNS server 192.168.1.25')).toBeVisible()
-  await confirm(page, 'Change the address of the node')
+  await ended(page, 'Change the address of the node')
   await page.goto('/nodes/system')
   await expect(page.getByText('The address after the next restart is 192.168.1.25/24')).toBeVisible()
   await page.getByRole('button', { name: 'Go back' }).click()
-  await confirm(page, 'Keep the address of the node')
+  await ended(page, 'Keep the address of the node')
   await page.goto('/nodes/system')
   await expect(page.getByText('192.168.1.20/24 today, over end0')).toBeVisible()
 })
@@ -34,10 +34,10 @@ test('adds a key for SSH, and removes it', async ({ page }) => {
   await page.getByRole('combobox', { name: 'User' }).selectOption('root')
   await page.getByRole('textbox', { name: 'Public key' }).fill('ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g sam@tablet')
   await page.getByRole('button', { name: 'Save' }).click()
-  await confirm(page, 'Add a key for root')
+  await ended(page, 'Add a key for root')
   await page.goto('/nodes/system')
   await page.getByRole('button', { name: 'Remove the key sam@tablet of root' }).click()
-  await confirm(page, 'Remove a key of root')
+  await ended(page, 'Remove a key of root')
 })
 
 test('looks why a service has failed, and restarts it', async ({ page }) => {
@@ -47,7 +47,7 @@ test('looks why a service has failed, and restarts it', async ({ page }) => {
   await page.getByRole('link', { name: 'fancontrol' }).click()
   await expect(page.getByText('There is no fan.')).toBeVisible()
   await page.getByRole('button', { name: 'Restart fancontrol' }).click()
-  await confirm(page, 'Restart fancontrol')
+  await ended(page, 'Restart fancontrol')
   await page.goto('/nodes/services')
   await expect(page.getByRole('row', { name: /fancontrol/ })).toContainText('Runs')
 })
@@ -58,7 +58,7 @@ test('shows the disks, and cleans up', async ({ page }) => {
   await expect(page.getByRole('region', { name: 'What uses the space' })).toContainText('Volumes of the containers')
   await expect(page.getByRole('region', { name: 'Not needed any more' })).toContainText('What remains of builds')
   await page.getByRole('button', { name: 'Clean up the node' }).click()
-  await confirm(page, 'Clean up the node')
+  await ended(page, 'Clean up the node')
   await page.goto('/nodes/storage')
   await expect(page.getByText('There is nothing to clean up.')).toBeVisible()
 })

@@ -15,21 +15,19 @@ export async function scan(page: Page) {
   await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible({ timeout: 20_000 })
 }
 
-/** Confirms the plan on the page, and agrees that everything still works if the run asks. */
-export async function keep(page: Page, title: string | RegExp) {
+/** Waits until the run of a change has ended. */
+export async function ended(page: Page, title: string | RegExp, { status = 'succeeded', timeout = 20_000 } = {}) {
   await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible()
-  await page.getByRole('link', { name: 'Confirm with passkey' }).click()
-  await page.getByRole('link', { name: 'Alex Example' }).click()
-  await page.getByRole('button', { name: 'Keep' }).click({ timeout: 20_000 })
-  await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByRole('main').getByText(status, { exact: true })).toBeVisible({ timeout })
 }
 
-/** Confirms the plan on the page, and waits until its run has ended. */
-export async function confirm(page: Page, title: string | RegExp, status = 'succeeded') {
-  await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible()
-  await page.getByRole('link', { name: 'Confirm with passkey' }).click()
-  await expect(page.getByRole('heading', { name: 'Confirm with your passkey' })).toBeVisible()
-  await page.getByRole('link', { name: 'Alex Example' }).click()
-  await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible()
-  await expect(page.getByRole('main').getByText(status, { exact: true })).toBeVisible({ timeout: 20_000 })
+/** Agrees that everything still works, and waits until the run has ended. */
+export async function keep(page: Page, title: string | RegExp, timeout = 20_000) {
+  await page.getByRole('button', { name: 'Keep', exact: true }).click({ timeout })
+  await ended(page, title, { timeout })
+}
+
+/** Agrees to what nothing can take back. */
+export async function agree(page: Page, title: string | RegExp) {
+  await page.getByRole('dialog', { name: title }).getByRole('button', { name: 'Continue' }).click()
 }

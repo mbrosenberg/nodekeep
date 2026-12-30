@@ -446,21 +446,12 @@ func ruleIndex(rules []firewall.Rule, id string) (int, error) {
 // planFirewall completes the plan for other rules. With trial, they go back by themselves
 // unless the user still reaches the node.
 func (s *service) planFirewall(ctx context.Context, user store.User, plan *change.Plan, before, after firewallState, trial bool) error {
-	script := func(state firewallState) (string, error) {
-		if !state.On {
-			return "", nil
+	if after.On {
+		// Rules that cannot become a script are refused before anything happens.
+		if _, err := s.Firewall.Script(ctx, after.all()); err != nil {
+			return err
 		}
-		return s.Firewall.Script(ctx, state.all())
 	}
-	old, err := script(before)
-	if err != nil {
-		return err
-	}
-	new, err := script(after)
-	if err != nil {
-		return err
-	}
-	plan.Lines = text.Diff(old, new)
 	plan.Locks, plan.Topics = []string{networkLock}, []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_FIREWALL}
 
 	put := func(ctx context.Context, state firewallState) error {

@@ -19,6 +19,10 @@ message GetReleaseResponse {
   google.protobuf.Timestamp check_time = 4;
 }
 
+message FindReleaseRequest {}
+
+message FindReleaseResponse {}
+
 // UpdateNodekeep replaces Nodekeep itself with another version.
 message UpdateNodekeep {
   string version = 1;

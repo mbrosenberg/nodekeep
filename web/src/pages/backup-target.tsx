@@ -4,7 +4,7 @@ import { api, useCall } from '../api'
 import { type BackupTarget, BackupBucketSchema, BackupFolderSchema, BackupServerSchema, type GetBackupOptionsResponse } from '../gen/nodekeep/v1/backup_pb'
 import { Button, ChangeButton } from '../ui/action'
 import { CopyText } from '../ui/copy-text'
-import { Choice, Fields, SelectField, TextField } from '../ui/form'
+import { Choice, Fields, SelectField, TextField, Toggle } from '../ui/form'
 import { bytes } from '../ui/format'
 import { Load, Page, Section } from '../ui/parts'
 import { usePropose } from '../ui/propose'
@@ -36,24 +36,28 @@ export function BackupTargetForm({ target }: { target?: BackupTarget }) {
 function TargetForm({ target, options: { disks, publicKey } }: { target?: BackupTarget; options: GetBackupOptionsResponse }) {
   const place = target?.place
   const current = kindOf(place)
-  // Without a disk, there is nothing to choose, also if the backups went to one before.
-  const [kind, setKind] = useState<Kind>(current && (current !== 'disk' || disks.length > 0) ? current : disks.length > 0 ? 'disk' : 'server')
-  const [folder, setFolder] = useState(place?.case === 'folder' ? place.value : create(BackupFolderSchema, { disk: disks[0]?.id, path: '/nodekeep' }))
+  const [kind, setKind] = useState<Kind>(current ?? (disks.length > 0 ? 'disk' : 'folder'))
+  const saved = place?.case === 'folder' ? place.value : undefined
+  const [disk, setDisk] = useState(saved?.disk || (disks[0]?.id ?? ''))
+  const [diskPath, setDiskPath] = useState((saved?.disk && saved.path) || '/nodekeep')
+  const [path, setPath] = useState((!saved?.disk && saved?.path) || '/var/backups/nodekeep')
   const [server, setServer] = useState(place?.case === 'server' ? place.value : create(BackupServerSchema, { port: 22, path: 'nodekeep' }))
   const [bucket, setBucket] = useState(place?.case === 'bucket' ? place.value : create(BackupBucketSchema))
   const [rest, setRest] = useState(place?.case === 'restUrl' ? place.value : '')
   const [user, setUser] = useState('')
   const [password, setPassword] = useState('')
-  const [recoveryKey, setRecoveryKey] = useState('')
+  // Only for a place with backups of another Nodekeep.
+  const [recoveryKey, setRecoveryKey] = useState<string>()
   const propose = usePropose()
-  // The list shows its first disk if the one of the target is not connected, or is none.
-  const disk = disks.some(({ id }) => id === folder.disk) ? folder.disk : (disks[0]?.id ?? '')
+  const choices = disks.map(({ id, title, sizeBytes }): [string, string] => [id, `${title}, ${bytes(sizeBytes)}`])
+  // The backups must not go somewhere else only because nobody has connected their disk.
+  if (disk && !disks.some(({ id }) => id === disk)) choices.unshift([disk, 'The disk of today, which is not connected'])
 
   const save = (event: FormEvent) => {
     event.preventDefault()
     const places = {
-      disk: { case: 'folder', value: { ...folder, disk } },
-      folder: { case: 'folder', value: { ...folder, disk: '' } },
+      disk: { case: 'folder', value: create(BackupFolderSchema, { disk, path: diskPath }) },
+      folder: { case: 'folder', value: create(BackupFolderSchema, { path }) },
       server: { case: 'server', value: server },
       bucket: { case: 'bucket', value: bucket },
       rest: { case: 'restUrl', value: rest },
@@ -70,11 +74,11 @@ function TargetForm({ target, options: { disks, publicKey } }: { target?: Backup
           value={kind}
           onChange={setKind}
           options={[
-            ...(disks.length > 0 ? [{ value: 'disk' as const, title: 'A disk on this node', text: 'Nodekeep mounts it only while it needs it. It does not help if the whole node is gone.' }] : []),
+            ...(choices.length > 0 ? [{ value: 'disk' as const, title: 'A disk on this node', text: 'Nodekeep mounts it only while it needs it. It does not help if the whole node is gone.' }] : []),
+            { value: 'folder', title: 'A folder of this node', text: 'Without anything else to set up. On the disk of the node, it brings back what somebody deletes or breaks, but not a broken disk.' },
             { value: 'server', title: 'A server or a NAS', text: 'Over SFTP. The node signs in with a key of its own.' },
             { value: 'bucket', title: 'A bucket', text: 'At any provider that speaks the protocol of Amazon S3.' },
             { value: 'rest', title: 'A REST server of restic', text: 'It can keep anybody who breaks into this node from deleting the backups.' },
-            { value: 'folder', title: 'A folder of this node', text: 'For example a network drive that the node has mounted.' },
           ]}
         />
       </Section>
@@ -82,11 +86,11 @@ function TargetForm({ target, options: { disks, publicKey } }: { target?: Backup
         <Fields>
           {kind === 'disk' && (
             <>
-              <SelectField title="Disk" value={disk} onChange={(disk) => setFolder({ ...folder, disk })} options={disks.map(({ id, title, sizeBytes }) => [id, `${title}, ${bytes(sizeBytes)}`])} />
-              <TextField title="Folder" value={folder.path} onChange={(path) => setFolder({ ...folder, path })} required />
+              <SelectField title="Disk" value={disk} onChange={setDisk} options={choices} />
+              <TextField title="Folder" value={diskPath} onChange={setDiskPath} required />
             </>
           )}
-          {kind === 'folder' && <TextField title="Folder" value={folder.path} onChange={(path) => setFolder({ ...folder, path })} required placeholder="/mnt/nas/nodekeep" />}
+          {kind === 'folder' && <TextField title="Folder" value={path} onChange={setPath} required hint="It can also be on a network drive that the node has mounted" />}
           {kind === 'server' && (
             <>
               <TextField title="Server" value={server.host} onChange={(host) => setServer({ ...server, host })} required placeholder="nas.example.net" />
@@ -115,10 +119,16 @@ function TargetForm({ target, options: { disks, publicKey } }: { target?: Backup
         </Fields>
         {kind === 'server' && <CopyText title="Add this line to .ssh/authorized_keys of the user on the server first" label="the key of this node" text={publicKey} />}
       </Section>
-      <Section title="Backups that are there already">
-        <Fields>
-          <TextField title="Recovery key" secret value={recoveryKey} onChange={setRecoveryKey} hint="Only if another Nodekeep has made backups in this place. This node can read them then, and adds its own." />
-        </Fields>
+      <Section title="Encryption">
+        <div className="card">
+          <p className="px-4 pt-3 text-muted font-sans">Nodekeep encrypts the backups with a recovery key that it has made itself. It shows you the key once you have saved.</p>
+          <Toggle title="Another Nodekeep has made backups in this place" text="This node can read them with its recovery key, and adds its own." checked={recoveryKey !== undefined} onChange={(on) => setRecoveryKey(on ? '' : undefined)} />
+        </div>
+        {recoveryKey !== undefined && (
+          <Fields>
+            <TextField title="Recovery key of the other Nodekeep" secret value={recoveryKey} onChange={setRecoveryKey} required />
+          </Fields>
+        )}
       </Section>
       <Button word="Save" submit className="self-start" disabled={propose.isPending} />
     </form>

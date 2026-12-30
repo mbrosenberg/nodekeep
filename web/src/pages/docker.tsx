@@ -92,6 +92,7 @@ export function VolumesPage() {
   const volumes = useCall(['volumes'], (signal) => api.listVolumes({}, { signal }), { topics })
   return (
     <DockerPage>
+      <p className="text-muted max-w-[70ch] font-sans">Apps keep their data in volumes. The services of the platform use folders of the node instead, which the page of each of their containers shows.</p>
       <Load from={volumes}>
         {({ volumes }) => (
           <Table

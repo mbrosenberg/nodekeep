@@ -14,7 +14,7 @@ const useSecrets = () => useCall(['secrets'], (signal) => api.listSecrets({}, { 
 
 function SecretsPage({ children }: { children: ReactNode }) {
   return (
-    <Page title="Secrets" text="All of them are in OpenBao. Nobody sees a value without a passkey." actions={<ButtonLink word="Add secret" to="/secrets/add" />}>
+    <Page title="Secrets" text="All of them are in OpenBao. “Who read what” lists everyone who has seen one." actions={<ButtonLink word="Add secret" to="/secrets/add" />}>
       <Tabs label="Secrets" tabs={sections.secrets.tabs} />
       {children}
     </Page>
@@ -219,7 +219,7 @@ export function VaultPage() {
 }
 
 const ways = [
-  { value: 'own', title: 'I have a value', text: 'Paste it once. After that nobody sees it without a passkey.' },
+  { value: 'own', title: 'I have a value', text: 'Paste it once. After that, “Who read what” lists everyone who sees it.' },
   { value: 'random', title: 'Nodekeep makes one', text: 'Long and random. Nobody has to see it.' },
   { value: 'file', title: 'Take many from an .env file', text: 'Each line becomes a secret. Nodekeep does not keep the file.' },
 ] as const

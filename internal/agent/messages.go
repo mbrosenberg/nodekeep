@@ -149,6 +149,10 @@ func (s *service) planSetMessages(ctx context.Context, user store.User, c *nodek
 
 	plan := &change.Plan{Title: "Change the messages", Locks: []string{"settings"}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_SETTINGS}}
 	was, now := describeMessages(before), describeMessages(wanted)
+	// Whoever knows the address can read the messages, and the history keeps what it shows.
+	if now[0] != "" && now[0] != was[0] {
+		was[0], now[0] = "", "A new address"
+	}
 	for i, label := range messageLabels {
 		plan.Differences = append(plan.Differences, differences([3]string{label, was[i], now[i]})...)
 	}
@@ -168,7 +172,6 @@ func (s *service) planSetMessages(ctx context.Context, user store.User, c *nodek
 		plan.Title, plan.Summary = "Turn off messages", "Nodekeep sends no messages any more."
 		plan.Warnings = append(plan.Warnings, "You only see a problem if you open Nodekeep.")
 	} else {
-		plan.OnFailure = "Everything stays as it was."
 		plan.Steps = append(plan.Steps, change.Step{Title: "Send a message for a test", Do: func(ctx context.Context, _ *change.Run) error {
 			_, err := s.Messages.SendTo(ctx, wanted, secrets, messages.Message{Title: "Nodekeep can reach you", Text: "Messages from this node arrive here from now on."})
 			return err

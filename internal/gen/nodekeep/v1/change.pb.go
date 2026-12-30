@@ -1766,94 +1766,6 @@ func (x *PlanChangeResponse) GetPlan() *Plan {
 	return nil
 }
 
-type GetPlanRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	PlanId        string                 `protobuf:"bytes,1,opt,name=plan_id,json=planId,proto3" json:"plan_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *GetPlanRequest) Reset() {
-	*x = GetPlanRequest{}
-	mi := &file_nodekeep_v1_change_proto_msgTypes[6]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *GetPlanRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*GetPlanRequest) ProtoMessage() {}
-
-func (x *GetPlanRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_change_proto_msgTypes[6]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use GetPlanRequest.ProtoReflect.Descriptor instead.
-func (*GetPlanRequest) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{6}
-}
-
-func (x *GetPlanRequest) GetPlanId() string {
-	if x != nil {
-		return x.PlanId
-	}
-	return ""
-}
-
-type GetPlanResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Plan          *Plan                  `protobuf:"bytes,1,opt,name=plan,proto3" json:"plan,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *GetPlanResponse) Reset() {
-	*x = GetPlanResponse{}
-	mi := &file_nodekeep_v1_change_proto_msgTypes[7]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *GetPlanResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*GetPlanResponse) ProtoMessage() {}
-
-func (x *GetPlanResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_change_proto_msgTypes[7]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use GetPlanResponse.ProtoReflect.Descriptor instead.
-func (*GetPlanResponse) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{7}
-}
-
-func (x *GetPlanResponse) GetPlan() *Plan {
-	if x != nil {
-		return x.Plan
-	}
-	return nil
-}
-
 // Plan is what a change will do. The agent keeps it until it is applied or expires.
 type Plan struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1864,30 +1776,17 @@ type Plan struct {
 	Steps []string `protobuf:"bytes,3,rep,name=steps,proto3" json:"steps,omitempty"`
 	// What will be different afterwards.
 	Differences []*Difference `protobuf:"bytes,4,rep,name=differences,proto3" json:"differences,omitempty"`
-	// What the user should know before they agree.
+	// What the user should know.
 	Warnings []string `protobuf:"bytes,5,rep,name=warnings,proto3" json:"warnings,omitempty"`
-	// What is not reachable meanwhile, and for how long. Empty if nothing is.
-	Downtime string `protobuf:"bytes,6,opt,name=downtime,proto3" json:"downtime,omitempty"`
-	// What happens if a step fails.
-	OnFailure string `protobuf:"bytes,7,opt,name=on_failure,json=onFailure,proto3" json:"on_failure,omitempty"`
-	// Whether the user must confirm the plan with a passkey.
-	NeedsPasskey bool `protobuf:"varint,8,opt,name=needs_passkey,json=needsPasskey,proto3" json:"needs_passkey,omitempty"`
-	// The identity provider must put this into the ID token that confirms the plan. No other
-	// plan has the same one.
-	Nonce      string                 `protobuf:"bytes,9,opt,name=nonce,proto3" json:"nonce,omitempty"`
-	ExpireTime *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=expire_time,json=expireTime,proto3" json:"expire_time,omitempty"`
-	// Lines of files that differ. Each starts with "+" or "-". If there are several files,
-	// a line with the name of the file comes before its lines.
-	Lines []string `protobuf:"bytes,11,rep,name=lines,proto3" json:"lines,omitempty"`
-	// The vulnerabilities that are gone afterwards.
-	Closes        []*ClosedVulnerability `protobuf:"bytes,12,rep,name=closes,proto3" json:"closes,omitempty"`
+	// Whether nothing can take the change back, so that the user is asked before.
+	Final         bool `protobuf:"varint,13,opt,name=final,proto3" json:"final,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Plan) Reset() {
 	*x = Plan{}
-	mi := &file_nodekeep_v1_change_proto_msgTypes[8]
+	mi := &file_nodekeep_v1_change_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1899,7 +1798,7 @@ func (x *Plan) String() string {
 func (*Plan) ProtoMessage() {}
 
 func (x *Plan) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_change_proto_msgTypes[8]
+	mi := &file_nodekeep_v1_change_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1912,7 +1811,7 @@ func (x *Plan) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Plan.ProtoReflect.Descriptor instead.
 func (*Plan) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{8}
+	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *Plan) GetId() string {
@@ -1950,53 +1849,11 @@ func (x *Plan) GetWarnings() []string {
 	return nil
 }
 
-func (x *Plan) GetDowntime() string {
+func (x *Plan) GetFinal() bool {
 	if x != nil {
-		return x.Downtime
-	}
-	return ""
-}
-
-func (x *Plan) GetOnFailure() string {
-	if x != nil {
-		return x.OnFailure
-	}
-	return ""
-}
-
-func (x *Plan) GetNeedsPasskey() bool {
-	if x != nil {
-		return x.NeedsPasskey
+		return x.Final
 	}
 	return false
-}
-
-func (x *Plan) GetNonce() string {
-	if x != nil {
-		return x.Nonce
-	}
-	return ""
-}
-
-func (x *Plan) GetExpireTime() *timestamppb.Timestamp {
-	if x != nil {
-		return x.ExpireTime
-	}
-	return nil
-}
-
-func (x *Plan) GetLines() []string {
-	if x != nil {
-		return x.Lines
-	}
-	return nil
-}
-
-func (x *Plan) GetCloses() []*ClosedVulnerability {
-	if x != nil {
-		return x.Closes
-	}
-	return nil
 }
 
 // Difference compares one thing before and after a change.
@@ -2011,7 +1868,7 @@ type Difference struct {
 
 func (x *Difference) Reset() {
 	*x = Difference{}
-	mi := &file_nodekeep_v1_change_proto_msgTypes[9]
+	mi := &file_nodekeep_v1_change_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2023,7 +1880,7 @@ func (x *Difference) String() string {
 func (*Difference) ProtoMessage() {}
 
 func (x *Difference) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_change_proto_msgTypes[9]
+	mi := &file_nodekeep_v1_change_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2036,7 +1893,7 @@ func (x *Difference) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Difference.ProtoReflect.Descriptor instead.
 func (*Difference) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{9}
+	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *Difference) GetLabel() string {
@@ -2061,17 +1918,17 @@ func (x *Difference) GetAfter() string {
 }
 
 type ApplyPlanRequest struct {
-	state  protoimpl.MessageState `protogen:"open.v1"`
-	PlanId string                 `protobuf:"bytes,1,opt,name=plan_id,json=planId,proto3" json:"plan_id,omitempty"`
-	// ID token that confirms the plan. It is empty if the plan needs no passkey.
-	IdToken       string `protobuf:"bytes,2,opt,name=id_token,json=idToken,proto3" json:"id_token,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Whether the user has agreed to what nothing can take back. A final plan needs it.
+	Agreed        bool   `protobuf:"varint,3,opt,name=agreed,proto3" json:"agreed,omitempty"`
+	PlanId        string `protobuf:"bytes,1,opt,name=plan_id,json=planId,proto3" json:"plan_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ApplyPlanRequest) Reset() {
 	*x = ApplyPlanRequest{}
-	mi := &file_nodekeep_v1_change_proto_msgTypes[10]
+	mi := &file_nodekeep_v1_change_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2083,7 +1940,7 @@ func (x *ApplyPlanRequest) String() string {
 func (*ApplyPlanRequest) ProtoMessage() {}
 
 func (x *ApplyPlanRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_change_proto_msgTypes[10]
+	mi := &file_nodekeep_v1_change_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2096,19 +1953,19 @@ func (x *ApplyPlanRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApplyPlanRequest.ProtoReflect.Descriptor instead.
 func (*ApplyPlanRequest) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{10}
+	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *ApplyPlanRequest) GetAgreed() bool {
+	if x != nil {
+		return x.Agreed
+	}
+	return false
 }
 
 func (x *ApplyPlanRequest) GetPlanId() string {
 	if x != nil {
 		return x.PlanId
-	}
-	return ""
-}
-
-func (x *ApplyPlanRequest) GetIdToken() string {
-	if x != nil {
-		return x.IdToken
 	}
 	return ""
 }
@@ -2122,7 +1979,7 @@ type ApplyPlanResponse struct {
 
 func (x *ApplyPlanResponse) Reset() {
 	*x = ApplyPlanResponse{}
-	mi := &file_nodekeep_v1_change_proto_msgTypes[11]
+	mi := &file_nodekeep_v1_change_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2134,7 +1991,7 @@ func (x *ApplyPlanResponse) String() string {
 func (*ApplyPlanResponse) ProtoMessage() {}
 
 func (x *ApplyPlanResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_change_proto_msgTypes[11]
+	mi := &file_nodekeep_v1_change_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2147,7 +2004,7 @@ func (x *ApplyPlanResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApplyPlanResponse.ProtoReflect.Descriptor instead.
 func (*ApplyPlanResponse) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{11}
+	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ApplyPlanResponse) GetRun() *Run {
@@ -2166,7 +2023,7 @@ type CancelRunRequest struct {
 
 func (x *CancelRunRequest) Reset() {
 	*x = CancelRunRequest{}
-	mi := &file_nodekeep_v1_change_proto_msgTypes[12]
+	mi := &file_nodekeep_v1_change_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2178,7 +2035,7 @@ func (x *CancelRunRequest) String() string {
 func (*CancelRunRequest) ProtoMessage() {}
 
 func (x *CancelRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_change_proto_msgTypes[12]
+	mi := &file_nodekeep_v1_change_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2191,7 +2048,7 @@ func (x *CancelRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelRunRequest.ProtoReflect.Descriptor instead.
 func (*CancelRunRequest) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{12}
+	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *CancelRunRequest) GetRunId() string {
@@ -2209,7 +2066,7 @@ type CancelRunResponse struct {
 
 func (x *CancelRunResponse) Reset() {
 	*x = CancelRunResponse{}
-	mi := &file_nodekeep_v1_change_proto_msgTypes[13]
+	mi := &file_nodekeep_v1_change_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2221,7 +2078,7 @@ func (x *CancelRunResponse) String() string {
 func (*CancelRunResponse) ProtoMessage() {}
 
 func (x *CancelRunResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_change_proto_msgTypes[13]
+	mi := &file_nodekeep_v1_change_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2234,7 +2091,7 @@ func (x *CancelRunResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelRunResponse.ProtoReflect.Descriptor instead.
 func (*CancelRunResponse) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{13}
+	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{11}
 }
 
 type KeepRunRequest struct {
@@ -2246,7 +2103,7 @@ type KeepRunRequest struct {
 
 func (x *KeepRunRequest) Reset() {
 	*x = KeepRunRequest{}
-	mi := &file_nodekeep_v1_change_proto_msgTypes[14]
+	mi := &file_nodekeep_v1_change_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2258,7 +2115,7 @@ func (x *KeepRunRequest) String() string {
 func (*KeepRunRequest) ProtoMessage() {}
 
 func (x *KeepRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_change_proto_msgTypes[14]
+	mi := &file_nodekeep_v1_change_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2271,7 +2128,7 @@ func (x *KeepRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KeepRunRequest.ProtoReflect.Descriptor instead.
 func (*KeepRunRequest) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{14}
+	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *KeepRunRequest) GetRunId() string {
@@ -2289,7 +2146,7 @@ type KeepRunResponse struct {
 
 func (x *KeepRunResponse) Reset() {
 	*x = KeepRunResponse{}
-	mi := &file_nodekeep_v1_change_proto_msgTypes[15]
+	mi := &file_nodekeep_v1_change_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2301,7 +2158,7 @@ func (x *KeepRunResponse) String() string {
 func (*KeepRunResponse) ProtoMessage() {}
 
 func (x *KeepRunResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_change_proto_msgTypes[15]
+	mi := &file_nodekeep_v1_change_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2314,7 +2171,7 @@ func (x *KeepRunResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KeepRunResponse.ProtoReflect.Descriptor instead.
 func (*KeepRunResponse) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{15}
+	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{13}
 }
 
 // Run is a change that is being made, or that was made.
@@ -2347,7 +2204,7 @@ type Run struct {
 
 func (x *Run) Reset() {
 	*x = Run{}
-	mi := &file_nodekeep_v1_change_proto_msgTypes[16]
+	mi := &file_nodekeep_v1_change_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2359,7 +2216,7 @@ func (x *Run) String() string {
 func (*Run) ProtoMessage() {}
 
 func (x *Run) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_change_proto_msgTypes[16]
+	mi := &file_nodekeep_v1_change_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2372,7 +2229,7 @@ func (x *Run) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Run.ProtoReflect.Descriptor instead.
 func (*Run) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{16}
+	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *Run) GetId() string {
@@ -2478,7 +2335,7 @@ type Trial struct {
 
 func (x *Trial) Reset() {
 	*x = Trial{}
-	mi := &file_nodekeep_v1_change_proto_msgTypes[17]
+	mi := &file_nodekeep_v1_change_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2490,7 +2347,7 @@ func (x *Trial) String() string {
 func (*Trial) ProtoMessage() {}
 
 func (x *Trial) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_change_proto_msgTypes[17]
+	mi := &file_nodekeep_v1_change_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2503,7 +2360,7 @@ func (x *Trial) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Trial.ProtoReflect.Descriptor instead.
 func (*Trial) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{17}
+	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *Trial) GetQuestion() string {
@@ -2530,7 +2387,7 @@ type RunStep struct {
 
 func (x *RunStep) Reset() {
 	*x = RunStep{}
-	mi := &file_nodekeep_v1_change_proto_msgTypes[18]
+	mi := &file_nodekeep_v1_change_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2542,7 +2399,7 @@ func (x *RunStep) String() string {
 func (*RunStep) ProtoMessage() {}
 
 func (x *RunStep) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_change_proto_msgTypes[18]
+	mi := &file_nodekeep_v1_change_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2555,7 +2412,7 @@ func (x *RunStep) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunStep.ProtoReflect.Descriptor instead.
 func (*RunStep) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{18}
+	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *RunStep) GetTitle() string {
@@ -2581,7 +2438,7 @@ type StreamRunRequest struct {
 
 func (x *StreamRunRequest) Reset() {
 	*x = StreamRunRequest{}
-	mi := &file_nodekeep_v1_change_proto_msgTypes[19]
+	mi := &file_nodekeep_v1_change_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2593,7 +2450,7 @@ func (x *StreamRunRequest) String() string {
 func (*StreamRunRequest) ProtoMessage() {}
 
 func (x *StreamRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_change_proto_msgTypes[19]
+	mi := &file_nodekeep_v1_change_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2606,7 +2463,7 @@ func (x *StreamRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamRunRequest.ProtoReflect.Descriptor instead.
 func (*StreamRunRequest) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{19}
+	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *StreamRunRequest) GetRunId() string {
@@ -2628,7 +2485,7 @@ type StreamRunResponse struct {
 
 func (x *StreamRunResponse) Reset() {
 	*x = StreamRunResponse{}
-	mi := &file_nodekeep_v1_change_proto_msgTypes[20]
+	mi := &file_nodekeep_v1_change_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2640,7 +2497,7 @@ func (x *StreamRunResponse) String() string {
 func (*StreamRunResponse) ProtoMessage() {}
 
 func (x *StreamRunResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_change_proto_msgTypes[20]
+	mi := &file_nodekeep_v1_change_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2653,7 +2510,7 @@ func (x *StreamRunResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamRunResponse.ProtoReflect.Descriptor instead.
 func (*StreamRunResponse) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{20}
+	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *StreamRunResponse) GetRun() *Run {
@@ -2681,7 +2538,7 @@ type RunLogLine struct {
 
 func (x *RunLogLine) Reset() {
 	*x = RunLogLine{}
-	mi := &file_nodekeep_v1_change_proto_msgTypes[21]
+	mi := &file_nodekeep_v1_change_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2693,7 +2550,7 @@ func (x *RunLogLine) String() string {
 func (*RunLogLine) ProtoMessage() {}
 
 func (x *RunLogLine) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_change_proto_msgTypes[21]
+	mi := &file_nodekeep_v1_change_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2706,7 +2563,7 @@ func (x *RunLogLine) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunLogLine.ProtoReflect.Descriptor instead.
 func (*RunLogLine) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{21}
+	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *RunLogLine) GetTime() *timestamppb.Timestamp {
@@ -2739,7 +2596,7 @@ type GetRunResultRequest struct {
 
 func (x *GetRunResultRequest) Reset() {
 	*x = GetRunResultRequest{}
-	mi := &file_nodekeep_v1_change_proto_msgTypes[22]
+	mi := &file_nodekeep_v1_change_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2751,7 +2608,7 @@ func (x *GetRunResultRequest) String() string {
 func (*GetRunResultRequest) ProtoMessage() {}
 
 func (x *GetRunResultRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_change_proto_msgTypes[22]
+	mi := &file_nodekeep_v1_change_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2764,7 +2621,7 @@ func (x *GetRunResultRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRunResultRequest.ProtoReflect.Descriptor instead.
 func (*GetRunResultRequest) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{22}
+	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *GetRunResultRequest) GetRunId() string {
@@ -2793,7 +2650,7 @@ type GetRunResultResponse struct {
 
 func (x *GetRunResultResponse) Reset() {
 	*x = GetRunResultResponse{}
-	mi := &file_nodekeep_v1_change_proto_msgTypes[23]
+	mi := &file_nodekeep_v1_change_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2805,7 +2662,7 @@ func (x *GetRunResultResponse) String() string {
 func (*GetRunResultResponse) ProtoMessage() {}
 
 func (x *GetRunResultResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_change_proto_msgTypes[23]
+	mi := &file_nodekeep_v1_change_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2818,7 +2675,7 @@ func (x *GetRunResultResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRunResultResponse.ProtoReflect.Descriptor instead.
 func (*GetRunResultResponse) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{23}
+	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *GetRunResultResponse) GetLabel() string {
@@ -2867,7 +2724,7 @@ type VolumePath struct {
 
 func (x *VolumePath) Reset() {
 	*x = VolumePath{}
-	mi := &file_nodekeep_v1_change_proto_msgTypes[24]
+	mi := &file_nodekeep_v1_change_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2879,7 +2736,7 @@ func (x *VolumePath) String() string {
 func (*VolumePath) ProtoMessage() {}
 
 func (x *VolumePath) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_change_proto_msgTypes[24]
+	mi := &file_nodekeep_v1_change_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2892,7 +2749,7 @@ func (x *VolumePath) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VolumePath.ProtoReflect.Descriptor instead.
 func (*VolumePath) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{24}
+	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *VolumePath) GetVolume() string {
@@ -2917,7 +2774,7 @@ type WatchEventsRequest struct {
 
 func (x *WatchEventsRequest) Reset() {
 	*x = WatchEventsRequest{}
-	mi := &file_nodekeep_v1_change_proto_msgTypes[25]
+	mi := &file_nodekeep_v1_change_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2929,7 +2786,7 @@ func (x *WatchEventsRequest) String() string {
 func (*WatchEventsRequest) ProtoMessage() {}
 
 func (x *WatchEventsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_change_proto_msgTypes[25]
+	mi := &file_nodekeep_v1_change_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2942,7 +2799,7 @@ func (x *WatchEventsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchEventsRequest.ProtoReflect.Descriptor instead.
 func (*WatchEventsRequest) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{25}
+	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{23}
 }
 
 type WatchEventsResponse struct {
@@ -2955,7 +2812,7 @@ type WatchEventsResponse struct {
 
 func (x *WatchEventsResponse) Reset() {
 	*x = WatchEventsResponse{}
-	mi := &file_nodekeep_v1_change_proto_msgTypes[26]
+	mi := &file_nodekeep_v1_change_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2967,7 +2824,7 @@ func (x *WatchEventsResponse) String() string {
 func (*WatchEventsResponse) ProtoMessage() {}
 
 func (x *WatchEventsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_change_proto_msgTypes[26]
+	mi := &file_nodekeep_v1_change_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2980,7 +2837,7 @@ func (x *WatchEventsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchEventsResponse.ProtoReflect.Descriptor instead.
 func (*WatchEventsResponse) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{26}
+	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *WatchEventsResponse) GetTopics() []Topic {
@@ -3096,35 +2953,22 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\x11PlanChangeRequest\x12+\n" +
 	"\x06change\x18\x01 \x01(\v2\x13.nodekeep.v1.ChangeR\x06change\";\n" +
 	"\x12PlanChangeResponse\x12%\n" +
-	"\x04plan\x18\x01 \x01(\v2\x11.nodekeep.v1.PlanR\x04plan\")\n" +
-	"\x0eGetPlanRequest\x12\x17\n" +
-	"\aplan_id\x18\x01 \x01(\tR\x06planId\"8\n" +
-	"\x0fGetPlanResponse\x12%\n" +
-	"\x04plan\x18\x01 \x01(\v2\x11.nodekeep.v1.PlanR\x04plan\"\x9c\x03\n" +
+	"\x04plan\x18\x01 \x01(\v2\x11.nodekeep.v1.PlanR\x04plan\"\xb5\x01\n" +
 	"\x04Plan\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x14\n" +
 	"\x05steps\x18\x03 \x03(\tR\x05steps\x129\n" +
 	"\vdifferences\x18\x04 \x03(\v2\x17.nodekeep.v1.DifferenceR\vdifferences\x12\x1a\n" +
-	"\bwarnings\x18\x05 \x03(\tR\bwarnings\x12\x1a\n" +
-	"\bdowntime\x18\x06 \x01(\tR\bdowntime\x12\x1d\n" +
-	"\n" +
-	"on_failure\x18\a \x01(\tR\tonFailure\x12#\n" +
-	"\rneeds_passkey\x18\b \x01(\bR\fneedsPasskey\x12\x14\n" +
-	"\x05nonce\x18\t \x01(\tR\x05nonce\x12;\n" +
-	"\vexpire_time\x18\n" +
-	" \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"expireTime\x12\x14\n" +
-	"\x05lines\x18\v \x03(\tR\x05lines\x128\n" +
-	"\x06closes\x18\f \x03(\v2 .nodekeep.v1.ClosedVulnerabilityR\x06closes\"P\n" +
+	"\bwarnings\x18\x05 \x03(\tR\bwarnings\x12\x14\n" +
+	"\x05final\x18\r \x01(\bR\x05finalJ\x04\b\x06\x10\r\"P\n" +
 	"\n" +
 	"Difference\x12\x14\n" +
 	"\x05label\x18\x01 \x01(\tR\x05label\x12\x16\n" +
 	"\x06before\x18\x02 \x01(\tR\x06before\x12\x14\n" +
-	"\x05after\x18\x03 \x01(\tR\x05after\"K\n" +
-	"\x10ApplyPlanRequest\x12\x17\n" +
-	"\aplan_id\x18\x01 \x01(\tR\x06planId\x12\x1e\n" +
-	"\bid_token\x18\x02 \x01(\tB\x03\x80\x01\x01R\aidToken\"7\n" +
+	"\x05after\x18\x03 \x01(\tR\x05after\"I\n" +
+	"\x10ApplyPlanRequest\x12\x16\n" +
+	"\x06agreed\x18\x03 \x01(\bR\x06agreed\x12\x17\n" +
+	"\aplan_id\x18\x01 \x01(\tR\x06planIdJ\x04\b\x02\x10\x03\"7\n" +
 	"\x11ApplyPlanResponse\x12\"\n" +
 	"\x03run\x18\x01 \x01(\v2\x10.nodekeep.v1.RunR\x03run\")\n" +
 	"\x10CancelRunRequest\x12\x15\n" +
@@ -3231,7 +3075,7 @@ func file_nodekeep_v1_change_proto_rawDescGZIP() []byte {
 }
 
 var file_nodekeep_v1_change_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_nodekeep_v1_change_proto_msgTypes = make([]protoimpl.MessageInfo, 27)
+var file_nodekeep_v1_change_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
 var file_nodekeep_v1_change_proto_goTypes = []any{
 	(RunStatus)(0),                // 0: nodekeep.v1.RunStatus
 	(StepStatus)(0),               // 1: nodekeep.v1.StepStatus
@@ -3243,201 +3087,195 @@ var file_nodekeep_v1_change_proto_goTypes = []any{
 	(*WorkloadTarget)(nil),        // 7: nodekeep.v1.WorkloadTarget
 	(*PlanChangeRequest)(nil),     // 8: nodekeep.v1.PlanChangeRequest
 	(*PlanChangeResponse)(nil),    // 9: nodekeep.v1.PlanChangeResponse
-	(*GetPlanRequest)(nil),        // 10: nodekeep.v1.GetPlanRequest
-	(*GetPlanResponse)(nil),       // 11: nodekeep.v1.GetPlanResponse
-	(*Plan)(nil),                  // 12: nodekeep.v1.Plan
-	(*Difference)(nil),            // 13: nodekeep.v1.Difference
-	(*ApplyPlanRequest)(nil),      // 14: nodekeep.v1.ApplyPlanRequest
-	(*ApplyPlanResponse)(nil),     // 15: nodekeep.v1.ApplyPlanResponse
-	(*CancelRunRequest)(nil),      // 16: nodekeep.v1.CancelRunRequest
-	(*CancelRunResponse)(nil),     // 17: nodekeep.v1.CancelRunResponse
-	(*KeepRunRequest)(nil),        // 18: nodekeep.v1.KeepRunRequest
-	(*KeepRunResponse)(nil),       // 19: nodekeep.v1.KeepRunResponse
-	(*Run)(nil),                   // 20: nodekeep.v1.Run
-	(*Trial)(nil),                 // 21: nodekeep.v1.Trial
-	(*RunStep)(nil),               // 22: nodekeep.v1.RunStep
-	(*StreamRunRequest)(nil),      // 23: nodekeep.v1.StreamRunRequest
-	(*StreamRunResponse)(nil),     // 24: nodekeep.v1.StreamRunResponse
-	(*RunLogLine)(nil),            // 25: nodekeep.v1.RunLogLine
-	(*GetRunResultRequest)(nil),   // 26: nodekeep.v1.GetRunResultRequest
-	(*GetRunResultResponse)(nil),  // 27: nodekeep.v1.GetRunResultResponse
-	(*VolumePath)(nil),            // 28: nodekeep.v1.VolumePath
-	(*WatchEventsRequest)(nil),    // 29: nodekeep.v1.WatchEventsRequest
-	(*WatchEventsResponse)(nil),   // 30: nodekeep.v1.WatchEventsResponse
-	(*SetUp)(nil),                 // 31: nodekeep.v1.SetUp
-	(*AddApp)(nil),                // 32: nodekeep.v1.AddApp
-	(*EditApp)(nil),               // 33: nodekeep.v1.EditApp
-	(*ConfigureApp)(nil),          // 34: nodekeep.v1.ConfigureApp
-	(*RestoreAppVersion)(nil),     // 35: nodekeep.v1.RestoreAppVersion
-	(*RemoveApp)(nil),             // 36: nodekeep.v1.RemoveApp
-	(*SetSecrets)(nil),            // 37: nodekeep.v1.SetSecrets
-	(*RemoveSecret)(nil),          // 38: nodekeep.v1.RemoveSecret
-	(*RestoreSecret)(nil),         // 39: nodekeep.v1.RestoreSecret
-	(*ShowSecret)(nil),            // 40: nodekeep.v1.ShowSecret
-	(*SetSecretAccess)(nil),       // 41: nodekeep.v1.SetSecretAccess
-	(*ShowRecoveryKey)(nil),       // 42: nodekeep.v1.ShowRecoveryKey
-	(*OpenTerminal)(nil),          // 43: nodekeep.v1.OpenTerminal
-	(*RemoveImage)(nil),           // 44: nodekeep.v1.RemoveImage
-	(*RemoveVolume)(nil),          // 45: nodekeep.v1.RemoveVolume
-	(*RemoveContainer)(nil),       // 46: nodekeep.v1.RemoveContainer
-	(*ChangeFile)(nil),            // 47: nodekeep.v1.ChangeFile
-	(*Scan)(nil),                  // 48: nodekeep.v1.Scan
-	(*ApplyPatches)(nil),          // 49: nodekeep.v1.ApplyPatches
-	(*RestorePackages)(nil),       // 50: nodekeep.v1.RestorePackages
-	(*RestoreRelease)(nil),        // 51: nodekeep.v1.RestoreRelease
-	(*AcceptVulnerability)(nil),   // 52: nodekeep.v1.AcceptVulnerability
-	(*AcceptedVulnerability)(nil), // 53: nodekeep.v1.AcceptedVulnerability
-	(*CheckHardening)(nil),        // 54: nodekeep.v1.CheckHardening
-	(*FixHardening)(nil),          // 55: nodekeep.v1.FixHardening
-	(*RestoreHardening)(nil),      // 56: nodekeep.v1.RestoreHardening
-	(*AcceptHardening)(nil),       // 57: nodekeep.v1.AcceptHardening
-	(*SetRoute)(nil),              // 58: nodekeep.v1.SetRoute
-	(*RemoveRoute)(nil),           // 59: nodekeep.v1.RemoveRoute
-	(*SetName)(nil),               // 60: nodekeep.v1.SetName
-	(*RemoveName)(nil),            // 61: nodekeep.v1.RemoveName
-	(*ChangeSettings)(nil),        // 62: nodekeep.v1.ChangeSettings
-	(*SavePerson)(nil),            // 63: nodekeep.v1.SavePerson
-	(*RemovePerson)(nil),          // 64: nodekeep.v1.RemovePerson
-	(*MakePasskeyLink)(nil),       // 65: nodekeep.v1.MakePasskeyLink
-	(*RemovePasskey)(nil),         // 66: nodekeep.v1.RemovePasskey
-	(*SignOutPerson)(nil),         // 67: nodekeep.v1.SignOutPerson
-	(*AddGroup)(nil),              // 68: nodekeep.v1.AddGroup
-	(*RemoveGroup)(nil),           // 69: nodekeep.v1.RemoveGroup
-	(*SetFirewall)(nil),           // 70: nodekeep.v1.SetFirewall
-	(*SaveFirewallRule)(nil),      // 71: nodekeep.v1.SaveFirewallRule
-	(*RemoveFirewallRule)(nil),    // 72: nodekeep.v1.RemoveFirewallRule
-	(*RestartNode)(nil),           // 73: nodekeep.v1.RestartNode
-	(*ShutDownNode)(nil),          // 74: nodekeep.v1.ShutDownNode
-	(*ChangeNode)(nil),            // 75: nodekeep.v1.ChangeNode
-	(*ChangeNodeAddress)(nil),     // 76: nodekeep.v1.ChangeNodeAddress
-	(*AddSshKey)(nil),             // 77: nodekeep.v1.AddSshKey
-	(*RemoveSshKey)(nil),          // 78: nodekeep.v1.RemoveSshKey
-	(*ControlService)(nil),        // 79: nodekeep.v1.ControlService
-	(*CleanUp)(nil),               // 80: nodekeep.v1.CleanUp
-	(*SetBackupTarget)(nil),       // 81: nodekeep.v1.SetBackupTarget
-	(*SkipBackupParts)(nil),       // 82: nodekeep.v1.SkipBackupParts
-	(*BackUp)(nil),                // 83: nodekeep.v1.BackUp
-	(*TestBackup)(nil),            // 84: nodekeep.v1.TestBackup
-	(*RestoreApp)(nil),            // 85: nodekeep.v1.RestoreApp
-	(*RestoreNode)(nil),           // 86: nodekeep.v1.RestoreNode
-	(*SaveJob)(nil),               // 87: nodekeep.v1.SaveJob
-	(*RemoveJob)(nil),             // 88: nodekeep.v1.RemoveJob
-	(*RunJob)(nil),                // 89: nodekeep.v1.RunJob
-	(*SavePlaybook)(nil),          // 90: nodekeep.v1.SavePlaybook
-	(*RemovePlaybook)(nil),        // 91: nodekeep.v1.RemovePlaybook
-	(*CheckPlaybook)(nil),         // 92: nodekeep.v1.CheckPlaybook
-	(*RunPlaybook)(nil),           // 93: nodekeep.v1.RunPlaybook
-	(*SetAppVersion)(nil),         // 94: nodekeep.v1.SetAppVersion
-	(*SetMessages)(nil),           // 95: nodekeep.v1.SetMessages
-	(*SendMessage)(nil),           // 96: nodekeep.v1.SendMessage
-	(*UpdateNodekeep)(nil),        // 97: nodekeep.v1.UpdateNodekeep
-	(*FollowVersion)(nil),         // 98: nodekeep.v1.FollowVersion
-	(*RenewAccess)(nil),           // 99: nodekeep.v1.RenewAccess
-	(*timestamppb.Timestamp)(nil), // 100: google.protobuf.Timestamp
-	(*ClosedVulnerability)(nil),   // 101: nodekeep.v1.ClosedVulnerability
+	(*Plan)(nil),                  // 10: nodekeep.v1.Plan
+	(*Difference)(nil),            // 11: nodekeep.v1.Difference
+	(*ApplyPlanRequest)(nil),      // 12: nodekeep.v1.ApplyPlanRequest
+	(*ApplyPlanResponse)(nil),     // 13: nodekeep.v1.ApplyPlanResponse
+	(*CancelRunRequest)(nil),      // 14: nodekeep.v1.CancelRunRequest
+	(*CancelRunResponse)(nil),     // 15: nodekeep.v1.CancelRunResponse
+	(*KeepRunRequest)(nil),        // 16: nodekeep.v1.KeepRunRequest
+	(*KeepRunResponse)(nil),       // 17: nodekeep.v1.KeepRunResponse
+	(*Run)(nil),                   // 18: nodekeep.v1.Run
+	(*Trial)(nil),                 // 19: nodekeep.v1.Trial
+	(*RunStep)(nil),               // 20: nodekeep.v1.RunStep
+	(*StreamRunRequest)(nil),      // 21: nodekeep.v1.StreamRunRequest
+	(*StreamRunResponse)(nil),     // 22: nodekeep.v1.StreamRunResponse
+	(*RunLogLine)(nil),            // 23: nodekeep.v1.RunLogLine
+	(*GetRunResultRequest)(nil),   // 24: nodekeep.v1.GetRunResultRequest
+	(*GetRunResultResponse)(nil),  // 25: nodekeep.v1.GetRunResultResponse
+	(*VolumePath)(nil),            // 26: nodekeep.v1.VolumePath
+	(*WatchEventsRequest)(nil),    // 27: nodekeep.v1.WatchEventsRequest
+	(*WatchEventsResponse)(nil),   // 28: nodekeep.v1.WatchEventsResponse
+	(*SetUp)(nil),                 // 29: nodekeep.v1.SetUp
+	(*AddApp)(nil),                // 30: nodekeep.v1.AddApp
+	(*EditApp)(nil),               // 31: nodekeep.v1.EditApp
+	(*ConfigureApp)(nil),          // 32: nodekeep.v1.ConfigureApp
+	(*RestoreAppVersion)(nil),     // 33: nodekeep.v1.RestoreAppVersion
+	(*RemoveApp)(nil),             // 34: nodekeep.v1.RemoveApp
+	(*SetSecrets)(nil),            // 35: nodekeep.v1.SetSecrets
+	(*RemoveSecret)(nil),          // 36: nodekeep.v1.RemoveSecret
+	(*RestoreSecret)(nil),         // 37: nodekeep.v1.RestoreSecret
+	(*ShowSecret)(nil),            // 38: nodekeep.v1.ShowSecret
+	(*SetSecretAccess)(nil),       // 39: nodekeep.v1.SetSecretAccess
+	(*ShowRecoveryKey)(nil),       // 40: nodekeep.v1.ShowRecoveryKey
+	(*OpenTerminal)(nil),          // 41: nodekeep.v1.OpenTerminal
+	(*RemoveImage)(nil),           // 42: nodekeep.v1.RemoveImage
+	(*RemoveVolume)(nil),          // 43: nodekeep.v1.RemoveVolume
+	(*RemoveContainer)(nil),       // 44: nodekeep.v1.RemoveContainer
+	(*ChangeFile)(nil),            // 45: nodekeep.v1.ChangeFile
+	(*Scan)(nil),                  // 46: nodekeep.v1.Scan
+	(*ApplyPatches)(nil),          // 47: nodekeep.v1.ApplyPatches
+	(*RestorePackages)(nil),       // 48: nodekeep.v1.RestorePackages
+	(*RestoreRelease)(nil),        // 49: nodekeep.v1.RestoreRelease
+	(*AcceptVulnerability)(nil),   // 50: nodekeep.v1.AcceptVulnerability
+	(*AcceptedVulnerability)(nil), // 51: nodekeep.v1.AcceptedVulnerability
+	(*CheckHardening)(nil),        // 52: nodekeep.v1.CheckHardening
+	(*FixHardening)(nil),          // 53: nodekeep.v1.FixHardening
+	(*RestoreHardening)(nil),      // 54: nodekeep.v1.RestoreHardening
+	(*AcceptHardening)(nil),       // 55: nodekeep.v1.AcceptHardening
+	(*SetRoute)(nil),              // 56: nodekeep.v1.SetRoute
+	(*RemoveRoute)(nil),           // 57: nodekeep.v1.RemoveRoute
+	(*SetName)(nil),               // 58: nodekeep.v1.SetName
+	(*RemoveName)(nil),            // 59: nodekeep.v1.RemoveName
+	(*ChangeSettings)(nil),        // 60: nodekeep.v1.ChangeSettings
+	(*SavePerson)(nil),            // 61: nodekeep.v1.SavePerson
+	(*RemovePerson)(nil),          // 62: nodekeep.v1.RemovePerson
+	(*MakePasskeyLink)(nil),       // 63: nodekeep.v1.MakePasskeyLink
+	(*RemovePasskey)(nil),         // 64: nodekeep.v1.RemovePasskey
+	(*SignOutPerson)(nil),         // 65: nodekeep.v1.SignOutPerson
+	(*AddGroup)(nil),              // 66: nodekeep.v1.AddGroup
+	(*RemoveGroup)(nil),           // 67: nodekeep.v1.RemoveGroup
+	(*SetFirewall)(nil),           // 68: nodekeep.v1.SetFirewall
+	(*SaveFirewallRule)(nil),      // 69: nodekeep.v1.SaveFirewallRule
+	(*RemoveFirewallRule)(nil),    // 70: nodekeep.v1.RemoveFirewallRule
+	(*RestartNode)(nil),           // 71: nodekeep.v1.RestartNode
+	(*ShutDownNode)(nil),          // 72: nodekeep.v1.ShutDownNode
+	(*ChangeNode)(nil),            // 73: nodekeep.v1.ChangeNode
+	(*ChangeNodeAddress)(nil),     // 74: nodekeep.v1.ChangeNodeAddress
+	(*AddSshKey)(nil),             // 75: nodekeep.v1.AddSshKey
+	(*RemoveSshKey)(nil),          // 76: nodekeep.v1.RemoveSshKey
+	(*ControlService)(nil),        // 77: nodekeep.v1.ControlService
+	(*CleanUp)(nil),               // 78: nodekeep.v1.CleanUp
+	(*SetBackupTarget)(nil),       // 79: nodekeep.v1.SetBackupTarget
+	(*SkipBackupParts)(nil),       // 80: nodekeep.v1.SkipBackupParts
+	(*BackUp)(nil),                // 81: nodekeep.v1.BackUp
+	(*TestBackup)(nil),            // 82: nodekeep.v1.TestBackup
+	(*RestoreApp)(nil),            // 83: nodekeep.v1.RestoreApp
+	(*RestoreNode)(nil),           // 84: nodekeep.v1.RestoreNode
+	(*SaveJob)(nil),               // 85: nodekeep.v1.SaveJob
+	(*RemoveJob)(nil),             // 86: nodekeep.v1.RemoveJob
+	(*RunJob)(nil),                // 87: nodekeep.v1.RunJob
+	(*SavePlaybook)(nil),          // 88: nodekeep.v1.SavePlaybook
+	(*RemovePlaybook)(nil),        // 89: nodekeep.v1.RemovePlaybook
+	(*CheckPlaybook)(nil),         // 90: nodekeep.v1.CheckPlaybook
+	(*RunPlaybook)(nil),           // 91: nodekeep.v1.RunPlaybook
+	(*SetAppVersion)(nil),         // 92: nodekeep.v1.SetAppVersion
+	(*SetMessages)(nil),           // 93: nodekeep.v1.SetMessages
+	(*SendMessage)(nil),           // 94: nodekeep.v1.SendMessage
+	(*UpdateNodekeep)(nil),        // 95: nodekeep.v1.UpdateNodekeep
+	(*FollowVersion)(nil),         // 96: nodekeep.v1.FollowVersion
+	(*RenewAccess)(nil),           // 97: nodekeep.v1.RenewAccess
+	(*timestamppb.Timestamp)(nil), // 98: google.protobuf.Timestamp
 }
 var file_nodekeep_v1_change_proto_depIdxs = []int32{
-	6,   // 0: nodekeep.v1.Change.undo_run:type_name -> nodekeep.v1.UndoRun
-	7,   // 1: nodekeep.v1.Change.restart:type_name -> nodekeep.v1.WorkloadTarget
-	7,   // 2: nodekeep.v1.Change.stop:type_name -> nodekeep.v1.WorkloadTarget
-	7,   // 3: nodekeep.v1.Change.start:type_name -> nodekeep.v1.WorkloadTarget
-	31,  // 4: nodekeep.v1.Change.set_up:type_name -> nodekeep.v1.SetUp
-	32,  // 5: nodekeep.v1.Change.add_app:type_name -> nodekeep.v1.AddApp
-	33,  // 6: nodekeep.v1.Change.edit_app:type_name -> nodekeep.v1.EditApp
-	34,  // 7: nodekeep.v1.Change.configure_app:type_name -> nodekeep.v1.ConfigureApp
-	35,  // 8: nodekeep.v1.Change.restore_app_version:type_name -> nodekeep.v1.RestoreAppVersion
-	36,  // 9: nodekeep.v1.Change.remove_app:type_name -> nodekeep.v1.RemoveApp
-	37,  // 10: nodekeep.v1.Change.set_secrets:type_name -> nodekeep.v1.SetSecrets
-	38,  // 11: nodekeep.v1.Change.remove_secret:type_name -> nodekeep.v1.RemoveSecret
-	39,  // 12: nodekeep.v1.Change.restore_secret:type_name -> nodekeep.v1.RestoreSecret
-	40,  // 13: nodekeep.v1.Change.show_secret:type_name -> nodekeep.v1.ShowSecret
-	41,  // 14: nodekeep.v1.Change.set_secret_access:type_name -> nodekeep.v1.SetSecretAccess
-	42,  // 15: nodekeep.v1.Change.show_recovery_key:type_name -> nodekeep.v1.ShowRecoveryKey
-	43,  // 16: nodekeep.v1.Change.open_terminal:type_name -> nodekeep.v1.OpenTerminal
-	44,  // 17: nodekeep.v1.Change.remove_image:type_name -> nodekeep.v1.RemoveImage
-	45,  // 18: nodekeep.v1.Change.remove_volume:type_name -> nodekeep.v1.RemoveVolume
-	46,  // 19: nodekeep.v1.Change.remove_container:type_name -> nodekeep.v1.RemoveContainer
-	28,  // 20: nodekeep.v1.Change.show_file:type_name -> nodekeep.v1.VolumePath
-	47,  // 21: nodekeep.v1.Change.change_file:type_name -> nodekeep.v1.ChangeFile
-	48,  // 22: nodekeep.v1.Change.scan:type_name -> nodekeep.v1.Scan
-	49,  // 23: nodekeep.v1.Change.apply_patches:type_name -> nodekeep.v1.ApplyPatches
-	50,  // 24: nodekeep.v1.Change.restore_packages:type_name -> nodekeep.v1.RestorePackages
-	51,  // 25: nodekeep.v1.Change.restore_release:type_name -> nodekeep.v1.RestoreRelease
-	52,  // 26: nodekeep.v1.Change.accept_vulnerability:type_name -> nodekeep.v1.AcceptVulnerability
-	53,  // 27: nodekeep.v1.Change.end_acceptance:type_name -> nodekeep.v1.AcceptedVulnerability
-	5,   // 28: nodekeep.v1.Change.several:type_name -> nodekeep.v1.Several
-	54,  // 29: nodekeep.v1.Change.check_hardening:type_name -> nodekeep.v1.CheckHardening
-	55,  // 30: nodekeep.v1.Change.fix_hardening:type_name -> nodekeep.v1.FixHardening
-	56,  // 31: nodekeep.v1.Change.restore_hardening:type_name -> nodekeep.v1.RestoreHardening
-	57,  // 32: nodekeep.v1.Change.accept_hardening:type_name -> nodekeep.v1.AcceptHardening
-	58,  // 33: nodekeep.v1.Change.set_route:type_name -> nodekeep.v1.SetRoute
-	59,  // 34: nodekeep.v1.Change.remove_route:type_name -> nodekeep.v1.RemoveRoute
-	60,  // 35: nodekeep.v1.Change.set_name:type_name -> nodekeep.v1.SetName
-	61,  // 36: nodekeep.v1.Change.remove_name:type_name -> nodekeep.v1.RemoveName
-	62,  // 37: nodekeep.v1.Change.change_settings:type_name -> nodekeep.v1.ChangeSettings
-	63,  // 38: nodekeep.v1.Change.save_person:type_name -> nodekeep.v1.SavePerson
-	64,  // 39: nodekeep.v1.Change.remove_person:type_name -> nodekeep.v1.RemovePerson
-	65,  // 40: nodekeep.v1.Change.make_passkey_link:type_name -> nodekeep.v1.MakePasskeyLink
-	66,  // 41: nodekeep.v1.Change.remove_passkey:type_name -> nodekeep.v1.RemovePasskey
-	67,  // 42: nodekeep.v1.Change.sign_out_person:type_name -> nodekeep.v1.SignOutPerson
-	68,  // 43: nodekeep.v1.Change.add_group:type_name -> nodekeep.v1.AddGroup
-	69,  // 44: nodekeep.v1.Change.remove_group:type_name -> nodekeep.v1.RemoveGroup
-	70,  // 45: nodekeep.v1.Change.set_firewall:type_name -> nodekeep.v1.SetFirewall
-	71,  // 46: nodekeep.v1.Change.save_firewall_rule:type_name -> nodekeep.v1.SaveFirewallRule
-	72,  // 47: nodekeep.v1.Change.remove_firewall_rule:type_name -> nodekeep.v1.RemoveFirewallRule
-	73,  // 48: nodekeep.v1.Change.restart_node:type_name -> nodekeep.v1.RestartNode
-	74,  // 49: nodekeep.v1.Change.shut_down_node:type_name -> nodekeep.v1.ShutDownNode
-	75,  // 50: nodekeep.v1.Change.change_node:type_name -> nodekeep.v1.ChangeNode
-	76,  // 51: nodekeep.v1.Change.change_node_address:type_name -> nodekeep.v1.ChangeNodeAddress
-	77,  // 52: nodekeep.v1.Change.add_ssh_key:type_name -> nodekeep.v1.AddSshKey
-	78,  // 53: nodekeep.v1.Change.remove_ssh_key:type_name -> nodekeep.v1.RemoveSshKey
-	79,  // 54: nodekeep.v1.Change.control_service:type_name -> nodekeep.v1.ControlService
-	80,  // 55: nodekeep.v1.Change.clean_up:type_name -> nodekeep.v1.CleanUp
-	81,  // 56: nodekeep.v1.Change.set_backup_target:type_name -> nodekeep.v1.SetBackupTarget
-	82,  // 57: nodekeep.v1.Change.skip_backup_parts:type_name -> nodekeep.v1.SkipBackupParts
-	83,  // 58: nodekeep.v1.Change.back_up:type_name -> nodekeep.v1.BackUp
-	84,  // 59: nodekeep.v1.Change.test_backup:type_name -> nodekeep.v1.TestBackup
-	85,  // 60: nodekeep.v1.Change.restore_app:type_name -> nodekeep.v1.RestoreApp
-	86,  // 61: nodekeep.v1.Change.restore_node:type_name -> nodekeep.v1.RestoreNode
-	87,  // 62: nodekeep.v1.Change.save_job:type_name -> nodekeep.v1.SaveJob
-	88,  // 63: nodekeep.v1.Change.remove_job:type_name -> nodekeep.v1.RemoveJob
-	89,  // 64: nodekeep.v1.Change.run_job:type_name -> nodekeep.v1.RunJob
-	90,  // 65: nodekeep.v1.Change.save_playbook:type_name -> nodekeep.v1.SavePlaybook
-	91,  // 66: nodekeep.v1.Change.remove_playbook:type_name -> nodekeep.v1.RemovePlaybook
-	92,  // 67: nodekeep.v1.Change.check_playbook:type_name -> nodekeep.v1.CheckPlaybook
-	93,  // 68: nodekeep.v1.Change.run_playbook:type_name -> nodekeep.v1.RunPlaybook
-	94,  // 69: nodekeep.v1.Change.set_app_version:type_name -> nodekeep.v1.SetAppVersion
-	95,  // 70: nodekeep.v1.Change.set_messages:type_name -> nodekeep.v1.SetMessages
-	96,  // 71: nodekeep.v1.Change.send_message:type_name -> nodekeep.v1.SendMessage
-	97,  // 72: nodekeep.v1.Change.update_nodekeep:type_name -> nodekeep.v1.UpdateNodekeep
-	98,  // 73: nodekeep.v1.Change.follow_version:type_name -> nodekeep.v1.FollowVersion
-	99,  // 74: nodekeep.v1.Change.renew_access:type_name -> nodekeep.v1.RenewAccess
-	4,   // 75: nodekeep.v1.Several.changes:type_name -> nodekeep.v1.Change
-	4,   // 76: nodekeep.v1.PlanChangeRequest.change:type_name -> nodekeep.v1.Change
-	12,  // 77: nodekeep.v1.PlanChangeResponse.plan:type_name -> nodekeep.v1.Plan
-	12,  // 78: nodekeep.v1.GetPlanResponse.plan:type_name -> nodekeep.v1.Plan
-	13,  // 79: nodekeep.v1.Plan.differences:type_name -> nodekeep.v1.Difference
-	100, // 80: nodekeep.v1.Plan.expire_time:type_name -> google.protobuf.Timestamp
-	101, // 81: nodekeep.v1.Plan.closes:type_name -> nodekeep.v1.ClosedVulnerability
-	20,  // 82: nodekeep.v1.ApplyPlanResponse.run:type_name -> nodekeep.v1.Run
-	0,   // 83: nodekeep.v1.Run.status:type_name -> nodekeep.v1.RunStatus
-	100, // 84: nodekeep.v1.Run.start_time:type_name -> google.protobuf.Timestamp
-	100, // 85: nodekeep.v1.Run.end_time:type_name -> google.protobuf.Timestamp
-	22,  // 86: nodekeep.v1.Run.steps:type_name -> nodekeep.v1.RunStep
-	21,  // 87: nodekeep.v1.Run.trial:type_name -> nodekeep.v1.Trial
-	100, // 88: nodekeep.v1.Trial.end_time:type_name -> google.protobuf.Timestamp
-	1,   // 89: nodekeep.v1.RunStep.status:type_name -> nodekeep.v1.StepStatus
-	20,  // 90: nodekeep.v1.StreamRunResponse.run:type_name -> nodekeep.v1.Run
-	25,  // 91: nodekeep.v1.StreamRunResponse.lines:type_name -> nodekeep.v1.RunLogLine
-	100, // 92: nodekeep.v1.RunLogLine.time:type_name -> google.protobuf.Timestamp
-	2,   // 93: nodekeep.v1.RunLogLine.level:type_name -> nodekeep.v1.LogLevel
-	28,  // 94: nodekeep.v1.GetRunResultResponse.file:type_name -> nodekeep.v1.VolumePath
-	3,   // 95: nodekeep.v1.WatchEventsResponse.topics:type_name -> nodekeep.v1.Topic
-	96,  // [96:96] is the sub-list for method output_type
-	96,  // [96:96] is the sub-list for method input_type
-	96,  // [96:96] is the sub-list for extension type_name
-	96,  // [96:96] is the sub-list for extension extendee
-	0,   // [0:96] is the sub-list for field type_name
+	6,  // 0: nodekeep.v1.Change.undo_run:type_name -> nodekeep.v1.UndoRun
+	7,  // 1: nodekeep.v1.Change.restart:type_name -> nodekeep.v1.WorkloadTarget
+	7,  // 2: nodekeep.v1.Change.stop:type_name -> nodekeep.v1.WorkloadTarget
+	7,  // 3: nodekeep.v1.Change.start:type_name -> nodekeep.v1.WorkloadTarget
+	29, // 4: nodekeep.v1.Change.set_up:type_name -> nodekeep.v1.SetUp
+	30, // 5: nodekeep.v1.Change.add_app:type_name -> nodekeep.v1.AddApp
+	31, // 6: nodekeep.v1.Change.edit_app:type_name -> nodekeep.v1.EditApp
+	32, // 7: nodekeep.v1.Change.configure_app:type_name -> nodekeep.v1.ConfigureApp
+	33, // 8: nodekeep.v1.Change.restore_app_version:type_name -> nodekeep.v1.RestoreAppVersion
+	34, // 9: nodekeep.v1.Change.remove_app:type_name -> nodekeep.v1.RemoveApp
+	35, // 10: nodekeep.v1.Change.set_secrets:type_name -> nodekeep.v1.SetSecrets
+	36, // 11: nodekeep.v1.Change.remove_secret:type_name -> nodekeep.v1.RemoveSecret
+	37, // 12: nodekeep.v1.Change.restore_secret:type_name -> nodekeep.v1.RestoreSecret
+	38, // 13: nodekeep.v1.Change.show_secret:type_name -> nodekeep.v1.ShowSecret
+	39, // 14: nodekeep.v1.Change.set_secret_access:type_name -> nodekeep.v1.SetSecretAccess
+	40, // 15: nodekeep.v1.Change.show_recovery_key:type_name -> nodekeep.v1.ShowRecoveryKey
+	41, // 16: nodekeep.v1.Change.open_terminal:type_name -> nodekeep.v1.OpenTerminal
+	42, // 17: nodekeep.v1.Change.remove_image:type_name -> nodekeep.v1.RemoveImage
+	43, // 18: nodekeep.v1.Change.remove_volume:type_name -> nodekeep.v1.RemoveVolume
+	44, // 19: nodekeep.v1.Change.remove_container:type_name -> nodekeep.v1.RemoveContainer
+	26, // 20: nodekeep.v1.Change.show_file:type_name -> nodekeep.v1.VolumePath
+	45, // 21: nodekeep.v1.Change.change_file:type_name -> nodekeep.v1.ChangeFile
+	46, // 22: nodekeep.v1.Change.scan:type_name -> nodekeep.v1.Scan
+	47, // 23: nodekeep.v1.Change.apply_patches:type_name -> nodekeep.v1.ApplyPatches
+	48, // 24: nodekeep.v1.Change.restore_packages:type_name -> nodekeep.v1.RestorePackages
+	49, // 25: nodekeep.v1.Change.restore_release:type_name -> nodekeep.v1.RestoreRelease
+	50, // 26: nodekeep.v1.Change.accept_vulnerability:type_name -> nodekeep.v1.AcceptVulnerability
+	51, // 27: nodekeep.v1.Change.end_acceptance:type_name -> nodekeep.v1.AcceptedVulnerability
+	5,  // 28: nodekeep.v1.Change.several:type_name -> nodekeep.v1.Several
+	52, // 29: nodekeep.v1.Change.check_hardening:type_name -> nodekeep.v1.CheckHardening
+	53, // 30: nodekeep.v1.Change.fix_hardening:type_name -> nodekeep.v1.FixHardening
+	54, // 31: nodekeep.v1.Change.restore_hardening:type_name -> nodekeep.v1.RestoreHardening
+	55, // 32: nodekeep.v1.Change.accept_hardening:type_name -> nodekeep.v1.AcceptHardening
+	56, // 33: nodekeep.v1.Change.set_route:type_name -> nodekeep.v1.SetRoute
+	57, // 34: nodekeep.v1.Change.remove_route:type_name -> nodekeep.v1.RemoveRoute
+	58, // 35: nodekeep.v1.Change.set_name:type_name -> nodekeep.v1.SetName
+	59, // 36: nodekeep.v1.Change.remove_name:type_name -> nodekeep.v1.RemoveName
+	60, // 37: nodekeep.v1.Change.change_settings:type_name -> nodekeep.v1.ChangeSettings
+	61, // 38: nodekeep.v1.Change.save_person:type_name -> nodekeep.v1.SavePerson
+	62, // 39: nodekeep.v1.Change.remove_person:type_name -> nodekeep.v1.RemovePerson
+	63, // 40: nodekeep.v1.Change.make_passkey_link:type_name -> nodekeep.v1.MakePasskeyLink
+	64, // 41: nodekeep.v1.Change.remove_passkey:type_name -> nodekeep.v1.RemovePasskey
+	65, // 42: nodekeep.v1.Change.sign_out_person:type_name -> nodekeep.v1.SignOutPerson
+	66, // 43: nodekeep.v1.Change.add_group:type_name -> nodekeep.v1.AddGroup
+	67, // 44: nodekeep.v1.Change.remove_group:type_name -> nodekeep.v1.RemoveGroup
+	68, // 45: nodekeep.v1.Change.set_firewall:type_name -> nodekeep.v1.SetFirewall
+	69, // 46: nodekeep.v1.Change.save_firewall_rule:type_name -> nodekeep.v1.SaveFirewallRule
+	70, // 47: nodekeep.v1.Change.remove_firewall_rule:type_name -> nodekeep.v1.RemoveFirewallRule
+	71, // 48: nodekeep.v1.Change.restart_node:type_name -> nodekeep.v1.RestartNode
+	72, // 49: nodekeep.v1.Change.shut_down_node:type_name -> nodekeep.v1.ShutDownNode
+	73, // 50: nodekeep.v1.Change.change_node:type_name -> nodekeep.v1.ChangeNode
+	74, // 51: nodekeep.v1.Change.change_node_address:type_name -> nodekeep.v1.ChangeNodeAddress
+	75, // 52: nodekeep.v1.Change.add_ssh_key:type_name -> nodekeep.v1.AddSshKey
+	76, // 53: nodekeep.v1.Change.remove_ssh_key:type_name -> nodekeep.v1.RemoveSshKey
+	77, // 54: nodekeep.v1.Change.control_service:type_name -> nodekeep.v1.ControlService
+	78, // 55: nodekeep.v1.Change.clean_up:type_name -> nodekeep.v1.CleanUp
+	79, // 56: nodekeep.v1.Change.set_backup_target:type_name -> nodekeep.v1.SetBackupTarget
+	80, // 57: nodekeep.v1.Change.skip_backup_parts:type_name -> nodekeep.v1.SkipBackupParts
+	81, // 58: nodekeep.v1.Change.back_up:type_name -> nodekeep.v1.BackUp
+	82, // 59: nodekeep.v1.Change.test_backup:type_name -> nodekeep.v1.TestBackup
+	83, // 60: nodekeep.v1.Change.restore_app:type_name -> nodekeep.v1.RestoreApp
+	84, // 61: nodekeep.v1.Change.restore_node:type_name -> nodekeep.v1.RestoreNode
+	85, // 62: nodekeep.v1.Change.save_job:type_name -> nodekeep.v1.SaveJob
+	86, // 63: nodekeep.v1.Change.remove_job:type_name -> nodekeep.v1.RemoveJob
+	87, // 64: nodekeep.v1.Change.run_job:type_name -> nodekeep.v1.RunJob
+	88, // 65: nodekeep.v1.Change.save_playbook:type_name -> nodekeep.v1.SavePlaybook
+	89, // 66: nodekeep.v1.Change.remove_playbook:type_name -> nodekeep.v1.RemovePlaybook
+	90, // 67: nodekeep.v1.Change.check_playbook:type_name -> nodekeep.v1.CheckPlaybook
+	91, // 68: nodekeep.v1.Change.run_playbook:type_name -> nodekeep.v1.RunPlaybook
+	92, // 69: nodekeep.v1.Change.set_app_version:type_name -> nodekeep.v1.SetAppVersion
+	93, // 70: nodekeep.v1.Change.set_messages:type_name -> nodekeep.v1.SetMessages
+	94, // 71: nodekeep.v1.Change.send_message:type_name -> nodekeep.v1.SendMessage
+	95, // 72: nodekeep.v1.Change.update_nodekeep:type_name -> nodekeep.v1.UpdateNodekeep
+	96, // 73: nodekeep.v1.Change.follow_version:type_name -> nodekeep.v1.FollowVersion
+	97, // 74: nodekeep.v1.Change.renew_access:type_name -> nodekeep.v1.RenewAccess
+	4,  // 75: nodekeep.v1.Several.changes:type_name -> nodekeep.v1.Change
+	4,  // 76: nodekeep.v1.PlanChangeRequest.change:type_name -> nodekeep.v1.Change
+	10, // 77: nodekeep.v1.PlanChangeResponse.plan:type_name -> nodekeep.v1.Plan
+	11, // 78: nodekeep.v1.Plan.differences:type_name -> nodekeep.v1.Difference
+	18, // 79: nodekeep.v1.ApplyPlanResponse.run:type_name -> nodekeep.v1.Run
+	0,  // 80: nodekeep.v1.Run.status:type_name -> nodekeep.v1.RunStatus
+	98, // 81: nodekeep.v1.Run.start_time:type_name -> google.protobuf.Timestamp
+	98, // 82: nodekeep.v1.Run.end_time:type_name -> google.protobuf.Timestamp
+	20, // 83: nodekeep.v1.Run.steps:type_name -> nodekeep.v1.RunStep
+	19, // 84: nodekeep.v1.Run.trial:type_name -> nodekeep.v1.Trial
+	98, // 85: nodekeep.v1.Trial.end_time:type_name -> google.protobuf.Timestamp
+	1,  // 86: nodekeep.v1.RunStep.status:type_name -> nodekeep.v1.StepStatus
+	18, // 87: nodekeep.v1.StreamRunResponse.run:type_name -> nodekeep.v1.Run
+	23, // 88: nodekeep.v1.StreamRunResponse.lines:type_name -> nodekeep.v1.RunLogLine
+	98, // 89: nodekeep.v1.RunLogLine.time:type_name -> google.protobuf.Timestamp
+	2,  // 90: nodekeep.v1.RunLogLine.level:type_name -> nodekeep.v1.LogLevel
+	26, // 91: nodekeep.v1.GetRunResultResponse.file:type_name -> nodekeep.v1.VolumePath
+	3,  // 92: nodekeep.v1.WatchEventsResponse.topics:type_name -> nodekeep.v1.Topic
+	93, // [93:93] is the sub-list for method output_type
+	93, // [93:93] is the sub-list for method input_type
+	93, // [93:93] is the sub-list for extension type_name
+	93, // [93:93] is the sub-list for extension extendee
+	0,  // [0:93] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_change_proto_init() }
@@ -3544,7 +3382,7 @@ func file_nodekeep_v1_change_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_nodekeep_v1_change_proto_rawDesc), len(file_nodekeep_v1_change_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   27,
+			NumMessages:   25,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

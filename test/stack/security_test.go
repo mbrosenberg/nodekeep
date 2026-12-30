@@ -21,10 +21,10 @@ func (b *browser) security() *nodekeepv1.ListVulnerabilitiesResponse {
 	return response.Msg
 }
 
-// scan looks for vulnerabilities. That needs no passkey.
-func (b *browser) scan(request *nodekeepv1.Scan) (*nodekeepv1.Run, []string) {
+// scan looks for vulnerabilities.
+func (b *browser) scan(request *nodekeepv1.Scan) {
 	b.Helper()
-	return b.look(&nodekeepv1.Change{Change: &nodekeepv1.Change_Scan{Scan: request}})
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_Scan{Scan: request}})
 }
 
 func (b *browser) summary() *nodekeepv1.GetSecuritySummaryResponse {
@@ -83,8 +83,7 @@ func TestScan(t *testing.T) {
 	if security := b.security(); security.GetScanTime() != nil || len(security.GetVulnerabilities()) > 0 {
 		t.Errorf("before the first scan: %v", security)
 	}
-	run, lines := b.scan(&nodekeepv1.Scan{})
-	t.Log(run.GetSummary(), "\n", strings.Join(lines, "\n"))
+	b.scan(&nodekeepv1.Scan{})
 	security := b.security()
 	if security.GetScanTime() == nil || security.GetTargets()[0].GetId() != "@node" {
 		t.Errorf("after the scan: %v", security)
@@ -113,7 +112,7 @@ func TestPatchTheNode(t *testing.T) {
 	s, b := admin(t)
 	b.scan(&nodekeepv1.Scan{})
 	plan := b.plan(applyPatches("node/openssl"))
-	if len(plan.GetCloses()) != 2 || len(plan.GetDifferences()) != 2 || plan.GetTitle() != "Apply patch to openssl" {
+	if len(plan.GetDifferences()) != 2 || plan.GetTitle() != "Apply patch to openssl" {
 		t.Errorf("plan = %v", plan)
 	}
 	run := b.must(applyPatches("node/openssl"))

@@ -1,6 +1,6 @@
-// Package login sends browsers to the identity provider: to sign in to Nodekeep or to an
-// app, and to confirm a plan with a passkey. It passes the ID token of the provider on to nodekeep-agent,
-// which alone decides what it proves.
+// Package login sends browsers to the identity provider, to sign in to Nodekeep or to an
+// app. It passes the ID token of the provider on to nodekeep-agent, which alone decides what
+// it proves.
 package login
 
 import (
@@ -87,7 +87,6 @@ func New(cfg Config, agent agentclient.Client) (*Handler, error) {
 // Register adds the routes to mux.
 func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /auth/login", h.login)
-	mux.HandleFunc("GET /auth/confirm", h.confirm)
 	mux.HandleFunc("GET "+agentclient.CallbackPath, func(w http.ResponseWriter, r *http.Request) { h.callback(w, r, "") })
 	mux.HandleFunc("GET /auth/visit", h.visit)
 	mux.HandleFunc("POST /auth/logout", h.logout)
@@ -132,8 +131,6 @@ type attempt struct {
 	Verifier string    `json:"verifier"`
 	ReturnTo string    `json:"return_to,omitempty"`
 	Expires  time.Time `json:"expires"`
-	// Plan is the plan to confirm. It is empty for a sign-in.
-	Plan string `json:"plan,omitempty"`
 	// Host is the address of the app to sign in to. It is empty for Nodekeep itself.
 	Host string `json:"host,omitempty"`
 }
@@ -170,40 +167,22 @@ func (h *Handler) open(r *http.Request) (attempt, error) {
 }
 
 func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
-	h.send(w, r, attempt{ReturnTo: localPath(r.URL.Query().Get("return_to"))})
-}
-
-// confirm asks for the passkey of the user, for one plan. The provider puts the nonce of
-// the plan into its answer. A link on another site can bring a user here, but knows no
-// plan, and the user would still see the provider ask.
-func (h *Handler) confirm(w http.ResponseWriter, r *http.Request) {
-	id := r.URL.Query().Get("plan")
-	req := connect.NewRequest(&nodekeepv1.GetPlanRequest{PlanId: id})
-	req.Header().Set(agentclient.SessionHeader, h.Token(r))
-	response, err := h.agent.GetPlan(r.Context(), req)
-	if err != nil {
-		h.fail(w, r, attempt{Plan: id}, err)
-		return
-	}
-	h.send(w, r, attempt{Plan: id, Nonce: response.Msg.GetPlan().GetNonce()},
+	// Pocket ID may know the user already, but only a passkey opens Nodekeep.
+	h.send(w, r, attempt{ReturnTo: localPath(r.URL.Query().Get("return_to"))},
 		oauth2.SetAuthURLParam("max_age", "0"), oauth2.SetAuthURLParam("prompt", "login"))
 }
 
-// send remembers the attempt, and sends the browser to the provider. Unless it is about a
-// plan, it makes a nonce.
+// send remembers the attempt, and sends the browser to the provider.
 func (h *Handler) send(w http.ResponseWriter, r *http.Request, a attempt, options ...oauth2.AuthCodeOption) {
 	provider, err := h.discover(r.Context())
 	if err != nil {
-		h.fail(w, r, a, err)
+		h.fail(w, r, a.Host, err)
 		return
 	}
-	if a.Plan == "" {
-		a.Nonce = rand.Text()
-	}
-	a.State, a.Verifier, a.Expires = rand.Text(), oauth2.GenerateVerifier(), h.now().Add(attemptTimeout)
+	a.State, a.Nonce, a.Verifier, a.Expires = rand.Text(), rand.Text(), oauth2.GenerateVerifier(), h.now().Add(attemptTimeout)
 	sealed, err := h.seal(a)
 	if err != nil {
-		h.fail(w, r, a, err)
+		h.fail(w, r, a.Host, err)
 		return
 	}
 	h.setCookie(w, attemptCookie, sealed, attemptTimeout)
@@ -249,33 +228,29 @@ func (h *Handler) callback(w http.ResponseWriter, r *http.Request, host string) 
 		err = errors.New("the attempt is for another address")
 	}
 	if err != nil {
-		h.fail(w, r, attempt{Host: host}, err)
+		h.fail(w, r, host, err)
 		return
 	}
 	query := r.URL.Query()
 	if subtle.ConstantTimeCompare([]byte(query.Get("state")), []byte(a.State)) != 1 {
 		// Keep the cookie. It may belong to a newer attempt in another tab.
-		h.fail(w, r, a, errors.New("the state does not match the attempt"))
+		h.fail(w, r, host, errors.New("the state does not match the attempt"))
 		return
 	}
 	// An attempt can be used once.
 	h.setCookie(w, attemptCookie, "", 0)
 	if code := query.Get("error"); code != "" {
-		h.fail(w, r, a, fmt.Errorf("the identity provider answered %q: %q", code, query.Get("error_description")))
+		h.fail(w, r, host, fmt.Errorf("the identity provider answered %q: %q", code, query.Get("error_description")))
 		return
 	}
 	token, err := h.exchange(r.Context(), query.Get("code"), a)
 	if err != nil {
-		h.fail(w, r, a, err)
-		return
-	}
-	if a.Plan != "" {
-		h.apply(w, r, a, token)
+		h.fail(w, r, host, err)
 		return
 	}
 	response, err := h.agent.SignIn(r.Context(), connect.NewRequest(&nodekeepv1.SignInRequest{IdToken: token, Nonce: a.Nonce, Host: host}))
 	if err != nil {
-		h.fail(w, r, a, err)
+		h.fail(w, r, host, err)
 		return
 	}
 	name, target := sessionCookie, a.ReturnTo
@@ -285,17 +260,6 @@ func (h *Handler) callback(w http.ResponseWriter, r *http.Request, host string) 
 	}
 	h.setCookie(w, name, response.Msg.GetSessionToken(), response.Msg.GetExpireTime().AsTime().Sub(h.now()))
 	http.Redirect(w, r, target, http.StatusSeeOther)
-}
-
-func (h *Handler) apply(w http.ResponseWriter, r *http.Request, a attempt, token string) {
-	req := connect.NewRequest(&nodekeepv1.ApplyPlanRequest{PlanId: a.Plan, IdToken: token})
-	req.Header().Set(agentclient.SessionHeader, h.Token(r))
-	response, err := h.agent.ApplyPlan(r.Context(), req)
-	if err != nil {
-		h.fail(w, r, a, err)
-		return
-	}
-	http.Redirect(w, r, "/runs/"+url.PathEscape(response.Msg.GetRun().GetId()), http.StatusSeeOther)
 }
 
 // exchange redeems the authorization code for an ID token.
@@ -327,28 +291,19 @@ func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// fail logs the cause, and returns to the page that the attempt came from. The address
-// contains a code only, because anyone can make a link with a text of their own.
-func (h *Handler) fail(w http.ResponseWriter, r *http.Request, a attempt, err error) {
-	slog.Warn("an attempt at the identity provider has failed", "plan", a.Plan != "", "host", a.Host, "error", err)
-	if a.Host != "" {
+// fail logs the cause, and returns to the page for the sign-in. The address contains a code
+// only, because anyone can make a link with a text of their own.
+func (h *Handler) fail(w http.ResponseWriter, r *http.Request, host string, err error) {
+	slog.Warn("an attempt at the identity provider has failed", "host", host, "error", err)
+	if host != "" {
 		say(w, http.StatusForbidden, message{Title: "The sign-in did not work", Text: "Try it again.", Action: "Sign in with passkey", Href: "/"})
 		return
 	}
 	reason := "failed"
-	switch connect.CodeOf(err) {
-	case connect.CodePermissionDenied:
+	if connect.CodeOf(err) == connect.CodePermissionDenied {
 		reason = "denied"
-	case connect.CodeAborted:
-		reason = "busy"
-	case connect.CodeNotFound:
-		reason = "expired"
 	}
-	target := "/sign-in"
-	if a.Plan != "" {
-		target = "/plans/" + url.PathEscape(a.Plan)
-	}
-	http.Redirect(w, r, target+"?problem="+reason, http.StatusSeeOther)
+	http.Redirect(w, r, "/sign-in?problem="+reason, http.StatusSeeOther)
 }
 
 // localPath returns target if it is a path within Nodekeep of reasonable length, and "/"

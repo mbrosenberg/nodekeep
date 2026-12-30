@@ -1,4 +1,4 @@
-import { Code, ConnectError, createClient } from '@connectrpc/connect'
+import { Code, ConnectError, createClient, type Interceptor } from '@connectrpc/connect'
 import { createConnectTransport } from '@connectrpc/connect-web'
 import type { MessageInitShape } from '@bufbuild/protobuf'
 import { QueryCache, QueryClient, useQuery } from '@tanstack/react-query'
@@ -7,7 +7,24 @@ import type { ChangeSchema } from './gen/nodekeep/v1/change_pb'
 import { Topic } from './gen/nodekeep/v1/change_pb'
 import { NodekeepService } from './gen/nodekeep/v1/service_pb'
 
-export const api = createClient(NodekeepService, createConnectTransport({ baseUrl: '/api' }))
+/** How long somebody may do nothing until the page counts as left alone. */
+const attention = 60_000
+let used = Date.now()
+for (const event of ['pointermove', 'pointerdown', 'keydown', 'wheel']) window.addEventListener(event, () => (used = Date.now()), { passive: true })
+
+let loaded: string | undefined
+
+/** Tells whether somebody uses the page, and loads it again after an update of Nodekeep. */
+const watch: Interceptor = (next) => async (request) => {
+  if (Date.now() - used > attention) request.header.set('Unattended', '1')
+  const response = await next(request)
+  const version = response.header.get('Nodekeep-Version') ?? undefined
+  loaded ??= version
+  if (version && version !== loaded) window.location.reload()
+  return response
+}
+
+export const api = createClient(NodekeepService, createConnectTransport({ baseUrl: '/api', interceptors: [watch] }))
 
 /** One thing to change on the node, as the contract describes it. */
 export type Change = NonNullable<MessageInitShape<typeof ChangeSchema>['change']>

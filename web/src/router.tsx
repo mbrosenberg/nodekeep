@@ -20,7 +20,6 @@ import { StoragePage } from './pages/node-storage'
 import { AddKeyPage, SystemPage } from './pages/node-system'
 import { OverviewPage } from './pages/overview'
 import { AddPersonPage, PeoplePage, PersonPage } from './pages/people'
-import { PlanPage } from './pages/plan'
 import { PlaybookPage } from './pages/playbook'
 import { RestorePage } from './pages/restore'
 import { AddressesPage, AddressPage } from './pages/routing'
@@ -146,12 +145,6 @@ const routes = root.addChildren([
   createRoute({ getParentRoute: () => root, path: '/settings', component: SettingsPage }),
   createRoute({ getParentRoute: () => root, path: '/settings/messages', component: MessagesPage }),
   createRoute({ getParentRoute: () => root, path: '/runs/$id', component: RunPage }),
-  createRoute({
-    getParentRoute: () => root,
-    path: '/plans/$id',
-    component: PlanPage,
-    validateSearch: (search: Record<string, unknown>) => ({ problem: text(search.problem) }),
-  }),
   createRoute({
     getParentRoute: () => root,
     path: '/sign-in',

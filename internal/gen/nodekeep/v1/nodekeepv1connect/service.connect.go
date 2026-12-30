@@ -173,11 +173,12 @@ const (
 	// NodekeepServicePlanChangeProcedure is the fully-qualified name of the NodekeepService's
 	// PlanChange RPC.
 	NodekeepServicePlanChangeProcedure = "/nodekeep.v1.NodekeepService/PlanChange"
-	// NodekeepServiceGetPlanProcedure is the fully-qualified name of the NodekeepService's GetPlan RPC.
-	NodekeepServiceGetPlanProcedure = "/nodekeep.v1.NodekeepService/GetPlan"
 	// NodekeepServiceApplyPlanProcedure is the fully-qualified name of the NodekeepService's ApplyPlan
 	// RPC.
 	NodekeepServiceApplyPlanProcedure = "/nodekeep.v1.NodekeepService/ApplyPlan"
+	// NodekeepServiceFindReleaseProcedure is the fully-qualified name of the NodekeepService's
+	// FindRelease RPC.
+	NodekeepServiceFindReleaseProcedure = "/nodekeep.v1.NodekeepService/FindRelease"
 	// NodekeepServiceCancelRunProcedure is the fully-qualified name of the NodekeepService's CancelRun
 	// RPC.
 	NodekeepServiceCancelRunProcedure = "/nodekeep.v1.NodekeepService/CancelRun"
@@ -270,7 +271,7 @@ type NodekeepServiceClient interface {
 	ReadPlaybook(context.Context, *connect.Request[v1.ReadPlaybookRequest]) (*connect.Response[v1.ReadPlaybookResponse], error)
 	// GetMessages returns where messages go, and about what.
 	GetMessages(context.Context, *connect.Request[v1.GetMessagesRequest]) (*connect.Response[v1.GetMessagesResponse], error)
-	// GetRelease returns the version of Nodekeep, and whether there is a newer one.
+	// GetRelease returns the version of Nodekeep, and when it has looked for a newer one.
 	GetRelease(context.Context, *connect.Request[v1.GetReleaseRequest]) (*connect.Response[v1.GetReleaseResponse], error)
 	// ExportSettings returns everything that the user has set up, without secrets.
 	ExportSettings(context.Context, *connect.Request[v1.ExportSettingsRequest]) (*connect.Response[v1.ExportSettingsResponse], error)
@@ -300,11 +301,10 @@ type NodekeepServiceClient interface {
 	ListMyApps(context.Context, *connect.Request[v1.ListMyAppsRequest]) (*connect.Response[v1.ListMyAppsResponse], error)
 	// PlanChange says exactly what a change will do, and changes nothing.
 	PlanChange(context.Context, *connect.Request[v1.PlanChangeRequest]) (*connect.Response[v1.PlanChangeResponse], error)
-	// GetPlan returns a plan that was not applied yet, to the user who made it.
-	GetPlan(context.Context, *connect.Request[v1.GetPlanRequest]) (*connect.Response[v1.GetPlanResponse], error)
-	// ApplyPlan starts a run that performs the plan. A plan that needs a passkey also needs
-	// an ID token that the identity provider issued for this plan alone.
+	// ApplyPlan starts a run that performs the plan. Only the user who made it can do that.
 	ApplyPlan(context.Context, *connect.Request[v1.ApplyPlanRequest]) (*connect.Response[v1.ApplyPlanResponse], error)
+	// FindRelease looks for a newer version of Nodekeep. The session then has it.
+	FindRelease(context.Context, *connect.Request[v1.FindReleaseRequest]) (*connect.Response[v1.FindReleaseResponse], error)
 	// CancelRun asks a run to stop. What it has done already is taken back.
 	CancelRun(context.Context, *connect.Request[v1.CancelRunRequest]) (*connect.Response[v1.CancelRunResponse], error)
 	// KeepRun agrees that a run on trial may stay.
@@ -651,17 +651,16 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(nodekeepServiceMethods.ByName("PlanChange")),
 			connect.WithClientOptions(opts...),
 		),
-		getPlan: connect.NewClient[v1.GetPlanRequest, v1.GetPlanResponse](
-			httpClient,
-			baseURL+NodekeepServiceGetPlanProcedure,
-			connect.WithSchema(nodekeepServiceMethods.ByName("GetPlan")),
-			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
-			connect.WithClientOptions(opts...),
-		),
 		applyPlan: connect.NewClient[v1.ApplyPlanRequest, v1.ApplyPlanResponse](
 			httpClient,
 			baseURL+NodekeepServiceApplyPlanProcedure,
 			connect.WithSchema(nodekeepServiceMethods.ByName("ApplyPlan")),
+			connect.WithClientOptions(opts...),
+		),
+		findRelease: connect.NewClient[v1.FindReleaseRequest, v1.FindReleaseResponse](
+			httpClient,
+			baseURL+NodekeepServiceFindReleaseProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("FindRelease")),
 			connect.WithClientOptions(opts...),
 		),
 		cancelRun: connect.NewClient[v1.CancelRunRequest, v1.CancelRunResponse](
@@ -760,8 +759,8 @@ type nodekeepServiceClient struct {
 	listGroups          *connect.Client[v1.ListGroupsRequest, v1.ListGroupsResponse]
 	listMyApps          *connect.Client[v1.ListMyAppsRequest, v1.ListMyAppsResponse]
 	planChange          *connect.Client[v1.PlanChangeRequest, v1.PlanChangeResponse]
-	getPlan             *connect.Client[v1.GetPlanRequest, v1.GetPlanResponse]
 	applyPlan           *connect.Client[v1.ApplyPlanRequest, v1.ApplyPlanResponse]
+	findRelease         *connect.Client[v1.FindReleaseRequest, v1.FindReleaseResponse]
 	cancelRun           *connect.Client[v1.CancelRunRequest, v1.CancelRunResponse]
 	keepRun             *connect.Client[v1.KeepRunRequest, v1.KeepRunResponse]
 	streamRun           *connect.Client[v1.StreamRunRequest, v1.StreamRunResponse]
@@ -1001,14 +1000,14 @@ func (c *nodekeepServiceClient) PlanChange(ctx context.Context, req *connect.Req
 	return c.planChange.CallUnary(ctx, req)
 }
 
-// GetPlan calls nodekeep.v1.NodekeepService.GetPlan.
-func (c *nodekeepServiceClient) GetPlan(ctx context.Context, req *connect.Request[v1.GetPlanRequest]) (*connect.Response[v1.GetPlanResponse], error) {
-	return c.getPlan.CallUnary(ctx, req)
-}
-
 // ApplyPlan calls nodekeep.v1.NodekeepService.ApplyPlan.
 func (c *nodekeepServiceClient) ApplyPlan(ctx context.Context, req *connect.Request[v1.ApplyPlanRequest]) (*connect.Response[v1.ApplyPlanResponse], error) {
 	return c.applyPlan.CallUnary(ctx, req)
+}
+
+// FindRelease calls nodekeep.v1.NodekeepService.FindRelease.
+func (c *nodekeepServiceClient) FindRelease(ctx context.Context, req *connect.Request[v1.FindReleaseRequest]) (*connect.Response[v1.FindReleaseResponse], error) {
+	return c.findRelease.CallUnary(ctx, req)
 }
 
 // CancelRun calls nodekeep.v1.NodekeepService.CancelRun.
@@ -1110,7 +1109,7 @@ type NodekeepServiceHandler interface {
 	ReadPlaybook(context.Context, *connect.Request[v1.ReadPlaybookRequest]) (*connect.Response[v1.ReadPlaybookResponse], error)
 	// GetMessages returns where messages go, and about what.
 	GetMessages(context.Context, *connect.Request[v1.GetMessagesRequest]) (*connect.Response[v1.GetMessagesResponse], error)
-	// GetRelease returns the version of Nodekeep, and whether there is a newer one.
+	// GetRelease returns the version of Nodekeep, and when it has looked for a newer one.
 	GetRelease(context.Context, *connect.Request[v1.GetReleaseRequest]) (*connect.Response[v1.GetReleaseResponse], error)
 	// ExportSettings returns everything that the user has set up, without secrets.
 	ExportSettings(context.Context, *connect.Request[v1.ExportSettingsRequest]) (*connect.Response[v1.ExportSettingsResponse], error)
@@ -1140,11 +1139,10 @@ type NodekeepServiceHandler interface {
 	ListMyApps(context.Context, *connect.Request[v1.ListMyAppsRequest]) (*connect.Response[v1.ListMyAppsResponse], error)
 	// PlanChange says exactly what a change will do, and changes nothing.
 	PlanChange(context.Context, *connect.Request[v1.PlanChangeRequest]) (*connect.Response[v1.PlanChangeResponse], error)
-	// GetPlan returns a plan that was not applied yet, to the user who made it.
-	GetPlan(context.Context, *connect.Request[v1.GetPlanRequest]) (*connect.Response[v1.GetPlanResponse], error)
-	// ApplyPlan starts a run that performs the plan. A plan that needs a passkey also needs
-	// an ID token that the identity provider issued for this plan alone.
+	// ApplyPlan starts a run that performs the plan. Only the user who made it can do that.
 	ApplyPlan(context.Context, *connect.Request[v1.ApplyPlanRequest]) (*connect.Response[v1.ApplyPlanResponse], error)
+	// FindRelease looks for a newer version of Nodekeep. The session then has it.
+	FindRelease(context.Context, *connect.Request[v1.FindReleaseRequest]) (*connect.Response[v1.FindReleaseResponse], error)
 	// CancelRun asks a run to stop. What it has done already is taken back.
 	CancelRun(context.Context, *connect.Request[v1.CancelRunRequest]) (*connect.Response[v1.CancelRunResponse], error)
 	// KeepRun agrees that a run on trial may stay.
@@ -1487,17 +1485,16 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 		connect.WithSchema(nodekeepServiceMethods.ByName("PlanChange")),
 		connect.WithHandlerOptions(opts...),
 	)
-	nodekeepServiceGetPlanHandler := connect.NewUnaryHandler(
-		NodekeepServiceGetPlanProcedure,
-		svc.GetPlan,
-		connect.WithSchema(nodekeepServiceMethods.ByName("GetPlan")),
-		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
-		connect.WithHandlerOptions(opts...),
-	)
 	nodekeepServiceApplyPlanHandler := connect.NewUnaryHandler(
 		NodekeepServiceApplyPlanProcedure,
 		svc.ApplyPlan,
 		connect.WithSchema(nodekeepServiceMethods.ByName("ApplyPlan")),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceFindReleaseHandler := connect.NewUnaryHandler(
+		NodekeepServiceFindReleaseProcedure,
+		svc.FindRelease,
+		connect.WithSchema(nodekeepServiceMethods.ByName("FindRelease")),
 		connect.WithHandlerOptions(opts...),
 	)
 	nodekeepServiceCancelRunHandler := connect.NewUnaryHandler(
@@ -1639,10 +1636,10 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 			nodekeepServiceListMyAppsHandler.ServeHTTP(w, r)
 		case NodekeepServicePlanChangeProcedure:
 			nodekeepServicePlanChangeHandler.ServeHTTP(w, r)
-		case NodekeepServiceGetPlanProcedure:
-			nodekeepServiceGetPlanHandler.ServeHTTP(w, r)
 		case NodekeepServiceApplyPlanProcedure:
 			nodekeepServiceApplyPlanHandler.ServeHTTP(w, r)
+		case NodekeepServiceFindReleaseProcedure:
+			nodekeepServiceFindReleaseHandler.ServeHTTP(w, r)
 		case NodekeepServiceCancelRunProcedure:
 			nodekeepServiceCancelRunHandler.ServeHTTP(w, r)
 		case NodekeepServiceKeepRunProcedure:
@@ -1850,12 +1847,12 @@ func (UnimplementedNodekeepServiceHandler) PlanChange(context.Context, *connect.
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.PlanChange is not implemented"))
 }
 
-func (UnimplementedNodekeepServiceHandler) GetPlan(context.Context, *connect.Request[v1.GetPlanRequest]) (*connect.Response[v1.GetPlanResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetPlan is not implemented"))
-}
-
 func (UnimplementedNodekeepServiceHandler) ApplyPlan(context.Context, *connect.Request[v1.ApplyPlanRequest]) (*connect.Response[v1.ApplyPlanResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ApplyPlan is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) FindRelease(context.Context, *connect.Request[v1.FindReleaseRequest]) (*connect.Response[v1.FindReleaseResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.FindRelease is not implemented"))
 }
 
 func (UnimplementedNodekeepServiceHandler) CancelRun(context.Context, *connect.Request[v1.CancelRunRequest]) (*connect.Response[v1.CancelRunResponse], error) {

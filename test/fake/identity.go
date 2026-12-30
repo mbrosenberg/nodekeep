@@ -71,8 +71,8 @@ func NewIdentity(people *People) *Identity {
 var choose = template.Must(template.New("").Parse(`<!doctype html>
 <html lang="en"><meta name="viewport" content="width=device-width"><title>Identity provider</title>
 <body style="background:#0A0A0A;color:#F4F4F4;font:16px system-ui;display:grid;place-content:center;min-height:90vh;gap:12px">
-<h1 style="font-size:20px">{{if .Fresh}}Confirm with your passkey{{else}}Sign in with your passkey{{end}}</h1>
-{{range .People}}<a style="color:#63E6B8" href="{{.URL}}">{{.Name}}</a>{{end}}</body></html>`))
+<h1 style="font-size:20px">Sign in with your passkey</h1>
+{{range .}}<a style="color:#63E6B8" href="{{.URL}}">{{.Name}}</a>{{end}}</body></html>`))
 
 func (i *Identity) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	reply := func(value any) {
@@ -115,16 +115,13 @@ func (i *Identity) authorize(w http.ResponseWriter, r *http.Request) {
 	selected := slices.IndexFunc(people, func(p Person) bool { return p.Subject == query.Get("person") })
 	if selected < 0 {
 		type link struct{ Name, URL string }
-		page := struct {
-			Fresh  bool
-			People []link
-		}{Fresh: query.Get("max_age") == "0"}
+		var links []link
 		for _, person := range people {
 			query.Set("person", person.Subject)
-			page.People = append(page.People, link{person.Name, "/authorize?" + query.Encode()})
+			links = append(links, link{person.Name, "/authorize?" + query.Encode()})
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_ = choose.Execute(w, page)
+		_ = choose.Execute(w, links)
 		return
 	}
 	id := rand.Text()

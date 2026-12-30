@@ -430,7 +430,7 @@ func (s *service) planRemovePerson(ctx context.Context, _ store.User, c *nodekee
 	if err != nil {
 		return nil, err
 	}
-	plan.Differences = personDifferences(all, person, nil)
+	plan.Final, plan.Differences = true, personDifferences(all, person, nil)
 	plan.Warnings = []string{"This cannot be undone. An app does not know " + person.Name + " any more, even if you add them again."}
 	return plan, nil
 }
@@ -500,6 +500,7 @@ func (s *service) planRemovePasskey(ctx context.Context, _ store.User, c *nodeke
 	if err != nil {
 		return nil, err
 	}
+	plan.Final = true // Only the device itself can make it again.
 	plan.Differences = differences([3]string{"Passkeys of " + person.Name, text.Count(len(passkeys), "passkey", "passkeys"), text.Count(len(passkeys)-1, "passkey", "passkeys")})
 	if len(passkeys) == 1 {
 		plan.Warnings = []string{person.Name + " cannot sign in without a new link."}
@@ -582,5 +583,6 @@ func (s *service) planRemoveGroup(ctx context.Context, _ store.User, c *nodekeep
 	}
 	plan.Locks = append(plan.Locks, networkLock) // An address could begin to use it.
 	plan.Differences = differences([3]string{"Members", text.Count(members, "person", "people"), ""})
+	plan.Final = members > 0
 	return plan, nil
 }

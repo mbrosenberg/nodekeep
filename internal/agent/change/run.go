@@ -3,7 +3,6 @@ package change
 import (
 	"cmp"
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -11,8 +10,6 @@ import (
 	"slices"
 	"sync"
 	"time"
-
-	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
@@ -436,6 +433,9 @@ func (r *Run) perform() {
 // steps performs the steps in order. After an error, it returns the index of the last one
 // that has something to take back.
 func (r *Run) steps() (int, error) {
+	if r.first == 0 {
+		r.describe()
+	}
 	for i := r.first; i < len(r.plan.Steps); i++ {
 		step := r.plan.Steps[i]
 		if err := context.Cause(r.ctx); err != nil {
@@ -545,18 +545,13 @@ func guard(do func() error) (err error) {
 	return do()
 }
 
-// describe returns a plan as the user sees it.
-func describe(plan *Plan, expires time.Time) *nodekeepv1.Plan {
-	downtime := plan.Downtime
-	if downtime == "" && slices.ContainsFunc(plan.Steps, func(s Step) bool { return s.Disconnects }) {
-		downtime = "This page loses its connection for a few seconds, and then comes back by itself."
+// describe says in the log what the user should know, and then what will be different. The
+// page of a run shows the warnings with which its log begins.
+func (r *Run) describe() {
+	r.logAll(store.LevelWarning, r.plan.Warnings)
+	lines := []string{r.plan.Downtime}
+	for _, item := range r.plan.Differences {
+		lines = append(lines, item.GetLabel()+": "+cmp.Or(item.GetBefore(), "nothing")+" → "+cmp.Or(item.GetAfter(), "nothing"))
 	}
-	view := &nodekeepv1.Plan{
-		Id: NewID(), Title: plan.Title, Differences: plan.Differences, Lines: plan.Lines, Warnings: plan.Warnings, Closes: plan.Closes, Downtime: downtime,
-		OnFailure: onFailure(plan), NeedsPasskey: needsPasskey(plan), Nonce: rand.Text() + rand.Text(), ExpireTime: timestamppb.New(expires),
-	}
-	for _, step := range plan.Steps {
-		view.Steps = append(view.Steps, step.Title)
-	}
-	return view
+	r.LogAll(append(lines, r.plan.Lines...))
 }

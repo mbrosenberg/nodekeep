@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { confirm, signIn } from './node'
+import { ended, signIn } from './node'
 
 test('writes a playbook, checks it, runs it, and lets a job run it', async ({ page }) => {
   await signIn(page, '/automation/playbooks')
@@ -15,39 +15,39 @@ test('writes a playbook, checks it, runs it, and lets a job run it', async ({ pa
   await text.fill((await text.inputValue()).replaceAll('shop', 'photos').replace('  tasks:', '  vars:\n    release: newest\n  tasks:'))
   await expect(page.getByText('The playbook can run.')).toBeVisible()
   await page.getByRole('button', { name: 'Save' }).click()
-  await confirm(page, 'Save the playbook update-photos')
+  await ended(page, 'Save the playbook update-photos')
 
   await page.goto('/automation/playbooks')
   await expect(page.getByRole('row', { name: /^update-photos/ })).toContainText('Not checked')
   // The first check installs Ansible.
   await page.getByRole('button', { name: 'Check update-photos' }).click()
-  await confirm(page, 'Check the playbook update-photos')
+  await ended(page, 'Check the playbook update-photos')
   await page.goto('/automation/playbooks')
   await expect(page.getByRole('row', { name: /^update-photos/ })).toContainText('2 changes waiting')
   await page.getByRole('link', { name: 'update-photos' }).click()
   await page.getByRole('textbox', { name: 'release' }).fill('2.4.1')
   await page.getByRole('button', { name: 'Run' }).click()
-  await confirm(page, 'Run the playbook update-photos')
+  await ended(page, 'Run the playbook update-photos')
 
   await page.goto('/automation')
   await page.getByRole('link', { name: 'Add job' }).click()
   await page.getByRole('textbox', { name: 'Name' }).fill('Photos on Sunday')
   for (const day of ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']) await page.getByRole('checkbox', { name: day }).uncheck()
   await page.getByRole('button', { name: 'Save' }).click()
-  await confirm(page, 'Save the job Photos on Sunday')
+  await ended(page, 'Save the job Photos on Sunday')
   await page.goto('/automation')
   await expect(page.getByRole('row', { name: /^Photos on Sunday/ })).toContainText('Sundays at 02:00')
   await page.getByRole('button', { name: 'Run Photos on Sunday' }).click()
-  await confirm(page, 'Photos on Sunday')
+  await ended(page, 'Photos on Sunday')
   await page.goto('/automation')
   await expect(page.getByRole('row', { name: /^Photos on Sunday/ })).toContainText('succeeded today')
 
   await page.getByRole('link', { name: 'Photos on Sunday' }).click()
   await page.getByRole('button', { name: 'Remove Photos on Sunday' }).click()
-  await confirm(page, 'Remove the job Photos on Sunday')
+  await ended(page, 'Remove the job Photos on Sunday')
   await page.goto('/automation/playbook?name=update-photos')
   await page.getByRole('button', { name: 'Remove update-photos' }).click()
-  await confirm(page, 'Remove the playbook update-photos')
+  await ended(page, 'Remove the playbook update-photos')
 })
 
 test('takes a playbook from GitHub', async ({ page }) => {
@@ -59,11 +59,11 @@ test('takes a playbook from GitHub', async ({ page }) => {
   await page.getByRole('button', { name: 'Open the playbook' }).click()
   await expect(page.getByRole('region', { name: 'Order' })).toContainText('Update the budget')
   await page.getByRole('button', { name: 'Save' }).click()
-  await confirm(page, 'Save the playbook release')
+  await ended(page, 'Save the playbook release')
   await page.goto('/automation/playbook?name=release')
   await expect(page.getByRole('region', { name: 'About' })).toContainText('example/budget, deploy/release.yml in main')
   await page.getByRole('button', { name: 'Remove release' }).click()
-  await confirm(page, 'Remove the playbook release')
+  await ended(page, 'Remove the playbook release')
 })
 
 test('turns a job of Nodekeep off, and on again', async ({ page }) => {
@@ -75,7 +75,7 @@ test('turns a job of Nodekeep off, and on again', async ({ page }) => {
     await page.getByRole('link', { name: 'New versions' }).click()
     await page.getByRole('checkbox', { name: /^On/ }).setChecked(state === 'on')
     await page.getByRole('button', { name: 'Save' }).click()
-    await confirm(page, 'Save the job New versions')
+    await ended(page, 'Save the job New versions')
     await page.goto('/automation')
     await expect(row).toContainText(starts)
   }

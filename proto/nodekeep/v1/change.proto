@@ -132,14 +132,6 @@ message PlanChangeResponse {
   Plan plan = 1;
 }
 
-message GetPlanRequest {
-  string plan_id = 1;
-}
-
-message GetPlanResponse {
-  Plan plan = 1;
-}
-
 // Plan is what a change will do. The agent keeps it until it is applied or expires.
 message Plan {
   string id = 1;
@@ -149,23 +141,11 @@ message Plan {
   repeated string steps = 3;
   // What will be different afterwards.
   repeated Difference differences = 4;
-  // What the user should know before they agree.
+  // What the user should know.
   repeated string warnings = 5;
-  // What is not reachable meanwhile, and for how long. Empty if nothing is.
-  string downtime = 6;
-  // What happens if a step fails.
-  string on_failure = 7;
-  // Whether the user must confirm the plan with a passkey.
-  bool needs_passkey = 8;
-  // The identity provider must put this into the ID token that confirms the plan. No other
-  // plan has the same one.
-  string nonce = 9;
-  google.protobuf.Timestamp expire_time = 10;
-  // Lines of files that differ. Each starts with "+" or "-". If there are several files,
-  // a line with the name of the file comes before its lines.
-  repeated string lines = 11;
-  // The vulnerabilities that are gone afterwards.
-  repeated ClosedVulnerability closes = 12;
+  // Whether nothing can take the change back, so that the user is asked before.
+  bool final = 13;
+  reserved 6 to 12;
 }
 
 // Difference compares one thing before and after a change.
@@ -176,9 +156,10 @@ message Difference {
 }
 
 message ApplyPlanRequest {
+  // Whether the user has agreed to what nothing can take back. A final plan needs it.
+  bool agreed = 3;
   string plan_id = 1;
-  // ID token that confirms the plan. It is empty if the plan needs no passkey.
-  string id_token = 2 [debug_redact = true];
+  reserved 2;
 }
 
 message ApplyPlanResponse {

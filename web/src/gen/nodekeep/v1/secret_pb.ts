@@ -517,7 +517,7 @@ export const RestoreSecretSchema: GenMessage<RestoreSecret> = /*@__PURE__*/
   messageDesc(file_nodekeep_v1_secret, 17);
 
 /**
- * ShowSecret shows a value once, to the user who has confirmed it.
+ * ShowSecret shows a value once, to the user who has asked for it.
  *
  * @generated from message nodekeep.v1.ShowSecret
  */

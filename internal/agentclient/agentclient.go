@@ -19,6 +19,11 @@ const DefaultSocket = "/run/nodekeep/agent.sock"
 const (
 	// SessionHeader carries the token of the session that a call belongs to.
 	SessionHeader = "Nodekeep-Session"
+	// UnattendedHeader tells that a page makes a call by itself, while nobody uses it. Such a
+	// call does not keep the session alive.
+	UnattendedHeader = "Unattended"
+	// VersionHeader tells the web interface the version of nodekeep-server.
+	VersionHeader = "Nodekeep-Version"
 	// LocalHeader tells that root on the host makes the call, and no user of the web
 	// interface. nodekeep-server never sends it.
 	LocalHeader = "Nodekeep-Local"

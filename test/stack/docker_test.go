@@ -134,7 +134,7 @@ func TestVolumeFiles(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(s.Engine.Folder("photos_data"), "late.txt"), []byte("of the app"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if run := b.confirm(plan); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || read("late.txt") != "of the app" {
+	if run := b.finish(plan); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || read("late.txt") != "of the app" {
 		t.Errorf("run = %v, and the file has %q", run, read("late.txt"))
 	}
 	b.refused(change(&nodekeepv1.ChangeFile{Path: "albums/../../secret", To: &nodekeepv1.ChangeFile_CopyRunId{CopyRunId: "../x"}}))

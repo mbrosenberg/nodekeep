@@ -62,7 +62,8 @@ function ScanButton({ target }: { target: ScanTarget }) {
 const targetsOf = (data: ListVulnerabilitiesResponse) => new Map(data.targets.map((target) => [target.id, target]))
 
 function reasonOf(patch: Patch, target?: ScanTarget) {
-  if (closes(patch) === 0) return patch.major ? 'A new first number, so read its notes first' : 'Closes nothing, only newer'
+  if (patch.major) return <span className="text-medium">A new first number, so read its notes first</span>
+  if (closes(patch) === 0) return 'Closes nothing, only newer'
   if (patch.exploited) return <span className="text-critical">Attacks are known</span>
   if (patch.kind === PatchKind.PACKAGE) return 'Part of the node'
   return target && reaches[target.reach].text

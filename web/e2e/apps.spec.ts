@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { confirm, signIn } from './node'
+import { agree, ended, signIn } from './node'
 
 test('adds an app from an image, and removes it', async ({ page }) => {
   await signIn(page, '/apps')
@@ -10,12 +10,13 @@ test('adds an app from an image, and removes it', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Set up Links' })).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'Address' })).toHaveValue('links.home.example.dev')
   await page.getByRole('button', { name: 'Save' }).click()
-  await confirm(page, 'Add Links')
+  await ended(page, 'Add Links')
 
   await page.goto('/apps/links/configuration')
   await page.getByRole('checkbox', { name: /^Delete its data/ }).check()
   await page.getByRole('button', { name: 'Remove Links' }).click()
-  await confirm(page, 'Remove Links')
+  await agree(page, 'Remove Links?')
+  await ended(page, 'Remove Links')
   await page.goto('/apps')
   await expect(page.getByRole('row', { name: /^Photos/ })).toBeVisible()
   await expect(page.getByRole('row', { name: /^Links/ })).toHaveCount(0)
@@ -33,20 +34,20 @@ test('gives an address to an app whose file names no port', async ({ page }) => 
   await page.getByRole('textbox', { name: 'Port in the container' }).fill('8080')
   await page.getByRole('checkbox', { name: /^Family/ }).check()
   await page.getByRole('button', { name: 'Save' }).click()
-  await confirm(page, 'Add Notes')
+  await ended(page, 'Add Notes')
 })
 
 test('connects GitHub, and adds an app from a private repository', async ({ page }) => {
   await signIn(page, '/add-app')
   await page.getByLabel('Token for private repositories').fill('fake-github-token')
   await page.getByRole('button', { name: 'Connect GitHub' }).click()
-  await confirm(page, 'Save TOKEN of GitHub')
+  await ended(page, 'Save TOKEN of GitHub')
   await page.goto('/add-app')
   await page.getByRole('radio', { name: /^example\/budget/ }).check()
   await page.getByRole('button', { name: 'Continue' }).click()
   await expect(page.getByRole('heading', { name: 'Set up Budget' })).toBeVisible()
   await page.getByRole('button', { name: 'Save' }).click()
-  await confirm(page, 'Add Budget')
+  await ended(page, 'Add Budget')
   await page.goto('/apps/budget')
   await expect(page.getByText('GitHub, example/budget')).toBeVisible()
 })
@@ -60,12 +61,12 @@ test('says what is wrong with a Compose file', async ({ page }) => {
   await file.fill(before.replace('photos:2.4.0', 'photos:2.4.1'))
   await expect(page.getByText('This file cannot be used')).toHaveCount(0)
   await page.getByRole('button', { name: 'Save' }).click()
-  await expect(page.getByLabel('Lines that differ')).toContainText('photos:2.4.1')
-  await confirm(page, 'Edit Photos')
+  await ended(page, 'Edit Photos')
 
   await page.goto('/apps/photos/versions')
+  await expect(page.getByLabel('Lines that differ')).toContainText('photos:2.4.1')
   await page.getByRole('button', { name: 'Go back to version 1' }).click()
-  await confirm(page, 'Go back to version 1 of Photos')
+  await ended(page, 'Go back to version 1 of Photos')
 })
 
 test('edits the newest compose.yaml, also if another tab has changed it', async ({ page, context }) => {
@@ -81,7 +82,7 @@ test('edits the newest compose.yaml, also if another tab has changed it', async 
   const sameFile = other.getByRole('textbox', { name: 'compose.yaml' })
   await sameFile.fill(`${await sameFile.inputValue()}\nx-note: from the other tab\n`)
   await other.getByRole('button', { name: 'Save' }).click()
-  await confirm(other, 'Edit Recipes')
+  await ended(other, 'Edit Recipes')
 
   await edit.click()
   await expect(file).toHaveValue(/from the other tab/)
@@ -92,7 +93,7 @@ test('changes a setting', async ({ page }) => {
   await page.getByRole('textbox', { name: 'Memory limit in MB' }).fill('384')
   await expect(page.getByText('1 change', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Save' }).click()
-  await confirm(page, 'Configure Recipes')
+  await ended(page, 'Configure Recipes')
   await page.goto('/apps/recipes/configuration')
   await expect(page.getByRole('textbox', { name: 'Memory limit in MB' })).toHaveValue('384')
 })
@@ -102,8 +103,6 @@ test('shows the logs of a container, and opens a terminal', async ({ page }) => 
   await expect(page.getByRole('list', { name: 'Log' }).getByRole('listitem').nth(1)).toBeVisible()
   await page.getByRole('link', { name: 'Terminal' }).click()
   await page.getByRole('button', { name: 'Open terminal' }).click()
-  await page.getByRole('link', { name: 'Confirm with passkey' }).click()
-  await page.getByRole('link', { name: 'Alex Example' }).click()
   await expect(page.getByRole('group', { name: 'Terminal' })).toBeVisible()
   await page.keyboard.type('echo hello from the shell\n')
   await expect(page.locator('.xterm-rows')).toContainText(/hello from the shell[\s\S]*hello from the shell/)

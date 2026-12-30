@@ -11,7 +11,8 @@ import (
 func TestHandler(t *testing.T) {
 	built := Handler(fstest.MapFS{
 		"index.html":           {Data: []byte("<title>App</title>")},
-		"favicon.svg":          {Data: []byte("<svg/>")},
+		"logo.svg":             {Data: []byte("<svg/>")},
+		"favicon.ico":          {Data: []byte("\x00\x00\x01\x00")},
 		"assets/index-abc1.js": {Data: []byte("run()")},
 		".gitkeep":             {},
 	})
@@ -28,7 +29,8 @@ func TestHandler(t *testing.T) {
 		{"/assets", 200, "<title>App</title>", "text/html", "no-cache"},
 		{"/.gitkeep", 200, "<title>App</title>", "text/html", "no-cache"},
 		{"/../../etc/passwd", 200, "<title>App</title>", "text/html", "no-cache"},
-		{"/favicon.svg", 200, "<svg/>", "image/svg+xml", ""},
+		{"/logo.svg", 200, "<svg/>", "image/svg+xml", ""},
+		{"/favicon.ico", 200, "\x00\x00\x01\x00", "image/", ""},
 		{"/assets/index-abc1.js", 200, "run()", "text/javascript", "public, max-age=31536000, immutable"},
 		{"/assets/index-old.js", 404, "404", "text/plain", ""},
 	}

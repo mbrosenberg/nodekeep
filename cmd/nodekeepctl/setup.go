@@ -126,7 +126,7 @@ func perform(ctx context.Context, client nodekeepv1connect.NodekeepServiceClient
 	if err != nil {
 		return errors.New(reason(err))
 	}
-	applied, err := client.ApplyPlan(ctx, connect.NewRequest(&nodekeepv1.ApplyPlanRequest{PlanId: plan.Msg.GetPlan().GetId()}))
+	applied, err := client.ApplyPlan(ctx, connect.NewRequest(&nodekeepv1.ApplyPlanRequest{PlanId: plan.Msg.GetPlan().GetId(), Agreed: true}))
 	if err != nil {
 		return errors.New(reason(err))
 	}

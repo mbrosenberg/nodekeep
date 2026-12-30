@@ -70,7 +70,7 @@ The history says that the playbook has read it. The log shows `***` in its place
 ## What is different here
 
 - A playbook is one file for this node: `hosts: localhost`, without roles, includes, and files with variables.
-- It runs as root. During a check, its modules do too, and Nodekeep relies on them to change nothing. So a check needs your passkey as well. Read a playbook from somebody else before you check it.
+- It runs as root. During a check, its modules do too, and Nodekeep relies on them to change nothing. Read a playbook from somebody else before you check it.
 - `check_mode: false` is not possible, because a check must change nothing.
 - If a task fails, Nodekeep takes back the changes of apps. It cannot take back what other modules have changed, such as a file or a package.
 - A playbook ends after 6 hours at the latest.

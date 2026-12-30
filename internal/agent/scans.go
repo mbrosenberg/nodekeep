@@ -81,7 +81,6 @@ func (s *service) planScan(ctx context.Context, _ store.User, c *nodekeepv1.Chan
 				}
 				return nil
 			}},
-			change.Step{Title: "Look for a new version of Nodekeep", Do: s.findRelease},
 		)
 	}
 	plan.Steps = append(plan.Steps, change.Step{Title: "Look for known attacks", Do: func(ctx context.Context, run *change.Run) error {

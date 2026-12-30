@@ -293,7 +293,7 @@ func (s *service) planRemoveVolume(ctx context.Context, _ store.User, c *nodekee
 		return nil, fault.Newf("%s uses this volume.", users[0].Name)
 	}
 	plan := &change.Plan{
-		Title: "Remove the volume " + name, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_DOCKER}, Locks: []string{volumeLock(name)},
+		Title: "Remove the volume " + name, Final: true, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_DOCKER}, Locks: []string{volumeLock(name)},
 		Warnings: []string{"Its files are deleted. Only a backup can bring them back."}, Summary: "The volume and its files are deleted.",
 		Steps: []change.Step{{Title: "Remove " + name, Do: func(ctx context.Context, _ *change.Run) error { return s.Docker.RemoveVolume(ctx, name) }}},
 	}
@@ -317,7 +317,7 @@ func (s *service) planRemoveContainer(ctx context.Context, _ store.User, c *node
 		return nil, err
 	}
 	plan := workloadPlan("Remove "+name, w)
-	plan.Topics = append(plan.Topics, nodekeepv1.Topic_TOPIC_DOCKER)
+	plan.Final, plan.Topics = true, append(plan.Topics, nodekeepv1.Topic_TOPIC_DOCKER)
 	plan.Warnings = []string{"Nodekeep does not know how it was started, so it cannot bring it back. Its volumes stay."}
 	plan.Steps = []change.Step{{Title: "Remove " + name, Do: s.control(s.Docker.Remove, w.containers[0])}}
 	plan.Summary = name + " is removed."

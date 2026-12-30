@@ -191,12 +191,12 @@ func TestPlaybook(t *testing.T) {
 	b.must(savePlaybook("greeting", content))
 	b.refused(runPlaybook("greeting", nil)) // Nobody has checked it.
 
-	// Its modules run as root, so a check needs a passkey. The first one installs Ansible.
-	if plan := b.plan(checkPlaybook("greeting", nil)); !plan.GetNeedsPasskey() || len(plan.GetSteps()) != 2 {
+	// The first check installs Ansible.
+	if plan := b.plan(checkPlaybook("greeting", nil)); len(plan.GetSteps()) != 2 {
 		t.Errorf("plan = %v", plan)
 	}
 	b.must(checkPlaybook("greeting", nil))
-	if plan := b.plan(checkPlaybook("greeting", nil)); !plan.GetNeedsPasskey() || len(plan.GetSteps()) != 1 {
+	if plan := b.plan(checkPlaybook("greeting", nil)); len(plan.GetSteps()) != 1 {
 		t.Errorf("plan = %v", plan)
 	}
 	if _, err := os.Stat(file); err == nil {

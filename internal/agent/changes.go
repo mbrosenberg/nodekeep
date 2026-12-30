@@ -11,8 +11,6 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
-	"github.com/mbrosenberg/nodekeep/internal/agent/identity"
-	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 )
@@ -33,36 +31,9 @@ func (s *service) PlanChange(ctx context.Context, req *connect.Request[nodekeepv
 	return connect.NewResponse(&nodekeepv1.PlanChangeResponse{Plan: plan}), nil
 }
 
-func (s *service) GetPlan(ctx context.Context, req *connect.Request[nodekeepv1.GetPlanRequest]) (*connect.Response[nodekeepv1.GetPlanResponse], error) {
-	plan, err := s.Changes.Waiting(callerFrom(ctx).User, req.Msg.GetPlanId())
-	if err != nil {
-		return nil, err
-	}
-	return connect.NewResponse(&nodekeepv1.GetPlanResponse{Plan: plan}), nil
-}
-
 func (s *service) ApplyPlan(ctx context.Context, req *connect.Request[nodekeepv1.ApplyPlanRequest]) (*connect.Response[nodekeepv1.ApplyPlanResponse], error) {
 	who := callerFrom(ctx)
-	run, err := s.Changes.Apply(ctx, who.User, req.Msg.GetPlanId(), who.run, func(nonce string, made time.Time) error {
-		if who.session == "" { // root on the host
-			return nil
-		}
-		user, err := s.Identity.Confirm(ctx, req.Msg.GetIdToken(), nonce, made)
-		if err != nil {
-			return err
-		}
-		// The groups may have changed since the user signed in.
-		if user.Subject != who.Subject || !user.In(platform.AdminGroup) {
-			return errors.Join(identity.ErrDenied, errors.New("someone else has confirmed the plan"))
-		}
-		return nil
-	})
-	if errors.Is(err, identity.ErrDenied) {
-		record := store.AuditRecord{Actor: who.Actor(), Action: "plan.confirm", Target: "Confirm a change", Outcome: store.OutcomeDenied, Detail: err.Error()}
-		if err := s.Store.AppendLimitedAudit(ctx, who.Subject, record); err != nil {
-			return nil, err
-		}
-	}
+	run, err := s.Changes.Apply(ctx, who.User, req.Msg.GetPlanId(), req.Msg.GetAgreed(), who.run)
 	if err != nil {
 		return nil, err
 	}

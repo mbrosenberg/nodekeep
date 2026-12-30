@@ -27,7 +27,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/text"
 )
 
-// maxLines bounds the differences of a file that a plan or a version shows.
+// maxLines bounds the differences that a version of an app or a plan for the node shows.
 const maxLines = 200
 
 // maxVersions bounds the versions of an app that a page shows.
@@ -132,7 +132,8 @@ func (s *service) ListAppVersions(ctx context.Context, req *connect.Request[node
 			return nil, err
 		}
 		if newer != nil {
-			newer.Changes = limited(text.Diff(app.Compose, newerText))
+			lines := text.Diff(app.Compose, newerText)
+			newer.Changes = lines[:min(len(lines), maxLines)]
 		}
 		newer = &nodekeepv1.AppVersion{Version: int32(document.Version), CreateTime: timestamppb.New(document.CreatedAt), Actor: document.Actor} //nolint:gosec // It counts up from one.
 		newerText = app.Compose
@@ -145,8 +146,6 @@ func (s *service) ListAppVersions(ctx context.Context, req *connect.Request[node
 	response.Versions = response.Versions[:min(len(response.Versions), maxVersions)]
 	return connect.NewResponse(response), nil
 }
-
-func limited(lines []string) []string { return lines[:min(len(lines), maxLines)] }
 
 func (s *service) ListRepositories(ctx context.Context, _ *connect.Request[nodekeepv1.ListRepositoriesRequest]) (*connect.Response[nodekeepv1.ListRepositoriesResponse], error) {
 	token, err := s.Apps.GitHub.Token(ctx)
@@ -338,9 +337,8 @@ func (s *service) planAppVersion(ctx context.Context, user store.User, verb, nam
 	if err := edit(&after); err != nil {
 		return nil, err
 	}
-	lines := text.Diff(before.Compose, after.Compose)
 	samePins := maps.EqualFunc(before.Images, after.Images, platform.Pin.Equal)
-	if len(lines) == 0 && samePins {
+	if before.Compose == after.Compose && samePins {
 		return nil, change.ErrNothing
 	}
 	values, err := s.Apps.Values(ctx, name)
@@ -364,7 +362,7 @@ func (s *service) planAppVersion(ctx context.Context, user store.User, verb, nam
 		return nil, err
 	}
 	plan := &change.Plan{
-		Title: verb + " " + before.Title, Lines: limited(lines), Warnings: definition.Warnings,
+		Title: verb + " " + before.Title, Warnings: definition.Warnings,
 		Downtime: before.Title + " is not reachable for a few seconds.",
 		Locks:    []string{workloadLock(name)}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_WORKLOADS},
 		Undo:    &nodekeepv1.Change{Change: &nodekeepv1.Change_RestoreAppVersion{RestoreAppVersion: &nodekeepv1.RestoreAppVersion{Name: name, Version: int32(version)}}}, //nolint:gosec // It counts up from one.
@@ -485,10 +483,9 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 
 	plan := &change.Plan{
 		Title: "Add " + app.Title, Warnings: definition.Warnings, Locks: []string{workloadLock(name)},
-		Topics:    []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_WORKLOADS, nodekeepv1.Topic_TOPIC_SECRETS},
-		OnFailure: "Nodekeep removes the app again. Its volumes stay.",
-		Undo:      &nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveApp{RemoveApp: &nodekeepv1.RemoveApp{Name: name}}},
-		Summary:   app.Title + " works.",
+		Topics:  []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_WORKLOADS, nodekeepv1.Topic_TOPIC_SECRETS},
+		Undo:    &nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveApp{RemoveApp: &nodekeepv1.RemoveApp{Name: name}}},
+		Summary: app.Title + " works.",
 	}
 	differ := func(label, value string) {
 		plan.Differences = append(plan.Differences, &nodekeepv1.Difference{Label: label, After: value})
@@ -540,7 +537,6 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 	}
 	if len(replaced) > 0 {
 		plan.Title, plan.Undo = "Take over "+app.Title, nil
-		plan.OnFailure = "Nodekeep removes the app again, and starts the containers from before."
 		plan.Downtime = app.Title + " is not reachable until the app has started."
 		plan.Locks = append(plan.Locks, containerLocks(replaced)...)
 		// They stop as late as possible, and go when the app works.
@@ -629,12 +625,11 @@ func (s *service) planRemoveApp(ctx context.Context, user store.User, c *nodekee
 		return nil, err
 	}
 	plan := &change.Plan{
-		Title: "Remove " + app.Title, Locks: []string{workloadLock(name)},
-		Topics:    []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_WORKLOADS, nodekeepv1.Topic_TOPIC_SECRETS},
-		OnFailure: "What is removed stays removed. Remove the app again, and Nodekeep continues.",
-		Downtime:  app.Title + " is gone.",
-		Warnings:  []string{"The volumes and the secrets stay. If you add an app with the same name, it uses them again."},
-		Summary:   app.Title + " is removed.",
+		Title: "Remove " + app.Title, Final: true, Locks: []string{workloadLock(name)},
+		Topics:   []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_WORKLOADS, nodekeepv1.Topic_TOPIC_SECRETS},
+		Downtime: app.Title + " is gone.",
+		Warnings: []string{"Its compose.yaml and its addresses are gone. Its volumes and secrets stay, and an app with the same name uses them again."},
+		Summary:  app.Title + " is removed.",
 	}
 	if data {
 		plan.Warnings = []string{"All data and secrets of " + app.Title + " are deleted. Only a backup can bring them back."}

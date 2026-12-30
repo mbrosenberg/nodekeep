@@ -42,8 +42,6 @@ func stop(name string) *nodekeepv1.Change {
 	return &nodekeepv1.Change{Change: &nodekeepv1.Change_Stop{Stop: &nodekeepv1.WorkloadTarget{Container: name}}}
 }
 
-func always(string, time.Time) error { return nil }
-
 // handle plans what plan returns for every restart.
 func handle(engine *Engine, plan func() *Plan) {
 	engine.Handle("restart", func(context.Context, store.User, *nodekeepv1.Change) (*Plan, error) { return plan(), nil })
@@ -55,7 +53,7 @@ func apply(t *testing.T, engine *Engine, change *nodekeepv1.Change) store.Run {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, err := engine.Apply(t.Context(), alex, plan.GetId(), nil, always)
+	run, err := engine.Apply(t.Context(), alex, plan.GetId(), false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,22 +179,13 @@ func TestPlanCanBeAppliedOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := engine.Apply(t.Context(), store.User{Subject: "sam"}, plan.GetId(), nil, always); !errors.Is(err, ErrNoPlan) {
+	if _, err := engine.Apply(t.Context(), store.User{Subject: "sam"}, plan.GetId(), false, nil); !errors.Is(err, ErrNoPlan) {
 		t.Errorf("Apply() by someone else = %v", err)
 	}
-	refused := errors.New("refused")
-	if _, err := engine.Apply(t.Context(), alex, plan.GetId(), nil, func(nonce string, _ time.Time) error {
-		if nonce != plan.GetNonce() || len(nonce) < 32 {
-			t.Errorf("nonce = %q, want %q", nonce, plan.GetNonce())
-		}
-		return refused
-	}); !errors.Is(err, refused) {
-		t.Errorf("Apply() without a confirmation = %v", err)
-	}
-	if _, err := engine.Apply(t.Context(), alex, plan.GetId(), nil, always); err != nil {
+	if _, err := engine.Apply(t.Context(), alex, plan.GetId(), false, nil); err != nil {
 		t.Errorf("Apply() = %v", err)
 	}
-	if _, err := engine.Apply(t.Context(), alex, plan.GetId(), nil, always); !errors.Is(err, ErrNoPlan) {
+	if _, err := engine.Apply(t.Context(), alex, plan.GetId(), false, nil); !errors.Is(err, ErrNoPlan) {
 		t.Errorf("second Apply() = %v", err)
 	}
 }
@@ -209,8 +198,55 @@ func TestPlanExpires(t *testing.T) {
 		t.Fatal(err)
 	}
 	engine.now = func() time.Time { return time.Now().Add(planLifetime + time.Second) }
-	if _, err := engine.Waiting(alex, plan.GetId()); !errors.Is(err, ErrNoPlan) {
-		t.Errorf("Waiting() after the plan has expired = %v", err)
+	if _, err := engine.Apply(t.Context(), alex, plan.GetId(), false, nil); !errors.Is(err, ErrNoPlan) {
+		t.Errorf("Apply() after the plan has expired = %v", err)
+	}
+}
+
+// TestFinalPlanNeedsAgreement checks that nothing happens that nobody can take back, unless
+// the user has agreed to it.
+func TestFinalPlanNeedsAgreement(t *testing.T) {
+	engine, _ := newEngine(t)
+	handle(engine, func() *Plan {
+		return &Plan{Final: true, Steps: []Step{{Title: "Remove", Do: func(context.Context, *Run) error { return nil }}}}
+	})
+	plan, err := engine.Plan(t.Context(), alex, restart("photos"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := engine.Apply(t.Context(), alex, plan.GetId(), false, nil); !errors.Is(err, errFinal) {
+		t.Errorf("Apply() without agreement = %v", err)
+	}
+	if _, err := engine.Apply(t.Context(), alex, plan.GetId(), true, nil); err != nil {
+		t.Errorf("Apply() with agreement = %v", err)
+	}
+}
+
+// TestLogBeginsWithThePlan checks that a run says first what the user should know.
+func TestLogBeginsWithThePlan(t *testing.T) {
+	engine, db := newEngine(t)
+	handle(engine, func() *Plan {
+		return &Plan{
+			Warnings: []string{"The volumes stay."}, Downtime: "Photos is gone.", Lines: []string{"+ new"},
+			Differences: []*nodekeepv1.Difference{{Label: "Image", Before: "photos:1", After: "photos:2"}, {Label: "Name", Before: "photos"}},
+			Steps:       []Step{{Title: "Restart", Do: func(context.Context, *Run) error { return nil }}},
+		}
+	})
+	run := finish(t, engine, apply(t, engine, restart("photos")).ID)
+	lines, err := db.Lines(t.Context(), run.ID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, line := range lines {
+		got = append(got, line.Level+": "+line.Text)
+	}
+	want := []string{
+		store.LevelWarning + ": The volumes stay.", store.LevelInfo + ": Photos is gone.", store.LevelInfo + ": Image: photos:1 → photos:2",
+		store.LevelInfo + ": Name: photos → nothing", store.LevelInfo + ": + new", store.LevelInfo + ": Restart",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("log = %q, want %q", got, want)
 	}
 }
 
@@ -239,12 +275,11 @@ func TestLocks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := engine.Apply(t.Context(), alex, plan.GetId(), nil, always); !errors.Is(err, ErrBusy) {
+	if _, err := engine.Apply(t.Context(), alex, plan.GetId(), false, nil); !errors.Is(err, ErrBusy) {
 		t.Errorf("Apply() during another run = %v", err)
 	}
-	// The plan is still there, for when the other run has ended.
-	if _, err := engine.Waiting(alex, plan.GetId()); err != nil {
-		t.Errorf("Waiting() = %v", err)
+	if len(engine.plans) != 1 {
+		t.Error("the plan is not there any more for when the other run has ended")
 	}
 	close(release)
 }
@@ -455,7 +490,7 @@ func TestRestartOfTheNode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := engine.Apply(t.Context(), alex, other.GetId(), nil, always); err == nil {
+	if _, err := engine.Apply(t.Context(), alex, other.GetId(), false, nil); err == nil {
 		t.Error("something changes while the node restarts")
 	}
 	engine.Close(t.Context()) // It must not wait for the timeout of the restart.
@@ -654,10 +689,7 @@ func TestChild(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if !plan.GetNeedsPasskey() {
-			t.Errorf("%s needs no passkey", plan.GetTitle())
-		}
-		started, err := engine.Apply(t.Context(), alex, plan.GetId(), run, always)
+		started, err := engine.Apply(t.Context(), alex, plan.GetId(), false, run)
 		if err != nil {
 			return err
 		}
@@ -739,7 +771,7 @@ func TestTakeBackWhileBusy(t *testing.T) {
 		plan, err := engine.Plan(t.Context(), alex, change)
 		if err == nil {
 			var started store.Run
-			if started, err = engine.Apply(t.Context(), alex, plan.GetId(), run, always); err == nil {
+			if started, err = engine.Apply(t.Context(), alex, plan.GetId(), false, run); err == nil {
 				_, err = engine.Wait(t.Context(), started.ID)
 			}
 		}

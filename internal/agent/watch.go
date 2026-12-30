@@ -356,5 +356,5 @@ func (s *service) newRelease(ctx context.Context, known *told) ([]news, error) {
 	if err != nil || release.Version == "" || release.Version == known.Release {
 		return nil, err
 	}
-	return []news{{aboutRelease, messages.Message{Title: "Nodekeep " + release.Version + " is there", Text: "You can update it under Settings.", Link: "/settings"}, false, func() { known.Release = release.Version }}}, nil
+	return []news{{aboutRelease, messages.Message{Title: "Nodekeep " + release.Version + " is there", Text: "Press Update in Nodekeep to install it.", Link: "/"}, false, func() { known.Release = release.Version }}}, nil
 }

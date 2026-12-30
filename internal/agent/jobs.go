@@ -331,7 +331,10 @@ func (s *service) planSaveJob(ctx context.Context, user store.User, c *nodekeepv
 		keys := slices.AppendSeq(slices.Collect(maps.Keys(before.Variables)), maps.Keys(wanted.Variables))
 		slices.Sort(keys)
 		for _, key := range slices.Compact(keys) {
-			plan.Differences = append(plan.Differences, differences([3]string{key, before.Variables[key], wanted.Variables[key]})...)
+			// The history shows no values, because one can be a password.
+			if was, now := before.Variables[key], wanted.Variables[key]; was != now {
+				plan.Differences = append(plan.Differences, &nodekeepv1.Difference{Label: key, After: cmp.Or(map[bool]string{true: "A new value"}[now != ""], "Empty")})
+			}
 		}
 		if wanted.On {
 			plan.Warnings = append(plan.Warnings, "From now on, the playbook runs without asking anybody, and may change this node.")
