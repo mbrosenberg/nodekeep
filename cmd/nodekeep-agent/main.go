@@ -165,7 +165,8 @@ func run(ctx context.Context, cfg config) error {
 		settings, err := services.Settings(ctx)
 		return settings.Issuer(), err
 	}
-	recorder := &metrics.Recorder{Docker: engine, Host: collector}
+	recorder := &metrics.Recorder{Docker: engine, Host: collector, File: filepath.Join(stateDir, "load.jsonl")}
+	defer recorder.Close()
 	scanner := &scan.Scanner{
 		Dir: filepath.Join(stateDir, "scanner"), DockerSocket: dockerSocket, Runner: runner, HTTP: &http.Client{Timeout: 30 * time.Minute},
 		Access: func(ctx context.Context) ([]string, func() error, error) {
