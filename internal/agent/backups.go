@@ -238,7 +238,6 @@ func (s *service) planBackupTarget(ctx context.Context, user store.User, c *node
 	}
 	plan := backupPlan("Set up backups")
 	plan.Differences = differences([3]string{"Backups go to", title, target.Title()})
-	plan.OnFailure = "Everything stays as it was."
 	plan.Summary = "Backups go to " + target.Title() + "."
 	switch {
 	case target.Server != nil:
@@ -348,7 +347,6 @@ func (s *service) planBackUp(ctx context.Context, _ store.User, c *nodekeepv1.Ch
 	// It changes nothing that anybody could miss.
 	plan.ReadOnly = true
 	plan.Downtime = "An app stands still for the moment in which its last changes are copied."
-	plan.OnFailure = "Nodekeep goes on with the next one. The backups from before stay."
 	plan.Summary = text.Count(len(items), "backup is", "backups are") + " made."
 	var failed []string
 	var problem error // of the test

@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
-import { confirm, scan, signIn } from './node'
+import { ended, signIn } from './node'
 
 test('sends messages', async ({ page }) => {
   await signIn(page, '/settings')
@@ -8,21 +8,20 @@ test('sends messages', async ({ page }) => {
   await expect(page.getByRole('textbox', { name: 'Address' })).toHaveValue(/^https:\/\/ntfy\.sh\/nodekeep-\w{20,}$/)
   await page.getByRole('checkbox', { name: 'Storage' }).uncheck()
   await page.getByRole('button', { name: 'Save' }).click()
-  await confirm(page, 'Change the messages')
+  await ended(page, 'Change the messages')
 
   await page.goto('/settings')
   const messages = page.getByRole('region', { name: 'Messages' })
   await expect(messages).toContainText('https://ntfy.sh/nodekeep-')
   await expect(messages).toContainText('Failed jobs')
   await expect(messages).not.toContainText('Storage')
-  // Nothing changes, so nobody has to confirm it.
   await messages.getByRole('button', { name: 'Test messages' }).click()
   await expect(page.getByRole('heading', { name: 'Send the message A test' })).toBeVisible()
   await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible()
 
   await page.goto('/settings/messages')
   await page.getByRole('button', { name: 'Turn off messages' }).click()
-  await confirm(page, 'Turn off messages')
+  await ended(page, 'Turn off messages')
 })
 
 test('shows the settings of now, also if another tab has changed them', async ({ page, context }) => {
@@ -34,13 +33,13 @@ test('shows the settings of now, also if another tab has changed them', async ({
   await other.goto('/settings/messages')
   await other.getByRole('checkbox', { name: 'Storage' }).uncheck()
   await other.getByRole('button', { name: 'Save' }).click()
-  await confirm(other, 'Change the messages')
+  await ended(other, 'Change the messages')
 
   await expect(storage).not.toBeChecked()
 
   await other.goto('/settings/messages')
   await other.getByRole('button', { name: 'Turn off messages' }).click()
-  await confirm(other, 'Turn off messages')
+  await ended(other, 'Turn off messages')
 })
 
 test('asks for a mail server, and says what is missing', async ({ page }) => {
@@ -67,10 +66,13 @@ test('downloads all settings without a secret', async ({ page }) => {
 })
 
 test('offers a new version of Nodekeep', async ({ page }) => {
-  await scan(page)
-  await page.goto('/settings')
+  await signIn(page, '/settings')
+  await page.getByRole('button', { name: 'Check for a new version' }).click()
   await expect(page.getByText('Version 1.1.0 is there.')).toBeVisible()
+  // Every page offers it.
+  await page.goto('/apps')
+  await expect(page.getByText('Nodekeep 1.1.0 is there')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'What is new' })).toHaveAttribute('href', /\/releases\/tag\/v1\.1\.0$/)
   await page.getByRole('button', { name: 'Update Nodekeep' }).click()
   await expect(page.getByRole('heading', { name: 'Update Nodekeep to 1.1.0', level: 1 })).toBeVisible()
-  await expect(page.getByText('Nodekeep goes back to version 1.0.0 by itself.')).toBeVisible()
 })

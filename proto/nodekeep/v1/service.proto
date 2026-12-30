@@ -157,7 +157,7 @@ service NodekeepService {
   rpc GetMessages(GetMessagesRequest) returns (GetMessagesResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
-  // GetRelease returns the version of Nodekeep, and whether there is a newer one.
+  // GetRelease returns the version of Nodekeep, and when it has looked for a newer one.
   rpc GetRelease(GetReleaseRequest) returns (GetReleaseResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
@@ -221,13 +221,10 @@ service NodekeepService {
 
   // PlanChange says exactly what a change will do, and changes nothing.
   rpc PlanChange(PlanChangeRequest) returns (PlanChangeResponse);
-  // GetPlan returns a plan that was not applied yet, to the user who made it.
-  rpc GetPlan(GetPlanRequest) returns (GetPlanResponse) {
-    option idempotency_level = NO_SIDE_EFFECTS;
-  }
-  // ApplyPlan starts a run that performs the plan. A plan that needs a passkey also needs
-  // an ID token that the identity provider issued for this plan alone.
+  // ApplyPlan starts a run that performs the plan. Only the user who made it can do that.
   rpc ApplyPlan(ApplyPlanRequest) returns (ApplyPlanResponse);
+  // FindRelease looks for a newer version of Nodekeep. The session then has it.
+  rpc FindRelease(FindReleaseRequest) returns (FindReleaseResponse);
   // CancelRun asks a run to stop. What it has done already is taken back.
   rpc CancelRun(CancelRunRequest) returns (CancelRunResponse);
   // KeepRun agrees that a run on trial may stay.

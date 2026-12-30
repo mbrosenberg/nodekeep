@@ -21,10 +21,14 @@ func (b *browser) security() *nodekeepv1.ListVulnerabilitiesResponse {
 	return response.Msg
 }
 
-// scan looks for vulnerabilities. That needs no passkey.
+// scan looks for vulnerabilities, and returns the log.
 func (b *browser) scan(request *nodekeepv1.Scan) (*nodekeepv1.Run, []string) {
 	b.Helper()
-	return b.look(&nodekeepv1.Change{Change: &nodekeepv1.Change_Scan{Scan: request}})
+	run, lines := b.apply(&nodekeepv1.Change{Change: &nodekeepv1.Change_Scan{Scan: request}})
+	if run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED {
+		b.Fatalf("run = %v, log:\n%s", run, strings.Join(lines, "\n"))
+	}
+	return run, lines
 }
 
 func (b *browser) summary() *nodekeepv1.GetSecuritySummaryResponse {
@@ -113,7 +117,7 @@ func TestPatchTheNode(t *testing.T) {
 	s, b := admin(t)
 	b.scan(&nodekeepv1.Scan{})
 	plan := b.plan(applyPatches("node/openssl"))
-	if len(plan.GetCloses()) != 2 || len(plan.GetDifferences()) != 2 || plan.GetTitle() != "Apply patch to openssl" {
+	if len(plan.GetDifferences()) != 2 || plan.GetTitle() != "Apply patch to openssl" {
 		t.Errorf("plan = %v", plan)
 	}
 	run := b.must(applyPatches("node/openssl"))

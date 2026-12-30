@@ -30,12 +30,14 @@ Nodekeep separates the process that faces the network from the process that has 
 | --- | --- | --- |
 | Browser | None | The agent checks the session of every call |
 | `nodekeep-server` | Exposed, without rights | No data, no secrets, no Docker, read-only container |
-| `nodekeep-agent` | Root | Unix socket only, fixed set of typed calls, a passkey for everything that changes the node |
+| `nodekeep-agent` | Root | Unix socket only, fixed set of typed calls, a session of an administrator for everything but the sign-in |
 | `nodekeepctl` | Root on the node | Needs root |
 
 What this means in practice:
 
-- **A compromised server cannot change the node by itself.** The agent checks the tokens of Pocket ID, and each token confirms a single plan. Such a server can use the sessions of those who use it meanwhile to read what they can read, and show an administrator another plan than the one they confirm.
+- **The session of an administrator is the key to the node.** Only the sign-in asks for a passkey. Whoever sits at an open browser of an administrator can change the node, so lock the screen of your computer. A session of Nodekeep ends after 12 hours, or after 2 hours without use.
+- **A compromised server cannot sign in by itself.** The agent checks the tokens of Pocket ID, and only it can make a session. But such a server sees the sessions of those who use it meanwhile, and can do with them whatever these people can do. The history shows it.
+- **Apps cannot act for you.** They have addresses below the one of Nodekeep, but no app gets the cookie of your session, and the server refuses requests that come from the page of an app or of another site.
 - **The agent is root without a sandbox.** It installs packages, sets up the firewall, and controls Docker. A sandbox with so many holes would only look like protection.
 - **Only passkeys count.** Pocket ID can also open an account with a code from an administrator, so that a person can add their first passkey. The agent does not accept such a sign-in.
 - **OpenBao opens itself with a key on the node.** That protects copies of its data, but not against root on the node.
@@ -46,7 +48,8 @@ What this means in practice:
 
 ### In scope
 
-- Using Nodekeep without a sign-in, or changing something without a passkey
+- Using Nodekeep without a sign-in, or signing in without a passkey
+- Acting for somebody who is signed in, from an app or from another site
 - Reaching the node from the server other than through the calls of the contract
 - Secrets in a log, an error, or the database
 - Compromising the build or release pipeline

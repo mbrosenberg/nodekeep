@@ -158,6 +158,7 @@ func (s *service) planChangeFile(ctx context.Context, _ store.User, c *nodekeepv
 	}
 	keep := exists && size <= maxCopy
 	if exists && !keep {
+		plan.Final = true
 		plan.Warnings = append(plan.Warnings, "The file is too large to keep a copy of it. Only a backup can bring it back.")
 	}
 	if keep {

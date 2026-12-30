@@ -40,7 +40,6 @@ const words = {
   'Turn off': {},
   Continue: { look: 'primary' },
   Back: {},
-  'Confirm with passkey': { look: 'primary', icon: 'key' },
   'Sign in with passkey': { look: 'primary', icon: 'key' },
   'Back up': { look: 'primary', icon: 'backups' },
   Restore: { look: 'primary' },

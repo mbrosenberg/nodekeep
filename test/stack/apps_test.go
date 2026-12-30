@@ -241,10 +241,6 @@ func TestChangeAnApp(t *testing.T) {
 	}
 	newer := strings.Replace(app.GetCompose(), "photos:2.4.0", "photos:2.4.1", 1)
 	b.refused(edit(app.GetCompose(), app.GetVersion()))
-	plan := b.plan(edit(newer, app.GetVersion()))
-	if got := strings.Join(plan.GetLines(), "\n"); !strings.Contains(got, "-    image: ghcr.io/example/photos:2.4.0") || !strings.Contains(got, "+    image: ghcr.io/example/photos:2.4.1") {
-		t.Errorf("lines = %s", got)
-	}
 	run := b.must(edit(newer, app.GetVersion()))
 	if got := s.Engine.Find("photos-web").Image; got != "ghcr.io/example/photos:2.4.1" {
 		t.Errorf("image = %s", got)
@@ -334,7 +330,7 @@ func TestSecrets(t *testing.T) {
 		t.Errorf("the password after the undo = %q", got)
 	}
 
-	// The value reaches only the user who has confirmed it, and neither the log nor the history.
+	// The value reaches only the user who has asked for it, and neither the log nor the history.
 	shown := b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_ShowSecret{ShowSecret: &nodekeepv1.ShowSecret{Path: "apps/photos", Name: "DB_PASSWORD"}}})
 	result, err := b.api.GetRunResult(t.Context(), connect.NewRequest(&nodekeepv1.GetRunResultRequest{RunId: shown.GetId()}))
 	if err != nil || result.Msg.GetValue() != "fake-password" {
@@ -401,7 +397,7 @@ func TestRenewAccess(t *testing.T) {
 	// The app has removed a value that it needs, so it cannot start again.
 	values := s.Vault.Get("apps/photos")
 	s.Vault.Set("apps/photos", map[string]string{})
-	if run := b.confirm(b.plan(renew("photos"))); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED {
+	if run := b.finish(b.plan(renew("photos"))); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED {
 		t.Errorf("run = %v", run)
 	}
 	if running, _ := credentials(); running != now || !slices.Contains(s.Vault.Access(), now) {
@@ -463,8 +459,7 @@ func TestContainer(t *testing.T) {
 
 func TestTerminal(t *testing.T) {
 	s, b := admin(t)
-	target := b.visit("/auth/confirm?plan=" + b.plan(&nodekeepv1.Change{Change: &nodekeepv1.Change_OpenTerminal{OpenTerminal: &nodekeepv1.OpenTerminal{Container: "photos-web"}}}).GetId())
-	id := strings.TrimPrefix(target.Path, "/runs/")
+	id := b.begin(b.plan(&nodekeepv1.Change{Change: &nodekeepv1.Change_OpenTerminal{OpenTerminal: &nodekeepv1.OpenTerminal{Container: "photos-web"}}}))
 	write := func(from *browser, input string) error {
 		_, err := from.api.WriteTerminal(t.Context(), connect.NewRequest(&nodekeepv1.WriteTerminalRequest{RunId: id, Input: []byte(input), Columns: 80, Rows: 24}))
 		return err
@@ -557,8 +552,8 @@ func TestWhoReadWhat(t *testing.T) {
 	}
 }
 
-// confirm applies a plan that was made before.
-func (b *browser) confirm(plan *nodekeepv1.Plan) *nodekeepv1.Run {
+// finish applies a plan that was made before, and waits for the end of the run.
+func (b *browser) finish(plan *nodekeepv1.Plan) *nodekeepv1.Run {
 	b.Helper()
 	run, _ := b.follow(b.begin(plan))
 	return run
@@ -572,19 +567,19 @@ func TestPlansThatAreTooOld(t *testing.T) {
 	}
 	old := b.plan(edit("x-one: 1\n"))
 	b.must(edit("x-two: 2\n"))
-	if run := b.confirm(old); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || !strings.Contains(run.GetSummary(), "in the meantime") {
+	if run := b.finish(old); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || !strings.Contains(run.GetSummary(), "in the meantime") {
 		t.Errorf("run = %v", run)
 	}
 	if got := b.app("photos").GetCompose(); strings.Contains(got, "x-one") || !strings.Contains(got, "x-two") {
 		t.Errorf("compose.yaml = %s", got)
 	}
 
-	// The app itself has written to OpenBao until the user confirms the plan.
+	// The app itself has written to OpenBao until the user applies the plan.
 	plan := b.plan(setSecret("apps/photos", "OTHER", "x"))
 	values := maps.Clone(s.Vault.Get("apps/photos"))
 	values["TOKEN"] = "from the app"
 	s.Vault.Set("apps/photos", values)
-	if run := b.confirm(plan); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED {
+	if run := b.finish(plan); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED {
 		t.Errorf("run = %v", run)
 	}
 	if got := s.Vault.Get("apps/photos"); got["TOKEN"] != "from the app" || got["OTHER"] != "" {
@@ -596,14 +591,14 @@ func TestPlansThatAreTooOld(t *testing.T) {
 	values = maps.Clone(s.Vault.Get("apps/photos"))
 	values["OTHER"] = "from the app"
 	s.Vault.Set("apps/photos", values)
-	if run := b.confirm(remove); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || s.Vault.Get("apps/photos")["OTHER"] != "from the app" {
+	if run := b.finish(remove); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || s.Vault.Get("apps/photos")["OTHER"] != "from the app" {
 		t.Errorf("run = %v, secrets = %v", run, s.Vault.Get("apps/photos"))
 	}
 
 	request := &nodekeepv1.AddApp{Name: "links", Title: "Links", Compose: "services: {web: {image: 'ghcr.io/example/links:1.0.0'}}"}
 	second := b.plan(addApp(request))
 	b.must(addApp(request))
-	if run := b.confirm(second); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED {
+	if run := b.finish(second); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED {
 		t.Errorf("run = %v", run)
 	}
 	if b.app("links").GetVersion() != 1 || s.Engine.Find("links-web") == nil {

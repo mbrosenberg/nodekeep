@@ -487,7 +487,7 @@ func (s *service) planRestoreHardening(_ context.Context, _ store.User, c *nodek
 		older = append(older, debian.Upgrade{Package: item.Package, From: item.To, To: item.From})
 	}
 	plan := hardeningPlan("Bring back how the node was", reversed, older)
-	plan.OnFailure, plan.Summary = "What was brought back already stays.", "The node is as it was before."
+	plan.Summary = "The node is as it was before."
 	plan.Steps = []change.Step{{Title: "Take back the settings", Disconnects: restartsDocker(changes), Do: func(ctx context.Context, run *change.Run) error { return s.Hardening.Revert(ctx, changes, run.Log) }}}
 	if len(packages) > 0 {
 		plan.Steps = append(plan.Steps, change.Step{Title: "Take back the packages", Do: func(ctx context.Context, run *change.Run) error {

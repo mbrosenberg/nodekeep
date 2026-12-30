@@ -47,18 +47,21 @@ func followChange(version, backTo string) *nodekeepv1.Change {
 }
 
 // findRelease looks for a new version of Nodekeep.
-func (s *service) findRelease(ctx context.Context, run *change.Run) error {
+func (s *service) findRelease(ctx context.Context) error {
 	newest, err := s.Updater.Newest(ctx)
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
 	if err != nil {
-		run.Warn(err.Error())
-		return nil
+		return err
 	}
 	err = s.Store.SaveFact(ctx, factRelease, "newest", release{newest, time.Now()})
 	s.Events.Publish(nodekeepv1.Topic_TOPIC_SETTINGS)
 	return err
+}
+
+func (s *service) FindRelease(ctx context.Context, _ *connect.Request[nodekeepv1.FindReleaseRequest]) (*connect.Response[nodekeepv1.FindReleaseResponse], error) {
+	if err := s.findRelease(ctx); err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&nodekeepv1.FindReleaseResponse{}), nil
 }
 
 // newerRelease returns the newest release. Its version is empty if it is not newer than the
@@ -76,10 +79,7 @@ func (s *service) GetRelease(ctx context.Context, _ *connect.Request[nodekeepv1.
 	if err != nil {
 		return nil, err
 	}
-	response := &nodekeepv1.GetReleaseResponse{Version: s.Version.Version, Newer: found.Version}
-	if found.Version != "" {
-		response.NotesUrl = s.Updater.Notes(found.Version)
-	}
+	response := &nodekeepv1.GetReleaseResponse{Version: s.Version.Version}
 	if !found.At.IsZero() {
 		response.CheckTime = timestamppb.New(found.At)
 	}
@@ -98,7 +98,6 @@ func (s *service) planUpdate(_ context.Context, _ store.User, c *nodekeepv1.Chan
 		Title: "Update Nodekeep to " + version, Locks: networkLocks(), Exclusive: true, Topics: versionTopics,
 		Differences: differences([3]string{"Nodekeep", now, version}),
 		Downtime:    "This page is not reachable for about a minute. Your apps go on, except for a moment without new connections.",
-		OnFailure:   "Nodekeep goes back to version " + now + " by itself.",
 		Steps: []change.Step{
 			{Title: "Download Nodekeep " + version + ", and check it", Do: func(ctx context.Context, run *change.Run) error {
 				return s.Updater.Download(ctx, version, run.Log)
@@ -138,7 +137,7 @@ func (s *service) planFollow(_ context.Context, user store.User, c *nodekeepv1.C
 	}}
 	plan := &change.Plan{
 		Title: "Bring the platform to Nodekeep " + now, Locks: networkLocks(), Exclusive: true, Topics: versionTopics,
-		Summary: "Nodekeep " + now + " runs.", OnFailure: "What is done stays. Nodekeep tries it again in an hour.",
+		Summary: "Nodekeep " + now + " runs.",
 	}
 	if before := request.GetBackTo(); before != "" {
 		step.Undo = func(ctx context.Context, _ *change.Run) error {
@@ -150,7 +149,6 @@ func (s *service) planFollow(_ context.Context, user store.User, c *nodekeepv1.C
 			}
 			return err
 		}
-		plan.OnFailure = "Nodekeep goes back to version " + before + " by itself."
 	}
 	plan.Steps = []change.Step{step}
 	return plan, nil

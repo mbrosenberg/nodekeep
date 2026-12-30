@@ -205,7 +205,6 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 		plan.Warnings = append(plan.Warnings, staysInUse(volume))
 	}
 	plan.Summary = title + " is as it was on " + text.When(at) + "."
-	plan.OnFailure = "Nodekeep stops the app again."
 	safety := ""
 	if !present {
 		left, err := s.leftBehind(ctx, r, used)
@@ -213,6 +212,7 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 			return nil, err
 		}
 		if len(left) > 0 {
+			plan.Final = true
 			plan.Warnings = append([]string{title + " has left something behind: " + strings.Join(left, ", ") + ". The backup replaces it, and nobody can bring it back."}, plan.Warnings...)
 		}
 	} else {
@@ -227,12 +227,11 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 		if err != nil {
 			return nil, err
 		}
+		plan.Final = len(unnamed) > 0
 		for _, container := range unnamed {
 			plan.Warnings = append([]string{container + " keeps data in a volume without a name, which is in no backup. It starts with an empty one, also after an undo."}, plan.Warnings...)
 		}
 		plan.Downtime = title + " is not reachable until its data is back."
-		plan.OnFailure = "Nodekeep brings back the app as it is now."
-		plan.Lines = limited(text.Diff(before.Compose, r.app.Compose))
 		plan.Warnings = append([]string{"What " + title + " has stored since then is gone afterwards. Nodekeep backs it up first."}, plan.Warnings...)
 		plan.Steps = append(plan.Steps, change.Step{Title: "Back up " + title + " as it is now", Do: func(ctx context.Context, run *change.Run) error {
 			if safety, err = s.Backups.Save(ctx, r.name, true, run, replaced...); err != nil {
@@ -409,7 +408,6 @@ func (s *service) planRestoreBeside(ctx context.Context, user store.User, plan *
 	plan.Locks = append(plan.Locks, workloadLock(r.name))
 	plan.Warnings = append(missingParts(r, "It is empty."), r.definition.Warnings...)
 	plan.Warnings = append(plan.Warnings, "It has the same secrets as the running one. If it sends messages or fetches mail, both do that now.")
-	plan.OnFailure = "Nodekeep removes it again."
 	plan.Summary = r.app.Title + " works. Remove it when you do not need it any more."
 	remove := &nodekeepv1.RemoveApp{Name: r.name, DeleteData: true}
 	plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveApp{RemoveApp: remove}}
@@ -478,9 +476,8 @@ func (s *service) planRestoreNode(ctx context.Context, user store.User, c *nodek
 	}
 	plan := &change.Plan{
 		Title: "Restore this node from " + target.Title(), Exclusive: true,
-		OnFailure: "What is done stays. If the settings are back already, go on with: sudo nodekeepctl setup. Then restore the apps under Backups.",
-		Topics:    []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_WORKLOADS, nodekeepv1.Topic_TOPIC_NETWORK, nodekeepv1.Topic_TOPIC_SECRETS, nodekeepv1.Topic_TOPIC_BACKUPS},
-		Summary:   "This node has taken the place of the other one. Everybody signs in as before. If its address is another one now, tell your router.",
+		Topics:  []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_WORKLOADS, nodekeepv1.Topic_TOPIC_NETWORK, nodekeepv1.Topic_TOPIC_SECRETS, nodekeepv1.Topic_TOPIC_BACKUPS},
+		Summary: "This node has taken the place of the other one. Everybody signs in as before. If its address is another one now, tell your router.",
 	}
 	plan.Steps = []change.Step{
 		{Title: "Install Docker, and the tools of Nodekeep", Do: func(ctx context.Context, run *change.Run) error {

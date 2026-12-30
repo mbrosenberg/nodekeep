@@ -430,7 +430,7 @@ func (s *service) planRemovePerson(ctx context.Context, _ store.User, c *nodekee
 	if err != nil {
 		return nil, err
 	}
-	plan.Differences = personDifferences(all, person, nil)
+	plan.Final, plan.Differences = true, personDifferences(all, person, nil)
 	plan.Warnings = []string{"This cannot be undone. An app does not know " + person.Name + " any more, even if you add them again."}
 	return plan, nil
 }

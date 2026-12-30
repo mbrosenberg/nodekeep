@@ -110,6 +110,9 @@ export function RunPage() {
     )
   }
   const status: { tone: Tone; text: string } = runStatuses[run.status]
+  // The log begins with what the user should know.
+  const others = lines.findIndex((line) => line.level !== 'warning')
+  const warnings = others < 0 ? lines : lines.slice(0, others)
   const cancel = () => api.cancelRun({ runId: id }).catch((error: unknown) => notice(messageOf(error)))
   return (
     <Page
@@ -127,6 +130,12 @@ export function RunPage() {
       {run.status === RunStatus.FAILED && <Note title="This did not work">{run.summary}</Note>}
       {/* A trial may need what the run has made. */}
       {(run.trial || run.status === RunStatus.SUCCEEDED) && <Result run={id} />}
+      {warnings.map(({ key, text }) => (
+        <p key={key} className="text-medium flex gap-3 font-sans">
+          <Icon name="alert" size={18} />
+          {text}
+        </p>
+      ))}
       <dl className="card flex flex-wrap gap-x-9 gap-y-3 px-4 py-3.5">
         <Fact name="Started by">
           {nameOf(run.actor)}
@@ -174,7 +183,7 @@ export function RunPage() {
         {/* The log of a terminal repeats what the terminal shows. */}
         {!run.terminal && (
           <div className="min-w-0 flex-[3_1_480px] max-md:basis-full">
-            <Log lines={lines} live={running} name={run.title} />
+            <Log lines={lines.slice(warnings.length)} live={running} name={run.title} />
           </div>
         )}
       </div>

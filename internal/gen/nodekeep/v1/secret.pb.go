@@ -1058,7 +1058,7 @@ func (x *RestoreSecret) GetVersion() int32 {
 	return 0
 }
 
-// ShowSecret shows a value once, to the user who has confirmed it.
+// ShowSecret shows a value once, to the user who has asked for it.
 type ShowSecret struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`

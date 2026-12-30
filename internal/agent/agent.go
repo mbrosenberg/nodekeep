@@ -111,6 +111,8 @@ type Server struct {
 	StartJobs func(context.Context) error
 	// FollowVersion brings the platform to the version of the agent.
 	FollowVersion func(context.Context) error
+	// FindRelease looks for a new version of Nodekeep.
+	FindRelease func(context.Context) error
 	// WatchNode sends messages about what has happened.
 	WatchNode func(context.Context) error
 }
@@ -150,7 +152,7 @@ func NewServer(opts Options) *Server {
 	srv.Protocols = new(http.Protocols)
 	srv.Protocols.SetHTTP1(true)
 	srv.Protocols.SetUnencryptedHTTP2(true)
-	return &Server{srv, s.HoldFirewall, s.FollowAddress, s.StartJobs, s.FollowVersion, s.WatchNode}
+	return &Server{srv, s.HoldFirewall, s.FollowAddress, s.StartJobs, s.FollowVersion, s.findRelease, s.WatchNode}
 }
 
 // errorInterceptor gives errors the code that fits, and hides those that are not meant

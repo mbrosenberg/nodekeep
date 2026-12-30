@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/release.proto.
  */
 export const file_nodekeep_v1_release: GenFile = /*@__PURE__*/
-  fileDesc("Chlub2Rla2VlcC92MS9yZWxlYXNlLnByb3RvEgtub2Rla2VlcC52MSITChFHZXRSZWxlYXNlUmVxdWVzdCJ3ChJHZXRSZWxlYXNlUmVzcG9uc2USDwoHdmVyc2lvbhgBIAEoCRINCgVuZXdlchgCIAEoCRIRCglub3Rlc191cmwYAyABKAkSLgoKY2hlY2tfdGltZRgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiIQoOVXBkYXRlTm9kZWtlZXASDwoHdmVyc2lvbhgBIAEoCSIxCg1Gb2xsb3dWZXJzaW9uEg8KB3ZlcnNpb24YASABKAkSDwoHYmFja190bxgCIAEoCSIXChVFeHBvcnRTZXR0aW5nc1JlcXVlc3QiKQoWRXhwb3J0U2V0dGluZ3NSZXNwb25zZRIPCgdjb250ZW50GAEgASgJQkVaQ2dpdGh1Yi5jb20vbWJyb3NlbmJlcmcvbm9kZWtlZXAvaW50ZXJuYWwvZ2VuL25vZGVrZWVwL3YxO25vZGVrZWVwdjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
+  fileDesc("Chlub2Rla2VlcC92MS9yZWxlYXNlLnByb3RvEgtub2Rla2VlcC52MSITChFHZXRSZWxlYXNlUmVxdWVzdCJhChJHZXRSZWxlYXNlUmVzcG9uc2USDwoHdmVyc2lvbhgBIAEoCRIuCgpjaGVja190aW1lGAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcEoECAIQA0oECAMQBCIUChJGaW5kUmVsZWFzZVJlcXVlc3QiFQoTRmluZFJlbGVhc2VSZXNwb25zZSIhCg5VcGRhdGVOb2Rla2VlcBIPCgd2ZXJzaW9uGAEgASgJIjEKDUZvbGxvd1ZlcnNpb24SDwoHdmVyc2lvbhgBIAEoCRIPCgdiYWNrX3RvGAIgASgJIhcKFUV4cG9ydFNldHRpbmdzUmVxdWVzdCIpChZFeHBvcnRTZXR0aW5nc1Jlc3BvbnNlEg8KB2NvbnRlbnQYASABKAlCRVpDZ2l0aHViLmNvbS9tYnJvc2VuYmVyZy9ub2Rla2VlcC9pbnRlcm5hbC9nZW4vbm9kZWtlZXAvdjE7bm9kZWtlZXB2MWIGcHJvdG8z", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message nodekeep.v1.GetReleaseRequest
@@ -39,21 +39,7 @@ export type GetReleaseResponse = Message<"nodekeep.v1.GetReleaseResponse"> & {
   version: string;
 
   /**
-   * A newer one. Empty if there is none, or if nobody knows.
-   *
-   * @generated from field: string newer = 2;
-   */
-  newer: string;
-
-  /**
-   * What is new in it.
-   *
-   * @generated from field: string notes_url = 3;
-   */
-  notesUrl: string;
-
-  /**
-   * When Nodekeep has looked for it. Absent if it never did.
+   * When Nodekeep has looked for a newer one. Absent if it never did.
    *
    * @generated from field: google.protobuf.Timestamp check_time = 4;
    */
@@ -66,6 +52,32 @@ export type GetReleaseResponse = Message<"nodekeep.v1.GetReleaseResponse"> & {
  */
 export const GetReleaseResponseSchema: GenMessage<GetReleaseResponse> = /*@__PURE__*/
   messageDesc(file_nodekeep_v1_release, 1);
+
+/**
+ * @generated from message nodekeep.v1.FindReleaseRequest
+ */
+export type FindReleaseRequest = Message<"nodekeep.v1.FindReleaseRequest"> & {
+};
+
+/**
+ * Describes the message nodekeep.v1.FindReleaseRequest.
+ * Use `create(FindReleaseRequestSchema)` to create a new message.
+ */
+export const FindReleaseRequestSchema: GenMessage<FindReleaseRequest> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_release, 2);
+
+/**
+ * @generated from message nodekeep.v1.FindReleaseResponse
+ */
+export type FindReleaseResponse = Message<"nodekeep.v1.FindReleaseResponse"> & {
+};
+
+/**
+ * Describes the message nodekeep.v1.FindReleaseResponse.
+ * Use `create(FindReleaseResponseSchema)` to create a new message.
+ */
+export const FindReleaseResponseSchema: GenMessage<FindReleaseResponse> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_release, 3);
 
 /**
  * UpdateNodekeep replaces Nodekeep itself with another version.
@@ -84,7 +96,7 @@ export type UpdateNodekeep = Message<"nodekeep.v1.UpdateNodekeep"> & {
  * Use `create(UpdateNodekeepSchema)` to create a new message.
  */
 export const UpdateNodekeepSchema: GenMessage<UpdateNodekeep> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_release, 2);
+  messageDesc(file_nodekeep_v1_release, 4);
 
 /**
  * FollowVersion brings the platform to the version of the agent. It is also the rest of an
@@ -113,7 +125,7 @@ export type FollowVersion = Message<"nodekeep.v1.FollowVersion"> & {
  * Use `create(FollowVersionSchema)` to create a new message.
  */
 export const FollowVersionSchema: GenMessage<FollowVersion> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_release, 3);
+  messageDesc(file_nodekeep_v1_release, 5);
 
 /**
  * @generated from message nodekeep.v1.ExportSettingsRequest
@@ -126,7 +138,7 @@ export type ExportSettingsRequest = Message<"nodekeep.v1.ExportSettingsRequest">
  * Use `create(ExportSettingsRequestSchema)` to create a new message.
  */
 export const ExportSettingsRequestSchema: GenMessage<ExportSettingsRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_release, 4);
+  messageDesc(file_nodekeep_v1_release, 6);
 
 /**
  * @generated from message nodekeep.v1.ExportSettingsResponse
@@ -145,5 +157,5 @@ export type ExportSettingsResponse = Message<"nodekeep.v1.ExportSettingsResponse
  * Use `create(ExportSettingsResponseSchema)` to create a new message.
  */
 export const ExportSettingsResponseSchema: GenMessage<ExportSettingsResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_release, 5);
+  messageDesc(file_nodekeep_v1_release, 7);
 

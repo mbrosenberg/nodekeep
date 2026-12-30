@@ -149,12 +149,6 @@ enum PatchKind {
   PATCH_KIND_IMAGE_PACKAGE = 4;
 }
 
-message ClosedVulnerability {
-  string id = 1;
-  string title = 2;
-  Severity severity = 3;
-}
-
 message GetVulnerabilityRequest {
   string id = 1;
 }

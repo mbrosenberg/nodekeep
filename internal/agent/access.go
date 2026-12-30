@@ -266,6 +266,13 @@ func (s *service) GetSession(ctx context.Context, _ *connect.Request[nodekeepv1.
 		if run := s.Changes.Asking(); run != nil {
 			response.WaitingRun = &nodekeepv1.WaitingRun{Id: run.ID(), Title: run.State().Title}
 		}
+		found, err := s.newerRelease(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if found.Version != "" {
+			response.NewerVersion, response.NotesUrl = found.Version, s.Updater.Notes(found.Version)
+		}
 	}
 	return connect.NewResponse(response), nil
 }

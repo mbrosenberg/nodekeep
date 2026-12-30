@@ -385,7 +385,11 @@ type GetSessionResponse struct {
 	Node    *Node  `protobuf:"bytes,2,opt,name=node,proto3" json:"node,omitempty"`
 	Version string `protobuf:"bytes,3,opt,name=version,proto3" json:"version,omitempty"`
 	// The run that waits for the user, or nothing.
-	WaitingRun    *WaitingRun `protobuf:"bytes,4,opt,name=waiting_run,json=waitingRun,proto3" json:"waiting_run,omitempty"`
+	WaitingRun *WaitingRun `protobuf:"bytes,4,opt,name=waiting_run,json=waitingRun,proto3" json:"waiting_run,omitempty"`
+	// A version of Nodekeep that is newer than the one that runs. Empty if nobody knows one.
+	NewerVersion string `protobuf:"bytes,5,opt,name=newer_version,json=newerVersion,proto3" json:"newer_version,omitempty"`
+	// What is new in it.
+	NotesUrl      string `protobuf:"bytes,6,opt,name=notes_url,json=notesUrl,proto3" json:"notes_url,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -446,6 +450,20 @@ func (x *GetSessionResponse) GetWaitingRun() *WaitingRun {
 		return x.WaitingRun
 	}
 	return nil
+}
+
+func (x *GetSessionResponse) GetNewerVersion() string {
+	if x != nil {
+		return x.NewerVersion
+	}
+	return ""
+}
+
+func (x *GetSessionResponse) GetNotesUrl() string {
+	if x != nil {
+		return x.NotesUrl
+	}
+	return ""
 }
 
 // WaitingRun goes back by itself unless somebody agrees to it.
@@ -763,13 +781,15 @@ const file_nodekeep_v1_session_proto_rawDesc = "" +
 	"\x04name\x18\x03 \x01(\tR\x04name\x12\x14\n" +
 	"\x05email\x18\x04 \x01(\tR\x05email\x12\x16\n" +
 	"\x06groups\x18\x05 \x03(\tR\x06groups\"\x13\n" +
-	"\x11GetSessionRequest\"\xb6\x01\n" +
+	"\x11GetSessionRequest\"\xf8\x01\n" +
 	"\x12GetSessionResponse\x12%\n" +
 	"\x04user\x18\x01 \x01(\v2\x11.nodekeep.v1.UserR\x04user\x12%\n" +
 	"\x04node\x18\x02 \x01(\v2\x11.nodekeep.v1.NodeR\x04node\x12\x18\n" +
 	"\aversion\x18\x03 \x01(\tR\aversion\x128\n" +
 	"\vwaiting_run\x18\x04 \x01(\v2\x17.nodekeep.v1.WaitingRunR\n" +
-	"waitingRun\"2\n" +
+	"waitingRun\x12#\n" +
+	"\rnewer_version\x18\x05 \x01(\tR\fnewerVersion\x12\x1b\n" +
+	"\tnotes_url\x18\x06 \x01(\tR\bnotesUrl\"2\n" +
 	"\n" +
 	"WaitingRun\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +

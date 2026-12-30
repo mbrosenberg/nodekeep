@@ -38,7 +38,7 @@ function New() {
   const app = draft.data?.app
   if (app && draft.data) return <SetUpApp app={app} draft={draft.data} onBack={() => draft.reset()} />
   return (
-    <Page title="Add app" path={[{ title: 'Apps', link: { to: '/apps' } }]} text="Choose what you want to run. Nothing starts before you confirm it.">
+    <Page title="Add app" path={[{ title: 'Apps', link: { to: '/apps' } }]} text="Choose what you want to run. Nothing starts before you press Save.">
       {draft.error && <Note title="This cannot be used">{messageOf(draft.error)}</Note>}
       <Choose onChoose={(source) => draft.mutate(source)} busy={draft.isPending} />
     </Page>

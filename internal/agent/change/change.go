@@ -1,6 +1,6 @@
 // Package change is the only way to change anything on the host. A planner says what
-// a change will do. The user confirms the plan with a passkey. A run then performs its
-// steps, and takes back what it has done if one of them fails.
+// a change will do. A run then performs the steps, and takes back what it has done if one
+// of them fails.
 package change
 
 import (
@@ -28,7 +28,7 @@ import (
 )
 
 const (
-	// planLifetime is how long a user can think about a plan.
+	// planLifetime is how long a plan can be applied.
 	planLifetime = 15 * time.Minute
 	// maxPlans bounds the plans that wait. They can contain secrets, so they are
 	// kept in memory only, and files.
@@ -67,7 +67,8 @@ func isNothing(err error) bool {
 	return errors.As(err, &known) && known.Code == connect.CodeAlreadyExists
 }
 
-// Plan is what a planner makes of a change.
+// Plan is what a planner makes of a change. The log of the run begins with what is different
+// afterwards, and with the warnings.
 type Plan struct {
 	Title       string
 	Steps       []Step
@@ -76,20 +77,19 @@ type Plan struct {
 	Lines    []string
 	Warnings []string
 	// Closes are the vulnerabilities that are gone afterwards.
-	Closes []*nodekeepv1.ClosedVulnerability
+	Closes []string
 	// Downtime says what is not reachable meanwhile, and for how long.
 	Downtime string
-	// OnFailure says what happens if a step fails. The default fits steps that take
-	// back what they have done.
-	OnFailure string
-	// ReadOnly tells that the change only looks at things. It needs no passkey.
+	// ReadOnly tells that the change only looks at things, so that a job may make it.
 	ReadOnly bool
-	// Sensitive tells that a change which only looks at things needs a passkey nevertheless,
-	// because it shows a secret, or lets programs of others look.
+	// Sensitive tells that no job may make a change which only looks at things, because it
+	// shows a secret, or lets programs of others look.
 	Sensitive bool
 	// Agreed tells that an administrator has agreed to the change before, so that a job may
 	// make it.
 	Agreed bool
+	// Final tells that nothing can take the change back, so that the user is asked before.
+	Final bool
 	// Undo is the change that takes everything back later, or nil. It is stored, so
 	// it must not contain a secret.
 	Undo *nodekeepv1.Change
@@ -179,7 +179,6 @@ type Planner func(ctx context.Context, user store.User, change *nodekeepv1.Chang
 type waiting struct {
 	change  *nodekeepv1.Change
 	plan    *Plan
-	proto   *nodekeepv1.Plan
 	subject string
 	made    time.Time
 }
@@ -315,13 +314,16 @@ func (e *Engine) Plan(ctx context.Context, user store.User, change *nodekeepv1.C
 		return nil, errors.New("the undo of a plan contains a secret")
 	}
 	now := e.now()
-	view := describe(plan, now.Add(planLifetime))
-	item := &waiting{change: change, plan: plan, proto: view, subject: user.Subject, made: now}
+	view := &nodekeepv1.Plan{Id: NewID(), Title: plan.Title, Differences: plan.Differences, Warnings: plan.Warnings, Final: plan.Final}
+	for _, step := range plan.Steps {
+		view.Steps = append(view.Steps, step.Title)
+	}
+	item := &waiting{change: change, plan: plan, subject: user.Subject, made: now}
 
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for id, old := range e.plans {
-		if now.After(old.proto.GetExpireTime().AsTime()) {
+		if now.After(old.made.Add(planLifetime)) {
 			delete(e.plans, id)
 		}
 	}
@@ -338,61 +340,32 @@ func (e *Engine) Plan(ctx context.Context, user store.User, change *nodekeepv1.C
 	return view, nil
 }
 
-// Waiting returns a plan that user has made and not applied yet.
-func (e *Engine) Waiting(user store.User, id string) (*nodekeepv1.Plan, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	item, err := e.waiting(user, id)
-	if err != nil {
-		return nil, err
-	}
-	return item.proto, nil
-}
-
-func (e *Engine) waiting(user store.User, id string) (*waiting, error) {
-	item := e.plans[id]
-	if item == nil || item.subject != user.Subject || e.now().After(item.proto.GetExpireTime().AsTime()) {
-		return nil, ErrNoPlan
-	}
-	return item, nil
-}
-
-// Confirm checks that the user agrees to a plan. It gets the nonce of the plan, and
-// when it was made.
-type Confirm func(nonce string, made time.Time) error
-
-// Apply starts a run for a plan. It calls confirm first if the plan needs a passkey.
-// A plan can be applied once. parent is the run that asks for this one, or nil.
-func (e *Engine) Apply(ctx context.Context, user store.User, id string, parent *Run, confirm Confirm) (store.Run, error) {
-	e.mu.Lock()
-	item, err := e.waiting(user, id)
-	e.mu.Unlock()
+// Apply starts a run for a plan of user, who can apply it once. parent is the run that asks
+// for this one, or nil.
+func (e *Engine) Apply(ctx context.Context, user store.User, id string, parent *Run) (store.Run, error) {
+	run, err := e.take(user, id, parent)
 	if err != nil {
 		return store.Run{}, err
 	}
-	if parent != nil && parent.plan.ReadOnly && !item.plan.ReadOnly {
-		return store.Run{}, errOnlyLook
-	}
-	if item.proto.GetNeedsPasskey() {
-		if err := confirm(item.proto.GetNonce(), item.made); err != nil {
-			return store.Run{}, err
-		}
-	}
+	return e.start(ctx, run)
+}
+
+// take makes the run for a plan, which does not wait any more then.
+func (e *Engine) take(user store.User, id string, parent *Run) (*Run, error) {
 	e.mu.Lock()
-	// Another request may have applied it meanwhile.
-	if e.plans[id] != item {
-		e.mu.Unlock()
-		return store.Run{}, ErrNoPlan
+	defer e.mu.Unlock()
+	item := e.plans[id]
+	if item == nil || item.subject != user.Subject || e.now().After(item.made.Add(planLifetime)) {
+		return nil, ErrNoPlan
+	}
+	if parent != nil && parent.plan.ReadOnly && !item.plan.ReadOnly {
+		return nil, errOnlyLook
 	}
 	run, err := e.reserve(user, item.change, item.plan, item.change.GetUndoRun().GetRunId(), parent, false)
 	if err == nil {
 		delete(e.plans, id)
 	}
-	e.mu.Unlock()
-	if err != nil {
-		return store.Run{}, err
-	}
-	return e.start(ctx, run)
+	return run, err
 }
 
 // Perform plans a change and starts it at once. Jobs use it, for changes that only look at
@@ -409,7 +382,7 @@ func (e *Engine) perform(ctx context.Context, actor string, change *nodekeepv1.C
 	if err != nil {
 		return store.Run{}, err
 	}
-	if job && needsPasskey(plan) && !plan.Agreed {
+	if job && (!plan.ReadOnly || plan.Sensitive) && !plan.Agreed {
 		return store.Run{}, errors.New("nobody has agreed to this change")
 	}
 	e.mu.Lock()
@@ -760,10 +733,10 @@ func Merge(plans ...*Plan) *Plan {
 		merged.Steps = append(merged.Steps, plan.Steps...)
 		merged.Differences = append(merged.Differences, plan.Differences...)
 		merged.Lines = append(merged.Lines, plan.Lines...)
+		merged.Final = merged.Final || plan.Final
 		merged.Closes = append(merged.Closes, plan.Closes...)
 		merged.ReadOnly = merged.ReadOnly && plan.ReadOnly
 		merged.Sensitive = merged.Sensitive || plan.Sensitive
-		merged.OnFailure = cmp.Or(merged.OnFailure, plan.OnFailure)
 		merged.Warnings = appendNew(merged.Warnings, plan.Warnings...)
 		merged.Locks = appendNew(merged.Locks, plan.Locks...)
 		merged.Topics = appendNew(merged.Topics, plan.Topics...)
@@ -791,8 +764,6 @@ func appendNew[T comparable](list []T, items ...T) []T {
 	}
 	return list
 }
-
-func needsPasskey(plan *Plan) bool { return !plan.ReadOnly || plan.Sensitive }
 
 // CanUndo reports whether a run can be taken back.
 func CanUndo(run store.Run) bool {
@@ -829,12 +800,4 @@ func encode(change *nodekeepv1.Change) (string, error) {
 	}
 	data, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(proto.Clone(change))
 	return string(data), err
-}
-
-func onFailure(plan *Plan) string {
-	fallback := ""
-	if !plan.ReadOnly && slices.ContainsFunc(plan.Steps, func(step Step) bool { return step.Undo != nil }) {
-		fallback = "Nodekeep goes back to how it was before."
-	}
-	return cmp.Or(plan.OnFailure, fallback)
 }

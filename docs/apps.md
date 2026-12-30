@@ -10,7 +10,7 @@ An app is one Compose file with one or more containers. Under **Apps → Add app
 
 A container that runs already can become an app too: **Docker → Not managed → Take over**. It keeps its volumes.
 
-Nodekeep shows what it will do, and starts the app after you confirm it with your passkey. If the app does not get healthy, Nodekeep removes it again.
+`Save` starts the app. If the app does not get healthy, Nodekeep removes it again.
 
 ## An example
 
@@ -84,4 +84,4 @@ An app must not be able to take over the node. Nodekeep therefore refuses a Comp
 - reads other files, with `include`, `extends`, `env_file`, or a secret from a file
 - builds an image. Let GitHub do that: for a repository without an image, Nodekeep shows the workflow that you need.
 
-Other risks are up to you. The plan warns, for example, of a privileged container or one that can change folders of the system.
+Other risks are up to you. Nodekeep warns, for example, of a privileged container or one that can change folders of the system.

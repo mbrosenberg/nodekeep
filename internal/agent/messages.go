@@ -168,7 +168,6 @@ func (s *service) planSetMessages(ctx context.Context, user store.User, c *nodek
 		plan.Title, plan.Summary = "Turn off messages", "Nodekeep sends no messages any more."
 		plan.Warnings = append(plan.Warnings, "You only see a problem if you open Nodekeep.")
 	} else {
-		plan.OnFailure = "Everything stays as it was."
 		plan.Steps = append(plan.Steps, change.Step{Title: "Send a message for a test", Do: func(ctx context.Context, _ *change.Run) error {
 			_, err := s.Messages.SendTo(ctx, wanted, secrets, messages.Message{Title: "Nodekeep can reach you", Text: "Messages from this node arrive here from now on."})
 			return err

@@ -65,9 +65,9 @@ Everything else stays at home, also when somebody knows its name.
 
 ## Set up backups
 
-Under Backups, choose where they go. A disk on the node is the simplest place, but only a place outside of your home survives a fire or a thief.
+Under Backups, choose where they go. A folder of the node is the simplest place, and brings back what somebody deletes or breaks. If the disk of the node breaks, only backups on another disk help, and only a place outside of your home survives a fire or a thief.
 
-Nodekeep then shows the **recovery key**. Keep it somewhere else than on this node, for example in a password manager or on paper. Nobody can open the backups without it, not even you.
+Nodekeep encrypts the backups with a key that it has made itself, and then shows this **recovery key**. Keep it somewhere else than on this node, for example in a password manager or on paper. Nobody can open the backups without it, not even you.
 
 If you want nobody who breaks into the node to be able to delete the backups, use a [REST server of restic](https://github.com/restic/rest-server) with `--append-only`. It keeps all backups, so make space there from time to time.
 
@@ -77,7 +77,7 @@ Under Settings, choose whether Nodekeep reaches you on the phone, by email, or b
 
 ## Update Nodekeep
 
-Nodekeep looks for a new version once a day. `Update` under Settings installs it. If the new version does not work on your node, the old one comes back by itself. Your apps go on meanwhile.
+Nodekeep looks for a new version every hour. Every page says when there is one, and `Update` installs it. To look at once, press `Check` under Settings. If the new version does not work on your node, the old one comes back by itself. Your apps go on meanwhile.
 
 ## Move to another node, or replace a broken one
 
@@ -107,7 +107,7 @@ sudo nodekeepctl doctor
 
 It names each part that does not work, and how to read its log.
 
-If Pocket ID says "Please try again" after many changes in a row, wait ten seconds. It limits how often somebody can use a passkey.
+If Pocket ID says "Please try again" after several sign-ins in a row, wait ten seconds. It limits how often somebody can use a passkey.
 
 If you have lost all your passkeys, let the node make a link for a new one:
 

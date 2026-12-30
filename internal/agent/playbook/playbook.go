@@ -174,7 +174,7 @@ func (p *Playbook) readTasks(list *yaml.Node) error {
 	return nil
 }
 
-// checkMode refuses to change something during a check, which needs no passkey.
+// checkMode refuses to change something during a check.
 func checkMode(item map[string]yaml.Node) error {
 	mode, ok := item["check_mode"]
 	if value := false; !ok || mode.Decode(&value) == nil && value {

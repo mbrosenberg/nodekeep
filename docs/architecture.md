@@ -25,11 +25,11 @@ The server is the part that faces the network, so nothing depends on trusting it
 
 ## Every change is a plan
 
-`PlanChange` takes one change and answers with a plan: the steps, what will be different, what is not reachable meanwhile, and what happens if a step fails. Nothing has changed yet. To apply a plan, the user confirms it with a passkey. The token of Pocket ID must contain the nonce of this plan, so that it is good for this plan alone, and the passkey must have been used after the plan was made.
+`PlanChange` takes one change, checks whether it is possible, and answers with a plan: the steps, what will be different, and what the user should know. Nothing has changed yet. The web interface applies the plan at once. Only before the few changes that nothing can take back, such as the removal of a volume, it asks once more, with a click.
 
-`ApplyPlan` then starts a run. It performs the steps, and takes back what it has done if one fails. The run, its log, and who started it stay in the history, which is a chain of hashes: a changed entry breaks it. What changes nothing on the node needs no passkey: a scan, a backup and its test, a message that you send as a test, and `Cancel` or `Keep` in a run that somebody has confirmed.
+`ApplyPlan` starts a run. Its log begins with what the plan says. The run performs the steps, and takes back what it has done if one fails. The run, its log, and who started it stay in the history, which is a chain of hashes: a changed entry breaks it.
 
-Root on the node needs no passkey, because root could change everything anyway.
+Changes need the session of an administrator, who has signed in with a passkey. Root on the node needs none, because root could change everything anyway.
 
 ## Platform
 
@@ -49,13 +49,13 @@ No container has the socket of Docker. Traefik reads its routes from files. The 
 
 An app is a Compose file with a name. The agent keeps every version of it, writes it as it is, and puts what it adds into a second file next to it: the names of the containers, their networks, and the secrets.
 
-A Compose file cannot take over the node: the agent refuses the socket of Docker, the networks and the names of the platform, files outside of the app, and everything else that would get past its checks. Traefik finds each container under a name that no Compose file can use, so an app cannot take the place of another one either. What is only unwise, such as a container that runs as root, is a warning in the plan.
+A Compose file cannot take over the node: the agent refuses the socket of Docker, the networks and the names of the platform, files outside of the app, and everything else that would get past its checks. Traefik finds each container under a name that no Compose file can use, so an app cannot take the place of another one either. What is only unwise, such as a container that runs as root, is a warning.
 
 The variables in a Compose file, such as `${DB_PASSWORD}`, come from OpenBao, where each app has a place of its own. An app that wants to talk to OpenBao itself gets a role that can open this place only, and the variables `OPENBAO_ADDR`, `OPENBAO_ROLE_ID` and `OPENBAO_SECRET_ID`. OpenBao records each of its requests.
 
 The credentials of such an app, and those of Nodekeep itself, can be renewed under Secrets. The old ones end at once, and tokens that somebody has made with them lose their rights at the same moment. Whoever has used the credentials of Nodekeep had all rights in OpenBao, though, and can have made another way in. If you suspect that, install the node again with new secrets.
 
-A shell in a container is a run as well. It needs a passkey, ends after 15 minutes at the latest, and everything it shows stays in the history.
+A shell in a container is a run as well. It ends after 15 minutes at the latest, and everything it shows stays in the history.
 
 ## Vulnerabilities and patches
 
@@ -91,7 +91,7 @@ Traefik asks `nodekeep-server` about each request to an app that needs a sign-in
 - The groups are compared for each request. Someone who leaves a group, or is blocked, is out at once.
 - The app learns who the visitor is from the headers `Remote-User`, `Remote-Name`, `Remote-Email`, and `Remote-Groups`. Traefik removes them if anybody else sets them.
 
-A session for an app lasts for 30 days, and one for Nodekeep for 12 hours. Every change needs the passkey anyway.
+A session for an app lasts for 30 days, and one for Nodekeep for 12 hours, or until nobody has used it for 2 hours.
 
 ## Firewall
 
@@ -136,7 +136,7 @@ A job starts a change by itself: at a time, every few hours, or after there is a
 
 Your own jobs run [playbooks](playbooks.md) for Ansible. The agent installs `ansible-core` from Debian with the first one, and runs a playbook as root on this node:
 
-- **A check comes first.** It says what a playbook would change, and Nodekeep runs a playbook only after a check of the same version. Whoever has confirmed the job with a passkey has agreed to its later runs.
+- **A check comes first.** It says what a playbook would change, and Nodekeep runs a playbook only after a check of the same version. Whoever saves a job agrees to its later runs.
 - **Apps change through Nodekeep.** The modules of the collection `nodekeep.core` ask the agent for the same plans that the web interface does. Each one is a run of its own in the history, below the run of the playbook.
 - **If a task fails**, Nodekeep takes back what the playbook has changed in apps. What other modules have changed on the node stays.
 - **The text is checked before it is saved.** A playbook is one file for this node, and nothing in it may change something during a check.
@@ -149,7 +149,7 @@ Every minute, the agent looks for what the user does not know yet: a container t
 
 ## A new version of Nodekeep
 
-The daily scan asks GitHub for the newest release. An update is a plan like any other, and has three steps:
+Nodekeep asks GitHub for the newest release every hour, and every page offers it. An update is a plan like any other, and has three steps:
 
 1. The agent downloads the archive, compares its checksum, and starts the new program once, to ask it for its version.
 2. `deploy/update.sh` of the new release, which systemd runs on its own, stops the agent, keeps its programs and its database, and starts the new agent. If that one does not run, the script brings back both.
@@ -164,7 +164,7 @@ The agent changes the settings of Debian through the programs that keep them, an
 - **Name and time zone** change with `hostnamectl` and `timedatectl`, and in `/etc/hosts`.
 - **The address at home** belongs to NetworkManager, systemd-networkd, or ifupdown, whichever keeps the network. The agent adds a new fixed address next to the old one at once, and moves the names, the firewall, and the platform to it. The old one goes with the next restart. If the node then does not reach the router, the agent brings back the old settings and restarts once more.
 - **A restart** is a run like any other. Before it, the agent writes down which boot it was. After it, the run continues, and ends once the platform is healthy again.
-- **Keys for SSH** are lines in the file of a user. The plan says so if a user cannot sign in any more without a key.
+- **Keys for SSH** are lines in the file of a user. Nodekeep says so if a user cannot sign in any more without a key.
 - **Services** can be restarted and stopped, except those that Nodekeep or the network needs.
 - **A clean-up** removes images that nobody uses or needs to go back, what builds have left, downloads of `apt`, and old parts of the log. Volumes are data, and stay.
 

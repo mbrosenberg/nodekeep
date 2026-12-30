@@ -79,21 +79,20 @@ func (b *browser) plan(change *nodekeepv1.Change) *nodekeepv1.Plan {
 	return response.Msg.GetPlan()
 }
 
-// apply plans a change, confirms it with a passkey, and waits for the end of the run.
+// apply makes a change, and waits for the end of the run.
 func (b *browser) apply(change *nodekeepv1.Change) (*nodekeepv1.Run, []string) {
 	b.Helper()
 	return b.follow(b.begin(b.plan(change)))
 }
 
-// begin confirms a plan with a passkey, and returns the ID of its run.
+// begin applies a plan, and returns the ID of its run.
 func (b *browser) begin(plan *nodekeepv1.Plan) string {
 	b.Helper()
-	target := b.visit("/auth/confirm?plan=" + plan.GetId())
-	id, ok := strings.CutPrefix(target.Path, "/runs/")
-	if !ok {
-		b.Fatalf("the confirmation ended at %s", target)
+	response, err := b.api.ApplyPlan(b.Context(), connect.NewRequest(&nodekeepv1.ApplyPlanRequest{PlanId: plan.GetId()}))
+	if err != nil {
+		b.Fatal(err)
 	}
-	return id
+	return response.Msg.GetRun().GetId()
 }
 
 // asked waits until a run asks whether everything still works.
@@ -149,7 +148,8 @@ func stop(workload, container string) *nodekeepv1.Change {
 	return &nodekeepv1.Change{Change: &nodekeepv1.Change_Stop{Stop: &nodekeepv1.WorkloadTarget{Workload: workload, Container: container}}}
 }
 
-func TestChangeWithPasskey(t *testing.T) {
+// TestSignInOnce checks that nothing but the sign-in asks for a passkey.
+func TestSignInOnce(t *testing.T) {
 	s := start(t)
 	b := open(t, s, fake.Alex)
 	if _, err := b.api.GetSession(t.Context(), connect.NewRequest(&nodekeepv1.GetSessionRequest{})); connect.CodeOf(err) != connect.CodeUnauthenticated {
@@ -164,25 +164,17 @@ func TestChangeWithPasskey(t *testing.T) {
 	}
 
 	plan := b.plan(stop("photos", "photos-web"))
-	if !plan.GetNeedsPasskey() || !s.Engine.Find("photos-web").Running {
+	if !s.Engine.Find("photos-web").Running {
 		t.Fatalf("plan = %v; nothing may have happened yet", plan)
 	}
-	// Without a passkey, nothing changes.
-	if _, err := b.api.ApplyPlan(t.Context(), connect.NewRequest(&nodekeepv1.ApplyPlanRequest{PlanId: plan.GetId()})); connect.CodeOf(err) != connect.CodePermissionDenied {
-		t.Fatalf("ApplyPlan() without a passkey = %v", err)
-	}
-	got := b.visit("/auth/confirm?plan=" + plan.GetId())
-	id, ok := strings.CutPrefix(got.Path, "/runs/")
-	if !ok {
-		t.Fatalf("the confirmation ended at %s", got)
-	}
+	id := b.begin(plan)
 	run, lines := b.follow(id)
 	if run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED || !run.GetCanUndo() || s.Engine.Find("photos-web").Running {
 		t.Errorf("run = %v, log %v", run, lines)
 	}
 
 	plan = b.plan(&nodekeepv1.Change{Change: &nodekeepv1.Change_UndoRun{UndoRun: &nodekeepv1.UndoRun{RunId: id}}})
-	run, lines = b.follow(strings.TrimPrefix(b.visit("/auth/confirm?plan="+plan.GetId()).Path, "/runs/"))
+	run, lines = b.follow(b.begin(plan))
 	if run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED || !s.Engine.Find("photos-web").Running {
 		t.Errorf("undo = %v, log %v", run, lines)
 	}
@@ -194,51 +186,29 @@ func TestChangeWithPasskey(t *testing.T) {
 	for _, entry := range history.Msg.GetEntries() {
 		titles = append(titles, entry.GetTitle())
 	}
-	if want := "Undo: Stop photos-web, Stop photos-web, Confirm a change, Signed in"; strings.Join(titles, ", ") != want {
+	if want := "Undo: Stop photos-web, Stop photos-web, Signed in"; strings.Join(titles, ", ") != want {
 		t.Errorf("history = %q, want %q", titles, want)
 	}
 }
 
-// TestPasskeyBelongsToOnePlan checks what an attacker with the web server could try.
-func TestPasskeyBelongsToOnePlan(t *testing.T) {
-	for name, token := range map[string]func(s *Stack, plan *nodekeepv1.Plan) string{
-		"sign-in": func(s *Stack, _ *nodekeepv1.Plan) string {
-			return s.Identity.Token(fake.Alex, "the nonce of a sign-in")
-		},
-		"someone else": func(s *Stack, plan *nodekeepv1.Plan) string { return s.Identity.Token(fake.Sam, plan.GetNonce()) },
-		"no passkey now": func(s *Stack, plan *nodekeepv1.Plan) string {
-			s.Identity.Change = func(claims map[string]any) { claims["auth_time"] = time.Now().Add(-time.Hour).Unix() }
-			return s.Identity.Token(fake.Alex, plan.GetNonce())
-		},
-		"no time": func(s *Stack, plan *nodekeepv1.Plan) string {
-			s.Identity.Change = func(claims map[string]any) { delete(claims, "auth_time") }
-			return s.Identity.Token(fake.Alex, plan.GetNonce())
-		},
-		"no longer an administrator": func(s *Stack, plan *nodekeepv1.Plan) string {
-			s.Identity.Change = func(claims map[string]any) { claims["groups"] = []string{"family"} }
-			return s.Identity.Token(fake.Alex, plan.GetNonce())
-		},
-		"another client": func(s *Stack, plan *nodekeepv1.Plan) string {
-			s.Identity.Change = func(claims map[string]any) { claims["aud"] = "photos" }
-			return s.Identity.Token(fake.Alex, plan.GetNonce())
-		},
-		"another key": func(s *Stack, plan *nodekeepv1.Plan) string {
-			other := fake.NewIdentity(s.People)
-			other.URL = s.Identity.URL
-			return other.Token(fake.Alex, plan.GetNonce())
-		},
+// TestSignInNeedsTheRightToken checks that only a token for this sign-in opens a session. The
+// session alone lets a user change the node.
+func TestSignInNeedsTheRightToken(t *testing.T) {
+	for name, change := range map[string]func(claims map[string]any){
+		"no passkey":      func(claims map[string]any) { claims["amr"] = []string{"otp"} },
+		"another client":  func(claims map[string]any) { claims["aud"] = "photos" },
+		"another sign-in": func(claims map[string]any) { claims["nonce"] = "the nonce of another sign-in" },
+		"too old":         func(claims map[string]any) { claims["exp"] = time.Now().Add(-time.Hour).Unix() },
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := start(t)
+			s.Identity.Change = change
 			b := open(t, s, fake.Alex)
-			b.visit("/auth/login")
-			plan := b.plan(stop("photos", "photos-web"))
-			_, err := b.api.ApplyPlan(t.Context(), connect.NewRequest(&nodekeepv1.ApplyPlanRequest{PlanId: plan.GetId(), IdToken: token(s, plan)}))
-			if connect.CodeOf(err) != connect.CodePermissionDenied {
-				t.Errorf("ApplyPlan() = %v, want it denied", err)
+			if got := b.visit("/auth/login"); got.Path != "/sign-in" || got.Query().Get("problem") != "denied" {
+				t.Errorf("the sign-in ended at %s", got)
 			}
-			if !s.Engine.Find("photos-web").Running {
-				t.Error("the container was stopped")
+			if _, err := b.api.PlanChange(t.Context(), connect.NewRequest(&nodekeepv1.PlanChangeRequest{Change: stop("photos", "photos-web")})); connect.CodeOf(err) != connect.CodeUnauthenticated {
+				t.Errorf("PlanChange() = %v", err)
 			}
 		})
 	}
@@ -302,19 +272,25 @@ func TestSignOut(t *testing.T) {
 
 func TestOtherSitesCannotSendRequests(t *testing.T) {
 	s := start(t)
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, s.URL+"/auth/logout", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("Origin", "https://attacker.example")
-	req.Header.Set("Sec-Fetch-Site", "cross-site")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusForbidden {
-		t.Errorf("status = %d, want 403", resp.StatusCode)
+	// An app is at an address below that of Nodekeep, and gets the cookie of the session too.
+	for origin, site := range map[string]string{"https://attacker.example": "cross-site", "https://photos.home.example.dev": "same-site"} {
+		for _, path := range []string{"/auth/logout", "/api" + nodekeepv1connect.NodekeepServiceApplyPlanProcedure} {
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, s.URL+path, strings.NewReader("{}"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Origin", origin)
+			req.Header.Set("Sec-Fetch-Site", site)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusForbidden {
+				t.Errorf("%s from %s: status = %d, want 403", path, origin, resp.StatusCode)
+			}
+		}
 	}
 }
 
@@ -328,7 +304,7 @@ func TestEventsReachTheBrowser(t *testing.T) {
 	if err != nil || !stream.Receive() {
 		t.Fatalf("WatchEvents() = %v, %v", err, stream.Err())
 	}
-	b.visit("/auth/confirm?plan=" + b.plan(stop("photos", "photos-web")).GetId())
+	b.begin(b.plan(stop("photos", "photos-web")))
 	for stream.Receive() {
 		for _, topic := range stream.Msg().GetTopics() {
 			if topic == nodekeepv1.Topic_TOPIC_WORKLOADS {

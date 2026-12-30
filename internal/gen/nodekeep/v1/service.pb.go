@@ -28,7 +28,7 @@ var File_nodekeep_v1_service_proto protoreflect.FileDescriptor
 
 const file_nodekeep_v1_service_proto_rawDesc = "" +
 	"\n" +
-	"\x19nodekeep/v1/service.proto\x12\vnodekeep.v1\x1a\x15nodekeep/v1/app.proto\x1a\x1cnodekeep/v1/automation.proto\x1a\x18nodekeep/v1/backup.proto\x1a\x18nodekeep/v1/change.proto\x1a\x1bnodekeep/v1/container.proto\x1a\x18nodekeep/v1/docker.proto\x1a\x1anodekeep/v1/firewall.proto\x1a\x1bnodekeep/v1/hardening.proto\x1a\x19nodekeep/v1/history.proto\x1a\x19nodekeep/v1/message.proto\x1a\x19nodekeep/v1/network.proto\x1a\x16nodekeep/v1/node.proto\x1a\x18nodekeep/v1/people.proto\x1a\x19nodekeep/v1/release.proto\x1a\x18nodekeep/v1/secret.proto\x1a\x1anodekeep/v1/security.proto\x1a\x19nodekeep/v1/session.proto\x1a\x1anodekeep/v1/workload.proto2\xeb%\n" +
+	"\x19nodekeep/v1/service.proto\x12\vnodekeep.v1\x1a\x15nodekeep/v1/app.proto\x1a\x1cnodekeep/v1/automation.proto\x1a\x18nodekeep/v1/backup.proto\x1a\x18nodekeep/v1/change.proto\x1a\x1bnodekeep/v1/container.proto\x1a\x18nodekeep/v1/docker.proto\x1a\x1anodekeep/v1/firewall.proto\x1a\x1bnodekeep/v1/hardening.proto\x1a\x19nodekeep/v1/history.proto\x1a\x19nodekeep/v1/message.proto\x1a\x19nodekeep/v1/network.proto\x1a\x16nodekeep/v1/node.proto\x1a\x18nodekeep/v1/people.proto\x1a\x19nodekeep/v1/release.proto\x1a\x18nodekeep/v1/secret.proto\x1a\x1anodekeep/v1/security.proto\x1a\x19nodekeep/v1/session.proto\x1a\x1anodekeep/v1/workload.proto2\xf2%\n" +
 	"\x0fNodekeepService\x12R\n" +
 	"\n" +
 	"GetSession\x12\x1e.nodekeep.v1.GetSessionRequest\x1a\x1f.nodekeep.v1.GetSessionResponse\"\x03\x90\x02\x01\x12I\n" +
@@ -87,9 +87,9 @@ const file_nodekeep_v1_service_proto_rawDesc = "" +
 	"\n" +
 	"ListMyApps\x12\x1e.nodekeep.v1.ListMyAppsRequest\x1a\x1f.nodekeep.v1.ListMyAppsResponse\"\x03\x90\x02\x01\x12M\n" +
 	"\n" +
-	"PlanChange\x12\x1e.nodekeep.v1.PlanChangeRequest\x1a\x1f.nodekeep.v1.PlanChangeResponse\x12I\n" +
-	"\aGetPlan\x12\x1b.nodekeep.v1.GetPlanRequest\x1a\x1c.nodekeep.v1.GetPlanResponse\"\x03\x90\x02\x01\x12J\n" +
-	"\tApplyPlan\x12\x1d.nodekeep.v1.ApplyPlanRequest\x1a\x1e.nodekeep.v1.ApplyPlanResponse\x12J\n" +
+	"PlanChange\x12\x1e.nodekeep.v1.PlanChangeRequest\x1a\x1f.nodekeep.v1.PlanChangeResponse\x12J\n" +
+	"\tApplyPlan\x12\x1d.nodekeep.v1.ApplyPlanRequest\x1a\x1e.nodekeep.v1.ApplyPlanResponse\x12P\n" +
+	"\vFindRelease\x12\x1f.nodekeep.v1.FindReleaseRequest\x1a .nodekeep.v1.FindReleaseResponse\x12J\n" +
 	"\tCancelRun\x12\x1d.nodekeep.v1.CancelRunRequest\x1a\x1e.nodekeep.v1.CancelRunResponse\x12D\n" +
 	"\aKeepRun\x12\x1b.nodekeep.v1.KeepRunRequest\x1a\x1c.nodekeep.v1.KeepRunResponse\x12Q\n" +
 	"\tStreamRun\x12\x1d.nodekeep.v1.StreamRunRequest\x1a\x1e.nodekeep.v1.StreamRunResponse\"\x03\x90\x02\x010\x01\x12X\n" +
@@ -149,8 +149,8 @@ var file_nodekeep_v1_service_proto_goTypes = []any{
 	(*ListGroupsRequest)(nil),           // 43: nodekeep.v1.ListGroupsRequest
 	(*ListMyAppsRequest)(nil),           // 44: nodekeep.v1.ListMyAppsRequest
 	(*PlanChangeRequest)(nil),           // 45: nodekeep.v1.PlanChangeRequest
-	(*GetPlanRequest)(nil),              // 46: nodekeep.v1.GetPlanRequest
-	(*ApplyPlanRequest)(nil),            // 47: nodekeep.v1.ApplyPlanRequest
+	(*ApplyPlanRequest)(nil),            // 46: nodekeep.v1.ApplyPlanRequest
+	(*FindReleaseRequest)(nil),          // 47: nodekeep.v1.FindReleaseRequest
 	(*CancelRunRequest)(nil),            // 48: nodekeep.v1.CancelRunRequest
 	(*KeepRunRequest)(nil),              // 49: nodekeep.v1.KeepRunRequest
 	(*StreamRunRequest)(nil),            // 50: nodekeep.v1.StreamRunRequest
@@ -207,8 +207,8 @@ var file_nodekeep_v1_service_proto_goTypes = []any{
 	(*ListGroupsResponse)(nil),          // 101: nodekeep.v1.ListGroupsResponse
 	(*ListMyAppsResponse)(nil),          // 102: nodekeep.v1.ListMyAppsResponse
 	(*PlanChangeResponse)(nil),          // 103: nodekeep.v1.PlanChangeResponse
-	(*GetPlanResponse)(nil),             // 104: nodekeep.v1.GetPlanResponse
-	(*ApplyPlanResponse)(nil),           // 105: nodekeep.v1.ApplyPlanResponse
+	(*ApplyPlanResponse)(nil),           // 104: nodekeep.v1.ApplyPlanResponse
+	(*FindReleaseResponse)(nil),         // 105: nodekeep.v1.FindReleaseResponse
 	(*CancelRunResponse)(nil),           // 106: nodekeep.v1.CancelRunResponse
 	(*KeepRunResponse)(nil),             // 107: nodekeep.v1.KeepRunResponse
 	(*StreamRunResponse)(nil),           // 108: nodekeep.v1.StreamRunResponse
@@ -267,8 +267,8 @@ var file_nodekeep_v1_service_proto_depIdxs = []int32{
 	43,  // 43: nodekeep.v1.NodekeepService.ListGroups:input_type -> nodekeep.v1.ListGroupsRequest
 	44,  // 44: nodekeep.v1.NodekeepService.ListMyApps:input_type -> nodekeep.v1.ListMyAppsRequest
 	45,  // 45: nodekeep.v1.NodekeepService.PlanChange:input_type -> nodekeep.v1.PlanChangeRequest
-	46,  // 46: nodekeep.v1.NodekeepService.GetPlan:input_type -> nodekeep.v1.GetPlanRequest
-	47,  // 47: nodekeep.v1.NodekeepService.ApplyPlan:input_type -> nodekeep.v1.ApplyPlanRequest
+	46,  // 46: nodekeep.v1.NodekeepService.ApplyPlan:input_type -> nodekeep.v1.ApplyPlanRequest
+	47,  // 47: nodekeep.v1.NodekeepService.FindRelease:input_type -> nodekeep.v1.FindReleaseRequest
 	48,  // 48: nodekeep.v1.NodekeepService.CancelRun:input_type -> nodekeep.v1.CancelRunRequest
 	49,  // 49: nodekeep.v1.NodekeepService.KeepRun:input_type -> nodekeep.v1.KeepRunRequest
 	50,  // 50: nodekeep.v1.NodekeepService.StreamRun:input_type -> nodekeep.v1.StreamRunRequest
@@ -325,8 +325,8 @@ var file_nodekeep_v1_service_proto_depIdxs = []int32{
 	101, // 101: nodekeep.v1.NodekeepService.ListGroups:output_type -> nodekeep.v1.ListGroupsResponse
 	102, // 102: nodekeep.v1.NodekeepService.ListMyApps:output_type -> nodekeep.v1.ListMyAppsResponse
 	103, // 103: nodekeep.v1.NodekeepService.PlanChange:output_type -> nodekeep.v1.PlanChangeResponse
-	104, // 104: nodekeep.v1.NodekeepService.GetPlan:output_type -> nodekeep.v1.GetPlanResponse
-	105, // 105: nodekeep.v1.NodekeepService.ApplyPlan:output_type -> nodekeep.v1.ApplyPlanResponse
+	104, // 104: nodekeep.v1.NodekeepService.ApplyPlan:output_type -> nodekeep.v1.ApplyPlanResponse
+	105, // 105: nodekeep.v1.NodekeepService.FindRelease:output_type -> nodekeep.v1.FindReleaseResponse
 	106, // 106: nodekeep.v1.NodekeepService.CancelRun:output_type -> nodekeep.v1.CancelRunResponse
 	107, // 107: nodekeep.v1.NodekeepService.KeepRun:output_type -> nodekeep.v1.KeepRunResponse
 	108, // 108: nodekeep.v1.NodekeepService.StreamRun:output_type -> nodekeep.v1.StreamRunResponse

@@ -146,22 +146,30 @@ func TestFailedJobIsNews(t *testing.T) {
 }
 
 func TestRelease(t *testing.T) {
-	s, b := admin(t)
-	release := func() *nodekeepv1.GetReleaseResponse {
+	_, b := admin(t)
+	newer := func() string {
 		t.Helper()
-		response, err := b.api.GetRelease(t.Context(), connect.NewRequest(&nodekeepv1.GetReleaseRequest{}))
+		session, err := b.api.GetSession(t.Context(), connect.NewRequest(&nodekeepv1.GetSessionRequest{}))
 		if err != nil {
 			t.Fatal(err)
 		}
-		return response.Msg
+		release, err := b.api.GetRelease(t.Context(), connect.NewRequest(&nodekeepv1.GetReleaseRequest{}))
+		if err != nil || release.Msg.GetVersion() != "1.0.0" || (release.Msg.GetCheckTime() == nil) != (session.Msg.GetNewerVersion() == "") {
+			t.Errorf("release = %v, %v", release, err)
+		}
+		if notes := session.Msg.GetNotesUrl(); notes != "" && !strings.HasSuffix(notes, "/releases/tag/v1.1.0") {
+			t.Errorf("notes = %s", notes)
+		}
+		return session.Msg.GetNewerVersion()
 	}
-	if got := release(); got.GetVersion() != "1.0.0" || got.GetNewer() != "" || got.GetCheckTime() != nil {
-		t.Errorf("release = %v", got)
+	if got := newer(); got != "" {
+		t.Errorf("the newer version is %s before anything has looked for one", got)
 	}
-	s.tick(b, "scan")
-	got := release()
-	if got.GetNewer() != "1.1.0" || !strings.HasSuffix(got.GetNotesUrl(), "/releases/tag/v1.1.0") {
-		t.Errorf("release = %v", got)
+	if _, err := b.api.FindRelease(t.Context(), connect.NewRequest(&nodekeepv1.FindReleaseRequest{})); err != nil {
+		t.Fatal(err)
+	}
+	if got := newer(); got != "1.1.0" {
+		t.Errorf("the newer version is %q", got)
 	}
 	update := func(version string) *nodekeepv1.Change {
 		return &nodekeepv1.Change{Change: &nodekeepv1.Change_UpdateNodekeep{UpdateNodekeep: &nodekeepv1.UpdateNodekeep{Version: version}}}
@@ -169,7 +177,7 @@ func TestRelease(t *testing.T) {
 	for _, version := range []string{"1.0.0", "0.9.0", "latest", "../1.1.0"} {
 		b.refused(update(version))
 	}
-	if plan := b.plan(update("1.1.0")); !plan.GetNeedsPasskey() || len(plan.GetSteps()) != 3 || !strings.Contains(plan.GetOnFailure(), "1.0.0") {
+	if plan := b.plan(update("1.1.0")); plan.GetFinal() || len(plan.GetSteps()) != 3 {
 		t.Errorf("plan = %v", plan)
 	}
 }

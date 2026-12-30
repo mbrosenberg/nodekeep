@@ -51,6 +51,10 @@ message GetSessionResponse {
   string version = 3;
   // The run that waits for the user, or nothing.
   WaitingRun waiting_run = 4;
+  // A version of Nodekeep that is newer than the one that runs. Empty if nobody knows one.
+  string newer_version = 5;
+  // What is new in it.
+  string notes_url = 6;
 }
 
 // WaitingRun goes back by itself unless somebody agrees to it.

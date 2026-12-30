@@ -2,7 +2,7 @@ import { Link, type LinkProps, useRouterState } from '@tanstack/react-router'
 import { type ReactNode, useState, useSyncExternalStore } from 'react'
 import { api, useCall, useEvents } from '../api'
 import type { GetSessionResponse } from '../gen/nodekeep/v1/session_pb'
-import { Button, ButtonLink } from './action'
+import { Button, ButtonLink, ChangeButton } from './action'
 import { Icon, type IconName } from './icons'
 import { useNotice } from './notice-context'
 import { Note } from './parts'
@@ -69,14 +69,8 @@ const pages: Place[] = [
 
 const main = navigation.flatMap((group) => group.entries).filter((entry) => entry.main)
 
-export function Logo() {
-  return (
-    <svg aria-hidden="true" width="26" height="26" viewBox="0 0 26 26" className="flex-none">
-      <path d="M13 1.5l10 5.7v11.6L13 24.5 3 18.8V7.2z" className="fill-primary" />
-      <path d="M8.5 17V9l9 8V9" fill="none" className="stroke-on-primary" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  )
-}
+/** The name is always next to it. */
+export const Logo = () => <img src="/logo.svg" alt="" width="28" height="28" className="flex-none" />
 
 function NavLink({ entry, onClick }: { entry: Entry; onClick?: () => void }) {
   return (
@@ -192,6 +186,20 @@ function Waiting({ session }: { session: GetSessionResponse }) {
   )
 }
 
+/** Offers a newer version of Nodekeep. */
+function Newer({ session: { version, newerVersion, notesUrl } }: { session: GetSessionResponse }) {
+  const here = useRouterState({ select: (state) => state.location.pathname })
+  if (!newerVersion || here.startsWith('/runs/')) return null
+  return (
+    <Note tone="good" title={`Nodekeep ${newerVersion} is there`} action={<ChangeButton word="Update" subject="Nodekeep" change={{ case: 'updateNodekeep', value: { version: newerVersion } }} />}>
+      You have {version}.{' '}
+      <a href={notesUrl} target="_blank" rel="noreferrer" className="link">
+        What is new
+      </a>
+    </Note>
+  )
+}
+
 /** The frame for people who only use the apps. */
 export function VisitorShell({ children }: { children: ReactNode }) {
   return (
@@ -223,6 +231,7 @@ export function Shell({ session, children }: { session: GetSessionResponse; chil
         <TopBar session={session} />
         <main id="content" className="flex min-w-0 flex-1 flex-col gap-5.5 px-4 pt-5.5 pb-28 md:px-8 md:pb-10">
           <Waiting session={session} />
+          <Newer session={session} />
           {children}
         </main>
       </div>

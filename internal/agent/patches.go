@@ -136,10 +136,9 @@ func (s *service) planPatches(ctx context.Context, user store.User, c *nodekeepv
 	plan.Title = titleOfPatches(chosen)
 	for _, patch := range chosen {
 		for _, finding := range patch.closes {
-			plan.Closes = append(plan.Closes, &nodekeepv1.ClosedVulnerability{Id: finding.ID, Title: finding.Title, Severity: nodekeepv1.Severity(finding.Severity)}) //nolint:gosec // One of five.
+			plan.Closes = append(plan.Closes, finding.ID+": "+finding.Title)
 		}
 	}
-	slices.SortStableFunc(plan.Closes, func(a, b *nodekeepv1.ClosedVulnerability) int { return int(b.GetSeverity() - a.GetSeverity()) })
 	if len(plan.Closes) > 0 {
 		plan.Summary = text.Count(len(plan.Closes), "vulnerability is", "vulnerabilities are") + " closed. " + plan.Summary
 	}
@@ -359,7 +358,7 @@ func (s *service) planUpgrades(ctx context.Context, wanted []debian.Upgrade) (*c
 	kept := change.NewID()
 	dir := filepath.Join(s.copies(), kept)
 	plan := &change.Plan{
-		Title: "Apply patches to the node", Locks: []string{packagesLock}, OnFailure: "Nodekeep brings the packages from before back.",
+		Title: "Apply patches to the node", Locks: []string{packagesLock},
 		Undo:    &nodekeepv1.Change{Change: &nodekeepv1.Change_RestorePackages{RestorePackages: &nodekeepv1.RestorePackages{KeptId: kept}}},
 		Summary: "The node has the new packages.",
 	}
@@ -411,8 +410,8 @@ func (s *service) planRestorePackages(_ context.Context, _ store.User, c *nodeke
 	}
 	plan := &change.Plan{
 		Title: "Bring back older packages", Locks: []string{packagesLock}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_SECURITY},
-		Warnings:  []string{"The vulnerabilities of the older versions are back too."},
-		OnFailure: "The newer packages stay.", Summary: "The node has the packages from before.",
+		Warnings: []string{"The vulnerabilities of the older versions are back too."},
+		Summary:  "The node has the packages from before.",
 	}
 	for _, upgrade := range upgrades {
 		plan.Differences = append(plan.Differences, packageDifference(upgrade.Package, upgrade.To, upgrade.From))

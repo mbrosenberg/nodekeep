@@ -9,6 +9,7 @@ import { useNotice } from '../ui/notice-context'
 import { Facts, Item, Load, Note, Page, Section } from '../ui/parts'
 import { saveFile } from '../ui/save-file'
 import { GitHubSettings } from './github'
+import { useSession } from './use-session'
 import { goesAnywhere, useMessages } from './use-messages'
 
 export function SettingsPage() {
@@ -28,18 +29,15 @@ export function SettingsPage() {
   )
 }
 
-function Release({ release: { version, newer, notesUrl, checkTime } }: { release: GetReleaseResponse }) {
-  if (newer) {
-    return (
-      <Item title={`Version ${version}`} action={<ChangeButton word="Update" subject="Nodekeep" change={{ case: 'updateNodekeep', value: { version: newer } }} />}>
-        Version {newer} is there.{' '}
-        <a href={notesUrl} target="_blank" rel="noreferrer" className="link">
-          What is new
-        </a>
-      </Item>
-    )
-  }
-  return <Item title={`Version ${version}`}>{checkTime ? `There was no newer version ${when(checkTime)}.` : 'The daily scan also looks for a new version.'}</Item>
+function Release({ release: { version, checkTime } }: { release: GetReleaseResponse }) {
+  const notice = useNotice()
+  const newer = useSession().data?.newerVersion
+  const check = useMutation({ mutationFn: () => api.findRelease({}), onError: (error) => notice(messageOf(error)) })
+  return (
+    <Item title={`Version ${version}`} action={<Button word="Check" label="Check for a new version" disabled={check.isPending} onClick={() => check.mutate()} />}>
+      {newer ? `Version ${newer} is there.` : 'This is the newest version.'} Nodekeep looks for a new one every hour{checkTime && `, last ${when(checkTime)}`}.
+    </Item>
+  )
 }
 
 function Messages({ messages: { settings, kinds, problem, problemTime } }: { messages: GetMessagesResponse }) {

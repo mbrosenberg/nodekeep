@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { confirm, keep, signIn } from './node'
+import { ended, keep, signIn } from './node'
 
 test('turns the firewall on, opens a port for a while, and blocks somebody', async ({ page }) => {
   await signIn(page, '/firewall')
@@ -16,7 +16,7 @@ test('turns the firewall on, opens a port for a while, and blocks somebody', asy
   await expect(page.getByRole('textbox', { name: 'Ports' })).toHaveValue('445')
   await page.getByRole('combobox', { name: 'End' }).selectOption('After an hour')
   await page.getByRole('button', { name: 'Save' }).click()
-  await confirm(page, 'Add the rule smbd')
+  await ended(page, 'Add the rule smbd')
   await page.goto('/firewall')
   await expect(ports.getByRole('row', { name: /^445/ })).toContainText('smbd')
   await expect(ports.getByRole('row', { name: /^445/ })).not.toContainText('closed')
@@ -29,8 +29,8 @@ test('turns the firewall on, opens a port for a while, and blocks somebody', asy
   // The next test begins without a firewall.
   await page.goto('/firewall')
   await page.getByRole('button', { name: 'Remove Block 203.0.113.7' }).click()
-  await confirm(page, 'Remove the rule Block 203.0.113.7')
+  await ended(page, 'Remove the rule Block 203.0.113.7')
   await page.goto('/firewall')
   await page.getByRole('button', { name: 'Turn off the firewall' }).click()
-  await confirm(page, 'Turn the firewall off')
+  await ended(page, 'Turn the firewall off')
 })
