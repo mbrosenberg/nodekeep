@@ -129,6 +129,8 @@ type Server struct {
 	FindRelease func(context.Context) error
 	// WatchNode sends messages about what has happened.
 	WatchNode func(context.Context) error
+	// SignOfLife calls the service that tells the user if the whole node is down.
+	SignOfLife func(context.Context) error
 }
 
 // NewServer returns the HTTP server for the agent's Unix socket. It accepts HTTP/1.1
@@ -168,7 +170,7 @@ func NewServer(opts Options) *Server {
 	srv.Protocols = new(http.Protocols)
 	srv.Protocols.SetHTTP1(true)
 	srv.Protocols.SetUnencryptedHTTP2(true)
-	return &Server{srv, s.HoldFirewall, s.WatchVisitors, s.holdVPN, s.FollowAddress, s.StartJobs, s.FollowVersion, s.findRelease, s.WatchNode}
+	return &Server{srv, s.HoldFirewall, s.WatchVisitors, s.holdVPN, s.FollowAddress, s.StartJobs, s.FollowVersion, s.findRelease, s.WatchNode, s.SignOfLife}
 }
 
 // errorInterceptor gives errors the code that fits, and hides those that are not meant
