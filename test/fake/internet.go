@@ -31,7 +31,8 @@ type Image struct {
 // Internet answers for GitHub and the registries. It is an [http.RoundTripper], so that
 // nothing leaves this computer.
 type Internet struct {
-	// Files are those of repositories, by "example/photos/compose.yaml".
+	// Files are those of repositories, by "example/photos/compose.yaml". One that was different
+	// in a release has the name "example/photos@v1.0.0/compose.yaml" too.
 	Files map[string]string
 	// Releases are the latest ones by repository.
 	Releases map[string]string
@@ -54,17 +55,40 @@ type Internet struct {
 	messages []string
 }
 
-// NewInternet returns two repositories, and the images of the apps.
+// photos returns the Compose file in the repository of the app Photos.
+func photos(version, environment string) string {
+	return `services:
+  web:
+    image: ghcr.io/example/photos:` + version + `
+    mem_limit: 512m
+    expose: ["8080"]
+    environment:
+` + environment + `      DATABASE_URL: postgres://photos:${DB_PASSWORD}@db/photos
+  db:
+    image: postgres:18.1
+    mem_limit: 512m
+    environment:
+      POSTGRES_USER: photos
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes: [data:/var/lib/postgresql]
+volumes:
+  data:
+`
+}
+
+// NewInternet returns some repositories, and the images of the apps.
 func NewInternet() *Internet {
 	return &Internet{
 		Address: "203.0.113.7", Newest: "1.1.0", Records: map[string]string{},
 		Files: map[string]string{
-			"example/budget/compose.yaml":      "name: budget\nservices:\n  web:\n    build: .\n    ports: [\"8080:8080\"]\n    mem_limit: 256m\n    environment:\n      DATABASE_URL: postgres://budget:${DB_PASSWORD}@db/budget\n  db:\n    image: postgres:18.1\n    mem_limit: 256m\n    environment:\n      POSTGRES_USER: budget\n      POSTGRES_PASSWORD: ${DB_PASSWORD}\n    volumes: [data:/var/lib/postgresql]\nvolumes:\n  data:\n",
-			"example/budget/Dockerfile":        "FROM scratch\n",
-			"example/notes/Dockerfile":         "FROM scratch\n",
-			"example/notes/deploy/release.yml": "- name: Release the notes\n  hosts: localhost\n  vars:\n    release: newest\n  tasks:\n    - name: Update the notes\n      nodekeep.core.app:\n        name: photos\n        version: \"{{ release }}\"\n",
+			"example/budget/compose.yaml":        "name: budget\nservices:\n  web:\n    build: .\n    ports: [\"8080:8080\"]\n    mem_limit: 256m\n    environment:\n      DATABASE_URL: postgres://budget:${DB_PASSWORD}@db/budget\n  db:\n    image: postgres:18.1\n    mem_limit: 256m\n    environment:\n      POSTGRES_USER: budget\n      POSTGRES_PASSWORD: ${DB_PASSWORD}\n    volumes: [data:/var/lib/postgresql]\nvolumes:\n  data:\n",
+			"example/budget/Dockerfile":          "FROM scratch\n",
+			"example/notes/Dockerfile":           "FROM scratch\n",
+			"example/photos/compose.yaml":        photos("2.4.1", "      TITLE: Family photos\n") + "  cache:\n",
+			"example/photos@v2.4.0/compose.yaml": photos("2.4.0", "      TITLE: Photos\n"),
+			"example/notes/deploy/release.yml":   "- name: Release the notes\n  hosts: localhost\n  vars:\n    release: newest\n  tasks:\n    - name: Update the notes\n      nodekeep.core.app:\n        name: photos\n        version: \"{{ release }}\"\n",
 		},
-		Releases: map[string]string{"example/budget": "v1.2.0"},
+		Releases: map[string]string{"example/budget": "v1.2.0", "example/photos": "v2.4.1"},
 		Images: map[string]Image{
 			"ghcr.io/example/photos":      {Tags: []string{"2.4.0", "2.4.1", "3.0.0"}, Ports: []string{"8080/tcp"}},
 			"ghcr.io/example/budget":      {Tags: []string{"1.2.0"}, Ports: []string{"8080/tcp"}},
@@ -211,7 +235,10 @@ func (n *Internet) github(w http.ResponseWriter, r *http.Request) {
 	if len(parts) == 3 {
 		rest = parts[2]
 	}
+	tag, isTag := strings.CutPrefix(rest, "releases/tags/v")
 	switch file, isFile := strings.CutPrefix(rest, "contents/"); {
+	case isTag && slices.Contains(n.Images["ghcr.io/"+name].Tags, tag):
+		respond(w, http.StatusOK, map[string]string{"tag_name": "v" + tag})
 	case len(files) == 0, private(name) && r.Header.Get("Authorization") == "":
 		http.NotFound(w, r)
 	case rest == "":
@@ -220,6 +247,8 @@ func (n *Internet) github(w http.ResponseWriter, r *http.Request) {
 		respond(w, http.StatusOK, map[string]string{"tag_name": n.Releases[name]})
 	case isFile && file == "":
 		respond(w, http.StatusOK, files)
+	case isFile && n.Files[name+"@"+r.URL.Query().Get("ref")+"/"+file] != "":
+		_, _ = w.Write([]byte(n.Files[name+"@"+r.URL.Query().Get("ref")+"/"+file]))
 	case isFile && n.Files[name+"/"+file] != "":
 		_, _ = w.Write([]byte(n.Files[name+"/"+file]))
 	default:

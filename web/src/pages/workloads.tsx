@@ -8,7 +8,7 @@ import { stateOf, stateOfAll } from './container-state'
 import { Memory } from './memory'
 import { Power } from './power'
 import { PlaceRisk } from './severity'
-import { CheckVersions, NewerVersion, UpdateButton } from './update'
+import { CheckVersions, NewerVersion, UpdateAll, UpdateButton } from './update'
 import { useWorkloads } from './use-workloads'
 
 interface Row {
@@ -65,6 +65,11 @@ const columns = (kind: string): Column<Row>[] => [
             )}
           </span>
           {workload.containers.length === 1 && <NewerVersion container={workload.containers[0]?.name ?? ''} />}
+          {workload.sourceChanged && (
+            <Link to="/apps/$name/compose" params={{ name: workload.name }} search={{ repository: true }} className="link text-primary font-sans">
+              compose.yaml has changed in its repository
+            </Link>
+          )}
         </span>
       ),
   },
@@ -108,7 +113,7 @@ const keyOf = (row: Row) => `${row.workload.name}/${row.container?.name ?? ''}`
 export function AppsPage() {
   const workloads = useWorkloads({ usage: true })
   return (
-    <Page title="Apps" text="What you host. Each app has one or more containers." actions={<><CheckVersions /><ButtonLink word="Add app" to="/add-app" /></>}>
+    <Page title="Apps" text="What you host. Each app has one or more containers." actions={<><UpdateAll workloads={workloads.data?.apps ?? []} /><CheckVersions /><ButtonLink word="Add app" to="/add-app" /></>}>
       <Load from={workloads}>
         {({ apps }) => <Table label="Apps" columns={columns('App')} rows={rowsOf(apps)} rowKey={keyOf} empty="You host no app yet." />}
       </Load>
@@ -119,7 +124,7 @@ export function AppsPage() {
 export function PlatformPage() {
   const workloads = useWorkloads({ usage: true })
   return (
-    <Page title="Platform" text="The services your apps need. Nodekeep installs them and keeps them running." actions={<CheckVersions />}>
+    <Page title="Platform" text="The services your apps need. Nodekeep installs them and keeps them running." actions={<><UpdateAll workloads={workloads.data?.platform ?? []} /><CheckVersions /></>}>
       <Load from={workloads}>
         {({ platform }) => <Table label="Platform" columns={columns('Service')} rows={rowsOf(platform)} rowKey={keyOf} empty="No service of the platform is installed." />}
       </Load>

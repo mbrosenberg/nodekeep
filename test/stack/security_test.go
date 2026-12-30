@@ -304,3 +304,43 @@ func TestGetVulnerability(t *testing.T) {
 		t.Errorf("GetVulnerability() = %v", err)
 	}
 }
+
+// TestUpdateAll checks that several workloads get their newest versions in one run, without
+// those that have a new first number.
+func TestUpdateAll(t *testing.T) {
+	s, b := admin(t)
+	recipes := s.Internet.Images["ghcr.io/example/recipes"]
+	recipes.Tags = append(recipes.Tags, "2.0.0")
+	s.Internet.Images["ghcr.io/example/recipes"] = recipes
+	b.scan(&nodekeepv1.Scan{VersionsOnly: true})
+	update := func(names ...string) *nodekeepv1.Change {
+		return &nodekeepv1.Change{Change: &nodekeepv1.Change_UpdateWorkloads{UpdateWorkloads: &nodekeepv1.UpdateWorkloads{Names: names}}}
+	}
+	notes := false
+	for _, patch := range b.security().GetPatches() {
+		notes = notes || patch.GetNotesUrl() == "https://github.com/example/photos/releases/tag/v2.4.1"
+	}
+	if !notes {
+		t.Error("no patch leads to the release notes of Photos")
+	}
+	if got := b.refused(update("recipes")); got == "" {
+		t.Error("a new first number comes along")
+	}
+	if got := b.refused(update("photos", "wrong")); got == "" {
+		t.Error("an app that does not exist is updated")
+	}
+	run := b.must(update("traefik", "recipes", "photos"))
+	if run.GetTitle() != "Update Photos, Traefik" {
+		t.Errorf("title = %q", run.GetTitle())
+	}
+	images := func() string {
+		return s.Engine.Find("photos-web").Image + " " + s.Engine.Find("traefik").Image + " " + s.Engine.Find("recipes-web").Image
+	}
+	if got := images(); !strings.Contains(got, "photos:2.4.1") || !strings.Contains(got, "traefik:v3.8.4") || !strings.Contains(got, "recipes:1.9.2") {
+		t.Errorf("images = %s", got)
+	}
+	b.undo(run)
+	if got := images(); !strings.Contains(got, "photos:2.4.0") || !strings.Contains(got, "traefik:v3.8.3") {
+		t.Errorf("after the undo, images = %s", got)
+	}
+}

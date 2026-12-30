@@ -17,6 +17,7 @@ interface Style {
 const words = {
   'Apply patch': { look: 'primary' },
   Update: { look: 'primary' },
+  'Update all': { look: 'primary' },
   'Apply all patches': { look: 'primary' },
   'Apply selected': { look: 'primary' },
   Accept: {},

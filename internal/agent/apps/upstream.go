@@ -16,7 +16,7 @@ import (
 
 // Upstream is the newest Compose file in the repository of an app.
 type Upstream struct {
-	// From is the source of the app, and Base is the file there.
+	// From is where the user has got the app, and Base is the file there.
 	From Source `json:"from"`
 	Base string `json:"base"`
 	// Ref is where the newest file is.
@@ -40,7 +40,11 @@ func (a *Apps) LookUpstream(ctx context.Context, app App, known Upstream) (Upstr
 	}
 	switch {
 	case app.Source.Compose != "":
-	case known.From == found.From:
+		// An undo can lead back to where the app comes from.
+		if known.From.Repository == name {
+			found.From, found.Base = known.From, known.Base
+		}
+	case known.From == found.From && known.Base != "":
 		found.Base = known.Base
 	case found.Ref == found.From.Ref:
 		found.Base = found.Compose

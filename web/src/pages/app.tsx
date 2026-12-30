@@ -139,6 +139,11 @@ export function AppOverviewPage() {
               {workload.problem}
             </Note>
           )}
+          {app.source && app.sourceChange && (
+            <Note tone="good" title={`compose.yaml has changed in ${app.source.repository}`} action={<ButtonLink word="Show" to="/apps/$name/compose" params={{ name: app.name }} search={{ repository: true }} />}>
+              {app.sourceChange.ref} has {count(app.sourceChange.changes.length, 'line')} that differ. {app.title} goes on with its own file until you save another one.
+            </Note>
+          )}
           {workload && (
             <Section title="Containers">
               <Containers workload={workload} />

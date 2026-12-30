@@ -5,7 +5,8 @@ import { Button, Fold } from '../ui/action'
 import { count, when } from '../ui/format'
 import { Columns, Empty, Facts, Load, Note, Page, Section } from '../ui/parts'
 import { PatchButton, PlaceAction, ScanButton } from './patch-button'
-import { indexOf, likelihood, majorNote, newVersionOf, reaches, reasonOf, stepFor, versionsOf } from './patches'
+import { indexOf, likelihood, newVersionOf, reaches, reasonOf, stepFor, versionsOf } from './patches'
+import { MajorNote, ReleaseNotes } from './release-notes'
 import { RiskBand, RiskMark } from './risk'
 import { type Package, packagesOf } from './security-groups'
 import { AcceptLink, CveLink } from './security-links'
@@ -73,7 +74,13 @@ function Place({ data, target }: { data: ListVulnerabilitiesResponse; target: Sc
           // The button above does the same if there is nothing else.
           action={!(button && others.length === 0 && only?.id === update.id) && <PatchButton quiet={button} patch={update} />}
         >
-          {totalOf(update) > 0 ? `It closes ${totalOf(update)} of ${count(totalOf(target), 'CVE')}.` : 'It closes nothing, and is only newer.'} {update.major && `${majorNote}.`}
+          {totalOf(update) > 0 ? `It closes ${totalOf(update)} of ${count(totalOf(target), 'CVE')}.` : 'It closes nothing, and is only newer.'} {update.major ? (
+            <>
+              <MajorNote patch={update} />.
+            </>
+          ) : (
+            <ReleaseNotes patch={update} />
+          )}
         </Note>
       )}
       <Columns
