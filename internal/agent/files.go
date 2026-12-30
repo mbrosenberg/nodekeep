@@ -129,7 +129,7 @@ func (s *service) planChangeFile(ctx context.Context, _ store.User, c *nodekeepv
 	case *nodekeepv1.ChangeFile_CopyRunId:
 		plan.Title, plan.Summary = "Bring back "+name+" in "+request.GetVolume(), name+" is as it was before."
 		if !validCopyID.MatchString(to.CopyRunId) {
-			return nil, fault.New("There is no such copy.")
+			return nil, fault.Missing("There is no such copy.")
 		}
 		kept := filepath.Join(s.copies(), to.CopyRunId)
 		if _, err := os.Stat(kept); errors.Is(err, fs.ErrNotExist) {

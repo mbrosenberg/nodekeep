@@ -55,7 +55,7 @@ const filters: { title: string; from?: 'internet' | 'home'; matches: (route?: Ro
 
 export function AddressesPage() {
   const { from } = useSearch({ from: '/routing' })
-  const show = useShow()
+  const show = useShow<{ from: (typeof filters)[number]['from'] }>()
   const filter = filters.findIndex((filter) => filter.from === from)
   const groups = useGroups()
   return (

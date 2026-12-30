@@ -695,7 +695,7 @@ func (s *service) GetVulnerability(ctx context.Context, req *connect.Request[nod
 		}
 	}
 	if len(response.Places) == 0 {
-		return nil, fault.Of(connect.CodeNotFound, "This node does not have this vulnerability any more.")
+		return nil, fault.Missing("This node does not have this vulnerability any more.")
 	}
 	return connect.NewResponse(response), nil
 }

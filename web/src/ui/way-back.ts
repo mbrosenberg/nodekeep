@@ -1,17 +1,20 @@
-import { type LinkProps, type RouterHistory, useNavigate, useRouter } from '@tanstack/react-router'
+import { type AnyRouter, type LinkProps, type RouterHistory, useNavigate, useRouter } from '@tanstack/react-router'
 
 declare module '@tanstack/react-router' {
   interface HistoryState {
     /** Where OK leads if the run has succeeded, instead of back. */
-    then?: Then
+    way?: Way
   }
 }
 
-export interface Then {
-  page: LinkProps
-  /** To where the page of the change was opened from, and to page only if there is no such place. */
-  leave?: boolean
-}
+/**
+ * Where a run leads that has succeeded: to where the page of the change was opened from, or to
+ * another page. Without a place before, leave leads to its page too.
+ */
+export type Then = { leave: LinkProps } | { to: LinkProps }
+
+/** An entry of the history of this tab, or a page that is not there. */
+type Way = number | LinkProps
 
 /** The addresses in the history of this tab, by their index. Loading the page again forgets them. */
 const visited: (string | undefined)[] = []
@@ -32,24 +35,30 @@ export function useLeave(parent: LinkProps) {
   }
 }
 
+/** Finds the way at the start of a change, because the history can look different at its end. */
+export function wayTo(router: AnyRouter, then: Then): Way {
+  const here = router.history.location.state.__TSR_index
+  if ('leave' in then) return here > 0 ? here - 1 : then.leave
+  // The page that the user has seen before still has its filter.
+  const { href } = router.buildLocation(then.to)
+  const index = visited.findLastIndex((page, index) => index <= here && (page === href || page?.startsWith(`${href}?`)))
+  return index < 0 ? then.to : index
+}
+
 /** Returns a function that leaves the page of a run, to where it was started. */
 export function useWayBack() {
   const router = useRouter()
   const back = useLeave({ to: '/history' })
   return (succeeded: boolean) => {
-    const { then, __TSR_index: here } = router.history.location.state
-    if (!succeeded || !then) return back()
-    if (then.leave && here > 1) return router.history.go(-2)
-    // The page that the user has seen before still has its filter, and nothing remains of a form in between.
-    const { href } = router.buildLocation(then.page)
-    const index = visited.findLastIndex((page, index) => index < here && (page === href || page?.startsWith(`${href}?`)))
-    if (index >= 0) router.history.go(index - here)
-    else void router.navigate({ ...then.page, replace: true })
+    const { way, __TSR_index: here } = router.history.location.state
+    if (!succeeded || way === undefined) back()
+    else if (typeof way === 'number') router.history.go(way - here)
+    else void router.navigate({ ...way, replace: true })
   }
 }
 
-/** Returns a function that changes what a page shows. It stays in the address, so that the way back leads to the same. */
-export function useShow() {
+/** Returns a function that changes a part of what a page shows. It stays in the address, so that the way back leads to the same. */
+export function useShow<Shown extends object>() {
   const navigate = useNavigate()
-  return (search: Record<string, unknown>) => void navigate({ to: '.', search: search as never, replace: true, resetScroll: false })
+  return (changed: Partial<Shown>) => void navigate({ to: '.', search: ((shown: object) => ({ ...shown, ...changed })) as never, replace: true, resetScroll: false })
 }

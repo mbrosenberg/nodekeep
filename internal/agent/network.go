@@ -190,7 +190,7 @@ func (s *service) planSetName(ctx context.Context, user store.User, c *nodekeepv
 	} else {
 		i := recordIndex(before, name)
 		if i < 0 {
-			return nil, fault.Newf("There is no name %s.", name)
+			return nil, fault.Missing("There is no name %s.", name)
 		}
 		old, after.Records[i] = before.Records[i], record
 		plan.Title = "Change " + old.Name
@@ -210,7 +210,7 @@ func (s *service) planRemoveName(ctx context.Context, user store.User, c *nodeke
 	name := c.GetRemoveName().GetName()
 	i := recordIndex(before, name)
 	if i < 0 {
-		return nil, fault.Newf("There is no name %s.", name)
+		return nil, fault.Missing("There is no name %s.", name)
 	}
 	old, after := before.Records[i], before
 	after.Records = slices.Delete(slices.Clone(before.Records), i, i+1)

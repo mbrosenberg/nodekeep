@@ -20,7 +20,7 @@ export function RestorePage() {
         const title = item?.title ?? name
         return (
           <Page title={`Restore ${title}`} name={title} path={[{ title: 'Backups', link: { to: '/backups' } }]}>
-            {item?.backups.length ? <Restore item={item} /> : <Empty>There is no backup of {title}.</Empty>}
+            {item?.backups.length ? <Restore key={item.name} item={item} /> : <Empty>There is no backup of {title}.</Empty>}
             {item?.present && item.name !== '@node' && <Parts app={item} />}
           </Page>
         )
@@ -31,9 +31,10 @@ export function RestorePage() {
 
 function Restore({ item }: { item: BackupItem }) {
   const { backup, replace } = useSearch({ from: '/backups/$name' })
-  const show = useShow()
-  const choose = (search: { backup?: string; replace?: true }) => show({ backup, replace, ...search })
-  const chosen = item.backups.find(({ id }) => id === backup) ?? item.backups[0]
+  const choose = useShow<{ backup: string; replace: true }>()
+  // A new backup must not take the place of the one that somebody is about to restore.
+  const [newest] = useState(item.backups[0]?.id)
+  const chosen = item.backups.find(({ id }) => id === (backup ?? newest)) ?? item.backups[0]
   if (!chosen?.createTime) return null
   const node = item.name === '@node'
   const beside = item.present && !replace
@@ -49,7 +50,7 @@ function Restore({ item }: { item: BackupItem }) {
               ['Test', testOf(chosen)],
             ]}
           />
-          {!node && <ChangeButton word="Restore" subject={`${item.title} from ${when(chosen.createTime)}`} change={{ case: 'restoreApp', value: { id: chosen.id, beside } }} then={{ page: beside ? { to: '/apps' } : { to: '/apps/$name', params: { name: item.name } } }} />}
+          {!node && <ChangeButton word="Restore" subject={`${item.title} from ${when(chosen.createTime)}`} change={{ case: 'restoreApp', value: { id: chosen.id, beside } }} then={{ to: beside ? { to: '/apps' } : { to: '/apps/$name', params: { name: item.name } } }} />}
         </Section>
       }
     >

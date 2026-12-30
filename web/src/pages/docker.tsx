@@ -238,7 +238,7 @@ export function VolumeFilesPage() {
 export function VolumeFilePage() {
   const { name } = useParams({ from: '/docker/volumes/$name/file' })
   const { path = '', run } = useSearch({ from: '/docker/volumes/$name/file' })
-  const shown = useRunResult(run)
+  const shown = useRunResult(run, true)
   const folders = parent(path).split('/').filter(Boolean)
   const title = run ? (path.split('/').at(-1) ?? path) : 'Add file'
   return (

@@ -107,7 +107,7 @@ function Addresses({ app }: { app: App }) {
     )
   }
   return app.routes.map(({ host }) => (
-    <Link key={host} to="/routing/address" search={{ host, app: app.name }} className="link block">
+    <Link key={host} to="/routing/address" search={{ host }} className="link block">
       {host}
     </Link>
   ))
@@ -235,7 +235,7 @@ function RemoveApp({ app }: { app: App }) {
         <div className="flex-1 basis-72">
           <Toggle title="Delete its data and secrets too" text="Otherwise they stay, and an app with the same name uses them again." checked={data} onChange={setData} />
         </div>
-        <ChangeButton word="Remove" subject={app.title} change={{ case: 'removeApp', value: { name: app.name, deleteData: data } }} then={{ page: { to: '/apps' } }} />
+        <ChangeButton word="Remove" subject={app.title} change={{ case: 'removeApp', value: { name: app.name, deleteData: data } }} then={{ to: { to: '/apps' } }} />
       </div>
     </Section>
   )

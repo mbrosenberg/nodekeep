@@ -37,11 +37,10 @@ export function JobPage() {
 }
 
 function Editor({ job, playbooks, apps, timeZone }: { job: Job | undefined; playbooks: Playbook[]; apps: Workload[]; timeZone: string }) {
-  const [draft, setDraft] = useState<JobDraft>(() => {
-    const draft = draftOf(job?.settings)
-    return { ...draft, playbook: draft.playbook || (playbooks[0]?.name ?? ''), app: draft.app || (apps[0]?.name ?? '') }
-  })
-  const change = (part: Partial<JobDraft>) => setDraft({ ...draft, ...part })
+  const [chosen, setChosen] = useState<JobDraft>(() => draftOf(job?.settings))
+  // The lists can still change, and the form shows the first of each.
+  const draft = { ...chosen, playbook: chosen.playbook || (playbooks[0]?.name ?? ''), app: chosen.app || (apps[0]?.name ?? '') }
+  const change = (part: Partial<JobDraft>) => setChosen({ ...chosen, ...part })
   const { propose, cancel } = useForm({ to: '/automation' })
   const own = !job?.builtIn
   const title = job?.settings?.title ?? 'New job'
@@ -65,7 +64,7 @@ function Editor({ job, playbooks, apps, timeZone }: { job: Job | undefined; play
         text={job?.does ?? 'Runs one of your playbooks by itself.'}
         actions={
           <>
-            {job && own && <ChangeButton word="Remove" subject={title} change={{ case: 'removeJob', value: { name: job.name } }} then={{ page: { to: '/automation' }, leave: true }} />}
+            {job && own && <ChangeButton word="Remove" subject={title} change={{ case: 'removeJob', value: { name: job.name } }} then={{ leave: { to: '/automation' } }} />}
             {job && <ChangeButton word="Run" subject={title} change={{ case: 'runJob', value: { name: job.name } }} />}
             <Button word="Cancel" onClick={cancel} />
             <Button word="Save" submit disabled={propose.isPending || (own && playbooks.length === 0)} />

@@ -370,7 +370,7 @@ func (s *service) draftFix(ctx context.Context, rules []hardening.Rule) (fix, er
 func rulesOf(ids []string) ([]hardening.Rule, error) {
 	for _, id := range ids {
 		if _, ok := hardening.Find(id); !ok {
-			return nil, fault.New("There is no such rule.")
+			return nil, fault.Missing("There is no such rule.")
 		}
 	}
 	return slices.DeleteFunc(slices.Clone(hardening.Rules), func(rule hardening.Rule) bool { return !slices.Contains(ids, rule.ID) }), nil

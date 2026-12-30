@@ -1,4 +1,4 @@
-import { Navigate, Outlet, useRouterState } from '@tanstack/react-router'
+import { Navigate, Outlet, useRouter, useRouterState } from '@tanstack/react-router'
 import { isSignedOut } from '../api'
 import { StartPage } from '../pages/start'
 import { useSession } from '../pages/use-session'
@@ -7,13 +7,14 @@ import { Shell, VisitorShell } from './shell'
 
 /** Everything but the sign-in is for users who are signed in. */
 export function Root() {
-  const location = useRouterState({ select: (state) => state.location })
-  return location.pathname === '/sign-in' ? <Outlet /> : <SignedIn href={location.href} />
+  const signsIn = useRouterState({ select: (state) => state.location.pathname === '/sign-in' })
+  return signsIn ? <Outlet /> : <SignedIn />
 }
 
-function SignedIn({ href }: { href: string }) {
+function SignedIn() {
+  const router = useRouter()
   const session = useSession()
-  if (isSignedOut(session.error)) return <Navigate to="/sign-in" search={{ return_to: href }} />
+  if (isSignedOut(session.error)) return <Navigate to="/sign-in" search={{ return_to: router.state.location.href }} />
   return (
     <Load from={session}>
       {(session) =>

@@ -73,6 +73,46 @@ test('comes back from a run to where the user was', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'History' })).toBeVisible()
 })
 
+test('comes back to where the user has gone while a run was starting', async ({ page }) => {
+  await signIn(page, '/apps')
+  const menu = page.getByRole('navigation').first()
+  await menu.getByRole('link', { name: 'Platform' }).click()
+  let start = () => {}
+  const wait = new Promise<void>((resolve) => (start = resolve))
+  await page.route('**/PlanChange', async (route) => {
+    await wait
+    await route.continue()
+  })
+  await page.getByRole('button', { name: 'Restart CoreDNS' }).click()
+  await menu.getByRole('link', { name: 'Secrets' }).click()
+  await page.getByRole('link', { name: 'Add secret' }).click()
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.getByRole('heading', { name: 'Secrets', level: 1 })).toBeVisible()
+  start()
+  await ended(page, 'Restart CoreDNS')
+  await ok(page)
+  await expect(page.getByRole('heading', { name: 'Secrets', level: 1 })).toBeVisible()
+})
+
+test('keeps a run in the history when another one starts', async ({ page }) => {
+  await signIn(page, '/platform')
+  let start = () => {}
+  const wait = new Promise<void>((resolve) => (start = resolve))
+  await page.route('**/PlanChange', async (route) => {
+    await wait
+    await route.continue()
+  })
+  await page.getByRole('button', { name: 'Restart CoreDNS' }).click()
+  await page.getByRole('button', { name: 'Restart Traefik' }).click()
+  start()
+  const title = page.getByRole('heading', { name: /^Restart (CoreDNS|Traefik)$/, level: 1 })
+  await expect(title).toBeVisible()
+  await expect.poll(() => page.evaluate(() => (history.state as { __TSR_index: number }).__TSR_index)).toBe(2)
+  await page.goBack()
+  await expect(title).toBeVisible()
+  await expect(page).toHaveURL(/\/runs\//)
+})
+
 test('skips to the content without a step in the history', async ({ page }) => {
   await signIn(page, '/apps')
   await page.getByRole('navigation').first().getByRole('link', { name: 'Secrets' }).click()

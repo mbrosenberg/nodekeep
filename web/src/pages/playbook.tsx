@@ -1,5 +1,5 @@
 import { useMutation } from '@tanstack/react-query'
-import { useRouter, useSearch } from '@tanstack/react-router'
+import { useSearch } from '@tanstack/react-router'
 import { useState } from 'react'
 import { api, messageOf } from '../api'
 import type { AppSource } from '../gen/nodekeep/v1/app_pb'
@@ -12,6 +12,7 @@ import { Columns, Facts, Lines, Load, Note, Page, Section } from '../ui/parts'
 import { usePropose } from '../ui/propose'
 import { useNotice } from '../ui/notice-context'
 import { useSettled } from '../ui/use-settled'
+import { useLeave } from '../ui/way-back'
 import { LastRun, PlaybookState } from './automation'
 import { GitHub, Repositories } from './github'
 import { useReading } from './use-automation'
@@ -57,8 +58,8 @@ function NewPlaybook() {
   const [name, setName] = useState('')
   const [from, setFrom] = useState<'here' | 'github'>('here')
   const [text, setText] = useState<Text>({ content: start, path: '' })
-  const router = useRouter()
-  const propose = usePropose({ page: { to: '/automation/playbook', search: { name } } })
+  const cancel = useLeave({ to: '/automation/playbooks' })
+  const propose = usePropose({ to: { to: '/automation/playbook', search: { name } } })
   const ready = name !== '' && (from === 'here' || text.source !== undefined)
   return (
     <Page
@@ -66,7 +67,7 @@ function NewPlaybook() {
       path={[...path]}
       actions={
         <>
-          <Button word="Cancel" onClick={() => void router.navigate({ to: '/automation/playbooks' })} />
+          <Button word="Cancel" onClick={cancel} />
           <Button word="Save" disabled={!ready || propose.isPending} onClick={() => propose.mutate({ case: 'savePlaybook', value: { name, new: true, ...text } })} />
         </>
       }
@@ -132,13 +133,13 @@ function Existing({ data: { playbook, content, versions } }: { data: GetPlaybook
   const { version: shown = 0 } = useSearch({ from: '/automation/playbook' })
   const [text, setText] = useState<Text>({ content, source: playbook?.source, path: playbook?.path ?? '' })
   const [values, setValues] = useState<Record<string, string>>({})
-  const newest = versions[0]?.number ?? 0
-  const older = shown !== 0 && shown !== newest
-  // Saving makes a new version, also of an older one. This address stays with the one that it shows.
-  const propose = usePropose(shown ? { page: { to: '/automation/playbook', search: { name: playbook?.name } } } : undefined)
+  // Saving makes a new version, also of an older one. This address may stay with the one that it shows.
+  const propose = usePropose({ to: { to: '/automation/playbook', search: { name: playbook?.name } } })
   const fetch = useFetch(setText)
   if (!playbook) return null
   const { name, source } = playbook
+  const newest = versions[0]?.number ?? 0
+  const older = shown !== 0 && shown !== newest
   const changed = text.content !== content || older
   return (
     <Page
@@ -148,7 +149,7 @@ function Existing({ data: { playbook, content, versions } }: { data: GetPlaybook
       status={!older && <PlaybookState playbook={playbook} />}
       actions={
         <>
-          <ChangeButton word="Remove" subject={name} change={{ case: 'removePlaybook', value: { name } }} then={{ page: { to: '/automation/playbooks' } }} />
+          <ChangeButton word="Remove" subject={name} change={{ case: 'removePlaybook', value: { name } }} then={{ to: { to: '/automation/playbooks' } }} />
           {source && <Button word="Update" quiet label={`Update ${name} from GitHub`} disabled={fetch.isPending} onClick={() => fetch.mutate({ repository: source.repository, path: playbook.path })} />}
           {!changed && <Button word="Check" disabled={propose.isPending} onClick={() => propose.mutate({ case: 'checkPlaybook', value: { name, variables: values } })} />}
           {!changed && playbook.check && <Button word="Run" disabled={propose.isPending} onClick={() => propose.mutate({ case: 'runPlaybook', value: { name, variables: values } })} />}

@@ -23,7 +23,7 @@ export function SecurityOverviewPage() {
 
 function Overview({ data }: { data: ListVulnerabilitiesResponse }) {
   const { map } = useSearch({ from: '/security' })
-  const show = useShow()
+  const show = useShow<{ map: true; place: string }>()
   const [worst] = data.vulnerabilities
   const place = data.targets.find((target) => target.id === worst?.target)
   return (
@@ -46,7 +46,7 @@ function Overview({ data }: { data: ListVulnerabilitiesResponse }) {
       </RiskBand>
       <Section
         title="Where they are"
-        note={<Filters filters={['List', 'Map']} chosen={map ? 1 : 0} onChoose={(index) => show({ map: index === 1 || undefined })} />}
+        note={<Filters filters={['List', 'Map']} chosen={map ? 1 : 0} onChoose={(index) => show({ map: index === 1 || undefined, place: undefined })} />}
         actions={map ? <Legend entries={Object.values(riskLooks)} /> : <SeverityLegend />}
       >
         {map ? <RiskMap data={data} /> : <Places data={data} />}
@@ -151,7 +151,7 @@ const smallest = 1 / 40
 function RiskMap({ data }: { data: ListVulnerabilitiesResponse }) {
   const found = data.targets.filter((target) => totalOf(target) > 0)
   const { place } = useSearch({ from: '/security' })
-  const show = useShow()
+  const show = useShow<{ map: true; place: string }>()
   if (found.length === 0) return <Empty>No vulnerability.</Empty>
   const chosen = found.find((target) => target.id === place) ?? found.reduce((worst, target) => (target.risk > worst.risk ? target : worst))
   // The node has a hundred times more than a small image, and both have to be seen.
@@ -172,7 +172,7 @@ function RiskMap({ data }: { data: ListVulnerabilitiesResponse }) {
           look: lookOfRisk(target.risk),
         }))}
         chosen={chosen.id}
-        onChoose={(id) => show({ map: true, place: id })}
+        onChoose={(id) => show({ place: id })}
       />
       <Chosen target={chosen} items={data.vulnerabilities.filter((item) => item.target === chosen.id)} patches={data.patches} />
     </div>

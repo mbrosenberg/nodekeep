@@ -488,7 +488,7 @@ func (s *service) planRemovePasskey(ctx context.Context, _ store.User, c *nodeke
 	}
 	i := slices.IndexFunc(passkeys, func(passkey pocketid.Passkey) bool { return passkey.ID == request.GetPasskeyId() })
 	if i < 0 {
-		return nil, fault.New("There is no such passkey.")
+		return nil, fault.Missing("There is no such passkey.")
 	}
 	person := all.toProto(user)
 	plan, err := peoplePlan(ctx, "Remove the passkey "+passkeys[i].Name, "The passkey does not work any more.", s.samePerson(person, person, passkeys[i].ID),

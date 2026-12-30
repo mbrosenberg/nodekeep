@@ -148,7 +148,7 @@ export function SecretAccessPage() {
 
 export function SecretReadsPage() {
   const { problems } = useSearch({ from: '/secrets/reads' })
-  const show = useShow()
+  const show = useShow<{ problems: true }>()
   const reads = useCall(['secret-reads'], (signal) => api.listSecretReads({}, { signal }), { topics: [Topic.SECRETS, Topic.RUNS], every: 60 })
   return (
     <SecretsPage>
@@ -297,7 +297,7 @@ export function SecretPage() {
             actions={
               <>
                 <ChangeButton word="Show value" subject={`of ${secret.name}`} change={{ case: 'showSecret', value: { path, name } }} />
-                {secret.editable && <ChangeButton word="Remove" subject={secret.name} change={{ case: 'removeSecret', value: { path, name } }} then={{ page: { to: '/secrets' }, leave: true }} />}
+                {secret.editable && <ChangeButton word="Remove" subject={secret.name} change={{ case: 'removeSecret', value: { path, name } }} then={{ leave: { to: '/secrets' } }} />}
               </>
             }
           >

@@ -109,7 +109,7 @@ func (s Status) Of(item string) []Backup {
 func (s Status) Find(id string) (Backup, error) {
 	i := slices.IndexFunc(s.Backups, func(b Backup) bool { return b.ID == id })
 	if i < 0 {
-		return Backup{}, fault.New("There is no such backup any more.")
+		return Backup{}, fault.Missing("There is no such backup any more.")
 	}
 	return s.Backups[i], nil
 }

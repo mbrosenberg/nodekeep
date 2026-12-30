@@ -90,9 +90,9 @@ test('leads from a vulnerability to its patch', async ({ page }) => {
   await expect(page.getByText('It runs without root')).toBeVisible()
   await page.getByRole('button', { name: 'Apply patch Photos' }).click()
   await ended(page, 'Apply patch to Photos')
-  // The vulnerability is gone, so it leads to where it was opened.
+  // The vulnerability is gone, and nothing runs with the image any more where it was opened.
   await ok(page)
-  await expect(page).toHaveURL(/\/security\/place\?/)
+  await expect(page).toHaveURL(/\/security$/)
   await page.goto('/security/cves/CVE-2099-0101')
   await expect(page.getByText('This node does not have this vulnerability any more.')).toBeVisible()
 })

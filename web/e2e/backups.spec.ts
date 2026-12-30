@@ -2,14 +2,15 @@ import { expect, test } from '@playwright/test'
 import { agree, ended, ok, signIn } from './node'
 
 test('sets up backups, makes one, and restores an app from it', async ({ page }) => {
-  await signIn(page, '/backups')
+  await signIn(page, '/apps')
+  await page.getByRole('navigation').first().getByRole('link', { name: 'Backups' }).click()
   await page.getByRole('radio', { name: /^A disk/ }).check()
   await expect(page.getByRole('combobox', { name: 'Disk' })).toContainText('USB disk backup')
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Set up backups')
   await expect(page.getByRole('region', { name: 'Recovery key' })).toContainText('fake-recovery-key')
 
-  await page.goto('/backups')
+  await ok(page)
   await expect(page.getByText('There is no backup yet')).toBeVisible()
   await page.getByRole('button', { name: 'Back up everything' }).click()
   await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible({ timeout: 40_000 })

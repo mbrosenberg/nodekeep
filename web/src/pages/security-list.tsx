@@ -28,7 +28,6 @@ interface FilteredProps<T, Row> {
 
 /** Lets somebody choose what a list about security shows. */
 export function Filtered<T, Row>({ items, targets, factsOf, only, none = '', search, rowsOf, children }: FilteredProps<T, Row>) {
-  const show = useShow()
   const filter = useSecurityFilter()
   const workloads = useWorkloads().data
   const wanted = useDeferredValue(filter)
@@ -44,7 +43,7 @@ export function Filtered<T, Row>({ items, targets, factsOf, only, none = '', sea
   )
   const shown = useMemo(() => children(lists.find(({ severity }) => severity === wanted.severity)?.rows ?? []), [lists, wanted, children])
 
-  const change = (changed: SecurityFilter) => show({ ...filter, ...changed })
+  const change = useShow<SecurityFilter>()
   return (
     <>
       <div role="search" aria-label="Filter" className="flex flex-wrap items-center gap-2">

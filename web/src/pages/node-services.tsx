@@ -38,7 +38,7 @@ function ServicePower({ service, compact }: { service: NodeService; compact?: bo
 
 export function ServicesPage() {
   const { text = '' } = useSearch({ from: '/nodes/services' })
-  const show = useShow()
+  const show = useShow<{ text: string }>()
   const wanted = text.toLowerCase()
   return (
     <NodeFrame>

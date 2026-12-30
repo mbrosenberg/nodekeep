@@ -1,12 +1,13 @@
 import { type FormEvent, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useNavigate, useSearch } from '@tanstack/react-router'
+import { useSearch } from '@tanstack/react-router'
 import { api, messageOf } from '../api'
 import type { App, DraftAppResponse } from '../gen/nodekeep/v1/app_pb'
-import { Button, ButtonLink } from '../ui/action'
+import { Button } from '../ui/action'
 import { Choice, CodeField, Fields, TextField, Toggle } from '../ui/form'
 import { Load, Note, Page, Section } from '../ui/parts'
 import { usePropose } from '../ui/propose'
+import { useLeave } from '../ui/way-back'
 import { callbacksIn } from './callbacks'
 import { Findings } from './compose-check'
 import { GitHub, Repositories } from './github'
@@ -24,10 +25,10 @@ export function AddAppPage() {
 
 /** Makes an app of a container that nobody manages. */
 function TakeOver({ container }: { container: string }) {
-  const navigate = useNavigate()
+  const back = useLeave({ to: '/docker/unmanaged' })
   // The user edits the proposal, so it must not change on its own.
   const draft = useQuery({ queryKey: ['take-over', container], queryFn: ({ signal }) => api.draftApp({ source: { case: 'container', value: container } }, { signal }), staleTime: Infinity, gcTime: 0 })
-  if (draft.data?.app) return <SetUpApp app={draft.data.app} draft={draft.data} takeOver={container} onBack={() => void navigate({ to: '/docker/unmanaged' })} />
+  if (draft.data?.app) return <SetUpApp app={draft.data.app} draft={draft.data} takeOver={container} onBack={back} />
   return (
     <Page title={`Take over ${container}`} path={[{ title: 'Docker', link: { to: '/docker/unmanaged' } }]}>
       <Load from={draft}>{() => null}</Load>
@@ -54,6 +55,7 @@ const kinds = [
 ] as const
 
 function Choose({ onChoose, busy }: { onChoose: (source: Source) => void; busy: boolean }) {
+  const cancel = useLeave({ to: '/apps' })
   const [kind, setKind] = useState<Source['case']>('repository')
   const [value, setValue] = useState<Record<Source['case'], string>>({ repository: '', image: '', compose: '' })
   const set = (text: string) => setValue({ ...value, [kind]: text })
@@ -78,7 +80,7 @@ function Choose({ onChoose, busy }: { onChoose: (source: Source) => void; busy: 
           </Section>
         )}
         <div className="flex gap-3">
-          <ButtonLink word="Cancel" to="/apps" />
+          <Button word="Cancel" onClick={cancel} />
           <Button word="Continue" submit disabled={!value[kind].trim() || busy} />
         </div>
       </form>
@@ -104,8 +106,8 @@ function SetUpApp({ app, draft, takeOver, onBack }: { app: App; draft: DraftAppR
   const [address, setAddress] = useState(suggested !== undefined)
   const [route, setRoute] = useState({ ...draftOf(suggested), internet: false })
   const [keepPorts, setKeepPorts] = useState(false)
-  const propose = usePropose({ page: { to: '/apps/$name', params: { name: app.name } } })
-  const navigate = useNavigate()
+  const propose = usePropose({ to: { to: '/apps/$name', params: { name: app.name } } })
+  const cancel = useLeave({ to: '/apps' })
   const composition = useComposition(app.name, compose, app)
   const found = composition.data
   // The draft may know no container, and the user can rename one in the file.
@@ -195,7 +197,7 @@ function SetUpApp({ app, draft, takeOver, onBack }: { app: App; draft: DraftAppR
           </div>
         </Section>
         <div className="flex gap-3">
-          <Button word="Cancel" onClick={() => void navigate({ to: '/apps' })} />
+          <Button word="Cancel" onClick={cancel} />
           <Button word="Back" onClick={onBack} />
           <Button word="Save" submit disabled={!found || found.error !== '' || propose.isPending} />
         </div>

@@ -202,7 +202,7 @@ function Access({ person }: { person: Person }) {
       <div className="flex flex-wrap gap-3">
         <PasskeyLink person={person} />
         <ChangeButton word="Sign out" subject={person.name} change={{ case: 'signOutPerson', value: { id: person.id } }} />
-        <ChangeButton word="Remove" subject={person.name} change={{ case: 'removePerson', value: { id: person.id } }} then={{ page: { to: '/people' }, leave: true }} />
+        <ChangeButton word="Remove" subject={person.name} change={{ case: 'removePerson', value: { id: person.id } }} then={{ leave: { to: '/people' } }} />
       </div>
     </>
   )

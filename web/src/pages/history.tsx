@@ -50,7 +50,7 @@ function byDay(entries: HistoryEntry[]) {
 
 export function HistoryPage() {
   const { text = '' } = useSearch({ from: '/history' })
-  const show = useShow()
+  const show = useShow<{ text: string }>()
   const query = useSettled(text.trim())
   const history = useInfiniteQuery({
     queryKey: ['history', query],

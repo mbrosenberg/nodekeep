@@ -37,14 +37,13 @@ export function HardeningPage() {
 
 function Rules({ data }: { data: ListHardeningResponse }) {
   const filter = useSearch({ from: '/security/hardening' })
-  const show = useShow()
   const [chosen, setChosen] = useState<string[]>([])
   const found = rulesIn(data.rules, filter)
   const shown = found.filter((stateFilters.find(({ state }) => state === filter.state) ?? stateFilters[0]).matches)
   const fixable = shown.filter(canFix)
   // A fix or a filter can take one away while it is chosen.
   const selected = shown.filter((rule) => isOpen(rule) && chosen.includes(rule.id))
-  const change = (changed: HardeningFilter) => show({ ...filter, ...changed })
+  const change = useShow<HardeningFilter>()
   const choose = (rules: HardeningRule[], checked: boolean) => {
     const ids = idsOf(rules)
     const others = chosen.filter((id) => !ids.includes(id))
