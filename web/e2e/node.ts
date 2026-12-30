@@ -18,7 +18,8 @@ export async function scan(page: Page) {
 /** Waits until the run of a change has ended. */
 export async function ended(page: Page, title: string | RegExp, { status = 'succeeded', timeout = 20_000 } = {}) {
   await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible()
-  await expect(page.getByRole('main').getByText(status, { exact: true })).toBeVisible({ timeout })
+  // A step can also have failed, below the header.
+  await expect(page.getByRole('main').locator('header').getByText(status, { exact: true })).toBeVisible({ timeout })
 }
 
 /** Agrees that everything still works, and waits until the run has ended. */
