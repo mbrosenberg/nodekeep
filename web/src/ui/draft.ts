@@ -14,12 +14,20 @@ interface Changes {
 /** Only in memory, because forms hold passwords and tokens. */
 let kept: Changes[] = []
 
-export const changesOf = (index: number, form: string): object => kept.find((changes) => changes.index === index && changes.form === form)?.fields ?? {}
+const isOf = (index: number, form: string) => (changes: Changes) => changes.index === index && changes.form === form
+
+export const changesOf = (index: number, form: string): object => kept.find(isOf(index, form))?.fields ?? {}
 
 /** Keeps what somebody has changed. No run has saved that yet. */
 export function keepChanges(index: number, form: string, fields: object) {
-  const before = changesOf(index, form)
-  kept = [...kept.filter((changes) => changes.index !== index || changes.form !== form), { index, form, fields: { ...before, ...fields } }]
+  const isThis = isOf(index, form)
+  kept = [...kept.filter((changes) => !isThis(changes)), { index, form, fields: { ...changesOf(index, form), ...fields } }]
+}
+
+/** Says which run saves a form. */
+function markSaved(index: number, form: string, run: string) {
+  const isThis = isOf(index, form)
+  kept = kept.map((changes) => (isThis(changes) ? { ...changes, run } : changes))
 }
 
 /** Forgets the forms of entries that nobody can go back to. */
@@ -51,8 +59,6 @@ export function useDraft<Fields extends object>(name: string, start: Fields) {
       setDraft((draft) => ({ ...draft, ...fields }))
     },
     /** Says which run saves the form. Once it has succeeded, the changes are forgotten. */
-    savedBy: (run: string) => {
-      kept = kept.map((changes) => (changes.index === index && changes.form === name ? { ...changes, run } : changes))
-    },
+    savedBy: (run: string) => markSaved(index, name, run),
   }
 }
