@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
@@ -43,11 +45,11 @@ func (s *service) planScan(ctx context.Context, _ store.User, c *nodekeepv1.Chan
 			return nil, fault.Newf("%s does not run here.", id)
 		}
 	}
-	plan := &change.Plan{Title: "Scan everything", ReadOnly: true, Locks: []string{scanLock}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_SECURITY}}
-	plan.Steps = []change.Step{{Title: "Get the list of vulnerabilities", Do: func(ctx context.Context, run *change.Run) error {
-		return s.Scanner.Prepare(ctx, run.Log)
-	}}}
 	all := len(request.GetTargets()) == 0
+	if all {
+		chosen = targets
+	}
+	plan := &change.Plan{Title: "Scan everything", ReadOnly: true, Locks: []string{scanLock}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_SECURITY}}
 	switch {
 	case request.GetVersionsOnly():
 		plan.Title = "Look for new versions"
@@ -58,40 +60,58 @@ func (s *service) planScan(ctx context.Context, _ store.User, c *nodekeepv1.Chan
 		}
 	}
 	if !request.GetVersionsOnly() {
-		for _, target := range targets {
-			if all || slices.Contains(chosen, target) {
-				plan.Steps = append(plan.Steps, s.scanStep(target))
-			}
+		plan.Steps = append(plan.Steps, change.Step{Title: "Get the list of vulnerabilities", Do: func(ctx context.Context, run *change.Run) error {
+			return s.Scanner.Prepare(ctx, run.Log)
+		}})
+		for _, target := range chosen {
+			plan.Steps = append(plan.Steps, s.scanStep(target))
 		}
 	}
-	if all {
-		plan.Steps = append(plan.Steps,
-			change.Step{Title: "Look for new packages", Do: s.findUpgrades},
-			change.Step{Title: "Look for new images", Do: func(ctx context.Context, run *change.Run) error {
-				for _, target := range targets {
-					if len(target.workloads) == 0 || s.isServer(target) {
-						continue
+	var unknown []string // what Nodekeep could not ask about
+	step := func(title string, targets []*target, find func(context.Context, *target, *change.Run) error) {
+		if len(targets) == 0 {
+			return
+		}
+		plan.Steps = append(plan.Steps, change.Step{Title: title, Do: func(ctx context.Context, run *change.Run) error {
+			for _, target := range targets {
+				if err := find(ctx, target, run); err != nil {
+					if ctx.Err() != nil {
+						return err
 					}
-					if err := s.findImage(ctx, target, !request.GetVersionsOnly(), run); err != nil {
-						if ctx.Err() != nil {
-							return err
-						}
-						run.Warn(target.image + ": " + err.Error())
-					}
+					run.Warn(target.title + ": " + err.Error())
+					unknown = append(unknown, target.title)
 				}
-				return nil
-			}},
-		)
+			}
+			return nil
+		}})
+	}
+	var node, images []*target
+	for _, target := range chosen {
+		if target.kind == nodekeepv1.TargetKind_TARGET_KIND_NODE {
+			node = append(node, target)
+		} else if target.canUpdate() {
+			images = append(images, target)
+		}
+	}
+	step("Look for new packages", node, func(ctx context.Context, _ *target, run *change.Run) error {
+		return s.findUpgrades(ctx, run.Log)
+	})
+	step("Look for new images", images, func(ctx context.Context, target *target, run *change.Run) error {
+		return s.findImage(ctx, target, !request.GetVersionsOnly(), run)
+	})
+	if request.GetVersionsOnly() {
+		plan.Steps = append(plan.Steps, change.Step{Title: "Compare them with what runs", Do: func(ctx context.Context, run *change.Run) error {
+			return s.summarizeVersions(ctx, chosen, unknown, run)
+		}})
+		return plan, nil
 	}
 	plan.Steps = append(plan.Steps, change.Step{Title: "Look for known attacks", Do: func(ctx context.Context, run *change.Run) error {
-		if !request.GetVersionsOnly() {
-			if err := s.findThreats(ctx); err != nil {
-				run.Warn(err.Error())
-			}
-			if all {
-				if err := s.endScan(ctx); err != nil {
-					return err
-				}
+		if err := s.findThreats(ctx); err != nil {
+			run.Warn(err.Error())
+		}
+		if all {
+			if err := s.endScan(ctx); err != nil {
+				return err
 			}
 		}
 		return s.summarizeScan(ctx, run)
@@ -102,17 +122,12 @@ func (s *service) planScan(ctx context.Context, _ store.User, c *nodekeepv1.Chan
 // endScan stores that everything was scanned, and forgets images that are gone for long.
 func (s *service) endScan(ctx context.Context) error {
 	now := time.Now().UTC()
-	for _, kind := range []string{factReport, factDetails, factNewer, factNews, factSeen} {
+	for _, kind := range []string{factReport, factDetails, factNewer, factNews, factAnnounced, factSeen} {
 		if err := s.Store.ForgetFacts(ctx, kind, now.Add(-copyLifetime)); err != nil {
 			return err
 		}
 	}
 	return s.Store.SaveFact(ctx, factScan, "all", now)
-}
-
-// isServer reports whether an image is that of the web interface, which comes with Nodekeep.
-func (s *service) isServer(t *target) bool {
-	return t.belongsTo(platform.Nodekeep)
 }
 
 func (s *service) scanStep(target *target) change.Step {
@@ -168,20 +183,9 @@ func (s *service) scanTarget(ctx context.Context, target *target) error {
 	)
 }
 
-func (s *service) findUpgrades(ctx context.Context, run *change.Run) error {
-	if err := s.Packages.Refresh(ctx, run.Log); err != nil {
-		if ctx.Err() != nil {
-			return err
-		}
-		run.Warn(err.Error())
-	}
-	if err := s.saveUpgrades(ctx); err != nil {
-		if ctx.Err() != nil {
-			return err
-		}
-		run.Warn(err.Error()) // The images are worth it.
-	}
-	return nil
+// findUpgrades downloads the lists of the packages, and stores what is newer.
+func (s *service) findUpgrades(ctx context.Context, log func(string)) error {
+	return errors.Join(s.Packages.Refresh(ctx, log), s.saveUpgrades(ctx))
 }
 
 // saveUpgrades stores what apt would install, and what still uses older packages.
@@ -202,35 +206,46 @@ func (s *service) savePending(ctx context.Context) error {
 	return s.Store.SaveFact(ctx, factPending, nodeTarget, pending)
 }
 
-// findImage looks for an image that can replace that of a target, and scans it in its
-// registry. again tells that the list of vulnerabilities may have changed.
-func (s *service) findImage(ctx context.Context, target *target, again bool, run *change.Run) error {
-	newer, err := s.newerImage(ctx, target)
+// compareImage returns the image that can replace that of a target, and the one that was known
+// before. It forgets one that is gone.
+func (s *service) compareImage(ctx context.Context, target *target) (newer, before newerImage, err error) {
+	newer, err = s.newerImage(ctx, target)
 	if err != nil {
-		return err
+		return newer, before, err
 	}
 	if newer.Image == "" {
-		return s.Store.RemoveFact(ctx, factNewer, target.fact())
+		return newer, before, s.Store.RemoveFact(ctx, factNewer, target.version())
 	}
-	before, err := store.OptionalFact[newerImage](ctx, s.Store, factNewer, target.fact())
-	if err != nil {
+	before, err = store.OptionalFact[newerImage](ctx, s.Store, factNewer, target.version())
+	return newer, before, err
+}
+
+// findImage looks for an image that can replace that of a target, and scans it in its
+// registry. again tells that the list of vulnerabilities is new.
+func (s *service) findImage(ctx context.Context, target *target, again bool, run *change.Run) error {
+	newer, before, err := s.compareImage(ctx, target)
+	if err != nil || newer.Image == "" {
 		return err
 	}
-	if before.Digest != newer.Digest || before.Image != newer.Image {
-		// A job may wait for it.
-		for _, w := range target.workloads {
-			if w.service == nil {
-				if err := s.Store.SaveFact(ctx, factNews, w.name, time.Now()); err != nil {
-					return err
-				}
+	for _, w := range target.workloads {
+		if w.service == nil {
+			if err := s.announce(ctx, w.name, newer); err != nil {
+				return err
 			}
 		}
 	}
 	if before.Digest == newer.Digest && before.Remaining != nil && !again {
-		return s.Store.SaveFact(ctx, factNewer, target.fact(), before)
+		newer.Remaining = before.Remaining
+		return s.Store.SaveFact(ctx, factNewer, target.version(), newer)
 	}
 	run.Log("Scan " + newer.Image)
-	report, err := s.Scanner.Remote(ctx, platform.Pin{Digest: newer.Digest}.Reference(newer.Image))
+	var report scan.Report
+	if !again {
+		err = s.Scanner.Prepare(ctx, run.Log)
+	}
+	if err == nil {
+		report, err = s.Scanner.Remote(ctx, platform.Pin{Digest: newer.Digest}.Reference(newer.Image))
+	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -242,7 +257,47 @@ func (s *service) findImage(ctx context.Context, target *target, again bool, run
 			newer.Remaining = append(newer.Remaining, finding.ID)
 		}
 	}
-	return s.Store.SaveFact(ctx, factNewer, target.fact(), newer)
+	return s.Store.SaveFact(ctx, factNewer, target.version(), newer)
+}
+
+// announce lets the jobs start that wait for a new version of an app. They do not start again
+// for the same one, for example after somebody has gone back to an older version.
+func (s *service) announce(ctx context.Context, app string, newer newerImage) error {
+	name := app + " " + readImage(newer.Image).Name()
+	known, err := store.OptionalFact[string](ctx, s.Store, factAnnounced, name)
+	if err != nil {
+		return err
+	}
+	if known != newer.Digest {
+		if err := s.Store.SaveFact(ctx, factNews, app, time.Now()); err != nil {
+			return err
+		}
+	}
+	return s.Store.SaveFact(ctx, factAnnounced, name, newer.Digest)
+}
+
+// lookForVersions looks for new packages and images without a run, and reports whether there
+// is an image that nobody knows yet.
+func (s *service) lookForVersions(ctx context.Context) (bool, error) {
+	targets, err := s.scanTargets(ctx)
+	if err != nil {
+		return false, err
+	}
+	problems := []error{s.findUpgrades(ctx, func(string) {})}
+	found := false
+	for _, target := range targets {
+		if !target.canUpdate() {
+			continue
+		}
+		newer, before, err := s.compareImage(ctx, target)
+		if err != nil {
+			problems = append(problems, fmt.Errorf("%s: %w", target.image, err))
+			continue
+		}
+		found = found || newer.Image != before.Image || newer.Digest != before.Digest
+	}
+	s.Events.Publish(nodekeepv1.Topic_TOPIC_SECURITY)
+	return found, errors.Join(problems...)
 }
 
 // newerImage returns the image that can replace that of a target, or none.
@@ -265,9 +320,11 @@ func (s *service) newerImage(ctx context.Context, target *target) (newerImage, e
 	if len(digests) == 0 { // It was built here.
 		return newerImage{}, nil
 	}
-	tags, err := s.Apps.Registry.Tags(ctx, reference)
-	if err != nil {
-		return newerImage{}, err
+	var tags []string
+	if registry.IsVersion(reference.Tag) {
+		if tags, err = s.Apps.Registry.Tags(ctx, reference); err != nil {
+			return newerImage{}, err
+		}
 	}
 	after := registry.After(reference.Tag, tags)
 	next := after.Same
@@ -308,6 +365,43 @@ func (s *service) findThreats(ctx context.Context) error {
 		return err
 	}
 	return errors.Join(err, s.Store.SaveFact(ctx, factThreats, "all", threats))
+}
+
+// summarizeVersions says which newer versions there are for some targets. Nodekeep could not
+// ask about the unknown ones.
+func (s *service) summarizeVersions(ctx context.Context, targets []*target, unknown []string, run *change.Run) error {
+	view, err := s.security(ctx)
+	if err != nil {
+		return err
+	}
+	var found []string
+	for _, wanted := range targets {
+		target := view.target(wanted.id)
+		switch {
+		case target == nil: // It is gone since.
+		case target.kind == nodekeepv1.TargetKind_TARGET_KIND_NODE:
+			packages := 0
+			for _, patch := range view.patches {
+				if patch.target == target {
+					packages++
+				}
+			}
+			if packages > 0 {
+				found = append(found, text.Count(packages, "patch", "patches")+" for the node")
+			}
+		case target.update != nil:
+			found = append(found, target.title+" "+cmp.Or(target.update.to, "built again"))
+		}
+	}
+	var sentences []string
+	if len(found) > 0 {
+		sentences = append(sentences, "There is something newer: "+strings.Join(found, ", ")+".")
+	}
+	if len(unknown) > 0 {
+		sentences = append(sentences, "Nodekeep could not check "+strings.Join(unknown, ", ")+". The log says why.")
+	}
+	run.SetSummary(cmp.Or(strings.Join(sentences, " "), "There is nothing newer."))
+	return nil
 }
 
 // summarizeScan says in a sentence what is known now.

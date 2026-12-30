@@ -70,8 +70,8 @@ test('turns a job of Nodekeep off, and on again', async ({ page }) => {
   await signIn(page, '/automation')
   await expect(page.getByRole('region', { name: 'Next 24 hours' })).toContainText('Backup')
   const row = page.getByRole('row', { name: /^New versions/ })
-  await expect(row).toContainText('Every 12 hours')
-  for (const [state, starts] of [['off', 'Off'], ['on', 'Every 12 hours']] as const) {
+  await expect(row).toContainText('Every hour')
+  for (const [state, starts] of [['off', 'Off'], ['on', 'Every hour']] as const) {
     await page.getByRole('link', { name: 'New versions' }).click()
     await page.getByRole('checkbox', { name: /^On/ }).setChecked(state === 'on')
     await page.getByRole('button', { name: 'Save' }).click()

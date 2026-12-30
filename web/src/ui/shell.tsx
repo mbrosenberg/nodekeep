@@ -161,7 +161,7 @@ function TopBar({ session }: { session: GetSessionResponse }) {
       <span className="flex items-center gap-2.5">
         <span aria-hidden="true" className={`size-2 rounded-full ${load ? 'bg-good' : 'bg-muted'}`} />
         {session.node?.name}
-        <span className="text-muted">{session.node?.operatingSystem}</span>
+        <span className="text-muted whitespace-nowrap max-xl:hidden">{session.node?.operatingSystem}</span>
       </span>
       <Search pages={pages} />
       {load && (

@@ -126,3 +126,15 @@ test('updates an app from the list of apps', async ({ page }) => {
   await page.getByRole('button', { name: 'Undo' }).click()
   await ended(page, 'Undo: Update Photos')
 })
+
+test('looks for newer versions of one app, and of all', async ({ page }) => {
+  await signIn(page, '/apps/recipes')
+  await page.getByRole('button', { name: 'Check for new versions' }).click()
+  await ended(page, 'Look for new versions')
+  await expect(page.getByText('There is nothing newer.')).toBeVisible()
+  await page.goto('/apps')
+  await page.getByRole('button', { name: 'Check for new versions' }).click()
+  await ended(page, 'Look for new versions')
+  await page.goto('/apps/photos')
+  await expect(page.getByRole('button', { name: 'Update Photos' })).toBeVisible()
+})

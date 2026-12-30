@@ -15,7 +15,7 @@ import { Memory } from './memory'
 import { Power } from './power'
 import { accessOf, addressOf } from './routes'
 import { ContainerCounts } from './severity'
-import { UpdateButton } from './update'
+import { CheckVersions, UpdateButton } from './update'
 import { useGroups } from './use-people'
 import { useWorkloads } from './use-workloads'
 import { Warnings } from './warnings'
@@ -44,6 +44,7 @@ function AppPage({ children }: { children: (shown: Shown) => ReactNode }) {
     <Load from={app}>
       {(app) => {
         const state = workload && stateOfAll(workload.containers)
+        const containers = workload?.containers.map(({ name }) => name)
         const route = app.routes[0]
         return (
           <Page
@@ -53,7 +54,8 @@ function AppPage({ children }: { children: (shown: Shown) => ReactNode }) {
             text={route?.host}
             actions={
               <>
-                {workload && <UpdateButton subject={app.title} workload={name} containers={workload.containers.map(({ name }) => name)} />}
+                {containers && <UpdateButton subject={app.title} workload={name} containers={containers} />}
+                {containers && <CheckVersions containers={containers} />}
                 {workload && <Power subject={app.title} workload={name} containers={workload.containers} canStop={workload.canStop} />}
                 {route && <ServerLink word="Open" href={addressOf(route.host)} label={`Open ${app.title}`} away />}
               </>
