@@ -1,14 +1,14 @@
-import { api, Topic, useCall } from '../api'
 import { type Disk, DiskHealth, type StorageUse } from '../gen/nodekeep/v1/node_pb'
 import { bytes, count, sum } from '../ui/format'
 import { Columns, Empty, Lines, Load, Meter, Section, Status, Table } from '../ui/parts'
 import type { Tone } from '../ui/tone'
 import { CleanUpNode } from './disk-note'
 import { NodeFrame } from './node'
+import { useStorage } from './use-storage'
 import { useVolumeSizes } from './use-volume-sizes'
 
 export function StoragePage() {
-  const storage = useCall(['storage'], (signal) => api.getStorage({}, { signal }), { topics: [Topic.NODE, Topic.DOCKER] })
+  const storage = useStorage()
   return (
     <NodeFrame>
       <Load from={storage}>

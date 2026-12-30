@@ -44,6 +44,7 @@ test('warns of a disk that is nearly full, and leads to what uses it', async ({ 
   const note = page.getByRole('main').getByText('The disk is nearly full')
   await expect(note).toBeVisible()
   await expect(page.getByRole('main').getByRole('button', { name: 'Clean up the node' })).toBeVisible()
+  await expect(page.getByRole('main').getByRole('link', { name: 'Show what uses the disk' })).toBeVisible()
   await expect(bar.getByText('nearly full')).toHaveCount(1)
   await bar.getByRole('link', { name: 'DISK 95 % nearly full' }).click()
   await expect(page).toHaveURL('/nodes/storage')

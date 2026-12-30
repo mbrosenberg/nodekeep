@@ -10,12 +10,22 @@ export function BackupTime({ item }: { item: BackupItem }) {
   const time = item.backups[0]?.createTime
   return (
     <>
-      {time && (item.overdue ? <Status tone="high">{`${when(time)}, too old`}</Status> : when(time))}
+      {time && when(time)}
+      {time && item.overdue && (
+        <span className="block">
+          <Status tone="high">Too old</Status>
+        </span>
+      )}
       {!time && !item.problem && <Status tone="high">None yet</Status>}
       {item.problem && (
         <>
-          <Status tone="critical">{`Failed${item.problemTime ? ` ${when(item.problemTime)}` : ''}`}</Status>
-          <span className="text-muted block font-sans break-words">{item.problem}</span>
+          <span className="block">
+            <Status tone="critical">Failed</Status>
+          </span>
+          <span className="text-muted block font-sans break-words">
+            {item.problemTime && `${when(item.problemTime)}: `}
+            {item.problem}
+          </span>
         </>
       )}
     </>

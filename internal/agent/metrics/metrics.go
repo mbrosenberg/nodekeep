@@ -115,14 +115,29 @@ func (r *Recorder) save() {
 // take returns the use of now.
 func (r *Recorder) take(ctx context.Context) use {
 	now := time.Now()
-	fresh := use{}
-	if status, err := r.Host.Collect(ctx); err == nil {
-		fresh[""] = Sample{now, float32(status.CPUPercent), status.Memory.Total - status.Memory.Available}
-	}
+	status, err := r.Host.Collect(ctx)
 	// Docker may not run, or not be installed yet.
 	containers, _ := r.Docker.Containers(ctx)
+	fresh := r.used(now, containers)
+	if err == nil {
+		fresh[""] = Sample{now, float32(status.CPUPercent), status.Memory.Total - status.Memory.Available}
+	}
+	return fresh
+}
+
+// used returns the use of containers.
+func (r *Recorder) used(now time.Time, containers []docker.Container) use {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	fresh := use{}
 	for _, container := range containers {
 		if container.CPUPercent == nil && container.MemoryBytes == nil {
+			// Docker was too slow to say it. A missing sample would look as if an app with
+			// several containers had suddenly used less.
+			if series := r.samples[container.Name]; container.State == "running" && len(series) > 0 {
+				last := series[len(series)-1]
+				fresh[container.Name] = Sample{now, last.CPU, last.Memory}
+			}
 			continue
 		}
 		sample := Sample{Time: now}

@@ -1,6 +1,7 @@
 package metrics
 
 import (
+	"maps"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -9,6 +10,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 )
 
 // fill lets a recorder take a sample every minute, whose CPU use counts up.
@@ -87,6 +90,20 @@ func TestTogether(t *testing.T) {
 	}
 	if got := r.Of(Day, "wiki-web", "wiki-db"); got != nil {
 		t.Errorf("wiki = %+v", got)
+	}
+}
+
+func TestSlowDocker(t *testing.T) {
+	r := &Recorder{}
+	now := time.Now()
+	r.add(now.Add(-time.Minute), use{"photos-web": {now.Add(-time.Minute), 2, 100}, "photos-db": {now.Add(-time.Minute), 1, 50}})
+	memory := uint64(120)
+	got := r.used(now, []docker.Container{{Name: "photos-web", State: "running", MemoryBytes: &memory}, {Name: "photos-db", State: "running"}, {Name: "wiki", State: "running"}})
+	if want := (use{"photos-web": {now, 0, 120}, "photos-db": {now, 1, 50}}); !maps.Equal(got, want) {
+		t.Errorf("used() = %+v, want %+v", got, want)
+	}
+	if got := r.used(now, []docker.Container{{Name: "photos-db", State: "exited"}}); len(got) != 0 {
+		t.Errorf("a container that has ended uses %+v", got)
 	}
 }
 

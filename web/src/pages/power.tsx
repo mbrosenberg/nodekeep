@@ -11,7 +11,7 @@ interface PowerProps {
   single?: boolean
   canStop: boolean
   compact?: boolean
-  /** Only the button that somebody needs the most, or only the others. */
+  /** Only the button that somebody needs first, or only the others. */
   part?: 'first' | 'others'
 }
 
@@ -20,10 +20,14 @@ export function Power({ subject, workload, containers, single, canStop, compact,
   const value = { workload, container: single ? (containers[0]?.name ?? '') : '' }
   const props = { subject, compact }
   const running = containers.some(runs)
+  // Others can have stopped because they have done their job.
+  const failed = containers.some(({ failed }) => failed)
+  const start = !containers.every(runs) && <ChangeButton key="start" word="Start" change={{ case: 'start', value }} {...props} />
   const buttons = [
-    !containers.every(runs) && <ChangeButton key="start" word="Start" change={{ case: 'start', value }} {...props} />,
+    failed && start,
     running && <ChangeButton key="restart" word="Restart" change={{ case: 'restart', value }} {...props} />,
     running && canStop && <ChangeButton key="stop" word="Stop" change={{ case: 'stop', value }} {...props} />,
+    !failed && start,
   ].filter(Boolean)
   return part === 'first' ? buttons[0] : part === 'others' ? buttons.slice(1) : buttons
 }

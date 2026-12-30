@@ -191,13 +191,13 @@ test('shows how busy an app was, and whether its last backup works', async ({ pa
 
   backups = { target: { title: 'a disk' }, items: [{ ...item, problem: 'The disk is not there.', problemTime: time, backups: [{ id: 'one', createTime: time, testTime: time }] }] }
   await page.reload()
-  await expect(backup).toContainText(/Failed .*The disk is not there\./)
+  await expect(backup).toContainText(/Failed.*The disk is not there\./)
   await expect(backup).toContainText('Restored and compared')
   await expect(backup.getByRole('button', { name: 'Back up Photos' })).toBeVisible()
 
   backups = { target: { title: 'a disk' }, items: [{ ...item, overdue: true, backups: [{ id: 'one', createTime: time, testTime: time, testProblem: 'A file is missing.' }] }] }
   await page.reload()
-  await expect(backup).toContainText('too old')
+  await expect(backup).toContainText('Too old')
   await expect(backup).toContainText('Failed: A file is missing.')
   await backup.getByRole('link', { name: 'Restore Photos' }).click()
   await expect(page).toHaveURL('/backups/photos')
