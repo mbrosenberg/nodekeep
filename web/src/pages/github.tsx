@@ -1,43 +1,116 @@
+import { Code, ConnectError } from '@connectrpc/connect'
 import { useState } from 'react'
-import { api, Topic, useCall } from '../api'
-import type { Repository } from '../gen/nodekeep/v1/app_pb'
+import { api, messageOf, Topic, useCall } from '../api'
+import type { ListRepositoriesResponse, Repository } from '../gen/nodekeep/v1/app_pb'
 import { Button, ButtonLink } from '../ui/action'
 import { Choice, Fields, TextField } from '../ui/form'
 import { count, when } from '../ui/format'
-import { Item, Load, Section } from '../ui/parts'
+import { Item, Load, Note, Section } from '../ui/parts'
 import { usePropose } from '../ui/propose'
 
 const useRepositories = () => useCall(['repositories'], (signal) => api.listRepositories({}, { signal }), { topics: [Topic.SECRETS] })
 
-/** Asks for access to GitHub, if there is none. Public repositories work without it. */
-export function GitHub() {
-  return useRepositories().data?.connected === false && <Connect />
+type Kind = 'repositories' | 'images'
+
+const kinds: Record<Kind, { title: string; token: string; field: string; hint: string; createAt: string }> = {
+  repositories: {
+    title: 'Private repositories',
+    token: 'TOKEN',
+    field: 'Token for private repositories',
+    hint: 'Create a fine-grained token that can only read the contents of the repositories you want to run.',
+    createAt: 'https://github.com/settings/personal-access-tokens/new',
+  },
+  images: {
+    title: 'Private images',
+    token: 'PACKAGES_TOKEN',
+    field: 'Token for private images',
+    hint: 'Only if your images on ghcr.io are private. GitHub needs a classic token for them, with the scope read:packages alone.',
+    createAt: 'https://github.com/settings/tokens/new?scopes=read:packages&description=Nodekeep',
+  },
 }
 
-/** Shows the access to GitHub, or asks for it. */
-export function GitHubSettings() {
+const hasToken = ({ connected, imagesConnected }: ListRepositoriesResponse, kind: Kind) => (kind === 'repositories' ? connected : imagesConnected)
+
+/** Leads to a token that Nodekeep has already. */
+function ChangeToken({ kind }: { kind: Kind }) {
+  return <ButtonLink word="Change" label={`Change the ${kinds[kind].field.toLowerCase()}`} to="/secrets/edit" search={{ path: 'platform/github', name: kinds[kind].token }} />
+}
+
+const isRefused = (error: unknown) => ConnectError.from(error).code === Code.PermissionDenied
+
+const isMissing = (error: unknown) => ConnectError.from(error).code === Code.NotFound
+
+/** Says that a token has ended, and leads to it. */
+function Refused({ error }: { error: unknown }) {
   return (
-    <Load from={useRepositories()}>
-      {({ connected, repositories }) =>
-        connected ? (
-          <Item
-            title={`Connected, with ${count(repositories.length, 'repository', 'repositories')}`}
-            action={<ButtonLink word="Change" label="Change the token for GitHub" to="/secrets/edit" search={{ path: 'platform/github', name: 'TOKEN' }} />}
-          />
-        ) : (
-          <Connect />
+    <Note title="GitHub cannot be read" action={<ChangeToken kind="repositories" />}>
+      {messageOf(error)}
+    </Note>
+  )
+}
+
+/** Shows which access to GitHub there is. */
+export function GitHubSettings() {
+  const repositories = useRepositories()
+  if (isRefused(repositories.error)) return <Refused error={repositories.error} />
+  return (
+    <Load from={repositories}>
+      {(access) => {
+        if (!access.connected && !access.imagesConnected) return <Connect needs={['repositories', 'images']} />
+        return (['repositories', 'images'] as const).map((kind) =>
+          hasToken(access, kind) ? (
+            <Item key={kind} title={kinds[kind].title} action={<ChangeToken kind={kind} />}>
+              {kind === 'repositories' ? `Connected, with ${count(access.repositories.length, 'repository', 'repositories')}` : 'Connected'}
+            </Item>
+          ) : (
+            <Connect key={kind} needs={[kind]} />
+          ),
         )
-      }
+      }}
     </Load>
   )
 }
 
-function Connect() {
-  const [tokens, setTokens] = useState({ TOKEN: '', PACKAGES_TOKEN: '' })
-  const values = Object.entries(tokens).flatMap(([name, value]) => (value.trim() ? [{ name, value: value.trim() }] : []))
+/**
+ * Says why something cannot be read, and leads to the tokens for what is private on GitHub. The
+ * first of needs is the one without which it does not work. Without needs, no token helps.
+ */
+export function GitHubAccess({ needs, error }: { needs: Kind[]; error?: unknown }) {
+  const { data: access, error: problem } = useRepositories()
+  const [first] = needs
+  const refused = [error, first === 'repositories' && problem].find(isRefused)
+  if (refused) return <Refused error={refused} />
+  const hidden = first !== undefined && isMissing(error)
+  const missing = access && first && !hasToken(access, first) ? needs.filter((kind) => !hasToken(access, kind)) : []
+  return (
+    <>
+      {error !== undefined && error !== null && (
+        <Note title="This cannot be used" action={hidden && missing.length === 0 && <ChangeToken kind={first} />}>
+          {messageOf(error)}
+          {hidden && ` If it is private, ${missing.length > 0 ? 'Nodekeep needs a token for it' : 'the token of Nodekeep may not include it'}.`}
+        </Note>
+      )}
+      {missing.length > 0 && <Connect key={String(hidden)} needs={missing} open={hidden} />}
+    </>
+  )
+}
+
+/** Offers a connection, and asks for the tokens once somebody wants it. */
+function Connect({ needs, open = false }: { needs: Kind[]; open?: boolean }) {
+  const [asked, setAsked] = useState(open)
+  const [tokens, setTokens] = useState<Partial<Record<Kind, string>>>({})
   const propose = usePropose()
+  if (!asked) {
+    return (
+      <Item title={needs.length > 1 ? 'Private repositories and images' : needs.map((kind) => kinds[kind].title)} action={<Button word="Connect GitHub" onClick={() => setAsked(true)} />}>
+        Not connected. What is public needs no token.
+      </Item>
+    )
+  }
+  const values = needs.flatMap((kind) => (tokens[kind]?.trim() ? [{ name: kinds[kind].token, value: tokens[kind].trim() }] : []))
   return (
     <form
+      aria-label="Connect GitHub"
       onSubmit={(event) => {
         event.preventDefault()
         propose.mutate({ case: 'setSecrets', value: { path: 'platform/github', values } })
@@ -45,36 +118,28 @@ function Connect() {
       className="flex flex-col gap-4"
     >
       <Fields>
-        <TextField
-          title="Token for private repositories"
-          secret
-          value={tokens.TOKEN}
-          onChange={(TOKEN) => setTokens({ ...tokens, TOKEN })}
-          hint={
-            <>
-              Create a fine-grained token that can only read the contents of the repositories you want to run.{' '}
-              <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noreferrer" className="link">
-                Create it on GitHub
-              </a>
-            </>
-          }
-        />
-        <TextField
-          title="Token for private images"
-          secret
-          value={tokens.PACKAGES_TOKEN}
-          onChange={(PACKAGES_TOKEN) => setTokens({ ...tokens, PACKAGES_TOKEN })}
-          hint={
-            <>
-              Only if your images on ghcr.io are private. GitHub needs a classic token for them, with the scope read:packages alone.{' '}
-              <a href="https://github.com/settings/tokens/new?scopes=read:packages&description=Nodekeep" target="_blank" rel="noreferrer" className="link">
-                Create it on GitHub
-              </a>
-            </>
-          }
-        />
+        {needs.map((kind) => (
+          <TextField
+            key={kind}
+            title={kinds[kind].field}
+            secret
+            value={tokens[kind] ?? ''}
+            onChange={(token) => setTokens({ ...tokens, [kind]: token })}
+            hint={
+              <>
+                {kinds[kind].hint}{' '}
+                <a href={kinds[kind].createAt} target="_blank" rel="noreferrer" className="link">
+                  Create it on GitHub
+                </a>
+              </>
+            }
+          />
+        ))}
       </Fields>
-      <Button word="Connect GitHub" submit className="self-start" disabled={!tokens.TOKEN || propose.isPending} />
+      <div className="flex gap-3">
+        {!open && <Button word="Cancel" onClick={() => setAsked(false)} />}
+        <Button word="Connect GitHub" submit disabled={values.length === 0 || propose.isPending} />
+      </div>
     </form>
   )
 }
@@ -86,24 +151,27 @@ export function Repositories({ value, onChange }: { value: string; onChange: (va
   return (
     <>
       <Fields>
-        <TextField title="Repository" value={value} onChange={onChange} placeholder="example/photos" hint="Name or address. You can also pick one below." />
+        <TextField title="Repository" value={value} onChange={onChange} placeholder="example/photos" hint={`Name or address.${repositories.data?.connected ? ' You can also pick one below.' : ''}`} />
       </Fields>
-      <Load from={repositories}>
-        {({ connected, repositories }) => {
-          const found = repositories.filter((repository) => value === repository.name || repository.name.toLowerCase().includes(value.toLowerCase()))
-          if (!connected || found.length === 0) return null
-          return (
-            <Section title="Your repositories">
-              <Choice
-                label="Your repositories"
-                options={found.map((repository) => ({ value: repository.name, title: repository.name, text: repository.description, note: about(repository) }))}
-                value={value}
-                onChange={onChange}
-              />
-            </Section>
-          )
-        }}
-      </Load>
+      {/* The access to GitHub says itself if its token has ended. */}
+      {!isRefused(repositories.error) && (
+        <Load from={repositories}>
+          {({ connected, repositories }) => {
+            const found = repositories.filter((repository) => value === repository.name || repository.name.toLowerCase().includes(value.toLowerCase()))
+            if (!connected || found.length === 0) return null
+            return (
+              <Section title="Your repositories">
+                <Choice
+                  label="Your repositories"
+                  options={found.map((repository) => ({ value: repository.name, title: repository.name, text: repository.description, note: about(repository) }))}
+                  value={value}
+                  onChange={onChange}
+                />
+              </Section>
+            )
+          }}
+        </Load>
+      )}
     </>
   )
 }

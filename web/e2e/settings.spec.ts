@@ -55,6 +55,17 @@ test('asks for a mail server, and says what is missing', async ({ page }) => {
   await expect(page.getByText('Enter the password for the mail server.')).toBeVisible()
 })
 
+test('asks for a token of GitHub only if somebody wants to connect it', async ({ page }) => {
+  await signIn(page, '/settings')
+  const github = page.getByRole('region', { name: 'GitHub' })
+  await expect(github).toContainText('Not connected')
+  await expect(github.getByLabel(/^Token/)).toHaveCount(0)
+  await github.getByRole('button', { name: 'Connect GitHub' }).click()
+  await expect(github.getByLabel(/^Token/)).toHaveCount(2)
+  await github.getByRole('button', { name: 'Cancel' }).click()
+  await expect(github).toContainText('Not connected')
+})
+
 test('downloads all settings without a secret', async ({ page }) => {
   await signIn(page, '/settings')
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download all settings' }).click()])

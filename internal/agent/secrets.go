@@ -51,7 +51,10 @@ var platformSecrets = []platformSecret{
 }
 
 func checkGitHub(ctx context.Context, s *service, token string) error {
-	return s.Apps.GitHub.Check(ctx, token)
+	if err := s.Apps.GitHub.Check(ctx, token); err != nil {
+		return fault.Newf("%w", err) // It is about the new token, and not about the access that Nodekeep has.
+	}
+	return nil
 }
 
 // findPlatformSecret returns nil for a secret that Nodekeep does not know.

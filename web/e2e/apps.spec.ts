@@ -97,10 +97,16 @@ test('adds an app with a single sign-on', async ({ page }) => {
 
 test('connects GitHub, and adds an app from a private repository', async ({ page }) => {
   await signIn(page, '/add-app')
-  await page.getByLabel('Token for private repositories').fill('fake-github-token')
+  const token = page.getByLabel('Token for private repositories')
+  await page.getByRole('textbox', { name: 'Repository' }).fill('example/budget')
+  await expect(token).toHaveCount(0)
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page.getByText('If it is private, Nodekeep needs a token for it.')).toBeVisible()
+  await token.fill('fake-github-token')
   await page.getByRole('button', { name: 'Connect GitHub' }).click()
   await ended(page, 'Save TOKEN of GitHub')
-  await page.goto('/add-app')
+
+  await ok(page)
   await page.getByRole('radio', { name: /^example\/budget/ }).check()
   await page.getByRole('button', { name: 'Continue' }).click()
   await expect(page.getByRole('heading', { name: 'Set up Budget' })).toBeVisible()
@@ -108,6 +114,14 @@ test('connects GitHub, and adds an app from a private repository', async ({ page
   await ended(page, 'Add Budget')
   await page.goto('/apps/budget')
   await expect(page.getByText('GitHub, example/budget')).toBeVisible()
+
+  // A token can miss a repository.
+  await page.goto('/add-app')
+  await page.getByRole('textbox', { name: 'Repository' }).fill('example/hidden')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await page.getByRole('link', { name: 'Change the token for private repositories' }).click()
+  await page.getByRole('button', { name: 'Remove TOKEN' }).click()
+  await ended(page, 'Remove TOKEN of GitHub')
 })
 
 test('says what is wrong with a Compose file', async ({ page }) => {

@@ -1064,11 +1064,13 @@ func (*ListRepositoriesRequest) Descriptor() ([]byte, []int) {
 
 type ListRepositoriesResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Whether Nodekeep has access to GitHub.
-	Connected     bool          `protobuf:"varint,1,opt,name=connected,proto3" json:"connected,omitempty"`
-	Repositories  []*Repository `protobuf:"bytes,2,rep,name=repositories,proto3" json:"repositories,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// Whether Nodekeep has a token for private repositories on GitHub.
+	Connected    bool          `protobuf:"varint,1,opt,name=connected,proto3" json:"connected,omitempty"`
+	Repositories []*Repository `protobuf:"bytes,2,rep,name=repositories,proto3" json:"repositories,omitempty"`
+	// Whether it has one for private images on ghcr.io.
+	ImagesConnected bool `protobuf:"varint,3,opt,name=images_connected,json=imagesConnected,proto3" json:"images_connected,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ListRepositoriesResponse) Reset() {
@@ -1113,6 +1115,13 @@ func (x *ListRepositoriesResponse) GetRepositories() []*Repository {
 		return x.Repositories
 	}
 	return nil
+}
+
+func (x *ListRepositoriesResponse) GetImagesConnected() bool {
+	if x != nil {
+		return x.ImagesConnected
+	}
+	return false
 }
 
 // Repository is a repository on GitHub.
@@ -1963,10 +1972,11 @@ const file_nodekeep_v1_app_proto_rawDesc = "" +
 	"\x05actor\x18\x03 \x01(\tR\x05actor\x12\x16\n" +
 	"\x06images\x18\x04 \x03(\tR\x06images\x12\x18\n" +
 	"\achanges\x18\x05 \x03(\tR\achanges\"\x19\n" +
-	"\x17ListRepositoriesRequest\"u\n" +
+	"\x17ListRepositoriesRequest\"\xa0\x01\n" +
 	"\x18ListRepositoriesResponse\x12\x1c\n" +
 	"\tconnected\x18\x01 \x01(\bR\tconnected\x12;\n" +
-	"\frepositories\x18\x02 \x03(\v2\x17.nodekeep.v1.RepositoryR\frepositories\"\x95\x01\n" +
+	"\frepositories\x18\x02 \x03(\v2\x17.nodekeep.v1.RepositoryR\frepositories\x12)\n" +
+	"\x10images_connected\x18\x03 \x01(\bR\x0fimagesConnected\"\x95\x01\n" +
 	"\n" +
 	"Repository\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
