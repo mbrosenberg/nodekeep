@@ -66,3 +66,9 @@ test('shows the disks, and cleans up', async ({ page }) => {
   await page.goto('/nodes/storage')
   await expect(page.getByText('There is nothing to clean up.')).toBeVisible()
 })
+
+test('scans only the node', async ({ page }) => {
+  await signIn(page, '/nodes')
+  await page.getByRole('button', { name: 'Scan the node' }).click()
+  await ended(page, /^Scan /)
+})

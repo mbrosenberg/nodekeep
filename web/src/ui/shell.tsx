@@ -1,15 +1,17 @@
 import { Link, type LinkProps, useRouterState } from '@tanstack/react-router'
-import { type MouseEvent, type ReactNode, useState, useSyncExternalStore } from 'react'
+import { type MouseEvent, type ReactNode, useEffect, useState, useSyncExternalStore } from 'react'
+import { flushSync } from 'react-dom'
 import { useEvents } from '../api'
 import type { GetLoadResponse, GetSessionResponse } from '../gen/nodekeep/v1/session_pb'
 import { Button, ButtonLink, ChangeButton } from './action'
 import logo from '../logo.svg'
+import type { Place } from '../pages/finds'
 import { partOf, useLoad } from '../pages/use-load'
 import { useRelease } from '../pages/use-session'
 import { Icon, type IconName } from './icons'
 import { useNotice } from './notice-context'
 import { Note } from './parts'
-import { type Place, Search } from './search'
+import { Search } from './search'
 import { sections } from './sections'
 import { toneTexts } from './tone'
 
@@ -184,7 +186,7 @@ function TopBar({ session }: { session: GetSessionResponse }) {
         {session.node?.name}
         <span className="text-muted whitespace-nowrap max-xl:hidden">{session.node?.operatingSystem}</span>
       </span>
-      <Search pages={pages} />
+      <Search id="search" pages={pages} shortcut="Ctrl K" />
       {load && <Load load={load} />}
     </header>
   )
@@ -239,8 +241,23 @@ const skip = (event: MouseEvent) => {
   document.getElementById('content')?.focus()
 }
 
+/** Goes to the search with Ctrl K. Without a bar at the top, it is in the menu. */
+function useShortcut(setMenu: (open: boolean) => void) {
+  useEffect(() => {
+    const search = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== 'k' || !(event.ctrlKey || event.metaKey)) return
+      event.preventDefault()
+      if (!wide.matches) flushSync(() => setMenu(true))
+      document.getElementById(wide.matches ? 'search' : 'menu-search')?.focus()
+    }
+    window.addEventListener('keydown', search)
+    return () => window.removeEventListener('keydown', search)
+  }, [setMenu])
+}
+
 export function Shell({ session, children }: { session: GetSessionResponse; children: ReactNode }) {
   const [menu, setMenu] = useState(false)
+  useShortcut(setMenu)
   useEvents()
   return (
     <div className="flex min-h-dvh">
@@ -259,7 +276,8 @@ export function Shell({ session, children }: { session: GetSessionResponse; chil
         </main>
       </div>
       {menu && (
-        <div className="bg-side fixed inset-0 z-30 flex overflow-y-auto px-4 pt-6 pb-28 md:hidden">
+        <div className="bg-side fixed inset-0 z-30 flex flex-col gap-5 overflow-y-auto px-4 pt-4 pb-28 md:hidden">
+          <Search id="menu-search" pages={pages} onChosen={() => setMenu(false)} />
           <Navigation session={session} onClick={() => setMenu(false)} />
         </div>
       )}

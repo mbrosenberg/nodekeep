@@ -15,6 +15,7 @@ import { HistoryPage } from './pages/history'
 import { DnsPage } from './pages/dns'
 import { DomainPage } from './pages/domain'
 import { JobPage } from './pages/job'
+import { readLogFilter } from './pages/log-filter'
 import { MessagesPage } from './pages/messages'
 import { NodeLogPage, NodePage } from './pages/node'
 import { ServicePage, ServicesPage } from './pages/node-services'
@@ -56,13 +57,13 @@ const routes = root.addChildren([
   createRoute({ getParentRoute: () => root, path: '/apps/$name', component: AppOverviewPage, validateSearch: readSpan }),
   createRoute({ getParentRoute: () => root, path: '/apps/$name/configuration', component: AppConfigurationPage }),
   createRoute({ getParentRoute: () => root, path: '/apps/$name/compose', component: ComposePage, validateSearch: (search: Record<string, unknown>) => ({ repository: flag(search.repository) }) }),
-  createRoute({ getParentRoute: () => root, path: '/apps/$name/logs', component: AppLogsPage }),
+  createRoute({ getParentRoute: () => root, path: '/apps/$name/logs', component: AppLogsPage, validateSearch: readLogFilter }),
   createRoute({ getParentRoute: () => root, path: '/apps/$name/versions', component: AppVersionsPage }),
   createRoute({ getParentRoute: () => root, path: '/containers/$name', component: ContainerOverviewPage, validateSearch: readSpan }),
-  createRoute({ getParentRoute: () => root, path: '/containers/$name/logs', component: ContainerLogsPage }),
+  createRoute({ getParentRoute: () => root, path: '/containers/$name/logs', component: ContainerLogsPage, validateSearch: readLogFilter }),
   createRoute({ getParentRoute: () => root, path: '/containers/$name/terminal', component: ContainerTerminalPage }),
   createRoute({ getParentRoute: () => root, path: '/platform', component: PlatformPage }),
-  createRoute({ getParentRoute: () => root, path: '/docker', component: ImagesPage }),
+  createRoute({ getParentRoute: () => root, path: '/docker', component: ImagesPage, validateSearch: (search: Record<string, unknown>) => ({ text: searchText(search.text) }) }),
   createRoute({ getParentRoute: () => root, path: '/docker/volumes', component: VolumesPage }),
   createRoute({ getParentRoute: () => root, path: '/docker/unmanaged', component: UnmanagedPage }),
   createRoute({
@@ -151,9 +152,9 @@ const routes = root.addChildren([
   createRoute({ getParentRoute: () => root, path: '/nodes/system', component: SystemPage }),
   createRoute({ getParentRoute: () => root, path: '/nodes/add-key', component: AddKeyPage }),
   createRoute({ getParentRoute: () => root, path: '/nodes/services', component: ServicesPage, validateSearch: (search: Record<string, unknown>) => ({ text: searchText(search.text) }) }),
-  createRoute({ getParentRoute: () => root, path: '/nodes/services/$name', component: ServicePage }),
+  createRoute({ getParentRoute: () => root, path: '/nodes/services/$name', component: ServicePage, validateSearch: readLogFilter }),
   createRoute({ getParentRoute: () => root, path: '/nodes/storage', component: StoragePage }),
-  createRoute({ getParentRoute: () => root, path: '/nodes/log', component: NodeLogPage }),
+  createRoute({ getParentRoute: () => root, path: '/nodes/log', component: NodeLogPage, validateSearch: readLogFilter }),
   createRoute({ getParentRoute: () => root, path: '/history', component: HistoryPage, validateSearch: (search: Record<string, unknown>) => ({ text: searchText(search.text) }) }),
   createRoute({ getParentRoute: () => root, path: '/settings', component: SettingsPage }),
   createRoute({ getParentRoute: () => root, path: '/settings/messages', component: MessagesPage }),

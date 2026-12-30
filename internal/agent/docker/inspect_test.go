@@ -40,7 +40,7 @@ func TestInspect(t *testing.T) {
 
 	want := Detail{
 		ImageID: imageID, Image: "demo/photos:2.4.1", EnvKeys: []string{"EMPTY", "PATH", "TOKEN"}, ImageEnvKeys: []string{"PATH"},
-		StartedAt: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC), Restarts: 2, RestartPolicy: "always",
+		State: "running", StartedAt: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC), Restarts: 2, RestartPolicy: "always",
 		Mounts:      []Mount{{Target: "/albums", Path: "/srv/photos", ReadOnly: true}, {Target: "/data", Volume: "photos_data"}},
 		Addresses:   []Address{{Network: "photos-web", IP: "172.18.0.5"}},
 		Confinement: Confinement{MemoryLimited: true, Published: []PublishedPort{{HostIP: "127.0.0.1", HostPort: 8102, Port: 8080, Protocol: "tcp"}}},

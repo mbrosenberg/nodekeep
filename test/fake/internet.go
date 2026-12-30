@@ -52,6 +52,8 @@ type Internet struct {
 	Newest string
 	// Silent tells that the service for push messages does not take any.
 	Silent bool
+	// Deaf tells that the service for the sign of life does not take any.
+	Deaf bool
 	// Revoked tells that GitHub does not accept the token any more.
 	Revoked bool
 	// Limited tells that GitHub answers no more requests for now.
@@ -64,6 +66,8 @@ type Internet struct {
 	asked int
 	// messages are the titles of those that have arrived.
 	messages []string
+	// signs is how many signs of life have arrived.
+	signs int
 }
 
 // photos returns the Compose file in the repository of the app Photos.
@@ -128,6 +132,8 @@ func (n *Internet) RoundTrip(r *http.Request) (*http.Response, error) {
 		answer.WriteHeader(http.StatusFound)
 	case "ntfy.sh":
 		n.push(answer, r)
+	case "signs.example.com":
+		n.sign(answer, r)
 	case "www.cisa.gov":
 		_, _ = answer.WriteString(`{"vulnerabilities":[{"cveID":"CVE-2099-0101"}]}`)
 	case "epss.empiricalsecurity.com":
@@ -156,6 +162,29 @@ func (n *Internet) push(w http.ResponseWriter, r *http.Request) {
 	}
 	n.messages = append(n.messages, message.Title)
 	respond(w, http.StatusOK, map[string]string{})
+}
+
+// sign takes a sign of life at one address. It answers others like Healthchecks.io.
+func (n *Internet) sign(w http.ResponseWriter, r *http.Request) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	switch {
+	case n.Deaf:
+		http.Error(w, "down", http.StatusServiceUnavailable)
+	case r.Method != http.MethodGet || r.URL.Path != "/home":
+		_, _ = w.Write([]byte("OK (not found)"))
+	default:
+		n.signs++
+	}
+}
+
+// Signs returns how many signs of life have arrived since the last call.
+func (n *Internet) Signs() int {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	signs := n.signs
+	n.signs = 0
+	return signs
 }
 
 // Asked returns how often somebody wanted to know who has signed an image since the last call.

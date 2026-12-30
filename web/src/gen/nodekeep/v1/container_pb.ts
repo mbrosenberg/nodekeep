@@ -14,7 +14,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/container.proto.
  */
 export const file_nodekeep_v1_container: GenFile = /*@__PURE__*/
-  fileDesc("Chtub2Rla2VlcC92MS9jb250YWluZXIucHJvdG8SC25vZGVrZWVwLnYxIiMKE0dldENvbnRhaW5lclJlcXVlc3QSDAoEbmFtZRgBIAEoCSLrAwoUR2V0Q29udGFpbmVyUmVzcG9uc2USKQoJY29udGFpbmVyGAEgASgLMhYubm9kZWtlZXAudjEuQ29udGFpbmVyEhAKCHdvcmtsb2FkGAIgASgJEhYKDndvcmtsb2FkX3RpdGxlGAMgASgJEhAKCHBsYXRmb3JtGAQgASgIEhAKCGNhbl9zdG9wGAUgASgIEhQKDGltYWdlX2RpZ2VzdBgGIAEoCRIuCgpzdGFydF90aW1lGAcgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIQCghyZXN0YXJ0cxgIIAEoBRIWCg5yZXN0YXJ0X3BvbGljeRgJIAEoCRIlCgdwcm9ibGVtGAogASgLMhQubm9kZWtlZXAudjEuUHJvYmxlbRIuCglpc29sYXRpb24YCyADKAsyGy5ub2Rla2VlcC52MS5Jc29sYXRpb25DaGVjaxIiCgZtb3VudHMYDCADKAsyEi5ub2Rla2VlcC52MS5Nb3VudBIvCghuZXR3b3JrcxgNIAMoCzIdLm5vZGVrZWVwLnYxLkNvbnRhaW5lck5ldHdvcmsSLQoLZW52aXJvbm1lbnQYDiADKAsyGC5ub2Rla2VlcC52MS5FbnZpcm9ubWVudBIPCgdzZXJ2aWNlGA8gASgJIlYKB1Byb2JsZW0SDQoFdGl0bGUYASABKAkSDAoEdGV4dBgCIAEoCRIuCghzb2x1dGlvbhgDIAEoDjIcLm5vZGVrZWVwLnYxLlByb2JsZW1Tb2x1dGlvbiIvCg5Jc29sYXRpb25DaGVjaxINCgV0aXRsZRgBIAEoCRIOCgZwYXNzZWQYAiABKAgiSAoFTW91bnQSDgoGdGFyZ2V0GAEgASgJEgwKBHBhdGgYAiABKAkSEQoJcmVhZF9vbmx5GAMgASgIEg4KBnZvbHVtZRgEIAEoCSIxChBDb250YWluZXJOZXR3b3JrEgwKBG5hbWUYASABKAkSDwoHYWRkcmVzcxgCIAEoCSJLCgtFbnZpcm9ubWVudBIMCgRuYW1lGAEgASgJEi4KBm9yaWdpbhgCIAEoDjIeLm5vZGVrZWVwLnYxLkVudmlyb25tZW50T3JpZ2luIjwKEkxpc3RTYW1wbGVzUmVxdWVzdBIMCgRkYXlzGAIgASgFEhIKCmNvbnRhaW5lcnMYAyADKAlKBAgBEAIiOwoTTGlzdFNhbXBsZXNSZXNwb25zZRIkCgdzYW1wbGVzGAEgAygLMhMubm9kZWtlZXAudjEuU2FtcGxlIl0KBlNhbXBsZRIoCgR0aW1lGAEgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBITCgtjcHVfcGVyY2VudBgCIAEoAhIUCgxtZW1vcnlfYnl0ZXMYAyABKAQiVAoRU3RyZWFtTG9nc1JlcXVlc3QSEgoKY29udGFpbmVycxgBIAMoCRIMCgR0YWlsGAIgASgFEgwKBG5vZGUYAyABKAgSDwoHc2VydmljZRgEIAEoCSI8ChJTdHJlYW1Mb2dzUmVzcG9uc2USJgoHZW50cmllcxgBIAMoCzIVLm5vZGVrZWVwLnYxLkxvZ0VudHJ5ImMKCExvZ0VudHJ5EigKBHRpbWUYASABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg4KBnNvdXJjZRgCIAEoCRIMCgR0ZXh0GAMgASgJEg8KB3Byb2JsZW0YBCABKAgiIQoMT3BlblRlcm1pbmFsEhEKCWNvbnRhaW5lchgBIAEoCSInChVTdHJlYW1UZXJtaW5hbFJlcXVlc3QSDgoGcnVuX2lkGAEgASgJIigKFlN0cmVhbVRlcm1pbmFsUmVzcG9uc2USDgoGb3V0cHV0GAEgASgMIlkKFFdyaXRlVGVybWluYWxSZXF1ZXN0Eg4KBnJ1bl9pZBgBIAEoCRISCgVpbnB1dBgCIAEoDEIDgAEBEg8KB2NvbHVtbnMYAyABKA0SDAoEcm93cxgEIAEoDSIXChVXcml0ZVRlcm1pbmFsUmVzcG9uc2UqcgoPUHJvYmxlbVNvbHV0aW9uEiAKHFBST0JMRU1fU09MVVRJT05fVU5TUEVDSUZJRUQQABIiCh5QUk9CTEVNX1NPTFVUSU9OX0NPTkZJR1VSQVRJT04QARIZChVQUk9CTEVNX1NPTFVUSU9OX0xPR1MQAiqUAQoRRW52aXJvbm1lbnRPcmlnaW4SIgoeRU5WSVJPTk1FTlRfT1JJR0lOX1VOU1BFQ0lGSUVEEAASHgoaRU5WSVJPTk1FTlRfT1JJR0lOX0NPTVBPU0UQARIcChhFTlZJUk9OTUVOVF9PUklHSU5fSU1BR0UQAhIdChlFTlZJUk9OTUVOVF9PUklHSU5fU0VDUkVUEANCRVpDZ2l0aHViLmNvbS9tYnJvc2VuYmVyZy9ub2Rla2VlcC9pbnRlcm5hbC9nZW4vbm9kZWtlZXAvdjE7bm9kZWtlZXB2MWIGcHJvdG8z", [file_google_protobuf_timestamp, file_nodekeep_v1_workload]);
+  fileDesc("Chtub2Rla2VlcC92MS9jb250YWluZXIucHJvdG8SC25vZGVrZWVwLnYxIiMKE0dldENvbnRhaW5lclJlcXVlc3QSDAoEbmFtZRgBIAEoCSLrAwoUR2V0Q29udGFpbmVyUmVzcG9uc2USKQoJY29udGFpbmVyGAEgASgLMhYubm9kZWtlZXAudjEuQ29udGFpbmVyEhAKCHdvcmtsb2FkGAIgASgJEhYKDndvcmtsb2FkX3RpdGxlGAMgASgJEhAKCHBsYXRmb3JtGAQgASgIEhAKCGNhbl9zdG9wGAUgASgIEhQKDGltYWdlX2RpZ2VzdBgGIAEoCRIuCgpzdGFydF90aW1lGAcgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIQCghyZXN0YXJ0cxgIIAEoBRIWCg5yZXN0YXJ0X3BvbGljeRgJIAEoCRIlCgdwcm9ibGVtGAogASgLMhQubm9kZWtlZXAudjEuUHJvYmxlbRIuCglpc29sYXRpb24YCyADKAsyGy5ub2Rla2VlcC52MS5Jc29sYXRpb25DaGVjaxIiCgZtb3VudHMYDCADKAsyEi5ub2Rla2VlcC52MS5Nb3VudBIvCghuZXR3b3JrcxgNIAMoCzIdLm5vZGVrZWVwLnYxLkNvbnRhaW5lck5ldHdvcmsSLQoLZW52aXJvbm1lbnQYDiADKAsyGC5ub2Rla2VlcC52MS5FbnZpcm9ubWVudBIPCgdzZXJ2aWNlGA8gASgJIlYKB1Byb2JsZW0SDQoFdGl0bGUYASABKAkSDAoEdGV4dBgCIAEoCRIuCghzb2x1dGlvbhgDIAEoDjIcLm5vZGVrZWVwLnYxLlByb2JsZW1Tb2x1dGlvbiIvCg5Jc29sYXRpb25DaGVjaxINCgV0aXRsZRgBIAEoCRIOCgZwYXNzZWQYAiABKAgiSAoFTW91bnQSDgoGdGFyZ2V0GAEgASgJEgwKBHBhdGgYAiABKAkSEQoJcmVhZF9vbmx5GAMgASgIEg4KBnZvbHVtZRgEIAEoCSIxChBDb250YWluZXJOZXR3b3JrEgwKBG5hbWUYASABKAkSDwoHYWRkcmVzcxgCIAEoCSJLCgtFbnZpcm9ubWVudBIMCgRuYW1lGAEgASgJEi4KBm9yaWdpbhgCIAEoDjIeLm5vZGVrZWVwLnYxLkVudmlyb25tZW50T3JpZ2luIjwKEkxpc3RTYW1wbGVzUmVxdWVzdBIMCgRkYXlzGAIgASgFEhIKCmNvbnRhaW5lcnMYAyADKAlKBAgBEAIiOwoTTGlzdFNhbXBsZXNSZXNwb25zZRIkCgdzYW1wbGVzGAEgAygLMhMubm9kZWtlZXAudjEuU2FtcGxlIl0KBlNhbXBsZRIoCgR0aW1lGAEgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBITCgtjcHVfcGVyY2VudBgCIAEoAhIUCgxtZW1vcnlfYnl0ZXMYAyABKAQigwEKEVN0cmVhbUxvZ3NSZXF1ZXN0EhIKCmNvbnRhaW5lcnMYASADKAkSDAoEdGFpbBgCIAEoBRIMCgRub2RlGAMgASgIEg8KB3NlcnZpY2UYBCABKAkSDAoEdGV4dBgFIAEoCRIQCghwcm9ibGVtcxgGIAEoCBINCgVob3VycxgHIAEoBSJgChJTdHJlYW1Mb2dzUmVzcG9uc2USJgoHZW50cmllcxgBIAMoCzIVLm5vZGVrZWVwLnYxLkxvZ0VudHJ5EiIKBHBhc3QYAiABKAsyFC5ub2Rla2VlcC52MS5Mb2dQYXN0IkcKB0xvZ1Bhc3QSDAoEbW9yZRgBIAEoCBIuCgpyZWFkX3NpbmNlGAIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCJjCghMb2dFbnRyeRIoCgR0aW1lGAEgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIOCgZzb3VyY2UYAiABKAkSDAoEdGV4dBgDIAEoCRIPCgdwcm9ibGVtGAQgASgIIiEKDE9wZW5UZXJtaW5hbBIRCgljb250YWluZXIYASABKAkiJwoVU3RyZWFtVGVybWluYWxSZXF1ZXN0Eg4KBnJ1bl9pZBgBIAEoCSIoChZTdHJlYW1UZXJtaW5hbFJlc3BvbnNlEg4KBm91dHB1dBgBIAEoDCJZChRXcml0ZVRlcm1pbmFsUmVxdWVzdBIOCgZydW5faWQYASABKAkSEgoFaW5wdXQYAiABKAxCA4ABARIPCgdjb2x1bW5zGAMgASgNEgwKBHJvd3MYBCABKA0iFwoVV3JpdGVUZXJtaW5hbFJlc3BvbnNlKnIKD1Byb2JsZW1Tb2x1dGlvbhIgChxQUk9CTEVNX1NPTFVUSU9OX1VOU1BFQ0lGSUVEEAASIgoeUFJPQkxFTV9TT0xVVElPTl9DT05GSUdVUkFUSU9OEAESGQoVUFJPQkxFTV9TT0xVVElPTl9MT0dTEAIqlAEKEUVudmlyb25tZW50T3JpZ2luEiIKHkVOVklST05NRU5UX09SSUdJTl9VTlNQRUNJRklFRBAAEh4KGkVOVklST05NRU5UX09SSUdJTl9DT01QT1NFEAESHAoYRU5WSVJPTk1FTlRfT1JJR0lOX0lNQUdFEAISHQoZRU5WSVJPTk1FTlRfT1JJR0lOX1NFQ1JFVBADQkVaQ2dpdGh1Yi5jb20vbWJyb3NlbmJlcmcvbm9kZWtlZXAvaW50ZXJuYWwvZ2VuL25vZGVrZWVwL3YxO25vZGVrZWVwdjFiBnByb3RvMw", [file_google_protobuf_timestamp, file_nodekeep_v1_workload]);
 
 /**
  * @generated from message nodekeep.v1.GetContainerRequest
@@ -360,7 +360,7 @@ export type StreamLogsRequest = Message<"nodekeep.v1.StreamLogsRequest"> & {
   containers: string[];
 
   /**
-   * How many of the last lines to begin with, for each container.
+   * How many of the last lines that fit to begin with, up to 5000.
    *
    * @generated from field: int32 tail = 2;
    */
@@ -379,6 +379,28 @@ export type StreamLogsRequest = Message<"nodekeep.v1.StreamLogsRequest"> & {
    * @generated from field: string service = 4;
    */
   service: string;
+
+  /**
+   * Only lines with this text, in capital or small letters. In the log of the whole node, it
+   * can also be in the name of the program.
+   *
+   * @generated from field: string text = 5;
+   */
+  text: string;
+
+  /**
+   * Only lines that look like a problem.
+   *
+   * @generated from field: bool problems = 6;
+   */
+  problems: boolean;
+
+  /**
+   * Only lines of the last hours. Zero for all that is still there.
+   *
+   * @generated from field: int32 hours = 7;
+   */
+  hours: number;
 };
 
 /**
@@ -393,9 +415,18 @@ export const StreamLogsRequestSchema: GenMessage<StreamLogsRequest> = /*@__PURE_
  */
 export type StreamLogsResponse = Message<"nodekeep.v1.StreamLogsResponse"> & {
   /**
+   * The oldest first.
+   *
    * @generated from field: repeated nodekeep.v1.LogEntry entries = 1;
    */
   entries: LogEntry[];
+
+  /**
+   * Comes with the last of the lines that were there before. All others are new.
+   *
+   * @generated from field: nodekeep.v1.LogPast past = 2;
+   */
+  past?: LogPast | undefined;
 };
 
 /**
@@ -404,6 +435,34 @@ export type StreamLogsResponse = Message<"nodekeep.v1.StreamLogsResponse"> & {
  */
 export const StreamLogsResponseSchema: GenMessage<StreamLogsResponse> = /*@__PURE__*/
   messageDesc(file_nodekeep_v1_container, 11);
+
+/**
+ * LogPast tells what is missing of the lines that were there before.
+ *
+ * @generated from message nodekeep.v1.LogPast
+ */
+export type LogPast = Message<"nodekeep.v1.LogPast"> & {
+  /**
+   * Whether there are more lines that fit, which are older.
+   *
+   * @generated from field: bool more = 1;
+   */
+  more: boolean;
+
+  /**
+   * From when on the agent has read all lines. Absent if it did not have to stop earlier.
+   *
+   * @generated from field: google.protobuf.Timestamp read_since = 2;
+   */
+  readSince?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message nodekeep.v1.LogPast.
+ * Use `create(LogPastSchema)` to create a new message.
+ */
+export const LogPastSchema: GenMessage<LogPast> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_container, 12);
 
 /**
  * @generated from message nodekeep.v1.LogEntry
@@ -439,7 +498,7 @@ export type LogEntry = Message<"nodekeep.v1.LogEntry"> & {
  * Use `create(LogEntrySchema)` to create a new message.
  */
 export const LogEntrySchema: GenMessage<LogEntry> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_container, 12);
+  messageDesc(file_nodekeep_v1_container, 13);
 
 /**
  * OpenTerminal starts a shell in a container. The run lasts until it ends, and records
@@ -461,7 +520,7 @@ export type OpenTerminal = Message<"nodekeep.v1.OpenTerminal"> & {
  * Use `create(OpenTerminalSchema)` to create a new message.
  */
 export const OpenTerminalSchema: GenMessage<OpenTerminal> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_container, 13);
+  messageDesc(file_nodekeep_v1_container, 14);
 
 /**
  * @generated from message nodekeep.v1.StreamTerminalRequest
@@ -478,7 +537,7 @@ export type StreamTerminalRequest = Message<"nodekeep.v1.StreamTerminalRequest">
  * Use `create(StreamTerminalRequestSchema)` to create a new message.
  */
 export const StreamTerminalRequestSchema: GenMessage<StreamTerminalRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_container, 14);
+  messageDesc(file_nodekeep_v1_container, 15);
 
 /**
  * @generated from message nodekeep.v1.StreamTerminalResponse
@@ -495,7 +554,7 @@ export type StreamTerminalResponse = Message<"nodekeep.v1.StreamTerminalResponse
  * Use `create(StreamTerminalResponseSchema)` to create a new message.
  */
 export const StreamTerminalResponseSchema: GenMessage<StreamTerminalResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_container, 15);
+  messageDesc(file_nodekeep_v1_container, 16);
 
 /**
  * @generated from message nodekeep.v1.WriteTerminalRequest
@@ -529,7 +588,7 @@ export type WriteTerminalRequest = Message<"nodekeep.v1.WriteTerminalRequest"> &
  * Use `create(WriteTerminalRequestSchema)` to create a new message.
  */
 export const WriteTerminalRequestSchema: GenMessage<WriteTerminalRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_container, 16);
+  messageDesc(file_nodekeep_v1_container, 17);
 
 /**
  * @generated from message nodekeep.v1.WriteTerminalResponse
@@ -542,7 +601,7 @@ export type WriteTerminalResponse = Message<"nodekeep.v1.WriteTerminalResponse">
  * Use `create(WriteTerminalResponseSchema)` to create a new message.
  */
 export const WriteTerminalResponseSchema: GenMessage<WriteTerminalResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_container, 17);
+  messageDesc(file_nodekeep_v1_container, 18);
 
 /**
  * @generated from enum nodekeep.v1.ProblemSolution

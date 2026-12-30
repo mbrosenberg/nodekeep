@@ -79,6 +79,8 @@ const (
 	jobInterval = 30 * time.Second
 	// watchInterval is how often the agent looks whether there is something to tell the user.
 	watchInterval = time.Minute
+	// signInterval is how often a service hears that the node lives. The page names it too.
+	signInterval = 5 * time.Minute
 	// releaseInterval is how often the agent looks for a new version of Nodekeep.
 	releaseInterval = time.Hour
 	// followInterval bounds how long the platform has another version than the agent.
@@ -185,7 +187,7 @@ func run(ctx context.Context, cfg config) error {
 	srv := agent.NewServer(agent.Options{
 		Version: version.Get(), Allowlist: allowlist,
 		Store: db, Events: bus, Changes: changes, Docker: engine, Host: collector, Platform: services, Apps: hosted, Metrics: recorder, Backups: backups,
-		Messages: messages.New(db, services.Vault), HoldTime: 3 * time.Minute,
+		Messages: messages.New(db, services.Vault, services.FindName), HoldTime: 3 * time.Minute,
 		Updater: updater,
 		Scanner: scanner, Signed: &signature.Checker{Registry: hosted.Registry, Verifier: sigstore}, Packages: packages, Hardening: &hardening.Node{Runner: runner, Packages: packages}, Trial: 3 * time.Minute,
 		Firewall: &firewall.Firewall{File: filepath.Join(stateDir, "firewall.nft"), Runner: runner, Bridges: engine.Bridges, Networks: homenet.Own},
@@ -197,6 +199,8 @@ func run(ctx context.Context, cfg config) error {
 		return fmt.Errorf("nothing performs these changes: %v", missing)
 	}
 
+	// The rest of the start can take long, and the node lives already.
+	go every(ctx, signInterval, "cannot give a sign of life", srv.SignOfLife)
 	if err := backups.CleanUp(ctx); err != nil {
 		slog.Error("cannot clean up after an interrupted backup", "error", err)
 	}

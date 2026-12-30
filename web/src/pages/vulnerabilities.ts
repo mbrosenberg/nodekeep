@@ -1,7 +1,8 @@
 import { api, Topic, useCall } from '../api'
+import { targetsOf } from './patches'
 
 /** All that the last scan has found. */
-export const useSecurity = () => useCall(['security'], (signal) => api.listVulnerabilities({}, { signal }), { topics: [Topic.SECURITY, Topic.WORKLOADS] })
+export const useSecurity = (enabled = true) => useCall(['security'], (signal) => api.listVulnerabilities({}, { signal }), { topics: [Topic.SECURITY, Topic.WORKLOADS], enabled })
 
 /** How much the last scan has found. */
 export const useSecuritySummary = () => useCall(['security', 'summary'], (signal) => api.getSecuritySummary({}, { signal }), { topics: [Topic.SECURITY, Topic.WORKLOADS] })
@@ -10,7 +11,7 @@ export const useSecuritySummary = () => useCall(['security', 'summary'], (signal
 export const useScanTargets = () => useCall(['security', 'targets'], (signal) => api.listScanTargets({}, { signal }), { topics: [Topic.SECURITY, Topic.WORKLOADS] })
 
 /** What was scanned of some containers. */
-export const useTargetsOf = (containers: string[]) => useScanTargets().data?.targets.filter((target) => target.containers.some((container) => containers.includes(container))) ?? []
+export const useTargetsOf = (containers: string[]) => targetsOf(useScanTargets().data?.targets ?? [], containers)
 
 /** The rules for the node, and which of them it fulfills. */
 export const useHardening = () => useCall(['hardening'], (signal) => api.listHardening({}, { signal }), { topics: [Topic.HARDENING] })

@@ -203,6 +203,8 @@ Every minute, the agent looks for what the user does not know yet:
 
 It sends each of these once, as a push message through [ntfy](https://ntfy.sh) or by email, always over an encrypted connection to the mail server. A message that nobody takes comes again later. The tokens and passwords for this are in OpenBao.
 
+If the whole node is down, nobody sends anything. So every 5 minutes, the agent can call an address at a service that tells the user when these calls stop. The request says nothing about the node, and the agent does not follow the service to another address. It needs neither Docker nor OpenBao for this. If the DNS server that the host knows does not answer, which can be CoreDNS on this node, the agent finds the name of a service in its own settings, or asks a DNS server on the internet. This holds for messages too. A call that fails is no entry in the history. The page says since when it has not worked, and that ends with the next call that works. Whoever knows the address of a topic or of this service can use it, so neither is in the history, in the log, or in the file with all settings.
+
 ## A new version of Nodekeep
 
 Nodekeep asks GitHub for the newest release every hour, and every page offers it. An update is a plan like any other, and has three steps:
@@ -233,6 +235,12 @@ The agent changes the settings of Debian through the programs that keep them, an
 - **Keys for SSH** are lines in the file of a user. Nodekeep says so if a user cannot sign in any more without a key.
 - **Services** can be restarted and stopped, except those that Nodekeep or the network needs.
 - **A clean-up** removes images that nobody uses or needs to go back, what builds have left, downloads of `apt`, and old parts of the log. Volumes are data, and stay.
+
+## Logs and search
+
+The agent searches a log itself, because Docker and the journal have much more of it than a page can show. A text is only compared, and never a pattern or a part of a command. A search ends after 20 seconds or a million lines of each source, and an answer has at most 5000 lines. The page says if there are older ones, or how far back the agent has read. The same call then goes on with new lines that fit.
+
+The search of the web interface runs in the browser, on the same lists that the pages show. It loads them only once somebody opens it, and only administrators have it. It knows the names of secrets, and never their values. An action in it makes the same change as the button, and appears only where the button would, see [`offers.ts`](../web/src/pages/offers.ts).
 
 ## Data
 

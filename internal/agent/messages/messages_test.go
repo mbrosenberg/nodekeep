@@ -43,6 +43,10 @@ func TestCheck(t *testing.T) {
 		"no address":         {Settings{Push: "ntfy.sh/home"}, false},
 		"a file":             {Settings{Push: "file:///etc/passwd"}, false},
 		"a password in it":   {Settings{Push: "https://alex:secret@ntfy.sh/home"}, false},
+		"a sign of life":     {Settings{SignOfLife: "http://10.0.0.2:3001/api/push/x?status=up"}, true},
+		"no web address":     {Settings{SignOfLife: "ftp://signs.example.com/x"}, false},
+		"no host":            {Settings{SignOfLife: "https:///x"}, false},
+		"a password in both": {Settings{SignOfLife: "https://alex:secret@signs.example.com/x"}, false},
 		"an email":           {Settings{Email: &email}, true},
 		"a mail server":      {with(func(e *Email) { e.Host = "smtp.example.com:465" }), false},
 		"no port":            {with(func(e *Email) { e.Port = 0 }), false},
@@ -90,7 +94,7 @@ func TestPushToAnotherAddress(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	if sent, err := New(nil, nil).SendTo(t.Context(), Settings{Push: server.URL + "/home"}, nil, Message{Title: "Hello"}); sent != 0 || err == nil || !strings.Contains(err.Error(), "another address") {
+	if sent, err := New(nil, nil, nil).SendTo(t.Context(), Settings{Push: server.URL + "/home"}, nil, Message{Title: "Hello"}); sent != 0 || err == nil || !strings.Contains(err.Error(), "another address") {
 		t.Errorf("sent = %d, %v", sent, err)
 	}
 }
@@ -112,7 +116,7 @@ func TestSendWithoutOpenBao(t *testing.T) {
 	down := func(context.Context, string, string) (net.Conn, error) {
 		return nil, errors.New("Docker does not answer")
 	}
-	messenger := New(db, vault.New(vault.Address, keys, down))
+	messenger := New(db, vault.New(vault.Address, keys, down), nil)
 	message := Message{Title: "Docker does not answer"}
 	save := func(settings Settings) {
 		t.Helper()

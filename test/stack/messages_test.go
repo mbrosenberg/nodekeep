@@ -2,6 +2,7 @@ package stack
 
 import (
 	"database/sql"
+	"errors"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -186,6 +187,97 @@ func TestMessages(t *testing.T) {
 	}
 }
 
+func TestSignOfLife(t *testing.T) {
+	s, b := admin(t)
+	const address = "https://signs.example.com/home"
+	history := func() []*nodekeepv1.HistoryEntry {
+		t.Helper()
+		response, err := b.api.ListHistory(t.Context(), connect.NewRequest(&nodekeepv1.ListHistoryRequest{}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return response.Msg.GetEntries()
+	}
+	give := func() *nodekeepv1.GetMessagesResponse {
+		t.Helper()
+		if err := s.Agent.SignOfLife(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		return b.messages()
+	}
+	if give(); s.Internet.Signs() != 0 {
+		t.Error("a service has a sign of life that nobody wants")
+	}
+	b.refused(setMessages(&nodekeepv1.MessageSettings{SignOfLifeAddress: "signs.example.com/home"}, ""))
+
+	// A wrong address fails at once, and nothing is saved.
+	if run, _ := b.apply(setMessages(&nodekeepv1.MessageSettings{SignOfLifeAddress: address + "2"}, "")); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || !strings.Contains(run.GetSummary(), "does not know this address") {
+		t.Fatalf("run = %v", run)
+	}
+	if got := b.messages().GetSettings().GetSignOfLifeAddress(); got != "" {
+		t.Errorf("the address is %q", got)
+	}
+
+	// It works without messages, and the history does not show the address.
+	run := b.must(setMessages(&nodekeepv1.MessageSettings{SignOfLifeAddress: address}, ""))
+	if run.GetTitle() != "Change the sign of life" || strings.Contains(run.String(), address) {
+		t.Errorf("run = %v", run)
+	}
+	if got := s.Internet.Signs(); got != 1 || b.messages().GetSettings().GetSignOfLifeAddress() != address {
+		t.Errorf("%d signs of life, messages = %v", got, b.messages())
+	}
+	if got := s.told(b); len(got) != 0 {
+		t.Errorf("the phone has %q", got)
+	}
+
+	// The page keeps since when it does not work, and the history stays as it is.
+	before := len(history())
+	s.Internet.Deaf = true
+	first := give()
+	if !strings.Contains(first.GetSignOfLifeProblem(), "signs.example.com has refused") || strings.Contains(first.GetSignOfLifeProblem(), address) {
+		t.Errorf("problem = %q", first.GetSignOfLifeProblem())
+	}
+	if second := give(); !second.GetSignOfLifeProblemTime().AsTime().Equal(first.GetSignOfLifeProblemTime().AsTime()) || len(history()) != before {
+		t.Errorf("since %v, and then since %v", first.GetSignOfLifeProblemTime(), second.GetSignOfLifeProblemTime())
+	}
+	s.Internet.Deaf = false
+	if got := give(); got.GetSignOfLifeProblem() != "" || s.Internet.Signs() != 1 {
+		t.Errorf("problem = %q", got.GetSignOfLifeProblem())
+	}
+
+	// A call and a message that were on their way during a change say nothing about what is
+	// saved now.
+	if err := errors.Join(
+		s.Store.SaveFact(t.Context(), "silence", "@node", map[string]string{"address": address + "2", "problem": "old"}),
+		s.Store.SaveFact(t.Context(), "undelivered", "@node", map[string]string{"problem": "old"}),
+	); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.messages(); got.GetSignOfLifeProblem() != "" || got.GetProblem() != "" {
+		t.Errorf("messages = %v", got)
+	}
+
+	// Messages change without it, and it stays.
+	b.must(setMessages(&nodekeepv1.MessageSettings{PushAddress: topic, SignOfLifeAddress: address}, ""))
+	if got := s.Internet.Signs(); got != 0 {
+		t.Errorf("%d signs of life for other settings", got)
+	}
+	if run := b.must(setMessages(&nodekeepv1.MessageSettings{SignOfLifeAddress: address}, "")); run.GetTitle() != "Turn off messages" {
+		t.Errorf("run = %v", run)
+	}
+	if run := b.must(setMessages(nil, "")); run.GetTitle() != "Turn off the sign of life" || strings.Contains(run.String(), address) {
+		t.Errorf("run = %v", run)
+	}
+	if give(); s.Internet.Signs() != 0 {
+		t.Error("it goes on")
+	}
+	for _, entry := range history() {
+		if strings.Contains(entry.String(), address) {
+			t.Errorf("the history has the address: %v", entry)
+		}
+	}
+}
+
 // TestFailedJobIsNews checks that only a failure after the settings is worth a message.
 func TestFailedJobIsNews(t *testing.T) {
 	s, b, _ := withBackups(t)
@@ -327,18 +419,18 @@ func TestRelease(t *testing.T) {
 
 func TestExportSettings(t *testing.T) {
 	s, b := admin(t)
-	b.must(setMessages(&nodekeepv1.MessageSettings{PushAddress: topic, Muted: []string{"disk"}}, "secret-token"))
+	b.must(setMessages(&nodekeepv1.MessageSettings{PushAddress: topic, Muted: []string{"disk"}, SignOfLifeAddress: "https://signs.example.com/home"}, "secret-token"))
 	response, err := b.api.ExportSettings(t.Context(), connect.NewRequest(&nodekeepv1.ExportSettingsRequest{}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	content := response.Msg.GetContent()
-	for _, part := range []string{"image: ghcr.io/example/photos:2.4.0", "home.example.dev", "photos.home.example.dev", "push: not in this file", "people:"} {
+	for _, part := range []string{"image: ghcr.io/example/photos:2.4.0", "home.example.dev", "photos.home.example.dev", "push: not in this file", "sign_of_life: not in this file", "people:"} {
 		if !strings.Contains(content, part) {
 			t.Errorf("the export has no %q", part)
 		}
 	}
-	for _, secret := range []string{"secret-token", topic, s.Vault.Get("apps/photos")["DB_PASSWORD"]} {
+	for _, secret := range []string{"secret-token", topic, "signs.example.com", s.Vault.Get("apps/photos")["DB_PASSWORD"]} {
 		if strings.Contains(content, secret) {
 			t.Errorf("the export has the secret %q", secret)
 		}

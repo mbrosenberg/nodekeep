@@ -104,6 +104,8 @@ If you want nobody who breaks into the node to be able to delete the backups, us
 
 Under Settings, choose whether Nodekeep reaches you on the phone, by email, or both. For the phone, install the app [ntfy](https://ntfy.sh), and subscribe to the address that Nodekeep shows. `Test` sends a message. The page lists what Nodekeep tells you about, and you can turn off each kind.
 
+A node that is down cannot say so. For that, let a service somewhere else wait for its **sign of life**: make a check at [Healthchecks.io](https://healthchecks.io), a push monitor in an [Uptime Kuma](https://uptime.kuma.pet) that runs on another machine, or anything else that takes a GET request. Enter its address on the same page. Nodekeep calls it every 5 minutes, and once when you save, so a wrong address fails at once. Tell the service to expect a call every 5 minutes, and to wait 10 more before it calls you, because a restart of the node takes a moment too. If you empty the field, the calls stop. Turn off the check at the service then as well.
+
 ## Update Nodekeep
 
 Nodekeep looks for a new version every hour. Every page says when there is one, and `Update` installs it. To look at once, press `Check` under Settings. If the new version does not work on your node, the old one comes back by itself. Your apps go on meanwhile.
@@ -157,6 +159,12 @@ sudo bash install.sh --restore
 It asks where the backups are, and for the recovery key. Then it brings back everything: settings, people with their passkeys, secrets, and all apps with their data. Turn off the old node before. If the new one has another address at home, change it in your router too, where it is the DNS server and the target of port 443.
 
 Only the VPN does not come back, because the old node has its sign-in. Turn it on again, do the two steps at Tailscale, and remove the old node there.
+
+## Find something
+
+Press Ctrl K, or open More on a phone, and type a part of a name. The search finds pages, apps, containers, addresses, secrets, people, vulnerabilities, and more. It also does what the buttons do: `restart photos` offers `Restart Photos`.
+
+A log begins with its last lines. `Find in the log` looks through everything that the node still has of it, also through what the page does not show. `Download` saves the lines that you see.
 
 ## Look after the node
 

@@ -37,6 +37,8 @@ const (
 	EmailPassword = "EMAIL_PASSWORD"
 
 	timeout = 30 * time.Second
+	// dialTimeout leaves time to find a name in another way.
+	dialTimeout = 10 * time.Second
 	// maxText bounds a message. A service for push messages makes a file of longer ones.
 	maxText = 3000
 	// tlsPort is where a server expects TLS from the first byte on.
@@ -53,6 +55,9 @@ type Settings struct {
 	Email *Email `json:"email,omitempty"`
 	// Muted are the kinds of messages that the user does not want.
 	Muted []string `json:"muted,omitempty"`
+	// SignOfLife is the address of a service that expects a call again and again, and tells
+	// the user if there is none. Empty for none.
+	SignOfLife string `json:"sign_of_life,omitempty"`
 }
 
 // Email is the server that sends messages, and who gets them.
@@ -73,6 +78,12 @@ func (s Settings) Check() error {
 		topic, err := url.Parse(s.Push)
 		if err != nil || topic.Scheme != "https" && topic.Scheme != "http" || topic.Host == "" || topic.User != nil || topic.RawQuery != "" || strings.Trim(topic.Path, "/") == "" {
 			return fault.New("Enter the address of a topic, such as https://ntfy.sh/ and a name that nobody can guess.")
+		}
+	}
+	if s.SignOfLife != "" {
+		service, err := url.Parse(s.SignOfLife)
+		if err != nil || service.Scheme != "https" && service.Scheme != "http" || service.Hostname() == "" || service.User != nil {
+			return fault.New("Enter the address that the service for the sign of life shows, with https:// at the beginning.")
 		}
 	}
 	if s.Email == nil {
@@ -117,12 +128,16 @@ type Messenger struct {
 	remembered map[string]string
 }
 
-// New returns a messenger.
-func New(db *store.Store, secrets *vault.Client) *Messenger {
-	client := &http.Client{Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error {
+// New returns a messenger. It finds names with lookUp if no DNS server that the host knows
+// answers.
+func New(db *store.Store, secrets *vault.Client, lookUp func(ctx context.Context, name string) ([]string, error)) *Messenger {
+	dial := rest.Dial((&net.Dialer{Timeout: dialTimeout}).DialContext).WithLookUp(lookUp)
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.DialContext = dial
+	client := &http.Client{Timeout: timeout, Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse // The message would get lost on the way, and nobody would notice.
 	}}
-	return &Messenger{Store: db, Vault: secrets, HTTP: client, Dial: (&net.Dialer{Timeout: timeout}).DialContext}
+	return &Messenger{Store: db, Vault: secrets, HTTP: client, Dial: dial}
 }
 
 // Settings returns the settings. They are empty if there are none.

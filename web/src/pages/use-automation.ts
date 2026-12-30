@@ -3,8 +3,8 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { api, Topic, useCall } from '../api'
 import type { JobSettings, ScheduleSchema } from '../gen/nodekeep/v1/job_pb'
 
-export const useJobs = () => useCall(['jobs'], (signal) => api.listJobs({}, { signal }), { topics: [Topic.AUTOMATION, Topic.RUNS], every: 300 })
-export const usePlaybooks = () => useCall(['playbooks'], (signal) => api.listPlaybooks({}, { signal }), { topics: [Topic.AUTOMATION, Topic.RUNS] })
+export const useJobs = (enabled = true) => useCall(['jobs'], (signal) => api.listJobs({}, { signal }), { topics: [Topic.AUTOMATION, Topic.RUNS], every: 300, enabled })
+export const usePlaybooks = (enabled = true) => useCall(['playbooks'], (signal) => api.listPlaybooks({}, { signal }), { topics: [Topic.AUTOMATION, Topic.RUNS], enabled })
 
 /** What Nodekeep says about the text of a playbook, while the user writes it. */
 export const useReading = (content: string) =>

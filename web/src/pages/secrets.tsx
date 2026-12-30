@@ -11,8 +11,7 @@ import { sections } from '../ui/sections'
 import { useForm, usePropose } from '../ui/propose'
 import { useShow } from '../ui/way-back'
 import { parseEnv } from './env-file'
-
-const useSecrets = () => useCall(['secrets'], (signal) => api.listSecrets({}, { signal }), { topics: [Topic.SECRETS, Topic.WORKLOADS] })
+import { useSecrets } from './use-secrets'
 
 function SecretsPage({ children }: { children: ReactNode }) {
   return (
