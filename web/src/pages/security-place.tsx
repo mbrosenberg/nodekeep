@@ -41,14 +41,16 @@ function Place({ data, target }: { data: ListVulnerabilitiesResponse; target: Sc
   const [only, ...others] = step.patches
   const button = step.kind === 'take over' || Boolean(only?.harmless)
   const [worst] = items
-  if (!target.scanTime && !target.problem) return <Empty>Start a scan to see what it has.</Empty>
+  const problem = target.problem && (
+    <Note tone="high" title="It could not be scanned">
+      {target.problem}
+    </Note>
+  )
+  // Nobody knows what it has, so a risk of zero would be wrong.
+  if (!target.scanTime) return problem || <Empty>Start a scan to see what it has.</Empty>
   return (
     <>
-      {target.problem && (
-        <Note tone="high" title="It could not be scanned">
-          {target.problem}
-        </Note>
-      )}
+      {problem}
       <RiskBand
         risk={target.risk}
         patched={target.patchedRisk}
