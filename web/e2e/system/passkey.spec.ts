@@ -127,6 +127,8 @@ async function signOnToApp(page: Page) {
     const callback = 'https://whoami.home.example.test/callback'
     const query = new URLSearchParams({ response_type: 'code', client_id: 'app-whoami', redirect_uri: callback, scope: 'openid profile groups', state: 'a-state-of-the-app' })
     await page.goto(`https://id.home.example.test/authorize?${query.toString()}`)
+    // This browser does not stay signed in, so Pocket ID wants the passkey for each app.
+    await page.getByRole('button', { name: 'Sign in with passkey' }).click()
     await page.waitForURL(/whoami\.home\.example\.test\/callback/)
     const code = new URL(page.url()).searchParams.get('code') ?? ''
     await page.goto('https://id.home.example.test/healthz')
