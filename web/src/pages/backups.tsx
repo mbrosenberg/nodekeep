@@ -1,4 +1,4 @@
-import type { BackupItem, GetBackupsResponse } from '../gen/nodekeep/v1/backup_pb'
+import type { BackupItem, GetBackupsResponse, SecondBackupPlace } from '../gen/nodekeep/v1/backup_pb'
 import { Actions, ButtonLink, ChangeButton } from '../ui/action'
 import { bytes, count, sum, when } from '../ui/format'
 import { Columns, Empty, Facts, Load, Note, Page, Section, Status, Table } from '../ui/parts'
@@ -18,6 +18,7 @@ function NoBackups() {
 }
 
 function Backups({ backups }: { backups: GetBackupsResponse }) {
+  const { target, second, problem } = backups
   return (
     <Page title="Backups">
       <Summary backups={backups} />
@@ -26,7 +27,7 @@ function Backups({ backups }: { backups: GetBackupsResponse }) {
         side={
           <>
             <Setup backups={backups} />
-            <SecondPlace second={backups.second} />
+            {second ? <SecondPlace second={second} swappable={!problem} /> : !target?.withApps && <NoSecondPlace />}
           </>
         }
       >
@@ -91,7 +92,7 @@ function Summary({ backups: { items, problem, second } }: { backups: GetBackupsR
   const action = <ChangeButton word="Back up" subject="everything" change={{ case: 'backUp', value: {} }} quiet={newest !== undefined} />
   if (problem) {
     return (
-      <Note title="The place with the backups does not answer" action={second ? swap : action}>
+      <Note title="The backups cannot be read" action={second ? swap : action}>
         {problem}
         {second && ` You can use the copies at ${second.target?.title} instead.`}
       </Note>
@@ -122,29 +123,31 @@ const swap = <ChangeButton word="Swap places" subject="for backups" change={{ ca
 function OnOneDisk({ backups: { target, second } }: { backups: GetBackupsResponse }) {
   if (!target?.withApps || (second && !second.target?.withApps)) return null
   return (
-    <Note tone="high" title="The backups are on the same disk as the apps" action={!second && <ButtonLink word="Add place" label="Add a second place for backups" to="/backups/target" search={{ second: true }} />}>
+    <Note tone="high" title="The backups are on the same disk as the apps" action={!second && <ButtonLink word="Add place" label="Add a second place" {...toSecond} />}>
       If it breaks, both are gone. {second ? 'That also holds for the second place.' : 'A second place gets a copy of every backup.'}
     </Note>
   )
 }
 
-function SecondPlace({ second }: { second: GetBackupsResponse['second'] }) {
-  const link = { to: '/backups/target', search: { second: true } } as const
-  if (!second) {
-    return (
-      <Section title="Second place" actions={<ButtonLink word="Add place" quiet label="Add a second place" {...link} />}>
-        <Empty>Every backup is only in one place.</Empty>
-      </Section>
-    )
-  }
-  const { target, copyTime, freeBytes, problem } = second
+const toSecond = { to: '/backups/target', search: { second: true } } as const
+
+function NoSecondPlace() {
+  return (
+    <Section title="Second place" actions={<ButtonLink word="Add place" quiet label="Add a second place" {...toSecond} />}>
+      <Empty>Every backup is only in one place.</Empty>
+    </Section>
+  )
+}
+
+/** The sentence at the top has the button to swap if the first place is the broken one. */
+function SecondPlace({ second: { target, copyTime, freeBytes, problem }, swappable }: { second: SecondBackupPlace; swappable: boolean }) {
   return (
     <Section
       title="Second place"
       actions={
         <>
-          {swap}
-          <ButtonLink word="Change" label="Change the second place" {...link} />
+          {swappable && swap}
+          <ButtonLink word="Change" label="Change the second place" {...toSecond} />
         </>
       }
     >

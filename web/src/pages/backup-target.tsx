@@ -24,7 +24,7 @@ export function BackupTargetPage() {
             <Page
               title="Second place for backups"
               name="Second place"
-              text="Every backup is also copied there. If the first place breaks, you can restore from this one."
+              text="Nodekeep copies every backup there. If the first place breaks, you can restore from this one."
               path={path}
               actions={target && <ChangeButton word="Remove" subject="the second place" change={{ case: 'setBackupTarget', value: { second } }} then={{ leave: { to: '/backups' } }} />}
             >
@@ -149,7 +149,9 @@ function TargetForm({ target, second, options: { disks, publicKey } }: FormProps
       </Section>
       <Section title="Encryption">
         <div className="card">
-          <p className="px-4 pt-3 text-muted font-sans">Nodekeep encrypts the backups with a recovery key that it has made itself. It shows you the key once you have saved.</p>
+          <p className="px-4 pt-3 text-muted font-sans">
+            {second ? 'The recovery key of this node opens the copies too.' : 'Nodekeep encrypts the backups with a recovery key that it has made itself. It shows you the key once you have saved.'}
+          </p>
           <Toggle title="Another Nodekeep has made backups in this place" text="This node can read them with its recovery key, and adds its own." checked={recoveryKey !== undefined} onChange={(on) => setRecoveryKey(on ? '' : undefined)} />
         </div>
         {recoveryKey !== undefined && (
