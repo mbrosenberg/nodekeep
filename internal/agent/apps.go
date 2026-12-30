@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -514,12 +516,25 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 	if !maps.Equal(values, kept) {
 		plan.Steps = append(plan.Steps, s.appSecretsStep("Save the secrets in OpenBao", name, kept, values))
 	}
+	// All data is of this run then. The next try can have other random secrets, which a database
+	// that is left behind would not accept.
+	fresh := false
 	plan.Steps = append(plan.Steps, change.Step{Title: "Download the images", Do: func(ctx context.Context, run *change.Run) error {
+		data, err := s.hasData(ctx, name, definition)
+		if err != nil {
+			return err
+		}
+		fresh = !data
 		return s.Apps.Pull(ctx, name, app, run.Log)
+	}, Undo: func(context.Context, *change.Run) error {
+		if !fresh {
+			return nil
+		}
+		return s.Platform.Compose.Delete(name)
 	}})
 	start := change.Step{Title: "Start " + app.Title + ", and test it", Do: func(ctx context.Context, run *change.Run) error {
 		return s.Apps.Deploy(ctx, name, app, run.Log)
-	}, Undo: func(ctx context.Context, run *change.Run) error { return s.Apps.Remove(ctx, name, false, run.Log) }}
+	}, Undo: func(ctx context.Context, run *change.Run) error { return s.Apps.Remove(ctx, name, fresh, run.Log) }}
 	save := change.Step{Title: "Save the app", Do: func(ctx context.Context, _ *change.Run) error {
 		return s.Apps.Save(ctx, user.Actor(), name, app)
 	}, Undo: func(ctx context.Context, _ *change.Run) error {
@@ -567,6 +582,18 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 		return errors.Join(s.freeName(ctx, name), sameNetwork(ctx), s.sameSecrets(ctx, vault.App(name), kept))
 	})
 	return plan, nil
+}
+
+// hasData reports whether the node has a folder or a volume that an app would use, for example
+// of one that had the same name before.
+func (s *service) hasData(ctx context.Context, name string, definition apps.Definition) (bool, error) {
+	if _, err := os.Stat(s.Platform.Compose.Path(name)); !errors.Is(err, fs.ErrNotExist) {
+		return true, err
+	}
+	volumes, err := s.Docker.Volumes(ctx)
+	return slices.ContainsFunc(volumes, func(volume docker.Volume) bool {
+		return volume.Project == name || slices.ContainsFunc(definition.Volumes, func(used apps.Volume) bool { return used.Name == volume.Name })
+	}), err
 }
 
 // freeOf returns the name, or the first one of "name-2", "name-3" and so on that is free.

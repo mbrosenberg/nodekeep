@@ -199,6 +199,45 @@ func TestAddAppFails(t *testing.T) {
 	b.must(addApp(request))
 }
 
+// TestAddAppFailsWithData checks that a failure deletes only the data that it has made. A
+// database would not accept the random password of the next try.
+func TestAddAppFailsWithData(t *testing.T) {
+	s, b := admin(t)
+	request := &nodekeepv1.AddApp{
+		Name:    "board",
+		Compose: "services:\n  db:\n    image: postgres:18.1\n    environment: {POSTGRES_PASSWORD: \"${PASSWORD}\"}\n    volumes: [data:/var/lib/postgresql]\n  web:\n    image: example/broken:1\nvolumes: {data: {}}\n",
+		Values:  []*nodekeepv1.SecretValue{{Name: "PASSWORD"}},
+	}
+	folder, volume := filepath.Join(filepath.Dir(s.Socket), "state", "stacks", "board"), s.Engine.Folder("board_data")
+	left := func() (left []string) {
+		t.Helper()
+		if run, _ := b.apply(addApp(request)); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || !strings.Contains(run.GetSummary(), "board-web") {
+			t.Fatalf("run = %v", run)
+		}
+		for _, path := range []string{folder, volume} {
+			if _, err := os.Stat(path); err == nil {
+				left = append(left, path)
+			}
+		}
+		return left
+	}
+	if got := left(); len(got) > 0 {
+		t.Errorf("a new app has left %v", got)
+	}
+	if err := os.MkdirAll(volume, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if got := left(); !slices.Contains(got, volume) {
+		t.Errorf("the volume that was there before is gone")
+	}
+	if err := errors.Join(os.RemoveAll(volume), os.MkdirAll(filepath.Join(folder, "data"), 0o750)); err != nil {
+		t.Fatal(err)
+	}
+	if got := left(); !slices.Contains(got, folder) {
+		t.Errorf("the folder that was there before is gone")
+	}
+}
+
 func TestRefusedComposeFiles(t *testing.T) {
 	_, b := admin(t)
 	for name, test := range map[string]struct{ file, want string }{
