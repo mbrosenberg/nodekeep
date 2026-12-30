@@ -10,7 +10,8 @@ export function BackupTime({ item }: { item: BackupItem }) {
   const time = item.backups[0]?.createTime
   return (
     <>
-      {time ? item.overdue ? <Status tone="high">{`${when(time)}, too old`}</Status> : when(time) : !item.problem && <Status tone="high">None yet</Status>}
+      {time && (item.overdue ? <Status tone="high">{`${when(time)}, too old`}</Status> : when(time))}
+      {!time && !item.problem && <Status tone="high">None yet</Status>}
       {item.problem && (
         <>
           <Status tone="critical">{`Failed${item.problemTime ? ` ${when(item.problemTime)}` : ''}`}</Status>
@@ -57,7 +58,7 @@ export function LastBackup({ name, title }: { name: string; title: string }) {
       <Facts
         facts={[
           ['When', <BackupTime key="when" item={item} />],
-          ...(tested ? [['Test', tested.testProblem ? <Status key="test" tone="critical">{testOf(tested)}</Status> : testOf(tested)] satisfies [string, ReactNode]] : []),
+          ...(tested ? [['Test', tested.testProblem ? <span key="test" className="text-critical">{testOf(tested)}</span> : testOf(tested)] satisfies [string, ReactNode]] : []),
         ]}
       />
     </Section>

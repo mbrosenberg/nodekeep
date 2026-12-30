@@ -224,7 +224,7 @@ export function Table<T>({ label, columns, rows, rowKey, empty }: TableProps<T>)
   const [length, setLength] = useState(pageLength)
   if (rows.length === 0) return <Empty>{empty}</Empty>
   // On a phone, a row with buttons gets a second line for them and for what is not its name.
-  const first = `max-md:min-w-0 max-md:flex-1 max-md:basis-40 ${columns.filter((column) => !column.wide).length > 2 ? 'max-md:group-has-[[data-buttons]_:is(a,button)]:basis-full' : ''}`
+  const first = `max-md:min-w-0 max-md:flex-1 max-md:basis-40 ${columns.filter((column) => !column.wide).length > 2 ? 'max-md:group-has-[[data-buttons]_:is(a,button)]/row:basis-full' : ''}`
   return (
     <>
       <div className="card overflow-x-auto!">
@@ -240,7 +240,7 @@ export function Table<T>({ label, columns, rows, rowKey, empty }: TableProps<T>)
           </thead>
           <tbody className="max-md:block">
             {rows.slice(0, length).map((row) => (
-              <tr key={rowKey(row)} className="group border-line max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-4 max-md:gap-y-1 max-md:border-b max-md:px-4 max-md:py-3 max-md:last:border-b-0 md:border-t">
+              <tr key={rowKey(row)} className="group/row border-line max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-4 max-md:gap-y-1 max-md:border-b max-md:px-4 max-md:py-3 max-md:last:border-b-0 md:border-t">
                 {columns.map((column, index) => {
                   const Cell = index === 0 ? 'th' : 'td'
                   return (

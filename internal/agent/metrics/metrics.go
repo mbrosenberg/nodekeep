@@ -227,11 +227,8 @@ func (r *Recorder) Of(last time.Duration, names ...string) []Sample {
 
 // together adds up the series of some containers. Without names, it returns that of the node.
 func together(all map[string][]Sample, names []string) []Sample {
-	switch len(names) {
-	case 0:
+	if len(names) == 0 {
 		return all[""]
-	case 1:
-		return all[names[0]]
 	}
 	sums := map[int64]Sample{}
 	for _, name := range names {

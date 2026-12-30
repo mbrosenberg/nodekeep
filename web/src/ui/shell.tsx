@@ -1,10 +1,10 @@
 import { Link, type LinkProps, useRouterState } from '@tanstack/react-router'
 import { type MouseEvent, type ReactNode, useState, useSyncExternalStore } from 'react'
 import { useEvents } from '../api'
-import type { GetSessionResponse } from '../gen/nodekeep/v1/session_pb'
+import type { GetLoadResponse, GetSessionResponse } from '../gen/nodekeep/v1/session_pb'
 import { Button, ButtonLink, ChangeButton } from './action'
 import logo from '../logo.svg'
-import { useLoad } from '../pages/use-load'
+import { partOf, useLoad } from '../pages/use-load'
 import { useRelease } from '../pages/use-session'
 import { Icon, type IconName } from './icons'
 import { useNotice } from './notice-context'
@@ -138,17 +138,33 @@ function Account({ session, onClick }: { session: GetSessionResponse; onClick?: 
   )
 }
 
-/** A value of the bar. full is the part that is used, from 0 to 1, and limit from which one on that is too much. */
-function Load({ name, full, limit }: { name: string; full: number; limit: number }) {
+function Value({ name, full, children }: { name: string; full?: boolean; children: ReactNode }) {
   return (
     <span className="whitespace-nowrap">
-      <span className="text-muted">{name}</span> <span className={full >= limit ? toneTexts.high : ''}>{Math.round(full * 100)} %</span>
-      {full >= limit && <span className="sr-only"> nearly full</span>}
+      <span className="text-muted">{name}</span> <span className={full ? toneTexts.high : ''}>{children}</span>
+      {full && <span className="sr-only"> nearly full</span>}
     </span>
   )
 }
 
-const part = (used: bigint, total: bigint) => (total > 0n ? Number(used) / Number(total) : 0)
+/** What the bar says about how busy the node is. */
+function Load({ load }: { load: GetLoadResponse }) {
+  const share = (name: string, part: number) => (
+    <Value name={name} full={part >= load.nearlyFull}>
+      {Math.round(part * 100)} %
+    </Value>
+  )
+  return (
+    <>
+      {share('CPU', load.cpuPercent / 100)}
+      {share('MEM', partOf(load.memoryUsedBytes, load.memoryTotalBytes))}
+      <Link to="/nodes/storage" className="hover:decoration-ink decoration-transparent underline underline-offset-4">
+        {share('DISK', partOf(load.diskUsedBytes, load.diskTotalBytes))}
+      </Link>
+      {load.temperatureCelsius !== undefined && <Value name="TEMP">{Math.round(load.temperatureCelsius)} °C</Value>}
+    </>
+  )
+}
 
 const wide = window.matchMedia('(min-width: 48rem)')
 const watchWidth = (changed: () => void) => {
@@ -169,20 +185,7 @@ function TopBar({ session }: { session: GetSessionResponse }) {
         <span className="text-muted whitespace-nowrap max-xl:hidden">{session.node?.operatingSystem}</span>
       </span>
       <Search pages={pages} />
-      {load && (
-        <>
-          <Load name="CPU" full={load.cpuPercent / 100} limit={load.nearlyFull} />
-          <Load name="MEM" full={part(load.memoryUsedBytes, load.memoryTotalBytes)} limit={load.nearlyFull} />
-          <Link to="/nodes/storage" className="hover:decoration-ink decoration-transparent underline underline-offset-4">
-            <Load name="DISK" full={part(load.diskUsedBytes, load.diskTotalBytes)} limit={load.nearlyFull} />
-          </Link>
-          {load.temperatureCelsius !== undefined && (
-            <span className="whitespace-nowrap">
-              <span className="text-muted">TEMP</span> {Math.round(load.temperatureCelsius)} °C
-            </span>
-          )}
-        </>
-      )}
+      {load && <Load load={load} />}
     </header>
   )
 }
