@@ -31,7 +31,14 @@ test('turns the firewall on, opens a port for a while, and blocks somebody', asy
   await page.getByRole('button', { name: 'Save' }).click()
   await keep(page, 'Add the rule Block 203.0.113.7')
   await ok(page)
-  await expect(page.getByRole('table', { name: 'Blocked' })).toBeVisible()
+  await expect(page.getByRole('table', { name: 'Closed ports' })).toBeVisible()
+
+  const attacker = page.getByRole('table', { name: 'Attackers' }).getByRole('row', { name: /203\.0\.113\.50/ })
+  await expect(attacker).toContainText('Looked for gaps at photos.home.example.dev')
+  await attacker.getByRole('button', { name: 'Unblock 203.0.113.50' }).click()
+  await ended(page, 'Unblock 203.0.113.50')
+  await ok(page)
+  await expect(page.getByText('Nobody is blocked.')).toBeVisible()
 
   // The next test begins without a firewall.
   await page.goto('/firewall')

@@ -22,6 +22,61 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type AttackKind int32
+
+const (
+	AttackKind_ATTACK_KIND_UNSPECIFIED AttackKind = 0
+	// Has tried many passwords.
+	AttackKind_ATTACK_KIND_GUESS AttackKind = 1
+	// Has looked for programs with known gaps, or for files that nobody should see.
+	AttackKind_ATTACK_KIND_PROBE AttackKind = 2
+	// Has sent far too many requests.
+	AttackKind_ATTACK_KIND_FLOOD AttackKind = 3
+)
+
+// Enum value maps for AttackKind.
+var (
+	AttackKind_name = map[int32]string{
+		0: "ATTACK_KIND_UNSPECIFIED",
+		1: "ATTACK_KIND_GUESS",
+		2: "ATTACK_KIND_PROBE",
+		3: "ATTACK_KIND_FLOOD",
+	}
+	AttackKind_value = map[string]int32{
+		"ATTACK_KIND_UNSPECIFIED": 0,
+		"ATTACK_KIND_GUESS":       1,
+		"ATTACK_KIND_PROBE":       2,
+		"ATTACK_KIND_FLOOD":       3,
+	}
+)
+
+func (x AttackKind) Enum() *AttackKind {
+	p := new(AttackKind)
+	*p = x
+	return p
+}
+
+func (x AttackKind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (AttackKind) Descriptor() protoreflect.EnumDescriptor {
+	return file_nodekeep_v1_firewall_proto_enumTypes[0].Descriptor()
+}
+
+func (AttackKind) Type() protoreflect.EnumType {
+	return &file_nodekeep_v1_firewall_proto_enumTypes[0]
+}
+
+func (x AttackKind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use AttackKind.Descriptor instead.
+func (AttackKind) EnumDescriptor() ([]byte, []int) {
+	return file_nodekeep_v1_firewall_proto_rawDescGZIP(), []int{0}
+}
+
 type PortProtocol int32
 
 const (
@@ -56,11 +111,11 @@ func (x PortProtocol) String() string {
 }
 
 func (PortProtocol) Descriptor() protoreflect.EnumDescriptor {
-	return file_nodekeep_v1_firewall_proto_enumTypes[0].Descriptor()
+	return file_nodekeep_v1_firewall_proto_enumTypes[1].Descriptor()
 }
 
 func (PortProtocol) Type() protoreflect.EnumType {
-	return &file_nodekeep_v1_firewall_proto_enumTypes[0]
+	return &file_nodekeep_v1_firewall_proto_enumTypes[1]
 }
 
 func (x PortProtocol) Number() protoreflect.EnumNumber {
@@ -69,7 +124,7 @@ func (x PortProtocol) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use PortProtocol.Descriptor instead.
 func (PortProtocol) EnumDescriptor() ([]byte, []int) {
-	return file_nodekeep_v1_firewall_proto_rawDescGZIP(), []int{0}
+	return file_nodekeep_v1_firewall_proto_rawDescGZIP(), []int{1}
 }
 
 type FirewallSource int32
@@ -114,11 +169,11 @@ func (x FirewallSource) String() string {
 }
 
 func (FirewallSource) Descriptor() protoreflect.EnumDescriptor {
-	return file_nodekeep_v1_firewall_proto_enumTypes[1].Descriptor()
+	return file_nodekeep_v1_firewall_proto_enumTypes[2].Descriptor()
 }
 
 func (FirewallSource) Type() protoreflect.EnumType {
-	return &file_nodekeep_v1_firewall_proto_enumTypes[1]
+	return &file_nodekeep_v1_firewall_proto_enumTypes[2]
 }
 
 func (x FirewallSource) Number() protoreflect.EnumNumber {
@@ -127,7 +182,7 @@ func (x FirewallSource) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use FirewallSource.Descriptor instead.
 func (FirewallSource) EnumDescriptor() ([]byte, []int) {
-	return file_nodekeep_v1_firewall_proto_rawDescGZIP(), []int{1}
+	return file_nodekeep_v1_firewall_proto_rawDescGZIP(), []int{2}
 }
 
 type GetFirewallRequest struct {
@@ -175,7 +230,11 @@ type GetFirewallResponse struct {
 	// Those of the last day, with the latest first.
 	Refused []*RefusedVisitor `protobuf:"bytes,4,rep,name=refused,proto3" json:"refused,omitempty"`
 	// Other firewalls that run on the node, such as ufw.
-	Others        []string `protobuf:"bytes,5,rep,name=others,proto3" json:"others,omitempty"`
+	Others []string `protobuf:"bytes,5,rep,name=others,proto3" json:"others,omitempty"`
+	// Whether visitors from the internet who attack an app are kept out for a day.
+	BlocksAttackers bool `protobuf:"varint,6,opt,name=blocks_attackers,json=blocksAttackers,proto3" json:"blocks_attackers,omitempty"`
+	// Those who are kept out now, with the latest first.
+	Attackers     []*Attacker `protobuf:"bytes,7,rep,name=attackers,proto3" json:"attackers,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -245,6 +304,99 @@ func (x *GetFirewallResponse) GetOthers() []string {
 	return nil
 }
 
+func (x *GetFirewallResponse) GetBlocksAttackers() bool {
+	if x != nil {
+		return x.BlocksAttackers
+	}
+	return false
+}
+
+func (x *GetFirewallResponse) GetAttackers() []*Attacker {
+	if x != nil {
+		return x.Attackers
+	}
+	return nil
+}
+
+// Attacker is a visitor from the internet who reaches nothing on the node for a while.
+type Attacker struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Address string                 `protobuf:"bytes,1,opt,name=address,proto3" json:"address,omitempty"`
+	Kind    AttackKind             `protobuf:"varint,2,opt,name=kind,proto3,enum=nodekeep.v1.AttackKind" json:"kind,omitempty"`
+	// Where it was, if that is an address of this node.
+	Host string `protobuf:"bytes,3,opt,name=host,proto3" json:"host,omitempty"`
+	// How many packets have come since then.
+	Attempts      uint64                 `protobuf:"varint,4,opt,name=attempts,proto3" json:"attempts,omitempty"`
+	EndTime       *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=end_time,json=endTime,proto3" json:"end_time,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Attacker) Reset() {
+	*x = Attacker{}
+	mi := &file_nodekeep_v1_firewall_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Attacker) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Attacker) ProtoMessage() {}
+
+func (x *Attacker) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_firewall_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Attacker.ProtoReflect.Descriptor instead.
+func (*Attacker) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_firewall_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *Attacker) GetAddress() string {
+	if x != nil {
+		return x.Address
+	}
+	return ""
+}
+
+func (x *Attacker) GetKind() AttackKind {
+	if x != nil {
+		return x.Kind
+	}
+	return AttackKind_ATTACK_KIND_UNSPECIFIED
+}
+
+func (x *Attacker) GetHost() string {
+	if x != nil {
+		return x.Host
+	}
+	return ""
+}
+
+func (x *Attacker) GetAttempts() uint64 {
+	if x != nil {
+		return x.Attempts
+	}
+	return 0
+}
+
+func (x *Attacker) GetEndTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.EndTime
+	}
+	return nil
+}
+
 type FirewallRule struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Empty for a new one.
@@ -272,7 +424,7 @@ type FirewallRule struct {
 
 func (x *FirewallRule) Reset() {
 	*x = FirewallRule{}
-	mi := &file_nodekeep_v1_firewall_proto_msgTypes[2]
+	mi := &file_nodekeep_v1_firewall_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -284,7 +436,7 @@ func (x *FirewallRule) String() string {
 func (*FirewallRule) ProtoMessage() {}
 
 func (x *FirewallRule) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_firewall_proto_msgTypes[2]
+	mi := &file_nodekeep_v1_firewall_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -297,7 +449,7 @@ func (x *FirewallRule) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FirewallRule.ProtoReflect.Descriptor instead.
 func (*FirewallRule) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_firewall_proto_rawDescGZIP(), []int{2}
+	return file_nodekeep_v1_firewall_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *FirewallRule) GetId() string {
@@ -395,7 +547,7 @@ type OpenPort struct {
 
 func (x *OpenPort) Reset() {
 	*x = OpenPort{}
-	mi := &file_nodekeep_v1_firewall_proto_msgTypes[3]
+	mi := &file_nodekeep_v1_firewall_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -407,7 +559,7 @@ func (x *OpenPort) String() string {
 func (*OpenPort) ProtoMessage() {}
 
 func (x *OpenPort) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_firewall_proto_msgTypes[3]
+	mi := &file_nodekeep_v1_firewall_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -420,7 +572,7 @@ func (x *OpenPort) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenPort.ProtoReflect.Descriptor instead.
 func (*OpenPort) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_firewall_proto_rawDescGZIP(), []int{3}
+	return file_nodekeep_v1_firewall_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *OpenPort) GetOwner() string {
@@ -479,7 +631,7 @@ type RefusedVisitor struct {
 
 func (x *RefusedVisitor) Reset() {
 	*x = RefusedVisitor{}
-	mi := &file_nodekeep_v1_firewall_proto_msgTypes[4]
+	mi := &file_nodekeep_v1_firewall_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -491,7 +643,7 @@ func (x *RefusedVisitor) String() string {
 func (*RefusedVisitor) ProtoMessage() {}
 
 func (x *RefusedVisitor) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_firewall_proto_msgTypes[4]
+	mi := &file_nodekeep_v1_firewall_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -504,7 +656,7 @@ func (x *RefusedVisitor) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RefusedVisitor.ProtoReflect.Descriptor instead.
 func (*RefusedVisitor) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_firewall_proto_rawDescGZIP(), []int{4}
+	return file_nodekeep_v1_firewall_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *RefusedVisitor) GetAddress() string {
@@ -552,7 +704,7 @@ type SetFirewall struct {
 
 func (x *SetFirewall) Reset() {
 	*x = SetFirewall{}
-	mi := &file_nodekeep_v1_firewall_proto_msgTypes[5]
+	mi := &file_nodekeep_v1_firewall_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -564,7 +716,7 @@ func (x *SetFirewall) String() string {
 func (*SetFirewall) ProtoMessage() {}
 
 func (x *SetFirewall) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_firewall_proto_msgTypes[5]
+	mi := &file_nodekeep_v1_firewall_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -577,7 +729,7 @@ func (x *SetFirewall) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetFirewall.ProtoReflect.Descriptor instead.
 func (*SetFirewall) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_firewall_proto_rawDescGZIP(), []int{5}
+	return file_nodekeep_v1_firewall_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *SetFirewall) GetOn() bool {
@@ -597,7 +749,7 @@ type SaveFirewallRule struct {
 
 func (x *SaveFirewallRule) Reset() {
 	*x = SaveFirewallRule{}
-	mi := &file_nodekeep_v1_firewall_proto_msgTypes[6]
+	mi := &file_nodekeep_v1_firewall_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -609,7 +761,7 @@ func (x *SaveFirewallRule) String() string {
 func (*SaveFirewallRule) ProtoMessage() {}
 
 func (x *SaveFirewallRule) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_firewall_proto_msgTypes[6]
+	mi := &file_nodekeep_v1_firewall_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -622,7 +774,7 @@ func (x *SaveFirewallRule) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaveFirewallRule.ProtoReflect.Descriptor instead.
 func (*SaveFirewallRule) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_firewall_proto_rawDescGZIP(), []int{6}
+	return file_nodekeep_v1_firewall_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *SaveFirewallRule) GetRule() *FirewallRule {
@@ -641,7 +793,7 @@ type RemoveFirewallRule struct {
 
 func (x *RemoveFirewallRule) Reset() {
 	*x = RemoveFirewallRule{}
-	mi := &file_nodekeep_v1_firewall_proto_msgTypes[7]
+	mi := &file_nodekeep_v1_firewall_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -653,7 +805,7 @@ func (x *RemoveFirewallRule) String() string {
 func (*RemoveFirewallRule) ProtoMessage() {}
 
 func (x *RemoveFirewallRule) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_firewall_proto_msgTypes[7]
+	mi := &file_nodekeep_v1_firewall_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -666,7 +818,7 @@ func (x *RemoveFirewallRule) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveFirewallRule.ProtoReflect.Descriptor instead.
 func (*RemoveFirewallRule) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_firewall_proto_rawDescGZIP(), []int{7}
+	return file_nodekeep_v1_firewall_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *RemoveFirewallRule) GetId() string {
@@ -676,18 +828,116 @@ func (x *RemoveFirewallRule) GetId() string {
 	return ""
 }
 
+// SetAttackerBlocking turns on or off that attackers are kept out.
+type SetAttackerBlocking struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	On            bool                   `protobuf:"varint,1,opt,name=on,proto3" json:"on,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetAttackerBlocking) Reset() {
+	*x = SetAttackerBlocking{}
+	mi := &file_nodekeep_v1_firewall_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetAttackerBlocking) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetAttackerBlocking) ProtoMessage() {}
+
+func (x *SetAttackerBlocking) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_firewall_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetAttackerBlocking.ProtoReflect.Descriptor instead.
+func (*SetAttackerBlocking) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_firewall_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *SetAttackerBlocking) GetOn() bool {
+	if x != nil {
+		return x.On
+	}
+	return false
+}
+
+// UnblockAttacker lets an attacker in again.
+type UnblockAttacker struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Address       string                 `protobuf:"bytes,1,opt,name=address,proto3" json:"address,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UnblockAttacker) Reset() {
+	*x = UnblockAttacker{}
+	mi := &file_nodekeep_v1_firewall_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UnblockAttacker) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UnblockAttacker) ProtoMessage() {}
+
+func (x *UnblockAttacker) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_firewall_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UnblockAttacker.ProtoReflect.Descriptor instead.
+func (*UnblockAttacker) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_firewall_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *UnblockAttacker) GetAddress() string {
+	if x != nil {
+		return x.Address
+	}
+	return ""
+}
+
 var File_nodekeep_v1_firewall_proto protoreflect.FileDescriptor
 
 const file_nodekeep_v1_firewall_proto_rawDesc = "" +
 	"\n" +
 	"\x1anodekeep/v1/firewall.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1anodekeep/v1/security.proto\"\x14\n" +
-	"\x12GetFirewallRequest\"\xd2\x01\n" +
+	"\x12GetFirewallRequest\"\xb2\x02\n" +
 	"\x13GetFirewallResponse\x12\x0e\n" +
 	"\x02on\x18\x01 \x01(\bR\x02on\x12/\n" +
 	"\x05rules\x18\x02 \x03(\v2\x19.nodekeep.v1.FirewallRuleR\x05rules\x12+\n" +
 	"\x05ports\x18\x03 \x03(\v2\x15.nodekeep.v1.OpenPortR\x05ports\x125\n" +
 	"\arefused\x18\x04 \x03(\v2\x1b.nodekeep.v1.RefusedVisitorR\arefused\x12\x16\n" +
-	"\x06others\x18\x05 \x03(\tR\x06others\"\xeb\x02\n" +
+	"\x06others\x18\x05 \x03(\tR\x06others\x12)\n" +
+	"\x10blocks_attackers\x18\x06 \x01(\bR\x0fblocksAttackers\x123\n" +
+	"\tattackers\x18\a \x03(\v2\x15.nodekeep.v1.AttackerR\tattackers\"\xb8\x01\n" +
+	"\bAttacker\x12\x18\n" +
+	"\aaddress\x18\x01 \x01(\tR\aaddress\x12+\n" +
+	"\x04kind\x18\x02 \x01(\x0e2\x17.nodekeep.v1.AttackKindR\x04kind\x12\x12\n" +
+	"\x04host\x18\x03 \x01(\tR\x04host\x12\x1a\n" +
+	"\battempts\x18\x04 \x01(\x04R\battempts\x125\n" +
+	"\bend_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\aendTime\"\xeb\x02\n" +
 	"\fFirewallRule\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x14\n" +
@@ -720,7 +970,17 @@ const file_nodekeep_v1_firewall_proto_rawDesc = "" +
 	"\x10SaveFirewallRule\x12-\n" +
 	"\x04rule\x18\x01 \x01(\v2\x19.nodekeep.v1.FirewallRuleR\x04rule\"$\n" +
 	"\x12RemoveFirewallRule\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id*[\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"%\n" +
+	"\x13SetAttackerBlocking\x12\x0e\n" +
+	"\x02on\x18\x01 \x01(\bR\x02on\"+\n" +
+	"\x0fUnblockAttacker\x12\x18\n" +
+	"\aaddress\x18\x01 \x01(\tR\aaddress*n\n" +
+	"\n" +
+	"AttackKind\x12\x1b\n" +
+	"\x17ATTACK_KIND_UNSPECIFIED\x10\x00\x12\x15\n" +
+	"\x11ATTACK_KIND_GUESS\x10\x01\x12\x15\n" +
+	"\x11ATTACK_KIND_PROBE\x10\x02\x12\x15\n" +
+	"\x11ATTACK_KIND_FLOOD\x10\x03*[\n" +
 	"\fPortProtocol\x12\x1d\n" +
 	"\x19PORT_PROTOCOL_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11PORT_PROTOCOL_TCP\x10\x01\x12\x15\n" +
@@ -744,39 +1004,46 @@ func file_nodekeep_v1_firewall_proto_rawDescGZIP() []byte {
 	return file_nodekeep_v1_firewall_proto_rawDescData
 }
 
-var file_nodekeep_v1_firewall_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_nodekeep_v1_firewall_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_nodekeep_v1_firewall_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
+var file_nodekeep_v1_firewall_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_nodekeep_v1_firewall_proto_goTypes = []any{
-	(PortProtocol)(0),             // 0: nodekeep.v1.PortProtocol
-	(FirewallSource)(0),           // 1: nodekeep.v1.FirewallSource
-	(*GetFirewallRequest)(nil),    // 2: nodekeep.v1.GetFirewallRequest
-	(*GetFirewallResponse)(nil),   // 3: nodekeep.v1.GetFirewallResponse
-	(*FirewallRule)(nil),          // 4: nodekeep.v1.FirewallRule
-	(*OpenPort)(nil),              // 5: nodekeep.v1.OpenPort
-	(*RefusedVisitor)(nil),        // 6: nodekeep.v1.RefusedVisitor
-	(*SetFirewall)(nil),           // 7: nodekeep.v1.SetFirewall
-	(*SaveFirewallRule)(nil),      // 8: nodekeep.v1.SaveFirewallRule
-	(*RemoveFirewallRule)(nil),    // 9: nodekeep.v1.RemoveFirewallRule
-	(*timestamppb.Timestamp)(nil), // 10: google.protobuf.Timestamp
-	(Reach)(0),                    // 11: nodekeep.v1.Reach
+	(AttackKind)(0),               // 0: nodekeep.v1.AttackKind
+	(PortProtocol)(0),             // 1: nodekeep.v1.PortProtocol
+	(FirewallSource)(0),           // 2: nodekeep.v1.FirewallSource
+	(*GetFirewallRequest)(nil),    // 3: nodekeep.v1.GetFirewallRequest
+	(*GetFirewallResponse)(nil),   // 4: nodekeep.v1.GetFirewallResponse
+	(*Attacker)(nil),              // 5: nodekeep.v1.Attacker
+	(*FirewallRule)(nil),          // 6: nodekeep.v1.FirewallRule
+	(*OpenPort)(nil),              // 7: nodekeep.v1.OpenPort
+	(*RefusedVisitor)(nil),        // 8: nodekeep.v1.RefusedVisitor
+	(*SetFirewall)(nil),           // 9: nodekeep.v1.SetFirewall
+	(*SaveFirewallRule)(nil),      // 10: nodekeep.v1.SaveFirewallRule
+	(*RemoveFirewallRule)(nil),    // 11: nodekeep.v1.RemoveFirewallRule
+	(*SetAttackerBlocking)(nil),   // 12: nodekeep.v1.SetAttackerBlocking
+	(*UnblockAttacker)(nil),       // 13: nodekeep.v1.UnblockAttacker
+	(*timestamppb.Timestamp)(nil), // 14: google.protobuf.Timestamp
+	(Reach)(0),                    // 15: nodekeep.v1.Reach
 }
 var file_nodekeep_v1_firewall_proto_depIdxs = []int32{
-	4,  // 0: nodekeep.v1.GetFirewallResponse.rules:type_name -> nodekeep.v1.FirewallRule
-	5,  // 1: nodekeep.v1.GetFirewallResponse.ports:type_name -> nodekeep.v1.OpenPort
-	6,  // 2: nodekeep.v1.GetFirewallResponse.refused:type_name -> nodekeep.v1.RefusedVisitor
-	0,  // 3: nodekeep.v1.FirewallRule.protocol:type_name -> nodekeep.v1.PortProtocol
-	1,  // 4: nodekeep.v1.FirewallRule.source:type_name -> nodekeep.v1.FirewallSource
-	10, // 5: nodekeep.v1.FirewallRule.end_time:type_name -> google.protobuf.Timestamp
-	0,  // 6: nodekeep.v1.OpenPort.protocol:type_name -> nodekeep.v1.PortProtocol
-	11, // 7: nodekeep.v1.OpenPort.reach:type_name -> nodekeep.v1.Reach
-	0,  // 8: nodekeep.v1.RefusedVisitor.protocol:type_name -> nodekeep.v1.PortProtocol
-	10, // 9: nodekeep.v1.RefusedVisitor.last_time:type_name -> google.protobuf.Timestamp
-	4,  // 10: nodekeep.v1.SaveFirewallRule.rule:type_name -> nodekeep.v1.FirewallRule
-	11, // [11:11] is the sub-list for method output_type
-	11, // [11:11] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	6,  // 0: nodekeep.v1.GetFirewallResponse.rules:type_name -> nodekeep.v1.FirewallRule
+	7,  // 1: nodekeep.v1.GetFirewallResponse.ports:type_name -> nodekeep.v1.OpenPort
+	8,  // 2: nodekeep.v1.GetFirewallResponse.refused:type_name -> nodekeep.v1.RefusedVisitor
+	5,  // 3: nodekeep.v1.GetFirewallResponse.attackers:type_name -> nodekeep.v1.Attacker
+	0,  // 4: nodekeep.v1.Attacker.kind:type_name -> nodekeep.v1.AttackKind
+	14, // 5: nodekeep.v1.Attacker.end_time:type_name -> google.protobuf.Timestamp
+	1,  // 6: nodekeep.v1.FirewallRule.protocol:type_name -> nodekeep.v1.PortProtocol
+	2,  // 7: nodekeep.v1.FirewallRule.source:type_name -> nodekeep.v1.FirewallSource
+	14, // 8: nodekeep.v1.FirewallRule.end_time:type_name -> google.protobuf.Timestamp
+	1,  // 9: nodekeep.v1.OpenPort.protocol:type_name -> nodekeep.v1.PortProtocol
+	15, // 10: nodekeep.v1.OpenPort.reach:type_name -> nodekeep.v1.Reach
+	1,  // 11: nodekeep.v1.RefusedVisitor.protocol:type_name -> nodekeep.v1.PortProtocol
+	14, // 12: nodekeep.v1.RefusedVisitor.last_time:type_name -> google.protobuf.Timestamp
+	6,  // 13: nodekeep.v1.SaveFirewallRule.rule:type_name -> nodekeep.v1.FirewallRule
+	14, // [14:14] is the sub-list for method output_type
+	14, // [14:14] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_firewall_proto_init() }
@@ -790,8 +1057,8 @@ func file_nodekeep_v1_firewall_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_nodekeep_v1_firewall_proto_rawDesc), len(file_nodekeep_v1_firewall_proto_rawDesc)),
-			NumEnums:      2,
-			NumMessages:   8,
+			NumEnums:      3,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -70,6 +70,8 @@ const (
 	copiesInterval = 24 * time.Hour
 	// firewallInterval is how often the agent looks whether the firewall is as it should be.
 	firewallInterval = time.Minute
+	// visitorsInterval is how soon the agent reads the log of Traefik again after a restart.
+	visitorsInterval = 10 * time.Second
 	// addressInterval is how often the agent looks whether the node has still its address.
 	addressInterval = time.Minute
 	// jobInterval is how often the agent looks whether a job is due.
@@ -211,6 +213,7 @@ func run(ctx context.Context, cfg config) error {
 	go every(ctx, rotateInterval, "cannot begin a new log for OpenBao", services.RotateVaultLog)
 	go every(ctx, copiesInterval, "cannot remove old copies of files", func(context.Context) error { return agent.RemoveOldCopies(stateDir) })
 	go every(ctx, firewallInterval, "cannot keep the firewall as it should be", srv.HoldFirewall)
+	go every(ctx, visitorsInterval, "cannot look for attackers", srv.WatchVisitors)
 	go every(ctx, addressInterval, "cannot follow the address of the node", srv.FollowAddress)
 	go every(ctx, addressInterval, "cannot lead the VPN to the address of the node", srv.HoldVPN)
 	go every(ctx, jobInterval, "cannot start the jobs", srv.StartJobs)

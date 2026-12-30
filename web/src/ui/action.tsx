@@ -41,6 +41,7 @@ const words = {
   'Swap places': {},
   Allow: {},
   Block: {},
+  Unblock: {},
   'Turn on': { look: 'primary' },
   'Turn off': {},
   Continue: { look: 'primary' },

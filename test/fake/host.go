@@ -45,6 +45,8 @@ type Host struct {
 	addresses []string
 	// rules are what nftables has loaded.
 	rules string
+	// attackers are why nftables keeps somebody out, by address.
+	attackers map[string]string
 }
 
 // Inputs returns what programs in a container have read from their standard input.

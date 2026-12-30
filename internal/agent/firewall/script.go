@@ -17,9 +17,11 @@ table inet nodekeep {
 	set home6 { type ipv6_addr; flags interval; elements = { %[8]s }; }
 	set refused4 { type ipv4_addr . inet_proto . inet_service; flags dynamic, timeout; timeout %[9]s; size 4096; }
 	set refused6 { type ipv6_addr . inet_proto . inet_service; flags dynamic, timeout; timeout %[9]s; size 4096; }
+	set attackers { type ipv4_addr; flags timeout; timeout %[12]s; size 65536; counter; }
 	set recent4 { type ipv4_addr . inet_proto . inet_service; flags dynamic, timeout; timeout 1m; size 4096; }
 	set recent6 { type ipv6_addr . inet_proto . inet_service; flags dynamic, timeout; timeout 1m; size 4096; }
 %[1]s	chain blocked {
+		ct direction original ip saddr @attackers drop
 %[2]s	}
 	chain allowed {
 %[3]s	}
@@ -129,7 +131,7 @@ func script(rules []Rule, bridges bridges, own []string, extra string) string {
 			rule.accept(&containers, accept)
 		}
 	}
-	return fmt.Sprintf(base, counters.String(), blocked.String(), allowed.String(), containers.String(), bridges.match("iifname"), extra, home(own, false), home(own, true), refusedLifetime, blockedContainers.String(), bridges.match("oifname"))
+	return fmt.Sprintf(base, counters.String(), blocked.String(), allowed.String(), containers.String(), bridges.match("iifname"), extra, home(own, false), home(own, true), refusedLifetime, blockedContainers.String(), bridges.match("oifname"), BlockTime)
 }
 
 // home returns the networks that count as home, with addresses of one kind.
