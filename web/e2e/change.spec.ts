@@ -28,6 +28,7 @@ test('asks only before what nothing can take back', async ({ page }) => {
   await question.getByRole('button', { name: 'Cancel' }).click()
   await expect(question).toBeHidden()
   await page.getByRole('button', { name: 'Shut down the node' }).click()
+  await expect(question).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('button', { name: 'Shut down the node' })).toBeEnabled()
   await page.goto('/history')
