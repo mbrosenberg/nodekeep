@@ -424,6 +424,23 @@ func (d *Draft) mounted(path string, wanted ...string) error {
 	return nil
 }
 
+// The files with the options that the kernel gets at the start of the node.
+const (
+	piOptions   = "/boot/firmware/cmdline.txt"
+	grubOptions = "/etc/default/grub"
+)
+
+// startOptions says where the user can change the options of the kernel.
+func (n *Node) startOptions() string {
+	switch {
+	case n.exists(piOptions):
+		return piOptions
+	case n.exists(grubOptions):
+		return grubOptions + ", run update-grub"
+	}
+	return "the options of the kernel"
+}
+
 var bootRules = []Rule{
 	{ID: "tmp", Group: Boot, Title: "Nothing runs from /tmp", Why: "Everybody can write there, so bad software starts there", Warning: "Installers that you start from /tmp do not run there any more.", check: func(n *Node, d *Draft) error {
 		kind, _, err := n.mount("/tmp")
@@ -456,7 +473,7 @@ var bootRules = []Rule{
 	{ID: "automount", Group: Boot, Title: "Nothing opens a disk by itself", Why: "Nobody can start something with a stick", check: off("autofs.service", "udisks2.service")},
 	{ID: "apparmor", Group: Boot, Title: "AppArmor limits programs", Why: "A program that was broken into does not get further", check: func(n *Node, d *Draft) error {
 		if n.isContainer() {
-			d.Blocked = "This node is a container. Its host has AppArmor. Accept the rule."
+			d.impossible("This node is a container. AppArmor belongs to its host.")
 			return nil
 		}
 		if err := d.installed("apparmor", "apparmor-utils"); err != nil {
@@ -470,23 +487,22 @@ var bootRules = []Rule{
 			return d.on("apparmor.service")
 		}
 		const options = "apparmor=1 security=apparmor"
-		const pi = "/boot/firmware/cmdline.txt"
-		switch content, isPi, err := n.read(pi); {
+		switch content, isPi, err := n.read(piOptions); {
 		case err != nil:
 			return err
 		case !known:
-			d.Blocked = "This kernel has no AppArmor. Accept the rule."
+			d.impossible("The kernel of this node has no AppArmor.")
 		case isPi:
 			d.Restart = true
 			if !strings.Contains(content, options) {
 				before, _, _ := strings.Cut(content, "\n")
-				d.add(Change{Kind: kindLine, Path: pi, Before: before, After: strings.TrimSpace(before) + " " + options})
+				d.add(Change{Kind: kindLine, Path: piOptions, Before: before, After: strings.TrimSpace(before) + " " + options})
 			}
-		case n.exists("/etc/default/grub"):
+		case n.exists(grubOptions):
 			d.Restart = true
 			return d.own("/etc/default/grub.d/nodekeep-apparmor.cfg", fmt.Sprintf(`GRUB_CMDLINE_LINUX="$GRUB_CMDLINE_LINUX %s"`, options))
 		default:
-			d.Blocked = "Nodekeep does not know how this node starts."
+			d.Blocked = fmt.Sprintf("Nodekeep does not know how this node starts. Add %q to the options of the kernel, and restart the node.", options)
 		}
 		return nil
 	}},
@@ -494,11 +510,16 @@ var bootRules = []Rule{
 		return cmp.Or(d.atMost("/boot/grub/grub.cfg", 0o600, root), d.atMost("/boot/grub/user.cfg", 0o600, root))
 	}},
 	{ID: "boot-password", Group: Boot, Title: "A password for the start of the node", Why: "Nobody can start another system at the device itself", Except: "A Raspberry Pi has no such password, and whoever holds the device can take its disk anyway.", check: func(n *Node, d *Draft) error {
-		content, _, err := n.read("/boot/grub/grub.cfg")
-		if err == nil && !strings.Contains(content, "password_pbkdf2") {
+		content, hasGrub, err := n.read("/boot/grub/grub.cfg")
+		switch {
+		case err != nil:
+			return err
+		case !hasGrub:
+			d.impossible("This node starts without GRUB, which would ask for the password.")
+		case !strings.Contains(content, "password_pbkdf2"):
 			d.Blocked = "Nodekeep does not set it, because the node would then not restart by itself."
 		}
-		return err
+		return nil
 	}},
 }
 

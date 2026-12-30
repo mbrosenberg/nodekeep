@@ -14,7 +14,7 @@ import { useNotice } from '../ui/notice-context'
 import { useSettled } from '../ui/use-settled'
 import { useLeave } from '../ui/way-back'
 import { LastRun, PlaybookState } from './automation'
-import { GitHub, Repositories } from './github'
+import { GitHubAccess, Repositories } from './github'
 import { useReading } from './use-automation'
 import { usePlaybook } from './use-playbook'
 import { VariableFields } from './variable-fields'
@@ -83,12 +83,7 @@ function NewPlaybook() {
           { value: 'github', title: 'Take it from GitHub', text: 'Nodekeep keeps a copy, and gets a newer one when you say so.' },
         ]}
       />
-      {from === 'github' && (
-        <>
-          <GitHub />
-          <Repository repository={repository} file={file} onChange={change} onOpen={(text) => change({ text })} />
-        </>
-      )}
+      {from === 'github' && <Repository repository={repository} file={file} onChange={change} onOpen={(text) => change({ text })} />}
       {text.content !== '' && <Editor text={text} onChange={(content) => change({ text: { ...text, content } })} />}
     </Page>
   )
@@ -96,13 +91,15 @@ function NewPlaybook() {
 
 /** Gets a playbook from GitHub. */
 function useFetch(onOpen: (text: Text) => void) {
-  const notice = useNotice()
-  const { mutate, isPending } = useMutation({
+  const { mutate, isPending, error } = useMutation({
     mutationFn: ({ repository, path }: { repository: string; path: string }) => api.readPlaybook({ source: { repository }, path }),
-    onError: (error) => notice(messageOf(error)),
   })
   // Nobody waits for the answer any more after leaving the page.
-  return { isPending, fetch: (repository: string, path: string) => mutate({ repository, path }, { onSuccess: ({ content, source }) => onOpen({ content, source, path }) }) }
+  return {
+    isPending,
+    error,
+    fetch: (repository: string, path: string, onError?: (error: unknown) => void) => mutate({ repository, path }, { onSuccess: ({ content, source }) => onOpen({ content, source, path }), onError }),
+  }
 }
 
 interface RepositoryProps {
@@ -114,21 +111,24 @@ interface RepositoryProps {
 }
 
 function Repository({ repository, file, onChange, onOpen }: RepositoryProps) {
-  const { fetch, isPending } = useFetch(onOpen)
+  const { fetch, isPending, error } = useFetch(onOpen)
   return (
-    <form
-      className="flex flex-col gap-5"
-      onSubmit={(event) => {
-        event.preventDefault()
-        fetch(repository, file)
-      }}
-    >
-      <Repositories value={repository} onChange={(repository) => onChange({ repository })} />
-      <Fields>
-        <TextField title="File" required value={file} onChange={(file) => onChange({ file })} placeholder="deploy/release.yml" />
-        <Button word="Open" submit label="Open the playbook" className="self-end justify-self-start" disabled={!repository.trim() || isPending} />
-      </Fields>
-    </form>
+    <>
+      <form
+        className="flex flex-col gap-5"
+        onSubmit={(event) => {
+          event.preventDefault()
+          fetch(repository, file)
+        }}
+      >
+        <Repositories value={repository} onChange={(repository) => onChange({ repository })} />
+        <Fields>
+          <TextField title="File" required value={file} onChange={(file) => onChange({ file })} placeholder="deploy/release.yml" />
+          <Button word="Open" submit label="Open the playbook" className="self-end justify-self-start" disabled={!repository.trim() || isPending} />
+        </Fields>
+      </form>
+      <GitHubAccess needs={['repositories']} error={error} />
+    </>
   )
 }
 
@@ -141,6 +141,7 @@ function Existing({ data: { playbook, content, versions } }: { data: GetPlaybook
   const { draft: { values }, change: changeValues } = useDraft(`values of version ${playbook?.version}`, { values: {} as Record<string, string> })
   // Saving makes a new version, also of an older one. This address may stay with the one that it shows.
   const propose = usePropose({ to: { to: '/automation/playbook', search: { name: playbook?.name } } }, savedBy)
+  const notice = useNotice()
   const { fetch, isPending } = useFetch((text) => change({ text }))
   if (!playbook) return null
   const { name, source } = playbook
@@ -156,7 +157,7 @@ function Existing({ data: { playbook, content, versions } }: { data: GetPlaybook
       actions={
         <>
           <ChangeButton word="Remove" subject={name} change={{ case: 'removePlaybook', value: { name } }} then={{ to: { to: '/automation/playbooks' } }} />
-          {source && <Button word="Update" quiet label={`Update ${name} from GitHub`} disabled={isPending} onClick={() => fetch(source.repository, playbook.path)} />}
+          {source && <Button word="Update" quiet label={`Update ${name} from GitHub`} disabled={isPending} onClick={() => fetch(source.repository, playbook.path, (error) => notice(messageOf(error)))} />}
           {!changed && <Button word="Check" disabled={propose.isPending} onClick={() => propose.mutate({ case: 'checkPlaybook', value: { name, variables: values } })} />}
           {!changed && playbook.check && <Button word="Run" disabled={propose.isPending} onClick={() => propose.mutate({ case: 'runPlaybook', value: { name, variables: values } })} />}
           <Button word="Save" disabled={!changed || propose.isPending} onClick={() => propose.mutate({ case: 'savePlaybook', value: { name, ...text } })} />

@@ -150,6 +150,17 @@ func (s *service) rulesAfterRestart(ctx context.Context) ([]hardening.Rule, erro
 	}), nil
 }
 
+// checkRulesAfterRestart compares the node with the rules again, if somebody has done so before.
+// Some have waited for the restart, and another kernel can make others possible, or break them.
+func (s *service) checkRulesAfterRestart(ctx context.Context) error {
+	report, err := store.OptionalFact[hardeningReport](ctx, s.Store, factHardening, nodeTarget)
+	if err != nil || report.At.IsZero() {
+		return err
+	}
+	_, err = s.checkHardening(ctx, quickRules(hardening.Rules))
+	return err
+}
+
 func (s *service) planRestartNode(ctx context.Context, _ store.User, _ *nodekeepv1.Change) (*change.Plan, error) {
 	plan := nodePlan("Restart the node")
 	plan.Downtime, plan.Summary = "Nodekeep and all apps are not reachable for a few minutes.", "The node has restarted, and everything runs again."
@@ -194,11 +205,7 @@ func (s *service) addRestart(ctx context.Context, plan *change.Plan, off bool) e
 		}},
 		{Title: "Wait until everything runs again", Do: s.waitForContainers},
 		{Title: "Look at what is different now", Do: func(ctx context.Context, run *change.Run) error {
-			waiting, err := s.rulesAfterRestart(ctx)
-			if err == nil && len(waiting) > 0 {
-				_, err = s.checkHardening(ctx, waiting)
-			}
-			if err := errors.Join(err, s.savePending(ctx)); err != nil {
+			if err := errors.Join(s.checkRulesAfterRestart(ctx), s.savePending(ctx)); err != nil {
 				run.Warn(text.Sentence(err.Error())) // The next scan does the same.
 			}
 			return ctx.Err()

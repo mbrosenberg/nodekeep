@@ -60,3 +60,28 @@ test('gets the certificates over the DNS provider', async ({ page }) => {
   await page.goto('/routing/domain')
   await expect(page.getByRole('region', { name: 'From the internet' })).toContainText('203.0.113.7')
 })
+
+test('says on one page only that the address of the node has changed', async ({ page }) => {
+  await signIn(page)
+  const note = page.getByText(/^The node has the address/)
+  await expect(note).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Fix the address of the node' })).toBeVisible()
+  for (const [path, region] of [['/dns', 'Names at home'], ['/routing/domain', 'From the internet']] as const) {
+    await page.goto(path)
+    await expect(page.getByRole('region', { name: region })).toBeVisible()
+    await expect(note).toHaveCount(0)
+  }
+})
+
+test('keeps an address and its buttons on one line each', async ({ page }) => {
+  await signIn(page, '/routing')
+  const row = page.getByRole('row', { name: /^recipes/ })
+  const top = async (name: string, role: 'link' | 'button') => {
+    const box = await row.getByRole(role, { name }).boundingBox()
+    return box ? box.y + box.height / 2 : 0
+  }
+  const change = await top('Change recipes.home.example.dev', 'link')
+  expect(Math.abs((await top('Remove recipes.home.example.dev', 'button')) - change)).toBeLessThan(2)
+  expect(Math.abs((await top('Open recipes.home.example.dev', 'link')) - change)).toBeLessThan(2)
+  expect((await row.getByText('recipes.home.example.dev', { exact: true }).boundingBox())?.height).toBeLessThan(24)
+})

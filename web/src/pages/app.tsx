@@ -8,7 +8,7 @@ import { useDraft } from '../ui/draft'
 import { LiveLog } from '../ui/live-log'
 import { Fields, TextField, Toggle } from '../ui/form'
 import { count, nameOf, when } from '../ui/format'
-import { Columns, Difference, Facts, Lines, Load, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
+import { Difference, Facts, Lines, Load, LongName, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
 import { usePropose } from '../ui/propose'
 import { ContainerName, ContainerStatus } from './container-name'
 import { stateOfAll } from './container-state'
@@ -35,7 +35,7 @@ function AppPage({ children }: { children: (shown: Shown) => ReactNode }) {
   return (
     <Load from={app}>
       {(app) => {
-        const state = workload && stateOfAll(workload.containers)
+        const state = workload && stateOfAll(workload)
         const containers = workload?.containers.map(({ name }) => name)
         const route = app.routes[0]
         return (
@@ -129,24 +129,15 @@ export function AppOverviewPage() {
   return (
     <AppPage>
       {({ app, workload }) => (
-        <Columns
-          side={
-            <Section title="About">
-              <Facts
-                facts={[
-                  ['Address', <Addresses key="address" app={app} />],
-                  ['Who can open', app.routes[0] ? `${accessOf(app.routes[0], groups.data?.groups)}${app.routes[0].internet ? ', also from the internet' : ', from the home network'}` : 'Nobody'],
-                  ['Source', app.source ? `GitHub, ${app.source.repository}` : 'Your compose.yaml'],
-                  ['Version', `${app.version}`],
-                  ['Secrets', secretsOf(app)],
-                ]}
-              />
-            </Section>
-          }
-        >
+        <>
           {app.composition?.error && (
             <Note title="Its compose.yaml cannot be used" action={<ButtonLink word="Edit compose.yaml" to="/apps/$name/compose" params={{ name: app.name }} />}>
               {app.composition.error}
+            </Note>
+          )}
+          {workload?.problem && (
+            <Note title={`${app.title} does not work`} action={<ButtonLink word="Open logs" to="/apps/$name/logs" params={{ name: app.name }} />}>
+              {workload.problem}
             </Note>
           )}
           {workload && (
@@ -161,7 +152,18 @@ export function AppOverviewPage() {
               </Lines>
             </Section>
           )}
-        </Columns>
+          <Section title="About">
+            <Facts
+              facts={[
+                ['Address', <Addresses key="address" app={app} />],
+                ['Who can open', app.routes[0] ? `${accessOf(app.routes[0], groups.data?.groups)}${app.routes[0].internet ? ', also from the internet' : ', from the home network'}` : 'Nobody'],
+                ['Source', app.source ? `GitHub, ${app.source.repository}` : 'Your compose.yaml'],
+                ['Version', `${app.version}`],
+                ['Secrets', secretsOf(app)],
+              ]}
+            />
+          </Section>
+        </>
       )}
     </AppPage>
   )
@@ -287,7 +289,7 @@ function Versions({ app }: { app: App }) {
                 </span>
               ),
             },
-            { title: 'Images', cell: (version) => version.images.map((image) => <span key={image} className="block break-all">{image}</span>) },
+            { title: 'Images', cell: (version) => version.images.map((image) => <LongName key={image} className="block">{image}</LongName>) },
             {
               title: 'What changed',
               wide: true,

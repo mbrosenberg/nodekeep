@@ -5,6 +5,7 @@ test('adds a person with a link for the first passkey', async ({ page }) => {
   await signIn(page, '/people')
   const people = page.getByRole('table', { name: 'People' })
   await expect(people.getByRole('row').filter({ hasText: 'Alex Example' })).toContainText('Administrators, Family')
+  await expect(people.getByRole('link', { name: /Alex Example/ })).toHaveCount(1)
 
   await page.getByRole('link', { name: 'Add person' }).click()
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Robin Example')

@@ -4,8 +4,8 @@ An app is one Compose file with one or more containers. Under **Apps → Add app
 
 | Source | What Nodekeep does |
 | --- | --- |
-| A repository on GitHub | Takes `compose.yaml` of the latest release, or the image that GitHub has built from the `Dockerfile`. Private repositories need a token, which the page asks for. |
-| An image | Writes the Compose file for you, with a volume for each folder that the image declares |
+| A repository on GitHub | Takes `compose.yaml` of the latest release, or the image that GitHub has built from the `Dockerfile`. Public repositories need no token. If Nodekeep cannot see a repository, the page asks for the one for private repositories. |
+| An image | Writes the Compose file for you, with a volume for each folder that the image declares. A private image on ghcr.io needs a token too. |
 | A Compose file | Uses it as it is |
 
 A container that runs already can become an app too: **Docker → Not managed → Take over**. It keeps its volumes.

@@ -133,24 +133,34 @@ func (c *Client) WaitHealthy(ctx context.Context, id string) error {
 // DialContext connects to a container by its name, which works without DNS and without
 // a published port. Only a process on the host can do that.
 func (c *Client) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
+	return c.dial(ctx, "", network, address)
+}
+
+// DialIn is DialContext for the address that a container has in one network of Docker.
+func (c *Client) DialIn(within string) func(ctx context.Context, network, address string) (net.Conn, error) {
+	return func(ctx context.Context, network, address string) (net.Conn, error) {
+		return c.dial(ctx, within, network, address)
+	}
+}
+
+func (c *Client) dial(ctx context.Context, within, network, address string) (net.Conn, error) {
 	name, port, err := net.SplitHostPort(address)
 	if err != nil {
 		return nil, err
 	}
-	container, err := c.Named(ctx, name)
-	if err != nil {
-		return nil, fmt.Errorf("find the container %s: %w", name, err)
+	if !validName.MatchString(name) {
+		return nil, fmt.Errorf("%s is not the name of a container", name)
 	}
 	var detail struct {
 		NetworkSettings struct {
 			Networks map[string]struct{ IPAddress string }
 		}
 	}
-	if err := c.getJSON(ctx, "/containers/"+container.ID+"/json", nil, &detail); err != nil {
-		return nil, err
+	if err := c.getJSON(ctx, "/containers/"+name+"/json", nil, &detail); err != nil {
+		return nil, fmt.Errorf("find the container %s: %w", name, err)
 	}
-	for _, item := range detail.NetworkSettings.Networks {
-		if item.IPAddress != "" {
+	for title, item := range detail.NetworkSettings.Networks {
+		if item.IPAddress != "" && (within == "" || within == title) {
 			return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, network, net.JoinHostPort(item.IPAddress, port))
 		}
 	}

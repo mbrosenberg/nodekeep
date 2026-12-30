@@ -101,6 +101,7 @@ type service struct {
 	// goesBack tells that the version from before is about to come back.
 	goesBack atomic.Bool
 	watch    watch
+	answers  answers
 }
 
 // Server answers calls.

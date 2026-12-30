@@ -46,6 +46,8 @@ type Internet struct {
 	Newest string
 	// Silent tells that the service for push messages does not take any.
 	Silent bool
+	// Revoked tells that GitHub does not accept the token any more.
+	Revoked bool
 
 	mu sync.Mutex
 	// messages are the titles of those that have arrived.
@@ -57,10 +59,10 @@ func NewInternet() *Internet {
 	return &Internet{
 		Address: "203.0.113.7", Newest: "1.1.0", Records: map[string]string{},
 		Files: map[string]string{
-			"example/budget/compose.yaml":       "name: budget\nservices:\n  web:\n    build: .\n    ports: [\"8080:8080\"]\n    mem_limit: 256m\n    environment:\n      DATABASE_URL: postgres://budget:${DB_PASSWORD}@db/budget\n  db:\n    image: postgres:18.1\n    mem_limit: 256m\n    environment:\n      POSTGRES_USER: budget\n      POSTGRES_PASSWORD: ${DB_PASSWORD}\n    volumes: [data:/var/lib/postgresql]\nvolumes:\n  data:\n",
-			"example/budget/Dockerfile":         "FROM scratch\n",
-			"example/notes/Dockerfile":          "FROM scratch\n",
-			"example/budget/deploy/release.yml": "- name: Release the budget\n  hosts: localhost\n  vars:\n    release: newest\n  tasks:\n    - name: Update the budget\n      nodekeep.core.app:\n        name: photos\n        version: \"{{ release }}\"\n",
+			"example/budget/compose.yaml":      "name: budget\nservices:\n  web:\n    build: .\n    ports: [\"8080:8080\"]\n    mem_limit: 256m\n    environment:\n      DATABASE_URL: postgres://budget:${DB_PASSWORD}@db/budget\n  db:\n    image: postgres:18.1\n    mem_limit: 256m\n    environment:\n      POSTGRES_USER: budget\n      POSTGRES_PASSWORD: ${DB_PASSWORD}\n    volumes: [data:/var/lib/postgresql]\nvolumes:\n  data:\n",
+			"example/budget/Dockerfile":        "FROM scratch\n",
+			"example/notes/Dockerfile":         "FROM scratch\n",
+			"example/notes/deploy/release.yml": "- name: Release the notes\n  hosts: localhost\n  vars:\n    release: newest\n  tasks:\n    - name: Update the notes\n      nodekeep.core.app:\n        name: photos\n        version: \"{{ release }}\"\n",
 		},
 		Releases: map[string]string{"example/budget": "v1.2.0"},
 		Images: map[string]Image{
@@ -176,12 +178,13 @@ func (n *Internet) Record(name string) string {
 }
 
 func (n *Internet) github(w http.ResponseWriter, r *http.Request) {
-	if token := r.Header.Get("Authorization"); token != "" && token != "Bearer "+Token {
+	if token := r.Header.Get("Authorization"); token != "" && (n.Revoked || token != "Bearer "+Token) {
 		http.Error(w, "Bad credentials", http.StatusUnauthorized)
 		return
 	}
+	private := func(name string) bool { return name == "example/budget" }
 	repository := func(name string) map[string]any {
-		return map[string]any{"full_name": name, "description": "An example", "private": name == "example/budget", "pushed_at": "2026-12-20T10:00:00Z", "default_branch": "main"}
+		return map[string]any{"full_name": name, "description": "An example", "private": private(name), "pushed_at": "2026-12-20T10:00:00Z", "default_branch": "main"}
 	}
 	path := strings.TrimPrefix(r.URL.Path, "/repos/")
 	switch {
@@ -209,7 +212,7 @@ func (n *Internet) github(w http.ResponseWriter, r *http.Request) {
 		rest = parts[2]
 	}
 	switch file, isFile := strings.CutPrefix(rest, "contents/"); {
-	case len(files) == 0:
+	case len(files) == 0, private(name) && r.Header.Get("Authorization") == "":
 		http.NotFound(w, r)
 	case rest == "":
 		respond(w, http.StatusOK, repository(name))

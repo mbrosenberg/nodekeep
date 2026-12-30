@@ -28,6 +28,8 @@ import (
 const (
 	kindJob = "job" // documents with a job
 
+	jobBackup = "backup"
+
 	factJob  = "job"  // a jobState
 	factNews = "news" // when Nodekeep has found the newest version of an app
 	// factAnnounced is the digest of the newest image that jobs have heard of, by app and name.
@@ -81,7 +83,7 @@ type builtInJob struct {
 
 var builtInJobs = []builtInJob{
 	{
-		"backup", "Backup", "Backs up all apps and Nodekeep, and restores one backup for a test", schedule.Schedule{Time: "03:00"}, false,
+		jobBackup, "Backup", "Backs up all apps and Nodekeep, and restores one backup for a test", schedule.Schedule{Time: "03:00"}, false,
 		&nodekeepv1.Change{Change: &nodekeepv1.Change_BackUp{BackUp: &nodekeepv1.BackUp{Test: true}}}, nil,
 	},
 	{

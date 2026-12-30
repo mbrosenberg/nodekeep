@@ -363,7 +363,9 @@ type Container struct {
 	// Absent if the container has no limit.
 	MemoryLimitBytes *uint64 `protobuf:"varint,8,opt,name=memory_limit_bytes,json=memoryLimitBytes,proto3,oneof" json:"memory_limit_bytes,omitempty"`
 	// Of one processor core.
-	CpuPercent    *float64 `protobuf:"fixed64,9,opt,name=cpu_percent,json=cpuPercent,proto3,oneof" json:"cpu_percent,omitempty"`
+	CpuPercent *float64 `protobuf:"fixed64,9,opt,name=cpu_percent,json=cpuPercent,proto3,oneof" json:"cpu_percent,omitempty"`
+	// Whether it has ended by itself with an error, and nothing starts it again.
+	Failed        bool `protobuf:"varint,10,opt,name=failed,proto3" json:"failed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -461,6 +463,13 @@ func (x *Container) GetCpuPercent() float64 {
 	return 0
 }
 
+func (x *Container) GetFailed() bool {
+	if x != nil {
+		return x.Failed
+	}
+	return false
+}
+
 var File_nodekeep_v1_workload_proto protoreflect.FileDescriptor
 
 const file_nodekeep_v1_workload_proto_rawDesc = "" +
@@ -481,7 +490,7 @@ const file_nodekeep_v1_workload_proto_rawDesc = "" +
 	"containers\x12\x19\n" +
 	"\bcan_stop\x18\x05 \x01(\bR\acanStop\x12*\n" +
 	"\x06routes\x18\x06 \x03(\v2\x12.nodekeep.v1.RouteR\x06routes\x12\x18\n" +
-	"\aproblem\x18\a \x01(\tR\aproblem\"\xff\x02\n" +
+	"\aproblem\x18\a \x01(\tR\aproblem\"\x97\x03\n" +
 	"\tContainer\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
@@ -492,7 +501,9 @@ const file_nodekeep_v1_workload_proto_rawDesc = "" +
 	"\fmemory_bytes\x18\a \x01(\x04H\x00R\vmemoryBytes\x88\x01\x01\x121\n" +
 	"\x12memory_limit_bytes\x18\b \x01(\x04H\x01R\x10memoryLimitBytes\x88\x01\x01\x12$\n" +
 	"\vcpu_percent\x18\t \x01(\x01H\x02R\n" +
-	"cpuPercent\x88\x01\x01B\x0f\n" +
+	"cpuPercent\x88\x01\x01\x12\x16\n" +
+	"\x06failed\x18\n" +
+	" \x01(\bR\x06failedB\x0f\n" +
 	"\r_memory_bytesB\x15\n" +
 	"\x13_memory_limit_bytesB\x0e\n" +
 	"\f_cpu_percent*\xfb\x01\n" +

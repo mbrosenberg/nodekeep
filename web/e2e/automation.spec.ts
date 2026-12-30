@@ -2,7 +2,9 @@ import { expect, test } from '@playwright/test'
 import { ended, ok, signIn } from './node'
 
 test('writes a playbook, checks it, runs it, and lets a job run it', async ({ page }) => {
-  await signIn(page, '/automation/playbooks')
+  await signIn(page, '/automation/job')
+  await expect(page.getByText('Add a playbook first')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Save' })).toHaveCount(0)
   await page.getByRole('link', { name: 'Add playbook' }).click()
   await page.getByRole('textbox', { name: 'Name' }).fill('Update photos')
   await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue('update-photos')
@@ -56,14 +58,14 @@ test('takes a playbook from GitHub', async ({ page }) => {
   await signIn(page, '/automation/playbook')
   await page.getByRole('textbox', { name: 'Name' }).fill('release')
   await page.getByRole('radio', { name: /^Take it from GitHub/ }).check()
-  await page.getByRole('textbox', { name: 'Repository' }).fill('example/budget')
+  await page.getByRole('textbox', { name: 'Repository' }).fill('example/notes')
   await page.getByRole('textbox', { name: 'File' }).fill('deploy/release.yml')
   await page.getByRole('button', { name: 'Open the playbook' }).click()
-  await expect(page.getByRole('region', { name: 'Order' })).toContainText('Update the budget')
+  await expect(page.getByRole('region', { name: 'Order' })).toContainText('Update the notes')
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Save the playbook release')
   await ok(page)
-  await expect(page.getByRole('region', { name: 'About' })).toContainText('example/budget, deploy/release.yml in main')
+  await expect(page.getByRole('region', { name: 'About' })).toContainText('example/notes, deploy/release.yml in main')
   // The address names a version, and saving makes a newer one.
   await page.goto('/automation/playbook?name=release&version=1')
   const file = page.getByRole('textbox', { name: 'Playbook' })

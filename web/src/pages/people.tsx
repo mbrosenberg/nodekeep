@@ -62,12 +62,7 @@ function Persons({ data: { people, groups } }: { data: ListPeopleResponse }) {
         { title: 'State', cell: (person) => <StateOf person={person} /> },
         {
           title: '',
-          cell: (person) => (
-            <Actions>
-              {person.passkeys.length === 0 && <PasskeyLink person={person} />}
-              <ButtonLink word="Change" aria-label={`Change ${person.name}`} to="/people/$id" params={{ id: person.id }} />
-            </Actions>
-          ),
+          cell: (person) => person.passkeys.length === 0 && <Actions><PasskeyLink person={person} /></Actions>,
         },
       ]}
     />
@@ -124,7 +119,12 @@ export function PersonPage() {
   const people = usePeople()
   const person = people.data?.people.find((person) => person.id === id)
   return (
-    <Page title={person?.name ?? 'Person'} path={path} status={person && <StateOf person={person} />}>
+    <Page
+      title={person?.name ?? 'Person'}
+      path={path}
+      status={person && <StateOf person={person} />}
+      actions={person && <ChangeButton word="Remove" subject={person.name} change={{ case: 'removePerson', value: { id: person.id } }} then={{ leave: { to: '/people' } }} />}
+    >
       <Load from={people}>
         {({ groups }) =>
           person ? (
@@ -201,7 +201,6 @@ function Access({ person }: { person: Person }) {
       <div className="flex flex-wrap gap-3">
         <PasskeyLink person={person} />
         <ChangeButton word="Sign out" subject={person.name} change={{ case: 'signOutPerson', value: { id: person.id } }} />
-        <ChangeButton word="Remove" subject={person.name} change={{ case: 'removePerson', value: { id: person.id } }} then={{ leave: { to: '/people' } }} />
       </div>
     </>
   )

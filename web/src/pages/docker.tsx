@@ -9,7 +9,7 @@ import { CodeField, Fields, FileField, TextField } from '../ui/form'
 import { bytes, count, sum, when } from '../ui/format'
 import { Icon } from '../ui/icons'
 import { useNotice } from '../ui/notice-context'
-import { Load, Page, Section, Table, Tabs } from '../ui/parts'
+import { Load, LongName, Page, Section, Table, Tabs } from '../ui/parts'
 import { sections } from '../ui/sections'
 import { useForm } from '../ui/propose'
 import { ContainerName, ContainerStatus } from './container-name'
@@ -52,7 +52,7 @@ export function ImagesPage() {
                   title: 'Image',
                   cell: (image) => (
                     <>
-                      <span className="break-all">{nameOfImage(image)}</span>
+                      <LongName>{nameOfImage(image)}</LongName>
                       {image.names.length === 0 && <span className="text-muted block font-sans">A newer one has its name now</span>}
                     </>
                   ),

@@ -88,8 +88,16 @@ func TestAddAppFromGitHub(t *testing.T) {
 		}
 		return response.Msg
 	}
-	if list().GetConnected() {
-		t.Error("GitHub is connected without a token")
+	if got := list(); got.GetConnected() || got.GetImagesConnected() {
+		t.Errorf("GitHub is connected without a token: %v", got)
+	}
+	for _, source := range []*nodekeepv1.DraftAppRequest{
+		{Source: &nodekeepv1.DraftAppRequest_Repository{Repository: "example/budget"}},
+		{Source: &nodekeepv1.DraftAppRequest_Image{Image: "ghcr.io/example/hidden:1"}},
+	} {
+		if _, err := b.api.DraftApp(t.Context(), connect.NewRequest(source)); connect.CodeOf(err) != connect.CodeNotFound {
+			t.Errorf("DraftApp(%v) without a token: %v", source, err)
+		}
 	}
 	connectGitHub := func(token string) *nodekeepv1.Change {
 		return &nodekeepv1.Change{Change: &nodekeepv1.Change_SetSecrets{SetSecrets: &nodekeepv1.SetSecrets{Path: "platform/github", Values: []*nodekeepv1.SecretValue{{Name: "TOKEN", Value: token}}}}}
@@ -98,9 +106,14 @@ func TestAddAppFromGitHub(t *testing.T) {
 		t.Errorf("a wrong token: %s", got)
 	}
 	b.must(connectGitHub(fake.Token))
-	if got := list(); !got.GetConnected() || len(got.GetRepositories()) != 2 {
+	if got := list(); !got.GetConnected() || got.GetImagesConnected() || len(got.GetRepositories()) != 2 {
 		t.Errorf("repositories = %v", got)
 	}
+	s.Internet.Revoked = true
+	if got := list(); !got.GetConnected() || !got.GetRefused() || got.GetProblem() != "GitHub does not accept the access of Nodekeep." {
+		t.Errorf("repositories with a revoked token = %v", got)
+	}
+	s.Internet.Revoked = false
 
 	draft, err := b.api.DraftApp(t.Context(), connect.NewRequest(&nodekeepv1.DraftAppRequest{Source: &nodekeepv1.DraftAppRequest_Repository{Repository: "https://github.com/example/budget"}}))
 	if err != nil {
