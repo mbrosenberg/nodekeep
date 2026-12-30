@@ -34,7 +34,7 @@ const (
 	kindFirewall = "firewall"
 	// maxFirewallRules bounds the rules of the user.
 	maxFirewallRules = 200
-	// maxRefused is how many refused visitors a page shows.
+	// maxRefused is how many refused visitors a page shows, and how many attackers.
 	maxRefused = 200
 	// maxClosing is how many ports a plan names that nobody reaches afterwards.
 	maxClosing = 10
@@ -50,6 +50,8 @@ const (
 type firewallConfig struct {
 	On    bool            `json:"on"`
 	Rules []firewall.Rule `json:"rules,omitempty"`
+	// SparesAttackers tells that nobody is blocked without a rule.
+	SparesAttackers bool `json:"sparesAttackers,omitempty"`
 }
 
 // firewallState is what the firewall has to do: what the user has decided, and what Nodekeep
@@ -85,6 +87,8 @@ func (s *service) registerFirewall() {
 	s.Changes.Handle("set_firewall", s.planSetFirewall)
 	s.Changes.Handle("save_firewall_rule", s.planSaveFirewallRule)
 	s.Changes.Handle("remove_firewall_rule", s.planRemoveFirewallRule)
+	s.Changes.Handle("set_attacker_blocking", s.planSetAttackerBlocking)
+	s.Changes.Handle("unblock_attacker", s.planUnblockAttacker)
 }
 
 // firewallState returns what the firewall has to do now, without rules that have ended.
@@ -205,7 +209,7 @@ func (s *service) GetFirewall(ctx context.Context, _ *connect.Request[nodekeepv1
 	if err != nil {
 		return nil, err
 	}
-	response := &nodekeepv1.GetFirewallResponse{On: state.On}
+	response := &nodekeepv1.GetFirewallResponse{On: state.On, BlocksAttackers: !state.SparesAttackers}
 	rules := state.all()
 	var (
 		seen     firewall.Seen
@@ -229,6 +233,12 @@ func (s *service) GetFirewall(ctx context.Context, _ *connect.Request[nodekeepv1
 	for _, refused := range seen.Refused[:min(len(seen.Refused), maxRefused)] {
 		response.Refused = append(response.Refused, &nodekeepv1.RefusedVisitor{
 			Address: refused.Address, Port: uint32(refused.Port), Protocol: protocolNames[refused.Protocol], Attempts: refused.Attempts, LastTime: timestamppb.New(refused.Last),
+		})
+	}
+	for _, attacker := range seen.Attackers[:min(len(seen.Attackers), maxRefused)] {
+		kind, host, _ := strings.Cut(attacker.Reason, " ")
+		response.Attackers = append(response.Attackers, &nodekeepv1.Attacker{
+			Address: attacker.Address.String(), Kind: attackKinds[kind], Host: host, Attempts: attacker.Attempts, EndTime: timestamppb.New(attacker.Until),
 		})
 	}
 	return connect.NewResponse(response), nil
@@ -466,7 +476,10 @@ func (s *service) planFirewall(ctx context.Context, user store.User, plan *chang
 		if err := store.Save(ctx, s.Store, user.Actor(), kindFirewall, nodeTarget, state.firewallConfig); err != nil {
 			return err
 		}
-		return s.Firewall.Apply(ctx, state.effective())
+		if err := s.Firewall.Apply(ctx, state.effective()); err != nil {
+			return err
+		}
+		return s.unblockTrusted(ctx, state)
 	}
 	save := change.Step{Title: "Load the rules", Do: func(ctx context.Context, _ *change.Run) error { return put(ctx, after) }, Undo: func(ctx context.Context, _ *change.Run) error { return put(ctx, before) }}
 	if !after.On {
@@ -484,14 +497,19 @@ func (s *service) planFirewall(ctx context.Context, user store.User, plan *chang
 		plan.Warnings = append(plan.Warnings, trial.Warning("Everything goes back by itself"))
 	}
 	plan.Steps = append(plan.Steps, save)
-	plan.Expect(func(ctx context.Context) error {
+	plan.Expect(s.sameFirewall(before))
+	return nil
+}
+
+// sameFirewall checks that nobody has changed the rules since the plan.
+func (s *service) sameFirewall(before firewallState) func(context.Context) error {
+	return func(ctx context.Context) error {
 		now, err := s.firewallState(ctx)
 		if err == nil && !reflect.DeepEqual(now, before) {
 			err = errNetworkChanged
 		}
 		return err
-	})
-	return nil
+	}
 }
 
 func ruleDifferences(before, after firewall.Rule) []*nodekeepv1.Difference {

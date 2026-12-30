@@ -108,6 +108,8 @@ message Change {
     SetVpn set_vpn = 80;
     RenewVpn renew_vpn = 81;
     RemoveVpn remove_vpn = 82;
+    SetAttackerBlocking set_attacker_blocking = 84;
+    UnblockAttacker unblock_attacker = 85;
     UpdateWorkloads update_workloads = 86;
   }
 }

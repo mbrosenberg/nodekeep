@@ -268,3 +268,28 @@ func TestFollowAddressAfterRestart(t *testing.T) {
 		}
 	}
 }
+
+func TestLoad(t *testing.T) {
+	_, b := admin(t)
+	samples := func(days int32) []*nodekeepv1.Sample {
+		response, err := b.api.ListSamples(b.Context(), connect.NewRequest(&nodekeepv1.ListSamplesRequest{Days: days}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return response.Msg.GetSamples()
+	}
+	// The agent reads what it has saved while it starts.
+	for end := time.Now().Add(10 * time.Second); len(samples(1)) < 20 && time.Now().Before(end); {
+		time.Sleep(50 * time.Millisecond)
+	}
+	for days, want := range map[int32]int{0: 1, 1: 1, 7: 7, 30: 20, 1 << 30: 20} {
+		got := samples(days)
+		if len(got) == 0 || len(got) > 302 {
+			t.Errorf("%d samples of %d days", len(got), days)
+			continue
+		}
+		if since := time.Since(got[0].GetTime().AsTime()); since > time.Duration(want)*24*time.Hour+time.Minute || since < time.Duration(want)*24*time.Hour-2*time.Hour {
+			t.Errorf("the samples of %d days begin %v ago, want %d days", days, since, want)
+		}
+	}
+}

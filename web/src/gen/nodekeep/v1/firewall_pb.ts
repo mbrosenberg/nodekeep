@@ -14,7 +14,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/firewall.proto.
  */
 export const file_nodekeep_v1_firewall: GenFile = /*@__PURE__*/
-  fileDesc("Chpub2Rla2VlcC92MS9maXJld2FsbC5wcm90bxILbm9kZWtlZXAudjEiFAoSR2V0RmlyZXdhbGxSZXF1ZXN0Iq8BChNHZXRGaXJld2FsbFJlc3BvbnNlEgoKAm9uGAEgASgIEigKBXJ1bGVzGAIgAygLMhkubm9kZWtlZXAudjEuRmlyZXdhbGxSdWxlEiQKBXBvcnRzGAMgAygLMhUubm9kZWtlZXAudjEuT3BlblBvcnQSLAoHcmVmdXNlZBgEIAMoCzIbLm5vZGVrZWVwLnYxLlJlZnVzZWRWaXNpdG9yEg4KBm90aGVycxgFIAMoCSKTAgoMRmlyZXdhbGxSdWxlEgoKAmlkGAEgASgJEg0KBXRpdGxlGAIgASgJEg0KBWJsb2NrGAMgASgIEg0KBXBvcnRzGAQgASgJEisKCHByb3RvY29sGAUgASgOMhkubm9kZWtlZXAudjEuUG9ydFByb3RvY29sEisKBnNvdXJjZRgGIAEoDjIbLm5vZGVrZWVwLnYxLkZpcmV3YWxsU291cmNlEg8KB2FkZHJlc3MYByABKAkSDwoHbGltaXRlZBgIIAEoCBIsCghlbmRfdGltZRgJIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASCwoDb3duGAogASgIEhMKC2Nvbm5lY3Rpb25zGAsgASgEIp4BCghPcGVuUG9ydBINCgVvd25lchgBIAEoCRIRCgljb250YWluZXIYAiABKAgSDAoEcG9ydBgDIAEoDRIrCghwcm90b2NvbBgEIAEoDjIZLm5vZGVrZWVwLnYxLlBvcnRQcm90b2NvbBISCgphbGxvd2VkX2J5GAUgAygJEiEKBXJlYWNoGAYgASgOMhIubm9kZWtlZXAudjEuUmVhY2ginQEKDlJlZnVzZWRWaXNpdG9yEg8KB2FkZHJlc3MYASABKAkSDAoEcG9ydBgCIAEoDRIrCghwcm90b2NvbBgDIAEoDjIZLm5vZGVrZWVwLnYxLlBvcnRQcm90b2NvbBIQCghhdHRlbXB0cxgEIAEoBBItCglsYXN0X3RpbWUYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIhkKC1NldEZpcmV3YWxsEgoKAm9uGAEgASgIIjsKEFNhdmVGaXJld2FsbFJ1bGUSJwoEcnVsZRgBIAEoCzIZLm5vZGVrZWVwLnYxLkZpcmV3YWxsUnVsZSIgChJSZW1vdmVGaXJld2FsbFJ1bGUSCgoCaWQYASABKAkqWwoMUG9ydFByb3RvY29sEh0KGVBPUlRfUFJPVE9DT0xfVU5TUEVDSUZJRUQQABIVChFQT1JUX1BST1RPQ09MX1RDUBABEhUKEVBPUlRfUFJPVE9DT0xfVURQEAIqpgEKDkZpcmV3YWxsU291cmNlEh8KG0ZJUkVXQUxMX1NPVVJDRV9VTlNQRUNJRklFRBAAEhgKFEZJUkVXQUxMX1NPVVJDRV9IT01FEAESHAoYRklSRVdBTExfU09VUkNFX0VWRVJZT05FEAISHgoaRklSRVdBTExfU09VUkNFX0NPTlRBSU5FUlMQAxIbChdGSVJFV0FMTF9TT1VSQ0VfQUREUkVTUxAEQkVaQ2dpdGh1Yi5jb20vbWJyb3NlbmJlcmcvbm9kZWtlZXAvaW50ZXJuYWwvZ2VuL25vZGVrZWVwL3YxO25vZGVrZWVwdjFiBnByb3RvMw", [file_google_protobuf_timestamp, file_nodekeep_v1_security]);
+  fileDesc("Chpub2Rla2VlcC92MS9maXJld2FsbC5wcm90bxILbm9kZWtlZXAudjEiFAoSR2V0RmlyZXdhbGxSZXF1ZXN0IvMBChNHZXRGaXJld2FsbFJlc3BvbnNlEgoKAm9uGAEgASgIEigKBXJ1bGVzGAIgAygLMhkubm9kZWtlZXAudjEuRmlyZXdhbGxSdWxlEiQKBXBvcnRzGAMgAygLMhUubm9kZWtlZXAudjEuT3BlblBvcnQSLAoHcmVmdXNlZBgEIAMoCzIbLm5vZGVrZWVwLnYxLlJlZnVzZWRWaXNpdG9yEg4KBm90aGVycxgFIAMoCRIYChBibG9ja3NfYXR0YWNrZXJzGAYgASgIEigKCWF0dGFja2VycxgHIAMoCzIVLm5vZGVrZWVwLnYxLkF0dGFja2VyIpABCghBdHRhY2tlchIPCgdhZGRyZXNzGAEgASgJEiUKBGtpbmQYAiABKA4yFy5ub2Rla2VlcC52MS5BdHRhY2tLaW5kEgwKBGhvc3QYAyABKAkSEAoIYXR0ZW1wdHMYBCABKAQSLAoIZW5kX3RpbWUYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIpMCCgxGaXJld2FsbFJ1bGUSCgoCaWQYASABKAkSDQoFdGl0bGUYAiABKAkSDQoFYmxvY2sYAyABKAgSDQoFcG9ydHMYBCABKAkSKwoIcHJvdG9jb2wYBSABKA4yGS5ub2Rla2VlcC52MS5Qb3J0UHJvdG9jb2wSKwoGc291cmNlGAYgASgOMhsubm9kZWtlZXAudjEuRmlyZXdhbGxTb3VyY2USDwoHYWRkcmVzcxgHIAEoCRIPCgdsaW1pdGVkGAggASgIEiwKCGVuZF90aW1lGAkgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBILCgNvd24YCiABKAgSEwoLY29ubmVjdGlvbnMYCyABKAQingEKCE9wZW5Qb3J0Eg0KBW93bmVyGAEgASgJEhEKCWNvbnRhaW5lchgCIAEoCBIMCgRwb3J0GAMgASgNEisKCHByb3RvY29sGAQgASgOMhkubm9kZWtlZXAudjEuUG9ydFByb3RvY29sEhIKCmFsbG93ZWRfYnkYBSADKAkSIQoFcmVhY2gYBiABKA4yEi5ub2Rla2VlcC52MS5SZWFjaCKdAQoOUmVmdXNlZFZpc2l0b3ISDwoHYWRkcmVzcxgBIAEoCRIMCgRwb3J0GAIgASgNEisKCHByb3RvY29sGAMgASgOMhkubm9kZWtlZXAudjEuUG9ydFByb3RvY29sEhAKCGF0dGVtcHRzGAQgASgEEi0KCWxhc3RfdGltZRgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiGQoLU2V0RmlyZXdhbGwSCgoCb24YASABKAgiOwoQU2F2ZUZpcmV3YWxsUnVsZRInCgRydWxlGAEgASgLMhkubm9kZWtlZXAudjEuRmlyZXdhbGxSdWxlIiAKElJlbW92ZUZpcmV3YWxsUnVsZRIKCgJpZBgBIAEoCSIhChNTZXRBdHRhY2tlckJsb2NraW5nEgoKAm9uGAEgASgIIiIKD1VuYmxvY2tBdHRhY2tlchIPCgdhZGRyZXNzGAEgASgJKm4KCkF0dGFja0tpbmQSGwoXQVRUQUNLX0tJTkRfVU5TUEVDSUZJRUQQABIVChFBVFRBQ0tfS0lORF9HVUVTUxABEhUKEUFUVEFDS19LSU5EX1BST0JFEAISFQoRQVRUQUNLX0tJTkRfRkxPT0QQAypbCgxQb3J0UHJvdG9jb2wSHQoZUE9SVF9QUk9UT0NPTF9VTlNQRUNJRklFRBAAEhUKEVBPUlRfUFJPVE9DT0xfVENQEAESFQoRUE9SVF9QUk9UT0NPTF9VRFAQAiqmAQoORmlyZXdhbGxTb3VyY2USHwobRklSRVdBTExfU09VUkNFX1VOU1BFQ0lGSUVEEAASGAoURklSRVdBTExfU09VUkNFX0hPTUUQARIcChhGSVJFV0FMTF9TT1VSQ0VfRVZFUllPTkUQAhIeChpGSVJFV0FMTF9TT1VSQ0VfQ09OVEFJTkVSUxADEhsKF0ZJUkVXQUxMX1NPVVJDRV9BRERSRVNTEARCRVpDZ2l0aHViLmNvbS9tYnJvc2VuYmVyZy9ub2Rla2VlcC9pbnRlcm5hbC9nZW4vbm9kZWtlZXAvdjE7bm9kZWtlZXB2MWIGcHJvdG8z", [file_google_protobuf_timestamp, file_nodekeep_v1_security]);
 
 /**
  * @generated from message nodekeep.v1.GetFirewallRequest
@@ -63,6 +63,20 @@ export type GetFirewallResponse = Message<"nodekeep.v1.GetFirewallResponse"> & {
    * @generated from field: repeated string others = 5;
    */
   others: string[];
+
+  /**
+   * Whether visitors from the internet who attack an app are kept out for a day.
+   *
+   * @generated from field: bool blocks_attackers = 6;
+   */
+  blocksAttackers: boolean;
+
+  /**
+   * Those who are kept out now, with the latest first.
+   *
+   * @generated from field: repeated nodekeep.v1.Attacker attackers = 7;
+   */
+  attackers: Attacker[];
 };
 
 /**
@@ -71,6 +85,49 @@ export type GetFirewallResponse = Message<"nodekeep.v1.GetFirewallResponse"> & {
  */
 export const GetFirewallResponseSchema: GenMessage<GetFirewallResponse> = /*@__PURE__*/
   messageDesc(file_nodekeep_v1_firewall, 1);
+
+/**
+ * Attacker is a visitor from the internet who reaches nothing on the node for a while.
+ *
+ * @generated from message nodekeep.v1.Attacker
+ */
+export type Attacker = Message<"nodekeep.v1.Attacker"> & {
+  /**
+   * @generated from field: string address = 1;
+   */
+  address: string;
+
+  /**
+   * @generated from field: nodekeep.v1.AttackKind kind = 2;
+   */
+  kind: AttackKind;
+
+  /**
+   * Where it was, if that is an address of this node.
+   *
+   * @generated from field: string host = 3;
+   */
+  host: string;
+
+  /**
+   * How many packets have come since then.
+   *
+   * @generated from field: uint64 attempts = 4;
+   */
+  attempts: bigint;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp end_time = 5;
+   */
+  endTime?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message nodekeep.v1.Attacker.
+ * Use `create(AttackerSchema)` to create a new message.
+ */
+export const AttackerSchema: GenMessage<Attacker> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_firewall, 2);
 
 /**
  * @generated from message nodekeep.v1.FirewallRule
@@ -153,7 +210,7 @@ export type FirewallRule = Message<"nodekeep.v1.FirewallRule"> & {
  * Use `create(FirewallRuleSchema)` to create a new message.
  */
 export const FirewallRuleSchema: GenMessage<FirewallRule> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_firewall, 2);
+  messageDesc(file_nodekeep_v1_firewall, 3);
 
 /**
  * OpenPort is where a container or a program of the node waits for other devices.
@@ -203,7 +260,7 @@ export type OpenPort = Message<"nodekeep.v1.OpenPort"> & {
  * Use `create(OpenPortSchema)` to create a new message.
  */
 export const OpenPortSchema: GenMessage<OpenPort> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_firewall, 3);
+  messageDesc(file_nodekeep_v1_firewall, 4);
 
 /**
  * RefusedVisitor is somebody whom no rule lets in.
@@ -242,7 +299,7 @@ export type RefusedVisitor = Message<"nodekeep.v1.RefusedVisitor"> & {
  * Use `create(RefusedVisitorSchema)` to create a new message.
  */
 export const RefusedVisitorSchema: GenMessage<RefusedVisitor> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_firewall, 4);
+  messageDesc(file_nodekeep_v1_firewall, 5);
 
 /**
  * SetFirewall turns the firewall on or off.
@@ -261,7 +318,7 @@ export type SetFirewall = Message<"nodekeep.v1.SetFirewall"> & {
  * Use `create(SetFirewallSchema)` to create a new message.
  */
 export const SetFirewallSchema: GenMessage<SetFirewall> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_firewall, 5);
+  messageDesc(file_nodekeep_v1_firewall, 6);
 
 /**
  * SaveFirewallRule adds a rule, or changes the one with its ID.
@@ -280,7 +337,7 @@ export type SaveFirewallRule = Message<"nodekeep.v1.SaveFirewallRule"> & {
  * Use `create(SaveFirewallRuleSchema)` to create a new message.
  */
 export const SaveFirewallRuleSchema: GenMessage<SaveFirewallRule> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_firewall, 6);
+  messageDesc(file_nodekeep_v1_firewall, 7);
 
 /**
  * @generated from message nodekeep.v1.RemoveFirewallRule
@@ -297,7 +354,82 @@ export type RemoveFirewallRule = Message<"nodekeep.v1.RemoveFirewallRule"> & {
  * Use `create(RemoveFirewallRuleSchema)` to create a new message.
  */
 export const RemoveFirewallRuleSchema: GenMessage<RemoveFirewallRule> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_firewall, 7);
+  messageDesc(file_nodekeep_v1_firewall, 8);
+
+/**
+ * SetAttackerBlocking turns on or off that attackers are kept out.
+ *
+ * @generated from message nodekeep.v1.SetAttackerBlocking
+ */
+export type SetAttackerBlocking = Message<"nodekeep.v1.SetAttackerBlocking"> & {
+  /**
+   * @generated from field: bool on = 1;
+   */
+  on: boolean;
+};
+
+/**
+ * Describes the message nodekeep.v1.SetAttackerBlocking.
+ * Use `create(SetAttackerBlockingSchema)` to create a new message.
+ */
+export const SetAttackerBlockingSchema: GenMessage<SetAttackerBlocking> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_firewall, 9);
+
+/**
+ * UnblockAttacker lets an attacker in again.
+ *
+ * @generated from message nodekeep.v1.UnblockAttacker
+ */
+export type UnblockAttacker = Message<"nodekeep.v1.UnblockAttacker"> & {
+  /**
+   * @generated from field: string address = 1;
+   */
+  address: string;
+};
+
+/**
+ * Describes the message nodekeep.v1.UnblockAttacker.
+ * Use `create(UnblockAttackerSchema)` to create a new message.
+ */
+export const UnblockAttackerSchema: GenMessage<UnblockAttacker> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_firewall, 10);
+
+/**
+ * @generated from enum nodekeep.v1.AttackKind
+ */
+export enum AttackKind {
+  /**
+   * @generated from enum value: ATTACK_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * Has tried many passwords.
+   *
+   * @generated from enum value: ATTACK_KIND_GUESS = 1;
+   */
+  GUESS = 1,
+
+  /**
+   * Has looked for programs with known gaps, or for files that nobody should see.
+   *
+   * @generated from enum value: ATTACK_KIND_PROBE = 2;
+   */
+  PROBE = 2,
+
+  /**
+   * Has sent far too many requests.
+   *
+   * @generated from enum value: ATTACK_KIND_FLOOD = 3;
+   */
+  FLOOD = 3,
+}
+
+/**
+ * Describes the enum nodekeep.v1.AttackKind.
+ */
+export const AttackKindSchema: GenEnum<AttackKind> = /*@__PURE__*/
+  enumDesc(file_nodekeep_v1_firewall, 0);
 
 /**
  * @generated from enum nodekeep.v1.PortProtocol
@@ -325,7 +457,7 @@ export enum PortProtocol {
  * Describes the enum nodekeep.v1.PortProtocol.
  */
 export const PortProtocolSchema: GenEnum<PortProtocol> = /*@__PURE__*/
-  enumDesc(file_nodekeep_v1_firewall, 0);
+  enumDesc(file_nodekeep_v1_firewall, 1);
 
 /**
  * @generated from enum nodekeep.v1.FirewallSource
@@ -367,5 +499,5 @@ export enum FirewallSource {
  * Describes the enum nodekeep.v1.FirewallSource.
  */
 export const FirewallSourceSchema: GenEnum<FirewallSource> = /*@__PURE__*/
-  enumDesc(file_nodekeep_v1_firewall, 1);
+  enumDesc(file_nodekeep_v1_firewall, 2);
 

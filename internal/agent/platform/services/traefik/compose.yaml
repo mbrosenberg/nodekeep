@@ -35,6 +35,11 @@ services:
       - --accesslog=true
       - --accesslog.format=json
       - --accesslog.filters.statuscodes=400-599
+      # They can have secrets, and make a line longer than Docker keeps in one piece.
+      - --accesslog.fields.queryparameters.defaultmode=drop
+      # The agent looks for attackers in this log. A request that another page causes is none.
+      - --accesslog.fields.headers.names.Sec-Fetch-Site=keep
+      - --accesslog.fields.headers.names.Cf-Ray=redact
       - --global.checknewversion=false
       - --global.sendanonymoususage=false
 [[- if eq .Certificate.Method "dns" ]]

@@ -33,6 +33,7 @@ import { PlacePage } from './pages/security-place'
 import { SettingsPage } from './pages/settings'
 import { SignInPage } from './pages/sign-in'
 import { StartPage } from './pages/start'
+import { readSpan } from './pages/usage-span'
 import { VpnPage } from './pages/vpn'
 import { VulnerabilityPage } from './pages/vulnerability'
 import { AppsPage, PlatformPage } from './pages/workloads'
@@ -48,7 +49,7 @@ const text = (value: unknown) => (typeof value === 'string' ? value : undefined)
 const flag = (value: unknown) => (value === true ? true : undefined)
 
 const routes = root.addChildren([
-  createRoute({ getParentRoute: () => root, path: '/', component: OverviewPage }),
+  createRoute({ getParentRoute: () => root, path: '/', component: OverviewPage, validateSearch: readSpan }),
   createRoute({ getParentRoute: () => root, path: '/apps', component: AppsPage }),
   createRoute({ getParentRoute: () => root, path: '/add-app', component: AddAppPage, validateSearch: (search: Record<string, unknown>) => ({ container: text(search.container) }) }),
   createRoute({ getParentRoute: () => root, path: '/apps/$name', component: AppOverviewPage }),
@@ -56,7 +57,7 @@ const routes = root.addChildren([
   createRoute({ getParentRoute: () => root, path: '/apps/$name/compose', component: ComposePage, validateSearch: (search: Record<string, unknown>) => ({ repository: flag(search.repository) }) }),
   createRoute({ getParentRoute: () => root, path: '/apps/$name/logs', component: AppLogsPage }),
   createRoute({ getParentRoute: () => root, path: '/apps/$name/versions', component: AppVersionsPage }),
-  createRoute({ getParentRoute: () => root, path: '/containers/$name', component: ContainerOverviewPage }),
+  createRoute({ getParentRoute: () => root, path: '/containers/$name', component: ContainerOverviewPage, validateSearch: readSpan }),
   createRoute({ getParentRoute: () => root, path: '/containers/$name/logs', component: ContainerLogsPage }),
   createRoute({ getParentRoute: () => root, path: '/containers/$name/terminal', component: ContainerTerminalPage }),
   createRoute({ getParentRoute: () => root, path: '/platform', component: PlatformPage }),
@@ -139,7 +140,7 @@ const routes = root.addChildren([
     validateSearch: (search: Record<string, unknown>) => ({ name: text(search.name), version: typeof search.version === 'number' ? search.version : undefined }),
   }),
   createRoute({ getParentRoute: () => root, path: '/vpn', component: VpnPage }),
-  createRoute({ getParentRoute: () => root, path: '/nodes', component: NodePage }),
+  createRoute({ getParentRoute: () => root, path: '/nodes', component: NodePage, validateSearch: readSpan }),
   createRoute({ getParentRoute: () => root, path: '/nodes/system', component: SystemPage }),
   createRoute({ getParentRoute: () => root, path: '/nodes/add-key', component: AddKeyPage }),
   createRoute({ getParentRoute: () => root, path: '/nodes/services', component: ServicesPage, validateSearch: (search: Record<string, unknown>) => ({ text: searchText(search.text) }) }),
