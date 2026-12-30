@@ -279,11 +279,12 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		e.volume(w, r, parts[1])
 	case r.Method == http.MethodDelete && parts[0] == "images":
 		name := strings.TrimPrefix(r.URL.Path, "/images/")
-		if slices.ContainsFunc(e.Containers, func(c *Container) bool { return c.Image == name }) {
+		same := func(image string) bool { return image == name || imageID(image) == name }
+		if slices.ContainsFunc(e.Containers, func(c *Container) bool { return same(c.Image) }) {
 			respond(w, http.StatusConflict, map[string]string{"message": "image is in use"})
 			return
 		}
-		e.Images = slices.DeleteFunc(e.Images, func(image string) bool { return image == name })
+		e.Images = slices.DeleteFunc(e.Images, same)
 		respond(w, http.StatusOK, []any{})
 	case r.Method == http.MethodDelete && parts[0] == "containers":
 		e.Containers = slices.DeleteFunc(e.Containers, func(c *Container) bool { return c.ID() == parts[1] })
