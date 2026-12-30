@@ -27,9 +27,9 @@ message GetVpnResponse {
   // Whether somebody has allowed the node, in the settings of Tailscale, to lead others to
   // its address at home.
   bool route_allowed = 10;
-  // Whether devices of the VPN know the names of the apps when they are not at home, from
-  // the node or from the DNS provider.
-  bool names_known = 11;
+  // Whether devices of the VPN do not know the names of the apps when they are not at home,
+  // neither from the node nor from the DNS provider.
+  bool names_missing = 11;
   // The other devices. Those that are online come first.
   repeated VpnDevice devices = 12;
   // The run that is changing the VPN now, such as one that waits for the sign-in.

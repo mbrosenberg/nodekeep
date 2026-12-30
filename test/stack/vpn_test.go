@@ -118,7 +118,7 @@ func TestVPN(t *testing.T) {
 	if got.GetState() != vpnOn || !got.GetManaged() || got.GetName() != "node" || got.GetAddress() != "100.64.0.10" || got.GetAccount() != "alex@example.com" || got.GetNetwork() != "example.com" {
 		t.Errorf("vpn = %v", got)
 	}
-	if end := time.Until(got.GetSignInEndTime().AsTime()); end < 179*24*time.Hour || got.GetRouteAllowed() || got.GetNamesKnown() {
+	if end := time.Until(got.GetSignInEndTime().AsTime()); end < 179*24*time.Hour || got.GetRouteAllowed() || !got.GetNamesMissing() {
 		t.Errorf("the sign-in ends in %v, vpn = %v", end, got)
 	}
 	var names []string
@@ -136,13 +136,17 @@ func TestVPN(t *testing.T) {
 		t.Errorf("settings = %+v", settings)
 	}
 	s.publicNames = true
-	if got := b.vpn(); !got.GetNamesKnown() {
+	if got := b.vpn(); got.GetNamesMissing() {
 		t.Errorf("vpn = %v", got)
 	}
 	s.publicNames = false
 	s.VPN.Change(func(node *fake.VPNNode) { node.RouteAllowed, node.NamesKnown = true, true })
-	if got := b.vpn(); !got.GetRouteAllowed() || !got.GetNamesKnown() {
+	if got := b.vpn(); !got.GetRouteAllowed() || got.GetNamesMissing() {
 		t.Errorf("vpn = %v", got)
+	}
+	s.VPN.Change(func(node *fake.VPNNode) { node.NamesKnown, node.Old = false, true })
+	if got := b.vpn(); got.GetNamesMissing() {
+		t.Errorf("an old Tailscale does not tell who knows the names, and vpn = %v", got)
 	}
 	b.refused(setVPN(true))
 	export, err := b.api.ExportSettings(t.Context(), connect.NewRequest(&nodekeepv1.ExportSettingsRequest{}))
@@ -322,6 +326,19 @@ func TestRemoveVPN(t *testing.T) {
 		t.Errorf("plan = %v", plan)
 	}
 	b.must(removeVPN())
+
+	// The user removes it by hand, and installs one of their own.
+	b.must(setVPN(true))
+	if err := s.Host.Stream(t.Context(), command.Command{Args: []string{"apt-get", "purge", "tailscale"}}, func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Agent.HoldVPN(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	s.hasTailscale(t, func(*fake.VPNNode) {})
+	if got := b.vpn(); got.GetManaged() {
+		t.Errorf("Nodekeep manages a Tailscale that the user has installed: %v", got)
+	}
 }
 
 func TestRenewVPN(t *testing.T) {
@@ -333,6 +350,9 @@ func TestRenewVPN(t *testing.T) {
 	b.cancel(id)
 	if got := b.vpn(); got.GetState() != vpnOn || !got.GetSignInEndTime().AsTime().Equal(soon) {
 		t.Errorf("vpn = %v", got)
+	}
+	if s.VPN.Open() {
+		t.Error("the link of the canceled run still signs the node in")
 	}
 
 	s.signsIn(0)
@@ -478,19 +498,18 @@ func TestEndOfVPNIsNews(t *testing.T) {
 		s.VPN.Change(func(node *fake.VPNNode) { node.SignInEnd = time.Now().Add(in) })
 	}
 	check()
-	ends(13 * 24 * time.Hour)
+	ends(6 * 24 * time.Hour)
 	check("The sign-in of the VPN ends soon")
 	check()
+	// Another network may ask for a sign-in each week.
+	ends(6*24*time.Hour + time.Hour)
+	check("The sign-in of the VPN ends soon")
 	// Nobody knows more while Tailscale does not answer.
 	s.VPN.Change(func(node *fake.VPNNode) { node.Runs = false })
 	check()
 	s.VPN.Change(func(node *fake.VPNNode) { node.Runs, node.Offline = true, true })
 	check()
 	s.VPN.Change(func(node *fake.VPNNode) { node.Offline = false })
-	check()
-	ends(-time.Hour)
-	check()
-	b.must(renewVPN())
 	check()
 	ends(-time.Hour)
 	check("The sign-in of the VPN has ended")
@@ -500,6 +519,8 @@ func TestEndOfVPNIsNews(t *testing.T) {
 	// The user has to allow the route to another address.
 	b.must(b.settings("", func(settings *nodekeepv1.Settings) { settings.Address = "192.168.1.21" }))
 	check("The VPN leads to an old address")
+	ends(time.Hour)
+	check("The sign-in of the VPN ends soon")
 	s.VPN.Change(func(node *fake.VPNNode) { node.RouteAllowed = true })
 	check()
 

@@ -35,7 +35,7 @@ const (
 	signInTimeout  = 15 * time.Minute
 	vpnInterval    = time.Second
 	// signInWarning is how long before the end of the sign-in the user gets a message.
-	signInWarning = 14 * 24 * time.Hour
+	signInWarning = 7 * 24 * time.Hour
 )
 
 var errNoVPN = change.Nothing("Tailscale is not installed.")
@@ -118,12 +118,12 @@ func (s *service) GetVpn(ctx context.Context, _ *connect.Request[nodekeepv1.GetV
 		response.SignInEndTime, response.SignInEndsSoon = timestamppb.New(n.Self.SignInEnd), time.Until(n.Self.SignInEnd) < signInWarning
 	}
 	if n.state == nodekeepv1.VpnState_VPN_STATE_ON {
-		if response.NamesKnown, err = s.VPN.KnowsNames(ctx, n.platform.Domain, n.home); err != nil {
-			slog.Warn("cannot find out whether the VPN knows the names of the apps", "error", err)
-		}
-		if !response.NamesKnown { // The DNS provider may have them, which the VPN does not change.
+		known, err := s.VPN.KnowsNames(ctx, n.platform.Domain, n.home)
+		if err != nil { // Such as an older version of Tailscale, which does not tell.
+			slog.Debug("cannot find out whether the VPN knows the names of the apps", "error", err)
+		} else if !known { // The DNS provider may have them, which the VPN does not change.
 			answer := s.lookUp(ctx, n.platform.PublicResolver(), n.platform.PeopleHost())
-			response.NamesKnown = slices.Contains(answer.GetAddresses(), response.GetHomeAddress())
+			response.NamesMissing = !slices.Contains(answer.GetAddresses(), response.GetHomeAddress())
 		}
 	}
 	for _, device := range n.Devices {
@@ -211,19 +211,11 @@ func (s *service) planSetVPN(ctx context.Context, user store.User, c *nodekeepv1
 	if signedOut {
 		join.Title = "Sign the node in"
 	}
-	if signedOut && !n.managed() {
+	// If only its sign-in is over, the node keeps its place in the network.
+	if signedOut && !n.managed() && !n.Known {
 		join.Undo = func(ctx context.Context, run *change.Run) error {
-			if !n.Known { // Otherwise, only its sign-in is over, and the node keeps its place.
-				s.signOutOfVPN(ctx, run)
-			}
-			if missing {
-				return nil
-			}
-			// Tailscale forgets the link only with a restart, and it would still work.
-			if err := s.System.RestartService(ctx, system.Service{Name: vpn.Service}); err != nil {
-				return err
-			}
-			return s.VPN.Wait(ctx)
+			s.signOutOfVPN(ctx, run)
+			return nil
 		}
 	}
 	steps = append(steps, settings, join)
@@ -298,9 +290,14 @@ func (s *service) vpnSettingsStep(title string, edit func(vpn.Settings) vpn.Sett
 
 // joinVPN waits until the node is in the VPN as wanted. The user gets a link if somebody has to
 // sign the node in, or with again in any case.
-func (s *service) joinVPN(ctx context.Context, run *change.Run, user store.User, again bool, wanted func(vpn.Status) bool) error {
-	defer run.DropResult() // It is of no use any more.
+func (s *service) joinVPN(ctx context.Context, run *change.Run, user store.User, again bool, wanted func(vpn.Status) bool) (err error) {
 	asked, link := false, ""
+	defer func() {
+		run.DropResult() // It is of no use any more.
+		if asked && err != nil {
+			s.forgetVPNLink(ctx, run)
+		}
+	}()
 	for end := time.Now().Add(connectTimeout); ; {
 		status, err := s.VPN.Status(ctx)
 		switch {
@@ -344,6 +341,20 @@ func (s *service) joinVPN(ctx context.Context, run *change.Run, user store.User,
 		if err := wait.For(ctx, vpnInterval); err != nil {
 			return err
 		}
+	}
+}
+
+// forgetVPNLink makes a link useless that nobody has opened. Whoever did so later would take the
+// node into a network of their own. Tailscale forgets a link only with a restart.
+func (s *service) forgetVPNLink(ctx context.Context, run *change.Run) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), change.UndoTimeout)
+	defer cancel()
+	err := s.System.RestartService(ctx, system.Service{Name: vpn.Service})
+	if err == nil {
+		err = s.VPN.Wait(ctx)
+	}
+	if err != nil {
+		run.Warn("The link to sign the node in may still work. Restart tailscaled. " + text.Sentence(err.Error()))
 	}
 }
 
@@ -481,7 +492,14 @@ func (s *service) holdVPN(ctx context.Context) error {
 	}
 	moves := home != config.Address
 	now, err := s.VPN.Settings(ctx)
-	if errors.Is(err, vpn.ErrMissing) || errors.Is(err, vpn.ErrBroken) && !moves || err == nil && !now.On {
+	if errors.Is(err, vpn.ErrMissing) {
+		// After a restore, or if the user has removed it. The next one is not Nodekeep's.
+		if gone, err := s.VPN.Gone(ctx); err != nil || !gone {
+			return err
+		}
+		return store.Remove(ctx, s.Store, change.Recoverer, kindVPN, nodeTarget)
+	}
+	if errors.Is(err, vpn.ErrBroken) && !moves || err == nil && !now.On {
 		return nil
 	}
 	if err != nil {
@@ -511,9 +529,9 @@ func (s *service) vpnWarnings(ctx context.Context) ([]string, error) {
 	return []string{"Nobody reaches the node over the VPN from then on, until you have allowed the route to its new address at Tailscale. The page VPN says how."}, nil
 }
 
-// vpnProblem returns why the devices of the VPN do not reach the node any more, or will not
-// soon, or nil. Nobody has to know that about a VPN that is off.
-func (s *service) vpnProblem(ctx context.Context) (*messages.Message, error) {
+// vpnProblems returns why the devices of the VPN do not reach the node any more, or will not
+// soon. Nobody has to know that about a VPN that is off.
+func (s *service) vpnProblems(ctx context.Context) (map[string]messages.Message, error) {
 	config, version, err := store.Optional[vpnConfig](ctx, s.Store, kindVPN, nodeTarget)
 	if err != nil || version == 0 {
 		return nil, err
@@ -529,16 +547,18 @@ func (s *service) vpnProblem(ctx context.Context) (*messages.Message, error) {
 	if err != nil {
 		return nil, err
 	}
-	end := status.Self.SignInEnd
-	switch {
-	case status.State == vpn.Connecting: // Tailscale does not say when the sign-in ends.
+	if status.State == vpn.Connecting { // Tailscale does not say when the sign-in ends.
 		return nil, errors.New("Tailscale does not reach its servers") //nolint:staticcheck // It is a name.
-	case status.State == vpn.SignedOut:
-		return &messages.Message{Title: "The sign-in of the VPN has ended", Text: "Your devices reach the node only at home. Renew the sign-in.", Link: "/vpn"}, nil
-	case !end.IsZero() && time.Until(end) < signInWarning:
-		return &messages.Message{Title: "The sign-in of the VPN ends soon", Text: "Renew it before " + text.When(end) + ". Afterwards, your devices reach the node only at home.", Link: "/vpn"}, nil
-	case status.State == vpn.On && config.Moved && !status.Self.Leads(config.Address):
-		return &messages.Message{Title: "The VPN leads to an old address", Text: "The node has the address " + config.Address.String() + " now. Allow its route at Tailscale.", Link: "/vpn"}, nil
 	}
-	return nil, nil
+	found := map[string]messages.Message{}
+	if end := status.Self.SignInEnd; status.State == vpn.SignedOut {
+		found["ended"] = messages.Message{Title: "The sign-in of the VPN has ended", Text: "Your devices reach the node only at home. Renew the sign-in."}
+	} else if !end.IsZero() && time.Until(end) < signInWarning {
+		// The next sign-in may be as short, and its end is news again.
+		found["ends "+end.UTC().Format(time.RFC3339)] = messages.Message{Title: "The sign-in of the VPN ends soon", Text: "Renew it before " + text.When(end) + ". Afterwards, your devices reach the node only at home."}
+	}
+	if status.State == vpn.On && config.Moved && !status.Self.Leads(config.Address) {
+		found["route"] = messages.Message{Title: "The VPN leads to an old address", Text: "The node has the address " + config.Address.String() + " now. Allow its route at Tailscale."}
+	}
+	return found, nil
 }

@@ -119,12 +119,13 @@ func (r *Run) takeBackChild(ctx context.Context, child store.Run) error {
 	}
 	r.Log("Take back: " + child.Title)
 	change := &nodekeepv1.Change{Change: &nodekeepv1.Change_UndoRun{UndoRun: &nodekeepv1.UndoRun{RunId: child.ID}}}
-	undo, err := r.engine.perform(ctx, r.state.Actor, change, false, child.ID, true)
+	// Nobody waits for a question, such as whether something still works.
+	undo, err := r.engine.perform(ctx, Recoverer, change, false, child.ID, true)
 	for errors.Is(err, ErrBusy) { // For example, a backup is in progress.
 		if wait.For(ctx, time.Second) != nil {
 			return err
 		}
-		undo, err = r.engine.perform(ctx, r.state.Actor, change, false, child.ID, true)
+		undo, err = r.engine.perform(ctx, Recoverer, change, false, child.ID, true)
 	}
 	if isNothing(err) {
 		return nil

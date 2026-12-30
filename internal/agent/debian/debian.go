@@ -183,6 +183,13 @@ func (p Packages) Missing(ctx context.Context, names []string) ([]string, error)
 	return slices.DeleteFunc(slices.Clone(names), func(name string) bool { _, ok := installed[name]; return ok }), nil
 }
 
+// Gone reports whether somebody has removed a package, or never installed it. One that apt
+// installs right now is not gone.
+func (p Packages) Gone(ctx context.Context, name string) (bool, error) {
+	states, err := p.states(ctx, name)
+	return err == nil && !slices.ContainsFunc(states, func(state packageState) bool { return state.status != "config-files" }), err
+}
+
 // packageState is what dpkg says about a package.
 type packageState struct{ status, name, architecture, source string }
 

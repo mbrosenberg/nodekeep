@@ -72,7 +72,11 @@ func (h *Host) describePackages(args []string) ([]byte, error) {
 	var text strings.Builder
 	switch args[0] {
 	case "dpkg-query":
+		names := args[4:] // After --show and --showformat. Without any, it lists all.
 		for name := range h.installed() {
+			if len(names) > 0 && !slices.Contains(names, name) {
+				continue
+			}
 			fmt.Fprintf(&text, "installed %s arm64 %s\n", name, cmp.Or(newestPackages[name][0], name))
 		}
 	case "apt-get":

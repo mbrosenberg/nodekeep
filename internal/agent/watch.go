@@ -215,10 +215,12 @@ func (s *service) changedProblems(ctx context.Context, known *told) ([]news, err
 // problems returns the problems of now. unknown tells which others there may be as well, and
 // ended which ones are over only because the containers do not run any more.
 func (s *service) problems(ctx context.Context, known *told) (found map[string]problem, unknown, ended func(key string) bool, err error) {
-	const engine, history, disk, tunnel, container = "docker", "history", "disk", "vpn", "container/"
+	const engine, history, disk, tunnel, container = "docker", "history", "disk", "vpn/", "container/"
 	found = map[string]problem{}
 	unsure, working := map[string]bool{}, map[string]bool{}
-	unknown = func(key string) bool { return unsure[key] || unsure[container] && strings.HasPrefix(key, container) }
+	unknown = func(key string) bool {
+		return unsure[key] || unsure[container] && strings.HasPrefix(key, container) || unsure[tunnel] && strings.HasPrefix(key, tunnel)
+	}
 	ended = func(key string) bool { return strings.HasPrefix(key, container) && !working[key] }
 
 	if checked, altered := s.Store.LastAuditCheck(); !checked {
@@ -236,10 +238,13 @@ func (s *service) problems(ctx context.Context, known *told) (found map[string]p
 			}}
 		}
 	}
-	if message, err := s.vpnProblem(ctx); err != nil || s.Changes.Locked(vpnLock) { // Somebody may be renewing it.
+	if problems, err := s.vpnProblems(ctx); err != nil || s.Changes.Locked(vpnLock) { // Somebody may be renewing it.
 		unsure[tunnel] = true
-	} else if message != nil {
-		found[tunnel] = problem{lasting{Kind: aboutProblems}, *message}
+	} else {
+		for key, message := range problems {
+			message.Link = "/vpn"
+			found[tunnel+key] = problem{lasting{Kind: aboutProblems}, message}
+		}
 	}
 
 	containers, err := s.Docker.List(ctx)

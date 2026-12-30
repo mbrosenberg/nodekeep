@@ -37,7 +37,9 @@ type VPNNode struct {
 	RouteAllowed, NamesKnown bool
 	// Offline tells that the service has not reached its servers since its start. It then knows
 	// nothing about the network.
-	Offline  bool
+	Offline bool
+	// Old tells that it is a version that does not say who knows the names.
+	Old      bool
 	Settings VPNSettings
 
 	link string
@@ -153,6 +155,10 @@ func (t *Tailscale) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		respond(w, http.StatusOK, node.Settings)
 	case "GET /localapi/v0/dns-config":
+		if node.Old {
+			http.NotFound(w, r)
+			return
+		}
 		if !node.SignedIn || node.Offline {
 			http.Error(w, "no netmap", http.StatusServiceUnavailable)
 			return

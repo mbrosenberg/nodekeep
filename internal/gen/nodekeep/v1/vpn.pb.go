@@ -146,9 +146,9 @@ type GetVpnResponse struct {
 	// Whether somebody has allowed the node, in the settings of Tailscale, to lead others to
 	// its address at home.
 	RouteAllowed bool `protobuf:"varint,10,opt,name=route_allowed,json=routeAllowed,proto3" json:"route_allowed,omitempty"`
-	// Whether devices of the VPN know the names of the apps when they are not at home, from
-	// the node or from the DNS provider.
-	NamesKnown bool `protobuf:"varint,11,opt,name=names_known,json=namesKnown,proto3" json:"names_known,omitempty"`
+	// Whether devices of the VPN do not know the names of the apps when they are not at home,
+	// neither from the node nor from the DNS provider.
+	NamesMissing bool `protobuf:"varint,11,opt,name=names_missing,json=namesMissing,proto3" json:"names_missing,omitempty"`
 	// The other devices. Those that are online come first.
 	Devices []*VpnDevice `protobuf:"bytes,12,rep,name=devices,proto3" json:"devices,omitempty"`
 	// The run that is changing the VPN now, such as one that waits for the sign-in.
@@ -259,9 +259,9 @@ func (x *GetVpnResponse) GetRouteAllowed() bool {
 	return false
 }
 
-func (x *GetVpnResponse) GetNamesKnown() bool {
+func (x *GetVpnResponse) GetNamesMissing() bool {
 	if x != nil {
-		return x.NamesKnown
+		return x.NamesMissing
 	}
 	return false
 }
@@ -499,7 +499,7 @@ var File_nodekeep_v1_vpn_proto protoreflect.FileDescriptor
 const file_nodekeep_v1_vpn_proto_rawDesc = "" +
 	"\n" +
 	"\x15nodekeep/v1/vpn.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x0f\n" +
-	"\rGetVpnRequest\"\xf3\x03\n" +
+	"\rGetVpnRequest\"\xf7\x03\n" +
 	"\x0eGetVpnResponse\x12+\n" +
 	"\x05state\x18\x01 \x01(\x0e2\x15.nodekeep.v1.VpnStateR\x05state\x12\x18\n" +
 	"\amanaged\x18\x02 \x01(\bR\amanaged\x12\x12\n" +
@@ -511,9 +511,8 @@ const file_nodekeep_v1_vpn_proto_rawDesc = "" +
 	"\fhome_address\x18\b \x01(\tR\vhomeAddress\x12\x16\n" +
 	"\x06domain\x18\t \x01(\tR\x06domain\x12#\n" +
 	"\rroute_allowed\x18\n" +
-	" \x01(\bR\frouteAllowed\x12\x1f\n" +
-	"\vnames_known\x18\v \x01(\bR\n" +
-	"namesKnown\x120\n" +
+	" \x01(\bR\frouteAllowed\x12#\n" +
+	"\rnames_missing\x18\v \x01(\bR\fnamesMissing\x120\n" +
 	"\adevices\x18\f \x03(\v2\x16.nodekeep.v1.VpnDeviceR\adevices\x12\x15\n" +
 	"\x06run_id\x18\r \x01(\tR\x05runId\x12)\n" +
 	"\x11sign_in_ends_soon\x18\x0e \x01(\bR\x0esignInEndsSoon\"\xbc\x01\n" +

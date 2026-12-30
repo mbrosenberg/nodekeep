@@ -123,6 +123,10 @@ func (t Tailscale) Uninstall(ctx context.Context, log func(string)) error {
 	return source.Remove(t.Root)
 }
 
+// Gone reports whether nothing of Tailscale is on the node. While apt updates it, it is only
+// missing.
+func (t Tailscale) Gone(ctx context.Context) (bool, error) { return t.packages().Gone(ctx, name) }
+
 func (t Tailscale) packages() debian.Packages { return debian.Packages{Runner: t.Runner} }
 
 // Start starts the service, now and with the node, and waits until it answers.

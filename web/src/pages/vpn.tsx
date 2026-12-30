@@ -122,7 +122,7 @@ function Advice({ vpn }: { vpn: GetVpnResponse }) {
 }
 
 /** What only the user can do, in the console of Tailscale. */
-function Steps({ vpn: { name, homeAddress, domain, routeAllowed, namesKnown } }: { vpn: GetVpnResponse }) {
+function Steps({ vpn: { name, homeAddress, domain, routeAllowed, namesMissing } }: { vpn: GetVpnResponse }) {
   return (
     <>
       {!routeAllowed && (
@@ -130,7 +130,7 @@ function Steps({ vpn: { name, homeAddress, domain, routeAllowed, namesKnown } }:
           Choose “<NodeName name={name} />” under “Machines” at Tailscale, then “Edit route settings”, and turn on the route with {homeAddress}.
         </Step>
       )}
-      {!namesKnown && (
+      {namesMissing && (
         <Step title="Let your devices find the names of the apps" href={dns}>
           Under “DNS” at Tailscale, choose “Add nameserver” and “Custom”. Turn on “Restrict to domain”, and enter these values:
           <dl className="mt-2 grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2">
