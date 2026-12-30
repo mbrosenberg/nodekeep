@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { ended, signIn } from './node'
+import { ended, ok, signIn } from './node'
 
 test('adds a secret, shows it once, and removes it', async ({ page }) => {
   await signIn(page, '/secrets/add')
@@ -46,4 +46,31 @@ test('renews the access of Nodekeep to OpenBao', async ({ page }) => {
   await ended(page, 'Renew the access of Nodekeep to OpenBao')
   await page.goto('/secrets')
   await expect(page.getByRole('link', { name: 'DB_PASSWORD' }).first()).toBeVisible()
+})
+
+test('leads back to the file that a new secret is for', async ({ page }) => {
+  await signIn(page, '/apps/recipes/configuration')
+  await page.getByRole('link', { name: 'Edit compose.yaml' }).click()
+  const file = page.getByRole('textbox', { name: 'compose.yaml' })
+  await file.fill((await file.inputValue()).replace(/^( +)image: .*$/m, '$&\n$1labels:\n$1  note: ${NOTE_KEY}'))
+  await page.getByRole('link', { name: 'Add it' }).click()
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await expect(file).toBeVisible()
+})
+
+test('leaves nothing on the screen that is gone', async ({ page }) => {
+  await signIn(page, '/secrets/add?path=apps%2Frecipes&name=OLD_KEY')
+  await page.getByLabel('Value', { exact: true }).fill('fake-old-key')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await ended(page, 'Save OLD_KEY of Recipes')
+  await ok(page)
+  await page.getByRole('link', { name: 'OLD_KEY' }).click()
+  await page.getByRole('button', { name: 'Remove OLD_KEY' }).click()
+  await ended(page, 'Remove OLD_KEY of Recipes')
+  await page.goBack()
+  await expect(page.getByText('There is no such secret.')).toBeVisible()
+  await page.goForward()
+  await ok(page)
+  await expect(page.getByRole('heading', { name: 'Secrets', level: 1 })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'OLD_KEY' })).toHaveCount(0)
 })

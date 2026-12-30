@@ -40,7 +40,7 @@ func (s *service) registerSecurity() {
 	s.Changes.Handle("restore_release", func(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 		service, ok := platform.Find(c.GetRestoreRelease().GetService())
 		if !ok || service.Image == "" {
-			return nil, fault.New("There is no such service.")
+			return nil, fault.Missing("There is no such service.")
 		}
 		release := platform.Release{Image: service.Image}
 		if version := c.GetRestoreRelease().GetVersion(); version > 0 {

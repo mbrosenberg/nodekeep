@@ -13,6 +13,7 @@ import { Lines, Note, Page, Section, Status } from '../ui/parts'
 import type { Tone } from '../ui/tone'
 import { QrCode } from '../ui/qr-code'
 import { useNow } from '../ui/use-now'
+import { useWayBack } from '../ui/way-back'
 import { runStatuses } from './run-status'
 import { Took } from './took'
 import { resultKey, useRunResult } from './use-run-result'
@@ -96,7 +97,7 @@ function Result({ run, running }: { run: string; running: boolean }) {
         <>
           {/* The run waits for whoever opens it. Other links may be for somebody else, and work only once. */}
           {link && running && <ServerLink word="Open" href={value} label="Open the link" away />}
-          {file && <ButtonLink word="Change" to="/docker/volumes/$name/file" params={{ name: file.volume }} search={{ path: file.path, run }} />}
+          {file && <ButtonLink word="Change" to="/docker/volumes/$name/file" params={{ name: file.volume }} search={{ path: file.path, run }} replace />}
         </>
       }
     >
@@ -109,6 +110,7 @@ export function RunPage() {
   const { id } = useParams({ from: '/runs/$id' })
   const { run, lines, error } = useRun(id)
   const notice = useNotice()
+  const leave = useWayBack()
   const running = run?.status === RunStatus.RUNNING
   const path = [{ title: 'History', link: { to: '/history' } as const }]
   if (!run) {
@@ -130,7 +132,7 @@ export function RunPage() {
       status={<Status tone={status.tone}>{status.text}</Status>}
       actions={
         <>
-          {running && <Button word={run.terminal ? 'End' : 'Cancel'} onClick={() => void cancel()} />}
+          {running ? <Button word={run.terminal ? 'End' : 'Cancel'} onClick={() => void cancel()} /> : <Button word="OK" onClick={() => leave(run.status === RunStatus.SUCCEEDED)} />}
           {run.canUndo && <ChangeButton word="Undo" subject={run.title} change={{ case: 'undoRun', value: { runId: id } }} />}
         </>
       }
@@ -159,7 +161,7 @@ export function RunPage() {
         <Fact name="Took">
           <Took run={run} />
         </Fact>
-        <Fact name="Result">{running ? 'Not known yet' : run.summary}</Fact>
+        <Fact name="Result">{!running ? run.summary : run.trial ? 'Not known yet' : 'Not known yet. It goes on if you leave this page.'}</Fact>
       </dl>
       {run.terminal && (
         <Suspense fallback={<p role="status">Loading</p>}>

@@ -1,10 +1,16 @@
 import { expect, test } from '@playwright/test'
-import { ended, scan, signIn } from './node'
+import { ended, ok, scan, signIn } from './node'
 
 test('restarts an app on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 500 })
   await signIn(page, '/apps')
-  await page.getByRole('button', { name: 'Restart Recipes' }).click()
+  const restart = page.getByRole('button', { name: 'Restart Recipes' })
+  await restart.click()
   await ended(page, 'Restart Recipes')
+  // The list is where it was.
+  await ok(page)
+  await expect(restart).toBeInViewport()
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0)
   await page.getByRole('button', { name: 'More' }).click()
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'History' }).click()
   await expect(page.getByRole('heading', { name: 'History' })).toBeVisible()

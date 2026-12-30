@@ -1,4 +1,4 @@
-import { Link, useNavigate, useSearch } from '@tanstack/react-router'
+import { Link, useSearch } from '@tanstack/react-router'
 import { type FormEvent, type ReactNode, useState } from 'react'
 import { api, Topic, useCall } from '../api'
 import type { Secret, SecretAccess, SecretOwner } from '../gen/nodekeep/v1/secret_pb'
@@ -7,7 +7,8 @@ import { Choice, Fields, SelectField, TextField, Toggle } from '../ui/form'
 import { count, nameOf, when } from '../ui/format'
 import { type Column, Columns, Empty, Facts, Item, Lines, Load, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
 import { sections } from '../ui/sections'
-import { usePropose } from '../ui/propose'
+import { useForm } from '../ui/propose'
+import { useShow } from '../ui/way-back'
 import { parseEnv } from './env-file'
 
 const useSecrets = () => useCall(['secrets'], (signal) => api.listSecrets({}, { signal }), { topics: [Topic.SECRETS, Topic.WORKLOADS] })
@@ -146,13 +147,14 @@ export function SecretAccessPage() {
 }
 
 export function SecretReadsPage() {
-  const [problems, setProblems] = useState(false)
+  const { problems } = useSearch({ from: '/secrets/reads' })
+  const show = useShow<{ problems: true }>()
   const reads = useCall(['secret-reads'], (signal) => api.listSecretReads({}, { signal }), { topics: [Topic.SECRETS, Topic.RUNS], every: 60 })
   return (
     <SecretsPage>
       <Load from={reads}>
         {({ reads }) => (
-          <Section title="Requests" note="The newest first" actions={<Button word="Only problems" pressed={problems} onClick={() => setProblems(!problems)} />}>
+          <Section title="Requests" note="The newest first" actions={<Button word="Only problems" pressed={problems === true} onClick={() => show({ problems: problems ? undefined : true })} />}>
             <Table
               label="Requests"
               rows={reads.filter((read) => read.refused || !problems).map((read, index) => ({ ...read, index }))}
@@ -242,7 +244,7 @@ function AddSecret({ owners, initial, name: asked }: { owners: SecretOwner[]; in
   const [way, setWay] = useState<Way>('own')
   const [value, setValue] = useState('')
   const [file, setFile] = useState('')
-  const propose = usePropose()
+  const { propose, cancel } = useForm({ to: '/secrets' })
   const fixed = owners.find((owner) => owner.path === path)?.only
   const chosen: Way = fixed ? 'own' : way
   const many = parseEnv(file)
@@ -274,7 +276,7 @@ function AddSecret({ owners, initial, name: asked }: { owners: SecretOwner[]; in
         </div>
       )}
       <div className="flex gap-3">
-        <ButtonLink word="Cancel" to="/secrets" />
+        <Button word="Cancel" onClick={cancel} />
         <Button word="Save" submit disabled={!ready || propose.isPending} />
       </div>
     </form>
@@ -295,7 +297,7 @@ export function SecretPage() {
             actions={
               <>
                 <ChangeButton word="Show value" subject={`of ${secret.name}`} change={{ case: 'showSecret', value: { path, name } }} />
-                {secret.editable && <ChangeButton word="Remove" subject={secret.name} change={{ case: 'removeSecret', value: { path, name } }} />}
+                {secret.editable && <ChangeButton word="Remove" subject={secret.name} change={{ case: 'removeSecret', value: { path, name } }} then={{ leave: { to: '/secrets' } }} />}
               </>
             }
           >
@@ -346,8 +348,7 @@ export function SecretPage() {
 function NewValue({ secret }: { secret: Secret }) {
   const [way, setWay] = useState<'own' | 'random'>('own')
   const [value, setValue] = useState('')
-  const navigate = useNavigate()
-  const propose = usePropose()
+  const { propose, cancel } = useForm({ to: '/secrets' })
   const save = (event: FormEvent) => {
     event.preventDefault()
     propose.mutate({ case: 'setSecrets', value: { path: secret.path, values: [{ name: secret.name, value: way === 'random' ? '' : value }] } })
@@ -363,7 +364,7 @@ function NewValue({ secret }: { secret: Secret }) {
           </Fields>
         )}
         <div className="flex gap-3">
-          <Button word="Cancel" onClick={() => void navigate({ to: '/secrets' })} />
+          <Button word="Cancel" onClick={cancel} />
           <Button word="Save" submit disabled={(way === 'own' && !value) || propose.isPending} />
         </div>
       </form>

@@ -1,11 +1,11 @@
-import { Link, useNavigate, useParams } from '@tanstack/react-router'
+import { Link, useParams } from '@tanstack/react-router'
 import { type FormEvent, useState } from 'react'
 import type { Group, ListPeopleResponse, Person } from '../gen/nodekeep/v1/people_pb'
 import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
 import { Fields, TextField, Toggle } from '../ui/form'
 import { dayOf } from '../ui/format'
 import { Columns, Load, Note, Page, Section, Status, Table } from '../ui/parts'
-import { usePropose } from '../ui/propose'
+import { useForm, usePropose } from '../ui/propose'
 import { GroupChoice } from './group-choice'
 import { titlesOf } from './routes'
 import { usePeople } from './use-people'
@@ -145,8 +145,7 @@ function PersonForm({ person, groups }: { person?: Person; groups: Group[] }) {
   const [username, setUsername] = useState('')
   const [chosen, setChosen] = useState(person?.groups ?? [])
   const [blocked, setBlocked] = useState(person?.blocked ?? false)
-  const propose = usePropose()
-  const navigate = useNavigate()
+  const { propose, cancel } = useForm({ to: '/people' })
   const save = (event: FormEvent) => {
     event.preventDefault()
     propose.mutate({ case: 'savePerson', value: { person: { id: person?.id, name, email, username, groups: chosen, blocked } } })
@@ -169,7 +168,7 @@ function PersonForm({ person, groups }: { person?: Person; groups: Group[] }) {
         </div>
       )}
       <div className="flex gap-3">
-        <Button word="Cancel" onClick={() => void navigate({ to: '/people' })} />
+        <Button word="Cancel" onClick={cancel} />
         <Button word="Save" submit disabled={propose.isPending} />
       </div>
     </form>
@@ -203,7 +202,7 @@ function Access({ person }: { person: Person }) {
       <div className="flex flex-wrap gap-3">
         <PasskeyLink person={person} />
         <ChangeButton word="Sign out" subject={person.name} change={{ case: 'signOutPerson', value: { id: person.id } }} />
-        <ChangeButton word="Remove" subject={person.name} change={{ case: 'removePerson', value: { id: person.id } }} />
+        <ChangeButton word="Remove" subject={person.name} change={{ case: 'removePerson', value: { id: person.id } }} then={{ leave: { to: '/people' } }} />
       </div>
     </>
   )

@@ -36,7 +36,7 @@ const maxVersions = 50
 func (s *service) loadApp(ctx context.Context, name string) (apps.App, int, error) {
 	app, version, err := s.Apps.Load(ctx, name)
 	if errors.Is(err, store.ErrNotFound) {
-		return app, 0, fault.Newf("There is no app named %s.", name)
+		return app, 0, fault.Missing("There is no app named %s.", name)
 	}
 	return app, version, err
 }

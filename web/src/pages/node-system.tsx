@@ -4,7 +4,7 @@ import { type GetNodeResponse, NodeAddressingSchema, type NodeNetwork, type Node
 import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
 import { Fields, SelectField, TextField } from '../ui/form'
 import { Facts, Load, Note, Page, Section, Table } from '../ui/parts'
-import { usePropose } from '../ui/propose'
+import { useForm, usePropose } from '../ui/propose'
 import { NodeFrame } from './node'
 import { RestartNode } from './restart-note'
 import { useNode } from './use-node'
@@ -153,7 +153,7 @@ function KeyForm({ node }: { node: GetNodeResponse }) {
   // Root usually cannot sign in over SSH.
   const [user, setUser] = useState(node.users.find((user) => user.name !== 'root')?.name ?? 'root')
   const [key, setKey] = useState('')
-  const propose = usePropose()
+  const { propose } = useForm({ to: '/nodes/system' })
   const save = (event: FormEvent) => {
     event.preventDefault()
     propose.mutate({ case: 'addSshKey', value: { user, publicKey: key } })

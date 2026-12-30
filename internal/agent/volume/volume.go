@@ -26,7 +26,7 @@ const (
 )
 
 var (
-	errNoFile = fault.New("There is no such file.")
+	errNoFile = fault.Missing("There is no such file.")
 	errPath   = fault.New("This is not the path of a file in the volume.")
 )
 

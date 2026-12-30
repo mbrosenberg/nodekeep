@@ -338,7 +338,7 @@ func (s *service) planBackUp(ctx context.Context, _ store.User, c *nodekeepv1.Ch
 		var titles []string
 		for _, name := range items {
 			if _, ok := all[name]; !ok && name != backup.Node {
-				return nil, fault.Newf("There is no app named %s.", name)
+				return nil, fault.Missing("There is no app named %s.", name)
 			}
 			titles = append(titles, backupTitle(name, all[name]))
 		}

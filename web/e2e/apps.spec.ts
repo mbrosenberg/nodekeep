@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { agree, ended, scan, signIn } from './node'
+import { agree, ended, ok, scan, signIn } from './node'
 
 test('adds an app from an image, and removes it', async ({ page }) => {
   await signIn(page, '/apps')
@@ -12,12 +12,15 @@ test('adds an app from an image, and removes it', async ({ page }) => {
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Add Links')
 
-  await page.goto('/apps/links/configuration')
+  await ok(page)
+  await expect(page.getByRole('heading', { name: 'Links', level: 1 })).toBeVisible()
+  await page.getByRole('link', { name: 'Configuration' }).click()
   await page.getByRole('checkbox', { name: /^Delete its data/ }).check()
   await page.getByRole('button', { name: 'Remove Links' }).click()
   await agree(page, 'Remove Links?')
   await ended(page, 'Remove Links')
-  await page.goto('/apps')
+  await ok(page)
+  await expect(page).toHaveURL(/\/apps$/)
   await expect(page.getByRole('row', { name: /^Photos/ })).toBeVisible()
   await expect(page.getByRole('row', { name: /^Links/ })).toHaveCount(0)
 })
@@ -124,6 +127,31 @@ test('says what is wrong with a Compose file', async ({ page }) => {
   await ended(page, 'Go back to version 1 of Photos')
 })
 
+test('goes back to the file if a change does not work', async ({ page }) => {
+  await signIn(page, '/apps/photos/configuration')
+  await page.getByRole('link', { name: 'Edit compose.yaml' }).click()
+  const file = page.getByRole('textbox', { name: 'compose.yaml' })
+  await file.fill((await file.inputValue()).replace(/photos:[\d.]+/, 'photos-broken:1'))
+  await page.getByRole('button', { name: 'Save' }).click()
+  await ended(page, 'Edit Photos', { status: 'failed' })
+  await ok(page)
+  await expect(file).toHaveValue(/example\/photos:/)
+})
+
+test('changes the address of an app, and comes back to the app', async ({ page }) => {
+  await signIn(page, '/apps/recipes')
+  await page.getByRole('link', { name: 'recipes.home.example.dev' }).click()
+  await page.getByRole('checkbox', { name: /^Reachable from the internet/ }).click()
+  await page.getByRole('button', { name: 'Save' }).click()
+  await ended(page, 'Change recipes.home.example.dev')
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await ended(page, 'Undo: Change recipes.home.example.dev')
+  await ok(page)
+  await expect(page.getByRole('heading', { name: 'Change recipes.home.example.dev' })).toBeVisible()
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.getByRole('heading', { name: 'Recipes', level: 1 })).toBeVisible()
+})
+
 test('edits the newest compose.yaml, also if another tab has changed it', async ({ page, context }) => {
   await signIn(page, '/apps/recipes/configuration')
   const edit = page.getByRole('link', { name: 'Edit compose.yaml' })
@@ -164,6 +192,8 @@ test('shows the logs of a container, and opens a terminal', async ({ page }) => 
   await page.keyboard.type('exit\n')
   await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible()
   await expect(page.getByRole('list', { name: 'Log' })).toContainText('hello from the shell')
+  await ok(page)
+  await expect(page.getByRole('button', { name: 'Open terminal' })).toBeVisible()
 })
 
 test('updates an app from the list of apps', async ({ page }) => {

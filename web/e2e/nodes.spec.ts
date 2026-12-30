@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { ended, signIn } from './node'
+import { ended, ok, signIn } from './node'
 
 test('changes the name of the node, and takes it back', async ({ page }) => {
   await signIn(page, '/nodes/system')
@@ -10,6 +10,8 @@ test('changes the name of the node, and takes it back', async ({ page }) => {
   await ended(page, 'Change the node')
   await page.getByRole('button', { name: 'Undo' }).click()
   await ended(page, 'Undo: Change the node')
+  await ok(page)
+  await expect(name).toHaveValue('nodekeep')
 })
 
 test('gives the node a fixed address, and goes back before it restarts', async ({ page }) => {
@@ -35,7 +37,7 @@ test('adds a key for SSH, and removes it', async ({ page }) => {
   await page.getByRole('textbox', { name: 'Public key' }).fill('ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g sam@tablet')
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Add a key for root')
-  await page.goto('/nodes/system')
+  await ok(page)
   await page.getByRole('button', { name: 'Remove the key sam@tablet of root' }).click()
   await ended(page, 'Remove a key of root')
 })
@@ -46,9 +48,11 @@ test('looks why a service has failed, and restarts it', async ({ page }) => {
   await page.getByRole('searchbox', { name: 'Find a service' }).fill('fan speed')
   await page.getByRole('link', { name: 'fancontrol' }).click()
   await expect(page.getByText('There is no fan.')).toBeVisible()
+  await page.goBack()
   await page.getByRole('button', { name: 'Restart fancontrol' }).click()
   await ended(page, 'Restart fancontrol')
-  await page.goto('/nodes/services')
+  await ok(page)
+  await expect(page.getByRole('searchbox', { name: 'Find a service' })).toHaveValue('fan speed')
   await expect(page.getByRole('row', { name: /fancontrol/ })).toContainText('Runs')
 })
 

@@ -1,3 +1,4 @@
+import { Code, ConnectError } from '@connectrpc/connect'
 import { Link, type LinkProps } from '@tanstack/react-router'
 import { type ReactNode, useState } from 'react'
 import { messageOf } from '../api'
@@ -260,7 +261,9 @@ interface Loaded<T> {
 
 /** Shows data once it is there, and what is wrong if it cannot be loaded. */
 export function Load<T>({ from, children }: { from: Loaded<T>; children: (data: T) => ReactNode }) {
-  if (from.data !== undefined) return children(from.data)
+  // What is gone must not look as if it was still there.
+  const gone = from.error && ConnectError.from(from.error).code === Code.NotFound
+  if (from.data !== undefined && !gone) return children(from.data)
   if (from.error) {
     return (
       <Note title="This cannot be loaded" action={<Button word="Try again" onClick={() => from.refetch()} />}>

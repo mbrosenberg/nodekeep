@@ -141,7 +141,7 @@ func (s *service) joinStep(route platform.Route) change.Step {
 func (s *service) loadRoute(ctx context.Context, host string) (platform.Route, error) {
 	route, err := s.Platform.Route(ctx, host)
 	if errors.Is(err, store.ErrNotFound) {
-		return route, fault.Newf("There is no address %s.", host)
+		return route, fault.Missing("There is no address %s.", host)
 	}
 	return route, err
 }

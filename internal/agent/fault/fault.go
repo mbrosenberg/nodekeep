@@ -36,3 +36,8 @@ func Newf(format string, args ...any) error {
 	err := fmt.Errorf(format, args...)
 	return &Error{Code: connect.CodeFailedPrecondition, text: err.Error(), cause: errors.Unwrap(err)}
 }
+
+// Missing returns an error for something that does not exist, or not any more.
+func Missing(format string, args ...any) error {
+	return Of(connect.CodeNotFound, fmt.Sprintf(format, args...))
+}

@@ -1,4 +1,4 @@
-import { useParams } from '@tanstack/react-router'
+import { useParams, useSearch } from '@tanstack/react-router'
 import { useState } from 'react'
 import { api, Topic, useCall } from '../api'
 import type { Backup, BackupItem, BackupPart } from '../gen/nodekeep/v1/backup_pb'
@@ -8,6 +8,7 @@ import { Choice, Toggle } from '../ui/form'
 import { bytes, when } from '../ui/format'
 import { Columns, Empty, Facts, Lines, Load, Page, Section } from '../ui/parts'
 import { usePropose } from '../ui/propose'
+import { useShow } from '../ui/way-back'
 import { useBackups } from './use-backups'
 
 export function RestorePage() {
@@ -19,7 +20,7 @@ export function RestorePage() {
         const title = item?.title ?? name
         return (
           <Page title={`Restore ${title}`} name={title} path={[{ title: 'Backups', link: { to: '/backups' } }]}>
-            {item?.backups.length ? <Restore item={item} /> : <Empty>There is no backup of {title}.</Empty>}
+            {item?.backups.length ? <Restore key={item.name} item={item} /> : <Empty>There is no backup of {title}.</Empty>}
             {item?.present && item.name !== '@node' && <Parts app={item} />}
           </Page>
         )
@@ -29,11 +30,14 @@ export function RestorePage() {
 }
 
 function Restore({ item }: { item: BackupItem }) {
-  const [id, setId] = useState(item.backups[0]?.id)
-  const [beside, setBeside] = useState(true)
-  const chosen = item.backups.find((backup) => backup.id === id) ?? item.backups[0]
+  const { backup, replace } = useSearch({ from: '/backups/$name' })
+  const choose = useShow<{ backup: string; replace: true }>()
+  // A new backup must not take the place of the one that somebody is about to restore.
+  const [newest] = useState(item.backups[0]?.id)
+  const chosen = item.backups.find(({ id }) => id === (backup ?? newest)) ?? item.backups[0]
   if (!chosen?.createTime) return null
   const node = item.name === '@node'
+  const beside = item.present && !replace
   return (
     <Columns
       side={
@@ -46,19 +50,19 @@ function Restore({ item }: { item: BackupItem }) {
               ['Test', testOf(chosen)],
             ]}
           />
-          {!node && <ChangeButton word="Restore" subject={`${item.title} from ${when(chosen.createTime)}`} change={{ case: 'restoreApp', value: { id: chosen.id, beside: beside && item.present } }} />}
+          {!node && <ChangeButton word="Restore" subject={`${item.title} from ${when(chosen.createTime)}`} change={{ case: 'restoreApp', value: { id: chosen.id, beside } }} then={{ to: beside ? { to: '/apps' } : { to: '/apps/$name', params: { name: item.name } } }} />}
         </Section>
       }
     >
       <Section title="From when?">
-        <Choice label="From when?" value={chosen.id} onChange={setId} options={item.backups.map((backup) => ({ value: backup.id, title: backup.createTime ? when(backup.createTime) : backup.id, note: noteOf(backup) }))} />
+        <Choice label="From when?" value={chosen.id} onChange={(backup) => choose({ backup })} options={item.backups.map((backup) => ({ value: backup.id, title: backup.createTime ? when(backup.createTime) : backup.id, note: noteOf(backup) }))} />
       </Section>
       {!node && item.present && (
         <Section title="Where to?">
           <Choice
             label="Where to?"
             value={beside ? 'beside' : 'replace'}
-            onChange={(value) => setBeside(value === 'beside')}
+            onChange={(value) => choose({ replace: value === 'replace' ? true : undefined })}
             options={[
               { value: 'beside', title: 'Next to the running app', text: 'Only administrators can open it. Look for what you miss, and remove it afterwards.' },
               { value: 'replace', title: 'Replace the running app', text: 'The app is as it was then. You can undo that.' },

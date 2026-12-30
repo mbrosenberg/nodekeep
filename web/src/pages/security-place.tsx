@@ -1,4 +1,4 @@
-import { Link, useSearch } from '@tanstack/react-router'
+import { Link, Navigate, useSearch } from '@tanstack/react-router'
 import { type ComponentProps, type ReactNode, useId, useState } from 'react'
 import { type ListVulnerabilitiesResponse, type ScanTarget, type Vulnerability } from '../gen/nodekeep/v1/security_pb'
 import { Button, Fold } from '../ui/action'
@@ -27,7 +27,8 @@ export function PlacePage() {
       path={path}
       actions={target && <ScanButton target={target} />}
     >
-      <Load from={security}>{(data) => (target ? <Place data={data} target={target} /> : <Empty>Nothing runs with this image any more.</Empty>)}</Load>
+      {/* After an update, nothing runs with this image any more. */}
+      <Load from={security}>{(data) => (target ? <Place data={data} target={target} /> : <Navigate to="/security" replace />)}</Load>
     </Page>
   )
 }

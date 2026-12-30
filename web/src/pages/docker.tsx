@@ -9,7 +9,7 @@ import { bytes, count, sum, when } from '../ui/format'
 import { Icon } from '../ui/icons'
 import { Load, Page, Section, Table, Tabs } from '../ui/parts'
 import { sections } from '../ui/sections'
-import { usePropose } from '../ui/propose'
+import { useForm } from '../ui/propose'
 import { ContainerName, ContainerStatus } from './container-name'
 import { Power } from './power'
 import { useRunResult } from './use-run-result'
@@ -238,7 +238,7 @@ export function VolumeFilesPage() {
 export function VolumeFilePage() {
   const { name } = useParams({ from: '/docker/volumes/$name/file' })
   const { path = '', run } = useSearch({ from: '/docker/volumes/$name/file' })
-  const shown = useRunResult(run)
+  const shown = useRunResult(run, true)
   const folders = parent(path).split('/').filter(Boolean)
   const title = run ? (path.split('/').at(-1) ?? path) : 'Add file'
   return (
@@ -252,7 +252,7 @@ function FileEditor({ volume, path: before, text: old }: { volume: string; path:
   const [path, setPath] = useState(before)
   const [text, setText] = useState(old ?? '')
   const [file, setFile] = useState<File>()
-  const propose = usePropose()
+  const { propose, cancel } = useForm({ to: '/docker/volumes/$name', params: { name: volume }, search: { path: parent(before) || undefined } })
   const save = async (event: FormEvent) => {
     event.preventDefault()
     // A text field turns the line endings of Windows into others.
@@ -273,7 +273,7 @@ function FileEditor({ volume, path: before, text: old }: { volume: string; path:
       )}
       {!file && <CodeField label="Content" value={text} onChange={setText} />}
       <div className="flex gap-3">
-        <ButtonLink word="Cancel" to="/docker/volumes/$name" params={{ name: volume }} search={{ path: parent(before) || undefined }} />
+        <Button word="Cancel" onClick={cancel} />
         <Button word="Save" submit disabled={path === '' || path.endsWith('/') || (old !== undefined && text === old) || propose.isPending} />
       </div>
     </form>

@@ -23,7 +23,7 @@ import (
 const peopleLock = "people"
 
 var (
-	errNoPerson      = fault.New("There is no such person.")
+	errNoPerson      = fault.Missing("There is no such person.")
 	errPeopleChanged = fault.New("Somebody has changed this in the meantime. Make the change again.")
 	errLastAdmin     = fault.New("Nobody else could manage this node any more. First add a passkey for another administrator.")
 )
@@ -69,7 +69,7 @@ func (d directory) group(name string) (pocketid.Group, error) {
 			return group, nil
 		}
 	}
-	return pocketid.Group{}, fault.Newf("There is no group %s.", name)
+	return pocketid.Group{}, fault.Missing("There is no group %s.", name)
 }
 
 // groupsOf returns the names of the groups that somebody is in, always in the same order.
@@ -488,7 +488,7 @@ func (s *service) planRemovePasskey(ctx context.Context, _ store.User, c *nodeke
 	}
 	i := slices.IndexFunc(passkeys, func(passkey pocketid.Passkey) bool { return passkey.ID == request.GetPasskeyId() })
 	if i < 0 {
-		return nil, fault.New("There is no such passkey.")
+		return nil, fault.Missing("There is no such passkey.")
 	}
 	person := all.toProto(user)
 	plan, err := peoplePlan(ctx, "Remove the passkey "+passkeys[i].Name, "The passkey does not work any more.", s.samePerson(person, person, passkeys[i].ID),

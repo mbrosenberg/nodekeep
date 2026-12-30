@@ -1,15 +1,16 @@
 import { expect, test } from '@playwright/test'
-import { agree, ended, signIn } from './node'
+import { agree, ended, ok, signIn } from './node'
 
 test('sets up backups, makes one, and restores an app from it', async ({ page }) => {
-  await signIn(page, '/backups')
+  await signIn(page, '/apps')
+  await page.getByRole('navigation').first().getByRole('link', { name: 'Backups' }).click()
   await page.getByRole('radio', { name: /^A disk/ }).check()
   await expect(page.getByRole('combobox', { name: 'Disk' })).toContainText('USB disk backup')
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Set up backups')
   await expect(page.getByRole('region', { name: 'Recovery key' })).toContainText('fake-recovery-key')
 
-  await page.goto('/backups')
+  await ok(page)
   await expect(page.getByText('There is no backup yet')).toBeVisible()
   await page.getByRole('button', { name: 'Back up everything' }).click()
   await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible({ timeout: 40_000 })
@@ -20,12 +21,12 @@ test('sets up backups, makes one, and restores an app from it', async ({ page })
   await page.getByRole('link', { name: 'Restore Photos' }).click()
   await page.getByRole('button', { name: 'Test this backup' }).click()
   await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible({ timeout: 20_000 })
-  await page.goto('/backups/photos')
+  await ok(page)
   await expect(page.getByRole('radio', { name: /Tested/ })).toBeChecked()
 
   await page.getByRole('button', { name: /^Restore Photos from today/ }).click()
   await ended(page, /^Restore Photos from .* next to the running app$/)
-  await page.goto('/apps')
+  await ok(page)
   await expect(page.getByRole('row', { name: /^Photos/ })).toHaveCount(2)
 
   await page.goto('/apps/photos-restored/configuration')

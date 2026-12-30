@@ -103,7 +103,7 @@ func (s *service) registerTerminal() {
 		name := c.GetOpenTerminal().GetContainer()
 		container, err := s.Docker.Named(ctx, name)
 		if errors.Is(err, docker.ErrNotFound) {
-			return nil, fault.Newf("There is no container named %s.", name)
+			return nil, fault.Missing("There is no container named %s.", name)
 		}
 		if err != nil {
 			return nil, err

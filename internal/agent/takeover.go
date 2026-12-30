@@ -41,7 +41,7 @@ func (s *service) project(ctx context.Context, name string) ([]docker.Container,
 	}
 	i := slices.IndexFunc(unmanaged, func(c docker.Container) bool { return c.Name == name })
 	if i < 0 {
-		return nil, fault.Newf("There is no container named %s that nobody manages.", name)
+		return nil, fault.Missing("There is no container named %s that nobody manages.", name)
 	}
 	found := unmanaged[i]
 	if found.Stack == "" {

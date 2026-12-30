@@ -85,7 +85,7 @@ func (s *service) planShowFile(ctx context.Context, _ store.User, c *nodekeepv1.
 	if _, exists, err := files.Size(target.GetPath()); err != nil {
 		return nil, err
 	} else if !exists {
-		return nil, fault.New("There is no such file.")
+		return nil, fault.Missing("There is no such file.")
 	}
 	name := path.Base(target.GetPath())
 	return &change.Plan{Title: "Show " + name + " of " + target.GetVolume(), Summary: "The file was shown once.", Steps: []change.Step{{Title: "Read the file", Do: func(ctx context.Context, run *change.Run) error {
@@ -129,7 +129,7 @@ func (s *service) planChangeFile(ctx context.Context, _ store.User, c *nodekeepv
 	case *nodekeepv1.ChangeFile_CopyRunId:
 		plan.Title, plan.Summary = "Bring back "+name+" in "+request.GetVolume(), name+" is as it was before."
 		if !validCopyID.MatchString(to.CopyRunId) {
-			return nil, fault.New("There is no such copy.")
+			return nil, fault.Missing("There is no such copy.")
 		}
 		kept := filepath.Join(s.copies(), to.CopyRunId)
 		if _, err := os.Stat(kept); errors.Is(err, fs.ErrNotExist) {
@@ -149,7 +149,7 @@ func (s *service) planChangeFile(ctx context.Context, _ store.User, c *nodekeepv
 		}
 	case *nodekeepv1.ChangeFile_Remove:
 		if !exists {
-			return nil, fault.New("There is no such file.")
+			return nil, fault.Missing("There is no such file.")
 		}
 		plan.Title, plan.Summary = "Remove "+name+" from "+request.GetVolume(), name+" is removed."
 		write = func(files volume.Volume) error { return files.Remove(name) }

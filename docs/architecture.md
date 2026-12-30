@@ -27,6 +27,8 @@ The server is the part that faces the network, so nothing depends on trusting it
 
 `PlanChange` takes one change, checks whether it is possible, and answers with a plan: the steps, what will be different, and what the user should know. Nothing has changed yet. The web interface applies the plan at once. Only before the few changes that nothing can take back, such as the removal of a volume, it asks once more, with a click.
 
+The page of a run leads back with `OK` to where the user has started it, with the same filter and at the same height. After a form, that is the page that has led to it. After a removal, it is the list. If a run has failed, it is the form, to try again. That is why filters are part of the address, see [`way-back.ts`](../web/src/ui/way-back.ts).
+
 `ApplyPlan` starts a run. Its log begins with what the plan says. The run performs the steps, and takes back what it has done if one fails. The run, its log, and who started it stay in the history, which is a chain of hashes: a changed entry breaks it.
 
 Changes need the session of an administrator, who has signed in with a passkey. Root on the node needs none, because root could change everything anyway.

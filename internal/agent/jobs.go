@@ -166,7 +166,7 @@ func (s *service) job(ctx context.Context, name string) (job, error) {
 	if i := slices.IndexFunc(list, func(j job) bool { return j.name == name }); i >= 0 {
 		return list[i], nil
 	}
-	return job{}, fault.New("There is no such job.")
+	return job{}, fault.Missing("There is no such job.")
 }
 
 // localTime returns the time in the time zone of the node, which the user may have changed
