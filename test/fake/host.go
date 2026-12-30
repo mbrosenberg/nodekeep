@@ -26,6 +26,9 @@ type Host struct {
 	Ansible bool
 	// BrokenBackups tells that nothing can be restored from a backup.
 	BrokenBackups bool
+	// Copying is called before backups are copied to another place, and can hold that up. It may
+	// be nil.
+	Copying func(ctx context.Context)
 	// PurgeFails tells that no package can be removed right now.
 	PurgeFails bool
 
@@ -59,6 +62,9 @@ func (h *Host) Output(ctx context.Context, c command.Command) ([]byte, error) {
 		return command.Host{}.Output(ctx, c)
 	}
 	if isRestic(c) {
+		if h.Copying != nil && slices.Contains(c.Args, "copy") {
+			h.Copying(ctx)
+		}
 		return command.Host{}.Output(ctx, c)
 	}
 	switch c.Args[0] {
@@ -132,7 +138,7 @@ func (h *Host) Stream(ctx context.Context, c command.Command, yield func(string)
 	project := c.Args[3]
 	switch {
 	case slices.Contains(c.Args, "down"):
-		h.Engine.down(project, yield)
+		h.Engine.down(project, slices.Contains(c.Args, "--volumes"), yield)
 	case slices.Contains(c.Args, "pull"):
 		yield("Image Pulled")
 	case slices.Contains(c.Args, "up"):

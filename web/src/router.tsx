@@ -128,7 +128,7 @@ const routes = root.addChildren([
   createRoute({ getParentRoute: () => root, path: '/security/accepted', component: AcceptedPage, validateSearch: readFilter }),
   createRoute({ getParentRoute: () => root, path: '/security/hardening', component: HardeningPage, validateSearch: readHardeningFilter }),
   createRoute({ getParentRoute: () => root, path: '/backups', component: BackupsPage }),
-  createRoute({ getParentRoute: () => root, path: '/backups/target', component: BackupTargetPage }),
+  createRoute({ getParentRoute: () => root, path: '/backups/target', component: BackupTargetPage, validateSearch: (search: Record<string, unknown>) => ({ second: flag(search.second) }) }),
   createRoute({ getParentRoute: () => root, path: '/backups/$name', component: RestorePage, validateSearch: (search: Record<string, unknown>) => ({ backup: text(search.backup), replace: flag(search.replace) }) }),
   createRoute({ getParentRoute: () => root, path: '/automation', component: JobsPage }),
   createRoute({ getParentRoute: () => root, path: '/automation/playbooks', component: PlaybooksPage }),

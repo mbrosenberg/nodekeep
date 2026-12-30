@@ -59,7 +59,7 @@ func (s *service) GetRunResult(ctx context.Context, req *connect.Request[nodekee
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&nodekeepv1.GetRunResultResponse{Label: result.Label, Value: result.Value, Hint: result.Hint, Link: result.Link, File: result.File}), nil
+	return connect.NewResponse(&nodekeepv1.GetRunResultResponse{Label: result.Label, Value: result.Value, Hint: result.Hint, Link: result.Link, File: result.File, Version: result.Version}), nil
 }
 
 func (s *service) StreamRun(ctx context.Context, req *connect.Request[nodekeepv1.StreamRunRequest], stream *connect.ServerStream[nodekeepv1.StreamRunResponse]) error {

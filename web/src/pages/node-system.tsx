@@ -1,7 +1,8 @@
 import { create } from '@bufbuild/protobuf'
-import { type FormEvent, useMemo, useState } from 'react'
+import { type FormEvent, useMemo } from 'react'
 import { type GetNodeResponse, NodeAddressingSchema, type NodeNetwork, type NodeUser, type SshKey } from '../gen/nodekeep/v1/node_pb'
 import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
+import { useDraft } from '../ui/draft'
 import { Fields, SelectField, TextField } from '../ui/form'
 import { Facts, Load, Note, Page, Section, Table } from '../ui/parts'
 import { useForm, usePropose } from '../ui/propose'
@@ -28,9 +29,9 @@ export function SystemPage() {
 }
 
 function NameAndTime({ node }: { node: GetNodeResponse }) {
-  const [name, setName] = useState(node.hostName)
-  const [zone, setZone] = useState(node.timeZone)
-  const propose = usePropose()
+  const { draft, change, savedBy } = useDraft('name and time', { name: node.hostName, zone: node.timeZone })
+  const { name, zone } = draft
+  const propose = usePropose(undefined, savedBy)
   const save = (event: FormEvent) => {
     event.preventDefault()
     propose.mutate({ case: 'changeNode', value: { hostName: name, timeZone: zone } })
@@ -41,8 +42,8 @@ function NameAndTime({ node }: { node: GetNodeResponse }) {
     <Section title="Name and time">
       <form onSubmit={save} className="flex flex-col gap-4">
         <Fields>
-          <TextField title="Name" value={name} onChange={setName} required hint="Your router and other devices show it" />
-          <SelectField title="Time zone" value={zone} onChange={setZone} options={zones} />
+          <TextField title="Name" value={name} onChange={(name) => change({ name })} required hint="Your router and other devices show it" />
+          <SelectField title="Time zone" value={zone} onChange={(zone) => change({ zone })} options={zones} />
         </Fields>
         <Button word="Save" label="Save name and time" submit className="self-start" disabled={propose.isPending} />
       </form>
@@ -75,10 +76,9 @@ function Network({ network }: { network: NodeNetwork }) {
 }
 
 function NetworkForm({ network: { now, interface: name } }: { network: NodeNetwork }) {
-  const [fixed, setFixed] = useState(!now?.automatic)
-  const [address, setAddress] = useState(now?.address ?? '')
-  const [router, setRouter] = useState(now?.router ?? '')
-  const propose = usePropose()
+  const { draft, change, savedBy } = useDraft('network', { fixed: !now?.automatic, address: now?.address ?? '', router: now?.router ?? '' })
+  const { fixed, address, router } = draft
+  const propose = usePropose(undefined, savedBy)
   const save = (event: FormEvent) => {
     event.preventDefault()
     propose.mutate({ case: 'changeNodeAddress', value: { addressing: create(NodeAddressingSchema, fixed ? { address, router } : { automatic: true }) } })
@@ -89,7 +89,7 @@ function NetworkForm({ network: { now, interface: name } }: { network: NodeNetwo
         <SelectField
           title="Address"
           value={fixed ? 'fixed' : 'automatic'}
-          onChange={(value) => setFixed(value === 'fixed')}
+          onChange={(value) => change({ fixed: value === 'fixed' })}
           options={[
             ['automatic', 'From the router'],
             ['fixed', 'Fixed'],
@@ -97,8 +97,8 @@ function NetworkForm({ network: { now, interface: name } }: { network: NodeNetwo
         />
         {fixed ? (
           <>
-            <TextField title="IPv4 address" value={address} onChange={setAddress} required hint="With the length of the network, such as /24" />
-            <TextField title="Router" value={router} onChange={setRouter} required />
+            <TextField title="IPv4 address" value={address} onChange={(address) => change({ address })} required hint="With the length of the network, such as /24" />
+            <TextField title="Router" value={router} onChange={(router) => change({ router })} required />
           </>
         ) : (
           <p className="text-muted self-end pb-2 font-sans">
@@ -150,10 +150,11 @@ export function AddKeyPage() {
 }
 
 function KeyForm({ node }: { node: GetNodeResponse }) {
+  const { draft, change, savedBy } = useDraft('key', { user: '', key: '' })
+  const { key } = draft
   // Root usually cannot sign in over SSH.
-  const [user, setUser] = useState(node.users.find((user) => user.name !== 'root')?.name ?? 'root')
-  const [key, setKey] = useState('')
-  const { propose } = useForm({ to: '/nodes/system' })
+  const user = (node.users.find(({ name }) => name === draft.user) ?? node.users.find(({ name }) => name !== 'root'))?.name ?? 'root'
+  const { propose } = useForm({ to: '/nodes/system' }, savedBy)
   const save = (event: FormEvent) => {
     event.preventDefault()
     propose.mutate({ case: 'addSshKey', value: { user, publicKey: key } })
@@ -161,8 +162,8 @@ function KeyForm({ node }: { node: GetNodeResponse }) {
   return (
     <form onSubmit={save} className="flex max-w-2xl flex-col gap-4">
       <Fields>
-        <SelectField title="User" value={user} onChange={setUser} options={node.users.map(({ name }) => [name, name])} />
-        <TextField title="Public key" value={key} onChange={setKey} required placeholder="ssh-ed25519 AAAA… alex@laptop" hint="The one line of a file that ends with .pub" />
+        <SelectField title="User" value={user} onChange={(user) => change({ user })} options={node.users.map(({ name }) => [name, name])} />
+        <TextField title="Public key" value={key} onChange={(key) => change({ key })} required placeholder="ssh-ed25519 AAAA… alex@laptop" hint="The one line of a file that ends with .pub" />
       </Fields>
       <Button word="Save" submit className="self-start" disabled={propose.isPending} />
     </form>

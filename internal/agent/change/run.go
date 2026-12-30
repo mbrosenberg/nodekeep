@@ -66,6 +66,8 @@ type Run struct {
 	begun map[string]bool
 	// parent is the run that has started this one, or nil.
 	parent *Run
+	// locks are those that the run still has. The mutex of the engine guards them.
+	locks []string
 	// childless tells that it may start no other run any more. The mutex of the engine guards it.
 	childless bool
 	// secrets are what children have shown to this run, and redactor hides them.
@@ -341,6 +343,8 @@ type Result struct {
 	Link bool
 	// File is where the value comes from, if it is the content of a file.
 	File *nodekeepv1.VolumePath
+	// Version tells the content of the file from others.
+	Version string
 }
 
 // SetResult keeps a result for the user for a while. It never reaches the log, the
@@ -460,6 +464,9 @@ func (r *Run) steps() (int, error) {
 			case <-time.After(watchTimeout): // Nobody has to watch.
 			case <-r.ctx.Done():
 			}
+		}
+		if len(step.Frees) > 0 {
+			r.engine.free(r, step.Frees)
 		}
 		begun := step.Check == nil
 		err := guard(func() error {

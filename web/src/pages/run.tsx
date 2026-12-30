@@ -112,6 +112,7 @@ export function RunPage() {
   const notice = useNotice()
   const leave = useWayBack()
   const running = run?.status === RunStatus.RUNNING
+  const succeeded = run?.status === RunStatus.SUCCEEDED
   const path = [{ title: 'History', link: { to: '/history' } as const }]
   if (!run) {
     return (
@@ -132,7 +133,7 @@ export function RunPage() {
       status={<Status tone={status.tone}>{status.text}</Status>}
       actions={
         <>
-          {running ? <Button word={run.terminal ? 'End' : 'Cancel'} onClick={() => void cancel()} /> : <Button word="OK" onClick={() => leave(run.status === RunStatus.SUCCEEDED)} />}
+          {running ? <Button word={run.terminal ? 'End' : 'Cancel'} onClick={() => void cancel()} /> : <Button word="OK" onClick={() => leave(succeeded)} />}
           {run.canUndo && <ChangeButton word="Undo" subject={run.title} change={{ case: 'undoRun', value: { runId: id } }} />}
         </>
       }

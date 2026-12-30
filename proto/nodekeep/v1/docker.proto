@@ -98,4 +98,7 @@ message ChangeFile {
     // Remove the file.
     bool remove = 5;
   }
+  // What the content is based on, as GetRunResult tells it. The change is refused if the file
+  // has another one by now. Empty for a content that is based on nothing.
+  string version = 6;
 }

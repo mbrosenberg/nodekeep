@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { api } from '../api'
 import type { App, SourceChange } from '../gen/nodekeep/v1/app_pb'
 import { Button } from '../ui/action'
+import { useDraft } from '../ui/draft'
 import { CodeField } from '../ui/form'
 import { count } from '../ui/format'
 import { Columns, Difference, Load, Page, Section } from '../ui/parts'
@@ -27,11 +28,21 @@ interface EditorProps {
 function Editor({ current, repository }: EditorProps) {
   // The agent refuses to save the text if there is a newer version than the one that it comes
   // from, so both stay together, also if the app is loaded again.
-  const [app] = useState(current)
-  const change = repository ? app.sourceChange : undefined
-  const [text, setText] = useState(change?.compose ?? app.compose)
+  const [newest] = useState(current)
+  const { draft, change: keepApp, savedBy: appSavedBy } = useDraft('app', { app: undefined as App | undefined })
+  const app = draft.app ?? newest
+  const news = repository ? app.sourceChange : undefined
+  const start = news?.compose ?? app.compose
+  const { draft: { text }, change, savedBy } = useDraft('compose', { text: start })
   const link = { to: '/apps/$name/configuration', params: { name: app.name } } as const
-  const { propose, cancel } = useForm(link)
+  const { propose, cancel } = useForm(link, (run) => {
+    savedBy(run)
+    appSavedBy(run)
+  })
+  const edit = (text: string) => {
+    change({ text })
+    keepApp({ app: text === start ? undefined : app })
+  }
   return (
     <Page
       title="compose.yaml"
@@ -45,8 +56,8 @@ function Editor({ current, repository }: EditorProps) {
           <Button word="Cancel" onClick={cancel} />
           <Button
             word="Save"
-            disabled={(text === app.compose && !change) || propose.isPending}
-            onClick={() => propose.mutate({ case: 'editApp', value: { name: app.name, compose: text, version: app.version, sourceChange: change?.id } })}
+            disabled={(text === app.compose && !news) || propose.isPending}
+            onClick={() => propose.mutate({ case: 'editApp', value: { name: app.name, compose: text, version: app.version, sourceChange: news?.id } })}
           />
         </>
       }
@@ -54,12 +65,12 @@ function Editor({ current, repository }: EditorProps) {
       <Columns
         side={
           <>
-            {change && <News change={change} repository={app.source?.repository ?? ''} />}
+            {news && <News change={news} repository={app.source?.repository ?? ''} />}
             <ComposeCheck app={app} compose={text} />
           </>
         }
       >
-        <CodeField label="compose.yaml" value={text} onChange={setText} />
+        <CodeField label="compose.yaml" value={text} onChange={edit} />
       </Columns>
     </Page>
   )

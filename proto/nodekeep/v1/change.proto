@@ -108,6 +108,7 @@ message Change {
     SetVpn set_vpn = 80;
     RenewVpn renew_vpn = 81;
     RemoveVpn remove_vpn = 82;
+    SwapBackupTargets swap_backup_targets = 83;
     SetAttackerBlocking set_attacker_blocking = 84;
     UnblockAttacker unblock_attacker = 85;
     UpdateWorkloads update_workloads = 86;
@@ -286,6 +287,8 @@ message GetRunResultResponse {
   VolumePath file = 4;
   // Whether the value is an address to open, which a phone can scan.
   bool link = 5;
+  // Which version of the file the value is. ChangeFile takes it.
+  string version = 6;
 }
 
 // VolumePath is a file in a volume.
