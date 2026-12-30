@@ -1,5 +1,5 @@
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { useNavigate, useSearch } from '@tanstack/react-router'
+import { useSearch } from '@tanstack/react-router'
 import { api, Topic } from '../api'
 import type { HistoryEntry } from '../gen/nodekeep/v1/history_pb'
 import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
@@ -7,6 +7,7 @@ import { SearchField } from '../ui/form'
 import { clock, dayOf, nameOf, when } from '../ui/format'
 import { Empty, Load, Note, Page, Section, Status } from '../ui/parts'
 import { useSettled } from '../ui/use-settled'
+import { useShow } from '../ui/way-back'
 import { runStatuses } from './run-status'
 
 /** One line of the history. dated tells to show the day too, for a list without titles for days. */
@@ -49,7 +50,7 @@ function byDay(entries: HistoryEntry[]) {
 
 export function HistoryPage() {
   const { text = '' } = useSearch({ from: '/history' })
-  const navigate = useNavigate()
+  const show = useShow()
   const query = useSettled(text.trim())
   const history = useInfiniteQuery({
     queryKey: ['history', query],
@@ -62,7 +63,7 @@ export function HistoryPage() {
     <Page
       title="History"
       text="Who changed what, and how to take it back."
-      actions={<SearchField title="Find in the history" value={text} onChange={(text) => void navigate({ to: '.', search: { text: text || undefined }, replace: true })} />}
+      actions={<SearchField title="Find in the history" value={text} onChange={(text) => show({ text: text || undefined })} />}
     >
       <Load from={history}>
         {({ pages }) => {

@@ -274,7 +274,7 @@ func (s *service) unusedImages(use storageUse) []rest {
 func (s *service) findVolume(ctx context.Context, name string) (docker.Volume, error) {
 	volume, err := s.Docker.Volume(ctx, name)
 	if errors.Is(err, docker.ErrNotFound) {
-		return docker.Volume{}, fault.Newf("There is no volume named %s.", name)
+		return docker.Volume{}, fault.Missing("There is no volume named %s.", name)
 	}
 	return volume, err
 }

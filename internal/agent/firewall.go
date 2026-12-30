@@ -444,7 +444,7 @@ func saveRule(rule firewall.Rule) *nodekeepv1.Change {
 func ruleIndex(rules []firewall.Rule, id string) (int, error) {
 	i := slices.IndexFunc(rules, func(rule firewall.Rule) bool { return rule.ID == id })
 	if i < 0 {
-		return 0, fault.New("There is no such rule any more.")
+		return 0, fault.Missing("There is no such rule any more.")
 	}
 	return i, nil
 }

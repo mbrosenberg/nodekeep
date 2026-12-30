@@ -4,7 +4,7 @@ import { EmailServerSchema, type GetMessagesResponse } from '../gen/nodekeep/v1/
 import { Button, ChangeButton } from '../ui/action'
 import { Fields, TextField, Toggle } from '../ui/form'
 import { Lines, Load, Page, Section } from '../ui/parts'
-import { usePropose } from '../ui/propose'
+import { useForm } from '../ui/propose'
 import { goesAnywhere, useMessages } from './use-messages'
 
 export function MessagesPage() {
@@ -14,7 +14,7 @@ export function MessagesPage() {
         <Page
           title="Messages"
           path={[{ title: 'Settings', link: { to: '/settings' } }]}
-          actions={messages.settings && goesAnywhere(messages.settings) && <ChangeButton word="Turn off" subject="messages" change={{ case: 'setMessages', value: {} }} then={{ to: '/settings' }} />}
+          actions={messages.settings && goesAnywhere(messages.settings) && <ChangeButton word="Turn off" subject="messages" change={{ case: 'setMessages', value: {} }} then={{ page: { to: '/settings' }, leave: true }} />}
         >
           <MessagesForm key={JSON.stringify(messages.settings)} messages={messages} />
         </Page>
@@ -31,7 +31,7 @@ function MessagesForm({ messages: { settings, kinds, hasPushToken, hasEmailPassw
   const [email, setEmail] = useState(settings?.email ?? create(EmailServerSchema, { port: 465 }))
   const [password, setPassword] = useState('')
   const [muted, setMuted] = useState(settings?.muted ?? [])
-  const propose = usePropose({ to: '/settings' })
+  const { propose } = useForm({ to: '/settings' })
 
   const save = (event: FormEvent) => {
     event.preventDefault()

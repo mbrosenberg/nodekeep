@@ -70,7 +70,7 @@ func (s *service) registerPlaybooks() {
 func (s *service) loadPlaybook(ctx context.Context, name string, version int) (playbook.Playbook, storedPlaybook, error) {
 	file, number, err := store.LoadVersion[playbookFile](ctx, s.Store, kindPlaybook, name, version)
 	if errors.Is(err, store.ErrNotFound) {
-		return playbook.Playbook{}, storedPlaybook{}, fault.Newf("There is no playbook named %s.", name)
+		return playbook.Playbook{}, storedPlaybook{}, fault.Missing("There is no playbook named %s.", name)
 	}
 	if err != nil {
 		return playbook.Playbook{}, storedPlaybook{}, err
@@ -304,7 +304,7 @@ func (s *service) planRemovePlaybook(ctx context.Context, user store.User, c *no
 	name := c.GetRemovePlaybook().GetName()
 	stored, version, err := store.Load[playbookFile](ctx, s.Store, kindPlaybook, name)
 	if errors.Is(err, store.ErrNotFound) {
-		return nil, fault.Newf("There is no playbook named %s.", name)
+		return nil, fault.Missing("There is no playbook named %s.", name)
 	}
 	if err != nil {
 		return nil, err

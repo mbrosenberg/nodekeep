@@ -23,7 +23,7 @@ import (
 const peopleLock = "people"
 
 var (
-	errNoPerson      = fault.New("There is no such person.")
+	errNoPerson      = fault.Missing("There is no such person.")
 	errPeopleChanged = fault.New("Somebody has changed this in the meantime. Make the change again.")
 	errLastAdmin     = fault.New("Nobody else could manage this node any more. First add a passkey for another administrator.")
 )
@@ -69,7 +69,7 @@ func (d directory) group(name string) (pocketid.Group, error) {
 			return group, nil
 		}
 	}
-	return pocketid.Group{}, fault.Newf("There is no group %s.", name)
+	return pocketid.Group{}, fault.Missing("There is no group %s.", name)
 }
 
 // groupsOf returns the names of the groups that somebody is in, always in the same order.

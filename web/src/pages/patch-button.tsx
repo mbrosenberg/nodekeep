@@ -1,10 +1,11 @@
 import type { Patch, ScanTarget } from '../gen/nodekeep/v1/security_pb'
 import { ButtonLink, ChangeButton } from '../ui/action'
+import type { Then } from '../ui/way-back'
 import { offered, stepFor } from './patches'
 import { totalOf } from './severity-names'
 
-export function PatchButton({ patch, quiet }: { patch: Patch; quiet?: boolean }) {
-  return <ChangeButton word={totalOf(patch) > 0 ? 'Apply patch' : 'Update'} quiet={quiet} subject={patch.title} change={{ case: 'applyPatches', value: { patchIds: [patch.id] } }} />
+export function PatchButton({ patch, quiet, then }: { patch: Patch; quiet?: boolean; then?: Then }) {
+  return <ChangeButton then={then} word={totalOf(patch) > 0 ? 'Apply patch' : 'Update'} quiet={quiet} subject={patch.title} change={{ case: 'applyPatches', value: { patchIds: [patch.id] } }} />
 }
 
 export function ScanButton({ target, quiet }: { target: ScanTarget; quiet?: boolean }) {

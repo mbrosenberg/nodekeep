@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import type { Change } from '../api'
 import { Icon, type IconName } from './icons'
 import { usePropose } from './propose'
+import type { Then } from './way-back'
 
 interface Style {
   look?: 'primary'
@@ -169,7 +170,7 @@ interface ChangeButtonProps {
   /** For one of many in a table. */
   quiet?: boolean
   /** Where to go once it is done, if this page makes no sense any more. */
-  then?: LinkProps
+  then?: Then
 }
 
 export function ChangeButton({ word, change, subject, compact, quiet, then }: ChangeButtonProps) {

@@ -1,4 +1,4 @@
-import { useRouter, useSearch } from '@tanstack/react-router'
+import { useSearch } from '@tanstack/react-router'
 import { useState } from 'react'
 import type { Job, Playbook } from '../gen/nodekeep/v1/automation_pb'
 import type { Workload } from '../gen/nodekeep/v1/workload_pb'
@@ -6,7 +6,7 @@ import { Button, ChangeButton } from '../ui/action'
 import { DaysField, Fields, SelectField, TextField, TimeField, Toggle } from '../ui/form'
 import { when } from '../ui/format'
 import { Columns, Empty, Facts, Load, Note, Page, Section } from '../ui/parts'
-import { usePropose } from '../ui/propose'
+import { useForm } from '../ui/propose'
 import { LastRun } from './automation'
 import { VariableFields } from './variable-fields'
 import { draftOf, type JobDraft, scheduleOf, useJobs, usePlaybooks } from './use-automation'
@@ -42,8 +42,7 @@ function Editor({ job, playbooks, apps, timeZone }: { job: Job | undefined; play
     return { ...draft, playbook: draft.playbook || (playbooks[0]?.name ?? ''), app: draft.app || (apps[0]?.name ?? '') }
   })
   const change = (part: Partial<JobDraft>) => setDraft({ ...draft, ...part })
-  const router = useRouter()
-  const propose = usePropose({ to: '/automation' })
+  const { propose, cancel } = useForm({ to: '/automation' })
   const own = !job?.builtIn
   const title = job?.settings?.title ?? 'New job'
   const kinds: [JobDraft['kind'], string][] = [
@@ -66,9 +65,9 @@ function Editor({ job, playbooks, apps, timeZone }: { job: Job | undefined; play
         text={job?.does ?? 'Runs one of your playbooks by itself.'}
         actions={
           <>
-            {job && own && <ChangeButton word="Remove" subject={title} change={{ case: 'removeJob', value: { name: job.name } }} then={{ to: '/automation' }} />}
+            {job && own && <ChangeButton word="Remove" subject={title} change={{ case: 'removeJob', value: { name: job.name } }} then={{ page: { to: '/automation' }, leave: true }} />}
             {job && <ChangeButton word="Run" subject={title} change={{ case: 'runJob', value: { name: job.name } }} />}
-            <Button word="Cancel" onClick={() => void router.navigate({ to: '/automation' })} />
+            <Button word="Cancel" onClick={cancel} />
             <Button word="Save" submit disabled={propose.isPending || (own && playbooks.length === 0)} />
           </>
         }

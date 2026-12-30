@@ -104,7 +104,7 @@ function SetUpApp({ app, draft, takeOver, onBack }: { app: App; draft: DraftAppR
   const [address, setAddress] = useState(suggested !== undefined)
   const [route, setRoute] = useState({ ...draftOf(suggested), internet: false })
   const [keepPorts, setKeepPorts] = useState(false)
-  const propose = usePropose({ to: '/apps/$name', params: { name: app.name } })
+  const propose = usePropose({ page: { to: '/apps/$name', params: { name: app.name } } })
   const navigate = useNavigate()
   const composition = useComposition(app.name, compose, app)
   const found = composition.data

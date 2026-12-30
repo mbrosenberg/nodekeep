@@ -3,12 +3,13 @@ import { type LinkProps, useRouter } from '@tanstack/react-router'
 import { api, type Change, messageOf } from '../api'
 import { useAsk } from './ask-context'
 import { useNotice } from './notice-context'
+import { type Then, useLeave } from './way-back'
 
 /**
  * Makes a change at once, and shows its run. It only asks before what nothing can take back.
  * The page of the run leads back to this one. then names another page for a run that has succeeded.
  */
-export function usePropose(then?: LinkProps) {
+export function usePropose(then?: Then) {
   const router = useRouter()
   const notice = useNotice()
   const ask = useAsk()
@@ -25,3 +26,6 @@ export function usePropose(then?: LinkProps) {
     onError: (error) => notice(messageOf(error)),
   })
 }
+
+/** What a form needs. Once it is saved or canceled, it leads to where it was opened from, or to its parent. */
+export const useForm = (parent: LinkProps) => ({ propose: usePropose({ page: parent, leave: true }), cancel: useLeave(parent) })

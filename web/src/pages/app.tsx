@@ -235,7 +235,7 @@ function RemoveApp({ app }: { app: App }) {
         <div className="flex-1 basis-72">
           <Toggle title="Delete its data and secrets too" text="Otherwise they stay, and an app with the same name uses them again." checked={data} onChange={setData} />
         </div>
-        <ChangeButton word="Remove" subject={app.title} change={{ case: 'removeApp', value: { name: app.name, deleteData: data } }} then={{ to: '/apps' }} />
+        <ChangeButton word="Remove" subject={app.title} change={{ case: 'removeApp', value: { name: app.name, deleteData: data } }} then={{ page: { to: '/apps' } }} />
       </div>
     </Section>
   )

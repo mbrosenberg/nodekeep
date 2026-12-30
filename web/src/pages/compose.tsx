@@ -1,12 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
-import { useParams, useRouter } from '@tanstack/react-router'
+import { useParams } from '@tanstack/react-router'
 import { useState } from 'react'
 import { api } from '../api'
 import type { App } from '../gen/nodekeep/v1/app_pb'
 import { Button } from '../ui/action'
 import { CodeField } from '../ui/form'
 import { Columns, Load, Page } from '../ui/parts'
-import { usePropose } from '../ui/propose'
+import { useForm } from '../ui/propose'
 import { ComposeCheck } from './compose-check'
 
 export function ComposePage() {
@@ -21,9 +21,8 @@ function Editor({ current }: { current: App }) {
   // from, so both stay together, also if the app is loaded again.
   const [app] = useState(current)
   const [text, setText] = useState(app.compose)
-  const router = useRouter()
   const link = { to: '/apps/$name/configuration', params: { name: app.name } } as const
-  const propose = usePropose(link)
+  const { propose, cancel } = useForm(link)
   return (
     <Page
       title="compose.yaml"
@@ -34,7 +33,7 @@ function Editor({ current }: { current: App }) {
       text="Each version is kept. Values in braces, such as ${DB_PASSWORD}, come from Secrets."
       actions={
         <>
-          <Button word="Cancel" onClick={() => void router.navigate(link)} />
+          <Button word="Cancel" onClick={cancel} />
           <Button
             word="Save"
             disabled={text === app.compose || propose.isPending}

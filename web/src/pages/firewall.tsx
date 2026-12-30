@@ -1,5 +1,5 @@
 import { type Timestamp, timestampFromDate, timestampMs } from '@bufbuild/protobuf/wkt'
-import { Link, useNavigate, useSearch } from '@tanstack/react-router'
+import { Link, useSearch } from '@tanstack/react-router'
 import { type ReactNode, useState } from 'react'
 import { type FirewallRule, FirewallSource, type GetFirewallResponse, type OpenPort, PortProtocol, type RefusedVisitor } from '../gen/nodekeep/v1/firewall_pb'
 import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
@@ -7,7 +7,7 @@ import { Choice, Fields, SelectField, TextField, Toggle } from '../ui/form'
 import { when } from '../ui/format'
 import { Load, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
 import { sections } from '../ui/sections'
-import { usePropose } from '../ui/propose'
+import { useForm } from '../ui/propose'
 import { useFirewall } from './use-firewall'
 
 const protocols: Record<PortProtocol, string> = { [PortProtocol.UNSPECIFIED]: 'TCP and UDP', [PortProtocol.TCP]: 'TCP', [PortProtocol.UDP]: 'UDP' }
@@ -231,10 +231,7 @@ function RuleForm({ id, suggested }: { id?: string; suggested: Partial<FirewallR
   const [block, setBlock] = useState(suggested.block ?? false)
   const [limited, setLimited] = useState(suggested.limited ?? false)
   const [lifetime, setLifetime] = useState(endTime ? ends : stays)
-  // Only the list of who was blocked suggests an address.
-  const back = { to: !id && suggested.address ? '/firewall/blocked' : '/firewall' } as const
-  const propose = usePropose(back)
-  const navigate = useNavigate()
+  const { propose, cancel } = useForm({ to: '/firewall' })
   const single = source === FirewallSource.ADDRESS
   return (
     <form
@@ -276,7 +273,7 @@ function RuleForm({ id, suggested }: { id?: string; suggested: Partial<FirewallR
         </div>
       )}
       <div className="flex gap-3">
-        <Button word="Cancel" onClick={() => void navigate(back)} />
+        <Button word="Cancel" onClick={cancel} />
         <Button word="Save" submit disabled={propose.isPending} />
       </div>
     </form>

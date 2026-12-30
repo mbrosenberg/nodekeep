@@ -1,4 +1,4 @@
-import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
+import { useParams, useSearch } from '@tanstack/react-router'
 import { useState } from 'react'
 import { api, Topic, useCall } from '../api'
 import type { Backup, BackupItem, BackupPart } from '../gen/nodekeep/v1/backup_pb'
@@ -8,6 +8,7 @@ import { Choice, Toggle } from '../ui/form'
 import { bytes, when } from '../ui/format'
 import { Columns, Empty, Facts, Lines, Load, Page, Section } from '../ui/parts'
 import { usePropose } from '../ui/propose'
+import { useShow } from '../ui/way-back'
 import { useBackups } from './use-backups'
 
 export function RestorePage() {
@@ -30,8 +31,8 @@ export function RestorePage() {
 
 function Restore({ item }: { item: BackupItem }) {
   const { backup, replace } = useSearch({ from: '/backups/$name' })
-  const navigate = useNavigate()
-  const choose = (search: { backup?: string; replace?: true }) => void navigate({ to: '.', search: { backup, replace, ...search }, replace: true, resetScroll: false })
+  const show = useShow()
+  const choose = (search: { backup?: string; replace?: true }) => show({ backup, replace, ...search })
   const chosen = item.backups.find(({ id }) => id === backup) ?? item.backups[0]
   if (!chosen?.createTime) return null
   const node = item.name === '@node'
@@ -48,7 +49,7 @@ function Restore({ item }: { item: BackupItem }) {
               ['Test', testOf(chosen)],
             ]}
           />
-          {!node && <ChangeButton word="Restore" subject={`${item.title} from ${when(chosen.createTime)}`} change={{ case: 'restoreApp', value: { id: chosen.id, beside } }} then={beside ? { to: '/apps' } : { to: '/apps/$name', params: { name: item.name } }} />}
+          {!node && <ChangeButton word="Restore" subject={`${item.title} from ${when(chosen.createTime)}`} change={{ case: 'restoreApp', value: { id: chosen.id, beside } }} then={{ page: beside ? { to: '/apps' } : { to: '/apps/$name', params: { name: item.name } } }} />}
         </Section>
       }
     >

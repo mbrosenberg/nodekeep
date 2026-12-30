@@ -1,4 +1,4 @@
-import { Link, useNavigate, useSearch } from '@tanstack/react-router'
+import { Link, useSearch } from '@tanstack/react-router'
 import { type ReactNode, useState } from 'react'
 import type { Address, GetNetworkResponse } from '../gen/nodekeep/v1/network_pb'
 import type { Route } from '../gen/nodekeep/v1/route_pb'
@@ -7,7 +7,8 @@ import { Fields, SelectField } from '../ui/form'
 import { dayOf } from '../ui/format'
 import { Load, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
 import { sections } from '../ui/sections'
-import { usePropose } from '../ui/propose'
+import { useForm } from '../ui/propose'
+import { useShow } from '../ui/way-back'
 import { RouteFields } from './route-fields'
 import { accessOf, addressOf, draftOf, routeOf, withContainer } from './routes'
 import { useApp } from './use-app'
@@ -54,7 +55,7 @@ const filters: { title: string; from?: 'internet' | 'home'; matches: (route?: Ro
 
 export function AddressesPage() {
   const { from } = useSearch({ from: '/routing' })
-  const navigate = useNavigate()
+  const show = useShow()
   const filter = filters.findIndex((filter) => filter.from === from)
   const groups = useGroups()
   return (
@@ -62,7 +63,7 @@ export function AddressesPage() {
       {({ addresses }) => (
         <>
           <div className="flex flex-wrap items-center gap-2">
-            <Filters filters={filters.map(({ title, matches }) => `${title} ${addresses.filter(({ route }) => matches(route)).length}`)} chosen={filter} onChoose={(index) => void navigate({ to: '.', search: { from: filters[index]?.from }, replace: true })} />
+            <Filters filters={filters.map(({ title, matches }) => `${title} ${addresses.filter(({ route }) => matches(route)).length}`)} chosen={filter} onChoose={(index) => show({ from: filters[index]?.from })} />
           </div>
           <Table<Address>
             label="Addresses"
@@ -144,10 +145,7 @@ function AddressForm({ host, route, suggested, domain }: { host?: string; route?
   const services = app?.composition?.services ?? []
   const [draft, setDraft] = useState(() => draftOf(route))
   const shown = withContainer(draft, services, app?.routes)
-  // The page of an app leads here too.
-  const back = suggested ? ({ to: '/apps/$name', params: { name: suggested } } as const) : ({ to: '/routing' } as const)
-  const propose = usePropose(back)
-  const navigate = useNavigate()
+  const { propose, cancel } = useForm({ to: '/routing' })
   return (
     <form
       className="flex flex-col gap-6"
@@ -165,7 +163,7 @@ function AddressForm({ host, route, suggested, domain }: { host?: string; route?
         <RouteFields route={shown} onChange={setDraft} services={services} example={`${name}.${domain}`} signOn={app?.signOn !== undefined} />
       </Section>
       <div className="flex gap-3">
-        <Button word="Cancel" onClick={() => void navigate(back)} />
+        <Button word="Cancel" onClick={cancel} />
         <Button word="Save" submit disabled={services.length === 0 || propose.isPending} />
       </div>
     </form>

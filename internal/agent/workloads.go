@@ -179,7 +179,7 @@ func (s *service) find(ctx context.Context, target *nodekeepv1.WorkloadTarget) (
 		all := append(apps, services...)
 		i := slices.IndexFunc(all, func(w workload) bool { return w.name == name })
 		if i < 0 {
-			return workload{}, "", fault.Newf("There is no app or service named %s.", name)
+			return workload{}, "", fault.Missing("There is no app or service named %s.", name)
 		}
 		found = all[i]
 	} else if target.GetContainer() == "" {
@@ -188,7 +188,7 @@ func (s *service) find(ctx context.Context, target *nodekeepv1.WorkloadTarget) (
 	if name := target.GetContainer(); name != "" {
 		i := slices.IndexFunc(found.containers, func(c docker.Container) bool { return c.Name == name })
 		if i < 0 {
-			return workload{}, "", fault.Newf("There is no container named %s here.", name)
+			return workload{}, "", fault.Missing("There is no container named %s here.", name)
 		}
 		found.containers = found.containers[i : i+1]
 		return found, name, nil

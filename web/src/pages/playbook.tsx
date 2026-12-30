@@ -58,7 +58,7 @@ function NewPlaybook() {
   const [from, setFrom] = useState<'here' | 'github'>('here')
   const [text, setText] = useState<Text>({ content: start, path: '' })
   const router = useRouter()
-  const propose = usePropose({ to: '/automation/playbook', search: { name } })
+  const propose = usePropose({ page: { to: '/automation/playbook', search: { name } } })
   const ready = name !== '' && (from === 'here' || text.source !== undefined)
   return (
     <Page
@@ -134,8 +134,8 @@ function Existing({ data: { playbook, content, versions } }: { data: GetPlaybook
   const [values, setValues] = useState<Record<string, string>>({})
   const newest = versions[0]?.number ?? 0
   const older = shown !== 0 && shown !== newest
-  // Saving an older version makes a new one of it.
-  const propose = usePropose(older ? { to: '/automation/playbook', search: { name: playbook?.name } } : undefined)
+  // Saving makes a new version, also of an older one. This address stays with the one that it shows.
+  const propose = usePropose(shown ? { page: { to: '/automation/playbook', search: { name: playbook?.name } } } : undefined)
   const fetch = useFetch(setText)
   if (!playbook) return null
   const { name, source } = playbook
@@ -148,7 +148,7 @@ function Existing({ data: { playbook, content, versions } }: { data: GetPlaybook
       status={!older && <PlaybookState playbook={playbook} />}
       actions={
         <>
-          <ChangeButton word="Remove" subject={name} change={{ case: 'removePlaybook', value: { name } }} then={{ to: '/automation/playbooks' }} />
+          <ChangeButton word="Remove" subject={name} change={{ case: 'removePlaybook', value: { name } }} then={{ page: { to: '/automation/playbooks' } }} />
           {source && <Button word="Update" quiet label={`Update ${name} from GitHub`} disabled={fetch.isPending} onClick={() => fetch.mutate({ repository: source.repository, path: playbook.path })} />}
           {!changed && <Button word="Check" disabled={propose.isPending} onClick={() => propose.mutate({ case: 'checkPlaybook', value: { name, variables: values } })} />}
           {!changed && playbook.check && <Button word="Run" disabled={propose.isPending} onClick={() => propose.mutate({ case: 'runPlaybook', value: { name, variables: values } })} />}

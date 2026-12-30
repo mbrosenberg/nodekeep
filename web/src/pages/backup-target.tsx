@@ -7,7 +7,7 @@ import { CopyText } from '../ui/copy-text'
 import { Choice, Fields, SelectField, TextField, Toggle } from '../ui/form'
 import { bytes } from '../ui/format'
 import { Load, Page, Section } from '../ui/parts'
-import { usePropose } from '../ui/propose'
+import { useForm } from '../ui/propose'
 import { useBackups } from './use-backups'
 
 export function BackupTargetPage() {
@@ -18,7 +18,7 @@ export function BackupTargetPage() {
           title="Where the backups go"
           name="Change"
           path={[{ title: 'Backups', link: { to: '/backups' } }]}
-          actions={target && <ChangeButton word="Turn off" subject="backups" change={{ case: 'setBackupTarget', value: {} }} then={{ to: '/backups' }} />}
+          actions={target && <ChangeButton word="Turn off" subject="backups" change={{ case: 'setBackupTarget', value: {} }} then={{ page: { to: '/backups' }, leave: true }} />}
         >
           <BackupTargetForm target={target} />
         </Page>
@@ -48,7 +48,7 @@ function TargetForm({ target, options: { disks, publicKey } }: { target?: Backup
   const [password, setPassword] = useState('')
   // Only for a place with backups of another Nodekeep.
   const [recoveryKey, setRecoveryKey] = useState<string>()
-  const propose = usePropose({ to: '/backups' })
+  const { propose } = useForm({ to: '/backups' })
   const choices = disks.map(({ id, title, sizeBytes }): [string, string] => [id, `${title}, ${bytes(sizeBytes)}`])
   // The backups must not go somewhere else only because nobody has connected their disk.
   if (disk && !disks.some(({ id }) => id === disk)) choices.unshift([disk, 'The disk of today, which is not connected'])

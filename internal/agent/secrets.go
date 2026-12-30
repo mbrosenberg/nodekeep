@@ -209,7 +209,7 @@ func (s *service) GetSecret(ctx context.Context, req *connect.Request[nodekeepv1
 		value, ok := values.Data[name]
 		if response.Secret == nil {
 			if !ok {
-				return nil, fault.New("There is no such secret.")
+				return nil, fault.Missing("There is no such secret.")
 			}
 			for _, secret := range describeSecrets(path, values, owners[path], containers) {
 				if secret.GetName() == name {
@@ -228,7 +228,7 @@ func (s *service) GetSecret(ctx context.Context, req *connect.Request[nodekeepv1
 		}
 	}
 	if response.Secret == nil {
-		return nil, fault.New("There is no such secret.")
+		return nil, fault.Missing("There is no such secret.")
 	}
 	response.Secret.ChangeTime = response.Versions[0].GetCreateTime()
 	return connect.NewResponse(response), nil

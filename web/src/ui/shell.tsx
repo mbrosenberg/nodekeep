@@ -1,5 +1,5 @@
 import { Link, type LinkProps, useRouterState } from '@tanstack/react-router'
-import { type ReactNode, useState, useSyncExternalStore } from 'react'
+import { type MouseEvent, type ReactNode, useState, useSyncExternalStore } from 'react'
 import { api, useCall, useEvents } from '../api'
 import type { GetSessionResponse } from '../gen/nodekeep/v1/session_pb'
 import { Button, ButtonLink, ChangeButton } from './action'
@@ -220,12 +220,18 @@ export function VisitorShell({ children }: { children: ReactNode }) {
   )
 }
 
+/** Without a place in the history, which would come between a page and the one before it. */
+const skip = (event: MouseEvent) => {
+  event.preventDefault()
+  document.getElementById('content')?.focus()
+}
+
 export function Shell({ session, children }: { session: GetSessionResponse; children: ReactNode }) {
   const [menu, setMenu] = useState(false)
   useEvents()
   return (
     <div className="flex min-h-dvh">
-      <a href="#content" className="bg-primary text-on-primary sr-only z-50 rounded px-3 py-2 focus:not-sr-only focus:fixed focus:top-2 focus:left-2">
+      <a href="#content" onClick={skip} className="bg-primary text-on-primary sr-only z-50 rounded px-3 py-2 focus:not-sr-only focus:fixed focus:top-2 focus:left-2">
         Skip to the content
       </a>
       <div className="border-line bg-side sticky top-0 flex h-dvh w-[216px] flex-none overflow-y-auto border-r px-3 py-4 max-md:hidden">
@@ -233,7 +239,7 @@ export function Shell({ session, children }: { session: GetSessionResponse; chil
       </div>
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar session={session} />
-        <main id="content" className="flex min-w-0 flex-1 flex-col gap-5.5 px-4 pt-5.5 pb-28 md:px-8 md:pb-10">
+        <main id="content" tabIndex={-1} className="outline-none flex min-w-0 flex-1 flex-col gap-5.5 px-4 pt-5.5 pb-28 md:px-8 md:pb-10">
           <Waiting session={session} />
           <Newer />
           {children}

@@ -73,6 +73,17 @@ test('comes back from a run to where the user was', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'History' })).toBeVisible()
 })
 
+test('skips to the content without a step in the history', async ({ page }) => {
+  await signIn(page, '/apps')
+  await page.getByRole('navigation').first().getByRole('link', { name: 'Secrets' }).click()
+  await expect(page.getByRole('heading', { name: 'Secrets', level: 1 })).toBeVisible()
+  await page.getByRole('link', { name: 'Skip to the content' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('main')).toBeFocused()
+  await page.goBack()
+  await expect(page.getByRole('heading', { name: 'Apps', level: 1 })).toBeVisible()
+})
+
 test('signs out', async ({ page }) => {
   await signIn(page, '/apps')
   await page.getByRole('button', { name: 'Sign out' }).click()

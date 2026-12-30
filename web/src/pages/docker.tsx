@@ -9,7 +9,7 @@ import { bytes, count, sum, when } from '../ui/format'
 import { Icon } from '../ui/icons'
 import { Load, Page, Section, Table, Tabs } from '../ui/parts'
 import { sections } from '../ui/sections'
-import { usePropose } from '../ui/propose'
+import { useForm } from '../ui/propose'
 import { ContainerName, ContainerStatus } from './container-name'
 import { Power } from './power'
 import { useRunResult } from './use-run-result'
@@ -252,8 +252,7 @@ function FileEditor({ volume, path: before, text: old }: { volume: string; path:
   const [path, setPath] = useState(before)
   const [text, setText] = useState(old ?? '')
   const [file, setFile] = useState<File>()
-  const back = { to: '/docker/volumes/$name', params: { name: volume }, search: { path: parent(before) || undefined } } as const
-  const propose = usePropose(back)
+  const { propose, cancel } = useForm({ to: '/docker/volumes/$name', params: { name: volume }, search: { path: parent(before) || undefined } })
   const save = async (event: FormEvent) => {
     event.preventDefault()
     // A text field turns the line endings of Windows into others.
@@ -274,7 +273,7 @@ function FileEditor({ volume, path: before, text: old }: { volume: string; path:
       )}
       {!file && <CodeField label="Content" value={text} onChange={setText} />}
       <div className="flex gap-3">
-        <ButtonLink word="Cancel" {...back} />
+        <Button word="Cancel" onClick={cancel} />
         <Button word="Save" submit disabled={path === '' || path.endsWith('/') || (old !== undefined && text === old) || propose.isPending} />
       </div>
     </form>
