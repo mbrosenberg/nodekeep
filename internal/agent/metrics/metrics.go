@@ -6,6 +6,8 @@ package metrics
 import (
 	"context"
 	"log/slog"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -204,23 +206,41 @@ func (r *Recorder) remember(average record) {
 	}
 }
 
-// Of returns how much a container has used in the last time, or the node if name is empty, the
-// oldest first. Over more than a day, these are averages.
-func (r *Recorder) Of(name string, last time.Duration) []Sample {
+// Of returns how much some containers have used together in the last time, or the node without
+// names, the oldest first. Over more than a day, these are averages.
+func (r *Recorder) Of(last time.Duration, names ...string) []Sample {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	samples, from := r.samples[name], time.Now().Add(-last)
+	samples, averages, from := together(r.samples, names), together(r.averages, names), time.Now().Add(-last)
 	if last > Day && len(samples) > 0 {
 		samples = samples[len(samples)-1:] // The use of now.
 	}
 	var found []Sample
-	for _, sample := range r.averages[name] {
+	for _, sample := range averages {
 		// The agent forgets the samples of the day when it restarts, but not the averages.
 		if sample.Time.After(from) && (len(samples) == 0 || sample.Time.Before(samples[0].Time)) {
 			found = append(found, sample)
 		}
 	}
 	return append(found, samples...)
+}
+
+// together adds up the series of some containers. Without names, it returns that of the node.
+func together(all map[string][]Sample, names []string) []Sample {
+	switch len(names) {
+	case 0:
+		return all[""]
+	case 1:
+		return all[names[0]]
+	}
+	sums := map[int64]Sample{}
+	for _, name := range names {
+		for _, sample := range all[name] {
+			at := sample.Time.UnixNano() // Samples of different containers that belong together have the same time.
+			sums[at] = Sample{sample.Time, sums[at].CPU + sample.CPU, sums[at].Memory + sample.Memory}
+		}
+	}
+	return slices.SortedFunc(maps.Values(sums), func(a, b Sample) int { return a.Time.Compare(b.Time) })
 }
 
 // Merge returns the average of each step of time, and the newest sample as it is. The steps do

@@ -25,20 +25,20 @@ func TestAverages(t *testing.T) {
 	r := &Recorder{File: filepath.Join(t.TempDir(), "load.jsonl")}
 	start := time.Now().Add(-3 * Day).Truncate(averaged)
 	fill(r, start, 3*24*60)
-	if got := r.Of("", Day); len(got) < 24*60-1 || len(got) > 24*60+1 { // Both ends count.
+	if got := r.Of(Day); len(got) < 24*60-1 || len(got) > 24*60+1 { // Both ends count.
 		t.Errorf("%d samples of a day", len(got))
 	}
-	got := r.Of("", 7*Day)
+	got := r.Of(7 * Day)
 	if len(got) < 3*24*6-1 || len(got) > 3*24*6+1 || !got[0].Time.Equal(start) || got[0].CPU != 4.5 || got[0].Memory != 100 {
 		t.Errorf("%d samples of a week, first %+v", len(got), got[0])
 	}
 	if got[len(got)-1].CPU != 9 {
 		t.Errorf("the last one is %+v, want that of now", got[len(got)-1])
 	}
-	if got := r.Of("photos-web", 7*Day); got[0].CPU != 1 || got[0].Memory != 4 {
+	if got := r.Of(7*Day, "photos-web"); got[0].CPU != 1 || got[0].Memory != 4 {
 		t.Errorf("photos-web = %+v", got[0])
 	}
-	if got := r.Of("wiki", Month); got != nil {
+	if got := r.Of(Month, "wiki"); got != nil {
 		t.Errorf("wiki = %+v", got)
 	}
 
@@ -48,11 +48,45 @@ func TestAverages(t *testing.T) {
 	if err := next.load(time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if got := next.Of("", Month); len(got) != 3*24*6 || !got[0].Time.Equal(start) {
+	if got := next.Of(Month); len(got) != 3*24*6 || !got[0].Time.Equal(start) {
 		t.Errorf("%d averages after a restart, first %+v", len(got), got[0])
 	}
-	if got := next.Of("", Day); len(got) < 24*6-1 || len(got) > 24*6 {
+	if got := next.Of(Day); len(got) < 24*6-1 || len(got) > 24*6 {
 		t.Errorf("%d averages of the last day after a restart", len(got))
+	}
+}
+
+func TestTogether(t *testing.T) {
+	r := &Recorder{File: filepath.Join(t.TempDir(), "load.jsonl")}
+	start := time.Now().Add(-2 * Day).Truncate(averaged)
+	for minute := range 2 * 24 * 60 {
+		at := start.Add(time.Duration(minute) * time.Minute)
+		fresh := use{"": {at, 99, 9999}, "photos-web": {at, 2, 100}}
+		if minute < 24*60+30 { // It has stopped, and nothing else has.
+			fresh["photos-db"] = Sample{at, 1, 50}
+		}
+		r.add(at, fresh)
+	}
+	for _, last := range []time.Duration{Day, Month} {
+		got := r.Of(last, "photos-web", "photos-db")
+		if !slices.IsSortedFunc(got, func(a, b Sample) int { return a.Time.Compare(b.Time) }) {
+			t.Errorf("the samples of %v are not in their order", last)
+		}
+		for _, sample := range got {
+			want := Sample{sample.Time, 3, 150}
+			if !sample.Time.Before(start.Add(Day + 30*time.Minute)) {
+				want.CPU, want.Memory = 2, 100
+			}
+			if sample != want {
+				t.Fatalf("a sample of %v is %+v, want %+v", last, sample, want)
+			}
+		}
+		if alone := r.Of(last, "photos-web"); len(got) != len(alone) {
+			t.Errorf("%d samples of %v, want %d as of one container", len(got), last, len(alone))
+		}
+	}
+	if got := r.Of(Day, "wiki-web", "wiki-db"); got != nil {
+		t.Errorf("wiki = %+v", got)
 	}
 }
 
@@ -126,7 +160,7 @@ func TestClockSetBack(t *testing.T) {
 	fill(r, now.Add(Day), 60) // The clock is a day ahead.
 	fill(r, now.Add(-time.Hour), 60)
 	for _, last := range []time.Duration{Day, Month} {
-		got := r.Of("", last)
+		got := r.Of(last)
 		if len(got) < 6 || !got[0].Time.Equal(now.Add(-time.Hour)) || got[len(got)-1].Time.After(now) {
 			t.Errorf("%d samples of %v: %+v", len(got), last, got)
 		}
@@ -137,7 +171,7 @@ func TestClockSetBack(t *testing.T) {
 	if err := next.load(time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if got := next.Of("", Month); len(got) != 6 || !got[0].Time.Equal(now.Add(-time.Hour)) {
+	if got := next.Of(Month); len(got) != 6 || !got[0].Time.Equal(now.Add(-time.Hour)) {
 		t.Errorf("%d averages after a restart: %+v", len(got), got)
 	}
 }

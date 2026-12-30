@@ -389,7 +389,8 @@ func loadOfDays(days int) []byte {
 		if at.Hour() >= 18 {
 			busy = 45
 		}
-		fmt.Fprintf(&file, `{"at":%d,"use":{"":{"cpu":%.1f,"memory":%d}}}`+"\n", at.Unix(), busy, 900_000_000+int(busy)*4_000_000)
+		fmt.Fprintf(&file, `{"at":%d,"use":{"":{"cpu":%.1f,"memory":%d},"photos-web":{"cpu":%.1f,"memory":%d},"photos-db":{"cpu":1,"memory":90000000}}}`+"\n",
+			at.Unix(), busy, 900_000_000+int(busy)*4_000_000, busy/2, 120_000_000+int(busy)*1_000_000)
 	}
 	return file.Bytes()
 }

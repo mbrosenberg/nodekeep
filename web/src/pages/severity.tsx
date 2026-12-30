@@ -64,8 +64,8 @@ export function SeverityLegend() {
   return <Legend entries={severities.map(([kind, severity]) => ({ title: severityNames[severity], bg: riskLooks[kind].bg }))} />
 }
 
-/** The risk of a place such as "app/photos", with a link to its vulnerabilities. */
-export function PlaceRisk({ name, where }: { name: string; where: string }) {
+/** The risk of a place such as "app/photos", with a link to its vulnerabilities. If brief, a phone does not show their number. */
+export function PlaceRisk({ name, where, brief }: { name: string; where: string; brief?: boolean }) {
   const targets = useScanTargets().data?.targets.filter((target) => target.scanTime && isIn(where, target)) ?? []
   const [first, ...others] = targets
   if (!first) return <span className="text-muted">Not scanned</span>
@@ -73,7 +73,7 @@ export function PlaceRisk({ name, where }: { name: string; where: string }) {
   return (
     <Link {...link} aria-label={`Vulnerabilities of ${name}`} className="group inline-flex items-center gap-2.5">
       <RiskMark risk={Math.max(...targets.map((target) => target.risk))} />
-      <span className="group-hover:text-primary whitespace-nowrap">{count(sum(targets.map(totalOf)), 'CVE')}</span>
+      <span className={`group-hover:text-primary whitespace-nowrap ${brief ? 'max-md:hidden' : ''}`}>{count(sum(targets.map(totalOf)), 'CVE')}</span>
     </Link>
   )
 }

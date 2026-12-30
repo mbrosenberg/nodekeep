@@ -198,7 +198,7 @@ Every minute, the agent looks for what the user does not know yet:
 - a job that has failed, or something that has had no new backup for long. That is after the job for the backups has missed its time three times, but not before two days, or after a week without the job.
 - a certificate that ends in less than two weeks, although Traefik should have renewed it, or a sign-in of the VPN that ends soon
 - a new vulnerability with a patch
-- a full disk
+- a disk that is nearly full. The web interface warns of it from the same limit on.
 - a new version of Nodekeep
 
 It sends each of these once, as a push message through [ntfy](https://ntfy.sh) or by email, always over an encrypted connection to the mail server. A message that nobody takes comes again later. The tokens and passwords for this are in OpenBao.

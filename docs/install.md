@@ -90,7 +90,7 @@ Nodekeep encrypts the backups with a key that it has made itself, and then shows
 
 Add a second place to have both: for example, a folder of the node to go back quickly, and a bucket or a server somewhere else for the day on which the node is gone. Nodekeep copies every backup there, and catches up if the place was not there for a while.
 
-To bring something back, open an app under Backups. `Restore` brings back the whole app, next to the running one or in its place. `Show files` shows what is in the backup, to restore or download a single file, a folder, or a volume.
+The page of an app shows its last backup, and whether a test could restore it. To bring something back, open an app under Backups. `Restore` brings back the whole app, next to the running one or in its place. `Show files` shows what is in the backup, to restore or download a single file, a folder, or a volume.
 
 Of PostgreSQL, MariaDB, and MySQL, a backup also has a file with everything as SQL. You need it only to move to another major version of the database, or to another server. Download it, start the new database without data, and let it read the file:
 
@@ -126,7 +126,7 @@ Only the VPN does not come back, because the old node has its sign-in. Turn it o
 
 ## Look after the node
 
-Under Nodes, you change its name, time zone, and address, add keys for SSH, restart its services, read its log, see the health of its disks, and make space. Restart and shut it down there too. Only the power button brings it back after `Shut down`.
+Under Nodes, you change its name, time zone, and address, add keys for SSH, restart its services, read its log, see the health of its disks, and make space. The Overview says when the disk is nearly full. Restart and shut it down there too. Only the power button brings it back after `Shut down`.
 
 ## If something does not work
 

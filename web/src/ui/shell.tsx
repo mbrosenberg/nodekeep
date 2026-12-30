@@ -1,15 +1,17 @@
 import { Link, type LinkProps, useRouterState } from '@tanstack/react-router'
 import { type MouseEvent, type ReactNode, useState, useSyncExternalStore } from 'react'
-import { api, useCall, useEvents } from '../api'
+import { useEvents } from '../api'
 import type { GetSessionResponse } from '../gen/nodekeep/v1/session_pb'
 import { Button, ButtonLink, ChangeButton } from './action'
 import logo from '../logo.svg'
+import { useLoad } from '../pages/use-load'
 import { useRelease } from '../pages/use-session'
 import { Icon, type IconName } from './icons'
 import { useNotice } from './notice-context'
 import { Note } from './parts'
 import { type Place, Search } from './search'
 import { sections } from './sections'
+import { toneTexts } from './tone'
 
 interface Entry {
   title: string
@@ -136,15 +138,17 @@ function Account({ session, onClick }: { session: GetSessionResponse; onClick?: 
   )
 }
 
-function Load({ name, value }: { name: string; value: string }) {
+/** A value of the bar. full is the part that is used, from 0 to 1, and limit from which one on that is too much. */
+function Load({ name, full, limit }: { name: string; full: number; limit: number }) {
   return (
     <span className="whitespace-nowrap">
-      <span className="text-muted">{name}</span> {value}
+      <span className="text-muted">{name}</span> <span className={full >= limit ? toneTexts.high : ''}>{Math.round(full * 100)} %</span>
+      {full >= limit && <span className="sr-only"> nearly full</span>}
     </span>
   )
 }
 
-const percent = (used: bigint, total: bigint) => `${total > 0n ? Math.round((Number(used) / Number(total)) * 100) : 0} %`
+const part = (used: bigint, total: bigint) => (total > 0n ? Number(used) / Number(total) : 0)
 
 const wide = window.matchMedia('(min-width: 48rem)')
 const watchWidth = (changed: () => void) => {
@@ -156,7 +160,7 @@ const watchWidth = (changed: () => void) => {
 const useWide = () => useSyncExternalStore(watchWidth, () => wide.matches)
 
 function TopBar({ session }: { session: GetSessionResponse }) {
-  const { data: load } = useCall(['load'], (signal) => api.getLoad({}, { signal }), { every: 10, enabled: useWide() })
+  const { data: load } = useLoad({ every: 10, enabled: useWide() })
   return (
     <header className="border-line flex min-h-[52px] items-center gap-5 border-b px-4 py-2 max-md:hidden md:px-8">
       <span className="flex items-center gap-2.5">
@@ -167,10 +171,16 @@ function TopBar({ session }: { session: GetSessionResponse }) {
       <Search pages={pages} />
       {load && (
         <>
-          <Load name="CPU" value={`${Math.round(load.cpuPercent)} %`} />
-          <Load name="MEM" value={percent(load.memoryUsedBytes, load.memoryTotalBytes)} />
-          <Load name="DISK" value={percent(load.diskUsedBytes, load.diskTotalBytes)} />
-          {load.temperatureCelsius !== undefined && <Load name="TEMP" value={`${Math.round(load.temperatureCelsius)} °C`} />}
+          <Load name="CPU" full={load.cpuPercent / 100} limit={load.nearlyFull} />
+          <Load name="MEM" full={part(load.memoryUsedBytes, load.memoryTotalBytes)} limit={load.nearlyFull} />
+          <Link to="/nodes/storage" className="hover:decoration-ink decoration-transparent underline underline-offset-4">
+            <Load name="DISK" full={part(load.diskUsedBytes, load.diskTotalBytes)} limit={load.nearlyFull} />
+          </Link>
+          {load.temperatureCelsius !== undefined && (
+            <span className="whitespace-nowrap">
+              <span className="text-muted">TEMP</span> {Math.round(load.temperatureCelsius)} °C
+            </span>
+          )}
         </>
       )}
     </header>

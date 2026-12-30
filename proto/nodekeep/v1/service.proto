@@ -49,7 +49,7 @@ service NodekeepService {
   rpc GetContainer(GetContainerRequest) returns (GetContainerResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
-  // ListSamples returns how busy a container or the node was.
+  // ListSamples returns how busy containers or the node were.
   rpc ListSamples(ListSamplesRequest) returns (ListSamplesResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }

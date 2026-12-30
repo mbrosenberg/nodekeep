@@ -35,9 +35,9 @@ interface LogProps {
 
 const Row = memo(function Row({ line }: { line: LogLine }) {
   return (
-    <li className={`flex w-max min-w-full gap-4 px-4 py-0.5 whitespace-pre ${line.level ? levels[line.level] : ''}`}>
-      <span className="text-muted">{line.time && clockWithSeconds(line.time)}</span>
-      {line.source && <span className="text-primary">{line.source}</span>}
+    <li className={`px-4 py-0.5 max-md:pl-8 max-md:-indent-4 max-md:wrap-anywhere max-md:whitespace-pre-wrap md:flex md:w-max md:min-w-full md:gap-4 md:whitespace-pre ${line.level ? levels[line.level] : ''}`}>
+      <span className="text-muted max-md:mr-2">{line.time && clockWithSeconds(line.time)}</span>
+      {line.source && <span className="text-primary max-md:mr-2">{line.source}</span>}
       {line.text}
     </li>
   )

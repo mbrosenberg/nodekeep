@@ -1,9 +1,9 @@
 import { api, Topic, useCall } from '../api'
 import { type Disk, DiskHealth, type StorageUse } from '../gen/nodekeep/v1/node_pb'
-import { ChangeButton } from '../ui/action'
 import { bytes, count, sum } from '../ui/format'
 import { Columns, Empty, Lines, Load, Meter, Section, Status, Table } from '../ui/parts'
 import type { Tone } from '../ui/tone'
+import { CleanUpNode } from './disk-note'
 import { NodeFrame } from './node'
 import { useVolumeSizes } from './use-volume-sizes'
 
@@ -111,7 +111,7 @@ function CleanUp({ removable }: { removable: StorageUse[] }) {
     <Section
       title="Not needed any more"
       note={total > 0 && bytes(total)}
-      actions={removable.length > 0 && <ChangeButton word="Clean up" subject="the node" change={{ case: 'cleanUp', value: {} }} />}
+      actions={removable.length > 0 && <CleanUpNode />}
     >
       {removable.length > 0 ? <Amounts uses={removable} /> : <Empty>There is nothing to clean up.</Empty>}
     </Section>

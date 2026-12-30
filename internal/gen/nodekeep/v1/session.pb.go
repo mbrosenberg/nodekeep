@@ -663,8 +663,10 @@ type GetLoadResponse struct {
 	DiskTotalBytes   uint64  `protobuf:"varint,5,opt,name=disk_total_bytes,json=diskTotalBytes,proto3" json:"disk_total_bytes,omitempty"`
 	// Of the processor. Absent if it has no sensor.
 	TemperatureCelsius *float64 `protobuf:"fixed64,6,opt,name=temperature_celsius,json=temperatureCelsius,proto3,oneof" json:"temperature_celsius,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// From which part of the processor, the memory, or the disk on it is nearly full, such as 0.9.
+	NearlyFull    float64 `protobuf:"fixed64,7,opt,name=nearly_full,json=nearlyFull,proto3" json:"nearly_full,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GetLoadResponse) Reset() {
@@ -739,6 +741,13 @@ func (x *GetLoadResponse) GetTemperatureCelsius() float64 {
 	return 0
 }
 
+func (x *GetLoadResponse) GetNearlyFull() float64 {
+	if x != nil {
+		return x.NearlyFull
+	}
+	return 0
+}
+
 var File_nodekeep_v1_session_proto protoreflect.FileDescriptor
 
 const file_nodekeep_v1_session_proto_rawDesc = "" +
@@ -781,7 +790,7 @@ const file_nodekeep_v1_session_proto_rawDesc = "" +
 	"\x04Node\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12)\n" +
 	"\x10operating_system\x18\x02 \x01(\tR\x0foperatingSystem\"\x10\n" +
-	"\x0eGetLoadRequest\"\xac\x02\n" +
+	"\x0eGetLoadRequest\"\xcd\x02\n" +
 	"\x0fGetLoadResponse\x12\x1f\n" +
 	"\vcpu_percent\x18\x01 \x01(\x01R\n" +
 	"cpuPercent\x12*\n" +
@@ -789,7 +798,9 @@ const file_nodekeep_v1_session_proto_rawDesc = "" +
 	"\x12memory_total_bytes\x18\x03 \x01(\x04R\x10memoryTotalBytes\x12&\n" +
 	"\x0fdisk_used_bytes\x18\x04 \x01(\x04R\rdiskUsedBytes\x12(\n" +
 	"\x10disk_total_bytes\x18\x05 \x01(\x04R\x0ediskTotalBytes\x124\n" +
-	"\x13temperature_celsius\x18\x06 \x01(\x01H\x00R\x12temperatureCelsius\x88\x01\x01B\x16\n" +
+	"\x13temperature_celsius\x18\x06 \x01(\x01H\x00R\x12temperatureCelsius\x88\x01\x01\x12\x1f\n" +
+	"\vnearly_full\x18\a \x01(\x01R\n" +
+	"nearlyFullB\x16\n" +
 	"\x14_temperature_celsiusBEZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1b\x06proto3"
 
 var (
