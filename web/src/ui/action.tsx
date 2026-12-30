@@ -40,6 +40,8 @@ const words = {
   Back: {},
   'Confirm with passkey': { look: 'primary', icon: 'key' },
   'Sign in with passkey': { look: 'primary', icon: 'key' },
+  'Back up': { look: 'primary', icon: 'backups' },
+  Restore: { look: 'primary' },
   Scan: { icon: 'security' },
   Check: { icon: 'check' },
   Test: { icon: 'play' },
@@ -124,9 +126,9 @@ export function Button({ word, submit, label, onClick, disabled, pressed, quiet,
 }
 
 /** A link inside Nodekeep that looks like a button. */
-export function ButtonLink({ word, className = '', ...link }: { word: Word; className?: string } & LinkProps) {
+export function ButtonLink({ word, label, quiet, className = '', ...link }: { word: Word; label?: string; quiet?: boolean; className?: string } & LinkProps) {
   return (
-    <Link {...link} className={lookOf(word, className)}>
+    <Link {...link} aria-label={label} className={lookOf(word, className, quiet)}>
       <Face word={word} />
     </Link>
   )

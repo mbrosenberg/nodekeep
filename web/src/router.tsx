@@ -1,6 +1,8 @@
 import { createRootRoute, createRoute, createRouter, redirect } from '@tanstack/react-router'
 import { AddAppPage } from './pages/add-app'
 import { AppConfigurationPage, AppLogsPage, AppOverviewPage, AppVersionsPage } from './pages/app'
+import { BackupTargetPage } from './pages/backup-target'
+import { BackupsPage } from './pages/backups'
 import { ComposePage } from './pages/compose'
 import { ContainerLogsPage, ContainerOverviewPage, ContainerTerminalPage } from './pages/container'
 import { ImagesPage, UnmanagedPage, VolumeFilePage, VolumeFilesPage, VolumesPage } from './pages/docker'
@@ -15,6 +17,7 @@ import { StoragePage } from './pages/node-storage'
 import { AddKeyPage, SystemPage } from './pages/node-system'
 import { AddPersonPage, PeoplePage, PersonPage } from './pages/people'
 import { PlanPage } from './pages/plan'
+import { RestorePage } from './pages/restore'
 import { AddressesPage, AddressPage } from './pages/routing'
 import { RunPage } from './pages/run'
 import { AddSecretPage, SecretAccessPage, SecretListPage, SecretPage, SecretReadsPage, VaultPage } from './pages/secrets'
@@ -114,6 +117,9 @@ const routes = root.addChildren([
   createRoute({ getParentRoute: () => root, path: '/security/cves/$id', component: VulnerabilityPage }),
   createRoute({ getParentRoute: () => root, path: '/security/accepted', component: AcceptedPage }),
   createRoute({ getParentRoute: () => root, path: '/security/hardening', component: HardeningPage }),
+  createRoute({ getParentRoute: () => root, path: '/backups', component: BackupsPage }),
+  createRoute({ getParentRoute: () => root, path: '/backups/target', component: BackupTargetPage }),
+  createRoute({ getParentRoute: () => root, path: '/backups/$name', component: RestorePage }),
   createRoute({ getParentRoute: () => root, path: '/nodes', component: NodePage }),
   createRoute({ getParentRoute: () => root, path: '/nodes/system', component: SystemPage }),
   createRoute({ getParentRoute: () => root, path: '/nodes/add-key', component: AddKeyPage }),

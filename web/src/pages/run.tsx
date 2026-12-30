@@ -5,6 +5,7 @@ import { api, follow, messageOf } from '../api'
 import { LogLevel, type Run, RunStatus, StepStatus, type Trial } from '../gen/nodekeep/v1/change_pb'
 import { Button, ButtonLink, ChangeButton } from '../ui/action'
 import { clockWithSeconds, duration, nameOf } from '../ui/format'
+import { CopyText } from '../ui/copy-text'
 import { Icon, type IconName } from '../ui/icons'
 import { Log, type LogLine } from '../ui/log'
 import { useNotice } from '../ui/notice-context'
@@ -97,22 +98,15 @@ function Fact({ name, children }: { name: string; children: ReactNode }) {
 /** What the run has made for the user who started it, such as a link. */
 function Result({ run }: { run: string }) {
   const result = useRunResult(run)
-  const [copied, setCopied] = useState(false)
-  const notice = useNotice()
   if (!result.data) return null
   const { label, value, hint, file, link } = result.data
-  const copy = () => navigator.clipboard.writeText(value).then(() => setCopied(true), () => notice('The browser does not allow it. Select the value instead.'))
   return (
     <Section
       title={label}
       note={hint}
       actions={file && <ButtonLink word="Change" to="/docker/volumes/$name/file" params={{ name: file.volume }} search={{ path: file.path, run }} />}
     >
-      <div className="border-primary bg-log flex flex-wrap items-center gap-4 rounded-[10px] border px-4 py-3">
-        {link && <QrCode text={value} label="The link for the camera of a phone" />}
-        <code className="max-h-[60vh] min-w-0 flex-1 basis-60 overflow-auto break-all whitespace-pre-wrap">{value}</code>
-        <Button word={copied ? 'Copied' : 'Copy'} onClick={() => void copy()} />
-      </div>
+      <CopyText text={value}>{link && <QrCode text={value} label="The link for the camera of a phone" />}</CopyText>
     </Section>
   )
 }

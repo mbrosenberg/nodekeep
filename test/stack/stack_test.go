@@ -125,7 +125,7 @@ func (b *browser) keep(id string) (*nodekeepv1.Run, []string) {
 // follow waits until a run has ended, and returns it with its log.
 func (b *browser) follow(id string) (*nodekeepv1.Run, []string) {
 	b.Helper()
-	ctx, cancel := context.WithTimeout(b.Context(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(b.Context(), 2*time.Minute)
 	defer cancel()
 	stream, err := b.api.StreamRun(ctx, connect.NewRequest(&nodekeepv1.StreamRunRequest{RunId: id}))
 	if err != nil {

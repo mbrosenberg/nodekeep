@@ -104,6 +104,15 @@ const (
 	// NodekeepServiceGetStorageProcedure is the fully-qualified name of the NodekeepService's
 	// GetStorage RPC.
 	NodekeepServiceGetStorageProcedure = "/nodekeep.v1.NodekeepService/GetStorage"
+	// NodekeepServiceGetBackupsProcedure is the fully-qualified name of the NodekeepService's
+	// GetBackups RPC.
+	NodekeepServiceGetBackupsProcedure = "/nodekeep.v1.NodekeepService/GetBackups"
+	// NodekeepServiceGetBackupOptionsProcedure is the fully-qualified name of the NodekeepService's
+	// GetBackupOptions RPC.
+	NodekeepServiceGetBackupOptionsProcedure = "/nodekeep.v1.NodekeepService/GetBackupOptions"
+	// NodekeepServiceGetBackupPartsProcedure is the fully-qualified name of the NodekeepService's
+	// GetBackupParts RPC.
+	NodekeepServiceGetBackupPartsProcedure = "/nodekeep.v1.NodekeepService/GetBackupParts"
 	// NodekeepServiceListHistoryProcedure is the fully-qualified name of the NodekeepService's
 	// ListHistory RPC.
 	NodekeepServiceListHistoryProcedure = "/nodekeep.v1.NodekeepService/ListHistory"
@@ -221,6 +230,12 @@ type NodekeepServiceClient interface {
 	ListServices(context.Context, *connect.Request[v1.ListServicesRequest]) (*connect.Response[v1.ListServicesResponse], error)
 	// GetStorage describes the disks, and what is on them.
 	GetStorage(context.Context, *connect.Request[v1.GetStorageRequest]) (*connect.Response[v1.GetStorageResponse], error)
+	// GetBackups returns where the backups go, and which there are.
+	GetBackups(context.Context, *connect.Request[v1.GetBackupsRequest]) (*connect.Response[v1.GetBackupsResponse], error)
+	// GetBackupOptions returns what the user needs to choose where backups go.
+	GetBackupOptions(context.Context, *connect.Request[v1.GetBackupOptionsRequest]) (*connect.Response[v1.GetBackupOptionsResponse], error)
+	// GetBackupParts returns the volumes and folders of an app.
+	GetBackupParts(context.Context, *connect.Request[v1.GetBackupPartsRequest]) (*connect.Response[v1.GetBackupPartsResponse], error)
 	// ListHistory returns what happened, newest first.
 	ListHistory(context.Context, *connect.Request[v1.ListHistoryRequest]) (*connect.Response[v1.ListHistoryResponse], error)
 	// ListScanTargets returns what can be scanned, with numbers of vulnerabilities.
@@ -437,6 +452,27 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
+		getBackups: connect.NewClient[v1.GetBackupsRequest, v1.GetBackupsResponse](
+			httpClient,
+			baseURL+NodekeepServiceGetBackupsProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("GetBackups")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		getBackupOptions: connect.NewClient[v1.GetBackupOptionsRequest, v1.GetBackupOptionsResponse](
+			httpClient,
+			baseURL+NodekeepServiceGetBackupOptionsProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("GetBackupOptions")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		getBackupParts: connect.NewClient[v1.GetBackupPartsRequest, v1.GetBackupPartsResponse](
+			httpClient,
+			baseURL+NodekeepServiceGetBackupPartsProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("GetBackupParts")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
 		listHistory: connect.NewClient[v1.ListHistoryRequest, v1.ListHistoryResponse](
 			httpClient,
 			baseURL+NodekeepServiceListHistoryProcedure,
@@ -606,6 +642,9 @@ type nodekeepServiceClient struct {
 	getNode             *connect.Client[v1.GetNodeRequest, v1.GetNodeResponse]
 	listServices        *connect.Client[v1.ListServicesRequest, v1.ListServicesResponse]
 	getStorage          *connect.Client[v1.GetStorageRequest, v1.GetStorageResponse]
+	getBackups          *connect.Client[v1.GetBackupsRequest, v1.GetBackupsResponse]
+	getBackupOptions    *connect.Client[v1.GetBackupOptionsRequest, v1.GetBackupOptionsResponse]
+	getBackupParts      *connect.Client[v1.GetBackupPartsRequest, v1.GetBackupPartsResponse]
 	listHistory         *connect.Client[v1.ListHistoryRequest, v1.ListHistoryResponse]
 	listScanTargets     *connect.Client[v1.ListScanTargetsRequest, v1.ListScanTargetsResponse]
 	listVulnerabilities *connect.Client[v1.ListVulnerabilitiesRequest, v1.ListVulnerabilitiesResponse]
@@ -742,6 +781,21 @@ func (c *nodekeepServiceClient) ListServices(ctx context.Context, req *connect.R
 // GetStorage calls nodekeep.v1.NodekeepService.GetStorage.
 func (c *nodekeepServiceClient) GetStorage(ctx context.Context, req *connect.Request[v1.GetStorageRequest]) (*connect.Response[v1.GetStorageResponse], error) {
 	return c.getStorage.CallUnary(ctx, req)
+}
+
+// GetBackups calls nodekeep.v1.NodekeepService.GetBackups.
+func (c *nodekeepServiceClient) GetBackups(ctx context.Context, req *connect.Request[v1.GetBackupsRequest]) (*connect.Response[v1.GetBackupsResponse], error) {
+	return c.getBackups.CallUnary(ctx, req)
+}
+
+// GetBackupOptions calls nodekeep.v1.NodekeepService.GetBackupOptions.
+func (c *nodekeepServiceClient) GetBackupOptions(ctx context.Context, req *connect.Request[v1.GetBackupOptionsRequest]) (*connect.Response[v1.GetBackupOptionsResponse], error) {
+	return c.getBackupOptions.CallUnary(ctx, req)
+}
+
+// GetBackupParts calls nodekeep.v1.NodekeepService.GetBackupParts.
+func (c *nodekeepServiceClient) GetBackupParts(ctx context.Context, req *connect.Request[v1.GetBackupPartsRequest]) (*connect.Response[v1.GetBackupPartsResponse], error) {
+	return c.getBackupParts.CallUnary(ctx, req)
 }
 
 // ListHistory calls nodekeep.v1.NodekeepService.ListHistory.
@@ -897,6 +951,12 @@ type NodekeepServiceHandler interface {
 	ListServices(context.Context, *connect.Request[v1.ListServicesRequest]) (*connect.Response[v1.ListServicesResponse], error)
 	// GetStorage describes the disks, and what is on them.
 	GetStorage(context.Context, *connect.Request[v1.GetStorageRequest]) (*connect.Response[v1.GetStorageResponse], error)
+	// GetBackups returns where the backups go, and which there are.
+	GetBackups(context.Context, *connect.Request[v1.GetBackupsRequest]) (*connect.Response[v1.GetBackupsResponse], error)
+	// GetBackupOptions returns what the user needs to choose where backups go.
+	GetBackupOptions(context.Context, *connect.Request[v1.GetBackupOptionsRequest]) (*connect.Response[v1.GetBackupOptionsResponse], error)
+	// GetBackupParts returns the volumes and folders of an app.
+	GetBackupParts(context.Context, *connect.Request[v1.GetBackupPartsRequest]) (*connect.Response[v1.GetBackupPartsResponse], error)
 	// ListHistory returns what happened, newest first.
 	ListHistory(context.Context, *connect.Request[v1.ListHistoryRequest]) (*connect.Response[v1.ListHistoryResponse], error)
 	// ListScanTargets returns what can be scanned, with numbers of vulnerabilities.
@@ -1109,6 +1169,27 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
+	nodekeepServiceGetBackupsHandler := connect.NewUnaryHandler(
+		NodekeepServiceGetBackupsProcedure,
+		svc.GetBackups,
+		connect.WithSchema(nodekeepServiceMethods.ByName("GetBackups")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceGetBackupOptionsHandler := connect.NewUnaryHandler(
+		NodekeepServiceGetBackupOptionsProcedure,
+		svc.GetBackupOptions,
+		connect.WithSchema(nodekeepServiceMethods.ByName("GetBackupOptions")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceGetBackupPartsHandler := connect.NewUnaryHandler(
+		NodekeepServiceGetBackupPartsProcedure,
+		svc.GetBackupParts,
+		connect.WithSchema(nodekeepServiceMethods.ByName("GetBackupParts")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
 	nodekeepServiceListHistoryHandler := connect.NewUnaryHandler(
 		NodekeepServiceListHistoryProcedure,
 		svc.ListHistory,
@@ -1298,6 +1379,12 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 			nodekeepServiceListServicesHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetStorageProcedure:
 			nodekeepServiceGetStorageHandler.ServeHTTP(w, r)
+		case NodekeepServiceGetBackupsProcedure:
+			nodekeepServiceGetBackupsHandler.ServeHTTP(w, r)
+		case NodekeepServiceGetBackupOptionsProcedure:
+			nodekeepServiceGetBackupOptionsHandler.ServeHTTP(w, r)
+		case NodekeepServiceGetBackupPartsProcedure:
+			nodekeepServiceGetBackupPartsHandler.ServeHTTP(w, r)
 		case NodekeepServiceListHistoryProcedure:
 			nodekeepServiceListHistoryHandler.ServeHTTP(w, r)
 		case NodekeepServiceListScanTargetsProcedure:
@@ -1439,6 +1526,18 @@ func (UnimplementedNodekeepServiceHandler) ListServices(context.Context, *connec
 
 func (UnimplementedNodekeepServiceHandler) GetStorage(context.Context, *connect.Request[v1.GetStorageRequest]) (*connect.Response[v1.GetStorageResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetStorage is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) GetBackups(context.Context, *connect.Request[v1.GetBackupsRequest]) (*connect.Response[v1.GetBackupsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetBackups is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) GetBackupOptions(context.Context, *connect.Request[v1.GetBackupOptionsRequest]) (*connect.Response[v1.GetBackupOptionsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetBackupOptions is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) GetBackupParts(context.Context, *connect.Request[v1.GetBackupPartsRequest]) (*connect.Response[v1.GetBackupPartsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetBackupParts is not implemented"))
 }
 
 func (UnimplementedNodekeepServiceHandler) ListHistory(context.Context, *connect.Request[v1.ListHistoryRequest]) (*connect.Response[v1.ListHistoryResponse], error) {

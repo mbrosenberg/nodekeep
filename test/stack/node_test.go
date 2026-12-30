@@ -156,7 +156,7 @@ func TestStorage(t *testing.T) {
 		return response.Msg
 	}
 	before := storage()
-	if disks := before.GetDisks(); len(disks) != 2 || disks[0].GetHealth() != nodekeepv1.DiskHealth_DISK_HEALTH_GOOD || disks[0].GetWornPercent() != 3 || len(disks[0].GetMounts()) != 1 {
+	if disks := before.GetDisks(); len(disks) != 3 || disks[0].GetHealth() != nodekeepv1.DiskHealth_DISK_HEALTH_GOOD || disks[0].GetWornPercent() != 3 || len(disks[0].GetMounts()) != 1 {
 		t.Errorf("disks = %v", before.GetDisks())
 	}
 	if len(before.GetRemovable()) != 3 || len(before.GetUses()) != 3 {

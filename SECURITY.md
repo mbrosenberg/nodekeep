@@ -39,6 +39,7 @@ What this means in practice:
 - **The agent is root without a sandbox.** It installs packages, sets up the firewall, and controls Docker. A sandbox with so many holes would only look like protection.
 - **Only passkeys count.** Pocket ID can also open an account with a code from an administrator, so that a person can add their first passkey. The agent does not accept such a sign-in.
 - **OpenBao opens itself with a key on the node.** That protects copies of its data, but not against root on the node.
+- **The recovery key opens all backups,** and they contain all secrets. A node that somebody else controls can also delete its backups, unless they are on a server that does not allow it.
 - **Docker stores the environment of a container,** and so the secrets in it. Root on the node can read them.
 - **The checksum of a release comes from the same place as the release.** It detects a damaged download, but not an attacker who controls the releases.
 - **Root on the node is outside the model.** Root can control the agent and everything it manages, and can rewrite the history.

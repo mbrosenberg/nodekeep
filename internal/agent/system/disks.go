@@ -1,6 +1,7 @@
 package system
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"io/fs"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -42,6 +44,8 @@ type block struct {
 	Bus              string   `json:"tran"`
 	Rotates          bool     `json:"rota"`
 	Mounts           []string `json:"mountpoints"`
+	FileSystem       string   `json:"fstype"`
+	Label, UUID      string
 	Children         []block
 }
 
@@ -87,9 +91,54 @@ func (s *System) measure(path string) (Mount, error) {
 	return Mount{Path: path, Total: disk.Total, Used: disk.Total - disk.Available}, err
 }
 
+// FileSystem is one that has room for more than the node itself.
+type FileSystem struct {
+	UUID, Title string
+	Size        uint64
+}
+
+// FileSystems returns those that the node could use, but not those that it has started from.
+func (s *System) FileSystems(ctx context.Context) ([]FileSystem, error) {
+	devices, err := s.devices(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var systems []FileSystem
+	var visit func(disk, part block)
+	visit = func(disk, part block) {
+		if slices.Contains([]string{"btrfs", "exfat", "ext4", "xfs"}, part.FileSystem) && part.UUID != "" && !slices.ContainsFunc(part.Mounts, func(path string) bool {
+			return path == "/" || path == "/home" || path == "/var" || strings.HasPrefix(path, "/boot")
+		}) {
+			systems = append(systems, FileSystem{UUID: part.UUID, Title: strings.TrimSpace(disk.title() + " " + cmp.Or(part.Label, strings.TrimSpace(disk.Model))), Size: part.Size})
+		}
+		for _, child := range part.Children {
+			visit(disk, child)
+		}
+	}
+	for _, device := range devices {
+		visit(device, device)
+	}
+	return systems, nil
+}
+
 // Disks returns those of the node.
 func (s *System) Disks(ctx context.Context) ([]Disk, error) {
-	output, err := s.output(ctx, "lsblk", "--json", "--bytes", "--output", "NAME,PATH,TYPE,SIZE,MODEL,TRAN,ROTA,MOUNTPOINTS")
+	devices, err := s.devices(ctx)
+	if err != nil {
+		return nil, err
+	}
+	disks := make([]Disk, len(devices))
+	var jobs sync.WaitGroup
+	for i, device := range devices { // Some take a while to answer.
+		disks[i] = Disk{Title: device.title(), Model: strings.TrimSpace(device.Model), Size: device.Size, Mounts: device.mounts(s.measure)}
+		jobs.Go(func() { s.examine(ctx, device, &disks[i]) })
+	}
+	jobs.Wait()
+	return disks, nil
+}
+
+func (s *System) devices(ctx context.Context) ([]block, error) {
+	output, err := s.output(ctx, "lsblk", "--json", "--bytes", "--output", "NAME,PATH,TYPE,SIZE,MODEL,TRAN,ROTA,MOUNTPOINTS,FSTYPE,LABEL,UUID")
 	if err != nil {
 		return nil, err
 	}
@@ -106,14 +155,7 @@ func (s *System) Disks(ctx context.Context) ([]Disk, error) {
 		}
 		devices = append(devices, device)
 	}
-	disks := make([]Disk, len(devices))
-	var jobs sync.WaitGroup
-	for i, device := range devices { // Some take a while to answer.
-		disks[i] = Disk{Title: device.title(), Model: strings.TrimSpace(device.Model), Size: device.Size, Mounts: device.mounts(s.measure)}
-		jobs.Go(func() { s.examine(ctx, device, &disks[i]) })
-	}
-	jobs.Wait()
-	return disks, nil
+	return devices, nil
 }
 
 // examine asks a disk how it is. Many do not know it, such as SD cards.

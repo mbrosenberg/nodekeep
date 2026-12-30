@@ -142,6 +142,9 @@ func (h *Host) administer(args []string) error {
 			return strings.TrimSpace(line) + args[2] + "\n"
 		}
 	case "mount":
+		if id, ok := strings.CutPrefix(args[len(args)-2], "UUID="); ok {
+			return mount(h.Disk(id), last)
+		}
 		file = "proc/self/mounts"
 		edit = func(line string) string {
 			if fields := strings.Fields(line); len(fields) == 6 && fields[1] == last {
@@ -169,4 +172,18 @@ func (h *Host) administer(args []string) error {
 		text.WriteString(edit(line))
 	}
 	return os.WriteFile(name, []byte(text.String()+added), 0o600)
+}
+
+// Disk returns where the files of a disk are that the node has not mounted.
+func (h *Host) Disk(id string) string { return filepath.Join(h.Root, "disks", id) }
+
+func mount(disk, dir string) error {
+	return errors.Join(os.MkdirAll(disk, 0o700), os.Remove(dir), os.Symlink(disk, dir))
+}
+
+func unmount(dir string) error {
+	if _, err := os.Readlink(dir); err != nil {
+		return errors.New("umount: " + dir + ": not mounted.")
+	}
+	return errors.Join(os.Remove(dir), os.Mkdir(dir, 0o700))
 }

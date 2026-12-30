@@ -10,7 +10,7 @@ export default defineConfig({
   // All tests share one node, and change it.
   workers: 1,
   reporter: 'list',
-  use: { baseURL: `http://${address}`, trace: 'retain-on-failure' },
+  use: { baseURL: `http://${address}`, trace: 'retain-on-failure', actionTimeout: 10_000 },
   webServer: {
     command: `go run ./test/dev -listen ${address}`,
     cwd: '..',

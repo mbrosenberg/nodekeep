@@ -29,7 +29,7 @@ const (
 var (
 	dockerPackages = []string{"docker-ce", "docker-ce-cli", "containerd.io", "docker-buildx-plugin", "docker-compose-plugin"}
 	// toolPackages are the programs of the distribution that the agent uses.
-	toolPackages = []string{"ansible-core", "ca-certificates", "dpkg-repack", "git", "needrestart", "nftables", "restic", "smartmontools"}
+	toolPackages = []string{"ansible-core", "ca-certificates", "dpkg-repack", "git", "needrestart", "nftables", "openssh-client", "restic", "smartmontools"}
 )
 
 // InstallTools installs Docker and the programs that the agent uses, unless they are

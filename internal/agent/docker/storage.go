@@ -212,6 +212,14 @@ func (c *Client) RemoveImage(ctx context.Context, id string) error {
 	return nil
 }
 
+// EnsureVolume creates a volume unless it exists.
+func (c *Client) EnsureVolume(ctx context.Context, name string, labels map[string]string) error {
+	if !validVolume.MatchString(name) {
+		return ErrInvalidID
+	}
+	return c.do(ctx, http.MethodPost, "/volumes/create", nil, map[string]any{"Name": name, "Labels": labels})
+}
+
 // RemoveVolume deletes a volume with its data. The engine refuses it if a container uses
 // it.
 func (c *Client) RemoveVolume(ctx context.Context, name string) error {

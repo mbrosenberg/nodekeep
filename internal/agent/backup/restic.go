@@ -1,0 +1,322 @@
+package backup
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/command"
+	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
+)
+
+const (
+	// hostname is what all backups say about where they come from. The name of the node can
+	// change, and restic would then not find the backup before.
+	hostname = "nodekeep"
+
+	// Tags of a backup.
+	itemTag   = "item="
+	changeTag = "before-change"
+	// draftTag marks a backup of an app that has changed its files meanwhile. Only the next
+	// one, which is much faster after it, is good.
+	draftTag = "draft"
+
+	queryTimeout = 5 * time.Minute
+	copyTimeout  = 12 * time.Hour
+	// maxLine is larger than any line that restic writes.
+	maxLine = 1 << 20
+)
+
+// What is wrong with a repository, as restic says it with its exit code.
+var (
+	errNoRepository = errors.New("there are no backups yet")
+	errWrongKey     = fault.New("There are backups of another Nodekeep already. Enter its recovery key, or choose another place.")
+	errLocked       = fault.New("Another program is using the backups. Try again later.")
+	errAnswer       = errors.New("restic has given an unexpected answer")
+)
+
+// Log takes what happens during a long job.
+type Log interface {
+	Log(line string)
+	Warn(line string)
+}
+
+// repository is a place with backups, as long as it is open.
+type repository struct {
+	runner  command.Runner
+	address string
+	key     string
+	env     []string // NAME=value
+	options []string
+	secrets []string
+}
+
+func (r repository) command(timeout time.Duration, args ...string) command.Command {
+	return command.Command{
+		// Everything else on the node matters more.
+		Args: slices.Concat([]string{"nice", "-n", "10", "restic", "--json"}, r.options, args),
+		// All users can see the arguments of a program, but not its environment.
+		Env:     append([]string{"RESTIC_REPOSITORY=" + r.address, "RESTIC_PASSWORD=" + r.key, "RESTIC_PROGRESS_FPS=0.2"}, r.env...),
+		Timeout: timeout, MaxLine: maxLine, Secrets: append([]string{r.key}, r.secrets...),
+	}
+}
+
+// message is a line that restic writes.
+type message struct {
+	Type string `json:"message_type"`
+	// Of its progress.
+	Done float64 `json:"percent_done"`
+	// Of a file that it could not read or write.
+	Item  string `json:"item"`
+	Error struct {
+		Message string `json:"message"`
+	} `json:"error"`
+	// Of the end.
+	Message  string `json:"message"`
+	Snapshot string `json:"snapshot_id"`
+}
+
+func parse(line string) (message, bool) {
+	var m message
+	return m, strings.HasPrefix(line, "{") && json.Unmarshal([]byte(line), &m) == nil && m.Type != ""
+}
+
+// explain makes an error of restic fit for users.
+func explain(err error) error {
+	switch command.ExitCode(err) {
+	case 10:
+		return errNoRepository
+	case 11:
+		return errLocked
+	case 12:
+		return errWrongKey
+	}
+	if err == nil {
+		return nil
+	}
+	if m, ok := parse(err.Error()); ok && m.Message != "" {
+		first, _, _ := strings.Cut(strings.TrimPrefix(m.Message, "Fatal: "), "\n")
+		return errors.New(first)
+	}
+	return err
+}
+
+// query runs a command that answers soon.
+func (r repository) query(ctx context.Context, args ...string) ([]byte, error) {
+	output, err := r.runner.Output(ctx, r.command(queryTimeout, args...))
+	return output, explain(err)
+}
+
+// stream runs a command that takes a while, and returns the last message of it.
+func (r repository) stream(ctx context.Context, log Log, args ...string) (message, error) {
+	var last message
+	var failed string
+	shown := 0
+	err := r.runner.Stream(ctx, r.command(copyTimeout, args...), func(line string) {
+		m, ok := parse(line)
+		switch {
+		case !ok:
+			log.Warn(line)
+		case m.Type == "status":
+			if percent := int(100 * m.Done); percent >= shown+10 {
+				shown = percent - percent%10
+				log.Log(fmt.Sprintf("%d%%", shown))
+			}
+		case m.Type == "error":
+			failed = strings.TrimSpace(m.Item + " " + m.Error.Message)
+			log.Warn(failed)
+		case m.Type == "summary":
+			last = m
+		}
+	})
+	if failed != "" && command.ExitCode(err) >= 0 {
+		return last, fmt.Errorf("some files are missing: %s", failed)
+	}
+	return last, explain(err)
+}
+
+// prepare makes the repository if there is none. It adds the key of this node if another
+// one has made the backups, whose key the user knows. dir is in memory.
+func (r repository) prepare(ctx context.Context, dir, other string) error {
+	_, err := r.query(ctx, "cat", "config")
+	if errors.Is(err, errNoRepository) {
+		_, err = r.query(ctx, "init")
+		return err
+	}
+	if !errors.Is(err, errWrongKey) || other == "" {
+		return err
+	}
+	own := r.key
+	r.key, r.secrets = other, append([]string{own}, r.secrets...)
+	if _, err := r.query(ctx, "cat", "config"); err != nil {
+		if errors.Is(err, errWrongKey) {
+			return fault.New("This recovery key does not open the backups that are there.")
+		}
+		return err
+	}
+	return r.addKey(ctx, dir, own)
+}
+
+var snapshotID = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// snapshot is a backup, as restic describes it.
+type snapshot struct {
+	ID       string    `json:"id"`
+	Time     time.Time `json:"time"`
+	Hostname string    `json:"hostname"`
+	Tags     []string  `json:"tags"`
+	Summary  struct {
+		Bytes uint64 `json:"total_bytes_processed"`
+	} `json:"summary"`
+}
+
+// list returns the backups of Nodekeep, newest first, and the IDs of drafts.
+func (r repository) list(ctx context.Context) (backups []Backup, drafts []string, err error) {
+	output, err := r.query(ctx, "--no-lock", "snapshots", "--host", hostname)
+	if err != nil {
+		return nil, nil, err
+	}
+	var all []snapshot
+	if json.Unmarshal(output, &all) != nil {
+		return nil, nil, errAnswer
+	}
+	for _, s := range all {
+		if !snapshotID.MatchString(s.ID) { // It becomes an argument.
+			return nil, nil, errAnswer
+		}
+		if slices.Contains(s.Tags, draftTag) {
+			drafts = append(drafts, s.ID)
+			continue
+		}
+		b := Backup{ID: s.ID, At: s.Time.UTC(), Size: s.Summary.Bytes, BeforeChange: slices.Contains(s.Tags, changeTag)}
+		for _, tag := range s.Tags {
+			if item, ok := strings.CutPrefix(tag, itemTag); ok {
+				b.Item = item
+			}
+		}
+		if validItem(b.Item) {
+			backups = append(backups, b)
+		}
+	}
+	slices.SortStableFunc(backups, func(a, b Backup) int { return b.At.Compare(a.At) })
+	return backups, drafts, nil
+}
+
+// size returns how much space all backups need together.
+func (r repository) size(ctx context.Context) (uint64, error) {
+	output, err := r.query(ctx, "--no-lock", "stats", "--mode", "raw-data")
+	if err != nil {
+		return 0, err
+	}
+	var stats struct {
+		Size uint64 `json:"total_size"`
+	}
+	if json.Unmarshal(output, &stats) != nil {
+		return 0, errAnswer
+	}
+	return stats.Size, nil
+}
+
+// save makes a backup of files and folders, and returns its ID. It leaves out paths that do
+// not exist.
+func (r repository) save(ctx context.Context, log Log, paths, excluded, tags []string, parent string) (string, error) {
+	args := []string{"backup", "--host", hostname}
+	for _, tag := range tags {
+		args = append(args, "--tag", tag)
+	}
+	for _, path := range excluded {
+		args = append(args, "--exclude", pattern(path))
+	}
+	if parent != "" {
+		args = append(args, "--parent", parent)
+	}
+	args = append(args, "--")
+	for _, path := range paths {
+		// Newer versions of restic complain otherwise.
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			args = append(args, path)
+		}
+	}
+	m, err := r.stream(ctx, log, args...)
+	if err != nil {
+		return "", err
+	}
+	if !snapshotID.MatchString(m.Snapshot) {
+		return "", errAnswer
+	}
+	return m.Snapshot, nil
+}
+
+// pattern returns a pattern for exactly one path.
+func pattern(path string) string {
+	return regexp.MustCompile(`[\\*?\[\]]`).ReplaceAllString(path, `\$0`)
+}
+
+// read returns a small file of a backup.
+func (r repository) read(ctx context.Context, id, path string) ([]byte, error) {
+	output, err := r.runner.Output(ctx, r.command(queryTimeout, "--no-lock", "dump", id, path))
+	return output, explain(err)
+}
+
+// readAll reads and compares all files of a backup, but writes none.
+func (r repository) readAll(ctx context.Context, log Log, id string) error {
+	_, err := r.stream(ctx, log, "--no-lock", "dump", "--archive", "tar", "--target", "/dev/null", id, "/")
+	return err
+}
+
+// keep removes backups that are too old, and drafts. With clean, it also frees their space,
+// which takes a while.
+func (r repository) keep(ctx context.Context, log Log, drafts []string, clean bool) error {
+	if len(drafts) > 0 {
+		if _, err := r.query(ctx, append([]string{"forget"}, drafts...)...); err != nil {
+			return err
+		}
+	}
+	args := []string{"forget", "--host", hostname, "--group-by", "tags", "--keep-within", "3d", "--keep-daily", "14", "--keep-weekly", "8", "--keep-monthly", "12"}
+	if clean {
+		log.Log("Free the space of old backups")
+		args = append(args, "--prune")
+	}
+	_, err := r.runner.Output(ctx, r.command(copyTimeout, args...))
+	return explain(err)
+}
+
+// unlock removes what a program has left behind that ended too early.
+func (r repository) unlock(ctx context.Context) error {
+	_, err := r.query(ctx, "unlock")
+	return err
+}
+
+// addKey lets another recovery key open the backups too.
+func (r repository) addKey(ctx context.Context, dir, key string) error {
+	file := filepath.Join(dir, "new-key")
+	if err := os.WriteFile(file, []byte(key), 0o600); err != nil {
+		return err
+	}
+	_, err := r.query(ctx, "key", "add", "--new-password-file", file)
+	return errors.Join(err, os.Remove(file))
+}
+
+// restore writes a file or a folder of a backup to another place, and compares the result.
+// Unless more is set, files that the backup does not have are gone afterwards.
+func (r repository) restore(ctx context.Context, log Log, id, from, to string, more bool) error {
+	args := []string{"--no-lock", "restore", "--verify"}
+	if !more {
+		args = append(args, "--delete")
+	}
+	if filepath.Base(from) == filepath.Base(to) && from != "/" {
+		// Only what is within the target gets its owner and its permissions back.
+		args = append(args, "--include", "/"+pattern(filepath.Base(from)), "--target", filepath.Dir(to), id+":"+filepath.Dir(from))
+	} else {
+		args = append(args, "--target", to, id+":"+from)
+	}
+	_, err := r.stream(ctx, log, args...)
+	return err
+}

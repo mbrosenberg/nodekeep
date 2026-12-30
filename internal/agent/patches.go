@@ -14,6 +14,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
+	"github.com/mbrosenberg/nodekeep/internal/agent/backup"
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
 	"github.com/mbrosenberg/nodekeep/internal/agent/debian"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
@@ -319,26 +320,32 @@ func (s *service) planRelease(ctx context.Context, user store.User, service plat
 			return s.Platform.Deploy(ctx, service.Name, run.Log)
 		}
 	}
-	return &change.Plan{
+	plan := &change.Plan{
 		Title: "Patch " + service.Title, Locks: []string{workloadLock(service.Name)}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_WORKLOADS},
 		Differences: []*nodekeepv1.Difference{imageChange{from: before.Image, to: after.Image, pin: after.Pin}.difference()},
 		Downtime:    service.Title + " is not reachable for a few seconds.",
-		Steps: guarded([]change.Step{
-			{Title: "Get the image of " + service.Title, Do: func(ctx context.Context, run *change.Run) error {
-				return s.Platform.EnsureImage(ctx, after.Image, after.Pin, run.Log)
-			}},
-			{Title: "Start " + service.Title + ", and test it", Do: deploy(after), Undo: deploy(before), Disconnects: service.Front},
-		}, func(ctx context.Context) error {
-			if _, now, err := s.Platform.Release(ctx, service); err != nil {
-				return err
-			} else if now != version {
-				return fault.Newf("%s has changed in the meantime. Make the change again.", service.Title)
-			}
-			return nil
-		}),
-		Undo:    &nodekeepv1.Change{Change: &nodekeepv1.Change_RestoreRelease{RestoreRelease: &nodekeepv1.RestoreRelease{Service: service.Name, Version: int32(version)}}}, //nolint:gosec // It counts up from one.
-		Summary: service.Title + " works.",
-	}, nil
+		Undo:        &nodekeepv1.Change{Change: &nodekeepv1.Change_RestoreRelease{RestoreRelease: &nodekeepv1.RestoreRelease{Service: service.Name, Version: int32(version)}}}, //nolint:gosec // It counts up from one.
+		Summary:     service.Title + " works.",
+	}
+	if service.Name == platform.OpenBao || service.Name == platform.PocketID {
+		if err := s.backupFirst(ctx, backup.Node, "Nodekeep", plan); err != nil {
+			return nil, err
+		}
+	}
+	plan.Steps = guarded(append(plan.Steps,
+		change.Step{Title: "Get the image of " + service.Title, Do: func(ctx context.Context, run *change.Run) error {
+			return s.Platform.EnsureImage(ctx, after.Image, after.Pin, run.Log)
+		}},
+		change.Step{Title: "Start " + service.Title + ", and test it", Do: deploy(after), Undo: deploy(before), Disconnects: service.Front},
+	), func(ctx context.Context) error {
+		if _, now, err := s.Platform.Release(ctx, service); err != nil {
+			return err
+		} else if now != version {
+			return fault.Newf("%s has changed in the meantime. Make the change again.", service.Title)
+		}
+		return nil
+	})
+	return plan, nil
 }
 
 // planUpgrades plans newer packages for the node.

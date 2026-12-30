@@ -101,28 +101,31 @@ func (s *Store) AppendAudit(ctx context.Context, record AuditRecord) error {
 	// The hash covers the time, so it must have the precision that is stored.
 	record.OccurredAt = record.OccurredAt.UTC().Truncate(time.Microsecond)
 
-	err := write(ctx, s.db, func(tx *sql.Tx) error {
-		event := AuditEvent{AuditRecord: record, PrevHash: hashchain.Genesis}
-		err := tx.QueryRowContext(ctx, `SELECT sequence, hash FROM audit_events ORDER BY sequence DESC LIMIT 1`).Scan(&event.Sequence, &event.PrevHash)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		event.Sequence++
-		if event.Hash, err = event.sum(); err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, `
-			INSERT INTO audit_events (sequence, occurred_at, actor, action, target, outcome, detail, run_id, prev_hash, hash)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			event.Sequence, event.OccurredAt.UnixMicro(), event.Actor, event.Action, event.Target, event.Outcome, event.Detail, event.RunID, event.PrevHash, event.Hash)
-		return err
-	})
+	err := write(ctx, s.db, func(tx *sql.Tx) error { return chain(ctx, tx, record) })
 	if err != nil {
 		return fmt.Errorf("append audit event: %w", err)
 	}
 	// The journal of the system is a second copy, which outlasts the database.
 	slog.Info("audit", "actor", record.Actor, "action", record.Action, "target", record.Target, "outcome", record.Outcome, "detail", record.Detail, "run", record.RunID)
 	return nil
+}
+
+// chain adds a record to the end of the chain.
+func chain(ctx context.Context, tx *sql.Tx, record AuditRecord) error {
+	event := AuditEvent{AuditRecord: record, PrevHash: hashchain.Genesis}
+	err := tx.QueryRowContext(ctx, `SELECT sequence, hash FROM audit_events ORDER BY sequence DESC LIMIT 1`).Scan(&event.Sequence, &event.PrevHash)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	event.Sequence++
+	if event.Hash, err = event.sum(); err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `
+		INSERT INTO audit_events (sequence, occurred_at, actor, action, target, outcome, detail, run_id, prev_hash, hash)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		event.Sequence, event.OccurredAt.UnixMicro(), event.Actor, event.Action, event.Target, event.Outcome, event.Detail, event.RunID, event.PrevHash, event.Hash)
+	return err
 }
 
 func (s *Store) eachAudit(ctx context.Context, clause string, yield func(AuditEvent) error, args ...any) error {

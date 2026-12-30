@@ -146,3 +146,5 @@ phase patched
 phase check
 phase closed
 phase hardened
+phase rebuild
+phase check

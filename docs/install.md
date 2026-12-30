@@ -57,6 +57,28 @@ An app is reachable from the internet once three things are true:
 
 Everything else stays at home, also when somebody knows its name.
 
+## Set up backups
+
+Under Backups, choose where they go. A disk on the node is the simplest place, but only a place outside of your home survives a fire or a thief.
+
+Nodekeep then shows the **recovery key**. Keep it somewhere else than on this node, for example in a password manager or on paper. Nobody can open the backups without it, not even you.
+
+If you want nobody who breaks into the node to be able to delete the backups, use a [REST server of restic](https://github.com/restic/rest-server) with `--append-only`. It keeps all backups, so make space there from time to time.
+
+## Move to another node, or replace a broken one
+
+Install Debian 13 on the new one, and run:
+
+```bash
+curl -fsSLO https://github.com/mbrosenberg/nodekeep/releases/latest/download/install.sh
+```
+
+```bash
+sudo bash install.sh --restore
+```
+
+It asks where the backups are, and for the recovery key. Then it brings back everything: settings, people with their passkeys, secrets, and all apps with their data. Turn off the old node before. If the new one has another address at home, change it in your router too, where it is the DNS server and the target of port 443.
+
 ## Look after the node
 
 Under Nodes, you change its name, time zone, and address, add keys for SSH, restart its services, read its log, see the health of its disks, and make space. Restart and shut it down there too. Only the power button brings it back after `Shut down`.

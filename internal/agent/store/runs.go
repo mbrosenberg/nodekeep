@@ -235,8 +235,13 @@ func (s *Store) History(ctx context.Context, before int64, limit int, search str
 		ORDER BY events.sequence DESC LIMIT ?3`, before, search, limit)
 }
 
+// reader is a database or a transaction.
+type reader interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
 // query returns what scan makes of each row.
-func query[T any](ctx context.Context, db *sql.DB, scan func(*sql.Rows) (T, error), statement string, args ...any) ([]T, error) {
+func query[T any](ctx context.Context, db reader, scan func(*sql.Rows) (T, error), statement string, args ...any) ([]T, error) {
 	rows, err := db.QueryContext(ctx, statement, args...)
 	if err != nil {
 		return nil, fmt.Errorf("read database: %w", err)

@@ -18,6 +18,7 @@ import (
 
 	"github.com/mbrosenberg/nodekeep/internal/agent"
 	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
+	"github.com/mbrosenberg/nodekeep/internal/agent/backup"
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 	"github.com/mbrosenberg/nodekeep/internal/agent/compose"
@@ -158,9 +159,11 @@ func run(ctx context.Context, cfg config) error {
 		},
 	}
 	packages := debian.Packages{Runner: runner}
+	hosted := apps.New(services)
+	backups := &backup.Backups{Store: db, Docker: engine, Platform: services, Apps: hosted, Runner: runner, CacheDir: "/var/cache/nodekeep/restic"}
 	srv := agent.NewServer(agent.Options{
 		Version: version.Get(), Allowlist: allowlist,
-		Store: db, Events: bus, Changes: changes, Docker: engine, Host: collector, Platform: services, Apps: apps.New(services), Metrics: recorder,
+		Store: db, Events: bus, Changes: changes, Docker: engine, Host: collector, Platform: services, Apps: hosted, Metrics: recorder, Backups: backups,
 		Scanner: scanner, Packages: packages, Hardening: &hardening.Node{Runner: runner, Packages: packages}, Trial: 3 * time.Minute,
 		Firewall: &firewall.Firewall{File: filepath.Join(cfg.stateDir, "firewall.nft"), Runner: runner, Bridges: engine.Bridges, Networks: homenet.Own},
 		System:   node,
@@ -170,6 +173,9 @@ func run(ctx context.Context, cfg config) error {
 		return fmt.Errorf("nothing performs these changes: %v", missing)
 	}
 
+	if err := backups.CleanUp(ctx); err != nil {
+		slog.Error("cannot clean up after an interrupted backup", "error", err)
+	}
 	// The repairs come first, because no other run begins next to one that goes on.
 	if err := changes.Recover(ctx); err != nil {
 		slog.Error("cannot repair what an interrupted run has left behind", "error", err)

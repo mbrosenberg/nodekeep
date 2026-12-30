@@ -114,6 +114,20 @@ About 100 rules follow the CIS Benchmark for Debian 13, Level 1 Server, and add 
 
 The system test fixes all rules on a new Debian, and lets OpenSCAP look for what is left. [`cis-exceptions.txt`](../test/system/cis-exceptions.txt) says what it may still find, and why.
 
+## Backups
+
+[restic](https://restic.net) makes the backups, and encrypts them before they leave the node. They go to a disk, a folder, a server with SFTP, a bucket, or a REST server of restic. The recovery key of the node opens them, and nothing else does.
+
+- **An app** is backed up with its Compose file, its secrets, its volumes, and its folders. Most of it is copied while the app runs. Then its containers stand still for a moment, and the agent copies what has changed meanwhile, so that a database is complete.
+- **Nodekeep** is backed up with its database, all secrets of OpenBao, and the accounts of Pocket ID.
+- **Before a change** that brings another version of an app, OpenBao, or Pocket ID, the agent makes a backup. If this fails, nothing changes.
+- **A test** restores a backup into a folder on the node, and compares each file with its checksum. If there is no space for that, the test reads and checks all of it instead.
+- **A restored app** starts next to the running one, with an address of its own that only administrators can open, or takes its place. In that case, the agent makes a backup of the running one first, and an undo brings it back.
+- **A whole node** comes back with `nodekeepctl restore`: the settings, the people with their passkeys, the secrets, and then each app from its newest backup.
+- **Old backups** go away by themselves. What remains is all of the last 3 days, one for each of 14 days, 8 weeks, and 12 months.
+
+The agent mounts a disk for backups only while it uses it. For SFTP, the node has a key of its own, which comes from the recovery key: a new node can therefore open the old backups without another change on the server.
+
 ## The node itself
 
 The agent changes the settings of Debian through the programs that keep them, and never beside them:
@@ -135,6 +149,7 @@ The agent changes the settings of Debian through the programs that keep them, an
 | `/var/lib/nodekeep/data` | The data of the services |
 | `/var/lib/nodekeep/copies` | What a changed file of a volume was before, and the packages and settings from before a patch or a fix, for 30 days |
 | `/var/lib/nodekeep/firewall.nft` | The rules of the firewall, if it is on |
+| `/var/cache/nodekeep` | What makes backups faster. It may be deleted. |
 | `/var/lib/nodekeep/scanner` | The scanner and its lists, about 2 GB, which it downloads again if they are missing |
 
 Values of secrets reach Docker Compose through a file in memory, which exists only while a container is created.

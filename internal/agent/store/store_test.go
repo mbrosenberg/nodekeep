@@ -330,3 +330,49 @@ func TestActorContainsSubject(t *testing.T) {
 		}
 	}
 }
+
+// TestImport brings the documents and the history of one node to another one.
+func TestImport(t *testing.T) {
+	old, _ := open(t)
+	store, _ := open(t)
+	ctx := t.Context()
+	for name, s := range map[string]*Store{"old": old, "new": store} {
+		_, err := s.SaveDocument(ctx, Document{Kind: "app", Name: name, Actor: "alex", Content: name})
+		if err := errors.Join(err,
+			s.AddRun(ctx, Run{ID: "run-" + name, Status: RunSucceeded, StartedAt: start}), s.AddRun(ctx, Run{ID: "open-" + name, Status: RunRunning, StartedAt: start}),
+			s.AppendAudit(ctx, AuditRecord{Actor: name, Action: "one", Outcome: OutcomeSuccess}), s.AppendAudit(ctx, AuditRecord{Actor: name, Action: "two", Outcome: OutcomeSuccess}),
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if check := store.CheckAudit(ctx); check.Err != nil {
+		t.Fatal(check.Err)
+	}
+	path := filepath.Join(t.TempDir(), "copy.db")
+	if err := old.CopyTo(ctx, path); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Import(ctx, path); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := store.Documents(ctx, "app"); err != nil || len(list) != 1 || list[0].Name != "old" {
+		t.Errorf("Documents() = %+v, %v", list, err)
+	}
+	for id, want := range map[string]bool{"run-old": true, "run-new": true, "open-new": true, "open-old": false} {
+		if _, err := store.Run(ctx, id); (err == nil) != want {
+			t.Errorf("Run(%s) = %v", id, err)
+		}
+	}
+	if check := store.CheckAudit(ctx); check.Err != nil || check.Events != 4 {
+		t.Errorf("CheckAudit() = %+v", check)
+	}
+	if _, err := store.db.Exec(`DELETE FROM audit_events`); err == nil {
+		t.Error("the history is not protected any more")
+	}
+	if err := os.WriteFile(path, []byte("damaged"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Import(ctx, path); err == nil {
+		t.Error("Import() accepts a damaged copy")
+	}
+}

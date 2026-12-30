@@ -25,7 +25,7 @@ export async function keep(page: Page, title: string | RegExp) {
 }
 
 /** Confirms the plan on the page, and waits until its run has ended. */
-export async function confirm(page: Page, title: string, status = 'succeeded') {
+export async function confirm(page: Page, title: string | RegExp, status = 'succeeded') {
   await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible()
   await page.getByRole('link', { name: 'Confirm with passkey' }).click()
   await expect(page.getByRole('heading', { name: 'Confirm with your passkey' })).toBeVisible()

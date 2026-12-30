@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import { expect, type Page, test } from '@playwright/test'
 
-test('the first administrator adds a passkey, signs in, confirms a change, opens an app, patches a package, hardens the node, turns the firewall on, and restarts the node with it', async ({ page, context }) => {
+test('the first administrator adds a passkey, signs in, confirms a change, opens an app, restores another one, patches a package, hardens the node, turns the firewall on, and restarts the node with it', async ({ page, context }) => {
   const devtools = await context.newCDPSession(page)
   await devtools.send('WebAuthn.enable')
   await devtools.send('WebAuthn.addVirtualAuthenticator', {
@@ -47,6 +47,8 @@ test('the first administrator adds a passkey, signs in, confirms a change, opens
   const stranger = await page.evaluate(async () => (await fetch('/', { headers: { 'Remote-User': 'alex-example' } })).status)
   expect(stranger).toBe(401)
 
+  await restoreApp(page)
+
   // The scanner downloads its lists first.
   await page.goto('https://nodekeep.home.example.test/security')
   await page.getByRole('button', { name: 'Scan everything' }).click()
@@ -79,6 +81,9 @@ test('the first administrator adds a passkey, signs in, confirms a change, opens
   await page.getByRole('button', { name: 'Turn on the firewall' }).click()
   await keep(page)
 
+  // The node is made again from these later.
+  await backUp(page)
+
   await page.goto('https://nodekeep.home.example.test/nodes/system')
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill('cellar')
   await page.getByRole('combobox', { name: 'Time zone' }).selectOption('Europe/Lisbon')
@@ -99,6 +104,77 @@ test('the first administrator adds a passkey, signs in, confirms a change, opens
   await expect(page.getByText('The node has restarted, and everything runs again.')).toBeVisible()
 })
 
+const notes = `services:
+  notes:
+    image: busybox:1.37
+    init: true
+    mem_limit: 32m
+    command: sh -c 'date +%s.%N >> /data/index.html; exec httpd -f -p 8080 -h /data'
+    expose: [8080]
+    volumes: [data:/data]
+volumes:
+  data:
+`
+
+/** Backs up an app that writes a line on each start, and brings it back. The node is its own server for backups. */
+async function restoreApp(page: Page) {
+  await page.goto('https://nodekeep.home.example.test/add-app')
+  await page.getByRole('radio', { name: /compose/i }).check()
+  await page.getByRole('textbox', { name: 'compose.yaml' }).fill(notes)
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await page.getByRole('textbox', { name: 'Name' }).fill('Notes')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await confirm(page, 'Add Notes')
+
+  await page.goto('https://nodekeep.home.example.test/backups')
+  await page.getByRole('radio', { name: /^A server/ }).check()
+  const key = await page.getByText(/^ssh-ed25519 /).innerText()
+  await page.goto('https://nodekeep.home.example.test/nodes/add-key')
+  await page.getByRole('combobox', { name: 'User' }).selectOption('alex')
+  await page.getByRole('textbox', { name: 'Public key' }).fill(key)
+  await page.getByRole('button', { name: 'Save' }).click()
+  await confirm(page, 'Add a key for alex')
+  await page.goto('https://nodekeep.home.example.test/backups')
+  await page.getByRole('radio', { name: /^A server/ }).check()
+  await page.getByRole('textbox', { name: 'Server' }).fill('127.0.0.1')
+  await page.getByRole('textbox', { name: 'User' }).fill('alex')
+  await page.getByRole('textbox', { name: 'Folder' }).fill('backups')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await confirm(page, 'Set up backups')
+  await backUp(page)
+
+  await page.goto('https://notes.home.example.test')
+  await page.getByRole('button', { name: 'Sign in with passkey' }).click()
+  await expect(page).toHaveURL('https://notes.home.example.test/')
+  const lines = async () => {
+    await page.goto('https://notes.home.example.test')
+    return (await page.locator('body').innerText()).trim().split(/\s+/)
+  }
+  const [first] = await lines()
+  await page.goto('https://nodekeep.home.example.test/apps')
+  await page.getByRole('button', { name: 'Restart Notes' }).click()
+  await confirm(page, 'Restart Notes')
+  const second = await lines()
+  expect(second).toEqual([first, expect.anything()])
+
+  await page.goto('https://nodekeep.home.example.test/backups/notes')
+  await page.getByRole('button', { name: 'Test this backup' }).click()
+  await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible({ timeout: 60_000 })
+  await page.goto('https://nodekeep.home.example.test/backups/notes')
+  await page.getByRole('radio', { name: /^Replace/ }).check()
+  await page.getByRole('button', { name: /^Restore Notes/ }).click()
+  await confirm(page, /^Restore Notes from/)
+  const restored = await lines()
+  expect(restored).toEqual([first, expect.anything()])
+  expect(restored).not.toEqual(second)
+}
+
+async function backUp(page: Page) {
+  await page.goto('https://nodekeep.home.example.test/backups')
+  await page.getByRole('button', { name: 'Back up everything' }).click()
+  await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible({ timeout: 120_000 })
+}
+
 async function keep(page: Page) {
   await page.getByRole('link', { name: 'Confirm with passkey' }).click()
   await page.getByRole('button', { name: 'Sign in with passkey' }).click()
@@ -106,7 +182,7 @@ async function keep(page: Page) {
   await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible({ timeout: 120_000 })
 }
 
-async function confirm(page: Page, title: string) {
+async function confirm(page: Page, title: string | RegExp) {
   await page.getByRole('link', { name: 'Confirm with passkey' }).click()
   await page.getByRole('button', { name: 'Sign in with passkey' }).click()
   await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible()

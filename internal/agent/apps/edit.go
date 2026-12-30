@@ -393,6 +393,28 @@ func (f *File) ClosePorts(expose map[string][]int) {
 	}
 }
 
+// Detach removes the names that the file has chosen itself for containers, volumes, and
+// networks, so that the app can run twice.
+func (f *File) Detach() {
+	root := f.root.Content[0]
+	remove(root, "name")
+	for _, name := range f.Services() {
+		if node, err := f.service(name); err == nil {
+			remove(node, "container_name")
+		}
+	}
+	for _, kind := range []string{"volumes", "networks"} {
+		items := value(root, kind)
+		if items == nil {
+			continue
+		}
+		for i := 1; i < len(items.Content); i += 2 {
+			remove(items.Content[i], "name")
+			remove(items.Content[i], "external")
+		}
+	}
+}
+
 // Reference is a variable that a Compose file asks for.
 type Reference struct {
 	Name string

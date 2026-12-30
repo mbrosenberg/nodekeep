@@ -14,7 +14,8 @@ import (
 )
 
 // Host runs programs like the node does, but Docker Compose starts its containers in the
-// fake engine, and nothing else happens. Only the check of a Compose file is real.
+// fake engine, and nothing else happens. Only the check of a Compose file and the backups are
+// real.
 type Host struct {
 	Engine *Engine
 	// Root has the files of the node.
@@ -47,9 +48,16 @@ func (h *Host) Output(ctx context.Context, c command.Command) ([]byte, error) {
 	if slices.Contains(c.Args, "config") {
 		return command.Host{}.Output(ctx, c)
 	}
+	if isRestic(c) {
+		return command.Host{}.Output(ctx, c)
+	}
 	switch c.Args[0] {
 	case "nice":
 		return h.scan(c.Args)
+	case "umount":
+		return nil, unmount(c.Args[1])
+	case "ssh-keyscan":
+		return []byte("# " + c.Args[len(c.Args)-1] + "\n" + c.Args[len(c.Args)-1] + " ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEV4YW1wbGVFeGFtcGxlRXhhbXBsZUV4YW1wbGVFeGFt\n"), nil
 	case "apt-get", "dpkg-query", "needrestart":
 		return h.describePackages(c.Args)
 	case "sshd":
@@ -89,6 +97,8 @@ func (h *Host) Output(ctx context.Context, c command.Command) ([]byte, error) {
 // Stream implements [command.Runner].
 func (h *Host) Stream(ctx context.Context, c command.Command, yield func(string)) error {
 	switch {
+	case isRestic(c):
+		return command.Host{}.Stream(ctx, c, yield)
 	case c.Args[0] == "journalctl":
 		return journal(ctx, c.Args, yield)
 	case c.Args[0] == "apt-get":
@@ -120,6 +130,8 @@ func (h *Host) Stream(ctx context.Context, c command.Command, yield func(string)
 	}
 	return nil
 }
+
+func isRestic(c command.Command) bool { return slices.Contains(c.Args, "restic") }
 
 // resolve reads the files of a project like Docker Compose does.
 func (h *Host) resolve(ctx context.Context, c command.Command, project string) ([]*Container, error) {

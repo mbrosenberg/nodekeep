@@ -39,7 +39,13 @@ const navigation: { title: string; entries: Entry[] }[] = [
       { title: 'Secrets', icon: 'key', to: '/secrets' },
     ],
   },
-  { title: 'Protection', entries: [{ title: 'Security', icon: 'security', to: '/security', main: true }] },
+  {
+    title: 'Protection',
+    entries: [
+      { title: 'Security', icon: 'security', to: '/security', main: true },
+      { title: 'Backups', icon: 'backups', to: '/backups' },
+    ],
+  },
   {
     title: 'Operations',
     entries: [

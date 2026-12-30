@@ -386,6 +386,10 @@ func (s *service) planAppVersion(ctx context.Context, user store.User, verb, nam
 		}
 	}
 	if old, err := apps.Parse(before.Compose); err != nil || !samePins || !slices.Equal(old.Images(), file.Images()) {
+		// Another version can change the data so that the one of today does not read it any more.
+		if err := s.backupFirst(ctx, name, before.Title, plan); err != nil {
+			return nil, err
+		}
 		plan.Steps = append(plan.Steps, change.Step{Title: "Download the images", Do: func(ctx context.Context, run *change.Run) error {
 			return s.Apps.Pull(ctx, name, after, run.Log)
 		}})

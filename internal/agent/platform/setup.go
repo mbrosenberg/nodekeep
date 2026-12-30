@@ -272,6 +272,16 @@ func (p *Platform) RecoveryKey() (string, error) {
 	return strings.TrimSpace(string(key)), err
 }
 
+// SetRecoveryKey stores the recovery key of another node, which this one takes the place of.
+// Without one, it removes the key.
+func (p *Platform) SetRecoveryKey(key string) error {
+	path := filepath.Join(p.keys(), "recovery.key")
+	if key = strings.TrimSpace(key); key == "" {
+		return os.Remove(path)
+	}
+	return errors.Join(os.MkdirAll(p.keys(), 0o700), os.WriteFile(path, []byte(key+"\n"), 0o600))
+}
+
 // VaultLog is the file in which OpenBao records every request.
 func (p *Platform) VaultLog() string { return filepath.Join(p.data(OpenBao), "audit", "audit.log") }
 

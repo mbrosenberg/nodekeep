@@ -8,16 +8,17 @@ usage() {
 Install Nodekeep on this host.
 
 Usage:
-  install.sh [--version VERSION] [--archive FILE --checksums FILE] [-- SETUP_OPTION...]
+  install.sh [--version VERSION] [--archive FILE --checksums FILE] [--restore] [-- OPTION...]
 
 Options:
   --version VERSION   version to install (default: latest release)
   --archive FILE      install from this file instead of downloading it
   --checksums FILE    checksums.txt that belongs to --archive
+  --restore           bring back another node from its backups instead of setting up a new one
   --help              show this text
 
-The options after -- go to the setup, which asks for everything that they leave out.
-See: nodekeepctl setup --help
+The options after -- go to the setup or to the restoration, which ask for everything that
+they leave out. See: nodekeepctl setup --help, nodekeepctl restore --help
 EOF
 }
 
@@ -33,13 +34,17 @@ download() {
     die "Cannot download $1."
 }
 
-version='' archive='' checksums=''
+version='' archive='' checksums='' begin=setup
 while (($#)); do
   case $1 in
     --version | --archive | --checksums)
       [[ $# -ge 2 ]] || die "$1 needs a value."
       declare "${1#--}=$2"
       shift 2
+      ;;
+    --restore)
+      begin=restore
+      shift
       ;;
     -h | --help)
       usage
@@ -96,9 +101,9 @@ for _ in {1..30}; do
   if [[ -S /run/nodekeep/agent.sock ]]; then break; fi
   sleep 0.5
 done
-# With "curl | bash", the standard input is this script, so the setup asks on the terminal.
+# With "curl | bash", the standard input is this script, so the questions come on the terminal.
 if [[ ! -t 0 && -t 1 && -r /dev/tty ]]; then
-  nodekeepctl setup "$@" </dev/tty
+  nodekeepctl "$begin" "$@" </dev/tty
 else
-  nodekeepctl setup "$@"
+  nodekeepctl "$begin" "$@"
 fi

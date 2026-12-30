@@ -19,6 +19,7 @@ import (
 
 	"github.com/mbrosenberg/nodekeep/internal/agent"
 	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
+	"github.com/mbrosenberg/nodekeep/internal/agent/backup"
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
 	"github.com/mbrosenberg/nodekeep/internal/agent/compose"
 	"github.com/mbrosenberg/nodekeep/internal/agent/debian"
@@ -37,6 +38,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
 	"github.com/mbrosenberg/nodekeep/internal/agentclient"
 	"github.com/mbrosenberg/nodekeep/internal/choices"
+	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/internal/server"
 	"github.com/mbrosenberg/nodekeep/internal/server/login"
 	"github.com/mbrosenberg/nodekeep/internal/version"
@@ -56,7 +58,8 @@ type Stack struct {
 	Store    *store.Store
 	Agent    *agent.Server
 
-	stop []func()
+	changes *change.Engine
+	stop    []func()
 }
 
 // trial is how long the user can try whether signing in still works.
@@ -67,7 +70,7 @@ var trial = 3 * time.Minute
 func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err error) {
 	people := fake.NewPeople()
 	s := &Stack{Identity: fake.NewIdentity(people), Engine: fake.NewEngine(filepath.Join(dir, "volumes")), Vault: fake.NewVault(), People: people, Internet: fake.NewInternet(), Socket: filepath.Join(dir, "agent.sock")}
-	if err := addVolumes(s.Engine.Volumes); err != nil {
+	if err := addVolumes(s.Engine); err != nil {
 		return nil, err
 	}
 	s.Host = &fake.Host{Engine: s.Engine, Root: filepath.Join(dir, "node")}
@@ -99,6 +102,7 @@ func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err er
 	if err != nil {
 		return nil, err
 	}
+	s.changes = changes
 	s.stop = append(s.stop, func() { changes.Close(context.Background()) })
 	engine := docker.NewClient(engineSocket, 0)
 	services, err := s.platform(ctx, dir, engine)
@@ -122,9 +126,10 @@ func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err er
 	s.stop = append(s.stop, stop)
 	allowlist := agent.Allowlist{uint32(os.Geteuid())}
 	packages := debian.Packages{Runner: s.Host}
+	backups := &backup.Backups{Store: s.Store, Docker: engine, Platform: services, Apps: hosted, Runner: s.Host, CacheDir: filepath.Join(dir, "cache")}
 	srv := agent.NewServer(agent.Options{
 		Version: version.Get(), Allowlist: allowlist, Store: s.Store, Events: bus, Changes: changes,
-		Docker: engine, Host: collector, Platform: services, Apps: hosted, Metrics: recorder,
+		Docker: engine, Host: collector, Platform: services, Apps: hosted, Metrics: recorder, Backups: backups,
 		Packages: packages, Hardening: &hardening.Node{Root: s.Host.Root, Runner: s.Host, Packages: packages}, Trial: trial,
 		Firewall: &firewall.Firewall{File: filepath.Join(dir, "firewall.nft"), Runner: s.Host, Root: s.Host.Root, Bridges: engine.Bridges},
 		Scanner:  scanner,
@@ -160,13 +165,14 @@ func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err er
 }
 
 // addVolumes writes the files of the volumes that the fake engine has.
-func addVolumes(dir string) error {
+func addVolumes(engine *fake.Engine) error {
 	var failed error
-	for name, content := range map[string]string{
+	for path, content := range map[string]string{
 		"photos_data/settings.json": "{\n  \"language\": \"en\",\n  \"trash_days\": 30\n}\n", "photos_data/albums/holiday.txt": "12 pictures\n",
 		"recipes_data/recipes.db": "\x00\x01", "old_wiki/pages/home.md": "# Home\n", "nobody_data/left.txt": "left\n",
 	} {
-		file := filepath.Join(dir, name)
+		volume, name, _ := strings.Cut(path, "/")
+		file := filepath.Join(engine.Folder(volume), name)
 		failed = errors.Join(failed, os.MkdirAll(filepath.Dir(file), 0o750), os.WriteFile(file, []byte(content), 0o600))
 	}
 	return failed
@@ -288,6 +294,24 @@ func (s *Stack) serve(network, address string, handler http.Handler) (string, er
 func (s *Stack) run(srv *http.Server, listener net.Listener) {
 	go func() { _ = srv.Serve(listener) }()
 	s.stop = append(s.stop, func() { _ = srv.Close() })
+}
+
+// AsRoot makes a change like nodekeepctl does, and waits until it has ended.
+func (s *Stack) AsRoot(ctx context.Context, wanted *nodekeepv1.Change) error {
+	root := store.User{Subject: "root", Name: "root"}
+	plan, err := s.changes.Plan(ctx, root, wanted)
+	if err != nil {
+		return err
+	}
+	run, err := s.changes.Apply(ctx, root, plan.GetId(), func(string, time.Time) error { return nil })
+	for err == nil && run.Status == store.RunRunning {
+		time.Sleep(20 * time.Millisecond)
+		run, err = s.Store.Run(ctx, run.ID)
+	}
+	if err == nil && run.Status != store.RunSucceeded {
+		err = errors.New(run.Summary)
+	}
+	return err
 }
 
 // Close stops everything, in reverse order.

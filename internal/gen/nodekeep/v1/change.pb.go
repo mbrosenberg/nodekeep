@@ -204,6 +204,7 @@ const (
 	Topic_TOPIC_PEOPLE      Topic = 8
 	Topic_TOPIC_FIREWALL    Topic = 9
 	Topic_TOPIC_NODE        Topic = 10
+	Topic_TOPIC_BACKUPS     Topic = 11
 )
 
 // Enum value maps for Topic.
@@ -220,6 +221,7 @@ var (
 		8:  "TOPIC_PEOPLE",
 		9:  "TOPIC_FIREWALL",
 		10: "TOPIC_NODE",
+		11: "TOPIC_BACKUPS",
 	}
 	Topic_value = map[string]int32{
 		"TOPIC_UNSPECIFIED": 0,
@@ -233,6 +235,7 @@ var (
 		"TOPIC_PEOPLE":      8,
 		"TOPIC_FIREWALL":    9,
 		"TOPIC_NODE":        10,
+		"TOPIC_BACKUPS":     11,
 	}
 )
 
@@ -325,6 +328,12 @@ type Change struct {
 	//	*Change_RemoveSshKey
 	//	*Change_ControlService
 	//	*Change_CleanUp
+	//	*Change_SetBackupTarget
+	//	*Change_SkipBackupParts
+	//	*Change_BackUp
+	//	*Change_TestBackup
+	//	*Change_RestoreApp
+	//	*Change_RestoreNode
 	Change        isChange_Change `protobuf_oneof:"change"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -871,6 +880,60 @@ func (x *Change) GetCleanUp() *CleanUp {
 	return nil
 }
 
+func (x *Change) GetSetBackupTarget() *SetBackupTarget {
+	if x != nil {
+		if x, ok := x.Change.(*Change_SetBackupTarget); ok {
+			return x.SetBackupTarget
+		}
+	}
+	return nil
+}
+
+func (x *Change) GetSkipBackupParts() *SkipBackupParts {
+	if x != nil {
+		if x, ok := x.Change.(*Change_SkipBackupParts); ok {
+			return x.SkipBackupParts
+		}
+	}
+	return nil
+}
+
+func (x *Change) GetBackUp() *BackUp {
+	if x != nil {
+		if x, ok := x.Change.(*Change_BackUp); ok {
+			return x.BackUp
+		}
+	}
+	return nil
+}
+
+func (x *Change) GetTestBackup() *TestBackup {
+	if x != nil {
+		if x, ok := x.Change.(*Change_TestBackup); ok {
+			return x.TestBackup
+		}
+	}
+	return nil
+}
+
+func (x *Change) GetRestoreApp() *RestoreApp {
+	if x != nil {
+		if x, ok := x.Change.(*Change_RestoreApp); ok {
+			return x.RestoreApp
+		}
+	}
+	return nil
+}
+
+func (x *Change) GetRestoreNode() *RestoreNode {
+	if x != nil {
+		if x, ok := x.Change.(*Change_RestoreNode); ok {
+			return x.RestoreNode
+		}
+	}
+	return nil
+}
+
 type isChange_Change interface {
 	isChange_Change()
 }
@@ -1099,6 +1162,30 @@ type Change_CleanUp struct {
 	CleanUp *CleanUp `protobuf:"bytes,57,opt,name=clean_up,json=cleanUp,proto3,oneof"`
 }
 
+type Change_SetBackupTarget struct {
+	SetBackupTarget *SetBackupTarget `protobuf:"bytes,58,opt,name=set_backup_target,json=setBackupTarget,proto3,oneof"`
+}
+
+type Change_SkipBackupParts struct {
+	SkipBackupParts *SkipBackupParts `protobuf:"bytes,59,opt,name=skip_backup_parts,json=skipBackupParts,proto3,oneof"`
+}
+
+type Change_BackUp struct {
+	BackUp *BackUp `protobuf:"bytes,60,opt,name=back_up,json=backUp,proto3,oneof"`
+}
+
+type Change_TestBackup struct {
+	TestBackup *TestBackup `protobuf:"bytes,61,opt,name=test_backup,json=testBackup,proto3,oneof"`
+}
+
+type Change_RestoreApp struct {
+	RestoreApp *RestoreApp `protobuf:"bytes,62,opt,name=restore_app,json=restoreApp,proto3,oneof"`
+}
+
+type Change_RestoreNode struct {
+	RestoreNode *RestoreNode `protobuf:"bytes,63,opt,name=restore_node,json=restoreNode,proto3,oneof"`
+}
+
 func (*Change_UndoRun) isChange_Change() {}
 
 func (*Change_Restart) isChange_Change() {}
@@ -1210,6 +1297,18 @@ func (*Change_RemoveSshKey) isChange_Change() {}
 func (*Change_ControlService) isChange_Change() {}
 
 func (*Change_CleanUp) isChange_Change() {}
+
+func (*Change_SetBackupTarget) isChange_Change() {}
+
+func (*Change_SkipBackupParts) isChange_Change() {}
+
+func (*Change_BackUp) isChange_Change() {}
+
+func (*Change_TestBackup) isChange_Change() {}
+
+func (*Change_RestoreApp) isChange_Change() {}
+
+func (*Change_RestoreNode) isChange_Change() {}
 
 // Several changes happen one after the other. Only an undo needs that.
 type Several struct {
@@ -2663,7 +2762,7 @@ var File_nodekeep_v1_change_proto protoreflect.FileDescriptor
 
 const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\n" +
-	"\x18nodekeep/v1/change.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x15nodekeep/v1/app.proto\x1a\x1bnodekeep/v1/container.proto\x1a\x18nodekeep/v1/docker.proto\x1a\x1anodekeep/v1/firewall.proto\x1a\x1bnodekeep/v1/hardening.proto\x1a\x19nodekeep/v1/network.proto\x1a\x16nodekeep/v1/node.proto\x1a\x18nodekeep/v1/people.proto\x1a\x18nodekeep/v1/secret.proto\x1a\x1anodekeep/v1/security.proto\x1a\x1anodekeep/v1/settings.proto\"\xb4\x1c\n" +
+	"\x18nodekeep/v1/change.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x15nodekeep/v1/app.proto\x1a\x18nodekeep/v1/backup.proto\x1a\x1bnodekeep/v1/container.proto\x1a\x18nodekeep/v1/docker.proto\x1a\x1anodekeep/v1/firewall.proto\x1a\x1bnodekeep/v1/hardening.proto\x1a\x19nodekeep/v1/network.proto\x1a\x16nodekeep/v1/node.proto\x1a\x18nodekeep/v1/people.proto\x1a\x18nodekeep/v1/secret.proto\x1a\x1anodekeep/v1/security.proto\x1a\x1anodekeep/v1/settings.proto\"\xb3\x1f\n" +
 	"\x06Change\x121\n" +
 	"\bundo_run\x18\x01 \x01(\v2\x14.nodekeep.v1.UndoRunH\x00R\aundoRun\x127\n" +
 	"\arestart\x18\x02 \x01(\v2\x1b.nodekeep.v1.WorkloadTargetH\x00R\arestart\x121\n" +
@@ -2728,7 +2827,15 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\vadd_ssh_key\x186 \x01(\v2\x16.nodekeep.v1.AddSshKeyH\x00R\taddSshKey\x12A\n" +
 	"\x0eremove_ssh_key\x187 \x01(\v2\x19.nodekeep.v1.RemoveSshKeyH\x00R\fremoveSshKey\x12F\n" +
 	"\x0fcontrol_service\x188 \x01(\v2\x1b.nodekeep.v1.ControlServiceH\x00R\x0econtrolService\x121\n" +
-	"\bclean_up\x189 \x01(\v2\x14.nodekeep.v1.CleanUpH\x00R\acleanUpB\b\n" +
+	"\bclean_up\x189 \x01(\v2\x14.nodekeep.v1.CleanUpH\x00R\acleanUp\x12J\n" +
+	"\x11set_backup_target\x18: \x01(\v2\x1c.nodekeep.v1.SetBackupTargetH\x00R\x0fsetBackupTarget\x12J\n" +
+	"\x11skip_backup_parts\x18; \x01(\v2\x1c.nodekeep.v1.SkipBackupPartsH\x00R\x0fskipBackupParts\x12.\n" +
+	"\aback_up\x18< \x01(\v2\x13.nodekeep.v1.BackUpH\x00R\x06backUp\x12:\n" +
+	"\vtest_backup\x18= \x01(\v2\x17.nodekeep.v1.TestBackupH\x00R\n" +
+	"testBackup\x12:\n" +
+	"\vrestore_app\x18> \x01(\v2\x17.nodekeep.v1.RestoreAppH\x00R\n" +
+	"restoreApp\x12=\n" +
+	"\frestore_node\x18? \x01(\v2\x18.nodekeep.v1.RestoreNodeH\x00R\vrestoreNodeB\b\n" +
 	"\x06change\"8\n" +
 	"\aSeveral\x12-\n" +
 	"\achanges\x18\x01 \x03(\v2\x13.nodekeep.v1.ChangeR\achanges\" \n" +
@@ -2841,7 +2948,7 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\x15LOG_LEVEL_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eLOG_LEVEL_INFO\x10\x01\x12\x15\n" +
 	"\x11LOG_LEVEL_WARNING\x10\x02\x12\x13\n" +
-	"\x0fLOG_LEVEL_ERROR\x10\x03*\xda\x01\n" +
+	"\x0fLOG_LEVEL_ERROR\x10\x03*\xed\x01\n" +
 	"\x05Topic\x12\x15\n" +
 	"\x11TOPIC_UNSPECIFIED\x10\x00\x12\x0e\n" +
 	"\n" +
@@ -2856,7 +2963,8 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\x0eTOPIC_FIREWALL\x10\t\x12\x0e\n" +
 	"\n" +
 	"TOPIC_NODE\x10\n" +
-	"BEZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1b\x06proto3"
+	"\x12\x11\n" +
+	"\rTOPIC_BACKUPS\x10\vBEZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1b\x06proto3"
 
 var (
 	file_nodekeep_v1_change_proto_rawDescOnce sync.Once
@@ -2954,8 +3062,14 @@ var file_nodekeep_v1_change_proto_goTypes = []any{
 	(*RemoveSshKey)(nil),          // 78: nodekeep.v1.RemoveSshKey
 	(*ControlService)(nil),        // 79: nodekeep.v1.ControlService
 	(*CleanUp)(nil),               // 80: nodekeep.v1.CleanUp
-	(*timestamppb.Timestamp)(nil), // 81: google.protobuf.Timestamp
-	(*ClosedVulnerability)(nil),   // 82: nodekeep.v1.ClosedVulnerability
+	(*SetBackupTarget)(nil),       // 81: nodekeep.v1.SetBackupTarget
+	(*SkipBackupParts)(nil),       // 82: nodekeep.v1.SkipBackupParts
+	(*BackUp)(nil),                // 83: nodekeep.v1.BackUp
+	(*TestBackup)(nil),            // 84: nodekeep.v1.TestBackup
+	(*RestoreApp)(nil),            // 85: nodekeep.v1.RestoreApp
+	(*RestoreNode)(nil),           // 86: nodekeep.v1.RestoreNode
+	(*timestamppb.Timestamp)(nil), // 87: google.protobuf.Timestamp
+	(*ClosedVulnerability)(nil),   // 88: nodekeep.v1.ClosedVulnerability
 }
 var file_nodekeep_v1_change_proto_depIdxs = []int32{
 	6,  // 0: nodekeep.v1.Change.undo_run:type_name -> nodekeep.v1.UndoRun
@@ -3014,32 +3128,38 @@ var file_nodekeep_v1_change_proto_depIdxs = []int32{
 	78, // 53: nodekeep.v1.Change.remove_ssh_key:type_name -> nodekeep.v1.RemoveSshKey
 	79, // 54: nodekeep.v1.Change.control_service:type_name -> nodekeep.v1.ControlService
 	80, // 55: nodekeep.v1.Change.clean_up:type_name -> nodekeep.v1.CleanUp
-	4,  // 56: nodekeep.v1.Several.changes:type_name -> nodekeep.v1.Change
-	4,  // 57: nodekeep.v1.PlanChangeRequest.change:type_name -> nodekeep.v1.Change
-	12, // 58: nodekeep.v1.PlanChangeResponse.plan:type_name -> nodekeep.v1.Plan
-	12, // 59: nodekeep.v1.GetPlanResponse.plan:type_name -> nodekeep.v1.Plan
-	13, // 60: nodekeep.v1.Plan.differences:type_name -> nodekeep.v1.Difference
-	81, // 61: nodekeep.v1.Plan.expire_time:type_name -> google.protobuf.Timestamp
-	82, // 62: nodekeep.v1.Plan.closes:type_name -> nodekeep.v1.ClosedVulnerability
-	20, // 63: nodekeep.v1.ApplyPlanResponse.run:type_name -> nodekeep.v1.Run
-	0,  // 64: nodekeep.v1.Run.status:type_name -> nodekeep.v1.RunStatus
-	81, // 65: nodekeep.v1.Run.start_time:type_name -> google.protobuf.Timestamp
-	81, // 66: nodekeep.v1.Run.end_time:type_name -> google.protobuf.Timestamp
-	22, // 67: nodekeep.v1.Run.steps:type_name -> nodekeep.v1.RunStep
-	21, // 68: nodekeep.v1.Run.trial:type_name -> nodekeep.v1.Trial
-	81, // 69: nodekeep.v1.Trial.end_time:type_name -> google.protobuf.Timestamp
-	1,  // 70: nodekeep.v1.RunStep.status:type_name -> nodekeep.v1.StepStatus
-	20, // 71: nodekeep.v1.StreamRunResponse.run:type_name -> nodekeep.v1.Run
-	25, // 72: nodekeep.v1.StreamRunResponse.lines:type_name -> nodekeep.v1.RunLogLine
-	81, // 73: nodekeep.v1.RunLogLine.time:type_name -> google.protobuf.Timestamp
-	2,  // 74: nodekeep.v1.RunLogLine.level:type_name -> nodekeep.v1.LogLevel
-	28, // 75: nodekeep.v1.GetRunResultResponse.file:type_name -> nodekeep.v1.VolumePath
-	3,  // 76: nodekeep.v1.WatchEventsResponse.topics:type_name -> nodekeep.v1.Topic
-	77, // [77:77] is the sub-list for method output_type
-	77, // [77:77] is the sub-list for method input_type
-	77, // [77:77] is the sub-list for extension type_name
-	77, // [77:77] is the sub-list for extension extendee
-	0,  // [0:77] is the sub-list for field type_name
+	81, // 56: nodekeep.v1.Change.set_backup_target:type_name -> nodekeep.v1.SetBackupTarget
+	82, // 57: nodekeep.v1.Change.skip_backup_parts:type_name -> nodekeep.v1.SkipBackupParts
+	83, // 58: nodekeep.v1.Change.back_up:type_name -> nodekeep.v1.BackUp
+	84, // 59: nodekeep.v1.Change.test_backup:type_name -> nodekeep.v1.TestBackup
+	85, // 60: nodekeep.v1.Change.restore_app:type_name -> nodekeep.v1.RestoreApp
+	86, // 61: nodekeep.v1.Change.restore_node:type_name -> nodekeep.v1.RestoreNode
+	4,  // 62: nodekeep.v1.Several.changes:type_name -> nodekeep.v1.Change
+	4,  // 63: nodekeep.v1.PlanChangeRequest.change:type_name -> nodekeep.v1.Change
+	12, // 64: nodekeep.v1.PlanChangeResponse.plan:type_name -> nodekeep.v1.Plan
+	12, // 65: nodekeep.v1.GetPlanResponse.plan:type_name -> nodekeep.v1.Plan
+	13, // 66: nodekeep.v1.Plan.differences:type_name -> nodekeep.v1.Difference
+	87, // 67: nodekeep.v1.Plan.expire_time:type_name -> google.protobuf.Timestamp
+	88, // 68: nodekeep.v1.Plan.closes:type_name -> nodekeep.v1.ClosedVulnerability
+	20, // 69: nodekeep.v1.ApplyPlanResponse.run:type_name -> nodekeep.v1.Run
+	0,  // 70: nodekeep.v1.Run.status:type_name -> nodekeep.v1.RunStatus
+	87, // 71: nodekeep.v1.Run.start_time:type_name -> google.protobuf.Timestamp
+	87, // 72: nodekeep.v1.Run.end_time:type_name -> google.protobuf.Timestamp
+	22, // 73: nodekeep.v1.Run.steps:type_name -> nodekeep.v1.RunStep
+	21, // 74: nodekeep.v1.Run.trial:type_name -> nodekeep.v1.Trial
+	87, // 75: nodekeep.v1.Trial.end_time:type_name -> google.protobuf.Timestamp
+	1,  // 76: nodekeep.v1.RunStep.status:type_name -> nodekeep.v1.StepStatus
+	20, // 77: nodekeep.v1.StreamRunResponse.run:type_name -> nodekeep.v1.Run
+	25, // 78: nodekeep.v1.StreamRunResponse.lines:type_name -> nodekeep.v1.RunLogLine
+	87, // 79: nodekeep.v1.RunLogLine.time:type_name -> google.protobuf.Timestamp
+	2,  // 80: nodekeep.v1.RunLogLine.level:type_name -> nodekeep.v1.LogLevel
+	28, // 81: nodekeep.v1.GetRunResultResponse.file:type_name -> nodekeep.v1.VolumePath
+	3,  // 82: nodekeep.v1.WatchEventsResponse.topics:type_name -> nodekeep.v1.Topic
+	83, // [83:83] is the sub-list for method output_type
+	83, // [83:83] is the sub-list for method input_type
+	83, // [83:83] is the sub-list for extension type_name
+	83, // [83:83] is the sub-list for extension extendee
+	0,  // [0:83] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_change_proto_init() }
@@ -3048,6 +3168,7 @@ func file_nodekeep_v1_change_proto_init() {
 		return
 	}
 	file_nodekeep_v1_app_proto_init()
+	file_nodekeep_v1_backup_proto_init()
 	file_nodekeep_v1_container_proto_init()
 	file_nodekeep_v1_docker_proto_init()
 	file_nodekeep_v1_firewall_proto_init()
@@ -3115,6 +3236,12 @@ func file_nodekeep_v1_change_proto_init() {
 		(*Change_RemoveSshKey)(nil),
 		(*Change_ControlService)(nil),
 		(*Change_CleanUp)(nil),
+		(*Change_SetBackupTarget)(nil),
+		(*Change_SkipBackupParts)(nil),
+		(*Change_BackUp)(nil),
+		(*Change_TestBackup)(nil),
+		(*Change_RestoreApp)(nil),
+		(*Change_RestoreNode)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

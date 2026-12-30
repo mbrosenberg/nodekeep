@@ -161,6 +161,29 @@ hardened() {
   rm -rf -- "$work"
 }
 
+# Makes the node new again, except for the settings of Debian, and brings back Nodekeep and
+# the apps from the backups that the test in the browser has made.
+rebuild() {
+  local data=/var/lib/docker/volumes/notes_data/_data/index.html old key=/root/recovery.key
+  old=$(head -n 1 "$data")
+  cp /var/lib/nodekeep/keys/recovery.key "$key"
+  # The key lets the node in at the server with the backups, which is the node itself.
+  systemctl disable --quiet --now nodekeep-agent nodekeep-firewall
+  nft list tables | sed -n 's/^table \(.* nodekeep.*\)/delete table \1/p' | nft -f -
+  docker ps --all --quiet | xargs docker rm --force >/dev/null
+  docker volume ls --quiet | xargs docker volume rm >/dev/null
+  docker network prune --force >/dev/null
+  rm -rf /var/lib/nodekeep /var/cache/nodekeep /etc/systemd/system/nodekeep-* /usr/local/bin/nodekeep*
+  systemctl daemon-reload
+  expect "The installer restores the node" bash "$files/install.sh" --archive "$files"/nodekeep_*.tar.gz --checksums "$files/checksums.txt" --restore -- \
+    --from sftp://alex@127.0.0.1/backups --recovery-key-file "$key"
+  expect "The data of the app is back" prints "$old" head -n 1 "$data"
+  expect "The app runs" within 60 prints running health notes-notes
+  # shellcheck disable=SC2016 # The other shell replaces it.
+  expect "The people are back" bash -c 'nodekeepctl passkey alex-example | grep "https://id.$1/lc/"' _ "$domain"
+  expect "The firewall is back" within 30 systemctl is-active nodekeep-firewall.service
+}
+
 # Prints the address of the node at home.
 node_address() { ip -4 route get 192.0.2.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p'; }
 
@@ -244,7 +267,7 @@ diagnose() {
   exit 1
 }
 case ${1:-} in
-  prepare | link | check | restarted | patched | hardened | closed | diagnose) "$1" ;;
+  prepare | link | check | restarted | patched | hardened | closed | rebuild | diagnose) "$1" ;;
   install) install_nodekeep ;;
   *) exit 2 ;;
 esac

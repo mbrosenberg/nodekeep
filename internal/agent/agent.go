@@ -14,6 +14,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
+	"github.com/mbrosenberg/nodekeep/internal/agent/backup"
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
 	"github.com/mbrosenberg/nodekeep/internal/agent/debian"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
@@ -56,6 +57,7 @@ type Options struct {
 	Platform *platform.Platform
 	Apps     *apps.Apps
 	Metrics  *metrics.Recorder
+	Backups  *backup.Backups
 	Scanner  *scan.Scanner
 	Packages debian.Packages
 	Firewall *firewall.Firewall
@@ -107,6 +109,7 @@ func NewServer(opts Options) *Server {
 	s.registerPeople()
 	s.registerFirewall()
 	s.registerNode()
+	s.registerBackups()
 
 	mux := http.NewServeMux()
 	options := connect.WithHandlerOptions(connect.WithInterceptors(errorInterceptor{}), connect.WithReadMaxBytes(maxRequestBytes))

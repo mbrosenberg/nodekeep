@@ -1,0 +1,13 @@
+name: Restic
+description: Installs restic, because the version of the runner is too old for the tests
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        curl --fail --silent --show-error --location --retry 3 --output restic.bz2 \
+          https://github.com/restic/restic/releases/download/v0.18.1/restic_0.18.1_linux_amd64.bz2
+        sha256sum --check --quiet <<<'680838f19d67151adba227e1570cdd8af12c19cf1735783ed1ba928bc41f363d  restic.bz2'
+        bunzip2 restic.bz2
+        sudo install -m 0755 restic /usr/local/bin/restic
+        rm restic

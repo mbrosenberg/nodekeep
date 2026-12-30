@@ -240,6 +240,54 @@ func TestDefine(t *testing.T) {
 	}
 }
 
+// TestDetach makes a file of which a second app can start next to the first one.
+func TestDetach(t *testing.T) {
+	file, err := Parse(`name: links
+services:
+  web: {image: 'a:1', container_name: links, volumes: ['data:/d']}
+volumes:
+  data: {name: links_data, external: true}
+networks:
+  default: {name: links}
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file.Detach()
+	if text := file.String(); strings.Contains(text, "links") || strings.Contains(text, "external") || !strings.Contains(text, "data:/d") {
+		t.Errorf("the file is\n%s", text)
+	}
+}
+
+// TestDefineData finds what a backup of an app needs.
+func TestDefineData(t *testing.T) {
+	if exec.Command("docker", "compose", "version").Run() != nil {
+		t.Skip("Docker Compose is not installed")
+	}
+	c := &compose.Compose{Dir: t.TempDir(), RuntimeDir: t.TempDir(), Runner: command.Host{}}
+	a := &Apps{Compose: c, Platform: &platform.Platform{Dir: c.Dir, SocketDir: "/run/nodekeep", Compose: c}, resolved: newResolutions()}
+	_, got, err := a.Define(t.Context(), "links", `services:
+  web:
+    image: a:1
+    volumes: [data:/data, old:/old, ./own:/own, /srv/media:/media, /srv/books:/books:ro, /etc:/etc]
+  worker:
+    image: a:1
+    volumes: [data:/data, /srv/media:/media:ro]
+volumes:
+  data:
+  old: {external: true, name: archive}
+`, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []Volume{{Key: "data", Name: "links_data"}, {Key: "old", Name: "archive", External: true}}; !slices.Equal(got.Volumes, want) {
+		t.Errorf("volumes = %+v", got.Volumes)
+	}
+	if want := []Folder{{Path: "/etc", System: true}, {Path: "/srv/books", ReadOnly: true}, {Path: "/srv/media"}}; !slices.Equal(got.Folders, want) {
+		t.Errorf("folders = %+v", got.Folders)
+	}
+}
+
 func TestReplaceImage(t *testing.T) {
 	const compose = `# My app
 x-base: &base

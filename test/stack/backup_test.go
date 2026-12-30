@@ -1,0 +1,298 @@
+package stack
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"connectrpc.com/connect"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
+	"github.com/mbrosenberg/nodekeep/internal/agent/store"
+	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
+	"github.com/mbrosenberg/nodekeep/test/fake"
+)
+
+// portable is the disk that the fake node has not mounted.
+const portable = "5a1e0f6c-0000-4000-8000-0000000000aa"
+
+func onDisk(path string) *nodekeepv1.BackupTarget {
+	return &nodekeepv1.BackupTarget{Place: &nodekeepv1.BackupTarget_Folder{Folder: &nodekeepv1.BackupFolder{Disk: portable, Path: path}}}
+}
+
+func setTarget(target *nodekeepv1.SetBackupTarget) *nodekeepv1.Change {
+	return &nodekeepv1.Change{Change: &nodekeepv1.Change_SetBackupTarget{SetBackupTarget: target}}
+}
+
+func backUp(items ...string) *nodekeepv1.Change {
+	return &nodekeepv1.Change{Change: &nodekeepv1.Change_BackUp{BackUp: &nodekeepv1.BackUp{Items: items}}}
+}
+
+func restoreApp(id string, beside bool) *nodekeepv1.Change {
+	return &nodekeepv1.Change{Change: &nodekeepv1.Change_RestoreApp{RestoreApp: &nodekeepv1.RestoreApp{Id: id, Beside: beside}}}
+}
+
+func (b *browser) backups() *nodekeepv1.GetBackupsResponse {
+	b.Helper()
+	response, err := b.api.GetBackups(b.Context(), connect.NewRequest(&nodekeepv1.GetBackupsRequest{}))
+	if err != nil {
+		b.Fatal(err)
+	}
+	return response.Msg
+}
+
+// saved returns the backups of an item, newest first.
+func (b *browser) saved(name string) []*nodekeepv1.Backup {
+	b.Helper()
+	for _, item := range b.backups().GetItems() {
+		if item.GetName() == name {
+			return item.GetBackups()
+		}
+	}
+	return nil
+}
+
+// withBackups is admin with a place for backups, and a file of an app to write and read.
+func withBackups(t *testing.T) (_ *Stack, _ *browser, photo string) {
+	t.Helper()
+	s, b := admin(t)
+	b.must(setTarget(&nodekeepv1.SetBackupTarget{Target: onDisk("/nodekeep")}))
+	return s, b, filepath.Join(s.Engine.Folder("photos_data"), "albums", "holiday.txt")
+}
+
+func write(t *testing.T, file, content string) {
+	t.Helper()
+	if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func read(file string) string {
+	content, _ := os.ReadFile(file)
+	return string(content)
+}
+
+func TestSetUpBackups(t *testing.T) {
+	s, b := admin(t)
+	if got := b.backups(); got.GetTarget() != nil || len(got.GetItems()) != 3 {
+		t.Errorf("backups = %v", got)
+	}
+	b.refused(backUp())
+	for name, target := range map[string]*nodekeepv1.BackupTarget{
+		"No place":     {},
+		"Unknown disk": {Place: &nodekeepv1.BackupTarget_Folder{Folder: &nodekeepv1.BackupFolder{Disk: "other", Path: "/x"}}},
+		"Own folder":   {Place: &nodekeepv1.BackupTarget_Folder{Folder: &nodekeepv1.BackupFolder{Path: s.Host.Root + "/../state/backups"}}},
+		"Option":       {Place: &nodekeepv1.BackupTarget_Server{Server: &nodekeepv1.BackupServer{Host: "-oProxyCommand=x", User: "backup", Path: "x"}}},
+		"No key":       {Place: &nodekeepv1.BackupTarget_Bucket{Bucket: &nodekeepv1.BackupBucket{Endpoint: "s3.example.net", Name: "backups"}}},
+		"Password":     {Place: &nodekeepv1.BackupTarget_RestUrl{RestUrl: "https://alex:secret@backup.example.net"}},
+	} {
+		t.Run(name, func(*testing.T) { b.refused(setTarget(&nodekeepv1.SetBackupTarget{Target: target})) })
+	}
+	options, err := b.api.GetBackupOptions(t.Context(), connect.NewRequest(&nodekeepv1.GetBackupOptionsRequest{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if disks := options.Msg.GetDisks(); len(disks) != 1 || disks[0].GetId() != portable || disks[0].GetTitle() != "USB disk backup" || !strings.HasPrefix(options.Msg.GetPublicKey(), "ssh-ed25519 ") {
+		t.Errorf("options = %v", options.Msg)
+	}
+	plan := b.plan(setTarget(&nodekeepv1.SetBackupTarget{Target: &nodekeepv1.BackupTarget{Place: &nodekeepv1.BackupTarget_Server{Server: &nodekeepv1.BackupServer{Host: "backup.example.net", User: "backup", Path: "nodekeep"}}}}))
+	if !slices.ContainsFunc(plan.GetDifferences(), func(d *nodekeepv1.Difference) bool { return strings.HasPrefix(d.GetAfter(), "SHA256:") }) {
+		t.Errorf("the plan does not show the key of the server: %v", plan)
+	}
+
+	run := b.must(setTarget(&nodekeepv1.SetBackupTarget{Target: onDisk("nodekeep")}))
+	result, err := b.api.GetRunResult(t.Context(), connect.NewRequest(&nodekeepv1.GetRunResultRequest{RunId: run.GetId()}))
+	if err != nil || result.Msg.GetValue() != "fake-recovery-key" {
+		t.Errorf("result = %v, %v", result, err)
+	}
+	if got := b.backups().GetTarget().GetTitle(); got != "/nodekeep on USB disk backup" {
+		t.Errorf("target = %q", got)
+	}
+	b.must(setTarget(&nodekeepv1.SetBackupTarget{}))
+	if got := b.backups().GetTarget(); got != nil {
+		t.Errorf("target = %v", got)
+	}
+}
+
+func TestBackUpAndRestore(t *testing.T) {
+	s, b, photo := withBackups(t)
+	before := read(photo)
+	b.must(backUp())
+	for _, item := range b.backups().GetItems() {
+		if len(item.GetBackups()) != 1 || item.GetProblem() != "" {
+			t.Errorf("item = %v", item)
+		}
+	}
+	if db := s.Engine.Find("photos-db"); db.Pauses() != 1 || db.Paused {
+		t.Errorf("the database stood still %d times, and stands still: %v", db.Pauses(), db.Paused)
+	}
+	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(s.Host.Root), "run", "backup*")); len(left) > 0 {
+		t.Errorf("left behind: %q", left)
+	}
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_TestBackup{TestBackup: &nodekeepv1.TestBackup{}}})
+	if test := b.saved("@node")[0]; test.GetTestTime() == nil || test.GetTestProblem() != "" {
+		t.Errorf("the test of the node = %v", test)
+	}
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_TestBackup{TestBackup: &nodekeepv1.TestBackup{Id: b.saved("photos")[0].GetId()}}})
+
+	late := filepath.Join(filepath.Dir(photo), "late.txt")
+	write(t, photo, "damaged")
+	write(t, late, "late")
+	s.Vault.Set("apps/photos", map[string]string{"DB_PASSWORD": "another"})
+	run := b.must(restoreApp(b.saved("photos")[0].GetId(), false))
+	if read(photo) != before || read(late) != "" {
+		t.Errorf("after the restoration, the files have %q and %q", read(photo), read(late))
+	}
+	if got := s.Vault.Get("apps/photos")["DB_PASSWORD"]; got != "fake-password" {
+		t.Errorf("the password is %q", got)
+	}
+	if !s.Engine.Find("photos-web").Running {
+		t.Error("the app does not run")
+	}
+	if saved := b.saved("photos"); len(saved) != 2 || !saved[0].GetBeforeChange() {
+		t.Errorf("backups = %v", saved)
+	}
+	b.undo(run)
+	if read(photo) != "damaged" || read(late) != "late" {
+		t.Errorf("after the undo, the files have %q and %q", read(photo), read(late))
+	}
+}
+
+func TestRestoreThatFails(t *testing.T) {
+	s, b, photo := withBackups(t)
+	b.must(backUp("photos"))
+	write(t, photo, "today")
+	s.Engine.Break("ghcr.io/example/photos:2.4.0")
+	id := b.begin(b.plan(restoreApp(b.saved("photos")[0].GetId(), false)))
+	run, _ := b.follow(id)
+	if run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || read(photo) != "today" {
+		t.Errorf("run = %v, and the file has %q", run, read(photo))
+	}
+}
+
+func TestRestoreBeside(t *testing.T) {
+	s, b, photo := withBackups(t)
+	b.must(backUp("photos"))
+	write(t, photo, "today")
+	run := b.must(restoreApp(b.saved("photos")[0].GetId(), true))
+	copied := filepath.Join(s.Engine.Folder("photos-restored_data"), "albums", "holiday.txt")
+	if read(photo) != "today" || read(copied) != "12 pictures\n" {
+		t.Errorf("the files have %q and %q", read(photo), read(copied))
+	}
+	app := b.app("photos-restored")
+	if len(app.GetRoutes()) != 1 || app.GetRoutes()[0].GetHost() != "photos-restored.home.example.dev" || !slices.Equal(app.GetRoutes()[0].GetGroups(), []string{platform.AdminGroup}) {
+		t.Errorf("app = %v", app)
+	}
+	b.undo(run)
+	if s.Engine.Find("photos-web") == nil || s.Engine.Find("photos-restored-web-1") != nil {
+		t.Error("the undo has not removed the copy alone")
+	}
+}
+
+func TestRestoreRemovedApp(t *testing.T) {
+	s, b, photo := withBackups(t)
+	b.must(backUp("photos"))
+	b.must(removeApp("photos", true))
+	_ = os.RemoveAll(filepath.Dir(s.Engine.Folder("photos_data")))
+	b.must(restoreApp(b.saved("photos")[0].GetId(), false))
+	if app := b.app("photos"); len(app.GetRoutes()) != 1 || read(photo) != "12 pictures\n" {
+		t.Errorf("app = %v, and the file has %q", app, read(photo))
+	}
+}
+
+func TestBackupLeavesOutParts(t *testing.T) {
+	_, b, photo := withBackups(t)
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_SkipBackupParts{SkipBackupParts: &nodekeepv1.SkipBackupParts{App: "photos", Parts: []string{"photos_data"}}}})
+	parts, err := b.api.GetBackupParts(t.Context(), connect.NewRequest(&nodekeepv1.GetBackupPartsRequest{App: "photos"}))
+	if err != nil || len(parts.Msg.GetParts()) != 1 || !parts.Msg.GetParts()[0].GetSkipped() {
+		t.Errorf("parts = %v, %v", parts, err)
+	}
+	b.must(backUp("photos"))
+	write(t, photo, "today")
+	plan := b.plan(restoreApp(b.saved("photos")[0].GetId(), false))
+	if !slices.ContainsFunc(plan.GetWarnings(), func(warning string) bool { return strings.Contains(warning, "photos_data") }) {
+		t.Errorf("warnings = %q", plan.GetWarnings())
+	}
+	b.confirm(plan)
+	if read(photo) != "today" {
+		t.Errorf("the file has %q", read(photo))
+	}
+}
+
+func TestBackupBeforePatch(t *testing.T) {
+	_, b, _ := withBackups(t)
+	app := b.app("photos")
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_EditApp{EditApp: &nodekeepv1.EditApp{Name: "photos", Version: app.GetVersion(), Compose: strings.Replace(app.GetCompose(), "photos:2.4.0", "photos:2.5.0", 1)}}})
+	if saved := b.saved("photos"); len(saved) != 1 || !saved[0].GetBeforeChange() {
+		t.Errorf("backups = %v", saved)
+	}
+}
+
+func TestBackupThatFails(t *testing.T) {
+	s, b, _ := withBackups(t)
+	if err := os.RemoveAll(s.Host.Disk(portable)); err != nil {
+		t.Fatal(err)
+	}
+	run, _ := b.apply(backUp("photos"))
+	if run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED {
+		t.Errorf("run = %v", run)
+	}
+	for _, item := range b.backups().GetItems() {
+		if (item.GetProblem() != "") != (item.GetName() == "photos") {
+			t.Errorf("item = %v", item)
+		}
+	}
+	if s.Engine.Find("photos-db").Paused {
+		t.Error("the app stands still")
+	}
+}
+
+// TestRestoreNode loses a node with everything on it, and brings it back on another one.
+func TestRestoreNode(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	begin := func() *Stack {
+		s, err := Start(t.Context(), dir, "", fstest.MapFS{"index.html": {}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(s.Close)
+		return s
+	}
+	s := begin()
+	b := open(t, s, fake.Alex)
+	b.visit("/auth/login")
+	b.must(setTarget(&nodekeepv1.SetBackupTarget{Target: onDisk("nodekeep")}))
+	photo := filepath.Join(s.Engine.Folder("photos_data"), "albums", "holiday.txt")
+	write(t, photo, "24 pictures")
+	b.must(backUp())
+	b.refused(&nodekeepv1.Change{Change: &nodekeepv1.Change_RestoreNode{RestoreNode: &nodekeepv1.RestoreNode{}}})
+	s.Close()
+	for _, gone := range []string{"state", "volumes", "docker.sock", "agent.sock"} {
+		if err := os.RemoveAll(filepath.Join(dir, gone)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	s = begin()
+	for kind, name := range map[string]string{platform.KindSettings: "settings", platform.KindApp: "photos"} {
+		if err := store.Remove(t.Context(), s.Store, actor, kind, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.Vault.Set("apps/photos", map[string]string{"DB_PASSWORD": "fake-password"})
+	b = open(t, s, fake.Alex)
+	if err := s.AsRoot(t.Context(), &nodekeepv1.Change{Change: &nodekeepv1.Change_RestoreNode{RestoreNode: &nodekeepv1.RestoreNode{Source: &nodekeepv1.SetBackupTarget{Target: onDisk("nodekeep"), RecoveryKey: "fake-recovery-key"}}}}); err != nil {
+		t.Fatal(err)
+	}
+	b.visit("/auth/login")
+	if read(photo) != "24 pictures" || b.app("photos").GetTitle() != "Photos" || len(b.saved("@node")) != 1 {
+		t.Errorf("the file has %q, and the backups are %v", read(photo), b.backups())
+	}
+	if _, err := s.Store.VerifyAudit(t.Context()); err != nil {
+		t.Error(err)
+	}
+}

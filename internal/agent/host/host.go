@@ -338,3 +338,12 @@ func Statfs(path string) (Filesystem, error) {
 	size := uint64(stat.Bsize)
 	return Filesystem{Total: stat.Blocks * size, Available: uint64(stat.Bavail) * size}, nil
 }
+
+// OnOtherDisk reports whether two paths are on different filesystems.
+func OnOtherDisk(a, b string) (bool, error) {
+	var first, second syscall.Stat_t
+	if err := errors.Join(syscall.Stat(a, &first), syscall.Stat(b, &second)); err != nil {
+		return false, err
+	}
+	return first.Dev != second.Dev, nil
+}

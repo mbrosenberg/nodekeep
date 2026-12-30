@@ -104,7 +104,7 @@ func TestVolumeFiles(t *testing.T) {
 		return &nodekeepv1.Change{Change: &nodekeepv1.Change_ChangeFile{ChangeFile: file}}
 	}
 	read := func(name string) string {
-		content, _ := os.ReadFile(filepath.Join(s.Engine.Volumes, "photos_data", name))
+		content, _ := os.ReadFile(filepath.Join(s.Engine.Folder("photos_data"), name))
 		return string(content)
 	}
 	before := read("settings.json")
@@ -131,7 +131,7 @@ func TestVolumeFiles(t *testing.T) {
 	}
 
 	plan := b.plan(change(&nodekeepv1.ChangeFile{Path: "late.txt", To: &nodekeepv1.ChangeFile_Content{Content: []byte("mine")}}))
-	if err := os.WriteFile(filepath.Join(s.Engine.Volumes, "photos_data", "late.txt"), []byte("of the app"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(s.Engine.Folder("photos_data"), "late.txt"), []byte("of the app"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if run := b.confirm(plan); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || read("late.txt") != "of the app" {

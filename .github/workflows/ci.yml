@@ -27,6 +27,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      - uses: ./.github/actions/restic
       # The web interface is not built here. The Go code must compile and pass its
       # tests in a fresh checkout; the web job covers the interface.
       - run: make lint-go
@@ -76,6 +77,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      - uses: ./.github/actions/restic
       - run: make web-verify
       - run: pnpm --dir web exec playwright install --with-deps chromium
       - run: pnpm --dir web e2e

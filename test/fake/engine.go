@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"io"
@@ -25,6 +26,7 @@ import (
 type Container struct {
 	Name, Image, Project, Service string
 	Running, Paused               bool
+	pauses                        int
 	// Broken containers become unhealthy after each start.
 	Broken bool
 	Memory uint64
@@ -60,6 +62,9 @@ func imageID(name string) string {
 func identifier(name string) string {
 	return fmt.Sprintf("%x", name) + strings.Repeat("0", 64-2*len(name))
 }
+
+// Pauses returns how often the container has stood still.
+func (c *Container) Pauses() int { return c.pauses }
 
 func (c *Container) health() string {
 	switch {
@@ -99,6 +104,7 @@ func (c *Container) start() {
 type Engine struct {
 	// pruned tells that nothing remains of builds.
 	pruned     bool
+	broken     string
 	mu         sync.Mutex
 	Containers []*Container
 	// Images are the names of images that no container has to use.
@@ -139,6 +145,16 @@ func NewEngine(volumes string) *Engine {
 	return e
 }
 
+// Break makes all containers with an image unhealthy that start from now on.
+func (e *Engine) Break(image string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.broken = image
+}
+
+// Folder returns where the files of a volume are.
+func (e *Engine) Folder(volume string) string { return filepath.Join(e.Volumes, volume, "_data") }
+
 func (e *Engine) find(name string) *Container {
 	for _, c := range e.Containers {
 		if c.Name == name || c.ID() == name {
@@ -161,6 +177,11 @@ func (e *Engine) up(project string, wanted []*Container, log func(string)) error
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for _, c := range wanted {
+		for _, volume := range c.Volumes {
+			if err := os.MkdirAll(e.Folder(volume), 0o750); err != nil {
+				return err
+			}
+		}
 		for _, network := range c.Networks {
 			if _, ok := e.networks[network]; !ok {
 				if !strings.HasPrefix(network, project+"_") {
@@ -177,6 +198,7 @@ func (e *Engine) up(project string, wanted []*Container, log func(string)) error
 			log("Container " + c.Name + " Running")
 			continue
 		}
+		c.Broken = c.Broken || c.Image == e.broken
 		c.start()
 		if old == nil {
 			e.Containers = append(e.Containers, c)
@@ -379,12 +401,21 @@ func (e *Engine) usage(w http.ResponseWriter, kind string) {
 func (e *Engine) describe(volume string) map[string]any {
 	project, _, _ := strings.Cut(volume, "_")
 	return map[string]any{
-		"Name": volume, "Driver": "local", "Mountpoint": filepath.Join(e.Volumes, volume), "CreatedAt": time.Unix(1790000000, 0),
+		"Name": volume, "Driver": "local", "Mountpoint": e.Folder(volume), "CreatedAt": time.Unix(1790000000, 0),
 		"Labels": map[string]string{"com.docker.compose.project": project},
 	}
 }
 
 func (e *Engine) volume(w http.ResponseWriter, r *http.Request, name string) {
+	if name == "create" {
+		var body struct{ Name string }
+		if err := errors.Join(json.NewDecoder(r.Body).Decode(&body), os.MkdirAll(e.Folder(body.Name), 0o750)); err != nil {
+			respond(w, http.StatusInternalServerError, map[string]string{"message": err.Error()})
+			return
+		}
+		respond(w, http.StatusCreated, e.describe(body.Name))
+		return
+	}
 	if name == "" {
 		volumes := []map[string]any{}
 		entries, _ := os.ReadDir(e.Volumes)
@@ -473,7 +504,7 @@ func (e *Engine) container(w http.ResponseWriter, r *http.Request, c *Container,
 		}
 		mounts := []map[string]any{}
 		for _, volume := range c.Volumes {
-			mounts = append(mounts, map[string]any{"Type": "volume", "Name": volume, "Source": filepath.Join(e.Volumes, volume), "Destination": "/data", "RW": true})
+			mounts = append(mounts, map[string]any{"Type": "volume", "Name": volume, "Source": e.Folder(volume), "Destination": "/data", "RW": true})
 		}
 		respond(w, http.StatusOK, map[string]any{
 			"Image": imageID(c.Image), "RestartCount": 0,
@@ -496,6 +527,9 @@ func (e *Engine) container(w http.ResponseWriter, r *http.Request, c *Container,
 		respond(w, http.StatusCreated, map[string]string{"Id": id})
 	case "rename":
 		c.Name = r.URL.Query().Get("name")
+		w.WriteHeader(http.StatusNoContent)
+	case "pause":
+		c.Paused, c.pauses = true, c.pauses+1
 		w.WriteHeader(http.StatusNoContent)
 	case "unpause":
 		c.Paused, c.started = false, time.Now()

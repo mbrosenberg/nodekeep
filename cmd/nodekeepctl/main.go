@@ -24,6 +24,7 @@ const usage = `nodekeepctl sets up and examines Nodekeep on the host itself.
 
 Usage:
   nodekeepctl setup [--domain DOMAIN] [OPTIONS]
+  nodekeepctl restore [--from PLACE] [OPTIONS]
   nodekeepctl passkey [USERNAME] [--socket PATH]
   nodekeepctl doctor [--socket PATH]
   nodekeepctl history [--socket PATH] [--limit N]
@@ -31,6 +32,7 @@ Usage:
 
 Commands:
   setup     Install the platform, or continue an earlier attempt
+  restore   Bring back a whole node from its backups, on a new one
   passkey   Let somebody who has lost all passkeys add a new one
   doctor    Show whether the parts of Nodekeep work
   history   Show the latest changes
@@ -68,6 +70,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 	switch args[0] {
 	case "setup":
 		return setup(args[1:], os.Stdin, stdout, stderr)
+	case "restore":
+		return restore(args[1:], os.Stdin, stdout, stderr)
 	case "passkey":
 		return passkey(args[1:], stdout, stderr)
 	}
