@@ -38,7 +38,11 @@ CREATE TABLE runs (
     recovery    TEXT NOT NULL DEFAULT '',
     -- The start of the node that a restart ends, after which the run goes on. Empty for a
     -- run that does not restart the node.
-    boot        TEXT NOT NULL DEFAULT ''
+    boot        TEXT NOT NULL DEFAULT '',
+    -- The run that has started this one, if any did.
+    parent      TEXT NOT NULL DEFAULT '',
+    -- Name of the job whose run this is. Empty for all other runs.
+    job         TEXT NOT NULL DEFAULT ''
 ) STRICT;
 
 CREATE TABLE run_lines (

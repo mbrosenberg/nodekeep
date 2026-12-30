@@ -3,7 +3,6 @@ package playbook
 
 import (
 	"errors"
-	"fmt"
 	"io"
 	"regexp"
 	"slices"
@@ -50,6 +49,8 @@ var keywords = []string{
 var (
 	validVariable = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
 	secretName    = regexp.MustCompile(`(?i)(password|passwd|secret|token|api_?key|private_?key)`)
+	// program is a lookup that runs a program, also during a check.
+	program = regexp.MustCompile(`with_pipe|(lookup|query|q)\(\s*\\?['"](ansible\.(builtin|legacy)\.)?pipe\b`)
 	// otherFile are modules that read another file, which nobody has seen and agreed to.
 	otherFile = regexp.MustCompile(`^(ansible\.(builtin|legacy)\.)?(include|import)_(playbook|role|tasks|vars)$|^(ansible\.(builtin|legacy)\.)?include$`)
 )
@@ -70,6 +71,9 @@ func Read(content string) (Playbook, error) {
 	}
 	if decoder.Decode(new(yaml.Node)) == nil {
 		return playbook, fault.New("A playbook is a single document.")
+	}
+	if program.MatchString(content) {
+		return playbook, fault.New("The lookup pipe is not possible, because it would run a program during a check. Use a task with ansible.builtin.command.")
 	}
 	for i, play := range plays {
 		if err := playbook.readPlay(i, play); err != nil {
@@ -95,7 +99,7 @@ func (p *Playbook) readPlay(index int, play map[string]yaml.Node) error {
 	if _, ok := play["vars_prompt"]; ok {
 		return fault.New("vars_prompt is not possible, because nobody can answer.")
 	}
-	if err := checkMode(0, play); err != nil {
+	if err := checkMode(play); err != nil {
 		return err
 	}
 	if hosts != "localhost" && hosts != "all" {
@@ -148,19 +152,16 @@ func (p *Playbook) readTasks(list *yaml.Node) error {
 }
 
 // checkMode refuses to change something during a check, which needs no passkey.
-func checkMode(line int, item map[string]yaml.Node) error {
+func checkMode(item map[string]yaml.Node) error {
 	mode, ok := item["check_mode"]
 	if value := false; !ok || mode.Decode(&value) == nil && value {
 		return nil
 	}
-	if line == 0 {
-		line = mode.Line
-	}
-	return fault.Newf("Line %d would change something during a check. Remove check_mode.", line)
+	return fault.Newf("Line %d would change something during a check. Remove check_mode.", mode.Line)
 }
 
 func (p *Playbook) readTask(line int, task map[string]yaml.Node) error {
-	if err := checkMode(line, task); err != nil {
+	if err := checkMode(task); err != nil {
 		return err
 	}
 	if _, ok := task["block"]; ok {
@@ -218,7 +219,7 @@ func CheckVariables(values map[string]string) error {
 			return fault.Newf("The value of %s must not be a template.", name)
 		}
 		if len(value) > 4<<10 {
-			return fault.New(fmt.Sprintf("The value of %s is too long.", name))
+			return fault.Newf("The value of %s is too long.", name)
 		}
 	}
 	return nil

@@ -92,7 +92,10 @@ func (s *service) planPatches(ctx context.Context, user store.User, c *nodekeepv
 	if err != nil {
 		return nil, err
 	}
-	ids := c.GetApplyPatches().GetPatchIds()
+	return s.planChosenPatches(ctx, user, view, c.GetApplyPatches().GetPatchIds())
+}
+
+func (s *service) planChosenPatches(ctx context.Context, user store.User, view *securityView, ids []string) (*change.Plan, error) {
 	replaced := map[*target]bool{}
 	var chosen []*patch
 	for _, patch := range view.patches {
@@ -121,6 +124,7 @@ func (s *service) planPatches(ctx context.Context, user store.User, c *nodekeepv
 	}
 	for _, item := range s.workloadChanges(ctx, chosen) {
 		var plan *change.Plan
+		var err error
 		if item.service != nil {
 			plan, err = s.planRelease(ctx, user, *item.service, platform.Release{Image: item.images[0].to, Pin: item.images[0].pin})
 		} else {

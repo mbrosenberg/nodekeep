@@ -66,6 +66,10 @@ type Run struct {
 	// Boot identifies the start of the node that the run ends when it restarts the node, and
 	// Recovery is then what goes on afterwards. It is empty for all other runs.
 	Boot string
+	// Parent is the ID of the run that has started this one, such as that of a playbook.
+	Parent string
+	// Job is the name of the job whose run this is.
+	Job string
 }
 
 // Step is one part of a run.
@@ -81,14 +85,14 @@ type Line struct {
 	Text  string
 }
 
-const runColumns = `id, kind, subject, title, actor, status, started_at, finished_at, summary, steps, undo, undone_by, recovery, boot`
+const runColumns = `id, kind, subject, title, actor, status, started_at, finished_at, summary, steps, undo, undone_by, recovery, boot, parent, job`
 
 func scanRun(scan func(...any) error) (Run, error) {
 	var run Run
 	var started int64
 	var finished sql.NullInt64
 	var steps string
-	if err := scan(&run.ID, &run.Kind, &run.Subject, &run.Title, &run.Actor, &run.Status, &started, &finished, &run.Summary, &steps, &run.Undo, &run.UndoneBy, &run.Recovery, &run.Boot); err != nil {
+	if err := scan(&run.ID, &run.Kind, &run.Subject, &run.Title, &run.Actor, &run.Status, &started, &finished, &run.Summary, &steps, &run.Undo, &run.UndoneBy, &run.Recovery, &run.Boot, &run.Parent, &run.Job); err != nil {
 		return Run{}, err
 	}
 	run.StartedAt, run.FinishedAt = fromMicros(started), optionalFromMicros(finished)
@@ -103,8 +107,8 @@ func (s *Store) AddRun(ctx context.Context, run Run) error {
 	}
 	err = write(ctx, s.db, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO runs (`+runColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			run.ID, run.Kind, run.Subject, run.Title, run.Actor, run.Status, run.StartedAt.UnixMicro(), optionalMicros(run.FinishedAt), run.Summary, string(steps), run.Undo, run.UndoneBy, run.Recovery, run.Boot); err != nil {
+			INSERT INTO runs (`+runColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			run.ID, run.Kind, run.Subject, run.Title, run.Actor, run.Status, run.StartedAt.UnixMicro(), optionalMicros(run.FinishedAt), run.Summary, string(steps), run.Undo, run.UndoneBy, run.Recovery, run.Boot, run.Parent, run.Job); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `
@@ -260,13 +264,28 @@ func query[T any](ctx context.Context, db reader, scan func(*sql.Rows) (T, error
 
 // LastRuns returns the newest run of one kind about each subject.
 func (s *Store) LastRuns(ctx context.Context, kind string) (map[string]Run, error) {
+	return s.lastRuns(ctx, func(run Run) string { return run.Subject }, `SELECT MAX(sequence) FROM runs WHERE kind = ? GROUP BY subject`, kind)
+}
+
+// LastJobs returns the newest run of each job.
+func (s *Store) LastJobs(ctx context.Context) (map[string]Run, error) {
+	return s.lastRuns(ctx, func(run Run) string { return run.Job }, `SELECT MAX(sequence) FROM runs WHERE job <> '' GROUP BY job`)
+}
+
+func (s *Store) lastRuns(ctx context.Context, key func(Run) string, sequences string, args ...any) (map[string]Run, error) {
 	runs, err := query(ctx, s.db, func(rows *sql.Rows) (Run, error) { return scanRun(rows.Scan) },
-		`SELECT `+runColumns+` FROM runs WHERE sequence IN (SELECT MAX(sequence) FROM runs WHERE kind = ? GROUP BY subject)`, kind)
+		`SELECT `+runColumns+` FROM runs WHERE sequence IN (`+sequences+`)`, args...)
 	found := make(map[string]Run, len(runs))
 	for _, run := range runs {
-		found[run.Subject] = run
+		found[key(run)] = run
 	}
 	return found, err
+}
+
+// Children returns the runs that another run has started, the oldest first.
+func (s *Store) Children(ctx context.Context, parent string) ([]Run, error) {
+	return query(ctx, s.db, func(rows *sql.Rows) (Run, error) { return scanRun(rows.Scan) },
+		`SELECT `+runColumns+` FROM runs WHERE parent = ? ORDER BY sequence`, parent)
 }
 
 // RunsOf returns the newest runs that have made one kind of change.

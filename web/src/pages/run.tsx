@@ -1,5 +1,5 @@
 import { timestampMs } from '@bufbuild/protobuf/wkt'
-import { useParams } from '@tanstack/react-router'
+import { Link, useParams } from '@tanstack/react-router'
 import { lazy, type ReactNode, Suspense, useEffect, useState } from 'react'
 import { api, follow, messageOf } from '../api'
 import { LogLevel, type Run, RunStatus, StepStatus, type Trial } from '../gen/nodekeep/v1/change_pb'
@@ -11,7 +11,9 @@ import { Log, type LogLine } from '../ui/log'
 import { useNotice } from '../ui/notice-context'
 import { Note, Page, Section, Status, type Tone } from '../ui/parts'
 import { QrCode } from '../ui/qr-code'
+import { useNow } from '../ui/use-now'
 import { runStatuses } from './run-status'
+import { Took } from './took'
 import { useRunResult } from './use-run-result'
 
 // Few people ever open one, and it is as large as everything else together.
@@ -55,17 +57,6 @@ const steps: Record<StepStatus, { icon: IconName; text: string; className: strin
   [StepStatus.UNDONE]: { icon: 'backups', text: 'taken back', className: 'text-medium' },
 }
 
-/** The time, which goes on each second unless it has stopped. */
-function useNow(stopped = false) {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    if (stopped) return
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [stopped])
-  return now
-}
-
 /** Asks whether everything still works, before the change goes back by itself. */
 function Question({ run, trial }: { run: string; trial: Trial }) {
   const notice = useNotice()
@@ -77,13 +68,6 @@ function Question({ run, trial }: { run: string; trial: Trial }) {
       Otherwise it goes back by itself in {duration(left)}.
     </Note>
   )
-}
-
-/** How long a run has taken so far. A component of its own, because it changes each second. */
-function Took({ run }: { run: Run }) {
-  const { startTime, endTime } = run
-  const now = useNow(endTime !== undefined)
-  return startTime ? duration((endTime ? timestampMs(endTime) : now) - timestampMs(startTime)) : ''
 }
 
 function Fact({ name, children }: { name: string; children: ReactNode }) {
@@ -143,7 +127,17 @@ export function RunPage() {
       {/* A trial may need what the run has made. */}
       {(run.trial || run.status === RunStatus.SUCCEEDED) && <Result run={id} />}
       <dl className="card flex flex-wrap gap-x-9 gap-y-3 px-4 py-3.5">
-        <Fact name="Started by">{nameOf(run.actor)}</Fact>
+        <Fact name="Started by">
+          {nameOf(run.actor)}
+          {run.parentRunId && (
+            <>
+              {', in '}
+              <Link to="/runs/$id" params={{ id: run.parentRunId }} className="link">
+                a playbook
+              </Link>
+            </>
+          )}
+        </Fact>
         <Fact name="Started">{run.startTime && clockWithSeconds(run.startTime)}</Fact>
         <Fact name="Took">
           <Took run={run} />

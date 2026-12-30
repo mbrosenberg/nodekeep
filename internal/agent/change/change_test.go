@@ -55,7 +55,7 @@ func apply(t *testing.T, engine *Engine, change *nodekeepv1.Change) store.Run {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, err := engine.Apply(t.Context(), alex, plan.GetId(), always)
+	run, err := engine.Apply(t.Context(), alex, plan.GetId(), nil, always)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,11 +181,11 @@ func TestPlanCanBeAppliedOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := engine.Apply(t.Context(), store.User{Subject: "sam"}, plan.GetId(), always); !errors.Is(err, ErrNoPlan) {
+	if _, err := engine.Apply(t.Context(), store.User{Subject: "sam"}, plan.GetId(), nil, always); !errors.Is(err, ErrNoPlan) {
 		t.Errorf("Apply() by someone else = %v", err)
 	}
 	refused := errors.New("refused")
-	if _, err := engine.Apply(t.Context(), alex, plan.GetId(), func(nonce string, _ time.Time) error {
+	if _, err := engine.Apply(t.Context(), alex, plan.GetId(), nil, func(nonce string, _ time.Time) error {
 		if nonce != plan.GetNonce() || len(nonce) < 32 {
 			t.Errorf("nonce = %q, want %q", nonce, plan.GetNonce())
 		}
@@ -193,10 +193,10 @@ func TestPlanCanBeAppliedOnce(t *testing.T) {
 	}); !errors.Is(err, refused) {
 		t.Errorf("Apply() without a confirmation = %v", err)
 	}
-	if _, err := engine.Apply(t.Context(), alex, plan.GetId(), always); err != nil {
+	if _, err := engine.Apply(t.Context(), alex, plan.GetId(), nil, always); err != nil {
 		t.Errorf("Apply() = %v", err)
 	}
-	if _, err := engine.Apply(t.Context(), alex, plan.GetId(), always); !errors.Is(err, ErrNoPlan) {
+	if _, err := engine.Apply(t.Context(), alex, plan.GetId(), nil, always); !errors.Is(err, ErrNoPlan) {
 		t.Errorf("second Apply() = %v", err)
 	}
 }
@@ -239,7 +239,7 @@ func TestLocks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := engine.Apply(t.Context(), alex, plan.GetId(), always); !errors.Is(err, ErrBusy) {
+	if _, err := engine.Apply(t.Context(), alex, plan.GetId(), nil, always); !errors.Is(err, ErrBusy) {
 		t.Errorf("Apply() during another run = %v", err)
 	}
 	// The plan is still there, for when the other run has ended.
@@ -455,7 +455,7 @@ func TestRestartOfTheNode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := engine.Apply(t.Context(), alex, other.GetId(), always); err == nil {
+	if _, err := engine.Apply(t.Context(), alex, other.GetId(), nil, always); err == nil {
 		t.Error("something changes while the node restarts")
 	}
 	engine.Close(t.Context()) // It must not wait for the timeout of the restart.
@@ -559,4 +559,91 @@ func TestRestartThatDidNotHappen(t *testing.T) {
 	if state, err := db.Run(t.Context(), run.ID); err != nil || state.Status != store.RunFailed || state.Recovery != "" {
 		t.Errorf("run = %+v, %v", state, err)
 	}
+}
+
+// TestChild covers runs that another run starts, as a playbook does.
+func TestChild(t *testing.T) {
+	engine, db := newEngine(t)
+	secret, stopped := "correct horse", 0
+	engine.Handle("stop", func(_ context.Context, _ store.User, c *nodekeepv1.Change) (*Plan, error) {
+		return &Plan{Title: "Stop", Undo: start(c.GetStop().GetContainer()), Steps: []Step{{Title: "Stop", Do: func(context.Context, *Run) error {
+			stopped++
+			return nil
+		}}}}, nil
+	})
+	engine.Handle("start", func(_ context.Context, _ store.User, c *nodekeepv1.Change) (*Plan, error) {
+		if c.GetStart().GetContainer() == "wiki" {
+			return nil, Nothing("wiki runs already")
+		}
+		return &Plan{Title: "Start", Steps: []Step{{Title: "Start", Do: func(context.Context, *Run) error {
+			stopped--
+			return nil
+		}}}}, nil
+	})
+	engine.Handle("show_secret", func(context.Context, store.User, *nodekeepv1.Change) (*Plan, error) {
+		return &Plan{Title: "Show", ReadOnly: true, Sensitive: true, Steps: []Step{{Title: "Show", Do: func(_ context.Context, run *Run) error {
+			run.SetResult(Result{Value: secret})
+			return nil
+		}}}}, nil
+	})
+	child := func(run *Run, change *nodekeepv1.Change) error {
+		plan, err := engine.Plan(t.Context(), alex, change)
+		if err != nil {
+			return err
+		}
+		if !plan.GetNeedsPasskey() {
+			t.Errorf("%s needs no passkey", plan.GetTitle())
+		}
+		started, err := engine.Apply(t.Context(), alex, plan.GetId(), run, always)
+		if err != nil {
+			return err
+		}
+		_, err = engine.Wait(t.Context(), started.ID)
+		return err
+	}
+	var readOnly bool
+	handle(engine, func() *Plan {
+		return &Plan{Title: "Run", ReadOnly: readOnly, Steps: []Step{{Title: "Run", Do: func(_ context.Context, run *Run) error {
+			show := &nodekeepv1.Change{Change: &nodekeepv1.Change_ShowSecret{ShowSecret: &nodekeepv1.ShowSecret{}}}
+			if err := errors.Join(child(run, show), child(run, stop("photos")), child(run, stop("wiki"))); err != nil {
+				return err
+			}
+			run.Log("The secret is " + secret)
+			return errors.New("the server refuses " + secret)
+		}, Undo: func(ctx context.Context, run *Run) error { return run.TakeBackChildren(ctx) }}}}
+	})
+
+	run := wait(t, engine, apply(t, engine, restart("photos")).ID)
+	if run.Status != store.RunFailed || strings.Contains(run.Summary, "horse") || !strings.Contains(run.Summary, "refuses ***") || strings.Contains(run.Summary, "completely") {
+		t.Errorf("the run ends with %s: %s", run.Status, run.Summary)
+	}
+	if stopped != 1 {
+		t.Errorf("%d containers are still stopped, but only the one that runs already has nothing to take back", stopped)
+	}
+	children, err := db.Children(t.Context(), run.ID)
+	if err != nil || len(children) != 3 {
+		t.Errorf("Children() = %v, %v", children, err)
+	}
+	lines, err := db.Lines(t.Context(), run.ID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range lines {
+		if strings.Contains(line.Text, "horse") {
+			t.Errorf("the log has the secret: %s", line.Text)
+		}
+	}
+	events, err := db.History(t.Context(), 0, 50, "horse")
+	if err != nil || len(events) > 0 {
+		t.Errorf("the history has the secret: %v, %v", events, err)
+	}
+
+	readOnly = true
+	if run := wait(t, engine, apply(t, engine, restart("photos")).ID); !strings.Contains(run.Summary, "only looks") || stopped != 1 {
+		t.Errorf("a check ends with %q, and %d containers are stopped", run.Summary, stopped)
+	}
+}
+
+func start(name string) *nodekeepv1.Change {
+	return &nodekeepv1.Change{Change: &nodekeepv1.Change_Start{Start: &nodekeepv1.WorkloadTarget{Container: name}}}
 }

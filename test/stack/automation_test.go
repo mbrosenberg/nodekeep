@@ -232,6 +232,9 @@ func TestPlaybook(t *testing.T) {
 	if run := s.tick(b, name); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED || read(file) != "from the job\n" {
 		t.Errorf("run = %v, file = %q", run, read(file))
 	}
+	if last := b.playbook("greeting").GetPlaybook().GetLastRun(); last.GetTitle() != "Every morning" {
+		t.Errorf("the last run of the playbook is %v", last)
+	}
 	b.must(savePlaybook("greeting", strings.Replace(content, "hello,", "hi,", 1)))
 	s.overdue(t, time.Hour, name)
 	s.tick(b, name)

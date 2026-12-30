@@ -4,10 +4,11 @@ import type { ReactNode } from 'react'
 import type { Job, ListJobsResponse, Playbook } from '../gen/nodekeep/v1/automation_pb'
 import type { Run } from '../gen/nodekeep/v1/change_pb'
 import { Actions, ButtonLink, ChangeButton } from '../ui/action'
-import { count, duration, when } from '../ui/format'
+import { count, when } from '../ui/format'
 import { Load, Page, Section, Status, Table, Tabs } from '../ui/parts'
 import { runStatuses } from './run-status'
-import { lengthOf, startsOf, useJobs, usePlaybooks } from './use-automation'
+import { Took } from './took'
+import { useJobs, usePlaybooks } from './use-automation'
 
 function AutomationFrame({ actions, children }: { actions: ReactNode; children: ReactNode }) {
   return (
@@ -126,17 +127,10 @@ function JobTable({ jobs }: { jobs: Job[] }) {
               </>
             ),
           },
-          { title: 'Starts', cell: (job) => (job.settings?.on ? startsOf(job.settings.schedule) : <Status tone="muted">Off</Status>) },
+          { title: 'Starts', cell: (job) => (job.settings?.on ? job.scheduleText : <Status tone="muted">Off</Status>) },
           { title: 'Does', wide: true, cell: (job) => <span className="font-sans">{job.does}</span> },
           { title: 'Last run', cell: (job) => <LastRun run={job.lastRun} /> },
-          {
-            title: 'Took',
-            wide: true,
-            cell: (job) => {
-              const length = lengthOf(job.lastRun)
-              return length === undefined ? '' : duration(length)
-            },
-          },
+          { title: 'Took', wide: true, cell: (job) => job.lastRun && <Took run={job.lastRun} /> },
           { title: '', cell: (job) => <Actions><ChangeButton word="Run" subject={job.settings?.title ?? job.name} change={{ case: 'runJob', value: { name: job.name } }} /></Actions> },
         ]}
       />

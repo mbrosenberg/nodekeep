@@ -51,11 +51,20 @@ var (
 	ErrBusy     = fault.Of(connect.CodeAborted, "another run is changing the same thing; wait until it has ended")
 	ErrNoResult = fault.Of(connect.CodeNotFound, "the result of this run is not available any more")
 	ErrNoTrial  = fault.New("this run does not wait for anybody any more")
-	// ErrNothing has a code of its own, because a playbook takes it for a success.
-	ErrNothing = fault.Of(connect.CodeAlreadyExists, "nothing would change")
-	ErrNoUndo  = fault.New("this run cannot be undone")
-	ErrStopped = fault.Of(connect.CodeAborted, "Nodekeep is about to restart; try again in a minute")
+	ErrNothing  = Nothing("nothing would change")
+	ErrNoUndo   = fault.New("this run cannot be undone")
+	ErrStopped  = fault.Of(connect.CodeAborted, "Nodekeep is about to restart; try again in a minute")
+	errOnlyLook = fault.New("a check only looks at things, and changes nothing")
 )
+
+// Nothing is the error of a planner if everything is as wanted already. It has a code of
+// its own, because for a playbook and for an undo this is a success.
+func Nothing(text string) error { return fault.Of(connect.CodeAlreadyExists, text) }
+
+func isNothing(err error) bool {
+	var known *fault.Error
+	return errors.As(err, &known) && known.Code == connect.CodeAlreadyExists
+}
 
 // Plan is what a planner makes of a change.
 type Plan struct {
@@ -74,6 +83,9 @@ type Plan struct {
 	OnFailure string
 	// ReadOnly tells that the change only looks at things. It needs no passkey.
 	ReadOnly bool
+	// Sensitive tells that a change which only looks at things needs a passkey nevertheless,
+	// because it shows a secret.
+	Sensitive bool
 	// Agreed tells that an administrator has agreed to the change before, so that a job may
 	// make it.
 	Agreed bool
@@ -91,6 +103,10 @@ type Plan struct {
 	// Subject is what the change is about, for example the path of a secret. With it, the
 	// runs about one thing can be found.
 	Subject string
+	// Kind is the name of the change in the contract, for one that consists of another one.
+	Kind string
+	// Job is the name of the job whose plan this is.
+	Job string
 }
 
 // Step is one part of a plan.
@@ -240,8 +256,8 @@ func kindOf(change *nodekeepv1.Change) protoreflect.Name {
 	return ""
 }
 
-// plan returns what change will do.
-func (e *Engine) plan(ctx context.Context, user store.User, change *nodekeepv1.Change) (*Plan, error) {
+// Prepare returns what change will do, without keeping it.
+func (e *Engine) Prepare(ctx context.Context, user store.User, change *nodekeepv1.Change) (*Plan, error) {
 	kind := kindOf(change)
 	if kind == "" {
 		return nil, fault.New("The request names no change.")
@@ -250,17 +266,17 @@ func (e *Engine) plan(ctx context.Context, user store.User, change *nodekeepv1.C
 	if planner == nil {
 		return nil, fault.New("This node cannot do that.")
 	}
-	return planner(ctx, user, change)
-}
-
-// Prepare returns the plan of a change, for a change that consists of it.
-func (e *Engine) Prepare(ctx context.Context, user store.User, change *nodekeepv1.Change) (*Plan, error) {
-	return e.plan(ctx, user, change)
+	plan, err := planner(ctx, user, change)
+	if err != nil {
+		return nil, err
+	}
+	plan.Kind = cmp.Or(plan.Kind, string(kind))
+	return plan, nil
 }
 
 // Plan returns what change will do. The plan waits for the user until it expires.
 func (e *Engine) Plan(ctx context.Context, user store.User, change *nodekeepv1.Change) (*nodekeepv1.Plan, error) {
-	plan, err := e.plan(ctx, user, change)
+	plan, err := e.Prepare(ctx, user, change)
 	if err != nil {
 		return nil, err
 	}
@@ -315,13 +331,16 @@ func (e *Engine) waiting(user store.User, id string) (*waiting, error) {
 type Confirm func(nonce string, made time.Time) error
 
 // Apply starts a run for a plan. It calls confirm first if the plan needs a passkey.
-// A plan can be applied once.
-func (e *Engine) Apply(ctx context.Context, user store.User, id string, confirm Confirm) (store.Run, error) {
+// A plan can be applied once. parent is the run that asks for this one, or nil.
+func (e *Engine) Apply(ctx context.Context, user store.User, id string, parent *Run, confirm Confirm) (store.Run, error) {
 	e.mu.Lock()
 	item, err := e.waiting(user, id)
 	e.mu.Unlock()
 	if err != nil {
 		return store.Run{}, err
+	}
+	if parent != nil && parent.plan.ReadOnly && !item.plan.ReadOnly {
+		return store.Run{}, errOnlyLook
 	}
 	if item.proto.GetNeedsPasskey() {
 		if err := confirm(item.proto.GetNonce(), item.made); err != nil {
@@ -334,7 +353,7 @@ func (e *Engine) Apply(ctx context.Context, user store.User, id string, confirm 
 		e.mu.Unlock()
 		return store.Run{}, ErrNoPlan
 	}
-	run, err := e.reserve(user, item.change, item.plan, item.change.GetUndoRun().GetRunId())
+	run, err := e.reserve(user, item.change, item.plan, item.change.GetUndoRun().GetRunId(), parent)
 	if err == nil {
 		delete(e.plans, id)
 	}
@@ -353,15 +372,15 @@ func (e *Engine) Perform(ctx context.Context, actor string, change *nodekeepv1.C
 
 func (e *Engine) perform(ctx context.Context, actor string, change *nodekeepv1.Change, job bool, undoes string) (store.Run, error) {
 	user := store.User{Subject: actor, Name: actor}
-	plan, err := e.plan(ctx, user, change)
+	plan, err := e.Prepare(ctx, user, change)
 	if err != nil {
 		return store.Run{}, err
 	}
-	if job && !plan.ReadOnly && !plan.Agreed {
+	if job && needsPasskey(plan) && !plan.Agreed {
 		return store.Run{}, errors.New("nobody has agreed to this change")
 	}
 	e.mu.Lock()
-	run, err := e.reserve(user, change, plan, undoes)
+	run, err := e.reserve(user, change, plan, undoes, nil)
 	e.mu.Unlock()
 	if err != nil {
 		return store.Run{}, err
@@ -414,7 +433,7 @@ func (e *Engine) resume(ctx context.Context, state store.Run) error {
 	if err := protojson.Unmarshal([]byte(state.Recovery), change); err != nil {
 		return err
 	}
-	plan, err := e.plan(ctx, store.User{Subject: Recoverer, Name: Recoverer}, change)
+	plan, err := e.Prepare(ctx, store.User{Subject: Recoverer, Name: Recoverer}, change)
 	if err != nil {
 		return err
 	}
@@ -445,7 +464,7 @@ func (e *Engine) newRun(plan *Plan, state store.Run) *Run {
 }
 
 // reserve makes the run and takes its locks. The caller holds e.mu.
-func (e *Engine) reserve(user store.User, change *nodekeepv1.Change, plan *Plan, undoes string) (*Run, error) {
+func (e *Engine) reserve(user store.User, change *nodekeepv1.Change, plan *Plan, undoes string, parent *Run) (*Run, error) {
 	if e.stopping.Err() != nil {
 		return nil, ErrStopped
 	}
@@ -457,8 +476,11 @@ func (e *Engine) reserve(user store.User, change *nodekeepv1.Change, plan *Plan,
 			return nil, fault.Of(connect.CodeAborted, "“"+other.State().Title+"” is still in progress. Wait until it has ended.")
 		}
 	}
-	run := e.newRun(plan, store.Run{ID: NewID(), Kind: string(kindOf(change)), Subject: plan.Subject, Title: plan.Title, Actor: user.Actor(), Status: store.RunRunning, StartedAt: e.now()})
-	run.undoes, run.subject, run.change = undoes, user.Subject, change
+	run := e.newRun(plan, store.Run{ID: NewID(), Kind: plan.Kind, Job: plan.Job, Subject: plan.Subject, Title: plan.Title, Actor: user.Actor(), Status: store.RunRunning, StartedAt: e.now()})
+	run.undoes, run.subject, run.change, run.parent = undoes, user.Subject, change, parent
+	if parent != nil {
+		run.state.Parent = parent.ID()
+	}
 	for _, step := range plan.Steps {
 		run.state.Steps = append(run.state.Steps, store.Step{Title: step.Title, Status: store.StepPending})
 	}
@@ -572,6 +594,18 @@ func (e *Engine) Running(id string) *Run {
 	return e.running[id]
 }
 
+// Locked reports whether a run in progress has one of the locks.
+func (e *Engine) Locked(locks ...string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, run := range e.running {
+		if slices.ContainsFunc(locks, func(lock string) bool { return slices.Contains(run.plan.Locks, lock) }) {
+			return true
+		}
+	}
+	return false
+}
+
 // Asking returns a run that waits for the user, or nil.
 func (e *Engine) Asking() *Run {
 	e.mu.Lock()
@@ -616,11 +650,11 @@ func (e *Engine) planUndo(ctx context.Context, user store.User, change *nodekeep
 	if err := protojson.Unmarshal([]byte(run.Undo), undo); err != nil {
 		return nil, fmt.Errorf("read the undo of a run: %w", err)
 	}
-	plan, err := e.plan(ctx, user, undo)
+	plan, err := e.Prepare(ctx, user, undo)
 	if err != nil {
 		return nil, err
 	}
-	plan.Title = "Undo: " + run.Title
+	plan.Title, plan.Kind = "Undo: "+run.Title, ""
 	return plan, nil
 }
 
@@ -628,7 +662,10 @@ func (e *Engine) planUndo(ctx context.Context, user store.User, change *nodekeep
 func (e *Engine) planSeveral(ctx context.Context, user store.User, change *nodekeepv1.Change) (*Plan, error) {
 	var plans []*Plan
 	for _, item := range change.GetSeveral().GetChanges() {
-		plan, err := e.plan(ctx, user, item)
+		plan, err := e.Prepare(ctx, user, item)
+		if isNothing(err) {
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -659,6 +696,7 @@ func Merge(plans ...*Plan) *Plan {
 		merged.Lines = append(merged.Lines, plan.Lines...)
 		merged.Closes = append(merged.Closes, plan.Closes...)
 		merged.ReadOnly = merged.ReadOnly && plan.ReadOnly
+		merged.Sensitive = merged.Sensitive || plan.Sensitive
 		merged.OnFailure = cmp.Or(merged.OnFailure, plan.OnFailure)
 		merged.Warnings = appendNew(merged.Warnings, plan.Warnings...)
 		merged.Locks = appendNew(merged.Locks, plan.Locks...)
@@ -687,6 +725,8 @@ func appendNew[T comparable](list []T, items ...T) []T {
 	}
 	return list
 }
+
+func needsPasskey(plan *Plan) bool { return !plan.ReadOnly || plan.Sensitive }
 
 // CanUndo reports whether a run can be taken back.
 func CanUndo(run store.Run) bool {

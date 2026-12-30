@@ -9,8 +9,7 @@ import { Columns, Empty, Facts, Load, Note, Page, Section } from '../ui/parts'
 import { usePropose } from '../ui/propose'
 import { LastRun } from './automation'
 import { VariableFields } from './variable-fields'
-import { draftOf, type JobDraft, scheduleOf, useJobs, usePlaybooks, useReading } from './use-automation'
-import { usePlaybook } from './use-playbook'
+import { draftOf, type JobDraft, scheduleOf, useJobs, usePlaybooks } from './use-automation'
 import { useWorkloads } from './use-workloads'
 
 export function JobPage() {
@@ -106,17 +105,11 @@ function Editor({ job, playbooks, apps, timeZone }: { job: Job | undefined; play
                 <TextField title="Name" required value={draft.title} onChange={(title) => change({ title })} placeholder="Update the shop" />
                 <SelectField title="Playbook" value={draft.playbook} onChange={(playbook) => change({ playbook, variables: {} })} options={playbooks.map((playbook) => [playbook.name, playbook.name])} />
               </Fields>
-              {draft.playbook && <Variables playbook={draft.playbook} values={draft.variables} onChange={(variables) => change({ variables })} />}
+              <VariableFields variables={playbooks.find((playbook) => playbook.name === draft.playbook)?.variables ?? []} values={draft.variables} onChange={(variables) => change({ variables })} />
             </Section>
           )}
         </Columns>
       </Page>
     </form>
   )
-}
-
-function Variables({ playbook, values, onChange }: { playbook: string; values: Record<string, string>; onChange: (values: Record<string, string>) => void }) {
-  const content = usePlaybook(playbook, 0).data?.content ?? ''
-  const variables = useReading(content).data?.variables ?? []
-  return <VariableFields variables={variables} values={values} onChange={onChange} />
 }

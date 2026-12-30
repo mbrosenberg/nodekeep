@@ -12,6 +12,8 @@ export default defineConfig({
   expect: { timeout: 15_000 },
   reporter: 'list',
   use: {
+    // A page that lacks a button must not use up the time for the whole test.
+    actionTimeout: 60_000,
     ...devices['Desktop Chrome'],
     // The certificate comes from an authority of the node. Chromium offers no passkeys on
     // a page with an error, so the setting of Playwright is not enough.

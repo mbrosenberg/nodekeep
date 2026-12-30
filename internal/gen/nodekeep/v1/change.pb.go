@@ -2246,7 +2246,9 @@ type Run struct {
 	// Whether it is a terminal that is still open.
 	Terminal bool `protobuf:"varint,11,opt,name=terminal,proto3" json:"terminal,omitempty"`
 	// Set while the run waits until the user agrees that everything still works.
-	Trial         *Trial `protobuf:"bytes,12,opt,name=trial,proto3" json:"trial,omitempty"`
+	Trial *Trial `protobuf:"bytes,12,opt,name=trial,proto3" json:"trial,omitempty"`
+	// The run that has started this one, such as that of a playbook. Empty for all others.
+	ParentRunId   string `protobuf:"bytes,13,opt,name=parent_run_id,json=parentRunId,proto3" json:"parent_run_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2363,6 +2365,13 @@ func (x *Run) GetTrial() *Trial {
 		return x.Trial
 	}
 	return nil
+}
+
+func (x *Run) GetParentRunId() string {
+	if x != nil {
+		return x.ParentRunId
+	}
+	return ""
 }
 
 // Trial is a change that goes back by itself unless the user keeps it.
@@ -3023,7 +3032,7 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\x11CancelRunResponse\"'\n" +
 	"\x0eKeepRunRequest\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\"\x11\n" +
-	"\x0fKeepRunResponse\"\xb3\x03\n" +
+	"\x0fKeepRunResponse\"\xd7\x03\n" +
 	"\x03Run\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x14\n" +
@@ -3038,7 +3047,8 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\x10undone_by_run_id\x18\n" +
 	" \x01(\tR\rundoneByRunId\x12\x1a\n" +
 	"\bterminal\x18\v \x01(\bR\bterminal\x12(\n" +
-	"\x05trial\x18\f \x01(\v2\x12.nodekeep.v1.TrialR\x05trial\"Z\n" +
+	"\x05trial\x18\f \x01(\v2\x12.nodekeep.v1.TrialR\x05trial\x12\"\n" +
+	"\rparent_run_id\x18\r \x01(\tR\vparentRunId\"Z\n" +
 	"\x05Trial\x12\x1a\n" +
 	"\bquestion\x18\x01 \x01(\tR\bquestion\x125\n" +
 	"\bend_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\aendTime\"P\n" +

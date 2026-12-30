@@ -42,10 +42,14 @@ func fitting(text string) string {
 	return strings.Trim(unfit.ReplaceAllString(strings.ToLower(text), "-"), "-")
 }
 
+// NameFrom makes a short name from a text, or returns the other one if nothing is left of it.
+func NameFrom(text, otherwise string) string {
+	name := fitting(text)
+	return cmp.Or(strings.TrimRight(name[:min(len(name), 30)], "-"), otherwise)
+}
+
 func draft(name string) Draft {
-	name = fitting(name)
-	name = strings.TrimRight(name[:min(len(name), 30)], "-")
-	name = cmp.Or(name, "app")
+	name = NameFrom(name, "app")
 	return Draft{Name: name, App: App{Title: text.Capitalize(strings.ReplaceAll(name, "-", " "))}}
 }
 

@@ -473,7 +473,7 @@ func (s *service) planShowSecret(ctx context.Context, _ store.User, c *nodekeepv
 		return nil, err
 	}
 	title := cmp.Or(owners[path].title, vault.Name(path))
-	return &change.Plan{Title: "Show " + name + " of " + title, Subject: path + "/" + name, Summary: "The value was shown once.", Steps: []change.Step{{Title: "Read the value", Do: func(ctx context.Context, run *change.Run) error {
+	return &change.Plan{Title: "Show " + name + " of " + title, ReadOnly: true, Sensitive: true, Subject: path + "/" + name, Summary: "The value was shown once.", Steps: []change.Step{{Title: "Read the value", Do: func(ctx context.Context, run *change.Run) error {
 		values, err := s.Platform.Vault.Read(ctx, path, 0)
 		if err != nil {
 			return err

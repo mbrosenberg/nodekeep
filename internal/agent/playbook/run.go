@@ -42,6 +42,7 @@ type Job struct {
 // Log takes what happens.
 type Log interface {
 	Log(line string)
+	LogAll(lines []string)
 	Warn(line string)
 }
 
@@ -77,6 +78,10 @@ func Run(ctx context.Context, runner command.Runner, job Job, log Log) (changed 
 	if job.Check {
 		args = append(args, "--check")
 	}
+	verb := "changed"
+	if job.Check {
+		verb = "would change"
+	}
 	seen, failure := map[string]bool{}, ""
 	err = runner.Stream(ctx, command.Command{
 		Args: append(args, "--", book), Dir: job.Dir, Timeout: Timeout, MaxLine: 256 << 10,
@@ -96,16 +101,16 @@ func Run(ctx context.Context, runner command.Runner, job Job, log Log) (changed 
 		case "task":
 			log.Log(e.Title)
 		case "result":
-			for _, text := range e.Lines {
-				log.Log("  " + text)
+			lines := e.Lines
+			if e.Status == "changed" {
+				lines = append(lines, verb)
 			}
+			for i, text := range lines {
+				lines[i] = "  " + text
+			}
+			log.LogAll(lines)
 			switch e.Status {
 			case "changed":
-				if job.Check {
-					log.Log("  would change")
-				} else {
-					log.Log("  changed")
-				}
 				if !seen[e.Title] {
 					seen[e.Title] = true
 					changed = append(changed, e.Title)
@@ -115,8 +120,6 @@ func Run(ctx context.Context, runner command.Runner, job Job, log Log) (changed 
 				log.Warn("  " + e.Text)
 			case "ignored":
 				log.Warn("  " + e.Text)
-			case "warning":
-				log.Warn(e.Text)
 			}
 		}
 	})

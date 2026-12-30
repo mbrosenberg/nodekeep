@@ -13,6 +13,7 @@ import { usePropose } from '../ui/propose'
 import { useNotice } from '../ui/notice-context'
 import { useSettled } from '../ui/use-settled'
 import { LastRun, PlaybookState } from './automation'
+import { GitHub, Repositories } from './github'
 import { useReading } from './use-automation'
 import { usePlaybook } from './use-playbook'
 import { VariableFields } from './variable-fields'
@@ -84,7 +85,12 @@ function NewPlaybook() {
           { value: 'github', title: 'Take it from GitHub', text: 'Nodekeep keeps a copy, and gets a newer one when you say so.' },
         ]}
       />
-      {from === 'github' && <Repository onOpen={setText} />}
+      {from === 'github' && (
+        <>
+          <GitHub />
+          <Repository onOpen={setText} />
+        </>
+      )}
       {text.content !== '' && <Editor text={text} onChange={(content) => setText({ ...text, content })} />}
     </Page>
   )
@@ -106,16 +112,16 @@ function Repository({ onOpen }: { onOpen: (text: Text) => void }) {
   const fetch = useFetch(onOpen)
   return (
     <form
-      className="contents"
+      className="flex flex-col gap-5"
       onSubmit={(event) => {
         event.preventDefault()
         fetch.mutate({ repository, path })
       }}
     >
+      <Repositories value={repository} onChange={setRepository} />
       <Fields>
-        <TextField title="Repository" required value={repository} onChange={setRepository} placeholder="example/shop" />
         <TextField title="File" required value={path} onChange={setPath} placeholder="deploy/release.yml" />
-        <Button word="Open" submit label="Open the playbook" className="self-end justify-self-start" disabled={fetch.isPending} />
+        <Button word="Open" submit label="Open the playbook" className="self-end justify-self-start" disabled={!repository.trim() || fetch.isPending} />
       </Fields>
     </form>
   )
@@ -232,19 +238,21 @@ function Reading({ reading: { tasks, problem, warnings } }: { reading: ReadPlayb
           </ol>
         </Section>
       )}
-      <Section title="What to know">
-        <Lines>
-          {!problem && (
-            <p className="flex gap-3 px-4 py-2.5 font-sans">
-              <span className="text-good">
-                <Icon name="check" />
-              </span>
-              The playbook can run.
-            </p>
-          )}
-          <Warnings warnings={warnings} />
-        </Lines>
-      </Section>
+      {(!problem || warnings.length > 0) && (
+        <Section title="What to know">
+          <Lines>
+            {!problem && (
+              <p className="flex gap-3 px-4 py-2.5 font-sans">
+                <span className="text-good">
+                  <Icon name="check" />
+                </span>
+                The playbook can run.
+              </p>
+            )}
+            <Warnings warnings={warnings} />
+          </Lines>
+        </Section>
+      )}
     </>
   )
 }

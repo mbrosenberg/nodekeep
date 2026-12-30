@@ -9,12 +9,12 @@ import (
 	"log/slog"
 	"runtime/debug"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/internal/text"
@@ -59,10 +59,11 @@ type Run struct {
 	question *Question
 	// begun has what steps do only once in a run.
 	begun map[string]bool
-	// children are the runs that this one has started, in this order.
-	children []string
-	// secrets must not appear in the log.
-	secrets []string
+	// parent is the run that has started this one, or nil.
+	parent *Run
+	// secrets are what children have shown to this run, and redactor hides them.
+	secrets  []string
+	redactor command.Redactor
 }
 
 // Question is a trial that waits for the user.
@@ -87,54 +88,53 @@ func (r *Run) Once(thing string) bool {
 	return true
 }
 
-// Adopt makes another run a part of this one.
-func (r *Run) Adopt(id string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.children = append(r.children, id)
-}
-
-// TakeBackChildren takes back what the runs have done that belong to this one, the last one
-// first.
+// TakeBackChildren takes back what the runs have done that this one has started, the last
+// one first.
 func (r *Run) TakeBackChildren(ctx context.Context) error {
-	r.mu.Lock()
-	children := slices.Clone(r.children)
-	r.mu.Unlock()
-	var problems []error
-	for _, id := range slices.Backward(children) {
-		r.cancelChild(id)
-		child, err := r.engine.Wait(ctx, id)
-		if err == nil && CanUndo(child) {
-			r.Log("Take back: " + child.Title)
-			var undo store.Run
-			undo, err = r.engine.perform(ctx, r.state.Actor, &nodekeepv1.Change{Change: &nodekeepv1.Change_UndoRun{UndoRun: &nodekeepv1.UndoRun{RunId: id}}}, false, id)
-			if err == nil {
-				undo, err = r.engine.Wait(ctx, undo.ID)
-			}
-			if err == nil && undo.Status != store.RunSucceeded {
-				err = errors.New(undo.Summary)
-			}
-		}
-		problems = append(problems, err)
+	children, err := r.engine.store.Children(ctx, r.state.ID)
+	problems := []error{err}
+	for _, child := range slices.Backward(children) {
+		problems = append(problems, r.takeBackChild(ctx, child.ID))
 	}
 	return errors.Join(problems...)
 }
 
-func (r *Run) cancelChild(id string) {
-	if child := r.engine.Running(id); child != nil {
-		child.cancel(errCanceled)
+func (r *Run) takeBackChild(ctx context.Context, id string) error {
+	_ = r.engine.Cancel(id) // Most have ended already.
+	child, err := r.engine.Wait(ctx, id)
+	if err != nil || !CanUndo(child) {
+		return err
+	}
+	r.Log("Take back: " + child.Title)
+	undo, err := r.engine.perform(ctx, r.state.Actor, &nodekeepv1.Change{Change: &nodekeepv1.Change_UndoRun{UndoRun: &nodekeepv1.UndoRun{RunId: id}}}, false, id)
+	if isNothing(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if undo, err = r.engine.Wait(ctx, undo.ID); err == nil && undo.Status != store.RunSucceeded {
+		err = errors.New(undo.Summary)
+	}
+	return err
+}
+
+// conceal keeps a secret out of all that the run stores from now on.
+func (r *Run) conceal(secret string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !slices.Contains(r.secrets, secret) {
+		r.secrets = append(r.secrets, secret)
+		r.redactor = command.NewRedactor(r.secrets)
 	}
 }
 
-// Conceal keeps a text out of the log from now on.
-func (r *Run) Conceal(secret string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	for line := range strings.Lines(secret) { // The log has single lines too.
-		if line = strings.TrimSpace(line); len(line) >= 4 { // Less would hide half of the log.
-			r.secrets = append(r.secrets, line)
-		}
+// clean returns a text as the run stores it. The caller holds r.mu.
+func (r *Run) clean(line string) string {
+	if len(r.secrets) > 0 {
+		line = r.redactor.Clean(line)
 	}
+	return text.Clean(line)
 }
 
 // ID identifies the run.
@@ -273,10 +273,7 @@ func (r *Run) logAll(level string, texts []string) {
 	defer r.mu.Unlock()
 	var lines []store.Line
 	for _, line := range texts {
-		for _, secret := range r.secrets {
-			line = strings.ReplaceAll(line, secret, "[hidden]")
-		}
-		if line = text.Clean(line); line != "" && (r.lines+len(lines) < maxLines || level == store.LevelError) {
+		if line = r.clean(line); line != "" && (r.lines+len(lines) < maxLines || level == store.LevelError) {
 			lines = append(lines, store.Line{Time: r.engine.now(), Level: level, Text: line})
 		}
 	}
@@ -294,7 +291,7 @@ func (r *Run) logAll(level string, texts []string) {
 func (r *Run) SetSummary(summary string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.state.Summary = text.Clean(summary)
+	r.state.Summary = r.clean(summary)
 }
 
 // Result is something that a run has made for the user who started it.
@@ -309,6 +306,9 @@ type Result struct {
 // SetResult keeps a result for the user for a while. It never reaches the log, the
 // history, or the disk.
 func (r *Run) SetResult(result Result) {
+	if r.parent != nil {
+		r.parent.conceal(result.Value)
+	}
 	r.engine.mu.Lock()
 	defer r.engine.mu.Unlock()
 	r.engine.forgetResults()
@@ -363,6 +363,8 @@ func (r *Run) perform() {
 			// The user has to know that the host is neither in the old nor the new state.
 			summary += " It could not be taken back completely: " + text.Sentence(problem.Error())
 		}
+		r.SetSummary(summary)
+		summary = r.State().Summary
 	}
 
 	r.update(func(state *store.Run) {
@@ -495,7 +497,7 @@ func describe(plan *Plan, expires time.Time) *nodekeepv1.Plan {
 	}
 	view := &nodekeepv1.Plan{
 		Id: NewID(), Title: plan.Title, Differences: plan.Differences, Lines: plan.Lines, Warnings: plan.Warnings, Closes: plan.Closes, Downtime: downtime,
-		OnFailure: onFailure(plan), NeedsPasskey: !plan.ReadOnly, Nonce: rand.Text() + rand.Text(), ExpireTime: timestamppb.New(expires),
+		OnFailure: onFailure(plan), NeedsPasskey: needsPasskey(plan), Nonce: rand.Text() + rand.Text(), ExpireTime: timestamppb.New(expires),
 	}
 	for _, step := range plan.Steps {
 		view.Steps = append(view.Steps, step.Title)

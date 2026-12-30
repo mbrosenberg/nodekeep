@@ -32,16 +32,20 @@ from ansible.errors import AnsibleError
 from ansible.plugins.lookup import LookupBase
 from ansible_collections.nodekeep.core.plugins.module_utils.agent import Agent, Failure
 
+# Ansible looks a value up again for each task and each item of a loop.
+KNOWN = {}
+
 
 class LookupModule(LookupBase):
     def run(self, terms, variables=None, **kwargs):
-        values = []
         for term in terms:
+            if term in KNOWN:
+                continue
             path, _, name = term.rpartition("/")
             try:
                 agent = Agent()
                 run = agent.apply(agent.plan({"showSecret": {"path": path, "name": name}}))
-                values.append(agent.call("GetRunResult", {"runId": run["id"]})["value"])
+                KNOWN[term] = agent.call("GetRunResult", {"runId": run["id"]})["value"]
             except Failure as error:
                 raise AnsibleError("Cannot read %s: %s" % (term, error)) from error
-        return values
+        return [KNOWN[term] for term in terms]

@@ -35,6 +35,8 @@ message Job {
   Run last_run = 7;
   // Why it does not run, although it should. Empty if it does.
   string problem = 8;
+  // When it starts, in words, such as "Sundays at 04:20".
+  string schedule_text = 9;
 }
 
 message ListPlaybooksRequest {}
@@ -59,6 +61,8 @@ message Playbook {
   // The last time that any version ran. Absent if none did.
   Run last_run = 8;
   int32 task_count = 9;
+  // Those that a job or a run can give another value.
+  repeated PlaybookVariable variables = 10;
 }
 
 message PlaybookCheck {
@@ -104,8 +108,6 @@ message ReadPlaybookResponse {
   string problem = 5;
   // What the user should look at.
   repeated string warnings = 6;
-  // The name of its first play.
-  string description = 7;
 }
 
 message PlaybookTask {

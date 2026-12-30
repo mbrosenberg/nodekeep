@@ -19,10 +19,11 @@ const (
 // path, because a password may contain one.
 var urlCredentials = regexp.MustCompile(`(://)[^/\s]+@`)
 
-// redactor hides secrets in the output of a program.
-type redactor struct{ replacer *strings.Replacer }
+// Redactor hides secrets in the output of a program.
+type Redactor struct{ replacer *strings.Replacer }
 
-func newRedactor(secrets []string) redactor {
+// NewRedactor returns a redactor for some secrets. Each line of them is one.
+func NewRedactor(secrets []string) Redactor {
 	var forms []string
 	for _, secret := range secrets {
 		for _, line := range strings.Split(secret, "\n") {
@@ -39,9 +40,10 @@ func newRedactor(secrets []string) redactor {
 	for _, form := range slices.Compact(forms) {
 		pairs = append(pairs, form, hidden)
 	}
-	return redactor{strings.NewReplacer(pairs...)}
+	return Redactor{strings.NewReplacer(pairs...)}
 }
 
-func (r redactor) clean(text string) string {
+// Clean returns a text without the secrets, and without credentials in addresses.
+func (r Redactor) Clean(text string) string {
 	return urlCredentials.ReplaceAllString(r.replacer.Replace(text), "$1")
 }

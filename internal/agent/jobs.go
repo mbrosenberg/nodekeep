@@ -13,9 +13,9 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
 	"github.com/mbrosenberg/nodekeep/internal/agent/backup"
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
-	"github.com/mbrosenberg/nodekeep/internal/agent/compose"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/playbook"
@@ -36,6 +36,8 @@ const (
 	// maxDelay is how late a job of the user starts at most, for example after the node was
 	// off. A backup is worth it later too, but not what somebody has planned for the night.
 	maxDelay = time.Hour
+	// jobLock lets one job run at a time, because a small node has not enough memory for several.
+	jobLock = "job"
 	// shownAhead is how far the user sees into the future.
 	shownAhead = 24 * time.Hour
 )
@@ -126,6 +128,19 @@ func (s *service) jobs(ctx context.Context) ([]job, error) {
 	return list, nil
 }
 
+// change returns what a job does.
+func (j job) change() *nodekeepv1.Change {
+	if j.builtIn != nil {
+		return j.builtIn.change
+	}
+	return &nodekeepv1.Change{Change: &nodekeepv1.Change_RunPlaybook{RunPlaybook: &nodekeepv1.RunPlaybook{Name: j.Playbook, Variables: j.Variables}}}
+}
+
+// jobsOf returns the jobs that run a playbook.
+func jobsOf(jobs []job, playbook string) []job {
+	return slices.DeleteFunc(slices.Clone(jobs), func(j job) bool { return j.Playbook != playbook })
+}
+
 func (s *service) job(ctx context.Context, name string) (job, error) {
 	list, err := s.jobs(ctx)
 	if err != nil {
@@ -152,7 +167,7 @@ func (s *service) ListJobs(ctx context.Context, _ *connect.Request[nodekeepv1.Li
 	if err != nil {
 		return nil, err
 	}
-	runs, err := s.Store.LastRuns(ctx, "run_job")
+	runs, err := s.Store.LastJobs(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -163,7 +178,11 @@ func (s *service) ListJobs(ctx context.Context, _ *connect.Request[nodekeepv1.Li
 		if err != nil {
 			return nil, err
 		}
-		result := &nodekeepv1.Job{Name: item.name, Settings: item.toProto(), BuiltIn: item.builtIn != nil, Problem: state.Problem}
+		starts, err := s.scheduleText(ctx, item)
+		if err != nil {
+			return nil, err
+		}
+		result := &nodekeepv1.Job{Name: item.name, Settings: item.toProto(), BuiltIn: item.builtIn != nil, ScheduleText: starts, Problem: state.Problem}
 		if item.builtIn != nil {
 			result.Does = item.builtIn.does
 		} else {
@@ -222,23 +241,31 @@ func jobFromProto(settings *nodekeepv1.JobSettings) job {
 	return result
 }
 
-// starts says when a job starts, in words.
-func (j job) starts() string {
+// scheduleText says when a job starts.
+func (s *service) scheduleText(ctx context.Context, j job) (string, error) {
+	if j.NewVersionOf != "" {
+		title, err := s.titleOfItem(ctx, j.NewVersionOf)
+		return "After a new version of " + title, err
+	}
+	return timesOf(j.Schedule), nil
+}
+
+func timesOf(at schedule.Schedule) string {
 	switch {
-	case j.NewVersionOf != "":
-		return "After a new version of " + j.NewVersionOf + " is found"
-	case j.Schedule.EveryHours == 1:
+	case at.EveryHours == 1:
 		return "Every hour"
-	case j.Schedule.EveryHours > 0:
-		return "Every " + text.Count(j.Schedule.EveryHours, "hour", "hours")
-	case len(j.Schedule.Days) == 0:
-		return "Every day at " + j.Schedule.Time
+	case at.EveryHours > 0:
+		return "Every " + text.Count(at.EveryHours, "hour", "hours")
+	case len(at.Days) == 0:
+		return "Every day at " + at.Time
+	case len(at.Days) == 1:
+		return at.Days[0].String() + "s at " + at.Time
 	}
 	var days []string
-	for _, day := range j.Schedule.Days {
-		days = append(days, day.String())
+	for _, day := range at.Days {
+		days = append(days, day.String()[:3])
 	}
-	return strings.Join(days, ", ") + " at " + j.Schedule.Time
+	return strings.Join(days, ", ") + " at " + at.Time
 }
 
 var onOff = map[bool]string{true: "On", false: "Off"}
@@ -246,9 +273,14 @@ var onOff = map[bool]string{true: "On", false: "Off"}
 func (s *service) planSaveJob(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 	name, wanted := c.GetSaveJob().GetName(), jobFromProto(c.GetSaveJob().GetSettings())
 	var before job
+	var state, starts string
 	if name != "" {
 		var err error
 		if before, err = s.job(ctx, name); err != nil {
+			return nil, err
+		}
+		state = onOff[before.On]
+		if starts, err = s.scheduleText(ctx, before); err != nil {
 			return nil, err
 		}
 	}
@@ -272,11 +304,17 @@ func (s *service) planSaveJob(ctx context.Context, user store.User, c *nodekeepv
 			return nil, err
 		}
 	}
+	next, err := s.scheduleText(ctx, wanted)
+	if err != nil {
+		return nil, err
+	}
 	plan := automationPlan("Save the job " + title)
-	plan.Differences = differences([3]string{"State", before.stateText(), onOff[wanted.On]}, [3]string{"Starts", before.startsText(), wanted.starts()})
+	plan.Differences = differences([3]string{"State", state, onOff[wanted.On]}, [3]string{"Starts", starts, next})
 	if before.builtIn == nil {
 		plan.Differences = append(plan.Differences, differences([3]string{"Name", before.Title, wanted.Title}, [3]string{"Playbook", before.Playbook, wanted.Playbook})...)
-		for _, key := range slices.Compact(slices.Sorted(maps.Keys(merged(before.Variables, wanted.Variables)))) {
+		keys := slices.AppendSeq(slices.Collect(maps.Keys(before.Variables)), maps.Keys(wanted.Variables))
+		slices.Sort(keys)
+		for _, key := range slices.Compact(keys) {
 			plan.Differences = append(plan.Differences, differences([3]string{key, before.Variables[key], wanted.Variables[key]})...)
 		}
 		if wanted.On {
@@ -297,29 +335,6 @@ func (s *service) planSaveJob(ctx context.Context, user store.User, c *nodekeepv
 	return plan, nil
 }
 
-func (j job) stateText() string {
-	if j.name == "" {
-		return ""
-	}
-	return onOff[j.On]
-}
-
-func (j job) startsText() string {
-	if j.name == "" {
-		return ""
-	}
-	return j.starts()
-}
-
-func merged(a, b map[string]string) map[string]string {
-	result := maps.Clone(b)
-	if result == nil {
-		result = map[string]string{}
-	}
-	maps.Copy(result, a)
-	return result
-}
-
 // checkJob checks what only a job of the user has.
 func (s *service) checkJob(ctx context.Context, wanted *job) error {
 	if wanted.Title == "" || len(wanted.Title) > 60 {
@@ -338,24 +353,13 @@ func (s *service) checkJob(ctx context.Context, wanted *job) error {
 	return err
 }
 
-var notInName = strings.NewReplacer(" ", "-", "_", "-", ".", "-", "/", "-")
-
 // nameOfJob makes a name for a new job from its title.
 func (s *service) nameOfJob(ctx context.Context, title string) (string, error) {
-	base := strings.Trim(strings.Map(func(r rune) rune {
-		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' {
-			return r
-		}
-		return -1
-	}, strings.ToLower(notInName.Replace(title))), "-")
-	if !compose.ValidName.MatchString(base) {
-		base = "job"
-	}
 	list, err := s.jobs(ctx)
 	if err != nil {
 		return "", err
 	}
-	return freeOf(base, func(name string) bool { return slices.ContainsFunc(list, func(j job) bool { return j.name == name }) }), nil
+	return freeOf(apps.NameFrom(title, "job"), func(name string) bool { return slices.ContainsFunc(list, func(j job) bool { return j.name == name }) }), nil
 }
 
 func (s *service) planRemoveJob(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
@@ -380,30 +384,25 @@ func (s *service) planRunJob(ctx context.Context, user store.User, c *nodekeepv1
 	if err != nil {
 		return nil, err
 	}
-	var plan *change.Plan
-	if found.builtIn != nil {
-		plan, err = s.Changes.Prepare(ctx, user, found.builtIn.change)
-	} else {
-		plan, err = s.planPlaybook(ctx, found.Playbook, found.Variables, false)
-	}
+	plan, err := s.Changes.Prepare(ctx, user, found.change())
 	if err != nil {
 		return nil, err
 	}
 	// Whoever has saved the job has agreed to what it does.
-	plan.Title, plan.Subject, plan.Agreed = found.Title, found.name, true
+	plan.Title, plan.Job, plan.Agreed = found.Title, found.name, true
+	plan.Locks = append(plan.Locks, jobLock)
 	plan.Topics = append(plan.Topics, nodekeepv1.Topic_TOPIC_AUTOMATION)
 	return plan, nil
 }
 
-// StartJobs starts the next job that is due. They run one after the other, because a small
-// node has not enough memory for several.
+// StartJobs starts the next job that is due. They run one after the other.
 func (s *service) StartJobs(ctx context.Context) error {
 	if _, err := s.Platform.Settings(ctx); errors.Is(err, platform.ErrNoSettings) {
 		return nil // There is nothing to look after before the setup.
 	} else if err != nil {
 		return err
 	}
-	if s.Changes.Running(s.lastJob) != nil {
+	if s.Changes.Locked(jobLock, scanLock) {
 		return nil
 	}
 	list, err := s.jobs(ctx)
@@ -462,7 +461,6 @@ func (s *service) startJob(ctx context.Context, item job) (started bool, err err
 			slog.Warn("cannot start a job", "job", item.name, "error", err)
 		}
 	}
-	s.lastJob = run.ID
 	if err := s.Store.SaveFact(ctx, factJob, item.name, state); err != nil {
 		return run.ID != "", err
 	}
@@ -491,6 +489,17 @@ func (s *service) scanNewImages(ctx context.Context) error {
 	if last, err := store.OptionalFact[time.Time](ctx, s.Store, factScan, "all"); err != nil || last.IsZero() {
 		return err
 	}
+	containers, err := s.Docker.List(ctx)
+	if err != nil {
+		return err
+	}
+	images := map[string]bool{}
+	for _, container := range containers {
+		images[container.ImageID] = true
+	}
+	if maps.Equal(images, s.imagesSeen) {
+		return nil
+	}
 	view, err := s.scanned(ctx)
 	if err != nil {
 		return err
@@ -502,10 +511,11 @@ func (s *service) scanNewImages(ctx context.Context) error {
 		}
 	}
 	if len(ids) == 0 {
+		s.imagesSeen = images
 		return nil
 	}
-	run, err := s.Changes.Perform(ctx, scheduler, &nodekeepv1.Change{Change: &nodekeepv1.Change_Scan{Scan: &nodekeepv1.Scan{Targets: ids}}})
-	if s.lastJob = run.ID; busy(err) {
+	_, err = s.Changes.Perform(ctx, scheduler, &nodekeepv1.Change{Change: &nodekeepv1.Change_Scan{Scan: &nodekeepv1.Scan{Targets: ids}}})
+	if busy(err) {
 		return nil
 	}
 	return err

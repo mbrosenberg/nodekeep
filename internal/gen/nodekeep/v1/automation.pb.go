@@ -129,7 +129,9 @@ type Job struct {
 	// Absent if it never ran.
 	LastRun *Run `protobuf:"bytes,7,opt,name=last_run,json=lastRun,proto3" json:"last_run,omitempty"`
 	// Why it does not run, although it should. Empty if it does.
-	Problem       string `protobuf:"bytes,8,opt,name=problem,proto3" json:"problem,omitempty"`
+	Problem string `protobuf:"bytes,8,opt,name=problem,proto3" json:"problem,omitempty"`
+	// When it starts, in words, such as "Sundays at 04:20".
+	ScheduleText  string `protobuf:"bytes,9,opt,name=schedule_text,json=scheduleText,proto3" json:"schedule_text,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -216,6 +218,13 @@ func (x *Job) GetLastRun() *Run {
 func (x *Job) GetProblem() string {
 	if x != nil {
 		return x.Problem
+	}
+	return ""
+}
+
+func (x *Job) GetScheduleText() string {
+	if x != nil {
+		return x.ScheduleText
 	}
 	return ""
 }
@@ -315,8 +324,10 @@ type Playbook struct {
 	// What the last check of this version has found. Absent if there was none.
 	Check *PlaybookCheck `protobuf:"bytes,7,opt,name=check,proto3" json:"check,omitempty"`
 	// The last time that any version ran. Absent if none did.
-	LastRun       *Run  `protobuf:"bytes,8,opt,name=last_run,json=lastRun,proto3" json:"last_run,omitempty"`
-	TaskCount     int32 `protobuf:"varint,9,opt,name=task_count,json=taskCount,proto3" json:"task_count,omitempty"`
+	LastRun   *Run  `protobuf:"bytes,8,opt,name=last_run,json=lastRun,proto3" json:"last_run,omitempty"`
+	TaskCount int32 `protobuf:"varint,9,opt,name=task_count,json=taskCount,proto3" json:"task_count,omitempty"`
+	// Those that a job or a run can give another value.
+	Variables     []*PlaybookVariable `protobuf:"bytes,10,rep,name=variables,proto3" json:"variables,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -412,6 +423,13 @@ func (x *Playbook) GetTaskCount() int32 {
 		return x.TaskCount
 	}
 	return 0
+}
+
+func (x *Playbook) GetVariables() []*PlaybookVariable {
+	if x != nil {
+		return x.Variables
+	}
+	return nil
 }
 
 type PlaybookCheck struct {
@@ -720,9 +738,7 @@ type ReadPlaybookResponse struct {
 	// Why it cannot run. Empty if it can.
 	Problem string `protobuf:"bytes,5,opt,name=problem,proto3" json:"problem,omitempty"`
 	// What the user should look at.
-	Warnings []string `protobuf:"bytes,6,rep,name=warnings,proto3" json:"warnings,omitempty"`
-	// The name of its first play.
-	Description   string `protobuf:"bytes,7,opt,name=description,proto3" json:"description,omitempty"`
+	Warnings      []string `protobuf:"bytes,6,rep,name=warnings,proto3" json:"warnings,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -797,13 +813,6 @@ func (x *ReadPlaybookResponse) GetWarnings() []string {
 		return x.Warnings
 	}
 	return nil
-}
-
-func (x *ReadPlaybookResponse) GetDescription() string {
-	if x != nil {
-		return x.Description
-	}
-	return ""
 }
 
 type PlaybookTask struct {
@@ -919,7 +928,7 @@ const file_nodekeep_v1_automation_proto_rawDesc = "" +
 	"\x0fListJobsRequest\"U\n" +
 	"\x10ListJobsResponse\x12$\n" +
 	"\x04jobs\x18\x01 \x03(\v2\x10.nodekeep.v1.JobR\x04jobs\x12\x1b\n" +
-	"\ttime_zone\x18\x02 \x01(\tR\btimeZone\"\xb2\x02\n" +
+	"\ttime_zone\x18\x02 \x01(\tR\btimeZone\"\xd7\x02\n" +
 	"\x03Job\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x124\n" +
 	"\bsettings\x18\x02 \x01(\v2\x18.nodekeep.v1.JobSettingsR\bsettings\x12\x19\n" +
@@ -928,10 +937,11 @@ const file_nodekeep_v1_automation_proto_rawDesc = "" +
 	"\x06starts\x18\x05 \x03(\v2\x1a.google.protobuf.TimestampR\x06starts\x127\n" +
 	"\tnext_time\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\bnextTime\x12+\n" +
 	"\blast_run\x18\a \x01(\v2\x10.nodekeep.v1.RunR\alastRun\x12\x18\n" +
-	"\aproblem\x18\b \x01(\tR\aproblem\"\x16\n" +
+	"\aproblem\x18\b \x01(\tR\aproblem\x12#\n" +
+	"\rschedule_text\x18\t \x01(\tR\fscheduleText\"\x16\n" +
 	"\x14ListPlaybooksRequest\"L\n" +
 	"\x15ListPlaybooksResponse\x123\n" +
-	"\tplaybooks\x18\x01 \x03(\v2\x15.nodekeep.v1.PlaybookR\tplaybooks\"\xb0\x02\n" +
+	"\tplaybooks\x18\x01 \x03(\v2\x15.nodekeep.v1.PlaybookR\tplaybooks\"\xed\x02\n" +
 	"\bPlaybook\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\x12\x18\n" +
@@ -942,7 +952,9 @@ const file_nodekeep_v1_automation_proto_rawDesc = "" +
 	"\x05check\x18\a \x01(\v2\x1a.nodekeep.v1.PlaybookCheckR\x05check\x12+\n" +
 	"\blast_run\x18\b \x01(\v2\x10.nodekeep.v1.RunR\alastRun\x12\x1d\n" +
 	"\n" +
-	"task_count\x18\t \x01(\x05R\ttaskCount\"}\n" +
+	"task_count\x18\t \x01(\x05R\ttaskCount\x12;\n" +
+	"\tvariables\x18\n" +
+	" \x03(\v2\x1d.nodekeep.v1.PlaybookVariableR\tvariables\"}\n" +
 	"\rPlaybookCheck\x12.\n" +
 	"\x04time\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x04time\x12!\n" +
 	"\fchange_count\x18\x02 \x01(\x05R\vchangeCount\x12\x19\n" +
@@ -962,15 +974,14 @@ const file_nodekeep_v1_automation_proto_rawDesc = "" +
 	"\x13ReadPlaybookRequest\x12\x18\n" +
 	"\acontent\x18\x01 \x01(\tR\acontent\x12.\n" +
 	"\x06source\x18\x02 \x01(\v2\x16.nodekeep.v1.AppSourceR\x06source\x12\x12\n" +
-	"\x04path\x18\x03 \x01(\tR\x04path\"\xa6\x02\n" +
+	"\x04path\x18\x03 \x01(\tR\x04path\"\x84\x02\n" +
 	"\x14ReadPlaybookResponse\x12\x18\n" +
 	"\acontent\x18\x01 \x01(\tR\acontent\x12.\n" +
 	"\x06source\x18\x02 \x01(\v2\x16.nodekeep.v1.AppSourceR\x06source\x12/\n" +
 	"\x05tasks\x18\x03 \x03(\v2\x19.nodekeep.v1.PlaybookTaskR\x05tasks\x12;\n" +
 	"\tvariables\x18\x04 \x03(\v2\x1d.nodekeep.v1.PlaybookVariableR\tvariables\x12\x18\n" +
 	"\aproblem\x18\x05 \x01(\tR\aproblem\x12\x1a\n" +
-	"\bwarnings\x18\x06 \x03(\tR\bwarnings\x12 \n" +
-	"\vdescription\x18\a \x01(\tR\vdescription\"<\n" +
+	"\bwarnings\x18\x06 \x03(\tR\bwarnings\"<\n" +
 	"\fPlaybookTask\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12\x16\n" +
 	"\x06module\x18\x02 \x01(\tR\x06module\"<\n" +
@@ -1021,19 +1032,20 @@ var file_nodekeep_v1_automation_proto_depIdxs = []int32{
 	17, // 6: nodekeep.v1.Playbook.source:type_name -> nodekeep.v1.AppSource
 	6,  // 7: nodekeep.v1.Playbook.check:type_name -> nodekeep.v1.PlaybookCheck
 	16, // 8: nodekeep.v1.Playbook.last_run:type_name -> nodekeep.v1.Run
-	15, // 9: nodekeep.v1.PlaybookCheck.time:type_name -> google.protobuf.Timestamp
-	5,  // 10: nodekeep.v1.GetPlaybookResponse.playbook:type_name -> nodekeep.v1.Playbook
-	9,  // 11: nodekeep.v1.GetPlaybookResponse.versions:type_name -> nodekeep.v1.PlaybookVersion
-	15, // 12: nodekeep.v1.PlaybookVersion.create_time:type_name -> google.protobuf.Timestamp
-	17, // 13: nodekeep.v1.ReadPlaybookRequest.source:type_name -> nodekeep.v1.AppSource
-	17, // 14: nodekeep.v1.ReadPlaybookResponse.source:type_name -> nodekeep.v1.AppSource
-	12, // 15: nodekeep.v1.ReadPlaybookResponse.tasks:type_name -> nodekeep.v1.PlaybookTask
-	13, // 16: nodekeep.v1.ReadPlaybookResponse.variables:type_name -> nodekeep.v1.PlaybookVariable
-	17, // [17:17] is the sub-list for method output_type
-	17, // [17:17] is the sub-list for method input_type
-	17, // [17:17] is the sub-list for extension type_name
-	17, // [17:17] is the sub-list for extension extendee
-	0,  // [0:17] is the sub-list for field type_name
+	13, // 9: nodekeep.v1.Playbook.variables:type_name -> nodekeep.v1.PlaybookVariable
+	15, // 10: nodekeep.v1.PlaybookCheck.time:type_name -> google.protobuf.Timestamp
+	5,  // 11: nodekeep.v1.GetPlaybookResponse.playbook:type_name -> nodekeep.v1.Playbook
+	9,  // 12: nodekeep.v1.GetPlaybookResponse.versions:type_name -> nodekeep.v1.PlaybookVersion
+	15, // 13: nodekeep.v1.PlaybookVersion.create_time:type_name -> google.protobuf.Timestamp
+	17, // 14: nodekeep.v1.ReadPlaybookRequest.source:type_name -> nodekeep.v1.AppSource
+	17, // 15: nodekeep.v1.ReadPlaybookResponse.source:type_name -> nodekeep.v1.AppSource
+	12, // 16: nodekeep.v1.ReadPlaybookResponse.tasks:type_name -> nodekeep.v1.PlaybookTask
+	13, // 17: nodekeep.v1.ReadPlaybookResponse.variables:type_name -> nodekeep.v1.PlaybookVariable
+	18, // [18:18] is the sub-list for method output_type
+	18, // [18:18] is the sub-list for method input_type
+	18, // [18:18] is the sub-list for extension type_name
+	18, // [18:18] is the sub-list for extension extendee
+	0,  // [0:18] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_automation_proto_init() }

@@ -502,7 +502,6 @@ func (s *service) networkWarnings(ctx context.Context, before, after platform.Se
 }
 
 func settingsDifferences(before, after platform.Settings, token string) []*nodekeepv1.Difference {
-	yes := map[bool]string{true: "On", false: "Off"}
 	methods := map[string]string{choices.CertificateHTTPS: "Let's Encrypt, over HTTPS", choices.CertificateDNS: "Let's Encrypt, over DNS", choices.CertificateOwn: "From this node"}
 	all := differences([][3]string{
 		{"Domain", before.Domain, after.Domain},
@@ -511,8 +510,8 @@ func settingsDifferences(before, after platform.Settings, token string) []*nodek
 		{"Certificate", methods[before.Certificate.Method], methods[after.Certificate.Method]},
 		{"DNS provider", before.Certificate.ProviderTitle(), after.Certificate.ProviderTitle()},
 		{"Email address", before.Certificate.Email, after.Certificate.Email},
-		{"Nodekeep on the internet", yes[before.Internet], yes[after.Internet]},
-		{"Record on the internet", yes[before.PublicRecord], yes[after.PublicRecord]},
+		{"Nodekeep on the internet", onOff[before.Internet], onOff[after.Internet]},
+		{"Record on the internet", onOff[before.PublicRecord], onOff[after.PublicRecord]},
 	}...)
 	if token != "" {
 		all = append(all, &nodekeepv1.Difference{Label: "Token of the DNS provider", After: "Replaced"})

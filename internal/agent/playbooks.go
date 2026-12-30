@@ -79,6 +79,14 @@ func (s *service) loadPlaybook(ctx context.Context, name string, version int) (p
 	return book, storedPlaybook{file, number}, err
 }
 
+func variablesToProto(book playbook.Playbook) []*nodekeepv1.PlaybookVariable {
+	var list []*nodekeepv1.PlaybookVariable
+	for _, variable := range book.Variables {
+		list = append(list, &nodekeepv1.PlaybookVariable{Name: variable.Name, Value: variable.Value})
+	}
+	return list
+}
+
 type storedPlaybook struct {
 	playbookFile
 	version int
@@ -95,7 +103,15 @@ func (s *service) ListPlaybooks(ctx context.Context, _ *connect.Request[nodekeep
 	}
 	response := &nodekeepv1.ListPlaybooksResponse{}
 	for _, document := range documents {
-		item, err := s.playbookToProto(ctx, facts, document.Name, 0)
+		file, err := store.Decode[playbookFile](document)
+		if err != nil {
+			return nil, err
+		}
+		book, err := playbook.Read(file.Content)
+		if err != nil {
+			return nil, err
+		}
+		item, err := s.playbookToProto(ctx, facts, document.Name, book, storedPlaybook{file, document.Version})
 		if err != nil {
 			return nil, err
 		}
@@ -119,14 +135,10 @@ func (s *service) playbookFacts(ctx context.Context) (playbookFacts, error) {
 	return playbookFacts{jobs, runs}, err
 }
 
-func (s *service) playbookToProto(ctx context.Context, facts playbookFacts, name string, version int) (*nodekeepv1.Playbook, error) {
-	book, stored, err := s.loadPlaybook(ctx, name, version)
-	if err != nil {
-		return nil, err
-	}
+func (s *service) playbookToProto(ctx context.Context, facts playbookFacts, name string, book playbook.Playbook, stored storedPlaybook) (*nodekeepv1.Playbook, error) {
 	item := &nodekeepv1.Playbook{
 		Name: name, Description: book.Description, Version: int32(stored.version), Source: sourceToProto(stored.Source), Path: stored.Path, //nolint:gosec // It counts up from one.
-		TaskCount: int32(len(book.Tasks)), //nolint:gosec // The text is short.
+		TaskCount: int32(len(book.Tasks)), Variables: variablesToProto(book), //nolint:gosec // The text is short.
 	}
 	check, err := store.OptionalFact[playbookCheck](ctx, s.Store, factPlaybookCheck, name)
 	if err != nil {
@@ -135,14 +147,10 @@ func (s *service) playbookToProto(ctx context.Context, facts playbookFacts, name
 	if check.Version == stored.version {
 		item.Check = &nodekeepv1.PlaybookCheck{Time: timestamppb.New(check.At), ChangeCount: int32(check.Changes), InPlace: check.InPlace} //nolint:gosec // At most one for each task.
 	}
-	last, ran := facts.runs[name]
-	for _, job := range facts.jobs {
-		if job.Playbook != name {
-			continue
-		}
+	for _, job := range jobsOf(facts.jobs, name) {
 		item.Jobs = append(item.Jobs, job.Title)
 	}
-	if ran {
+	if last, ran := facts.runs[name]; ran {
 		item.LastRun = runToProto(last)
 	}
 	return item, nil
@@ -150,15 +158,15 @@ func (s *service) playbookToProto(ctx context.Context, facts playbookFacts, name
 
 func (s *service) GetPlaybook(ctx context.Context, req *connect.Request[nodekeepv1.GetPlaybookRequest]) (*connect.Response[nodekeepv1.GetPlaybookResponse], error) {
 	name := req.Msg.GetName()
+	book, stored, err := s.loadPlaybook(ctx, name, int(req.Msg.GetVersion()))
+	if err != nil {
+		return nil, err
+	}
 	facts, err := s.playbookFacts(ctx)
 	if err != nil {
 		return nil, err
 	}
-	item, err := s.playbookToProto(ctx, facts, name, int(req.Msg.GetVersion()))
-	if err != nil {
-		return nil, err
-	}
-	stored, _, err := store.LoadVersion[playbookFile](ctx, s.Store, kindPlaybook, name, int(item.GetVersion()))
+	item, err := s.playbookToProto(ctx, facts, name, book, stored)
 	if err != nil {
 		return nil, err
 	}
@@ -188,7 +196,7 @@ func (s *service) ReadPlaybook(ctx context.Context, req *connect.Request[nodekee
 	if err != nil {
 		response.Problem = text.Sentence(err.Error())
 	}
-	response.Description, response.Warnings = book.Description, book.Warnings
+	response.Variables, response.Warnings = variablesToProto(book), book.Warnings
 	known, err := s.Apps.All(ctx)
 	if err != nil {
 		return nil, err
@@ -198,9 +206,6 @@ func (s *service) ReadPlaybook(ctx context.Context, req *connect.Request[nodekee
 		if _, ok := known[task.App]; task.App != "" && !ok {
 			response.Warnings = append(response.Warnings, "There is no app named "+task.App+".")
 		}
-	}
-	for _, variable := range book.Variables {
-		response.Variables = append(response.Variables, &nodekeepv1.PlaybookVariable{Name: variable.Name, Value: variable.Value})
 	}
 	return connect.NewResponse(response), nil
 }
@@ -273,10 +278,7 @@ func (s *service) planSavePlaybook(ctx context.Context, user store.User, c *node
 	if err != nil {
 		return nil, err
 	}
-	for _, job := range jobs {
-		if job.Playbook != name {
-			continue
-		}
+	for _, job := range jobsOf(jobs, name) {
 		if err := knownVariables(book, job.Variables); err != nil {
 			return nil, fault.Newf("The job %s needs a variable that is gone. %w", job.Title, err)
 		}
@@ -318,10 +320,8 @@ func (s *service) planRemovePlaybook(ctx context.Context, user store.User, c *no
 	if err != nil {
 		return nil, err
 	}
-	for _, job := range jobs {
-		if job.Playbook == name {
-			return nil, fault.Newf("The job %s runs it. Remove that job first.", job.Title)
-		}
+	if users := jobsOf(jobs, name); len(users) > 0 {
+		return nil, fault.Newf("The job %s runs it. Remove that job first.", users[0].Title)
 	}
 	plan := automationPlan("Remove the playbook " + name)
 	plan.Warnings = []string{"What it has changed stays as it is."}
@@ -428,11 +428,12 @@ func (s *service) planSetAppVersion(ctx context.Context, user store.User, c *nod
 		return nil, err
 	}
 	services := definition.Services
-	if request.GetService() != "" {
-		services = slices.DeleteFunc(services, func(service apps.Service) bool { return service.Name != request.GetService() })
-		if len(services) == 0 {
-			return nil, fault.Newf("%s has no service %s.", app.Title, request.GetService())
+	if wanted := request.GetService(); wanted != "" {
+		service := definition.Service(wanted)
+		if service == nil {
+			return nil, fault.Newf("%s has no service %s.", app.Title, wanted)
 		}
+		services = []apps.Service{*service}
 	}
 	var images []string
 	for _, service := range services {
@@ -482,5 +483,5 @@ func (s *service) planNewestVersion(ctx context.Context, user store.User, name s
 	if len(ids) == 0 {
 		return nil, change.ErrNothing
 	}
-	return s.planPatches(ctx, user, &nodekeepv1.Change{Change: &nodekeepv1.Change_ApplyPatches{ApplyPatches: &nodekeepv1.ApplyPatches{PatchIds: ids}}})
+	return s.planChosenPatches(ctx, user, view, ids)
 }

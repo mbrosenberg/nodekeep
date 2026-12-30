@@ -96,10 +96,10 @@ func (Host) Output(ctx context.Context, c Command) ([]byte, error) {
 
 // Stream implements Runner.
 func (Host) Stream(ctx context.Context, c Command, yield func(line string)) error {
-	redactor := newRedactor(c.Secrets)
+	redactor := NewRedactor(c.Secrets)
 	var last string
 	lines := &LineWriter{Max: c.MaxLine, Yield: func(line string) {
-		line = redactor.clean(line)
+		line = redactor.Clean(line)
 		last = cmp.Or(strings.TrimSpace(line), last)
 		yield(line)
 	}}
@@ -133,7 +133,7 @@ func (c Command) run(ctx context.Context, stdout, stderr io.Writer, explain func
 	if err == nil {
 		return nil
 	}
-	detail := newRedactor(c.Secrets).clean(explain())
+	detail := NewRedactor(c.Secrets).Clean(explain())
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		return errors.New(strings.TrimSuffix(fmt.Sprintf("%s did not finish within %s: %s", c.Args[0], timeout, detail), ": "))

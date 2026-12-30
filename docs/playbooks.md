@@ -63,7 +63,7 @@ headers:
   Authorization: "Bearer {{ lookup('nodekeep.core.secret', 'apps/shop/TOKEN') }}"
 ```
 
-The history says that the playbook has read it. The log shows dots in its place.
+The history says that the playbook has read it. The log shows `***` in its place.
 
 ## What is different here
 

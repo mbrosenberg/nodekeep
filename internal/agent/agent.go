@@ -84,8 +84,8 @@ type service struct {
 	// that rules from before never replace newer ones.
 	firewallChange sync.Mutex
 	strange        strangeAddress
-	// lastJob is the run that the scheduler has started last. Only the scheduler uses it.
-	lastJob string
+	// imagesSeen are the images that have been scanned. Only the scheduler uses it.
+	imagesSeen map[string]bool
 }
 
 // Server answers calls.

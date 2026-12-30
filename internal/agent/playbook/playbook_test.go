@@ -72,6 +72,8 @@ func TestReadRefuses(t *testing.T) {
 		play + "  tasks:\n    - command: ls\n      check_mode: false":                    "during a check",
 		play + "  tasks:\n    - command: ls\n      check_mode: \"{{ x }}\"":              "during a check",
 		play + "  tasks:\n    - block:\n        - command: ls\n          check_mode: no": "during a check",
+		play + "  tasks:\n    - debug: {msg: \"{{ lookup('pipe', 'reboot') }}\"}":        "lookup pipe",
+		play + "  tasks:\n    - debug: {msg: x}\n      with_pipe: reboot":                "lookup pipe",
 		play + "  tasks:\n    - action: command ls":                                      "name its module",
 		play + "  tasks: 5": "no list of tasks",
 		"- hosts: localhost\n  tasks: [{ping: }]\n# " + strings.Repeat("x", maxSize) + "": "64 KB",
@@ -96,8 +98,9 @@ func TestCheckVariables(t *testing.T) {
 // book collects the log of a run.
 type book struct{ lines, warnings []string }
 
-func (b *book) Log(line string)  { b.lines = append(b.lines, line) }
-func (b *book) Warn(line string) { b.warnings = append(b.warnings, line) }
+func (b *book) Log(line string)       { b.lines = append(b.lines, line) }
+func (b *book) LogAll(lines []string) { b.lines = append(b.lines, lines...) }
+func (b *book) Warn(line string)      { b.warnings = append(b.warnings, line) }
 
 // TestRun needs Ansible.
 func TestRun(t *testing.T) {

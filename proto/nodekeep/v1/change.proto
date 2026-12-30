@@ -209,6 +209,8 @@ message Run {
   bool terminal = 11;
   // Set while the run waits until the user agrees that everything still works.
   Trial trial = 12;
+  // The run that has started this one, such as that of a playbook. Empty for all others.
+  string parent_run_id = 13;
 }
 
 // Trial is a change that goes back by itself unless the user keeps it.
