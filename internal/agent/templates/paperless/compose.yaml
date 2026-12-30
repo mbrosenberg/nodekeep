@@ -20,6 +20,9 @@ services:
         "APPS": [{"provider_id": "nodekeep", "name": "Nodekeep", "client_id": "${OIDC_CLIENT_ID}",
         "secret": "${OIDC_CLIENT_SECRET}", "settings": {"server_url": "${OIDC_ISSUER}"}}]}}
       PAPERLESS_SOCIAL_AUTO_SIGNUP: "true"
+      # Without a first account, whoever comes first could make it. Nobody signs in with this one.
+      PAPERLESS_ADMIN_USER: nodekeep
+      PAPERLESS_ADMIN_PASSWORD: ${ADMIN_PASSWORD}
       PAPERLESS_DISABLE_REGULAR_LOGIN: "true"
       PAPERLESS_REDIRECT_LOGIN_TO_SSO: "true"
       # The administrators of Nodekeep are those of Paperless-ngx too.

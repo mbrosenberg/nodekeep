@@ -461,7 +461,7 @@ func (s *service) planAppVersion(ctx context.Context, user store.User, verb, nam
 		return nil, fault.New(strings.Join(problems, " "))
 	}
 	plan := &change.Plan{
-		Title: verb + " " + before.Title, Warnings: definition.Warnings,
+		Title: verb + " " + before.Title, Warnings: append(lostAddresses(routes, before.Compose, after.Compose), definition.Warnings...),
 		Downtime: before.Title + " is not reachable for a few seconds.",
 		Locks:    []string{workloadLock(name)}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_WORKLOADS},
 		Undo:    restoreVersion(name, version),
@@ -698,9 +698,7 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 		}
 		differ("Address", "https://"+route.Host)
 		differ("Who can open it", describeAccess(*route))
-		if route.Open() && route.Internet {
-			plan.Warnings = append(plan.Warnings, openWarning)
-		}
+		plan.Warnings = append(plan.Warnings, openWarnings(*route)...)
 		sameNetwork = func(ctx context.Context) error {
 			if err := s.sameSettings(ctx, settings); err != nil {
 				return err

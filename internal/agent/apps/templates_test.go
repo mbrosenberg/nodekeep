@@ -86,6 +86,9 @@ func checkTemplateSignOn(t *testing.T, template templates.Template, file *File) 
 	if signOn := (platform.SignOn{Callbacks: template.Callbacks}); signOn.Check() != nil {
 		t.Error(signOn.Check())
 	}
+	if template.AppSignsIn && template.Where != "" {
+		t.Error("nothing would ask for a sign-in until somebody has set up the app")
+	}
 	if uses == (template.Where != "") {
 		t.Error("either the Compose file has the values of the single sign-on, or a sentence says where to enter them")
 	}
@@ -115,5 +118,13 @@ func TestNewestImages(t *testing.T) {
 	}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("newestImages() = %v, want %v", got, want)
+	}
+}
+
+func TestMoveHost(t *testing.T) {
+	content := "a: https://notes.home.example.dev/\nb: my-notes.home.example.dev\nc: notes.home.example.dev.example.com\nd: x@notes.home.example.dev,notes.home.example.dev"
+	want := "a: https://copy.home.example.dev/\nb: my-notes.home.example.dev\nc: notes.home.example.dev.example.com\nd: x@copy.home.example.dev,copy.home.example.dev"
+	if got := MoveHost(content, "notes.home.example.dev", "copy.home.example.dev"); got != want {
+		t.Errorf("MoveHost() =\n%s\nwant\n%s", got, want)
 	}
 }

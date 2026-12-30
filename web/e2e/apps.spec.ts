@@ -50,11 +50,30 @@ test('adds a known app, and asks for nothing', async ({ page }) => {
   await ended(page, 'Remove Homebox')
 })
 
+test('does not mix up two known apps', async ({ page }) => {
+  await signIn(page, '/add-app')
+  let answer = () => {}
+  const chosenAgain = new Promise<void>((resolve) => (answer = resolve))
+  await page.route('**/DraftApp', async (route) => {
+    await chosenAgain
+    await route.continue()
+  }, { times: 1 })
+  await page.getByRole('radio', { name: /^Homebox/ }).check()
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await page.getByRole('radio', { name: /^Audiobookshelf/ }).check()
+  const late = page.waitForResponse('**/DraftApp')
+  answer()
+  await (await late).finished()
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page.getByRole('heading', { name: 'Set up Audiobookshelf' })).toBeVisible()
+})
+
 test('says what is left to do in a known app', async ({ page }) => {
   await signIn(page, '/add-app')
   await page.getByRole('radio', { name: /^Audiobookshelf/ }).check()
   await page.getByRole('button', { name: 'Continue' }).click()
-  await expect(page.getByRole('checkbox', { name: /^Only the app asks for the sign-in/ })).toBeChecked()
+  // Until somebody has set it up, everyone who reaches it could.
+  await expect(page.getByRole('checkbox', { name: /^Only the app asks for the sign-in/ })).not.toBeChecked()
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Add Audiobookshelf')
   await expect(page.getByText('makes the account of the administrator')).toBeVisible()

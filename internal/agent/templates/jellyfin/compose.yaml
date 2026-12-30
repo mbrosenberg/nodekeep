@@ -11,6 +11,8 @@ services:
       start_period: 60s
       start_interval: 3s
     cap_drop: [ALL]
+    # Reads the files in a folder of the node, whoever they belong to.
+    cap_add: [DAC_OVERRIDE]
     security_opt: ["no-new-privileges:true"]
 
 volumes:

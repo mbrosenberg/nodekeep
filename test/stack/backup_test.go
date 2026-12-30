@@ -229,6 +229,10 @@ func TestForgetRemovedApp(t *testing.T) {
 
 func TestRestoreBeside(t *testing.T) {
 	s, b, photo := withBackups(t)
+	now := b.app("photos")
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_EditApp{EditApp: &nodekeepv1.EditApp{
+		Name: "photos", Version: now.GetVersion(), Compose: now.GetCompose() + "# At https://photos.home.example.dev/\n",
+	}}})
 	b.must(backUp("photos"))
 	write(t, photo, "today")
 	run := b.must(restoreApp(b.saved("photos")[0].GetId(), true))
@@ -239,6 +243,9 @@ func TestRestoreBeside(t *testing.T) {
 	app := b.app("photos-restored")
 	if len(app.GetRoutes()) != 1 || app.GetRoutes()[0].GetHost() != "photos-restored.home.example.dev" || !slices.Equal(app.GetRoutes()[0].GetGroups(), []string{platform.AdminGroup}) {
 		t.Errorf("app = %v", app)
+	}
+	if !strings.Contains(app.GetCompose(), "https://photos-restored.home.example.dev/") {
+		t.Errorf("the copy does not know its own address:\n%s", app.GetCompose())
 	}
 	b.undo(run)
 	if s.Engine.Find("photos-web") == nil || s.Engine.Find("photos-restored-web") != nil {

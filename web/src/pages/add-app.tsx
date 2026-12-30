@@ -73,7 +73,7 @@ const kinds = [
 interface ChooseProps {
   chosen: Chosen
   onChange: (part: Partial<Chosen>) => void
-  /** Forgets what was wrong with another kind of source. */
+  /** Forgets the answer for another source, also one that is still on its way. */
   onSwitch: () => void
   onContinue: () => void
   busy: boolean
@@ -91,8 +91,8 @@ function tokensFor(kind: Kind, value: string): TokenKind[] {
 function Choose({ chosen, onChange, onSwitch, onContinue, busy, error }: ChooseProps) {
   const cancel = useLeave({ to: '/apps' })
   const { kind, template, repository, image, compose } = chosen
-  const change = (kind: Kind) => {
-    onChange({ kind })
+  const change = (part: Partial<Chosen>) => {
+    onChange(part)
     onSwitch()
   }
   const send = (event: FormEvent) => {
@@ -101,9 +101,9 @@ function Choose({ chosen, onChange, onSwitch, onContinue, busy, error }: ChooseP
   }
   return (
     <>
-      <Choice label="What to run" options={[...kinds]} value={kind} onChange={change} />
+      <Choice label="What to run" options={[...kinds]} value={kind} onChange={(kind) => change({ kind })} />
       <form onSubmit={send} className="flex flex-col gap-5">
-        {kind === 'template' && <KnownApps value={template} onChange={(template) => onChange({ template })} />}
+        {kind === 'template' && <KnownApps value={template} onChange={(template) => change({ template })} />}
         {kind === 'repository' && <Repositories value={repository} onChange={(repository) => onChange({ repository })} />}
         {kind === 'image' && (
           <Fields>

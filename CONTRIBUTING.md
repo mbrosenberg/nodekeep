@@ -34,7 +34,7 @@ The software that **Add app → A known app** offers is in [`internal/agent/temp
 | `port` | Where it answers in its container |
 | `everyone` | `true` if it is for everyone with an account, and not only for administrators |
 | `callbacks` | Where people come back to after a single sign-on. Without them, Nodekeep asks for the sign-in in front of the app |
-| `app_signs_in` | `true` if it has clients that cannot open a page to sign in, such as an app on a phone |
+| `app_signs_in` | `true` if it has clients that cannot open a page to sign in, such as an app on a phone. Not possible together with `where`: until somebody has set up such an app, everyone who reaches it could |
 | `where` | Where to enter the values of the single sign-on, if the Compose file cannot have them |
 | `limits` | What does not work, in one sentence. The page shows it before the start |
 | `first` | What to do in the app first. The page shows it after the start |

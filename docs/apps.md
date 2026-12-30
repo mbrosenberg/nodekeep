@@ -56,7 +56,7 @@ Nodekeep knows how to run these apps. Choose one, look at the address and at who
 | App | Sign-in |
 | --- | --- |
 | Actual Budget, Forgejo, Homebox, Mealie, Nextcloud, Paperless-ngx, Vaultwarden | Single sign-on, from the start |
-| Audiobookshelf, Immich | Single sign-on, after you have entered its values in the app. Its page under **Configuration** has them, and says where they belong |
+| Audiobookshelf, Immich | Nodekeep asks for the sign-in in front of the app. For a single sign-on, and for the app on a phone, enter its values in the app. Its page under **Configuration** has them, and says where they belong |
 | FreshRSS, Jellyfin, Uptime Kuma | Nodekeep asks for the sign-in in front of the app |
 
 - **The version** is the newest one with the first number that the Compose file was made for. A database stays with the version that the app supports.

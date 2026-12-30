@@ -216,6 +216,11 @@ func TestAddTemplate(t *testing.T) {
 		t.Errorf("warnings on the internet: %v", got)
 	}
 	route.Internet = false
+	if got := b.plan(addApp(request)).GetWarnings(); !slices.ContainsFunc(got, func(warning string) bool {
+		return strings.HasPrefix(warning, "Nodekeep does not ask for a sign-in there.")
+	}) {
+		t.Errorf("warnings at home: %v", got)
+	}
 	b.must(addApp(request))
 	container, values := s.Engine.Find("homebox"), s.Vault.Get(vault.App("homebox"))
 	if container == nil || container.Environment["HBOX_OPTIONS_HOSTNAME"] != "things.home.example.dev" || len(values["API_KEY_SECRET"]) < 32 || container.Environment["HBOX_AUTH_API_KEY_PEPPER"] != values["API_KEY_SECRET"] {
@@ -226,10 +231,10 @@ func TestAddTemplate(t *testing.T) {
 	}
 
 	// Its address is an ordinary setting afterwards.
-	plan := b.plan(&nodekeepv1.Change{Change: &nodekeepv1.Change_SetRoute{SetRoute: &nodekeepv1.SetRoute{Host: "things.home.example.dev", Route: &nodekeepv1.Route{
+	move := &nodekeepv1.Change{Change: &nodekeepv1.Change_SetRoute{SetRoute: &nodekeepv1.SetRoute{Host: "things.home.example.dev", Route: &nodekeepv1.Route{
 		Host: "homebox.home.example.dev", Container: "homebox", Port: 7745, Access: nodekeepv1.Access_ACCESS_EVERYONE,
-	}}}})
-	if got := strings.Join(plan.GetWarnings(), " "); !strings.Contains(got, "still has the address things.home.example.dev") {
+	}}}}
+	if got := strings.Join(b.plan(move).GetWarnings(), " "); !strings.Contains(got, "still has the address things.home.example.dev") {
 		t.Errorf("warnings for another address: %s", got)
 	}
 	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_EditApp{EditApp: &nodekeepv1.EditApp{
@@ -237,6 +242,15 @@ func TestAddTemplate(t *testing.T) {
 	}}})
 	if got := b.app("homebox").GetCompose(); !strings.Contains(got, "HBOX_OPTIONS_HOSTNAME: things.home.example.dev") {
 		t.Errorf("the edited file is\n%s", got)
+	}
+
+	// An older file has the address from before.
+	b.must(move)
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_EditApp{EditApp: &nodekeepv1.EditApp{
+		Name: "homebox", Version: 2, Compose: strings.ReplaceAll(b.app("homebox").GetCompose(), "things.home.example.dev", "homebox.home.example.dev"),
+	}}})
+	if got := strings.Join(b.plan(&nodekeepv1.Change{Change: &nodekeepv1.Change_RestoreAppVersion{RestoreAppVersion: &nodekeepv1.RestoreAppVersion{Name: "homebox", Version: 1}}}).GetWarnings(), " "); !strings.Contains(got, "does not have the address homebox.home.example.dev any more") {
+		t.Errorf("warnings for an older version: %s", got)
 	}
 }
 
@@ -246,8 +260,8 @@ func TestTemplateWithItsOwnSignOn(t *testing.T) {
 	_, b := admin(t)
 	draft := draftOfTemplate(t, b, "audiobookshelf")
 	app := draft.GetApp()
-	if !app.GetRoutes()[0].GetAppSignsIn() {
-		t.Errorf("route = %v", app.GetRoutes()[0])
+	if app.GetRoutes()[0].GetAppSignsIn() {
+		t.Errorf("nobody has set up its own sign-in yet: %v", app.GetRoutes()[0])
 	}
 	plan := b.must(addApp(&nodekeepv1.AddApp{Name: app.GetName(), Title: app.GetTitle(), Compose: app.GetCompose(), Template: "audiobookshelf", Callbacks: app.GetSignOn().GetCallbacks(), Route: app.GetRoutes()[0]}))
 	if !strings.Contains(plan.GetSummary(), "account of the administrator") {

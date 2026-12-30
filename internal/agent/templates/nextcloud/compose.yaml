@@ -81,6 +81,8 @@ configs:
       #!/bin/sh
       cd /var/www/html || exit 0
       occ() { php occ --no-interaction "$$@"; }
+      # The image sets it only at the first start, but the address can change.
+      occ config:system:set trusted_domains 1 --value="$$NEXTCLOUD_TRUSTED_DOMAINS"
       occ app:install user_oidc >/dev/null 2>&1
       occ app:enable user_oidc &&
         occ config:system:set user_oidc httpclient.allowlocal --value=true --type=boolean &&

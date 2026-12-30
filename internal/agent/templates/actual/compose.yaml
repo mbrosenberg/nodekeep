@@ -13,7 +13,16 @@ services:
       ACTUAL_USER_CREATION_MODE: login
     volumes: [data:/data]
     healthcheck:
-      test: [CMD, node, scripts/health-check.js]
+      # If the single sign-on could not be set up, Actual Budget would let whoever comes first
+      # choose a password. Such a start must not count as one that works.
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          fetch('http://127.0.0.1:5006/account/needs-bootstrap').then(async (answer) => {
+          const { data } = await answer.json();
+          process.exit(data.bootstrapped && data.loginMethod === 'openid' ? 0 : 1) }, () => process.exit(1))
       interval: 60s
       start_period: 60s
       start_interval: 3s
