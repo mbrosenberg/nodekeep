@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -19,11 +20,16 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/text"
 )
 
+// factStopped is when somebody has stopped a container, by its name.
+const factStopped = "stopped"
+
 // workload is an app or a service of the platform.
 type workload struct {
 	name, title string
 	service     *platform.Service // nil for an app
 	containers  []docker.Container
+	// silent says why an address of it does not answer.
+	silent string
 }
 
 func (w workload) canStop() bool { return w.service == nil || !w.service.Essential }
@@ -42,11 +48,11 @@ func (w workload) problem() string {
 			return "The container " + container.Name + " does not run."
 		}
 	}
-	return ""
+	return w.silent
 }
 
-// problemWith says why a container does not work although it should. One that has ended may
-// have been stopped on purpose.
+// problemWith says why a container does not work although it should. One that has ended
+// without an error may have been stopped on purpose.
 func problemWith(c docker.Container) string {
 	switch {
 	case c.State == "restarting":
@@ -55,13 +61,20 @@ func problemWith(c docker.Container) string {
 		return "Docker cannot remove " + c.Name + "."
 	case runs(c) && c.Health == "unhealthy":
 		return c.Name + " does not answer its health check."
+	case c.Failed:
+		return c.Name + " has ended with an error."
 	}
 	return ""
 }
 
-// group sorts containers into workloads. The platform comes in the order of its start,
+// group sorts containers into workloads, and finds out which of them have failed. The platform comes in the order of its start,
 // and the rest by name. Nobody manages a container that belongs to neither.
 func (s *service) group(ctx context.Context, containers []docker.Container) (apps, services []workload, unmanaged []docker.Container, err error) {
+	stopped, err := store.Facts[time.Time](ctx, s.Store, factStopped)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	s.Docker.AddFailures(ctx, containers, stopped)
 	known, err := s.Apps.All(ctx)
 	if err != nil {
 		return nil, nil, nil, err
@@ -78,10 +91,10 @@ func (s *service) group(ctx context.Context, containers []docker.Container) (app
 	for i := range platform.Services {
 		service := &platform.Services[i]
 		// Also without a container, because each of them should have one.
-		services = append(services, workload{service.Name, service.Title, service, projects[service.Name]})
+		services = append(services, workload{name: service.Name, title: service.Title, service: service, containers: projects[service.Name]})
 	}
 	for name, app := range known {
-		apps = append(apps, workload{name: name, title: app.Title, containers: projects[name]})
+		apps = append(apps, workload{name: name, title: app.Title, containers: projects[name], silent: s.answers.byApp(name)})
 	}
 	slices.SortFunc(apps, func(a, b workload) int { return cmp.Compare(a.name, b.name) })
 	return apps, services, unmanaged, nil
@@ -156,7 +169,7 @@ func containersToProto(containers []docker.Container) []*nodekeepv1.Container {
 	for _, container := range containers {
 		list = append(list, &nodekeepv1.Container{
 			Id: container.ID, Name: container.Name, Image: container.Image, Status: container.Status,
-			State: containerStates[container.State], Health: containerHealth[container.Health],
+			State: containerStates[container.State], Health: containerHealth[container.Health], Failed: container.Failed,
 			MemoryBytes: container.MemoryBytes, MemoryLimitBytes: container.MemoryLimit, CpuPercent: container.CPUPercent,
 		})
 	}
@@ -259,7 +272,7 @@ func (s *service) registerWorkloads() {
 		plan := workloadPlan("Stop "+name, w)
 		plan.Downtime = name + " is not reachable until you start it again."
 		for _, container := range w.containers {
-			plan.Steps = append(plan.Steps, change.Step{Title: "Stop " + container.Name, Do: s.control(s.Docker.Stop, container), Undo: s.control(s.Docker.Start, container)})
+			plan.Steps = append(plan.Steps, change.Step{Title: "Stop " + container.Name, Do: s.stop(container), Undo: s.control(s.Docker.Start, container)})
 		}
 		plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_Start{Start: undoTarget(w)}}
 		plan.Summary = name + " is stopped."
@@ -391,6 +404,17 @@ func inState(containers []docker.Container, running bool) []docker.Container {
 
 func (s *service) control(action func(context.Context, string) error, container docker.Container) func(context.Context, *change.Run) error {
 	return func(ctx context.Context, _ *change.Run) error { return action(ctx, container.ID) }
+}
+
+// stop stops a container, and notes when. Its exit code does not tell that: many programs end
+// with an error if somebody stops them.
+func (s *service) stop(container docker.Container) func(context.Context, *change.Run) error {
+	return func(ctx context.Context, _ *change.Run) error {
+		if err := s.Docker.Stop(ctx, container.ID); err != nil {
+			return err
+		}
+		return s.Store.SaveFact(ctx, factStopped, container.Name, time.Now())
+	}
 }
 
 // controlNamed is control for a container that has another ID by then, because a step before

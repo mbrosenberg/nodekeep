@@ -12,8 +12,8 @@ import (
 	"time"
 )
 
-// validVolume matches the name of a volume, which becomes a part of paths.
-var validVolume = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$`)
+// validName matches the names of volumes and containers, which become a part of paths.
+var validName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$`)
 
 // Image is an image on this node.
 type Image struct {
@@ -171,7 +171,7 @@ func (c *Client) LayersSize(ctx context.Context) (uint64, error) {
 
 // Volume returns a volume.
 func (c *Client) Volume(ctx context.Context, name string) (Volume, error) {
-	if !validVolume.MatchString(name) {
+	if !validName.MatchString(name) {
 		return Volume{}, ErrNotFound
 	}
 	var item volume
@@ -214,7 +214,7 @@ func (c *Client) RemoveImage(ctx context.Context, id string) error {
 
 // EnsureVolume creates a volume unless it exists.
 func (c *Client) EnsureVolume(ctx context.Context, name string, labels map[string]string) error {
-	if !validVolume.MatchString(name) {
+	if !validName.MatchString(name) {
 		return ErrInvalidID
 	}
 	return c.do(ctx, http.MethodPost, "/volumes/create", nil, map[string]any{"Name": name, "Labels": labels})
@@ -223,7 +223,7 @@ func (c *Client) EnsureVolume(ctx context.Context, name string, labels map[strin
 // RemoveVolume deletes a volume with its data. The engine refuses it if a container uses
 // it.
 func (c *Client) RemoveVolume(ctx context.Context, name string) error {
-	if !validVolume.MatchString(name) {
+	if !validName.MatchString(name) {
 		return ErrNotFound
 	}
 	return c.do(ctx, http.MethodDelete, "/volumes/"+name, nil, nil)

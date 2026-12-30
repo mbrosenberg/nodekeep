@@ -471,8 +471,10 @@ type BackupItem struct {
 	// The newest first.
 	Backups []*Backup `protobuf:"bytes,4,rep,name=backups,proto3" json:"backups,omitempty"`
 	// Why there was no new backup the last time. Empty if there was one.
-	Problem       string                 `protobuf:"bytes,5,opt,name=problem,proto3" json:"problem,omitempty"`
-	ProblemTime   *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=problem_time,json=problemTime,proto3" json:"problem_time,omitempty"`
+	Problem     string                 `protobuf:"bytes,5,opt,name=problem,proto3" json:"problem,omitempty"`
+	ProblemTime *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=problem_time,json=problemTime,proto3" json:"problem_time,omitempty"`
+	// Whether the newest backup is older than it should be.
+	Overdue       bool `protobuf:"varint,7,opt,name=overdue,proto3" json:"overdue,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -547,6 +549,13 @@ func (x *BackupItem) GetProblemTime() *timestamppb.Timestamp {
 		return x.ProblemTime
 	}
 	return nil
+}
+
+func (x *BackupItem) GetOverdue() bool {
+	if x != nil {
+		return x.Overdue
+	}
+	return false
 }
 
 type Backup struct {
@@ -1310,7 +1319,7 @@ const file_nodekeep_v1_backup_proto_rawDesc = "" +
 	"\bendpoint\x18\x01 \x01(\tR\bendpoint\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +
 	"\x06region\x18\x03 \x01(\tR\x06region\x12\x12\n" +
-	"\x04path\x18\x04 \x01(\tR\x04path\"\xd8\x01\n" +
+	"\x04path\x18\x04 \x01(\tR\x04path\"\xf2\x01\n" +
 	"\n" +
 	"BackupItem\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
@@ -1318,7 +1327,8 @@ const file_nodekeep_v1_backup_proto_rawDesc = "" +
 	"\apresent\x18\x03 \x01(\bR\apresent\x12-\n" +
 	"\abackups\x18\x04 \x03(\v2\x13.nodekeep.v1.BackupR\abackups\x12\x18\n" +
 	"\aproblem\x18\x05 \x01(\tR\aproblem\x12=\n" +
-	"\fproblem_time\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\vproblemTime\"\xf5\x01\n" +
+	"\fproblem_time\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\vproblemTime\x12\x18\n" +
+	"\aoverdue\x18\a \x01(\bR\aoverdue\"\xf5\x01\n" +
 	"\x06Backup\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12;\n" +
 	"\vcreate_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +

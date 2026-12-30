@@ -73,7 +73,7 @@ export function mapOf({ on, ports }: GetFirewallResponse, { apps, platform }: Li
   for (const { app, internet, risk } of found.slice(0, mostApps)) {
     const id = `app ${app.name}`
     const tone = app.problem ? 'critical' : (toneOfRisk(risk) ?? 'muted')
-    places.push({ id, title: app.title, text: app.problem ? 'does not work' : risk > 0 ? `Risk ${risk}` : stateOfAll(app.containers).text, tone, column: 2, app: app.name })
+    places.push({ id, title: app.title, text: risk > 0 && !app.problem ? `Risk ${risk}` : stateOfAll(app).text, tone, column: 2, app: app.name })
     ways.push({ from: `door ${front}`, to: id, internet })
     const behind = app.containers.filter(({ name }) => app.routes.every((route) => route.container !== name))
     if (behind.length > 0) {

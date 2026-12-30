@@ -17,6 +17,7 @@ import (
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/compose"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
+	"github.com/mbrosenberg/nodekeep/internal/agent/rest"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/choices"
 )
@@ -310,5 +311,49 @@ func TestWaitForRoutes(t *testing.T) {
 	server.Close()
 	if err := p.waitForRoutes(t.Context(), config); err != nil {
 		t.Errorf("Traefik does not run: %v", err)
+	}
+}
+
+func TestAsk(t *testing.T) {
+	status := http.StatusOK
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Host != "photos.home.example.dev" {
+			t.Errorf("host = %s", r.Host)
+		}
+		w.Header().Set("Location", "/login")
+		w.WriteHeader(status)
+	})
+	plain, encrypted := httptest.NewServer(handler), httptest.NewTLSServer(handler)
+	defer plain.Close()
+	defer encrypted.Close()
+	server := plain
+	p := testPlatform(t)
+	p.DialIn = func(within string) rest.Dial {
+		return func(ctx context.Context, network, address string) (net.Conn, error) {
+			if within != "photos-web" || address != "photos-web:2342" {
+				t.Errorf("address = %s in %s", address, within)
+			}
+			return (&net.Dialer{}).DialContext(ctx, network, server.Listener.Addr().String())
+		}
+	}
+	route := Route{App: "photos", Host: "photos.home.example.dev", Container: "photos-web", Port: 2342}
+	for _, status = range []int{http.StatusOK, http.StatusFound, http.StatusUnauthorized, http.StatusNotFound} {
+		if err := p.Ask(t.Context(), route); err != nil {
+			t.Errorf("%d: %v", status, err)
+		}
+	}
+	status = http.StatusInternalServerError
+	if err := p.Ask(t.Context(), route); err == nil || !strings.Contains(err.Error(), "500 Internal Server Error") {
+		t.Errorf("error = %v", err)
+	}
+	status = http.StatusOK
+	route.Scheme, server = "https", encrypted
+	if err := p.Ask(t.Context(), route); err != nil {
+		t.Errorf("over TLS: %v", err)
+	}
+	route.Scheme = ""
+	encrypted.Close()
+	if err := p.Ask(t.Context(), route); err == nil || !strings.Contains(err.Error(), "Nothing answers on port 2342 of photos-web") {
+		t.Errorf("error = %v", err)
 	}
 }
