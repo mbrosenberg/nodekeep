@@ -30,9 +30,9 @@ func (b *browser) rule(id string) *nodekeepv1.HardeningRule {
 	return nil
 }
 
-func (b *browser) checkHardening() {
+func (b *browser) checkHardening() *nodekeepv1.Run {
 	b.Helper()
-	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_CheckHardening{CheckHardening: &nodekeepv1.CheckHardening{}}})
+	return b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_CheckHardening{CheckHardening: &nodekeepv1.CheckHardening{}}})
 }
 
 func fixHardening(ids ...string) *nodekeepv1.Change {
@@ -89,7 +89,7 @@ func TestHardening(t *testing.T) {
 // What the node cannot fulfill is neither open nor accepted, and nobody can fix it.
 func TestImpossibleRules(t *testing.T) {
 	s, b := admin(t)
-	run := b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_CheckHardening{CheckHardening: &nodekeepv1.CheckHardening{}}})
+	run := b.checkHardening()
 	response, err := b.api.ListHardening(t.Context(), connect.NewRequest(&nodekeepv1.ListHardeningRequest{}))
 	if err != nil {
 		t.Fatal(err)

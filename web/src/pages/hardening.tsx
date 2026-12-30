@@ -23,12 +23,6 @@ const states: Record<HardeningState, { tone: Tone; text: string }> = {
   [HardeningState.IMPOSSIBLE]: { tone: 'muted', text: 'Not possible here' },
 }
 
-/** The place of a checkbox, also where there is none. */
-const box = 'flex w-4 flex-none max-md:w-5'
-
-/** Leaves the space of the arrow in front of something that does not unfold. */
-const unfoldable = 'pl-7'
-
 export function HardeningPage() {
   const hardening = useHardening()
   const { data } = hardening
@@ -63,6 +57,8 @@ function Rules({ data }: { data: ListHardeningResponse }) {
     const others = chosen.filter((id) => !ids.includes(id))
     setChosen(checked ? [...others, ...ids] : others)
   }
+  const choice = (label: string, rules: HardeningRule[]) => shown.some(isOpen) && <Choose label={label} rules={rules} chosen={selected} onChoose={choose} />
+  const search = (changed: HardeningFilter) => change({ ...changed, closed: undefined })
   const searching = isSearch(filter)
   const groups = groupsOf(data.rules)
     .map(({ title, rules }) => ({ title, all: rules, rules: rules.filter((rule) => shown.includes(rule)) }))
@@ -74,10 +70,10 @@ function Rules({ data }: { data: ListHardeningResponse }) {
         <Filters
           filters={filters.map(({ title, matches }) => `${title} ${found.filter(matches).length}`)}
           chosen={filters.findIndex(({ state }) => state === filter.state)}
-          onChoose={(index) => change({ state: filters[index]?.state, closed: undefined })}
+          onChoose={(index) => search({ state: filters[index]?.state })}
         />
         <div className="min-w-56 flex-1 max-md:w-full max-md:flex-none">
-          <SearchField title="Rule or setting" value={filter.text ?? ''} onChange={(text) => change({ text: text || undefined, closed: undefined })} />
+          <SearchField title="Rule or setting" value={filter.text ?? ''} onChange={(text) => search({ text: text || undefined })} />
         </div>
       </div>
       {selected.length > 0 ? <Selected rules={selected} /> : fixable.length > 1 && <Fixable rules={fixable} />}
@@ -90,14 +86,20 @@ function Rules({ data }: { data: ListHardeningResponse }) {
               key={title}
               title={title}
               numbers={searching ? <span className="text-muted">{count(rules.length, 'rule')}</span> : <Numbers rules={all} />}
-              rules={rules}
-              withChoice={shown.some(isOpen)}
-              chosen={selected}
-              onChoose={choose}
+              choice={choice(`Choose all of ${title}`, rules)}
               open={rules.length > 0 && isUnfolded(filter, title)}
-              onToggle={() => change(foldGroup(filter, title))}
+              onToggle={rules.length > 0 ? () => change(foldGroup(filter, title)) : undefined}
             >
-              {(rule, choice) => <Rule rule={rule} choice={choice} withState={filter.state === 'all'} unfolded={filter.open?.includes(rule.id) ?? false} onToggle={() => change(foldRule(filter, rule.id))} />}
+              {rules.map((rule) => (
+                <Rule
+                  key={rule.id}
+                  rule={rule}
+                  choice={choice(`Choose ${rule.title}`, [rule])}
+                  withState={filter.state === 'all'}
+                  open={filter.open?.includes(rule.id)}
+                  onToggle={isOpen(rule) ? () => change(foldRule(filter, rule.id)) : undefined}
+                />
+              ))}
             </Group>
           ))}
         </ul>
@@ -118,62 +120,59 @@ function Numbers({ rules }: { rules: HardeningRule[] }) {
   )
 }
 
-interface GroupProps {
-  title: string
-  numbers: ReactNode
-  /** What the group shows once it is unfolded. */
+interface ChooseProps {
+  label: string
   rules: HardeningRule[]
-  /** Whether the list has checkboxes, here or in another group. */
-  withChoice: boolean
   chosen: HardeningRule[]
   onChoose: (rules: HardeningRule[], checked: boolean) => void
-  open: boolean
-  onToggle: () => void
-  children: (rule: HardeningRule, choice: ReactNode) => ReactNode
 }
 
-function Group({ title, numbers, rules, withChoice, chosen, onChoose, open, onToggle, children }: GroupProps) {
-  const list = useId()
-  const choosable = rules.filter(isOpen)
-  const ticked = choosable.filter((rule) => chosen.includes(rule)).length
-  const face = (
-    <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-4 font-mono text-[13px] font-normal">
-      <span className="flex-1 font-sans text-sm font-semibold max-md:basis-full">{title}</span>
-      {numbers}
+/** Chooses those of some rules that are open. If none is, it only leaves the space for a checkbox. */
+function Choose({ label, rules, chosen, onChoose }: ChooseProps) {
+  const open = rules.filter(isOpen)
+  const ticked = open.filter((rule) => chosen.includes(rule)).length
+  return (
+    <span className="flex w-4 flex-none max-md:w-5">
+      {open.length > 0 && <CheckBox label={label} checked={ticked === open.length} some={ticked > 0 && ticked < open.length} onChange={(checked) => onChoose(open, checked)} />}
     </span>
   )
+}
+
+interface RowProps {
+  choice: ReactNode
+  open?: boolean
+  /** Not there if there is nothing to unfold. */
+  onToggle?: () => void
+}
+
+/** What unfolds something, or looks the same without an arrow. */
+function Face({ open = false, controls, onToggle, children }: Omit<RowProps, 'choice'> & { controls: string; children: ReactNode }) {
+  if (!onToggle) return <span className="flex min-h-11 min-w-0 flex-1 items-center pl-7">{children}</span>
+  return (
+    <Fold open={open} controls={controls} onToggle={onToggle}>
+      {children}
+    </Fold>
+  )
+}
+
+function Group({ title, numbers, choice, open, onToggle, children }: RowProps & { title: string; numbers: ReactNode; children: ReactNode }) {
+  const list = useId()
   return (
     <li>
       <div className="flex min-h-14 items-center gap-4 px-4">
-        {withChoice && (
-          <span className={box}>
-            {choosable.length > 0 && (
-              <CheckBox label={`Choose all of ${title}`} checked={ticked === choosable.length} some={ticked > 0 && ticked < choosable.length} onChange={(checked) => onChoose(choosable, checked)} />
-            )}
-          </span>
-        )}
+        {choice}
         <h2 className="flex min-w-0 flex-1">
-          {rules.length > 0 ? (
-            <Fold open={open} controls={list} onToggle={onToggle}>
-              {face}
-            </Fold>
-          ) : (
-            <span className={`flex flex-1 ${unfoldable}`}>{face}</span>
-          )}
+          <Face open={open} controls={list} onToggle={onToggle}>
+            <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-4 font-mono text-[13px] font-normal">
+              <span className="flex-1 font-sans text-sm font-semibold max-md:basis-full">{title}</span>
+              {numbers}
+            </span>
+          </Face>
         </h2>
       </div>
       {open && (
         <ul id={list} aria-label={title} className="bg-side border-line [&>*+*]:border-line border-t [&>*+*]:border-t">
-          {rules.map((rule) => (
-            <li key={rule.id} className="px-4 py-1">
-              {children(
-                rule,
-                withChoice && (
-                  <span className={box}>{isOpen(rule) && <CheckBox label={`Choose ${rule.title}`} checked={chosen.includes(rule)} onChange={(checked) => onChoose([rule], checked)} />}</span>
-                ),
-              )}
-            </li>
-          ))}
+          {children}
         </ul>
       )}
     </li>
@@ -209,45 +208,37 @@ function Selected({ rules }: { rules: HardeningRule[] }) {
   )
 }
 
-function Rule({ rule, choice, withState, unfolded, onToggle }: { rule: HardeningRule; choice: ReactNode; withState: boolean; unfolded: boolean; onToggle: () => void }) {
+function Rule({ rule, choice, withState, open, onToggle }: RowProps & { rule: HardeningRule; withState: boolean }) {
   const details = useId()
   const { tone, text } = states[rule.state]
-  const face = (
-    <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 py-1">
-      <span className="min-w-0 flex-[1_1_210px] font-sans">
-        <span className="block font-semibold">{rule.title}</span>
-        <span className="text-muted block">{textOf(rule)}</span>
-      </span>
-      {withState ? (
-        <span className="md:w-40">
-          <Status tone={tone}>{text}</Status>
-        </span>
-      ) : (
-        isOpen(rule) && !rule.canFix && <span className="text-muted text-xs">By hand</span>
-      )}
-    </span>
-  )
+  const accepted = rule.state === HardeningState.ACCEPTED
   return (
-    <>
+    <li className="px-4 py-1">
       <div className="flex items-center gap-4">
         {choice}
-        {isOpen(rule) ? (
-          <Fold open={unfolded} controls={details} onToggle={onToggle}>
-            {face}
-          </Fold>
-        ) : (
-          <div className={`flex min-h-11 min-w-0 flex-1 items-center ${unfoldable}`}>{face}</div>
-        )}
-        {(withState || rule.state === HardeningState.ACCEPTED) && (
-          <span className="flex justify-end md:w-14 max-md:empty:hidden">
-            {rule.state === HardeningState.ACCEPTED && (
-              <ChangeButton word="End" subject={`the acceptance of ${rule.title}`} change={{ case: 'acceptHardening', value: { ruleIds: [rule.id], accepted: false } }} />
+        <Face open={open} controls={details} onToggle={onToggle}>
+          <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 py-1">
+            <span className="min-w-0 flex-[1_1_210px] font-sans">
+              <span className="block font-semibold">{rule.title}</span>
+              <span className="text-muted block">{textOf(rule)}</span>
+            </span>
+            {withState ? (
+              <span className="md:w-40">
+                <Status tone={tone}>{text}</Status>
+              </span>
+            ) : (
+              isOpen(rule) && !rule.canFix && <span className="text-muted text-xs">By hand</span>
             )}
+          </span>
+        </Face>
+        {(withState || accepted) && (
+          <span className="flex justify-end md:w-14 max-md:empty:hidden">
+            {accepted && <ChangeButton word="End" subject={`the acceptance of ${rule.title}`} change={{ case: 'acceptHardening', value: { ruleIds: [rule.id], accepted: false } }} />}
           </span>
         )}
       </div>
-      {isOpen(rule) && unfolded && <Details id={details} rule={rule} />}
-    </>
+      {isOpen(rule) && open && <Details id={details} rule={rule} />}
+    </li>
   )
 }
 

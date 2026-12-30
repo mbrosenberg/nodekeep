@@ -457,11 +457,13 @@ var kernelRules = []Rule{
 	}},
 }
 
-// canAudit reports whether the kernel can record what happens, and blocks the rule if not.
-func (n *Node) canAudit(d *Draft) (bool, error) {
+// needsAudit blocks the rule if the kernel cannot record what happens.
+func (d *Draft) needsAudit() error {
+	n := d.node
 	options, _, err := n.read("/proc/cmdline")
 	switch {
 	case err != nil:
+		return err
 	case !n.exists("/proc/self/loginuid"):
 		d.impossible("The kernel of this node has no audit log.")
 	case n.isContainer():
@@ -475,13 +477,13 @@ func (n *Node) canAudit(d *Draft) (bool, error) {
 			}
 		}
 	}
-	return err == nil && d.Blocked == "", err
+	return nil
 }
 
 // audited returns the check that the audit log has rules.
 func audited(rules ...string) func(*Node, *Draft) error {
 	return func(n *Node, d *Draft) error {
-		if can, err := n.canAudit(d); !can {
+		if err := d.needsAudit(); err != nil || d.Blocked != "" {
 			return err
 		}
 		// One path that the kernel does not find would stop all rules after it.
@@ -524,8 +526,8 @@ var auditRules = []Rule{
 	{ID: "audit-time", Group: Audit, Title: "Record changes to the time", Why: "A wrong time makes every log worthless", check: audited(append(calls("time", people, "adjtimex", "settimeofday", "clock_settime"), watch("time", "/etc/localtime")...)...)},
 	{ID: "audit-network", Group: Audit, Title: "Record changes to the network", Why: "You see who has changed the name of the node", check: audited(append(calls("network", people, "sethostname", "setdomainname"), watch("network", "/etc/hosts", "/etc/hostname", "/etc/issue", "/etc/issue.net")...)...)},
 	{ID: "audit-policy", Group: Audit, Title: "Record changes to AppArmor", Why: "You see it if a program gets more rights", check: audited(watch("policy", "/etc/apparmor", "/etc/apparmor.d")...)},
-	{ID: "audit-size", Group: Audit, Title: "Keep the audit log, up to 200 MB", Why: "It goes back far enough, and does not fill the disk", check: func(n *Node, d *Draft) error {
-		if can, err := n.canAudit(d); !can {
+	{ID: "audit-size", Group: Audit, Title: "Keep the audit log, up to 200 MB", Why: "It goes back far enough, and does not fill the disk", check: func(_ *Node, d *Draft) error {
+		if err := d.needsAudit(); err != nil || d.Blocked != "" {
 			return err
 		}
 		return cmp.Or(
