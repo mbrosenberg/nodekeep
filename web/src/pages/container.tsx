@@ -114,7 +114,7 @@ function Overview({ shown }: { shown: Shown }) {
           <Facts
             facts={[
               ['Image', <span key="image" className="break-all">{container.image}<span className="text-muted block font-mono text-xs">{shown.imageDigest.slice(0, 19)}</span><NewerVersion container={container.name} /></span>],
-              ['Vulnerabilities', <ContainerCounts key="vulnerabilities" containers={[container.name]} name={container.name} where={`container/${container.name}`} />],
+              ['Vulnerabilities', <ContainerCounts key="vulnerabilities" name={container.name} where={`container/${container.name}`} />],
               ['Started', shown.startTime ? when(shown.startTime) : 'Never'],
               ['Restarts', String(shown.restarts)],
               ['Starts again', restarts[shown.restartPolicy] ?? 'Never'],

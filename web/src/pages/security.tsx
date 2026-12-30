@@ -8,9 +8,10 @@ import { Load, Note, Page, Table, Tabs } from '../ui/parts'
 import { sections } from '../ui/sections'
 import { usePropose } from '../ui/propose'
 import { RestartNote } from './restart-note'
-import type { Facts } from './security-filter'
+import { type Facts, wordsOf } from './security-filter'
 import { Filtered } from './security-list'
 import { Counts, SeverityMark } from './severity'
+import { severities } from './severity-names'
 import { useSecurityFilter } from './use-security-filter'
 import { likelihood, majorNote, reaches, useHardening, useSecurity, versionsOf } from './vulnerabilities'
 
@@ -92,16 +93,23 @@ function Patches({ data }: { data: ListVulnerabilitiesResponse }) {
       const target = targets.get(patch.target)
       return {
         targets: target ? [target] : [],
-        severities: ([[Severity.CRITICAL, patch.critical], [Severity.HIGH, patch.high], [Severity.MEDIUM, patch.medium], [Severity.LOW, patch.low]] as const).flatMap(([severity, number]) => (number > 0 ? [severity] : [])),
-        traits: { attacked: patch.exploited, internet: target?.reach === Reach.INTERNET, newer: closes(patch) === 0 },
-        words: [patch.title, patch.target, target?.title],
+        severities: severities.flatMap(([kind, severity]) => (patch[kind] > 0 ? [severity] : [])),
+        words: wordsOf(patch.title, patch.target, target?.title),
       }
     },
     [targets],
   )
+  const only = useMemo(
+    () => ({
+      attacked: (patch: Patch) => patch.exploited,
+      internet: (patch: Patch) => targets.get(patch.target)?.reach === Reach.INTERNET,
+      newer: (patch: Patch) => closes(patch) === 0,
+    }),
+    [targets],
+  )
   const apply = (patches: Patch[]) => propose.mutate({ case: 'applyPatches', value: { patchIds: patches.map((patch) => patch.id) } })
   return (
-    <Filtered items={data.patches} targets={data.targets} factsOf={factsOf} none="All patches" only={['attacked', 'internet', 'newer']} search="Package, image or app">
+    <Filtered items={data.patches} targets={data.targets} factsOf={factsOf} none="All patches" only={only} search="Package, image or app">
       {(rows) => {
         // A scan or a filter can take one away while it is chosen.
         const selected = rows.filter((patch) => chosen.includes(patch.id))
@@ -180,22 +188,24 @@ function TargetNote({ target }: { target: ScanTarget }) {
 }
 
 function Vulnerabilities({ data }: { data: ListVulnerabilitiesResponse }) {
-  const targets = useMemo(() => targetsOf(data), [data])
-  const patches = useMemo(() => new Map(data.patches.map((patch) => [patch.id, patch])), [data])
-  const factsOf = useCallback(
-    (item: Vulnerability): Facts => {
-      const target = targets.get(item.target)
-      return {
-        targets: target ? [target] : [],
-        severities: [filterSeverity(item.severity)],
-        traits: { patch: item.patchId !== '', 'no-patch': item.patchId === '', attacked: item.exploited, internet: target?.reach === Reach.INTERNET },
-        words: [item.id, item.title, item.package, item.target, target?.title],
-      }
-    },
-    [targets],
-  )
+  const targets = targetsOf(data)
+  const patches = new Map(data.patches.map((patch) => [patch.id, patch]))
+  const factsOf = (item: Vulnerability): Facts => {
+    const target = targets.get(item.target)
+    return {
+      targets: target ? [target] : [],
+      severities: [filterSeverity(item.severity)],
+      words: wordsOf(item.id, item.title, item.package, item.target, target?.title),
+    }
+  }
+  const only = {
+    patch: (item: Vulnerability) => item.patchId !== '',
+    'no-patch': (item: Vulnerability) => item.patchId === '',
+    attacked: (item: Vulnerability) => item.exploited,
+    internet: (item: Vulnerability) => targets.get(item.target)?.reach === Reach.INTERNET,
+  }
   return (
-    <Filtered items={data.vulnerabilities} targets={data.targets} factsOf={factsOf} none="All CVEs" only={['patch', 'no-patch', 'attacked', 'internet']} search="CVE, package or app">
+    <Filtered items={data.vulnerabilities} targets={data.targets} factsOf={factsOf} none="All CVEs" only={only} search="CVE, package or app">
       {(rows, [first, ...others]) => (
         <>
           {first && others.length === 0 && <TargetNote target={first} />}
@@ -250,16 +260,12 @@ export function AcceptedPage() {
 }
 
 function Accepted({ data }: { data: ListVulnerabilitiesResponse }) {
-  const factsOf = useCallback(
-    (item: AcceptedVulnerability): Facts => ({
-      // A risk belongs to the name of an image, which more than one image can have.
-      targets: data.targets.filter((target) => (target.image || target.id) === item.target),
-      severities: [filterSeverity(item.severity)],
-      traits: {},
-      words: [item.id, item.target, item.targetTitle, item.reason],
-    }),
-    [data],
-  )
+  const factsOf = (item: AcceptedVulnerability): Facts => ({
+    // A risk belongs to the name of an image, which more than one image can have.
+    targets: data.targets.filter((target) => (target.image || target.id) === item.target),
+    severities: [filterSeverity(item.severity)],
+    words: wordsOf(item.id, item.target, item.targetTitle, item.reason),
+  })
   return (
     <>
       <p className="text-muted font-sans">An accepted risk is not counted. It comes back when its time is over, or when it turns out to be worse.</p>

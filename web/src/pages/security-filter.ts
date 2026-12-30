@@ -1,5 +1,6 @@
 import { type ScanTarget, type Severity, TargetKind } from '../gen/nodekeep/v1/security_pb'
 import type { ListWorkloadsResponse } from '../gen/nodekeep/v1/workload_pb'
+import { severities } from './severity-names'
 
 /** What the address of a page about security says about the rows that it shows. */
 export interface SecurityFilter {
@@ -25,7 +26,7 @@ const text = (value: unknown) => (typeof value === 'string' && value !== '' ? va
 /** Reads the filter from the address, where anything can stand. */
 export const readFilter = ({ where, severity, only, ...search }: Record<string, unknown>): SecurityFilter => ({
   where: text(where),
-  severity: severity === 1 || severity === 2 || severity === 3 || severity === 4 ? severity : undefined,
+  severity: severities.find(([, known]) => known === severity)?.[1],
   only: typeof only === 'string' && Object.hasOwn(traits, only) ? (only as Trait) : undefined,
   // An address can have a number there.
   text: text(typeof search.text === 'number' ? String(search.text) : search.text),
@@ -33,39 +34,42 @@ export const readFilter = ({ where, severity, only, ...search }: Record<string, 
 
 const groups: Partial<Record<string, TargetKind>> = { node: TargetKind.NODE, apps: TargetKind.APP, platform: TargetKind.PLATFORM, others: TargetKind.CONTAINER }
 
+const nameIn = (where: string) => where.slice(where.indexOf('/') + 1)
+
 /** Whether something is in a place that somebody has chosen. */
 export function isIn(where: string | undefined, target: ScanTarget) {
   if (!where) return true
   if (Object.hasOwn(groups, where)) return target.kind === groups[where]
-  const name = where.slice(where.indexOf('/') + 1)
-  return (where.startsWith('container/') ? target.containers : target.workloads).includes(name)
+  return (where.startsWith('container/') ? target.containers : target.workloads).includes(nameIn(where))
 }
 
 /** The places that somebody can choose, in groups. */
-export function placesOf({ apps, platform, unmanaged }: ListWorkloadsResponse): [string, [string, string][]][] {
+export function placesOf(node: string, workloads?: ListWorkloadsResponse, chosen = ''): [string, [string, string][]][] {
+  const { apps, platform, unmanaged } = workloads ?? { apps: [], platform: [], unmanaged: [] }
   const containers = [...apps, ...platform].flatMap((workload) => workload.containers).concat(unmanaged)
-  return [
+  const groups: [string, [string, string][]][] = [
+    ['', [['node', node]]],
     ['Apps', [['apps', 'All apps'], ...apps.map(({ name, title }): [string, string] => [`app/${name}`, title])]],
     ['Platform', [['platform', 'All services'], ...platform.map(({ name, title }): [string, string] => [`app/${name}`, title])]],
     ['Containers', [...(unmanaged.length > 0 ? [['others', 'All that nobody manages'] as [string, string]] : []), ...containers.map(({ name }): [string, string] => [`container/${name}`, name])]],
   ]
+  // Such as an app that is gone.
+  if (chosen && !groups.some(([, places]) => places.some(([place]) => place === chosen))) groups[0]?.[1].push([chosen, nameIn(chosen)])
+  return groups
 }
 
 /** What the filter compares of one row. */
 export interface Facts {
   targets: ScanTarget[]
   severities: Severity[]
-  traits: Partial<Record<Trait, boolean>>
-  words: (string | undefined)[]
+  words: string
 }
 
-/** Whether a row fits, apart from its severity. */
-export function fits({ where, only, text = '' }: SecurityFilter, facts: Facts) {
-  if (where && !facts.targets.some((target) => isIn(where, target))) return false
-  if (only && !facts.traits[only]) return false
-  const about = facts.words.join(' ').toLowerCase()
-  return text
-    .toLowerCase()
-    .split(/\s+/)
-    .every((term) => about.includes(term))
+/** Tells whether the place and the text of a row fit. */
+export function fitsIn({ where, text = '' }: SecurityFilter) {
+  const terms = text.toLowerCase().split(/\s+/)
+  return ({ targets, words }: Facts) => (!where || targets.some((target) => isIn(where, target))) && terms.every((term) => words.includes(term))
 }
+
+/** Joins what the text of the filter can find. */
+export const wordsOf = (...words: (string | undefined)[]) => words.join(' ').toLowerCase()

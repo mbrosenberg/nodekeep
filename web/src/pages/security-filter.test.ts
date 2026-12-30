@@ -1,7 +1,7 @@
 import { create } from '@bufbuild/protobuf'
 import { expect, test } from 'vitest'
 import { ScanTargetSchema, Severity, TargetKind } from '../gen/nodekeep/v1/security_pb'
-import { type Facts, fits, isIn, readFilter } from './security-filter'
+import { type Facts, fitsIn, isIn, placesOf, readFilter, wordsOf } from './security-filter'
 
 const node = create(ScanTargetSchema, { id: '@node', title: 'pi', kind: TargetKind.NODE })
 const photos = create(ScanTargetSchema, { id: 'photos:2', title: 'Photos', kind: TargetKind.APP, workloads: ['photos'], containers: ['photos-web'] })
@@ -13,12 +13,16 @@ test('finds what is in a place', () => {
 })
 
 test('needs all that somebody has chosen', () => {
-  const facts: Facts = { targets: [photos], severities: [Severity.HIGH], traits: { patch: true }, words: ['CVE-2099-0101', 'openssl', undefined, 'Photos'] }
-  expect(fits({}, facts)).toBe(true)
-  expect(fits({ where: 'apps', only: 'patch', text: 'photos OpenSSL' }, facts)).toBe(true)
-  expect(fits({ where: 'node', only: 'patch' }, facts)).toBe(false)
-  expect(fits({ where: 'apps', only: 'internet' }, facts)).toBe(false)
-  expect(fits({ text: 'photos sudo' }, facts)).toBe(false)
+  const facts: Facts = { targets: [photos], severities: [Severity.HIGH], words: wordsOf('CVE-2099-0101', 'openssl', undefined, 'Photos') }
+  expect(fitsIn({})(facts)).toBe(true)
+  expect(fitsIn({ where: 'apps', text: 'photos OpenSSL' })(facts)).toBe(true)
+  expect(fitsIn({ where: 'node' })(facts)).toBe(false)
+  expect(fitsIn({ text: 'photos sudo' })(facts)).toBe(false)
+})
+
+test('still offers a place that is gone', () => {
+  expect(placesOf('pi', undefined, 'app/recipes')[0]).toEqual(['', [['node', 'pi'], ['app/recipes', 'recipes']]])
+  expect(placesOf('pi', undefined, 'apps')[0]).toEqual(['', [['node', 'pi']]])
 })
 
 test('ignores what makes no sense in the address', () => {
