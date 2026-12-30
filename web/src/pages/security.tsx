@@ -1,30 +1,24 @@
-import { Link } from '@tanstack/react-router'
 import { type ReactNode, useCallback, useMemo, useState } from 'react'
 import { HardeningState } from '../gen/nodekeep/v1/hardening_pb'
-import { type AcceptedVulnerability, type ListVulnerabilitiesResponse, type Patch, PatchKind, Reach, type ScanTarget, Severity, TargetKind, type Vulnerability } from '../gen/nodekeep/v1/security_pb'
-import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
-import { count, nameOf, when } from '../ui/format'
+import { type AcceptedVulnerability, type ListVulnerabilitiesResponse, type Patch, Reach, type ScanTarget, Severity, type Vulnerability } from '../gen/nodekeep/v1/security_pb'
+import { Actions, Button, ChangeButton } from '../ui/action'
+import { count, nameOf, sum, when } from '../ui/format'
+import { Icon } from '../ui/icons'
 import { Load, Note, Page, Table, Tabs } from '../ui/parts'
 import { sections } from '../ui/sections'
 import { usePropose } from '../ui/propose'
+import { PatchAll, PatchButton, ScanButton } from './patch-button'
+import { harmless, indexOf, likelihood, majorNote, versionsOf } from './patches'
 import { RestartNote } from './restart-note'
+import { RiskMark } from './risk'
 import { type Facts, wordsOf } from './security-filter'
+import { cvesOf } from './security-groups'
+import { AcceptLink, CveLink, PlaceLink } from './security-links'
 import { Filtered } from './security-list'
-import { Counts, SeverityMark } from './severity'
-import { severities } from './severity-names'
+import { SeverityBar, SeverityMark } from './severity'
+import { severities, totalOf } from './severity-names'
 import { useSecurityFilter } from './use-security-filter'
-import { likelihood, majorNote, reaches, useHardening, useSecurity, versionsOf } from './vulnerabilities'
-
-const places: Record<TargetKind, string> = {
-  [TargetKind.UNSPECIFIED]: '', [TargetKind.NODE]: 'Node', [TargetKind.PLATFORM]: 'Platform', [TargetKind.APP]: 'App', [TargetKind.CONTAINER]: 'Container',
-}
-
-const closes = (patch: Patch) => patch.critical + patch.high + patch.medium + patch.low
-const patchWord = (patch: Patch) => (closes(patch) > 0 ? 'Apply patch' : 'Update')
-
-export function PatchButton({ patch, quiet }: { patch: Patch; quiet?: boolean }) {
-  return <ChangeButton word={patchWord(patch)} quiet={quiet} subject={patch.title} change={{ case: 'applyPatches', value: { patchIds: [patch.id] } }} />
-}
+import { useHardening, useSecurity } from './vulnerabilities'
 
 /** What all pages about security have in common. */
 export function SecurityFrame({ text, actions, children }: { text?: string; actions: ReactNode; children: ReactNode }) {
@@ -35,13 +29,13 @@ export function SecurityFrame({ text, actions, children }: { text?: string; acti
   const open = useHardening().data?.rules.filter((rule) => rule.state === HardeningState.OPEN).length
   return (
     <Page title="Security" text={text} actions={actions}>
-      <Tabs label="Security" tabs={tabs} counts={{ Patches: data?.patches.length, CVEs: data?.vulnerabilities.length, 'Accepted CVEs': data?.accepted.length, Hardening: open }} />
+      <Tabs label="Security" tabs={tabs} counts={{ Patches: data?.patches.length, CVEs: data?.totals?.vulnerabilities, 'Accepted CVEs': data?.accepted.length, Hardening: open }} />
       {children}
     </Page>
   )
 }
 
-function SecurityPage({ children }: { children: (data: ListVulnerabilitiesResponse) => ReactNode }) {
+export function SecurityPage({ children }: { children: (data: ListVulnerabilitiesResponse) => ReactNode }) {
   const security = useSecurity()
   const { data } = security
   const failed = data?.targets.filter((target) => target.problem) ?? []
@@ -61,24 +55,10 @@ function SecurityPage({ children }: { children: (data: ListVulnerabilitiesRespon
   )
 }
 
-function ScanButton({ target }: { target: ScanTarget }) {
-  return <ChangeButton word="Scan" subject={target.title} change={{ case: 'scan', value: { targets: [target.id] } }} />
-}
-
 const nothing = 'Nothing fits what you have chosen.'
 
 /** The severity that a filter can have, because nobody chooses unknown ones. */
 const filterSeverity = (severity: Severity) => severity || Severity.LOW
-
-const targetsOf = (data: ListVulnerabilitiesResponse) => new Map(data.targets.map((target) => [target.id, target]))
-
-function reasonOf(patch: Patch, target?: ScanTarget) {
-  if (patch.major) return <span className="text-medium">{majorNote}</span>
-  if (closes(patch) === 0) return 'Closes nothing, only newer'
-  if (patch.exploited) return <span className="text-critical">Attacks are known</span>
-  if (patch.kind === PatchKind.PACKAGE) return 'Part of the node'
-  return target && reaches[target.reach].text
-}
 
 export function PatchesPage() {
   return <SecurityPage>{(data) => <Patches data={data} />}</SecurityPage>
@@ -87,7 +67,7 @@ export function PatchesPage() {
 function Patches({ data }: { data: ListVulnerabilitiesResponse }) {
   const [chosen, setChosen] = useState<string[]>([])
   const propose = usePropose()
-  const targets = useMemo(() => targetsOf(data), [data])
+  const { targets } = useMemo(() => indexOf(data), [data])
   const factsOf = useCallback(
     (patch: Patch): Facts => {
       const target = targets.get(patch.target)
@@ -103,19 +83,20 @@ function Patches({ data }: { data: ListVulnerabilitiesResponse }) {
     () => ({
       attacked: (patch: Patch) => patch.exploited,
       internet: (patch: Patch) => targets.get(patch.target)?.reach === Reach.INTERNET,
-      newer: (patch: Patch) => closes(patch) === 0,
+      newer: (patch: Patch) => totalOf(patch) === 0,
     }),
     [targets],
   )
   const apply = (patches: Patch[]) => propose.mutate({ case: 'applyPatches', value: { patchIds: patches.map((patch) => patch.id) } })
   return (
-    <Filtered items={data.patches} targets={data.targets} factsOf={factsOf} none="All patches" only={only} search="Package, image or app">
+    <Filtered items={data.patches} targets={data.targets} factsOf={factsOf} rowsOf={(items) => items} none="All patches" only={only} search="Package, image or app">
       {(rows) => {
         // A scan or a filter can take one away while it is chosen.
         const selected = rows.filter((patch) => chosen.includes(patch.id))
         // A new first number can need other settings, so somebody has to choose it.
-        const all = rows.filter((patch) => closes(patch) > 0 && !patch.major)
-        const closed = all.reduce((sum, patch) => sum + closes(patch), 0)
+        const all = harmless(rows)
+        const most = Math.max(...rows.map(totalOf))
+        const closed = sum(all.map(totalOf))
         return (
           <>
             {(all.length > 1 || selected.length > 0) && (
@@ -149,14 +130,14 @@ function Patches({ data }: { data: ListVulnerabilitiesResponse }) {
                       />
                       <span className="min-w-0">
                         <span className="block font-semibold break-words">{patch.title}</span>
-                        <span className="text-muted block wrap-anywhere">{versionsOf(patch, targets.get(patch.target))}</span>
+                        <span className="text-muted block wrap-anywhere">{versionsOf(patch)}</span>
                       </span>
                     </span>
                   ),
                 },
-                { title: 'Where', wide: true, cell: (patch) => places[targets.get(patch.target)?.kind ?? TargetKind.UNSPECIFIED] },
-                { title: 'Closes', cell: (patch) => <Counts numbers={patch} /> },
-                { title: 'Matters because', wide: true, cell: (patch) => <span className="font-sans">{reasonOf(patch, targets.get(patch.target))}</span> },
+                { title: 'Where', wide: true, cell: (patch) => <Places ids={[patch.target]} targets={targets} /> },
+                { title: 'Risk before and after', cell: (patch) => <Effect patch={patch} /> },
+                { title: 'Closes', cell: (patch) => totalOf(patch) > 0 && <SeverityBar numbers={patch} most={most} /> },
                 {
                   title: '',
                   cell: (patch) => (
@@ -174,22 +155,42 @@ function Patches({ data }: { data: ListVulnerabilitiesResponse }) {
   )
 }
 
+/** What a patch does to the risk of what it changes. */
+function Effect({ patch }: { patch: Patch }) {
+  if (totalOf(patch) === 0) return <span className="text-muted font-sans">Closes nothing, only newer</span>
+  return (
+    <>
+      <span className="flex items-center gap-2">
+        <RiskMark risk={patch.risk} />
+        <Icon name="arrow" size={14} className="text-muted" />
+        <RiskMark risk={patch.remainingRisk} />
+      </span>
+      {patch.major && <span className="text-medium block font-sans text-xs">{majorNote}</span>}
+    </>
+  )
+}
+
+/** How many places a row names. */
+const mostPlaces = 4
+
+function Places({ ids, targets }: { ids: string[]; targets: Map<string, ScanTarget> }) {
+  const found = ids.flatMap((id) => targets.get(id) ?? [])
+  return (
+    <span className="flex flex-wrap gap-x-3">
+      {found.slice(0, mostPlaces).map((target) => (
+        <PlaceLink key={target.id} target={target} />
+      ))}
+      {found.length > mostPlaces && <span className="text-muted">and {count(found.length - mostPlaces, 'other')}</span>}
+    </span>
+  )
+}
+
 export function VulnerabilitiesPage() {
   return <SecurityPage>{(data) => <Vulnerabilities data={data} />}</SecurityPage>
 }
 
-/** Tells about the only image that a filter leaves, and scans it. */
-function TargetNote({ target }: { target: ScanTarget }) {
-  return (
-    <Note tone="calm" title={target.image || target.title} action={<ScanButton target={target} />}>
-      {[target.containers.length > 0 && `Runs in ${target.containers.join(', ')}`, target.scanTime && `scanned ${when(target.scanTime)}`, target.scanTime && count(target.packages, 'package')].filter(Boolean).join(', ')}
-    </Note>
-  )
-}
-
 function Vulnerabilities({ data }: { data: ListVulnerabilitiesResponse }) {
-  const targets = targetsOf(data)
-  const patches = new Map(data.patches.map((patch) => [patch.id, patch]))
+  const { targets, patches } = indexOf(data)
   const factsOf = (item: Vulnerability): Facts => {
     const target = targets.get(item.target)
     return {
@@ -205,51 +206,51 @@ function Vulnerabilities({ data }: { data: ListVulnerabilitiesResponse }) {
     internet: (item: Vulnerability) => targets.get(item.target)?.reach === Reach.INTERNET,
   }
   return (
-    <Filtered items={data.vulnerabilities} targets={data.targets} factsOf={factsOf} none="All CVEs" only={only} search="CVE, package or app">
-      {(rows, [first, ...others]) => (
-        <>
-          {first && others.length === 0 && <TargetNote target={first} />}
-          <Table
-            label="Vulnerabilities"
-            rows={rows}
-            rowKey={(item) => `${item.id} ${item.target} ${item.package}`}
-            empty={!data.scanTime ? 'Start a scan to see what this node has.' : data.vulnerabilities.length > 0 ? nothing : 'No vulnerability.'}
-            columns={[
-              {
-                title: 'Vulnerability',
-                cell: (item) => (
-                  <>
-                    <Link to="/security/cves/$id" params={{ id: item.id }} className="link font-semibold">
-                      {item.id}
-                    </Link>
-                    <span className="text-muted line-clamp-2 font-sans">{item.title}</span>
-                  </>
-                ),
-              },
-              { title: 'Severity', cell: (item) => <SeverityMark severity={item.severity} /> },
-              {
-                title: 'Package',
-                cell: (item) => (
-                  <>
-                    <span className="wrap-anywhere">{item.package}</span>
-                    <span className="text-muted block wrap-anywhere">{item.installed}</span>
-                  </>
-                ),
-              },
-              { title: 'Where', cell: (item) => targets.get(item.target)?.title },
-              { title: 'Score', wide: true, cell: (item) => item.score > 0 && item.score.toFixed(1) },
-              { title: 'Attack within 30 days', wide: true, cell: (item) => (item.exploited ? <span className="text-critical">known already</span> : likelihood(item)) },
-              { title: 'Reachable from', wide: true, cell: (item) => reaches[targets.get(item.target)?.reach ?? 0].title },
-              {
-                title: '',
-                cell: (item) => {
-                  const patch = patches.get(item.patchId)
-                  return <Actions>{patch ? <PatchButton quiet patch={patch} /> : <ButtonLink word="Accept" to="/security/cves/$id" params={{ id: item.id }} hash="accept" aria-label={`Accept ${item.id}`} />}</Actions>
-                },
-              },
-            ]}
-          />
-        </>
+    <Filtered items={data.vulnerabilities} targets={data.targets} factsOf={factsOf} none="All CVEs" only={only} rowsOf={(items) => cvesOf(items, patches)} search="CVE, package or app">
+      {(rows) => (
+        <Table
+          label="Vulnerabilities"
+          rows={rows}
+          rowKey={({ id }) => id}
+          empty={!data.scanTime ? 'Start a scan to see what this node has.' : data.vulnerabilities.length > 0 ? nothing : 'No vulnerability.'}
+          columns={[
+            {
+              title: 'Vulnerability',
+              cell: ({ id, worst }) => (
+                <>
+                  <CveLink id={id} />
+                  <span className="text-muted line-clamp-2 font-sans">{worst.title}</span>
+                </>
+              ),
+            },
+            { title: 'Risk', cell: ({ worst }) => <RiskMark risk={worst.risk} /> },
+            {
+              title: 'Severity',
+              wide: true,
+              cell: ({ worst }) => (
+                <span className="flex items-center gap-2">
+                  <SeverityMark severity={worst.severity} /> {worst.score > 0 && worst.score.toFixed(1)}
+                </span>
+              ),
+            },
+            {
+              title: 'Where',
+              cell: ({ targets: ids, packages }) => (
+                <>
+                  <Places ids={ids} targets={targets} />
+                  <span className="text-muted block wrap-anywhere">{packages.join(', ')}</span>
+                </>
+              ),
+            },
+            { title: 'Attack within 30 days', wide: true, cell: ({ worst }) => (worst.exploited ? <span className="text-critical">known already</span> : likelihood(worst)) },
+            {
+              title: '',
+              cell: ({ id, patches }) => (
+                <Actions>{patches.length > 0 ? <PatchAll quiet subject={id} patches={patches} /> : <AcceptLink id={id} />}</Actions>
+              ),
+            },
+          ]}
+        />
       )}
     </Filtered>
   )
@@ -269,7 +270,7 @@ function Accepted({ data }: { data: ListVulnerabilitiesResponse }) {
   return (
     <>
       <p className="text-muted font-sans">An accepted risk is not counted. It comes back when its time is over, or when it turns out to be worse.</p>
-      <Filtered items={data.accepted} targets={data.targets} factsOf={factsOf} search="CVE, app or reason">
+      <Filtered items={data.accepted} targets={data.targets} factsOf={factsOf} rowsOf={(items) => items} search="CVE, app or reason">
         {(rows) => (
           <Table
             label="Accepted"
@@ -279,11 +280,7 @@ function Accepted({ data }: { data: ListVulnerabilitiesResponse }) {
             columns={[
               {
                 title: 'Vulnerability',
-                cell: (item) => (
-                  <Link to="/security/cves/$id" params={{ id: item.id }} className="link font-semibold">
-                    {item.id}
-                  </Link>
-                ),
+                cell: (item) => <CveLink id={item.id} />,
               },
               { title: 'Severity', cell: (item) => <SeverityMark severity={item.severity} /> },
               { title: 'Where', cell: (item) => item.targetTitle },

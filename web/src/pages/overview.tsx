@@ -5,7 +5,7 @@ import type { GetFirewallResponse } from '../gen/nodekeep/v1/firewall_pb'
 import type { GetSecuritySummaryResponse } from '../gen/nodekeep/v1/security_pb'
 import type { ListWorkloadsResponse } from '../gen/nodekeep/v1/workload_pb'
 import { ButtonLink } from '../ui/action'
-import { count, sum, when } from '../ui/format'
+import { count, number, when } from '../ui/format'
 import { Empty, Load, Page, Section } from '../ui/parts'
 import type { Tone } from '../ui/tone'
 import { toneTexts } from '../ui/tone'
@@ -14,6 +14,7 @@ import { Exposure } from './exposure'
 import { FirstSteps } from './first-steps'
 import { Entry } from './history'
 import { RestartNote } from './restart-note'
+import { toneOfRisk } from './risk-look'
 import { Usage } from './usage'
 import { newestOf, testedOf, useBackups } from './use-backups'
 import { useFirewall } from './use-firewall'
@@ -51,8 +52,8 @@ function Strip() {
   return (
     <div className="card grid grid-cols-2 md:grid-cols-5">
       <Tile title="Containers" link={{ to: '/apps' }} fact={workloads && containers(workloads)} />
-      <Tile title="Vulnerabilities" link={{ to: '/security/cves' }} fact={security && vulnerabilities(security)} />
-      <Tile title="Patches" link={{ to: '/security' }} fact={security && patches(security)} />
+      <Tile title="Risk" link={{ to: '/security' }} fact={security && risk(security)} />
+      <Tile title="Patches" link={{ to: '/security/patches' }} fact={security && patches(security)} />
       <Tile title="Firewall" link={{ to: '/firewall' }} fact={firewall && wall(firewall)} />
       <Tile title="Last backup" link={{ to: '/backups' }} fact={backups && lastBackup(backups)} />
     </div>
@@ -83,14 +84,12 @@ function containers(workloads: ListWorkloadsResponse): Fact {
   }
 }
 
-function vulnerabilities({ targets, vulnerabilities, fixable, scanTime }: GetSecuritySummaryResponse): Fact {
-  if (!scanTime) return { value: 'Unknown', text: 'Nobody has looked yet' }
-  const critical = sum(targets.map((target) => target.critical))
-  const high = sum(targets.map((target) => target.high))
+function risk({ totals, scanTime }: GetSecuritySummaryResponse): Fact {
+  if (!scanTime || !totals) return { value: 'Unknown', text: 'Nobody has looked yet' }
   return {
-    value: String(vulnerabilities),
-    text: `${critical > 0 ? `${critical} critical` : `${high} high`}, ${fixable} with a patch`,
-    tone: critical > 0 ? 'critical' : high > 0 ? 'high' : undefined,
+    value: `${totals.risk} of 100`,
+    text: `${count(totals.vulnerabilities, 'CVE')}, ${number(totals.fixable)} with a patch`,
+    tone: toneOfRisk(totals.risk),
   }
 }
 

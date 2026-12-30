@@ -61,6 +61,16 @@ A shell in a container is a run as well. It ends after 15 minutes at the latest,
 
 The agent installs [Trivy](https://trivy.dev) in a fixed version, and scans the packages of the node and the image of every container with it. Nothing about the node leaves it: the agent downloads whole lists, of vulnerabilities, of known attacks (CISA KEV), and of the likelihood of others (EPSS), and compares them itself.
 
+Most vulnerabilities never matter to a home server, so each one gets a risk from 0 to 100 in each place where it is. It is the product of three parts:
+
+| Part | How much it counts |
+| --- | --- |
+| The score (CVSS), from 0 to 10 | From 0 to 100 % |
+| Attacks | 100 % if they are known already, 85 % or 70 % if one within 30 days has a likelihood of 10 % or 1 %, and 50 % otherwise |
+| From where somebody can reach the place | 100 % from the internet, 80 % from home, 50 % from other containers only |
+
+A place, such as the node or an image, is as risky as its worst vulnerability, and the whole node as its worst place. The web interface also says what the risk is after all patches. A vulnerability that somebody has accepted does not count.
+
 A patch changes one thing:
 
 | Patch | What happens |

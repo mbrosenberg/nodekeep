@@ -11,3 +11,8 @@ export const severities = [
 export const severityNames: Record<Severity, string> = {
   [Severity.UNSPECIFIED]: 'Unknown', [Severity.LOW]: 'Low', [Severity.MEDIUM]: 'Medium', [Severity.HIGH]: 'High', [Severity.CRITICAL]: 'Critical',
 }
+
+/** Numbers of vulnerabilities by severity. */
+export type Numbers = Record<(typeof severities)[number][0], number>
+
+export const totalOf = ({ critical, high, medium, low }: Numbers) => critical + high + medium + low

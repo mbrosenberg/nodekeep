@@ -62,11 +62,11 @@ test('the first administrator adds a passkey, signs in, makes a change, opens an
   await page.goto('https://home.example.test/security/cves')
   await expect(page.getByRole('row', { name: /openssl/ }).first()).toBeVisible()
 
-  await page.goto('https://home.example.test/security')
+  await page.goto('https://home.example.test/security/patches')
   await page.getByRole('button', { name: 'Apply patch openssl' }).click()
   await ended(page, 'Apply patch to openssl')
   await expect(page.getByRole('list', { name: 'Log' })).toContainText('It closes CVE-')
-  await page.goto('https://home.example.test/security')
+  await page.goto('https://home.example.test/security/patches')
   await expect(page.getByRole('table', { name: 'Patches' }).or(page.getByText('Everything is up to date.'))).toBeVisible()
   await expect(page.getByRole('button', { name: 'Apply patch openssl' })).toHaveCount(0)
 

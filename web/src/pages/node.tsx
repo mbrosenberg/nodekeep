@@ -1,17 +1,14 @@
-import { Link } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import type { GetNodeResponse } from '../gen/nodekeep/v1/node_pb'
-import { TargetKind } from '../gen/nodekeep/v1/security_pb'
 import { ChangeButton } from '../ui/action'
 import { bytes, count, when } from '../ui/format'
 import { LiveLog } from '../ui/live-log'
 import { Facts, Load, Page, Tabs } from '../ui/parts'
 import { sections } from '../ui/sections'
 import { RestartNode, RestartNote } from './restart-note'
-import { Counts } from './severity'
+import { PlaceRisk } from './severity'
 import { Usage } from './usage'
 import { useNode } from './use-node'
-import { useScanTargets } from './vulnerabilities'
 
 /** What all pages about the node have in common. */
 export function NodeFrame({ actions, children }: { actions?: ReactNode; children: ReactNode }) {
@@ -41,7 +38,6 @@ export function NodePage() {
 }
 
 function Overview({ node }: { node: GetNodeResponse }) {
-  const target = useScanTargets().data?.targets.find((target) => target.kind === TargetKind.NODE)
   return (
     <>
       <RestartNote />
@@ -54,9 +50,7 @@ function Overview({ node }: { node: GetNodeResponse }) {
           ['Runs since', node.bootTime ? when(node.bootTime) : 'Unknown'],
           [
             'Vulnerabilities',
-            <Link key="cves" to="/security/cves" search={{ where: 'node' }} className="underline">
-              {target?.scanTime ? <Counts numbers={target} /> : 'Not scanned yet'}
-            </Link>,
+            <PlaceRisk key="vulnerabilities" name="the node" where="node" />,
           ],
         ]}
       />

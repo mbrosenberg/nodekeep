@@ -1,9 +1,9 @@
 import type { GetFirewallResponse } from '../gen/nodekeep/v1/firewall_pb'
 import { Reach, type ScanTarget } from '../gen/nodekeep/v1/security_pb'
 import type { ListWorkloadsResponse, Workload } from '../gen/nodekeep/v1/workload_pb'
-import { sum } from '../ui/format'
 import type { Tone } from '../ui/tone'
 import { stateOfAll } from './container-state'
+import { toneOfRisk } from './risk-look'
 
 /** Something that others can reach, or the ones who do. */
 export interface Place {
@@ -51,8 +51,8 @@ export function mapOf({ on, ports }: GetFirewallResponse, { apps, platform }: Li
   const open = !on || Boolean(doors.get(front)?.internet)
   const found = apps
     .filter(({ routes }) => routes.length > 0)
-    .map((app) => ({ app, internet: open && app.routes.some((route) => route.internet), ...riskOf(app, targets) }))
-    .sort((a, b) => Number(b.internet) - Number(a.internet) || b.critical - a.critical || b.high - a.high || a.app.title.localeCompare(b.app.title))
+    .map((app) => ({ app, internet: open && app.routes.some((route) => route.internet), risk: riskOf(app, targets) }))
+    .sort((a, b) => Number(b.internet) - Number(a.internet) || b.risk - a.risk || a.app.title.localeCompare(b.app.title))
   // Without the firewall, the router alone decides who gets to the addresses.
   const web = doors.get(front)
   if (web) web.internet ||= found.some((app) => app.internet)
@@ -66,11 +66,10 @@ export function mapOf({ on, ports }: GetFirewallResponse, { apps, platform }: Li
     if (internet) ways.push({ from: 'internet', to: id, internet: true })
   }
 
-  for (const { app, internet, critical, high } of found.slice(0, mostApps)) {
+  for (const { app, internet, risk } of found.slice(0, mostApps)) {
     const id = `app ${app.name}`
-    const risk = critical > 0 ? `${critical} critical` : high > 0 ? `${high} high` : ''
-    const tone = app.problem || (critical > 0 && internet) ? 'critical' : critical > 0 || (high > 0 && internet) ? 'high' : 'muted'
-    places.push({ id, title: app.title, text: app.problem ? 'does not work' : risk || stateOfAll(app.containers).text, tone, column: 2, app: app.name })
+    const tone = app.problem ? 'critical' : (toneOfRisk(risk) ?? 'muted')
+    places.push({ id, title: app.title, text: app.problem ? 'does not work' : risk > 0 ? `Risk ${risk}` : stateOfAll(app.containers).text, tone, column: 2, app: app.name })
     ways.push({ from: `door ${front}`, to: id, internet })
     const behind = app.containers.filter(({ name }) => app.routes.every((route) => route.container !== name))
     if (behind.length > 0) {
@@ -87,7 +86,5 @@ export function mapOf({ on, ports }: GetFirewallResponse, { apps, platform }: Li
   return { places, ways, more: found.slice(mostApps).length }
 }
 
-function riskOf(app: Workload, targets: ScanTarget[]) {
-  const own = targets.filter((target) => target.workloads.includes(app.name))
-  return { critical: sum(own.map((target) => target.critical)), high: sum(own.map((target) => target.high)) }
-}
+/** The risk already counts from where somebody can reach the app. */
+const riskOf = (app: Workload, targets: ScanTarget[]) => Math.max(0, ...targets.filter((target) => target.workloads.includes(app.name)).map((target) => target.risk))

@@ -1,5 +1,6 @@
 import { ChangeButton } from '../ui/action'
-import { majorNote, newVersionOf, useTargetsOf } from './vulnerabilities'
+import { majorNote, newVersionOf } from './patches'
+import { useTargetsOf } from './vulnerabilities'
 
 /** Says which newer version there is for a container, if there is one. */
 export function NewerVersion({ container }: { container: string }) {

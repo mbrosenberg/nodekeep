@@ -41,7 +41,8 @@ export const sections = {
   security: {
     title: 'Security',
     tabs: [
-      { title: 'Patches', link: { to: '/security' } },
+      { title: 'Overview', link: { to: '/security' } },
+      { title: 'Patches', link: { to: '/security/patches' } },
       { title: 'CVEs', link: { to: '/security/cves' } },
       { title: 'Accepted CVEs', link: { to: '/security/accepted' } },
       { title: 'Hardening', link: { to: '/security/hardening' } },

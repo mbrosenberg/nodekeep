@@ -1,0 +1,183 @@
+import { Link, useSearch } from '@tanstack/react-router'
+import { type ComponentProps, type ReactNode, useId, useState } from 'react'
+import { type ListVulnerabilitiesResponse, type ScanTarget, type Vulnerability } from '../gen/nodekeep/v1/security_pb'
+import { Button, Fold } from '../ui/action'
+import { count, when } from '../ui/format'
+import { Columns, Empty, Facts, Load, Note, Page, Section } from '../ui/parts'
+import { PatchButton, PlaceAction, ScanButton } from './patch-button'
+import { indexOf, likelihood, majorNote, newVersionOf, reaches, reasonOf, stepFor, versionsOf } from './patches'
+import { RiskBand, RiskMark } from './risk'
+import { type Package, packagesOf } from './security-groups'
+import { AcceptLink, CveLink } from './security-links'
+import { SeverityBar, SeverityLegend, SeverityMark } from './severity'
+import { totalOf } from './severity-names'
+import { useSecurity } from './vulnerabilities'
+
+const path: ComponentProps<typeof Page>['path'] = [{ title: 'Security', link: { to: '/security' } }]
+
+/** The node or one image, with all that a scan has found in it. */
+export function PlacePage() {
+  const { id } = useSearch({ from: '/security/place' })
+  const security = useSecurity()
+  const target = security.data?.targets.find((target) => target.id === id)
+  return (
+    <Page
+      title={target?.title ?? 'Security'}
+      text={target && (target.image || 'The packages of the node itself')}
+      path={path}
+      actions={target && <ScanButton target={target} />}
+    >
+      <Load from={security}>{(data) => (target ? <Place data={data} target={target} /> : <Empty>Nothing runs with this image any more.</Empty>)}</Load>
+    </Page>
+  )
+}
+
+function Place({ data, target }: { data: ListVulnerabilitiesResponse; target: ScanTarget }) {
+  const patches = data.patches.filter((patch) => patch.target === target.id)
+  const items = data.vulnerabilities.filter((item) => item.target === target.id)
+  const packages = packagesOf(items, indexOf(data).patches)
+  const step = stepFor(target, patches)
+  const { update } = target
+  const [only, ...others] = step.patches
+  const button = step.kind === 'take over' || Boolean(only?.harmless)
+  const [worst] = items
+  if (!target.scanTime && !target.problem) return <Empty>Start a scan to see what it has.</Empty>
+  return (
+    <>
+      {target.problem && (
+        <Note tone="high" title="It could not be scanned">
+          {target.problem}
+        </Note>
+      )}
+      <RiskBand
+        risk={target.risk}
+        patched={target.patchedRisk}
+        why={
+          worst ? (
+            <>
+              <CveLink id={worst.id} /> in {worst.package}: {reasonOf(worst, target)}
+            </>
+          ) : (
+            'No vulnerability.'
+          )
+        }
+        action={button && <PlaceAction target={target} patches={patches} />}
+      />
+      {update && (
+        <Note
+          tone="good"
+          title={`${target.title} ${newVersionOf(update)}`}
+          // The button above does the same if there is nothing else.
+          action={!(button && others.length === 0 && only?.id === update.id) && <PatchButton quiet={button} patch={update} />}
+        >
+          {totalOf(update) > 0 ? `It closes ${totalOf(update)} of ${count(totalOf(target), 'CVE')}.` : 'It closes nothing, and is only newer.'} {update.major && `${majorNote}.`}
+        </Note>
+      )}
+      <Columns
+        side={
+          <Section title="About it">
+            <Facts facts={factsOf(target)} />
+          </Section>
+        }
+      >
+        <Section title="Packages" note={packages.length > 0 && `${count(items.length, 'CVE')} in ${count(packages.length, 'package')}`} actions={<SeverityLegend />}>
+          <Packages key={target.id} packages={packages} />
+        </Section>
+      </Columns>
+    </>
+  )
+}
+
+function factsOf(target: ScanTarget) {
+  const facts: [string, ReactNode][] = [
+    ['Reachable from', reaches[target.reach].title],
+    ['Packages', count(target.packages, 'package')],
+    ['Scanned', target.scanTime ? when(target.scanTime) : 'Not yet'],
+  ]
+  if (target.containers.length > 0) {
+    const names = target.containers.map((name) => (
+      <Link key={name} to="/containers/$name" params={{ name }} className="link wrap-anywhere">
+        {name}
+      </Link>
+    ))
+    facts.unshift(['Runs in', <span className="flex flex-wrap gap-x-3">{names}</span>])
+  }
+  return facts
+}
+
+/** How many packages the list shows at first, and how many more each time. */
+const packageStep = 20
+
+function Packages({ packages }: { packages: Package[] }) {
+  const [length, setLength] = useState(packageStep)
+  if (packages.length === 0) return <Empty>No vulnerability.</Empty>
+  return (
+    <>
+      <ul aria-label="Packages" className="card">
+        {packages.slice(0, length).map((entry, index) => (
+          <PackageRow key={entry.name} entry={entry} first={index === 0} />
+        ))}
+      </ul>
+      {packages.length > length && <Button word="Show more" className="self-center" onClick={() => setLength(length + packageStep)} />}
+    </>
+  )
+}
+
+function PackageRow({ entry: { name, worst, items, numbers, patch, update }, first }: { entry: Package; first: boolean }) {
+  const [open, setOpen] = useState(first)
+  const [length, setLength] = useState(5)
+  const list = useId()
+  return (
+    <li className="border-line not-first:border-t">
+      <div className="flex items-center gap-x-5 gap-y-2.5 px-4 py-2.5 max-md:flex-wrap">
+        <Fold open={open} controls={list} onToggle={() => setOpen(!open)}>
+          <RiskMark risk={worst.risk} />
+          <span className="min-w-0">
+            <span className="block font-semibold wrap-anywhere">{patch?.title ?? name}</span>
+            <span className="text-muted block wrap-anywhere">
+              {patch ? versionsOf(patch) : worst.installed}
+              {worst.library && ', a library of the app'}
+            </span>
+          </span>
+        </Fold>
+        <span className="shrink-0 max-md:flex-1 md:w-40">
+          <SeverityBar numbers={numbers} />
+        </span>
+        <span className="text-muted flex w-28 shrink-0 justify-end text-right text-xs">
+          {patch ? <PatchButton quiet patch={patch} /> : update ? `Fixed in ${update.to}` : items.every((item) => item.refused) ? 'Nobody will fix it' : 'No patch yet'}
+        </span>
+      </div>
+      {open && (
+        <ul id={list} aria-label={`CVEs of ${name}`} className="bg-side">
+          {items.slice(0, length).map((item) => (
+            <CveRow key={item.id} item={item} />
+          ))}
+          {items.length > length && (
+            <li className="border-line border-t py-2 pl-11">
+              <Button word="Show more" label={`Show more of ${name}`} onClick={() => setLength(length + 50)} />
+            </li>
+          )}
+        </ul>
+      )}
+    </li>
+  )
+}
+
+function CveRow({ item }: { item: Vulnerability }) {
+  return (
+    <li className="border-line flex items-center gap-x-3.5 gap-y-1.5 border-t py-2 pr-4 pl-11 max-md:flex-wrap max-md:pl-4">
+      <RiskMark risk={item.risk} />
+      <span className="min-w-0 flex-[1_1_220px]">
+        <CveLink id={item.id} />
+        <span className="text-muted line-clamp-2 font-sans">{item.title}</span>
+      </span>
+      <span className="flex w-32 shrink-0 items-end gap-1 max-md:w-auto max-md:flex-1 max-md:items-center max-md:gap-2.5 md:flex-col">
+        <SeverityMark severity={item.severity} />
+        <span className={`text-xs ${item.exploited ? 'text-critical' : 'text-muted'}`}>{item.exploited ? 'Attacks are known' : likelihood(item) && `${likelihood(item)} in 30 days`}</span>
+      </span>
+      <span className="flex shrink-0 justify-end md:w-20">
+        {!item.patchId && <AcceptLink id={item.id} />}
+      </span>
+    </li>
+  )
+}

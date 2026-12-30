@@ -14,7 +14,7 @@ import { stateOfAll } from './container-state'
 import { Memory } from './memory'
 import { Power } from './power'
 import { accessOf, addressOf } from './routes'
-import { ContainerCounts } from './severity'
+import { PlaceRisk } from './severity'
 import { SingleSignOn } from './sign-on'
 import { CheckVersions, UpdateButton } from './update'
 import { useGroups } from './use-people'
@@ -89,7 +89,7 @@ function Containers({ workload }: { workload: Workload }) {
       columns={[
         { title: 'Container', cell: (container) => <ContainerName managed container={container} /> },
         { title: 'State', cell: (container) => <ContainerStatus container={container} /> },
-        { title: 'Vulnerabilities', wide: true, cell: (container) => <ContainerCounts name={container.name} where={`container/${container.name}`} /> },
+        { title: 'Vulnerabilities', wide: true, cell: (container) => <PlaceRisk name={container.name} where={`container/${container.name}`} /> },
         {
           title: 'Memory',
           wide: true,

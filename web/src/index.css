@@ -24,7 +24,9 @@
   --color-high: #ff9f45;
   --color-high-bg: #2b1d0f;
   --color-medium: #f0cb4b;
+  --color-medium-bg: #29240f;
   --color-low: #8fb0c8;
+  --color-low-bg: #171d22;
   --color-good: #34d399;
   --color-running: #6bb2ff;
 }

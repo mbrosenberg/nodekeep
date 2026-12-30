@@ -204,3 +204,21 @@ export function Filters({ filters, chosen, onChoose }: { filters: string[]; chos
     </button>
   ))
 }
+
+interface FoldProps {
+  open: boolean
+  /** The id of what it shows and hides. */
+  controls: string
+  onToggle: () => void
+  children: ReactNode
+}
+
+/** The title of an entry that shows and hides what belongs to it. */
+export function Fold({ open, controls, onToggle, children }: FoldProps) {
+  return (
+    <button type="button" aria-expanded={open} aria-controls={open ? controls : undefined} onClick={onToggle} className="hover:text-primary flex min-h-11 min-w-0 flex-[1_1_210px] items-center gap-3.5 text-left">
+      <Icon name="arrow" size={14} className={`text-muted flex-none ${open ? 'rotate-90' : ''}`} />
+      {children}
+    </button>
+  )
+}

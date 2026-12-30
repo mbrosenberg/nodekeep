@@ -18,10 +18,12 @@ interface ChartProps {
   format: (value: number) => string
   /** Drawn as a line that the values should not reach. */
   limit?: number
+  /** Says when a value was measured. */
+  at?: (time: Timestamp) => string
 }
 
 /** The course of one value over time. */
-export function Chart({ title, points, format, limit }: ChartProps) {
+export function Chart({ title, points, format, limit, at: timeOf = clock }: ChartProps) {
   const [picked, setPicked] = useState<number>()
   const last = points.at(-1)
   if (points.length < 2 || !points[0] || !last) {
@@ -54,7 +56,7 @@ export function Chart({ title, points, format, limit }: ChartProps) {
       <figcaption className="flex justify-between gap-4">
         <span className="text-muted">{title}</span>
         <span>
-          <span className="text-muted">{picked === undefined ? 'now' : clock(point.time)}</span> <span className="font-semibold">{format(point.value)}</span>
+          <span className="text-muted">{picked === undefined ? 'now' : timeOf(point.time)}</span> <span className="font-semibold">{format(point.value)}</span>
         </span>
       </figcaption>
       <svg
@@ -77,12 +79,12 @@ export function Chart({ title, points, format, limit }: ChartProps) {
         {picked !== undefined && <line x1={x(point)} x2={x(point)} y1={0} y2={height} className="stroke-muted" vectorEffect="non-scaling-stroke" />}
       </svg>
       <div className="text-muted flex justify-between text-xs">
-        <span>{clock(points[0].time)}</span>
+        <span>{timeOf(points[0].time)}</span>
         <span>
           0 to {format(top)}
           {limit !== undefined && limit <= top && `, limit ${format(limit)}`}
         </span>
-        <span>{clock(last.time)}</span>
+        <span>{timeOf(last.time)}</span>
       </div>
     </figure>
   )
