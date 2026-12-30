@@ -97,18 +97,15 @@ export function Difference({ lines }: { lines: string[] }) {
 
 interface SectionProps {
   title: string
-  /** Chooses all that the section has. */
-  choice?: ReactNode
   note?: ReactNode
   actions?: ReactNode
   children: ReactNode
 }
 
-export function Section({ title, choice, note, actions, children }: SectionProps) {
+export function Section({ title, note, actions, children }: SectionProps) {
   return (
     <section aria-label={title} className="flex min-w-0 flex-col gap-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        {choice}
         <h2 className="text-sm">{title}</h2>
         {note && <span className="text-muted">{note}</span>}
         {actions && <div className="ml-auto flex gap-3">{actions}</div>}

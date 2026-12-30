@@ -28,7 +28,7 @@ message HardeningRule {
   string reason = 6;
   // Whether Nodekeep can fix it.
   bool can_fix = 7;
-  // Why Nodekeep cannot fix it, or what the user has to look at.
+  // Why the rule cannot hold here, why Nodekeep cannot fix it, or what the user has to look at.
   repeated string problems = 8;
   // What the user has to know before a fix, in short sentences.
   repeated string effects = 9;
@@ -45,6 +45,8 @@ enum HardeningState {
   HARDENING_STATE_ACCEPTED = 3;
   // It holds after the next restart of the node.
   HARDENING_STATE_RESTART = 4;
+  // The node cannot fulfill it as it is, for example because its kernel cannot do that.
+  HARDENING_STATE_IMPOSSIBLE = 5;
 }
 
 // CheckHardening compares the node with the rules. It changes nothing.

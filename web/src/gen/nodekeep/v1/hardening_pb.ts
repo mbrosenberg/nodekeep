@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/hardening.proto.
  */
 export const file_nodekeep_v1_hardening: GenFile = /*@__PURE__*/
-  fileDesc("Chtub2Rla2VlcC92MS9oYXJkZW5pbmcucHJvdG8SC25vZGVrZWVwLnYxIhYKFExpc3RIYXJkZW5pbmdSZXF1ZXN0InIKFUxpc3RIYXJkZW5pbmdSZXNwb25zZRIpCgVydWxlcxgBIAMoCzIaLm5vZGVrZWVwLnYxLkhhcmRlbmluZ1J1bGUSLgoKY2hlY2tfdGltZRgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAixQEKDUhhcmRlbmluZ1J1bGUSCgoCaWQYASABKAkSDQoFZ3JvdXAYAiABKAkSDQoFdGl0bGUYAyABKAkSCwoDd2h5GAQgASgJEioKBXN0YXRlGAUgASgOMhsubm9kZWtlZXAudjEuSGFyZGVuaW5nU3RhdGUSDgoGcmVhc29uGAYgASgJEg8KB2Nhbl9maXgYByABKAgSEAoIcHJvYmxlbXMYCCADKAkSDwoHZWZmZWN0cxgJIAMoCRINCgVsaW5lcxgKIAMoCSIQCg5DaGVja0hhcmRlbmluZyIgCgxGaXhIYXJkZW5pbmcSEAoIcnVsZV9pZHMYASADKAkiIwoQUmVzdG9yZUhhcmRlbmluZxIPCgdrZXB0X2lkGAEgASgJIkUKD0FjY2VwdEhhcmRlbmluZxIQCghydWxlX2lkcxgBIAMoCRIQCghhY2NlcHRlZBgCIAEoCBIOCgZyZWFzb24YAyABKAkqpQEKDkhhcmRlbmluZ1N0YXRlEh8KG0hBUkRFTklOR19TVEFURV9VTlNQRUNJRklFRBAAEh0KGUhBUkRFTklOR19TVEFURV9GVUxGSUxMRUQQARIYChRIQVJERU5JTkdfU1RBVEVfT1BFThACEhwKGEhBUkRFTklOR19TVEFURV9BQ0NFUFRFRBADEhsKF0hBUkRFTklOR19TVEFURV9SRVNUQVJUEARCRVpDZ2l0aHViLmNvbS9tYnJvc2VuYmVyZy9ub2Rla2VlcC9pbnRlcm5hbC9nZW4vbm9kZWtlZXAvdjE7bm9kZWtlZXB2MWIGcHJvdG8z", [file_google_protobuf_timestamp]);
+  fileDesc("Chtub2Rla2VlcC92MS9oYXJkZW5pbmcucHJvdG8SC25vZGVrZWVwLnYxIhYKFExpc3RIYXJkZW5pbmdSZXF1ZXN0InIKFUxpc3RIYXJkZW5pbmdSZXNwb25zZRIpCgVydWxlcxgBIAMoCzIaLm5vZGVrZWVwLnYxLkhhcmRlbmluZ1J1bGUSLgoKY2hlY2tfdGltZRgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAixQEKDUhhcmRlbmluZ1J1bGUSCgoCaWQYASABKAkSDQoFZ3JvdXAYAiABKAkSDQoFdGl0bGUYAyABKAkSCwoDd2h5GAQgASgJEioKBXN0YXRlGAUgASgOMhsubm9kZWtlZXAudjEuSGFyZGVuaW5nU3RhdGUSDgoGcmVhc29uGAYgASgJEg8KB2Nhbl9maXgYByABKAgSEAoIcHJvYmxlbXMYCCADKAkSDwoHZWZmZWN0cxgJIAMoCRINCgVsaW5lcxgKIAMoCSIQCg5DaGVja0hhcmRlbmluZyIgCgxGaXhIYXJkZW5pbmcSEAoIcnVsZV9pZHMYASADKAkiIwoQUmVzdG9yZUhhcmRlbmluZxIPCgdrZXB0X2lkGAEgASgJIkUKD0FjY2VwdEhhcmRlbmluZxIQCghydWxlX2lkcxgBIAMoCRIQCghhY2NlcHRlZBgCIAEoCBIOCgZyZWFzb24YAyABKAkqxQEKDkhhcmRlbmluZ1N0YXRlEh8KG0hBUkRFTklOR19TVEFURV9VTlNQRUNJRklFRBAAEh0KGUhBUkRFTklOR19TVEFURV9GVUxGSUxMRUQQARIYChRIQVJERU5JTkdfU1RBVEVfT1BFThACEhwKGEhBUkRFTklOR19TVEFURV9BQ0NFUFRFRBADEhsKF0hBUkRFTklOR19TVEFURV9SRVNUQVJUEAQSHgoaSEFSREVOSU5HX1NUQVRFX0lNUE9TU0lCTEUQBUJFWkNnaXRodWIuY29tL21icm9zZW5iZXJnL25vZGVrZWVwL2ludGVybmFsL2dlbi9ub2Rla2VlcC92MTtub2Rla2VlcHYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message nodekeep.v1.ListHardeningRequest
@@ -103,7 +103,7 @@ export type HardeningRule = Message<"nodekeep.v1.HardeningRule"> & {
   canFix: boolean;
 
   /**
-   * Why Nodekeep cannot fix it, or what the user has to look at.
+   * Why the rule cannot hold here, why Nodekeep cannot fix it, or what the user has to look at.
    *
    * @generated from field: repeated string problems = 8;
    */
@@ -248,6 +248,13 @@ export enum HardeningState {
    * @generated from enum value: HARDENING_STATE_RESTART = 4;
    */
   RESTART = 4,
+
+  /**
+   * The node cannot fulfill it as it is, for example because its kernel cannot do that.
+   *
+   * @generated from enum value: HARDENING_STATE_IMPOSSIBLE = 5;
+   */
+  IMPOSSIBLE = 5,
 }
 
 /**
