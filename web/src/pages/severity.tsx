@@ -1,7 +1,10 @@
-import { Link } from '@tanstack/react-router'
+import { Link, type LinkProps } from '@tanstack/react-router'
 import { Severity } from '../gen/nodekeep/v1/security_pb'
+import { count, number, sum } from '../ui/format'
+import { RiskMark } from './risk'
+import { riskLooks } from './risk-look'
 import { isIn } from './security-filter'
-import { severities, severityNames } from './severity-names'
+import { type Numbers, severities, severityNames, totalOf } from './severity-names'
 import { useScanTargets } from './vulnerabilities'
 
 const looks: Record<Severity, string> = {
@@ -16,36 +19,61 @@ export function SeverityMark({ severity }: { severity: Severity }) {
   return <span className={`${looks[severity]} inline-block rounded px-2 py-0.5 text-xs font-semibold`}>{severityNames[severity]}</span>
 }
 
-interface Numbers {
-  critical: number
-  high: number
-  medium: number
-  low: number
-}
-
-/** Numbers of vulnerabilities, the worst first. */
-export function Counts({ numbers }: { numbers: Numbers }) {
+/** Numbers of vulnerabilities, the worst first. most is the number that fills the whole bar. */
+export function SeverityBar({ numbers, most }: { numbers: Numbers; most?: number }) {
+  const total = totalOf(numbers)
   const text = severities.map(([kind]) => `${numbers[kind]} ${kind}`).join(', ')
   return (
-    <span role="img" aria-label={text} title={text} className="inline-flex gap-1">
-      {severities.map(([kind, severity]) => (
-        <span key={kind} aria-hidden="true" className={`${numbers[kind] > 0 ? looks[severity] : 'text-muted'} min-w-6.5 rounded px-1.5 py-0.5 text-center text-xs font-semibold`}>
-          {numbers[kind]}
+    <span role="img" aria-label={text} title={text} className="flex min-w-36 flex-col gap-1.5">
+      <span className="flex items-center justify-between gap-4">
+        <span className="font-semibold">{number(total)}</span>
+        <span className="flex gap-3 text-xs">
+          {severities.map(([kind]) => (
+            <span key={kind} className={numbers[kind] > 0 ? riskLooks[kind].text : 'text-muted'}>
+              {number(numbers[kind])}
+            </span>
+          ))}
+        </span>
+      </span>
+      <span className="bg-soft block rounded-sm">
+        {total > 0 && (
+          <span className="flex h-2 gap-0.5 overflow-hidden rounded-sm" style={{ width: `${Math.max(3, (100 * total) / (most || total))}%` }}>
+            {severities.map(([kind]) => numbers[kind] > 0 && <span key={kind} className={`min-w-0.5 ${riskLooks[kind].bg}`} style={{ flexGrow: numbers[kind] }} />)}
+          </span>
+        )}
+      </span>
+    </span>
+  )
+}
+
+/** Says which color stands for what. */
+export function Legend({ entries }: { entries: { title: string; bg: string }[] }) {
+  return (
+    <span aria-hidden="true" className="text-muted flex flex-wrap gap-x-4 gap-y-1 text-xs">
+      {entries.map(({ title, bg }) => (
+        <span key={title} className="flex items-center gap-1.5">
+          <span className={`size-2 rounded-xs ${bg}`} />
+          {title}
         </span>
       ))}
     </span>
   )
 }
 
-/** The vulnerabilities in the images of a place such as "app/photos", with a link to them. */
-export function ContainerCounts({ name, where }: { name: string; where: string }) {
+export function SeverityLegend() {
+  return <Legend entries={severities.map(([kind, severity]) => ({ title: severityNames[severity], bg: riskLooks[kind].bg }))} />
+}
+
+/** The risk of a place such as "app/photos", with a link to its vulnerabilities. */
+export function PlaceRisk({ name, where }: { name: string; where: string }) {
   const targets = useScanTargets().data?.targets.filter((target) => target.scanTime && isIn(where, target)) ?? []
-  if (targets.length === 0) return <span className="text-muted">not scanned</span>
-  const numbers = { critical: 0, high: 0, medium: 0, low: 0 }
-  for (const target of targets) for (const [kind] of severities) numbers[kind] += target[kind]
+  const [first, ...others] = targets
+  if (!first) return <span className="text-muted">Not scanned</span>
+  const link: LinkProps = others.length === 0 ? { to: '/security/place', search: { id: first.id } } : { to: '/security/cves', search: { where } }
   return (
-    <Link to="/security/cves" search={{ where }} aria-label={`Vulnerabilities of ${name}`}>
-      <Counts numbers={numbers} />
+    <Link {...link} aria-label={`Vulnerabilities of ${name}`} className="group inline-flex items-center gap-2.5">
+      <RiskMark risk={Math.max(...targets.map((target) => target.risk))} />
+      <span className="group-hover:text-primary whitespace-nowrap">{count(sum(targets.map(totalOf)), 'CVE')}</span>
     </Link>
   )
 }

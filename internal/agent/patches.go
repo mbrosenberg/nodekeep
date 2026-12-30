@@ -256,6 +256,16 @@ func (s *service) scanAgain(node bool) change.Step {
 				run.Warn(err.Error())
 			}
 		}
+		// They can have vulnerabilities that were not here before.
+		if err := s.findThreats(ctx); err != nil {
+			run.Warn(err.Error())
+		}
+		if view, err = s.security(ctx); err == nil {
+			err = s.saveDay(ctx, view)
+		}
+		if err != nil {
+			run.Warn(err.Error())
+		}
 		return nil
 	}}
 }

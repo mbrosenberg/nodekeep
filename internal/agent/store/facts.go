@@ -61,3 +61,23 @@ func OptionalFact[T any](ctx context.Context, s *Store, kind, name string) (T, e
 	}
 	return value, err
 }
+
+// Facts returns everything of a kind, by its name.
+func Facts[T any](ctx context.Context, s *Store, kind string) (map[string]T, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT name, content FROM facts WHERE kind = ?", kind)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	facts := map[string]T{}
+	for rows.Next() {
+		document := Document{Kind: kind}
+		if err := rows.Scan(&document.Name, &document.Content); err != nil {
+			return nil, err
+		}
+		if facts[document.Name], err = Decode[T](document); err != nil {
+			return nil, err
+		}
+	}
+	return facts, rows.Err()
+}

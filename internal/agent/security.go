@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"iter"
 	"slices"
 	"strings"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/scan"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
+	"github.com/mbrosenberg/nodekeep/internal/text"
 )
 
 // nodeTarget is the ID of the node among the targets of a scan. No image can have this name.
@@ -35,7 +37,11 @@ const (
 	factPending  = "pending"  // what still uses an older package, for the node
 	factThreats  = "threats"  // what is known about attacks, by vulnerability
 	factScan     = "scan"     // when somebody has looked at everything
+	factDays     = "days"     // what the scans of the last days have found
 )
+
+// maxDays is how many days the course of the risk covers.
+const maxDays = 90
 
 // kindAccepted are the documents about accepted risks.
 const kindAccepted = "accepted"
@@ -57,8 +63,16 @@ type newerImage struct {
 	// Image has another tag, or the same one if it was built again.
 	Image  string `json:"image"`
 	Digest string `json:"digest"`
-	// Remaining are the vulnerabilities that it has, or nil if it was not scanned.
-	Remaining []string `json:"remaining"`
+	// Findings are what it has, or nil if it was not scanned.
+	Findings []scan.Finding `json:"findings"`
+}
+
+// securityDay is how it was at the end of a day.
+type securityDay struct {
+	At time.Time `json:"at"`
+	// Risk is the highest of all targets.
+	Risk            int32 `json:"risk"`
+	Vulnerabilities int32 `json:"vulnerabilities"`
 }
 
 // target is the node, or an image that runs on it.
@@ -73,7 +87,10 @@ type target struct {
 	reach          nodekeepv1.Reach
 	report         scan.Report
 	counts         counts // without accepted ones
-	update         *patch // to a newer version of the image, or nil
+	// risk is that of its worst finding, and patchedRisk what stays of it with all patches
+	// that somebody can apply without a second thought.
+	risk, patchedRisk int32
+	update            *patch // to a newer version of the image, or nil
 }
 
 // name is what the user calls it, also after a new version with the same tag.
@@ -118,7 +135,10 @@ type patch struct {
 	kind                nodekeepv1.PatchKind
 	closes              []scan.Finding
 	counts              counts
-	exploited           bool
+	// before and after are the risk of what it changes: the whole image, or only the packages
+	// whose vulnerabilities it closes.
+	before, after int32
+	exploited     bool
 	// major tells that the first number of the version is new. It does not hide smaller patches.
 	major bool
 	// upgrades are the packages of the node, and source is the version of their source.
@@ -129,6 +149,10 @@ type patch struct {
 	// parts are the packages in the image of the target.
 	parts []string
 }
+
+// harmless reports whether somebody can apply the patch without a second thought. Settings
+// of a version with a new first number can be other ones.
+func (p *patch) harmless() bool { return len(p.closes) > 0 && !p.major }
 
 // securityView is all that is known about vulnerabilities.
 type securityView struct {
@@ -156,6 +180,49 @@ func (v *securityView) acceptance(target *target, finding scan.Finding) *accepte
 		return nil
 	}
 	return &risk
+}
+
+// exposures are how much it matters from where somebody reaches a target.
+var exposures = map[nodekeepv1.Reach]scan.Exposure{
+	nodekeepv1.Reach_REACH_CONTAINERS: scan.FromContainers, nodekeepv1.Reach_REACH_HOME: scan.FromHome, nodekeepv1.Reach_REACH_INTERNET: scan.FromInternet,
+}
+
+// risk says how urgent a finding is in a target.
+func (v *securityView) risk(target *target, finding scan.Finding) scan.Risk {
+	return v.threats[finding.ID].Risk(finding, exposures[target.reach])
+}
+
+// open goes through those of some findings that nobody has accepted in a target.
+func (v *securityView) open(target *target, findings []scan.Finding) iter.Seq[scan.Finding] {
+	return func(yield func(scan.Finding) bool) {
+		for _, finding := range findings {
+			if v.acceptance(target, finding) == nil && !yield(finding) {
+				return
+			}
+		}
+	}
+}
+
+// rate says what a patch does to the risk of what it changes.
+func (v *securityView) rate(patch *patch) {
+	closed, packages := map[string]bool{}, map[string]bool{}
+	for _, finding := range patch.closes {
+		closed[finding.Key()], packages[finding.Package] = true, true
+	}
+	for finding := range v.open(patch.target, patch.target.report.Findings) {
+		if patch.newer.Image == "" && !packages[finding.Package] {
+			continue
+		}
+		risk := v.risk(patch.target, finding).Total()
+		patch.before = max(patch.before, risk)
+		if !closed[finding.Key()] && patch.newer.Findings == nil {
+			patch.after = max(patch.after, risk)
+		}
+	}
+	// A newer image can also have some that the older one does not have.
+	for finding := range v.open(patch.target, patch.newer.Findings) {
+		patch.after = max(patch.after, v.risk(patch.target, finding).Total())
+	}
 }
 
 // patchOf returns the patch that closes a finding, or nil.
@@ -188,7 +255,7 @@ func (s *service) scanTargets(ctx context.Context) ([]*target, error) {
 	}
 	hostname, _ := s.Host.Name()
 	open := settings.FacesInternet(routes)
-	hosted, err := s.hostReach(ctx, containers, firewall)
+	hosted, err := s.hostReach(ctx, firewall)
 	if err != nil {
 		return nil, err
 	}
@@ -238,16 +305,15 @@ func (s *service) scanTargets(ctx context.Context) ([]*target, error) {
 		found.title = titleOfImage(found)
 	}
 	slices.SortStableFunc(images, func(a, b *target) int { return cmp.Or(cmp.Compare(a.title, b.title), cmp.Compare(a.id, b.id)) })
-	return append([]*target{{id: nodeTarget, title: cmp.Or(hostname, "The node"), kind: nodekeepv1.TargetKind_TARGET_KIND_NODE}}, images...), nil
+	node := &target{id: nodeTarget, title: cmp.Or(hostname, "The node"), kind: nodekeepv1.TargetKind_TARGET_KIND_NODE, reach: hosted}
+	return append([]*target{node}, images...), nil
 }
 
-// hostReach says from where somebody reaches a container in the network of the node. Nobody
-// knows which of the programs there are its own, so the one that is the most open counts.
-func (s *service) hostReach(ctx context.Context, containers []docker.Container, state firewallState) (nodekeepv1.Reach, error) {
+// hostReach says from where somebody reaches the programs in the network of the node, which
+// are its own ones and those of some containers. Nobody knows whose is whose, so the one that
+// is the most open counts.
+func (s *service) hostReach(ctx context.Context, state firewallState) (nodekeepv1.Reach, error) {
 	reach := nodekeepv1.Reach_REACH_HOME
-	if !slices.ContainsFunc(containers, func(c docker.Container) bool { return c.HostNetwork }) {
-		return reach, nil
-	}
 	listeners, err := s.Firewall.Listeners(ctx)
 	for _, listener := range listeners {
 		reach = max(reach, state.reach(listener.Port, listener.Protocol))
@@ -300,10 +366,8 @@ func (s *service) scanned(ctx context.Context) (*securityView, error) {
 		if target.report, err = store.OptionalFact[scan.Report](ctx, s.Store, factReport, target.fact()); err != nil {
 			return nil, err
 		}
-		for _, finding := range target.report.Findings {
-			if view.acceptance(target, finding) == nil {
-				target.counts[finding.Severity]++
-			}
+		for finding := range view.open(target, target.report.Findings) {
+			target.counts[finding.Severity]++
 		}
 	}
 	return view, nil
@@ -332,34 +396,43 @@ func (s *service) security(ctx context.Context) (*securityView, error) {
 			view.patches = append(view.patches, imagePatches(target, newer)...)
 		}
 	}
-	view.closing = map[string]*patch{}
-	for _, patch := range view.patches {
+	view.compare()
+	return view, nil
+}
+
+// compare finds what the patches close, and how the risk is before and after them.
+func (v *securityView) compare() {
+	v.closing = map[string]*patch{}
+	for _, patch := range v.patches {
 		if patch.newer.Image != "" {
 			patch.target.update = patch
 		}
 		for _, finding := range patch.closes {
-			view.closing[patch.target.id+"|"+finding.Key()] = patch
+			v.closing[patch.target.id+"|"+finding.Key()] = patch
 		}
-		patch.closes = slices.DeleteFunc(patch.closes, func(f scan.Finding) bool { return view.acceptance(patch.target, f) != nil })
+		patch.closes = slices.DeleteFunc(patch.closes, func(f scan.Finding) bool { return v.acceptance(patch.target, f) != nil })
 		for _, finding := range patch.closes {
 			patch.counts[finding.Severity]++
-			patch.exploited = patch.exploited || view.threats[finding.ID].Exploited
+			patch.exploited = patch.exploited || v.threats[finding.ID].Exploited
+		}
+		v.rate(patch)
+	}
+	for _, target := range v.targets {
+		for finding := range v.open(target, target.report.Findings) {
+			risk := v.risk(target, finding).Total()
+			target.risk = max(target.risk, risk)
+			if patch := v.patchOf(target, finding); patch == nil || !patch.harmless() {
+				target.patchedRisk = max(target.patchedRisk, risk)
+			}
+		}
+		// A newer image comes instead of patches for the packages in the older one.
+		if target.update != nil && target.update.harmless() {
+			target.patchedRisk = target.update.after
 		}
 	}
-	slices.SortStableFunc(view.patches, func(a, b *patch) int {
-		return cmp.Or(trueFirst(a.exploited, b.exploited), a.counts.worseFirst(b.counts), cmp.Compare(a.title, b.title))
+	slices.SortStableFunc(v.patches, func(a, b *patch) int {
+		return cmp.Or(cmp.Compare(b.before, a.before), a.counts.worseFirst(b.counts), cmp.Compare(a.title, b.title))
 	})
-	return view, nil
-}
-
-func trueFirst(a, b bool) int {
-	switch {
-	case a == b:
-		return 0
-	case a:
-		return -1
-	}
-	return 1
 }
 
 // nodePatches makes one patch for all packages that are built from the same source.
@@ -397,10 +470,10 @@ func nodePatches(node *target, upgrades []debian.Upgrade) []*patch {
 func imagePatches(image *target, newer newerImage) []*patch {
 	var patches []*patch
 	remaining := map[string]bool{}
-	for _, id := range newer.Remaining {
-		remaining[id] = true
+	for _, finding := range newer.Findings {
+		remaining[finding.ID] = true
 	}
-	closed := func(f scan.Finding) bool { return newer.Remaining != nil && !remaining[f.ID] }
+	closed := func(f scan.Finding) bool { return newer.Findings != nil && !remaining[f.ID] }
 	major := newer.Image != "" && !platform.Follows(image.image, newer.Image)
 	if newer.Image != "" {
 		found := &patch{
@@ -456,21 +529,49 @@ func (s *service) ListScanTargets(ctx context.Context, _ *connect.Request[nodeke
 	return connect.NewResponse(response), nil
 }
 
-// open counts the vulnerabilities that nobody has accepted, and those of them that a patch
-// closes.
-func (v *securityView) open() (all, fixable int32) {
+// totals sums up all targets. A vulnerability that is in several places counts once.
+func (v *securityView) totals() *nodekeepv1.SecurityTotals {
+	totals, patched := &nodekeepv1.SecurityTotals{}, map[string]bool{}
 	for _, target := range v.targets {
-		for _, finding := range target.report.Findings {
-			if v.acceptance(target, finding) != nil {
-				continue
-			}
-			all++
-			if v.patchOf(target, finding) != nil {
-				fixable++
-			}
+		totals.Risk, totals.PatchedRisk = max(totals.Risk, target.risk), max(totals.PatchedRisk, target.patchedRisk)
+		for finding := range v.open(target, target.report.Findings) {
+			patched[finding.ID] = patched[finding.ID] || v.patchOf(target, finding) != nil
 		}
 	}
-	return all, fixable
+	for _, closed := range patched {
+		totals.Vulnerabilities++
+		if closed {
+			totals.Fixable++
+		}
+	}
+	return totals
+}
+
+// days returns the course of the risk, with what is known now as the end of this day. There is
+// none before everything was scanned once.
+func (s *service) days(ctx context.Context, view *securityView) ([]securityDay, error) {
+	if at, err := s.scanTime(ctx); err != nil || at == nil {
+		return nil, err
+	}
+	days, err := store.OptionalFact[[]securityDay](ctx, s.Store, factDays, "all")
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	days = slices.DeleteFunc(days, func(day securityDay) bool {
+		return text.Day(day.At) == text.Day(now) || now.Sub(day.At) > maxDays*24*time.Hour
+	})
+	totals := view.totals()
+	return append(days, securityDay{At: now.UTC(), Risk: totals.GetRisk(), Vulnerabilities: totals.GetVulnerabilities()}), nil
+}
+
+// saveDay keeps how it is now for the days after this one.
+func (s *service) saveDay(ctx context.Context, view *securityView) error {
+	days, err := s.days(ctx, view)
+	if err != nil || days == nil {
+		return err
+	}
+	return s.Store.SaveFact(ctx, factDays, "all", days)
 }
 
 func (s *service) GetSecuritySummary(ctx context.Context, _ *connect.Request[nodekeepv1.GetSecuritySummaryRequest]) (*connect.Response[nodekeepv1.GetSecuritySummaryResponse], error) {
@@ -478,14 +579,13 @@ func (s *service) GetSecuritySummary(ctx context.Context, _ *connect.Request[nod
 	if err != nil {
 		return nil, err
 	}
-	response := &nodekeepv1.GetSecuritySummaryResponse{}
+	response := &nodekeepv1.GetSecuritySummaryResponse{Totals: view.totals()}
 	if response.ScanTime, err = s.scanTime(ctx); err != nil {
 		return nil, err
 	}
 	for _, target := range view.targets {
 		response.Targets = append(response.Targets, target.proto())
 	}
-	response.Vulnerabilities, response.Fixable = view.open()
 	for _, patch := range view.patches {
 		if patch.kind == nodekeepv1.PatchKind_PATCH_KIND_PACKAGE {
 			response.NodePatches++
@@ -510,7 +610,7 @@ func (s *service) ListVulnerabilities(ctx context.Context, _ *connect.Request[no
 	if err != nil {
 		return nil, err
 	}
-	response := &nodekeepv1.ListVulnerabilitiesResponse{}
+	response := &nodekeepv1.ListVulnerabilitiesResponse{Totals: view.totals()}
 	if response.ScanTime, err = s.scanTime(ctx); err != nil {
 		return nil, err
 	}
@@ -528,8 +628,15 @@ func (s *service) ListVulnerabilities(ctx context.Context, _ *connect.Request[no
 		}
 	}
 	slices.SortStableFunc(response.Vulnerabilities, func(a, b *nodekeepv1.Vulnerability) int {
-		return cmp.Or(trueFirst(a.GetExploited(), b.GetExploited()), cmp.Compare(b.GetSeverity(), a.GetSeverity()), cmp.Compare(b.GetLikelihood(), a.GetLikelihood()), cmp.Compare(b.GetScore(), a.GetScore()), cmp.Compare(a.GetId(), b.GetId()))
+		return cmp.Or(cmp.Compare(b.GetRisk(), a.GetRisk()), cmp.Compare(b.GetSeverity(), a.GetSeverity()), cmp.Compare(b.GetLikelihood(), a.GetLikelihood()), cmp.Compare(a.GetId(), b.GetId()))
 	})
+	days, err := s.days(ctx, view)
+	if err != nil {
+		return nil, err
+	}
+	for _, day := range days {
+		response.Days = append(response.Days, &nodekeepv1.SecurityDay{Time: timestamppb.New(day.At), Risk: day.Risk, Vulnerabilities: day.Vulnerabilities})
+	}
 	for _, patch := range view.patches {
 		response.Patches = append(response.Patches, patch.proto())
 	}
@@ -570,12 +677,16 @@ func (s *service) GetVulnerability(ctx context.Context, req *connect.Request[nod
 			root = root || err == nil && detail.Confinement.Root()
 		}
 		for _, finding := range findings {
-			place := &nodekeepv1.VulnerablePlace{Vulnerability: view.proto(target, finding), Target: target.proto(), Parts: finding.Parts, Hosts: target.hosts, Root: root}
+			risk := view.risk(target, finding)
+			place := &nodekeepv1.VulnerablePlace{
+				Vulnerability: view.proto(target, finding), Target: target.proto(), Parts: finding.Parts, Hosts: target.hosts, Root: root,
+				ScorePercent: risk.Score, AttackPercent: risk.Attack, ReachPercent: risk.Reach,
+			}
 			if patch := view.patchOf(target, finding); patch != nil {
 				place.Patch = patch.proto()
 			}
-			if risk := view.acceptance(target, finding); risk != nil {
-				place.Accepted = risk.proto(target.title)
+			if accepted := view.acceptance(target, finding); accepted != nil {
+				place.Accepted = accepted.proto(target.title)
 			}
 			if at := seen[finding.Key()]; !at.IsZero() {
 				place.FirstSeenTime = timestamppb.New(at)
@@ -594,6 +705,7 @@ func (t *target) proto() *nodekeepv1.ScanTarget {
 		Id: t.id, Title: t.title, Kind: t.kind, Image: t.image, Containers: namesOf(t.containers), Reach: t.reach, Problem: t.report.Problem,
 		Packages: int32(t.report.Packages), //nolint:gosec // Far below the limit.
 		Critical: t.counts[scan.Critical], High: t.counts[scan.High], Medium: t.counts[scan.Medium], Low: t.counts[scan.Low] + t.counts[scan.Unknown],
+		Risk: t.risk, PatchedRisk: t.patchedRisk,
 	}
 	for _, w := range t.workloads {
 		result.Workloads = append(result.Workloads, w.name)
@@ -612,6 +724,7 @@ func (v *securityView) proto(target *target, f scan.Finding) *nodekeepv1.Vulnera
 	result := &nodekeepv1.Vulnerability{
 		Id: f.ID, Title: f.Title, Target: target.id, Package: f.Package, Installed: f.Installed, Fixed: f.Fixed, Refused: f.Refused,
 		Severity: nodekeepv1.Severity(f.Severity), Score: f.Score, Exploited: threat.Exploited, Likelihood: threat.Likelihood, Library: f.Library, //nolint:gosec // One of five.
+		Risk: v.risk(target, f).Total(),
 	}
 	if patch := v.patchOf(target, f); patch != nil {
 		result.PatchId = patch.id
@@ -621,7 +734,8 @@ func (v *securityView) proto(target *target, f scan.Finding) *nodekeepv1.Vulnera
 
 func (p *patch) proto() *nodekeepv1.Patch {
 	return &nodekeepv1.Patch{
-		Id: p.id, Title: p.title, Target: p.target.id, From: p.from, To: p.to, Kind: p.kind, Exploited: p.exploited, Major: p.major,
+		Id: p.id, Title: p.title, Target: p.target.id, From: p.from, To: p.to, Kind: p.kind, Exploited: p.exploited, Major: p.major, Harmless: p.harmless(),
+		Risk: p.before, RemainingRisk: p.after,
 		Critical: p.counts[scan.Critical], High: p.counts[scan.High], Medium: p.counts[scan.Medium], Low: p.counts[scan.Low] + p.counts[scan.Unknown],
 	}
 }

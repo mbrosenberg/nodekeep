@@ -3,14 +3,15 @@ import { type ReactNode, useDeferredValue, useMemo } from 'react'
 import type { ScanTarget } from '../gen/nodekeep/v1/security_pb'
 import { ButtonLink, Filters } from '../ui/action'
 import { ChoiceField, SearchField } from '../ui/form'
-import { type Facts, fitsIn, isIn, placesOf, type SecurityFilter, type Trait, traits } from './security-filter'
+import { number } from '../ui/format'
+import { type Facts, fitsIn, placesOf, type SecurityFilter, type Trait, traits } from './security-filter'
 import { severities, severityNames } from './severity-names'
 import { useSecurityFilter } from './use-security-filter'
 import { useWorkloads } from './use-workloads'
 
 const choices = [undefined, ...severities.map(([, severity]) => severity)]
 
-interface FilteredProps<T> {
+interface FilteredProps<T, Row> {
   items: T[]
   targets: ScanTarget[]
   factsOf: (item: T) => Facts
@@ -19,12 +20,14 @@ interface FilteredProps<T> {
   none?: string
   /** What the text can be, such as "CVE or app". */
   search: string
-  /** Shows the items that fit, and gets the targets in the place if somebody has chosen one. */
-  children: (items: T[], places: ScanTarget[]) => ReactNode
+  /** Makes the rows of the list, where one can stand for several items. */
+  rowsOf: (items: T[]) => Row[]
+  /** Shows the rows that fit. */
+  children: (rows: Row[]) => ReactNode
 }
 
 /** Lets somebody choose what a list about security shows. */
-export function Filtered<T>({ items, targets, factsOf, only, none = '', search, children }: FilteredProps<T>) {
+export function Filtered<T, Row>({ items, targets, factsOf, only, none = '', search, rowsOf, children }: FilteredProps<T, Row>) {
   const navigate = useNavigate()
   const filter = useSecurityFilter()
   const workloads = useWorkloads().data
@@ -34,13 +37,14 @@ export function Filtered<T>({ items, targets, factsOf, only, none = '', search, 
     const fits = fitsIn(wanted)
     return facts.filter(({ item, facts }) => fits(facts) && (!wanted.only || only?.[wanted.only]?.(item)))
   }, [facts, wanted, only])
-  const shown = useMemo(() => {
-    const rows = found.filter(({ facts }) => !wanted.severity || facts.severities.includes(wanted.severity))
-    return children(rows.map(({ item }) => item), wanted.where ? targets.filter((target) => isIn(wanted.where, target)) : [])
-  }, [found, wanted, targets, children])
+  // The rows for each severity that somebody can choose.
+  const lists = useMemo(
+    () => choices.map((severity) => ({ severity, rows: rowsOf(found.filter(({ facts }) => !severity || facts.severities.includes(severity)).map(({ item }) => item)) })),
+    [found, rowsOf],
+  )
+  const shown = useMemo(() => children(lists.find(({ severity }) => severity === wanted.severity)?.rows ?? []), [lists, wanted, children])
 
   const change = (changed: SecurityFilter) => void navigate({ to: '.', search: { ...filter, ...changed }, replace: true })
-  const counts = choices.map((severity) => (severity ? found.filter(({ facts }) => facts.severities.includes(severity)).length : found.length))
   return (
     <>
       <div role="search" aria-label="Filter" className="flex flex-wrap items-center gap-2">
@@ -57,7 +61,7 @@ export function Filtered<T>({ items, targets, factsOf, only, none = '', search, 
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <Filters filters={choices.map((severity, index) => `${severity ? severityNames[severity] : 'All'} ${counts[index]}`)} chosen={choices.findIndex((severity) => severity === filter.severity)} onChoose={(index) => change({ severity: choices[index] })} />
+        <Filters filters={lists.map(({ severity, rows }) => `${severity ? severityNames[severity] : 'All'} ${number(rows.length)}`)} chosen={choices.findIndex((severity) => severity === filter.severity)} onChoose={(index) => change({ severity: choices[index] })} />
         {Object.values(filter).some(Boolean) && (
           <span className="ml-auto">
             <ButtonLink word="Show all" to="." search={{}} replace />

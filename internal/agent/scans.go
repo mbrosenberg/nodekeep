@@ -234,8 +234,8 @@ func (s *service) findImage(ctx context.Context, target *target, again bool, run
 			}
 		}
 	}
-	if before.Digest == newer.Digest && before.Remaining != nil && !again {
-		newer.Remaining = before.Remaining
+	if before.Digest == newer.Digest && before.Findings != nil && !again {
+		newer.Findings = before.Findings
 		return s.Store.SaveFact(ctx, factNewer, target.version(), newer)
 	}
 	run.Log("Scan " + newer.Image)
@@ -252,10 +252,8 @@ func (s *service) findImage(ctx context.Context, target *target, again bool, run
 	if err != nil {
 		run.Warn("Nodekeep cannot say what " + newer.Image + " closes: " + err.Error())
 	} else {
-		newer.Remaining = []string{}
-		for _, finding := range report.Findings {
-			newer.Remaining = append(newer.Remaining, finding.ID)
-		}
+		// Nil would say that it was not scanned.
+		newer.Findings = append([]scan.Finding{}, report.Findings...)
 	}
 	return s.Store.SaveFact(ctx, factNewer, target.version(), newer)
 }
@@ -349,16 +347,28 @@ func (s *service) newerImage(ctx context.Context, target *target) (newerImage, e
 	return newerImage{Image: target.image, Digest: digest}, nil
 }
 
+// findThreats stores what is known about attacks on everything that was found. That is more
+// than what runs here now: an older image can come back, and a newer one can replace it.
 func (s *service) findThreats(ctx context.Context) error {
-	view, err := s.scanned(ctx)
+	reports, err := store.Facts[scan.Report](ctx, s.Store, factReport)
+	if err != nil {
+		return err
+	}
+	images, err := store.Facts[newerImage](ctx, s.Store, factNewer)
 	if err != nil {
 		return err
 	}
 	ids := map[string]bool{}
-	for _, target := range view.targets {
-		for _, finding := range target.report.Findings {
+	add := func(findings []scan.Finding) {
+		for _, finding := range findings {
 			ids[finding.ID] = true
 		}
+	}
+	for _, report := range reports {
+		add(report.Findings)
+	}
+	for _, image := range images {
+		add(image.Findings)
 	}
 	threats, err := s.Scanner.Threats(ctx, ids)
 	if len(threats) == 0 {
@@ -410,11 +420,11 @@ func (s *service) summarizeScan(ctx context.Context, run *change.Run) error {
 	if err != nil {
 		return err
 	}
-	open, fixable := view.open()
-	summary := text.Count(int(open), "vulnerability", "vulnerabilities") + ", and patches close " + text.Count(int(fixable), "of them.", "of them.")
-	if open == 0 {
+	totals := view.totals()
+	summary := text.Count(int(totals.GetVulnerabilities()), "vulnerability", "vulnerabilities") + ", and patches close " + text.Count(int(totals.GetFixable()), "of them.", "of them.")
+	if totals.GetVulnerabilities() == 0 {
 		summary = "No vulnerabilities."
 	}
 	run.SetSummary(summary)
-	return nil
+	return s.saveDay(ctx, view)
 }

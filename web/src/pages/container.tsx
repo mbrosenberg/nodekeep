@@ -9,7 +9,7 @@ import { LiveLog } from '../ui/live-log'
 import { Facts, Lines, Load, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
 import { runs, stateOf } from './container-state'
 import { Power } from './power'
-import { ContainerCounts } from './severity'
+import { PlaceRisk } from './severity'
 import { NewerVersion, UpdateButton } from './update'
 import { Usage } from './usage'
 
@@ -114,7 +114,7 @@ function Overview({ shown }: { shown: Shown }) {
           <Facts
             facts={[
               ['Image', <span key="image" className="break-all">{container.image}<span className="text-muted block font-mono text-xs">{shown.imageDigest.slice(0, 19)}</span><NewerVersion container={container.name} /></span>],
-              ['Vulnerabilities', <ContainerCounts key="vulnerabilities" name={container.name} where={`container/${container.name}`} />],
+              ['Vulnerabilities', <PlaceRisk key="vulnerabilities" name={container.name} where={`container/${container.name}`} />],
               ['Started', shown.startTime ? when(shown.startTime) : 'Never'],
               ['Restarts', String(shown.restarts)],
               ['Starts again', restarts[shown.restartPolicy] ?? 'Never'],

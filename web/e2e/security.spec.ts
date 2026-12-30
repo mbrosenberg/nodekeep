@@ -1,9 +1,39 @@
 import { expect, test } from '@playwright/test'
 import { ended, scan } from './node'
 
-test('shows one place only, and patches just that', async ({ page }) => {
+test('shows what needs somebody first, and where it is', async ({ page }) => {
   await scan(page)
   await page.goto('/security')
+  const main = page.getByRole('main')
+  await expect(main.getByText('78', { exact: true }).first()).toBeVisible()
+  await expect(main.getByRole('link', { name: 'CVE-2099-0101' })).toBeVisible()
+  await expect(main.getByRole('button', { name: /^Apply all patches/ }).first()).toBeVisible()
+
+  await main.getByRole('button', { name: 'Map' }).click()
+  await expect(page).toHaveURL(/map=true/)
+  await main.getByRole('button', { name: /^Traefik/ }).click()
+  await main.getByRole('link', { name: 'Show all of Traefik' }).click()
+  await expect(page.getByRole('heading', { name: 'Traefik', level: 1 })).toBeVisible()
+  await expect(main.getByRole('list', { name: 'Packages' }).getByRole('button').first()).toHaveAttribute('aria-expanded', 'true')
+})
+
+test('patches a package on the page of the node', async ({ page }) => {
+  await scan(page)
+  await page.goto('/security/place?id=%40node')
+  const packages = page.getByRole('list', { name: 'Packages' })
+  await packages.getByRole('button', { name: 'Apply patch sudo' }).click()
+  await ended(page, 'Apply patch to sudo')
+  await page.goto('/security/place?id=%40node')
+  await expect(packages.getByRole('button', { name: /openssl/ }).first()).toBeVisible()
+  await expect(packages.getByText('sudo', { exact: true })).toHaveCount(0)
+  await page.goBack()
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await ended(page, 'Undo: Apply patch to sudo')
+})
+
+test('shows one place only, and patches just that', async ({ page }) => {
+  await scan(page)
+  await page.goto('/security/patches')
   const where = page.getByRole('combobox', { name: 'Where' })
   await where.selectOption('Photos')
   await expect(page.getByRole('checkbox', { name: 'Choose sudo' })).toHaveCount(0)
@@ -23,10 +53,10 @@ test('shows one place only, and patches just that', async ({ page }) => {
   await page.getByRole('link', { name: 'Show all' }).click()
   await expect(page.getByRole('link', { name: 'CVE-2099-0101' })).toBeVisible()
 
-  await page.goto('/security?where=node')
+  await page.goto('/security/patches?where=node')
   await page.getByRole('button', { name: 'Apply all patches' }).click()
   await ended(page, /^Apply \d+ patches$/)
-  await page.goto('/security')
+  await page.goto('/security/patches')
   await expect(page.getByRole('checkbox', { name: 'Choose sudo' })).toHaveCount(0)
   await expect(page.getByRole('checkbox', { name: 'Choose Photos', exact: true })).toBeVisible()
   await page.goBack()
@@ -36,7 +66,7 @@ test('shows one place only, and patches just that', async ({ page }) => {
 
 test('patches one package of the node, and goes back', async ({ page }) => {
   await scan(page)
-  await page.goto('/security')
+  await page.goto('/security/patches')
   await page.getByRole('button', { name: 'Apply patch openssl' }).click()
   await ended(page, 'Apply patch to openssl')
   await expect(page.getByRole('list', { name: 'Log' })).toContainText('It closes CVE-2099-0201')
@@ -54,8 +84,9 @@ test('leads from a vulnerability to its patch', async ({ page }) => {
   await scan(page)
   await page.goto('/apps')
   await page.getByRole('link', { name: 'Vulnerabilities of photos-web' }).click()
-  await page.getByRole('link', { name: 'CVE-2099-0101' }).click()
+  await page.getByRole('region', { name: 'Risk' }).getByRole('link', { name: 'CVE-2099-0101' }).click()
   await expect(page.getByText('Known already')).toBeVisible()
+  await expect(page.getByText('Counts 80 %')).toBeVisible()
   await expect(page.getByText('It runs without root')).toBeVisible()
   await page.getByRole('button', { name: 'Apply patch Photos' }).click()
   await ended(page, 'Apply patch to Photos')
@@ -65,13 +96,13 @@ test('leads from a vulnerability to its patch', async ({ page }) => {
 
 test('applies the patches that somebody has chosen', async ({ page }) => {
   await scan(page)
-  await page.goto('/security')
+  await page.goto('/security/patches')
   await expect(page.getByRole('button', { name: 'Apply all patches' })).toBeVisible()
   await page.getByRole('checkbox', { name: 'Choose sudo' }).check()
   await page.getByRole('checkbox', { name: 'Choose Traefik' }).check()
   await page.getByRole('button', { name: 'Apply selected' }).click()
   await ended(page, 'Apply 2 patches')
-  await page.goto('/security')
+  await page.goto('/security/patches')
   await expect(page.getByRole('checkbox', { name: 'Choose glibc' })).toBeVisible()
   await expect(page.getByRole('checkbox', { name: 'Choose sudo' })).toHaveCount(0)
 })

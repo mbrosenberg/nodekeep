@@ -20,6 +20,8 @@ export function dayOf(at: Timestamp, now = new Date()): string {
   return (date.getFullYear() === now.getFullYear() ? day : dayWithYear).format(date)
 }
 
+export const shortDay = (at: Timestamp) => day.format(timestampDate(at))
+
 /** Returns for example "today 03:40". */
 export const when = (at: Timestamp) => {
   const name = dayOf(at)
@@ -45,7 +47,10 @@ export function bytes(value: bigint | number): string {
   return `${number < 10 && unit > 0 ? number.toFixed(1) : Math.round(number)} ${units[unit]}`
 }
 
-export const count = (number: number, singular: string, plural = `${singular}s`) => `${number} ${number === 1 ? singular : plural}`
+/** Returns for example "1 204". */
+export const number = (value: number) => value.toLocaleString('en-GB').replaceAll(',', '\u00a0')
+
+export const count = (value: number, singular: string, plural = `${singular}s`) => `${number(value)} ${value === 1 ? singular : plural}`
 
 /** The history records the subject of a user too. Nobody has to read it. */
 export const nameOf = (actor: string) => actor.replace(/ \([^()]*\)$/, '')

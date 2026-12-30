@@ -66,13 +66,15 @@ func TestSummary(t *testing.T) {
 	_, b := admin(t)
 	b.scan(&nodekeepv1.Scan{})
 	all, got := b.security(), b.summary()
-	fixable := 0
+	// One that is in several places counts once.
+	found, fixable := map[string]bool{}, map[string]bool{}
 	for _, item := range all.GetVulnerabilities() {
+		found[item.GetId()] = true
 		if item.GetPatchId() != "" {
-			fixable++
+			fixable[item.GetId()] = true
 		}
 	}
-	if len(all.GetVulnerabilities()) == 0 || int(got.GetVulnerabilities()) != len(all.GetVulnerabilities()) || int(got.GetFixable()) != fixable ||
+	if len(found) == 0 || int(got.GetTotals().GetVulnerabilities()) != len(found) || int(got.GetTotals().GetFixable()) != len(fixable) ||
 		int(got.GetNodePatches()+got.GetContainerPatches()) != len(all.GetPatches()) || len(got.GetTargets()) != len(all.GetTargets()) || got.GetScanTime() == nil {
 		t.Errorf("summary = %v", got)
 	}
@@ -105,6 +107,57 @@ func TestScan(t *testing.T) {
 		if target.GetProblem() != "" || target.GetScanTime() == nil {
 			t.Errorf("target = %v", target)
 		}
+	}
+}
+
+// TestRisk checks that the risk of a place is that of its worst vulnerability, that a patch
+// lowers it as far as it has said, and that the day has the last result.
+func TestRisk(t *testing.T) {
+	_, b := admin(t)
+	b.scan(&nodekeepv1.Scan{})
+	day := func(security *nodekeepv1.ListVulnerabilitiesResponse) {
+		t.Helper()
+		if days := security.GetDays(); len(days) != 1 || days[0].GetRisk() != security.GetVulnerabilities()[0].GetRisk() || days[0].GetVulnerabilities() != b.summary().GetTotals().GetVulnerabilities() {
+			t.Errorf("days = %v", days)
+		}
+	}
+	target := func(security *nodekeepv1.ListVulnerabilitiesResponse, id string) *nodekeepv1.ScanTarget {
+		t.Helper()
+		i := slices.IndexFunc(security.GetTargets(), func(target *nodekeepv1.ScanTarget) bool { return target.GetId() == id })
+		if i < 0 {
+			t.Fatalf("there is no %s", id)
+		}
+		return security.GetTargets()[i]
+	}
+	security := b.security()
+	day(security)
+	worst, patch := security.GetVulnerabilities()[0], security.GetPatches()[0]
+	photos := target(security, worst.GetTarget())
+	if photos.GetRisk() != worst.GetRisk() || patch.GetRisk() != worst.GetRisk() || photos.GetPatchedRisk() != patch.GetRemainingRisk() || patch.GetRemainingRisk() == 0 {
+		t.Errorf("target = %v, patch = %v", photos, patch)
+	}
+	response, err := b.api.GetVulnerability(t.Context(), connect.NewRequest(&nodekeepv1.GetVulnerabilityRequest{Id: worst.GetId()}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if place := response.Msg.GetPlaces()[0]; place.GetScorePercent() != 98 || place.GetAttackPercent() != 100 || place.GetReachPercent() != 80 {
+		t.Errorf("place = %v", place)
+	}
+
+	run := b.must(applyPatches(patch.GetId()))
+	security = b.security()
+	day(security)
+	if photos = target(security, "ghcr.io/example/photos:2.4.1"); photos.GetRisk() != patch.GetRemainingRisk() {
+		t.Errorf("the risk is %d, want %d", photos.GetRisk(), patch.GetRemainingRisk())
+	}
+
+	// Meanwhile a scan has forgotten the attacks on what does not run here any more.
+	b.scan(&nodekeepv1.Scan{})
+	b.undo(run)
+	security = b.security()
+	day(security)
+	if again := security.GetVulnerabilities()[0]; again.GetId() != worst.GetId() || again.GetRisk() != worst.GetRisk() {
+		t.Errorf("after the undo, the worst vulnerability is %v", again)
 	}
 }
 

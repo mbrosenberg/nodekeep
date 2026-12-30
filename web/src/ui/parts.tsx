@@ -2,6 +2,7 @@ import { Link, type LinkProps } from '@tanstack/react-router'
 import { type ReactNode, useState } from 'react'
 import { messageOf } from '../api'
 import { Button } from './action'
+import { number } from './format'
 import { Icon } from './icons'
 import type { Tab } from './sections'
 import { type Tone, toneTexts } from './tone'
@@ -63,7 +64,7 @@ export function Tabs({ label, tabs, counts = {} }: { label: string; tabs: Tab[];
           className="text-muted hover:text-ink -mb-px border-b-2 border-transparent py-2 whitespace-nowrap max-md:py-3"
           activeProps={{ className: 'border-primary! text-ink! font-semibold' }}
         >
-          {counts[tab.title] ? `${tab.title} (${counts[tab.title]})` : tab.title}
+          {counts[tab.title] ? `${tab.title} (${number(counts[tab.title] ?? 0)})` : tab.title}
         </Link>
       ))}
     </nav>

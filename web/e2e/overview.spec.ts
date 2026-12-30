@@ -16,8 +16,8 @@ test('shows the state of the node, and leads to what is behind it', async ({ pag
 
   await page.goto('/')
   await expect(page.getByRole('region', { name: 'What changed' }).getByText('Scan everything').first()).toBeVisible()
-  await main.getByRole('link', { name: /^Vulnerabilities/ }).click()
-  await expect(page).toHaveURL('/security/cves')
+  await main.getByRole('link', { name: /^Risk/ }).click()
+  await expect(page).toHaveURL('/security')
 })
 
 test('hides the first steps', async ({ page }) => {

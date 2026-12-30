@@ -132,3 +132,25 @@ func TestAdd(t *testing.T) {
 		t.Errorf("report = %+v", report)
 	}
 }
+
+func TestRisk(t *testing.T) {
+	for name, test := range map[string]struct {
+		threat   Threat
+		finding  Finding
+		exposure Exposure
+		want     int32
+	}{
+		"attacks are known, and everybody can reach it": {Threat{Exploited: true}, Finding{Score: 9.8}, FromInternet, 98},
+		"attacks are known, at home":                    {Threat{Exploited: true, Likelihood: 0.001}, Finding{Score: 9.8}, FromHome, 78},
+		"an attack is likely":                           {Threat{Likelihood: 0.1}, Finding{Score: 10}, FromInternet, 85},
+		"an attack is possible":                         {Threat{Likelihood: 0.01}, Finding{Score: 7.5}, FromHome, 42},
+		"nothing is known":                              {Threat{}, Finding{Score: 9.8}, FromContainers, 25},
+		"without a score":                               {Threat{}, Finding{Severity: Critical}, FromInternet, 48},
+		"nobody has rated it":                           {Threat{}, Finding{}, FromInternet, 28},
+		"nobody has rated it, but attacks are known":    {Threat{Exploited: true}, Finding{}, FromInternet, 55},
+	} {
+		if got := test.threat.Risk(test.finding, test.exposure).Total(); got != test.want {
+			t.Errorf("%s: %d, want %d", name, got, test.want)
+		}
+	}
+}
