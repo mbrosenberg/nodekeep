@@ -388,6 +388,7 @@ type OpenPort struct {
 	Protocol  PortProtocol `protobuf:"varint,4,opt,name=protocol,proto3,enum=nodekeep.v1.PortProtocol" json:"protocol,omitempty"`
 	// Titles of the rules that let somebody reach it.
 	AllowedBy     []string `protobuf:"bytes,5,rep,name=allowed_by,json=allowedBy,proto3" json:"allowed_by,omitempty"`
+	Reach         Reach    `protobuf:"varint,6,opt,name=reach,proto3,enum=nodekeep.v1.Reach" json:"reach,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -455,6 +456,13 @@ func (x *OpenPort) GetAllowedBy() []string {
 		return x.AllowedBy
 	}
 	return nil
+}
+
+func (x *OpenPort) GetReach() Reach {
+	if x != nil {
+		return x.Reach
+	}
+	return Reach_REACH_UNSPECIFIED
 }
 
 // RefusedVisitor is somebody whom no rule lets in.
@@ -672,7 +680,7 @@ var File_nodekeep_v1_firewall_proto protoreflect.FileDescriptor
 
 const file_nodekeep_v1_firewall_proto_rawDesc = "" +
 	"\n" +
-	"\x1anodekeep/v1/firewall.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x14\n" +
+	"\x1anodekeep/v1/firewall.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1anodekeep/v1/security.proto\"\x14\n" +
 	"\x12GetFirewallRequest\"\xd2\x01\n" +
 	"\x13GetFirewallResponse\x12\x0e\n" +
 	"\x02on\x18\x01 \x01(\bR\x02on\x12/\n" +
@@ -692,14 +700,15 @@ const file_nodekeep_v1_firewall_proto_rawDesc = "" +
 	"\bend_time\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\aendTime\x12\x10\n" +
 	"\x03own\x18\n" +
 	" \x01(\bR\x03own\x12 \n" +
-	"\vconnections\x18\v \x01(\x04R\vconnections\"\xa8\x01\n" +
+	"\vconnections\x18\v \x01(\x04R\vconnections\"\xd2\x01\n" +
 	"\bOpenPort\x12\x14\n" +
 	"\x05owner\x18\x01 \x01(\tR\x05owner\x12\x1c\n" +
 	"\tcontainer\x18\x02 \x01(\bR\tcontainer\x12\x12\n" +
 	"\x04port\x18\x03 \x01(\rR\x04port\x125\n" +
 	"\bprotocol\x18\x04 \x01(\x0e2\x19.nodekeep.v1.PortProtocolR\bprotocol\x12\x1d\n" +
 	"\n" +
-	"allowed_by\x18\x05 \x03(\tR\tallowedBy\"\xca\x01\n" +
+	"allowed_by\x18\x05 \x03(\tR\tallowedBy\x12(\n" +
+	"\x05reach\x18\x06 \x01(\x0e2\x12.nodekeep.v1.ReachR\x05reach\"\xca\x01\n" +
 	"\x0eRefusedVisitor\x12\x18\n" +
 	"\aaddress\x18\x01 \x01(\tR\aaddress\x12\x12\n" +
 	"\x04port\x18\x02 \x01(\rR\x04port\x125\n" +
@@ -749,6 +758,7 @@ var file_nodekeep_v1_firewall_proto_goTypes = []any{
 	(*SaveFirewallRule)(nil),      // 8: nodekeep.v1.SaveFirewallRule
 	(*RemoveFirewallRule)(nil),    // 9: nodekeep.v1.RemoveFirewallRule
 	(*timestamppb.Timestamp)(nil), // 10: google.protobuf.Timestamp
+	(Reach)(0),                    // 11: nodekeep.v1.Reach
 }
 var file_nodekeep_v1_firewall_proto_depIdxs = []int32{
 	4,  // 0: nodekeep.v1.GetFirewallResponse.rules:type_name -> nodekeep.v1.FirewallRule
@@ -758,14 +768,15 @@ var file_nodekeep_v1_firewall_proto_depIdxs = []int32{
 	1,  // 4: nodekeep.v1.FirewallRule.source:type_name -> nodekeep.v1.FirewallSource
 	10, // 5: nodekeep.v1.FirewallRule.end_time:type_name -> google.protobuf.Timestamp
 	0,  // 6: nodekeep.v1.OpenPort.protocol:type_name -> nodekeep.v1.PortProtocol
-	0,  // 7: nodekeep.v1.RefusedVisitor.protocol:type_name -> nodekeep.v1.PortProtocol
-	10, // 8: nodekeep.v1.RefusedVisitor.last_time:type_name -> google.protobuf.Timestamp
-	4,  // 9: nodekeep.v1.SaveFirewallRule.rule:type_name -> nodekeep.v1.FirewallRule
-	10, // [10:10] is the sub-list for method output_type
-	10, // [10:10] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	11, // 7: nodekeep.v1.OpenPort.reach:type_name -> nodekeep.v1.Reach
+	0,  // 8: nodekeep.v1.RefusedVisitor.protocol:type_name -> nodekeep.v1.PortProtocol
+	10, // 9: nodekeep.v1.RefusedVisitor.last_time:type_name -> google.protobuf.Timestamp
+	4,  // 10: nodekeep.v1.SaveFirewallRule.rule:type_name -> nodekeep.v1.FirewallRule
+	11, // [11:11] is the sub-list for method output_type
+	11, // [11:11] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_firewall_proto_init() }
@@ -773,6 +784,7 @@ func file_nodekeep_v1_firewall_proto_init() {
 	if File_nodekeep_v1_firewall_proto != nil {
 		return
 	}
+	file_nodekeep_v1_security_proto_init()
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

@@ -5,8 +5,6 @@ package scan
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,6 +20,7 @@ import (
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 	"github.com/mbrosenberg/nodekeep/internal/agent/debian"
+	"github.com/mbrosenberg/nodekeep/internal/agent/rest"
 	"github.com/mbrosenberg/nodekeep/internal/text"
 )
 
@@ -150,7 +149,7 @@ func (s *Scanner) install(ctx context.Context) error {
 	}
 	defer os.RemoveAll(work)
 	archive := filepath.Join(work, "trivy.deb")
-	got, err := s.download(ctx, fmt.Sprintf(trivyURL, trivyVersion, runtime.GOARCH), archive, maxTrivy)
+	got, err := rest.Download(ctx, s.HTTP, fmt.Sprintf(trivyURL, trivyVersion, runtime.GOARCH), archive, maxTrivy)
 	if err != nil {
 		return err
 	}
@@ -165,35 +164,6 @@ func (s *Scanner) install(ctx context.Context) error {
 		_ = os.Remove(path)
 	}
 	return os.Rename(filepath.Join(work, "usr", "bin", "trivy"), s.Program())
-}
-
-// download stores what is at an address in a file, and returns its SHA-256.
-func (s *Scanner) download(ctx context.Context, address, path string, limit int64) (sum string, err error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
-	if err != nil {
-		return "", err
-	}
-	response, err := s.HTTP.Do(request)
-	if err != nil {
-		return "", err
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("%s answers %s", request.URL.Host, response.Status)
-	}
-	file, err := os.Create(path)
-	if err != nil {
-		return "", err
-	}
-	hash := sha256.New()
-	written, err := io.Copy(io.MultiWriter(file, hash), io.LimitReader(response.Body, limit+1))
-	if err == nil && written > limit {
-		err = errors.New("the download is too large")
-	}
-	if err = errors.Join(err, file.Close()); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
 func (s *Scanner) run(ctx context.Context, env []string, args ...string) ([]byte, error) {

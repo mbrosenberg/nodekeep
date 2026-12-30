@@ -40,8 +40,9 @@ archives:
       - LICENSE
       - README.md
       - SECURITY.md
-      # install.sh installs the programs and this unit.
+      # install.sh installs the programs and this unit, and update.sh replaces them.
       - deploy/nodekeep-agent.service
+      - deploy/update.sh
 
 snapshot:
   version_template: "{{ incpatch .Version }}-{{ .ShortCommit }}"

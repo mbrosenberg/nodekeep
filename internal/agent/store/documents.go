@@ -69,10 +69,17 @@ func (s *Store) Document(ctx context.Context, kind, name string, version int) (D
 
 // Documents returns the latest version of each document of a kind, by name.
 func (s *Store) Documents(ctx context.Context, kind string) ([]Document, error) {
+	return s.latest(ctx, `kind = ?`, kind)
+}
+
+// AllDocuments returns the latest version of each document.
+func (s *Store) AllDocuments(ctx context.Context) ([]Document, error) { return s.latest(ctx, `TRUE`) }
+
+func (s *Store) latest(ctx context.Context, condition string, args ...any) ([]Document, error) {
 	return query(ctx, s.db, func(rows *sql.Rows) (Document, error) { return scanDocument(rows.Scan) }, `
 		SELECT `+documentColumns+` FROM documents AS latest
-		WHERE kind = ? AND removed = 0 AND version = (SELECT MAX(version) FROM documents WHERE kind = latest.kind AND name = latest.name)
-		ORDER BY name`, kind)
+		WHERE `+condition+` AND removed = 0 AND version = (SELECT MAX(version) FROM documents WHERE kind = latest.kind AND name = latest.name)
+		ORDER BY kind, name`, args...)
 }
 
 // Versions returns all versions of a document, newest first.

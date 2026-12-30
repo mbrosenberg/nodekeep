@@ -3,10 +3,14 @@ syntax = "proto3";
 package nodekeep.v1;
 
 import "google/protobuf/timestamp.proto";
+import "nodekeep/v1/route.proto";
 
 option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
 
-message ListWorkloadsRequest {}
+message ListWorkloadsRequest {
+  // Also say how much each container uses. That takes Docker much longer.
+  bool usage = 1;
+}
 
 message ListWorkloadsResponse {
   // What the user hosts.
@@ -29,8 +33,10 @@ message Workload {
   // Whether the user can stop it here. Nobody could start the services again that this
   // interface itself needs.
   bool can_stop = 5;
-  // Where it can be opened, such as "photos.home.example.dev".
-  repeated string hosts = 6;
+  // Where it can be opened.
+  repeated Route routes = 6;
+  // Why it does not work. Empty if it does, or if somebody has stopped it.
+  string problem = 7;
 }
 
 message Container {

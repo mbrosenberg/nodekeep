@@ -6,18 +6,26 @@ import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2"
 import { enumDesc, fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv2";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
+import type { Route } from "./route_pb";
+import { file_nodekeep_v1_route } from "./route_pb";
 import type { Message } from "@bufbuild/protobuf";
 
 /**
  * Describes the file nodekeep/v1/workload.proto.
  */
 export const file_nodekeep_v1_workload: GenFile = /*@__PURE__*/
-  fileDesc("Chpub2Rla2VlcC92MS93b3JrbG9hZC5wcm90bxILbm9kZWtlZXAudjEiFgoUTGlzdFdvcmtsb2Fkc1JlcXVlc3QikAEKFUxpc3RXb3JrbG9hZHNSZXNwb25zZRIjCgRhcHBzGAEgAygLMhUubm9kZWtlZXAudjEuV29ya2xvYWQSJwoIcGxhdGZvcm0YAiADKAsyFS5ub2Rla2VlcC52MS5Xb3JrbG9hZBIpCgl1bm1hbmFnZWQYAyADKAsyFi5ub2Rla2VlcC52MS5Db250YWluZXIiiQEKCFdvcmtsb2FkEgwKBG5hbWUYASABKAkSDQoFdGl0bGUYAiABKAkSEwoLZGVzY3JpcHRpb24YAyABKAkSKgoKY29udGFpbmVycxgEIAMoCzIWLm5vZGVrZWVwLnYxLkNvbnRhaW5lchIQCghjYW5fc3RvcBgFIAEoCBINCgVob3N0cxgGIAMoCSLdAgoJQ29udGFpbmVyEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSDQoFaW1hZ2UYAyABKAkSKgoFc3RhdGUYBCABKA4yGy5ub2Rla2VlcC52MS5Db250YWluZXJTdGF0ZRIsCgZoZWFsdGgYBSABKA4yHC5ub2Rla2VlcC52MS5Db250YWluZXJIZWFsdGgSDgoGc3RhdHVzGAYgASgJEi8KC2NyZWF0ZV90aW1lGAcgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIZCgxtZW1vcnlfYnl0ZXMYCCABKARIAIgBARIfChJtZW1vcnlfbGltaXRfYnl0ZXMYCSABKARIAYgBARIYCgtjcHVfcGVyY2VudBgKIAEoAUgCiAEBQg8KDV9tZW1vcnlfYnl0ZXNCFQoTX21lbW9yeV9saW1pdF9ieXRlc0IOCgxfY3B1X3BlcmNlbnQq+wEKDkNvbnRhaW5lclN0YXRlEh8KG0NPTlRBSU5FUl9TVEFURV9VTlNQRUNJRklFRBAAEhsKF0NPTlRBSU5FUl9TVEFURV9DUkVBVEVEEAESGwoXQ09OVEFJTkVSX1NUQVRFX1JVTk5JTkcQAhIaChZDT05UQUlORVJfU1RBVEVfUEFVU0VEEAMSHgoaQ09OVEFJTkVSX1NUQVRFX1JFU1RBUlRJTkcQBBIcChhDT05UQUlORVJfU1RBVEVfUkVNT1ZJTkcQBRIaChZDT05UQUlORVJfU1RBVEVfRVhJVEVEEAYSGAoUQ09OVEFJTkVSX1NUQVRFX0RFQUQQByqrAQoPQ29udGFpbmVySGVhbHRoEiAKHENPTlRBSU5FUl9IRUFMVEhfVU5TUEVDSUZJRUQQABIZChVDT05UQUlORVJfSEVBTFRIX05PTkUQARIdChlDT05UQUlORVJfSEVBTFRIX1NUQVJUSU5HEAISHAoYQ09OVEFJTkVSX0hFQUxUSF9IRUFMVEhZEAMSHgoaQ09OVEFJTkVSX0hFQUxUSF9VTkhFQUxUSFkQBEJFWkNnaXRodWIuY29tL21icm9zZW5iZXJnL25vZGVrZWVwL2ludGVybmFsL2dlbi9ub2Rla2VlcC92MTtub2Rla2VlcHYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
+  fileDesc("Chpub2Rla2VlcC92MS93b3JrbG9hZC5wcm90bxILbm9kZWtlZXAudjEiJQoUTGlzdFdvcmtsb2Fkc1JlcXVlc3QSDQoFdXNhZ2UYASABKAgikAEKFUxpc3RXb3JrbG9hZHNSZXNwb25zZRIjCgRhcHBzGAEgAygLMhUubm9kZWtlZXAudjEuV29ya2xvYWQSJwoIcGxhdGZvcm0YAiADKAsyFS5ub2Rla2VlcC52MS5Xb3JrbG9hZBIpCgl1bm1hbmFnZWQYAyADKAsyFi5ub2Rla2VlcC52MS5Db250YWluZXIirwEKCFdvcmtsb2FkEgwKBG5hbWUYASABKAkSDQoFdGl0bGUYAiABKAkSEwoLZGVzY3JpcHRpb24YAyABKAkSKgoKY29udGFpbmVycxgEIAMoCzIWLm5vZGVrZWVwLnYxLkNvbnRhaW5lchIQCghjYW5fc3RvcBgFIAEoCBIiCgZyb3V0ZXMYBiADKAsyEi5ub2Rla2VlcC52MS5Sb3V0ZRIPCgdwcm9ibGVtGAcgASgJIt0CCglDb250YWluZXISCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRINCgVpbWFnZRgDIAEoCRIqCgVzdGF0ZRgEIAEoDjIbLm5vZGVrZWVwLnYxLkNvbnRhaW5lclN0YXRlEiwKBmhlYWx0aBgFIAEoDjIcLm5vZGVrZWVwLnYxLkNvbnRhaW5lckhlYWx0aBIOCgZzdGF0dXMYBiABKAkSLwoLY3JlYXRlX3RpbWUYByABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhkKDG1lbW9yeV9ieXRlcxgIIAEoBEgAiAEBEh8KEm1lbW9yeV9saW1pdF9ieXRlcxgJIAEoBEgBiAEBEhgKC2NwdV9wZXJjZW50GAogASgBSAKIAQFCDwoNX21lbW9yeV9ieXRlc0IVChNfbWVtb3J5X2xpbWl0X2J5dGVzQg4KDF9jcHVfcGVyY2VudCr7AQoOQ29udGFpbmVyU3RhdGUSHwobQ09OVEFJTkVSX1NUQVRFX1VOU1BFQ0lGSUVEEAASGwoXQ09OVEFJTkVSX1NUQVRFX0NSRUFURUQQARIbChdDT05UQUlORVJfU1RBVEVfUlVOTklORxACEhoKFkNPTlRBSU5FUl9TVEFURV9QQVVTRUQQAxIeChpDT05UQUlORVJfU1RBVEVfUkVTVEFSVElORxAEEhwKGENPTlRBSU5FUl9TVEFURV9SRU1PVklORxAFEhoKFkNPTlRBSU5FUl9TVEFURV9FWElURUQQBhIYChRDT05UQUlORVJfU1RBVEVfREVBRBAHKqsBCg9Db250YWluZXJIZWFsdGgSIAocQ09OVEFJTkVSX0hFQUxUSF9VTlNQRUNJRklFRBAAEhkKFUNPTlRBSU5FUl9IRUFMVEhfTk9ORRABEh0KGUNPTlRBSU5FUl9IRUFMVEhfU1RBUlRJTkcQAhIcChhDT05UQUlORVJfSEVBTFRIX0hFQUxUSFkQAxIeChpDT05UQUlORVJfSEVBTFRIX1VOSEVBTFRIWRAEQkVaQ2dpdGh1Yi5jb20vbWJyb3NlbmJlcmcvbm9kZWtlZXAvaW50ZXJuYWwvZ2VuL25vZGVrZWVwL3YxO25vZGVrZWVwdjFiBnByb3RvMw", [file_google_protobuf_timestamp, file_nodekeep_v1_route]);
 
 /**
  * @generated from message nodekeep.v1.ListWorkloadsRequest
  */
 export type ListWorkloadsRequest = Message<"nodekeep.v1.ListWorkloadsRequest"> & {
+  /**
+   * Also say how much each container uses. That takes Docker much longer.
+   *
+   * @generated from field: bool usage = 1;
+   */
+  usage: boolean;
 };
 
 /**
@@ -101,11 +109,18 @@ export type Workload = Message<"nodekeep.v1.Workload"> & {
   canStop: boolean;
 
   /**
-   * Where it can be opened, such as "photos.home.example.dev".
+   * Where it can be opened.
    *
-   * @generated from field: repeated string hosts = 6;
+   * @generated from field: repeated nodekeep.v1.Route routes = 6;
    */
-  hosts: string[];
+  routes: Route[];
+
+  /**
+   * Why it does not work. Empty if it does, or if somebody has stopped it.
+   *
+   * @generated from field: string problem = 7;
+   */
+  problem: string;
 };
 
 /**

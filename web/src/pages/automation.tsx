@@ -5,7 +5,7 @@ import type { Job, ListJobsResponse, Playbook } from '../gen/nodekeep/v1/automat
 import type { Run } from '../gen/nodekeep/v1/change_pb'
 import { Actions, ButtonLink, ChangeButton } from '../ui/action'
 import { count, when } from '../ui/format'
-import { Load, Page, Section, Status, Table, Tabs } from '../ui/parts'
+import { Item, Load, Page, Section, Status, Table, Tabs } from '../ui/parts'
 import { runStatuses } from './run-status'
 import { Took } from './took'
 import { useJobs, usePlaybooks } from './use-automation'
@@ -152,13 +152,9 @@ export function PlaybooksPage() {
   return (
     <AutomationFrame actions={<ButtonLink word="Add playbook" to="/automation/playbook" />}>
       <Section title="Comes with Nodekeep">
-        <div className="card flex flex-wrap items-center gap-x-6 gap-y-3 px-4 py-3">
-          <div className="min-w-0 flex-1 basis-72">
-            Hardening
-            <span className="text-muted block font-sans">Protects Debian, SSH, and Docker after the CIS Benchmark. You choose rule by rule what to set.</span>
-          </div>
-          <ButtonLink word="Open" label="Open the hardening" to="/security/hardening" />
-        </div>
+        <Item title="Hardening" action={<ButtonLink word="Open" label="Open the hardening" to="/security/hardening" />}>
+          Protects Debian, SSH, and Docker after the CIS Benchmark. You choose rule by rule what to set.
+        </Item>
       </Section>
       <Section title="Yours" note="Written for Ansible">
         <Load from={usePlaybooks()}>{({ playbooks }) => <PlaybookTable playbooks={playbooks} />}</Load>

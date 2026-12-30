@@ -125,8 +125,11 @@ type Step struct {
 	Disconnects bool
 	// Restarts tells that the step ends the agent, together with the node or to replace
 	// Nodekeep. The run goes on with the next step after the node or another version has
-	// started. For that, the engine makes the plan anew, from the change itself.
+	// started. For that, the engine makes the plan anew, from the change itself or from Then.
 	Restarts bool
+	// Then is the change that has the rest of the steps after the restart. Another version
+	// may do other ones than this one. It may be nil if the same version goes on.
+	Then *nodekeepv1.Change
 	// Unchanged says what it means if the agent ends in this step, but comes back without the
 	// restart. It may be empty.
 	Unchanged string
@@ -216,7 +219,7 @@ func NewEngine(ctx context.Context, db *store.Store, bus *events.Bus, boot strin
 		if run.Boot != "" {
 			run.Boot, run.Recovery = "", ""
 		}
-		run.Status, run.FinishedAt, run.Summary, run.Undo = store.RunFailed, &at, cmp.Or(run.Summary, "Nodekeep was restarted during this run."), ""
+		run.Status, run.FinishedAt, run.Summary, run.Undo = store.RunFailed, &at, cmp.Or(run.Unchanged, "Nodekeep was restarted during this run."), ""
 		if run.Recovery != "" {
 			run.Summary += " Another run brings the node back to how it was before."
 		}
@@ -443,17 +446,25 @@ func (e *Engine) resume(ctx context.Context, state store.Run) error {
 	if err != nil {
 		return err
 	}
-	first := slices.IndexFunc(plan.Steps, func(step Step) bool { return step.Restarts }) + 1
-	if len(plan.Steps) != len(state.Steps) || first == 0 {
-		return errors.New("the plan is not the same any more")
+	done := slices.IndexFunc(state.Steps, func(step store.Step) bool { return step.Status == store.StepRunning }) + 1
+	if slices.ContainsFunc(plan.Steps, func(step Step) bool { return step.Restarts }) {
+		if len(plan.Steps) != len(state.Steps) {
+			return errors.New("the plan is not the same any more")
+		}
+	} else {
+		plan.Steps = append(make([]Step, done), plan.Steps...)
+		state.Steps = state.Steps[:done]
+		for _, step := range plan.Steps[done:] {
+			state.Steps = append(state.Steps, store.Step{Title: step.Title, Status: store.StepPending})
+		}
 	}
 	lines, err := e.store.Lines(ctx, state.ID, 0)
 	if err != nil {
 		return err
 	}
-	state.Steps[first-1].Status, state.Recovery, state.Boot, state.Summary = store.StepDone, "", "", ""
+	state.Steps[done-1].Status, state.Recovery, state.Boot, state.Unchanged = store.StepDone, "", "", ""
 	run := e.newRun(e.ctx, plan, state)
-	run.first, run.lines = first, len(lines)
+	run.first, run.lines = done, len(lines)
 	e.mu.Lock()
 	e.running[state.ID] = run
 	e.jobs.Add(1)

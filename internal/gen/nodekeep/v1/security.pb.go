@@ -326,6 +326,130 @@ func (x *ListScanTargetsResponse) GetTargets() []*ScanTarget {
 	return nil
 }
 
+type GetSecuritySummaryRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetSecuritySummaryRequest) Reset() {
+	*x = GetSecuritySummaryRequest{}
+	mi := &file_nodekeep_v1_security_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetSecuritySummaryRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetSecuritySummaryRequest) ProtoMessage() {}
+
+func (x *GetSecuritySummaryRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_security_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetSecuritySummaryRequest.ProtoReflect.Descriptor instead.
+func (*GetSecuritySummaryRequest) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_security_proto_rawDescGZIP(), []int{2}
+}
+
+// GetSecuritySummaryResponse has only numbers.
+type GetSecuritySummaryResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The node comes first.
+	Targets         []*ScanTarget `protobuf:"bytes,1,rep,name=targets,proto3" json:"targets,omitempty"`
+	Vulnerabilities int32         `protobuf:"varint,2,opt,name=vulnerabilities,proto3" json:"vulnerabilities,omitempty"`
+	// Vulnerabilities that a patch closes.
+	Fixable          int32 `protobuf:"varint,3,opt,name=fixable,proto3" json:"fixable,omitempty"`
+	NodePatches      int32 `protobuf:"varint,4,opt,name=node_patches,json=nodePatches,proto3" json:"node_patches,omitempty"`
+	ContainerPatches int32 `protobuf:"varint,5,opt,name=container_patches,json=containerPatches,proto3" json:"container_patches,omitempty"`
+	// Absent if nobody has looked yet.
+	ScanTime      *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=scan_time,json=scanTime,proto3" json:"scan_time,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetSecuritySummaryResponse) Reset() {
+	*x = GetSecuritySummaryResponse{}
+	mi := &file_nodekeep_v1_security_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetSecuritySummaryResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetSecuritySummaryResponse) ProtoMessage() {}
+
+func (x *GetSecuritySummaryResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_security_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetSecuritySummaryResponse.ProtoReflect.Descriptor instead.
+func (*GetSecuritySummaryResponse) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_security_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *GetSecuritySummaryResponse) GetTargets() []*ScanTarget {
+	if x != nil {
+		return x.Targets
+	}
+	return nil
+}
+
+func (x *GetSecuritySummaryResponse) GetVulnerabilities() int32 {
+	if x != nil {
+		return x.Vulnerabilities
+	}
+	return 0
+}
+
+func (x *GetSecuritySummaryResponse) GetFixable() int32 {
+	if x != nil {
+		return x.Fixable
+	}
+	return 0
+}
+
+func (x *GetSecuritySummaryResponse) GetNodePatches() int32 {
+	if x != nil {
+		return x.NodePatches
+	}
+	return 0
+}
+
+func (x *GetSecuritySummaryResponse) GetContainerPatches() int32 {
+	if x != nil {
+		return x.ContainerPatches
+	}
+	return 0
+}
+
+func (x *GetSecuritySummaryResponse) GetScanTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ScanTime
+	}
+	return nil
+}
+
 type ListVulnerabilitiesRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -334,7 +458,7 @@ type ListVulnerabilitiesRequest struct {
 
 func (x *ListVulnerabilitiesRequest) Reset() {
 	*x = ListVulnerabilitiesRequest{}
-	mi := &file_nodekeep_v1_security_proto_msgTypes[2]
+	mi := &file_nodekeep_v1_security_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -346,7 +470,7 @@ func (x *ListVulnerabilitiesRequest) String() string {
 func (*ListVulnerabilitiesRequest) ProtoMessage() {}
 
 func (x *ListVulnerabilitiesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_security_proto_msgTypes[2]
+	mi := &file_nodekeep_v1_security_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -359,7 +483,7 @@ func (x *ListVulnerabilitiesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListVulnerabilitiesRequest.ProtoReflect.Descriptor instead.
 func (*ListVulnerabilitiesRequest) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_security_proto_rawDescGZIP(), []int{2}
+	return file_nodekeep_v1_security_proto_rawDescGZIP(), []int{4}
 }
 
 type ListVulnerabilitiesResponse struct {
@@ -379,7 +503,7 @@ type ListVulnerabilitiesResponse struct {
 
 func (x *ListVulnerabilitiesResponse) Reset() {
 	*x = ListVulnerabilitiesResponse{}
-	mi := &file_nodekeep_v1_security_proto_msgTypes[3]
+	mi := &file_nodekeep_v1_security_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -391,7 +515,7 @@ func (x *ListVulnerabilitiesResponse) String() string {
 func (*ListVulnerabilitiesResponse) ProtoMessage() {}
 
 func (x *ListVulnerabilitiesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_security_proto_msgTypes[3]
+	mi := &file_nodekeep_v1_security_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -404,7 +528,7 @@ func (x *ListVulnerabilitiesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListVulnerabilitiesResponse.ProtoReflect.Descriptor instead.
 func (*ListVulnerabilitiesResponse) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_security_proto_rawDescGZIP(), []int{3}
+	return file_nodekeep_v1_security_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *ListVulnerabilitiesResponse) GetTargets() []*ScanTarget {
@@ -471,7 +595,7 @@ type ScanTarget struct {
 
 func (x *ScanTarget) Reset() {
 	*x = ScanTarget{}
-	mi := &file_nodekeep_v1_security_proto_msgTypes[4]
+	mi := &file_nodekeep_v1_security_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -483,7 +607,7 @@ func (x *ScanTarget) String() string {
 func (*ScanTarget) ProtoMessage() {}
 
 func (x *ScanTarget) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_security_proto_msgTypes[4]
+	mi := &file_nodekeep_v1_security_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -496,7 +620,7 @@ func (x *ScanTarget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ScanTarget.ProtoReflect.Descriptor instead.
 func (*ScanTarget) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_security_proto_rawDescGZIP(), []int{4}
+	return file_nodekeep_v1_security_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *ScanTarget) GetId() string {
@@ -627,7 +751,7 @@ type Vulnerability struct {
 
 func (x *Vulnerability) Reset() {
 	*x = Vulnerability{}
-	mi := &file_nodekeep_v1_security_proto_msgTypes[5]
+	mi := &file_nodekeep_v1_security_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -639,7 +763,7 @@ func (x *Vulnerability) String() string {
 func (*Vulnerability) ProtoMessage() {}
 
 func (x *Vulnerability) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_security_proto_msgTypes[5]
+	mi := &file_nodekeep_v1_security_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -652,7 +776,7 @@ func (x *Vulnerability) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Vulnerability.ProtoReflect.Descriptor instead.
 func (*Vulnerability) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_security_proto_rawDescGZIP(), []int{5}
+	return file_nodekeep_v1_security_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *Vulnerability) GetId() string {
@@ -772,7 +896,7 @@ type Patch struct {
 
 func (x *Patch) Reset() {
 	*x = Patch{}
-	mi := &file_nodekeep_v1_security_proto_msgTypes[6]
+	mi := &file_nodekeep_v1_security_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -784,7 +908,7 @@ func (x *Patch) String() string {
 func (*Patch) ProtoMessage() {}
 
 func (x *Patch) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_security_proto_msgTypes[6]
+	mi := &file_nodekeep_v1_security_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -797,7 +921,7 @@ func (x *Patch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Patch.ProtoReflect.Descriptor instead.
 func (*Patch) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_security_proto_rawDescGZIP(), []int{6}
+	return file_nodekeep_v1_security_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *Patch) GetId() string {
@@ -895,7 +1019,7 @@ type ClosedVulnerability struct {
 
 func (x *ClosedVulnerability) Reset() {
 	*x = ClosedVulnerability{}
-	mi := &file_nodekeep_v1_security_proto_msgTypes[7]
+	mi := &file_nodekeep_v1_security_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -907,7 +1031,7 @@ func (x *ClosedVulnerability) String() string {
 func (*ClosedVulnerability) ProtoMessage() {}
 
 func (x *ClosedVulnerability) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_security_proto_msgTypes[7]
+	mi := &file_nodekeep_v1_security_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -920,7 +1044,7 @@ func (x *ClosedVulnerability) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClosedVulnerability.ProtoReflect.Descriptor instead.
 func (*ClosedVulnerability) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_security_proto_rawDescGZIP(), []int{7}
+	return file_nodekeep_v1_security_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ClosedVulnerability) GetId() string {
@@ -953,7 +1077,7 @@ type GetVulnerabilityRequest struct {
 
 func (x *GetVulnerabilityRequest) Reset() {
 	*x = GetVulnerabilityRequest{}
-	mi := &file_nodekeep_v1_security_proto_msgTypes[8]
+	mi := &file_nodekeep_v1_security_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -965,7 +1089,7 @@ func (x *GetVulnerabilityRequest) String() string {
 func (*GetVulnerabilityRequest) ProtoMessage() {}
 
 func (x *GetVulnerabilityRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_security_proto_msgTypes[8]
+	mi := &file_nodekeep_v1_security_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -978,7 +1102,7 @@ func (x *GetVulnerabilityRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetVulnerabilityRequest.ProtoReflect.Descriptor instead.
 func (*GetVulnerabilityRequest) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_security_proto_rawDescGZIP(), []int{8}
+	return file_nodekeep_v1_security_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *GetVulnerabilityRequest) GetId() string {
@@ -1001,7 +1125,7 @@ type GetVulnerabilityResponse struct {
 
 func (x *GetVulnerabilityResponse) Reset() {
 	*x = GetVulnerabilityResponse{}
-	mi := &file_nodekeep_v1_security_proto_msgTypes[9]
+	mi := &file_nodekeep_v1_security_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1013,7 +1137,7 @@ func (x *GetVulnerabilityResponse) String() string {
 func (*GetVulnerabilityResponse) ProtoMessage() {}
 
 func (x *GetVulnerabilityResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_security_proto_msgTypes[9]
+	mi := &file_nodekeep_v1_security_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1026,7 +1150,7 @@ func (x *GetVulnerabilityResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetVulnerabilityResponse.ProtoReflect.Descriptor instead.
 func (*GetVulnerabilityResponse) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_security_proto_rawDescGZIP(), []int{9}
+	return file_nodekeep_v1_security_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *GetVulnerabilityResponse) GetPlaces() []*VulnerablePlace {
@@ -1078,7 +1202,7 @@ type VulnerablePlace struct {
 
 func (x *VulnerablePlace) Reset() {
 	*x = VulnerablePlace{}
-	mi := &file_nodekeep_v1_security_proto_msgTypes[10]
+	mi := &file_nodekeep_v1_security_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1090,7 +1214,7 @@ func (x *VulnerablePlace) String() string {
 func (*VulnerablePlace) ProtoMessage() {}
 
 func (x *VulnerablePlace) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_security_proto_msgTypes[10]
+	mi := &file_nodekeep_v1_security_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1103,7 +1227,7 @@ func (x *VulnerablePlace) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VulnerablePlace.ProtoReflect.Descriptor instead.
 func (*VulnerablePlace) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_security_proto_rawDescGZIP(), []int{10}
+	return file_nodekeep_v1_security_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *VulnerablePlace) GetVulnerability() *Vulnerability {
@@ -1175,7 +1299,7 @@ type Scan struct {
 
 func (x *Scan) Reset() {
 	*x = Scan{}
-	mi := &file_nodekeep_v1_security_proto_msgTypes[11]
+	mi := &file_nodekeep_v1_security_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1187,7 +1311,7 @@ func (x *Scan) String() string {
 func (*Scan) ProtoMessage() {}
 
 func (x *Scan) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_security_proto_msgTypes[11]
+	mi := &file_nodekeep_v1_security_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1200,7 +1324,7 @@ func (x *Scan) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Scan.ProtoReflect.Descriptor instead.
 func (*Scan) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_security_proto_rawDescGZIP(), []int{11}
+	return file_nodekeep_v1_security_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *Scan) GetTargets() []string {
@@ -1227,7 +1351,7 @@ type ApplyPatches struct {
 
 func (x *ApplyPatches) Reset() {
 	*x = ApplyPatches{}
-	mi := &file_nodekeep_v1_security_proto_msgTypes[12]
+	mi := &file_nodekeep_v1_security_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1239,7 +1363,7 @@ func (x *ApplyPatches) String() string {
 func (*ApplyPatches) ProtoMessage() {}
 
 func (x *ApplyPatches) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_security_proto_msgTypes[12]
+	mi := &file_nodekeep_v1_security_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1252,7 +1376,7 @@ func (x *ApplyPatches) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApplyPatches.ProtoReflect.Descriptor instead.
 func (*ApplyPatches) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_security_proto_rawDescGZIP(), []int{12}
+	return file_nodekeep_v1_security_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ApplyPatches) GetPatchIds() []string {
@@ -1272,7 +1396,7 @@ type RestorePackages struct {
 
 func (x *RestorePackages) Reset() {
 	*x = RestorePackages{}
-	mi := &file_nodekeep_v1_security_proto_msgTypes[13]
+	mi := &file_nodekeep_v1_security_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1284,7 +1408,7 @@ func (x *RestorePackages) String() string {
 func (*RestorePackages) ProtoMessage() {}
 
 func (x *RestorePackages) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_security_proto_msgTypes[13]
+	mi := &file_nodekeep_v1_security_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1297,7 +1421,7 @@ func (x *RestorePackages) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RestorePackages.ProtoReflect.Descriptor instead.
 func (*RestorePackages) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_security_proto_rawDescGZIP(), []int{13}
+	return file_nodekeep_v1_security_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *RestorePackages) GetKeptId() string {
@@ -1319,7 +1443,7 @@ type RestoreRelease struct {
 
 func (x *RestoreRelease) Reset() {
 	*x = RestoreRelease{}
-	mi := &file_nodekeep_v1_security_proto_msgTypes[14]
+	mi := &file_nodekeep_v1_security_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1331,7 +1455,7 @@ func (x *RestoreRelease) String() string {
 func (*RestoreRelease) ProtoMessage() {}
 
 func (x *RestoreRelease) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_security_proto_msgTypes[14]
+	mi := &file_nodekeep_v1_security_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1344,7 +1468,7 @@ func (x *RestoreRelease) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RestoreRelease.ProtoReflect.Descriptor instead.
 func (*RestoreRelease) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_security_proto_rawDescGZIP(), []int{14}
+	return file_nodekeep_v1_security_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *RestoreRelease) GetService() string {
@@ -1374,7 +1498,7 @@ type AcceptVulnerability struct {
 
 func (x *AcceptVulnerability) Reset() {
 	*x = AcceptVulnerability{}
-	mi := &file_nodekeep_v1_security_proto_msgTypes[15]
+	mi := &file_nodekeep_v1_security_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1386,7 +1510,7 @@ func (x *AcceptVulnerability) String() string {
 func (*AcceptVulnerability) ProtoMessage() {}
 
 func (x *AcceptVulnerability) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_security_proto_msgTypes[15]
+	mi := &file_nodekeep_v1_security_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1399,7 +1523,7 @@ func (x *AcceptVulnerability) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AcceptVulnerability.ProtoReflect.Descriptor instead.
 func (*AcceptVulnerability) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_security_proto_rawDescGZIP(), []int{15}
+	return file_nodekeep_v1_security_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *AcceptVulnerability) GetId() string {
@@ -1446,7 +1570,7 @@ type AcceptedVulnerability struct {
 
 func (x *AcceptedVulnerability) Reset() {
 	*x = AcceptedVulnerability{}
-	mi := &file_nodekeep_v1_security_proto_msgTypes[16]
+	mi := &file_nodekeep_v1_security_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1458,7 +1582,7 @@ func (x *AcceptedVulnerability) String() string {
 func (*AcceptedVulnerability) ProtoMessage() {}
 
 func (x *AcceptedVulnerability) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_security_proto_msgTypes[16]
+	mi := &file_nodekeep_v1_security_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1471,7 +1595,7 @@ func (x *AcceptedVulnerability) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AcceptedVulnerability.ProtoReflect.Descriptor instead.
 func (*AcceptedVulnerability) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_security_proto_rawDescGZIP(), []int{16}
+	return file_nodekeep_v1_security_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *AcceptedVulnerability) GetId() string {
@@ -1530,7 +1654,15 @@ const file_nodekeep_v1_security_proto_rawDesc = "" +
 	"\x1anodekeep/v1/security.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x18\n" +
 	"\x16ListScanTargetsRequest\"L\n" +
 	"\x17ListScanTargetsResponse\x121\n" +
-	"\atargets\x18\x01 \x03(\v2\x17.nodekeep.v1.ScanTargetR\atargets\"\x1c\n" +
+	"\atargets\x18\x01 \x03(\v2\x17.nodekeep.v1.ScanTargetR\atargets\"\x1b\n" +
+	"\x19GetSecuritySummaryRequest\"\x9c\x02\n" +
+	"\x1aGetSecuritySummaryResponse\x121\n" +
+	"\atargets\x18\x01 \x03(\v2\x17.nodekeep.v1.ScanTargetR\atargets\x12(\n" +
+	"\x0fvulnerabilities\x18\x02 \x01(\x05R\x0fvulnerabilities\x12\x18\n" +
+	"\afixable\x18\x03 \x01(\x05R\afixable\x12!\n" +
+	"\fnode_patches\x18\x04 \x01(\x05R\vnodePatches\x12+\n" +
+	"\x11container_patches\x18\x05 \x01(\x05R\x10containerPatches\x127\n" +
+	"\tscan_time\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\bscanTime\"\x1c\n" +
 	"\x1aListVulnerabilitiesRequest\"\xbd\x02\n" +
 	"\x1bListVulnerabilitiesResponse\x121\n" +
 	"\atargets\x18\x01 \x03(\v2\x17.nodekeep.v1.ScanTargetR\atargets\x12D\n" +
@@ -1672,7 +1804,7 @@ func file_nodekeep_v1_security_proto_rawDescGZIP() []byte {
 }
 
 var file_nodekeep_v1_security_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_nodekeep_v1_security_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
+var file_nodekeep_v1_security_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
 var file_nodekeep_v1_security_proto_goTypes = []any{
 	(Severity)(0),                       // 0: nodekeep.v1.Severity
 	(Reach)(0),                          // 1: nodekeep.v1.Reach
@@ -1680,51 +1812,55 @@ var file_nodekeep_v1_security_proto_goTypes = []any{
 	(PatchKind)(0),                      // 3: nodekeep.v1.PatchKind
 	(*ListScanTargetsRequest)(nil),      // 4: nodekeep.v1.ListScanTargetsRequest
 	(*ListScanTargetsResponse)(nil),     // 5: nodekeep.v1.ListScanTargetsResponse
-	(*ListVulnerabilitiesRequest)(nil),  // 6: nodekeep.v1.ListVulnerabilitiesRequest
-	(*ListVulnerabilitiesResponse)(nil), // 7: nodekeep.v1.ListVulnerabilitiesResponse
-	(*ScanTarget)(nil),                  // 8: nodekeep.v1.ScanTarget
-	(*Vulnerability)(nil),               // 9: nodekeep.v1.Vulnerability
-	(*Patch)(nil),                       // 10: nodekeep.v1.Patch
-	(*ClosedVulnerability)(nil),         // 11: nodekeep.v1.ClosedVulnerability
-	(*GetVulnerabilityRequest)(nil),     // 12: nodekeep.v1.GetVulnerabilityRequest
-	(*GetVulnerabilityResponse)(nil),    // 13: nodekeep.v1.GetVulnerabilityResponse
-	(*VulnerablePlace)(nil),             // 14: nodekeep.v1.VulnerablePlace
-	(*Scan)(nil),                        // 15: nodekeep.v1.Scan
-	(*ApplyPatches)(nil),                // 16: nodekeep.v1.ApplyPatches
-	(*RestorePackages)(nil),             // 17: nodekeep.v1.RestorePackages
-	(*RestoreRelease)(nil),              // 18: nodekeep.v1.RestoreRelease
-	(*AcceptVulnerability)(nil),         // 19: nodekeep.v1.AcceptVulnerability
-	(*AcceptedVulnerability)(nil),       // 20: nodekeep.v1.AcceptedVulnerability
-	(*timestamppb.Timestamp)(nil),       // 21: google.protobuf.Timestamp
+	(*GetSecuritySummaryRequest)(nil),   // 6: nodekeep.v1.GetSecuritySummaryRequest
+	(*GetSecuritySummaryResponse)(nil),  // 7: nodekeep.v1.GetSecuritySummaryResponse
+	(*ListVulnerabilitiesRequest)(nil),  // 8: nodekeep.v1.ListVulnerabilitiesRequest
+	(*ListVulnerabilitiesResponse)(nil), // 9: nodekeep.v1.ListVulnerabilitiesResponse
+	(*ScanTarget)(nil),                  // 10: nodekeep.v1.ScanTarget
+	(*Vulnerability)(nil),               // 11: nodekeep.v1.Vulnerability
+	(*Patch)(nil),                       // 12: nodekeep.v1.Patch
+	(*ClosedVulnerability)(nil),         // 13: nodekeep.v1.ClosedVulnerability
+	(*GetVulnerabilityRequest)(nil),     // 14: nodekeep.v1.GetVulnerabilityRequest
+	(*GetVulnerabilityResponse)(nil),    // 15: nodekeep.v1.GetVulnerabilityResponse
+	(*VulnerablePlace)(nil),             // 16: nodekeep.v1.VulnerablePlace
+	(*Scan)(nil),                        // 17: nodekeep.v1.Scan
+	(*ApplyPatches)(nil),                // 18: nodekeep.v1.ApplyPatches
+	(*RestorePackages)(nil),             // 19: nodekeep.v1.RestorePackages
+	(*RestoreRelease)(nil),              // 20: nodekeep.v1.RestoreRelease
+	(*AcceptVulnerability)(nil),         // 21: nodekeep.v1.AcceptVulnerability
+	(*AcceptedVulnerability)(nil),       // 22: nodekeep.v1.AcceptedVulnerability
+	(*timestamppb.Timestamp)(nil),       // 23: google.protobuf.Timestamp
 }
 var file_nodekeep_v1_security_proto_depIdxs = []int32{
-	8,  // 0: nodekeep.v1.ListScanTargetsResponse.targets:type_name -> nodekeep.v1.ScanTarget
-	8,  // 1: nodekeep.v1.ListVulnerabilitiesResponse.targets:type_name -> nodekeep.v1.ScanTarget
-	9,  // 2: nodekeep.v1.ListVulnerabilitiesResponse.vulnerabilities:type_name -> nodekeep.v1.Vulnerability
-	10, // 3: nodekeep.v1.ListVulnerabilitiesResponse.patches:type_name -> nodekeep.v1.Patch
-	20, // 4: nodekeep.v1.ListVulnerabilitiesResponse.accepted:type_name -> nodekeep.v1.AcceptedVulnerability
-	21, // 5: nodekeep.v1.ListVulnerabilitiesResponse.scan_time:type_name -> google.protobuf.Timestamp
-	1,  // 6: nodekeep.v1.ScanTarget.reach:type_name -> nodekeep.v1.Reach
-	21, // 7: nodekeep.v1.ScanTarget.scan_time:type_name -> google.protobuf.Timestamp
-	2,  // 8: nodekeep.v1.ScanTarget.kind:type_name -> nodekeep.v1.TargetKind
-	0,  // 9: nodekeep.v1.Vulnerability.severity:type_name -> nodekeep.v1.Severity
-	3,  // 10: nodekeep.v1.Patch.kind:type_name -> nodekeep.v1.PatchKind
-	0,  // 11: nodekeep.v1.ClosedVulnerability.severity:type_name -> nodekeep.v1.Severity
-	14, // 12: nodekeep.v1.GetVulnerabilityResponse.places:type_name -> nodekeep.v1.VulnerablePlace
-	21, // 13: nodekeep.v1.GetVulnerabilityResponse.publish_time:type_name -> google.protobuf.Timestamp
-	9,  // 14: nodekeep.v1.VulnerablePlace.vulnerability:type_name -> nodekeep.v1.Vulnerability
-	8,  // 15: nodekeep.v1.VulnerablePlace.target:type_name -> nodekeep.v1.ScanTarget
-	10, // 16: nodekeep.v1.VulnerablePlace.patch:type_name -> nodekeep.v1.Patch
-	20, // 17: nodekeep.v1.VulnerablePlace.accepted:type_name -> nodekeep.v1.AcceptedVulnerability
-	21, // 18: nodekeep.v1.VulnerablePlace.first_seen_time:type_name -> google.protobuf.Timestamp
-	21, // 19: nodekeep.v1.AcceptVulnerability.until_time:type_name -> google.protobuf.Timestamp
-	21, // 20: nodekeep.v1.AcceptedVulnerability.until_time:type_name -> google.protobuf.Timestamp
-	0,  // 21: nodekeep.v1.AcceptedVulnerability.severity:type_name -> nodekeep.v1.Severity
-	22, // [22:22] is the sub-list for method output_type
-	22, // [22:22] is the sub-list for method input_type
-	22, // [22:22] is the sub-list for extension type_name
-	22, // [22:22] is the sub-list for extension extendee
-	0,  // [0:22] is the sub-list for field type_name
+	10, // 0: nodekeep.v1.ListScanTargetsResponse.targets:type_name -> nodekeep.v1.ScanTarget
+	10, // 1: nodekeep.v1.GetSecuritySummaryResponse.targets:type_name -> nodekeep.v1.ScanTarget
+	23, // 2: nodekeep.v1.GetSecuritySummaryResponse.scan_time:type_name -> google.protobuf.Timestamp
+	10, // 3: nodekeep.v1.ListVulnerabilitiesResponse.targets:type_name -> nodekeep.v1.ScanTarget
+	11, // 4: nodekeep.v1.ListVulnerabilitiesResponse.vulnerabilities:type_name -> nodekeep.v1.Vulnerability
+	12, // 5: nodekeep.v1.ListVulnerabilitiesResponse.patches:type_name -> nodekeep.v1.Patch
+	22, // 6: nodekeep.v1.ListVulnerabilitiesResponse.accepted:type_name -> nodekeep.v1.AcceptedVulnerability
+	23, // 7: nodekeep.v1.ListVulnerabilitiesResponse.scan_time:type_name -> google.protobuf.Timestamp
+	1,  // 8: nodekeep.v1.ScanTarget.reach:type_name -> nodekeep.v1.Reach
+	23, // 9: nodekeep.v1.ScanTarget.scan_time:type_name -> google.protobuf.Timestamp
+	2,  // 10: nodekeep.v1.ScanTarget.kind:type_name -> nodekeep.v1.TargetKind
+	0,  // 11: nodekeep.v1.Vulnerability.severity:type_name -> nodekeep.v1.Severity
+	3,  // 12: nodekeep.v1.Patch.kind:type_name -> nodekeep.v1.PatchKind
+	0,  // 13: nodekeep.v1.ClosedVulnerability.severity:type_name -> nodekeep.v1.Severity
+	16, // 14: nodekeep.v1.GetVulnerabilityResponse.places:type_name -> nodekeep.v1.VulnerablePlace
+	23, // 15: nodekeep.v1.GetVulnerabilityResponse.publish_time:type_name -> google.protobuf.Timestamp
+	11, // 16: nodekeep.v1.VulnerablePlace.vulnerability:type_name -> nodekeep.v1.Vulnerability
+	10, // 17: nodekeep.v1.VulnerablePlace.target:type_name -> nodekeep.v1.ScanTarget
+	12, // 18: nodekeep.v1.VulnerablePlace.patch:type_name -> nodekeep.v1.Patch
+	22, // 19: nodekeep.v1.VulnerablePlace.accepted:type_name -> nodekeep.v1.AcceptedVulnerability
+	23, // 20: nodekeep.v1.VulnerablePlace.first_seen_time:type_name -> google.protobuf.Timestamp
+	23, // 21: nodekeep.v1.AcceptVulnerability.until_time:type_name -> google.protobuf.Timestamp
+	23, // 22: nodekeep.v1.AcceptedVulnerability.until_time:type_name -> google.protobuf.Timestamp
+	0,  // 23: nodekeep.v1.AcceptedVulnerability.severity:type_name -> nodekeep.v1.Severity
+	24, // [24:24] is the sub-list for method output_type
+	24, // [24:24] is the sub-list for method input_type
+	24, // [24:24] is the sub-list for extension type_name
+	24, // [24:24] is the sub-list for extension extendee
+	0,  // [0:24] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_security_proto_init() }
@@ -1738,7 +1874,7 @@ func file_nodekeep_v1_security_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_nodekeep_v1_security_proto_rawDesc), len(file_nodekeep_v1_security_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   17,
+			NumMessages:   19,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

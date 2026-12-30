@@ -11,6 +11,8 @@ export function stateOf(container: Container): { tone: Tone; text: string } {
       return { tone: 'good', text: container.health === ContainerHealth.HEALTHY ? 'healthy' : 'runs' }
     case ContainerState.RESTARTING:
       return { tone: 'critical', text: 'restarting' }
+    case ContainerState.DEAD:
+      return { tone: 'critical', text: 'dead' }
     case ContainerState.PAUSED:
       return { tone: 'medium', text: 'paused' }
     default:

@@ -386,7 +386,7 @@ func (r *Run) perform() {
 	r.update(func(state *store.Run) {
 		at := r.engine.now()
 		state.Status, state.Summary, state.FinishedAt, state.Undo = status, summary, &at, undo
-		state.Recovery, state.Boot = "", ""
+		state.Recovery, state.Boot, state.Unchanged = "", "", ""
 	})
 	ctx := context.WithoutCancel(r.ctx)
 	if status == store.RunSucceeded && r.undoes != "" {
@@ -452,12 +452,12 @@ func (r *Run) steps() (int, error) {
 
 // restart performs a step that restarts the node or the agent, and waits for the end of the agent.
 func (r *Run) restart(step Step) error {
-	next, err := encode(r.change)
+	next, err := encode(cmp.Or(step.Then, r.change))
 	if err != nil {
 		return err
 	}
 	r.update(func(state *store.Run) {
-		state.Recovery, state.Boot, state.Summary = next, r.engine.boot, step.Unchanged
+		state.Recovery, state.Boot, state.Unchanged = next, r.engine.boot, step.Unchanged
 	})
 	if err := r.engine.store.Sync(context.WithoutCancel(r.ctx)); err != nil {
 		return err

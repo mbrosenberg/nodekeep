@@ -7,10 +7,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
-	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/messages"
 	"github.com/mbrosenberg/nodekeep/internal/agent/scan"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
@@ -51,34 +49,46 @@ var messageKinds = []messageKind{
 
 // told is what the user knows already.
 type told struct {
-	// Problems are those that last, and what to say when they are over.
-	Problems map[string]string `json:"problems,omitempty"`
+	// Problems are those that last, by their key.
+	Problems map[string]lasting `json:"problems"`
 	// Jobs are the last runs that have failed, or why there was none.
-	Jobs map[string]string `json:"jobs,omitempty"`
+	Jobs map[string]string `json:"jobs"`
 	// Vulnerabilities are those of the scan at Scan.
 	Vulnerabilities []string  `json:"vulnerabilities,omitempty"`
 	Scan            time.Time `json:"scan,omitzero"`
 	Release         string    `json:"release,omitempty"`
 }
 
+// lasting is what the user hears after a problem.
+type lasting struct {
+	Kind string `json:"kind"`
+	// Over is the title of the message. Empty for none.
+	Over string `json:"over,omitempty"`
+}
+
 // news is something that the user does not know yet.
 type news struct {
 	kind    string
 	message messages.Message
-	learn   func(*told)
+	// silent tells that it is not worth a message.
+	silent bool
+	// learn notes that the user knows it now.
+	learn func()
 }
 
 // problem is something that lasts until somebody solves it.
 type problem struct {
-	kind    string
+	lasting
 	message messages.Message
-	// over is the title of the message after it. Empty for none.
-	over string
 }
 
-// watch is what the agent remembers between two looks at the node.
+// broken is the problem that something does not work.
+func broken(title, reason, link string) problem {
+	return problem{lasting{aboutProblems, title + " works again"}, messages.Message{Title: title + " does not work", Text: reason, Link: link}}
+}
+
+// watch is what the agent remembers between two looks at the node. Only WatchNode uses it.
 type watch struct {
-	mu sync.Mutex
 	// since tells when a problem began.
 	since map[string]time.Time
 	// pause is until when no message is sent.
@@ -87,8 +97,6 @@ type watch struct {
 
 // WatchNode tells the user what has happened since the last time.
 func (s *service) WatchNode(ctx context.Context) error {
-	s.watch.mu.Lock()
-	defer s.watch.mu.Unlock()
 	settings, err := s.Messages.Settings(ctx)
 	if err != nil || !settings.Anywhere() || time.Now().Before(s.watch.pause) {
 		return err
@@ -99,15 +107,15 @@ func (s *service) WatchNode(ctx context.Context) error {
 	}
 	first := known == nil
 	if first {
-		known = &told{}
+		known = &told{Problems: map[string]lasting{}, Jobs: map[string]string{}}
 	}
 	found, err := s.news(ctx, known)
 	if err != nil {
 		return err
 	}
 	for _, item := range found {
-		// What has failed before somebody wanted messages is no news.
-		if !slices.Contains(settings.Muted, item.kind) && (!first || item.kind != aboutJobs) && item.message.Title != "" {
+		// A job that has failed before somebody wanted messages is no news.
+		if !item.silent && !slices.Contains(settings.Muted, item.kind) && (!first || item.kind != aboutJobs) {
 			sent, err := s.send(ctx, item.message)
 			if ctx.Err() != nil {
 				return ctx.Err()
@@ -120,7 +128,7 @@ func (s *service) WatchNode(ctx context.Context) error {
 				return nil
 			}
 		}
-		item.learn(known)
+		item.learn()
 		if err := s.Store.SaveFact(ctx, factTold, nodeTarget, known); err != nil {
 			return err
 		}
@@ -133,10 +141,6 @@ func (s *service) WatchNode(ctx context.Context) error {
 
 // news returns what is different from what the user knows.
 func (s *service) news(ctx context.Context, known *told) ([]news, error) {
-	settings, err := s.Platform.Settings(ctx)
-	if err != nil {
-		return nil, err
-	}
 	found, err := s.changedProblems(ctx, known)
 	if err != nil {
 		return nil, err
@@ -147,6 +151,13 @@ func (s *service) news(ctx context.Context, known *told) ([]news, error) {
 			return nil, err
 		}
 		found = append(found, more...)
+	}
+	if len(found) == 0 {
+		return nil, nil
+	}
+	settings, err := s.Platform.Settings(ctx)
+	if err != nil {
+		return nil, err
 	}
 	for i := range found {
 		found[i].message.Link = settings.URL() + found[i].message.Link
@@ -174,16 +185,12 @@ func (s *service) changedProblems(ctx context.Context, known *told) ([]news, err
 		}
 		item := now[key]
 		item.message.Urgent = true
-		found = append(found, news{item.kind, item.message, func(t *told) {
-			if t.Problems == nil {
-				t.Problems = map[string]string{}
-			}
-			t.Problems[key] = item.over
-		}})
+		found = append(found, news{kind: item.Kind, message: item.message, learn: func() { known.Problems[key] = item.lasting }})
 	}
 	for _, key := range slices.Sorted(maps.Keys(known.Problems)) {
 		if _, still := now[key]; !still && !unknown(key) {
-			found = append(found, news{aboutProblems, messages.Message{Title: known.Problems[key]}, func(t *told) { delete(t.Problems, key) }})
+			before := known.Problems[key]
+			found = append(found, news{before.Kind, messages.Message{Title: before.Over}, before.Over == "", func() { delete(known.Problems, key) }})
 		}
 	}
 	return found, nil
@@ -199,16 +206,16 @@ func (s *service) problems(ctx context.Context, known *told) (found map[string]p
 	if check, ok := s.Store.LastAuditCheck(); !ok {
 		unsure[history] = true
 	} else if check.Err != nil {
-		found[history] = problem{kind: aboutProblems, message: messages.Message{Title: "Somebody has altered the history", Text: "Do not trust this node until you know why. " + text.Sentence(check.Err.Error()), Link: "/history"}}
+		found[history] = problem{lasting{Kind: aboutProblems}, messages.Message{Title: "Somebody has altered the history", Text: "Do not trust this node until you know why. " + text.Sentence(check.Err.Error()), Link: "/history"}}
 	}
-	if status, err := s.Host.Collect(ctx); err != nil {
+	if root, err := s.Host.Disk(); err != nil {
 		unsure[disk] = true
-	} else if root := status.Root; root.Total > 0 {
+	} else if root.Total > 0 {
 		used := 1 - float64(root.Available)/float64(root.Total)
 		if _, told := known.Problems[disk]; used >= diskFull || told && used >= diskEnough {
-			found[disk] = problem{aboutDisk, messages.Message{
+			found[disk] = problem{lasting{Kind: aboutDisk}, messages.Message{
 				Title: "The disk is nearly full", Text: fmt.Sprintf("%s of %s are free. Clean up, or remove what nobody needs.", text.Size(root.Available), text.Size(root.Total)), Link: "/nodes/storage",
-			}, ""}
+			}}
 		}
 	}
 
@@ -218,7 +225,7 @@ func (s *service) problems(ctx context.Context, known *told) (found map[string]p
 	}
 	if err != nil {
 		unsure[container] = true
-		found[engine] = problem{aboutProblems, messages.Message{Title: "Docker does not answer", Text: "The apps may not work. Restart Docker, or the node.", Link: "/nodes/services"}, "Docker answers again"}
+		found[engine] = problem{lasting{aboutProblems, "Docker answers again"}, messages.Message{Title: "Docker does not answer", Text: "The apps may not work. Restart Docker, or the node.", Link: "/nodes/services"}}
 		return found, unknown, nil
 	}
 	apps, services, others, err := s.group(ctx, containers)
@@ -230,45 +237,20 @@ func (s *service) problems(ctx context.Context, known *told) (found map[string]p
 			unsure[container+w.name] = true
 			continue
 		}
-		reason := ""
-		if !w.canStop() && len(w.containers) == 0 {
-			reason = "It has no container."
-		}
-		for _, item := range w.containers {
-			if fails(item) || !w.canStop() && !item.Works() {
-				reason = whyNot(item)
-			}
-		}
-		if reason != "" {
+		if reason := w.problem(); reason != "" {
 			link := "/apps/" + w.name
 			if w.service != nil {
 				link = "/platform"
 			}
-			found[container+w.name] = problem{aboutProblems, messages.Message{Title: w.title + " does not work", Text: reason, Link: link}, w.title + " works again"}
+			found[container+w.name] = broken(w.title, reason, link)
 		}
 	}
 	for _, item := range others {
-		if fails(item) {
-			found[container+"/"+item.Name] = problem{aboutProblems, messages.Message{Title: item.Name + " does not work", Text: whyNot(item), Link: "/docker/unmanaged"}, item.Name + " works again"}
+		if reason := problemWith(item); reason != "" {
+			found[container+"/"+item.Name] = broken(item.Name, reason, "/docker/unmanaged")
 		}
 	}
 	return found, unknown, nil
-}
-
-// fails reports whether a container should work, and does not. One that has ended may have
-// been stopped on purpose.
-func fails(c docker.Container) bool {
-	return c.State == "restarting" || c.State == "dead" || runs(c) && c.Health == "unhealthy"
-}
-
-func whyNot(c docker.Container) string {
-	switch {
-	case c.State == "restarting":
-		return "The container " + c.Name + " ends again and again."
-	case runs(c):
-		return "The health check of the container " + c.Name + " fails."
-	}
-	return "The container " + c.Name + " does not run."
 }
 
 // failedJobs returns the jobs whose last start did not work.
@@ -297,14 +279,7 @@ func (s *service) failedJobs(ctx context.Context, known *told) ([]news, error) {
 			continue
 		}
 		if id != known.Jobs[item.name] {
-			found = append(found, news{aboutJobs, message, func(t *told) {
-				if t.Jobs == nil {
-					t.Jobs = map[string]string{}
-				}
-				if t.Jobs[item.name] = id; id == "" {
-					delete(t.Jobs, item.name)
-				}
-			}})
+			found = append(found, news{aboutJobs, message, id == "", func() { known.Jobs[item.name] = id }})
 		}
 	}
 	return found, nil
@@ -345,7 +320,7 @@ func (s *service) newVulnerabilities(ctx context.Context, known *told) ([]news, 
 		}
 		message.Text = strings.Join(lines, "\n")
 	}
-	return []news{{aboutPatches, message, func(t *told) { t.Vulnerabilities, t.Scan = all, at }}}, nil
+	return []news{{aboutPatches, message, len(fresh) == 0, func() { known.Vulnerabilities, known.Scan = all, at }}}, nil
 }
 
 func (s *service) newRelease(ctx context.Context, known *told) ([]news, error) {
@@ -353,5 +328,5 @@ func (s *service) newRelease(ctx context.Context, known *told) ([]news, error) {
 	if err != nil || release.Version == "" || release.Version == known.Release {
 		return nil, err
 	}
-	return []news{{aboutRelease, messages.Message{Title: "Nodekeep " + release.Version + " is there", Text: "You can update it under Settings.", Link: "/settings"}, func(t *told) { t.Release = release.Version }}}, nil
+	return []news{{aboutRelease, messages.Message{Title: "Nodekeep " + release.Version + " is there", Text: "You can update it under Settings.", Link: "/settings"}, false, func() { known.Release = release.Version }}}, nil
 }

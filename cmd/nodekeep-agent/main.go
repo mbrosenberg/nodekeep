@@ -71,6 +71,8 @@ const (
 	jobInterval = 30 * time.Second
 	// watchInterval is how often the agent looks whether there is something to tell the user.
 	watchInterval = time.Minute
+	// followInterval bounds how long the platform has another version than the agent.
+	followInterval = time.Minute
 )
 
 type config struct {
@@ -209,6 +211,7 @@ func run(ctx context.Context, cfg config) error {
 	go every(ctx, firewallInterval, "cannot keep the firewall as it should be", srv.HoldFirewall)
 	go every(ctx, addressInterval, "cannot follow the address of the node", srv.FollowAddress)
 	go every(ctx, jobInterval, "cannot start the jobs", srv.StartJobs)
+	go every(ctx, followInterval, "cannot bring the platform to the version of the agent", srv.FollowVersion)
 	go every(ctx, watchInterval, "cannot look for something to tell", srv.WatchNode)
 	go recorder.Run(ctx)
 	if err := lifecycle.Ready(); err != nil {

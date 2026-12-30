@@ -438,18 +438,54 @@ func (s *service) ListScanTargets(ctx context.Context, _ *connect.Request[nodeke
 	return connect.NewResponse(response), nil
 }
 
+func (s *service) GetSecuritySummary(ctx context.Context, _ *connect.Request[nodekeepv1.GetSecuritySummaryRequest]) (*connect.Response[nodekeepv1.GetSecuritySummaryResponse], error) {
+	view, err := s.security(ctx)
+	if err != nil {
+		return nil, err
+	}
+	response := &nodekeepv1.GetSecuritySummaryResponse{}
+	if response.ScanTime, err = s.scanTime(ctx); err != nil {
+		return nil, err
+	}
+	for _, target := range view.targets {
+		response.Targets = append(response.Targets, target.proto())
+		for _, finding := range target.report.Findings {
+			if view.acceptance(target, finding) != nil {
+				continue
+			}
+			response.Vulnerabilities++
+			if view.patchOf(target, finding) != nil {
+				response.Fixable++
+			}
+		}
+	}
+	for _, patch := range view.patches {
+		if patch.kind == nodekeepv1.PatchKind_PATCH_KIND_PACKAGE {
+			response.NodePatches++
+		} else {
+			response.ContainerPatches++
+		}
+	}
+	return connect.NewResponse(response), nil
+}
+
+// scanTime returns when everything was scanned last, or nil if it never was.
+func (s *service) scanTime(ctx context.Context) (*timestamppb.Timestamp, error) {
+	at, err := store.OptionalFact[time.Time](ctx, s.Store, factScan, "all")
+	if err != nil || at.IsZero() {
+		return nil, err
+	}
+	return timestamppb.New(at), nil
+}
+
 func (s *service) ListVulnerabilities(ctx context.Context, _ *connect.Request[nodekeepv1.ListVulnerabilitiesRequest]) (*connect.Response[nodekeepv1.ListVulnerabilitiesResponse], error) {
 	view, err := s.security(ctx)
 	if err != nil {
 		return nil, err
 	}
-	at, err := store.OptionalFact[time.Time](ctx, s.Store, factScan, "all")
-	if err != nil {
-		return nil, err
-	}
 	response := &nodekeepv1.ListVulnerabilitiesResponse{}
-	if !at.IsZero() {
-		response.ScanTime = timestamppb.New(at)
+	if response.ScanTime, err = s.scanTime(ctx); err != nil {
+		return nil, err
 	}
 	for _, target := range view.targets {
 		response.Targets = append(response.Targets, target.proto())

@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/release.proto.
  */
 export const file_nodekeep_v1_release: GenFile = /*@__PURE__*/
-  fileDesc("Chlub2Rla2VlcC92MS9yZWxlYXNlLnByb3RvEgtub2Rla2VlcC52MSITChFHZXRSZWxlYXNlUmVxdWVzdCJ3ChJHZXRSZWxlYXNlUmVzcG9uc2USDwoHdmVyc2lvbhgBIAEoCRINCgVuZXdlchgCIAEoCRIRCglub3Rlc191cmwYAyABKAkSLgoKY2hlY2tfdGltZRgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiIQoOVXBkYXRlTm9kZWtlZXASDwoHdmVyc2lvbhgBIAEoCSIXChVFeHBvcnRTZXR0aW5nc1JlcXVlc3QiKQoWRXhwb3J0U2V0dGluZ3NSZXNwb25zZRIPCgdjb250ZW50GAEgASgJQkVaQ2dpdGh1Yi5jb20vbWJyb3NlbmJlcmcvbm9kZWtlZXAvaW50ZXJuYWwvZ2VuL25vZGVrZWVwL3YxO25vZGVrZWVwdjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
+  fileDesc("Chlub2Rla2VlcC92MS9yZWxlYXNlLnByb3RvEgtub2Rla2VlcC52MSITChFHZXRSZWxlYXNlUmVxdWVzdCJ3ChJHZXRSZWxlYXNlUmVzcG9uc2USDwoHdmVyc2lvbhgBIAEoCRINCgVuZXdlchgCIAEoCRIRCglub3Rlc191cmwYAyABKAkSLgoKY2hlY2tfdGltZRgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiIQoOVXBkYXRlTm9kZWtlZXASDwoHdmVyc2lvbhgBIAEoCSIxCg1Gb2xsb3dWZXJzaW9uEg8KB3ZlcnNpb24YASABKAkSDwoHYmFja190bxgCIAEoCSIXChVFeHBvcnRTZXR0aW5nc1JlcXVlc3QiKQoWRXhwb3J0U2V0dGluZ3NSZXNwb25zZRIPCgdjb250ZW50GAEgASgJQkVaQ2dpdGh1Yi5jb20vbWJyb3NlbmJlcmcvbm9kZWtlZXAvaW50ZXJuYWwvZ2VuL25vZGVrZWVwL3YxO25vZGVrZWVwdjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message nodekeep.v1.GetReleaseRequest
@@ -74,8 +74,6 @@ export const GetReleaseResponseSchema: GenMessage<GetReleaseResponse> = /*@__PUR
  */
 export type UpdateNodekeep = Message<"nodekeep.v1.UpdateNodekeep"> & {
   /**
-   * Empty to bring only the platform to the version of the agent.
-   *
    * @generated from field: string version = 1;
    */
   version: string;
@@ -89,6 +87,35 @@ export const UpdateNodekeepSchema: GenMessage<UpdateNodekeep> = /*@__PURE__*/
   messageDesc(file_nodekeep_v1_release, 2);
 
 /**
+ * FollowVersion brings the platform to the version of the agent. It is also the rest of an
+ * update after the new agent has started.
+ *
+ * @generated from message nodekeep.v1.FollowVersion
+ */
+export type FollowVersion = Message<"nodekeep.v1.FollowVersion"> & {
+  /**
+   * The version that has to run. Empty for any.
+   *
+   * @generated from field: string version = 1;
+   */
+  version: string;
+
+  /**
+   * The version that comes back if the platform does not start. Empty for none.
+   *
+   * @generated from field: string back_to = 2;
+   */
+  backTo: string;
+};
+
+/**
+ * Describes the message nodekeep.v1.FollowVersion.
+ * Use `create(FollowVersionSchema)` to create a new message.
+ */
+export const FollowVersionSchema: GenMessage<FollowVersion> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_release, 3);
+
+/**
  * @generated from message nodekeep.v1.ExportSettingsRequest
  */
 export type ExportSettingsRequest = Message<"nodekeep.v1.ExportSettingsRequest"> & {
@@ -99,7 +126,7 @@ export type ExportSettingsRequest = Message<"nodekeep.v1.ExportSettingsRequest">
  * Use `create(ExportSettingsRequestSchema)` to create a new message.
  */
 export const ExportSettingsRequestSchema: GenMessage<ExportSettingsRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_release, 3);
+  messageDesc(file_nodekeep_v1_release, 4);
 
 /**
  * @generated from message nodekeep.v1.ExportSettingsResponse
@@ -118,5 +145,5 @@ export type ExportSettingsResponse = Message<"nodekeep.v1.ExportSettingsResponse
  * Use `create(ExportSettingsResponseSchema)` to create a new message.
  */
 export const ExportSettingsResponseSchema: GenMessage<ExportSettingsResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_release, 4);
+  messageDesc(file_nodekeep_v1_release, 5);
 

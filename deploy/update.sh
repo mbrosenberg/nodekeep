@@ -1,7 +1,7 @@
 #!/bin/sh
-# Replaces the programs of Nodekeep: swap.sh forth|back STATE_DIRECTORY. The agent starts it
-# as a service of its own, and does not run meanwhile. Whatever happens, an agent runs at
-# the end, and the database is the one that it knows.
+# Replaces the programs of Nodekeep: update.sh forth|back STATE_DIRECTORY. The agent starts
+# the script of the new release as a service of its own, and does not run meanwhile. Whatever
+# happens, an agent runs at the end, and the database is the one that it knows.
 set -u
 
 direction=$1 state=$2
@@ -13,22 +13,24 @@ put() {
   install -m "$3" "$1" "$2/.${1##*/}.new" && sync "$2/.${1##*/}.new" && mv -f "$2/.${1##*/}.new" "$2/${1##*/}"
 }
 
-# Brings the programs in a directory to their places. The agent is the last one, because it
+# Brings the programs of a release to their places. The agent is the last one, because it
 # decides which version runs.
 install_from() {
-  put "$1/$service" /etc/systemd/system 0644 && systemctl daemon-reload || return 1
+  put "$1/deploy/$service" /etc/systemd/system 0644 && systemctl daemon-reload || return 1
   for program in nodekeep-server nodekeepctl nodekeep-agent; do
     put "$1/$program" /usr/local/bin 0755 || return 1
   done
   sync
 }
 
+# Keeps the programs as they are in a release, and the database.
 keep() {
-  rm -rf "$old" && mkdir -m 0700 "$old" || return 1
+  rm -rf "$old" && mkdir -m 0700 "$old" "$old/deploy" || return 1
   for program in nodekeep-agent nodekeep-server nodekeepctl; do
-    cp -p "/usr/local/bin/$program" "$old/" || return 1
+    # A program gets replaced, and never written to, so a second name is enough.
+    ln "/usr/local/bin/$program" "$old/" 2>/dev/null || cp -p "/usr/local/bin/$program" "$old/" || return 1
   done
-  cp -p "/etc/systemd/system/$service" "$old/" || return 1
+  cp -p "/etc/systemd/system/$service" "$old/deploy/" || return 1
   for file in "$state"/nodekeep.db*; do
     cp -p "$file" "$old/" || return 1
   done

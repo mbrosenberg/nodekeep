@@ -5,7 +5,7 @@ import { Button, ChangeButton } from '../ui/action'
 import { Fields, TextField, Toggle } from '../ui/form'
 import { Lines, Load, Page, Section } from '../ui/parts'
 import { usePropose } from '../ui/propose'
-import { useMessages } from './use-messages'
+import { goesAnywhere, useMessages } from './use-messages'
 
 export function MessagesPage() {
   return (
@@ -14,7 +14,7 @@ export function MessagesPage() {
         <Page
           title="Messages"
           path={[{ title: 'Settings', link: { to: '/settings' } }]}
-          actions={(messages.settings?.pushAddress || messages.settings?.email) && <ChangeButton word="Turn off" subject="messages" change={{ case: 'setMessages', value: {} }} />}
+          actions={messages.settings && goesAnywhere(messages.settings) && <ChangeButton word="Turn off" subject="messages" change={{ case: 'setMessages', value: {} }} />}
         >
           <MessagesForm messages={messages} />
         </Page>

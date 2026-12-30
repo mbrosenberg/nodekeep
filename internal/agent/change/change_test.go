@@ -478,6 +478,43 @@ func TestRestartOfTheNode(t *testing.T) {
 	}
 }
 
+// Another version of Nodekeep may do other steps after the restart than the one before.
+func TestAnotherVersionGoesOn(t *testing.T) {
+	engine, db := newEngine(t)
+	restarted := make(chan struct{})
+	handle(engine, func() *Plan {
+		return &Plan{Title: "Update", Steps: []Step{
+			{Title: "Download", Do: func(context.Context, *Run) error { return nil }},
+			{Title: "Restart", Restarts: true, Then: stop("photos"), Do: func(context.Context, *Run) error { close(restarted); return nil }},
+			{Title: "Go on"},
+		}}
+	})
+	run := apply(t, engine, restart("node"))
+	<-restarted
+	engine.Close(t.Context())
+
+	next, err := NewEngine(t.Context(), db, &events.Bus{}, "second")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var undone []string
+	next.Handle("stop", func(context.Context, store.User, *nodekeepv1.Change) (*Plan, error) {
+		return &Plan{Title: "Follow", Steps: []Step{
+			{Title: "First", Do: func(context.Context, *Run) error { return nil }, Undo: func(context.Context, *Run) error { undone = append(undone, "First"); return nil }},
+			{Title: "Second", Do: func(context.Context, *Run) error { return errors.New("no") }},
+		}}, nil
+	})
+	if err := next.Resume(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	next.Close(t.Context())
+	state, err := db.Run(t.Context(), run.ID)
+	want := []store.Step{{Title: "Download", Status: store.StepDone}, {Title: "Restart", Status: store.StepDone}, {Title: "First", Status: store.StepUndone}, {Title: "Second", Status: store.StepFailed}}
+	if err != nil || state.Title != "Update" || state.Status != store.RunFailed || !slices.Equal(state.Steps, want) || !slices.Equal(undone, []string{"First"}) {
+		t.Errorf("run = %+v, %v, undone %v", state, err, undone)
+	}
+}
+
 // What an earlier run has left behind is repaired also if the node has restarted on purpose.
 func TestRepairNextToARestart(t *testing.T) {
 	engine, db := newEngine(t)

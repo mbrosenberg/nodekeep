@@ -37,7 +37,7 @@ interface Shown {
 function AppPage({ children }: { children: (shown: Shown) => ReactNode }) {
   const { name } = useParams({ strict: false }) as { name: string }
   const app = useApp(name)
-  const workload = useWorkloads().data?.apps.find((app) => app.name === name)
+  const workload = useWorkloads({ usage: true }).data?.apps.find((app) => app.name === name)
   return (
     <Load from={app}>
       {(app) => {

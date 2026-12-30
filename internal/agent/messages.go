@@ -21,14 +21,13 @@ import (
 )
 
 const (
-	// factUndelivered is the undelivered of the last message.
+	// factUndelivered is why the last message has not arrived everywhere.
 	factUndelivered = "undelivered"
 	// maxTitle and maxMessage bound what a playbook can send.
 	maxTitle   = 100
 	maxMessage = 2000
 )
 
-// undelivered is why a message has not arrived everywhere.
 type undelivered struct {
 	Problem string    `json:"problem"`
 	At      time.Time `json:"at"`
@@ -37,10 +36,6 @@ type undelivered struct {
 func (s *service) registerMessages() {
 	s.Changes.Handle("set_messages", s.planSetMessages)
 	s.Changes.Handle("send_message", s.planSendMessage)
-}
-
-func settingsPlan(title string) *change.Plan {
-	return &change.Plan{Title: title, Locks: []string{"settings"}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_SETTINGS}}
 }
 
 func (s *service) GetMessages(ctx context.Context, _ *connect.Request[nodekeepv1.GetMessagesRequest]) (*connect.Response[nodekeepv1.GetMessagesResponse], error) {
@@ -95,6 +90,9 @@ func messagesFromProto(wanted *nodekeepv1.MessageSettings) messages.Settings {
 
 // describeMessages returns what a user sees of the settings before and after a change.
 func describeMessages(settings messages.Settings) (push, email, about string) {
+	if !settings.Anywhere() {
+		return "", "", ""
+	}
 	if to := settings.Email; to != nil {
 		email = to.To + " through " + to.Host
 	}
@@ -140,13 +138,10 @@ func (s *service) planSetMessages(ctx context.Context, user store.User, c *nodek
 		}
 	}
 
-	plan := settingsPlan("Change the messages")
+	plan := &change.Plan{Title: "Change the messages", Locks: []string{"settings"}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_SETTINGS}}
 	push, email, about := describeMessages(before)
 	newPush, newEmail, newAbout := describeMessages(wanted)
-	plan.Differences = differences([3]string{"Push messages", push, newPush}, [3]string{"Email", email, newEmail})
-	if wanted.Anywhere() {
-		plan.Differences = append(plan.Differences, differences([3]string{"About", map[bool]string{true: about}[before.Anywhere()], newAbout})...)
-	}
+	plan.Differences = differences([3]string{"Push messages", push, newPush}, [3]string{"Email", email, newEmail}, [3]string{"About", about, newAbout})
 	for _, item := range [][2]string{{messages.PushToken, "Token for push messages"}, {messages.EmailPassword, "Password for the mail server"}} {
 		if secrets[item[0]] != "" && secrets[item[0]] != old[item[0]] {
 			plan.Differences = append(plan.Differences, &nodekeepv1.Difference{Label: item[1], After: "A new one"})

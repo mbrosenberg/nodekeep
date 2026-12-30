@@ -125,6 +125,9 @@ func (c *Collector) Collect(ctx context.Context) (Status, error) {
 	return status, nil
 }
 
+// Disk returns the space of the root filesystem.
+func (c *Collector) Disk() (Filesystem, error) { return c.statfs("/") }
+
 // Kernel returns the version of the kernel that runs, such as "6.12.57+deb13-arm64".
 func (c *Collector) Kernel() (string, error) { return c.line("proc/sys/kernel/osrelease") }
 

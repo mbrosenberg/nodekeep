@@ -5,70 +5,50 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"context"
-	"crypto/sha256"
-	_ "embed"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
+	"github.com/mbrosenberg/nodekeep/internal/agent/debian"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
+	"github.com/mbrosenberg/nodekeep/internal/agent/rest"
 )
 
 const (
 	// Releases is where the releases of Nodekeep are.
 	Releases = "https://github.com/mbrosenberg/nodekeep/releases"
 
-	unitFile = "nodekeep-agent.service"
-	// maxProgram bounds each program, and maxChecksums the list of checksums.
-	maxProgram   = 200 << 20
-	maxChecksums = 1 << 20
-	timeout      = 30 * time.Minute
+	// script replaces the programs while the agent does not run. Each release has its own, so
+	// that it can bring what the one before does not know.
+	script = "deploy/update.sh"
+	// maxFile bounds the archive and each file in it.
+	maxFile = 200 << 20
+	timeout = 30 * time.Minute
 )
 
-// programs are the files of an archive that Nodekeep needs, with their names in the new
-// directory.
-var programs = map[string]string{
-	"nodekeep-agent": "nodekeep-agent", "nodekeep-server": "nodekeep-server", "nodekeepctl": "nodekeepctl",
-	"deploy/" + unitFile: unitFile,
-}
+// needed are files that every release has.
+var needed = []string{"nodekeep-agent", "nodekeep-server", "nodekeepctl", "deploy/nodekeep-agent.service", script}
 
-// swap replaces the programs while the agent does not run.
-//
-//go:embed swap.sh
-var swap string
-
-var (
-	validVersion = regexp.MustCompile(`^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$`)
-	// snapshot is what follows after the number of a version that is not released yet.
-	snapshot = regexp.MustCompile(`-.*$`)
-)
+var validVersion = regexp.MustCompile(`^(0|[1-9][0-9]{0,5})(\.(0|[1-9][0-9]{0,5})){2}$`)
 
 // Newer reports whether a release is newer than a version. Nobody knows that of one without
 // a number, such as "dev".
 func Newer(release, than string) bool {
-	number := snapshot.ReplaceAllString(than, "")
-	a, b := validVersion.FindStringSubmatch(release), validVersion.FindStringSubmatch(number)
-	if a == nil || b == nil {
+	number, _, _ := strings.Cut(than, "-")
+	if !validVersion.MatchString(release) || !validVersion.MatchString(number) {
 		return false
 	}
-	for i := 1; i < len(a); i++ {
-		x, _ := strconv.Atoi(a[i])
-		y, _ := strconv.Atoi(b[i])
-		if x != y {
-			return x > y
-		}
-	}
-	return number != than
+	// What follows after the number is not released yet. Debian writes a tilde for that.
+	return debian.Compare(release, strings.Replace(than, "-", "~", 1)) > 0
 }
 
 var errNoAnswer = fault.New("The page with the releases of Nodekeep does not answer.")
@@ -79,8 +59,8 @@ type Updater struct {
 	HTTP   *http.Client
 	// Releases is the address of the releases.
 	Releases string
-	// StateDir has the database. The new programs, and the ones from before, are in a
-	// directory below it.
+	// StateDir has the database. The new release, and the one from before, are in a directory
+	// below it.
 	StateDir string
 }
 
@@ -128,19 +108,15 @@ func (u *Updater) Download(ctx context.Context, version string, log func(string)
 	name := fmt.Sprintf("nodekeep_%s_linux_%s.tar.gz", version, runtime.GOARCH)
 	address := u.Releases + "/download/v" + version + "/"
 	log("Download " + address + name)
-	archive := filepath.Join(u.dir(), name)
-	if err := u.fetch(ctx, address+name, func(content io.Reader) error {
-		file, err := os.OpenFile(archive, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
-		if err != nil {
-			return err
-		}
-		sum := sha256.New()
-		_, err = io.Copy(io.MultiWriter(file, sum), io.LimitReader(content, maxProgram))
-		if err := errors.Join(err, file.Close()); err != nil {
-			return err
-		}
-		return u.verify(ctx, address+"checksums.txt", name, hex.EncodeToString(sum.Sum(nil)))
-	}); err != nil {
+	archive, list := filepath.Join(u.dir(), name), filepath.Join(u.dir(), "checksums.txt")
+	sum, err := u.fetch(ctx, address, archive)
+	if err != nil {
+		return err
+	}
+	if _, err := u.fetch(ctx, address, list); err != nil {
+		return err
+	}
+	if err := verify(list, name, sum); err != nil {
 		return err
 	}
 	if err := errors.Join(extract(archive, fresh), os.Remove(archive)); err != nil {
@@ -156,43 +132,34 @@ func (u *Updater) Download(ctx context.Context, version string, log func(string)
 	return nil
 }
 
-func (u *Updater) fetch(ctx context.Context, address string, read func(io.Reader) error) error {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
-	if err != nil {
-		return err
+// fetch downloads the file of a release that has the same name.
+func (u *Updater) fetch(ctx context.Context, address, file string) (sum string, err error) {
+	name := filepath.Base(file)
+	sum, err = rest.Download(ctx, u.HTTP, address+name, file, maxFile)
+	switch {
+	case errors.Is(err, rest.ErrUnreachable):
+		return "", errNoAnswer
+	case errors.Is(err, rest.ErrMissing):
+		return "", fault.Newf("The release does not have the file %s.", name)
 	}
-	request.Header.Set("User-Agent", "nodekeep")
-	response, err := u.HTTP.Do(request)
-	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return errNoAnswer
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return fault.Newf("The release does not have the file %s.", address[strings.LastIndex(address, "/")+1:])
-	}
-	return read(response.Body)
+	return sum, err
 }
 
 // verify compares a checksum with the one in the list of the release.
-func (u *Updater) verify(ctx context.Context, list, name, sum string) error {
-	return u.fetch(ctx, list, func(content io.Reader) error {
-		data, err := io.ReadAll(io.LimitReader(content, maxChecksums))
-		if err != nil {
-			return err
+func verify(list, name, sum string) error {
+	content, err := os.ReadFile(list)
+	if err != nil {
+		return err
+	}
+	for line := range strings.Lines(string(content)) {
+		if fields := strings.Fields(line); len(fields) == 2 && fields[1] == name && fields[0] == sum {
+			return nil
 		}
-		for line := range strings.Lines(string(data)) {
-			if fields := strings.Fields(line); len(fields) == 2 && fields[1] == name && fields[0] == sum {
-				return nil
-			}
-		}
-		return fault.New("The checksum of the release is wrong. Nothing was installed.")
-	})
+	}
+	return fault.New("The checksum of the release is wrong. Nothing was installed.")
 }
 
-// extract takes the programs out of an archive. All of them have to be there.
+// extract unpacks a release into a directory. No file ends up outside of it.
 func extract(archive, dir string) error {
 	file, err := os.Open(archive)
 	if err != nil {
@@ -203,7 +170,11 @@ func extract(archive, dir string) error {
 	if err != nil {
 		return err
 	}
-	found := 0
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
 	for reader := tar.NewReader(content); ; {
 		header, err := reader.Next()
 		if errors.Is(err, io.EOF) {
@@ -212,27 +183,34 @@ func extract(archive, dir string) error {
 		if err != nil {
 			return err
 		}
-		name, ok := programs[strings.TrimPrefix(header.Name, "./")]
-		if !ok || header.Typeflag != tar.TypeReg {
+		if header.Typeflag != tar.TypeReg {
 			continue
 		}
-		if header.Size > maxProgram {
-			return fmt.Errorf("%s is too large", name)
+		if header.Size > maxFile {
+			return fmt.Errorf("%s is too large", header.Name)
 		}
-		program, err := os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o700)
-		if err != nil {
+		if err := write(root, path.Clean(header.Name), io.LimitReader(reader, maxFile)); err != nil {
 			return err
 		}
-		_, err = io.Copy(program, io.LimitReader(reader, maxProgram))
-		if err := errors.Join(err, program.Sync(), program.Close()); err != nil {
-			return err
-		}
-		found++
 	}
-	if found != len(programs) {
-		return fault.New("The release is not complete.")
+	for _, name := range needed {
+		if _, err := root.Stat(name); err != nil {
+			return fault.New("The release is not complete.")
+		}
 	}
 	return nil
+}
+
+func write(root *os.Root, name string, content io.Reader) error {
+	if err := root.MkdirAll(path.Dir(name), 0o700); err != nil {
+		return err
+	}
+	file, err := root.OpenFile(name, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o700)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(file, content)
+	return errors.Join(err, file.Sync(), file.Close())
 }
 
 // Swap lets systemd stop the agent, replace the programs, and start the new agent. If that
@@ -252,14 +230,10 @@ func (u *Updater) GoBack(ctx context.Context) error {
 func (u *Updater) CleanUp() error { return os.RemoveAll(u.dir()) }
 
 func (u *Updater) start(ctx context.Context, direction, delay string) error {
-	script := filepath.Join(u.dir(), "swap.sh")
-	if err := os.WriteFile(script, []byte(swap), 0o700); err != nil {
-		return err
-	}
 	// The script outlives the agent, because it does not belong to its service.
 	_, err := u.Runner.Output(ctx, command.Command{Args: []string{
 		"systemd-run", "--quiet", "--collect", "--unit", "nodekeep-update-" + direction, "--on-active", delay, "--timer-property", "AccuracySec=100ms",
-		"/bin/sh", script, direction, u.StateDir,
+		"/bin/sh", filepath.Join(u.dir(), "new", script), direction, u.StateDir,
 	}})
 	return err
 }

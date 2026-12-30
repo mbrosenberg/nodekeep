@@ -52,7 +52,13 @@ func archive(t *testing.T, names ...string) []byte {
 	zipped := gzip.NewWriter(&data)
 	files := tar.NewWriter(zipped)
 	for _, name := range names {
-		if err := errors.Join(files.WriteHeader(&tar.Header{Name: name, Mode: 0o755, Size: int64(len(name)), Typeflag: tar.TypeReg})); err != nil {
+		if strings.HasSuffix(name, "/") {
+			if err := files.WriteHeader(&tar.Header{Name: name, Mode: 0o755, Typeflag: tar.TypeDir}); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		if err := files.WriteHeader(&tar.Header{Name: name, Mode: 0o755, Size: int64(len(name)), Typeflag: tar.TypeReg}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := files.Write([]byte(name)); err != nil {
@@ -66,7 +72,7 @@ func archive(t *testing.T, names ...string) []byte {
 }
 
 func TestDownload(t *testing.T) {
-	complete := []string{"LICENSE", "../../evil", "nodekeep-agent", "nodekeep-server", "nodekeepctl", "deploy/nodekeep-agent.service"}
+	complete := []string{"./", "LICENSE", "./nodekeep-agent", "nodekeep-server", "nodekeepctl", "deploy/nodekeep-agent.service", "deploy/update.sh", "deploy/new"}
 	for name, test := range map[string]struct {
 		files   []string
 		sum     string
@@ -75,7 +81,8 @@ func TestDownload(t *testing.T) {
 	}{
 		"complete":          {files: complete, version: "1.1.0"},
 		"wrong checksum":    {files: complete, version: "1.1.0", sum: strings.Repeat("0", 64), problem: "checksum"},
-		"missing program":   {files: complete[:4], version: "1.1.0", problem: "not complete"},
+		"missing script":    {files: complete[:6], version: "1.1.0", problem: "not complete"},
+		"file outside":      {files: append([]string{"../evil"}, complete...), version: "1.1.0", problem: "escapes"},
 		"other than agreed": {files: complete, version: "1.0.5", problem: "named after"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -117,10 +124,10 @@ func TestDownload(t *testing.T) {
 			for _, entry := range entries {
 				names = append(names, entry.Name())
 			}
-			if !slices.Equal(names, []string{"nodekeep-agent", "nodekeep-agent.service", "nodekeep-server", "nodekeepctl"}) {
+			if !slices.Equal(names, []string{"LICENSE", "deploy", "nodekeep-agent", "nodekeep-server", "nodekeepctl"}) {
 				t.Errorf("files = %v", names)
 			}
-			if err := updater.Swap(t.Context()); err != nil || !slices.Contains(node.started[1], "forth") {
+			if err := updater.Swap(t.Context()); err != nil || !slices.Contains(node.started[1], "forth") || !slices.Contains(node.started[1], filepath.Join(updater.dir(), "new", "deploy", "update.sh")) {
 				t.Errorf("started %v, %v", node.started, err)
 			}
 			if err := updater.GoBack(t.Context()); err == nil {

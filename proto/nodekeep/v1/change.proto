@@ -99,6 +99,7 @@ message Change {
     SetMessages set_messages = 72;
     SendMessage send_message = 73;
     UpdateNodekeep update_nodekeep = 74;
+    FollowVersion follow_version = 75;
   }
 }
 

@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"time"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/rest"
 )
 
 const (
@@ -53,7 +55,7 @@ func (s *Scanner) list(ctx context.Context, name, address string) (*os.File, err
 	var failed error
 	if info, err := os.Stat(path); err != nil || time.Since(info.ModTime()) > listAge {
 		draft := path + ".new"
-		if _, failed = s.download(ctx, address, draft, maxList); failed == nil {
+		if _, failed = rest.Download(ctx, s.HTTP, address, draft, maxList); failed == nil {
 			failed = os.Rename(draft, path)
 		} else {
 			_ = os.Remove(draft)

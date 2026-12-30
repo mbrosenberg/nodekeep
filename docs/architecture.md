@@ -150,7 +150,7 @@ Every minute, the agent looks for what the user does not know yet: a container t
 The daily scan asks GitHub for the newest release. An update is a plan like any other, and has three steps:
 
 1. The agent downloads the archive, compares its checksum, and starts the new program once, to ask it for its version.
-2. A small script, which systemd runs on its own, stops the agent, keeps its programs and its database, and starts the new agent. If that one does not run, the script brings back both.
+2. `deploy/update.sh` of the new release, which systemd runs on its own, stops the agent, keeps its programs and its database, and starts the new agent. If that one does not run, the script brings back both.
 3. The new agent goes on with the same run, and brings the platform to its version. If this fails, the script brings back everything as well.
 
 Whoever replaces only the agent, for example with the installer, gets the third step by itself.

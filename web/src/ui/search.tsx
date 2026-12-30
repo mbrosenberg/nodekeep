@@ -1,6 +1,6 @@
 import { type LinkProps, useNavigate } from '@tanstack/react-router'
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react'
-import { useWorkloads } from '../pages/use-workloads'
+import { allContainers, useWorkloads } from '../pages/use-workloads'
 
 /** Something to go to. */
 export interface Place {
@@ -95,16 +95,14 @@ export function Search({ pages }: { pages: Place[] }) {
 
 /** Returns the places with the text in their name. Names that begin with it are first. */
 function useMatches(pages: Place[], text: string, open: boolean): Place[] {
-  const workloads = useWorkloads(open).data
+  const workloads = useWorkloads({ enabled: open }).data
   const wanted = text.trim().toLowerCase()
   if (!wanted) return []
   const container = (name: string): Place => ({ title: name, kind: 'Container', link: { to: '/containers/$name', params: { name } } })
-  const { apps = [], platform = [], unmanaged = [] } = workloads ?? {}
   const all = [
     ...pages,
-    ...apps.map((app): Place => ({ title: app.title, kind: 'App', link: { to: '/apps/$name', params: { name: app.name } } })),
-    ...[...platform, ...apps].flatMap((workload) => workload.containers.map(({ name }) => container(name))),
-    ...unmanaged.map(({ name }) => container(name)),
+    ...(workloads?.apps ?? []).map((app): Place => ({ title: app.title, kind: 'App', link: { to: '/apps/$name', params: { name: app.name } } })),
+    ...(workloads ? allContainers(workloads) : []).map(({ name }) => container(name)),
   ]
   const place = (title: string) => title.toLowerCase().indexOf(wanted)
   return all

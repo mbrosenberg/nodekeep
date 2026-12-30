@@ -39,11 +39,15 @@ CREATE TABLE runs (
     -- The start of the node that a restart ends, after which the run goes on. Empty for a
     -- run that does not restart the node.
     boot        TEXT NOT NULL DEFAULT '',
+    -- What to say if that restart does not happen.
+    unchanged   TEXT NOT NULL DEFAULT '',
     -- The run that has started this one, if any did.
     parent      TEXT NOT NULL DEFAULT '',
     -- Name of the job whose run this is. Empty for all other runs.
     job         TEXT NOT NULL DEFAULT ''
 ) STRICT;
+
+CREATE INDEX runs_of_jobs ON runs (job, sequence) WHERE job <> '';
 
 CREATE TABLE run_lines (
     run_id    TEXT NOT NULL REFERENCES runs (id) ON DELETE CASCADE,

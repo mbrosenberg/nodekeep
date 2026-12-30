@@ -3,6 +3,7 @@ import { type ReactNode, useState } from 'react'
 import { messageOf } from '../api'
 import { Button } from './action'
 import { Icon } from './icons'
+import { type Tone, toneTexts } from './tone'
 
 interface PageProps {
   title: string
@@ -104,6 +105,19 @@ export function Section({ title, note, actions, children }: { title: string; not
   )
 }
 
+/** What something is, and the button for it. */
+export function Item({ title, action, children }: { title: ReactNode; action?: ReactNode; children?: ReactNode }) {
+  return (
+    <div className="card flex flex-wrap items-center gap-x-5 gap-y-3 px-4 py-3">
+      <div className="min-w-0 flex-1 basis-60">
+        <p>{title}</p>
+        {children && <p className="text-muted font-sans">{children}</p>}
+      </div>
+      {action}
+    </div>
+  )
+}
+
 /** Lines of a card, separated from each other. */
 export function Lines({ children }: { children: ReactNode }) {
   return <div className="card [&>*+*]:border-line [&>*+*]:border-t">{children}</div>
@@ -123,18 +137,15 @@ export function Facts({ facts }: { facts: [string, ReactNode][] }) {
   )
 }
 
-export type Tone = 'good' | 'running' | 'critical' | 'high' | 'medium' | 'muted'
+export type { Tone }
 
 const dots: Record<Tone, string> = {
   good: 'bg-good', running: 'bg-running', critical: 'bg-critical', high: 'bg-high', medium: 'bg-medium', muted: 'bg-muted',
 }
-const texts: Record<Tone, string> = {
-  good: 'text-ink', running: 'text-running', critical: 'text-critical', high: 'text-high', medium: 'text-medium', muted: 'text-muted',
-}
 
 export function Status({ tone, children }: { tone: Tone; children: ReactNode }) {
   return (
-    <span className={`inline-flex items-center gap-2 whitespace-nowrap ${texts[tone]}`}>
+    <span className={`inline-flex items-center gap-2 whitespace-nowrap ${toneTexts[tone]}`}>
       <span aria-hidden="true" className={`size-2 rounded-full ${dots[tone]}`} />
       {children}
     </span>

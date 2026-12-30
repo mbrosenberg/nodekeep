@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"context"
 	"crypto/tls"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"mime"
@@ -15,6 +14,7 @@ import (
 	"net/mail"
 	"net/smtp"
 	"net/url"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -29,8 +29,6 @@ import (
 const (
 	// Name is the one of the secrets, and of the only document of its kind.
 	Name = "messages"
-	// Kind is the one of the document with the settings.
-	Kind = "messages"
 
 	// PushToken and EmailPassword are the names of the secrets.
 	PushToken     = "PUSH_TOKEN"
@@ -120,7 +118,7 @@ func New(db *store.Store, secrets *vault.Client) *Messenger {
 
 // Settings returns the settings. They are empty if there are none.
 func (m *Messenger) Settings(ctx context.Context) (Settings, error) {
-	settings, _, err := store.Load[Settings](ctx, m.Store, Kind, Name)
+	settings, _, err := store.Load[Settings](ctx, m.Store, Name, Name)
 	if errors.Is(err, store.ErrNotFound) {
 		return Settings{}, nil
 	}
@@ -144,7 +142,7 @@ func (m *Messenger) Save(ctx context.Context, actor string, settings Settings, s
 	if err != nil {
 		return err
 	}
-	return store.Save(ctx, m.Store, actor, Kind, Name, settings)
+	return store.Save(ctx, m.Store, actor, Name, Name, settings)
 }
 
 // Send sends a message everywhere. It returns how many services have taken it, and what is
@@ -195,13 +193,9 @@ func (m *Messenger) push(ctx context.Context, address, token string, message Mes
 	if err != nil {
 		return err
 	}
-	path := strings.Trim(topic.Path, "/")
-	base := ""
-	if i := strings.LastIndex(path, "/"); i >= 0 {
-		base, path = "/"+path[:i], path[i+1:]
-	}
-	topic.Path = base + "/"
-	body := map[string]any{"topic": path, "title": message.Title, "message": cmp.Or(message.Text, message.Title)}
+	base, room := path.Split(strings.TrimRight(topic.Path, "/"))
+	topic.Path = base
+	body := map[string]any{"topic": room, "title": message.Title, "message": cmp.Or(message.Text, message.Title)}
 	if message.Link != "" {
 		body["click"] = message.Link
 	}
@@ -297,7 +291,7 @@ func compose(server Email, message Message, at time.Time) []byte {
 	for _, header := range [][2]string{
 		{"From", (&mail.Address{Name: "Nodekeep", Address: server.From}).String()}, {"To", (&mail.Address{Address: server.To}).String()},
 		{"Subject", mime.QEncoding.Encode("utf-8", message.Title)}, {"Date", at.Format(time.RFC1123Z)},
-		{"Message-ID", fmt.Sprintf("<%s@%s>", base64.RawURLEncoding.EncodeToString(fmt.Appendf(nil, "%d", at.UnixNano())), host)},
+		{"Message-ID", fmt.Sprintf("<%d@%s>", at.UnixNano(), host)},
 		{"MIME-Version", "1.0"}, {"Content-Type", "text/plain; charset=utf-8"}, {"Content-Transfer-Encoding", "quoted-printable"},
 		{"Auto-Submitted", "auto-generated"},
 	} {

@@ -143,7 +143,9 @@ func (ContainerHealth) EnumDescriptor() ([]byte, []int) {
 }
 
 type ListWorkloadsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Also say how much each container uses. That takes Docker much longer.
+	Usage         bool `protobuf:"varint,1,opt,name=usage,proto3" json:"usage,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -176,6 +178,13 @@ func (x *ListWorkloadsRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ListWorkloadsRequest.ProtoReflect.Descriptor instead.
 func (*ListWorkloadsRequest) Descriptor() ([]byte, []int) {
 	return file_nodekeep_v1_workload_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *ListWorkloadsRequest) GetUsage() bool {
+	if x != nil {
+		return x.Usage
+	}
+	return false
 }
 
 type ListWorkloadsResponse struct {
@@ -254,8 +263,10 @@ type Workload struct {
 	// Whether the user can stop it here. Nobody could start the services again that this
 	// interface itself needs.
 	CanStop bool `protobuf:"varint,5,opt,name=can_stop,json=canStop,proto3" json:"can_stop,omitempty"`
-	// Where it can be opened, such as "photos.home.example.dev".
-	Hosts         []string `protobuf:"bytes,6,rep,name=hosts,proto3" json:"hosts,omitempty"`
+	// Where it can be opened.
+	Routes []*Route `protobuf:"bytes,6,rep,name=routes,proto3" json:"routes,omitempty"`
+	// Why it does not work. Empty if it does, or if somebody has stopped it.
+	Problem       string `protobuf:"bytes,7,opt,name=problem,proto3" json:"problem,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -325,11 +336,18 @@ func (x *Workload) GetCanStop() bool {
 	return false
 }
 
-func (x *Workload) GetHosts() []string {
+func (x *Workload) GetRoutes() []*Route {
 	if x != nil {
-		return x.Hosts
+		return x.Routes
 	}
 	return nil
+}
+
+func (x *Workload) GetProblem() string {
+	if x != nil {
+		return x.Problem
+	}
+	return ""
 }
 
 type Container struct {
@@ -456,12 +474,13 @@ var File_nodekeep_v1_workload_proto protoreflect.FileDescriptor
 
 const file_nodekeep_v1_workload_proto_rawDesc = "" +
 	"\n" +
-	"\x1anodekeep/v1/workload.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x16\n" +
-	"\x14ListWorkloadsRequest\"\xab\x01\n" +
+	"\x1anodekeep/v1/workload.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x17nodekeep/v1/route.proto\",\n" +
+	"\x14ListWorkloadsRequest\x12\x14\n" +
+	"\x05usage\x18\x01 \x01(\bR\x05usage\"\xab\x01\n" +
 	"\x15ListWorkloadsResponse\x12)\n" +
 	"\x04apps\x18\x01 \x03(\v2\x15.nodekeep.v1.WorkloadR\x04apps\x121\n" +
 	"\bplatform\x18\x02 \x03(\v2\x15.nodekeep.v1.WorkloadR\bplatform\x124\n" +
-	"\tunmanaged\x18\x03 \x03(\v2\x16.nodekeep.v1.ContainerR\tunmanaged\"\xbf\x01\n" +
+	"\tunmanaged\x18\x03 \x03(\v2\x16.nodekeep.v1.ContainerR\tunmanaged\"\xef\x01\n" +
 	"\bWorkload\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12 \n" +
@@ -469,8 +488,9 @@ const file_nodekeep_v1_workload_proto_rawDesc = "" +
 	"\n" +
 	"containers\x18\x04 \x03(\v2\x16.nodekeep.v1.ContainerR\n" +
 	"containers\x12\x19\n" +
-	"\bcan_stop\x18\x05 \x01(\bR\acanStop\x12\x14\n" +
-	"\x05hosts\x18\x06 \x03(\tR\x05hosts\"\xbc\x03\n" +
+	"\bcan_stop\x18\x05 \x01(\bR\acanStop\x12*\n" +
+	"\x06routes\x18\x06 \x03(\v2\x12.nodekeep.v1.RouteR\x06routes\x12\x18\n" +
+	"\aproblem\x18\a \x01(\tR\aproblem\"\xbc\x03\n" +
 	"\tContainer\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
@@ -525,21 +545,23 @@ var file_nodekeep_v1_workload_proto_goTypes = []any{
 	(*ListWorkloadsResponse)(nil), // 3: nodekeep.v1.ListWorkloadsResponse
 	(*Workload)(nil),              // 4: nodekeep.v1.Workload
 	(*Container)(nil),             // 5: nodekeep.v1.Container
-	(*timestamppb.Timestamp)(nil), // 6: google.protobuf.Timestamp
+	(*Route)(nil),                 // 6: nodekeep.v1.Route
+	(*timestamppb.Timestamp)(nil), // 7: google.protobuf.Timestamp
 }
 var file_nodekeep_v1_workload_proto_depIdxs = []int32{
 	4, // 0: nodekeep.v1.ListWorkloadsResponse.apps:type_name -> nodekeep.v1.Workload
 	4, // 1: nodekeep.v1.ListWorkloadsResponse.platform:type_name -> nodekeep.v1.Workload
 	5, // 2: nodekeep.v1.ListWorkloadsResponse.unmanaged:type_name -> nodekeep.v1.Container
 	5, // 3: nodekeep.v1.Workload.containers:type_name -> nodekeep.v1.Container
-	0, // 4: nodekeep.v1.Container.state:type_name -> nodekeep.v1.ContainerState
-	1, // 5: nodekeep.v1.Container.health:type_name -> nodekeep.v1.ContainerHealth
-	6, // 6: nodekeep.v1.Container.create_time:type_name -> google.protobuf.Timestamp
-	7, // [7:7] is the sub-list for method output_type
-	7, // [7:7] is the sub-list for method input_type
-	7, // [7:7] is the sub-list for extension type_name
-	7, // [7:7] is the sub-list for extension extendee
-	0, // [0:7] is the sub-list for field type_name
+	6, // 4: nodekeep.v1.Workload.routes:type_name -> nodekeep.v1.Route
+	0, // 5: nodekeep.v1.Container.state:type_name -> nodekeep.v1.ContainerState
+	1, // 6: nodekeep.v1.Container.health:type_name -> nodekeep.v1.ContainerHealth
+	7, // 7: nodekeep.v1.Container.create_time:type_name -> google.protobuf.Timestamp
+	8, // [8:8] is the sub-list for method output_type
+	8, // [8:8] is the sub-list for method input_type
+	8, // [8:8] is the sub-list for extension type_name
+	8, // [8:8] is the sub-list for extension extendee
+	0, // [0:8] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_workload_proto_init() }
@@ -547,6 +569,7 @@ func file_nodekeep_v1_workload_proto_init() {
 	if File_nodekeep_v1_workload_proto != nil {
 		return
 	}
+	file_nodekeep_v1_route_proto_init()
 	file_nodekeep_v1_workload_proto_msgTypes[3].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

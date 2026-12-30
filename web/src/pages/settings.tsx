@@ -6,10 +6,10 @@ import type { GetReleaseResponse } from '../gen/nodekeep/v1/release_pb'
 import { Button, ButtonLink, ChangeButton } from '../ui/action'
 import { when } from '../ui/format'
 import { useNotice } from '../ui/notice-context'
-import { Facts, Load, Note, Page, Section } from '../ui/parts'
+import { Facts, Item, Load, Note, Page, Section } from '../ui/parts'
 import { saveFile } from '../ui/save-file'
 import { GitHubSettings } from './github'
-import { useMessages } from './use-messages'
+import { goesAnywhere, useMessages } from './use-messages'
 
 export function SettingsPage() {
   return (
@@ -28,19 +28,6 @@ export function SettingsPage() {
   )
 }
 
-/** What something is, and the button for it. */
-function Item({ title, action, children }: { title: ReactNode; action?: ReactNode; children?: ReactNode }) {
-  return (
-    <div className="card flex flex-wrap items-center gap-x-5 gap-y-3 px-4 py-3">
-      <div className="min-w-0 flex-1 basis-60">
-        <p>{title}</p>
-        {children && <p className="text-muted font-sans">{children}</p>}
-      </div>
-      {action}
-    </div>
-  )
-}
-
 function Release({ release: { version, newer, notesUrl, checkTime } }: { release: GetReleaseResponse }) {
   if (newer) {
     return (
@@ -56,7 +43,7 @@ function Release({ release: { version, newer, notesUrl, checkTime } }: { release
 }
 
 function Messages({ messages: { settings, kinds, problem, problemTime } }: { messages: GetMessagesResponse }) {
-  if (!settings?.pushAddress && !settings?.email) {
+  if (!settings || !goesAnywhere(settings)) {
     return (
       <Section title="Messages">
         <Item title="Off" action={<ButtonLink word="Turn on" label="Turn on messages" to="/settings/messages" />}>

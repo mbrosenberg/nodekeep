@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
-import { confirm, signIn } from './node'
+import { confirm, scan, signIn } from './node'
 
 test('sends messages', async ({ page }) => {
   await signIn(page, '/settings')
@@ -49,9 +49,7 @@ test('downloads all settings without a secret', async ({ page }) => {
 })
 
 test('offers a new version of Nodekeep', async ({ page }) => {
-  await signIn(page, '/automation')
-  await page.getByRole('button', { name: /^Run .*[Ss]can/ }).click()
-  await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible({ timeout: 20_000 })
+  await scan(page)
   await page.goto('/settings')
   await expect(page.getByText('Version 1.1.0 is there.')).toBeVisible()
   await page.getByRole('button', { name: 'Update Nodekeep' }).click()

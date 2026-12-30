@@ -66,6 +66,8 @@ type Run struct {
 	// Boot identifies the start of the node that the run ends when it restarts the node, and
 	// Recovery is then what goes on afterwards. It is empty for all other runs.
 	Boot string
+	// Unchanged says what it means if the restart does not happen. It may be empty.
+	Unchanged string
 	// Parent is the ID of the run that has started this one, such as that of a playbook.
 	Parent string
 	// Job is the name of the job whose run this is.
@@ -85,14 +87,14 @@ type Line struct {
 	Text  string
 }
 
-const runColumns = `id, kind, subject, title, actor, status, started_at, finished_at, summary, steps, undo, undone_by, recovery, boot, parent, job`
+const runColumns = `id, kind, subject, title, actor, status, started_at, finished_at, summary, steps, undo, undone_by, recovery, boot, unchanged, parent, job`
 
 func scanRun(scan func(...any) error) (Run, error) {
 	var run Run
 	var started int64
 	var finished sql.NullInt64
 	var steps string
-	if err := scan(&run.ID, &run.Kind, &run.Subject, &run.Title, &run.Actor, &run.Status, &started, &finished, &run.Summary, &steps, &run.Undo, &run.UndoneBy, &run.Recovery, &run.Boot, &run.Parent, &run.Job); err != nil {
+	if err := scan(&run.ID, &run.Kind, &run.Subject, &run.Title, &run.Actor, &run.Status, &started, &finished, &run.Summary, &steps, &run.Undo, &run.UndoneBy, &run.Recovery, &run.Boot, &run.Unchanged, &run.Parent, &run.Job); err != nil {
 		return Run{}, err
 	}
 	run.StartedAt, run.FinishedAt = fromMicros(started), optionalFromMicros(finished)
@@ -107,8 +109,8 @@ func (s *Store) AddRun(ctx context.Context, run Run) error {
 	}
 	err = write(ctx, s.db, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO runs (`+runColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			run.ID, run.Kind, run.Subject, run.Title, run.Actor, run.Status, run.StartedAt.UnixMicro(), optionalMicros(run.FinishedAt), run.Summary, string(steps), run.Undo, run.UndoneBy, run.Recovery, run.Boot, run.Parent, run.Job); err != nil {
+			INSERT INTO runs (`+runColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			run.ID, run.Kind, run.Subject, run.Title, run.Actor, run.Status, run.StartedAt.UnixMicro(), optionalMicros(run.FinishedAt), run.Summary, string(steps), run.Undo, run.UndoneBy, run.Recovery, run.Boot, run.Unchanged, run.Parent, run.Job); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `
@@ -136,8 +138,8 @@ func (s *Store) UpdateRun(ctx context.Context, run Run) error {
 		return err
 	}
 	result, err := s.db.ExecContext(ctx, `
-		UPDATE runs SET status = ?, finished_at = ?, summary = ?, steps = ?, undo = ?, undone_by = ?, recovery = ?, boot = ? WHERE id = ?`,
-		run.Status, optionalMicros(run.FinishedAt), run.Summary, string(steps), run.Undo, run.UndoneBy, run.Recovery, run.Boot, run.ID)
+		UPDATE runs SET status = ?, finished_at = ?, summary = ?, steps = ?, undo = ?, undone_by = ?, recovery = ?, boot = ?, unchanged = ? WHERE id = ?`,
+		run.Status, optionalMicros(run.FinishedAt), run.Summary, string(steps), run.Undo, run.UndoneBy, run.Recovery, run.Boot, run.Unchanged, run.ID)
 	if err != nil {
 		return fmt.Errorf("update run: %w", err)
 	}

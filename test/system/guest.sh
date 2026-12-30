@@ -103,9 +103,10 @@ version() { nodekeepctl version | cut --delimiter ' ' --fields 2; }
 
 # Prints a version that is newer and has as many characters: newer VERSION.
 newer() {
-  local digits
+  local digits third
   digits=$(printf '9%.0s' $(seq $((${#1} - 2))))
-  echo "${digits:4}.${digits:0:2}.${digits:0:2}"
+  third=$((${#digits} / 3))
+  echo "${digits:0:third}.${digits:0:third}.${digits:2*third}"
 }
 
 # Lets the agent find a new release on this machine. Its first archive has an agent that

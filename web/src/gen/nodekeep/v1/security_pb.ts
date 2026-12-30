@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/security.proto.
  */
 export const file_nodekeep_v1_security: GenFile = /*@__PURE__*/
-  fileDesc("Chpub2Rla2VlcC92MS9zZWN1cml0eS5wcm90bxILbm9kZWtlZXAudjEiGAoWTGlzdFNjYW5UYXJnZXRzUmVxdWVzdCJDChdMaXN0U2NhblRhcmdldHNSZXNwb25zZRIoCgd0YXJnZXRzGAEgAygLMhcubm9kZWtlZXAudjEuU2NhblRhcmdldCIcChpMaXN0VnVsbmVyYWJpbGl0aWVzUmVxdWVzdCKGAgobTGlzdFZ1bG5lcmFiaWxpdGllc1Jlc3BvbnNlEigKB3RhcmdldHMYASADKAsyFy5ub2Rla2VlcC52MS5TY2FuVGFyZ2V0EjMKD3Z1bG5lcmFiaWxpdGllcxgCIAMoCzIaLm5vZGVrZWVwLnYxLlZ1bG5lcmFiaWxpdHkSIwoHcGF0Y2hlcxgDIAMoCzISLm5vZGVrZWVwLnYxLlBhdGNoEjQKCGFjY2VwdGVkGAQgAygLMiIubm9kZWtlZXAudjEuQWNjZXB0ZWRWdWxuZXJhYmlsaXR5Ei0KCXNjYW5fdGltZRgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAitgIKClNjYW5UYXJnZXQSCgoCaWQYASABKAkSDQoFdGl0bGUYAiABKAkSEQoJd29ya2xvYWRzGAMgAygJEhIKCmNvbnRhaW5lcnMYBCADKAkSIQoFcmVhY2gYBSABKA4yEi5ub2Rla2VlcC52MS5SZWFjaBItCglzY2FuX3RpbWUYBiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg8KB3Byb2JsZW0YByABKAkSEAoIcGFja2FnZXMYCCABKAUSJQoEa2luZBgJIAEoDjIXLm5vZGVrZWVwLnYxLlRhcmdldEtpbmQSDQoFaW1hZ2UYCiABKAkSEAoIY3JpdGljYWwYCyABKAUSDAoEaGlnaBgMIAEoBRIOCgZtZWRpdW0YDSABKAUSCwoDbG93GA4gASgFIoACCg1WdWxuZXJhYmlsaXR5EgoKAmlkGAEgASgJEg0KBXRpdGxlGAIgASgJEg4KBnRhcmdldBgDIAEoCRIPCgdwYWNrYWdlGAQgASgJEhEKCWluc3RhbGxlZBgFIAEoCRINCgVmaXhlZBgGIAEoCRIPCgdyZWZ1c2VkGAcgASgIEicKCHNldmVyaXR5GAggASgOMhUubm9kZWtlZXAudjEuU2V2ZXJpdHkSDQoFc2NvcmUYCSABKAESEQoJZXhwbG9pdGVkGAogASgIEhIKCmxpa2VsaWhvb2QYCyABKAESDwoHbGlicmFyeRgMIAEoCBIQCghwYXRjaF9pZBgNIAEoCSLRAQoFUGF0Y2gSCgoCaWQYASABKAkSDQoFdGl0bGUYAiABKAkSDgoGdGFyZ2V0GAMgASgJEgwKBGZyb20YBCABKAkSCgoCdG8YBSABKAkSJAoEa2luZBgGIAEoDjIWLm5vZGVrZWVwLnYxLlBhdGNoS2luZBIQCghjcml0aWNhbBgHIAEoBRIMCgRoaWdoGAggASgFEg4KBm1lZGl1bRgJIAEoBRILCgNsb3cYCiABKAUSEQoJZXhwbG9pdGVkGAsgASgIEg0KBW1ham9yGAwgASgIIlkKE0Nsb3NlZFZ1bG5lcmFiaWxpdHkSCgoCaWQYASABKAkSDQoFdGl0bGUYAiABKAkSJwoIc2V2ZXJpdHkYAyABKA4yFS5ub2Rla2VlcC52MS5TZXZlcml0eSIlChdHZXRWdWxuZXJhYmlsaXR5UmVxdWVzdBIKCgJpZBgBIAEoCSKeAQoYR2V0VnVsbmVyYWJpbGl0eVJlc3BvbnNlEiwKBnBsYWNlcxgBIAMoCzIcLm5vZGVrZWVwLnYxLlZ1bG5lcmFibGVQbGFjZRITCgtkZXNjcmlwdGlvbhgCIAEoCRINCgVsaW5rcxgDIAMoCRIwCgxwdWJsaXNoX3RpbWUYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIqcCCg9WdWxuZXJhYmxlUGxhY2USMQoNdnVsbmVyYWJpbGl0eRgBIAEoCzIaLm5vZGVrZWVwLnYxLlZ1bG5lcmFiaWxpdHkSJwoGdGFyZ2V0GAIgASgLMhcubm9kZWtlZXAudjEuU2NhblRhcmdldBIhCgVwYXRjaBgDIAEoCzISLm5vZGVrZWVwLnYxLlBhdGNoEjQKCGFjY2VwdGVkGAQgASgLMiIubm9kZWtlZXAudjEuQWNjZXB0ZWRWdWxuZXJhYmlsaXR5Eg0KBXBhcnRzGAUgAygJEg0KBWhvc3RzGAYgAygJEgwKBHJvb3QYByABKAgSMwoPZmlyc3Rfc2Vlbl90aW1lGAggASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCIuCgRTY2FuEg8KB3RhcmdldHMYASADKAkSFQoNdmVyc2lvbnNfb25seRgCIAEoCCIhCgxBcHBseVBhdGNoZXMSEQoJcGF0Y2hfaWRzGAEgAygJIiIKD1Jlc3RvcmVQYWNrYWdlcxIPCgdrZXB0X2lkGAEgASgJIjIKDlJlc3RvcmVSZWxlYXNlEg8KB3NlcnZpY2UYASABKAkSDwoHdmVyc2lvbhgCIAEoBSJyChNBY2NlcHRWdWxuZXJhYmlsaXR5EgoKAmlkGAEgASgJEg8KB3RhcmdldHMYAiADKAkSDgoGcmVhc29uGAMgASgJEi4KCnVudGlsX3RpbWUYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIsEBChVBY2NlcHRlZFZ1bG5lcmFiaWxpdHkSCgoCaWQYASABKAkSDgoGdGFyZ2V0GAIgASgJEhQKDHRhcmdldF90aXRsZRgDIAEoCRIOCgZyZWFzb24YBCABKAkSDQoFYWN0b3IYBSABKAkSLgoKdW50aWxfdGltZRgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASJwoIc2V2ZXJpdHkYByABKA4yFS5ub2Rla2VlcC52MS5TZXZlcml0eSp1CghTZXZlcml0eRIYChRTRVZFUklUWV9VTlNQRUNJRklFRBAAEhAKDFNFVkVSSVRZX0xPVxABEhMKD1NFVkVSSVRZX01FRElVTRACEhEKDVNFVkVSSVRZX0hJR0gQAxIVChFTRVZFUklUWV9DUklUSUNBTBAEKlgKBVJlYWNoEhUKEVJFQUNIX1VOU1BFQ0lGSUVEEAASFAoQUkVBQ0hfQ09OVEFJTkVSUxABEg4KClJFQUNIX0hPTUUQAhISCg5SRUFDSF9JTlRFUk5FVBADKokBCgpUYXJnZXRLaW5kEhsKF1RBUkdFVF9LSU5EX1VOU1BFQ0lGSUVEEAASFAoQVEFSR0VUX0tJTkRfTk9ERRABEhgKFFRBUkdFVF9LSU5EX1BMQVRGT1JNEAISEwoPVEFSR0VUX0tJTkRfQVBQEAMSGQoVVEFSR0VUX0tJTkRfQ09OVEFJTkVSEAQqjQEKCVBhdGNoS2luZBIaChZQQVRDSF9LSU5EX1VOU1BFQ0lGSUVEEAASFgoSUEFUQ0hfS0lORF9QQUNLQUdFEAESFgoSUEFUQ0hfS0lORF9WRVJTSU9OEAISFgoSUEFUQ0hfS0lORF9SRUJVSUxEEAMSHAoYUEFUQ0hfS0lORF9JTUFHRV9QQUNLQUdFEARCRVpDZ2l0aHViLmNvbS9tYnJvc2VuYmVyZy9ub2Rla2VlcC9pbnRlcm5hbC9nZW4vbm9kZWtlZXAvdjE7bm9kZWtlZXB2MWIGcHJvdG8z", [file_google_protobuf_timestamp]);
+  fileDesc("Chpub2Rla2VlcC92MS9zZWN1cml0eS5wcm90bxILbm9kZWtlZXAudjEiGAoWTGlzdFNjYW5UYXJnZXRzUmVxdWVzdCJDChdMaXN0U2NhblRhcmdldHNSZXNwb25zZRIoCgd0YXJnZXRzGAEgAygLMhcubm9kZWtlZXAudjEuU2NhblRhcmdldCIbChlHZXRTZWN1cml0eVN1bW1hcnlSZXF1ZXN0ItABChpHZXRTZWN1cml0eVN1bW1hcnlSZXNwb25zZRIoCgd0YXJnZXRzGAEgAygLMhcubm9kZWtlZXAudjEuU2NhblRhcmdldBIXCg92dWxuZXJhYmlsaXRpZXMYAiABKAUSDwoHZml4YWJsZRgDIAEoBRIUCgxub2RlX3BhdGNoZXMYBCABKAUSGQoRY29udGFpbmVyX3BhdGNoZXMYBSABKAUSLQoJc2Nhbl90aW1lGAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCIcChpMaXN0VnVsbmVyYWJpbGl0aWVzUmVxdWVzdCKGAgobTGlzdFZ1bG5lcmFiaWxpdGllc1Jlc3BvbnNlEigKB3RhcmdldHMYASADKAsyFy5ub2Rla2VlcC52MS5TY2FuVGFyZ2V0EjMKD3Z1bG5lcmFiaWxpdGllcxgCIAMoCzIaLm5vZGVrZWVwLnYxLlZ1bG5lcmFiaWxpdHkSIwoHcGF0Y2hlcxgDIAMoCzISLm5vZGVrZWVwLnYxLlBhdGNoEjQKCGFjY2VwdGVkGAQgAygLMiIubm9kZWtlZXAudjEuQWNjZXB0ZWRWdWxuZXJhYmlsaXR5Ei0KCXNjYW5fdGltZRgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAitgIKClNjYW5UYXJnZXQSCgoCaWQYASABKAkSDQoFdGl0bGUYAiABKAkSEQoJd29ya2xvYWRzGAMgAygJEhIKCmNvbnRhaW5lcnMYBCADKAkSIQoFcmVhY2gYBSABKA4yEi5ub2Rla2VlcC52MS5SZWFjaBItCglzY2FuX3RpbWUYBiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg8KB3Byb2JsZW0YByABKAkSEAoIcGFja2FnZXMYCCABKAUSJQoEa2luZBgJIAEoDjIXLm5vZGVrZWVwLnYxLlRhcmdldEtpbmQSDQoFaW1hZ2UYCiABKAkSEAoIY3JpdGljYWwYCyABKAUSDAoEaGlnaBgMIAEoBRIOCgZtZWRpdW0YDSABKAUSCwoDbG93GA4gASgFIoACCg1WdWxuZXJhYmlsaXR5EgoKAmlkGAEgASgJEg0KBXRpdGxlGAIgASgJEg4KBnRhcmdldBgDIAEoCRIPCgdwYWNrYWdlGAQgASgJEhEKCWluc3RhbGxlZBgFIAEoCRINCgVmaXhlZBgGIAEoCRIPCgdyZWZ1c2VkGAcgASgIEicKCHNldmVyaXR5GAggASgOMhUubm9kZWtlZXAudjEuU2V2ZXJpdHkSDQoFc2NvcmUYCSABKAESEQoJZXhwbG9pdGVkGAogASgIEhIKCmxpa2VsaWhvb2QYCyABKAESDwoHbGlicmFyeRgMIAEoCBIQCghwYXRjaF9pZBgNIAEoCSLRAQoFUGF0Y2gSCgoCaWQYASABKAkSDQoFdGl0bGUYAiABKAkSDgoGdGFyZ2V0GAMgASgJEgwKBGZyb20YBCABKAkSCgoCdG8YBSABKAkSJAoEa2luZBgGIAEoDjIWLm5vZGVrZWVwLnYxLlBhdGNoS2luZBIQCghjcml0aWNhbBgHIAEoBRIMCgRoaWdoGAggASgFEg4KBm1lZGl1bRgJIAEoBRILCgNsb3cYCiABKAUSEQoJZXhwbG9pdGVkGAsgASgIEg0KBW1ham9yGAwgASgIIlkKE0Nsb3NlZFZ1bG5lcmFiaWxpdHkSCgoCaWQYASABKAkSDQoFdGl0bGUYAiABKAkSJwoIc2V2ZXJpdHkYAyABKA4yFS5ub2Rla2VlcC52MS5TZXZlcml0eSIlChdHZXRWdWxuZXJhYmlsaXR5UmVxdWVzdBIKCgJpZBgBIAEoCSKeAQoYR2V0VnVsbmVyYWJpbGl0eVJlc3BvbnNlEiwKBnBsYWNlcxgBIAMoCzIcLm5vZGVrZWVwLnYxLlZ1bG5lcmFibGVQbGFjZRITCgtkZXNjcmlwdGlvbhgCIAEoCRINCgVsaW5rcxgDIAMoCRIwCgxwdWJsaXNoX3RpbWUYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIqcCCg9WdWxuZXJhYmxlUGxhY2USMQoNdnVsbmVyYWJpbGl0eRgBIAEoCzIaLm5vZGVrZWVwLnYxLlZ1bG5lcmFiaWxpdHkSJwoGdGFyZ2V0GAIgASgLMhcubm9kZWtlZXAudjEuU2NhblRhcmdldBIhCgVwYXRjaBgDIAEoCzISLm5vZGVrZWVwLnYxLlBhdGNoEjQKCGFjY2VwdGVkGAQgASgLMiIubm9kZWtlZXAudjEuQWNjZXB0ZWRWdWxuZXJhYmlsaXR5Eg0KBXBhcnRzGAUgAygJEg0KBWhvc3RzGAYgAygJEgwKBHJvb3QYByABKAgSMwoPZmlyc3Rfc2Vlbl90aW1lGAggASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCIuCgRTY2FuEg8KB3RhcmdldHMYASADKAkSFQoNdmVyc2lvbnNfb25seRgCIAEoCCIhCgxBcHBseVBhdGNoZXMSEQoJcGF0Y2hfaWRzGAEgAygJIiIKD1Jlc3RvcmVQYWNrYWdlcxIPCgdrZXB0X2lkGAEgASgJIjIKDlJlc3RvcmVSZWxlYXNlEg8KB3NlcnZpY2UYASABKAkSDwoHdmVyc2lvbhgCIAEoBSJyChNBY2NlcHRWdWxuZXJhYmlsaXR5EgoKAmlkGAEgASgJEg8KB3RhcmdldHMYAiADKAkSDgoGcmVhc29uGAMgASgJEi4KCnVudGlsX3RpbWUYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIsEBChVBY2NlcHRlZFZ1bG5lcmFiaWxpdHkSCgoCaWQYASABKAkSDgoGdGFyZ2V0GAIgASgJEhQKDHRhcmdldF90aXRsZRgDIAEoCRIOCgZyZWFzb24YBCABKAkSDQoFYWN0b3IYBSABKAkSLgoKdW50aWxfdGltZRgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASJwoIc2V2ZXJpdHkYByABKA4yFS5ub2Rla2VlcC52MS5TZXZlcml0eSp1CghTZXZlcml0eRIYChRTRVZFUklUWV9VTlNQRUNJRklFRBAAEhAKDFNFVkVSSVRZX0xPVxABEhMKD1NFVkVSSVRZX01FRElVTRACEhEKDVNFVkVSSVRZX0hJR0gQAxIVChFTRVZFUklUWV9DUklUSUNBTBAEKlgKBVJlYWNoEhUKEVJFQUNIX1VOU1BFQ0lGSUVEEAASFAoQUkVBQ0hfQ09OVEFJTkVSUxABEg4KClJFQUNIX0hPTUUQAhISCg5SRUFDSF9JTlRFUk5FVBADKokBCgpUYXJnZXRLaW5kEhsKF1RBUkdFVF9LSU5EX1VOU1BFQ0lGSUVEEAASFAoQVEFSR0VUX0tJTkRfTk9ERRABEhgKFFRBUkdFVF9LSU5EX1BMQVRGT1JNEAISEwoPVEFSR0VUX0tJTkRfQVBQEAMSGQoVVEFSR0VUX0tJTkRfQ09OVEFJTkVSEAQqjQEKCVBhdGNoS2luZBIaChZQQVRDSF9LSU5EX1VOU1BFQ0lGSUVEEAASFgoSUEFUQ0hfS0lORF9QQUNLQUdFEAESFgoSUEFUQ0hfS0lORF9WRVJTSU9OEAISFgoSUEFUQ0hfS0lORF9SRUJVSUxEEAMSHAoYUEFUQ0hfS0lORF9JTUFHRV9QQUNLQUdFEARCRVpDZ2l0aHViLmNvbS9tYnJvc2VuYmVyZy9ub2Rla2VlcC9pbnRlcm5hbC9nZW4vbm9kZWtlZXAvdjE7bm9kZWtlZXB2MWIGcHJvdG8z", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message nodekeep.v1.ListScanTargetsRequest
@@ -47,6 +47,69 @@ export const ListScanTargetsResponseSchema: GenMessage<ListScanTargetsResponse> 
   messageDesc(file_nodekeep_v1_security, 1);
 
 /**
+ * @generated from message nodekeep.v1.GetSecuritySummaryRequest
+ */
+export type GetSecuritySummaryRequest = Message<"nodekeep.v1.GetSecuritySummaryRequest"> & {
+};
+
+/**
+ * Describes the message nodekeep.v1.GetSecuritySummaryRequest.
+ * Use `create(GetSecuritySummaryRequestSchema)` to create a new message.
+ */
+export const GetSecuritySummaryRequestSchema: GenMessage<GetSecuritySummaryRequest> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_security, 2);
+
+/**
+ * GetSecuritySummaryResponse has only numbers.
+ *
+ * @generated from message nodekeep.v1.GetSecuritySummaryResponse
+ */
+export type GetSecuritySummaryResponse = Message<"nodekeep.v1.GetSecuritySummaryResponse"> & {
+  /**
+   * The node comes first.
+   *
+   * @generated from field: repeated nodekeep.v1.ScanTarget targets = 1;
+   */
+  targets: ScanTarget[];
+
+  /**
+   * @generated from field: int32 vulnerabilities = 2;
+   */
+  vulnerabilities: number;
+
+  /**
+   * Vulnerabilities that a patch closes.
+   *
+   * @generated from field: int32 fixable = 3;
+   */
+  fixable: number;
+
+  /**
+   * @generated from field: int32 node_patches = 4;
+   */
+  nodePatches: number;
+
+  /**
+   * @generated from field: int32 container_patches = 5;
+   */
+  containerPatches: number;
+
+  /**
+   * Absent if nobody has looked yet.
+   *
+   * @generated from field: google.protobuf.Timestamp scan_time = 6;
+   */
+  scanTime?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message nodekeep.v1.GetSecuritySummaryResponse.
+ * Use `create(GetSecuritySummaryResponseSchema)` to create a new message.
+ */
+export const GetSecuritySummaryResponseSchema: GenMessage<GetSecuritySummaryResponse> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_security, 3);
+
+/**
  * @generated from message nodekeep.v1.ListVulnerabilitiesRequest
  */
 export type ListVulnerabilitiesRequest = Message<"nodekeep.v1.ListVulnerabilitiesRequest"> & {
@@ -57,7 +120,7 @@ export type ListVulnerabilitiesRequest = Message<"nodekeep.v1.ListVulnerabilitie
  * Use `create(ListVulnerabilitiesRequestSchema)` to create a new message.
  */
 export const ListVulnerabilitiesRequestSchema: GenMessage<ListVulnerabilitiesRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_security, 2);
+  messageDesc(file_nodekeep_v1_security, 4);
 
 /**
  * @generated from message nodekeep.v1.ListVulnerabilitiesResponse
@@ -102,7 +165,7 @@ export type ListVulnerabilitiesResponse = Message<"nodekeep.v1.ListVulnerabiliti
  * Use `create(ListVulnerabilitiesResponseSchema)` to create a new message.
  */
 export const ListVulnerabilitiesResponseSchema: GenMessage<ListVulnerabilitiesResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_security, 3);
+  messageDesc(file_nodekeep_v1_security, 5);
 
 /**
  * ScanTarget is the node, or an image that runs on it.
@@ -198,7 +261,7 @@ export type ScanTarget = Message<"nodekeep.v1.ScanTarget"> & {
  * Use `create(ScanTargetSchema)` to create a new message.
  */
 export const ScanTargetSchema: GenMessage<ScanTarget> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_security, 4);
+  messageDesc(file_nodekeep_v1_security, 6);
 
 /**
  * @generated from message nodekeep.v1.Vulnerability
@@ -293,7 +356,7 @@ export type Vulnerability = Message<"nodekeep.v1.Vulnerability"> & {
  * Use `create(VulnerabilitySchema)` to create a new message.
  */
 export const VulnerabilitySchema: GenMessage<Vulnerability> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_security, 5);
+  messageDesc(file_nodekeep_v1_security, 7);
 
 /**
  * Patch is a newer version of one thing.
@@ -377,7 +440,7 @@ export type Patch = Message<"nodekeep.v1.Patch"> & {
  * Use `create(PatchSchema)` to create a new message.
  */
 export const PatchSchema: GenMessage<Patch> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_security, 6);
+  messageDesc(file_nodekeep_v1_security, 8);
 
 /**
  * @generated from message nodekeep.v1.ClosedVulnerability
@@ -404,7 +467,7 @@ export type ClosedVulnerability = Message<"nodekeep.v1.ClosedVulnerability"> & {
  * Use `create(ClosedVulnerabilitySchema)` to create a new message.
  */
 export const ClosedVulnerabilitySchema: GenMessage<ClosedVulnerability> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_security, 7);
+  messageDesc(file_nodekeep_v1_security, 9);
 
 /**
  * @generated from message nodekeep.v1.GetVulnerabilityRequest
@@ -421,7 +484,7 @@ export type GetVulnerabilityRequest = Message<"nodekeep.v1.GetVulnerabilityReque
  * Use `create(GetVulnerabilityRequestSchema)` to create a new message.
  */
 export const GetVulnerabilityRequestSchema: GenMessage<GetVulnerabilityRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_security, 8);
+  messageDesc(file_nodekeep_v1_security, 10);
 
 /**
  * @generated from message nodekeep.v1.GetVulnerabilityResponse
@@ -455,7 +518,7 @@ export type GetVulnerabilityResponse = Message<"nodekeep.v1.GetVulnerabilityResp
  * Use `create(GetVulnerabilityResponseSchema)` to create a new message.
  */
 export const GetVulnerabilityResponseSchema: GenMessage<GetVulnerabilityResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_security, 9);
+  messageDesc(file_nodekeep_v1_security, 11);
 
 /**
  * @generated from message nodekeep.v1.VulnerablePlace
@@ -517,7 +580,7 @@ export type VulnerablePlace = Message<"nodekeep.v1.VulnerablePlace"> & {
  * Use `create(VulnerablePlaceSchema)` to create a new message.
  */
 export const VulnerablePlaceSchema: GenMessage<VulnerablePlace> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_security, 10);
+  messageDesc(file_nodekeep_v1_security, 12);
 
 /**
  * Scan looks for vulnerabilities and for patches. It changes nothing.
@@ -545,7 +608,7 @@ export type Scan = Message<"nodekeep.v1.Scan"> & {
  * Use `create(ScanSchema)` to create a new message.
  */
 export const ScanSchema: GenMessage<Scan> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_security, 11);
+  messageDesc(file_nodekeep_v1_security, 13);
 
 /**
  * ApplyPatches installs patches.
@@ -564,7 +627,7 @@ export type ApplyPatches = Message<"nodekeep.v1.ApplyPatches"> & {
  * Use `create(ApplyPatchesSchema)` to create a new message.
  */
 export const ApplyPatchesSchema: GenMessage<ApplyPatches> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_security, 12);
+  messageDesc(file_nodekeep_v1_security, 14);
 
 /**
  * RestorePackages brings back the packages of the node that a patch has replaced.
@@ -583,7 +646,7 @@ export type RestorePackages = Message<"nodekeep.v1.RestorePackages"> & {
  * Use `create(RestorePackagesSchema)` to create a new message.
  */
 export const RestorePackagesSchema: GenMessage<RestorePackages> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_security, 13);
+  messageDesc(file_nodekeep_v1_security, 15);
 
 /**
  * RestoreRelease brings back an older release of a service of the platform.
@@ -609,7 +672,7 @@ export type RestoreRelease = Message<"nodekeep.v1.RestoreRelease"> & {
  * Use `create(RestoreReleaseSchema)` to create a new message.
  */
 export const RestoreReleaseSchema: GenMessage<RestoreRelease> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_security, 14);
+  messageDesc(file_nodekeep_v1_security, 16);
 
 /**
  * AcceptVulnerability takes the risk of a vulnerability for a while.
@@ -643,7 +706,7 @@ export type AcceptVulnerability = Message<"nodekeep.v1.AcceptVulnerability"> & {
  * Use `create(AcceptVulnerabilitySchema)` to create a new message.
  */
 export const AcceptVulnerabilitySchema: GenMessage<AcceptVulnerability> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_security, 15);
+  messageDesc(file_nodekeep_v1_security, 17);
 
 /**
  * @generated from message nodekeep.v1.AcceptedVulnerability
@@ -692,7 +755,7 @@ export type AcceptedVulnerability = Message<"nodekeep.v1.AcceptedVulnerability">
  * Use `create(AcceptedVulnerabilitySchema)` to create a new message.
  */
 export const AcceptedVulnerabilitySchema: GenMessage<AcceptedVulnerability> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_security, 16);
+  messageDesc(file_nodekeep_v1_security, 18);
 
 /**
  * @generated from enum nodekeep.v1.Severity

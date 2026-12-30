@@ -422,9 +422,6 @@ func (s *service) StartJobs(ctx context.Context) error {
 	if s.Changes.Locked(jobLock, scanLock) {
 		return nil
 	}
-	if err := s.followVersion(ctx); err != nil {
-		return err
-	}
 	list, err := s.jobs(ctx)
 	if err != nil {
 		return err

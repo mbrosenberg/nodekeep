@@ -21,8 +21,16 @@ message GetReleaseResponse {
 
 // UpdateNodekeep replaces Nodekeep itself with another version.
 message UpdateNodekeep {
-  // Empty to bring only the platform to the version of the agent.
   string version = 1;
+}
+
+// FollowVersion brings the platform to the version of the agent. It is also the rest of an
+// update after the new agent has started.
+message FollowVersion {
+  // The version that has to run. Empty for any.
+  string version = 1;
+  // The version that comes back if the platform does not start. Empty for none.
+  string back_to = 2;
 }
 
 message ExportSettingsRequest {}

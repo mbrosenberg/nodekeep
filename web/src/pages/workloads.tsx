@@ -58,7 +58,7 @@ const columns = (kind: string): Column<Row>[] => [
         <span className="block">
           <Name workload={workload} />
           <span className="text-muted block break-all">
-            {workload.description || [workload.hosts[0], count(workload.containers.length, 'container')].filter(Boolean).join(', ')}
+            {workload.description || [workload.routes[0]?.host, count(workload.containers.length, 'container')].filter(Boolean).join(', ')}
           </span>
         </span>
       ),
@@ -96,7 +96,7 @@ const columns = (kind: string): Column<Row>[] => [
 const keyOf = (row: Row) => `${row.workload.name}/${row.container?.name ?? ''}`
 
 export function AppsPage() {
-  const workloads = useWorkloads()
+  const workloads = useWorkloads({ usage: true })
   return (
     <Page title="Apps" text="What you host. Each app has one or more containers." actions={<ButtonLink word="Add app" to="/add-app" />}>
       <Load from={workloads}>
@@ -107,7 +107,7 @@ export function AppsPage() {
 }
 
 export function PlatformPage() {
-  const workloads = useWorkloads()
+  const workloads = useWorkloads({ usage: true })
   return (
     <Page title="Platform" text="The services your apps need. Nodekeep installs them and keeps them running.">
       <Load from={workloads}>

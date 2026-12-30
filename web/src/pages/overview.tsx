@@ -1,13 +1,13 @@
 import { Link, type LinkProps } from '@tanstack/react-router'
-import type { ReactNode } from 'react'
 import { api, Topic, useCall } from '../api'
 import type { GetBackupsResponse } from '../gen/nodekeep/v1/backup_pb'
 import type { GetFirewallResponse } from '../gen/nodekeep/v1/firewall_pb'
-import { type ListVulnerabilitiesResponse, PatchKind } from '../gen/nodekeep/v1/security_pb'
+import type { GetSecuritySummaryResponse } from '../gen/nodekeep/v1/security_pb'
 import type { ListWorkloadsResponse } from '../gen/nodekeep/v1/workload_pb'
 import { ButtonLink } from '../ui/action'
 import { count, sum, when } from '../ui/format'
 import { Empty, Load, Page, Section, type Tone } from '../ui/parts'
+import { toneTexts } from '../ui/tone'
 import { stateOf } from './container-state'
 import { Exposure } from './exposure'
 import { FirstSteps } from './first-steps'
@@ -17,8 +17,8 @@ import { Usage } from './usage'
 import { newestOf, testedOf, useBackups } from './use-backups'
 import { useFirewall } from './use-firewall'
 import { useNode } from './use-node'
-import { useWorkloads } from './use-workloads'
-import { useSecurity } from './vulnerabilities'
+import { allContainers, useWorkloads } from './use-workloads'
+import { useSecuritySummary } from './vulnerabilities'
 
 export function OverviewPage() {
   const node = useNode().data
@@ -44,7 +44,7 @@ interface Fact {
 
 function Strip() {
   const workloads = useWorkloads().data
-  const security = useSecurity().data
+  const security = useSecuritySummary().data
   const firewall = useFirewall().data
   const backups = useBackups().data
   return (
@@ -58,45 +58,45 @@ function Strip() {
   )
 }
 
-const looks: Partial<Record<Tone, string>> = { critical: 'text-critical', high: 'text-high' }
-
 function Tile({ title, link, fact }: { title: string; link: LinkProps; fact?: Fact }) {
   return (
     <Link {...link} className="border-line hover:bg-raised -mt-px -ml-px flex min-h-26 flex-col gap-0.5 border-t border-l px-4 py-3">
       <span className="text-muted text-xs">{title}</span>
-      <span className={`font-sans text-xl font-semibold ${(fact?.tone && looks[fact.tone]) ?? ''}`}>{fact?.value ?? '…'}</span>
+      <span className={`font-sans text-xl font-semibold ${fact?.tone ? toneTexts[fact.tone] : ''}`}>{fact?.value ?? '…'}</span>
       <span className="text-muted text-xs">{fact?.text}</span>
     </Link>
   )
 }
 
-function containers({ apps, platform, unmanaged }: ListWorkloadsResponse): Fact {
-  const all = [...platform, ...apps].flatMap((workload) => workload.containers).concat(unmanaged)
-  const bad = all.map((container) => ({ name: container.name, ...stateOf(container) })).filter((state) => state.tone === 'critical')
+function containers(workloads: ListWorkloadsResponse): Fact {
+  const all = allContainers(workloads)
+  const broken = [
+    ...[...workloads.platform, ...workloads.apps].filter(({ problem }) => problem).map(({ title }) => title),
+    ...workloads.unmanaged.filter((container) => stateOf(container).tone === 'critical').map(({ name }) => name),
+  ]
   const stopped = all.filter((container) => stateOf(container).tone === 'muted').length
   return {
     value: `${all.length - stopped} of ${all.length}`,
-    text: bad[0] ? `${bad[0].name} is ${bad[0].text}${bad.length > 1 ? `, and ${bad.length - 1} more` : ''}` : stopped > 0 ? `${stopped} stopped` : 'All of them run',
-    tone: bad.length > 0 ? 'critical' : undefined,
+    text: broken[0] ? `${broken[0]}${broken.length > 1 ? ` and ${broken.length - 1} more do` : ' does'} not work` : stopped > 0 ? `${stopped} stopped` : 'All of them run',
+    tone: broken.length > 0 ? 'critical' : undefined,
   }
 }
 
-function vulnerabilities({ targets, vulnerabilities, scanTime }: ListVulnerabilitiesResponse): Fact {
+function vulnerabilities({ targets, vulnerabilities, fixable, scanTime }: GetSecuritySummaryResponse): Fact {
   if (!scanTime) return { value: 'Unknown', text: 'Nobody has looked yet' }
   const critical = sum(targets.map((target) => target.critical))
   const high = sum(targets.map((target) => target.high))
-  const fixable = vulnerabilities.filter((vulnerability) => vulnerability.patchId).length
   return {
-    value: String(vulnerabilities.length),
+    value: String(vulnerabilities),
     text: `${critical > 0 ? `${critical} critical` : `${high} high`}, ${fixable} with a patch`,
     tone: critical > 0 ? 'critical' : high > 0 ? 'high' : undefined,
   }
 }
 
-function patches({ patches, scanTime }: ListVulnerabilitiesResponse): Fact {
+function patches({ nodePatches, containerPatches, scanTime }: GetSecuritySummaryResponse): Fact {
   if (!scanTime) return { value: 'Unknown', text: 'Nobody has looked yet' }
-  const node = patches.filter((patch) => patch.kind === PatchKind.PACKAGE).length
-  return { value: String(patches.length), text: patches.length === 0 ? 'Everything is up to date' : `${node} for the node, ${patches.length - node} for containers` }
+  const all = nodePatches + containerPatches
+  return { value: String(all), text: all === 0 ? 'Everything is up to date' : `${nodePatches} for the node, ${containerPatches} for containers` }
 }
 
 function wall({ on, refused }: GetFirewallResponse): Fact {
@@ -117,9 +117,7 @@ function Changes() {
   const history = useCall(['history', 'latest'], (signal) => api.listHistory({ pageSize: 6 }, { signal }), { topics: [Topic.RUNS] })
   return (
     <Section title="What changed" actions={<ButtonLink word="Show all" label="Show the whole history" to="/history" />}>
-      <Load from={history}>{({ entries }) => (entries.length === 0 ? <Empty>Nothing yet.</Empty> : <EntryList>{entries.map((entry, index) => <Entry key={index} entry={entry} dated />)}</EntryList>)}</Load>
+      <Load from={history}>{({ entries }) => (entries.length === 0 ? <Empty>Nothing yet.</Empty> : <ul className="card">{entries.map((entry, index) => <Entry key={index} entry={entry} dated />)}</ul>)}</Load>
     </Section>
   )
 }
-
-const EntryList = ({ children }: { children: ReactNode }) => <ul className="card">{children}</ul>

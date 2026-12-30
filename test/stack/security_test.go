@@ -27,6 +27,15 @@ func (b *browser) scan(request *nodekeepv1.Scan) (*nodekeepv1.Run, []string) {
 	return b.look(&nodekeepv1.Change{Change: &nodekeepv1.Change_Scan{Scan: request}})
 }
 
+func (b *browser) summary() *nodekeepv1.GetSecuritySummaryResponse {
+	b.Helper()
+	response, err := b.api.GetSecuritySummary(b.Context(), connect.NewRequest(&nodekeepv1.GetSecuritySummaryRequest{}))
+	if err != nil {
+		b.Fatal(err)
+	}
+	return response.Msg
+}
+
 func applyPatches(ids ...string) *nodekeepv1.Change {
 	return &nodekeepv1.Change{Change: &nodekeepv1.Change_ApplyPatches{ApplyPatches: &nodekeepv1.ApplyPatches{PatchIds: ids}}}
 }
@@ -50,6 +59,23 @@ func patchIDs(response *nodekeepv1.ListVulnerabilitiesResponse) []string {
 		ids = append(ids, patch.GetId())
 	}
 	return ids
+}
+
+// TestSummary checks that the numbers are those of the whole list.
+func TestSummary(t *testing.T) {
+	_, b := admin(t)
+	b.scan(&nodekeepv1.Scan{})
+	all, got := b.security(), b.summary()
+	fixable := 0
+	for _, item := range all.GetVulnerabilities() {
+		if item.GetPatchId() != "" {
+			fixable++
+		}
+	}
+	if len(all.GetVulnerabilities()) == 0 || int(got.GetVulnerabilities()) != len(all.GetVulnerabilities()) || int(got.GetFixable()) != fixable ||
+		int(got.GetNodePatches()+got.GetContainerPatches()) != len(all.GetPatches()) || len(got.GetTargets()) != len(all.GetTargets()) || got.GetScanTime() == nil {
+		t.Errorf("summary = %v", got)
+	}
 }
 
 func TestScan(t *testing.T) {

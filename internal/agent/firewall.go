@@ -207,7 +207,7 @@ func (s *service) GetFirewall(ctx context.Context, _ *connect.Request[nodekeepv1
 		work     sync.WaitGroup
 	)
 	work.Go(func() { seen, problems[0] = s.Firewall.Seen(ctx) })
-	work.Go(func() { response.Ports, problems[1] = s.openPorts(ctx, rules) })
+	work.Go(func() { response.Ports, problems[1] = s.openPorts(ctx, state) })
 	if !state.On {
 		work.Go(func() { response.Others, problems[2] = s.Firewall.Others(ctx) })
 	}
@@ -230,7 +230,7 @@ func (s *service) GetFirewall(ctx context.Context, _ *connect.Request[nodekeepv1
 
 // openPorts returns where containers and programs wait for other devices, and which rules
 // let somebody reach them.
-func (s *service) openPorts(ctx context.Context, rules []firewall.Rule) ([]*nodekeepv1.OpenPort, error) {
+func (s *service) openPorts(ctx context.Context, state firewallState) ([]*nodekeepv1.OpenPort, error) {
 	containers, err := s.Docker.List(ctx)
 	if err != nil {
 		return nil, err
@@ -239,9 +239,10 @@ func (s *service) openPorts(ctx context.Context, rules []firewall.Rule) ([]*node
 	if err != nil {
 		return nil, err
 	}
+	rules := state.all()
 	var ports []*nodekeepv1.OpenPort
 	add := func(owner string, container bool, port uint16, protocol string) {
-		item := &nodekeepv1.OpenPort{Owner: owner, Container: container, Port: uint32(port), Protocol: protocolNames[protocol]}
+		item := &nodekeepv1.OpenPort{Owner: owner, Container: container, Port: uint32(port), Protocol: protocolNames[protocol], Reach: state.reach(port, protocol)}
 		for _, rule := range firewall.Admitting(rules, port, protocol) {
 			item.AllowedBy = append(item.AllowedBy, rule.Title)
 		}
@@ -355,7 +356,7 @@ func (s *service) planSetFirewall(ctx context.Context, user store.User, c *nodek
 
 // closingPorts says what nobody reaches any more with the firewall.
 func (s *service) closingPorts(ctx context.Context, state firewallState) ([]string, error) {
-	ports, err := s.openPorts(ctx, state.all())
+	ports, err := s.openPorts(ctx, state)
 	if err != nil {
 		return nil, err
 	}

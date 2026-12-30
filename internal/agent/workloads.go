@@ -28,6 +28,37 @@ type workload struct {
 
 func (w workload) canStop() bool { return w.service == nil || !w.service.Essential }
 
+// problem says why the workload does not work. It is empty if it does, or if somebody has
+// stopped it.
+func (w workload) problem() string {
+	if !w.canStop() && len(w.containers) == 0 {
+		return "It has no container."
+	}
+	for _, container := range w.containers {
+		if reason := problemWith(container); reason != "" {
+			return reason
+		}
+		if !w.canStop() && !runs(container) {
+			return "The container " + container.Name + " does not run."
+		}
+	}
+	return ""
+}
+
+// problemWith says why a container does not work although it should. One that has ended may
+// have been stopped on purpose.
+func problemWith(c docker.Container) string {
+	switch {
+	case c.State == "restarting":
+		return "The container " + c.Name + " ends again and again."
+	case c.State == "dead":
+		return "Docker cannot remove the container " + c.Name + "."
+	case runs(c) && c.Health == "unhealthy":
+		return "The health check of the container " + c.Name + " fails."
+	}
+	return ""
+}
+
 // group sorts containers into workloads. The platform comes in the order of its start,
 // and the rest by name. Nobody manages a container that belongs to neither.
 func (s *service) group(ctx context.Context, containers []docker.Container) (apps, services []workload, unmanaged []docker.Container, err error) {
@@ -62,8 +93,12 @@ func titleOf(name string) string {
 	return text.Capitalize(strings.NewReplacer("-", " ", "_", " ").Replace(name))
 }
 
-func (s *service) ListWorkloads(ctx context.Context, _ *connect.Request[nodekeepv1.ListWorkloadsRequest]) (*connect.Response[nodekeepv1.ListWorkloadsResponse], error) {
-	containers, err := s.Docker.Containers(ctx)
+func (s *service) ListWorkloads(ctx context.Context, req *connect.Request[nodekeepv1.ListWorkloadsRequest]) (*connect.Response[nodekeepv1.ListWorkloadsResponse], error) {
+	list := s.Docker.List
+	if req.Msg.GetUsage() {
+		list = s.Docker.Containers
+	}
+	containers, err := list(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +115,7 @@ func (s *service) ListWorkloads(ctx context.Context, _ *connect.Request[nodekeep
 		item := workloadToProto(app)
 		for _, route := range routes {
 			if route.App == app.name {
-				item.Hosts = append(item.Hosts, route.Host)
+				item.Routes = append(item.Routes, routeToProto(route))
 			}
 		}
 		response.Apps = append(response.Apps, item)
@@ -92,7 +127,7 @@ func (s *service) ListWorkloads(ctx context.Context, _ *connect.Request[nodekeep
 }
 
 func workloadToProto(w workload) *nodekeepv1.Workload {
-	result := &nodekeepv1.Workload{Name: w.name, Title: w.title, Containers: containersToProto(w.containers), CanStop: w.canStop()}
+	result := &nodekeepv1.Workload{Name: w.name, Title: w.title, Containers: containersToProto(w.containers), CanStop: w.canStop(), Problem: w.problem()}
 	if w.service != nil {
 		result.Description = w.service.Description
 	}

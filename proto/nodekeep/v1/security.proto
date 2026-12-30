@@ -13,6 +13,21 @@ message ListScanTargetsResponse {
   repeated ScanTarget targets = 1;
 }
 
+message GetSecuritySummaryRequest {}
+
+// GetSecuritySummaryResponse has only numbers.
+message GetSecuritySummaryResponse {
+  // The node comes first.
+  repeated ScanTarget targets = 1;
+  int32 vulnerabilities = 2;
+  // Vulnerabilities that a patch closes.
+  int32 fixable = 3;
+  int32 node_patches = 4;
+  int32 container_patches = 5;
+  // Absent if nobody has looked yet.
+  google.protobuf.Timestamp scan_time = 6;
+}
+
 message ListVulnerabilitiesRequest {}
 
 message ListVulnerabilitiesResponse {

@@ -23,15 +23,20 @@ func (b *browser) firewall() *nodekeepv1.GetFirewallResponse {
 	return response.Msg
 }
 
-func (b *browser) allowedBy(port uint32) []string {
+func (b *browser) open(port uint32) *nodekeepv1.OpenPort {
 	b.Helper()
 	for _, open := range b.firewall().GetPorts() {
 		if open.GetPort() == port {
-			return open.GetAllowedBy()
+			return open
 		}
 	}
 	b.Errorf("nothing waits at port %d", port)
 	return nil
+}
+
+func (b *browser) allowedBy(port uint32) []string {
+	b.Helper()
+	return b.open(port).GetAllowedBy()
 }
 
 func setFirewall(on bool) *nodekeepv1.Change {
@@ -68,9 +73,16 @@ func TestFirewall(t *testing.T) {
 		t.Errorf("firewall = %v", state)
 	}
 
+	if got := b.open(8088).GetReach(); got != nodekeepv1.Reach_REACH_CONTAINERS {
+		t.Errorf("port 8088 can be reached from %v", got)
+	}
+
 	added := b.must(saveRule(&nodekeepv1.FirewallRule{Title: "Old wiki", Ports: "8088", Protocol: nodekeepv1.PortProtocol_PORT_PROTOCOL_TCP, Source: nodekeepv1.FirewallSource_FIREWALL_SOURCE_HOME, EndTime: timestamppb.New(time.Now().Add(time.Hour))}))
 	if got := b.allowedBy(8088); !slices.Equal(got, []string{"Old wiki"}) || !strings.Contains(s.Host.Rules(), "{ 8088 }") {
 		t.Errorf("port 8088 is allowed by %v", got)
+	}
+	if got := b.open(8088).GetReach(); got != nodekeepv1.Reach_REACH_HOME {
+		t.Errorf("port 8088 can be reached from %v", got)
 	}
 	rules := b.firewall().GetRules()
 	rule := rules[len(rules)-1]

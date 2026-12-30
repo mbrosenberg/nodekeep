@@ -4,7 +4,7 @@ import type { Repository } from '../gen/nodekeep/v1/app_pb'
 import { Button, ButtonLink } from '../ui/action'
 import { Choice, Fields, TextField } from '../ui/form'
 import { count, when } from '../ui/format'
-import { Load, Section } from '../ui/parts'
+import { Item, Load, Section } from '../ui/parts'
 import { usePropose } from '../ui/propose'
 
 const useRepositories = () => useCall(['repositories'], (signal) => api.listRepositories({}, { signal }), { topics: [Topic.SECRETS] })
@@ -20,10 +20,10 @@ export function GitHubSettings() {
     <Load from={useRepositories()}>
       {({ connected, repositories }) =>
         connected ? (
-          <div className="card flex flex-wrap items-center gap-x-5 gap-y-3 px-4 py-3">
-            <p className="flex-1">Connected, with {count(repositories.length, 'repository', 'repositories')}</p>
-            <ButtonLink word="Change" label="Change the token for GitHub" to="/secrets/edit" search={{ path: 'platform/github', name: 'TOKEN' }} />
-          </div>
+          <Item
+            title={`Connected, with ${count(repositories.length, 'repository', 'repositories')}`}
+            action={<ButtonLink word="Change" label="Change the token for GitHub" to="/secrets/edit" search={{ path: 'platform/github', name: 'TOKEN' }} />}
+          />
         ) : (
           <Connect />
         )

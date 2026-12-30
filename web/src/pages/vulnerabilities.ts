@@ -4,6 +4,9 @@ import { type Patch, PatchKind, Reach, type ScanTarget } from '../gen/nodekeep/v
 /** All that the last scan has found. */
 export const useSecurity = () => useCall(['security'], (signal) => api.listVulnerabilities({}, { signal }), { topics: [Topic.SECURITY, Topic.WORKLOADS] })
 
+/** How much the last scan has found. */
+export const useSecuritySummary = () => useCall(['security', 'summary'], (signal) => api.getSecuritySummary({}, { signal }), { topics: [Topic.SECURITY, Topic.WORKLOADS] })
+
 /** What can be scanned, with numbers of vulnerabilities. */
 export const useScanTargets = () => useCall(['security', 'targets'], (signal) => api.listScanTargets({}, { signal }), { topics: [Topic.SECURITY, Topic.WORKLOADS] })
 

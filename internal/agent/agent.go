@@ -110,6 +110,8 @@ type Server struct {
 	FollowAddress func(context.Context) error
 	// StartJobs starts the next job that is due.
 	StartJobs func(context.Context) error
+	// FollowVersion brings the platform to the version of the agent.
+	FollowVersion func(context.Context) error
 	// WatchNode sends messages about what has happened.
 	WatchNode func(context.Context) error
 }
@@ -150,7 +152,7 @@ func NewServer(opts Options) *Server {
 	srv.Protocols = new(http.Protocols)
 	srv.Protocols.SetHTTP1(true)
 	srv.Protocols.SetUnencryptedHTTP2(true)
-	return &Server{srv, s.HoldFirewall, s.FollowAddress, s.StartJobs, s.WatchNode}
+	return &Server{srv, s.HoldFirewall, s.FollowAddress, s.StartJobs, s.FollowVersion, s.WatchNode}
 }
 
 // health answers every process that can open the socket, such as the installer. Only
