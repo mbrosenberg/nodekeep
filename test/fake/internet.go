@@ -369,7 +369,7 @@ func (i Image) signature(name, path string) []byte {
 			case "/manifests/" + file["digest"]:
 				return answer(json.Marshal(map[string]any{"layers": []any{file}}))
 			case "/blobs/" + file["digest"]:
-				return answer(Signature(signer, signed, Signed))
+				return answer(Signature(Account(signer), "", signed, Signed))
 			}
 		}
 		if path == "/manifests/"+strings.Replace(signed, ":", "-", 1) {

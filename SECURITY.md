@@ -45,7 +45,8 @@ What this means in practice:
 - **OpenBao opens itself with a key on the node.** That protects copies of its data, but not against root on the node.
 - **The recovery key opens all backups,** and they contain all secrets. A node that somebody else controls can also delete its backups, unless they are on a server that does not allow it.
 - **Docker stores the environment of a container,** and so the secrets in it. Root on the node can read them.
-- **The checksum of a release comes from the same place as the release.** It detects a damaged download, but not an attacker who controls the releases.
+- **Nodekeep installs a new version only if this repository has built it.** Each release has a signature of its release workflow, and the agent checks it before it runs anything of the release. Somebody who replaces the files of a release, for example with a stolen token that can only write releases, does not get onto your node. But whoever can push to `main` or push a tag, or controls the account at GitHub, can also build a release that every node accepts. The same holds for GitHub itself.
+- **The installer does not check this signature.** It compares only the checksum, which comes from the same place as the release. That detects a damaged download, but no attacker. You can [check a release by hand](docs/install.md#check-a-release-by-hand) before.
 - **Root on the node is outside the model.** Root can control the agent and everything it manages, and can rewrite the history.
 
 ### In scope
