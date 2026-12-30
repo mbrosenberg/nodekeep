@@ -304,6 +304,10 @@ func (s *service) planSaveJob(ctx context.Context, user store.User, c *nodekeepv
 			return nil, err
 		}
 	}
+	_, version, err := store.Load[job](ctx, s.Store, kindJob, name)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return nil, err
+	}
 	next, err := s.scheduleText(ctx, wanted)
 	if err != nil {
 		return nil, err
@@ -329,6 +333,17 @@ func (s *service) planSaveJob(ctx context.Context, user store.User, c *nodekeepv
 	}
 	plan.Summary = title + " is saved."
 	plan.Steps = []change.Step{{Title: "Save the job", Do: func(ctx context.Context, _ *change.Run) error {
+		if _, now, err := store.Load[job](ctx, s.Store, kindJob, name); err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
+		} else if now != version {
+			return fault.New("The job has changed in the meantime. Open it again.")
+		}
+		if before.builtIn == nil {
+			// Its playbook may be gone.
+			if err := s.checkJob(ctx, &wanted); err != nil {
+				return err
+			}
+		}
 		// A time that was over already counts from tomorrow on.
 		return errors.Join(store.Save(ctx, s.Store, user.Actor(), kindJob, name, wanted), s.Store.SaveFact(ctx, factJob, name, jobState{Done: time.Now()}))
 	}}}
@@ -390,7 +405,9 @@ func (s *service) planRunJob(ctx context.Context, user store.User, c *nodekeepv1
 	}
 	// Whoever has saved the job has agreed to what it does.
 	plan.Title, plan.Job, plan.Agreed = found.Title, found.name, true
-	plan.Locks = append(plan.Locks, jobLock)
+	if !slices.Contains(plan.Locks, jobLock) {
+		plan.Locks = append(plan.Locks, jobLock)
+	}
 	plan.Topics = append(plan.Topics, nodekeepv1.Topic_TOPIC_AUTOMATION)
 	return plan, nil
 }
@@ -517,6 +534,10 @@ func (s *service) scanNewImages(ctx context.Context) error {
 	_, err = s.Changes.Perform(ctx, scheduler, &nodekeepv1.Change{Change: &nodekeepv1.Change_Scan{Scan: &nodekeepv1.Scan{Targets: ids}}})
 	if busy(err) {
 		return nil
+	}
+	if err == nil {
+		// If somebody cancels this scan, or if it fails, the nightly one makes up for it.
+		s.imagesSeen = images
 	}
 	return err
 }

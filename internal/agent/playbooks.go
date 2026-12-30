@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -316,18 +317,28 @@ func (s *service) planRemovePlaybook(ctx context.Context, user store.User, c *no
 	if err != nil {
 		return nil, err
 	}
-	jobs, err := s.jobs(ctx)
-	if err != nil {
-		return nil, err
+	unused := func(ctx context.Context) error {
+		jobs, err := s.jobs(ctx)
+		if err != nil {
+			return err
+		}
+		if users := jobsOf(jobs, name); len(users) > 0 {
+			return fault.Newf("The job %s runs it. Remove that job first.", users[0].Title)
+		}
+		return nil
 	}
-	if users := jobsOf(jobs, name); len(users) > 0 {
-		return nil, fault.Newf("The job %s runs it. Remove that job first.", users[0].Title)
+	if err := unused(ctx); err != nil {
+		return nil, err
 	}
 	plan := automationPlan("Remove the playbook " + name)
 	plan.Warnings = []string{"What it has changed stays as it is."}
 	plan.Summary = name + " is removed."
 	plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_SavePlaybook{SavePlaybook: &nodekeepv1.SavePlaybook{Name: name, Content: stored.Content, Source: sourceToProto(stored.Source), Path: stored.Path, New: true}}}
 	plan.Steps = []change.Step{{Title: "Remove the playbook", Do: func(ctx context.Context, _ *change.Run) error {
+		// Somebody may have saved a job until the user has agreed.
+		if err := unused(ctx); err != nil {
+			return err
+		}
 		return errors.Join(store.Remove(ctx, s.Store, user.Actor(), kindPlaybook, name), s.Store.RemoveFact(ctx, factPlaybookCheck, name))
 	}}}
 	return plan, nil
@@ -364,6 +375,8 @@ func (s *service) planPlaybook(ctx context.Context, name string, variables map[s
 		// The user has agreed to the text with a passkey, but to no other values in it.
 		plan.ReadOnly = len(missing) == 0 && len(variables) == 0
 	} else {
+		// A job in the meantime would hold what the playbook needs, such as the backups.
+		plan.Locks = append(plan.Locks, jobLock)
 		plan.Warnings = append(plan.Warnings, "The playbook may change everything on this node. "+lastCheck(last))
 		plan.OnFailure = "Nodekeep takes back what the playbook has done to apps. What it has changed elsewhere stays."
 	}
@@ -376,7 +389,7 @@ func (s *service) planPlaybook(ctx context.Context, name string, variables map[s
 	}
 	step := change.Step{Title: "Run the playbook", Do: func(ctx context.Context, run *change.Run) error {
 		changed, err := playbook.Run(ctx, s.Runner, playbook.Job{
-			Dir: filepath.Join(s.Platform.Compose.RuntimeDir, "playbook"), Content: stored.Content, Variables: variables, Check: checkOnly, Socket: s.Socket, Run: run.ID(),
+			Dir: filepath.Join(s.Platform.Compose.RuntimeDir, "playbook"), TempDir: s.TempDir, Content: stored.Content, Variables: variables, Check: checkOnly, Socket: s.Socket, Run: run.ID(),
 		}, run)
 		if err != nil {
 			return err
@@ -443,7 +456,7 @@ func (s *service) planSetAppVersion(ctx context.Context, user store.User, c *nod
 	images = slices.Compact(images)
 	version := request.GetVersion()
 	if version == "" {
-		return s.planNewestVersion(ctx, user, name, images)
+		return s.planNewestVersion(ctx, user, name, app.Title, images)
 	}
 	if len(images) != 1 {
 		return nil, fault.Newf("%s has several images. Say which service gets the version.", app.Title)
@@ -467,21 +480,32 @@ func (s *service) planSetAppVersion(ctx context.Context, user store.User, c *nod
 	return plan, nil
 }
 
-// planNewestVersion plans the newest versions of images that the last scan has found.
-func (s *service) planNewestVersion(ctx context.Context, user store.User, name string, images []string) (*change.Plan, error) {
+// planNewestVersion plans the newest versions of images that the last scan has found. Another
+// app with the same image keeps its version, because the playbook does not name it.
+func (s *service) planNewestVersion(ctx context.Context, user store.User, name, title string, images []string) (*change.Plan, error) {
 	view, err := s.security(ctx)
 	if err != nil {
 		return nil, err
 	}
-	var ids []string
+	var changes []imageChange
 	for _, patch := range view.patches {
 		mine := slices.ContainsFunc(patch.target.workloads, func(w workload) bool { return w.service == nil && w.name == name })
-		if mine && patch.newer.Image != "" && slices.Contains(images, patch.target.image) {
-			ids = append(ids, patch.id)
+		// One name can belong to an older and a newer image, and both get the same version.
+		known := slices.ContainsFunc(changes, func(c imageChange) bool { return c.from == patch.target.image })
+		if mine && !known && patch.newer.Image != "" && slices.Contains(images, patch.target.image) {
+			changes = append(changes, imageChange{from: patch.target.image, to: patch.newer.Image, pin: platform.Pin{Digest: patch.newer.Digest}})
 		}
 	}
-	if len(ids) == 0 {
+	if len(changes) == 0 {
 		return nil, change.ErrNothing
 	}
-	return s.planChosenPatches(ctx, user, view, ids)
+	slices.SortFunc(changes, func(a, b imageChange) int { return cmp.Compare(a.from, b.from) })
+	plan, err := s.planImages(ctx, user, name, changes)
+	if err != nil {
+		return nil, err
+	}
+	plan.Title = "Update " + title
+	plan.Steps = append(plan.Steps, s.scanAgain(false))
+	plan.Topics = append(plan.Topics, nodekeepv1.Topic_TOPIC_SECURITY)
+	return plan, nil
 }

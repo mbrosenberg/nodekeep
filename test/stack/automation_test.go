@@ -315,6 +315,81 @@ func TestPlaybookForApps(t *testing.T) {
 	}
 }
 
+// TestNewestVersionOfOneApp checks that a playbook leaves an app alone that it does not name.
+func TestNewestVersionOfOneApp(t *testing.T) {
+	_, b := admin(t)
+	b.must(addApp(&nodekeepv1.AddApp{Name: "gallery", Compose: "services:\n  web:\n    image: ghcr.io/example/photos:2.4.0\n"}))
+	b.scan(&nodekeepv1.Scan{})
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_SetAppVersion{SetAppVersion: &nodekeepv1.SetAppVersion{App: "photos", Service: "web"}}})
+	if photos, gallery := b.app("photos").GetCompose(), b.app("gallery").GetCompose(); !strings.Contains(photos, "photos:2.4.1") || !strings.Contains(gallery, "photos:2.4.0") {
+		t.Errorf("photos: %s, gallery: %s", photos, gallery)
+	}
+}
+
+// TestJobWaitsForPlaybook checks that no job begins during a playbook that somebody has started.
+func TestJobWaitsForPlaybook(t *testing.T) {
+	s, b, _ := withBackups(t)
+	s.Host.Ansible = true
+	b.must(savePlaybook("slow", "- hosts: localhost\n  gather_facts: false\n  tasks:\n    - ansible.builtin.wait_for: {timeout: 3}\n"))
+	b.must(checkPlaybook("slow", nil))
+	id := b.begin(b.plan(runPlaybook("slow", nil)))
+	s.overdue(t, 0, "scan", "hardening", "versions")
+	s.overdue(t, 25*time.Hour, "backup")
+	if run := s.tick(b, "backup"); run != nil {
+		t.Errorf("the backup has started: %v", run)
+	}
+	if run, _ := b.follow(id); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED {
+		t.Errorf("run = %v", run)
+	}
+	if run := s.tick(b, "backup"); run == nil {
+		t.Error("the backup does not start afterwards")
+	}
+}
+
+// TestPlansThatWait checks what happens if something changes until the user agrees.
+func TestPlansThatWait(t *testing.T) {
+	_, b := admin(t)
+	content := strings.Replace(greeting, "PATH", "/nowhere", 1)
+	settings := &nodekeepv1.JobSettings{Title: "Every morning", On: true, Playbook: "greeting", Schedule: daily("06:00")}
+	remove := &nodekeepv1.Change{Change: &nodekeepv1.Change_RemovePlaybook{RemovePlaybook: &nodekeepv1.RemovePlaybook{Name: "greeting"}}}
+	fails := func(plan *nodekeepv1.Plan) {
+		t.Helper()
+		if run, _ := b.follow(b.begin(plan)); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED {
+			t.Errorf("run = %v", run)
+		}
+	}
+	b.must(savePlaybook("greeting", content))
+	first, second, removal := b.plan(saveJob("", settings)), b.plan(saveJob("", settings)), b.plan(remove)
+	b.follow(b.begin(first))
+	fails(second)
+	fails(removal)
+
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveJob{RemoveJob: &nodekeepv1.RemoveJob{Name: "every-morning"}}})
+	late := b.plan(saveJob("", settings))
+	b.must(remove)
+	fails(late)
+	if job := b.job("every-morning"); job != nil {
+		t.Errorf("there is a job without its playbook: %v", job)
+	}
+}
+
+// TestTakeBackPartOfAnApp stops an app of which one container has done its job already.
+func TestTakeBackPartOfAnApp(t *testing.T) {
+	s, b := admin(t)
+	s.Host.Ansible = true
+	b.must(addApp(&nodekeepv1.AddApp{Name: "shop", Compose: "services:\n  db: {image: 'postgres:18.1'}\n  migrate: {image: 'ghcr.io/example/links:1.0.0'}\n  web: {image: 'ghcr.io/example/links:1.0.0'}\n"}))
+	b.must(stop("shop", "shop-migrate"))
+	b.must(savePlaybook("rest", "- hosts: localhost\n  gather_facts: false\n  tasks:\n    - nodekeep.core.app: {name: shop, state: stopped}\n    - name: Test it\n      ansible.builtin.fail: {msg: no}\n      when: not ansible_check_mode\n"))
+	b.must(checkPlaybook("rest", nil))
+	run, lines := b.apply(runPlaybook("rest", nil))
+	if run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED {
+		t.Fatalf("run = %v, log %q", run, lines)
+	}
+	if web, db, migrate := s.Engine.Find("shop-web").Running, s.Engine.Find("shop-db").Running, s.Engine.Find("shop-migrate").Running; !web || !db || migrate {
+		t.Errorf("web runs: %t, db runs: %t, migrate runs: %t, log %q", web, db, migrate, lines)
+	}
+}
+
 // TestJobAfterNewVersion checks that a job follows what the search for new versions finds.
 func TestJobAfterNewVersion(t *testing.T) {
 	s, b := admin(t)

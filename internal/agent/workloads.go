@@ -159,6 +159,12 @@ func (s *service) find(ctx context.Context, target *nodekeepv1.WorkloadTarget) (
 		found.containers = found.containers[i : i+1]
 		return found, name, nil
 	}
+	if names := target.GetContainers(); len(names) > 0 {
+		found.containers = slices.DeleteFunc(slices.Clone(found.containers), func(c docker.Container) bool { return !slices.Contains(names, c.Name) })
+		if len(found.containers) != len(names) {
+			return workload{}, "", fault.Newf("%s has other containers now.", found.title)
+		}
+	}
 	return found, found.title, nil
 }
 
@@ -207,7 +213,6 @@ func (s *service) registerWorkloads() {
 		if !w.canStop() {
 			return nil, fault.Newf("Without %s you could not use Nodekeep, and so not start it again. You can restart it.", w.title)
 		}
-		all := len(w.containers)
 		w.containers = inState(w.containers, true)
 		if len(w.containers) == 0 {
 			return nil, change.Nothing(name + " does not run.")
@@ -217,9 +222,7 @@ func (s *service) registerWorkloads() {
 		for _, container := range w.containers {
 			plan.Steps = append(plan.Steps, change.Step{Title: "Stop " + container.Name, Do: s.control(s.Docker.Stop, container), Undo: s.control(s.Docker.Start, container)})
 		}
-		if target := undoTarget(w, all); target != nil {
-			plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_Start{Start: target}}
-		}
+		plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_Start{Start: undoTarget(w)}}
 		plan.Summary = name + " is stopped."
 		return plan, nil
 	})
@@ -228,7 +231,6 @@ func (s *service) registerWorkloads() {
 		if err != nil {
 			return nil, err
 		}
-		all := len(w.containers)
 		w.containers = inState(w.containers, false)
 		if len(w.containers) == 0 {
 			return nil, change.Nothing(name + " runs already.")
@@ -245,9 +247,7 @@ func (s *service) registerWorkloads() {
 		for _, container := range w.containers {
 			plan.Steps = append(plan.Steps, s.testStep(container))
 		}
-		if target := undoTarget(w, all); target != nil {
-			plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_Stop{Stop: target}}
-		}
+		plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_Stop{Stop: undoTarget(w)}}
 		plan.Summary = name + " works."
 		return plan, nil
 	})
@@ -275,16 +275,16 @@ func (s *service) outdated(ctx context.Context, w workload) ([]string, error) {
 }
 
 // undoTarget names the containers of w, which a change affects, for the change that takes
-// it back. all is how many the target of the change has. It returns nil if a target cannot
-// name them: the others were in the wanted state before, and have to stay in it.
-func undoTarget(w workload, all int) *nodekeepv1.WorkloadTarget {
-	switch len(w.containers) {
-	case 1:
+// it back. The others were in the wanted state before, and have to stay in it.
+func undoTarget(w workload) *nodekeepv1.WorkloadTarget {
+	if len(w.containers) == 1 {
 		return &nodekeepv1.WorkloadTarget{Workload: w.name, Container: w.containers[0].Name}
-	case all:
-		return &nodekeepv1.WorkloadTarget{Workload: w.name}
 	}
-	return nil
+	target := &nodekeepv1.WorkloadTarget{Workload: w.name}
+	for _, container := range w.containers {
+		target.Containers = append(target.Containers, container.Name)
+	}
+	return target
 }
 
 // workloadLock keeps two runs from changing the same workload at once.

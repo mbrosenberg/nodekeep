@@ -323,6 +323,7 @@ func (s *service) planBackUp(ctx context.Context, _ store.User, c *nodekeepv1.Ch
 	plan.OnFailure = "Nodekeep goes on with the next one. The backups from before stay."
 	plan.Summary = text.Count(len(items), "backup is", "backups are") + " made."
 	var failed []string
+	var problem error // of the test
 	for _, name := range items {
 		title := backupTitle(name, all[name])
 		plan.Steps = append(plan.Steps, change.Step{Title: "Back up " + title, Do: func(ctx context.Context, run *change.Run) error {
@@ -340,12 +341,18 @@ func (s *service) planBackUp(ctx context.Context, _ store.User, c *nodekeepv1.Ch
 		if len(failed) > 0 {
 			err = errors.Join(fault.Newf("There is no complete backup of %s.", strings.Join(failed, ", ")), err)
 		}
-		return err
+		return errors.Join(err, problem)
 	}})
 	if c.GetBackUp().GetTest() {
-		// It comes before the step that fails if a backup is not complete.
+		// It comes before the step that fails if a backup is not complete, or not good.
 		plan.Steps = slices.Insert(plan.Steps, len(plan.Steps)-1, change.Step{Title: "Restore one backup for a test", Do: func(ctx context.Context, run *change.Run) error {
-			return s.testLeastTested(ctx, run)
+			err := s.testLeastTested(ctx, run)
+			if err == nil || ctx.Err() != nil {
+				return err
+			}
+			problem = err
+			run.Warn(text.Sentence(err.Error()))
+			return nil
 		}})
 	}
 	return plan, nil

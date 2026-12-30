@@ -14,6 +14,30 @@ import json
 from ansible.plugins.callback import CallbackBase
 
 MAX_LINES = 200
+# A log has no longer lines. Nodekeep looks for secrets before it cuts one.
+MAX_LINE = 2000
+# Nodekeep reads 256 KB for each event, and one character can take 12 bytes in JSON.
+MAX_SIZE = 16_000
+# What Ansible adds to the variable that ansible.builtin.debug shows.
+HIDDEN = ("changed", "failed", "warnings", "deprecations", "exception", "ansible_loop_var", "ansible_index_var", "ansible_loop")
+
+
+def shortened(lines):
+    kept = []
+    for line in lines[:MAX_LINES]:
+        kept.append(line[:MAX_LINE])
+        if sum(map(len, kept)) > MAX_SIZE:
+            return kept[:-1] + ["The rest is too long."]
+    return kept
+
+
+def printed(result):
+    """What a task such as ansible.builtin.debug prints, which has no other effect."""
+    shown = result["msg"] if "msg" in result else {name: value for name, value in result.items() if name not in HIDDEN and not name.startswith("_")}
+    lines = []
+    for value in shown if isinstance(shown, list) else [shown]:
+        lines += (value if isinstance(value, str) else json.dumps(value, indent=2, ensure_ascii=False, default=str)).splitlines()
+    return lines
 
 
 class CallbackModule(CallbackBase):
@@ -34,6 +58,8 @@ class CallbackModule(CallbackBase):
         if result.get("_ansible_no_log"):
             return []
         lines = list(result.get("nodekeep") or [])
+        if result.get("_ansible_verbose_always") and not result.get("failed"):
+            lines += printed(result)
         differences = result.get("diff") or []
         for item in differences if isinstance(differences, list) else [differences]:
             if not isinstance(item, dict):
@@ -41,18 +67,20 @@ class CallbackModule(CallbackBase):
             if "prepared" in item:
                 lines += str(item["prepared"]).splitlines()
             elif "before" in item and "after" in item:
-                before, after = (value if isinstance(value, str) else json.dumps(value, indent=2, sort_keys=True) for value in (item["before"], item["after"]))
+                before, after = (value if isinstance(value, str) else json.dumps(value, indent=2, sort_keys=True, ensure_ascii=False) for value in (item["before"], item["after"]))
                 title = item.get("after_header") or item.get("before_header")
                 found = [line.rstrip("\n") for line in difflib.unified_diff(before.splitlines(), after.splitlines(), n=0)][2:]
                 lines += ([str(title)] if title and found else []) + found
-        return lines[:MAX_LINES]
+        return shortened(lines)
 
     def _result(self, result, status):
         values = result._result
         text = values.get("msg") or values.get("stderr") or values.get("exception") or status
+        if text == "non-zero return code":  # The program itself knows more.
+            text = values.get("stderr") or values.get("stdout") or text
         if values.get("_ansible_no_log"):
             text = "The task hides its output."
-        self._write(event="result", title=result._task.get_name(), status=status, text=" ".join(str(text).split())[:2000], lines=self._lines(values))
+        self._write(event="result", title=result._task.get_name(), status=status, text=" ".join(str(text).split())[:MAX_LINE], lines=self._lines(values))
 
     def v2_runner_on_ok(self, result):
         # The items of a loop come one by one.

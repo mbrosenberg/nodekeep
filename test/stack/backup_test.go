@@ -342,6 +342,17 @@ func TestBackupThatFails(t *testing.T) {
 	}
 }
 
+// TestBackupTestThatFails checks that the job does the rest nevertheless.
+func TestBackupTestThatFails(t *testing.T) {
+	s, b, _ := withBackups(t)
+	s.Host.BrokenBackups = true
+	run, _ := b.apply(&nodekeepv1.Change{Change: &nodekeepv1.Change_BackUp{BackUp: &nodekeepv1.BackUp{Test: true}}})
+	last := run.GetSteps()[len(run.GetSteps())-1]
+	if run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || last.GetStatus() != nodekeepv1.StepStatus_STEP_STATUS_FAILED || !strings.Contains(run.GetSummary(), "damaged") {
+		t.Errorf("run = %v", run)
+	}
+}
+
 // TestRestoreNode loses a node with everything on it, and brings it back on another one.
 func TestRestoreNode(t *testing.T) {
 	t.Parallel()

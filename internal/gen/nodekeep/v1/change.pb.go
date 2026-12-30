@@ -1537,7 +1537,9 @@ type WorkloadTarget struct {
 	// Name of the workload. Empty for a container that nobody manages.
 	Workload string `protobuf:"bytes,1,opt,name=workload,proto3" json:"workload,omitempty"`
 	// Name of the container. Empty for all containers of the workload.
-	Container     string `protobuf:"bytes,2,opt,name=container,proto3" json:"container,omitempty"`
+	Container string `protobuf:"bytes,2,opt,name=container,proto3" json:"container,omitempty"`
+	// Names of the containers, if a change means some of them. Only an undo needs that.
+	Containers    []string `protobuf:"bytes,3,rep,name=containers,proto3" json:"containers,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1584,6 +1586,13 @@ func (x *WorkloadTarget) GetContainer() string {
 		return x.Container
 	}
 	return ""
+}
+
+func (x *WorkloadTarget) GetContainers() []string {
+	if x != nil {
+		return x.Containers
+	}
+	return nil
 }
 
 type PlanChangeRequest struct {
@@ -2989,10 +2998,13 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\aSeveral\x12-\n" +
 	"\achanges\x18\x01 \x03(\v2\x13.nodekeep.v1.ChangeR\achanges\" \n" +
 	"\aUndoRun\x12\x15\n" +
-	"\x06run_id\x18\x01 \x01(\tR\x05runId\"J\n" +
+	"\x06run_id\x18\x01 \x01(\tR\x05runId\"j\n" +
 	"\x0eWorkloadTarget\x12\x1a\n" +
 	"\bworkload\x18\x01 \x01(\tR\bworkload\x12\x1c\n" +
-	"\tcontainer\x18\x02 \x01(\tR\tcontainer\"@\n" +
+	"\tcontainer\x18\x02 \x01(\tR\tcontainer\x12\x1e\n" +
+	"\n" +
+	"containers\x18\x03 \x03(\tR\n" +
+	"containers\"@\n" +
 	"\x11PlanChangeRequest\x12+\n" +
 	"\x06change\x18\x01 \x01(\v2\x13.nodekeep.v1.ChangeR\x06change\";\n" +
 	"\x12PlanChangeResponse\x12%\n" +

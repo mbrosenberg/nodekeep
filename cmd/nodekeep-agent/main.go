@@ -168,7 +168,7 @@ func run(ctx context.Context, cfg config) error {
 		Store: db, Events: bus, Changes: changes, Docker: engine, Host: collector, Platform: services, Apps: hosted, Metrics: recorder, Backups: backups,
 		Scanner: scanner, Packages: packages, Hardening: &hardening.Node{Runner: runner, Packages: packages}, Trial: 3 * time.Minute,
 		Firewall: &firewall.Firewall{File: filepath.Join(cfg.stateDir, "firewall.nft"), Runner: runner, Bridges: engine.Bridges, Networks: homenet.Own},
-		System:   node, Runner: runner, Socket: cfg.socket,
+		System:   node, Runner: runner, Socket: cfg.socket, TempDir: "/var/tmp",
 		Identity: identity.NewVerifier(issuer, pocketIDKeySet(ctx, engine)),
 	})
 	if missing := changes.Missing(); len(missing) > 0 {

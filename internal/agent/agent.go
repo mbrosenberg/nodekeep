@@ -66,8 +66,10 @@ type Options struct {
 	// Hardening is the node as the rules for its hardening see it.
 	Hardening *hardening.Node
 	// Runner runs the playbooks of the user, whose modules ask the agent at Socket.
-	Runner command.Runner
-	Socket string
+	// TempDir takes the files of these modules.
+	Runner  command.Runner
+	Socket  string
+	TempDir string
 	// Trial is how long the user can try whether signing in still works.
 	Trial time.Duration
 }

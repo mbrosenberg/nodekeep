@@ -610,7 +610,13 @@ func TestChild(t *testing.T) {
 			}
 			run.Log("The secret is " + secret)
 			return errors.New("the server refuses " + secret)
-		}, Undo: func(ctx context.Context, run *Run) error { return run.TakeBackChildren(ctx) }}}}
+		}, Undo: func(ctx context.Context, run *Run) error {
+			err := run.TakeBackChildren(ctx)
+			if !readOnly && !errors.Is(child(run, stop("photos")), errEnding) {
+				t.Error("a run that has taken everything back starts another one")
+			}
+			return err
+		}}}}
 	})
 
 	run := wait(t, engine, apply(t, engine, restart("photos")).ID)
@@ -641,6 +647,65 @@ func TestChild(t *testing.T) {
 	readOnly = true
 	if run := wait(t, engine, apply(t, engine, restart("photos")).ID); !strings.Contains(run.Summary, "only looks") || stopped != 1 {
 		t.Errorf("a check ends with %q, and %d containers are stopped", run.Summary, stopped)
+	}
+}
+
+// TestTakeBackWhileBusy checks that a run takes its children back also when another one is in
+// the way, and when the agent stops.
+func TestTakeBackWhileBusy(t *testing.T) {
+	engine, _ := newEngine(t)
+	stopped, locks := true, []string{"apps"}
+	engine.Handle("stop", func(context.Context, store.User, *nodekeepv1.Change) (*Plan, error) {
+		return &Plan{Title: "Stop", Locks: locks, Undo: start("photos"), Steps: []Step{{Title: "Stop", Do: func(context.Context, *Run) error { return nil }}}}, nil
+	})
+	engine.Handle("start", func(context.Context, store.User, *nodekeepv1.Change) (*Plan, error) {
+		return &Plan{Title: "Start", Locks: locks, Steps: []Step{{Title: "Start", Do: func(ctx context.Context, _ *Run) error {
+			stopped = false
+			return ctx.Err()
+		}}}}, nil
+	})
+	release := make(chan struct{})
+	engine.Handle("remove_app", func(context.Context, store.User, *nodekeepv1.Change) (*Plan, error) {
+		return &Plan{Title: "Remove", Locks: locks, Steps: []Step{{Title: "Remove", Do: func(context.Context, *Run) error {
+			<-release
+			return nil
+		}}}}, nil
+	})
+	remove := &nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveApp{RemoveApp: &nodekeepv1.RemoveApp{}}}
+	child := func(run *Run, change *nodekeepv1.Change) error {
+		plan, err := engine.Plan(t.Context(), alex, change)
+		if err == nil {
+			var started store.Run
+			if started, err = engine.Apply(t.Context(), alex, plan.GetId(), run, always); err == nil {
+				_, err = engine.Wait(t.Context(), started.ID)
+			}
+		}
+		return err
+	}
+	closed := make(chan struct{})
+	handle(engine, func() *Plan {
+		return &Plan{Title: "Run", Steps: []Step{{Title: "Run", Do: func(ctx context.Context, run *Run) error {
+			if err := child(run, stop("photos")); err != nil {
+				t.Error(err)
+			}
+			apply(t, engine, remove)
+			go func() {
+				canceled, cancel := context.WithCancel(t.Context())
+				cancel()
+				engine.Close(canceled)
+				close(closed)
+			}()
+			<-ctx.Done()
+			return ctx.Err()
+		}, Undo: func(ctx context.Context, run *Run) error {
+			time.AfterFunc(100*time.Millisecond, func() { close(release) })
+			return run.TakeBackChildren(ctx)
+		}}}}
+	})
+	run := apply(t, engine, restart("photos"))
+	<-closed
+	if run = wait(t, engine, run.ID); stopped || strings.Contains(run.Summary, "completely") {
+		t.Errorf("the run ends with %q, and the app is stopped: %t", run.Summary, stopped)
 	}
 }
 

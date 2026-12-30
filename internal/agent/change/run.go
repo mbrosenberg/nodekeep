@@ -61,6 +61,8 @@ type Run struct {
 	begun map[string]bool
 	// parent is the run that has started this one, or nil.
 	parent *Run
+	// childless tells that it may start no other run any more. The mutex of the engine guards it.
+	childless bool
 	// secrets are what children have shown to this run, and redactor hides them.
 	secrets  []string
 	redactor command.Redactor
@@ -91,22 +93,36 @@ func (r *Run) Once(thing string) bool {
 // TakeBackChildren takes back what the runs have done that this one has started, the last
 // one first.
 func (r *Run) TakeBackChildren(ctx context.Context) error {
+	// One may have begun just now, and is not in the store yet.
+	for _, id := range r.engine.lastChildren(r) {
+		_ = r.engine.Cancel(id)
+		if _, err := r.engine.Wait(ctx, id); err != nil {
+			return err
+		}
+	}
 	children, err := r.engine.store.Children(ctx, r.state.ID)
 	problems := []error{err}
 	for _, child := range slices.Backward(children) {
-		problems = append(problems, r.takeBackChild(ctx, child.ID))
+		problems = append(problems, r.takeBackChild(ctx, child))
 	}
 	return errors.Join(problems...)
 }
 
-func (r *Run) takeBackChild(ctx context.Context, id string) error {
-	_ = r.engine.Cancel(id) // Most have ended already.
-	child, err := r.engine.Wait(ctx, id)
-	if err != nil || !CanUndo(child) {
-		return err
+func (r *Run) takeBackChild(ctx context.Context, child store.Run) error {
+	if !CanUndo(child) {
+		return nil
 	}
 	r.Log("Take back: " + child.Title)
-	undo, err := r.engine.perform(ctx, r.state.Actor, &nodekeepv1.Change{Change: &nodekeepv1.Change_UndoRun{UndoRun: &nodekeepv1.UndoRun{RunId: id}}}, false, id)
+	change := &nodekeepv1.Change{Change: &nodekeepv1.Change_UndoRun{UndoRun: &nodekeepv1.UndoRun{RunId: child.ID}}}
+	undo, err := r.engine.perform(ctx, r.state.Actor, change, false, child.ID, true)
+	for errors.Is(err, ErrBusy) { // For example, a backup is in progress.
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(time.Second):
+		}
+		undo, err = r.engine.perform(ctx, r.state.Actor, change, false, child.ID, true)
+	}
 	if isNothing(err) {
 		return nil
 	}

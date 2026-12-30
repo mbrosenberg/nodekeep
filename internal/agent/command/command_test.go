@@ -38,13 +38,13 @@ func TestFailuresExplainThemselves(t *testing.T) {
 }
 
 func TestStreamHidesSecrets(t *testing.T) {
-	c := sh(`printf 'one\rtwo\n'; echo 'https://user:p@ss@example.com/x' >&2; printf '%s' '{"key":"a\"b\\c d"}'; echo; echo a%22b%5Cc+d`)
-	c.Secrets = []string{`a"b\c d`, "one"}
+	c := sh(`printf 'one\rtwo\n'; echo '{"key":"x\"<y>"} {"key":"x\"\u003cy\u003e"}'; echo 'three four'; echo 'https://user:p@ss@example.com/x' >&2; printf '%s' '{"key":"a\"b\\c d"}'; echo; echo a%22b%5Cc+d`)
+	c.Secrets = []string{`a"b\c d`, "one", `x"<y>`, "three \t four"}
 	var got []string
 	if err := (Host{}).Stream(t.Context(), c, func(line string) { got = append(got, line) }); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"one", "two", "https://example.com/x", `{"key":"***"}`, "***"}
+	want := []string{"one", "two", `{"key":"***"} {"key":"***"}`, "***", "https://example.com/x", `{"key":"***"}`, "***"}
 	if !slices.Equal(got, want) {
 		t.Errorf("Stream = %q, want %q", got, want)
 	}

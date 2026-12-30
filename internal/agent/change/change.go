@@ -54,6 +54,7 @@ var (
 	ErrNothing  = Nothing("nothing would change")
 	ErrNoUndo   = fault.New("this run cannot be undone")
 	ErrStopped  = fault.Of(connect.CodeAborted, "Nodekeep is about to restart; try again in a minute")
+	errEnding   = fault.Of(connect.CodeAborted, "the run that asks for this is ending")
 	errOnlyLook = fault.New("a check only looks at things, and changes nothing")
 )
 
@@ -353,7 +354,7 @@ func (e *Engine) Apply(ctx context.Context, user store.User, id string, parent *
 		e.mu.Unlock()
 		return store.Run{}, ErrNoPlan
 	}
-	run, err := e.reserve(user, item.change, item.plan, item.change.GetUndoRun().GetRunId(), parent)
+	run, err := e.reserve(user, item.change, item.plan, item.change.GetUndoRun().GetRunId(), parent, false)
 	if err == nil {
 		delete(e.plans, id)
 	}
@@ -367,10 +368,12 @@ func (e *Engine) Apply(ctx context.Context, user store.User, id string, parent *
 // Perform plans a change and starts it at once. Jobs use it, for changes that only look at
 // things, and for those to which somebody has agreed.
 func (e *Engine) Perform(ctx context.Context, actor string, change *nodekeepv1.Change) (store.Run, error) {
-	return e.perform(ctx, actor, change, true, "")
+	return e.perform(ctx, actor, change, true, "", false)
 }
 
-func (e *Engine) perform(ctx context.Context, actor string, change *nodekeepv1.Change, job bool, undoes string) (store.Run, error) {
+// perform plans and starts a change. late tells that it belongs to a run that is taking back
+// what it has done, which has to work also while the agent stops.
+func (e *Engine) perform(ctx context.Context, actor string, change *nodekeepv1.Change, job bool, undoes string, late bool) (store.Run, error) {
 	user := store.User{Subject: actor, Name: actor}
 	plan, err := e.Prepare(ctx, user, change)
 	if err != nil {
@@ -380,7 +383,7 @@ func (e *Engine) perform(ctx context.Context, actor string, change *nodekeepv1.C
 		return store.Run{}, errors.New("nobody has agreed to this change")
 	}
 	e.mu.Lock()
-	run, err := e.reserve(user, change, plan, undoes, nil)
+	run, err := e.reserve(user, change, plan, undoes, nil, late)
 	e.mu.Unlock()
 	if err != nil {
 		return store.Run{}, err
@@ -400,7 +403,7 @@ func (e *Engine) Recover(ctx context.Context) error {
 		change := &nodekeepv1.Change{}
 		problem := protojson.Unmarshal([]byte(run.Recovery), change)
 		if problem == nil {
-			_, problem = e.perform(ctx, Recoverer, change, false, run.ID)
+			_, problem = e.perform(ctx, Recoverer, change, false, run.ID, false)
 		}
 		err = errors.Join(err, problem)
 	}
@@ -410,7 +413,7 @@ func (e *Engine) Recover(ctx context.Context) error {
 // Repair starts a change that nobody has asked for, because the node does not work as it
 // should without it.
 func (e *Engine) Repair(ctx context.Context, change *nodekeepv1.Change) error {
-	_, err := e.perform(ctx, Recoverer, change, false, "")
+	_, err := e.perform(ctx, Recoverer, change, false, "", false)
 	return err
 }
 
@@ -446,7 +449,7 @@ func (e *Engine) resume(ctx context.Context, state store.Run) error {
 		return err
 	}
 	state.Steps[first-1].Status, state.Recovery, state.Boot = store.StepDone, "", ""
-	run := e.newRun(plan, state)
+	run := e.newRun(e.ctx, plan, state)
 	run.first, run.lines = first, len(lines)
 	e.mu.Lock()
 	e.running[state.ID] = run
@@ -458,15 +461,21 @@ func (e *Engine) resume(ctx context.Context, state store.Run) error {
 	return nil
 }
 
-func (e *Engine) newRun(plan *Plan, state store.Run) *Run {
-	ctx, cancel := context.WithCancelCause(e.ctx)
+func (e *Engine) newRun(ctx context.Context, plan *Plan, state store.Run) *Run {
+	ctx, cancel := context.WithCancelCause(ctx)
 	return &Run{engine: e, plan: plan, state: state, ctx: ctx, cancel: cancel, changed: make(chan struct{}), watched: make(chan struct{})}
 }
 
 // reserve makes the run and takes its locks. The caller holds e.mu.
-func (e *Engine) reserve(user store.User, change *nodekeepv1.Change, plan *Plan, undoes string, parent *Run) (*Run, error) {
-	if e.stopping.Err() != nil {
+func (e *Engine) reserve(user store.User, change *nodekeepv1.Change, plan *Plan, undoes string, parent *Run, late bool) (*Run, error) {
+	ctx := e.ctx
+	if late {
+		ctx = context.WithoutCancel(ctx)
+	} else if e.stopping.Err() != nil {
 		return nil, ErrStopped
+	}
+	if parent != nil && parent.childless {
+		return nil, errEnding
 	}
 	for _, other := range e.running {
 		if slices.ContainsFunc(plan.Locks, func(lock string) bool { return slices.Contains(other.plan.Locks, lock) }) {
@@ -476,7 +485,7 @@ func (e *Engine) reserve(user store.User, change *nodekeepv1.Change, plan *Plan,
 			return nil, fault.Of(connect.CodeAborted, "“"+other.State().Title+"” is still in progress. Wait until it has ended.")
 		}
 	}
-	run := e.newRun(plan, store.Run{ID: NewID(), Kind: plan.Kind, Job: plan.Job, Subject: plan.Subject, Title: plan.Title, Actor: user.Actor(), Status: store.RunRunning, StartedAt: e.now()})
+	run := e.newRun(ctx, plan, store.Run{ID: NewID(), Kind: plan.Kind, Job: plan.Job, Subject: plan.Subject, Title: plan.Title, Actor: user.Actor(), Status: store.RunRunning, StartedAt: e.now()})
 	run.undoes, run.subject, run.change, run.parent = undoes, user.Subject, change, parent
 	if parent != nil {
 		run.state.Parent = parent.ID()
@@ -592,6 +601,20 @@ func (e *Engine) Running(id string) *Run {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.running[id]
+}
+
+// lastChildren returns the runs in progress that a run has started, and lets no more begin.
+func (e *Engine) lastChildren(parent *Run) []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	parent.childless = true
+	var ids []string
+	for id, run := range e.running {
+		if run.parent == parent {
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }
 
 // Locked reports whether a run in progress has one of the locks.

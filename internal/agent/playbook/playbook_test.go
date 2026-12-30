@@ -2,11 +2,13 @@ package playbook
 
 import (
 	"context"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 )
@@ -44,7 +46,7 @@ func TestRead(t *testing.T) {
 	if first := book.Tasks[0]; first != (Task{"Back up the shop", "nodekeep.core.backup", "shop"}) || book.Tasks[1].Title != "nodekeep.core.app" {
 		t.Errorf("tasks = %+v", book.Tasks)
 	}
-	if !slices.Equal(book.Variables, []Variable{{"release", "newest"}, {"api_token", "abc"}}) {
+	if !slices.Equal(book.Variables, []Variable{{Name: "release", Value: "newest"}, {Name: "api_token", Value: "abc"}}) {
 		t.Errorf("variables = %+v", book.Variables)
 	}
 	if len(book.Warnings) != 1 || !strings.Contains(book.Warnings[0], "api_token") {
@@ -63,24 +65,48 @@ func TestReadRefuses(t *testing.T) {
 		"- hosts: other\n  tasks: [{ping: }]": "hosts: localhost",
 		play + "  roles: [web]":               "roles",
 		play + "  vars_files: [x.yml]":        "vars_files",
-		play + "  check_mode: false\n  tasks: [{ping: }]":                                "Line 2",
-		"- import_playbook: other.yml":                                                   "import_playbook",
-		play + "  tasks:\n    - include_tasks: x.yml":                                    "include_tasks in line 3",
-		play + "  tasks:\n    - ansible.builtin.import_role: {name: x}":                  "one file",
-		play + "  tasks:\n    - name: nothing":                                           "needs exactly one module",
-		play + "  tasks:\n    - copy: {}\n      file: {}":                                "2: copy, file",
-		play + "  tasks:\n    - command: ls\n      check_mode: false":                    "during a check",
-		play + "  tasks:\n    - command: ls\n      check_mode: \"{{ x }}\"":              "during a check",
-		play + "  tasks:\n    - block:\n        - command: ls\n          check_mode: no": "during a check",
-		play + "  tasks:\n    - debug: {msg: \"{{ lookup('pipe', 'reboot') }}\"}":        "lookup pipe",
-		play + "  tasks:\n    - debug: {msg: x}\n      with_pipe: reboot":                "lookup pipe",
-		play + "  tasks:\n    - action: command ls":                                      "name its module",
+		play + "  check_mode: false\n  tasks: [{ping: }]":                                           "Line 2",
+		"- import_playbook: other.yml":                                                              "import_playbook",
+		play + "  tasks:\n    - include_tasks: x.yml":                                               "include_tasks in line 3",
+		play + "  tasks:\n    - ansible.builtin.import_role: {name: x}":                             "one file",
+		play + "  tasks:\n    - name: nothing":                                                      "needs exactly one module",
+		play + "  tasks:\n    - copy: {}\n      file: {}":                                           "2: copy, file",
+		play + "  tasks:\n    - command: ls\n      check_mode: false":                               "during a check",
+		play + "  tasks:\n    - command: ls\n      check_mode: \"{{ x }}\"":                         "during a check",
+		play + "  tasks:\n    - block:\n        - command: ls\n          check_mode: no":            "during a check",
+		play + "  tasks:\n    - debug: {msg: \"{{ lookup('pipe', 'reboot') }}\"}":                   "lookup pipe",
+		play + "  tasks:\n    - debug: {msg: x}\n      with_pipe: reboot":                           "lookup pipe",
+		play + "  tasks:\n    - debug: {msg: x}\n      with_ansible.builtin.pipe: reboot":           "lookup pipe",
+		play + "  tasks:\n    - debug: {msg: x}\n      with_lines: reboot":                          "lookup lines",
+		play + "  tasks:\n    - debug: {msg: '{{ query (\"ansible.legacy.lines\", \"reboot\") }}'}": "lookup lines",
+		play + "  tasks:\n    - debug:\n        msg: \"{{ lookup(\\\"pipe\\\", 'reboot') }}\"":      "lookup pipe",
+		play + "  tasks:\n    - action: command ls":                                                 "name its module",
 		play + "  tasks: 5": "no list of tasks",
 		"- hosts: localhost\n  tasks: [{ping: }]\n# " + strings.Repeat("x", maxSize) + "": "64 KB",
 	} {
 		if _, err := Read(text); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("Read(%.80q) = %v, want %q", text, err, want)
 		}
+	}
+}
+
+// TestReadAllows checks that names which only look like a lookup are fine.
+func TestReadAllows(t *testing.T) {
+	const text = "- hosts: localhost\n  tasks:\n    # with_pipe is not possible\n    - debug: {msg: \"{{ lookup('file', '/etc/pipe') }}\"}\n    - command: {cmd: echo pipe}\n      with_items: [lines]\n"
+	if _, err := Read(text); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestValues(t *testing.T) {
+	book, err := Read("- hosts: localhost\n  vars: {on_: yes, count: 3, part: 0.5, version: 2.1, text: \"5\", word: \"no\"}\n  tasks: [{ping: }]\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := book.Values(map[string]string{"on_": "false", "count": "7", "part": "0.25", "version": "2.10", "text": "6", "word": "yes"})
+	want := map[string]any{"on_": false, "count": int64(7), "part": 0.25, "version": "2.10", "text": "6", "word": "yes"}
+	if !maps.Equal(got, want) {
+		t.Errorf("Values() = %#v, want %#v", got, want)
 	}
 }
 
@@ -129,7 +155,7 @@ func TestRun(t *testing.T) {
 	}
 	run := func(content string, check bool) (*book, []string, error) {
 		log := &book{}
-		job := Job{Dir: filepath.Join(t.TempDir(), "run"), Content: content, Variables: map[string]string{"path": file, "text": "two"}, Check: check}
+		job := Job{Dir: filepath.Join(t.TempDir(), "run"), TempDir: t.TempDir(), Content: content, Variables: map[string]string{"path": file, "text": "two"}, Check: check}
 		changed, err := Run(t.Context(), command.Host{}, job, log)
 		if _, missing := os.Stat(job.Dir); !os.IsNotExist(missing) {
 			t.Error("the files of the run are still there")
@@ -164,7 +190,90 @@ func TestRun(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := Run(ctx, command.Host{}, Job{Dir: filepath.Join(t.TempDir(), "run"), Content: tasks}, &book{}); err == nil {
+	if _, err := Run(ctx, command.Host{}, Job{Dir: filepath.Join(t.TempDir(), "run"), TempDir: t.TempDir(), Content: tasks}, &book{}); err == nil {
 		t.Error("Run() goes on although it was canceled")
+	}
+}
+
+// TestRunLongLines checks that a large change is counted, and that a problem before the
+// first task is told.
+func TestRunLongLines(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "large")
+	const start = "- hosts: localhost\n  gather_facts: false\n  vars: {count: 2, wanted: true}\n  tasks:\n"
+	run := func(content string, variables map[string]string) (*book, []string, error) {
+		log := &book{}
+		changed, err := Run(t.Context(), command.Host{}, Job{Dir: filepath.Join(t.TempDir(), "run"), TempDir: t.TempDir(), Content: content, Variables: variables, Check: true}, log)
+		return log, changed, err
+	}
+	log, changed, err := run(start+"    - name: Write\n      ansible.builtin.copy: {content: \"{{ ('ü' * 1000 + '\\n') * 50 }}\", dest: "+file+"}\n", nil)
+	if err != nil || !slices.Equal(changed, []string{"Write"}) || !slices.Contains(log.lines, "  The rest is too long.") {
+		t.Errorf("Run() = %q, %v, log %.500q", changed, err, log.lines)
+	}
+	if _, _, err := run(start+"    - ansible.builtin.cpoy: {}\n", nil); err == nil || !strings.Contains(err.Error(), "ansible.builtin.cpoy") {
+		t.Errorf("Run() with an unknown module = %v", err)
+	}
+	_, _, err = run(start+"    - name: Wanted\n      ansible.builtin.fail: {msg: no}\n      when: wanted or count > 4\n", map[string]string{"wanted": "false", "count": "3"})
+	if err != nil {
+		t.Errorf("Run() with other values = %v", err)
+	}
+}
+
+// TestRunPrints covers a task that only prints something, for example to find a mistake.
+func TestRunPrints(t *testing.T) {
+	log := &book{}
+	changed, err := Run(t.Context(), command.Host{}, Job{Dir: filepath.Join(t.TempDir(), "run"), TempDir: t.TempDir(), Check: true, Content: `- hosts: localhost
+  gather_facts: false
+  vars: {ports: {web: 80}}
+  tasks:
+    - ansible.builtin.debug: {msg: "The shop\nworks"}
+    - ansible.builtin.debug: {msg: [one, two]}
+    - ansible.builtin.debug: {var: ports}
+    - ansible.builtin.debug: {var: ansible_check_mode}
+    - ansible.builtin.debug: {var: item}
+      loop: [first]
+    - ansible.builtin.debug: {msg: a password}
+      no_log: true
+    - ansible.builtin.debug: {msg: not this}
+      when: false
+`}, log)
+	if err != nil || len(changed) > 0 {
+		t.Fatalf("Run() = %q, %v", changed, err)
+	}
+	// Python can warn before the first task.
+	lines := slices.Clone(log.lines[max(0, slices.Index(log.lines, "ansible.builtin.debug")):])
+	lines = slices.DeleteFunc(lines, func(line string) bool { return !strings.HasPrefix(line, "  ") })
+	want := []string{"The shop", "works", "one", "two", "{", `  "ports": {`, `    "web": 80`, "  }", "}", "{", `  "ansible_check_mode": true`, "}", "{", `  "item": "first"`, "}"}
+	for i := range want {
+		want[i] = "  " + want[i]
+	}
+	if !slices.Equal(lines, want) {
+		t.Errorf("the log has %q, want %q", lines, want)
+	}
+}
+
+// TestRunCanceled checks that nothing of a module stays, because its values can be secrets.
+func TestRunCanceled(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	temporary := t.TempDir()
+	started := filepath.Join(t.TempDir(), "started")
+	go func() {
+		for range 600 {
+			if _, err := os.Stat(started); err == nil {
+				break
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		cancel()
+	}()
+	content := "- hosts: localhost\n  gather_facts: false\n  tasks:\n    - ansible.builtin.shell: touch " + started + "; sleep 60\n"
+	if _, err := Run(ctx, command.Host{}, Job{Dir: filepath.Join(t.TempDir(), "run"), TempDir: temporary, Content: content}, &book{}); err == nil {
+		t.Error("Run() goes on although it was canceled")
+	}
+	if after, err := os.ReadDir(temporary); err != nil || len(after) > 0 {
+		t.Errorf("there are still files: %v, %v", after, err)
+	}
+	if _, err := os.Stat(started); err != nil {
+		t.Error("the task did not begin")
 	}
 }

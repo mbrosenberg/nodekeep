@@ -1,6 +1,7 @@
 package command
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/url"
 	"regexp"
@@ -30,8 +31,7 @@ func NewRedactor(secrets []string) Redactor {
 			if line = strings.TrimSpace(line); len(line) < minSecret {
 				continue
 			}
-			quoted, _ := json.Marshal(line) // a string can always be encoded
-			forms = append(forms, line, strings.Trim(string(quoted), `"`), url.QueryEscape(line), url.PathEscape(line))
+			forms = append(forms, line, strings.Join(strings.Fields(line), " "), inJSON(line, true), inJSON(line, false), url.QueryEscape(line), url.PathEscape(line))
 		}
 	}
 	// Longer ones first, because one may be the start of another.
@@ -41,6 +41,16 @@ func NewRedactor(secrets []string) Redactor {
 		pairs = append(pairs, form, hidden)
 	}
 	return Redactor{strings.NewReplacer(pairs...)}
+}
+
+// inJSON returns a text as it is between the quotes of JSON. Go writes <, >, and & in another
+// way there than most programs.
+func inJSON(text string, html bool) string {
+	var quoted bytes.Buffer
+	encoder := json.NewEncoder(&quoted)
+	encoder.SetEscapeHTML(html)
+	_ = encoder.Encode(text) // a string can always be encoded
+	return strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(quoted.String()), `"`), `"`)
 }
 
 // Clean returns a text without the secrets, and without credentials in addresses.

@@ -92,10 +92,7 @@ func (s *service) planPatches(ctx context.Context, user store.User, c *nodekeepv
 	if err != nil {
 		return nil, err
 	}
-	return s.planChosenPatches(ctx, user, view, c.GetApplyPatches().GetPatchIds())
-}
-
-func (s *service) planChosenPatches(ctx context.Context, user store.User, view *securityView, ids []string) (*change.Plan, error) {
+	ids := c.GetApplyPatches().GetPatchIds()
 	replaced := map[*target]bool{}
 	var chosen []*patch
 	for _, patch := range view.patches {

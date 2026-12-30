@@ -113,6 +113,8 @@ message WorkloadTarget {
   string workload = 1;
   // Name of the container. Empty for all containers of the workload.
   string container = 2;
+  // Names of the containers, if a change means some of them. Only an undo needs that.
+  repeated string containers = 3;
 }
 
 message PlanChangeRequest {

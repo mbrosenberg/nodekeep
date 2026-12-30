@@ -183,7 +183,7 @@ const playbook = `- name: Restart the notes
         name: notes
         state: restarted
     - name: Wait until they answer
-      ansible.builtin.command: docker exec notes-notes-1 wget -qO- http://127.0.0.1:8080
+      ansible.builtin.command: docker exec notes wget -qO- http://127.0.0.1:8080
       register: answer
       until: answer.rc == 0
       retries: 20

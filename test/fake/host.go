@@ -23,6 +23,8 @@ type Host struct {
 	// Ansible tells that playbooks really run, on this computer. Otherwise, each of their
 	// tasks only says that it has changed something.
 	Ansible bool
+	// BrokenBackups tells that nothing can be restored from a backup.
+	BrokenBackups bool
 
 	mu sync.Mutex
 	// inputs are what programs in containers have got, by the name of the container.
@@ -100,6 +102,8 @@ func (h *Host) Output(ctx context.Context, c command.Command) ([]byte, error) {
 // Stream implements [command.Runner].
 func (h *Host) Stream(ctx context.Context, c command.Command, yield func(string)) error {
 	switch {
+	case h.BrokenBackups && isRestic(c) && slices.Contains(c.Args, "restore"):
+		return errors.New("the backup is damaged")
 	case isRestic(c) || isAnsible(c) && h.Ansible:
 		return command.Host{}.Stream(ctx, c, yield)
 	case isAnsible(c):

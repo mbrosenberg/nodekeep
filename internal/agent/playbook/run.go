@@ -1,12 +1,14 @@
 package playbook
 
 import (
+	"cmp"
 	"context"
 	"embed"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
@@ -29,6 +31,9 @@ const (
 type Job struct {
 	// Dir takes the files for this run alone. It is in memory, and gone afterwards.
 	Dir string
+	// TempDir takes the files of modules. It is not in memory, because modules download
+	// files there.
+	TempDir string
 	// Content is a playbook that Read has understood.
 	Content   string
 	Variables map[string]string
@@ -55,14 +60,37 @@ type event struct {
 	Status string   `json:"status"`
 }
 
+// temporaryName is how the folder for the files of modules begins. One playbook runs at a time.
+const temporaryName = "nodekeep-playbook-"
+
 // Run performs a playbook. It returns the titles of the tasks that have changed something,
 // or that would do so.
 func Run(ctx context.Context, runner command.Runner, job Job, log Log) (changed []string, err error) {
-	defer func() { err = errors.Join(err, os.RemoveAll(job.Dir)) }()
+	// Ansible leaves a module with all of its values behind if somebody cancels the run, and
+	// everything stays if the agent is killed.
+	old, _ := filepath.Glob(filepath.Join(job.TempDir, temporaryName+"*"))
+	for _, dir := range old {
+		if err := os.RemoveAll(dir); err != nil {
+			return nil, err
+		}
+	}
+	temporary, err := os.MkdirTemp(job.TempDir, temporaryName)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, os.RemoveAll(job.Dir), os.RemoveAll(temporary)) }()
+	// A task can become another user, who makes files there too, but does not see those of others.
+	if err := os.Chmod(temporary, 0o733|os.ModeSticky); err != nil {
+		return nil, err
+	}
 	if err := errors.Join(os.RemoveAll(job.Dir), os.MkdirAll(job.Dir, 0o700), os.CopyFS(filepath.Join(job.Dir, "collections"), collection)); err != nil {
 		return nil, err
 	}
-	variables, err := json.Marshal(job.Variables)
+	understood, err := Read(job.Content)
+	if err != nil {
+		return nil, err
+	}
+	variables, err := json.Marshal(understood.Values(job.Variables))
 	if err != nil {
 		return nil, err
 	}
@@ -82,11 +110,13 @@ func Run(ctx context.Context, runner command.Runner, job Job, log Log) (changed 
 	if job.Check {
 		verb = "would change"
 	}
-	seen, failure := map[string]bool{}, ""
+	// problem is why Ansible does not begin, for example with a module that it does not know.
+	seen, failure, problem := map[string]bool{}, "", ""
 	err = runner.Stream(ctx, command.Command{
 		Args: append(args, "--", book), Dir: job.Dir, Timeout: Timeout, MaxLine: 256 << 10,
 		Env: []string{
 			"ANSIBLE_CONFIG=" + settings, "ANSIBLE_HOME=" + filepath.Join(job.Dir, "home"), "ANSIBLE_COLLECTIONS_PATH=" + filepath.Join(job.Dir, "collections"),
+			"ANSIBLE_REMOTE_TMP=" + temporary, "ANSIBLE_SYSTEM_TMPDIRS=" + temporary,
 			"ANSIBLE_STDOUT_CALLBACK=" + Collection + ".lines", "ANSIBLE_LOCALHOST_WARNING=False", "ANSIBLE_NOCOLOR=True", "ANSIBLE_RETRY_FILES_ENABLED=False",
 			"ANSIBLE_PYTHON_INTERPRETER=auto_silent", "PYTHONDONTWRITEBYTECODE=1", "PYTHONUNBUFFERED=1",
 			agentclient.SocketVariable + "=" + job.Socket, agentclient.RunVariable + "=" + job.Run,
@@ -95,6 +125,9 @@ func Run(ctx context.Context, runner command.Runner, job Job, log Log) (changed 
 		var e event
 		if json.Unmarshal([]byte(line), &e) != nil || e.Event == "" {
 			log.Log(line)
+			if text, ok := strings.CutPrefix(line, "[ERROR]: "); ok {
+				problem = text
+			}
 			return
 		}
 		switch e.Event {
@@ -123,8 +156,8 @@ func Run(ctx context.Context, runner command.Runner, job Job, log Log) (changed 
 			}
 		}
 	})
-	if err != nil && failure != "" && command.ExitCode(err) >= 0 {
-		err = errors.New(failure)
+	if reason := cmp.Or(failure, problem); err != nil && reason != "" && command.ExitCode(err) >= 0 {
+		err = errors.New(reason)
 	}
 	return changed, err
 }

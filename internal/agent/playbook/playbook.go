@@ -6,6 +6,7 @@ import (
 	"io"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -36,7 +37,11 @@ type Task struct {
 }
 
 // Variable is one that a play defines.
-type Variable struct{ Name, Value string }
+type Variable struct {
+	Name, Value string
+	// typed tells that the value is a number, or true or false, and no text.
+	typed bool
+}
 
 // keywords are what a task has besides its module.
 var keywords = []string{
@@ -50,7 +55,7 @@ var (
 	validVariable = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
 	secretName    = regexp.MustCompile(`(?i)(password|passwd|secret|token|api_?key|private_?key)`)
 	// program is a lookup that runs a program, also during a check.
-	program = regexp.MustCompile(`with_pipe|(lookup|query|q)\(\s*\\?['"](ansible\.(builtin|legacy)\.)?pipe\b`)
+	program = regexp.MustCompile(`(?:^with_|\b(?:lookup|query|q)\s*\(\s*['"])(?:ansible\.(?:builtin|legacy)\.)?(pipe|lines)\b`)
 	// otherFile are modules that read another file, which nobody has seen and agreed to.
 	otherFile = regexp.MustCompile(`^(ansible\.(builtin|legacy)\.)?(include|import)_(playbook|role|tasks|vars)$|^(ansible\.(builtin|legacy)\.)?include$`)
 )
@@ -72,8 +77,12 @@ func Read(content string) (Playbook, error) {
 	if decoder.Decode(new(yaml.Node)) == nil {
 		return playbook, fault.New("A playbook is a single document.")
 	}
-	if program.MatchString(content) {
-		return playbook, fault.New("The lookup pipe is not possible, because it would run a program during a check. Use a task with ansible.builtin.command.")
+	var document yaml.Node
+	if err := yaml.Unmarshal([]byte(content), &document); err != nil {
+		return playbook, err
+	}
+	if lookup := programIn(&document); lookup != "" {
+		return playbook, fault.Newf("The lookup %s is not possible, because it would run a program during a check. Use a task with ansible.builtin.command.", lookup)
 	}
 	for i, play := range plays {
 		if err := playbook.readPlay(i, play); err != nil {
@@ -84,6 +93,20 @@ func Read(content string) (Playbook, error) {
 		return playbook, fault.New("The playbook has no tasks.")
 	}
 	return playbook, nil
+}
+
+// programIn returns the name of a lookup that runs a program, or nothing. It looks at the
+// values and not at the text, in which the same value can be written in several ways.
+func programIn(node *yaml.Node) string {
+	if found := program.FindStringSubmatch(node.Value); node.Kind == yaml.ScalarNode && found != nil {
+		return found[1]
+	}
+	for _, part := range node.Content {
+		if lookup := programIn(part); lookup != "" {
+			return lookup
+		}
+	}
+	return ""
 }
 
 func (p *Playbook) readPlay(index int, play map[string]yaml.Node) error {
@@ -118,7 +141,7 @@ func (p *Playbook) readPlay(index int, play map[string]yaml.Node) error {
 			p.Warnings = append(p.Warnings, "Everyone who may read the playbook sees "+key+". Keep it in Secrets, and read it from there.")
 		}
 		if !slices.ContainsFunc(p.Variables, func(v Variable) bool { return v.Name == key }) {
-			p.Variables = append(p.Variables, Variable{key, value.Value})
+			p.Variables = append(p.Variables, Variable{key, value.Value, isTyped(value)})
 		}
 	}
 	for _, section := range []string{"pre_tasks", "tasks", "post_tasks", "handlers"} {
@@ -206,6 +229,36 @@ func (p *Playbook) readTask(line int, task map[string]yaml.Node) error {
 	}
 	p.Tasks = append(p.Tasks, result)
 	return nil
+}
+
+// truth has the words that Ansible reads as true or false.
+var truth = map[string]bool{"true": true, "yes": true, "on": true, "false": false, "no": false, "off": false}
+
+func isTyped(value *yaml.Node) bool {
+	_, isTruth := truth[strings.ToLower(value.Value)]
+	tag := value.ShortTag()
+	return tag == "!!int" || tag == "!!float" || isTruth && value.Style&(yaml.SingleQuotedStyle|yaml.DoubleQuotedStyle|yaml.LiteralStyle|yaml.FoldedStyle) == 0
+}
+
+// Values returns other values for variables as Ansible needs them. A condition fails with the
+// text "false" if the playbook itself has true or false there. A text stays one if it would
+// not be the same as a number, such as the version 2.10.
+func (p Playbook) Values(texts map[string]string) map[string]any {
+	values := make(map[string]any, len(texts))
+	for name, text := range texts {
+		values[name] = text
+		if !slices.ContainsFunc(p.Variables, func(v Variable) bool { return v.Name == name && v.typed }) {
+			continue
+		}
+		if value, ok := truth[strings.ToLower(text)]; ok {
+			values[name] = value
+		} else if number, err := strconv.ParseInt(text, 10, 64); err == nil && strconv.FormatInt(number, 10) == text {
+			values[name] = number
+		} else if number, err := strconv.ParseFloat(text, 64); err == nil && strconv.FormatFloat(number, 'f', -1, 64) == text {
+			values[name] = number
+		}
+	}
+	return values
 }
 
 // CheckVariables refuses values that Ansible would not take as they are. Whoever may only
