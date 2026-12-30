@@ -2,7 +2,7 @@ import { useSearch } from '@tanstack/react-router'
 import { useState } from 'react'
 import type { Job, Playbook } from '../gen/nodekeep/v1/automation_pb'
 import type { Workload } from '../gen/nodekeep/v1/workload_pb'
-import { Button, ChangeButton } from '../ui/action'
+import { Button, ButtonLink, ChangeButton } from '../ui/action'
 import { DaysField, Fields, SelectField, TextField, TimeField, Toggle } from '../ui/form'
 import { when } from '../ui/format'
 import { Columns, Empty, Facts, Load, Note, Page, Section } from '../ui/parts'
@@ -11,6 +11,8 @@ import { LastRun } from './automation'
 import { VariableFields } from './variable-fields'
 import { draftOf, type JobDraft, scheduleOf, useJobs, usePlaybooks } from './use-automation'
 import { useWorkloads } from './use-workloads'
+
+const path = [{ title: 'Automation', link: { to: '/automation' } as const }]
 
 export function JobPage() {
   const { name } = useSearch({ from: '/automation/job' })
@@ -25,7 +27,8 @@ export function JobPage() {
             <Load from={workloads}>
               {({ apps }) => {
                 const job = jobs.find((job) => job.name === name)
-                if (name && !job) return <Page title="Job"><Empty>There is no such job.</Empty></Page>
+                if (name && !job) return <Page title="Job" path={path}><Empty>There is no such job.</Empty></Page>
+                if (!job && playbooks.length === 0) return <Page title="New job" path={path}><NoPlaybook /></Page>
                 return <Editor key={JSON.stringify([name, job?.settings])} job={job} playbooks={playbooks} apps={apps} timeZone={timeZone} />
               }}
             </Load>
@@ -33,6 +36,14 @@ export function JobPage() {
         </Load>
       )}
     </Load>
+  )
+}
+
+function NoPlaybook() {
+  return (
+    <Note tone="calm" title="Add a playbook first" action={<ButtonLink word="Add playbook" to="/automation/playbook" />}>
+      A job runs one of your playbooks by itself.
+    </Note>
   )
 }
 
@@ -60,18 +71,17 @@ function Editor({ job, playbooks, apps, timeZone }: { job: Job | undefined; play
     >
       <Page
         title={title}
-        path={[{ title: 'Automation', link: { to: '/automation' } }]}
+        path={path}
         text={job?.does ?? 'Runs one of your playbooks by itself.'}
         actions={
           <>
             {job && own && <ChangeButton word="Remove" subject={title} change={{ case: 'removeJob', value: { name: job.name } }} then={{ leave: { to: '/automation' } }} />}
             {job && <ChangeButton word="Run" subject={title} change={{ case: 'runJob', value: { name: job.name } }} />}
             <Button word="Cancel" onClick={cancel} />
-            <Button word="Save" submit disabled={propose.isPending || (own && playbooks.length === 0)} />
+            <Button word="Save" submit disabled={propose.isPending} />
           </>
         }
       >
-        {own && playbooks.length === 0 && <Note tone="high" title="Add a playbook first">A job runs one of your playbooks.</Note>}
         {job?.problem && <Note tone="high" title="The last start did not work">{job.problem}</Note>}
         <Columns
           side={

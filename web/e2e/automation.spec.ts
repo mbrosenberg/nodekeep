@@ -2,7 +2,9 @@ import { expect, test } from '@playwright/test'
 import { ended, ok, signIn } from './node'
 
 test('writes a playbook, checks it, runs it, and lets a job run it', async ({ page }) => {
-  await signIn(page, '/automation/playbooks')
+  await signIn(page, '/automation/job')
+  await expect(page.getByText('Add a playbook first')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Save' })).toHaveCount(0)
   await page.getByRole('link', { name: 'Add playbook' }).click()
   await page.getByRole('textbox', { name: 'Name' }).fill('Update photos')
   await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue('update-photos')
