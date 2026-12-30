@@ -302,7 +302,8 @@ export const ListSamplesRequestSchema: GenMessage<ListSamplesRequest> = /*@__PUR
  */
 export type ListSamplesResponse = Message<"nodekeep.v1.ListSamplesResponse"> & {
   /**
-   * The oldest first. Those from before the last day are averages over some minutes.
+   * The oldest first. Each is an average over some time if there are too many for a chart. The
+   * last one is what was measured last.
    *
    * @generated from field: repeated nodekeep.v1.Sample samples = 1;
    */

@@ -676,7 +676,8 @@ func (x *ListSamplesRequest) GetDays() int32 {
 
 type ListSamplesResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The oldest first. Those from before the last day are averages over some minutes.
+	// The oldest first. Each is an average over some time if there are too many for a chart. The
+	// last one is what was measured last.
 	Samples       []*Sample `protobuf:"bytes,1,rep,name=samples,proto3" json:"samples,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

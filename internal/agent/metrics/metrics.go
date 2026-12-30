@@ -47,11 +47,30 @@ type Recorder struct {
 	mu sync.Mutex
 	// samples are those of the last day, and averages those of the last month, by container.
 	samples, averages map[string][]Sample
-	// current are the samples since the last average.
-	current []use
+	// current sums up the samples since the last average, by container.
+	current map[string]sum
+	started time.Time // of the first one in current
 	unsaved []record
 	// saving is locked while the file changes.
 	saving sync.Mutex
+	// oldest is when the first average in the file was taken, in seconds.
+	oldest int64
+	// torn tells that the file ends within a line, because the node has lost its power.
+	torn bool
+}
+
+type sum struct {
+	cpu    float32
+	memory uint64
+	number uint64
+}
+
+func (s sum) plus(sample Sample) sum {
+	return sum{s.cpu + sample.CPU, s.memory + sample.Memory, s.number + 1}
+}
+
+func (s sum) average(at time.Time) Sample {
+	return Sample{at, s.cpu / float32(s.number), s.memory / s.number}
 }
 
 // Run takes samples until ctx is done.
@@ -62,11 +81,11 @@ func (r *Recorder) Run(ctx context.Context) {
 	ticker := time.NewTicker(Interval)
 	defer ticker.Stop()
 	for {
-		fresh, complete := r.take(ctx)
+		fresh := r.take(ctx)
 		if ctx.Err() != nil {
 			return
 		}
-		if r.add(time.Now(), fresh, complete) >= saveAfter {
+		if r.add(time.Now(), fresh) >= saveAfter {
 			r.save()
 		}
 		select {
@@ -91,15 +110,15 @@ func (r *Recorder) save() {
 	}
 }
 
-// take returns the use of now, and whether it has all containers.
-func (r *Recorder) take(ctx context.Context) (fresh use, complete bool) {
+// take returns the use of now.
+func (r *Recorder) take(ctx context.Context) use {
 	now := time.Now()
-	fresh = use{}
+	fresh := use{}
 	if status, err := r.Host.Collect(ctx); err == nil {
 		fresh[""] = Sample{now, float32(status.CPUPercent), status.Memory.Total - status.Memory.Available}
 	}
 	// Docker may not run, or not be installed yet.
-	containers, err := r.Docker.Containers(ctx)
+	containers, _ := r.Docker.Containers(ctx)
 	for _, container := range containers {
 		if container.CPUPercent == nil && container.MemoryBytes == nil {
 			continue
@@ -113,54 +132,51 @@ func (r *Recorder) take(ctx context.Context) (fresh use, complete bool) {
 		}
 		fresh[container.Name] = sample
 	}
-	return fresh, err == nil
+	return fresh
 }
 
 // add remembers samples, and forgets old ones. It returns how many averages the disk does not
 // have yet.
-func (r *Recorder) add(now time.Time, fresh use, complete bool) int {
+func (r *Recorder) add(now time.Time, fresh use) int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	// Somebody can also set the clock back.
+	if len(r.current) > 0 && !now.Truncate(averaged).Equal(r.started.Truncate(averaged)) {
+		r.finish()
+		forget(r.averages, now.Add(-Month), now)
+	}
+	if len(r.current) == 0 {
+		r.current, r.started = map[string]sum{}, now
+	}
+	forget(r.samples, now.Add(-Day), now)
 	if r.samples == nil {
 		r.samples = map[string][]Sample{}
 	}
 	for name, sample := range fresh {
 		r.samples[name] = append(r.samples[name], sample)
-	}
-	forget(r.samples, now.Add(-Day), complete)
-	if len(r.current) > 0 && now.Truncate(averaged).After(started(r.current).Truncate(averaged)) {
-		r.finish()
-		forget(r.averages, now.Add(-Month), true)
-	}
-	if len(fresh) > 0 {
-		r.current = append(r.current, fresh)
+		r.current[name] = r.current[name].plus(sample)
 	}
 	return len(r.unsaved)
 }
 
-// forget removes the samples from before a time. gone tells whether to remove a series that
-// has none any more.
-func forget(all map[string][]Sample, before time.Time, gone bool) {
+// forget removes the samples from before and after a time, and the series that have none any
+// more. Samples from the future come from a clock that was wrong.
+func forget(all map[string][]Sample, before, after time.Time) {
 	for name, series := range all {
-		first := 0
-		for first < len(series) && series[first].Time.Before(before) {
+		first, end := 0, len(series)
+		for first < end && series[first].Time.Before(before) {
 			first++
 		}
-		if first == len(series) && gone {
+		for first < end && series[end-1].Time.After(after) {
+			end--
+		}
+		if first == end {
 			delete(all, name)
-		} else if first > 0 {
+		} else if first > 0 || end < len(series) {
 			// Copying lets go of the old ones.
-			all[name] = append([]Sample(nil), series[first:]...)
+			all[name] = append([]Sample(nil), series[first:end]...)
 		}
 	}
-}
-
-// started returns when the first of some samples was taken.
-func started(samples []use) time.Time {
-	for _, sample := range samples[0] {
-		return sample.Time
-	}
-	return time.Time{}
 }
 
 // finish makes the average of the current samples.
@@ -168,21 +184,10 @@ func (r *Recorder) finish() {
 	if len(r.current) == 0 {
 		return
 	}
-	type sum struct {
-		cpu    float32
-		memory uint64
-		number uint64
-	}
-	sums := map[string]sum{}
-	for _, samples := range r.current {
-		for name, sample := range samples {
-			before := sums[name]
-			sums[name] = sum{before.cpu + sample.CPU, before.memory + sample.Memory, before.number + 1}
-		}
-	}
-	average := record{At: started(r.current).Unix(), Use: map[string]measured{}}
-	for name, sum := range sums {
-		average.Use[name] = measured{sum.cpu / float32(sum.number), sum.memory / sum.number}
+	average := record{At: r.started.Unix(), Use: map[string]measured{}}
+	for name, sum := range r.current {
+		sample := sum.average(r.started)
+		average.Use[name] = measured{sample.CPU, sample.Memory}
 	}
 	r.current = nil
 	r.remember(average)
@@ -216,4 +221,29 @@ func (r *Recorder) Of(name string, last time.Duration) []Sample {
 		}
 	}
 	return append(found, samples...)
+}
+
+// Merge returns the average of each step of time, and the newest sample as it is. The steps do
+// not move with the time, so that a chart keeps its shape.
+func Merge(samples []Sample, step time.Duration) []Sample {
+	if len(samples) == 0 {
+		return nil
+	}
+	last := len(samples) - 1
+	var merged []Sample
+	var current sum
+	var started time.Time
+	for _, sample := range samples[:last] {
+		if current.number > 0 && !sample.Time.Truncate(step).Equal(started.Truncate(step)) {
+			merged, current = append(merged, current.average(started)), sum{}
+		}
+		if current.number == 0 {
+			started = sample.Time
+		}
+		current = current.plus(sample)
+	}
+	if current.number > 0 {
+		merged = append(merged, current.average(started))
+	}
+	return append(merged, samples[last])
 }

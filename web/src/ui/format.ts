@@ -4,6 +4,7 @@ import { timestampDate } from '@bufbuild/protobuf/wkt'
 const time = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' })
 const seconds = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long' })
+const shortDate = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' })
 const dayWithYear = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
 
 export const clock = (at: Timestamp) => time.format(timestampDate(at))
@@ -20,7 +21,8 @@ export function dayOf(at: Timestamp, now = new Date()): string {
   return (date.getFullYear() === now.getFullYear() ? day : dayWithYear).format(date)
 }
 
-export const shortDay = (at: Timestamp) => day.format(timestampDate(at))
+/** Returns for example "3 Dec". */
+export const shortDay = (at: Timestamp) => shortDate.format(timestampDate(at))
 
 /** Returns for example "today 03:40". */
 export const when = (at: Timestamp) => {

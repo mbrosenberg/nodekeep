@@ -1,12 +1,13 @@
 package metrics
 
 import (
-	"bufio"
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/atomicfile"
@@ -31,40 +32,43 @@ const trimAfter = 2 * Day
 func (r *Recorder) load(now time.Time) error {
 	r.saving.Lock()
 	defer r.saving.Unlock()
-	records, torn, err := r.read(now.Add(-Month - trimAfter))
+	records, err := r.read(now.Add(-Month - trimAfter))
 	if err != nil {
 		return err
 	}
+	r.oldest = first(records)
 	r.mu.Lock()
 	for _, average := range records {
 		r.remember(average)
 	}
-	forget(r.averages, now.Add(-Month), true)
+	forget(r.averages, now.Add(-Month), now)
 	r.mu.Unlock()
-	if torn { // A new line would go on where the node has lost its power.
+	if r.torn {
 		return r.replace(records)
 	}
 	return nil
 }
 
-// read returns the averages since a time. torn tells that the file has more than these.
-func (r *Recorder) read(since time.Time) (records []record, torn bool, err error) {
+// read returns the averages since a time, the oldest first.
+func (r *Recorder) read(since time.Time) ([]record, error) {
 	data, err := os.ReadFile(r.File)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, false, nil
+		return nil, nil
 	}
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
+	r.torn = len(data) > 0 && data[len(data)-1] != '\n'
+	var records []record
 	for line := range bytes.Lines(data) {
 		var average record
-		if json.Unmarshal(line, &average) != nil || average.At < since.Unix() {
-			torn = true
-			continue
+		if json.Unmarshal(line, &average) == nil && average.At >= since.Unix() {
+			records = append(records, average)
 		}
-		records = append(records, average)
 	}
-	return records, torn || len(data) > 0 && data[len(data)-1] != '\n', nil
+	// They have another order after somebody has set the clock back.
+	slices.SortStableFunc(records, func(a, b record) int { return cmp.Compare(a.At, b.At) })
+	return records, nil
 }
 
 // write adds what is new to the file. Every other day, it also removes what is too old.
@@ -91,30 +95,36 @@ func (r *Recorder) append(records []record) error {
 	if err != nil {
 		return err
 	}
+	if r.torn {
+		content = append([]byte{'\n'}, content...)
+	}
 	file, err := os.OpenFile(r.File, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
-	_, err = file.Write(content)
-	return errors.Join(err, file.Close())
+	defer file.Close()
+	before, err := file.Stat()
+	if err != nil {
+		return err
+	}
+	if _, err := file.Write(content); err != nil {
+		// The disk may be full. What it has got of these comes again with the next ones.
+		return errors.Join(err, file.Truncate(before.Size()))
+	}
+	r.torn = false
+	if r.oldest == 0 {
+		r.oldest = first(records)
+	}
+	return nil
 }
 
 // trim removes the averages from before the last month as soon as the oldest is older than
 // that by trimAfter.
 func (r *Recorder) trim(now time.Time) error {
-	file, err := os.Open(r.File)
-	if err != nil {
-		return err
-	}
-	line, _ := bufio.NewReader(file).ReadBytes('\n') // It has at least what append has written.
-	if err := file.Close(); err != nil {
-		return err
-	}
-	var oldest record
-	if json.Unmarshal(line, &oldest) == nil && oldest.At >= now.Add(-Month-trimAfter).Unix() {
+	if r.oldest >= now.Add(-Month-trimAfter).Unix() {
 		return nil
 	}
-	records, _, err := r.read(now.Add(-Month))
+	records, err := r.read(now.Add(-Month))
 	if err != nil {
 		return err
 	}
@@ -126,7 +136,19 @@ func (r *Recorder) replace(records []record) error {
 	if err != nil {
 		return err
 	}
-	return atomicfile.Write(r.File, string(content), 0o600)
+	if err := atomicfile.Write(r.File, string(content), 0o600); err != nil {
+		return err
+	}
+	r.oldest, r.torn = first(records), false
+	return nil
+}
+
+// first returns when the first average was taken, or 0 without one.
+func first(records []record) int64 {
+	if len(records) == 0 {
+		return 0
+	}
+	return records[0].At
 }
 
 func lines(records []record) ([]byte, error) {
