@@ -1,10 +1,9 @@
-import { timestampMs } from '@bufbuild/protobuf/wkt'
 import type { BackupItem, GetBackupsResponse } from '../gen/nodekeep/v1/backup_pb'
 import { Actions, ButtonLink, ChangeButton } from '../ui/action'
 import { bytes, count, sum, when } from '../ui/format'
 import { Columns, Facts, Load, Note, Page, Section, Status, Table } from '../ui/parts'
 import { BackupTargetForm } from './backup-target'
-import { useBackups } from './use-backups'
+import { newestOf, testedOf, useBackups } from './use-backups'
 
 export function BackupsPage() {
   return <Load from={useBackups()}>{(backups) => (backups.target ? <Backups backups={backups} /> : <NoBackups />)}</Load>
@@ -74,11 +73,10 @@ function Last({ item }: { item: BackupItem }) {
 
 /** Says in a sentence whether the user can rely on the backups. */
 function Summary({ backups: { items, problem } }: { backups: GetBackupsResponse }) {
-  const all = items.flatMap((item) => item.backups.map((backup) => ({ ...backup, title: item.title })))
-  const newest = latest(all, (backup) => backup.createTime)
-  const tested = latest(all, (backup) => backup.testTime)
+  const newest = newestOf(items)
+  const tested = testedOf(items)
   // The test of one item says nothing about the others.
-  const broken = items.map((item) => ({ title: item.title, problem: latest(item.backups, (backup) => backup.testTime)?.testProblem })).find((item) => item.problem)
+  const broken = items.map((item) => ({ title: item.title, problem: testedOf([item])?.testProblem })).find((item) => item.problem)
   const failed = items.filter((item) => item.problem)
   const missing = items.filter((item) => item.present && item.backups.length === 0)
   const action = <ChangeButton word="Back up" subject="everything" change={{ case: 'backUp', value: {} }} quiet={newest !== undefined} />
@@ -92,14 +90,6 @@ function Summary({ backups: { items, problem } }: { backups: GetBackupsResponse 
       The last one is from {when(newest.createTime)}.{tested?.testTime && ` Nodekeep restored ${tested.title} for a test ${when(tested.testTime)}, and compared all files.`}
     </Note>
   )
-}
-
-function latest<T>(list: T[], time: (item: T) => Parameters<typeof timestampMs>[0] | undefined): T | undefined {
-  const at = (item: T) => {
-    const value = time(item)
-    return value ? timestampMs(value) : 0
-  }
-  return list.filter((item) => at(item) > 0).sort((a, b) => at(b) - at(a))[0]
 }
 
 function Setup({ backups }: { backups: GetBackupsResponse }) {

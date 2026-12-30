@@ -6,6 +6,7 @@ import { Button, ButtonLink } from './action'
 import { Icon, type IconName } from './icons'
 import { useNotice } from './notice-context'
 import { Note } from './parts'
+import { type Place, Search } from './search'
 
 interface Entry {
   title: string
@@ -15,7 +16,8 @@ interface Entry {
   main?: boolean
 }
 
-const navigation: { title: string; entries: Entry[] }[] = [
+const navigation: { title?: string; entries: Entry[] }[] = [
+  { entries: [{ title: 'Overview', icon: 'overview', to: '/', main: true }] },
   {
     title: 'Workloads',
     entries: [
@@ -56,6 +58,23 @@ const navigation: { title: string; entries: Entry[] }[] = [
   },
 ]
 
+/** What the search finds besides the entries of the menu. */
+const within: Place[] = [
+  { title: 'Volumes', kind: 'Docker', link: { to: '/docker/volumes' } },
+  { title: 'Unmanaged containers', kind: 'Docker', link: { to: '/docker/unmanaged' } },
+  { title: 'Domain and certificate', kind: 'Routing', link: { to: '/routing/domain' } },
+  { title: 'Blocked connections', kind: 'Firewall', link: { to: '/firewall/blocked' } },
+  { title: 'Vault', kind: 'Secrets', link: { to: '/secrets/vault' } },
+  { title: 'Vulnerabilities', kind: 'Security', link: { to: '/security/cves' } },
+  { title: 'Hardening', kind: 'Security', link: { to: '/security/hardening' } },
+  { title: 'Playbooks', kind: 'Automation', link: { to: '/automation/playbooks' } },
+  { title: 'System', kind: 'Nodes', link: { to: '/nodes/system' } },
+  { title: 'Services', kind: 'Nodes', link: { to: '/nodes/services' } },
+  { title: 'Storage', kind: 'Nodes', link: { to: '/nodes/storage' } },
+  { title: 'Log of the node', kind: 'Nodes', link: { to: '/nodes/log' } },
+]
+const pages: Place[] = [...navigation.flatMap(({ title, entries }) => entries.map((entry) => ({ title: entry.title, kind: title ?? '', link: { to: entry.to } }))), ...within]
+
 const main = navigation.flatMap((group) => group.entries).filter((entry) => entry.main)
 
 export function Logo() {
@@ -89,8 +108,8 @@ function Navigation({ session, onClick }: { session: GetSessionResponse; onClick
         Nodekeep
       </div>
       {navigation.map((group) => (
-        <div key={group.title} className="flex flex-col gap-0.5">
-          <h2 className="text-muted px-2.5 pb-1 font-mono text-xs font-normal">{group.title}</h2>
+        <div key={group.title ?? ''} className="flex flex-col gap-0.5">
+          {group.title && <h2 className="text-muted px-2.5 pb-1 font-mono text-xs font-normal">{group.title}</h2>}
           {group.entries.map((entry) => (
             <NavLink key={entry.title} entry={entry} onClick={onClick} />
           ))}
@@ -153,7 +172,7 @@ function TopBar({ session }: { session: GetSessionResponse }) {
         {session.node?.name}
         <span className="text-muted">{session.node?.operatingSystem}</span>
       </span>
-      <span className="flex-1" />
+      <Search pages={pages} />
       {load && (
         <>
           <Load name="CPU" value={`${Math.round(load.cpuPercent)} %`} />

@@ -1,4 +1,4 @@
-import { createRootRoute, createRoute, createRouter, redirect } from '@tanstack/react-router'
+import { createRootRoute, createRoute, createRouter } from '@tanstack/react-router'
 import { AddAppPage } from './pages/add-app'
 import { AppConfigurationPage, AppLogsPage, AppOverviewPage, AppVersionsPage } from './pages/app'
 import { JobsPage, PlaybooksPage } from './pages/automation'
@@ -17,6 +17,7 @@ import { NodeLogPage, NodePage } from './pages/node'
 import { ServicePage, ServicesPage } from './pages/node-services'
 import { StoragePage } from './pages/node-storage'
 import { AddKeyPage, SystemPage } from './pages/node-system'
+import { OverviewPage } from './pages/overview'
 import { AddPersonPage, PeoplePage, PersonPage } from './pages/people'
 import { PlanPage } from './pages/plan'
 import { PlaybookPage } from './pages/playbook'
@@ -39,7 +40,7 @@ const root = createRootRoute({
 const text = (value: unknown) => (typeof value === 'string' ? value : undefined)
 
 const routes = root.addChildren([
-  createRoute({ getParentRoute: () => root, path: '/', beforeLoad: () => redirect({ to: '/apps', throw: true }) }),
+  createRoute({ getParentRoute: () => root, path: '/', component: OverviewPage }),
   createRoute({ getParentRoute: () => root, path: '/apps', component: AppsPage }),
   createRoute({ getParentRoute: () => root, path: '/add-app', component: AddAppPage, validateSearch: (search: Record<string, unknown>) => ({ container: text(search.container) }) }),
   createRoute({ getParentRoute: () => root, path: '/apps/$name', component: AppOverviewPage }),

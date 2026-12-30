@@ -77,6 +77,7 @@ const words = {
   'Show older': {},
   'Show more': {},
   'Show all': {},
+  Hide: {},
   'Try again': {},
   'Sign out': {},
 } satisfies Record<string, Style>

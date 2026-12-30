@@ -13,9 +13,9 @@ test('restarts an app on a phone', async ({ page }) => {
 test('no page is wider than a phone', async ({ page }) => {
   await scan(page)
   for (const path of [
-    '/apps', '/apps/photos', '/apps/photos/configuration', '/apps/photos/compose', '/apps/photos/versions', '/add-app',
+    '/', '/apps', '/apps/photos', '/apps/photos/configuration', '/apps/photos/compose', '/apps/photos/versions', '/add-app',
     '/containers/photos-web', '/containers/photos-web/logs', '/containers/photos-web/terminal', '/platform', '/docker', '/docker/volumes', '/docker/volumes/photos_data', '/docker/volumes/photos_data/file', '/docker/unmanaged', '/add-app?container=wiki',
-    '/secrets', '/secrets/access', '/secrets/reads', '/secrets/vault', '/secrets/add', '/secrets/edit?path=apps/photos&name=DB_PASSWORD', '/people', '/people/user-sam', '/add-person', '/start', '/routing', '/routing/address', '/routing/address?host=photos.home.example.dev', '/routing/domain', '/dns', '/firewall', '/firewall/blocked', '/firewall/rule', '/security', '/security/cves', '/security/cves/CVE-2099-0101', '/security/accepted', '/security/hardening', '/nodes', '/nodes/system', '/nodes/add-key', '/nodes/services', '/nodes/services/ssh', '/nodes/storage', '/nodes/log', '/history',
+    '/secrets', '/secrets/access', '/secrets/reads', '/secrets/vault', '/secrets/add', '/secrets/edit?path=apps/photos&name=DB_PASSWORD', '/people', '/people/user-sam', '/add-person', '/start', '/routing', '/routing/address', '/routing/address?host=photos.home.example.dev', '/routing/domain', '/dns', '/firewall', '/firewall/blocked', '/firewall/rule', '/security', '/security/cves', '/security/cves/CVE-2099-0101', '/security/accepted', '/security/hardening', '/backups', '/backups/target', '/automation', '/automation/job', '/automation/playbooks', '/automation/playbook', '/nodes', '/nodes/system', '/nodes/add-key', '/nodes/services', '/nodes/services/ssh', '/nodes/storage', '/nodes/log', '/history',
   ]) {
     await page.goto(path)
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()

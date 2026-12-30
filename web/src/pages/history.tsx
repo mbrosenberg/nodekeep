@@ -4,17 +4,18 @@ import { api, Topic } from '../api'
 import type { HistoryEntry } from '../gen/nodekeep/v1/history_pb'
 import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
 import { SearchField } from '../ui/form'
-import { clock, dayOf, nameOf } from '../ui/format'
+import { clock, dayOf, nameOf, when } from '../ui/format'
 import { Empty, Load, Note, Page, Section, Status } from '../ui/parts'
 import { useSettled } from '../ui/use-settled'
 import { runStatuses } from './run-status'
 
-function Entry({ entry }: { entry: HistoryEntry }) {
+/** One line of the history. dated tells to show the day too, for a list without titles for days. */
+export function Entry({ entry, dated = false }: { entry: HistoryEntry; dated?: boolean }) {
   const { run } = entry
   const status = run ? runStatuses[run.status] : undefined
   return (
     <li className="border-line flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 not-first:border-t">
-      <span className="text-muted w-11">{entry.time && clock(entry.time)}</span>
+      <span className={`text-muted ${dated ? 'w-32' : 'w-11'}`}>{entry.time && (dated ? when(entry.time) : clock(entry.time))}</span>
       <span className="text-muted w-48 truncate max-md:hidden" title={entry.actor}>
         {nameOf(entry.actor)}
       </span>
