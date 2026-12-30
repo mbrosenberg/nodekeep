@@ -422,9 +422,9 @@ func (s *service) planFix(asked []hardening.Rule, draft fix) *change.Plan {
 		plan.Steps = append(plan.Steps, step("Change the settings", draft.settings))
 	}
 	if len(draft.access) > 0 {
-		plan.Warnings = append(plan.Warnings, "How people sign in to the console changes on trial. It goes back by itself unless you press Keep within "+text.Count(int(s.Trial.Minutes()), "minute", "minutes")+".")
 		access := step("Change how people sign in, and wait for you", draft.access)
 		access.Trial = &change.Trial{Question: "Can you still sign in? Open a new SSH connection to the node, and try sudo there.", Lifetime: s.Trial}
+		plan.Warnings = append(plan.Warnings, access.Trial.Warning("How people sign in to the console changes on trial. It goes back by itself"))
 		if len(draft.settings) > 0 {
 			access.Trial.Otherwise = func(run *change.Run) {
 				run.SetUndo(undoSettings)

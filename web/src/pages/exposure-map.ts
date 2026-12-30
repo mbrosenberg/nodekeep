@@ -87,7 +87,7 @@ export function mapOf({ on, ports }: GetFirewallResponse, { apps, platform }: Li
   const outside = ways.some((way) => way.internet)
   places.push({ id: 'internet', title: 'Internet', text: outside ? 'Through your router' : 'Reaches nothing', tone: 'muted', column: 0 })
   places.push({ id: 'home', title: 'Home', text: 'Your own network', tone: 'muted', column: 0 })
-  if (vpn && inside.includes('vpn')) places.push({ id: 'vpn', title: 'VPN', text: count(vpn.devices.length, 'device'), tone: 'muted', column: 0 })
+  if (vpn?.state === VpnState.ON) places.push({ id: 'vpn', title: 'VPN', text: count(vpn.devices.length, 'device'), tone: 'muted', column: 0 })
   return { places, ways, more: found.slice(mostApps).length }
 }
 

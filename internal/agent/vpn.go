@@ -16,6 +16,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/messages"
+	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/agent/system"
 	"github.com/mbrosenberg/nodekeep/internal/agent/vpn"
@@ -57,9 +58,7 @@ type nodeVPN struct {
 	config   vpnConfig
 	version  int // of config, or zero if Nodekeep does not manage it
 	home     netip.Addr
-	domain   string
-	// example is the name of an app, and resolver knows which address it has on the internet.
-	example, resolver string
+	platform platform.Settings
 }
 
 func (n nodeVPN) managed() bool { return n.version > 0 }
@@ -77,12 +76,11 @@ var vpnStates = map[vpn.State]nodekeepv1.VpnState{
 
 func (s *service) loadVPN(ctx context.Context) (nodeVPN, error) {
 	var n nodeVPN
-	settings, err := s.Platform.Settings(ctx)
-	if err != nil {
+	var err error
+	if n.platform, err = s.Platform.Settings(ctx); err != nil {
 		return n, err
 	}
-	n.domain, n.example, n.resolver = settings.Domain, settings.PeopleHost(), settings.PublicResolver()
-	if n.home, err = netip.ParseAddr(settings.Address); err != nil {
+	if n.home, err = netip.ParseAddr(n.platform.Address); err != nil {
 		return n, err
 	}
 	if n.config, n.version, err = store.Optional[vpnConfig](ctx, s.Store, kindVPN, nodeTarget); err != nil {
@@ -113,18 +111,18 @@ func (s *service) GetVpn(ctx context.Context, _ *connect.Request[nodekeepv1.GetV
 	response := &nodekeepv1.GetVpnResponse{
 		// A node that was restored from a backup has no Tailscale yet.
 		State: n.state, Managed: n.managed() && n.state != nodekeepv1.VpnState_VPN_STATE_MISSING, Name: n.Self.Name, Address: n.Self.Address, Account: n.Self.Account,
-		Network: n.Network, HomeAddress: n.home.String(), Domain: n.domain, RouteAllowed: n.Self.Leads(n.home),
+		Network: n.Network, HomeAddress: n.home.String(), Domain: n.platform.Domain, RouteAllowed: n.Self.Leads(n.home),
 		RunId: s.Changes.Holder(vpnLock),
 	}
 	if !n.Self.SignInEnd.IsZero() {
-		response.SignInEndTime = timestamppb.New(n.Self.SignInEnd)
+		response.SignInEndTime, response.SignInEndsSoon = timestamppb.New(n.Self.SignInEnd), time.Until(n.Self.SignInEnd) < signInWarning
 	}
 	if n.state == nodekeepv1.VpnState_VPN_STATE_ON {
-		if response.NamesKnown, err = s.VPN.KnowsNames(ctx, n.domain, n.home); err != nil {
+		if response.NamesKnown, err = s.VPN.KnowsNames(ctx, n.platform.Domain, n.home); err != nil {
 			slog.Warn("cannot find out whether the VPN knows the names of the apps", "error", err)
 		}
 		if !response.NamesKnown { // The DNS provider may have them, which the VPN does not change.
-			answer := s.lookUp(ctx, n.resolver, n.example)
+			answer := s.lookUp(ctx, n.platform.PublicResolver(), n.platform.PeopleHost())
 			response.NamesKnown = slices.Contains(answer.GetAddresses(), response.GetHomeAddress())
 		}
 	}
@@ -150,14 +148,13 @@ func removeVPN() *nodekeepv1.Change {
 // minutes to sign the node in: holdVPN follows what changes there meanwhile.
 func (s *service) vpnPlan(title string, n nodeVPN, steps ...change.Step) *change.Plan {
 	plan := &change.Plan{Title: title, Locks: []string{vpnLock}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_NETWORK}, Steps: steps}
-	for _, step := range steps {
-		if step.Trial != nil {
-			plan.Warnings = append(plan.Warnings, "The VPN goes on again by itself unless you press Keep within "+text.Count(int(step.Trial.Lifetime.Minutes()), "minute", "minutes")+".")
-		}
+	if trial := steps[0].Trial; trial != nil {
+		plan.Warnings = []string{trial.Warning("The VPN goes on again by itself")}
 	}
 	plan.Expect(func(ctx context.Context) error {
 		now, err := s.loadVPN(ctx)
-		if err == nil && (now.version != n.version || now.connected() != n.connected() || !now.connected() && now.state != n.state) {
+		loses := now.connected() && n.connected() // It may only lose its connection for a moment.
+		if err == nil && (now.version != n.version || now.state != n.state && !loses) {
 			err = fault.New("The VPN has changed in the meantime. Make the change again.")
 		}
 		return err
@@ -181,7 +178,8 @@ func (s *service) planSetVPN(ctx context.Context, user store.User, c *nodekeepv1
 	missing, broken := n.state == nodekeepv1.VpnState_VPN_STATE_MISSING, n.state == nodekeepv1.VpnState_VPN_STATE_BROKEN
 	signedOut := missing || n.state == nodekeepv1.VpnState_VPN_STATE_SIGNED_OUT
 	after := n.settings.Leading(n.home, n.config.Address)
-	if n.managed() && n.config.Address == n.home && !missing && !broken && !signedOut && reflect.DeepEqual(n.settings, after) {
+	// The address is empty if Nodekeep does not manage the VPN, and the settings are if the service does not answer.
+	if !signedOut && n.config.Address == n.home && reflect.DeepEqual(n.settings, after) {
 		return nil, change.ErrNothing
 	}
 
@@ -196,7 +194,6 @@ func (s *service) planSetVPN(ctx context.Context, user store.User, c *nodekeepv1
 		return store.Save(ctx, s.Store, user.Actor(), kindVPN, nodeTarget, n.config)
 	}}}
 	if missing {
-		steps[0].Recovery = removeVPN()
 		steps = append(steps, change.Step{Title: "Install Tailscale", Do: func(ctx context.Context, run *change.Run) error {
 			if err := s.VPN.Install(ctx, run.Log); err != nil {
 				return err
@@ -226,7 +223,7 @@ func (s *service) planSetVPN(ctx context.Context, user store.User, c *nodekeepv1
 			if err := s.System.RestartService(ctx, system.Service{Name: vpn.Service}); err != nil {
 				return err
 			}
-			return s.VPN.Start(ctx)
+			return s.VPN.Wait(ctx)
 		}
 	}
 	steps = append(steps, settings, join)
@@ -241,19 +238,17 @@ func (s *service) planSetVPN(ctx context.Context, user store.User, c *nodekeepv1
 		plan.Differences = differences([3]string{"Tailscale", "", "Installed"})
 	case n.managed() && n.state == nodekeepv1.VpnState_VPN_STATE_OFF:
 		plan.Undo = setVPN(false)
-		plan.Steps[0].Recovery = setVPN(false)
 	case !n.managed():
 		plan.Title, plan.Summary = "Take over Tailscale", "Nodekeep manages Tailscale from now on."
 	}
+	plan.Steps[0].Recovery = plan.Undo
 	if !missing && !broken {
 		plan.Differences = differences(
 			[3]string{"VPN", onOff[n.settings.On], onOff[true]}, [3]string{"DNS of Tailscale on the node", onOff[n.settings.Names], onOff[false]},
 			[3]string{"Automatic updates of Tailscale", onOff[n.settings.Updates.Apply != nil && *n.settings.Updates.Apply], onOff[false]},
 		)
 	}
-	if n.config.Address != n.home {
-		plan.Differences = append(plan.Differences, &nodekeepv1.Difference{Label: "Leads to", Before: addressText(n.config.Address), After: n.home.String()})
-	}
+	plan.Differences = append(plan.Differences, differences([3]string{"Leads to", addressText(n.config.Address), n.home.String()})...)
 	return plan, nil
 }
 
@@ -377,7 +372,7 @@ func (s *service) vpnOffStep(user store.User, n nodeVPN, finish *nodekeepv1.Chan
 	if n.connected() && user.Subject != change.Recoverer {
 		step.Title, step.Disconnects = "Turn the VPN off, and wait for you", true
 		step.Recovery = setVPN(true)
-		step.Trial = &change.Trial{Question: "Do you still reach this page without the VPN?", Lifetime: s.Trial / firewallTrials, Finish: finish}
+		step.Trial = &change.Trial{Question: "Do you still reach this page without the VPN?", Lifetime: s.Trial / shortTrials, Finish: finish}
 	}
 	return step
 }

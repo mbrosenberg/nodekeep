@@ -32,7 +32,7 @@ export function VpnPage() {
       title="VPN"
       text="How your own devices reach the node when they are not at home."
       status={state && <Status tone={state.tone}>{state.text}</Status>}
-      actions={data?.managed && data.state !== VpnState.MISSING && !data.runId && <Changes state={data.state} />}
+      actions={data?.managed && !data.runId && <Changes state={data.state} />}
     >
       <Load from={vpn}>
         {(data) => (
@@ -166,10 +166,7 @@ function Value({ name, value }: { name: string; value: string }) {
   )
 }
 
-/** How long before its end a sign-in is a reason to do something. */
-const soon = 14 * 86_400_000
-
-function ThisNode({ vpn: { name, address, account, network, signInEndTime, managed, state, runId } }: { vpn: GetVpnResponse }) {
+function ThisNode({ vpn: { name, address, account, network, signInEndTime, signInEndsSoon, managed, state, runId } }: { vpn: GetVpnResponse }) {
   const now = useNow(true)
   const ended = signInEndTime && timestampMs(signInEndTime) < now
   const facts: [string, ReactNode][] = [
@@ -177,7 +174,7 @@ function ThisNode({ vpn: { name, address, account, network, signInEndTime, manag
     ['Address', address],
     ['Account', account],
     ['Network', network],
-    [ended ? 'Sign-in ended' : 'Sign-in ends', signInEndTime && (timestampMs(signInEndTime) - now < soon ? <Status tone="high">{when(signInEndTime)}</Status> : when(signInEndTime))],
+    [ended ? 'Sign-in ended' : 'Sign-in ends', signInEndTime && (signInEndsSoon ? <Status tone="high">{when(signInEndTime)}</Status> : when(signInEndTime))],
   ]
   return (
     <Section title="This node" actions={managed && state === VpnState.ON && signInEndTime && !runId && <ChangeButton quiet word="Renew" subject="the sign-in" change={{ case: 'renewVpn', value: {} }} />}>

@@ -34,6 +34,8 @@ message GetVpnResponse {
   repeated VpnDevice devices = 12;
   // The run that is changing the VPN now, such as one that waits for the sign-in.
   string run_id = 13;
+  // Whether the user should let the node sign in again now.
+  bool sign_in_ends_soon = 14;
 }
 
 enum VpnState {

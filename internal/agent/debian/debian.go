@@ -150,22 +150,15 @@ func (p Packages) Remove(ctx context.Context, log func(string), names []string) 
 	return p.apt(ctx, log, append([]string{"remove", "--yes"}, names...)...)
 }
 
-// Purge removes packages with all that they have stored. Their installation may have been
+// Purge removes a package with all that it has stored. Its installation may have been
 // interrupted, or may not have begun.
-func (p Packages) Purge(ctx context.Context, log func(string), names ...string) error {
-	states, err := p.states(ctx, names...)
-	if err != nil {
+func (p Packages) Purge(ctx context.Context, log func(string), name string) error {
+	states, err := p.states(ctx, name)
+	if err != nil || len(states) == 0 { // apt fails for a package of which it has never heard.
 		return err
 	}
-	// apt fails for a package of which it has never heard.
-	known := slices.DeleteFunc(slices.Clone(names), func(name string) bool {
-		return !slices.ContainsFunc(states, func(s packageState) bool { return s.name == name })
-	})
-	if len(known) == 0 {
-		return nil
-	}
 	p.configure(ctx, log)
-	return p.apt(ctx, log, append([]string{"purge", "--yes"}, known...)...)
+	return p.apt(ctx, log, "purge", "--yes", name)
 }
 
 // Installed returns the names of all packages that are installed.

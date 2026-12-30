@@ -25,6 +25,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
+	"github.com/mbrosenberg/nodekeep/internal/text"
 )
 
 const (
@@ -170,6 +171,11 @@ type Trial struct {
 	// Otherwise goes on with the run if nobody has agreed in time. Without it, the run
 	// fails, and all of it goes back.
 	Otherwise func(run *Run)
+}
+
+// Warning says what happens without an answer, such as "The rules go back by themselves".
+func (t *Trial) Warning(what string) string {
+	return what + " unless you press Keep within " + text.Count(int(t.Lifetime.Minutes()), "minute", "minutes") + "."
 }
 
 // Planner says what a change will do, without changing anything.

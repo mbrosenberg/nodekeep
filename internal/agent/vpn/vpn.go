@@ -130,6 +130,11 @@ func (t Tailscale) Start(ctx context.Context) error {
 	if _, err := t.Runner.Output(ctx, command.Command{Args: []string{"systemctl", "enable", "--now", Service + ".service"}, Timeout: startTimeout}); err != nil {
 		return err
 	}
+	return t.Wait(ctx)
+}
+
+// Wait waits until the service answers.
+func (t Tailscale) Wait(ctx context.Context) error {
 	for end := time.Now().Add(startTimeout); ; {
 		_, err := t.Status(ctx)
 		if err == nil || !errors.Is(err, ErrBroken) || time.Now().After(end) {

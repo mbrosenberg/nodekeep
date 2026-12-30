@@ -15,7 +15,7 @@ export function Exposure() {
   const workloads = useWorkloads()
   const security = useSecuritySummary()
   // The map is of use without it as well.
-  const vpn = useVpn().data
+  const vpn = useVpn(60).data
   return (
     <Section title="Exposure" note="Who can reach what, and how far they get">
       <Load from={firewall}>

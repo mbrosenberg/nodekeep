@@ -141,18 +141,17 @@ func (t *Tailscale) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer t.mu.Unlock()
 	t.settle()
 	node := &t.node
-	answer := func(value any) { _ = json.NewEncoder(w).Encode(value) }
 	switch r.Method + " " + r.URL.Path {
 	case "GET /localapi/v0/status":
-		answer(node.status())
+		respond(w, http.StatusOK, node.status())
 	case "GET /localapi/v0/prefs":
-		answer(node.Settings)
+		respond(w, http.StatusOK, node.Settings)
 	case "PATCH /localapi/v0/prefs":
 		if err := node.edit(r); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		answer(node.Settings)
+		respond(w, http.StatusOK, node.Settings)
 	case "GET /localapi/v0/dns-config":
 		if !node.SignedIn || node.Offline {
 			http.Error(w, "no netmap", http.StatusServiceUnavailable)
@@ -162,7 +161,7 @@ func (t *Tailscale) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if node.NamesKnown {
 			routes["home.example.dev."] = []any{map[string]string{"Addr": "192.168.1.20"}}
 		}
-		answer(map[string]any{"Resolvers": nil, "Routes": routes})
+		respond(w, http.StatusOK, map[string]any{"Resolvers": nil, "Routes": routes})
 	case "POST /localapi/v0/login-interactive":
 		node.link = signInLink
 		if node.SignInTime >= 0 {

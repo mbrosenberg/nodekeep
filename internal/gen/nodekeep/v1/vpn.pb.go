@@ -152,9 +152,11 @@ type GetVpnResponse struct {
 	// The other devices. Those that are online come first.
 	Devices []*VpnDevice `protobuf:"bytes,12,rep,name=devices,proto3" json:"devices,omitempty"`
 	// The run that is changing the VPN now, such as one that waits for the sign-in.
-	RunId         string `protobuf:"bytes,13,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	RunId string `protobuf:"bytes,13,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	// Whether the user should let the node sign in again now.
+	SignInEndsSoon bool `protobuf:"varint,14,opt,name=sign_in_ends_soon,json=signInEndsSoon,proto3" json:"sign_in_ends_soon,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *GetVpnResponse) Reset() {
@@ -276,6 +278,13 @@ func (x *GetVpnResponse) GetRunId() string {
 		return x.RunId
 	}
 	return ""
+}
+
+func (x *GetVpnResponse) GetSignInEndsSoon() bool {
+	if x != nil {
+		return x.SignInEndsSoon
+	}
+	return false
 }
 
 type VpnDevice struct {
@@ -490,7 +499,7 @@ var File_nodekeep_v1_vpn_proto protoreflect.FileDescriptor
 const file_nodekeep_v1_vpn_proto_rawDesc = "" +
 	"\n" +
 	"\x15nodekeep/v1/vpn.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x0f\n" +
-	"\rGetVpnRequest\"\xc8\x03\n" +
+	"\rGetVpnRequest\"\xf3\x03\n" +
 	"\x0eGetVpnResponse\x12+\n" +
 	"\x05state\x18\x01 \x01(\x0e2\x15.nodekeep.v1.VpnStateR\x05state\x12\x18\n" +
 	"\amanaged\x18\x02 \x01(\bR\amanaged\x12\x12\n" +
@@ -506,7 +515,8 @@ const file_nodekeep_v1_vpn_proto_rawDesc = "" +
 	"\vnames_known\x18\v \x01(\bR\n" +
 	"namesKnown\x120\n" +
 	"\adevices\x18\f \x03(\v2\x16.nodekeep.v1.VpnDeviceR\adevices\x12\x15\n" +
-	"\x06run_id\x18\r \x01(\tR\x05runId\"\xbc\x01\n" +
+	"\x06run_id\x18\r \x01(\tR\x05runId\x12)\n" +
+	"\x11sign_in_ends_soon\x18\x0e \x01(\bR\x0esignInEndsSoon\"\xbc\x01\n" +
 	"\tVpnDevice\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\aaddress\x18\x02 \x01(\tR\aaddress\x12\x16\n" +

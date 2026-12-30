@@ -38,9 +38,9 @@ const (
 	maxRefused = 200
 	// maxClosing is how many ports a plan names that nobody reaches afterwards.
 	maxClosing = 10
-	// firewallTrials is how many trials of the firewall fit into another one. Nobody needs
-	// long to see whether a page still loads.
-	firewallTrials = 3
+	// shortTrials is how many trials of the firewall or the VPN fit into another one. Nobody
+	// needs long to see whether a page still loads.
+	shortTrials = 3
 	// sshPortsLifetime is how long the ports of the SSH server are used if its files stay the
 	// same.
 	sshPortsLifetime = 15 * time.Minute
@@ -474,14 +474,14 @@ func (s *service) planFirewall(ctx context.Context, user store.User, plan *chang
 	}
 	if trial {
 		save.Title = "Keep the rules"
-		lifetime := s.Trial / firewallTrials
+		trial := &change.Trial{Question: "Do this page, your apps, and SSH still work?", Lifetime: s.Trial / shortTrials}
 		plan.Steps = append(plan.Steps, change.Step{
 			Title: "Load the rules, and wait for you", Disconnects: true,
 			Do:    func(ctx context.Context, _ *change.Run) error { return s.Firewall.Try(ctx, after.all(), !before.On) },
 			Undo:  func(ctx context.Context, _ *change.Run) error { return s.Firewall.Reset(ctx) },
-			Trial: &change.Trial{Question: "Do this page, your apps, and SSH still work?", Lifetime: lifetime},
+			Trial: trial,
 		})
-		plan.Warnings = append(plan.Warnings, "Everything goes back by itself unless you press Keep within "+text.Count(int(lifetime.Minutes()), "minute", "minutes")+".")
+		plan.Warnings = append(plan.Warnings, trial.Warning("Everything goes back by itself"))
 	}
 	plan.Steps = append(plan.Steps, save)
 	plan.Expect(func(ctx context.Context) error {
