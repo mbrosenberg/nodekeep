@@ -1,0 +1,28 @@
+services:
+  homebox:
+    image: ghcr.io/sysadminsmedia/homebox:0.27.1-rootless
+    mem_limit: 256m
+    environment:
+      HBOX_AUTH_API_KEY_PEPPER: ${API_KEY_SECRET}
+      HBOX_OPTIONS_HOSTNAME: ${NODEKEEP_HOST}
+      HBOX_OPTIONS_TRUST_PROXY: "true"
+      HBOX_OPTIONS_ALLOW_LOCAL_LOGIN: "false"
+      HBOX_OPTIONS_ALLOW_REGISTRATION: "false"
+      # Nodekeep looks for new versions.
+      HBOX_OPTIONS_GITHUB_RELEASE_CHECK: "false"
+      HBOX_OIDC_ENABLED: "true"
+      HBOX_OIDC_AUTO_REDIRECT: "true"
+      HBOX_OIDC_ISSUER_URL: ${OIDC_ISSUER}
+      HBOX_OIDC_CLIENT_ID: ${OIDC_CLIENT_ID}
+      HBOX_OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET}
+    volumes: [data:/data]
+    healthcheck:
+      start_period: 30s
+      start_interval: 2s
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  data:

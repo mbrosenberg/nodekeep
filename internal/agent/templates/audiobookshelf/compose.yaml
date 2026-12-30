@@ -1,0 +1,24 @@
+services:
+  audiobookshelf:
+    image: ghcr.io/advplyr/audiobookshelf:3.0.1
+    mem_limit: 1g
+    volumes:
+      - config:/config
+      - metadata:/metadata
+      - audiobooks:/audiobooks
+      - podcasts:/podcasts
+    healthcheck:
+      test: [CMD, wget, --quiet, --spider, "http://127.0.0.1/healthcheck"]
+      interval: 60s
+      start_period: 60s
+      start_interval: 3s
+    cap_drop: [ALL]
+    # Reads the files in a folder of the node, whoever they belong to.
+    cap_add: [DAC_OVERRIDE]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  config:
+  metadata:
+  audiobooks:
+  podcasts:

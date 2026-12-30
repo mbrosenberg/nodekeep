@@ -38,6 +38,8 @@ type App struct {
 	Title   string `json:"title"`
 	Compose string `json:"compose"`
 	Source  Source `json:"source,omitzero"`
+	// Template is the name of the template with which the app has begun, if there was one.
+	Template string `json:"template,omitempty"`
 	// Images say exactly which image a name in the Compose file stands for.
 	Images map[string]platform.Pin `json:"images,omitempty"`
 }

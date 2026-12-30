@@ -13,6 +13,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
+	"github.com/mbrosenberg/nodekeep/internal/agent/templates"
 	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
 	"github.com/mbrosenberg/nodekeep/internal/choices"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
@@ -74,7 +75,11 @@ func (a *signingApp) toProto() *nodekeepv1.SignOn {
 	if a.signOn == nil {
 		return nil
 	}
-	return &nodekeepv1.SignOn{Callbacks: a.signOn.Callbacks, Used: a.gets(), Variables: []*nodekeepv1.Setting{
+	where := ""
+	if template, err := templates.Find(a.app.Template); err == nil && template != nil {
+		where = template.Where
+	}
+	return &nodekeepv1.SignOn{Callbacks: a.signOn.Callbacks, Used: a.gets(), Where: where, Variables: []*nodekeepv1.Setting{
 		{Name: platform.SignOnIssuer, Value: a.values[platform.SignOnIssuer]},
 		{Name: platform.SignOnClient, Value: a.values[platform.SignOnClient]},
 		{Name: platform.SignOnSecret},

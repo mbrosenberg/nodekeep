@@ -1,0 +1,15 @@
+services:
+  uptime-kuma:
+    image: louislam/uptime-kuma:2.5.14-slim
+    mem_limit: 512m
+    user: node
+    environment:
+      UPTIME_KUMA_DB_TYPE: sqlite
+    volumes: [data:/app/data]
+    healthcheck:
+      start_period: 60s
+      start_interval: 3s
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  data:
