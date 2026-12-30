@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/atomicfile"
 )
@@ -32,6 +33,10 @@ path "auth/token/lookup-self"      { capabilities = ["read"] }
 `
 )
 
+// initTimeout is how long a new server may take to create its key material. It waits for an
+// election first, which takes up to ten seconds, and longer on a slow disk.
+const initTimeout = 3 * time.Minute
+
 type approle struct {
 	RoleID   string `json:"role_id"`
 	SecretID string `json:"secret_id"`
@@ -40,7 +45,9 @@ type approle struct {
 // Initialize creates the key material of a new server. The recovery key lets an
 // administrator of the host create a root token if everything else is lost.
 func (c *Client) Initialize(ctx context.Context) (root, recovery string, err error) {
-	result, err := c.send(ctx, http.MethodPost, "sys/init", "", map[string]int{"recovery_shares": 1, "recovery_threshold": 1})
+	// The answer comes only once. Without it, nobody could open the server any more.
+	patient := &Client{address: c.address, http: &http.Client{Transport: c.http.Transport, Timeout: initTimeout}}
+	result, err := patient.send(ctx, http.MethodPost, "sys/init", "", map[string]int{"recovery_shares": 1, "recovery_threshold": 1})
 	if err == nil {
 		err = result.failure()
 	}
