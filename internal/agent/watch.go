@@ -42,7 +42,7 @@ const (
 )
 
 var messageKinds = []messageKind{
-	{aboutProblems, "Problems", "A container does not work for some minutes, or works again. Docker does not answer. Somebody has altered the history. The sign-in of the VPN ends soon."},
+	{aboutProblems, "Problems", "An app or a container does not work for some minutes, or works again. Docker does not answer. The backups are too old. A certificate or the sign-in of the VPN ends soon. Somebody has altered the history."},
 	{aboutJobs, "Failed jobs", "A backup, a scan, or a playbook has failed, or could not start."},
 	{aboutPatches, "Vulnerabilities", "The daily scan has found a new one that is critical or high, and there is a patch."},
 	{aboutDisk, "Storage", "The disk is nearly full."},
@@ -66,6 +66,23 @@ type lasting struct {
 	Kind string `json:"kind"`
 	// Over is the title of the message. Empty for none.
 	Over string `json:"over,omitempty"`
+	// Of are the things that a problem is about if several can have the same one, and how old
+	// each of them is.
+	Of map[string]time.Time `json:"of,omitempty"`
+}
+
+// renewed reports whether nothing of a problem is still as old as it was. now is how old
+// each thing is at present.
+func (l lasting) renewed(now map[string]time.Time) bool {
+	some := false
+	for name, before := range l.Of {
+		if at, still := now[name]; still && !at.After(before) {
+			return false
+		} else if still {
+			some = true
+		}
+	}
+	return some
 }
 
 // news is something that the user does not know yet.
@@ -86,7 +103,7 @@ type problem struct {
 
 // broken is the problem that something does not work.
 func broken(title, reason, link string) problem {
-	return problem{lasting{aboutProblems, title + " works again"}, messages.Message{Title: title + " does not work", Text: reason, Link: link}}
+	return problem{lasting{Kind: aboutProblems, Over: title + " works again"}, messages.Message{Title: title + " does not work", Text: reason, Link: link}}
 }
 
 // watch is what the agent remembers between two looks at the node. Only WatchNode uses it.
@@ -97,8 +114,13 @@ type watch struct {
 	pause time.Time
 }
 
-// WatchNode tells the user what has happened since the last time.
+// WatchNode looks at how the node does, and tells the user what has happened since the last
+// time.
 func (s *service) WatchNode(ctx context.Context) error {
+	return errors.Join(s.checkAnswers(ctx), s.tellNews(ctx))
+}
+
+func (s *service) tellNews(ctx context.Context) error {
 	settings, err := s.Messages.Settings(ctx)
 	if err != nil || !settings.Anywhere() || time.Now().Before(s.watch.pause) {
 		return err
@@ -184,10 +206,18 @@ func (s *service) changedProblems(ctx context.Context, known *told) ([]news, err
 		if s.watch.since[key].IsZero() {
 			s.watch.since[key] = time.Now()
 		}
-		if _, ok := known.Problems[key]; ok || time.Since(s.watch.since[key]) < s.HoldTime {
+		item := now[key]
+		before, ok := known.Problems[key]
+		more := slices.ContainsFunc(slices.Collect(maps.Keys(item.Of)), func(name string) bool { _, ok := before.Of[name]; return !ok })
+		if ok && !more {
+			if len(item.Of) < len(before.Of) {
+				found = append(found, news{silent: true, learn: func() { known.Problems[key] = item.lasting }})
+			}
 			continue
 		}
-		item := now[key]
+		if time.Since(s.watch.since[key]) < s.HoldTime {
+			continue
+		}
 		item.message.Urgent = true
 		found = append(found, news{kind: item.Kind, message: item.message, learn: func() { known.Problems[key] = item.lasting }})
 	}
@@ -213,15 +243,15 @@ func (s *service) changedProblems(ctx context.Context, known *told) ([]news, err
 }
 
 // problems returns the problems of now. unknown tells which others there may be as well, and
-// ended which ones are over only because the containers do not run any more.
+// ended which ones are over only because what they are about is not there any more.
 func (s *service) problems(ctx context.Context, known *told) (found map[string]problem, unknown, ended func(key string) bool, err error) {
-	const engine, history, disk, tunnel, container = "docker", "history", "disk", "vpn/", "container/"
+	const engine, history, disk, backups, tunnel, certificate, container = "docker", "history", "disk", "backups", "vpn/", "certificate", "container/"
 	found = map[string]problem{}
 	unsure, working := map[string]bool{}, map[string]bool{}
 	unknown = func(key string) bool {
-		return unsure[key] || unsure[container] && strings.HasPrefix(key, container) || unsure[tunnel] && strings.HasPrefix(key, tunnel)
+		return unsure[key] || unsure[key[:strings.Index(key, "/")+1]] // The kind ends with the slash.
 	}
-	ended = func(key string) bool { return strings.HasPrefix(key, container) && !working[key] }
+	ended = func(key string) bool { return !working[key] }
 
 	if checked, altered := s.Store.LastAuditCheck(); !checked {
 		unsure[history] = true
@@ -246,6 +276,17 @@ func (s *service) problems(ctx context.Context, known *told) (found map[string]p
 			found[tunnel+key] = problem{lasting{Kind: aboutProblems}, message}
 		}
 	}
+	for key, look := range map[string]func(context.Context, lasting) (*problem, map[string]time.Time, error){backups: s.backupProblem, certificate: s.certificateProblem} {
+		if key == backups && s.Changes.Locked(backupLock) { // There may be new ones soon.
+			unsure[key] = true
+			continue
+		}
+		old, now, err := look(ctx, known.Problems[key])
+		if old != nil {
+			found[key] = *old
+		}
+		working[key], unsure[key] = known.Problems[key].renewed(now), err != nil
+	}
 
 	containers, err := s.Docker.List(ctx)
 	if ctx.Err() != nil {
@@ -253,9 +294,10 @@ func (s *service) problems(ctx context.Context, known *told) (found map[string]p
 	}
 	if err != nil {
 		unsure[container] = true
-		found[engine] = problem{lasting{aboutProblems, "Docker answers again"}, messages.Message{Title: "Docker does not answer", Text: "The apps may not work. Restart Docker, or the node.", Link: "/nodes/services"}}
+		found[engine] = problem{lasting{Kind: aboutProblems, Over: "Docker answers again"}, messages.Message{Title: "Docker does not answer", Text: "The apps may not work. Restart Docker, or the node.", Link: "/nodes/services"}}
 		return found, unknown, ended, nil
 	}
+	working[engine] = true
 	apps, services, others, err := s.group(ctx, containers)
 	if err != nil {
 		return nil, nil, nil, err
@@ -287,7 +329,7 @@ func (s *service) problems(ctx context.Context, known *told) (found map[string]p
 // without an error may have done its job.
 func running(containers []docker.Container) bool {
 	return slices.ContainsFunc(containers, runs) && !slices.ContainsFunc(containers, func(c docker.Container) bool {
-		return c.State == "exited" && !strings.HasPrefix(c.Status, "Exited (0)")
+		return c.State == "exited" && c.ExitCode != 0
 	})
 }
 

@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -17,6 +18,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
+	"github.com/mbrosenberg/nodekeep/internal/agent/messages"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/agent/system"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
@@ -53,10 +55,14 @@ func (s *service) GetBackups(ctx context.Context, _ *connect.Request[nodekeepv1.
 	if err != nil {
 		return nil, err
 	}
-	items := append([]string{backup.Node}, slices.Sorted(maps.Keys(all))...)
+	items := backupItems(all)
 	saved := map[string][]backup.Backup{}
 	for _, item := range status.Backups {
 		saved[item.Item] = append(saved[item.Item], item)
+	}
+	deadline, err := s.backupDeadline(ctx)
+	if err != nil {
+		return nil, err
 	}
 	gone := slices.DeleteFunc(slices.Sorted(maps.Keys(saved)), func(name string) bool { return slices.Contains(items, name) })
 	for _, name := range slices.Concat(items, gone) {
@@ -68,12 +74,104 @@ func (s *service) GetBackups(ctx context.Context, _ *connect.Request[nodekeepv1.
 			}
 			item.Backups = append(item.Backups, result)
 		}
+		item.Overdue = item.Present && overdue(saved[name], deadline)
 		if failure, ok := status.Failures[name]; ok && item.Present {
 			item.Problem, item.ProblemTime = failure.Problem, timestamppb.New(failure.At)
 		}
 		response.Items = append(response.Items, item)
 	}
 	return connect.NewResponse(response), nil
+}
+
+const (
+	// missedBackups is how often the job for the backups may miss its time.
+	missedBackups = 3
+	// A backup is never overdue before the first time, for example because the node was off. It
+	// always is after the second one, if the job is off.
+	youngBackup = 48 * time.Hour
+	oldBackup   = 7 * 24 * time.Hour
+)
+
+// backupDeadline returns the time since when everything should have a new backup. It is zero
+// if there was no time for that since the job or the place of the backups has changed.
+func (s *service) backupDeadline(ctx context.Context) (time.Time, error) {
+	job, err := s.job(ctx, jobBackup)
+	if err != nil {
+		return time.Time{}, err
+	}
+	changed, err := s.Backups.TargetSince(ctx)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if saved, err := s.Store.Document(ctx, kindJob, jobBackup, 0); err == nil && saved.CreatedAt.After(changed) {
+		changed = saved.CreatedAt
+	} else if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return time.Time{}, err
+	}
+	now := s.localTime()
+	last := now.Add(-oldBackup)
+	if job.On {
+		// A time comes at least once a week.
+		times := job.Schedule.Between(now.Add(-missedBackups*oldBackup-24*time.Hour), now)
+		if len(times) < missedBackups {
+			return time.Time{}, nil
+		}
+		last = times[len(times)-missedBackups]
+	}
+	if last.Before(changed) {
+		return time.Time{}, nil
+	}
+	if young := now.Add(-youngBackup); young.Before(last) {
+		return young, nil
+	}
+	return last, nil
+}
+
+// backupItems returns the names of what has backups: Nodekeep itself, and the apps.
+func backupItems(all map[string]apps.App) []string {
+	return append([]string{backup.Node}, slices.Sorted(maps.Keys(all))...)
+}
+
+// overdue reports whether the newest of some backups is from before a time. An item without
+// any has nothing that could be too old.
+func overdue(saved []backup.Backup, deadline time.Time) bool {
+	return len(saved) > 0 && saved[0].At.Before(deadline)
+}
+
+// backupProblem returns what has had no new backup for long, and when each thing had its last
+// one.
+func (s *service) backupProblem(ctx context.Context, known lasting) (*problem, map[string]time.Time, error) {
+	status, err := s.Backups.Status(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	deadline, err := s.backupDeadline(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	all, err := s.Apps.All(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	var lines []string
+	last, old := map[string]time.Time{}, map[string]time.Time{}
+	for _, name := range backupItems(all) {
+		saved := status.Of(name)
+		if len(saved) == 0 {
+			continue
+		}
+		last[name] = saved[0].At
+		if overdue(saved, deadline) {
+			old[name] = saved[0].At
+			lines = append(lines, backupTitle(name, all[name])+" has no backup since "+text.When(saved[0].At)+".")
+		}
+	}
+	if len(old) == 0 {
+		return nil, last, nil
+	}
+	return &problem{lasting{aboutProblems, "The backups are up to date again", old}, messages.Message{
+		Title: "The backups are too old", Text: strings.Join(lines, "\n"), Link: "/backups",
+	}}, last, nil
 }
 
 // backupTitle names an item. An app that is gone has only its name.
