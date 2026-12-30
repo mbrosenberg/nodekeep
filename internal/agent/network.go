@@ -317,9 +317,9 @@ func (s *service) planChangeSettings(ctx context.Context, user store.User, c *no
 	effects := s.settingsEffects(before, after, repair, certificate)
 	replaced := &replacedToken{token: token}
 	var newIssuer []change.Step
+	var signOns map[string]platform.SignOn
 	if moves || repair && before.Address == after.Address { // Another address of the node leaves the issuer as it is.
-		signOns, err := s.Platform.SignOns(ctx)
-		if err != nil {
+		if signOns, err = s.Platform.SignOns(ctx); err != nil {
 			return nil, err
 		}
 		if len(signOns) > 0 {
@@ -330,6 +330,7 @@ func (s *service) planChangeSettings(ctx context.Context, user store.User, c *no
 		}
 	}
 	save := s.settingsStep(user, before, during, oldRoutes, routes, replaced, slices.Concat(effects, newIssuer))
+	save.UndoTimeout = time.Duration(1+len(signOns)) * change.UndoTimeout // It starts these apps again too.
 	save.Recovery = back
 	if token != "" && !moves { // The old settings would need the old token.
 		save.Recovery = asChange(after)

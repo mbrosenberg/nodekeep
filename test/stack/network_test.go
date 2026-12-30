@@ -238,6 +238,8 @@ func TestMoveToAnotherDomain(t *testing.T) {
 		t.Errorf("after the move has gone back, the app asks %s", got)
 	}
 
+	// An app that does not run gets the new address when it starts.
+	b.must(stop("photos", ""))
 	id = move()
 	result, err := b.api.GetRunResult(t.Context(), connect.NewRequest(&nodekeepv1.GetRunResultRequest{RunId: id}))
 	if err != nil || !strings.HasPrefix(result.Msg.GetValue(), "https://id.home.example.org/lc/code-") {
@@ -247,6 +249,10 @@ func TestMoveToAnotherDomain(t *testing.T) {
 	if run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED || hosts() != strings.ReplaceAll(before, ".dev", ".org") {
 		t.Errorf("run = %v, log %v, addresses %s", run, lines, hosts())
 	}
+	if s.Engine.Find("photos-web").Running {
+		t.Error("the move has started an app that was stopped")
+	}
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_Start{Start: &nodekeepv1.WorkloadTarget{Workload: "photos"}}})
 	if got := issuer(); got != "https://id.home.example.org" {
 		t.Errorf("after the move, the app asks %s", got)
 	}

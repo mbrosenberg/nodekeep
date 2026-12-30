@@ -94,11 +94,13 @@ func (c *Compose) Write(stack Stack) error {
 }
 
 // Up writes a stack, and starts its containers. It creates those again that have
-// changed.
-func (c *Compose) Up(ctx context.Context, stack Stack, log func(string)) error {
-	return c.withFiles(ctx, stack, func(env []string) error {
-		return c.stream(ctx, stack, env, log, "up", "--detach", "--remove-orphans", "--quiet-pull", "--no-build")
-	})
+// changed. If the caller names services, the others stay as they are.
+func (c *Compose) Up(ctx context.Context, stack Stack, log func(string), services ...string) error {
+	args := []string{"up", "--detach", "--remove-orphans", "--quiet-pull", "--no-build"}
+	if len(services) > 0 {
+		args = append(append(args, "--no-deps"), services...)
+	}
+	return c.withFiles(ctx, stack, func(env []string) error { return c.stream(ctx, stack, env, log, args...) })
 }
 
 // Pull downloads the images of a stack, while its containers still run.

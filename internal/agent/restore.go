@@ -289,6 +289,11 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 	if present {
 		save.Undo = func(ctx context.Context, _ *change.Run) error { return s.Apps.Save(ctx, user.Actor(), r.name, before) }
 		if signOn != nil {
+			routes, err := s.Platform.RoutesOf(ctx, r.name)
+			if err != nil {
+				return nil, err
+			}
+			plan.Warnings = append(plan.Warnings, leftToApp(routes)...)
 			plan.Locks = append(plan.Locks, networkLock)
 			plan.Steps = append(plan.Steps, s.signOnStep(user, r.name, signOn), s.refreshStep())
 		}
@@ -357,7 +362,7 @@ func (s *service) addAddresses(ctx context.Context, user store.User, plan *chang
 			plan.Warnings = append(plan.Warnings, fmt.Sprintf("%s does not come back. %s", wanted.Host, text.Sentence(err.Error())))
 			continue
 		}
-		route.SignOn = wanted.SignOn
+		route.SignOn, route.AppSignsIn = wanted.SignOn, wanted.LeavesSignIn()
 		plan.Differences = append(plan.Differences, &nodekeepv1.Difference{Label: "Address", After: "https://" + route.Host + ", " + describeAccess(route)})
 		plan.Steps = append(plan.Steps, s.routeStep("Save the address "+route.Host, user, nil, &route))
 	}

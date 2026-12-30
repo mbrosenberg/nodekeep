@@ -157,6 +157,37 @@ func TestAppSignsIn(t *testing.T) {
 	}
 }
 
+// TestNobodyLeavesTheSignInToTheAppUnseen checks that a choice without effect is not stored.
+func TestNobodyLeavesTheSignInToTheAppUnseen(t *testing.T) {
+	_, b := admin(t)
+	route := b.address("photos.home.example.dev").GetRoute()
+	route.Port, route.AppSignsIn = 8081, true
+	b.must(setRoute(route.GetHost(), route))
+	b.must(setSignOn("photos", "/callback"))
+	if b.address(route.GetHost()).GetRoute().GetAppSignsIn() {
+		t.Error("the single sign-on has opened the address")
+	}
+}
+
+// TestSignOnBehindAnotherContainer checks that the container that signs people in finds
+// Pocket ID, even if the address leads to another one.
+func TestSignOnBehindAnotherContainer(t *testing.T) {
+	s, b := admin(t)
+	image := "{image: 'ghcr.io/example/photos:2.4.0'"
+	b.must(addApp(&nodekeepv1.AddApp{
+		Name: "wiki", Title: "Wiki", Callbacks: []string{"/callback"},
+		Compose: "services:\n  web: " + image + "}\n  api: " + image + ", environment: {ISSUER: '${OIDC_ISSUER}', CLIENT: '${OIDC_CLIENT_ID}', SECRET: '${OIDC_CLIENT_SECRET}'}}\n  jobs: " + image + "}\n",
+		Values:  []*nodekeepv1.SecretValue{{Name: platform.SignOnIssuer}, {Name: platform.SignOnClient}, {Name: platform.SignOnSecret}},
+		Route:   &nodekeepv1.Route{Host: "wiki.home.example.dev", Container: "wiki-web", Port: 8080, Access: nodekeepv1.Access_ACCESS_EVERYONE},
+	}))
+	checkSignOn(t, s, "wiki", "wiki-api")
+	for container, want := range map[string]bool{"wiki-web": true, "wiki-api": true, "wiki-jobs": false} {
+		if networks := s.Engine.Find(container).Networks; slices.Contains(networks, platform.Network("wiki")) != want {
+			t.Errorf("%s is in %v", container, networks)
+		}
+	}
+}
+
 func TestSignOnNeedsAnAddress(t *testing.T) {
 	s, b := admin(t)
 	remove := &nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveRoute{RemoveRoute: &nodekeepv1.RemoveRoute{Host: "photos.home.example.dev"}}}
@@ -229,6 +260,16 @@ func TestRestoreSignOn(t *testing.T) {
 	b.undo(run)
 	if s.People.Client("app-photos-restored") != nil || s.People.Client("app-photos") == nil {
 		t.Error("the undo has not removed the client of the copy alone")
+	}
+
+	// Bringing the single sign-on back opens the address again.
+	app := b.app("photos")
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_RestoreAppVersion{RestoreAppVersion: &nodekeepv1.RestoreAppVersion{Name: "photos", Version: app.GetVersion() - 1}}})
+	b.must(removeSignOn("photos"))
+	if warnings := b.plan(restoreApp(id, false)).GetWarnings(); !slices.ContainsFunc(warnings, func(warning string) bool {
+		return strings.HasPrefix(warning, "Only the app asks for the sign-in at photos.home.example.dev")
+	}) {
+		t.Errorf("warnings = %q", warnings)
 	}
 
 	b.must(removeApp("photos", false))

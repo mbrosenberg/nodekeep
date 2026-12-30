@@ -40,6 +40,7 @@ What this means in practice:
 - **Apps cannot act for you.** They have addresses below the one of Nodekeep, but no app gets the cookie of your session, and the server refuses requests that come from the page of an app or of another site.
 - **The agent is root without a sandbox.** It installs packages, sets up the firewall, and controls Docker. A sandbox with so many holes would only look like protection.
 - **Only passkeys count.** Each sign-in to Nodekeep needs one, also if Pocket ID still knows the user. Pocket ID can also open an account with a code from an administrator, so that a person can add their first passkey. The agent does not accept such a sign-in.
+- **An app with a single sign-on trusts Pocket ID itself.** It also lets somebody in who has only opened the link for their first passkey, so send such a link to that person alone. The app keeps its own sessions: whoever leaves a group, or is blocked, stays signed in there until the app asks again, if the app alone asks for the sign-in at its address.
 - **OpenBao opens itself with a key on the node.** That protects copies of its data, but not against root on the node.
 - **The recovery key opens all backups,** and they contain all secrets. A node that somebody else controls can also delete its backups, unless they are on a server that does not allow it.
 - **Docker stores the environment of a container,** and so the secrets in it. Root on the node can read them.

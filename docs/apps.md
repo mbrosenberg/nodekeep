@@ -100,7 +100,7 @@ Some apps only take them in their own settings. Copy the values from the page of
 
 - **Several steps in one.** If the Compose file of a new app has these variables, **Add app** asks for the callbacks at once.
 - **Groups.** An app that asks for the scope `groups` learns the groups of a person, and can give rights with them.
-- **Programs that cannot open a page**, such as the app on a phone, do not get past the sign-in of Nodekeep. Choose **Only the app asks for the sign-in** at the address of the app. Nodekeep then lets everyone through to the app, so its own sign-in has to be right.
+- **Programs that cannot open a page**, such as the app on a phone, do not get past the sign-in of Nodekeep. Choose **Only the app asks for the sign-in** at the address of the app. Nodekeep then lets everyone through to the app, so its own sign-in has to be right. The app also decides how long a sign-in lasts: somebody who leaves a group, or is blocked, can stay signed in there.
 - **`Renew`** makes a new secret. The old one does not work any more.
 
 ## Update an app

@@ -531,9 +531,9 @@ func (f *File) Uses(service string) (names []string, all bool) {
 	return names, value(node, "env_file") != nil
 }
 
-// UsesAny reports whether any service gets one of the variables.
-func (f *File) UsesAny(wanted []string) bool {
-	return slices.ContainsFunc(f.Services(), func(service string) bool {
+// UsesAny reports whether one of the services gets one of the variables.
+func (f *File) UsesAny(wanted []string, services ...string) bool {
+	return slices.ContainsFunc(services, func(service string) bool {
 		names, all := f.Uses(service)
 		return all || slices.ContainsFunc(names, func(name string) bool { return slices.Contains(wanted, name) })
 	})

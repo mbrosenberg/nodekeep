@@ -51,15 +51,16 @@ func (s *service) checkRoute(ctx context.Context, app, old string, wanted *nodek
 	if err != nil {
 		return platform.Route{}, err
 	}
-	route := platform.Route{
-		Host: wanted.GetHost(), App: app, Container: wanted.GetContainer(), Port: int(wanted.GetPort()),
-		Groups: slices.Clone(wanted.GetGroups()), Internet: wanted.GetInternet(), AppSignsIn: wanted.GetAppSignsIn(),
-	}
 	signOn, _, err := s.Platform.SignOn(ctx, app)
 	if err != nil {
 		return platform.Route{}, err
 	}
-	route.SignOn = signOn != nil
+	route := platform.Route{
+		Host: wanted.GetHost(), App: app, Container: wanted.GetContainer(), Port: int(wanted.GetPort()),
+		Groups: slices.Clone(wanted.GetGroups()), Internet: wanted.GetInternet(), SignOn: signOn != nil,
+		// Nobody would see this choice, and a later single sign-on would open the address.
+		AppSignsIn: wanted.GetAppSignsIn() && signOn != nil,
+	}
 	if wanted.GetHttps() {
 		route.Scheme = "https"
 	}

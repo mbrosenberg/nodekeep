@@ -130,7 +130,7 @@ export function Facts({ facts }: { facts: [string, ReactNode][] }) {
     <dl className="card [&>*+*]:border-line [&>*+*]:border-t">
       {facts.map(([name, value]) => (
         <div key={name} className="grid grid-cols-[minmax(90px,1fr)_2fr] items-center gap-3 px-4 py-2.5">
-          <dt className="text-muted">{name}</dt>
+          <dt className="text-muted break-words">{name}</dt>
           <dd className="min-w-0 font-sans break-words">{value}</dd>
         </div>
       ))}

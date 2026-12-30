@@ -135,7 +135,11 @@ func (h *Host) Stream(ctx context.Context, c command.Command, yield func(string)
 		if err != nil {
 			return err
 		}
-		return h.Engine.up(project, containers, yield)
+		var only []string
+		if i := slices.Index(c.Args, "--no-deps"); i >= 0 {
+			only = c.Args[i+1:]
+		}
+		return h.Engine.up(project, containers, only, yield)
 	}
 	return nil
 }

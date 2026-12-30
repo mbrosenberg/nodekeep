@@ -416,7 +416,7 @@ func (s *service) planSecrets(ctx context.Context, path, title string, edit func
 	if err != nil {
 		return nil, err
 	}
-	if !file.UsesAny(changed) {
+	if !file.UsesAny(changed, file.Services()...) {
 		if _, ok := after[changed[0]]; !ok {
 			plan.Summary = "It is gone."
 			plan.Expect(unchanged)

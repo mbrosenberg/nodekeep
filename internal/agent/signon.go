@@ -67,7 +67,7 @@ func (a *signingApp) gets() bool {
 		return true
 	}
 	file, err := apps.Parse(a.app.Compose)
-	return err == nil && file.UsesAny(platform.SignOnNames)
+	return err == nil && file.UsesAny(platform.SignOnNames, file.Services()...)
 }
 
 func (a *signingApp) toProto() *nodekeepv1.SignOn {
@@ -187,16 +187,24 @@ func (s *service) planSetSignOn(ctx context.Context, user store.User, c *nodekee
 		plan.Undo = nil
 		plan.Warnings = append(plan.Warnings, "New values take the place of those that "+title+" has for another sign-in.")
 	}
-	for _, route := range a.routes {
-		if route.AppSignsIn {
-			plan.Warnings = append(plan.Warnings, "Only the app asks for the sign-in at "+route.Host+" then, as it was before.")
-		}
-	}
+	plan.Warnings = append(plan.Warnings, leftToApp(a.routes)...)
 	if !a.gets() {
 		plan.Warnings = append(plan.Warnings, title+" does not use it yet. Write ${"+strings.Join(platform.SignOnNames, "}, ${")+"} in its Compose file, or enter the values in its own settings.")
 	}
 	plan.Warnings = append(plan.Warnings, signOnWarnings(a.settings, title)...)
 	return plan, nil
+}
+
+// leftToApp warns of the addresses that Nodekeep does not protect any more as soon as their
+// app has a single sign-on.
+func leftToApp(routes []platform.Route) []string {
+	var warnings []string
+	for _, route := range routes {
+		if route.AppSignsIn {
+			warnings = append(warnings, "Only the app asks for the sign-in at "+route.Host+" then, as it was before.")
+		}
+	}
+	return warnings
 }
 
 // signOnWarnings says what an app needs besides the variables.
@@ -275,16 +283,22 @@ func fileWith(app apps.App, values map[string]string) (*apps.File, error) {
 }
 
 // newIssuerStep starts the apps with a single sign-on again after Pocket ID has got another
-// address. One that does not work must not take the whole move back.
+// address. One that does not work must not take the whole move back, or keep the others from
+// starting. Each of them may take as long as a step that goes back.
 func (s *service) newIssuerStep(user store.User) change.Step {
-	use := func(ctx context.Context, run *change.Run, name string) error {
-		a, err := s.loadSigningApp(ctx, name)
+	use := func(ctx context.Context, run *change.Run, app workload) error {
+		ctx, cancel := context.WithTimeout(ctx, change.UndoTimeout)
+		defer cancel()
+		a, err := s.loadSigningApp(ctx, app.name)
 		if err != nil || a.signOn == nil {
 			return err
 		}
 		if !a.gets() {
 			run.Warn("If you have entered the address of the sign-in in the settings of " + a.app.Title + ", change it there to " + a.settings.Issuer() + ".")
 			return nil
+		}
+		if len(inState(app.containers, true)) == 0 {
+			return nil // It gets the new address when the user starts it.
 		}
 		return s.startAgain(user, a)(ctx, run)
 	}
@@ -298,10 +312,7 @@ func (s *service) newIssuerStep(user store.User) change.Step {
 			return err
 		}
 		for _, app := range all {
-			if len(inState(app.containers, true)) == 0 {
-				continue
-			}
-			if err := use(ctx, run, app.name); err != nil {
+			if err := use(ctx, run, app); err != nil {
 				run.Warn(app.title + " does not work with the new address of the sign-in. " + text.Sentence(err.Error()))
 			}
 		}

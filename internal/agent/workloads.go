@@ -3,6 +3,7 @@ package agent
 import (
 	"cmp"
 	"context"
+	"errors"
 	"slices"
 	"strings"
 
@@ -234,17 +235,11 @@ func (s *service) registerWorkloads() {
 				continue
 			}
 			// Compose may have created it again in the first step, such as one that uses the
-			// network of an outdated one, and it has another ID then.
-			byName := func(action func(context.Context, string) error) func(context.Context, *change.Run) error {
-				return func(ctx context.Context, _ *change.Run) error {
-					now, err := s.Docker.Named(ctx, container.Name)
-					if err != nil {
-						return err
-					}
-					return action(ctx, now.ID)
-				}
-			}
-			plan.Steps = append(plan.Steps, change.Step{Title: "Restart " + container.Name, Do: byName(s.Docker.Restart), Disconnects: front}, change.Step{Title: "Test " + container.Name, Do: byName(s.Docker.WaitHealthy)})
+			// network of an outdated one.
+			plan.Steps = append(plan.Steps,
+				change.Step{Title: "Restart " + container.Name, Do: s.controlNamed(s.Docker.Restart, container.Name), Disconnects: front},
+				change.Step{Title: "Test " + container.Name, Do: s.controlNamed(s.Docker.WaitHealthy, container.Name)},
+			)
 		}
 		plan.Summary = name + " works again."
 		return plan, nil
@@ -280,7 +275,12 @@ func (s *service) registerWorkloads() {
 			return nil, change.Nothing(name + " runs already.")
 		}
 		plan := workloadPlan("Start "+name, w)
-		for _, container := range w.containers {
+		renewed, err := s.renewStep(ctx, w, plan)
+		if err != nil {
+			return nil, err
+		}
+		others := slices.DeleteFunc(slices.Clone(w.containers), func(c docker.Container) bool { return slices.Contains(renewed, c.Name) })
+		for _, container := range others {
 			begin, end := s.Docker.Start, s.Docker.Stop
 			if container.State == "paused" { // Docker does not start such a container.
 				begin, end = s.Docker.Unpause, s.Docker.Pause
@@ -288,13 +288,44 @@ func (s *service) registerWorkloads() {
 			plan.Steps = append(plan.Steps, change.Step{Title: "Start " + container.Name, Do: s.control(begin, container), Undo: s.control(end, container)})
 		}
 		// All of them run before the first test, because one may need another.
-		for _, container := range w.containers {
+		for _, container := range others {
 			plan.Steps = append(plan.Steps, s.testStep(container))
 		}
 		plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_Stop{Stop: undoTarget(w)}}
 		plan.Summary = name + " works."
 		return plan, nil
 	})
+}
+
+// renewStep plans to start the stopped containers of w with Compose if one of them has older
+// secrets, because Docker would start it with these again. It returns their names.
+func (s *service) renewStep(ctx context.Context, w workload, plan *change.Plan) ([]string, error) {
+	outdated, err := s.outdated(ctx, w)
+	if err != nil || len(outdated) == 0 {
+		return nil, err
+	}
+	app, version, err := s.loadApp(ctx, w.name)
+	if err != nil {
+		return nil, err
+	}
+	var names, services []string
+	for _, container := range w.containers {
+		// Compose cannot let a paused one go on, but it can replace it.
+		if container.State != "paused" || slices.Contains(outdated, container.Name) {
+			names, services = append(names, container.Name), append(services, container.Service)
+		}
+	}
+	plan.Steps = append(plan.Steps, change.Step{Title: "Start " + strings.Join(names, " and ") + " with the current secrets", Do: func(ctx context.Context, run *change.Run) error {
+		return s.Apps.Deploy(ctx, w.name, app, run.Log, services...)
+	}, Undo: func(ctx context.Context, run *change.Run) error {
+		var problems []error
+		for _, name := range names {
+			problems = append(problems, s.controlNamed(s.Docker.Stop, name)(ctx, run))
+		}
+		return errors.Join(problems...)
+	}})
+	plan.Expect(func(ctx context.Context) error { return s.sameApp(ctx, w.name, version) })
+	return names, nil
 }
 
 // outdated returns the names of the containers that run with an older value of a secret.
@@ -360,6 +391,18 @@ func inState(containers []docker.Container, running bool) []docker.Container {
 
 func (s *service) control(action func(context.Context, string) error, container docker.Container) func(context.Context, *change.Run) error {
 	return func(ctx context.Context, _ *change.Run) error { return action(ctx, container.ID) }
+}
+
+// controlNamed is control for a container that has another ID by then, because a step before
+// has created it again.
+func (s *service) controlNamed(action func(context.Context, string) error, name string) func(context.Context, *change.Run) error {
+	return func(ctx context.Context, _ *change.Run) error {
+		now, err := s.Docker.Named(ctx, name)
+		if err != nil {
+			return err
+		}
+		return action(ctx, now.ID)
+	}
 }
 
 // testStep waits until a container works.
