@@ -170,7 +170,7 @@ func thinned(samples []metrics.Sample) []metrics.Sample {
 
 func (s *service) ListSamples(_ context.Context, req *connect.Request[nodekeepv1.ListSamplesRequest]) (*connect.Response[nodekeepv1.ListSamplesResponse], error) {
 	response := &nodekeepv1.ListSamplesResponse{}
-	for _, sample := range thinned(s.Metrics.Of(req.Msg.GetContainer())) {
+	for _, sample := range thinned(s.Metrics.Of(req.Msg.GetContainer(), time.Duration(max(1, req.Msg.GetDays()))*metrics.Day)) {
 		response.Samples = append(response.Samples, &nodekeepv1.Sample{Time: timestamppb.New(sample.Time), CpuPercent: sample.CPU, MemoryBytes: sample.Memory})
 	}
 	return connect.NewResponse(response), nil

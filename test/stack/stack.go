@@ -3,6 +3,7 @@
 package stack
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -131,7 +132,10 @@ func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err er
 	messenger := messages.New(s.Store, services.Vault)
 	messenger.HTTP = internet
 	collector := host.NewCollector()
-	recorder := &metrics.Recorder{Docker: engine, Host: collector}
+	recorder := &metrics.Recorder{Docker: engine, Host: collector, File: filepath.Join(dir, "load.jsonl")}
+	if err := os.WriteFile(recorder.File, loadOfDays(20), 0o600); err != nil {
+		return nil, err
+	}
 	recording, stop := context.WithCancel(ctx)
 	go recorder.Run(recording)
 	s.stop = append(s.stop, stop)
@@ -352,4 +356,18 @@ func (s *Stack) Close() {
 	for i := len(s.stop) - 1; i >= 0; i-- {
 		s.stop[i]()
 	}
+}
+
+// loadOfDays returns the file of a node that has run for some days, and was busy each evening.
+func loadOfDays(days int) []byte {
+	var file bytes.Buffer
+	for hours := days * 24; hours > 0; hours-- {
+		at := time.Now().Add(-time.Duration(hours) * time.Hour)
+		busy := 8.0
+		if at.Hour() >= 18 {
+			busy = 45
+		}
+		fmt.Fprintf(&file, `{"at":%d,"use":{"":{"cpu":%.1f,"memory":%d}}}`+"\n", at.Unix(), busy, 900_000_000+int(busy)*4_000_000)
+	}
+	return file.Bytes()
 }

@@ -623,7 +623,9 @@ func (x *Environment) GetOrigin() EnvironmentOrigin {
 type ListSamplesRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Name of a container, or empty for the node.
-	Container     string `protobuf:"bytes,1,opt,name=container,proto3" json:"container,omitempty"`
+	Container string `protobuf:"bytes,1,opt,name=container,proto3" json:"container,omitempty"`
+	// How far back, up to 30. One day without it.
+	Days          int32 `protobuf:"varint,2,opt,name=days,proto3" json:"days,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -665,9 +667,16 @@ func (x *ListSamplesRequest) GetContainer() string {
 	return ""
 }
 
+func (x *ListSamplesRequest) GetDays() int32 {
+	if x != nil {
+		return x.Days
+	}
+	return 0
+}
+
 type ListSamplesResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The oldest first. The node keeps those of the last day.
+	// The oldest first. Those from before the last day are averages over some minutes.
 	Samples       []*Sample `protobuf:"bytes,1,rep,name=samples,proto3" json:"samples,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1240,9 +1249,10 @@ const file_nodekeep_v1_container_proto_rawDesc = "" +
 	"\aaddress\x18\x02 \x01(\tR\aaddress\"Y\n" +
 	"\vEnvironment\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x126\n" +
-	"\x06origin\x18\x02 \x01(\x0e2\x1e.nodekeep.v1.EnvironmentOriginR\x06origin\"2\n" +
+	"\x06origin\x18\x02 \x01(\x0e2\x1e.nodekeep.v1.EnvironmentOriginR\x06origin\"F\n" +
 	"\x12ListSamplesRequest\x12\x1c\n" +
-	"\tcontainer\x18\x01 \x01(\tR\tcontainer\"D\n" +
+	"\tcontainer\x18\x01 \x01(\tR\tcontainer\x12\x12\n" +
+	"\x04days\x18\x02 \x01(\x05R\x04days\"D\n" +
 	"\x13ListSamplesResponse\x12-\n" +
 	"\asamples\x18\x01 \x03(\v2\x13.nodekeep.v1.SampleR\asamples\"|\n" +
 	"\x06Sample\x12.\n" +

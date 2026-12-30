@@ -87,10 +87,12 @@ enum EnvironmentOrigin {
 message ListSamplesRequest {
   // Name of a container, or empty for the node.
   string container = 1;
+  // How far back, up to 30. One day without it.
+  int32 days = 2;
 }
 
 message ListSamplesResponse {
-  // The oldest first. The node keeps those of the last day.
+  // The oldest first. Those from before the last day are averages over some minutes.
   repeated Sample samples = 1;
 }
 
