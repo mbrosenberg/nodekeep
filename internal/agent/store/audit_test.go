@@ -165,65 +165,65 @@ func TestCheckAudit(t *testing.T) {
 
 	t.Run("intact", func(t *testing.T) {
 		store, _ := open(t)
-		if _, ok := store.LastAuditCheck(); ok {
+		if checked, _ := store.LastAuditCheck(); checked {
 			t.Error("LastAuditCheck() has a result before the first check")
 		}
 		appendEvents(t, store, 3)
-		check := store.CheckAudit(t.Context())
-		if check.Err != nil || check.Events != 3 || time.Since(check.CheckedAt) > time.Minute {
-			t.Errorf("CheckAudit() = %+v", check)
+		if err := store.CheckAudit(t.Context()); err != nil {
+			t.Errorf("CheckAudit() = %v", err)
+		}
+		if checked, err := store.LastAuditCheck(); !checked || err != nil {
+			t.Errorf("LastAuditCheck() = %t, %v", checked, err)
 		}
 		appendEvents(t, store, 2)
-		if last, ok := store.LastAuditCheck(); !ok || last != check {
-			t.Errorf("LastAuditCheck() = %+v, %t; want %+v", last, ok, check)
-		}
-		if check := store.CheckAudit(t.Context()); check.Err != nil || check.Events != 5 {
-			t.Errorf("CheckAudit() of a longer chain = %+v", check)
+		if err := store.CheckAudit(t.Context()); err != nil {
+			t.Errorf("CheckAudit() of a longer chain = %v", err)
 		}
 	})
 	t.Run("altered", func(t *testing.T) {
 		store, _ := open(t)
 		appendEvents(t, store, 3)
 		tamper(t, store, `UPDATE audit_events SET actor = 'sam' WHERE sequence = 2`)
-		check := store.CheckAudit(t.Context())
-		if check.Err == nil || !strings.Contains(check.Err.Error(), "event 2 was altered") || check.Events != 1 {
-			t.Errorf("CheckAudit() = %+v, want event 2 altered after one intact event", check)
+		if err := store.CheckAudit(t.Context()); err == nil || !strings.Contains(err.Error(), "event 2 was altered") {
+			t.Errorf("CheckAudit() = %v, want event 2 altered", err)
 		}
-		if last, ok := store.LastAuditCheck(); !ok || last.Err == nil {
-			t.Errorf("LastAuditCheck() = %+v, %t", last, ok)
+		if checked, err := store.LastAuditCheck(); !checked || err == nil {
+			t.Errorf("LastAuditCheck() = %t, %v", checked, err)
 		}
 	})
 	t.Run("cut off", func(t *testing.T) {
 		store, _ := open(t)
 		appendEvents(t, store, 3)
-		if check := store.CheckAudit(t.Context()); check.Err != nil {
-			t.Fatal(check.Err)
+		if err := store.CheckAudit(t.Context()); err != nil {
+			t.Fatal(err)
 		}
 		tamper(t, store, `DELETE FROM audit_events WHERE sequence >= 2`)
 		// What is left is a chain by itself.
 		if _, err := store.VerifyAudit(t.Context()); err != nil {
 			t.Fatalf("VerifyAudit() of a shorter chain = %v", err)
 		}
-		if check := store.CheckAudit(t.Context()); check.Err == nil || !strings.Contains(check.Err.Error(), "event 3 is gone") {
-			t.Errorf("CheckAudit() = %+v, want event 3 gone", check)
+		if err := store.CheckAudit(t.Context()); err == nil || !strings.Contains(err.Error(), "event 3 is gone") {
+			t.Errorf("CheckAudit() = %v, want event 3 gone", err)
 		}
 		// It stays a problem, also once the chain is as long as it was.
 		appendEvents(t, store, 5)
-		if check := store.CheckAudit(t.Context()); check.Err == nil || !strings.Contains(check.Err.Error(), "event 3 was replaced") {
-			t.Errorf("CheckAudit() = %+v, want event 3 replaced", check)
+		if err := store.CheckAudit(t.Context()); err == nil || !strings.Contains(err.Error(), "event 3 was replaced") {
+			t.Errorf("CheckAudit() = %v, want event 3 replaced", err)
 		}
 	})
 	t.Run("interrupted", func(t *testing.T) {
 		store, _ := open(t)
 		appendEvents(t, store, 3)
-		want := store.CheckAudit(t.Context())
+		if err := store.CheckAudit(t.Context()); err != nil {
+			t.Fatal(err)
+		}
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
-		if check := store.CheckAudit(ctx); check.Err == nil {
-			t.Errorf("CheckAudit() with a canceled context = %+v", check)
+		if err := store.CheckAudit(ctx); err == nil {
+			t.Errorf("CheckAudit() with a canceled context = %v", err)
 		}
-		if last, ok := store.LastAuditCheck(); !ok || last != want {
-			t.Errorf("LastAuditCheck() = %+v, want the result of the check that ended: %+v", last, want)
+		if checked, err := store.LastAuditCheck(); !checked || err != nil {
+			t.Errorf("LastAuditCheck() = %t, %v, want the result of the check that ended", checked, err)
 		}
 	})
 }

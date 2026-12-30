@@ -2,7 +2,7 @@ import type { GetFirewallResponse } from '../gen/nodekeep/v1/firewall_pb'
 import { Reach, type ScanTarget } from '../gen/nodekeep/v1/security_pb'
 import type { ListWorkloadsResponse, Workload } from '../gen/nodekeep/v1/workload_pb'
 import { sum } from '../ui/format'
-import type { Tone } from '../ui/parts'
+import type { Tone } from '../ui/tone'
 import { stateOfAll } from './container-state'
 
 /** Something that others can reach, or the ones who do. */
@@ -17,7 +17,7 @@ export interface Place {
   app?: string
 }
 
-export interface Way {
+interface Way {
   from: string
   to: string
   internet: boolean

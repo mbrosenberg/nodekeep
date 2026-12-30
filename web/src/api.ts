@@ -48,7 +48,7 @@ export function useCall<T>(key: unknown[], call: (signal: AbortSignal) => Promis
 }
 
 /** Loads all data again that depends on one of the topics. */
-export function refresh(topics: Topic[]) {
+function refresh(topics: Topic[]) {
   void queries.invalidateQueries({
     predicate: (query) => (query.meta?.topics as Topic[] | undefined)?.some((topic) => topics.includes(topic)) ?? false,
   })

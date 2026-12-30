@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"connectrpc.com/connect"
-	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
@@ -50,11 +49,11 @@ func (w workload) problem() string {
 func problemWith(c docker.Container) string {
 	switch {
 	case c.State == "restarting":
-		return "The container " + c.Name + " ends again and again."
+		return c.Name + " keeps restarting."
 	case c.State == "dead":
-		return "Docker cannot remove the container " + c.Name + "."
+		return "Docker cannot remove " + c.Name + "."
 	case runs(c) && c.Health == "unhealthy":
-		return "The health check of the container " + c.Name + " fails."
+		return c.Name + " does not answer its health check."
 	}
 	return ""
 }
@@ -157,7 +156,6 @@ func containersToProto(containers []docker.Container) []*nodekeepv1.Container {
 		list = append(list, &nodekeepv1.Container{
 			Id: container.ID, Name: container.Name, Image: container.Image, Status: container.Status,
 			State: containerStates[container.State], Health: containerHealth[container.Health],
-			CreateTime:  timestamppb.New(container.CreatedAt),
 			MemoryBytes: container.MemoryBytes, MemoryLimitBytes: container.MemoryLimit, CpuPercent: container.CPUPercent,
 		})
 	}
@@ -229,7 +227,7 @@ func (s *service) registerWorkloads() {
 				return nil, err
 			}
 			plan.Steps = append(plan.Steps, s.appStep("Start "+strings.Join(outdated, " and ")+" with the current secrets", w.name, app, nil))
-			plan.Steps = guarded(plan.Steps, func(ctx context.Context) error { return s.sameApp(ctx, w.name, version) })
+			plan.Expect(func(ctx context.Context) error { return s.sameApp(ctx, w.name, version) })
 		}
 		for _, container := range w.containers {
 			if slices.Contains(outdated, container.Name) {

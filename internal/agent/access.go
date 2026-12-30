@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"runtime"
 	"time"
 
 	"connectrpc.com/connect"
@@ -188,8 +187,8 @@ func (s *service) SignIn(ctx context.Context, req *connect.Request[nodekeepv1.Si
 	}
 	token, now := rand.Text()+rand.Text(), time.Now()
 	lifetime, idle := limits(host)
-	session := store.Session{ID: hashToken(token), Host: host, User: user, CreatedAt: now, IdleAt: now.Add(idle), ExpiresAt: now.Add(lifetime)}
-	if err := s.Store.CreateSession(ctx, session); err != nil {
+	session := store.Session{ID: hashToken(token), Host: host, User: user, IdleAt: now.Add(idle), ExpiresAt: now.Add(lifetime)}
+	if err := s.Store.CreateSession(ctx, session, now); err != nil {
 		return nil, err
 	}
 	title := "Signed in"
@@ -263,7 +262,7 @@ func (s *service) GetSession(ctx context.Context, _ *connect.Request[nodekeepv1.
 	if who.admin {
 		response.Version = s.Version.Version
 		name, system := s.Host.Name()
-		response.Node = &nodekeepv1.Node{Name: name, OperatingSystem: system, Architecture: runtime.GOARCH}
+		response.Node = &nodekeepv1.Node{Name: name, OperatingSystem: system}
 		if run := s.Changes.Asking(); run != nil {
 			response.WaitingRun = &nodekeepv1.WaitingRun{Id: run.ID(), Title: run.State().Title}
 		}

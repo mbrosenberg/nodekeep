@@ -26,6 +26,10 @@ const (
 	maxLines = 20_000
 	// watchTimeout is how long a step that disconnects the browser waits for it.
 	watchTimeout = 5 * time.Second
+	// logDelay is how long the lines of a log may wait for others, so that a long one does not
+	// write to the disk line by line. maxWaiting is how many may wait.
+	logDelay   = 200 * time.Millisecond
+	maxWaiting = 200
 )
 
 var (
@@ -52,6 +56,9 @@ type Run struct {
 	mu    sync.Mutex
 	state store.Run
 	lines int
+	// waiting are the last ones of these lines, which are not stored yet.
+	waiting []store.Line
+	ended   bool
 	// changed is closed when the state or the log changes, and stays closed after the end.
 	changed chan struct{}
 	// watched is closed once a browser shows the run.
@@ -286,20 +293,40 @@ func (r *Run) LogAll(lines []string) { r.logAll(store.LevelInfo, lines) }
 func (r *Run) logAll(level string, texts []string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	var lines []store.Line
-	for _, line := range texts {
-		if line = r.clean(line); line != "" && (r.lines+len(lines) < maxLines || level == store.LevelError) {
-			lines = append(lines, store.Line{Time: r.engine.now(), Level: level, Text: line})
-		}
-	}
-	if len(lines) == 0 {
+	if r.ended { // Something of a step that was given up still speaks.
 		return
 	}
-	if err := r.engine.store.AppendLines(context.WithoutCancel(r.ctx), r.state.ID, r.lines, lines); err != nil {
+	before := len(r.waiting)
+	for _, line := range texts {
+		if line = r.clean(line); line != "" && (r.lines < maxLines || level == store.LevelError) {
+			r.waiting = append(r.waiting, store.Line{Time: r.engine.now(), Level: level, Text: line})
+			r.lines++
+		}
+	}
+	switch {
+	case len(r.waiting) >= maxWaiting:
+		r.storeLines()
+		r.notify()
+	case before == 0 && len(r.waiting) > 0:
+		time.AfterFunc(logDelay, func() {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			if len(r.waiting) > 0 {
+				r.storeLines()
+				r.notify()
+			}
+		})
+	}
+}
+
+func (r *Run) storeLines() {
+	if len(r.waiting) == 0 {
+		return
+	}
+	if err := r.engine.store.AppendLines(context.WithoutCancel(r.ctx), r.state.ID, r.lines-len(r.waiting), r.waiting); err != nil {
 		slog.Error("cannot store the log of a run", "run", r.state.ID, "error", err)
 	}
-	r.lines += len(lines)
-	r.notify()
+	r.waiting = nil
 }
 
 // SetSummary says what the run has achieved, in one sentence.
@@ -342,6 +369,7 @@ func (r *Run) update(change func(*store.Run)) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	change(&r.state)
+	r.storeLines()
 	if err := r.engine.store.UpdateRun(context.WithoutCancel(r.ctx), r.state); err != nil {
 		slog.Error("cannot store the state of a run", "run", r.state.ID, "error", err)
 	}
@@ -405,7 +433,8 @@ func (r *Run) perform() {
 	}
 }
 
-// steps performs the steps in order. It returns the index of the one that failed.
+// steps performs the steps in order. After an error, it returns the index of the last one
+// that has something to take back.
 func (r *Run) steps() (int, error) {
 	for i := r.first; i < len(r.plan.Steps); i++ {
 		step := r.plan.Steps[i]
@@ -421,7 +450,14 @@ func (r *Run) steps() (int, error) {
 			case <-r.ctx.Done():
 			}
 		}
+		begun := step.Check == nil
 		err := guard(func() error {
+			if !begun {
+				if err := step.Check(r.ctx); err != nil {
+					return err
+				}
+				begun = true
+			}
 			if step.Restarts {
 				return r.restart(step)
 			}
@@ -441,6 +477,9 @@ func (r *Run) steps() (int, error) {
 			r.setStep(i, store.StepFailed)
 			if cause := context.Cause(r.ctx); cause != nil {
 				err = cause
+			}
+			if !begun {
+				return i - 1, err
 			}
 			return i, err
 		}

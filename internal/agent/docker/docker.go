@@ -69,9 +69,6 @@ var (
 
 var validID = regexp.MustCompile(`^[0-9a-f]{12,64}$`)
 
-// ValidID reports whether id has the form of a container ID.
-func ValidID(id string) bool { return validID.MatchString(id) }
-
 // Container is the observed state of a container. Usage fields are nil if they
 // are unknown.
 type Container struct {
@@ -89,7 +86,6 @@ type Container struct {
 	Health      string // "none", "starting", "healthy", or "unhealthy"
 	Stack       string // Compose project
 	Service     string // Compose service
-	CreatedAt   time.Time
 	MemoryBytes *uint64
 	MemoryLimit *uint64
 	CPUPercent  *float64 // of one CPU
@@ -293,7 +289,6 @@ func (c *Client) List(ctx context.Context) ([]Container, error) {
 			Health:      healthFrom(item.Status),
 			Stack:       item.Labels["com.docker.compose.project"],
 			Service:     item.Labels["com.docker.compose.service"],
-			CreatedAt:   time.Unix(item.Created, 0).UTC(),
 		})
 	}
 	slices.SortFunc(containers, func(a, b Container) int { return strings.Compare(a.Name, b.Name) })

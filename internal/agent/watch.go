@@ -221,10 +221,10 @@ func (s *service) problems(ctx context.Context, known *told) (found map[string]p
 	unknown = func(key string) bool { return unsure[key] || unsure[container] && strings.HasPrefix(key, container) }
 	ended = func(key string) bool { return strings.HasPrefix(key, container) && !working[key] }
 
-	if check, ok := s.Store.LastAuditCheck(); !ok {
+	if checked, altered := s.Store.LastAuditCheck(); !checked {
 		unsure[history] = true
-	} else if check.Err != nil {
-		found[history] = problem{lasting{Kind: aboutProblems}, messages.Message{Title: "Somebody has altered the history", Text: "Do not trust this node until you know why. " + text.Sentence(check.Err.Error()), Link: "/history"}}
+	} else if altered != nil {
+		found[history] = problem{lasting{Kind: aboutProblems}, messages.Message{Title: "Somebody has altered the history", Text: "Do not trust this node until you know why. " + text.Sentence(altered.Error()), Link: "/history"}}
 	}
 	if root, err := s.Host.Disk(); err != nil {
 		unsure[disk] = true

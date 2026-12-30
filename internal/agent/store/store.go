@@ -42,8 +42,9 @@ type Store struct {
 	auditCheckMu sync.Mutex
 	// auditCheck is the result of the last check of the whole audit log, and
 	// auditHead the last event that a successful one has seen.
-	auditCheck *AuditCheck
-	auditHead  AuditEvent
+	auditChecked bool
+	auditProblem error
+	auditHead    AuditEvent
 }
 
 // Open opens the database at path, creates it if needed, and applies pending

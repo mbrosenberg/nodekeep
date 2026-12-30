@@ -116,8 +116,8 @@ func (p *Platform) vaultStatus(ctx context.Context, wanted func(vault.Status) bo
 
 func (p *Platform) pocketIDValues(ctx context.Context) (map[string]string, error) {
 	return p.Vault.Ensure(ctx, vault.Service(PocketID), map[string]func() string{
-		"ENCRYPTION_KEY": func() string { return base64.StdEncoding.EncodeToString(randomBytes(32)) },
-		"API_KEY":        RandomSecret,
+		PocketIDEncryption: func() string { return base64.StdEncoding.EncodeToString(randomBytes(32)) },
+		PocketIDAccess:     RandomSecret,
 	})
 }
 

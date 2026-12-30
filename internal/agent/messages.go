@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/messages"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
+	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/internal/text"
 )
@@ -178,6 +180,13 @@ func (s *service) planSetMessages(ctx context.Context, user store.User, c *nodek
 		}
 		return s.Store.RemoveFact(ctx, factUndelivered, nodeTarget)
 	}, Undo: func(ctx context.Context, _ *change.Run) error { return s.Messages.Save(ctx, user.Actor(), before, old) }})
+	plan.Expect(func(ctx context.Context) error {
+		now, err := s.Messages.Settings(ctx)
+		if err == nil && !reflect.DeepEqual(now, before) {
+			err = fault.New("The messages have changed in the meantime. Make the change again.")
+		}
+		return errors.Join(err, s.sameSecrets(ctx, vault.Service(messages.Name), old))
+	})
 	return plan, nil
 }
 

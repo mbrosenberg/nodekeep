@@ -7,9 +7,10 @@ import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
 import { CodeField, Fields, FileField, TextField } from '../ui/form'
 import { bytes, count, sum, when } from '../ui/format'
 import { Icon } from '../ui/icons'
-import { Load, Page, Section, Status, Table, Tabs } from '../ui/parts'
+import { Load, Page, Section, Table, Tabs } from '../ui/parts'
+import { sections } from '../ui/sections'
 import { usePropose } from '../ui/propose'
-import { stateOf } from './container-state'
+import { containerColumns } from './container-columns'
 import { Power } from './power'
 import { useRunResult } from './use-run-result'
 import { useVolumeSizes } from './use-volume-sizes'
@@ -22,14 +23,7 @@ function DockerPage({ actions, children }: { actions?: ReactNode; children: Reac
   const strangers = data?.unmanaged.length ?? 0
   return (
     <Page title="Docker" text="What lies below your apps and the platform." actions={actions}>
-      <Tabs
-        label="Docker"
-        tabs={[
-          { title: 'Images', link: { to: '/docker' } },
-          { title: 'Volumes', link: { to: '/docker/volumes' } },
-          { title: strangers ? `Not managed (${strangers})` : 'Not managed', link: { to: '/docker/unmanaged' } },
-        ]}
-      />
+      <Tabs label="Docker" tabs={sections.docker.tabs} counts={{ 'Not managed': strangers }} />
       {children}
     </Page>
   )
@@ -150,18 +144,7 @@ export function UnmanagedPage() {
             rowKey={(container: Container) => container.id}
             empty="Nodekeep manages all containers."
             columns={[
-              {
-                title: 'Container',
-                cell: (container) => (
-                  <>
-                    <Link to="/containers/$name" params={{ name: container.name }} className="link">
-                      {container.name}
-                    </Link>
-                    <span className="text-muted block break-all">{container.image}</span>
-                  </>
-                ),
-              },
-              { title: 'State', cell: (container) => <Status tone={stateOf(container).tone}>{stateOf(container).text}</Status> },
+              ...containerColumns,
               {
                 title: '',
                 cell: (container) => (

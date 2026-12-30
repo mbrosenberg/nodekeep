@@ -4,7 +4,6 @@ package agent
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -39,12 +38,8 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/version"
 )
 
-const (
-	// maxRequestBytes bounds a request. The largest contain a file.
-	maxRequestBytes = 4 << 20
-
-	healthPath = "/healthz"
-)
+// maxRequestBytes bounds a request. The largest contain a file.
+const maxRequestBytes = 4 << 20
 
 // Options are the parts of the agent.
 type Options struct {
@@ -149,7 +144,6 @@ func NewServer(opts Options) *Server {
 	mux.Handle(path, s.authorize(handler))
 	path, handler = nodekeepv1connect.NewGatewayServiceHandler(s, options)
 	mux.Handle(path, s.authorize(handler))
-	mux.HandleFunc("GET "+healthPath, s.health)
 
 	srv := lifecycle.NewServer(mux)
 	srv.ConnContext = ConnContext
@@ -157,17 +151,6 @@ func NewServer(opts Options) *Server {
 	srv.Protocols.SetHTTP1(true)
 	srv.Protocols.SetUnencryptedHTTP2(true)
 	return &Server{srv, s.HoldFirewall, s.FollowAddress, s.StartJobs, s.FollowVersion, s.WatchNode}
-}
-
-// health answers every process that can open the socket, such as the installer. Only
-// those on the allowlist learn the version.
-func (s *service) health(w http.ResponseWriter, r *http.Request) {
-	answer := map[string]string{"status": "ok"}
-	if s.Allowlist.allows(peerFrom(r.Context())) {
-		answer["version"] = s.Version.Version
-	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(answer)
 }
 
 // errorInterceptor gives errors the code that fits, and hides those that are not meant

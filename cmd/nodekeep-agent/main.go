@@ -39,12 +39,16 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/system"
 	"github.com/mbrosenberg/nodekeep/internal/agent/update"
 	"github.com/mbrosenberg/nodekeep/internal/agentclient"
-	"github.com/mbrosenberg/nodekeep/internal/envflag"
 	"github.com/mbrosenberg/nodekeep/internal/lifecycle"
 	"github.com/mbrosenberg/nodekeep/internal/version"
 )
 
 const (
+	// stateDir has all data. Only root can open it.
+	stateDir      = "/var/lib/nodekeep"
+	dockerSocket  = "/var/run/docker.sock"
+	serverProgram = "/usr/local/bin/nodekeep-server"
+
 	// pocketIDKeys is where Pocket ID publishes the keys that sign its tokens.
 	pocketIDKeys = platform.InternalPocketID + "/.well-known/jwks.json"
 	// runtimeDir has values that must not reach the disk. It is in memory, and not in the
@@ -76,25 +80,20 @@ const (
 )
 
 type config struct {
-	socket       string
-	dockerSocket string
-	stateDir     string
-	server       string
-	releases     string
-	showVersion  bool
+	releases    string
+	showVersion bool
 }
 
 func parseConfig(args []string) (config, error) {
 	var cfg config
 	flags := flag.NewFlagSet("nodekeep-agent", flag.ContinueOnError)
-	flags.StringVar(&cfg.socket, "socket", agentclient.DefaultSocket, "Unix socket to listen on")
-	flags.StringVar(&cfg.dockerSocket, "docker-socket", "/var/run/docker.sock", "Unix socket of the Docker Engine")
-	flags.StringVar(&cfg.stateDir, "state-dir", "/var/lib/nodekeep", "directory for all data; must be accessible to root alone")
-	flags.StringVar(&cfg.server, "server", "/usr/local/bin/nodekeep-server", "program of the web interface")
 	flags.StringVar(&cfg.releases, "releases", update.Releases, "address of the releases of Nodekeep")
 	flags.BoolVar(&cfg.showVersion, "version", false, "print version information and exit")
-	if err := envflag.Parse(flags, args, "NODEKEEP_AGENT_", map[string]string{"version": ""}); err != nil {
+	if err := flags.Parse(args); err != nil {
 		return config{}, err
+	}
+	if flags.NArg() > 0 {
+		return config{}, fmt.Errorf("unexpected argument %q", flags.Arg(0))
 	}
 	return cfg, nil
 }
@@ -129,10 +128,10 @@ func run(ctx context.Context, cfg config) error {
 	if err != nil {
 		return fmt.Errorf("read host memory: %w", err)
 	}
-	if err := errors.Join(os.MkdirAll(cfg.stateDir, 0o700), os.MkdirAll(filepath.Dir(cfg.socket), 0o755)); err != nil {
+	if err := errors.Join(os.MkdirAll(stateDir, 0o700), os.MkdirAll(filepath.Dir(agentclient.DefaultSocket), 0o755)); err != nil {
 		return err
 	}
-	db, err := store.Open(ctx, filepath.Join(cfg.stateDir, "nodekeep.db"))
+	db, err := store.Open(ctx, filepath.Join(stateDir, "nodekeep.db"))
 	if err != nil {
 		return err
 	}
@@ -150,12 +149,12 @@ func run(ctx context.Context, cfg config) error {
 		defer cancel()
 		changes.Close(ctx)
 	}()
-	engine := docker.NewClient(cfg.dockerSocket, memory.Total)
+	engine := docker.NewClient(dockerSocket, memory.Total)
 	allowlist := agent.Allowlist{uint32(os.Geteuid()), platform.ServerUID}
 	services := platform.New(platform.Platform{
-		Dir: cfg.stateDir, Server: cfg.server, Version: version.Get().Version, SocketDir: filepath.Dir(cfg.socket), SocketGID: platform.ServerUID,
+		Dir: stateDir, Server: serverProgram, Version: version.Get().Version, SocketDir: filepath.Dir(agentclient.DefaultSocket),
 		Store: db, Docker: engine, Runner: runner,
-		Compose: &compose.Compose{Dir: filepath.Join(cfg.stateDir, "stacks"), RuntimeDir: runtimeDir, Runner: runner},
+		Compose: &compose.Compose{Dir: filepath.Join(stateDir, "stacks"), RuntimeDir: runtimeDir, Runner: runner},
 	})
 	issuer := func(ctx context.Context) (string, error) {
 		settings, err := services.Settings(ctx)
@@ -163,7 +162,7 @@ func run(ctx context.Context, cfg config) error {
 	}
 	recorder := &metrics.Recorder{Docker: engine, Host: collector}
 	scanner := &scan.Scanner{
-		Dir: filepath.Join(cfg.stateDir, "scanner"), DockerSocket: cfg.dockerSocket, Runner: runner, HTTP: &http.Client{Timeout: 30 * time.Minute},
+		Dir: filepath.Join(stateDir, "scanner"), DockerSocket: dockerSocket, Runner: runner, HTTP: &http.Client{Timeout: 30 * time.Minute},
 		Access: func(ctx context.Context) ([]string, func() error, error) {
 			return services.Compose.ProvideLogins(ctx, "scan")
 		},
@@ -175,10 +174,10 @@ func run(ctx context.Context, cfg config) error {
 		Version: version.Get(), Allowlist: allowlist,
 		Store: db, Events: bus, Changes: changes, Docker: engine, Host: collector, Platform: services, Apps: hosted, Metrics: recorder, Backups: backups,
 		Messages: messages.New(db, services.Vault), HoldTime: 3 * time.Minute,
-		Updater: &update.Updater{Runner: runner, HTTP: &http.Client{}, Releases: cfg.releases, StateDir: cfg.stateDir},
+		Updater: &update.Updater{Runner: runner, HTTP: &http.Client{}, Releases: cfg.releases, StateDir: stateDir},
 		Scanner: scanner, Packages: packages, Hardening: &hardening.Node{Runner: runner, Packages: packages}, Trial: 3 * time.Minute,
-		Firewall: &firewall.Firewall{File: filepath.Join(cfg.stateDir, "firewall.nft"), Runner: runner, Bridges: engine.Bridges, Networks: homenet.Own},
-		System:   node, Runner: runner, Socket: cfg.socket, TempDir: "/var/tmp",
+		Firewall: &firewall.Firewall{File: filepath.Join(stateDir, "firewall.nft"), Runner: runner, Bridges: engine.Bridges, Networks: homenet.Own},
+		System:   node, Runner: runner, Socket: agentclient.DefaultSocket, TempDir: "/var/tmp",
 		Identity: identity.NewVerifier(issuer, pocketIDKeySet(ctx, engine)),
 	})
 	if missing := changes.Missing(); len(missing) > 0 {
@@ -196,18 +195,16 @@ func run(ctx context.Context, cfg config) error {
 		slog.Error("cannot go on with a run after the restart of the node", "error", err)
 	}
 
-	listener, err := agent.Listen(cfg.socket, platform.ServerUID)
+	listener, err := agent.Listen(agentclient.DefaultSocket, platform.ServerUID)
 	if err != nil {
 		return err
 	}
 	// A single check would say nothing about what happens to the database later.
-	go every(ctx, auditInterval, "the history fails verification; do not trust it until the cause is known", func(ctx context.Context) error {
-		return db.CheckAudit(ctx).Err
-	})
+	go every(ctx, auditInterval, "the history fails verification; do not trust it until the cause is known", db.CheckAudit)
 	go every(ctx, renewInterval, "cannot renew the certificate of this node", services.RenewCertificate)
 	go every(ctx, publicRecordInterval, "cannot keep the record on the internet current", services.UpdatePublicRecord)
 	go every(ctx, rotateInterval, "cannot begin a new log for OpenBao", services.RotateVaultLog)
-	go every(ctx, copiesInterval, "cannot remove old copies of files", func(context.Context) error { return agent.RemoveOldCopies(cfg.stateDir) })
+	go every(ctx, copiesInterval, "cannot remove old copies of files", func(context.Context) error { return agent.RemoveOldCopies(stateDir) })
 	go every(ctx, firewallInterval, "cannot keep the firewall as it should be", srv.HoldFirewall)
 	go every(ctx, addressInterval, "cannot follow the address of the node", srv.FollowAddress)
 	go every(ctx, jobInterval, "cannot start the jobs", srv.StartJobs)
@@ -217,7 +214,7 @@ func run(ctx context.Context, cfg config) error {
 	if err := lifecycle.Ready(); err != nil {
 		return err
 	}
-	slog.Info("nodekeep-agent started", "version", version.Get().Version, "address", cfg.socket)
+	slog.Info("nodekeep-agent started", "version", version.Get().Version, "address", agentclient.DefaultSocket)
 	return lifecycle.Serve(ctx, srv.Server, agent.LimitPeers(listener, allowlist))
 }
 

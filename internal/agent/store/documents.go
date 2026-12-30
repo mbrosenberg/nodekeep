@@ -77,8 +77,8 @@ func (s *Store) AllDocuments(ctx context.Context) ([]Document, error) { return s
 
 func (s *Store) latest(ctx context.Context, condition string, args ...any) ([]Document, error) {
 	return query(ctx, s.db, func(rows *sql.Rows) (Document, error) { return scanDocument(rows.Scan) }, `
-		SELECT `+documentColumns+` FROM documents AS latest
-		WHERE `+condition+` AND removed = 0 AND version = (SELECT MAX(version) FROM documents WHERE kind = latest.kind AND name = latest.name)
+		SELECT `+documentColumns+` FROM documents
+		WHERE (kind, name, version) IN (SELECT kind, name, MAX(version) FROM documents WHERE `+condition+` GROUP BY kind, name) AND removed = 0
 		ORDER BY kind, name`, args...)
 }
 

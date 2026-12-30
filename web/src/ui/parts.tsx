@@ -3,6 +3,7 @@ import { type ReactNode, useState } from 'react'
 import { messageOf } from '../api'
 import { Button } from './action'
 import { Icon } from './icons'
+import type { Tab } from './sections'
 import { type Tone, toneTexts } from './tone'
 
 interface PageProps {
@@ -50,8 +51,8 @@ export function Page({ title, text, name, path, status, actions, children }: Pag
   )
 }
 
-/** The parts of a page that has several. Each has an address of its own. */
-export function Tabs({ label, tabs }: { label: string; tabs: { title: string; link: LinkProps }[] }) {
+/** The parts of a page that has several. counts says how much there is in one, by its title. */
+export function Tabs({ label, tabs, counts = {} }: { label: string; tabs: Tab[]; counts?: Record<string, number | undefined> }) {
   return (
     <nav aria-label={label} className="border-line -mt-1 flex gap-6 overflow-x-auto border-b">
       {tabs.map((tab) => (
@@ -62,7 +63,7 @@ export function Tabs({ label, tabs }: { label: string; tabs: { title: string; li
           className="text-muted hover:text-ink -mb-px border-b-2 border-transparent py-2 whitespace-nowrap max-md:py-3"
           activeProps={{ className: 'border-primary! text-ink! font-semibold' }}
         >
-          {tab.title}
+          {counts[tab.title] ? `${tab.title} (${counts[tab.title]})` : tab.title}
         </Link>
       ))}
     </nav>
@@ -136,8 +137,6 @@ export function Facts({ facts }: { facts: [string, ReactNode][] }) {
     </dl>
   )
 }
-
-export type { Tone }
 
 const dots: Record<Tone, string> = {
   good: 'bg-good', running: 'bg-running', critical: 'bg-critical', high: 'bg-high', medium: 'bg-medium', muted: 'bg-muted',

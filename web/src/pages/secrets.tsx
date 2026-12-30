@@ -6,6 +6,7 @@ import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
 import { Choice, Fields, SelectField, TextField, Toggle } from '../ui/form'
 import { count, nameOf, when } from '../ui/format'
 import { type Column, Columns, Empty, Facts, Lines, Load, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
+import { sections } from '../ui/sections'
 import { usePropose } from '../ui/propose'
 import { parseEnv } from './env-file'
 
@@ -14,15 +15,7 @@ const useSecrets = () => useCall(['secrets'], (signal) => api.listSecrets({}, { 
 function SecretsPage({ children }: { children: ReactNode }) {
   return (
     <Page title="Secrets" text="All of them are in OpenBao. Nobody sees a value without a passkey." actions={<ButtonLink word="Add secret" to="/secrets/add" />}>
-      <Tabs
-        label="Secrets"
-        tabs={[
-          { title: 'Secrets', link: { to: '/secrets' } },
-          { title: 'App access', link: { to: '/secrets/access' } },
-          { title: 'Who read what', link: { to: '/secrets/reads' } },
-          { title: 'Vault', link: { to: '/secrets/vault' } },
-        ]}
-      />
+      <Tabs label="Secrets" tabs={sections.secrets.tabs} />
       {children}
     </Page>
   )
@@ -180,7 +173,7 @@ export function SecretReadsPage() {
 }
 
 export function VaultPage() {
-  const vault = useCall(['vault'], (signal) => api.getVault({}, { signal }), { topics: [Topic.SECRETS, Topic.WORKLOADS], every: 60 })
+  const vault = useCall(['vault'], (signal) => api.getVault({}, { signal }), { topics: [Topic.SECRETS, Topic.WORKLOADS] })
   return (
     <SecretsPage>
       <Load from={vault}>

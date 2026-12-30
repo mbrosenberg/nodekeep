@@ -118,6 +118,7 @@ func problemOf(container docker.Container, detail docker.Detail) *nodekeepv1.Pro
 		return &nodekeepv1.Problem{Title: title, Text: fmt.Sprintf(format, args...), Solution: solution}
 	}
 	const configuration, logs = nodekeepv1.ProblemSolution_PROBLEM_SOLUTION_CONFIGURATION, nodekeepv1.ProblemSolution_PROBLEM_SOLUTION_LOGS
+	title := strings.TrimSuffix(problemWith(container), ".")
 	stopped := container.State == "exited" || container.State == "dead" || container.State == "restarting"
 	switch {
 	case detail.OutOfMemory && stopped || detail.OutOfMemory && detail.Restarts > 0:
@@ -127,9 +128,11 @@ func problemOf(container docker.Container, detail docker.Detail) *nodekeepv1.Pro
 	case detail.Error != "":
 		return problem(configuration, "Docker cannot start "+container.Name, "%s", text.Sentence(detail.Error))
 	case container.State == "restarting":
-		return problem(logs, container.Name+" keeps restarting", "It ended with code %d, and was started %s. Its last lines tell why.", detail.ExitCode, text.Count(detail.Restarts, "time", "times"))
-	case container.Health == "unhealthy":
-		return problem(logs, container.Name+" does not answer its health check", "It runs, but its last checks have failed.")
+		return problem(logs, title, "It ended with code %d, and was started %s. Its last lines tell why.", detail.ExitCode, text.Count(detail.Restarts, "time", "times"))
+	case container.State == "dead":
+		return problem(logs, title, "Restart Docker, and try again.")
+	case title != "":
+		return problem(logs, title, "It runs, but its last checks have failed.")
 	case stopped && detail.ExitCode != 0 && detail.ExitCode != 143 && detail.ExitCode != 137:
 		return problem(logs, container.Name+" has ended by itself", "It ended with code %d. Its last lines tell why.", detail.ExitCode)
 	}

@@ -184,7 +184,8 @@ func peoplePlan(ctx context.Context, title, summary string, check func(context.C
 	if err := check(ctx); err != nil {
 		return nil, err
 	}
-	return &change.Plan{Title: title, Summary: summary, Locks: []string{peopleLock}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_PEOPLE}, Steps: guarded(steps, check)}, nil
+	steps[0].Check = check
+	return &change.Plan{Title: title, Summary: summary, Locks: []string{peopleLock}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_PEOPLE}, Steps: steps}, nil
 }
 
 // keepsAdmin returns an error if nobody could manage the node after a change. after is the

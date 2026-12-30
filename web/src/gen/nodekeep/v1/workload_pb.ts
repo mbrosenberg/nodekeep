@@ -4,8 +4,6 @@
 
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import { enumDesc, fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv2";
-import type { Timestamp } from "@bufbuild/protobuf/wkt";
-import { file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
 import type { Route } from "./route_pb";
 import { file_nodekeep_v1_route } from "./route_pb";
 import type { Message } from "@bufbuild/protobuf";
@@ -14,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/workload.proto.
  */
 export const file_nodekeep_v1_workload: GenFile = /*@__PURE__*/
-  fileDesc("Chpub2Rla2VlcC92MS93b3JrbG9hZC5wcm90bxILbm9kZWtlZXAudjEiJQoUTGlzdFdvcmtsb2Fkc1JlcXVlc3QSDQoFdXNhZ2UYASABKAgikAEKFUxpc3RXb3JrbG9hZHNSZXNwb25zZRIjCgRhcHBzGAEgAygLMhUubm9kZWtlZXAudjEuV29ya2xvYWQSJwoIcGxhdGZvcm0YAiADKAsyFS5ub2Rla2VlcC52MS5Xb3JrbG9hZBIpCgl1bm1hbmFnZWQYAyADKAsyFi5ub2Rla2VlcC52MS5Db250YWluZXIirwEKCFdvcmtsb2FkEgwKBG5hbWUYASABKAkSDQoFdGl0bGUYAiABKAkSEwoLZGVzY3JpcHRpb24YAyABKAkSKgoKY29udGFpbmVycxgEIAMoCzIWLm5vZGVrZWVwLnYxLkNvbnRhaW5lchIQCghjYW5fc3RvcBgFIAEoCBIiCgZyb3V0ZXMYBiADKAsyEi5ub2Rla2VlcC52MS5Sb3V0ZRIPCgdwcm9ibGVtGAcgASgJIt0CCglDb250YWluZXISCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRINCgVpbWFnZRgDIAEoCRIqCgVzdGF0ZRgEIAEoDjIbLm5vZGVrZWVwLnYxLkNvbnRhaW5lclN0YXRlEiwKBmhlYWx0aBgFIAEoDjIcLm5vZGVrZWVwLnYxLkNvbnRhaW5lckhlYWx0aBIOCgZzdGF0dXMYBiABKAkSLwoLY3JlYXRlX3RpbWUYByABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhkKDG1lbW9yeV9ieXRlcxgIIAEoBEgAiAEBEh8KEm1lbW9yeV9saW1pdF9ieXRlcxgJIAEoBEgBiAEBEhgKC2NwdV9wZXJjZW50GAogASgBSAKIAQFCDwoNX21lbW9yeV9ieXRlc0IVChNfbWVtb3J5X2xpbWl0X2J5dGVzQg4KDF9jcHVfcGVyY2VudCr7AQoOQ29udGFpbmVyU3RhdGUSHwobQ09OVEFJTkVSX1NUQVRFX1VOU1BFQ0lGSUVEEAASGwoXQ09OVEFJTkVSX1NUQVRFX0NSRUFURUQQARIbChdDT05UQUlORVJfU1RBVEVfUlVOTklORxACEhoKFkNPTlRBSU5FUl9TVEFURV9QQVVTRUQQAxIeChpDT05UQUlORVJfU1RBVEVfUkVTVEFSVElORxAEEhwKGENPTlRBSU5FUl9TVEFURV9SRU1PVklORxAFEhoKFkNPTlRBSU5FUl9TVEFURV9FWElURUQQBhIYChRDT05UQUlORVJfU1RBVEVfREVBRBAHKqsBCg9Db250YWluZXJIZWFsdGgSIAocQ09OVEFJTkVSX0hFQUxUSF9VTlNQRUNJRklFRBAAEhkKFUNPTlRBSU5FUl9IRUFMVEhfTk9ORRABEh0KGUNPTlRBSU5FUl9IRUFMVEhfU1RBUlRJTkcQAhIcChhDT05UQUlORVJfSEVBTFRIX0hFQUxUSFkQAxIeChpDT05UQUlORVJfSEVBTFRIX1VOSEVBTFRIWRAEQkVaQ2dpdGh1Yi5jb20vbWJyb3NlbmJlcmcvbm9kZWtlZXAvaW50ZXJuYWwvZ2VuL25vZGVrZWVwL3YxO25vZGVrZWVwdjFiBnByb3RvMw", [file_google_protobuf_timestamp, file_nodekeep_v1_route]);
+  fileDesc("Chpub2Rla2VlcC92MS93b3JrbG9hZC5wcm90bxILbm9kZWtlZXAudjEiJQoUTGlzdFdvcmtsb2Fkc1JlcXVlc3QSDQoFdXNhZ2UYASABKAgikAEKFUxpc3RXb3JrbG9hZHNSZXNwb25zZRIjCgRhcHBzGAEgAygLMhUubm9kZWtlZXAudjEuV29ya2xvYWQSJwoIcGxhdGZvcm0YAiADKAsyFS5ub2Rla2VlcC52MS5Xb3JrbG9hZBIpCgl1bm1hbmFnZWQYAyADKAsyFi5ub2Rla2VlcC52MS5Db250YWluZXIirwEKCFdvcmtsb2FkEgwKBG5hbWUYASABKAkSDQoFdGl0bGUYAiABKAkSEwoLZGVzY3JpcHRpb24YAyABKAkSKgoKY29udGFpbmVycxgEIAMoCzIWLm5vZGVrZWVwLnYxLkNvbnRhaW5lchIQCghjYW5fc3RvcBgFIAEoCBIiCgZyb3V0ZXMYBiADKAsyEi5ub2Rla2VlcC52MS5Sb3V0ZRIPCgdwcm9ibGVtGAcgASgJIqwCCglDb250YWluZXISCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRINCgVpbWFnZRgDIAEoCRIqCgVzdGF0ZRgEIAEoDjIbLm5vZGVrZWVwLnYxLkNvbnRhaW5lclN0YXRlEiwKBmhlYWx0aBgFIAEoDjIcLm5vZGVrZWVwLnYxLkNvbnRhaW5lckhlYWx0aBIOCgZzdGF0dXMYBiABKAkSGQoMbWVtb3J5X2J5dGVzGAcgASgESACIAQESHwoSbWVtb3J5X2xpbWl0X2J5dGVzGAggASgESAGIAQESGAoLY3B1X3BlcmNlbnQYCSABKAFIAogBAUIPCg1fbWVtb3J5X2J5dGVzQhUKE19tZW1vcnlfbGltaXRfYnl0ZXNCDgoMX2NwdV9wZXJjZW50KvsBCg5Db250YWluZXJTdGF0ZRIfChtDT05UQUlORVJfU1RBVEVfVU5TUEVDSUZJRUQQABIbChdDT05UQUlORVJfU1RBVEVfQ1JFQVRFRBABEhsKF0NPTlRBSU5FUl9TVEFURV9SVU5OSU5HEAISGgoWQ09OVEFJTkVSX1NUQVRFX1BBVVNFRBADEh4KGkNPTlRBSU5FUl9TVEFURV9SRVNUQVJUSU5HEAQSHAoYQ09OVEFJTkVSX1NUQVRFX1JFTU9WSU5HEAUSGgoWQ09OVEFJTkVSX1NUQVRFX0VYSVRFRBAGEhgKFENPTlRBSU5FUl9TVEFURV9ERUFEEAcqqwEKD0NvbnRhaW5lckhlYWx0aBIgChxDT05UQUlORVJfSEVBTFRIX1VOU1BFQ0lGSUVEEAASGQoVQ09OVEFJTkVSX0hFQUxUSF9OT05FEAESHQoZQ09OVEFJTkVSX0hFQUxUSF9TVEFSVElORxACEhwKGENPTlRBSU5FUl9IRUFMVEhfSEVBTFRIWRADEh4KGkNPTlRBSU5FUl9IRUFMVEhfVU5IRUFMVEhZEARCRVpDZ2l0aHViLmNvbS9tYnJvc2VuYmVyZy9ub2Rla2VlcC9pbnRlcm5hbC9nZW4vbm9kZWtlZXAvdjE7bm9kZWtlZXB2MWIGcHJvdG8z", [file_nodekeep_v1_route]);
 
 /**
  * @generated from message nodekeep.v1.ListWorkloadsRequest
@@ -167,28 +165,23 @@ export type Container = Message<"nodekeep.v1.Container"> & {
   status: string;
 
   /**
-   * @generated from field: google.protobuf.Timestamp create_time = 7;
-   */
-  createTime?: Timestamp | undefined;
-
-  /**
    * Absent if the use is not known, for example of a stopped container.
    *
-   * @generated from field: optional uint64 memory_bytes = 8;
+   * @generated from field: optional uint64 memory_bytes = 7;
    */
   memoryBytes?: bigint | undefined;
 
   /**
    * Absent if the container has no limit.
    *
-   * @generated from field: optional uint64 memory_limit_bytes = 9;
+   * @generated from field: optional uint64 memory_limit_bytes = 8;
    */
   memoryLimitBytes?: bigint | undefined;
 
   /**
    * Of one processor core.
    *
-   * @generated from field: optional double cpu_percent = 10;
+   * @generated from field: optional double cpu_percent = 9;
    */
   cpuPercent?: number | undefined;
 };

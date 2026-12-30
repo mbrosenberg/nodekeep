@@ -1,15 +1,9 @@
 package agent
 
 import (
-	"bufio"
-	"bytes"
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
-	"io/fs"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -33,82 +27,10 @@ const (
 	maxReads    = 200
 )
 
-// vaultRead is one request of an app to OpenBao.
-type vaultRead struct {
-	time         time.Time
-	app          string
-	action, path string
-	address      string
-	refused      bool
-}
-
-// scanLog calls yield for each request of an app in a part of the log of OpenBao, the oldest
-// first. The part is at most size bytes long, and at the end of the file.
-func scanLog(name string, size int64, yield func(vaultRead)) error {
-	file, err := os.Open(name)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return err
-	}
-	start := max(0, info.Size()-size)
-	lines := bufio.NewScanner(io.NewSectionReader(file, start, info.Size()-start))
-	lines.Buffer(nil, 1<<20)
-	if start > 0 {
-		lines.Scan() // the rest of a line
-	}
-	for lines.Scan() {
-		if read, ok := parseRead(lines.Bytes()); ok {
-			yield(read)
-		}
-	}
-	return lines.Err()
-}
-
-func parseRead(line []byte) (vaultRead, bool) {
-	// Most lines are about Nodekeep. This is much faster than decoding all of them.
-	if !bytes.Contains(line, []byte(`"type":"response"`)) || !bytes.Contains(line, []byte(`"role_name":"app-`)) {
-		return vaultRead{}, false
-	}
-	var entry struct {
-		Time time.Time
-		Auth struct {
-			Metadata struct {
-				Role string `json:"role_name"`
-			}
-		}
-		Request struct {
-			Operation, Path string
-			Address         string `json:"remote_address"`
-		}
-		Error string
-	}
-	if json.Unmarshal(line, &entry) != nil {
-		return vaultRead{}, false
-	}
-	path, ok := strings.CutPrefix(entry.Request.Path, "secret/data/")
-	if !ok {
-		if path, ok = strings.CutPrefix(entry.Request.Path, "secret/metadata/"); !ok && entry.Error == "" {
-			return vaultRead{}, false // Its sign-in, for example.
-		}
-	}
-	read := vaultRead{time: entry.Time, app: strings.TrimPrefix(entry.Auth.Metadata.Role, "app-"), action: "read", path: path, address: entry.Request.Address, refused: entry.Error != ""}
-	if entry.Request.Operation != "read" && entry.Request.Operation != "list" {
-		read.action = "changed"
-	}
-	return read, true
-}
-
 // vaultReads calls yield for what apps have asked OpenBao for, the oldest first. What
 // Nodekeep itself does there stands in the history.
-func (s *service) vaultReads(yield func(vaultRead)) error {
-	return errors.Join(scanLog(s.Platform.OldVaultLog(), maxLogBytes, yield), scanLog(s.Platform.VaultLog(), maxLogBytes, yield))
+func (s *service) vaultReads(yield func(vault.Read)) error {
+	return errors.Join(vault.ScanLog(s.Platform.OldVaultLog(), maxLogBytes, yield), vault.ScanLog(s.Platform.VaultLog(), maxLogBytes, yield))
 }
 
 func (s *service) ListSecretReads(ctx context.Context, _ *connect.Request[nodekeepv1.ListSecretReadsRequest]) (*connect.Response[nodekeepv1.ListSecretReadsResponse], error) {
@@ -117,8 +39,8 @@ func (s *service) ListSecretReads(ctx context.Context, _ *connect.Request[nodeke
 		return nil, err
 	}
 	title := func(path string) string { return cmp.Or(owners[path].title, vault.Name(path)) }
-	var newest []vaultRead
-	if err := s.vaultReads(func(read vaultRead) {
+	var newest []vault.Read
+	if err := s.vaultReads(func(read vault.Read) {
 		if newest = append(newest, read); len(newest) == 2*maxReads {
 			newest = slices.Delete(newest, 0, maxReads)
 		}
@@ -128,11 +50,11 @@ func (s *service) ListSecretReads(ctx context.Context, _ *connect.Request[nodeke
 	var reads []*nodekeepv1.SecretRead
 	for _, read := range newest {
 		reads = append(reads, &nodekeepv1.SecretRead{
-			Time: timestamppb.New(read.time), Actor: title(vault.App(read.app)), Action: read.action,
-			Target: "Secrets of " + title(read.path), Address: read.address, Refused: read.refused,
+			Time: timestamppb.New(read.Time), Actor: title(vault.App(read.App)), Action: read.Action,
+			Target: "Secrets of " + title(read.Path), Address: read.Address, Refused: read.Refused,
 		})
 	}
-	shown, err := s.Store.RunsOf(ctx, "show_secret", maxReads)
+	shown, err := s.Store.RunsOf(ctx, change.Kind("show_secret"), maxReads)
 	if err != nil {
 		return nil, err
 	}
@@ -195,9 +117,9 @@ func (s *service) ListSecretAccess(ctx context.Context, _ *connect.Request[nodek
 		return nil, err
 	}
 	last := map[string]time.Time{}
-	if err := s.vaultReads(func(read vaultRead) {
-		if !read.refused {
-			last[read.app] = read.time
+	if err := s.vaultReads(func(read vault.Read) {
+		if !read.Refused {
+			last[read.App] = read.Time
 		}
 	}); err != nil {
 		return nil, err
@@ -260,7 +182,7 @@ func (s *service) planSecretAccess(ctx context.Context, user store.User, c *node
 			{Label: "Can reach OpenBao", Before: strings.Join(before.Services, ", "), After: strings.Join(after.Services, ", ")},
 			{Label: "Address", After: vault.Address + " in OPENBAO_ADDR"},
 			{Label: "Sign-in", After: "AppRole with OPENBAO_ROLE_ID and OPENBAO_SECRET_ID"},
-			{Label: "Path", After: "secret/data/" + vault.App(name)},
+			{Label: "Path", After: vault.DataPath(vault.App(name))},
 		}
 	}
 	apply := func(access platform.Access) func(context.Context, *change.Run) error {
@@ -278,6 +200,6 @@ func (s *service) planSecretAccess(ctx context.Context, user store.User, c *node
 		}
 	}
 	plan.Steps = []change.Step{{Title: "Change the access, and start " + app.Title + " again", Do: apply(after), Undo: apply(before)}}
-	plan.Steps = guarded(plan.Steps, func(ctx context.Context) error { return s.sameApp(ctx, name, version) })
+	plan.Expect(func(ctx context.Context) error { return s.sameApp(ctx, name, version) })
 	return plan, nil
 }

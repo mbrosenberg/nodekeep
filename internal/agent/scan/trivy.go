@@ -274,71 +274,144 @@ func (s *Scanner) scan(ctx context.Context, env []string, kernel, kind string, a
 	return parse(answer, kernel)
 }
 
-type output struct {
-	Results []struct {
-		Class, Type, Target string
-		Packages            []struct{ Name, SrcName string }
-		Vulnerabilities     []struct {
-			VulnerabilityID, PkgID, PkgName, InstalledVersion, FixedVersion string
-			Status, Severity, Title, Description, PrimaryURL                string
-			CVSS                                                            map[string]struct{ V3Score, V40Score float64 }
-			SeveritySource                                                  string
-			References                                                      []string
-			PublishedDate                                                   time.Time
-		}
-	}
+type pkg struct{ Name, SrcName string }
+
+type vulnerability struct {
+	VulnerabilityID, PkgName, InstalledVersion, FixedVersion string
+	Status, Severity, Title, Description, PrimaryURL         string
+	CVSS                                                     map[string]struct{ V3Score, V40Score float64 }
+	SeveritySource                                           string
+	References                                               []string
+	PublishedDate                                            time.Time
 }
 
+// parse reads the answer piece by piece, because all of it at once needs several times its
+// size in memory.
 func parse(data io.Reader, kernel string) (Report, error) {
-	var answer output
-	if err := json.NewDecoder(data).Decode(&answer); err != nil {
+	p := parser{decoder: json.NewDecoder(data), kernel: kernel, found: map[string]int{}, report: Report{At: time.Now().UTC(), Findings: []Finding{}, Details: map[string]Detail{}}}
+	err := p.object(func(key string) error {
+		if key != "Results" {
+			return p.skip()
+		}
+		return p.list(p.result)
+	})
+	if err != nil {
 		return Report{}, fmt.Errorf("read the answer of the scanner: %w", err)
 	}
-	report := Report{At: time.Now().UTC(), Findings: []Finding{}, Details: map[string]Detail{}}
-	found := map[string]int{}
-	for _, result := range answer.Results {
-		library := result.Class != "os-pkgs"
-		sources := map[string]string{}
-		for _, item := range result.Packages {
-			report.Packages++
-			sources[item.Name] = item.SrcName
-			if !library && (item.Name == "apt" || item.Name == "apk-tools") {
-				report.Tool = map[string]string{"apt": "apt-get", "apk-tools": "apk"}[item.Name]
-			}
+	p.report.sort()
+	return p.report, nil
+}
+
+type parser struct {
+	decoder *json.Decoder
+	kernel  string
+	report  Report
+	// found has the index of each finding by its key.
+	found map[string]int
+}
+
+// result reads what the scanner has found in one place. Its class comes first, and the
+// packages before their vulnerabilities.
+func (p *parser) result() error {
+	var class string
+	sources := map[string]string{}
+	return p.object(func(key string) error {
+		switch key {
+		case "Class":
+			return p.decoder.Decode(&class)
+		case "Packages":
+			return p.list(func() error {
+				var item pkg
+				if err := p.decoder.Decode(&item); err != nil {
+					return err
+				}
+				p.report.Packages++
+				sources[item.Name] = item.SrcName
+				if class == "os-pkgs" && (item.Name == "apt" || item.Name == "apk-tools") {
+					p.report.Tool = map[string]string{"apt": "apt-get", "apk-tools": "apk"}[item.Name]
+				}
+				return nil
+			})
+		case "Vulnerabilities":
+			return p.list(func() error {
+				var v vulnerability
+				if err := p.decoder.Decode(&v); err != nil {
+					return err
+				}
+				p.add(v, class != "os-pkgs", sources)
+				return nil
+			})
 		}
-		for _, v := range result.Vulnerabilities {
-			if kernel != "" && strings.HasPrefix(v.PkgName, "linux-image-") && !strings.Contains(v.PkgName, kernel) {
-				continue
-			}
-			f := Finding{
-				ID: v.VulnerabilityID, Title: cmp.Or(v.Title, firstSentence(v.Description), v.VulnerabilityID),
-				Severity: severities[v.Severity], Package: v.PkgName, Installed: v.InstalledVersion, Fixed: v.FixedVersion,
-				Refused: v.Status == "will_not_fix" || v.Status == "end_of_life", Library: library,
-			}
-			if !library {
-				f.Package = cmp.Or(sources[v.PkgName], v.PkgName)
-				f.Parts = []string{v.PkgName}
-			}
-			for _, source := range []string{v.SeveritySource, "nvd", "ghsa", "redhat"} {
-				if f.Score = cmp.Or(v.CVSS[source].V3Score, v.CVSS[source].V40Score); f.Score > 0 {
-					break
-				}
-			}
-			if _, ok := report.Details[f.ID]; !ok {
-				report.Details[f.ID] = Detail{Description: text.Truncate(v.Description, maxDescription), References: references(v.PrimaryURL, v.References), Published: v.PublishedDate}
-			}
-			if i, ok := found[f.Key()]; ok {
-				if f.Parts != nil && !slices.Contains(report.Findings[i].Parts, v.PkgName) {
-					report.Findings[i].Parts = append(report.Findings[i].Parts, v.PkgName)
-				}
-				continue
-			}
-			found[f.Key()] = len(report.Findings)
-			report.Findings = append(report.Findings, f)
+		return p.skip()
+	})
+}
+
+func (p *parser) add(v vulnerability, library bool, sources map[string]string) {
+	report := &p.report
+	if p.kernel != "" && strings.HasPrefix(v.PkgName, "linux-image-") && !strings.Contains(v.PkgName, p.kernel) {
+		return
+	}
+	f := Finding{
+		ID: v.VulnerabilityID, Title: cmp.Or(v.Title, firstSentence(v.Description), v.VulnerabilityID),
+		Severity: severities[v.Severity], Package: v.PkgName, Installed: v.InstalledVersion, Fixed: v.FixedVersion,
+		Refused: v.Status == "will_not_fix" || v.Status == "end_of_life", Library: library,
+	}
+	if !library {
+		f.Package = cmp.Or(sources[v.PkgName], v.PkgName)
+		f.Parts = []string{v.PkgName}
+	}
+	for _, source := range []string{v.SeveritySource, "nvd", "ghsa", "redhat"} {
+		if f.Score = cmp.Or(v.CVSS[source].V3Score, v.CVSS[source].V40Score); f.Score > 0 {
+			break
 		}
 	}
-	report.sort()
-	return report, nil
+	if _, ok := report.Details[f.ID]; !ok {
+		report.Details[f.ID] = Detail{Description: text.Truncate(v.Description, maxDescription), References: references(v.PrimaryURL, v.References), Published: v.PublishedDate}
+	}
+	if i, ok := p.found[f.Key()]; ok {
+		if f.Parts != nil && !slices.Contains(report.Findings[i].Parts, v.PkgName) {
+			report.Findings[i].Parts = append(report.Findings[i].Parts, v.PkgName)
+		}
+		return
+	}
+	p.found[f.Key()] = len(report.Findings)
+	report.Findings = append(report.Findings, f)
+}
+
+func (p *parser) skip() error {
+	var value json.RawMessage
+	return p.decoder.Decode(&value)
+}
+
+// object calls read for each key of an object. read has to read the value.
+func (p *parser) object(read func(key string) error) error {
+	return p.within('{', func() error {
+		key, err := p.decoder.Token()
+		if err != nil {
+			return err
+		}
+		return read(key.(string)) // The decoder accepts nothing else as a key.
+	})
+}
+
+// list calls read for each element of a list. read has to read the element.
+func (p *parser) list(read func() error) error { return p.within('[', read) }
+
+func (p *parser) within(start json.Delim, read func() error) error {
+	token, err := p.decoder.Token()
+	if err != nil || token == nil { // The value null stands for nothing.
+		return err
+	}
+	if token != start {
+		return fmt.Errorf("found %v instead of %v", token, start)
+	}
+	for p.decoder.More() {
+		if err := read(); err != nil {
+			return err
+		}
+	}
+	_, err = p.decoder.Token()
+	return err
 }
 
 func (r *Report) sort() {

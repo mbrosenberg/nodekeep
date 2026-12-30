@@ -91,7 +91,7 @@ func testPlatform(t *testing.T) *Platform {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	dir := t.TempDir()
-	return &Platform{Dir: dir, Version: "1.2.3", SocketDir: "/run/nodekeep", SocketGID: ServerUID, Store: db, Compose: &compose.Compose{Dir: filepath.Join(dir, "stacks"), RuntimeDir: dir}}
+	return &Platform{Dir: dir, Version: "1.2.3", SocketDir: "/run/nodekeep", Store: db, Compose: &compose.Compose{Dir: filepath.Join(dir, "stacks"), RuntimeDir: dir}}
 }
 
 func TestStacks(t *testing.T) {

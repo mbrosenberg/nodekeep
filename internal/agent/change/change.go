@@ -110,9 +110,28 @@ type Plan struct {
 	Job string
 }
 
+// Expect lets the first step do nothing if check fails, or one of those before.
+func (p *Plan) Expect(check func(context.Context) error) {
+	first := &p.Steps[0]
+	before := first.Check
+	if before == nil {
+		first.Check = check
+		return
+	}
+	first.Check = func(ctx context.Context) error {
+		if err := before(ctx); err != nil {
+			return err
+		}
+		return check(ctx)
+	}
+}
+
 // Step is one part of a plan.
 type Step struct {
 	Title string
+	// Check returns an error if something is not as it was when the plan was made. The step
+	// then does nothing, and has nothing to take back. It may be nil.
+	Check func(ctx context.Context) error
 	// Do performs the step. The text of its error is shown to the user.
 	Do func(ctx context.Context, run *Run) error
 	// Undo takes the step back, after a later step or the step itself has failed. It
@@ -235,11 +254,16 @@ func NewEngine(ctx context.Context, db *store.Store, bus *events.Bus, boot strin
 // Handle sets the planner for one kind of change, which is named after its field in
 // the contract.
 func (e *Engine) Handle(field protoreflect.Name, planner Planner) {
-	fields := (&nodekeepv1.Change{}).ProtoReflect().Descriptor().Fields()
-	if fields.ByName(field) == nil {
+	e.planners[protoreflect.Name(Kind(field))] = planner
+}
+
+// Kind returns the kind of the runs that make a change. It panics if the contract has no
+// such change.
+func Kind(field protoreflect.Name) string {
+	if (&nodekeepv1.Change{}).ProtoReflect().Descriptor().Fields().ByName(field) == nil {
 		panic("the contract has no change " + string(field))
 	}
-	e.planners[field] = planner
+	return string(field)
 }
 
 // Missing returns the changes of the contract that have no planner.
@@ -549,6 +573,8 @@ func (e *Engine) finish(run *Run) {
 	// Whoever watches the run learns only now that it has ended. The channel stays closed,
 	// because someone may have found the run before, and asks for the channel only now.
 	run.mu.Lock()
+	run.storeLines()
+	run.ended = true
 	close(run.changed)
 	run.mu.Unlock()
 	e.jobs.Done()

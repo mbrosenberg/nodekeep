@@ -120,8 +120,8 @@ func (s *Store) AddRun(ctx context.Context, run Run) error {
 		_, err := tx.ExecContext(ctx, `
 			DELETE FROM run_lines WHERE run_id IN (
 				SELECT id FROM (
-					SELECT runs.id, runs.status, SUM(lines.count) OVER (ORDER BY runs.sequence DESC) AS total
-					FROM runs JOIN (SELECT run_id, COUNT(*) AS count FROM run_lines GROUP BY run_id) AS lines ON lines.run_id = runs.id
+					SELECT id, status, SUM((SELECT MAX(sequence) FROM run_lines WHERE run_id = runs.id)) OVER (ORDER BY sequence DESC) AS total
+					FROM runs
 				) WHERE total > ? AND status <> 'running')`, maxTotalLines)
 		return err
 	})

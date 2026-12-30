@@ -317,18 +317,8 @@ func (s *service) summarizeScan(ctx context.Context, run *change.Run) error {
 	if err != nil {
 		return err
 	}
-	open, closed := 0, 0
-	for _, target := range view.targets {
-		for _, finding := range target.report.Findings {
-			if view.acceptance(target, finding) == nil {
-				open++
-				if view.patchOf(target, finding) != nil {
-					closed++
-				}
-			}
-		}
-	}
-	summary := text.Count(open, "vulnerability", "vulnerabilities") + ", and patches close " + text.Count(closed, "of them.", "of them.")
+	open, fixable := view.open()
+	summary := text.Count(int(open), "vulnerability", "vulnerabilities") + ", and patches close " + text.Count(int(fixable), "of them.", "of them.")
 	if open == 0 {
 		summary = "No vulnerabilities."
 	}

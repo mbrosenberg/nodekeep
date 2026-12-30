@@ -3,6 +3,7 @@ package agent
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -281,26 +282,17 @@ func differences(items ...[3]string) []*nodekeepv1.Difference {
 	return changed
 }
 
-// guarded returns steps of which the first one does nothing if check fails, neither when it
-// is performed nor when it is taken back. Things can change until the user confirms a plan.
-func guarded(steps []change.Step, check func(context.Context) error) []change.Step {
-	first, passed := steps[0], false
-	steps[0].Do = func(ctx context.Context, run *change.Run) error {
-		if err := check(ctx); err != nil {
+// unchanged checks that a document still has the version that a plan was made for, which is
+// zero if there was none. title is what the user calls it.
+func (s *service) unchanged(kind, name string, version int, title string) func(context.Context) error {
+	return func(ctx context.Context) error {
+		if _, now, err := store.Optional[json.RawMessage](ctx, s.Store, kind, name); err != nil {
 			return err
+		} else if now != version {
+			return fault.Newf("%s has changed in the meantime. Make the change again.", title)
 		}
-		passed = true
-		return first.Do(ctx, run)
+		return nil
 	}
-	if first.Undo != nil {
-		steps[0].Undo = func(ctx context.Context, run *change.Run) error {
-			if !passed {
-				return nil
-			}
-			return first.Undo(ctx, run)
-		}
-	}
-	return steps
 }
 
 // sameApp checks that an app still has the version that a plan was made for.
@@ -398,7 +390,7 @@ func (s *service) planAppVersion(ctx context.Context, user store.User, verb, nam
 			return s.Apps.Save(ctx, user.Actor(), name, after)
 		}},
 	)
-	plan.Steps = guarded(plan.Steps, func(ctx context.Context) error { return s.sameApp(ctx, name, version) })
+	plan.Expect(func(ctx context.Context) error { return s.sameApp(ctx, name, version) })
 	return plan, nil
 }
 
@@ -548,14 +540,9 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 		// They stop as late as possible, and go when the app works.
 		steps = append(append([]change.Step{s.setAsideStep(replaced)}, steps...), s.removeOldStep(replaced))
 	}
-	plan.Steps = guarded(append(plan.Steps, steps...), func(ctx context.Context) error {
-		if err := s.freeName(ctx, name); err != nil {
-			return err
-		}
-		if err := sameNetwork(ctx); err != nil {
-			return err
-		}
-		return s.sameSecrets(ctx, vault.App(name), kept)
+	plan.Steps = append(plan.Steps, steps...)
+	plan.Expect(func(ctx context.Context) error {
+		return errors.Join(s.freeName(ctx, name), sameNetwork(ctx), s.sameSecrets(ctx, vault.App(name), kept))
 	})
 	return plan, nil
 }
@@ -625,6 +612,12 @@ func (s *service) planRemoveApp(ctx context.Context, user store.User, c *nodekee
 	if err != nil {
 		return nil, err
 	}
+	unused := func(ctx context.Context) error {
+		return s.noJob(ctx, func(j job) bool { return j.NewVersionOf == name })
+	}
+	if err := unused(ctx); err != nil {
+		return nil, err
+	}
 	routes, err := s.Platform.RoutesOf(ctx, name)
 	if err != nil {
 		return nil, err
@@ -673,12 +666,12 @@ func (s *service) planRemoveApp(ctx context.Context, user store.User, c *nodekee
 		}
 		return store.Remove(ctx, s.Store, user.Actor(), platform.KindApp, name)
 	}})
-	plan.Steps = guarded(plan.Steps, func(ctx context.Context) error {
+	plan.Expect(func(ctx context.Context) error {
 		now, err := s.Platform.RoutesOf(ctx, name)
 		if err == nil && !reflect.DeepEqual(now, routes) {
 			err = errNetworkChanged
 		}
-		return err
+		return errors.Join(err, unused(ctx))
 	})
 	return plan, nil
 }

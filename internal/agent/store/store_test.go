@@ -73,8 +73,8 @@ func TestMigrationsRunOnce(t *testing.T) {
 func TestSessions(t *testing.T) {
 	store, _ := open(t)
 	ctx := t.Context()
-	want := Session{ID: "hash", Host: "photos.example.dev", User: User{Subject: "user-1", Name: "Alex", Username: "alex", Email: "alex@example.com", Groups: []string{"family"}}, CreatedAt: start, IdleAt: start.Add(time.Second), ExpiresAt: start.Add(time.Hour)}
-	if err := store.CreateSession(ctx, want); err != nil {
+	want := Session{ID: "hash", Host: "photos.example.dev", User: User{Subject: "user-1", Name: "Alex", Username: "alex", Email: "alex@example.com", Groups: []string{"family"}}, IdleAt: start.Add(time.Second), ExpiresAt: start.Add(time.Hour)}
+	if err := store.CreateSession(ctx, want, start); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := store.Session(ctx, "hash"); err != nil || !reflect.DeepEqual(got, want) {
@@ -107,8 +107,8 @@ func TestCreateSessionPrunes(t *testing.T) {
 	store, _ := open(t)
 	add := func(id, subject, host string, idle, expires time.Duration) {
 		t.Helper()
-		session := Session{ID: id, Host: host, User: User{Subject: subject}, CreatedAt: start, IdleAt: start.Add(idle), ExpiresAt: start.Add(expires)}
-		if err := store.CreateSession(t.Context(), session); err != nil {
+		session := Session{ID: id, Host: host, User: User{Subject: subject}, IdleAt: start.Add(idle), ExpiresAt: start.Add(expires)}
+		if err := store.CreateSession(t.Context(), session, start); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -352,8 +352,8 @@ func TestImport(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if check := store.CheckAudit(ctx); check.Err != nil {
-		t.Fatal(check.Err)
+	if err := store.CheckAudit(ctx); err != nil {
+		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "copy.db")
 	if err := old.CopyTo(ctx, path); err != nil {
@@ -370,8 +370,11 @@ func TestImport(t *testing.T) {
 			t.Errorf("Run(%s) = %v", id, err)
 		}
 	}
-	if check := store.CheckAudit(ctx); check.Err != nil || check.Events != 4 {
-		t.Errorf("CheckAudit() = %+v", check)
+	if err := store.CheckAudit(ctx); err != nil {
+		t.Errorf("CheckAudit() = %v", err)
+	}
+	if count, err := store.VerifyAudit(ctx); err != nil || count != 4 {
+		t.Errorf("VerifyAudit() = %d, %v", count, err)
 	}
 	if _, err := store.db.Exec(`DELETE FROM audit_events`); err == nil {
 		t.Error("the history is not protected any more")

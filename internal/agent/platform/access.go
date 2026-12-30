@@ -86,8 +86,8 @@ func (p *Platform) vaultNetworks(ctx context.Context) ([]string, error) {
 // Disconnect removes the networks in which the platform reaches an app.
 func (p *Platform) Disconnect(ctx context.Context, app string) error {
 	return errors.Join(
-		p.Docker.Leave(ctx, Network(app), "traefik"), p.Docker.RemoveNetwork(ctx, Network(app)),
-		p.Docker.Leave(ctx, VaultNetwork(app), "openbao"), p.Docker.RemoveNetwork(ctx, VaultNetwork(app)),
+		p.Docker.Leave(ctx, Network(app), Traefik), p.Docker.RemoveNetwork(ctx, Network(app)),
+		p.Docker.Leave(ctx, VaultNetwork(app), OpenBao), p.Docker.RemoveNetwork(ctx, VaultNetwork(app)),
 	)
 }
 
@@ -106,10 +106,10 @@ func (p *Platform) Connect(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := p.connect(ctx, "traefik", networks(routes), Network(""), false, settings.hosts()...); err != nil {
+	if err := p.connect(ctx, Traefik, networks(routes), Network(""), false, settings.hosts()...); err != nil {
 		return err
 	}
-	return p.connect(ctx, "openbao", vaults, VaultNetwork(""), true)
+	return p.connect(ctx, OpenBao, vaults, VaultNetwork(""), true)
 }
 
 func (p *Platform) ensureNetworks(ctx context.Context, names []string, internal bool) error {

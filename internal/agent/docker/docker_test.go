@@ -99,7 +99,7 @@ func TestContainers(t *testing.T) {
 	used, limit, percent := uint64(100), uint64(128<<20), 5.0
 	want := Container{
 		ID: webID, Name: "photos-web", Image: "demo/photos:2.4.1", Status: "Up 2 days (healthy)", State: "running",
-		Health: "healthy", Stack: "photos", Service: "web", CreatedAt: start,
+		Health: "healthy", Stack: "photos", Service: "web",
 		MemoryBytes: &used, MemoryLimit: &limit, CPUPercent: &percent,
 	}
 	if !reflect.DeepEqual(second[1], want) {
@@ -194,19 +194,19 @@ func TestReadLogs(t *testing.T) {
 		want        []LogLine
 	}{
 		{"empty", "", nil},
-		{"frames", frame(1, stamp+"out\n") + frame(2, stamp+"err\n"), []LogLine{{at, false, "out"}, {at, true, "err"}}},
-		{"tty", stamp + "one\r\n" + stamp + "two\r\n", []LogLine{{at, false, "one"}, {at, false, "two"}}},
+		{"frames", frame(1, stamp+"out\n") + frame(2, stamp+"err\n"), []LogLine{{at, "out"}, {at, "err"}}},
+		{"tty", stamp + "one\r\n" + stamp + "two\r\n", []LogLine{{at, "one"}, {at, "two"}}},
 		{"short tty output", "hi\n", []LogLine{{Message: "hi"}}},
 		{"no timestamp", frame(1, "plain message\n"), []LogLine{{Message: "plain message"}}},
-		{"invalid UTF-8", frame(1, stamp+"a\xffb\n"), []LogLine{{at, false, "a\uFFFDb"}}},
-		{"empty line", frame(1, stamp+"\n"), []LogLine{{at, false, ""}}},
-		{"long line", frame(1, stamp+long+"\n") + frame(1, stamp+"next\n"), []LogLine{{at, false, long[:maxLineBytes-len(stamp)]}, {at, false, "next"}}},
+		{"invalid UTF-8", frame(1, stamp+"a\xffb\n"), []LogLine{{at, "a\uFFFDb"}}},
+		{"empty line", frame(1, stamp+"\n"), []LogLine{{at, ""}}},
+		{"long line", frame(1, stamp+long+"\n") + frame(1, stamp+"next\n"), []LogLine{{at, long[:maxLineBytes-len(stamp)]}, {at, "next"}}},
 		{
 			"split line",
 			frame(1, stamp+long[:maxLineBytes]) + frame(2, stamp+"other\n") + frame(1, stamp+"rest\n") + frame(1, stamp+"next\n"),
-			[]LogLine{{at, false, long[:maxLineBytes-len(stamp)]}, {at, true, "other"}, {at, false, "next"}},
+			[]LogLine{{at, long[:maxLineBytes-len(stamp)]}, {at, "other"}, {at, "next"}},
 		},
-		{"output without final line break", frame(1, stamp+"exit") + frame(1, stamp+"restart\n"), []LogLine{{at, false, "exit"}, {at, false, "restart"}}},
+		{"output without final line break", frame(1, stamp+"exit") + frame(1, stamp+"restart\n"), []LogLine{{at, "exit"}, {at, "restart"}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

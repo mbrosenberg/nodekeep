@@ -132,7 +132,7 @@ func (s *service) playbookFacts(ctx context.Context) (playbookFacts, error) {
 	if err != nil {
 		return playbookFacts{}, err
 	}
-	runs, err := s.Store.LastRuns(ctx, "run_playbook")
+	runs, err := s.Store.LastRuns(ctx, change.Kind("run_playbook"))
 	return playbookFacts{jobs, runs}, err
 }
 
@@ -284,12 +284,7 @@ func (s *service) planSavePlaybook(ctx context.Context, user store.User, c *node
 		plan.Warnings = append(plan.Warnings, "The job "+job.Title+" runs this version once it is checked.")
 	}
 	plan.Summary = name + " is saved. Check it to see what it would change."
-	plan.Steps = []change.Step{{Title: "Save the playbook", Do: func(ctx context.Context, _ *change.Run) error {
-		if _, now, err := store.Optional[playbookFile](ctx, s.Store, kindPlaybook, name); err != nil {
-			return err
-		} else if now != version {
-			return fault.New("The playbook has changed in the meantime. Open it again.")
-		}
+	plan.Steps = []change.Step{{Title: "Save the playbook", Check: s.unchanged(kindPlaybook, name, version, "The playbook"), Do: func(ctx context.Context, _ *change.Run) error {
 		return store.Save(ctx, s.Store, user.Actor(), kindPlaybook, name, after)
 	}}}
 	return plan, nil
@@ -308,7 +303,7 @@ func (f playbookFile) origin() string {
 
 func (s *service) planRemovePlaybook(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 	name := c.GetRemovePlaybook().GetName()
-	stored, _, err := store.Load[playbookFile](ctx, s.Store, kindPlaybook, name)
+	stored, version, err := store.Load[playbookFile](ctx, s.Store, kindPlaybook, name)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, fault.Newf("There is no playbook named %s.", name)
 	}
@@ -316,14 +311,7 @@ func (s *service) planRemovePlaybook(ctx context.Context, user store.User, c *no
 		return nil, err
 	}
 	unused := func(ctx context.Context) error {
-		jobs, err := s.jobs(ctx)
-		if err != nil {
-			return err
-		}
-		if users := jobsOf(jobs, name); len(users) > 0 {
-			return fault.Newf("The job %s runs it. Remove that job first.", users[0].Title)
-		}
-		return nil
+		return s.noJob(ctx, func(j job) bool { return j.Playbook == name })
 	}
 	if err := unused(ctx); err != nil {
 		return nil, err
@@ -332,11 +320,9 @@ func (s *service) planRemovePlaybook(ctx context.Context, user store.User, c *no
 	plan.Warnings = []string{"What it has changed stays as it is."}
 	plan.Summary = name + " is removed."
 	plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_SavePlaybook{SavePlaybook: &nodekeepv1.SavePlaybook{Name: name, Content: stored.Content, Source: sourceToProto(stored.Source), Path: stored.Path, New: true}}}
-	plan.Steps = []change.Step{{Title: "Remove the playbook", Do: func(ctx context.Context, _ *change.Run) error {
-		// Somebody may have saved a job until the user has agreed.
-		if err := unused(ctx); err != nil {
-			return err
-		}
+	plan.Steps = []change.Step{{Title: "Remove the playbook", Check: func(ctx context.Context) error {
+		return errors.Join(s.unchanged(kindPlaybook, name, version, "The playbook")(ctx), unused(ctx))
+	}, Do: func(ctx context.Context, _ *change.Run) error {
 		return errors.Join(store.Remove(ctx, s.Store, user.Actor(), kindPlaybook, name), s.Store.RemoveFact(ctx, factPlaybookCheck, name))
 	}}}
 	return plan, nil
@@ -430,11 +416,7 @@ func (s *service) planSetAppVersion(ctx context.Context, user store.User, c *nod
 	if err != nil {
 		return nil, err
 	}
-	values, err := s.Apps.Values(ctx, name)
-	if err != nil {
-		return nil, err
-	}
-	_, definition, err := s.Apps.Define(ctx, name, app.Compose, values)
+	definition, err := s.Apps.Definition(ctx, name, app)
 	if err != nil {
 		return nil, err
 	}

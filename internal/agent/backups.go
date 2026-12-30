@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -180,6 +181,8 @@ func (s *service) readTarget(ctx context.Context, request *nodekeepv1.SetBackupT
 	return target, login, err
 }
 
+var errBackupsChanged = fault.New("The settings of the backups have changed in the meantime. Make the change again.")
+
 func (s *service) planBackupTarget(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 	request := c.GetSetBackupTarget()
 	before, err := s.Backups.Target(ctx)
@@ -191,6 +194,16 @@ func (s *service) planBackupTarget(ctx context.Context, user store.User, c *node
 	if set {
 		title = before.Title()
 	}
+	same := func(ctx context.Context) error {
+		now, err := s.Backups.Target(ctx)
+		if errors.Is(err, backup.ErrNoTarget) {
+			err = nil
+		}
+		if err == nil && !reflect.DeepEqual(now, before) {
+			err = errBackupsChanged
+		}
+		return err
+	}
 	if request.GetTarget() == nil {
 		if !set {
 			return nil, fault.New("There are no backups to stop.")
@@ -199,7 +212,7 @@ func (s *service) planBackupTarget(ctx context.Context, user store.User, c *node
 		plan.Differences = differences([3]string{"Backups go to", title, "Nowhere"})
 		plan.Warnings = []string{"Nobody can bring back what gets lost from now on. The backups that exist stay where they are."}
 		plan.Summary = "Nodekeep makes no backups any more."
-		plan.Steps = []change.Step{{Title: "Forget where the backups go", Do: func(ctx context.Context, _ *change.Run) error {
+		plan.Steps = []change.Step{{Title: "Forget where the backups go", Check: same, Do: func(ctx context.Context, _ *change.Run) error {
 			return s.Backups.SetTarget(ctx, user.Actor(), nil, backup.Login{})
 		}}}
 		return plan, nil
@@ -239,7 +252,7 @@ func (s *service) planBackupTarget(ctx context.Context, user store.User, c *node
 		plan.Warnings = append(plan.Warnings, "The backups at "+title+" stay there, but this page does not show them any more.")
 	}
 	plan.Steps = []change.Step{
-		{Title: "Open the place, and prepare it", Do: func(ctx context.Context, _ *change.Run) error {
+		{Title: "Open the place, and prepare it", Check: same, Do: func(ctx context.Context, _ *change.Run) error {
 			return s.Backups.Prepare(ctx, target, login, request.GetRecoveryKey())
 		}},
 		{Title: "Save it", Do: func(ctx context.Context, _ *change.Run) error {
@@ -288,7 +301,22 @@ func (s *service) planSkipParts(ctx context.Context, user store.User, c *nodekee
 	if len(plan.Differences) == 0 {
 		return nil, change.ErrNothing
 	}
-	plan.Steps = []change.Step{{Title: "Save the choice", Do: func(ctx context.Context, _ *change.Run) error {
+	left := func(parts []backup.Part) []string {
+		var names []string
+		for _, part := range parts {
+			if part.Skipped {
+				names = append(names, part.Name)
+			}
+		}
+		return names
+	}
+	plan.Steps = []change.Step{{Title: "Save the choice", Check: func(ctx context.Context) error {
+		_, now, err := s.backupParts(ctx, name)
+		if err == nil && !slices.Equal(left(now), left(parts)) {
+			err = errBackupsChanged
+		}
+		return err
+	}, Do: func(ctx context.Context, _ *change.Run) error {
 		return s.Backups.Skip(ctx, user.Actor(), name, wanted)
 	}}}
 	return plan, nil

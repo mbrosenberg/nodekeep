@@ -6,6 +6,7 @@ import { Actions, Button, ButtonLink, ChangeButton, Filters } from '../ui/action
 import { SearchField } from '../ui/form'
 import { count, nameOf, when } from '../ui/format'
 import { Load, Note, Page, Table, Tabs } from '../ui/parts'
+import { sections } from '../ui/sections'
 import { usePropose } from '../ui/propose'
 import { RestartNote } from './restart-note'
 import { Counts, SeverityMark } from './severity'
@@ -26,18 +27,9 @@ export function PatchButton({ patch, quiet }: { patch: Patch; quiet?: boolean })
 export function SecurityFrame({ text, actions, children }: { text?: string; actions: ReactNode; children: ReactNode }) {
   const { data } = useSecurity()
   const open = useHardening().data?.rules.filter((rule) => rule.state === HardeningState.OPEN).length
-  const amount = (number?: number) => (number ? ` (${number})` : '')
   return (
     <Page title="Security" text={text} actions={actions}>
-      <Tabs
-        label="Security"
-        tabs={[
-          { title: `Patches${amount(data?.patches.length)}`, link: { to: '/security' } },
-          { title: `CVEs${amount(data?.vulnerabilities.length)}`, link: { to: '/security/cves' } },
-          { title: `Accepted CVEs${amount(data?.accepted.length)}`, link: { to: '/security/accepted' } },
-          { title: `Hardening${amount(open)}`, link: { to: '/security/hardening' } },
-        ]}
-      />
+      <Tabs label="Security" tabs={sections.security.tabs} counts={{ Patches: data?.patches.length, CVEs: data?.vulnerabilities.length, 'Accepted CVEs': data?.accepted.length, Hardening: open }} />
       {children}
     </Page>
   )

@@ -45,7 +45,7 @@ func parseConfig(args []string) (config, error) {
 	flags.StringVar(&cfg.oidcAddress, "oidc-address", "", "address at which this process reaches Pocket ID, if not the public one")
 	flags.BoolVar(&cfg.check, "check", false, "check whether the server that runs with the same settings works, and exit")
 	flags.BoolVar(&cfg.showVersion, "version", false, "print version information and exit")
-	if err := envflag.Parse(flags, args, "NODEKEEP_", map[string]string{"version": "", "check": ""}); err != nil {
+	if err := envflag.Parse(flags, args, "NODEKEEP_", "version", "check"); err != nil {
 		return config{}, err
 	}
 	if cfg.showVersion || cfg.check {

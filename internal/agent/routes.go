@@ -164,11 +164,7 @@ func (s *service) planSetRoute(ctx context.Context, user store.User, c *nodekeep
 	if err != nil {
 		return nil, err
 	}
-	values, err := s.Apps.Values(ctx, name)
-	if err != nil {
-		return nil, err
-	}
-	_, definition, err := s.Apps.Define(ctx, name, app.Compose, values)
+	definition, err := s.Apps.Definition(ctx, name, app)
 	if err != nil {
 		return nil, err
 	}
@@ -184,7 +180,7 @@ func (s *service) planSetRoute(ctx context.Context, user store.User, c *nodekeep
 	if definition.Services[i].Joins() && (before == nil || before.Container != after.Container) {
 		plan.Steps = append(plan.Steps, s.joinStep(after))
 	}
-	plan.Steps = guarded(plan.Steps, func(ctx context.Context) error {
+	plan.Expect(func(ctx context.Context) error {
 		return errors.Join(s.sameApp(ctx, name, version), s.sameSettings(ctx, settings))
 	})
 	return plan, nil
@@ -231,7 +227,8 @@ func (s *service) planRoute(user store.User, app string, before, after *platform
 	if after != nil && after.Internet && after.Access == platform.AccessPublic {
 		plan.Warnings = append(plan.Warnings, "Everyone on the internet can open it. Only the app itself protects its data.")
 	}
-	plan.Steps = guarded([]change.Step{s.routeStep("Save the addresses", user, before, after), s.refreshStep()}, func(ctx context.Context) error {
+	plan.Steps = []change.Step{s.routeStep("Save the addresses", user, before, after), s.refreshStep()}
+	plan.Expect(func(ctx context.Context) error {
 		if before != nil {
 			now, err := s.loadRoute(ctx, oldHost)
 			if err == nil && !reflect.DeepEqual(now, *before) {

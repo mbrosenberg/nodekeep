@@ -300,7 +300,7 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 		plan.Steps = append(plan.Steps, start, save, s.refreshStep())
 	}
 	plan.Steps = append(plan.Steps, s.readBackupsStep())
-	plan.Steps = guarded(plan.Steps, func(ctx context.Context) error {
+	plan.Expect(func(ctx context.Context) error {
 		if present {
 			if err := s.sameApp(ctx, r.name, version); err != nil {
 				return err
@@ -419,7 +419,7 @@ func (s *service) planRestoreBeside(ctx context.Context, user store.User, plan *
 	plan.Steps = append(plan.Steps, change.Step{Title: "Start it, and test it", Do: func(ctx context.Context, run *change.Run) error {
 		return s.Apps.Deploy(ctx, r.name, r.app, run.Log)
 	}}, s.saveRestoredStep(user, r), s.refreshStep())
-	plan.Steps = guarded(plan.Steps, func(ctx context.Context) error {
+	plan.Expect(func(ctx context.Context) error {
 		if err := s.freeName(ctx, r.name); err != nil {
 			return err
 		}
@@ -475,16 +475,14 @@ func (s *service) planRestoreNode(ctx context.Context, user store.User, c *nodek
 			return s.Backups.RestoreNode(ctx, target, login, source.GetRecoveryKey(), run)
 		}},
 		{Title: "Use the address of this node", Do: func(ctx context.Context, run *change.Run) error { return s.adoptAddress(ctx, user, run) }},
-		{Title: "Start OpenBao", Do: func(ctx context.Context, run *change.Run) error {
-			if err := s.Platform.SetUpVault(ctx, run.Log); err != nil {
-				return err
-			}
-			// The backups of today could be somewhere else than those of then.
-			return s.Backups.SetTarget(ctx, user.Actor(), &target, login)
-		}},
-		s.deployStep(platform.CoreDNS), s.deployStep(platform.PocketID), s.signInStep(), s.deployStep(platform.Traefik), s.deployStep(platform.Nodekeep), s.refreshStep(),
-		{Title: "Bring back the apps", Do: func(ctx context.Context, run *change.Run) error { return s.restoreAllApps(ctx, user, run) }},
 	}
+	plan.Steps = append(plan.Steps, s.platformSteps(func(ctx context.Context) error {
+		// The backups of today could be somewhere else than those of then.
+		return s.Backups.SetTarget(ctx, user.Actor(), &target, login)
+	})...)
+	plan.Steps = append(plan.Steps, s.refreshStep(), change.Step{Title: "Bring back the apps", Do: func(ctx context.Context, run *change.Run) error {
+		return s.restoreAllApps(ctx, user, run)
+	}})
 	return plan, nil
 }
 

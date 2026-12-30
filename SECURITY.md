@@ -30,7 +30,7 @@ Nodekeep separates the process that faces the network from the process that has 
 | --- | --- | --- |
 | Browser | None | The agent checks the session of every call |
 | `nodekeep-server` | Exposed, without rights | No data, no secrets, no Docker, read-only container |
-| `nodekeep-agent` | Root | Unix socket only, fixed set of typed calls, a passkey for every change |
+| `nodekeep-agent` | Root | Unix socket only, fixed set of typed calls, a passkey for everything that changes the node |
 | `nodekeepctl` | Root on the node | Needs root |
 
 What this means in practice:

@@ -9,7 +9,8 @@ import { Fields, TextField, Toggle } from '../ui/form'
 import { count, nameOf, when } from '../ui/format'
 import { Columns, Difference, Facts, Lines, Load, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
 import { usePropose } from '../ui/propose'
-import { stateOf, stateOfAll } from './container-state'
+import { containerColumns } from './container-columns'
+import { stateOfAll } from './container-state'
 import { Memory } from './memory'
 import { Power } from './power'
 import { accessOf, addressOf } from './routes'
@@ -81,18 +82,7 @@ function Containers({ workload }: { workload: Workload }) {
       rowKey={(container) => container.name}
       empty="Its containers are gone. Start it again with a change in its configuration."
       columns={[
-        {
-          title: 'Container',
-          cell: (container) => (
-            <>
-              <Link to="/containers/$name" params={{ name: container.name }} className="link">
-                {container.name}
-              </Link>
-              <span className="text-muted block break-all">{container.image}</span>
-            </>
-          ),
-        },
-        { title: 'State', cell: (container) => <Status tone={stateOf(container).tone}>{stateOf(container).text}</Status> },
+        ...containerColumns,
         { title: 'Vulnerabilities', wide: true, cell: (container) => <ContainerCounts containers={[container.name]} name={container.name} /> },
         {
           title: 'Memory',

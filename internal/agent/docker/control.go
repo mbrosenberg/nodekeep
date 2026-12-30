@@ -98,7 +98,6 @@ func (c *Client) WaitHealthy(ctx context.Context, id string) error {
 					FailingStreak int
 				}
 			}
-			RestartCount int
 		}
 		if err := c.getJSON(ctx, "/containers/"+id+"/json", nil, &container); err != nil {
 			return err

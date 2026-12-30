@@ -60,14 +60,14 @@ test('the first administrator adds a passkey, signs in, confirms a change, opens
   await page.goto('https://nodekeep.home.example.test/security')
   await page.getByRole('button', { name: 'Apply patch openssl' }).click()
   await expect(page.getByRole('region', { name: 'What it closes' })).toContainText('CVE-')
-  await confirm(page, 'Patch openssl')
+  await confirm(page, 'Apply patch to openssl')
   await page.goto('https://nodekeep.home.example.test/security')
   await expect(page.getByRole('table', { name: 'Patches' }).or(page.getByText('Everything is up to date.'))).toBeVisible()
   await expect(page.getByRole('button', { name: 'Apply patch openssl' })).toHaveCount(0)
 
   await page.goBack()
   await page.getByRole('button', { name: 'Undo' }).click()
-  await confirm(page, 'Undo: Patch openssl')
+  await confirm(page, 'Undo: Apply patch to openssl')
 
   // What locks nobody out stays after Keep. The rest of the test needs SSH and sudo.
   await page.goto('https://nodekeep.home.example.test/security/hardening')

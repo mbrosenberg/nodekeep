@@ -14,6 +14,8 @@ import (
 
 const (
 	agentRole = "nodekeep"
+	// rolePrefix begins the names of the roles and policies of apps.
+	rolePrefix = "app-"
 	// agentPolicy lets the agent manage secrets and the access of apps. It cannot read
 	// what OpenBao keeps besides, or give itself more rights: it has no access to its own
 	// policy.
@@ -21,8 +23,8 @@ const (
 path "secret/data/*"               { capabilities = ["create", "read", "update"] }
 path "secret/metadata/*"           { capabilities = ["list", "read", "delete"] }
 path "secret/subkeys/*"            { capabilities = ["read"] }
-path "sys/policies/acl/app-*"      { capabilities = ["create", "read", "update", "delete"] }
-path "auth/approle/role/app-*"     { capabilities = ["create", "read", "update", "delete"] }
+path "sys/policies/acl/` + rolePrefix + `*"      { capabilities = ["create", "read", "update", "delete"] }
+path "auth/approle/role/` + rolePrefix + `*"     { capabilities = ["create", "read", "update", "delete"] }
 path "auth/approle/role"           { capabilities = ["list"] }
 path "auth/approle/role/nodekeep/secret-id"                  { capabilities = ["update", "list"] }
 path "auth/approle/role/nodekeep/secret-id-accessor/destroy" { capabilities = ["update"] }
@@ -146,7 +148,7 @@ func (c *Client) Grant(ctx context.Context, app string, write bool) error {
 	if !plain(app) {
 		return fmt.Errorf("%q is not the name of an app", app)
 	}
-	role := "auth/approle/role/app-" + app
+	role := "auth/approle/role/" + rolePrefix + app
 	rights := `"read"`
 	if write {
 		rights = `"create", "read", "update"`
@@ -156,10 +158,10 @@ func (c *Client) Grant(ctx context.Context, app string, write bool) error {
 	if err := c.Revoke(ctx, app); err != nil {
 		return err
 	}
-	if err := c.fetch(ctx, http.MethodPut, "sys/policies/acl/app-"+app, map[string]string{"policy": policy}, nil); err != nil {
+	if err := c.fetch(ctx, http.MethodPut, "sys/policies/acl/"+rolePrefix+app, map[string]string{"policy": policy}, nil); err != nil {
 		return err
 	}
-	if err := c.fetch(ctx, http.MethodPost, role, map[string]any{"token_policies": "app-" + app, "token_ttl": "1h", "token_max_ttl": "24h", "secret_id_num_uses": 0, "secret_id_ttl": 0}, nil); err != nil {
+	if err := c.fetch(ctx, http.MethodPost, role, map[string]any{"token_policies": rolePrefix + app, "token_ttl": "1h", "token_max_ttl": "24h", "secret_id_num_uses": 0, "secret_id_ttl": 0}, nil); err != nil {
 		return err
 	}
 	var id struct {
@@ -184,8 +186,8 @@ func (c *Client) Revoke(ctx context.Context, app string) error {
 		return fmt.Errorf("%q is not the name of an app", app)
 	}
 	return errors.Join(
-		c.fetch(ctx, http.MethodDelete, "auth/approle/role/app-"+app, nil, nil),
-		c.fetch(ctx, http.MethodDelete, "sys/policies/acl/app-"+app, nil, nil),
+		c.fetch(ctx, http.MethodDelete, "auth/approle/role/"+rolePrefix+app, nil, nil),
+		c.fetch(ctx, http.MethodDelete, "sys/policies/acl/"+rolePrefix+app, nil, nil),
 		c.Delete(ctx, Access(app)),
 	)
 }

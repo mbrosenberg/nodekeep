@@ -5,15 +5,15 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 )
 
 // Parse parses args. Flags that are not among them take their value from the
 // environment variable named by prefix and the flag, so that with prefix
-// "NODEKEEP_" the flag "public-url" reads NODEKEEP_PUBLIC_URL. The names map
-// overrides the variable of single flags; an empty name means that a flag has
-// none. Arguments that are not flags are an error.
-func Parse(flags *flag.FlagSet, args []string, prefix string, names map[string]string) error {
+// "NODEKEEP_" the flag "public-url" reads NODEKEEP_PUBLIC_URL. Those in except have no
+// variable. Arguments that are not flags are an error.
+func Parse(flags *flag.FlagSet, args []string, prefix string, except ...string) error {
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -22,13 +22,10 @@ func Parse(flags *flag.FlagSet, args []string, prefix string, names map[string]s
 
 	var firstErr error
 	flags.VisitAll(func(f *flag.Flag) {
-		name, ok := names[f.Name]
-		if !ok {
-			name = prefix + strings.ToUpper(strings.ReplaceAll(f.Name, "-", "_"))
-		}
-		if name == "" {
+		if slices.Contains(except, f.Name) {
 			return
 		}
+		name := prefix + strings.ToUpper(strings.ReplaceAll(f.Name, "-", "_"))
 		value := os.Getenv(name)
 		if given[f.Name] || value == "" || firstErr != nil {
 			return

@@ -202,8 +202,8 @@ func (s *service) ListHistory(ctx context.Context, req *connect.Request[nodekeep
 		}
 		response.Entries = append(response.Entries, item)
 	}
-	if check, ok := s.Store.LastAuditCheck(); ok && check.Err != nil {
-		response.IntegrityProblem = check.Err.Error()
+	if _, problem := s.Store.LastAuditCheck(); problem != nil {
+		response.IntegrityProblem = problem.Error()
 	}
 	return connect.NewResponse(response), nil
 }

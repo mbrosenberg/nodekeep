@@ -51,13 +51,12 @@ type Session struct {
 	// Host is the address of the app that the session is for. It is empty for Nodekeep itself.
 	Host string
 	User
-	CreatedAt time.Time
 	// IdleAt is when the session ends unless it is used, and ExpiresAt when it ends anyway.
 	IdleAt, ExpiresAt time.Time
 }
 
-// CreateSession adds a session, and removes those that have ended.
-func (s *Store) CreateSession(ctx context.Context, session Session) error {
+// CreateSession adds a session, and removes those that have ended by now.
+func (s *Store) CreateSession(ctx context.Context, session Session, now time.Time) error {
 	groups, err := json.Marshal(session.Groups)
 	if err != nil {
 		return err
@@ -69,7 +68,7 @@ func (s *Store) CreateSession(ctx context.Context, session Session) error {
 			session.Subject, session.Name, session.Username, session.Email, string(groups)); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE min(expires_at, idle_at) <= ?`, session.CreatedAt.UnixMicro()); err != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE min(expires_at, idle_at) <= ?`, now.UnixMicro()); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `
@@ -78,8 +77,8 @@ func (s *Store) CreateSession(ctx context.Context, session Session) error {
 			session.Subject, session.Host, maxSessionsPerUser-1); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO sessions (id, subject, host, created_at, idle_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)`,
-			session.ID, session.Subject, session.Host, session.CreatedAt.UnixMicro(), session.IdleAt.UnixMicro(), session.ExpiresAt.UnixMicro())
+		_, err := tx.ExecContext(ctx, `INSERT INTO sessions (id, subject, host, idle_at, expires_at) VALUES (?, ?, ?, ?, ?)`,
+			session.ID, session.Subject, session.Host, session.IdleAt.UnixMicro(), session.ExpiresAt.UnixMicro())
 		return err
 	})
 	if err != nil {
@@ -92,9 +91,9 @@ func (s *Store) CreateSession(ctx context.Context, session Session) error {
 func (s *Store) Session(ctx context.Context, id string) (Session, error) {
 	session := Session{ID: id}
 	var groups string
-	var created, idle, expires int64
-	err := s.db.QueryRowContext(ctx, `SELECT subject, host, name, username, email, groups, created_at, idle_at, expires_at FROM sessions JOIN users USING (subject) WHERE id = ?`, id).
-		Scan(&session.Subject, &session.Host, &session.Name, &session.Username, &session.Email, &groups, &created, &idle, &expires)
+	var idle, expires int64
+	err := s.db.QueryRowContext(ctx, `SELECT subject, host, name, username, email, groups, idle_at, expires_at FROM sessions JOIN users USING (subject) WHERE id = ?`, id).
+		Scan(&session.Subject, &session.Host, &session.Name, &session.Username, &session.Email, &groups, &idle, &expires)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Session{}, ErrNotFound
 	}
@@ -104,7 +103,7 @@ func (s *Store) Session(ctx context.Context, id string) (Session, error) {
 	if err := json.Unmarshal([]byte(groups), &session.Groups); err != nil {
 		return Session{}, fmt.Errorf("read session: %w", err)
 	}
-	session.CreatedAt, session.IdleAt, session.ExpiresAt = fromMicros(created), fromMicros(idle), fromMicros(expires)
+	session.IdleAt, session.ExpiresAt = fromMicros(idle), fromMicros(expires)
 	return session, nil
 }
 

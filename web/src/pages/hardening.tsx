@@ -3,7 +3,8 @@ import { type HardeningRule, HardeningState, type ListHardeningResponse } from '
 import { Actions, Button, ChangeButton, Filters } from '../ui/action'
 import { TextField } from '../ui/form'
 import { when } from '../ui/format'
-import { Empty, Lines, Load, Section, Status, type Tone } from '../ui/parts'
+import { Empty, Lines, Load, Section, Status } from '../ui/parts'
+import type { Tone } from '../ui/tone'
 import { usePropose } from '../ui/propose'
 import { RestartNote } from './restart-note'
 import { SecurityFrame } from './security'
@@ -114,7 +115,7 @@ function Reason({ rule }: { rule: HardeningRule }) {
       <div className="min-w-0 flex-1 basis-60">
         <TextField title="Reason" required value={reason} onChange={setReason} placeholder="Why it can stay open" />
       </div>
-      <Button submit word="Continue" disabled={propose.isPending} />
+      <Button submit word="Accept" disabled={propose.isPending} />
     </form>
   )
 }

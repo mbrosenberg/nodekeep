@@ -438,6 +438,23 @@ func (s *service) ListScanTargets(ctx context.Context, _ *connect.Request[nodeke
 	return connect.NewResponse(response), nil
 }
 
+// open counts the vulnerabilities that nobody has accepted, and those of them that a patch
+// closes.
+func (v *securityView) open() (all, fixable int32) {
+	for _, target := range v.targets {
+		for _, finding := range target.report.Findings {
+			if v.acceptance(target, finding) != nil {
+				continue
+			}
+			all++
+			if v.patchOf(target, finding) != nil {
+				fixable++
+			}
+		}
+	}
+	return all, fixable
+}
+
 func (s *service) GetSecuritySummary(ctx context.Context, _ *connect.Request[nodekeepv1.GetSecuritySummaryRequest]) (*connect.Response[nodekeepv1.GetSecuritySummaryResponse], error) {
 	view, err := s.security(ctx)
 	if err != nil {
@@ -449,16 +466,8 @@ func (s *service) GetSecuritySummary(ctx context.Context, _ *connect.Request[nod
 	}
 	for _, target := range view.targets {
 		response.Targets = append(response.Targets, target.proto())
-		for _, finding := range target.report.Findings {
-			if view.acceptance(target, finding) != nil {
-				continue
-			}
-			response.Vulnerabilities++
-			if view.patchOf(target, finding) != nil {
-				response.Fixable++
-			}
-		}
 	}
+	response.Vulnerabilities, response.Fixable = view.open()
 	for _, patch := range view.patches {
 		if patch.kind == nodekeepv1.PatchKind_PATCH_KIND_PACKAGE {
 			response.NodePatches++

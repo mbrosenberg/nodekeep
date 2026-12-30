@@ -234,13 +234,11 @@ func (s *service) planRecords(ctx context.Context, user store.User, plan *change
 	}
 	plan.Differences = differences([3]string{"Name", old.Name, record.Name}, [3]string{"Leads to", old.Address, record.Address})
 	plan.Locks, plan.Topics = []string{networkLock}, []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_NETWORK}
-	plan.Steps = guarded([]change.Step{{Title: "Save the names", Do: func(ctx context.Context, _ *change.Run) error {
+	plan.Steps = []change.Step{{Title: "Save the names", Check: func(ctx context.Context) error { return s.sameSettings(ctx, before) }, Do: func(ctx context.Context, _ *change.Run) error {
 		return s.Platform.SaveSettings(ctx, user.Actor(), after)
 	}, Undo: func(ctx context.Context, _ *change.Run) error {
 		return errors.Join(s.Platform.SaveSettings(ctx, user.Actor(), before), s.refreshNetwork(ctx))
-	}}, s.refreshStep()}, func(ctx context.Context) error {
-		return s.sameSettings(ctx, before)
-	})
+	}}, s.refreshStep()}
 	return plan, nil
 }
 
@@ -335,7 +333,7 @@ func (s *service) planChangeSettings(ctx context.Context, user store.User, c *no
 		}})
 	}
 	plan.Steps = append(plan.Steps, s.publicRecordSteps(before, after, replaced)...)
-	plan.Steps = guarded(plan.Steps, func(ctx context.Context) error {
+	plan.Expect(func(ctx context.Context) error {
 		now, err := s.Platform.Routes(ctx)
 		if err == nil && !reflect.DeepEqual(now, oldRoutes) {
 			err = errNetworkChanged
@@ -367,7 +365,7 @@ func (s *service) settingsEffects(before, after platform.Settings, all, certific
 
 func (s *service) deployStep(name string) change.Step {
 	service, _ := platform.Find(name)
-	return change.Step{Title: "Start " + service.Title + " with the new settings", Disconnects: service.Front, Do: func(ctx context.Context, run *change.Run) error {
+	return change.Step{Title: "Start " + service.Title, Disconnects: service.Front, Do: func(ctx context.Context, run *change.Run) error {
 		return s.Platform.Deploy(ctx, name, run.Log)
 	}}
 }
@@ -399,8 +397,8 @@ func (s *service) settingsStep(user store.User, before, after platform.Settings,
 			if err != nil {
 				return err
 			}
-			token.old, token.done = values["DNS_TOKEN"], true
-			if err := s.Platform.Vault.Set(ctx, path, "DNS_TOKEN", token.token); err != nil {
+			token.old, token.done = values[platform.DNSToken], true
+			if err := s.Platform.Vault.Set(ctx, path, platform.DNSToken, token.token); err != nil {
 				return err
 			}
 		}
@@ -411,7 +409,7 @@ func (s *service) settingsStep(user store.User, before, after platform.Settings,
 		return s.HoldFirewall(ctx)
 	}, Undo: func(ctx context.Context, run *change.Run) error {
 		if token.done {
-			if err := s.Platform.Vault.Set(ctx, path, "DNS_TOKEN", token.old); err != nil {
+			if err := s.Platform.Vault.Set(ctx, path, platform.DNSToken, token.old); err != nil {
 				return err
 			}
 		}

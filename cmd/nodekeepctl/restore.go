@@ -89,6 +89,10 @@ func askSecret(ask *asker, file, question string) (string, error) {
 	if file == "" {
 		return ask.secret("", question)
 	}
+	return readSecret(file)
+}
+
+func readSecret(file string) (string, error) {
 	data, err := os.ReadFile(file)
 	return strings.TrimSpace(string(data)), err
 }

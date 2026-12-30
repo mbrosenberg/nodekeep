@@ -6,6 +6,7 @@ import type { Run } from '../gen/nodekeep/v1/change_pb'
 import { Actions, ButtonLink, ChangeButton } from '../ui/action'
 import { count, when } from '../ui/format'
 import { Item, Load, Page, Section, Status, Table, Tabs } from '../ui/parts'
+import { sections } from '../ui/sections'
 import { runStatuses } from './run-status'
 import { Took } from './took'
 import { useJobs, usePlaybooks } from './use-automation'
@@ -13,13 +14,7 @@ import { useJobs, usePlaybooks } from './use-automation'
 function AutomationFrame({ actions, children }: { actions: ReactNode; children: ReactNode }) {
   return (
     <Page title="Automation" actions={actions}>
-      <Tabs
-        label="Automation"
-        tabs={[
-          { title: 'Jobs', link: { to: '/automation' } },
-          { title: 'Playbooks', link: { to: '/automation/playbooks' } },
-        ]}
-      />
+      <Tabs label="Automation" tabs={sections.automation.tabs} />
       {children}
     </Page>
   )

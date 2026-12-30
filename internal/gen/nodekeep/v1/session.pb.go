@@ -569,7 +569,6 @@ type Node struct {
 	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// For example "Debian GNU/Linux 13 (trixie)".
 	OperatingSystem string `protobuf:"bytes,2,opt,name=operating_system,json=operatingSystem,proto3" json:"operating_system,omitempty"`
-	Architecture    string `protobuf:"bytes,3,opt,name=architecture,proto3" json:"architecture,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -614,13 +613,6 @@ func (x *Node) GetName() string {
 func (x *Node) GetOperatingSystem() string {
 	if x != nil {
 		return x.OperatingSystem
-	}
-	return ""
-}
-
-func (x *Node) GetArchitecture() string {
-	if x != nil {
-		return x.Architecture
 	}
 	return ""
 }
@@ -785,11 +777,10 @@ const file_nodekeep_v1_session_proto_rawDesc = "" +
 	"\x04User\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05email\x18\x02 \x01(\tR\x05email\x12\x14\n" +
-	"\x05admin\x18\x03 \x01(\bR\x05admin\"i\n" +
+	"\x05admin\x18\x03 \x01(\bR\x05admin\"E\n" +
 	"\x04Node\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12)\n" +
-	"\x10operating_system\x18\x02 \x01(\tR\x0foperatingSystem\x12\"\n" +
-	"\farchitecture\x18\x03 \x01(\tR\farchitecture\"\x10\n" +
+	"\x10operating_system\x18\x02 \x01(\tR\x0foperatingSystem\"\x10\n" +
 	"\x0eGetLoadRequest\"\xac\x02\n" +
 	"\x0fGetLoadResponse\x12\x1f\n" +
 	"\vcpu_percent\x18\x01 \x01(\x01R\n" +

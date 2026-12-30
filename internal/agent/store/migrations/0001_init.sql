@@ -12,7 +12,6 @@ CREATE TABLE sessions (
     id           TEXT PRIMARY KEY, -- SHA-256 of the token in the cookie
     subject      TEXT NOT NULL REFERENCES users (subject),
     host         TEXT NOT NULL,    -- address of the app that it is for, or '' for Nodekeep itself
-    created_at   INTEGER NOT NULL,
     idle_at      INTEGER NOT NULL, -- ends then unless it is used
     expires_at   INTEGER NOT NULL
 ) STRICT;

@@ -72,7 +72,6 @@ message Node {
   string name = 1;
   // For example "Debian GNU/Linux 13 (trixie)".
   string operating_system = 2;
-  string architecture = 3;
 }
 
 message GetLoadRequest {}

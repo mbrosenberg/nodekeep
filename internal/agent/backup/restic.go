@@ -184,11 +184,10 @@ var snapshotID = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // snapshot is a backup, as restic describes it.
 type snapshot struct {
-	ID       string    `json:"id"`
-	Time     time.Time `json:"time"`
-	Hostname string    `json:"hostname"`
-	Tags     []string  `json:"tags"`
-	Summary  struct {
+	ID      string    `json:"id"`
+	Time    time.Time `json:"time"`
+	Tags    []string  `json:"tags"`
+	Summary struct {
 		Bytes uint64 `json:"total_bytes_processed"`
 	} `json:"summary"`
 }

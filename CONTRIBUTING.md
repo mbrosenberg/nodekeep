@@ -39,4 +39,4 @@ This runs the real server and the real agent at <http://127.0.0.1:8080>, with st
 - One action has one name everywhere in the interface. The names are in [`web/src/ui/action.tsx`](web/src/ui/action.tsx).
 - Tests come with the change. They use `example.dev`, `example.com`, and invented names only.
 
-Commit messages follow [Conventional Commits](https://www.conventionalcommits.org), such as `feat: restart a single container`. The type decides the next version: `fix` raises the patch, `feat` the minor, and `!` the major version. A push to `main` with one of them makes a release.
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org), such as `feat: restart a single container`. The type decides the next version: `fix` raises the patch, `feat` the minor, and `!` the major version. Every push to `main` makes a release, at least a patch, unless the message contains `[skip release]`.

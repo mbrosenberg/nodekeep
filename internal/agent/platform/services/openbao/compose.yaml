@@ -23,13 +23,14 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 384m
+    logging: {driver: local}
     healthcheck:
       # Fails while OpenBao is locked, or not set up.
       test: [CMD, bao, status]
-      interval: 30s
+      interval: 2m
       timeout: 5s
-      retries: 3
-      start_period: 60s
+      retries: 2
+      start_period: 120s
       start_interval: 2s
 
 networks:

@@ -30,6 +30,7 @@ type Service struct {
 	networks    []string
 	joins       bool // whether it can be in a network of its own
 	restart     bool
+	logging     bool
 	environment map[string]string
 }
 
@@ -103,7 +104,6 @@ func (s Service) Database() *Database { return databaseOf(s.Image) }
 type resolved struct {
 	Services map[string]struct {
 		Image         string            `json:"image"`
-		Build         json.RawMessage   `json:"build"`
 		ContainerName string            `json:"container_name"`
 		Environment   map[string]string `json:"environment"`
 		Expose        []string          `json:"expose"`
@@ -124,6 +124,7 @@ type resolved struct {
 		} `json:"deploy"`
 		Scale       *int                       `json:"scale"`
 		Restart     string                     `json:"restart"`
+		Logging     json.RawMessage            `json:"logging"`
 		NetworkMode string                     `json:"network_mode"`
 		Networks    map[string]json.RawMessage `json:"networks"`
 		Volumes     []struct {
@@ -145,8 +146,7 @@ type resolved struct {
 		} `json:"depends_on"`
 	} `json:"services"`
 	Networks map[string]struct {
-		Name     string `json:"name"`
-		External bool   `json:"external"`
+		Name string `json:"name"`
 	} `json:"networks"`
 	Volumes map[string]struct {
 		Name       string            `json:"name"`
@@ -201,7 +201,7 @@ func define(app string, data []byte, dir string, protected []string) (Definition
 	}
 	for _, name := range slices.Sorted(maps.Keys(file.Services)) {
 		s := file.Services[name]
-		service := Service{Name: name, Container: s.ContainerName, Image: s.Image, environment: s.Environment, restart: s.Restart != "" || jobs[name], joins: s.NetworkMode == "", networks: slices.Sorted(maps.Keys(s.Networks))}
+		service := Service{Name: name, Container: s.ContainerName, Image: s.Image, environment: s.Environment, restart: s.Restart != "" || jobs[name], logging: s.Logging != nil, joins: s.NetworkMode == "", networks: slices.Sorted(maps.Keys(s.Networks))}
 		if service.Container == "" {
 			service.Container = containerName(app, name)
 		}

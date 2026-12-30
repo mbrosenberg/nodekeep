@@ -371,7 +371,7 @@ func (s *service) planFix(asked []hardening.Rule, draft fix) *change.Plan {
 		plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_Several{Several: &nodekeepv1.Several{Changes: []*nodekeepv1.Change{undoAccess, undoSettings}}}}
 	}
 
-	plan.Steps = guarded([]change.Step{{Title: "Keep how it is today", Recovery: plan.Undo, Do: func(ctx context.Context, run *change.Run) error {
+	plan.Steps = []change.Step{{Title: "Keep how it is today", Recovery: plan.Undo, Do: func(ctx context.Context, run *change.Run) error {
 		var err error
 		if len(draft.settings) > 0 {
 			err = hardening.Save(settingsDir, draft.settings)
@@ -383,13 +383,13 @@ func (s *service) planFix(asked []hardening.Rule, draft fix) *change.Plan {
 			err = errors.Join(err, hardening.Save(accessDir, draft.access))
 		}
 		return err
-	}}}, func(ctx context.Context) error {
+	}, Check: func(ctx context.Context) error {
 		now, err := s.draftFix(ctx, asked)
 		if err == nil && (!reflect.DeepEqual(now.settings, draft.settings) || !reflect.DeepEqual(now.access, draft.access) || !slices.Equal(now.packages, draft.packages)) {
-			err = fault.New("The node has changed in the meantime. Make the change again.")
+			err = errNodeChanged
 		}
 		return err
-	})
+	}}}
 	if len(draft.packages) > 0 {
 		added, removed := hardening.Packages(all)
 		var parts []string
@@ -528,7 +528,7 @@ func (s *service) planAcceptHardening(ctx context.Context, user store.User, c *n
 		Undo: &nodekeepv1.Change{Change: &nodekeepv1.Change_AcceptHardening{AcceptHardening: &nodekeepv1.AcceptHardening{RuleId: rule.ID, Accepted: before.Accepted, Reason: before.Reason}}},
 	}
 	if !after.Accepted {
-		plan.Title, plan.Warnings = "Stop accepting: "+rule.Title, nil
+		plan.Title, plan.Warnings = "End the acceptance of: "+rule.Title, nil
 	}
 	return plan, nil
 }

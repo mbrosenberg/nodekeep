@@ -295,7 +295,7 @@ func (s *service) planRemoveVolume(ctx context.Context, _ store.User, c *nodekee
 	plan := &change.Plan{
 		Title: "Remove the volume " + name, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_DOCKER}, Locks: []string{volumeLock(name)},
 		Warnings: []string{"Its files are deleted. Only a backup can bring them back."}, Summary: "The volume and its files are deleted.",
-		Steps: []change.Step{{Title: "Delete " + name, Do: func(ctx context.Context, _ *change.Run) error { return s.Docker.RemoveVolume(ctx, name) }}},
+		Steps: []change.Step{{Title: "Remove " + name, Do: func(ctx context.Context, _ *change.Run) error { return s.Docker.RemoveVolume(ctx, name) }}},
 	}
 	all, err := s.Apps.All(ctx)
 	if err != nil {

@@ -7,6 +7,7 @@ import { Icon, type IconName } from './icons'
 import { useNotice } from './notice-context'
 import { Note } from './parts'
 import { type Place, Search } from './search'
+import { sections } from './sections'
 
 interface Entry {
   title: string
@@ -58,27 +59,13 @@ const navigation: { title?: string; entries: Entry[] }[] = [
   },
 ]
 
-/** What the search finds besides the entries of the menu: the tabs of their pages. */
-const within: Place[] = [
-  { title: 'Volumes', kind: 'Docker', link: { to: '/docker/volumes' } },
-  { title: 'Not managed', kind: 'Docker', link: { to: '/docker/unmanaged' } },
-  { title: 'Domain and certificate', kind: 'Routing', link: { to: '/routing/domain' } },
-  { title: 'Blocked', kind: 'Firewall', link: { to: '/firewall/blocked' } },
-  { title: 'App access', kind: 'Secrets', link: { to: '/secrets/access' } },
-  { title: 'Who read what', kind: 'Secrets', link: { to: '/secrets/reads' } },
-  { title: 'Vault', kind: 'Secrets', link: { to: '/secrets/vault' } },
-  { title: 'CVEs', kind: 'Security', link: { to: '/security/cves' } },
-  { title: 'Accepted CVEs', kind: 'Security', link: { to: '/security/accepted' } },
-  { title: 'Hardening', kind: 'Security', link: { to: '/security/hardening' } },
-  { title: 'Playbooks', kind: 'Automation', link: { to: '/automation/playbooks' } },
-  { title: 'System', kind: 'Nodes', link: { to: '/nodes/system' } },
-  { title: 'Services', kind: 'Nodes', link: { to: '/nodes/services' } },
-  { title: 'Storage', kind: 'Nodes', link: { to: '/nodes/storage' } },
-  { title: 'Log', kind: 'Nodes', link: { to: '/nodes/log' } },
+const pages: Place[] = [
+  ...navigation.flatMap(({ title, entries }) => entries.map((entry) => ({ title: entry.title, kind: title ?? '', link: { to: entry.to } }))),
+  // The first part of these two has the address of the entry in the menu.
+  ...Object.values(sections).flatMap(({ title, tabs }) => tabs.filter((tab) => tab.title !== title && tab.title !== 'Overview').map((tab) => ({ ...tab, kind: title }))),
   { title: 'Settings', kind: 'Nodekeep', link: { to: '/settings' } },
   { title: 'Messages', kind: 'Settings', link: { to: '/settings/messages' } },
 ]
-const pages: Place[] = [...navigation.flatMap(({ title, entries }) => entries.map((entry) => ({ title: entry.title, kind: title ?? '', link: { to: entry.to } }))), ...within]
 
 const main = navigation.flatMap((group) => group.entries).filter((entry) => entry.main)
 

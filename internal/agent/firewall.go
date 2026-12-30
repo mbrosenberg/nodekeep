@@ -486,7 +486,8 @@ func (s *service) planFirewall(ctx context.Context, user store.User, plan *chang
 		})
 		plan.Warnings = append(plan.Warnings, "Everything goes back by itself unless you press Keep within "+text.Count(int(lifetime.Minutes()), "minute", "minutes")+".")
 	}
-	plan.Steps = guarded(append(plan.Steps, save), func(ctx context.Context) error {
+	plan.Steps = append(plan.Steps, save)
+	plan.Expect(func(ctx context.Context) error {
 		now, err := s.firewallState(ctx)
 		if err == nil && !reflect.DeepEqual(now, before) {
 			err = errNetworkChanged

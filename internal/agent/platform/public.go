@@ -178,7 +178,7 @@ func (p *Platform) openZone(ctx context.Context, settings Settings, token string
 		if err != nil {
 			return nil, err
 		}
-		token = values["DNS_TOKEN"]
+		token = values[DNSToken]
 	}
 	z := &zone{http: p.Internet, token: token}
 	// The zone is the domain itself, or what it is below of.

@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { count } from '../ui/format'
-import { Load, Section, type Tone } from '../ui/parts'
+import { Load, Section } from '../ui/parts'
+import type { Tone } from '../ui/tone'
 import { toneTexts } from '../ui/tone'
 import { type ExposureMap, mapOf, type Place } from './exposure-map'
 import { useFirewall } from './use-firewall'

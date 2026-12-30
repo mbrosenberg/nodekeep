@@ -23,11 +23,12 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 256m
+    logging: {driver: local}
     healthcheck:
       test: [CMD, /app/pocket-id, healthcheck]
-      interval: 90s
+      interval: 2m
       timeout: 5s
-      retries: 3
+      retries: 2
       # After a crash or a power failure, it waits for up to 90 seconds.
       start_period: 120s
       start_interval: 2s

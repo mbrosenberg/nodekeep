@@ -27,7 +27,7 @@ The server is the part that faces the network, so nothing depends on trusting it
 
 `PlanChange` takes one change and answers with a plan: the steps, what will be different, what is not reachable meanwhile, and what happens if a step fails. Nothing has changed yet. To apply a plan, the user confirms it with a passkey. The token of Pocket ID must contain the nonce of this plan, so that it is good for this plan alone, and the passkey must have been used after the plan was made.
 
-`ApplyPlan` then starts a run. It performs the steps, and takes back what it has done if one fails. The run, its log, and who started it stay in the history, which is a chain of hashes: a changed entry breaks it. Changes that only look at something, such as a scan, need no passkey.
+`ApplyPlan` then starts a run. It performs the steps, and takes back what it has done if one fails. The run, its log, and who started it stay in the history, which is a chain of hashes: a changed entry breaks it. What changes nothing on the node needs no passkey: a scan, a backup and its test, a message that you send as a test, and `Cancel` or `Keep` in a run that somebody has confirmed.
 
 Root on the node needs no passkey, because root could change everything anyway.
 
@@ -120,7 +120,7 @@ The system test fixes all rules on a new Debian, and lets OpenSCAP look for what
 
 - **An app** is backed up with its Compose file, its secrets, its volumes, and its folders. Most of it is copied while the app runs. Then its containers stand still for a moment, and the agent copies what has changed meanwhile, so that a database is complete.
 - **Nodekeep** is backed up with its database, all secrets of OpenBao, and the accounts of Pocket ID.
-- **Before a change** that brings another version of an app, OpenBao, or Pocket ID, the agent makes a backup. If this fails, nothing changes.
+- **Before a change** that brings another version of an app, OpenBao, or Pocket ID, the agent makes a backup, if there is a place for them. A backup that fails stops the change, unless the last one failed as well.
 - **A test** restores a backup into a folder on the node, and compares each file with its checksum. If there is no space for that, the test reads and checks all of it instead.
 - **A restored app** starts next to the running one, with an address of its own that only administrators can open, or takes its place. In that case, the agent makes a backup of the running one first, and an undo brings it back.
 - **A whole node** comes back with `nodekeepctl restore`: the settings, the people with their passkeys, the secrets, and then each app from its newest backup.
@@ -139,7 +139,7 @@ Your own jobs run [playbooks](playbooks.md) for Ansible. The agent installs `ans
 - **If a task fails**, Nodekeep takes back what the playbook has changed in apps. What other modules have changed on the node stays.
 - **The text is checked before it is saved.** A playbook is one file for this node, and nothing in it may change something during a check.
 
-One job runs at a time. One that could not start, for example because the node was off, starts up to an hour later, and otherwise waits for its next time.
+One job runs at a time. If the node was off at its time, a job of Nodekeep starts as soon as it is back. One of yours does so up to an hour later, and otherwise waits for its next time.
 
 ## Messages
 
@@ -178,6 +178,6 @@ The agent changes the settings of Debian through the programs that keep them, an
 | `/var/lib/nodekeep/update` | The programs and the database from before, during an update of Nodekeep |
 | `/var/lib/nodekeep/firewall.nft` | The rules of the firewall, if it is on |
 | `/var/cache/nodekeep` | What makes backups faster. It may be deleted. |
-| `/var/lib/nodekeep/scanner` | The scanner and its lists, about 2 GB, which it downloads again if they are missing |
+| `/var/lib/nodekeep/scanner` | The scanner and its lists, about 2 GB. It downloads them again about once a day, so a disk or a durable card is better than a cheap one |
 
 Values of secrets reach Docker Compose through a file in memory, which exists only while a container is created.

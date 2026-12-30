@@ -38,16 +38,16 @@ type platformSecret struct {
 }
 
 var platformSecrets = []platformSecret{
-	{path: vault.Service(platform.Traefik), name: "DNS_TOKEN", title: "Token of the DNS provider, for the certificate", editable: true,
+	{path: vault.Service(platform.Traefik), name: platform.DNSToken, title: "Token of the DNS provider, for the certificate", editable: true,
 		without: "Without it, Traefik cannot renew the certificate.", restart: platform.Traefik},
-	{path: vault.Service(apps.GitHub), name: "TOKEN", title: "Access to private repositories on GitHub", editable: true,
+	{path: vault.Service(apps.GitHub), name: apps.RepositoriesToken, title: "Access to private repositories on GitHub", editable: true,
 		without: "Without it, Nodekeep can only read what is public.", check: checkGitHub},
-	{path: vault.Service(apps.GitHub), name: "PACKAGES_TOKEN", title: "Access to private images on GitHub", editable: true,
+	{path: vault.Service(apps.GitHub), name: apps.PackagesToken, title: "Access to private images on GitHub", editable: true,
 		without: "Without it, Nodekeep cannot download private images any more.", check: checkGitHub},
 	{path: vault.Service(messages.Name), name: messages.PushToken, title: "Access to the service for push messages"},
 	{path: vault.Service(messages.Name), name: messages.EmailPassword, title: "Password for the server that sends email"},
-	{path: vault.Service(platform.PocketID), name: "ENCRYPTION_KEY", title: "Encrypts the data of Pocket ID"},
-	{path: vault.Service(platform.PocketID), name: "API_KEY", title: "Access of Nodekeep to Pocket ID"},
+	{path: vault.Service(platform.PocketID), name: platform.PocketIDEncryption, title: "Encrypts the data of Pocket ID"},
+	{path: vault.Service(platform.PocketID), name: platform.PocketIDAccess, title: "Access of Nodekeep to Pocket ID"},
 }
 
 func checkGitHub(ctx context.Context, s *service, token string) error {
@@ -322,13 +322,13 @@ func (s *service) planSecrets(ctx context.Context, path, title string, edit func
 			return nil, err
 		}
 		plan.Title = title + " of " + owners[path].title
-		plan.Steps = guarded(plan.Steps, func(ctx context.Context) error { return s.sameSecrets(ctx, path, before) })
+		plan.Expect(func(ctx context.Context) error { return s.sameSecrets(ctx, path, before) })
 		return plan, nil
 	}
 	if _, _, err := s.Apps.Load(ctx, name); errors.Is(err, store.ErrNotFound) && current.Version.Number > 0 {
 		// The app is gone, and its secrets have stayed.
 		plan.Title, plan.Summary = title+" of "+titleOf(name), "OpenBao has the change."
-		plan.Steps = guarded(plan.Steps, func(ctx context.Context) error { return s.sameSecrets(ctx, path, before) })
+		plan.Expect(func(ctx context.Context) error { return s.sameSecrets(ctx, path, before) })
 		return plan, nil
 	}
 	app, version, err := s.loadApp(ctx, name)
@@ -354,7 +354,7 @@ func (s *service) planSecrets(ctx context.Context, path, title string, edit func
 	}
 	if !used {
 		if _, ok := after[changed[0]]; !ok {
-			plan.Summary, plan.Steps = "It is gone.", guarded(plan.Steps, unchanged)
+			plan.Summary = "It is gone."
 			return plan, nil
 		}
 		plan.Summary = "It is saved in OpenBao."
@@ -365,7 +365,7 @@ func (s *service) planSecrets(ctx context.Context, path, title string, edit func
 		if len(access.Services) == 0 {
 			plan.Warnings = append(plan.Warnings, fmt.Sprintf("%s does not use it yet. Write ${%s} in its Compose file.", app.Title, changed[0]))
 		}
-		plan.Steps = guarded(plan.Steps, unchanged)
+		plan.Expect(unchanged)
 		return plan, nil
 	}
 	steps, err := s.databaseSteps(ctx, plan, name, file, before, after)
@@ -381,7 +381,7 @@ func (s *service) planSecrets(ctx context.Context, path, title string, edit func
 		}
 		return s.Apps.Deploy(ctx, name, app, run.Log)
 	}
-	plan.Steps = guarded(plan.Steps, unchanged)
+	plan.Expect(unchanged)
 	plan.Downtime = app.Title + " is not reachable for a few seconds."
 	return plan, nil
 }

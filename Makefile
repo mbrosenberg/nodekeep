@@ -15,7 +15,7 @@ SCRIPTS := deploy/install.sh deploy/update.sh test/system/run.sh test/system/gue
 .DEFAULT_GOAL := verify
 
 .PHONY: verify
-verify: lint test web-verify e2e build ## Run every quality gate that needs no other machine
+verify: lint generate-check test web-verify e2e build ## Run every quality gate that needs no other machine
 
 .PHONY: lint
 lint: lint-go lint-proto lint-scripts ## Run all linters except those of the web interface
@@ -80,11 +80,10 @@ web-build: web-install ## Build the web interface into web/dist/
 	pnpm --dir web build
 
 .PHONY: web-verify
-web-verify: web-install ## Check, test, and build the web interface
+web-verify: web-build ## Check, test, and build the web interface
 	pnpm --dir web typecheck
 	pnpm --dir web lint
 	pnpm --dir web test
-	pnpm --dir web build
 
 .PHONY: e2e
 e2e: web-build ## Test the web interface in a browser, with the real server and agent

@@ -1,6 +1,10 @@
 package agent
 
 import (
+	"errors"
+	"fmt"
+	"syscall"
+
 	"context"
 	"log/slog"
 	"net"
@@ -8,20 +12,12 @@ import (
 	"sync"
 )
 
-const (
-	// maxConnections is how many connections one user on the allowlist may have
-	// open, and maxOtherConnections how many anyone else. The server needs a few,
-	// and one for each log that someone watches. Others can ask for the health of
-	// the agent only.
-	maxConnections      = 256
-	maxOtherConnections = 8
-)
+// maxConnections is how many connections one user may have open. The server needs a few,
+// and one for each log that someone watches.
+const maxConnections = 256
 
 // Peer is the process at the other end of a connection.
-type Peer struct {
-	UID, GID uint32
-	PID      int32
-}
+type Peer struct{ UID uint32 }
 
 type peerKey struct{}
 
@@ -54,18 +50,11 @@ type Allowlist []uint32
 
 func (a Allowlist) allows(peer *Peer) bool { return peer != nil && slices.Contains(a, peer.UID) }
 
-// LimitPeers returns a listener that identifies the peer of each connection as
-// soon as it is accepted, and closes the connection at once if its user has too
-// many already. No user can then keep the others from connecting, or use up the memory
-// of the agent with connections.
+// LimitPeers returns a listener that closes a connection as soon as it is accepted if its
+// user is not on the allowlist, or has too many already. Nobody can then keep the others
+// from connecting, or use up the memory of the agent with connections.
 func LimitPeers(listener net.Listener, allowlist Allowlist) net.Listener {
-	return &peerListener{Listener: listener, allowlist: allowlist, open: map[connOwner]int{}}
-}
-
-// connOwner is who a connection counts for.
-type connOwner struct {
-	uid     uint32
-	unknown bool // the credentials could not be determined
+	return &peerListener{Listener: listener, allowlist: allowlist, open: map[uint32]int{}}
 }
 
 type peerListener struct {
@@ -73,7 +62,7 @@ type peerListener struct {
 	allowlist Allowlist
 
 	mu   sync.Mutex
-	open map[connOwner]int
+	open map[uint32]int
 }
 
 func (l *peerListener) Accept() (net.Conn, error) {
@@ -83,38 +72,34 @@ func (l *peerListener) Accept() (net.Conn, error) {
 			return nil, err
 		}
 		peer, err := peerCredentials(conn)
-		if err != nil {
+		switch {
+		case err != nil:
 			slog.Warn("cannot determine peer credentials", "error", err)
-			peer = nil
+		case !l.allowlist.allows(peer):
+			slog.Warn("a connection was refused, because its user may not call the agent", "uid", peer.UID)
+		case !l.admit(peer.UID):
+			slog.Warn("a connection was refused, because its user has too many", "uid", peer.UID)
+		default:
+			return &peerConn{Conn: conn, peer: peer, release: func() { l.release(peer.UID) }}, nil
 		}
-		owner := connOwner{unknown: peer == nil}
-		limit := maxOtherConnections
-		if peer != nil {
-			owner.uid = peer.UID
-			if l.allowlist.allows(peer) {
-				limit = maxConnections
-			}
-		}
-		l.mu.Lock()
-		admitted := l.open[owner] < limit
-		if admitted {
-			l.open[owner]++
-		}
-		l.mu.Unlock()
-		if admitted {
-			return &peerConn{Conn: conn, peer: peer, release: func() { l.release(owner) }}, nil
-		}
-		slog.Warn("a connection was refused, because its user has too many", "uid", owner.uid)
 		_ = conn.Close()
 	}
 }
 
-func (l *peerListener) release(owner connOwner) {
+func (l *peerListener) admit(uid uint32) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.open[owner]--; l.open[owner] <= 0 {
-		delete(l.open, owner)
+	if l.open[uid] >= maxConnections {
+		return false
 	}
+	l.open[uid]++
+	return true
+}
+
+func (l *peerListener) release(uid uint32) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.open[uid]--
 }
 
 // peerConn is a connection whose peer is known.
@@ -128,4 +113,26 @@ type peerConn struct {
 func (c *peerConn) Close() error {
 	c.once.Do(c.release)
 	return c.Conn.Close()
+}
+
+// peerCredentials asks the kernel which process opened conn. The kernel records
+// the credentials when the connection is made, so a caller cannot forge them.
+func peerCredentials(conn net.Conn) (*Peer, error) {
+	unixConn, ok := conn.(*net.UnixConn)
+	if !ok {
+		return nil, errors.New("not a Unix socket connection")
+	}
+	raw, err := unixConn.SyscallConn()
+	if err != nil {
+		return nil, fmt.Errorf("access socket: %w", err)
+	}
+	var cred *syscall.Ucred
+	var credErr error
+	err = raw.Control(func(fd uintptr) {
+		cred, credErr = syscall.GetsockoptUcred(int(fd), syscall.SOL_SOCKET, syscall.SO_PEERCRED)
+	})
+	if err := errors.Join(err, credErr); err != nil {
+		return nil, fmt.Errorf("read SO_PEERCRED: %w", err)
+	}
+	return &Peer{UID: cred.Uid}, nil
 }

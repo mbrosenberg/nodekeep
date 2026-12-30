@@ -34,13 +34,13 @@ test('accepts a rule with a reason', async ({ page }) => {
   await check(page)
   await page.getByRole('button', { name: 'Accept No file sharing without an app' }).click()
   await page.getByRole('textbox', { name: 'Reason' }).fill('The television needs it.')
-  await page.getByRole('button', { name: 'Continue' }).click()
+  await page.getByRole('button', { name: 'Accept', exact: true }).click()
   await confirm(page, 'Accept: No file sharing without an app')
   await page.goto('/security/hardening')
   await page.getByRole('button', { name: /^Accepted/ }).click()
   await expect(page.getByText('The television needs it.')).toBeVisible()
   await page.getByRole('button', { name: 'End the acceptance of No file sharing without an app' }).click()
-  await confirm(page, 'Stop accepting: No file sharing without an app')
+  await confirm(page, 'End the acceptance of: No file sharing without an app')
 })
 
 test('fixes everything at once', async ({ page }) => {

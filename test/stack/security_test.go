@@ -113,7 +113,7 @@ func TestPatchTheNode(t *testing.T) {
 	s, b := admin(t)
 	b.scan(&nodekeepv1.Scan{})
 	plan := b.plan(applyPatches("node/openssl"))
-	if len(plan.GetCloses()) != 2 || len(plan.GetDifferences()) != 2 || plan.GetTitle() != "Patch openssl" {
+	if len(plan.GetCloses()) != 2 || len(plan.GetDifferences()) != 2 || plan.GetTitle() != "Apply patch to openssl" {
 		t.Errorf("plan = %v", plan)
 	}
 	run := b.must(applyPatches("node/openssl"))

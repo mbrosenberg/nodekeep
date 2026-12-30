@@ -27,6 +27,12 @@ import (
 // GitHub is the name of the secret with the access to GitHub.
 const GitHub = "github"
 
+// Names of the tokens in it.
+const (
+	RepositoriesToken = "TOKEN"
+	PackagesToken     = "PACKAGES_TOKEN"
+)
+
 // App is what the user has said about an app.
 type App struct {
 	Title   string `json:"title"`
@@ -58,7 +64,7 @@ type Apps struct {
 // New returns apps that use the parts of the platform.
 func New(p *platform.Platform) *Apps {
 	a := &Apps{resolved: newResolutions(), Store: p.Store, Docker: p.Docker, Compose: p.Compose, Vault: p.Vault, Platform: p}
-	a.GitHub = github.New(func(ctx context.Context) (string, error) { return a.gitHub(ctx, "TOKEN") })
+	a.GitHub = github.New(func(ctx context.Context) (string, error) { return a.gitHub(ctx, RepositoriesToken) })
 	a.Registry = registry.New(a.Logins)
 	p.Compose.Access = a.Logins
 	return a
@@ -77,7 +83,7 @@ func (a *Apps) gitHub(ctx context.Context, name string) (string, error) {
 // Logins returns the accounts for registries. GitHub has a kind of token of its own for
 // images: the fine-grained ones for repositories do not work there.
 func (a *Apps) Logins(ctx context.Context) (map[string]registry.Login, error) {
-	token, err := a.gitHub(ctx, "PACKAGES_TOKEN")
+	token, err := a.gitHub(ctx, PackagesToken)
 	if err != nil || token == "" {
 		return nil, err
 	}
@@ -188,6 +194,16 @@ func (a *Apps) Define(ctx context.Context, name, text string, values map[string]
 	return file, definition, err
 }
 
+// Definition returns what an app consists of, with the values that it has now.
+func (a *Apps) Definition(ctx context.Context, name string, app App) (Definition, error) {
+	values, err := a.Values(ctx, name)
+	if err != nil {
+		return Definition{}, err
+	}
+	_, definition, err := a.Define(ctx, name, app.Compose, values)
+	return definition, err
+}
+
 // Values returns what the variables of an app stand for.
 func (a *Apps) Values(ctx context.Context, name string) (map[string]string, error) {
 	return a.Vault.Values(ctx, vault.App(name))
@@ -240,6 +256,10 @@ func (a *Apps) stack(ctx context.Context, name string, app App) (compose.Stack, 
 		add := object{"container_name": service.Container}
 		if !service.restart {
 			add["restart"] = "unless-stopped"
+		}
+		if !service.logging {
+			// It has a limit, so that no app fills the disk with messages.
+			add["logging"] = object{"driver": "local"}
 		}
 		labels := map[string]string{}
 		if pin, ok := app.Images[service.Image]; ok {

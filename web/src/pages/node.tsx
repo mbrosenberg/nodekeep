@@ -6,6 +6,7 @@ import { ChangeButton } from '../ui/action'
 import { bytes, count, when } from '../ui/format'
 import { LiveLog } from '../ui/live-log'
 import { Facts, Load, Page, Tabs } from '../ui/parts'
+import { sections } from '../ui/sections'
 import { RestartNode, RestartNote } from './restart-note'
 import { Counts } from './severity'
 import { Usage } from './usage'
@@ -17,16 +18,7 @@ export function NodeFrame({ actions, children }: { actions?: ReactNode; children
   const { data: node } = useNode()
   return (
     <Page title={node?.hostName ?? 'Node'} text={node && [node.model, node.operatingSystem].filter(Boolean).join(', ')} actions={actions}>
-      <Tabs
-        label="Node"
-        tabs={[
-          { title: 'Overview', link: { to: '/nodes' } },
-          { title: 'System', link: { to: '/nodes/system' } },
-          { title: 'Services', link: { to: '/nodes/services' } },
-          { title: 'Storage', link: { to: '/nodes/storage' } },
-          { title: 'Log', link: { to: '/nodes/log' } },
-        ]}
-      />
+      <Tabs label="Node" tabs={sections.nodes.tabs} />
       {children}
     </Page>
   )

@@ -335,8 +335,6 @@ type Volume struct {
 	Key    string `json:"key"`
 	Name   string `json:"name"`
 	Folder string `json:"folder"`
-	// External tells that the volume is older than the app.
-	External bool `json:"external,omitempty"`
 }
 
 // Part is a volume or a folder of an app.
@@ -349,11 +347,7 @@ type Part struct {
 
 // Parts returns the volumes and folders of an app. Folders have no key.
 func (b *Backups) Parts(ctx context.Context, name string, app apps.App) ([]Part, error) {
-	values, err := b.Apps.Values(ctx, name)
-	if err != nil {
-		return nil, err
-	}
-	_, definition, err := b.Apps.Define(ctx, name, app.Compose, values)
+	definition, err := b.Apps.Definition(ctx, name, app)
 	if err != nil {
 		return nil, err
 	}
@@ -363,7 +357,7 @@ func (b *Backups) Parts(ctx context.Context, name string, app apps.App) ([]Part,
 	}
 	var parts []Part
 	for _, volume := range definition.Volumes {
-		part := Part{Volume: Volume{Key: volume.Key, Name: volume.Name, External: volume.External}, Skipped: slices.Contains(left, volume.Name)}
+		part := Part{Volume: Volume{Key: volume.Key, Name: volume.Name}, Skipped: slices.Contains(left, volume.Name)}
 		switch found, err := b.Docker.Volume(ctx, volume.Name); {
 		case errors.Is(err, docker.ErrNotFound):
 			part.Problem = "It does not exist yet."

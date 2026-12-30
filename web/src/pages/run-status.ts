@@ -1,5 +1,5 @@
 import { RunStatus } from '../gen/nodekeep/v1/change_pb'
-import type { Tone } from '../ui/parts'
+import type { Tone } from '../ui/tone'
 
 export const runStatuses: Record<RunStatus, { tone: Tone; text: string }> = {
   [RunStatus.UNSPECIFIED]: { tone: 'muted', text: 'unknown' },

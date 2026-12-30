@@ -50,6 +50,12 @@ func TestParse(t *testing.T) {
 	if _, err := parse(strings.NewReader("no JSON"), ""); err == nil {
 		t.Error("parse() takes everything")
 	}
+	if _, err := parse(strings.NewReader(answer[:len(answer)-20]), ""); err == nil {
+		t.Error("parse() takes a part of an answer")
+	}
+	if report, err := parse(strings.NewReader(`{"Metadata": {"Size": 1}, "Results": null}`), ""); err != nil || len(report.Findings) != 0 {
+		t.Errorf("an answer without results = %+v, %v", report, err)
+	}
 }
 
 type internet func(r *http.Request) (int, []byte)

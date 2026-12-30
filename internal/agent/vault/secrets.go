@@ -31,6 +31,9 @@ func Service(name string) string { return ref(ScopePlatform, name) }
 // Access returns the path of the credentials with which an app itself asks OpenBao.
 func Access(app string) string { return ref(ScopePlatform, accessPrefix+app) }
 
+// DataPath returns where OpenBao has the values of a secret.
+func DataPath(path string) string { return mount + "/data/" + path }
+
 // Version is one version of a secret, without its values.
 type Version struct {
 	Number  int

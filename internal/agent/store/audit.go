@@ -181,46 +181,30 @@ func (s *Store) verifyAudit(ctx context.Context, known AuditEvent) (AuditEvent, 
 	return previous, err
 }
 
-// AuditCheck is the result of a check of the whole chain.
-type AuditCheck struct {
-	// CheckedAt is when the check ended.
-	CheckedAt time.Time
-	// Events is how many events are in the chain, as far as it is intact.
-	Events int64
-	// Err is nil if the chain is intact. It names the first event that does not
-	// fit otherwise, or tells that the check itself has failed.
-	Err error
-}
-
 // CheckAudit checks the whole chain like VerifyAudit, and keeps the result for
 // LastAuditCheck. Unlike a single check, a series of them also notices that the
 // end of the chain was cut off or computed again: each one expects the last
 // event of the one before, as long as this process runs.
-func (s *Store) CheckAudit(ctx context.Context) AuditCheck {
+func (s *Store) CheckAudit(ctx context.Context) error {
 	s.auditCheckMu.Lock()
 	defer s.auditCheckMu.Unlock()
 	last, err := s.verifyAudit(ctx, s.auditHead)
-	check := AuditCheck{CheckedAt: time.Now().UTC(), Events: last.Sequence, Err: err}
 	if err != nil && ctx.Err() != nil {
 		// A check that was interrupted says nothing about the chain.
-		return check
+		return err
 	}
 	if err == nil {
 		s.auditHead = last
 	}
-	s.auditCheck = &check
-	return check
+	s.auditChecked, s.auditProblem = true, err
+	return err
 }
 
-// LastAuditCheck returns the result of the last call to CheckAudit, if there
-// was one.
-func (s *Store) LastAuditCheck() (AuditCheck, bool) {
+// LastAuditCheck returns the result of the last call to CheckAudit, if there was one.
+func (s *Store) LastAuditCheck() (checked bool, problem error) {
 	s.auditCheckMu.Lock()
 	defer s.auditCheckMu.Unlock()
-	if s.auditCheck == nil {
-		return AuditCheck{}, false
-	}
-	return *s.auditCheck, true
+	return s.auditChecked, s.auditProblem
 }
 
 func follows(previous, event AuditEvent) error {

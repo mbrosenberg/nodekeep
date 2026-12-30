@@ -9,7 +9,7 @@ interface FieldProps {
 }
 
 /** A name, the control for it, and what helps to fill it in. */
-export function Field({ title, hint, children }: FieldProps) {
+function Field({ title, hint, children }: FieldProps) {
   const id = useId()
   return (
     <div className="flex min-w-0 flex-col gap-1.5">

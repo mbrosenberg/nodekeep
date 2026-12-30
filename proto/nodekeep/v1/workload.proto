@@ -2,7 +2,6 @@ syntax = "proto3";
 
 package nodekeep.v1;
 
-import "google/protobuf/timestamp.proto";
 import "nodekeep/v1/route.proto";
 
 option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
@@ -47,13 +46,12 @@ message Container {
   ContainerHealth health = 5;
   // For example "Up 2 days (healthy)".
   string status = 6;
-  google.protobuf.Timestamp create_time = 7;
   // Absent if the use is not known, for example of a stopped container.
-  optional uint64 memory_bytes = 8;
+  optional uint64 memory_bytes = 7;
   // Absent if the container has no limit.
-  optional uint64 memory_limit_bytes = 9;
+  optional uint64 memory_limit_bytes = 8;
   // Of one processor core.
-  optional double cpu_percent = 10;
+  optional double cpu_percent = 9;
 }
 
 enum ContainerState {

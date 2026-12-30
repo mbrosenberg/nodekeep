@@ -6,6 +6,7 @@ import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
 import { Choice, Fields, SelectField, TextField, Toggle } from '../ui/form'
 import { when } from '../ui/format'
 import { Load, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
+import { sections } from '../ui/sections'
 import { usePropose } from '../ui/propose'
 import { useFirewall } from './use-firewall'
 
@@ -35,13 +36,7 @@ function FirewallFrame({ children }: { children: (data: GetFirewallResponse) => 
         </>
       }
     >
-      <Tabs
-        label="Firewall"
-        tabs={[
-          { title: 'Rules', link: { to: '/firewall' } },
-          { title: 'Blocked', link: { to: '/firewall/blocked' } },
-        ]}
-      />
+      <Tabs label="Firewall" tabs={sections.firewall.tabs} />
       <Load from={firewall}>
         {(data) => (
           <>

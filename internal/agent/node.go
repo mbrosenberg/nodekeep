@@ -235,6 +235,8 @@ func (s *service) waitForContainers(ctx context.Context, run *change.Run) error 
 	}
 }
 
+var errNodeChanged = fault.New("The node has changed in the meantime. Make the change again.")
+
 func (s *service) planChangeNode(_ context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 	name, oldName, oldZone := strings.TrimSpace(c.GetChangeNode().GetHostName()), s.System.Name(), s.System.TimeZone()
 	if name != oldName { // One that somebody has given it before may stay.
@@ -258,6 +260,12 @@ func (s *service) planChangeNode(_ context.Context, _ store.User, c *nodekeepv1.
 	if len(plan.Steps) == 0 {
 		return nil, change.ErrNothing
 	}
+	plan.Expect(func(context.Context) error {
+		if s.System.Name() != oldName || s.System.TimeZone() != oldZone {
+			return errNodeChanged
+		}
+		return nil
+	})
 	if name == oldName || system.CheckName(oldName) == nil {
 		plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_ChangeNode{ChangeNode: &nodekeepv1.ChangeNode{HostName: oldName, TimeZone: oldZone}}}
 	}
@@ -490,7 +498,8 @@ func (s *service) addressSteps(ctx context.Context, user store.User, from, to ne
 	save := s.settingsStep(user, before, after, routes, routes, &replacedToken{}, effects)
 	// The node has the other address already, so there the platform belongs in any case.
 	save.Recovery = &nodekeepv1.Change{Change: &nodekeepv1.Change_ChangeSettings{ChangeSettings: &nodekeepv1.ChangeSettings{Settings: settingsToProto(after)}}}
-	return guarded(append([]change.Step{save}, effects...), func(ctx context.Context) error { return s.sameSettings(ctx, before) }), nil
+	save.Check = func(ctx context.Context) error { return s.sameSettings(ctx, before) }
+	return append([]change.Step{save}, effects...), nil
 }
 
 // FollowAddress goes back to the address from before if the node does not work with another

@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
@@ -40,15 +41,9 @@ func (s *service) planSetup(ctx context.Context, user store.User, c *nodekeepv1.
 	if admin == "" {
 		admin = "Admin"
 	}
-	deploy := func(name string) change.Step {
-		found, _ := platform.Find(name)
-		return change.Step{Title: "Start " + found.Title, Do: func(ctx context.Context, run *change.Run) error {
-			return s.Platform.Deploy(ctx, name, run.Log)
-		}}
-	}
 	plan := &change.Plan{
 		Title: "Set up Nodekeep for " + settings.Domain,
-		Steps: []change.Step{
+		Steps: slices.Concat([]change.Step{
 			{Title: "Save the settings", Do: func(ctx context.Context, _ *change.Run) error {
 				if err := s.Platform.SaveSettings(ctx, user.Actor(), settings); err != nil {
 					return err
@@ -59,15 +54,7 @@ func (s *service) planSetup(ctx context.Context, user store.User, c *nodekeepv1.
 			{Title: "Install Docker, and the tools of Nodekeep", Do: func(ctx context.Context, run *change.Run) error {
 				return s.Platform.InstallTools(ctx, run.Log)
 			}},
-			{Title: "Start OpenBao, and create its keys", Do: func(ctx context.Context, run *change.Run) error {
-				if err := s.Platform.SetUpVault(ctx, run.Log); err != nil {
-					return err
-				}
-				return s.checkToken(ctx, settings, token)
-			}},
-			deploy(platform.CoreDNS), deploy(platform.PocketID),
-			s.signInStep(),
-			deploy(platform.Traefik), deploy(platform.Nodekeep),
+		}, s.platformSteps(func(ctx context.Context) error { return s.checkToken(ctx, settings, token) }), []change.Step{
 			{Title: "Create the account of " + admin, Do: func(ctx context.Context, run *change.Run) error {
 				link, err := s.Platform.AddFirstAdmin(ctx, admin)
 				if err == nil && link != "" {
@@ -75,13 +62,36 @@ func (s *service) planSetup(ctx context.Context, user store.User, c *nodekeepv1.
 				}
 				return err
 			}},
-		},
+		}),
 		OnFailure: "What is done stays. Run the setup again, and it continues.",
 		Locks:     networkLocks(),
 		Topics:    []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_WORKLOADS},
 		Summary:   "Nodekeep runs at " + settings.URL() + ".",
 	}
 	return plan, nil
+}
+
+// platformSteps start all services on a new node. withVault is done as soon as OpenBao works.
+func (s *service) platformSteps(withVault func(context.Context) error) []change.Step {
+	var steps []change.Step
+	for _, service := range platform.Services {
+		if service.Name != platform.OpenBao {
+			step := s.deployStep(service.Name)
+			step.Disconnects = false // Nobody has a page open yet.
+			steps = append(steps, step)
+		} else {
+			steps = append(steps, change.Step{Title: "Start OpenBao, and prepare it", Do: func(ctx context.Context, run *change.Run) error {
+				if err := s.Platform.SetUpVault(ctx, run.Log); err != nil {
+					return err
+				}
+				return withVault(ctx)
+			}})
+		}
+		if service.Name == platform.PocketID {
+			steps = append(steps, s.signInStep())
+		}
+	}
+	return steps
 }
 
 // networkLocks are for a change of the network and all services, with others next to it.
@@ -137,13 +147,13 @@ func (s *service) checkToken(ctx context.Context, settings platform.Settings, to
 	}
 	path := vault.Service(platform.Traefik)
 	if token != "" {
-		return s.Platform.Vault.Set(ctx, path, "DNS_TOKEN", token)
+		return s.Platform.Vault.Set(ctx, path, platform.DNSToken, token)
 	}
 	values, err := s.Platform.Vault.Values(ctx, path)
 	if err != nil {
 		return err
 	}
-	if values["DNS_TOKEN"] == "" {
+	if values[platform.DNSToken] == "" {
 		return fault.New("the certificate needs a token of the DNS provider")
 	}
 	return nil

@@ -115,7 +115,10 @@ func (s *service) planUpdate(_ context.Context, _ store.User, c *nodekeepv1.Chan
 
 // planFollow plans what the new version does after an update, or after somebody has replaced
 // the agent.
-func (s *service) planFollow(_ context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
+func (s *service) planFollow(_ context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
+	if user.Subject != change.Recoverer {
+		return nil, fault.New("Nodekeep does this by itself.")
+	}
 	request, now := c.GetFollowVersion(), s.Version.Version
 	// Without power, the old version can come back.
 	if wanted := request.GetVersion(); wanted != "" && wanted != now {

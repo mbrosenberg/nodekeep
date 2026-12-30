@@ -136,6 +136,18 @@ func (j job) change() *nodekeepv1.Change {
 	return &nodekeepv1.Change{Change: &nodekeepv1.Change_RunPlaybook{RunPlaybook: &nodekeepv1.RunPlaybook{Name: j.Playbook, Variables: j.Variables}}}
 }
 
+// noJob returns an error if a job needs an app or a playbook that is about to go.
+func (s *service) noJob(ctx context.Context, needs func(job) bool) error {
+	jobs, err := s.jobs(ctx)
+	if err != nil {
+		return err
+	}
+	if i := slices.IndexFunc(jobs, needs); i >= 0 {
+		return fault.Newf("The job %s needs it. Remove that job first.", jobs[i].Title)
+	}
+	return nil
+}
+
 // jobsOf returns the jobs that run a playbook.
 func jobsOf(jobs []job, playbook string) []job {
 	return slices.DeleteFunc(slices.Clone(jobs), func(j job) bool { return j.Playbook != playbook })
@@ -332,12 +344,7 @@ func (s *service) planSaveJob(ctx context.Context, user store.User, c *nodekeepv
 		plan.Warnings = append(plan.Warnings, "Nodekeep does not do this by itself any more: "+before.builtIn.does+".")
 	}
 	plan.Summary = title + " is saved."
-	plan.Steps = []change.Step{{Title: "Save the job", Do: func(ctx context.Context, _ *change.Run) error {
-		if _, now, err := store.Optional[job](ctx, s.Store, kindJob, name); err != nil {
-			return err
-		} else if now != version {
-			return fault.New("The job has changed in the meantime. Open it again.")
-		}
+	plan.Steps = []change.Step{{Title: "Save the job", Check: s.unchanged(kindJob, name, version, "The job"), Do: func(ctx context.Context, _ *change.Run) error {
 		if before.builtIn == nil {
 			// Its playbook may be gone.
 			if err := s.checkJob(ctx, &wanted); err != nil {
@@ -385,10 +392,14 @@ func (s *service) planRemoveJob(ctx context.Context, user store.User, c *nodekee
 	if found.builtIn != nil {
 		return nil, fault.New("This job comes with Nodekeep. Turn it off instead.")
 	}
+	_, version, err := store.Load[job](ctx, s.Store, kindJob, found.name)
+	if err != nil {
+		return nil, err
+	}
 	plan := automationPlan("Remove the job " + found.Title)
 	plan.Summary = found.Title + " is removed."
 	plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_SaveJob{SaveJob: &nodekeepv1.SaveJob{Settings: found.toProto()}}}
-	plan.Steps = []change.Step{{Title: "Remove the job", Do: func(ctx context.Context, _ *change.Run) error {
+	plan.Steps = []change.Step{{Title: "Remove the job", Check: s.unchanged(kindJob, found.name, version, "The job"), Do: func(ctx context.Context, _ *change.Run) error {
 		return errors.Join(store.Remove(ctx, s.Store, user.Actor(), kindJob, found.name), s.Store.RemoveFact(ctx, factJob, found.name))
 	}}}
 	return plan, nil

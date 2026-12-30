@@ -58,6 +58,11 @@ const (
 	KindApp      = "app"
 	KindAccess   = "access"
 
+	// Names of secrets of the services.
+	DNSToken           = "DNS_TOKEN"
+	PocketIDAccess     = "API_KEY"
+	PocketIDEncryption = "ENCRYPTION_KEY"
+
 	// ControlNetwork connects Traefik, Pocket ID, and the web interface. An app must
 	// never be in it.
 	ControlNetwork = "nodekeep"
@@ -119,9 +124,8 @@ type Platform struct {
 	// Server is the program nodekeep-server, from which the image of the web interface
 	// is made, and Version its version.
 	Server, Version string
-	// SocketDir has the socket of the agent, and SocketGID is the group that may open it.
+	// SocketDir has the socket of the agent.
 	SocketDir string
-	SocketGID int
 
 	Store   *store.Store
 	Docker  *docker.Client
@@ -146,7 +150,7 @@ func New(p Platform) *Platform {
 	p.Vault = vault.New(vault.Address, filepath.Join(p.keys(), "agent.json"), p.Dial)
 	p.People = pocketid.New(InternalPocketID, func(ctx context.Context) (string, error) {
 		values, err := p.Vault.Values(ctx, vault.Service(PocketID))
-		return values["API_KEY"], err
+		return values[PocketIDAccess], err
 	}, p.Dial)
 	return &p
 }
@@ -242,7 +246,7 @@ func (p *Platform) stack(ctx context.Context, name string) (compose.Stack, Relea
 	stack := compose.Stack{Name: name, Files: map[string]string{compose.OverrideName: extra}}
 	v := view{
 		Image:    release.Image,
-		Settings: settings, UID: service.UID, GID: p.SocketGID, Data: p.data(name), Keys: p.keys(), Version: p.Version, Socket: p.SocketDir,
+		Settings: settings, UID: service.UID, GID: ServerUID, Data: p.data(name), Keys: p.keys(), Version: p.Version, Socket: p.SocketDir,
 		Records: dnsRecords(settings, routes), HomeNetworks: homenet.Networks, PocketID: InternalPocketID,
 	}
 	if v.Resolver, err = settings.resolver(); err != nil {

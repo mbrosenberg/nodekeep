@@ -58,11 +58,10 @@ func setup(args []string, stdin *os.File, stdout, stderr io.Writer) error {
 func setupRequest(opts setupOptions, ask *asker) (*nodekeepv1.SetUp, error) {
 	token := ""
 	if opts.tokenFile != "" {
-		data, err := os.ReadFile(opts.tokenFile)
-		if err != nil {
+		var err error
+		if token, err = readSecret(opts.tokenFile); err != nil {
 			return nil, err
 		}
-		token = strings.TrimSpace(string(data))
 	}
 	opts.domain = ask.text(opts.domain, "Domain of this node, such as home.example.dev (empty to continue an earlier setup)", "")
 	if opts.domain == "" {

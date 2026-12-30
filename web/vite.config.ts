@@ -8,7 +8,7 @@ const backend = 'http://127.0.0.1:8080'
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
-    proxy: { '/api': backend, '/auth': backend, '/healthz': backend },
+    proxy: { '/api': backend, '/auth': backend },
   },
   test: {
     include: ['src/**/*.test.{ts,tsx}'],

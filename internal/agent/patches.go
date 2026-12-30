@@ -203,9 +203,9 @@ func titleOfPatches(patches []*patch) string {
 	case len(only.closes) == 0:
 		return "Update " + only.title
 	case only.kind == nodekeepv1.PatchKind_PATCH_KIND_IMAGE_PACKAGE:
-		return "Patch " + only.title + " in " + only.target.title
+		return "Apply patch to " + only.title + " in " + only.target.title
 	default:
-		return "Patch " + only.title
+		return "Apply patch to " + only.title
 	}
 }
 
@@ -322,7 +322,7 @@ func (s *service) planRelease(ctx context.Context, user store.User, service plat
 		}
 	}
 	plan := &change.Plan{
-		Title: "Patch " + service.Title, Locks: []string{workloadLock(service.Name)}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_WORKLOADS},
+		Title: "Apply patch to " + service.Title, Locks: []string{workloadLock(service.Name)}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_WORKLOADS},
 		Differences: []*nodekeepv1.Difference{imageChange{from: before.Image, to: after.Image, pin: after.Pin}.difference()},
 		Downtime:    service.Title + " is not reachable for a few seconds.",
 		Undo:        &nodekeepv1.Change{Change: &nodekeepv1.Change_RestoreRelease{RestoreRelease: &nodekeepv1.RestoreRelease{Service: service.Name, Version: int32(version)}}}, //nolint:gosec // It counts up from one.
@@ -333,19 +333,13 @@ func (s *service) planRelease(ctx context.Context, user store.User, service plat
 			return nil, err
 		}
 	}
-	plan.Steps = guarded(append(plan.Steps,
+	plan.Steps = append(plan.Steps,
 		change.Step{Title: "Get the image of " + service.Title, Do: func(ctx context.Context, run *change.Run) error {
 			return s.Platform.EnsureImage(ctx, after.Image, after.Pin, run.Log)
 		}},
 		change.Step{Title: "Start " + service.Title + ", and test it", Do: deploy(after), Undo: deploy(before), Disconnects: service.Front},
-	), func(ctx context.Context) error {
-		if _, now, err := s.Platform.Release(ctx, service); err != nil {
-			return err
-		} else if now != version {
-			return fault.Newf("%s has changed in the meantime. Make the change again.", service.Title)
-		}
-		return nil
-	})
+	)
+	plan.Expect(s.unchanged(platform.KindService, service.Name, version, service.Title))
 	return plan, nil
 }
 
@@ -365,7 +359,7 @@ func (s *service) planUpgrades(ctx context.Context, wanted []debian.Upgrade) (*c
 	kept := change.NewID()
 	dir := filepath.Join(s.copies(), kept)
 	plan := &change.Plan{
-		Title: "Patch the node", Locks: []string{packagesLock}, OnFailure: "Nodekeep brings the packages from before back.",
+		Title: "Apply patches to the node", Locks: []string{packagesLock}, OnFailure: "Nodekeep brings the packages from before back.",
 		Undo:    &nodekeepv1.Change{Change: &nodekeepv1.Change_RestorePackages{RestorePackages: &nodekeepv1.RestorePackages{KeptId: kept}}},
 		Summary: "The node has the new packages.",
 	}
@@ -381,16 +375,13 @@ func (s *service) planUpgrades(ctx context.Context, wanted []debian.Upgrade) (*c
 		plan.Downtime = "All apps and this page are not reachable for up to a minute, because Docker restarts."
 	}
 	plan.Steps = []change.Step{
-		{Title: "Keep the packages of today", Do: func(ctx context.Context, run *change.Run) error {
+		{Title: "Keep the packages of today", Check: func(ctx context.Context) error {
 			now, err := s.Packages.Needed(ctx, names)
-			if err != nil {
-				return err
+			if err == nil && !slices.Equal(now, needed) {
+				err = fault.New("There are other versions in the meantime. Make the change again.")
 			}
-			if !slices.Equal(now, needed) {
-				return fault.New("There are other versions in the meantime. Make the change again.")
-			}
-			return s.Packages.Keep(ctx, dir, needed, run.Log)
-		}},
+			return err
+		}, Do: func(ctx context.Context, run *change.Run) error { return s.Packages.Keep(ctx, dir, needed, run.Log) }},
 		{Title: "Install " + text.Count(len(needed), "package", "packages"), Disconnects: engine, Do: func(ctx context.Context, run *change.Run) error {
 			return s.Packages.Upgrade(ctx, needed, run.Log)
 		}, Undo: func(ctx context.Context, run *change.Run) error { return s.Packages.Restore(ctx, dir, run.Log) }},
@@ -484,7 +475,7 @@ func (s *service) planAccept(ctx context.Context, user store.User, c *nodekeepv1
 		undos = append(undos, &nodekeepv1.Change{Change: &nodekeepv1.Change_EndAcceptance{EndAcceptance: &nodekeepv1.AcceptedVulnerability{Id: request.GetId(), Target: target.name()}}})
 	}
 	return &change.Plan{
-		Title: "Accept " + request.GetId(), Subject: request.GetId(), Locks: []string{"accepted"}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_SECURITY},
+		Title: "Accept " + request.GetId(), Subject: request.GetId(), Locks: []string{kindAccepted}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_SECURITY},
 		Differences: []*nodekeepv1.Difference{
 			{Label: "Where", After: strings.Join(places, ", ")}, {Label: "Reason", After: reason}, {Label: "Until", After: text.Day(until)},
 		},
@@ -517,7 +508,7 @@ func (s *service) planEndAcceptance(ctx context.Context, user store.User, c *nod
 		where = "The node"
 	}
 	return &change.Plan{
-		Title: "Stop accepting " + risk.ID, Subject: risk.ID, Locks: []string{"accepted"}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_SECURITY},
+		Title: "End the acceptance of " + risk.ID, Subject: risk.ID, Locks: []string{kindAccepted}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_SECURITY},
 		Differences: []*nodekeepv1.Difference{{Label: "Where", After: where}},
 		Steps: []change.Step{{Title: "Put " + risk.ID + " back into the list", Do: func(ctx context.Context, _ *change.Run) error {
 			return store.Remove(ctx, s.Store, user.Actor(), kindAccepted, name)

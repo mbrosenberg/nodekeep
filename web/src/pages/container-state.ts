@@ -1,5 +1,5 @@
 import { type Container, ContainerHealth, ContainerState } from '../gen/nodekeep/v1/workload_pb'
-import type { Tone } from '../ui/parts'
+import type { Tone } from '../ui/tone'
 
 export const runs = (container: Container) => container.state === ContainerState.RUNNING || container.state === ContainerState.RESTARTING
 

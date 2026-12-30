@@ -7,6 +7,7 @@ import { Actions, Button, ButtonLink, ChangeButton, Filters, ServerLink } from '
 import { Fields, SelectField } from '../ui/form'
 import { dayOf } from '../ui/format'
 import { Load, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
+import { sections } from '../ui/sections'
 import { usePropose } from '../ui/propose'
 import { RouteFields } from './route-fields'
 import { accessOf, addressOf, draftOf, routeOf } from './routes'
@@ -19,13 +20,7 @@ export function RoutingFrame({ actions, children }: { actions?: ReactNode; child
   const network = useNetwork()
   return (
     <Page title="Routing" text="Which address leads to which app." actions={actions}>
-      <Tabs
-        label="Routing"
-        tabs={[
-          { title: 'Addresses', link: { to: '/routing' } },
-          { title: 'Domain and certificate', link: { to: '/routing/domain' } },
-        ]}
-      />
+      <Tabs label="Routing" tabs={sections.routing.tabs} />
       <Load from={network}>
         {(data) => (
           <>

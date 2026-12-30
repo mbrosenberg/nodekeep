@@ -69,7 +69,7 @@ func (s *Store) Import(ctx context.Context, path string) error {
 	}
 	s.auditCheckMu.Lock()
 	defer s.auditCheckMu.Unlock()
-	s.auditCheck, s.auditHead = nil, AuditEvent{}
+	s.auditChecked, s.auditProblem, s.auditHead = false, nil, AuditEvent{}
 	return nil
 }
 

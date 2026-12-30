@@ -6,7 +6,8 @@ import { Actions, ChangeButton } from '../ui/action'
 import { SearchField } from '../ui/form'
 import { bytes, count, when } from '../ui/format'
 import { LiveLog } from '../ui/live-log'
-import { Load, Page, Section, Status, Table, type Tone } from '../ui/parts'
+import { Load, Page, Section, Status, Table } from '../ui/parts'
+import type { Tone } from '../ui/tone'
 import { NodeFrame } from './node'
 
 const states: Record<ServiceState, { tone: Tone; text: string }> = {

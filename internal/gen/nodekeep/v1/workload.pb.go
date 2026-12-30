@@ -9,7 +9,6 @@ package nodekeepv1
 import (
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
-	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -358,14 +357,13 @@ type Container struct {
 	State  ContainerState         `protobuf:"varint,4,opt,name=state,proto3,enum=nodekeep.v1.ContainerState" json:"state,omitempty"`
 	Health ContainerHealth        `protobuf:"varint,5,opt,name=health,proto3,enum=nodekeep.v1.ContainerHealth" json:"health,omitempty"`
 	// For example "Up 2 days (healthy)".
-	Status     string                 `protobuf:"bytes,6,opt,name=status,proto3" json:"status,omitempty"`
-	CreateTime *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
+	Status string `protobuf:"bytes,6,opt,name=status,proto3" json:"status,omitempty"`
 	// Absent if the use is not known, for example of a stopped container.
-	MemoryBytes *uint64 `protobuf:"varint,8,opt,name=memory_bytes,json=memoryBytes,proto3,oneof" json:"memory_bytes,omitempty"`
+	MemoryBytes *uint64 `protobuf:"varint,7,opt,name=memory_bytes,json=memoryBytes,proto3,oneof" json:"memory_bytes,omitempty"`
 	// Absent if the container has no limit.
-	MemoryLimitBytes *uint64 `protobuf:"varint,9,opt,name=memory_limit_bytes,json=memoryLimitBytes,proto3,oneof" json:"memory_limit_bytes,omitempty"`
+	MemoryLimitBytes *uint64 `protobuf:"varint,8,opt,name=memory_limit_bytes,json=memoryLimitBytes,proto3,oneof" json:"memory_limit_bytes,omitempty"`
 	// Of one processor core.
-	CpuPercent    *float64 `protobuf:"fixed64,10,opt,name=cpu_percent,json=cpuPercent,proto3,oneof" json:"cpu_percent,omitempty"`
+	CpuPercent    *float64 `protobuf:"fixed64,9,opt,name=cpu_percent,json=cpuPercent,proto3,oneof" json:"cpu_percent,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -442,13 +440,6 @@ func (x *Container) GetStatus() string {
 	return ""
 }
 
-func (x *Container) GetCreateTime() *timestamppb.Timestamp {
-	if x != nil {
-		return x.CreateTime
-	}
-	return nil
-}
-
 func (x *Container) GetMemoryBytes() uint64 {
 	if x != nil && x.MemoryBytes != nil {
 		return *x.MemoryBytes
@@ -474,7 +465,7 @@ var File_nodekeep_v1_workload_proto protoreflect.FileDescriptor
 
 const file_nodekeep_v1_workload_proto_rawDesc = "" +
 	"\n" +
-	"\x1anodekeep/v1/workload.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x17nodekeep/v1/route.proto\",\n" +
+	"\x1anodekeep/v1/workload.proto\x12\vnodekeep.v1\x1a\x17nodekeep/v1/route.proto\",\n" +
 	"\x14ListWorkloadsRequest\x12\x14\n" +
 	"\x05usage\x18\x01 \x01(\bR\x05usage\"\xab\x01\n" +
 	"\x15ListWorkloadsResponse\x12)\n" +
@@ -490,20 +481,17 @@ const file_nodekeep_v1_workload_proto_rawDesc = "" +
 	"containers\x12\x19\n" +
 	"\bcan_stop\x18\x05 \x01(\bR\acanStop\x12*\n" +
 	"\x06routes\x18\x06 \x03(\v2\x12.nodekeep.v1.RouteR\x06routes\x12\x18\n" +
-	"\aproblem\x18\a \x01(\tR\aproblem\"\xbc\x03\n" +
+	"\aproblem\x18\a \x01(\tR\aproblem\"\xff\x02\n" +
 	"\tContainer\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
 	"\x05image\x18\x03 \x01(\tR\x05image\x121\n" +
 	"\x05state\x18\x04 \x01(\x0e2\x1b.nodekeep.v1.ContainerStateR\x05state\x124\n" +
 	"\x06health\x18\x05 \x01(\x0e2\x1c.nodekeep.v1.ContainerHealthR\x06health\x12\x16\n" +
-	"\x06status\x18\x06 \x01(\tR\x06status\x12;\n" +
-	"\vcreate_time\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"createTime\x12&\n" +
-	"\fmemory_bytes\x18\b \x01(\x04H\x00R\vmemoryBytes\x88\x01\x01\x121\n" +
-	"\x12memory_limit_bytes\x18\t \x01(\x04H\x01R\x10memoryLimitBytes\x88\x01\x01\x12$\n" +
-	"\vcpu_percent\x18\n" +
-	" \x01(\x01H\x02R\n" +
+	"\x06status\x18\x06 \x01(\tR\x06status\x12&\n" +
+	"\fmemory_bytes\x18\a \x01(\x04H\x00R\vmemoryBytes\x88\x01\x01\x121\n" +
+	"\x12memory_limit_bytes\x18\b \x01(\x04H\x01R\x10memoryLimitBytes\x88\x01\x01\x12$\n" +
+	"\vcpu_percent\x18\t \x01(\x01H\x02R\n" +
 	"cpuPercent\x88\x01\x01B\x0f\n" +
 	"\r_memory_bytesB\x15\n" +
 	"\x13_memory_limit_bytesB\x0e\n" +
@@ -546,7 +534,6 @@ var file_nodekeep_v1_workload_proto_goTypes = []any{
 	(*Workload)(nil),              // 4: nodekeep.v1.Workload
 	(*Container)(nil),             // 5: nodekeep.v1.Container
 	(*Route)(nil),                 // 6: nodekeep.v1.Route
-	(*timestamppb.Timestamp)(nil), // 7: google.protobuf.Timestamp
 }
 var file_nodekeep_v1_workload_proto_depIdxs = []int32{
 	4, // 0: nodekeep.v1.ListWorkloadsResponse.apps:type_name -> nodekeep.v1.Workload
@@ -556,12 +543,11 @@ var file_nodekeep_v1_workload_proto_depIdxs = []int32{
 	6, // 4: nodekeep.v1.Workload.routes:type_name -> nodekeep.v1.Route
 	0, // 5: nodekeep.v1.Container.state:type_name -> nodekeep.v1.ContainerState
 	1, // 6: nodekeep.v1.Container.health:type_name -> nodekeep.v1.ContainerHealth
-	7, // 7: nodekeep.v1.Container.create_time:type_name -> google.protobuf.Timestamp
-	8, // [8:8] is the sub-list for method output_type
-	8, // [8:8] is the sub-list for method input_type
-	8, // [8:8] is the sub-list for extension type_name
-	8, // [8:8] is the sub-list for extension extendee
-	0, // [0:8] is the sub-list for field type_name
+	7, // [7:7] is the sub-list for method output_type
+	7, // [7:7] is the sub-list for method input_type
+	7, // [7:7] is the sub-list for extension type_name
+	7, // [7:7] is the sub-list for extension extendee
+	0, // [0:7] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_workload_proto_init() }
