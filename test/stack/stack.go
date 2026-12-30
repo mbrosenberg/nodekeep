@@ -225,7 +225,14 @@ func (s *Stack) platform(ctx context.Context, dir string, engine *docker.Client)
 		return "Example CA"
 	})))
 	services.LookUp = s.lookUp
-	services.Dial = func(ctx context.Context, network, _ string) (net.Conn, error) {
+	checks, err := s.serve("tcp", "127.0.0.1:0", fake.Traefik(filepath.Join(services.Compose.Path(platform.Traefik), "dynamic", "routes.yaml")))
+	if err != nil {
+		return nil, err
+	}
+	services.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
+		if address == "traefik:8080" {
+			return direct(ctx, network, strings.TrimPrefix(checks, "http://"))
+		}
 		return direct(ctx, network, traefik.Addr().String())
 	}
 	s.Vault.Set(vault.Service(platform.PocketID), map[string]string{"ENCRYPTION_KEY": "fake", "API_KEY": "fake"})

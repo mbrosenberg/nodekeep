@@ -361,11 +361,12 @@ func (p *Platform) wait(ctx context.Context, name string) error {
 
 // Refresh writes the files that a service loads by itself, without a restart: the routes
 // of Traefik, and the names of CoreDNS. It connects Traefik with the apps that have an
-// address, and tells Pocket ID which addresses have a sign-in.
+// address, tells Pocket ID which addresses have a sign-in, and returns when all is in use.
 func (p *Platform) Refresh(ctx context.Context) error {
 	if err := p.Connect(ctx); err != nil {
 		return err
 	}
+	var config string
 	for _, name := range []string{Traefik, CoreDNS} {
 		stack, err := p.Stack(ctx, name)
 		if err != nil {
@@ -374,8 +375,11 @@ func (p *Platform) Refresh(ctx context.Context) error {
 		if err := p.Compose.Write(stack); err != nil {
 			return err
 		}
+		if name == Traefik {
+			config = stack.Files[routesFile]
+		}
 	}
-	return p.saveCallbacks(ctx, false)
+	return errors.Join(p.saveCallbacks(ctx, false), p.waitForRoutes(ctx, config))
 }
 
 // prepare creates what a service needs before its first start. It changes nothing that

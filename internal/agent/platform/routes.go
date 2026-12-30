@@ -1,13 +1,20 @@
 package platform
 
 import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/homenet"
+	"github.com/mbrosenberg/nodekeep/internal/agent/rest"
 	"github.com/mbrosenberg/nodekeep/internal/agentclient"
 	"github.com/mbrosenberg/nodekeep/internal/choices"
 )
@@ -173,6 +180,59 @@ func dynamicConfig(s Settings, routes []Route) (string, error) {
 	if s.Certificate.Method == choices.CertificateOwn {
 		config["tls"].(object)["stores"] = object{"default": object{"defaultCertificate": pair}}
 	}
-	data, err := json.MarshalIndent(config, "", "  ")
+	return withMark(config, routers)
+}
+
+// markPrefix is where Traefik answers on its port for checks, which the node does not
+// publish. A path there exists only while Traefik uses the file that contains it.
+const markPrefix = "/loaded/"
+
+// routesTimeout is how long Traefik may take to use new addresses.
+const routesTimeout = 15 * time.Second
+
+var mark = regexp.MustCompile(markPrefix + `[0-9a-f]+`)
+
+// withMark returns the configuration with a path of its own that depends on the rest of it.
+func withMark(config, routers object) (string, error) {
+	data, err := json.Marshal(config)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(data)
+	routers["loaded"] = object{"rule": "Path(`" + markPrefix + hex.EncodeToString(sum[:8]) + "`)", "entryPoints": []string{"traefik"}, "service": "noop@internal", "middlewares": []string{"loaded"}}
+	config["http"].(object)["middlewares"].(object)["loaded"] = object{"redirectRegex": object{"regex": ".*", "replacement": "/ping"}}
+	data, err = json.MarshalIndent(config, "", "  ")
 	return string(data) + "\n", err
+}
+
+// waitForRoutes returns when Traefik uses a configuration, which takes up to some seconds
+// after it was written. A Traefik that does not run reads it when it starts.
+func (p *Platform) waitForRoutes(ctx context.Context, config string) error {
+	client := rest.NewClient(p.Dial)
+	defer client.CloseIdleConnections()
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	for deadline := time.Now().Add(routesTimeout); ; {
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://traefik:8080"+mark.FindString(config), nil)
+		if err != nil {
+			return err
+		}
+		response, err := client.Do(request)
+		if err != nil {
+			return ctx.Err()
+		}
+		if err := response.Body.Close(); err != nil {
+			return err
+		}
+		switch {
+		case response.StatusCode != http.StatusNotFound:
+			return nil
+		case time.Now().After(deadline):
+			return fault.New("Traefik does not use the new addresses. Its log says why.")
+		}
+		select {
+		case <-time.After(100 * time.Millisecond):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 }

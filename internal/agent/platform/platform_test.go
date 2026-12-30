@@ -1,10 +1,14 @@
 package platform
 
 import (
+	"context"
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -212,5 +216,41 @@ func TestRotateVaultLog(t *testing.T) {
 	}
 	if _, err := os.Stat(p.OldVaultLog()); err == nil {
 		t.Error("a small log was replaced")
+	}
+}
+
+// TestWaitForRoutes checks that a change ends only when Traefik uses the new addresses.
+func TestWaitForRoutes(t *testing.T) {
+	config, err := dynamicConfig(Settings{Domain: "home.example.dev"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := dynamicConfig(Settings{Domain: "home.example.org"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := mark.FindString(config)
+	if path == "" || path == mark.FindString(other) {
+		t.Fatalf("path = %q, and %q for other addresses", path, mark.FindString(other))
+	}
+	asked := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if asked++; asked < 3 || r.URL.Path != path {
+			http.NotFound(w, r)
+			return
+		}
+		http.Redirect(w, r, "/ping", http.StatusFound)
+	}))
+	defer server.Close()
+	p := testPlatform(t)
+	p.Dial = func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, server.Listener.Addr().String())
+	}
+	if err := p.waitForRoutes(t.Context(), config); err != nil || asked != 3 {
+		t.Errorf("error = %v after %d requests, want none after 3", err, asked)
+	}
+	server.Close()
+	if err := p.waitForRoutes(t.Context(), config); err != nil {
+		t.Errorf("Traefik does not run: %v", err)
 	}
 }
