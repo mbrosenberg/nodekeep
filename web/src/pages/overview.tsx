@@ -112,6 +112,7 @@ function lastBackup(backups: GetBackupsResponse): Fact {
   // The test of one item says nothing about the others.
   const broken = backups.items.find((item) => testedOf([item])?.testProblem)
   if (backups.problem) return { value, text: 'The place for them does not answer', tone: 'critical' }
+  if (backups.second?.problem) return { value, text: 'The copies are not up to date', tone: 'critical' }
   if (failed) return { value, text: `The one of ${failed.title} has failed`, tone: 'critical' }
   if (broken) return { value, text: `The one of ${broken.title} cannot be restored`, tone: 'critical' }
   const overdue = backups.items.find((item) => item.overdue)

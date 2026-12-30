@@ -37,6 +37,8 @@ const words = {
   'Add rule': { look: 'primary', icon: 'plus' },
   'Add job': { look: 'primary', icon: 'plus' },
   'Add playbook': { look: 'primary', icon: 'plus' },
+  'Add place': { look: 'primary', icon: 'plus' },
+  'Swap places': {},
   Allow: {},
   Block: {},
   'Turn on': { look: 'primary' },

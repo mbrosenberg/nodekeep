@@ -64,6 +64,9 @@ type repository struct {
 	env     []string // NAME=value
 	options []string
 	secrets []string
+	// known is the file with the keys of servers, and knownKey that of this one. Both are
+	// empty for other places.
+	known, knownKey string
 }
 
 func (r repository) command(timeout time.Duration, args ...string) command.Command {
@@ -151,11 +154,20 @@ func (r repository) stream(ctx context.Context, log Log, args ...string) (messag
 }
 
 // prepare makes the repository if there is none. It adds the key of this node if another
-// one has made the backups, whose key the user knows. dir is in memory.
-func (r repository) prepare(ctx context.Context, dir, other string) error {
+// one has made the backups, whose key the user knows. dir is in memory. A new repository cuts
+// files into the same parts as like, if there is one. Whatever goes to both needs its space
+// only once.
+func (r repository) prepare(ctx context.Context, dir, other string, like *repository) error {
 	_, err := r.query(ctx, "cat", "config")
 	if errors.Is(err, errNoRepository) {
-		_, err = r.query(ctx, "init")
+		args := []string{"init"}
+		if like != nil {
+			if r, err = r.reading(*like); err != nil {
+				return err
+			}
+			args = append(args, "--copy-chunker-params")
+		}
+		_, err = r.query(ctx, args...)
 		return err
 	}
 	if !errors.Is(err, errWrongKey) || other == "" {

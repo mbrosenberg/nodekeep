@@ -86,6 +86,8 @@ Under Backups, choose where they go. A folder of the node is the simplest place,
 
 Nodekeep encrypts the backups with a key that it has made itself, and then shows this **recovery key**. Keep it somewhere else than on this node, for example in a password manager or on paper. Nobody can open the backups without it, not even you.
 
+Add a second place to have both: for example, a folder of the node to go back quickly, and a bucket or a server somewhere else for the day on which the node is gone. Nodekeep copies every backup there, and catches up if the place was not there for a while.
+
 If you want nobody who breaks into the node to be able to delete the backups, use a [REST server of restic](https://github.com/restic/rest-server) with `--append-only`. It keeps all backups, so make space there from time to time.
 
 ## Get messages

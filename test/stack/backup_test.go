@@ -379,6 +379,7 @@ func TestRestoreNode(t *testing.T) {
 	b.must(setTarget(&nodekeepv1.SetBackupTarget{Target: onDisk("nodekeep")}))
 	photo := filepath.Join(s.Engine.Folder("photos_data"), "albums", "holiday.txt")
 	write(t, photo, "24 pictures")
+	b.must(setTarget(&nodekeepv1.SetBackupTarget{Second: true, Target: onDisk("copies")}))
 	b.must(backUp())
 	b.refused(&nodekeepv1.Change{Change: &nodekeepv1.Change_RestoreNode{RestoreNode: &nodekeepv1.RestoreNode{}}})
 	s.Close()
@@ -397,17 +398,60 @@ func TestRestoreNode(t *testing.T) {
 	// The secrets of the node can be from another moment than the backup of the app.
 	s.Vault.Set("apps/photos", map[string]string{"DB_PASSWORD": "another"})
 	b = open(t, s, fake.Alex)
-	if err := s.AsRoot(t.Context(), &nodekeepv1.Change{Change: &nodekeepv1.Change_RestoreNode{RestoreNode: &nodekeepv1.RestoreNode{Source: &nodekeepv1.SetBackupTarget{Target: onDisk("nodekeep"), RecoveryKey: "fake-recovery-key"}}}}); err != nil {
+	if err := s.AsRoot(t.Context(), &nodekeepv1.Change{Change: &nodekeepv1.Change_RestoreNode{RestoreNode: &nodekeepv1.RestoreNode{Source: &nodekeepv1.SetBackupTarget{Target: onDisk("copies"), RecoveryKey: "fake-recovery-key"}}}}); err != nil {
 		t.Fatal(err)
 	}
 	b.visit("/auth/login")
 	if read(photo) != "24 pictures" || b.app("photos").GetTitle() != "Photos" || len(b.saved("@node")) != 1 {
 		t.Errorf("the file has %q, and the backups are %v", read(photo), b.backups())
 	}
+	if got := b.backups(); got.GetTarget().GetTitle() != "/copies on USB disk backup" || got.GetSecond() != nil {
+		t.Errorf("the backups go to %v and %v", got.GetTarget(), got.GetSecond())
+	}
 	if got := s.Vault.Get("apps/photos")["DB_PASSWORD"]; got != "fake-password" {
 		t.Errorf("the password is %q", got)
 	}
 	if _, err := s.Store.VerifyAudit(t.Context()); err != nil {
 		t.Error(err)
+	}
+}
+
+// TestSecondPlace copies backups to another place, and restores from there once the first one
+// is broken.
+func TestSecondPlace(t *testing.T) {
+	s, b, photo := withBackups(t)
+	b.refused(setTarget(&nodekeepv1.SetBackupTarget{Second: true}))
+	b.refused(setTarget(&nodekeepv1.SetBackupTarget{Second: true, Target: onDisk("/nodekeep")}))
+	before := read(photo)
+	b.must(backUp("photos"))
+	b.must(setTarget(&nodekeepv1.SetBackupTarget{Second: true, Target: onDisk("/copies")}))
+	if second := b.backups().GetSecond(); second.GetTarget().GetTitle() != "/copies on USB disk backup" || second.GetCopyTime() == nil || second.GetProblem() != "" {
+		t.Errorf("second place = %v", second)
+	}
+	b.must(backUp())
+
+	// The first place loses its backups.
+	disk := s.Host.Disk(portable)
+	if err := os.Rename(filepath.Join(disk, "nodekeep"), filepath.Join(disk, "broken")); err != nil {
+		t.Fatal(err)
+	}
+	if run, _ := b.apply(backUp("photos")); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED {
+		t.Errorf("run = %v", run)
+	}
+	if second := b.backups().GetSecond(); second.GetProblem() == "" {
+		t.Errorf("second place = %v", second)
+	}
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_SwapBackupTargets{SwapBackupTargets: &nodekeepv1.SwapBackupTargets{}}})
+	if got := b.backups(); got.GetTarget().GetTitle() != "/copies on USB disk backup" || got.GetSecond().GetTarget().GetTitle() != "/nodekeep on USB disk backup" || len(b.saved("photos")) != 2 {
+		t.Errorf("backups = %v", got)
+	}
+	write(t, photo, "damaged")
+	b.must(restoreApp(b.saved("photos")[0].GetId(), false))
+	if read(photo) != before {
+		t.Errorf("the file has %q", read(photo))
+	}
+	b.must(setTarget(&nodekeepv1.SetBackupTarget{Second: true}))
+	if got := b.backups(); got.GetSecond() != nil || got.GetTarget() == nil {
+		t.Errorf("backups = %v", got)
 	}
 }

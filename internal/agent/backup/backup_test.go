@@ -107,16 +107,16 @@ func testRepository(t *testing.T, folder, key string) repository {
 func TestAnotherKey(t *testing.T) {
 	folder, memory := filepath.Join(t.TempDir(), "backups"), t.TempDir()
 	first, second := testRepository(t, folder, "first"), testRepository(t, folder, "second")
-	if err := first.prepare(t.Context(), memory, ""); err != nil {
+	if err := first.prepare(t.Context(), memory, "", nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := second.prepare(t.Context(), memory, ""); err != errWrongKey { //nolint:errorlint // It must not be wrapped.
+	if err := second.prepare(t.Context(), memory, "", nil); err != errWrongKey { //nolint:errorlint // It must not be wrapped.
 		t.Errorf("prepare() without the key = %v", err)
 	}
-	if err := second.prepare(t.Context(), memory, "wrong"); err == nil || !strings.Contains(err.Error(), "does not open") {
+	if err := second.prepare(t.Context(), memory, "wrong", nil); err == nil || !strings.Contains(err.Error(), "does not open") {
 		t.Errorf("prepare() with a wrong key = %v", err)
 	}
-	if err := second.prepare(t.Context(), memory, "first"); err != nil {
+	if err := second.prepare(t.Context(), memory, "first", nil); err != nil {
 		t.Errorf("prepare() with the key = %v", err)
 	}
 	if backups, _, err := second.list(t.Context()); err != nil || len(backups) > 0 {
@@ -129,7 +129,7 @@ func TestAnotherKey(t *testing.T) {
 
 func TestRestoreKeepsPermissions(t *testing.T) {
 	r := testRepository(t, filepath.Join(t.TempDir(), "backups"), "key")
-	if err := r.prepare(t.Context(), "", ""); err != nil {
+	if err := r.prepare(t.Context(), "", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	source := filepath.Join(t.TempDir(), "a[1]", "_data")
@@ -184,7 +184,7 @@ func TestRestoreKeepsPermissions(t *testing.T) {
 // TestIncompleteBackup finds out that a file is missing, and which backup that is.
 func TestIncompleteBackup(t *testing.T) {
 	r := testRepository(t, filepath.Join(t.TempDir(), "backups"), "key")
-	if err := r.prepare(t.Context(), "", ""); err != nil {
+	if err := r.prepare(t.Context(), "", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	var log lines
@@ -205,7 +205,7 @@ func TestIncompleteBackup(t *testing.T) {
 func TestFreeSpace(t *testing.T) {
 	folder, source := filepath.Join(t.TempDir(), "backups"), filepath.Join(t.TempDir(), "file")
 	r := testRepository(t, folder, "key")
-	if err := r.prepare(t.Context(), "", ""); err != nil {
+	if err := r.prepare(t.Context(), "", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	var log lines
@@ -259,7 +259,7 @@ func TestBackupsInFolderOfApp(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := testRepository(t, filepath.Join(folder, "backups"), "key")
-	if err := errors.Join(r.prepare(t.Context(), "", ""), r.mark()); err != nil {
+	if err := errors.Join(r.prepare(t.Context(), "", "", nil), r.mark()); err != nil {
 		t.Fatal(err)
 	}
 	var log lines
@@ -297,5 +297,105 @@ func TestServerKey(t *testing.T) {
 	}
 	if err := readServerKey(t.Context(), answers{text: "# nas\n"}, &Server{Host: "nas"}); err == nil {
 		t.Error("a server without a key is accepted")
+	}
+}
+
+// TestCopy copies backups to a second place, which has another way to be opened.
+func TestCopy(t *testing.T) {
+	source := filepath.Join(t.TempDir(), "file")
+	from, to := testRepository(t, filepath.Join(t.TempDir(), "first"), "first"), testRepository(t, filepath.Join(t.TempDir(), "second"), "second")
+	if err := errors.Join(from.prepare(t.Context(), "", "", nil), to.prepare(t.Context(), "", "", &from)); err != nil {
+		t.Fatal(err)
+	}
+	var log lines
+	save := func(content string, tags ...string) string {
+		if err := os.WriteFile(source, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		id, err := from.save(t.Context(), &log, []string{source}, nil, tags, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	copied := func() []Backup {
+		if err := to.copyFrom(t.Context(), &log, from); err != nil {
+			t.Fatal(err)
+		}
+		backups, drafts, err := to.list(t.Context())
+		if err != nil || len(drafts) > 0 {
+			t.Fatalf("list() = %v, %v, %v", backups, drafts, err)
+		}
+		return backups
+	}
+	save("draft", itemTag+"photos", draftTag)
+	save("one", itemTag+"photos", changeTag)
+	save("two", itemTag+Node)
+	if got := copied(); len(got) != 2 || got[0].Item != Node || !got[1].BeforeChange {
+		t.Errorf("the copies are %+v", got)
+	}
+	log = nil
+	if got := copied(); len(got) != 2 || len(log) > 0 {
+		t.Errorf("the copies are %+v, and the log is %q", got, log)
+	}
+	save("three", itemTag+"photos")
+	got := copied()
+	if len(got) != 3 || len(log) != 1 || log[0] != "Copy 1 backup of photos" {
+		t.Errorf("the copies are %+v, and the log is %q", got, log)
+	}
+	if content, err := to.read(t.Context(), got[0].ID, source); err != nil || string(content) != "three" {
+		t.Errorf("the copy has %q, %v", content, err)
+	}
+	// Nobody may lose the copies because somebody has deleted the backups.
+	if err := from.forget(t.Context(), &log, func() (ids []string) {
+		backups, _, _ := from.list(t.Context())
+		for _, b := range backups {
+			ids = append(ids, b.ID)
+		}
+		return ids
+	}()...); err != nil {
+		t.Fatal(err)
+	}
+	if got := copied(); len(got) != 3 {
+		t.Errorf("the copies are %+v", got)
+	}
+}
+
+func TestCheckCopy(t *testing.T) {
+	folder := Target{Folder: &Folder{Disk: "5A1E-0F6C", Path: "/nodekeep"}}
+	bucket := func(endpoint string) Target { return Target{Bucket: &Bucket{Endpoint: endpoint, Name: "backups"}} }
+	login, other := Login{"id", "key"}, Login{"id", "other"}
+	for name, test := range map[string]struct {
+		from, to  Target
+		fromLogin Login
+		toLogin   Login
+		works     bool
+	}{
+		"a disk and a bucket":     {folder, bucket("https://a.example.net"), Login{}, login, true},
+		"the same disk":           {folder, Target{Folder: &Folder{Disk: "5A1E-0F6C", Path: "/nodekeep", Name: "Another name"}}, Login{}, Login{}, false},
+		"another folder":          {folder, Target{Folder: &Folder{Path: "/nodekeep"}}, Login{}, Login{}, true},
+		"buckets with one key":    {bucket("https://a.example.net"), bucket("https://b.example.net"), login, login, true},
+		"buckets with two keys":   {bucket("https://a.example.net"), bucket("https://b.example.net"), login, other, false},
+		"the same REST server":    {Target{REST: "https://a.example.net/x"}, Target{REST: "https://a.example.net/x/"}, login, other, false},
+		"two users of one server": {Target{REST: "https://a.example.net/x"}, Target{REST: "https://a.example.net/y"}, login, other, true},
+	} {
+		if err := CheckCopy(test.from, test.to, test.fromLogin, test.toLogin); (err == nil) != test.works {
+			t.Errorf("%s: CheckCopy() = %v", name, err)
+		}
+	}
+}
+
+// TestLoginOfREST signs in at a REST server with the login of exactly that one.
+func TestLoginOfREST(t *testing.T) {
+	b := &Backups{Platform: &platform.Platform{Dir: t.TempDir()}}
+	if err := os.Mkdir(filepath.Join(b.Platform.Dir, "keys"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Platform.SetRecoveryKey("key"); err != nil {
+		t.Fatal(err)
+	}
+	r, _, err := b.open(t.Context(), &Target{REST: "https://a.example.net/x"}, Login{"alex", "p@ss/word"})
+	if err != nil || r.address != "rest:https://alex:p%40ss%2Fword@a.example.net/x/" || strings.Join(r.secrets, " ") != "p@ss/word p%40ss%2Fword" {
+		t.Errorf("open() = %+v, %v", r, err)
 	}
 }

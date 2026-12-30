@@ -35,16 +35,22 @@ const (
 
 	// kind is that of the documents and facts of this package.
 	kind       = "backup"
-	secretName = "backups" // The login for the target.
-	targetName = "target"
 	skipPrefix = "skip/"
-	statusName = "status"
 	pausedName = "paused"
 
 	// cleanInterval is how often the space of old backups becomes free.
 	cleanInterval = 7 * 24 * time.Hour
 	// pauseTimeout bounds how long an app stands still for its backup.
 	pauseTimeout = 30 * time.Minute
+)
+
+// place names what the node stores about a place for backups: a document, the secret with its
+// login, and a fact.
+type place struct{ target, secret, status string }
+
+var (
+	first  = place{"target", "backups", "status"}
+	second = place{"second", "backups-second", "second"}
 )
 
 // ErrNoTarget means that the node makes no backups.
@@ -118,7 +124,7 @@ func validItem(name string) bool { return name == Node || compose.ValidName.Matc
 
 // Status returns what the node knows about its backups.
 func (b *Backups) Status(ctx context.Context) (Status, error) {
-	return store.OptionalFact[Status](ctx, b.Store, kind, statusName)
+	return store.OptionalFact[Status](ctx, b.Store, kind, first.status)
 }
 
 func (b *Backups) update(ctx context.Context, edit func(*Status)) error {
@@ -135,12 +141,14 @@ func (b *Backups) update(ctx context.Context, edit func(*Status)) error {
 		status.Tests = map[string]Test{}
 	}
 	edit(&status)
-	return b.Store.SaveFact(ctx, kind, statusName, status)
+	return b.Store.SaveFact(ctx, kind, first.status, status)
 }
 
 // Target returns where the backups go, or ErrNoTarget.
-func (b *Backups) Target(ctx context.Context) (Target, error) {
-	target, _, err := store.Load[Target](ctx, b.Store, kind, targetName)
+func (b *Backups) Target(ctx context.Context) (Target, error) { return b.placed(ctx, first) }
+
+func (b *Backups) placed(ctx context.Context, p place) (Target, error) {
+	target, _, err := store.Load[Target](ctx, b.Store, kind, p.target)
 	if errors.Is(err, store.ErrNotFound) {
 		err = ErrNoTarget
 	}
@@ -149,7 +157,7 @@ func (b *Backups) Target(ctx context.Context) (Target, error) {
 
 // TargetSince returns when the target was changed the last time. It is zero without one.
 func (b *Backups) TargetSince(ctx context.Context) (time.Time, error) {
-	document, err := b.Store.Document(ctx, kind, targetName, 0)
+	document, err := b.Store.Document(ctx, kind, first.target, 0)
 	if errors.Is(err, store.ErrNotFound) {
 		return time.Time{}, nil
 	}
@@ -157,8 +165,10 @@ func (b *Backups) TargetSince(ctx context.Context) (time.Time, error) {
 }
 
 // Login returns what opens the target.
-func (b *Backups) Login(ctx context.Context) (Login, error) {
-	values, err := b.Platform.Vault.Values(ctx, vault.Service(secretName))
+func (b *Backups) Login(ctx context.Context) (Login, error) { return b.login(ctx, first) }
+
+func (b *Backups) login(ctx context.Context, p place) (Login, error) {
+	values, err := b.Platform.Vault.Values(ctx, vault.Service(p.secret))
 	return Login{User: values["USER"], Password: values["PASSWORD"]}, err
 }
 
@@ -186,30 +196,46 @@ func (b *Backups) Examine(ctx context.Context, target *Target) (err error) {
 // Prepare checks that a target works, and makes it ready for the first backup. other is the
 // recovery key of another node, which has made backups there before.
 func (b *Backups) Prepare(ctx context.Context, target Target, login Login, other string) error {
-	return b.at(ctx, target, login, func(r repository) error {
-		if err := r.prepare(ctx, b.Platform.Compose.RuntimeDir, strings.TrimSpace(other)); err != nil {
-			return err
-		}
-		return r.mark()
-	})
+	return b.at(ctx, target, login, func(r repository) error { return b.prepare(ctx, r, other, nil) })
 }
 
-// SetTarget stores where backups go. Without a target, there are none any more.
+func (b *Backups) prepare(ctx context.Context, r repository, other string, like *repository) error {
+	if err := r.prepare(ctx, b.Platform.Compose.RuntimeDir, strings.TrimSpace(other), like); err != nil {
+		return err
+	}
+	return r.mark()
+}
+
+// SetTarget stores where backups go. Without a target, there are none any more, and so no
+// copies either.
 func (b *Backups) SetTarget(ctx context.Context, actor string, target *Target, login Login) error {
-	if err := b.Store.RemoveFact(ctx, kind, statusName); err != nil {
+	other, err := b.Second(ctx)
+	if err != nil {
+		return err
+	}
+	if other != nil && (target == nil || target.Same(other)) {
+		if err := b.SetSecond(ctx, actor, nil, Login{}); err != nil {
+			return err
+		}
+	}
+	return b.put(ctx, actor, first, target, login)
+}
+
+func (b *Backups) put(ctx context.Context, actor string, p place, target *Target, login Login) error {
+	if err := b.Store.RemoveFact(ctx, kind, p.status); err != nil {
 		return err
 	}
 	if target == nil {
-		return errors.Join(store.Remove(ctx, b.Store, actor, kind, targetName), b.Platform.Vault.Delete(ctx, vault.Service(secretName)))
+		return errors.Join(store.Remove(ctx, b.Store, actor, kind, p.target), b.Platform.Vault.Delete(ctx, vault.Service(p.secret)))
 	}
 	if login != (Login{}) {
-		if err := b.Platform.Vault.Replace(ctx, vault.Service(secretName), map[string]string{"USER": login.User, "PASSWORD": login.Password}); err != nil {
+		if err := b.Platform.Vault.Replace(ctx, vault.Service(p.secret), map[string]string{"USER": login.User, "PASSWORD": login.Password}); err != nil {
 			return err
 		}
-	} else if err := b.Platform.Vault.Delete(ctx, vault.Service(secretName)); err != nil {
+	} else if err := b.Platform.Vault.Delete(ctx, vault.Service(p.secret)); err != nil {
 		return err
 	}
-	return store.Save(ctx, b.Store, actor, kind, targetName, *target)
+	return store.Save(ctx, b.Store, actor, kind, p.target, *target)
 }
 
 // at opens a target, does something there, and closes it again.
@@ -302,21 +328,32 @@ func (b *Backups) Finish(ctx context.Context, log Log) error {
 		return err
 	}
 	return b.with(ctx, func(r repository) error {
-		_, drafts, err := r.list(ctx)
-		if err != nil {
+		cleaned := status.CleanedAt
+		if err := r.tidy(ctx, log, &cleaned); err != nil {
 			return err
 		}
-		clean := !status.CleanedAt.IsZero() && time.Since(status.CleanedAt) > cleanInterval
-		if err := r.keep(ctx, log, drafts, clean); err != nil {
+		if err := b.update(ctx, func(status *Status) { status.CleanedAt = cleaned }); err != nil {
 			return err
-		}
-		if clean || status.CleanedAt.IsZero() {
-			if err := b.update(ctx, func(status *Status) { status.CleanedAt = time.Now().UTC() }); err != nil {
-				return err
-			}
 		}
 		return b.refresh(ctx, r, true)
 	})
+}
+
+// tidy removes backups that are too old. Now and then, it also frees their space. cleaned is
+// when it has done so the last time.
+func (r repository) tidy(ctx context.Context, log Log, cleaned *time.Time) error {
+	_, drafts, err := r.list(ctx)
+	if err != nil {
+		return err
+	}
+	clean := !cleaned.IsZero() && time.Since(*cleaned) > cleanInterval
+	if err := r.keep(ctx, log, drafts, clean); err != nil {
+		return err
+	}
+	if clean || cleaned.IsZero() {
+		*cleaned = time.Now().UTC()
+	}
+	return nil
 }
 
 // recordFile has what a backup needs besides files. It is in memory, because it has secrets.
