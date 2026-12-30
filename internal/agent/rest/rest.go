@@ -13,6 +13,8 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -26,6 +28,31 @@ var ErrUnreachable = errors.New("the service does not answer")
 
 // Dial connects to an address, such as that of a container.
 type Dial func(ctx context.Context, network, address string) (net.Conn, error)
+
+// WithLookUp returns dial with a second way to find a name, for when no DNS server that the host
+// knows answers. The host may know only its own, which is a container.
+func (dial Dial) WithLookUp(lookUp func(ctx context.Context, name string) ([]string, error)) Dial {
+	return func(ctx context.Context, network, address string) (net.Conn, error) {
+		conn, err := dial(ctx, network, address)
+		var problem *net.DNSError
+		if !errors.As(err, &problem) || problem.IsNotFound {
+			return conn, err
+		}
+		name, port, _ := net.SplitHostPort(address)
+		found, lookUpErr := lookUp(ctx, name)
+		if lookUpErr != nil {
+			return nil, err
+		}
+		// IPv4 comes first. A host that has IPv6 only in part would wait too long for it.
+		slices.SortStableFunc(found, func(a, b string) int { return strings.Count(a, ":") - strings.Count(b, ":") })
+		for _, ip := range found {
+			if conn, err = dial(ctx, network, net.JoinHostPort(ip, port)); err == nil {
+				return conn, nil
+			}
+		}
+		return nil, err
+	}
+}
 
 // NewClient returns a client that connects with dial.
 func NewClient(dial Dial) *http.Client {

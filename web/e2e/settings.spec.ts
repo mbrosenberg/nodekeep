@@ -5,7 +5,7 @@ import { ended, ok, signIn } from './node'
 test('sends messages', async ({ page }) => {
   await signIn(page, '/settings')
   await page.getByRole('link', { name: 'Turn on messages' }).click()
-  await expect(page.getByRole('textbox', { name: 'Address' })).toHaveValue(/^https:\/\/ntfy\.sh\/nodekeep-\w{20,}$/)
+  await expect(page.getByRole('textbox', { name: 'Address', exact: true })).toHaveValue(/^https:\/\/ntfy\.sh\/nodekeep-\w{20,}$/)
   await page.getByRole('checkbox', { name: 'Storage' }).uncheck()
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Change the messages')
@@ -40,6 +40,32 @@ test('shows the settings of now, also if another tab has changed them', async ({
   await other.goto('/settings/messages')
   await other.getByRole('button', { name: 'Turn off messages' }).click()
   await ended(other, 'Turn off messages')
+})
+
+test('gives a sign of life to a service', async ({ page }) => {
+  await signIn(page, '/settings/messages')
+  const address = page.getByRole('textbox', { name: 'Address of the service' })
+  await page.getByRole('checkbox', { name: 'Push messages' }).uncheck()
+  await address.fill('https://signs.example.com/another')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByText('signs.example.com does not know this address.').first()).toBeVisible()
+
+  await page.goto('/settings/messages')
+  await page.getByRole('checkbox', { name: 'Push messages' }).uncheck()
+  await address.fill('https://signs.example.com/home')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await ended(page, 'Change the sign of life')
+  await page.goto('/settings')
+  await expect(page.getByRole('region', { name: 'Messages' })).toContainText('https://signs.example.com/home')
+
+  // Without an address, it is off.
+  await page.goto('/settings/messages')
+  await expect(page.getByRole('checkbox', { name: 'Push messages' })).not.toBeChecked()
+  await address.fill('')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await ended(page, 'Turn off the sign of life')
+  await page.goto('/settings')
+  await expect(page.getByRole('link', { name: 'Turn on messages' })).toBeVisible()
 })
 
 test('asks for a mail server, and says what is missing', async ({ page }) => {

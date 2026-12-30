@@ -7,8 +7,13 @@ const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long' })
 const shortDate = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' })
 const dayWithYear = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
 
+// Sweden writes a date so that a program can sort it.
+const sortable = new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short', timeStyle: 'medium' })
+
 export const clock = (at: Timestamp) => time.format(timestampDate(at))
 export const clockWithSeconds = (at: Timestamp) => seconds.format(timestampDate(at))
+/** Returns for example "2026-12-03 03:40:05". */
+export const dayWithTime = (at: Timestamp) => sortable.format(timestampDate(at))
 
 /** Returns "Today", "Yesterday", "Tomorrow", or the date. */
 export function dayOf(at: Timestamp, now = new Date()): string {

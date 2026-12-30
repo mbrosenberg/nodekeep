@@ -211,20 +211,32 @@ Every minute, the agent looks for what the user does not know yet:
 - a job that has failed, or something that has had no new backup for long. That is after the job for the backups has missed its time three times, but not before two days, or after a week without the job.
 - a certificate that ends in less than two weeks, although Traefik should have renewed it, or a sign-in of the VPN that ends soon
 - a new vulnerability with a patch
-- a full disk
+- a disk that is nearly full. The web interface warns of it from the same limit on.
 - a new version of Nodekeep
 
 It sends each of these once, as a push message through [ntfy](https://ntfy.sh) or by email, always over an encrypted connection to the mail server. A message that nobody takes comes again later. The tokens and passwords for this are in OpenBao.
+
+If the whole node is down, nobody sends anything. So every 5 minutes, the agent can call an address at a service that tells the user when these calls stop. The request says nothing about the node, and the agent does not follow the service to another address. It needs neither Docker nor OpenBao for this. If the DNS server that the host knows does not answer, which can be CoreDNS on this node, the agent finds the name of a service in its own settings, or asks a DNS server on the internet. This holds for messages too. A call that fails is no entry in the history. The page says since when it has not worked, and that ends with the next call that works. Whoever knows the address of a topic or of this service can use it, so neither is in the history, in the log, or in the file with all settings.
 
 ## A new version of Nodekeep
 
 Nodekeep asks GitHub for the newest release every hour, and every page offers it. An update is a plan like any other, and has three steps:
 
-1. The agent downloads the archive, compares its checksum, and starts the new program once, to ask it for its version.
+1. The agent downloads the archive, checks its signature, and starts the new program once, to ask it for its version.
 2. `deploy/update.sh` of the new release, which systemd runs on its own, stops the agent, keeps its programs and its database, and starts the new agent. If that one does not run, the script brings back both.
 3. The new agent goes on with the same run, and brings the platform to its version. If this fails, the script brings back everything as well.
 
 Whoever replaces only the agent, for example with the installer, gets the third step by itself.
+
+There is no key for the signature that somebody could steal. GitHub vouches for each run of a workflow, and [Sigstore](https://www.sigstore.dev) gives the run a certificate for some minutes and writes the signature into a public log. The agent takes a release only if
+
+- the certificate is for `release.yml` of this repository, by its name and its number, on the branch `main` or on the tag of the version,
+- the signature is for an archive with exactly this content and this name, so that an old release cannot pass for a new one, and
+- the program inside says that it has the version.
+
+The keys of Sigstore change over time. The agent gets them once a day, when it needs them, and goes on for some days with those that it has. Without them, it installs nothing.
+
+The release workflow has a job for each step. The jobs that run code of the repository can neither sign nor publish. Before a release appears, one of them installs it with the code of the agent, and with the one of the release before. So no node ever finds one that it has to refuse.
 
 ## The node itself
 
@@ -236,6 +248,12 @@ The agent changes the settings of Debian through the programs that keep them, an
 - **Keys for SSH** are lines in the file of a user. Nodekeep says so if a user cannot sign in any more without a key.
 - **Services** can be restarted and stopped, except those that Nodekeep or the network needs.
 - **A clean-up** removes images that nobody uses or needs to go back, what builds have left, downloads of `apt`, and old parts of the log. Volumes are data, and stay.
+
+## Logs and search
+
+The agent searches a log itself, because Docker and the journal have much more of it than a page can show. A text is only compared, and never a pattern or a part of a command. A search ends after 20 seconds or a million lines of each source, and an answer has at most 5000 lines. The page says if there are older ones, or how far back the agent has read. The same call then goes on with new lines that fit.
+
+The search of the web interface runs in the browser, on the same lists that the pages show. It loads them only once somebody opens it, and only administrators have it. It knows the names of secrets, and never their values. An action in it makes the same change as the button, and appears only where the button would, see [`offers.ts`](../web/src/pages/offers.ts).
 
 ## Data
 

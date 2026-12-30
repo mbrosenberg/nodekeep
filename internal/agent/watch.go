@@ -24,9 +24,10 @@ const (
 	factTold = "told"
 	// retryPause is how long Nodekeep waits if nobody takes its messages.
 	retryPause = 10 * time.Minute
-	// A disk counts as nearly full from the first part on, until less than the second one is
-	// used again.
-	diskFull   = 0.90
+	// A disk is nearly full from the first part on. After a message, it stays so until less than
+	// the second one is used again. The web interface warns from the first one on too, also of the
+	// memory and the processor.
+	nearlyFull = 0.90
 	diskEnough = 0.85
 	// maxNamed is how many vulnerabilities a message names.
 	maxNamed = 10
@@ -264,7 +265,7 @@ func (s *service) problems(ctx context.Context, known *told) (found map[string]p
 		unsure[disk] = true
 	} else if root.Total > 0 {
 		used := 1 - float64(root.Available)/float64(root.Total)
-		if _, told := known.Problems[disk]; used >= diskFull || told && used >= diskEnough {
+		if _, told := known.Problems[disk]; used >= nearlyFull || told && used >= diskEnough {
 			found[disk] = problem{lasting{Kind: aboutDisk}, messages.Message{
 				Title: "The disk is nearly full", Text: fmt.Sprintf("%s of %s are free. Clean up, or remove what nobody needs.", text.Size(root.Available), text.Size(root.Total)), Link: "/nodes/storage",
 			}}

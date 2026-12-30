@@ -180,7 +180,7 @@ func (s *Stack) startAgent(ctx context.Context, first bool, watch func(event str
 	if err := errors.Join(os.MkdirAll(scanner.Dir, 0o700), os.WriteFile(scanner.Program(), nil, 0o600)); err != nil {
 		return err
 	}
-	messenger := messages.New(s.Store, services.Vault)
+	messenger := messages.New(s.Store, services.Vault, services.FindName)
 	messenger.HTTP = internet
 	collector := hostinfo.NewCollector()
 	recorder := &metrics.Recorder{Docker: engine, Host: collector, File: filepath.Join(dir, "load.jsonl")}
@@ -207,7 +207,7 @@ func (s *Stack) startAgent(ctx context.Context, first bool, watch func(event str
 		Signed:   &signature.Checker{Registry: hosted.Registry, Verifier: fake.Verifier},
 		VPN:      tailscale,
 		Messages: messenger,
-		Updater:  &update.Updater{Runner: host, HTTP: internet, Releases: update.Releases, StateDir: services.Dir},
+		Updater:  &update.Updater{Runner: host, HTTP: internet, Releases: update.Releases, StateDir: services.Dir, Verifier: fake.Verifier},
 		System:   node, Runner: host, Socket: s.Socket, TempDir: dir,
 		Identity: identity.NewVerifier(func(context.Context) (string, error) { return s.Identity.URL, nil }, oidc.NewRemoteKeySet(ctx, s.Identity.URL+"/.well-known/jwks.json")),
 	})
@@ -431,7 +431,8 @@ func loadOfDays(days int) []byte {
 		if at.Hour() >= 18 {
 			busy = 45
 		}
-		fmt.Fprintf(&file, `{"at":%d,"use":{"":{"cpu":%.1f,"memory":%d}}}`+"\n", at.Unix(), busy, 900_000_000+int(busy)*4_000_000)
+		fmt.Fprintf(&file, `{"at":%d,"use":{"":{"cpu":%.1f,"memory":%d},"photos-web":{"cpu":%.1f,"memory":%d},"photos-db":{"cpu":1,"memory":90000000}}}`+"\n",
+			at.Unix(), busy, 900_000_000+int(busy)*4_000_000, busy/2, 120_000_000+int(busy)*1_000_000)
 	}
 	return file.Bytes()
 }

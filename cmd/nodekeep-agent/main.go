@@ -82,6 +82,8 @@ const (
 	jobInterval = 30 * time.Second
 	// watchInterval is how often the agent looks whether there is something to tell the user.
 	watchInterval = time.Minute
+	// signInterval is how often a service hears that the node lives. The page names it too.
+	signInterval = 5 * time.Minute
 	// releaseInterval is how often the agent looks for a new version of Nodekeep.
 	releaseInterval = time.Hour
 	// followInterval bounds how long the platform has another version than the agent.
@@ -89,14 +91,14 @@ const (
 )
 
 type config struct {
-	releases    string
-	showVersion bool
+	unsignedReleases string
+	showVersion      bool
 }
 
 func parseConfig(args []string) (config, error) {
 	var cfg config
 	flags := flag.NewFlagSet("nodekeep-agent", flag.ContinueOnError)
-	flags.StringVar(&cfg.releases, "releases", update.Releases, "address of the releases of Nodekeep")
+	flags.StringVar(&cfg.unsignedReleases, "unsigned-releases", "", "for tests: take new versions from this address, whoever has built them")
 	flags.BoolVar(&cfg.showVersion, "version", false, "print version information and exit")
 	if err := flags.Parse(args); err != nil {
 		return config{}, err
@@ -177,15 +179,20 @@ func run(ctx context.Context, cfg config) error {
 			return services.Compose.ProvideLogins(ctx, "scan")
 		},
 	}
+	sigstore := signature.Sigstore(filepath.Join(stateDir, "sigstore"), &http.Client{Timeout: 10 * time.Second})
+	updater := &update.Updater{Runner: runner, HTTP: &http.Client{}, Releases: update.Releases, StateDir: stateDir, Verifier: sigstore}
+	if cfg.unsignedReleases != "" {
+		updater.Releases, updater.Unsigned = cfg.unsignedReleases, true
+	}
 	packages := debian.Packages{Runner: runner}
 	hosted := apps.New(services)
 	backups := &backup.Backups{Store: db, Docker: engine, Platform: services, Apps: hosted, Runner: runner, CacheDir: "/var/cache/nodekeep/restic"}
 	srv := agent.NewServer(agent.Options{
 		Version: version.Get(), Allowlist: allowlist,
 		Store: db, Events: bus, Changes: changes, Docker: engine, Host: collector, Platform: services, Apps: hosted, Metrics: recorder, Backups: backups,
-		Messages: messages.New(db, services.Vault), HoldTime: 3 * time.Minute,
-		Updater: &update.Updater{Runner: runner, HTTP: &http.Client{}, Releases: cfg.releases, StateDir: stateDir},
-		Scanner: scanner, Signed: &signature.Checker{Registry: hosted.Registry, Verifier: signature.Sigstore(filepath.Join(stateDir, "sigstore"), &http.Client{Timeout: 10 * time.Second})}, Packages: packages, Hardening: &hardening.Node{Runner: runner, Packages: packages}, Trial: 3 * time.Minute,
+		Messages: messages.New(db, services.Vault, services.FindName), HoldTime: 3 * time.Minute,
+		Updater: updater,
+		Scanner: scanner, Signed: &signature.Checker{Registry: hosted.Registry, Verifier: sigstore}, Packages: packages, Hardening: &hardening.Node{Runner: runner, Packages: packages}, Trial: 3 * time.Minute,
 		Firewall: &firewall.Firewall{File: filepath.Join(stateDir, "firewall.nft"), Runner: runner, Bridges: engine.Bridges, Networks: homenet.Own},
 		VPN:      vpn.Tailscale{Runner: runner, Root: "/"},
 		System:   node, Runner: runner, Socket: agentclient.DefaultSocket, TempDir: "/var/tmp",
@@ -195,6 +202,8 @@ func run(ctx context.Context, cfg config) error {
 		return fmt.Errorf("nothing performs these changes: %v", missing)
 	}
 
+	// The rest of the start can take long, and the node lives already.
+	go every(ctx, signInterval, "cannot give a sign of life", srv.SignOfLife)
 	if err := backups.CleanUp(ctx); err != nil {
 		slog.Error("cannot clean up after an interrupted backup", "error", err)
 	}

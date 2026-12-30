@@ -29,7 +29,7 @@ curl -fsSLO https://github.com/mbrosenberg/nodekeep/releases/latest/download/ins
 sudo bash install.sh
 ```
 
-The script compares the checksum of the release, installs three programs and one service, and starts the setup. The setup asks for the domain and the certificate. It then installs Docker and the platform, and ends with a link. If it stops, run `sudo nodekeepctl setup` again: it continues where it stopped.
+The script compares the checksum of the release, which detects a damaged download. To know who has built it, [check it by hand](#check-a-release-by-hand) before. The script installs three programs and one service, and starts the setup. The setup asks for the domain and the certificate. It then installs Docker and the platform, and ends with a link. If it stops, run `sudo nodekeepctl setup` again: it continues where it stopped.
 
 To answer the questions in advance, for example in a script:
 
@@ -90,7 +90,7 @@ Nodekeep encrypts the backups with a key that it has made itself, and then shows
 
 Add a second place to have both: for example, a folder of the node to go back quickly, and a bucket or a server somewhere else for the day on which the node is gone. Nodekeep copies every backup there, and catches up if the place was not there for a while.
 
-To bring something back, open an app under Backups. `Restore` brings back the whole app, next to the running one or in its place. `Show files` shows what is in the backup, to restore or download a single file, a folder, or a volume.
+The page of an app shows its last backup, and whether a test could restore it. To bring something back, open an app under Backups. `Restore` brings back the whole app, next to the running one or in its place. `Show files` shows what is in the backup, to restore or download a single file, a folder, or a volume.
 
 If the power fails in the middle of that, Nodekeep brings back the data of before when the node runs again, and starts the app. If the disk with the backups is not there, the app stays stopped and says so. Connect the disk, and press `Try again`, or wait: Nodekeep tries it again by itself.
 
@@ -106,9 +106,45 @@ If you want nobody who breaks into the node to be able to delete the backups, us
 
 Under Settings, choose whether Nodekeep reaches you on the phone, by email, or both. For the phone, install the app [ntfy](https://ntfy.sh), and subscribe to the address that Nodekeep shows. `Test` sends a message. The page lists what Nodekeep tells you about, and you can turn off each kind.
 
+A node that is down cannot say so. For that, let a service somewhere else wait for its **sign of life**: make a check at [Healthchecks.io](https://healthchecks.io), a push monitor in an [Uptime Kuma](https://uptime.kuma.pet) that runs on another machine, or anything else that takes a GET request. Enter its address on the same page. Nodekeep calls it every 5 minutes, and once when you save, so a wrong address fails at once. Tell the service to expect a call every 5 minutes, and to wait 10 more before it calls you, because a restart of the node takes a moment too. If you empty the field, the calls stop. Turn off the check at the service then as well.
+
 ## Update Nodekeep
 
 Nodekeep looks for a new version every hour. Every page says when there is one, and `Update` installs it. To look at once, press `Check` under Settings. If the new version does not work on your node, the old one comes back by itself. Your apps go on meanwhile.
+
+Nodekeep installs a version only if this repository has built it, which its signature proves. If it cannot check that, it installs nothing, and says why. Look then whether the node reaches the internet, and whether its clock is right. If it still does not work, or if the release has no right signature, check it by hand.
+
+### Check a release by hand
+
+You need the [command line of GitHub](https://cli.github.com), on the node or on another computer. No account is necessary. Download the files of the version, here for a Raspberry Pi. For a PC, write `amd64`.
+
+```bash
+version=1.18.0 architecture=arm64
+for file in install.sh checksums.txt nodekeep.sigstore.json "nodekeep_${version}_linux_$architecture.tar.gz"; do
+  curl -fsSLO "https://github.com/mbrosenberg/nodekeep/releases/download/v$version/$file"
+done
+```
+
+Then check who has built the installer and the archive, and whether they are from this version:
+
+```bash
+for file in install.sh "nodekeep_${version}_linux_$architecture.tar.gz"; do
+  gh attestation verify "$file" --bundle nodekeep.sigstore.json --repo mbrosenberg/nodekeep \
+    --signer-workflow mbrosenberg/nodekeep/.github/workflows/release.yml --format json --jq ".[].verificationResult
+      | select(.signature.certificate.sourceRepositoryRef | IN(\"refs/heads/main\", \"refs/tags/v$version\"))
+      | .statement.subject[].name | select(. == \"nodekeep_${version}_linux_$architecture.tar.gz\") | \"$file is right\""
+done
+```
+
+Only if it says `is right` for both files, install them on the node:
+
+```bash
+sudo bash install.sh --archive "nodekeep_${version}_linux_$architecture.tar.gz" --checksums checksums.txt
+```
+
+This also works over the version that runs. Press Enter when the installer asks for the domain, so that the node keeps its settings.
+
+If it does not say so, do not install anything, and [report it](../SECURITY.md#reporting-a-vulnerability).
 
 ## Move to another node, or replace a broken one
 
@@ -126,9 +162,15 @@ It asks where the backups are, and for the recovery key. Then it brings back eve
 
 Only the VPN does not come back, because the old node has its sign-in. Turn it on again, do the two steps at Tailscale, and remove the old node there.
 
+## Find something
+
+Press Ctrl K, or open More on a phone, and type a part of a name. The search finds pages, apps, containers, addresses, secrets, people, vulnerabilities, and more. It also does what the buttons do: `restart photos` offers `Restart Photos`.
+
+A log begins with its last lines. `Find in the log` looks through everything that the node still has of it, also through what the page does not show. `Download` saves the lines that you see.
+
 ## Look after the node
 
-Under Nodes, you change its name, time zone, and address, add keys for SSH, restart its services, read its log, see the health of its disks, and make space. Restart and shut it down there too. Only the power button brings it back after `Shut down`.
+Under Nodes, you change its name, time zone, and address, add keys for SSH, restart its services, read its log, see the health of its disks, and make space. The Overview says when the disk is nearly full. Restart and shut it down there too. Only the power button brings it back after `Shut down`.
 
 ## If something does not work
 

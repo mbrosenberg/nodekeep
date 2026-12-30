@@ -622,10 +622,10 @@ func (x *Environment) GetOrigin() EnvironmentOrigin {
 
 type ListSamplesRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Name of a container, or empty for the node.
-	Container string `protobuf:"bytes,1,opt,name=container,proto3" json:"container,omitempty"`
 	// How far back, up to 30. One day without it.
-	Days          int32 `protobuf:"varint,2,opt,name=days,proto3" json:"days,omitempty"`
+	Days int32 `protobuf:"varint,2,opt,name=days,proto3" json:"days,omitempty"`
+	// Names of containers, whose use is added up. Without any, it is about the node.
+	Containers    []string `protobuf:"bytes,3,rep,name=containers,proto3" json:"containers,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -660,18 +660,18 @@ func (*ListSamplesRequest) Descriptor() ([]byte, []int) {
 	return file_nodekeep_v1_container_proto_rawDescGZIP(), []int{7}
 }
 
-func (x *ListSamplesRequest) GetContainer() string {
-	if x != nil {
-		return x.Container
-	}
-	return ""
-}
-
 func (x *ListSamplesRequest) GetDays() int32 {
 	if x != nil {
 		return x.Days
 	}
 	return 0
+}
+
+func (x *ListSamplesRequest) GetContainers() []string {
+	if x != nil {
+		return x.Containers
+	}
+	return nil
 }
 
 type ListSamplesResponse struct {
@@ -720,7 +720,7 @@ func (x *ListSamplesResponse) GetSamples() []*Sample {
 	return nil
 }
 
-// Sample is the use of the node or of a container at one time.
+// Sample is the use of the node or of containers at one time.
 type Sample struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Time  *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=time,proto3" json:"time,omitempty"`
@@ -786,12 +786,19 @@ type StreamLogsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Names of the containers.
 	Containers []string `protobuf:"bytes,1,rep,name=containers,proto3" json:"containers,omitempty"`
-	// How many of the last lines to begin with, for each container.
+	// How many of the last lines that fit to begin with, up to 5000.
 	Tail int32 `protobuf:"varint,2,opt,name=tail,proto3" json:"tail,omitempty"`
 	// Instead of containers, the log of the node itself.
 	Node bool `protobuf:"varint,3,opt,name=node,proto3" json:"node,omitempty"`
 	// Only the lines of this service of the node, such as "ssh".
-	Service       string `protobuf:"bytes,4,opt,name=service,proto3" json:"service,omitempty"`
+	Service string `protobuf:"bytes,4,opt,name=service,proto3" json:"service,omitempty"`
+	// Only lines with this text, in capital or small letters. In the log of the whole node, it
+	// can also be in the name of the program.
+	Text string `protobuf:"bytes,5,opt,name=text,proto3" json:"text,omitempty"`
+	// Only lines that look like a problem.
+	Problems bool `protobuf:"varint,6,opt,name=problems,proto3" json:"problems,omitempty"`
+	// Only lines of the last hours. Zero for all that is still there.
+	Hours         int32 `protobuf:"varint,7,opt,name=hours,proto3" json:"hours,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -854,9 +861,33 @@ func (x *StreamLogsRequest) GetService() string {
 	return ""
 }
 
+func (x *StreamLogsRequest) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *StreamLogsRequest) GetProblems() bool {
+	if x != nil {
+		return x.Problems
+	}
+	return false
+}
+
+func (x *StreamLogsRequest) GetHours() int32 {
+	if x != nil {
+		return x.Hours
+	}
+	return 0
+}
+
 type StreamLogsResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Entries       []*LogEntry            `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The oldest first.
+	Entries []*LogEntry `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`
+	// Comes with the last of the lines that were there before. All others are new.
+	Past          *LogPast `protobuf:"bytes,2,opt,name=past,proto3" json:"past,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -898,6 +929,68 @@ func (x *StreamLogsResponse) GetEntries() []*LogEntry {
 	return nil
 }
 
+func (x *StreamLogsResponse) GetPast() *LogPast {
+	if x != nil {
+		return x.Past
+	}
+	return nil
+}
+
+// LogPast tells what is missing of the lines that were there before.
+type LogPast struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Whether there are more lines that fit, which are older.
+	More bool `protobuf:"varint,1,opt,name=more,proto3" json:"more,omitempty"`
+	// From when on the agent has read all lines. Absent if it did not have to stop earlier.
+	ReadSince     *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=read_since,json=readSince,proto3" json:"read_since,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LogPast) Reset() {
+	*x = LogPast{}
+	mi := &file_nodekeep_v1_container_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LogPast) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LogPast) ProtoMessage() {}
+
+func (x *LogPast) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_container_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LogPast.ProtoReflect.Descriptor instead.
+func (*LogPast) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_container_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *LogPast) GetMore() bool {
+	if x != nil {
+		return x.More
+	}
+	return false
+}
+
+func (x *LogPast) GetReadSince() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ReadSince
+	}
+	return nil
+}
+
 type LogEntry struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Time  *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=time,proto3" json:"time,omitempty"`
@@ -912,7 +1005,7 @@ type LogEntry struct {
 
 func (x *LogEntry) Reset() {
 	*x = LogEntry{}
-	mi := &file_nodekeep_v1_container_proto_msgTypes[12]
+	mi := &file_nodekeep_v1_container_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -924,7 +1017,7 @@ func (x *LogEntry) String() string {
 func (*LogEntry) ProtoMessage() {}
 
 func (x *LogEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_container_proto_msgTypes[12]
+	mi := &file_nodekeep_v1_container_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -937,7 +1030,7 @@ func (x *LogEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogEntry.ProtoReflect.Descriptor instead.
 func (*LogEntry) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_container_proto_rawDescGZIP(), []int{12}
+	return file_nodekeep_v1_container_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *LogEntry) GetTime() *timestamppb.Timestamp {
@@ -980,7 +1073,7 @@ type OpenTerminal struct {
 
 func (x *OpenTerminal) Reset() {
 	*x = OpenTerminal{}
-	mi := &file_nodekeep_v1_container_proto_msgTypes[13]
+	mi := &file_nodekeep_v1_container_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -992,7 +1085,7 @@ func (x *OpenTerminal) String() string {
 func (*OpenTerminal) ProtoMessage() {}
 
 func (x *OpenTerminal) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_container_proto_msgTypes[13]
+	mi := &file_nodekeep_v1_container_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1005,7 +1098,7 @@ func (x *OpenTerminal) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenTerminal.ProtoReflect.Descriptor instead.
 func (*OpenTerminal) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_container_proto_rawDescGZIP(), []int{13}
+	return file_nodekeep_v1_container_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *OpenTerminal) GetContainer() string {
@@ -1024,7 +1117,7 @@ type StreamTerminalRequest struct {
 
 func (x *StreamTerminalRequest) Reset() {
 	*x = StreamTerminalRequest{}
-	mi := &file_nodekeep_v1_container_proto_msgTypes[14]
+	mi := &file_nodekeep_v1_container_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1036,7 +1129,7 @@ func (x *StreamTerminalRequest) String() string {
 func (*StreamTerminalRequest) ProtoMessage() {}
 
 func (x *StreamTerminalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_container_proto_msgTypes[14]
+	mi := &file_nodekeep_v1_container_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1049,7 +1142,7 @@ func (x *StreamTerminalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamTerminalRequest.ProtoReflect.Descriptor instead.
 func (*StreamTerminalRequest) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_container_proto_rawDescGZIP(), []int{14}
+	return file_nodekeep_v1_container_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *StreamTerminalRequest) GetRunId() string {
@@ -1068,7 +1161,7 @@ type StreamTerminalResponse struct {
 
 func (x *StreamTerminalResponse) Reset() {
 	*x = StreamTerminalResponse{}
-	mi := &file_nodekeep_v1_container_proto_msgTypes[15]
+	mi := &file_nodekeep_v1_container_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1080,7 +1173,7 @@ func (x *StreamTerminalResponse) String() string {
 func (*StreamTerminalResponse) ProtoMessage() {}
 
 func (x *StreamTerminalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_container_proto_msgTypes[15]
+	mi := &file_nodekeep_v1_container_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1093,7 +1186,7 @@ func (x *StreamTerminalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamTerminalResponse.ProtoReflect.Descriptor instead.
 func (*StreamTerminalResponse) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_container_proto_rawDescGZIP(), []int{15}
+	return file_nodekeep_v1_container_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *StreamTerminalResponse) GetOutput() []byte {
@@ -1116,7 +1209,7 @@ type WriteTerminalRequest struct {
 
 func (x *WriteTerminalRequest) Reset() {
 	*x = WriteTerminalRequest{}
-	mi := &file_nodekeep_v1_container_proto_msgTypes[16]
+	mi := &file_nodekeep_v1_container_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1128,7 +1221,7 @@ func (x *WriteTerminalRequest) String() string {
 func (*WriteTerminalRequest) ProtoMessage() {}
 
 func (x *WriteTerminalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_container_proto_msgTypes[16]
+	mi := &file_nodekeep_v1_container_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1141,7 +1234,7 @@ func (x *WriteTerminalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WriteTerminalRequest.ProtoReflect.Descriptor instead.
 func (*WriteTerminalRequest) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_container_proto_rawDescGZIP(), []int{16}
+	return file_nodekeep_v1_container_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *WriteTerminalRequest) GetRunId() string {
@@ -1180,7 +1273,7 @@ type WriteTerminalResponse struct {
 
 func (x *WriteTerminalResponse) Reset() {
 	*x = WriteTerminalResponse{}
-	mi := &file_nodekeep_v1_container_proto_msgTypes[17]
+	mi := &file_nodekeep_v1_container_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1192,7 +1285,7 @@ func (x *WriteTerminalResponse) String() string {
 func (*WriteTerminalResponse) ProtoMessage() {}
 
 func (x *WriteTerminalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_container_proto_msgTypes[17]
+	mi := &file_nodekeep_v1_container_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1205,7 +1298,7 @@ func (x *WriteTerminalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WriteTerminalResponse.ProtoReflect.Descriptor instead.
 func (*WriteTerminalResponse) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_container_proto_rawDescGZIP(), []int{17}
+	return file_nodekeep_v1_container_proto_rawDescGZIP(), []int{18}
 }
 
 var File_nodekeep_v1_container_proto protoreflect.FileDescriptor
@@ -1250,26 +1343,36 @@ const file_nodekeep_v1_container_proto_rawDesc = "" +
 	"\aaddress\x18\x02 \x01(\tR\aaddress\"Y\n" +
 	"\vEnvironment\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x126\n" +
-	"\x06origin\x18\x02 \x01(\x0e2\x1e.nodekeep.v1.EnvironmentOriginR\x06origin\"F\n" +
-	"\x12ListSamplesRequest\x12\x1c\n" +
-	"\tcontainer\x18\x01 \x01(\tR\tcontainer\x12\x12\n" +
-	"\x04days\x18\x02 \x01(\x05R\x04days\"D\n" +
+	"\x06origin\x18\x02 \x01(\x0e2\x1e.nodekeep.v1.EnvironmentOriginR\x06origin\"N\n" +
+	"\x12ListSamplesRequest\x12\x12\n" +
+	"\x04days\x18\x02 \x01(\x05R\x04days\x12\x1e\n" +
+	"\n" +
+	"containers\x18\x03 \x03(\tR\n" +
+	"containersJ\x04\b\x01\x10\x02\"D\n" +
 	"\x13ListSamplesResponse\x12-\n" +
 	"\asamples\x18\x01 \x03(\v2\x13.nodekeep.v1.SampleR\asamples\"|\n" +
 	"\x06Sample\x12.\n" +
 	"\x04time\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x04time\x12\x1f\n" +
 	"\vcpu_percent\x18\x02 \x01(\x02R\n" +
 	"cpuPercent\x12!\n" +
-	"\fmemory_bytes\x18\x03 \x01(\x04R\vmemoryBytes\"u\n" +
+	"\fmemory_bytes\x18\x03 \x01(\x04R\vmemoryBytes\"\xbb\x01\n" +
 	"\x11StreamLogsRequest\x12\x1e\n" +
 	"\n" +
 	"containers\x18\x01 \x03(\tR\n" +
 	"containers\x12\x12\n" +
 	"\x04tail\x18\x02 \x01(\x05R\x04tail\x12\x12\n" +
 	"\x04node\x18\x03 \x01(\bR\x04node\x12\x18\n" +
-	"\aservice\x18\x04 \x01(\tR\aservice\"E\n" +
+	"\aservice\x18\x04 \x01(\tR\aservice\x12\x12\n" +
+	"\x04text\x18\x05 \x01(\tR\x04text\x12\x1a\n" +
+	"\bproblems\x18\x06 \x01(\bR\bproblems\x12\x14\n" +
+	"\x05hours\x18\a \x01(\x05R\x05hours\"o\n" +
 	"\x12StreamLogsResponse\x12/\n" +
-	"\aentries\x18\x01 \x03(\v2\x15.nodekeep.v1.LogEntryR\aentries\"\x80\x01\n" +
+	"\aentries\x18\x01 \x03(\v2\x15.nodekeep.v1.LogEntryR\aentries\x12(\n" +
+	"\x04past\x18\x02 \x01(\v2\x14.nodekeep.v1.LogPastR\x04past\"X\n" +
+	"\aLogPast\x12\x12\n" +
+	"\x04more\x18\x01 \x01(\bR\x04more\x129\n" +
+	"\n" +
+	"read_since\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\treadSince\"\x80\x01\n" +
 	"\bLogEntry\x12.\n" +
 	"\x04time\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x04time\x12\x16\n" +
 	"\x06source\x18\x02 \x01(\tR\x06source\x12\x12\n" +
@@ -1310,7 +1413,7 @@ func file_nodekeep_v1_container_proto_rawDescGZIP() []byte {
 }
 
 var file_nodekeep_v1_container_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_nodekeep_v1_container_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
+var file_nodekeep_v1_container_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
 var file_nodekeep_v1_container_proto_goTypes = []any{
 	(ProblemSolution)(0),           // 0: nodekeep.v1.ProblemSolution
 	(EnvironmentOrigin)(0),         // 1: nodekeep.v1.EnvironmentOrigin
@@ -1326,18 +1429,19 @@ var file_nodekeep_v1_container_proto_goTypes = []any{
 	(*Sample)(nil),                 // 11: nodekeep.v1.Sample
 	(*StreamLogsRequest)(nil),      // 12: nodekeep.v1.StreamLogsRequest
 	(*StreamLogsResponse)(nil),     // 13: nodekeep.v1.StreamLogsResponse
-	(*LogEntry)(nil),               // 14: nodekeep.v1.LogEntry
-	(*OpenTerminal)(nil),           // 15: nodekeep.v1.OpenTerminal
-	(*StreamTerminalRequest)(nil),  // 16: nodekeep.v1.StreamTerminalRequest
-	(*StreamTerminalResponse)(nil), // 17: nodekeep.v1.StreamTerminalResponse
-	(*WriteTerminalRequest)(nil),   // 18: nodekeep.v1.WriteTerminalRequest
-	(*WriteTerminalResponse)(nil),  // 19: nodekeep.v1.WriteTerminalResponse
-	(*Container)(nil),              // 20: nodekeep.v1.Container
-	(*timestamppb.Timestamp)(nil),  // 21: google.protobuf.Timestamp
+	(*LogPast)(nil),                // 14: nodekeep.v1.LogPast
+	(*LogEntry)(nil),               // 15: nodekeep.v1.LogEntry
+	(*OpenTerminal)(nil),           // 16: nodekeep.v1.OpenTerminal
+	(*StreamTerminalRequest)(nil),  // 17: nodekeep.v1.StreamTerminalRequest
+	(*StreamTerminalResponse)(nil), // 18: nodekeep.v1.StreamTerminalResponse
+	(*WriteTerminalRequest)(nil),   // 19: nodekeep.v1.WriteTerminalRequest
+	(*WriteTerminalResponse)(nil),  // 20: nodekeep.v1.WriteTerminalResponse
+	(*Container)(nil),              // 21: nodekeep.v1.Container
+	(*timestamppb.Timestamp)(nil),  // 22: google.protobuf.Timestamp
 }
 var file_nodekeep_v1_container_proto_depIdxs = []int32{
-	20, // 0: nodekeep.v1.GetContainerResponse.container:type_name -> nodekeep.v1.Container
-	21, // 1: nodekeep.v1.GetContainerResponse.start_time:type_name -> google.protobuf.Timestamp
+	21, // 0: nodekeep.v1.GetContainerResponse.container:type_name -> nodekeep.v1.Container
+	22, // 1: nodekeep.v1.GetContainerResponse.start_time:type_name -> google.protobuf.Timestamp
 	4,  // 2: nodekeep.v1.GetContainerResponse.problem:type_name -> nodekeep.v1.Problem
 	5,  // 3: nodekeep.v1.GetContainerResponse.isolation:type_name -> nodekeep.v1.IsolationCheck
 	6,  // 4: nodekeep.v1.GetContainerResponse.mounts:type_name -> nodekeep.v1.Mount
@@ -1346,14 +1450,16 @@ var file_nodekeep_v1_container_proto_depIdxs = []int32{
 	0,  // 7: nodekeep.v1.Problem.solution:type_name -> nodekeep.v1.ProblemSolution
 	1,  // 8: nodekeep.v1.Environment.origin:type_name -> nodekeep.v1.EnvironmentOrigin
 	11, // 9: nodekeep.v1.ListSamplesResponse.samples:type_name -> nodekeep.v1.Sample
-	21, // 10: nodekeep.v1.Sample.time:type_name -> google.protobuf.Timestamp
-	14, // 11: nodekeep.v1.StreamLogsResponse.entries:type_name -> nodekeep.v1.LogEntry
-	21, // 12: nodekeep.v1.LogEntry.time:type_name -> google.protobuf.Timestamp
-	13, // [13:13] is the sub-list for method output_type
-	13, // [13:13] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	22, // 10: nodekeep.v1.Sample.time:type_name -> google.protobuf.Timestamp
+	15, // 11: nodekeep.v1.StreamLogsResponse.entries:type_name -> nodekeep.v1.LogEntry
+	14, // 12: nodekeep.v1.StreamLogsResponse.past:type_name -> nodekeep.v1.LogPast
+	22, // 13: nodekeep.v1.LogPast.read_since:type_name -> google.protobuf.Timestamp
+	22, // 14: nodekeep.v1.LogEntry.time:type_name -> google.protobuf.Timestamp
+	15, // [15:15] is the sub-list for method output_type
+	15, // [15:15] is the sub-list for method input_type
+	15, // [15:15] is the sub-list for extension type_name
+	15, // [15:15] is the sub-list for extension extendee
+	0,  // [0:15] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_container_proto_init() }
@@ -1368,7 +1474,7 @@ func file_nodekeep_v1_container_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_nodekeep_v1_container_proto_rawDesc), len(file_nodekeep_v1_container_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   18,
+			NumMessages:   19,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

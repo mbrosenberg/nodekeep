@@ -103,7 +103,7 @@ export const NodekeepService: GenService<{
     output: typeof GetContainerResponseSchema;
   },
   /**
-   * ListSamples returns how busy a container or the node was.
+   * ListSamples returns how busy containers or the node were.
    *
    * @generated from rpc nodekeep.v1.NodekeepService.ListSamples
    */

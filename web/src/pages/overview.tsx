@@ -10,6 +10,7 @@ import { Empty, Load, Page, Section } from '../ui/parts'
 import type { Tone } from '../ui/tone'
 import { toneTexts } from '../ui/tone'
 import { stateOf } from './container-state'
+import { DiskNote } from './disk-note'
 import { Exposure } from './exposure'
 import { FirstSteps } from './first-steps'
 import { Entry } from './history'
@@ -30,6 +31,7 @@ export function OverviewPage() {
       <MovedNote />
       <FirstSteps />
       <RestartNote />
+      <DiskNote />
       <Strip />
       <Exposure />
       <Usage limit={node?.memoryBytes} />

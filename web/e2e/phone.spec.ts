@@ -16,6 +16,54 @@ test('restarts an app on a phone', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'History' })).toBeVisible()
 })
 
+test('has one row of buttons for an app, with the others behind one more', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await scan(page)
+  await page.goto('/apps/photos')
+  const header = page.getByRole('main').locator('header')
+  const [more, stop] = [header.getByRole('button', { name: 'More for Photos' }), header.getByRole('button', { name: 'Stop Photos' })]
+  const tops = async () => new Set(await header.locator('button:visible, a:visible').evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().top)))
+  await expect(header.getByRole('button', { name: 'Update Photos' })).toBeVisible()
+  expect((await tops()).size).toBe(1)
+  await expect(stop).toBeHidden()
+
+  await more.press('Enter')
+  await expect(more).toHaveAttribute('aria-expanded', 'true')
+  await page.keyboard.press('Tab')
+  await expect(header.getByRole('button', { name: 'Check for new versions' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(more).toBeFocused()
+  await expect(stop).toBeHidden()
+  await more.tap()
+  await expect(stop).toBeInViewport({ ratio: 1 })
+  await page.getByRole('heading', { name: 'Containers' }).tap()
+  await expect(stop).toBeHidden()
+})
+
+test('shows the risk of an app and its buttons next to its state', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await scan(page)
+  await page.goto('/apps')
+  const row = page.getByRole('row', { name: /^Photos/ })
+  const boxes = [row.getByText('healthy'), row.getByRole('link', { name: 'Vulnerabilities of Photos' }), row.getByRole('button', { name: 'Restart Photos' }), row.getByRole('button', { name: 'Stop Photos' })]
+  const middles: number[] = []
+  for (const part of boxes) {
+    await expect(part).toBeVisible()
+    const box = await part.boundingBox()
+    middles.push(box ? box.y + box.height / 2 : 0)
+  }
+  expect(Math.max(...middles) - Math.min(...middles)).toBeLessThan(10)
+})
+
+test('wraps the lines of a log on a phone', async ({ page }) => {
+  // Here, each of the lines is too long.
+  await page.setViewportSize({ width: 300, height: 844 })
+  await signIn(page, '/apps/photos/logs')
+  const log = page.getByRole('list', { name: 'Log' })
+  await expect(log.getByText('Listening on port 8080').first()).toBeVisible()
+  expect(await log.evaluate((list) => list.scrollWidth - list.clientWidth)).toBeLessThanOrEqual(0)
+})
+
 test('no page is wider than a phone', async ({ page }) => {
   await scan(page)
   for (const path of [

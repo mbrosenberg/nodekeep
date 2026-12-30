@@ -106,11 +106,16 @@ function lookOf(word: Word, className: string, quiet = false) {
   return `${base} ${looks[(quiet ? undefined : styleOf(word).look) ?? 'secondary']} ${className}`
 }
 
-function Face({ word }: { word: Word }) {
+/** The sign on the button with a word, if it has one. */
+export function Sign({ word }: { word: Word }) {
   const { icon } = styleOf(word)
+  return icon && <Icon name={icon} size={15} />
+}
+
+function Face({ word }: { word: Word }) {
   return (
     <>
-      {icon && <Icon name={icon} size={15} />}
+      <Sign word={word} />
       {word}
     </>
   )

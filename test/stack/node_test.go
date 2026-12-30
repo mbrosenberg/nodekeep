@@ -271,8 +271,8 @@ func TestFollowAddressAfterRestart(t *testing.T) {
 
 func TestLoad(t *testing.T) {
 	_, b := admin(t)
-	samples := func(days int32) []*nodekeepv1.Sample {
-		response, err := b.api.ListSamples(b.Context(), connect.NewRequest(&nodekeepv1.ListSamplesRequest{Days: days}))
+	samples := func(days int32, containers ...string) []*nodekeepv1.Sample {
+		response, err := b.api.ListSamples(b.Context(), connect.NewRequest(&nodekeepv1.ListSamplesRequest{Days: days, Containers: containers}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -291,5 +291,16 @@ func TestLoad(t *testing.T) {
 		if since := time.Since(got[0].GetTime().AsTime()); since > time.Duration(want)*24*time.Hour+time.Minute || since < time.Duration(want)*24*time.Hour-2*time.Hour {
 			t.Errorf("the samples of %d days begin %v ago, want %d days", days, since, want)
 		}
+	}
+	app, web, database := samples(7, "photos-web", "photos-db"), samples(7, "photos-web"), samples(7, "photos-db")
+	if len(app) == 0 || app[0].GetMemoryBytes() != web[0].GetMemoryBytes()+database[0].GetMemoryBytes() || app[0].GetCpuPercent() != web[0].GetCpuPercent()+database[0].GetCpuPercent() {
+		t.Errorf("an app has used %v, want the sum of %v and %v", app, web, database)
+	}
+	load, err := b.api.GetLoad(b.Context(), connect.NewRequest(&nodekeepv1.GetLoadRequest{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if full := load.Msg.GetNearlyFull(); full <= 0.5 || full >= 1 {
+		t.Errorf("a disk is nearly full from %v on", full)
 	}
 }

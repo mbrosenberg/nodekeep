@@ -6,7 +6,7 @@ import "google/protobuf/timestamp.proto";
 
 option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
 
-// MessageSettings say where messages go, and about what.
+// MessageSettings say where messages go, and about what, and who expects a sign of life.
 message MessageSettings {
   // Address of a topic of ntfy, for push messages. Empty for none.
   string push_address = 1;
@@ -14,6 +14,8 @@ message MessageSettings {
   EmailServer email = 2;
   // Names of the kinds that the user does not want.
   repeated string muted = 3;
+  // Address of a service that tells the user if the calls of the node stop. Empty for none.
+  string sign_of_life_address = 4;
 }
 
 // EmailServer sends messages by email.
@@ -27,7 +29,8 @@ message EmailServer {
   string to = 5;
 }
 
-// SetMessages replaces the settings. Without a place in them, no messages are sent any more.
+// SetMessages replaces the settings. Without a place in them, no messages are sent any more,
+// and without an address for it, nobody gets a sign of life.
 message SetMessages {
   MessageSettings settings = 1;
   // Empty to keep the ones from before, as long as the server is the same.
@@ -54,6 +57,9 @@ message GetMessagesResponse {
   google.protobuf.Timestamp problem_time = 6;
   // Address of a new topic that nobody can guess.
   string free_push_address = 7;
+  // Why the service has not taken a sign of life, and since when. Empty if it has.
+  string sign_of_life_problem = 8;
+  google.protobuf.Timestamp sign_of_life_problem_time = 9;
 }
 
 message MessageKind {

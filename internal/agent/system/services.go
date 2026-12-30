@@ -249,6 +249,18 @@ type Entry struct {
 	Program string
 	Text    string
 	Problem bool
+	// Cursor is its place in the log.
+	Cursor string
+}
+
+// LogQuery chooses lines of the log of the node.
+type LogQuery struct {
+	// Service is the only one whose lines count, unless it is empty.
+	Service string
+	// Problems leaves out what is not even a warning.
+	Problems bool
+	// Since leaves out what is older, unless it is zero.
+	Since time.Time
 }
 
 // maxEntry bounds what journalctl writes for one line of the log.
@@ -257,20 +269,52 @@ const maxEntry = 64 << 10
 // problemPriority is that of a warning. What is worse has a lower one.
 const problemPriority = 4
 
-// Log calls yield for the last lines of the log, and for each new one until ctx is done.
-// Without a service, it is that of the whole node.
-func (s *System) Log(ctx context.Context, service string, tail int, yield func(Entry)) error {
+// OldLog calls yield for the lines that the log has, the newest first, until it returns false.
+func (s *System) OldLog(ctx context.Context, q LogQuery, yield func(Entry) bool) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	enough := false
+	err := s.readLog(ctx, q, []string{"--reverse"}, func(entry Entry) {
+		if !enough && !yield(entry) {
+			enough = true
+			cancel()
+		}
+	})
+	if enough {
+		return nil
+	}
+	return err
+}
+
+// NewLog calls yield for each line that the log gets after the one with the cursor, until ctx
+// is done. Without a cursor, it begins at the time of the query.
+func (s *System) NewLog(ctx context.Context, q LogQuery, cursor string, yield func(Entry)) error {
+	args := []string{"--follow", "--no-tail"}
+	if cursor != "" {
+		args, q.Since = append(args, "--after-cursor="+cursor), time.Time{}
+	}
+	return s.readLog(ctx, q, args, yield)
+}
+
+func (s *System) readLog(ctx context.Context, q LogQuery, args []string, yield func(Entry)) error {
 	// Without "--all", a line with more than 4 KB comes without its text.
-	args := []string{"journalctl", "--all", "--follow", "--lines=" + strconv.Itoa(tail), "--no-pager", "--output=json", "--output-fields=MESSAGE,PRIORITY,SYSLOG_IDENTIFIER"}
-	if service != "" {
-		if !validService.MatchString(service) {
+	args = append([]string{"journalctl", "--all", "--no-pager", "--output=json", "--output-fields=MESSAGE,PRIORITY,SYSLOG_IDENTIFIER"}, args...)
+	if q.Service != "" {
+		if !validService.MatchString(q.Service) {
 			return errNoService
 		}
-		args = append(args, "--unit="+service+serviceSuffix)
+		args = append(args, "--unit="+q.Service+serviceSuffix)
+	}
+	if q.Problems {
+		args = append(args, "--priority="+strconv.Itoa(problemPriority))
+	}
+	if !q.Since.IsZero() {
+		args = append(args, "--since=@"+strconv.FormatInt(q.Since.Unix(), 10))
 	}
 	return s.Runner.Stream(ctx, command.Command{Args: args, Timeout: 24 * time.Hour, MaxLine: maxEntry}, func(line string) {
 		var record struct {
 			Time     string          `json:"__REALTIME_TIMESTAMP"`
+			Cursor   string          `json:"__CURSOR"`
 			Priority string          `json:"PRIORITY"`
 			Program  string          `json:"SYSLOG_IDENTIFIER"`
 			Message  json.RawMessage `json:"MESSAGE"`
@@ -278,7 +322,7 @@ func (s *System) Log(ctx context.Context, service string, tail int, yield func(E
 		if json.Unmarshal([]byte(line), &record) != nil {
 			return // Such as a line that was cut.
 		}
-		entry := Entry{Program: record.Program}
+		entry := Entry{Program: record.Program, Cursor: record.Cursor}
 		if json.Unmarshal(record.Message, &entry.Text) != nil {
 			var raw []byte // A text with special characters is a list of numbers.
 			if json.Unmarshal(record.Message, &raw) != nil {

@@ -225,7 +225,7 @@ type NodekeepServiceClient interface {
 	ListWorkloads(context.Context, *connect.Request[v1.ListWorkloadsRequest]) (*connect.Response[v1.ListWorkloadsResponse], error)
 	// GetContainer describes one container.
 	GetContainer(context.Context, *connect.Request[v1.GetContainerRequest]) (*connect.Response[v1.GetContainerResponse], error)
-	// ListSamples returns how busy a container or the node was.
+	// ListSamples returns how busy containers or the node were.
 	ListSamples(context.Context, *connect.Request[v1.ListSamplesRequest]) (*connect.Response[v1.ListSamplesResponse], error)
 	// StreamLogs returns what containers or the services of the node write, and follows it.
 	StreamLogs(context.Context, *connect.Request[v1.StreamLogsRequest]) (*connect.ServerStreamForClient[v1.StreamLogsResponse], error)
@@ -1107,7 +1107,7 @@ type NodekeepServiceHandler interface {
 	ListWorkloads(context.Context, *connect.Request[v1.ListWorkloadsRequest]) (*connect.Response[v1.ListWorkloadsResponse], error)
 	// GetContainer describes one container.
 	GetContainer(context.Context, *connect.Request[v1.GetContainerRequest]) (*connect.Response[v1.GetContainerResponse], error)
-	// ListSamples returns how busy a container or the node was.
+	// ListSamples returns how busy containers or the node were.
 	ListSamples(context.Context, *connect.Request[v1.ListSamplesRequest]) (*connect.Response[v1.ListSamplesResponse], error)
 	// StreamLogs returns what containers or the services of the node write, and follows it.
 	StreamLogs(context.Context, *connect.Request[v1.StreamLogsRequest], *connect.ServerStream[v1.StreamLogsResponse]) error

@@ -282,5 +282,6 @@ func (s *service) GetLoad(ctx context.Context, _ *connect.Request[nodekeepv1.Get
 		MemoryTotalBytes: status.Memory.Total,
 		DiskUsedBytes:    status.Root.Total - status.Root.Available, DiskTotalBytes: status.Root.Total,
 		TemperatureCelsius: status.Temperature,
+		NearlyFull:         nearlyFull,
 	}), nil
 }

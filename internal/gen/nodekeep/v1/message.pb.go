@@ -22,7 +22,7 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// MessageSettings say where messages go, and about what.
+// MessageSettings say where messages go, and about what, and who expects a sign of life.
 type MessageSettings struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Address of a topic of ntfy, for push messages. Empty for none.
@@ -30,9 +30,11 @@ type MessageSettings struct {
 	// Absent for no emails.
 	Email *EmailServer `protobuf:"bytes,2,opt,name=email,proto3" json:"email,omitempty"`
 	// Names of the kinds that the user does not want.
-	Muted         []string `protobuf:"bytes,3,rep,name=muted,proto3" json:"muted,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Muted []string `protobuf:"bytes,3,rep,name=muted,proto3" json:"muted,omitempty"`
+	// Address of a service that tells the user if the calls of the node stop. Empty for none.
+	SignOfLifeAddress string `protobuf:"bytes,4,opt,name=sign_of_life_address,json=signOfLifeAddress,proto3" json:"sign_of_life_address,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *MessageSettings) Reset() {
@@ -84,6 +86,13 @@ func (x *MessageSettings) GetMuted() []string {
 		return x.Muted
 	}
 	return nil
+}
+
+func (x *MessageSettings) GetSignOfLifeAddress() string {
+	if x != nil {
+		return x.SignOfLifeAddress
+	}
+	return ""
 }
 
 // EmailServer sends messages by email.
@@ -165,7 +174,8 @@ func (x *EmailServer) GetTo() string {
 	return ""
 }
 
-// SetMessages replaces the settings. Without a place in them, no messages are sent any more.
+// SetMessages replaces the settings. Without a place in them, no messages are sent any more,
+// and without an address for it, nobody gets a sign of life.
 type SetMessages struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	Settings *MessageSettings       `protobuf:"bytes,1,opt,name=settings,proto3" json:"settings,omitempty"`
@@ -328,8 +338,11 @@ type GetMessagesResponse struct {
 	ProblemTime *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=problem_time,json=problemTime,proto3" json:"problem_time,omitempty"`
 	// Address of a new topic that nobody can guess.
 	FreePushAddress string `protobuf:"bytes,7,opt,name=free_push_address,json=freePushAddress,proto3" json:"free_push_address,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Why the service has not taken a sign of life, and since when. Empty if it has.
+	SignOfLifeProblem     string                 `protobuf:"bytes,8,opt,name=sign_of_life_problem,json=signOfLifeProblem,proto3" json:"sign_of_life_problem,omitempty"`
+	SignOfLifeProblemTime *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=sign_of_life_problem_time,json=signOfLifeProblemTime,proto3" json:"sign_of_life_problem_time,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *GetMessagesResponse) Reset() {
@@ -411,6 +424,20 @@ func (x *GetMessagesResponse) GetFreePushAddress() string {
 	return ""
 }
 
+func (x *GetMessagesResponse) GetSignOfLifeProblem() string {
+	if x != nil {
+		return x.SignOfLifeProblem
+	}
+	return ""
+}
+
+func (x *GetMessagesResponse) GetSignOfLifeProblemTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.SignOfLifeProblemTime
+	}
+	return nil
+}
+
 type MessageKind struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
@@ -476,11 +503,12 @@ var File_nodekeep_v1_message_proto protoreflect.FileDescriptor
 
 const file_nodekeep_v1_message_proto_rawDesc = "" +
 	"\n" +
-	"\x19nodekeep/v1/message.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"z\n" +
+	"\x19nodekeep/v1/message.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xab\x01\n" +
 	"\x0fMessageSettings\x12!\n" +
 	"\fpush_address\x18\x01 \x01(\tR\vpushAddress\x12.\n" +
 	"\x05email\x18\x02 \x01(\v2\x18.nodekeep.v1.EmailServerR\x05email\x12\x14\n" +
-	"\x05muted\x18\x03 \x03(\tR\x05muted\"m\n" +
+	"\x05muted\x18\x03 \x03(\tR\x05muted\x12/\n" +
+	"\x14sign_of_life_address\x18\x04 \x01(\tR\x11signOfLifeAddress\"m\n" +
 	"\vEmailServer\x12\x12\n" +
 	"\x04host\x18\x01 \x01(\tR\x04host\x12\x12\n" +
 	"\x04port\x18\x02 \x01(\x05R\x04port\x12\x12\n" +
@@ -495,7 +523,7 @@ const file_nodekeep_v1_message_proto_rawDesc = "" +
 	"\vSendMessage\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\"\x14\n" +
-	"\x12GetMessagesRequest\"\xd8\x02\n" +
+	"\x12GetMessagesRequest\"\xdf\x03\n" +
 	"\x13GetMessagesResponse\x128\n" +
 	"\bsettings\x18\x01 \x01(\v2\x1c.nodekeep.v1.MessageSettingsR\bsettings\x12$\n" +
 	"\x0ehas_push_token\x18\x02 \x01(\bR\fhasPushToken\x12,\n" +
@@ -503,7 +531,9 @@ const file_nodekeep_v1_message_proto_rawDesc = "" +
 	"\x05kinds\x18\x04 \x03(\v2\x18.nodekeep.v1.MessageKindR\x05kinds\x12\x18\n" +
 	"\aproblem\x18\x05 \x01(\tR\aproblem\x12=\n" +
 	"\fproblem_time\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\vproblemTime\x12*\n" +
-	"\x11free_push_address\x18\a \x01(\tR\x0ffreePushAddress\"K\n" +
+	"\x11free_push_address\x18\a \x01(\tR\x0ffreePushAddress\x12/\n" +
+	"\x14sign_of_life_problem\x18\b \x01(\tR\x11signOfLifeProblem\x12T\n" +
+	"\x19sign_of_life_problem_time\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\x15signOfLifeProblemTime\"K\n" +
 	"\vMessageKind\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x12\n" +
@@ -538,11 +568,12 @@ var file_nodekeep_v1_message_proto_depIdxs = []int32{
 	0, // 2: nodekeep.v1.GetMessagesResponse.settings:type_name -> nodekeep.v1.MessageSettings
 	6, // 3: nodekeep.v1.GetMessagesResponse.kinds:type_name -> nodekeep.v1.MessageKind
 	7, // 4: nodekeep.v1.GetMessagesResponse.problem_time:type_name -> google.protobuf.Timestamp
-	5, // [5:5] is the sub-list for method output_type
-	5, // [5:5] is the sub-list for method input_type
-	5, // [5:5] is the sub-list for extension type_name
-	5, // [5:5] is the sub-list for extension extendee
-	0, // [0:5] is the sub-list for field type_name
+	7, // 5: nodekeep.v1.GetMessagesResponse.sign_of_life_problem_time:type_name -> google.protobuf.Timestamp
+	6, // [6:6] is the sub-list for method output_type
+	6, // [6:6] is the sub-list for method input_type
+	6, // [6:6] is the sub-list for extension type_name
+	6, // [6:6] is the sub-list for extension extendee
+	0, // [0:6] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_message_proto_init() }

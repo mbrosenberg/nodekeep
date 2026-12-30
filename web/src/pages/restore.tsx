@@ -10,7 +10,7 @@ import { bytes, when } from '../ui/format'
 import { Columns, Empty, Facts, Lines, Load, Page, Section } from '../ui/parts'
 import { usePropose } from '../ui/propose'
 import { useShow } from '../ui/way-back'
-import { useBackups } from './use-backups'
+import { testOf, useBackups } from './use-backups'
 
 export function RestorePage() {
   const { name } = useParams({ from: '/backups/$name' })
@@ -87,7 +87,6 @@ function Restore({ item }: { item: BackupItem }) {
 
 const installCommand = 'curl -fsSL https://github.com/mbrosenberg/nodekeep/releases/latest/download/install.sh | sudo bash -s -- --restore'
 
-const testOf = (backup: Backup) => (backup.testProblem ? `Failed: ${backup.testProblem}` : backup.testTime ? `Restored and compared ${when(backup.testTime)}` : 'Not tested yet')
 const noteOf = (backup: Backup) => [backup.beforeChange && 'Made before a change', backup.testProblem ? 'Test failed' : backup.testTime && 'Tested'].filter(Boolean).join(', ')
 
 /** What the next backups of an app contain. */

@@ -17,10 +17,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sigstore/sigstore-go/pkg/verify"
+
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 	"github.com/mbrosenberg/nodekeep/internal/agent/debian"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/rest"
+	"github.com/mbrosenberg/nodekeep/internal/agent/signature"
 )
 
 const (
@@ -30,12 +33,19 @@ const (
 	// script replaces the programs while the agent does not run. Each release has its own, so
 	// that it can bring what the one before does not know.
 	script = "deploy/update.sh"
-	// maxFile bounds the archive and each file in it.
+	// signatureFile says which files the release workflow has built. All of them share it.
+	signatureFile = "nodekeep.sigstore.json"
+	// maxFile bounds the archive and each file in it, and maxNote the files about it.
 	maxFile = 200 << 20
+	maxNote = 1 << 20
 	timeout = 30 * time.Minute
 	// answerTimeout is how long the page with the releases may take to answer.
 	answerTimeout = 30 * time.Second
 )
+
+// workflow is the only one that builds releases. Every node keeps to this until its next
+// update, so nothing of it may change from one release to the next.
+var workflow = signature.Workflow{Repository: "https://github.com/mbrosenberg/nodekeep", ID: "1515805627", File: ".github/workflows/release.yml"}
 
 // needed are files that every release has.
 var needed = []string{"nodekeep-agent", "nodekeep-server", "nodekeepctl", "deploy/nodekeep-agent.service", script}
@@ -53,7 +63,14 @@ func Newer(release, than string) bool {
 	return debian.Compare(release, strings.Replace(than, "-", "~", 1)) > 0
 }
 
-var errNoAnswer = fault.New("The page with the releases of Nodekeep does not answer.")
+// look says what is wrong most often. With a wrong clock, no certificate counts.
+const look = "Look whether the node reaches the internet and whether its clock is right"
+
+var (
+	errNoAnswer = fault.New("The page with the releases of Nodekeep does not answer. " + look + ".")
+	errUnsigned = fault.New("The release has no right signature, so somebody else may have built it. Nothing was installed. " +
+		"Do not install it in another way before you have checked it by hand. The installation guide says how.")
+)
 
 // Updater replaces Nodekeep.
 type Updater struct {
@@ -61,6 +78,10 @@ type Updater struct {
 	HTTP   *http.Client
 	// Releases is the address of the releases.
 	Releases string
+	// Verifier returns what knows whose certificates and logs count.
+	Verifier func() (*verify.Verifier, error)
+	// Unsigned accepts releases that nobody has signed. It is for tests, which have releases of their own.
+	Unsigned bool
 	// StateDir has the database. The new release, and the one from before, are in a directory
 	// below it.
 	StateDir string
@@ -113,16 +134,18 @@ func (u *Updater) Download(ctx context.Context, version string, log func(string)
 	name := fmt.Sprintf("nodekeep_%s_linux_%s.tar.gz", version, runtime.GOARCH)
 	address := u.Releases + "/download/v" + version + "/"
 	log("Download " + address + name)
-	archive, list := filepath.Join(u.dir(), name), filepath.Join(u.dir(), "checksums.txt")
-	sum, err := u.fetch(ctx, address, archive)
+	archive := filepath.Join(u.dir(), name)
+	sum, err := u.fetch(ctx, address, archive, maxFile)
 	if err != nil {
 		return err
 	}
-	if _, err := u.fetch(ctx, address, list); err != nil {
+	if err := u.compare(ctx, address, name, sum); err != nil {
 		return err
 	}
-	if err := verify(list, name, sum); err != nil {
-		return err
+	if !u.Unsigned {
+		if err := u.checkSignature(ctx, address, name, sum, version, log); err != nil {
+			return err
+		}
 	}
 	if err := errors.Join(extract(archive, fresh), os.Remove(archive)); err != nil {
 		return err
@@ -138,21 +161,33 @@ func (u *Updater) Download(ctx context.Context, version string, log func(string)
 }
 
 // fetch downloads the file of a release that has the same name.
-func (u *Updater) fetch(ctx context.Context, address, file string) (sum string, err error) {
+func (u *Updater) fetch(ctx context.Context, address, file string, limit int64) (sum string, err error) {
 	name := filepath.Base(file)
-	sum, err = rest.Download(ctx, u.HTTP, address+name, file, maxFile)
+	sum, err = rest.Download(ctx, u.HTTP, address+name, file, limit)
 	switch {
 	case errors.Is(err, rest.ErrUnreachable):
 		return "", errNoAnswer
+	case errors.Is(err, rest.ErrMissing) && name == signatureFile:
+		return "", errUnsigned
 	case errors.Is(err, rest.ErrMissing):
-		return "", fault.Newf("The release does not have the file %s.", name)
+		return "", fault.Newf("The release does not have the file %s. Nothing was installed.", name)
 	}
 	return sum, err
 }
 
-// verify compares a checksum with the one in the list of the release.
-func verify(list, name, sum string) error {
-	content, err := os.ReadFile(list)
+// read downloads a small file of a release that says something about the others.
+func (u *Updater) read(ctx context.Context, address, name string) ([]byte, error) {
+	file := filepath.Join(u.dir(), name)
+	if _, err := u.fetch(ctx, address, file, maxNote); err != nil {
+		return nil, err
+	}
+	return os.ReadFile(file)
+}
+
+// compare compares a checksum with the one in the list of the release, to detect a damaged
+// download.
+func (u *Updater) compare(ctx context.Context, address, name, sum string) error {
+	content, err := u.read(ctx, address, "checksums.txt")
 	if err != nil {
 		return err
 	}
@@ -162,6 +197,27 @@ func verify(list, name, sum string) error {
 		}
 	}
 	return fault.New("The checksum of the release is wrong. Nothing was installed.")
+}
+
+// checkSignature checks that the release workflow has built an archive, from the main branch
+// or from the tag of the version.
+func (u *Updater) checkSignature(ctx context.Context, address, name, sum, version string, log func(string)) error {
+	signed, err := u.read(ctx, address, signatureFile)
+	if err != nil {
+		return err
+	}
+	verifier, err := u.Verifier()
+	if err != nil {
+		return fault.Newf("Nodekeep cannot check who has built this release, because %w. Nothing was installed. "+look+
+			", and try again in some minutes. The installation guide says how to check and install a release by hand.", err)
+	}
+	commit, err := workflow.Built(verifier, signed, name, sum, "refs/heads/main", "refs/tags/v"+version)
+	if err != nil {
+		log("The signature is not right: " + err.Error())
+		return errUnsigned
+	}
+	log("The release workflow of Nodekeep has built it from the commit " + commit)
+	return nil
 }
 
 // extract unpacks a release into a directory. No file ends up outside of it.

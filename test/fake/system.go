@@ -167,9 +167,19 @@ func (h *Host) logSize(args []string) []byte {
 	return []byte("Archived and active journals take up " + size + " in the file system.\n")
 }
 
-// journal writes a few lines into the log of the node, and waits like a program that
-// follows it.
+// journal writes the lines of the log of the node that the arguments choose. If they say so, it
+// waits for more, but there are none.
 func journal(ctx context.Context, args []string, yield func(string)) error {
+	value := func(option string) string {
+		for _, arg := range args {
+			if value, ok := strings.CutPrefix(arg, option+"="); ok {
+				return value
+			}
+		}
+		return ""
+	}
+	var chosen []string
+	since, _ := strconv.ParseInt(strings.TrimPrefix(value("--since"), "@"), 10, 64)
 	for i, line := range []struct{ program, unit, priority, text string }{
 		{"kernel", "", "6", "EXT4-fs (nvme0n1p1): mounted filesystem"},
 		{"sshd", "ssh", "6", "Server listening on 0.0.0.0 port 22."},
@@ -177,17 +187,28 @@ func journal(ctx context.Context, args []string, yield func(string)) error {
 		{"fancontrol", "fancontrol", "3", "There is no fan."},
 		{"sshd", "ssh", "6", "Accepted publickey for alex from 192.168.1.40"},
 	} {
-		if unit := args[len(args)-1]; strings.HasPrefix(unit, "--unit=") && unit != "--unit="+line.unit+".service" {
+		at, cursor := time.Now().Add(time.Duration(i-60)*time.Second), strconv.Itoa(i)
+		if unit := value("--unit"); unit != "" && unit != line.unit+".service" ||
+			value("--priority") != "" && line.priority > value("--priority") || at.Unix() < since || cursor <= value("--after-cursor") {
 			continue
 		}
 		data, err := json.Marshal(map[string]string{
-			"__REALTIME_TIMESTAMP": strconv.FormatInt(time.Now().Add(time.Duration(i-60)*time.Second).UnixMicro(), 10),
-			"MESSAGE":              line.text, "PRIORITY": line.priority, "SYSLOG_IDENTIFIER": line.program,
+			"__REALTIME_TIMESTAMP": strconv.FormatInt(at.UnixMicro(), 10), "__CURSOR": cursor,
+			"MESSAGE": line.text, "PRIORITY": line.priority, "SYSLOG_IDENTIFIER": line.program,
 		})
 		if err != nil {
 			return err
 		}
-		yield(string(data))
+		chosen = append(chosen, string(data))
+	}
+	if slices.Contains(args, "--reverse") {
+		slices.Reverse(chosen)
+	}
+	for _, line := range chosen {
+		yield(line)
+	}
+	if !slices.Contains(args, "--follow") {
+		return nil
 	}
 	<-ctx.Done()
 	return ctx.Err()
