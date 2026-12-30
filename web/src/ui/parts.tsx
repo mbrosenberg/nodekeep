@@ -53,10 +53,13 @@ export function Page({ title, text, name, path, status, actions, children }: Pag
   )
 }
 
-/** The parts of a page that has several. counts says how much there is in one, by its title. */
+/**
+ * The parts of a page that has several. counts says how much there is in one, by its title.
+ * They take a second line where one is too short, so that all of them can be seen.
+ */
 export function Tabs({ label, tabs, counts = {} }: { label: string; tabs: Tab[]; counts?: Record<string, number | undefined> }) {
   return (
-    <nav aria-label={label} className="border-line -mt-1 flex gap-6 overflow-x-auto border-b">
+    <nav aria-label={label} className="border-line -mt-1 flex flex-wrap gap-x-6 border-b max-md:gap-x-5">
       {tabs.map((tab) => (
         <Link
           key={tab.title}
