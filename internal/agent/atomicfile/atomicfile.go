@@ -34,5 +34,13 @@ func write(path, content string, mode fs.FileMode, give func(draft string) error
 	if err := errors.Join(err, give(file.Name()), file.Chmod(mode), file.Sync(), file.Close()); err != nil {
 		return err
 	}
-	return os.Rename(file.Name(), path)
+	if err := os.Rename(file.Name(), path); err != nil {
+		return err
+	}
+	// Without this, the old file can be back after a power failure.
+	directory, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	return errors.Join(directory.Sync(), directory.Close())
 }

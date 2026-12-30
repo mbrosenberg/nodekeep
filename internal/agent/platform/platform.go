@@ -303,9 +303,9 @@ func render(stack compose.Stack, v view) error {
 // OwnNames returns the names at home that lead to the node itself. A star stands for all
 // names below a domain.
 func OwnNames(settings Settings, routes []Route) []Record {
-	names := []Record{{Name: settings.PublicName(), Address: settings.Address}}
-	if settings.Previous != "" {
-		names = append(names, Record{Name: Settings{Domain: settings.Previous}.PublicName(), Address: settings.Address})
+	var names []Record
+	for _, name := range ownNames(settings) {
+		names = append(names, Record{Name: name, Address: settings.Address})
 	}
 	for _, route := range routes {
 		// Names below the domain have an answer already.
@@ -319,12 +319,14 @@ func OwnNames(settings Settings, routes []Route) []Record {
 func dnsRecords(settings Settings, routes []Route) []dnsRecord {
 	var records []dnsRecord
 	for _, record := range append(OwnNames(settings, routes), settings.Records...) {
+		if strings.HasPrefix(record.Name, "*.") {
+			continue // CoreDNS answers with the record of the domain for all names below it.
+		}
 		kind := "A"
 		if strings.Contains(record.Address, ":") {
 			kind = "AAAA"
 		}
-		// CoreDNS answers with the record of a domain for all names below it.
-		records = append(records, dnsRecord{strings.TrimPrefix(record.Name, "*."), kind, record.Address})
+		records = append(records, dnsRecord{record.Name, kind, record.Address})
 	}
 	return records
 }

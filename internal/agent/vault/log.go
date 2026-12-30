@@ -52,7 +52,7 @@ func ScanLog(name string, size int64, yield func(Read)) error {
 
 func parseRead(line []byte) (Read, bool) {
 	// Most lines are about Nodekeep. This is much faster than decoding all of them.
-	if !bytes.Contains(line, []byte(`"type":"response"`)) || !bytes.Contains(line, []byte(`"role_name":"`+rolePrefix)) {
+	if !bytes.Contains(line, []byte(`"type":"response"`)) || !bytes.Contains(line, []byte(`"role_name":"`+rolePrefix)) || bytes.Contains(line, []byte(`"role_name":"`+agentPrefix)) {
 		return Read{}, false
 	}
 	var entry struct {
@@ -77,7 +77,8 @@ func parseRead(line []byte) (Read, bool) {
 			return Read{}, false // Its sign-in, for example.
 		}
 	}
-	read := Read{Time: entry.Time, App: strings.TrimPrefix(entry.Auth.Metadata.Role, rolePrefix), Action: "read", Path: path, Address: entry.Request.Address, Refused: entry.Error != ""}
+	app, _, _ := strings.Cut(strings.TrimPrefix(entry.Auth.Metadata.Role, rolePrefix), ".")
+	read := Read{Time: entry.Time, App: app, Action: "read", Path: path, Address: entry.Request.Address, Refused: entry.Error != ""}
 	if entry.Request.Operation != "read" && entry.Request.Operation != "list" {
 		read.Action = "changed"
 	}

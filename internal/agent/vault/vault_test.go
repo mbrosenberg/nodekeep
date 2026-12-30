@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // TestSendWaitsForEngine checks that a new engine for secrets, which refuses everything at
@@ -24,6 +25,21 @@ func TestSendWaitsForEngine(t *testing.T) {
 	result, err := New(server.URL, "", (&net.Dialer{}).DialContext).send(t.Context(), http.MethodPost, "secret/config", "", map[string]int{"max_versions": 10})
 	if err != nil || result.failure() != nil || asked != 3 {
 		t.Errorf("send() = %v, %v after %d requests", result.failure(), err, asked)
+	}
+}
+
+// TestInitializeIsPatient checks that the keys arrive even if the server takes longer than any
+// other request may.
+func TestInitializeIsPatient(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		time.Sleep(200 * time.Millisecond)
+		fmt.Fprint(w, `{"root_token": "root", "recovery_keys_base64": ["recovery"]}`)
+	}))
+	defer server.Close()
+	client := New(server.URL, "", (&net.Dialer{}).DialContext)
+	client.http.Timeout = 20 * time.Millisecond
+	if root, recovery, err := client.Initialize(t.Context()); root != "root" || recovery != "recovery" || err != nil {
+		t.Errorf("Initialize() = %q, %q, %v", root, recovery, err)
 	}
 }
 

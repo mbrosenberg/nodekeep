@@ -101,7 +101,7 @@ func (s Settings) Routes(routes []Route) []Route {
 	}
 	if s.Previous != "" {
 		previous := own[0]
-		previous.Host = Settings{Domain: s.Previous}.Host()
+		previous.Host = s.previous().Host()
 		own = append(own, previous)
 	}
 	return own

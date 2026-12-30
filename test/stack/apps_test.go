@@ -366,8 +366,51 @@ func TestDirectAccess(t *testing.T) {
 		t.Errorf("vault = %v, %v", vaultState, err)
 	}
 	b.undo(run)
-	if web := s.Engine.Find("photos-web"); web.Environment["OPENBAO_ROLE_ID"] != "" || slices.Contains(web.Networks, "photos-secrets") || len(s.Vault.Roles()) != 0 {
-		t.Errorf("after the undo: %+v, roles %v", web, s.Vault.Roles())
+	if web := s.Engine.Find("photos-web"); web.Environment["OPENBAO_ROLE_ID"] != "" || slices.Contains(web.Networks, "photos-secrets") || len(s.Vault.Roles("app-photos")) != 0 {
+		t.Errorf("after the undo: %+v, roles %q", web, s.Vault.Roles("app-photos"))
+	}
+}
+
+func TestRenewAccess(t *testing.T) {
+	s, b := admin(t)
+	renew := func(app string) *nodekeepv1.Change {
+		return &nodekeepv1.Change{Change: &nodekeepv1.Change_RenewAccess{RenewAccess: &nodekeepv1.RenewAccess{App: app}}}
+	}
+	before := s.Vault.Access()
+	for range 2 { // The new access can be renewed too.
+		b.must(renew(""))
+		access := s.Vault.Access()
+		if len(access) != 1 || slices.Equal(access, before) {
+			t.Errorf("OpenBao accepts %q, and before %q", access, before)
+		}
+		before = access
+	}
+
+	b.refused(renew("photos"))
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_SetSecretAccess{SetSecretAccess: &nodekeepv1.SetSecretAccess{App: "photos", Services: []string{"web"}}}})
+	credentials := func() (secret string, roles []string) {
+		return s.Engine.Find("photos-web").Environment["OPENBAO_SECRET_ID"], s.Vault.Roles("app-photos")
+	}
+	secret, roles := credentials()
+	b.must(renew("photos"))
+	now, after := credentials()
+	if now == "" || now == secret || len(after) != 1 || slices.Equal(after, roles) || !slices.Contains(s.Vault.Access(), now) {
+		t.Errorf("the credentials are %q of %q, and before %q of %q", now, after, secret, roles)
+	}
+
+	// The app has removed a value that it needs, so it cannot start again.
+	values := s.Vault.Get("apps/photos")
+	s.Vault.Set("apps/photos", map[string]string{})
+	if run := b.confirm(b.plan(renew("photos"))); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED {
+		t.Errorf("run = %v", run)
+	}
+	if running, _ := credentials(); running != now || !slices.Contains(s.Vault.Access(), now) {
+		t.Errorf("the running app has %q, and OpenBao accepts %q", running, s.Vault.Access())
+	}
+	s.Vault.Set("apps/photos", values)
+	b.must(renew("photos"))
+	if now, roles := credentials(); len(roles) != 1 || !slices.Contains(s.Vault.Access(), now) {
+		t.Errorf("the app has %q of %q", now, roles)
 	}
 }
 
@@ -494,8 +537,9 @@ func TestWhoReadWhat(t *testing.T) {
 		return `{"time":"2026-01-02T03:04:` + second + `Z","type":"response","auth":{"metadata":{"role_name":"app-photos"}},"request":{"operation":"` + operation + `","path":"` + path + `","remote_address":"172.20.0.3"},"error":"` + problem + `"}` + "\n"
 	}
 	if err := errors.Join(
-		os.WriteFile(log+".1", []byte(line("01", "read", "secret/data/apps/photos", "")), 0o600),
-		os.WriteFile(log, []byte(line("02", "update", "auth/approle/login", "")+line("03", "read", "secret/data/apps/recipes", "permission denied")), 0o600),
+		os.WriteFile(log+".1", []byte(strings.Replace(line("01", "read", "secret/data/apps/photos", ""), "app-photos", "app-photos.x", 1)), 0o600),
+		os.WriteFile(log, []byte(line("02", "update", "auth/approle/login", "")+line("03", "read", "secret/data/apps/recipes", "permission denied")+
+			strings.Replace(line("04", "read", "secret/data/apps/recipes", ""), "app-photos", "app-.x", 1)), 0o600), // Nodekeep itself
 	); err != nil {
 		t.Fatal(err)
 	}

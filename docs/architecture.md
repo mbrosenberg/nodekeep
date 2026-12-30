@@ -53,6 +53,8 @@ A Compose file cannot take over the node: the agent refuses the socket of Docker
 
 The variables in a Compose file, such as `${DB_PASSWORD}`, come from OpenBao, where each app has a place of its own. An app that wants to talk to OpenBao itself gets a role that can open this place only, and the variables `OPENBAO_ADDR`, `OPENBAO_ROLE_ID` and `OPENBAO_SECRET_ID`. OpenBao records each of its requests.
 
+The credentials of such an app, and those of Nodekeep itself, can be renewed under Secrets. The old ones end at once, and tokens that somebody has made with them lose their rights at the same moment. Whoever has used the credentials of Nodekeep had all rights in OpenBao, though, and can have made another way in. If you suspect that, install the node again with new secrets.
+
 A shell in a container is a run as well. It needs a passkey, ends after 15 minutes at the latest, and everything it shows stays in the history.
 
 ## Vulnerabilities and patches
@@ -74,8 +76,8 @@ Each one is a plan with an undo. A container that does not get healthy with the 
 
 One list of addresses is the source for everything that makes them work: the routes of Traefik, the names in CoreDNS, the certificates, and the sign-in in front of each app. An address is for the home network only, unless its app may be reached from the internet. Nodekeep itself has the same choice.
 
-- **Names at home.** CoreDNS leads all names below the domain to the node, and further names to other devices. It asks an encrypted resolver for the rest.
-- **The record on the internet.** With Cloudflare, Nodekeep can lead `*.<domain>` to the router, and changes the record when the provider gives the router another address. It changes no other record, and does not replace one that you have made.
+- **Names at home.** CoreDNS leads the domain, which is the address of Nodekeep, and all names below it to the node, and further names to other devices. It asks an encrypted resolver for the rest.
+- **The records on the internet.** With Cloudflare, Nodekeep can lead `*.<domain>` to the router, and changes the record when the provider gives the router another address. The same goes for `<domain>`, but only while Nodekeep itself may be opened from the internet. It changes no other record, and does not replace one that you have made.
 - **Another domain.** Passkeys belong to a domain. Nodekeep therefore serves the old one and the new one next to each other, gives a link for a new passkey, and waits until the user has signed in at the new address and pressed `Keep`. If nobody does so in time, the old domain stays.
 
 ## People and visits

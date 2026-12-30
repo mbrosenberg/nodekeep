@@ -422,7 +422,7 @@ func (x *Option) GetKeepsRecord() bool {
 // PublicRecord leads everybody on the internet to the router at home.
 type PublicRecord struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
-	Name    string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Names   []string               `protobuf:"bytes,1,rep,name=names,proto3" json:"names,omitempty"`
 	Address string                 `protobuf:"bytes,2,opt,name=address,proto3" json:"address,omitempty"`
 	// When Nodekeep has looked at it last.
 	CheckTime *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=check_time,json=checkTime,proto3" json:"check_time,omitempty"`
@@ -462,11 +462,11 @@ func (*PublicRecord) Descriptor() ([]byte, []int) {
 	return file_nodekeep_v1_network_proto_rawDescGZIP(), []int{6}
 }
 
-func (x *PublicRecord) GetName() string {
+func (x *PublicRecord) GetNames() []string {
 	if x != nil {
-		return x.Name
+		return x.Names
 	}
-	return ""
+	return nil
 }
 
 func (x *PublicRecord) GetAddress() string {
@@ -939,9 +939,9 @@ const file_nodekeep_v1_network_proto_rawDesc = "" +
 	"\x06Option\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12!\n" +
-	"\fkeeps_record\x18\x03 \x01(\bR\vkeepsRecord\"\x91\x01\n" +
-	"\fPublicRecord\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
+	"\fkeeps_record\x18\x03 \x01(\bR\vkeepsRecord\"\x93\x01\n" +
+	"\fPublicRecord\x12\x14\n" +
+	"\x05names\x18\x01 \x03(\tR\x05names\x12\x18\n" +
 	"\aaddress\x18\x02 \x01(\tR\aaddress\x129\n" +
 	"\n" +
 	"check_time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tcheckTime\x12\x18\n" +

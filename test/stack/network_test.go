@@ -151,21 +151,38 @@ func TestSettings(t *testing.T) {
 	if run := b.must(b.settings(fake.DNSToken, useCloudflare)); run.GetCanUndo() {
 		t.Error("the run can be undone, but the old token is gone")
 	}
-	const name = "*.home.example.dev"
-	s.Internet.Records[name], s.Internet.Foreign = "203.0.113.99", []string{name}
-	share := func(s *nodekeepv1.Settings) { s.PublicRecord = true }
-	if run, _ := b.apply(b.settings("", share)); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || s.Internet.Record(name) != "203.0.113.99" {
-		t.Errorf("the record of the user was replaced: %v", run)
-	}
-	delete(s.Internet.Records, name)
-	s.Internet.Foreign = nil
-	shared := b.must(b.settings("", func(s *nodekeepv1.Settings) { s.PublicRecord, s.Internet = true, true }))
+	// The domain itself leads to a website of the user, which only Nodekeep on the internet replaces.
+	const domain, apps, router, website = "home.example.dev", "*.home.example.dev", "203.0.113.7", "203.0.113.99"
+	s.Internet.Records[domain], s.Internet.Foreign = website, []string{domain}
+	shared := b.must(b.settings("", func(s *nodekeepv1.Settings) { s.PublicRecord = true }))
 	record := b.network().GetPublicRecord()
-	if s.Internet.Record("*.home.example.dev") != "203.0.113.7" || record.GetAddress() != "203.0.113.7" || record.GetProblem() != "" || record.GetCheckTime() == nil {
+	if s.Internet.Record(apps) != router || record.GetAddress() != router || record.GetProblem() != "" || record.GetCheckTime() == nil {
 		t.Errorf("record = %v", record)
 	}
+	open := b.settings("", func(s *nodekeepv1.Settings) { s.Internet = true })
+	if run, _ := b.apply(open); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || s.Internet.Record(domain) != website || s.Internet.Record(apps) != router {
+		t.Errorf("the record of the user was replaced: %v", run)
+	}
+	delete(s.Internet.Records, domain)
+	s.Internet.Foreign = nil
+	opened := b.must(open)
+	if names := b.network().GetPublicRecord().GetNames(); s.Internet.Record(domain) != router || !slices.Equal(names, []string{domain, apps}) {
+		t.Errorf("%s leads to %q, records %q", domain, s.Internet.Record(domain), names)
+	}
+	// Nodekeep has to leave the internet even if Cloudflare does not accept the token any more.
+	s.Vault.Set("platform/traefik", map[string]string{"DNS_TOKEN": "revoked"})
+	closed := b.must(b.settings("", func(s *nodekeepv1.Settings) { s.Internet = false }))
+	if names := b.network().GetPublicRecord().GetNames(); closed.GetSummary() == "" || !slices.Equal(names, []string{apps}) {
+		t.Errorf("run = %v, records %q", closed, names)
+	}
+	s.Vault.Set("platform/traefik", map[string]string{"DNS_TOKEN": fake.DNSToken})
+	b.undo(closed)
+	b.undo(opened)
+	if s.Internet.Record(domain) != "" || s.Internet.Record(apps) != router {
+		t.Errorf("records after the undo: %q, %q", s.Internet.Record(domain), s.Internet.Record(apps))
+	}
 	b.undo(shared)
-	if s.Internet.Record("*.home.example.dev") != "" || b.network().GetPublicRecord() != nil {
+	if s.Internet.Record(apps) != "" || b.network().GetPublicRecord() != nil {
 		t.Error("the record is still there")
 	}
 }
@@ -189,13 +206,20 @@ func TestMoveToAnotherDomain(t *testing.T) {
 	}
 	before := hosts()
 
+	// During the move, this address would belong to both.
+	taken := b.must(setRoute("", &nodekeepv1.Route{Host: "home", App: "photos", Container: "photos-web", Port: 8080, Access: nodekeepv1.Access_ACCESS_EVERYONE}))
+	if problem := b.refused(b.settings("", func(s *nodekeepv1.Settings) { s.Domain = "example.dev" })); !strings.Contains(problem, "belongs to Nodekeep") {
+		t.Errorf("problem = %q", problem)
+	}
+	b.undo(taken)
+
 	// Nobody signs in at the new domain, so everything goes back.
 	id := move()
 	session, err := b.api.GetSession(t.Context(), connect.NewRequest(&nodekeepv1.GetSessionRequest{}))
 	if err != nil || session.Msg.GetWaitingRun().GetId() != id {
 		t.Errorf("GetSession() = %v, %v", session, err)
 	}
-	if !strings.Contains(hosts(), "nodekeep.home.example.dev") || !strings.Contains(hosts(), "nodekeep.home.example.org") {
+	if now := " " + hosts() + " "; !strings.Contains(now, " home.example.dev ") || !strings.Contains(now, " home.example.org ") {
 		t.Errorf("addresses during the move = %s", hosts())
 	}
 	if run, _ := b.follow(id); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || hosts() != before {
@@ -214,7 +238,7 @@ func TestMoveToAnotherDomain(t *testing.T) {
 	if names := b.network().GetNames(); names[len(names)-1].GetName() != "printer.home.example.org" {
 		t.Errorf("names = %v", names)
 	}
-	if callbacks := s.People.Client("nodekeep")["callbackURLs"].([]any); callbacks[0] != "https://nodekeep.home.example.org/auth/callback" {
+	if callbacks := s.People.Client("nodekeep")["callbackURLs"].([]any); callbacks[0] != "https://home.example.org/auth/callback" {
 		t.Errorf("Pocket ID sends people to %v", callbacks)
 	}
 }

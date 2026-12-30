@@ -43,6 +43,7 @@ func TestCheckSettings(t *testing.T) {
 		"no email":              func(s *Settings) { s.Certificate.Email = "" },
 		"email with injection":  func(s *Settings) { s.Certificate.Email = "\"a\\\nb\"@example.com" },
 		"record of Nodekeep":    func(s *Settings) { s.Records = []Record{{"id.home.example.dev", "192.168.1.11"}} },
+		"move away from id":     func(s *Settings) { s.Previous = "id." + s.Domain },
 		"record without target": func(s *Settings) { s.Records = []Record{{"printer.home.example.dev", "printer"}} },
 	} {
 		s := settings()
@@ -59,7 +60,7 @@ func TestCheckRoute(t *testing.T) {
 		t.Errorf("Check() = %v with %+v", err, route)
 	}
 	for name, change := range map[string]func(*Route){
-		"address of Nodekeep":      func(r *Route) { r.Host = "nodekeep" },
+		"address of Nodekeep":      func(r *Route) { r.Host = "home.example.dev" },
 		"address of Pocket ID":     func(r *Route) { r.Host = "id.home.example.dev" },
 		"rule in the name":         func(r *Route) { r.Host = "x`) || Host(`id" },
 		"without a certificate":    func(r *Route) { r.Host = "a.b.home.example.dev" },
@@ -156,7 +157,7 @@ func TestStacks(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, want := range map[string]string{
-		"app-nodekeep_home_example_dev": "Host(`nodekeep.home.example.dev`) home", "app-photos_home_example_dev": "Host(`photos.home.example.dev`) home sign-in",
+		"app-home_example_dev": "Host(`home.example.dev`) home", "app-photos_home_example_dev": "Host(`photos.home.example.dev`) home sign-in",
 		"app-blog_example_com": "Host(`blog.example.com`) no-user",
 	} {
 		router := config.HTTP.Routers[name]

@@ -294,7 +294,7 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 			plan.Steps = append(plan.Steps, change.Step{Title: "Let it ask OpenBao for its secrets", Do: func(ctx context.Context, _ *change.Run) error {
 				return s.Platform.SaveAccess(ctx, user.Actor(), r.name, r.record.Access)
 			}, Undo: func(ctx context.Context, _ *change.Run) error {
-				return s.Platform.SaveAccess(ctx, user.Actor(), r.name, platform.Access{})
+				return s.Platform.EndAccess(ctx, user.Actor(), r.name)
 			}})
 		}
 		plan.Steps = append(plan.Steps, start, save, s.refreshStep())

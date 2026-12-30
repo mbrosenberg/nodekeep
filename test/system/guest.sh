@@ -44,7 +44,7 @@ page() {
   local host=$1 path=$2
   shift 2
   curl --silent --insecure --noproxy '*' --max-time 10 --output /dev/null --write-out '%{http_code}' \
-    --resolve "$host.$domain:443:127.0.0.1" "$@" "https://$host.$domain$path"
+    --resolve "$host:443:127.0.0.1" "$@" "https://$host$path"
 }
 # Prints the health of a container, or its state if it has no health check.
 health() { docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$1"; }
@@ -280,7 +280,7 @@ closed() {
   # No address is for the internet.
   for port in 22 53 443 8099; do expect "The internet does not reach port $port" prints no reaches 198.51.100.2 "$port"; done
   address=$(node_address)
-  expect "Containers reach the names" docker run --rm busybox:1.37 nslookup -type=a "nodekeep.$domain" "$address"
+  expect "Containers reach the names" docker run --rm busybox:1.37 nslookup -type=a "id.$domain" "$address"
   expect "Containers do not reach port 8098" prints no docker run --rm busybox:1.37 sh -c "nc -z -w 3 $address 8098 && echo yes || echo no"
   expect "The firewall loads before the agent" systemctl is-enabled nodekeep-firewall.service
   systemctl stop open-port
@@ -300,11 +300,11 @@ check() {
   done
   expect "coredns runs" prints running health coredns
   expect "Only root and the web interface may open the socket" prints "660 0 65532" stat -c '%a %u %g' /run/nodekeep/agent.sock
-  expect "Pocket ID answers behind Traefik" within 30 prints 204 page id /healthz
-  expect "Nodekeep answers behind Traefik" within 30 prints 200 page nodekeep /healthz
-  expect "HTTP leads to HTTPS" prints "https://nodekeep.$domain/" curl --silent --noproxy '*' --output /dev/null \
-    --write-out '%{redirect_url}' --header "Host: nodekeep.$domain" http://127.0.0.1/
-  expect "CoreDNS answers for the domain" prints "$address" dig +short +time=2 +tries=1 "@$address" "nodekeep.$domain"
+  expect "Pocket ID answers behind Traefik" within 30 prints 204 page "id.$domain" /healthz
+  expect "Nodekeep answers behind Traefik" within 30 prints 200 page "$domain" /healthz
+  expect "HTTP leads to HTTPS" prints "https://$domain/" curl --silent --noproxy '*' --output /dev/null \
+    --write-out '%{redirect_url}' --header "Host: $domain" http://127.0.0.1/
+  expect "CoreDNS answers for the domain" prints "$address" dig +short +time=2 +tries=1 "@$address" "$domain"
   expect "Only root can open the data" prints "700 0" stat -c '%a %u' /var/lib/nodekeep
   expect "The root token of OpenBao is gone" test ! -e /var/lib/nodekeep/keys/root-token
   expect "nodekeepctl doctor finds no problem" nodekeepctl doctor

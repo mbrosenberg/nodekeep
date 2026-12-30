@@ -156,7 +156,7 @@ func (s *service) planSecretAccess(ctx context.Context, user store.User, c *node
 	if err != nil {
 		return nil, err
 	}
-	before, err := s.Platform.Access(ctx, name)
+	before, saved, err := store.Optional[platform.Access](ctx, s.Store, platform.KindAccess, name)
 	if err != nil {
 		return nil, err
 	}
@@ -185,21 +185,69 @@ func (s *service) planSecretAccess(ctx context.Context, user store.User, c *node
 			{Label: "Path", After: vault.DataPath(vault.App(name))},
 		}
 	}
-	apply := func(access platform.Access) func(context.Context, *change.Run) error {
-		return func(ctx context.Context, run *change.Run) error {
-			if err := s.Platform.SaveAccess(ctx, user.Actor(), name, access); err != nil {
-				return err
-			}
-			if err := s.Apps.Deploy(ctx, name, app, run.Log); err != nil {
-				return err
-			}
-			if len(access.Services) > 0 {
-				return nil
-			}
-			return s.Docker.RemoveNetwork(ctx, platform.VaultNetwork(name))
-		}
+	plan.Steps = []change.Step{{Title: "Change the access, and start " + app.Title + " again", Do: s.useAccess(user, name, app, after), Undo: s.useAccess(user, name, app, before)}}
+	plan.Expect(s.sameAccess(app.Title, name, version, saved))
+	return plan, nil
+}
+
+// sameAccess checks that an app and its access are still those that a plan was made for.
+func (s *service) sameAccess(title, name string, version, saved int) func(context.Context) error {
+	return func(ctx context.Context) error {
+		return errors.Join(s.unchanged(platform.KindAccess, name, saved, "The access of "+title)(ctx), s.sameApp(ctx, name, version))
 	}
-	plan.Steps = []change.Step{{Title: "Change the access, and start " + app.Title + " again", Do: apply(after), Undo: apply(before)}}
-	plan.Expect(func(ctx context.Context) error { return s.sameApp(ctx, name, version) })
+}
+
+// useAccess gives an app new credentials for OpenBao, or none, starts it again, and ends the
+// old ones.
+func (s *service) useAccess(user store.User, name string, app apps.App, access platform.Access) func(context.Context, *change.Run) error {
+	return func(ctx context.Context, run *change.Run) error {
+		if err := s.Platform.SaveAccess(ctx, user.Actor(), name, access); err != nil {
+			return err
+		}
+		if err := s.Apps.Deploy(ctx, name, app, run.Log); err != nil {
+			return err
+		}
+		if err := s.Platform.EndOldAccess(ctx, name); err != nil || len(access.Services) > 0 {
+			return err
+		}
+		return s.Docker.RemoveNetwork(ctx, platform.VaultNetwork(name))
+	}
+}
+
+func (s *service) planRenewAccess(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
+	name := c.GetRenewAccess().GetApp()
+	if name == "" {
+		return &change.Plan{
+			Title: "Renew the access of Nodekeep to OpenBao", Summary: "Nodekeep signs in to OpenBao with new credentials.",
+			Warnings:  []string{"Whoever has used the old credentials had all rights in OpenBao, and can have made another way in. If you suspect that, install the node again with new secrets."},
+			OnFailure: "Nodekeep keeps credentials that work. Renew them again to end all others.",
+			Locks:     []string{workloadLock(platform.OpenBao)}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_SECRETS},
+			Steps: []change.Step{{Title: "Make new credentials, test them, and end the old ones", Do: func(ctx context.Context, _ *change.Run) error {
+				return s.Platform.Vault.Renew(ctx)
+			}}},
+		}, nil
+	}
+	app, version, err := s.loadApp(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	access, saved, err := store.Optional[platform.Access](ctx, s.Store, platform.KindAccess, name)
+	if err != nil {
+		return nil, err
+	}
+	if len(access.Services) == 0 {
+		return nil, fault.Newf("%s has no access of its own to OpenBao.", app.Title)
+	}
+	plan := &change.Plan{
+		Title: "Renew the access of " + app.Title + " to OpenBao", Downtime: app.Title + " is not reachable for a few seconds.",
+		Summary:   app.Title + " signs in to OpenBao with new credentials. The old ones have no rights any more.",
+		OnFailure: app.Title + " goes on with credentials that work. Renew them again to end all others.",
+		Locks:     []string{workloadLock(name)}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_SECRETS, nodekeepv1.Topic_TOPIC_WORKLOADS},
+	}
+	plan.Steps = []change.Step{{
+		Title: "Make new credentials, start " + app.Title + " with them, and end the old ones", Do: s.useAccess(user, name, app, access),
+		Undo: func(ctx context.Context, run *change.Run) error { return s.Apps.Deploy(ctx, name, app, run.Log) },
+	}}
+	plan.Expect(s.sameAccess(app.Title, name, version, saved))
 	return plan, nil
 }

@@ -20,12 +20,16 @@ type vaultVersion struct {
 type Vault struct {
 	mu      sync.Mutex
 	secrets map[string][]vaultVersion
-	// roles are the apps that can sign in themselves.
-	roles map[string]bool
+	// roles are the policies of those who can sign in, by the names of their roles.
+	roles map[string]string
+	// access are the roles that credentials belong to.
+	access map[string]string
 }
 
 // NewVault returns an open OpenBao without secrets.
-func NewVault() *Vault { return &Vault{secrets: map[string][]vaultVersion{}, roles: map[string]bool{}} }
+func NewVault() *Vault {
+	return &Vault{secrets: map[string][]vaultVersion{}, roles: map[string]string{"app-.fake": "app-.fake"}, access: map[string]string{"fake": "app-.fake"}}
+}
 
 // Set stores a new version of a secret.
 func (v *Vault) Set(path string, values map[string]string) {
@@ -45,11 +49,24 @@ func (v *Vault) Get(path string) map[string]string {
 	return maps.Clone(versions[len(versions)-1].values)
 }
 
-// Roles returns the names of the roles of apps.
-func (v *Vault) Roles() []string {
+// Access returns the credentials that work.
+func (v *Vault) Access() []string {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	return slices.Sorted(maps.Keys(v.roles))
+	return slices.Sorted(maps.Keys(v.access))
+}
+
+// Roles returns the names of the roles that begin with a prefix.
+func (v *Vault) Roles(prefix string) []string {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	var roles []string
+	for role := range v.roles {
+		if strings.HasPrefix(role, prefix) {
+			roles = append(roles, role)
+		}
+	}
+	return roles
 }
 
 func (v *Vault) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -62,23 +79,32 @@ func (v *Vault) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		respond(w, http.StatusOK, map[string]any{"initialized": true, "sealed": false, "standby": false, "version": "2.7.4"})
 		return
 	case path == "auth/approle/login":
-		respond(w, http.StatusOK, map[string]any{"auth": map[string]any{"client_token": "fake", "lease_duration": 3600}})
+		var access struct {
+			Secret string `json:"secret_id"`
+		}
+		if _ = json.NewDecoder(r.Body).Decode(&access); v.access[access.Secret] == "" {
+			respond(w, http.StatusBadRequest, map[string]any{"errors": []string{"invalid role or secret ID"}})
+			return
+		}
+		respond(w, http.StatusOK, map[string]any{"auth": map[string]any{"client_token": v.access[access.Secret], "lease_duration": 3600}})
 		return
-	case r.Header.Get("X-Vault-Token") != "fake":
+	case v.roles[r.Header.Get("X-Vault-Token")] == "": // Here, the token is the name of the role.
 		respond(w, http.StatusForbidden, map[string]any{"errors": []string{"permission denied"}})
 		return
 	case strings.HasSuffix(path, "/role-id"):
 		data(map[string]string{"role_id": "role-of-" + strings.Split(path, "/")[3]})
 		return
+	case path == "auth/approle/role":
+		data(map[string]any{"keys": slices.Sorted(maps.Keys(v.roles))})
+		return
 	case strings.HasSuffix(path, "/secret-id"):
-		data(map[string]string{"secret_id": "fake-" + strconv.FormatInt(time.Now().UnixNano(), 36)})
+		secret := "fake-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+		v.access[secret] = strings.Split(path, "/")[3]
+		data(map[string]string{"secret_id": secret})
 		return
 	}
 	if role, ok := strings.CutPrefix(path, "auth/approle/role/"); ok {
-		if v.roles[role] = true; r.Method == http.MethodDelete {
-			delete(v.roles, role)
-		}
-		w.WriteHeader(http.StatusNoContent)
+		v.serveRole(w, r, role)
 		return
 	}
 	kind, name, ok := strings.Cut(strings.TrimPrefix(path, "secret/"), "/")
@@ -145,4 +171,26 @@ func (v *Vault) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		data(map[string]any{"versions": all})
 	}
+}
+
+func (v *Vault) serveRole(w http.ResponseWriter, r *http.Request, role string) {
+	switch r.Method {
+	case http.MethodGet:
+		if v.roles[role] == "" {
+			respond(w, http.StatusNotFound, map[string]any{"errors": []string{}})
+			return
+		}
+		respond(w, http.StatusOK, map[string]any{"data": map[string]any{"token_policies": []string{v.roles[role]}}})
+		return
+	case http.MethodDelete:
+		delete(v.roles, role)
+		maps.DeleteFunc(v.access, func(_, of string) bool { return of == role })
+	default:
+		var body struct {
+			Policy string `json:"token_policies"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		v.roles[role] = body.Policy
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

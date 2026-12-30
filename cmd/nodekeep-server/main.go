@@ -39,7 +39,7 @@ func parseConfig(args []string) (config, error) {
 	var cfg config
 	flags := flag.NewFlagSet("nodekeep-server", flag.ContinueOnError)
 	flags.StringVar(&cfg.listen, "listen", "127.0.0.1:8080", "TCP address to listen on")
-	flags.StringVar(&cfg.publicURL, "public-url", "", "URL under which browsers reach this server, such as https://nodekeep.home.example.dev")
+	flags.StringVar(&cfg.publicURL, "public-url", "", "URL under which browsers reach this server, such as https://home.example.dev")
 	flags.StringVar(&cfg.agentSocket, "agent-socket", agentclient.DefaultSocket, "Unix socket of nodekeep-agent")
 	flags.StringVar(&cfg.issuer, "oidc-issuer", "", "public URL of Pocket ID")
 	flags.StringVar(&cfg.oidcAddress, "oidc-address", "", "address at which this process reaches Pocket ID, if not the public one")
@@ -64,7 +64,7 @@ func parseConfig(args []string) (config, error) {
 func validateURL(value string) error {
 	parsed, err := url.Parse(value)
 	if err != nil || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" || strings.Trim(parsed.Path, "/") != "" {
-		return errors.New("must be a URL such as https://nodekeep.home.example.dev, without a path")
+		return errors.New("must be a URL such as https://home.example.dev, without a path")
 	}
 	if parsed.Scheme != "https" && (parsed.Scheme != "http" || !isLoopback(parsed.Hostname())) {
 		return errors.New("must use https unless it refers to localhost")

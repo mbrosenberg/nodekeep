@@ -40,7 +40,7 @@ function DomainForm({ network, settings }: { network: GetNetworkResponse; settin
       <form onSubmit={save} className="flex flex-col gap-6">
         <Section title="Domain">
           <Fields>
-            <TextField title="Domain" value={domain} onChange={setDomain} required hint={`Nodekeep is at nodekeep.${settings.domain}`} />
+            <TextField title="Domain" value={domain} onChange={setDomain} required hint="The address of Nodekeep. Those of apps are below it." />
           </Fields>
           <div className="card">
             <Toggle title="Open Nodekeep from the internet" text="Otherwise only from your home network. An app has its own setting." checked={internet} onChange={setInternet} />
@@ -68,7 +68,7 @@ function DomainForm({ network, settings }: { network: GetNetworkResponse; settin
           )}
           {keeper && (
             <div className="card">
-              <Toggle title={`Lead *.${domain} to your router`} text={`Nodekeep makes this record at ${keeper.title}, and changes it whenever your router gets another address.`} checked={record} onChange={setRecord} />
+              <Toggle title={`Lead ${internet ? `${domain} and ` : ''}*.${domain} to your router`} text={`Nodekeep makes the records at ${keeper.title}, and changes them whenever your router gets another address.`} checked={record} onChange={setRecord} />
             </div>
           )}
         </Section>
@@ -83,6 +83,7 @@ function DomainForm({ network, settings }: { network: GetNetworkResponse; settin
 /** What the internet and the devices at home have to know. */
 function Outside({ network, settings }: { network: GetNetworkResponse; settings: Settings }) {
   const record = network.publicRecord
+  const names = [...(settings.internet || settings.certificate?.method === 'https' ? [settings.domain] : []), `*.${settings.domain}`]
   const served = network.addresses[0]?.certificate // The first address is that of Nodekeep itself.
   return (
     <>
@@ -93,8 +94,8 @@ function Outside({ network, settings }: { network: GetNetworkResponse; settings:
             [
               'DNS record',
               record
-                ? `${record.name} leads to ${record.address || 'an unknown address'}, ${record.problem ? `but there is a problem: ${record.problem}` : record.checkTime ? `checked ${when(record.checkTime)}` : 'not checked yet'}`
-                : `*.${settings.domain} needs an A record at your DNS provider, which leads to your router.`,
+                ? `${record.names.join(' and ')} ${record.names.length > 1 ? 'lead' : 'leads'} to ${record.address || 'an unknown address'}, ${record.problem ? `but there is a problem: ${record.problem}` : record.checkTime ? `checked ${when(record.checkTime)}` : 'not checked yet'}`
+                : `${names.join(' and ')} ${names.length > 1 ? 'need A records' : 'needs an A record'} at your DNS provider, with the public address of your router.`,
             ],
           ]}
         />

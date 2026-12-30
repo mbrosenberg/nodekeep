@@ -176,17 +176,32 @@ func (c *Client) signIn(ctx context.Context) (token string, fresh bool, err erro
 	if c.token != "" && time.Until(c.expires) > tokenReserve {
 		return c.token, false, nil
 	}
-	data, err := os.ReadFile(c.credentials)
-	if err != nil {
-		return "", false, ErrNotReady
-	}
-	var access approle
-	if json.Unmarshal(data, &access) != nil {
-		return "", false, ErrCredentials
-	}
-	result, err := c.send(ctx, http.MethodPost, "auth/approle/login", "", access)
+	access, err := c.access()
 	if err != nil {
 		return "", false, err
+	}
+	err = c.logIn(ctx, access)
+	return c.token, err == nil, err
+}
+
+// access returns the stored credentials.
+func (c *Client) access() (approle, error) {
+	var access approle
+	data, err := os.ReadFile(c.credentials)
+	if err != nil {
+		return access, ErrNotReady
+	}
+	if json.Unmarshal(data, &access) != nil {
+		return access, ErrCredentials
+	}
+	return access, nil
+}
+
+// logIn gets a new token. The caller holds the lock.
+func (c *Client) logIn(ctx context.Context, access approle) error {
+	result, err := c.send(ctx, http.MethodPost, "auth/approle/login", "", access)
+	if err != nil {
+		return err
 	}
 	var login struct {
 		Auth struct {
@@ -196,12 +211,12 @@ func (c *Client) signIn(ctx context.Context) (token string, fresh bool, err erro
 	}
 	switch {
 	case result.status == http.StatusServiceUnavailable:
-		return "", false, ErrSealed
+		return ErrSealed
 	case result.status != http.StatusOK || json.Unmarshal(result.body, &login) != nil || login.Auth.Token == "":
-		return "", false, ErrCredentials
+		return ErrCredentials
 	}
 	c.token, c.expires = login.Auth.Token, time.Now().Add(time.Duration(login.Auth.Lease)*time.Second)
-	return c.token, true, nil
+	return nil
 }
 
 // Status describes the server.

@@ -5,7 +5,7 @@ import type { Secret, SecretAccess, SecretOwner } from '../gen/nodekeep/v1/secre
 import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
 import { Choice, Fields, SelectField, TextField, Toggle } from '../ui/form'
 import { count, nameOf, when } from '../ui/format'
-import { type Column, Columns, Empty, Facts, Lines, Load, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
+import { type Column, Columns, Empty, Facts, Item, Lines, Load, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
 import { sections } from '../ui/sections'
 import { usePropose } from '../ui/propose'
 import { parseEnv } from './env-file'
@@ -108,8 +108,10 @@ function AccessRow({ access }: { access: SecretAccess }) {
       title={access.title}
       note={`${count(access.secrets, 'secret')}${access.lastReadTime ? `, last read ${when(access.lastReadTime)}` : ''}`}
       actions={
-        changed && (
+        changed ? (
           <ChangeButton word="Save" subject={`the access of ${access.title}`} change={{ case: 'setSecretAccess', value: { app: access.app, services: direct, canWrite: write && direct.length > 0 } }} />
+        ) : (
+          access.services.length > 0 && <ChangeButton word="Renew" subject={`the access of ${access.title}`} change={{ case: 'renewAccess', value: { app: access.app } }} />
         )
       }
     >
@@ -198,11 +200,17 @@ export function VaultPage() {
               </Note>
             )}
             <Section title="Recovery key">
-              <div className="card flex flex-wrap items-center gap-x-6 gap-y-3 px-4 py-3.5">
-                <p className="flex-1 basis-72 font-sans">It opens your backups on a new node. Keep it away from this one, for example in a password manager or on paper.</p>
-                <ChangeButton word="Show value" subject="of the recovery key" change={{ case: 'showRecoveryKey', value: {} }} />
-              </div>
+              <Item title="Opens your backups on a new node" action={<ChangeButton word="Show value" subject="of the recovery key" change={{ case: 'showRecoveryKey', value: {} }} />}>
+                Keep it away from this one, for example in a password manager or on paper.
+              </Item>
             </Section>
+            {vault.open && (
+              <Section title="Access of Nodekeep">
+                <Item title="Credentials in a file that only root can read" action={<ChangeButton word="Renew" subject="the access of Nodekeep" change={{ case: 'renewAccess', value: {} }} />}>
+                  Renew them if somebody else may have seen the file.
+                </Item>
+              </Section>
+            )}
           </Columns>
         )}
       </Load>
