@@ -133,7 +133,7 @@ func TestRisk(t *testing.T) {
 	day(security)
 	worst, patch := security.GetVulnerabilities()[0], security.GetPatches()[0]
 	photos := target(security, worst.GetTarget())
-	if photos.GetRisk() != worst.GetRisk() || patch.GetRisk() != worst.GetRisk() || photos.GetPatchedRisk() >= photos.GetRisk() || patch.GetRemainingRisk() == 0 {
+	if photos.GetRisk() != worst.GetRisk() || patch.GetRisk() != worst.GetRisk() || photos.GetPatchedRisk() != patch.GetRemainingRisk() || patch.GetRemainingRisk() == 0 {
 		t.Errorf("target = %v, patch = %v", photos, patch)
 	}
 	response, err := b.api.GetVulnerability(t.Context(), connect.NewRequest(&nodekeepv1.GetVulnerabilityRequest{Id: worst.GetId()}))
@@ -144,11 +144,20 @@ func TestRisk(t *testing.T) {
 		t.Errorf("place = %v", place)
 	}
 
-	b.must(applyPatches(patch.GetId()))
+	run := b.must(applyPatches(patch.GetId()))
 	security = b.security()
 	day(security)
 	if photos = target(security, "ghcr.io/example/photos:2.4.1"); photos.GetRisk() != patch.GetRemainingRisk() {
 		t.Errorf("the risk is %d, want %d", photos.GetRisk(), patch.GetRemainingRisk())
+	}
+
+	// Meanwhile a scan has forgotten the attacks on what does not run here any more.
+	b.scan(&nodekeepv1.Scan{})
+	b.undo(run)
+	security = b.security()
+	day(security)
+	if again := security.GetVulnerabilities()[0]; again.GetId() != worst.GetId() || again.GetRisk() != worst.GetRisk() {
+		t.Errorf("after the undo, the worst vulnerability is %v", again)
 	}
 }
 

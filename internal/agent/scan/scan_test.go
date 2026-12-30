@@ -146,7 +146,8 @@ func TestRisk(t *testing.T) {
 		"an attack is possible":                         {Threat{Likelihood: 0.01}, Finding{Score: 7.5}, FromHome, 42},
 		"nothing is known":                              {Threat{}, Finding{Score: 9.8}, FromContainers, 25},
 		"without a score":                               {Threat{}, Finding{Severity: Critical}, FromInternet, 48},
-		"without anything":                              {Threat{}, Finding{}, FromInternet, 0},
+		"nobody has rated it":                           {Threat{}, Finding{}, FromInternet, 28},
+		"nobody has rated it, but attacks are known":    {Threat{Exploited: true}, Finding{}, FromInternet, 55},
 	} {
 		if got := test.threat.Risk(test.finding, test.exposure).Total(); got != test.want {
 			t.Errorf("%s: %d, want %d", name, got, test.want)

@@ -62,13 +62,15 @@ function Overview({ data }: { data: ListVulnerabilitiesResponse }) {
 
 function Numbers({ data }: { data: ListVulnerabilitiesResponse }) {
   const { vulnerabilities = 0, fixable = 0 } = data.totals ?? {}
+  // One can have a patch in one place, and none in another one.
+  const waiting = new Set(data.vulnerabilities.filter((item) => item.patchId === '').map(({ id }) => id)).size
   const attacked = data.vulnerabilities.filter((item) => item.exploited)
   const attackedIn = data.targets.filter((target) => attacked.some((item) => item.target === target.id)).map((target) => target.title)
   return (
     <div className="border-line grid grid-cols-2 border-t md:grid-cols-4">
       <Figure title="CVEs" value={vulnerabilities} text={`In ${count(data.targets.filter((target) => totalOf(target) > 0).length, 'place')}`} filter={{}} />
       <Figure title="With a patch" value={fixable} text={`${count(harmless(data.patches).length, 'patch', 'patches')} to apply`} filter={{ only: 'patch' }} />
-      <Figure title="No patch yet" value={vulnerabilities - fixable} text="Nodekeep looks every day" filter={{ only: 'no-patch' }} />
+      <Figure title="No patch yet" value={waiting} text="Nodekeep looks every day" filter={{ only: 'no-patch' }} />
       <Figure title="Attacks are known" value={new Set(attacked.map(({ id }) => id)).size} text={attackedIn.length === 0 ? 'None here' : attackedIn.length > 2 ? `In ${attackedIn.length} places` : `In ${attackedIn.join(' and ')}`} filter={{ only: 'attacked' }} bad />
     </div>
   )

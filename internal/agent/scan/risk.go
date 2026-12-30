@@ -12,8 +12,9 @@ const (
 	FromContainers Exposure = 50
 )
 
-// scores stand for those that CVSS does not have yet.
-var scores = map[Severity]float64{Critical: 9.5, High: 8, Medium: 5.5, Low: 2.5}
+// scores stand for those that CVSS does not have yet. As long as nobody has rated a new
+// vulnerability at all, it is not harmless.
+var scores = map[Severity]float64{Critical: 9.5, High: 8, Medium: 5.5, Low: 2.5, Unknown: 5.5}
 
 // Risk says how urgent a finding is here. Its score counts in full if attacks are known
 // already and everybody can reach the target, and less otherwise.

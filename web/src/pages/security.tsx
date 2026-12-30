@@ -131,6 +131,9 @@ function Patches({ data }: { data: ListVulnerabilitiesResponse }) {
                       <span className="min-w-0">
                         <span className="block font-semibold break-words">{patch.title}</span>
                         <span className="text-muted block wrap-anywhere">{versionsOf(patch)}</span>
+                        <span className="block md:hidden">
+                          <Places ids={[patch.target]} targets={targets} />
+                        </span>
                       </span>
                     </span>
                   ),

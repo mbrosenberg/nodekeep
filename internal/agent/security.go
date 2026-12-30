@@ -63,8 +63,8 @@ type newerImage struct {
 	// Image has another tag, or the same one if it was built again.
 	Image  string `json:"image"`
 	Digest string `json:"digest"`
-	// Remaining are the vulnerabilities that it has, or nil if it was not scanned.
-	Remaining []string `json:"remaining"`
+	// Findings are what it has, or nil if it was not scanned.
+	Findings []scan.Finding `json:"findings"`
 }
 
 // securityDay is how it was at the end of a day.
@@ -135,9 +135,10 @@ type patch struct {
 	kind                nodekeepv1.PatchKind
 	closes              []scan.Finding
 	counts              counts
-	risk                int32 // the highest of those that it closes
-	remaining           int32 // the highest of those that stay in what it changes
-	exploited           bool
+	// before and after are the risk of what it changes: the whole image, or only the packages
+	// whose vulnerabilities it closes.
+	before, after int32
+	exploited     bool
 	// major tells that the first number of the version is new. It does not hide smaller patches.
 	major bool
 	// upgrades are the packages of the node, and source is the version of their source.
@@ -191,10 +192,10 @@ func (v *securityView) risk(target *target, finding scan.Finding) scan.Risk {
 	return v.threats[finding.ID].Risk(finding, exposures[target.reach])
 }
 
-// open goes through the findings of a target that nobody has accepted.
-func (v *securityView) open(target *target) iter.Seq[scan.Finding] {
+// open goes through those of some findings that nobody has accepted in a target.
+func (v *securityView) open(target *target, findings []scan.Finding) iter.Seq[scan.Finding] {
 	return func(yield func(scan.Finding) bool) {
-		for _, finding := range target.report.Findings {
+		for _, finding := range findings {
 			if v.acceptance(target, finding) == nil && !yield(finding) {
 				return
 			}
@@ -202,20 +203,26 @@ func (v *securityView) open(target *target) iter.Seq[scan.Finding] {
 	}
 }
 
-// remainingRisk is the highest that a patch leaves in what it changes: the whole image, or
-// only the packages whose vulnerabilities it closes.
-func (v *securityView) remainingRisk(patch *patch) int32 {
+// rate says what a patch does to the risk of what it changes.
+func (v *securityView) rate(patch *patch) {
 	closed, packages := map[string]bool{}, map[string]bool{}
 	for _, finding := range patch.closes {
 		closed[finding.Key()], packages[finding.Package] = true, true
 	}
-	highest := int32(0)
-	for finding := range v.open(patch.target) {
-		if (patch.newer.Image != "" || packages[finding.Package]) && !closed[finding.Key()] {
-			highest = max(highest, v.risk(patch.target, finding).Total())
+	for finding := range v.open(patch.target, patch.target.report.Findings) {
+		if patch.newer.Image == "" && !packages[finding.Package] {
+			continue
+		}
+		risk := v.risk(patch.target, finding).Total()
+		patch.before = max(patch.before, risk)
+		if !closed[finding.Key()] && patch.newer.Findings == nil {
+			patch.after = max(patch.after, risk)
 		}
 	}
-	return highest
+	// A newer image can also have some that the older one does not have.
+	for finding := range v.open(patch.target, patch.newer.Findings) {
+		patch.after = max(patch.after, v.risk(patch.target, finding).Total())
+	}
 }
 
 // patchOf returns the patch that closes a finding, or nil.
@@ -359,7 +366,7 @@ func (s *service) scanned(ctx context.Context) (*securityView, error) {
 		if target.report, err = store.OptionalFact[scan.Report](ctx, s.Store, factReport, target.fact()); err != nil {
 			return nil, err
 		}
-		for finding := range view.open(target) {
+		for finding := range view.open(target, target.report.Findings) {
 			target.counts[finding.Severity]++
 		}
 	}
@@ -389,35 +396,43 @@ func (s *service) security(ctx context.Context) (*securityView, error) {
 			view.patches = append(view.patches, imagePatches(target, newer)...)
 		}
 	}
-	view.closing = map[string]*patch{}
-	for _, patch := range view.patches {
+	view.compare()
+	return view, nil
+}
+
+// compare finds what the patches close, and how the risk is before and after them.
+func (v *securityView) compare() {
+	v.closing = map[string]*patch{}
+	for _, patch := range v.patches {
 		if patch.newer.Image != "" {
 			patch.target.update = patch
 		}
 		for _, finding := range patch.closes {
-			view.closing[patch.target.id+"|"+finding.Key()] = patch
+			v.closing[patch.target.id+"|"+finding.Key()] = patch
 		}
-		patch.closes = slices.DeleteFunc(patch.closes, func(f scan.Finding) bool { return view.acceptance(patch.target, f) != nil })
+		patch.closes = slices.DeleteFunc(patch.closes, func(f scan.Finding) bool { return v.acceptance(patch.target, f) != nil })
 		for _, finding := range patch.closes {
 			patch.counts[finding.Severity]++
-			patch.risk = max(patch.risk, view.risk(patch.target, finding).Total())
-			patch.exploited = patch.exploited || view.threats[finding.ID].Exploited
+			patch.exploited = patch.exploited || v.threats[finding.ID].Exploited
 		}
-		patch.remaining = view.remainingRisk(patch)
+		v.rate(patch)
 	}
-	for _, target := range view.targets {
-		for finding := range view.open(target) {
-			risk := view.risk(target, finding).Total()
+	for _, target := range v.targets {
+		for finding := range v.open(target, target.report.Findings) {
+			risk := v.risk(target, finding).Total()
 			target.risk = max(target.risk, risk)
-			if patch := view.patchOf(target, finding); patch == nil || !patch.harmless() {
+			if patch := v.patchOf(target, finding); patch == nil || !patch.harmless() {
 				target.patchedRisk = max(target.patchedRisk, risk)
 			}
 		}
+		// A newer image comes instead of patches for the packages in the older one.
+		if target.update != nil && target.update.harmless() {
+			target.patchedRisk = target.update.after
+		}
 	}
-	slices.SortStableFunc(view.patches, func(a, b *patch) int {
-		return cmp.Or(cmp.Compare(b.risk, a.risk), a.counts.worseFirst(b.counts), cmp.Compare(a.title, b.title))
+	slices.SortStableFunc(v.patches, func(a, b *patch) int {
+		return cmp.Or(cmp.Compare(b.before, a.before), a.counts.worseFirst(b.counts), cmp.Compare(a.title, b.title))
 	})
-	return view, nil
 }
 
 // nodePatches makes one patch for all packages that are built from the same source.
@@ -455,10 +470,10 @@ func nodePatches(node *target, upgrades []debian.Upgrade) []*patch {
 func imagePatches(image *target, newer newerImage) []*patch {
 	var patches []*patch
 	remaining := map[string]bool{}
-	for _, id := range newer.Remaining {
-		remaining[id] = true
+	for _, finding := range newer.Findings {
+		remaining[finding.ID] = true
 	}
-	closed := func(f scan.Finding) bool { return newer.Remaining != nil && !remaining[f.ID] }
+	closed := func(f scan.Finding) bool { return newer.Findings != nil && !remaining[f.ID] }
 	major := newer.Image != "" && !platform.Follows(image.image, newer.Image)
 	if newer.Image != "" {
 		found := &patch{
@@ -519,7 +534,7 @@ func (v *securityView) totals() *nodekeepv1.SecurityTotals {
 	totals, patched := &nodekeepv1.SecurityTotals{}, map[string]bool{}
 	for _, target := range v.targets {
 		totals.Risk, totals.PatchedRisk = max(totals.Risk, target.risk), max(totals.PatchedRisk, target.patchedRisk)
-		for finding := range v.open(target) {
+		for finding := range v.open(target, target.report.Findings) {
 			patched[finding.ID] = patched[finding.ID] || v.patchOf(target, finding) != nil
 		}
 	}
@@ -720,7 +735,7 @@ func (v *securityView) proto(target *target, f scan.Finding) *nodekeepv1.Vulnera
 func (p *patch) proto() *nodekeepv1.Patch {
 	return &nodekeepv1.Patch{
 		Id: p.id, Title: p.title, Target: p.target.id, From: p.from, To: p.to, Kind: p.kind, Exploited: p.exploited, Major: p.major, Harmless: p.harmless(),
-		Risk: max(p.risk, p.remaining), RemainingRisk: p.remaining,
+		Risk: p.before, RemainingRisk: p.after,
 		Critical: p.counts[scan.Critical], High: p.counts[scan.High], Medium: p.counts[scan.Medium], Low: p.counts[scan.Low] + p.counts[scan.Unknown],
 	}
 }
