@@ -1,173 +1,526 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"errors"
-	"log/slog"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"github.com/mbrosenberg/nodekeep/internal/agent/openbao"
+	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
+	"github.com/mbrosenberg/nodekeep/internal/agent/change"
+	"github.com/mbrosenberg/nodekeep/internal/agent/command"
+	"github.com/mbrosenberg/nodekeep/internal/agent/compose"
+	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
+	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
+	"github.com/mbrosenberg/nodekeep/internal/agent/messages"
+	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
+	"github.com/mbrosenberg/nodekeep/internal/agent/store"
+	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
-	"github.com/mbrosenberg/nodekeep/internal/runs"
-	"github.com/mbrosenberg/nodekeep/internal/secrets"
 )
 
-var errNoSecretStore = connect.NewError(connect.CodeFailedPrecondition, errors.New("OpenBao is not set up on this host"))
-
-// openbaoError maps an error of the openbao package, whose texts are safe to
-// return.
-func openbaoError(ctx context.Context, err error) error {
-	switch {
-	case ctx.Err() != nil:
-		return ctx.Err()
-	case errors.Is(err, openbao.ErrNotFound):
-		return connect.NewError(connect.CodeNotFound, openbao.ErrNotFound)
-	case errors.Is(err, openbao.ErrConflict):
-		return connect.NewError(connect.CodeAborted, openbao.ErrConflict)
-	}
-	return connect.NewError(connect.CodeFailedPrecondition, err)
+// platformSecret describes a secret that Nodekeep itself needs.
+type platformSecret struct {
+	path, name, title string
+	editable          bool
+	// check says whether a new value works. It may be nil.
+	check func(ctx context.Context, s *service, value string) error
+	// restart is the service that reads the secret when it starts, or empty.
+	restart string
+	// without says what is not possible any more after its removal.
+	without string
 }
 
-var secretScopes = map[string]nodekeepv1.SecretScope{
-	secrets.ScopePlatform: nodekeepv1.SecretScope_SECRET_SCOPE_PLATFORM,
-	secrets.ScopeApps:     nodekeepv1.SecretScope_SECRET_SCOPE_APPS,
+var platformSecrets = []platformSecret{
+	{path: vault.Service(platform.Traefik), name: platform.DNSToken, title: "Token of the DNS provider, for the certificate", editable: true,
+		without: "Without it, Traefik cannot renew the certificate.", restart: platform.Traefik},
+	{path: vault.Service(apps.GitHub), name: apps.RepositoriesToken, title: "Access to private repositories on GitHub", editable: true,
+		without: "Without it, Nodekeep can only read what is public.", check: checkGitHub},
+	{path: vault.Service(apps.GitHub), name: apps.PackagesToken, title: "Access to private images on GitHub", editable: true,
+		without: "Without it, Nodekeep cannot download private images any more.", check: checkGitHub},
+	{path: vault.Service(messages.Name), name: messages.PushToken, title: "Access to the service for push messages"},
+	{path: vault.Service(messages.Name), name: messages.EmailPassword, title: "Password for the server that sends email"},
+	{path: vault.Service(platform.PocketID), name: platform.PocketIDEncryption, title: "Encrypts the data of Pocket ID"},
+	{path: vault.Service(platform.PocketID), name: platform.PocketIDAccess, title: "Access of Nodekeep to Pocket ID"},
 }
 
-// secretPath validates the path in a request.
-func secretPath(message *nodekeepv1.SecretPath) (secrets.Path, error) {
-	path := secrets.Path{Target: message.GetTarget(), Topic: message.GetTopic()}
-	for name, scope := range secretScopes {
-		if scope == message.GetScope() {
-			path.Scope = name
-		}
-	}
-	if err := path.Check(); err != nil {
-		return secrets.Path{}, connect.NewError(connect.CodeInvalidArgument, err)
-	}
-	return path, nil
+func checkGitHub(ctx context.Context, s *service, token string) error {
+	return s.Apps.GitHub.Check(ctx, token)
 }
 
-// secretReferences returns which stacks mention each secret, or nil if that is
-// not known. GetGitConfigStatus explains why the repository cannot be read.
-func (s *service) secretReferences(ctx context.Context) map[secrets.Path][]string {
-	if s.GitOps == nil {
+// findPlatformSecret returns nil for a secret that Nodekeep does not know.
+func findPlatformSecret(path, name string) *platformSecret {
+	i := slices.IndexFunc(platformSecrets, func(known platformSecret) bool { return known.path == path && known.name == name })
+	if i < 0 {
 		return nil
 	}
-	references, err := s.GitOps.SecretReferences(ctx)
-	if err != nil {
-		return nil
-	}
-	return references
+	return &platformSecrets[i]
 }
 
-// secretsToProto adds to each secret where it is used, unless references is nil.
-func secretsToProto(references map[secrets.Path][]string, list ...openbao.Secret) []*nodekeepv1.Secret {
-	messages := make([]*nodekeepv1.Secret, 0, len(list))
-	for _, secret := range list {
-		message := &nodekeepv1.Secret{
-			Path:       &nodekeepv1.SecretPath{Scope: secretScopes[secret.Path.Scope], Target: secret.Path.Target, Topic: secret.Path.Topic},
-			Keys:       secret.Keys,
-			Version:    uint32(secret.Version),
-			UpdateTime: timestamppb.New(secret.UpdatedAt),
+// addValues puts the values of a request into values.
+func addValues(values map[string]string, wanted []*nodekeepv1.SecretValue) error {
+	for _, item := range wanted {
+		if !compose.ValidVariable(item.GetName()) {
+			return fault.Newf("%q is not a name for a secret. Use letters, digits, and _, and do not start with COMPOSE_.", item.GetName())
 		}
-		if references != nil {
-			message.References = &nodekeepv1.SecretReferences{Stacks: references[secret.Path]}
-		}
-		messages = append(messages, message)
+		values[item.GetName()] = cmp.Or(item.GetValue(), platform.RandomSecret())
 	}
-	return messages
+	return nil
 }
 
-func (s *service) GetSecretsStatus(ctx context.Context, _ *connect.Request[nodekeepv1.GetSecretsStatusRequest]) (*connect.Response[nodekeepv1.GetSecretsStatusResponse], error) {
-	response := &nodekeepv1.GetSecretsStatusResponse{Mount: secrets.Mount, ObserveTime: timestamppb.Now()}
-	if s.Secrets == nil {
-		return connect.NewResponse(response), nil
-	}
-	status, err := s.Secrets.Status(ctx)
+// owner is what a secret belongs to.
+type owner struct {
+	title string
+	app   *apps.App // nil for the platform
+}
+
+func (s *service) secretOwners(ctx context.Context) (map[string]owner, error) {
+	all, err := s.Apps.All(ctx)
 	if err != nil {
 		return nil, err
 	}
-	// Log changes only, because this RPC is polled.
-	if failing := status.Problem != nil; s.secretsFailing.Swap(failing) != failing {
-		slog.Warn("availability of OpenBao changed", "available", !failing, "reason", status.Problem)
+	owners := map[string]owner{vault.Service(apps.GitHub): {title: "GitHub"}}
+	for _, service := range platform.Services {
+		owners[vault.Service(service.Name)] = owner{title: service.Title}
 	}
-	response.Configured = true
-	response.Reachable, response.Initialized, response.Sealed, response.Version = status.Reachable, status.Initialized, status.Sealed, status.Version
-	if status.Secrets != nil {
-		count := uint32(*status.Secrets)
-		response.SecretCount = &count
+	for name, app := range all {
+		owners[vault.App(name)] = owner{title: app.Title, app: &app}
 	}
-	if status.Problem != nil {
-		response.Message = runs.Sentence(status.Problem.Error())
-	}
-	return connect.NewResponse(response), nil
+	return owners, nil
 }
 
 func (s *service) ListSecrets(ctx context.Context, _ *connect.Request[nodekeepv1.ListSecretsRequest]) (*connect.Response[nodekeepv1.ListSecretsResponse], error) {
-	if s.Secrets == nil {
-		return nil, errNoSecretStore
-	}
-	response := &nodekeepv1.ListSecretsResponse{ObserveTime: timestamppb.Now()}
-	list, err := s.Secrets.List(ctx)
+	paths, err := s.Platform.Vault.List(ctx)
 	if err != nil {
-		return nil, openbaoError(ctx, err)
+		return nil, err
 	}
-	response.Secrets = secretsToProto(s.secretReferences(ctx), list...)
+	owners, err := s.secretOwners(ctx)
+	if err != nil {
+		return nil, err
+	}
+	containers, err := s.Docker.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	response := &nodekeepv1.ListSecretsResponse{}
+	for _, path := range paths {
+		values, err := s.Platform.Vault.Read(ctx, path, 0)
+		if errors.Is(err, vault.ErrNotFound) {
+			continue // deleted
+		}
+		if err != nil {
+			return nil, err
+		}
+		response.Secrets = append(response.Secrets, describeSecrets(path, values, owners[path], containers)...)
+	}
+	for path, owner := range owners {
+		if owner.app != nil {
+			response.Owners = append(response.Owners, &nodekeepv1.SecretOwner{Path: path, Title: owner.title})
+		}
+	}
+	slices.SortFunc(response.GetOwners(), func(a, b *nodekeepv1.SecretOwner) int { return cmp.Compare(a.GetTitle(), b.GetTitle()) })
+	for _, known := range platformSecrets {
+		if known.editable {
+			response.Owners = append(response.Owners, &nodekeepv1.SecretOwner{Path: known.path, Title: owners[known.path].title, Only: known.name})
+		}
+	}
 	return connect.NewResponse(response), nil
 }
 
-func (s *service) PutSecret(ctx context.Context, req *connect.Request[nodekeepv1.PutSecretRequest]) (*connect.Response[nodekeepv1.PutSecretResponse], error) {
-	path, err := secretPath(req.Msg.GetPath())
-	if err != nil {
-		return nil, err
+func describeSecrets(path string, values vault.Values, of owner, containers []docker.Container) []*nodekeepv1.Secret {
+	var list []*nodekeepv1.Secret
+	for _, name := range slices.Sorted(maps.Keys(values.Data)) {
+		secret := &nodekeepv1.Secret{Path: path, Name: name, Owner: cmp.Or(of.title, titleOf(vault.Name(path))), Editable: true, ChangeTime: timestamppb.New(values.Version.Created)}
+		if strings.HasPrefix(path, vault.ScopePlatform) {
+			secret.Editable = false
+			if known := findPlatformSecret(path, name); known != nil {
+				secret.Description, secret.Editable = known.title, known.editable
+			}
+			list = append(list, secret)
+			continue
+		}
+		for _, container := range containers {
+			if of.app == nil || container.Stack != vault.Name(path) {
+				continue
+			}
+			if hash, ok := container.Secrets[name]; ok {
+				secret.Containers = append(secret.Containers, container.Name)
+				if hash != apps.Hash(values.Data[name]) {
+					secret.OutdatedContainers = append(secret.OutdatedContainers, container.Name)
+				}
+			}
+		}
+		list = append(list, secret)
 	}
-	if err := checkInitiator(req.Msg.GetInitiator()); err != nil {
-		return nil, err
-	}
-	if err := secrets.CheckValues(req.Msg.GetValues()); err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
-	}
-	if s.Secrets == nil {
-		return nil, errNoSecretStore
-	}
-	var expected *int
-	if req.Msg.ExpectedVersion != nil {
-		version := int(req.Msg.GetExpectedVersion())
-		expected = &version
-	}
-	// Before the change: this may wait for a sync, and a change that was made must
-	// not be reported as failed because the time ran out afterwards.
-	references := s.secretReferences(ctx)
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	// Before the call, so that the journal names every attempt.
-	slog.Info("writing a secret", "path", path.String(), "keys", len(req.Msg.GetValues()), "initiator", req.Msg.GetInitiator())
-	secret, err := s.Secrets.Put(ctx, path, req.Msg.GetValues(), expected)
-	if err != nil {
-		slog.Warn("cannot write a secret", "path", path.String(), "error", err)
-		return nil, openbaoError(ctx, err)
-	}
-	return connect.NewResponse(&nodekeepv1.PutSecretResponse{Secret: secretsToProto(references, secret)[0]}), nil
+	return list
 }
 
-func (s *service) DeleteSecret(ctx context.Context, req *connect.Request[nodekeepv1.DeleteSecretRequest]) (*connect.Response[nodekeepv1.DeleteSecretResponse], error) {
-	path, err := secretPath(req.Msg.GetPath())
+func (s *service) GetSecret(ctx context.Context, req *connect.Request[nodekeepv1.GetSecretRequest]) (*connect.Response[nodekeepv1.GetSecretResponse], error) {
+	path, name := req.Msg.GetPath(), req.Msg.GetName()
+	versions, err := s.Platform.Vault.Versions(ctx, path)
 	if err != nil {
 		return nil, err
 	}
-	if err := checkInitiator(req.Msg.GetInitiator()); err != nil {
+	owners, err := s.secretOwners(ctx)
+	if err != nil {
 		return nil, err
 	}
-	if s.Secrets == nil {
-		return nil, errNoSecretStore
+	containers, err := s.Docker.List(ctx)
+	if err != nil {
+		return nil, err
 	}
-	slog.Info("deleting a secret", "path", path.String(), "initiator", req.Msg.GetInitiator())
-	if err := s.Secrets.Delete(ctx, path); err != nil {
-		slog.Warn("cannot delete a secret", "path", path.String(), "error", err)
-		return nil, openbaoError(ctx, err)
+	response := &nodekeepv1.GetSecretResponse{}
+	newer := ""
+	for _, version := range versions {
+		if version.Deleted {
+			continue
+		}
+		values, err := s.Platform.Vault.Read(ctx, path, version.Number)
+		if err != nil {
+			return nil, err
+		}
+		value, ok := values.Data[name]
+		if response.Secret == nil {
+			if !ok {
+				return nil, fault.New("There is no such secret.")
+			}
+			for _, secret := range describeSecrets(path, values, owners[path], containers) {
+				if secret.GetName() == name {
+					response.Secret = secret
+				}
+			}
+		}
+		if !ok {
+			break
+		}
+		// Of versions with the same value, the oldest one tells when it was saved.
+		if entry := (&nodekeepv1.SecretVersion{Version: int32(version.Number), CreateTime: timestamppb.New(version.Created)}); value == newer && len(response.Versions) > 0 { //nolint:gosec // At most a few.
+			response.Versions[len(response.Versions)-1] = entry
+		} else {
+			response.Versions, newer = append(response.Versions, entry), value
+		}
 	}
-	return connect.NewResponse(&nodekeepv1.DeleteSecretResponse{}), nil
+	if response.Secret == nil {
+		return nil, fault.New("There is no such secret.")
+	}
+	response.Secret.ChangeTime = response.Versions[0].GetCreateTime()
+	return connect.NewResponse(response), nil
+}
+
+func (s *service) registerSecrets() {
+	s.Changes.Handle("set_secrets", func(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
+		request := c.GetSetSecrets()
+		if len(request.GetValues()) == 0 {
+			return nil, fault.New("Enter a value.")
+		}
+		var names []string
+		for _, value := range request.GetValues() {
+			names = append(names, value.GetName())
+		}
+		return s.planSecrets(ctx, request.GetPath(), "Save "+strings.Join(names, ", "), func(values map[string]string) error {
+			return addValues(values, request.GetValues())
+		})
+	})
+	s.Changes.Handle("remove_secret", func(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
+		request := c.GetRemoveSecret()
+		return s.planSecrets(ctx, request.GetPath(), "Remove "+request.GetName(), func(values map[string]string) error {
+			delete(values, request.GetName())
+			return nil
+		})
+	})
+	s.Changes.Handle("restore_secret", func(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
+		request := c.GetRestoreSecret()
+		title := cmp.Or(request.GetName(), "the secrets")
+		var differences []*nodekeepv1.Difference
+		plan, err := s.planSecrets(ctx, request.GetPath(), "Go back to an older value of "+title, func(values map[string]string) error {
+			var old map[string]string // of version zero, before there were any
+			if version := int(request.GetVersion()); version > 0 {
+				values, err := s.Platform.Vault.Read(ctx, request.GetPath(), version)
+				if err != nil {
+					return err
+				}
+				old = values.Data
+			}
+			if name := request.GetName(); name != "" {
+				if _, ok := old[name]; !ok {
+					return fault.New("That version has no such value.")
+				}
+				values[name] = old[name]
+				return nil
+			}
+			differences = olderSecrets(values, old)
+			clear(values)
+			maps.Copy(values, old)
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		plan.Differences = differences
+		return plan, nil
+	})
+	s.Changes.Handle("show_secret", s.planShowSecret)
+	s.Changes.Handle("set_secret_access", s.planSecretAccess)
+	s.Changes.Handle("show_recovery_key", func(context.Context, store.User, *nodekeepv1.Change) (*change.Plan, error) {
+		return &change.Plan{Title: "Show the recovery key", Summary: "The recovery key was shown once.", Steps: []change.Step{{Title: "Read the key", Do: func(_ context.Context, run *change.Run) error {
+			key, err := s.Platform.RecoveryKey()
+			if err == nil {
+				run.SetResult(change.Result{Label: "Recovery key", Value: key, Hint: "Keep it away from this node, for example in a password manager or on paper. It opens your backups on a new one."})
+			}
+			return err
+		}}}}, nil
+	})
+}
+
+// olderSecrets names the values that change if all go back to old ones. The title of such a
+// change does not tell which others somebody has saved since then.
+func olderSecrets(now, old map[string]string) []*nodekeepv1.Difference {
+	all := maps.Clone(old)
+	if all == nil {
+		all = map[string]string{}
+	}
+	maps.Copy(all, now)
+	var changed []*nodekeepv1.Difference
+	for _, name := range slices.Sorted(maps.Keys(all)) {
+		value, exists := now[name]
+		before, existed := old[name]
+		if exists && existed && value == before {
+			continue
+		}
+		item := &nodekeepv1.Difference{Label: name, Before: "The value of today", After: "The older value"}
+		if !exists {
+			item.Before = ""
+		}
+		if !existed {
+			item.After = "Removed"
+		}
+		changed = append(changed, item)
+	}
+	return changed
+}
+
+// planSecrets plans new values for an app or a service, which edit makes of the current
+// ones, and starts the containers again that use them.
+func (s *service) planSecrets(ctx context.Context, path, title string, edit func(map[string]string) error) (*change.Plan, error) {
+	current, err := s.Platform.Vault.Read(ctx, path, 0)
+	if err != nil && !errors.Is(err, vault.ErrNotFound) {
+		return nil, err
+	}
+	before := current.Data
+	after := maps.Clone(before)
+	if after == nil {
+		after = map[string]string{}
+	}
+	if err := edit(after); err != nil {
+		return nil, err
+	}
+	var changed []string
+	for name := range after {
+		if value, ok := before[name]; !ok || value != after[name] {
+			changed = append(changed, name)
+		}
+	}
+	for name := range before {
+		if _, ok := after[name]; !ok {
+			changed = append(changed, name)
+		}
+	}
+	slices.Sort(changed)
+	if len(changed) == 0 {
+		return nil, change.ErrNothing
+	}
+	undo := &nodekeepv1.RestoreSecret{Path: path, Version: int32(current.Version.Number)} //nolint:gosec // At most a few.
+	plan := &change.Plan{
+		Locks: []string{"secret/" + path}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_SECRETS, nodekeepv1.Topic_TOPIC_WORKLOADS},
+		Undo:    &nodekeepv1.Change{Change: &nodekeepv1.Change_RestoreSecret{RestoreSecret: undo}},
+		Summary: "The value is in use.",
+	}
+	save := change.Step{Title: "Save it in OpenBao", Do: func(ctx context.Context, _ *change.Run) error {
+		return s.Platform.Vault.Replace(ctx, path, after)
+	}, Undo: func(ctx context.Context, _ *change.Run) error { return s.Platform.Vault.Replace(ctx, path, before) }}
+
+	plan.Steps = append(plan.Steps, save)
+	name := vault.Name(path)
+	if strings.HasPrefix(path, vault.ScopePlatform+"/") {
+		if err := s.usePlatformSecrets(ctx, plan, path, changed, after); err != nil {
+			return nil, err
+		}
+		owners, err := s.secretOwners(ctx)
+		if err != nil {
+			return nil, err
+		}
+		plan.Title = title + " of " + owners[path].title
+		plan.Expect(func(ctx context.Context) error { return s.sameSecrets(ctx, path, before) })
+		return plan, nil
+	}
+	if _, _, err := s.Apps.Load(ctx, name); errors.Is(err, store.ErrNotFound) && current.Version.Number > 0 {
+		// The app is gone, and its secrets have stayed.
+		plan.Title, plan.Summary = title+" of "+titleOf(name), "OpenBao has the change."
+		plan.Expect(func(ctx context.Context) error { return s.sameSecrets(ctx, path, before) })
+		return plan, nil
+	}
+	app, version, err := s.loadApp(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	unchanged := func(ctx context.Context) error {
+		return errors.Join(s.sameApp(ctx, name, version), s.sameSecrets(ctx, path, before))
+	}
+	plan.Title = title + " of " + app.Title
+	plan.Locks = append(plan.Locks, workloadLock(name))
+	file, err := apps.Parse(app.Compose)
+	if err != nil {
+		return nil, err
+	}
+	if missing := apps.Missing(file, after); len(missing) > 0 {
+		return nil, fault.Newf("%s needs %s. Remove it from the Compose file first.", app.Title, strings.Join(missing, ", "))
+	}
+	used := false
+	for _, service := range file.Services() {
+		names, all := file.Uses(service)
+		used = used || all || slices.ContainsFunc(changed, func(name string) bool { return slices.Contains(names, name) })
+	}
+	if !used {
+		if _, ok := after[changed[0]]; !ok {
+			plan.Summary = "It is gone."
+			plan.Expect(unchanged)
+			return plan, nil
+		}
+		plan.Summary = "It is saved in OpenBao."
+		access, err := s.Platform.Access(ctx, name)
+		if err != nil {
+			return nil, err
+		}
+		if len(access.Services) == 0 {
+			plan.Warnings = append(plan.Warnings, fmt.Sprintf("%s does not use it yet. Write ${%s} in its Compose file.", app.Title, changed[0]))
+		}
+		plan.Expect(unchanged)
+		return plan, nil
+	}
+	steps, err := s.databaseSteps(ctx, plan, name, file, before, after)
+	if err != nil {
+		return nil, err
+	}
+	plan.Steps = append(plan.Steps, steps...)
+	plan.Steps = append(plan.Steps, s.appStep("Start "+app.Title+" again, and test it", name, app, nil))
+	// Whatever fails, the containers have to run with the old values again.
+	plan.Steps[0].Undo = func(ctx context.Context, run *change.Run) error {
+		if err := s.Platform.Vault.Replace(ctx, path, before); err != nil {
+			return err
+		}
+		return s.Apps.Deploy(ctx, name, app, run.Log)
+	}
+	plan.Expect(unchanged)
+	plan.Downtime = app.Title + " is not reachable for a few seconds."
+	return plan, nil
+}
+
+// usePlatformSecrets adds what brings changed secrets of the platform into effect.
+func (s *service) usePlatformSecrets(ctx context.Context, plan *change.Plan, path string, changed []string, values map[string]string) error {
+	for _, name := range changed {
+		known := findPlatformSecret(path, name)
+		if known == nil || !known.editable {
+			return fault.New("Only Nodekeep itself can change this secret.")
+		}
+		value, ok := values[name]
+		if !ok {
+			plan.Warnings = append(plan.Warnings, known.without)
+		} else if known.check != nil {
+			if err := known.check(ctx, s, value); err != nil {
+				return err
+			}
+		}
+		service, ok := platform.Find(known.restart)
+		if !ok {
+			continue
+		}
+		plan.Locks = append(plan.Locks, workloadLock(service.Name))
+		start := func(ctx context.Context, run *change.Run) error { return s.Platform.Deploy(ctx, service.Name, run.Log) }
+		plan.Steps = append(plan.Steps, change.Step{Title: "Start " + service.Title + " again", Disconnects: service.Front, Do: start})
+		// Whatever fails, it has to run with the old value again.
+		restore := plan.Steps[0].Undo
+		plan.Steps[0].Undo = func(ctx context.Context, run *change.Run) error {
+			if err := restore(ctx, run); err != nil {
+				return err
+			}
+			return start(ctx, run)
+		}
+	}
+	return nil
+}
+
+// databaseSteps change the password inside of a PostgreSQL database.
+func (s *service) databaseSteps(ctx context.Context, plan *change.Plan, app string, file *apps.File, before, after map[string]string) ([]change.Step, error) {
+	_, definition, err := s.Apps.Define(ctx, app, file.String(), after)
+	if err != nil {
+		return nil, err
+	}
+	_, old, err := s.Apps.Define(ctx, app, file.String(), before)
+	if err != nil {
+		return nil, err
+	}
+	var steps []change.Step
+	for i, service := range definition.Services {
+		was := old.Services[i]
+		kind := service.Database()
+		if kind == nil || !slices.ContainsFunc(kind.Passwords, func(name string) bool {
+			return was.Variable(name) != "" && was.Variable(name) != service.Variable(name)
+		}) {
+			continue
+		}
+		if kind != apps.Postgres {
+			plan.Warnings = append(plan.Warnings, service.Container+" keeps its old password, because this database reads the variable only once. Change the password in the database too.")
+			continue
+		}
+		password, previous := service.Variable("POSTGRES_PASSWORD"), was.Variable("POSTGRES_PASSWORD")
+		user := cmp.Or(service.Variable("POSTGRES_USER"), "postgres")
+		database := cmp.Or(service.Variable("POSTGRES_DB"), user)
+		set := func(password string) func(context.Context, *change.Run) error {
+			return func(ctx context.Context, _ *change.Run) error {
+				return s.setPostgresPassword(ctx, service.Container, user, database, password)
+			}
+		}
+		steps = append(steps, change.Step{Title: "Change the password in " + service.Container, Do: set(password), Undo: set(previous)})
+	}
+	return steps, nil
+}
+
+// setPostgresPassword runs inside the container, where the database asks for no password.
+// The password travels through the standard input, so that no list of processes shows it.
+func (s *service) setPostgresPassword(ctx context.Context, container, user, database, password string) error {
+	quoted := "'" + strings.ReplaceAll(password, "'", "''") + "'"
+	statement := `ALTER USER "` + strings.ReplaceAll(user, `"`, `""`) + `" PASSWORD ` + quoted + ";\n"
+	_, err := s.Platform.Runner.Output(ctx, command.Command{
+		Args:    []string{"docker", "exec", "--interactive", container, "psql", "--quiet", "--no-psqlrc", "--set", "ON_ERROR_STOP=1", "--username", user, "--dbname", database},
+		Stdin:   "SET standard_conforming_strings = on;\n" + statement,
+		Secrets: []string{password},
+	})
+	return err
+}
+
+func (s *service) planShowSecret(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
+	path, name := c.GetShowSecret().GetPath(), c.GetShowSecret().GetName()
+	owners, err := s.secretOwners(ctx)
+	if err != nil {
+		return nil, err
+	}
+	title := cmp.Or(owners[path].title, vault.Name(path))
+	return &change.Plan{Title: "Show " + name + " of " + title, ReadOnly: true, Sensitive: true, Subject: path + "/" + name, Summary: "The value was shown once.", Steps: []change.Step{{Title: "Read the value", Do: func(ctx context.Context, run *change.Run) error {
+		values, err := s.Platform.Vault.Read(ctx, path, 0)
+		if err != nil {
+			return err
+		}
+		value, ok := values.Data[name]
+		if !ok {
+			return vault.ErrNotFound
+		}
+		run.SetResult(change.Result{Label: name, Value: value, Hint: "It disappears after 15 minutes."})
+		return nil
+	}}}}, nil
 }

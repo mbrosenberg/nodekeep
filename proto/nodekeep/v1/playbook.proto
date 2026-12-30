@@ -1,0 +1,33 @@
+syntax = "proto3";
+
+package nodekeep.v1;
+
+import "nodekeep/v1/app.proto";
+
+option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
+
+// SavePlaybook adds a playbook or a new version of one.
+message SavePlaybook {
+  string name = 1;
+  string content = 2;
+  AppSource source = 3;
+  string path = 4;
+  // Whether there must be none with this name yet.
+  bool new = 5;
+}
+
+message RemovePlaybook {
+  string name = 1;
+}
+
+// CheckPlaybook finds out what a playbook would change, and changes nothing.
+message CheckPlaybook {
+  string name = 1;
+  map<string, string> variables = 2;
+}
+
+// RunPlaybook performs a playbook. This version of it must have been checked before.
+message RunPlaybook {
+  string name = 1;
+  map<string, string> variables = 2;
+}

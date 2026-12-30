@@ -1,0 +1,41 @@
+services:
+  pocket-id:
+    image: [[ .Image ]]
+    container_name: pocket-id
+    restart: unless-stopped
+    user: "[[ .UID ]]:[[ .UID ]]"
+    environment:
+      APP_URL: [[ .Issuer ]]
+      # Nodekeep goes there directly, so that it needs neither DNS nor a certificate.
+      INTERNAL_APP_URL: [[ .PocketID ]]
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY}
+      STATIC_API_KEY: ${API_KEY}
+      TRUST_PROXY: "true"
+      ANALYTICS_DISABLED: "true"
+      VERSION_CHECK_DISABLED: "true"
+    volumes:
+      - [[ .Data ]]:/app/data
+    tmpfs:
+      - /tmp
+      - /app/cache:uid=[[ .UID ]],gid=[[ .UID ]],mode=0700
+    networks:
+      nodekeep:
+        # No app can have this name, so Traefik finds nobody else under it.
+        aliases: [pocket-id.nodekeep.internal]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    logging: {driver: local}
+    healthcheck:
+      test: [CMD, /app/pocket-id, healthcheck]
+      interval: 2m
+      timeout: 5s
+      retries: 2
+      # After a crash or a power failure, it waits for up to 90 seconds.
+      start_period: 120s
+      start_interval: 2s
+
+networks:
+  nodekeep:
+    external: true

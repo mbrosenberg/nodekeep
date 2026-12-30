@@ -1,47 +1,60 @@
 @import 'tailwindcss';
+@import '@fontsource-variable/geist';
+@import '@fontsource-variable/geist-mono';
 
 @theme {
-  --font-sans: Inter, ui-sans-serif, system-ui, sans-serif;
-  --font-mono: ui-monospace, 'SF Mono', 'Cascadia Code', Menlo, monospace;
+  --font-sans: 'Geist Variable', system-ui, sans-serif;
+  --font-mono: 'Geist Mono Variable', ui-monospace, monospace;
 
-  --color-canvas: #070b14;
-  --color-rail: #0a101c;
-  --color-surface: #0e1524;
-  --color-surface-2: #121b2d;
-  --color-raised: #141d30;
-  --color-line: #1e293b;
-  --color-line-strong: #2a3a56;
-  --color-ink: #f8fafc;
-  --color-muted: #94a3b8;
-  --color-faint: #7c8ca5;
-  --color-mint: #34d399;
-  --color-emerald: #10b981;
-  --color-sky: #7cb7fb;
-  --color-amber: #fbbf24;
-  --color-violet: #b9a4fb;
-  --color-rose: #fb8ea0;
+  --color-*: initial;
+  --color-bg: #0a0a0a;
+  --color-side: #101010;
+  --color-surface: #161616;
+  --color-raised: #1d1d1d;
+  --color-soft: #232323;
+  --color-line: #2c2c2c;
+  --color-log: #050505;
+  --color-ink: #f4f4f4;
+  --color-muted: #a3a3a3;
+  --color-primary: #63e6b8;
+  --color-on-primary: #04180f;
+  --color-critical: #ff5c6c;
+  --color-critical-bg: #2a1316;
+  --color-on-critical: #1a0306;
+  --color-high: #ff9f45;
+  --color-high-bg: #2b1d0f;
+  --color-medium: #f0cb4b;
+  --color-low: #8fb0c8;
+  --color-good: #34d399;
+  --color-running: #6bb2ff;
 }
 
 @layer base {
-  html {
+  :root {
     color-scheme: dark;
   }
   body {
-    @apply bg-canvas text-sm text-ink font-sans antialiased tabular-nums;
+    @apply bg-bg text-ink font-mono text-[13px] leading-normal;
   }
-  button {
-    @apply cursor-pointer disabled:cursor-default;
+  h1,
+  h2,
+  h3 {
+    @apply font-sans font-semibold;
   }
   :focus-visible {
-    @apply outline-2 outline-offset-2 outline-mint;
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+  button:not(:disabled),
+  summary {
+    cursor: pointer;
   }
 }
 
-/* Controls are large enough for a finger, except on large screens. */
-@utility touch-target {
-  @apply min-h-[40px] lg:min-h-0;
+@utility card {
+  @apply bg-surface border-line overflow-hidden rounded-[10px] border;
 }
 
-@utility section-label {
-  @apply text-[11px] font-semibold tracking-[0.08em] text-faint uppercase;
+@utility link {
+  @apply decoration-muted underline underline-offset-4 hover:decoration-ink;
 }

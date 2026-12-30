@@ -1,0 +1,33 @@
+syntax = "proto3";
+
+package nodekeep.v1;
+
+option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
+
+// Route leads from an address to a container of an app.
+message Route {
+  // Such as "photos.home.example.dev". A single word is completed with the domain.
+  string host = 1;
+  string app = 2;
+  // Name of the container.
+  string container = 3;
+  int32 port = 4;
+  // Whether the container speaks HTTPS itself.
+  bool https = 5;
+  Access access = 6;
+  // Names of the groups for ACCESS_GROUPS.
+  repeated string groups = 7;
+  // Whether it can be reached from outside of the home network.
+  bool internet = 8;
+}
+
+// Access is who can open an address.
+enum Access {
+  ACCESS_UNSPECIFIED = 0;
+  // Members of some groups.
+  ACCESS_GROUPS = 1;
+  // Everyone who has an account.
+  ACCESS_EVERYONE = 2;
+  // Everyone, without a sign-in.
+  ACCESS_PUBLIC = 3;
+}

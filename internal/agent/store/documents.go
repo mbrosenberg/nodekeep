@@ -1,0 +1,158 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+)
+
+// Document is one version of a text that users edit.
+type Document struct {
+	Kind, Name string
+	Version    int
+	CreatedAt  time.Time
+	Actor      string
+	Content    string
+	Removed    bool
+}
+
+const documentColumns = `kind, name, version, created_at, actor, content, removed`
+
+func scanDocument(scan func(...any) error) (Document, error) {
+	var document Document
+	var created int64
+	err := scan(&document.Kind, &document.Name, &document.Version, &created, &document.Actor, &document.Content, &document.Removed)
+	document.CreatedAt = fromMicros(created)
+	return document, err
+}
+
+// SaveDocument adds the next version of a document, and returns its number. It
+// adds none if the content is the same as before.
+func (s *Store) SaveDocument(ctx context.Context, document Document) (int, error) {
+	err := write(ctx, s.db, func(tx *sql.Tx) error {
+		latest, err := scanDocument(tx.QueryRowContext(ctx, `
+			SELECT `+documentColumns+` FROM documents WHERE kind = ? AND name = ? ORDER BY version DESC LIMIT 1`, document.Kind, document.Name).Scan)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		document.Version = latest.Version
+		if latest.Version > 0 && latest.Content == document.Content && latest.Removed == document.Removed {
+			return nil
+		}
+		document.Version++
+		_, err = tx.ExecContext(ctx, `INSERT INTO documents (`+documentColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			document.Kind, document.Name, document.Version, time.Now().UnixMicro(), document.Actor, document.Content, document.Removed)
+		return err
+	})
+	if err != nil {
+		return 0, fmt.Errorf("save document: %w", err)
+	}
+	return document.Version, nil
+}
+
+// Document returns a version of a document, or the latest one if version is zero.
+// It returns ErrNotFound if there is none, or if the document was removed.
+func (s *Store) Document(ctx context.Context, kind, name string, version int) (Document, error) {
+	document, err := scanDocument(s.db.QueryRowContext(ctx, `
+		SELECT `+documentColumns+` FROM documents WHERE kind = ?1 AND name = ?2 AND (?3 = 0 OR version = ?3) ORDER BY version DESC LIMIT 1`, kind, name, version).Scan)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && document.Removed {
+		return Document{}, ErrNotFound
+	}
+	if err != nil {
+		return Document{}, fmt.Errorf("read document: %w", err)
+	}
+	return document, nil
+}
+
+// Documents returns the latest version of each document of a kind, by name.
+func (s *Store) Documents(ctx context.Context, kind string) ([]Document, error) {
+	return s.latest(ctx, `kind = ?`, kind)
+}
+
+// AllDocuments returns the latest version of each document.
+func (s *Store) AllDocuments(ctx context.Context) ([]Document, error) { return s.latest(ctx, `TRUE`) }
+
+func (s *Store) latest(ctx context.Context, condition string, args ...any) ([]Document, error) {
+	return query(ctx, s.db, func(rows *sql.Rows) (Document, error) { return scanDocument(rows.Scan) }, `
+		SELECT `+documentColumns+` FROM documents
+		WHERE (kind, name, version) IN (SELECT kind, name, MAX(version) FROM documents WHERE `+condition+` GROUP BY kind, name) AND removed = 0
+		ORDER BY kind, name`, args...)
+}
+
+// Versions returns the versions of a document, newest first. What was before it was removed
+// belongs to another life of the name.
+func (s *Store) Versions(ctx context.Context, kind, name string, limit int) ([]Document, error) {
+	return query(ctx, s.db, func(rows *sql.Rows) (Document, error) { return scanDocument(rows.Scan) },
+		`SELECT `+documentColumns+` FROM documents WHERE kind = ?1 AND name = ?2
+		AND version > (SELECT COALESCE(MAX(version), 0) FROM documents WHERE kind = ?1 AND name = ?2 AND removed = 1)
+		ORDER BY version DESC LIMIT ?3`, kind, name, limit)
+}
+
+// Decode reads the content of a document into a new T.
+func Decode[T any](document Document) (T, error) {
+	var value T
+	if err := json.Unmarshal([]byte(document.Content), &value); err != nil {
+		return value, fmt.Errorf("read %s %s: %w", document.Kind, document.Name, err)
+	}
+	return value, nil
+}
+
+// Load decodes the newest version of a document into a new T, and returns the number of
+// that version.
+func Load[T any](ctx context.Context, s *Store, kind, name string) (T, int, error) {
+	return LoadVersion[T](ctx, s, kind, name, 0)
+}
+
+// Optional is like Load, but returns an empty value and zero if there is nothing.
+func Optional[T any](ctx context.Context, s *Store, kind, name string) (T, int, error) {
+	value, version, err := Load[T](ctx, s, kind, name)
+	if errors.Is(err, ErrNotFound) {
+		err = nil
+	}
+	return value, version, err
+}
+
+// LoadVersion is like Load for one version of a document.
+func LoadVersion[T any](ctx context.Context, s *Store, kind, name string, version int) (T, int, error) {
+	document, err := s.Document(ctx, kind, name, version)
+	if err != nil {
+		var none T
+		return none, 0, err
+	}
+	value, err := Decode[T](document)
+	return value, document.Version, err
+}
+
+// LoadAll decodes the newest version of every document of a kind, by name.
+func LoadAll[T any](ctx context.Context, s *Store, kind string) (map[string]T, error) {
+	documents, err := s.Documents(ctx, kind)
+	if err != nil {
+		return nil, err
+	}
+	values := make(map[string]T, len(documents))
+	for _, document := range documents {
+		if values[document.Name], err = Decode[T](document); err != nil {
+			return nil, err
+		}
+	}
+	return values, nil
+}
+
+// Save stores value as the newest version of a document.
+func Save(ctx context.Context, s *Store, actor, kind, name string, value any) error {
+	content, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	_, err = s.SaveDocument(ctx, Document{Kind: kind, Name: name, Actor: actor, Content: string(content)})
+	return err
+}
+
+// Remove marks a document as removed. Its versions stay.
+func Remove(ctx context.Context, s *Store, actor, kind, name string) error {
+	_, err := s.SaveDocument(ctx, Document{Kind: kind, Name: name, Actor: actor, Removed: true})
+	return err
+}

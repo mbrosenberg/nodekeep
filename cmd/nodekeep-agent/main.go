@@ -1,5 +1,4 @@
-// Command nodekeep-agent is the privileged host daemon of Nodekeep. It listens
-// only on a local Unix socket.
+// Command nodekeep-agent is the privileged host daemon of Nodekeep.
 package main
 
 import (
@@ -8,135 +7,95 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
-	"net"
+	"net/http"
 	"os"
 	"os/signal"
-	"strconv"
-	"strings"
+	"path/filepath"
 	"syscall"
 	"time"
 
+	"github.com/coreos/go-oidc/v3/oidc"
+
 	"github.com/mbrosenberg/nodekeep/internal/agent"
-	"github.com/mbrosenberg/nodekeep/internal/agent/audit"
+	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
 	"github.com/mbrosenberg/nodekeep/internal/agent/backup"
-	"github.com/mbrosenberg/nodekeep/internal/agent/baseline"
+	"github.com/mbrosenberg/nodekeep/internal/agent/change"
+	"github.com/mbrosenberg/nodekeep/internal/agent/command"
+	"github.com/mbrosenberg/nodekeep/internal/agent/compose"
+	"github.com/mbrosenberg/nodekeep/internal/agent/debian"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
-	"github.com/mbrosenberg/nodekeep/internal/agent/gitops"
+	"github.com/mbrosenberg/nodekeep/internal/agent/events"
+	"github.com/mbrosenberg/nodekeep/internal/agent/firewall"
+	"github.com/mbrosenberg/nodekeep/internal/agent/hardening"
+	"github.com/mbrosenberg/nodekeep/internal/agent/homenet"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
-	"github.com/mbrosenberg/nodekeep/internal/agent/openbao"
-	"github.com/mbrosenberg/nodekeep/internal/agent/posture"
+	"github.com/mbrosenberg/nodekeep/internal/agent/identity"
+	"github.com/mbrosenberg/nodekeep/internal/agent/messages"
+	"github.com/mbrosenberg/nodekeep/internal/agent/metrics"
+	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
+	"github.com/mbrosenberg/nodekeep/internal/agent/rest"
+	"github.com/mbrosenberg/nodekeep/internal/agent/scan"
+	"github.com/mbrosenberg/nodekeep/internal/agent/store"
+	"github.com/mbrosenberg/nodekeep/internal/agent/system"
+	"github.com/mbrosenberg/nodekeep/internal/agent/update"
 	"github.com/mbrosenberg/nodekeep/internal/agentclient"
-	"github.com/mbrosenberg/nodekeep/internal/envflag"
 	"github.com/mbrosenberg/nodekeep/internal/lifecycle"
-	"github.com/mbrosenberg/nodekeep/internal/runs"
 	"github.com/mbrosenberg/nodekeep/internal/version"
 )
 
-// auditCapacity is the number of audit events kept in memory, and of changes and
-// denials beyond them.
-const auditCapacity = 1024
+const (
+	// stateDir has all data. Only root can open it.
+	stateDir      = "/var/lib/nodekeep"
+	dockerSocket  = "/var/run/docker.sock"
+	serverProgram = "/usr/local/bin/nodekeep-server"
+
+	// pocketIDKeys is where Pocket ID publishes the keys that sign its tokens.
+	pocketIDKeys = platform.InternalPocketID + "/.well-known/jwks.json"
+	// runtimeDir has values that must not reach the disk. It is in memory, and not in the
+	// directory of the socket, which the web interface can see.
+	runtimeDir = "/run/nodekeep-agent"
+	// runTimeout is how long the runs in progress may take to end when the agent stops.
+	runTimeout = 90 * time.Second
+	// auditInterval is how often the agent verifies the whole history.
+	auditInterval = 6 * time.Hour
+	// renewInterval is how often the agent looks whether its certificate ends soon.
+	renewInterval = 24 * time.Hour
+	// publicRecordInterval is how often the agent asks which address the router has on the
+	// internet.
+	publicRecordInterval = 10 * time.Minute
+	// rotateInterval is how often the agent looks how large the log of OpenBao is.
+	rotateInterval = time.Hour
+	// copiesInterval is how often the agent looks for copies of files that are too old.
+	copiesInterval = 24 * time.Hour
+	// firewallInterval is how often the agent looks whether the firewall is as it should be.
+	firewallInterval = time.Minute
+	// addressInterval is how often the agent looks whether the node has still its address.
+	addressInterval = time.Minute
+	// jobInterval is how often the agent looks whether a job is due.
+	jobInterval = 30 * time.Second
+	// watchInterval is how often the agent looks whether there is something to tell the user.
+	watchInterval = time.Minute
+	// followInterval bounds how long the platform has another version than the agent.
+	followInterval = time.Minute
+)
 
 type config struct {
-	socket       string
-	dockerSocket string
-	configRepo   string
-	configBranch string
-	envFileDirs  []string
-	openbao      openbao.Config
-	certificate  string
-	backup       backup.Config
-	updates      posture.UpdaterConfig
-	baseline     baseline.Config
-	cacheDir     string
-	allowlist    agent.Allowlist
-	showVersion  bool
+	releases    string
+	showVersion bool
 }
 
 func parseConfig(args []string) (config, error) {
 	var cfg config
 	flags := flag.NewFlagSet("nodekeep-agent", flag.ContinueOnError)
-	flags.StringVar(&cfg.socket, "socket", agentclient.DefaultSocket, "Unix socket path to listen on; ignored with systemd socket activation")
-	flags.StringVar(&cfg.dockerSocket, "docker-socket", "/var/run/docker.sock", "Unix socket of the Docker Engine")
-	flags.StringVar(&cfg.configRepo, "config-repo", "", "absolute path of the local clone of the configuration repository; without it, stacks cannot be compared or applied")
-	flags.StringVar(&cfg.configBranch, "config-branch", "main", "branch of the configuration repository that defines the desired state")
-	flags.Func("env-file-dir", "absolute paths of directories outside the configuration repository, separated by commas; the env_file setting of a stack, and no other, may name files in them by their absolute path; without it, stacks can use files of the repository only", pathList(&cfg.envFileDirs))
-	flags.StringVar(&cfg.openbao.Address, "openbao-addr", "", "address of OpenBao: https://host:port, http://localhost:port, or unix:///path; without it, secrets cannot be managed")
-	flags.StringVar(&cfg.openbao.CAFile, "openbao-ca-file", "", "PEM file with the certificates to trust for OpenBao instead of those of the system")
-	flags.StringVar(&cfg.openbao.TokenFile, "openbao-token-file", "", "file with the OpenBao token; must belong to root and be accessible to nobody else")
-	flags.StringVar(&cfg.openbao.AppRoleFile, "openbao-approle-file", "", "JSON file with role_id and secret_id, instead of a token; same requirements")
-	flags.StringVar(&cfg.certificate, "certificate-file", "", "TLS certificate whose expiry is shown: a PEM file, or the acme.json of Traefik")
-	flags.StringVar(&cfg.backup.Repository, "restic-repository", "", "restic repository for backups; if it contains credentials, use the environment variable, because every user can see arguments")
-	flags.StringVar(&cfg.backup.PasswordFile, "restic-password-file", "", "file with the password of the repository; must belong to root and be accessible to nobody else")
-	flags.Func("backup-paths", "absolute paths to back up, separated by commas", pathList(&cfg.backup.Paths))
-	flags.StringVar(&cfg.backup.TestDir, "restore-test-dir", "/var/tmp", "directory where restore tests write temporary files; needs space for a complete snapshot")
-	flags.StringVar(&cfg.backup.Schedule, "backup-schedule", "", `when a timer of the host makes backups, for example "Daily at 03:00"; shown to administrators, not executed`)
-	flags.StringVar(&cfg.backup.TestSchedule, "restore-test-schedule", "", "when restores are tested; shown to administrators, not executed")
-	flags.StringVar(&cfg.updates.Schedule, "update-schedule", "", "when the host is updated; shown to administrators, not executed")
-	flags.StringVar(&cfg.updates.RebootSchedule, "reboot-schedule", "", "when the host is rebooted after updates; shown to administrators, not executed")
-	flags.StringVar(&cfg.baseline.Dir, "baseline-dir", "", "absolute path of the directory with the Ansible playbook for this host; must belong to root and be writable by nobody else; without it, the host baseline cannot be checked or applied")
-	flags.StringVar(&cfg.baseline.Playbook, "baseline-playbook", "site.yml", "playbook in the baseline directory")
-	flags.StringVar(&cfg.cacheDir, "cache-dir", "", "directory for the caches of Trivy and restic instead of their own defaults")
-	flags.Func("allowed-uid", "numeric user IDs that may call the agent, separated by commas; the agent's own user is always allowed", idList(&cfg.allowlist.UIDs))
-	flags.Func("allowed-gid", "numeric group IDs whose members may call the agent, separated by commas; the effective group of the caller counts, which every member of a group can choose, so this admits all of them", idList(&cfg.allowlist.GIDs))
-	flags.Func("allowed-peer", "pairs UID:GID that may call the agent, separated by commas; stricter than --allowed-uid, because the caller needs both the user and the effective group", func(value string) error {
-		for field := range strings.SplitSeq(value, ",") {
-			peer, err := agent.ParsePeerID(field)
-			if err != nil {
-				return err
-			}
-			cfg.allowlist.Peers = append(cfg.allowlist.Peers, peer)
-		}
-		return nil
-	})
+	flags.StringVar(&cfg.releases, "releases", update.Releases, "address of the releases of Nodekeep")
 	flags.BoolVar(&cfg.showVersion, "version", false, "print version information and exit")
-	if err := envflag.Parse(flags, args, "NODEKEEP_AGENT_", map[string]string{"version": "", "env-file-dir": "NODEKEEP_ENV_FILE_DIR"}); err != nil {
+	if err := flags.Parse(args); err != nil {
 		return config{}, err
 	}
-	if cfg.configRepo == "" && len(cfg.envFileDirs) > 0 {
-		return config{}, errors.New("--env-file-dir requires --config-repo")
+	if flags.NArg() > 0 {
+		return config{}, fmt.Errorf("unexpected argument %q", flags.Arg(0))
 	}
-	if cfg.openbao.Address == "" && cfg.openbao != (openbao.Config{}) {
-		return config{}, errors.New("the other --openbao settings require --openbao-addr")
-	}
-	if cfg.backup.Repository == "" && (cfg.backup.PasswordFile != "" || len(cfg.backup.Paths) > 0 || cfg.backup.Schedule != "" || cfg.backup.TestSchedule != "") {
-		return config{}, errors.New("the settings for backups require --restic-repository")
-	}
-	cfg.backup.CacheDir = cfg.cacheDir
-	cfg.allowlist.UIDs = append(cfg.allowlist.UIDs, uint32(os.Getuid()))
 	return cfg, nil
-}
-
-// pathList returns a flag parser that adds comma-separated paths to target.
-func pathList(target *[]string) func(string) error {
-	return func(value string) error {
-		for path := range strings.SplitSeq(value, ",") {
-			*target = append(*target, strings.TrimSpace(path))
-		}
-		return nil
-	}
-}
-
-// idList returns a flag parser that adds comma-separated numeric IDs to target.
-func idList(target *[]uint32) func(string) error {
-	return func(value string) error {
-		for field := range strings.SplitSeq(value, ",") {
-			id, err := strconv.ParseUint(strings.TrimSpace(field), 10, 32)
-			if err != nil {
-				return fmt.Errorf("%q is not a numeric ID", field)
-			}
-			*target = append(*target, uint32(id))
-		}
-		return nil
-	}
-}
-
-// peerList returns peers in the form of the setting.
-func peerList(peers []agent.PeerID) []string {
-	list := make([]string, 0, len(peers))
-	for _, peer := range peers {
-		list = append(list, fmt.Sprintf("%d:%d", peer.UID, peer.GID))
-	}
-	return list
 }
 
 func main() {
@@ -152,108 +111,130 @@ func main() {
 		fmt.Println("nodekeep-agent", version.Get())
 		return
 	}
-
-	// The audit trail is part of the log, so all of it is structured.
-	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
-	slog.SetDefault(logger)
+	// The history is part of the log, so all of it is structured.
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, cfg, logger); err != nil {
+	if err := run(ctx, cfg); err != nil {
 		slog.Error("nodekeep-agent failed", "error", err)
 		os.Exit(1)
 	}
 }
 
-func listen(path string) (net.Listener, error) {
-	listener, err := agent.Activated()
-	if listener != nil || err != nil {
-		return listener, err
-	}
-	return agent.Listen(path)
-}
-
-func run(ctx context.Context, cfg config, logger *slog.Logger) error {
+func run(ctx context.Context, cfg config) error {
 	collector := host.NewCollector()
 	memory, err := collector.Memory()
 	if err != nil {
 		return fmt.Errorf("read host memory: %w", err)
 	}
-	engine := docker.NewClient(cfg.dockerSocket, memory.Total)
-	tracker := runs.NewTracker()
-	defer func() {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), lifecycle.ShutdownTimeout)
-		defer cancel()
-		tracker.Close(ctx)
-	}()
-	var config *gitops.Engine
-	if cfg.configRepo != "" {
-		config, err = gitops.New(gitops.Config{Directory: cfg.configRepo, Branch: cfg.configBranch, EnvFileDirs: cfg.envFileDirs, DockerSocket: cfg.dockerSocket}, engine, tracker)
-		if err != nil {
-			return fmt.Errorf("configuration repository: %w", err)
-		}
-	} else {
-		slog.Warn("no configuration repository is set up; use --config-repo to compare and apply stacks")
+	if err := errors.Join(os.MkdirAll(stateDir, 0o700), os.MkdirAll(filepath.Dir(agentclient.DefaultSocket), 0o755)); err != nil {
+		return err
 	}
-	var store *openbao.Client
-	if cfg.openbao.Address != "" {
-		if store, err = openbao.New(cfg.openbao); err != nil {
-			return fmt.Errorf("OpenBao: %w", err)
-		}
-	} else {
-		slog.Warn("OpenBao is not set up; use --openbao-addr to manage secrets")
-	}
-	var backups *backup.Restic
-	if cfg.backup.Repository != "" {
-		if backups, err = backup.New(cfg.backup, tracker); err != nil {
-			return fmt.Errorf("backups: %w", err)
-		}
-	} else {
-		slog.Warn("backups are not set up; use --restic-repository to make and test them")
-	}
-	if cfg.baseline.Dir == "" {
-		slog.Warn("no host baseline is set up; use --baseline-dir to check and apply an Ansible playbook")
-	}
-	listener, err := listen(cfg.socket)
+	db, err := store.Open(ctx, filepath.Join(stateDir, "nodekeep.db"))
 	if err != nil {
 		return err
 	}
-	// Not earlier: only the socket shows that no other agent performs a test.
-	if backups != nil {
-		if count, err := backups.RemoveLeftovers(); err != nil {
-			slog.Error("cannot delete the files of an interrupted restore test", "error", err)
-		} else if count > 0 {
-			slog.Warn("deleted the files of an interrupted restore test")
-		}
+	defer db.Close()
+
+	bus := &events.Bus{}
+	runner := command.Host{}
+	node := &system.System{Runner: runner, StartTime: 2 * time.Minute}
+	changes, err := change.NewEngine(ctx, db, bus, node.Boot()+" "+version.Get().Version)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), runTimeout)
+		defer cancel()
+		changes.Close(ctx)
+	}()
+	engine := docker.NewClient(dockerSocket, memory.Total)
+	allowlist := agent.Allowlist{uint32(os.Geteuid()), platform.ServerUID}
+	services := platform.New(platform.Platform{
+		Dir: stateDir, Server: serverProgram, Version: version.Get().Version, SocketDir: filepath.Dir(agentclient.DefaultSocket),
+		Store: db, Docker: engine, Runner: runner,
+		Compose: &compose.Compose{Dir: filepath.Join(stateDir, "stacks"), RuntimeDir: runtimeDir, Runner: runner},
+	})
+	issuer := func(ctx context.Context) (string, error) {
+		settings, err := services.Settings(ctx)
+		return settings.Issuer(), err
+	}
+	recorder := &metrics.Recorder{Docker: engine, Host: collector}
+	scanner := &scan.Scanner{
+		Dir: filepath.Join(stateDir, "scanner"), DockerSocket: dockerSocket, Runner: runner, HTTP: &http.Client{Timeout: 30 * time.Minute},
+		Access: func(ctx context.Context) ([]string, func() error, error) {
+			return services.Compose.ProvideLogins(ctx, "scan")
+		},
+	}
+	packages := debian.Packages{Runner: runner}
+	hosted := apps.New(services)
+	backups := &backup.Backups{Store: db, Docker: engine, Platform: services, Apps: hosted, Runner: runner, CacheDir: "/var/cache/nodekeep/restic"}
+	srv := agent.NewServer(agent.Options{
+		Version: version.Get(), Allowlist: allowlist,
+		Store: db, Events: bus, Changes: changes, Docker: engine, Host: collector, Platform: services, Apps: hosted, Metrics: recorder, Backups: backups,
+		Messages: messages.New(db, services.Vault), HoldTime: 3 * time.Minute,
+		Updater: &update.Updater{Runner: runner, HTTP: &http.Client{}, Releases: cfg.releases, StateDir: stateDir},
+		Scanner: scanner, Packages: packages, Hardening: &hardening.Node{Runner: runner, Packages: packages}, Trial: 3 * time.Minute,
+		Firewall: &firewall.Firewall{File: filepath.Join(stateDir, "firewall.nft"), Runner: runner, Bridges: engine.Bridges, Networks: homenet.Own},
+		System:   node, Runner: runner, Socket: agentclient.DefaultSocket, TempDir: "/var/tmp",
+		Identity: identity.NewVerifier(issuer, pocketIDKeySet(ctx, engine)),
+	})
+	if missing := changes.Missing(); len(missing) > 0 {
+		return fmt.Errorf("nothing performs these changes: %v", missing)
 	}
 
-	trail := audit.NewLog(logger, auditCapacity)
-	// At the end, the trail tells how many reads and denials it has only counted.
-	defer trail.Close()
-	listener = agent.LimitPeers(listener, cfg.allowlist, trail)
+	if err := backups.CleanUp(ctx); err != nil {
+		slog.Error("cannot clean up after an interrupted backup", "error", err)
+	}
+	// The repairs come first, because no other run begins next to one that goes on.
+	if err := changes.Recover(ctx); err != nil {
+		slog.Error("cannot repair what an interrupted run has left behind", "error", err)
+	}
+	if err := changes.Resume(ctx); err != nil {
+		slog.Error("cannot go on with a run after the restart of the node", "error", err)
+	}
 
-	info := version.Get()
-	srv := agent.NewServer(agent.Options{
-		Health:    agent.NewHealthProvider(info, time.Now()),
-		Host:      collector,
-		Engine:    engine,
-		Audit:     trail,
-		Allowlist: cfg.allowlist,
-		Runs:      tracker,
-		GitOps:    config,
-		Secrets:   store,
-		Scanner:   posture.NewScanner(posture.ScannerConfig{DockerSocket: cfg.dockerSocket, CacheDir: cfg.cacheDir}, engine, tracker),
-		Backups:   backups,
-		Updates:   posture.NewUpdater(cfg.updates, tracker),
-		Baseline:  baseline.New(cfg.baseline, tracker),
+	listener, err := agent.Listen(agentclient.DefaultSocket, platform.ServerUID)
+	if err != nil {
+		return err
+	}
+	// A single check would say nothing about what happens to the database later.
+	go every(ctx, auditInterval, "the history fails verification; do not trust it until the cause is known", db.CheckAudit)
+	go every(ctx, renewInterval, "cannot renew the certificate of this node", services.RenewCertificate)
+	go every(ctx, publicRecordInterval, "cannot keep the record on the internet current", services.UpdatePublicRecord)
+	go every(ctx, rotateInterval, "cannot begin a new log for OpenBao", services.RotateVaultLog)
+	go every(ctx, copiesInterval, "cannot remove old copies of files", func(context.Context) error { return agent.RemoveOldCopies(stateDir) })
+	go every(ctx, firewallInterval, "cannot keep the firewall as it should be", srv.HoldFirewall)
+	go every(ctx, addressInterval, "cannot follow the address of the node", srv.FollowAddress)
+	go every(ctx, jobInterval, "cannot start the jobs", srv.StartJobs)
+	go every(ctx, followInterval, "cannot bring the platform to the version of the agent", srv.FollowVersion)
+	go every(ctx, watchInterval, "cannot look for something to tell", srv.WatchNode)
+	go recorder.Run(ctx)
+	if err := lifecycle.Ready(); err != nil {
+		return err
+	}
+	slog.Info("nodekeep-agent started", "version", version.Get().Version, "address", agentclient.DefaultSocket)
+	return lifecycle.Serve(ctx, srv.Server, agent.LimitPeers(listener, allowlist))
+}
 
-		CertificateFile: cfg.certificate,
-	})
+func pocketIDKeySet(ctx context.Context, engine *docker.Client) oidc.KeySet {
+	return oidc.NewRemoteKeySet(oidc.ClientContext(ctx, rest.NewClient(engine.DialContext)), pocketIDKeys)
+}
 
-	slog.Info("nodekeep-agent started", "socket", listener.Addr().String(), "version", info.Version,
-		"allowed_uids", cfg.allowlist.UIDs, "allowed_gids", cfg.allowlist.GIDs, "allowed_peers", peerList(cfg.allowlist.Peers))
-	return lifecycle.Serve(ctx, srv, listener, lifecycle.Options{
-		Timeout:    lifecycle.ShutdownTimeout,
-		OnShutdown: func() { slog.Info("nodekeep-agent shutting down") },
-	})
+// every does something at the start and then again and again. problem says what is wrong if
+// it fails.
+func every(ctx context.Context, interval time.Duration, problem string, do func(context.Context) error) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		if err := do(ctx); err != nil && ctx.Err() == nil {
+			slog.Error(problem, "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }

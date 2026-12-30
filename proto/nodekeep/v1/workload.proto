@@ -1,0 +1,75 @@
+syntax = "proto3";
+
+package nodekeep.v1;
+
+import "nodekeep/v1/route.proto";
+
+option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
+
+message ListWorkloadsRequest {
+  // Also say how much each container uses. That takes Docker much longer.
+  bool usage = 1;
+}
+
+message ListWorkloadsResponse {
+  // What the user hosts.
+  repeated Workload apps = 1;
+  // The services that the apps need.
+  repeated Workload platform = 2;
+  // Containers that nobody manages.
+  repeated Container unmanaged = 3;
+}
+
+// Workload is an app or a service of the platform: containers that belong together.
+message Workload {
+  // Name of its project in Docker Compose.
+  string name = 1;
+  // For example "Pocket ID".
+  string title = 2;
+  // What it is for. Empty for apps.
+  string description = 3;
+  repeated Container containers = 4;
+  // Whether the user can stop it here. Nobody could start the services again that this
+  // interface itself needs.
+  bool can_stop = 5;
+  // Where it can be opened.
+  repeated Route routes = 6;
+  // Why it does not work. Empty if it does, or if somebody has stopped it.
+  string problem = 7;
+}
+
+message Container {
+  string id = 1;
+  string name = 2;
+  string image = 3;
+  ContainerState state = 4;
+  ContainerHealth health = 5;
+  // For example "Up 2 days (healthy)".
+  string status = 6;
+  // Absent if the use is not known, for example of a stopped container.
+  optional uint64 memory_bytes = 7;
+  // Absent if the container has no limit.
+  optional uint64 memory_limit_bytes = 8;
+  // Of one processor core.
+  optional double cpu_percent = 9;
+}
+
+enum ContainerState {
+  CONTAINER_STATE_UNSPECIFIED = 0;
+  CONTAINER_STATE_CREATED = 1;
+  CONTAINER_STATE_RUNNING = 2;
+  CONTAINER_STATE_PAUSED = 3;
+  CONTAINER_STATE_RESTARTING = 4;
+  CONTAINER_STATE_REMOVING = 5;
+  CONTAINER_STATE_EXITED = 6;
+  CONTAINER_STATE_DEAD = 7;
+}
+
+enum ContainerHealth {
+  CONTAINER_HEALTH_UNSPECIFIED = 0;
+  // The image has no health check.
+  CONTAINER_HEALTH_NONE = 1;
+  CONTAINER_HEALTH_STARTING = 2;
+  CONTAINER_HEALTH_HEALTHY = 3;
+  CONTAINER_HEALTH_UNHEALTHY = 4;
+}

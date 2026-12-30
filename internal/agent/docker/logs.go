@@ -24,8 +24,7 @@ const (
 // LogLine is one line of container output.
 type LogLine struct {
 	Time    time.Time // zero if the engine reported none
-	Stderr  bool
-	Message string // valid UTF-8 without a line break
+	Message string    // valid UTF-8 without a line break
 }
 
 // readLogs decodes the engine's log stream. Containers with a TTY produce plain
@@ -40,7 +39,7 @@ func readLogs(r io.Reader, yield func(LogLine) error) error {
 	if len(header) == frameHeaderBytes && header[0] <= 2 && header[1] == 0 && header[2] == 0 && header[3] == 0 {
 		return readFrames(reader, yield)
 	}
-	return readLines(reader, false, yield)
+	return readLines(reader, yield)
 }
 
 func readFrames(reader io.Reader, yield func(LogLine) error) error {
@@ -72,13 +71,13 @@ func readFrames(reader io.Reader, yield func(LogLine) error) error {
 		// that exited, not a split line.
 		continues[stream] = len(payload) >= maxLineBytes && !bytes.HasSuffix(payload, []byte("\n"))
 		lines.Reset(bytes.NewReader(text))
-		if err := readLines(lines, stream == 2, yield); err != nil {
+		if err := readLines(lines, yield); err != nil {
 			return err
 		}
 	}
 }
 
-func readLines(reader *bufio.Reader, stderr bool, yield func(LogLine) error) error {
+func readLines(reader *bufio.Reader, yield func(LogLine) error) error {
 	for {
 		line, more, err := reader.ReadLine()
 		if errors.Is(err, io.EOF) {
@@ -95,14 +94,14 @@ func readLines(reader *bufio.Reader, stderr bool, yield func(LogLine) error) err
 				text += string(line[:min(room, len(line))])
 			}
 		}
-		if err := yield(parseLine(text, stderr)); err != nil {
+		if err := yield(parseLine(text)); err != nil {
 			return err
 		}
 	}
 }
 
-func parseLine(text string, stderr bool) LogLine {
-	line := LogLine{Stderr: stderr}
+func parseLine(text string) LogLine {
+	var line LogLine
 	if stamp, message, ok := strings.Cut(text, " "); ok {
 		if parsed, err := time.Parse(time.RFC3339Nano, stamp); err == nil {
 			line.Time, text = parsed.UTC(), message

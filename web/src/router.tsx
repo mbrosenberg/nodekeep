@@ -1,0 +1,169 @@
+import { createRootRoute, createRoute, createRouter } from '@tanstack/react-router'
+import { AddAppPage } from './pages/add-app'
+import { AppConfigurationPage, AppLogsPage, AppOverviewPage, AppVersionsPage } from './pages/app'
+import { JobsPage, PlaybooksPage } from './pages/automation'
+import { BackupTargetPage } from './pages/backup-target'
+import { BackupsPage } from './pages/backups'
+import { ComposePage } from './pages/compose'
+import { ContainerLogsPage, ContainerOverviewPage, ContainerTerminalPage } from './pages/container'
+import { ImagesPage, UnmanagedPage, VolumeFilePage, VolumeFilesPage, VolumesPage } from './pages/docker'
+import { BlockedPage, FirewallPage, FirewallRulePage } from './pages/firewall'
+import { HardeningPage } from './pages/hardening'
+import { HistoryPage } from './pages/history'
+import { DnsPage } from './pages/dns'
+import { DomainPage } from './pages/domain'
+import { JobPage } from './pages/job'
+import { MessagesPage } from './pages/messages'
+import { NodeLogPage, NodePage } from './pages/node'
+import { ServicePage, ServicesPage } from './pages/node-services'
+import { StoragePage } from './pages/node-storage'
+import { AddKeyPage, SystemPage } from './pages/node-system'
+import { OverviewPage } from './pages/overview'
+import { AddPersonPage, PeoplePage, PersonPage } from './pages/people'
+import { PlanPage } from './pages/plan'
+import { PlaybookPage } from './pages/playbook'
+import { RestorePage } from './pages/restore'
+import { AddressesPage, AddressPage } from './pages/routing'
+import { RunPage } from './pages/run'
+import { AddSecretPage, SecretAccessPage, SecretListPage, SecretPage, SecretReadsPage, VaultPage } from './pages/secrets'
+import { AcceptedPage, PatchesPage, VulnerabilitiesPage } from './pages/security'
+import { SettingsPage } from './pages/settings'
+import { SignInPage } from './pages/sign-in'
+import { StartPage } from './pages/start'
+import { VulnerabilityPage } from './pages/vulnerability'
+import { AppsPage, PlatformPage } from './pages/workloads'
+import { NotFound, Root } from './ui/root'
+
+const root = createRootRoute({
+  component: Root,
+  notFoundComponent: NotFound,
+})
+
+const text = (value: unknown) => (typeof value === 'string' ? value : undefined)
+
+const routes = root.addChildren([
+  createRoute({ getParentRoute: () => root, path: '/', component: OverviewPage }),
+  createRoute({ getParentRoute: () => root, path: '/apps', component: AppsPage }),
+  createRoute({ getParentRoute: () => root, path: '/add-app', component: AddAppPage, validateSearch: (search: Record<string, unknown>) => ({ container: text(search.container) }) }),
+  createRoute({ getParentRoute: () => root, path: '/apps/$name', component: AppOverviewPage }),
+  createRoute({ getParentRoute: () => root, path: '/apps/$name/configuration', component: AppConfigurationPage }),
+  createRoute({ getParentRoute: () => root, path: '/apps/$name/compose', component: ComposePage }),
+  createRoute({ getParentRoute: () => root, path: '/apps/$name/logs', component: AppLogsPage }),
+  createRoute({ getParentRoute: () => root, path: '/apps/$name/versions', component: AppVersionsPage }),
+  createRoute({ getParentRoute: () => root, path: '/containers/$name', component: ContainerOverviewPage }),
+  createRoute({ getParentRoute: () => root, path: '/containers/$name/logs', component: ContainerLogsPage }),
+  createRoute({ getParentRoute: () => root, path: '/containers/$name/terminal', component: ContainerTerminalPage }),
+  createRoute({ getParentRoute: () => root, path: '/platform', component: PlatformPage }),
+  createRoute({ getParentRoute: () => root, path: '/docker', component: ImagesPage }),
+  createRoute({ getParentRoute: () => root, path: '/docker/volumes', component: VolumesPage }),
+  createRoute({ getParentRoute: () => root, path: '/docker/unmanaged', component: UnmanagedPage }),
+  createRoute({
+    getParentRoute: () => root,
+    path: '/docker/volumes/$name',
+    component: VolumeFilesPage,
+    validateSearch: (search: Record<string, unknown>) => ({ path: text(search.path) }),
+  }),
+  createRoute({
+    getParentRoute: () => root,
+    path: '/docker/volumes/$name/file',
+    component: VolumeFilePage,
+    validateSearch: (search: Record<string, unknown>) => ({ path: text(search.path), run: text(search.run) }),
+  }),
+  createRoute({ getParentRoute: () => root, path: '/routing', component: AddressesPage }),
+  createRoute({
+    getParentRoute: () => root,
+    path: '/routing/address',
+    component: AddressPage,
+    validateSearch: (search: Record<string, unknown>) => ({ host: text(search.host), app: text(search.app) }),
+  }),
+  createRoute({ getParentRoute: () => root, path: '/routing/domain', component: DomainPage }),
+  createRoute({ getParentRoute: () => root, path: '/dns', component: DnsPage }),
+  createRoute({ getParentRoute: () => root, path: '/firewall', component: FirewallPage }),
+  createRoute({ getParentRoute: () => root, path: '/firewall/blocked', component: BlockedPage }),
+  createRoute({
+    getParentRoute: () => root,
+    path: '/firewall/rule',
+    component: FirewallRulePage,
+    validateSearch: (search: Record<string, unknown>) => ({
+      id: text(search.id),
+      title: text(search.title),
+      ports: typeof search.ports === 'number' ? String(search.ports) : text(search.ports),
+      protocol: search.protocol === 1 || search.protocol === 2 ? search.protocol : undefined,
+      address: text(search.address),
+      block: search.block === true ? true : undefined,
+    }),
+  }),
+  createRoute({ getParentRoute: () => root, path: '/people', component: PeoplePage }),
+  createRoute({ getParentRoute: () => root, path: '/people/$id', component: PersonPage }),
+  createRoute({ getParentRoute: () => root, path: '/add-person', component: AddPersonPage }),
+  createRoute({ getParentRoute: () => root, path: '/start', component: StartPage }),
+  createRoute({ getParentRoute: () => root, path: '/secrets', component: SecretListPage }),
+  createRoute({ getParentRoute: () => root, path: '/secrets/access', component: SecretAccessPage }),
+  createRoute({ getParentRoute: () => root, path: '/secrets/reads', component: SecretReadsPage }),
+  createRoute({ getParentRoute: () => root, path: '/secrets/vault', component: VaultPage }),
+  createRoute({
+    getParentRoute: () => root,
+    path: '/secrets/add',
+    component: AddSecretPage,
+    validateSearch: (search: Record<string, unknown>) => ({ path: text(search.path), name: text(search.name) }),
+  }),
+  createRoute({
+    getParentRoute: () => root,
+    path: '/secrets/edit',
+    component: SecretPage,
+    validateSearch: (search: Record<string, unknown>) => ({ path: text(search.path) ?? '', name: text(search.name) ?? '' }),
+  }),
+  createRoute({ getParentRoute: () => root, path: '/security', component: PatchesPage }),
+  createRoute({
+    getParentRoute: () => root,
+    path: '/security/cves',
+    component: VulnerabilitiesPage,
+    validateSearch: (search: Record<string, unknown>) => ({ target: text(search.target), text: text(search.text) }),
+  }),
+  createRoute({ getParentRoute: () => root, path: '/security/cves/$id', component: VulnerabilityPage }),
+  createRoute({ getParentRoute: () => root, path: '/security/accepted', component: AcceptedPage }),
+  createRoute({ getParentRoute: () => root, path: '/security/hardening', component: HardeningPage }),
+  createRoute({ getParentRoute: () => root, path: '/backups', component: BackupsPage }),
+  createRoute({ getParentRoute: () => root, path: '/backups/target', component: BackupTargetPage }),
+  createRoute({ getParentRoute: () => root, path: '/backups/$name', component: RestorePage }),
+  createRoute({ getParentRoute: () => root, path: '/automation', component: JobsPage }),
+  createRoute({ getParentRoute: () => root, path: '/automation/playbooks', component: PlaybooksPage }),
+  createRoute({ getParentRoute: () => root, path: '/automation/job', component: JobPage, validateSearch: (search: Record<string, unknown>) => ({ name: text(search.name) }) }),
+  createRoute({
+    getParentRoute: () => root,
+    path: '/automation/playbook',
+    component: PlaybookPage,
+    validateSearch: (search: Record<string, unknown>) => ({ name: text(search.name), version: typeof search.version === 'number' ? search.version : undefined }),
+  }),
+  createRoute({ getParentRoute: () => root, path: '/nodes', component: NodePage }),
+  createRoute({ getParentRoute: () => root, path: '/nodes/system', component: SystemPage }),
+  createRoute({ getParentRoute: () => root, path: '/nodes/add-key', component: AddKeyPage }),
+  createRoute({ getParentRoute: () => root, path: '/nodes/services', component: ServicesPage }),
+  createRoute({ getParentRoute: () => root, path: '/nodes/services/$name', component: ServicePage }),
+  createRoute({ getParentRoute: () => root, path: '/nodes/storage', component: StoragePage }),
+  createRoute({ getParentRoute: () => root, path: '/nodes/log', component: NodeLogPage }),
+  createRoute({ getParentRoute: () => root, path: '/history', component: HistoryPage }),
+  createRoute({ getParentRoute: () => root, path: '/settings', component: SettingsPage }),
+  createRoute({ getParentRoute: () => root, path: '/settings/messages', component: MessagesPage }),
+  createRoute({ getParentRoute: () => root, path: '/runs/$id', component: RunPage }),
+  createRoute({
+    getParentRoute: () => root,
+    path: '/plans/$id',
+    component: PlanPage,
+    validateSearch: (search: Record<string, unknown>) => ({ problem: text(search.problem) }),
+  }),
+  createRoute({
+    getParentRoute: () => root,
+    path: '/sign-in',
+    component: SignInPage,
+    validateSearch: (search: Record<string, unknown>) => ({ problem: text(search.problem), return_to: text(search.return_to) }),
+  }),
+])
+
+export const router = createRouter({ routeTree: routes, scrollRestoration: true })
+
+declare module '@tanstack/react-router' {
+  interface Register {
+    router: typeof router
+  }
+}

@@ -1,6 +1,0 @@
-# Policy for one application, which may read its own secrets and nothing else. Copy this
-# file, and replace "photos":
-#
-#   docker exec -i -e BAO_TOKEN openbao bao policy write app-photos - < app-photos.hcl
-path "secret/data/apps/photos/*"     { capabilities = ["read"] }
-path "secret/metadata/apps/photos/*" { capabilities = ["list"] }

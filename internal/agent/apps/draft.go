@@ -1,0 +1,321 @@
+package apps
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"path"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
+	"github.com/mbrosenberg/nodekeep/internal/agent/registry"
+	"github.com/mbrosenberg/nodekeep/internal/text"
+)
+
+// Draft is a proposal how to run something.
+type Draft struct {
+	Name string
+	App  App
+	// Service and Port are where the app answers. Port is zero if that is not known.
+	Service string
+	Port    int
+	// Workflow is a file for the repository with which GitHub builds the image. It is
+	// empty if there is an image.
+	Workflow string
+}
+
+var (
+	composeNames = []string{"compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"}
+	unfit        = regexp.MustCompile(`[^a-z0-9]+`)
+)
+
+// defaultMemory is the limit for an app that says nothing about it.
+const defaultMemory = "256m"
+
+// fitting makes a name for Docker Compose from a text, or returns an empty one.
+func fitting(text string) string {
+	return strings.Trim(unfit.ReplaceAllString(strings.ToLower(text), "-"), "-")
+}
+
+// NameFrom makes a short name from a text, or returns the other one if nothing is left of it.
+func NameFrom(text, otherwise string) string {
+	name := fitting(text)
+	return cmp.Or(strings.TrimRight(name[:min(len(name), 30)], "-"), otherwise)
+}
+
+func draft(name string) Draft {
+	name = NameFrom(name, "app")
+	return Draft{Name: name, App: App{Title: text.Capitalize(strings.ReplaceAll(name, "-", " "))}}
+}
+
+// FromCompose makes a draft from a Compose file.
+func (a *Apps) FromCompose(ctx context.Context, content string) (Draft, error) {
+	file, err := Parse(content)
+	if err != nil {
+		return Draft{}, err
+	}
+	d := draft(cmp.Or(file.Name(), file.Services()[0]))
+	d.App.Compose = content
+	a.findPort(ctx, &d, file)
+	return d, nil
+}
+
+// Name returns the name that a Compose file gives itself, or an empty text.
+func (f *File) Name() string {
+	if name := value(f.root.Content[0], "name"); name != nil && len(references(name.Value)) == 0 {
+		return name.Value
+	}
+	return ""
+}
+
+func (f *File) image(service string) string {
+	node, err := f.service(service)
+	if err != nil {
+		return ""
+	}
+	if image := value(node, "image"); image != nil {
+		return image.Value
+	}
+	return ""
+}
+
+// findPort finds out where an app answers: from its Compose file, or from its images.
+func (a *Apps) findPort(ctx context.Context, d *Draft, file *File) {
+	var services []string
+	for _, name := range file.Services() {
+		if databaseOf(file.image(name)) == nil {
+			services = append(services, name)
+		}
+	}
+	if len(services) == 0 {
+		return
+	}
+	d.Service = services[0]
+	_, definition, err := a.Define(ctx, d.Name, file.String(), nil)
+	if err != nil {
+		return
+	}
+	for _, name := range services {
+		if service := definition.Service(name); service != nil && len(service.Ports) > 0 {
+			d.Service, d.Port = name, service.Ports[0]
+			return
+		}
+	}
+	for _, name := range services {
+		r, err := registry.Parse(file.image(name))
+		if err != nil {
+			continue
+		}
+		if config, err := a.Registry.Config(ctx, r); err == nil && len(config.ExposedPorts) > 0 {
+			d.Service, d.Port = name, lowestPort(config)
+			return
+		}
+	}
+}
+
+func lowestPort(config registry.Config) int {
+	lowest := 0
+	for port := range config.ExposedPorts {
+		number, protocol, _ := strings.Cut(port, "/")
+		value, err := strconv.Atoi(number)
+		if err == nil && protocol != "udp" && (lowest == 0 || value < lowest) {
+			lowest = value
+		}
+	}
+	return lowest
+}
+
+// FromImage makes a draft for a single image.
+func (a *Apps) FromImage(ctx context.Context, image string) (Draft, error) {
+	r, err := registry.Parse(image)
+	if err != nil {
+		return Draft{}, err
+	}
+	config, err := a.Registry.Config(ctx, r)
+	if err != nil {
+		return Draft{}, err
+	}
+	d := draft(r.Base())
+	d.Service, d.Port = d.Name, lowestPort(config)
+	d.App.Compose = composeFor(d.Name, image, slices.Sorted(maps.Keys(config.Volumes)))
+	return d, nil
+}
+
+// composeFor writes the Compose file for one image.
+func composeFor(name, image string, volumes []string) string {
+	var content, names strings.Builder
+	fmt.Fprintf(&content, "services:\n  %s:\n    image: %s\n    mem_limit: %s\n    security_opt: [\"no-new-privileges:true\"]\n", name, image, defaultMemory)
+	for i, folder := range volumes {
+		if i == 0 {
+			content.WriteString("    volumes:\n")
+			names.WriteString("\nvolumes:\n")
+		}
+		volume := cmp.Or(fitting(path.Base(folder)), "data")
+		if strings.Contains(names.String(), "  "+volume+":\n") {
+			volume = fmt.Sprintf("%s-%d", volume, i+1)
+		}
+		fmt.Fprintf(&content, "      - %s:%s\n", volume, folder)
+		fmt.Fprintf(&names, "  %s:\n", volume)
+	}
+	return content.String() + names.String()
+}
+
+// FromRepository makes a draft from a repository on GitHub.
+func (a *Apps) FromRepository(ctx context.Context, name string) (Draft, error) {
+	repository, err := a.GitHub.Repository(ctx, name)
+	if err != nil {
+		return Draft{}, err
+	}
+	release, err := a.GitHub.LatestRelease(ctx, name)
+	if err != nil {
+		return Draft{}, err
+	}
+	source := Source{Repository: name, Ref: cmp.Or(release, repository.DefaultBranch)}
+	files, err := a.GitHub.Files(ctx, name, source.Ref)
+	if err != nil {
+		return Draft{}, err
+	}
+	d := draft(path.Base(name))
+	d.App.Source = source
+	found := slices.IndexFunc(composeNames, func(name string) bool { return slices.Contains(files, name) })
+	if found < 0 {
+		if !slices.Contains(files, "Dockerfile") {
+			return Draft{}, fault.Newf("%s has neither a Compose file nor a Dockerfile", name)
+		}
+		image, built, err := a.builtImage(ctx, name, release)
+		if err != nil {
+			return Draft{}, err
+		}
+		if built {
+			d, err = a.FromImage(ctx, image)
+			d.App.Source = source
+			return d, err
+		}
+		d.Service, d.App.Compose, d.Workflow = d.Name, composeFor(d.Name, image, nil), workflow
+		return d, nil
+	}
+	content, err := a.GitHub.File(ctx, name, composeNames[found], source.Ref)
+	if err != nil {
+		return Draft{}, err
+	}
+	file, err := Parse(content)
+	if err != nil {
+		return Draft{}, fault.Newf("%s: %w", composeNames[found], err)
+	}
+	d.App.Compose = content
+	if building := file.building(); len(building) > 0 {
+		// GitHub has built the images, and the node builds none.
+		var unnamed []string
+		for _, service := range building {
+			image := file.image(service)
+			if other, err := a.published(ctx, name, image); err != nil {
+				return Draft{}, err
+			} else if !other {
+				unnamed = append(unnamed, service)
+			} else if err := file.SetImage(service, image); err != nil {
+				return Draft{}, err
+			}
+		}
+		if len(unnamed) > 0 {
+			image, built, err := a.builtImage(ctx, name, release)
+			if err != nil {
+				return Draft{}, err
+			}
+			if !built {
+				d.Workflow = workflow
+			}
+			for _, service := range unnamed {
+				if err := file.SetImage(service, image); err != nil {
+					return Draft{}, err
+				}
+			}
+		}
+		d.App.Compose = file.String()
+	}
+	a.findPort(ctx, &d, file)
+	return d, nil
+}
+
+// building returns the services whose image Compose would build.
+func (f *File) building() []string {
+	return slices.DeleteFunc(f.Services(), func(name string) bool {
+		node, err := f.service(name)
+		return err != nil || value(node, "build") == nil
+	})
+}
+
+// usualValue is a variable with the value that it has if nobody chooses another one.
+var usualValue = regexp.MustCompile(`\$\{[A-Za-z_][A-Za-z0-9_]*:?-([^}]*)\}`)
+
+// published reports whether a registry has the image that a Compose file names next to its
+// build, and which is not the one of the repository itself. A repository can have several of
+// them. A name without an owner is only for the computer that builds it.
+func (a *Apps) published(ctx context.Context, repository, image string) (bool, error) {
+	r, err := registry.Parse(usualValue.ReplaceAllString(image, "$1"))
+	if err != nil || !strings.Contains(image, "/") || r.Registry == "ghcr.io" && strings.EqualFold(r.Repository, repository) {
+		return false, nil
+	}
+	if _, err = a.Registry.Digest(ctx, r); errors.Is(err, registry.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// builtImage returns the image that GitHub has built for a release, or the newest one. ok
+// is false if there is none yet.
+func (a *Apps) builtImage(ctx context.Context, repository, release string) (image string, ok bool, err error) {
+	name := "ghcr.io/" + strings.ToLower(repository)
+	tags := []string{"latest", "main"}
+	if release != "" {
+		tags = append([]string{strings.TrimPrefix(release, "v"), release}, tags...)
+	}
+	r, err := registry.Parse(name)
+	if err != nil {
+		return "", false, err
+	}
+	tag, err := a.Registry.First(ctx, r, tags)
+	if errors.Is(err, registry.ErrNotFound) {
+		return name + ":" + tags[0], false, nil
+	}
+	return name + ":" + tag, true, err
+}
+
+// workflow lets GitHub build the image of a repository for each release.
+const workflow = `name: Image
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=raw,value=latest
+      - uses: docker/build-push-action@v7
+        with:
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+`

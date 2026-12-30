@@ -23,9 +23,13 @@ func listen(t *testing.T) net.Listener {
 
 func TestServeFinishesInFlightRequests(t *testing.T) {
 	started, release := make(chan struct{}), make(chan struct{})
-	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		close(started)
 		<-release
+		time.Sleep(50 * time.Millisecond)
+		if err := r.Context().Err(); err != nil {
+			t.Errorf("the request was canceled: %v", err)
+		}
 		_, _ = io.WriteString(w, "done")
 	})}
 	listener := listen(t)
@@ -34,9 +38,8 @@ func TestServeFinishesInFlightRequests(t *testing.T) {
 
 	served := make(chan error, 1)
 	// The request is released only once shutdown has begun.
-	go func() {
-		served <- Serve(ctx, srv, listener, Options{Timeout: 5 * time.Second, OnShutdown: func() { close(release) }})
-	}()
+	srv.RegisterOnShutdown(func() { close(release) })
+	go func() { served <- Serve(ctx, srv, listener) }()
 
 	type result struct {
 		body string
@@ -64,7 +67,7 @@ func TestServeFinishesInFlightRequests(t *testing.T) {
 	}
 }
 
-func TestServeReportsShutdownTimeout(t *testing.T) {
+func TestServeEndsStreams(t *testing.T) {
 	started := make(chan struct{})
 	srv := &http.Server{Handler: http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		close(started)
@@ -75,7 +78,7 @@ func TestServeReportsShutdownTimeout(t *testing.T) {
 	defer cancel()
 
 	served := make(chan error, 1)
-	go func() { served <- Serve(ctx, srv, listener, Options{Timeout: 10 * time.Millisecond}) }()
+	go func() { served <- Serve(ctx, srv, listener) }()
 	go func() {
 		if resp, err := http.Get("http://" + listener.Addr().String()); err == nil {
 			_ = resp.Body.Close()
@@ -84,56 +87,21 @@ func TestServeReportsShutdownTimeout(t *testing.T) {
 
 	<-started
 	cancel()
-	if err := <-served; !errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("Serve() = %v, want deadline exceeded", err)
+	select {
+	case err := <-served:
+		if err != nil {
+			t.Errorf("Serve() = %v, want nil", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the stream keeps the server from stopping")
 	}
 }
 
 func TestServeReportsListenerFailure(t *testing.T) {
 	listener := listen(t)
 	_ = listener.Close()
-	if err := Serve(context.Background(), &http.Server{}, listener, Options{Timeout: time.Second}); err == nil {
+	if err := Serve(context.Background(), &http.Server{}, listener); err == nil {
 		t.Error("Serve() on a closed listener = nil, want error")
-	}
-}
-
-func TestServeAnswersWhileDraining(t *testing.T) {
-	draining := make(chan struct{})
-	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		select {
-		case <-draining:
-			w.WriteHeader(http.StatusServiceUnavailable)
-		default:
-		}
-	})}
-	listener := listen(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	served := make(chan error, 1)
-	go func() {
-		served <- Serve(ctx, srv, listener, Options{
-			Drain: 500 * time.Millisecond, Timeout: time.Second, OnShutdown: func() { close(draining) },
-		})
-	}()
-
-	cancel()
-	<-draining
-	// A new connection, as a health check of a reverse proxy would open.
-	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
-	resp, err := client.Get("http://" + listener.Addr().String())
-	if err != nil {
-		t.Fatalf("request while draining: %v", err)
-	}
-	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusServiceUnavailable {
-		t.Errorf("status while draining = %d, want 503", resp.StatusCode)
-	}
-	if err := <-served; err != nil {
-		t.Errorf("Serve() = %v, want nil", err)
-	}
-	if _, err := client.Get("http://" + listener.Addr().String()); err == nil {
-		t.Error("server still accepts connections after shutdown")
 	}
 }
 

@@ -1,0 +1,137 @@
+import { create } from '@bufbuild/protobuf'
+import { type FormEvent, useState } from 'react'
+import { api, useCall } from '../api'
+import { type BackupTarget, BackupBucketSchema, BackupFolderSchema, BackupServerSchema, type GetBackupOptionsResponse } from '../gen/nodekeep/v1/backup_pb'
+import { Button, ChangeButton } from '../ui/action'
+import { CopyText } from '../ui/copy-text'
+import { Choice, Fields, SelectField, TextField } from '../ui/form'
+import { bytes } from '../ui/format'
+import { Load, Page, Section } from '../ui/parts'
+import { usePropose } from '../ui/propose'
+import { useBackups } from './use-backups'
+
+export function BackupTargetPage() {
+  return (
+    <Load from={useBackups()}>
+      {({ target }) => (
+        <Page
+          title="Where the backups go"
+          name="Change"
+          path={[{ title: 'Backups', link: { to: '/backups' } }]}
+          actions={target && <ChangeButton word="Turn off" subject="backups" change={{ case: 'setBackupTarget', value: {} }} />}
+        >
+          <BackupTargetForm target={target} />
+        </Page>
+      )}
+    </Load>
+  )
+}
+
+type Kind = 'disk' | 'server' | 'bucket' | 'rest' | 'folder'
+
+export function BackupTargetForm({ target }: { target?: BackupTarget }) {
+  return <Load from={useCall(['backup-options'], (signal) => api.getBackupOptions({}, { signal }))}>{(options) => <TargetForm key={JSON.stringify(target)} target={target} options={options} />}</Load>
+}
+
+function TargetForm({ target, options: { disks, publicKey } }: { target?: BackupTarget; options: GetBackupOptionsResponse }) {
+  const place = target?.place
+  const current = kindOf(place)
+  // Without a disk, there is nothing to choose, also if the backups went to one before.
+  const [kind, setKind] = useState<Kind>(current && (current !== 'disk' || disks.length > 0) ? current : disks.length > 0 ? 'disk' : 'server')
+  const [folder, setFolder] = useState(place?.case === 'folder' ? place.value : create(BackupFolderSchema, { disk: disks[0]?.id, path: '/nodekeep' }))
+  const [server, setServer] = useState(place?.case === 'server' ? place.value : create(BackupServerSchema, { port: 22, path: 'nodekeep' }))
+  const [bucket, setBucket] = useState(place?.case === 'bucket' ? place.value : create(BackupBucketSchema))
+  const [rest, setRest] = useState(place?.case === 'restUrl' ? place.value : '')
+  const [user, setUser] = useState('')
+  const [password, setPassword] = useState('')
+  const [recoveryKey, setRecoveryKey] = useState('')
+  const propose = usePropose()
+  // The list shows its first disk if the one of the target is not connected, or is none.
+  const disk = disks.some(({ id }) => id === folder.disk) ? folder.disk : (disks[0]?.id ?? '')
+
+  const save = (event: FormEvent) => {
+    event.preventDefault()
+    const places = {
+      disk: { case: 'folder', value: { ...folder, disk } },
+      folder: { case: 'folder', value: { ...folder, disk: '' } },
+      server: { case: 'server', value: server },
+      bucket: { case: 'bucket', value: bucket },
+      rest: { case: 'restUrl', value: rest },
+    } as const
+    propose.mutate({ case: 'setBackupTarget', value: { target: { place: places[kind] }, user, password, recoveryKey } })
+  }
+  const known = current === kind
+  const keep = known ? 'Leave it empty to keep the one of today.' : 'OpenBao keeps it.'
+  return (
+    <form onSubmit={save} className="flex max-w-3xl flex-col gap-6">
+      <Section title="Place">
+        <Choice
+          label="Place"
+          value={kind}
+          onChange={setKind}
+          options={[
+            ...(disks.length > 0 ? [{ value: 'disk' as const, title: 'A disk on this node', text: 'Nodekeep mounts it only while it needs it. It does not help if the whole node is gone.' }] : []),
+            { value: 'server', title: 'A server or a NAS', text: 'Over SFTP. The node signs in with a key of its own.' },
+            { value: 'bucket', title: 'A bucket', text: 'At any provider that speaks the protocol of Amazon S3.' },
+            { value: 'rest', title: 'A REST server of restic', text: 'It can keep anybody who breaks into this node from deleting the backups.' },
+            { value: 'folder', title: 'A folder of this node', text: 'For example a network drive that the node has mounted.' },
+          ]}
+        />
+      </Section>
+      <Section title="Details">
+        <Fields>
+          {kind === 'disk' && (
+            <>
+              <SelectField title="Disk" value={disk} onChange={(disk) => setFolder({ ...folder, disk })} options={disks.map(({ id, title, sizeBytes }) => [id, `${title}, ${bytes(sizeBytes)}`])} />
+              <TextField title="Folder" value={folder.path} onChange={(path) => setFolder({ ...folder, path })} required />
+            </>
+          )}
+          {kind === 'folder' && <TextField title="Folder" value={folder.path} onChange={(path) => setFolder({ ...folder, path })} required placeholder="/mnt/nas/nodekeep" />}
+          {kind === 'server' && (
+            <>
+              <TextField title="Server" value={server.host} onChange={(host) => setServer({ ...server, host })} required placeholder="nas.example.net" />
+              <TextField title="Port" value={String(server.port || '')} onChange={(port) => setServer({ ...server, port: Number(port.replace(/\D/g, '')) })} numeric />
+              <TextField title="User" value={server.user} onChange={(user) => setServer({ ...server, user })} required />
+              <TextField title="Folder" value={server.path} onChange={(path) => setServer({ ...server, path })} required hint="Without a slash in front, it is in the home folder of the user" />
+            </>
+          )}
+          {kind === 'bucket' && (
+            <>
+              <TextField title="Address" value={bucket.endpoint} onChange={(endpoint) => setBucket({ ...bucket, endpoint })} required placeholder="s3.example.net" />
+              <TextField title="Bucket" value={bucket.name} onChange={(name) => setBucket({ ...bucket, name })} required />
+              <TextField title="Region" value={bucket.region} onChange={(region) => setBucket({ ...bucket, region })} hint="If the provider asks for one" />
+              <TextField title="Folder" value={bucket.path} onChange={(path) => setBucket({ ...bucket, path })} hint="Empty for the whole bucket" />
+              <TextField title="ID of the access key" value={user} onChange={setUser} required={!known} hint={known ? keep : undefined} />
+              <TextField title="Access key" secret value={password} onChange={setPassword} required={!known} hint={keep} />
+            </>
+          )}
+          {kind === 'rest' && (
+            <>
+              <TextField title="Address" value={rest} onChange={setRest} required placeholder="https://backup.example.net:8000/home" />
+              <TextField title="User" value={user} onChange={setUser} hint={known ? keep : 'Empty if there is none'} />
+              <TextField title="Password" secret value={password} onChange={setPassword} hint={keep} />
+            </>
+          )}
+        </Fields>
+        {kind === 'server' && <CopyText title="Add this line to .ssh/authorized_keys of the user on the server first" label="the key of this node" text={publicKey} />}
+      </Section>
+      <Section title="Backups that are there already">
+        <Fields>
+          <TextField title="Recovery key" secret value={recoveryKey} onChange={setRecoveryKey} hint="Only if another Nodekeep has made backups in this place. This node can read them then, and adds its own." />
+        </Fields>
+      </Section>
+      <Button word="Save" submit className="self-start" disabled={propose.isPending} />
+    </form>
+  )
+}
+
+function kindOf(place: BackupTarget['place'] | undefined): Kind | undefined {
+  switch (place?.case) {
+    case 'folder':
+      return place.value.disk ? 'disk' : 'folder'
+    case 'restUrl':
+      return 'rest'
+    default:
+      return place?.case
+  }
+}

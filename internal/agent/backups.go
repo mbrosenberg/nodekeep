@@ -1,0 +1,471 @@
+package agent
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"maps"
+	"reflect"
+	"slices"
+	"strings"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
+	"github.com/mbrosenberg/nodekeep/internal/agent/backup"
+	"github.com/mbrosenberg/nodekeep/internal/agent/change"
+	"github.com/mbrosenberg/nodekeep/internal/agent/command"
+	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
+	"github.com/mbrosenberg/nodekeep/internal/agent/store"
+	"github.com/mbrosenberg/nodekeep/internal/agent/system"
+	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
+	"github.com/mbrosenberg/nodekeep/internal/text"
+)
+
+// backupLock is for everything that uses the backups. They take their files one after the
+// other.
+const backupLock = "backups"
+
+func (s *service) registerBackups() {
+	s.Changes.Handle("set_backup_target", s.planBackupTarget)
+	s.Changes.Handle("skip_backup_parts", s.planSkipParts)
+	s.Changes.Handle("back_up", s.planBackUp)
+	s.Changes.Handle("test_backup", s.planTestBackup)
+	s.Changes.Handle("restore_app", s.planRestoreApp)
+	s.Changes.Handle("restore_node", s.planRestoreNode)
+}
+
+func (s *service) GetBackups(ctx context.Context, _ *connect.Request[nodekeepv1.GetBackupsRequest]) (*connect.Response[nodekeepv1.GetBackupsResponse], error) {
+	status, err := s.Backups.Status(ctx)
+	if err != nil {
+		return nil, err
+	}
+	target, err := s.Backups.Target(ctx)
+	if err != nil && !errors.Is(err, backup.ErrNoTarget) {
+		return nil, err
+	}
+	response := &nodekeepv1.GetBackupsResponse{StoredBytes: status.Stored, FreeBytes: status.Free, Problem: status.Problem}
+	if err == nil {
+		response.Target = targetToProto(target)
+	}
+	all, err := s.Apps.All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	items := append([]string{backup.Node}, slices.Sorted(maps.Keys(all))...)
+	saved := map[string][]backup.Backup{}
+	for _, item := range status.Backups {
+		saved[item.Item] = append(saved[item.Item], item)
+	}
+	gone := slices.DeleteFunc(slices.Sorted(maps.Keys(saved)), func(name string) bool { return slices.Contains(items, name) })
+	for _, name := range slices.Concat(items, gone) {
+		item := &nodekeepv1.BackupItem{Name: name, Title: backupTitle(name, all[name]), Present: slices.Contains(items, name)}
+		for _, saved := range saved[name] {
+			result := &nodekeepv1.Backup{Id: saved.ID, CreateTime: timestamppb.New(saved.At), SizeBytes: saved.Size, BeforeChange: saved.BeforeChange}
+			if test, ok := status.Tests[saved.ID]; ok {
+				result.TestTime, result.TestProblem = timestamppb.New(test.At), test.Problem
+			}
+			item.Backups = append(item.Backups, result)
+		}
+		if failure, ok := status.Failures[name]; ok && item.Present {
+			item.Problem, item.ProblemTime = failure.Problem, timestamppb.New(failure.At)
+		}
+		response.Items = append(response.Items, item)
+	}
+	return connect.NewResponse(response), nil
+}
+
+// backupTitle names an item. An app that is gone has only its name.
+func backupTitle(name string, app apps.App) string {
+	if name == backup.Node {
+		return "Nodekeep"
+	}
+	return cmp.Or(app.Title, titleOf(name))
+}
+
+func targetToProto(target backup.Target) *nodekeepv1.BackupTarget {
+	result := &nodekeepv1.BackupTarget{Title: target.Title()}
+	switch {
+	case target.Folder != nil:
+		result.Place = &nodekeepv1.BackupTarget_Folder{Folder: &nodekeepv1.BackupFolder{Disk: target.Folder.Disk, Path: target.Folder.Path}}
+	case target.Server != nil:
+		result.Place = &nodekeepv1.BackupTarget_Server{Server: &nodekeepv1.BackupServer{Host: target.Server.Host, Port: int32(target.Server.Port), User: target.Server.User, Path: target.Server.Path}} //nolint:gosec // A port.
+	case target.Bucket != nil:
+		result.Place = &nodekeepv1.BackupTarget_Bucket{Bucket: &nodekeepv1.BackupBucket{Endpoint: target.Bucket.Endpoint, Name: target.Bucket.Name, Region: target.Bucket.Region, Path: target.Bucket.Path}}
+	default:
+		result.Place = &nodekeepv1.BackupTarget_RestUrl{RestUrl: target.REST}
+	}
+	return result
+}
+
+func targetFromProto(wanted *nodekeepv1.BackupTarget) backup.Target {
+	switch place := wanted.GetPlace().(type) {
+	case *nodekeepv1.BackupTarget_Folder:
+		return backup.Target{Folder: &backup.Folder{Disk: place.Folder.GetDisk(), Path: strings.TrimSpace(place.Folder.GetPath())}}
+	case *nodekeepv1.BackupTarget_Server:
+		return backup.Target{Server: &backup.Server{Host: strings.TrimSpace(place.Server.GetHost()), Port: int(place.Server.GetPort()), User: strings.TrimSpace(place.Server.GetUser()), Path: strings.TrimSpace(place.Server.GetPath())}}
+	case *nodekeepv1.BackupTarget_Bucket:
+		return backup.Target{Bucket: &backup.Bucket{
+			Endpoint: strings.TrimSpace(place.Bucket.GetEndpoint()), Name: strings.TrimSpace(place.Bucket.GetName()), Region: strings.TrimSpace(place.Bucket.GetRegion()), Path: strings.TrimSpace(place.Bucket.GetPath()),
+		}}
+	case *nodekeepv1.BackupTarget_RestUrl:
+		return backup.Target{REST: strings.TrimSpace(place.RestUrl)}
+	}
+	return backup.Target{}
+}
+
+func (s *service) GetBackupOptions(ctx context.Context, _ *connect.Request[nodekeepv1.GetBackupOptionsRequest]) (*connect.Response[nodekeepv1.GetBackupOptionsResponse], error) {
+	key, err := s.Backups.PublicKey()
+	if err != nil {
+		return nil, err
+	}
+	systems, err := s.System.FileSystems(ctx, s.Platform.Protected()...)
+	if err != nil {
+		return nil, err
+	}
+	response := &nodekeepv1.GetBackupOptionsResponse{PublicKey: key}
+	for _, item := range systems {
+		response.Disks = append(response.Disks, &nodekeepv1.BackupDisk{Id: item.UUID, Title: item.Title, SizeBytes: item.Size})
+	}
+	return connect.NewResponse(response), nil
+}
+
+func (s *service) GetBackupParts(ctx context.Context, req *connect.Request[nodekeepv1.GetBackupPartsRequest]) (*connect.Response[nodekeepv1.GetBackupPartsResponse], error) {
+	_, parts, err := s.backupParts(ctx, req.Msg.GetApp())
+	if err != nil {
+		return nil, err
+	}
+	response := &nodekeepv1.GetBackupPartsResponse{}
+	for _, part := range parts {
+		response.Parts = append(response.Parts, &nodekeepv1.BackupPart{Name: part.Name, Folder: part.Key == "", Skipped: part.Skipped, Problem: part.Problem})
+	}
+	return connect.NewResponse(response), nil
+}
+
+func (s *service) backupParts(ctx context.Context, name string) (apps.App, []backup.Part, error) {
+	app, _, err := s.loadApp(ctx, name)
+	if err != nil {
+		return app, nil, err
+	}
+	parts, err := s.Backups.Parts(ctx, name, app)
+	return app, parts, err
+}
+
+func backupPlan(title string) *change.Plan {
+	return &change.Plan{Title: title, Locks: []string{backupLock}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_BACKUPS}}
+}
+
+// readTarget checks what the user has entered, and finds out the rest.
+func (s *service) readTarget(ctx context.Context, request *nodekeepv1.SetBackupTarget) (backup.Target, backup.Login, error) {
+	target := targetFromProto(request.GetTarget())
+	login := backup.Login{User: strings.TrimSpace(request.GetUser()), Password: request.GetPassword()}
+	if err := target.Check(s.Platform.Protected()); err != nil {
+		return target, login, err
+	}
+	if target.Folder != nil && target.Folder.Disk != "" {
+		systems, err := s.System.FileSystems(ctx, s.Platform.Protected()...)
+		if err != nil {
+			return target, login, err
+		}
+		found := slices.IndexFunc(systems, func(f system.FileSystem) bool { return f.UUID == target.Folder.Disk })
+		if found < 0 {
+			return target, login, fault.New("This disk is not connected.")
+		}
+		target.Folder.Name = systems[found].Title
+	}
+	err := s.Backups.Examine(ctx, &target)
+	if errors.Is(err, command.ErrNotInstalled) {
+		err = fault.New("The node needs the package openssh-client for that.")
+	}
+	return target, login, err
+}
+
+var errBackupsChanged = fault.New("The settings of the backups have changed in the meantime. Make the change again.")
+
+func (s *service) planBackupTarget(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
+	request := c.GetSetBackupTarget()
+	before, err := s.Backups.Target(ctx)
+	set := err == nil
+	if err != nil && !errors.Is(err, backup.ErrNoTarget) {
+		return nil, err
+	}
+	title := ""
+	if set {
+		title = before.Title()
+	}
+	same := func(ctx context.Context) error {
+		now, err := s.Backups.Target(ctx)
+		if errors.Is(err, backup.ErrNoTarget) {
+			err = nil
+		}
+		if err == nil && !reflect.DeepEqual(now, before) {
+			err = errBackupsChanged
+		}
+		return err
+	}
+	if request.GetTarget() == nil {
+		if !set {
+			return nil, fault.New("There are no backups to stop.")
+		}
+		plan := backupPlan("Turn off backups")
+		plan.Differences = differences([3]string{"Backups go to", title, "Nowhere"})
+		plan.Warnings = []string{"Nobody can bring back what gets lost from now on. The backups that exist stay where they are."}
+		plan.Summary = "Nodekeep makes no backups any more."
+		plan.Steps = []change.Step{{Title: "Forget where the backups go", Check: same, Do: func(ctx context.Context, _ *change.Run) error {
+			return s.Backups.SetTarget(ctx, user.Actor(), nil, backup.Login{})
+		}}}
+		return plan, nil
+	}
+
+	target, login, err := s.readTarget(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+	var old backup.Login
+	if set {
+		if old, err = s.Backups.Login(ctx); err != nil {
+			return nil, err
+		}
+	}
+	if login.Password == "" && target.SameDoor(&before) {
+		login = backup.Login{User: cmp.Or(login.User, old.User), Password: old.Password}
+	}
+	if target.Server != nil || target.Folder != nil {
+		login = backup.Login{}
+	} else if target.Bucket != nil && (login.User == "" || login.Password == "") {
+		return nil, fault.New("Enter the ID of the access key, and the key itself.")
+	}
+	plan := backupPlan("Set up backups")
+	plan.Differences = differences([3]string{"Backups go to", title, target.Title()})
+	plan.OnFailure = "Everything stays as it was."
+	plan.Summary = "Backups go to " + target.Title() + "."
+	switch {
+	case target.Server != nil:
+		plan.Differences = append(plan.Differences, &nodekeepv1.Difference{Label: "Key of the server", After: target.Server.Fingerprint()})
+	case target.Folder != nil && target.Folder.Disk == "" && !target.Folder.Apart:
+		plan.Warnings = append(plan.Warnings, "This folder is on the same disk as the apps. If the disk breaks, the backups are gone too.")
+	case strings.HasPrefix(target.REST, "http://") || target.Bucket != nil && strings.HasPrefix(target.Bucket.Endpoint, "http://"):
+		plan.Warnings = append(plan.Warnings, "The connection is not encrypted, so others in the network can read the password. The backups themselves are encrypted.")
+	}
+	if set && target.Title() != title {
+		plan.Warnings = append(plan.Warnings, "The backups at "+title+" stay there, but this page does not show them any more.")
+	}
+	plan.Steps = []change.Step{
+		{Title: "Open the place, and prepare it", Check: same, Do: func(ctx context.Context, _ *change.Run) error {
+			return s.Backups.Prepare(ctx, target, login, request.GetRecoveryKey())
+		}},
+		{Title: "Save it", Do: func(ctx context.Context, _ *change.Run) error {
+			return s.Backups.SetTarget(ctx, user.Actor(), &target, login)
+		}, Undo: func(ctx context.Context, _ *change.Run) error {
+			if !set {
+				return s.Backups.SetTarget(ctx, user.Actor(), nil, backup.Login{})
+			}
+			return errors.Join(s.Backups.SetTarget(ctx, user.Actor(), &before, old), s.Backups.Refresh(ctx))
+		}},
+		{Title: "Look which backups are there", Do: func(ctx context.Context, run *change.Run) error {
+			if err := s.Backups.Refresh(ctx); err != nil {
+				return err
+			}
+			key, err := s.Platform.RecoveryKey()
+			if err == nil {
+				run.SetResult(change.Result{Label: "Recovery key", Value: key, Hint: "Keep it outside of this node, for example in your password manager. Without it, nobody can open the backups once this node is broken."})
+			}
+			return err
+		}},
+	}
+	return plan, nil
+}
+
+func (s *service) planSkipParts(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
+	name, wanted := c.GetSkipBackupParts().GetApp(), c.GetSkipBackupParts().GetParts()
+	app, parts, err := s.backupParts(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	plan := backupPlan("Choose what the backups of " + app.Title + " contain")
+	plan.Summary = "The next backup of " + app.Title + " contains what you have chosen."
+	contained := map[bool]string{true: "Not in the backup", false: "In the backup"}
+	for _, part := range parts {
+		skip := slices.Contains(wanted, part.Name)
+		plan.Differences = append(plan.Differences, differences([3]string{part.Name, contained[part.Skipped], contained[skip]})...)
+		if skip && !part.Skipped {
+			plan.Warnings = append(plan.Warnings, "Nobody can bring back "+part.Name+" if it gets lost.")
+		}
+	}
+	for _, part := range wanted {
+		if !slices.ContainsFunc(parts, func(p backup.Part) bool { return p.Name == part }) {
+			return nil, fault.Newf("%s does not have %s.", app.Title, part)
+		}
+	}
+	if len(plan.Differences) == 0 {
+		return nil, change.ErrNothing
+	}
+	left := func(parts []backup.Part) []string {
+		var names []string
+		for _, part := range parts {
+			if part.Skipped {
+				names = append(names, part.Name)
+			}
+		}
+		return names
+	}
+	plan.Steps = []change.Step{{Title: "Save the choice", Check: func(ctx context.Context) error {
+		_, now, err := s.backupParts(ctx, name)
+		if err == nil && !slices.Equal(left(now), left(parts)) {
+			err = errBackupsChanged
+		}
+		return err
+	}, Do: func(ctx context.Context, _ *change.Run) error {
+		return s.Backups.Skip(ctx, user.Actor(), name, wanted)
+	}}}
+	return plan, nil
+}
+
+func (s *service) planBackUp(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
+	if _, err := s.Backups.Target(ctx); err != nil {
+		return nil, err
+	}
+	all, err := s.Apps.All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	items := slices.Compact(slices.Sorted(slices.Values(c.GetBackUp().GetItems())))
+	plan := backupPlan("Back up everything")
+	if len(items) == 0 {
+		// The node comes last, so that its history has the backups of the apps.
+		items = append(slices.Sorted(maps.Keys(all)), backup.Node)
+	} else {
+		var titles []string
+		for _, name := range items {
+			if _, ok := all[name]; !ok && name != backup.Node {
+				return nil, fault.Newf("There is no app named %s.", name)
+			}
+			titles = append(titles, backupTitle(name, all[name]))
+		}
+		plan.Title = "Back up " + strings.Join(titles, ", ")
+	}
+	// It changes nothing that anybody could miss.
+	plan.ReadOnly = true
+	plan.Downtime = "An app stands still for the moment in which its last changes are copied."
+	plan.OnFailure = "Nodekeep goes on with the next one. The backups from before stay."
+	plan.Summary = text.Count(len(items), "backup is", "backups are") + " made."
+	var failed []string
+	var problem error // of the test
+	for _, name := range items {
+		title := backupTitle(name, all[name])
+		plan.Steps = append(plan.Steps, change.Step{Title: "Back up " + title, Do: func(ctx context.Context, run *change.Run) error {
+			_, err := s.Backups.Save(ctx, name, false, run)
+			if err == nil || ctx.Err() != nil {
+				return err
+			}
+			failed = append(failed, title)
+			run.Warn(text.Sentence(err.Error()))
+			return nil
+		}})
+	}
+	plan.Steps = append(plan.Steps, change.Step{Title: "Remove backups that are too old", Do: func(ctx context.Context, run *change.Run) error {
+		err := s.Backups.Finish(ctx, run)
+		if len(failed) > 0 {
+			err = errors.Join(fault.Newf("There is no complete backup of %s.", strings.Join(failed, ", ")), err)
+		}
+		return errors.Join(err, problem)
+	}})
+	if c.GetBackUp().GetTest() {
+		// It comes before the step that fails if a backup is not complete, or not good.
+		plan.Steps = slices.Insert(plan.Steps, len(plan.Steps)-1, change.Step{Title: "Restore one backup for a test", Do: func(ctx context.Context, run *change.Run) error {
+			err := s.testLeastTested(ctx, run)
+			if err == nil || ctx.Err() != nil {
+				return err
+			}
+			problem = err
+			run.Warn(text.Sentence(err.Error()))
+			return nil
+		}})
+	}
+	return plan, nil
+}
+
+// testLeastTested restores the backup whose last test was longest ago.
+func (s *service) testLeastTested(ctx context.Context, run *change.Run) error {
+	if err := s.Backups.Refresh(ctx); err != nil {
+		return err
+	}
+	status, err := s.Backups.Status(ctx)
+	if err != nil {
+		return err
+	}
+	if saved, ok := status.Untested(); ok {
+		return s.Backups.Test(ctx, saved, run)
+	}
+	return nil
+}
+
+func (s *service) planTestBackup(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
+	status, err := s.Backups.Status(ctx)
+	if err != nil {
+		return nil, err
+	}
+	saved, ok := status.Untested()
+	if id := c.GetTestBackup().GetId(); id != "" {
+		if saved, err = status.Find(id); err != nil {
+			return nil, err
+		}
+	} else if !ok {
+		return nil, fault.New("There is no backup yet.")
+	}
+	title, err := s.titleOfItem(ctx, saved.Item)
+	if err != nil {
+		return nil, err
+	}
+	plan := backupPlan("Test the backup of " + title)
+	plan.ReadOnly = true
+	plan.Summary = "The backup of " + title + " from " + text.When(saved.At) + " can be restored."
+	plan.Steps = []change.Step{{Title: "Restore it for a test, and compare all files", Do: func(ctx context.Context, run *change.Run) error {
+		return s.Backups.Test(ctx, saved, run)
+	}}}
+	return plan, nil
+}
+
+func (s *service) titleOfItem(ctx context.Context, name string) (string, error) {
+	app, _, err := s.Apps.Load(ctx, name)
+	if errors.Is(err, store.ErrNotFound) {
+		err = nil
+	}
+	return backupTitle(name, app), err
+}
+
+// backupFirst plans a backup of an item before a change that could damage its data. A place
+// that does not answer must not keep anybody from closing a vulnerability.
+func (s *service) backupFirst(ctx context.Context, item, title string, plan *change.Plan) error {
+	_, err := s.Backups.Target(ctx)
+	if errors.Is(err, backup.ErrNoTarget) {
+		plan.Warnings = append(plan.Warnings, "There are no backups. Set them up first if the data of "+title+" matters.")
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	status, err := s.Backups.Status(ctx)
+	if err != nil {
+		return err
+	}
+	if failure, ok := status.Failures[item]; ok {
+		plan.Warnings = append(plan.Warnings, "Nodekeep makes no backup of "+title+" before, because the last one has failed: "+failure.Problem)
+		return nil
+	}
+	plan.Steps = append(plan.Steps, change.Step{Title: "Back up " + title, Do: func(ctx context.Context, run *change.Run) error {
+		if !run.Once("backup of " + item) {
+			run.Log("This run has made one already.")
+			return nil
+		}
+		if _, err := s.Backups.Save(ctx, item, true, run); err != nil {
+			return errors.Join(err, s.Backups.Refresh(ctx))
+		}
+		s.readBackups(ctx, run)
+		return nil
+	}})
+	plan.Locks = append(plan.Locks, backupLock)
+	plan.Topics = append(plan.Topics, nodekeepv1.Topic_TOPIC_BACKUPS)
+	return nil
+}

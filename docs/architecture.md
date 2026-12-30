@@ -1,0 +1,183 @@
+# Architecture
+
+Nodekeep has three programs and one contract.
+
+```text
+browser ── HTTPS ── Traefik ── nodekeep-server ── Unix socket ── nodekeep-agent ── Docker, apt, nftables, OpenBao, …
+                        └───── Pocket ID (passkeys)
+```
+
+| Program | Runs as | Task |
+| --- | --- | --- |
+| `nodekeep-server` | container without rights | Serves the web interface, sends browsers to Pocket ID, and passes calls on. It has no data. |
+| `nodekeep-agent` | root, systemd service | Decides who may do what, keeps all data, and changes the node. |
+| `nodekeepctl` | root, on the node | Sets up the node, lets people in again who have lost their passkeys, and examines the node when the web interface does not work. |
+
+[`proto/nodekeep/v1`](../proto/nodekeep/v1) is the contract that all of them speak, from the browser to the agent. Only its generated code is committed next to it.
+
+## The agent decides
+
+The server is the part that faces the network, so nothing depends on trusting it:
+
+- The agent accepts connections of root and of the user of the server only.
+- The agent itself checks the tokens of Pocket ID, with keys that it fetches from the container of Pocket ID directly. It accepts only those that were made with a passkey.
+- The agent keeps the sessions. The server knows the cookie of a browser only while it passes a call on.
+
+## Every change is a plan
+
+`PlanChange` takes one change and answers with a plan: the steps, what will be different, what is not reachable meanwhile, and what happens if a step fails. Nothing has changed yet. To apply a plan, the user confirms it with a passkey. The token of Pocket ID must contain the nonce of this plan, so that it is good for this plan alone, and the passkey must have been used after the plan was made.
+
+`ApplyPlan` then starts a run. It performs the steps, and takes back what it has done if one fails. The run, its log, and who started it stay in the history, which is a chain of hashes: a changed entry breaks it. What changes nothing on the node needs no passkey: a scan, a backup and its test, a message that you send as a test, and `Cancel` or `Keep` in a run that somebody has confirmed.
+
+Root on the node needs no passkey, because root could change everything anyway.
+
+## Platform
+
+The agent renders the files of five services from the settings, and starts them with Docker Compose:
+
+| Service | Task |
+| --- | --- |
+| OpenBao | All secrets, of the platform and of the apps |
+| CoreDNS | Names at home, and a resolver for the rest |
+| Pocket ID | People and passkeys |
+| Traefik | Addresses, certificates, and the sign-in in front of the apps |
+| Nodekeep | `nodekeep-server` |
+
+No container has the socket of Docker. Traefik reads its routes from files. The services share a network that no app is in. Each app has networks of its own, and OpenBao is in none of them unless an app reads its secret itself.
+
+## Apps
+
+An app is a Compose file with a name. The agent keeps every version of it, writes it as it is, and puts what it adds into a second file next to it: the names of the containers, their networks, and the secrets.
+
+A Compose file cannot take over the node: the agent refuses the socket of Docker, the networks and the names of the platform, files outside of the app, and everything else that would get past its checks. Traefik finds each container under a name that no Compose file can use, so an app cannot take the place of another one either. What is only unwise, such as a container that runs as root, is a warning in the plan.
+
+The variables in a Compose file, such as `${DB_PASSWORD}`, come from OpenBao, where each app has a place of its own. An app that wants to talk to OpenBao itself gets a role that can open this place only, and the variables `OPENBAO_ADDR`, `OPENBAO_ROLE_ID` and `OPENBAO_SECRET_ID`. OpenBao records each of its requests.
+
+A shell in a container is a run as well. It needs a passkey, ends after 15 minutes at the latest, and everything it shows stays in the history.
+
+## Vulnerabilities and patches
+
+The agent installs [Trivy](https://trivy.dev) in a fixed version, and scans the packages of the node and the image of every container with it. Nothing about the node leaves it: the agent downloads whole lists, of vulnerabilities, of known attacks (CISA KEV), and of the likelihood of others (EPSS), and compares them itself.
+
+A patch changes one thing:
+
+| Patch | What happens |
+| --- | --- |
+| Packages of the node | `apt` installs the packages of one source, such as openssl, and what they need. The files of the old ones are packed before, because Debian does not offer them any more. |
+| A new version of an image | The Compose file gets the new tag. |
+| The same version, built again | The new digest is pinned next to the Compose file. |
+| Packages in an image | The agent builds an image on top of the old one, with only these packages upgraded. Libraries of an app come with a new version only. |
+
+Each one is a plan with an undo. A container that does not get healthy with the new image goes back to the old one. An accepted risk leaves the list until a day, and comes back earlier if it turns out to be worse.
+
+## Addresses, names, and the domain
+
+One list of addresses is the source for everything that makes them work: the routes of Traefik, the names in CoreDNS, the certificates, and the sign-in in front of each app. An address is for the home network only, unless its app may be reached from the internet. Nodekeep itself has the same choice.
+
+- **Names at home.** CoreDNS leads all names below the domain to the node, and further names to other devices. It asks an encrypted resolver for the rest.
+- **The record on the internet.** With Cloudflare, Nodekeep can lead `*.<domain>` to the router, and changes the record when the provider gives the router another address. It changes no other record, and does not replace one that you have made.
+- **Another domain.** Passkeys belong to a domain. Nodekeep therefore serves the old one and the new one next to each other, gives a link for a new passkey, and waits until the user has signed in at the new address and pressed `Keep`. If nobody does so in time, the old domain stays.
+
+## People and visits
+
+Pocket ID keeps the accounts, but nobody is an administrator there. People, groups, and passkeys change through plans of Nodekeep, as everything else. At least one administrator with a passkey always remains.
+
+Traefik asks `nodekeep-server` about each request to an app that needs a sign-in, and the server asks the agent. The agent looks at the session and at the address:
+
+- A session for an app works at its address only, because the app sees the cookie. It says nothing at Nodekeep itself, which is another client at Pocket ID.
+- Whoever has no session goes to Pocket ID and comes back. A request that is not from the address bar gets the status 401 instead.
+- The groups are compared for each request. Someone who leaves a group, or is blocked, is out at once.
+- The app learns who the visitor is from the headers `Remote-User`, `Remote-Name`, `Remote-Email`, and `Remote-Groups`. Traefik removes them if anybody else sets them.
+
+A session for an app lasts for 30 days, and one for Nodekeep for 12 hours. Every change needs the passkey anyway.
+
+## Firewall
+
+Docker publishes the ports of containers past most firewalls. Nodekeep therefore has a table of its own in nftables, which sees each connection to the node and to a container before the rules of Docker do. Nothing gets in unless a rule allows it. What the node and its containers start themselves is not restricted, and neither is what the node only passes on, such as between a VPN and the home network.
+
+Private addresses count as home, and so does the public IPv6 network that the node is in.
+
+- Three rules come from Nodekeep and follow the settings: the web (for containers too, and for the internet as soon as an address is), DNS at home, and SSH at home, with a limit for each address.
+- Your own rules allow or block ports for devices at home, for everyone, for one address or network, or for containers that open a port of the node. One that blocks something comes before all that allow it. They can end by themselves.
+- Turning the firewall on, and each rule that blocks something, is on trial for a minute. It goes back unless you press `Keep`.
+- The rules are in `/var/lib/nodekeep/firewall.nft`. A small service loads them before the network starts, and the agent compares them every minute.
+- nftables itself remembers who was refused, for a day. The web interface shows it, and turns an entry into a rule.
+
+## Hardening
+
+About 100 rules follow the CIS Benchmark for Debian 13, Level 1 Server, and add some for Docker. They are part of the agent, in [`internal/agent/hardening`](../internal/agent/hardening). A rule finds how the node differs from it. This difference is what the web interface shows, what a fix changes, and what an undo takes back.
+
+- Nodekeep adds files of its own, such as `/etc/ssh/sshd_config.d/00-nodekeep-….conf`, wherever Debian reads a directory. It changes a file of Debian only where there is no other way.
+- Rules that do not fit a home server, such as "No IP forwarding" on a node with Docker, are accepted from the start, with the reason. The user can decide otherwise.
+- What could lock out the user changes last, and on trial: the run waits until the user has signed in again and presses `Keep`. If nobody does so in 3 minutes, it goes back.
+- If the agent ends during a fix, for example because the power fails, it brings back the old state when it starts again.
+
+The system test fixes all rules on a new Debian, and lets OpenSCAP look for what is left. [`cis-exceptions.txt`](../test/system/cis-exceptions.txt) says what it may still find, and why.
+
+## Backups
+
+[restic](https://restic.net) makes the backups, and encrypts them before they leave the node. They go to a disk, a folder, a server with SFTP, a bucket, or a REST server of restic. The recovery key of the node opens them, and nothing else does.
+
+- **An app** is backed up with its Compose file, its secrets, its volumes, and its folders. Most of it is copied while the app runs. Then its containers stand still for a moment, and the agent copies what has changed meanwhile, so that a database is complete.
+- **Nodekeep** is backed up with its database, all secrets of OpenBao, and the accounts of Pocket ID.
+- **Before a change** that brings another version of an app, OpenBao, or Pocket ID, the agent makes a backup, if there is a place for them. A backup that fails stops the change, unless the last one failed as well.
+- **A test** restores a backup into a folder on the node, and compares each file with its checksum. If there is no space for that, the test reads and checks all of it instead.
+- **A restored app** starts next to the running one, with an address of its own that only administrators can open, or takes its place. In that case, the agent makes a backup of the running one first, and an undo brings it back.
+- **A whole node** comes back with `nodekeepctl restore`: the settings, the people with their passkeys, the secrets, and then each app from its newest backup.
+- **Old backups** go away by themselves. What remains is all of the last 3 days, one for each of 14 days, 8 weeks, and 12 months.
+
+The agent mounts a disk for backups only while it uses it. For SFTP, the node has a key of its own, which comes from the recovery key: a new node can therefore open the old backups without another change on the server.
+
+## Automation
+
+A job starts a change by itself: at a time, every few hours, or after there is a new version of an app. Four jobs come with Nodekeep. They back up everything and test a restore, scan for vulnerabilities, look for new versions, and check the hardening. None of them installs anything.
+
+Your own jobs run [playbooks](playbooks.md) for Ansible. The agent installs `ansible-core` from Debian with the first one, and runs a playbook as root on this node:
+
+- **A check comes first.** It says what a playbook would change, and Nodekeep runs a playbook only after a check of the same version. Whoever has confirmed the job with a passkey has agreed to its later runs.
+- **Apps change through Nodekeep.** The modules of the collection `nodekeep.core` ask the agent for the same plans that the web interface does. Each one is a run of its own in the history, below the run of the playbook.
+- **If a task fails**, Nodekeep takes back what the playbook has changed in apps. What other modules have changed on the node stays.
+- **The text is checked before it is saved.** A playbook is one file for this node, and nothing in it may change something during a check.
+
+One job runs at a time. If the node was off at its time, a job of Nodekeep starts as soon as it is back. One of yours does so up to an hour later, and otherwise waits for its next time.
+
+## Messages
+
+Every minute, the agent looks for what the user does not know yet: a container that has not worked for some minutes, a job that has failed, a new vulnerability with a patch, a full disk, or a new version of Nodekeep. It sends each of these once, as a push message through [ntfy](https://ntfy.sh) or by email, always over an encrypted connection to the mail server. A message that nobody takes comes again later. The tokens and passwords for this are in OpenBao.
+
+## A new version of Nodekeep
+
+The daily scan asks GitHub for the newest release. An update is a plan like any other, and has three steps:
+
+1. The agent downloads the archive, compares its checksum, and starts the new program once, to ask it for its version.
+2. `deploy/update.sh` of the new release, which systemd runs on its own, stops the agent, keeps its programs and its database, and starts the new agent. If that one does not run, the script brings back both.
+3. The new agent goes on with the same run, and brings the platform to its version. If this fails, the script brings back everything as well.
+
+Whoever replaces only the agent, for example with the installer, gets the third step by itself.
+
+## The node itself
+
+The agent changes the settings of Debian through the programs that keep them, and never beside them:
+
+- **Name and time zone** change with `hostnamectl` and `timedatectl`, and in `/etc/hosts`.
+- **The address at home** belongs to NetworkManager, systemd-networkd, or ifupdown, whichever keeps the network. The agent adds a new fixed address next to the old one at once, and moves the names, the firewall, and the platform to it. The old one goes with the next restart. If the node then does not reach the router, the agent brings back the old settings and restarts once more.
+- **A restart** is a run like any other. Before it, the agent writes down which boot it was. After it, the run continues, and ends once the platform is healthy again.
+- **Keys for SSH** are lines in the file of a user. The plan says so if a user cannot sign in any more without a key.
+- **Services** can be restarted and stopped, except those that Nodekeep or the network needs.
+- **A clean-up** removes images that nobody uses or needs to go back, what builds have left, downloads of `apt`, and old parts of the log. Volumes are data, and stay.
+
+## Data
+
+| Path | Content |
+| --- | --- |
+| `/var/lib/nodekeep/nodekeep.db` | Settings, sessions, runs, and history. Never a secret. |
+| `/var/lib/nodekeep/keys` | The key that opens OpenBao, and the access of the agent to it |
+| `/var/lib/nodekeep/stacks` | The files of each service and app, as Docker Compose uses them |
+| `/var/lib/nodekeep/data` | The data of the services |
+| `/var/lib/nodekeep/copies` | What a changed file of a volume was before, and the packages and settings from before a patch or a fix, for 30 days |
+| `/var/lib/nodekeep/update` | The programs and the database from before, during an update of Nodekeep |
+| `/var/lib/nodekeep/firewall.nft` | The rules of the firewall, if it is on |
+| `/var/cache/nodekeep` | What makes backups faster. It may be deleted. |
+| `/var/lib/nodekeep/scanner` | The scanner and its lists, about 2 GB. It downloads them again about once a day, so a disk or a durable card is better than a cheap one |
+
+Values of secrets reach Docker Compose through a file in memory, which exists only while a container is created.

@@ -1,0 +1,229 @@
+package store
+
+import (
+	"context"
+	"strings"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+)
+
+func TestAuditLimiter(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var mu sync.Mutex
+		var events []AuditRecord
+		record := func(event AuditRecord) {
+			mu.Lock()
+			defer mu.Unlock()
+			events = append(events, event)
+		}
+		limiter := newAuditLimiter(record)
+		cause := func(subject, action, target string, count int) {
+			for range count {
+				event := AuditRecord{Actor: "actor of " + subject, Action: action, Target: target, Outcome: OutcomeDenied}
+				if limiter.admit(subject, event) {
+					record(event)
+				}
+			}
+		}
+		expect := func(when string, want int) {
+			t.Helper()
+			mu.Lock()
+			defer mu.Unlock()
+			if len(events) != want {
+				t.Errorf("%s: %d events, want %d", when, len(events), want)
+			}
+		}
+		cause("sam", "access.denied", "/api/v1/admin/host", 99)
+		cause("sam", "access.denied", "/api/v1/admin/audit", 1)
+		expect("after 100 denials", auditEventsPerWindow)
+		cause("alex", "access.denied", "/api/v1/admin/host", 1)
+		expect("after a denial of another user", auditEventsPerWindow+1)
+		// Each kind of event has a limit of its own, so that many of one do not hide another.
+		cause("sam", "session.logout", "nodekeep", 1)
+		expect("after another action of the same user", auditEventsPerWindow+2)
+
+		time.Sleep(auditWindow + time.Second)
+		synctest.Wait()
+		expect("at the end of the window", auditEventsPerWindow+3)
+		if summary := events[len(events)-1]; summary.Actor != "actor of sam" || summary.Action != "access.denied" || summary.Target != "/api/v1/admin/audit" ||
+			summary.Outcome != OutcomeDenied || summary.Detail != "90 more within 1m0s" || !summary.OccurredAt.IsZero() {
+			t.Errorf("summary = %+v", summary)
+		}
+		if len(limiter.counts) != 0 {
+			t.Errorf("counts = %v, want none", limiter.counts)
+		}
+		cause("sam", "access.denied", "/api/v1/admin/host", 1)
+		expect("in the next window", auditEventsPerWindow+4)
+		time.Sleep(auditWindow + time.Second)
+		synctest.Wait()
+		expect("without anything to summarize", auditEventsPerWindow+4)
+
+		// What was left out is recorded before the log is closed, and nothing is left out after that.
+		cause("sam", "session.login", "nodekeep", auditEventsPerWindow+5)
+		limiter.close()
+		expect("after closing", 2*auditEventsPerWindow+5)
+		if summary := events[len(events)-1]; summary.Action != "session.login" || summary.Detail != "5 more within 1m0s" {
+			t.Errorf("summary at the end = %+v", summary)
+		}
+		cause("sam", "session.login", "nodekeep", 3)
+		time.Sleep(auditWindow + time.Second)
+		synctest.Wait()
+		expect("once closed", 2*auditEventsPerWindow+8)
+	})
+}
+
+// TestAuditFloodKeepsChain checks that a user who causes many events adds few
+// to the log, and that the log stays a chain.
+func TestAuditFloodKeepsChain(t *testing.T) {
+	store, path := open(t)
+	for i := range 150 {
+		action := []string{"session.login", "session.logout"}[i%2]
+		if err := store.AppendLimitedAudit(t.Context(), "user-1", AuditRecord{Actor: "sam (user-1)", Action: action, Target: "nodekeep", Outcome: OutcomeSuccess}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.AppendLimitedAudit(t.Context(), "user-2", AuditRecord{Actor: "alex (user-2)", Action: "session.login", Target: "nodekeep", Outcome: OutcomeSuccess}); err != nil {
+		t.Fatal(err)
+	}
+	if count, err := store.VerifyAudit(t.Context()); count != 2*auditEventsPerWindow+1 || err != nil {
+		t.Errorf("VerifyAudit() = %d, %v; want %d events", count, err, 2*auditEventsPerWindow+1)
+	}
+	// Closing the store adds what was left out.
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	if count, err := again.VerifyAudit(t.Context()); count != 2*auditEventsPerWindow+3 || err != nil {
+		t.Errorf("VerifyAudit() after closing = %d, %v; want %d events", count, err, 2*auditEventsPerWindow+3)
+	}
+	events, err := again.History(t.Context(), 0, 10, "user-1")
+	if err != nil || len(events) < 2 {
+		t.Fatalf("History() = %+v, %v", events, err)
+	}
+	for _, summary := range events[:2] {
+		if summary.Detail != "65 more within 1m0s" {
+			t.Errorf("summary = %+v", summary)
+		}
+	}
+}
+
+func TestAuditTextIsVisible(t *testing.T) {
+	store, _ := open(t)
+	for text, want := range map[string]string{
+		"alex@example.com (user-1)": "alex@example.com (user-1)",
+		"Zoë 日本語 🙂":                 "Zoë 日本語 🙂",
+		"/api/\x1b[2Jadmin\r\n":     `/api/\u001b[2Jadmin\u000d\u000a`,
+		"admin\u202egnp.exe":        `admin\u202egnp.exe`,
+		"a\u200bb\u2028c\u2029d":    `a\u200bb\u2028c\u2029d`,
+		"tab\there\x00\x7f":         `tab\u0009here\u0000\u007f`,
+		"tag\U000e0041":             `tag\U000e0041`,
+		"soft\u00adhyphen\ufeff":    `soft\u00adhyphen\ufeff`,
+	} {
+		if err := store.AppendAudit(t.Context(), AuditRecord{Actor: text, Action: text, Target: text, Outcome: OutcomeDenied, Detail: text}); err != nil {
+			t.Fatal(err)
+		}
+		events, err := store.History(t.Context(), 0, 1, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if event := events[0]; event.Actor != want || event.Action != want || event.Target != want || event.Detail != want {
+			t.Errorf("%q was recorded as %+v, want %q", text, event.AuditRecord, want)
+		}
+	}
+	// The limit applies to what is recorded.
+	if got := auditText(strings.Repeat("\x1b", 1000), maxAuditText); len(got) > maxAuditText || !strings.HasPrefix(got, `\u001b\u001b`) {
+		t.Errorf("auditText() of many escapes has %d bytes: %.20q", len(got), got)
+	}
+	if _, err := store.VerifyAudit(t.Context()); err != nil {
+		t.Error(err)
+	}
+}
+
+// TestCheckAudit checks that a series of checks notices what a single one
+// cannot: a chain whose end was cut off, or that was computed again.
+func TestCheckAudit(t *testing.T) {
+	appendEvents := func(t *testing.T, store *Store, count int) {
+		t.Helper()
+		for range count {
+			if err := store.AppendAudit(t.Context(), AuditRecord{Actor: "alex", Action: "session.login", Outcome: OutcomeSuccess}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	tamper := func(t *testing.T, store *Store, statement string) {
+		t.Helper()
+		if _, err := store.db.Exec(`DROP TRIGGER IF EXISTS audit_events_no_update; DROP TRIGGER IF EXISTS audit_events_no_delete; ` + statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Run("intact", func(t *testing.T) {
+		store, _ := open(t)
+		if checked, _ := store.LastAuditCheck(); checked {
+			t.Error("LastAuditCheck() has a result before the first check")
+		}
+		appendEvents(t, store, 3)
+		if err := store.CheckAudit(t.Context()); err != nil {
+			t.Errorf("CheckAudit() = %v", err)
+		}
+		if checked, err := store.LastAuditCheck(); !checked || err != nil {
+			t.Errorf("LastAuditCheck() = %t, %v", checked, err)
+		}
+		appendEvents(t, store, 2)
+		if err := store.CheckAudit(t.Context()); err != nil {
+			t.Errorf("CheckAudit() of a longer chain = %v", err)
+		}
+	})
+	t.Run("altered", func(t *testing.T) {
+		store, _ := open(t)
+		appendEvents(t, store, 3)
+		tamper(t, store, `UPDATE audit_events SET actor = 'sam' WHERE sequence = 2`)
+		if err := store.CheckAudit(t.Context()); err == nil || !strings.Contains(err.Error(), "event 2 was altered") {
+			t.Errorf("CheckAudit() = %v, want event 2 altered", err)
+		}
+		if checked, err := store.LastAuditCheck(); !checked || err == nil {
+			t.Errorf("LastAuditCheck() = %t, %v", checked, err)
+		}
+	})
+	t.Run("cut off", func(t *testing.T) {
+		store, _ := open(t)
+		appendEvents(t, store, 3)
+		if err := store.CheckAudit(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		tamper(t, store, `DELETE FROM audit_events WHERE sequence >= 2`)
+		// What is left is a chain by itself.
+		if _, err := store.VerifyAudit(t.Context()); err != nil {
+			t.Fatalf("VerifyAudit() of a shorter chain = %v", err)
+		}
+		if err := store.CheckAudit(t.Context()); err == nil || !strings.Contains(err.Error(), "event 3 is gone") {
+			t.Errorf("CheckAudit() = %v, want event 3 gone", err)
+		}
+		// It stays a problem, also once the chain is as long as it was.
+		appendEvents(t, store, 5)
+		if err := store.CheckAudit(t.Context()); err == nil || !strings.Contains(err.Error(), "event 3 was replaced") {
+			t.Errorf("CheckAudit() = %v, want event 3 replaced", err)
+		}
+	})
+	t.Run("interrupted", func(t *testing.T) {
+		store, _ := open(t)
+		appendEvents(t, store, 3)
+		if err := store.CheckAudit(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if err := store.CheckAudit(ctx); err == nil {
+			t.Errorf("CheckAudit() with a canceled context = %v", err)
+		}
+		if checked, err := store.LastAuditCheck(); !checked || err != nil {
+			t.Errorf("LastAuditCheck() = %t, %v, want the result of the check that ended", checked, err)
+		}
+	})
+}

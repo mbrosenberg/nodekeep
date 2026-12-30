@@ -1,0 +1,290 @@
+package fake
+
+import (
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+)
+
+// What the fakes accept as access to GitHub and to Cloudflare.
+const (
+	Token    = "fake-github-token"
+	DNSToken = "fake-dns-token"
+)
+
+// Image is an image in a fake registry.
+type Image struct {
+	Tags    []string
+	Ports   []string
+	Volumes []string
+	// Rebuilt images have another content than those on the node, for the same tags.
+	Rebuilt bool
+}
+
+// Internet answers for GitHub and the registries. It is an [http.RoundTripper], so that
+// nothing leaves this computer.
+type Internet struct {
+	// Files are those of repositories, by "example/photos/compose.yaml".
+	Files map[string]string
+	// Releases are the latest ones by repository.
+	Releases map[string]string
+	// Images are in registries, by "ghcr.io/example/photos".
+	Images map[string]Image
+	// Address is the one of the router, and Records are those at Cloudflare by name.
+	Address string
+	Records map[string]string
+	// Foreign are the names of those records that Nodekeep has not made.
+	Foreign []string
+	// Newest is the latest release of Nodekeep.
+	Newest string
+	// Silent tells that the service for push messages does not take any.
+	Silent bool
+
+	mu sync.Mutex
+	// messages are the titles of those that have arrived.
+	messages []string
+}
+
+// NewInternet returns two repositories, and the images of the apps.
+func NewInternet() *Internet {
+	return &Internet{
+		Address: "203.0.113.7", Newest: "1.1.0", Records: map[string]string{},
+		Files: map[string]string{
+			"example/budget/compose.yaml":       "name: budget\nservices:\n  web:\n    build: .\n    ports: [\"8080:8080\"]\n    mem_limit: 256m\n    environment:\n      DATABASE_URL: postgres://budget:${DB_PASSWORD}@db/budget\n  db:\n    image: postgres:18.1\n    mem_limit: 256m\n    environment:\n      POSTGRES_USER: budget\n      POSTGRES_PASSWORD: ${DB_PASSWORD}\n    volumes: [data:/var/lib/postgresql]\nvolumes:\n  data:\n",
+			"example/budget/Dockerfile":         "FROM scratch\n",
+			"example/notes/Dockerfile":          "FROM scratch\n",
+			"example/budget/deploy/release.yml": "- name: Release the budget\n  hosts: localhost\n  vars:\n    release: newest\n  tasks:\n    - name: Update the budget\n      nodekeep.core.app:\n        name: photos\n        version: \"{{ release }}\"\n",
+		},
+		Releases: map[string]string{"example/budget": "v1.2.0"},
+		Images: map[string]Image{
+			"ghcr.io/example/photos":      {Tags: []string{"2.4.0", "2.4.1", "3.0.0"}, Ports: []string{"8080/tcp"}},
+			"ghcr.io/example/budget":      {Tags: []string{"1.2.0"}, Ports: []string{"8080/tcp"}},
+			"ghcr.io/example/links":       {Tags: []string{"1.0.0"}, Ports: []string{"9090/tcp"}, Volumes: []string{"/data"}},
+			"ghcr.io/example/recipes":     {Tags: []string{"1.9.2"}},
+			"docker.io/library/traefik":   {Tags: []string{"v3.8.3", "v3.8.4", "v4.0.0"}},
+			"docker.io/openbao/openbao":   {Tags: []string{"2.7.4"}, Rebuilt: true},
+			"docker.io/coredns/coredns":   {Tags: []string{"1.15.0"}},
+			"ghcr.io/pocket-id/pocket-id": {Tags: []string{"v3.5.0"}},
+			"docker.io/library/postgres":  {Tags: []string{"18.1", "18.2"}, Ports: []string{"5432/tcp"}},
+		},
+	}
+}
+
+// RoundTrip implements [http.RoundTripper].
+func (n *Internet) RoundTrip(r *http.Request) (*http.Response, error) {
+	answer := httptest.NewRecorder()
+	switch r.URL.Host {
+	case "api.github.com":
+		n.github(answer, r)
+	case "github.com":
+		answer.Header().Set("Location", strings.Replace(r.URL.String(), "/latest", "/tag/v"+n.Newest, 1))
+		answer.WriteHeader(http.StatusFound)
+	case "ntfy.sh":
+		n.push(answer, r)
+	case "www.cisa.gov":
+		_, _ = answer.WriteString(`{"vulnerabilities":[{"cveID":"CVE-2099-0101"}]}`)
+	case "epss.empiricalsecurity.com":
+		list := gzip.NewWriter(answer)
+		_, _ = list.Write([]byte("#model_version:v1\ncve,epss,percentile\nCVE-2099-0101,0.92,0.99\nCVE-2099-0201,0.06,0.5\nCVE-2099-0301,0.004,0.1\n"))
+		_ = list.Close()
+	case "1.1.1.1":
+		_, _ = answer.WriteString("fl=1\nip=" + n.Address + "\ntls=TLSv1.3\n")
+	case "api.cloudflare.com":
+		n.cloudflare(answer, r)
+	default:
+		n.registry(answer, r)
+	}
+	response := answer.Result()
+	response.Request = r
+	return response, nil
+}
+
+func (n *Internet) push(w http.ResponseWriter, r *http.Request) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	var message struct{ Title string }
+	if n.Silent || r.URL.Path != "/" || json.NewDecoder(r.Body).Decode(&message) != nil {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	n.messages = append(n.messages, message.Title)
+	respond(w, http.StatusOK, map[string]string{})
+}
+
+// Messages returns the titles of the push messages since the last call.
+func (n *Internet) Messages() []string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	messages := n.messages
+	n.messages = nil
+	return messages
+}
+
+// cloudflare has the zone example.dev.
+func (n *Internet) cloudflare(w http.ResponseWriter, r *http.Request) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	result := func(value any) { respond(w, http.StatusOK, map[string]any{"success": true, "result": value}) }
+	if r.Header.Get("Authorization") != "Bearer "+DNSToken {
+		respond(w, http.StatusForbidden, map[string]any{"success": false, "errors": []any{map[string]string{"message": "Authentication error"}}})
+		return
+	}
+	record := func(name string) map[string]any {
+		comment := "Made by Nodekeep"
+		if slices.Contains(n.Foreign, name) {
+			comment = "Mine"
+		}
+		return map[string]any{"id": name, "type": "A", "name": name, "content": n.Records[name], "comment": comment}
+	}
+	_, id, one := strings.Cut(r.URL.Path, "/dns_records/")
+	switch {
+	case strings.HasSuffix(r.URL.Path, "/zones"):
+		zones := []any{}
+		if r.URL.Query().Get("name") == "example.dev" {
+			zones = append(zones, map[string]string{"id": "zone"})
+		}
+		result(zones)
+	case r.Method == http.MethodDelete && one:
+		delete(n.Records, id)
+		result(map[string]string{"id": id})
+	case r.Method == http.MethodGet:
+		records := []any{}
+		if name := r.URL.Query().Get("name"); n.Records[name] != "" {
+			records = append(records, record(name))
+		}
+		result(records)
+	default:
+		var body struct{ Name, Content string }
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		n.Records[body.Name] = body.Content
+		result(record(body.Name))
+	}
+}
+
+// Record returns the address of a name at Cloudflare.
+func (n *Internet) Record(name string) string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.Records[name]
+}
+
+func (n *Internet) github(w http.ResponseWriter, r *http.Request) {
+	if token := r.Header.Get("Authorization"); token != "" && token != "Bearer "+Token {
+		http.Error(w, "Bad credentials", http.StatusUnauthorized)
+		return
+	}
+	repository := func(name string) map[string]any {
+		return map[string]any{"full_name": name, "description": "An example", "private": name == "example/budget", "pushed_at": "2026-12-20T10:00:00Z", "default_branch": "main"}
+	}
+	path := strings.TrimPrefix(r.URL.Path, "/repos/")
+	switch {
+	case r.URL.Path == "/user":
+		respond(w, http.StatusOK, map[string]string{"login": "example"})
+		return
+	case r.URL.Path == "/user/repos":
+		respond(w, http.StatusOK, []any{repository("example/budget"), repository("example/notes")})
+		return
+	}
+	parts := strings.SplitN(path, "/", 3)
+	if len(parts) < 2 {
+		http.NotFound(w, r)
+		return
+	}
+	name := parts[0] + "/" + parts[1]
+	var files []map[string]string
+	for file := range n.Files {
+		if rest, ok := strings.CutPrefix(file, name+"/"); ok && !strings.Contains(rest, "/") {
+			files = append(files, map[string]string{"name": rest, "type": "file"})
+		}
+	}
+	rest := ""
+	if len(parts) == 3 {
+		rest = parts[2]
+	}
+	switch file, isFile := strings.CutPrefix(rest, "contents/"); {
+	case len(files) == 0:
+		http.NotFound(w, r)
+	case rest == "":
+		respond(w, http.StatusOK, repository(name))
+	case rest == "releases/latest" && n.Releases[name] != "":
+		respond(w, http.StatusOK, map[string]string{"tag_name": n.Releases[name]})
+	case isFile && file == "":
+		respond(w, http.StatusOK, files)
+	case isFile && n.Files[name+"/"+file] != "":
+		_, _ = w.Write([]byte(n.Files[name+"/"+file]))
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+// imageDigest returns the digest of an image, such as "traefik:v3.8.3". Its name can have one
+// already.
+func imageDigest(image string) string {
+	name, pinned, ok := strings.Cut(image, "@")
+	if ok {
+		return pinned
+	}
+	if host, rest, ok := strings.Cut(name, "/"); ok && strings.Contains(host, ".") {
+		name = rest
+	} else if !ok {
+		name = "library/" + name
+	}
+	return digest(strings.Replace(name, ":", "", 1))
+}
+
+func digest(text string) string { return fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(text))) }
+
+func (n *Internet) registry(w http.ResponseWriter, r *http.Request) {
+	path, ok := strings.CutPrefix(r.URL.Path, "/v2/")
+	host := r.URL.Host
+	if host == "registry-1.docker.io" {
+		host = "docker.io"
+	}
+	name, rest := "", ""
+	for _, kind := range []string{"/tags/", "/manifests/", "/blobs/"} {
+		if i := strings.LastIndex(path, kind); i > 0 {
+			name, rest = path[:i], path[i:]
+		}
+	}
+	image, known := n.Images[host+"/"+name]
+	if !ok || !known {
+		http.NotFound(w, r)
+		return
+	}
+	config := map[string]any{"architecture": runtime.GOARCH, "config": map[string]any{"ExposedPorts": set(image.Ports), "Volumes": set(image.Volumes)}}
+	switch reference := rest[strings.LastIndex(rest, "/")+1:]; {
+	case strings.HasPrefix(rest, "/tags/"):
+		respond(w, http.StatusOK, map[string]any{"tags": image.Tags})
+	case strings.HasPrefix(rest, "/blobs/"):
+		respond(w, http.StatusOK, config)
+	default:
+		found := strings.HasPrefix(reference, "sha256:")
+		for _, tag := range image.Tags {
+			found = found || tag == reference
+		}
+		if !found {
+			http.NotFound(w, r)
+			return
+		}
+		if image.Rebuilt {
+			reference += " again"
+		}
+		w.Header().Set("Docker-Content-Digest", digest(name+reference))
+		respond(w, http.StatusOK, map[string]any{"config": map[string]string{"digest": digest("config of " + name)}})
+	}
+}
+
+func set(items []string) map[string]any {
+	all := map[string]any{}
+	for _, item := range items {
+		all[item] = struct{}{}
+	}
+	return all
+}

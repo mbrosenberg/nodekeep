@@ -1,12 +1,11 @@
-// Package docker is a client for the Docker Engine API. It offers a few fixed
-// operations, of which only Restart changes anything, and no way to pass a
-// request through to the engine.
+// Package docker is a client for the Docker Engine API. It offers fixed operations, and no
+// way to pass a request through to the engine.
 package docker
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -18,7 +17,31 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"connectrpc.com/connect"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 )
+
+// SecretsLabel tells which values a container has got: hashes by name, in JSON.
+const SecretsLabel = "dev.nodekeep.secrets"
+
+// ImageLabel tells how the user names the image of a container, if that is not the name with
+// which the container has started.
+const ImageLabel = "dev.nodekeep.image"
+
+// PatchedPrefix is in front of the names of the images that this node has made.
+const PatchedPrefix = "nodekeep-patched/"
+
+// imageName returns how the user names the image of a container. An image can have the label
+// itself, and must not pass for another one, so it counts only for the names that Nodekeep
+// gives.
+func imageName(image, label string) string {
+	if label != "" && (strings.HasPrefix(image, PatchedPrefix) || strings.HasPrefix(image, label+"@")) {
+		return label
+	}
+	return image
+}
 
 const (
 	// headerTimeout is how long the engine may take to start a response. Together
@@ -39,31 +62,47 @@ const (
 
 // Errors returned by Client.
 var (
-	ErrUnavailable = errors.New("container engine is unavailable")
-	ErrNotFound    = errors.New("no such container")
-	ErrInvalidID   = errors.New("invalid container ID")
+	ErrUnavailable = fault.Of(connect.CodeUnavailable, "Docker does not answer")
+	ErrNotFound    = fault.Of(connect.CodeNotFound, "there is no such container")
+	ErrInvalidID   = fault.New("this is not the ID of a container")
 )
 
 var validID = regexp.MustCompile(`^[0-9a-f]{12,64}$`)
 
-// ValidID reports whether id has the form of a container ID.
-func ValidID(id string) bool { return validID.MatchString(id) }
-
 // Container is the observed state of a container. Usage fields are nil if they
 // are unknown.
 type Container struct {
-	ID          string
-	Name        string
-	Image       string
+	ID      string
+	Name    string
+	Image   string
+	ImageID string
+	Volumes []string // by name
+	// HostNetwork tells that its programs wait for connections like those of the node.
+	HostNetwork bool
+	// Ports are those that other devices reach on an address of the node.
+	Ports       []Port
 	Status      string // for example "Up 2 days (healthy)"
 	State       string // for example "running"
 	Health      string // "none", "starting", "healthy", or "unhealthy"
 	Stack       string // Compose project
 	Service     string // Compose service
-	CreatedAt   time.Time
 	MemoryBytes *uint64
 	MemoryLimit *uint64
 	CPUPercent  *float64 // of one CPU
+	// Secrets are hashes of the values that the container got from OpenBao, by name.
+	Secrets map[string]string
+}
+
+// Works reports whether the container runs, and has no problem that its check has found.
+func (c Container) Works() bool {
+	return c.State == "running" && (c.Health == "none" || c.Health == "healthy")
+}
+
+// Port is one of the node that leads to a container.
+type Port struct {
+	Number uint16
+	// Protocol is "tcp", "udp", or "sctp".
+	Protocol string
 }
 
 type cpuSample struct {
@@ -78,9 +117,19 @@ type Client struct {
 	// slow is for requests that the engine answers only when it is done.
 	slow       *http.Client
 	hostMemory uint64
+	// socket is the path of the socket of the engine.
+	socket string
 
 	mu      sync.Mutex
 	samples map[string]cpuSample // by container ID
+
+	// defaults protects what the daemon says about its settings for all
+	// containers, and is held while it is asked.
+	defaults sync.Mutex
+	// noNewPrivileges tells that the daemon turns the setting on for every
+	// container that does not turn it off, and defaultsAt when that was read.
+	noNewPrivileges bool
+	defaultsAt      time.Time
 }
 
 // NewClient returns a client for the engine listening on socket. hostMemory is
@@ -91,6 +140,7 @@ func NewClient(socket string, hostMemory uint64) *Client {
 		return (&net.Dialer{Timeout: 2 * time.Second}).DialContext(ctx, "unix", socket)
 	}
 	return &Client{
+		socket:     socket,
 		hostMemory: hostMemory,
 		samples:    map[string]cpuSample{},
 		http: &http.Client{Transport: &http.Transport{
@@ -103,12 +153,27 @@ func NewClient(socket string, hostMemory uint64) *Client {
 	}
 }
 
+// apiVersion is that of Docker 25. Without it, the form of the answers would change with
+// the engine.
+const apiVersion = "/v1.44"
+
 // send returns the response of the engine, whatever its status is.
-func send(ctx context.Context, client *http.Client, method, path string, query url.Values) (*http.Response, error) {
-	target := url.URL{Scheme: "http", Host: "docker", Path: path, RawQuery: query.Encode()}
-	req, err := http.NewRequestWithContext(ctx, method, target.String(), nil)
+func send(ctx context.Context, client *http.Client, method, path string, query url.Values, body any) (*http.Response, error) {
+	target := url.URL{Scheme: "http", Host: "docker", Path: apiVersion + path, RawQuery: query.Encode()}
+	var content io.Reader
+	if body != nil {
+		data, err := json.Marshal(body)
+		if err != nil {
+			return nil, err
+		}
+		content = bytes.NewReader(data)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, target.String(), content)
 	if err != nil {
 		return nil, err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
 	}
 	resp, err := client.Do(req)
 	if err != nil {
@@ -121,7 +186,11 @@ func send(ctx context.Context, client *http.Client, method, path string, query u
 }
 
 func (c *Client) get(ctx context.Context, path string, query url.Values) (*http.Response, error) {
-	resp, err := send(ctx, c.http, http.MethodGet, path, query)
+	return accepted(send(ctx, c.http, http.MethodGet, path, query, nil))
+}
+
+// accepted passes on the response to a request that the engine has accepted.
+func accepted(resp *http.Response, err error) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
@@ -141,6 +210,10 @@ func (c *Client) getJSON(ctx context.Context, path string, query url.Values, tar
 		return err
 	}
 	defer resp.Body.Close()
+	return decode(resp, target)
+}
+
+func decode(resp *http.Response, target any) error {
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(target); err != nil {
 		return fmt.Errorf("%w: decode response: %w", ErrUnavailable, err)
 	}
@@ -153,7 +226,8 @@ func (c *Client) Containers(ctx context.Context) ([]Container, error) {
 	if err != nil {
 		return nil, err
 	}
-	c.addUsage(ctx, containers)
+	c.AddUsage(ctx, containers)
+	c.forget(containers)
 	return containers, nil
 }
 
@@ -164,10 +238,18 @@ func (c *Client) List(ctx context.Context) ([]Container, error) {
 		ID      string `json:"Id"`
 		Names   []string
 		Image   string
+		ImageID string
 		Created int64
 		State   string
 		Status  string
 		Labels  map[string]string
+		Mounts  []struct{ Type, Name string }
+		Ports   []struct {
+			IP         string
+			PublicPort uint16
+			Type       string
+		}
+		HostConfig struct{ NetworkMode string }
 	}
 	if err := c.getJSON(ctx, "/containers/json", url.Values{"all": {"1"}}, &list); err != nil {
 		return nil, err
@@ -178,16 +260,35 @@ func (c *Client) List(ctx context.Context) ([]Container, error) {
 		if len(item.Names) > 0 {
 			name = strings.TrimPrefix(item.Names[0], "/")
 		}
+		// Labels come from images too, so this one may have any content.
+		var secrets map[string]string
+		_ = json.Unmarshal([]byte(item.Labels[SecretsLabel]), &secrets)
+		var volumes []string
+		for _, mount := range item.Mounts {
+			if mount.Type == "volume" {
+				volumes = append(volumes, mount.Name)
+			}
+		}
+		var ports []Port
+		for _, port := range item.Ports {
+			if port.PublicPort != 0 && isOpen(port.IP) {
+				ports = append(ports, Port{port.PublicPort, port.Type})
+			}
+		}
 		containers = append(containers, Container{
-			ID:        item.ID,
-			Name:      name,
-			Image:     item.Image,
-			Status:    item.Status,
-			State:     item.State,
-			Health:    healthFrom(item.Status),
-			Stack:     item.Labels["com.docker.compose.project"],
-			Service:   item.Labels["com.docker.compose.service"],
-			CreatedAt: time.Unix(item.Created, 0).UTC(),
+			HostNetwork: item.HostConfig.NetworkMode == "host",
+			Ports:       ports,
+			ImageID:     item.ImageID,
+			Volumes:     volumes,
+			Secrets:     secrets,
+			ID:          item.ID,
+			Name:        name,
+			Image:       imageName(item.Image, item.Labels[ImageLabel]),
+			Status:      item.Status,
+			State:       item.State,
+			Health:      healthFrom(item.Status),
+			Stack:       item.Labels["com.docker.compose.project"],
+			Service:     item.Labels["com.docker.compose.service"],
 		})
 	}
 	slices.SortFunc(containers, func(a, b Container) int { return strings.Compare(a.Name, b.Name) })
@@ -208,8 +309,8 @@ func healthFrom(status string) string {
 	return "none"
 }
 
-// addUsage fills in the resource usage of running containers.
-func (c *Client) addUsage(ctx context.Context, containers []Container) {
+// AddUsage fills in the resource usage of running containers.
+func (c *Client) AddUsage(ctx context.Context, containers []Container) {
 	ctx, cancel := context.WithTimeout(ctx, statsTimeout)
 	defer cancel()
 
@@ -226,8 +327,10 @@ func (c *Client) addUsage(ctx context.Context, containers []Container) {
 		})
 	}
 	wg.Wait()
+}
 
-	// Forget containers that no longer exist.
+// forget drops the samples of containers that no longer exist.
+func (c *Client) forget(containers []Container) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for id := range c.samples {
@@ -283,16 +386,21 @@ func (c *Client) addContainerUsage(ctx context.Context, container *Container) {
 	}
 }
 
-// Logs calls yield for each of the last tail log lines of a container, oldest
-// first. It stops at the first error yield returns.
-func (c *Client) Logs(ctx context.Context, id string, tail int, yield func(LogLine) error) error {
+// Logs calls yield for each of the last tail log lines of a container, oldest first, and
+// then for each new one if follow is set. It stops at the first error yield returns.
+func (c *Client) Logs(ctx context.Context, id string, tail int, follow bool, yield func(LogLine) error) error {
 	// The ID becomes part of the request path.
 	if !validID.MatchString(id) {
 		return ErrInvalidID
 	}
-	resp, err := c.get(ctx, "/containers/"+id+"/logs", url.Values{
-		"stdout": {"1"}, "stderr": {"1"}, "timestamps": {"1"}, "tail": {strconv.Itoa(tail)},
-	})
+	query := url.Values{"stdout": {"1"}, "stderr": {"1"}, "timestamps": {"1"}, "tail": {strconv.Itoa(tail)}}
+	client := c.http
+	if follow {
+		// The engine answers only once there is a line.
+		query.Set("follow", "1")
+		client = c.slow
+	}
+	resp, err := accepted(send(ctx, client, http.MethodGet, "/containers/"+id+"/logs", query, nil))
 	if err != nil {
 		return err
 	}

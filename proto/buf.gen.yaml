@@ -1,16 +1,12 @@
 version: v2
-managed:
-  enabled: true
-  override:
-    # The go_package option in the contract stays as published, because changing
-    # it counts as a breaking change. The generated code lives in internal/gen.
-    - file_option: go_package_prefix
-      value: github.com/mbrosenberg/nodekeep/internal/gen
 plugins:
-  # Both plugins are Go tools pinned in go.mod.
+  # The Go plugins are tools pinned in go.mod, the one for TypeScript in web/package.json.
   - local: [go, tool, protoc-gen-go]
     out: ../internal/gen
     opt: paths=source_relative
   - local: [go, tool, protoc-gen-connect-go]
     out: ../internal/gen
     opt: paths=source_relative
+  - local: ../web/node_modules/.bin/protoc-gen-es
+    out: ../web/src/gen
+    opt: target=ts

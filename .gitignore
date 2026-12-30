@@ -18,6 +18,7 @@ node_modules/
 web/dist/*
 !web/dist/.gitkeep
 web/.vite/
+*.tsbuildinfo
 .pnpm-store/
 
 # SQLite / local state
@@ -29,15 +30,6 @@ web/.vite/
 .env
 .env.*
 !.env.example
-
-# Settings and keys that operators create next to the files of this repository
-/deploy/platform/platform.env
-/deploy/platform/traefik/traefik.env
-/deploy/platform/traefik/dynamic/pocket-id-setup.yaml
-/deploy/platform/nodekeep/launcher.json
-/deploy/platform/*/secrets/
-/deploy/ansible/inventory.ini
-/deploy/ansible/group_vars/all.yml
 
 # OS & editors
 .DS_Store

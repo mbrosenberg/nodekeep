@@ -1,494 +1,631 @@
-// Package backup makes backups of this host with restic, and tests whether they
-// can be restored.
-//
-// The password of the repository never passes through this process: restic reads
-// it from a file. Credentials for the repository do not appear in errors, logs,
-// or states.
+// Package backup keeps copies of the node and of its apps in another place, with restic. It
+// also brings them back, and tests that it can. Everything is encrypted with the recovery key
+// of the node before it leaves.
 package backup
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
+	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
-	"unicode"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
+	"github.com/mbrosenberg/nodekeep/internal/agent/atomicfile"
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
-	"github.com/mbrosenberg/nodekeep/internal/agent/latest"
-	"github.com/mbrosenberg/nodekeep/internal/agent/privatefile"
-	"github.com/mbrosenberg/nodekeep/internal/runs"
+	"github.com/mbrosenberg/nodekeep/internal/agent/compose"
+	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
+	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
+	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
+	"github.com/mbrosenberg/nodekeep/internal/agent/store"
+	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
 )
 
 const (
-	restic = "restic"
-	// tag marks the snapshots of Nodekeep.
-	tag = "nodekeep"
+	// Node is the item with the settings, the people, and the secrets of the node itself.
+	Node = "@node"
 
-	// listAge is how long the list of snapshots is used.
-	listAge       = 5 * time.Minute
-	listTimeout   = 2 * time.Minute
-	maxListBytes  = 32 << 20
-	backupTimeout = 6 * time.Hour
-	testTimeout   = 6 * time.Hour
+	// kind is that of the documents and facts of this package.
+	kind       = "backup"
+	secretName = "backups" // The login for the target.
+	targetName = "target"
+	skipPrefix = "skip/"
+	statusName = "status"
+	pausedName = "paused"
 
-	// maxSnapshots is how many snapshots are returned.
-	maxSnapshots = 50
+	// cleanInterval is how often the space of old backups becomes free.
+	cleanInterval = 7 * 24 * time.Hour
+	// pauseTimeout bounds how long an app stands still for its backup.
+	pauseTimeout = 30 * time.Minute
 )
 
-var (
-	// ErrNoRestic means that there can be no backups.
-	ErrNoRestic = errors.New("restic is not installed on this host")
-	// ErrNoPaths means that the configuration does not say what to back up.
-	ErrNoPaths = errors.New("no paths to back up are configured")
-)
+// ErrNoTarget means that the node makes no backups.
+var ErrNoTarget = fault.New("Choose first where the backups go.")
 
-// Config describes the backups of this host.
-type Config struct {
-	// Repository is the address of the restic repository. It may contain
-	// credentials, in a form that New accepts: a user name and a password in a URL.
-	Repository string
-	// PasswordFile contains the password of the repository.
-	PasswordFile string
-	// Paths are backed up. Without any, the repository can be read only.
-	Paths []string
-	// TestDir is where snapshots are restored to for a test.
-	TestDir string
-	// CacheDir is where restic keeps its cache. If it is empty, restic decides.
+var errStarted = fault.New("One of its containers has started meanwhile, so the copy may be damaged. Try again.")
+
+// Backups makes and restores backups.
+type Backups struct {
+	Store    *store.Store
+	Docker   *docker.Client
+	Platform *platform.Platform
+	Apps     *apps.Apps
+	Runner   command.Runner
+	// CacheDir keeps what restic would otherwise read again from the target.
 	CacheDir string
-	// Schedule and TestSchedule describe what others have planned.
-	Schedule, TestSchedule string
+
+	mu sync.Mutex // locked while the status changes
 }
 
-// State is the state of the repository.
-type State int
-
-// Repository states. A degraded repository can be read, but the last backup or
-// restore test has failed.
-const (
-	Healthy State = iota
-	Degraded
-	Unavailable
-)
-
-// Snapshot is a backup in the repository.
-type Snapshot struct {
-	ID          string
-	CreatedAt   time.Time
-	Hostname    string
-	Tags, Paths []string
-	// Size is that of all files. It is nil if restic did not record it.
-	Size *uint64
-	// content identifies the paths that were backed up, all of them.
-	content string
+// Backup is one backup of an item.
+type Backup struct {
+	ID           string    `json:"id"`
+	Item         string    `json:"item"`
+	At           time.Time `json:"at"`
+	Size         uint64    `json:"size"`
+	BeforeChange bool      `json:"before_change,omitempty"`
 }
 
-// Result is the result of a backup.
-type Result struct {
-	// Run is empty if another program made the backup.
-	Run        string
-	FinishedAt time.Time
-	Snapshot   string
-	// Problem is empty if the backup succeeded.
-	Problem string
+// Test says what a test has found.
+type Test struct {
+	At      time.Time `json:"at"`
+	Problem string    `json:"problem,omitempty"`
 }
 
-// TestResult is the result of a restore test.
-type TestResult struct {
-	Run        string
-	FinishedAt time.Time
-	Snapshot   string
-	// Files is the number of files that were verified.
-	Files    int
-	Duration time.Duration
-	// Problem is empty if the test succeeded.
-	Problem string
+// Failure says why an item has no new backup.
+type Failure struct {
+	At      time.Time `json:"at"`
+	Problem string    `json:"problem"`
 }
 
-// Status describes the repository.
+// Status is what the node knows about its backups without asking the target.
 type Status struct {
-	State State
-	// Problem explains a state that needs attention.
-	Problem    string
-	Repository string
-	Paths      []string
-	// Snapshots are the latest ones, latest first. Count includes the others.
-	Snapshots []Snapshot
-	Count     int
-	// LastBackup and LastTest are nil if there has been none.
-	LastBackup             *Result
-	LastTest               *TestResult
-	Schedule, TestSchedule string
-	// ListedAt is zero if the repository could not be read yet.
-	ListedAt time.Time
+	Backups []Backup `json:"backups"` // newest first
+	Stored  uint64   `json:"stored"`
+	Free    *uint64  `json:"free,omitempty"`
+	// Problem is why the target did not answer the last time.
+	Problem string `json:"problem,omitempty"`
+	// Failures are those of the last attempts by the name of the item, and Tests by the ID of
+	// the backup.
+	Failures  map[string]Failure `json:"failures,omitempty"`
+	Tests     map[string]Test    `json:"tests,omitempty"`
+	CleanedAt time.Time          `json:"cleaned_at"`
 }
 
-// listing is the result of reading the repository. It is sorted, latest first.
-type listing struct {
-	snapshots []Snapshot
-	at        time.Time
-	err       error
+// Of returns the backups of an item, newest first.
+func (s Status) Of(item string) []Backup {
+	return slices.DeleteFunc(slices.Clone(s.Backups), func(b Backup) bool { return b.Item != item })
 }
 
-// Restic uses a restic repository. It is safe for concurrent use.
-type Restic struct {
-	config   Config
-	hostname string
-	// content identifies the configured paths, like that of a snapshot.
-	content string
-	hide    redactor
-	tracker *runs.Tracker
-	list    *latest.Value[listing]
-
-	mu         sync.Mutex
-	lastBackup *Result
-	lastTest   *TestResult
+// Find returns a backup by its ID.
+func (s Status) Find(id string) (Backup, error) {
+	i := slices.IndexFunc(s.Backups, func(b Backup) bool { return b.ID == id })
+	if i < 0 {
+		return Backup{}, fault.New("There is no such backup any more.")
+	}
+	return s.Backups[i], nil
 }
 
-// New returns a client for a repository. It checks the configuration, but does not
-// contact the repository.
-//
-// It refuses an address in which it cannot tell credentials from the rest, such as
-// one with a query or with settings for rclone, because it could not keep them out
-// of logs and states. The error does not repeat the address.
-func New(config Config, tracker *runs.Tracker) (*Restic, error) {
-	if config.Repository == "" || strings.ContainsFunc(config.Repository, unicode.IsControl) {
-		return nil, errors.New("the address of the repository is missing or invalid")
-	}
-	hide, err := newRedactor(config.Repository)
-	if err != nil {
-		return nil, err
-	}
-	for name, path := range map[string]string{"password file": config.PasswordFile, "directory for restore tests": config.TestDir} {
-		if !filepath.IsAbs(path) {
-			return nil, fmt.Errorf("the %s must be an absolute path", name)
-		}
-	}
-	for _, path := range config.Paths {
-		if !filepath.IsAbs(path) || strings.ContainsFunc(path, unicode.IsControl) {
-			return nil, fmt.Errorf("the path to back up %q must be absolute", path)
-		}
-	}
-	hostname, err := os.Hostname()
-	if err != nil {
-		return nil, err
-	}
-	r := &Restic{config: config, hostname: hostname, content: content(config.Paths), hide: hide, tracker: tracker}
-	r.list = latest.New(listAge, listTimeout, func(ctx context.Context, previous listing) (listing, bool) {
-		snapshots, err := r.snapshots(ctx)
-		if err != nil {
-			// The previous list is still useful.
-			previous.err = err
-			return previous, false
-		}
-		return listing{snapshots: snapshots, at: time.Now().UTC()}, true
-	})
-	return r, nil
+func validItem(name string) bool { return name == Node || compose.ValidName.MatchString(name) }
+
+// Status returns what the node knows about its backups.
+func (b *Backups) Status(ctx context.Context) (Status, error) {
+	return store.OptionalFact[Status](ctx, b.Store, kind, statusName)
 }
 
-// Status describes the repository, without waiting long for a slow one.
-func (r *Restic) Status(ctx context.Context) Status {
-	status := Status{
-		Repository: r.hide.label, Paths: r.config.Paths, Schedule: r.config.Schedule, TestSchedule: r.config.TestSchedule,
-	}
-	r.mu.Lock()
-	status.LastBackup, status.LastTest = r.lastBackup, r.lastTest
-	r.mu.Unlock()
-	if !command.Installed(restic) {
-		status.State, status.Problem = Unavailable, ErrNoRestic.Error()
-		return status
-	}
-	list, known := r.list.Get(ctx)
-	if !known {
-		status.State, status.Problem = Unavailable, "the repository has not answered yet"
-		return status
-	}
-	status.Snapshots, status.Count, status.ListedAt = list.snapshots[:min(len(list.snapshots), maxSnapshots)], len(list.snapshots), list.at
-	// Another program, such as a timer, may have made a later backup.
-	if own := r.latest(list.snapshots); own != nil && (status.LastBackup == nil || own.CreatedAt.After(status.LastBackup.FinishedAt)) {
-		status.LastBackup = &Result{FinishedAt: own.CreatedAt, Snapshot: own.ID}
-	}
-	switch {
-	case list.err != nil:
-		status.State, status.Problem = Unavailable, "the repository cannot be read: "+list.err.Error()
-	case status.LastBackup != nil && status.LastBackup.Problem != "":
-		status.State, status.Problem = Degraded, "the last backup failed: "+status.LastBackup.Problem
-	case status.LastTest != nil && status.LastTest.Problem != "":
-		status.State, status.Problem = Degraded, "the last restore test failed: "+status.LastTest.Problem
-	}
-	return status
-}
-
-// latest returns the latest snapshot of this host with the configured paths, or
-// nil. Other hosts can use the same repository, and other programs can back up
-// other paths of this host: a restore test of such a snapshot would say nothing
-// about the backups that are configured here. Without configured paths, every
-// snapshot of this host counts.
-//
-// The name of the host and the paths are what the snapshot says about itself.
-// Whoever can write to the repository can write anything there, so this tells
-// snapshots apart, and does not prove where one comes from.
-func (r *Restic) latest(snapshots []Snapshot) *Snapshot {
-	index := slices.IndexFunc(snapshots, func(snapshot Snapshot) bool {
-		return snapshot.Hostname == r.hostname && (len(r.config.Paths) == 0 || snapshot.content == r.content)
-	})
-	if index < 0 {
-		return nil
-	}
-	return &snapshots[index]
-}
-
-// content returns a text that is the same for the same set of paths, however they
-// are written and ordered.
-func content(paths []string) string {
-	clean := make([]string, 0, len(paths))
-	for _, path := range paths {
-		// Quoted, so that no path can pass for several.
-		clean = append(clean, strconv.Quote(filepath.Clean(path)))
-	}
-	slices.Sort(clean)
-	return strings.Join(slices.Compact(clean), " ")
-}
-
-// snapshotID matches the ID of a snapshot, which is a SHA-256 hash.
-var snapshotID = regexp.MustCompile(`^[0-9a-f]{64}$`)
-
-var errAnswer = errors.New("restic returned an answer that cannot be read")
-
-// command returns a restic command. The repository and its credentials are in the
-// environment, because every user can see the arguments of a process.
-func (r *Restic) command(timeout time.Duration, args ...string) (command.Command, error) {
-	info, err := os.Stat(r.config.PasswordFile)
-	if err != nil {
-		return command.Command{}, fmt.Errorf("the password file cannot be used: %w", err)
-	}
-	if err := privatefile.Check(info, r.config.PasswordFile); err != nil {
-		return command.Command{}, err
-	}
-	env := append(command.Environment(
-		"RESTIC_REPOSITORY="+r.config.Repository,
-		"RESTIC_PASSWORD_FILE="+r.config.PasswordFile,
-		// One line of progress in ten seconds.
-		"RESTIC_PROGRESS_FPS=0.1",
-	), command.Variables(backendVariables)...)
-	if r.config.CacheDir != "" {
-		env = append(env, "RESTIC_CACHE_DIR="+filepath.Join(r.config.CacheDir, "restic"))
-	}
-	return command.Command{
-		Env: env, Timeout: timeout, MaxOutput: maxListBytes, Args: append([]string{restic, "--json"}, args...),
-		Diagnostic: func(line string) string {
-			if message, ok := parseMessage(line); ok {
-				return r.hide.text(message.failure())
-			}
-			return r.hide.text(line)
-		},
-	}, nil
-}
-
-// stream runs a restic command and copies its progress and problems to log,
-// without credentials. It returns the summary, which is empty if there is none.
-func (r *Restic) stream(ctx context.Context, cmd command.Command, log *runs.Log) (summary message, err error) {
-	// Each percentage is logged once. The progress of a long job would fill the log,
-	// and what matters at the end would be discarded.
-	logged := 0
-	err = cmd.Stream(ctx, func(line string) string {
-		m, ok := parseMessage(line)
-		if !ok {
-			line = r.hide.text(line)
-			log.Warn("%s", line)
-			return line
-		}
-		switch m.Type {
-		case "status":
-			if percent := int(100 * m.PercentDone); percent > logged {
-				log.Info("%d%% done", percent)
-				logged = percent
-			}
-		case "error":
-			log.Warn("%s", r.hide.text(m.Error.Message))
-		case "summary":
-			summary = m
-		}
-		return r.hide.text(m.failure())
-	})
-	return summary, err
-}
-
-// query runs a restic command that only reads, and decodes its output.
-func (r *Restic) query(ctx context.Context, result any, args ...string) error {
-	// Without a lock, reading works while a backup is in progress, and with
-	// credentials that do not permit writing.
-	cmd, err := r.command(listTimeout, append([]string{"--no-lock"}, args...)...)
+func (b *Backups) update(ctx context.Context, edit func(*Status)) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	status, err := b.Status(ctx)
 	if err != nil {
 		return err
 	}
-	output, err := cmd.OutputBytes(ctx)
+	if status.Failures == nil {
+		status.Failures = map[string]Failure{}
+	}
+	if status.Tests == nil {
+		status.Tests = map[string]Test{}
+	}
+	edit(&status)
+	return b.Store.SaveFact(ctx, kind, statusName, status)
+}
+
+// Target returns where the backups go, or ErrNoTarget.
+func (b *Backups) Target(ctx context.Context) (Target, error) {
+	target, _, err := store.Load[Target](ctx, b.Store, kind, targetName)
+	if errors.Is(err, store.ErrNotFound) {
+		err = ErrNoTarget
+	}
+	return target, err
+}
+
+// Login returns what opens the target.
+func (b *Backups) Login(ctx context.Context) (Login, error) {
+	values, err := b.Platform.Vault.Values(ctx, vault.Service(secretName))
+	return Login{User: values["USER"], Password: values["PASSWORD"]}, err
+}
+
+// PublicKey returns the key with which the node signs in at servers.
+func (b *Backups) PublicKey() (string, error) {
+	recovery, err := b.Platform.RecoveryKey()
+	if err != nil {
+		return "", err
+	}
+	key, err := signingKey(recovery)
+	return publicKey(key), err
+}
+
+// Examine finds out what the node needs to know about a new target.
+func (b *Backups) Examine(ctx context.Context, target *Target) (err error) {
+	if target.Server != nil {
+		return readServerKey(ctx, b.Runner, target.Server)
+	}
+	if target.Folder != nil && target.Folder.Disk == "" {
+		target.Folder.Apart, err = b.apart(target.Folder.Path)
+	}
+	return err
+}
+
+// Prepare checks that a target works, and makes it ready for the first backup. other is the
+// recovery key of another node, which has made backups there before.
+func (b *Backups) Prepare(ctx context.Context, target Target, login Login, other string) error {
+	return b.at(ctx, target, login, func(r repository) error {
+		if err := r.prepare(ctx, b.Platform.Compose.RuntimeDir, strings.TrimSpace(other)); err != nil {
+			return err
+		}
+		return r.mark()
+	})
+}
+
+// SetTarget stores where backups go. Without a target, there are none any more.
+func (b *Backups) SetTarget(ctx context.Context, actor string, target *Target, login Login) error {
+	if err := b.Store.RemoveFact(ctx, kind, statusName); err != nil {
+		return err
+	}
+	if target == nil {
+		return errors.Join(store.Remove(ctx, b.Store, actor, kind, targetName), b.Platform.Vault.Delete(ctx, vault.Service(secretName)))
+	}
+	if login != (Login{}) {
+		if err := b.Platform.Vault.Replace(ctx, vault.Service(secretName), map[string]string{"USER": login.User, "PASSWORD": login.Password}); err != nil {
+			return err
+		}
+	} else if err := b.Platform.Vault.Delete(ctx, vault.Service(secretName)); err != nil {
+		return err
+	}
+	return store.Save(ctx, b.Store, actor, kind, targetName, *target)
+}
+
+// at opens a target, does something there, and closes it again.
+func (b *Backups) at(ctx context.Context, target Target, login Login, do func(repository) error) error {
+	r, closeTarget, err := b.open(ctx, &target, login)
+	if err == nil {
+		err = do(r)
+	}
+	return errors.Join(err, closeTarget())
+}
+
+// with is at for the target of the node.
+func (b *Backups) with(ctx context.Context, do func(repository) error) error {
+	target, err := b.Target(ctx)
 	if err != nil {
 		return err
 	}
-	if json.Unmarshal(output, result) != nil {
-		return errAnswer
+	login, err := b.Login(ctx)
+	if err != nil {
+		return err
 	}
-	return nil
+	return b.at(ctx, target, login, do)
 }
 
-// snapshots lists the repository, latest snapshot first.
-func (r *Restic) snapshots(ctx context.Context) ([]Snapshot, error) {
-	var list []struct {
-		ID       string    `json:"id"`
-		Time     time.Time `json:"time"`
-		Hostname string    `json:"hostname"`
-		Tags     []string  `json:"tags"`
-		Paths    []string  `json:"paths"`
-		Summary  *struct {
-			Bytes uint64 `json:"total_bytes_processed"`
-		} `json:"summary"`
+// Refresh reads the list of backups again.
+func (b *Backups) Refresh(ctx context.Context) error {
+	return b.with(ctx, func(r repository) error {
+		status, err := b.Status(ctx)
+		if err != nil {
+			return err
+		}
+		return b.refresh(ctx, r, status.Stored == 0)
+	})
+}
+
+// refresh reads the list again, and with measure also how much space all backups need. That
+// takes a while.
+func (b *Backups) refresh(ctx context.Context, r repository, measure bool) error {
+	backups, _, err := r.list(ctx)
+	var stored uint64
+	if err == nil && measure && len(backups) > 0 {
+		var problem error
+		if stored, problem = r.size(ctx); problem != nil {
+			// That takes longest at a place that is new to this node. Only a number is missing.
+			slog.Warn("cannot measure the backups", "error", problem)
+			measure = false
+		}
 	}
-	if err := r.query(ctx, &list, "snapshots"); err != nil {
+	return errors.Join(err, b.update(ctx, func(status *Status) {
+		if status.Problem = ""; err != nil {
+			status.Problem = err.Error()
+			return
+		}
+		if status.Backups, status.Free = backups, r.free(); measure {
+			status.Stored = stored
+		}
+		maps.DeleteFunc(status.Tests, func(id string, _ Test) bool {
+			return !slices.ContainsFunc(backups, func(b Backup) bool { return b.ID == id })
+		})
+	}))
+}
+
+// Save makes a backup of an item, and returns its ID. It has the parts in needed even if the
+// user wants no backup of them.
+func (b *Backups) Save(ctx context.Context, item string, beforeChange bool, log Log, needed ...string) (id string, err error) {
+	err = b.with(ctx, func(r repository) error {
+		if item == Node {
+			id, err = b.saveNode(ctx, r, beforeChange, log)
+		} else {
+			id, err = b.saveApp(ctx, r, item, beforeChange, log, needed)
+		}
+		return err
+	})
+	if err != nil && ctx.Err() != nil { // Somebody has canceled it, so nothing is wrong.
+		return "", err
+	}
+	ctx = context.WithoutCancel(ctx)
+	if err != nil {
+		return "", errors.Join(err, b.update(ctx, func(status *Status) {
+			status.Failures[item] = Failure{At: time.Now().UTC(), Problem: err.Error()}
+		}))
+	}
+	return id, b.update(ctx, func(status *Status) { delete(status.Failures, item) })
+}
+
+// Finish removes backups that are too old, and reads which there are now.
+func (b *Backups) Finish(ctx context.Context, log Log) error {
+	status, err := b.Status(ctx)
+	if err != nil {
+		return err
+	}
+	return b.with(ctx, func(r repository) error {
+		_, drafts, err := r.list(ctx)
+		if err != nil {
+			return err
+		}
+		clean := !status.CleanedAt.IsZero() && time.Since(status.CleanedAt) > cleanInterval
+		if err := r.keep(ctx, log, drafts, clean); err != nil {
+			return err
+		}
+		if clean || status.CleanedAt.IsZero() {
+			if err := b.update(ctx, func(status *Status) { status.CleanedAt = time.Now().UTC() }); err != nil {
+				return err
+			}
+		}
+		return b.refresh(ctx, r, true)
+	})
+}
+
+// recordFile has what a backup needs besides files. It is in memory, because it has secrets.
+func (b *Backups) recordFile() string {
+	return filepath.Join(b.Platform.Compose.RuntimeDir, "backup.json")
+}
+
+// Record describes an app in a backup.
+type Record struct {
+	Name    string            `json:"name"`
+	App     apps.App          `json:"app"`
+	Routes  []platform.Route  `json:"routes,omitempty"`
+	Access  platform.Access   `json:"access,omitzero"`
+	Secrets map[string]string `json:"secrets,omitempty"`
+	// Dir is the folder of the app itself, with its compose.yaml.
+	Dir     string   `json:"dir,omitempty"`
+	Volumes []Volume `json:"volumes,omitempty"`
+	// Folders are other folders of the node that the app uses.
+	Folders []string `json:"folders,omitempty"`
+}
+
+// Volume is a volume in a backup.
+type Volume struct {
+	// Key is what the compose.yaml calls it, and Name its real name.
+	Key    string `json:"key"`
+	Name   string `json:"name"`
+	Folder string `json:"folder"`
+}
+
+// Part is a volume or a folder of an app.
+type Part struct {
+	Volume
+	// Problem is why a backup cannot have it.
+	Problem string
+	Skipped bool
+}
+
+// Parts returns the volumes and folders of an app. Folders have no key.
+func (b *Backups) Parts(ctx context.Context, name string, app apps.App) ([]Part, error) {
+	definition, err := b.Apps.Definition(ctx, name, app)
+	if err != nil {
 		return nil, err
 	}
-	snapshots := make([]Snapshot, 0, len(list))
-	for _, item := range list {
-		// The ID becomes an argument of restic, and a part of states and logs.
-		if !snapshotID.MatchString(item.ID) {
-			return nil, errAnswer
+	left, err := b.skipped(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	var parts []Part
+	for _, volume := range definition.Volumes {
+		part := Part{Volume: Volume{Key: volume.Key, Name: volume.Name}, Skipped: slices.Contains(left, volume.Name)}
+		switch found, err := b.Docker.Volume(ctx, volume.Name); {
+		case errors.Is(err, docker.ErrNotFound):
+			part.Problem = "It does not exist yet."
+		case err != nil:
+			return nil, err
+		case found.Folder == "":
+			part.Problem = "Its files are not on this node."
+		default:
+			part.Folder = found.Folder
 		}
-		snapshot := Snapshot{
-			ID: item.ID, CreatedAt: item.Time.UTC(), Hostname: runs.CleanText(item.Hostname), Tags: cleanTexts(item.Tags), Paths: cleanTexts(item.Paths),
-			content: content(item.Paths),
+		parts = append(parts, part)
+	}
+	for _, folder := range definition.Folders {
+		if folder.ReadOnly && folder.System {
+			continue // Such as the time zone.
 		}
-		if item.Summary != nil {
-			snapshot.Size = &item.Summary.Bytes
+		part := Part{Volume: Volume{Name: folder.Path, Folder: folder.Path}, Skipped: slices.Contains(left, folder.Path)}
+		switch {
+		case folder.ReadOnly:
+			part.Folder, part.Problem = "", "The app only reads it."
+		case folder.System:
+			part.Folder, part.Problem = "", "It belongs to the system."
 		}
-		snapshots = append(snapshots, snapshot)
+		parts = append(parts, part)
 	}
-	slices.SortStableFunc(snapshots, func(a, b Snapshot) int {
-		return cmp.Or(b.CreatedAt.Compare(a.CreatedAt), strings.Compare(a.ID, b.ID))
-	})
-	return snapshots, nil
+	unnamed, err := b.Unnamed(ctx, name)
+	for _, container := range unnamed {
+		parts = append(parts, Part{Volume: Volume{Name: "Unnamed volume of " + container}, Problem: "Give it a name in the compose.yaml, so that Nodekeep can find it again."})
+	}
+	return parts, err
 }
 
-// maxTexts bounds the tags and paths of a snapshot.
-const maxTexts = 20
+// unnamedVolume is what Docker calls a volume for which neither the compose.yaml nor the image
+// has a name.
+var unnamedVolume = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-func cleanTexts(texts []string) []string {
-	var clean []string
-	for _, text := range texts[:min(len(texts), maxTexts)] {
-		clean = append(clean, runs.CleanText(text))
-	}
-	return clean
-}
-
-// message is a line that restic writes with --json.
-type message struct {
-	Type string `json:"message_type"`
-
-	// status
-	PercentDone float64 `json:"percent_done"`
-	// error
-	Item  string `json:"item"`
-	Error struct {
-		Message string `json:"message"`
-	} `json:"error"`
-	// exit_error
-	Message string `json:"message"`
-	// summary of a backup
-	SnapshotID string `json:"snapshot_id"`
-	Files      uint64 `json:"total_files_processed"`
-	Bytes      uint64 `json:"total_bytes_processed"`
-	Added      uint64 `json:"data_added"`
-}
-
-func parseMessage(line string) (message, bool) {
-	var m message
-	if !strings.HasPrefix(line, "{") || json.Unmarshal([]byte(line), &m) != nil || m.Type == "" {
-		return message{}, false
-	}
-	return m, true
-}
-
-// failure returns why restic failed, or an empty string if that is not what the
-// message is about.
-func (m message) failure() string {
-	if m.Type != "exit_error" {
-		return ""
-	}
-	// The other lines repeat the address of the repository.
-	first, _, _ := strings.Cut(m.Message, "\n")
-	return strings.TrimPrefix(first, "Fatal: ")
-}
-
-// Backup begins a run that backs up the configured paths.
-func (r *Restic) Backup(actor string) (runs.Run, error) {
-	switch {
-	case !command.Installed(restic):
-		return runs.Run{}, ErrNoRestic
-	case len(r.config.Paths) == 0:
-		return runs.Run{}, ErrNoPaths
-	}
-	run := runs.Run{Kind: runs.KindBackup, Target: runs.TargetBackups, Actor: actor}
-	return r.tracker.StartHeavy(run, backupTimeout, func(ctx context.Context, log *runs.Log) (runs.Result, error) {
-		defer r.list.Invalidate()
-		result := Result{Run: log.Run()}
-		summary, err := r.backup(ctx, log, &result)
-		result.FinishedAt = time.Now().UTC()
-		if err != nil {
-			result.Problem = err.Error()
+// Unnamed returns the containers of an app that keep data in a volume without a name. Once
+// they are made again, they get another one, which is empty.
+func (b *Backups) Unnamed(ctx context.Context, app string) ([]string, error) {
+	containers, err := b.Docker.List(ctx)
+	var names []string
+	for _, container := range containers {
+		if container.Stack == app && slices.ContainsFunc(container.Volumes, unnamedVolume.MatchString) {
+			names = append(names, container.Name)
 		}
-		r.mu.Lock()
-		defer r.mu.Unlock()
-		r.lastBackup = &result
-		return runs.Result{Summary: summary}, err
-	})
+	}
+	return names, err
 }
 
-// incomplete is the exit code of restic if it created a snapshot, but could not
-// read all files.
-const incomplete = 3
+// skipped returns the names of the parts that the backups of an app leave out.
+func (b *Backups) skipped(ctx context.Context, app string) ([]string, error) {
+	names, _, err := store.Load[[]string](ctx, b.Store, kind, skipPrefix+app)
+	if errors.Is(err, store.ErrNotFound) {
+		err = nil
+	}
+	return names, err
+}
 
-func (r *Restic) backup(ctx context.Context, log *runs.Log, result *Result) (string, error) {
-	cmd, err := r.command(backupTimeout, append([]string{"backup", "--tag", tag, "--"}, r.config.Paths...)...)
+// Skip chooses which parts the backups of an app leave out.
+func (b *Backups) Skip(ctx context.Context, actor, app string, names []string) error {
+	if len(names) == 0 {
+		return store.Remove(ctx, b.Store, actor, kind, skipPrefix+app)
+	}
+	return store.Save(ctx, b.Store, actor, kind, skipPrefix+app, names)
+}
+
+// Forget removes what the node knows about an app that is gone with its data. Another app can
+// have the same name later. The backups stay.
+func (b *Backups) Forget(ctx context.Context, actor, app string) error {
+	if err := b.Skip(ctx, actor, app, nil); err != nil {
+		return err
+	}
+	return b.update(ctx, func(status *Status) { delete(status.Failures, app) })
+}
+
+func (b *Backups) saveApp(ctx context.Context, r repository, name string, beforeChange bool, log Log, needed []string) (string, error) {
+	app, _, err := b.Apps.Load(ctx, name)
 	if err != nil {
 		return "", err
 	}
-	log.Info("Backing up %s to %s", strings.Join(r.config.Paths, ", "), r.hide.label)
-	summary, err := r.stream(ctx, cmd, log)
-	if summary.SnapshotID != "" && !snapshotID.MatchString(summary.SnapshotID) {
-		return "", errAnswer
-	}
-	result.Snapshot = summary.SnapshotID
-	var exit *exec.ExitError
-	switch {
-	case errors.As(err, &exit) && exit.ExitCode() == incomplete && summary.SnapshotID != "":
-		return "", fmt.Errorf("snapshot %.8s is incomplete, because some files could not be read", summary.SnapshotID)
-	case err != nil:
+	record := Record{Name: name, App: app, Dir: b.Platform.Compose.Path(name)}
+	parts, err := b.Parts(ctx, name, app)
+	if err != nil {
 		return "", err
-	case summary.SnapshotID == "":
-		return "", errors.New("restic did not report a snapshot")
 	}
-	log.Info("Created snapshot %.8s", summary.SnapshotID)
-	return fmt.Sprintf("Backed up %s with %s, %s new", runs.Count(int(summary.Files), "file", "files"), size(summary.Bytes), size(summary.Added)), nil
+	paths := []string{record.Dir}
+	if _, err := os.Stat(record.Dir); errors.Is(err, os.ErrNotExist) {
+		record.Dir, paths = "", nil
+	}
+	for _, part := range parts {
+		switch {
+		case part.Folder == "" || part.Skipped && !slices.Contains(needed, part.Name):
+			if part.Problem != "" {
+				log.Log("Without " + part.Name + ". " + part.Problem)
+			}
+			continue
+		case part.Key != "":
+			record.Volumes = append(record.Volumes, part.Volume)
+		default:
+			record.Folders = append(record.Folders, part.Folder)
+		}
+		paths = append(paths, part.Folder)
+	}
+	if record.Routes, err = b.Platform.RoutesOf(ctx, name); err != nil {
+		return "", err
+	}
+	if record.Access, err = b.Platform.Access(ctx, name); err != nil {
+		return "", err
+	}
+	if record.Secrets, err = b.Apps.Values(ctx, name); err != nil {
+		return "", err
+	}
+	data, err := json.Marshal(record)
+	if err != nil {
+		return "", err
+	}
+	if err := errors.Join(os.MkdirAll(filepath.Dir(b.recordFile()), 0o700), atomicfile.Write(b.recordFile(), string(data), 0o600)); err != nil {
+		return "", err
+	}
+	defer os.Remove(b.recordFile())
+
+	return b.save(ctx, r, log, name, beforeChange, append(paths, b.recordFile()), []string{filepath.Join(b.Platform.Compose.Path(name), ".env")}, func(c docker.Container) bool { return c.Stack == name })
 }
 
-// size formats a number of bytes for users.
-func size(bytes uint64) string {
-	const unit = 1024
-	if bytes < unit {
-		return fmt.Sprintf("%d B", bytes)
+func (b *Backups) saveNode(ctx context.Context, r repository, beforeChange bool, log Log) (string, error) {
+	database := b.nodeDatabase()
+	dir := filepath.Dir(database)
+	defer os.RemoveAll(dir)
+	// What an earlier attempt has left is in the way.
+	if err := errors.Join(os.RemoveAll(dir), os.MkdirAll(dir, 0o700)); err != nil {
+		return "", err
 	}
-	value, prefix := float64(bytes)/unit, 0
-	for value >= unit && prefix < 4 {
-		value /= unit
-		prefix++
+	if err := b.Store.CopyTo(ctx, database); err != nil {
+		return "", err
 	}
-	return fmt.Sprintf("%.1f %ciB", value, "KMGTP"[prefix])
+	return b.save(ctx, r, log, Node, beforeChange, append(b.nodeFiles(), database), nil, func(c docker.Container) bool {
+		service, ok := platform.Find(c.Stack)
+		return ok && service.Stateful
+	})
+}
+
+func (b *Backups) nodeDatabase() string {
+	return filepath.Join(b.Platform.Dir, "backup", "nodekeep.db")
+}
+
+// nodeFiles are the data of the platform, and the keys.
+func (b *Backups) nodeFiles() []string {
+	return []string{filepath.Join(b.Platform.Dir, "data"), filepath.Join(b.Platform.Dir, "keys"), filepath.Join(b.Platform.Dir, "authority.crt")}
+}
+
+// save copies files while containers use them, and then once more while they stand still. The
+// second time takes a moment, because only what has changed meanwhile is copied.
+func (b *Backups) save(ctx context.Context, r repository, log Log, name string, beforeChange bool, paths, excluded []string, uses func(docker.Container) bool) (id string, err error) {
+	tags := []string{itemTag + name}
+	if beforeChange {
+		tags = append(tags, changeTag)
+	}
+	in := func(state string) ([]docker.Container, error) {
+		containers, err := b.Docker.List(ctx)
+		return slices.DeleteFunc(containers, func(c docker.Container) bool { return !uses(c) || c.State != state }), err
+	}
+	running, err := in("running")
+	if err != nil {
+		return "", err
+	}
+	draft := ""
+	if len(running) > 0 {
+		log.Log("Copy what has changed")
+		draft, err = r.save(ctx, drafts{log}, paths, excluded, []string{itemTag + name, draftTag}, "")
+		if err != nil && (ctx.Err() != nil || !errors.Is(err, errIncomplete)) { // They have come and gone.
+			return "", err
+		}
+		// That can take hours, so others may run now.
+		if running, err = in("running"); err != nil {
+			return "", err
+		}
+	}
+	// They fail again and again, and nobody can make them stand still.
+	broken, err := in("restarting")
+	if err != nil {
+		return "", err
+	}
+	good := false
+	copyAll := func(ctx context.Context) error {
+		if id, err = r.save(ctx, log, paths, excluded, tags, draft); err != nil {
+			return err
+		}
+		started, err := in("running")
+		started = slices.DeleteFunc(started, func(c docker.Container) bool {
+			return slices.ContainsFunc(broken, func(other docker.Container) bool { return other.ID == c.ID })
+		})
+		if err == nil && len(started) > 0 {
+			err = errStarted
+		}
+		good = err == nil
+		return err
+	}
+	if len(running) == 0 {
+		err = copyAll(ctx)
+	} else {
+		err = b.paused(ctx, running, func(ctx context.Context) error {
+			log.Log("Copy the rest while it stands still")
+			return copyAll(ctx)
+		})
+	}
+	if id != "" && !good { // Nobody must take it for a good one.
+		return "", errors.Join(err, r.forget(context.WithoutCancel(ctx), log, id))
+	}
+	return id, err
+}
+
+// drafts leaves out warnings, because the next backup tells the same again.
+type drafts struct{ log Log }
+
+func (d drafts) Log(line string) { d.log.Log(line) }
+
+func (drafts) Warn(string) {}
+
+// paused does something while containers stand still. If the agent ends meanwhile, it wakes
+// them up when it starts again.
+func (b *Backups) paused(ctx context.Context, containers []docker.Container, do func(context.Context) error) error {
+	// Those that an earlier attempt could not wake up get another chance.
+	ids, err := store.OptionalFact[[]string](ctx, b.Store, kind, pausedName)
+	if err != nil {
+		return err
+	}
+	for _, container := range containers {
+		ids = append(ids, container.ID)
+	}
+	if err := b.Store.SaveFact(ctx, kind, pausedName, ids); err != nil {
+		return err
+	}
+	pausing, cancel := context.WithTimeoutCause(ctx, pauseTimeout, fmt.Errorf("the copy took longer than %s", pauseTimeout))
+	defer cancel()
+	for _, container := range containers {
+		if err = b.Docker.Pause(pausing, container.ID); err != nil {
+			break
+		}
+	}
+	if err == nil {
+		if err = do(pausing); err != nil && pausing.Err() != nil {
+			err = context.Cause(pausing)
+		}
+	}
+	return errors.Join(err, b.wake(context.WithoutCancel(ctx), ids))
+}
+
+// wake lets containers go on. It remembers them until that has worked.
+func (b *Backups) wake(ctx context.Context, ids []string) error {
+	containers, err := b.Docker.List(ctx)
+	var failed error
+	for _, id := range ids {
+		// Without the list, any of them could stand still.
+		if err != nil || slices.ContainsFunc(containers, func(c docker.Container) bool { return c.ID == id && c.State == "paused" }) {
+			failed = errors.Join(failed, b.Docker.Unpause(ctx, id))
+		}
+	}
+	if failed != nil {
+		return failed
+	}
+	return b.Store.RemoveFact(ctx, kind, pausedName)
+}
+
+// CleanUp takes back what a backup has left behind that ended together with the agent.
+func (b *Backups) CleanUp(ctx context.Context) error {
+	ids, err := store.OptionalFact[[]string](ctx, b.Store, kind, pausedName)
+	if len(ids) > 0 { // The apps come first, because nobody can use them.
+		err = b.wake(ctx, ids)
+	}
+	return errors.Join(err, b.removeLeftovers(ctx), os.RemoveAll(b.testDir()), os.RemoveAll(filepath.Dir(b.nodeDatabase())))
 }

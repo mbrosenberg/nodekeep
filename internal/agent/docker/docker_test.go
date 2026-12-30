@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -31,7 +32,7 @@ func serveEngine(t *testing.T, handler http.Handler) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := &http.Server{Handler: handler}
+	srv := &http.Server{Handler: http.StripPrefix(apiVersion, handler)}
 	go func() { _ = srv.Serve(listener) }()
 	t.Cleanup(func() { _ = srv.Close() })
 	return path
@@ -98,7 +99,7 @@ func TestContainers(t *testing.T) {
 	used, limit, percent := uint64(100), uint64(128<<20), 5.0
 	want := Container{
 		ID: webID, Name: "photos-web", Image: "demo/photos:2.4.1", Status: "Up 2 days (healthy)", State: "running",
-		Health: "healthy", Stack: "photos", Service: "web", CreatedAt: start,
+		Health: "healthy", Stack: "photos", Service: "web",
 		MemoryBytes: &used, MemoryLimit: &limit, CPUPercent: &percent,
 	}
 	if !reflect.DeepEqual(second[1], want) {
@@ -140,9 +141,19 @@ func TestUnavailableEngine(t *testing.T) {
 		if _, err := client.Containers(context.Background()); !errors.Is(err, ErrUnavailable) {
 			t.Errorf("%s: Containers() = %v, want ErrUnavailable", name, err)
 		}
-		if err := client.Logs(context.Background(), webID, 10, nil); !errors.Is(err, ErrUnavailable) {
+		if err := client.Logs(context.Background(), webID, 10, false, nil); !errors.Is(err, ErrUnavailable) {
 			t.Errorf("%s: Logs() = %v, want ErrUnavailable", name, err)
 		}
+	}
+}
+
+func TestBridges(t *testing.T) {
+	client := NewClient(serveEngine(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`[{"Id": "6fb431e7dc15aaaa", "Driver": "bridge", "Options": {"com.docker.network.bridge.name": "docker0"}},
+			{"Id": "05f7ace6f599bbbb", "Driver": "bridge", "Options": {}}, {"Id": "e7fd7a016b96cccc", "Driver": "host", "Options": null}]`))
+	})), 0)
+	if got, err := client.Bridges(t.Context()); err != nil || !slices.Equal(got, []string{"docker0", "br-05f7ace6f599"}) {
+		t.Errorf("Bridges() = %v, %v", got, err)
 	}
 }
 
@@ -160,14 +171,14 @@ func TestLogsRequest(t *testing.T) {
 
 	var got []string
 	yield := func(line LogLine) error { got = append(got, line.Message); return nil }
-	if err := client.Logs(context.Background(), webID, 5, yield); err != nil || len(got) != 1 || got[0] != "hello" {
+	if err := client.Logs(context.Background(), webID, 5, false, yield); err != nil || len(got) != 1 || got[0] != "hello" {
 		t.Errorf("Logs() = %q, %v", got, err)
 	}
-	if err := client.Logs(context.Background(), oldID, 5, yield); !errors.Is(err, ErrNotFound) {
+	if err := client.Logs(context.Background(), oldID, 5, false, yield); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unknown container: %v, want ErrNotFound", err)
 	}
 	for _, id := range []string{"", "photos-web", "../info", webID + "/../../info", strings.ToUpper(webID)} {
-		if err := client.Logs(context.Background(), id, 5, yield); !errors.Is(err, ErrInvalidID) {
+		if err := client.Logs(context.Background(), id, 5, false, yield); !errors.Is(err, ErrInvalidID) {
 			t.Errorf("Logs(%q) = %v, want ErrInvalidID", id, err)
 		}
 	}
@@ -183,19 +194,19 @@ func TestReadLogs(t *testing.T) {
 		want        []LogLine
 	}{
 		{"empty", "", nil},
-		{"frames", frame(1, stamp+"out\n") + frame(2, stamp+"err\n"), []LogLine{{at, false, "out"}, {at, true, "err"}}},
-		{"tty", stamp + "one\r\n" + stamp + "two\r\n", []LogLine{{at, false, "one"}, {at, false, "two"}}},
+		{"frames", frame(1, stamp+"out\n") + frame(2, stamp+"err\n"), []LogLine{{at, "out"}, {at, "err"}}},
+		{"tty", stamp + "one\r\n" + stamp + "two\r\n", []LogLine{{at, "one"}, {at, "two"}}},
 		{"short tty output", "hi\n", []LogLine{{Message: "hi"}}},
 		{"no timestamp", frame(1, "plain message\n"), []LogLine{{Message: "plain message"}}},
-		{"invalid UTF-8", frame(1, stamp+"a\xffb\n"), []LogLine{{at, false, "a\uFFFDb"}}},
-		{"empty line", frame(1, stamp+"\n"), []LogLine{{at, false, ""}}},
-		{"long line", frame(1, stamp+long+"\n") + frame(1, stamp+"next\n"), []LogLine{{at, false, long[:maxLineBytes-len(stamp)]}, {at, false, "next"}}},
+		{"invalid UTF-8", frame(1, stamp+"a\xffb\n"), []LogLine{{at, "a\uFFFDb"}}},
+		{"empty line", frame(1, stamp+"\n"), []LogLine{{at, ""}}},
+		{"long line", frame(1, stamp+long+"\n") + frame(1, stamp+"next\n"), []LogLine{{at, long[:maxLineBytes-len(stamp)]}, {at, "next"}}},
 		{
 			"split line",
 			frame(1, stamp+long[:maxLineBytes]) + frame(2, stamp+"other\n") + frame(1, stamp+"rest\n") + frame(1, stamp+"next\n"),
-			[]LogLine{{at, false, long[:maxLineBytes-len(stamp)]}, {at, true, "other"}, {at, false, "next"}},
+			[]LogLine{{at, long[:maxLineBytes-len(stamp)]}, {at, "other"}, {at, "next"}},
 		},
-		{"output without final line break", frame(1, stamp+"exit") + frame(1, stamp+"restart\n"), []LogLine{{at, false, "exit"}, {at, false, "restart"}}},
+		{"output without final line break", frame(1, stamp+"exit") + frame(1, stamp+"restart\n"), []LogLine{{at, "exit"}, {at, "restart"}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -230,5 +241,28 @@ func TestHangingEngine(t *testing.T) {
 	defer cancel()
 	if _, err := NewClient(socket, 0).Containers(ctx); !errors.Is(err, ErrUnavailable) {
 		t.Errorf("Containers() = %v, want ErrUnavailable before the caller gives up", err)
+	}
+}
+
+func TestImageName(t *testing.T) {
+	digest := "@sha256:" + strings.Repeat("a", 64)
+	for _, item := range [][3]string{
+		{"example/web:1.0", "", "example/web:1.0"}, {"example/web:1.0" + digest, "example/web:1.0", "example/web:1.0"},
+		{PatchedPrefix + "web:12ab", "example/web:1.0", "example/web:1.0"}, {"evil/web:1.0", "openbao/openbao:2.7.4", "evil/web:1.0"},
+	} {
+		if got := imageName(item[0], item[1]); got != item[2] {
+			t.Errorf("imageName(%q, %q) = %q, want %q", item[0], item[1], got, item[2])
+		}
+	}
+}
+
+func TestWorks(t *testing.T) {
+	for status, want := range map[string]bool{"Up 5 minutes": true, "Up 5 minutes (healthy)": true, "Up 5 minutes (unhealthy)": false, "Up 1 second (health: starting)": false} {
+		if got := (Container{State: "running", Health: healthFrom(status)}).Works(); got != want {
+			t.Errorf("%s: %t", status, got)
+		}
+	}
+	if (Container{State: "exited", Health: "none"}).Works() {
+		t.Error("a container that has ended works")
 	}
 }

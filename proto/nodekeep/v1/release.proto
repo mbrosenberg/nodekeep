@@ -1,0 +1,41 @@
+syntax = "proto3";
+
+package nodekeep.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
+
+message GetReleaseRequest {}
+
+message GetReleaseResponse {
+  // The version that runs.
+  string version = 1;
+  // A newer one. Empty if there is none, or if nobody knows.
+  string newer = 2;
+  // What is new in it.
+  string notes_url = 3;
+  // When Nodekeep has looked for it. Absent if it never did.
+  google.protobuf.Timestamp check_time = 4;
+}
+
+// UpdateNodekeep replaces Nodekeep itself with another version.
+message UpdateNodekeep {
+  string version = 1;
+}
+
+// FollowVersion brings the platform to the version of the agent. It is also the rest of an
+// update after the new agent has started.
+message FollowVersion {
+  // The version that has to run. Empty for any.
+  string version = 1;
+  // The version that comes back if the platform does not start. Empty for none.
+  string back_to = 2;
+}
+
+message ExportSettingsRequest {}
+
+message ExportSettingsResponse {
+  // All settings in YAML, without secrets.
+  string content = 1;
+}

@@ -5,7 +5,7 @@ project_name: nodekeep
 # No hooks: GoReleaser runs with a token that can publish releases, and a hook
 # would hand that token to every test and every package of the web build. The
 # release workflow tests the code and builds web/dist in a job without the
-# token. To try a release on your machine, run "make web-build" first.
+# token. To try a release on your machine, run "make snapshot".
 
 builds:
   - &build
@@ -40,14 +40,18 @@ archives:
       - LICENSE
       - README.md
       - SECURITY.md
-      # deploy/install.sh installs these files next to the programs.
-      - deploy/install.sh
-      - deploy/upgrade.sh
-      - deploy/**/*
+      # install.sh installs the programs and this unit, and update.sh replaces them.
+      - deploy/nodekeep-agent.service
+      - deploy/update.sh
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-{{ .ShortCommit }}"
 
 checksum:
   name_template: checksums.txt
   algorithm: sha256
+  extra_files:
+    - glob: deploy/install.sh
 
 sboms:
   - artifacts: archive
@@ -62,4 +66,7 @@ changelog:
       - "^test"
 
 release:
+  # A user fetches the installer without the archive.
+  extra_files:
+    - glob: deploy/install.sh
   prerelease: auto

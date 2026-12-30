@@ -1,0 +1,88 @@
+syntax = "proto3";
+
+package nodekeep.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
+
+message SignInRequest {
+  // ID token of the identity provider.
+  string id_token = 1 [debug_redact = true];
+  // The nonce that the server has asked for.
+  string nonce = 2;
+  // The address of the app that the session is for. Empty for Nodekeep itself.
+  string host = 3;
+}
+
+message SignInResponse {
+  // Token of the new session. The server keeps it in a cookie.
+  string session_token = 1 [debug_redact = true];
+  // When the session ends at the latest.
+  google.protobuf.Timestamp expire_time = 2;
+}
+
+message SignOutRequest {}
+
+message SignOutResponse {}
+
+message VisitRequest {
+  string host = 1;
+  // Token of a session for this address. Empty before the sign-in.
+  string session_token = 2 [debug_redact = true];
+}
+
+message VisitResponse {
+  // Whether the visitor may open the address.
+  bool admitted = 1;
+  // Who the visitor is. Empty if the address needs no sign-in.
+  string username = 2;
+  string name = 3;
+  string email = 4;
+  repeated string groups = 5;
+}
+
+message GetSessionRequest {}
+
+message GetSessionResponse {
+  User user = 1;
+  // Only administrators see these.
+  Node node = 2;
+  string version = 3;
+  // The run that waits for the user, or nothing.
+  WaitingRun waiting_run = 4;
+}
+
+// WaitingRun goes back by itself unless somebody agrees to it.
+message WaitingRun {
+  string id = 1;
+  string title = 2;
+}
+
+// User is a person who is signed in.
+message User {
+  string name = 1;
+  string email = 2;
+  // Whether the user may manage the node.
+  bool admin = 3;
+}
+
+// Node is a server that Nodekeep manages.
+message Node {
+  string name = 1;
+  // For example "Debian GNU/Linux 13 (trixie)".
+  string operating_system = 2;
+}
+
+message GetLoadRequest {}
+
+message GetLoadResponse {
+  // Of all processor cores together.
+  double cpu_percent = 1;
+  uint64 memory_used_bytes = 2;
+  uint64 memory_total_bytes = 3;
+  uint64 disk_used_bytes = 4;
+  uint64 disk_total_bytes = 5;
+  // Of the processor. Absent if it has no sensor.
+  optional double temperature_celsius = 6;
+}

@@ -1,26 +1,23 @@
 package agent
 
 import (
-	"context"
+	"errors"
 	"fmt"
+	"syscall"
+
+	"context"
 	"log/slog"
 	"net"
 	"slices"
-	"strconv"
-	"strings"
 	"sync"
-
-	"github.com/mbrosenberg/nodekeep/internal/agent/audit"
 )
 
-const (
-	// maxConnections is how many connections one user on the allowlist may have
-	// open, and maxOtherConnections how many anyone else. The server needs a few,
-	// and one for each log that someone watches. Others can ask for the health of
-	// the agent only.
-	maxConnections      = 256
-	maxOtherConnections = 8
-)
+// maxConnections is how many connections one user may have open. The server needs a few,
+// and one for each log that someone watches.
+const maxConnections = 256
+
+// Peer is the process at the other end of a connection.
+type Peer struct{ UID uint32 }
 
 type peerKey struct{}
 
@@ -42,68 +39,30 @@ func ConnContext(ctx context.Context, conn net.Conn) context.Context {
 }
 
 // peerFrom returns the credentials attached by ConnContext, or nil.
-func peerFrom(ctx context.Context) *audit.Peer {
-	peer, _ := ctx.Value(peerKey{}).(*audit.Peer)
+func peerFrom(ctx context.Context) *Peer {
+	peer, _ := ctx.Value(peerKey{}).(*Peer)
 	return peer
 }
 
-// PeerID is a user ID together with a group ID.
-type PeerID struct{ UID, GID uint32 }
+// Allowlist names the users whose processes may call the agent, by the credentials
+// that the kernel reports for their connection.
+type Allowlist []uint32
 
-// ParsePeerID reads the form "UID:GID".
-func ParsePeerID(text string) (PeerID, error) {
-	user, group, ok := strings.Cut(strings.TrimSpace(text), ":")
-	uid, uidErr := strconv.ParseUint(user, 10, 32)
-	gid, gidErr := strconv.ParseUint(group, 10, 32)
-	if !ok || uidErr != nil || gidErr != nil {
-		return PeerID{}, fmt.Errorf("%q is not a pair of numeric IDs such as 65532:994", text)
-	}
-	return PeerID{uint32(uid), uint32(gid)}, nil
-}
+func (a Allowlist) allows(peer *Peer) bool { return peer != nil && slices.Contains(a, peer.UID) }
 
-// Allowlist names the processes that may call the agent, by the credentials
-// that the kernel reports for their connection: the effective user and the
-// effective group at the time they connected.
-//
-// The effective group is the primary group of a process unless the process
-// changed it. Every member of a group can do that with newgrp or sg, also those
-// who have it as a supplementary group. A listed group thus admits all its
-// members, whatever their user.
-type Allowlist struct {
-	// UIDs admits a user with any group.
-	UIDs []uint32
-	// GIDs admits a group with any user.
-	GIDs []uint32
-	// Peers admits a user only together with a group. It is the strictest form.
-	Peers []PeerID
-}
-
-func (a Allowlist) allows(peer *audit.Peer) bool {
-	return peer != nil && (slices.Contains(a.UIDs, peer.UID) || slices.Contains(a.GIDs, peer.GID) ||
-		slices.Contains(a.Peers, PeerID{peer.UID, peer.GID}))
-}
-
-// LimitPeers returns a listener that identifies the peer of each connection as
-// soon as it is accepted, and closes the connection at once if its user has too
-// many already. It records that in log. No user can then keep the others from
-// connecting, or use up the memory of the agent with connections.
-func LimitPeers(listener net.Listener, allowlist Allowlist, log *audit.Log) net.Listener {
-	return &peerListener{Listener: listener, allowlist: allowlist, log: log, open: map[connOwner]int{}}
-}
-
-// connOwner is who a connection counts for.
-type connOwner struct {
-	uid     uint32
-	unknown bool // the credentials could not be determined
+// LimitPeers returns a listener that closes a connection as soon as it is accepted if its
+// user is not on the allowlist, or has too many already. Nobody can then keep the others
+// from connecting, or use up the memory of the agent with connections.
+func LimitPeers(listener net.Listener, allowlist Allowlist) net.Listener {
+	return &peerListener{Listener: listener, allowlist: allowlist, open: map[uint32]int{}}
 }
 
 type peerListener struct {
 	net.Listener
 	allowlist Allowlist
-	log       *audit.Log
 
 	mu   sync.Mutex
-	open map[connOwner]int
+	open map[uint32]int
 }
 
 func (l *peerListener) Accept() (net.Conn, error) {
@@ -113,51 +72,40 @@ func (l *peerListener) Accept() (net.Conn, error) {
 			return nil, err
 		}
 		peer, err := peerCredentials(conn)
-		if err != nil {
+		switch {
+		case err != nil:
 			slog.Warn("cannot determine peer credentials", "error", err)
-			peer = nil
-		}
-		owner := connOwner{unknown: peer == nil}
-		limit := maxOtherConnections
-		if peer != nil {
-			owner.uid = peer.UID
-			if l.allowlist.allows(peer) {
-				limit = maxConnections
-			}
-		}
-		l.mu.Lock()
-		admitted := l.open[owner] < limit
-		if admitted {
-			l.open[owner]++
-		}
-		l.mu.Unlock()
-		if admitted {
-			return &peerConn{Conn: conn, peer: peer, release: func() { l.release(owner) }}, nil
-		}
-		record := audit.Record{Peer: peer, Action: connectAction, Class: "read", Reason: "this user has too many connections"}
-		if err := l.log.AppendLimited(record); err != nil {
-			slog.Error("cannot record audit event", "error", err)
+		case !l.allowlist.allows(peer):
+			slog.Warn("a connection was refused, because its user may not call the agent", "uid", peer.UID)
+		case !l.admit(peer.UID):
+			slog.Warn("a connection was refused, because its user has too many", "uid", peer.UID)
+		default:
+			return &peerConn{Conn: conn, peer: peer, release: func() { l.release(peer.UID) }}, nil
 		}
 		_ = conn.Close()
 	}
 }
 
-// connectAction is the action that is recorded for a connection that was not
-// accepted. No RPC has this name.
-const connectAction = "socket.connect"
-
-func (l *peerListener) release(owner connOwner) {
+func (l *peerListener) admit(uid uint32) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.open[owner]--; l.open[owner] <= 0 {
-		delete(l.open, owner)
+	if l.open[uid] >= maxConnections {
+		return false
 	}
+	l.open[uid]++
+	return true
+}
+
+func (l *peerListener) release(uid uint32) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.open[uid]--
 }
 
 // peerConn is a connection whose peer is known.
 type peerConn struct {
 	net.Conn
-	peer    *audit.Peer
+	peer    *Peer
 	release func()
 	once    sync.Once
 }
@@ -165,4 +113,26 @@ type peerConn struct {
 func (c *peerConn) Close() error {
 	c.once.Do(c.release)
 	return c.Conn.Close()
+}
+
+// peerCredentials asks the kernel which process opened conn. The kernel records
+// the credentials when the connection is made, so a caller cannot forge them.
+func peerCredentials(conn net.Conn) (*Peer, error) {
+	unixConn, ok := conn.(*net.UnixConn)
+	if !ok {
+		return nil, errors.New("not a Unix socket connection")
+	}
+	raw, err := unixConn.SyscallConn()
+	if err != nil {
+		return nil, fmt.Errorf("access socket: %w", err)
+	}
+	var cred *syscall.Ucred
+	var credErr error
+	err = raw.Control(func(fd uintptr) {
+		cred, credErr = syscall.GetsockoptUcred(int(fd), syscall.SOL_SOCKET, syscall.SO_PEERCRED)
+	})
+	if err := errors.Join(err, credErr); err != nil {
+		return nil, fmt.Errorf("read SO_PEERCRED: %w", err)
+	}
+	return &Peer{UID: cred.Uid}, nil
 }

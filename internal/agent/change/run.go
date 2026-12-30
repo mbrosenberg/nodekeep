@@ -1,0 +1,562 @@
+package change
+
+import (
+	"cmp"
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"log/slog"
+	"runtime/debug"
+	"slices"
+	"sync"
+	"time"
+
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/command"
+	"github.com/mbrosenberg/nodekeep/internal/agent/store"
+	"github.com/mbrosenberg/nodekeep/internal/agent/wait"
+	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
+	"github.com/mbrosenberg/nodekeep/internal/text"
+)
+
+const (
+	// maxLines bounds the log of one run.
+	maxLines = 20_000
+	// watchTimeout is how long a step that disconnects the browser waits for it.
+	watchTimeout = 5 * time.Second
+	// logDelay is how long the lines of a log may wait for others, so that a long one does not
+	// write to the disk line by line. maxWaiting is how many may wait.
+	logDelay   = 200 * time.Millisecond
+	maxWaiting = 200
+)
+
+var (
+	errCanceled = errors.New("the run was canceled")
+	// errRestarts tells that the run goes on after the restart.
+	errRestarts = errors.New("the agent restarts")
+	errNotKept  = errors.New("nobody has pressed Keep in time")
+)
+
+// Run is a plan that is being performed.
+type Run struct {
+	engine *Engine
+	plan   *Plan
+	undoes string
+	// subject is the user who started the run.
+	subject string
+	// change is what the plan is about.
+	change *nodekeepv1.Change
+	// first is the step with which the run begins, or goes on.
+	first  int
+	ctx    context.Context
+	cancel context.CancelCauseFunc
+
+	mu    sync.Mutex
+	state store.Run
+	lines int
+	// waiting are the last ones of these lines, which are not stored yet.
+	waiting []store.Line
+	ended   bool
+	// changed is closed when the state or the log changes, and stays closed after the end.
+	changed chan struct{}
+	// watched is closed once a browser shows the run.
+	watched  chan struct{}
+	watch    sync.Once
+	question *Question
+	// begun has what steps do only once in a run.
+	begun map[string]bool
+	// parent is the run that has started this one, or nil.
+	parent *Run
+	// childless tells that it may start no other run any more. The mutex of the engine guards it.
+	childless bool
+	// secrets are what children have shown to this run, and redactor hides them.
+	secrets  []string
+	redactor command.Redactor
+}
+
+// Question is a trial that waits for the user.
+type Question struct {
+	Text  string
+	Until time.Time
+	kept  chan struct{}
+}
+
+// Once reports whether nobody has asked for the same thing in this run before. Several plans
+// that become one can have a step in common.
+func (r *Run) Once(thing string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.begun[thing] {
+		return false
+	}
+	if r.begun == nil {
+		r.begun = map[string]bool{}
+	}
+	r.begun[thing] = true
+	return true
+}
+
+// TakeBackChildren takes back what the runs have done that this one has started, the last
+// one first.
+func (r *Run) TakeBackChildren(ctx context.Context) error {
+	// One may have begun just now, and is not in the store yet.
+	for _, id := range r.engine.lastChildren(r) {
+		_ = r.engine.Cancel(id)
+		if _, err := r.engine.Wait(ctx, id); err != nil {
+			return err
+		}
+	}
+	children, err := r.engine.store.Children(ctx, r.state.ID)
+	problems := []error{err}
+	for _, child := range slices.Backward(children) {
+		problems = append(problems, r.takeBackChild(ctx, child))
+	}
+	return errors.Join(problems...)
+}
+
+func (r *Run) takeBackChild(ctx context.Context, child store.Run) error {
+	if !CanUndo(child) {
+		return nil
+	}
+	r.Log("Take back: " + child.Title)
+	change := &nodekeepv1.Change{Change: &nodekeepv1.Change_UndoRun{UndoRun: &nodekeepv1.UndoRun{RunId: child.ID}}}
+	undo, err := r.engine.perform(ctx, r.state.Actor, change, false, child.ID, true)
+	for errors.Is(err, ErrBusy) { // For example, a backup is in progress.
+		if wait.For(ctx, time.Second) != nil {
+			return err
+		}
+		undo, err = r.engine.perform(ctx, r.state.Actor, change, false, child.ID, true)
+	}
+	if isNothing(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if undo, err = r.engine.Wait(ctx, undo.ID); err == nil && undo.Status != store.RunSucceeded {
+		err = errors.New(undo.Summary)
+	}
+	return err
+}
+
+// conceal keeps a secret out of all that the run stores from now on.
+func (r *Run) conceal(secret string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !slices.Contains(r.secrets, secret) {
+		r.secrets = append(r.secrets, secret)
+		r.redactor = command.NewRedactor(r.secrets)
+	}
+}
+
+// clean returns a text as the run stores it. The caller holds r.mu.
+func (r *Run) clean(line string) string {
+	if len(r.secrets) > 0 {
+		line = r.redactor.Clean(line)
+	}
+	return text.Clean(line)
+}
+
+// ID identifies the run.
+func (r *Run) ID() string { return r.state.ID }
+
+// State returns the current state.
+func (r *Run) State() store.Run {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	state := r.state
+	state.Steps = slices.Clone(state.Steps)
+	return state
+}
+
+// Changed returns a channel that is closed at the next change.
+func (r *Run) Changed() <-chan struct{} {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.changed
+}
+
+func (r *Run) notify() {
+	close(r.changed)
+	r.changed = make(chan struct{})
+}
+
+// Watched tells that a browser shows the run now.
+func (r *Run) Watched() { r.watch.Do(func() { close(r.watched) }) }
+
+// setRecovery stores the change that repairs the node if the agent ends before the run
+// does. Without a change, nothing has to be repaired any more.
+func (r *Run) setRecovery(change *nodekeepv1.Change) error {
+	encoded, err := encode(change)
+	if err != nil {
+		return err
+	}
+	r.update(func(state *store.Run) { state.Recovery = encoded })
+	if change == nil {
+		return nil
+	}
+	// The next step may be what the node does not survive.
+	return r.engine.store.Sync(context.WithoutCancel(r.ctx))
+}
+
+// Question returns the one that waits for the user, or nil.
+func (r *Run) Question() *Question {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.question
+}
+
+func (r *Run) setQuestion(question *Question) {
+	r.mu.Lock()
+	r.question = question
+	r.notify()
+	r.mu.Unlock()
+	r.engine.events.Publish(nodekeepv1.Topic_TOPIC_RUNS)
+}
+
+// try waits until the user agrees to what a step has changed, or takes it back.
+func (r *Run) try(step Step) error {
+	question := &Question{Text: step.Trial.Question, Until: r.engine.now().Add(step.Trial.Lifetime), kept: make(chan struct{})}
+	r.setQuestion(question)
+	defer r.setQuestion(nil)
+	r.Log(question.Text)
+	select {
+	case <-question.kept:
+		return r.setRecovery(step.Trial.Finish)
+	case <-r.ctx.Done():
+		return context.Cause(r.ctx)
+	case <-time.After(step.Trial.Lifetime):
+		if !r.expire(question) { // The user has agreed at the last moment.
+			return r.setRecovery(step.Trial.Finish)
+		}
+	}
+	if step.Trial.Otherwise == nil {
+		return errNotKept
+	}
+	r.Warn(text.Sentence(errNotKept.Error()))
+	if step.Undo != nil {
+		if err := step.Undo(r.ctx, r); err != nil {
+			return err
+		}
+	}
+	step.Trial.Otherwise(r)
+	return r.setRecovery(nil)
+}
+
+// expire ends a question, so that nobody can agree while the step goes back. It reports
+// false if somebody has agreed already.
+func (r *Run) expire(question *Question) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.question != question {
+		return false
+	}
+	r.question = nil
+	r.notify()
+	return true
+}
+
+func (r *Run) keep() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.question == nil {
+		return false
+	}
+	close(r.question.kept)
+	r.question = nil // Nobody can agree twice.
+	return true
+}
+
+// Notify wakes up whoever watches the run.
+func (r *Run) Notify() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.notify()
+}
+
+// Log adds a line to the log of the run.
+func (r *Run) Log(line string) { r.log(store.LevelInfo, line) }
+
+// Logf is like Log with a format.
+func (r *Run) Logf(format string, args ...any) { r.log(store.LevelInfo, fmt.Sprintf(format, args...)) }
+
+// Warn adds a warning to the log of the run.
+func (r *Run) Warn(line string) { r.log(store.LevelWarning, line) }
+
+func (r *Run) log(level, line string) { r.logAll(level, []string{line}) }
+
+// LogAll is like Log for several lines at once.
+func (r *Run) LogAll(lines []string) { r.logAll(store.LevelInfo, lines) }
+
+func (r *Run) logAll(level string, texts []string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.ended { // Something of a step that was given up still speaks.
+		return
+	}
+	before := len(r.waiting)
+	for _, line := range texts {
+		if line = r.clean(line); line != "" && (r.lines < maxLines || level == store.LevelError) {
+			r.waiting = append(r.waiting, store.Line{Time: r.engine.now(), Level: level, Text: line})
+			r.lines++
+		}
+	}
+	switch {
+	case len(r.waiting) >= maxWaiting:
+		r.storeLines()
+		r.notify()
+	case before == 0 && len(r.waiting) > 0:
+		time.AfterFunc(logDelay, func() {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			if len(r.waiting) > 0 {
+				r.storeLines()
+				r.notify()
+			}
+		})
+	}
+}
+
+func (r *Run) storeLines() {
+	if len(r.waiting) == 0 {
+		return
+	}
+	if err := r.engine.store.AppendLines(context.WithoutCancel(r.ctx), r.state.ID, r.lines-len(r.waiting), r.waiting); err != nil {
+		slog.Error("cannot store the log of a run", "run", r.state.ID, "error", err)
+	}
+	r.waiting = nil
+}
+
+// SetSummary says what the run has achieved, in one sentence.
+func (r *Run) SetSummary(summary string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.state.Summary = r.clean(summary)
+}
+
+// Result is something that a run has made for the user who started it.
+type Result struct {
+	Label, Value, Hint string
+	// Link tells that the value is an address to open.
+	Link bool
+	// File is where the value comes from, if it is the content of a file.
+	File *nodekeepv1.VolumePath
+}
+
+// SetResult keeps a result for the user for a while. It never reaches the log, the
+// history, or the disk.
+func (r *Run) SetResult(result Result) {
+	if r.parent != nil {
+		r.parent.conceal(result.Value)
+	}
+	r.engine.mu.Lock()
+	defer r.engine.mu.Unlock()
+	r.engine.forgetResults()
+	r.engine.results[r.state.ID] = keptResult{Result: result, subject: r.subject, expires: r.engine.now().Add(resultLifetime)}
+}
+
+// SetUndo replaces the change that takes the run back, for a run that learns only on
+// the way how it was before.
+func (r *Run) SetUndo(undo *nodekeepv1.Change) { r.plan.Undo = undo }
+
+func (r *Run) setStep(index int, status string) {
+	r.update(func(state *store.Run) { state.Steps[index].Status = status })
+}
+
+func (r *Run) update(change func(*store.Run)) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	change(&r.state)
+	r.storeLines()
+	if err := r.engine.store.UpdateRun(context.WithoutCancel(r.ctx), r.state); err != nil {
+		slog.Error("cannot store the state of a run", "run", r.state.ID, "error", err)
+	}
+	r.notify()
+}
+
+func (r *Run) perform() {
+	defer r.engine.events.Publish(append(r.plan.Topics, nodekeepv1.Topic_TOPIC_RUNS)...)
+	defer r.engine.finish(r)
+
+	failed, err := r.steps()
+	if errors.Is(err, errRestarts) {
+		return
+	}
+	status, summary := store.RunSucceeded, cmp.Or(r.State().Summary, r.plan.Summary, "Done.")
+	undo := ""
+	if err == nil {
+		var encodeErr error
+		if r.plan.Undo != nil && hasSecret(r.plan.Undo.ProtoReflect()) {
+			encodeErr = errors.New("it contains a secret")
+		} else {
+			undo, encodeErr = encode(r.plan.Undo)
+		}
+		if encodeErr != nil {
+			slog.Error("cannot store how to undo a run", "run", r.state.ID, "error", encodeErr)
+		}
+	} else {
+		status, summary = store.RunFailed, text.Sentence(err.Error())
+		r.log(store.LevelError, summary)
+		if errors.Is(err, errCanceled) {
+			status = store.RunCanceled
+		}
+		if problem := r.takeBack(failed); problem != nil {
+			// The user has to know that the host is neither in the old nor the new state.
+			summary += " It could not be taken back completely: " + text.Sentence(problem.Error())
+		}
+		r.SetSummary(summary)
+		summary = r.State().Summary
+	}
+
+	r.update(func(state *store.Run) {
+		at := r.engine.now()
+		state.Status, state.Summary, state.FinishedAt, state.Undo = status, summary, &at, undo
+		state.Recovery, state.Boot, state.Unchanged = "", "", ""
+	})
+	ctx := context.WithoutCancel(r.ctx)
+	if status == store.RunSucceeded && r.undoes != "" {
+		if old, err := r.engine.store.Run(ctx, r.undoes); err == nil {
+			old.UndoneBy, old.Recovery = r.state.ID, ""
+			if err := r.engine.store.UpdateRun(ctx, old); err != nil {
+				slog.Error("cannot mark a run as undone", "run", r.undoes, "error", err)
+			}
+		}
+	}
+	outcome := store.OutcomeSuccess
+	if status != store.RunSucceeded {
+		outcome = store.OutcomeFailure
+	}
+	if err := r.engine.store.AppendAudit(ctx, store.AuditRecord{Actor: r.state.Actor, Action: store.ActionRunEnd, Target: r.state.Title, Outcome: outcome, Detail: summary, RunID: r.state.ID}); err != nil {
+		slog.Error("cannot record the end of a run", "run", r.state.ID, "error", err)
+	}
+}
+
+// steps performs the steps in order. After an error, it returns the index of the last one
+// that has something to take back.
+func (r *Run) steps() (int, error) {
+	for i := r.first; i < len(r.plan.Steps); i++ {
+		step := r.plan.Steps[i]
+		if err := context.Cause(r.ctx); err != nil {
+			return i - 1, err
+		}
+		r.setStep(i, store.StepRunning)
+		r.Log(step.Title)
+		if step.Disconnects {
+			select {
+			case <-r.watched:
+			case <-time.After(watchTimeout): // Nobody has to watch.
+			case <-r.ctx.Done():
+			}
+		}
+		begun := step.Check == nil
+		err := guard(func() error {
+			if !begun {
+				if err := step.Check(r.ctx); err != nil {
+					return err
+				}
+				begun = true
+			}
+			if step.Restarts {
+				return r.restart(step)
+			}
+			err := step.Do(r.ctx, r)
+			if err == nil && step.Recovery != nil {
+				err = r.setRecovery(step.Recovery)
+			}
+			if err == nil && step.Trial != nil {
+				err = r.try(step)
+			}
+			return err
+		})
+		if err != nil {
+			if errors.Is(err, errRestarts) {
+				return i, err
+			}
+			r.setStep(i, store.StepFailed)
+			if cause := context.Cause(r.ctx); cause != nil {
+				err = cause
+			}
+			if !begun {
+				return i - 1, err
+			}
+			return i, err
+		}
+		r.setStep(i, store.StepDone)
+	}
+	return len(r.plan.Steps), nil
+}
+
+// restart performs a step that restarts the node or the agent, and waits for the end of the agent.
+func (r *Run) restart(step Step) error {
+	next, err := encode(cmp.Or(step.Then, r.change))
+	if err != nil {
+		return err
+	}
+	r.update(func(state *store.Run) {
+		state.Recovery, state.Boot, state.Unchanged = next, r.engine.boot, step.Unchanged
+	})
+	if err := r.engine.store.Sync(context.WithoutCancel(r.ctx)); err != nil {
+		return err
+	}
+	if err := step.Do(r.ctx, r); err != nil {
+		return err
+	}
+	select {
+	case <-r.engine.stopping.Done():
+		return errRestarts
+	case <-time.After(restartTimeout):
+		return errors.New("the restart did not begin")
+	}
+}
+
+// takeBack undoes the steps up to last, in reverse order. It continues after an error,
+// because each step that is taken back brings the host closer to its old state.
+func (r *Run) takeBack(last int) error {
+	var problems []error
+	for i := last; i >= 0; i-- {
+		step := r.plan.Steps[i]
+		if step.Undo == nil {
+			continue
+		}
+		r.Logf("Take back: %s", step.Title)
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.ctx), cmp.Or(step.UndoTimeout, undoTimeout))
+		err := guard(func() error { return step.Undo(ctx, r) })
+		cancel()
+		if err != nil {
+			r.log(store.LevelError, text.Sentence(err.Error()))
+			problems = append(problems, err)
+		} else if i != last || r.State().Steps[i].Status != store.StepFailed {
+			r.setStep(i, store.StepUndone)
+		}
+	}
+	return errors.Join(problems...)
+}
+
+// guard turns a panic into an error, so that the rest of a run is still taken back.
+func guard(do func() error) (err error) {
+	defer func() {
+		if problem := recover(); problem != nil {
+			slog.Error("a step has panicked", "problem", problem, "stack", string(debug.Stack()))
+			err = errors.New("Nodekeep has a bug; its log has the details")
+		}
+	}()
+	return do()
+}
+
+// describe returns a plan as the user sees it.
+func describe(plan *Plan, expires time.Time) *nodekeepv1.Plan {
+	downtime := plan.Downtime
+	if downtime == "" && slices.ContainsFunc(plan.Steps, func(s Step) bool { return s.Disconnects }) {
+		downtime = "This page loses its connection for a few seconds, and then comes back by itself."
+	}
+	view := &nodekeepv1.Plan{
+		Id: NewID(), Title: plan.Title, Differences: plan.Differences, Lines: plan.Lines, Warnings: plan.Warnings, Closes: plan.Closes, Downtime: downtime,
+		OnFailure: onFailure(plan), NeedsPasskey: needsPasskey(plan), Nonce: rand.Text() + rand.Text(), ExpireTime: timestamppb.New(expires),
+	}
+	for _, step := range plan.Steps {
+		view.Steps = append(view.Steps, step.Title)
+	}
+	return view
+}

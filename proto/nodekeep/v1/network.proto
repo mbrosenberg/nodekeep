@@ -1,0 +1,127 @@
+syntax = "proto3";
+
+package nodekeep.v1;
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+import "nodekeep/v1/route.proto";
+import "nodekeep/v1/settings.proto";
+
+option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
+
+message GetNetworkRequest {}
+
+// GetNetworkResponse is everything about addresses and names.
+message GetNetworkResponse {
+  Settings settings = 1;
+  // The IPv4 address that the node has right now. If it is not that of the settings, the
+  // router has given it another one.
+  string address = 2;
+  // First those of Nodekeep itself, without an app. Then those of the apps, by host.
+  repeated Address addresses = 3;
+  // Names at home.
+  repeated Name names = 4;
+  // What the user can choose from.
+  repeated Option dns_providers = 5;
+  repeated Option resolvers = 6;
+  // The certificate of the authority of this node, in PEM. A device that trusts it accepts
+  // the certificates that the node makes itself.
+  string authority = 7;
+  // Absent unless Nodekeep keeps the record on the internet current.
+  PublicRecord public_record = 8;
+}
+
+// Address is a route, and whether it works.
+message Address {
+  Route route = 1;
+  // Title of the app, or of the service.
+  string title = 2;
+  // Absent while there is no certificate for it.
+  ServedCertificate certificate = 3;
+  // Whether its container runs.
+  bool running = 4;
+}
+
+// ServedCertificate is the one that a browser gets.
+message ServedCertificate {
+  string issuer = 1;
+  google.protobuf.Timestamp end_time = 2;
+}
+
+// Name leads to a device at home.
+message Name {
+  // Such as "printer.home.example.dev". A single word is completed with the domain.
+  string name = 1;
+  // IPv4 or IPv6 address.
+  string address = 2;
+  // Whether Nodekeep has made it for its addresses. Nobody can change it. A star stands for
+  // all names below a domain.
+  bool own = 3;
+}
+
+message Option {
+  string id = 1;
+  string title = 2;
+  // Whether Nodekeep can keep a record on the internet current at this DNS provider.
+  bool keeps_record = 3;
+}
+
+// PublicRecord leads everybody on the internet to the router at home.
+message PublicRecord {
+  string name = 1;
+  string address = 2;
+  // When Nodekeep has looked at it last.
+  google.protobuf.Timestamp check_time = 3;
+  // Why it may be wrong. Empty if it is right.
+  string problem = 4;
+}
+
+message LookUpNameRequest {
+  string name = 1;
+}
+
+message LookUpNameResponse {
+  // The full name.
+  string name = 1;
+  // What CoreDNS on this node says.
+  Answer home = 2;
+  // What everybody else gets.
+  Answer internet = 3;
+}
+
+message Answer {
+  // Empty if nobody knows the name.
+  repeated string addresses = 1;
+  google.protobuf.Duration time = 2;
+  // Why there is no answer at all.
+  string error = 3;
+}
+
+// SetRoute adds an address, or changes one.
+message SetRoute {
+  // The host of today. Empty to add an address.
+  string host = 1;
+  Route route = 2;
+}
+
+message RemoveRoute {
+  string host = 1;
+}
+
+// SetName adds a name at home, or changes one.
+message SetName {
+  // The name of today. Empty to add one.
+  string old_name = 1;
+  Name name = 2;
+}
+
+message RemoveName {
+  string name = 1;
+}
+
+// ChangeSettings changes the domain, the certificate, or the place in the network.
+message ChangeSettings {
+  Settings settings = 1;
+  // New token of the DNS provider. Empty to keep the one of today.
+  string dns_token = 2 [debug_redact = true];
+}

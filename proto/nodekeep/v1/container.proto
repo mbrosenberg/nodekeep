@@ -1,0 +1,150 @@
+syntax = "proto3";
+
+package nodekeep.v1;
+
+import "google/protobuf/timestamp.proto";
+import "nodekeep/v1/workload.proto";
+
+option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
+
+message GetContainerRequest {
+  string name = 1;
+}
+
+message GetContainerResponse {
+  Container container = 1;
+  // Name and title of the app or service that it belongs to. Empty if nobody manages it.
+  string workload = 2;
+  string workload_title = 3;
+  // Whether it is a service of the platform.
+  bool platform = 4;
+  bool can_stop = 5;
+
+  // Digest of its image, such as "sha256:9f2c...".
+  string image_digest = 6;
+  // Absent if it never ran.
+  google.protobuf.Timestamp start_time = 7;
+  int32 restarts = 8;
+  // What Docker does after it has ended, such as "unless-stopped".
+  string restart_policy = 9;
+  // Why it does not work, and what helps. Absent if it works.
+  Problem problem = 10;
+  repeated IsolationCheck isolation = 11;
+  repeated Mount mounts = 12;
+  repeated ContainerNetwork networks = 13;
+  repeated Environment environment = 14;
+}
+
+message Problem {
+  string title = 1;
+  string text = 2;
+  // Where the user can solve it.
+  ProblemSolution solution = 3;
+}
+
+enum ProblemSolution {
+  PROBLEM_SOLUTION_UNSPECIFIED = 0;
+  PROBLEM_SOLUTION_CONFIGURATION = 1;
+  PROBLEM_SOLUTION_LOGS = 2;
+}
+
+// IsolationCheck is one of the limits that keep a container away from the node.
+message IsolationCheck {
+  // What holds, or what is wrong.
+  string title = 1;
+  bool passed = 2;
+}
+
+message Mount {
+  // Path in the container.
+  string target = 1;
+  // Where its files are on the node. Empty for a volume, and if they are in memory.
+  string path = 2;
+  bool read_only = 3;
+  // Name of the volume, if it is one.
+  string volume = 4;
+}
+
+message ContainerNetwork {
+  string name = 1;
+  string address = 2;
+}
+
+message Environment {
+  string name = 1;
+  EnvironmentOrigin origin = 2;
+}
+
+enum EnvironmentOrigin {
+  ENVIRONMENT_ORIGIN_UNSPECIFIED = 0;
+  ENVIRONMENT_ORIGIN_COMPOSE = 1;
+  ENVIRONMENT_ORIGIN_IMAGE = 2;
+  ENVIRONMENT_ORIGIN_SECRET = 3;
+}
+
+message ListSamplesRequest {
+  // Name of a container, or empty for the node.
+  string container = 1;
+}
+
+message ListSamplesResponse {
+  // The oldest first. The node keeps those of the last day.
+  repeated Sample samples = 1;
+}
+
+// Sample is the use of the node or of a container at one time.
+message Sample {
+  google.protobuf.Timestamp time = 1;
+  // Of one core for a container, and of all cores for the node.
+  float cpu_percent = 2;
+  uint64 memory_bytes = 3;
+}
+
+message StreamLogsRequest {
+  // Names of the containers.
+  repeated string containers = 1;
+  // How many of the last lines to begin with, for each container.
+  int32 tail = 2;
+  // Instead of containers, the log of the node itself.
+  bool node = 3;
+  // Only the lines of this service of the node, such as "ssh".
+  string service = 4;
+}
+
+message StreamLogsResponse {
+  repeated LogEntry entries = 1;
+}
+
+message LogEntry {
+  google.protobuf.Timestamp time = 1;
+  // Name of the container or the program that has written it.
+  string source = 2;
+  string text = 3;
+  // Whether it looks like a problem.
+  bool problem = 4;
+}
+
+// OpenTerminal starts a shell in a container. The run lasts until it ends, and records
+// what the user sees.
+message OpenTerminal {
+  // Name of the container.
+  string container = 1;
+}
+
+message StreamTerminalRequest {
+  string run_id = 1;
+}
+
+message StreamTerminalResponse {
+  bytes output = 1;
+}
+
+message WriteTerminalRequest {
+  string run_id = 1;
+  bytes input = 2 [debug_redact = true];
+  // Size of the window. Zero to keep it.
+  uint32 columns = 3;
+  uint32 rows = 4;
+}
+
+message WriteTerminalResponse {}

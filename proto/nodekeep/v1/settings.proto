@@ -1,0 +1,43 @@
+syntax = "proto3";
+
+package nodekeep.v1;
+
+option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
+
+// SetUp installs the platform on a new node. Only root on the node can do it, because
+// nobody can sign in yet. It continues where an earlier attempt has stopped.
+message SetUp {
+  // Empty to use the settings of an earlier attempt.
+  Settings settings = 1;
+  // Name of the first administrator.
+  string admin_name = 2;
+  // Token of the DNS provider, if the certificate needs one.
+  string dns_token = 3 [debug_redact = true];
+}
+
+// Settings describe the domain of the node and its place in the network.
+message Settings {
+  // Has the addresses of all apps, such as photos.home.example.dev.
+  string domain = 1;
+  // IPv4 address of the node at home. The agent finds it out if it is empty.
+  string address = 2;
+  Certificate certificate = 3;
+  // Name or address of the resolver for all names on the internet.
+  string resolver = 4;
+  // Whether Nodekeep itself can be opened from the internet.
+  bool internet = 5;
+  // Whether Nodekeep keeps a record on the internet that leads all names below the domain to
+  // the router at home. It needs Cloudflare.
+  bool public_record = 6;
+}
+
+// Certificate says how the node gets its certificate.
+message Certificate {
+  // "https" for Let's Encrypt over port 443, "dns" for Let's Encrypt with a record at a
+  // DNS provider, or "own" for an authority of this node.
+  string method = 1;
+  // Address to which Let's Encrypt writes.
+  string email = 2;
+  // DNS provider for "dns", such as "cloudflare".
+  string provider = 3;
+}

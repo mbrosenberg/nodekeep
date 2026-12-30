@@ -1,0 +1,265 @@
+syntax = "proto3";
+
+// The contract of Nodekeep. The web interface, nodekeep-server, and nodekeep-agent all
+// speak it. The server only passes calls on: it adds the session of the browser, and the
+// agent decides what the user may see and do.
+package nodekeep.v1;
+
+import "nodekeep/v1/app.proto";
+import "nodekeep/v1/automation.proto";
+import "nodekeep/v1/backup.proto";
+import "nodekeep/v1/change.proto";
+import "nodekeep/v1/container.proto";
+import "nodekeep/v1/docker.proto";
+import "nodekeep/v1/firewall.proto";
+import "nodekeep/v1/hardening.proto";
+import "nodekeep/v1/history.proto";
+import "nodekeep/v1/message.proto";
+import "nodekeep/v1/network.proto";
+import "nodekeep/v1/node.proto";
+import "nodekeep/v1/people.proto";
+import "nodekeep/v1/release.proto";
+import "nodekeep/v1/secret.proto";
+import "nodekeep/v1/security.proto";
+import "nodekeep/v1/session.proto";
+import "nodekeep/v1/workload.proto";
+
+option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
+
+// NodekeepService is everything that Nodekeep can show and do.
+//
+// Only an administrator may use it, except for GetSession and ListMyApps. Nothing on the host changes
+// except through PlanChange and ApplyPlan.
+service NodekeepService {
+  // GetSession returns who is signed in, and where.
+  rpc GetSession(GetSessionRequest) returns (GetSessionResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
+  // GetLoad returns how busy the node is.
+  rpc GetLoad(GetLoadRequest) returns (GetLoadResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // ListWorkloads returns the apps, the platform, and all other containers.
+  rpc ListWorkloads(ListWorkloadsRequest) returns (ListWorkloadsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // GetContainer describes one container.
+  rpc GetContainer(GetContainerRequest) returns (GetContainerResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // ListSamples returns how busy a container or the node was.
+  rpc ListSamples(ListSamplesRequest) returns (ListSamplesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // StreamLogs returns what containers or the services of the node write, and follows it.
+  rpc StreamLogs(StreamLogsRequest) returns (stream StreamLogsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
+  // GetApp describes one app.
+  rpc GetApp(GetAppRequest) returns (GetAppResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // ListAppVersions returns what an app was before.
+  rpc ListAppVersions(ListAppVersionsRequest) returns (ListAppVersionsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // ListRepositories returns the repositories on GitHub that Nodekeep can read.
+  rpc ListRepositories(ListRepositoriesRequest) returns (ListRepositoriesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // DraftApp proposes how to run something, and changes nothing.
+  rpc DraftApp(DraftAppRequest) returns (DraftAppResponse);
+  // CheckCompose says what a Compose file describes, and what is wrong with it.
+  rpc CheckCompose(CheckComposeRequest) returns (CheckComposeResponse);
+
+  // ListSecrets returns all secrets, without their values.
+  rpc ListSecrets(ListSecretsRequest) returns (ListSecretsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // GetSecret describes one secret, without its value.
+  rpc GetSecret(GetSecretRequest) returns (GetSecretResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // ListSecretAccess tells how each app gets its secrets.
+  rpc ListSecretAccess(ListSecretAccessRequest) returns (ListSecretAccessResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // ListSecretReads tells who has read what.
+  rpc ListSecretReads(ListSecretReadsRequest) returns (ListSecretReadsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // GetVault returns the state of OpenBao.
+  rpc GetVault(GetVaultRequest) returns (GetVaultResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
+  // ListImages returns the images on the node.
+  rpc ListImages(ListImagesRequest) returns (ListImagesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // ListVolumes returns the volumes on the node.
+  rpc ListVolumes(ListVolumesRequest) returns (ListVolumesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // GetVolumeSizes returns how much is in the volumes. It takes a while.
+  rpc GetVolumeSizes(GetVolumeSizesRequest) returns (GetVolumeSizesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // ListVolumeFiles returns what is in a folder of a volume.
+  rpc ListVolumeFiles(ListVolumeFilesRequest) returns (ListVolumeFilesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
+  // GetNode describes the computer itself.
+  rpc GetNode(GetNodeRequest) returns (GetNodeResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // ListServices returns the programs that systemd keeps running.
+  rpc ListServices(ListServicesRequest) returns (ListServicesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // GetStorage describes the disks, and what is on them.
+  rpc GetStorage(GetStorageRequest) returns (GetStorageResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
+  // GetBackups returns where the backups go, and which there are.
+  rpc GetBackups(GetBackupsRequest) returns (GetBackupsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // GetBackupOptions returns what the user needs to choose where backups go.
+  rpc GetBackupOptions(GetBackupOptionsRequest) returns (GetBackupOptionsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // GetBackupParts returns the volumes and folders of an app.
+  rpc GetBackupParts(GetBackupPartsRequest) returns (GetBackupPartsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
+  // ListJobs returns what Nodekeep does by itself, and when.
+  rpc ListJobs(ListJobsRequest) returns (ListJobsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // ListPlaybooks returns the playbooks of the user.
+  rpc ListPlaybooks(ListPlaybooksRequest) returns (ListPlaybooksResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // GetPlaybook returns the text of a playbook.
+  rpc GetPlaybook(GetPlaybookRequest) returns (GetPlaybookResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // ReadPlaybook says what a text does as a playbook, and what is wrong with it.
+  rpc ReadPlaybook(ReadPlaybookRequest) returns (ReadPlaybookResponse);
+
+  // GetMessages returns where messages go, and about what.
+  rpc GetMessages(GetMessagesRequest) returns (GetMessagesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // GetRelease returns the version of Nodekeep, and whether there is a newer one.
+  rpc GetRelease(GetReleaseRequest) returns (GetReleaseResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // ExportSettings returns everything that the user has set up, without secrets.
+  rpc ExportSettings(ExportSettingsRequest) returns (ExportSettingsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
+  // ListHistory returns what happened, newest first.
+  rpc ListHistory(ListHistoryRequest) returns (ListHistoryResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
+  // ListScanTargets returns what can be scanned, with numbers of vulnerabilities.
+  rpc ListScanTargets(ListScanTargetsRequest) returns (ListScanTargetsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // GetSecuritySummary returns how many vulnerabilities and patches there are.
+  rpc GetSecuritySummary(GetSecuritySummaryRequest) returns (GetSecuritySummaryResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // ListVulnerabilities returns what the last scans have found, and what can be patched.
+  rpc ListVulnerabilities(ListVulnerabilitiesRequest) returns (ListVulnerabilitiesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // GetVulnerability describes one vulnerability, and what it means on this node.
+  rpc GetVulnerability(GetVulnerabilityRequest) returns (GetVulnerabilityResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
+  // ListHardening returns the rules for the node, and which of them it fulfills.
+  rpc ListHardening(ListHardeningRequest) returns (ListHardeningResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
+  // GetNetwork returns the domain, the addresses, and the names at home.
+  rpc GetNetwork(GetNetworkRequest) returns (GetNetworkResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // GetFirewall returns the rules, the open ports, and who was refused.
+  rpc GetFirewall(GetFirewallRequest) returns (GetFirewallResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // LookUpName asks for the addresses of a name, at home and on the internet.
+  rpc LookUpName(LookUpNameRequest) returns (LookUpNameResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
+  // ListPeople returns everyone who has an account, and the groups.
+  rpc ListPeople(ListPeopleRequest) returns (ListPeopleResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // ListGroups returns the names of the groups, without what they open.
+  rpc ListGroups(ListGroupsRequest) returns (ListGroupsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // ListMyApps returns the apps that the user can open.
+  rpc ListMyApps(ListMyAppsRequest) returns (ListMyAppsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
+  // PlanChange says exactly what a change will do, and changes nothing.
+  rpc PlanChange(PlanChangeRequest) returns (PlanChangeResponse);
+  // GetPlan returns a plan that was not applied yet, to the user who made it.
+  rpc GetPlan(GetPlanRequest) returns (GetPlanResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // ApplyPlan starts a run that performs the plan. A plan that needs a passkey also needs
+  // an ID token that the identity provider issued for this plan alone.
+  rpc ApplyPlan(ApplyPlanRequest) returns (ApplyPlanResponse);
+  // CancelRun asks a run to stop. What it has done already is taken back.
+  rpc CancelRun(CancelRunRequest) returns (CancelRunResponse);
+  // KeepRun agrees that a run on trial may stay.
+  rpc KeepRun(KeepRunRequest) returns (KeepRunResponse);
+
+  // StreamRun returns the state and the log of a run, and follows it until its end.
+  rpc StreamRun(StreamRunRequest) returns (stream StreamRunResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // GetRunResult returns what a run has made for the user who started it. It is kept for a
+  // few minutes only.
+  rpc GetRunResult(GetRunResultRequest) returns (GetRunResultResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // StreamTerminal returns what the shell of a terminal writes.
+  rpc StreamTerminal(StreamTerminalRequest) returns (stream StreamTerminalResponse);
+  // WriteTerminal sends what the user types in a terminal.
+  rpc WriteTerminal(WriteTerminalRequest) returns (WriteTerminalResponse);
+
+  // WatchEvents tells which data has changed, so that a view can load it again.
+  rpc WatchEvents(WatchEventsRequest) returns (stream WatchEventsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+}
+
+// GatewayService is for nodekeep-server itself. It passes none of these calls on.
+service GatewayService {
+  // SignIn starts a session for the user of an ID token.
+  rpc SignIn(SignInRequest) returns (SignInResponse);
+  // SignOut ends the session.
+  rpc SignOut(SignOutRequest) returns (SignOutResponse);
+  // Visit says whether somebody may open the address of an app. Traefik asks for each
+  // request.
+  rpc Visit(VisitRequest) returns (VisitResponse);
+}

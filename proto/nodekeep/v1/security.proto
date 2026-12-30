@@ -1,0 +1,228 @@
+syntax = "proto3";
+
+package nodekeep.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
+
+message ListScanTargetsRequest {}
+
+message ListScanTargetsResponse {
+  // The node comes first.
+  repeated ScanTarget targets = 1;
+}
+
+message GetSecuritySummaryRequest {}
+
+// GetSecuritySummaryResponse has only numbers.
+message GetSecuritySummaryResponse {
+  // The node comes first.
+  repeated ScanTarget targets = 1;
+  int32 vulnerabilities = 2;
+  // Vulnerabilities that a patch closes.
+  int32 fixable = 3;
+  int32 node_patches = 4;
+  int32 container_patches = 5;
+  // Absent if nobody has looked yet.
+  google.protobuf.Timestamp scan_time = 6;
+}
+
+message ListVulnerabilitiesRequest {}
+
+message ListVulnerabilitiesResponse {
+  // The node comes first.
+  repeated ScanTarget targets = 1;
+  // The worst first. Accepted ones are not among them.
+  repeated Vulnerability vulnerabilities = 2;
+  // Those that close the most first, and updates that close none at the end.
+  repeated Patch patches = 3;
+  repeated AcceptedVulnerability accepted = 4;
+  // Absent if nobody has looked yet.
+  google.protobuf.Timestamp scan_time = 5;
+}
+
+enum Severity {
+  SEVERITY_UNSPECIFIED = 0;
+  SEVERITY_LOW = 1;
+  SEVERITY_MEDIUM = 2;
+  SEVERITY_HIGH = 3;
+  SEVERITY_CRITICAL = 4;
+}
+
+// Reach is from where somebody can reach a container.
+enum Reach {
+  REACH_UNSPECIFIED = 0;
+  REACH_CONTAINERS = 1;
+  REACH_HOME = 2;
+  REACH_INTERNET = 3;
+}
+
+enum TargetKind {
+  TARGET_KIND_UNSPECIFIED = 0;
+  TARGET_KIND_NODE = 1;
+  // An image of the platform, of an app, or of a container that nobody manages.
+  TARGET_KIND_PLATFORM = 2;
+  TARGET_KIND_APP = 3;
+  TARGET_KIND_CONTAINER = 4;
+}
+
+// ScanTarget is the node, or an image that runs on it.
+message ScanTarget {
+  string id = 1;
+  // Name of the node, or titles of the apps that use the image.
+  string title = 2;
+  // Workloads that use the image.
+  repeated string workloads = 3;
+  repeated string containers = 4;
+  Reach reach = 5;
+  // Absent if it was not scanned yet.
+  google.protobuf.Timestamp scan_time = 6;
+  // Why the last scan has failed. Empty if it has not.
+  string problem = 7;
+  int32 packages = 8;
+  TargetKind kind = 9;
+  // Name of the image. Empty for the node.
+  string image = 10;
+  // Numbers of vulnerabilities by severity, without accepted ones.
+  int32 critical = 11;
+  int32 high = 12;
+  int32 medium = 13;
+  int32 low = 14;
+}
+
+message Vulnerability {
+  // Such as "CVE-2026-1234".
+  string id = 1;
+  string title = 2;
+  // ID of the target.
+  string target = 3;
+  string package = 4;
+  string installed = 5;
+  // Empty if there is no fixed version.
+  string fixed = 6;
+  // Whether the distribution has decided not to fix it.
+  bool refused = 7;
+  Severity severity = 8;
+  // From 0 to 10. Zero if there is none.
+  double score = 9;
+  // Whether attacks are known.
+  bool exploited = 10;
+  // Likelihood of an attack within 30 days, from 0 to 1.
+  double likelihood = 11;
+  // Whether it is in a library of the app, and not in a package of the distribution.
+  bool library = 12;
+  // The patch that closes it. Empty if there is none.
+  string patch_id = 13;
+}
+
+// Patch is a newer version of one thing.
+message Patch {
+  string id = 1;
+  // Such as "openssl" or "Photos".
+  string title = 2;
+  // ID of the target.
+  string target = 3;
+  string from = 4;
+  string to = 5;
+  PatchKind kind = 6;
+  // The vulnerabilities that it closes, by severity. All are zero for an update.
+  int32 critical = 7;
+  int32 high = 8;
+  int32 medium = 9;
+  int32 low = 10;
+  // Whether some of the closed ones are exploited already.
+  bool exploited = 11;
+  // Whether the first number of the version is new, so that it may need other settings.
+  bool major = 12;
+}
+
+enum PatchKind {
+  PATCH_KIND_UNSPECIFIED = 0;
+  // Packages of the node.
+  PATCH_KIND_PACKAGE = 1;
+  // Another version of an image.
+  PATCH_KIND_VERSION = 2;
+  // The same version of an image, which was built again.
+  PATCH_KIND_REBUILD = 3;
+  // Packages of the distribution within an image.
+  PATCH_KIND_IMAGE_PACKAGE = 4;
+}
+
+message ClosedVulnerability {
+  string id = 1;
+  string title = 2;
+  Severity severity = 3;
+}
+
+message GetVulnerabilityRequest {
+  string id = 1;
+}
+
+message GetVulnerabilityResponse {
+  // Where it is. The entries have the same ID.
+  repeated VulnerablePlace places = 1;
+  string description = 2;
+  repeated string links = 3;
+  google.protobuf.Timestamp publish_time = 4;
+}
+
+message VulnerablePlace {
+  Vulnerability vulnerability = 1;
+  ScanTarget target = 2;
+  // Set if there is a patch.
+  Patch patch = 3;
+  // Set if the risk is accepted.
+  AcceptedVulnerability accepted = 4;
+  // Installed packages that have it.
+  repeated string parts = 5;
+  // Addresses that lead to it.
+  repeated string hosts = 6;
+  // Whether one of its containers runs as root.
+  bool root = 7;
+  google.protobuf.Timestamp first_seen_time = 8;
+}
+
+// Scan looks for vulnerabilities and for patches. It changes nothing.
+message Scan {
+  // IDs of the targets. Empty for all, and then also for new versions.
+  repeated string targets = 1;
+  // Look for new versions only.
+  bool versions_only = 2;
+}
+
+// ApplyPatches installs patches.
+message ApplyPatches {
+  repeated string patch_ids = 1;
+}
+
+// RestorePackages brings back the packages of the node that a patch has replaced.
+message RestorePackages {
+  string kept_id = 1;
+}
+
+// RestoreRelease brings back an older release of a service of the platform.
+message RestoreRelease {
+  string service = 1;
+  // Zero for the one that Nodekeep comes with.
+  int32 version = 2;
+}
+
+// AcceptVulnerability takes the risk of a vulnerability for a while.
+message AcceptVulnerability {
+  string id = 1;
+  repeated string targets = 2;
+  string reason = 3;
+  google.protobuf.Timestamp until_time = 4;
+}
+
+message AcceptedVulnerability {
+  string id = 1;
+  // Name of the image, or ID of the node.
+  string target = 2;
+  string target_title = 3;
+  string reason = 4;
+  string actor = 5;
+  google.protobuf.Timestamp until_time = 6;
+  Severity severity = 7;
+}

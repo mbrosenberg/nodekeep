@@ -1,0 +1,536 @@
+package agent
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/change"
+	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
+	"github.com/mbrosenberg/nodekeep/internal/agent/firewall"
+	"github.com/mbrosenberg/nodekeep/internal/agent/sshd"
+	"github.com/mbrosenberg/nodekeep/internal/agent/store"
+	"github.com/mbrosenberg/nodekeep/internal/choices"
+	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
+	"github.com/mbrosenberg/nodekeep/internal/text"
+)
+
+const (
+	kindFirewall = "firewall"
+	// maxFirewallRules bounds the rules of the user.
+	maxFirewallRules = 200
+	// maxRefused is how many refused visitors a page shows.
+	maxRefused = 200
+	// maxClosing is how many ports a plan names that nobody reaches afterwards.
+	maxClosing = 10
+	// firewallTrials is how many trials of the firewall fit into another one. Nobody needs
+	// long to see whether a page still loads.
+	firewallTrials = 3
+	// sshPortsLifetime is how long the ports of the SSH server are used if its files stay the
+	// same.
+	sshPortsLifetime = 15 * time.Minute
+)
+
+// firewallConfig is what the user has decided. The rules that Nodekeep needs are not in it.
+type firewallConfig struct {
+	On    bool            `json:"on"`
+	Rules []firewall.Rule `json:"rules,omitempty"`
+}
+
+// firewallState is what the firewall has to do: what the user has decided, and what Nodekeep
+// needs.
+type firewallState struct {
+	firewallConfig
+	needed []firewall.Rule
+}
+
+func (f firewallState) all() []firewall.Rule { return slices.Concat(f.needed, f.Rules) }
+
+// effective returns the rules that hold. There are none if the firewall is off.
+func (f firewallState) effective() []firewall.Rule {
+	if !f.On {
+		return nil
+	}
+	return f.all()
+}
+
+// reach says from where somebody can reach a port of the node.
+func (f firewallState) reach(port uint16, protocol string) nodekeepv1.Reach {
+	reach := nodekeepv1.Reach_REACH_CONTAINERS
+	if !f.On {
+		return nodekeepv1.Reach_REACH_HOME
+	}
+	for _, rule := range firewall.Admitting(f.all(), port, protocol) {
+		reach = max(reach, reachOf(rule.Internet()))
+	}
+	return reach
+}
+
+func (s *service) registerFirewall() {
+	s.Changes.Handle("set_firewall", s.planSetFirewall)
+	s.Changes.Handle("save_firewall_rule", s.planSaveFirewallRule)
+	s.Changes.Handle("remove_firewall_rule", s.planRemoveFirewallRule)
+}
+
+// firewallState returns what the firewall has to do now, without rules that have ended.
+func (s *service) firewallState(ctx context.Context) (firewallState, error) {
+	config, _, err := store.Optional[firewallConfig](ctx, s.Store, kindFirewall, nodeTarget)
+	if err != nil {
+		return firewallState{}, err
+	}
+	config.Rules = slices.DeleteFunc(config.Rules, firewall.Rule.Ended)
+	needed, err := s.neededRules(ctx)
+	return firewallState{config, needed}, err
+}
+
+// neededRules returns the rules without which nobody could use Nodekeep.
+func (s *service) neededRules(ctx context.Context) ([]firewall.Rule, error) {
+	settings, err := s.Platform.Settings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	routes, err := s.Platform.Routes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ssh, err := s.sshPorts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// Docker leads a container to Traefik past this rule, unless both are in the network that
+	// Docker has chosen for the ports of Traefik.
+	web := firewall.Rule{ID: "web", Title: "Nodekeep and your apps", Ports: []firewall.Range{{From: 80, To: 80}, {From: 443, To: 443}}, Protocol: "tcp", Source: firewall.Home, Inside: true}
+	// Let's Encrypt visits the node from the internet for a certificate with this method.
+	if settings.Certificate.Method == choices.CertificateHTTPS || settings.FacesInternet(routes) {
+		web.Source = firewall.Everyone
+	}
+	rules := []firewall.Rule{web, {ID: "dns", Title: "Names at home", Ports: []firewall.Range{{From: 53, To: 53}}, Source: firewall.Home}}
+	if len(ssh) > 0 {
+		rules = append(rules, firewall.Rule{ID: "ssh", Title: "SSH", Ports: ssh, Protocol: "tcp", Source: firewall.Home, Limited: true})
+	}
+	return rules, nil
+}
+
+// sshPorts are the ports of the SSH server when its files were as stamp says.
+type sshPorts struct {
+	mu    sync.Mutex
+	stamp string
+	at    time.Time
+	ports []firewall.Range
+}
+
+// sshPorts returns the ports on which people sign in to the console. There are none if the
+// node has no SSH.
+func (s *service) sshPorts(ctx context.Context) ([]firewall.Range, error) {
+	root := s.Hardening.Root
+	if _, err := os.Stat(filepath.Join(root, "/usr/sbin/sshd")); errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	files, _ := filepath.Glob(filepath.Join(root, "/etc/ssh/sshd_config.d/*"))
+	var stamp strings.Builder
+	for _, file := range append(files, filepath.Join(root, "/etc/ssh/sshd_config")) {
+		if info, err := os.Stat(file); err == nil {
+			fmt.Fprintln(&stamp, file, info.Size(), info.ModTime().UnixNano())
+		}
+	}
+	known := &s.knownSSHPorts
+	known.mu.Lock()
+	defer known.mu.Unlock()
+	if known.stamp == stamp.String() && time.Since(known.at) < sshPortsLifetime {
+		return known.ports, nil
+	}
+	settings, problem := sshd.Settings(ctx, s.Hardening.Runner)
+	var numbers []string
+	for _, address := range strings.Fields(settings["listenaddress"]) { // Each has a port, which may be its own.
+		if _, port, err := net.SplitHostPort(address); err == nil {
+			numbers = append(numbers, port)
+		}
+	}
+	if problem != nil { // The files have a mistake, but a server that runs has read them before.
+		listeners, err := s.Firewall.Listeners(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, listener := range listeners {
+			if listener.Program == "sshd" {
+				numbers = append(numbers, strconv.Itoa(int(listener.Port)))
+			}
+		}
+	}
+	ports, err := firewall.ParsePorts(strings.Join(numbers, ","))
+	if err == nil && problem == nil {
+		known.stamp, known.at, known.ports = stamp.String(), time.Now(), ports
+	}
+	return ports, err
+}
+
+// HoldFirewall brings the firewall in line with the rules and the addresses of today.
+func (s *service) HoldFirewall(ctx context.Context) error {
+	s.firewallChange.Lock()
+	defer s.firewallChange.Unlock()
+	state, err := s.firewallState(ctx)
+	if err != nil {
+		return err
+	}
+	return s.Firewall.Hold(ctx, state.effective())
+}
+
+// refreshNetwork brings the settings and the addresses into effect.
+func (s *service) refreshNetwork(ctx context.Context) error {
+	return errors.Join(s.Platform.Refresh(ctx), s.HoldFirewall(ctx))
+}
+
+func (s *service) GetFirewall(ctx context.Context, _ *connect.Request[nodekeepv1.GetFirewallRequest]) (*connect.Response[nodekeepv1.GetFirewallResponse], error) {
+	state, err := s.firewallState(ctx)
+	if err != nil {
+		return nil, err
+	}
+	response := &nodekeepv1.GetFirewallResponse{On: state.On}
+	rules := state.all()
+	var (
+		seen     firewall.Seen
+		problems [3]error
+		work     sync.WaitGroup
+	)
+	work.Go(func() { seen, problems[0] = s.Firewall.Seen(ctx) })
+	work.Go(func() { response.Ports, problems[1] = s.openPorts(ctx, state) })
+	if !state.On {
+		work.Go(func() { response.Others, problems[2] = s.Firewall.Others(ctx) })
+	}
+	work.Wait()
+	if err := errors.Join(problems[:]...); err != nil {
+		return nil, err
+	}
+	for i, rule := range rules {
+		item := ruleToProto(rule)
+		item.Own, item.Connections = i < len(state.needed), seen.Connections[rule.ID]
+		response.Rules = append(response.Rules, item)
+	}
+	for _, refused := range seen.Refused[:min(len(seen.Refused), maxRefused)] {
+		response.Refused = append(response.Refused, &nodekeepv1.RefusedVisitor{
+			Address: refused.Address, Port: uint32(refused.Port), Protocol: protocolNames[refused.Protocol], Attempts: refused.Attempts, LastTime: timestamppb.New(refused.Last),
+		})
+	}
+	return connect.NewResponse(response), nil
+}
+
+// openPorts returns where containers and programs wait for other devices, and which rules
+// let somebody reach them.
+func (s *service) openPorts(ctx context.Context, state firewallState) ([]*nodekeepv1.OpenPort, error) {
+	containers, err := s.Docker.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	listeners, err := s.Firewall.Listeners(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rules := state.all()
+	var ports []*nodekeepv1.OpenPort
+	add := func(owner string, container bool, port uint16, protocol string) {
+		item := &nodekeepv1.OpenPort{Owner: owner, Container: container, Port: uint32(port), Protocol: protocolNames[protocol], Reach: state.reach(port, protocol)}
+		for _, rule := range firewall.Admitting(rules, port, protocol) {
+			item.AllowedBy = append(item.AllowedBy, rule.Title)
+		}
+		ports = append(ports, item)
+	}
+	for _, container := range containers {
+		for _, port := range container.Ports {
+			add(container.Name, true, port.Number, port.Protocol)
+		}
+	}
+	for _, listener := range listeners {
+		add(listener.Program, false, listener.Port, listener.Protocol)
+	}
+	slices.SortFunc(ports, func(a, b *nodekeepv1.OpenPort) int {
+		return cmp.Or(cmp.Compare(a.GetPort(), b.GetPort()), cmp.Compare(a.GetProtocol(), b.GetProtocol()), strings.Compare(a.GetOwner(), b.GetOwner()))
+	})
+	return slices.CompactFunc(ports, func(a, b *nodekeepv1.OpenPort) bool {
+		return a.GetPort() == b.GetPort() && a.GetProtocol() == b.GetProtocol() && a.GetOwner() == b.GetOwner()
+	}), nil
+}
+
+var (
+	protocolNames = map[string]nodekeepv1.PortProtocol{"tcp": nodekeepv1.PortProtocol_PORT_PROTOCOL_TCP, "udp": nodekeepv1.PortProtocol_PORT_PROTOCOL_UDP}
+	sourceNames   = map[string]nodekeepv1.FirewallSource{
+		firewall.Home: nodekeepv1.FirewallSource_FIREWALL_SOURCE_HOME, firewall.Everyone: nodekeepv1.FirewallSource_FIREWALL_SOURCE_EVERYONE, firewall.Containers: nodekeepv1.FirewallSource_FIREWALL_SOURCE_CONTAINERS,
+	}
+)
+
+func ruleToProto(rule firewall.Rule) *nodekeepv1.FirewallRule {
+	item := &nodekeepv1.FirewallRule{
+		Id: rule.ID, Title: rule.Title, Block: rule.Block, Ports: firewall.PortsText(rule.Ports), Protocol: protocolNames[rule.Protocol], Source: sourceNames[rule.Source], Limited: rule.Limited,
+	}
+	if item.GetSource() == nodekeepv1.FirewallSource_FIREWALL_SOURCE_UNSPECIFIED {
+		item.Source, item.Address = nodekeepv1.FirewallSource_FIREWALL_SOURCE_ADDRESS, rule.Source
+	}
+	if !rule.Until.IsZero() {
+		item.EndTime = timestamppb.New(rule.Until)
+	}
+	return item
+}
+
+// readRule returns a rule as the user wants it, if it can be.
+func readRule(wanted *nodekeepv1.FirewallRule, needed []firewall.Rule) (firewall.Rule, error) {
+	rule := firewall.Rule{ID: wanted.GetId(), Title: text.Clean(wanted.GetTitle()), Block: wanted.GetBlock(), Limited: wanted.GetLimited()}
+	if rule.Title == "" {
+		return rule, fault.New("Enter a name.")
+	}
+	var err error
+	if rule.Ports, err = firewall.ParsePorts(wanted.GetPorts()); err != nil {
+		return rule, err
+	}
+	for name, protocol := range protocolNames {
+		if protocol == wanted.GetProtocol() {
+			rule.Protocol = name
+		}
+	}
+	for name, source := range sourceNames {
+		if source == wanted.GetSource() {
+			rule.Source = name
+		}
+	}
+	switch {
+	case wanted.GetSource() == nodekeepv1.FirewallSource_FIREWALL_SOURCE_ADDRESS:
+		if rule.Source, err = firewall.ParseSource(wanted.GetAddress()); err != nil {
+			return rule, err
+		}
+	case rule.Source == "":
+		return rule, fault.New("Choose who the rule is about.")
+	}
+	if wanted.GetEndTime() != nil {
+		rule.Until = wanted.GetEndTime().AsTime()
+	}
+	return rule, rule.Check(needed)
+}
+
+func (s *service) planSetFirewall(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
+	before, err := s.firewallState(ctx)
+	if err != nil {
+		return nil, err
+	}
+	after := before
+	if after.On = c.GetSetFirewall().GetOn(); before.On == after.On {
+		return nil, change.ErrNothing
+	}
+	plan := &change.Plan{Title: "Turn the firewall off", Summary: "The firewall lets everyone in.", Warnings: []string{"Everyone who reaches the node reaches all of its ports."}}
+	var others []string
+	if after.On {
+		plan.Title, plan.Summary = "Turn the firewall on", "The firewall lets in what a rule allows, and nothing else."
+		if plan.Warnings, err = s.closingPorts(ctx, after); err != nil {
+			return nil, err
+		}
+		if others, err = s.Firewall.Others(ctx); err != nil {
+			return nil, err
+		}
+	}
+	plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_SetFirewall{SetFirewall: &nodekeepv1.SetFirewall{On: before.On}}}
+	if len(others) > 0 {
+		plan.Undo = nil // Without them, the node would be more open than before.
+	}
+	if err := s.planFirewall(ctx, user, plan, before, after, after.On); err != nil {
+		return nil, err
+	}
+	for _, other := range others {
+		plan.Warnings = append(plan.Warnings, "Nodekeep turns "+other+" off. Its rules do not come along.")
+		plan.Steps = append(plan.Steps, change.Step{Title: "Turn off " + other, Do: func(ctx context.Context, _ *change.Run) error {
+			return s.Firewall.Turn(ctx, other, false)
+		}, Undo: func(ctx context.Context, _ *change.Run) error { return s.Firewall.Turn(ctx, other, true) }})
+	}
+	return plan, nil
+}
+
+// closingPorts says what nobody reaches any more with the firewall.
+func (s *service) closingPorts(ctx context.Context, state firewallState) ([]string, error) {
+	ports, err := s.openPorts(ctx, state)
+	if err != nil {
+		return nil, err
+	}
+	var warnings []string
+	for _, port := range ports {
+		if len(port.GetAllowedBy()) == 0 {
+			warnings = append(warnings, fmt.Sprintf("Nobody reaches port %d of %s any more, unless you allow it.", port.GetPort(), cmp.Or(port.GetOwner(), "a program")))
+		}
+	}
+	if len(warnings) > maxClosing {
+		warnings = append(warnings[:maxClosing], text.Count(len(warnings)-maxClosing, "more port closes", "more ports close")+".")
+	}
+	return warnings, nil
+}
+
+func (s *service) planSaveFirewallRule(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
+	before, err := s.firewallState(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rule, err := readRule(c.GetSaveFirewallRule().GetRule(), before.needed)
+	if err != nil {
+		return nil, err
+	}
+	after := before
+	after.Rules = slices.Clone(before.Rules)
+	plan := &change.Plan{Summary: "The rule holds."}
+	if !before.On {
+		plan.Summary = "The rule holds as soon as the firewall is on."
+	}
+	var old firewall.Rule
+	if rule.ID == "" {
+		if len(before.Rules) >= maxFirewallRules {
+			return nil, fault.Newf("There can be %d rules.", maxFirewallRules)
+		}
+		rule.ID = change.NewID()
+		after.Rules = append(after.Rules, rule)
+		plan.Title = "Add the rule " + rule.Title
+		plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveFirewallRule{RemoveFirewallRule: &nodekeepv1.RemoveFirewallRule{Id: rule.ID}}}
+	} else {
+		i, err := ruleIndex(before.Rules, rule.ID)
+		if err != nil {
+			return nil, err
+		}
+		old = before.Rules[i]
+		if reflect.DeepEqual(old, rule) {
+			return nil, change.ErrNothing
+		}
+		after.Rules[i] = rule
+		plan.Title, plan.Undo = "Change the rule "+old.Title, saveRule(old)
+	}
+	plan.Differences = ruleDifferences(old, rule)
+	if !rule.Block && rule.Source == firewall.Everyone {
+		plan.Warnings = []string{"Everyone also means the internet, if your router leads these ports to the node."}
+	}
+	return plan, s.planFirewall(ctx, user, plan, before, after, before.On && rule.Block)
+}
+
+func (s *service) planRemoveFirewallRule(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
+	before, err := s.firewallState(ctx)
+	if err != nil {
+		return nil, err
+	}
+	i, err := ruleIndex(before.Rules, c.GetRemoveFirewallRule().GetId())
+	if err != nil {
+		return nil, err
+	}
+	old, after := before.Rules[i], before
+	after.Rules = slices.Delete(slices.Clone(before.Rules), i, i+1)
+	old.ID = "" // The undo adds a new one.
+	plan := &change.Plan{Title: "Remove the rule " + old.Title, Summary: "The rule is gone.", Differences: ruleDifferences(old, firewall.Rule{}), Undo: saveRule(old)}
+	return plan, s.planFirewall(ctx, user, plan, before, after, false)
+}
+
+func saveRule(rule firewall.Rule) *nodekeepv1.Change {
+	return &nodekeepv1.Change{Change: &nodekeepv1.Change_SaveFirewallRule{SaveFirewallRule: &nodekeepv1.SaveFirewallRule{Rule: ruleToProto(rule)}}}
+}
+
+func ruleIndex(rules []firewall.Rule, id string) (int, error) {
+	i := slices.IndexFunc(rules, func(rule firewall.Rule) bool { return rule.ID == id })
+	if i < 0 {
+		return 0, fault.New("There is no such rule any more.")
+	}
+	return i, nil
+}
+
+// planFirewall completes the plan for other rules. With trial, they go back by themselves
+// unless the user still reaches the node.
+func (s *service) planFirewall(ctx context.Context, user store.User, plan *change.Plan, before, after firewallState, trial bool) error {
+	script := func(state firewallState) (string, error) {
+		if !state.On {
+			return "", nil
+		}
+		return s.Firewall.Script(ctx, state.all())
+	}
+	old, err := script(before)
+	if err != nil {
+		return err
+	}
+	new, err := script(after)
+	if err != nil {
+		return err
+	}
+	plan.Lines = text.Diff(old, new)
+	plan.Locks, plan.Topics = []string{networkLock}, []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_FIREWALL}
+
+	put := func(ctx context.Context, state firewallState) error {
+		s.firewallChange.Lock()
+		defer s.firewallChange.Unlock()
+		if err := store.Save(ctx, s.Store, user.Actor(), kindFirewall, nodeTarget, state.firewallConfig); err != nil {
+			return err
+		}
+		return s.Firewall.Apply(ctx, state.effective())
+	}
+	save := change.Step{Title: "Load the rules", Do: func(ctx context.Context, _ *change.Run) error { return put(ctx, after) }, Undo: func(ctx context.Context, _ *change.Run) error { return put(ctx, before) }}
+	if !after.On {
+		save.Title = "Save the rules"
+	}
+	if trial {
+		save.Title = "Keep the rules"
+		lifetime := s.Trial / firewallTrials
+		plan.Steps = append(plan.Steps, change.Step{
+			Title: "Load the rules, and wait for you", Disconnects: true,
+			Do:    func(ctx context.Context, _ *change.Run) error { return s.Firewall.Try(ctx, after.all(), !before.On) },
+			Undo:  func(ctx context.Context, _ *change.Run) error { return s.Firewall.Reset(ctx) },
+			Trial: &change.Trial{Question: "Do this page, your apps, and SSH still work?", Lifetime: lifetime},
+		})
+		plan.Warnings = append(plan.Warnings, "Everything goes back by itself unless you press Keep within "+text.Count(int(lifetime.Minutes()), "minute", "minutes")+".")
+	}
+	plan.Steps = append(plan.Steps, save)
+	plan.Expect(func(ctx context.Context) error {
+		now, err := s.firewallState(ctx)
+		if err == nil && !reflect.DeepEqual(now, before) {
+			err = errNetworkChanged
+		}
+		return err
+	})
+	return nil
+}
+
+func ruleDifferences(before, after firewall.Rule) []*nodekeepv1.Difference {
+	words := func(rule firewall.Rule) [6]string {
+		if rule.Title == "" {
+			return [6]string{}
+		}
+		all := [6]string{rule.Title, "Allow", cmp.Or(firewall.PortsText(rule.Ports), "all"), "", "", ""}
+		if rule.Block {
+			all[1] = "Block"
+		}
+		if rule.Protocol != "" {
+			all[2] += " " + strings.ToUpper(rule.Protocol)
+		}
+		switch rule.Source {
+		case firewall.Home:
+			all[3] = "Devices at home"
+		case firewall.Everyone:
+			all[3] = "Everyone"
+		case firewall.Containers:
+			all[3] = "Containers of this node"
+		default:
+			all[3] = rule.Source
+		}
+		if rule.Limited {
+			all[4] = firewall.Limit
+		}
+		if !rule.Until.IsZero() {
+			all[5] = text.When(rule.Until)
+		}
+		return all
+	}
+	old, new := words(before), words(after)
+	var items [][3]string
+	for i, label := range []string{"Name", "What it does", "Ports", "Who", "Limit for each address", "Ends"} {
+		items = append(items, [3]string{label, old[i], new[i]})
+	}
+	return differences(items...)
+}

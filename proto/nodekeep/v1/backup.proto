@@ -1,0 +1,171 @@
+syntax = "proto3";
+
+package nodekeep.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
+
+message GetBackupsRequest {}
+
+message GetBackupsResponse {
+  // Where the backups go. Absent if there are none.
+  BackupTarget target = 1;
+  // The node and all apps, and what is gone but has backups.
+  repeated BackupItem items = 2;
+  // How much space all backups need together.
+  uint64 stored_bytes = 3;
+  // Absent if the target does not say it.
+  optional uint64 free_bytes = 4;
+  // Why the backups could not be read the last time. Empty if they could.
+  string problem = 5;
+}
+
+// BackupTarget is where backups go.
+message BackupTarget {
+  oneof place {
+    BackupFolder folder = 1;
+    BackupServer server = 2;
+    BackupBucket bucket = 3;
+    // Address of a REST server of restic, such as "https://backup.example.net:8000/home".
+    string rest_url = 4;
+  }
+  // Such as "/nodekeep on Example Disk". Only in answers.
+  string title = 5;
+}
+
+message BackupFolder {
+  // UUID of the file system of a disk, which Nodekeep mounts while it needs it. Empty for a
+  // folder that the node has already.
+  string disk = 1;
+  // Path on the disk, or on the node.
+  string path = 2;
+}
+
+// BackupServer is a computer that speaks SFTP, as part of SSH.
+message BackupServer {
+  string host = 1;
+  // 22 if it is zero.
+  int32 port = 2;
+  string user = 3;
+  // Without a slash in front, it begins in the home directory of the user.
+  string path = 4;
+}
+
+// BackupBucket is one of a storage that speaks the protocol of Amazon S3.
+message BackupBucket {
+  // Such as "s3.example.net".
+  string endpoint = 1;
+  string name = 2;
+  string region = 3;
+  string path = 4;
+}
+
+// BackupItem is something that has backups of its own.
+message BackupItem {
+  // Name of the app, or "@node" for the node.
+  string name = 1;
+  string title = 2;
+  // Whether it is still here.
+  bool present = 3;
+  // The newest first.
+  repeated Backup backups = 4;
+  // Why there was no new backup the last time. Empty if there was one.
+  string problem = 5;
+  google.protobuf.Timestamp problem_time = 6;
+}
+
+message Backup {
+  string id = 1;
+  google.protobuf.Timestamp create_time = 2;
+  uint64 size_bytes = 3;
+  // Whether it was made before a change of the app.
+  bool before_change = 4;
+  // When Nodekeep has tested that it can be restored. Absent if it has not.
+  google.protobuf.Timestamp test_time = 5;
+  // What the test has found. Empty if the backup works.
+  string test_problem = 6;
+}
+
+message GetBackupOptionsRequest {}
+
+message GetBackupOptionsResponse {
+  // The key with which the node signs in at an SSH server, for its authorized_keys.
+  string public_key = 1;
+  // Disks that backups can go to.
+  repeated BackupDisk disks = 2;
+}
+
+message BackupDisk {
+  // UUID of its file system.
+  string id = 1;
+  // Such as "USB disk Example Portable".
+  string title = 2;
+  uint64 size_bytes = 3;
+}
+
+message GetBackupPartsRequest {
+  string app = 1;
+}
+
+message GetBackupPartsResponse {
+  repeated BackupPart parts = 1;
+}
+
+// BackupPart is a volume or a folder of an app. Its secrets and its compose.yaml are always
+// in the backup.
+message BackupPart {
+  // Name of the volume, or path of the folder.
+  string name = 1;
+  bool folder = 2;
+  // Whether the user wants no backup of it.
+  bool skipped = 3;
+  // Why Nodekeep cannot back it up. Empty if it can.
+  string problem = 4;
+}
+
+// SetBackupTarget says where backups go, or that there are none.
+message SetBackupTarget {
+  // Absent to stop backups. Those that exist stay where they are.
+  BackupTarget target = 1;
+  // Name of the user, or ID of the access key.
+  string user = 2;
+  // Password of the user, or the access key. Empty to keep the current one.
+  string password = 3 [debug_redact = true];
+  // Recovery key of the node that has made the backups which are there already, if it was
+  // another one.
+  string recovery_key = 4 [debug_redact = true];
+}
+
+// SkipBackupParts chooses what the backups of an app leave out.
+message SkipBackupParts {
+  string app = 1;
+  repeated string parts = 2;
+}
+
+// BackUp makes backups.
+message BackUp {
+  // Names of items. Empty for all of them.
+  repeated string items = 1;
+  // Whether to restore the backup whose last test was longest ago, for a test.
+  bool test = 2;
+}
+
+// TestBackup restores a backup to a place that nobody uses, and compares its files.
+message TestBackup {
+  // Empty for that item whose last test was longest ago.
+  string id = 1;
+}
+
+// RestoreApp brings back an app from a backup.
+message RestoreApp {
+  string id = 1;
+  // Whether the app from the backup starts next to the one of today, with another name.
+  bool beside = 2;
+}
+
+// RestoreNode makes a new node from the backups of another one. Only root can do that, with
+// nodekeepctl.
+message RestoreNode {
+  SetBackupTarget source = 1;
+}

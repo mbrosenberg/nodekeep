@@ -1,0 +1,212 @@
+package fake
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/command"
+)
+
+// Host runs programs like the node does, but Docker Compose starts its containers in the
+// fake engine, and nothing else happens. Only the check of a Compose file and the backups are
+// real.
+type Host struct {
+	Engine *Engine
+	// Root has the files of the node.
+	Root string
+	// Ansible tells that playbooks really run, on this computer. Otherwise, each of their
+	// tasks only says that it has changed something.
+	Ansible bool
+	// BrokenBackups tells that nothing can be restored from a backup.
+	BrokenBackups bool
+
+	mu sync.Mutex
+	// inputs are what programs in containers have got, by the name of the container.
+	inputs map[string][]string
+	// packages are the versions of those that a newer one exists for, by name.
+	packages map[string]string
+	// units are the states of the services that a test has changed, by name.
+	units map[string]unit
+	// shortened tells that the old lines of the log are gone.
+	shortened bool
+	// addresses are those of the node, with the length of the network.
+	addresses []string
+	// rules are what nftables has loaded.
+	rules string
+}
+
+// Inputs returns what programs in a container have read from their standard input.
+func (h *Host) Inputs(container string) []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return slices.Clone(h.inputs[container])
+}
+
+// Output implements [command.Runner].
+func (h *Host) Output(ctx context.Context, c command.Command) ([]byte, error) {
+	if slices.Contains(c.Args, "config") {
+		return command.Host{}.Output(ctx, c)
+	}
+	if isRestic(c) {
+		return command.Host{}.Output(ctx, c)
+	}
+	switch c.Args[0] {
+	case "nice":
+		return h.scan(c.Args)
+	case "umount":
+		return nil, unmount(c.Args[1])
+	case "ssh-keyscan":
+		return []byte("# " + c.Args[len(c.Args)-1] + "\n" + c.Args[len(c.Args)-1] + " ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEV4YW1wbGVFeGFtcGxlRXhhbXBsZUV4YW1wbGVFeGFt\n"), nil
+	case "apt-get", "dpkg-query", "needrestart":
+		return h.describePackages(c.Args)
+	case "sshd":
+		return h.sshSettings()
+	case "gpasswd", "groupadd", "groupdel", "mount":
+		return nil, h.administer(c.Args)
+	case "pam-auth-update":
+		return nil, h.updatePAM(c.Args)
+	case "nft":
+		return h.nft(c.Args, c.Stdin)
+	case "ss":
+		return []byte(listeners), nil
+	case "systemd-detect-virt":
+		return []byte("none\n"), nil
+	case "systemctl":
+		return h.systemctl(c.Args[1:])
+	case "journalctl":
+		return h.logSize(c.Args), nil
+	case "lsblk":
+		return []byte(disks), nil
+	case "smartctl":
+		return []byte(`{"smart_status":{"passed":true},"temperature":{"current":41},"nvme_smart_health_information_log":{"percentage_used":3}}`), nil
+	case "ip", "ping", "hostnamectl", "timedatectl":
+		return h.configure(c.Args)
+	}
+	if len(c.Args) > 3 && c.Args[1] == "exec" {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if h.inputs == nil {
+			h.inputs = map[string][]string{}
+		}
+		h.inputs[c.Args[3]] = append(h.inputs[c.Args[3]], c.Stdin)
+	}
+	return nil, nil
+}
+
+// Stream implements [command.Runner].
+func (h *Host) Stream(ctx context.Context, c command.Command, yield func(string)) error {
+	switch {
+	case h.BrokenBackups && isRestic(c) && slices.Contains(c.Args, "restore"):
+		return errors.New("the backup is damaged")
+	case isRestic(c) || isAnsible(c) && h.Ansible:
+		return command.Host{}.Stream(ctx, c, yield)
+	case isAnsible(c):
+		return play(c, yield)
+	case c.Args[0] == "journalctl":
+		return journal(ctx, c.Args, yield)
+	case c.Args[0] == "apt-get":
+		return h.install(c.Args, yield)
+	case c.Args[0] == "dpkg-repack":
+		return h.repack(c.Dir, c.Args[1:])
+	case len(c.Args) < 4:
+		return nil
+	case c.Args[1] == "pull":
+		h.Engine.add(c.Args[len(c.Args)-1])
+	case c.Args[1] == "build":
+		h.Engine.add(c.Args[slices.Index(c.Args, "--tag")+1])
+	}
+	if c.Args[1] != "compose" {
+		return nil
+	}
+	project := c.Args[3]
+	switch {
+	case slices.Contains(c.Args, "down"):
+		h.Engine.down(project, yield)
+	case slices.Contains(c.Args, "pull"):
+		yield("Image Pulled")
+	case slices.Contains(c.Args, "up"):
+		containers, err := h.resolve(ctx, c, project)
+		if err != nil {
+			return err
+		}
+		return h.Engine.up(project, containers, yield)
+	}
+	return nil
+}
+
+// isRestic reports whether a command makes or reads backups. apt has the name of the program
+// among its arguments too.
+func isRestic(c command.Command) bool {
+	return c.Args[0] == "nice" && slices.Contains(c.Args, "restic")
+}
+
+// resolve reads the files of a project like Docker Compose does.
+func (h *Host) resolve(ctx context.Context, c command.Command, project string) ([]*Container, error) {
+	c.Args = append(slices.Clone(c.Args[:slices.Index(c.Args, "up")]), "config", "--format", "json")
+	data, err := command.Host{}.Output(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	// Compose escapes the dollar signs of its answer.
+	data = bytes.ReplaceAll(data, []byte("$$"), []byte("$"))
+	var file struct {
+		Services map[string]json.RawMessage
+		Networks map[string]struct{ Name string }
+		Volumes  map[string]struct{ Name string }
+	}
+	if err := json.Unmarshal(data, &file); err != nil {
+		return nil, err
+	}
+	var containers []*Container
+	for name, config := range file.Services {
+		var service struct {
+			Image       string
+			Container   string `json:"container_name"`
+			Environment map[string]string
+			Labels      map[string]string
+			Networks    map[string]any
+			NetworkMode string `json:"network_mode"`
+			Memory      string `json:"mem_limit"`
+			Volumes     []struct{ Type, Source string }
+			Ports       []struct {
+				Target    int
+				Published string
+			}
+		}
+		if err := json.Unmarshal(config, &service); err != nil {
+			return nil, err
+		}
+		if service.Container == "" {
+			return nil, errors.New(name + " has no name for its container")
+		}
+		container := &Container{
+			Name: service.Container, Image: service.Image, Project: project, Service: name, Labels: service.Labels, Environment: service.Environment,
+			Memory: 64 << 20, Broken: strings.Contains(service.Image, "broken"), Ports: map[string]string{}, config: string(config),
+		}
+		if other, shared := strings.CutPrefix(service.NetworkMode, "service:"); shared {
+			container.config += string(file.Services[other]) // Compose creates both again.
+		}
+		container.Limit, _ = strconv.ParseUint(service.Memory, 10, 64)
+		for network := range service.Networks {
+			container.Networks = append(container.Networks, file.Networks[network].Name)
+		}
+		for _, port := range service.Ports {
+			container.Ports[port.Published] = strconv.Itoa(port.Target) + "/tcp"
+		}
+		for _, volume := range service.Volumes {
+			if volume.Type == "volume" {
+				container.Volumes = append(container.Volumes, file.Volumes[volume.Source].Name)
+			}
+		}
+		slices.Sort(container.Networks)
+		containers = append(containers, container)
+	}
+	slices.SortFunc(containers, func(a, b *Container) int { return strings.Compare(a.Name, b.Name) })
+	return containers, nil
+}

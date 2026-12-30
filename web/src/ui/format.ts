@@ -1,0 +1,61 @@
+import type { Timestamp } from '@bufbuild/protobuf/wkt'
+import { timestampDate } from '@bufbuild/protobuf/wkt'
+
+const time = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' })
+const seconds = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long' })
+const dayWithYear = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
+
+export const clock = (at: Timestamp) => time.format(timestampDate(at))
+export const clockWithSeconds = (at: Timestamp) => seconds.format(timestampDate(at))
+
+/** Returns "Today", "Yesterday", "Tomorrow", or the date. */
+export function dayOf(at: Timestamp, now = new Date()): string {
+  const date = timestampDate(at)
+  const midnight = (value: Date) => new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime()
+  const days = Math.round((midnight(date) - midnight(now)) / 86_400_000)
+  if (days === 0) return 'Today'
+  if (days === -1) return 'Yesterday'
+  if (days === 1) return 'Tomorrow'
+  return (date.getFullYear() === now.getFullYear() ? day : dayWithYear).format(date)
+}
+
+/** Returns for example "today 03:40". */
+export const when = (at: Timestamp) => {
+  const name = dayOf(at)
+  return `${/day|Tom/.test(name) ? name.toLowerCase() : name} ${clock(at)}`
+}
+
+export function duration(milliseconds: number): string {
+  const total = Math.max(0, Math.round(milliseconds / 1000))
+  if (total < 60) return `${total} s`
+  if (total < 3600) return `${Math.floor(total / 60)} min ${total % 60} s`
+  return `${Math.floor(total / 3600)} h ${Math.floor((total % 3600) / 60)} min`
+}
+
+const units = ['B', 'KB', 'MB', 'GB', 'TB']
+
+export function bytes(value: bigint | number): string {
+  let number = Number(value)
+  let unit = 0
+  while (number >= 1000 && unit < units.length - 1) {
+    number /= 1024
+    unit++
+  }
+  return `${number < 10 && unit > 0 ? number.toFixed(1) : Math.round(number)} ${units[unit]}`
+}
+
+export const count = (number: number, singular: string, plural = `${singular}s`) => `${number} ${number === 1 ? singular : plural}`
+
+/** The history records the subject of a user too. Nobody has to read it. */
+export const nameOf = (actor: string) => actor.replace(/ \([^()]*\)$/, '')
+
+/** Returns a round number that is not less than value. */
+export function ceiling(value: number): number {
+  if (value <= 0) return 1
+  const power = 10 ** Math.floor(Math.log10(value))
+  return [1, 2, 5, 10].map((step) => step * power).find((step) => step >= value) ?? value
+}
+
+/** Missing values count as zero. */
+export const sum = (values: (number | undefined)[]) => values.reduce<number>((total, value) => total + (value ?? 0), 0)

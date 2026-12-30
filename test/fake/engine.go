@@ -1,0 +1,663 @@
+package fake
+
+import (
+	"bufio"
+	"cmp"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"hash/fnv"
+	"io"
+	"maps"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+// Container is one container of the fake engine.
+type Container struct {
+	Name, Image, Project, Service string
+	Running, Paused               bool
+	pauses                        int
+	// Broken containers become unhealthy after each start.
+	Broken bool
+	Memory uint64
+	Limit  uint64
+	// OutOfMemory containers ended because of their limit.
+	OutOfMemory bool
+	Labels      map[string]string
+	Environment map[string]string
+	Networks    []string
+	Volumes     []string          // by name
+	Ports       map[string]string // the port of the container by that of the node
+	HostNetwork bool
+
+	id      string
+	started time.Time
+	cpu     uint64
+	lines   []string // of its log, with the time in front
+	config  string   // from which it was made
+}
+
+// created counts the containers, because no two have the same ID.
+var created atomic.Int64
+
+// ID returns the ID of the container, which a new name does not change.
+func (c *Container) ID() string { return cmp.Or(c.id, identifier(c.Name)) }
+
+func imageID(name string) string {
+	hash := fnv.New128a()
+	hash.Write([]byte(name))
+	return fmt.Sprintf("sha256:%x%x", hash.Sum(nil), hash.Sum(nil))
+}
+
+func identifier(name string) string {
+	return fmt.Sprintf("%x", name) + strings.Repeat("0", 64-2*len(name))
+}
+
+// Pauses returns how often the container has stood still.
+func (c *Container) Pauses() int { return c.pauses }
+
+func (c *Container) health() string {
+	switch {
+	case !c.Running:
+		return "none"
+	case time.Since(c.started) < 300*time.Millisecond:
+		return "starting"
+	case c.Broken:
+		return "unhealthy"
+	}
+	return "healthy"
+}
+
+func (c *Container) state() string {
+	if c.Paused {
+		return "paused"
+	}
+	if c.Running {
+		return "running"
+	}
+	return "exited"
+}
+
+func (c *Container) log(text string) {
+	c.lines = append(c.lines, time.Now().UTC().Format(time.RFC3339Nano)+" "+text)
+}
+
+func (c *Container) start() {
+	if c.id == "" {
+		c.id = identifier(fmt.Sprintf("%.20s-%d", c.Name, created.Add(1)))
+	}
+	c.Running, c.OutOfMemory, c.started = true, false, time.Now()
+	c.log("Listening on port 8080")
+}
+
+// Engine answers like the API of Docker.
+type Engine struct {
+	// pruned tells that nothing remains of builds.
+	pruned     bool
+	broken     string
+	mu         sync.Mutex
+	Containers []*Container
+	// Images are the names of images that no container has to use.
+	Images []string
+	// Volumes is a folder with one folder for each volume.
+	Volumes  string
+	networks map[string]bool   // whether it is internal, by name
+	execs    map[string]string // the container by the ID
+}
+
+// NewEngine returns an engine with the platform of Nodekeep, two apps, and a container that
+// nobody manages. Its volumes are in a folder.
+func NewEngine(volumes string) *Engine {
+	container := func(name, image, project, service string, memory uint64) *Container {
+		c := &Container{Name: name, Image: image, Project: project, Service: service, Memory: memory << 20, Limit: 512 << 20, Networks: []string{project + "_default"}, Volumes: []string{project + "_data"}}
+		c.start()
+		return c
+	}
+	e := &Engine{networks: map[string]bool{"nodekeep": false, "nodekeep-secrets": true, "photos-web": false, "recipes-web": false}, execs: map[string]string{}, Containers: []*Container{
+		container("traefik", "traefik:v3.8.3", "traefik", "traefik", 62),
+		container("coredns", "coredns/coredns:1.15.0", "coredns", "coredns", 28),
+		container("pocket-id", "ghcr.io/pocket-id/pocket-id:v3.5.0", "pocket-id", "pocket-id", 54),
+		container("openbao", "openbao/openbao:2.7.4", "openbao", "openbao", 148),
+		container("nodekeep-server", "nodekeep-server:1.0.0", "nodekeep", "nodekeep", 31),
+		container("photos-web", "ghcr.io/example/photos:2.4.0", "photos", "web", 180),
+		container("photos-db", "postgres:18.1", "photos", "db", 96),
+		container("recipes-web", "ghcr.io/example/recipes:1.9.2", "recipes", "web", 74),
+	}}
+	other := container("wiki", "ghcr.io/example/wiki:3.2.0", "", "", 40)
+	other.Volumes, other.Networks, other.Ports = []string{"old_wiki"}, []string{"bridge"}, map[string]string{"8088": "80/tcp"}
+	other.Environment = map[string]string{"WIKI_NAME": "Home $1", "WIKI_PASSWORD": "fake-wiki-password"}
+	e.Containers = append(e.Containers, other)
+	e.Images, e.Volumes = []string{"ghcr.io/example/photos:2.4.0", "ghcr.io/example/tools:0.3.0"}, volumes
+	e.Containers[0].Ports = map[string]string{"80": "80/tcp", "443": "443/tcp"}
+	e.Containers[3].Networks = []string{"nodekeep-secrets"}
+	e.Containers[5].log("GET /albums 200 in 12 ms")
+	e.Containers[5].log("ERROR cannot read the preview of album 7")
+	return e
+}
+
+// Break makes all containers with an image unhealthy that start from now on.
+func (e *Engine) Break(image string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.broken = image
+}
+
+// Attach gives a container a volume that no file mentions.
+func (e *Engine) Attach(container, volume string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	c := e.find(container)
+	c.Volumes = append(c.Volumes, volume)
+}
+
+// Settle lets every container finish its start.
+func (e *Engine) Settle() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, c := range e.Containers {
+		c.started = c.started.Add(-time.Second)
+	}
+}
+
+// Folder returns where the files of a volume are.
+func (e *Engine) Folder(volume string) string { return filepath.Join(e.Volumes, volume, "_data") }
+
+func (e *Engine) find(name string) *Container {
+	for _, c := range e.Containers {
+		if c.Name == name || c.ID() == name {
+			return c
+		}
+	}
+	return nil
+}
+
+// Find returns the container with a name.
+func (e *Engine) Find(name string) *Container {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.find(name)
+}
+
+// up starts the containers of a project, like Docker Compose does: only those that have
+// changed are new.
+func (e *Engine) up(project string, wanted []*Container, log func(string)) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, c := range wanted {
+		for _, volume := range c.Volumes {
+			if err := os.MkdirAll(e.Folder(volume), 0o750); err != nil {
+				return err
+			}
+		}
+		for _, network := range c.Networks {
+			if _, ok := e.networks[network]; !ok {
+				if !strings.HasPrefix(network, project+"_") {
+					return fmt.Errorf("network %s declared as external, but could not be found", network)
+				}
+				e.networks[network] = false
+			}
+		}
+		old := e.find(c.Name)
+		if old != nil && old.Project != project {
+			return fmt.Errorf("the container name %q is already in use", c.Name)
+		}
+		if old != nil && old.Running && old.config == c.config {
+			log("Container " + c.Name + " Running")
+			continue
+		}
+		image, _, _ := strings.Cut(c.Image, "@")
+		c.Broken = c.Broken || image == e.broken
+		c.start()
+		if old == nil {
+			e.Containers = append(e.Containers, c)
+			log("Container " + c.Name + " Created")
+		} else {
+			e.Containers[slices.Index(e.Containers, old)] = c
+			log("Container " + c.Name + " Recreated")
+		}
+		log("Container " + c.Name + " Started")
+	}
+	e.Containers = slices.DeleteFunc(e.Containers, func(c *Container) bool {
+		return c.Project == project && !slices.ContainsFunc(wanted, func(w *Container) bool { return w.Name == c.Name })
+	})
+	return nil
+}
+
+func (e *Engine) down(project string, log func(string)) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.Containers = slices.DeleteFunc(e.Containers, func(c *Container) bool {
+		if c.Project == project {
+			log("Container " + c.Name + " Removed")
+		}
+		return c.Project == project
+	})
+	maps.DeleteFunc(e.networks, func(name string, _ bool) bool { return strings.HasPrefix(name, project+"_") })
+}
+
+func respond(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(value)
+}
+
+func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	r.URL.Path = strings.TrimPrefix(r.URL.Path, "/v1.44")
+	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	for len(parts) < 3 {
+		parts = append(parts, "")
+	}
+	// These two last.
+	if parts[0] == "containers" && parts[2] == "logs" {
+		e.logs(w, r, parts[1])
+		return
+	}
+	if parts[0] == "exec" && parts[2] == "start" {
+		_, _ = io.Copy(io.Discard, r.Body)
+		e.terminal(w, parts[1])
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	switch {
+	case parts[0] == "build":
+		e.pruned = true
+		respond(w, http.StatusOK, map[string]any{"SpaceReclaimed": 310 << 20})
+	case parts[0] == "system":
+		e.usage(w, r.URL.Query().Get("type"))
+	case parts[0] == "volumes":
+		e.volume(w, r, parts[1])
+	case r.Method == http.MethodDelete && parts[0] == "images":
+		name := strings.TrimPrefix(r.URL.Path, "/images/")
+		if slices.ContainsFunc(e.Containers, func(c *Container) bool { return c.Image == name }) {
+			respond(w, http.StatusConflict, map[string]string{"message": "image is in use"})
+			return
+		}
+		e.Images = slices.DeleteFunc(e.Images, func(image string) bool { return image == name })
+		respond(w, http.StatusOK, []any{})
+	case r.Method == http.MethodDelete && parts[0] == "containers":
+		e.Containers = slices.DeleteFunc(e.Containers, func(c *Container) bool { return c.ID() == parts[1] })
+		w.WriteHeader(http.StatusNoContent)
+	case parts[0] == "info":
+		respond(w, http.StatusOK, map[string]any{"SecurityOptions": []string{"name=seccomp,profile=builtin", "name=no-new-privileges"}})
+	case parts[0] == "images":
+		name := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/images/"), "/json")
+		i := slices.IndexFunc(e.images(), func(image string) bool { return image == name || imageID(image) == name })
+		if i < 0 {
+			respond(w, http.StatusNotFound, map[string]string{"message": "no such image"})
+			return
+		}
+		image := e.images()[i]
+		digests := []string{}
+		if !strings.HasPrefix(image, "nodekeep") { // The others come from a registry.
+			digests = append(digests, "example/image@"+imageDigest(image))
+		}
+		respond(w, http.StatusOK, map[string]any{"Id": imageID(image), "RepoTags": tagsOf(image), "RepoDigests": digests, "Config": map[string]any{"Env": []string{"PATH=/usr/bin"}}})
+	case parts[0] == "networks":
+		e.network(w, r, parts[1], parts[2])
+	case parts[0] == "exec" && parts[2] == "json":
+		respond(w, http.StatusOK, map[string]any{"ID": parts[1], "Running": false})
+	case parts[0] == "exec" && parts[2] == "resize":
+		w.WriteHeader(http.StatusOK)
+	case parts[0] == "containers" && parts[1] == "json":
+		respond(w, http.StatusOK, e.list())
+	case parts[0] == "containers":
+		c := e.find(parts[1])
+		if c == nil {
+			respond(w, http.StatusNotFound, map[string]string{"message": "No such container"})
+			return
+		}
+		e.container(w, r, c, parts[2])
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+func (e *Engine) list() []map[string]any {
+	list := []map[string]any{}
+	for _, c := range e.Containers {
+		status := "Exited (0) 5 seconds ago"
+		if c.Running {
+			status = "Up 3 days (" + strings.Replace(c.health(), "starting", "health: starting", 1) + ")"
+		}
+		labels := map[string]string{}
+		maps.Copy(labels, c.Labels)
+		if c.Project != "" {
+			labels["com.docker.compose.project"], labels["com.docker.compose.service"] = c.Project, c.Service
+		}
+		mounts := []map[string]string{}
+		for _, volume := range c.Volumes {
+			mounts = append(mounts, map[string]string{"Type": "volume", "Name": volume})
+		}
+		ports := []map[string]any{}
+		for port, target := range c.Ports {
+			number, _ := strconv.Atoi(port)
+			_, protocol, _ := strings.Cut(target, "/")
+			ports = append(ports, map[string]any{"IP": "0.0.0.0", "PublicPort": number, "Type": protocol})
+		}
+		network := "bridge"
+		if c.HostNetwork {
+			network = "host"
+		}
+		list = append(list, map[string]any{
+			"ImageID": imageID(c.Image), "Mounts": mounts, "Ports": ports, "HostConfig": map[string]string{"NetworkMode": network},
+			"Id": c.ID(), "Names": []string{"/" + c.Name}, "Image": c.Image, "Created": 1790000000, "State": c.state(), "Status": status, "Labels": labels,
+		})
+	}
+	return list
+}
+
+// images returns the names of all images.
+func (e *Engine) images() []string {
+	images := slices.Clone(e.Images)
+	for _, c := range e.Containers {
+		images = append(images, c.Image)
+	}
+	slices.Sort(images)
+	return slices.Compact(images)
+}
+
+// tagsOf returns the name of an image, unless it has only a digest.
+func tagsOf(image string) []string {
+	if strings.Contains(image, "@") {
+		return []string{}
+	}
+	return []string{image}
+}
+
+// add stores an image that a program has downloaded or built.
+func (e *Engine) add(image string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if !slices.Contains(e.Images, image) {
+		e.Images = append(e.Images, image)
+	}
+}
+
+// image returns the name of an image by its ID.
+func (e *Engine) image(id string) string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, image := range e.images() {
+		if imageID(image) == id {
+			return image
+		}
+	}
+	return ""
+}
+
+func (e *Engine) usage(w http.ResponseWriter, kind string) {
+	images, volumes := []map[string]any{}, []map[string]any{}
+	if kind == "image" {
+		for i, name := range e.images() {
+			images = append(images, map[string]any{"Id": imageID(name), "RepoTags": tagsOf(name), "Created": 1790000000, "Size": (60 + 37*i) << 20, "SharedSize": 8 << 20})
+		}
+	} else if entries, err := os.ReadDir(e.Volumes); err == nil {
+		for i, entry := range entries {
+			volume := e.describe(entry.Name())
+			volume["UsageData"] = map[string]int{"Size": (3 + 41*i) << 20}
+			volumes = append(volumes, volume)
+		}
+	}
+	builds := []map[string]any{}
+	if !e.pruned {
+		builds = append(builds, map[string]any{"Size": 310 << 20})
+	}
+	respond(w, http.StatusOK, map[string]any{"Images": images, "Volumes": volumes, "BuildCache": builds, "LayersSize": len(e.images()) * 60 << 20})
+}
+
+func (e *Engine) describe(volume string) map[string]any {
+	project, _, _ := strings.Cut(volume, "_")
+	return map[string]any{
+		"Name": volume, "Driver": "local", "Mountpoint": e.Folder(volume), "CreatedAt": time.Unix(1790000000, 0),
+		"Labels": map[string]string{"com.docker.compose.project": project},
+	}
+}
+
+func (e *Engine) volume(w http.ResponseWriter, r *http.Request, name string) {
+	if name == "create" {
+		var body struct{ Name string }
+		if err := errors.Join(json.NewDecoder(r.Body).Decode(&body), os.MkdirAll(e.Folder(body.Name), 0o750)); err != nil {
+			respond(w, http.StatusInternalServerError, map[string]string{"message": err.Error()})
+			return
+		}
+		respond(w, http.StatusCreated, e.describe(body.Name))
+		return
+	}
+	if name == "" {
+		volumes := []map[string]any{}
+		entries, _ := os.ReadDir(e.Volumes)
+		for _, entry := range entries {
+			volumes = append(volumes, e.describe(entry.Name()))
+		}
+		respond(w, http.StatusOK, map[string]any{"Volumes": volumes})
+		return
+	}
+	if _, err := os.Stat(filepath.Join(e.Volumes, name)); err != nil {
+		respond(w, http.StatusNotFound, map[string]string{"message": "no such volume"})
+		return
+	}
+	if r.Method == http.MethodDelete {
+		_ = os.RemoveAll(filepath.Join(e.Volumes, name))
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	respond(w, http.StatusOK, e.describe(name))
+}
+
+func (e *Engine) network(w http.ResponseWriter, r *http.Request, name, action string) {
+	var body struct {
+		Name, Container string
+		Internal        bool
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	if name == "" {
+		networks := []map[string]any{}
+		for _, network := range slices.Sorted(maps.Keys(e.networks)) {
+			networks = append(networks, map[string]any{"Name": network, "Id": strings.TrimPrefix(imageID(network), "sha256:"), "Driver": "bridge", "Options": map[string]string{}})
+		}
+		respond(w, http.StatusOK, networks)
+		return
+	}
+	if name == "create" {
+		e.networks[body.Name] = body.Internal
+		respond(w, http.StatusCreated, map[string]string{"Id": body.Name})
+		return
+	}
+	if _, ok := e.networks[name]; !ok {
+		respond(w, http.StatusNotFound, map[string]string{"message": "network " + name + " not found"})
+		return
+	}
+	switch {
+	case r.Method == http.MethodDelete:
+		delete(e.networks, name)
+		w.WriteHeader(http.StatusNoContent)
+	case action == "connect":
+		if c := e.find(body.Container); c != nil {
+			c.Networks = append(c.Networks, name)
+		}
+		w.WriteHeader(http.StatusOK)
+	case action == "disconnect":
+		if c := e.find(body.Container); c != nil {
+			c.Networks = slices.DeleteFunc(c.Networks, func(n string) bool { return n == name })
+		}
+		w.WriteHeader(http.StatusOK)
+	default:
+		members := map[string]any{}
+		for _, c := range e.Containers {
+			if slices.Contains(c.Networks, name) {
+				members[c.ID()] = map[string]string{"Name": c.Name}
+			}
+		}
+		respond(w, http.StatusOK, map[string]any{"Name": name, "Internal": e.networks[name], "Containers": members})
+	}
+}
+
+func (e *Engine) container(w http.ResponseWriter, r *http.Request, c *Container, action string) {
+	switch action {
+	case "json":
+		networks, bindings, environment := map[string]any{}, map[string]any{}, []string{"PATH=/usr/bin"}
+		for i, name := range c.Networks {
+			networks[name] = map[string]string{"IPAddress": fmt.Sprintf("172.20.%d.2", i)}
+		}
+		for port, target := range c.Ports {
+			bindings[target] = []map[string]string{{"HostIp": "0.0.0.0", "HostPort": port}}
+		}
+		for name, value := range c.Environment {
+			environment = append(environment, name+"="+value)
+		}
+		exitCode := 0
+		if c.OutOfMemory {
+			exitCode = 137
+		}
+		failures := 0
+		if c.Broken {
+			failures = 3
+		}
+		mounts := []map[string]any{}
+		for _, volume := range c.Volumes {
+			mounts = append(mounts, map[string]any{"Type": "volume", "Name": volume, "Source": e.Folder(volume), "Destination": "/data", "RW": true})
+		}
+		respond(w, http.StatusOK, map[string]any{
+			"Image": imageID(c.Image), "RestartCount": 0,
+			"State":           map[string]any{"Status": c.state(), "ExitCode": exitCode, "OOMKilled": c.OutOfMemory, "StartedAt": c.started, "Health": map[string]any{"Status": c.health(), "FailingStreak": failures}},
+			"Config":          map[string]any{"Image": c.Image, "User": "1000", "Env": environment},
+			"HostConfig":      map[string]any{"Memory": c.Limit, "RestartPolicy": map[string]string{"Name": "unless-stopped"}, "PortBindings": bindings, "NetworkMode": "bridge"},
+			"Mounts":          mounts,
+			"NetworkSettings": map[string]any{"Networks": networks},
+		})
+	case "stats":
+		c.cpu += c.Memory
+		respond(w, http.StatusOK, map[string]any{
+			"read":         time.Now(),
+			"memory_stats": map[string]any{"usage": c.Memory, "limit": c.Limit},
+			"cpu_stats":    map[string]any{"cpu_usage": map[string]any{"total_usage": c.cpu}},
+		})
+	case "exec":
+		id := identifier(fmt.Sprintf("exec-%d", len(e.execs)+1))
+		e.execs[id] = c.Name
+		respond(w, http.StatusCreated, map[string]string{"Id": id})
+	case "rename":
+		c.Name = r.URL.Query().Get("name")
+		w.WriteHeader(http.StatusNoContent)
+	case "pause":
+		c.Paused, c.pauses = true, c.pauses+1
+		w.WriteHeader(http.StatusNoContent)
+	case "unpause":
+		c.Paused, c.started = false, time.Now()
+		w.WriteHeader(http.StatusNoContent)
+	case "restart", "start", "stop":
+		if c.Paused && action == "start" {
+			respond(w, http.StatusConflict, map[string]string{"message": "cannot start a paused container, try unpause instead"})
+			return
+		}
+		if action == "stop" {
+			c.Running = false
+			c.log("Shutting down")
+		} else {
+			c.start()
+		}
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		w.WriteHeader(http.StatusNotFound)
+	}
+}
+
+// logs sends the log of a container in frames, and what is new if the client wants that.
+func (e *Engine) logs(w http.ResponseWriter, r *http.Request, name string) {
+	tail, _ := strconv.Atoi(r.URL.Query().Get("tail"))
+	next := -1
+	for {
+		e.mu.Lock()
+		c := e.find(name)
+		if c == nil {
+			e.mu.Unlock()
+			if next < 0 {
+				respond(w, http.StatusNotFound, map[string]string{"message": "No such container"})
+			}
+			return
+		}
+		if next < 0 {
+			next = max(0, len(c.lines)-tail)
+		}
+		lines := slices.Clone(c.lines[min(next, len(c.lines)):])
+		running := c.Running
+		e.mu.Unlock()
+		next += len(lines)
+		for _, line := range lines {
+			frame := binary.BigEndian.AppendUint32([]byte{1, 0, 0, 0}, uint32(len(line)+1)) //nolint:gosec // Short.
+			_, _ = w.Write(append(append(frame, line...), '\n'))
+		}
+		if r.URL.Query().Get("follow") != "1" || !running {
+			return
+		}
+		_ = http.NewResponseController(w).Flush()
+		select {
+		case <-r.Context().Done():
+			return
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+}
+
+// terminal is a shell that knows exit, and repeats everything else.
+func (e *Engine) terminal(w http.ResponseWriter, id string) {
+	e.mu.Lock()
+	name, ok := e.execs[id]
+	e.mu.Unlock()
+	if !ok {
+		http.Error(w, `{"message":"No such exec instance"}`, http.StatusNotFound)
+		return
+	}
+	conn, stream, err := http.NewResponseController(w).Hijack()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	defer conn.Close()
+	shell(conn, stream.Reader, name)
+}
+
+func shell(conn net.Conn, input *bufio.Reader, name string) {
+	prompt := name + ":/$ "
+	fmt.Fprintf(conn, "HTTP/1.1 101 UPGRADED\r\nContent-Type: application/vnd.docker.raw-stream\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\n%s", prompt)
+	var line []byte
+	for {
+		b, err := input.ReadByte()
+		switch {
+		case err != nil:
+			return
+		case b == '\r':
+			command := strings.TrimSpace(string(line))
+			line = nil
+			fmt.Fprint(conn, "\r\n")
+			switch {
+			case command == "exit":
+				return
+			case strings.HasPrefix(command, "echo "):
+				fmt.Fprint(conn, strings.TrimPrefix(command, "echo ")+"\r\n")
+			case command != "":
+				fmt.Fprint(conn, "sh: "+command+": not found\r\n")
+			}
+			fmt.Fprint(conn, prompt)
+		case b == 0x7f:
+			if len(line) > 0 {
+				line = line[:len(line)-1]
+				fmt.Fprint(conn, "\b \b")
+			}
+		default:
+			line = append(line, b)
+			_, _ = conn.Write([]byte{b})
+		}
+	}
+}

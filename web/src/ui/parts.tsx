@@ -1,0 +1,265 @@
+import { Link, type LinkProps } from '@tanstack/react-router'
+import { type ReactNode, useState } from 'react'
+import { messageOf } from '../api'
+import { Button } from './action'
+import { Icon } from './icons'
+import type { Tab } from './sections'
+import { type Tone, toneTexts } from './tone'
+
+interface PageProps {
+  title: string
+  /** What the page is for, in one sentence. */
+  text?: string
+  /** What the path calls the page, if that is not the title. */
+  name?: string
+  /** The pages above this one. */
+  path?: { title: string; link: LinkProps }[]
+  status?: ReactNode
+  actions?: ReactNode
+  children: ReactNode
+}
+
+export function Page({ title, text, name, path, status, actions, children }: PageProps) {
+  return (
+    <>
+      <title>{`${title} · Nodekeep`}</title>
+      {path && (
+        <nav aria-label="Path" className="flex items-center gap-2">
+          {path.map((step) => (
+            <span key={step.title} className="text-muted flex items-center gap-2">
+              <Link {...step.link} className="hover:text-ink py-1.5">
+                {step.title}
+              </Link>
+              <Icon name="arrow" size={14} />
+            </span>
+          ))}
+          <span aria-current="page">{name ?? title}</span>
+        </nav>
+      )}
+      <header className="flex flex-wrap items-center gap-x-6 gap-y-3">
+        <div className="min-w-0 flex-1 basis-60">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <h1 className="text-[26px] leading-tight tracking-tight text-balance">{title}</h1>
+            {status}
+          </div>
+          {text && <p className="text-muted font-sans">{text}</p>}
+        </div>
+        {actions && <div className="flex flex-wrap items-center gap-3">{actions}</div>}
+      </header>
+      {children}
+    </>
+  )
+}
+
+/** The parts of a page that has several. counts says how much there is in one, by its title. */
+export function Tabs({ label, tabs, counts = {} }: { label: string; tabs: Tab[]; counts?: Record<string, number | undefined> }) {
+  return (
+    <nav aria-label={label} className="border-line -mt-1 flex gap-6 overflow-x-auto border-b">
+      {tabs.map((tab) => (
+        <Link
+          key={tab.title}
+          {...tab.link}
+          activeOptions={{ exact: true }}
+          className="text-muted hover:text-ink -mb-px border-b-2 border-transparent py-2 whitespace-nowrap max-md:py-3"
+          activeProps={{ className: 'border-primary! text-ink! font-semibold' }}
+        >
+          {counts[tab.title] ? `${tab.title} (${counts[tab.title]})` : tab.title}
+        </Link>
+      ))}
+    </nav>
+  )
+}
+
+/** Two parts next to each other, of which the first is the wider one. */
+export function Columns({ children, side }: { children: ReactNode; side: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-start gap-x-8 gap-y-6">
+      <div className="flex min-w-0 flex-[7_1_460px] flex-col gap-6 max-md:basis-full">{children}</div>
+      <div className="flex min-w-0 flex-[4_1_300px] flex-col gap-6 max-md:basis-full">{side}</div>
+    </div>
+  )
+}
+
+/** The lines of a file that differ. */
+export function Difference({ lines }: { lines: string[] }) {
+  return (
+    <pre aria-label="Lines that differ" tabIndex={0} className="border-line bg-log max-h-[60vh] overflow-auto rounded-[10px] border py-2.5 font-mono text-[12.5px]">
+      {lines.map((line, index) => (
+        <div key={index} className={`px-4 ${line.startsWith('+') ? 'text-good' : line.startsWith('-') ? 'text-critical' : 'text-muted pt-2 first:pt-0'}`}>
+          {line}
+        </div>
+      ))}
+    </pre>
+  )
+}
+
+export function Section({ title, note, actions, children }: { title: string; note?: ReactNode; actions?: ReactNode; children: ReactNode }) {
+  return (
+    <section aria-label={title} className="flex min-w-0 flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <h2 className="text-sm">{title}</h2>
+        {note && <span className="text-muted">{note}</span>}
+        {actions && <div className="ml-auto flex gap-3">{actions}</div>}
+      </div>
+      {children}
+    </section>
+  )
+}
+
+/** What something is, and the button for it. */
+export function Item({ title, action, children }: { title: ReactNode; action?: ReactNode; children?: ReactNode }) {
+  return (
+    <div className="card flex flex-wrap items-center gap-x-5 gap-y-3 px-4 py-3">
+      <div className="min-w-0 flex-1 basis-60">
+        <p>{title}</p>
+        {children && <p className="text-muted font-sans">{children}</p>}
+      </div>
+      {action}
+    </div>
+  )
+}
+
+/** Lines of a card, separated from each other. */
+export function Lines({ children }: { children: ReactNode }) {
+  return <div className="card [&>*+*]:border-line [&>*+*]:border-t">{children}</div>
+}
+
+/** Names on the left, and what they mean on the right. */
+export function Facts({ facts }: { facts: [string, ReactNode][] }) {
+  return (
+    <dl className="card [&>*+*]:border-line [&>*+*]:border-t">
+      {facts.map(([name, value]) => (
+        <div key={name} className="grid grid-cols-[minmax(90px,1fr)_2fr] items-center gap-3 px-4 py-2.5">
+          <dt className="text-muted">{name}</dt>
+          <dd className="min-w-0 font-sans break-words">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+const dots: Record<Tone, string> = {
+  good: 'bg-good', running: 'bg-running', critical: 'bg-critical', high: 'bg-high', medium: 'bg-medium', muted: 'bg-muted',
+}
+
+export function Status({ tone, children }: { tone: Tone; children: ReactNode }) {
+  return (
+    <span className={`inline-flex items-center gap-2 whitespace-nowrap ${toneTexts[tone]}`}>
+      <span aria-hidden="true" className={`size-2 rounded-full ${dots[tone]}`} />
+      {children}
+    </span>
+  )
+}
+
+/** How much of a limit is used, from 0 to 1. A mere share of something is never too much. */
+export function Meter({ value, label, share }: { value: number; label: string; share?: boolean }) {
+  const percent = Math.round(Math.min(1, Math.max(0, value)) * 100)
+  return (
+    <div role="meter" aria-label={label} aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} className="bg-soft h-1 w-full max-w-24 rounded-sm">
+      <div className={`h-1 rounded-sm ${percent >= 90 && !share ? 'bg-critical' : 'bg-primary'}`} style={{ width: `${percent}%` }} />
+    </div>
+  )
+}
+
+export interface Column<T> {
+  title: string
+  cell: (row: T) => ReactNode
+  /** Leaves the column out on a phone. */
+  wide?: boolean
+}
+
+interface TableProps<T> {
+  label: string
+  columns: Column<T>[]
+  rows: T[]
+  rowKey: (row: T) => string
+  /** What to say if there are no rows. */
+  empty: ReactNode
+}
+
+/** How many rows a table shows at first. */
+const pageLength = 100
+
+/** A table that turns into a list on a phone. */
+export function Table<T>({ label, columns, rows, rowKey, empty }: TableProps<T>) {
+  const [length, setLength] = useState(pageLength)
+  if (rows.length === 0) return <Empty>{empty}</Empty>
+  return (
+    <>
+      <div className="card overflow-x-auto!">
+        <table aria-label={label} className="w-full max-md:block">
+          <thead className="max-md:hidden">
+            <tr className="bg-raised text-muted text-left text-xs">
+              {columns.map((column) => (
+                <th key={column.title} scope="col" className="px-3.5 py-2 font-medium">
+                  {column.title || <span className="sr-only">Actions</span>}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="max-md:block">
+            {rows.slice(0, length).map((row) => (
+              <tr key={rowKey(row)} className="border-line max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-4 max-md:gap-y-1 max-md:border-b max-md:px-4 max-md:py-3 max-md:last:border-b-0 md:border-t">
+                {columns.map((column, index) => {
+                  const Cell = index === 0 ? 'th' : 'td'
+                  return (
+                    <Cell
+                      key={column.title}
+                      scope={index === 0 ? 'row' : undefined}
+                      className={`text-left align-middle font-normal md:px-3.5 md:py-2 ${index === 0 ? 'max-md:flex-1 max-md:basis-40' : ''} ${column.wide ? 'max-md:hidden' : ''}`}
+                    >
+                      {column.cell(row)}
+                    </Cell>
+                  )
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {rows.length > length && <Button word="Show more" className="self-center" onClick={() => setLength(length + pageLength)} />}
+    </>
+  )
+}
+
+export function Empty({ children }: { children: ReactNode }) {
+  return <p className="card text-muted px-4 py-6 font-sans">{children}</p>
+}
+
+const notes = { critical: 'border-critical bg-critical-bg', high: 'border-high bg-high-bg', calm: 'border-line bg-surface', good: 'border-primary bg-raised' }
+
+/** Something that the user has to know, with what to do about it. */
+export function Note({ title, children, action, tone = 'critical' }: { title: string; children?: ReactNode; action?: ReactNode; tone?: keyof typeof notes }) {
+  return (
+    <div className={`${notes[tone]} flex flex-wrap items-center gap-x-5 gap-y-3 rounded-[10px] border px-4 py-3.5 font-sans`}>
+      <div className="min-w-0 flex-1 basis-80">
+        <p className="text-sm font-semibold">{title}</p>
+        {children && <div className="text-muted">{children}</div>}
+      </div>
+      {action && <div className="flex flex-wrap gap-3">{action}</div>}
+    </div>
+  )
+}
+
+interface Loaded<T> {
+  data: T | undefined
+  error: unknown
+  refetch: () => unknown
+}
+
+/** Shows data once it is there, and what is wrong if it cannot be loaded. */
+export function Load<T>({ from, children }: { from: Loaded<T>; children: (data: T) => ReactNode }) {
+  if (from.data !== undefined) return children(from.data)
+  if (from.error) {
+    return (
+      <Note title="This cannot be loaded" action={<Button word="Try again" onClick={() => from.refetch()} />}>
+        {messageOf(from.error)}
+      </Note>
+    )
+  }
+  return (
+    <p role="status" className="text-muted">
+      Loading
+    </p>
+  )
+}

@@ -1,0 +1,50 @@
+syntax = "proto3";
+
+package nodekeep.v1;
+
+option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
+
+// JobSettings are what the user decides about a job.
+message JobSettings {
+  string title = 1;
+  bool on = 2;
+  Schedule schedule = 3;
+  // Name of the playbook. Empty for a job that comes with Nodekeep.
+  string playbook = 4;
+  // Values for the variables of the playbook. The others keep theirs.
+  map<string, string> variables = 5;
+}
+
+// Schedule says when a job starts.
+message Schedule {
+  oneof when {
+    // Every so many hours, counted from midnight.
+    int32 every_hours = 1;
+    TimeOfDay daily = 2;
+    // Name of an app. The job starts when Nodekeep has found a new version of it.
+    string new_version_of = 3;
+  }
+}
+
+message TimeOfDay {
+  // Such as "03:00".
+  string time = 1;
+  // Days of the week from 0 for Sunday to 6. Empty for all of them.
+  repeated int32 days = 2;
+}
+
+// SaveJob adds a job or changes one.
+message SaveJob {
+  // Empty for a new one.
+  string name = 1;
+  JobSettings settings = 2;
+}
+
+message RemoveJob {
+  string name = 1;
+}
+
+// RunJob starts a job now.
+message RunJob {
+  string name = 1;
+}

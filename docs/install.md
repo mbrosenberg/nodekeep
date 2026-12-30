@@ -1,0 +1,116 @@
+# Install Nodekeep
+
+Nodekeep runs on Debian 13 with a 64-bit processor (arm64 or amd64), such as a Raspberry Pi 4 or 5 with 2 GB of memory. Use a new system: Nodekeep takes over Docker, DNS, the firewall, and the ports 80 and 443. There is no way to remove it other than to install Debian again.
+
+Version 1 cannot take over a node with version 0. Install it on a new system, and add your apps there.
+
+## Before you start
+
+1. **A domain.** Passkeys need a real domain with HTTPS. Nodekeep uses one name below it for each app, such as `photos.home.example.dev`.
+2. **A way to get a certificate.** Choose one:
+
+   | Method | What you need | Good for |
+   | --- | --- | --- |
+   | `dns` | An API token of your DNS provider: Cloudflare, DigitalOcean, DuckDNS, Gandi, Hetzner, Infomaniak, or Njalla | Nodes that nobody reaches from the internet. Recommended. |
+   | `https` | Port 443 of your router leads to the node | Domains at any other provider |
+   | `own` | You install the authority of the node on each device | Tests |
+
+3. **A fixed address.** Let your router always give the node the same address. You can also set a fixed one later, under Nodes.
+
+## Install
+
+Run this on the node:
+
+```bash
+curl -fsSLO https://github.com/mbrosenberg/nodekeep/releases/latest/download/install.sh
+```
+
+```bash
+sudo bash install.sh
+```
+
+The script compares the checksum of the release, installs three programs and one service, and starts the setup. The setup asks for the domain and the certificate. It then installs Docker and the platform, and ends with a link. If it stops, run `sudo nodekeepctl setup` again: it continues where it stopped.
+
+To answer the questions in advance, for example in a script:
+
+```bash
+sudo bash install.sh -- --domain home.example.dev --name "Alex Example" --certificate dns --email alex@example.com --dns-provider cloudflare --dns-token-file /root/dns-token
+```
+
+## Use it at home
+
+Set the address of the node as the DNS server in your router. All devices then find `nodekeep.home.example.dev`. Without that, add these records at your DNS provider, both with the address of the node at home: `home.example.dev` and `*.home.example.dev`.
+
+Open the link from the end of the setup, and add a passkey. It works once, for 24 hours. From then on, you sign in at `https://nodekeep.home.example.dev`.
+
+## Add your apps
+
+Under Apps, `Add app` takes a repository on GitHub, an image, or a Compose file. [Apps](apps.md) says what a good one looks like, and how it gets its secrets.
+
+## Let others in
+
+Under People, add everyone who uses your apps, and choose their groups. Nodekeep shows a link and a QR code for the first passkey. The address of an app says which groups can open it, and Nodekeep asks for a sign-in in front of it. [Apps](apps.md) explains how an app learns who the visitor is.
+
+Everyone finds their apps at `https://nodekeep.home.example.dev`. Only administrators see more there.
+
+## Reach it from the internet
+
+An app is reachable from the internet once three things are true:
+
+1. **Its address allows it.** Turn on "Reachable from the internet" for the address under Routing.
+2. **Your router forwards port 443** (TCP) to the node. Nodekeep cannot do this for you.
+3. **The name leads to your router.** Under Routing, "Domain and certificate", Nodekeep can keep this record current at Cloudflare. At any other provider, add an A record for `*.home.example.dev` with the public address of your router.
+
+Everything else stays at home, also when somebody knows its name.
+
+## Set up backups
+
+Under Backups, choose where they go. A disk on the node is the simplest place, but only a place outside of your home survives a fire or a thief.
+
+Nodekeep then shows the **recovery key**. Keep it somewhere else than on this node, for example in a password manager or on paper. Nobody can open the backups without it, not even you.
+
+If you want nobody who breaks into the node to be able to delete the backups, use a [REST server of restic](https://github.com/restic/rest-server) with `--append-only`. It keeps all backups, so make space there from time to time.
+
+## Get messages
+
+Under Settings, choose whether Nodekeep reaches you on the phone, by email, or both. For the phone, install the app [ntfy](https://ntfy.sh), and subscribe to the address that Nodekeep shows. `Test` sends a message.
+
+## Update Nodekeep
+
+Nodekeep looks for a new version once a day. `Update` under Settings installs it. If the new version does not work on your node, the old one comes back by itself. Your apps go on meanwhile.
+
+## Move to another node, or replace a broken one
+
+Install Debian 13 on the new one, and run:
+
+```bash
+curl -fsSLO https://github.com/mbrosenberg/nodekeep/releases/latest/download/install.sh
+```
+
+```bash
+sudo bash install.sh --restore
+```
+
+It asks where the backups are, and for the recovery key. Then it brings back everything: settings, people with their passkeys, secrets, and all apps with their data. Turn off the old node before. If the new one has another address at home, change it in your router too, where it is the DNS server and the target of port 443.
+
+## Look after the node
+
+Under Nodes, you change its name, time zone, and address, add keys for SSH, restart its services, read its log, see the health of its disks, and make space. Restart and shut it down there too. Only the power button brings it back after `Shut down`.
+
+## If something does not work
+
+Sign in to the node with SSH and run:
+
+```bash
+sudo nodekeepctl doctor
+```
+
+It names each part that does not work, and how to read its log.
+
+If you have lost all your passkeys, let the node make a link for a new one:
+
+```bash
+sudo nodekeepctl passkey
+```
+
+It works for everyone who has an account: add their user name. A second passkey on another device keeps you from needing this. Add it at `https://id.home.example.dev`.

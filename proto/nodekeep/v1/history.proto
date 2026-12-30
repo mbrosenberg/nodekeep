@@ -1,0 +1,38 @@
+syntax = "proto3";
+
+package nodekeep.v1;
+
+import "google/protobuf/timestamp.proto";
+import "nodekeep/v1/change.proto";
+
+option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
+
+message ListHistoryRequest {
+  // At most 200. Zero means 50.
+  uint32 page_size = 1;
+  // next_page_token of the previous page.
+  string page_token = 2;
+  // Only entries whose text or actor contains this.
+  string query = 3;
+}
+
+message ListHistoryResponse {
+  repeated HistoryEntry entries = 1;
+  // Empty if there are no older entries.
+  string next_page_token = 2;
+  // Why the log cannot be trusted. Empty if nobody has altered it.
+  string integrity_problem = 3;
+}
+
+// HistoryEntry is something that a user or a job did, or tried to do.
+message HistoryEntry {
+  google.protobuf.Timestamp time = 1;
+  string actor = 2;
+  // For example "Signed in".
+  string title = 3;
+  string detail = 4;
+  // Whether Nodekeep refused it.
+  bool denied = 5;
+  // The run that the entry is about, if any.
+  Run run = 6;
+}

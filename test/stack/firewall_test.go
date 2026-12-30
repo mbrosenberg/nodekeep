@@ -1,0 +1,190 @@
+package stack
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
+)
+
+func (b *browser) firewall() *nodekeepv1.GetFirewallResponse {
+	b.Helper()
+	response, err := b.api.GetFirewall(b.Context(), connect.NewRequest(&nodekeepv1.GetFirewallRequest{}))
+	if err != nil {
+		b.Fatal(err)
+	}
+	return response.Msg
+}
+
+func (b *browser) open(port uint32) *nodekeepv1.OpenPort {
+	b.Helper()
+	for _, open := range b.firewall().GetPorts() {
+		if open.GetPort() == port {
+			return open
+		}
+	}
+	b.Errorf("nothing waits at port %d", port)
+	return nil
+}
+
+func (b *browser) allowedBy(port uint32) []string {
+	b.Helper()
+	return b.open(port).GetAllowedBy()
+}
+
+func setFirewall(on bool) *nodekeepv1.Change {
+	return &nodekeepv1.Change{Change: &nodekeepv1.Change_SetFirewall{SetFirewall: &nodekeepv1.SetFirewall{On: on}}}
+}
+
+func saveRule(rule *nodekeepv1.FirewallRule) *nodekeepv1.Change {
+	return &nodekeepv1.Change{Change: &nodekeepv1.Change_SaveFirewallRule{SaveFirewallRule: &nodekeepv1.SaveFirewallRule{Rule: rule}}}
+}
+
+func TestFirewall(t *testing.T) {
+	s, b := admin(t)
+	if b.firewall().GetOn() || s.Host.Rules() != "" {
+		t.Fatal("the firewall is on")
+	}
+	if got := b.allowedBy(443); !slices.Equal(got, []string{"Nodekeep and your apps"}) {
+		t.Errorf("port 443 is allowed by %v", got)
+	}
+
+	// Nobody presses Keep.
+	plan := b.plan(setFirewall(true))
+	if !slices.ContainsFunc(plan.GetWarnings(), func(warning string) bool { return strings.Contains(warning, "port 8088 of wiki") }) {
+		t.Errorf("warnings = %v", plan.GetWarnings())
+	}
+	if run, _ := b.follow(b.begin(plan)); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || s.Host.Rules() != "" || b.firewall().GetOn() {
+		t.Errorf("without an answer, the firewall stays: %v", run)
+	}
+
+	if run, _ := b.keep(b.begin(b.plan(setFirewall(true)))); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED {
+		t.Fatalf("run = %v", run)
+	}
+	state := b.firewall()
+	if !state.GetOn() || len(state.GetRefused()) != 2 || state.GetRules()[0].GetConnections() != 12 || !strings.Contains(s.Host.Rules(), "ct original proto-dst { 22 }") {
+		t.Errorf("firewall = %v", state)
+	}
+
+	if got := b.open(8088).GetReach(); got != nodekeepv1.Reach_REACH_CONTAINERS {
+		t.Errorf("port 8088 can be reached from %v", got)
+	}
+
+	added := b.must(saveRule(&nodekeepv1.FirewallRule{Title: "Old wiki", Ports: "8088", Protocol: nodekeepv1.PortProtocol_PORT_PROTOCOL_TCP, Source: nodekeepv1.FirewallSource_FIREWALL_SOURCE_HOME, EndTime: timestamppb.New(time.Now().Add(time.Hour))}))
+	if got := b.allowedBy(8088); !slices.Equal(got, []string{"Old wiki"}) || !strings.Contains(s.Host.Rules(), "{ 8088 }") {
+		t.Errorf("port 8088 is allowed by %v", got)
+	}
+	if got := b.open(8088).GetReach(); got != nodekeepv1.Reach_REACH_HOME {
+		t.Errorf("port 8088 can be reached from %v", got)
+	}
+	rules := b.firewall().GetRules()
+	rule := rules[len(rules)-1]
+	rule.Source, rule.Address = nodekeepv1.FirewallSource_FIREWALL_SOURCE_ADDRESS, "192.168.1.44"
+	changed := b.must(saveRule(rule))
+	if !strings.Contains(s.Host.Rules(), "ip saddr 192.168.1.44 meta l4proto tcp ct original proto-dst { 8088 }") {
+		t.Errorf("rules = %s", s.Host.Rules())
+	}
+	b.undo(changed)
+	b.undo(added)
+	if strings.Contains(s.Host.Rules(), "8088") {
+		t.Error("the rule is still there")
+	}
+
+	for want, change := range map[string]*nodekeepv1.Change{
+		"Nobody would reach": saveRule(&nodekeepv1.FirewallRule{Title: "Web", Block: true, Ports: "443", Source: nodekeepv1.FirewallSource_FIREWALL_SOURCE_HOME}),
+		"is not a port":      saveRule(&nodekeepv1.FirewallRule{Title: "Web", Ports: "http", Source: nodekeepv1.FirewallSource_FIREWALL_SOURCE_HOME}),
+		"Choose who":         saveRule(&nodekeepv1.FirewallRule{Title: "Web", Ports: "90"}),
+		"no such rule":       saveRule(&nodekeepv1.FirewallRule{Id: "ssh", Title: "SSH", Ports: "22", Source: nodekeepv1.FirewallSource_FIREWALL_SOURCE_EVERYONE}),
+		"Nothing would":      setFirewall(true),
+	} {
+		if got := b.refused(change); !strings.Contains(got, want) {
+			t.Errorf("refused with %q, want %q", got, want)
+		}
+	}
+
+	// A rule that keeps somebody out could be about the user.
+	block := saveRule(&nodekeepv1.FirewallRule{Title: "Camera", Block: true, Source: nodekeepv1.FirewallSource_FIREWALL_SOURCE_ADDRESS, Address: "192.168.1.60"})
+	if run, _ := b.keep(b.begin(b.plan(block))); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED || !strings.Contains(s.Host.Rules(), "ip saddr 192.168.1.60 drop") {
+		t.Errorf("run = %v, rules = %s", run, s.Host.Rules())
+	}
+
+	b.must(setFirewall(false))
+	if s.Host.Rules() != "" {
+		t.Error("the rules stay")
+	}
+}
+
+// TestFirewallFollowsAddresses checks that the internet reaches the node only if an address
+// is for it.
+func TestFirewallFollowsAddresses(t *testing.T) {
+	s, b := admin(t)
+	b.must(b.settings("", func(settings *nodekeepv1.Settings) { settings.Certificate.Method = "own" }))
+	b.keep(b.begin(b.plan(setFirewall(true))))
+	const home = "ip saddr @home4 meta l4proto tcp ct original proto-dst { 80, 443 }"
+	if !strings.Contains(s.Host.Rules(), home) {
+		t.Errorf("rules = %s", s.Host.Rules())
+	}
+	run := b.must(setRoute("photos.home.example.dev", &nodekeepv1.Route{Host: "photos.home.example.dev", App: "photos", Container: "photos-web", Port: 8080, Access: nodekeepv1.Access_ACCESS_GROUPS, Groups: []string{"family"}, Internet: true}))
+	if strings.Contains(s.Host.Rules(), home) {
+		t.Error("the internet does not reach the address")
+	}
+	b.undo(run)
+	if !strings.Contains(s.Host.Rules(), home) {
+		t.Error("the internet still reaches the node")
+	}
+}
+
+// TestFirewallWithoutSSHSettings checks that nothing depends on whether the files of the SSH
+// server are fine.
+func TestFirewallWithoutSSHSettings(t *testing.T) {
+	s, b := admin(t)
+	settings := filepath.Join(s.Host.Root, "etc/ssh/sshd_config")
+	if err := os.WriteFile(settings, []byte("Port 2222\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b.keep(b.begin(b.plan(setFirewall(true))))
+	if !strings.Contains(s.Host.Rules(), "{ 2222 }") {
+		t.Errorf("rules = %s", s.Host.Rules())
+	}
+	if err := os.Remove(settings); err != nil {
+		t.Fatal(err)
+	}
+	b.must(setRoute("photos.home.example.dev", &nodekeepv1.Route{Host: "photos.home.example.dev", App: "photos", Container: "photos-web", Port: 8080, Access: nodekeepv1.Access_ACCESS_GROUPS, Groups: []string{"family"}, Internet: true}))
+	// The server still runs with its old settings.
+	if !strings.Contains(s.Host.Rules(), "{ 22 }") {
+		t.Errorf("rules = %s", s.Host.Rules())
+	}
+}
+
+// TestFirewallAndTheReach checks from where the vulnerabilities of a container can be used
+// if it is in the network of the node.
+func TestFirewallAndTheReach(t *testing.T) {
+	s, b := admin(t)
+	wiki := s.Engine.Find("wiki")
+	wiki.HostNetwork, wiki.Ports = true, nil
+	reach := func() nodekeepv1.Reach {
+		t.Helper()
+		for _, target := range b.security().GetTargets() {
+			if target.GetId() == wiki.Image {
+				return target.GetReach()
+			}
+		}
+		t.Fatal("the scan forgets the wiki")
+		return 0
+	}
+	b.keep(b.begin(b.plan(setFirewall(true))))
+	if got := reach(); got != nodekeepv1.Reach_REACH_HOME {
+		t.Errorf("reach = %v", got)
+	}
+	b.must(saveRule(&nodekeepv1.FirewallRule{Title: "Files", Ports: "445", Source: nodekeepv1.FirewallSource_FIREWALL_SOURCE_EVERYONE}))
+	if got := reach(); got != nodekeepv1.Reach_REACH_INTERNET {
+		t.Errorf("with a rule for everyone, reach = %v", got)
+	}
+}

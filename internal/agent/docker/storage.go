@@ -1,0 +1,243 @@
+package docker
+
+import (
+	"cmp"
+	"context"
+	"io"
+	"net/http"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+)
+
+// validVolume matches the name of a volume, which becomes a part of paths.
+var validVolume = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$`)
+
+// Image is an image on this node.
+type Image struct {
+	ID string
+	// Names are such as "ghcr.io/example/photos:2.4.1". An image that a newer one has
+	// replaced has none.
+	Names []string
+	// Digests are such as "ghcr.io/example/photos@sha256:...", also without a name.
+	Digests   []string
+	CreatedAt time.Time
+	Size      uint64
+	// Own is how much space would be free without it. The rest belongs to other images too.
+	Own uint64
+}
+
+// Volume keeps data of containers.
+type Volume struct {
+	Name string
+	// Project is the project of Docker Compose that has made it.
+	Project string
+	// Folder is where its files are on this node. Empty if they are somewhere else.
+	Folder string
+}
+
+// Images returns the images on this node, the largest first.
+func (c *Client) Images(ctx context.Context) ([]Image, error) {
+	var usage struct {
+		Images []struct {
+			ID               string `json:"Id"`
+			RepoTags         []string
+			RepoDigests      []string
+			Created          int64
+			Size, SharedSize int64
+		}
+	}
+	if err := c.usage(ctx, "image", &usage); err != nil {
+		return nil, err
+	}
+	images := make([]Image, 0, len(usage.Images))
+	for _, item := range usage.Images {
+		size, shared := max(0, item.Size), max(0, item.SharedSize)
+		images = append(images, Image{
+			ID: item.ID, CreatedAt: time.Unix(item.Created, 0), Size: uint64(size), Own: uint64(max(0, size-shared)),
+			Digests: slices.DeleteFunc(item.RepoDigests, func(name string) bool { return name == "<none>@<none>" }),
+			Names:   slices.DeleteFunc(item.RepoTags, func(name string) bool { return name == "<none>:<none>" }),
+		})
+	}
+	slices.SortFunc(images, func(a, b Image) int { return cmp.Compare(b.Size, a.Size) })
+	return images, nil
+}
+
+// ImageDetail is what an image says about itself.
+type ImageDetail struct {
+	User string
+	// Digests are those with which registries know it, such as "sha256:...". Names have them
+	// with their repository, such as "ghcr.io/example/photos@sha256:...".
+	Digests, Names []string
+}
+
+// Image returns an image on this node by its name or its ID.
+func (c *Client) Image(ctx context.Context, name string) (ImageDetail, error) {
+	var image struct {
+		RepoDigests []string
+		Config      struct{ User string }
+	}
+	if err := c.getJSON(ctx, "/images/"+name+"/json", nil, &image); err != nil {
+		return ImageDetail{}, err
+	}
+	return ImageDetail{User: image.Config.User, Digests: digestsOf(image.RepoDigests), Names: image.RepoDigests}, nil
+}
+
+type volume struct {
+	Name, Driver, Mountpoint string
+	Labels, Options          map[string]string
+}
+
+func (v volume) read() Volume {
+	result := Volume{Name: v.Name, Project: v.Labels["com.docker.compose.project"]}
+	if v.Driver == "local" && len(v.Options) == 0 {
+		result.Folder = v.Mountpoint
+	}
+	return result
+}
+
+// Volumes returns the volumes on this node by name.
+func (c *Client) Volumes(ctx context.Context) ([]Volume, error) {
+	var list struct{ Volumes []volume }
+	if err := c.getJSON(ctx, "/volumes", nil, &list); err != nil {
+		return nil, err
+	}
+	volumes := make([]Volume, 0, len(list.Volumes))
+	for _, item := range list.Volumes {
+		volumes = append(volumes, item.read())
+	}
+	slices.SortFunc(volumes, func(a, b Volume) int { return strings.Compare(a.Name, b.Name) })
+	return volumes, nil
+}
+
+// VolumeSizes returns the bytes in the volumes by name. It takes a while if they have many
+// files, because the engine counts them all.
+func (c *Client) VolumeSizes(ctx context.Context) (map[string]uint64, error) {
+	var usage struct {
+		Volumes []struct {
+			Name      string
+			UsageData struct{ Size int64 }
+		}
+	}
+	if err := c.usage(ctx, "volume", &usage); err != nil {
+		return nil, err
+	}
+	sizes := map[string]uint64{}
+	for _, item := range usage.Volumes {
+		sizes[item.Name] = uint64(max(0, item.UsageData.Size))
+	}
+	return sizes, nil
+}
+
+// BuildCache returns how much space builds have left behind that no build needs right now.
+func (c *Client) BuildCache(ctx context.Context) (uint64, error) {
+	var usage struct {
+		BuildCache []struct {
+			Size          int64
+			InUse, Shared bool
+		}
+	}
+	if err := c.usage(ctx, "build-cache", &usage); err != nil {
+		return 0, err
+	}
+	var size uint64
+	for _, item := range usage.BuildCache {
+		if !item.InUse && !item.Shared {
+			size += uint64(max(0, item.Size))
+		}
+	}
+	return size, nil
+}
+
+// RemoveBuildCache deletes it.
+func (c *Client) RemoveBuildCache(ctx context.Context) error {
+	resp, err := accepted(send(ctx, c.slow, http.MethodPost, "/build/prune", url.Values{"all": {"1"}}, nil))
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	_, err = io.Copy(io.Discard, resp.Body)
+	return err
+}
+
+// LayersSize returns how much space all images need together.
+func (c *Client) LayersSize(ctx context.Context) (uint64, error) {
+	var usage struct{ LayersSize int64 }
+	err := c.usage(ctx, "image", &usage)
+	return uint64(max(0, usage.LayersSize)), err
+}
+
+// Volume returns a volume.
+func (c *Client) Volume(ctx context.Context, name string) (Volume, error) {
+	if !validVolume.MatchString(name) {
+		return Volume{}, ErrNotFound
+	}
+	var item volume
+	err := c.getJSON(ctx, "/volumes/"+name, nil, &item)
+	return item.read(), err
+}
+
+// usage asks for the use of the disk.
+func (c *Client) usage(ctx context.Context, kind string, target any) error {
+	resp, err := accepted(send(ctx, c.slow, http.MethodGet, "/system/df", url.Values{"type": {kind}}, nil))
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	return decode(resp, target)
+}
+
+// RemoveImage removes an image with all its names. The engine refuses it if a container
+// uses it.
+func (c *Client) RemoveImage(ctx context.Context, id string) error {
+	if !validImageID.MatchString(id) {
+		return ErrInvalidID
+	}
+	var image struct{ RepoTags []string }
+	if err := c.getJSON(ctx, "/images/"+id+"/json", nil, &image); err != nil {
+		return err
+	}
+	// The image itself goes with the last of its names.
+	names := image.RepoTags
+	if len(names) == 0 {
+		names = []string{id}
+	}
+	for _, name := range names {
+		if err := c.do(ctx, http.MethodDelete, "/images/"+name, nil, nil); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// EnsureVolume creates a volume unless it exists.
+func (c *Client) EnsureVolume(ctx context.Context, name string, labels map[string]string) error {
+	if !validVolume.MatchString(name) {
+		return ErrInvalidID
+	}
+	return c.do(ctx, http.MethodPost, "/volumes/create", nil, map[string]any{"Name": name, "Labels": labels})
+}
+
+// RemoveVolume deletes a volume with its data. The engine refuses it if a container uses
+// it.
+func (c *Client) RemoveVolume(ctx context.Context, name string) error {
+	if !validVolume.MatchString(name) {
+		return ErrNotFound
+	}
+	return c.do(ctx, http.MethodDelete, "/volumes/"+name, nil, nil)
+}
+
+// Remove removes a container, also if it runs. Its volumes stay.
+func (c *Client) Remove(ctx context.Context, id string) error {
+	if !validID.MatchString(id) {
+		return ErrInvalidID
+	}
+	return c.do(ctx, http.MethodDelete, "/containers/"+id, url.Values{"force": {"1"}}, nil)
+}
+
+// Rename gives a container another name.
+func (c *Client) Rename(ctx context.Context, id, name string) error {
+	return c.act(ctx, id, "rename", url.Values{"name": {name}})
+}

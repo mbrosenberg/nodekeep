@@ -1,5 +1,5 @@
-// Package command runs fixed programs of the host. Arguments are passed as they
-// are; no shell is involved.
+// Package command runs programs of the host. Arguments are passed as they are, and no
+// shell is involved.
 package command
 
 import (
@@ -8,63 +8,150 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
-	"slices"
 	"strings"
 	"syscall"
 	"time"
 )
 
 const (
-	// maxOutputBytes bounds the output of a command that is kept in memory, unless
-	// the command sets another limit.
-	maxOutputBytes = 1 << 20
-	// maxOutputLine is where long lines of streamed output are cut.
-	maxOutputLine = 4 << 10
-	// killDelay is how long a canceled command may take to end by itself.
+	defaultTimeout = time.Minute
+	// maxOutput bounds the output that is kept in memory.
+	maxOutput = 64 << 20
+	maxLine   = 4 << 10
+	// killDelay is how long a canceled program may take to end by itself.
 	killDelay = 10 * time.Second
 )
 
-// passedVariables are the variables of the agent that commands may see. All
-// others are left out, so that nothing on the outside changes what a stack
-// resolves to. Git reads http_proxy in lower case only.
-var passedVariables = append([]string{"PATH", "HOME", "DOCKER_CONFIG", "SSL_CERT_FILE"}, ProxyVariables...)
-
-// ProxyVariables configure proxies. Compose adds them to every container if the
-// config.json of the Docker CLI contains proxies.
-var ProxyVariables = []string{
-	"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "FTP_PROXY", "ALL_PROXY",
-	"http_proxy", "https_proxy", "no_proxy", "ftp_proxy", "all_proxy",
+// passed are the variables of the agent that programs see.
+var passed = []string{
+	"PATH", "HOME", "SSL_CERT_FILE", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
 }
 
-// PassedVariable returns a variable that commands see. Compose prefers these to
-// the ones in .env files.
-func PassedVariable(name string) (string, bool) {
-	if name == "LC_ALL" {
-		return "C", true
+// ErrNotInstalled is the error of a program that the node does not have.
+var ErrNotInstalled = errors.New("not installed")
+
+// Command describes a program to run.
+type Command struct {
+	// Args starts with the name of the program.
+	Args  []string
+	Dir   string
+	Env   []string // additional variables, as NAME=value
+	Stdin string
+	// Timeout is one minute if it is zero.
+	Timeout time.Duration
+	// MaxLine is where long lines of streamed output are cut. The default is 4 KB.
+	MaxLine int
+	// Secrets are values that must not appear in a log or an error.
+	Secrets []string
+}
+
+// Runner runs programs. Tests use another one than the host.
+type Runner interface {
+	// Output returns what the program writes to its standard output.
+	Output(ctx context.Context, c Command) ([]byte, error)
+	// Stream calls yield for each line of its output.
+	Stream(ctx context.Context, c Command, yield func(line string)) error
+}
+
+// ExitError tells that a program ran, and ended with an error.
+type ExitError struct {
+	Code int
+	// Output is what the program wrote to its standard output before.
+	Output []byte
+	text   string
+}
+
+func (e *ExitError) Error() string { return e.text }
+
+// ExitCode returns the exit code of a program that has failed, or -1.
+func ExitCode(err error) int {
+	var exit *ExitError
+	if errors.As(err, &exit) {
+		return exit.Code
 	}
-	if !slices.Contains(passedVariables, name) {
-		return "", false
+	return -1
+}
+
+// Host runs programs on this host.
+type Host struct{}
+
+// Output implements Runner.
+func (Host) Output(ctx context.Context, c Command) ([]byte, error) {
+	stdout := &limitedBuffer{}
+	var last string
+	stderr := &LineWriter{Yield: func(line string) { last = cmp.Or(strings.TrimSpace(line), last) }}
+	err := c.run(ctx, stdout, stderr, func() string { return last })
+	if err == nil && stdout.exceeded {
+		err = fmt.Errorf("%s produced too much output", c.Args[0])
 	}
-	return os.LookupEnv(name)
+	var exit *ExitError
+	if errors.As(err, &exit) {
+		exit.Output = stdout.buffer.Bytes()
+	}
+	return stdout.buffer.Bytes(), err
 }
 
-// IsPassed tells whether commands get the variable name from the agent, if the
-// agent has it.
-func IsPassed(name string) bool { return name == "LC_ALL" || slices.Contains(passedVariables, name) }
-
-// Environment returns the environment of a command.
-func Environment(extra ...string) []string {
-	env := append([]string{"LC_ALL=C"}, Variables(passedVariables)...)
-	return append(env, extra...)
+// Stream implements Runner.
+func (Host) Stream(ctx context.Context, c Command, yield func(line string)) error {
+	redactor := NewRedactor(c.Secrets)
+	var last string
+	lines := &LineWriter{Max: c.MaxLine, Yield: func(line string) {
+		line = redactor.Clean(line)
+		last = cmp.Or(strings.TrimSpace(line), last)
+		yield(line)
+	}}
+	// The same writer for both keeps the order, and is never called concurrently.
+	return c.run(ctx, lines, lines, func() string { return last })
 }
 
-// Variables returns those of the named variables of the agent that are set, in
-// the form name=value.
-func Variables(names []string) []string {
-	var env []string
-	for _, name := range names {
+func (c Command) run(ctx context.Context, stdout, stderr io.Writer, explain func() string) error {
+	timeout := cmp.Or(c.Timeout, defaultTimeout)
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, c.Args[0], c.Args[1:]...)
+	cmd.Dir, cmd.Env = c.Dir, append(environment(), c.Env...)
+	if c.Stdin != "" {
+		cmd.Stdin = strings.NewReader(c.Stdin)
+	}
+	cmd.Stdout, cmd.Stderr = stdout, stderr
+	// The program and its children end together.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
+	cmd.WaitDelay = killDelay
+	err := cmd.Run()
+	if ctx.Err() != nil && cmd.Process != nil {
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
+	for _, writer := range []io.Writer{stdout, stderr} {
+		if lines, ok := writer.(*LineWriter); ok {
+			lines.Flush()
+		}
+	}
+	if err == nil {
+		return nil
+	}
+	detail := NewRedactor(c.Secrets).Clean(explain())
+	switch {
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return errors.New(strings.TrimSuffix(fmt.Sprintf("%s did not finish within %s: %s", c.Args[0], timeout, detail), ": "))
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case errors.Is(err, exec.ErrNotFound):
+		return fmt.Errorf("%s is %w", c.Args[0], ErrNotInstalled)
+	}
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		return &ExitError{Code: exit.ExitCode(), text: cmp.Or(detail, fmt.Sprintf("%s failed: %v", c.Args[0], err))}
+	}
+	return fmt.Errorf("%s: %w", c.Args[0], err)
+}
+
+func environment() []string {
+	env := []string{"LC_ALL=C.UTF-8", "DEBIAN_FRONTEND=noninteractive"}
+	for _, name := range passed {
 		if value, ok := os.LookupEnv(name); ok {
 			env = append(env, name+"="+value)
 		}
@@ -72,174 +159,45 @@ func Variables(names []string) []string {
 	return env
 }
 
-// Installed tells whether a program can be found.
-func Installed(program string) bool {
-	_, err := exec.LookPath(program)
-	return err == nil
-}
-
-// Command describes a program to run.
-type Command struct {
-	Dir     string
-	Env     []string
-	Timeout time.Duration
-	// Args starts with the name of the program.
-	Args []string
-	// MaxOutput bounds the result of Output and OutputBytes. Zero means 1 MiB.
-	MaxOutput int
-	// Diagnostic is called by Output and OutputBytes for each line of standard
-	// error, unless it is nil. It returns the line as it may be shown, or an empty
-	// string to leave it out of the explanation of a failure.
-	Diagnostic func(line string) string
-	// Redactor removes secret values from the explanation of a failure. Without
-	// one, only the credentials of URLs are removed.
-	Redactor *Redactor
-}
-
-// prepare returns a process that is ended, with its children, when ctx is done.
-func (c Command) prepare(ctx context.Context) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, c.Args[0], c.Args[1:]...)
-	cmd.Dir, cmd.Env = c.Dir, c.Env
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
-	cmd.WaitDelay = killDelay
-	return cmd
-}
-
-// run runs a process of prepare. If ctx is done, no child survives: the caller
-// may start the next command, which must not meet a leftover of this one.
-func run(ctx context.Context, cmd *exec.Cmd) error {
-	err := cmd.Run()
-	if ctx.Err() != nil && cmd.Process != nil {
-		// WaitDelay kills the process itself only, and children can ignore SIGTERM.
-		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-	}
-	return err
-}
-
-// failure describes why a command failed, in words fit for users.
-func (c Command) failure(ctx context.Context, err error, detail string) error {
-	detail = c.Redactor.Text(strings.TrimSpace(detail))
-	switch {
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		text := fmt.Sprintf("%s did not finish within %s", c.Args[0], c.Timeout)
-		if detail != "" {
-			// Some programs, such as restic, repeat what fails until they are stopped.
-			text += ": " + detail
-		}
-		return errors.New(text)
-	case ctx.Err() != nil:
-		return ctx.Err()
-	}
-	if errors.Is(err, exec.ErrNotFound) {
-		return fmt.Errorf("%s is not installed", c.Args[0])
-	}
-	if detail != "" {
-		return fmt.Errorf("%s: %w", detail, err)
-	}
-	return fmt.Errorf("%s failed: %w", c.Args[0], err)
-}
-
-// lastLine remembers the last line that yield did not suppress.
-type lastLine struct {
-	yield func(string) string
-	line  string
-}
-
-func (l *lastLine) add(line string) {
-	if line = l.yield(line); line != "" {
-		l.line = line
-	}
-}
-
-// Output is like OutputBytes, but returns a text.
-func (c Command) Output(ctx context.Context) (string, error) {
-	output, err := c.OutputBytes(ctx)
-	return string(output), err
-}
-
-// OutputBytes runs the command and returns what it writes to its standard output.
-func (c Command) OutputBytes(ctx context.Context) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, c.Timeout)
-	defer cancel()
-	cmd := c.prepare(ctx)
-	stdout := limitedBuffer{limit: cmp.Or(c.MaxOutput, maxOutputBytes)}
-	show := c.Diagnostic
-	if show == nil {
-		show = strings.TrimSpace
-	}
-	stderr := lastLine{yield: show}
-	lines := lineWriter{yield: stderr.add}
-	cmd.Stdout, cmd.Stderr = &stdout, &lines
-	err := run(ctx, cmd)
-	lines.flush()
-	if err != nil {
-		return nil, c.failure(ctx, err, stderr.line)
-	}
-	if stdout.exceeded {
-		return nil, fmt.Errorf("%s produced too much output", c.Args[0])
-	}
-	return stdout.buffer.Bytes(), nil
-}
-
-// Stream runs the command and calls yield for each line of its output. yield
-// returns the line as it may be shown, which is also used to explain a failure.
-func (c Command) Stream(ctx context.Context, yield func(line string) string) error {
-	ctx, cancel := context.WithTimeout(ctx, c.Timeout)
-	defer cancel()
-	cmd := c.prepare(ctx)
-	last := lastLine{yield: yield}
-	lines := lineWriter{yield: last.add}
-	// The same writer for both keeps the order, and is never called concurrently.
-	cmd.Stdout, cmd.Stderr = &lines, &lines
-	err := run(ctx, cmd)
-	lines.flush()
-	if err != nil {
-		return c.failure(ctx, err, last.line)
-	}
-	return nil
-}
-
 // limitedBuffer keeps the first bytes that are written to it. The buffer is not
 // embedded, because its ReadFrom method would bypass the limit.
 type limitedBuffer struct {
 	buffer   bytes.Buffer
-	limit    int
 	exceeded bool
 }
 
 func (b *limitedBuffer) Write(data []byte) (int, error) {
-	room := max(0, b.limit-b.buffer.Len())
-	if len(data) > room {
-		b.exceeded = true
-		b.buffer.Write(data[:room])
-	} else {
-		b.buffer.Write(data)
-	}
+	kept := data[:min(len(data), maxOutput-b.buffer.Len())]
+	b.exceeded = b.exceeded || len(kept) < len(data)
+	b.buffer.Write(kept)
 	return len(data), nil
 }
 
-// lineWriter splits what is written to it into lines.
-type lineWriter struct {
-	yield   func(string)
+// LineWriter calls Yield for each line that is written to it.
+type LineWriter struct {
+	Yield func(line string)
+	// Max is where long lines are cut. Zero stands for a default.
+	Max     int
 	partial []byte
 }
 
-func (w *lineWriter) Write(data []byte) (int, error) {
+// Write implements io.Writer. It never fails.
+func (w *LineWriter) Write(data []byte) (int, error) {
 	for _, b := range data {
 		// Progress indicators return to the start of the line instead of ending it.
 		if b == '\n' || b == '\r' {
-			w.flush()
-		} else if len(w.partial) < maxOutputLine {
+			w.Flush()
+		} else if len(w.partial) < cmp.Or(w.Max, maxLine) {
 			w.partial = append(w.partial, b)
 		}
 	}
 	return len(data), nil
 }
 
-func (w *lineWriter) flush() {
+// Flush ends the last line.
+func (w *LineWriter) Flush() {
 	if len(w.partial) > 0 {
-		w.yield(string(w.partial))
+		w.Yield(string(w.partial))
 		w.partial = w.partial[:0]
 	}
 }

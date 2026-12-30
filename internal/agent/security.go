@@ -1,0 +1,613 @@
+package agent
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"time"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/debian"
+	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
+	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
+	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
+	"github.com/mbrosenberg/nodekeep/internal/agent/registry"
+	"github.com/mbrosenberg/nodekeep/internal/agent/scan"
+	"github.com/mbrosenberg/nodekeep/internal/agent/store"
+	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
+)
+
+// nodeTarget is the ID of the node among the targets of a scan. No image can have this name.
+const nodeTarget = "@node"
+
+// Kinds of facts. Those about an image have its ID as their name, so that they are still
+// known if somebody goes back to it.
+const (
+	factReport   = "report"   // a scan.Report
+	factDetails  = "details"  // what the report leaves out, by vulnerability
+	factNewer    = "newer"    // a newerImage
+	factSeen     = "seen"     // since when a target has its findings
+	factUpgrades = "upgrades" // the packages that apt would install, for the node
+	factPending  = "pending"  // what still uses an older package, for the node
+	factThreats  = "threats"  // what is known about attacks, by vulnerability
+	factScan     = "scan"     // when somebody has looked at everything
+)
+
+// kindAccepted are the documents about accepted risks.
+const kindAccepted = "accepted"
+
+// acceptedRisk is a vulnerability in one target that somebody has accepted.
+type acceptedRisk struct {
+	ID       string        `json:"id"`
+	Target   string        `json:"target"`
+	Reason   string        `json:"reason"`
+	Actor    string        `json:"actor"`
+	Until    time.Time     `json:"until"`
+	Severity scan.Severity `json:"severity"`
+}
+
+func acceptedName(id, target string) string { return id + " " + target }
+
+// newerImage is an image that can replace another one.
+type newerImage struct {
+	// Image has another tag, or the same one if it was built again.
+	Image  string `json:"image"`
+	Digest string `json:"digest"`
+	// Remaining are the vulnerabilities that it has, or nil if it was not scanned.
+	Remaining []string `json:"remaining"`
+}
+
+// target is the node, or an image that runs on it.
+type target struct {
+	id, title string
+	kind      nodekeepv1.TargetKind
+	// image is a name, which can stand for several images. Both are empty for the node.
+	image, imageID string
+	workloads      []workload // without those that nobody manages
+	containers     []docker.Container
+	hosts          []string // addresses that lead to it
+	reach          nodekeepv1.Reach
+	report         scan.Report
+	counts         counts // without accepted ones
+}
+
+// name is what the user calls it, also after a new version with the same tag.
+func (t *target) name() string { return cmp.Or(t.image, nodeTarget) }
+
+// fact is the name of the facts about it.
+func (t *target) fact() string { return cmp.Or(t.imageID, nodeTarget) }
+
+func (t *target) scanned() bool { return !t.report.At.IsZero() }
+
+// counts are numbers of findings by severity.
+type counts [scan.Critical + 1]int32
+
+// worseFirst compares two counts.
+func (c counts) worseFirst(other counts) int {
+	for severity := scan.Critical; severity >= 0; severity-- {
+		if c[severity] != other[severity] {
+			return cmp.Compare(other[severity], c[severity])
+		}
+	}
+	return 0
+}
+
+// patch is a newer version of one thing.
+type patch struct {
+	id, title, from, to string
+	target              *target
+	kind                nodekeepv1.PatchKind
+	closes              []scan.Finding
+	counts              counts
+	exploited           bool
+	// major tells that the first number of the version is new. It does not hide smaller patches.
+	major bool
+	// upgrades are the packages of the node, and source is the version of their source.
+	upgrades []debian.Upgrade
+	source   string
+	// newer replaces the image of the target.
+	newer newerImage
+	// parts are the packages in the image of the target.
+	parts []string
+}
+
+// securityView is all that is known about vulnerabilities.
+type securityView struct {
+	targets  []*target
+	patches  []*patch
+	accepted map[string]acceptedRisk
+	threats  map[string]scan.Threat
+	closing  map[string]*patch // by target and finding
+}
+
+// target finds a target by its ID, or by the name of its image.
+func (v *securityView) target(id string) *target {
+	i := slices.IndexFunc(v.targets, func(t *target) bool { return t.id == id || t.name() == id })
+	if i < 0 {
+		return nil
+	}
+	return v.targets[i]
+}
+
+// acceptance returns the risk that covers a finding, or nil. It ends with its time, and also
+// if the vulnerability turns out to be worse.
+func (v *securityView) acceptance(target *target, finding scan.Finding) *acceptedRisk {
+	risk, ok := v.accepted[acceptedName(finding.ID, target.name())]
+	if !ok || time.Now().After(risk.Until) || finding.Severity > risk.Severity {
+		return nil
+	}
+	return &risk
+}
+
+// patchOf returns the patch that closes a finding, or nil.
+func (v *securityView) patchOf(target *target, finding scan.Finding) *patch {
+	return v.closing[target.id+"|"+finding.Key()]
+}
+
+// scanTargets returns the node, and the images of all containers.
+func (s *service) scanTargets(ctx context.Context) ([]*target, error) {
+	containers, err := s.Docker.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	apps, services, _, err := s.group(ctx, containers)
+	if err != nil {
+		return nil, err
+	}
+	workloads := slices.Concat(services, apps)
+	routes, err := s.Platform.Routes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	settings, err := s.Platform.Settings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	firewall, err := s.firewallState(ctx)
+	if err != nil {
+		return nil, err
+	}
+	hostname, _ := s.Host.Name()
+	open := settings.FacesInternet(routes)
+	hosted, err := s.hostReach(ctx, containers, firewall)
+	if err != nil {
+		return nil, err
+	}
+	var images []*target
+	for _, container := range containers {
+		i := slices.IndexFunc(images, func(t *target) bool { return t.image == container.Image && t.imageID == container.ImageID })
+		if i < 0 {
+			i = len(images)
+			images = append(images, &target{id: container.Image, image: container.Image, imageID: container.ImageID, kind: nodekeepv1.TargetKind_TARGET_KIND_CONTAINER})
+		}
+		found := images[i]
+		found.containers = append(found.containers, container)
+		found.reach = max(found.reach, nodekeepv1.Reach_REACH_CONTAINERS)
+		if container.HostNetwork {
+			found.reach = max(found.reach, hosted)
+		}
+		for _, port := range container.Ports {
+			found.reach = max(found.reach, firewall.reach(port.Number, port.Protocol))
+		}
+		for _, route := range routes {
+			if route.Container == container.Name {
+				found.hosts = append(found.hosts, route.Host)
+				found.reach = max(found.reach, reachOf(route.Internet))
+			}
+		}
+		i = slices.IndexFunc(workloads, func(w workload) bool { return w.name == container.Stack })
+		if i < 0 {
+			continue
+		}
+		w := workloads[i]
+		if !slices.ContainsFunc(found.workloads, func(other workload) bool { return other.name == w.name }) {
+			found.workloads = append(found.workloads, w)
+		}
+		if w.service == nil {
+			found.kind = nodekeepv1.TargetKind_TARGET_KIND_APP
+		} else {
+			found.kind = nodekeepv1.TargetKind_TARGET_KIND_PLATFORM
+			if w.service.Essential {
+				found.reach = max(found.reach, reachOf(open))
+			}
+		}
+	}
+	for _, found := range images {
+		if slices.ContainsFunc(images, func(t *target) bool { return t != found && t.image == found.image }) {
+			found.id += " (" + strings.TrimPrefix(found.imageID, "sha256:")[:12] + ")"
+		}
+		found.title = titleOfImage(found)
+	}
+	slices.SortStableFunc(images, func(a, b *target) int { return cmp.Or(cmp.Compare(a.title, b.title), cmp.Compare(a.id, b.id)) })
+	return append([]*target{{id: nodeTarget, title: cmp.Or(hostname, "The node"), kind: nodekeepv1.TargetKind_TARGET_KIND_NODE}}, images...), nil
+}
+
+// hostReach says from where somebody reaches a container in the network of the node. Nobody
+// knows which of the programs there are its own, so the one that is the most open counts.
+func (s *service) hostReach(ctx context.Context, containers []docker.Container, state firewallState) (nodekeepv1.Reach, error) {
+	reach := nodekeepv1.Reach_REACH_HOME
+	if !slices.ContainsFunc(containers, func(c docker.Container) bool { return c.HostNetwork }) {
+		return reach, nil
+	}
+	listeners, err := s.Firewall.Listeners(ctx)
+	for _, listener := range listeners {
+		reach = max(reach, state.reach(listener.Port, listener.Protocol))
+	}
+	return reach, err
+}
+
+// titleOfImage says what an image is for.
+func titleOfImage(image *target) string {
+	if len(image.workloads) == 0 {
+		return strings.Join(namesOf(image.containers), ", ")
+	}
+	var titles []string
+	for _, w := range image.workloads {
+		title := w.title
+		// The other images of the app have patches of their own.
+		if name := readImage(image.image).Base(); name != w.name && slices.ContainsFunc(w.containers, func(c docker.Container) bool { return c.Image != image.image }) {
+			title += " (" + name + ")"
+		}
+		titles = append(titles, title)
+	}
+	return strings.Join(titles, ", ")
+}
+
+// readImage reads the name of an image that runs, so it is a valid one.
+func readImage(name string) registry.Reference {
+	reference, _ := registry.Parse(name)
+	return reference
+}
+
+func reachOf(internet bool) nodekeepv1.Reach {
+	if internet {
+		return nodekeepv1.Reach_REACH_INTERNET
+	}
+	return nodekeepv1.Reach_REACH_HOME
+}
+
+// scanned returns what the last scans have found, without what to do about it.
+func (s *service) scanned(ctx context.Context) (*securityView, error) {
+	targets, err := s.scanTargets(ctx)
+	if err != nil {
+		return nil, err
+	}
+	accepted, err := store.LoadAll[acceptedRisk](ctx, s.Store, kindAccepted)
+	if err != nil {
+		return nil, err
+	}
+	view := &securityView{targets: targets, accepted: accepted}
+	for _, target := range targets {
+		if target.report, err = store.OptionalFact[scan.Report](ctx, s.Store, factReport, target.fact()); err != nil {
+			return nil, err
+		}
+		for _, finding := range target.report.Findings {
+			if view.acceptance(target, finding) == nil {
+				target.counts[finding.Severity]++
+			}
+		}
+	}
+	return view, nil
+}
+
+func (s *service) security(ctx context.Context) (*securityView, error) {
+	view, err := s.scanned(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if view.threats, err = store.OptionalFact[map[string]scan.Threat](ctx, s.Store, factThreats, "all"); err != nil {
+		return nil, err
+	}
+	for _, target := range view.targets {
+		if target.kind == nodekeepv1.TargetKind_TARGET_KIND_NODE {
+			upgrades, err := store.OptionalFact[[]debian.Upgrade](ctx, s.Store, factUpgrades, nodeTarget)
+			if err != nil {
+				return nil, err
+			}
+			view.patches = append(view.patches, nodePatches(target, upgrades)...)
+		} else if len(target.workloads) > 0 {
+			newer, err := store.OptionalFact[newerImage](ctx, s.Store, factNewer, target.fact())
+			if err != nil {
+				return nil, err
+			}
+			view.patches = append(view.patches, imagePatches(target, newer)...)
+		}
+	}
+	view.closing = map[string]*patch{}
+	for _, patch := range view.patches {
+		for _, finding := range patch.closes {
+			view.closing[patch.target.id+"|"+finding.Key()] = patch
+		}
+		patch.closes = slices.DeleteFunc(patch.closes, func(f scan.Finding) bool { return view.acceptance(patch.target, f) != nil })
+		for _, finding := range patch.closes {
+			patch.counts[finding.Severity]++
+			patch.exploited = patch.exploited || view.threats[finding.ID].Exploited
+		}
+	}
+	slices.SortStableFunc(view.patches, func(a, b *patch) int {
+		return cmp.Or(trueFirst(a.exploited, b.exploited), a.counts.worseFirst(b.counts), cmp.Compare(a.title, b.title))
+	})
+	return view, nil
+}
+
+func trueFirst(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case a:
+		return -1
+	}
+	return 1
+}
+
+// nodePatches makes one patch for all packages that are built from the same source.
+func nodePatches(node *target, upgrades []debian.Upgrade) []*patch {
+	var patches []*patch
+	bySource := map[string]*patch{}
+	for _, upgrade := range upgrades {
+		if upgrade.From == "" { // It only comes along with another one.
+			continue
+		}
+		found := bySource[upgrade.Source]
+		if found == nil {
+			found = &patch{id: "node/" + upgrade.Source, title: upgrade.Source, target: node, kind: nodekeepv1.PatchKind_PATCH_KIND_PACKAGE}
+			if upgrade.Kernel() {
+				found.title = "Linux kernel"
+			}
+			bySource[upgrade.Source] = found
+			patches = append(patches, found)
+		}
+		found.upgrades = append(found.upgrades, upgrade)
+		if found.from == "" || upgrade.Package == upgrade.Source {
+			found.from, found.to, found.source = upgrade.From, upgrade.To, cmp.Or(upgrade.SourceTo, upgrade.To)
+		}
+	}
+	for _, finding := range node.report.Findings {
+		if found := bySource[finding.Package]; found != nil && finding.Fixed != "" && debian.Compare(found.source, finding.Fixed) >= 0 {
+			found.closes = append(found.closes, finding)
+		}
+	}
+	return patches
+}
+
+// imagePatches returns the newer version of an image, and a patch for each package of the
+// distribution in it that is fixed without a new version.
+func imagePatches(image *target, newer newerImage) []*patch {
+	var patches []*patch
+	remaining := map[string]bool{}
+	for _, id := range newer.Remaining {
+		remaining[id] = true
+	}
+	closed := func(f scan.Finding) bool { return newer.Remaining != nil && !remaining[f.ID] }
+	major := newer.Image != "" && !platform.Follows(image.image, newer.Image)
+	if newer.Image != "" {
+		found := &patch{
+			id: "image/" + image.id, title: image.title, target: image, kind: nodekeepv1.PatchKind_PATCH_KIND_VERSION,
+			from: readImage(image.image).Version(), to: readImage(newer.Image).Version(), newer: newer, major: major,
+		}
+		if newer.Image == image.image {
+			found.kind = nodekeepv1.PatchKind_PATCH_KIND_REBUILD
+		}
+		for _, finding := range image.report.Findings {
+			if closed(finding) {
+				found.closes = append(found.closes, finding)
+			}
+		}
+		patches = append(patches, found)
+	}
+	byPackage := map[string]*patch{}
+	for _, finding := range image.report.Findings {
+		if finding.Library || finding.Fixed == "" || image.report.Tool == "" || newer.Image != "" && !major && closed(finding) {
+			continue
+		}
+		found := byPackage[finding.Package]
+		if found == nil {
+			found = &patch{
+				id: "package/" + image.id + "/" + finding.Package, title: finding.Package, target: image, kind: nodekeepv1.PatchKind_PATCH_KIND_IMAGE_PACKAGE,
+				from: finding.Installed, to: finding.Fixed,
+			}
+			byPackage[finding.Package] = found
+			patches = append(patches, found)
+		}
+		if debian.Compare(finding.Fixed, found.to) > 0 {
+			found.to = finding.Fixed
+		}
+		found.closes = append(found.closes, finding)
+		for _, part := range finding.Parts {
+			if !slices.Contains(found.parts, part) {
+				found.parts = append(found.parts, part)
+			}
+		}
+	}
+	return patches
+}
+
+func (s *service) ListScanTargets(ctx context.Context, _ *connect.Request[nodekeepv1.ListScanTargetsRequest]) (*connect.Response[nodekeepv1.ListScanTargetsResponse], error) {
+	view, err := s.scanned(ctx)
+	if err != nil {
+		return nil, err
+	}
+	response := &nodekeepv1.ListScanTargetsResponse{}
+	for _, target := range view.targets {
+		response.Targets = append(response.Targets, target.proto())
+	}
+	return connect.NewResponse(response), nil
+}
+
+// open counts the vulnerabilities that nobody has accepted, and those of them that a patch
+// closes.
+func (v *securityView) open() (all, fixable int32) {
+	for _, target := range v.targets {
+		for _, finding := range target.report.Findings {
+			if v.acceptance(target, finding) != nil {
+				continue
+			}
+			all++
+			if v.patchOf(target, finding) != nil {
+				fixable++
+			}
+		}
+	}
+	return all, fixable
+}
+
+func (s *service) GetSecuritySummary(ctx context.Context, _ *connect.Request[nodekeepv1.GetSecuritySummaryRequest]) (*connect.Response[nodekeepv1.GetSecuritySummaryResponse], error) {
+	view, err := s.security(ctx)
+	if err != nil {
+		return nil, err
+	}
+	response := &nodekeepv1.GetSecuritySummaryResponse{}
+	if response.ScanTime, err = s.scanTime(ctx); err != nil {
+		return nil, err
+	}
+	for _, target := range view.targets {
+		response.Targets = append(response.Targets, target.proto())
+	}
+	response.Vulnerabilities, response.Fixable = view.open()
+	for _, patch := range view.patches {
+		if patch.kind == nodekeepv1.PatchKind_PATCH_KIND_PACKAGE {
+			response.NodePatches++
+		} else {
+			response.ContainerPatches++
+		}
+	}
+	return connect.NewResponse(response), nil
+}
+
+// scanTime returns when everything was scanned last, or nil if it never was.
+func (s *service) scanTime(ctx context.Context) (*timestamppb.Timestamp, error) {
+	at, err := store.OptionalFact[time.Time](ctx, s.Store, factScan, "all")
+	if err != nil || at.IsZero() {
+		return nil, err
+	}
+	return timestamppb.New(at), nil
+}
+
+func (s *service) ListVulnerabilities(ctx context.Context, _ *connect.Request[nodekeepv1.ListVulnerabilitiesRequest]) (*connect.Response[nodekeepv1.ListVulnerabilitiesResponse], error) {
+	view, err := s.security(ctx)
+	if err != nil {
+		return nil, err
+	}
+	response := &nodekeepv1.ListVulnerabilitiesResponse{}
+	if response.ScanTime, err = s.scanTime(ctx); err != nil {
+		return nil, err
+	}
+	for _, target := range view.targets {
+		response.Targets = append(response.Targets, target.proto())
+		for _, finding := range target.report.Findings {
+			risk := view.acceptance(target, finding)
+			if risk == nil {
+				response.Vulnerabilities = append(response.Vulnerabilities, view.proto(target, finding))
+			} else if !slices.ContainsFunc(response.Accepted, func(a *nodekeepv1.AcceptedVulnerability) bool { // It can be in several packages.
+				return a.GetId() == risk.ID && a.GetTarget() == risk.Target
+			}) {
+				response.Accepted = append(response.Accepted, risk.proto(target.title))
+			}
+		}
+	}
+	slices.SortStableFunc(response.Vulnerabilities, func(a, b *nodekeepv1.Vulnerability) int {
+		return cmp.Or(trueFirst(a.GetExploited(), b.GetExploited()), cmp.Compare(b.GetSeverity(), a.GetSeverity()), cmp.Compare(b.GetLikelihood(), a.GetLikelihood()), cmp.Compare(b.GetScore(), a.GetScore()), cmp.Compare(a.GetId(), b.GetId()))
+	})
+	for _, patch := range view.patches {
+		response.Patches = append(response.Patches, patch.proto())
+	}
+	return connect.NewResponse(response), nil
+}
+
+func (s *service) GetVulnerability(ctx context.Context, req *connect.Request[nodekeepv1.GetVulnerabilityRequest]) (*connect.Response[nodekeepv1.GetVulnerabilityResponse], error) {
+	view, err := s.security(ctx)
+	if err != nil {
+		return nil, err
+	}
+	response := &nodekeepv1.GetVulnerabilityResponse{}
+	for _, target := range view.targets {
+		findings := slices.DeleteFunc(slices.Clone(target.report.Findings), func(f scan.Finding) bool { return f.ID != req.Msg.GetId() })
+		if len(findings) == 0 {
+			continue
+		}
+		details, err := store.OptionalFact[map[string]scan.Detail](ctx, s.Store, factDetails, target.fact())
+		if err != nil {
+			return nil, err
+		}
+		if detail := details[req.Msg.GetId()]; response.Description == "" {
+			response.Description, response.Links = detail.Description, detail.References
+			if !detail.Published.IsZero() {
+				response.PublishTime = timestamppb.New(detail.Published)
+			}
+		}
+		seen, err := store.OptionalFact[map[string]time.Time](ctx, s.Store, factSeen, target.name())
+		if err != nil {
+			return nil, err
+		}
+		root := false
+		for _, container := range target.containers {
+			detail, err := s.Docker.Inspect(ctx, container.ID)
+			if err != nil && !errors.Is(err, docker.ErrNotFound) {
+				return nil, err
+			}
+			root = root || err == nil && detail.Confinement.Root()
+		}
+		for _, finding := range findings {
+			place := &nodekeepv1.VulnerablePlace{Vulnerability: view.proto(target, finding), Target: target.proto(), Parts: finding.Parts, Hosts: target.hosts, Root: root}
+			if patch := view.patchOf(target, finding); patch != nil {
+				place.Patch = patch.proto()
+			}
+			if risk := view.acceptance(target, finding); risk != nil {
+				place.Accepted = risk.proto(target.title)
+			}
+			if at := seen[finding.Key()]; !at.IsZero() {
+				place.FirstSeenTime = timestamppb.New(at)
+			}
+			response.Places = append(response.Places, place)
+		}
+	}
+	if len(response.Places) == 0 {
+		return nil, fault.Of(connect.CodeNotFound, "This node does not have this vulnerability any more.")
+	}
+	return connect.NewResponse(response), nil
+}
+
+func (t *target) proto() *nodekeepv1.ScanTarget {
+	result := &nodekeepv1.ScanTarget{
+		Id: t.id, Title: t.title, Kind: t.kind, Image: t.image, Containers: namesOf(t.containers), Reach: t.reach, Problem: t.report.Problem,
+		Packages: int32(t.report.Packages), //nolint:gosec // Far below the limit.
+		Critical: t.counts[scan.Critical], High: t.counts[scan.High], Medium: t.counts[scan.Medium], Low: t.counts[scan.Low] + t.counts[scan.Unknown],
+	}
+	for _, w := range t.workloads {
+		result.Workloads = append(result.Workloads, w.name)
+	}
+	if t.scanned() {
+		result.ScanTime = timestamppb.New(t.report.At)
+	}
+	return result
+}
+
+func (v *securityView) proto(target *target, f scan.Finding) *nodekeepv1.Vulnerability {
+	threat := v.threats[f.ID]
+	result := &nodekeepv1.Vulnerability{
+		Id: f.ID, Title: f.Title, Target: target.id, Package: f.Package, Installed: f.Installed, Fixed: f.Fixed, Refused: f.Refused,
+		Severity: nodekeepv1.Severity(f.Severity), Score: f.Score, Exploited: threat.Exploited, Likelihood: threat.Likelihood, Library: f.Library, //nolint:gosec // One of five.
+	}
+	if patch := v.patchOf(target, f); patch != nil {
+		result.PatchId = patch.id
+	}
+	return result
+}
+
+func (p *patch) proto() *nodekeepv1.Patch {
+	return &nodekeepv1.Patch{
+		Id: p.id, Title: p.title, Target: p.target.id, From: p.from, To: p.to, Kind: p.kind, Exploited: p.exploited, Major: p.major,
+		Critical: p.counts[scan.Critical], High: p.counts[scan.High], Medium: p.counts[scan.Medium], Low: p.counts[scan.Low] + p.counts[scan.Unknown],
+	}
+}
+
+func (r *acceptedRisk) proto(title string) *nodekeepv1.AcceptedVulnerability {
+	return &nodekeepv1.AcceptedVulnerability{
+		Id: r.ID, Target: r.Target, TargetTitle: title, Reason: r.Reason, Actor: r.Actor,
+		UntilTime: timestamppb.New(r.Until), Severity: nodekeepv1.Severity(r.Severity), //nolint:gosec // One of five.
+	}
+}

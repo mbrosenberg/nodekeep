@@ -1,0 +1,122 @@
+syntax = "proto3";
+
+package nodekeep.v1;
+
+import "google/protobuf/timestamp.proto";
+import "nodekeep/v1/app.proto";
+import "nodekeep/v1/change.proto";
+import "nodekeep/v1/job.proto";
+
+option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
+
+message ListJobsRequest {}
+
+message ListJobsResponse {
+  // Those that come with Nodekeep are first.
+  repeated Job jobs = 1;
+  // Time zone of the node, such as "Europe/Zurich", in which all schedules are.
+  string time_zone = 2;
+}
+
+// Job is something that Nodekeep does by itself.
+message Job {
+  // Identifies the job.
+  string name = 1;
+  JobSettings settings = 2;
+  // Whether the job comes with Nodekeep. Such a job never changes anything.
+  bool built_in = 3;
+  // What it does, in a few words.
+  string does = 4;
+  // When it starts in the next 24 hours, the soonest first.
+  repeated google.protobuf.Timestamp starts = 5;
+  // When it starts next. Absent if nobody knows, or if it is off.
+  google.protobuf.Timestamp next_time = 6;
+  // Absent if it never ran.
+  Run last_run = 7;
+  // Why it does not run, although it should. Empty if it does.
+  string problem = 8;
+  // When it starts, in words, such as "Sundays at 04:20".
+  string schedule_text = 9;
+}
+
+message ListPlaybooksRequest {}
+
+message ListPlaybooksResponse {
+  repeated Playbook playbooks = 1;
+}
+
+// Playbook is one that the user has written, for Ansible.
+message Playbook {
+  string name = 1;
+  // The name of its first play.
+  string description = 2;
+  int32 version = 3;
+  AppSource source = 4;
+  // File in the repository of the source.
+  string path = 5;
+  // Titles of the jobs that run it.
+  repeated string jobs = 6;
+  // What the last check of this version has found. Absent if there was none.
+  PlaybookCheck check = 7;
+  // The last time that any version ran. Absent if none did.
+  Run last_run = 8;
+  int32 task_count = 9;
+  // Those that a job or a run can give another value.
+  repeated PlaybookVariable variables = 10;
+}
+
+message PlaybookCheck {
+  google.protobuf.Timestamp time = 1;
+  // How many tasks would change something.
+  int32 change_count = 2;
+  // Whether the playbook has run since, and nothing is left to change.
+  bool in_place = 3;
+}
+
+message GetPlaybookRequest {
+  string name = 1;
+  // Zero for the newest one.
+  int32 version = 2;
+}
+
+message GetPlaybookResponse {
+  Playbook playbook = 1;
+  string content = 2;
+  // All of its versions, the newest first.
+  repeated PlaybookVersion versions = 3;
+}
+
+message PlaybookVersion {
+  int32 number = 1;
+  google.protobuf.Timestamp create_time = 2;
+  string actor = 3;
+}
+
+// ReadPlaybookRequest has the text of a playbook, or says where on GitHub it is.
+message ReadPlaybookRequest {
+  string content = 1;
+  AppSource source = 2;
+  string path = 3;
+}
+
+message ReadPlaybookResponse {
+  string content = 1;
+  AppSource source = 2;
+  repeated PlaybookTask tasks = 3;
+  repeated PlaybookVariable variables = 4;
+  // Why it cannot run. Empty if it can.
+  string problem = 5;
+  // What the user should look at.
+  repeated string warnings = 6;
+}
+
+message PlaybookTask {
+  string title = 1;
+  // Such as "nodekeep.core.app".
+  string module = 2;
+}
+
+message PlaybookVariable {
+  string name = 1;
+  string value = 2;
+}
