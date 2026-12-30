@@ -138,16 +138,16 @@ func (a *Apps) newestImages(ctx context.Context, images []string) map[string]str
 // newestTag returns the newest version with the same first number that each of the images has for
 // this node, or an empty text.
 func (a *Apps) newestTag(ctx context.Context, references []registry.Reference) string {
-	var common []string
+	all := make([][]string, len(references))
+	var group sync.WaitGroup
 	for i, r := range references {
-		tags, err := a.Registry.Tags(ctx, r)
-		if err != nil {
-			return ""
-		}
-		if i == 0 {
-			common = tags
-			continue
-		}
+		// Without an answer, there is no version that all of them have.
+		group.Go(func() { all[i], _ = a.Registry.Tags(ctx, r) })
+	}
+	group.Wait()
+	// There can be thousands of other tags.
+	common := slices.DeleteFunc(all[0], func(tag string) bool { return !registry.IsVersion(tag) })
+	for _, tags := range all[1:] {
 		common = slices.DeleteFunc(common, func(tag string) bool { return !slices.Contains(tags, tag) })
 	}
 	tag := registry.After(references[0].Tag, common).Same

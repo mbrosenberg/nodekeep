@@ -557,19 +557,21 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 		maps.Copy(values, platform.SignOnValues(settings, name, platform.RandomSecret()))
 		wanted = slices.DeleteFunc(wanted, func(item *nodekeepv1.SecretValue) bool { return platform.ForSignOn(item.GetName()) })
 	}
-	first := ""
+	var template templates.Template
 	if app.Template != "" {
-		template, err := findTemplate(app.Template)
+		found, err := findTemplate(app.Template)
 		if err != nil {
 			return nil, err
 		}
-		first = template.First
-		secrets, err := apps.SecretsOf(*template)
+		template = *found
+		secrets, err := apps.SecretsOf(template)
 		if err != nil {
 			return nil, err
 		}
 		for _, name := range secrets {
-			if _, known := values[name]; !known && strings.Contains(app.Compose, "${"+name) && !slices.ContainsFunc(wanted, func(item *nodekeepv1.SecretValue) bool { return item.GetName() == name }) {
+			_, known := values[name]
+			asked := slices.ContainsFunc(wanted, func(item *nodekeepv1.SecretValue) bool { return item.GetName() == name })
+			if !known && !asked && strings.Contains(app.Compose, "${"+name) {
 				wanted = append(wanted, &nodekeepv1.SecretValue{Name: name})
 			}
 		}
@@ -716,8 +718,8 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 		plan.Locks, plan.Topics = append(plan.Locks, networkLock), append(plan.Topics, nodekeepv1.Topic_TOPIC_NETWORK)
 		plan.Summary = app.Title + " works at https://" + route.Host + "."
 	}
-	if first != "" {
-		plan.Summary += " " + first
+	if template.First != "" {
+		plan.Summary += " " + template.First
 	}
 	if len(replaced) > 0 {
 		plan.Title, plan.Undo = "Take over "+app.Title, nil
