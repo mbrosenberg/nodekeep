@@ -79,6 +79,8 @@ Nobody else can set them, and an address without a sign-in never has them.
 
 Many apps have users of their own, and can let another service sign them in with OpenID Connect. Turn it on under **Apps → the app → Configuration → Single sign-on**. People then use the passkey that they have for Nodekeep, and only those who can open the app can sign in to it.
 
+Pocket ID asks once in each browser whether you want to stay signed in. If you do not, each app asks for the passkey again.
+
 Nodekeep needs the callbacks: where people come back to after the sign-in. The documentation of the app has them, often as "redirect URI". Enter the path only, such as `/auth/callback`. It holds for each address of the app, also after a move to another domain. An app on a phone may use a scheme of its own, such as `photos.example:///callback`.
 
 The app gets three values. Write them into its Compose file, under the names that the app expects:
