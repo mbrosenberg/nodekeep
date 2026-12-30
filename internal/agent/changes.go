@@ -236,6 +236,8 @@ func runToProto(run store.Run) *nodekeepv1.Run {
 	}
 	if run.FinishedAt != nil {
 		result.EndTime = timestamppb.New(*run.FinishedAt)
+	} else {
+		result.Summary = "" // It is not known yet.
 	}
 	for step := range slices.Values(run.Steps) {
 		result.Steps = append(result.Steps, &nodekeepv1.RunStep{Title: step.Title, Status: stepStatuses[step.Status]})

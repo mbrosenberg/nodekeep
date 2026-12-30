@@ -29,12 +29,14 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/hardening"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 	"github.com/mbrosenberg/nodekeep/internal/agent/identity"
+	"github.com/mbrosenberg/nodekeep/internal/agent/messages"
 	"github.com/mbrosenberg/nodekeep/internal/agent/metrics"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/pocketid"
 	"github.com/mbrosenberg/nodekeep/internal/agent/scan"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/agent/system"
+	"github.com/mbrosenberg/nodekeep/internal/agent/update"
 	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
 	"github.com/mbrosenberg/nodekeep/internal/agentclient"
 	"github.com/mbrosenberg/nodekeep/internal/choices"
@@ -61,6 +63,9 @@ type Stack struct {
 	changes *change.Engine
 	stop    []func()
 }
+
+// runs is the version of Nodekeep.
+var runs = version.Info{Version: "1.0.0"}
 
 // trial is how long the user can try whether signing in still works.
 var trial = 3 * time.Minute
@@ -119,6 +124,8 @@ func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err er
 	if err := errors.Join(os.MkdirAll(scanner.Dir, 0o700), os.WriteFile(scanner.Program(), nil, 0o600)); err != nil {
 		return nil, err
 	}
+	messenger := messages.New(s.Store, services.Vault)
+	messenger.HTTP = internet
 	collector := host.NewCollector()
 	recorder := &metrics.Recorder{Docker: engine, Host: collector}
 	recording, stop := context.WithCancel(ctx)
@@ -128,11 +135,13 @@ func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err er
 	packages := debian.Packages{Runner: s.Host}
 	backups := &backup.Backups{Store: s.Store, Docker: engine, Platform: services, Apps: hosted, Runner: s.Host, CacheDir: filepath.Join(dir, "cache")}
 	srv := agent.NewServer(agent.Options{
-		Version: version.Get(), Allowlist: allowlist, Store: s.Store, Events: bus, Changes: changes,
+		Version: runs, Allowlist: allowlist, Store: s.Store, Events: bus, Changes: changes,
 		Docker: engine, Host: collector, Platform: services, Apps: hosted, Metrics: recorder, Backups: backups,
 		Packages: packages, Hardening: &hardening.Node{Root: s.Host.Root, Runner: s.Host, Packages: packages}, Trial: trial,
 		Firewall: &firewall.Firewall{File: filepath.Join(dir, "firewall.nft"), Runner: s.Host, Root: s.Host.Root, Bridges: engine.Bridges},
 		Scanner:  scanner,
+		Messages: messenger,
+		Updater:  &update.Updater{Runner: s.Host, HTTP: internet, Releases: update.Releases, StateDir: services.Dir},
 		System:   node, Runner: s.Host, Socket: s.Socket, TempDir: dir,
 		Identity: identity.NewVerifier(func(context.Context) (string, error) { return s.Identity.URL, nil }, oidc.NewRemoteKeySet(ctx, s.Identity.URL+"/.well-known/jwks.json")),
 	})
@@ -185,7 +194,7 @@ func (s *Stack) platform(ctx context.Context, dir string, engine *docker.Client)
 		return nil, err
 	}
 	services := platform.New(platform.Platform{
-		Dir: filepath.Join(dir, "state"), Version: version.Get().Version, SocketDir: dir, Store: s.Store, Docker: engine, Runner: s.Host,
+		Dir: filepath.Join(dir, "state"), Version: runs.Version, SocketDir: dir, Store: s.Store, Docker: engine, Runner: s.Host,
 		Compose: &compose.Compose{Dir: filepath.Join(dir, "state", "stacks"), RuntimeDir: filepath.Join(dir, "run"), Runner: s.Host},
 	})
 	keys := filepath.Join(services.Dir, "keys")

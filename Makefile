@@ -10,7 +10,7 @@ LDFLAGS := -s -w \
 # Pinned. CI runs it through the targets below.
 BUF := npx --yes @bufbuild/buf@1.76.0
 
-SCRIPTS := deploy/install.sh test/system/run.sh test/system/guest.sh
+SCRIPTS := deploy/install.sh internal/agent/update/swap.sh test/system/run.sh test/system/guest.sh
 
 .DEFAULT_GOAL := verify
 

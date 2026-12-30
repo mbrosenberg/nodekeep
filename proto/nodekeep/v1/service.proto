@@ -14,9 +14,11 @@ import "nodekeep/v1/docker.proto";
 import "nodekeep/v1/firewall.proto";
 import "nodekeep/v1/hardening.proto";
 import "nodekeep/v1/history.proto";
+import "nodekeep/v1/message.proto";
 import "nodekeep/v1/network.proto";
 import "nodekeep/v1/node.proto";
 import "nodekeep/v1/people.proto";
+import "nodekeep/v1/release.proto";
 import "nodekeep/v1/secret.proto";
 import "nodekeep/v1/security.proto";
 import "nodekeep/v1/session.proto";
@@ -150,6 +152,19 @@ service NodekeepService {
   }
   // ReadPlaybook says what a text does as a playbook, and what is wrong with it.
   rpc ReadPlaybook(ReadPlaybookRequest) returns (ReadPlaybookResponse);
+
+  // GetMessages returns where messages go, and about what.
+  rpc GetMessages(GetMessagesRequest) returns (GetMessagesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // GetRelease returns the version of Nodekeep, and whether there is a newer one.
+  rpc GetRelease(GetReleaseRequest) returns (GetReleaseResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // ExportSettings returns everything that the user has set up, without secrets.
+  rpc ExportSettings(ExportSettingsRequest) returns (ExportSettingsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
 
   // ListHistory returns what happened, newest first.
   rpc ListHistory(ListHistoryRequest) returns (ListHistoryResponse) {

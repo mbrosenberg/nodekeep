@@ -13,6 +13,7 @@ import { HistoryPage } from './pages/history'
 import { DnsPage } from './pages/dns'
 import { DomainPage } from './pages/domain'
 import { JobPage } from './pages/job'
+import { MessagesPage } from './pages/messages'
 import { NodeLogPage, NodePage } from './pages/node'
 import { ServicePage, ServicesPage } from './pages/node-services'
 import { StoragePage } from './pages/node-storage'
@@ -26,6 +27,7 @@ import { AddressesPage, AddressPage } from './pages/routing'
 import { RunPage } from './pages/run'
 import { AddSecretPage, SecretAccessPage, SecretListPage, SecretPage, SecretReadsPage, VaultPage } from './pages/secrets'
 import { AcceptedPage, PatchesPage, VulnerabilitiesPage } from './pages/security'
+import { SettingsPage } from './pages/settings'
 import { SignInPage } from './pages/sign-in'
 import { StartPage } from './pages/start'
 import { VulnerabilityPage } from './pages/vulnerability'
@@ -141,6 +143,8 @@ const routes = root.addChildren([
   createRoute({ getParentRoute: () => root, path: '/nodes/storage', component: StoragePage }),
   createRoute({ getParentRoute: () => root, path: '/nodes/log', component: NodeLogPage }),
   createRoute({ getParentRoute: () => root, path: '/history', component: HistoryPage }),
+  createRoute({ getParentRoute: () => root, path: '/settings', component: SettingsPage }),
+  createRoute({ getParentRoute: () => root, path: '/settings/messages', component: MessagesPage }),
   createRoute({ getParentRoute: () => root, path: '/runs/$id', component: RunPage }),
   createRoute({
     getParentRoute: () => root,

@@ -65,6 +65,14 @@ Nodekeep then shows the **recovery key**. Keep it somewhere else than on this no
 
 If you want nobody who breaks into the node to be able to delete the backups, use a [REST server of restic](https://github.com/restic/rest-server) with `--append-only`. It keeps all backups, so make space there from time to time.
 
+## Get messages
+
+Under Settings, choose whether Nodekeep reaches you on the phone, by email, or both. For the phone, install the app [ntfy](https://ntfy.sh), and subscribe to the address that Nodekeep shows. `Test` sends a message.
+
+## Update Nodekeep
+
+Nodekeep looks for a new version once a day. `Update` under Settings installs it. If the new version does not work on your node, the old one comes back by itself. Your apps go on meanwhile.
+
 ## Move to another node, or replace a broken one
 
 Install Debian 13 on the new one, and run:

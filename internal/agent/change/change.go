@@ -123,10 +123,13 @@ type Step struct {
 	// Disconnects tells that the step cuts the connection of the browser. The step waits
 	// until the browser shows the run, which connects again by itself.
 	Disconnects bool
-	// Restarts tells that the step ends the agent together with the node. The run goes on
-	// with the next step after the node has started again. For that, the engine makes the
-	// plan anew, from the change itself.
+	// Restarts tells that the step ends the agent, together with the node or to replace
+	// Nodekeep. The run goes on with the next step after the node or another version has
+	// started. For that, the engine makes the plan anew, from the change itself.
 	Restarts bool
+	// Unchanged says what it means if the agent ends in this step, but comes back without the
+	// restart. It may be empty.
+	Unchanged string
 	// Trial lets the user find out whether everything still works. Without an answer, the
 	// step goes back. It may be nil.
 	Trial *Trial
@@ -166,9 +169,9 @@ type Engine struct {
 	now    func() time.Time
 
 	planners map[protoreflect.Name]Planner
-	// boot identifies the last start of the node.
+	// boot identifies the last start of the node, and the version of Nodekeep.
 	boot string
-	// returning are the runs that go on after they have restarted the node.
+	// returning are the runs that go on after they have restarted the node or the agent.
 	returning []store.Run
 
 	jobs   sync.WaitGroup
@@ -191,8 +194,8 @@ type keptResult struct {
 }
 
 // NewEngine returns an engine without planners. Runs that the end of the agent has
-// interrupted count as failed, unless they have restarted the node. boot identifies its
-// last start.
+// interrupted count as failed, unless they have restarted the node or replaced Nodekeep.
+// boot is different after that.
 func NewEngine(ctx context.Context, db *store.Store, bus *events.Bus, boot string) (*Engine, error) {
 	jobs, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	stopping, stop := context.WithCancel(jobs)
@@ -213,7 +216,7 @@ func NewEngine(ctx context.Context, db *store.Store, bus *events.Bus, boot strin
 		if run.Boot != "" {
 			run.Boot, run.Recovery = "", ""
 		}
-		run.Status, run.FinishedAt, run.Summary, run.Undo = store.RunFailed, &at, "Nodekeep was restarted during this run.", ""
+		run.Status, run.FinishedAt, run.Summary, run.Undo = store.RunFailed, &at, cmp.Or(run.Summary, "Nodekeep was restarted during this run."), ""
 		if run.Recovery != "" {
 			run.Summary += " Another run brings the node back to how it was before."
 		}
@@ -423,7 +426,7 @@ func (e *Engine) Resume(ctx context.Context) error {
 	for _, state := range e.returning {
 		if err := e.resume(ctx, state); err != nil {
 			at := e.now()
-			state.Status, state.FinishedAt, state.Summary, state.Recovery, state.Boot = store.RunFailed, &at, "The node has restarted, but Nodekeep could not go on.", "", ""
+			state.Status, state.FinishedAt, state.Summary, state.Recovery, state.Boot = store.RunFailed, &at, "Nodekeep has restarted, but could not go on.", "", ""
 			failed = errors.Join(failed, err, e.store.UpdateRun(ctx, state))
 		}
 	}
@@ -448,7 +451,7 @@ func (e *Engine) resume(ctx context.Context, state store.Run) error {
 	if err != nil {
 		return err
 	}
-	state.Steps[first-1].Status, state.Recovery, state.Boot = store.StepDone, "", ""
+	state.Steps[first-1].Status, state.Recovery, state.Boot, state.Summary = store.StepDone, "", "", ""
 	run := e.newRun(e.ctx, plan, state)
 	run.first, run.lines = first, len(lines)
 	e.mu.Lock()
@@ -456,7 +459,7 @@ func (e *Engine) resume(ctx context.Context, state store.Run) error {
 	e.jobs.Add(1)
 	e.mu.Unlock()
 	run.update(func(*store.Run) {})
-	run.Log("The node runs again")
+	run.Log("It goes on after the restart")
 	go run.perform()
 	return nil
 }

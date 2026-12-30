@@ -43,6 +43,9 @@ archives:
       # install.sh installs the programs and this unit.
       - deploy/nodekeep-agent.service
 
+snapshot:
+  version_template: "{{ incpatch .Version }}-{{ .ShortCommit }}"
+
 checksum:
   name_template: checksums.txt
   algorithm: sha256

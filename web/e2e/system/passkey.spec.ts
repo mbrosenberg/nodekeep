@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import { expect, type Page, test } from '@playwright/test'
 
-test('the first administrator adds a passkey, signs in, confirms a change, opens an app, restores another one, runs a playbook, patches a package, hardens the node, turns the firewall on, and restarts the node with it', async ({ page, context }) => {
+test('the first administrator adds a passkey, signs in, confirms a change, opens an app, restores another one, runs a playbook, patches a package, hardens the node, turns the firewall on, updates Nodekeep, and restarts the node with it', async ({ page, context }) => {
   const devtools = await context.newCDPSession(page)
   await devtools.send('WebAuthn.enable')
   await devtools.send('WebAuthn.addVirtualAuthenticator', {
@@ -84,6 +84,7 @@ test('the first administrator adds a passkey, signs in, confirms a change, opens
 
   // The node is made again from these later.
   await backUp(page)
+  await updateNodekeep(page)
 
   await page.goto('https://nodekeep.home.example.test/nodes/system')
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill('cellar')
@@ -207,6 +208,25 @@ async function runPlaybook(page: Page) {
   await confirm(page, 'Run the playbook restart-notes')
 }
 
+/** Updates Nodekeep. The first release does not start, so the old version has to come back. */
+async function updateNodekeep(page: Page) {
+  const update = async (status: string) => {
+    await page.goto('https://nodekeep.home.example.test/settings')
+    await page.getByRole('button', { name: 'Update Nodekeep' }).click()
+    await confirm(page, /^Update Nodekeep to/, status)
+  }
+  const version = page.getByRole('region', { name: 'Nodekeep' }).getByText(/^Version [^ ]+$/)
+  await page.goto('https://nodekeep.home.example.test/settings')
+  const old = await version.innerText()
+  await update('failed')
+  await expect(page.getByText(/does not work on this node, so version .* is back/).first()).toBeVisible()
+  await page.goto('https://nodekeep.home.example.test/settings')
+  await expect(version).toHaveText(old)
+  await update('succeeded')
+  await page.goto('https://nodekeep.home.example.test/settings')
+  await expect(version).not.toHaveText(old)
+}
+
 async function backUp(page: Page) {
   await page.goto('https://nodekeep.home.example.test/backups')
   await page.getByRole('button', { name: 'Back up everything' }).click()
@@ -220,9 +240,9 @@ async function keep(page: Page) {
   await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible({ timeout: 120_000 })
 }
 
-async function confirm(page: Page, title: string | RegExp) {
+async function confirm(page: Page, title: string | RegExp, status = 'succeeded') {
   await page.getByRole('link', { name: 'Confirm with passkey' }).click()
   await page.getByRole('button', { name: 'Sign in with passkey' }).click()
   await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible()
-  await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible({ timeout: 420_000 })
+  await expect(page.getByRole('main').getByText(status, { exact: true })).toBeVisible({ timeout: 420_000 })
 }

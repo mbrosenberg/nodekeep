@@ -40,7 +40,7 @@ If the shop does not answer after a minute, the last task fails, and the server 
 
 `release` is a variable. You can give it another value for one check or run, or in a job.
 
-## Modules for apps
+## Modules of Nodekeep
 
 All modules of `ansible.builtin` work. These come with Nodekeep:
 
@@ -51,8 +51,10 @@ All modules of `ansible.builtin` work. These come with Nodekeep:
 | | `service` | The service in `compose.yaml` that gets the version, if the app has several images |
 | | `state` | `started`, `stopped`, or `restarted`, instead of a version |
 | `nodekeep.core.backup` | `app` | The app to back up. Without it, Nodekeep backs up everything. |
+| `nodekeep.core.message` | `title` | What the message is about, in a few words |
+| | `text` | The message itself |
 
-They do the same as the buttons in Nodekeep. An app is backed up before it gets another version, tested afterwards, and goes back if it does not work.
+They do the same as the buttons in Nodekeep. An app is backed up before it gets another version, tested afterwards, and goes back if it does not work. Messages go where you have chosen under **Settings**.
 
 ## Secrets
 

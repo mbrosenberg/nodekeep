@@ -206,6 +206,7 @@ const (
 	Topic_TOPIC_NODE        Topic = 10
 	Topic_TOPIC_BACKUPS     Topic = 11
 	Topic_TOPIC_AUTOMATION  Topic = 12
+	Topic_TOPIC_SETTINGS    Topic = 13
 )
 
 // Enum value maps for Topic.
@@ -224,6 +225,7 @@ var (
 		10: "TOPIC_NODE",
 		11: "TOPIC_BACKUPS",
 		12: "TOPIC_AUTOMATION",
+		13: "TOPIC_SETTINGS",
 	}
 	Topic_value = map[string]int32{
 		"TOPIC_UNSPECIFIED": 0,
@@ -239,6 +241,7 @@ var (
 		"TOPIC_NODE":        10,
 		"TOPIC_BACKUPS":     11,
 		"TOPIC_AUTOMATION":  12,
+		"TOPIC_SETTINGS":    13,
 	}
 )
 
@@ -345,6 +348,9 @@ type Change struct {
 	//	*Change_CheckPlaybook
 	//	*Change_RunPlaybook
 	//	*Change_SetAppVersion
+	//	*Change_SetMessages
+	//	*Change_SendMessage
+	//	*Change_UpdateNodekeep
 	Change        isChange_Change `protobuf_oneof:"change"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1017,6 +1023,33 @@ func (x *Change) GetSetAppVersion() *SetAppVersion {
 	return nil
 }
 
+func (x *Change) GetSetMessages() *SetMessages {
+	if x != nil {
+		if x, ok := x.Change.(*Change_SetMessages); ok {
+			return x.SetMessages
+		}
+	}
+	return nil
+}
+
+func (x *Change) GetSendMessage() *SendMessage {
+	if x != nil {
+		if x, ok := x.Change.(*Change_SendMessage); ok {
+			return x.SendMessage
+		}
+	}
+	return nil
+}
+
+func (x *Change) GetUpdateNodekeep() *UpdateNodekeep {
+	if x != nil {
+		if x, ok := x.Change.(*Change_UpdateNodekeep); ok {
+			return x.UpdateNodekeep
+		}
+	}
+	return nil
+}
+
 type isChange_Change interface {
 	isChange_Change()
 }
@@ -1301,6 +1334,18 @@ type Change_SetAppVersion struct {
 	SetAppVersion *SetAppVersion `protobuf:"bytes,71,opt,name=set_app_version,json=setAppVersion,proto3,oneof"`
 }
 
+type Change_SetMessages struct {
+	SetMessages *SetMessages `protobuf:"bytes,72,opt,name=set_messages,json=setMessages,proto3,oneof"`
+}
+
+type Change_SendMessage struct {
+	SendMessage *SendMessage `protobuf:"bytes,73,opt,name=send_message,json=sendMessage,proto3,oneof"`
+}
+
+type Change_UpdateNodekeep struct {
+	UpdateNodekeep *UpdateNodekeep `protobuf:"bytes,74,opt,name=update_nodekeep,json=updateNodekeep,proto3,oneof"`
+}
+
 func (*Change_UndoRun) isChange_Change() {}
 
 func (*Change_Restart) isChange_Change() {}
@@ -1440,6 +1485,12 @@ func (*Change_CheckPlaybook) isChange_Change() {}
 func (*Change_RunPlaybook) isChange_Change() {}
 
 func (*Change_SetAppVersion) isChange_Change() {}
+
+func (*Change_SetMessages) isChange_Change() {}
+
+func (*Change_SendMessage) isChange_Change() {}
+
+func (*Change_UpdateNodekeep) isChange_Change() {}
 
 // Several changes happen one after the other. Only an undo needs that.
 type Several struct {
@@ -2911,7 +2962,7 @@ var File_nodekeep_v1_change_proto protoreflect.FileDescriptor
 
 const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\n" +
-	"\x18nodekeep/v1/change.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x15nodekeep/v1/app.proto\x1a\x18nodekeep/v1/backup.proto\x1a\x1bnodekeep/v1/container.proto\x1a\x18nodekeep/v1/docker.proto\x1a\x1anodekeep/v1/firewall.proto\x1a\x1bnodekeep/v1/hardening.proto\x1a\x15nodekeep/v1/job.proto\x1a\x19nodekeep/v1/network.proto\x1a\x16nodekeep/v1/node.proto\x1a\x18nodekeep/v1/people.proto\x1a\x1anodekeep/v1/playbook.proto\x1a\x18nodekeep/v1/secret.proto\x1a\x1anodekeep/v1/security.proto\x1a\x1anodekeep/v1/settings.proto\"\xa3#\n" +
+	"\x18nodekeep/v1/change.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x15nodekeep/v1/app.proto\x1a\x18nodekeep/v1/backup.proto\x1a\x1bnodekeep/v1/container.proto\x1a\x18nodekeep/v1/docker.proto\x1a\x1anodekeep/v1/firewall.proto\x1a\x1bnodekeep/v1/hardening.proto\x1a\x15nodekeep/v1/job.proto\x1a\x19nodekeep/v1/message.proto\x1a\x19nodekeep/v1/network.proto\x1a\x16nodekeep/v1/node.proto\x1a\x18nodekeep/v1/people.proto\x1a\x1anodekeep/v1/playbook.proto\x1a\x19nodekeep/v1/release.proto\x1a\x18nodekeep/v1/secret.proto\x1a\x1anodekeep/v1/security.proto\x1a\x1anodekeep/v1/settings.proto\"\xe9$\n" +
 	"\x06Change\x121\n" +
 	"\bundo_run\x18\x01 \x01(\v2\x14.nodekeep.v1.UndoRunH\x00R\aundoRun\x127\n" +
 	"\arestart\x18\x02 \x01(\v2\x1b.nodekeep.v1.WorkloadTargetH\x00R\arestart\x121\n" +
@@ -2993,7 +3044,10 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\x0fremove_playbook\x18D \x01(\v2\x1b.nodekeep.v1.RemovePlaybookH\x00R\x0eremovePlaybook\x12C\n" +
 	"\x0echeck_playbook\x18E \x01(\v2\x1a.nodekeep.v1.CheckPlaybookH\x00R\rcheckPlaybook\x12=\n" +
 	"\frun_playbook\x18F \x01(\v2\x18.nodekeep.v1.RunPlaybookH\x00R\vrunPlaybook\x12D\n" +
-	"\x0fset_app_version\x18G \x01(\v2\x1a.nodekeep.v1.SetAppVersionH\x00R\rsetAppVersionB\b\n" +
+	"\x0fset_app_version\x18G \x01(\v2\x1a.nodekeep.v1.SetAppVersionH\x00R\rsetAppVersion\x12=\n" +
+	"\fset_messages\x18H \x01(\v2\x18.nodekeep.v1.SetMessagesH\x00R\vsetMessages\x12=\n" +
+	"\fsend_message\x18I \x01(\v2\x18.nodekeep.v1.SendMessageH\x00R\vsendMessage\x12F\n" +
+	"\x0fupdate_nodekeep\x18J \x01(\v2\x1b.nodekeep.v1.UpdateNodekeepH\x00R\x0eupdateNodekeepB\b\n" +
 	"\x06change\"8\n" +
 	"\aSeveral\x12-\n" +
 	"\achanges\x18\x01 \x03(\v2\x13.nodekeep.v1.ChangeR\achanges\" \n" +
@@ -3110,7 +3164,7 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\x15LOG_LEVEL_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eLOG_LEVEL_INFO\x10\x01\x12\x15\n" +
 	"\x11LOG_LEVEL_WARNING\x10\x02\x12\x13\n" +
-	"\x0fLOG_LEVEL_ERROR\x10\x03*\x83\x02\n" +
+	"\x0fLOG_LEVEL_ERROR\x10\x03*\x97\x02\n" +
 	"\x05Topic\x12\x15\n" +
 	"\x11TOPIC_UNSPECIFIED\x10\x00\x12\x0e\n" +
 	"\n" +
@@ -3127,7 +3181,8 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"TOPIC_NODE\x10\n" +
 	"\x12\x11\n" +
 	"\rTOPIC_BACKUPS\x10\v\x12\x14\n" +
-	"\x10TOPIC_AUTOMATION\x10\fBEZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1b\x06proto3"
+	"\x10TOPIC_AUTOMATION\x10\f\x12\x12\n" +
+	"\x0eTOPIC_SETTINGS\x10\rBEZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1b\x06proto3"
 
 var (
 	file_nodekeep_v1_change_proto_rawDescOnce sync.Once
@@ -3239,8 +3294,11 @@ var file_nodekeep_v1_change_proto_goTypes = []any{
 	(*CheckPlaybook)(nil),         // 92: nodekeep.v1.CheckPlaybook
 	(*RunPlaybook)(nil),           // 93: nodekeep.v1.RunPlaybook
 	(*SetAppVersion)(nil),         // 94: nodekeep.v1.SetAppVersion
-	(*timestamppb.Timestamp)(nil), // 95: google.protobuf.Timestamp
-	(*ClosedVulnerability)(nil),   // 96: nodekeep.v1.ClosedVulnerability
+	(*SetMessages)(nil),           // 95: nodekeep.v1.SetMessages
+	(*SendMessage)(nil),           // 96: nodekeep.v1.SendMessage
+	(*UpdateNodekeep)(nil),        // 97: nodekeep.v1.UpdateNodekeep
+	(*timestamppb.Timestamp)(nil), // 98: google.protobuf.Timestamp
+	(*ClosedVulnerability)(nil),   // 99: nodekeep.v1.ClosedVulnerability
 }
 var file_nodekeep_v1_change_proto_depIdxs = []int32{
 	6,  // 0: nodekeep.v1.Change.undo_run:type_name -> nodekeep.v1.UndoRun
@@ -3313,32 +3371,35 @@ var file_nodekeep_v1_change_proto_depIdxs = []int32{
 	92, // 67: nodekeep.v1.Change.check_playbook:type_name -> nodekeep.v1.CheckPlaybook
 	93, // 68: nodekeep.v1.Change.run_playbook:type_name -> nodekeep.v1.RunPlaybook
 	94, // 69: nodekeep.v1.Change.set_app_version:type_name -> nodekeep.v1.SetAppVersion
-	4,  // 70: nodekeep.v1.Several.changes:type_name -> nodekeep.v1.Change
-	4,  // 71: nodekeep.v1.PlanChangeRequest.change:type_name -> nodekeep.v1.Change
-	12, // 72: nodekeep.v1.PlanChangeResponse.plan:type_name -> nodekeep.v1.Plan
-	12, // 73: nodekeep.v1.GetPlanResponse.plan:type_name -> nodekeep.v1.Plan
-	13, // 74: nodekeep.v1.Plan.differences:type_name -> nodekeep.v1.Difference
-	95, // 75: nodekeep.v1.Plan.expire_time:type_name -> google.protobuf.Timestamp
-	96, // 76: nodekeep.v1.Plan.closes:type_name -> nodekeep.v1.ClosedVulnerability
-	20, // 77: nodekeep.v1.ApplyPlanResponse.run:type_name -> nodekeep.v1.Run
-	0,  // 78: nodekeep.v1.Run.status:type_name -> nodekeep.v1.RunStatus
-	95, // 79: nodekeep.v1.Run.start_time:type_name -> google.protobuf.Timestamp
-	95, // 80: nodekeep.v1.Run.end_time:type_name -> google.protobuf.Timestamp
-	22, // 81: nodekeep.v1.Run.steps:type_name -> nodekeep.v1.RunStep
-	21, // 82: nodekeep.v1.Run.trial:type_name -> nodekeep.v1.Trial
-	95, // 83: nodekeep.v1.Trial.end_time:type_name -> google.protobuf.Timestamp
-	1,  // 84: nodekeep.v1.RunStep.status:type_name -> nodekeep.v1.StepStatus
-	20, // 85: nodekeep.v1.StreamRunResponse.run:type_name -> nodekeep.v1.Run
-	25, // 86: nodekeep.v1.StreamRunResponse.lines:type_name -> nodekeep.v1.RunLogLine
-	95, // 87: nodekeep.v1.RunLogLine.time:type_name -> google.protobuf.Timestamp
-	2,  // 88: nodekeep.v1.RunLogLine.level:type_name -> nodekeep.v1.LogLevel
-	28, // 89: nodekeep.v1.GetRunResultResponse.file:type_name -> nodekeep.v1.VolumePath
-	3,  // 90: nodekeep.v1.WatchEventsResponse.topics:type_name -> nodekeep.v1.Topic
-	91, // [91:91] is the sub-list for method output_type
-	91, // [91:91] is the sub-list for method input_type
-	91, // [91:91] is the sub-list for extension type_name
-	91, // [91:91] is the sub-list for extension extendee
-	0,  // [0:91] is the sub-list for field type_name
+	95, // 70: nodekeep.v1.Change.set_messages:type_name -> nodekeep.v1.SetMessages
+	96, // 71: nodekeep.v1.Change.send_message:type_name -> nodekeep.v1.SendMessage
+	97, // 72: nodekeep.v1.Change.update_nodekeep:type_name -> nodekeep.v1.UpdateNodekeep
+	4,  // 73: nodekeep.v1.Several.changes:type_name -> nodekeep.v1.Change
+	4,  // 74: nodekeep.v1.PlanChangeRequest.change:type_name -> nodekeep.v1.Change
+	12, // 75: nodekeep.v1.PlanChangeResponse.plan:type_name -> nodekeep.v1.Plan
+	12, // 76: nodekeep.v1.GetPlanResponse.plan:type_name -> nodekeep.v1.Plan
+	13, // 77: nodekeep.v1.Plan.differences:type_name -> nodekeep.v1.Difference
+	98, // 78: nodekeep.v1.Plan.expire_time:type_name -> google.protobuf.Timestamp
+	99, // 79: nodekeep.v1.Plan.closes:type_name -> nodekeep.v1.ClosedVulnerability
+	20, // 80: nodekeep.v1.ApplyPlanResponse.run:type_name -> nodekeep.v1.Run
+	0,  // 81: nodekeep.v1.Run.status:type_name -> nodekeep.v1.RunStatus
+	98, // 82: nodekeep.v1.Run.start_time:type_name -> google.protobuf.Timestamp
+	98, // 83: nodekeep.v1.Run.end_time:type_name -> google.protobuf.Timestamp
+	22, // 84: nodekeep.v1.Run.steps:type_name -> nodekeep.v1.RunStep
+	21, // 85: nodekeep.v1.Run.trial:type_name -> nodekeep.v1.Trial
+	98, // 86: nodekeep.v1.Trial.end_time:type_name -> google.protobuf.Timestamp
+	1,  // 87: nodekeep.v1.RunStep.status:type_name -> nodekeep.v1.StepStatus
+	20, // 88: nodekeep.v1.StreamRunResponse.run:type_name -> nodekeep.v1.Run
+	25, // 89: nodekeep.v1.StreamRunResponse.lines:type_name -> nodekeep.v1.RunLogLine
+	98, // 90: nodekeep.v1.RunLogLine.time:type_name -> google.protobuf.Timestamp
+	2,  // 91: nodekeep.v1.RunLogLine.level:type_name -> nodekeep.v1.LogLevel
+	28, // 92: nodekeep.v1.GetRunResultResponse.file:type_name -> nodekeep.v1.VolumePath
+	3,  // 93: nodekeep.v1.WatchEventsResponse.topics:type_name -> nodekeep.v1.Topic
+	94, // [94:94] is the sub-list for method output_type
+	94, // [94:94] is the sub-list for method input_type
+	94, // [94:94] is the sub-list for extension type_name
+	94, // [94:94] is the sub-list for extension extendee
+	0,  // [0:94] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_change_proto_init() }
@@ -3353,10 +3414,12 @@ func file_nodekeep_v1_change_proto_init() {
 	file_nodekeep_v1_firewall_proto_init()
 	file_nodekeep_v1_hardening_proto_init()
 	file_nodekeep_v1_job_proto_init()
+	file_nodekeep_v1_message_proto_init()
 	file_nodekeep_v1_network_proto_init()
 	file_nodekeep_v1_node_proto_init()
 	file_nodekeep_v1_people_proto_init()
 	file_nodekeep_v1_playbook_proto_init()
+	file_nodekeep_v1_release_proto_init()
 	file_nodekeep_v1_secret_proto_init()
 	file_nodekeep_v1_security_proto_init()
 	file_nodekeep_v1_settings_proto_init()
@@ -3431,6 +3494,9 @@ func file_nodekeep_v1_change_proto_init() {
 		(*Change_CheckPlaybook)(nil),
 		(*Change_RunPlaybook)(nil),
 		(*Change_SetAppVersion)(nil),
+		(*Change_SetMessages)(nil),
+		(*Change_SendMessage)(nil),
+		(*Change_UpdateNodekeep)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

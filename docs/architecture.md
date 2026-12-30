@@ -141,6 +141,20 @@ Your own jobs run [playbooks](playbooks.md) for Ansible. The agent installs `ans
 
 One job runs at a time. One that could not start, for example because the node was off, starts up to an hour later, and otherwise waits for its next time.
 
+## Messages
+
+Every minute, the agent looks for what the user does not know yet: a container that has not worked for some minutes, a job that has failed, a new vulnerability with a patch, a full disk, or a new version of Nodekeep. It sends each of these once, as a push message through [ntfy](https://ntfy.sh) or by email, always over an encrypted connection to the mail server. A message that nobody takes comes again later. The tokens and passwords for this are in OpenBao.
+
+## A new version of Nodekeep
+
+The daily scan asks GitHub for the newest release. An update is a plan like any other, and has three steps:
+
+1. The agent downloads the archive, compares its checksum, and starts the new program once, to ask it for its version.
+2. A small script, which systemd runs on its own, stops the agent, keeps its programs and its database, and starts the new agent. If that one does not run, the script brings back both.
+3. The new agent goes on with the same run, and brings the platform to its version. If this fails, the script brings back everything as well.
+
+Whoever replaces only the agent, for example with the installer, gets the third step by itself.
+
 ## The node itself
 
 The agent changes the settings of Debian through the programs that keep them, and never beside them:
@@ -161,6 +175,7 @@ The agent changes the settings of Debian through the programs that keep them, an
 | `/var/lib/nodekeep/stacks` | The files of each service and app, as Docker Compose uses them |
 | `/var/lib/nodekeep/data` | The data of the services |
 | `/var/lib/nodekeep/copies` | What a changed file of a volume was before, and the packages and settings from before a patch or a fix, for 30 days |
+| `/var/lib/nodekeep/update` | The programs and the database from before, during an update of Nodekeep |
 | `/var/lib/nodekeep/firewall.nft` | The rules of the firewall, if it is on |
 | `/var/cache/nodekeep` | What makes backups faster. It may be deleted. |
 | `/var/lib/nodekeep/scanner` | The scanner and its lists, about 2 GB, which it downloads again if they are missing |

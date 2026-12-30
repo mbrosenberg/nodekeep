@@ -39,7 +39,7 @@ func TestInspect(t *testing.T) {
 	client := NewClient(serveEngine(t, mux), hostMB)
 
 	want := Detail{
-		ImageID: imageID, EnvKeys: []string{"EMPTY", "PATH", "TOKEN"}, ImageEnvKeys: []string{"PATH"},
+		ImageID: imageID, Image: "demo/photos:2.4.1", EnvKeys: []string{"EMPTY", "PATH", "TOKEN"}, ImageEnvKeys: []string{"PATH"},
 		StartedAt: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC), Restarts: 2, RestartPolicy: "always",
 		Mounts:      []Mount{{Target: "/albums", Path: "/srv/photos", ReadOnly: true}, {Target: "/data", Volume: "photos_data"}},
 		Addresses:   []Address{{Network: "photos-web", IP: "172.18.0.5"}},

@@ -441,7 +441,7 @@ func TestRestartOfTheNode(t *testing.T) {
 	var after bool
 	plan := func() *Plan {
 		return &Plan{Title: "Restart", Exclusive: true, Locks: []string{"node"}, Steps: []Step{
-			{Title: "Restart", Restarts: true, Do: func(context.Context, *Run) error { close(restarted); return nil }},
+			{Title: "Restart", Restarts: true, Unchanged: "It did not work.", Do: func(context.Context, *Run) error { close(restarted); return nil }},
 			{Title: "Look", Do: func(context.Context, *Run) error { after = true; return nil }},
 		}}
 	}
@@ -473,7 +473,7 @@ func TestRestartOfTheNode(t *testing.T) {
 	}
 	next.Close(t.Context())
 	state, err := db.Run(t.Context(), run.ID)
-	if err != nil || state.Status != store.RunSucceeded || !after || state.Boot != "" || state.Recovery != "" || state.Steps[0].Status != store.StepDone || state.Steps[1].Status != store.StepDone {
+	if err != nil || state.Status != store.RunSucceeded || !after || state.Boot != "" || state.Recovery != "" || state.Summary != "Done." || state.Steps[0].Status != store.StepDone || state.Steps[1].Status != store.StepDone {
 		t.Errorf("run = %+v, %v", state, err)
 	}
 }
@@ -548,7 +548,7 @@ func TestRestartThatDidNotHappen(t *testing.T) {
 	engine, db := newEngine(t)
 	restarted := make(chan struct{})
 	handle(engine, func() *Plan {
-		return &Plan{Steps: []Step{{Title: "Restart", Restarts: true, Do: func(context.Context, *Run) error { close(restarted); return nil }}}}
+		return &Plan{Steps: []Step{{Title: "Restart", Restarts: true, Unchanged: "The old one is back.", Do: func(context.Context, *Run) error { close(restarted); return nil }}}}
 	})
 	run := apply(t, engine, restart("node"))
 	<-restarted
@@ -556,7 +556,7 @@ func TestRestartThatDidNotHappen(t *testing.T) {
 	if _, err := NewEngine(t.Context(), db, &events.Bus{}, "first"); err != nil {
 		t.Fatal(err)
 	}
-	if state, err := db.Run(t.Context(), run.ID); err != nil || state.Status != store.RunFailed || state.Recovery != "" {
+	if state, err := db.Run(t.Context(), run.ID); err != nil || state.Status != store.RunFailed || state.Recovery != "" || state.Summary != "The old one is back." {
 		t.Errorf("run = %+v, %v", state, err)
 	}
 }

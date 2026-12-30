@@ -65,7 +65,7 @@ prepare() {
     update-ca-certificates >/dev/null 2>&1
   fi
   apt-get update -qq
-  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq cron curl dnsutils iproute2 openssh-server openssl sudo telnet >/dev/null
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq cron curl dnsutils iproute2 openssh-server openssl python3 sudo telnet >/dev/null
   useradd --create-home --shell /bin/bash --groups sudo alex
   install -d -m 0700 -o alex -g alex /home/alex/.ssh
   # The images for virtual machines patch themselves at some time, also what a test needs old.
@@ -96,6 +96,62 @@ install_nodekeep() {
   expect "The installer succeeds" "${installer[@]}" --domain "$domain" --certificate own --name "Alex Example"
   if ((failures == 0)); then expect "The installer can run again" "${installer[@]}"; fi
   age_openssl
+  expect "The agent finds the releases of the test" offer_releases
+}
+
+version() { nodekeepctl version | cut --delimiter ' ' --fields 2; }
+
+# Prints a version that is newer and has as many characters: newer VERSION.
+newer() {
+  local digits
+  digits=$(printf '9%.0s' $(seq $((${#1} - 2))))
+  echo "${digits:4}.${digits:0:2}.${digits:0:2}"
+}
+
+# Lets the agent find a new release on this machine. Its first archive has an agent that
+# does not start, and the second one works.
+offer_releases() {
+  local work=/root/releases archive old new
+  archive=$(echo "$files"/nodekeep_*.tar.gz)
+  old=$(version)
+  new=$(newer "$old")
+  mkdir -p "$work/broken" "$work/good" "$work/files"
+  echo "$new" >"$work/version"
+  tar --extract --gzip --no-same-owner --file "$archive" --directory "$work/files"
+  # The name of the version is a text in the programs, so it can only get another one that
+  # is as long.
+  sed -i "s/${old//./\\.}/$new/g" "$work"/files/nodekeep*
+  archive=${archive##*/}
+  archive=${archive/$old/$new}
+  tar --create --gzip --file "$work/good/$archive" --directory "$work/files" .
+  # shellcheck disable=SC2016 # The other shell replaces it.
+  printf '#!/bin/sh\n[ "$1" = --version ] || exit 1\necho "nodekeep-agent %s (broken)"\n' "$new" >"$work/files/nodekeep-agent"
+  tar --create --gzip --file "$work/broken/$archive" --directory "$work/files" .
+  for release in broken good; do (cd "$work/$release" && sha256sum "$archive" >checksums.txt); done
+  cat >"$work/server.py" <<EOF
+import http.server, os
+
+class Releases(http.server.SimpleHTTPRequestHandler):
+    release = "broken"
+    def do_HEAD(self):
+        self.send_response(302)
+        self.send_header("Location", "/tag/v$new")
+        self.end_headers()
+    def do_GET(self):
+        self.path = "/" + Releases.release + "/" + os.path.basename(self.path)
+        super().do_GET()
+        if self.path.endswith("checksums.txt"):
+            Releases.release = "good"
+
+os.chdir("$work")
+http.server.HTTPServer(("127.0.0.1", 8097), Releases).serve_forever()
+EOF
+  systemd-run --quiet --unit releases python3 "$work/server.py"
+  mkdir /etc/systemd/system/nodekeep-agent.service.d
+  printf '[Service]\nExecStart=\nExecStart=/usr/local/bin/nodekeep-agent --releases http://127.0.0.1:8097\n' >/etc/systemd/system/nodekeep-agent.service.d/releases.conf
+  systemctl daemon-reload
+  systemctl restart nodekeep-agent
+  within 10 curl --silent --fail --noproxy '*' --head --output /dev/null http://127.0.0.1:8097/latest
 }
 
 # What must be true after the test in the browser has restarted the machine.
@@ -120,6 +176,11 @@ patched() {
   # shellcheck disable=SC2016 # The other shell replaces it.
   expect "nodekeepctl lets somebody in again" bash -c 'nodekeepctl passkey alex-example | grep "https://id.$1/lc/"' _ "$domain"
   expect "The scanner stays out of the way" test ! -e /root/.cache/trivy
+  expect "The new version runs" prints "$(cat /root/releases/version)" version
+  expect "The update has cleaned up" within 180 test ! -e /var/lib/nodekeep/update
+  tar --extract --gzip --no-same-owner --file "$(echo "$files"/nodekeep_*.tar.gz)" --directory /usr/local/bin nodekeep-agent nodekeep-server nodekeepctl
+  systemctl restart nodekeep-agent
+  expect "The platform follows another agent" within 240 prints "nodekeep-server:$(version)" docker inspect --format '{{.Config.Image}}' nodekeep-server
   echo "Data: $(du --summarize --human-readable /var/lib/nodekeep/scanner | cut -f 1) for the scanner"
 }
 

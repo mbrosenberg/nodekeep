@@ -30,12 +30,14 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/homenet"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 	"github.com/mbrosenberg/nodekeep/internal/agent/identity"
+	"github.com/mbrosenberg/nodekeep/internal/agent/messages"
 	"github.com/mbrosenberg/nodekeep/internal/agent/metrics"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/rest"
 	"github.com/mbrosenberg/nodekeep/internal/agent/scan"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/agent/system"
+	"github.com/mbrosenberg/nodekeep/internal/agent/update"
 	"github.com/mbrosenberg/nodekeep/internal/agentclient"
 	"github.com/mbrosenberg/nodekeep/internal/envflag"
 	"github.com/mbrosenberg/nodekeep/internal/lifecycle"
@@ -67,6 +69,8 @@ const (
 	addressInterval = time.Minute
 	// jobInterval is how often the agent looks whether a job is due.
 	jobInterval = 30 * time.Second
+	// watchInterval is how often the agent looks whether there is something to tell the user.
+	watchInterval = time.Minute
 )
 
 type config struct {
@@ -74,6 +78,7 @@ type config struct {
 	dockerSocket string
 	stateDir     string
 	server       string
+	releases     string
 	showVersion  bool
 }
 
@@ -84,6 +89,7 @@ func parseConfig(args []string) (config, error) {
 	flags.StringVar(&cfg.dockerSocket, "docker-socket", "/var/run/docker.sock", "Unix socket of the Docker Engine")
 	flags.StringVar(&cfg.stateDir, "state-dir", "/var/lib/nodekeep", "directory for all data; must be accessible to root alone")
 	flags.StringVar(&cfg.server, "server", "/usr/local/bin/nodekeep-server", "program of the web interface")
+	flags.StringVar(&cfg.releases, "releases", update.Releases, "address of the releases of Nodekeep")
 	flags.BoolVar(&cfg.showVersion, "version", false, "print version information and exit")
 	if err := envflag.Parse(flags, args, "NODEKEEP_AGENT_", map[string]string{"version": ""}); err != nil {
 		return config{}, err
@@ -133,7 +139,7 @@ func run(ctx context.Context, cfg config) error {
 	bus := &events.Bus{}
 	runner := command.Host{}
 	node := &system.System{Runner: runner, StartTime: 2 * time.Minute}
-	changes, err := change.NewEngine(ctx, db, bus, node.Boot())
+	changes, err := change.NewEngine(ctx, db, bus, node.Boot()+" "+version.Get().Version)
 	if err != nil {
 		return err
 	}
@@ -166,6 +172,8 @@ func run(ctx context.Context, cfg config) error {
 	srv := agent.NewServer(agent.Options{
 		Version: version.Get(), Allowlist: allowlist,
 		Store: db, Events: bus, Changes: changes, Docker: engine, Host: collector, Platform: services, Apps: hosted, Metrics: recorder, Backups: backups,
+		Messages: messages.New(db, services.Vault), HoldTime: 3 * time.Minute,
+		Updater: &update.Updater{Runner: runner, HTTP: &http.Client{}, Releases: cfg.releases, StateDir: cfg.stateDir},
 		Scanner: scanner, Packages: packages, Hardening: &hardening.Node{Runner: runner, Packages: packages}, Trial: 3 * time.Minute,
 		Firewall: &firewall.Firewall{File: filepath.Join(cfg.stateDir, "firewall.nft"), Runner: runner, Bridges: engine.Bridges, Networks: homenet.Own},
 		System:   node, Runner: runner, Socket: cfg.socket, TempDir: "/var/tmp",
@@ -201,6 +209,7 @@ func run(ctx context.Context, cfg config) error {
 	go every(ctx, firewallInterval, "cannot keep the firewall as it should be", srv.HoldFirewall)
 	go every(ctx, addressInterval, "cannot follow the address of the node", srv.FollowAddress)
 	go every(ctx, jobInterval, "cannot start the jobs", srv.StartJobs)
+	go every(ctx, watchInterval, "cannot look for something to tell", srv.WatchNode)
 	go recorder.Run(ctx)
 	if err := lifecycle.Ready(); err != nil {
 		return err

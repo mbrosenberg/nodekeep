@@ -23,6 +23,7 @@ Nodekeep turns a new Debian 13, such as a Raspberry Pi with 2 GB of memory, into
 - **Hardened like a company server.** Nodekeep compares Debian with the CIS Benchmark, shows what is open, and fixes it. If a fix would lock you out, it goes back by itself.
 - **Backups that work.** Nodekeep encrypts them, tests them, and brings back a single app or the whole node.
 - **Automation.** Backups, scans, and checks run by themselves. Your own Ansible playbooks can update several apps in the right order.
+- **It calls you.** A push message or an email says when something does not work, or when there is a patch.
 - **Always a way back.** A change that fails is taken back, and the history shows who did what.
 
 ## Install

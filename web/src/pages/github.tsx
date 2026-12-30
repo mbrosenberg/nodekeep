@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { api, Topic, useCall } from '../api'
 import type { Repository } from '../gen/nodekeep/v1/app_pb'
-import { Button } from '../ui/action'
+import { Button, ButtonLink } from '../ui/action'
 import { Choice, Fields, TextField } from '../ui/form'
-import { when } from '../ui/format'
+import { count, when } from '../ui/format'
 import { Load, Section } from '../ui/parts'
 import { usePropose } from '../ui/propose'
 
@@ -11,18 +11,38 @@ const useRepositories = () => useCall(['repositories'], (signal) => api.listRepo
 
 /** Asks for access to GitHub, if there is none. Public repositories work without it. */
 export function GitHub() {
-  const repositories = useRepositories()
+  return useRepositories().data?.connected === false && <Connect />
+}
+
+/** Shows the access to GitHub, or asks for it. */
+export function GitHubSettings() {
+  return (
+    <Load from={useRepositories()}>
+      {({ connected, repositories }) =>
+        connected ? (
+          <div className="card flex flex-wrap items-center gap-x-5 gap-y-3 px-4 py-3">
+            <p className="flex-1">Connected, with {count(repositories.length, 'repository', 'repositories')}</p>
+            <ButtonLink word="Change" label="Change the token for GitHub" to="/secrets/edit" search={{ path: 'platform/github', name: 'TOKEN' }} />
+          </div>
+        ) : (
+          <Connect />
+        )
+      }
+    </Load>
+  )
+}
+
+function Connect() {
   const [tokens, setTokens] = useState({ TOKEN: '', PACKAGES_TOKEN: '' })
   const values = Object.entries(tokens).flatMap(([name, value]) => (value.trim() ? [{ name, value: value.trim() }] : []))
   const propose = usePropose()
-  if (repositories.data?.connected !== false) return null
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault()
         propose.mutate({ case: 'setSecrets', value: { path: 'platform/github', values } })
       }}
-      className="card flex flex-col items-start gap-4 px-4 py-4"
+      className="flex flex-col gap-4"
     >
       <Fields>
         <TextField
@@ -54,7 +74,7 @@ export function GitHub() {
           }
         />
       </Fields>
-      <Button word="Connect GitHub" submit disabled={!tokens.TOKEN || propose.isPending} />
+      <Button word="Connect GitHub" submit className="self-start" disabled={!tokens.TOKEN || propose.isPending} />
     </form>
   )
 }

@@ -160,6 +160,15 @@ func (e *Engine) Attach(container, volume string) {
 	c.Volumes = append(c.Volumes, volume)
 }
 
+// Settle lets every container finish its start.
+func (e *Engine) Settle() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, c := range e.Containers {
+		c.started = c.started.Add(-time.Second)
+	}
+}
+
 // Folder returns where the files of a volume are.
 func (e *Engine) Folder(volume string) string { return filepath.Join(e.Volumes, volume, "_data") }
 

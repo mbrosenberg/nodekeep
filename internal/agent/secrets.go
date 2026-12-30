@@ -18,6 +18,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/compose"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
+	"github.com/mbrosenberg/nodekeep/internal/agent/messages"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
@@ -43,6 +44,8 @@ var platformSecrets = []platformSecret{
 		without: "Without it, Nodekeep can only read what is public.", check: checkGitHub},
 	{path: vault.Service(apps.GitHub), name: "PACKAGES_TOKEN", title: "Access to private images on GitHub", editable: true,
 		without: "Without it, Nodekeep cannot download private images any more.", check: checkGitHub},
+	{path: vault.Service(messages.Name), name: messages.PushToken, title: "Access to the service for push messages"},
+	{path: vault.Service(messages.Name), name: messages.EmailPassword, title: "Password for the server that sends email"},
 	{path: vault.Service(platform.PocketID), name: "ENCRYPTION_KEY", title: "Encrypts the data of Pocket ID"},
 	{path: vault.Service(platform.PocketID), name: "API_KEY", title: "Access of Nodekeep to Pocket ID"},
 }

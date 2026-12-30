@@ -42,14 +42,20 @@ type Internet struct {
 	Records map[string]string
 	// Foreign are the names of those records that Nodekeep has not made.
 	Foreign []string
+	// Newest is the latest release of Nodekeep.
+	Newest string
+	// Silent tells that the service for push messages does not take any.
+	Silent bool
 
 	mu sync.Mutex
+	// messages are the titles of those that have arrived.
+	messages []string
 }
 
 // NewInternet returns two repositories, and the images of the apps.
 func NewInternet() *Internet {
 	return &Internet{
-		Address: "203.0.113.7", Records: map[string]string{},
+		Address: "203.0.113.7", Newest: "1.1.0", Records: map[string]string{},
 		Files: map[string]string{
 			"example/budget/compose.yaml":       "name: budget\nservices:\n  web:\n    build: .\n    ports: [\"8080:8080\"]\n    mem_limit: 256m\n    environment:\n      DATABASE_URL: postgres://budget:${DB_PASSWORD}@db/budget\n  db:\n    image: postgres:18.1\n    mem_limit: 256m\n    environment:\n      POSTGRES_USER: budget\n      POSTGRES_PASSWORD: ${DB_PASSWORD}\n    volumes: [data:/var/lib/postgresql]\nvolumes:\n  data:\n",
 			"example/budget/Dockerfile":         "FROM scratch\n",
@@ -77,6 +83,11 @@ func (n *Internet) RoundTrip(r *http.Request) (*http.Response, error) {
 	switch r.URL.Host {
 	case "api.github.com":
 		n.github(answer, r)
+	case "github.com":
+		answer.Header().Set("Location", strings.Replace(r.URL.String(), "/latest", "/tag/v"+n.Newest, 1))
+		answer.WriteHeader(http.StatusFound)
+	case "ntfy.sh":
+		n.push(answer, r)
 	case "www.cisa.gov":
 		_, _ = answer.WriteString(`{"vulnerabilities":[{"cveID":"CVE-2099-0101"}]}`)
 	case "epss.empiricalsecurity.com":
@@ -93,6 +104,27 @@ func (n *Internet) RoundTrip(r *http.Request) (*http.Response, error) {
 	response := answer.Result()
 	response.Request = r
 	return response, nil
+}
+
+func (n *Internet) push(w http.ResponseWriter, r *http.Request) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	var message struct{ Title string }
+	if n.Silent || r.URL.Path != "/" || json.NewDecoder(r.Body).Decode(&message) != nil {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	n.messages = append(n.messages, message.Title)
+	respond(w, http.StatusOK, map[string]string{})
+}
+
+// Messages returns the titles of the push messages since the last call.
+func (n *Internet) Messages() []string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	messages := n.messages
+	n.messages = nil
+	return messages
 }
 
 // cloudflare has the zone example.dev.

@@ -10,10 +10,12 @@ import "nodekeep/v1/docker.proto";
 import "nodekeep/v1/firewall.proto";
 import "nodekeep/v1/hardening.proto";
 import "nodekeep/v1/job.proto";
+import "nodekeep/v1/message.proto";
 import "nodekeep/v1/network.proto";
 import "nodekeep/v1/node.proto";
 import "nodekeep/v1/people.proto";
 import "nodekeep/v1/playbook.proto";
+import "nodekeep/v1/release.proto";
 import "nodekeep/v1/secret.proto";
 import "nodekeep/v1/security.proto";
 import "nodekeep/v1/settings.proto";
@@ -94,6 +96,9 @@ message Change {
     CheckPlaybook check_playbook = 69;
     RunPlaybook run_playbook = 70;
     SetAppVersion set_app_version = 71;
+    SetMessages set_messages = 72;
+    SendMessage send_message = 73;
+    UpdateNodekeep update_nodekeep = 74;
   }
 }
 
@@ -316,4 +321,5 @@ enum Topic {
   TOPIC_NODE = 10;
   TOPIC_BACKUPS = 11;
   TOPIC_AUTOMATION = 12;
+  TOPIC_SETTINGS = 13;
 }

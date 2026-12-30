@@ -125,6 +125,15 @@ const (
 	// NodekeepServiceReadPlaybookProcedure is the fully-qualified name of the NodekeepService's
 	// ReadPlaybook RPC.
 	NodekeepServiceReadPlaybookProcedure = "/nodekeep.v1.NodekeepService/ReadPlaybook"
+	// NodekeepServiceGetMessagesProcedure is the fully-qualified name of the NodekeepService's
+	// GetMessages RPC.
+	NodekeepServiceGetMessagesProcedure = "/nodekeep.v1.NodekeepService/GetMessages"
+	// NodekeepServiceGetReleaseProcedure is the fully-qualified name of the NodekeepService's
+	// GetRelease RPC.
+	NodekeepServiceGetReleaseProcedure = "/nodekeep.v1.NodekeepService/GetRelease"
+	// NodekeepServiceExportSettingsProcedure is the fully-qualified name of the NodekeepService's
+	// ExportSettings RPC.
+	NodekeepServiceExportSettingsProcedure = "/nodekeep.v1.NodekeepService/ExportSettings"
 	// NodekeepServiceListHistoryProcedure is the fully-qualified name of the NodekeepService's
 	// ListHistory RPC.
 	NodekeepServiceListHistoryProcedure = "/nodekeep.v1.NodekeepService/ListHistory"
@@ -256,6 +265,12 @@ type NodekeepServiceClient interface {
 	GetPlaybook(context.Context, *connect.Request[v1.GetPlaybookRequest]) (*connect.Response[v1.GetPlaybookResponse], error)
 	// ReadPlaybook says what a text does as a playbook, and what is wrong with it.
 	ReadPlaybook(context.Context, *connect.Request[v1.ReadPlaybookRequest]) (*connect.Response[v1.ReadPlaybookResponse], error)
+	// GetMessages returns where messages go, and about what.
+	GetMessages(context.Context, *connect.Request[v1.GetMessagesRequest]) (*connect.Response[v1.GetMessagesResponse], error)
+	// GetRelease returns the version of Nodekeep, and whether there is a newer one.
+	GetRelease(context.Context, *connect.Request[v1.GetReleaseRequest]) (*connect.Response[v1.GetReleaseResponse], error)
+	// ExportSettings returns everything that the user has set up, without secrets.
+	ExportSettings(context.Context, *connect.Request[v1.ExportSettingsRequest]) (*connect.Response[v1.ExportSettingsResponse], error)
 	// ListHistory returns what happened, newest first.
 	ListHistory(context.Context, *connect.Request[v1.ListHistoryRequest]) (*connect.Response[v1.ListHistoryResponse], error)
 	// ListScanTargets returns what can be scanned, with numbers of vulnerabilities.
@@ -520,6 +535,27 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(nodekeepServiceMethods.ByName("ReadPlaybook")),
 			connect.WithClientOptions(opts...),
 		),
+		getMessages: connect.NewClient[v1.GetMessagesRequest, v1.GetMessagesResponse](
+			httpClient,
+			baseURL+NodekeepServiceGetMessagesProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("GetMessages")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		getRelease: connect.NewClient[v1.GetReleaseRequest, v1.GetReleaseResponse](
+			httpClient,
+			baseURL+NodekeepServiceGetReleaseProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("GetRelease")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		exportSettings: connect.NewClient[v1.ExportSettingsRequest, v1.ExportSettingsResponse](
+			httpClient,
+			baseURL+NodekeepServiceExportSettingsProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("ExportSettings")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
 		listHistory: connect.NewClient[v1.ListHistoryRequest, v1.ListHistoryResponse](
 			httpClient,
 			baseURL+NodekeepServiceListHistoryProcedure,
@@ -696,6 +732,9 @@ type nodekeepServiceClient struct {
 	listPlaybooks       *connect.Client[v1.ListPlaybooksRequest, v1.ListPlaybooksResponse]
 	getPlaybook         *connect.Client[v1.GetPlaybookRequest, v1.GetPlaybookResponse]
 	readPlaybook        *connect.Client[v1.ReadPlaybookRequest, v1.ReadPlaybookResponse]
+	getMessages         *connect.Client[v1.GetMessagesRequest, v1.GetMessagesResponse]
+	getRelease          *connect.Client[v1.GetReleaseRequest, v1.GetReleaseResponse]
+	exportSettings      *connect.Client[v1.ExportSettingsRequest, v1.ExportSettingsResponse]
 	listHistory         *connect.Client[v1.ListHistoryRequest, v1.ListHistoryResponse]
 	listScanTargets     *connect.Client[v1.ListScanTargetsRequest, v1.ListScanTargetsResponse]
 	listVulnerabilities *connect.Client[v1.ListVulnerabilitiesRequest, v1.ListVulnerabilitiesResponse]
@@ -869,6 +908,21 @@ func (c *nodekeepServiceClient) ReadPlaybook(ctx context.Context, req *connect.R
 	return c.readPlaybook.CallUnary(ctx, req)
 }
 
+// GetMessages calls nodekeep.v1.NodekeepService.GetMessages.
+func (c *nodekeepServiceClient) GetMessages(ctx context.Context, req *connect.Request[v1.GetMessagesRequest]) (*connect.Response[v1.GetMessagesResponse], error) {
+	return c.getMessages.CallUnary(ctx, req)
+}
+
+// GetRelease calls nodekeep.v1.NodekeepService.GetRelease.
+func (c *nodekeepServiceClient) GetRelease(ctx context.Context, req *connect.Request[v1.GetReleaseRequest]) (*connect.Response[v1.GetReleaseResponse], error) {
+	return c.getRelease.CallUnary(ctx, req)
+}
+
+// ExportSettings calls nodekeep.v1.NodekeepService.ExportSettings.
+func (c *nodekeepServiceClient) ExportSettings(ctx context.Context, req *connect.Request[v1.ExportSettingsRequest]) (*connect.Response[v1.ExportSettingsResponse], error) {
+	return c.exportSettings.CallUnary(ctx, req)
+}
+
 // ListHistory calls nodekeep.v1.NodekeepService.ListHistory.
 func (c *nodekeepServiceClient) ListHistory(ctx context.Context, req *connect.Request[v1.ListHistoryRequest]) (*connect.Response[v1.ListHistoryResponse], error) {
 	return c.listHistory.CallUnary(ctx, req)
@@ -1036,6 +1090,12 @@ type NodekeepServiceHandler interface {
 	GetPlaybook(context.Context, *connect.Request[v1.GetPlaybookRequest]) (*connect.Response[v1.GetPlaybookResponse], error)
 	// ReadPlaybook says what a text does as a playbook, and what is wrong with it.
 	ReadPlaybook(context.Context, *connect.Request[v1.ReadPlaybookRequest]) (*connect.Response[v1.ReadPlaybookResponse], error)
+	// GetMessages returns where messages go, and about what.
+	GetMessages(context.Context, *connect.Request[v1.GetMessagesRequest]) (*connect.Response[v1.GetMessagesResponse], error)
+	// GetRelease returns the version of Nodekeep, and whether there is a newer one.
+	GetRelease(context.Context, *connect.Request[v1.GetReleaseRequest]) (*connect.Response[v1.GetReleaseResponse], error)
+	// ExportSettings returns everything that the user has set up, without secrets.
+	ExportSettings(context.Context, *connect.Request[v1.ExportSettingsRequest]) (*connect.Response[v1.ExportSettingsResponse], error)
 	// ListHistory returns what happened, newest first.
 	ListHistory(context.Context, *connect.Request[v1.ListHistoryRequest]) (*connect.Response[v1.ListHistoryResponse], error)
 	// ListScanTargets returns what can be scanned, with numbers of vulnerabilities.
@@ -1296,6 +1356,27 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 		connect.WithSchema(nodekeepServiceMethods.ByName("ReadPlaybook")),
 		connect.WithHandlerOptions(opts...),
 	)
+	nodekeepServiceGetMessagesHandler := connect.NewUnaryHandler(
+		NodekeepServiceGetMessagesProcedure,
+		svc.GetMessages,
+		connect.WithSchema(nodekeepServiceMethods.ByName("GetMessages")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceGetReleaseHandler := connect.NewUnaryHandler(
+		NodekeepServiceGetReleaseProcedure,
+		svc.GetRelease,
+		connect.WithSchema(nodekeepServiceMethods.ByName("GetRelease")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceExportSettingsHandler := connect.NewUnaryHandler(
+		NodekeepServiceExportSettingsProcedure,
+		svc.ExportSettings,
+		connect.WithSchema(nodekeepServiceMethods.ByName("ExportSettings")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
 	nodekeepServiceListHistoryHandler := connect.NewUnaryHandler(
 		NodekeepServiceListHistoryProcedure,
 		svc.ListHistory,
@@ -1499,6 +1580,12 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 			nodekeepServiceGetPlaybookHandler.ServeHTTP(w, r)
 		case NodekeepServiceReadPlaybookProcedure:
 			nodekeepServiceReadPlaybookHandler.ServeHTTP(w, r)
+		case NodekeepServiceGetMessagesProcedure:
+			nodekeepServiceGetMessagesHandler.ServeHTTP(w, r)
+		case NodekeepServiceGetReleaseProcedure:
+			nodekeepServiceGetReleaseHandler.ServeHTTP(w, r)
+		case NodekeepServiceExportSettingsProcedure:
+			nodekeepServiceExportSettingsHandler.ServeHTTP(w, r)
 		case NodekeepServiceListHistoryProcedure:
 			nodekeepServiceListHistoryHandler.ServeHTTP(w, r)
 		case NodekeepServiceListScanTargetsProcedure:
@@ -1668,6 +1755,18 @@ func (UnimplementedNodekeepServiceHandler) GetPlaybook(context.Context, *connect
 
 func (UnimplementedNodekeepServiceHandler) ReadPlaybook(context.Context, *connect.Request[v1.ReadPlaybookRequest]) (*connect.Response[v1.ReadPlaybookResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ReadPlaybook is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) GetMessages(context.Context, *connect.Request[v1.GetMessagesRequest]) (*connect.Response[v1.GetMessagesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetMessages is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) GetRelease(context.Context, *connect.Request[v1.GetReleaseRequest]) (*connect.Response[v1.GetReleaseResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetRelease is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) ExportSettings(context.Context, *connect.Request[v1.ExportSettingsRequest]) (*connect.Response[v1.ExportSettingsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ExportSettings is not implemented"))
 }
 
 func (UnimplementedNodekeepServiceHandler) ListHistory(context.Context, *connect.Request[v1.ListHistoryRequest]) (*connect.Response[v1.ListHistoryResponse], error) {

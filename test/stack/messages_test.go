@@ -1,0 +1,184 @@
+package stack
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+
+	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
+)
+
+const topic = "https://ntfy.sh/nodekeep-example"
+
+func setMessages(settings *nodekeepv1.MessageSettings, token string) *nodekeepv1.Change {
+	return &nodekeepv1.Change{Change: &nodekeepv1.Change_SetMessages{SetMessages: &nodekeepv1.SetMessages{Settings: settings, PushToken: token}}}
+}
+
+func (b *browser) messages() *nodekeepv1.GetMessagesResponse {
+	b.Helper()
+	response, err := b.api.GetMessages(b.Context(), connect.NewRequest(&nodekeepv1.GetMessagesRequest{}))
+	if err != nil {
+		b.Fatal(err)
+	}
+	return response.Msg
+}
+
+// told lets the agent look for something to tell, and returns what has arrived.
+func (s *Stack) told(b *browser) []string {
+	b.Helper()
+	if err := s.Agent.WatchNode(b.Context()); err != nil {
+		b.Fatal(err)
+	}
+	return s.Internet.Messages()
+}
+
+func TestMessages(t *testing.T) {
+	s, b := admin(t)
+	if got := s.told(b); len(got) != 0 {
+		t.Fatalf("somebody got %q", got)
+	}
+	send := &nodekeepv1.Change{Change: &nodekeepv1.Change_SendMessage{SendMessage: &nodekeepv1.SendMessage{Title: "Hello"}}}
+	b.refused(send)
+	b.refused(setMessages(&nodekeepv1.MessageSettings{PushAddress: "https://ntfy.sh/"}, ""))
+	b.refused(setMessages(&nodekeepv1.MessageSettings{Email: &nodekeepv1.EmailServer{Host: "smtp.example.com", Port: 465, User: "alex", From: "alex@example.com", To: "alex@example.com"}}, ""))
+
+	// Nothing is saved that does not work.
+	s.Internet.Silent = true
+	if run, _ := b.apply(setMessages(&nodekeepv1.MessageSettings{PushAddress: topic, Muted: []string{"disk"}}, "secret-token")); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || !strings.Contains(run.GetSummary(), "token") {
+		t.Fatalf("run = %v", run)
+	}
+	if b.messages().GetSettings().GetPushAddress() != "" || b.messages().GetHasPushToken() {
+		t.Error("the settings are there although nobody can be reached")
+	}
+	s.Internet.Silent = false
+	b.must(setMessages(&nodekeepv1.MessageSettings{PushAddress: topic, Muted: []string{"disk"}}, "secret-token"))
+	if got := b.messages(); got.GetSettings().GetPushAddress() != topic || !got.GetHasPushToken() || len(got.GetKinds()) != 5 {
+		t.Errorf("messages = %v", got)
+	}
+	if run, _ := b.apply(send); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED {
+		t.Errorf("run = %v", run)
+	}
+	if got := s.Internet.Messages(); !slices.Equal(got, []string{"Nodekeep can reach you", "Hello"}) {
+		t.Errorf("the phone has %q", got)
+	}
+	s.Engine.Settle()
+	s.told(b)
+
+	// A container that does not work is news once, and once more when it works again.
+	s.Engine.Find("photos-web").Broken = true
+	if got := s.told(b); !slices.Equal(got, []string{"Photos does not work"}) {
+		t.Errorf("the phone has %q", got)
+	}
+	if got := s.told(b); len(got) != 0 {
+		t.Errorf("the phone has %q again", got)
+	}
+	s.Engine.Find("photos-web").Broken = false
+	if got := s.told(b); !slices.Equal(got, []string{"Photos works again"}) {
+		t.Errorf("the phone has %q", got)
+	}
+
+	// The first scan finds patches for old and new vulnerabilities, and a new Nodekeep.
+	s.tick(b, "scan")
+	s.Engine.Settle()
+	got := s.told(b)
+	if len(got) != 2 || !strings.Contains(got[0], "with a patch") || got[1] != "Nodekeep 1.1.0 is there" {
+		t.Errorf("the phone has %q", got)
+	}
+	s.tick(b, "hardening")
+	if got := s.told(b); len(got) != 0 {
+		t.Errorf("the phone has %q again", got)
+	}
+
+	// What does not arrive comes later, and the page says so.
+	s.Internet.Silent = true
+	s.Engine.Find("recipes-web").Broken = true
+	s.told(b)
+	if problem := b.messages().GetProblem(); !strings.Contains(problem, "Check the token") {
+		t.Errorf("problem = %q", problem)
+	}
+
+	// Another service does not get the token of the first one.
+	s.Internet.Silent = false
+	b.must(setMessages(&nodekeepv1.MessageSettings{PushAddress: topic + "-2", Muted: []string{"problems", "nonsense"}}, ""))
+	if got := b.messages(); got.GetHasPushToken() || !slices.Equal(got.GetSettings().GetMuted(), []string{"problems"}) || got.GetProblem() != "" {
+		t.Errorf("messages = %v", got)
+	}
+	b.must(setMessages(nil, ""))
+	if b.messages().GetSettings().GetPushAddress() != "" {
+		t.Error("the messages are still on")
+	}
+}
+
+// TestFailedJobIsNews checks that only a failure after the settings is worth a message.
+func TestFailedJobIsNews(t *testing.T) {
+	s, b, _ := withBackups(t)
+	s.tick(b, "scan")
+	s.tick(b, "hardening")
+	s.Host.BrokenBackups = true
+	s.overdue(t, 25*time.Hour, "backup")
+	s.tick(b, "backup")
+	b.must(setMessages(&nodekeepv1.MessageSettings{PushAddress: topic, Muted: []string{"patches", "disk", "release"}}, ""))
+	s.Engine.Settle()
+	s.Internet.Messages()
+	if got := s.told(b); len(got) != 0 {
+		t.Errorf("the phone has %q", got)
+	}
+	s.overdue(t, 25*time.Hour, "backup")
+	s.tick(b, "backup")
+	s.Engine.Settle()
+	if got := s.told(b); !slices.Equal(got, []string{"The job Backup has failed"}) {
+		t.Errorf("the phone has %q", got)
+	}
+}
+
+func TestRelease(t *testing.T) {
+	s, b := admin(t)
+	release := func() *nodekeepv1.GetReleaseResponse {
+		t.Helper()
+		response, err := b.api.GetRelease(t.Context(), connect.NewRequest(&nodekeepv1.GetReleaseRequest{}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return response.Msg
+	}
+	if got := release(); got.GetVersion() != "1.0.0" || got.GetNewer() != "" || got.GetCheckTime() != nil {
+		t.Errorf("release = %v", got)
+	}
+	s.tick(b, "scan")
+	got := release()
+	if got.GetNewer() != "1.1.0" || !strings.HasSuffix(got.GetNotesUrl(), "/releases/tag/v1.1.0") {
+		t.Errorf("release = %v", got)
+	}
+	update := func(version string) *nodekeepv1.Change {
+		return &nodekeepv1.Change{Change: &nodekeepv1.Change_UpdateNodekeep{UpdateNodekeep: &nodekeepv1.UpdateNodekeep{Version: version}}}
+	}
+	for _, version := range []string{"1.0.0", "0.9.0", "latest", "../1.1.0"} {
+		b.refused(update(version))
+	}
+	if plan := b.plan(update("1.1.0")); !plan.GetNeedsPasskey() || len(plan.GetSteps()) != 3 || !strings.Contains(plan.GetOnFailure(), "1.0.0") {
+		t.Errorf("plan = %v", plan)
+	}
+}
+
+func TestExportSettings(t *testing.T) {
+	s, b := admin(t)
+	b.must(setMessages(&nodekeepv1.MessageSettings{PushAddress: topic, Muted: []string{"disk"}}, "secret-token"))
+	response, err := b.api.ExportSettings(t.Context(), connect.NewRequest(&nodekeepv1.ExportSettingsRequest{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := response.Msg.GetContent()
+	for _, part := range []string{"image: ghcr.io/example/photos:2.4.0", "home.example.dev", "photos.home.example.dev", topic, "people:"} {
+		if !strings.Contains(content, part) {
+			t.Errorf("the export has no %q", part)
+		}
+	}
+	for _, secret := range []string{"secret-token", s.Vault.Get("apps/photos")["DB_PASSWORD"]} {
+		if strings.Contains(content, secret) {
+			t.Errorf("the export has the secret %q", secret)
+		}
+	}
+}

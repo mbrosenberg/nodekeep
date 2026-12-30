@@ -29,8 +29,8 @@ const (
 
 var (
 	errCanceled = errors.New("the run was canceled")
-	// errRestarts tells that the run goes on after the restart of the node.
-	errRestarts = errors.New("the node restarts")
+	// errRestarts tells that the run goes on after the restart.
+	errRestarts = errors.New("the agent restarts")
 	errNotKept  = errors.New("nobody has pressed Keep in time")
 )
 
@@ -450,13 +450,15 @@ func (r *Run) steps() (int, error) {
 	return len(r.plan.Steps), nil
 }
 
-// restart performs a step that restarts the node, and waits for the end of the agent.
+// restart performs a step that restarts the node or the agent, and waits for the end of the agent.
 func (r *Run) restart(step Step) error {
 	next, err := encode(r.change)
 	if err != nil {
 		return err
 	}
-	r.update(func(state *store.Run) { state.Recovery, state.Boot = next, r.engine.boot })
+	r.update(func(state *store.Run) {
+		state.Recovery, state.Boot, state.Summary = next, r.engine.boot, step.Unchanged
+	})
 	if err := r.engine.store.Sync(context.WithoutCancel(r.ctx)); err != nil {
 		return err
 	}
@@ -467,7 +469,7 @@ func (r *Run) restart(step Step) error {
 	case <-r.engine.stopping.Done():
 		return errRestarts
 	case <-time.After(restartTimeout):
-		return errors.New("the node did not restart")
+		return errors.New("the restart did not begin")
 	}
 }
 

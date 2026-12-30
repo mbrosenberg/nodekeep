@@ -33,8 +33,8 @@ const (
 	// Node is the item with the settings, the people, and the secrets of the node itself.
 	Node = "@node"
 
-	// kind is that of the documents and facts of this package.
-	kind       = "backup"
+	// Kind is that of the documents and facts of this package.
+	Kind       = "backup"
 	secretName = "backups" // The login for the target.
 	targetName = "target"
 	skipPrefix = "skip/"
@@ -118,7 +118,7 @@ func validItem(name string) bool { return name == Node || compose.ValidName.Matc
 
 // Status returns what the node knows about its backups.
 func (b *Backups) Status(ctx context.Context) (Status, error) {
-	return store.OptionalFact[Status](ctx, b.Store, kind, statusName)
+	return store.OptionalFact[Status](ctx, b.Store, Kind, statusName)
 }
 
 func (b *Backups) update(ctx context.Context, edit func(*Status)) error {
@@ -135,12 +135,12 @@ func (b *Backups) update(ctx context.Context, edit func(*Status)) error {
 		status.Tests = map[string]Test{}
 	}
 	edit(&status)
-	return b.Store.SaveFact(ctx, kind, statusName, status)
+	return b.Store.SaveFact(ctx, Kind, statusName, status)
 }
 
 // Target returns where the backups go, or ErrNoTarget.
 func (b *Backups) Target(ctx context.Context) (Target, error) {
-	target, _, err := store.Load[Target](ctx, b.Store, kind, targetName)
+	target, _, err := store.Load[Target](ctx, b.Store, Kind, targetName)
 	if errors.Is(err, store.ErrNotFound) {
 		err = ErrNoTarget
 	}
@@ -187,11 +187,11 @@ func (b *Backups) Prepare(ctx context.Context, target Target, login Login, other
 
 // SetTarget stores where backups go. Without a target, there are none any more.
 func (b *Backups) SetTarget(ctx context.Context, actor string, target *Target, login Login) error {
-	if err := b.Store.RemoveFact(ctx, kind, statusName); err != nil {
+	if err := b.Store.RemoveFact(ctx, Kind, statusName); err != nil {
 		return err
 	}
 	if target == nil {
-		return errors.Join(store.Remove(ctx, b.Store, actor, kind, targetName), b.Platform.Vault.Delete(ctx, vault.Service(secretName)))
+		return errors.Join(store.Remove(ctx, b.Store, actor, Kind, targetName), b.Platform.Vault.Delete(ctx, vault.Service(secretName)))
 	}
 	if login != (Login{}) {
 		if err := b.Platform.Vault.Replace(ctx, vault.Service(secretName), map[string]string{"USER": login.User, "PASSWORD": login.Password}); err != nil {
@@ -200,7 +200,7 @@ func (b *Backups) SetTarget(ctx context.Context, actor string, target *Target, l
 	} else if err := b.Platform.Vault.Delete(ctx, vault.Service(secretName)); err != nil {
 		return err
 	}
-	return store.Save(ctx, b.Store, actor, kind, targetName, *target)
+	return store.Save(ctx, b.Store, actor, Kind, targetName, *target)
 }
 
 // at opens a target, does something there, and closes it again.
@@ -415,7 +415,7 @@ func (b *Backups) Unnamed(ctx context.Context, app string) ([]string, error) {
 
 // skipped returns the names of the parts that the backups of an app leave out.
 func (b *Backups) skipped(ctx context.Context, app string) ([]string, error) {
-	names, _, err := store.Load[[]string](ctx, b.Store, kind, skipPrefix+app)
+	names, _, err := store.Load[[]string](ctx, b.Store, Kind, skipPrefix+app)
 	if errors.Is(err, store.ErrNotFound) {
 		err = nil
 	}
@@ -425,9 +425,9 @@ func (b *Backups) skipped(ctx context.Context, app string) ([]string, error) {
 // Skip chooses which parts the backups of an app leave out.
 func (b *Backups) Skip(ctx context.Context, actor, app string, names []string) error {
 	if len(names) == 0 {
-		return store.Remove(ctx, b.Store, actor, kind, skipPrefix+app)
+		return store.Remove(ctx, b.Store, actor, Kind, skipPrefix+app)
 	}
-	return store.Save(ctx, b.Store, actor, kind, skipPrefix+app, names)
+	return store.Save(ctx, b.Store, actor, Kind, skipPrefix+app, names)
 }
 
 // Forget removes what the node knows about an app that is gone with its data. Another app can
@@ -586,14 +586,14 @@ func (drafts) Warn(string) {}
 // them up when it starts again.
 func (b *Backups) paused(ctx context.Context, containers []docker.Container, do func(context.Context) error) error {
 	// Those that an earlier attempt could not wake up get another chance.
-	ids, err := store.OptionalFact[[]string](ctx, b.Store, kind, pausedName)
+	ids, err := store.OptionalFact[[]string](ctx, b.Store, Kind, pausedName)
 	if err != nil {
 		return err
 	}
 	for _, container := range containers {
 		ids = append(ids, container.ID)
 	}
-	if err := b.Store.SaveFact(ctx, kind, pausedName, ids); err != nil {
+	if err := b.Store.SaveFact(ctx, Kind, pausedName, ids); err != nil {
 		return err
 	}
 	pausing, cancel := context.WithTimeoutCause(ctx, pauseTimeout, fmt.Errorf("the copy took longer than %s", pauseTimeout))
@@ -624,12 +624,12 @@ func (b *Backups) wake(ctx context.Context, ids []string) error {
 	if failed != nil {
 		return failed
 	}
-	return b.Store.RemoveFact(ctx, kind, pausedName)
+	return b.Store.RemoveFact(ctx, Kind, pausedName)
 }
 
 // CleanUp takes back what a backup has left behind that ended together with the agent.
 func (b *Backups) CleanUp(ctx context.Context) error {
-	ids, err := store.OptionalFact[[]string](ctx, b.Store, kind, pausedName)
+	ids, err := store.OptionalFact[[]string](ctx, b.Store, Kind, pausedName)
 	if len(ids) > 0 { // The apps come first, because nobody can use them.
 		err = b.wake(ctx, ids)
 	}

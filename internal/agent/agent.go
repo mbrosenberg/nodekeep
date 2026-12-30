@@ -25,11 +25,13 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/hardening"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 	"github.com/mbrosenberg/nodekeep/internal/agent/identity"
+	"github.com/mbrosenberg/nodekeep/internal/agent/messages"
 	"github.com/mbrosenberg/nodekeep/internal/agent/metrics"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/scan"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/agent/system"
+	"github.com/mbrosenberg/nodekeep/internal/agent/update"
 	"github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1/nodekeepv1connect"
 	"github.com/mbrosenberg/nodekeep/internal/lifecycle"
 	"github.com/mbrosenberg/nodekeep/internal/text"
@@ -59,6 +61,8 @@ type Options struct {
 	Apps     *apps.Apps
 	Metrics  *metrics.Recorder
 	Backups  *backup.Backups
+	Messages *messages.Messenger
+	Updater  *update.Updater
 	Scanner  *scan.Scanner
 	Packages debian.Packages
 	Firewall *firewall.Firewall
@@ -72,6 +76,8 @@ type Options struct {
 	TempDir string
 	// Trial is how long the user can try whether signing in still works.
 	Trial time.Duration
+	// HoldTime is how long a problem has to last until the user gets a message.
+	HoldTime time.Duration
 }
 
 type service struct {
@@ -88,6 +94,10 @@ type service struct {
 	strange        strangeAddress
 	// imagesSeen are the images that have been scanned. Only the scheduler uses it.
 	imagesSeen map[string]bool
+	// followed tells that the platform has the version of the agent, which began at started.
+	followed bool
+	started  time.Time
+	watch    watch
 }
 
 // Server answers calls.
@@ -100,12 +110,14 @@ type Server struct {
 	FollowAddress func(context.Context) error
 	// StartJobs starts the next job that is due.
 	StartJobs func(context.Context) error
+	// WatchNode sends messages about what has happened.
+	WatchNode func(context.Context) error
 }
 
 // NewServer returns the HTTP server for the agent's Unix socket. It accepts HTTP/1.1
 // and unencrypted HTTP/2, and identifies the peer of each connection.
 func NewServer(opts Options) *Server {
-	s := &service{Options: opts}
+	s := &service{Options: opts, started: time.Now()}
 	s.registerWorkloads()
 	s.registerSetup()
 	s.registerApps()
@@ -122,6 +134,8 @@ func NewServer(opts Options) *Server {
 	s.registerBackups()
 	s.registerJobs()
 	s.registerPlaybooks()
+	s.registerMessages()
+	s.registerRelease()
 
 	mux := http.NewServeMux()
 	options := connect.WithHandlerOptions(connect.WithInterceptors(errorInterceptor{}), connect.WithReadMaxBytes(maxRequestBytes))
@@ -136,7 +150,7 @@ func NewServer(opts Options) *Server {
 	srv.Protocols = new(http.Protocols)
 	srv.Protocols.SetHTTP1(true)
 	srv.Protocols.SetUnencryptedHTTP2(true)
-	return &Server{srv, s.HoldFirewall, s.FollowAddress, s.StartJobs}
+	return &Server{srv, s.HoldFirewall, s.FollowAddress, s.StartJobs, s.WatchNode}
 }
 
 // health answers every process that can open the socket, such as the installer. Only

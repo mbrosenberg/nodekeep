@@ -72,6 +72,8 @@ const within: Place[] = [
   { title: 'Services', kind: 'Nodes', link: { to: '/nodes/services' } },
   { title: 'Storage', kind: 'Nodes', link: { to: '/nodes/storage' } },
   { title: 'Log of the node', kind: 'Nodes', link: { to: '/nodes/log' } },
+  { title: 'Settings', kind: 'Nodekeep', link: { to: '/settings' } },
+  { title: 'Messages', kind: 'Settings', link: { to: '/settings/messages' } },
 ]
 const pages: Place[] = [...navigation.flatMap(({ title, entries }) => entries.map((entry) => ({ title: entry.title, kind: title ?? '', link: { to: entry.to } }))), ...within]
 
@@ -133,8 +135,11 @@ function SignOut() {
 
 function Account({ session, onClick }: { session: GetSessionResponse; onClick?: () => void }) {
   return (
-    <div className="border-line mt-auto flex flex-col gap-3 border-t pt-4 [&>:not(a)]:mx-2.5">
-      <NavLink entry={{ title: 'Your apps', icon: 'open', to: '/start' }} onClick={onClick} />
+    <div className="border-line mt-auto flex flex-col gap-3 border-t px-2.5 pt-4">
+      <div className="-mx-2.5 flex flex-col gap-0.5">
+        <NavLink entry={{ title: 'Your apps', icon: 'open', to: '/start' }} onClick={onClick} />
+        <NavLink entry={{ title: 'Settings', icon: 'settings', to: '/settings' }} onClick={onClick} />
+      </div>
       <p className="truncate">
         {session.user?.name}
         <span className="text-muted block truncate text-xs">{session.version && `Nodekeep ${session.version}`}</span>

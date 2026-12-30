@@ -1,0 +1,328 @@
+// Package messages tells the user what happens on the node, on the phone and by email.
+package messages
+
+import (
+	"cmp"
+	"context"
+	"crypto/tls"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"mime"
+	"mime/quotedprintable"
+	"net"
+	"net/http"
+	"net/mail"
+	"net/smtp"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
+	"github.com/mbrosenberg/nodekeep/internal/agent/rest"
+	"github.com/mbrosenberg/nodekeep/internal/agent/store"
+	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
+	"github.com/mbrosenberg/nodekeep/internal/text"
+)
+
+const (
+	// Name is the one of the secrets, and of the only document of its kind.
+	Name = "messages"
+	// Kind is the one of the document with the settings.
+	Kind = "messages"
+
+	// PushToken and EmailPassword are the names of the secrets.
+	PushToken     = "PUSH_TOKEN"
+	EmailPassword = "EMAIL_PASSWORD"
+
+	timeout = 30 * time.Second
+	// maxText bounds a message. A service for push messages makes a file of longer ones.
+	maxText = 3000
+	// tlsPort is where a server expects TLS from the first byte on.
+	tlsPort = 465
+)
+
+// ErrNowhere means that the user has not said where messages go.
+var ErrNowhere = fault.New("Messages go nowhere yet. Choose where first.")
+
+// Settings say where messages go.
+type Settings struct {
+	// Push is the address of a topic, such as "https://ntfy.sh/home-3f9a". Empty for none.
+	Push  string `json:"push,omitempty"`
+	Email *Email `json:"email,omitempty"`
+	// Muted are the kinds of messages that the user does not want.
+	Muted []string `json:"muted,omitempty"`
+}
+
+// Email is the server that sends messages, and who gets them.
+type Email struct {
+	Host string `json:"host"`
+	Port int    `json:"port"`
+	User string `json:"user,omitempty"`
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+// Anywhere reports whether messages go anywhere.
+func (s Settings) Anywhere() bool { return s.Push != "" || s.Email != nil }
+
+// Check says what is wrong with the settings.
+func (s Settings) Check() error {
+	if s.Push != "" {
+		topic, err := url.Parse(s.Push)
+		if err != nil || topic.Scheme != "https" && topic.Scheme != "http" || topic.Host == "" || topic.User != nil || topic.RawQuery != "" || strings.Trim(topic.Path, "/") == "" {
+			return fault.New("Enter the address of a topic, such as https://ntfy.sh/ and a name that nobody can guess.")
+		}
+	}
+	if s.Email == nil {
+		return nil
+	}
+	if s.Email.Host == "" || strings.ContainsAny(s.Email.Host, "/ :\r\n") && net.ParseIP(s.Email.Host) == nil {
+		return fault.New("Enter the name of the server that sends your email, such as smtp.example.com.")
+	}
+	if s.Email.Port < 1 || s.Email.Port > 65535 {
+		return fault.New("Enter the port of the server. It is mostly 465 or 587.")
+	}
+	for _, address := range []string{s.Email.From, s.Email.To} {
+		if parsed, err := mail.ParseAddress(address); err != nil || parsed.Address != address {
+			return fault.Newf("%q is not an email address.", address)
+		}
+	}
+	return nil
+}
+
+// Message is what the user gets.
+type Message struct {
+	Title string
+	Text  string
+	// Link is the address of the page about it. It may be empty.
+	Link string
+	// Urgent tells that somebody should look at it now.
+	Urgent bool
+}
+
+// Messenger sends messages. It is safe for concurrent use.
+type Messenger struct {
+	Store *store.Store
+	Vault *vault.Client
+	HTTP  *http.Client
+	// Dial connects with the server for email, and TLS has the authorities that may vouch for
+	// it. TLS may be nil.
+	Dial rest.Dial
+	TLS  *tls.Config
+}
+
+// New returns a messenger.
+func New(db *store.Store, secrets *vault.Client) *Messenger {
+	return &Messenger{Store: db, Vault: secrets, HTTP: &http.Client{Timeout: timeout}, Dial: (&net.Dialer{Timeout: timeout}).DialContext}
+}
+
+// Settings returns the settings. They are empty if there are none.
+func (m *Messenger) Settings(ctx context.Context) (Settings, error) {
+	settings, _, err := store.Load[Settings](ctx, m.Store, Kind, Name)
+	if errors.Is(err, store.ErrNotFound) {
+		return Settings{}, nil
+	}
+	return settings, err
+}
+
+// Secrets returns the secrets of the services.
+func (m *Messenger) Secrets(ctx context.Context) (map[string]string, error) {
+	return m.Vault.Values(ctx, vault.Service(Name))
+}
+
+// Save stores the settings and all secrets.
+func (m *Messenger) Save(ctx context.Context, actor string, settings Settings, secrets map[string]string) error {
+	path := vault.Service(Name)
+	var err error
+	if len(secrets) > 0 {
+		err = m.Vault.Replace(ctx, path, secrets)
+	} else {
+		err = m.Vault.Delete(ctx, path)
+	}
+	if err != nil {
+		return err
+	}
+	return store.Save(ctx, m.Store, actor, Kind, Name, settings)
+}
+
+// Send sends a message everywhere. It returns how many services have taken it, and what is
+// wrong with the others.
+func (m *Messenger) Send(ctx context.Context, message Message) (int, error) {
+	settings, err := m.Settings(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if !settings.Anywhere() {
+		return 0, ErrNowhere
+	}
+	secrets, err := m.Secrets(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return m.SendTo(ctx, settings, secrets, message)
+}
+
+// SendTo is like Send for settings that may not be stored yet.
+func (m *Messenger) SendTo(ctx context.Context, settings Settings, secrets map[string]string, message Message) (int, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*timeout)
+	defer cancel()
+	message.Title, message.Text = oneLine(message.Title), text.Truncate(message.Text, maxText)
+	sent := 0
+	var problems []error
+	count := func(err error) {
+		if err == nil {
+			sent++
+		}
+		problems = append(problems, err)
+	}
+	if settings.Push != "" {
+		count(m.push(ctx, settings.Push, secrets[PushToken], message))
+	}
+	if settings.Email != nil {
+		count(m.email(ctx, *settings.Email, secrets[EmailPassword], message))
+	}
+	return sent, errors.Join(problems...)
+}
+
+func oneLine(line string) string { return strings.Join(strings.Fields(text.Clean(line)), " ") }
+
+// push sends a message to a topic of ntfy. All of it is in the body, because a header cannot
+// have every letter.
+func (m *Messenger) push(ctx context.Context, address, token string, message Message) error {
+	topic, err := url.Parse(address)
+	if err != nil {
+		return err
+	}
+	path := strings.Trim(topic.Path, "/")
+	base := ""
+	if i := strings.LastIndex(path, "/"); i >= 0 {
+		base, path = "/"+path[:i], path[i+1:]
+	}
+	topic.Path = base + "/"
+	body := map[string]any{"topic": path, "title": message.Title, "message": cmp.Or(message.Text, message.Title)}
+	if message.Link != "" {
+		body["click"] = message.Link
+	}
+	if message.Urgent {
+		body["priority"] = 4
+	}
+	header := map[string]string{"User-Agent": "nodekeep"}
+	if token != "" {
+		header["Authorization"] = "Bearer " + token
+	}
+	status, _, err := rest.Send(ctx, m.HTTP, http.MethodPost, topic.String(), header, body)
+	switch {
+	case errors.Is(err, rest.ErrUnreachable):
+		return fault.Newf("%s does not answer.", topic.Host)
+	case err != nil:
+		return err
+	case status == http.StatusUnauthorized || status == http.StatusForbidden:
+		return fault.Newf("%s does not let Nodekeep write to this topic. Check the token.", topic.Host)
+	case status != http.StatusOK:
+		return fault.Newf("%s has refused the message, with the code %d.", topic.Host, status)
+	}
+	return nil
+}
+
+// email sends a message over a connection that is always encrypted.
+func (m *Messenger) email(ctx context.Context, server Email, password string, message Message) error {
+	conn, err := m.Dial(ctx, "tcp", net.JoinHostPort(server.Host, strconv.Itoa(server.Port)))
+	if err != nil {
+		return fault.Newf("The mail server %s does not answer.", server.Host)
+	}
+	defer conn.Close()
+	if end, ok := ctx.Deadline(); ok {
+		_ = conn.SetDeadline(end)
+	}
+	config := &tls.Config{MinVersion: tls.VersionTLS12}
+	if m.TLS != nil {
+		config = m.TLS.Clone()
+	}
+	config.ServerName = server.Host
+	if server.Port == tlsPort {
+		conn = tls.Client(conn, config)
+	}
+	if err := deliver(conn, config, server, password, message); err != nil {
+		return explain(server.Host, err)
+	}
+	return nil
+}
+
+func deliver(conn net.Conn, config *tls.Config, server Email, password string, message Message) error {
+	client, err := smtp.NewClient(conn, server.Host)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+	if server.Port != tlsPort {
+		if ok, _ := client.Extension("STARTTLS"); !ok {
+			return fault.Newf("The mail server %s offers no encryption at port %d.", server.Host, server.Port)
+		}
+		if err := client.StartTLS(config); err != nil {
+			return err
+		}
+	}
+	if server.User != "" {
+		if err := client.Auth(smtp.PlainAuth("", server.User, password, server.Host)); err != nil {
+			return fault.Newf("The mail server %s does not accept the user and the password.", server.Host)
+		}
+	}
+	if err := client.Mail(server.From); err != nil {
+		return err
+	}
+	if err := client.Rcpt(server.To); err != nil {
+		return err
+	}
+	body, err := client.Data()
+	if err != nil {
+		return err
+	}
+	if _, err := body.Write(compose(server, message, time.Now())); err != nil {
+		return err
+	}
+	if err := body.Close(); err != nil {
+		return err
+	}
+	// The server has the message, whatever it says to that.
+	_ = client.Quit()
+	return nil
+}
+
+// compose returns an email.
+func compose(server Email, message Message, at time.Time) []byte {
+	var out strings.Builder
+	host := server.From[strings.LastIndex(server.From, "@")+1:]
+	for _, header := range [][2]string{
+		{"From", (&mail.Address{Name: "Nodekeep", Address: server.From}).String()}, {"To", (&mail.Address{Address: server.To}).String()},
+		{"Subject", mime.QEncoding.Encode("utf-8", message.Title)}, {"Date", at.Format(time.RFC1123Z)},
+		{"Message-ID", fmt.Sprintf("<%s@%s>", base64.RawURLEncoding.EncodeToString(fmt.Appendf(nil, "%d", at.UnixNano())), host)},
+		{"MIME-Version", "1.0"}, {"Content-Type", "text/plain; charset=utf-8"}, {"Content-Transfer-Encoding", "quoted-printable"},
+		{"Auto-Submitted", "auto-generated"},
+	} {
+		out.WriteString(header[0] + ": " + header[1] + "\r\n")
+	}
+	out.WriteString("\r\n")
+	body := message.Text
+	if message.Link != "" {
+		body += "\n\n" + message.Link
+	}
+	writer := quotedprintable.NewWriter(&out)
+	_, _ = writer.Write([]byte(strings.TrimSpace(body) + "\n"))
+	_ = writer.Close()
+	return []byte(out.String())
+}
+
+// explain makes an error of a mail server fit for the user.
+func explain(host string, err error) error {
+	var known *fault.Error
+	if errors.As(err, &known) {
+		return err
+	}
+	var certificate *tls.CertificateVerificationError
+	if errors.As(err, &certificate) {
+		return fault.Newf("The certificate of the mail server %s is not valid.", host)
+	}
+	return fault.Newf("The mail server %s has refused the message: %s.", host, strings.TrimRight(oneLine(err.Error()), "."))
+}

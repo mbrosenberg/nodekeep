@@ -423,12 +423,15 @@ func (p *Platform) ownDir(name string, uid int) error {
 	return owner.Set(path, uid, uid)
 }
 
+// ServerImage returns the name of the image with the web interface of this version.
+func (p *Platform) ServerImage() string { return "nodekeep-server:" + p.Version }
+
 // buildServer makes an image that contains nodekeep-server alone.
 func (p *Platform) buildServer(ctx context.Context, log func(string)) error {
 	dockerfile := fmt.Sprintf("FROM scratch\nCOPY --chmod=0755 %s /nodekeep-server\nEXPOSE 8080\nUSER %d:%d\nENTRYPOINT [\"/nodekeep-server\"]\n", filepath.Base(p.Server), ServerUID, ServerUID)
 	return p.Runner.Stream(ctx, command.Command{
 		// Docker reads only the file that the image needs from the directory.
-		Args:  []string{"docker", "build", "--quiet", "--tag", "nodekeep-server:" + p.Version, "--file", "-", filepath.Dir(p.Server)},
+		Args:  []string{"docker", "build", "--quiet", "--tag", p.ServerImage(), "--file", "-", filepath.Dir(p.Server)},
 		Stdin: dockerfile, Timeout: 5 * time.Minute,
 	}, log)
 }

@@ -64,8 +64,9 @@ type Detail struct {
 	// reports the same digest for a tag as long as the tag stands for this image. Empty
 	// if the image no longer exists, or was never pulled.
 	ImageDigests []string
-	// ImageID is the digest of the image on this node.
-	ImageID string
+	// ImageID is the digest of the image on this node, and Image the name that it had when
+	// the container was created.
+	ImageID, Image string
 }
 
 // Mount is a volume or a folder of the node in a container.
@@ -359,8 +360,8 @@ func (c *Client) Inspect(ctx context.Context, id string) (Detail, error) {
 		}
 		RestartCount int
 		Config       struct {
-			User string
-			Env  []envKey
+			User, Image string
+			Env         []envKey
 		}
 		HostConfig      hostConfig
 		Mounts          []mount
@@ -375,7 +376,7 @@ func (c *Client) Inspect(ctx context.Context, id string) (Detail, error) {
 	}
 	state := container.State
 	detail := Detail{
-		ImageID: container.Image, EnvKeys: names(container.Config.Env),
+		ImageID: container.Image, Image: container.Config.Image, EnvKeys: names(container.Config.Env),
 		ExitCode: state.ExitCode, OutOfMemory: state.OOMKilled, Error: state.Error, StartedAt: state.StartedAt,
 		Restarts: container.RestartCount, RestartPolicy: cmp.Or(container.HostConfig.RestartPolicy.Name, "no"),
 	}

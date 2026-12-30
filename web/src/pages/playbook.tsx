@@ -33,6 +33,7 @@ const snippets: [string, string][] = [
   ['    - name: Restart the shop\n      nodekeep.core.app:\n        name: shop\n        state: restarted\n', 'Start, stop, or restart an app'],
   ['    - name: Wait until the shop answers\n      ansible.builtin.uri:\n        url: https://shop.home.example.dev/health\n      register: answer\n      until: answer.status == 200\n      retries: 20\n      delay: 3\n', 'Wait until an address answers'],
   ['    - name: Call the shop with a secret\n      ansible.builtin.uri:\n        url: https://shop.home.example.dev/release\n        headers:\n          Authorization: "Bearer {{ lookup(\'nodekeep.core.secret\', \'apps/shop/TOKEN\') }}"\n', 'Use a secret'],
+  ['    - name: Say that it is done\n      nodekeep.core.message:\n        title: The shop is up to date\n', 'Send a message'],
   ['    - name: Write a file\n      ansible.builtin.copy:\n        dest: /etc/example.conf\n        content: |\n          key = value\n        mode: "0644"\n', 'Write a file on the node'],
 ]
 

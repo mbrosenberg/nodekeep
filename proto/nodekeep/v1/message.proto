@@ -1,0 +1,64 @@
+syntax = "proto3";
+
+package nodekeep.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
+
+// MessageSettings say where messages go, and about what.
+message MessageSettings {
+  // Address of a topic of ntfy, for push messages. Empty for none.
+  string push_address = 1;
+  // Absent for no emails.
+  EmailServer email = 2;
+  // Names of the kinds that the user does not want.
+  repeated string muted = 3;
+}
+
+// EmailServer sends messages by email.
+message EmailServer {
+  string host = 1;
+  int32 port = 2;
+  // Empty if the server asks for none.
+  string user = 3;
+  // Addresses of the sender and of the user.
+  string from = 4;
+  string to = 5;
+}
+
+// SetMessages replaces the settings. Without a place in them, no messages are sent any more.
+message SetMessages {
+  MessageSettings settings = 1;
+  // Empty to keep the ones from before, as long as the server is the same.
+  string push_token = 2 [debug_redact = true];
+  string email_password = 3 [debug_redact = true];
+}
+
+// SendMessage sends one to the user, for example from a playbook.
+message SendMessage {
+  string title = 1;
+  string text = 2;
+}
+
+message GetMessagesRequest {}
+
+message GetMessagesResponse {
+  MessageSettings settings = 1;
+  bool has_push_token = 2;
+  bool has_email_password = 3;
+  // What messages can be about.
+  repeated MessageKind kinds = 4;
+  // Why the last message has not arrived everywhere. Empty if it has.
+  string problem = 5;
+  google.protobuf.Timestamp problem_time = 6;
+  // Address of a new topic that nobody can guess.
+  string free_push_address = 7;
+}
+
+message MessageKind {
+  string name = 1;
+  string title = 2;
+  // When such a message comes.
+  string text = 3;
+}
