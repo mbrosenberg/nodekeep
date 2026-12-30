@@ -140,7 +140,11 @@ func (h *Host) Stream(ctx context.Context, c command.Command, yield func(string)
 	return nil
 }
 
-func isRestic(c command.Command) bool { return slices.Contains(c.Args, "restic") }
+// isRestic reports whether a command makes or reads backups. apt has the name of the program
+// among its arguments too.
+func isRestic(c command.Command) bool {
+	return c.Args[0] == "nice" && slices.Contains(c.Args, "restic")
+}
 
 // resolve reads the files of a project like Docker Compose does.
 func (h *Host) resolve(ctx context.Context, c command.Command, project string) ([]*Container, error) {
