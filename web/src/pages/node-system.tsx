@@ -67,7 +67,7 @@ function Network({ network }: { network: NodeNetwork }) {
             </>
           }
         >
-          Until then, {now?.address} works too. If the node does not reach the router afterwards, it goes back by itself.
+          Until then, {now?.address} works too, but not as a DNS server. If the node does not reach the router afterwards, it goes back by itself.
         </Note>
       )}
     </Section>
@@ -112,8 +112,8 @@ function NetworkForm({ network: { now, interface: name } }: { network: NodeNetwo
 }
 
 function SignIns({ node }: { node: GetNodeResponse }) {
-  // A user without a key has a row too.
-  const rows = node.users.flatMap((user): { user: NodeUser; key?: SshKey }[] => (user.keys.length > 0 ? user.keys.map((key) => ({ user, key })) : [{ user }]))
+  // A user without a key has a row too, and so do keys that nobody can read.
+  const rows = node.users.flatMap((user): { user: NodeUser; key?: SshKey }[] => [...user.keys.map((key) => ({ user, key })), ...(user.keys.length === 0 || user.unreadable ? [{ user }] : [])])
   return (
     <Section title="Who can sign in over SSH" note="For emergencies" actions={<ButtonLink word="Add key" to="/nodes/add-key" />}>
       <Table
@@ -124,7 +124,7 @@ function SignIns({ node }: { node: GetNodeResponse }) {
         columns={[
           { title: 'User', cell: ({ user }) => user.name },
           { title: 'May', cell: ({ user }) => (user.admin ? 'change everything' : 'only use the node') },
-          { title: 'Key', cell: ({ key }) => (key ? key.comment || key.type : <span className="text-muted">no key</span>) },
+          { title: 'Key', cell: ({ user, key }) => (key ? key.comment || key.type : <span className="text-muted">{user.unreadable ? 'cannot be read' : 'no key'}</span>) },
           { title: 'Fingerprint', wide: true, cell: ({ key }) => <span className="text-muted break-all">{key?.fingerprint}</span> },
           {
             title: '',

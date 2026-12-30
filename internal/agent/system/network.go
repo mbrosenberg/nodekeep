@@ -201,6 +201,8 @@ func (s *System) CheckFree(ctx context.Context, network Network, address netip.A
 // answers reports whether a device at home has an address. Not every device answers a ping,
 // but all of them say where to send it.
 func (s *System) answers(ctx context.Context, device string, address, from netip.Addr) bool {
+	// What the node remembers of a device that is gone by now must not count.
+	_, _ = s.output(ctx, "ip", "neighbour", "flush", "to", address.String(), "dev", device)
 	args := []string{"ping", "-c", "1", "-W", "2"}
 	if from.IsValid() {
 		args = append(args, "-I", from.String())
@@ -219,26 +221,31 @@ func (s *System) answers(ctx context.Context, device string, address, from netip
 }
 
 // AddAddress gives the node another address next to those that it has, until its next
-// restart. It must reach the router with it.
-func (s *System) AddAddress(ctx context.Context, network Network, wanted Addressing) error {
+// restart. It must reach the router with it. added tells whether the node did not have it yet.
+func (s *System) AddAddress(ctx context.Context, network Network, wanted Addressing) (added bool, err error) {
 	own, err := s.addresses(ctx, network.Interface)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if !slices.ContainsFunc(own, func(a ipv4) bool { return a.Local == wanted.Address.Addr() }) {
 		if _, err := s.output(ctx, "ip", "address", "add", wanted.Address.String(), "dev", network.Interface); err != nil {
-			return err
+			return false, err
 		}
+		added = true
 	}
 	if !s.answers(ctx, network.Interface, wanted.Router, wanted.Address.Addr()) {
-		return fault.Newf("The router %s does not answer to the address %s.", wanted.Router, wanted.Address.Addr())
+		return added, fault.Newf("The router %s does not answer to the address %s.", wanted.Router, wanted.Address.Addr())
 	}
-	return nil
+	return added, nil
 }
 
-// RemoveAddress takes an address of AddAddress away again.
+// RemoveAddress takes an address that AddAddress has added away again, if it is still there.
 func (s *System) RemoveAddress(ctx context.Context, network Network, address netip.Prefix) error {
-	_, err := s.output(ctx, "ip", "address", "del", address.String(), "dev", network.Interface)
+	own, err := s.addresses(ctx, network.Interface)
+	if err != nil || !slices.ContainsFunc(own, func(a ipv4) bool { return a.Local == address.Addr() }) {
+		return err
+	}
+	_, err = s.output(ctx, "ip", "address", "del", address.String(), "dev", network.Interface)
 	return err
 }
 
@@ -404,12 +411,18 @@ type ifupdown struct {
 	device string
 }
 
+// ownLine marks a line that goes away together with the address.
+const ownLine = "# From Nodekeep"
+
 func (n ifupdown) configure(_ context.Context, addressing Addressing, dns []string) error {
 	stanza := []string{"iface " + n.device + " inet dhcp"}
 	if !addressing.Automatic {
 		stanza = []string{
 			"iface " + n.device + " inet static", "\taddress " + addressing.Address.String(), "\tgateway " + addressing.Router.String(),
 			"\tdns-nameservers " + strings.Join(dns, " "),
+			// Debian comes without a program for the line above, and the DHCP client empties the
+			// file when it ends. A link leads to the file of a program that looks after it.
+			"\tup [ -L /etc/resolv.conf ] || printf 'nameserver %s\\n' " + strings.Join(dns, " ") + " >/etc/resolv.conf " + ownLine,
 		}
 	}
 	text, ok := replaceStanza(n.system.line(n.name)+"\n", n.device, stanza)
@@ -447,6 +460,7 @@ func replaceStanza(file, device string, stanza []string) (string, bool) {
 			inside, found = true, true
 			text.WriteString(strings.Join(stanza, "\n") + "\n")
 		case inside && slices.Contains([]string{"address", "netmask", "network", "broadcast", "gateway", "dns-nameservers"}, word):
+		case inside && strings.HasSuffix(strings.TrimSpace(line), ownLine):
 		default:
 			text.WriteString(line)
 		}

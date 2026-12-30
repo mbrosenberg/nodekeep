@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
@@ -49,6 +50,15 @@ func (p *Platform) InstallTools(ctx context.Context, log func(string)) error {
 		if err := packages.Install(ctx, log, missing...); err != nil {
 			return err
 		}
+	}
+	if slices.Contains(missing, "smartmontools") {
+		// The agent asks the disks itself. The service that comes along fails on a node without
+		// a disk that it knows, such as one with an SD card.
+		if _, err := p.Runner.Output(ctx, command.Command{Args: []string{"systemctl", "disable", "--now", "smartmontools.service"}}); err != nil {
+			return err
+		}
+		// systemd does not know it any more unless it has failed, and then says so.
+		_, _ = p.Runner.Output(ctx, command.Command{Args: []string{"systemctl", "reset-failed", "smartmontools.service"}})
 	}
 	if _, err := p.Runner.Output(ctx, command.Command{Args: []string{"docker", "info"}}); err == nil {
 		return nil

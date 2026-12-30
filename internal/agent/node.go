@@ -44,6 +44,8 @@ type movedNode struct {
 	Interface string            `json:"interface"`
 	Old       system.Addressing `json:"old"`
 	New       system.Addressing `json:"new"`
+	// Added tells that the node has New already, next to Old, but only until its restart.
+	Added bool `json:"added"`
 	// Kept is the configuration of the network from before.
 	Kept system.Kept `json:"kept"`
 }
@@ -122,7 +124,7 @@ func (s *service) GetNode(ctx context.Context, _ *connect.Request[nodekeepv1.Get
 		return nil, err
 	}
 	for _, user := range users {
-		item := &nodekeepv1.NodeUser{Name: user.Name, Admin: user.Admin}
+		item := &nodekeepv1.NodeUser{Name: user.Name, Admin: user.Admin, Unreadable: user.Unreadable}
 		for _, key := range user.Keys {
 			item.Keys = append(item.Keys, &nodekeepv1.SshKey{Fingerprint: key.Fingerprint, Type: key.Type, Comment: key.Comment})
 		}
@@ -174,10 +176,13 @@ func (s *service) addRestart(ctx context.Context, plan *change.Plan, off bool) e
 	plan.Topics = append(plan.Topics, nodekeepv1.Topic_TOPIC_WORKLOADS, nodekeepv1.Topic_TOPIC_SECURITY, nodekeepv1.Topic_TOPIC_HARDENING)
 	plan.OnFailure = "Nothing has to be taken back."
 	plan.Steps = []change.Step{
-		{Title: plan.Title, Restarts: true, Disconnects: true, Do: func(ctx context.Context, _ *change.Run) error {
+		{Title: plan.Title, Restarts: true, Disconnects: true, Do: func(ctx context.Context, run *change.Run) error {
 			containers, err := s.Docker.List(ctx)
-			if err != nil {
-				return err
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if err != nil { // A restart may be just what helps.
+				run.Warn("Docker does not answer, so Nodekeep does not know which containers have to run afterwards.")
 			}
 			// One that has a problem already must not delay the end of the run.
 			working := slices.DeleteFunc(containers, func(c docker.Container) bool { return !c.Works() })
@@ -232,11 +237,16 @@ func (s *service) waitForContainers(ctx context.Context, run *change.Run) error 
 }
 
 func (s *service) planChangeNode(_ context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
-	name, zone := strings.TrimSpace(c.GetChangeNode().GetHostName()), c.GetChangeNode().GetTimeZone()
-	if err := errors.Join(system.CheckName(name), system.CheckTimeZone(zone)); err != nil {
+	name, oldName, oldZone := strings.TrimSpace(c.GetChangeNode().GetHostName()), s.System.Name(), s.System.TimeZone()
+	if name != oldName { // One that somebody has given it before may stay.
+		if err := system.CheckName(name); err != nil {
+			return nil, err
+		}
+	}
+	zone, err := s.System.FindTimeZone(c.GetChangeNode().GetTimeZone())
+	if err != nil {
 		return nil, err
 	}
-	oldName, oldZone := s.System.Name(), s.System.TimeZone()
 	plan := nodePlan("Change the node")
 	plan.Summary = "The node is called " + name + ", and its time zone is " + zone + "."
 	plan.Differences = differences([3]string{"Name", oldName, name}, [3]string{"Time zone", oldZone, zone})
@@ -249,7 +259,9 @@ func (s *service) planChangeNode(_ context.Context, _ store.User, c *nodekeepv1.
 	if len(plan.Steps) == 0 {
 		return nil, fault.New("Nothing would change.")
 	}
-	plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_ChangeNode{ChangeNode: &nodekeepv1.ChangeNode{HostName: oldName, TimeZone: oldZone}}}
+	if name == oldName || system.CheckName(oldName) == nil {
+		plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_ChangeNode{ChangeNode: &nodekeepv1.ChangeNode{HostName: oldName, TimeZone: oldZone}}}
+	}
 	return plan, nil
 }
 
@@ -349,19 +361,26 @@ func (s *service) planChangeNodeAddress(ctx context.Context, user store.User, c 
 		plan.Warnings = []string{"After the next restart, the router can give the node another address. Nodekeep then uses that one, but the DNS server and the port forwarding in your router stay as they are."}
 		plan.Summary = "After its next restart, the node gets its address from the router."
 	case moves:
-		plan.Warnings = []string{"Change your router too: it has to tell all devices the DNS server " + wanted.Address.Addr().String() + ", and to forward the ports to this address. The old address works until the next restart."}
-		plan.Summary = "The node has the address " + wanted.Address.Addr().String() + ". The old one works until the next restart."
+		plan.Warnings = []string{"Change your router right away: it has to tell all devices the DNS server " + wanted.Address.Addr().String() + ", and to forward the ports to this address. The DNS server answers only there from now on. Everything else works with the old address too, until the next restart."}
+		plan.Summary = "The node has the address " + wanted.Address.Addr().String() + ". The old one works until the next restart, but not as a DNS server."
 	default:
 		plan.Summary = "The node keeps the address " + wanted.Address.Addr().String() + "."
 	}
+	added := false // The node can have the address already, and then it stays.
 	if moves {
 		if err := s.System.CheckFree(ctx, network, wanted.Address.Addr()); err != nil {
 			return nil, err
 		}
 		plan.Steps = append(plan.Steps, change.Step{
 			Title: "Use " + wanted.Address.Addr().String() + " next to the address of today",
-			Do:    func(ctx context.Context, _ *change.Run) error { return s.System.AddAddress(ctx, network, wanted) },
+			Do: func(ctx context.Context, _ *change.Run) (err error) {
+				added, err = s.System.AddAddress(ctx, network, wanted)
+				return err
+			},
 			Undo: func(ctx context.Context, _ *change.Run) error {
+				if !added {
+					return nil
+				}
 				return s.System.RemoveAddress(ctx, network, wanted.Address)
 			},
 		})
@@ -371,8 +390,12 @@ func (s *service) planChangeNodeAddress(ctx context.Context, user store.User, c 
 		if err != nil {
 			return err
 		}
-		next := movedNode{Boot: s.System.Boot(), Interface: network.Interface, Old: now, New: wanted, Kept: kept}
-		return s.Store.SaveFact(ctx, factMoved, nodeTarget, next)
+		next := movedNode{Boot: s.System.Boot(), Interface: network.Interface, Old: now, New: wanted, Added: added, Kept: kept}
+		if err := s.Store.SaveFact(ctx, factMoved, nodeTarget, next); err != nil {
+			// Nobody could go back to it later.
+			return errors.Join(err, s.System.Restore(context.WithoutCancel(ctx), network.Interface, kept, false))
+		}
+		return nil
 	}, Undo: func(ctx context.Context, _ *change.Run) error {
 		moved, err := s.movedNode(ctx)
 		if err != nil || moved == nil {
@@ -437,7 +460,7 @@ func (s *service) planKeepAddress(ctx context.Context, user store.User, plan *ch
 		plan.Steps = steps
 	}
 	plan.Steps = append(plan.Steps, change.Step{Title: "Keep it after the next restart", Do: func(ctx context.Context, _ *change.Run) error {
-		if err := s.keepAddress(ctx, moved); err != nil || !moves {
+		if err := s.keepAddress(ctx, moved); err != nil || !moved.Added {
 			return err
 		}
 		return s.System.RemoveAddress(ctx, network, moved.New.Address)
@@ -465,8 +488,10 @@ func (s *service) addressSteps(ctx context.Context, user store.User, from, to ne
 		return nil, err
 	}
 	effects := s.settingsEffects(before, after, false, false)
-	steps := append([]change.Step{s.settingsStep(user, before, after, routes, routes, &replacedToken{}, effects)}, effects...)
-	return guarded(steps, func(ctx context.Context) error { return s.sameSettings(ctx, before) }), nil
+	save := s.settingsStep(user, before, after, routes, routes, &replacedToken{}, effects)
+	// The node has the other address already, so there the platform belongs in any case.
+	save.Recovery = &nodekeepv1.Change{Change: &nodekeepv1.Change_ChangeSettings{ChangeSettings: &nodekeepv1.ChangeSettings{Settings: settingsToProto(after)}}}
+	return guarded(append([]change.Step{save}, effects...), func(ctx context.Context) error { return s.sameSettings(ctx, before) }), nil
 }
 
 // FollowAddress goes back to the address from before if the node does not work with another
@@ -510,7 +535,8 @@ func (s *service) FollowAddress(ctx context.Context) error {
 	}
 	settings.Address = home
 	err = s.Changes.Repair(ctx, &nodekeepv1.Change{Change: &nodekeepv1.Change_ChangeSettings{ChangeSettings: &nodekeepv1.ChangeSettings{Settings: settingsToProto(settings)}}})
-	s.strange.tried = !errors.Is(err, change.ErrBusy)
+	// Without a run, such as while the node still comes back from its restart, it tries again.
+	s.strange.tried = err == nil
 	return err
 }
 
@@ -518,6 +544,9 @@ func (s *service) planAddSSHKey(ctx context.Context, _ store.User, c *nodekeepv1
 	user, err := s.System.User(c.GetAddSshKey().GetUser())
 	if err != nil {
 		return nil, err
+	}
+	if user.Unreadable {
+		return nil, unreadableKeys(user)
 	}
 	line := strings.TrimSpace(c.GetAddSshKey().GetPublicKey())
 	key, err := system.ParseKey(line)
@@ -538,6 +567,10 @@ func (s *service) planAddSSHKey(ctx context.Context, _ store.User, c *nodekeepv1
 	return plan, nil
 }
 
+func unreadableKeys(user system.User) error {
+	return fault.Newf("Nodekeep cannot read the keys of %s. Their files have to be ordinary ones in the home of the user.", user.Name)
+}
+
 func keyDifferences(key system.Key, gone bool) []*nodekeepv1.Difference {
 	name := strings.TrimSpace(key.Type + " " + key.Comment)
 	if gone {
@@ -550,6 +583,9 @@ func (s *service) planRemoveSSHKey(ctx context.Context, _ store.User, c *nodekee
 	user, err := s.System.User(c.GetRemoveSshKey().GetUser())
 	if err != nil {
 		return nil, err
+	}
+	if user.Unreadable {
+		return nil, unreadableKeys(user)
 	}
 	i := slices.IndexFunc(user.Keys, func(k system.Key) bool { return k.Fingerprint == c.GetRemoveSshKey().GetFingerprint() })
 	if i < 0 {
@@ -695,7 +731,12 @@ func small(number *int) *int32 {
 }
 
 // storageUse is how much space some things take.
-type storageUse struct{ unusedImages, builds, downloads, log uint64 }
+type storageUse struct {
+	images, builds, downloads, log uint64
+	// unused is how many images nobody needs. They can share all they have with others, and
+	// then take no space of their own.
+	unused int
+}
 
 func (s *service) usage(ctx context.Context) (storageUse, error) {
 	var use storageUse
@@ -707,7 +748,8 @@ func (s *service) usage(ctx context.Context) (storageUse, error) {
 	images, err := s.images(ctx)
 	for _, image := range images {
 		if !image.needed() {
-			use.unusedImages += image.Own
+			use.images += image.Own
+			use.unused++
 		}
 	}
 	jobs.Wait()
@@ -722,12 +764,11 @@ type rest struct {
 }
 
 func (s *service) rests(use storageUse) []rest {
-	return slices.DeleteFunc([]rest{
-		s.unusedImages(use.unusedImages),
+	return append(s.unusedImages(use), slices.DeleteFunc([]rest{
 		{"What remains of builds", use.builds, func(ctx context.Context, _ *change.Run) error { return s.Docker.RemoveBuildCache(ctx) }},
 		{"Downloads of installed packages", use.downloads, func(ctx context.Context, run *change.Run) error { return s.Packages.Clean(ctx, run.Log) }},
 		{"Log of the node above " + system.KeptLog, system.OldLog(use.log), func(ctx context.Context, _ *change.Run) error { return s.System.ShortenLog(ctx) }},
-	}, func(r rest) bool { return r.size == 0 })
+	}, func(r rest) bool { return r.size == 0 })...)
 }
 
 func (s *service) planCleanUp(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
@@ -739,7 +780,7 @@ func (s *service) planCleanUp(ctx context.Context, _ store.User, c *nodekeepv1.C
 	rests := s.rests(use)
 	if c.GetCleanUp().GetOnlyImages() {
 		plan.Title = "Clean up the images"
-		rests = slices.DeleteFunc([]rest{s.unusedImages(use.unusedImages)}, func(r rest) bool { return r.size == 0 })
+		rests = s.unusedImages(use)
 	}
 	if len(rests) == 0 {
 		return nil, fault.New("There is nothing to clean up.")

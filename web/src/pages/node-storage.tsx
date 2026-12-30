@@ -110,9 +110,9 @@ function CleanUp({ removable }: { removable: StorageUse[] }) {
     <Section
       title="Not needed any more"
       note={total > 0 && bytes(total)}
-      actions={total > 0 && <ChangeButton word="Clean up" subject="the node" change={{ case: 'cleanUp', value: {} }} />}
+      actions={removable.length > 0 && <ChangeButton word="Clean up" subject="the node" change={{ case: 'cleanUp', value: {} }} />}
     >
-      {total > 0 ? <Amounts uses={removable} /> : <Empty>There is nothing to clean up.</Empty>}
+      {removable.length > 0 ? <Amounts uses={removable} /> : <Empty>There is nothing to clean up.</Empty>}
     </Section>
   )
 }

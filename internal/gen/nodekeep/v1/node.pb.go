@@ -499,9 +499,11 @@ func (x *NodeAddressing) GetRouter() string {
 type NodeUser struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	// Whether the user may become root.
-	Admin         bool      `protobuf:"varint,2,opt,name=admin,proto3" json:"admin,omitempty"`
-	Keys          []*SshKey `protobuf:"bytes,3,rep,name=keys,proto3" json:"keys,omitempty"`
+	// Whether the user may become root, also with the help of Docker.
+	Admin bool      `protobuf:"varint,2,opt,name=admin,proto3" json:"admin,omitempty"`
+	Keys  []*SshKey `protobuf:"bytes,3,rep,name=keys,proto3" json:"keys,omitempty"`
+	// Whether Nodekeep cannot read all of the keys, so that there can be others.
+	Unreadable    bool `protobuf:"varint,4,opt,name=unreadable,proto3" json:"unreadable,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -555,6 +557,13 @@ func (x *NodeUser) GetKeys() []*SshKey {
 		return x.Keys
 	}
 	return nil
+}
+
+func (x *NodeUser) GetUnreadable() bool {
+	if x != nil {
+		return x.Unreadable
+	}
+	return false
 }
 
 type SshKey struct {
@@ -1508,11 +1517,14 @@ const file_nodekeep_v1_node_proto_rawDesc = "" +
 	"\x0eNodeAddressing\x12\x1c\n" +
 	"\tautomatic\x18\x01 \x01(\bR\tautomatic\x12\x18\n" +
 	"\aaddress\x18\x02 \x01(\tR\aaddress\x12\x16\n" +
-	"\x06router\x18\x03 \x01(\tR\x06router\"]\n" +
+	"\x06router\x18\x03 \x01(\tR\x06router\"}\n" +
 	"\bNodeUser\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05admin\x18\x02 \x01(\bR\x05admin\x12'\n" +
-	"\x04keys\x18\x03 \x03(\v2\x13.nodekeep.v1.SshKeyR\x04keys\"X\n" +
+	"\x04keys\x18\x03 \x03(\v2\x13.nodekeep.v1.SshKeyR\x04keys\x12\x1e\n" +
+	"\n" +
+	"unreadable\x18\x04 \x01(\bR\n" +
+	"unreadable\"X\n" +
 	"\x06SshKey\x12 \n" +
 	"\vfingerprint\x18\x01 \x01(\tR\vfingerprint\x12\x12\n" +
 	"\x04type\x18\x02 \x01(\tR\x04type\x12\x18\n" +

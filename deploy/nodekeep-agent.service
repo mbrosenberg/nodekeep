@@ -5,12 +5,14 @@ After=docker.service network-online.target
 Wants=network-online.target
 
 [Service]
-Type=exec
+# Whoever restarts the agent can use it as soon as systemd says that it runs.
+Type=notify
 ExecStart=/usr/local/bin/nodekeep-agent
 Restart=on-failure
 RestartSec=2
 # A run in progress may end before the agent stops.
 TimeoutStopSec=2min
+TimeoutStartSec=5min
 # Only the agent gets the signal to stop, and not the programs of the run, such as apt.
 KillMode=mixed
 

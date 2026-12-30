@@ -11,6 +11,9 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/change"
+	"github.com/mbrosenberg/nodekeep/internal/agent/command"
+	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 )
 
@@ -28,7 +31,7 @@ func (b *browser) node() *nodekeepv1.GetNodeResponse {
 }
 
 func TestNode(t *testing.T) {
-	_, b := admin(t)
+	s, b := admin(t)
 	node := b.node()
 	if node.GetHostName() != "nodekeep" || node.GetModel() != "Raspberry Pi 4 Model B Rev 1.5" || node.GetTimeZone() != "Europe/Zurich" || node.GetNetwork().GetNow().GetAddress() != "192.168.1.20/24" || node.GetNetwork().GetBlocked() != "" {
 		t.Errorf("node = %v", node)
@@ -47,10 +50,19 @@ func TestNode(t *testing.T) {
 	if node := b.node(); node.GetHostName() != "nodekeep" || node.GetTimeZone() != "Europe/Zurich" {
 		t.Errorf("node = %v", node)
 	}
+
+	// A name that Nodekeep would not give may stay, but there is no way back to it.
+	if err := os.WriteFile(filepath.Join(s.Host.Root, "etc/hostname"), []byte("Old.Name\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b.must(undo(b.must(changed("Old.Name", "Europe/Lisbon"))))
+	if b.must(changed("cellar", "Europe/Zurich")).GetCanUndo() {
+		t.Error("a run offers to go back to a name that is not valid")
+	}
 }
 
 func TestSSHKeys(t *testing.T) {
-	_, b := admin(t)
+	s, b := admin(t)
 	keys := func() []*nodekeepv1.SshKey {
 		users := b.node().GetUsers()
 		return users[slices.IndexFunc(users, func(u *nodekeepv1.NodeUser) bool { return u.GetName() == "alex" })].GetKeys()
@@ -72,6 +84,18 @@ func TestSSHKeys(t *testing.T) {
 	b.refused(add("nobody", key))
 	b.refused(add("alex", "ssh-ed25519 AAAA"))
 	b.must(add("root", key))
+
+	// A user can break the own file, but not the page for all others.
+	file := filepath.Join(s.Host.Root, "home/alex/.ssh/authorized_keys")
+	if err := errors.Join(os.Remove(file), os.Symlink("/etc/passwd", file)); err != nil {
+		t.Fatal(err)
+	}
+	for _, user := range b.node().GetUsers() {
+		if user.GetUnreadable() != (user.GetName() == "alex") {
+			t.Errorf("user = %v", user)
+		}
+	}
+	b.refused(add("alex", key))
 }
 
 func TestNodeServices(t *testing.T) {
@@ -177,6 +201,14 @@ func TestAddressOfTheNode(t *testing.T) {
 	if network := b.node().GetNetwork(); network.GetNext() != nil || configured() != first || b.network().GetSettings().GetAddress() != "192.168.1.20" {
 		t.Errorf("network = %v, configured:\n%s", network, configured())
 	}
+	// One that the node had before stays when it goes back.
+	if _, err := s.Host.Output(t.Context(), command.Command{Args: []string{"ip", "address", "add", "192.168.1.22/24", "dev", "end0"}}); err != nil {
+		t.Fatal(err)
+	}
+	b.must(undo(b.must(fixed("192.168.1.22"))))
+	if out, err := s.Host.Output(t.Context(), command.Command{Args: []string{"ip", "-json", "address", "show"}}); err != nil || !strings.Contains(string(out), "192.168.1.22") || strings.Contains(string(out), "192.168.1.21") {
+		t.Errorf("addresses = %s, %v", out, err)
+	}
 	// The address of today can become a fixed one.
 	b.must(fixed("192.168.1.20/24"))
 	if !strings.Contains(configured(), "iface end0 inet static") {
@@ -217,5 +249,22 @@ func TestAddressThatDoesNotWork(t *testing.T) {
 	}
 	if next := b.node().GetNetwork().GetNext(); next != nil {
 		t.Errorf("the next address is %v", next)
+	}
+}
+
+func TestFollowAddressAfterRestart(t *testing.T) {
+	s, b := admin(t)
+	if _, err := platform.HomeAddress(); err != nil {
+		t.Skip("this computer has no network")
+	}
+	id := b.begin(b.plan(&nodekeepv1.Change{Change: &nodekeepv1.Change_RestartNode{RestartNode: &nodekeepv1.RestartNode{}}}))
+	if err := s.Agent.FollowAddress(t.Context()); err != nil { // The new address has to stay for a while.
+		t.Fatal(err)
+	}
+	// While the node restarts, nothing else may change it. That must not be the last try.
+	for range 2 {
+		if err := s.Agent.FollowAddress(t.Context()); err == nil || errors.Is(err, change.ErrBusy) {
+			t.Errorf("FollowAddress() = %v during %s", err, id)
+		}
 	}
 }

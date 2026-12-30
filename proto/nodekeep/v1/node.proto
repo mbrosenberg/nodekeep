@@ -50,9 +50,11 @@ message NodeAddressing {
 
 message NodeUser {
   string name = 1;
-  // Whether the user may become root.
+  // Whether the user may become root, also with the help of Docker.
   bool admin = 2;
   repeated SshKey keys = 3;
+  // Whether Nodekeep cannot read all of the keys, so that there can be others.
+  bool unreadable = 4;
 }
 
 message SshKey {

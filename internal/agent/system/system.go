@@ -126,6 +126,7 @@ func (s *System) SetName(ctx context.Context, name string) error {
 	var lines []string
 	found := false
 	for line := range strings.Lines(string(data)) {
+		line = strings.TrimSuffix(line, "\n") + "\n" // The last one can come without it.
 		if fields := strings.Fields(line); len(fields) > 1 && fields[0] == own {
 			if found {
 				continue
@@ -164,12 +165,23 @@ func (s *System) TimeZone() string {
 	return cmp.Or(s.line("/etc/timezone"), "UTC")
 }
 
-// CheckTimeZone says what is wrong with a time zone.
-func CheckTimeZone(zone string) error {
-	if _, err := time.LoadLocation(zone); err != nil || zone == "" || zone == "Local" {
-		return fault.New("There is no such time zone.")
+// FindTimeZone returns the name under which the node knows a time zone. Browsers still offer
+// older names, such as "Asia/Calcutta", for which Debian has no file.
+func (s *System) FindTimeZone(zone string) (string, error) {
+	exists := func(name string) bool {
+		_, err := time.LoadLocation(name)
+		return err == nil && name != "" && name != "Local"
 	}
-	return nil
+	if exists(zone) {
+		return zone, nil
+	}
+	data, _ := os.ReadFile(s.path("/usr/share/zoneinfo/tzdata.zi"))
+	for line := range strings.Lines(string(data)) {
+		if link := strings.Fields(line); len(link) == 3 && link[0] == "L" && link[2] == zone && exists(link[1]) {
+			return link[1], nil
+		}
+	}
+	return "", fault.New("There is no such time zone.")
 }
 
 // SetTimeZone changes the time zone.

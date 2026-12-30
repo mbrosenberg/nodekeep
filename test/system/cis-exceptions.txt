@@ -46,6 +46,7 @@ file_permissions_ungroupowned
 no_files_unowned_by_user
 
 # Only in a container, which has no kernel and no clock of its own, and maybe no IPv6.
+container: mount_option_tmp_noexec          # Docker mounts it before systemd starts.
 container: package_apparmor_installed
 container: package_apparmor-utils_installed
 container: ntp_single_service_active

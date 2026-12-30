@@ -251,9 +251,13 @@ func (s *service) unusedImage(ctx context.Context, id string) (usedImage, error)
 	return images[i], nil
 }
 
-// unusedImages are those that neither a container nor a version of an app needs.
-func (s *service) unusedImages(size uint64) rest {
-	return rest{"Images that nobody needs", size, func(ctx context.Context, _ *change.Run) error {
+// unusedImages are those that neither a container nor a version of an app needs, if there
+// are any.
+func (s *service) unusedImages(use storageUse) []rest {
+	if use.unused == 0 {
+		return nil
+	}
+	return []rest{{"Images that nobody needs", use.images, func(ctx context.Context, _ *change.Run) error {
 		images, err := s.images(ctx) // Somebody can need one in the meantime.
 		if err != nil {
 			return err
@@ -267,7 +271,7 @@ func (s *service) unusedImages(size uint64) rest {
 			}
 		}
 		return nil
-	}}
+	}}}
 }
 
 func (s *service) findVolume(ctx context.Context, name string) (docker.Volume, error) {

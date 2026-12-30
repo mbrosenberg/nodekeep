@@ -42,6 +42,10 @@ type Service struct {
 	Since time.Time
 	// sockets start the service as soon as somebody connects.
 	sockets []string
+	// once tells that it does something and ends, instead of keeping running.
+	once bool
+	// fixed tells that systemd cannot turn it off for good, because something else starts it.
+	fixed bool
 }
 
 // Docker is the service without which no container runs.
@@ -49,15 +53,18 @@ const Docker = "docker"
 
 // needed are services without which the node or Nodekeep does not work, next to those that
 // only restart together with the node.
-var needed = regexp.MustCompile(`^(` + Docker + `|nodekeep-.*|polkit|systemd-.*)$`)
+var needed = regexp.MustCompile(`^(` + Docker + `|connman|dhcpcd.*|iwd|netplan-.*|nodekeep-.*|polkit|systemd-.*)$`)
 
 // CanRestart reports whether the service can restart without the node.
 func (s Service) CanRestart() bool {
 	return s.Name == Docker || s.Name != "nodekeep-firewall" && !debian.RestartsWithNode(s.Name)
 }
 
-// CanStop reports whether the node works without the service.
-func (s Service) CanStop() bool { return s.CanRestart() && !needed.MatchString(s.Name) }
+// CanStop reports whether the service keeps running, whether it then stays stopped until
+// somebody starts it again, and whether the node works without it.
+func (s Service) CanStop() bool {
+	return s.CanRestart() && !s.once && !s.fixed && !needed.MatchString(s.Name)
+}
 
 const serviceSuffix = ".service"
 
@@ -109,28 +116,52 @@ var errNoService = fault.New("The node has no such service.")
 var validService = regexp.MustCompile(`^[\w][\w.@:\\-]*$`)
 
 func (s *System) show(ctx context.Context, units ...string) ([]Service, error) {
+	all, err := s.properties(ctx, units...)
+	var services []Service
+	for _, values := range all {
+		if service, ok := readService(values); ok {
+			services = append(services, service)
+		}
+	}
+	return services, err
+}
+
+// properties returns what systemd knows about some units.
+func (s *System) properties(ctx context.Context, units ...string) ([]map[string]string, error) {
 	args := append([]string{"systemctl", "show", "--timestamp=unix", "--property=Id,Type,Description,LoadState,ActiveState,UnitFileState,MemoryCurrent,StateChangeTimestamp,TriggeredBy", "--"}, units...)
 	output, err := s.output(ctx, args...)
 	if err != nil {
 		return nil, err
 	}
-	var services []Service
+	var all []map[string]string
 	for block := range strings.SplitSeq(output, "\n\n") {
 		values := map[string]string{}
 		for line := range strings.Lines(block) {
 			key, value, _ := strings.Cut(strings.TrimSpace(line), "=")
 			values[key] = value
 		}
-		if service, ok := readService(values); ok {
-			services = append(services, service)
+		all = append(all, values)
+	}
+	return all, nil
+}
+
+// state returns what a service does, also if Services leaves it out.
+func (s *System) state(ctx context.Context, service Service) (State, error) {
+	all, err := s.properties(ctx, service.Name+serviceSuffix)
+	if err != nil {
+		return Stopped, err
+	}
+	for _, values := range all {
+		if now, _ := readService(values); now.Name == service.Name {
+			return now.State, nil
 		}
 	}
-	return services, nil
+	return Stopped, nil
 }
 
 // readService leaves out what is no program that keeps running, unless it has a problem.
 func readService(values map[string]string) (Service, bool) {
-	service := Service{Name: strings.TrimSuffix(values["Id"], serviceSuffix), Description: values["Description"]}
+	service := Service{Name: strings.TrimSuffix(values["Id"], serviceSuffix), Description: values["Description"], once: values["Type"] == "oneshot"}
 	switch values["ActiveState"] {
 	case "active", "reloading":
 		service.State = Running
@@ -141,11 +172,13 @@ func readService(values map[string]string) (Service, bool) {
 	default:
 		service.State = Stopped
 	}
-	switch file := values["UnitFileState"]; {
+	file := values["UnitFileState"]
+	service.fixed = file != "enabled" && file != "disabled"
+	switch {
 	case service.State == Failed:
-	case values["LoadState"] != "loaded", values["Type"] == "oneshot":
+	case values["LoadState"] != "loaded", service.once:
 		return service, false
-	case service.State == Stopped && (file != "enabled" && file != "disabled" || strings.HasPrefix(service.Name, "systemd-")):
+	case service.State == Stopped && (service.fixed || strings.HasPrefix(service.Name, "systemd-")):
 		return service, false
 	}
 	service.Memory, _ = strconv.ParseUint(values["MemoryCurrent"], 10, 64) // "[not set]"
@@ -178,7 +211,14 @@ func (s *System) StartService(ctx context.Context, service Service) error {
 
 // StopService stops a service. It does not start with the node any more either.
 func (s *System) StopService(ctx context.Context, service Service) error {
-	return s.systemctl(ctx, append([]string{"disable", "--now", service.Name + serviceSuffix}, service.sockets...)...)
+	if err := s.systemctl(ctx, append([]string{"disable", "--now", service.Name + serviceSuffix}, service.sockets...)...); err != nil {
+		return err
+	}
+	// One that has failed before, or that ends with an error, would count as failed for ever.
+	if now, err := s.state(ctx, service); err != nil || now != Failed {
+		return err
+	}
+	return s.systemctl(ctx, "reset-failed", service.Name+serviceSuffix)
 }
 
 func (s *System) systemctl(ctx context.Context, args ...string) error {
@@ -186,18 +226,18 @@ func (s *System) systemctl(ctx context.Context, args ...string) error {
 	return err
 }
 
-// runs reports an error if the service has ended again.
+// runs reports an error if the service has ended again, unless that is all it does.
 func (s *System) runs(ctx context.Context, service Service) error {
 	select {
 	case <-time.After(settleTime):
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	now, err := s.Service(ctx, service.Name)
+	now, err := s.state(ctx, service)
 	if err != nil {
 		return err
 	}
-	if now.State != Running && now.State != Starting {
+	if now == Failed || now == Stopped && !service.once {
 		return errors.New(service.Name + " has ended again at once. Its log says why")
 	}
 	return nil
@@ -220,7 +260,8 @@ const problemPriority = 4
 // Log calls yield for the last lines of the log, and for each new one until ctx is done.
 // Without a service, it is that of the whole node.
 func (s *System) Log(ctx context.Context, service string, tail int, yield func(Entry)) error {
-	args := []string{"journalctl", "--follow", "--lines=" + strconv.Itoa(tail), "--no-pager", "--output=json", "--output-fields=MESSAGE,PRIORITY,SYSLOG_IDENTIFIER"}
+	// Without "--all", a line with more than 4 KB comes without its text.
+	args := []string{"journalctl", "--all", "--follow", "--lines=" + strconv.Itoa(tail), "--no-pager", "--output=json", "--output-fields=MESSAGE,PRIORITY,SYSLOG_IDENTIFIER"}
 	if service != "" {
 		if !validService.MatchString(service) {
 			return errNoService

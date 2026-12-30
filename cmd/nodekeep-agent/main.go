@@ -170,11 +170,12 @@ func run(ctx context.Context, cfg config) error {
 		return fmt.Errorf("nothing performs these changes: %v", missing)
 	}
 
-	if err := changes.Resume(ctx); err != nil {
-		slog.Error("cannot go on with a run after the restart of the node", "error", err)
-	}
+	// The repairs come first, because no other run begins next to one that goes on.
 	if err := changes.Recover(ctx); err != nil {
 		slog.Error("cannot repair what an interrupted run has left behind", "error", err)
+	}
+	if err := changes.Resume(ctx); err != nil {
+		slog.Error("cannot go on with a run after the restart of the node", "error", err)
 	}
 
 	listener, err := agent.Listen(cfg.socket, platform.ServerUID)
@@ -192,6 +193,9 @@ func run(ctx context.Context, cfg config) error {
 	go every(ctx, firewallInterval, "cannot keep the firewall as it should be", srv.HoldFirewall)
 	go every(ctx, addressInterval, "cannot follow the address of the node", srv.FollowAddress)
 	go recorder.Run(ctx)
+	if err := lifecycle.Ready(); err != nil {
+		return err
+	}
 	slog.Info("nodekeep-agent started", "version", version.Get().Version, "address", cfg.socket)
 	return lifecycle.Serve(ctx, srv.Server, agent.LimitPeers(listener, allowlist))
 }

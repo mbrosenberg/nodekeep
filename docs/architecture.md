@@ -122,7 +122,7 @@ The agent changes the settings of Debian through the programs that keep them, an
 - **The address at home** belongs to NetworkManager, systemd-networkd, or ifupdown, whichever keeps the network. The agent adds a new fixed address next to the old one at once, and moves the names, the firewall, and the platform to it. The old one goes with the next restart. If the node then does not reach the router, the agent brings back the old settings and restarts once more.
 - **A restart** is a run like any other. Before it, the agent writes down which boot it was. After it, the run continues, and ends once the platform is healthy again.
 - **Keys for SSH** are lines in the file of a user. The plan says so if a user cannot sign in any more without a key.
-- **Services** can be restarted and stopped, except those that Nodekeep itself needs.
+- **Services** can be restarted and stopped, except those that Nodekeep or the network needs.
 - **A clean-up** removes images that nobody uses or needs to go back, what builds have left, downloads of `apt`, and old parts of the log. Volumes are data, and stay.
 
 ## Data

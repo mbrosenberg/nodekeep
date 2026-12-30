@@ -5,6 +5,17 @@ import (
 	"testing"
 )
 
+// An image can share all it has with another one, and then takes no space of its own.
+func TestImagesWithoutOwnSpace(t *testing.T) {
+	s := &service{}
+	if rests := s.rests(storageUse{unused: 1}); len(rests) != 1 {
+		t.Errorf("rests = %v", rests)
+	}
+	if rests := s.rests(storageUse{}); len(rests) != 0 {
+		t.Errorf("rests = %v", rests)
+	}
+}
+
 func TestSameImage(t *testing.T) {
 	digest := "sha256:" + strings.Repeat("a", 64)
 	for _, pair := range [][2]string{{"nginx", "docker.io/library/nginx:latest"}, {"nginx:1.27@" + digest, "nginx@" + digest}} {

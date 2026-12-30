@@ -361,7 +361,8 @@ func (e *Engine) perform(ctx context.Context, actor string, change *nodekeepv1.C
 const Recoverer = "Nodekeep"
 
 // Recover repairs what runs have left behind when the agent ended during them. It tries
-// again at each start for a day, until it has worked. All planners have to be there.
+// again at each start for a day, until it has worked. All planners have to be there. It
+// comes before Resume, whose runs let no other one begin.
 func (e *Engine) Recover(ctx context.Context) error {
 	broken, err := e.store.RunsToRecover(ctx, e.now().Add(-recoveryLifetime))
 	for _, run := range broken {
@@ -599,6 +600,10 @@ func (e *Engine) planSeveral(ctx context.Context, user store.User, change *nodek
 		plan, err := e.plan(ctx, user, item)
 		if err != nil {
 			return nil, err
+		}
+		// After a restart of the node, nobody could tell which of the others are done.
+		if plan.Exclusive && len(change.GetSeveral().GetChanges()) > 1 {
+			return nil, fault.Newf("“%s” does not go together with other changes.", plan.Title)
 		}
 		plans = append(plans, plan)
 	}

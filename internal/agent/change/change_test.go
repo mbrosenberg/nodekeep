@@ -478,6 +478,71 @@ func TestRestartOfTheNode(t *testing.T) {
 	}
 }
 
+// What an earlier run has left behind is repaired also if the node has restarted on purpose.
+func TestRepairNextToARestart(t *testing.T) {
+	engine, db := newEngine(t)
+	restarted, repaired := make(chan struct{}), make(chan struct{})
+	plan := func() *Plan {
+		return &Plan{Title: "Restart", Exclusive: true, Locks: []string{"node"}, Steps: []Step{
+			{Title: "Restart", Restarts: true, Do: func(context.Context, *Run) error { close(restarted); return nil }},
+			{Title: "Look", Do: func(ctx context.Context, _ *Run) error {
+				select {
+				case <-repaired:
+					return nil
+				case <-time.After(5 * time.Second):
+					return errors.New("nobody has repaired the node")
+				}
+			}},
+		}}
+	}
+	handle(engine, plan)
+	broken := store.Run{ID: NewID(), Title: "Break", Status: store.RunFailed, StartedAt: time.Now(), Recovery: `{"stop":{"container":"photos"}}`}
+	if err := db.AddRun(t.Context(), broken); err != nil {
+		t.Fatal(err)
+	}
+	run := apply(t, engine, restart("node"))
+	<-restarted
+	engine.Close(t.Context())
+
+	next, err := NewEngine(t.Context(), db, &events.Bus{}, "second")
+	if err != nil {
+		t.Fatal(err)
+	}
+	handle(next, plan)
+	next.Handle("stop", func(context.Context, store.User, *nodekeepv1.Change) (*Plan, error) {
+		return &Plan{Title: "Repair", Locks: []string{"app"}, Steps: []Step{{Title: "Repair", Do: func(context.Context, *Run) error { close(repaired); return nil }}}}, nil
+	})
+	if err := errors.Join(next.Recover(t.Context()), next.Resume(t.Context())); err != nil {
+		t.Fatal(err)
+	}
+	next.Close(t.Context())
+	if state, err := db.Run(t.Context(), run.ID); err != nil || state.Status != store.RunSucceeded {
+		t.Errorf("run = %+v, %v", state, err)
+	}
+	if state, err := db.Run(t.Context(), broken.ID); err != nil || state.UndoneBy == "" {
+		t.Errorf("run = %+v, %v", state, err)
+	}
+}
+
+func TestRestartGoesAlone(t *testing.T) {
+	engine, _ := newEngine(t)
+	handle(engine, func() *Plan {
+		return &Plan{Title: "Restart", Exclusive: true, Steps: []Step{{Title: "Restart", Restarts: true}}}
+	})
+	engine.Handle("stop", func(context.Context, store.User, *nodekeepv1.Change) (*Plan, error) {
+		return &Plan{Steps: []Step{{Title: "Stop"}}}, nil
+	})
+	several := func(changes ...*nodekeepv1.Change) *nodekeepv1.Change {
+		return &nodekeepv1.Change{Change: &nodekeepv1.Change_Several{Several: &nodekeepv1.Several{Changes: changes}}}
+	}
+	if _, err := engine.Plan(t.Context(), alex, several(stop("photos"), restart("node"))); err == nil {
+		t.Error("a restart of the node goes together with another change")
+	}
+	if _, err := engine.Plan(t.Context(), alex, several(restart("node"))); err != nil {
+		t.Error(err)
+	}
+}
+
 // The agent can end without the node, such as after a crash.
 func TestRestartThatDidNotHappen(t *testing.T) {
 	engine, db := newEngine(t)
