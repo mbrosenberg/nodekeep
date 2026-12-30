@@ -375,8 +375,8 @@ func TestRestoreFolderWithBackups(t *testing.T) {
 	write(t, filepath.Join(backups, "config"), "config")
 	b.must(backUp("photos"))
 	id := b.saved("photos")[0].GetId()
-	for _, path := range []string{"", "albums"} {
-		if run := b.finish(b.plan(restoreFiles(id, "photos_data", path))); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || !strings.Contains(run.GetSummary(), "has backups of Nodekeep") {
+	for _, c := range []*nodekeepv1.Change{restoreFiles(id, "photos_data", ""), restoreFiles(id, "photos_data", "albums"), restoreApp(id, false)} {
+		if run := b.finish(b.plan(c)); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || !strings.Contains(run.GetSummary(), "has backups of Nodekeep") {
 			t.Errorf("run = %v", run)
 		}
 	}
@@ -443,7 +443,7 @@ func TestRestoreFilesThatIsCanceled(t *testing.T) {
 	b.must(backUp("photos"))
 	write(t, photo, "today")
 	id := b.begin(b.plan(restoreFiles(b.saved("photos")[0].GetId(), "photos_data", "albums/holiday.txt")))
-	for deadline := time.Now().Add(time.Minute); read(photo) != before || !s.Engine.Find("photos-web").Running; time.Sleep(5 * time.Millisecond) {
+	for deadline := time.Now().Add(time.Minute); read(photo) != before || !s.Engine.Runs("photos-web"); time.Sleep(5 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("the file does not come back")
 		}

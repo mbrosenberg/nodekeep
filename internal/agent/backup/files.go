@@ -141,7 +141,7 @@ func CheckRemoval(ctx context.Context, name string) error {
 		case errors.Is(err, fs.ErrNotExist): // The app still runs.
 			return nil
 		case err == nil && entry.Name() == markName:
-			return fault.Newf("%s has backups of Nodekeep, which would be deleted. Restore what is next to it.", filepath.Dir(file))
+			return fault.Newf("%s has backups of Nodekeep, which would be deleted. Move them, or restore only what is next to them.", filepath.Dir(file))
 		}
 		return err
 	})

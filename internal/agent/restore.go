@@ -105,6 +105,36 @@ func staysInUse(volume string) string {
 	return "The volume " + volume + " stays as it is, because containers outside of the app use it."
 }
 
+// keepsBackups checks that none of the folders that a restoration replaces has backups in it.
+func (s *service) keepsBackups(ctx context.Context, r restoration) error {
+	used, err := s.usedByOthers(ctx, r)
+	if err != nil {
+		return err
+	}
+	folders := []string{s.Platform.Compose.Path(r.name)}
+	for _, volume := range r.definition.Volumes {
+		if !r.has(volume) || slices.Contains(used, volume.Name) {
+			continue
+		}
+		found, err := s.Docker.Volume(ctx, volume.Name)
+		if errors.Is(err, docker.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if found.Folder != "" {
+			folders = append(folders, found.Folder)
+		}
+	}
+	for _, folder := range folders {
+		if err := backup.CheckRemoval(ctx, folder); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *service) restoreFiles(ctx context.Context, r restoration, run *change.Run) error {
 	copies, err := s.copiesOf(ctx, r, run)
 	if err != nil {
@@ -253,7 +283,9 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 	if !maps.Equal(secrets, restored) {
 		plan.Steps = append(plan.Steps, bringBack)
 	}
-	plan.Steps = append(plan.Steps, change.Step{Title: "Download the images", Do: func(ctx context.Context, run *change.Run) error {
+	plan.Steps = append(plan.Steps, change.Step{Title: "Download the images", Check: func(ctx context.Context) error {
+		return s.keepsBackups(ctx, r)
+	}, Do: func(ctx context.Context, run *change.Run) error {
 		return s.Apps.Pull(ctx, r.name, r.app, run.Log)
 	}})
 	if present {

@@ -217,6 +217,13 @@ func (e *Engine) Find(name string) *Container {
 	return e.find(name)
 }
 
+// Runs reports whether a container runs. Unlike Find, it is also for the time of a run.
+func (e *Engine) Runs(name string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.find(name).Running
+}
+
 // up starts the containers of a project, like Docker Compose does: only those that have
 // changed are new.
 func (e *Engine) up(project string, wanted []*Container, only []string, log func(string)) error {
