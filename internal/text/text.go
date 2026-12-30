@@ -28,15 +28,20 @@ func Unprintable(r rune) bool {
 
 // Clean returns text as it is stored: a single line of valid UTF-8 without
 // control and format characters, cut to a maximum length.
-func Clean(text string) string {
+func Clean(text string) string { return Cut(Whole(text)) }
+
+// Cut makes a text as short as Clean does.
+func Cut(text string) string { return Truncate(text, maxBytes) }
+
+// Whole is like Clean, but keeps the length.
+func Whole(text string) string {
 	text = ansi.ReplaceAllString(strings.ToValidUTF8(text, "\uFFFD"), "")
-	text = strings.TrimSpace(strings.Map(func(r rune) rune {
+	return strings.TrimSpace(strings.Map(func(r rune) rune {
 		if Unprintable(r) {
 			return ' '
 		}
 		return r
 	}, text))
-	return Truncate(text, maxBytes)
 }
 
 // Truncate cuts valid UTF-8 to at most limit bytes, and marks the cut with an

@@ -186,7 +186,7 @@ func (p *Platform) WaitForCertificate(ctx context.Context, settings Settings) er
 // says it. It is empty if the log says nothing.
 func (p *Platform) CertificateProblem(ctx context.Context) (reason string) {
 	if container, err := p.Docker.Named(ctx, Traefik); err == nil {
-		_ = p.Docker.Logs(ctx, container.ID, docker.LogQuery{Tail: 5000}, func(line docker.LogLine) error {
+		_, _ = p.Docker.Logs(ctx, container.ID, docker.LogQuery{Tail: 5000}, func(line docker.LogLine) error {
 			// The requests of visitors are in the same log, in JSON. They can say anything.
 			if !strings.HasPrefix(line.Message, "{") && strings.Contains(line.Message, "ERR") && strings.Contains(line.Message, "acme") {
 				reason = line.Message

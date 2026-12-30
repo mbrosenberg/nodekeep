@@ -48,7 +48,7 @@ func frame(stream byte, payload string) string {
 func collect(t *testing.T, input string) []LogLine {
 	t.Helper()
 	var lines []LogLine
-	if err := readLogs(strings.NewReader(input), func(line LogLine) error {
+	if _, err := readLogs(strings.NewReader(input), func(line LogLine) error {
 		lines = append(lines, line)
 		return nil
 	}); err != nil {
@@ -190,7 +190,7 @@ func TestUnavailableEngine(t *testing.T) {
 		if _, err := client.Containers(context.Background()); !errors.Is(err, ErrUnavailable) {
 			t.Errorf("%s: Containers() = %v, want ErrUnavailable", name, err)
 		}
-		if err := client.Logs(context.Background(), webID, LogQuery{Tail: 10}, nil); !errors.Is(err, ErrUnavailable) {
+		if _, err := client.Logs(context.Background(), webID, LogQuery{Tail: 10}, nil); !errors.Is(err, ErrUnavailable) {
 			t.Errorf("%s: Logs() = %v, want ErrUnavailable", name, err)
 		}
 	}
@@ -219,20 +219,20 @@ func TestLogsRequest(t *testing.T) {
 
 	var got []string
 	yield := func(line LogLine) error { got = append(got, line.Message); return nil }
-	if err := client.Logs(context.Background(), webID, LogQuery{Tail: 5}, yield); err != nil || len(got) != 1 || got[0] != "hello" {
+	if _, err := client.Logs(context.Background(), webID, LogQuery{Tail: 5}, yield); err != nil || len(got) != 1 || got[0] != "hello" {
 		t.Errorf("Logs() = %q, %v", got, err)
 	}
-	if err := client.Logs(context.Background(), webID, LogQuery{Tail: 7, Since: time.Unix(1789000000, 5), Follow: true}, yield); err != nil {
+	if _, err := client.Logs(context.Background(), webID, LogQuery{Tail: 7, Since: time.Unix(1789000000, 5), Follow: true}, yield); err != nil {
 		t.Error(err)
 	}
 	if want := []string{"stderr=1&stdout=1&tail=5&timestamps=1", "follow=1&since=1789000000.000000005&stderr=1&stdout=1&tail=7&timestamps=1"}; !slices.Equal(queries, want) {
 		t.Errorf("queries = %q", queries)
 	}
-	if err := client.Logs(context.Background(), oldID, LogQuery{Tail: 5}, yield); !errors.Is(err, ErrNotFound) {
+	if _, err := client.Logs(context.Background(), oldID, LogQuery{Tail: 5}, yield); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unknown container: %v, want ErrNotFound", err)
 	}
 	for _, id := range []string{"", "photos-web", "../info", webID + "/../../info", strings.ToUpper(webID)} {
-		if err := client.Logs(context.Background(), id, LogQuery{Tail: 5}, yield); !errors.Is(err, ErrInvalidID) {
+		if _, err := client.Logs(context.Background(), id, LogQuery{Tail: 5}, yield); !errors.Is(err, ErrInvalidID) {
 			t.Errorf("Logs(%q) = %v, want ErrInvalidID", id, err)
 		}
 	}
@@ -279,8 +279,25 @@ func TestReadLogsRejectsMalformedFrames(t *testing.T) {
 		"oversized frame":   oversized,
 		"truncated header":  append([]byte(frame(1, "ok\n")), 1, 0),
 	} {
-		if err := readLogs(bytes.NewReader(input), func(LogLine) error { return nil }); err == nil {
+		if _, err := readLogs(bytes.NewReader(input), func(LogLine) error { return nil }); err == nil {
 			t.Errorf("%s: want an error", name)
+		}
+	}
+}
+
+func TestReadLogsCountsEntries(t *testing.T) {
+	const stamp = "2026-01-02T03:04:05Z "
+	piece := strings.Repeat("x", maxLineBytes)
+	for name, test := range map[string]struct {
+		input string
+		want  int
+	}{
+		"frames":      {frame(1, stamp+"one\n") + frame(2, stamp+"two\n"), 2},
+		"split frame": {frame(1, stamp+piece) + frame(1, stamp+"end\n") + frame(1, stamp+"next\n"), 3},
+		"long tty":    {stamp + piece + "end\n" + stamp + "next\n", 3},
+	} {
+		if got, err := readLogs(strings.NewReader(test.input), func(LogLine) error { return nil }); err != nil || got != test.want {
+			t.Errorf("%s: %d entries, %v, want %d", name, got, err, test.want)
 		}
 	}
 }

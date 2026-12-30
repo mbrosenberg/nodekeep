@@ -49,6 +49,7 @@ type Detail struct {
 	// ImageEnvKeys are the variables that the image defines.
 	ImageEnvKeys []string
 
+	State         string // for example "running"
 	ExitCode      int
 	OutOfMemory   bool
 	Error         string    // why the engine could not start it
@@ -381,6 +382,7 @@ func (c *Client) Inspect(ctx context.Context, id string) (Detail, error) {
 	var container struct {
 		Image string
 		State struct {
+			Status    string
 			ExitCode  int
 			OOMKilled bool
 			Error     string
@@ -405,7 +407,7 @@ func (c *Client) Inspect(ctx context.Context, id string) (Detail, error) {
 	state := container.State
 	detail := Detail{
 		ImageID: container.Image, Image: container.Config.Image, EnvKeys: names(container.Config.Env),
-		ExitCode: state.ExitCode, OutOfMemory: state.OOMKilled, Error: state.Error, StartedAt: state.StartedAt,
+		State: state.Status, ExitCode: state.ExitCode, OutOfMemory: state.OOMKilled, Error: state.Error, StartedAt: state.StartedAt,
 		Restarts: container.RestartCount, RestartPolicy: cmp.Or(container.HostConfig.RestartPolicy.Name, "no"),
 	}
 	if detail.StartedAt.Year() < 2000 { // The engine has a date for "never" too.

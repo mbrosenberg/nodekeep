@@ -77,3 +77,25 @@ test('is in the menu on a phone', async ({ page }) => {
   await page.keyboard.press('Control+k')
   await expect(search).toBeFocused()
 })
+
+test('does what is chosen, also if something better comes later', async ({ page }) => {
+  await signIn(page)
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await page.route('**/ListWorkloads', async (route) => {
+    await held
+    await route.continue()
+  })
+  await page.goto('/dns')
+  await page.getByRole('combobox', { name: 'Find or do' }).fill('restart')
+  const first = page.getByRole('option', { name: /^Restart .* Service$/ }).first()
+  await expect(first).toHaveAttribute('aria-selected', 'true')
+  const chosen = await first.innerText()
+  release()
+  await expect(page.getByRole('option').first()).toHaveText(/^Restart Photos/)
+  // Those of the apps come first now.
+  const selected = page.getByRole('option', { selected: true })
+  if (await selected.count()) expect(await selected.innerText()).toBe(chosen)
+  await page.keyboard.press('ArrowUp')
+  await expect(selected).toHaveCount(1)
+})

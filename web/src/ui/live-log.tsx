@@ -74,16 +74,17 @@ export function LiveLog({ name, from }: { name: string; from: Source }) {
     if (source.node || source.containers?.length) void follow(abort.signal, once)
     return () => abort.abort()
   }, [request, named])
+  const empty = !from.node && !from.containers?.length
   const here = state.request === request && wanted === text.trim()
   const problem = state.problem?.request === request ? state.problem.text : undefined
   return (
     <Log
       name={name}
       lines={state.lines}
-      live
+      live={!empty}
       problems={problems === true}
       onProblems={(problems) => show({ problems: problems || undefined })}
-      waiting={here ? undefined : (problem ?? 'Searching')}
+      waiting={empty ? 'There is no container' : here ? undefined : (problem ?? 'Searching')}
       missing={missingIn(state.past, state.lines.length)}
       fields={
         <div role="search" aria-label="Filter" className="flex flex-wrap items-center gap-2">

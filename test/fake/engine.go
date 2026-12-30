@@ -53,6 +53,9 @@ type Container struct {
 	config  string   // from which it was made
 }
 
+// maxPiece is how much of a line the engine keeps in one entry of the log.
+const maxPiece = 16 << 10
+
 // created counts the containers, because no two have the same ID.
 var created atomic.Int64
 
@@ -109,7 +112,12 @@ func (c *Container) log(text string) {
 }
 
 func (c *Container) say(at time.Time, text string) {
-	c.lines = append(c.lines, at.UTC().Format(time.RFC3339Nano)+" "+text)
+	stamp := at.UTC().Format(time.RFC3339Nano) + " "
+	for len(text) > maxPiece {
+		c.lines = append(c.lines, stamp+text[:maxPiece])
+		text = text[maxPiece:]
+	}
+	c.lines = append(c.lines, stamp+text+"\n")
 }
 
 // Say adds a line to the log of a container, with the time when it was written.
@@ -692,8 +700,8 @@ func (e *Engine) logs(w http.ResponseWriter, r *http.Request, name string) {
 			if at, err := time.Parse(time.RFC3339Nano, stamp); err != nil || at.Before(since) {
 				continue
 			}
-			frame := binary.BigEndian.AppendUint32([]byte{1, 0, 0, 0}, uint32(len(line)+1)) //nolint:gosec // Short.
-			_, _ = w.Write(append(append(frame, line...), '\n'))
+			frame := binary.BigEndian.AppendUint32([]byte{1, 0, 0, 0}, uint32(len(line))) //nolint:gosec // Short.
+			_, _ = w.Write(append(frame, line...))
 		}
 		if query.Get("follow") != "1" || !running {
 			return

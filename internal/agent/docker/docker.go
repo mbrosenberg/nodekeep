@@ -487,10 +487,13 @@ type LogQuery struct {
 
 // Logs calls yield for lines of a container, oldest first. It stops at the first error
 // yield returns. The engine has to answer soon, unless q follows the log or ctx has a deadline.
-func (c *Client) Logs(ctx context.Context, id string, q LogQuery, yield func(LogLine) error) error {
+//
+// It returns how many entries it has read. The engine keeps a long line as several of them, and
+// counts each for the tail, so fewer lines than q.Tail do not mean that there are no older ones.
+func (c *Client) Logs(ctx context.Context, id string, q LogQuery, yield func(LogLine) error) (entries int, err error) {
 	// The ID becomes part of the request path.
 	if !validID.MatchString(id) {
-		return ErrInvalidID
+		return 0, ErrInvalidID
 	}
 	query := url.Values{"stdout": {"1"}, "stderr": {"1"}, "timestamps": {"1"}, "tail": {strconv.Itoa(q.Tail)}}
 	if !q.Since.IsZero() {
@@ -507,7 +510,7 @@ func (c *Client) Logs(ctx context.Context, id string, q LogQuery, yield func(Log
 	}
 	resp, err := accepted(send(ctx, client, http.MethodGet, "/containers/"+id+"/logs", query, nil))
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer resp.Body.Close()
 	return readLogs(resp.Body, yield)

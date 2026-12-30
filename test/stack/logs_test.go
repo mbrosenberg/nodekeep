@@ -132,3 +132,36 @@ func TestLogOfPausedContainer(t *testing.T) {
 		t.Errorf("the next line is %q", got)
 	}
 }
+
+func TestSearchLongLines(t *testing.T) {
+	s, b := admin(t)
+	now := time.Now()
+	s.Engine.Say("recipes-web", now, "the needle")
+	for range 9_998 {
+		s.Engine.Say("recipes-web", now, "GET /")
+	}
+	// Docker keeps it as two entries, and counts both.
+	s.Engine.Say("recipes-web", now, strings.Repeat("x", 10_000)+" a pin "+strings.Repeat("x", 10_000))
+	recipes := []string{"recipes-web"}
+	if got, past := b.log(&nodekeepv1.StreamLogsRequest{Containers: recipes, Tail: 10, Text: "needle"}).past(); len(got) != 1 || past.GetMore() {
+		t.Errorf("behind a long line: %q, %v", got, past)
+	}
+	if got, _ := b.log(&nodekeepv1.StreamLogsRequest{Containers: recipes, Tail: 10, Text: "a pin"}).past(); len(got) != 1 || len(got[0]) > 1100 {
+		t.Errorf("in a long line: %d lines", len(got))
+	}
+	if _, past := b.log(&nodekeepv1.StreamLogsRequest{Containers: recipes, Tail: 1}).past(); !past.GetMore() {
+		t.Error("nothing says that there are older lines")
+	}
+}
+
+func TestLogAfterClockWentBack(t *testing.T) {
+	s, b := admin(t)
+	s.Engine.Say("photos-db", time.Now().Add(time.Hour), "too early")
+	log := b.log(&nodekeepv1.StreamLogsRequest{Containers: []string{"photos-db"}, Tail: 1})
+	log.past()
+	time.Sleep(200 * time.Millisecond) // Until the agent follows.
+	s.Engine.Say("photos-db", time.Now(), "now")
+	if got := log.next(); got != "now" {
+		t.Errorf("the next line is %q", got)
+	}
+}

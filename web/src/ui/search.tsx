@@ -31,8 +31,10 @@ export function Search({ id, pages, shortcut, onChosen }: SearchProps) {
   const { all, loading, failed } = useFinds(pages, open)
   const found = useMemo(() => matching(all, text), [all, text])
   const items = found.slice(0, most)
-  const chosen = Math.max(0, items.findIndex((item) => item.key === key))
+  const chosen = items.findIndex((item) => item.key === key)
   const shown = open && text.trim() !== ''
+  // Enter does what the user sees, also if something better comes in that moment.
+  if (key === undefined && items[0]) setKey(items[0].key)
   const result = found.length === 0 ? 'Nothing has this name.' : found.length > most ? `The first ${most} of ${count(found.length, 'result')}` : count(found.length, 'result')
   const status = loading ? 'Loading' : failed ? 'Nodekeep could not look everywhere.' : result
   const optionId = (index: number) => `${list}-${index}`
@@ -54,7 +56,8 @@ export function Search({ id, pages, shortcut, onChosen }: SearchProps) {
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key]
     if (step && items.length > 0) {
       event.preventDefault()
-      choose((chosen + step + items.length) % items.length)
+      // What was chosen may be gone.
+      choose((Math.max(chosen, step === 1 ? -1 : 0) + step + items.length) % items.length)
     }
     // Enter can also end a character that the keyboard is about to write.
     if (event.key === 'Enter' && !event.nativeEvent.isComposing) act(items[chosen])

@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
+	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/system"
 	"github.com/mbrosenberg/nodekeep/internal/agent/wait"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
@@ -36,6 +37,8 @@ const (
 
 // maxLogRead bounds how many old lines the agent reads of each log.
 var maxLogRead = 1_000_000
+
+var errSlowLog = fault.New("The node is too busy to read this log. Nodekeep tries it again.")
 
 // problemLine matches a line of a log that tells of a problem.
 var problemLine = regexp.MustCompile(`(?i)\b(error|err|fatal|panic|critical|crit|warn|warning|exception|traceback|failed|failure|denied|refused)\b`)
@@ -73,8 +76,9 @@ type logSource interface {
 	follow(ctx context.Context, filter logFilter, yield func(*nodekeepv1.LogEntry)) error
 }
 
+// logEntry returns a line as the page shows it. Only then a long one is cut.
 func logEntry(source, message string, at time.Time, problem bool) *nodekeepv1.LogEntry {
-	entry := &nodekeepv1.LogEntry{Source: source, Text: message, Problem: problem}
+	entry := &nodekeepv1.LogEntry{Source: source, Text: text.Cut(message), Problem: problem}
 	if !at.IsZero() {
 		entry.Time = timestamppb.New(at)
 	}
@@ -82,17 +86,17 @@ func logEntry(source, message string, at time.Time, problem bool) *nodekeepv1.Lo
 }
 
 type containerLog struct {
-	docker    *docker.Client
-	container docker.Container
-	// last is when the newest line was written that past has read.
+	docker   *docker.Client
+	id, name string
+	// before is how the container was before past has read its lines.
+	before docker.Detail
+	// last is when the newest of these lines was written.
 	last time.Time
-	// started is when the container has started before that.
-	started time.Time
 }
 
 // entry returns nil if the line does not fit.
 func (l *containerLog) entry(line docker.LogLine, filter logFilter) *nodekeepv1.LogEntry {
-	message := text.Clean(line.Message)
+	message := text.Whole(line.Message)
 	if !filter.hasText(message) {
 		return nil
 	}
@@ -100,7 +104,7 @@ func (l *containerLog) entry(line docker.LogLine, filter logFilter) *nodekeepv1.
 	if filter.problems && !problem {
 		return nil
 	}
-	return logEntry(l.container.Name, message, line.Time, problem)
+	return logEntry(l.name, message, line.Time, problem)
 }
 
 // past asks for more and more of the last lines, because Docker reads a log only forwards. If it
@@ -110,24 +114,22 @@ func (l *containerLog) past(ctx context.Context, filter logFilter, tail int) (lo
 	if filter.everything() {
 		windows = []int{tail + 1}
 	}
-	detail, err := l.docker.Inspect(ctx, l.container.ID)
-	if err != nil {
+	var err error
+	if l.before, err = l.docker.Inspect(ctx, l.id); err != nil {
 		return logPast{}, err
 	}
-	l.last, l.started = time.Now(), detail.StartedAt
+	l.last = time.Now()
 	limited, cancel := context.WithTimeout(ctx, searchTime)
 	defer cancel()
 	var found logPast
 	for i, window := range windows {
 		var next logPast
 		var first, last time.Time
-		read := 0
-		err := l.docker.Logs(limited, l.container.ID, docker.LogQuery{Tail: window, Since: filter.since}, func(line docker.LogLine) error {
-			if read == 0 {
+		read, err := l.docker.Logs(limited, l.id, docker.LogQuery{Tail: window, Since: filter.since}, func(line docker.LogLine) error {
+			if first.IsZero() {
 				first = line.Time
 			}
 			last = line.Time
-			read++
 			if entry := l.entry(line, filter); entry != nil {
 				next.entries = append(next.entries, entry)
 			}
@@ -137,8 +139,11 @@ func (l *containerLog) past(ctx context.Context, filter logFilter, tail int) (lo
 			}
 			return nil
 		})
-		if i > 0 && ctx.Err() == nil && limited.Err() != nil {
-			return found, nil
+		if ctx.Err() == nil && limited.Err() != nil {
+			if i > 0 {
+				return found, nil
+			}
+			return logPast{}, errSlowLog
 		}
 		if err != nil {
 			return logPast{}, err
@@ -146,10 +151,14 @@ func (l *containerLog) past(ctx context.Context, filter logFilter, tail int) (lo
 		next.more = next.more || len(next.entries) > tail
 		next.entries = newest(next.entries, tail)
 		found = next
-		if read > 0 {
+		if !last.IsZero() {
 			l.last = last
 		}
 		if found.more || read < window {
+			return found, nil
+		}
+		if filter.everything() {
+			found.more = true // Long lines count several times.
 			return found, nil
 		}
 		found.readSince = first
@@ -161,16 +170,21 @@ func (l *containerLog) past(ctx context.Context, filter logFilter, tail int) (lo
 // run, follow ends once it has started again.
 func (l *containerLog) follow(ctx context.Context, filter logFilter, yield func(*nodekeepv1.LogEntry)) error {
 	// A paused container still has its log open, and goes on without a new start.
-	for l.container.State != "running" && l.container.State != "paused" {
-		detail, err := l.docker.Inspect(ctx, l.container.ID)
-		if errors.Is(err, docker.ErrNotFound) || err == nil && !detail.StartedAt.Equal(l.started) {
+	for l.before.State != "running" && l.before.State != "paused" {
+		detail, err := l.docker.Inspect(ctx, l.id)
+		if errors.Is(err, docker.ErrNotFound) || err == nil && !detail.StartedAt.Equal(l.before.StartedAt) {
 			return nil
 		}
 		if err := errors.Join(err, wait.For(ctx, startInterval)); err != nil {
 			return err
 		}
 	}
-	return l.docker.Logs(ctx, l.container.ID, docker.LogQuery{Tail: maxLogGap, Since: l.last, Follow: true}, func(line docker.LogLine) error {
+	query := docker.LogQuery{Tail: maxLogGap, Since: l.last, Follow: true}
+	if l.last.After(time.Now()) {
+		// The clock of the node has gone back, so new lines look older than the last one.
+		l.last, query = time.Time{}, docker.LogQuery{Follow: true}
+	}
+	_, err := l.docker.Logs(ctx, l.id, query, func(line docker.LogLine) error {
 		if line.Time.After(l.last) {
 			if entry := l.entry(line, filter); entry != nil {
 				yield(entry)
@@ -178,6 +192,7 @@ func (l *containerLog) follow(ctx context.Context, filter logFilter, yield func(
 		}
 		return ctx.Err()
 	})
+	return err
 }
 
 type nodeLog struct {
@@ -190,7 +205,7 @@ type nodeLog struct {
 
 // entry returns nil if the line does not fit.
 func (l *nodeLog) entry(line system.Entry, filter logFilter) *nodekeepv1.LogEntry {
-	message := text.Clean(line.Text)
+	message := text.Whole(line.Text)
 	if !filter.hasText(message) && (l.service != "" || !filter.hasText(line.Program)) {
 		return nil
 	}
@@ -219,9 +234,13 @@ func (l *nodeLog) past(ctx context.Context, filter logFilter, tail int) (logPast
 		}
 		return read < maxLogRead
 	})
-	if late := ctx.Err() == nil && limited.Err() != nil && read > 0; late || read == maxLogRead {
+	late := ctx.Err() == nil && limited.Err() != nil && !found.more
+	switch {
+	case late && read == 0:
+		return logPast{}, errSlowLog
+	case late || read == maxLogRead:
 		found.readSince = oldest
-	} else if err != nil {
+	case err != nil:
 		return logPast{}, err
 	}
 	slices.Reverse(found.entries)
@@ -289,7 +308,7 @@ func (s *service) logSources(ctx context.Context, req *nodekeepv1.StreamLogsRequ
 		if i < 0 {
 			return nil, docker.ErrNotFound
 		}
-		sources = append(sources, &containerLog{docker: s.Docker, container: containers[i]})
+		sources = append(sources, &containerLog{docker: s.Docker, id: containers[i].ID, name: name})
 	}
 	return sources, nil
 }

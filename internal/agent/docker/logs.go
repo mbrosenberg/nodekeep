@@ -28,12 +28,13 @@ type LogLine struct {
 }
 
 // readLogs decodes the engine's log stream. Containers with a TTY produce plain
-// text; for all others the engine interleaves stdout and stderr in frames.
-func readLogs(r io.Reader, yield func(LogLine) error) error {
+// text; for all others the engine interleaves stdout and stderr in frames. It returns how
+// many entries it has read, see Client.Logs.
+func readLogs(r io.Reader, yield func(LogLine) error) (int, error) {
 	reader := bufio.NewReaderSize(r, maxLineBytes)
 	header, err := reader.Peek(frameHeaderBytes)
 	if err != nil && !errors.Is(err, io.EOF) {
-		return fmt.Errorf("read container logs: %w", err)
+		return 0, fmt.Errorf("read container logs: %w", err)
 	}
 	// Plain text starts with a timestamp, never with these control bytes.
 	if len(header) == frameHeaderBytes && header[0] <= 2 && header[1] == 0 && header[2] == 0 && header[3] == 0 {
@@ -42,7 +43,7 @@ func readLogs(r io.Reader, yield func(LogLine) error) error {
 	return readLines(reader, yield)
 }
 
-func readFrames(reader io.Reader, yield func(LogLine) error) error {
+func readFrames(reader io.Reader, yield func(LogLine) error) (entries int, err error) {
 	// The engine splits a long line over several frames, each with its own
 	// timestamp. Only the start of the line is kept.
 	var continues [3]bool
@@ -50,18 +51,19 @@ func readFrames(reader io.Reader, yield func(LogLine) error) error {
 	lines := bufio.NewReader(nil)
 	for {
 		if _, err := io.ReadFull(reader, header); errors.Is(err, io.EOF) {
-			return nil
+			return entries, nil
 		} else if err != nil {
-			return fmt.Errorf("read log frame: %w", err)
+			return entries, fmt.Errorf("read log frame: %w", err)
 		}
 		stream, size := header[0], binary.BigEndian.Uint32(header[4:])
 		if stream > 2 || size > maxFrameBytes {
-			return errors.New("read log frame: malformed header")
+			return entries, errors.New("read log frame: malformed header")
 		}
 		payload := make([]byte, size)
 		if _, err := io.ReadFull(reader, payload); err != nil {
-			return fmt.Errorf("read log frame: %w", err)
+			return entries, fmt.Errorf("read log frame: %w", err)
 		}
+		entries++
 
 		text := payload
 		if continues[stream] {
@@ -71,31 +73,33 @@ func readFrames(reader io.Reader, yield func(LogLine) error) error {
 		// that exited, not a split line.
 		continues[stream] = len(payload) >= maxLineBytes && !bytes.HasSuffix(payload, []byte("\n"))
 		lines.Reset(bytes.NewReader(text))
-		if err := readLines(lines, yield); err != nil {
-			return err
+		if _, err := readLines(lines, yield); err != nil {
+			return entries, err
 		}
 	}
 }
 
-func readLines(reader *bufio.Reader, yield func(LogLine) error) error {
+func readLines(reader *bufio.Reader, yield func(LogLine) error) (entries int, err error) {
 	for {
 		line, more, err := reader.ReadLine()
 		if errors.Is(err, io.EOF) {
-			return nil
+			return entries, nil
 		}
 		if err != nil {
-			return fmt.Errorf("read container logs: %w", err)
+			return entries, fmt.Errorf("read container logs: %w", err)
 		}
-		text := string(line)
+		text, size := string(line), len(line)
 		for more && err == nil {
 			// Read the rest of the line, but keep no more than the limit.
 			line, more, err = reader.ReadLine()
+			size += len(line)
 			if room := maxLineBytes - len(text); room > 0 {
 				text += string(line[:min(room, len(line))])
 			}
 		}
+		entries += 1 + size/maxLineBytes
 		if err := yield(parseLine(text)); err != nil {
-			return err
+			return entries, err
 		}
 	}
 }
