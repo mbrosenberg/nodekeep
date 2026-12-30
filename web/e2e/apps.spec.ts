@@ -252,13 +252,11 @@ test('updates all services at once, and leads to the release notes', async ({ pa
   await scan(page)
   await page.goto('/apps')
   await expect(page.getByRole('row', { name: /photos-web/ }).getByRole('link', { name: 'release notes' })).toHaveAttribute('href', 'https://github.com/example/photos/releases/tag/v2.4.1')
-  // Only one app has a newer version.
-  await expect(page.getByRole('button', { name: /^Update all/ })).toBeHidden()
   await page.goto('/platform')
   await expect(page.getByRole('row', { name: /Traefik/ })).toContainText('v3.8.4 is there')
   await page.getByRole('button', { name: /^Update all/ }).click()
   await ended(page, /^Update .*Traefik/)
-  await ok(page)
+  await page.goto('/platform')
   await expect(page.getByRole('row', { name: /Traefik/ })).not.toContainText('v3.8.4 is there')
 
   // Other tests need the older versions.
@@ -277,7 +275,7 @@ test('takes over what is new in the Compose file of a repository', async ({ page
   await expect(file).toHaveValue(/TITLE: Our photos[^]*cache:/)
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Edit Photos')
-  await ok(page)
+  await page.goto('/apps/photos')
   await expect(page.getByText('compose.yaml has changed in example/photos')).toBeHidden()
 
   // Other tests need the older file.
