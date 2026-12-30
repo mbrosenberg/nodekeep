@@ -2,7 +2,7 @@
 import { expect, type Page, test } from '@playwright/test'
 import * as node from '../node'
 
-test('the first administrator adds a passkey, signs in, makes a change, opens an app, renews its access to OpenBao, restores another one, runs a playbook, patches a package, hardens the node, turns the firewall on, updates Nodekeep, and restarts the node with it', async ({ page, context }) => {
+test('the first administrator adds a passkey, signs in, makes a change, opens an app, signs in to it, renews its access to OpenBao, restores another one, runs a playbook, patches a package, hardens the node, turns the firewall on, updates Nodekeep, and restarts the node with it', async ({ page, context }) => {
   const devtools = await context.newCDPSession(page)
   await devtools.send('WebAuthn.enable')
   await devtools.send('WebAuthn.addVirtualAuthenticator', {
@@ -48,6 +48,7 @@ test('the first administrator adds a passkey, signs in, makes a change, opens an
   const stranger = await page.evaluate(async () => (await fetch('/', { headers: { 'Remote-User': 'alex-example' } })).status)
   expect(stranger).toBe(401)
 
+  await signOnToApp(page)
   await renewAccess(page)
   await restoreApp(page)
   await runPlaybook(page)
@@ -107,6 +108,47 @@ test('the first administrator adds a passkey, signs in, makes a change, opens an
   await ended(page, 'Restart the node')
   await expect(page.getByText('The node has restarted, and everything runs again.')).toBeVisible()
 })
+
+/** Signs in to an app at the real Pocket ID, as the app itself would do it. */
+async function signOnToApp(page: Page) {
+  const configuration = 'https://home.example.test/apps/whoami/configuration'
+  await page.goto(configuration)
+  await page.getByRole('textbox', { name: 'Callbacks' }).fill('/callback')
+  await page.getByRole('button', { name: 'Turn on the single sign-on' }).click()
+  await ended(page, 'Turn on the single sign-on of Whoami')
+  const secret = async () => {
+    await page.goto(configuration)
+    await page.getByRole('button', { name: 'Show value of OIDC_CLIENT_SECRET' }).click()
+    await ended(page, 'Show OIDC_CLIENT_SECRET of Whoami')
+    return page.getByRole('main').locator('code').innerText()
+  }
+  // The name that the app learns, or why Pocket ID refuses it.
+  const signInWith = async (secret: string) => {
+    const callback = 'https://whoami.home.example.test/callback'
+    const query = new URLSearchParams({ response_type: 'code', client_id: 'app-whoami', redirect_uri: callback, scope: 'openid profile groups', state: 'a-state-of-the-app' })
+    await page.goto(`https://id.home.example.test/authorize?${query.toString()}`)
+    await page.waitForURL(/whoami\.home\.example\.test\/callback/)
+    const code = new URL(page.url()).searchParams.get('code') ?? ''
+    await page.goto('https://id.home.example.test/healthz')
+    return page.evaluate(
+      async ([code, secret, callback]) => {
+        const body = new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: callback, client_id: 'app-whoami', client_secret: secret })
+        const tokens = (await (await fetch('/api/oidc/token', { method: 'POST', body })).json()) as { access_token?: string; error?: string }
+        if (!tokens.access_token) return tokens.error
+        const answer = await fetch('/api/oidc/userinfo', { headers: { Authorization: `Bearer ${tokens.access_token}` } })
+        return ((await answer.json()) as { preferred_username: string }).preferred_username
+      },
+      [code, secret, callback] as const,
+    )
+  }
+  const first = await secret()
+  expect(await signInWith(first)).toBe('alex-example')
+  await page.goto(configuration)
+  await page.getByRole('button', { name: 'Renew the secret of Whoami' }).click()
+  await ended(page, 'Renew the secret of the single sign-on of Whoami')
+  expect(await signInWith(first)).toBe('invalid_client')
+  expect(await signInWith(await secret())).toBe('alex-example')
+}
 
 const notes = `services:
   notes:
