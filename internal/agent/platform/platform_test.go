@@ -17,6 +17,7 @@ import (
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/compose"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
+	"github.com/mbrosenberg/nodekeep/internal/agent/rest"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/choices"
 )
@@ -327,13 +328,15 @@ func TestAsk(t *testing.T) {
 	defer encrypted.Close()
 	server := plain
 	p := testPlatform(t)
-	p.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
-		if address != "photos-web:2342" {
-			t.Errorf("address = %s", address)
+	p.DialIn = func(within string) rest.Dial {
+		return func(ctx context.Context, network, address string) (net.Conn, error) {
+			if within != "photos-web" || address != "photos-web:2342" {
+				t.Errorf("address = %s in %s", address, within)
+			}
+			return (&net.Dialer{}).DialContext(ctx, network, server.Listener.Addr().String())
 		}
-		return (&net.Dialer{}).DialContext(ctx, network, server.Listener.Addr().String())
 	}
-	route := Route{Host: "photos.home.example.dev", Container: "photos-web", Port: 2342}
+	route := Route{App: "photos", Host: "photos.home.example.dev", Container: "photos-web", Port: 2342}
 	for _, status = range []int{http.StatusOK, http.StatusFound, http.StatusUnauthorized, http.StatusNotFound} {
 		if err := p.Ask(t.Context(), route); err != nil {
 			t.Errorf("%d: %v", status, err)

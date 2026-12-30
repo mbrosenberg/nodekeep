@@ -19,7 +19,7 @@ func (p *Platform) Ask(ctx context.Context, route Route) error {
 	defer cancel()
 	client := &http.Client{
 		Transport: &http.Transport{
-			DialContext: p.Dial, DisableKeepAlives: true,
+			DialContext: p.DialIn(Network(route.App)), DisableKeepAlives: true,
 			TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, // As in the configuration of Traefik.
 		},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },

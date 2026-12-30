@@ -134,35 +134,48 @@ func TestContainersWithoutOwnMemoryLimit(t *testing.T) {
 
 // TestFailedContainers checks who counts as failed: only a container that nobody has stopped.
 func TestFailedContainers(t *testing.T) {
+	const app, once = `{"com.docker.compose.project":"photos"}`, `{"com.docker.compose.project":"photos","com.docker.compose.oneoff":"True"}`
+	stopped := time.Date(2027, 1, 2, 3, 0, 0, 0, time.UTC)
+	before, after := stopped.Add(-time.Second), stopped.Add(time.Minute)
 	for name, test := range map[string]struct {
-		code   int
-		memory bool
-		policy string
-		want   bool
+		code          int
+		state, policy string
+		restarts      int
+		labels        string
+		ended         time.Time
+		want          bool
 	}{
-		"ended with an error":          {1, false, "no", true},
-		"has given up":                 {1, false, "on-failure", true},
-		"without a policy":             {2, false, "", true},
-		"stopped, and fails at that":   {1, false, "unless-stopped", false},
-		"has not stopped in time":      {137, false, "no", false},
-		"needed too much memory":       {137, true, "no", true},
-		"has done what somebody asked": {143, false, "no", false},
+		"ended with an error":          {1, ``, `"Name":"no"`, 0, app, after, true},
+		"without a policy":             {2, ``, `"Name":""`, 0, app, after, true},
+		"stopped, and fails at that":   {2, ``, `"Name":"no"`, 0, app, before, false},
+		"what remains of a try":        {127, ``, `"Name":"no"`, 0, `null`, after, false},
+		"a single command":             {130, ``, `"Name":"no"`, 0, once, after, false},
+		"a single wrong command":       {127, ``, `"Name":"no"`, 0, once, after, false},
+		"has given up":                 {1, ``, `"Name":"on-failure","MaximumRetryCount":3`, 3, `null`, after, true},
+		"would try again":              {2, ``, `"Name":"on-failure"`, 7, app, after, false},
+		"runs unless stopped":          {1, ``, `"Name":"unless-stopped"`, 0, app, after, false},
+		"cannot start":                 {128, `"Error":"no such device",`, `"Name":"unless-stopped"`, 0, app, before, true},
+		"cannot start after a stop":    {143, `"Error":"no such device",`, `"Name":"always"`, 0, app, after, true},
+		"has not stopped in time":      {137, ``, `"Name":"no"`, 0, app, after, false},
+		"needed too much memory":       {137, `"OOMKilled":true,`, `"Name":"no"`, 0, app, after, true},
+		"has done what somebody asked": {143, ``, `"Name":"no"`, 0, app, after, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			mux := http.NewServeMux()
 			mux.HandleFunc("GET /containers/json", func(w http.ResponseWriter, _ *http.Request) {
-				fmt.Fprintf(w, `[{"Id":%q,"State":"exited","Status":"Exited (%d) 3 days ago"}]`, webID, test.code)
+				fmt.Fprintf(w, `[{"Id":%q,"Names":["/web"],"State":"exited","Status":"Exited (%d) 3 days ago"}]`, webID, test.code)
 			})
 			mux.HandleFunc("GET /containers/"+webID+"/json", func(w http.ResponseWriter, _ *http.Request) {
-				fmt.Fprintf(w, `{"State":{"ExitCode":%d,"OOMKilled":%t},"HostConfig":{"RestartPolicy":{"Name":%q}}}`, test.code, test.memory, test.policy)
+				fmt.Fprintf(w, `{"RestartCount":%d,"State":{%s"ExitCode":%d,"FinishedAt":%q},"Config":{"Labels":%s},"HostConfig":{"RestartPolicy":{%s}}}`,
+					test.restarts, test.state, test.code, test.ended.Format(time.RFC3339Nano), test.labels, test.policy)
 			})
 			client := NewClient(serveEngine(t, mux), hostMB)
 			got, err := client.List(t.Context())
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := client.AddFailures(t.Context(), got); err != nil || got[0].Failed != test.want {
-				t.Errorf("containers = %+v, %v", got, err)
+			if client.AddFailures(t.Context(), got, map[string]time.Time{"web": stopped}); got[0].Failed != test.want {
+				t.Errorf("container = %+v", got[0])
 			}
 		})
 	}

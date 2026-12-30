@@ -46,6 +46,7 @@ type Container struct {
 
 	id      string
 	started time.Time
+	stopped time.Time // by somebody
 	cpu     uint64
 	lines   []string // of its log, with the time in front
 	config  string   // from which it was made
@@ -110,7 +111,7 @@ func (c *Container) start() {
 	if c.id == "" {
 		c.id = identifier(fmt.Sprintf("%.20s-%d", c.Name, created.Add(1)))
 	}
-	c.Running, c.OutOfMemory, c.Failed, c.started = true, false, false, time.Now()
+	c.Running, c.OutOfMemory, c.Failed, c.started, c.stopped = true, false, false, time.Now(), time.Time{}
 	c.log("Listening on port 8080")
 }
 
@@ -548,8 +549,8 @@ func (e *Engine) container(w http.ResponseWriter, r *http.Request, c *Container,
 		}
 		respond(w, http.StatusOK, map[string]any{
 			"Image": imageID(c.Image), "RestartCount": 0,
-			"State":           map[string]any{"Status": c.state(), "ExitCode": c.exitCode(), "OOMKilled": c.OutOfMemory, "StartedAt": c.started, "Health": map[string]any{"Status": c.health(), "FailingStreak": failures}},
-			"Config":          map[string]any{"Image": c.Image, "User": "1000", "Env": environment},
+			"State":           map[string]any{"Status": c.state(), "ExitCode": c.exitCode(), "OOMKilled": c.OutOfMemory, "StartedAt": c.started, "FinishedAt": cmp.Or(c.stopped, time.Now()), "Health": map[string]any{"Status": c.health(), "FailingStreak": failures}},
+			"Config":          map[string]any{"Image": c.Image, "User": "1000", "Env": environment, "Labels": map[string]string{"com.docker.compose.project": c.Project}},
 			"HostConfig":      map[string]any{"Memory": c.Limit, "RestartPolicy": map[string]string{"Name": restart}, "PortBindings": bindings, "NetworkMode": "bridge"},
 			"Mounts":          mounts,
 			"NetworkSettings": map[string]any{"Networks": networks},
@@ -580,7 +581,7 @@ func (e *Engine) container(w http.ResponseWriter, r *http.Request, c *Container,
 			return
 		}
 		if action == "stop" {
-			c.Running = false
+			c.Running, c.stopped = false, time.Now()
 			c.log("Shutting down")
 		} else {
 			c.start()

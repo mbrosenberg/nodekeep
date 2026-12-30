@@ -92,23 +92,39 @@ const (
 	oldBackup   = 7 * 24 * time.Hour
 )
 
-// backupDeadline returns the time since when everything should have a new backup.
+// backupDeadline returns the time since when everything should have a new backup. It is zero
+// if there was no time for that since the job or the place of the backups has changed.
 func (s *service) backupDeadline(ctx context.Context) (time.Time, error) {
 	job, err := s.job(ctx, jobBackup)
 	if err != nil {
 		return time.Time{}, err
 	}
+	changed, err := s.Backups.TargetSince(ctx)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if saved, err := s.Store.Document(ctx, kindJob, jobBackup, 0); err == nil && saved.CreatedAt.After(changed) {
+		changed = saved.CreatedAt
+	} else if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return time.Time{}, err
+	}
 	now := s.localTime()
-	if !job.On {
-		return now.Add(-oldBackup), nil
+	last := now.Add(-oldBackup)
+	if job.On {
+		// A time comes at least once a week.
+		times := job.Schedule.Between(now.Add(-missedBackups*oldBackup-24*time.Hour), now)
+		if len(times) < missedBackups {
+			return time.Time{}, nil
+		}
+		last = times[len(times)-missedBackups]
 	}
-	// A time comes at least once a week.
-	times := job.Schedule.Between(now.Add(-missedBackups*oldBackup-24*time.Hour), now)
-	young := now.Add(-youngBackup)
-	if missed := times[max(0, len(times)-missedBackups):]; len(missed) > 0 && missed[0].Before(young) {
-		return missed[0], nil
+	if last.Before(changed) {
+		return time.Time{}, nil
 	}
-	return young, nil
+	if young := now.Add(-youngBackup); young.Before(last) {
+		return young, nil
+	}
+	return last, nil
 }
 
 // backupItems returns the names of what has backups: Nodekeep itself, and the apps.
@@ -122,33 +138,40 @@ func overdue(saved []backup.Backup, deadline time.Time) bool {
 	return len(saved) > 0 && saved[0].At.Before(deadline)
 }
 
-// backupProblem returns what is wrong if something has had no new backup for long, and
-// whether there are backups at all.
-func (s *service) backupProblem(ctx context.Context) (old *problem, exist bool, err error) {
+// backupProblem returns what has had no new backup for long, and when each thing had its last
+// one.
+func (s *service) backupProblem(ctx context.Context, known lasting) (*problem, map[string]time.Time, error) {
 	status, err := s.Backups.Status(ctx)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, err
 	}
 	deadline, err := s.backupDeadline(ctx)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, err
 	}
 	all, err := s.Apps.All(ctx)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, err
 	}
 	var lines []string
+	last, old := map[string]time.Time{}, map[string]time.Time{}
 	for _, name := range backupItems(all) {
-		if saved := status.Of(name); overdue(saved, deadline) {
+		saved := status.Of(name)
+		if len(saved) == 0 {
+			continue
+		}
+		last[name] = saved[0].At
+		if overdue(saved, deadline) {
+			old[name] = saved[0].At
 			lines = append(lines, backupTitle(name, all[name])+" has no backup since "+text.When(saved[0].At)+".")
 		}
 	}
-	if len(lines) == 0 {
-		return nil, len(status.Backups) > 0, nil
+	if len(old) == 0 {
+		return nil, last, nil
 	}
-	return &problem{lasting{aboutProblems, "The backups are up to date again"}, messages.Message{
+	return &problem{lasting{aboutProblems, "The backups are up to date again", old}, messages.Message{
 		Title: "The backups are too old", Text: strings.Join(lines, "\n"), Link: "/backups",
-	}}, true, nil
+	}}, last, nil
 }
 
 // backupTitle names an item. An app that is gone has only its name.

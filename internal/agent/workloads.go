@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -18,6 +19,9 @@ import (
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/internal/text"
 )
+
+// factStopped is when somebody has stopped a container, by its name.
+const factStopped = "stopped"
 
 // workload is an app or a service of the platform.
 type workload struct {
@@ -66,9 +70,11 @@ func problemWith(c docker.Container) string {
 // group sorts containers into workloads, and finds out which of them have failed. The platform comes in the order of its start,
 // and the rest by name. Nobody manages a container that belongs to neither.
 func (s *service) group(ctx context.Context, containers []docker.Container) (apps, services []workload, unmanaged []docker.Container, err error) {
-	if err := s.Docker.AddFailures(ctx, containers); err != nil {
+	stopped, err := store.Facts[time.Time](ctx, s.Store, factStopped)
+	if err != nil {
 		return nil, nil, nil, err
 	}
+	s.Docker.AddFailures(ctx, containers, stopped)
 	known, err := s.Apps.All(ctx)
 	if err != nil {
 		return nil, nil, nil, err
@@ -266,7 +272,7 @@ func (s *service) registerWorkloads() {
 		plan := workloadPlan("Stop "+name, w)
 		plan.Downtime = name + " is not reachable until you start it again."
 		for _, container := range w.containers {
-			plan.Steps = append(plan.Steps, change.Step{Title: "Stop " + container.Name, Do: s.control(s.Docker.Stop, container), Undo: s.control(s.Docker.Start, container)})
+			plan.Steps = append(plan.Steps, change.Step{Title: "Stop " + container.Name, Do: s.stop(container), Undo: s.control(s.Docker.Start, container)})
 		}
 		plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_Start{Start: undoTarget(w)}}
 		plan.Summary = name + " is stopped."
@@ -398,6 +404,17 @@ func inState(containers []docker.Container, running bool) []docker.Container {
 
 func (s *service) control(action func(context.Context, string) error, container docker.Container) func(context.Context, *change.Run) error {
 	return func(ctx context.Context, _ *change.Run) error { return action(ctx, container.ID) }
+}
+
+// stop stops a container, and notes when. Its exit code does not tell that: many programs end
+// with an error if somebody stops them.
+func (s *service) stop(container docker.Container) func(context.Context, *change.Run) error {
+	return func(ctx context.Context, _ *change.Run) error {
+		if err := s.Docker.Stop(ctx, container.ID); err != nil {
+			return err
+		}
+		return s.Store.SaveFact(ctx, factStopped, container.Name, time.Now())
+	}
 }
 
 // controlNamed is control for a container that has another ID by then, because a step before

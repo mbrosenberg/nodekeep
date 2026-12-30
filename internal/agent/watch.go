@@ -66,6 +66,23 @@ type lasting struct {
 	Kind string `json:"kind"`
 	// Over is the title of the message. Empty for none.
 	Over string `json:"over,omitempty"`
+	// Of are the things that a problem is about if several can have the same one, and how old
+	// each of them is.
+	Of map[string]time.Time `json:"of,omitempty"`
+}
+
+// renewed reports whether nothing of a problem is still as old as it was. now is how old
+// each thing is at present.
+func (l lasting) renewed(now map[string]time.Time) bool {
+	some := false
+	for name, before := range l.Of {
+		if at, still := now[name]; still && !at.After(before) {
+			return false
+		} else if still {
+			some = true
+		}
+	}
+	return some
 }
 
 // news is something that the user does not know yet.
@@ -86,7 +103,7 @@ type problem struct {
 
 // broken is the problem that something does not work.
 func broken(title, reason, link string) problem {
-	return problem{lasting{aboutProblems, title + " works again"}, messages.Message{Title: title + " does not work", Text: reason, Link: link}}
+	return problem{lasting{Kind: aboutProblems, Over: title + " works again"}, messages.Message{Title: title + " does not work", Text: reason, Link: link}}
 }
 
 // watch is what the agent remembers between two looks at the node. Only WatchNode uses it.
@@ -189,10 +206,18 @@ func (s *service) changedProblems(ctx context.Context, known *told) ([]news, err
 		if s.watch.since[key].IsZero() {
 			s.watch.since[key] = time.Now()
 		}
-		if _, ok := known.Problems[key]; ok || time.Since(s.watch.since[key]) < s.HoldTime {
+		item := now[key]
+		before, ok := known.Problems[key]
+		more := slices.ContainsFunc(slices.Collect(maps.Keys(item.Of)), func(name string) bool { _, ok := before.Of[name]; return !ok })
+		if ok && !more {
+			if len(item.Of) < len(before.Of) {
+				found = append(found, news{silent: true, learn: func() { known.Problems[key] = item.lasting }})
+			}
 			continue
 		}
-		item := now[key]
+		if time.Since(s.watch.since[key]) < s.HoldTime {
+			continue
+		}
 		item.message.Urgent = true
 		found = append(found, news{kind: item.Kind, message: item.message, learn: func() { known.Problems[key] = item.lasting }})
 	}
@@ -251,15 +276,16 @@ func (s *service) problems(ctx context.Context, known *told) (found map[string]p
 			found[tunnel+key] = problem{lasting{Kind: aboutProblems}, message}
 		}
 	}
-	if old, exist, err := s.backupProblem(ctx); err != nil || s.Changes.Locked(backupLock) { // There may be new ones soon.
-		unsure[backups] = true
-	} else if working[backups] = exist; old != nil {
-		found[backups] = *old
-	}
-	if old, visible, err := s.certificateProblem(ctx); old != nil {
-		found[certificate] = *old
-	} else {
-		working[certificate], unsure[certificate] = true, err != nil || !visible
+	for key, look := range map[string]func(context.Context, lasting) (*problem, map[string]time.Time, error){backups: s.backupProblem, certificate: s.certificateProblem} {
+		if key == backups && s.Changes.Locked(backupLock) { // There may be new ones soon.
+			unsure[key] = true
+			continue
+		}
+		old, now, err := look(ctx, known.Problems[key])
+		if old != nil {
+			found[key] = *old
+		}
+		working[key], unsure[key] = known.Problems[key].renewed(now), err != nil
 	}
 
 	containers, err := s.Docker.List(ctx)
@@ -268,7 +294,7 @@ func (s *service) problems(ctx context.Context, known *told) (found map[string]p
 	}
 	if err != nil {
 		unsure[container] = true
-		found[engine] = problem{lasting{aboutProblems, "Docker answers again"}, messages.Message{Title: "Docker does not answer", Text: "The apps may not work. Restart Docker, or the node.", Link: "/nodes/services"}}
+		found[engine] = problem{lasting{Kind: aboutProblems, Over: "Docker answers again"}, messages.Message{Title: "Docker does not answer", Text: "The apps may not work. Restart Docker, or the node.", Link: "/nodes/services"}}
 		return found, unknown, ended, nil
 	}
 	working[engine] = true

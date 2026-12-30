@@ -1,6 +1,8 @@
 package stack
 
 import (
+	"database/sql"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -95,6 +97,9 @@ func TestMessages(t *testing.T) {
 
 	// An app can run without an answer for its visitors.
 	s.Engine.Find("photos-web").Silent = true
+	if got := s.told(b); len(got) != 0 { // It may only need a moment.
+		t.Errorf("the phone has %q", got)
+	}
 	if got := s.told(b); !slices.Equal(got, []string{"Photos does not work"}) {
 		t.Errorf("the phone has %q", got)
 	}
@@ -125,6 +130,15 @@ func TestMessages(t *testing.T) {
 	if got := s.told(b); !slices.Equal(got, []string{"Photos works again"}) {
 		t.Errorf("the phone has %q", got)
 	}
+
+	// Somebody has stopped this one.
+	b.must(stop("photos", ""))
+	job.Failed = true
+	if got := s.told(b); len(got) != 0 {
+		t.Errorf("the phone has %q", got)
+	}
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_Start{Start: &nodekeepv1.WorkloadTarget{Workload: "photos"}}})
+	s.Engine.Settle()
 
 	// The authority has not renewed the certificate.
 	lifetime := s.certificateLifetime.Swap(int64(100 * time.Hour))
@@ -202,6 +216,11 @@ func TestOldBackups(t *testing.T) {
 	b.must(setMessages(&nodekeepv1.MessageSettings{PushAddress: topic, Muted: []string{"patches", "disk", "release"}}, ""))
 	s.Engine.Settle()
 	s.told(b)
+	database, err := sql.Open("sqlite", filepath.Join(s.dir, "nodekeep.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
 	age := func(item string, by time.Duration) {
 		t.Helper()
 		status, err := store.OptionalFact[backup.Status](t.Context(), s.Store, "backup", "status")
@@ -230,10 +249,23 @@ func TestOldBackups(t *testing.T) {
 		t.Errorf("the phone has %q, and too old are %q", got, old())
 	}
 	age("photos", 60*time.Hour)
+	if got := s.told(b); len(got) != 0 || old() != nil { // Backups are on only since a moment.
+		t.Errorf("the phone has %q, and too old are %q", got, old())
+	}
+	if _, err := database.ExecContext(t.Context(), "UPDATE documents SET created_at = ?", time.Now().Add(-30*24*time.Hour).UnixMicro()); err != nil {
+		t.Fatal(err)
+	}
 	if got := s.told(b); !slices.Equal(got, []string{"The backups are too old"}) || !slices.Equal(old(), []string{"photos"}) {
 		t.Errorf("the phone has %q, and too old are %q", got, old())
 	}
-	b.must(backUp("photos"))
+	if got := s.told(b); len(got) != 0 {
+		t.Errorf("the phone has %q again", got)
+	}
+	age(backup.Node, 5*24*time.Hour)
+	if got := s.told(b); !slices.Equal(got, []string{"The backups are too old"}) || !slices.Equal(old(), []string{backup.Node, "photos"}) {
+		t.Errorf("the phone has %q, and too old are %q", got, old())
+	}
+	b.must(backUp())
 	if got := s.told(b); !slices.Equal(got, []string{"The backups are up to date again"}) || old() != nil {
 		t.Errorf("the phone has %q, and too old are %q", got, old())
 	}

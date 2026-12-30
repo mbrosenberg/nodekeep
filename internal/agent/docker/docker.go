@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -92,8 +93,8 @@ type Container struct {
 	Health string // "none", "starting", "healthy", or "unhealthy"
 	// ExitCode is zero if it has ended without an error, or has not ended.
 	ExitCode int
-	// Failed tells that it has ended by itself with an error, and that Docker does not start it
-	// again. Only AddFailures sets it.
+	// Failed tells that it has ended by itself with an error, or cannot start, and that Docker
+	// does not try it again. Only AddFailures sets it.
 	Failed      bool
 	Stack       string // Compose project
 	Service     string // Compose service
@@ -308,41 +309,58 @@ func (c *Client) List(ctx context.Context) ([]Container, error) {
 	return containers, nil
 }
 
-// AddFailures finds out which containers have ended by themselves with an error. For most of
-// them, their exit code is enough.
-func (c *Client) AddFailures(ctx context.Context, containers []Container) error {
-	for i := range containers {
-		item := &containers[i]
-		if item.State != "exited" || item.ExitCode == 0 || item.ExitCode == endedByInterrupt || item.ExitCode == endedByTerm {
-			continue
+// AddFailures finds out which containers have ended by themselves with an error, or cannot
+// start. stopped tells when somebody has stopped a container, by its name.
+func (c *Client) AddFailures(ctx context.Context, containers []Container, stopped map[string]time.Time) {
+	c.forEach(ctx, containers, func(ctx context.Context, item *Container) {
+		if item.State != "exited" || item.ExitCode == 0 {
+			return
 		}
 		var err error
-		if item.Failed, err = c.failed(ctx, item.ID); err != nil {
-			return err
+		if item.Failed, err = c.failed(ctx, item.ID, stopped[item.Name]); err != nil {
+			slog.Warn("cannot find out why a container has ended", "container", item.Name, "error", err)
 		}
-	}
-	return nil
+	})
 }
 
-func (c *Client) failed(ctx context.Context, id string) (bool, error) {
+func (c *Client) failed(ctx context.Context, id string, stopped time.Time) (bool, error) {
 	var detail struct {
-		State struct {
-			ExitCode  int
-			OOMKilled bool
+		RestartCount int
+		State        struct {
+			ExitCode   int
+			OOMKilled  bool
+			Error      string
+			FinishedAt time.Time
 		}
-		HostConfig struct{ RestartPolicy struct{ Name string } }
+		Config     struct{ Labels map[string]string }
+		HostConfig struct {
+			RestartPolicy struct {
+				Name              string
+				MaximumRetryCount int
+			}
+		}
 	}
 	if err := c.getJSON(ctx, "/containers/"+id+"/json", nil, &detail); errors.Is(err, ErrNotFound) {
 		return false, nil // It is gone since the list was made.
 	} else if err != nil {
 		return false, err
 	}
-	switch detail.HostConfig.RestartPolicy.Name {
-	case "always", "unless-stopped":
+	state, policy := detail.State, detail.HostConfig.RestartPolicy
+	switch {
+	case detail.Config.Labels["com.docker.compose.oneoff"] == "True":
+		return false, nil // Somebody has run a command in it, and has seen how it ended.
+	case state.Error != "":
+		return true, nil // Docker does not try a start again that has failed.
+	case !state.FinishedAt.After(stopped), state.ExitCode == endedByInterrupt, state.ExitCode == endedByTerm:
+		return false, nil
+	case policy.Name == "always", policy.Name == "unless-stopped":
 		return false, nil // It would run again if nobody had stopped it.
+	case policy.Name == "on-failure":
+		return policy.MaximumRetryCount > 0 && detail.RestartCount >= policy.MaximumRetryCount, nil
 	}
-	// Docker kills one that does not stop in time.
-	return detail.State.ExitCode != endedByKill || detail.State.OOMKilled, nil
+	// One without a project is mostly what remains of a try. Docker kills one that does not
+	// stop in time.
+	return detail.Config.Labels["com.docker.compose.project"] != "" && (state.ExitCode != endedByKill || state.OOMKilled), nil
 }
 
 // exitCodeFrom extracts the code from a status such as "Exited (1) 3 days ago".
@@ -367,19 +385,25 @@ func healthFrom(status string) string {
 
 // AddUsage fills in the resource usage of running containers.
 func (c *Client) AddUsage(ctx context.Context, containers []Container) {
+	c.forEach(ctx, containers, func(ctx context.Context, item *Container) {
+		if item.State == "running" {
+			c.addContainerUsage(ctx, item)
+		}
+	})
+}
+
+// forEach asks the engine about each container, for a few seconds at most.
+func (c *Client) forEach(ctx context.Context, containers []Container, ask func(context.Context, *Container)) {
 	ctx, cancel := context.WithTimeout(ctx, statsTimeout)
 	defer cancel()
 
 	slots := make(chan struct{}, statsWorkers)
 	var wg sync.WaitGroup
 	for i := range containers {
-		if containers[i].State != "running" {
-			continue
-		}
 		wg.Go(func() {
 			slots <- struct{}{}
 			defer func() { <-slots }()
-			c.addContainerUsage(ctx, &containers[i])
+			ask(ctx, &containers[i])
 		})
 	}
 	wg.Wait()

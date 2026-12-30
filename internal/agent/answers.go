@@ -23,13 +23,24 @@ type answer struct {
 	at  time.Time
 	// problem says why there is no page. It is empty if there is one.
 	problem string
+	// again tells that it was the same the time before. An app that has just started needs a
+	// moment, and a backup pauses its containers.
+	again bool
+}
+
+// lasting is the problem if it is more than one of a moment.
+func (a answer) lasting() string {
+	if !a.again {
+		return ""
+	}
+	return a.problem
 }
 
 // byHost says why an address does not answer. It is empty if it does.
 func (a *answers) byHost(host string) string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.last[host].problem
+	return a.last[host].lasting()
 }
 
 // byApp says why the first address of an app that does not answer does not. It is empty if
@@ -38,8 +49,8 @@ func (a *answers) byApp(app string) string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for _, host := range slices.Sorted(maps.Keys(a.last)) {
-		if last := a.last[host]; last.app == app && last.problem != "" {
-			return last.problem
+		if last := a.last[host]; last.app == app && last.lasting() != "" {
+			return last.lasting()
 		}
 	}
 	return ""
@@ -72,7 +83,8 @@ func (s *service) checkAnswers(ctx context.Context) error {
 	slots := make(chan struct{}, askAtOnce)
 	var jobs sync.WaitGroup
 	for i, route := range routes {
-		if last, ok := before[route.Host]; ok && last.app == route.App && last.problem == "" && time.Since(last.at) < s.HoldTime {
+		last, ok := before[route.Host]
+		if ok && last.problem == "" && time.Since(last.at) < s.HoldTime {
 			found[i] = last
 			continue
 		}
@@ -81,7 +93,7 @@ func (s *service) checkAnswers(ctx context.Context) error {
 			defer func() { <-slots }()
 			found[i] = answer{app: route.App, at: time.Now()}
 			if err := s.Platform.Ask(ctx, route); err != nil {
-				found[i].problem = sentenceOf(err)
+				found[i].problem, found[i].again = sentenceOf(err), last.problem != ""
 			}
 		})
 	}
