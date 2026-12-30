@@ -141,6 +141,50 @@ message BackupPart {
   string problem = 4;
 }
 
+// BackupPath is something in a backup of an app.
+message BackupPath {
+  // ID of the backup.
+  string id = 1;
+  // Name of a part, as ListBackupFiles returns it.
+  string part = 2;
+  // Path in the part. Empty for all of it.
+  string path = 3;
+}
+
+message ListBackupFilesRequest {
+  // Without a part, the answer has the parts of the backup.
+  BackupPath folder = 1;
+}
+
+message ListBackupFilesResponse {
+  // The folders first. Large folders are cut off.
+  repeated BackupFile files = 1;
+  bool more = 2;
+}
+
+// BackupFile is a file or a folder in a backup, or a part of it.
+message BackupFile {
+  string name = 1;
+  bool folder = 2;
+  uint64 size_bytes = 3;
+  // Absent for a volume.
+  google.protobuf.Timestamp change_time = 4;
+  // What a part is, such as "Volume". Empty for everything within one.
+  string kind = 5;
+  // Whether RestoreFiles can bring it back.
+  bool restorable = 6;
+}
+
+message DownloadBackupRequest {
+  // A folder arrives as a ZIP file.
+  BackupPath file = 1;
+}
+
+message DownloadBackupResponse {
+  // The next piece of the file.
+  bytes content = 1;
+}
+
 // SetBackupTarget says where backups go, or that there are none.
 message SetBackupTarget {
   // Absent to stop backups, or only the copies. Those that exist stay where they are.
@@ -185,6 +229,13 @@ message RestoreApp {
   string id = 1;
   // Whether the app from the backup starts next to the one of today, with another name.
   bool beside = 2;
+}
+
+// RestoreFiles brings back a part of an app, or a file or a folder in it, and leaves the rest
+// alone. Afterwards, it is as in the backup: what was not there then is gone. Only a whole folder
+// of the node keeps what is new in it, because other apps can have files there.
+message RestoreFiles {
+  BackupPath what = 1;
 }
 
 // RestoreNode makes a new node from the backups of another one. Only root can do that, with

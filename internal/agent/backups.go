@@ -37,6 +37,7 @@ func (s *service) registerBackups() {
 	s.Changes.Handle("back_up", s.planBackUp)
 	s.Changes.Handle("test_backup", s.planTestBackup)
 	s.Changes.Handle("restore_app", s.planRestoreApp)
+	s.Changes.Handle("restore_files", s.planRestoreFiles)
 	s.Changes.Handle("restore_node", s.planRestoreNode)
 }
 

@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 import { agree, ended, ok, signIn } from './node'
 
@@ -34,6 +35,24 @@ test('sets up backups, makes one, and restores an app from it', async ({ page })
   await page.getByRole('button', { name: /^Remove Photos/ }).click()
   await agree(page, /^Remove Photos/)
   await ended(page, /^Remove Photos/)
+})
+
+test('downloads a file of a backup, and brings back only that', async ({ page }) => {
+  await signIn(page, '/backups/photos')
+  await page.getByRole('link', { name: 'Show the files of this backup' }).click()
+  await expect(page.getByRole('row', { name: /photos-db\.sql/ })).toContainText('Database as SQL')
+  await page.getByRole('link', { name: 'photos_data' }).click()
+  await page.getByRole('link', { name: 'albums' }).click()
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download holiday.txt' }).click()
+  const file = await download
+  expect(file.suggestedFilename()).toBe('holiday.txt')
+  expect(await readFile(await file.path(), 'utf8')).toContain('pictures')
+
+  await page.getByRole('button', { name: 'Restore holiday.txt' }).click()
+  await ended(page, /^Restore photos_data\/albums\/holiday.txt from/)
+  await ok(page)
+  await expect(page.getByRole('heading', { name: 'albums', level: 1 })).toBeVisible()
 })
 
 test('copies the backups to a second place, and swaps both', async ({ page }) => {

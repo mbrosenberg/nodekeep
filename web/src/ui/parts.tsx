@@ -26,16 +26,16 @@ export function Page({ title, text, name, path, status, actions, children }: Pag
     <>
       <title>{`${title} · Nodekeep`}</title>
       {path && (
-        <nav aria-label="Path" className="flex items-center gap-2">
-          {path.map((step) => (
-            <span key={step.title} className="text-muted flex items-center gap-2">
-              <Link {...step.link} className="hover:text-ink py-1.5">
+        <nav aria-label="Path" className="flex flex-wrap items-center gap-x-2">
+          {path.map((step, index) => (
+            <span key={index} className="text-muted flex items-center gap-2">
+              <Link {...step.link} className="hover:text-ink py-1.5 break-all">
                 {step.title}
               </Link>
               <Icon name="arrow" size={14} />
             </span>
           ))}
-          <span aria-current="page">{name ?? title}</span>
+          <span aria-current="page" className="py-1.5 break-all">{name ?? title}</span>
         </nav>
       )}
       <header className="flex flex-wrap items-center gap-x-6 gap-y-3">

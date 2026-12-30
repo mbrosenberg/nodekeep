@@ -2,6 +2,7 @@ import { createRootRoute, createRoute, createRouter } from '@tanstack/react-rout
 import { AddAppPage } from './pages/add-app'
 import { AppConfigurationPage, AppLogsPage, AppOverviewPage, AppVersionsPage } from './pages/app'
 import { JobsPage, PlaybooksPage } from './pages/automation'
+import { BackupFilesPage } from './pages/backup-files'
 import { BackupTargetPage } from './pages/backup-target'
 import { BackupsPage } from './pages/backups'
 import { ComposePage } from './pages/compose'
@@ -129,6 +130,12 @@ const routes = root.addChildren([
   createRoute({ getParentRoute: () => root, path: '/backups', component: BackupsPage }),
   createRoute({ getParentRoute: () => root, path: '/backups/target', component: BackupTargetPage, validateSearch: (search: Record<string, unknown>) => ({ second: flag(search.second) }) }),
   createRoute({ getParentRoute: () => root, path: '/backups/$name', component: RestorePage, validateSearch: (search: Record<string, unknown>) => ({ backup: text(search.backup), replace: flag(search.replace) }) }),
+  createRoute({
+    getParentRoute: () => root,
+    path: '/backups/$name/files',
+    component: BackupFilesPage,
+    validateSearch: (search: Record<string, unknown>) => ({ backup: text(search.backup), part: text(search.part), path: text(search.path) }),
+  }),
   createRoute({ getParentRoute: () => root, path: '/automation', component: JobsPage }),
   createRoute({ getParentRoute: () => root, path: '/automation/playbooks', component: PlaybooksPage }),
   createRoute({ getParentRoute: () => root, path: '/automation/job', component: JobPage, validateSearch: (search: Record<string, unknown>) => ({ name: text(search.name) }) }),

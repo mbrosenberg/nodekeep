@@ -69,6 +69,7 @@ const words = {
   'Show value': {},
   'Make passkey link': { icon: 'key' },
   Show: {},
+  'Show files': { icon: 'folder' },
   'Connect GitHub': { icon: 'github' },
   Open: { icon: 'open' },
   Discard: {},

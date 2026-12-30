@@ -374,6 +374,29 @@ func (r repository) addKey(ctx context.Context, dir, key string) error {
 	return errors.Join(err, os.Remove(file))
 }
 
+// restoreIn brings back something within a folder, and removes it if the backup does not have
+// it.
+func (r repository) restoreIn(ctx context.Context, log Log, id string, item Copy) error {
+	// restic follows a link on the way, which a container can have put there.
+	if _, err := FirstNew(item.To, item.Path); err != nil {
+		return err
+	}
+	exists, err := r.has(ctx, id, filepath.Join(item.From, item.Path))
+	if err != nil {
+		return err
+	}
+	if !exists {
+		root, err := os.OpenRoot(item.To)
+		if err != nil {
+			return err
+		}
+		defer root.Close()
+		return root.RemoveAll(item.Path)
+	}
+	_, err = r.stream(ctx, log, "--no-lock", "restore", "--verify", "--delete", "--include", "/"+pattern(item.Path), "--target", item.To, id+":"+item.From)
+	return err
+}
+
 // restore writes a file or a folder of a backup to another place, and compares the result.
 // Unless more is set, files that the backup does not have are gone afterwards. It leaves out
 // the paths in excluded, which only works if the place has another name.

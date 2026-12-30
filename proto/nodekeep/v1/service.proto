@@ -138,6 +138,12 @@ service NodekeepService {
   rpc GetBackupParts(GetBackupPartsRequest) returns (GetBackupPartsResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
+  // ListBackupFiles returns what is in a backup of an app.
+  rpc ListBackupFiles(ListBackupFilesRequest) returns (ListBackupFilesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // DownloadBackup returns a file or a folder of a backup. The history shows it.
+  rpc DownloadBackup(DownloadBackupRequest) returns (stream DownloadBackupResponse);
 
   // ListJobs returns what Nodekeep does by itself, and when.
   rpc ListJobs(ListJobsRequest) returns (ListJobsResponse) {

@@ -24,7 +24,10 @@ const watch: Interceptor = (next) => async (request) => {
   return response
 }
 
-export const api = createClient(NodekeepService, createConnectTransport({ baseUrl: '/api', interceptors: [watch] }))
+const connect = (useBinaryFormat: boolean) => createClient(NodekeepService, createConnectTransport({ baseUrl: '/api', interceptors: [watch], useBinaryFormat }))
+export const api = connect(false)
+/** For whole files, which are a third larger as JSON. */
+export const files = connect(true)
 
 /** One thing to change on the node, as the contract describes it. */
 export type Change = NonNullable<MessageInitShape<typeof ChangeSchema>['change']>
