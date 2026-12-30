@@ -54,7 +54,7 @@ function Overview({ node }: { node: GetNodeResponse }) {
           ['Runs since', node.bootTime ? when(node.bootTime) : 'Unknown'],
           [
             'Vulnerabilities',
-            <Link key="cves" to="/security/cves" search={{ target: 'node' }} className="underline">
+            <Link key="cves" to="/security/cves" search={{ where: 'node' }} className="underline">
               {target?.scanTime ? <Counts numbers={target} /> : 'Not scanned yet'}
             </Link>,
           ],

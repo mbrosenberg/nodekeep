@@ -26,6 +26,7 @@ import { AddressesPage, AddressPage } from './pages/routing'
 import { RunPage } from './pages/run'
 import { AddSecretPage, SecretAccessPage, SecretListPage, SecretPage, SecretReadsPage, VaultPage } from './pages/secrets'
 import { AcceptedPage, PatchesPage, VulnerabilitiesPage } from './pages/security'
+import { readFilter } from './pages/security-filter'
 import { SettingsPage } from './pages/settings'
 import { SignInPage } from './pages/sign-in'
 import { StartPage } from './pages/start'
@@ -112,15 +113,10 @@ const routes = root.addChildren([
     component: SecretPage,
     validateSearch: (search: Record<string, unknown>) => ({ path: text(search.path) ?? '', name: text(search.name) ?? '' }),
   }),
-  createRoute({ getParentRoute: () => root, path: '/security', component: PatchesPage }),
-  createRoute({
-    getParentRoute: () => root,
-    path: '/security/cves',
-    component: VulnerabilitiesPage,
-    validateSearch: (search: Record<string, unknown>) => ({ target: text(search.target), text: text(search.text) }),
-  }),
+  createRoute({ getParentRoute: () => root, path: '/security', component: PatchesPage, validateSearch: readFilter }),
+  createRoute({ getParentRoute: () => root, path: '/security/cves', component: VulnerabilitiesPage, validateSearch: readFilter }),
   createRoute({ getParentRoute: () => root, path: '/security/cves/$id', component: VulnerabilityPage }),
-  createRoute({ getParentRoute: () => root, path: '/security/accepted', component: AcceptedPage }),
+  createRoute({ getParentRoute: () => root, path: '/security/accepted', component: AcceptedPage, validateSearch: readFilter }),
   createRoute({ getParentRoute: () => root, path: '/security/hardening', component: HardeningPage }),
   createRoute({ getParentRoute: () => root, path: '/backups', component: BackupsPage }),
   createRoute({ getParentRoute: () => root, path: '/backups/target', component: BackupTargetPage }),

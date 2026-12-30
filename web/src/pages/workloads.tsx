@@ -70,7 +70,17 @@ const columns = (kind: string): Column<Row>[] => [
       return <Status tone={state.tone}>{state.text}</Status>
     },
   },
-  { title: 'Vulnerabilities', wide: true, cell: (row) => <ContainerCounts containers={containersOf(row).map((container) => container.name)} name={row.container?.name ?? row.workload.title} /> },
+  {
+    title: 'Vulnerabilities',
+    wide: true,
+    cell: (row) => (
+      <ContainerCounts
+        containers={containersOf(row).map((container) => container.name)}
+        name={row.container?.name ?? row.workload.title}
+        where={row.container ? `container/${row.container.name}` : `app/${row.workload.name}`}
+      />
+    ),
+  },
   { title: 'CPU', wide: true, cell: (row) => <span className="whitespace-nowrap">{sum(containersOf(row).map((container) => container.cpuPercent)).toFixed(1)} %</span> },
   { title: 'Memory', wide: true, cell: (row) => <Memory containers={containersOf(row)} name={row.container?.name ?? row.workload.title} /> },
   {

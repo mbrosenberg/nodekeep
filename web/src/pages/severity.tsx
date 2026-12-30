@@ -1,10 +1,8 @@
 import { Link } from '@tanstack/react-router'
 import { Severity } from '../gen/nodekeep/v1/security_pb'
+import { severityNames } from './severity-names'
 import { useTargetsOf } from './vulnerabilities'
 
-const names: Record<Severity, string> = {
-  [Severity.UNSPECIFIED]: 'Unknown', [Severity.LOW]: 'Low', [Severity.MEDIUM]: 'Medium', [Severity.HIGH]: 'High', [Severity.CRITICAL]: 'Critical',
-}
 const looks: Record<Severity, string> = {
   [Severity.UNSPECIFIED]: 'bg-soft text-muted',
   [Severity.LOW]: 'bg-soft text-low',
@@ -14,7 +12,7 @@ const looks: Record<Severity, string> = {
 }
 
 export function SeverityMark({ severity }: { severity: Severity }) {
-  return <span className={`${looks[severity]} inline-block rounded px-2 py-0.5 text-xs font-semibold`}>{names[severity]}</span>
+  return <span className={`${looks[severity]} inline-block rounded px-2 py-0.5 text-xs font-semibold`}>{severityNames[severity]}</span>
 }
 
 interface Numbers {
@@ -45,14 +43,21 @@ export function Counts({ numbers }: { numbers: Numbers }) {
   )
 }
 
+interface ContainerCountsProps {
+  containers: string[]
+  name: string
+  /** The place that these containers are for the filter under Security. */
+  where: string
+}
+
 /** The vulnerabilities in the images of some containers, with a link to them. */
-export function ContainerCounts({ containers, name }: { containers: string[]; name: string }) {
+export function ContainerCounts({ containers, name, where }: ContainerCountsProps) {
   const targets = useTargetsOf(containers).filter((target) => target.scanTime)
   if (targets.length === 0) return <span className="text-muted">not scanned</span>
   const numbers = { critical: 0, high: 0, medium: 0, low: 0 }
   for (const target of targets) for (const [kind] of kinds) numbers[kind] += target[kind]
   return (
-    <Link to="/security/cves" search={targets.length === 1 ? { target: targets[0]?.id } : { text: name }} aria-label={`Vulnerabilities of ${name}`}>
+    <Link to="/security/cves" search={{ where }} aria-label={`Vulnerabilities of ${name}`}>
       <Counts numbers={numbers} />
     </Link>
   )

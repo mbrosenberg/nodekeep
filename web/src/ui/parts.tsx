@@ -59,7 +59,7 @@ export function Tabs({ label, tabs, counts = {} }: { label: string; tabs: Tab[];
         <Link
           key={tab.title}
           {...tab.link}
-          activeOptions={{ exact: true }}
+          activeOptions={{ exact: true, includeSearch: false }}
           className="text-muted hover:text-ink -mb-px border-b-2 border-transparent py-2 whitespace-nowrap max-md:py-3"
           activeProps={{ className: 'border-primary! text-ink! font-semibold' }}
         >
