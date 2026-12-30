@@ -373,6 +373,13 @@ func (s *service) planChangeNodeAddress(ctx context.Context, user store.User, c 
 	default:
 		plan.Summary = "The node keeps the address " + wanted.Address.Addr().String() + "."
 	}
+	if moves {
+		warnings, err := s.vpnWarnings(ctx)
+		if err != nil {
+			return nil, err
+		}
+		plan.Warnings = append(plan.Warnings, warnings...)
+	}
 	added := false // The node can have the address already, and then it stays.
 	if moves {
 		if err := s.System.CheckFree(ctx, network, wanted.Address.Addr()); err != nil {

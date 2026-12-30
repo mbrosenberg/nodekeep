@@ -28,7 +28,9 @@ import (
 var key []byte
 
 const (
-	name = "tailscale"
+	// Service is what systemd runs.
+	Service = "tailscaled"
+	name    = "tailscale"
 	// socket is where the service of Tailscale answers.
 	socket = "/run/tailscale/tailscaled.sock"
 	// api is the only name of a host to which the service answers.
@@ -40,8 +42,12 @@ const (
 
 var source = debian.Source{Name: name, URL: "https://pkgs.tailscale.com/stable", Component: "main", Key: key}
 
-// ErrMissing means that Tailscale is not installed.
-var ErrMissing = errors.New("Tailscale is not installed")
+var (
+	// ErrMissing means that Tailscale is not installed.
+	ErrMissing = errors.New("Tailscale is not installed")
+	// ErrBroken means that its service does not answer.
+	ErrBroken = rest.ErrUnreachable
+)
 
 // Tailscale is the program on the node.
 type Tailscale struct {
@@ -72,6 +78,9 @@ var states = map[string]State{"NeedsLogin": SignedOut, "NeedsMachineAuth": Unapp
 // Status is what Tailscale says about the node.
 type Status struct {
 	State State
+	// Known tells that somebody has signed the node in once. It has a place in the network
+	// then, also after its sign-in has ended.
+	Known bool
 	// Link is where the user signs the node in. Empty if Tailscale has none now.
 	Link    string
 	Self    Device
@@ -108,19 +117,22 @@ func (t Tailscale) Install(ctx context.Context, log func(string)) error {
 
 // Uninstall removes Tailscale with all that it knows.
 func (t Tailscale) Uninstall(ctx context.Context, log func(string)) error {
-	return errors.Join(t.packages().Purge(ctx, log, name), source.Remove(t.Root))
+	if err := t.packages().Purge(ctx, log, name); err != nil {
+		return err
+	}
+	return source.Remove(t.Root)
 }
 
 func (t Tailscale) packages() debian.Packages { return debian.Packages{Runner: t.Runner} }
 
 // Start starts the service, now and with the node, and waits until it answers.
 func (t Tailscale) Start(ctx context.Context) error {
-	if _, err := t.Runner.Output(ctx, command.Command{Args: []string{"systemctl", "enable", "--now", "tailscaled.service"}, Timeout: startTimeout}); err != nil {
+	if _, err := t.Runner.Output(ctx, command.Command{Args: []string{"systemctl", "enable", "--now", Service + ".service"}, Timeout: startTimeout}); err != nil {
 		return err
 	}
 	for end := time.Now().Add(startTimeout); ; {
 		_, err := t.Status(ctx)
-		if err == nil || !errors.Is(err, rest.ErrUnreachable) || time.Now().After(end) {
+		if err == nil || !errors.Is(err, ErrBroken) || time.Now().After(end) {
 			return err
 		}
 		if err := wait.For(ctx, pollInterval); err != nil {
@@ -140,7 +152,7 @@ func (t Tailscale) ask(ctx context.Context, method, path string, body, result an
 	client := rest.NewClient(dial)
 	defer client.CloseIdleConnections()
 	status, answer, err := rest.Send(ctx, client, method, api+path, nil, body)
-	if errors.Is(err, rest.ErrUnreachable) {
+	if errors.Is(err, ErrBroken) {
 		if missing, lookErr := t.packages().Missing(ctx, []string{name}); lookErr == nil && len(missing) > 0 {
 			return ErrMissing
 		}
@@ -174,6 +186,7 @@ type node struct {
 func (t Tailscale) Status(ctx context.Context) (Status, error) {
 	var answer struct {
 		BackendState, AuthURL string
+		HaveNodeKey           bool
 		Self                  *node
 		Peer                  map[string]node
 		CurrentTailnet        *struct{ Name string }
@@ -204,7 +217,7 @@ func (t Tailscale) Status(ctx context.Context) (Status, error) {
 	if !known {
 		state = Connecting
 	}
-	status := Status{State: state, Link: answer.AuthURL}
+	status := Status{State: state, Known: answer.HaveNodeKey, Link: answer.AuthURL}
 	if answer.Self != nil {
 		status.Self = device(*answer.Self)
 	}

@@ -42,7 +42,7 @@ const (
 )
 
 var messageKinds = []messageKind{
-	{aboutProblems, "Problems", "A container does not work for some minutes, or works again. Docker does not answer. Somebody has altered the history."},
+	{aboutProblems, "Problems", "A container does not work for some minutes, or works again. Docker does not answer. Somebody has altered the history. The sign-in of the VPN ends soon."},
 	{aboutJobs, "Failed jobs", "A backup, a scan, or a playbook has failed, or could not start."},
 	{aboutPatches, "Vulnerabilities", "The daily scan has found a new one that is critical or high, and there is a patch."},
 	{aboutDisk, "Storage", "The disk is nearly full."},
@@ -215,7 +215,7 @@ func (s *service) changedProblems(ctx context.Context, known *told) ([]news, err
 // problems returns the problems of now. unknown tells which others there may be as well, and
 // ended which ones are over only because the containers do not run any more.
 func (s *service) problems(ctx context.Context, known *told) (found map[string]problem, unknown, ended func(key string) bool, err error) {
-	const engine, history, disk, container = "docker", "history", "disk", "container/"
+	const engine, history, disk, tunnel, container = "docker", "history", "disk", "vpn", "container/"
 	found = map[string]problem{}
 	unsure, working := map[string]bool{}, map[string]bool{}
 	unknown = func(key string) bool { return unsure[key] || unsure[container] && strings.HasPrefix(key, container) }
@@ -235,6 +235,11 @@ func (s *service) problems(ctx context.Context, known *told) (found map[string]p
 				Title: "The disk is nearly full", Text: fmt.Sprintf("%s of %s are free. Clean up, or remove what nobody needs.", text.Size(root.Available), text.Size(root.Total)), Link: "/nodes/storage",
 			}}
 		}
+	}
+	if message, err := s.vpnProblem(ctx); err != nil || s.Changes.Locked(vpnLock) { // Somebody may be renewing it.
+		unsure[tunnel] = true
+	} else if message != nil {
+		found[tunnel] = problem{lasting{Kind: aboutProblems}, *message}
 	}
 
 	containers, err := s.Docker.List(ctx)

@@ -35,6 +35,7 @@ const navigation: { title?: string; entries: Entry[] }[] = [
       { title: 'Routing', icon: 'route', to: '/routing' },
       { title: 'DNS', icon: 'globe', to: '/dns' },
       { title: 'Firewall', icon: 'firewall', to: '/firewall' },
+      { title: 'VPN', icon: 'network', to: '/vpn' },
     ],
   },
   {

@@ -53,8 +53,9 @@ type Service struct {
 const Docker = "docker"
 
 // needed are services without which the node or Nodekeep does not work, next to those that
-// only restart together with the node.
-var needed = regexp.MustCompile(`^(` + Docker + `|connman|dhcpcd.*|iwd|netplan-.*|nodekeep-.*|polkit|systemd-.*)$`)
+// only restart together with the node. Tailscale has a switch of its own, which keeps the user
+// from being cut off.
+var needed = regexp.MustCompile(`^(` + Docker + `|connman|dhcpcd.*|iwd|netplan-.*|nodekeep-.*|polkit|systemd-.*|tailscaled)$`)
 
 // CanRestart reports whether the service can restart without the node.
 func (s Service) CanRestart() bool {

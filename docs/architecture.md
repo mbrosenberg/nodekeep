@@ -107,13 +107,23 @@ A session for an app lasts for 30 days, and one for Nodekeep for 12 hours, or un
 
 Docker publishes the ports of containers past most firewalls. Nodekeep therefore has a table of its own in nftables, which sees each connection to the node and to a container before the rules of Docker do. Nothing gets in unless a rule allows it. What the node and its containers start themselves is not restricted, and neither is what the node only passes on, such as between a VPN and the home network.
 
-Private addresses count as home, and so does the public IPv6 network that the node is in.
+Private addresses count as home, and so does the public IPv6 network that the node is in, and the devices of the VPN.
 
 - Three rules come from Nodekeep and follow the settings: the web (for containers too, and for the internet as soon as an address is), DNS at home, and SSH at home, with a limit for each address.
 - Your own rules allow or block ports for devices at home, for everyone, for one address or network, or for containers that open a port of the node. One that blocks something comes before all that allow it. They can end by themselves.
 - Turning the firewall on, and each rule that blocks something, is on trial for a minute. It goes back unless you press `Keep`.
 - The rules are in `/var/lib/nodekeep/firewall.nft`. A small service loads them before the network starts, and the agent compares them every minute.
 - nftables itself remembers who was refused, for a day. The web interface shows it, and turns an entry into a rule.
+
+## VPN
+
+Tailscale connects the devices of the user with the node, wherever they are. The agent installs it from the packages of its makers, with their key, and talks to its service over a socket on the node.
+
+- **The names stay the same.** Nodekeep lets the node offer a route to its own address at home, and to nothing else. Routes that the user has added stay. A device asks CoreDNS there for `*.<domain>`, and so opens an app in the same way as at home. If the address of the node changes, the route follows, but the user has to do both settings below again.
+- **Two settings are at Tailscale.** Only the user can allow the route, and tell the devices to ask the node for names. Nodekeep has no access to the account. It sees on the node whether both are done, and shows what is missing.
+- **The firewall counts these devices as home.** The same rules apply to them, and so do the sign-in and the groups of each app.
+- **Tailscale does nothing else.** It does not change the DNS of the node, because CoreDNS would otherwise ask itself. It does not update itself either: its patches are among those of the node.
+- **Turning it off is on trial**, and so is removing it while it is on, because the user may have come over the VPN. It goes back unless they press `Keep`. Nothing takes back the removal of one that is off, so Nodekeep asks before.
 
 ## Hardening
 
@@ -155,7 +165,7 @@ One job runs at a time. If the node was off at its time, a job of Nodekeep start
 
 ## Messages
 
-Every minute, the agent looks for what the user does not know yet: a container that has not worked for some minutes, a job that has failed, a new vulnerability with a patch, a full disk, or a new version of Nodekeep. It sends each of these once, as a push message through [ntfy](https://ntfy.sh) or by email, always over an encrypted connection to the mail server. A message that nobody takes comes again later. The tokens and passwords for this are in OpenBao.
+Every minute, the agent looks for what the user does not know yet: a container that has not worked for some minutes, a job that has failed, a new vulnerability with a patch, a full disk, a sign-in of the VPN that ends soon, or a new version of Nodekeep. It sends each of these once, as a push message through [ntfy](https://ntfy.sh) or by email, always over an encrypted connection to the mail server. A message that nobody takes comes again later. The tokens and passwords for this are in OpenBao.
 
 ## A new version of Nodekeep
 

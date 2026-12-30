@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/vpn.proto.
  */
 export const file_nodekeep_v1_vpn: GenFile = /*@__PURE__*/
-  fileDesc("ChVub2Rla2VlcC92MS92cG4ucHJvdG8SC25vZGVrZWVwLnYxIg8KDUdldFZwblJlcXVlc3QiuQIKDkdldFZwblJlc3BvbnNlEiQKBXN0YXRlGAEgASgOMhUubm9kZWtlZXAudjEuVnBuU3RhdGUSDwoHbWFuYWdlZBgCIAEoCBIMCgRuYW1lGAMgASgJEg8KB2FkZHJlc3MYBCABKAkSDwoHYWNjb3VudBgFIAEoCRIPCgduZXR3b3JrGAYgASgJEjQKEHNpZ25faW5fZW5kX3RpbWUYByABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhQKDGhvbWVfYWRkcmVzcxgIIAEoCRIOCgZkb21haW4YCSABKAkSFQoNcm91dGVfYWxsb3dlZBgKIAEoCBITCgtuYW1lc19rbm93bhgLIAEoCBInCgdkZXZpY2VzGAwgAygLMhYubm9kZWtlZXAudjEuVnBuRGV2aWNlIooBCglWcG5EZXZpY2USDAoEbmFtZRgBIAEoCRIPCgdhZGRyZXNzGAIgASgJEg4KBnN5c3RlbRgDIAEoCRIPCgdhY2NvdW50GAQgASgJEg4KBm9ubGluZRgFIAEoCBItCglsYXN0X3RpbWUYBiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIhQKBlNldFZwbhIKCgJvbhgBIAEoCCIKCghSZW5ld1ZwbiILCglSZW1vdmVWcG4qxQEKCFZwblN0YXRlEhkKFVZQTl9TVEFURV9VTlNQRUNJRklFRBAAEhUKEVZQTl9TVEFURV9NSVNTSU5HEAESFAoQVlBOX1NUQVRFX0JST0tFThACEhgKFFZQTl9TVEFURV9TSUdORURfT1VUEAMSGAoUVlBOX1NUQVRFX1VOQVBQUk9WRUQQBBIRCg1WUE5fU1RBVEVfT0ZGEAUSGAoUVlBOX1NUQVRFX0NPTk5FQ1RJTkcQBhIQCgxWUE5fU1RBVEVfT04QB0JFWkNnaXRodWIuY29tL21icm9zZW5iZXJnL25vZGVrZWVwL2ludGVybmFsL2dlbi9ub2Rla2VlcC92MTtub2Rla2VlcHYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
+  fileDesc("ChVub2Rla2VlcC92MS92cG4ucHJvdG8SC25vZGVrZWVwLnYxIg8KDUdldFZwblJlcXVlc3QiyQIKDkdldFZwblJlc3BvbnNlEiQKBXN0YXRlGAEgASgOMhUubm9kZWtlZXAudjEuVnBuU3RhdGUSDwoHbWFuYWdlZBgCIAEoCBIMCgRuYW1lGAMgASgJEg8KB2FkZHJlc3MYBCABKAkSDwoHYWNjb3VudBgFIAEoCRIPCgduZXR3b3JrGAYgASgJEjQKEHNpZ25faW5fZW5kX3RpbWUYByABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhQKDGhvbWVfYWRkcmVzcxgIIAEoCRIOCgZkb21haW4YCSABKAkSFQoNcm91dGVfYWxsb3dlZBgKIAEoCBITCgtuYW1lc19rbm93bhgLIAEoCBInCgdkZXZpY2VzGAwgAygLMhYubm9kZWtlZXAudjEuVnBuRGV2aWNlEg4KBnJ1bl9pZBgNIAEoCSKKAQoJVnBuRGV2aWNlEgwKBG5hbWUYASABKAkSDwoHYWRkcmVzcxgCIAEoCRIOCgZzeXN0ZW0YAyABKAkSDwoHYWNjb3VudBgEIAEoCRIOCgZvbmxpbmUYBSABKAgSLQoJbGFzdF90aW1lGAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCIUCgZTZXRWcG4SCgoCb24YASABKAgiCgoIUmVuZXdWcG4iCwoJUmVtb3ZlVnBuKsUBCghWcG5TdGF0ZRIZChVWUE5fU1RBVEVfVU5TUEVDSUZJRUQQABIVChFWUE5fU1RBVEVfTUlTU0lORxABEhQKEFZQTl9TVEFURV9CUk9LRU4QAhIYChRWUE5fU1RBVEVfU0lHTkVEX09VVBADEhgKFFZQTl9TVEFURV9VTkFQUFJPVkVEEAQSEQoNVlBOX1NUQVRFX09GRhAFEhgKFFZQTl9TVEFURV9DT05ORUNUSU5HEAYSEAoMVlBOX1NUQVRFX09OEAdCRVpDZ2l0aHViLmNvbS9tYnJvc2VuYmVyZy9ub2Rla2VlcC9pbnRlcm5hbC9nZW4vbm9kZWtlZXAvdjE7bm9kZWtlZXB2MWIGcHJvdG8z", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message nodekeep.v1.GetVpnRequest
@@ -97,7 +97,8 @@ export type GetVpnResponse = Message<"nodekeep.v1.GetVpnResponse"> & {
   routeAllowed: boolean;
 
   /**
-   * Whether devices of the VPN know the names of the apps when they are not at home.
+   * Whether devices of the VPN know the names of the apps when they are not at home, from
+   * the node or from the DNS provider.
    *
    * @generated from field: bool names_known = 11;
    */
@@ -109,6 +110,13 @@ export type GetVpnResponse = Message<"nodekeep.v1.GetVpnResponse"> & {
    * @generated from field: repeated nodekeep.v1.VpnDevice devices = 12;
    */
   devices: VpnDevice[];
+
+  /**
+   * The run that is changing the VPN now, such as one that waits for the sign-in.
+   *
+   * @generated from field: string run_id = 13;
+   */
+  runId: string;
 };
 
 /**

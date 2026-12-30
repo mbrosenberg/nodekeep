@@ -103,11 +103,24 @@ func (h *Host) install(args []string, yield func(string)) error {
 			delete(h.installed(), name)
 		}
 	}
+	if slices.Contains(args, "purge") {
+		if h.PurgeFails {
+			return errors.New("E: Could not get lock /var/lib/dpkg/lock-frontend")
+		}
+		delete(h.units, tailscaleService)
+		delete(h.installed(), tailscalePackage)
+		h.Tailscale.reset(false)
+	}
 	if !slices.Contains(args, "install") {
 		return nil
 	}
 	if slices.Contains(args, playbook.Package) {
 		h.installed()[playbook.Package] = "2.19.4-1"
+	}
+	if slices.Contains(args, tailscalePackage) {
+		h.installed()[tailscalePackage] = "1.106.6"
+		h.setUnit(tailscaleService, unit{"Tailscale node agent", "loaded", "enabled", "active", 0})
+		h.Tailscale.reset(true)
 	}
 	for _, arg := range args {
 		if strings.HasSuffix(arg, ".deb") {

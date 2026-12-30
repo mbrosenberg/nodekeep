@@ -146,10 +146,13 @@ type GetVpnResponse struct {
 	// Whether somebody has allowed the node, in the settings of Tailscale, to lead others to
 	// its address at home.
 	RouteAllowed bool `protobuf:"varint,10,opt,name=route_allowed,json=routeAllowed,proto3" json:"route_allowed,omitempty"`
-	// Whether devices of the VPN know the names of the apps when they are not at home.
+	// Whether devices of the VPN know the names of the apps when they are not at home, from
+	// the node or from the DNS provider.
 	NamesKnown bool `protobuf:"varint,11,opt,name=names_known,json=namesKnown,proto3" json:"names_known,omitempty"`
 	// The other devices. Those that are online come first.
-	Devices       []*VpnDevice `protobuf:"bytes,12,rep,name=devices,proto3" json:"devices,omitempty"`
+	Devices []*VpnDevice `protobuf:"bytes,12,rep,name=devices,proto3" json:"devices,omitempty"`
+	// The run that is changing the VPN now, such as one that waits for the sign-in.
+	RunId         string `protobuf:"bytes,13,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -266,6 +269,13 @@ func (x *GetVpnResponse) GetDevices() []*VpnDevice {
 		return x.Devices
 	}
 	return nil
+}
+
+func (x *GetVpnResponse) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
 }
 
 type VpnDevice struct {
@@ -480,7 +490,7 @@ var File_nodekeep_v1_vpn_proto protoreflect.FileDescriptor
 const file_nodekeep_v1_vpn_proto_rawDesc = "" +
 	"\n" +
 	"\x15nodekeep/v1/vpn.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x0f\n" +
-	"\rGetVpnRequest\"\xb1\x03\n" +
+	"\rGetVpnRequest\"\xc8\x03\n" +
 	"\x0eGetVpnResponse\x12+\n" +
 	"\x05state\x18\x01 \x01(\x0e2\x15.nodekeep.v1.VpnStateR\x05state\x12\x18\n" +
 	"\amanaged\x18\x02 \x01(\bR\amanaged\x12\x12\n" +
@@ -495,7 +505,8 @@ const file_nodekeep_v1_vpn_proto_rawDesc = "" +
 	" \x01(\bR\frouteAllowed\x12\x1f\n" +
 	"\vnames_known\x18\v \x01(\bR\n" +
 	"namesKnown\x120\n" +
-	"\adevices\x18\f \x03(\v2\x16.nodekeep.v1.VpnDeviceR\adevices\"\xbc\x01\n" +
+	"\adevices\x18\f \x03(\v2\x16.nodekeep.v1.VpnDeviceR\adevices\x12\x15\n" +
+	"\x06run_id\x18\r \x01(\tR\x05runId\"\xbc\x01\n" +
 	"\tVpnDevice\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\aaddress\x18\x02 \x01(\tR\aaddress\x12\x16\n" +

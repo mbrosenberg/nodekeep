@@ -635,17 +635,20 @@ func (e *Engine) lastChildren(parent *Run) []string {
 	return ids
 }
 
-// Locked reports whether a run in progress has one of the locks.
-func (e *Engine) Locked(locks ...string) bool {
+// Holder returns the ID of a run in progress that has one of the locks, or nothing.
+func (e *Engine) Holder(locks ...string) string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	for _, run := range e.running {
+	for id, run := range e.running {
 		if slices.ContainsFunc(locks, func(lock string) bool { return slices.Contains(run.plan.Locks, lock) }) {
-			return true
+			return id
 		}
 	}
-	return false
+	return ""
 }
+
+// Locked reports whether a run in progress has one of the locks.
+func (e *Engine) Locked(locks ...string) bool { return e.Holder(locks...) != "" }
 
 // Asking returns a run that waits for the user, or nil.
 func (e *Engine) Asking() *Run {

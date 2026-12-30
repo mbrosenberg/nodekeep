@@ -12,6 +12,7 @@ import (
 // nodeFiles are the files of a Debian that nobody has hardened yet.
 var nodeFiles = map[string]string{
 	"etc/hostname":                   "nodekeep\n",
+	"etc/os-release":                 "ID=debian\nVERSION_CODENAME=trixie\n",
 	"etc/hosts":                      "127.0.0.1\tlocalhost\n127.0.1.1\tnodekeep\n",
 	"etc/network/interfaces":         "auto lo\niface lo inet loopback\n\nallow-hotplug end0\niface end0 inet dhcp\n",
 	"proc/device-tree/model":         "Raspberry Pi 4 Model B Rev 1.5\x00",

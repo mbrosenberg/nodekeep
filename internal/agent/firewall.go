@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
@@ -191,7 +192,12 @@ func (s *service) HoldFirewall(ctx context.Context) error {
 
 // refreshNetwork brings the settings and the addresses into effect.
 func (s *service) refreshNetwork(ctx context.Context) error {
-	return errors.Join(s.Platform.Refresh(ctx), s.HoldFirewall(ctx))
+	err := errors.Join(s.Platform.Refresh(ctx), s.HoldFirewall(ctx))
+	// Nothing at home needs the VPN, and the agent tries this again soon.
+	if problem := s.holdVPN(ctx); problem != nil {
+		slog.Warn("cannot lead the VPN to the address of the node", "error", problem)
+	}
+	return err
 }
 
 func (s *service) GetFirewall(ctx context.Context, _ *connect.Request[nodekeepv1.GetFirewallRequest]) (*connect.Response[nodekeepv1.GetFirewallResponse], error) {
