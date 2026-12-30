@@ -75,6 +75,34 @@ Each address under **Routing** says who may open it: some groups, everyone with 
 
 Nobody else can set them, and an address without a sign-in never has them.
 
+## Single sign-on
+
+Many apps have users of their own, and can let another service sign them in with OpenID Connect. Turn it on under **Apps → the app → Configuration → Single sign-on**. People then use the passkey that they have for Nodekeep, and only those who can open the app can sign in to it.
+
+Nodekeep needs the callbacks: where people come back to after the sign-in. The documentation of the app has them, often as "redirect URI". Enter the path only, such as `/auth/callback`. It holds for each address of the app, also after a move to another domain. An app on a phone may use a scheme of its own, such as `photos.example:///callback`.
+
+The app gets three values. Write them into its Compose file, under the names that the app expects:
+
+| Variable | Content |
+| --- | --- |
+| `OIDC_ISSUER` | The address of the sign-in |
+| `OIDC_CLIENT_ID` | The name of the app there |
+| `OIDC_CLIENT_SECRET` | Its secret, which OpenBao keeps |
+
+```yaml
+    environment:
+      OAUTH_ISSUER_URL: ${OIDC_ISSUER}
+      OAUTH_CLIENT_ID: ${OIDC_CLIENT_ID}
+      OAUTH_CLIENT_SECRET: ${OIDC_CLIENT_SECRET}
+```
+
+Some apps only take them in their own settings. Copy the values from the page of the app then.
+
+- **Several steps in one.** If the Compose file of a new app has these variables, **Add app** asks for the callbacks at once.
+- **Groups.** An app that asks for the scope `groups` learns the groups of a person, and can give rights with them.
+- **Programs that cannot open a page**, such as the app on a phone, do not get past the sign-in of Nodekeep. Choose **Only the app asks for the sign-in** at the address of the app. Nodekeep then lets everyone through to the app, so its own sign-in has to be right.
+- **`Renew`** makes a new secret. The old one does not work any more.
+
 ## Update an app
 
 Every 12 hours, Nodekeep asks the registries whether there is a newer image. If there is, the app says so, and `Update` installs it. To look at once, run the job "New versions" under Automation. The same goes for the services under Platform.

@@ -15,6 +15,7 @@ import { Memory } from './memory'
 import { Power } from './power'
 import { accessOf, addressOf } from './routes'
 import { ContainerCounts } from './severity'
+import { SingleSignOn } from './sign-on'
 import { UpdateButton } from './update'
 import { useGroups } from './use-people'
 import { useWorkloads } from './use-workloads'
@@ -257,6 +258,7 @@ export function AppConfigurationPage() {
             {/* After a change, the form begins with the new version. */}
             <Settings key={app.version} app={app} />
           </Section>
+          <SingleSignOn key={app.signOn?.callbacks.join()} app={app} />
           <RemoveApp app={app} />
         </>
       )}

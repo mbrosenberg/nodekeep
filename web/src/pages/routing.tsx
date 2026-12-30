@@ -158,7 +158,7 @@ function AddressForm({ host, route, suggested, domain }: { host?: string; route?
         </Fields>
       )}
       <Section title="Address" note="Nodekeep creates its name at home and its certificate">
-        <RouteFields route={shown} onChange={setDraft} services={services} example={`${name}.${domain}`} />
+        <RouteFields route={shown} onChange={setDraft} services={services} example={`${name}.${domain}`} signOn={app.data?.app?.signOn !== undefined} />
       </Section>
       <div className="flex gap-3">
         <Button word="Cancel" onClick={() => void navigate({ to: '/routing' })} />

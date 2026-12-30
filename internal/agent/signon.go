@@ -16,6 +16,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
 	"github.com/mbrosenberg/nodekeep/internal/choices"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
+	"github.com/mbrosenberg/nodekeep/internal/text"
 )
 
 func (s *service) registerSignOn() {
@@ -196,7 +197,7 @@ func (s *service) planSetSignOn(ctx context.Context, user store.User, c *nodekee
 		plan.Warnings = append(plan.Warnings, "New values take the place of those that "+title+" has for another sign-in.")
 	}
 	if !a.gets() {
-		plan.Warnings = append(plan.Warnings, title+" does not use it yet. Write ${"+strings.Join(platform.SignOnNames, "}, ${")+"} in its Compose file.")
+		plan.Warnings = append(plan.Warnings, title+" does not use it yet. Write ${"+strings.Join(platform.SignOnNames, "}, ${")+"} in its Compose file, or enter the values in its own settings.")
 	}
 	plan.Warnings = append(plan.Warnings, signOnWarnings(a.settings, title)...)
 	return plan, nil
@@ -243,6 +244,9 @@ func (s *service) planRenewSignOn(ctx context.Context, user store.User, c *nodek
 	maps.Copy(values, platform.SignOnValues(a.settings, a.name, platform.RandomSecret()))
 	plan := s.planSignOn(user, a, "Renew the secret of the single sign-on of "+a.app.Title, a.signOn, values)
 	plan.Summary = a.app.Title + " has a new secret. Pocket ID does not accept the old one any more."
+	if !a.gets() {
+		plan.Warnings = append(plan.Warnings, "If you have entered the secret in the settings of "+a.app.Title+", enter the new one there.")
+	}
 	return plan, nil
 }
 
@@ -292,7 +296,9 @@ func (s *service) newIssuerStep(user store.User) change.Step {
 				err = s.startAgain(user, a)(ctx, run)
 			}
 			if err != nil {
-				run.Warn(name + " does not work with the new address of the sign-in: " + err.Error())
+				run.Warn(name + " does not work with the new address of the sign-in. " + text.Sentence(err.Error()))
+			} else if !a.gets() {
+				run.Warn("If you have entered the address of the sign-in in the settings of " + a.app.Title + ", change it there to " + a.settings.Issuer() + ".")
 			}
 		}
 		return ctx.Err()

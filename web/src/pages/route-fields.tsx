@@ -6,8 +6,17 @@ import { GroupChoice } from './group-choice'
 import { accessOptions, type RouteDraft } from './routes'
 import { useGroups } from './use-people'
 
+interface RouteFieldsProps {
+  route: RouteDraft
+  onChange: (route: RouteDraft) => void
+  services: AppService[]
+  example?: string
+  /** Whether the app has a single sign-on. */
+  signOn?: boolean
+}
+
 /** Where an address leads to, and who can open it. */
-export function RouteFields({ route, onChange, services, example }: { route: RouteDraft; onChange: (route: RouteDraft) => void; services: AppService[]; example?: string }) {
+export function RouteFields({ route, onChange, services, example, signOn }: RouteFieldsProps) {
   const change = (part: Partial<RouteDraft>) => onChange({ ...route, ...part })
   const groups = useGroups(route.access === Access.GROUPS)
   return (
@@ -26,6 +35,14 @@ export function RouteFields({ route, onChange, services, example }: { route: Rou
       {route.access === Access.GROUPS && <Load from={groups}>{({ groups }) => <GroupChoice groups={groups} chosen={route.groups} onChange={(groups) => change({ groups })} />}</Load>}
       <div className="card">
         <Toggle title="Reachable from the internet" text="Otherwise only from your home network." checked={route.internet} onChange={(internet) => change({ internet })} />
+        {signOn && route.access !== Access.PUBLIC && (
+          <Toggle
+            title="Only the app asks for the sign-in"
+            text="For programs that cannot open a page, such as the app on a phone. Nodekeep then lets everyone through to the app."
+            checked={route.appSignsIn}
+            onChange={(appSignsIn) => change({ appSignsIn })}
+          />
+        )}
         <Toggle title="The container speaks HTTPS itself" text="Only a few do. Its certificate is not checked." checked={route.https} onChange={(https) => change({ https })} />
       </div>
     </>

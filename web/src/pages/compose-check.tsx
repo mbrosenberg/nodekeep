@@ -3,6 +3,7 @@ import type { App, Composition } from '../gen/nodekeep/v1/app_pb'
 import { Icon } from '../ui/icons'
 import { Lines, Load, Note, Section } from '../ui/parts'
 import { useComposition } from './use-composition'
+import { signOnVariables } from './callbacks'
 import { Warnings } from './warnings'
 
 export function ComposeCheck({ app, compose }: { app: App; compose: string }) {
@@ -40,9 +41,15 @@ export function Findings({ composition, missing: tell = true, app }: FindingsPro
                 <Icon name="key" />
                 <span>
                   {variable.name} has no value yet.{' '}
-                  <Link to="/secrets/add" search={{ path: app && `apps/${app}`, name: variable.name }} className="link">
-                    Add it
-                  </Link>
+                  {app && signOnVariables.includes(variable.name) ? (
+                    <Link to="/apps/$name/configuration" params={{ name: app }} className="link">
+                      Turn on the single sign-on
+                    </Link>
+                  ) : (
+                    <Link to="/secrets/add" search={{ path: app && `apps/${app}`, name: variable.name }} className="link">
+                      Add it
+                    </Link>
+                  )}
                 </span>
               </p>
             ))}
