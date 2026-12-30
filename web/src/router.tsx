@@ -54,7 +54,7 @@ const routes = root.addChildren([
   createRoute({ getParentRoute: () => root, path: '/', component: OverviewPage, validateSearch: readSpan }),
   createRoute({ getParentRoute: () => root, path: '/apps', component: AppsPage }),
   createRoute({ getParentRoute: () => root, path: '/add-app', component: AddAppPage, validateSearch: (search: Record<string, unknown>) => ({ container: text(search.container) }) }),
-  createRoute({ getParentRoute: () => root, path: '/apps/$name', component: AppOverviewPage }),
+  createRoute({ getParentRoute: () => root, path: '/apps/$name', component: AppOverviewPage, validateSearch: readSpan }),
   createRoute({ getParentRoute: () => root, path: '/apps/$name/configuration', component: AppConfigurationPage }),
   createRoute({ getParentRoute: () => root, path: '/apps/$name/compose', component: ComposePage, validateSearch: (search: Record<string, unknown>) => ({ repository: flag(search.repository) }) }),
   createRoute({ getParentRoute: () => root, path: '/apps/$name/logs', component: AppLogsPage, validateSearch: readLogFilter }),

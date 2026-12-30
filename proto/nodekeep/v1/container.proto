@@ -85,10 +85,11 @@ enum EnvironmentOrigin {
 }
 
 message ListSamplesRequest {
-  // Name of a container, or empty for the node.
-  string container = 1;
+  reserved 1;
   // How far back, up to 30. One day without it.
   int32 days = 2;
+  // Names of containers, whose use is added up. Without any, it is about the node.
+  repeated string containers = 3;
 }
 
 message ListSamplesResponse {
@@ -97,7 +98,7 @@ message ListSamplesResponse {
   repeated Sample samples = 1;
 }
 
-// Sample is the use of the node or of a container at one time.
+// Sample is the use of the node or of containers at one time.
 message Sample {
   google.protobuf.Timestamp time = 1;
   // Of one core for a container, and of all cores for the node.

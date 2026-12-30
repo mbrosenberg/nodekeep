@@ -6,6 +6,8 @@ package metrics
 import (
 	"context"
 	"log/slog"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -113,14 +115,29 @@ func (r *Recorder) save() {
 // take returns the use of now.
 func (r *Recorder) take(ctx context.Context) use {
 	now := time.Now()
-	fresh := use{}
-	if status, err := r.Host.Collect(ctx); err == nil {
-		fresh[""] = Sample{now, float32(status.CPUPercent), status.Memory.Total - status.Memory.Available}
-	}
+	status, err := r.Host.Collect(ctx)
 	// Docker may not run, or not be installed yet.
 	containers, _ := r.Docker.Containers(ctx)
+	fresh := r.used(now, containers)
+	if err == nil {
+		fresh[""] = Sample{now, float32(status.CPUPercent), status.Memory.Total - status.Memory.Available}
+	}
+	return fresh
+}
+
+// used returns the use of containers.
+func (r *Recorder) used(now time.Time, containers []docker.Container) use {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	fresh := use{}
 	for _, container := range containers {
 		if container.CPUPercent == nil && container.MemoryBytes == nil {
+			// Docker was too slow to say it. A missing sample would look as if an app with
+			// several containers had suddenly used less.
+			if series := r.samples[container.Name]; container.State == "running" && len(series) > 0 {
+				last := series[len(series)-1]
+				fresh[container.Name] = Sample{now, last.CPU, last.Memory}
+			}
 			continue
 		}
 		sample := Sample{Time: now}
@@ -204,23 +221,38 @@ func (r *Recorder) remember(average record) {
 	}
 }
 
-// Of returns how much a container has used in the last time, or the node if name is empty, the
-// oldest first. Over more than a day, these are averages.
-func (r *Recorder) Of(name string, last time.Duration) []Sample {
+// Of returns how much some containers have used together in the last time, or the node without
+// names, the oldest first. Over more than a day, these are averages.
+func (r *Recorder) Of(last time.Duration, names ...string) []Sample {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	samples, from := r.samples[name], time.Now().Add(-last)
+	samples, averages, from := together(r.samples, names), together(r.averages, names), time.Now().Add(-last)
 	if last > Day && len(samples) > 0 {
 		samples = samples[len(samples)-1:] // The use of now.
 	}
 	var found []Sample
-	for _, sample := range r.averages[name] {
+	for _, sample := range averages {
 		// The agent forgets the samples of the day when it restarts, but not the averages.
 		if sample.Time.After(from) && (len(samples) == 0 || sample.Time.Before(samples[0].Time)) {
 			found = append(found, sample)
 		}
 	}
 	return append(found, samples...)
+}
+
+// together adds up the series of some containers. Without names, it returns that of the node.
+func together(all map[string][]Sample, names []string) []Sample {
+	if len(names) == 0 {
+		return all[""]
+	}
+	sums := map[int64]Sample{}
+	for _, name := range names {
+		for _, sample := range all[name] {
+			at := sample.Time.UnixNano() // Samples of different containers that belong together have the same time.
+			sums[at] = Sample{sample.Time, sums[at].CPU + sample.CPU, sums[at].Memory + sample.Memory}
+		}
+	}
+	return slices.SortedFunc(maps.Values(sums), func(a, b Sample) int { return a.Time.Compare(b.Time) })
 }
 
 // Merge returns the average of each step of time, and the newest sample as it is. The steps do

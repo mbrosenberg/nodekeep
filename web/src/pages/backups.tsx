@@ -1,8 +1,9 @@
-import type { BackupItem, GetBackupsResponse, SecondBackupPlace } from '../gen/nodekeep/v1/backup_pb'
+import type { GetBackupsResponse, SecondBackupPlace } from '../gen/nodekeep/v1/backup_pb'
 import { Actions, ButtonLink, ChangeButton } from '../ui/action'
 import { bytes, count, sum, when } from '../ui/format'
 import { Columns, Empty, Facts, Load, Note, Page, Section, Status, Table } from '../ui/parts'
 import { BackupTargetForm } from './backup-target'
+import { BackupTime } from './last-backup'
 import { newestOf, testedOf, useBackups } from './use-backups'
 
 export function BackupsPage() {
@@ -47,7 +48,7 @@ function Backups({ backups }: { backups: GetBackupsResponse }) {
                 </>
               ),
             },
-            { title: 'Last backup', cell: (item) => <Last item={item} /> },
+            { title: 'Last backup', cell: (item) => <BackupTime item={item} /> },
             { title: 'Size', wide: true, cell: (item) => (item.backups[0] ? bytes(item.backups[0].sizeBytes) : '') },
             {
               title: '',
@@ -62,21 +63,6 @@ function Backups({ backups }: { backups: GetBackupsResponse }) {
         />
       </Columns>
     </Page>
-  )
-}
-
-function Last({ item }: { item: BackupItem }) {
-  const time = item.backups[0]?.createTime
-  return (
-    <>
-      {time ? when(time) : !item.problem && <Status tone="high">None yet</Status>}
-      {item.problem && (
-        <>
-          <Status tone="critical">{`Failed${item.problemTime ? ` ${when(item.problemTime)}` : ''}`}</Status>
-          <span className="text-muted block font-sans break-words">{item.problem}</span>
-        </>
-      )}
-    </>
   )
 }
 

@@ -12,12 +12,14 @@ import { Difference, Facts, Lines, Load, LongName, Note, Page, Section, Status, 
 import { usePropose } from '../ui/propose'
 import { ContainerName, ContainerStatus } from './container-name'
 import { stateOfAll } from './container-state'
+import { LastBackup } from './last-backup'
 import { Memory } from './memory'
 import { Power } from './power'
 import { accessOf, addressOf } from './routes'
 import { PlaceRisk } from './severity'
 import { SingleSignOn } from './sign-on'
 import { CheckVersions, UpdateButton } from './update'
+import { Usage } from './usage'
 import { useApp } from './use-app'
 import { useGroups } from './use-people'
 import { useWorkloads } from './use-workloads'
@@ -38,6 +40,7 @@ function AppPage({ children }: { children: (shown: Shown) => ReactNode }) {
         const state = workload && stateOfAll(workload)
         const containers = workload?.containers.map(({ name }) => name)
         const route = app.routes[0]
+        const power = workload && { subject: app.title, workload: name, containers: workload.containers, canStop: workload.canStop }
         return (
           <Page
             title={app.title}
@@ -47,9 +50,14 @@ function AppPage({ children }: { children: (shown: Shown) => ReactNode }) {
             actions={
               <>
                 {containers && <UpdateButton subject={app.title} workload={name} containers={containers} />}
-                {containers && <CheckVersions containers={containers} />}
-                {workload && <Power subject={app.title} workload={name} containers={workload.containers} canStop={workload.canStop} />}
+                {power && <Power part="first" {...power} />}
                 {route && <ServerLink word="Open" href={addressOf(route.host)} label={`Open ${app.title}`} away />}
+              </>
+            }
+            more={
+              <>
+                {containers && <CheckVersions containers={containers} />}
+                {power && <Power part="others" {...power} />}
               </>
             }
           >
@@ -80,7 +88,7 @@ function Containers({ workload }: { workload: Workload }) {
       columns={[
         { title: 'Container', cell: (container) => <ContainerName managed container={container} /> },
         { title: 'State', cell: (container) => <ContainerStatus container={container} /> },
-        { title: 'Vulnerabilities', wide: true, cell: (container) => <PlaceRisk name={container.name} where={`container/${container.name}`} /> },
+        { title: 'Vulnerabilities', cell: (container) => <PlaceRisk brief name={container.name} where={`container/${container.name}`} /> },
         {
           title: 'Memory',
           wide: true,
@@ -97,6 +105,11 @@ function Containers({ workload }: { workload: Workload }) {
       ]}
     />
   )
+}
+
+/** Several containers have a limit each, and none together. */
+function AppUsage({ containers }: { containers: Container[] }) {
+  return <Usage containers={containers.map(({ name }) => name)} limit={containers.length === 1 ? containers[0]?.memoryLimitBytes : undefined} />
 }
 
 function Addresses({ app }: { app: App }) {
@@ -150,6 +163,8 @@ export function AppOverviewPage() {
               <Containers workload={workload} />
             </Section>
           )}
+          <LastBackup name={app.name} title={app.title} />
+          {workload && workload.containers.length > 0 && <AppUsage containers={workload.containers} />}
           {app.composition && app.composition.warnings.length > 0 && (
             <Section title="What to know">
               <Lines>

@@ -32,6 +32,7 @@ function ContainerPage({ children }: { children: (shown: Shown) => ReactNode }) 
         const { container, workload, workloadTitle, platform, canStop } = shown
         const state = stateOf(container)
         const app = workload && !platform
+        const power = { single: true, subject: name, workload, containers: [container], canStop }
         return (
           <Page
             title={name}
@@ -46,8 +47,13 @@ function ContainerPage({ children }: { children: (shown: Shown) => ReactNode }) 
               <>
                 {workload && <UpdateButton subject={name} workload={workload} containers={[name]} service={platform ? undefined : shown.service} />}
                 {!workload && <ButtonLink word="Take over" to="/add-app" search={{ container: name }} />}
+                <Power part="first" {...power} />
+              </>
+            }
+            more={
+              <>
                 <ChangeButton word="Scan" subject={name} change={{ case: 'scan', value: { targets: [container.image] } }} />
-                <Power single subject={name} workload={workload} containers={[container]} canStop={canStop} />
+                <Power part="others" {...power} />
               </>
             }
           >
@@ -108,7 +114,7 @@ function Overview({ shown }: { shown: Shown }) {
   return (
     <>
       <Problem shown={shown} />
-      <Usage container={container.name} limit={container.memoryLimitBytes} />
+      <Usage containers={[container.name]} limit={container.memoryLimitBytes} />
       <div className="grid items-start gap-x-8 gap-y-6 md:grid-cols-2">
         <Section title="Runtime">
           <Facts

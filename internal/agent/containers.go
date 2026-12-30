@@ -152,7 +152,7 @@ const maxSamples = 300
 
 func (s *service) ListSamples(_ context.Context, req *connect.Request[nodekeepv1.ListSamplesRequest]) (*connect.Response[nodekeepv1.ListSamplesResponse], error) {
 	last := time.Duration(min(max(1, req.Msg.GetDays()), 30)) * metrics.Day
-	samples := s.Metrics.Of(req.Msg.GetContainer(), last)
+	samples := s.Metrics.Of(last, req.Msg.GetContainers()...)
 	if len(samples) > maxSamples {
 		samples = metrics.Merge(samples, last/maxSamples)
 	}

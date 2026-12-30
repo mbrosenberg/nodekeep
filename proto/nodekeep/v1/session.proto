@@ -85,4 +85,6 @@ message GetLoadResponse {
   uint64 disk_total_bytes = 5;
   // Of the processor. Absent if it has no sensor.
   optional double temperature_celsius = 6;
+  // From which part of the processor, the memory, or the disk on it is nearly full, such as 0.9.
+  double nearly_full = 7;
 }

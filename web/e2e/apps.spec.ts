@@ -172,6 +172,37 @@ test('connects GitHub, and adds an app from a private repository', async ({ page
   await ended(page, 'Remove TOKEN of GitHub')
 })
 
+test('shows how busy an app was, and whether its last backup works', async ({ page }) => {
+  await signIn(page, '/apps/photos')
+  const load = page.getByRole('region', { name: 'Load' })
+  await load.getByRole('button', { name: '7 days' }).click()
+  await expect(page).toHaveURL('/apps/photos?days=7')
+  await expect(load.getByRole('img', { name: /^CPU, of one core: now .*, highest 23.5 %$/ })).toBeVisible()
+  await expect(load.getByRole('img', { name: /^Memory: now / })).toBeVisible()
+
+  const backup = page.getByRole('region', { name: 'Last backup' })
+  const item = { name: 'photos', title: 'Photos', present: true }
+  const time = '2026-01-02T03:04:05Z'
+  let backups: object = { items: [item] }
+  await page.route('**/GetBackups', (route) => route.fulfill({ json: backups }))
+  await page.reload()
+  await expect(backup.getByRole('link', { name: 'Add a place for backups' })).toBeVisible()
+  await expect(backup.getByRole('button')).toHaveCount(0)
+
+  backups = { target: { title: 'a disk' }, items: [{ ...item, problem: 'The disk is not there.', problemTime: time, backups: [{ id: 'one', createTime: time, testTime: time }] }] }
+  await page.reload()
+  await expect(backup).toContainText(/Failed.*The disk is not there\./)
+  await expect(backup).toContainText('Restored and compared')
+  await expect(backup.getByRole('button', { name: 'Back up Photos' })).toBeVisible()
+
+  backups = { target: { title: 'a disk' }, items: [{ ...item, overdue: true, backups: [{ id: 'one', createTime: time, testTime: time, testProblem: 'A file is missing.' }] }] }
+  await page.reload()
+  await expect(backup).toContainText('Too old')
+  await expect(backup).toContainText('Failed: A file is missing.')
+  await backup.getByRole('link', { name: 'Restore Photos' }).click()
+  await expect(page).toHaveURL('/backups/photos')
+})
+
 test('says what is wrong with a Compose file', async ({ page }) => {
   await signIn(page, '/apps/photos/compose')
   const file = page.getByRole('textbox', { name: 'compose.yaml' })

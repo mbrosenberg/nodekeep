@@ -198,7 +198,7 @@ Every minute, the agent looks for what the user does not know yet:
 - a job that has failed, or something that has had no new backup for long. That is after the job for the backups has missed its time three times, but not before two days, or after a week without the job.
 - a certificate that ends in less than two weeks, although Traefik should have renewed it, or a sign-in of the VPN that ends soon
 - a new vulnerability with a patch
-- a full disk
+- a disk that is nearly full. The web interface warns of it from the same limit on.
 - a new version of Nodekeep
 
 It sends each of these once, as a push message through [ntfy](https://ntfy.sh) or by email, always over an encrypted connection to the mail server. A message that nobody takes comes again later. The tokens and passwords for this are in OpenBao.
@@ -207,11 +207,21 @@ It sends each of these once, as a push message through [ntfy](https://ntfy.sh) o
 
 Nodekeep asks GitHub for the newest release every hour, and every page offers it. An update is a plan like any other, and has three steps:
 
-1. The agent downloads the archive, compares its checksum, and starts the new program once, to ask it for its version.
+1. The agent downloads the archive, checks its signature, and starts the new program once, to ask it for its version.
 2. `deploy/update.sh` of the new release, which systemd runs on its own, stops the agent, keeps its programs and its database, and starts the new agent. If that one does not run, the script brings back both.
 3. The new agent goes on with the same run, and brings the platform to its version. If this fails, the script brings back everything as well.
 
 Whoever replaces only the agent, for example with the installer, gets the third step by itself.
+
+There is no key for the signature that somebody could steal. GitHub vouches for each run of a workflow, and [Sigstore](https://www.sigstore.dev) gives the run a certificate for some minutes and writes the signature into a public log. The agent takes a release only if
+
+- the certificate is for `release.yml` of this repository, by its name and its number, on the branch `main` or on the tag of the version,
+- the signature is for an archive with exactly this content and this name, so that an old release cannot pass for a new one, and
+- the program inside says that it has the version.
+
+The keys of Sigstore change over time. The agent gets them once a day, when it needs them, and goes on for some days with those that it has. Without them, it installs nothing.
+
+The release workflow has a job for each step. The jobs that run code of the repository can neither sign nor publish. Before a release appears, one of them installs it with the code of the agent, and with the one of the release before. So no node ever finds one that it has to refuse.
 
 ## The node itself
 

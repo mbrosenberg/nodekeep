@@ -19,14 +19,19 @@ export interface Powered {
   canStop: boolean
 }
 
-/** What restarts, stops, and starts a workload or one of its containers. */
+/** What starts, restarts, and stops a workload or one of its containers. The most important comes first. */
 export function powerOf({ workload, containers, single, canStop }: Powered): Offer[] {
   const target = { workload, container: single ? (containers[0]?.name ?? '') : '' }
   const running = containers.some(runs)
   const offers: Offer[] = []
   if (running) offers.push({ word: 'Restart', change: { case: 'restart', value: target } })
   if (running && canStop) offers.push({ word: 'Stop', change: { case: 'stop', value: target } })
-  if (!containers.every(runs)) offers.push({ word: 'Start', change: { case: 'start', value: target } })
+  if (!containers.every(runs)) {
+    const start: Offer = { word: 'Start', change: { case: 'start', value: target } }
+    // Others can have stopped because they have done their job.
+    if (containers.some(({ failed }) => failed)) offers.unshift(start)
+    else offers.push(start)
+  }
   return offers
 }
 
