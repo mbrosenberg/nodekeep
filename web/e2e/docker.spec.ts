@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, type Page, test } from '@playwright/test'
 import { agree, ended, ok, signIn } from './node'
 
 test('removes an image that nobody needs', async ({ page }) => {
@@ -31,6 +31,30 @@ test('changes a file of a volume, and takes it back', async ({ page }) => {
   await ended(page, 'Save settings.json in photos_data')
   await page.getByRole('button', { name: 'Undo' }).click()
   await ended(page, 'Undo: Save settings.json in photos_data')
+})
+
+test('does not save a file over a newer version', async ({ page, context }) => {
+  const open = async (page: Page, days: string) => {
+    await page.goto('/docker/volumes/photos_data')
+    await page.getByRole('button', { name: 'Show settings.json' }).click()
+    await ended(page, 'Show settings.json of photos_data')
+    await page.getByRole('link', { name: 'Change' }).click()
+    const content = page.getByRole('textbox', { name: 'Content' })
+    await content.fill((await content.inputValue()).replace('30', days))
+    return content
+  }
+  await signIn(page, '/docker/volumes')
+  const content = await open(page, '60')
+  const other = await context.newPage()
+  await open(other, '90')
+  await other.getByRole('button', { name: 'Save' }).click()
+  await ended(other, 'Save settings.json in photos_data')
+
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByText('The file has changed in the meantime. Open it again.')).toBeVisible()
+  await expect(content).toHaveValue(/"trash_days": 60/)
+  await other.getByRole('button', { name: 'Undo' }).click()
+  await ended(other, 'Undo: Save settings.json in photos_data')
 })
 
 test('adds and removes a file', async ({ page }) => {

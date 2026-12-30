@@ -108,7 +108,10 @@ func TestVolumeFiles(t *testing.T) {
 		return string(content)
 	}
 	before := read("settings.json")
-	run = b.must(change(&nodekeepv1.ChangeFile{Path: "settings.json", To: &nodekeepv1.ChangeFile_Content{Content: []byte("{}")}}))
+	if got := b.refused(change(&nodekeepv1.ChangeFile{Path: "settings.json", Version: "older", To: &nodekeepv1.ChangeFile_Content{Content: []byte("{}")}})); !strings.Contains(got, "Open it again") {
+		t.Errorf("a file that has changed: %q", got)
+	}
+	run = b.must(change(&nodekeepv1.ChangeFile{Path: "settings.json", Version: result.Msg.GetVersion(), To: &nodekeepv1.ChangeFile_Content{Content: []byte("{}")}}))
 	if read("settings.json") != "{}" {
 		t.Error("the file has not changed")
 	}

@@ -2748,7 +2748,9 @@ type GetRunResultResponse struct {
 	// The file whose content the value is, if it is one.
 	File *VolumePath `protobuf:"bytes,4,opt,name=file,proto3" json:"file,omitempty"`
 	// Whether the value is an address to open, which a phone can scan.
-	Link          bool `protobuf:"varint,5,opt,name=link,proto3" json:"link,omitempty"`
+	Link bool `protobuf:"varint,5,opt,name=link,proto3" json:"link,omitempty"`
+	// Which version of the file the value is. ChangeFile takes it.
+	Version       string `protobuf:"bytes,6,opt,name=version,proto3" json:"version,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2816,6 +2818,13 @@ func (x *GetRunResultResponse) GetLink() bool {
 		return x.Link
 	}
 	return false
+}
+
+func (x *GetRunResultResponse) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
 }
 
 // VolumePath is a file in a volume.
@@ -3124,13 +3133,14 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\x05level\x18\x02 \x01(\x0e2\x15.nodekeep.v1.LogLevelR\x05level\x12\x12\n" +
 	"\x04text\x18\x03 \x01(\tR\x04text\",\n" +
 	"\x13GetRunResultRequest\x12\x15\n" +
-	"\x06run_id\x18\x01 \x01(\tR\x05runId\"\x9c\x01\n" +
+	"\x06run_id\x18\x01 \x01(\tR\x05runId\"\xb6\x01\n" +
 	"\x14GetRunResultResponse\x12\x14\n" +
 	"\x05label\x18\x01 \x01(\tR\x05label\x12\x19\n" +
 	"\x05value\x18\x02 \x01(\tB\x03\x80\x01\x01R\x05value\x12\x12\n" +
 	"\x04hint\x18\x03 \x01(\tR\x04hint\x12+\n" +
 	"\x04file\x18\x04 \x01(\v2\x17.nodekeep.v1.VolumePathR\x04file\x12\x12\n" +
-	"\x04link\x18\x05 \x01(\bR\x04link\"8\n" +
+	"\x04link\x18\x05 \x01(\bR\x04link\x12\x18\n" +
+	"\aversion\x18\x06 \x01(\tR\aversion\"8\n" +
 	"\n" +
 	"VolumePath\x12\x16\n" +
 	"\x06volume\x18\x01 \x01(\tR\x06volume\x12\x12\n" +
