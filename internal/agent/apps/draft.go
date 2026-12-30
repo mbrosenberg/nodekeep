@@ -167,23 +167,18 @@ func composeFor(name, image string, volumes []string) string {
 
 // FromRepository makes a draft from a repository on GitHub.
 func (a *Apps) FromRepository(ctx context.Context, name string) (Draft, error) {
-	repository, err := a.GitHub.Repository(ctx, name)
+	source, release, err := a.newest(ctx, name)
 	if err != nil {
 		return Draft{}, err
 	}
-	release, err := a.GitHub.LatestRelease(ctx, name)
-	if err != nil {
-		return Draft{}, err
-	}
-	source := Source{Repository: name, Ref: cmp.Or(release, repository.DefaultBranch)}
 	files, err := a.GitHub.Files(ctx, name, source.Ref)
 	if err != nil {
 		return Draft{}, err
 	}
 	d := draft(path.Base(name))
 	d.App.Source = source
-	found := slices.IndexFunc(composeNames, func(name string) bool { return slices.Contains(files, name) })
-	if found < 0 {
+	file := composeIn(files)
+	if file == "" {
 		if !slices.Contains(files, "Dockerfile") {
 			return Draft{}, fault.Newf("%s has neither a Compose file nor a Dockerfile", name)
 		}
@@ -199,46 +194,77 @@ func (a *Apps) FromRepository(ctx context.Context, name string) (Draft, error) {
 		d.Service, d.App.Compose, d.Workflow = d.Name, composeFor(d.Name, image, nil), workflow
 		return d, nil
 	}
-	content, err := a.GitHub.File(ctx, name, composeNames[found], source.Ref)
+	content, err := a.GitHub.File(ctx, name, file, source.Ref)
 	if err != nil {
 		return Draft{}, err
 	}
-	file, err := Parse(content)
+	parsed, err := Parse(content)
 	if err != nil {
-		return Draft{}, fault.Newf("%s: %w", composeNames[found], err)
+		return Draft{}, fault.Newf("%s: %w", file, err)
 	}
 	d.App.Compose = content
-	if building := file.building(); len(building) > 0 {
-		// GitHub has built the images, and the node builds none.
-		var unnamed []string
-		for _, service := range building {
-			image := file.image(service)
-			if other, err := a.published(ctx, name, image); err != nil {
-				return Draft{}, err
-			} else if !other {
-				unnamed = append(unnamed, service)
-			} else if err := file.SetImage(service, image); err != nil {
+	if len(parsed.building()) > 0 {
+		images, built, err := a.imagesFor(ctx, name, release, parsed)
+		if err != nil {
+			return Draft{}, err
+		}
+		if !built {
+			d.Workflow = workflow
+		}
+		for service, image := range images {
+			if err := parsed.SetImage(service, image); err != nil {
 				return Draft{}, err
 			}
 		}
-		if len(unnamed) > 0 {
-			image, built, err := a.builtImage(ctx, name, release)
-			if err != nil {
-				return Draft{}, err
-			}
-			if !built {
-				d.Workflow = workflow
-			}
-			for _, service := range unnamed {
-				if err := file.SetImage(service, image); err != nil {
-					return Draft{}, err
-				}
-			}
-		}
-		d.App.Compose = file.String()
+		d.App.Compose = parsed.String()
 	}
-	a.findPort(ctx, &d, file)
+	a.findPort(ctx, &d, parsed)
 	return d, nil
+}
+
+// composeIn returns the name of the Compose file among those at the top of a repository, or an
+// empty text.
+func composeIn(files []string) string {
+	for _, name := range composeNames {
+		if slices.Contains(files, name) {
+			return name
+		}
+	}
+	return ""
+}
+
+// newest returns the latest release of a repository as a source, or else its default branch.
+// release is empty if there is none.
+func (a *Apps) newest(ctx context.Context, name string) (source Source, release string, err error) {
+	release, err = a.GitHub.LatestRelease(ctx, name)
+	if err != nil || release != "" {
+		return Source{Repository: name, Ref: release}, release, err
+	}
+	repository, err := a.GitHub.Repository(ctx, name)
+	return Source{Repository: name, Ref: repository.DefaultBranch}, "", err
+}
+
+// imagesFor returns the images of the services that a Compose file builds. GitHub has built
+// them, and the node builds none. built is false if there is no image of the repository yet.
+func (a *Apps) imagesFor(ctx context.Context, repository, release string, file *File) (images map[string]string, built bool, err error) {
+	images, built = map[string]string{}, true
+	var unnamed []string
+	for _, service := range file.building() {
+		images[service] = file.image(service)
+		if other, err := a.published(ctx, repository, images[service]); err != nil {
+			return nil, false, err
+		} else if !other {
+			unnamed = append(unnamed, service)
+		}
+	}
+	if len(unnamed) == 0 {
+		return images, true, nil
+	}
+	image, built, err := a.builtImage(ctx, repository, release)
+	for _, service := range unnamed {
+		images[service] = image
+	}
+	return images, built, err
 }
 
 // building returns the services whose image Compose would build.

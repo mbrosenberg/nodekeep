@@ -1,7 +1,8 @@
 import { Link, useParams } from '@tanstack/react-router'
-import { type FormEvent, useState } from 'react'
+import type { FormEvent } from 'react'
 import type { Group, ListPeopleResponse, Person } from '../gen/nodekeep/v1/people_pb'
 import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
+import { useDraft } from '../ui/draft'
 import { Fields, TextField, Toggle } from '../ui/form'
 import { dayOf } from '../ui/format'
 import { Columns, Load, Note, Page, Section, Status, Table } from '../ui/parts'
@@ -75,8 +76,8 @@ const opens = ({ admins, hosts }: Group) => {
 }
 
 function Groups({ data: { people, groups } }: { data: ListPeopleResponse }) {
-  const [title, setTitle] = useState('')
-  const propose = usePropose()
+  const { draft: { title }, change, savedBy } = useDraft('group', { title: '' })
+  const propose = usePropose(undefined, savedBy)
   const add = (event: FormEvent) => {
     event.preventDefault()
     propose.mutate({ case: 'addGroup', value: { title } })
@@ -97,7 +98,7 @@ function Groups({ data: { people, groups } }: { data: ListPeopleResponse }) {
       />
       <form aria-label="Add group" onSubmit={add} className="flex flex-wrap items-end gap-3">
         <div className="w-full max-w-xs">
-          <TextField title="Name of a new group" value={title} onChange={setTitle} placeholder="Friends" required />
+          <TextField title="Name of a new group" value={title} onChange={(title) => change({ title })} placeholder="Friends" required />
         </div>
         <Button word="Add group" submit disabled={propose.isPending} />
       </form>
@@ -140,31 +141,29 @@ export function PersonPage() {
 }
 
 function PersonForm({ person, groups }: { person?: Person; groups: Group[] }) {
-  const [name, setName] = useState(person?.name ?? '')
-  const [email, setEmail] = useState(person?.email ?? '')
-  const [username, setUsername] = useState('')
-  const [chosen, setChosen] = useState(person?.groups ?? [])
-  const [blocked, setBlocked] = useState(person?.blocked ?? false)
-  const { propose, cancel } = useForm({ to: '/people' })
+  const { draft, change, savedBy } = useDraft('person', { name: person?.name ?? '', email: person?.email ?? '', username: '', groups: person?.groups ?? [], blocked: person?.blocked ?? false })
+  const { propose, cancel } = useForm({ to: '/people' }, savedBy)
+  // Somebody may have removed a group.
+  const chosen = draft.groups.filter((name) => groups.some((group) => group.name === name))
   const save = (event: FormEvent) => {
     event.preventDefault()
-    propose.mutate({ case: 'savePerson', value: { person: { id: person?.id, name, email, username, groups: chosen, blocked } } })
+    propose.mutate({ case: 'savePerson', value: { person: { id: person?.id, ...draft, groups: chosen } } })
   }
   return (
     <form onSubmit={save} className="flex flex-col gap-6">
       <Section title="Person">
         <Fields>
-          <TextField title="Name" value={name} onChange={setName} required />
-          <TextField title="Email address" value={email} onChange={setEmail} hint="Some apps recognize people by it" />
-          {!person && <TextField title="User name" value={username} onChange={setUsername} hint="Leave it empty, and it is made from the name. It cannot change later." />}
+          <TextField title="Name" value={draft.name} onChange={(name) => change({ name })} required />
+          <TextField title="Email address" value={draft.email} onChange={(email) => change({ email })} hint="Some apps recognize people by it" />
+          {!person && <TextField title="User name" value={draft.username} onChange={(username) => change({ username })} hint="Leave it empty, and it is made from the name. It cannot change later." />}
         </Fields>
       </Section>
       <Section title="Groups">
-        <GroupChoice groups={groups} chosen={chosen} onChange={setChosen} text={opens} />
+        <GroupChoice groups={groups} chosen={chosen} onChange={(groups) => change({ groups })} text={opens} />
       </Section>
       {person && (
         <div className="card">
-          <Toggle title="Blocked" text="Cannot sign in, and is signed out everywhere." checked={blocked} onChange={setBlocked} />
+          <Toggle title="Blocked" text="Cannot sign in, and is signed out everywhere." checked={draft.blocked} onChange={(blocked) => change({ blocked })} />
         </div>
       )}
       <div className="flex gap-3">

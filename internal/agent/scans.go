@@ -96,6 +96,21 @@ func (s *service) planScan(ctx context.Context, _ store.User, c *nodekeepv1.Chan
 	step("Look for new packages", node, func(ctx context.Context, _ *target, run *change.Run) error {
 		return s.findUpgrades(ctx, run.Log)
 	})
+	// They come before the images, whose release notes matter less if GitHub answers only a few
+	// requests.
+	if sources := appsOf(images); len(sources) > 0 {
+		plan.Topics = append(plan.Topics, nodekeepv1.Topic_TOPIC_WORKLOADS)
+		plan.Steps = append(plan.Steps, change.Step{Title: "Look for new Compose files", Do: func(ctx context.Context, run *change.Run) error {
+			for _, name := range sources {
+				if err := s.findUpstream(ctx, name, run); ctx.Err() != nil {
+					return ctx.Err()
+				} else if err != nil {
+					run.Warn(titleOf(name) + ": " + err.Error())
+				}
+			}
+			return nil
+		}})
+	}
 	step("Look for new images", images, func(ctx context.Context, target *target, run *change.Run) error {
 		return s.findImage(ctx, target, !request.GetVersionsOnly(), run)
 	})
@@ -122,7 +137,7 @@ func (s *service) planScan(ctx context.Context, _ store.User, c *nodekeepv1.Chan
 // endScan stores that everything was scanned, and forgets images that are gone for long.
 func (s *service) endScan(ctx context.Context) error {
 	now := time.Now().UTC()
-	for _, kind := range []string{factReport, factDetails, factNewer, factNews, factAnnounced, factSeen} {
+	for _, kind := range []string{factReport, factDetails, factNewer, factNews, factAnnounced, factSeen, factUpstream} {
 		if err := s.Store.ForgetFacts(ctx, kind, now.Add(-copyLifetime)); err != nil {
 			return err
 		}
@@ -234,9 +249,22 @@ func (s *service) findImage(ctx context.Context, target *target, again bool, run
 			}
 		}
 	}
-	if before.Digest == newer.Digest && before.Findings != nil && !again {
-		newer.Findings = before.Findings
-		return s.Store.SaveFact(ctx, factNewer, target.version(), newer)
+	if before.Digest == newer.Digest {
+		newer.Notes = before.Notes
+		if before.Findings != nil && !again {
+			newer.Findings = before.Findings
+			return s.Store.SaveFact(ctx, factNewer, target.version(), newer)
+		}
+	}
+	if newer.Notes == "" {
+		notes, err := s.Apps.Notes(ctx, newer.Image)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err != nil { // The version matters more. The next scan for vulnerabilities asks again.
+			run.Log("Nodekeep cannot find out what is new in " + newer.Image + ": " + err.Error())
+		}
+		newer.Notes = notes
 	}
 	run.Log("Scan " + newer.Image)
 	var report scan.Report
@@ -256,6 +284,20 @@ func (s *service) findImage(ctx context.Context, target *target, again bool, run
 		newer.Findings = append([]scan.Finding{}, report.Findings...)
 	}
 	return s.Store.SaveFact(ctx, factNewer, target.version(), newer)
+}
+
+// appsOf returns the names of the apps that use some images.
+func appsOf(images []*target) []string {
+	var names []string
+	for _, image := range images {
+		for _, w := range image.workloads {
+			if w.service == nil {
+				names = append(names, w.name)
+			}
+		}
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
 }
 
 // announce lets the jobs start that wait for a new version of an app. They do not start again

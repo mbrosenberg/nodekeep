@@ -4,6 +4,7 @@ import { api, Topic, useCall } from '../api'
 import type { Backup, BackupItem, BackupPart } from '../gen/nodekeep/v1/backup_pb'
 import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
 import { CopyText } from '../ui/copy-text'
+import { useDraft } from '../ui/draft'
 import { Choice, Toggle } from '../ui/form'
 import { bytes, when } from '../ui/format'
 import { Columns, Empty, Facts, Lines, Load, Page, Section } from '../ui/parts'
@@ -92,12 +93,14 @@ const noteOf = (backup: Backup) => [backup.beforeChange && 'Made before a change
 /** What the next backups of an app contain. */
 function Parts({ app }: { app: BackupItem }) {
   const parts = useCall(['backup-parts', app.name], (signal) => api.getBackupParts({ app: app.name }, { signal }), { topics: [Topic.BACKUPS, Topic.WORKLOADS] })
-  return <Load from={parts}>{({ parts }) => (parts.length > 0 ? <PartsForm key={JSON.stringify(parts)} app={app} parts={parts} /> : null)}</Load>
+  return <Load from={parts}>{({ parts }) => (parts.length > 0 ? <PartsForm key={JSON.stringify([app.name, parts])} app={app} parts={parts} /> : null)}</Load>
 }
 
 function PartsForm({ app, parts }: { app: BackupItem; parts: BackupPart[] }) {
-  const [skipped, setSkipped] = useState(parts.filter((part) => part.skipped).map((part) => part.name))
-  const propose = usePropose()
+  const { draft, change, savedBy } = useDraft('parts', { skipped: parts.filter((part) => part.skipped).map((part) => part.name) })
+  // A new Compose file may have dropped a part.
+  const skipped = draft.skipped.filter((name) => parts.some((part) => part.name === name))
+  const propose = usePropose(undefined, savedBy)
   const changed = parts.some((part) => part.skipped !== skipped.includes(part.name))
   return (
     <Section title="What the next backups contain" note="The secrets and the compose.yaml are always in it">
@@ -114,7 +117,7 @@ function PartsForm({ app, parts }: { app: BackupItem; parts: BackupPart[] }) {
               title={part.name}
               text={part.folder ? 'Folder of the node' : 'Volume'}
               checked={!skipped.includes(part.name)}
-              onChange={(checked) => setSkipped(checked ? skipped.filter((name) => name !== part.name) : [...skipped, part.name])}
+              onChange={(checked) => change({ skipped: checked ? skipped.filter((name) => name !== part.name) : [...skipped, part.name] })}
             />
           ),
         )}

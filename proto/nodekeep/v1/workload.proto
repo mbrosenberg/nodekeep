@@ -36,6 +36,8 @@ message Workload {
   repeated Route routes = 6;
   // Why it does not work. Empty if it does, or if somebody has stopped it.
   string problem = 7;
+  // Whether there is a newer Compose file in the repository of the app.
+  bool source_changed = 8;
 }
 
 message Container {

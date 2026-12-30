@@ -759,7 +759,10 @@ type ChangeFile struct {
 	//	*ChangeFile_Content
 	//	*ChangeFile_CopyRunId
 	//	*ChangeFile_Remove
-	To            isChangeFile_To `protobuf_oneof:"to"`
+	To isChangeFile_To `protobuf_oneof:"to"`
+	// What the content is based on, as GetRunResult tells it. The change is refused if the file
+	// has another one by now. Empty for a content that is based on nothing.
+	Version       string `protobuf:"bytes,6,opt,name=version,proto3" json:"version,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -840,6 +843,13 @@ func (x *ChangeFile) GetRemove() bool {
 		}
 	}
 	return false
+}
+
+func (x *ChangeFile) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
 }
 
 type isChangeFile_To interface {
@@ -926,14 +936,15 @@ const file_nodekeep_v1_docker_proto_rawDesc = "" +
 	"\fRemoveVolume\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\"%\n" +
 	"\x0fRemoveContainer\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\"\x9b\x01\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\"\xb5\x01\n" +
 	"\n" +
 	"ChangeFile\x12\x16\n" +
 	"\x06volume\x18\x01 \x01(\tR\x06volume\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x1f\n" +
 	"\acontent\x18\x03 \x01(\fB\x03\x80\x01\x01H\x00R\acontent\x12 \n" +
 	"\vcopy_run_id\x18\x04 \x01(\tH\x00R\tcopyRunId\x12\x18\n" +
-	"\x06remove\x18\x05 \x01(\bH\x00R\x06removeB\x04\n" +
+	"\x06remove\x18\x05 \x01(\bH\x00R\x06remove\x12\x18\n" +
+	"\aversion\x18\x06 \x01(\tR\aversionB\x04\n" +
 	"\x02toBEZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1b\x06proto3"
 
 var (

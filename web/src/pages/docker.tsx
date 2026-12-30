@@ -1,12 +1,14 @@
 import { Link, useParams, useSearch } from '@tanstack/react-router'
-import { type FormEvent, type ReactNode, useState } from 'react'
+import type { FormEvent, ReactNode } from 'react'
 import { api, Topic, useCall } from '../api'
 import type { Image } from '../gen/nodekeep/v1/docker_pb'
 import type { Container } from '../gen/nodekeep/v1/workload_pb'
 import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
+import { useDraft } from '../ui/draft'
 import { CodeField, Fields, FileField, TextField } from '../ui/form'
 import { bytes, count, sum, when } from '../ui/format'
 import { Icon } from '../ui/icons'
+import { useNotice } from '../ui/notice-context'
 import { Load, LongName, Page, Section, Table, Tabs } from '../ui/parts'
 import { sections } from '../ui/sections'
 import { useForm } from '../ui/propose'
@@ -234,44 +236,78 @@ export function VolumeFilesPage() {
   )
 }
 
+/** The text of a file, and which version of the file has it. */
+interface Opened {
+  text: string
+  version: string
+}
+
 /** Changes a text file that a run has shown, or adds a new file. */
 export function VolumeFilePage() {
   const { name } = useParams({ from: '/docker/volumes/$name/file' })
   const { path = '', run } = useSearch({ from: '/docker/volumes/$name/file' })
-  const shown = useRunResult(run, true)
+  // The node forgets the text soon, so somebody who has changed it brings it back with the form.
+  const { draft, change, savedBy } = useDraft('opened', { opened: undefined as Opened | undefined })
+  const shown = useRunResult(draft.opened ? undefined : run, true)
+  const opened = draft.opened ?? (shown.data && { text: shown.data.value, version: shown.data.version })
   const folders = parent(path).split('/').filter(Boolean)
   const title = run ? (path.split('/').at(-1) ?? path) : 'Add file'
   return (
     <Page title={title} path={volumePath(name, folders)} text="Nodekeep keeps a copy of what was there for 30 days.">
-      {run ? <Load from={shown}>{({ value }) => <FileEditor volume={name} path={path} text={value} />}</Load> : <FileEditor volume={name} path={path} />}
+      {run && !opened ? <Load from={shown}>{() => null}</Load> : <FileEditor key={`${name} ${path} ${run}`} volume={name} path={path} opened={opened} onEdit={(changed) => change({ opened: changed ? opened : undefined })} savedBy={savedBy} />}
     </Page>
   )
 }
 
-function FileEditor({ volume, path: before, text: old }: { volume: string; path: string; text?: string }) {
-  const [path, setPath] = useState(before)
-  const [text, setText] = useState(old ?? '')
-  const [file, setFile] = useState<File>()
-  const { propose, cancel } = useForm({ to: '/docker/volumes/$name', params: { name: volume }, search: { path: parent(before) || undefined } })
+interface FileEditorProps {
+  volume: string
+  path: string
+  /** What is there. It is absent for a new file. */
+  opened?: Opened
+  onEdit: (changed: boolean) => void
+  /** Says which run saves the file. */
+  savedBy: (run: string) => void
+}
+
+function FileEditor({ volume, path: before, opened, onEdit, savedBy: openedBy }: FileEditorProps) {
+  const notice = useNotice()
+  const old = opened?.text
+  const { draft, change, savedBy } = useDraft('file', { path: before, text: old ?? '', file: undefined as File | undefined })
+  const { path, text, file } = draft
+  const { propose, cancel } = useForm({ to: '/docker/volumes/$name', params: { name: volume }, search: { path: parent(before) || undefined } }, (run) => {
+    savedBy(run)
+    openedBy(run)
+  })
   const save = async (event: FormEvent) => {
     event.preventDefault()
     // A text field turns the line endings of Windows into others.
-    const content = file ? new Uint8Array(await file.arrayBuffer()) : new TextEncoder().encode(old?.includes('\r\n') ? text.replace(/\r?\n/g, '\r\n') : text)
-    propose.mutate({ case: 'changeFile', value: { volume, path, to: { case: 'content', value: content } } })
+    let content = new TextEncoder().encode(old?.includes('\r\n') ? text.replace(/\r?\n/g, '\r\n') : text)
+    try {
+      if (file) content = new Uint8Array(await file.arrayBuffer())
+    } catch {
+      notice(`${file?.name} has changed, or is gone. Choose it again.`)
+      change({ file: undefined })
+      return
+    }
+    propose.mutate({ case: 'changeFile', value: { volume, path, version: opened?.version, to: { case: 'content', value: content } } })
+  }
+  const edit = (text: string) => {
+    change({ text })
+    onEdit(text !== old)
   }
   const choose = (file: File | undefined) => {
-    setFile(file)
-    if (file && (path === '' || path.endsWith('/'))) setPath(path + file.name)
+    change({ file })
+    if (file && (path === '' || path.endsWith('/'))) change({ path: path + file.name })
   }
   return (
     <form onSubmit={(event) => void save(event)} className="flex flex-col gap-6">
       {old === undefined && (
         <Fields>
-          <TextField title="Path in the volume" value={path} onChange={setPath} placeholder="folder/settings.json" required />
-          <FileField title="File from this computer" onChoose={choose} hint="At most 3 MB. Leave it empty to write a text below." />
+          <TextField title="Path in the volume" value={path} onChange={(path) => change({ path })} placeholder="folder/settings.json" required />
+          <FileField title="File from this computer" file={file} onChoose={choose} hint="At most 3 MB. Leave it empty to write a text below." />
         </Fields>
       )}
-      {!file && <CodeField label="Content" value={text} onChange={setText} />}
+      {!file && <CodeField label="Content" value={text} onChange={edit} />}
       <div className="flex gap-3">
         <Button word="Cancel" onClick={cancel} />
         <Button word="Save" submit disabled={path === '' || path.endsWith('/') || (old !== undefined && text === old) || propose.isPending} />

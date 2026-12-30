@@ -4,6 +4,7 @@ import { api, Topic, useCall } from '../api'
 import type { App, AppService } from '../gen/nodekeep/v1/app_pb'
 import type { Container, Workload } from '../gen/nodekeep/v1/workload_pb'
 import { Actions, Button, ButtonLink, ChangeButton, ServerLink } from '../ui/action'
+import { useDraft } from '../ui/draft'
 import { LiveLog } from '../ui/live-log'
 import { Fields, TextField, Toggle } from '../ui/form'
 import { count, nameOf, when } from '../ui/format'
@@ -139,6 +140,11 @@ export function AppOverviewPage() {
               {workload.problem}
             </Note>
           )}
+          {app.source && app.sourceChange && (
+            <Note tone="good" title={`compose.yaml has changed in ${app.source.repository}`} action={<ButtonLink word="Show" to="/apps/$name/compose" params={{ name: app.name }} search={{ repository: true }} />}>
+              {app.sourceChange.ref} has {count(app.sourceChange.changes.length, 'line')} that differ. {app.title} goes on with its own file until you save another one.
+            </Note>
+          )}
           {workload && (
             <Section title="Containers">
               <Containers workload={workload} />
@@ -182,10 +188,10 @@ const draftOf = (service: AppService): Draft => ({
 
 function Settings({ app }: { app: App }) {
   const services = app.composition?.services ?? []
-  const [drafts, setDrafts] = useState<Record<string, Draft>>({})
-  const propose = usePropose()
-  const edit = (service: AppService, change: Partial<Draft>) =>
-    setDrafts((drafts) => ({ ...drafts, [service.name]: { ...(drafts[service.name] ?? draftOf(service)), ...change } }))
+  // Each draft has all settings of its service, so it must not reach another version.
+  const { draft: drafts, change, savedBy } = useDraft<Record<string, Draft | undefined>>(`settings of version ${app.version}`, {})
+  const propose = usePropose(undefined, savedBy)
+  const edit = (service: AppService, part: Partial<Draft>) => change({ [service.name]: { ...(drafts[service.name] ?? draftOf(service)), ...part } })
   const changed = services.flatMap((service) => {
     const [before, after] = [draftOf(service), drafts[service.name] ?? draftOf(service)]
     const settings = service.settings.filter((setting) => after.settings[setting.name] !== setting.value).map(({ name }) => ({ name, value: after.settings[name] ?? '' }))
@@ -221,7 +227,7 @@ function Settings({ app }: { app: App }) {
       {changed.length > 0 && (
         <div className="border-primary bg-surface sticky bottom-4 flex flex-wrap items-center gap-3 rounded-[10px] border px-4 py-2.5 max-md:bottom-20">
           <span className="flex-1">{count(changed.reduce((sum, service) => sum + service.settings.length + (service.memoryLimitBytes === undefined ? 0 : 1), 0), 'change')}</span>
-          <Button word="Discard" onClick={() => setDrafts({})} />
+          <Button word="Discard" onClick={() => change(Object.fromEntries(services.map(({ name }) => [name, undefined])))} />
           <Button word="Save" submit disabled={propose.isPending} />
         </div>
       )}
@@ -250,9 +256,9 @@ export function AppConfigurationPage() {
         <>
           <Section title="Settings" note="Values with a secret are in Secrets" actions={<ButtonLink word="Edit compose.yaml" to="/apps/$name/compose" params={{ name: app.name }} />}>
             {/* After a change, the form begins with the new version. */}
-            <Settings key={app.version} app={app} />
+            <Settings key={`${app.name} ${app.version}`} app={app} />
           </Section>
-          <SingleSignOn key={app.signOn?.callbacks.join()} app={app} />
+          <SingleSignOn key={`${app.name} ${app.signOn?.callbacks.join()}`} app={app} />
           <RemoveApp app={app} />
         </>
       )}

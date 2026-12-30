@@ -1,8 +1,9 @@
 import { type Timestamp, timestampFromDate, timestampMs } from '@bufbuild/protobuf/wkt'
 import { Link, useSearch } from '@tanstack/react-router'
-import { type ReactNode, useState } from 'react'
+import type { ReactNode } from 'react'
 import { AttackKind, type Attacker, type FirewallRule, FirewallSource, type GetFirewallResponse, type OpenPort, PortProtocol, type RefusedVisitor } from '../gen/nodekeep/v1/firewall_pb'
 import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
+import { useDraft } from '../ui/draft'
 import { Choice, Fields, SelectField, TextField, Toggle } from '../ui/form'
 import { when } from '../ui/format'
 import { Load, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
@@ -265,15 +266,18 @@ const lifetimes: [string, string][] = [
 
 function RuleForm({ id, suggested }: { id?: string; suggested: Partial<FirewallRule> & Pick<FirewallRule, 'source'> }) {
   const { endTime } = suggested
-  const [title, setTitle] = useState(suggested.title ?? '')
-  const [ports, setPorts] = useState(suggested.ports ?? '')
-  const [protocol, setProtocol] = useState(suggested.protocol ?? PortProtocol.UNSPECIFIED)
-  const [source, setSource] = useState(suggested.source)
-  const [address, setAddress] = useState(suggested.address ?? '')
-  const [block, setBlock] = useState(suggested.block ?? false)
-  const [limited, setLimited] = useState(suggested.limited ?? false)
-  const [lifetime, setLifetime] = useState(endTime ? ends : stays)
-  const { propose, cancel } = useForm({ to: '/firewall' })
+  const { draft, change, savedBy } = useDraft('rule', {
+    title: suggested.title ?? '',
+    ports: suggested.ports ?? '',
+    protocol: suggested.protocol ?? PortProtocol.UNSPECIFIED,
+    source: suggested.source,
+    address: suggested.address ?? '',
+    block: suggested.block ?? false,
+    limited: suggested.limited ?? false,
+    lifetime: endTime ? ends : stays,
+  })
+  const { title, ports, protocol, source, address, block, limited, lifetime } = draft
+  const { propose, cancel } = useForm({ to: '/firewall' }, savedBy)
   const single = source === FirewallSource.ADDRESS
   return (
     <form
@@ -288,8 +292,8 @@ function RuleForm({ id, suggested }: { id?: string; suggested: Partial<FirewallR
         label="What the rule does"
         value={block ? 'block' : 'allow'}
         onChange={(value) => {
-          setBlock(value === 'block')
-          if (value === 'block' && source === FirewallSource.CONTAINERS) setSource(FirewallSource.ADDRESS)
+          change({ block: value === 'block' })
+          if (value === 'block' && source === FirewallSource.CONTAINERS) change({ source: FirewallSource.ADDRESS })
         }}
         options={[
           { value: 'allow', title: 'Allow', text: 'Lets connections in.' },
@@ -297,21 +301,21 @@ function RuleForm({ id, suggested }: { id?: string; suggested: Partial<FirewallR
         ]}
       />
       <Fields>
-        <TextField title="Name" value={title} onChange={setTitle} placeholder="Printer" required />
-        <TextField title="Ports" value={ports} onChange={setPorts} placeholder="8080, 9000-9010" required={!single} hint={single ? 'Empty for all of them' : undefined} />
-        <SelectField title="Protocol" value={String(protocol)} onChange={(value) => setProtocol(Number(value) as PortProtocol)} options={Object.entries(protocols)} />
+        <TextField title="Name" value={title} onChange={(title) => change({ title })} placeholder="Printer" required />
+        <TextField title="Ports" value={ports} onChange={(ports) => change({ ports })} placeholder="8080, 9000-9010" required={!single} hint={single ? 'Empty for all of them' : undefined} />
+        <SelectField title="Protocol" value={String(protocol)} onChange={(value) => change({ protocol: Number(value) as PortProtocol })} options={Object.entries(protocols)} />
         <SelectField
           title="Who"
           value={String(source)}
-          onChange={(value) => setSource(Number(value) as FirewallSource)}
+          onChange={(value) => change({ source: Number(value) as FirewallSource })}
           options={Object.entries(sources).filter(([value]) => !block || value !== String(FirewallSource.CONTAINERS))}
         />
-        {single && <TextField title="Address" value={address} onChange={setAddress} placeholder="192.168.1.40 or 10.8.0.0/24" required />}
-        <SelectField title="End" value={lifetime} onChange={setLifetime} options={endTime ? [[ends, when(endTime)], ...lifetimes] : lifetimes} />
+        {single && <TextField title="Address" value={address} onChange={(address) => change({ address })} placeholder="192.168.1.40 or 10.8.0.0/24" required />}
+        <SelectField title="End" value={lifetime} onChange={(lifetime) => change({ lifetime })} options={endTime ? [[ends, when(endTime)], ...lifetimes] : lifetimes} />
       </Fields>
       {!block && (
         <div className="card">
-          <Toggle title="Slow down who tries it again and again" text="An address that connects many times in a short while has to wait. This helps against guessed passwords." checked={limited} onChange={setLimited} />
+          <Toggle title="Slow down who tries it again and again" text="An address that connects many times in a short while has to wait. This helps against guessed passwords." checked={limited} onChange={(limited) => change({ limited })} />
         </div>
       )}
       <div className="flex gap-3">

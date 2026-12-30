@@ -1,10 +1,11 @@
 import { create } from '@bufbuild/protobuf'
 import { useSearch } from '@tanstack/react-router'
-import { type FormEvent, useState } from 'react'
+import type { FormEvent } from 'react'
 import { api, useCall } from '../api'
 import { type BackupTarget, BackupBucketSchema, BackupFolderSchema, BackupServerSchema, type GetBackupOptionsResponse } from '../gen/nodekeep/v1/backup_pb'
 import { Button, ChangeButton } from '../ui/action'
 import { CopyText } from '../ui/copy-text'
+import { useDraft } from '../ui/draft'
 import { Choice, Fields, SelectField, TextField, Toggle } from '../ui/form'
 import { bytes } from '../ui/format'
 import { Load, Page, Section } from '../ui/parts'
@@ -61,22 +62,27 @@ export function BackupTargetForm({ target, second }: FormProps) {
 function TargetForm({ target, second, options: { disks, publicKey } }: FormProps & { options: GetBackupOptionsResponse }) {
   const place = target?.place
   const current = kindOf(place)
-  const [kind, setKind] = useState<Kind>(current ?? (disks.length > 0 ? 'disk' : 'folder'))
   const saved = place?.case === 'folder' ? place.value : undefined
-  const [chosenDisk, setDisk] = useState(saved?.disk)
+  const { draft, change, savedBy } = useDraft(second ? 'second-target' : 'target', {
+    kind: current,
+    disk: saved?.disk,
+    diskPath: (saved?.disk && saved.path) || '/nodekeep',
+    path: (!saved?.disk && saved?.path) || (second ? '' : '/var/backups/nodekeep'),
+    server: place?.case === 'server' ? place.value : create(BackupServerSchema, { port: 22, path: 'nodekeep' }),
+    bucket: place?.case === 'bucket' ? place.value : create(BackupBucketSchema),
+    rest: place?.case === 'restUrl' ? place.value : '',
+    user: '',
+    password: '',
+    // Only for a place with backups of another Nodekeep.
+    recoveryKey: undefined as string | undefined,
+  })
+  const { kind = disks.length > 0 ? 'disk' : 'folder', diskPath, path, server, bucket, rest, user, password, recoveryKey } = draft
+  const changeServer = (part: Partial<typeof server>) => change({ server: { ...server, ...part } })
+  const changeBucket = (part: Partial<typeof bucket>) => change({ bucket: { ...bucket, ...part } })
   // The list can still change, and the form shows its first disk.
-  const disk = chosenDisk || (disks[0]?.id ?? '')
-  const [diskPath, setDiskPath] = useState((saved?.disk && saved.path) || '/nodekeep')
-  const [path, setPath] = useState((!saved?.disk && saved?.path) || (second ? '' : '/var/backups/nodekeep'))
-  const [server, setServer] = useState(place?.case === 'server' ? place.value : create(BackupServerSchema, { port: 22, path: 'nodekeep' }))
-  const [bucket, setBucket] = useState(place?.case === 'bucket' ? place.value : create(BackupBucketSchema))
-  const [rest, setRest] = useState(place?.case === 'restUrl' ? place.value : '')
-  const [user, setUser] = useState('')
-  const [password, setPassword] = useState('')
-  // Only for a place with backups of another Nodekeep.
-  const [recoveryKey, setRecoveryKey] = useState<string>()
+  const disk = draft.disk || (disks[0]?.id ?? '')
   // The first place has no page of its own.
-  const propose = usePropose(target || second ? { leave: { to: '/backups' } } : { to: { to: '/backups' } })
+  const propose = usePropose(target || second ? { leave: { to: '/backups' } } : { to: { to: '/backups' } }, savedBy)
   const choices = disks.map(({ id, title, sizeBytes }): [string, string] => [id, `${title}, ${bytes(sizeBytes)}`])
   // The backups must not go somewhere else only because nobody has connected their disk.
   if (disk && !disks.some(({ id }) => id === disk)) choices.unshift([disk, 'The disk of today, which is not connected'])
@@ -100,7 +106,7 @@ function TargetForm({ target, second, options: { disks, publicKey } }: FormProps
         <Choice
           label="Place"
           value={kind}
-          onChange={setKind}
+          onChange={(kind) => change({ kind })}
           options={[
             ...(choices.length > 0 ? [{ value: 'disk' as const, title: 'A disk on this node', text: 'Nodekeep mounts it only while it needs it. It does not help if the whole node is gone.' }] : []),
             { value: 'folder', title: 'A folder of this node', text: 'Without anything else to set up. On the disk of the node, it brings back what somebody deletes or breaks, but it does not survive a broken disk.' },
@@ -114,34 +120,34 @@ function TargetForm({ target, second, options: { disks, publicKey } }: FormProps
         <Fields>
           {kind === 'disk' && (
             <>
-              <SelectField title="Disk" value={disk} onChange={setDisk} options={choices} />
-              <TextField title="Folder" value={diskPath} onChange={setDiskPath} required />
+              <SelectField title="Disk" value={disk} onChange={(disk) => change({ disk })} options={choices} />
+              <TextField title="Folder" value={diskPath} onChange={(diskPath) => change({ diskPath })} required />
             </>
           )}
-          {kind === 'folder' && <TextField title="Folder" value={path} onChange={setPath} required hint="It can also be on a network drive that the node has mounted" />}
+          {kind === 'folder' && <TextField title="Folder" value={path} onChange={(path) => change({ path })} required hint="It can also be on a network drive that the node has mounted" />}
           {kind === 'server' && (
             <>
-              <TextField title="Server" value={server.host} onChange={(host) => setServer({ ...server, host })} required placeholder="nas.example.net" />
-              <TextField title="Port" value={String(server.port || '')} onChange={(port) => setServer({ ...server, port: Number(port.replace(/\D/g, '')) })} numeric />
-              <TextField title="User" value={server.user} onChange={(user) => setServer({ ...server, user })} required />
-              <TextField title="Folder" value={server.path} onChange={(path) => setServer({ ...server, path })} required hint="Without a slash in front, it is in the home folder of the user" />
+              <TextField title="Server" value={server.host} onChange={(host) => changeServer({ host })} required placeholder="nas.example.net" />
+              <TextField title="Port" value={String(server.port || '')} onChange={(port) => changeServer({ port: Number(port.replace(/\D/g, '')) })} numeric />
+              <TextField title="User" value={server.user} onChange={(user) => changeServer({ user })} required />
+              <TextField title="Folder" value={server.path} onChange={(path) => changeServer({ path })} required hint="Without a slash in front, it is in the home folder of the user" />
             </>
           )}
           {kind === 'bucket' && (
             <>
-              <TextField title="Address" value={bucket.endpoint} onChange={(endpoint) => setBucket({ ...bucket, endpoint })} required placeholder="s3.example.net" />
-              <TextField title="Bucket" value={bucket.name} onChange={(name) => setBucket({ ...bucket, name })} required />
-              <TextField title="Region" value={bucket.region} onChange={(region) => setBucket({ ...bucket, region })} hint="If the provider asks for one" />
-              <TextField title="Folder" value={bucket.path} onChange={(path) => setBucket({ ...bucket, path })} hint="Empty for the whole bucket" />
-              <TextField title="ID of the access key" value={user} onChange={setUser} required={!known} hint={known ? keep : undefined} />
-              <TextField title="Access key" secret value={password} onChange={setPassword} required={!known} hint={keep} />
+              <TextField title="Address" value={bucket.endpoint} onChange={(endpoint) => changeBucket({ endpoint })} required placeholder="s3.example.net" />
+              <TextField title="Bucket" value={bucket.name} onChange={(name) => changeBucket({ name })} required />
+              <TextField title="Region" value={bucket.region} onChange={(region) => changeBucket({ region })} hint="If the provider asks for one" />
+              <TextField title="Folder" value={bucket.path} onChange={(path) => changeBucket({ path })} hint="Empty for the whole bucket" />
+              <TextField title="ID of the access key" value={user} onChange={(user) => change({ user })} required={!known} hint={known ? keep : undefined} />
+              <TextField title="Access key" secret value={password} onChange={(password) => change({ password })} required={!known} hint={keep} />
             </>
           )}
           {kind === 'rest' && (
             <>
-              <TextField title="Address" value={rest} onChange={setRest} required placeholder="https://backup.example.net:8000/home" />
-              <TextField title="User" value={user} onChange={setUser} hint={known ? keep : 'Empty if there is none'} />
-              <TextField title="Password" secret value={password} onChange={setPassword} hint={keep} />
+              <TextField title="Address" value={rest} onChange={(rest) => change({ rest })} required placeholder="https://backup.example.net:8000/home" />
+              <TextField title="User" value={user} onChange={(user) => change({ user })} hint={known ? keep : 'Empty if there is none'} />
+              <TextField title="Password" secret value={password} onChange={(password) => change({ password })} hint={keep} />
             </>
           )}
         </Fields>
@@ -152,11 +158,11 @@ function TargetForm({ target, second, options: { disks, publicKey } }: FormProps
           <p className="px-4 pt-3 text-muted font-sans">
             {second ? 'The recovery key of this node opens the copies too.' : 'Nodekeep encrypts the backups with a recovery key that it has made itself. It shows you the key once you have saved.'}
           </p>
-          <Toggle title="Another Nodekeep has made backups in this place" text="This node can read them with its recovery key, and adds its own." checked={recoveryKey !== undefined} onChange={(on) => setRecoveryKey(on ? '' : undefined)} />
+          <Toggle title="Another Nodekeep has made backups in this place" text="This node can read them with its recovery key, and adds its own." checked={recoveryKey !== undefined} onChange={(on) => change({ recoveryKey: on ? '' : undefined })} />
         </div>
         {recoveryKey !== undefined && (
           <Fields>
-            <TextField title="Recovery key of the other Nodekeep" secret value={recoveryKey} onChange={setRecoveryKey} required />
+            <TextField title="Recovery key of the other Nodekeep" secret value={recoveryKey} onChange={(recoveryKey) => change({ recoveryKey })} required />
           </Fields>
         )}
       </Section>

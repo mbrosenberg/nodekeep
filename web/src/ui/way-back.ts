@@ -1,4 +1,5 @@
 import { type AnyRouter, type LinkProps, type RouterHistory, useNavigate, useRouter } from '@tanstack/react-router'
+import { forgetEntries } from './draft'
 
 declare module '@tanstack/react-router' {
   interface HistoryState {
@@ -19,11 +20,17 @@ type Way = number | LinkProps
 /** The addresses in the history of this tab, by their index. Loading the page again forgets them. */
 const visited: (string | undefined)[] = []
 
-/** Remembers where the user has been. */
+/** Remembers where the user has been, and what they have changed in the forms there. */
 export function rememberPages(history: RouterHistory) {
   const remember = () => (visited[history.location.state.__TSR_index] = history.location.href)
   remember()
-  history.subscribe(remember)
+  history.subscribe(({ location: { pathname, state }, action: { type } }) => {
+    const here = state.__TSR_index
+    // A new page takes the place of all that came after the one before. A filter only changes the address.
+    if (type === 'PUSH') forgetEntries((index) => index >= here)
+    else if (type === 'REPLACE' && visited[here]?.split(/[?#]/)[0] !== pathname) forgetEntries((index) => index === here)
+    remember()
+  })
 }
 
 /** Returns a function that goes to where this page was opened from, or to its parent. */

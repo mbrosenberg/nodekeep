@@ -1,10 +1,10 @@
 import { useMutation } from '@tanstack/react-query'
 import { useSearch } from '@tanstack/react-router'
-import { useState } from 'react'
 import { api, messageOf } from '../api'
 import type { AppSource } from '../gen/nodekeep/v1/app_pb'
 import type { GetPlaybookResponse, ReadPlaybookResponse } from '../gen/nodekeep/v1/automation_pb'
 import { Button, ButtonLink, ChangeButton } from '../ui/action'
+import { useDraft } from '../ui/draft'
 import { Choice, CodeField, Fields, SelectField, TextField } from '../ui/form'
 import { count, nameOf, when } from '../ui/format'
 import { Icon } from '../ui/icons'
@@ -55,11 +55,10 @@ interface Text {
 }
 
 function NewPlaybook() {
-  const [name, setName] = useState('')
-  const [from, setFrom] = useState<'here' | 'github'>('here')
-  const [text, setText] = useState<Text>({ content: start, path: '' })
+  const { draft, change, savedBy } = useDraft('playbook', { name: '', from: 'here' as 'here' | 'github', text: { content: start, path: '' } as Text, repository: '', file: '' })
+  const { name, from, text, repository, file } = draft
   const cancel = useLeave({ to: '/automation/playbooks' })
-  const propose = usePropose({ to: { to: '/automation/playbook', search: { name } } })
+  const propose = usePropose({ to: { to: '/automation/playbook', search: { name } } }, savedBy)
   const ready = name !== '' && (from === 'here' || text.source !== undefined)
   return (
     <Page
@@ -73,66 +72,77 @@ function NewPlaybook() {
       }
     >
       <Fields>
-        <TextField title="Name" value={name} onChange={(name) => setName(name.toLowerCase().replace(/[^a-z0-9-]/g, '-'))} placeholder="update-shop" required />
+        <TextField title="Name" value={name} onChange={(name) => change({ name: name.toLowerCase().replace(/[^a-z0-9-]/g, '-') })} placeholder="update-shop" required />
       </Fields>
       <Choice
         label="Where the playbook is from"
         value={from}
-        onChange={(from) => {
-          setFrom(from)
-          setText({ content: from === 'here' ? start : '', path: '' })
-        }}
+        onChange={(from) => change({ from, text: { content: from === 'here' ? start : '', path: '' } })}
         options={[
           { value: 'here', title: 'Write it here' },
           { value: 'github', title: 'Take it from GitHub', text: 'Nodekeep keeps a copy, and gets a newer one when you say so.' },
         ]}
       />
-      {from === 'github' && <Repository onOpen={setText} />}
-      {text.content !== '' && <Editor text={text} onChange={(content) => setText({ ...text, content })} />}
+      {from === 'github' && <Repository repository={repository} file={file} onChange={change} onOpen={(text) => change({ text })} />}
+      {text.content !== '' && <Editor text={text} onChange={(content) => change({ text: { ...text, content } })} />}
     </Page>
   )
 }
 
 /** Gets a playbook from GitHub. */
 function useFetch(onOpen: (text: Text) => void) {
-  return useMutation({
-    mutationFn: async ({ repository, path }: { repository: string; path: string }) => ({ ...(await api.readPlaybook({ source: { repository }, path })), path }),
-    onSuccess: ({ content, source, path }) => onOpen({ content, source, path }),
+  const { mutate, isPending, error } = useMutation({
+    mutationFn: ({ repository, path }: { repository: string; path: string }) => api.readPlaybook({ source: { repository }, path }),
   })
+  // Nobody waits for the answer any more after leaving the page.
+  return {
+    isPending,
+    error,
+    fetch: (repository: string, path: string, onError?: (error: unknown) => void) => mutate({ repository, path }, { onSuccess: ({ content, source }) => onOpen({ content, source, path }), onError }),
+  }
 }
 
-function Repository({ onOpen }: { onOpen: (text: Text) => void }) {
-  const [repository, setRepository] = useState('')
-  const [path, setPath] = useState('')
-  const fetch = useFetch(onOpen)
+interface RepositoryProps {
+  repository: string
+  /** The path of the playbook in the repository. */
+  file: string
+  onChange: (fields: { repository?: string; file?: string }) => void
+  onOpen: (text: Text) => void
+}
+
+function Repository({ repository, file, onChange, onOpen }: RepositoryProps) {
+  const { fetch, isPending, error } = useFetch(onOpen)
   return (
     <>
       <form
         className="flex flex-col gap-5"
         onSubmit={(event) => {
           event.preventDefault()
-          fetch.mutate({ repository, path })
+          fetch(repository, file)
         }}
       >
-        <Repositories value={repository} onChange={setRepository} />
+        <Repositories value={repository} onChange={(repository) => onChange({ repository })} />
         <Fields>
-          <TextField title="File" required value={path} onChange={setPath} placeholder="deploy/release.yml" />
-          <Button word="Open" submit label="Open the playbook" className="self-end justify-self-start" disabled={!repository.trim() || fetch.isPending} />
+          <TextField title="File" required value={file} onChange={(file) => onChange({ file })} placeholder="deploy/release.yml" />
+          <Button word="Open" submit label="Open the playbook" className="self-end justify-self-start" disabled={!repository.trim() || isPending} />
         </Fields>
       </form>
-      <GitHubAccess needs={['repositories']} error={fetch.error} />
+      <GitHubAccess needs={['repositories']} error={error} />
     </>
   )
 }
 
 function Existing({ data: { playbook, content, versions } }: { data: GetPlaybookResponse }) {
   const { version: shown = 0 } = useSearch({ from: '/automation/playbook' })
-  const [text, setText] = useState<Text>({ content, source: playbook?.source, path: playbook?.path ?? '' })
-  const [values, setValues] = useState<Record<string, string>>({})
+  // A text belongs to the version that it was written for.
+  const { draft, change, savedBy } = useDraft(`text of version ${playbook?.version}`, { text: { content, source: playbook?.source, path: playbook?.path ?? '' } as Text })
+  const { text } = draft
+  // Whoever has checked a playbook with other values runs it with the same.
+  const { draft: { values }, change: changeValues } = useDraft(`values of version ${playbook?.version}`, { values: {} as Record<string, string> })
   // Saving makes a new version, also of an older one. This address may stay with the one that it shows.
-  const propose = usePropose({ to: { to: '/automation/playbook', search: { name: playbook?.name } } })
+  const propose = usePropose({ to: { to: '/automation/playbook', search: { name: playbook?.name } } }, savedBy)
   const notice = useNotice()
-  const fetch = useFetch(setText)
+  const { fetch, isPending } = useFetch((text) => change({ text }))
   if (!playbook) return null
   const { name, source } = playbook
   const newest = versions[0]?.number ?? 0
@@ -147,7 +157,7 @@ function Existing({ data: { playbook, content, versions } }: { data: GetPlaybook
       actions={
         <>
           <ChangeButton word="Remove" subject={name} change={{ case: 'removePlaybook', value: { name } }} then={{ to: { to: '/automation/playbooks' } }} />
-          {source && <Button word="Update" quiet label={`Update ${name} from GitHub`} disabled={fetch.isPending} onClick={() => fetch.mutate({ repository: source.repository, path: playbook.path }, { onError: (error) => notice(messageOf(error)) })} />}
+          {source && <Button word="Update" quiet label={`Update ${name} from GitHub`} disabled={isPending} onClick={() => fetch(source.repository, playbook.path, (error) => notice(messageOf(error)))} />}
           {!changed && <Button word="Check" disabled={propose.isPending} onClick={() => propose.mutate({ case: 'checkPlaybook', value: { name, variables: values } })} />}
           {!changed && playbook.check && <Button word="Run" disabled={propose.isPending} onClick={() => propose.mutate({ case: 'runPlaybook', value: { name, variables: values } })} />}
           <Button word="Save" disabled={!changed || propose.isPending} onClick={() => propose.mutate({ case: 'savePlaybook', value: { name, ...text } })} />
@@ -156,7 +166,7 @@ function Existing({ data: { playbook, content, versions } }: { data: GetPlaybook
     >
       {older && <Note tone="high" title={`This is version ${shown}`} action={<ButtonLink word="Show" label="Show the newest version" to="/automation/playbook" search={{ name }} />}>Save it to use it again.</Note>}
       {!changed && !playbook.check && <Note tone="calm" title="See first what it would change">Press Check. Nodekeep runs a playbook only after a check of the same version.</Note>}
-      <Editor text={text} onChange={(content) => setText({ ...text, content })} values={values} onValues={setValues}>
+      <Editor text={text} onChange={(content) => change({ text: { ...text, content } })} values={values} onValues={(values) => changeValues({ values })}>
         <Section title="About">
           <Facts
             facts={[
