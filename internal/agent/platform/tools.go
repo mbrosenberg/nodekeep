@@ -3,16 +3,11 @@ package platform
 import (
 	"context"
 	_ "embed"
-	"errors"
-	"os"
-	"runtime"
 	"slices"
 	"time"
 
-	"github.com/mbrosenberg/nodekeep/internal/agent/atomicfile"
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 	"github.com/mbrosenberg/nodekeep/internal/agent/debian"
-	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 )
 
 // dockerKey signs the packages of Docker. Its fingerprint is
@@ -21,12 +16,9 @@ import (
 //go:embed docker.asc
 var dockerKey []byte
 
-const (
-	dockerKeyFile = "/etc/apt/keyrings/docker.asc"
-	dockerSource  = "/etc/apt/sources.list.d/docker.list"
-)
-
 var (
+	// dockerSource has the packages of Docker, because those of Debian have no current version.
+	dockerSource   = debian.Source{Name: "docker", URL: "https://download.docker.com/linux", Component: "stable", Key: dockerKey}
 	dockerPackages = []string{"docker-ce", "docker-ce-cli", "containerd.io", "docker-buildx-plugin", "docker-compose-plugin"}
 	// toolPackages are the programs of the distribution that the agent uses.
 	toolPackages = []string{"ansible-core", "ca-certificates", "dpkg-repack", "git", "needrestart", "nftables", "openssh-client", "restic", "smartmontools"}
@@ -41,7 +33,7 @@ func (p *Platform) InstallTools(ctx context.Context, log func(string)) error {
 		return err
 	}
 	if _, err := p.Runner.Output(ctx, command.Command{Args: []string{"docker", "compose", "version"}}); err != nil {
-		if err := addDockerSource(); err != nil {
+		if err := dockerSource.Add("/"); err != nil {
 			return err
 		}
 		missing = append(missing, dockerPackages...)
@@ -65,19 +57,4 @@ func (p *Platform) InstallTools(ctx context.Context, log func(string)) error {
 	}
 	_, err = p.Runner.Output(ctx, command.Command{Args: []string{"systemctl", "enable", "--now", "docker.service"}, Timeout: 2 * time.Minute})
 	return err
-}
-
-// addDockerSource lets apt install packages from Docker, because those of Debian have no
-// current version.
-func addDockerSource() error {
-	release := host.Release(os.DirFS("/"))
-	distribution := release["ID"]
-	if distribution != "debian" && distribution != "ubuntu" {
-		return errors.New("Nodekeep supports Debian and Ubuntu only")
-	}
-	line := "deb [arch=" + runtime.GOARCH + " signed-by=" + dockerKeyFile + "] https://download.docker.com/linux/" + distribution + " " + release["VERSION_CODENAME"] + " stable\n"
-	return errors.Join(
-		atomicfile.Write(dockerKeyFile, string(dockerKey), 0o644),
-		atomicfile.Write(dockerSource, line, 0o644),
-	)
 }

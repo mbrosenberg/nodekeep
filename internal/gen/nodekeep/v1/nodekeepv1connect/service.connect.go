@@ -158,6 +158,8 @@ const (
 	// NodekeepServiceGetFirewallProcedure is the fully-qualified name of the NodekeepService's
 	// GetFirewall RPC.
 	NodekeepServiceGetFirewallProcedure = "/nodekeep.v1.NodekeepService/GetFirewall"
+	// NodekeepServiceGetVpnProcedure is the fully-qualified name of the NodekeepService's GetVpn RPC.
+	NodekeepServiceGetVpnProcedure = "/nodekeep.v1.NodekeepService/GetVpn"
 	// NodekeepServiceLookUpNameProcedure is the fully-qualified name of the NodekeepService's
 	// LookUpName RPC.
 	NodekeepServiceLookUpNameProcedure = "/nodekeep.v1.NodekeepService/LookUpName"
@@ -291,6 +293,8 @@ type NodekeepServiceClient interface {
 	GetNetwork(context.Context, *connect.Request[v1.GetNetworkRequest]) (*connect.Response[v1.GetNetworkResponse], error)
 	// GetFirewall returns the rules, the open ports, and who was refused.
 	GetFirewall(context.Context, *connect.Request[v1.GetFirewallRequest]) (*connect.Response[v1.GetFirewallResponse], error)
+	// GetVpn describes the network with which devices reach the node from anywhere.
+	GetVpn(context.Context, *connect.Request[v1.GetVpnRequest]) (*connect.Response[v1.GetVpnResponse], error)
 	// LookUpName asks for the addresses of a name, at home and on the internet.
 	LookUpName(context.Context, *connect.Request[v1.LookUpNameRequest]) (*connect.Response[v1.LookUpNameResponse], error)
 	// ListPeople returns everyone who has an account, and the groups.
@@ -617,6 +621,13 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
+		getVpn: connect.NewClient[v1.GetVpnRequest, v1.GetVpnResponse](
+			httpClient,
+			baseURL+NodekeepServiceGetVpnProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("GetVpn")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
 		lookUpName: connect.NewClient[v1.LookUpNameRequest, v1.LookUpNameResponse](
 			httpClient,
 			baseURL+NodekeepServiceLookUpNameProcedure,
@@ -754,6 +765,7 @@ type nodekeepServiceClient struct {
 	listHardening       *connect.Client[v1.ListHardeningRequest, v1.ListHardeningResponse]
 	getNetwork          *connect.Client[v1.GetNetworkRequest, v1.GetNetworkResponse]
 	getFirewall         *connect.Client[v1.GetFirewallRequest, v1.GetFirewallResponse]
+	getVpn              *connect.Client[v1.GetVpnRequest, v1.GetVpnResponse]
 	lookUpName          *connect.Client[v1.LookUpNameRequest, v1.LookUpNameResponse]
 	listPeople          *connect.Client[v1.ListPeopleRequest, v1.ListPeopleResponse]
 	listGroups          *connect.Client[v1.ListGroupsRequest, v1.ListGroupsResponse]
@@ -975,6 +987,11 @@ func (c *nodekeepServiceClient) GetFirewall(ctx context.Context, req *connect.Re
 	return c.getFirewall.CallUnary(ctx, req)
 }
 
+// GetVpn calls nodekeep.v1.NodekeepService.GetVpn.
+func (c *nodekeepServiceClient) GetVpn(ctx context.Context, req *connect.Request[v1.GetVpnRequest]) (*connect.Response[v1.GetVpnResponse], error) {
+	return c.getVpn.CallUnary(ctx, req)
+}
+
 // LookUpName calls nodekeep.v1.NodekeepService.LookUpName.
 func (c *nodekeepServiceClient) LookUpName(ctx context.Context, req *connect.Request[v1.LookUpNameRequest]) (*connect.Response[v1.LookUpNameResponse], error) {
 	return c.lookUpName.CallUnary(ctx, req)
@@ -1129,6 +1146,8 @@ type NodekeepServiceHandler interface {
 	GetNetwork(context.Context, *connect.Request[v1.GetNetworkRequest]) (*connect.Response[v1.GetNetworkResponse], error)
 	// GetFirewall returns the rules, the open ports, and who was refused.
 	GetFirewall(context.Context, *connect.Request[v1.GetFirewallRequest]) (*connect.Response[v1.GetFirewallResponse], error)
+	// GetVpn describes the network with which devices reach the node from anywhere.
+	GetVpn(context.Context, *connect.Request[v1.GetVpnRequest]) (*connect.Response[v1.GetVpnResponse], error)
 	// LookUpName asks for the addresses of a name, at home and on the internet.
 	LookUpName(context.Context, *connect.Request[v1.LookUpNameRequest]) (*connect.Response[v1.LookUpNameResponse], error)
 	// ListPeople returns everyone who has an account, and the groups.
@@ -1451,6 +1470,13 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
+	nodekeepServiceGetVpnHandler := connect.NewUnaryHandler(
+		NodekeepServiceGetVpnProcedure,
+		svc.GetVpn,
+		connect.WithSchema(nodekeepServiceMethods.ByName("GetVpn")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
 	nodekeepServiceLookUpNameHandler := connect.NewUnaryHandler(
 		NodekeepServiceLookUpNameProcedure,
 		svc.LookUpName,
@@ -1626,6 +1652,8 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 			nodekeepServiceGetNetworkHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetFirewallProcedure:
 			nodekeepServiceGetFirewallHandler.ServeHTTP(w, r)
+		case NodekeepServiceGetVpnProcedure:
+			nodekeepServiceGetVpnHandler.ServeHTTP(w, r)
 		case NodekeepServiceLookUpNameProcedure:
 			nodekeepServiceLookUpNameHandler.ServeHTTP(w, r)
 		case NodekeepServiceListPeopleProcedure:
@@ -1825,6 +1853,10 @@ func (UnimplementedNodekeepServiceHandler) GetNetwork(context.Context, *connect.
 
 func (UnimplementedNodekeepServiceHandler) GetFirewall(context.Context, *connect.Request[v1.GetFirewallRequest]) (*connect.Response[v1.GetFirewallResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetFirewall is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) GetVpn(context.Context, *connect.Request[v1.GetVpnRequest]) (*connect.Response[v1.GetVpnResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetVpn is not implemented"))
 }
 
 func (UnimplementedNodekeepServiceHandler) LookUpName(context.Context, *connect.Request[v1.LookUpNameRequest]) (*connect.Response[v1.LookUpNameResponse], error) {

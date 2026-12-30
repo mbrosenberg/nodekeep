@@ -150,6 +150,11 @@ func (p Packages) Remove(ctx context.Context, log func(string), names []string) 
 	return p.apt(ctx, log, append([]string{"remove", "--yes"}, names...)...)
 }
 
+// Purge removes packages with all that they have stored.
+func (p Packages) Purge(ctx context.Context, log func(string), names ...string) error {
+	return p.apt(ctx, log, append([]string{"purge", "--yes"}, names...)...)
+}
+
 // Installed returns the names of all packages that are installed.
 func (p Packages) Installed(ctx context.Context) (map[string]bool, error) {
 	sources, err := p.installed(ctx)

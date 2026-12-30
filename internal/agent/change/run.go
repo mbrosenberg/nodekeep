@@ -348,10 +348,19 @@ func (r *Run) SetResult(result Result) {
 	if r.parent != nil {
 		r.parent.conceal(result.Value)
 	}
+	defer r.Notify()
 	r.engine.mu.Lock()
 	defer r.engine.mu.Unlock()
 	r.engine.forgetResults()
 	r.engine.results[r.state.ID] = keptResult{Result: result, subject: r.subject, expires: r.engine.now().Add(resultLifetime)}
+}
+
+// DropResult forgets the result, because it is of no use any more.
+func (r *Run) DropResult() {
+	defer r.Notify()
+	r.engine.mu.Lock()
+	defer r.engine.mu.Unlock()
+	delete(r.engine.results, r.state.ID)
 }
 
 // SetUndo replaces the change that takes the run back, for a run that learns only on
@@ -395,6 +404,7 @@ func (r *Run) perform() {
 		}
 	} else {
 		status, summary = store.RunFailed, text.Sentence(err.Error())
+		r.DropResult()
 		r.log(store.LevelError, summary)
 		if errors.Is(err, errCanceled) {
 			status = store.RunCanceled
