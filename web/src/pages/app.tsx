@@ -86,7 +86,7 @@ function Containers({ workload }: { workload: Workload }) {
       columns={[
         { title: 'Container', cell: (container) => <ContainerName managed container={container} /> },
         { title: 'State', cell: (container) => <ContainerStatus container={container} /> },
-        { title: 'Vulnerabilities', wide: true, cell: (container) => <ContainerCounts containers={[container.name]} name={container.name} /> },
+        { title: 'Vulnerabilities', wide: true, cell: (container) => <ContainerCounts name={container.name} where={`container/${container.name}`} /> },
         {
           title: 'Memory',
           wide: true,

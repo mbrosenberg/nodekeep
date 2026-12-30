@@ -110,6 +110,31 @@ export function SelectField({ title, value, onChange, options }: { title: string
   )
 }
 
+interface ChoiceFieldProps {
+  title: string
+  /** What the list shows if nothing is chosen. */
+  none: string
+  value?: string
+  onChange: (value?: string) => void
+  /** Groups with a title. Without one, their options come first in the list. */
+  groups: [string, [string, string][]][]
+}
+
+/** Chooses what a list shows, without a title of its own. */
+export function ChoiceField({ title, none, value = '', onChange, groups }: ChoiceFieldProps) {
+  const toOption = ([value, title]: [string, string]) => (
+    <option key={value} value={value}>
+      {title}
+    </option>
+  )
+  return (
+    <select aria-label={title} value={value} onChange={(event) => onChange(event.target.value || undefined)} className={`${box} ${value && 'border-primary'}`}>
+      <option value="">{none}</option>
+      {groups.map(([title, options]) => (title === '' ? options.map(toOption) : options.length > 0 && <optgroup key={title} label={title}>{options.map(toOption)}</optgroup>))}
+    </select>
+  )
+}
+
 export function FileField({ title, hint, onChoose }: { title: string; hint?: ReactNode; onChoose: (file: File | undefined) => void }) {
   return (
     <Field title={title} hint={hint}>

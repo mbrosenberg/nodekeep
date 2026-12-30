@@ -1,15 +1,18 @@
-import { Link, useNavigate, useSearch } from '@tanstack/react-router'
-import { type ReactNode, useDeferredValue, useMemo, useState } from 'react'
+import { Link } from '@tanstack/react-router'
+import { type ReactNode, useCallback, useMemo, useState } from 'react'
 import { HardeningState } from '../gen/nodekeep/v1/hardening_pb'
-import { type ListVulnerabilitiesResponse, type Patch, PatchKind, type ScanTarget, Severity, TargetKind, type Vulnerability } from '../gen/nodekeep/v1/security_pb'
-import { Actions, Button, ButtonLink, ChangeButton, Filters } from '../ui/action'
-import { SearchField } from '../ui/form'
+import { type AcceptedVulnerability, type ListVulnerabilitiesResponse, type Patch, PatchKind, Reach, type ScanTarget, Severity, TargetKind, type Vulnerability } from '../gen/nodekeep/v1/security_pb'
+import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
 import { count, nameOf, when } from '../ui/format'
 import { Load, Note, Page, Table, Tabs } from '../ui/parts'
 import { sections } from '../ui/sections'
 import { usePropose } from '../ui/propose'
 import { RestartNote } from './restart-note'
+import { type Facts, wordsOf } from './security-filter'
+import { Filtered } from './security-list'
 import { Counts, SeverityMark } from './severity'
+import { severities } from './severity-names'
+import { useSecurityFilter } from './use-security-filter'
 import { likelihood, majorNote, reaches, useHardening, useSecurity, versionsOf } from './vulnerabilities'
 
 const places: Record<TargetKind, string> = {
@@ -26,10 +29,13 @@ export function PatchButton({ patch, quiet }: { patch: Patch; quiet?: boolean })
 /** What all pages about security have in common. */
 export function SecurityFrame({ text, actions, children }: { text?: string; actions: ReactNode; children: ReactNode }) {
   const { data } = useSecurity()
+  const { where } = useSecurityFilter()
+  // The place stays the same from one list to the next.
+  const tabs = sections.security.tabs.map((tab) => ({ ...tab, link: { ...tab.link, search: { where } } }))
   const open = useHardening().data?.rules.filter((rule) => rule.state === HardeningState.OPEN).length
   return (
     <Page title="Security" text={text} actions={actions}>
-      <Tabs label="Security" tabs={sections.security.tabs} counts={{ Patches: data?.patches.length, CVEs: data?.vulnerabilities.length, 'Accepted CVEs': data?.accepted.length, Hardening: open }} />
+      <Tabs label="Security" tabs={tabs} counts={{ Patches: data?.patches.length, CVEs: data?.vulnerabilities.length, 'Accepted CVEs': data?.accepted.length, Hardening: open }} />
       {children}
     </Page>
   )
@@ -59,6 +65,11 @@ function ScanButton({ target }: { target: ScanTarget }) {
   return <ChangeButton word="Scan" subject={target.title} change={{ case: 'scan', value: { targets: [target.id] } }} />
 }
 
+const nothing = 'Nothing fits what you have chosen.'
+
+/** The severity that a filter can have, because nobody chooses unknown ones. */
+const filterSeverity = (severity: Severity) => severity || Severity.LOW
+
 const targetsOf = (data: ListVulnerabilitiesResponse) => new Map(data.targets.map((target) => [target.id, target]))
 
 function reasonOf(patch: Patch, target?: ScanTarget) {
@@ -76,174 +87,195 @@ export function PatchesPage() {
 function Patches({ data }: { data: ListVulnerabilitiesResponse }) {
   const [chosen, setChosen] = useState<string[]>([])
   const propose = usePropose()
-  const targets = targetsOf(data)
-  // A scan can take one away while it is chosen.
-  const selected = data.patches.filter((patch) => chosen.includes(patch.id))
-  // A new first number can need other settings, so somebody has to choose it.
-  const all = data.patches.filter((patch) => closes(patch) > 0 && !patch.major)
-  const closed = all.reduce((sum, patch) => sum + closes(patch), 0)
+  const targets = useMemo(() => targetsOf(data), [data])
+  const factsOf = useCallback(
+    (patch: Patch): Facts => {
+      const target = targets.get(patch.target)
+      return {
+        targets: target ? [target] : [],
+        severities: severities.flatMap(([kind, severity]) => (patch[kind] > 0 ? [severity] : [])),
+        words: wordsOf(patch.title, patch.target, target?.title),
+      }
+    },
+    [targets],
+  )
+  const only = useMemo(
+    () => ({
+      attacked: (patch: Patch) => patch.exploited,
+      internet: (patch: Patch) => targets.get(patch.target)?.reach === Reach.INTERNET,
+      newer: (patch: Patch) => closes(patch) === 0,
+    }),
+    [targets],
+  )
   const apply = (patches: Patch[]) => propose.mutate({ case: 'applyPatches', value: { patchIds: patches.map((patch) => patch.id) } })
   return (
-    <>
-      {(all.length > 1 || selected.length > 0) && (
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-          <p className="text-muted min-w-0 flex-1 basis-60 font-sans">
-            {selected.length > 0 ? `${selected.length} chosen` : `${all.length} patches close ${count(closed, 'vulnerability', 'vulnerabilities')}.`}
-          </p>
-          {selected.length > 0 ? (
-            <Button word="Apply selected" disabled={propose.isPending} onClick={() => apply(selected)} />
-          ) : (
-            <Button word="Apply all patches" disabled={propose.isPending} onClick={() => apply(all)} />
-          )}
-        </div>
-      )}
-      <Table
-        label="Patches"
-        rows={data.patches}
-        rowKey={(patch) => patch.id}
-        empty={data.scanTime ? 'Everything is up to date.' : 'Start a scan to see what this node needs.'}
-        columns={[
-          {
-            title: 'Patch',
-            cell: (patch) => (
-              <span className="flex items-center gap-3.5">
-                <input
-                  type="checkbox"
-                  aria-label={`Choose ${patch.title}`}
-                  checked={chosen.includes(patch.id)}
-                  onChange={(event) => setChosen(event.target.checked ? [...chosen, patch.id] : chosen.filter((id) => id !== patch.id))}
-                  className="accent-primary size-4 flex-none max-md:size-5"
-                />
-                <span className="min-w-0">
-                  <span className="block font-semibold break-words">{patch.title}</span>
-                  <span className="text-muted block wrap-anywhere">{versionsOf(patch, targets.get(patch.target))}</span>
-                </span>
-              </span>
-            ),
-          },
-          { title: 'Where', wide: true, cell: (patch) => places[targets.get(patch.target)?.kind ?? TargetKind.UNSPECIFIED] },
-          { title: 'Closes', cell: (patch) => <Counts numbers={patch} /> },
-          { title: 'Matters because', wide: true, cell: (patch) => <span className="font-sans">{reasonOf(patch, targets.get(patch.target))}</span> },
-          {
-            title: '',
-            cell: (patch) => (
-              <Actions>
-                <PatchButton quiet patch={patch} />
-              </Actions>
-            ),
-          },
-        ]}
-      />
-    </>
+    <Filtered items={data.patches} targets={data.targets} factsOf={factsOf} none="All patches" only={only} search="Package, image or app">
+      {(rows) => {
+        // A scan or a filter can take one away while it is chosen.
+        const selected = rows.filter((patch) => chosen.includes(patch.id))
+        // A new first number can need other settings, so somebody has to choose it.
+        const all = rows.filter((patch) => closes(patch) > 0 && !patch.major)
+        const closed = all.reduce((sum, patch) => sum + closes(patch), 0)
+        return (
+          <>
+            {(all.length > 1 || selected.length > 0) && (
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                <p className="text-muted min-w-0 flex-1 basis-60 font-sans">
+                  {selected.length > 0 ? `${selected.length} chosen` : `${all.length} patches close ${count(closed, 'vulnerability', 'vulnerabilities')}.`}
+                </p>
+                {selected.length > 0 ? (
+                  <Button word="Apply selected" disabled={propose.isPending} onClick={() => apply(selected)} />
+                ) : (
+                  <Button word="Apply all patches" disabled={propose.isPending} onClick={() => apply(all)} />
+                )}
+              </div>
+            )}
+            <Table
+              label="Patches"
+              rows={rows}
+              rowKey={(patch) => patch.id}
+              empty={!data.scanTime ? 'Start a scan to see what this node needs.' : data.patches.length > 0 ? nothing : 'Everything is up to date.'}
+              columns={[
+                {
+                  title: 'Patch',
+                  cell: (patch) => (
+                    <span className="flex items-center gap-3.5">
+                      <input
+                        type="checkbox"
+                        aria-label={`Choose ${patch.title}`}
+                        checked={chosen.includes(patch.id)}
+                        onChange={(event) => setChosen(event.target.checked ? [...chosen, patch.id] : chosen.filter((id) => id !== patch.id))}
+                        className="accent-primary size-4 flex-none max-md:size-5"
+                      />
+                      <span className="min-w-0">
+                        <span className="block font-semibold break-words">{patch.title}</span>
+                        <span className="text-muted block wrap-anywhere">{versionsOf(patch, targets.get(patch.target))}</span>
+                      </span>
+                    </span>
+                  ),
+                },
+                { title: 'Where', wide: true, cell: (patch) => places[targets.get(patch.target)?.kind ?? TargetKind.UNSPECIFIED] },
+                { title: 'Closes', cell: (patch) => <Counts numbers={patch} /> },
+                { title: 'Matters because', wide: true, cell: (patch) => <span className="font-sans">{reasonOf(patch, targets.get(patch.target))}</span> },
+                {
+                  title: '',
+                  cell: (patch) => (
+                    <Actions>
+                      <PatchButton quiet patch={patch} />
+                    </Actions>
+                  ),
+                },
+              ]}
+            />
+          </>
+        )
+      }}
+    </Filtered>
   )
 }
-
-const filters: { title: string; matches: (item: Vulnerability) => boolean }[] = [
-  { title: 'All', matches: () => true },
-  { title: 'Critical', matches: (item) => item.severity === Severity.CRITICAL },
-  { title: 'High', matches: (item) => item.severity === Severity.HIGH },
-  { title: 'With a patch', matches: (item) => item.patchId !== '' },
-  { title: 'No patch yet', matches: (item) => item.patchId === '' },
-]
 
 export function VulnerabilitiesPage() {
   return <SecurityPage>{(data) => <Vulnerabilities data={data} />}</SecurityPage>
 }
 
-function Vulnerabilities({ data }: { data: ListVulnerabilitiesResponse }) {
-  const { target, text = '' } = useSearch({ from: '/security/cves' })
-  const navigate = useNavigate({ from: '/security/cves' })
-  const [filter, setFilter] = useState(0)
-  const wanted = useDeferredValue(text)
-  const targets = useMemo(() => targetsOf(data), [data])
-  const patches = useMemo(() => new Map(data.patches.map((patch) => [patch.id, patch])), [data])
-  const found = useMemo(() => {
-    const terms = wanted.toLowerCase().split(/\s+/)
-    return data.vulnerabilities.filter((item) => {
-      if (target && item.target !== target) return false
-      const about = [item.id, item.title, item.package, item.target, targets.get(item.target)?.title].join(' ').toLowerCase()
-      return terms.every((term: string) => about.includes(term))
-    })
-  }, [data, target, targets, wanted])
-  const rows = found.filter(filters[filter]?.matches ?? (() => true))
-  const only = target ? targets.get(target) : undefined
+/** Tells about the only image that a filter leaves, and scans it. */
+function TargetNote({ target }: { target: ScanTarget }) {
   return (
-    <>
-      <div className="flex flex-wrap items-center gap-2">
-        <Filters filters={filters.map(({ title, matches }) => `${title} ${found.filter(matches).length}`)} chosen={filter} onChoose={setFilter} />
-        <div className="ml-auto w-64 max-md:w-full">
-          <SearchField title="CVE, package or app" value={text} onChange={(text) => void navigate({ search: { target, text: text || undefined }, replace: true })} />
-        </div>
-      </div>
-      {only && (
-        <Note
-          tone="calm"
-          title={only.image || only.title}
-          action={
-            <>
-              <ScanButton target={only} />
-              <ButtonLink word="Show all" to="/security/cves" />
-            </>
-          }
-        >
-          {[only.containers.length > 0 && `Runs in ${only.containers.join(', ')}`, only.scanTime && `scanned ${when(only.scanTime)}`, only.scanTime && count(only.packages, 'package')].filter(Boolean).join(', ')}
-        </Note>
+    <Note tone="calm" title={target.image || target.title} action={<ScanButton target={target} />}>
+      {[target.containers.length > 0 && `Runs in ${target.containers.join(', ')}`, target.scanTime && `scanned ${when(target.scanTime)}`, target.scanTime && count(target.packages, 'package')].filter(Boolean).join(', ')}
+    </Note>
+  )
+}
+
+function Vulnerabilities({ data }: { data: ListVulnerabilitiesResponse }) {
+  const targets = targetsOf(data)
+  const patches = new Map(data.patches.map((patch) => [patch.id, patch]))
+  const factsOf = (item: Vulnerability): Facts => {
+    const target = targets.get(item.target)
+    return {
+      targets: target ? [target] : [],
+      severities: [filterSeverity(item.severity)],
+      words: wordsOf(item.id, item.title, item.package, item.target, target?.title),
+    }
+  }
+  const only = {
+    patch: (item: Vulnerability) => item.patchId !== '',
+    'no-patch': (item: Vulnerability) => item.patchId === '',
+    attacked: (item: Vulnerability) => item.exploited,
+    internet: (item: Vulnerability) => targets.get(item.target)?.reach === Reach.INTERNET,
+  }
+  return (
+    <Filtered items={data.vulnerabilities} targets={data.targets} factsOf={factsOf} none="All CVEs" only={only} search="CVE, package or app">
+      {(rows, [first, ...others]) => (
+        <>
+          {first && others.length === 0 && <TargetNote target={first} />}
+          <Table
+            label="Vulnerabilities"
+            rows={rows}
+            rowKey={(item) => `${item.id} ${item.target} ${item.package}`}
+            empty={!data.scanTime ? 'Start a scan to see what this node has.' : data.vulnerabilities.length > 0 ? nothing : 'No vulnerability.'}
+            columns={[
+              {
+                title: 'Vulnerability',
+                cell: (item) => (
+                  <>
+                    <Link to="/security/cves/$id" params={{ id: item.id }} className="link font-semibold">
+                      {item.id}
+                    </Link>
+                    <span className="text-muted line-clamp-2 font-sans">{item.title}</span>
+                  </>
+                ),
+              },
+              { title: 'Severity', cell: (item) => <SeverityMark severity={item.severity} /> },
+              {
+                title: 'Package',
+                cell: (item) => (
+                  <>
+                    <span className="wrap-anywhere">{item.package}</span>
+                    <span className="text-muted block wrap-anywhere">{item.installed}</span>
+                  </>
+                ),
+              },
+              { title: 'Where', cell: (item) => targets.get(item.target)?.title },
+              { title: 'Score', wide: true, cell: (item) => item.score > 0 && item.score.toFixed(1) },
+              { title: 'Attack within 30 days', wide: true, cell: (item) => (item.exploited ? <span className="text-critical">known already</span> : likelihood(item)) },
+              { title: 'Reachable from', wide: true, cell: (item) => reaches[targets.get(item.target)?.reach ?? 0].title },
+              {
+                title: '',
+                cell: (item) => {
+                  const patch = patches.get(item.patchId)
+                  return <Actions>{patch ? <PatchButton quiet patch={patch} /> : <ButtonLink word="Accept" to="/security/cves/$id" params={{ id: item.id }} hash="accept" aria-label={`Accept ${item.id}`} />}</Actions>
+                },
+              },
+            ]}
+          />
+        </>
       )}
-      <Table
-        label="Vulnerabilities"
-        rows={rows}
-        rowKey={(item) => `${item.id} ${item.target} ${item.package}`}
-        empty={data.scanTime ? 'No vulnerability.' : 'Start a scan to see what this node has.'}
-        columns={[
-          {
-            title: 'Vulnerability',
-            cell: (item) => (
-              <>
-                <Link to="/security/cves/$id" params={{ id: item.id }} className="link font-semibold">
-                  {item.id}
-                </Link>
-                <span className="text-muted line-clamp-2 font-sans">{item.title}</span>
-              </>
-            ),
-          },
-          { title: 'Severity', cell: (item) => <SeverityMark severity={item.severity} /> },
-          {
-            title: 'Package',
-            cell: (item) => (
-              <>
-                <span className="wrap-anywhere">{item.package}</span>
-                <span className="text-muted block wrap-anywhere">{item.installed}</span>
-              </>
-            ),
-          },
-          { title: 'Where', cell: (item) => targets.get(item.target)?.title },
-          { title: 'Score', wide: true, cell: (item) => item.score > 0 && item.score.toFixed(1) },
-          { title: 'Attack within 30 days', wide: true, cell: (item) => (item.exploited ? <span className="text-critical">known already</span> : likelihood(item)) },
-          { title: 'Reachable from', wide: true, cell: (item) => reaches[targets.get(item.target)?.reach ?? 0].title },
-          {
-            title: '',
-            cell: (item) => {
-              const patch = patches.get(item.patchId)
-              return <Actions>{patch ? <PatchButton quiet patch={patch} /> : <ButtonLink word="Accept" to="/security/cves/$id" params={{ id: item.id }} hash="accept" aria-label={`Accept ${item.id}`} />}</Actions>
-            },
-          },
-        ]}
-      />
-    </>
+    </Filtered>
   )
 }
 
 export function AcceptedPage() {
+  return <SecurityPage>{(data) => <Accepted data={data} />}</SecurityPage>
+}
+
+function Accepted({ data }: { data: ListVulnerabilitiesResponse }) {
+  const factsOf = (item: AcceptedVulnerability): Facts => ({
+    // A risk belongs to the name of an image, which more than one image can have.
+    targets: data.targets.filter((target) => (target.image || target.id) === item.target),
+    severities: [filterSeverity(item.severity)],
+    words: wordsOf(item.id, item.target, item.targetTitle, item.reason),
+  })
   return (
-    <SecurityPage>
-      {({ accepted }) => (
-        <>
-          <p className="text-muted font-sans">An accepted risk is not counted. It comes back when its time is over, or when it turns out to be worse.</p>
+    <>
+      <p className="text-muted font-sans">An accepted risk is not counted. It comes back when its time is over, or when it turns out to be worse.</p>
+      <Filtered items={data.accepted} targets={data.targets} factsOf={factsOf} search="CVE, app or reason">
+        {(rows) => (
           <Table
             label="Accepted"
-            rows={accepted}
+            rows={rows}
             rowKey={(item) => `${item.id} ${item.target}`}
-            empty="No risk is accepted."
+            empty={data.accepted.length > 0 ? nothing : 'No risk is accepted.'}
             columns={[
               {
                 title: 'Vulnerability',
@@ -268,9 +300,9 @@ export function AcceptedPage() {
               },
             ]}
           />
-        </>
-      )}
-    </SecurityPage>
+        )}
+      </Filtered>
+    </>
   )
 }
 

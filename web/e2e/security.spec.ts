@@ -1,6 +1,39 @@
 import { expect, test } from '@playwright/test'
 import { ended, scan } from './node'
 
+test('shows one place only, and patches just that', async ({ page }) => {
+  await scan(page)
+  await page.goto('/security')
+  const where = page.getByRole('combobox', { name: 'Where' })
+  await where.selectOption('Photos')
+  await expect(page.getByRole('checkbox', { name: 'Choose sudo' })).toHaveCount(0)
+  await expect(page.getByRole('checkbox', { name: 'Choose Photos', exact: true })).toBeVisible()
+
+  await page.getByRole('link', { name: /^CVEs/ }).click()
+  await expect(page).toHaveURL(/\/security\/cves\?where=app/)
+  await expect(page.getByRole('link', { name: 'CVE-2099-0101' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'CVE-2099-0201' })).toHaveCount(0)
+  await page.reload()
+  await expect(where.locator('option:checked')).toHaveText('Photos')
+  await where.selectOption({ index: 1 })
+  await expect(page.getByRole('link', { name: 'CVE-2099-0201' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'CVE-2099-0101' })).toHaveCount(0)
+  await page.getByRole('searchbox').fill('no such thing')
+  await expect(page.getByText('Nothing fits what you have chosen.')).toBeVisible()
+  await page.getByRole('link', { name: 'Show all' }).click()
+  await expect(page.getByRole('link', { name: 'CVE-2099-0101' })).toBeVisible()
+
+  await page.goto('/security?where=node')
+  await page.getByRole('button', { name: 'Apply all patches' }).click()
+  await ended(page, /^Apply \d+ patches$/)
+  await page.goto('/security')
+  await expect(page.getByRole('checkbox', { name: 'Choose sudo' })).toHaveCount(0)
+  await expect(page.getByRole('checkbox', { name: 'Choose Photos', exact: true })).toBeVisible()
+  await page.goBack()
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await ended(page, /^Undo: Apply \d+ patches$/)
+})
+
 test('patches one package of the node, and goes back', async ({ page }) => {
   await scan(page)
   await page.goto('/security')
@@ -46,7 +79,7 @@ test('applies the patches that somebody has chosen', async ({ page }) => {
 test('accepts a vulnerability without a patch for a while', async ({ page }) => {
   await scan(page)
   await page.goto('/security/cves')
-  await page.getByRole('button', { name: /^No patch yet/ }).click()
+  await page.getByRole('combobox', { name: 'Only' }).selectOption('No patch yet')
   await page.getByRole('link', { name: 'Accept CVE-2099-0801' }).click()
   await page.getByRole('textbox', { name: 'Reason' }).fill('Nobody sorts files of others here.')
   await page.getByRole('button', { name: 'Accept' }).click()
