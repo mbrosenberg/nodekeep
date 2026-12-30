@@ -120,13 +120,7 @@ func (s *service) planPatches(ctx context.Context, user store.User, c *nodekeepv
 		plans = append(plans, plan)
 	}
 	for _, item := range s.workloadChanges(ctx, chosen) {
-		var plan *change.Plan
-		var err error
-		if item.service != nil {
-			plan, err = s.planRelease(ctx, user, *item.service, platform.Release{Image: item.images[0].to, Pin: item.images[0].pin})
-		} else {
-			plan, err = s.planImages(ctx, user, item.name, item.images)
-		}
+		plan, err := s.planWorkload(ctx, user, item.name, item.images)
 		if err != nil {
 			return nil, err
 		}
@@ -271,6 +265,14 @@ func (s *service) scanAgain(node bool) change.Step {
 		}
 		return nil
 	}}
+}
+
+// planWorkload plans other images for an app, or another one for a service of the platform.
+func (s *service) planWorkload(ctx context.Context, user store.User, name string, changes []imageChange) (*change.Plan, error) {
+	if service, ok := platform.Find(name); ok {
+		return s.planRelease(ctx, user, service, platform.Release{Image: changes[0].to, Pin: changes[0].pin})
+	}
+	return s.planImages(ctx, user, name, changes)
 }
 
 // planImages plans other images for an app.

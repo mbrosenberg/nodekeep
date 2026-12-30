@@ -507,10 +507,7 @@ func (s *service) planVersions(ctx context.Context, user store.User, name string
 	for _, item := range chosen {
 		changes = append(changes, imageChange{from: item.target.image, to: item.newer.Image, pin: platform.Pin{Digest: item.newer.Digest}})
 	}
-	if service, ok := platform.Find(name); ok {
-		return s.planRelease(ctx, user, service, platform.Release{Image: changes[0].to, Pin: changes[0].pin})
-	}
-	return s.planImages(ctx, user, name, changes)
+	return s.planWorkload(ctx, user, name, changes)
 }
 
 // planUpdateWorkloads plans the newest versions of several apps and services.

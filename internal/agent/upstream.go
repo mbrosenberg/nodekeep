@@ -26,8 +26,8 @@ func (s *service) findUpstream(ctx context.Context, name string, run *change.Run
 	if err != nil {
 		return err
 	}
-	if item := found.Change(app); item != nil {
-		run.Log("The Compose file of " + app.Title + " has changed in " + item.Source.Repository)
+	if found.Changed(app) {
+		run.Log("The Compose file of " + app.Title + " has changed in " + app.Source.Repository)
 	}
 	return s.Store.SaveFact(ctx, factUpstream, name, found)
 }

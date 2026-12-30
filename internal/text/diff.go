@@ -11,6 +11,9 @@ const maxDiffLines = 2000
 // Diff returns the lines that differ between two texts. Each starts with "-" or "+".
 func Diff(before, after string) []string { return diff(lines(before), lines(after)) }
 
+// Same reports whether two texts have the same lines for Diff, which takes far less time.
+func Same(a, b string) bool { return slices.Equal(lines(a), lines(b)) }
+
 func diff(a, b []string) []string {
 	var result []string
 	j := 0

@@ -27,7 +27,6 @@ type Upstream struct {
 }
 
 // LookUpstream looks for the newest Compose file of an app. known is what it has found before.
-// Without a Compose file in the repository, the result is empty.
 func (a *Apps) LookUpstream(ctx context.Context, app App, known Upstream) (Upstream, error) {
 	name := app.Source.Repository
 	source, release, err := a.newest(ctx, name)
@@ -35,8 +34,19 @@ func (a *Apps) LookUpstream(ctx context.Context, app App, known Upstream) (Upstr
 		return Upstream{}, err
 	}
 	found := Upstream{From: Source{Repository: name, Ref: app.Source.Ref}, Ref: source.Ref}
-	if found.Compose, err = a.composeFile(ctx, name, found.Ref); err != nil || found.Compose == "" {
-		return Upstream{}, err
+	if release != "" && known.From.Repository == name && known.Ref == release {
+		// The file of a release stays the same, and without a token GitHub answers only a few
+		// requests in an hour.
+		found.Compose = known.Compose
+	}
+	if found.Compose == "" {
+		if found.Compose, err = a.composeFile(ctx, name, found.Ref); err != nil {
+			return Upstream{}, err
+		}
+	}
+	if found.Compose == "" { // It can come back, and only known has the file before that.
+		known.Compose = ""
+		return known, nil
 	}
 	switch {
 	case app.Source.Compose != "":
@@ -56,6 +66,9 @@ func (a *Apps) LookUpstream(ctx context.Context, app App, known Upstream) (Upstr
 		found.Base = cmp.Or(found.Base, found.Compose)
 	}
 	if found.Compose == cmp.Or(app.Source.Compose, found.Base) {
+		if found.Compose == known.Compose { // An undo needs them again.
+			found.Images = known.Images
+		}
 		return found, nil
 	}
 	file, err := Parse(found.Compose)
@@ -69,15 +82,11 @@ func (a *Apps) LookUpstream(ctx context.Context, app App, known Upstream) (Upstr
 // composeFile returns the Compose file at the top of a repository, or an empty text.
 func (a *Apps) composeFile(ctx context.Context, name, ref string) (string, error) {
 	files, err := a.GitHub.Files(ctx, name, ref)
-	if err != nil {
+	file := composeIn(files)
+	if err != nil || file == "" {
 		return "", err
 	}
-	found := slices.IndexFunc(composeNames, func(name string) bool { return slices.Contains(files, name) })
-	if found < 0 {
-		return "", nil
-	}
-	content, err := a.GitHub.File(ctx, name, composeNames[found], ref)
-	return strings.ReplaceAll(content, "\r\n", "\n"), err
+	return a.GitHub.File(ctx, name, file, ref)
 }
 
 // SourceChange is what is new in the Compose file in the repository of an app.
@@ -92,61 +101,61 @@ type SourceChange struct {
 	Conflicts []string
 }
 
-// changes returns the lines that are new since the user has last looked, and that file.
-func (u Upstream) changes(app App) (lines []string, base string) {
-	base = app.Source.Compose
-	if base == "" && u.From == app.Source {
-		base = u.Base
+// seen returns the file of the repository at which the user has last looked, or an empty text
+// if that is not known.
+func (u Upstream) seen(app App) string {
+	switch {
+	case u.From.Repository != app.Source.Repository:
+		return ""
+	case app.Source.Compose == "" && u.From == app.Source:
+		return u.Base
 	}
-	if base == "" || u.Compose == "" || u.From.Repository != app.Source.Repository {
-		return nil, base
-	}
-	return text.Diff(base, u.Compose), base
+	return app.Source.Compose
 }
 
 // Changed reports whether there is something new for an app.
 func (u Upstream) Changed(app App) bool {
-	lines, _ := u.changes(app)
-	return len(lines) > 0
+	seen := u.seen(app)
+	return seen != "" && u.Compose != "" && !text.Same(seen, u.Compose)
 }
 
 // Change returns what is new for an app, or nil.
 func (u Upstream) Change(app App) *SourceChange {
-	lines, base := u.changes(app)
-	if len(lines) == 0 {
+	if !u.Changed(app) {
 		return nil
 	}
 	change := &SourceChange{
-		ID:     fmt.Sprintf("%x", sha256.Sum256([]byte(u.Compose)))[:16],
-		Source: Source{Repository: u.From.Repository, Ref: u.Ref, Compose: u.Compose}, Changes: lines,
+		ID:      fmt.Sprintf("%x", sha256.Sum256([]byte(u.Compose)))[:16],
+		Source:  Source{Repository: u.From.Repository, Ref: u.Ref, Compose: u.Compose},
+		Changes: text.Diff(u.seen(app), u.Compose),
 	}
-	before, after := u.prepare(base, app.Compose), u.prepare(u.Compose, app.Compose)
-	change.Compose, change.Conflicts = text.Merge(before, after, app.Compose)
+	change.Compose, change.Conflicts = u.merge(u.seen(app), app.Compose)
 	return change
 }
 
-// prepare writes a file of the repository like that of the app: with images instead of what
-// it builds, and in the form of Nodekeep if the app has that.
-func (u Upstream) prepare(content, own string) string {
-	file, err := Parse(content)
-	if err != nil {
-		return content
+// merge makes the changes since a file of the repository in that of the app.
+func (u Upstream) merge(seen, own string) (merged string, conflicts []string) {
+	before, err := Parse(seen)
+	after, afterErr := Parse(u.Compose)
+	mine, ownErr := Parse(own)
+	if errors.Join(err, afterErr, ownErr) != nil {
+		return text.Merge(seen, u.Compose, own)
 	}
-	mine, err := Parse(own)
-	if err != nil {
-		return content
-	}
-	building := file.building()
-	for _, service := range building {
-		if image := cmp.Or(mine.image(service), u.Images[service]); image != "" {
-			_ = file.SetImage(service, image) // If not, the check of the Compose file says so.
+	builds := false
+	for _, file := range []*File{before, after} {
+		for _, service := range file.building() {
+			builds = true
+			if image := cmp.Or(mine.image(service), u.Images[service]); image != "" {
+				_ = file.SetImage(service, image) // If not, the check of the Compose file says so.
+			}
 		}
 	}
-	written := file.String()
-	if len(building) > 0 || len(text.Diff(written, own)) < len(text.Diff(content, own)) {
-		return written
+	// Nodekeep may have written the file of the app anew, for example to close its ports. All
+	// three then need this form, because lines that only look different would be conflicts.
+	if builds || len(text.Diff(before.String(), own)) < len(text.Diff(seen, own)) {
+		return text.Merge(before.String(), after.String(), mine.String())
 	}
-	return content
+	return text.Merge(seen, u.Compose, own)
 }
 
 // Notes returns the address of the page that says what is new in an image, or an empty text if
