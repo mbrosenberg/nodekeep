@@ -190,7 +190,7 @@ func TestUnavailableEngine(t *testing.T) {
 		if _, err := client.Containers(context.Background()); !errors.Is(err, ErrUnavailable) {
 			t.Errorf("%s: Containers() = %v, want ErrUnavailable", name, err)
 		}
-		if err := client.Logs(context.Background(), webID, 10, false, nil); !errors.Is(err, ErrUnavailable) {
+		if err := client.Logs(context.Background(), webID, LogQuery{Tail: 10}, nil); !errors.Is(err, ErrUnavailable) {
 			t.Errorf("%s: Logs() = %v, want ErrUnavailable", name, err)
 		}
 	}
@@ -207,27 +207,32 @@ func TestBridges(t *testing.T) {
 }
 
 func TestLogsRequest(t *testing.T) {
+	var queries []string
 	client := NewClient(serveEngine(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/containers/"+webID+"/logs" {
 			http.NotFound(w, r)
 			return
 		}
-		if got, want := r.URL.RawQuery, "stderr=1&stdout=1&tail=5&timestamps=1"; got != want {
-			t.Errorf("query = %q, want %q", got, want)
-		}
+		queries = append(queries, r.URL.RawQuery)
 		_, _ = io.WriteString(w, frame(1, "2026-01-02T03:04:05.5Z hello\n"))
 	})), 0)
 
 	var got []string
 	yield := func(line LogLine) error { got = append(got, line.Message); return nil }
-	if err := client.Logs(context.Background(), webID, 5, false, yield); err != nil || len(got) != 1 || got[0] != "hello" {
+	if err := client.Logs(context.Background(), webID, LogQuery{Tail: 5}, yield); err != nil || len(got) != 1 || got[0] != "hello" {
 		t.Errorf("Logs() = %q, %v", got, err)
 	}
-	if err := client.Logs(context.Background(), oldID, 5, false, yield); !errors.Is(err, ErrNotFound) {
+	if err := client.Logs(context.Background(), webID, LogQuery{Tail: 7, Since: time.Unix(1789000000, 5), Follow: true}, yield); err != nil {
+		t.Error(err)
+	}
+	if want := []string{"stderr=1&stdout=1&tail=5&timestamps=1", "follow=1&since=1789000000.000000005&stderr=1&stdout=1&tail=7&timestamps=1"}; !slices.Equal(queries, want) {
+		t.Errorf("queries = %q", queries)
+	}
+	if err := client.Logs(context.Background(), oldID, LogQuery{Tail: 5}, yield); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unknown container: %v, want ErrNotFound", err)
 	}
 	for _, id := range []string{"", "photos-web", "../info", webID + "/../../info", strings.ToUpper(webID)} {
-		if err := client.Logs(context.Background(), id, 5, false, yield); !errors.Is(err, ErrInvalidID) {
+		if err := client.Logs(context.Background(), id, LogQuery{Tail: 5}, yield); !errors.Is(err, ErrInvalidID) {
 			t.Errorf("Logs(%q) = %v, want ErrInvalidID", id, err)
 		}
 	}

@@ -1,7 +1,7 @@
 import type { Timestamp } from '@bufbuild/protobuf/wkt'
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, memo, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from './action'
-import { clockWithSeconds, count } from './format'
+import { clockWithSeconds, count, dayOf, dayWithTime } from './format'
 import { Section } from './parts'
 import { saveFile } from './save-file'
 
@@ -21,16 +21,26 @@ const most = 1000
 const levels = { problem: 'text-critical', warning: 'text-medium' }
 
 function download(name: string, lines: LogLine[]) {
-  const text = lines.map((line) => [line.time && clockWithSeconds(line.time), line.source, line.text].filter(Boolean).join(' ')).join('\n')
+  const text = lines.map((line) => [line.time && dayWithTime(line.time), line.source, line.text].filter(Boolean).join(' ')).join('\n')
   saveFile(`${name}.log`, text)
 }
 
 interface LogProps {
   /** Name of the file when the user downloads it. */
   name: string
+  /** Those that fit what the user has chosen. */
   lines: LogLine[]
   /** Whether more lines come. */
   live: boolean
+  /** Whether the user has chosen to see only problems. */
+  problems: boolean
+  onProblems: (problems: boolean) => void
+  /** More ways to choose lines. */
+  fields?: ReactNode
+  /** What to say instead of the number of lines, while they are not there yet. */
+  waiting?: string
+  /** What is not among the lines. */
+  missing?: string
 }
 
 const Row = memo(function Row({ line }: { line: LogLine }) {
@@ -43,15 +53,25 @@ const Row = memo(function Row({ line }: { line: LogLine }) {
   )
 })
 
+/** The lines that somebody can see, each with its day if that is another one than before. */
+function byDay(lines: LogLine[]) {
+  let last = 'Today'
+  return lines.slice(-most).map((line) => {
+    const day = line.time ? dayOf(line.time) : last
+    const changed = day !== last
+    last = day
+    return { line, day: changed ? day : undefined }
+  })
+}
+
 /** Lines of a log. It stays at the end, unless the user looks at something above. */
-export const Log = memo(function Log({ name, lines, live }: LogProps) {
-  const [problems, setProblems] = useState(false)
+export const Log = memo(function Log({ name, lines, live, problems, onProblems, fields, waiting, missing }: LogProps) {
   const [follow, setFollow] = useState(true)
   const box = useRef<HTMLOListElement>(null)
-  const shown = useMemo(() => (problems ? lines.filter((line) => line.level) : lines), [lines, problems])
+  const rows = useMemo(() => byDay(lines), [lines])
   useEffect(() => {
     if (live && follow) box.current?.scrollTo({ top: box.current.scrollHeight })
-  }, [lines, problems, live, follow])
+  }, [lines, live, follow])
   const scrolled = () => {
     const { scrollTop = 0, scrollHeight = 0, clientHeight = 0 } = box.current ?? {}
     setFollow(scrollHeight - scrollTop - clientHeight < 40)
@@ -59,22 +79,26 @@ export const Log = memo(function Log({ name, lines, live }: LogProps) {
   return (
     <Section
       title="Log"
-      note={count(shown.length, 'line')}
+      note={<span role="status">{waiting ?? [count(lines.length, 'line'), missing].filter(Boolean).join('. ')}</span>}
       actions={
         <>
-          <Button word="Only problems" pressed={problems} onClick={() => setProblems(!problems)} />
+          <Button word="Only problems" pressed={problems} onClick={() => onProblems(!problems)} />
           {live && <Button word="Follow" pressed={follow} onClick={() => setFollow(!follow)} />}
           <Button word="Download" onClick={() => download(name, lines)} disabled={lines.length === 0} />
         </>
       }
     >
+      {fields}
       <ol ref={box} onScroll={scrolled} tabIndex={0} aria-label="Log" className="border-line bg-log max-h-[70vh] overflow-auto rounded-[10px] border py-2 text-[12.5px]">
-        {shown.length > most && <li className="text-muted px-4 py-0.5">Download the log to see older lines</li>}
-        {shown.slice(-most).map((line) => (
-          <Row key={line.key} line={line} />
+        {lines.length > most && <li className="text-muted px-4 py-0.5">Download the log to see older lines</li>}
+        {rows.map(({ line, day }) => (
+          <Fragment key={line.key}>
+            {day && <li className="text-muted px-4 py-0.5">{day}</li>}
+            <Row line={line} />
+          </Fragment>
         ))}
+        {!waiting && lines.length === 0 && <li className="text-muted px-4 py-0.5">Nothing.</li>}
         {live && <li className="text-muted px-4 py-0.5">waiting for more output</li>}
-        {!live && shown.length === 0 && <li className="text-muted px-4 py-0.5">Nothing.</li>}
       </ol>
     </Section>
   )

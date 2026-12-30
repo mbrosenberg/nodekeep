@@ -39,7 +39,7 @@ func (s *service) WatchVisitors(ctx context.Context) error {
 		route, err := s.Platform.Route(ctx, host)
 		return err == nil && route.Internet && route.Open()
 	}}
-	return s.Docker.Logs(ctx, traefik.ID, visitorLines, true, func(line docker.LogLine) error {
+	return s.Docker.Logs(ctx, traefik.ID, docker.LogQuery{Tail: visitorLines, Follow: true}, func(line docker.LogLine) error {
 		if !line.Time.After(s.lastVisit) {
 			return nil
 		}

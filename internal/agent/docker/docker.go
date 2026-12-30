@@ -475,18 +475,34 @@ func (c *Client) addContainerUsage(ctx context.Context, container *Container) {
 	}
 }
 
-// Logs calls yield for each of the last tail log lines of a container, oldest first, and
-// then for each new one if follow is set. It stops at the first error yield returns.
-func (c *Client) Logs(ctx context.Context, id string, tail int, follow bool, yield func(LogLine) error) error {
+// LogQuery chooses the lines of a log.
+type LogQuery struct {
+	// Tail is how many of the last lines to read.
+	Tail int
+	// Since leaves out those of the last lines that are older, unless it is zero.
+	Since time.Time
+	// Follow waits for new lines after them.
+	Follow bool
+}
+
+// Logs calls yield for lines of a container, oldest first. It stops at the first error
+// yield returns. The engine has to answer soon, unless q follows the log or ctx has a deadline.
+func (c *Client) Logs(ctx context.Context, id string, q LogQuery, yield func(LogLine) error) error {
 	// The ID becomes part of the request path.
 	if !validID.MatchString(id) {
 		return ErrInvalidID
 	}
-	query := url.Values{"stdout": {"1"}, "stderr": {"1"}, "timestamps": {"1"}, "tail": {strconv.Itoa(tail)}}
-	client := c.http
-	if follow {
-		// The engine answers only once there is a line.
+	query := url.Values{"stdout": {"1"}, "stderr": {"1"}, "timestamps": {"1"}, "tail": {strconv.Itoa(q.Tail)}}
+	if !q.Since.IsZero() {
+		query.Set("since", fmt.Sprintf("%d.%09d", q.Since.Unix(), q.Since.Nanosecond()))
+	}
+	if q.Follow {
 		query.Set("follow", "1")
+	}
+	client := c.http
+	if _, bounded := ctx.Deadline(); bounded || q.Follow {
+		// The engine answers only once there is a line, or once it has found the last ones in a
+		// large log.
 		client = c.slow
 	}
 	resp, err := accepted(send(ctx, client, http.MethodGet, "/containers/"+id+"/logs", query, nil))

@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 )
@@ -257,17 +258,37 @@ func TestServices(t *testing.T) {
 }
 
 func TestLog(t *testing.T) {
-	s, _ := newSystem(t, nil, map[string]string{"journalctl": `{"__REALTIME_TIMESTAMP":"1789000000000000","PRIORITY":"3","SYSLOG_IDENTIFIER":"sshd","MESSAGE":"text"}
+	s, runner := newSystem(t, nil, map[string]string{"journalctl": `{"__REALTIME_TIMESTAMP":"1789000000000000","__CURSOR":"s=1;i=9","PRIORITY":"3","SYSLOG_IDENTIFIER":"sshd","MESSAGE":"text"}
 {"MESSAGE":[104,105],"PRIORITY":"6"}
 {"MESSAGE":null}
 {"MESSAGE":"cut
 `})
+	const always = "journalctl --all --no-pager --output=json --output-fields=MESSAGE,PRIORITY,SYSLOG_IDENTIFIER "
+	since := time.Unix(1788000000, 5)
 	var got []Entry
-	if err := s.Log(t.Context(), "ssh", 10, func(e Entry) { got = append(got, e) }); err != nil {
+	if err := s.OldLog(t.Context(), LogQuery{Service: "ssh", Problems: true, Since: since}, func(e Entry) bool { got = append(got, e); return true }); err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 3 || got[0].Text != "text" || !got[0].Problem || got[0].Time.Unix() != 1789000000 || got[1].Text != "hi" || got[1].Problem {
+	if len(got) != 3 || got[0].Text != "text" || !got[0].Problem || got[0].Time.Unix() != 1789000000 || got[0].Cursor != "s=1;i=9" || got[1].Text != "hi" || got[1].Problem {
 		t.Errorf("entries = %+v", got)
+	}
+	got = nil
+	if err := s.OldLog(t.Context(), LogQuery{}, func(e Entry) bool { got = append(got, e); return false }); err != nil || len(got) != 1 {
+		t.Errorf("it does not end after the first of %d entries, %v", len(got), err)
+	}
+	for _, cursor := range []string{"s=1;i=9", ""} {
+		if err := s.NewLog(t.Context(), LogQuery{Since: since}, cursor, func(Entry) {}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.NewLog(t.Context(), LogQuery{Service: "--file=/etc/shadow"}, "", func(Entry) {}); err == nil {
+		t.Error("an option is no service")
+	}
+	if want := []string{
+		always + "--reverse --unit=ssh.service --priority=4 --since=@1788000000", always + "--reverse",
+		always + "--follow --no-tail --after-cursor=s=1;i=9", always + "--follow --no-tail --since=@1788000000",
+	}; !slices.Equal(runner.calls, want) {
+		t.Errorf("calls = %q", runner.calls)
 	}
 }
 

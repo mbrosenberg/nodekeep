@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -17,13 +16,9 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/metrics"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
-	"github.com/mbrosenberg/nodekeep/internal/agent/system"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/internal/text"
 )
-
-// maxTail bounds how many old lines a stream of logs begins with.
-const maxTail = 5000
 
 func (s *service) GetContainer(ctx context.Context, req *connect.Request[nodekeepv1.GetContainerRequest]) (*connect.Response[nodekeepv1.GetContainerResponse], error) {
 	name := req.Msg.GetName()
@@ -166,88 +161,4 @@ func (s *service) ListSamples(_ context.Context, req *connect.Request[nodekeepv1
 		response.Samples = append(response.Samples, &nodekeepv1.Sample{Time: timestamppb.New(sample.Time), CpuPercent: sample.CPU, MemoryBytes: sample.Memory})
 	}
 	return connect.NewResponse(response), nil
-}
-
-// problemLine matches a line of a log that tells of a problem.
-var problemLine = regexp.MustCompile(`(?i)\b(error|err|fatal|panic|critical|crit|warn|warning|exception|traceback|failed|failure|denied|refused)\b`)
-
-func (s *service) StreamLogs(ctx context.Context, req *connect.Request[nodekeepv1.StreamLogsRequest], stream *connect.ServerStream[nodekeepv1.StreamLogsResponse]) error {
-	type end struct {
-		err error
-		ran bool // whether the container ran at the beginning
-	}
-	tail := min(max(int(req.Msg.GetTail()), 0), maxTail)
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	entries, failed := make(chan *nodekeepv1.LogEntry, 1024), make(chan end, len(req.Msg.GetContainers())+1)
-	add := func(source, message string, at time.Time, problem bool) error {
-		entry := &nodekeepv1.LogEntry{Source: source, Text: message, Problem: problem}
-		if !at.IsZero() {
-			entry.Time = timestamppb.New(at)
-		}
-		select {
-		case entries <- entry:
-			return nil
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}
-	following := 0
-	if req.Msg.GetNode() {
-		following++
-		go func() {
-			err := s.System.Log(ctx, req.Msg.GetService(), tail, func(entry system.Entry) {
-				_ = add(entry.Program, text.Clean(entry.Text), entry.Time, entry.Problem) // It ends with ctx.
-			})
-			failed <- end{err: err}
-		}()
-	} else {
-		containers, err := s.Docker.List(ctx)
-		if err != nil {
-			return err
-		}
-		for _, name := range req.Msg.GetContainers() {
-			i := slices.IndexFunc(containers, func(c docker.Container) bool { return c.Name == name })
-			if i < 0 {
-				return docker.ErrNotFound
-			}
-			following++
-			go func() {
-				err := s.Docker.Logs(ctx, containers[i].ID, tail, true, func(line docker.LogLine) error {
-					message := text.Clean(line.Message)
-					return add(name, message, line.Time, problemLine.MatchString(message))
-				})
-				failed <- end{err, containers[i].State == "running"}
-			}()
-		}
-	}
-	for following > 0 || len(entries) > 0 {
-		var batch []*nodekeepv1.LogEntry
-		select {
-		case entry := <-entries:
-			batch = append(batch, entry)
-		case ended := <-failed:
-			// The container has ended. Its log stays.
-			if following--; ended.err != nil && !errors.Is(ended.err, context.Canceled) {
-				return ended.err
-			}
-			if ended.ran {
-				// A new container may take its place, which only another request finds.
-				following = 0
-			}
-			continue
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-		// Programs write many lines at once. One message for all of them is enough.
-		time.Sleep(streamInterval)
-		for len(entries) > 0 {
-			batch = append(batch, <-entries)
-		}
-		slices.SortStableFunc(batch, func(a, b *nodekeepv1.LogEntry) int { return a.GetTime().AsTime().Compare(b.GetTime().AsTime()) })
-		if err := stream.Send(&nodekeepv1.StreamLogsResponse{Entries: batch}); err != nil {
-			return err
-		}
-	}
-	return nil
 }
