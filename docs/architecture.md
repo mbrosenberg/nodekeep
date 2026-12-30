@@ -121,10 +121,16 @@ Private addresses count as home, and so does the public IPv6 network that the no
 
 Two things protect the addresses that the internet reaches, next to the sign-in:
 
-- **A limit.** Traefik answers up to 100 requests per second from one address, after a first burst of 500.
-- **A block.** The agent follows the log of Traefik, which has the requests that failed. It gives an address to nftables that has tried 20 passwords within ten minutes at an app that asks for them itself, or that has looked for programs with known gaps. The address then reaches nothing on the node for a day. nftables remembers it, so a restart of the node lets everyone in again.
+- **A limit.** Traefik answers up to 100 requests per second from one address, after a first burst of 500. Devices at home have no limit.
+- **A block.** The agent follows the log of Traefik, which has the requests that failed. It gives an address to nftables that, within ten minutes, has tried 20 passwords at an app that asks for them itself, has looked three times for programs with known gaps or for secret files, or was refused 10,000 times because of the limit. The address then reaches nothing on the node for a day. nftables remembers it, so a restart of the node lets everyone in again.
 
-Devices at home and in the VPN are never blocked, and neither is an address that a rule of yours allows. An app that answers a wrong password with a page instead of an error leaves nothing in the log to count.
+Devices at home and in the VPN are never blocked, and neither is an address that a rule of yours allows. A rule also lets in who is blocked already. Requests that the page of another site causes, such as for a picture, do not count as a look for gaps.
+
+The block does not see everything:
+
+- An app that answers a wrong password with a page instead of an error leaves nothing in the log to count.
+- Passwords that a program sends along with every request, as for WebDAV or Git, do not count. A phone with an old password would look the same.
+- Behind the proxy of Cloudflare, all visitors have its address, so nobody there is limited or blocked. Cloudflare has protections of its own.
 
 ## VPN
 

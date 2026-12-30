@@ -302,7 +302,11 @@ func (o *orders) Output(_ context.Context, c command.Command) ([]byte, error) {
 }
 
 func TestBlock(t *testing.T) {
-	f := &Firewall{Runner: &orders{}}
+	kernel := &orders{}
+	f := &Firewall{Runner: kernel}
+	if err := f.Block(t.Context(), netip.MustParseAddr("203.0.113.9"), "guess "+strings.Repeat("long.", 40)+"example.dev"); err != nil || len(kernel.scripts[0]) > 200 {
+		t.Errorf("Block() with a long name = %v, %q", err, kernel.scripts)
+	}
 	for address, reason := range map[string]string{"203.0.113.7": `x" }; flush ruleset`, "2001:db8::1": "probe", "203.0.113.8": ""} {
 		if err := f.Block(t.Context(), netip.MustParseAddr(address), reason); err == nil {
 			t.Errorf("Block(%s, %q) works", address, reason)
@@ -333,7 +337,7 @@ func TestKernel(t *testing.T) {
 	orders := &orders{}
 	f := &Firewall{Runner: orders}
 	address := netip.MustParseAddr("203.0.113.7")
-	if err := errors.Join(f.Block(t.Context(), address, "guess photos.home.example.dev"), f.Unblock(t.Context(), address), f.UnblockAll(t.Context())); err != nil {
+	if err := errors.Join(f.Block(t.Context(), address, "guess "+strings.Repeat("long.", 40)), f.Unblock(t.Context(), address), f.UnblockAll(t.Context())); err != nil {
 		t.Fatal(err)
 	}
 	for i, name := range []string{"add", "remove", "flush"} {
@@ -341,7 +345,7 @@ func TestKernel(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if output, err := run("cd " + dir + " && nft --file c && nft --file a && nft --file add && nft --file add && nft --file b && nft list set inet nodekeep attackers | grep -q 203.0.113.7 && nft --file remove && nft --file flush && nft --json list table inet nodekeep >/dev/null && nft --file c && test -z \"$(nft list tables)\""); err != nil {
+	if output, err := run("cd " + dir + " && nft --file c && nft --file a && nft --file add && nft --file add && nft --file b && nft list set inet nodekeep attackers | grep -q 203.0.113.7 && nft --file remove && nft --file remove && ! nft list set inet nodekeep attackers | grep -q 203.0.113.7 && nft --file flush && nft --json list table inet nodekeep >/dev/null && nft --file c && test -z \"$(nft list tables)\""); err != nil {
 		t.Errorf("nft: %v\n%s", err, output)
 	}
 }

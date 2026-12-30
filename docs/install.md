@@ -80,7 +80,7 @@ An app is reachable from the internet once three things are true:
 
 Everything else stays at home, also when somebody knows its name.
 
-Turn the firewall on as well. Whoever guesses passwords or looks for gaps from the internet is then blocked for a day. Firewall, "Blocked" shows them, with `Unblock` in case it was one of you. If a proxy such as the one of Cloudflare stands between the internet and your router, turn the blocking off there: all visitors have the address of the proxy then.
+Turn the firewall on as well. Whoever guesses passwords or looks for gaps from the internet is then blocked for a day. Firewall, "Blocked" shows them, with `Unblock` in case it was one of you. Behind the proxy of Cloudflare, nobody is blocked, because all visitors have its address. If another proxy stands between the internet and your router, add a rule that allows its address, so that it is never blocked.
 
 ## Set up backups
 

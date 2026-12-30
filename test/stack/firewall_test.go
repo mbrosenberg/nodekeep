@@ -12,6 +12,7 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 )
 
@@ -196,14 +197,15 @@ func TestAttackers(t *testing.T) {
 	s, b := admin(t)
 	b.must(setRoute("photos.home.example.dev", &nodekeepv1.Route{Host: "photos.home.example.dev", App: "photos", Container: "photos-web", Port: 8080, Access: nodekeepv1.Access_ACCESS_PUBLIC, Internet: true}))
 	go func() { _ = s.Agent.WatchVisitors(t.Context()) }()
-	guess := func(address string) {
-		for range 20 {
-			s.Engine.Say("traefik", `{"ClientHost":"`+address+`","DownstreamStatus":401,"RequestHost":"photos.home.example.dev","RequestMethod":"POST","RequestPath":"/api/auth/login"}`)
+	guessAt := func(at time.Time, address string) {
+		for i := range 20 {
+			s.Engine.Say("traefik", at.Add(time.Duration(i)), `{"ClientAddr":"`+address+`:51234","DownstreamStatus":401,"RequestHost":"photos.home.example.dev","RequestMethod":"POST","RequestPath":"/api/auth/login"}`)
 		}
 	}
+	guess := func(address string) { guessAt(time.Now(), address) }
 	probe := func(address string) {
 		for range 3 {
-			s.Engine.Say("traefik", `{"ClientHost":"`+address+`","DownstreamStatus":404,"RequestHost":"198.51.100.4","RequestMethod":"GET","RequestPath":"/.env"}`)
+			s.Engine.Say("traefik", time.Now(), `{"ClientAddr":"`+address+`:51234","DownstreamStatus":404,"RequestHost":"198.51.100.4","RequestMethod":"GET","RequestPath":"/.env"}`)
 		}
 	}
 	attackers := func() map[string]*nodekeepv1.Attacker {
@@ -227,12 +229,18 @@ func TestAttackers(t *testing.T) {
 		}
 	}
 
+	// Devices at home come from there if they use the address of the router.
+	if err := s.Store.SaveFact(t.Context(), "public-record", "record", platform.PublicRecord{Address: "203.0.113.5"}); err != nil {
+		t.Fatal(err)
+	}
 	guess("203.0.113.1") // The firewall is off.
 	b.keep(b.begin(b.plan(setFirewall(true))))
 	b.must(saveRule(&nodekeepv1.FirewallRule{Title: "Office", Ports: "8088", Source: nodekeepv1.FirewallSource_FIREWALL_SOURCE_ADDRESS, Address: "198.51.100.0/24"}))
 	guess("203.0.113.2")
 	guess("198.51.100.7")
 	guess("192.168.1.20")
+	guess("203.0.113.5")
+	guessAt(time.Now().Add(-time.Minute), "203.0.113.4") // The agent has started since then.
 	settle()
 	found := attackers()
 	if got := found["203.0.113.2"]; got.GetKind() != nodekeepv1.AttackKind_ATTACK_KIND_GUESS || got.GetHost() != "photos.home.example.dev" {
@@ -241,7 +249,7 @@ func TestAttackers(t *testing.T) {
 	if got := found["192.0.2.101"]; got.GetKind() != nodekeepv1.AttackKind_ATTACK_KIND_PROBE || got.GetHost() != "" {
 		t.Errorf("attacker = %v", got)
 	}
-	for _, address := range []string{"203.0.113.1", "198.51.100.7", "192.168.1.20"} {
+	for _, address := range []string{"203.0.113.1", "198.51.100.7", "192.168.1.20", "203.0.113.4", "203.0.113.5"} {
 		if found[address] != nil {
 			t.Errorf("%s is blocked", address)
 		}
@@ -253,6 +261,10 @@ func TestAttackers(t *testing.T) {
 		t.Error("the attacker is still blocked")
 	}
 	b.refused(unblock)
+	b.must(saveRule(&nodekeepv1.FirewallRule{Title: "Hotel", Ports: "443", Source: nodekeepv1.FirewallSource_FIREWALL_SOURCE_ADDRESS, Address: "192.0.2.101"}))
+	if attackers()["192.0.2.101"] != nil {
+		t.Error("an address that a rule allows is still blocked")
+	}
 
 	run := b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_SetAttackerBlocking{SetAttackerBlocking: &nodekeepv1.SetAttackerBlocking{}}})
 	guess("203.0.113.3")

@@ -11,7 +11,7 @@ import (
 var (
 	counterLine = regexp.MustCompile(`(?m)^\tcounter (\w+) `)
 	blockLine   = regexp.MustCompile(`^add element inet nodekeep attackers \{ (\S+) comment "(.*)" \}\n$`)
-	unblockLine = regexp.MustCompile(`^delete element inet nodekeep attackers \{ (\S+) \}\n$`)
+	unblockLine = regexp.MustCompile(`\ndelete element inet nodekeep attackers \{ (\S+) \}\n$`)
 )
 
 // nft keeps the last script, and answers as if it had counted something.
@@ -23,7 +23,7 @@ func (h *Host) nft(args []string, script string) ([]byte, error) {
 	case block != nil && h.rules != "":
 		h.attackers[block[1]] = block[2]
 		return nil, nil
-	case unblock != nil && h.attackers[unblock[1]] != "":
+	case unblock != nil && h.rules != "":
 		delete(h.attackers, unblock[1])
 		return nil, nil
 	case script == "flush set inet nodekeep attackers\n" && h.rules != "":

@@ -476,7 +476,10 @@ func (s *service) planFirewall(ctx context.Context, user store.User, plan *chang
 		if err := store.Save(ctx, s.Store, user.Actor(), kindFirewall, nodeTarget, state.firewallConfig); err != nil {
 			return err
 		}
-		return s.Firewall.Apply(ctx, state.effective())
+		if err := s.Firewall.Apply(ctx, state.effective()); err != nil {
+			return err
+		}
+		return s.unblockTrusted(ctx, state)
 	}
 	save := change.Step{Title: "Load the rules", Do: func(ctx context.Context, _ *change.Run) error { return put(ctx, after) }, Undo: func(ctx context.Context, _ *change.Run) error { return put(ctx, before) }}
 	if !after.On {

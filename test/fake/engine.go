@@ -89,14 +89,18 @@ func (c *Container) state() string {
 }
 
 func (c *Container) log(text string) {
-	c.lines = append(c.lines, time.Now().UTC().Format(time.RFC3339Nano)+" "+text)
+	c.say(time.Now(), text)
 }
 
-// Say adds a line to the log of a container.
-func (e *Engine) Say(name, text string) {
+func (c *Container) say(at time.Time, text string) {
+	c.lines = append(c.lines, at.UTC().Format(time.RFC3339Nano)+" "+text)
+}
+
+// Say adds a line to the log of a container, with the time when it was written.
+func (e *Engine) Say(name string, at time.Time, text string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.find(name).log(text)
+	e.find(name).say(at, text)
 }
 
 func (c *Container) start() {

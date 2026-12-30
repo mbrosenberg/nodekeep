@@ -359,6 +359,7 @@ type Attacker struct {
 
 // Block keeps an address out for BlockTime. The kernel remembers it until the node restarts.
 func (f *Firewall) Block(ctx context.Context, address netip.Addr, reason string) error {
+	reason = reason[:min(len(reason), maxReason)]
 	if !address.Is4() || !plainReason.MatchString(reason) {
 		return fmt.Errorf("cannot block %s because of %q", address, reason)
 	}
@@ -366,12 +367,15 @@ func (f *Firewall) Block(ctx context.Context, address netip.Addr, reason string)
 	return err
 }
 
-// plainReason is a comment that nftables takes as it is.
-var plainReason = regexp.MustCompile(`^[\w. -]{1,120}$`)
+// maxReason is less than what nftables takes as a comment. The name of a host can be longer.
+const maxReason = 120
 
-// Unblock lets an address in again.
+// plainReason is a comment that nftables takes as it is.
+var plainReason = regexp.MustCompile(`^[\w. -]+$`)
+
+// Unblock lets an address in again. It is no mistake if its time has ended already.
 func (f *Firewall) Unblock(ctx context.Context, address netip.Addr) error {
-	_, err := f.nft(ctx, fmt.Sprintf("delete element inet nodekeep attackers { %s }\n", address), "--file", "-")
+	_, err := f.nft(ctx, fmt.Sprintf("add element inet nodekeep attackers { %[1]s }\ndelete element inet nodekeep attackers { %[1]s }\n", address), "--file", "-")
 	return err
 }
 

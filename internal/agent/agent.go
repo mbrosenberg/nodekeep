@@ -86,7 +86,8 @@ type service struct {
 	terminals     terminals
 	volumeSizes   volumeSizes
 	knownSSHPorts sshPorts
-	// lastVisit is until when WatchVisitors has read the log of Traefik.
+	// lastVisit is until when WatchVisitors has read the log of Traefik. It begins with the
+	// agent, so that nobody is blocked again for what they did before the user let them in.
 	lastVisit time.Time
 	// firewallChange is locked while the firewall is brought in line with what is stored, so
 	// that rules from before never replace newer ones.
@@ -130,7 +131,7 @@ type Server struct {
 // NewServer returns the HTTP server for the agent's Unix socket. It accepts HTTP/1.1
 // and unencrypted HTTP/2, and identifies the peer of each connection.
 func NewServer(opts Options) *Server {
-	s := &service{Options: opts, followNext: time.Now().Add(followAfter)}
+	s := &service{Options: opts, followNext: time.Now().Add(followAfter), lastVisit: time.Now()}
 	s.registerWorkloads()
 	s.registerSetup()
 	s.registerApps()

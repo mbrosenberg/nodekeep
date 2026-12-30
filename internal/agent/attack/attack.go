@@ -4,10 +4,8 @@ package attack
 
 import (
 	"encoding/json"
-	"maps"
 	"net/http"
 	"net/netip"
-	"path"
 	"slices"
 	"strings"
 	"time"
@@ -28,17 +26,21 @@ const (
 const (
 	// Window is how long a failed request counts.
 	Window = 10 * time.Minute
-	// maxVisitors bounds the memory. Whoever was quiet for the longest time is forgotten.
-	maxVisitors = 10_000
+	// maxCounts bounds the memory.
+	maxCounts = 10_000
 )
 
 // limits is how often somebody may do something within the Window. An app on a phone with an
-// old password tries it a few times too, but nobody looks for known gaps by mistake.
-var limits = map[string]int{Guess: 20, Probe: 3, Flood: 1000}
+// old password tries it a few times too, and a program that copies many files is refused now
+// and then.
+var limits = map[string]int{Guess: 20, Probe: 3, Flood: 10_000}
 
-// maxSections is how many parts of an address that do not exist somebody may ask for. An app
-// has only a few, such as /api, and may miss many files there.
-const maxSections = 12
+// Cloudflare are the networks of the proxy of Cloudflare, as in https://www.cloudflare.com/ips-v4.
+// All visitors of a node behind it come from there.
+var Cloudflare = []string{
+	"173.245.48.0/20", "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22", "141.101.64.0/18", "108.162.192.0/18", "190.93.240.0/20", "188.114.96.0/20",
+	"197.234.240.0/22", "198.41.128.0/17", "162.158.0.0/15", "104.16.0.0/13", "104.24.0.0/14", "172.64.0.0/13", "131.0.72.0/22",
+}
 
 // Request is one that has failed.
 type Request struct {
@@ -48,20 +50,35 @@ type Request struct {
 	Path    string
 	Status  int
 	Time    time.Time
+	// Answered tells whether the answer comes from an app, and not from Traefik.
+	Answered bool
+	// Embedded tells whether a page made the browser send it, for example for a picture.
+	Embedded bool
+	// Proxied tells whether it says that it comes through the proxy of Cloudflare.
+	Proxied bool
 }
 
 // Parse reads a line of the access log of Traefik from a time. Its other lines are no requests.
 func Parse(line string, at time.Time) (Request, bool) {
+	// ClientHost can come from a header, which anybody could set. ClientAddr cannot.
 	var entry struct {
-		ClientHost, RequestHost, RequestMethod, RequestPath string
-		DownstreamStatus                                    int
+		ClientAddr, RequestHost, RequestMethod, RequestPath string
+		DownstreamStatus, OriginStatus                      int
+
+		Site string `json:"request_Sec-Fetch-Site"`
+		Ray  string `json:"request_Cf-Ray"`
 	}
 	if json.Unmarshal([]byte(line), &entry) != nil {
 		return Request{}, false
 	}
-	address, err := netip.ParseAddr(entry.ClientHost)
-	target, _, _ := strings.Cut(entry.RequestPath, "?")
-	return Request{Address: address.Unmap(), Host: strings.ToLower(entry.RequestHost), Method: entry.RequestMethod, Path: strings.ToLower(target), Status: entry.DownstreamStatus, Time: at}, err == nil
+	client, err := netip.ParseAddrPort(entry.ClientAddr)
+	return Request{
+		Address: client.Addr().Unmap(),
+		// Traefik leads a name with a dot at its end to the same app.
+		Host:   strings.TrimSuffix(strings.ToLower(entry.RequestHost), "."),
+		Method: entry.RequestMethod, Path: strings.ToLower(entry.RequestPath), Status: entry.DownstreamStatus, Time: at,
+		Answered: entry.OriginStatus != 0, Embedded: entry.Site != "" && entry.Site != "none", Proxied: entry.Ray != "",
+	}, err == nil
 }
 
 // Attack is why somebody should be blocked.
@@ -79,114 +96,102 @@ type Finder struct {
 	// guess a passkey, so everything else that answers "not signed in" is no guess.
 	AsksForPassword func(host string) bool
 
-	visitors map[netip.Addr]*visitor
+	counts map[key]count
 }
 
-type visitor struct {
-	last time.Time
-	// failed are the times of what counts, by its kind.
-	failed map[string][]time.Time
-	// sections are the first parts of paths that do not exist, with the time of the last try.
-	sections map[string]time.Time
+type key struct {
+	address netip.Addr
+	kind    string
+}
+
+type count struct {
+	first    time.Time
+	requests int
 }
 
 // Add counts a request, and returns the attack that it completes. The count begins anew then.
 func (f *Finder) Add(r Request) (Attack, bool) {
-	if homenet.Contains(r.Address) {
+	if homenet.Contains(r.Address) || r.Proxied && fromCloudflare(r.Address) {
 		return Attack{}, false
 	}
-	kind, section := f.kind(r), missingSection(r)
-	if kind == "" && section == "" {
+	kind := f.kind(r)
+	if kind == "" {
 		return Attack{}, false
 	}
-	v := f.visitor(r.Address)
-	v.last = r.Time
-	old := r.Time.Add(-Window)
-	if section != "" {
-		v.sections[section] = r.Time
-		maps.DeleteFunc(v.sections, func(_ string, last time.Time) bool { return last.Before(old) })
-		if len(v.sections) >= maxSections {
-			delete(f.visitors, r.Address)
-			return Attack{Address: r.Address, Kind: Probe, Host: r.Host}, true
-		}
+	k := key{r.Address, kind}
+	c, known := f.counts[k]
+	if !known && len(f.counts) >= maxCounts || f.counts == nil {
+		f.counts = map[key]count{} // Whoever goes on is soon known again.
 	}
-	if kind != "" {
-		times := slices.DeleteFunc(v.failed[kind], func(t time.Time) bool { return t.Before(old) })
-		if v.failed[kind] = append(times, r.Time); len(v.failed[kind]) >= limits[kind] {
-			delete(f.visitors, r.Address)
-			return Attack{Address: r.Address, Kind: kind, Host: r.Host}, true
-		}
+	if r.Time.Sub(c.first) > Window {
+		c = count{first: r.Time}
 	}
+	if c.requests++; c.requests >= limits[kind] {
+		delete(f.counts, k)
+		return Attack{Address: r.Address, Kind: kind, Host: r.Host}, true
+	}
+	f.counts[k] = c
 	return Attack{}, false
 }
 
-// visitor returns what is known about an address, and makes space for a new one.
-func (f *Finder) visitor(address netip.Addr) *visitor {
-	if v := f.visitors[address]; v != nil {
-		return v
-	}
-	if f.visitors == nil {
-		f.visitors = map[netip.Addr]*visitor{}
-	}
-	if len(f.visitors) >= maxVisitors {
-		f.forgetOldest()
-	}
-	v := &visitor{failed: map[string][]time.Time{}, sections: map[string]time.Time{}}
-	f.visitors[address] = v
-	return v
-}
-
-// forgetOldest makes space for another visitor.
-func (f *Finder) forgetOldest() {
-	var oldest netip.Addr
-	for address, v := range f.visitors {
-		if !oldest.IsValid() || v.last.Before(f.visitors[oldest].last) {
-			oldest = address
-		}
-	}
-	delete(f.visitors, oldest)
+func fromCloudflare(address netip.Addr) bool {
+	return slices.ContainsFunc(Cloudflare, func(network string) bool { return netip.MustParsePrefix(network).Contains(address) })
 }
 
 var (
-	// signIn are parts of the paths where apps take passwords.
-	signIn = []string{"login", "signin", "sign-in", "sign_in", "auth", "token", "session", "password"}
-	// gaps are files and programs that scanners look for. An app that has one of them answers
-	// without an error, so the request does not count.
-	gaps = []string{
-		"/.env", "/.git/", "/.aws/", "/.ssh/", "/.svn/", "/.vscode/", "/.htpasswd", "/wp-login.php", "/wp-admin", "/wp-content/", "/wp-includes/", "/xmlrpc.php", "/phpmyadmin", "/phpinfo",
-		"/cgi-bin/", "/vendor/phpunit", "/eval-stdin.php", "/boaform", "/etc/passwd", "/actuator/", "/hnap1", "/autodiscover", "/owa/",
+	// signIns are the ends of paths where apps take passwords. Others with such words belong to
+	// apps that are signed in already, and go on with an old token for hours.
+	signIns = []string{
+		"/login", "/signin", "/sign-in", "/sign_in", "/sign-in/email", "/sign-in/username", "/authenticate", "/authenticatebyname", "/callback/credentials",
+		"/auth", "/auth/local", "/auth-with-password", "/session", "/sessions", "/connect/token", "/api/token", "/api/auth/token", "/auth-token", "/api-token-auth",
 	}
-	// files are kinds of files that apps have, and that can be missing after an update.
-	files = []string{".js", ".mjs", ".css", ".map", ".png", ".jpg", ".jpeg", ".webp", ".avif", ".gif", ".svg", ".ico", ".woff", ".woff2", ".ttf", ".mp4", ".webm", ".mp3", ".webmanifest"}
+	// secrets are the beginnings of files that no app has for its visitors.
+	secrets = []string{"/.env", "/.git/", "/.aws/", "/.ssh/", "/.svn/", "/.vscode/", "/.htpasswd", "/etc/passwd"}
+	// programs are the beginnings of paths that programs with known gaps have. An app that has
+	// one of them can refuse a request there, but it does not say that nothing is there.
+	programs = []string{
+		"/wp-login.php", "/wp-admin", "/wp-includes/wlwmanifest.xml", "/xmlrpc.php", "/phpmyadmin", "/phpinfo", "/cgi-bin/", "/vendor/phpunit", "/lib/phpunit", "/phpunit",
+		"/boaform", "/hnap1", "/actuator/env", "/actuator/gateway", "/actuator/heapdump", "/geoserver", "/solr/admin", "/manager/html", "/_ignition", "/server-status",
+	}
 )
 
 // kind says what a request could be a part of. It is empty for one that is no attack.
 func (f *Finder) kind(r Request) string {
-	contains := func(parts []string) bool {
-		return slices.ContainsFunc(parts, func(part string) bool { return strings.Contains(r.Path, part) })
-	}
 	switch r.Status {
 	case http.StatusTooManyRequests:
+		if r.Answered { // The app slows its own visitors down.
+			return ""
+		}
 		return Flood
-	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusUnprocessableEntity:
+	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusUnprocessableEntity:
+		if r.Method == http.MethodPost && signsIn(r.Path) && f.AsksForPassword(r.Host) {
+			return Guess
+		}
+	case http.StatusNotFound:
+		if looksFor(programs, r) {
+			return Probe
+		}
 	default:
 		return ""
 	}
-	switch {
-	case contains(gaps):
+	if looksFor(secrets, r) {
 		return Probe
-	case r.Method == http.MethodPost && r.Status != http.StatusNotFound && r.Status != http.StatusMethodNotAllowed && contains(signIn) && f.AsksForPassword(r.Host):
-		return Guess
 	}
 	return ""
 }
 
-// missingSection returns the first part of a path that does not exist, such as "admin" for
-// /admin/setup. It is empty for all other requests.
-func missingSection(r Request) string {
-	if r.Status != http.StatusNotFound || slices.Contains(files, path.Ext(r.Path)) {
-		return ""
+func signsIn(path string) bool {
+	path = strings.TrimSuffix(path, "/")
+	return slices.ContainsFunc(signIns, func(end string) bool { return strings.HasSuffix(path, end) })
+}
+
+// looksFor reports whether somebody asks for one of some paths, at the top or in a folder
+// there. Programs that copy files ask for any path too, but deeper or with other methods. A
+// page could embed such a path to get its readers blocked.
+func looksFor(paths []string, r Request) bool {
+	if r.Embedded || r.Method != http.MethodGet && r.Method != http.MethodPost {
+		return false
 	}
-	section, _, _ := strings.Cut(strings.TrimLeft(r.Path, "/"), "/")
-	return section
+	_, inside, _ := strings.Cut(strings.TrimPrefix(r.Path, "/"), "/")
+	return slices.ContainsFunc(paths, func(path string) bool { return strings.HasPrefix(r.Path, path) || strings.HasPrefix("/"+inside, path) })
 }

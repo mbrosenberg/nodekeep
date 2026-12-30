@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net/netip"
 	"slices"
-	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/attack"
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
@@ -20,7 +19,7 @@ import (
 )
 
 // visitorLines is how much of the log of Traefik counts that was written while nobody has
-// looked, such as during an update of the agent.
+// looked, such as after Traefik or Docker has started again.
 const visitorLines = 1000
 
 var attackKinds = map[string]nodekeepv1.AttackKind{
@@ -40,12 +39,9 @@ func (s *service) WatchVisitors(ctx context.Context) error {
 		route, err := s.Platform.Route(ctx, host)
 		return err == nil && route.Internet && route.Open()
 	}}
-	if oldest := time.Now().Add(-attack.Window); s.lastVisit.Before(oldest) {
-		s.lastVisit = oldest
-	}
 	return s.Docker.Logs(ctx, traefik.ID, visitorLines, true, func(line docker.LogLine) error {
 		if !line.Time.After(s.lastVisit) {
-			return nil // It was already looked at, or counts no more.
+			return nil
 		}
 		s.lastVisit = line.Time
 		request, ok := attack.Parse(line.Message, line.Time)
@@ -63,8 +59,14 @@ func (s *service) WatchVisitors(ctx context.Context) error {
 
 // blockAttacker keeps somebody out for a while, unless the user has decided otherwise.
 func (s *service) blockAttacker(ctx context.Context, found attack.Attack) error {
+	s.firewallChange.Lock() // Otherwise, the user could turn this off in between.
+	defer s.firewallChange.Unlock()
 	state, err := s.firewallState(ctx)
-	if err != nil || !state.On || state.SparesAttackers || slices.ContainsFunc(state.Rules, func(rule firewall.Rule) bool { return rule.Trusts(found.Address) }) {
+	if err != nil || !state.On || state.SparesAttackers || state.trusts(found.Address) {
+		return err
+	}
+	// Devices at home can seem to come from the router if they use its address on the internet.
+	if router, err := s.Platform.PublicRecord(ctx); err != nil || router.Address == found.Address.String() {
 		return err
 	}
 	reason := found.Kind
@@ -77,6 +79,25 @@ func (s *service) blockAttacker(ctx context.Context, found attack.Attack) error 
 	slog.Info("blocked an attacker", "address", found.Address, "reason", reason)
 	s.Events.Publish(nodekeepv1.Topic_TOPIC_FIREWALL)
 	return nil
+}
+
+// trusts reports whether a rule of the user lets in an address by name.
+func (f firewallState) trusts(address netip.Addr) bool {
+	return slices.ContainsFunc(f.Rules, func(rule firewall.Rule) bool { return rule.Trusts(address) })
+}
+
+// unblockTrusted lets in the attackers that a rule of the user lets in by name.
+func (s *service) unblockTrusted(ctx context.Context, state firewallState) error {
+	if !state.On {
+		return nil
+	}
+	seen, err := s.Firewall.Seen(ctx)
+	for _, attacker := range seen.Attackers {
+		if state.trusts(attacker.Address) {
+			err = errors.Join(err, s.Firewall.Unblock(ctx, attacker.Address))
+		}
+	}
+	return err
 }
 
 func (s *service) planSetAttackerBlocking(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
