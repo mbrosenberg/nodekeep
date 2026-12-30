@@ -262,7 +262,7 @@ func (e *Engine) up(project string, wanted []*Container, only []string, log func
 	return nil
 }
 
-func (e *Engine) down(project string, log func(string)) {
+func (e *Engine) down(project string, volumes bool, log func(string)) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.Containers = slices.DeleteFunc(e.Containers, func(c *Container) bool {
@@ -272,6 +272,15 @@ func (e *Engine) down(project string, log func(string)) {
 		return c.Project == project
 	})
 	maps.DeleteFunc(e.networks, func(name string, _ bool) bool { return strings.HasPrefix(name, project+"_") })
+	if !volumes {
+		return
+	}
+	entries, _ := os.ReadDir(e.Volumes)
+	for _, entry := range entries {
+		if projectOf(entry.Name()) == project {
+			_ = os.RemoveAll(filepath.Join(e.Volumes, entry.Name()))
+		}
+	}
 }
 
 func respond(w http.ResponseWriter, status int, value any) {
@@ -446,11 +455,16 @@ func (e *Engine) usage(w http.ResponseWriter, kind string) {
 	respond(w, http.StatusOK, map[string]any{"Images": images, "Volumes": volumes, "BuildCache": builds, "LayersSize": len(e.images()) * 60 << 20})
 }
 
-func (e *Engine) describe(volume string) map[string]any {
+// projectOf returns the project that has made a volume.
+func projectOf(volume string) string {
 	project, _, _ := strings.Cut(volume, "_")
+	return project
+}
+
+func (e *Engine) describe(volume string) map[string]any {
 	return map[string]any{
 		"Name": volume, "Driver": "local", "Mountpoint": e.Folder(volume), "CreatedAt": time.Unix(1790000000, 0),
-		"Labels": map[string]string{"com.docker.compose.project": project},
+		"Labels": map[string]string{"com.docker.compose.project": projectOf(volume)},
 	}
 }
 

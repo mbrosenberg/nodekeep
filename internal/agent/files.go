@@ -3,6 +3,8 @@ package agent
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io/fs"
 	"os"
@@ -94,10 +96,28 @@ func (s *service) planShowFile(ctx context.Context, _ store.User, c *nodekeepv1.
 			if err != nil {
 				return err
 			}
-			run.SetResult(change.Result{Label: name, Value: text, Hint: "It disappears after 15 minutes.", File: target})
+			run.SetResult(change.Result{Label: name, Value: text, Hint: "It disappears after 15 minutes.", File: target, Version: versionOf(text)})
 			return nil
 		})
 	}}}}, nil
+}
+
+// versionOf returns what tells the content of a file from others.
+func versionOf(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(sum[:])
+}
+
+// sameFile checks that a file still has the content that a change is based on.
+func sameFile(files volume.Volume, name, version string) error {
+	if version == "" {
+		return nil
+	}
+	text, err := files.Text(name)
+	if err == nil && versionOf(text) != version {
+		err = fault.New("The file has changed in the meantime. Open it again.")
+	}
+	return err
 }
 
 func (s *service) planChangeFile(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
@@ -109,6 +129,9 @@ func (s *service) planChangeFile(ctx context.Context, _ store.User, c *nodekeepv
 	defer files.Close()
 	size, exists, err := files.Size(request.GetPath())
 	if err != nil {
+		return nil, err
+	}
+	if err := sameFile(files, request.GetPath(), request.GetVersion()); err != nil {
 		return nil, err
 	}
 	containers, err := s.Docker.List(ctx)
@@ -173,6 +196,9 @@ func (s *service) planChangeFile(ctx context.Context, _ store.User, c *nodekeepv
 				return err
 			} else if now != exists {
 				return fault.New("The file has changed in the meantime. Make the change again.")
+			}
+			if err := sameFile(files, name, request.GetVersion()); err != nil {
+				return err
 			}
 			return write(files)
 		}); err != nil {

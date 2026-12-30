@@ -1,7 +1,9 @@
 import { Navigate, Outlet, useRouter, useRouterState } from '@tanstack/react-router'
+import { useEffect } from 'react'
 import { isSignedOut } from '../api'
 import { StartPage } from '../pages/start'
 import { useSession } from '../pages/use-session'
+import { forgetEntries } from './draft'
 import { Load, Page } from './parts'
 import { Shell, VisitorShell } from './shell'
 
@@ -14,7 +16,12 @@ export function Root() {
 function SignedIn() {
   const router = useRouter()
   const session = useSession()
-  if (isSignedOut(session.error)) return <Navigate to="/sign-in" search={{ return_to: router.state.location.href }} />
+  const ended = isSignedOut(session.error)
+  // Nobody finds a password of a form in the memory of the page after the session.
+  useEffect(() => {
+    if (ended) forgetEntries(() => true)
+  }, [ended])
+  if (ended) return <Navigate to="/sign-in" search={{ return_to: router.state.location.href }} />
   return (
     <Load from={session}>
       {(session) =>

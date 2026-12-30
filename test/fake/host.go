@@ -132,7 +132,7 @@ func (h *Host) Stream(ctx context.Context, c command.Command, yield func(string)
 	project := c.Args[3]
 	switch {
 	case slices.Contains(c.Args, "down"):
-		h.Engine.down(project, yield)
+		h.Engine.down(project, slices.Contains(c.Args, "--volumes"), yield)
 	case slices.Contains(c.Args, "pull"):
 		yield("Image Pulled")
 	case slices.Contains(c.Args, "up"):

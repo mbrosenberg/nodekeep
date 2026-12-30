@@ -341,6 +341,8 @@ type Result struct {
 	Link bool
 	// File is where the value comes from, if it is the content of a file.
 	File *nodekeepv1.VolumePath
+	// Version tells the content of the file from others.
+	Version string
 }
 
 // SetResult keeps a result for the user for a while. It never reaches the log, the
