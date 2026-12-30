@@ -1,7 +1,6 @@
 package signature_test
 
 import (
-	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -57,7 +56,7 @@ func TestSigners(t *testing.T) {
 				return attached(path, digest, test.files)
 			})}}}
 			if test.untrusted {
-				checker.Verifier = func(context.Context) (*verify.Verifier, error) {
+				checker.Verifier = func() (*verify.Verifier, error) {
 					return verify.NewVerifier(&root.TrustedRoot{}, verify.WithObserverTimestamps(1))
 				}
 			}
@@ -65,10 +64,31 @@ func TestSigners(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got, err := checker.Signers(t.Context(), image, digest); err != nil || !slices.Equal(got, test.want) {
+			signers, err := checker.Signers(t.Context(), image, digest)
+			var got []string
+			for _, signer := range signers {
+				got = append(got, signer.Name)
+			}
+			if err != nil || !slices.Equal(got, test.want) {
 				t.Errorf("got %q, %v; want %q", got, err, test.want)
 			}
 		})
+	}
+}
+
+// TestSigstoreDoesNotAnswer checks that Nodekeep does not wait for it with each image.
+func TestSigstoreDoesNotAnswer(t *testing.T) {
+	requests := 0
+	verifier := signature.Sigstore(t.TempDir(), &http.Client{Transport: answers(func(string) ([]byte, bool) {
+		requests++
+		return nil, false
+	})})
+	if _, err := verifier(); err == nil || requests == 0 {
+		t.Fatalf("after %d requests, err = %v", requests, err)
+	}
+	before := requests
+	if _, err := verifier(); err == nil || requests != before {
+		t.Errorf("after %d more requests, err = %v", requests-before, err)
 	}
 }
 

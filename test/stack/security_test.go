@@ -400,51 +400,151 @@ func TestUpdateAllLeavesSomeOut(t *testing.T) {
 	}
 }
 
+const (
+	photosSigner = "release@example.com"
+	stranger     = "somebody@example.net"
+)
+
+// signers changes the signatures that the registry has for Photos, and adds versions.
+func (s *Stack) signers(signers map[string][]string, tags ...string) {
+	image := s.Internet.Images["ghcr.io/example/photos"]
+	image.Signers, image.Tags = signers, append(image.Tags, tags...)
+	s.Internet.Images["ghcr.io/example/photos"] = image
+}
+
+// newerPhotos looks for a newer version of the image of Photos.
+func (b *browser) newerPhotos() *nodekeepv1.Patch {
+	b.Helper()
+	b.scan(&nodekeepv1.Scan{Targets: []string{b.photos()}, VersionsOnly: true})
+	for _, target := range b.security().GetTargets() {
+		if target.GetImage() == b.photos() && target.GetUpdate() != nil {
+			return target.GetUpdate()
+		}
+	}
+	b.Fatal("there is no newer version of Photos")
+	return nil
+}
+
+// photos returns the image of Photos that runs.
+func (b *browser) photos() string {
+	b.Helper()
+	for _, target := range b.security().GetTargets() {
+		if strings.HasPrefix(target.GetImage(), "ghcr.io/example/photos:") {
+			return target.GetImage()
+		}
+	}
+	b.Fatal("Photos does not run")
+	return ""
+}
+
+func setVersion(app, service, version string) *nodekeepv1.Change {
+	return &nodekeepv1.Change{Change: &nodekeepv1.Change_SetAppVersion{SetAppVersion: &nodekeepv1.SetAppVersion{App: app, Service: service, Version: version}}}
+}
+
 // TestVersionOfSomebodyElse checks that nothing installs a newer image by itself that those who
 // have signed the older one have not signed, and that a click on it still does.
 func TestVersionOfSomebodyElse(t *testing.T) {
 	s, b := admin(t)
-	const id, old = "image/ghcr.io/example/photos:2.4.0", "ghcr.io/example/photos:2.4.0"
-	signers := func(tags map[string]string) {
-		image := s.Internet.Images["ghcr.io/example/photos"]
-		image.Signers = tags
-		s.Internet.Images["ghcr.io/example/photos"] = image
-	}
-	look := func() *nodekeepv1.Patch {
-		t.Helper()
-		b.scan(&nodekeepv1.Scan{Targets: []string{old}, VersionsOnly: true})
-		for _, patch := range b.security().GetPatches() {
-			if patch.GetId() == id {
-				return patch
-			}
-		}
-		t.Fatal("there is no newer version of Photos")
-		return nil
-	}
-	const photos, other = "release@example.com", "somebody@example.net"
-	if patch := look(); patch.GetDoubt() != "" {
-		t.Errorf("doubt = %q", patch.GetDoubt())
-	}
-	// The signature of the image that runs is gone too, but Nodekeep has seen it.
-	signers(map[string]string{"2.4.1": other})
-	if patch := look(); !strings.Contains(patch.GetDoubt(), photos) || !strings.Contains(patch.GetDoubt(), other) || patch.GetHarmless() {
+	s.signers(map[string][]string{"2.4.0": {photosSigner}})
+	if patch := b.newerPhotos(); !strings.Contains(patch.GetDoubt(), "nobody this one") {
 		t.Errorf("patch = %v", patch)
 	}
-	newest := &nodekeepv1.Change{Change: &nodekeepv1.Change_SetAppVersion{SetAppVersion: &nodekeepv1.SetAppVersion{App: "photos"}}}
-	signers(nil)
-	if patch := look(); !strings.Contains(patch.GetDoubt(), "nobody this one") {
+	// The signature of the image that runs is gone too, but Nodekeep has seen it.
+	s.signers(map[string][]string{"2.4.1": {stranger}})
+	patch := b.newerPhotos()
+	if !strings.Contains(patch.GetDoubt(), photosSigner) || !strings.Contains(patch.GetDoubt(), stranger) || patch.GetHarmless() {
 		t.Errorf("patch = %v", patch)
 	}
 	b.scan(&nodekeepv1.Scan{VersionsOnly: true})
 	// The database of the app has a newer version that nobody doubts.
-	for _, c := range []*nodekeepv1.Change{newest, updateAll("photos")} {
+	for _, c := range []*nodekeepv1.Change{setVersion("photos", "", ""), updateAll("photos")} {
 		if plan := fmt.Sprint(b.plan(c)); strings.Contains(plan, "photos:2.4.1") || !strings.Contains(plan, "postgres") {
 			t.Errorf("plan = %s", plan)
 		}
 	}
-	run := b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_ApplyPatches{ApplyPatches: &nodekeepv1.ApplyPatches{PatchIds: []string{id}}}})
+	for name, c := range map[string]*nodekeepv1.Change{
+		"the newest version": setVersion("photos", "web", ""),
+		"a certain version":  setVersion("photos", "web", "2.4.1"),
+	} {
+		if got := b.refused(c); !strings.Contains(got, stranger) {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+	// The page can still show it without the doubt.
+	b.refused(applyPatches("image/ghcr.io/example/photos:2.4.0"))
+	if plan := b.plan(applyPatches(patch.GetId())); !strings.Contains(strings.Join(plan.GetWarnings(), " "), stranger) {
+		t.Errorf("warnings = %q", plan.GetWarnings())
+	}
+	run := b.must(applyPatches(patch.GetId()))
 	if got := s.Engine.Find("photos-web").Image; !strings.Contains(got, "photos:2.4.1") {
 		t.Errorf("after %v, photos-web has %s", run, got)
+	}
+}
+
+// TestSignersStay checks that Nodekeep still knows who has signed an app after an update and
+// after a patch in its image, and that a second signature does not make somebody else count.
+func TestSignersStay(t *testing.T) {
+	s, b := admin(t)
+	s.signers(map[string][]string{"2.4.0": {photosSigner}, "2.4.1": {photosSigner, stranger}})
+	b.scan(&nodekeepv1.Scan{})
+	b.must(setVersion("photos", "web", ""))
+	s.signers(map[string][]string{"2.4.2": {stranger}}, "2.4.2")
+	for _, when := range []string{"after an update", "after a patch in the image"} {
+		if patch := b.newerPhotos(); patch.GetTo() != "2.4.2" || !strings.Contains(patch.GetDoubt(), stranger) {
+			t.Errorf("%s, the patch = %v", when, patch)
+		}
+		if when == "after an update" {
+			b.must(applyPatches("package/ghcr.io/example/photos:2.4.1/zlib"))
+			if got := s.Engine.Find("photos-web").Image; !strings.HasPrefix(got, "nodekeep-patched/") {
+				t.Fatalf("photos-web has %s", got)
+			}
+		}
+	}
+	s.signers(map[string][]string{"2.4.2": {stranger, photosSigner}})
+	if patch := b.newerPhotos(); patch.GetDoubt() != "" {
+		t.Errorf("the right signature came later, and the patch = %v", patch)
+	}
+	// Once it is there, nobody can take it away.
+	s.signers(nil)
+	if patch := b.newerPhotos(); patch.GetDoubt() != "" {
+		t.Errorf("the signature is gone, and the patch = %v", patch)
+	}
+}
+
+// TestSignaturesWithoutAnAnswer checks that updates work without the signatures, and that the
+// job which looks every hour does not ask for them each time.
+func TestSignaturesWithoutAnAnswer(t *testing.T) {
+	s, b := admin(t)
+	s.Internet.Reluctant = true
+	run, lines := b.apply(&nodekeepv1.Change{Change: &nodekeepv1.Change_Scan{Scan: &nodekeepv1.Scan{}}})
+	if run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED || !strings.Contains(strings.Join(lines, "\n"), "cannot find out who has signed ghcr.io/example/photos:2.4.0") {
+		t.Errorf("run = %v, log:\n%s", run, strings.Join(lines, "\n"))
+	}
+	if patch := b.newerPhotos(); patch.GetDoubt() != "" {
+		t.Errorf("patch = %v", patch)
+	}
+
+	s.Internet.Reluctant = false
+	b.scan(&nodekeepv1.Scan{})
+	if s.Internet.Asked() == 0 {
+		t.Error("nobody has asked who has signed the images")
+	}
+	look := func() {
+		t.Helper()
+		s.overdue(t, 0, "scan", "hardening", "backup")
+		s.overdue(t, 2*time.Hour, "versions")
+		s.tick(b, "versions")
+	}
+	look()
+	if asked := s.Internet.Asked(); asked != 0 {
+		t.Errorf("an hour later, it asks %d times again", asked)
+	}
+
+	s.Internet.Reluctant = true
+	s.signers(nil, "2.4.2")
+	look()
+	if patch := b.newerPhotos(); patch.GetTo() != "2.4.2" || !strings.Contains(patch.GetDoubt(), "cannot find out now") {
+		t.Errorf("patch = %v", patch)
 	}
 }
 

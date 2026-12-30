@@ -32,7 +32,8 @@ const (
 	factReport   = "report"   // a scan.Report
 	factDetails  = "details"  // what the report leaves out, by vulnerability
 	factNewer    = "newer"    // a newerImage
-	factSigners  = "signers"  // who has signed an image
+	factSigners  = "signers"  // the names of who has signed an image
+	factSigned   = "signed"   // a signed, by the digest that a registry has for an image
 	factUpstream = "upstream" // the apps.Upstream of an app
 	factSeen     = "seen"     // since when a target has its findings
 	factUpgrades = "upgrades" // the packages that apt would install, for the node
@@ -71,6 +72,8 @@ type newerImage struct {
 	Notes string `json:"notes,omitempty"`
 	// Doubt says why it may be from somebody else than the image that runs.
 	Doubt string `json:"doubt,omitempty"`
+	// unchecked is why Nodekeep does not know whether there is a doubt.
+	unchecked error
 }
 
 // securityDay is how it was at the end of a day.
@@ -388,6 +391,21 @@ func (s *service) security(ctx context.Context) (*securityView, error) {
 	if view.threats, err = store.OptionalFact[map[string]scan.Threat](ctx, s.Store, factThreats, "all"); err != nil {
 		return nil, err
 	}
+	newer := map[*target]newerImage{}
+	for _, target := range view.targets {
+		if target.image == "" || len(target.workloads) == 0 {
+			continue
+		}
+		image, err := store.OptionalFact[newerImage](ctx, s.Store, factNewer, target.version())
+		if err != nil {
+			return nil, err
+		}
+		if target.signers, err = store.OptionalFact[[]string](ctx, s.Store, factSigners, target.fact()); err != nil {
+			return nil, err
+		}
+		newer[target] = image
+	}
+	shareDoubts(newer)
 	for _, target := range view.targets {
 		if target.kind == nodekeepv1.TargetKind_TARGET_KIND_NODE {
 			upgrades, err := store.OptionalFact[[]debian.Upgrade](ctx, s.Store, factUpgrades, nodeTarget)
@@ -395,19 +413,25 @@ func (s *service) security(ctx context.Context) (*securityView, error) {
 				return nil, err
 			}
 			view.patches = append(view.patches, nodePatches(target, upgrades)...)
-		} else if len(target.workloads) > 0 {
-			newer, err := store.OptionalFact[newerImage](ctx, s.Store, factNewer, target.version())
-			if err != nil {
-				return nil, err
-			}
-			view.patches = append(view.patches, imagePatches(target, newer)...)
-			if target.signers, err = store.OptionalFact[[]string](ctx, s.Store, factSigners, target.fact()); err != nil {
-				return nil, err
-			}
+		} else if image, ok := newer[target]; ok {
+			view.patches = append(view.patches, imagePatches(target, image)...)
 		}
 	}
 	view.compare()
 	return view, nil
+}
+
+// shareDoubts puts all images with the same name in doubt if one of them is, because a new
+// version replaces the name everywhere in an app.
+func shareDoubts(newer map[*target]newerImage) {
+	doubts := map[string]string{}
+	for target, image := range newer {
+		doubts[target.image] = max(doubts[target.image], image.Doubt)
+	}
+	for target, image := range newer {
+		image.Doubt = doubts[target.image]
+		newer[target] = image
+	}
 }
 
 // compare finds what the patches close, and how the risk is before and after them.
@@ -489,6 +513,11 @@ func imagePatches(image *target, newer newerImage) []*patch {
 		found := &patch{
 			id: "image/" + image.id, title: image.title, target: image, kind: nodekeepv1.PatchKind_PATCH_KIND_VERSION,
 			from: readImage(image.image).Version(), to: readImage(newer.Image).Version(), newer: newer, major: major,
+		}
+		if newer.Doubt != "" {
+			// Whoever has chosen the patch before there was a doubt, or another image, does not
+			// get this one.
+			found.id += "@" + newer.Digest
 		}
 		if newer.Image == image.image {
 			found.kind = nodekeepv1.PatchKind_PATCH_KIND_REBUILD

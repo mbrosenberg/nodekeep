@@ -1,7 +1,6 @@
 package fake
 
 import (
-	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -29,7 +28,7 @@ var Sigstore = sync.OnceValue(func() *ca.VirtualSigstore {
 })
 
 // Verifier trusts these signatures. Their certificates are in no log.
-func Verifier(context.Context) (*verify.Verifier, error) {
+func Verifier() (*verify.Verifier, error) {
 	return verify.NewVerifier(Sigstore(), verify.WithTransparencyLog(1), verify.WithObserverTimestamps(1))
 }
 

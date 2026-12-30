@@ -1,7 +1,7 @@
 import type { Workload } from '../gen/nodekeep/v1/workload_pb'
 import { ButtonLink, ChangeButton } from '../ui/action'
 import { runs } from './container-state'
-import { newVersionOf } from './patches'
+import { newest, newVersionOf } from './patches'
 import { VersionNote } from './release-notes'
 import { useScanTargets, useTargetsOf } from './vulnerabilities'
 
@@ -43,10 +43,10 @@ interface UpdateButtonProps {
 
 /** Gives an app or a service the newer versions of its images, if there are any. */
 export function UpdateButton({ subject, workload, containers, service, quiet }: UpdateButtonProps) {
-  const targets = useTargetsOf(containers).filter((target) => target.update)
-  const [first] = targets
-  if (!first) return null
+  const updates = useTargetsOf(containers).flatMap(({ update }) => update ?? [])
+  const doubted = updates.find((patch) => patch.doubt)
+  if (updates.length === 0) return null
   // The page about the image says what to think of before.
-  if (targets.every(({ update }) => update?.doubt)) return <ButtonLink word="Show" label={`Show the new version of ${subject}`} quiet={quiet} to="/security/place" search={{ id: first.id }} />
+  if (doubted && newest(updates).length === 0) return <ButtonLink word="Show" label={`Show the new version of ${subject}`} quiet={quiet} to="/security/place" search={{ id: doubted.target }} />
   return <ChangeButton word="Update" quiet={quiet} subject={subject} change={{ case: 'setAppVersion', value: { app: workload, service } }} />
 }

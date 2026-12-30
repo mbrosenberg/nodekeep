@@ -48,8 +48,25 @@ function Place({ data, target }: { data: ListVulnerabilitiesResponse; target: Sc
       {target.problem}
     </Note>
   )
+  const newer = update && (
+    <Note
+      tone={update.doubt ? 'critical' : 'good'}
+      title={`${target.title} ${newVersionOf(update)}`}
+      // The button above does the same if there is nothing else.
+      action={!(button && others.length === 0 && only?.id === update.id) && <PatchButton explained quiet={button} patch={update} />}
+    >
+      {totalOf(update) > 0 ? `It closes ${totalOf(update)} of ${count(totalOf(target), 'CVE')}.` : 'It closes nothing, and is only newer.'} {update.doubt || <VersionNote patch={update} />}
+    </Note>
+  )
   // Nobody knows what it has, so a risk of zero would be wrong.
-  if (!target.scanTime) return problem || <Empty>Start a scan to see what it has.</Empty>
+  if (!target.scanTime) {
+    return (
+      <>
+        {problem || <Empty>Start a scan to see what it has.</Empty>}
+        {update?.doubt && newer}
+      </>
+    )
+  }
   return (
     <>
       {problem}
@@ -67,16 +84,7 @@ function Place({ data, target }: { data: ListVulnerabilitiesResponse; target: Sc
         }
         action={button && <PlaceAction target={target} patches={patches} />}
       />
-      {update && (
-        <Note
-          tone={update.doubt ? 'critical' : 'good'}
-          title={`${target.title} ${newVersionOf(update)}`}
-          // The button above does the same if there is nothing else.
-          action={!(button && others.length === 0 && only?.id === update.id) && <PatchButton quiet={button} patch={update} />}
-        >
-          {totalOf(update) > 0 ? `It closes ${totalOf(update)} of ${count(totalOf(target), 'CVE')}.` : 'It closes nothing, and is only newer.'} {update.doubt || <VersionNote patch={update} />}
-        </Note>
-      )}
+      {newer}
       <Columns
         side={
           <Section title="About it">

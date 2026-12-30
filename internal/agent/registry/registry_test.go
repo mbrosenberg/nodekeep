@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"runtime"
@@ -118,5 +119,82 @@ func TestConfig(t *testing.T) {
 	}
 	if _, err := client.Config(t.Context(), reference(t, "example/photos:2")); !errors.Is(err, ErrNotFound) {
 		t.Errorf("Config() of an unknown tag = %v", err)
+	}
+}
+
+// TestAttached checks which files of an image Nodekeep reads, whatever a registry has there.
+func TestAttached(t *testing.T) {
+	const fileType, tag = "application/x-signature", "/manifests/sha256-"
+	number := func(i int) string { return fmt.Sprintf("sha256:%064d", i) }
+	image := number(0)
+	// The list has files 1 to n, with a manifest and a content of the same number.
+	entry := func(i int, more string) string { return fmt.Sprintf(`{"digest":%q%s}`, number(i), more) }
+	list := func(entries ...string) string { return `{"manifests":[` + strings.Join(entries, ",") + `]}` }
+	many := make([]string, 0, 2*maxAttached)
+	for i := range 2 * maxAttached {
+		many = append(many, entry(i+1, ""))
+	}
+	layers := strings.Repeat(`{"mediaType":"`+fileType+`","digest":"`+number(1)+`"},`, 2*maxAttached)
+	for name, test := range map[string]struct {
+		referrers int // the status, if that is not 200
+		pages     []string
+		broken    map[string]int // the status of other addresses
+		layers    string
+		files     int
+		requests  int
+		err       error
+	}{
+		"nothing":                       {pages: []string{list()}, requests: 1},
+		"two files":                     {pages: []string{list(entry(1, ""), entry(2, `,"artifactType":"`+fileType+`"`))}, files: 2, requests: 5},
+		"a list with two pages":         {pages: []string{list(entry(1, "")), list(entry(2, ""))}, files: 2, requests: 6},
+		"files of another kind":         {pages: []string{list(entry(1, `,"artifactType":"application/x-sbom"`), entry(2, `,"annotations":{"kind":"scan"}`), `{"digest":"../x"}`)}, requests: 1},
+		"a registry without referrers":  {referrers: http.StatusNotFound, pages: []string{list(entry(1, ""))}, files: 1, requests: 4},
+		"it calls the request wrong":    {referrers: http.StatusBadRequest, pages: []string{list(entry(1, ""))}, files: 1, requests: 4},
+		"a page instead of a list":      {pages: []string{"<html>"}, requests: 2},
+		"one of the files is gone":      {pages: []string{list(entry(1, ""), entry(2, ""))}, broken: map[string]int{"/manifests/" + number(1): http.StatusNotFound}, files: 1, requests: 4},
+		"no more requests":              {referrers: http.StatusTooManyRequests, requests: 1, err: ErrLimited},
+		"no more requests after a file": {pages: []string{list(entry(1, ""), entry(2, ""), entry(3, ""))}, broken: map[string]int{"/manifests/" + number(2): http.StatusTooManyRequests}, files: 1, requests: 4, err: ErrLimited},
+		"too many files":                {pages: []string{list(many...)}, files: maxAttached, requests: 1 + 2*maxAttached, err: ErrTooMany},
+		"too many files in one":         {pages: []string{list(entry(1, ""))}, layers: strings.TrimSuffix(layers, ","), files: maxAttached, requests: 2 + maxAttached, err: ErrTooMany},
+		"a file that is too large":      {pages: []string{list(entry(1, ""))}, layers: fmt.Sprintf(`{"mediaType":%q,"digest":%q,"size":%d}`, fileType, number(1), maxFile+1), requests: 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			requests := 0
+			client := &Client{HTTP: &http.Client{Transport: answers(func(r *http.Request) (int, http.Header, string) {
+				requests++
+				path := strings.TrimPrefix(r.URL.Path, "/v2/example/photos")
+				page := 0
+				if r.URL.Query().Get("page") == "2" {
+					page = 1
+				}
+				switch {
+				case test.broken[path] != 0:
+					return test.broken[path], nil, ""
+				case strings.HasPrefix(path, "/referrers/") && test.referrers != 0:
+					return test.referrers, nil, ""
+				case path == "/referrers/"+image, path == tag+strings.TrimPrefix(image, "sha256:"):
+					header := http.Header{}
+					if page+1 < len(test.pages) {
+						header.Set("Link", `<`+r.URL.Path+`?page=2>; rel="next"`)
+					}
+					return http.StatusOK, header, test.pages[page]
+				case strings.HasPrefix(path, "/manifests/") && test.layers != "":
+					return http.StatusOK, nil, `{"layers":[` + test.layers + `]}`
+				case strings.HasPrefix(path, "/manifests/"):
+					return http.StatusOK, nil, `{"layers":[{"mediaType":"` + fileType + `","digest":"` + strings.TrimPrefix(path, "/manifests/") + `"}]}`
+				}
+				return http.StatusOK, nil, "signature"
+			})}}
+			files := 0
+			var problem error
+			for file, err := range client.Attached(t.Context(), reference(t, "ghcr.io/example/photos"), image, fileType, func(annotations map[string]string) bool { return annotations["kind"] == "" }) {
+				if problem = err; err == nil && string(file) == "signature" {
+					files++
+				}
+			}
+			if files != test.files || requests != test.requests || !errors.Is(problem, test.err) {
+				t.Errorf("%d files with %d requests, %v; want %d with %d, %v", files, requests, problem, test.files, test.requests, test.err)
+			}
+		})
 	}
 }

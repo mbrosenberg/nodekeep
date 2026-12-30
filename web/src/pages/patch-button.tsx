@@ -4,7 +4,17 @@ import type { Then } from '../ui/way-back'
 import { offered, stepFor } from './patches'
 import { totalOf } from './severity-names'
 
-export function PatchButton({ patch, quiet, then }: { patch: Patch; quiet?: boolean; then?: Then }) {
+interface PatchButtonProps {
+  patch: Patch
+  quiet?: boolean
+  then?: Then
+  /** Tells that the page says what to think of before. */
+  explained?: boolean
+}
+
+/** Applies a patch. If it may be from somebody else, only the page that says why does that. */
+export function PatchButton({ patch, quiet, then, explained }: PatchButtonProps) {
+  if (patch.doubt && !explained) return <ButtonLink word="Show" label={`Show ${patch.title}`} quiet={quiet} to="/security/place" search={{ id: patch.target }} />
   return <ChangeButton then={then} word={totalOf(patch) > 0 ? 'Apply patch' : 'Update'} quiet={quiet} subject={patch.title} change={{ case: 'applyPatches', value: { patchIds: [patch.id] } }} />
 }
 
@@ -33,6 +43,6 @@ export function PlaceAction({ target, patches, quiet }: { target: ScanTarget; pa
   if (step.kind === 'scan') return <ScanButton target={target} quiet={quiet} />
   if (step.kind === 'take over') return <ButtonLink word="Take over" label={`Take over ${target.containers[0]}`} quiet={quiet} to="/add-app" search={{ container: target.containers[0] }} />
   // Its page says what to think of before.
-  if (step.patches[0] && (step.patches[0].major || step.patches[0].doubt) && !step.patches[0].harmless) return <ButtonLink word="Show" label={`Show ${target.title}`} quiet={quiet} to="/security/place" search={{ id: target.id }} />
+  if (step.patches[0]?.major && !step.patches[0].harmless) return <ButtonLink word="Show" label={`Show ${target.title}`} quiet={quiet} to="/security/place" search={{ id: target.id }} />
   return <PatchAll quiet={quiet} subject={target.title} patches={step.patches} />
 }

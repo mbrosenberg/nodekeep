@@ -47,7 +47,7 @@ All modules of `ansible.builtin` work. These come with Nodekeep:
 | Module | Option | Meaning |
 | --- | --- | --- |
 | `nodekeep.core.app` | `name` | The name of the app, as in its address in Nodekeep |
-| | `version` | The new tag of the image, or `newest` for the newest versions that Nodekeep has found. One with a new first number comes only if there is no other. |
+| | `version` | The new tag of the image, or `newest` for the newest versions that Nodekeep has found. One with a new first number comes only if there is no other. One that may be from somebody else never comes. |
 | | `service` | The service in `compose.yaml` that gets the version, if the app has several images |
 | | `state` | `started`, `stopped`, or `restarted`, instead of a version |
 | `nodekeep.core.backup` | `app` | The app to back up. Without it, Nodekeep backs up everything. |

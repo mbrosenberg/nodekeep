@@ -14,13 +14,19 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/registry"
 	"github.com/mbrosenberg/nodekeep/internal/agent/scan"
+	"github.com/mbrosenberg/nodekeep/internal/agent/signature"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/internal/text"
 )
 
-// scanLock keeps two runs from looking for the same.
-const scanLock = "scan"
+const (
+	// scanLock keeps two runs from looking for the same.
+	scanLock = "scan"
+	// signedPeriod is how long Nodekeep does not ask again who has signed an image, unless
+	// somebody wants to know it now.
+	signedPeriod = 6 * time.Hour
+)
 
 func (s *service) planScan(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 	request := c.GetScan()
@@ -137,7 +143,7 @@ func (s *service) planScan(ctx context.Context, _ store.User, c *nodekeepv1.Chan
 // endScan stores that everything was scanned, and forgets images that are gone for long.
 func (s *service) endScan(ctx context.Context) error {
 	now := time.Now().UTC()
-	for _, kind := range []string{factReport, factDetails, factNewer, factNews, factAnnounced, factSeen, factSigners, factUpstream} {
+	for _, kind := range []string{factReport, factDetails, factNewer, factNews, factAnnounced, factSeen, factSigned, factSigners, factUpstream} {
 		if err := s.Store.ForgetFacts(ctx, kind, now.Add(-copyLifetime)); err != nil {
 			return err
 		}
@@ -222,14 +228,16 @@ func (s *service) savePending(ctx context.Context) error {
 }
 
 // compareImage returns the image that can replace that of a target, and the one that was known
-// before. It forgets one that is gone.
-func (s *service) compareImage(ctx context.Context, target *target) (newer, before newerImage, err error) {
+// before. It forgets one that is gone. now asks also for signatures that were not there a short
+// time ago.
+func (s *service) compareImage(ctx context.Context, target *target, now bool) (newer, before newerImage, err error) {
 	newer, err = s.newerImage(ctx, target)
 	if err != nil {
 		return newer, before, err
 	}
-	if newer.Doubt, err = s.doubt(ctx, target, newer); err != nil {
-		return newer, before, err
+	newer.Doubt, newer.unchecked = s.doubt(ctx, target, newer, now)
+	if ctx.Err() != nil {
+		return newer, before, ctx.Err()
 	}
 	if newer.Image == "" {
 		return newer, before, s.Store.RemoveFact(ctx, factNewer, target.version())
@@ -241,16 +249,22 @@ func (s *service) compareImage(ctx context.Context, target *target) (newer, befo
 // findImage looks for an image that can replace that of a target, and scans it in its
 // registry. again tells that the list of vulnerabilities is new.
 func (s *service) findImage(ctx context.Context, target *target, again bool, run *change.Run) error {
-	newer, before, err := s.compareImage(ctx, target)
-	if err != nil || newer.Image == "" {
+	newer, before, err := s.compareImage(ctx, target, true)
+	if err != nil {
 		return err
+	}
+	if newer.unchecked != nil {
+		run.Warn("Nodekeep cannot find out who has signed " + target.image + ": " + newer.unchecked.Error())
+	}
+	if newer.Image == "" {
+		return nil
 	}
 	if newer.Doubt != "" {
 		run.Warn(newer.Image + ": " + newer.Doubt)
 	}
 	for _, w := range target.workloads {
-		// No job installs what is in doubt.
-		if w.service == nil && newer.Doubt == "" {
+		// No job starts for what is in doubt.
+		if w.service == nil && newer.Doubt == "" && newer.unchecked == nil {
 			if err := s.announce(ctx, w.name, newer); err != nil {
 				return err
 			}
@@ -293,57 +307,111 @@ func (s *service) findImage(ctx context.Context, target *target, again bool, run
 	return s.Store.SaveFact(ctx, factNewer, target.version(), newer)
 }
 
-// signers returns who has signed one of the images with some digests. What is known once stays,
-// because somebody who breaks into a registry can remove signatures there.
-func (s *service) signers(ctx context.Context, target *target, again bool) ([]string, error) {
-	known, err := store.Fact[[]string](ctx, s.Store, factSigners, target.fact())
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
+// signed is what Nodekeep knows about the signatures of an image with a digest.
+type signed struct {
+	// Trusted are the signers who count for the versions after it. What is known once stays,
+	// because somebody who breaks into a registry can remove signatures there.
+	Trusted []signature.Signer `json:"trusted"`
+	// Found are all signers that the registry had at a time. Somebody who breaks into it can add
+	// their own signature next to the right one.
+	Found []signature.Signer `json:"found"`
+	At    time.Time          `json:"at"`
+}
+
+// signers returns who has signed the image of a target. Whoever has signed what runs already
+// counts from then on. now asks the registry again if nobody has signed it so far.
+func (s *service) signers(ctx context.Context, target *target, now bool) ([]signature.Signer, error) {
+	reference, digests, err := s.digestsOf(ctx, target)
+	if err != nil {
 		return nil, err
 	}
-	if len(known) == 0 && (again || err != nil) {
-		reference, digests, err := s.digestsOf(ctx, target)
+	var known []signature.Signer
+	var problem error
+	for _, digest := range digests {
+		image, err := store.OptionalFact[signed](ctx, s.Store, factSigned, digest)
 		if err != nil {
 			return nil, err
 		}
-		for _, digest := range digests {
-			found, err := s.Signed.Signers(ctx, reference, digest)
-			if err != nil {
-				return nil, err
+		if len(image.Trusted) == 0 {
+			if now || time.Since(image.At) > signedPeriod {
+				found, err := s.Signed.Signers(ctx, reference, digest)
+				if err != nil { // Another digest may be known.
+					problem = err
+					continue
+				}
+				image.Found, image.At = found, time.Now()
 			}
-			known = append(known, found...)
+			image.Trusted = image.Found
 		}
-		slices.Sort(known)
-		known = slices.Compact(known)
+		if err := s.Store.SaveFact(ctx, factSigned, digest, image); err != nil {
+			return nil, err
+		}
+		known = append(known, image.Trusted...)
 	}
-	return known, s.Store.SaveFact(ctx, factSigners, target.fact(), known)
+	if len(known) == 0 && problem != nil {
+		return nil, problem
+	}
+	return known, s.Store.SaveFact(ctx, factSigners, target.fact(), namesOfSigners(known))
 }
 
 // doubt says why a newer image may be from somebody else than the one that runs: nobody who has
 // signed that one has signed the newer one too. It says nothing if nobody has signed the one
-// that runs, or if there is no newer one.
-func (s *service) doubt(ctx context.Context, target *target, newer newerImage) (string, error) {
-	known, err := s.signers(ctx, target, newer.Image != "")
-	if ctx.Err() != nil {
-		return "", ctx.Err()
-	}
+// that runs, or if there is no newer one. The error says why Nodekeep does not know who has
+// signed the one that runs. An update is possible anyway, because most images have no signature.
+func (s *service) doubt(ctx context.Context, target *target, newer newerImage, now bool) (string, error) {
+	known, err := s.signers(ctx, target, now)
 	if err != nil || len(known) == 0 || newer.Image == "" {
-		return "", nil //nolint:nilerr // Most images have no signature, so a newer one matters more than this.
+		return "", err
 	}
-	signed, err := s.Signed.Signers(ctx, readImage(newer.Image), newer.Digest)
-	if ctx.Err() != nil {
-		return "", ctx.Err()
+	image, err := store.OptionalFact[signed](ctx, s.Store, factSigned, newer.Digest)
+	if err != nil {
+		return "", err
 	}
-	who := strings.Join(known, " and ")
+	both := func(signers []signature.Signer) []signature.Signer {
+		return slices.DeleteFunc(slices.Clone(signers), func(signer signature.Signer) bool {
+			return !slices.ContainsFunc(known, func(other signature.Signer) bool { return other.ID == signer.ID })
+		})
+	}
+	// A signature can come some minutes after the image.
+	if len(both(image.Trusted)) == 0 && (now || len(image.Found) == 0 || time.Since(image.At) > signedPeriod) {
+		found, err := s.Signed.Signers(ctx, readImage(newer.Image), newer.Digest)
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		if err != nil && len(both(found)) == 0 {
+			return strings.Join(namesOfSigners(known), " and ") + " has signed the version that runs. Nodekeep cannot find out now who has signed this one.", nil
+		}
+		image.Found, image.At = found, time.Now()
+	}
+	trusted := both(image.Found)
+	for _, signer := range trusted {
+		if !slices.Contains(image.Trusted, signer) {
+			image.Trusted = append(image.Trusted, signer)
+		}
+	}
+	if err := s.Store.SaveFact(ctx, factSigned, newer.Digest, image); err != nil || len(both(image.Trusted)) > 0 {
+		return "", err
+	}
+	names, others := namesOfSigners(known), namesOfSigners(image.Found)
+	who := strings.Join(names, " and ") + " has signed the version that runs, but "
 	switch {
-	case err != nil:
-		return who + " has signed the version that runs. Nodekeep cannot find out now who has signed this one.", nil
-	case slices.ContainsFunc(signed, func(signer string) bool { return slices.Contains(known, signer) }):
-		return "", nil
-	case len(signed) > 0:
-		return who + " has signed the version that runs, but " + strings.Join(signed, " and ") + " this one.", nil
+	case len(others) == 0:
+		return who + "nobody this one.", nil
+	case slices.ContainsFunc(others, func(name string) bool { return slices.Contains(names, name) }):
+		return who + "this one is from somebody else with the same name.", nil
 	default:
-		return who + " has signed the version that runs, but nobody this one.", nil
+		return who + strings.Join(others, " and ") + " this one.", nil
 	}
+}
+
+// namesOfSigners returns the names of some signers.
+func namesOfSigners(signers []signature.Signer) []string {
+	names := make([]string, 0, len(signers))
+	for _, signer := range signers {
+		names = append(names, signer.Name)
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
 }
 
 // digestsOf returns the name of the image of a target, and the digests with which its registry
@@ -408,9 +476,11 @@ func (s *service) lookForVersions(ctx context.Context) (bool, error) {
 		if !target.canUpdate() {
 			continue
 		}
-		newer, before, err := s.compareImage(ctx, target)
-		if err != nil {
+		newer, before, err := s.compareImage(ctx, target, false)
+		if err := cmp.Or(err, newer.unchecked); err != nil {
 			problems = append(problems, fmt.Errorf("%s: %w", target.image, err))
+		}
+		if err != nil {
 			continue
 		}
 		found = found || newer.Image != before.Image || newer.Digest != before.Digest || newer.Doubt != before.Doubt

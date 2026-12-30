@@ -128,6 +128,11 @@ func (s *service) planPatches(ctx context.Context, user store.User, c *nodekeepv
 	}
 	plan := change.Merge(plans...)
 	plan.Title = titleOfPatches(chosen)
+	for _, patch := range chosen {
+		if patch.newer.Doubt != "" {
+			plan.Warnings = append(plan.Warnings, patch.newer.Doubt)
+		}
+	}
 	s.finishPatches(plan, chosen, "")
 	return plan, nil
 }

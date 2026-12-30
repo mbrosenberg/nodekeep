@@ -443,14 +443,32 @@ func (s *service) planSetAppVersion(ctx context.Context, user store.User, c *nod
 	if err != nil {
 		return nil, fault.Newf("%q is not a version.", version)
 	}
-	digest, err := s.Apps.Registry.Digest(ctx, wanted)
+	newer := newerImage{Image: readImage(images[0]).With(version)}
+	if newer.Digest, err = s.Apps.Registry.Digest(ctx, wanted); err != nil {
+		return nil, err
+	}
+	targets, err := s.scanTargets(ctx)
 	if err != nil {
 		return nil, err
 	}
-	plan, err := s.planImages(ctx, user, name, []imageChange{{from: images[0], to: readImage(images[0]).With(version), pin: platform.Pin{Digest: digest}}})
+	var warnings []string
+	for _, target := range targets {
+		if target.image != images[0] || !target.belongsTo(name) {
+			continue
+		}
+		doubt, err := s.doubt(ctx, target, newer, false)
+		if doubt != "" {
+			return nil, fault.New(doubt)
+		}
+		if err != nil {
+			warnings = append(warnings, "Nodekeep cannot find out who has signed "+target.image+": "+err.Error())
+		}
+	}
+	plan, err := s.planImages(ctx, user, name, []imageChange{{from: images[0], to: newer.Image, pin: platform.Pin{Digest: newer.Digest}}})
 	if err != nil {
 		return nil, err
 	}
+	plan.Warnings = append(plan.Warnings, warnings...)
 	plan.Title = "Update " + title + " to " + version
 	return plan, nil
 }
@@ -490,7 +508,7 @@ func (v *securityView) newest(name string, images []string) []*patch {
 	for _, item := range v.patches {
 		// One name can belong to an older and a newer image, and both get the same version.
 		known := slices.ContainsFunc(chosen, func(other *patch) bool { return other.target.image == item.target.image })
-		if item.newer.Image != "" && item.newer.Doubt == "" && !known && item.target.belongsTo(name) && slices.Contains(images, item.target.image) {
+		if item.newer.Image != "" && !known && item.target.belongsTo(name) && slices.Contains(images, item.target.image) {
 			chosen = append(chosen, item)
 		}
 	}
@@ -498,6 +516,7 @@ func (v *securityView) newest(name string, images []string) []*patch {
 	if slices.ContainsFunc(chosen, func(p *patch) bool { return !p.major }) {
 		chosen = slices.DeleteFunc(chosen, func(p *patch) bool { return p.major })
 	}
+	chosen = slices.DeleteFunc(chosen, func(p *patch) bool { return p.newer.Doubt != "" })
 	slices.SortFunc(chosen, func(a, b *patch) int { return cmp.Compare(a.target.image, b.target.image) })
 	return chosen
 }
@@ -507,7 +526,7 @@ func (v *securityView) newest(name string, images []string) []*patch {
 func (v *securityView) doubt(name string, images []string) error {
 	for _, item := range v.patches {
 		if item.newer.Doubt != "" && item.target.belongsTo(name) && slices.Contains(images, item.target.image) {
-			return fault.New(item.newer.Doubt)
+			return change.Nothing(item.newer.Doubt)
 		}
 	}
 	return nil

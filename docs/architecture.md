@@ -82,7 +82,7 @@ A patch changes one thing:
 | The same version, built again | The new digest is pinned next to the Compose file. |
 | Packages in an image | The agent builds an image on top of the old one, with only these packages upgraded. Libraries of an app come with a new version only. |
 
-The agent also asks the registry for the signatures of the image that runs and of the newer one, and checks them with the keys of the public Sigstore. It remembers who has signed the image that runs, so it notices a version from somebody else also if the older signatures are gone. An image without a signature stays without a check.
+The agent also asks the registry for the signatures of the image that runs and of the newer one, and checks them with the keys of the public Sigstore. It remembers who has signed an image by its digest, so it notices a version from somebody else also if the older signatures are gone. If a newer image has one more signature, only those that the older one has too count for the next versions. A repository counts by its number, so another one that takes over its name is somebody else. An image without a signature stays without a check, and so does one that runs already if nobody can say who has signed it. The log says so then. The check does not notice if a registry gives an older image of the same repository the name of a newer version.
 
 Each one is a plan with an undo. A container that does not get healthy with the new image goes back to the old one. An accepted risk leaves the list until a day, and comes back earlier if it turns out to be worse.
 
@@ -230,6 +230,7 @@ The agent changes the settings of Debian through the programs that keep them, an
 | `/var/lib/nodekeep/copies` | What a changed file of a volume was before, and the packages and settings from before a patch or a fix, for 30 days |
 | `/var/lib/nodekeep/update` | The programs and the database from before, during an update of Nodekeep |
 | `/var/lib/nodekeep/load.jsonl` | How busy the node and its containers were in the last 30 days. The agent writes averages over ten minutes, once an hour. |
+| `/var/lib/nodekeep/sigstore` | The keys of Sigstore, which the agent downloads once a day. It may be deleted. |
 | `/var/lib/nodekeep/firewall.nft` | The rules of the firewall, if it is on |
 | `/var/cache/nodekeep` | What makes backups faster. It may be deleted. |
 | `/var/lib/nodekeep/scanner` | The scanner and its lists, about 2 GB. It downloads them again about once a day, so a disk or a durable card is better than a cheap one |

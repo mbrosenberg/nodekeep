@@ -6,18 +6,26 @@ import (
 	"github.com/sigstore/sigstore-go/pkg/fulcio/certificate"
 )
 
-func TestName(t *testing.T) {
-	for want, signer := range map[string]certificate.Summary{
-		"github.com/example/photos": {
-			SubjectAlternativeName: "https://github.com/example/photos/.github/workflows/release.yml@refs/tags/v2.4.1",
-			Extensions:             certificate.Extensions{Issuer: "https://token.actions.githubusercontent.com", SourceRepositoryURI: "https://github.com/example/photos"},
+func TestRead(t *testing.T) {
+	const repository, codefresh = "https://github.com/example/photos", "https://g.codefresh.io/example/photos:1/2"
+	for want, signer := range map[Signer]certificate.Summary{
+		{Name: "github.com/example/photos", ID: github + " 42"}: {
+			SubjectAlternativeName: repository + "/.github/workflows/release.yml@refs/tags/v2.4.1",
+			Extensions:             certificate.Extensions{Issuer: github, SourceRepositoryURI: repository, SourceRepositoryIdentifier: "42"},
 		},
-		"release@example.com (accounts.example.com)": {
+		{Name: "github.com/example/photos (gitlab.example.com)", ID: "https://gitlab.example.com 42"}: {
+			SubjectAlternativeName: repository, Extensions: certificate.Extensions{Issuer: "https://gitlab.example.com", SourceRepositoryURI: repository, SourceRepositoryIdentifier: "42"},
+		},
+		// Whoever has an account there says which repository it is.
+		{Name: codefresh + " (oidc.codefresh.io)", ID: "https://oidc.codefresh.io " + codefresh}: {
+			SubjectAlternativeName: codefresh, Extensions: certificate.Extensions{Issuer: "https://oidc.codefresh.io", SourceRepositoryURI: repository},
+		},
+		{Name: "release@example.com (accounts.example.com)", ID: "https://accounts.example.com release@example.com"}: {
 			SubjectAlternativeName: "release@example.com", Extensions: certificate.Extensions{Issuer: "https://accounts.example.com"},
 		},
 	} {
-		if got := name(&signer); got != want {
-			t.Errorf("name() = %q, want %q", got, want)
+		if got := read(&signer); got != want {
+			t.Errorf("read() = %+v, want %+v", got, want)
 		}
 	}
 }

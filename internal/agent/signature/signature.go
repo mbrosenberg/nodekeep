@@ -6,7 +6,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/hex"
-	"path/filepath"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -17,6 +17,7 @@ import (
 	"github.com/sigstore/sigstore-go/pkg/root"
 	"github.com/sigstore/sigstore-go/pkg/tuf"
 	"github.com/sigstore/sigstore-go/pkg/verify"
+	"github.com/theupdateframework/go-tuf/v2/metadata/fetcher"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/registry"
@@ -24,82 +25,127 @@ import (
 
 const (
 	bundleType = "application/vnd.dev.sigstore.bundle.v0.3+json"
-	// trustPeriod is how long the keys of Sigstore are used before the agent asks for new ones.
+	// github issues the certificates of the workflows on GitHub.
+	github = "https://token.actions.githubusercontent.com"
+	// trustPeriod is how long the keys of Sigstore are used before the agent asks for new ones,
+	// and retryPeriod how long it waits if there is no answer.
 	trustPeriod = 24 * time.Hour
+	retryPeriod = 5 * time.Minute
+	// checkTimeout bounds how long a slow registry can hold up the check of one image.
+	checkTimeout = time.Minute
 )
 
 // statements are those that vouch for an image. Others only describe it, for example what a
 // scan has found in it.
 var statements = []string{"https://sigstore.dev/cosign/sign/v1", "https://slsa.dev/provenance/v1"}
 
+// Signer is who has signed an image.
+type Signer struct {
+	// Name is for people, such as "github.com/example/photos".
+	Name string `json:"name"`
+	// ID stays the same if a repository gets another name, and is another one if somebody else
+	// takes over the name.
+	ID string `json:"id"`
+}
+
 // Checker checks signatures. It is safe for concurrent use.
 type Checker struct {
 	Registry *registry.Client
 	// Verifier returns what knows whose certificates and logs count.
-	Verifier func(ctx context.Context) (*verify.Verifier, error)
+	Verifier func() (*verify.Verifier, error)
 }
 
-// Sigstore trusts the public Sigstore, and keeps its keys in a folder.
-func Sigstore(folder string) func(context.Context) (*verify.Verifier, error) {
+// Sigstore trusts the public Sigstore, and keeps its keys in a folder. The client needs a
+// timeout, because everybody else waits meanwhile.
+func Sigstore(folder string, client *http.Client) func() (*verify.Verifier, error) {
 	var mu sync.Mutex
 	var verifier *verify.Verifier
-	var since time.Time
-	return func(ctx context.Context) (*verify.Verifier, error) {
+	var problem error
+	var next time.Time
+	return func() (*verify.Verifier, error) {
 		mu.Lock()
 		defer mu.Unlock()
-		if verifier != nil && time.Since(since) < trustPeriod {
-			return verifier, nil
+		if time.Now().Before(next) {
+			return verifier, problem
 		}
-		options := tuf.DefaultOptions().WithCachePath(filepath.Join(folder, "sigstore")).WithContext(ctx)
-		trusted, err := root.FetchTrustedRootWithOptions(options)
-		if err != nil {
-			return nil, fault.New("the keys of Sigstore cannot be downloaded")
+		options := func() *tuf.Options {
+			downloads := fetcher.NewDefaultFetcher()
+			downloads.SetHTTPClient(client)
+			return tuf.DefaultOptions().WithCachePath(folder).WithFetcher(downloads)
 		}
-		// A public log has the certificate, another one the signature with its time.
-		fresh, err := verify.NewVerifier(trusted, verify.WithSignedCertificateTimestamps(1), verify.WithTransparencyLog(1), verify.WithObserverTimestamps(1))
-		if err != nil {
-			return nil, err
+		verifier, problem = trust(options())
+		next = time.Now().Add(trustPeriod)
+		if problem != nil {
+			next = time.Now().Add(retryPeriod)
+			// Those in the folder count for some more days.
+			verifier, problem = trust(options().WithForceCache())
 		}
-		verifier, since = fresh, time.Now()
-		return verifier, nil
+		return verifier, problem
 	}
 }
 
-// Signers returns who has signed the image with a digest, such as
-// "github.com/example/photos". It is empty if nobody has, or if no signature is right.
-func (c *Checker) Signers(ctx context.Context, image registry.Reference, digest string) ([]string, error) {
-	files, err := c.Registry.Attached(ctx, image, digest, bundleType)
-	if err != nil || len(files) == 0 {
-		return nil, err
-	}
-	verifier, err := c.Verifier(ctx)
+func trust(options *tuf.Options) (*verify.Verifier, error) {
+	trusted, err := root.FetchTrustedRootWithOptions(options)
 	if err != nil {
-		return nil, err
+		return nil, fault.New("the keys of Sigstore cannot be downloaded")
 	}
+	// A public log has the certificate, another one the signature with its time.
+	return verify.NewVerifier(trusted, verify.WithSignedCertificateTimestamps(1), verify.WithTransparencyLog(1), verify.WithObserverTimestamps(1))
+}
+
+// Signers returns who has signed the image with a digest. There is nobody if no signature is
+// right. With an error, there may be more than those that it returns.
+func (c *Checker) Signers(ctx context.Context, image registry.Reference, digest string) ([]Signer, error) {
 	sum, err := hex.DecodeString(strings.TrimPrefix(digest, "sha256:"))
 	if err != nil {
 		return nil, err
 	}
-	// The caller compares the names, so that any may stand here.
+	ctx, cancel := context.WithTimeout(ctx, checkTimeout)
+	defer cancel()
+	// The caller compares the signers, so that any may stand here.
 	policy := verify.NewPolicy(verify.WithArtifactDigest("sha256", sum), verify.WithoutIdentitiesUnsafe())
-	var signers []string
-	for _, file := range files {
+	var signers []Signer
+	for file, err := range c.Registry.Attached(ctx, image, digest, bundleType, vouches) {
+		if err != nil {
+			return signers, err
+		}
 		var signed bundle.Bundle
 		if signed.UnmarshalJSON(file) != nil {
 			continue
+		}
+		verifier, err := c.Verifier()
+		if err != nil {
+			return signers, err
 		}
 		result, err := verifier.Verify(&signed, policy)
 		if err != nil || result.Signature == nil || result.Signature.Certificate == nil || !slices.Contains(statements, result.Statement.GetPredicateType()) {
 			continue
 		}
-		signers = append(signers, name(result.Signature.Certificate))
+		if signer := read(result.Signature.Certificate); !slices.Contains(signers, signer) {
+			signers = append(signers, signer)
+		}
 	}
-	slices.Sort(signers)
-	return slices.Compact(signers), nil
+	slices.SortFunc(signers, func(a, b Signer) int { return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID)) })
+	return signers, nil
 }
 
-// name returns the repository whose workflow has signed something, because the name of the
-// workflow changes with each version. Without a repository, it is a person or a service.
-func name(signer *certificate.Summary) string {
-	return strings.TrimPrefix(cmp.Or(signer.SourceRepositoryURI, signer.SubjectAlternativeName+" ("+strings.TrimPrefix(signer.Issuer, "https://")+")"), "https://")
+// vouches reports whether a file can have one of the statements. Most tools write next to it
+// which one it has.
+func vouches(annotations map[string]string) bool {
+	statement, ok := annotations["dev.sigstore.bundle.predicateType"]
+	return !ok || slices.Contains(statements, statement)
+}
+
+// read returns the repository whose workflow has signed something, because the name of the
+// workflow changes with each version. A service that gives a repository no number of its own may
+// let everybody name any repository, so its account counts there, like that of a person.
+func read(signer *certificate.Summary) Signer {
+	name, id := signer.SubjectAlternativeName, signer.SubjectAlternativeName
+	if signer.SourceRepositoryURI != "" && signer.SourceRepositoryIdentifier != "" {
+		name, id = strings.TrimPrefix(signer.SourceRepositoryURI, "https://"), signer.SourceRepositoryIdentifier
+	}
+	if signer.Issuer != github {
+		name += " (" + strings.TrimPrefix(signer.Issuer, "https://") + ")"
+	}
+	return Signer{Name: name, ID: signer.Issuer + " " + id}
 }

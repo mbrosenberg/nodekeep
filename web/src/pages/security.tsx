@@ -92,7 +92,7 @@ function Patches({ data }: { data: ListVulnerabilitiesResponse }) {
     <Filtered items={data.patches} targets={data.targets} factsOf={factsOf} rowsOf={(items) => items} none="All patches" only={only} search="Package, image or app">
       {(rows) => {
         // A scan or a filter can take one away while it is chosen.
-        const selected = rows.filter((patch) => chosen.includes(patch.id))
+        const selected = rows.filter((patch) => chosen.includes(patch.id) && !patch.doubt)
         // A new first number can need other settings, so somebody has to choose it.
         const all = harmless(rows)
         const most = Math.max(...rows.map(totalOf))
@@ -121,11 +121,15 @@ function Patches({ data }: { data: ListVulnerabilitiesResponse }) {
                   title: 'Patch',
                   cell: (patch) => (
                     <span className="flex items-center gap-3.5">
-                      <CheckBox
-                        label={`Choose ${patch.title}`}
-                        checked={chosen.includes(patch.id)}
-                        onChange={(checked) => setChosen(checked ? [...chosen, patch.id] : chosen.filter((id) => id !== patch.id))}
-                      />
+                      {patch.doubt ? (
+                        <span className="size-4 flex-none max-md:size-5" />
+                      ) : (
+                        <CheckBox
+                          label={`Choose ${patch.title}`}
+                          checked={chosen.includes(patch.id)}
+                          onChange={(checked) => setChosen(checked ? [...chosen, patch.id] : chosen.filter((id) => id !== patch.id))}
+                        />
+                      )}
                       <span className="min-w-0">
                         <span className="block font-semibold break-words">{patch.title}</span>
                         <span className="text-muted block wrap-anywhere">{versionsOf(patch)}</span>
@@ -160,15 +164,18 @@ function Patches({ data }: { data: ListVulnerabilitiesResponse }) {
 
 /** What a patch does to the risk of what it changes. */
 function Effect({ patch }: { patch: Patch }) {
-  if (totalOf(patch) === 0) return <span className="text-muted font-sans">Closes nothing, only newer</span>
   return (
     <>
-      <span className="flex items-center gap-2">
-        <RiskMark risk={patch.risk} />
-        <Icon name="arrow" size={14} className="text-muted" />
-        <RiskMark risk={patch.remainingRisk} />
-      </span>
-      {(patch.doubt || patch.major) && <span className={`${patch.doubt ? 'text-critical' : 'text-medium'} block font-sans text-xs`}><VersionNote patch={patch} /></span>}
+      {totalOf(patch) === 0 ? (
+        <span className="text-muted font-sans">Closes nothing, only newer</span>
+      ) : (
+        <span className="flex items-center gap-2">
+          <RiskMark risk={patch.risk} />
+          <Icon name="arrow" size={14} className="text-muted" />
+          <RiskMark risk={patch.remainingRisk} />
+        </span>
+      )}
+      {(patch.doubt || patch.major) && <span className={`${patch.doubt ? 'text-critical' : 'text-medium'} block font-sans text-xs`}>{patch.doubt ? 'It may be from somebody else' : <VersionNote patch={patch} />}</span>}
     </>
   )
 }
