@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
-	"io"
 	"maps"
 	"net"
 	"net/http"
@@ -43,6 +42,8 @@ type Container struct {
 	Volumes     []string          // by name
 	Ports       map[string]string // the port of the container by that of the node
 	HostNetwork bool
+	folders     []string // of the node
+	joined      string   // whose network it uses
 
 	id      string
 	started time.Time
@@ -128,6 +129,8 @@ type Engine struct {
 	Volumes  string
 	networks map[string]bool   // whether it is internal, by name
 	execs    map[string]string // the container by the ID
+	// brokenDumps tells that no database can write what it has as SQL.
+	brokenDumps bool
 }
 
 // NewEngine returns an engine with the platform of Nodekeep, two apps, and a container that
@@ -281,8 +284,13 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if parts[0] == "exec" && parts[2] == "start" {
-		_, _ = io.Copy(io.Discard, r.Body)
-		e.terminal(w, parts[1])
+		var options struct{ Tty bool }
+		_ = json.NewDecoder(r.Body).Decode(&options)
+		if options.Tty {
+			e.terminal(w, parts[1])
+		} else {
+			e.dump(w)
+		}
 		return
 	}
 	e.mu.Lock()
@@ -325,7 +333,11 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case parts[0] == "networks":
 		e.network(w, r, parts[1], parts[2])
 	case parts[0] == "exec" && parts[2] == "json":
-		respond(w, http.StatusOK, map[string]any{"ID": parts[1], "Running": false})
+		code := 0
+		if e.brokenDumps {
+			code = 1
+		}
+		respond(w, http.StatusOK, map[string]any{"ID": parts[1], "Running": false, "ExitCode": code})
 	case parts[0] == "exec" && parts[2] == "resize":
 		w.WriteHeader(http.StatusOK)
 	case parts[0] == "containers" && parts[1] == "json":
@@ -354,9 +366,12 @@ func (e *Engine) list() []map[string]any {
 		if c.Project != "" {
 			labels["com.docker.compose.project"], labels["com.docker.compose.service"] = c.Project, c.Service
 		}
-		mounts := []map[string]string{}
+		mounts := []map[string]any{}
 		for _, volume := range c.Volumes {
-			mounts = append(mounts, map[string]string{"Type": "volume", "Name": volume})
+			mounts = append(mounts, map[string]any{"Type": "volume", "Name": volume})
+		}
+		for _, folder := range c.folders {
+			mounts = append(mounts, map[string]any{"Type": "bind", "Source": folder, "RW": true})
 		}
 		ports := []map[string]any{}
 		for port, target := range c.Ports {
@@ -580,6 +595,10 @@ func (e *Engine) container(w http.ResponseWriter, r *http.Request, c *Container,
 			respond(w, http.StatusConflict, map[string]string{"message": "cannot start a paused container, try unpause instead"})
 			return
 		}
+		if other := e.find(c.joined); action == "start" && c.joined != "" && (other == nil || !other.Running) {
+			respond(w, http.StatusConflict, map[string]string{"message": "cannot join network of a non running container"})
+			return
+		}
 		if action == "stop" {
 			c.Running, c.stopped = false, time.Now()
 			c.log("Shutting down")
@@ -627,6 +646,39 @@ func (e *Engine) logs(w http.ResponseWriter, r *http.Request, name string) {
 		case <-time.After(50 * time.Millisecond):
 		}
 	}
+}
+
+// dump answers like a database that writes what it has as SQL, in the frames of Docker.
+func (e *Engine) dump(w http.ResponseWriter) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	stream, text := byte(1), "CREATE TABLE albums (title text);\n"
+	if e.brokenDumps {
+		stream, text = 2, "the password is wrong\n"
+	}
+	_, _ = w.Write(append(binary.BigEndian.AppendUint32([]byte{stream, 0, 0, 0}, uint32(len(text))), text...)) //nolint:gosec // Short.
+}
+
+// BreakDumps lets no database write what it has as SQL.
+func (e *Engine) BreakDumps() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.brokenDumps = true
+}
+
+// Mount lets a container write to a folder of the node.
+func (e *Engine) Mount(container, folder string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	c := e.find(container)
+	c.folders = append(c.folders, folder)
+}
+
+// Join lets a container use the network of another one, without which it does not start.
+func (e *Engine) Join(container, other string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.find(container).joined = other
 }
 
 // terminal is a shell that knows exit, and repeats everything else.

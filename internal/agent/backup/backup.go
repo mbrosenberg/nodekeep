@@ -505,9 +505,14 @@ func (b *Backups) saveApp(ctx context.Context, r repository, name string, before
 	if _, err := os.Stat(record.Dir); errors.Is(err, os.ErrNotExist) {
 		record.Dir, paths = "", nil
 	}
+	var left []string
 	for _, part := range parts {
+		skipped := part.Skipped && !slices.Contains(needed, part.Name)
+		if skipped {
+			left = append(left, part.Name)
+		}
 		switch {
-		case part.Folder == "" || part.Skipped && !slices.Contains(needed, part.Name):
+		case part.Folder == "" || skipped:
 			if part.Problem != "" {
 				log.Log("Without " + part.Name + ". " + part.Problem)
 			}
@@ -532,7 +537,7 @@ func (b *Backups) saveApp(ctx context.Context, r repository, name string, before
 		return "", err
 	}
 	defer os.RemoveAll(b.dumpDir())
-	if record.Dumps, err = b.dump(ctx, log, name, definition); err != nil {
+	if record.Dumps, err = b.dump(ctx, log, name, definition, left); err != nil {
 		return "", err
 	}
 	paths = append(paths, record.Dumps...)

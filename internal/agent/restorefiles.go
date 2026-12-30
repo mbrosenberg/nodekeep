@@ -4,7 +4,10 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
+	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -16,6 +19,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
+	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/internal/text"
@@ -64,9 +68,12 @@ func (s *service) ListBackupFiles(ctx context.Context, req *connect.Request[node
 	}
 	within := folder.GetPart() != "" && restorable(folder.GetPart(), false)
 	for _, file := range files {
-		item := &nodekeepv1.BackupFile{Name: file.Name, Folder: file.Folder, SizeBytes: file.Size, Kind: file.Kind, Restorable: within}
+		item := &nodekeepv1.BackupFile{Name: file.Name, Folder: file.Folder, SizeBytes: file.Size, Kind: file.Kind}
 		if file.Kind != "" {
 			item.Restorable = restorable(file.Name, true)
+		} else if within {
+			_, err := backup.CleanPath(file.Name)
+			item.Restorable = err == nil
 		}
 		if !file.Changed.IsZero() {
 			item.ChangeTime = timestamppb.New(file.Changed)
@@ -109,13 +116,15 @@ func (s *service) DownloadBackup(ctx context.Context, req *connect.Request[nodek
 	if err != nil {
 		return err
 	}
-	name, err := backup.CleanPath(file.GetPath())
-	if err != nil {
-		return err
+	// Each of them is in the history, however many there are. What cannot be recorded must not
+	// happen.
+	record := func(what string) error {
+		return s.Store.AppendAudit(ctx, store.AuditRecord{
+			Actor: callerFrom(ctx).Actor(), Action: "download", Target: "Download " + what + " from the backup of " + saved.Item + " from " + text.When(saved.At), Outcome: store.OutcomeSuccess,
+		})
 	}
-	s.record(ctx, callerFrom(ctx).User, "Download "+path.Join(file.GetPart(), name)+" from the backup of "+saved.Item+" from "+text.When(saved.At))
 	to := bufio.NewWriterSize(pieces{stream}, downloadPiece)
-	if err := s.Backups.Download(ctx, saved.ID, file.GetPart(), name, to); err != nil {
+	if err := s.Backups.Download(ctx, saved.ID, file.GetPart(), file.GetPath(), record, to); err != nil {
 		return err
 	}
 	return to.Flush()
@@ -149,17 +158,53 @@ func (s *service) targetOf(ctx context.Context, place backup.Place, definition a
 	return restoreTarget{name: name, folder: found.Folder}, err
 }
 
-// freeOfOthers checks that no container outside of an app uses a volume right now. Its files
-// must not change under it.
-func (s *service) freeOfOthers(ctx context.Context, app, volume string) error {
+// ready checks that nothing is in the way of files that come back. Those of a container
+// outside of the app must not change under it. It could also lead Nodekeep out of the folder
+// with a link, while restic is at work.
+func (s *service) ready(ctx context.Context, app string, target restoreTarget, name string) error {
 	containers, err := s.Docker.List(ctx)
 	if err != nil {
 		return err
 	}
-	if others := outside(app, volume, containers); len(others) > 0 {
-		return fault.Newf("%s also uses the volume %s. Stop it first.", strings.Join(namesOf(others), ", "), volume)
+	place := filepath.Join(target.folder, name)
+	others := slices.DeleteFunc(containers, func(c docker.Container) bool {
+		return c.Stack == app || !active(c) || !slices.Contains(c.Volumes, target.name) && !slices.ContainsFunc(c.Folders, func(folder string) bool {
+			if resolved, err := filepath.EvalSymlinks(folder); err == nil {
+				folder = resolved
+			}
+			return host.Within(folder, place) || host.Within(place, folder)
+		})
+	})
+	if len(others) > 0 {
+		return fault.Newf("%s also uses %s. Stop it first.", strings.Join(namesOf(others), ", "), target.name)
+	}
+	if name != "" {
+		_, err = backup.FirstNew(target.folder, name)
+	}
+	return err
+}
+
+// startAll starts containers. One that shares the network of another one starts only after it.
+func (s *service) startAll(ctx context.Context, containers []docker.Container) error {
+	for len(containers) > 0 {
+		var left []docker.Container
+		var problems []error
+		for _, container := range containers {
+			if err := s.Docker.Start(ctx, container.ID); err != nil {
+				left, problems = append(left, container), append(problems, fmt.Errorf("%s: %w", container.Name, err))
+			}
+		}
+		if len(left) == len(containers) {
+			return errors.Join(problems...)
+		}
+		containers = left
 	}
 	return nil
+}
+
+// brokenOf returns the names of those containers that run, but do not work.
+func brokenOf(containers []docker.Container) []string {
+	return namesOf(slices.DeleteFunc(slices.Clone(containers), func(c docker.Container) bool { return c.State != "restarting" && c.Health != "unhealthy" }))
 }
 
 func (s *service) planRestoreFiles(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
@@ -201,11 +246,22 @@ func (s *service) planRestoreFiles(ctx context.Context, _ store.User, c *nodekee
 	if err != nil {
 		return nil, err
 	}
-	if name != "" { // A link in the way is an error now, not only after the app has stopped.
-		if _, err := backup.FirstNew(target.folder, name); err != nil {
-			return nil, err
-		}
+	// What the backup does not have stays in a folder of the node, because other apps can have
+	// files there too.
+	more := place.Kind == backup.KindFolder && name == "" && exists
+	if info, err := os.Stat(target.folder); err == nil && !info.IsDir() {
+		more = false // An app can also use a single file.
 	}
+	check := func(ctx context.Context) error { return s.ready(ctx, record.Name, target, name) }
+	if err := check(ctx); err != nil {
+		return nil, err
+	}
+	containers, err := s.Docker.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	containers = slices.DeleteFunc(containers, func(c docker.Container) bool { return c.Stack != record.Name })
+	broken := brokenOf(containers)
 
 	title := path.Join(target.name, name)
 	plan := backupPlan("Restore " + title + " from " + text.When(saved.At))
@@ -215,30 +271,36 @@ func (s *service) planRestoreFiles(ctx context.Context, _ store.User, c *nodekee
 		plan.Locks = append(plan.Locks, volumeLock(target.name))
 	}
 	plan.Subject = record.Name
-	plan.Downtime = app.Title + " is not reachable until its files are back."
+	if len(inState(containers, true)) > 0 {
+		plan.Downtime = app.Title + " is not reachable until its files are back."
+	}
 	plan.Summary = title + " is as it was on " + text.When(saved.At) + "."
-	if exists {
+	switch {
+	case more:
+		plan.Summary = "The files of " + title + " are back from " + text.When(saved.At) + "."
+		plan.Warnings = []string{
+			"What " + app.Title + " has changed in these files since then is gone afterwards. Nodekeep backs it up first.",
+			"Files that the backup does not have stay there, because other apps can have some in this folder. That is also so for an undo.",
+		}
+	case exists:
 		plan.Warnings = []string{"What " + app.Title + " has changed there since then is gone afterwards. Nodekeep backs it up first."}
-	} else {
+	default:
+		plan.Summary = title + " is gone, because it was not there on " + text.When(saved.At) + "."
 		plan.Warnings = []string{"It was not there on " + text.When(saved.At) + ", so it is removed. Nodekeep backs it up first."}
 	}
 
-	copyOf := func(from, name string) backup.Copy {
-		// Other apps can have files in a folder of the node too.
-		return backup.Copy{From: from, To: target.folder, Path: name, More: place.Kind == backup.KindFolder}
-	}
-	var safety backup.Record
-	var safetyID, before string
+	// before is what to bring back for an undo, and had tells whether it was there.
+	var before string
+	var had bool
+	var safety backup.Place
+	var safetyID string
 	var stopped []docker.Container
-	start := func(ctx context.Context, _ *change.Run) error {
-		for _, container := range stopped {
-			if err := s.Docker.Start(ctx, container.ID); err != nil {
-				return err
-			}
+	plan.Steps = []change.Step{{Title: "Back up " + app.Title + " as it is now", Check: func(ctx context.Context) error {
+		if more {
+			return nil
 		}
-		return nil
-	}
-	plan.Steps = []change.Step{{Title: "Back up " + app.Title + " as it is now", Do: func(ctx context.Context, run *change.Run) error {
+		return backup.CheckRemoval(ctx, filepath.Join(target.folder, name))
+	}, Do: func(ctx context.Context, run *change.Run) error {
 		// Whoever takes it back also has to remove the folders that are new.
 		if before = name; name != "" {
 			if before, err = backup.FirstNew(target.folder, name); err != nil {
@@ -248,7 +310,7 @@ func (s *service) planRestoreFiles(ctx context.Context, _ store.User, c *nodekee
 		if safetyID, err = s.Backups.Save(ctx, record.Name, true, run, target.name); err != nil {
 			return err
 		}
-		if safety, err = s.Backups.Record(ctx, safetyID); err != nil {
+		if _, safety, had, err = s.Backups.Find(ctx, safetyID, target.name, before); err != nil {
 			return err
 		}
 		run.SetUndo(&nodekeepv1.Change{Change: &nodekeepv1.Change_RestoreFiles{RestoreFiles: &nodekeepv1.RestoreFiles{
@@ -260,47 +322,56 @@ func (s *service) planRestoreFiles(ctx context.Context, _ store.User, c *nodekee
 		if err != nil {
 			return err
 		}
+		broken = append(broken, brokenOf(containers)...)
 		for _, container := range inState(containers, true) {
 			if container.Stack != record.Name {
 				continue
 			}
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			stopped = append(stopped, container)
-			if err := s.stop(container)(ctx, run); err != nil {
+			// Docker goes on if somebody cancels the run now. The container would then stop after
+			// Undo has found that it runs.
+			if err := s.stop(container)(context.WithoutCancel(ctx), run); err != nil {
 				return err
 			}
 		}
 		return nil
-	}, Undo: start}, {Title: "Bring back " + title, Do: func(ctx context.Context, run *change.Run) error {
-		return s.Backups.Restore(ctx, saved.ID, []backup.Copy{copyOf(place.Path, name)}, run)
+	}, Undo: func(ctx context.Context, _ *change.Run) error {
+		return s.startAll(ctx, stopped)
+	}}, {Title: "Bring back " + title, Check: check, Do: func(ctx context.Context, run *change.Run) error {
+		return s.Backups.Restore(ctx, saved.ID, []backup.Copy{{From: place.Path, To: target.folder, Path: name, Gone: !exists, More: more}}, run)
 	}, UndoTimeout: backup.Timeout, Undo: func(ctx context.Context, run *change.Run) error {
-		old, err := safety.Place(target.name)
-		if err != nil {
-			return err
-		}
-		return s.Backups.Restore(ctx, safetyID, []backup.Copy{copyOf(old.Path, before)}, run)
+		return s.Backups.Restore(ctx, safetyID, []backup.Copy{{From: safety.Path, To: target.folder, Path: before, Gone: !had, More: more}}, run)
 	}}, {Title: "Start " + app.Title + ", and test it", Do: func(ctx context.Context, run *change.Run) error {
-		if err := start(ctx, run); err != nil {
+		if err := s.startAll(ctx, stopped); err != nil {
 			return err
 		}
 		for _, container := range stopped {
-			if err := s.Docker.WaitHealthy(ctx, container.ID); err != nil {
+			err := s.Docker.WaitHealthy(ctx, container.ID)
+			if err != nil && ctx.Err() == nil && slices.Contains(broken, container.Name) {
+				// Several files can be damaged, and they come back one after the other.
+				run.Warn(container.Name + " still does not work, as before. " + text.Sentence(err.Error()))
+				continue
+			}
+			if err != nil {
 				return err
 			}
 		}
 		return nil
 	}, Undo: func(ctx context.Context, run *change.Run) error {
+		var problems []error
 		for _, container := range stopped {
-			if err := s.stop(container)(ctx, run); err != nil {
-				return err
-			}
+			problems = append(problems, s.stop(container)(ctx, run))
 		}
-		return nil
+		return errors.Join(problems...)
 	}}}
 	plan.Expect(func(ctx context.Context) error {
-		if err := s.freeOfOthers(ctx, record.Name, target.name); err != nil {
+		if err := check(ctx); err != nil {
 			return err
 		}
 		return s.sameApp(ctx, record.Name, version)
 	})
-	return plan, s.freeOfOthers(ctx, record.Name, target.name)
+	return plan, nil
 }

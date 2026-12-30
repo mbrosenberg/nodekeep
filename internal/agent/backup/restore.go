@@ -52,6 +52,8 @@ type Copy struct {
 	From, To string
 	// Path is what to bring back of it. Empty for all of it.
 	Path string
+	// Gone tells that the backup does not have it, so that it goes away.
+	Gone bool
 	// More leaves files alone that the backup does not have.
 	More bool
 }
@@ -61,13 +63,16 @@ func (b *Backups) Restore(ctx context.Context, id string, copies []Copy, log Log
 	return b.with(ctx, func(r repository) error {
 		for _, item := range copies {
 			log.Log("Bring back " + filepath.Join(item.To, item.Path))
-			if item.Path != "" {
-				if err := r.restoreIn(ctx, log, id, item); err != nil {
-					return err
-				}
-				continue
+			var err error
+			switch {
+			case item.Path != "":
+				err = r.restoreIn(ctx, log, id, item)
+			case item.Gone:
+				err = os.RemoveAll(item.To)
+			default:
+				err = r.restore(ctx, log, id, item.From, item.To, item.More)
 			}
-			if err := r.restore(ctx, log, id, item.From, item.To, item.More); err != nil {
+			if err != nil {
 				return err
 			}
 		}

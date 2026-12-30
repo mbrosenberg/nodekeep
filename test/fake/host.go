@@ -27,8 +27,6 @@ type Host struct {
 	Ansible bool
 	// BrokenBackups tells that nothing can be restored from a backup.
 	BrokenBackups bool
-	// BrokenDumps tells that no database can write what it has as SQL.
-	BrokenDumps bool
 	// PurgeFails tells that no package can be removed right now.
 	PurgeFails bool
 
@@ -107,14 +105,7 @@ func (h *Host) Output(ctx context.Context, c command.Command) ([]byte, error) {
 
 // Pipe implements [command.Runner].
 func (h *Host) Pipe(ctx context.Context, c command.Command, to io.Writer) error {
-	if isRestic(c) {
-		return command.Host{}.Pipe(ctx, c, to)
-	}
-	if h.BrokenDumps {
-		return errors.New("the password is wrong")
-	}
-	_, err := io.WriteString(to, "CREATE TABLE albums (title text);\n")
-	return err
+	return command.Host{}.Pipe(ctx, c, to)
 }
 
 // Stream implements [command.Runner].

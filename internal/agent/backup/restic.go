@@ -374,18 +374,14 @@ func (r repository) addKey(ctx context.Context, dir, key string) error {
 	return errors.Join(err, os.Remove(file))
 }
 
-// restoreIn brings back something within a folder, and removes it if the backup does not have
-// it.
+// restoreIn brings back something within a folder.
 func (r repository) restoreIn(ctx context.Context, log Log, id string, item Copy) error {
 	// restic follows a link on the way, which a container can have put there.
-	if _, err := FirstNew(item.To, item.Path); err != nil {
-		return err
-	}
-	exists, err := r.has(ctx, id, filepath.Join(item.From, item.Path))
+	first, err := FirstNew(item.To, item.Path)
 	if err != nil {
 		return err
 	}
-	if !exists {
+	if item.Gone {
 		root, err := os.OpenRoot(item.To)
 		if err != nil {
 			return err
@@ -393,7 +389,14 @@ func (r repository) restoreIn(ctx context.Context, log Log, id string, item Copy
 		defer root.Close()
 		return root.RemoveAll(item.Path)
 	}
-	_, err = r.stream(ctx, log, "--no-lock", "restore", "--verify", "--delete", "--include", "/"+pattern(item.Path), "--target", item.To, id+":"+item.From)
+	// restic also gives each folder below its target the owner and the rights of the backup.
+	// Those that are there already keep theirs.
+	there := filepath.Dir(first)
+	rest, err := filepath.Rel(there, item.Path)
+	if err != nil {
+		return err
+	}
+	_, err = r.stream(ctx, log, "--no-lock", "restore", "--verify", "--delete", "--include", "/"+pattern(rest), "--target", filepath.Join(item.To, there), id+":"+filepath.Join(item.From, there))
 	return err
 }
 

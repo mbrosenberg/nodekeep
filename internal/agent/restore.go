@@ -47,18 +47,16 @@ func (s *service) usedByOthers(ctx context.Context, r restoration) ([]string, er
 	var used []string
 	for _, volume := range r.definition.Volumes {
 		own := !volume.External && strings.HasPrefix(volume.Name, r.name+"_")
-		if !own && r.has(volume) && len(outside(r.name, volume.Name, containers)) > 0 {
+		if !own && r.has(volume) && slices.ContainsFunc(usersOf(volume.Name, containers), func(c docker.Container) bool { return c.Stack != r.name && active(c) }) {
 			used = append(used, volume.Name)
 		}
 	}
 	return used, nil
 }
 
-// outside returns the containers that do not belong to an app, but use a volume right now.
-func outside(app, volume string, containers []docker.Container) []docker.Container {
-	return slices.DeleteFunc(usersOf(volume, containers), func(c docker.Container) bool {
-		return c.Stack == app || !slices.Contains([]string{"running", "paused", "restarting"}, c.State)
-	})
+// active reports whether the programs of a container can use its files.
+func active(c docker.Container) bool {
+	return slices.Contains([]string{"running", "paused", "restarting"}, c.State)
 }
 
 // copiesOf returns where the files of a backup belong.

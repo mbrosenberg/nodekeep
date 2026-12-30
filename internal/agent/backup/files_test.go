@@ -16,7 +16,7 @@ func TestCleanPath(t *testing.T) {
 			t.Errorf("CleanPath(%q) = %q, %v; want %q", name, got, err, want)
 		}
 	}
-	for _, wrong := range []string{"a\x00b", "a\xff"} {
+	for _, wrong := range []string{"a\x00b", "a\xff", "caf\uFFFD.txt"} {
 		if _, err := CleanPath(wrong); err == nil {
 			t.Errorf("CleanPath(%q) is no error", wrong)
 		}
@@ -46,5 +46,27 @@ func TestFirstNew(t *testing.T) {
 		if got, err := FirstNew(folder, name); err == nil || !strings.Contains(err.Error(), "is not a folder any more") {
 			t.Errorf("FirstNew(%q) = %q, %v", name, got, err)
 		}
+	}
+}
+
+// TestNamesWithSecret lists a file whose name has the password of the place in it.
+func TestNamesWithSecret(t *testing.T) {
+	folder := t.TempDir()
+	if err := os.WriteFile(filepath.Join(folder, "db-backup.tar"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := testRepository(t, filepath.Join(t.TempDir(), "place"), "key")
+	r.secrets = []string{"backup"}
+	if err := r.prepare(t.Context(), "", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	var log lines
+	id, err := r.save(t.Context(), &log, []string{folder}, nil, []string{itemTag + "photos"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodes, err := r.nodes(t.Context(), id, func(n node) bool { return filepath.Dir(n.Path) == folder }, folder)
+	if err != nil || len(nodes) != 1 || nodes[0].Name != "db-backup.tar" {
+		t.Errorf("nodes = %v, %v", nodes, err)
 	}
 }

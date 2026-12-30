@@ -1,4 +1,5 @@
 import { Link, useParams, useSearch } from '@tanstack/react-router'
+import { useState } from 'react'
 import { api, Topic, useCall } from '../api'
 import type { BackupFile, BackupItem, BackupPath } from '../gen/nodekeep/v1/backup_pb'
 import { Actions, ChangeButton } from '../ui/action'
@@ -16,7 +17,9 @@ export function BackupFilesPage() {
 
 function Files({ name, item }: { name: string; item?: BackupItem }) {
   const { backup, part, path = '' } = useSearch({ from: '/backups/$name/files' })
-  const id = backup ?? item?.backups[0]?.id ?? ''
+  // A restoration makes a new backup, which must not take the place of the one that somebody looks at.
+  const [newest = ''] = useState(item?.backups[0]?.id)
+  const id = backup ?? newest
   const files = useCall(['backup-files', id, part, path], (signal) => api.listBackupFiles({ folder: { id, part, path } }, { signal }), { topics: [Topic.WORKLOADS], enabled: id !== '' })
   const time = item?.backups.find((backup) => backup.id === id)?.createTime
   const folders = path.split('/').filter(Boolean)

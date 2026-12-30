@@ -4,5 +4,6 @@ export function saveFile(name: string, content: string | Blob) {
   link.href = URL.createObjectURL(typeof content === 'string' ? new Blob([content], { type: 'text/plain' }) : content)
   link.download = name
   link.click()
-  URL.revokeObjectURL(link.href)
+  // Browsers begin to read it only after the click, and a large one takes a while.
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000)
 }
