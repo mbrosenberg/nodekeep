@@ -242,24 +242,66 @@ type App struct {
 	// first one that somebody uses.
 	CallbackURLs []string
 	LaunchURL    string
+	// Restricted lets only the members of some groups sign in, or nobody without any group.
+	Restricted bool
+	GroupIDs   []string
+	// Secret is empty for an app that cannot keep one.
+	Secret string
 }
 
-// SaveApp creates or changes the client of an app without a secret of its own.
+// SaveApp creates or changes the client of an app.
 func (c *Client) SaveApp(ctx context.Context, app App) error {
+	public := app.Secret == ""
 	input := map[string]any{
 		"name": app.Name, "callbackURLs": app.CallbackURLs, "launchURL": app.LaunchURL,
-		"isPublic": true, "pkceEnabled": true, "skipConsent": true, "isGroupRestricted": false,
+		// An app with a secret may use PKCE too, but not every one can.
+		"isPublic": public, "pkceEnabled": public, "skipConsent": true, "isGroupRestricted": app.Restricted,
 	}
 	path := "/clients/" + url.PathEscape(app.ID)
 	err := c.call(ctx, http.MethodGet, path, nil, nil)
 	if errors.Is(err, ErrNotFound) {
 		input["id"] = app.ID
-		return c.call(ctx, http.MethodPost, "/clients", input, nil)
+		err = c.call(ctx, http.MethodPost, "/clients", input, nil)
+	} else if err == nil {
+		err = c.call(ctx, http.MethodPatch, path, input, nil)
 	}
 	if err != nil {
 		return err
 	}
-	return c.call(ctx, http.MethodPatch, path, input, nil)
+	if app.Restricted {
+		if err := c.call(ctx, http.MethodPut, path+"/allowed-user-groups", map[string][]string{"userGroupIds": app.GroupIDs}, nil); err != nil {
+			return err
+		}
+	}
+	if public {
+		return nil
+	}
+	return c.setSecret(ctx, path+"/secrets", app.Secret)
+}
+
+// setSecret makes a secret the only one of an app.
+func (c *Client) setSecret(ctx context.Context, path, secret string) error {
+	var old []struct{ ID string }
+	if err := c.call(ctx, http.MethodGet, path, nil, &old); err != nil {
+		return err
+	}
+	if err := c.call(ctx, http.MethodPost, path, map[string]string{"secret": secret}, nil); err != nil {
+		return err
+	}
+	for _, item := range old {
+		if err := c.call(ctx, http.MethodDelete, path+"/"+url.PathEscape(item.ID), nil, nil); err != nil && !errors.Is(err, ErrNotFound) {
+			return err
+		}
+	}
+	return nil
+}
+
+// DeleteApp removes the client of an app, if there is one.
+func (c *Client) DeleteApp(ctx context.Context, id string) error {
+	if err := c.call(ctx, http.MethodDelete, "/clients/"+url.PathEscape(id), nil, nil); !errors.Is(err, ErrNotFound) {
+		return err
+	}
+	return nil
 }
 
 // Configure sets what Nodekeep needs: only an administrator adds people, everyone signs

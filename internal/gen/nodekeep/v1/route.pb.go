@@ -92,7 +92,10 @@ type Route struct {
 	// Names of the groups for ACCESS_GROUPS.
 	Groups []string `protobuf:"bytes,7,rep,name=groups,proto3" json:"groups,omitempty"`
 	// Whether it can be reached from outside of the home network.
-	Internet      bool `protobuf:"varint,8,opt,name=internet,proto3" json:"internet,omitempty"`
+	Internet bool `protobuf:"varint,8,opt,name=internet,proto3" json:"internet,omitempty"`
+	// Whether the app asks for the sign-in itself, instead of Nodekeep in front of it. It has
+	// an effect only as long as the app has a single sign-on.
+	AppSignsIn    bool `protobuf:"varint,9,opt,name=app_signs_in,json=appSignsIn,proto3" json:"app_signs_in,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -183,11 +186,18 @@ func (x *Route) GetInternet() bool {
 	return false
 }
 
+func (x *Route) GetAppSignsIn() bool {
+	if x != nil {
+		return x.AppSignsIn
+	}
+	return false
+}
+
 var File_nodekeep_v1_route_proto protoreflect.FileDescriptor
 
 const file_nodekeep_v1_route_proto_rawDesc = "" +
 	"\n" +
-	"\x17nodekeep/v1/route.proto\x12\vnodekeep.v1\"\xd6\x01\n" +
+	"\x17nodekeep/v1/route.proto\x12\vnodekeep.v1\"\xf8\x01\n" +
 	"\x05Route\x12\x12\n" +
 	"\x04host\x18\x01 \x01(\tR\x04host\x12\x10\n" +
 	"\x03app\x18\x02 \x01(\tR\x03app\x12\x1c\n" +
@@ -196,7 +206,9 @@ const file_nodekeep_v1_route_proto_rawDesc = "" +
 	"\x05https\x18\x05 \x01(\bR\x05https\x12+\n" +
 	"\x06access\x18\x06 \x01(\x0e2\x13.nodekeep.v1.AccessR\x06access\x12\x16\n" +
 	"\x06groups\x18\a \x03(\tR\x06groups\x12\x1a\n" +
-	"\binternet\x18\b \x01(\bR\binternet*[\n" +
+	"\binternet\x18\b \x01(\bR\binternet\x12 \n" +
+	"\fapp_signs_in\x18\t \x01(\bR\n" +
+	"appSignsIn*[\n" +
 	"\x06Access\x12\x16\n" +
 	"\x12ACCESS_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rACCESS_GROUPS\x10\x01\x12\x13\n" +

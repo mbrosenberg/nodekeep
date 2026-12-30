@@ -78,6 +78,15 @@ func addValues(values map[string]string, wanted []*nodekeepv1.SecretValue) error
 type owner struct {
 	title string
 	app   *apps.App // nil for the platform
+	// managed are the names of the secrets that only Nodekeep changes.
+	managed []string
+}
+
+// managedTitles say what those of the single sign-on are.
+var managedTitles = map[string]string{
+	platform.SignOnIssuer: "Where the app sends people to sign in",
+	platform.SignOnClient: "The name under which Pocket ID knows the app",
+	platform.SignOnSecret: "The secret of its single sign-on",
 }
 
 func (s *service) secretOwners(ctx context.Context) (map[string]owner, error) {
@@ -89,8 +98,16 @@ func (s *service) secretOwners(ctx context.Context) (map[string]owner, error) {
 	for _, service := range platform.Services {
 		owners[vault.Service(service.Name)] = owner{title: service.Title}
 	}
+	signOns, err := s.Platform.SignOns(ctx)
+	if err != nil {
+		return nil, err
+	}
 	for name, app := range all {
-		owners[vault.App(name)] = owner{title: app.Title, app: &app}
+		of := owner{title: app.Title, app: &app}
+		if _, on := signOns[name]; on {
+			of.managed = platform.SignOnNames
+		}
+		owners[vault.App(name)] = of
 	}
 	return owners, nil
 }
@@ -144,6 +161,9 @@ func describeSecrets(path string, values vault.Values, of owner, containers []do
 			}
 			list = append(list, secret)
 			continue
+		}
+		if slices.Contains(of.managed, name) {
+			secret.Description, secret.Editable = managedTitles[name], false
 		}
 		for _, container := range containers {
 			if of.app == nil || container.Stack != vault.Name(path) {
@@ -254,9 +274,18 @@ func (s *service) registerSecrets() {
 				values[name] = old[name]
 				return nil
 			}
-			differences = olderSecrets(values, old)
+			managed, err := s.managedSecrets(ctx, request.GetPath())
+			if err != nil {
+				return err
+			}
+			older := map[string]string{}
+			maps.Copy(older, old)
+			for _, name := range managed { // They would not fit what Pocket ID knows.
+				older[name] = values[name]
+			}
+			differences = olderSecrets(values, older)
 			clear(values)
-			maps.Copy(values, old)
+			maps.Copy(values, older)
 			return nil
 		})
 		if err != nil {
@@ -335,6 +364,13 @@ func (s *service) planSecrets(ctx context.Context, path, title string, edit func
 	slices.Sort(changed)
 	if len(changed) == 0 {
 		return nil, change.ErrNothing
+	}
+	managed, err := s.managedSecrets(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	if i := slices.IndexFunc(changed, func(name string) bool { return slices.Contains(managed, name) }); i >= 0 {
+		return nil, fault.Newf("%s belongs to the single sign-on, and only Nodekeep changes it.", changed[i])
 	}
 	undo := &nodekeepv1.RestoreSecret{Path: path, Version: int32(current.Version.Number)} //nolint:gosec // At most a few.
 	plan := &change.Plan{

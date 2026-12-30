@@ -125,6 +125,7 @@ func NewServer(opts Options) *Server {
 	s.registerSetup()
 	s.registerApps()
 	s.registerSecrets()
+	s.registerSignOn()
 	s.registerTerminal()
 	s.registerDocker()
 	s.registerFiles()

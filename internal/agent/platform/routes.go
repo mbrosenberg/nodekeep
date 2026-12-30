@@ -44,6 +44,19 @@ type Route struct {
 	Groups []string `json:"groups,omitempty"`
 	// Internet admits visitors from outside of the home network.
 	Internet bool `json:"internet,omitempty"`
+	// AppSignsIn lets the app ask for the sign-in itself, for example because programs use it
+	// that cannot open a page. It has an effect only while the app has a single sign-on.
+	AppSignsIn bool `json:"appSignsIn,omitempty"`
+	// SignOn tells whether the app has a single sign-on.
+	SignOn bool `json:"-"`
+}
+
+// Open reports whether visitors reach the app without a sign-in at Nodekeep.
+func (r Route) Open() bool { return r.Access == AccessPublic || r.LeavesSignIn() }
+
+// LeavesSignIn reports whether the app itself asks for the sign-in that the address needs.
+func (r Route) LeavesSignIn() bool {
+	return r.Access != AccessPublic && r.AppSignsIn && r.SignOn
 }
 
 // Admits reports whether a member of some groups can open the address.
@@ -76,6 +89,7 @@ func (r *Route) Check(s Settings) error {
 		r.Groups = slices.Compact(r.Groups)
 	case AccessEveryone, AccessPublic:
 		r.Groups = nil
+		r.AppSignsIn = r.AppSignsIn && r.Access != AccessPublic
 	default:
 		return fault.Newf("choose who can open %s", r.Host)
 	}
@@ -96,7 +110,7 @@ func (s Settings) Routes(routes []Route) []Route {
 		{Host: s.Host(), App: Nodekeep, Container: server.Container, Port: serverPort, Access: AccessEveryone, Internet: s.Internet},
 		// Nobody can sign in to an app from outside if the sign-in cannot be reached.
 		{Host: s.PeopleHost(), App: PocketID, Container: people.Container, Port: pocketIDPort, Access: AccessPublic, Internet: s.Internet || slices.ContainsFunc(routes, func(r Route) bool {
-			return r.Internet && r.Access != AccessPublic
+			return r.Internet && (r.Access != AccessPublic || r.SignOn)
 		})},
 	}
 	if s.Previous != "" {
@@ -140,10 +154,10 @@ func dynamicConfig(s Settings, routes []Route) (string, error) {
 	}
 	for _, route := range routes {
 		middlewares := scope(route.Internet)
-		if route.Access != AccessPublic {
-			middlewares = append(middlewares, "sign-in")
-		} else {
+		if route.Open() {
 			middlewares = append(middlewares, "no-user")
+		} else {
+			middlewares = append(middlewares, "sign-in")
 		}
 		scheme := route.Scheme
 		if scheme == "" {

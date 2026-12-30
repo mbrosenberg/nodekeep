@@ -193,6 +193,10 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 	if err != nil {
 		return nil, err
 	}
+	restored, signOn, err := s.restoredSecrets(ctx, r.name, secrets, r.record)
+	if err != nil {
+		return nil, err
+	}
 	title := r.app.Title
 	plan.Title = "Restore " + title + " from " + text.When(at)
 	plan.Locks = append(plan.Locks, workloadLock(r.name))
@@ -242,8 +246,8 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 			return s.readBackupsStep().Do(ctx, run)
 		}})
 	}
-	bringBack := s.appSecretsStep("Bring back its secrets", r.name, secrets, r.record.Secrets)
-	if !maps.Equal(secrets, r.record.Secrets) {
+	bringBack := s.appSecretsStep("Bring back its secrets", r.name, secrets, restored)
+	if !maps.Equal(secrets, restored) {
 		plan.Steps = append(plan.Steps, bringBack)
 	}
 	plan.Steps = append(plan.Steps, change.Step{Title: "Download the images", Do: func(ctx context.Context, run *change.Run) error {
@@ -284,10 +288,17 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 	save := s.saveRestoredStep(user, r)
 	if present {
 		save.Undo = func(ctx context.Context, _ *change.Run) error { return s.Apps.Save(ctx, user.Actor(), r.name, before) }
+		if signOn != nil {
+			plan.Locks = append(plan.Locks, networkLock)
+			plan.Steps = append(plan.Steps, s.signOnStep(user, r.name, signOn), s.refreshStep())
+		}
 		plan.Steps = append(plan.Steps, start, save)
 	} else {
 		plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveApp{RemoveApp: &nodekeepv1.RemoveApp{Name: r.name}}}
 		s.addAddresses(ctx, user, plan, r.record.Routes)
+		if signOn != nil {
+			plan.Steps = append(plan.Steps, s.signOnStep(user, r.name, signOn))
+		}
 		if len(r.record.Access.Services) > 0 {
 			plan.Warnings = append(plan.Warnings, title+" can ask OpenBao for its secrets again.")
 			plan.Steps = append(plan.Steps, change.Step{Title: "Let it ask OpenBao for its secrets", Do: func(ctx context.Context, _ *change.Run) error {
@@ -403,6 +414,10 @@ func (s *service) planRestoreBeside(ctx context.Context, user store.User, plan *
 	if err != nil {
 		return nil, err
 	}
+	restored, signOn, err := s.restoredSecrets(ctx, r.name, secrets, r.record)
+	if err != nil {
+		return nil, err
+	}
 
 	plan.Title = "Restore " + backupTitle(r.record.Name, r.record.App) + " from " + text.When(at) + " next to the running app"
 	plan.Locks = append(plan.Locks, workloadLock(r.name))
@@ -411,7 +426,7 @@ func (s *service) planRestoreBeside(ctx context.Context, user store.User, plan *
 	plan.Summary = r.app.Title + " works. Remove it when you do not need it any more."
 	remove := &nodekeepv1.RemoveApp{Name: r.name, DeleteData: true}
 	plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveApp{RemoveApp: remove}}
-	plan.Steps = []change.Step{s.appSecretsStep("Bring back its secrets", r.name, secrets, r.record.Secrets), {Title: "Download the images", Do: func(ctx context.Context, run *change.Run) error {
+	plan.Steps = []change.Step{s.appSecretsStep("Bring back its secrets", r.name, secrets, restored), {Title: "Download the images", Do: func(ctx context.Context, run *change.Run) error {
 		return s.Apps.Pull(ctx, r.name, r.app, run.Log)
 	}}, {Title: "Bring back its data", Do: func(ctx context.Context, run *change.Run) error {
 		return s.restoreFiles(ctx, r, run)
@@ -431,6 +446,9 @@ func (s *service) planRestoreBeside(ctx context.Context, user store.User, plan *
 		route.App, route.Host, route.Internet = r.name, r.name+"."+settings.Domain, false
 		route.Access, route.Groups = platform.AccessGroups, []string{platform.AdminGroup}
 		s.addAddresses(ctx, user, plan, []platform.Route{route})
+	}
+	if signOn != nil {
+		plan.Steps = append(plan.Steps, s.signOnStep(user, r.name, signOn))
 	}
 	plan.Steps = append(plan.Steps, change.Step{Title: "Start it, and test it", Do: func(ctx context.Context, run *change.Run) error {
 		return s.Apps.Deploy(ctx, r.name, r.app, run.Log)
@@ -566,8 +584,17 @@ func (s *service) restoreNewest(ctx context.Context, user store.User, status bac
 		return err
 	}
 	// Those of OpenBao are from another moment than the data of the app, which may need its own.
-	if !maps.Equal(values, record.Secrets) {
-		if err := s.replaceAppSecrets(ctx, name, record.Secrets); err != nil {
+	secrets, signOn, err := s.restoredSecrets(ctx, name, values, record)
+	if err != nil {
+		return err
+	}
+	if !maps.Equal(values, secrets) {
+		if err := s.replaceAppSecrets(ctx, name, secrets); err != nil {
+			return err
+		}
+	}
+	if signOn != nil {
+		if err := errors.Join(s.Platform.SaveSignOn(ctx, user.Actor(), name, signOn), s.refreshNetwork(ctx)); err != nil {
 			return err
 		}
 	}

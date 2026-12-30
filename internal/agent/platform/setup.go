@@ -133,7 +133,7 @@ func (p *Platform) SetUpSignIn(ctx context.Context) error {
 	if err := p.People.SaveApp(ctx, pocketid.App{ID: agentclient.ClientID, Name: "Nodekeep", CallbackURLs: []string{settings.URL() + agentclient.CallbackPath}, LaunchURL: settings.URL()}); err != nil {
 		return err
 	}
-	if err := p.saveCallbacks(ctx, true); err != nil {
+	if err := errors.Join(p.saveCallbacks(ctx, true), p.saveClients(ctx, true)); err != nil {
 		return err
 	}
 	_, err = p.adminGroup(ctx)
@@ -154,7 +154,7 @@ func (p *Platform) saveCallbacks(ctx context.Context, always bool) error {
 	// The one of Nodekeep leads nowhere. It keeps the list from being empty.
 	callbacks := []string{agentclient.VisitCallbackURL(settings.Host())}
 	for _, route := range routes {
-		if route.Access != AccessPublic {
+		if !route.Open() {
 			callbacks = append(callbacks, agentclient.VisitCallbackURL(route.Host))
 		}
 	}

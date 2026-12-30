@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/route.proto.
  */
 export const file_nodekeep_v1_route: GenFile = /*@__PURE__*/
-  fileDesc("Chdub2Rla2VlcC92MS9yb3V0ZS5wcm90bxILbm9kZWtlZXAudjEimQEKBVJvdXRlEgwKBGhvc3QYASABKAkSCwoDYXBwGAIgASgJEhEKCWNvbnRhaW5lchgDIAEoCRIMCgRwb3J0GAQgASgFEg0KBWh0dHBzGAUgASgIEiMKBmFjY2VzcxgGIAEoDjITLm5vZGVrZWVwLnYxLkFjY2VzcxIOCgZncm91cHMYByADKAkSEAoIaW50ZXJuZXQYCCABKAgqWwoGQWNjZXNzEhYKEkFDQ0VTU19VTlNQRUNJRklFRBAAEhEKDUFDQ0VTU19HUk9VUFMQARITCg9BQ0NFU1NfRVZFUllPTkUQAhIRCg1BQ0NFU1NfUFVCTElDEANCRVpDZ2l0aHViLmNvbS9tYnJvc2VuYmVyZy9ub2Rla2VlcC9pbnRlcm5hbC9nZW4vbm9kZWtlZXAvdjE7bm9kZWtlZXB2MWIGcHJvdG8z");
+  fileDesc("Chdub2Rla2VlcC92MS9yb3V0ZS5wcm90bxILbm9kZWtlZXAudjEirwEKBVJvdXRlEgwKBGhvc3QYASABKAkSCwoDYXBwGAIgASgJEhEKCWNvbnRhaW5lchgDIAEoCRIMCgRwb3J0GAQgASgFEg0KBWh0dHBzGAUgASgIEiMKBmFjY2VzcxgGIAEoDjITLm5vZGVrZWVwLnYxLkFjY2VzcxIOCgZncm91cHMYByADKAkSEAoIaW50ZXJuZXQYCCABKAgSFAoMYXBwX3NpZ25zX2luGAkgASgIKlsKBkFjY2VzcxIWChJBQ0NFU1NfVU5TUEVDSUZJRUQQABIRCg1BQ0NFU1NfR1JPVVBTEAESEwoPQUNDRVNTX0VWRVJZT05FEAISEQoNQUNDRVNTX1BVQkxJQxADQkVaQ2dpdGh1Yi5jb20vbWJyb3NlbmJlcmcvbm9kZWtlZXAvaW50ZXJuYWwvZ2VuL25vZGVrZWVwL3YxO25vZGVrZWVwdjFiBnByb3RvMw");
 
 /**
  * Route leads from an address to a container of an app.
@@ -67,6 +67,14 @@ export type Route = Message<"nodekeep.v1.Route"> & {
    * @generated from field: bool internet = 8;
    */
   internet: boolean;
+
+  /**
+   * Whether the app asks for the sign-in itself, instead of Nodekeep in front of it. It has
+   * an effect only as long as the app has a single sign-on.
+   *
+   * @generated from field: bool app_signs_in = 9;
+   */
+  appSignsIn: boolean;
 };
 
 /**

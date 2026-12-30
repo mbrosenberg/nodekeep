@@ -238,7 +238,7 @@ func TestRestoreBeside(t *testing.T) {
 		t.Errorf("app = %v", app)
 	}
 	b.undo(run)
-	if s.Engine.Find("photos-web") == nil || s.Engine.Find("photos-restored-web-1") != nil {
+	if s.Engine.Find("photos-web") == nil || s.Engine.Find("photos-restored-web") != nil {
 		t.Error("the undo has not removed the copy alone")
 	}
 }

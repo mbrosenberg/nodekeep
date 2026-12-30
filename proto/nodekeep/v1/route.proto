@@ -19,6 +19,9 @@ message Route {
   repeated string groups = 7;
   // Whether it can be reached from outside of the home network.
   bool internet = 8;
+  // Whether the app asks for the sign-in itself, instead of Nodekeep in front of it. It has
+  // an effect only as long as the app has a single sign-on.
+  bool app_signs_in = 9;
 }
 
 // Access is who can open an address.

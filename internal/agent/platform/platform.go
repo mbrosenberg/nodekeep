@@ -60,6 +60,7 @@ const (
 	KindRoute    = "route"
 	KindApp      = "app"
 	KindAccess   = "access"
+	KindSignOn   = "sign-on"
 
 	// Names of secrets of the services.
 	DNSToken           = "DNS_TOKEN"
@@ -144,11 +145,13 @@ type Platform struct {
 
 	// record keeps the job for the record on the internet apart from a run that removes it.
 	record *sync.Mutex
+	// clients is held while Pocket ID hears about the apps that sign people in.
+	clients *sync.Mutex
 }
 
 // New completes p with clients for OpenBao and Pocket ID.
 func New(p Platform) *Platform {
-	p.record = &sync.Mutex{}
+	p.record, p.clients = &sync.Mutex{}, &sync.Mutex{}
 	p.Dial, p.Internet, p.LookUp = p.Docker.DialContext, &http.Client{Timeout: 20 * time.Second}, lookUp
 	p.Vault = vault.New(vault.Address, filepath.Join(p.keys(), "agent.json"), p.Dial)
 	p.People = pocketid.New(InternalPocketID, func(ctx context.Context) (string, error) {
@@ -187,12 +190,27 @@ func (p *Platform) Routes(ctx context.Context) ([]Route, error) {
 	if err != nil {
 		return nil, err
 	}
+	signOns, err := p.SignOns(ctx)
+	if err != nil {
+		return nil, err
+	}
 	routes := make([]Route, 0, len(byHost))
 	for _, route := range byHost {
+		_, route.SignOn = signOns[route.App]
 		routes = append(routes, route)
 	}
 	slices.SortFunc(routes, func(a, b Route) int { return strings.Compare(a.Host, b.Host) })
 	return routes, nil
+}
+
+// Route returns the address of an app with a host, or store.ErrNotFound.
+func (p *Platform) Route(ctx context.Context, host string) (Route, error) {
+	route, _, err := store.Load[Route](ctx, p.Store, KindRoute, host)
+	if err != nil {
+		return route, err
+	}
+	_, route.SignOn, err = p.SignOn(ctx, route.App)
+	return route, err
 }
 
 // RoutesOf returns the addresses of one app.
@@ -370,7 +388,7 @@ func (p *Platform) wait(ctx context.Context, name string) error {
 
 // Refresh writes the files that a service loads by itself, without a restart: the routes
 // of Traefik, and the names of CoreDNS. It connects Traefik with the apps that have an
-// address, tells Pocket ID which addresses have a sign-in, and returns when all is in use.
+// address, tells Pocket ID who signs people in, and returns when all is in use.
 func (p *Platform) Refresh(ctx context.Context) error {
 	if err := p.Connect(ctx); err != nil {
 		return err
@@ -388,7 +406,7 @@ func (p *Platform) Refresh(ctx context.Context) error {
 			config = stack.Files[routesFile]
 		}
 	}
-	return errors.Join(p.saveCallbacks(ctx, false), p.waitForRoutes(ctx, config))
+	return errors.Join(p.saveCallbacks(ctx, false), p.saveClients(ctx, false), p.waitForRoutes(ctx, config))
 }
 
 // prepare creates what a service needs before its first start. It changes nothing that
