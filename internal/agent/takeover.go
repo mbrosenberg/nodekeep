@@ -85,27 +85,21 @@ func (s *service) setAsideStep(containers []docker.Container) change.Step {
 	}}
 }
 
-const removeOldTitle = "Remove the containers from before"
-
-func (s *service) removeOldStep(containers []docker.Container) change.Step {
-	return change.Step{Title: removeOldTitle, Do: func(ctx context.Context, run *change.Run) error {
-		s.removeOld(ctx, run, namesOf(containers))
+// removeOldStep removes the containers whose place an app has taken. It works already, so
+// nothing here must take it back.
+func (s *service) removeOldStep(names []string) change.Step {
+	return change.Step{Title: "Remove the containers from before", Do: func(ctx context.Context, run *change.Run) error {
+		for _, name := range names {
+			old, err := s.Docker.Named(ctx, aside(name))
+			if err == nil {
+				err = s.Docker.Remove(ctx, old.ID)
+			}
+			if err != nil && !errors.Is(err, docker.ErrNotFound) {
+				run.Warn("Nodekeep cannot remove " + aside(name) + ". Remove it under Docker.")
+			}
+		}
 		return nil
 	}}
-}
-
-// removeOld removes the containers whose place an app has taken. It works already, so nothing
-// here must take it back.
-func (s *service) removeOld(ctx context.Context, run *change.Run, names []string) {
-	for _, name := range names {
-		old, err := s.Docker.Named(ctx, aside(name))
-		if err == nil {
-			err = s.Docker.Remove(ctx, old.ID)
-		}
-		if err != nil && !errors.Is(err, docker.ErrNotFound) {
-			run.Warn("Nodekeep cannot remove " + aside(name) + ". Remove it under Docker.")
-		}
-	}
 }
 
 // bringOldBack gives containers their names back, and starts those in running.

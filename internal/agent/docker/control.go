@@ -2,7 +2,6 @@ package docker
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -77,6 +76,25 @@ func (c *Client) Named(ctx context.Context, name string) (Container, error) {
 	return containers[i], nil
 }
 
+// unhealthy is the error of a container that runs, or has run, but does not work.
+type unhealthy string
+
+func (u unhealthy) Error() string { return string(u) }
+
+// IsUnhealthy reports whether an error says of containers that they do not work, and nothing
+// else. Docker has done all that it was asked for then.
+func IsUnhealthy(err error) bool {
+	switch err := err.(type) { //nolint:errorlint // It looks at each error in the chain.
+	case unhealthy:
+		return true
+	case interface{ Unwrap() []error }:
+		return !slices.ContainsFunc(err.Unwrap(), func(err error) bool { return !IsUnhealthy(err) })
+	case interface{ Unwrap() error }:
+		return IsUnhealthy(err.Unwrap())
+	}
+	return false
+}
+
 // WaitHealthy waits until a container runs, and until its health check succeeds if it
 // has one. A container without one may also end without an error. It gives up after startTimeout.
 func (c *Client) WaitHealthy(ctx context.Context, id string) error {
@@ -107,7 +125,7 @@ func (c *Client) WaitHealthy(ctx context.Context, id string) error {
 			// It has done its job, such as a migration that runs once.
 			return nil
 		case state.Status == "exited", state.Status == "dead":
-			return fmt.Errorf("the container has ended with code %d", state.ExitCode)
+			return unhealthy(fmt.Sprintf("the container has ended with code %d", state.ExitCode))
 		case state.Status != "running":
 			since = time.Time{}
 		case state.Health != nil && state.Health.Status != "none" && state.Health.Status != "":
@@ -117,7 +135,7 @@ func (c *Client) WaitHealthy(ctx context.Context, id string) error {
 			case state.Health.Status == "healthy":
 				return nil
 			case state.Health.Status == "unhealthy" && state.Health.FailingStreak > 0:
-				return errors.New("the health check of the container fails")
+				return unhealthy("the health check of the container fails")
 			}
 		case since.IsZero():
 			since = time.Now()
@@ -125,7 +143,7 @@ func (c *Client) WaitHealthy(ctx context.Context, id string) error {
 			return nil
 		}
 		if wait.For(ctx, healthInterval) != nil {
-			return errors.New("the container does not work after its start")
+			return unhealthy("the container does not work after its start")
 		}
 	}
 }

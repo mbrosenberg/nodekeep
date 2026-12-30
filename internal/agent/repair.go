@@ -4,11 +4,13 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
 	"time"
 
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
@@ -74,6 +76,13 @@ func (r *repairer) guard(fill func(*nodekeepv1.RepairWorkload)) func(context.Con
 	}
 }
 
+// guardAll gives all steps of a plan the same guard. The change is complete after the last one.
+func guardAll(steps []change.Step, guard func(context.Context) (*nodekeepv1.Change, error)) {
+	for i := range steps {
+		steps[i].Guard, steps[i].Settles = guard, i == len(steps)-1
+	}
+}
+
 // saveTitle is the title of the step that adds an app to the list, or changes it there.
 const saveTitle = "Save the app"
 
@@ -129,27 +138,22 @@ func (s *service) containersOf(ctx context.Context, name string) ([]docker.Conta
 // nothing else can change it.
 func (s *service) owed(name string) *change.Owed {
 	about := func(c *nodekeepv1.Change) bool { return c.GetRepairWorkload().GetWorkload() == name }
-	return cmp.Or(s.owedAs(func(c *nodekeepv1.Change) bool { return about(c) && holdsApp(c) }), s.owedAs(about))
+	return cmp.Or(s.owedAs(func(item change.Owed) bool { return about(item.Change) && item.Holds }), s.owedAs(func(item change.Owed) bool { return about(item.Change) }))
 }
 
-func (s *service) owedAs(is func(*nodekeepv1.Change) bool) *change.Owed {
+func (s *service) owedAs(is func(change.Owed) bool) *change.Owed {
 	for _, item := range s.Changes.Owed() {
-		if is(item.Change) {
+		if is(item) {
 			return &item
 		}
 	}
 	return nil
 }
 
-// holdsApp reports whether an app must stay as it is until a repair has worked.
-func holdsApp(c *nodekeepv1.Change) bool {
-	return c.GetRepairWorkload().GetData() != nil || c.GetRepairWorkload().GetAdded()
-}
-
-// incomplete returns an error if half of the data of an app may be missing.
+// incomplete returns an error if some of the data of an app may be missing.
 func (s *service) incomplete(name string) error {
-	if owed := s.owed(name); owed != nil && owed.Holds {
-		return fault.Newf("its data may be incomplete, because “%s” was interrupted", owed.Title)
+	if owed := s.owed(name); owed != nil && owed.Unsafe {
+		return fault.Newf("its data may be incomplete, because “%s” did not finish", owed.Title)
 	}
 	return nil
 }
@@ -159,17 +163,19 @@ func interruptionToProto(owed *change.Owed) *nodekeepv1.Interruption {
 	if owed == nil || owed.Problem == "" {
 		return nil
 	}
-	return &nodekeepv1.Interruption{RunId: owed.Run, RunTitle: owed.Title, Problem: owed.Problem, NextTime: timestamppb.New(owed.Next), Incomplete: owed.Holds}
+	return &nodekeepv1.Interruption{RunId: owed.Run, RunTitle: owed.Title, Problem: owed.Problem, NextTime: timestamppb.New(owed.Next), Incomplete: owed.Unsafe}
 }
 
 func (s *service) registerRepairs() {
-	s.Changes.HandleRepair("repair_workload", s.planRepair, func(c *nodekeepv1.Change) ([]string, bool) {
+	s.Changes.HandleRepair("repair_workload", s.planRepair, func(c *nodekeepv1.Change) change.Scope {
 		repair := c.GetRepairWorkload()
-		locks := []string{workloadLock(repair.GetWorkload())}
+		scope := change.Scope{Locks: []string{workloadLock(repair.GetWorkload())}, Unsafe: repair.GetData() != nil || repair.GetAdded()}
 		if part := repair.GetData().GetPart(); part != "" {
-			locks = append(locks, volumeLock(part))
+			scope.Locks = append(scope.Locks, volumeLock(part))
 		}
-		return locks, holdsApp(c)
+		// Without anything to go back to, the repair only starts it, and others can do that too.
+		scope.Holds = scope.Unsafe || repair.Secrets != nil || repair.SignOn != nil || repair.Release != nil || repair.Access != nil || len(repair.GetDatabases()) > 0
+		return scope
 	})
 }
 
@@ -177,7 +183,7 @@ func (s *service) planRepair(ctx context.Context, user store.User, c *nodekeepv1
 	name := c.GetRepairWorkload().GetWorkload()
 	owed := s.owed(name)
 	if user.Subject == change.Recoverer {
-		owed = s.owedAs(func(item *nodekeepv1.Change) bool { return item == c })
+		owed = s.owedAs(func(item change.Owed) bool { return item.Change == c })
 	}
 	if owed == nil {
 		return nil, change.Nothing("Nothing has to be repaired.")
@@ -257,6 +263,13 @@ func (s *service) planBringBack(ctx context.Context, user store.User, plan *chan
 	if vaultErr != nil && repair.GetData() == nil {
 		return vaultErr
 	}
+	// Each step stores what is left before it begins, so that nothing comes back twice.
+	left := proto.CloneOf(repair)
+	leave := func(narrow func()) func(context.Context) (*nodekeepv1.Change, error) {
+		narrow()
+		rest := repairChange(proto.CloneOf(left))
+		return func(context.Context) (*nodekeepv1.Change, error) { return rest, nil }
+	}
 	if repair.GetData() != nil {
 		plan.Locks, plan.Topics = append(plan.Locks, backupLock), append(plan.Topics, nodekeepv1.Topic_TOPIC_BACKUPS)
 		// Docker starts some containers by itself after a restart of the node.
@@ -271,25 +284,31 @@ func (s *service) planBringBack(ctx context.Context, user store.User, plan *chan
 		if err != nil { // Until the data is there, the app must not run.
 			restore = func(context.Context, *change.Run) error { return err }
 		}
-		plan.Steps = append(plan.Steps, change.Step{Title: "Bring back its data", Do: restore})
+		plan.Steps = append(plan.Steps, change.Step{Title: "Bring back its data", Do: restore, Guard: leave(func() {
+			left.StartedWith = "" // Some of what the app has started with is gone from now on.
+		})})
 	}
 	if repair.Secrets != nil {
 		plan.Steps = append(plan.Steps, change.Step{Title: "Bring back its secrets", Do: func(ctx context.Context, _ *change.Run) error {
-			return s.replaceOldSecrets(ctx, name, int(repair.GetSecrets()))
-		}})
+			return s.replaceOldSecrets(ctx, name, repair)
+		}, Guard: leave(func() { left.Data, left.StartedWith = nil, "" })})
 	}
-	if repair.GetSignOn() {
+	if repair.SignOn != nil {
+		signOn, err := oldVersion[platform.SignOn](ctx, s, platform.KindSignOn, name, int(repair.GetSignOn()))
+		if err != nil {
+			return err
+		}
 		plan.Locks = append(plan.Locks, networkLock)
-		plan.Steps = append(plan.Steps, change.Step{Title: "End its single sign-on", Do: func(ctx context.Context, _ *change.Run) error {
-			return errors.Join(s.Platform.SaveSignOn(ctx, user.Actor(), name, nil), s.refreshNetwork(ctx))
-		}})
+		plan.Steps = append(plan.Steps, change.Step{Title: "Bring back its single sign-on", Do: func(ctx context.Context, _ *change.Run) error {
+			return errors.Join(s.Platform.SaveSignOn(ctx, user.Actor(), name, signOn), s.refreshNetwork(ctx))
+		}, Guard: leave(func() { left.Data, left.StartedWith, left.Secrets = nil, "", nil })})
 	}
 	if repair.GetCreate() || len(repair.GetRunning()) > 0 {
-		plan.Steps = append(plan.Steps, change.Step{Title: "Start " + app.Title + ", and test it", Guard: func(context.Context) (*nodekeepv1.Change, error) {
-			// Its data is there now, and gets newer as soon as it runs.
-			return repairChange(&nodekeepv1.RepairWorkload{Workload: name, Create: repair.GetCreate(), Running: repair.GetRunning(), Stopped: repair.GetStopped(), Databases: repair.GetDatabases()}), nil
-		}, Do: func(ctx context.Context, run *change.Run) error {
-			return s.startOld(ctx, run, repair)
+		plan.Steps = append(plan.Steps, change.Step{Title: "Start " + app.Title + ", and test it", Guard: leave(func() {
+			// Its data gets newer as soon as it runs.
+			left.Data, left.StartedWith, left.Secrets, left.SignOn = nil, "", nil, nil
+		}), Do: func(ctx context.Context, run *change.Run) error {
+			return s.startOld(ctx, user, run, repair)
 		}})
 	}
 	if len(plan.Steps) == 0 {
@@ -315,8 +334,12 @@ func (s *service) stopAll(ctx context.Context, run *change.Run, name string) err
 }
 
 // usedMeanwhile reports whether one of the containers has run for so long that it probably has
-// new data. That is so if the agent did not start again together with them.
+// new data. That is so if the agent did not start again together with them. The clock of a node
+// can be wrong until it has asked others, but no container runs for longer than the node.
 func (s *service) usedMeanwhile(ctx context.Context, containers []docker.Container) (bool, error) {
+	if time.Since(s.System.Started()) <= longUse {
+		return false, nil
+	}
 	for _, container := range inState(containers, true) {
 		detail, err := s.Docker.Inspect(ctx, container.ID)
 		if err != nil {
@@ -397,33 +420,54 @@ func (s *service) planOldData(ctx context.Context, user store.User, app apps.App
 	}, nil
 }
 
-// replaceOldSecrets makes an older version of the secrets of an app the newest one again.
-func (s *service) replaceOldSecrets(ctx context.Context, name string, version int) error {
-	values := map[string]string{} // of version zero, before there were any
-	if version > 0 {
+// replaceOldSecrets makes an older version of the secrets of an app the newest one again. The
+// new secrets that a repair names stay next to them.
+func (s *service) replaceOldSecrets(ctx context.Context, name string, repair *nodekeepv1.RepairWorkload) error {
+	values := map[string]string{}
+	if len(repair.GetNewSecrets()) > 0 {
+		current, err := s.Apps.Values(ctx, name)
+		if err != nil {
+			return err
+		}
+		for _, secret := range repair.GetNewSecrets() {
+			if value, ok := current[secret]; ok {
+				values[secret] = value
+			}
+		}
+	}
+	if version := int(repair.GetSecrets()); version > 0 {
 		old, err := s.Platform.Vault.Read(ctx, vault.App(name), version)
 		if err != nil {
 			return err
 		}
-		values = old.Data
+		maps.Copy(values, old.Data)
 	}
 	return s.replaceAppSecrets(ctx, name, values)
 }
 
+// oldVersion returns a version of something that the agent keeps, or nil for version zero.
+func oldVersion[T any](ctx context.Context, s *service, kind, name string, version int) (*T, error) {
+	if version == 0 {
+		return nil, nil //nolint:nilnil // There was none.
+	}
+	value, _, err := store.LoadVersion[T](ctx, s.Store, kind, name, version)
+	return &value, err
+}
+
 // startOld starts the containers of an app that ran before. If one of them does not work, that
 // may be why somebody wanted to change the app, so it is no reason to do all of it again.
-func (s *service) startOld(ctx context.Context, run *change.Run, repair *nodekeepv1.RepairWorkload) error {
+func (s *service) startOld(ctx context.Context, user store.User, run *change.Run, repair *nodekeepv1.RepairWorkload) error {
 	name := repair.GetWorkload()
 	app, _, err := s.loadApp(ctx, name)
 	if err != nil {
 		return err
 	}
 	if repair.GetCreate() {
-		err = s.createOld(ctx, run, app, repair)
+		err = s.createOld(ctx, user, run, app, repair)
 	} else {
 		err = s.startNamed(ctx, name, repair.GetRunning())
 	}
-	if err == nil || ctx.Err() != nil {
+	if ctx.Err() != nil || !docker.IsUnhealthy(err) {
 		return errors.Join(err, ctx.Err())
 	}
 	containers, listErr := s.containersOf(ctx, name)
@@ -438,16 +482,34 @@ func (s *service) startOld(ctx context.Context, run *change.Run, repair *nodekee
 }
 
 // createOld starts an app with Docker Compose, and stops what did not run before.
-func (s *service) createOld(ctx context.Context, run *change.Run, app apps.App, repair *nodekeepv1.RepairWorkload) error {
+func (s *service) createOld(ctx context.Context, user store.User, run *change.Run, app apps.App, repair *nodekeepv1.RepairWorkload) error {
 	name := repair.GetWorkload()
 	left, err := s.setOldPasswords(ctx, name, app, repair.GetDatabases())
 	if err != nil {
 		return err
 	}
-	err = s.Apps.Deploy(ctx, name, app, run.Log)
+	var access platform.Access
+	if repair.Access != nil {
+		old, err := oldVersion[platform.Access](ctx, s, platform.KindAccess, name, int(repair.GetAccess()))
+		if err != nil {
+			return err
+		}
+		if old != nil {
+			access = *old
+		}
+		if err := s.Platform.SaveAccess(ctx, user.Actor(), name, access); err != nil {
+			return err
+		}
+	}
+	if err = s.Apps.Deploy(ctx, name, app, run.Log); err != nil && !docker.IsUnhealthy(err) {
+		return err
+	}
 	if len(left) > 0 {
 		_, failed := s.setOldPasswords(ctx, name, app, left)
 		err = errors.Join(err, failed)
+	}
+	if repair.Access != nil {
+		err = errors.Join(err, s.endOldAccess(ctx, name, access))
 	}
 	if len(repair.GetStopped()) == 0 {
 		return err
@@ -543,7 +605,7 @@ func (s *service) planRemoveHalf(user store.User, plan *change.Plan, repair *nod
 		if err := s.Platform.EndAccess(ctx, user.Actor(), name); err != nil || repair.Secrets == nil {
 			return err
 		}
-		return s.replaceOldSecrets(ctx, name, int(repair.GetSecrets()))
+		return s.replaceOldSecrets(ctx, name, repair)
 	}}}
 	if replaced := repair.GetReplaced(); len(replaced) > 0 {
 		plan.Summary = "The containers from before are back, because " + title + " was not complete. Try it again."
@@ -581,11 +643,17 @@ func (s *service) planComplete(plan *change.Plan, title string, repair *nodekeep
 	if replaced := repair.GetReplaced(); len(replaced) > 0 {
 		plan.Locks = append(plan.Locks, nameLocks(replaced)...)
 		plan.Topics = append(plan.Topics, nodekeepv1.Topic_TOPIC_DOCKER)
-		plan.Steps = append(plan.Steps, change.Step{Title: removeOldTitle, Do: func(ctx context.Context, run *change.Run) error {
-			s.removeOld(ctx, run, replaced)
-			return nil
-		}})
+		plan.Steps = append(plan.Steps, s.removeOldStep(replaced))
 	}
+}
+
+// giveUp lets a plan that starts a workload as it is take the place of a repair that waits.
+func giveUp(plan *change.Plan, owed *change.Owed) {
+	if owed == nil || !owed.Holds {
+		return
+	}
+	plan.Replaces, plan.Final = true, true
+	plan.Warnings = append(plan.Warnings, "“"+owed.Title+"” did not finish. If you go on, Nodekeep does not bring back how it was before any more.")
 }
 
 // planStartIncomplete plans to start an app although some of its data may be missing, for
@@ -597,7 +665,7 @@ func (s *service) planStartIncomplete(ctx context.Context, name string, owed *ch
 	}
 	plan := &change.Plan{
 		Title: "Start " + app.Title, Replaces: true, Final: true, Locks: []string{workloadLock(name)}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_WORKLOADS},
-		Warnings: []string{"Some of its data may be missing, because “" + owed.Title + "” was interrupted. If you start it now, Nodekeep does not bring back the data from before any more."},
+		Warnings: []string{"Some of its data may be missing, because “" + owed.Title + "” did not finish. If you start it now, Nodekeep does not bring back the data from before any more."},
 		Summary:  app.Title + " works.",
 		Steps:    []change.Step{s.appStep("Start "+app.Title+", and test it", name, app, nil)},
 	}

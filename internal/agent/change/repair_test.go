@@ -2,7 +2,9 @@ package change
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -39,8 +41,9 @@ func handleRepair(engine *Engine, plan func(*nodekeepv1.RepairWorkload) (*Plan, 
 			}
 		}
 		return made, err
-	}, func(change *nodekeepv1.Change) ([]string, bool) {
-		return []string{change.GetRepairWorkload().GetWorkload()}, change.GetRepairWorkload().GetData() != nil
+	}, func(change *nodekeepv1.Change) Scope {
+		data := change.GetRepairWorkload().GetData() != nil
+		return Scope{Locks: []string{change.GetRepairWorkload().GetWorkload()}, Holds: data, Unsafe: data}
 	})
 }
 
@@ -145,17 +148,25 @@ func TestRepairHoldsOneApp(t *testing.T) {
 	if err := engine.Recover(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	replaces := false
+	replaces, whole := false, false
 	engine.Handle("restart", func(_ context.Context, _ store.User, change *nodekeepv1.Change) (*Plan, error) {
-		return &Plan{Locks: []string{change.GetRestart().GetContainer()}, Replaces: replaces, Steps: does(func() error { return nil })}, nil
+		return &Plan{Locks: []string{change.GetRestart().GetContainer()}, Replaces: replaces, Whole: whole, Steps: does(func() error { return nil })}, nil
 	})
-	if _, err := engine.Plan(t.Context(), alex, restart("photos")); err == nil || !strings.Contains(err.Error(), "“Restore photos” was interrupted") {
+	if _, err := engine.Plan(t.Context(), alex, restart("photos")); err == nil || !strings.Contains(err.Error(), "“Restore photos” did not finish") {
 		t.Errorf("a change of an app that waits for its repair: %v", err)
 	}
-	for _, app := range []string{"recipes", "wiki"} { // Nobody needs the repair of the Wiki after that.
+	for _, app := range []string{"recipes", "wiki"} {
 		if run := finish(t, engine, apply(t, engine, restart(app)).ID); run.Status != store.RunSucceeded {
 			t.Errorf("run = %+v", run)
 		}
+	}
+	if owed := engine.Owed(); len(owed) != 3 {
+		t.Errorf("a change of a part has ended a repair: owed = %+v", owed)
+	}
+	whole = true
+	finish(t, engine, apply(t, engine, restart("wiki")).ID)
+	if owed := engine.Owed(); len(owed) != 2 {
+		t.Errorf("owed = %+v", owed)
 	}
 	replaces = true
 	finish(t, engine, apply(t, engine, restart("photos")).ID)
@@ -286,5 +297,63 @@ func TestTakeBackThatFailsIsRepaired(t *testing.T) {
 	engine.now = func() time.Time { return time.Now().Add(time.Hour) }
 	if retry(t, engine); len(engine.Owed()) != 0 {
 		t.Errorf("owed = %+v", engine.Owed())
+	}
+}
+
+// TestStoreThatFails has a disk that is full. A step does not begin if its guard is not stored,
+// and the end of a repair is stored later, so that the next start does not make it again.
+func TestStoreThatFails(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "nodekeep.db")
+	db, err := store.Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	engine, err := NewEngine(t.Context(), db, &events.Bus{}, "first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer engine.Close(context.Background())
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	execute := func(statement string) {
+		t.Helper()
+		if _, err := raw.ExecContext(t.Context(), statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	handleRepair(engine, func(*nodekeepv1.RepairWorkload) (*Plan, error) { return nil, ErrNothing })
+	begun := false
+	handle(engine, func() *Plan {
+		return &Plan{Steps: []Step{{Title: "Data", Guard: guardedBy(repairOf("photos", true)), Do: func(context.Context, *Run) error { begun = true; return nil }}}}
+	})
+	const full = "CREATE TRIGGER full BEFORE UPDATE OF recovery ON runs WHEN NEW.recovery <> OLD.recovery BEGIN SELECT RAISE(ABORT, 'disk full'); END"
+	execute(full)
+	if run := finish(t, engine, apply(t, engine, restart("photos")).ID); begun || run.Status == store.RunSucceeded {
+		t.Errorf("the step has begun without its guard: run = %+v", run)
+	}
+	execute("DROP TRIGGER full")
+	recovery, err := encode(repairOf("wiki", true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AddRun(t.Context(), store.Run{ID: "wiki", Status: store.RunFailed, StartedAt: time.Now(), Recovery: recovery}); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.Recover(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	execute(full)
+	retry(t, engine)
+	if len(engine.Owed()) != 0 {
+		t.Errorf("owed = %+v", engine.Owed())
+	}
+	execute("DROP TRIGGER full")
+	retry(t, engine)
+	if run, err := db.Run(t.Context(), "wiki"); err != nil || run.Recovery != "" {
+		t.Errorf("run = %+v, %v", run, err)
 	}
 }

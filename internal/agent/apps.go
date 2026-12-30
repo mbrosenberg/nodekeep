@@ -436,7 +436,7 @@ func (s *service) planAppVersion(ctx context.Context, user store.User, verb, nam
 	// Until the new version is saved, the app starts with the one of before again.
 	start.Guard = s.repairer(name).guard(nil)
 	save.Guard, save.Settles = start.Guard, true
-	plan.Steps = append(plan.Steps, start, save)
+	plan.Steps, plan.Whole = append(plan.Steps, start, save), true
 	plan.Expect(func(ctx context.Context) error { return s.sameApp(ctx, name, version) })
 	return plan, nil
 }
@@ -449,15 +449,18 @@ func (s *service) replaceAppSecrets(ctx context.Context, name string, values map
 	return s.Platform.Vault.Replace(ctx, vault.App(name), values)
 }
 
-// appSecretsStep is replaceAppSecrets as a step. Those of before stay in the history of
-// OpenBao, where a repair finds them.
+// saveAppSecrets is replaceAppSecrets, but those of before stay in the history of OpenBao, where a
+// repair finds them.
+func (s *service) saveAppSecrets(ctx context.Context, name string, before, after map[string]string) error {
+	if len(before) > 0 {
+		return s.Platform.Vault.Replace(ctx, vault.App(name), after)
+	}
+	return s.replaceAppSecrets(ctx, name, after)
+}
+
+// appSecretsStep replaces all secrets of an app.
 func (s *service) appSecretsStep(title, name string, before, after map[string]string) change.Step {
-	return change.Step{Title: title, Do: func(ctx context.Context, _ *change.Run) error {
-		if len(before) > 0 {
-			return s.Platform.Vault.Replace(ctx, vault.App(name), after)
-		}
-		return s.replaceAppSecrets(ctx, name, after)
-	},
+	return change.Step{Title: title, Do: func(ctx context.Context, _ *change.Run) error { return s.saveAppSecrets(ctx, name, before, after) },
 		Undo: func(ctx context.Context, _ *change.Run) error { return s.replaceAppSecrets(ctx, name, before) }}
 }
 
@@ -585,9 +588,9 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 	outside := len(definition.Folders) > 0 || slices.ContainsFunc(definition.Volumes, func(volume apps.Volume) bool { return volume.Placed })
 	starts := false
 	half := func() *nodekeepv1.RepairWorkload {
-		repair := &nodekeepv1.RepairWorkload{DeleteData: fresh}
-		if !starts || fresh && !outside {
-			repair.Secrets = keptVersion
+		repair := &nodekeepv1.RepairWorkload{DeleteData: fresh, Secrets: keptVersion}
+		if starts && (!fresh || outside) {
+			repair.NewSecrets = slices.Sorted(maps.Keys(random))
 		}
 		return repair
 	}
@@ -665,7 +668,7 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 		plan.Downtime = app.Title + " is not reachable until the app has started."
 		plan.Locks = append(plan.Locks, containerLocks(replaced)...)
 		// They stop as late as possible, and go when the app works.
-		steps = append(append([]change.Step{s.setAsideStep(replaced)}, steps...), s.removeOldStep(replaced))
+		steps = append(append([]change.Step{s.setAsideStep(replaced)}, steps...), s.removeOldStep(namesOf(replaced)))
 	}
 	plan.Steps = append(plan.Steps, steps...)
 	guardNew(plan.Steps, name, half, replaced)

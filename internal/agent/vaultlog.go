@@ -185,7 +185,8 @@ func (s *service) planSecretAccess(ctx context.Context, user store.User, c *node
 			{Label: "Path", After: vault.DataPath(vault.App(name))},
 		}
 	}
-	plan.Steps = []change.Step{{Title: "Change the access, and start " + app.Title + " again", Do: s.useAccess(user, name, app, after), Undo: s.useAccess(user, name, app, before), Guard: s.repairer(name).guard(nil), Settles: true}}
+	plan.Steps = []change.Step{{Title: "Change the access, and start " + app.Title + " again", Do: s.useAccess(user, name, app, after), Undo: s.useAccess(user, name, app, before), Guard: s.accessGuard(name, saved), Settles: true}}
+	plan.Whole = true
 	plan.Expect(s.sameAccess(app.Title, name, version, saved))
 	return plan, nil
 }
@@ -207,11 +208,22 @@ func (s *service) useAccess(user store.User, name string, app apps.App, access p
 		if err := s.Apps.Deploy(ctx, name, app, run.Log); err != nil {
 			return err
 		}
-		if err := s.Platform.EndOldAccess(ctx, name); err != nil || len(access.Services) > 0 {
-			return err
-		}
-		return s.Docker.RemoveNetwork(ctx, platform.VaultNetwork(name))
+		return s.endOldAccess(ctx, name, access)
 	}
+}
+
+// endOldAccess ends the credentials that an app does not use any more. access is what it has now.
+func (s *service) endOldAccess(ctx context.Context, name string, access platform.Access) error {
+	if err := s.Platform.EndOldAccess(ctx, name); err != nil || len(access.Services) > 0 {
+		return err
+	}
+	return s.Docker.RemoveNetwork(ctx, platform.VaultNetwork(name))
+}
+
+// accessGuard is for a step that changes the access of an app whose version is saved.
+func (s *service) accessGuard(name string, saved int) func(context.Context) (*nodekeepv1.Change, error) {
+	version := int32(saved) //nolint:gosec // It counts up from one.
+	return s.repairer(name).guard(func(repair *nodekeepv1.RepairWorkload) { repair.Access = &version })
 }
 
 func (s *service) planRenewAccess(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
@@ -245,8 +257,9 @@ func (s *service) planRenewAccess(ctx context.Context, user store.User, c *nodek
 	plan.Steps = []change.Step{{
 		Title: "Make new credentials, start " + app.Title + " with them, and end the old ones", Do: s.useAccess(user, name, app, access),
 		Undo:  func(ctx context.Context, run *change.Run) error { return s.Apps.Deploy(ctx, name, app, run.Log) },
-		Guard: s.repairer(name).guard(nil), Settles: true,
+		Guard: s.accessGuard(name, saved), Settles: true,
 	}}
+	plan.Whole = true
 	plan.Expect(s.sameAccess(app.Title, name, version, saved))
 	return plan, nil
 }

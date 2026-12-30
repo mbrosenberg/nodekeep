@@ -473,8 +473,9 @@ type RepairWorkload struct {
 	Secrets *int32 `protobuf:"varint,8,opt,name=secrets,proto3,oneof" json:"secrets,omitempty"`
 	// The names of the containers with a database whose password the run changes.
 	Databases []string `protobuf:"bytes,9,rep,name=databases,proto3" json:"databases,omitempty"`
-	// Whether the run turns on its single sign-on.
-	SignOn bool `protobuf:"varint,10,opt,name=sign_on,json=signOn,proto3" json:"sign_on,omitempty"`
+	// The version of its single sign-on to go back to, if the run has saved another one. Zero
+	// means none.
+	SignOn *int32 `protobuf:"varint,10,opt,name=sign_on,json=signOn,proto3,oneof" json:"sign_on,omitempty"`
 	// Whether the run adds the app. What is there of it goes, unless it is in the list already.
 	Added bool `protobuf:"varint,11,opt,name=added,proto3" json:"added,omitempty"`
 	// Whether its data goes too, because the run has made it.
@@ -484,7 +485,12 @@ type RepairWorkload struct {
 	// The names of the containers whose place the app takes. Those in running start again.
 	Replaced []string `protobuf:"bytes,14,rep,name=replaced,proto3" json:"replaced,omitempty"`
 	// The version of the settings of the service to go back to. Zero means none.
-	Release       *int32 `protobuf:"varint,15,opt,name=release,proto3,oneof" json:"release,omitempty"`
+	Release *int32 `protobuf:"varint,15,opt,name=release,proto3,oneof" json:"release,omitempty"`
+	// The version of its access to OpenBao to go back to, if the run has saved another one or has
+	// made new credentials. Zero means none. All credentials from before end.
+	Access *int32 `protobuf:"varint,16,opt,name=access,proto3,oneof" json:"access,omitempty"`
+	// The names of new secrets that stay, because data that stays may need them.
+	NewSecrets    []string `protobuf:"bytes,17,rep,name=new_secrets,json=newSecrets,proto3" json:"new_secrets,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -582,11 +588,11 @@ func (x *RepairWorkload) GetDatabases() []string {
 	return nil
 }
 
-func (x *RepairWorkload) GetSignOn() bool {
-	if x != nil {
-		return x.SignOn
+func (x *RepairWorkload) GetSignOn() int32 {
+	if x != nil && x.SignOn != nil {
+		return *x.SignOn
 	}
-	return false
+	return 0
 }
 
 func (x *RepairWorkload) GetAdded() bool {
@@ -622,6 +628,20 @@ func (x *RepairWorkload) GetRelease() int32 {
 		return *x.Release
 	}
 	return 0
+}
+
+func (x *RepairWorkload) GetAccess() int32 {
+	if x != nil && x.Access != nil {
+		return *x.Access
+	}
+	return 0
+}
+
+func (x *RepairWorkload) GetNewSecrets() []string {
+	if x != nil {
+		return x.NewSecrets
+	}
+	return nil
 }
 
 type Container struct {
@@ -776,7 +796,7 @@ const file_nodekeep_v1_workload_proto_rawDesc = "" +
 	"\tnext_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\bnextTime\x12\x1e\n" +
 	"\n" +
 	"incomplete\x18\x05 \x01(\bR\n" +
-	"incomplete\"\xd4\x03\n" +
+	"incomplete\"\xae\x04\n" +
 	"\x0eRepairWorkload\x12\x1a\n" +
 	"\bworkload\x18\x01 \x01(\tR\bworkload\x12\x16\n" +
 	"\x06create\x18\x02 \x01(\bR\x06create\x12\x18\n" +
@@ -786,19 +806,25 @@ const file_nodekeep_v1_workload_proto_rawDesc = "" +
 	"\x04more\x18\x06 \x01(\bR\x04more\x12!\n" +
 	"\fstarted_with\x18\a \x01(\tR\vstartedWith\x12\x1d\n" +
 	"\asecrets\x18\b \x01(\x05H\x00R\asecrets\x88\x01\x01\x12\x1c\n" +
-	"\tdatabases\x18\t \x03(\tR\tdatabases\x12\x17\n" +
+	"\tdatabases\x18\t \x03(\tR\tdatabases\x12\x1c\n" +
 	"\asign_on\x18\n" +
-	" \x01(\bR\x06signOn\x12\x14\n" +
+	" \x01(\x05H\x01R\x06signOn\x88\x01\x01\x12\x14\n" +
 	"\x05added\x18\v \x01(\bR\x05added\x12\x1f\n" +
 	"\vdelete_data\x18\f \x01(\bR\n" +
 	"deleteData\x12\x16\n" +
 	"\x06finish\x18\r \x01(\bR\x06finish\x12\x1a\n" +
 	"\breplaced\x18\x0e \x03(\tR\breplaced\x12\x1d\n" +
-	"\arelease\x18\x0f \x01(\x05H\x01R\arelease\x88\x01\x01B\n" +
+	"\arelease\x18\x0f \x01(\x05H\x02R\arelease\x88\x01\x01\x12\x1b\n" +
+	"\x06access\x18\x10 \x01(\x05H\x03R\x06access\x88\x01\x01\x12\x1f\n" +
+	"\vnew_secrets\x18\x11 \x03(\tR\n" +
+	"newSecretsB\n" +
 	"\n" +
 	"\b_secretsB\n" +
 	"\n" +
-	"\b_release\"\x97\x03\n" +
+	"\b_sign_onB\n" +
+	"\n" +
+	"\b_releaseB\t\n" +
+	"\a_access\"\x97\x03\n" +
 	"\tContainer\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +

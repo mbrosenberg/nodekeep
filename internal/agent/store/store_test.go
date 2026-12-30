@@ -377,7 +377,7 @@ func TestImport(t *testing.T) {
 	for name, s := range map[string]*Store{"old": old, "new": store} {
 		_, err := s.SaveDocument(ctx, Document{Kind: "app", Name: name, Actor: "alex", Content: name})
 		if err := errors.Join(err,
-			s.AddRun(ctx, Run{ID: "run-" + name, Status: RunSucceeded, StartedAt: start}), s.AddRun(ctx, Run{ID: "open-" + name, Status: RunRunning, StartedAt: start}),
+			s.AddRun(ctx, Run{ID: "run-" + name, Status: RunSucceeded, StartedAt: start, Recovery: "{}"}), s.AddRun(ctx, Run{ID: "open-" + name, Status: RunRunning, StartedAt: start}),
 			s.AppendAudit(ctx, AuditRecord{Actor: name, Action: "one", Outcome: OutcomeSuccess}), s.AppendAudit(ctx, AuditRecord{Actor: name, Action: "two", Outcome: OutcomeSuccess}),
 		); err != nil {
 			t.Fatal(err)
@@ -400,6 +400,10 @@ func TestImport(t *testing.T) {
 		if _, err := store.Run(ctx, id); (err == nil) != want {
 			t.Errorf("Run(%s) = %v", id, err)
 		}
+	}
+	// What the other node had to repair is not on this one.
+	if runs, err := store.RunsToRecover(ctx); err != nil || len(runs) != 1 || runs[0].ID != "run-new" {
+		t.Errorf("RunsToRecover() = %+v, %v", runs, err)
 	}
 	if err := store.CheckAudit(ctx); err != nil {
 		t.Errorf("CheckAudit() = %v", err)

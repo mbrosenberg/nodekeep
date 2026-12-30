@@ -199,10 +199,12 @@ func (r *Run) setRecovery(change *nodekeepv1.Change) error {
 		return err
 	}
 	encoded, err := encode(change)
-	if err != nil || encoded == r.State().Recovery {
+	if err != nil {
 		return err
 	}
-	r.update(func(state *store.Run) { state.Recovery = encoded })
+	if err := r.save(func(state *store.Run) { state.Recovery = encoded }); err != nil {
+		return err
+	}
 	// The next step may be what the node does not survive. A repair that is not needed any more
 	// must not come back either.
 	return r.engine.store.Sync(ctx)
@@ -224,11 +226,11 @@ func (r *Run) settle(index int) error {
 		return r.setRecovery(nil)
 	}
 	undo := r.undo()
-	r.update(func(state *store.Run) {
+	err := r.save(func(state *store.Run) {
 		state.Undo, state.Summary, state.Recovery = undo, cmp.Or(state.Summary, r.plan.Summary, done), ""
 	})
 	ctx := context.WithoutCancel(r.ctx)
-	return errors.Join(r.engine.repaired(ctx, r), r.engine.store.Sync(ctx))
+	return errors.Join(err, r.engine.repaired(ctx, r), r.engine.store.Sync(ctx))
 }
 
 // undo returns the change that takes the run back, as the store keeps it.
@@ -419,15 +421,20 @@ func (r *Run) setStep(index int, status string) {
 	r.update(func(state *store.Run) { state.Steps[index].Status = status })
 }
 
+// update is save for what the run can go on without.
 func (r *Run) update(change func(*store.Run)) {
+	if err := r.save(change); err != nil {
+		slog.Error("cannot store the state of a run", "run", r.state.ID, "error", err)
+	}
+}
+
+func (r *Run) save(change func(*store.Run)) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	change(&r.state)
 	r.storeLines()
-	if err := r.engine.store.UpdateRun(context.WithoutCancel(r.ctx), r.state); err != nil {
-		slog.Error("cannot store the state of a run", "run", r.state.ID, "error", err)
-	}
-	r.notify()
+	defer r.notify()
+	return r.engine.store.UpdateRun(context.WithoutCancel(r.ctx), r.state)
 }
 
 func (r *Run) perform() {
@@ -465,12 +472,16 @@ func (r *Run) perform() {
 	}
 
 	repairable := r.State().Recovery
-	r.update(func(state *store.Run) {
+	err = r.save(func(state *store.Run) {
 		at := r.engine.now()
 		state.Status, state.Summary, state.FinishedAt, state.Undo = status, summary, &at, undo
 		state.Recovery, state.Boot, state.Unchanged = recovery, "", ""
 	})
 	ctx := context.WithoutCancel(r.ctx)
+	if err != nil {
+		slog.Error("cannot store the end of a run", "run", r.state.ID, "error", err)
+		r.engine.saveLater(r.saveEnd)
+	}
 	if repairable != recovery { // It must not come back, because the data may be newer then.
 		if err := r.engine.store.Sync(ctx); err != nil {
 			slog.Error("cannot store the end of a run", "run", r.state.ID, "error", err)
@@ -488,6 +499,15 @@ func (r *Run) perform() {
 	if err := r.engine.store.AppendAudit(ctx, store.AuditRecord{Actor: r.state.Actor, Action: store.ActionRunEnd, Target: r.state.Title, Outcome: outcome, Detail: summary, RunID: r.state.ID}); err != nil {
 		slog.Error("cannot record the end of a run", "run", r.state.ID, "error", err)
 	}
+}
+
+// saveEnd stores the end of the run if the store does not have it yet.
+func (r *Run) saveEnd(ctx context.Context) error {
+	stored, err := r.engine.store.Run(ctx, r.state.ID)
+	if err != nil || stored.Status != store.RunRunning {
+		return err
+	}
+	return errors.Join(r.engine.store.UpdateRun(ctx, r.State()), r.engine.store.Sync(ctx))
 }
 
 // steps performs the steps in order. After an error, it returns the index of the last one
@@ -619,7 +639,7 @@ func (r *Run) takeBack(last int) (left *nodekeepv1.Change, err error) {
 		if err != nil {
 			r.log(store.LevelError, text.Sentence(err.Error()))
 			problems = append(problems, err)
-			if _, holds := r.engine.about(recovery); holds && left == nil {
+			if left == nil && r.engine.about(recovery).Unsafe {
 				left = recovery
 			}
 		} else if i != last || r.State().Steps[i].Status != store.StepFailed {

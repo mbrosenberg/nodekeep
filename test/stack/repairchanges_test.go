@@ -1,10 +1,12 @@
 package stack
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -89,6 +91,80 @@ func TestSecretIsInterrupted(t *testing.T) {
 	}
 }
 
+// TestSecretWaitsForTheDatabase does not take an app for repaired whose database has not got its
+// old password again, although all of its containers run.
+func TestSecretWaitsForTheDatabase(t *testing.T) {
+	s, b := admin(t)
+	id := b.killDuring(setSecret("apps/photos", "DB_PASSWORD", "new"), before(composeUp))
+	b.restart(func(event string) error {
+		if before("docker exec", "psql")(event) {
+			return errors.New("the database system is starting up")
+		}
+		return nil
+	})
+	b.eventually("the repair fails", func() bool { return b.workload("photos").GetInterruption().GetProblem() != "" })
+	if interruption := b.workload("photos").GetInterruption(); interruption.GetIncomplete() {
+		t.Errorf("interruption = %v", interruption)
+	}
+	if got := b.refused(setSecret("apps/photos", "OTHER", "x")); !strings.Contains(got, "has to be repaired first") {
+		t.Errorf("another secret: %q", got)
+	}
+	s.life.onEvent(nil)
+	b.repaired(id)
+	if got := s.Host.Inputs("photos-db"); len(got) == 0 || !strings.Contains(got[len(got)-1], "PASSWORD 'fake-password'") {
+		t.Errorf("the database has got %q", got)
+	}
+	b.photosRun()
+}
+
+// TestSignOnIsInterrupted lets OpenBao, Pocket ID, and the app agree about the secret again.
+func TestSignOnIsInterrupted(t *testing.T) {
+	for name, at := range map[string]moment{"Before Pocket ID": after(before("openbao POST", "apps/photos")), "Before the start": before(composeUp, "--project-name photos ")} {
+		t.Run(name, func(t *testing.T) {
+			s, b := admin(t)
+			b.must(setSignOn("photos", "/auth/callback"))
+			b.useSignOn()
+			first := checkSignOn(t, s, "photos", "photos-web")
+			b.interrupted(renewSignOn("photos"), at)
+			if now := checkSignOn(t, s, "photos", "photos-web"); now != first {
+				t.Error("the secret is not that of before")
+			}
+			b.photosRun()
+		})
+	}
+}
+
+// TestAccessIsInterrupted leaves no credentials for OpenBao that the app does not have.
+func TestAccessIsInterrupted(t *testing.T) {
+	access := func(services ...string) *nodekeepv1.Change {
+		return &nodekeepv1.Change{Change: &nodekeepv1.Change_SetSecretAccess{SetSecretAccess: &nodekeepv1.SetSecretAccess{App: "photos", Services: services}}}
+	}
+	renew := &nodekeepv1.Change{Change: &nodekeepv1.Change_RenewAccess{RenewAccess: &nodekeepv1.RenewAccess{App: "photos"}}}
+	for name, change := range map[string]*nodekeepv1.Change{"End": access(), "Renew": renew} {
+		t.Run(name, func(t *testing.T) {
+			s, b := admin(t)
+			b.must(access("web"))
+			old := s.Engine.Find("photos-web").Environment["OPENBAO_SECRET_ID"]
+			b.interrupted(change, before(composeUp))
+			now := s.Engine.Find("photos-web").Environment["OPENBAO_SECRET_ID"]
+			if now == "" || now == old || slices.Contains(s.Vault.Access(), old) || !slices.Contains(s.Vault.Access(), now) || len(s.Vault.Roles("app-photos")) != 1 {
+				t.Errorf("the app has %q, before %q, and OpenBao accepts %q", now, old, s.Vault.Access())
+			}
+			b.must(access())
+			if roles := s.Vault.Roles("app-photos"); len(roles) != 0 {
+				t.Errorf("roles = %q", roles)
+			}
+		})
+	}
+	t.Run("Begin", func(t *testing.T) {
+		s, b := admin(t)
+		b.interrupted(access("web"), after(before(composeUp)))
+		if web := s.Engine.Find("photos-web"); web.Environment["OPENBAO_SECRET_ID"] != "" || slices.Contains(web.Networks, "photos-secrets") || len(s.Vault.Roles("app-photos")) != 0 {
+			t.Errorf("container = %+v, roles = %q", web, s.Vault.Roles("app-photos"))
+		}
+	})
+}
+
 // TestRestartIsInterrupted has the moment at which Docker has stopped a container, but not
 // started it again.
 func TestRestartIsInterrupted(t *testing.T) {
@@ -123,6 +199,26 @@ func TestNewAppIsInterrupted(t *testing.T) {
 			}
 			b.must(addApp(board))
 		})
+	}
+}
+
+// TestAppWithOldDataIsInterrupted keeps the secrets that the data of an app from before needs.
+func TestAppWithOldDataIsInterrupted(t *testing.T) {
+	s, b := admin(t)
+	if err := os.MkdirAll(s.Engine.Folder("board_data"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	s.Vault.Set("apps/board", map[string]string{"PASSWORD": "old"})
+	b.interrupted(addApp(&nodekeepv1.AddApp{
+		Name:    "board",
+		Compose: "services:\n  db:\n    image: postgres:18.1\n    environment: {POSTGRES_PASSWORD: \"${PASSWORD}\", TOKEN: \"${TOKEN}\", KEY: \"${KEY}\"}\n    volumes: [data:/var/lib/postgresql]\nvolumes: {data: {}}\n",
+		Values:  []*nodekeepv1.SecretValue{{Name: "PASSWORD", Value: "typed"}, {Name: "TOKEN"}, {Name: "KEY", Value: "typed"}},
+	}), after(before(composeUp)))
+	if got := s.Vault.Get("apps/board"); got["PASSWORD"] != "old" || got["TOKEN"] == "" || len(got) != 2 {
+		t.Errorf("secrets = %v", got)
+	}
+	if _, err := os.Stat(s.Engine.Folder("board_data")); err != nil {
+		t.Error("the data from before is gone")
 	}
 }
 

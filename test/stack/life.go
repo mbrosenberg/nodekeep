@@ -24,6 +24,8 @@ type life struct {
 	stop []func()
 	// killed is closed after a kill.
 	killed chan struct{}
+	// programs are those that run.
+	programs sync.WaitGroup
 
 	mu sync.Mutex
 	// watch learns about each call before it happens. It can let it fail, or kill the agent.
@@ -96,27 +98,32 @@ type runner struct {
 	life *life
 }
 
-func (r runner) meet(c command.Command) error { return r.life.meet("run " + strings.Join(c.Args, " ")) }
+// run runs a program. The next agent has to wait for its end, because the program of a dead agent
+// ends together with that, which this stand-in cannot do.
+func (r runner) run(c command.Command, do func() error) error {
+	if err := r.life.meet("run " + strings.Join(c.Args, " ")); err != nil {
+		return err
+	}
+	r.life.programs.Add(1)
+	defer r.life.programs.Done()
+	return do()
+}
 
 func (r runner) Output(ctx context.Context, c command.Command) ([]byte, error) {
-	if err := r.meet(c); err != nil {
-		return nil, err
-	}
-	return r.Host.Output(ctx, c)
+	var output []byte
+	err := r.run(c, func() (err error) {
+		output, err = r.Host.Output(ctx, c)
+		return err
+	})
+	return output, err
 }
 
 func (r runner) Pipe(ctx context.Context, c command.Command, to io.Writer) error {
-	if err := r.meet(c); err != nil {
-		return err
-	}
-	return r.Host.Pipe(ctx, c, to)
+	return r.run(c, func() error { return r.Host.Pipe(ctx, c, to) })
 }
 
 func (r runner) Stream(ctx context.Context, c command.Command, yield func(string)) error {
-	if err := r.meet(c); err != nil {
-		return err
-	}
-	return r.Host.Stream(ctx, c, yield)
+	return r.run(c, func() error { return r.Host.Stream(ctx, c, yield) })
 }
 
 // every does something again and again until the agent ends.

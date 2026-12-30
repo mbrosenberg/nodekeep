@@ -389,7 +389,7 @@ test('shows an app that waits for its repair after an interruption', async ({ pa
   })
   await page.goto('/apps/photos')
   await expect(page.getByText('Photos stays stopped, because its data may be incomplete')).toBeVisible()
-  await expect(page.getByText(/“Restore Photos from today, 08:00” was interrupted\. .* Is it connected\? Nodekeep tries again (today|tomorrow) \d\d:\d\d\./)).toBeVisible()
+  await expect(page.getByText(/“Restore Photos from today, 08:00” did not finish\. .* Is it connected\? Nodekeep tries again (today|tomorrow) \d\d:\d\d\./)).toBeVisible()
   await expect(page.getByRole('button', { name: 'Start Photos' })).toBeVisible()
   // The agent of this test has nothing to repair.
   await page.getByRole('button', { name: 'Try again to repair Photos' }).click()

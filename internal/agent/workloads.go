@@ -262,12 +262,12 @@ func (s *service) registerWorkloads() {
 			)
 		}
 		if w.name != "" {
-			guard := s.restartGuard(w, len(outdated) > 0)
-			for i := range plan.Steps {
-				plan.Steps[i].Guard, plan.Steps[i].Settles = guard, i == len(plan.Steps)-1
-			}
+			guardAll(plan.Steps, s.restartGuard(w, len(outdated) > 0))
 		}
 		plan.Summary = name + " works again."
+		if plan.Whole = wholeWorkload(c.GetRestart()); plan.Whole && (w.owed == nil || !w.owed.Unsafe) {
+			giveUp(plan, w.owed)
+		}
 		return plan, nil
 	})
 	s.Changes.Handle("stop", func(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
@@ -288,7 +288,7 @@ func (s *service) registerWorkloads() {
 			plan.Steps = append(plan.Steps, change.Step{Title: "Stop " + container.Name, Do: s.stop(container), Undo: s.control(s.Docker.Start, container)})
 		}
 		plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_Start{Start: undoTarget(w)}}
-		plan.Summary = name + " is stopped."
+		plan.Summary, plan.Whole = name+" is stopped.", wholeWorkload(c.GetStop())
 		return plan, nil
 	})
 	s.Changes.Handle("start", func(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
@@ -296,7 +296,7 @@ func (s *service) registerWorkloads() {
 		if err != nil {
 			return nil, err
 		}
-		if w.owed != nil && w.owed.Holds {
+		if w.owed != nil && w.owed.Unsafe {
 			return s.planStartIncomplete(ctx, w.name, w.owed)
 		}
 		w.containers = inState(w.containers, false)
@@ -322,8 +322,16 @@ func (s *service) registerWorkloads() {
 		}
 		plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_Stop{Stop: undoTarget(w)}}
 		plan.Summary = name + " works."
+		if plan.Whole = wholeWorkload(c.GetStart()); plan.Whole {
+			giveUp(plan, w.owed)
+		}
 		return plan, nil
 	})
+}
+
+// wholeWorkload reports whether a target is an app or a service with all that it has.
+func wholeWorkload(target *nodekeepv1.WorkloadTarget) bool {
+	return target.GetContainer() == "" && len(target.GetContainers()) == 0
 }
 
 // restartGuard is for the steps that restart the containers of w. create tells that Docker

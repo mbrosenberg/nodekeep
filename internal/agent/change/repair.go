@@ -31,17 +31,26 @@ const (
 // Recoverer is who repairs the node after an interruption, in the history.
 const Recoverer = "Nodekeep"
 
-// About returns the locks of what a repair is about. holds tells that nothing else may change
-// that until the repair has worked, for example because half of its data is missing.
-type About func(change *nodekeepv1.Change) (locks []string, holds bool)
+// Scope is what a repair is about.
+type Scope struct {
+	// Locks name the thing, like those of a plan.
+	Locks []string
+	// Holds tells that no other change of the thing comes before the repair, because it would
+	// begin with something that does not fit together.
+	Holds bool
+	// Unsafe tells that the thing must not even start before, because some of its data is missing.
+	Unsafe bool
+}
+
+// About returns the scope of a repair.
+type About func(change *nodekeepv1.Change) Scope
 
 // Owed is a repair that has not worked yet.
 type Owed struct {
 	// Run is the ID of the run that has made it necessary, and Title is the title of that run.
 	Run, Title string
 	Change     *nodekeepv1.Change
-	// Holds tells that nothing else may change the same thing until then.
-	Holds bool
+	Scope
 	// Problem is why the last attempt did not work. It is empty before the first one has ended.
 	Problem string
 	// Next is when the engine tries again.
@@ -50,7 +59,6 @@ type Owed struct {
 
 type owed struct {
 	Owed
-	locks  []string
 	pause  time.Duration
 	trying bool
 }
@@ -63,11 +71,11 @@ func (e *Engine) HandleRepair(field protoreflect.Name, planner Planner, about Ab
 }
 
 // about returns nothing for a change that is no repair.
-func (e *Engine) about(change *nodekeepv1.Change) (locks []string, holds bool) {
+func (e *Engine) about(change *nodekeepv1.Change) Scope {
 	if about := e.repairs[kindOf(change)]; change != nil && about != nil {
 		return about(change)
 	}
-	return nil, false
+	return Scope{}
 }
 
 func share(one, two []string) bool {
@@ -75,9 +83,7 @@ func share(one, two []string) bool {
 }
 
 func (e *Engine) sameThing(one, two *nodekeepv1.Change) bool {
-	a, _ := e.about(one)
-	b, _ := e.about(two)
-	return share(a, b)
+	return share(e.about(one).Locks, e.about(two).Locks)
 }
 
 // Recover looks for what runs have left behind when the agent ended during them. It repairs
@@ -109,8 +115,7 @@ func (e *Engine) Recover(ctx context.Context) error {
 
 // owe adds a repair that Retry has to make. problem is why the run could not do it itself.
 func (e *Engine) owe(run, title string, change *nodekeepv1.Change, problem string) {
-	item := &owed{Owed: Owed{Run: run, Title: title, Change: change, Problem: problem}}
-	item.locks, item.Holds = e.about(change)
+	item := &owed{Owed: Owed{Run: run, Title: title, Change: change, Scope: e.about(change), Problem: problem}}
 	if problem != "" {
 		item.pause, item.Next = e.Pause, e.now().Add(e.Pause)
 	}
@@ -130,9 +135,25 @@ func (e *Engine) Owed() []Owed {
 	return list
 }
 
+// saveLater lets Retry try a change of the store again.
+func (e *Engine) saveLater(save func(context.Context) error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.unsaved = append(e.unsaved, save)
+}
+
 // Retry begins the repairs whose time has come. None of them holds up another one, or the
 // caller.
-func (e *Engine) Retry(context.Context) error {
+func (e *Engine) Retry(ctx context.Context) error {
+	e.mu.Lock()
+	unsaved := e.unsaved
+	e.unsaved = nil
+	e.mu.Unlock()
+	for _, save := range unsaved {
+		if save(ctx) != nil { // The log has it from the first time.
+			e.saveLater(save)
+		}
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.stopping.Err() != nil {
@@ -198,8 +219,8 @@ func (e *Engine) waits(plan *Plan) error {
 		return nil
 	}
 	for _, item := range e.owed {
-		if item.Holds && (plan.Repairs == nil || item.Run != plan.Repairs.Run) && share(item.locks, plan.Locks) {
-			return fault.New(strings.TrimSpace("“" + item.Title + "” was interrupted, and has to be repaired first. " + item.Problem))
+		if item.Holds && (plan.Repairs == nil || item.Run != plan.Repairs.Run) && share(item.Locks, plan.Locks) {
+			return fault.New(strings.TrimSpace("“" + item.Title + "” did not finish, and has to be repaired first. " + item.Problem))
 		}
 	}
 	return nil
@@ -211,8 +232,7 @@ func (e *Engine) advance(ctx context.Context, r *Run, left *nodekeepv1.Change) (
 	e.mu.Lock()
 	i := slices.IndexFunc(e.owed, func(item *owed) bool { return item.Run == r.undoes })
 	if i >= 0 && left != nil {
-		e.owed[i].Change = left
-		e.owed[i].locks, e.owed[i].Holds = e.about(left)
+		e.owed[i].Change, e.owed[i].Scope = left, e.about(left)
 	}
 	e.mu.Unlock()
 	if i < 0 || left == nil { // The end of the repair settles it.
@@ -228,13 +248,13 @@ func (e *Engine) advance(ctx context.Context, r *Run, left *nodekeepv1.Change) (
 	return true, errors.Join(e.store.UpdateRun(ctx, old), e.store.Sync(ctx))
 }
 
-// repaired notes that a run that has worked has taken another one back, and has made the
-// repairs of the same thing unnecessary.
+// repaired notes that a run that has worked has taken another one back. It also ends the repairs
+// that the run has made unnecessary.
 func (e *Engine) repaired(ctx context.Context, r *Run) error {
 	var others []string
 	e.mu.Lock()
 	for _, item := range e.owed {
-		if item.Run != r.undoes && !r.plan.ReadOnly && share(item.locks, r.plan.Locks) {
+		if item.Run != r.undoes && (r.plan.Replaces || r.plan.Whole && !item.Holds) && share(item.Locks, r.plan.Locks) {
 			others = append(others, item.Run)
 		}
 	}
@@ -254,15 +274,21 @@ func (e *Engine) repaired(ctx context.Context, r *Run) error {
 func (e *Engine) over(ctx context.Context, ids []string, by string) error {
 	var failed error
 	for _, id := range ids {
-		run, err := e.store.Run(ctx, id)
-		if errors.Is(err, store.ErrNotFound) {
-			continue
-		}
-		if err == nil {
+		clean := func(ctx context.Context) error {
+			run, err := e.store.Run(ctx, id)
+			if errors.Is(err, store.ErrNotFound) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
 			run.UndoneBy, run.Recovery = by, ""
-			err = e.store.UpdateRun(ctx, run)
+			return e.store.UpdateRun(ctx, run)
 		}
-		failed = errors.Join(failed, err)
+		if err := clean(ctx); err != nil {
+			failed = errors.Join(failed, err)
+			e.saveLater(clean)
+		}
 	}
 	e.mu.Lock()
 	before := len(e.owed)

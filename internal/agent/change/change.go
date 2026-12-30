@@ -117,6 +117,9 @@ type Plan struct {
 	// Replaces tells that the change makes the repair of an earlier run about the same thing
 	// unnecessary, so that it does not wait for that.
 	Replaces bool
+	// Whole tells that the change decides about all of the thing whose locks it has, such as all
+	// containers of an app. Then no repair has to start that again.
+	Whole bool
 	// Completes tells that the repair finishes what a run has begun, instead of taking it back.
 	Completes bool
 }
@@ -241,6 +244,9 @@ type Engine struct {
 	results map[string]keptResult
 	// owed are the repairs that have not worked yet, the oldest first.
 	owed []*owed
+	// unsaved are the changes of the store that did not work, for example because the disk is
+	// full. Without them, the next start of the agent would repair what is finished.
+	unsaved []func(context.Context) error
 }
 
 type keptResult struct {
@@ -775,7 +781,7 @@ func Merge(plans ...*Plan) *Plan {
 	if len(plans) == 1 {
 		return plans[0]
 	}
-	merged := &Plan{Title: "Several changes", ReadOnly: true}
+	merged := &Plan{Title: "Several changes", ReadOnly: true, Replaces: true, Whole: true}
 	var downtimes, summaries []string
 	var undos []*nodekeepv1.Change
 	for _, plan := range plans {
@@ -788,6 +794,7 @@ func Merge(plans ...*Plan) *Plan {
 		merged.Final = merged.Final || plan.Final
 		merged.ReadOnly = merged.ReadOnly && plan.ReadOnly
 		merged.Sensitive = merged.Sensitive || plan.Sensitive
+		merged.Replaces, merged.Whole = merged.Replaces && plan.Replaces, merged.Whole && plan.Whole
 		merged.Warnings = appendNew(merged.Warnings, plan.Warnings...)
 		merged.Locks = appendNew(merged.Locks, plan.Locks...)
 		merged.Topics = appendNew(merged.Topics, plan.Topics...)

@@ -10,7 +10,6 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
 	"github.com/mbrosenberg/nodekeep/internal/agent/backup"
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
-	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
@@ -116,7 +115,7 @@ func (s *service) planSignOn(user store.User, a *signingApp, title string, signO
 		Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_WORKLOADS, nodekeepv1.Topic_TOPIC_SECRETS, nodekeepv1.Topic_TOPIC_NETWORK},
 	}
 	plan.Steps = []change.Step{{Title: "Save it, and its secret in OpenBao", Do: func(ctx context.Context, _ *change.Run) error {
-		return s.saveSignOn(ctx, user, a.name, signOn, values)
+		return errors.Join(s.Platform.SaveSignOn(ctx, user.Actor(), a.name, signOn), s.saveAppSecrets(ctx, a.name, a.values, values))
 	}, Undo: func(ctx context.Context, run *change.Run) error {
 		err := errors.Join(s.saveSignOn(ctx, user, a.name, a.signOn, a.values), s.refreshNetwork(ctx))
 		if restarts {
@@ -126,11 +125,9 @@ func (s *service) planSignOn(user store.User, a *signingApp, title string, signO
 	}}, s.refreshStep()}
 	if restarts {
 		plan.Downtime = a.app.Title + " is not reachable for a few seconds."
-		plan.Steps = append(plan.Steps, change.Step{Title: "Start " + a.app.Title + " again, and test it", Do: s.startAgain(user, a), Settles: true})
-		guard := s.repairer(a.name).guard(nil)
-		for i := range plan.Steps {
-			plan.Steps[i].Guard = guard
-		}
+		plan.Steps = append(plan.Steps, change.Step{Title: "Start " + a.app.Title + " again, and test it", Do: s.startAgain(user, a)})
+		plan.Whole = true
+		guardAll(plan.Steps, s.signOnGuard(a))
 	}
 	plan.Expect(func(ctx context.Context) error {
 		return errors.Join(
@@ -139,6 +136,34 @@ func (s *service) planSignOn(user store.User, a *signingApp, title string, signO
 		)
 	})
 	return plan
+}
+
+// signOnGuard is for the steps that change the single sign-on of an app. Its secrets, what Pocket
+// ID knows, and what the app has started with must fit each other.
+func (s *service) signOnGuard(a *signingApp) func(context.Context) (*nodekeepv1.Change, error) {
+	signOn := int32(a.saved) //nolint:gosec // It counts up from one.
+	var secrets, access *int32
+	guard := s.repairer(a.name).guard(func(repair *nodekeepv1.RepairWorkload) {
+		repair.SignOn, repair.Secrets, repair.Access = &signOn, secrets, access
+	})
+	return func(ctx context.Context) (*nodekeepv1.Change, error) {
+		if secrets == nil { // Before the first step, they are those of before.
+			version, err := s.secretsVersion(ctx, a.name)
+			if err != nil {
+				return nil, err
+			}
+			if len(a.access.Services) > 0 {
+				_, saved, err := store.Load[platform.Access](ctx, s.Store, platform.KindAccess, a.name)
+				if err != nil {
+					return nil, err
+				}
+				number := int32(saved) //nolint:gosec // It counts up from one.
+				access = &number
+			}
+			secrets = version
+		}
+		return guard(ctx)
+	}
 }
 
 func signOnChange(app string, callbacks []string) *nodekeepv1.Change {
@@ -290,8 +315,12 @@ func fileWith(app apps.App, values map[string]string) (*apps.File, error) {
 // newIssuerStep starts the apps with a single sign-on again after Pocket ID has got another
 // address. One that does not work must not take the whole move back, or keep the others from
 // starting. Each of them may take as long as a step that goes back.
+//
+// If the agent ends while an app starts, this step comes again. The app then has to start also if
+// none of its containers runs, so the store has its name meanwhile.
 func (s *service) newIssuerStep(user store.User) change.Step {
-	use := func(ctx context.Context, run *change.Run, app workload) error {
+	const kind = "sign_on_start"
+	use := func(ctx context.Context, run *change.Run, app workload, interrupted string) error {
 		ctx, cancel := context.WithTimeout(ctx, change.UndoTimeout)
 		defer cancel()
 		a, err := s.loadSigningApp(ctx, app.name)
@@ -305,10 +334,11 @@ func (s *service) newIssuerStep(user store.User) change.Step {
 		if err := s.incomplete(app.name); err != nil {
 			return err
 		}
-		// Those that somebody has stopped get the new address when they start again. A container
-		// that never ran is what an interrupted start has left behind.
-		if len(app.containers) > 0 && !slices.ContainsFunc(app.containers, func(c docker.Container) bool { return runs(c) || c.State == "created" }) {
-			return nil
+		if app.name != interrupted && len(inState(app.containers, true)) == 0 {
+			return nil // It gets the new address when the user starts it.
+		}
+		if err := s.Store.SaveFact(ctx, kind, "", app.name); err != nil {
+			return err
 		}
 		return s.startAgain(user, a)(ctx, run)
 	}
@@ -321,12 +351,19 @@ func (s *service) newIssuerStep(user store.User) change.Step {
 		if err != nil {
 			return err
 		}
+		interrupted, err := store.OptionalFact[string](ctx, s.Store, kind, "")
+		if err != nil {
+			return err
+		}
 		for _, app := range all {
-			if err := use(ctx, run, app); err != nil {
+			if err := use(ctx, run, app, interrupted); err != nil {
 				run.Warn(app.title + " does not work with the new address of the sign-in. " + text.Sentence(err.Error()))
 			}
 		}
-		return ctx.Err()
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		return s.Store.RemoveFact(ctx, kind, "")
 	}}
 }
 

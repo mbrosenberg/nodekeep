@@ -80,8 +80,9 @@ message RepairWorkload {
   optional int32 secrets = 8;
   // The names of the containers with a database whose password the run changes.
   repeated string databases = 9;
-  // Whether the run turns on its single sign-on.
-  bool sign_on = 10;
+  // The version of its single sign-on to go back to, if the run has saved another one. Zero
+  // means none.
+  optional int32 sign_on = 10;
   // Whether the run adds the app. What is there of it goes, unless it is in the list already.
   bool added = 11;
   // Whether its data goes too, because the run has made it.
@@ -92,6 +93,11 @@ message RepairWorkload {
   repeated string replaced = 14;
   // The version of the settings of the service to go back to. Zero means none.
   optional int32 release = 15;
+  // The version of its access to OpenBao to go back to, if the run has saved another one or has
+  // made new credentials. Zero means none. All credentials from before end.
+  optional int32 access = 16;
+  // The names of new secrets that stay, because data that stays may need them.
+  repeated string new_secrets = 17;
 }
 
 message Container {

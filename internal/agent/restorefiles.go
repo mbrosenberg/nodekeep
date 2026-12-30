@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -295,6 +296,7 @@ func (s *service) planRestoreFiles(ctx context.Context, _ store.User, c *nodekee
 	var safety backup.Place
 	var safetyID string
 	var stopped []docker.Container
+	var begun time.Time
 	repairer := s.repairer(record.Name)
 	guard := func(replaced bool, startedWith string) func(context.Context) (*nodekeepv1.Change, error) {
 		return repairer.guard(func(repair *nodekeepv1.RepairWorkload) {
@@ -349,9 +351,15 @@ func (s *service) planRestoreFiles(ctx context.Context, _ store.User, c *nodekee
 	}, Undo: func(ctx context.Context, _ *change.Run) error {
 		return s.startAll(ctx, stopped)
 	}}, {Title: "Bring back " + title, Check: check, Guard: guard(true, ""), Do: func(ctx context.Context, run *change.Run) error {
+		begun = time.Now()
 		return s.Backups.Restore(ctx, saved.ID, []backup.Copy{{From: place.Path, To: target.folder, Path: name, Gone: !exists, More: more}}, run)
 	}, UndoTimeout: backup.Timeout, Undo: func(ctx context.Context, run *change.Run) error {
-		return s.Backups.Restore(ctx, safetyID, []backup.Copy{{From: safety.Path, To: target.folder, Path: before, Gone: !had, More: more}}, run)
+		err := s.Backups.Restore(ctx, safetyID, []backup.Copy{{From: safety.Path, To: target.folder, Path: before, Gone: !had, More: more}}, run)
+		if err != nil && backup.Untouched(begun, target.folder) {
+			run.Log("Nothing of the data has changed.")
+			return nil
+		}
+		return err
 	}}, {Title: "Start " + app.Title + ", and test it", Guard: guard(true, saved.ID), Settles: true, Do: func(ctx context.Context, run *change.Run) error {
 		if err := s.startAll(ctx, stopped); err != nil {
 			return err

@@ -2,6 +2,9 @@ package stack
 
 import (
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -104,12 +107,21 @@ func (b *browser) eventually(what string, is func() bool) {
 // interrupted.
 func (b *browser) repaired(id string) store.Run {
 	b.Helper()
-	b.eventually("all is repaired", func() bool { return len(b.stack.changes.Owed()) == 0 })
-	run, err := b.stack.Store.Run(b.Context(), id)
-	if err != nil {
-		b.Fatal(err)
+	stored := func(id string) store.Run {
+		run, err := b.stack.Store.Run(b.Context(), id)
+		if err != nil {
+			b.Fatal(err)
+		}
+		return run
 	}
-	return run
+	b.eventually("all is repaired", func() bool {
+		if len(b.stack.changes.Owed()) > 0 {
+			return false
+		}
+		by := stored(id).UndoneBy
+		return by == "" || stored(by).Status != store.RunRunning
+	})
+	return stored(id)
 }
 
 // workload returns an app from the list.
@@ -401,4 +413,72 @@ func TestLongUseCountsAsKept(t *testing.T) {
 		t.Errorf("run = %+v, and the file has %q", run, read(photo))
 	}
 	b.photosRun()
+}
+
+// TestClockThatJumps has a node whose clock was behind until its containers have started.
+func TestClockThatJumps(t *testing.T) {
+	s, b, photo := withBackups(t)
+	b.must(backUp("photos"))
+	write(t, photo, "today")
+	id := b.killDuring(restoreApp(b.saved("photos")[0].GetId(), false), after(before(composeUp)))
+	s.Engine.Age(time.Hour)
+	write(t, filepath.Join(s.Host.Root, "proc/stat"), fmt.Sprintf("btime %d\n", time.Now().Add(-time.Minute).Unix()))
+	b.restart(nil)
+	if b.repaired(id); read(photo) != "today" {
+		t.Errorf("the file has %q", read(photo))
+	}
+}
+
+// TestHalfARepairIsNoUse does not keep an app that has run for a while with half of what the
+// repair has brought back, for example because Docker has started it.
+func TestHalfARepairIsNoUse(t *testing.T) {
+	s, b, photo := withBackups(t)
+	b.must(backUp("photos"))
+	write(t, photo, "today")
+	id := b.killDuring(restoreApp(b.saved("photos")[0].GetId(), false), after(before(composeUp)))
+	b.restart(func(event string) error {
+		if before(resticBack)(event) {
+			write(t, photo, "half")
+			return errKilled
+		}
+		return nil
+	})
+	<-s.life.killed
+	for _, name := range []string{"photos-web", "photos-db"} {
+		s.Engine.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/containers/"+s.Engine.Find(name).ID()+"/start", nil))
+	}
+	s.Engine.Age(time.Hour)
+	b.restart(nil)
+	if b.repaired(id); read(photo) != "today" {
+		t.Errorf("the file has %q", read(photo))
+	}
+	b.photosRun()
+}
+
+// TestOtherChangeEndsNoRepair starts an app also if only its address has changed meanwhile.
+func TestOtherChangeEndsNoRepair(t *testing.T) {
+	s, b := admin(t)
+	app := b.app("photos")
+	compose := strings.Replace(app.GetCompose(), "    environment:\n", "    environment:\n      COLOR: red\n", 1)
+	id := b.killDuring(&nodekeepv1.Change{Change: &nodekeepv1.Change_EditApp{EditApp: &nodekeepv1.EditApp{Name: "photos", Version: app.GetVersion(), Compose: compose}}}, after(before(composeUp)))
+	b.restart(func(event string) error {
+		if before(composeUp, "--project-name photos ")(event) {
+			return errors.New("no answer")
+		}
+		return nil
+	})
+	b.eventually("the repair fails", func() bool { return b.workload("photos").GetInterruption().GetProblem() != "" })
+	route := b.address("photos.home.example.dev").GetRoute()
+	route.Access, route.Groups = nodekeepv1.Access_ACCESS_EVERYONE, nil
+	if _, run := b.between(setRoute(route.GetHost(), route)); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED {
+		t.Fatalf("run = %v", run)
+	}
+	if owed := s.changes.Owed(); len(owed) != 1 {
+		t.Errorf("owed = %+v", owed)
+	}
+	s.life.onEvent(nil)
+	b.repaired(id)
+	if s.Engine.Find("photos-web").Environment["COLOR"] != "" {
+		t.Error("the app has the file that was not saved")
+	}
 }

@@ -349,7 +349,7 @@ func (s *service) planRelease(ctx context.Context, user store.User, service plat
 		}
 	}
 	plan := &change.Plan{
-		Title: "Apply patch to " + service.Title, Locks: []string{workloadLock(service.Name)}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_WORKLOADS},
+		Title: "Apply patch to " + service.Title, Replaces: true, Locks: []string{workloadLock(service.Name)}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_WORKLOADS},
 		Differences: []*nodekeepv1.Difference{imageChange{from: before.Image, to: after.Image, pin: after.Pin}.difference()},
 		Downtime:    service.Title + " is not reachable for a few seconds.",
 		Undo:        &nodekeepv1.Change{Change: &nodekeepv1.Change_RestoreRelease{RestoreRelease: &nodekeepv1.RestoreRelease{Service: service.Name, Version: int32(version)}}}, //nolint:gosec // It counts up from one.

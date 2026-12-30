@@ -285,7 +285,9 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 	withSecrets := repairer.guard(func(repair *nodekeepv1.RepairWorkload) { repair.Secrets = secretsBefore })
 	withData := func(startedWith string) func(context.Context) (*nodekeepv1.Change, error) {
 		return repairer.guard(func(repair *nodekeepv1.RepairWorkload) {
-			repair.Secrets, repair.SignOn = secretsBefore, signOn != nil
+			if repair.Secrets = secretsBefore; signOn != nil {
+				repair.SignOn = new(int32) // It had none.
+			}
 			repair.Data, repair.StartedWith = &nodekeepv1.BackupPath{Id: safety}, startedWith
 		})
 	}
@@ -313,12 +315,28 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 			return s.Apps.Deploy(ctx, r.name, before, run.Log)
 		}})
 	}
+	var begun time.Time
+	var folders []string // that the restoration replaces
 	plan.Steps = append(plan.Steps, change.Step{Title: "Bring back its data", Guard: withData(""), Do: func(ctx context.Context, run *change.Run) error {
-		return s.restoreFiles(ctx, r, run)
-	}, UndoTimeout: backup.Timeout, Undo: func(ctx context.Context, run *change.Run) error {
+		copies, err := s.copiesOf(ctx, r, run)
+		if err != nil {
+			return err
+		}
+		begun = time.Now()
+		for _, item := range copies {
+			folders = append(folders, item.To)
+		}
+		return s.Backups.Restore(ctx, r.id, copies, run)
+	}, UndoTimeout: backup.Timeout, Undo: func(ctx context.Context, run *change.Run) (err error) {
 		if safety == "" {
 			return nil
 		}
+		defer func() {
+			if err != nil && backup.Untouched(begun, folders...) {
+				run.Log("Nothing of the data has changed.")
+				err = nil
+			}
+		}()
 		old, err := s.Backups.Record(ctx, safety)
 		if err != nil {
 			return err

@@ -347,8 +347,8 @@ func (s *service) problems(ctx context.Context, known *told) (found map[string]p
 
 // notRepaired is the problem that something waits for its repair after an interruption.
 func notRepaired(title, link string, owed change.Owed) problem {
-	text := "“" + owed.Title + "” was interrupted. " + owed.Problem + " Nodekeep tries again."
-	if owed.Holds {
+	text := "“" + owed.Title + "” did not finish. " + owed.Problem + " Nodekeep tries again."
+	if owed.Unsafe {
 		text += " " + title + " stays stopped until then, because its data may be incomplete."
 	}
 	return problem{lasting{Kind: aboutProblems, Over: title + " works again"}, messages.Message{Title: title + " is not repaired yet", Text: text, Link: link}}

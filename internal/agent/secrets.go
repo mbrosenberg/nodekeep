@@ -449,12 +449,10 @@ func (s *service) planSecrets(ctx context.Context, path, title string, edit func
 		}
 		return s.Apps.Deploy(ctx, name, app, run.Log)
 	}
-	guard := s.repairer(name).guard(func(repair *nodekeepv1.RepairWorkload) {
+	plan.Whole = true
+	guardAll(plan.Steps, s.repairer(name).guard(func(repair *nodekeepv1.RepairWorkload) {
 		repair.Secrets, repair.Databases = &undo.Version, databases
-	})
-	for i := range plan.Steps {
-		plan.Steps[i].Guard, plan.Steps[i].Settles = guard, i == len(plan.Steps)-1
-	}
+	}))
 	plan.Expect(unchanged)
 	plan.Downtime = app.Title + " is not reachable for a few seconds."
 	return plan, nil

@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -61,6 +63,8 @@ type Copy struct {
 	More bool
 }
 
+var errTouched = errors.New("something has changed")
+
 // Restore brings files back, and compares them with the backup. They are on the disk then, and
 // survive a power failure.
 func (b *Backups) Restore(ctx context.Context, id string, copies []Copy, log Log) error {
@@ -101,6 +105,35 @@ func flush(folder string) error {
 		return fmt.Errorf("write %s to the disk: %w", folder, err)
 	}
 	return nil
+}
+
+// Untouched reports whether nothing in these folders has changed since a time, so that a
+// restoration that has failed has not begun to write.
+func Untouched(since time.Time, folders ...string) bool {
+	// The clock of a file system is a little behind.
+	since = since.Add(-100 * time.Millisecond)
+	for _, folder := range folders {
+		folder, err := filepath.EvalSymlinks(folder)
+		if err == nil {
+			err = filepath.WalkDir(folder, func(_ string, entry fs.DirEntry, err error) error {
+				if err != nil {
+					return err
+				}
+				info, err := entry.Info()
+				if err != nil {
+					return err
+				}
+				if status, ok := info.Sys().(*syscall.Stat_t); !ok || !time.Unix(status.Ctim.Unix()).Before(since) {
+					return errTouched
+				}
+				return nil
+			})
+		}
+		if err != nil {
+			return false
+		}
+	}
+	return true
 }
 
 func (b *Backups) testDir() string { return filepath.Join(b.Platform.Dir, "backup-test") }

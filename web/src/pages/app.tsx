@@ -77,7 +77,7 @@ function Interrupted({ title, name, interruption }: { title: string; name: strin
       title={interruption.incomplete ? `${title} stays stopped, because its data may be incomplete` : `${title} is not repaired yet`}
       action={<ChangeButton word="Try again" subject={`to repair ${title}`} change={{ case: 'repairWorkload', value: { workload: name } }} />}
     >
-      “{interruption.runTitle}” was interrupted. {interruption.problem}
+      “{interruption.runTitle}” did not finish. {interruption.problem}
       {interruption.nextTime && ` Nodekeep tries again ${when(interruption.nextTime)}.`}
     </Note>
   )
