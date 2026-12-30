@@ -23,6 +23,8 @@ const (
 	timeout  = 30 * time.Second
 	maxBytes = 4 << 20
 	maxPages = 20
+	// maxAttached bounds how many files of an image are read.
+	maxAttached = 20
 
 	manifestTypes = "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, " +
 		"application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json"
@@ -212,6 +214,53 @@ func (c *Client) digest(ctx context.Context, s *session, version string) (string
 		return "", ErrAnswer
 	}
 	return digest, nil
+}
+
+// Attached returns the files of a type that a registry keeps for the image with a digest, such
+// as its signatures. It is empty if there are none.
+func (c *Client) Attached(ctx context.Context, r Reference, digest, artifactType string) ([][]byte, error) {
+	s := &session{client: c, r: r}
+	list, err := s.list(ctx, "/referrers/"+digest)
+	if errors.Is(err, ErrNotFound) {
+		// A registry that does not know this request has the list under a tag.
+		list, err = s.list(ctx, "/manifests/"+strings.Replace(digest, ":", "-", 1))
+	}
+	if errors.Is(err, ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var files [][]byte
+	for _, item := range list.Manifests[:min(len(list.Manifests), maxAttached)] {
+		manifest, err := s.list(ctx, "/manifests/"+item.Digest)
+		if err != nil {
+			return nil, err
+		}
+		for _, layer := range manifest.Layers {
+			if layer.MediaType != artifactType || !validDigest.MatchString(layer.Digest) {
+				continue
+			}
+			_, body, err := s.send(ctx, http.MethodGet, c.address(r, "/blobs/"+layer.Digest), "*/*")
+			if err != nil {
+				return nil, err
+			}
+			files = append(files, body)
+		}
+	}
+	return files, nil
+}
+
+// descriptor points to something in a registry.
+type descriptor struct{ MediaType, Digest string }
+
+// list returns what a manifest points to.
+func (s *session) list(ctx context.Context, path string) (list struct{ Manifests, Layers []descriptor }, err error) {
+	_, body, err := s.send(ctx, http.MethodGet, s.client.address(s.r, path), manifestTypes)
+	if err == nil && json.Unmarshal(body, &list) != nil {
+		err = ErrAnswer
+	}
+	return list, err
 }
 
 // Config is how an image says that it wants to run.
