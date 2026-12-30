@@ -44,9 +44,11 @@ test('the first administrator adds a passkey, signs in, makes a change, opens an
   await expect(page).toHaveURL('https://whoami.home.example.test/hello?name=Alex')
   // Neither a visitor nor a stranger can pretend to be somebody.
   expect(await page.evaluate(async () => (await fetch('/', { headers: { Remote_User: 'somebody' } })).text())).not.toContain('somebody')
+  const visit = await context.cookies('https://whoami.home.example.test')
   await context.clearCookies({ domain: 'whoami.home.example.test' })
   const stranger = await page.evaluate(async () => (await fetch('/', { headers: { 'Remote-User': 'alex-example' } })).status)
   expect(stranger).toBe(401)
+  await context.addCookies(visit)
 
   await signOnToApp(page)
   await renewAccess(page)
