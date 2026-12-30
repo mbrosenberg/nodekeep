@@ -1,9 +1,11 @@
-// Package metrics remembers for a day how busy the node and its containers were. It keeps
-// that in memory, because writing it every minute would wear out an SD card.
+// Package metrics remembers how busy the node and its containers were: exactly for a day, and
+// as averages for a month. A sample every minute would wear out an SD card, so only the
+// averages are written to the disk, and only once an hour.
 package metrics
 
 import (
 	"context"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -15,7 +17,13 @@ const (
 	// Interval is the time between two samples. Docker measures the use of the processor
 	// since the last sample, which must not be older than a minute.
 	Interval = 50 * time.Second
-	keep     = 24 * time.Hour
+	// Day is how far back the samples go, and Month how far the averages do.
+	Day   = 24 * time.Hour
+	Month = 30 * Day
+	// averaged is the time that an average stands for.
+	averaged = 10 * time.Minute
+	// saveAfter is how many averages are written at once.
+	saveAfter = 6
 )
 
 // Sample is the use at one time.
@@ -25,21 +33,61 @@ type Sample struct {
 	Memory uint64  // bytes
 }
 
+// use is what the containers have used at one time, by their names. The one of the node has
+// no name.
+type use map[string]Sample
+
 // Recorder takes the samples.
 type Recorder struct {
 	Docker *docker.Client
 	Host   *host.Collector
+	// File keeps the averages.
+	File string
 
-	mu     sync.Mutex
-	series map[string][]Sample // by container, and "" for the node
+	mu sync.Mutex
+	// samples are those of the last day, and averages those of the last month, by container.
+	samples, averages map[string][]Sample
+	// current sums up the samples since the last average, by container.
+	current map[string]sum
+	started time.Time // of the first one in current
+	unsaved []record
+	// saving is locked while the file changes.
+	saving sync.Mutex
+	// oldest is when the first average in the file was taken, in seconds.
+	oldest int64
+	// torn tells that the file ends within a line, because the node has lost its power.
+	torn bool
+}
+
+type sum struct {
+	cpu    float32
+	memory uint64
+	number uint64
+}
+
+func (s sum) plus(sample Sample) sum {
+	return sum{s.cpu + sample.CPU, s.memory + sample.Memory, s.number + 1}
+}
+
+func (s sum) average(at time.Time) Sample {
+	return Sample{at, s.cpu / float32(s.number), s.memory / s.number}
 }
 
 // Run takes samples until ctx is done.
 func (r *Recorder) Run(ctx context.Context) {
+	if err := r.load(time.Now()); err != nil {
+		slog.Warn("cannot read how busy the node was", "error", err)
+	}
 	ticker := time.NewTicker(Interval)
 	defer ticker.Stop()
 	for {
-		r.take(ctx)
+		fresh := r.take(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		if r.add(time.Now(), fresh) >= saveAfter {
+			r.save()
+		}
 		select {
 		case <-ticker.C:
 		case <-ctx.Done():
@@ -48,14 +96,29 @@ func (r *Recorder) Run(ctx context.Context) {
 	}
 }
 
-func (r *Recorder) take(ctx context.Context) {
+// Close writes what the disk does not have yet.
+func (r *Recorder) Close() {
+	r.mu.Lock()
+	r.finish()
+	r.mu.Unlock()
+	r.save()
+}
+
+func (r *Recorder) save() {
+	if err := r.write(); err != nil {
+		slog.Warn("cannot save how busy the node was", "error", err)
+	}
+}
+
+// take returns the use of now.
+func (r *Recorder) take(ctx context.Context) use {
 	now := time.Now()
-	fresh := map[string]Sample{}
+	fresh := use{}
 	if status, err := r.Host.Collect(ctx); err == nil {
 		fresh[""] = Sample{now, float32(status.CPUPercent), status.Memory.Total - status.Memory.Available}
 	}
 	// Docker may not run, or not be installed yet.
-	containers, err := r.Docker.Containers(ctx)
+	containers, _ := r.Docker.Containers(ctx)
 	for _, container := range containers {
 		if container.CPUPercent == nil && container.MemoryBytes == nil {
 			continue
@@ -69,32 +132,118 @@ func (r *Recorder) take(ctx context.Context) {
 		}
 		fresh[container.Name] = sample
 	}
+	return fresh
+}
+
+// add remembers samples, and forgets old ones. It returns how many averages the disk does not
+// have yet.
+func (r *Recorder) add(now time.Time, fresh use) int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.series == nil {
-		r.series = map[string][]Sample{}
+	// Somebody can also set the clock back.
+	if len(r.current) > 0 && !now.Truncate(averaged).Equal(r.started.Truncate(averaged)) {
+		r.finish()
+		forget(r.averages, now.Add(-Month), now)
+	}
+	if len(r.current) == 0 {
+		r.current, r.started = map[string]sum{}, now
+	}
+	forget(r.samples, now.Add(-Day), now)
+	if r.samples == nil {
+		r.samples = map[string][]Sample{}
 	}
 	for name, sample := range fresh {
-		r.series[name] = append(r.series[name], sample)
+		r.samples[name] = append(r.samples[name], sample)
+		r.current[name] = r.current[name].plus(sample)
 	}
-	for name, series := range r.series {
-		first := 0
-		for first < len(series) && now.Sub(series[first].Time) > keep {
+	return len(r.unsaved)
+}
+
+// forget removes the samples from before and after a time, and the series that have none any
+// more. Samples from the future come from a clock that was wrong.
+func forget(all map[string][]Sample, before, after time.Time) {
+	for name, series := range all {
+		first, end := 0, len(series)
+		for first < end && series[first].Time.Before(before) {
 			first++
 		}
-		if first == len(series) && err == nil {
-			delete(r.series, name)
-		} else if first > 0 {
+		for first < end && series[end-1].Time.After(after) {
+			end--
+		}
+		if first == end {
+			delete(all, name)
+		} else if first > 0 || end < len(series) {
 			// Copying lets go of the old ones.
-			r.series[name] = append([]Sample(nil), series[first:]...)
+			all[name] = append([]Sample(nil), series[first:end]...)
 		}
 	}
 }
 
-// Of returns the samples of a container, or of the node if name is empty, the oldest
-// first.
-func (r *Recorder) Of(name string) []Sample {
+// finish makes the average of the current samples.
+func (r *Recorder) finish() {
+	if len(r.current) == 0 {
+		return
+	}
+	average := record{At: r.started.Unix(), Use: map[string]measured{}}
+	for name, sum := range r.current {
+		sample := sum.average(r.started)
+		average.Use[name] = measured{sample.CPU, sample.Memory}
+	}
+	r.current = nil
+	r.remember(average)
+	r.unsaved = append(r.unsaved, average)
+}
+
+// remember adds an average to the series.
+func (r *Recorder) remember(average record) {
+	if r.averages == nil {
+		r.averages = map[string][]Sample{}
+	}
+	for name, used := range average.Use {
+		r.averages[name] = append(r.averages[name], Sample{time.Unix(average.At, 0), used.CPU, used.Memory})
+	}
+}
+
+// Of returns how much a container has used in the last time, or the node if name is empty, the
+// oldest first. Over more than a day, these are averages.
+func (r *Recorder) Of(name string, last time.Duration) []Sample {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return append([]Sample(nil), r.series[name]...)
+	samples, from := r.samples[name], time.Now().Add(-last)
+	if last > Day && len(samples) > 0 {
+		samples = samples[len(samples)-1:] // The use of now.
+	}
+	var found []Sample
+	for _, sample := range r.averages[name] {
+		// The agent forgets the samples of the day when it restarts, but not the averages.
+		if sample.Time.After(from) && (len(samples) == 0 || sample.Time.Before(samples[0].Time)) {
+			found = append(found, sample)
+		}
+	}
+	return append(found, samples...)
+}
+
+// Merge returns the average of each step of time, and the newest sample as it is. The steps do
+// not move with the time, so that a chart keeps its shape.
+func Merge(samples []Sample, step time.Duration) []Sample {
+	if len(samples) == 0 {
+		return nil
+	}
+	last := len(samples) - 1
+	var merged []Sample
+	var current sum
+	var started time.Time
+	for _, sample := range samples[:last] {
+		if current.number > 0 && !sample.Time.Truncate(step).Equal(started.Truncate(step)) {
+			merged, current = append(merged, current.average(started)), sum{}
+		}
+		if current.number == 0 {
+			started = sample.Time
+		}
+		current = current.plus(sample)
+	}
+	if current.number > 0 {
+		merged = append(merged, current.average(started))
+	}
+	return append(merged, samples[last])
 }

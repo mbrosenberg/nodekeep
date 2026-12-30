@@ -152,25 +152,17 @@ func isolation(confinement docker.Confinement) []*nodekeepv1.IsolationCheck {
 	return checks
 }
 
-// maxSamples is how many samples a chart can show.
+// maxSamples is about how many samples a chart can show.
 const maxSamples = 300
 
-// thinned returns every nth sample, and always the newest one.
-func thinned(samples []metrics.Sample) []metrics.Sample {
-	step := (len(samples) + maxSamples - 1) / maxSamples
-	if step <= 1 {
-		return samples
-	}
-	var kept []metrics.Sample
-	for i := (len(samples) - 1) % step; i < len(samples); i += step {
-		kept = append(kept, samples[i])
-	}
-	return kept
-}
-
 func (s *service) ListSamples(_ context.Context, req *connect.Request[nodekeepv1.ListSamplesRequest]) (*connect.Response[nodekeepv1.ListSamplesResponse], error) {
+	last := time.Duration(min(max(1, req.Msg.GetDays()), 30)) * metrics.Day
+	samples := s.Metrics.Of(req.Msg.GetContainer(), last)
+	if len(samples) > maxSamples {
+		samples = metrics.Merge(samples, last/maxSamples)
+	}
 	response := &nodekeepv1.ListSamplesResponse{}
-	for _, sample := range thinned(s.Metrics.Of(req.Msg.GetContainer())) {
+	for _, sample := range samples {
 		response.Samples = append(response.Samples, &nodekeepv1.Sample{Time: timestamppb.New(sample.Time), CpuPercent: sample.CPU, MemoryBytes: sample.Memory})
 	}
 	return connect.NewResponse(response), nil

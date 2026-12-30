@@ -214,6 +214,7 @@ The agent changes the settings of Debian through the programs that keep them, an
 | `/var/lib/nodekeep/data` | The data of the services |
 | `/var/lib/nodekeep/copies` | What a changed file of a volume was before, and the packages and settings from before a patch or a fix, for 30 days |
 | `/var/lib/nodekeep/update` | The programs and the database from before, during an update of Nodekeep |
+| `/var/lib/nodekeep/load.jsonl` | How busy the node and its containers were in the last 30 days. The agent writes averages over ten minutes, once an hour. |
 | `/var/lib/nodekeep/firewall.nft` | The rules of the firewall, if it is on |
 | `/var/cache/nodekeep` | What makes backups faster. It may be deleted. |
 | `/var/lib/nodekeep/scanner` | The scanner and its lists, about 2 GB. It downloads them again about once a day, so a disk or a durable card is better than a cheap one |

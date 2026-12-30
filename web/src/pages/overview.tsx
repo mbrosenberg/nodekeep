@@ -32,9 +32,7 @@ export function OverviewPage() {
       <RestartNote />
       <Strip />
       <Exposure />
-      <Section title="Load" note="Last 24 hours">
-        <Usage limit={node?.memoryBytes} />
-      </Section>
+      <Usage limit={node?.memoryBytes} />
       <Changes />
     </Page>
   )
