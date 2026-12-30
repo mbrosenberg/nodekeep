@@ -53,6 +53,9 @@ type Finding struct {
 	Details []string `json:"details,omitempty"`
 	// Blocked is why Nodekeep cannot fix it.
 	Blocked string `json:"blocked,omitempty"`
+	// Impossible tells that the node cannot fulfill the rule as it is, whatever the user does.
+	// Blocked says why.
+	Impossible bool `json:"impossible,omitempty"`
 	// Restart tells that it holds after the next restart of the node.
 	Restart bool `json:"restart,omitempty"`
 	// Failed tells that nobody knows whether it holds, because the check did not work.
@@ -166,6 +169,9 @@ func (d *Draft) add(changes ...Change) { d.Changes = append(d.Changes, changes..
 func (d *Draft) found(format string, args ...any) {
 	d.Details = append(d.Details, fmt.Sprintf(format, args...))
 }
+
+// impossible says why the node cannot fulfill the rule as it is.
+func (d *Draft) impossible(why string) { d.Blocked, d.Impossible = why, true }
 
 // own asks for a file that belongs to Nodekeep alone. Each rule has files of its own, so
 // that taking one back leaves the others alone.
