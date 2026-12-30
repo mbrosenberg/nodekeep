@@ -16,6 +16,7 @@ func TestParsePlace(t *testing.T) {
 		"sftp://backup@nas.example.net:2222/home/nodekeep": `server {host: "nas.example.net" port: 2222 user: "backup" path: "home/nodekeep"}`,
 		"sftp://backup@nas.example.net//srv/nodekeep":      `server {host: "nas.example.net" user: "backup" path: "/srv/nodekeep"}`,
 		"s3://s3.example.net/backups/home":                 `bucket {endpoint: "s3.example.net" name: "backups" region: "eu" path: "home"}`,
+		"s3+http://192.168.1.5:9000/backups":               `bucket {endpoint: "http://192.168.1.5:9000" name: "backups" region: "eu"}`,
 		"https://backup.example.net:8000/home":             `rest_url: "https://backup.example.net:8000/home"`,
 	} {
 		wanted := &nodekeepv1.BackupTarget{}

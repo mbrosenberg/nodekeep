@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -27,6 +28,10 @@ const (
 	// draftTag marks a backup of an app that has changed its files meanwhile. Only the next
 	// one, which is much faster after it, is good.
 	draftTag = "draft"
+
+	// markName is a file in a repository on this node. An app can see the folder around it, and
+	// its backup would otherwise contain all backups.
+	markName = ".nodekeep-backups"
 
 	queryTimeout = 5 * time.Minute
 	// Timeout bounds how long it takes to copy the files of an item.
@@ -167,6 +172,14 @@ func (r repository) prepare(ctx context.Context, dir, other string) error {
 	return r.addKey(ctx, dir, own)
 }
 
+// mark keeps a repository on this node out of all backups.
+func (r repository) mark() error {
+	if !filepath.IsAbs(r.address) {
+		return nil
+	}
+	return os.WriteFile(filepath.Join(r.address, markName), nil, 0o600)
+}
+
 var snapshotID = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // snapshot is a backup, as restic describes it.
@@ -228,9 +241,9 @@ func (r repository) size(ctx context.Context) (uint64, error) {
 }
 
 // save makes a backup of files and folders, and returns its ID. It leaves out paths that do
-// not exist.
+// not exist. With errIncomplete, there is a backup, but without some of the files.
 func (r repository) save(ctx context.Context, log Log, paths, excluded, tags []string, parent string) (string, error) {
-	args := []string{"backup", "--host", hostname}
+	args := []string{"backup", "--host", hostname, "--exclude-if-present", markName}
 	for _, tag := range tags {
 		args = append(args, "--tag", tag)
 	}
@@ -248,16 +261,17 @@ func (r repository) save(ctx context.Context, log Log, paths, excluded, tags []s
 		}
 	}
 	var m message
-	if err := r.locking(ctx, func() (err error) {
+	err := r.locking(ctx, func() (err error) {
 		m, err = r.stream(ctx, log, args...)
 		return err
-	}); err != nil {
+	})
+	if err != nil && !errors.Is(err, errIncomplete) {
 		return "", err
 	}
 	if !snapshotID.MatchString(m.Snapshot) {
-		return "", errAnswer
+		return "", cmp.Or(err, errAnswer)
 	}
-	return m.Snapshot, nil
+	return m.Snapshot, err
 }
 
 // pattern returns a pattern for exactly one path.
@@ -279,29 +293,51 @@ func (r repository) readAll(ctx context.Context, log Log, id string) error {
 // keep removes backups that are too old, and drafts. With clean, it also frees their space,
 // which takes a while.
 func (r repository) keep(ctx context.Context, log Log, drafts []string, clean bool) error {
+	calls := [][]string{{"--host", hostname, "--group-by", "tags", "--keep-within", "3d", "--keep-daily", "14", "--keep-weekly", "8", "--keep-monthly", "12"}}
 	if len(drafts) > 0 {
-		if err := r.forget(ctx, log, drafts...); err != nil {
+		calls = append(calls, drafts)
+	}
+	for _, args := range calls {
+		if kept, err := r.remove(ctx, args...); err != nil {
 			return err
+		} else if kept {
+			log.Log(stay)
+			return nil
 		}
 	}
-	args := []string{"--host", hostname, "--group-by", "tags", "--keep-within", "3d", "--keep-daily", "14", "--keep-weekly", "8", "--keep-monthly", "12"}
-	if clean {
-		log.Log("Free the space of old backups")
-		args = append(args, "--prune")
+	if !clean {
+		return nil
 	}
-	return r.forget(ctx, log, args...)
+	// With "forget --prune", restic frees nothing unless that very call removes a backup.
+	log.Log("Free the space of old backups")
+	return r.locking(ctx, func() error {
+		_, err := r.runner.Output(ctx, r.command(Timeout, "prune"))
+		return explain(err)
+	})
 }
 
-func (r repository) forget(ctx context.Context, log Log, args ...string) error {
-	return r.locking(ctx, func() error {
+const stay = "The place does not let this node remove old backups, so they stay."
+
+// forget removes backups by their IDs, if the place lets it.
+func (r repository) forget(ctx context.Context, log Log, ids ...string) error {
+	kept, err := r.remove(ctx, ids...)
+	if kept {
+		log.Log(stay)
+	}
+	return err
+}
+
+// remove removes backups from the list. kept tells that the place does not allow it.
+func (r repository) remove(ctx context.Context, args ...string) (kept bool, err error) {
+	err = r.locking(ctx, func() error {
 		_, err := r.runner.Output(ctx, r.command(Timeout, append([]string{"forget"}, args...)...))
 		// A REST server can keep everything. Before 0.19, restic did not say so.
-		if command.ExitCode(err) == 3 {
-			log.Log("The place does not let this node remove old backups, so they stay.")
+		if kept = command.ExitCode(err) == 3; kept {
 			return nil
 		}
 		return explain(err)
 	})
+	return kept, err
 }
 
 // locking does something that waits for no other program. If one has ended too early, it has
@@ -328,8 +364,9 @@ func (r repository) addKey(ctx context.Context, dir, key string) error {
 }
 
 // restore writes a file or a folder of a backup to another place, and compares the result.
-// Unless more is set, files that the backup does not have are gone afterwards.
-func (r repository) restore(ctx context.Context, log Log, id, from, to string, more bool) error {
+// Unless more is set, files that the backup does not have are gone afterwards. It leaves out
+// the paths in excluded, which only works if the place has another name.
+func (r repository) restore(ctx context.Context, log Log, id, from, to string, more bool, excluded ...string) error {
 	args := []string{"--no-lock", "restore", "--verify"}
 	if !more {
 		args = append(args, "--delete")
@@ -338,6 +375,9 @@ func (r repository) restore(ctx context.Context, log Log, id, from, to string, m
 		// Only what is within the target gets its owner and its permissions back.
 		args = append(args, "--include", "/"+pattern(filepath.Base(from)), "--target", filepath.Dir(to), id+":"+filepath.Dir(from))
 	} else {
+		for _, path := range excluded {
+			args = append(args, "--exclude", pattern(path))
+		}
 		args = append(args, "--target", to, id+":"+from)
 	}
 	_, err := r.stream(ctx, log, args...)

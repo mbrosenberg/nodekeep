@@ -171,6 +171,57 @@ func TestRestoreThatFails(t *testing.T) {
 	if run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || read(photo) != "today" {
 		t.Errorf("run = %v, and the file has %q", run, read(photo))
 	}
+	// If the undo did not work either, this one would have the data of today.
+	if saved := b.saved("photos"); len(saved) != 2 || !saved[0].GetBeforeChange() {
+		t.Errorf("backups = %v", saved)
+	}
+}
+
+// TestRestoreLeavesDataOfOthers restores an app that also sees the volume of another one.
+func TestRestoreLeavesDataOfOthers(t *testing.T) {
+	s, b, _ := withBackups(t)
+	app := b.app("photos")
+	compose := strings.Replace(app.GetCompose(), "data:/var/lib/postgresql", "data:/var/lib/postgresql, other:/other", 1)
+	compose = strings.Replace(compose, "volumes:\n  data:", "volumes:\n  other: {external: true, name: recipes_data}\n  data:", 1)
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_EditApp{EditApp: &nodekeepv1.EditApp{Name: "photos", Version: app.GetVersion(), Compose: compose}}})
+	b.must(backUp("photos"))
+	recipes := filepath.Join(s.Engine.Folder("recipes_data"), "recipes.db")
+	write(t, recipes, "newer")
+	plan := b.plan(restoreApp(b.saved("photos")[0].GetId(), false))
+	if !slices.ContainsFunc(plan.GetWarnings(), func(warning string) bool { return strings.Contains(warning, "recipes_data stays as it is") }) {
+		t.Errorf("warnings = %q", plan.GetWarnings())
+	}
+	if run := b.confirm(plan); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED || read(recipes) != "newer" {
+		t.Errorf("run = %v, and the other app has %q", run, read(recipes))
+	}
+}
+
+// TestUnnamedVolume finds data that no backup has.
+func TestUnnamedVolume(t *testing.T) {
+	s, b, _ := withBackups(t)
+	s.Engine.Attach("photos-db", strings.Repeat("4f", 32))
+	parts, err := b.api.GetBackupParts(t.Context(), connect.NewRequest(&nodekeepv1.GetBackupPartsRequest{App: "photos"}))
+	if err != nil || len(parts.Msg.GetParts()) != 2 || parts.Msg.GetParts()[1].GetProblem() == "" {
+		t.Errorf("parts = %v, %v", parts, err)
+	}
+	b.must(backUp("photos"))
+	plan := b.plan(restoreApp(b.saved("photos")[0].GetId(), false))
+	if !slices.ContainsFunc(plan.GetWarnings(), func(warning string) bool { return strings.HasPrefix(warning, "photos-db keeps data") }) {
+		t.Errorf("warnings = %q", plan.GetWarnings())
+	}
+}
+
+// TestForgetRemovedApp gives the name of an app that is gone with its data to another one.
+func TestForgetRemovedApp(t *testing.T) {
+	_, b, _ := withBackups(t)
+	b.must(backUp("photos"))
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_SkipBackupParts{SkipBackupParts: &nodekeepv1.SkipBackupParts{App: "photos", Parts: []string{"photos_data"}}}})
+	b.must(removeApp("photos", true))
+	b.must(restoreApp(b.saved("photos")[0].GetId(), false))
+	parts, err := b.api.GetBackupParts(t.Context(), connect.NewRequest(&nodekeepv1.GetBackupPartsRequest{App: "photos"}))
+	if err != nil || len(parts.Msg.GetParts()) != 1 || parts.Msg.GetParts()[0].GetSkipped() {
+		t.Errorf("parts = %v, %v", parts, err)
+	}
 }
 
 func TestRestoreBeside(t *testing.T) {
@@ -190,6 +241,19 @@ func TestRestoreBeside(t *testing.T) {
 	if s.Engine.Find("photos-web") == nil || s.Engine.Find("photos-restored-web-1") != nil {
 		t.Error("the undo has not removed the copy alone")
 	}
+}
+
+// TestRestoreBesideSharedFiles refuses to start a second app with the files of the first one.
+func TestRestoreBesideSharedFiles(t *testing.T) {
+	_, b, _ := withBackups(t)
+	app := b.app("photos")
+	compose := strings.TrimRight(app.GetCompose(), "\n")
+	if !strings.HasSuffix(compose, "volumes:\n  data:") {
+		t.Fatalf("the file is\n%s", compose)
+	}
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_EditApp{EditApp: &nodekeepv1.EditApp{Name: "photos", Version: app.GetVersion(), Compose: compose + " {driver_opts: {type: none, o: bind, device: /srv/photos}}"}}})
+	b.must(backUp("photos"))
+	b.refused(restoreApp(b.saved("photos")[0].GetId(), true))
 }
 
 func TestRestoreRemovedApp(t *testing.T) {
@@ -219,6 +283,34 @@ func TestBackupLeavesOutParts(t *testing.T) {
 	b.confirm(plan)
 	if read(photo) != "today" {
 		t.Errorf("the file has %q", read(photo))
+	}
+}
+
+// TestRestoreReplacesLeftOutPart brings back a volume that the user does not back up any more.
+func TestRestoreReplacesLeftOutPart(t *testing.T) {
+	_, b, photo := withBackups(t)
+	b.must(backUp("photos"))
+	id := b.saved("photos")[0].GetId()
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_SkipBackupParts{SkipBackupParts: &nodekeepv1.SkipBackupParts{App: "photos", Parts: []string{"photos_data"}}}})
+	write(t, photo, "today")
+	run := b.must(restoreApp(id, false))
+	if read(photo) != "12 pictures\n" {
+		t.Errorf("after the restoration, the file has %q", read(photo))
+	}
+	b.undo(run)
+	if read(photo) != "today" {
+		t.Errorf("after the undo, the file has %q", read(photo))
+	}
+}
+
+func TestRestoreWarnsOfWhatIsLeft(t *testing.T) {
+	_, b, photo := withBackups(t)
+	b.must(backUp("photos"))
+	write(t, photo, "today")
+	b.must(removeApp("photos", false))
+	plan := b.plan(restoreApp(b.saved("photos")[0].GetId(), false))
+	if !slices.ContainsFunc(plan.GetWarnings(), func(warning string) bool { return strings.Contains(warning, "the volume photos_data") }) {
+		t.Errorf("warnings = %q", plan.GetWarnings())
 	}
 }
 
@@ -283,7 +375,8 @@ func TestRestoreNode(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s.Vault.Set("apps/photos", map[string]string{"DB_PASSWORD": "fake-password"})
+	// The secrets of the node can be from another moment than the backup of the app.
+	s.Vault.Set("apps/photos", map[string]string{"DB_PASSWORD": "another"})
 	b = open(t, s, fake.Alex)
 	if err := s.AsRoot(t.Context(), &nodekeepv1.Change{Change: &nodekeepv1.Change_RestoreNode{RestoreNode: &nodekeepv1.RestoreNode{Source: &nodekeepv1.SetBackupTarget{Target: onDisk("nodekeep"), RecoveryKey: "fake-recovery-key"}}}}); err != nil {
 		t.Fatal(err)
@@ -291,6 +384,9 @@ func TestRestoreNode(t *testing.T) {
 	b.visit("/auth/login")
 	if read(photo) != "24 pictures" || b.app("photos").GetTitle() != "Photos" || len(b.saved("@node")) != 1 {
 		t.Errorf("the file has %q, and the backups are %v", read(photo), b.backups())
+	}
+	if got := s.Vault.Get("apps/photos")["DB_PASSWORD"]; got != "fake-password" {
+		t.Errorf("the password is %q", got)
 	}
 	if _, err := s.Store.VerifyAudit(t.Context()); err != nil {
 		t.Error(err)

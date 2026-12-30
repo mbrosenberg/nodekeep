@@ -22,6 +22,7 @@ const places = `Where the backups are:
   disk:UUID/nodekeep                     a folder on a disk that is not mounted
   sftp://backup@nas.example.net/nodekeep a folder on a server
   s3://s3.example.net/BUCKET/nodekeep    a bucket
+  s3+http://192.168.1.5:9000/BUCKET      a bucket without encryption on the way
   https://backup.example.net:8000/home   a REST server of restic
 `
 
@@ -113,9 +114,13 @@ func parsePlace(place, region string) (*nodekeepv1.BackupTarget, error) {
 		return &nodekeepv1.BackupTarget{Place: &nodekeepv1.BackupTarget_Server{Server: &nodekeepv1.BackupServer{
 			Host: address.Hostname(), Port: int32(port), User: address.User.Username(), Path: strings.TrimPrefix(address.Path, "/"),
 		}}}, nil
-	case "s3":
+	case "s3", "s3+http":
+		endpoint := address.Host
+		if address.Scheme == "s3+http" {
+			endpoint = "http://" + endpoint
+		}
 		name, path, _ := strings.Cut(strings.TrimPrefix(address.Path, "/"), "/")
-		return &nodekeepv1.BackupTarget{Place: &nodekeepv1.BackupTarget_Bucket{Bucket: &nodekeepv1.BackupBucket{Endpoint: address.Host, Name: name, Region: region, Path: path}}}, nil
+		return &nodekeepv1.BackupTarget{Place: &nodekeepv1.BackupTarget_Bucket{Bucket: &nodekeepv1.BackupBucket{Endpoint: endpoint, Name: name, Region: region, Path: path}}}, nil
 	case "https", "http":
 		return &nodekeepv1.BackupTarget{Place: &nodekeepv1.BackupTarget_RestUrl{RestUrl: place}}, nil
 	}

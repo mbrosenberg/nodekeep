@@ -35,7 +35,9 @@ export function BackupTargetForm({ target }: { target?: BackupTarget }) {
 
 function TargetForm({ target, options: { disks, publicKey } }: { target?: BackupTarget; options: GetBackupOptionsResponse }) {
   const place = target?.place
-  const [kind, setKind] = useState<Kind>(kindOf(place) ?? (disks.length > 0 ? 'disk' : 'server'))
+  const current = kindOf(place)
+  // Without a disk, there is nothing to choose, also if the backups went to one before.
+  const [kind, setKind] = useState<Kind>(current && (current !== 'disk' || disks.length > 0) ? current : disks.length > 0 ? 'disk' : 'server')
   const [folder, setFolder] = useState(place?.case === 'folder' ? place.value : create(BackupFolderSchema, { disk: disks[0]?.id, path: '/nodekeep' }))
   const [server, setServer] = useState(place?.case === 'server' ? place.value : create(BackupServerSchema, { port: 22, path: 'nodekeep' }))
   const [bucket, setBucket] = useState(place?.case === 'bucket' ? place.value : create(BackupBucketSchema))
@@ -44,11 +46,13 @@ function TargetForm({ target, options: { disks, publicKey } }: { target?: Backup
   const [password, setPassword] = useState('')
   const [recoveryKey, setRecoveryKey] = useState('')
   const propose = usePropose()
+  // The list shows its first disk if the one of the target is not connected, or is none.
+  const disk = disks.some(({ id }) => id === folder.disk) ? folder.disk : (disks[0]?.id ?? '')
 
   const save = (event: FormEvent) => {
     event.preventDefault()
     const places = {
-      disk: { case: 'folder', value: folder },
+      disk: { case: 'folder', value: { ...folder, disk } },
       folder: { case: 'folder', value: { ...folder, disk: '' } },
       server: { case: 'server', value: server },
       bucket: { case: 'bucket', value: bucket },
@@ -56,7 +60,7 @@ function TargetForm({ target, options: { disks, publicKey } }: { target?: Backup
     } as const
     propose.mutate({ case: 'setBackupTarget', value: { target: { place: places[kind] }, user, password, recoveryKey } })
   }
-  const known = kindOf(place) === kind
+  const known = current === kind
   const keep = known ? 'Leave it empty to keep the one of today.' : 'OpenBao keeps it.'
   return (
     <form onSubmit={save} className="flex max-w-3xl flex-col gap-6">
@@ -78,7 +82,7 @@ function TargetForm({ target, options: { disks, publicKey } }: { target?: Backup
         <Fields>
           {kind === 'disk' && (
             <>
-              <SelectField title="Disk" value={folder.disk} onChange={(disk) => setFolder({ ...folder, disk })} options={disks.map(({ id, title, sizeBytes }) => [id, `${title}, ${bytes(sizeBytes)}`])} />
+              <SelectField title="Disk" value={disk} onChange={(disk) => setFolder({ ...folder, disk })} options={disks.map(({ id, title, sizeBytes }) => [id, `${title}, ${bytes(sizeBytes)}`])} />
               <TextField title="Folder" value={folder.path} onChange={(path) => setFolder({ ...folder, path })} required />
             </>
           )}

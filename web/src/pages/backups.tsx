@@ -77,12 +77,14 @@ function Summary({ backups: { items, problem } }: { backups: GetBackupsResponse 
   const all = items.flatMap((item) => item.backups.map((backup) => ({ ...backup, title: item.title })))
   const newest = latest(all, (backup) => backup.createTime)
   const tested = latest(all, (backup) => backup.testTime)
+  // The test of one item says nothing about the others.
+  const broken = items.map((item) => ({ title: item.title, problem: latest(item.backups, (backup) => backup.testTime)?.testProblem })).find((item) => item.problem)
   const failed = items.filter((item) => item.problem)
   const missing = items.filter((item) => item.present && item.backups.length === 0)
   const action = <ChangeButton word="Back up" subject="everything" change={{ case: 'backUp', value: {} }} quiet={newest !== undefined} />
   if (problem) return <Note title="The place with the backups does not answer" action={action}>{problem}</Note>
   if (failed.length > 0) return <Note title={`The last backup of ${failed.map((item) => item.title).join(', ')} has failed`} action={action} />
-  if (tested?.testProblem) return <Note title={`The backup of ${tested.title} cannot be restored`} action={action}>{tested.testProblem}</Note>
+  if (broken) return <Note title={`The backup of ${broken.title} cannot be restored`} action={action}>{broken.problem}</Note>
   if (!newest?.createTime) return <Note tone="high" title="There is no backup yet" action={action} />
   if (missing.length > 0) return <Note tone="high" title={`There is no backup of ${missing.map((item) => item.title).join(', ')} yet`} action={action} />
   return (

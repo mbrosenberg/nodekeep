@@ -119,13 +119,14 @@ func (b *Backups) test(ctx context.Context, r repository, backup Backup, log Log
 		return err
 	}
 	log.Log("Restore " + text.Size(backup.Size) + " for a test")
-	if err := r.restore(ctx, log, backup.ID, "/", dir, false); err != nil {
+	// The record has secrets, which never reach the disk.
+	if err := r.restore(ctx, log, backup.ID, "/", dir, false, b.recordFile()); err != nil {
 		return err
 	}
 	if backup.Item == Node {
 		return store.Check(ctx, filepath.Join(dir, b.nodeDatabase()))
 	}
-	data, err := os.ReadFile(filepath.Join(dir, b.recordFile()))
+	data, err := r.read(ctx, backup.ID, b.recordFile())
 	if err != nil {
 		return err
 	}
@@ -150,8 +151,11 @@ func (b *Backups) RestoreNode(ctx context.Context, target Target, login Login, k
 	if err := b.Platform.SetRecoveryKey(key); err != nil {
 		return err
 	}
+	opened := false
 	defer func() {
-		if err != nil { // Another attempt may have another key.
+		// Another attempt may have another key. But if this one is right, the node needs it for
+		// what is back already.
+		if err != nil && !opened {
 			err = errors.Join(err, b.Platform.SetRecoveryKey(""))
 		}
 	}()
@@ -166,6 +170,7 @@ func (b *Backups) RestoreNode(ctx context.Context, target Target, login Login, k
 		if i < 0 {
 			return fault.New("There is no backup of a node.")
 		}
+		opened = true
 		log.Log("The backup is from " + text.When(backups[i].At))
 		defer os.RemoveAll(filepath.Dir(b.nodeDatabase()))
 		if err := os.MkdirAll(filepath.Dir(b.nodeDatabase()), 0o700); err != nil {

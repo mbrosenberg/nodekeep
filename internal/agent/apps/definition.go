@@ -55,6 +55,9 @@ type Volume struct {
 	Key, Name string
 	// External tells that Compose does not make it.
 	External bool
+	// Placed tells that the file says where its data is, such as in a folder or on a server.
+	// Another volume with the same options has the same data.
+	Placed bool
 }
 
 // Folder is a folder or a file of the node that a service sees.
@@ -269,7 +272,7 @@ func define(app string, data []byte, dir string, protected []string) (Definition
 			if volume.Type == "volume" && volume.Source != "" {
 				source := file.Volumes[volume.Source]
 				folders = mounted(source.DriverOpts)
-				d.addVolume(Volume{Key: volume.Source, Name: source.Name, External: source.External})
+				d.addVolume(Volume{Key: volume.Source, Name: source.Name, External: source.External, Placed: len(source.DriverOpts) > 0})
 				if owner, _, ok := strings.Cut(source.Name, "_"); ok && owner != app {
 					warn("uses the data of %s, in the volume %s", owner, source.Name)
 				}

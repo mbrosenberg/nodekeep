@@ -128,7 +128,7 @@ export function Button({ word, submit, label, onClick, disabled, pressed, quiet,
 /** A link inside Nodekeep that looks like a button. */
 export function ButtonLink({ word, label, quiet, className = '', ...link }: { word: Word; label?: string; quiet?: boolean; className?: string } & LinkProps) {
   return (
-    <Link {...link} aria-label={label} className={lookOf(word, className, quiet)}>
+    <Link aria-label={label} {...link} className={lookOf(word, className, quiet)}>
       <Face word={word} />
     </Link>
   )

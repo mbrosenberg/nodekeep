@@ -41,8 +41,8 @@ type Folder struct {
 	Disk string `json:"disk,omitempty"`
 	Name string `json:"name,omitempty"`
 	Path string `json:"path"`
-	// Apart tells that the folder is on another file system than the root of the node. If it
-	// is not there, nobody may fill the disk of the node instead.
+	// Apart tells that the folder is on another file system than the node itself. If it is not
+	// there, nobody may fill the disk of the node instead.
 	Apart bool `json:"apart,omitempty"`
 }
 
@@ -52,8 +52,9 @@ type Server struct {
 	Port int    `json:"port"`
 	User string `json:"user"`
 	Path string `json:"path"`
-	// Keys are those of the server, as "ssh-keyscan" writes them.
-	Keys []string `json:"keys"`
+	// Key is that of the server, as "ssh-keyscan" writes it. The user has seen its short form,
+	// so no other key counts.
+	Key string `json:"key"`
 }
 
 // Bucket is one of a storage that speaks the protocol of Amazon S3.
@@ -215,33 +216,40 @@ func privateKey(key ed25519.PrivateKey) []byte {
 	return pem.EncodeToMemory(&pem.Block{Type: "OPENSSH PRIVATE KEY", Bytes: data})
 }
 
-// readServerKeys asks a server for its keys. Later, no other server can pretend to be it.
-func readServerKeys(ctx context.Context, runner command.Runner, s *Server) error {
+// readServerKey asks a server for its best key. Later, no other server can pretend to be it.
+func readServerKey(ctx context.Context, runner command.Runner, s *Server) error {
 	output, err := runner.Output(ctx, command.Command{Args: []string{"ssh-keyscan", "-T", "10", "-p", strconv.Itoa(s.Port), "--", s.Host}, Timeout: 30 * time.Second})
 	if errors.Is(err, command.ErrNotInstalled) {
 		return err
 	}
-	s.Keys = nil
+	s.Key = ""
+	best := 0
 	for line := range strings.Lines(string(output)) {
-		if fields := strings.Fields(line); len(fields) == 3 && !strings.HasPrefix(line, "#") {
-			s.Keys = append(s.Keys, strings.Join(fields, " "))
+		fields := strings.Fields(line)
+		if len(fields) != 3 || strings.HasPrefix(line, "#") {
+			continue
+		}
+		rank := 1
+		switch {
+		case fields[1] == keyType:
+			rank = 3
+		case strings.HasPrefix(fields[1], "ecdsa-"):
+			rank = 2
+		}
+		if rank > best {
+			s.Key, best = strings.Join(fields, " "), rank
 		}
 	}
-	if len(s.Keys) == 0 {
+	if s.Key == "" {
 		return fault.Newf("%s does not answer to SSH on port %d.", s.Host, s.Port)
 	}
 	return nil
 }
 
-// Fingerprint returns the short form of a key of the server, which it can show too.
+// Fingerprint returns the short form of the key of the server, which it can show too.
 func (s *Server) Fingerprint() string {
-	for _, line := range s.Keys {
-		fields := strings.Fields(line)
-		if data, err := base64.StdEncoding.DecodeString(fields[2]); err == nil && (fields[1] == keyType || len(s.Keys) == 1) {
-			return system.Fingerprint(data)
-		}
-	}
-	return ""
+	data, _ := base64.StdEncoding.DecodeString(s.Key[strings.LastIndex(s.Key, " ")+1:])
+	return system.Fingerprint(data)
 }
 
 // open makes a target ready for restic. close has to be called in any case, also after an
@@ -283,7 +291,7 @@ func (b *Backups) open(ctx context.Context, target *Target, login Login) (_ repo
 		s, file, known := target.Server, filepath.Join(dir, "key"), filepath.Join(dir, "known")
 		r.address = fmt.Sprintf("sftp://%s@%s/%s", s.User, net.JoinHostPort(s.Host, strconv.Itoa(s.Port)), s.Path)
 		r.options = []string{"--option", "sftp.args=-i " + file + " -o UserKnownHostsFile=" + known + " -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=30"}
-		return r, close, errors.Join(os.WriteFile(file, privateKey(key), 0o600), os.WriteFile(known, []byte(strings.Join(s.Keys, "\n")+"\n"), 0o600))
+		return r, close, errors.Join(os.WriteFile(file, privateKey(key), 0o600), os.WriteFile(known, []byte(s.Key+"\n"), 0o600))
 	case target.Bucket != nil:
 		r.address = "s3:" + target.Bucket.Endpoint + "/" + path.Join(target.Bucket.Name, target.Bucket.Path)
 		r.env = append(r.env, "AWS_ACCESS_KEY_ID="+login.User, "AWS_SECRET_ACCESS_KEY="+login.Password, "AWS_DEFAULT_REGION="+target.Bucket.Region)
@@ -348,13 +356,17 @@ func (b *Backups) removeLeftovers(ctx context.Context) error {
 	return err
 }
 
-// apart reports whether a folder is on another file system than the data of the node.
+// apart reports whether a folder is on another file system than the system and the data of the
+// node, which can have one each.
 func (b *Backups) apart(folder string) (bool, error) {
 	for { // The folder may not exist yet.
 		if _, err := os.Stat(folder); err == nil || folder == "/" {
 			break
 		}
 		folder = filepath.Dir(folder)
+	}
+	if other, err := host.OnOtherDisk(folder, "/"); err != nil || !other {
+		return false, err
 	}
 	return host.OnOtherDisk(folder, b.Platform.Dir)
 }

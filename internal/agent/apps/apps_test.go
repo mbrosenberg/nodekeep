@@ -269,18 +269,19 @@ func TestDefineData(t *testing.T) {
 	_, got, err := a.Define(t.Context(), "links", `services:
   web:
     image: a:1
-    volumes: [data:/data, old:/old, ./own:/own, /srv/media:/media, /srv/books:/books:ro, /etc:/etc]
+    volumes: [data:/data, old:/old, disk:/disk, ./own:/own, /srv/media:/media, /srv/books:/books:ro, /etc:/etc]
   worker:
     image: a:1
     volumes: [data:/data, /srv/media:/media:ro]
 volumes:
   data:
   old: {external: true, name: archive}
+  disk: {driver_opts: {type: none, o: bind, device: /srv/disk}}
 `, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []Volume{{Key: "data", Name: "links_data"}, {Key: "old", Name: "archive", External: true}}; !slices.Equal(got.Volumes, want) {
+	if want := []Volume{{Key: "data", Name: "links_data"}, {Key: "disk", Name: "links_disk", Placed: true}, {Key: "old", Name: "archive", External: true}}; !slices.Equal(got.Volumes, want) {
 		t.Errorf("volumes = %+v", got.Volumes)
 	}
 	if want := []Folder{{Path: "/etc", System: true}, {Path: "/srv/books", ReadOnly: true}, {Path: "/srv/media"}}; !slices.Equal(got.Folders, want) {

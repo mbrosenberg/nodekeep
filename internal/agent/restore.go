@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
 	"github.com/mbrosenberg/nodekeep/internal/agent/backup"
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
+	"github.com/mbrosenberg/nodekeep/internal/agent/compose"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
@@ -30,8 +32,36 @@ type restoration struct {
 	definition apps.Definition
 }
 
+// has reports whether the backup contains a volume of the app.
+func (r restoration) has(volume apps.Volume) bool {
+	return slices.ContainsFunc(r.record.Volumes, func(v backup.Volume) bool { return v.Key == volume.Key })
+}
+
+// usedByOthers returns the volumes in a backup that do not belong to the app itself, and that
+// other containers use right now. Their data must not change under them.
+func (s *service) usedByOthers(ctx context.Context, r restoration) ([]string, error) {
+	containers, err := s.Docker.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var used []string
+	for _, volume := range r.definition.Volumes {
+		own := !volume.External && strings.HasPrefix(volume.Name, r.name+"_")
+		if !own && r.has(volume) && slices.ContainsFunc(containers, func(c docker.Container) bool {
+			return c.Stack != r.name && slices.Contains([]string{"running", "paused", "restarting"}, c.State) && slices.Contains(c.Volumes, volume.Name)
+		}) {
+			used = append(used, volume.Name)
+		}
+	}
+	return used, nil
+}
+
 // copiesOf returns where the files of a backup belong.
-func (s *service) copiesOf(ctx context.Context, r restoration) ([]backup.Copy, error) {
+func (s *service) copiesOf(ctx context.Context, r restoration, run *change.Run) ([]backup.Copy, error) {
+	used, err := s.usedByOthers(ctx, r)
+	if err != nil {
+		return nil, err
+	}
 	var copies []backup.Copy
 	if r.record.Dir != "" {
 		copies = append(copies, backup.Copy{From: r.record.Dir, To: s.Platform.Compose.Path(r.name)})
@@ -39,6 +69,10 @@ func (s *service) copiesOf(ctx context.Context, r restoration) ([]backup.Copy, e
 	for _, volume := range r.definition.Volumes {
 		i := slices.IndexFunc(r.record.Volumes, func(v backup.Volume) bool { return v.Key == volume.Key })
 		if i < 0 {
+			continue
+		}
+		if slices.Contains(used, volume.Name) {
+			run.Log(staysInUse(volume.Name))
 			continue
 		}
 		var labels map[string]string
@@ -64,8 +98,12 @@ func (s *service) copiesOf(ctx context.Context, r restoration) ([]backup.Copy, e
 	return copies, nil
 }
 
+func staysInUse(volume string) string {
+	return "The volume " + volume + " stays as it is, because containers outside of the app use it."
+}
+
 func (s *service) restoreFiles(ctx context.Context, r restoration, run *change.Run) error {
-	copies, err := s.copiesOf(ctx, r)
+	copies, err := s.copiesOf(ctx, r, run)
 	if err != nil {
 		return err
 	}
@@ -109,11 +147,37 @@ func (s *service) planRestoreApp(ctx context.Context, user store.User, c *nodeke
 func missingParts(r restoration, otherwise string) []string {
 	var warnings []string
 	for _, volume := range r.definition.Volumes {
-		if !slices.ContainsFunc(r.record.Volumes, func(v backup.Volume) bool { return v.Key == volume.Key }) {
+		if !r.has(volume) {
 			warnings = append(warnings, "The backup does not have the volume "+volume.Name+". "+otherwise)
 		}
 	}
 	return warnings
+}
+
+// leftBehind returns what a removed app has left on the node, and the backup replaces.
+func (s *service) leftBehind(ctx context.Context, r restoration, used []string) ([]string, error) {
+	var left []string
+	for _, volume := range r.definition.Volumes {
+		if !r.has(volume) || slices.Contains(used, volume.Name) {
+			continue
+		}
+		if _, err := s.Docker.Volume(ctx, volume.Name); err == nil {
+			left = append(left, "the volume "+volume.Name)
+		} else if !errors.Is(err, docker.ErrNotFound) {
+			return nil, err
+		}
+	}
+	dir := s.Platform.Compose.Path(r.name)
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		err = nil
+	}
+	if r.record.Dir != "" && slices.ContainsFunc(entries, func(entry os.DirEntry) bool {
+		return !slices.Contains([]string{compose.FileName, compose.OverrideName}, entry.Name())
+	}) {
+		left = append(left, "the files in "+dir)
+	}
+	return left, err
 }
 
 func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan *change.Plan, r restoration, at time.Time) (*change.Plan, error) {
@@ -133,20 +197,50 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 	plan.Title = "Restore " + title + " from " + text.When(at)
 	plan.Locks = append(plan.Locks, workloadLock(r.name))
 	plan.Warnings = append(missingParts(r, "It stays as it is."), r.definition.Warnings...)
+	used, err := s.usedByOthers(ctx, r)
+	if err != nil {
+		return nil, err
+	}
+	for _, volume := range used {
+		plan.Warnings = append(plan.Warnings, staysInUse(volume))
+	}
 	plan.Summary = title + " is as it was on " + text.When(at) + "."
 	plan.OnFailure = "Nodekeep stops the app again."
 	safety := ""
-	if present {
+	if !present {
+		left, err := s.leftBehind(ctx, r, used)
+		if err != nil {
+			return nil, err
+		}
+		if len(left) > 0 {
+			plan.Warnings = append([]string{title + " has left something behind: " + strings.Join(left, ", ") + ". The backup replaces it, and nobody can bring it back."}, plan.Warnings...)
+		}
+	} else {
+		// What the backup replaces has to be in the new one, also if the user usually leaves it out.
+		replaced := slices.Clone(r.record.Folders)
+		for _, volume := range r.definition.Volumes {
+			if r.has(volume) {
+				replaced = append(replaced, volume.Name)
+			}
+		}
+		unnamed, err := s.Backups.Unnamed(ctx, r.name)
+		if err != nil {
+			return nil, err
+		}
+		for _, container := range unnamed {
+			plan.Warnings = append([]string{container + " keeps data in a volume without a name, which is in no backup. It starts with an empty one, also after an undo."}, plan.Warnings...)
+		}
 		plan.Downtime = title + " is not reachable until its data is back."
 		plan.OnFailure = "Nodekeep brings back the app as it is now."
 		plan.Lines = limited(text.Diff(before.Compose, r.app.Compose))
 		plan.Warnings = append([]string{"What " + title + " has stored since then is gone afterwards. Nodekeep backs it up first."}, plan.Warnings...)
 		plan.Steps = append(plan.Steps, change.Step{Title: "Back up " + title + " as it is now", Do: func(ctx context.Context, run *change.Run) error {
-			if safety, err = s.Backups.Save(ctx, r.name, true, run); err != nil {
+			if safety, err = s.Backups.Save(ctx, r.name, true, run, replaced...); err != nil {
 				return err
 			}
 			run.SetUndo(&nodekeepv1.Change{Change: &nodekeepv1.Change_RestoreApp{RestoreApp: &nodekeepv1.RestoreApp{Id: safety}}})
-			return nil
+			// If the rest does not work, the user has to find it.
+			return s.readBackupsStep().Do(ctx, run)
 		}})
 	}
 	bringBack := s.appSecretsStep("Bring back its secrets", r.name, secrets, r.record.Secrets)
@@ -188,10 +282,9 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 	}, Undo: func(ctx context.Context, run *change.Run) error {
 		return s.Platform.Compose.Down(ctx, r.name, false, run.Log)
 	}}
-	save := change.Step{Title: "Save the app", Do: func(ctx context.Context, _ *change.Run) error {
-		return s.Apps.Save(ctx, user.Actor(), r.name, r.app)
-	}}
+	save := s.saveRestoredStep(user, r)
 	if present {
+		save.Undo = func(ctx context.Context, _ *change.Run) error { return s.Apps.Save(ctx, user.Actor(), r.name, before) }
 		plan.Steps = append(plan.Steps, start, save)
 	} else {
 		plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveApp{RemoveApp: &nodekeepv1.RemoveApp{Name: r.name}}}
@@ -220,8 +313,24 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 	return plan, nil
 }
 
+// saveRestoredStep adds an app to the list that has come back.
+func (s *service) saveRestoredStep(user store.User, r restoration) change.Step {
+	return change.Step{Title: "Save the app", Do: func(ctx context.Context, _ *change.Run) error {
+		return s.Apps.Save(ctx, user.Actor(), r.name, r.app)
+	}, Undo: func(ctx context.Context, _ *change.Run) error {
+		return store.Remove(ctx, s.Store, user.Actor(), platform.KindApp, r.name)
+	}}
+}
+
+// readBackupsStep comes after a restoration, which has worked even if the place with the
+// backups does not answer any more.
 func (s *service) readBackupsStep() change.Step {
-	return change.Step{Title: "Look which backups are there", Do: func(ctx context.Context, _ *change.Run) error { return s.Backups.Refresh(ctx) }}
+	return change.Step{Title: "Look which backups are there", Do: func(ctx context.Context, run *change.Run) error {
+		if err := s.Backups.Refresh(ctx); err != nil {
+			run.Warn("The list of backups is not up to date. " + text.Sentence(err.Error()))
+		}
+		return nil
+	}}
 }
 
 // addAddresses plans the addresses of an app that comes back. Something else can have one of
@@ -247,6 +356,11 @@ func (s *service) planRestoreBeside(ctx context.Context, user store.User, plan *
 	}
 	if len(r.definition.Shared) > 0 {
 		return nil, fault.Newf("%s cannot run twice, because it is in the network %s with other containers. Replace the running app.", r.app.Title, strings.Join(r.definition.Shared, ", "))
+	}
+	for _, volume := range r.definition.Volumes {
+		if volume.Placed {
+			return nil, fault.Newf("%s cannot run twice, because both would use the same files in the volume %s. Replace the running app.", r.app.Title, volume.Name)
+		}
 	}
 	file, err := apps.Parse(r.app.Compose)
 	if err != nil {
@@ -304,9 +418,7 @@ func (s *service) planRestoreBeside(ctx context.Context, user store.User, plan *
 	}
 	plan.Steps = append(plan.Steps, change.Step{Title: "Start it, and test it", Do: func(ctx context.Context, run *change.Run) error {
 		return s.Apps.Deploy(ctx, r.name, r.app, run.Log)
-	}}, change.Step{Title: "Save the app", Do: func(ctx context.Context, _ *change.Run) error {
-		return s.Apps.Save(ctx, user.Actor(), r.name, r.app)
-	}}, s.refreshStep())
+	}}, s.saveRestoredStep(user, r), s.refreshStep())
 	plan.Steps = guarded(plan.Steps, func(ctx context.Context) error {
 		if err := s.freeName(ctx, r.name); err != nil {
 			return err
@@ -436,12 +548,17 @@ func (s *service) restoreNewest(ctx context.Context, user store.User, status bac
 	if err != nil {
 		return err
 	}
-	// The secrets are back already, together with OpenBao.
 	values, err := s.Apps.Values(ctx, name)
 	if err != nil {
 		return err
 	}
-	_, definition, err := s.Apps.Define(ctx, name, record.App.Compose, values)
+	// Those of OpenBao are from another moment than the data of the app, which may need its own.
+	if !maps.Equal(values, record.Secrets) {
+		if err := s.replaceAppSecrets(ctx, name, record.Secrets); err != nil {
+			return err
+		}
+	}
+	_, definition, err := s.Apps.Define(ctx, name, record.App.Compose, record.Secrets)
 	if err != nil {
 		return err
 	}

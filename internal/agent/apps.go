@@ -404,16 +404,18 @@ func (s *service) planAppVersion(ctx context.Context, user store.User, verb, nam
 	return plan, nil
 }
 
-// appSecretsStep replaces all secrets of an app.
-func (s *service) appSecretsStep(title, name string, before, after map[string]string) change.Step {
-	replace := func(ctx context.Context, values map[string]string) error {
-		if len(values) == 0 {
-			return s.Platform.Vault.Delete(ctx, vault.App(name))
-		}
-		return s.Platform.Vault.Replace(ctx, vault.App(name), values)
+// replaceAppSecrets replaces all secrets of an app.
+func (s *service) replaceAppSecrets(ctx context.Context, name string, values map[string]string) error {
+	if len(values) == 0 {
+		return s.Platform.Vault.Delete(ctx, vault.App(name))
 	}
-	return change.Step{Title: title, Do: func(ctx context.Context, _ *change.Run) error { return replace(ctx, after) },
-		Undo: func(ctx context.Context, _ *change.Run) error { return replace(ctx, before) }}
+	return s.Platform.Vault.Replace(ctx, vault.App(name), values)
+}
+
+// appSecretsStep is replaceAppSecrets as a step.
+func (s *service) appSecretsStep(title, name string, before, after map[string]string) change.Step {
+	return change.Step{Title: title, Do: func(ctx context.Context, _ *change.Run) error { return s.replaceAppSecrets(ctx, name, after) },
+		Undo: func(ctx context.Context, _ *change.Run) error { return s.replaceAppSecrets(ctx, name, before) }}
 }
 
 func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
@@ -659,6 +661,11 @@ func (s *service) planRemoveApp(ctx context.Context, user store.User, c *nodekee
 		}
 		return s.Platform.SaveAccess(ctx, user.Actor(), name, platform.Access{})
 	}}, change.Step{Title: "Remove the app from the list", Do: func(ctx context.Context, _ *change.Run) error {
+		if data {
+			if err := s.Backups.Forget(ctx, user.Actor(), name); err != nil {
+				return err
+			}
+		}
 		return store.Remove(ctx, s.Store, user.Actor(), platform.KindApp, name)
 	}})
 	plan.Steps = guarded(plan.Steps, func(ctx context.Context) error {

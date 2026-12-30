@@ -1,6 +1,10 @@
 package backup
 
 import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -9,6 +13,9 @@ import (
 	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
+	"github.com/mbrosenberg/nodekeep/internal/agent/host"
+	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
+	"github.com/mbrosenberg/nodekeep/internal/agent/system"
 )
 
 func TestSSHKey(t *testing.T) {
@@ -163,5 +170,132 @@ func TestRestoreKeepsPermissions(t *testing.T) {
 	info, err := os.Stat(target)
 	if err != nil || info.Mode().Perm() != 0o710 || names(target) != "kept" || names(filepath.Dir(target)) != "_data beside" {
 		t.Errorf("the folder has %v, %q, and next to it is %q, %v", info.Mode(), names(target), names(filepath.Dir(target)), err)
+	}
+	// A test of a backup leaves out what has secrets.
+	all := t.TempDir()
+	if err := r.restore(t.Context(), &log, id, "/", all, false, filepath.Join(source, "kept")); err != nil {
+		t.Fatal(err, log)
+	}
+	if info, err := os.Stat(filepath.Join(all, source)); err != nil || !info.IsDir() || names(filepath.Join(all, source)) != "" {
+		t.Errorf("the test has %q, %v", names(filepath.Join(all, source)), err)
+	}
+}
+
+// TestIncompleteBackup finds out that a file is missing, and which backup that is.
+func TestIncompleteBackup(t *testing.T) {
+	r := testRepository(t, filepath.Join(t.TempDir(), "backups"), "key")
+	if err := r.prepare(t.Context(), "", ""); err != nil {
+		t.Fatal(err)
+	}
+	var log lines
+	// Nobody can read the start of this file.
+	id, err := r.save(t.Context(), &log, []string{fmt.Sprintf("/proc/%d/mem", os.Getpid())}, nil, []string{itemTag + "photos"}, "")
+	if !errors.Is(err, errIncomplete) || id == "" {
+		t.Fatalf("save() = %q, %v", id, err)
+	}
+	if err := r.forget(t.Context(), &log, id); err != nil {
+		t.Error(err)
+	}
+	if backups, _, err := r.list(t.Context()); err != nil || len(backups) > 0 {
+		t.Errorf("list() = %v, %v", backups, err)
+	}
+}
+
+// TestFreeSpace removes drafts and a backup, whose files nobody needs any more.
+func TestFreeSpace(t *testing.T) {
+	folder, source := filepath.Join(t.TempDir(), "backups"), filepath.Join(t.TempDir(), "file")
+	r := testRepository(t, folder, "key")
+	if err := r.prepare(t.Context(), "", ""); err != nil {
+		t.Fatal(err)
+	}
+	var log lines
+	save := func(tags ...string) string {
+		content := make([]byte, 1<<20)
+		_, _ = rand.Read(content)
+		if err := os.WriteFile(source, content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		id, err := r.save(t.Context(), &log, []string{source}, nil, tags, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	drafts := []string{save(itemTag+"photos", draftTag), save(itemTag+"photos", draftTag)}
+	last := save(itemTag + "photos")
+	if err := r.keep(t.Context(), &log, drafts, false); err != nil {
+		t.Fatal(err)
+	}
+	before := system.SizeOf(folder)
+	if err := r.keep(t.Context(), &log, nil, true); err != nil {
+		t.Fatal(err)
+	}
+	if after := system.SizeOf(folder); before < 3<<20 || after > 2<<20 {
+		t.Errorf("the backups need %d bytes, and %d afterwards", before, after)
+	}
+	if backups, drafts, err := r.list(t.Context()); err != nil || len(drafts) > 0 || len(backups) != 1 || backups[0].ID != last {
+		t.Errorf("list() = %v, %v, %v", backups, drafts, err)
+	}
+}
+
+func TestApart(t *testing.T) {
+	const memory = "/dev/shm" // On another file system than the root.
+	if other, err := host.OnOtherDisk("/", memory); err != nil || !other {
+		t.Skip("there is only one file system")
+	}
+	// The data of the node can have a file system of its own.
+	b := &Backups{Platform: &platform.Platform{Dir: memory}}
+	for folder, want := range map[string]bool{"/not-there/nodekeep": false, memory + "/nodekeep": false, "/proc/nodekeep": true} {
+		if got, err := b.apart(folder); err != nil || got != want {
+			t.Errorf("apart(%s) = %v, %v", folder, got, err)
+		}
+	}
+}
+
+// TestBackupsInFolderOfApp makes backups of a folder in which the backups are.
+func TestBackupsInFolderOfApp(t *testing.T) {
+	folder := t.TempDir()
+	if err := os.WriteFile(filepath.Join(folder, "photo"), []byte("photo"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := testRepository(t, filepath.Join(folder, "backups"), "key")
+	if err := errors.Join(r.prepare(t.Context(), "", ""), r.mark()); err != nil {
+		t.Fatal(err)
+	}
+	var log lines
+	id, err := r.save(t.Context(), &log, []string{folder}, nil, []string{itemTag + "photos"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.read(t.Context(), id, filepath.Join(folder, "photo")); err != nil {
+		t.Error(err)
+	}
+	if _, err := r.read(t.Context(), id, filepath.Join(folder, "backups", "config")); err == nil {
+		t.Error("the backup contains the backups")
+	}
+}
+
+// answers is a runner that always gives the same answer.
+type answers struct {
+	command.Runner
+	text string
+}
+
+func (a answers) Output(context.Context, command.Command) ([]byte, error) { return []byte(a.text), nil }
+
+func TestServerKey(t *testing.T) {
+	const rsa, ecdsa, ed25519 = "nas ssh-rsa cnNh\n", "nas ecdsa-sha2-nistp256 ZWNkc2E=\n", "nas ssh-ed25519 ZWQyNTUxOQ==\n"
+	for output, want := range map[string]string{
+		"# nas\n" + rsa + ed25519 + ecdsa: ed25519,
+		rsa + ecdsa:                       ecdsa,
+		rsa:                               rsa,
+	} {
+		server := &Server{Host: "nas"}
+		if err := readServerKey(t.Context(), answers{text: output}, server); err != nil || server.Key+"\n" != want || !strings.HasPrefix(server.Fingerprint(), "SHA256:") {
+			t.Errorf("the key is %q, %v, want %q", server.Key, err, want)
+		}
+	}
+	if err := readServerKey(t.Context(), answers{text: "# nas\n"}, &Server{Host: "nas"}); err == nil {
+		t.Error("a server without a key is accepted")
 	}
 }

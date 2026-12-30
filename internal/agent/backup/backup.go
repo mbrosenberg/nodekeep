@@ -8,9 +8,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -47,6 +49,8 @@ const (
 
 // ErrNoTarget means that the node makes no backups.
 var ErrNoTarget = fault.New("Choose first where the backups go.")
+
+var errStarted = fault.New("One of its containers has started meanwhile, so the copy may be damaged. Try again.")
 
 // Backups makes and restores backups.
 type Backups struct {
@@ -162,7 +166,7 @@ func (b *Backups) PublicKey() (string, error) {
 // Examine finds out what the node needs to know about a new target.
 func (b *Backups) Examine(ctx context.Context, target *Target) (err error) {
 	if target.Server != nil {
-		return readServerKeys(ctx, b.Runner, target.Server)
+		return readServerKey(ctx, b.Runner, target.Server)
 	}
 	if target.Folder != nil && target.Folder.Disk == "" {
 		target.Folder.Apart, err = b.apart(target.Folder.Path)
@@ -174,7 +178,10 @@ func (b *Backups) Examine(ctx context.Context, target *Target) (err error) {
 // recovery key of another node, which has made backups there before.
 func (b *Backups) Prepare(ctx context.Context, target Target, login Login, other string) error {
 	return b.at(ctx, target, login, func(r repository) error {
-		return r.prepare(ctx, b.Platform.Compose.RuntimeDir, strings.TrimSpace(other))
+		if err := r.prepare(ctx, b.Platform.Compose.RuntimeDir, strings.TrimSpace(other)); err != nil {
+			return err
+		}
+		return r.mark()
 	})
 }
 
@@ -235,7 +242,12 @@ func (b *Backups) refresh(ctx context.Context, r repository, measure bool) error
 	backups, _, err := r.list(ctx)
 	var stored uint64
 	if err == nil && measure && len(backups) > 0 {
-		stored, err = r.size(ctx)
+		var problem error
+		if stored, problem = r.size(ctx); problem != nil {
+			// That takes longest at a place that is new to this node. Only a number is missing.
+			slog.Warn("cannot measure the backups", "error", problem)
+			measure = false
+		}
 	}
 	return errors.Join(err, b.update(ctx, func(status *Status) {
 		if status.Problem = ""; err != nil {
@@ -251,16 +263,20 @@ func (b *Backups) refresh(ctx context.Context, r repository, measure bool) error
 	}))
 }
 
-// Save makes a backup of an item, and returns its ID.
-func (b *Backups) Save(ctx context.Context, item string, beforeChange bool, log Log) (id string, err error) {
+// Save makes a backup of an item, and returns its ID. It has the parts in needed even if the
+// user wants no backup of them.
+func (b *Backups) Save(ctx context.Context, item string, beforeChange bool, log Log, needed ...string) (id string, err error) {
 	err = b.with(ctx, func(r repository) error {
 		if item == Node {
 			id, err = b.saveNode(ctx, r, beforeChange, log)
 		} else {
-			id, err = b.saveApp(ctx, r, item, beforeChange, log)
+			id, err = b.saveApp(ctx, r, item, beforeChange, log, needed)
 		}
 		return err
 	})
+	if err != nil && ctx.Err() != nil { // Somebody has canceled it, so nothing is wrong.
+		return "", err
+	}
 	ctx = context.WithoutCancel(ctx)
 	if err != nil {
 		return "", errors.Join(err, b.update(ctx, func(status *Status) {
@@ -373,7 +389,28 @@ func (b *Backups) Parts(ctx context.Context, name string, app apps.App) ([]Part,
 		}
 		parts = append(parts, part)
 	}
-	return parts, nil
+	unnamed, err := b.Unnamed(ctx, name)
+	for _, container := range unnamed {
+		parts = append(parts, Part{Volume: Volume{Name: "Unnamed volume of " + container}, Problem: "Give it a name in the compose.yaml, so that Nodekeep can find it again."})
+	}
+	return parts, err
+}
+
+// unnamedVolume is what Docker calls a volume for which neither the compose.yaml nor the image
+// has a name.
+var unnamedVolume = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// Unnamed returns the containers of an app that keep data in a volume without a name. Once
+// they are made again, they get another one, which is empty.
+func (b *Backups) Unnamed(ctx context.Context, app string) ([]string, error) {
+	containers, err := b.Docker.List(ctx)
+	var names []string
+	for _, container := range containers {
+		if container.Stack == app && slices.ContainsFunc(container.Volumes, unnamedVolume.MatchString) {
+			names = append(names, container.Name)
+		}
+	}
+	return names, err
 }
 
 // skipped returns the names of the parts that the backups of an app leave out.
@@ -393,7 +430,16 @@ func (b *Backups) Skip(ctx context.Context, actor, app string, names []string) e
 	return store.Save(ctx, b.Store, actor, kind, skipPrefix+app, names)
 }
 
-func (b *Backups) saveApp(ctx context.Context, r repository, name string, beforeChange bool, log Log) (string, error) {
+// Forget removes what the node knows about an app that is gone with its data. Another app can
+// have the same name later. The backups stay.
+func (b *Backups) Forget(ctx context.Context, actor, app string) error {
+	if err := b.Skip(ctx, actor, app, nil); err != nil {
+		return err
+	}
+	return b.update(ctx, func(status *Status) { delete(status.Failures, app) })
+}
+
+func (b *Backups) saveApp(ctx context.Context, r repository, name string, beforeChange bool, log Log, needed []string) (string, error) {
 	app, _, err := b.Apps.Load(ctx, name)
 	if err != nil {
 		return "", err
@@ -409,7 +455,7 @@ func (b *Backups) saveApp(ctx context.Context, r repository, name string, before
 	}
 	for _, part := range parts {
 		switch {
-		case part.Folder == "" || part.Skipped:
+		case part.Folder == "" || part.Skipped && !slices.Contains(needed, part.Name):
 			if part.Problem != "" {
 				log.Log("Without " + part.Name + ". " + part.Problem)
 			}
@@ -475,24 +521,57 @@ func (b *Backups) save(ctx context.Context, r repository, log Log, name string, 
 	if beforeChange {
 		tags = append(tags, changeTag)
 	}
-	containers, err := b.Docker.List(ctx)
+	in := func(state string) ([]docker.Container, error) {
+		containers, err := b.Docker.List(ctx)
+		return slices.DeleteFunc(containers, func(c docker.Container) bool { return !uses(c) || c.State != state }), err
+	}
+	running, err := in("running")
 	if err != nil {
 		return "", err
 	}
-	containers = slices.DeleteFunc(containers, func(c docker.Container) bool { return !uses(c) || c.State != "running" })
-	if len(containers) == 0 {
-		return r.save(ctx, log, paths, excluded, tags, "")
+	draft := ""
+	if len(running) > 0 {
+		log.Log("Copy what has changed")
+		draft, err = r.save(ctx, drafts{log}, paths, excluded, []string{itemTag + name, draftTag}, "")
+		if err != nil && (ctx.Err() != nil || !errors.Is(err, errIncomplete)) { // They have come and gone.
+			return "", err
+		}
+		// That can take hours, so others may run now.
+		if running, err = in("running"); err != nil {
+			return "", err
+		}
 	}
-	log.Log("Copy what has changed")
-	draft, err := r.save(ctx, drafts{log}, paths, excluded, []string{itemTag + name, draftTag}, "")
-	if err != nil && ctx.Err() == nil && !errors.Is(err, errIncomplete) { // They have come and gone.
+	// They fail again and again, and nobody can make them stand still.
+	broken, err := in("restarting")
+	if err != nil {
 		return "", err
 	}
-	err = b.paused(ctx, containers, func(ctx context.Context) error {
-		log.Log("Copy the rest while it stands still")
-		id, err = r.save(ctx, log, paths, excluded, tags, draft)
+	good := false
+	copyAll := func(ctx context.Context) error {
+		if id, err = r.save(ctx, log, paths, excluded, tags, draft); err != nil {
+			return err
+		}
+		started, err := in("running")
+		started = slices.DeleteFunc(started, func(c docker.Container) bool {
+			return slices.ContainsFunc(broken, func(other docker.Container) bool { return other.ID == c.ID })
+		})
+		if err == nil && len(started) > 0 {
+			err = errStarted
+		}
+		good = err == nil
 		return err
-	})
+	}
+	if len(running) == 0 {
+		err = copyAll(ctx)
+	} else {
+		err = b.paused(ctx, running, func(ctx context.Context) error {
+			log.Log("Copy the rest while it stands still")
+			return copyAll(ctx)
+		})
+	}
+	if id != "" && !good { // Nobody must take it for a good one.
+		return "", errors.Join(err, r.forget(context.WithoutCancel(ctx), log, id))
+	}
 	return id, err
 }
 
@@ -506,7 +585,11 @@ func (drafts) Warn(string) {}
 // paused does something while containers stand still. If the agent ends meanwhile, it wakes
 // them up when it starts again.
 func (b *Backups) paused(ctx context.Context, containers []docker.Container, do func(context.Context) error) error {
-	var ids []string
+	// Those that an earlier attempt could not wake up get another chance.
+	ids, err := store.OptionalFact[[]string](ctx, b.Store, kind, pausedName)
+	if err != nil {
+		return err
+	}
 	for _, container := range containers {
 		ids = append(ids, container.ID)
 	}
@@ -515,9 +598,8 @@ func (b *Backups) paused(ctx context.Context, containers []docker.Container, do 
 	}
 	pausing, cancel := context.WithTimeoutCause(ctx, pauseTimeout, fmt.Errorf("the copy took longer than %s", pauseTimeout))
 	defer cancel()
-	var err error
-	for _, id := range ids {
-		if err = b.Docker.Pause(pausing, id); err != nil {
+	for _, container := range containers {
+		if err = b.Docker.Pause(pausing, container.ID); err != nil {
 			break
 		}
 	}
@@ -529,17 +611,20 @@ func (b *Backups) paused(ctx context.Context, containers []docker.Container, do 
 	return errors.Join(err, b.wake(context.WithoutCancel(ctx), ids))
 }
 
+// wake lets containers go on. It remembers them until that has worked.
 func (b *Backups) wake(ctx context.Context, ids []string) error {
 	containers, err := b.Docker.List(ctx)
-	if err != nil {
-		return err
-	}
-	for _, container := range containers {
-		if slices.Contains(ids, container.ID) && container.State == "paused" {
-			err = errors.Join(err, b.Docker.Unpause(ctx, container.ID))
+	var failed error
+	for _, id := range ids {
+		// Without the list, any of them could stand still.
+		if err != nil || slices.ContainsFunc(containers, func(c docker.Container) bool { return c.ID == id && c.State == "paused" }) {
+			failed = errors.Join(failed, b.Docker.Unpause(ctx, id))
 		}
 	}
-	return errors.Join(err, b.Store.RemoveFact(ctx, kind, pausedName))
+	if failed != nil {
+		return failed
+	}
+	return b.Store.RemoveFact(ctx, kind, pausedName)
 }
 
 // CleanUp takes back what a backup has left behind that ended together with the agent.

@@ -152,6 +152,14 @@ func (e *Engine) Break(image string) {
 	e.broken = image
 }
 
+// Attach gives a container a volume that no file mentions.
+func (e *Engine) Attach(container, volume string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	c := e.find(container)
+	c.Volumes = append(c.Volumes, volume)
+}
+
 // Folder returns where the files of a volume are.
 func (e *Engine) Folder(volume string) string { return filepath.Join(e.Volumes, volume, "_data") }
 
