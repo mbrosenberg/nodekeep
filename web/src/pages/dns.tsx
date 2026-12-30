@@ -8,7 +8,6 @@ import { Actions, Button, ChangeButton } from '../ui/action'
 import { Fields, SelectField, TextField } from '../ui/form'
 import { Columns, Facts, Load, Note, Page, Section, Table } from '../ui/parts'
 import { usePropose } from '../ui/propose'
-import { MovedNote } from './routing'
 import { useNetwork } from './use-network'
 
 export function DnsPage() {
@@ -19,7 +18,6 @@ export function DnsPage() {
         {(data) =>
           data.settings && (
             <>
-              <MovedNote network={data} />
               <Names network={data} settings={data.settings} />
               <Columns side={<Test />}>
                 <Resolver key={data.settings.resolver} network={data} settings={data.settings} />

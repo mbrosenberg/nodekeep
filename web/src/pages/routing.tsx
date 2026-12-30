@@ -22,28 +22,8 @@ export function RoutingFrame({ actions, children }: { actions?: ReactNode; child
   return (
     <Page title="Routing" text="Which address leads to which app." actions={actions}>
       <Tabs label="Routing" tabs={sections.routing.tabs} />
-      <Load from={network}>
-        {(data) => (
-          <>
-            <MovedNote network={data} />
-            {children(data)}
-          </>
-        )}
-      </Load>
+      <Load from={network}>{children}</Load>
     </Page>
-  )
-}
-
-/** Says that the router has given the node another address, which no name leads to. */
-export function MovedNote({ network: { address, settings } }: { network: GetNetworkResponse }) {
-  if (!settings || !address || address === settings.address) return null
-  return (
-    <Note
-      title={`The node has the address ${address} now`}
-      action={<ChangeButton word="Fix" subject="the address of the node" change={{ case: 'changeSettings', value: { settings: { ...settings, address } } }} />}
-    >
-      The names at home still lead to {settings.address}. Give the node a fixed address in your router, so that this does not happen again.
-    </Note>
   )
 }
 
