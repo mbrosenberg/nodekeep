@@ -622,10 +622,10 @@ func (x *Environment) GetOrigin() EnvironmentOrigin {
 
 type ListSamplesRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Name of a container, or empty for the node.
-	Container string `protobuf:"bytes,1,opt,name=container,proto3" json:"container,omitempty"`
 	// How far back, up to 30. One day without it.
-	Days          int32 `protobuf:"varint,2,opt,name=days,proto3" json:"days,omitempty"`
+	Days int32 `protobuf:"varint,2,opt,name=days,proto3" json:"days,omitempty"`
+	// Names of containers, whose use is added up. Without any, it is about the node.
+	Containers    []string `protobuf:"bytes,3,rep,name=containers,proto3" json:"containers,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -660,18 +660,18 @@ func (*ListSamplesRequest) Descriptor() ([]byte, []int) {
 	return file_nodekeep_v1_container_proto_rawDescGZIP(), []int{7}
 }
 
-func (x *ListSamplesRequest) GetContainer() string {
-	if x != nil {
-		return x.Container
-	}
-	return ""
-}
-
 func (x *ListSamplesRequest) GetDays() int32 {
 	if x != nil {
 		return x.Days
 	}
 	return 0
+}
+
+func (x *ListSamplesRequest) GetContainers() []string {
+	if x != nil {
+		return x.Containers
+	}
+	return nil
 }
 
 type ListSamplesResponse struct {
@@ -720,7 +720,7 @@ func (x *ListSamplesResponse) GetSamples() []*Sample {
 	return nil
 }
 
-// Sample is the use of the node or of a container at one time.
+// Sample is the use of the node or of containers at one time.
 type Sample struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Time  *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=time,proto3" json:"time,omitempty"`
@@ -1250,10 +1250,12 @@ const file_nodekeep_v1_container_proto_rawDesc = "" +
 	"\aaddress\x18\x02 \x01(\tR\aaddress\"Y\n" +
 	"\vEnvironment\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x126\n" +
-	"\x06origin\x18\x02 \x01(\x0e2\x1e.nodekeep.v1.EnvironmentOriginR\x06origin\"F\n" +
-	"\x12ListSamplesRequest\x12\x1c\n" +
-	"\tcontainer\x18\x01 \x01(\tR\tcontainer\x12\x12\n" +
-	"\x04days\x18\x02 \x01(\x05R\x04days\"D\n" +
+	"\x06origin\x18\x02 \x01(\x0e2\x1e.nodekeep.v1.EnvironmentOriginR\x06origin\"N\n" +
+	"\x12ListSamplesRequest\x12\x12\n" +
+	"\x04days\x18\x02 \x01(\x05R\x04days\x12\x1e\n" +
+	"\n" +
+	"containers\x18\x03 \x03(\tR\n" +
+	"containersJ\x04\b\x01\x10\x02\"D\n" +
 	"\x13ListSamplesResponse\x12-\n" +
 	"\asamples\x18\x01 \x03(\v2\x13.nodekeep.v1.SampleR\asamples\"|\n" +
 	"\x06Sample\x12.\n" +

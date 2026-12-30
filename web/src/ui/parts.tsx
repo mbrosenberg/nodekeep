@@ -5,6 +5,7 @@ import { messageOf } from '../api'
 import { Button } from './action'
 import { number } from './format'
 import { Icon } from './icons'
+import { More } from './more'
 import type { Tab } from './sections'
 import { type Tone, toneTexts } from './tone'
 
@@ -18,10 +19,12 @@ interface PageProps {
   path?: { title: string; link: LinkProps }[]
   status?: ReactNode
   actions?: ReactNode
+  /** Less important ones, which a phone shows behind one button. */
+  more?: ReactNode
   children: ReactNode
 }
 
-export function Page({ title, text, name, path, status, actions, children }: PageProps) {
+export function Page({ title, text, name, path, status, actions, more, children }: PageProps) {
   return (
     <>
       <title>{`${title} · Nodekeep`}</title>
@@ -46,7 +49,12 @@ export function Page({ title, text, name, path, status, actions, children }: Pag
           </div>
           {text && <p className="text-muted font-sans">{text}</p>}
         </div>
-        {actions && <div className="flex flex-wrap items-center gap-3">{actions}</div>}
+        {actions && (
+          <div className={`flex flex-wrap items-center gap-3 max-md:gap-2 ${more ? 'relative max-md:w-full' : ''}`}>
+            {actions}
+            {more && <More label={`More for ${title}`}>{more}</More>}
+          </div>
+        )}
       </header>
       {children}
     </>
@@ -141,7 +149,7 @@ export function Facts({ facts }: { facts: [string, ReactNode][] }) {
   return (
     <dl className="card [&>*+*]:border-line [&>*+*]:border-t">
       {facts.map(([name, value]) => (
-        <div key={name} className="grid grid-cols-[minmax(90px,1fr)_2fr] items-center gap-3 px-4 py-2.5">
+        <div key={name} className="grid grid-cols-[minmax(120px,1fr)_2fr] items-center gap-3 px-4 py-2.5">
           <dt className="text-muted break-words">{name}</dt>
           <dd className="min-w-0 font-sans break-words">{value}</dd>
         </div>
@@ -211,10 +219,12 @@ interface TableProps<T> {
 /** How many rows a table shows at first. */
 const pageLength = 100
 
-/** A table that turns into a list on a phone. */
+/** A table that turns into a list on a phone. The column with the buttons has no title. */
 export function Table<T>({ label, columns, rows, rowKey, empty }: TableProps<T>) {
   const [length, setLength] = useState(pageLength)
   if (rows.length === 0) return <Empty>{empty}</Empty>
+  // On a phone, a row with buttons gets a second line for them and for what is not its name.
+  const first = `max-md:min-w-0 max-md:flex-1 max-md:basis-40 ${columns.filter((column) => !column.wide).length > 2 ? 'max-md:group-has-[[data-buttons]_:is(a,button)]/row:basis-full' : ''}`
   return (
     <>
       <div className="card overflow-x-auto!">
@@ -230,14 +240,15 @@ export function Table<T>({ label, columns, rows, rowKey, empty }: TableProps<T>)
           </thead>
           <tbody className="max-md:block">
             {rows.slice(0, length).map((row) => (
-              <tr key={rowKey(row)} className="border-line max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-4 max-md:gap-y-1 max-md:border-b max-md:px-4 max-md:py-3 max-md:last:border-b-0 md:border-t">
+              <tr key={rowKey(row)} className="group/row border-line max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-4 max-md:gap-y-1 max-md:border-b max-md:px-4 max-md:py-3 max-md:last:border-b-0 md:border-t">
                 {columns.map((column, index) => {
                   const Cell = index === 0 ? 'th' : 'td'
                   return (
                     <Cell
                       key={column.title}
                       scope={index === 0 ? 'row' : undefined}
-                      className={`text-left align-middle font-normal md:px-3.5 md:py-2 ${index === 0 ? 'max-md:min-w-0 max-md:flex-1 max-md:basis-40' : ''} ${column.wide ? 'max-md:hidden' : ''}`}
+                      data-buttons={column.title === '' || undefined}
+                      className={`text-left align-middle font-normal md:px-3.5 md:py-2 ${index === 0 ? first : ''} ${column.title === '' ? 'max-md:empty:hidden max-md:has-[a,button]:ml-auto' : ''} ${column.wide ? 'max-md:hidden' : ''}`}
                     >
                       {column.cell(row)}
                     </Cell>

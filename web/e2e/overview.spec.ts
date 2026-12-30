@@ -33,6 +33,39 @@ test('shows how busy the node was over a longer time', async ({ page }) => {
   await expect(load.getByRole('button', { name: '30 days' })).toHaveAttribute('aria-pressed', 'true')
 })
 
+test('warns of a disk that is nearly full, and leads to what uses it', async ({ page }) => {
+  let used = 95
+  await page.route('**/GetLoad', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, json: { ...(await response.json()), cpuPercent: 12, memoryUsedBytes: '40', memoryTotalBytes: '100', diskUsedBytes: String(used), diskTotalBytes: '100' } })
+  })
+  let removable: object[] = []
+  await page.route('**/GetStorage', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, json: { ...(await response.json()), removable } })
+  })
+  await signIn(page)
+  const bar = page.getByRole('banner')
+  const main = page.getByRole('main')
+  const note = main.getByText('The disk is nearly full')
+  await expect(note).toBeVisible()
+  await expect(main.getByRole('link', { name: 'Show what uses the disk' })).toBeVisible()
+  await expect(main.getByText('Remove what nobody needs')).toBeVisible()
+  await expect(main.getByRole('button', { name: 'Clean up the node' })).toHaveCount(0)
+  removable = [{ title: 'Images that nobody uses', sizeBytes: '5' }]
+  await page.reload()
+  await expect(main.getByRole('button', { name: 'Clean up the node' })).toBeVisible()
+  await expect(bar.getByText('nearly full')).toHaveCount(1)
+  await bar.getByRole('link', { name: 'DISK 95 % nearly full' }).click()
+  await expect(page).toHaveURL('/nodes/storage')
+
+  used = 60
+  await page.goto('/')
+  await expect(bar.getByRole('link', { name: 'DISK 60 %', exact: true })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Load' })).toBeVisible()
+  await expect(note).toHaveCount(0)
+})
+
 test('hides the first steps', async ({ page }) => {
   await signIn(page)
   const steps = page.getByRole('region', { name: 'First steps' })

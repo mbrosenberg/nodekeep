@@ -11,17 +11,23 @@ interface PowerProps {
   single?: boolean
   canStop: boolean
   compact?: boolean
+  /** Only the button that somebody needs first, or only the others. */
+  part?: 'first' | 'others'
 }
 
-/** The buttons that restart, stop, and start a workload or one of its containers. */
-export function Power({ subject, workload, containers, single, canStop, compact }: PowerProps) {
-  const target = { workload, container: single ? (containers[0]?.name ?? '') : '' }
+/** The buttons that start, restart, and stop a workload or one of its containers. */
+export function Power({ subject, workload, containers, single, canStop, compact, part }: PowerProps) {
+  const value = { workload, container: single ? (containers[0]?.name ?? '') : '' }
+  const props = { subject, compact }
   const running = containers.some(runs)
-  return (
-    <>
-      {running && <ChangeButton compact={compact} word="Restart" subject={subject} change={{ case: 'restart', value: target }} />}
-      {running && canStop && <ChangeButton compact={compact} word="Stop" subject={subject} change={{ case: 'stop', value: target }} />}
-      {!containers.every(runs) && <ChangeButton compact={compact} word="Start" subject={subject} change={{ case: 'start', value: target }} />}
-    </>
-  )
+  // Others can have stopped because they have done their job.
+  const failed = containers.some(({ failed }) => failed)
+  const start = !containers.every(runs) && <ChangeButton key="start" word="Start" change={{ case: 'start', value }} {...props} />
+  const buttons = [
+    failed && start,
+    running && <ChangeButton key="restart" word="Restart" change={{ case: 'restart', value }} {...props} />,
+    running && canStop && <ChangeButton key="stop" word="Stop" change={{ case: 'stop', value }} {...props} />,
+    !failed && start,
+  ].filter(Boolean)
+  return part === 'first' ? buttons[0] : part === 'others' ? buttons.slice(1) : buttons
 }
