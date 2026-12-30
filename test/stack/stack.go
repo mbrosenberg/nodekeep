@@ -124,7 +124,7 @@ func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err er
 		Version: version.Get(), Allowlist: allowlist, Store: s.Store, Events: bus, Changes: changes,
 		Docker: engine, Host: collector, Platform: services, Apps: hosted, Metrics: recorder,
 		Packages: packages, Hardening: &hardening.Node{Root: s.Host.Root, Runner: s.Host, Packages: packages}, Trial: trial,
-		Firewall: &firewall.Firewall{File: filepath.Join(dir, "firewall.nft"), Runner: s.Host, Root: s.Host.Root},
+		Firewall: &firewall.Firewall{File: filepath.Join(dir, "firewall.nft"), Runner: s.Host, Root: s.Host.Root, Bridges: engine.Bridges},
 		Scanner:  scanner,
 		Identity: identity.NewVerifier(func(context.Context) (string, error) { return s.Identity.URL, nil }, oidc.NewRemoteKeySet(ctx, s.Identity.URL+"/.well-known/jwks.json")),
 	})

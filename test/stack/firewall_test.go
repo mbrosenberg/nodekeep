@@ -1,6 +1,8 @@
 package stack
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -124,5 +126,53 @@ func TestFirewallFollowsAddresses(t *testing.T) {
 	b.undo(run)
 	if !strings.Contains(s.Host.Rules(), home) {
 		t.Error("the internet still reaches the node")
+	}
+}
+
+// TestFirewallWithoutSSHSettings checks that nothing depends on whether the files of the SSH
+// server are fine.
+func TestFirewallWithoutSSHSettings(t *testing.T) {
+	s, b := admin(t)
+	settings := filepath.Join(s.Host.Root, "etc/ssh/sshd_config")
+	if err := os.WriteFile(settings, []byte("Port 2222\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b.keep(b.begin(b.plan(setFirewall(true))))
+	if !strings.Contains(s.Host.Rules(), "{ 2222 }") {
+		t.Errorf("rules = %s", s.Host.Rules())
+	}
+	if err := os.Remove(settings); err != nil {
+		t.Fatal(err)
+	}
+	b.must(setRoute("photos.home.example.dev", &nodekeepv1.Route{Host: "photos.home.example.dev", App: "photos", Container: "photos-web", Port: 8080, Access: nodekeepv1.Access_ACCESS_GROUPS, Groups: []string{"family"}, Internet: true}))
+	// The server still runs with its old settings.
+	if !strings.Contains(s.Host.Rules(), "{ 22 }") {
+		t.Errorf("rules = %s", s.Host.Rules())
+	}
+}
+
+// TestFirewallAndTheReach checks from where the vulnerabilities of a container can be used
+// if it is in the network of the node.
+func TestFirewallAndTheReach(t *testing.T) {
+	s, b := admin(t)
+	wiki := s.Engine.Find("wiki")
+	wiki.HostNetwork, wiki.Ports = true, nil
+	reach := func() nodekeepv1.Reach {
+		t.Helper()
+		for _, target := range b.security().GetTargets() {
+			if target.GetId() == wiki.Image {
+				return target.GetReach()
+			}
+		}
+		t.Fatal("the scan forgets the wiki")
+		return 0
+	}
+	b.keep(b.begin(b.plan(setFirewall(true))))
+	if got := reach(); got != nodekeepv1.Reach_REACH_HOME {
+		t.Errorf("reach = %v", got)
+	}
+	b.must(saveRule(&nodekeepv1.FirewallRule{Title: "Files", Ports: "445", Source: nodekeepv1.FirewallSource_FIREWALL_SOURCE_EVERYONE}))
+	if got := reach(); got != nodekeepv1.Reach_REACH_INTERNET {
+		t.Errorf("with a rule for everyone, reach = %v", got)
 	}
 }

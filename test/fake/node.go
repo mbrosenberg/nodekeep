@@ -50,7 +50,7 @@ func (h *Host) MakeNode() error {
 	return errors.Join(failed, os.Chmod(filepath.Join(h.Root, "var/log/dpkg.log"), 0o644)) //nolint:gosec // The same.
 }
 
-// sshSettings answers like "sshd -T": the first value of a setting counts.
+// sshSettings answers like "sshd -G": the first value of a setting counts.
 func (h *Host) sshSettings() ([]byte, error) {
 	files, _ := filepath.Glob(filepath.Join(h.Root, "etc/ssh/sshd_config.d/*.conf"))
 	var text strings.Builder
@@ -68,6 +68,9 @@ func (h *Host) sshSettings() ([]byte, error) {
 			}
 			seen = append(seen, key)
 			fmt.Fprintf(&text, "%s %s\n", key, value)
+			if key == "port" {
+				fmt.Fprintf(&text, "listenaddress [::]:%s\nlistenaddress 0.0.0.0:%s\n", value, value)
+			}
 		}
 	}
 	return []byte(text.String()), nil

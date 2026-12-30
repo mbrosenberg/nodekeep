@@ -36,6 +36,7 @@ type Container struct {
 	Networks    []string
 	Volumes     []string          // by name
 	Ports       map[string]string // the port of the container by that of the node
+	HostNetwork bool
 
 	id      string
 	started time.Time
@@ -299,8 +300,12 @@ func (e *Engine) list() []map[string]any {
 			_, protocol, _ := strings.Cut(target, "/")
 			ports = append(ports, map[string]any{"IP": "0.0.0.0", "PublicPort": number, "Type": protocol})
 		}
+		network := "bridge"
+		if c.HostNetwork {
+			network = "host"
+		}
 		list = append(list, map[string]any{
-			"ImageID": imageID(c.Image), "Mounts": mounts, "Ports": ports,
+			"ImageID": imageID(c.Image), "Mounts": mounts, "Ports": ports, "HostConfig": map[string]string{"NetworkMode": network},
 			"Id": c.ID(), "Names": []string{"/" + c.Name}, "Image": c.Image, "Created": 1790000000, "State": c.state(), "Status": status, "Labels": labels,
 		})
 	}
@@ -398,6 +403,14 @@ func (e *Engine) network(w http.ResponseWriter, r *http.Request, name, action st
 		Internal        bool
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
+	if name == "" {
+		networks := []map[string]any{}
+		for _, network := range slices.Sorted(maps.Keys(e.networks)) {
+			networks = append(networks, map[string]any{"Name": network, "Id": strings.TrimPrefix(imageID(network), "sha256:"), "Driver": "bridge", "Options": map[string]string{}})
+		}
+		respond(w, http.StatusOK, networks)
+		return
+	}
 	if name == "create" {
 		e.networks[body.Name] = body.Internal
 		respond(w, http.StatusCreated, map[string]string{"Id": body.Name})

@@ -9,9 +9,10 @@ import (
 )
 
 // Settings returns the settings that count, by their name in lower case. The values of one
-// that is there more than once are separated by spaces.
+// that is there more than once are separated by spaces. It does not matter whether the
+// server runs, or has its keys.
 func Settings(ctx context.Context, runner command.Runner) (map[string]string, error) {
-	output, err := runner.Output(ctx, command.Command{Args: []string{"sshd", "-T"}})
+	output, err := runner.Output(ctx, command.Command{Args: []string{"sshd", "-G"}})
 	if err != nil {
 		return nil, err
 	}

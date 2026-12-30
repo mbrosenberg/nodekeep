@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -73,7 +75,7 @@ func (f firewallState) reach(port uint16, protocol string) nodekeepv1.Reach {
 		return nodekeepv1.Reach_REACH_HOME
 	}
 	for _, rule := range firewall.Admitting(f.all(), port, protocol) {
-		reach = max(reach, reachOf(rule.Source == firewall.Everyone))
+		reach = max(reach, reachOf(rule.Internet()))
 	}
 	return reach
 }
@@ -109,7 +111,9 @@ func (s *service) neededRules(ctx context.Context) ([]firewall.Rule, error) {
 	if err != nil {
 		return nil, err
 	}
-	web := firewall.Rule{ID: "web", Title: "Nodekeep and your apps", Ports: []firewall.Range{{From: 80, To: 80}, {From: 443, To: 443}}, Protocol: "tcp", Source: firewall.Home}
+	// Docker leads a container to Traefik past this rule, unless both are in the network that
+	// Docker has chosen for the ports of Traefik.
+	web := firewall.Rule{ID: "web", Title: "Nodekeep and your apps", Ports: []firewall.Range{{From: 80, To: 80}, {From: 443, To: 443}}, Protocol: "tcp", Source: firewall.Home, Inside: true}
 	// Let's Encrypt visits the node from the internet for a certificate with this method.
 	if settings.Certificate.Method == choices.CertificateHTTPS || settings.FacesInternet(routes) {
 		web.Source = firewall.Everyone
@@ -149,20 +153,35 @@ func (s *service) sshPorts(ctx context.Context) ([]firewall.Range, error) {
 	if known.stamp == stamp.String() && time.Since(known.at) < sshPortsLifetime {
 		return known.ports, nil
 	}
-	settings, err := sshd.Settings(ctx, s.Hardening.Runner)
-	if err != nil {
-		return nil, err
+	settings, problem := sshd.Settings(ctx, s.Hardening.Runner)
+	var numbers []string
+	for _, address := range strings.Fields(settings["listenaddress"]) { // Each has a port, which may be its own.
+		if _, port, err := net.SplitHostPort(address); err == nil {
+			numbers = append(numbers, port)
+		}
 	}
-	ports, err := firewall.ParsePorts(strings.ReplaceAll(settings["port"], " ", ","))
-	if err != nil {
-		return nil, err
+	if problem != nil { // The files have a mistake, but a server that runs has read them before.
+		listeners, err := s.Firewall.Listeners(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, listener := range listeners {
+			if listener.Program == "sshd" {
+				numbers = append(numbers, strconv.Itoa(int(listener.Port)))
+			}
+		}
 	}
-	known.stamp, known.at, known.ports = stamp.String(), time.Now(), ports
-	return ports, nil
+	ports, err := firewall.ParsePorts(strings.Join(numbers, ","))
+	if err == nil && problem == nil {
+		known.stamp, known.at, known.ports = stamp.String(), time.Now(), ports
+	}
+	return ports, err
 }
 
 // HoldFirewall brings the firewall in line with the rules and the addresses of today.
 func (s *service) HoldFirewall(ctx context.Context) error {
+	s.firewallChange.Lock()
+	defer s.firewallChange.Unlock()
 	state, err := s.firewallState(ctx)
 	if err != nil {
 		return err
@@ -319,7 +338,12 @@ func (s *service) planSetFirewall(ctx context.Context, user store.User, c *nodek
 		}
 	}
 	plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_SetFirewall{SetFirewall: &nodekeepv1.SetFirewall{On: before.On}}}
-	s.planFirewall(user, plan, before, after, after.On)
+	if len(others) > 0 {
+		plan.Undo = nil // Without them, the node would be more open than before.
+	}
+	if err := s.planFirewall(ctx, user, plan, before, after, after.On); err != nil {
+		return nil, err
+	}
 	for _, other := range others {
 		plan.Warnings = append(plan.Warnings, "Nodekeep turns "+other+" off. Its rules do not come along.")
 		plan.Steps = append(plan.Steps, change.Step{Title: "Turn off " + other, Do: func(ctx context.Context, _ *change.Run) error {
@@ -387,8 +411,7 @@ func (s *service) planSaveFirewallRule(ctx context.Context, user store.User, c *
 	if !rule.Block && rule.Source == firewall.Everyone {
 		plan.Warnings = []string{"Everyone also means the internet, if your router leads these ports to the node."}
 	}
-	s.planFirewall(user, plan, before, after, before.On && rule.Block)
-	return plan, nil
+	return plan, s.planFirewall(ctx, user, plan, before, after, before.On && rule.Block)
 }
 
 func (s *service) planRemoveFirewallRule(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
@@ -404,8 +427,7 @@ func (s *service) planRemoveFirewallRule(ctx context.Context, user store.User, c
 	after.Rules = slices.Delete(slices.Clone(before.Rules), i, i+1)
 	old.ID = "" // The undo adds a new one.
 	plan := &change.Plan{Title: "Remove the rule " + old.Title, Summary: "The rule is gone.", Differences: ruleDifferences(old, firewall.Rule{}), Undo: saveRule(old)}
-	s.planFirewall(user, plan, before, after, false)
-	return plan, nil
+	return plan, s.planFirewall(ctx, user, plan, before, after, false)
 }
 
 func saveRule(rule firewall.Rule) *nodekeepv1.Change {
@@ -422,18 +444,27 @@ func ruleIndex(rules []firewall.Rule, id string) (int, error) {
 
 // planFirewall completes the plan for other rules. With trial, they go back by themselves
 // unless the user still reaches the node.
-func (s *service) planFirewall(user store.User, plan *change.Plan, before, after firewallState, trial bool) {
-	script := func(state firewallState) string {
+func (s *service) planFirewall(ctx context.Context, user store.User, plan *change.Plan, before, after firewallState, trial bool) error {
+	script := func(state firewallState) (string, error) {
 		if !state.On {
-			return ""
+			return "", nil
 		}
-		return s.Firewall.Script(state.all())
+		return s.Firewall.Script(ctx, state.all())
 	}
-	old := script(before)
-	plan.Lines = text.Diff(old, script(after))
+	old, err := script(before)
+	if err != nil {
+		return err
+	}
+	new, err := script(after)
+	if err != nil {
+		return err
+	}
+	plan.Lines = text.Diff(old, new)
 	plan.Locks, plan.Topics = []string{networkLock}, []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_FIREWALL}
 
 	put := func(ctx context.Context, state firewallState) error {
+		s.firewallChange.Lock()
+		defer s.firewallChange.Unlock()
 		if err := store.Save(ctx, s.Store, user.Actor(), kindFirewall, nodeTarget, state.firewallConfig); err != nil {
 			return err
 		}
@@ -461,6 +492,7 @@ func (s *service) planFirewall(user store.User, plan *change.Plan, before, after
 		}
 		return err
 	})
+	return nil
 }
 
 func ruleDifferences(before, after firewall.Rule) []*nodekeepv1.Difference {

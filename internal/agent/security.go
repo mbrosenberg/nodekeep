@@ -173,6 +173,10 @@ func (s *service) scanTargets(ctx context.Context) ([]*target, error) {
 	}
 	hostname, _ := s.Host.Name()
 	open := settings.FacesInternet(routes)
+	hosted, err := s.hostReach(ctx, containers, firewall)
+	if err != nil {
+		return nil, err
+	}
 	var images []*target
 	for _, container := range containers {
 		i := slices.IndexFunc(images, func(t *target) bool { return t.image == container.Image && t.imageID == container.ImageID })
@@ -184,7 +188,7 @@ func (s *service) scanTargets(ctx context.Context) ([]*target, error) {
 		found.containers = append(found.containers, container)
 		found.reach = max(found.reach, nodekeepv1.Reach_REACH_CONTAINERS)
 		if container.HostNetwork {
-			found.reach = max(found.reach, nodekeepv1.Reach_REACH_HOME)
+			found.reach = max(found.reach, hosted)
 		}
 		for _, port := range container.Ports {
 			found.reach = max(found.reach, firewall.reach(port.Number, port.Protocol))
@@ -220,6 +224,20 @@ func (s *service) scanTargets(ctx context.Context) ([]*target, error) {
 	}
 	slices.SortStableFunc(images, func(a, b *target) int { return cmp.Or(cmp.Compare(a.title, b.title), cmp.Compare(a.id, b.id)) })
 	return append([]*target{{id: nodeTarget, title: cmp.Or(hostname, "The node"), kind: nodekeepv1.TargetKind_TARGET_KIND_NODE}}, images...), nil
+}
+
+// hostReach says from where somebody reaches a container in the network of the node. Nobody
+// knows which of the programs there are its own, so the one that is the most open counts.
+func (s *service) hostReach(ctx context.Context, containers []docker.Container, state firewallState) (nodekeepv1.Reach, error) {
+	reach := nodekeepv1.Reach_REACH_HOME
+	if !slices.ContainsFunc(containers, func(c docker.Container) bool { return c.HostNetwork }) {
+		return reach, nil
+	}
+	listeners, err := s.Firewall.Listeners(ctx)
+	for _, listener := range listeners {
+		reach = max(reach, state.reach(listener.Port, listener.Protocol))
+	}
+	return reach, err
 }
 
 // titleOfImage says what an image is for.

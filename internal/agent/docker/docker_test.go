@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -143,6 +144,16 @@ func TestUnavailableEngine(t *testing.T) {
 		if err := client.Logs(context.Background(), webID, 10, false, nil); !errors.Is(err, ErrUnavailable) {
 			t.Errorf("%s: Logs() = %v, want ErrUnavailable", name, err)
 		}
+	}
+}
+
+func TestBridges(t *testing.T) {
+	client := NewClient(serveEngine(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`[{"Id": "6fb431e7dc15aaaa", "Driver": "bridge", "Options": {"com.docker.network.bridge.name": "docker0"}},
+			{"Id": "05f7ace6f599bbbb", "Driver": "bridge", "Options": {}}, {"Id": "e7fd7a016b96cccc", "Driver": "host", "Options": null}]`))
+	})), 0)
+	if got, err := client.Bridges(t.Context()); err != nil || !slices.Equal(got, []string{"docker0", "br-05f7ace6f599"}) {
+		t.Errorf("Bridges() = %v, %v", got, err)
 	}
 }
 

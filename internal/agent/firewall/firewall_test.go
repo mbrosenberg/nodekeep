@@ -78,6 +78,75 @@ func TestAdmitting(t *testing.T) {
 	if got := Admitting(rules, 443, "udp"); len(got) != 0 {
 		t.Errorf("Admitting(443, udp) = %v", got)
 	}
+	games := []Rule{{ID: "a", Ports: []Range{{8000, 8010}}, Source: Everyone}, {Block: true, Ports: []Range{{8005, 8005}}, Source: Everyone}, {Block: true, Ports: []Range{{8006, 8006}}, Source: Home}}
+	for port, want := range map[uint16]int{8004: 1, 8005: 0, 8006: 1} {
+		if got := Admitting(games, port, "tcp"); len(got) != want {
+			t.Errorf("Admitting(%d) = %v, want %d rules", port, got, want)
+		}
+	}
+}
+
+func TestInternet(t *testing.T) {
+	for source, want := range map[string]bool{Everyone: true, Home: false, Containers: false, "192.168.1.7": false, "10.8.0.0/24": false, "203.0.113.7": true, "2001:db8::/32": true, "fd00::1": false, "10.0.0.0/7": true} {
+		if got := (Rule{Source: source}).Internet(); got != want {
+			t.Errorf("Internet(%s) = %v", source, got)
+		}
+	}
+}
+
+// chain returns the lines of a chain in a script.
+func chain(t *testing.T, script, name string) string {
+	t.Helper()
+	_, rest, ok := strings.Cut(script, "\tchain "+name+" {\n")
+	if !ok {
+		t.Fatalf("there is no chain %s", name)
+	}
+	lines, _, _ := strings.Cut(rest, "\t}\n")
+	return lines
+}
+
+func TestContainers(t *testing.T) {
+	rules := []Rule{
+		{ID: "web", Ports: []Range{{443, 443}}, Protocol: "tcp", Source: Home, Inside: true}, {ID: "ssh", Ports: []Range{{22, 22}}, Source: Home},
+		{ID: "one", Ports: []Range{{5432, 5432}}, Source: "172.18.0.5"}, {ID: "all", Ports: []Range{{8000, 8010}}, Source: Everyone},
+		{Block: true, Ports: []Range{{8005, 8005}}, Source: Everyone}, {Block: true, Ports: []Range{{25, 25}}, Source: Home},
+	}
+	got := chain(t, script(rules, bridges{}, nil, ""), "containers")
+	for text, want := range map[string]bool{"rule_web": true, "rule_ssh": false, "rule_one": true, "rule_all": true, "{ 25 } drop": false} {
+		if strings.Contains(got, text) != want {
+			t.Errorf("containers: %q is there: %v, want %v\n%s", text, !want, want, got)
+		}
+	}
+	if block := strings.Index(got, "{ 8005 } drop"); block < 0 || block > strings.Index(got, "rule_all") {
+		t.Errorf("containers reach a port that is blocked:\n%s", got)
+	}
+}
+
+func TestLimitComesLast(t *testing.T) {
+	rules := append(slices.Clone(needed), Rule{ID: "mine", Ports: []Range{{22, 22}}, Source: "192.168.1.7"}, Rule{ID: "slow", Ports: []Range{{22, 22}}, Source: "10.8.0.0/24", Limited: true})
+	got := chain(t, script(rules, bridges{}, nil, ""), "allowed")
+	if mine, limit := strings.Index(got, "rule_mine accept"), strings.Index(got, "@recent"); mine < 0 || limit < mine {
+		t.Errorf("a limit holds for an address that has a rule without one:\n%s", got)
+	}
+}
+
+func TestBridges(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"eth0", "docker0", "br-0123456789ab", "br-cloud", "br-lan", "cloud0"} {
+		if err := os.MkdirAll(filepath.Join(root, "/sys/class/net", name), 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	docker := []string{"docker0", "br-0123456789ab", "cloud0", "br-cloud"}
+	f := &Firewall{Root: root, Bridges: func(context.Context) ([]string, error) { return docker, nil }}
+	got, err := f.Script(t.Context(), needed)
+	if want := `iifname { "docker0", "br-*", "cloud0" } iifname != { "br-lan" } goto containers`; err != nil || !strings.Contains(got, want) {
+		t.Errorf("Script() = %s, %v; want %s", got, err, want)
+	}
+	f.Bridges = func(context.Context) ([]string, error) { return nil, errors.New("Docker does not answer") }
+	if _, err := f.Script(t.Context(), needed); err == nil {
+		t.Error("Script() forgets the networks of Docker")
+	}
 }
 
 // node keeps what programs have got, and has a table once it was loaded.
@@ -115,6 +184,14 @@ func TestHold(t *testing.T) {
 	root := t.TempDir()
 	n := &node{root: root}
 	f := &Firewall{File: filepath.Join(root, "firewall.nft"), Runner: n, Root: root}
+	written := func(rules []Rule) string {
+		t.Helper()
+		script, err := f.Script(t.Context(), rules)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return script
+	}
 	hold := func(rules []Rule) int {
 		t.Helper()
 		n.calls = nil
@@ -130,7 +207,7 @@ func TestHold(t *testing.T) {
 	}
 	hold(needed)
 	saved, err := os.ReadFile(f.File)
-	if err != nil || string(saved) != n.loaded || n.loaded != f.Script(needed) {
+	if err != nil || string(saved) != n.loaded || n.loaded != written(needed) {
 		t.Errorf("the file differs from what is loaded: %v", err)
 	}
 	if unit, err := os.ReadFile(filepath.Join(root, unitPath)); err != nil || !strings.Contains(string(unit), "nft --file "+f.File) {
@@ -148,7 +225,7 @@ func TestHold(t *testing.T) {
 	}
 
 	wider := append(slices.Clone(needed), Rule{ID: "a", Ports: []Range{{9000, 9000}}, Source: Home})
-	if err := f.Try(t.Context(), wider, false); err != nil || n.loaded != f.Script(wider) {
+	if err := f.Try(t.Context(), wider, false); err != nil || n.loaded != written(wider) {
 		t.Errorf("Try() = %v", err)
 	}
 	if hold(needed) != 0 {
@@ -159,6 +236,17 @@ func TestHold(t *testing.T) {
 	}
 	if hold(needed); len(n.calls) != 1 {
 		t.Errorf("after a trial, it runs %v", n.calls)
+	}
+	if err := f.Try(t.Context(), wider, false); err != nil {
+		t.Fatal(err)
+	}
+	n.broken = true
+	if err := f.Reset(t.Context()); err == nil {
+		t.Error("Reset() hides an error")
+	}
+	n.broken = false
+	if hold(needed); n.loaded != string(saved) {
+		t.Error("a trial that could not go back stays")
 	}
 
 	n.broken = true
@@ -213,7 +301,7 @@ func TestKernel(t *testing.T) {
 	rules := append(slices.Clone(needed),
 		Rule{ID: "a1", Title: "x; flush ruleset", Ports: []Range{{8000, 8010}, {9000, 9000}}, Source: Containers}, Rule{ID: "b2", Source: "2001:db8::/32", Limited: true},
 		Rule{Block: true, Source: "192.168.1.7"}, Rule{Block: true, Ports: []Range{{25, 25}}, Source: Everyone})
-	first, second := script(rules, []string{"br-lan"}, cut), script(needed, nil, "")+"delete counter inet nodekeep rule_a1\ndelete counter inet nodekeep rule_b2\n"
+	first, second := script(rules, bridges{docker: []string{"cloud0"}, others: []string{"br-lan"}}, []string{"2001:db8:1::/64"}, cut), script(needed, bridges{}, nil, "")+"delete counter inet nodekeep rule_a1\ndelete counter inet nodekeep rule_b2\n"
 	if err := errors.Join(os.WriteFile(filepath.Join(dir, "a"), []byte(first), 0o600), os.WriteFile(filepath.Join(dir, "b"), []byte(second), 0o600), os.WriteFile(filepath.Join(dir, "c"), []byte(remove), 0o600)); err != nil {
 		t.Fatal(err)
 	}

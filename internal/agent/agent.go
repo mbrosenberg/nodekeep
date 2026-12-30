@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"sync"
 	"time"
 
 	"connectrpc.com/connect"
@@ -71,6 +72,9 @@ type service struct {
 	terminals     terminals
 	volumeSizes   volumeSizes
 	knownSSHPorts sshPorts
+	// firewallChange is locked while the firewall is brought in line with what is stored, so
+	// that rules from before never replace newer ones.
+	firewallChange sync.Mutex
 }
 
 // Server answers calls.

@@ -1,6 +1,7 @@
 package docker
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"maps"
@@ -26,6 +27,25 @@ func (c *Client) RemoveNetwork(ctx context.Context, name string) error {
 		return err
 	}
 	return nil
+}
+
+// Bridges returns the names of the interfaces of all networks of this node.
+func (c *Client) Bridges(ctx context.Context) ([]string, error) {
+	var networks []struct {
+		ID      string `json:"Id"`
+		Driver  string
+		Options map[string]string
+	}
+	if err := c.getJSON(ctx, "/networks", nil, &networks); err != nil {
+		return nil, err
+	}
+	var bridges []string
+	for _, network := range networks {
+		if network.Driver == "bridge" {
+			bridges = append(bridges, cmp.Or(network.Options["com.docker.network.bridge.name"], "br-"+network.ID[:min(len(network.ID), 12)]))
+		}
+	}
+	return bridges, nil
 }
 
 // Members returns the names of the containers in a network.

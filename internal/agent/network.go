@@ -398,7 +398,11 @@ func (s *service) settingsStep(user store.User, before, after platform.Settings,
 				return err
 			}
 		}
-		return replace(ctx, after, oldRoutes, routes)
+		if err := replace(ctx, after, oldRoutes, routes); err != nil {
+			return err
+		}
+		// The authority for the certificate visits Traefik as soon as it starts.
+		return s.HoldFirewall(ctx)
 	}, Undo: func(ctx context.Context, run *change.Run) error {
 		if token.done {
 			if err := s.Platform.Vault.Set(ctx, path, "DNS_TOKEN", token.old); err != nil {

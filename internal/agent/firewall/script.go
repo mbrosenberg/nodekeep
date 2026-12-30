@@ -30,14 +30,14 @@ table inet nodekeep {
 		drop
 	}
 	chain containers {
-		ct state established,related accept
+%[10]s		ct state established,related accept
 		meta l4proto { icmp, ipv6-icmp } accept
 %[4]s		jump refused
 	}
 	chain input {
 		type filter hook input priority filter; policy drop;
 		iif lo accept
-		iifname { "docker0", "br-*" }%[5]s goto containers
+		%[5]s goto containers
 		jump blocked
 		ct state established,related accept
 		ct state invalid drop
@@ -49,8 +49,12 @@ table inet nodekeep {
 		jump refused
 	}
 	chain forward {
-		type filter hook forward priority filter; policy drop;
-		iifname { "docker0", "br-*" }%[5]s accept
+		type filter hook forward priority filter; policy accept;
+		%[5]s accept
+		ct status dnat goto published
+		%[11]s goto published
+	}
+	chain published {
 %[6]s		jump blocked
 		ct state established,related accept
 		ct status dnat jump allowed
@@ -69,15 +73,50 @@ const Limit = "6 new connections in 30 seconds"
 // limit refuses an address after six new connections, and then all but one in five seconds.
 const limit = "\t\t%supdate @recent%s { %s saddr . meta l4proto . ct original proto-dst limit rate over 12/minute burst 6 packets } jump refused\n"
 
+// bridges are interfaces whose names do not say whether they belong to Docker.
+type bridges struct {
+	// docker are those of Docker that do not begin with "br-".
+	docker []string
+	// others begin with "br-", but do not belong to Docker.
+	others []string
+}
+
+// match returns the condition for whatever comes from a container, or goes to one. key is
+// iifname or oifname.
+func (b bridges) match(key string) string {
+	names := slices.Concat([]string{"docker0", "br-*"}, b.docker)
+	match := key + ` { "` + strings.Join(names, `", "`) + `" }`
+	if len(b.others) > 0 {
+		match += " " + key + ` != { "` + strings.Join(b.others, `", "`) + `" }`
+	}
+	return match
+}
+
 // script returns what nft has to load. The titles of rules are not in it, because anybody
-// could write commands there. bridges are networks of the node that only sound like those
-// of Docker.
-func script(rules []Rule, bridges []string, extra string) string {
-	var counters, blocked, allowed, containers strings.Builder
+// could write commands there. own are the networks of the node that count as home too.
+func script(rules []Rule, bridges bridges, own []string, extra string) string {
+	var counters, blocked, allowed, blockedContainers, containers strings.Builder
+	// A limit refuses somebody at once, even if a later rule would let them in without one.
+	rules = slices.Clone(rules)
+	slices.SortStableFunc(rules, func(a, b Rule) int {
+		switch {
+		case a.Limited == b.Limited:
+			return 0
+		case b.Limited:
+			return -1
+		}
+		return 1
+	})
 	for _, rule := range rules {
+		// The addresses of containers are private too, but only devices are at home.
+		inside := rule.Source != Home || rule.Inside
 		if rule.Block {
 			for _, match := range rule.matches() {
-				fmt.Fprintf(&blocked, "\t\tct direction original %sdrop\n", match)
+				drop := "\t\tct direction original " + match + "drop\n"
+				blocked.WriteString(drop)
+				if inside {
+					blockedContainers.WriteString(drop)
+				}
 			}
 			continue
 		}
@@ -86,20 +125,18 @@ func script(rules []Rule, bridges []string, extra string) string {
 		if rule.Source != Containers {
 			rule.accept(&allowed, accept)
 		}
-		if rule.Source == Containers || rule.Source == Everyone {
+		if inside {
 			rule.accept(&containers, accept)
 		}
 	}
-	except := ""
-	if len(bridges) > 0 {
-		except = fmt.Sprintf(` iifname != { "%s" }`, strings.Join(bridges, `", "`))
-	}
-	return fmt.Sprintf(base, counters.String(), blocked.String(), allowed.String(), containers.String(), except, extra, home(false), home(true), refusedLifetime)
+	return fmt.Sprintf(base, counters.String(), blocked.String(), allowed.String(), containers.String(), bridges.match("iifname"), extra, home(own, false), home(own, true), refusedLifetime, blockedContainers.String(), bridges.match("oifname"))
 }
 
 // home returns the networks that count as home, with addresses of one kind.
-func home(six bool) string {
-	return strings.Join(slices.DeleteFunc(slices.Clone(homenet.Networks), func(network string) bool { return strings.Contains(network, ":") != six }), ", ")
+func home(own []string, six bool) string {
+	// A device that asks a DHCP server for an address comes from 0.0.0.0.
+	networks := slices.Concat([]string{"0.0.0.0"}, homenet.Networks, own)
+	return strings.Join(slices.DeleteFunc(networks, func(network string) bool { return strings.Contains(network, ":") != six }), ", ")
 }
 
 // accept writes the commands of a rule that lets somebody in.

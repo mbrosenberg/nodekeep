@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
+	"github.com/mbrosenberg/nodekeep/internal/agent/homenet"
 )
 
 // Who a rule is about. Anything else is an address, or a network such as 10.8.0.0/24.
@@ -54,6 +55,9 @@ type Rule struct {
 	Limited bool `json:"limited,omitempty"`
 	// Until is when the rule ends. It is zero for one that stays.
 	Until time.Time `json:"until,omitzero"`
+	// Inside extends a rule for devices at home to the containers of this node. Only
+	// Nodekeep has such rules.
+	Inside bool `json:"-"`
 }
 
 // ParsePorts reads ports such as "80, 443, 8000-8010".
@@ -119,9 +123,32 @@ func (r Rule) covers(port uint16, protocol string) bool {
 	return (r.Protocol == "" || r.Protocol == protocol) && (len(r.Ports) == 0 || slices.ContainsFunc(r.Ports, func(ports Range) bool { return ports.From <= port && port <= ports.To }))
 }
 
+// Internet reports whether a rule is about somebody who is not at home.
+func (r Rule) Internet() bool {
+	switch r.Source {
+	case Everyone:
+		return true
+	case Home, Containers:
+		return false
+	}
+	source := r.Source
+	if address, err := netip.ParseAddr(source); err == nil {
+		source = netip.PrefixFrom(address, address.BitLen()).String()
+	}
+	network, err := netip.ParsePrefix(source)
+	return err != nil || !homenet.ContainsAll(network)
+}
+
 // Admitting returns the rules that let somebody reach a port of the node.
 func Admitting(rules []Rule, port uint16, protocol string) []Rule {
-	return slices.DeleteFunc(slices.Clone(rules), func(rule Rule) bool { return rule.Block || rule.Source == Containers || !rule.covers(port, protocol) })
+	blocked := func(source string) bool {
+		return slices.ContainsFunc(rules, func(rule Rule) bool {
+			return rule.Block && (rule.Source == Everyone || rule.Source == source) && rule.covers(port, protocol)
+		})
+	}
+	return slices.DeleteFunc(slices.Clone(rules), func(rule Rule) bool {
+		return rule.Block || rule.Source == Containers || !rule.covers(port, protocol) || blocked(rule.Source)
+	})
 }
 
 // overlaps reports whether two rules are about the same port.

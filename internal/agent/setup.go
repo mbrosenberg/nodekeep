@@ -50,7 +50,11 @@ func (s *service) planSetup(ctx context.Context, user store.User, c *nodekeepv1.
 		Title: "Set up Nodekeep for " + settings.Domain,
 		Steps: []change.Step{
 			{Title: "Save the settings", Do: func(ctx context.Context, _ *change.Run) error {
-				return s.Platform.SaveSettings(ctx, user.Actor(), settings)
+				if err := s.Platform.SaveSettings(ctx, user.Actor(), settings); err != nil {
+					return err
+				}
+				// The authority for the certificate visits Traefik as soon as it starts.
+				return s.HoldFirewall(ctx)
 			}},
 			{Title: "Install Docker, and the tools of Nodekeep", Do: func(ctx context.Context, run *change.Run) error {
 				return s.Platform.InstallTools(ctx, run.Log)

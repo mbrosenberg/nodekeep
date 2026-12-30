@@ -58,6 +58,10 @@ type Firewall struct {
 	Runner command.Runner
 	// Root is the directory with the files of the node. It is empty for this one.
 	Root string
+	// Bridges returns the names of the interfaces that Docker has for its networks.
+	Bridges func(context.Context) ([]string, error)
+	// Networks returns the networks of the node that count as home, next to the private ones.
+	Networks func() []string
 
 	mu sync.Mutex
 	// trying is set while the kernel has rules that nobody has agreed to yet.
@@ -67,20 +71,48 @@ type Firewall struct {
 }
 
 // Script returns the rules as nftables reads them.
-func (f *Firewall) Script(rules []Rule) string { return script(rules, f.bridges(), "") }
+func (f *Firewall) Script(ctx context.Context, rules []Rule) (string, error) {
+	return f.script(ctx, rules, "")
+}
 
-var dockerBridge = regexp.MustCompile(`^br-[0-9a-f]{12}$`)
+func (f *Firewall) script(ctx context.Context, rules []Rule, extra string) (string, error) {
+	bridges, err := f.bridges(ctx)
+	var own []string
+	if f.Networks != nil {
+		own = f.Networks()
+	}
+	return script(rules, bridges, own, extra), err
+}
 
-// bridges returns the networks of the node whose names begin like those of Docker.
-func (f *Firewall) bridges() []string {
-	entries, _ := os.ReadDir(filepath.Join(f.Root, "/sys/class/net"))
-	var bridges []string
-	for _, entry := range entries {
-		if name := entry.Name(); strings.HasPrefix(name, "br-") && !dockerBridge.MatchString(name) && !strings.Contains(name, `"`) {
-			bridges = append(bridges, name)
+var (
+	dockerBridge = regexp.MustCompile(`^br-[0-9a-f]{12}$`)
+	// plainName is a name that means nothing else to nftables.
+	plainName = regexp.MustCompile(`^[\w.@:-]+$`)
+)
+
+// bridges returns the interfaces whose names do not say whether they belong to Docker.
+func (f *Firewall) bridges(ctx context.Context) (bridges, error) {
+	var found bridges
+	var docker []string
+	if f.Bridges != nil {
+		var err error
+		if docker, err = f.Bridges(ctx); err != nil {
+			return found, err
 		}
 	}
-	return bridges
+	for _, name := range docker {
+		if name != "docker0" && !strings.HasPrefix(name, "br-") && plainName.MatchString(name) {
+			found.docker = append(found.docker, name)
+		}
+	}
+	slices.Sort(found.docker)
+	entries, _ := os.ReadDir(filepath.Join(f.Root, "/sys/class/net"))
+	for _, entry := range entries {
+		if name := entry.Name(); strings.HasPrefix(name, "br-") && !dockerBridge.MatchString(name) && !slices.Contains(docker, name) && plainName.MatchString(name) {
+			found.others = append(found.others, name)
+		}
+	}
+	return found, nil
 }
 
 // Try loads rules until Apply or Reset. If the node restarts meanwhile, it has the old
@@ -91,7 +123,11 @@ func (f *Firewall) Try(ctx context.Context, rules []Rule, begins bool) error {
 	defer f.mu.Unlock()
 	f.trying, f.known = true, false
 	if begins {
-		if err := f.load(ctx, script(rules, f.bridges(), cut)); err != nil {
+		first, err := f.script(ctx, rules, cut)
+		if err != nil {
+			return err
+		}
+		if err := f.load(ctx, first); err != nil {
 			return err
 		}
 		select {
@@ -100,13 +136,18 @@ func (f *Firewall) Try(ctx context.Context, rules []Rule, begins bool) error {
 			return ctx.Err()
 		}
 	}
-	return f.load(ctx, f.Script(rules))
+	script, err := f.Script(ctx, rules)
+	if err != nil {
+		return err
+	}
+	return f.load(ctx, script)
 }
 
 // Reset goes back to the rules that somebody has agreed to.
 func (f *Firewall) Reset(ctx context.Context) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.trying, f.known = false, false // If this fails, Hold tries it again.
 	saved, err := f.saved()
 	if err != nil {
 		return err
@@ -117,7 +158,7 @@ func (f *Firewall) Reset(ctx context.Context) error {
 	if err := f.load(ctx, saved); err != nil {
 		return err
 	}
-	f.trying, f.known = false, true
+	f.known = true
 	return nil
 }
 
@@ -130,7 +171,11 @@ func (f *Firewall) Apply(ctx context.Context, rules []Rule) error {
 	if len(rules) == 0 {
 		return f.off(ctx)
 	}
-	return f.apply(ctx, f.Script(rules))
+	script, err := f.Script(ctx, rules)
+	if err != nil {
+		return err
+	}
+	return f.apply(ctx, script)
 }
 
 func (f *Firewall) apply(ctx context.Context, script string) error {
@@ -202,7 +247,10 @@ func (f *Firewall) Hold(ctx context.Context, rules []Rule) error {
 		}
 		return f.off(ctx)
 	}
-	script := f.Script(rules)
+	script, err := f.Script(ctx, rules)
+	if err != nil {
+		return err
+	}
 	if f.known && saved == script {
 		if _, err := f.nft(ctx, "", "list", "chain", "inet", "nodekeep", "input"); err == nil {
 			return nil
