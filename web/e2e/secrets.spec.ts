@@ -52,7 +52,7 @@ test('leads back to the file that a new secret is for', async ({ page }) => {
   await signIn(page, '/apps/recipes/configuration')
   await page.getByRole('link', { name: 'Edit compose.yaml' }).click()
   const file = page.getByRole('textbox', { name: 'compose.yaml' })
-  await file.fill((await file.inputValue()).trimEnd() + '\nx-note: ${NOTE_KEY}\n')
+  await file.fill((await file.inputValue()).replace(/^( +)image: .*$/m, '$&\n$1labels:\n$1  note: ${NOTE_KEY}'))
   await page.getByRole('link', { name: 'Add it' }).click()
   await page.getByRole('button', { name: 'Cancel' }).click()
   await expect(file).toBeVisible()

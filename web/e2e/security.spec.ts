@@ -92,7 +92,7 @@ test('leads from a vulnerability to its patch', async ({ page }) => {
   await ended(page, 'Apply patch to Photos')
   // The vulnerability is gone, so it leads to where it was opened.
   await ok(page)
-  await expect(page.getByRole('region', { name: 'Risk' })).toBeVisible()
+  await expect(page).toHaveURL(/\/security\/place\?/)
   await page.goto('/security/cves/CVE-2099-0101')
   await expect(page.getByText('This node does not have this vulnerability any more.')).toBeVisible()
 })
