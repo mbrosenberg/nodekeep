@@ -10,7 +10,6 @@ import (
 	"path"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/homenet"
@@ -74,13 +73,12 @@ type Attack struct {
 	Host string
 }
 
-// Finder counts the failed requests of each visitor. It is safe for concurrent use.
+// Finder counts the failed requests of each visitor.
 type Finder struct {
 	// AsksForPassword tells whether the app at an address checks passwords itself. Nobody can
 	// guess a passkey, so everything else that answers "not signed in" is no guess.
 	AsksForPassword func(host string) bool
 
-	mu       sync.Mutex
 	visitors map[netip.Addr]*visitor
 }
 
@@ -101,8 +99,6 @@ func (f *Finder) Add(r Request) (Attack, bool) {
 	if kind == "" && section == "" {
 		return Attack{}, false
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
 	v := f.visitor(r.Address)
 	v.last = r.Time
 	old := r.Time.Add(-Window)

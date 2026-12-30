@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/netip"
-	"reflect"
 	"slices"
 	"time"
 
@@ -38,8 +37,8 @@ func (s *service) WatchVisitors(ctx context.Context) error {
 		return err
 	}
 	finder := &attack.Finder{AsksForPassword: func(host string) bool {
-		route, ok := s.routeOf(ctx, host)
-		return ok && route.Internet && route.Open()
+		route, err := s.Platform.Route(ctx, host)
+		return err == nil && route.Internet && route.Open()
 	}}
 	if oldest := time.Now().Add(-attack.Window); s.lastVisit.Before(oldest) {
 		s.lastVisit = oldest
@@ -62,15 +61,6 @@ func (s *service) WatchVisitors(ctx context.Context) error {
 	})
 }
 
-func (s *service) routeOf(ctx context.Context, host string) (platform.Route, bool) {
-	routes, err := s.Platform.Routes(ctx)
-	i := slices.IndexFunc(routes, func(route platform.Route) bool { return route.Host == host })
-	if err != nil || i < 0 {
-		return platform.Route{}, false
-	}
-	return routes[i], true
-}
-
 // blockAttacker keeps somebody out for a while, unless the user has decided otherwise.
 func (s *service) blockAttacker(ctx context.Context, found attack.Attack) error {
 	state, err := s.firewallState(ctx)
@@ -78,7 +68,7 @@ func (s *service) blockAttacker(ctx context.Context, found attack.Attack) error 
 		return err
 	}
 	reason := found.Kind
-	if _, ok := s.routeOf(ctx, found.Host); ok {
+	if _, err := s.Platform.Route(ctx, found.Host); err == nil {
 		reason += " " + found.Host
 	}
 	if err := s.Firewall.Block(ctx, found.Address, reason); err != nil {
@@ -119,17 +109,6 @@ func (s *service) planSetAttackerBlocking(ctx context.Context, user store.User, 
 	}}
 	plan.Expect(s.sameFirewall(before))
 	return plan, nil
-}
-
-// sameFirewall checks that nobody has changed the rules since the plan.
-func (s *service) sameFirewall(before firewallState) func(context.Context) error {
-	return func(ctx context.Context) error {
-		now, err := s.firewallState(ctx)
-		if err == nil && !reflect.DeepEqual(now, before) {
-			err = errNetworkChanged
-		}
-		return err
-	}
 }
 
 func (s *service) planUnblockAttacker(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {

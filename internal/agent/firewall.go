@@ -34,7 +34,7 @@ const (
 	kindFirewall = "firewall"
 	// maxFirewallRules bounds the rules of the user.
 	maxFirewallRules = 200
-	// maxRefused is how many refused visitors a page shows.
+	// maxRefused is how many refused visitors a page shows, and how many attackers.
 	maxRefused = 200
 	// maxClosing is how many ports a plan names that nobody reaches afterwards.
 	maxClosing = 10
@@ -496,6 +496,17 @@ func (s *service) planFirewall(ctx context.Context, user store.User, plan *chang
 	plan.Steps = append(plan.Steps, save)
 	plan.Expect(s.sameFirewall(before))
 	return nil
+}
+
+// sameFirewall checks that nobody has changed the rules since the plan.
+func (s *service) sameFirewall(before firewallState) func(context.Context) error {
+	return func(ctx context.Context) error {
+		now, err := s.firewallState(ctx)
+		if err == nil && !reflect.DeepEqual(now, before) {
+			err = errNetworkChanged
+		}
+		return err
+	}
 }
 
 func ruleDifferences(before, after firewall.Rule) []*nodekeepv1.Difference {
