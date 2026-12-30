@@ -3,6 +3,7 @@ package platform
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"net/http"
 	"time"
 
@@ -18,10 +19,7 @@ func (p *Platform) Ask(ctx context.Context, route Route) error {
 	ctx, cancel := context.WithTimeout(ctx, answerTimeout)
 	defer cancel()
 	client := &http.Client{
-		Transport: &http.Transport{
-			DialContext: p.DialIn(Network(route.App)), DisableKeepAlives: true,
-			TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, // As in the configuration of Traefik.
-		},
+		Transport:     &http.Transport{DialContext: p.DialIn(Network(route.App)), DisableKeepAlives: true},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, route.backend(route.Container), nil)
@@ -33,6 +31,9 @@ func (p *Platform) Ask(ctx context.Context, route Route) error {
 	request.Header.Set("X-Forwarded-Proto", "https")
 	request.Header.Set("X-Forwarded-Host", route.Host)
 	response, err := client.Do(request)
+	if own := (*tls.CertificateVerificationError)(nil); errors.As(err, &own) {
+		return nil // Something answers. Most apps with HTTPS have a certificate that they have made themselves.
+	}
 	if err != nil {
 		return fault.Newf("Nothing answers on port %d of %s, where %s leads to.", route.Port, route.Container, route.Host)
 	}
