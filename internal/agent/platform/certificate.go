@@ -33,6 +33,9 @@ const (
 	// ownLifetime is below the limit of Apple for authorities that a user has added.
 	ownLifetime = 800 * 24 * time.Hour
 	renewBefore = 60 * 24 * time.Hour
+	// overdueBefore is how long a certificate is still valid when it should have been renewed
+	// for some time. Traefik does that 30 days before the end.
+	overdueBefore = 14 * 24 * time.Hour
 	// routesFile is what Traefik reads again whenever it changes, within its stack.
 	routesFile = "dynamic/routes.yaml"
 	// authorityName is the issuer of the certificates that this node makes itself.
@@ -152,6 +155,9 @@ func (p *Platform) Served(ctx context.Context, host string) (*x509.Certificate, 
 	return served, nil
 }
 
+// Overdue reports whether a certificate should have been renewed already.
+func Overdue(served *x509.Certificate) bool { return time.Until(served.NotAfter) < overdueBefore }
+
 // WaitForCertificate waits until a browser gets the kind of certificate that the settings
 // want, for Nodekeep and for the sign-in. That of a domain above can cover Nodekeep alone.
 func (p *Platform) WaitForCertificate(ctx context.Context, settings Settings) error {
@@ -167,26 +173,28 @@ func (p *Platform) WaitForCertificate(ctx context.Context, settings Settings) er
 			return nil
 		}
 		if wait.For(ctx, certificateInterval) != nil {
-			return p.whyNoCertificate(context.WithoutCancel(ctx))
+			problem := "there is no certificate after five minutes"
+			if reason := p.CertificateProblem(context.WithoutCancel(ctx)); reason != "" {
+				problem += "; Traefik says: " + reason
+			}
+			return fault.New(problem)
 		}
 	}
 }
 
-// whyNoCertificate finds the reason in the log of Traefik.
-func (p *Platform) whyNoCertificate(ctx context.Context) error {
-	reason := ""
+// CertificateProblem returns why the authority has made no certificate, as the log of Traefik
+// says it. It is empty if the log says nothing.
+func (p *Platform) CertificateProblem(ctx context.Context) (reason string) {
 	if container, err := p.Docker.Named(ctx, Traefik); err == nil {
-		_ = p.Docker.Logs(ctx, container.ID, 500, false, func(line docker.LogLine) error {
-			if strings.Contains(line.Message, "ERR") && strings.Contains(line.Message, "acme") {
+		_ = p.Docker.Logs(ctx, container.ID, 5000, false, func(line docker.LogLine) error {
+			// The requests of visitors are in the same log, in JSON. They can say anything.
+			if !strings.HasPrefix(line.Message, "{") && strings.Contains(line.Message, "ERR") && strings.Contains(line.Message, "acme") {
 				reason = line.Message
 			}
 			return nil
 		})
 	}
-	if reason == "" {
-		return fault.New("there is no certificate after five minutes")
-	}
-	return fault.Newf("there is no certificate after five minutes; Traefik says: %s", text.Truncate(text.Clean(reason), 400))
+	return text.Truncate(text.Clean(reason), 400)
 }
 
 // RenewCertificate replaces the certificate that ownCertificate has made, if it ends soon.

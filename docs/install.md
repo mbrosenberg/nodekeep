@@ -80,7 +80,7 @@ An app is reachable from the internet once three things are true:
 
 Everything else stays at home, also when somebody knows its name.
 
-Turn the firewall on as well. Whoever guesses passwords or looks for gaps from the internet is then blocked for a day. Firewall, "Blocked" shows them, with `Unblock` in case it was one of you. Behind the proxy of Cloudflare, nobody is blocked, because all visitors have its address. If another proxy stands between the internet and your router, add a rule that allows its address, so that it is never blocked.
+Turn the firewall on as well. Whoever guesses passwords or looks for gaps from the internet is then blocked for a day. Firewall, "Blocked" shows them, with `Unblock` in case it was one of you. Behind the proxy of Cloudflare, nobody is blocked, because all visitors have its address. If another proxy stands between the internet and your router, add a rule that allows its address, so that it is never blocked. All its visitors then share one limit of requests.
 
 ## Set up backups
 
@@ -92,7 +92,7 @@ If you want nobody who breaks into the node to be able to delete the backups, us
 
 ## Get messages
 
-Under Settings, choose whether Nodekeep reaches you on the phone, by email, or both. For the phone, install the app [ntfy](https://ntfy.sh), and subscribe to the address that Nodekeep shows. `Test` sends a message.
+Under Settings, choose whether Nodekeep reaches you on the phone, by email, or both. For the phone, install the app [ntfy](https://ntfy.sh), and subscribe to the address that Nodekeep shows. `Test` sends a message. The page lists what Nodekeep tells you about, and you can turn off each kind.
 
 ## Update Nodekeep
 

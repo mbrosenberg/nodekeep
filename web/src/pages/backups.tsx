@@ -78,11 +78,19 @@ function Summary({ backups: { items, problem } }: { backups: GetBackupsResponse 
   // The test of one item says nothing about the others.
   const broken = items.map((item) => ({ title: item.title, problem: testedOf([item])?.testProblem })).find((item) => item.problem)
   const failed = items.filter((item) => item.problem)
+  const overdue = items.filter((item) => item.overdue)
   const missing = items.filter((item) => item.present && item.backups.length === 0)
   const action = <ChangeButton word="Back up" subject="everything" change={{ case: 'backUp', value: {} }} quiet={newest !== undefined} />
   if (problem) return <Note title="The place with the backups does not answer" action={action}>{problem}</Note>
   if (failed.length > 0) return <Note title={`The last backup of ${failed.map((item) => item.title).join(', ')} has failed`} action={action} />
   if (broken) return <Note title={`The backup of ${broken.title} cannot be restored`} action={action}>{broken.problem}</Note>
+  if (overdue.length > 0) {
+    return (
+      <Note tone="high" title={`The last backup of ${overdue.map((item) => item.title).join(', ')} is too old`} action={action}>
+        Look under Automation whether the job Backup is on.
+      </Note>
+    )
+  }
   if (!newest?.createTime) return <Note tone="high" title="There is no backup yet" action={action} />
   if (missing.length > 0) return <Note tone="high" title={`There is no backup of ${missing.map((item) => item.title).join(', ')} yet`} action={action} />
   return (

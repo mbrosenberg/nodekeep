@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
@@ -33,6 +34,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/metrics"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/pocketid"
+	"github.com/mbrosenberg/nodekeep/internal/agent/rest"
 	"github.com/mbrosenberg/nodekeep/internal/agent/scan"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/agent/system"
@@ -65,7 +67,11 @@ type Stack struct {
 	changes *change.Engine
 	// publicNames tells that the DNS provider has the names of the apps, with the address at home.
 	publicNames bool
-	stop        []func()
+	// certificateLifetime is how long the certificates of Traefik are still valid.
+	certificateLifetime atomic.Int64
+	stop                []func()
+	// dir has the files of the agent.
+	dir string
 }
 
 // runs is the version of Nodekeep.
@@ -78,7 +84,8 @@ var trial = 3 * time.Minute
 // empty. dir takes the sockets.
 func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err error) {
 	people := fake.NewPeople()
-	s := &Stack{Identity: fake.NewIdentity(people), Engine: fake.NewEngine(filepath.Join(dir, "volumes")), Vault: fake.NewVault(), People: people, Internet: fake.NewInternet(), VPN: fake.NewTailscale(), Socket: filepath.Join(dir, "agent.sock")}
+	s := &Stack{Identity: fake.NewIdentity(people), Engine: fake.NewEngine(filepath.Join(dir, "volumes")), Vault: fake.NewVault(), People: people, Internet: fake.NewInternet(), VPN: fake.NewTailscale(), Socket: filepath.Join(dir, "agent.sock"), dir: dir}
+	s.certificateLifetime.Store(int64(60 * 24 * time.Hour))
 	if err := addVolumes(s.Engine); err != nil {
 		return nil, err
 	}
@@ -102,7 +109,7 @@ func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err er
 		return nil, err
 	}
 
-	if s.Store, err = store.Open(ctx, store.Memory); err != nil {
+	if s.Store, err = store.Open(ctx, filepath.Join(dir, "nodekeep.db")); err != nil {
 		return nil, err
 	}
 	s.stop = append(s.stop, func() { _ = s.Store.Close() })
@@ -238,11 +245,24 @@ func (s *Stack) platform(ctx context.Context, dir string, engine *docker.Client)
 			return "Nodekeep"
 		}
 		return "Example CA"
-	})))
+	}, func() time.Duration { return time.Duration(s.certificateLifetime.Load()) })))
 	services.LookUp = s.lookUp
 	checks, err := s.serve("tcp", "127.0.0.1:0", fake.Traefik(filepath.Join(services.Compose.Path(platform.Traefik), "dynamic", "routes.yaml")))
 	if err != nil {
 		return nil, err
+	}
+	pages, err := s.serve("tcp", "127.0.0.1:0", http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	if err != nil {
+		return nil, err
+	}
+	services.DialIn = func(string) rest.Dial {
+		return func(ctx context.Context, network, address string) (net.Conn, error) {
+			name, _, _ := net.SplitHostPort(address)
+			if container := s.Engine.Find(name); container == nil || container.Silent {
+				return nil, errors.New("connection refused")
+			}
+			return direct(ctx, network, strings.TrimPrefix(pages, "http://"))
+		}
 	}
 	services.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
 		if address == "traefik:8080" {
