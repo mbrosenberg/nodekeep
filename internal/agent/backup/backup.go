@@ -317,10 +317,12 @@ func (b *Backups) recordFile() string {
 
 // Record describes an app in a backup.
 type Record struct {
-	Name    string            `json:"name"`
-	App     apps.App          `json:"app"`
-	Routes  []platform.Route  `json:"routes,omitempty"`
-	Access  platform.Access   `json:"access,omitzero"`
+	Name   string           `json:"name"`
+	App    apps.App         `json:"app"`
+	Routes []platform.Route `json:"routes,omitempty"`
+	Access platform.Access  `json:"access,omitzero"`
+	// SignOn is missing if the app has no single sign-on.
+	SignOn  *platform.SignOn  `json:"signOn,omitempty"`
 	Secrets map[string]string `json:"secrets,omitempty"`
 	// Dir is the folder of the app itself, with its compose.yaml.
 	Dir     string   `json:"dir,omitempty"`
@@ -465,6 +467,9 @@ func (b *Backups) saveApp(ctx context.Context, r repository, name string, before
 		return "", err
 	}
 	if record.Access, err = b.Platform.Access(ctx, name); err != nil {
+		return "", err
+	}
+	if record.SignOn, _, err = b.Platform.SignOn(ctx, name); err != nil {
 		return "", err
 	}
 	if record.Secrets, err = b.Apps.Values(ctx, name); err != nil {

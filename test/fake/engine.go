@@ -190,10 +190,13 @@ func (e *Engine) Find(name string) *Container {
 
 // up starts the containers of a project, like Docker Compose does: only those that have
 // changed are new.
-func (e *Engine) up(project string, wanted []*Container, log func(string)) error {
+func (e *Engine) up(project string, wanted []*Container, only []string, log func(string)) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for _, c := range wanted {
+		if len(only) > 0 && !slices.Contains(only, c.Service) {
+			continue
+		}
 		for _, volume := range c.Volumes {
 			if err := os.MkdirAll(e.Folder(volume), 0o750); err != nil {
 				return err

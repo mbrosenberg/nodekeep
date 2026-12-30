@@ -224,11 +224,11 @@ func (s *service) SignOut(ctx context.Context, _ *connect.Request[nodekeepv1.Sig
 // Visit decides about one request to an app.
 func (s *service) Visit(ctx context.Context, req *connect.Request[nodekeepv1.VisitRequest]) (*connect.Response[nodekeepv1.VisitResponse], error) {
 	host := req.Msg.GetHost()
-	route, _, err := store.Load[platform.Route](ctx, s.Store, platform.KindRoute, host)
+	route, err := s.Platform.Route(ctx, host)
 	if err != nil { // No app has this address, or the database is broken.
 		return nil, err
 	}
-	if route.Access == platform.AccessPublic {
+	if route.Open() {
 		return connect.NewResponse(&nodekeepv1.VisitResponse{Admitted: true}), nil
 	}
 	session, err := s.session(ctx, host, req.Msg.GetSessionToken(), true)

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
-	"strings"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
@@ -26,18 +25,18 @@ var accessNames = map[string]nodekeepv1.Access{
 func routeToProto(route platform.Route) *nodekeepv1.Route {
 	return &nodekeepv1.Route{
 		Host: route.Host, App: route.App, Container: route.Container, Port: int32(route.Port), Https: route.Scheme == "https", //nolint:gosec // A port.
-		Access: accessNames[route.Access], Groups: route.Groups, Internet: route.Internet,
+		Access: accessNames[route.Access], Groups: route.Groups, Internet: route.Internet, AppSignsIn: route.LeavesSignIn(),
 	}
 }
 
 // describeAccess says who can open an address.
 func describeAccess(route platform.Route) string {
 	who := "Everyone, without a sign-in"
-	switch route.Access {
-	case platform.AccessGroups:
-		who = strings.Join(route.Groups, ", ")
-	case platform.AccessEveryone:
-		who = "Everyone who has an account"
+	if route.Access != platform.AccessPublic {
+		who = describeSignOn([]platform.Route{route})
+	}
+	if route.LeavesSignIn() {
+		who += ", after a sign-in at the app"
 	}
 	if route.Internet {
 		return who + ", from the internet too"
@@ -52,9 +51,15 @@ func (s *service) checkRoute(ctx context.Context, app, old string, wanted *nodek
 	if err != nil {
 		return platform.Route{}, err
 	}
+	signOn, _, err := s.Platform.SignOn(ctx, app)
+	if err != nil {
+		return platform.Route{}, err
+	}
 	route := platform.Route{
 		Host: wanted.GetHost(), App: app, Container: wanted.GetContainer(), Port: int(wanted.GetPort()),
-		Groups: slices.Clone(wanted.GetGroups()), Internet: wanted.GetInternet(),
+		Groups: slices.Clone(wanted.GetGroups()), Internet: wanted.GetInternet(), SignOn: signOn != nil,
+		// Nobody would see this choice, and a later single sign-on would open the address.
+		AppSignsIn: wanted.GetAppSignsIn() && signOn != nil,
 	}
 	if wanted.GetHttps() {
 		route.Scheme = "https"
@@ -134,7 +139,7 @@ func (s *service) joinStep(route platform.Route) change.Step {
 }
 
 func (s *service) loadRoute(ctx context.Context, host string) (platform.Route, error) {
-	route, _, err := store.Load[platform.Route](ctx, s.Store, platform.KindRoute, host)
+	route, err := s.Platform.Route(ctx, host)
 	if errors.Is(err, store.ErrNotFound) {
 		return route, fault.Newf("There is no address %s.", host)
 	}
@@ -224,8 +229,12 @@ func (s *service) planRoute(user store.User, app string, before, after *platform
 		plan.Title, plan.Summary = "Change "+oldHost, host+" leads to "+app+"."
 		plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_SetRoute{SetRoute: &nodekeepv1.SetRoute{Host: host, Route: routeToProto(*before)}}}
 	}
-	if after != nil && after.Internet && after.Access == platform.AccessPublic {
-		plan.Warnings = append(plan.Warnings, "Everyone on the internet can open it. Only the app itself protects its data.")
+	if after != nil && after.Open() {
+		if after.Internet {
+			plan.Warnings = append(plan.Warnings, "Everyone on the internet can open it. Only the app itself protects its data.")
+		} else if after.LeavesSignIn() {
+			plan.Warnings = append(plan.Warnings, "Nodekeep does not ask for a sign-in any more. Only the app itself protects its data.")
+		}
 	}
 	plan.Steps = []change.Step{s.routeStep("Save the addresses", user, before, after), s.refreshStep()}
 	plan.Expect(func(ctx context.Context) error {

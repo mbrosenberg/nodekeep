@@ -101,6 +101,9 @@ message Change {
     UpdateNodekeep update_nodekeep = 74;
     FollowVersion follow_version = 75;
     RenewAccess renew_access = 76;
+    SetSignOn set_sign_on = 77;
+    RemoveSignOn remove_sign_on = 78;
+    RenewSignOn renew_sign_on = 79;
   }
 }
 

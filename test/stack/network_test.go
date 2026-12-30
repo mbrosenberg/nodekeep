@@ -212,6 +212,12 @@ func TestMoveToAnotherDomain(t *testing.T) {
 		t.Errorf("problem = %q", problem)
 	}
 	b.undo(taken)
+	b.must(setSignOn("photos", "/callback"))
+	b.useSignOn()
+	issuer := func() string {
+		checkSignOn(t, s, "photos", "photos-web")
+		return s.Engine.Find("photos-web").Environment["ISSUER"]
+	}
 
 	// Nobody signs in at the new domain, so everything goes back.
 	id := move()
@@ -222,10 +228,18 @@ func TestMoveToAnotherDomain(t *testing.T) {
 	if now := " " + hosts() + " "; !strings.Contains(now, " home.example.dev ") || !strings.Contains(now, " home.example.org ") {
 		t.Errorf("addresses during the move = %s", hosts())
 	}
+	if got := issuer(); got != "https://id.home.example.org" {
+		t.Errorf("during the move, the app asks %s", got)
+	}
 	if run, _ := b.follow(id); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || hosts() != before {
 		t.Errorf("run = %v, addresses %s", run, hosts())
 	}
+	if got := issuer(); got != "https://id.home.example.dev" {
+		t.Errorf("after the move has gone back, the app asks %s", got)
+	}
 
+	// An app that does not run gets the new address when it starts.
+	b.must(stop("photos", ""))
 	id = move()
 	result, err := b.api.GetRunResult(t.Context(), connect.NewRequest(&nodekeepv1.GetRunResultRequest{RunId: id}))
 	if err != nil || !strings.HasPrefix(result.Msg.GetValue(), "https://id.home.example.org/lc/code-") {
@@ -234,6 +248,13 @@ func TestMoveToAnotherDomain(t *testing.T) {
 	run, lines := b.keep(id)
 	if run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED || hosts() != strings.ReplaceAll(before, ".dev", ".org") {
 		t.Errorf("run = %v, log %v, addresses %s", run, lines, hosts())
+	}
+	if s.Engine.Find("photos-web").Running {
+		t.Error("the move has started an app that was stopped")
+	}
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_Start{Start: &nodekeepv1.WorkloadTarget{Workload: "photos"}}})
+	if got := issuer(); got != "https://id.home.example.org" {
+		t.Errorf("after the move, the app asks %s", got)
 	}
 	if names := b.network().GetNames(); names[len(names)-1].GetName() != "printer.home.example.org" {
 		t.Errorf("names = %v", names)

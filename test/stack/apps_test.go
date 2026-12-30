@@ -522,6 +522,28 @@ func TestRestartHandsOverNewSecrets(t *testing.T) {
 	}
 }
 
+func TestStartHandsOverNewSecrets(t *testing.T) {
+	s, b := admin(t)
+	web := func() *fake.Container { return s.Engine.Find("photos-web") }
+	b.must(stop("photos", ""))
+	s.Vault.Set("apps/photos", map[string]string{"DB_PASSWORD": "changed by the app"})
+	run := b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_Start{Start: &nodekeepv1.WorkloadTarget{Workload: "photos", Container: "photos-web"}}})
+	if !web().Running || !strings.Contains(web().Labels[docker.SecretsLabel], apps.Hash("changed by the app")) {
+		t.Errorf("photos-web = %v", web())
+	}
+	if s.Engine.Find("photos-db").Running {
+		t.Error("photos-db runs too")
+	}
+	b.undo(run)
+	if web().Running {
+		t.Error("photos-web still runs after the undo")
+	}
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_Start{Start: &nodekeepv1.WorkloadTarget{Workload: "photos"}}})
+	if db := s.Engine.Find("photos-db"); !web().Running || !db.Running || !strings.Contains(db.Labels[docker.SecretsLabel], apps.Hash("changed by the app")) {
+		t.Errorf("photos-web = %v, photos-db = %v", web(), db)
+	}
+}
+
 func TestWhoReadWhat(t *testing.T) {
 	s, b := admin(t)
 	log := filepath.Join(filepath.Dir(s.Socket), "state", "data", "openbao", "audit", "audit.log")

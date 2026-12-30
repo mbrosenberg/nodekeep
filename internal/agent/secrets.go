@@ -66,10 +66,14 @@ func findPlatformSecret(path, name string) *platformSecret {
 // addValues puts the values of a request into values.
 func addValues(values map[string]string, wanted []*nodekeepv1.SecretValue) error {
 	for _, item := range wanted {
-		if !compose.ValidVariable(item.GetName()) {
-			return fault.Newf("%q is not a name for a secret. Use letters, digits, and _, and do not start with COMPOSE_.", item.GetName())
+		name := item.GetName()
+		switch {
+		case !compose.ValidVariable(name):
+			return fault.Newf("%q is not a name for a secret. Use letters, digits, and _, and do not start with COMPOSE_.", name)
+		case item.GetValue() == "" && platform.ForSignOn(name):
+			return fault.Newf("Enter a value for %s, or use the single sign-on of Nodekeep. A random value does not work.", name)
 		}
-		values[item.GetName()] = cmp.Or(item.GetValue(), platform.RandomSecret())
+		values[name] = cmp.Or(item.GetValue(), platform.RandomSecret())
 	}
 	return nil
 }
@@ -78,6 +82,15 @@ func addValues(values map[string]string, wanted []*nodekeepv1.SecretValue) error
 type owner struct {
 	title string
 	app   *apps.App // nil for the platform
+	// signOn tells whether only Nodekeep changes the secrets for its single sign-on.
+	signOn bool
+}
+
+// signOnTitles say what the secrets of a single sign-on are.
+var signOnTitles = map[string]string{
+	platform.SignOnIssuer: "Where the app sends people to sign in",
+	platform.SignOnClient: "The name under which Pocket ID knows the app",
+	platform.SignOnSecret: "The secret of its single sign-on",
 }
 
 func (s *service) secretOwners(ctx context.Context) (map[string]owner, error) {
@@ -89,8 +102,13 @@ func (s *service) secretOwners(ctx context.Context) (map[string]owner, error) {
 	for _, service := range platform.Services {
 		owners[vault.Service(service.Name)] = owner{title: service.Title}
 	}
+	signOns, err := s.Platform.SignOns(ctx)
+	if err != nil {
+		return nil, err
+	}
 	for name, app := range all {
-		owners[vault.App(name)] = owner{title: app.Title, app: &app}
+		_, signOn := signOns[name]
+		owners[vault.App(name)] = owner{title: app.Title, app: &app, signOn: signOn}
 	}
 	return owners, nil
 }
@@ -144,6 +162,9 @@ func describeSecrets(path string, values vault.Values, of owner, containers []do
 			}
 			list = append(list, secret)
 			continue
+		}
+		if of.signOn && platform.ForSignOn(name) {
+			secret.Description, secret.Editable = signOnTitles[name], false
 		}
 		for _, container := range containers {
 			if of.app == nil || container.Stack != vault.Name(path) {
@@ -239,7 +260,7 @@ func (s *service) registerSecrets() {
 		title := cmp.Or(request.GetName(), "the secrets")
 		var differences []*nodekeepv1.Difference
 		plan, err := s.planSecrets(ctx, request.GetPath(), "Go back to an older value of "+title, func(values map[string]string) error {
-			var old map[string]string // of version zero, before there were any
+			old := map[string]string{} // of version zero, before there were any
 			if version := int(request.GetVersion()); version > 0 {
 				values, err := s.Platform.Vault.Read(ctx, request.GetPath(), version)
 				if err != nil {
@@ -253,6 +274,15 @@ func (s *service) registerSecrets() {
 				}
 				values[name] = old[name]
 				return nil
+			}
+			managed, err := s.hasManagedSecrets(ctx, request.GetPath())
+			if err != nil {
+				return err
+			}
+			if managed { // The older ones would not fit what Pocket ID knows.
+				for _, name := range platform.SignOnNames {
+					old[name] = values[name]
+				}
 			}
 			differences = olderSecrets(values, old)
 			clear(values)
@@ -336,6 +366,13 @@ func (s *service) planSecrets(ctx context.Context, path, title string, edit func
 	if len(changed) == 0 {
 		return nil, change.ErrNothing
 	}
+	if i := slices.IndexFunc(changed, platform.ForSignOn); i >= 0 {
+		if managed, err := s.hasManagedSecrets(ctx, path); err != nil {
+			return nil, err
+		} else if managed {
+			return nil, fault.Newf("%s belongs to the single sign-on, and only Nodekeep changes it.", changed[i])
+		}
+	}
 	undo := &nodekeepv1.RestoreSecret{Path: path, Version: int32(current.Version.Number)} //nolint:gosec // At most a few.
 	plan := &change.Plan{
 		Locks: []string{"secret/" + path}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_SECRETS, nodekeepv1.Topic_TOPIC_WORKLOADS},
@@ -375,19 +412,11 @@ func (s *service) planSecrets(ctx context.Context, path, title string, edit func
 	}
 	plan.Title = title + " of " + app.Title
 	plan.Locks = append(plan.Locks, workloadLock(name))
-	file, err := apps.Parse(app.Compose)
+	file, err := fileWith(app, after)
 	if err != nil {
 		return nil, err
 	}
-	if missing := apps.Missing(file, after); len(missing) > 0 {
-		return nil, fault.Newf("%s needs %s. Remove it from the Compose file first.", app.Title, strings.Join(missing, ", "))
-	}
-	used := false
-	for _, service := range file.Services() {
-		names, all := file.Uses(service)
-		used = used || all || slices.ContainsFunc(changed, func(name string) bool { return slices.Contains(names, name) })
-	}
-	if !used {
+	if !file.UsesAny(changed, file.Services()...) {
 		if _, ok := after[changed[0]]; !ok {
 			plan.Summary = "It is gone."
 			plan.Expect(unchanged)

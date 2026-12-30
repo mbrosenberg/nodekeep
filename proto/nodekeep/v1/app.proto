@@ -20,6 +20,35 @@ message App {
   // What Nodekeep has found in the Compose file.
   Composition composition = 6;
   repeated Route routes = 7;
+  // Absent if the app does not sign people in with their account of Nodekeep.
+  SignOn sign_on = 8;
+}
+
+// SignOn is the single sign-on of an app, with OpenID Connect at Pocket ID.
+message SignOn {
+  // Where Pocket ID sends people back to: paths, which hold for each address of the app, or
+  // whole addresses with a scheme of their own, for apps on a phone.
+  repeated string callbacks = 1;
+  // What the app gets. The secret has no value here.
+  repeated Setting variables = 2;
+  // Whether the app uses the variables, or reads its secrets from OpenBao itself.
+  bool used = 3;
+}
+
+// SetSignOn turns on the single sign-on of an app, or changes its callbacks.
+message SetSignOn {
+  string app = 1;
+  repeated string callbacks = 2;
+}
+
+// RemoveSignOn turns off the single sign-on of an app.
+message RemoveSignOn {
+  string app = 1;
+}
+
+// RenewSignOn replaces the secret with which an app identifies itself.
+message RenewSignOn {
+  string app = 1;
 }
 
 // AppSource is where the Compose file of an app comes from.
@@ -66,6 +95,8 @@ message Variable {
   string name = 1;
   // Whether OpenBao has a value, or the file has a default.
   bool has_value = 2;
+  // Whether the single sign-on of the app gives it a value.
+  bool sign_on = 3;
 }
 
 message GetAppRequest {
@@ -157,6 +188,8 @@ message AddApp {
   bool keep_ports = 7;
   // Name of a container that the app replaces, with all others of its project.
   string take_over = 8;
+  // The callbacks of its single sign-on, as in SetSignOn. Empty if the app needs none.
+  repeated string callbacks = 9;
 }
 
 // EditApp replaces the Compose file of an app.

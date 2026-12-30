@@ -40,8 +40,8 @@ const (
 	// recoveryLifetime is how long a repair is tried again. Later, the node may have
 	// changed on purpose.
 	recoveryLifetime = 24 * time.Hour
-	// undoTimeout bounds each step that takes something back, unless the step knows better.
-	undoTimeout = 10 * time.Minute
+	// UndoTimeout bounds each step that takes something back, unless the step knows better.
+	UndoTimeout = 10 * time.Minute
 )
 
 // Errors that are fit for users.

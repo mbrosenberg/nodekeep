@@ -243,6 +243,10 @@ func (a *Apps) stack(ctx context.Context, name string, app App) (compose.Stack, 
 	if err != nil {
 		return compose.Stack{}, Definition{}, err
 	}
+	signOn, _, err := a.Platform.SignOn(ctx, name)
+	if err != nil {
+		return compose.Stack{}, Definition{}, err
+	}
 	secrets := maps.Clone(values)
 	if len(access.Services) > 0 {
 		credentials, err := a.Vault.Values(ctx, vault.Access(name))
@@ -278,10 +282,14 @@ func (a *Apps) stack(ctx context.Context, name string, app App) (compose.Stack, 
 			add["labels"] = labels
 		}
 		joined := object{}
-		if slices.ContainsFunc(routes, func(r platform.Route) bool { return r.Container == service.Container }) {
+		asksVault := slices.Contains(access.Services, service.Name)
+		// The name of the sign-in may exist at home only, and then the DNS server of the node
+		// does not know it. Traefik has it in this network.
+		signsIn := signOn != nil && len(routes) > 0 && (asksVault || file.UsesAny(platform.SignOnNames, service.Name))
+		if signsIn || slices.ContainsFunc(routes, func(r platform.Route) bool { return r.Container == service.Container }) {
 			joined[platform.Network(name)] = object{"aliases": []string{platform.Alias(service.Container)}}
 		}
-		if slices.Contains(access.Services, service.Name) {
+		if asksVault {
 			joined[platform.VaultNetwork(name)] = nil
 			add["environment"] = object{"OPENBAO_ADDR": vault.Address, "OPENBAO_ROLE_ID": "${OPENBAO_ROLE_ID}", "OPENBAO_SECRET_ID": "${OPENBAO_SECRET_ID}"}
 		}
@@ -352,8 +360,9 @@ func (a *Apps) ensureImages(ctx context.Context, app App, definition Definition,
 	return nil
 }
 
-// Deploy starts an app, or brings it to a new version, and waits until it works.
-func (a *Apps) Deploy(ctx context.Context, name string, app App, log func(string)) error {
+// Deploy starts an app, or brings it to a new version, and waits until it works. If the
+// caller names services, the others stay as they are.
+func (a *Apps) Deploy(ctx context.Context, name string, app App, log func(string), services ...string) error {
 	stack, definition, err := a.stack(ctx, name, app)
 	if err != nil {
 		return err
@@ -365,7 +374,7 @@ func (a *Apps) Deploy(ctx context.Context, name string, app App, log func(string
 	if err := a.ensureImages(ctx, app, definition, log); err != nil {
 		return err
 	}
-	if err := a.Compose.Up(ctx, stack, log); err != nil {
+	if err := a.Compose.Up(ctx, stack, log, services...); err != nil {
 		return err
 	}
 	containers, err := a.Docker.List(ctx)
@@ -377,6 +386,9 @@ func (a *Apps) Deploy(ctx context.Context, name string, app App, log func(string
 	var wait sync.WaitGroup
 	problems := make([]error, len(definition.Services))
 	for i, service := range definition.Services {
+		if len(services) > 0 && !slices.Contains(services, service.Name) {
+			continue
+		}
 		found := slices.IndexFunc(containers, func(c docker.Container) bool { return c.Name == service.Container })
 		if found < 0 {
 			continue

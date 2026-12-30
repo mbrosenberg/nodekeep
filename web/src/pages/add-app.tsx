@@ -7,10 +7,12 @@ import { Button, ButtonLink } from '../ui/action'
 import { Choice, CodeField, Fields, TextField, Toggle } from '../ui/form'
 import { Load, Note, Page, Section } from '../ui/parts'
 import { usePropose } from '../ui/propose'
+import { callbacksIn } from './callbacks'
 import { Findings } from './compose-check'
 import { GitHub, Repositories } from './github'
 import { RouteFields } from './route-fields'
 import { draftOf, routeOf, withContainer } from './routes'
+import { CallbacksField } from './sign-on'
 import { useComposition } from './use-composition'
 
 type Source = { case: 'repository' | 'image' | 'compose'; value: string }
@@ -98,6 +100,7 @@ function SetUpApp({ app, draft, takeOver, onBack }: { app: App; draft: DraftAppR
   const [title, setTitle] = useState(app.title)
   const [compose, setCompose] = useState(app.compose)
   const [values, setValues] = useState<Record<string, string>>({})
+  const [callbackText, setCallbackText] = useState('')
   const [address, setAddress] = useState(suggested !== undefined)
   const [route, setRoute] = useState({ ...draftOf(suggested), internet: false })
   const [keepPorts, setKeepPorts] = useState(false)
@@ -110,6 +113,10 @@ function SetUpApp({ app, draft, takeOver, onBack }: { app: App; draft: DraftAppR
   // Only the draft knows the values of a container that the app replaces.
   const known = app.composition?.variables.filter((variable) => variable.hasValue).map(({ name }) => name) ?? []
   const missing = found?.variables.filter((variable) => !variable.hasValue && !known.includes(variable.name)) ?? []
+  const signsIn = missing.some(({ signOn }) => signOn)
+  const callbacks = signsIn && address ? callbacksIn(callbackText) : []
+  // With a callback, Nodekeep knows the values of the single sign-on.
+  const asked = missing.filter(({ signOn }) => callbacks.length === 0 || !signOn)
   const opens = found?.services.flatMap((service) => service.publishedPorts) ?? []
   const save = (event: FormEvent) => {
     event.preventDefault()
@@ -120,7 +127,8 @@ function SetUpApp({ app, draft, takeOver, onBack }: { app: App; draft: DraftAppR
         title,
         source: app.source,
         compose,
-        values: missing.map(({ name }) => ({ name, value: values[name] ?? '' })),
+        values: asked.map(({ name }) => ({ name, value: values[name] ?? '' })),
+        callbacks,
         keepPorts,
         takeOver,
         route: address ? routeOf(shown, app.name) : undefined,
@@ -148,11 +156,16 @@ function SetUpApp({ app, draft, takeOver, onBack }: { app: App; draft: DraftAppR
             <TextField title="Name" value={title} onChange={setTitle} required />
           </Fields>
         </Section>
-        {missing.length > 0 && (
+        {signsIn && address && (
+          <Section title="Single sign-on" note="People sign in to the app with their account of Nodekeep">
+            <CallbacksField value={callbackText} onChange={setCallbackText} />
+          </Section>
+        )}
+        {asked.length > 0 && (
           <Section title="Secrets it asks for" note="Leave one empty, and Nodekeep makes a random value">
             <Fields>
-              {missing.map(({ name }) => (
-                <TextField key={name} title={name} secret value={values[name] ?? ''} onChange={(value) => setValues({ ...values, [name]: value })} />
+              {asked.map(({ name, signOn }) => (
+                <TextField key={name} title={name} secret required={signOn} value={values[name] ?? ''} onChange={(value) => setValues({ ...values, [name]: value })} />
               ))}
             </Fields>
           </Section>

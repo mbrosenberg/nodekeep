@@ -111,10 +111,16 @@ func TestStacks(t *testing.T) {
 	for _, route := range []Route{
 		{Host: "photos.home.example.dev", App: "photos", Container: "photos-web", Port: 80, Access: AccessGroups, Groups: []string{"family"}},
 		{Host: "blog.example.com", App: "blog", Container: "blog", Port: 443, Scheme: "https", Access: AccessPublic, Internet: true},
+		{Host: "notes.home.example.dev", App: "notes", Container: "notes-web", Port: 80, Access: AccessEveryone, AppSignsIn: true},
+		{Host: "wiki.home.example.dev", App: "wiki", Container: "wiki-web", Port: 80, Access: AccessEveryone, AppSignsIn: true},
 	} {
 		if err := store.Save(t.Context(), p.Store, "alex", KindRoute, route.Host, route); err != nil {
 			t.Fatal(err)
 		}
+	}
+	// Only notes has a single sign-on, so Nodekeep still asks in front of the wiki.
+	if err := p.SaveSignOn(t.Context(), "alex", "notes", &SignOn{Callbacks: []string{"/callback"}}); err != nil {
+		t.Fatal(err)
 	}
 	if err := store.Save(t.Context(), p.Store, "alex", KindService, CoreDNS, Release{Image: "coredns/coredns:1.99.0"}); err != nil {
 		t.Fatal(err)
@@ -158,7 +164,8 @@ func TestStacks(t *testing.T) {
 	}
 	for name, want := range map[string]string{
 		"app-home_example_dev": "Host(`home.example.dev`) home", "app-photos_home_example_dev": "Host(`photos.home.example.dev`) home sign-in",
-		"app-blog_example_com": "Host(`blog.example.com`) no-user",
+		"app-blog_example_com": "Host(`blog.example.com`) no-user", "app-notes_home_example_dev": "Host(`notes.home.example.dev`) home no-user",
+		"app-wiki_home_example_dev": "Host(`wiki.home.example.dev`) home sign-in",
 	} {
 		router := config.HTTP.Routers[name]
 		if got := router.Rule + " " + strings.Join(router.Middlewares, " "); got != want {

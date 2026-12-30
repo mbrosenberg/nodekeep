@@ -521,7 +521,7 @@ func (r *Run) takeBack(last int) error {
 			continue
 		}
 		r.Logf("Take back: %s", step.Title)
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.ctx), cmp.Or(step.UndoTimeout, undoTimeout))
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.ctx), cmp.Or(step.UndoTimeout, UndoTimeout))
 		err := guard(func() error { return step.Undo(ctx, r) })
 		cancel()
 		if err != nil {

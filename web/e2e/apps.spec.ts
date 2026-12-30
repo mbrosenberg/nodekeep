@@ -37,6 +37,61 @@ test('gives an address to an app whose file names no port', async ({ page }) => 
   await ended(page, 'Add Notes')
 })
 
+test('lets an app sign people in, renews its secret, and turns it off again', async ({ page }) => {
+  await signIn(page, '/apps/photos/configuration')
+  const signOn = page.getByRole('region', { name: 'Single sign-on' })
+  await signOn.getByRole('textbox', { name: 'Callbacks' }).fill('https://photos.example.org/callback')
+  await signOn.getByRole('button', { name: 'Turn on the single sign-on' }).click()
+  await expect(page.getByText(/enter only the path/i)).toBeVisible()
+  await signOn.getByRole('textbox', { name: 'Callbacks' }).fill('/auth/callback\nphotos.example:///callback')
+  await signOn.getByRole('button', { name: 'Turn on the single sign-on' }).click()
+  await ended(page, 'Turn on the single sign-on of Photos')
+
+  await page.goto('/apps/photos/configuration')
+  await expect(signOn).toContainText('https://id.home.example.dev')
+  await expect(signOn).toContainText('app-photos')
+  await expect(signOn.getByRole('button', { name: 'Save the callbacks' })).toHaveCount(0)
+  await signOn.getByRole('button', { name: 'Renew the secret of Photos' }).click()
+  await ended(page, 'Renew the secret of the single sign-on of Photos')
+
+  // Only Nodekeep changes what Pocket ID has to know.
+  await page.goto('/secrets')
+  const secret = page.getByRole('row', { name: /^OIDC_CLIENT_SECRET/ })
+  await expect(secret).toBeVisible()
+  await expect(secret.getByRole('button', { name: /^Remove/ })).toHaveCount(0)
+
+  await page.goto('/apps/photos/configuration')
+  await signOn.getByRole('button', { name: 'Turn off the single sign-on of Photos' }).click()
+  await ended(page, 'Turn off the single sign-on of Photos')
+  await page.goto('/apps/photos/configuration')
+  await expect(signOn.getByRole('button', { name: 'Turn on the single sign-on' })).toBeVisible()
+})
+
+test('adds an app with a single sign-on', async ({ page }) => {
+  await signIn(page, '/add-app')
+  await page.getByRole('radio', { name: /^A Compose file/ }).check()
+  await page.getByRole('textbox', { name: 'compose.yaml' }).fill(
+    'name: shop\nservices:\n  web:\n    image: ghcr.io/example/links:1.0.0\n    environment: ["ISSUER=${OIDC_ISSUER}", "CLIENT=${OIDC_CLIENT_ID}", "SECRET=${OIDC_CLIENT_SECRET}"]\n',
+  )
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page.getByRole('heading', { name: 'Set up Shop' })).toBeVisible()
+  await page.getByRole('checkbox', { name: /^People open it in the browser/ }).setChecked(true)
+  await page.getByRole('textbox', { name: 'Address' }).fill('shop.home.example.dev')
+  await page.getByRole('textbox', { name: 'Port in the container' }).fill('8080')
+  await page.getByRole('combobox', { name: 'Who can open it' }).selectOption('Everyone who has an account')
+  await expect(page.getByLabel('OIDC_ISSUER')).toBeVisible()
+  await page.getByRole('textbox', { name: 'Callbacks' }).fill('/callback')
+  await expect(page.getByLabel('OIDC_ISSUER')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Save' }).click()
+  await ended(page, 'Add Shop')
+  await page.goto('/apps/shop/configuration')
+  await expect(page.getByRole('region', { name: 'Single sign-on' })).toContainText('app-shop')
+  await page.getByRole('checkbox', { name: /^Delete its data/ }).check()
+  await page.getByRole('button', { name: 'Remove Shop' }).click()
+  await agree(page, 'Remove Shop?')
+  await ended(page, 'Remove Shop')
+})
+
 test('connects GitHub, and adds an app from a private repository', async ({ page }) => {
   await signIn(page, '/add-app')
   await page.getByLabel('Token for private repositories').fill('fake-github-token')

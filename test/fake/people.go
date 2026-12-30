@@ -3,6 +3,7 @@ package fake
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -41,6 +42,8 @@ type People struct {
 	users   []*User
 	groups  []*Group
 	clients map[string]map[string]any
+	// secrets has those of the clients, by their IDs.
+	secrets map[string]map[string]string
 	count   int
 	// ended has the IDs of the users whose sessions were ended.
 	ended []string
@@ -48,7 +51,7 @@ type People struct {
 
 // NewPeople returns the accounts of Alex and Sam.
 func NewPeople() *People {
-	p := &People{clients: map[string]map[string]any{}}
+	p := &People{clients: map[string]map[string]any{}, secrets: map[string]map[string]string{}}
 	for _, person := range []Person{Alex, Sam} {
 		p.users = append(p.users, &User{ID: person.Subject, Username: person.Username, DisplayName: person.Name, Email: person.Email, Passkeys: []Passkey{{"passkey-" + person.Username, "Phone", time.Now().Add(-240 * time.Hour)}}})
 		for _, name := range person.Groups {
@@ -110,7 +113,14 @@ func (p *People) Ended() []string {
 func (p *People) Client(id string) map[string]any {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.clients[id]
+	return maps.Clone(p.clients[id])
+}
+
+// Secrets returns the secrets that Pocket ID accepts from an app.
+func (p *People) Secrets(id string) []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Collect(maps.Values(p.secrets[id]))
 }
 
 func (p *People) group(id string) *Group {
@@ -155,7 +165,7 @@ func (p *People) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "user-groups":
 		p.serveGroups(w, r, parts, body)
 	case "clients":
-		p.serveClients(w, r, parts[1], body)
+		p.serveClients(w, r, parts, body)
 	default: // the configuration
 		respond(w, http.StatusOK, body)
 	}
@@ -282,20 +292,57 @@ func (p *People) serveGroups(w http.ResponseWriter, r *http.Request, parts []str
 	}
 }
 
-func (p *People) serveClients(w http.ResponseWriter, r *http.Request, id string, body map[string]any) {
-	if r.Method == http.MethodPost {
+func (p *People) serveClients(w http.ResponseWriter, r *http.Request, parts []string, body map[string]any) {
+	id := parts[1]
+	if id == "" {
 		id, _ = body["id"].(string)
+		p.clients[id], p.secrets[id] = map[string]any{}, map[string]string{}
+		if body["isPublic"] == false {
+			p.secrets[id][p.newID("secret")] = "a secret that Pocket ID has made"
+		}
 	} else if p.clients[id] == nil {
 		notFound(w)
 		return
 	}
-	switch r.Method {
-	case http.MethodDelete:
+	switch {
+	case parts[2] == "secrets":
+		p.serveSecrets(w, r, id, parts[3], body)
+		return
+	case r.Method == http.MethodDelete:
 		delete(p.clients, id)
+		delete(p.secrets, id)
 		w.WriteHeader(http.StatusNoContent)
 		return
-	case http.MethodPost, http.MethodPatch:
-		p.clients[id] = body
+	case r.Method != http.MethodGet: // also the groups that may use it
+		maps.Copy(p.clients[id], body)
 	}
 	respond(w, http.StatusOK, p.clients[id])
+}
+
+func (p *People) serveSecrets(w http.ResponseWriter, r *http.Request, client, id string, body map[string]any) {
+	secrets := p.secrets[client]
+	switch r.Method {
+	case http.MethodPost:
+		secret, _ := body["secret"].(string)
+		if len(secret) < 16 {
+			respond(w, http.StatusBadRequest, map[string]string{"error": "Secret must be at least 16 characters long"})
+			return
+		}
+		id = p.newID("secret")
+		secrets[id] = secret
+		respond(w, http.StatusCreated, map[string]string{"id": id, "secret": secret})
+	case http.MethodDelete:
+		if _, ok := secrets[id]; !ok {
+			notFound(w)
+			return
+		}
+		delete(secrets, id)
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		list := []map[string]string{}
+		for id := range secrets {
+			list = append(list, map[string]string{"id": id})
+		}
+		respond(w, http.StatusOK, list)
+	}
 }

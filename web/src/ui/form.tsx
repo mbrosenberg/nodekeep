@@ -59,6 +59,25 @@ export function TextField({ title, value, onChange, hint, placeholder, secret, r
   )
 }
 
+/** Several values, each on a line of its own. */
+export function LinesField({ title, value, onChange, hint, placeholder }: Omit<TextFieldProps, 'secret' | 'numeric' | 'required'>) {
+  return (
+    <Field title={title} hint={hint}>
+      {(props) => (
+        <textarea
+          {...props}
+          autoCapitalize="off"
+          spellCheck={false}
+          placeholder={placeholder}
+          rows={Math.max(2, value.split('\n').length)}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      )}
+    </Field>
+  )
+}
+
 export function DateField({ title, value, onChange, min, max }: { title: string; value: string; onChange: (value: string) => void; min: string; max: string }) {
   return <Field title={title}>{(props) => <input {...props} type="date" required min={min} max={max} value={value} onChange={(event) => onChange(event.target.value)} />}</Field>
 }

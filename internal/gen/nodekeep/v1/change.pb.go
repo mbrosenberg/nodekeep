@@ -353,6 +353,9 @@ type Change struct {
 	//	*Change_UpdateNodekeep
 	//	*Change_FollowVersion
 	//	*Change_RenewAccess
+	//	*Change_SetSignOn
+	//	*Change_RemoveSignOn
+	//	*Change_RenewSignOn
 	Change        isChange_Change `protobuf_oneof:"change"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1070,6 +1073,33 @@ func (x *Change) GetRenewAccess() *RenewAccess {
 	return nil
 }
 
+func (x *Change) GetSetSignOn() *SetSignOn {
+	if x != nil {
+		if x, ok := x.Change.(*Change_SetSignOn); ok {
+			return x.SetSignOn
+		}
+	}
+	return nil
+}
+
+func (x *Change) GetRemoveSignOn() *RemoveSignOn {
+	if x != nil {
+		if x, ok := x.Change.(*Change_RemoveSignOn); ok {
+			return x.RemoveSignOn
+		}
+	}
+	return nil
+}
+
+func (x *Change) GetRenewSignOn() *RenewSignOn {
+	if x != nil {
+		if x, ok := x.Change.(*Change_RenewSignOn); ok {
+			return x.RenewSignOn
+		}
+	}
+	return nil
+}
+
 type isChange_Change interface {
 	isChange_Change()
 }
@@ -1374,6 +1404,18 @@ type Change_RenewAccess struct {
 	RenewAccess *RenewAccess `protobuf:"bytes,76,opt,name=renew_access,json=renewAccess,proto3,oneof"`
 }
 
+type Change_SetSignOn struct {
+	SetSignOn *SetSignOn `protobuf:"bytes,77,opt,name=set_sign_on,json=setSignOn,proto3,oneof"`
+}
+
+type Change_RemoveSignOn struct {
+	RemoveSignOn *RemoveSignOn `protobuf:"bytes,78,opt,name=remove_sign_on,json=removeSignOn,proto3,oneof"`
+}
+
+type Change_RenewSignOn struct {
+	RenewSignOn *RenewSignOn `protobuf:"bytes,79,opt,name=renew_sign_on,json=renewSignOn,proto3,oneof"`
+}
+
 func (*Change_UndoRun) isChange_Change() {}
 
 func (*Change_Restart) isChange_Change() {}
@@ -1523,6 +1565,12 @@ func (*Change_UpdateNodekeep) isChange_Change() {}
 func (*Change_FollowVersion) isChange_Change() {}
 
 func (*Change_RenewAccess) isChange_Change() {}
+
+func (*Change_SetSignOn) isChange_Change() {}
+
+func (*Change_RemoveSignOn) isChange_Change() {}
+
+func (*Change_RenewSignOn) isChange_Change() {}
 
 // Several changes happen one after the other. Only an undo needs that.
 type Several struct {
@@ -2851,7 +2899,7 @@ var File_nodekeep_v1_change_proto protoreflect.FileDescriptor
 
 const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\n" +
-	"\x18nodekeep/v1/change.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x15nodekeep/v1/app.proto\x1a\x18nodekeep/v1/backup.proto\x1a\x1bnodekeep/v1/container.proto\x1a\x18nodekeep/v1/docker.proto\x1a\x1anodekeep/v1/firewall.proto\x1a\x1bnodekeep/v1/hardening.proto\x1a\x15nodekeep/v1/job.proto\x1a\x19nodekeep/v1/message.proto\x1a\x19nodekeep/v1/network.proto\x1a\x16nodekeep/v1/node.proto\x1a\x18nodekeep/v1/people.proto\x1a\x1anodekeep/v1/playbook.proto\x1a\x19nodekeep/v1/release.proto\x1a\x18nodekeep/v1/secret.proto\x1a\x1anodekeep/v1/security.proto\x1a\x1anodekeep/v1/settings.proto\"\xed%\n" +
+	"\x18nodekeep/v1/change.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x15nodekeep/v1/app.proto\x1a\x18nodekeep/v1/backup.proto\x1a\x1bnodekeep/v1/container.proto\x1a\x18nodekeep/v1/docker.proto\x1a\x1anodekeep/v1/firewall.proto\x1a\x1bnodekeep/v1/hardening.proto\x1a\x15nodekeep/v1/job.proto\x1a\x19nodekeep/v1/message.proto\x1a\x19nodekeep/v1/network.proto\x1a\x16nodekeep/v1/node.proto\x1a\x18nodekeep/v1/people.proto\x1a\x1anodekeep/v1/playbook.proto\x1a\x19nodekeep/v1/release.proto\x1a\x18nodekeep/v1/secret.proto\x1a\x1anodekeep/v1/security.proto\x1a\x1anodekeep/v1/settings.proto\"\xaa'\n" +
 	"\x06Change\x121\n" +
 	"\bundo_run\x18\x01 \x01(\v2\x14.nodekeep.v1.UndoRunH\x00R\aundoRun\x127\n" +
 	"\arestart\x18\x02 \x01(\v2\x1b.nodekeep.v1.WorkloadTargetH\x00R\arestart\x121\n" +
@@ -2938,7 +2986,10 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\fsend_message\x18I \x01(\v2\x18.nodekeep.v1.SendMessageH\x00R\vsendMessage\x12F\n" +
 	"\x0fupdate_nodekeep\x18J \x01(\v2\x1b.nodekeep.v1.UpdateNodekeepH\x00R\x0eupdateNodekeep\x12C\n" +
 	"\x0efollow_version\x18K \x01(\v2\x1a.nodekeep.v1.FollowVersionH\x00R\rfollowVersion\x12=\n" +
-	"\frenew_access\x18L \x01(\v2\x18.nodekeep.v1.RenewAccessH\x00R\vrenewAccessB\b\n" +
+	"\frenew_access\x18L \x01(\v2\x18.nodekeep.v1.RenewAccessH\x00R\vrenewAccess\x128\n" +
+	"\vset_sign_on\x18M \x01(\v2\x16.nodekeep.v1.SetSignOnH\x00R\tsetSignOn\x12A\n" +
+	"\x0eremove_sign_on\x18N \x01(\v2\x19.nodekeep.v1.RemoveSignOnH\x00R\fremoveSignOn\x12>\n" +
+	"\rrenew_sign_on\x18O \x01(\v2\x18.nodekeep.v1.RenewSignOnH\x00R\vrenewSignOnB\b\n" +
 	"\x06change\"8\n" +
 	"\aSeveral\x12-\n" +
 	"\achanges\x18\x01 \x03(\v2\x13.nodekeep.v1.ChangeR\achanges\" \n" +
@@ -3175,107 +3226,113 @@ var file_nodekeep_v1_change_proto_goTypes = []any{
 	(*UpdateNodekeep)(nil),        // 95: nodekeep.v1.UpdateNodekeep
 	(*FollowVersion)(nil),         // 96: nodekeep.v1.FollowVersion
 	(*RenewAccess)(nil),           // 97: nodekeep.v1.RenewAccess
-	(*timestamppb.Timestamp)(nil), // 98: google.protobuf.Timestamp
+	(*SetSignOn)(nil),             // 98: nodekeep.v1.SetSignOn
+	(*RemoveSignOn)(nil),          // 99: nodekeep.v1.RemoveSignOn
+	(*RenewSignOn)(nil),           // 100: nodekeep.v1.RenewSignOn
+	(*timestamppb.Timestamp)(nil), // 101: google.protobuf.Timestamp
 }
 var file_nodekeep_v1_change_proto_depIdxs = []int32{
-	6,  // 0: nodekeep.v1.Change.undo_run:type_name -> nodekeep.v1.UndoRun
-	7,  // 1: nodekeep.v1.Change.restart:type_name -> nodekeep.v1.WorkloadTarget
-	7,  // 2: nodekeep.v1.Change.stop:type_name -> nodekeep.v1.WorkloadTarget
-	7,  // 3: nodekeep.v1.Change.start:type_name -> nodekeep.v1.WorkloadTarget
-	29, // 4: nodekeep.v1.Change.set_up:type_name -> nodekeep.v1.SetUp
-	30, // 5: nodekeep.v1.Change.add_app:type_name -> nodekeep.v1.AddApp
-	31, // 6: nodekeep.v1.Change.edit_app:type_name -> nodekeep.v1.EditApp
-	32, // 7: nodekeep.v1.Change.configure_app:type_name -> nodekeep.v1.ConfigureApp
-	33, // 8: nodekeep.v1.Change.restore_app_version:type_name -> nodekeep.v1.RestoreAppVersion
-	34, // 9: nodekeep.v1.Change.remove_app:type_name -> nodekeep.v1.RemoveApp
-	35, // 10: nodekeep.v1.Change.set_secrets:type_name -> nodekeep.v1.SetSecrets
-	36, // 11: nodekeep.v1.Change.remove_secret:type_name -> nodekeep.v1.RemoveSecret
-	37, // 12: nodekeep.v1.Change.restore_secret:type_name -> nodekeep.v1.RestoreSecret
-	38, // 13: nodekeep.v1.Change.show_secret:type_name -> nodekeep.v1.ShowSecret
-	39, // 14: nodekeep.v1.Change.set_secret_access:type_name -> nodekeep.v1.SetSecretAccess
-	40, // 15: nodekeep.v1.Change.show_recovery_key:type_name -> nodekeep.v1.ShowRecoveryKey
-	41, // 16: nodekeep.v1.Change.open_terminal:type_name -> nodekeep.v1.OpenTerminal
-	42, // 17: nodekeep.v1.Change.remove_image:type_name -> nodekeep.v1.RemoveImage
-	43, // 18: nodekeep.v1.Change.remove_volume:type_name -> nodekeep.v1.RemoveVolume
-	44, // 19: nodekeep.v1.Change.remove_container:type_name -> nodekeep.v1.RemoveContainer
-	26, // 20: nodekeep.v1.Change.show_file:type_name -> nodekeep.v1.VolumePath
-	45, // 21: nodekeep.v1.Change.change_file:type_name -> nodekeep.v1.ChangeFile
-	46, // 22: nodekeep.v1.Change.scan:type_name -> nodekeep.v1.Scan
-	47, // 23: nodekeep.v1.Change.apply_patches:type_name -> nodekeep.v1.ApplyPatches
-	48, // 24: nodekeep.v1.Change.restore_packages:type_name -> nodekeep.v1.RestorePackages
-	49, // 25: nodekeep.v1.Change.restore_release:type_name -> nodekeep.v1.RestoreRelease
-	50, // 26: nodekeep.v1.Change.accept_vulnerability:type_name -> nodekeep.v1.AcceptVulnerability
-	51, // 27: nodekeep.v1.Change.end_acceptance:type_name -> nodekeep.v1.AcceptedVulnerability
-	5,  // 28: nodekeep.v1.Change.several:type_name -> nodekeep.v1.Several
-	52, // 29: nodekeep.v1.Change.check_hardening:type_name -> nodekeep.v1.CheckHardening
-	53, // 30: nodekeep.v1.Change.fix_hardening:type_name -> nodekeep.v1.FixHardening
-	54, // 31: nodekeep.v1.Change.restore_hardening:type_name -> nodekeep.v1.RestoreHardening
-	55, // 32: nodekeep.v1.Change.accept_hardening:type_name -> nodekeep.v1.AcceptHardening
-	56, // 33: nodekeep.v1.Change.set_route:type_name -> nodekeep.v1.SetRoute
-	57, // 34: nodekeep.v1.Change.remove_route:type_name -> nodekeep.v1.RemoveRoute
-	58, // 35: nodekeep.v1.Change.set_name:type_name -> nodekeep.v1.SetName
-	59, // 36: nodekeep.v1.Change.remove_name:type_name -> nodekeep.v1.RemoveName
-	60, // 37: nodekeep.v1.Change.change_settings:type_name -> nodekeep.v1.ChangeSettings
-	61, // 38: nodekeep.v1.Change.save_person:type_name -> nodekeep.v1.SavePerson
-	62, // 39: nodekeep.v1.Change.remove_person:type_name -> nodekeep.v1.RemovePerson
-	63, // 40: nodekeep.v1.Change.make_passkey_link:type_name -> nodekeep.v1.MakePasskeyLink
-	64, // 41: nodekeep.v1.Change.remove_passkey:type_name -> nodekeep.v1.RemovePasskey
-	65, // 42: nodekeep.v1.Change.sign_out_person:type_name -> nodekeep.v1.SignOutPerson
-	66, // 43: nodekeep.v1.Change.add_group:type_name -> nodekeep.v1.AddGroup
-	67, // 44: nodekeep.v1.Change.remove_group:type_name -> nodekeep.v1.RemoveGroup
-	68, // 45: nodekeep.v1.Change.set_firewall:type_name -> nodekeep.v1.SetFirewall
-	69, // 46: nodekeep.v1.Change.save_firewall_rule:type_name -> nodekeep.v1.SaveFirewallRule
-	70, // 47: nodekeep.v1.Change.remove_firewall_rule:type_name -> nodekeep.v1.RemoveFirewallRule
-	71, // 48: nodekeep.v1.Change.restart_node:type_name -> nodekeep.v1.RestartNode
-	72, // 49: nodekeep.v1.Change.shut_down_node:type_name -> nodekeep.v1.ShutDownNode
-	73, // 50: nodekeep.v1.Change.change_node:type_name -> nodekeep.v1.ChangeNode
-	74, // 51: nodekeep.v1.Change.change_node_address:type_name -> nodekeep.v1.ChangeNodeAddress
-	75, // 52: nodekeep.v1.Change.add_ssh_key:type_name -> nodekeep.v1.AddSshKey
-	76, // 53: nodekeep.v1.Change.remove_ssh_key:type_name -> nodekeep.v1.RemoveSshKey
-	77, // 54: nodekeep.v1.Change.control_service:type_name -> nodekeep.v1.ControlService
-	78, // 55: nodekeep.v1.Change.clean_up:type_name -> nodekeep.v1.CleanUp
-	79, // 56: nodekeep.v1.Change.set_backup_target:type_name -> nodekeep.v1.SetBackupTarget
-	80, // 57: nodekeep.v1.Change.skip_backup_parts:type_name -> nodekeep.v1.SkipBackupParts
-	81, // 58: nodekeep.v1.Change.back_up:type_name -> nodekeep.v1.BackUp
-	82, // 59: nodekeep.v1.Change.test_backup:type_name -> nodekeep.v1.TestBackup
-	83, // 60: nodekeep.v1.Change.restore_app:type_name -> nodekeep.v1.RestoreApp
-	84, // 61: nodekeep.v1.Change.restore_node:type_name -> nodekeep.v1.RestoreNode
-	85, // 62: nodekeep.v1.Change.save_job:type_name -> nodekeep.v1.SaveJob
-	86, // 63: nodekeep.v1.Change.remove_job:type_name -> nodekeep.v1.RemoveJob
-	87, // 64: nodekeep.v1.Change.run_job:type_name -> nodekeep.v1.RunJob
-	88, // 65: nodekeep.v1.Change.save_playbook:type_name -> nodekeep.v1.SavePlaybook
-	89, // 66: nodekeep.v1.Change.remove_playbook:type_name -> nodekeep.v1.RemovePlaybook
-	90, // 67: nodekeep.v1.Change.check_playbook:type_name -> nodekeep.v1.CheckPlaybook
-	91, // 68: nodekeep.v1.Change.run_playbook:type_name -> nodekeep.v1.RunPlaybook
-	92, // 69: nodekeep.v1.Change.set_app_version:type_name -> nodekeep.v1.SetAppVersion
-	93, // 70: nodekeep.v1.Change.set_messages:type_name -> nodekeep.v1.SetMessages
-	94, // 71: nodekeep.v1.Change.send_message:type_name -> nodekeep.v1.SendMessage
-	95, // 72: nodekeep.v1.Change.update_nodekeep:type_name -> nodekeep.v1.UpdateNodekeep
-	96, // 73: nodekeep.v1.Change.follow_version:type_name -> nodekeep.v1.FollowVersion
-	97, // 74: nodekeep.v1.Change.renew_access:type_name -> nodekeep.v1.RenewAccess
-	4,  // 75: nodekeep.v1.Several.changes:type_name -> nodekeep.v1.Change
-	4,  // 76: nodekeep.v1.PlanChangeRequest.change:type_name -> nodekeep.v1.Change
-	10, // 77: nodekeep.v1.PlanChangeResponse.plan:type_name -> nodekeep.v1.Plan
-	11, // 78: nodekeep.v1.Plan.differences:type_name -> nodekeep.v1.Difference
-	18, // 79: nodekeep.v1.ApplyPlanResponse.run:type_name -> nodekeep.v1.Run
-	0,  // 80: nodekeep.v1.Run.status:type_name -> nodekeep.v1.RunStatus
-	98, // 81: nodekeep.v1.Run.start_time:type_name -> google.protobuf.Timestamp
-	98, // 82: nodekeep.v1.Run.end_time:type_name -> google.protobuf.Timestamp
-	20, // 83: nodekeep.v1.Run.steps:type_name -> nodekeep.v1.RunStep
-	19, // 84: nodekeep.v1.Run.trial:type_name -> nodekeep.v1.Trial
-	98, // 85: nodekeep.v1.Trial.end_time:type_name -> google.protobuf.Timestamp
-	1,  // 86: nodekeep.v1.RunStep.status:type_name -> nodekeep.v1.StepStatus
-	18, // 87: nodekeep.v1.StreamRunResponse.run:type_name -> nodekeep.v1.Run
-	23, // 88: nodekeep.v1.StreamRunResponse.lines:type_name -> nodekeep.v1.RunLogLine
-	98, // 89: nodekeep.v1.RunLogLine.time:type_name -> google.protobuf.Timestamp
-	2,  // 90: nodekeep.v1.RunLogLine.level:type_name -> nodekeep.v1.LogLevel
-	26, // 91: nodekeep.v1.GetRunResultResponse.file:type_name -> nodekeep.v1.VolumePath
-	3,  // 92: nodekeep.v1.WatchEventsResponse.topics:type_name -> nodekeep.v1.Topic
-	93, // [93:93] is the sub-list for method output_type
-	93, // [93:93] is the sub-list for method input_type
-	93, // [93:93] is the sub-list for extension type_name
-	93, // [93:93] is the sub-list for extension extendee
-	0,  // [0:93] is the sub-list for field type_name
+	6,   // 0: nodekeep.v1.Change.undo_run:type_name -> nodekeep.v1.UndoRun
+	7,   // 1: nodekeep.v1.Change.restart:type_name -> nodekeep.v1.WorkloadTarget
+	7,   // 2: nodekeep.v1.Change.stop:type_name -> nodekeep.v1.WorkloadTarget
+	7,   // 3: nodekeep.v1.Change.start:type_name -> nodekeep.v1.WorkloadTarget
+	29,  // 4: nodekeep.v1.Change.set_up:type_name -> nodekeep.v1.SetUp
+	30,  // 5: nodekeep.v1.Change.add_app:type_name -> nodekeep.v1.AddApp
+	31,  // 6: nodekeep.v1.Change.edit_app:type_name -> nodekeep.v1.EditApp
+	32,  // 7: nodekeep.v1.Change.configure_app:type_name -> nodekeep.v1.ConfigureApp
+	33,  // 8: nodekeep.v1.Change.restore_app_version:type_name -> nodekeep.v1.RestoreAppVersion
+	34,  // 9: nodekeep.v1.Change.remove_app:type_name -> nodekeep.v1.RemoveApp
+	35,  // 10: nodekeep.v1.Change.set_secrets:type_name -> nodekeep.v1.SetSecrets
+	36,  // 11: nodekeep.v1.Change.remove_secret:type_name -> nodekeep.v1.RemoveSecret
+	37,  // 12: nodekeep.v1.Change.restore_secret:type_name -> nodekeep.v1.RestoreSecret
+	38,  // 13: nodekeep.v1.Change.show_secret:type_name -> nodekeep.v1.ShowSecret
+	39,  // 14: nodekeep.v1.Change.set_secret_access:type_name -> nodekeep.v1.SetSecretAccess
+	40,  // 15: nodekeep.v1.Change.show_recovery_key:type_name -> nodekeep.v1.ShowRecoveryKey
+	41,  // 16: nodekeep.v1.Change.open_terminal:type_name -> nodekeep.v1.OpenTerminal
+	42,  // 17: nodekeep.v1.Change.remove_image:type_name -> nodekeep.v1.RemoveImage
+	43,  // 18: nodekeep.v1.Change.remove_volume:type_name -> nodekeep.v1.RemoveVolume
+	44,  // 19: nodekeep.v1.Change.remove_container:type_name -> nodekeep.v1.RemoveContainer
+	26,  // 20: nodekeep.v1.Change.show_file:type_name -> nodekeep.v1.VolumePath
+	45,  // 21: nodekeep.v1.Change.change_file:type_name -> nodekeep.v1.ChangeFile
+	46,  // 22: nodekeep.v1.Change.scan:type_name -> nodekeep.v1.Scan
+	47,  // 23: nodekeep.v1.Change.apply_patches:type_name -> nodekeep.v1.ApplyPatches
+	48,  // 24: nodekeep.v1.Change.restore_packages:type_name -> nodekeep.v1.RestorePackages
+	49,  // 25: nodekeep.v1.Change.restore_release:type_name -> nodekeep.v1.RestoreRelease
+	50,  // 26: nodekeep.v1.Change.accept_vulnerability:type_name -> nodekeep.v1.AcceptVulnerability
+	51,  // 27: nodekeep.v1.Change.end_acceptance:type_name -> nodekeep.v1.AcceptedVulnerability
+	5,   // 28: nodekeep.v1.Change.several:type_name -> nodekeep.v1.Several
+	52,  // 29: nodekeep.v1.Change.check_hardening:type_name -> nodekeep.v1.CheckHardening
+	53,  // 30: nodekeep.v1.Change.fix_hardening:type_name -> nodekeep.v1.FixHardening
+	54,  // 31: nodekeep.v1.Change.restore_hardening:type_name -> nodekeep.v1.RestoreHardening
+	55,  // 32: nodekeep.v1.Change.accept_hardening:type_name -> nodekeep.v1.AcceptHardening
+	56,  // 33: nodekeep.v1.Change.set_route:type_name -> nodekeep.v1.SetRoute
+	57,  // 34: nodekeep.v1.Change.remove_route:type_name -> nodekeep.v1.RemoveRoute
+	58,  // 35: nodekeep.v1.Change.set_name:type_name -> nodekeep.v1.SetName
+	59,  // 36: nodekeep.v1.Change.remove_name:type_name -> nodekeep.v1.RemoveName
+	60,  // 37: nodekeep.v1.Change.change_settings:type_name -> nodekeep.v1.ChangeSettings
+	61,  // 38: nodekeep.v1.Change.save_person:type_name -> nodekeep.v1.SavePerson
+	62,  // 39: nodekeep.v1.Change.remove_person:type_name -> nodekeep.v1.RemovePerson
+	63,  // 40: nodekeep.v1.Change.make_passkey_link:type_name -> nodekeep.v1.MakePasskeyLink
+	64,  // 41: nodekeep.v1.Change.remove_passkey:type_name -> nodekeep.v1.RemovePasskey
+	65,  // 42: nodekeep.v1.Change.sign_out_person:type_name -> nodekeep.v1.SignOutPerson
+	66,  // 43: nodekeep.v1.Change.add_group:type_name -> nodekeep.v1.AddGroup
+	67,  // 44: nodekeep.v1.Change.remove_group:type_name -> nodekeep.v1.RemoveGroup
+	68,  // 45: nodekeep.v1.Change.set_firewall:type_name -> nodekeep.v1.SetFirewall
+	69,  // 46: nodekeep.v1.Change.save_firewall_rule:type_name -> nodekeep.v1.SaveFirewallRule
+	70,  // 47: nodekeep.v1.Change.remove_firewall_rule:type_name -> nodekeep.v1.RemoveFirewallRule
+	71,  // 48: nodekeep.v1.Change.restart_node:type_name -> nodekeep.v1.RestartNode
+	72,  // 49: nodekeep.v1.Change.shut_down_node:type_name -> nodekeep.v1.ShutDownNode
+	73,  // 50: nodekeep.v1.Change.change_node:type_name -> nodekeep.v1.ChangeNode
+	74,  // 51: nodekeep.v1.Change.change_node_address:type_name -> nodekeep.v1.ChangeNodeAddress
+	75,  // 52: nodekeep.v1.Change.add_ssh_key:type_name -> nodekeep.v1.AddSshKey
+	76,  // 53: nodekeep.v1.Change.remove_ssh_key:type_name -> nodekeep.v1.RemoveSshKey
+	77,  // 54: nodekeep.v1.Change.control_service:type_name -> nodekeep.v1.ControlService
+	78,  // 55: nodekeep.v1.Change.clean_up:type_name -> nodekeep.v1.CleanUp
+	79,  // 56: nodekeep.v1.Change.set_backup_target:type_name -> nodekeep.v1.SetBackupTarget
+	80,  // 57: nodekeep.v1.Change.skip_backup_parts:type_name -> nodekeep.v1.SkipBackupParts
+	81,  // 58: nodekeep.v1.Change.back_up:type_name -> nodekeep.v1.BackUp
+	82,  // 59: nodekeep.v1.Change.test_backup:type_name -> nodekeep.v1.TestBackup
+	83,  // 60: nodekeep.v1.Change.restore_app:type_name -> nodekeep.v1.RestoreApp
+	84,  // 61: nodekeep.v1.Change.restore_node:type_name -> nodekeep.v1.RestoreNode
+	85,  // 62: nodekeep.v1.Change.save_job:type_name -> nodekeep.v1.SaveJob
+	86,  // 63: nodekeep.v1.Change.remove_job:type_name -> nodekeep.v1.RemoveJob
+	87,  // 64: nodekeep.v1.Change.run_job:type_name -> nodekeep.v1.RunJob
+	88,  // 65: nodekeep.v1.Change.save_playbook:type_name -> nodekeep.v1.SavePlaybook
+	89,  // 66: nodekeep.v1.Change.remove_playbook:type_name -> nodekeep.v1.RemovePlaybook
+	90,  // 67: nodekeep.v1.Change.check_playbook:type_name -> nodekeep.v1.CheckPlaybook
+	91,  // 68: nodekeep.v1.Change.run_playbook:type_name -> nodekeep.v1.RunPlaybook
+	92,  // 69: nodekeep.v1.Change.set_app_version:type_name -> nodekeep.v1.SetAppVersion
+	93,  // 70: nodekeep.v1.Change.set_messages:type_name -> nodekeep.v1.SetMessages
+	94,  // 71: nodekeep.v1.Change.send_message:type_name -> nodekeep.v1.SendMessage
+	95,  // 72: nodekeep.v1.Change.update_nodekeep:type_name -> nodekeep.v1.UpdateNodekeep
+	96,  // 73: nodekeep.v1.Change.follow_version:type_name -> nodekeep.v1.FollowVersion
+	97,  // 74: nodekeep.v1.Change.renew_access:type_name -> nodekeep.v1.RenewAccess
+	98,  // 75: nodekeep.v1.Change.set_sign_on:type_name -> nodekeep.v1.SetSignOn
+	99,  // 76: nodekeep.v1.Change.remove_sign_on:type_name -> nodekeep.v1.RemoveSignOn
+	100, // 77: nodekeep.v1.Change.renew_sign_on:type_name -> nodekeep.v1.RenewSignOn
+	4,   // 78: nodekeep.v1.Several.changes:type_name -> nodekeep.v1.Change
+	4,   // 79: nodekeep.v1.PlanChangeRequest.change:type_name -> nodekeep.v1.Change
+	10,  // 80: nodekeep.v1.PlanChangeResponse.plan:type_name -> nodekeep.v1.Plan
+	11,  // 81: nodekeep.v1.Plan.differences:type_name -> nodekeep.v1.Difference
+	18,  // 82: nodekeep.v1.ApplyPlanResponse.run:type_name -> nodekeep.v1.Run
+	0,   // 83: nodekeep.v1.Run.status:type_name -> nodekeep.v1.RunStatus
+	101, // 84: nodekeep.v1.Run.start_time:type_name -> google.protobuf.Timestamp
+	101, // 85: nodekeep.v1.Run.end_time:type_name -> google.protobuf.Timestamp
+	20,  // 86: nodekeep.v1.Run.steps:type_name -> nodekeep.v1.RunStep
+	19,  // 87: nodekeep.v1.Run.trial:type_name -> nodekeep.v1.Trial
+	101, // 88: nodekeep.v1.Trial.end_time:type_name -> google.protobuf.Timestamp
+	1,   // 89: nodekeep.v1.RunStep.status:type_name -> nodekeep.v1.StepStatus
+	18,  // 90: nodekeep.v1.StreamRunResponse.run:type_name -> nodekeep.v1.Run
+	23,  // 91: nodekeep.v1.StreamRunResponse.lines:type_name -> nodekeep.v1.RunLogLine
+	101, // 92: nodekeep.v1.RunLogLine.time:type_name -> google.protobuf.Timestamp
+	2,   // 93: nodekeep.v1.RunLogLine.level:type_name -> nodekeep.v1.LogLevel
+	26,  // 94: nodekeep.v1.GetRunResultResponse.file:type_name -> nodekeep.v1.VolumePath
+	3,   // 95: nodekeep.v1.WatchEventsResponse.topics:type_name -> nodekeep.v1.Topic
+	96,  // [96:96] is the sub-list for method output_type
+	96,  // [96:96] is the sub-list for method input_type
+	96,  // [96:96] is the sub-list for extension type_name
+	96,  // [96:96] is the sub-list for extension extendee
+	0,   // [0:96] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_change_proto_init() }
@@ -3375,6 +3432,9 @@ func file_nodekeep_v1_change_proto_init() {
 		(*Change_UpdateNodekeep)(nil),
 		(*Change_FollowVersion)(nil),
 		(*Change_RenewAccess)(nil),
+		(*Change_SetSignOn)(nil),
+		(*Change_RemoveSignOn)(nil),
+		(*Change_RenewSignOn)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

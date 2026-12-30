@@ -316,7 +316,21 @@ func (s *service) planChangeSettings(ctx context.Context, user store.User, c *no
 
 	effects := s.settingsEffects(before, after, repair, certificate)
 	replaced := &replacedToken{token: token}
-	save := s.settingsStep(user, before, during, oldRoutes, routes, replaced, effects)
+	var newIssuer []change.Step
+	var signOns map[string]platform.SignOn
+	if moves || repair && before.Address == after.Address { // Another address of the node leaves the issuer as it is.
+		if signOns, err = s.Platform.SignOns(ctx); err != nil {
+			return nil, err
+		}
+		if len(signOns) > 0 {
+			newIssuer = []change.Step{s.newIssuerStep(user)}
+		}
+		for app := range signOns {
+			plan.Locks = append(plan.Locks, workloadLock(app))
+		}
+	}
+	save := s.settingsStep(user, before, during, oldRoutes, routes, replaced, slices.Concat(effects, newIssuer))
+	save.UndoTimeout = time.Duration(1+len(signOns)) * change.UndoTimeout // It starts these apps again too.
 	save.Recovery = back
 	if token != "" && !moves { // The old settings would need the old token.
 		save.Recovery = asChange(after)
@@ -327,6 +341,7 @@ func (s *service) planChangeSettings(ctx context.Context, user store.User, c *no
 			return s.Platform.WaitForCertificate(ctx, after)
 		}})
 	}
+	plan.Steps = append(plan.Steps, newIssuer...)
 	if trial {
 		plan.Title, plan.Summary = "Move to "+after.Domain, "Nodekeep runs at "+after.URL()+"."
 		plan.Steps = append(plan.Steps, s.tryDomainStep(user, after, asChange(after)), change.Step{Title: "Let go of " + before.Domain, Do: func(ctx context.Context, _ *change.Run) error {

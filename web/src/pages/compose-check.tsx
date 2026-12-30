@@ -40,9 +40,15 @@ export function Findings({ composition, missing: tell = true, app }: FindingsPro
                 <Icon name="key" />
                 <span>
                   {variable.name} has no value yet.{' '}
-                  <Link to="/secrets/add" search={{ path: app && `apps/${app}`, name: variable.name }} className="link">
-                    Add it
-                  </Link>
+                  {app && variable.signOn ? (
+                    <Link to="/apps/$name/configuration" params={{ name: app }} className="link">
+                      Turn on the single sign-on
+                    </Link>
+                  ) : (
+                    <Link to="/secrets/add" search={{ path: app && `apps/${app}`, name: variable.name }} className="link">
+                      Add it
+                    </Link>
+                  )}
                 </span>
               </p>
             ))}

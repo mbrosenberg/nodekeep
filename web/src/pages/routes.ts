@@ -14,8 +14,10 @@ export const accessOptions = Object.entries(accesses)
 export const titlesOf = (names: string[], groups: Group[] = []) => names.map((name) => groups.find((group) => group.name === name)?.title ?? name).join(', ')
 
 /** Who can open an address, in words. */
-export const accessOf = (route: Route, groups?: Group[]): string =>
-  route.access === Access.GROUPS || route.access === Access.UNSPECIFIED ? titlesOf(route.groups, groups) : accesses[route.access]
+export function accessOf(route: Route, groups?: Group[]): string {
+  const who = route.access === Access.GROUPS || route.access === Access.UNSPECIFIED ? titlesOf(route.groups, groups) : accesses[route.access]
+  return route.appSignsIn ? `${who}. The app asks for the sign-in` : who
+}
 
 /** An address while the user writes it. */
 export interface RouteDraft {
@@ -26,6 +28,7 @@ export interface RouteDraft {
   access: Access
   groups: string[]
   internet: boolean
+  appSignsIn: boolean
 }
 
 export const draftOf = (route?: Route): RouteDraft => ({
@@ -36,6 +39,7 @@ export const draftOf = (route?: Route): RouteDraft => ({
   access: route?.access ?? Access.GROUPS,
   groups: route?.groups ?? [],
   internet: route?.internet ?? false,
+  appSignsIn: route?.appSignsIn ?? false,
 })
 
 /** The draft with a container of the app. Until the user chooses, the first one that listens to something is the best guess. */
@@ -55,6 +59,7 @@ export const routeOf = (draft: RouteDraft, app: string) => ({
   access: draft.access,
   groups: draft.access === Access.GROUPS ? draft.groups : [],
   internet: draft.internet,
+  appSignsIn: draft.appSignsIn && draft.access !== Access.PUBLIC,
 })
 
 export const addressOf = (host: string) => `https://${host}`
