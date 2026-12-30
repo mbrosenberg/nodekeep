@@ -284,6 +284,23 @@ func TestLocks(t *testing.T) {
 	close(release)
 }
 
+// TestFreeLocks lets another run begin during a step that does not need the lock any more.
+func TestFreeLocks(t *testing.T) {
+	engine, _ := newEngine(t)
+	started, release := make(chan struct{}), make(chan struct{})
+	engine.Handle("restart", func(context.Context, store.User, *nodekeepv1.Change) (*Plan, error) {
+		return &Plan{Locks: []string{"backups", "copies"}, Steps: []Step{
+			{Title: "copy", Frees: []string{"backups"}, Do: func(context.Context, *Run) error { close(started); <-release; return nil }},
+		}}, nil
+	})
+	apply(t, engine, restart("budget"))
+	<-started
+	if engine.Locked("backups") || !engine.Locked("copies") {
+		t.Error("the run has the wrong locks")
+	}
+	close(release)
+}
+
 func TestUndo(t *testing.T) {
 	engine, db := newEngine(t)
 	var stopped string

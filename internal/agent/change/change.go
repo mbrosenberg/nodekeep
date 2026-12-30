@@ -139,6 +139,9 @@ type Step struct {
 	Undo func(ctx context.Context, run *Run) error
 	// UndoTimeout bounds Undo if that takes longer than for most steps.
 	UndoTimeout time.Duration
+	// Frees are locks that the run gives back before this step, because neither the rest of it
+	// nor an undo needs them. Other runs can take them while the step goes on.
+	Frees []string
 	// Disconnects tells that the step cuts the connection of the browser. The step waits
 	// until the browser shows the run, which connects again by itself.
 	Disconnects bool
@@ -485,7 +488,7 @@ func (e *Engine) resume(ctx context.Context, state store.Run) error {
 
 func (e *Engine) newRun(ctx context.Context, plan *Plan, state store.Run) *Run {
 	ctx, cancel := context.WithCancelCause(ctx)
-	return &Run{engine: e, plan: plan, state: state, ctx: ctx, cancel: cancel, changed: make(chan struct{}), watched: make(chan struct{})}
+	return &Run{engine: e, plan: plan, locks: plan.Locks, state: state, ctx: ctx, cancel: cancel, changed: make(chan struct{}), watched: make(chan struct{})}
 }
 
 // reserve makes the run and takes its locks. The caller holds e.mu.
@@ -500,10 +503,10 @@ func (e *Engine) reserve(user store.User, change *nodekeepv1.Change, plan *Plan,
 		return nil, errEnding
 	}
 	for _, other := range e.running {
-		if slices.ContainsFunc(plan.Locks, func(lock string) bool { return slices.Contains(other.plan.Locks, lock) }) {
+		if slices.ContainsFunc(plan.Locks, func(lock string) bool { return slices.Contains(other.locks, lock) }) {
 			return nil, ErrBusy
 		}
-		if other.plan.Exclusive || plan.Exclusive && len(other.plan.Locks) > 0 {
+		if other.plan.Exclusive || plan.Exclusive && len(other.locks) > 0 {
 			return nil, fault.Of(connect.CodeAborted, "“"+other.State().Title+"” is still in progress. Wait until it has ended.")
 		}
 	}
@@ -641,12 +644,19 @@ func (e *Engine) lastChildren(parent *Run) []string {
 	return ids
 }
 
+// free gives back locks of a run.
+func (e *Engine) free(run *Run, locks []string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	run.locks = slices.DeleteFunc(slices.Clone(run.locks), func(lock string) bool { return slices.Contains(locks, lock) })
+}
+
 // Holder returns the ID of a run in progress that has one of the locks, or nothing.
 func (e *Engine) Holder(locks ...string) string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for id, run := range e.running {
-		if slices.ContainsFunc(locks, func(lock string) bool { return slices.Contains(run.plan.Locks, lock) }) {
+		if slices.ContainsFunc(locks, func(lock string) bool { return slices.Contains(run.locks, lock) }) {
 			return id
 		}
 	}
@@ -741,7 +751,10 @@ func Merge(plans ...*Plan) *Plan {
 	var downtimes, summaries []string
 	var undos []*nodekeepv1.Change
 	for _, plan := range plans {
-		merged.Steps = append(merged.Steps, plan.Steps...)
+		for _, step := range plan.Steps {
+			step.Frees = nil // The other plans may need them.
+			merged.Steps = append(merged.Steps, step)
+		}
 		merged.Differences = append(merged.Differences, plan.Differences...)
 		merged.Lines = append(merged.Lines, plan.Lines...)
 		merged.Final = merged.Final || plan.Final
