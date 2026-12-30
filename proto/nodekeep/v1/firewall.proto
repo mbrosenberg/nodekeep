@@ -18,6 +18,31 @@ message GetFirewallResponse {
   repeated RefusedVisitor refused = 4;
   // Other firewalls that run on the node, such as ufw.
   repeated string others = 5;
+  // Whether visitors from the internet who attack an app are kept out for a day.
+  bool blocks_attackers = 6;
+  // Those who are kept out now, with the latest first.
+  repeated Attacker attackers = 7;
+}
+
+// Attacker is a visitor from the internet who reaches nothing on the node for a while.
+message Attacker {
+  string address = 1;
+  AttackKind kind = 2;
+  // Where it was, if that is an address of this node.
+  string host = 3;
+  // How many packets have come since then.
+  uint64 attempts = 4;
+  google.protobuf.Timestamp end_time = 5;
+}
+
+enum AttackKind {
+  ATTACK_KIND_UNSPECIFIED = 0;
+  // Has tried many passwords.
+  ATTACK_KIND_GUESS = 1;
+  // Has looked for programs with known gaps, or for files that nobody should see.
+  ATTACK_KIND_PROBE = 2;
+  // Has sent far too many requests.
+  ATTACK_KIND_FLOOD = 3;
 }
 
 message FirewallRule {
@@ -94,4 +119,14 @@ message SaveFirewallRule {
 
 message RemoveFirewallRule {
   string id = 1;
+}
+
+// SetAttackerBlocking turns on or off that attackers are kept out.
+message SetAttackerBlocking {
+  bool on = 1;
+}
+
+// UnblockAttacker lets an attacker in again.
+message UnblockAttacker {
+  string address = 1;
 }
