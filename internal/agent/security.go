@@ -163,9 +163,16 @@ func (s *service) scanTargets(ctx context.Context) ([]*target, error) {
 	if err != nil {
 		return nil, err
 	}
+	settings, err := s.Platform.Settings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	firewall, err := s.firewallState(ctx)
+	if err != nil {
+		return nil, err
+	}
 	hostname, _ := s.Host.Name()
-	// Whether somebody can reach an app from the internet.
-	open := slices.ContainsFunc(routes, func(r platform.Route) bool { return r.Internet })
+	open := settings.FacesInternet(routes)
 	var images []*target
 	for _, container := range containers {
 		i := slices.IndexFunc(images, func(t *target) bool { return t.image == container.Image && t.imageID == container.ImageID })
@@ -176,8 +183,11 @@ func (s *service) scanTargets(ctx context.Context) ([]*target, error) {
 		found := images[i]
 		found.containers = append(found.containers, container)
 		found.reach = max(found.reach, nodekeepv1.Reach_REACH_CONTAINERS)
-		if container.Published {
+		if container.HostNetwork {
 			found.reach = max(found.reach, nodekeepv1.Reach_REACH_HOME)
+		}
+		for _, port := range container.Ports {
+			found.reach = max(found.reach, firewall.reach(port.Number, port.Protocol))
 		}
 		for _, route := range routes {
 			if route.Container == container.Name {

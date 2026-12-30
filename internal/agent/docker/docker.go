@@ -75,23 +75,33 @@ func ValidID(id string) bool { return validID.MatchString(id) }
 // Container is the observed state of a container. Usage fields are nil if they
 // are unknown.
 type Container struct {
-	ID          string
-	Name        string
-	Image       string
-	ImageID     string
-	Volumes     []string // by name
-	Published   bool     // Other devices reach it on an address of the node.
-	Status      string   // for example "Up 2 days (healthy)"
-	State       string   // for example "running"
-	Health      string   // "none", "starting", "healthy", or "unhealthy"
-	Stack       string   // Compose project
-	Service     string   // Compose service
+	ID      string
+	Name    string
+	Image   string
+	ImageID string
+	Volumes []string // by name
+	// HostNetwork tells that its programs wait for connections like those of the node.
+	HostNetwork bool
+	// Ports are those that other devices reach on an address of the node.
+	Ports       []Port
+	Status      string // for example "Up 2 days (healthy)"
+	State       string // for example "running"
+	Health      string // "none", "starting", "healthy", or "unhealthy"
+	Stack       string // Compose project
+	Service     string // Compose service
 	CreatedAt   time.Time
 	MemoryBytes *uint64
 	MemoryLimit *uint64
 	CPUPercent  *float64 // of one CPU
 	// Secrets are hashes of the values that the container got from OpenBao, by name.
 	Secrets map[string]string
+}
+
+// Port is one of the node that leads to a container.
+type Port struct {
+	Number uint16
+	// Protocol is "tcp", "udp", or "sctp".
+	Protocol string
 }
 
 type cpuSample struct {
@@ -235,7 +245,8 @@ func (c *Client) List(ctx context.Context) ([]Container, error) {
 		Mounts  []struct{ Type, Name string }
 		Ports   []struct {
 			IP         string
-			PublicPort int
+			PublicPort uint16
+			Type       string
 		}
 		HostConfig struct{ NetworkMode string }
 	}
@@ -257,25 +268,27 @@ func (c *Client) List(ctx context.Context) ([]Container, error) {
 				volumes = append(volumes, mount.Name)
 			}
 		}
-		// The engine lists no ports of a container in the network of the node.
-		published := item.HostConfig.NetworkMode == "host"
+		var ports []Port
 		for _, port := range item.Ports {
-			published = published || port.PublicPort != 0 && isOpen(port.IP)
+			if port.PublicPort != 0 && isOpen(port.IP) {
+				ports = append(ports, Port{port.PublicPort, port.Type})
+			}
 		}
 		containers = append(containers, Container{
-			Published: published,
-			ImageID:   item.ImageID,
-			Volumes:   volumes,
-			Secrets:   secrets,
-			ID:        item.ID,
-			Name:      name,
-			Image:     imageName(item.Image, item.Labels[ImageLabel]),
-			Status:    item.Status,
-			State:     item.State,
-			Health:    healthFrom(item.Status),
-			Stack:     item.Labels["com.docker.compose.project"],
-			Service:   item.Labels["com.docker.compose.service"],
-			CreatedAt: time.Unix(item.Created, 0).UTC(),
+			HostNetwork: item.HostConfig.NetworkMode == "host",
+			Ports:       ports,
+			ImageID:     item.ImageID,
+			Volumes:     volumes,
+			Secrets:     secrets,
+			ID:          item.ID,
+			Name:        name,
+			Image:       imageName(item.Image, item.Labels[ImageLabel]),
+			Status:      item.Status,
+			State:       item.State,
+			Health:      healthFrom(item.Status),
+			Stack:       item.Labels["com.docker.compose.project"],
+			Service:     item.Labels["com.docker.compose.service"],
+			CreatedAt:   time.Unix(item.Created, 0).UTC(),
 		})
 	}
 	slices.SortFunc(containers, func(a, b Container) int { return strings.Compare(a.Name, b.Name) })

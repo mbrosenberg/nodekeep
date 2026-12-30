@@ -14,6 +14,7 @@ import (
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 	"github.com/mbrosenberg/nodekeep/internal/agent/debian"
+	"github.com/mbrosenberg/nodekeep/internal/agent/sshd"
 )
 
 // Container is what the rules about Docker need to know.
@@ -165,19 +166,8 @@ func (n *Node) ssh() (map[string]string, error) {
 	if n.sshd != nil || err != nil || !have["openssh-server"] {
 		return n.sshd, err
 	}
-	output, err := n.output("sshd", "-T")
-	if err != nil {
-		return nil, err
-	}
-	n.sshd = map[string]string{}
-	for line := range strings.Lines(output) {
-		key, value, _ := strings.Cut(strings.TrimSpace(line), " ")
-		if before := n.sshd[key]; before != "" { // It can be there more than once.
-			value = before + " " + value
-		}
-		n.sshd[key] = value
-	}
-	return n.sshd, nil
+	n.sshd, err = sshd.Settings(n.ctx, n.Runner)
+	return n.sshd, err
 }
 
 // sshWritten returns the settings that the files of the SSH server have.

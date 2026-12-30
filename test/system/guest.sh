@@ -137,13 +137,53 @@ hardened() {
   rm -rf -- "$work"
 }
 
+# Prints the address of the node at home.
+node_address() { ip -4 route get 192.0.2.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p'; }
+
+# Prints whether a visitor from an address gets a connection to a port of the node: reaches
+# ADDRESS PORT. The visitor lives in a network of its own, next to the node.
+reaches() {
+  local address=$1 port=$2 gateway=${1%.*}.1 node
+  node=$(node_address)
+  ip netns add visitor
+  ip link add nodekeep-test type veth peer name eth0 netns visitor
+  ip address add "$gateway/24" dev nodekeep-test
+  ip link set nodekeep-test up
+  ip -n visitor address add "$address/24" dev eth0
+  ip -n visitor link set eth0 up
+  ip -n visitor route add default via "$gateway"
+  if ip netns exec visitor timeout 3 bash -c "</dev/tcp/$node/$port" 2>/dev/null; then echo yes; else echo no; fi
+  ip netns delete visitor
+  while ip link show nodekeep-test >/dev/null 2>&1; do sleep 0.1; done
+}
+
+# What must be true with the firewall, which the test in the browser has turned on. One
+# port belongs to a container, and one to a program. No rule is about them.
+closed() {
+  local port address
+  docker rm --force open-port >/dev/null 2>&1
+  docker run --detach --name open-port --publish 8099:80 traefik/whoami:v1.11.0 >/dev/null
+  systemd-run --quiet --unit open-port openssl s_server -accept 8098 -nocert
+  expect "The node itself reaches the container" within 10 curl --silent --noproxy '*' --output /dev/null http://127.0.0.1:8099
+  for port in 22 53 80 443; do expect "Devices at home reach port $port" prints yes reaches 10.99.0.2 "$port"; done
+  for port in 8098 8099; do expect "Devices at home do not reach port $port" prints no reaches 10.99.0.2 "$port"; done
+  # No address is for the internet.
+  for port in 22 53 443 8099; do expect "The internet does not reach port $port" prints no reaches 198.51.100.2 "$port"; done
+  address=$(node_address)
+  expect "Containers reach the names" docker run --rm busybox:1.37 nslookup -type=a "nodekeep.$domain" "$address"
+  expect "Containers do not reach port 8098" prints no docker run --rm busybox:1.37 sh -c "nc -z -w 3 $address 8098 && echo yes || echo no"
+  expect "The firewall loads before the agent" systemctl is-enabled nodekeep-firewall.service
+  systemctl stop open-port
+  docker rm --force open-port >/dev/null
+}
+
 # Prints the link with which the first administrator adds a passkey.
 link() { nodekeepctl setup | sed -n 's/^ *\(https:.*\/lc\/.*\)/\1/p'; }
 
 # What must be true at any time after the installation.
 check() {
   local container address
-  address=$(ip -4 route get 192.0.2.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+  address=$(node_address)
   expect "The agent answers" within 60 nodekeepctl history
   for container in openbao pocket-id traefik nodekeep-server; do
     expect "$container is healthy" within 120 prints healthy health "$container"
@@ -180,7 +220,7 @@ diagnose() {
   exit 1
 }
 case ${1:-} in
-  prepare | link | check | patched | hardened | diagnose) "$1" ;;
+  prepare | link | check | patched | hardened | closed | diagnose) "$1" ;;
   install) install_nodekeep ;;
   *) exit 2 ;;
 esac

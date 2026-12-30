@@ -4,6 +4,7 @@ import { AppConfigurationPage, AppLogsPage, AppOverviewPage, AppVersionsPage } f
 import { ComposePage } from './pages/compose'
 import { ContainerLogsPage, ContainerOverviewPage, ContainerTerminalPage } from './pages/container'
 import { ImagesPage, UnmanagedPage, VolumeFilePage, VolumeFilesPage, VolumesPage } from './pages/docker'
+import { BlockedPage, FirewallPage, FirewallRulePage } from './pages/firewall'
 import { HardeningPage } from './pages/hardening'
 import { HistoryPage } from './pages/history'
 import { DnsPage } from './pages/dns'
@@ -64,6 +65,21 @@ const routes = root.addChildren([
   }),
   createRoute({ getParentRoute: () => root, path: '/routing/domain', component: DomainPage }),
   createRoute({ getParentRoute: () => root, path: '/dns', component: DnsPage }),
+  createRoute({ getParentRoute: () => root, path: '/firewall', component: FirewallPage }),
+  createRoute({ getParentRoute: () => root, path: '/firewall/blocked', component: BlockedPage }),
+  createRoute({
+    getParentRoute: () => root,
+    path: '/firewall/rule',
+    component: FirewallRulePage,
+    validateSearch: (search: Record<string, unknown>) => ({
+      id: text(search.id),
+      title: text(search.title),
+      ports: typeof search.ports === 'number' ? String(search.ports) : text(search.ports),
+      protocol: search.protocol === 1 || search.protocol === 2 ? search.protocol : undefined,
+      address: text(search.address),
+      block: search.block === true ? true : undefined,
+    }),
+  }),
   createRoute({ getParentRoute: () => root, path: '/people', component: PeoplePage }),
   createRoute({ getParentRoute: () => root, path: '/people/$id', component: PersonPage }),
   createRoute({ getParentRoute: () => root, path: '/add-person', component: AddPersonPage }),

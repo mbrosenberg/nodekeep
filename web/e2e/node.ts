@@ -15,6 +15,15 @@ export async function scan(page: Page) {
   await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible({ timeout: 20_000 })
 }
 
+/** Confirms the plan on the page, and agrees that everything still works if the run asks. */
+export async function keep(page: Page, title: string | RegExp) {
+  await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible()
+  await page.getByRole('link', { name: 'Confirm with passkey' }).click()
+  await page.getByRole('link', { name: 'Alex Example' }).click()
+  await page.getByRole('button', { name: 'Keep' }).click({ timeout: 20_000 })
+  await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible({ timeout: 20_000 })
+}
+
 /** Confirms the plan on the page, and waits until its run has ended. */
 export async function confirm(page: Page, title: string, status = 'succeeded') {
   await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible()

@@ -31,6 +31,9 @@ var passed = []string{
 	"PATH", "HOME", "SSL_CERT_FILE", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
 }
 
+// ErrNotInstalled is the error of a program that the node does not have.
+var ErrNotInstalled = errors.New("not installed")
+
 // Command describes a program to run.
 type Command struct {
 	// Args starts with the name of the program.
@@ -136,7 +139,7 @@ func (c Command) run(ctx context.Context, stdout, stderr io.Writer, explain func
 	case ctx.Err() != nil:
 		return ctx.Err()
 	case errors.Is(err, exec.ErrNotFound):
-		return fmt.Errorf("%s is not installed", c.Args[0])
+		return fmt.Errorf("%s is %w", c.Args[0], ErrNotInstalled)
 	}
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {

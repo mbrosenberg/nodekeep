@@ -202,6 +202,7 @@ const (
 	Topic_TOPIC_HARDENING   Topic = 6
 	Topic_TOPIC_NETWORK     Topic = 7
 	Topic_TOPIC_PEOPLE      Topic = 8
+	Topic_TOPIC_FIREWALL    Topic = 9
 )
 
 // Enum value maps for Topic.
@@ -216,6 +217,7 @@ var (
 		6: "TOPIC_HARDENING",
 		7: "TOPIC_NETWORK",
 		8: "TOPIC_PEOPLE",
+		9: "TOPIC_FIREWALL",
 	}
 	Topic_value = map[string]int32{
 		"TOPIC_UNSPECIFIED": 0,
@@ -227,6 +229,7 @@ var (
 		"TOPIC_HARDENING":   6,
 		"TOPIC_NETWORK":     7,
 		"TOPIC_PEOPLE":      8,
+		"TOPIC_FIREWALL":    9,
 	}
 )
 
@@ -308,6 +311,9 @@ type Change struct {
 	//	*Change_SignOutPerson
 	//	*Change_AddGroup
 	//	*Change_RemoveGroup
+	//	*Change_SetFirewall
+	//	*Change_SaveFirewallRule
+	//	*Change_RemoveFirewallRule
 	Change        isChange_Change `protobuf_oneof:"change"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -755,6 +761,33 @@ func (x *Change) GetRemoveGroup() *RemoveGroup {
 	return nil
 }
 
+func (x *Change) GetSetFirewall() *SetFirewall {
+	if x != nil {
+		if x, ok := x.Change.(*Change_SetFirewall); ok {
+			return x.SetFirewall
+		}
+	}
+	return nil
+}
+
+func (x *Change) GetSaveFirewallRule() *SaveFirewallRule {
+	if x != nil {
+		if x, ok := x.Change.(*Change_SaveFirewallRule); ok {
+			return x.SaveFirewallRule
+		}
+	}
+	return nil
+}
+
+func (x *Change) GetRemoveFirewallRule() *RemoveFirewallRule {
+	if x != nil {
+		if x, ok := x.Change.(*Change_RemoveFirewallRule); ok {
+			return x.RemoveFirewallRule
+		}
+	}
+	return nil
+}
+
 type isChange_Change interface {
 	isChange_Change()
 }
@@ -939,6 +972,18 @@ type Change_RemoveGroup struct {
 	RemoveGroup *RemoveGroup `protobuf:"bytes,46,opt,name=remove_group,json=removeGroup,proto3,oneof"`
 }
 
+type Change_SetFirewall struct {
+	SetFirewall *SetFirewall `protobuf:"bytes,47,opt,name=set_firewall,json=setFirewall,proto3,oneof"`
+}
+
+type Change_SaveFirewallRule struct {
+	SaveFirewallRule *SaveFirewallRule `protobuf:"bytes,48,opt,name=save_firewall_rule,json=saveFirewallRule,proto3,oneof"`
+}
+
+type Change_RemoveFirewallRule struct {
+	RemoveFirewallRule *RemoveFirewallRule `protobuf:"bytes,49,opt,name=remove_firewall_rule,json=removeFirewallRule,proto3,oneof"`
+}
+
 func (*Change_UndoRun) isChange_Change() {}
 
 func (*Change_Restart) isChange_Change() {}
@@ -1028,6 +1073,12 @@ func (*Change_SignOutPerson) isChange_Change() {}
 func (*Change_AddGroup) isChange_Change() {}
 
 func (*Change_RemoveGroup) isChange_Change() {}
+
+func (*Change_SetFirewall) isChange_Change() {}
+
+func (*Change_SaveFirewallRule) isChange_Change() {}
+
+func (*Change_RemoveFirewallRule) isChange_Change() {}
 
 // Several changes happen one after the other. Only an undo needs that.
 type Several struct {
@@ -2481,7 +2532,7 @@ var File_nodekeep_v1_change_proto protoreflect.FileDescriptor
 
 const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\n" +
-	"\x18nodekeep/v1/change.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x15nodekeep/v1/app.proto\x1a\x1bnodekeep/v1/container.proto\x1a\x18nodekeep/v1/docker.proto\x1a\x1bnodekeep/v1/hardening.proto\x1a\x19nodekeep/v1/network.proto\x1a\x18nodekeep/v1/people.proto\x1a\x18nodekeep/v1/secret.proto\x1a\x1anodekeep/v1/security.proto\x1a\x1anodekeep/v1/settings.proto\"\xcc\x16\n" +
+	"\x18nodekeep/v1/change.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x15nodekeep/v1/app.proto\x1a\x1bnodekeep/v1/container.proto\x1a\x18nodekeep/v1/docker.proto\x1a\x1anodekeep/v1/firewall.proto\x1a\x1bnodekeep/v1/hardening.proto\x1a\x19nodekeep/v1/network.proto\x1a\x18nodekeep/v1/people.proto\x1a\x18nodekeep/v1/secret.proto\x1a\x1anodekeep/v1/security.proto\x1a\x1anodekeep/v1/settings.proto\"\xaf\x18\n" +
 	"\x06Change\x121\n" +
 	"\bundo_run\x18\x01 \x01(\v2\x14.nodekeep.v1.UndoRunH\x00R\aundoRun\x127\n" +
 	"\arestart\x18\x02 \x01(\v2\x1b.nodekeep.v1.WorkloadTargetH\x00R\arestart\x121\n" +
@@ -2534,7 +2585,10 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\x0eremove_passkey\x18+ \x01(\v2\x1a.nodekeep.v1.RemovePasskeyH\x00R\rremovePasskey\x12D\n" +
 	"\x0fsign_out_person\x18, \x01(\v2\x1a.nodekeep.v1.SignOutPersonH\x00R\rsignOutPerson\x124\n" +
 	"\tadd_group\x18- \x01(\v2\x15.nodekeep.v1.AddGroupH\x00R\baddGroup\x12=\n" +
-	"\fremove_group\x18. \x01(\v2\x18.nodekeep.v1.RemoveGroupH\x00R\vremoveGroupB\b\n" +
+	"\fremove_group\x18. \x01(\v2\x18.nodekeep.v1.RemoveGroupH\x00R\vremoveGroup\x12=\n" +
+	"\fset_firewall\x18/ \x01(\v2\x18.nodekeep.v1.SetFirewallH\x00R\vsetFirewall\x12M\n" +
+	"\x12save_firewall_rule\x180 \x01(\v2\x1d.nodekeep.v1.SaveFirewallRuleH\x00R\x10saveFirewallRule\x12S\n" +
+	"\x14remove_firewall_rule\x181 \x01(\v2\x1f.nodekeep.v1.RemoveFirewallRuleH\x00R\x12removeFirewallRuleB\b\n" +
 	"\x06change\"8\n" +
 	"\aSeveral\x12-\n" +
 	"\achanges\x18\x01 \x03(\v2\x13.nodekeep.v1.ChangeR\achanges\" \n" +
@@ -2647,7 +2701,7 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\x15LOG_LEVEL_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eLOG_LEVEL_INFO\x10\x01\x12\x15\n" +
 	"\x11LOG_LEVEL_WARNING\x10\x02\x12\x13\n" +
-	"\x0fLOG_LEVEL_ERROR\x10\x03*\xb6\x01\n" +
+	"\x0fLOG_LEVEL_ERROR\x10\x03*\xca\x01\n" +
 	"\x05Topic\x12\x15\n" +
 	"\x11TOPIC_UNSPECIFIED\x10\x00\x12\x0e\n" +
 	"\n" +
@@ -2658,7 +2712,8 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\x0eTOPIC_SECURITY\x10\x05\x12\x13\n" +
 	"\x0fTOPIC_HARDENING\x10\x06\x12\x11\n" +
 	"\rTOPIC_NETWORK\x10\a\x12\x10\n" +
-	"\fTOPIC_PEOPLE\x10\bBEZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1b\x06proto3"
+	"\fTOPIC_PEOPLE\x10\b\x12\x12\n" +
+	"\x0eTOPIC_FIREWALL\x10\tBEZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1b\x06proto3"
 
 var (
 	file_nodekeep_v1_change_proto_rawDescOnce sync.Once
@@ -2745,8 +2800,11 @@ var file_nodekeep_v1_change_proto_goTypes = []any{
 	(*SignOutPerson)(nil),         // 67: nodekeep.v1.SignOutPerson
 	(*AddGroup)(nil),              // 68: nodekeep.v1.AddGroup
 	(*RemoveGroup)(nil),           // 69: nodekeep.v1.RemoveGroup
-	(*timestamppb.Timestamp)(nil), // 70: google.protobuf.Timestamp
-	(*ClosedVulnerability)(nil),   // 71: nodekeep.v1.ClosedVulnerability
+	(*SetFirewall)(nil),           // 70: nodekeep.v1.SetFirewall
+	(*SaveFirewallRule)(nil),      // 71: nodekeep.v1.SaveFirewallRule
+	(*RemoveFirewallRule)(nil),    // 72: nodekeep.v1.RemoveFirewallRule
+	(*timestamppb.Timestamp)(nil), // 73: google.protobuf.Timestamp
+	(*ClosedVulnerability)(nil),   // 74: nodekeep.v1.ClosedVulnerability
 }
 var file_nodekeep_v1_change_proto_depIdxs = []int32{
 	6,  // 0: nodekeep.v1.Change.undo_run:type_name -> nodekeep.v1.UndoRun
@@ -2794,32 +2852,35 @@ var file_nodekeep_v1_change_proto_depIdxs = []int32{
 	67, // 42: nodekeep.v1.Change.sign_out_person:type_name -> nodekeep.v1.SignOutPerson
 	68, // 43: nodekeep.v1.Change.add_group:type_name -> nodekeep.v1.AddGroup
 	69, // 44: nodekeep.v1.Change.remove_group:type_name -> nodekeep.v1.RemoveGroup
-	4,  // 45: nodekeep.v1.Several.changes:type_name -> nodekeep.v1.Change
-	4,  // 46: nodekeep.v1.PlanChangeRequest.change:type_name -> nodekeep.v1.Change
-	12, // 47: nodekeep.v1.PlanChangeResponse.plan:type_name -> nodekeep.v1.Plan
-	12, // 48: nodekeep.v1.GetPlanResponse.plan:type_name -> nodekeep.v1.Plan
-	13, // 49: nodekeep.v1.Plan.differences:type_name -> nodekeep.v1.Difference
-	70, // 50: nodekeep.v1.Plan.expire_time:type_name -> google.protobuf.Timestamp
-	71, // 51: nodekeep.v1.Plan.closes:type_name -> nodekeep.v1.ClosedVulnerability
-	20, // 52: nodekeep.v1.ApplyPlanResponse.run:type_name -> nodekeep.v1.Run
-	0,  // 53: nodekeep.v1.Run.status:type_name -> nodekeep.v1.RunStatus
-	70, // 54: nodekeep.v1.Run.start_time:type_name -> google.protobuf.Timestamp
-	70, // 55: nodekeep.v1.Run.end_time:type_name -> google.protobuf.Timestamp
-	22, // 56: nodekeep.v1.Run.steps:type_name -> nodekeep.v1.RunStep
-	21, // 57: nodekeep.v1.Run.trial:type_name -> nodekeep.v1.Trial
-	70, // 58: nodekeep.v1.Trial.end_time:type_name -> google.protobuf.Timestamp
-	1,  // 59: nodekeep.v1.RunStep.status:type_name -> nodekeep.v1.StepStatus
-	20, // 60: nodekeep.v1.StreamRunResponse.run:type_name -> nodekeep.v1.Run
-	25, // 61: nodekeep.v1.StreamRunResponse.lines:type_name -> nodekeep.v1.RunLogLine
-	70, // 62: nodekeep.v1.RunLogLine.time:type_name -> google.protobuf.Timestamp
-	2,  // 63: nodekeep.v1.RunLogLine.level:type_name -> nodekeep.v1.LogLevel
-	28, // 64: nodekeep.v1.GetRunResultResponse.file:type_name -> nodekeep.v1.VolumePath
-	3,  // 65: nodekeep.v1.WatchEventsResponse.topics:type_name -> nodekeep.v1.Topic
-	66, // [66:66] is the sub-list for method output_type
-	66, // [66:66] is the sub-list for method input_type
-	66, // [66:66] is the sub-list for extension type_name
-	66, // [66:66] is the sub-list for extension extendee
-	0,  // [0:66] is the sub-list for field type_name
+	70, // 45: nodekeep.v1.Change.set_firewall:type_name -> nodekeep.v1.SetFirewall
+	71, // 46: nodekeep.v1.Change.save_firewall_rule:type_name -> nodekeep.v1.SaveFirewallRule
+	72, // 47: nodekeep.v1.Change.remove_firewall_rule:type_name -> nodekeep.v1.RemoveFirewallRule
+	4,  // 48: nodekeep.v1.Several.changes:type_name -> nodekeep.v1.Change
+	4,  // 49: nodekeep.v1.PlanChangeRequest.change:type_name -> nodekeep.v1.Change
+	12, // 50: nodekeep.v1.PlanChangeResponse.plan:type_name -> nodekeep.v1.Plan
+	12, // 51: nodekeep.v1.GetPlanResponse.plan:type_name -> nodekeep.v1.Plan
+	13, // 52: nodekeep.v1.Plan.differences:type_name -> nodekeep.v1.Difference
+	73, // 53: nodekeep.v1.Plan.expire_time:type_name -> google.protobuf.Timestamp
+	74, // 54: nodekeep.v1.Plan.closes:type_name -> nodekeep.v1.ClosedVulnerability
+	20, // 55: nodekeep.v1.ApplyPlanResponse.run:type_name -> nodekeep.v1.Run
+	0,  // 56: nodekeep.v1.Run.status:type_name -> nodekeep.v1.RunStatus
+	73, // 57: nodekeep.v1.Run.start_time:type_name -> google.protobuf.Timestamp
+	73, // 58: nodekeep.v1.Run.end_time:type_name -> google.protobuf.Timestamp
+	22, // 59: nodekeep.v1.Run.steps:type_name -> nodekeep.v1.RunStep
+	21, // 60: nodekeep.v1.Run.trial:type_name -> nodekeep.v1.Trial
+	73, // 61: nodekeep.v1.Trial.end_time:type_name -> google.protobuf.Timestamp
+	1,  // 62: nodekeep.v1.RunStep.status:type_name -> nodekeep.v1.StepStatus
+	20, // 63: nodekeep.v1.StreamRunResponse.run:type_name -> nodekeep.v1.Run
+	25, // 64: nodekeep.v1.StreamRunResponse.lines:type_name -> nodekeep.v1.RunLogLine
+	73, // 65: nodekeep.v1.RunLogLine.time:type_name -> google.protobuf.Timestamp
+	2,  // 66: nodekeep.v1.RunLogLine.level:type_name -> nodekeep.v1.LogLevel
+	28, // 67: nodekeep.v1.GetRunResultResponse.file:type_name -> nodekeep.v1.VolumePath
+	3,  // 68: nodekeep.v1.WatchEventsResponse.topics:type_name -> nodekeep.v1.Topic
+	69, // [69:69] is the sub-list for method output_type
+	69, // [69:69] is the sub-list for method input_type
+	69, // [69:69] is the sub-list for extension type_name
+	69, // [69:69] is the sub-list for extension extendee
+	0,  // [0:69] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_change_proto_init() }
@@ -2830,6 +2891,7 @@ func file_nodekeep_v1_change_proto_init() {
 	file_nodekeep_v1_app_proto_init()
 	file_nodekeep_v1_container_proto_init()
 	file_nodekeep_v1_docker_proto_init()
+	file_nodekeep_v1_firewall_proto_init()
 	file_nodekeep_v1_hardening_proto_init()
 	file_nodekeep_v1_network_proto_init()
 	file_nodekeep_v1_people_proto_init()
@@ -2882,6 +2944,9 @@ func file_nodekeep_v1_change_proto_init() {
 		(*Change_SignOutPerson)(nil),
 		(*Change_AddGroup)(nil),
 		(*Change_RemoveGroup)(nil),
+		(*Change_SetFirewall)(nil),
+		(*Change_SaveFirewallRule)(nil),
+		(*Change_RemoveFirewallRule)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

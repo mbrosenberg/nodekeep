@@ -1,0 +1,289 @@
+import { type Timestamp, timestampFromDate } from '@bufbuild/protobuf/wkt'
+import { Link, useNavigate, useSearch } from '@tanstack/react-router'
+import { type ReactNode, useState } from 'react'
+import { type FirewallRule, FirewallSource, type GetFirewallResponse, type OpenPort, PortProtocol, type RefusedVisitor } from '../gen/nodekeep/v1/firewall_pb'
+import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
+import { Choice, Fields, SelectField, TextField, Toggle } from '../ui/form'
+import { when } from '../ui/format'
+import { Load, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
+import { usePropose } from '../ui/propose'
+import { useFirewall } from './use-firewall'
+
+const protocols: Record<PortProtocol, string> = { [PortProtocol.UNSPECIFIED]: 'TCP and UDP', [PortProtocol.TCP]: 'TCP', [PortProtocol.UDP]: 'UDP' }
+
+const sources = {
+  [FirewallSource.HOME]: 'Devices at home',
+  [FirewallSource.EVERYONE]: 'Everyone',
+  [FirewallSource.ADDRESS]: 'One address or network',
+  [FirewallSource.CONTAINERS]: 'Containers of this node',
+}
+
+const whoOf = (rule: FirewallRule) => (rule.source === FirewallSource.ADDRESS || rule.source === FirewallSource.UNSPECIFIED ? rule.address : sources[rule.source])
+
+function FirewallFrame({ children }: { children: (data: GetFirewallResponse) => ReactNode }) {
+  const firewall = useFirewall()
+  const on = firewall.data?.on
+  return (
+    <Page
+      title="Firewall"
+      text="Who reaches which port of this node."
+      status={on !== undefined && (on ? <Status tone="good">on</Status> : <Status tone="high">off</Status>)}
+      actions={
+        <>
+          {on && <ChangeButton word="Turn off" subject="the firewall" change={{ case: 'setFirewall', value: { on: false } }} />}
+          <ButtonLink word="Add rule" to="/firewall/rule" />
+        </>
+      }
+    >
+      <Tabs
+        label="Firewall"
+        tabs={[
+          { title: 'Rules', link: { to: '/firewall' } },
+          { title: 'Blocked', link: { to: '/firewall/blocked' } },
+        ]}
+      />
+      <Load from={firewall}>
+        {(data) => (
+          <>
+            {!data.on && (
+              <Note title="Everyone in your network reaches every port of this node" action={<ChangeButton word="Turn on" subject="the firewall" change={{ case: 'setFirewall', value: { on: true } }} />}>
+                With the firewall, only the ports below that a rule allows stay open.{data.others.length > 0 && ` Nodekeep turns ${data.others.join(' and ')} off then.`}
+              </Note>
+            )}
+            {children(data)}
+          </>
+        )}
+      </Load>
+    </Page>
+  )
+}
+
+export function FirewallPage() {
+  return (
+    <FirewallFrame>
+      {(data) => (
+        <>
+          <Rules rules={data.rules} />
+          <Ports ports={data.ports} on={data.on} />
+        </>
+      )}
+    </FirewallFrame>
+  )
+}
+
+function Rules({ rules }: { rules: FirewallRule[] }) {
+  return (
+    <Section title="Rules" note="What no rule allows stays out">
+      <Table
+        label="Rules"
+        rows={rules}
+        rowKey={(rule) => rule.id}
+        empty="There is none."
+        columns={[
+          {
+            title: 'Rule',
+            cell: (rule) => (
+              <>
+                {rule.own ? (
+                  rule.title
+                ) : (
+                  <Link to="/firewall/rule" search={{ id: rule.id }} className="link">
+                    {rule.title}
+                  </Link>
+                )}
+                {rule.endTime && <span className="text-muted block">until {when(rule.endTime)}</span>}
+              </>
+            ),
+          },
+          { title: 'Ports', cell: (rule) => `${rule.ports || 'all'}${rule.protocol ? ` ${protocols[rule.protocol]}` : ''}` },
+          { title: 'Who', cell: (rule) => <span className="break-all">{whoOf(rule)}</span> },
+          { title: 'State', cell: (rule) => (rule.block ? <Status tone="critical">blocked</Status> : <Status tone="good">allowed</Status>) },
+          { title: 'Connections', wide: true, cell: (rule) => (rule.block ? '' : String(rule.connections)) },
+          {
+            title: '',
+            cell: (rule) =>
+              rule.own ? (
+                <span className="text-muted">Nodekeep needs it</span>
+              ) : (
+                <Actions>
+                  <ButtonLink word="Change" aria-label={`Change ${rule.title}`} to="/firewall/rule" search={{ id: rule.id }} />
+                  <ChangeButton compact word="Remove" subject={rule.title} change={{ case: 'removeFirewallRule', value: { id: rule.id } }} />
+                </Actions>
+              ),
+          },
+        ]}
+      />
+    </Section>
+  )
+}
+
+function Ports({ ports, on }: { ports: OpenPort[]; on: boolean }) {
+  return (
+    <Section title="Open ports" note="Where containers and programs of this node wait for other devices">
+      <Table
+        label="Open ports"
+        rows={ports}
+        rowKey={(open) => `${open.port} ${open.protocol} ${open.owner}`}
+        empty="There is none."
+        columns={[
+          { title: 'Port', cell: (open) => `${open.port} ${protocols[open.protocol]}` },
+          {
+            title: 'Belongs to',
+            cell: (open) =>
+              open.container ? (
+                <Link to="/containers/$name" params={{ name: open.owner }} className="link">
+                  {open.owner}
+                </Link>
+              ) : (
+                open.owner || 'A program'
+              ),
+          },
+          {
+            title: 'State',
+            cell: ({ allowedBy }) =>
+              allowedBy.length > 0 ? <Status tone="good">{allowedBy.join(', ')}</Status> : on ? <Status tone="muted">closed</Status> : <Status tone="high">open for everyone</Status>,
+          },
+          {
+            title: '',
+            cell: (open) =>
+              open.allowedBy.length === 0 && (
+                <Actions>
+                  <ButtonLink word="Allow" aria-label={`Allow port ${open.port}`} to="/firewall/rule" search={{ title: open.owner, ports: String(open.port), protocol: open.protocol || undefined }} />
+                </Actions>
+              ),
+          },
+        ]}
+      />
+    </Section>
+  )
+}
+
+export function BlockedPage() {
+  return (
+    <FirewallFrame>
+      {(data) => (
+        <Section title="Blocked" note="Who tried it within a day, and no rule allows it">
+          <Table<RefusedVisitor>
+            label="Blocked"
+            rows={data.refused}
+            rowKey={({ address, port, protocol }) => `${address} ${port} ${protocol}`}
+            empty={data.on ? 'Nobody was blocked.' : 'The firewall is off.'}
+            columns={[
+              { title: 'Address', cell: ({ address }) => <span className="break-all">{address}</span> },
+              { title: 'Port', cell: ({ port, protocol }) => `${port} ${protocols[protocol]}` },
+              { title: 'Attempts', wide: true, cell: ({ attempts }) => String(attempts) },
+              { title: 'Last', cell: ({ lastTime }) => lastTime && when(lastTime) },
+              {
+                title: '',
+                cell: ({ address, port, protocol }) => (
+                  <Actions>
+                    <ButtonLink
+                      word="Allow"
+                      aria-label={`Allow ${address} at port ${port}`}
+                      to="/firewall/rule"
+                      search={{ title: `Port ${port} for ${address}`, ports: String(port), protocol: protocol || undefined, address }}
+                    />
+                    <ButtonLink word="Block" aria-label={`Block ${address}`} to="/firewall/rule" search={{ title: `Block ${address}`, address, block: true }} />
+                  </Actions>
+                ),
+              },
+            ]}
+          />
+        </Section>
+      )}
+    </FirewallFrame>
+  )
+}
+
+/** Adds a rule, or changes one. */
+export function FirewallRulePage() {
+  const { id, ...suggested } = useSearch({ from: '/firewall/rule' })
+  const firewall = useFirewall(Boolean(id))
+  const rule = firewall.data?.rules.find((rule) => rule.id === id && !rule.own)
+  return (
+    <Page title={id ? `Change ${rule?.title ?? 'rule'}` : 'Add rule'} path={[{ title: 'Firewall', link: { to: '/firewall' } }]}>
+      {id ? (
+        <Load from={firewall}>
+          {() => (rule ? <RuleForm key={id} id={id} suggested={rule} /> : <Note title="There is no such rule of yours" action={<ButtonLink word="Back" to="/firewall" />} />)}
+        </Load>
+      ) : (
+        <RuleForm key={JSON.stringify(suggested)} suggested={{ ...suggested, source: suggested.address ? FirewallSource.ADDRESS : FirewallSource.HOME }} />
+      )}
+    </Page>
+  )
+}
+
+const stays = 'stays'
+const ends = 'ends'
+const lifetimes: [string, string][] = [
+  [stays, 'It stays'],
+  ['1', 'After an hour'],
+  ['24', 'After a day'],
+  ['168', 'After a week'],
+]
+
+function RuleForm({ id, suggested }: { id?: string; suggested: Partial<FirewallRule> & Pick<FirewallRule, 'source'> }) {
+  const { endTime } = suggested
+  const [title, setTitle] = useState(suggested.title ?? '')
+  const [ports, setPorts] = useState(suggested.ports ?? '')
+  const [protocol, setProtocol] = useState(suggested.protocol ?? PortProtocol.UNSPECIFIED)
+  const [source, setSource] = useState(suggested.source)
+  const [address, setAddress] = useState(suggested.address ?? '')
+  const [block, setBlock] = useState(suggested.block ?? false)
+  const [limited, setLimited] = useState(suggested.limited ?? false)
+  const [lifetime, setLifetime] = useState(endTime ? ends : stays)
+  const propose = usePropose()
+  const navigate = useNavigate()
+  const single = source === FirewallSource.ADDRESS
+  return (
+    <form
+      className="flex flex-col gap-6"
+      onSubmit={(event) => {
+        event.preventDefault()
+        const rule = { id, title, ports, protocol, source, address: single ? address : '', block, limited: limited && !block, endTime: endOf(lifetime, endTime) }
+        propose.mutate({ case: 'saveFirewallRule', value: { rule } })
+      }}
+    >
+      <Choice
+        label="What the rule does"
+        value={block ? 'block' : 'allow'}
+        onChange={(value) => {
+          setBlock(value === 'block')
+          if (value === 'block' && source === FirewallSource.CONTAINERS) setSource(FirewallSource.ADDRESS)
+        }}
+        options={[
+          { value: 'allow', title: 'Allow', text: 'Lets connections in.' },
+          { value: 'block', title: 'Block', text: 'Keeps connections out, even if another rule allows them.' },
+        ]}
+      />
+      <Fields>
+        <TextField title="Name" value={title} onChange={setTitle} placeholder="Printer" required />
+        <TextField title="Ports" value={ports} onChange={setPorts} placeholder="8080, 9000-9010" required={!single} hint={single ? 'Empty for all of them' : undefined} />
+        <SelectField title="Protocol" value={String(protocol)} onChange={(value) => setProtocol(Number(value) as PortProtocol)} options={Object.entries(protocols)} />
+        <SelectField
+          title="Who"
+          value={String(source)}
+          onChange={(value) => setSource(Number(value) as FirewallSource)}
+          options={Object.entries(sources).filter(([value]) => !block || value !== String(FirewallSource.CONTAINERS))}
+        />
+        {single && <TextField title="Address" value={address} onChange={setAddress} placeholder="192.168.1.40 or 10.8.0.0/24" required />}
+        <SelectField title="End" value={lifetime} onChange={setLifetime} options={endTime ? [[ends, when(endTime)], ...lifetimes] : lifetimes} />
+      </Fields>
+      {!block && (
+        <div className="card">
+          <Toggle title="Slow down who tries it again and again" text="An address that connects many times in a short while has to wait. This helps against guessed passwords." checked={limited} onChange={setLimited} />
+        </div>
+      )}
+      <div className="flex gap-3">
+        <Button word="Cancel" onClick={() => void navigate({ to: '/firewall' })} />
+        <Button word="Save" submit disabled={propose.isPending} />
+      </div>
+    </form>
+  )
+}
+
+function endOf(lifetime: string, before?: Timestamp): Timestamp | undefined {
+  if (lifetime === stays) return undefined
+  if (lifetime === ends) return before
+  return timestampFromDate(new Date(Date.now() + Number(lifetime) * 3_600_000))
+}

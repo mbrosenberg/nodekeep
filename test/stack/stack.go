@@ -24,6 +24,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/debian"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/events"
+	"github.com/mbrosenberg/nodekeep/internal/agent/firewall"
 	"github.com/mbrosenberg/nodekeep/internal/agent/hardening"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 	"github.com/mbrosenberg/nodekeep/internal/agent/identity"
@@ -123,6 +124,7 @@ func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err er
 		Version: version.Get(), Allowlist: allowlist, Store: s.Store, Events: bus, Changes: changes,
 		Docker: engine, Host: collector, Platform: services, Apps: hosted, Metrics: recorder,
 		Packages: packages, Hardening: &hardening.Node{Root: s.Host.Root, Runner: s.Host, Packages: packages}, Trial: trial,
+		Firewall: &firewall.Firewall{File: filepath.Join(dir, "firewall.nft"), Runner: s.Host, Root: s.Host.Root},
 		Scanner:  scanner,
 		Identity: identity.NewVerifier(func(context.Context) (string, error) { return s.Identity.URL, nil }, oidc.NewRemoteKeySet(ctx, s.Identity.URL+"/.well-known/jwks.json")),
 	})
@@ -133,7 +135,7 @@ func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err er
 	if err != nil {
 		return nil, err
 	}
-	s.run(srv, agent.LimitPeers(listener, allowlist))
+	s.run(srv.Server, agent.LimitPeers(listener, allowlist))
 
 	// The server has to know its own address before it starts.
 	public, err := net.Listen("tcp", address)

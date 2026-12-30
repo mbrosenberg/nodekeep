@@ -176,18 +176,8 @@ func TestMoveToAnotherDomain(t *testing.T) {
 	move := func() string {
 		plan := b.plan(b.settings("", func(s *nodekeepv1.Settings) { s.Domain = "home.example.org" }))
 		id := b.begin(plan)
-		stream, err := b.api.StreamRun(t.Context(), connect.NewRequest(&nodekeepv1.StreamRunRequest{RunId: id}))
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer stream.Close()
-		for stream.Receive() {
-			if stream.Msg().GetRun().GetTrial() != nil {
-				return id
-			}
-		}
-		t.Fatalf("the run does not ask the user: %v", stream.Err())
-		return ""
+		b.asked(id)
+		return id
 	}
 	hosts := func() string {
 		var all []string
@@ -217,10 +207,7 @@ func TestMoveToAnotherDomain(t *testing.T) {
 	if err != nil || !strings.HasPrefix(result.Msg.GetValue(), "https://id.home.example.org/lc/code-") {
 		t.Fatalf("result = %v, %v", result, err)
 	}
-	if _, err := b.api.KeepRun(t.Context(), connect.NewRequest(&nodekeepv1.KeepRunRequest{RunId: id})); err != nil {
-		t.Fatal(err)
-	}
-	run, lines := b.follow(id)
+	run, lines := b.keep(id)
 	if run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED || hosts() != strings.ReplaceAll(before, ".dev", ".org") {
 		t.Errorf("run = %v, log %v, addresses %s", run, lines, hosts())
 	}

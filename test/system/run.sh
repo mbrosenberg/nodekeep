@@ -140,12 +140,14 @@ tar --create --directory "$work/files" . |
 phase prepare
 phase install
 phase check
-step "Add a passkey, sign in, confirm a change, open an app, patch a package, and harden the node"
+step "Add a passkey, sign in, confirm a change, open an app, patch a package, harden the node, and close its ports"
 link=$(phase link | tail -n 1)
 NODEKEEP_TEST_ADDRESS=$("address_$mode") NODEKEEP_TEST_LINK=$link pnpm --dir "$directory/../../web" e2e:system
 phase patched
+phase closed
 phase hardened
 step "Restart the machine"
 "restart_$mode"
 wait_for_machine
 phase check
+phase closed

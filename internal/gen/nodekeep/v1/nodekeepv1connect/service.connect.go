@@ -114,6 +114,9 @@ const (
 	// NodekeepServiceGetNetworkProcedure is the fully-qualified name of the NodekeepService's
 	// GetNetwork RPC.
 	NodekeepServiceGetNetworkProcedure = "/nodekeep.v1.NodekeepService/GetNetwork"
+	// NodekeepServiceGetFirewallProcedure is the fully-qualified name of the NodekeepService's
+	// GetFirewall RPC.
+	NodekeepServiceGetFirewallProcedure = "/nodekeep.v1.NodekeepService/GetFirewall"
 	// NodekeepServiceLookUpNameProcedure is the fully-qualified name of the NodekeepService's
 	// LookUpName RPC.
 	NodekeepServiceLookUpNameProcedure = "/nodekeep.v1.NodekeepService/LookUpName"
@@ -216,6 +219,8 @@ type NodekeepServiceClient interface {
 	ListHardening(context.Context, *connect.Request[v1.ListHardeningRequest]) (*connect.Response[v1.ListHardeningResponse], error)
 	// GetNetwork returns the domain, the addresses, and the names at home.
 	GetNetwork(context.Context, *connect.Request[v1.GetNetworkRequest]) (*connect.Response[v1.GetNetworkResponse], error)
+	// GetFirewall returns the rules, the open ports, and who was refused.
+	GetFirewall(context.Context, *connect.Request[v1.GetFirewallRequest]) (*connect.Response[v1.GetFirewallResponse], error)
 	// LookUpName asks for the addresses of a name, at home and on the internet.
 	LookUpName(context.Context, *connect.Request[v1.LookUpNameRequest]) (*connect.Response[v1.LookUpNameResponse], error)
 	// ListPeople returns everyone who has an account, and the groups.
@@ -439,6 +444,13 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
+		getFirewall: connect.NewClient[v1.GetFirewallRequest, v1.GetFirewallResponse](
+			httpClient,
+			baseURL+NodekeepServiceGetFirewallProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("GetFirewall")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
 		lookUpName: connect.NewClient[v1.LookUpNameRequest, v1.LookUpNameResponse](
 			httpClient,
 			baseURL+NodekeepServiceLookUpNameProcedure,
@@ -562,6 +574,7 @@ type nodekeepServiceClient struct {
 	getVulnerability    *connect.Client[v1.GetVulnerabilityRequest, v1.GetVulnerabilityResponse]
 	listHardening       *connect.Client[v1.ListHardeningRequest, v1.ListHardeningResponse]
 	getNetwork          *connect.Client[v1.GetNetworkRequest, v1.GetNetworkResponse]
+	getFirewall         *connect.Client[v1.GetFirewallRequest, v1.GetFirewallResponse]
 	lookUpName          *connect.Client[v1.LookUpNameRequest, v1.LookUpNameResponse]
 	listPeople          *connect.Client[v1.ListPeopleRequest, v1.ListPeopleResponse]
 	listGroups          *connect.Client[v1.ListGroupsRequest, v1.ListGroupsResponse]
@@ -708,6 +721,11 @@ func (c *nodekeepServiceClient) GetNetwork(ctx context.Context, req *connect.Req
 	return c.getNetwork.CallUnary(ctx, req)
 }
 
+// GetFirewall calls nodekeep.v1.NodekeepService.GetFirewall.
+func (c *nodekeepServiceClient) GetFirewall(ctx context.Context, req *connect.Request[v1.GetFirewallRequest]) (*connect.Response[v1.GetFirewallResponse], error) {
+	return c.getFirewall.CallUnary(ctx, req)
+}
+
 // LookUpName calls nodekeep.v1.NodekeepService.LookUpName.
 func (c *nodekeepServiceClient) LookUpName(ctx context.Context, req *connect.Request[v1.LookUpNameRequest]) (*connect.Response[v1.LookUpNameResponse], error) {
 	return c.lookUpName.CallUnary(ctx, req)
@@ -832,6 +850,8 @@ type NodekeepServiceHandler interface {
 	ListHardening(context.Context, *connect.Request[v1.ListHardeningRequest]) (*connect.Response[v1.ListHardeningResponse], error)
 	// GetNetwork returns the domain, the addresses, and the names at home.
 	GetNetwork(context.Context, *connect.Request[v1.GetNetworkRequest]) (*connect.Response[v1.GetNetworkResponse], error)
+	// GetFirewall returns the rules, the open ports, and who was refused.
+	GetFirewall(context.Context, *connect.Request[v1.GetFirewallRequest]) (*connect.Response[v1.GetFirewallResponse], error)
 	// LookUpName asks for the addresses of a name, at home and on the internet.
 	LookUpName(context.Context, *connect.Request[v1.LookUpNameRequest]) (*connect.Response[v1.LookUpNameResponse], error)
 	// ListPeople returns everyone who has an account, and the groups.
@@ -1051,6 +1071,13 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
+	nodekeepServiceGetFirewallHandler := connect.NewUnaryHandler(
+		NodekeepServiceGetFirewallProcedure,
+		svc.GetFirewall,
+		connect.WithSchema(nodekeepServiceMethods.ByName("GetFirewall")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
 	nodekeepServiceLookUpNameHandler := connect.NewUnaryHandler(
 		NodekeepServiceLookUpNameProcedure,
 		svc.LookUpName,
@@ -1197,6 +1224,8 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 			nodekeepServiceListHardeningHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetNetworkProcedure:
 			nodekeepServiceGetNetworkHandler.ServeHTTP(w, r)
+		case NodekeepServiceGetFirewallProcedure:
+			nodekeepServiceGetFirewallHandler.ServeHTTP(w, r)
 		case NodekeepServiceLookUpNameProcedure:
 			nodekeepServiceLookUpNameHandler.ServeHTTP(w, r)
 		case NodekeepServiceListPeopleProcedure:
@@ -1336,6 +1365,10 @@ func (UnimplementedNodekeepServiceHandler) ListHardening(context.Context, *conne
 
 func (UnimplementedNodekeepServiceHandler) GetNetwork(context.Context, *connect.Request[v1.GetNetworkRequest]) (*connect.Response[v1.GetNetworkResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetNetwork is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) GetFirewall(context.Context, *connect.Request[v1.GetFirewallRequest]) (*connect.Response[v1.GetFirewallResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetFirewall is not implemented"))
 }
 
 func (UnimplementedNodekeepServiceHandler) LookUpName(context.Context, *connect.Request[v1.LookUpNameRequest]) (*connect.Response[v1.LookUpNameResponse], error) {

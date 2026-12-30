@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
+	"github.com/mbrosenberg/nodekeep/internal/agent/homenet"
 	"github.com/mbrosenberg/nodekeep/internal/agentclient"
 	"github.com/mbrosenberg/nodekeep/internal/choices"
 )
@@ -73,6 +74,11 @@ func (r *Route) Check(s Settings) error {
 	return nil
 }
 
+// FacesInternet reports whether somebody on the internet has to reach Traefik.
+func (s Settings) FacesInternet(routes []Route) bool {
+	return slices.ContainsFunc(slices.Concat(routes, s.Routes(routes)), func(r Route) bool { return r.Internet })
+}
+
 // Routes returns the addresses of Nodekeep itself, next to those of the apps.
 func (s Settings) Routes(routes []Route) []Route {
 	server, _ := Find(Nodekeep)
@@ -102,9 +108,6 @@ func networks(routes []Route) []string {
 	slices.Sort(names)
 	return slices.Compact(names)
 }
-
-// homeNetworks are the addresses that count as home.
-var homeNetworks = []string{"127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "fc00::/7", "fe80::/10"}
 
 type object = map[string]any
 
@@ -155,7 +158,7 @@ func dynamicConfig(s Settings, routes []Route) (string, error) {
 			"serversTransports": object{"own-certificate": object{"insecureSkipVerify": true}},
 			"middlewares": object{
 				"headers": object{"headers": object{"stsSeconds": 31536000, "contentTypeNosniff": true, "referrerPolicy": "same-origin"}},
-				"home":    object{"ipAllowList": object{"sourceRange": homeNetworks}},
+				"home":    object{"ipAllowList": object{"sourceRange": homenet.Networks}},
 				"no-user": object{"headers": object{"customRequestHeaders": unset}},
 				"sign-in": object{"forwardAuth": object{"address": "http://nodekeep-server:8080/auth/visit", "authResponseHeaders": user}},
 			},

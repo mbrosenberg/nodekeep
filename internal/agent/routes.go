@@ -108,14 +108,14 @@ func (s *service) routeStep(title string, user store.User, before, after *platfo
 	return change.Step{Title: title, Do: func(ctx context.Context, _ *change.Run) error {
 		return s.replaceRoute(ctx, user, before, after)
 	}, Undo: func(ctx context.Context, _ *change.Run) error {
-		return errors.Join(s.replaceRoute(ctx, user, after, before), s.Platform.Refresh(ctx))
+		return errors.Join(s.replaceRoute(ctx, user, after, before), s.refreshNetwork(ctx))
 	}}
 }
 
 // refreshStep tells the platform about all addresses. An undo of an earlier step
 // has to do that too.
 func (s *service) refreshStep() change.Step {
-	return change.Step{Title: "Tell Traefik, CoreDNS, and Pocket ID", Do: func(ctx context.Context, _ *change.Run) error { return s.Platform.Refresh(ctx) }}
+	return change.Step{Title: "Tell Traefik, CoreDNS, Pocket ID, and the firewall", Do: func(ctx context.Context, _ *change.Run) error { return s.refreshNetwork(ctx) }}
 }
 
 // joinStep brings a container that runs already into the network in which Traefik reaches

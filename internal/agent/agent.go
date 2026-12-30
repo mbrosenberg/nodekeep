@@ -18,6 +18,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/events"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
+	"github.com/mbrosenberg/nodekeep/internal/agent/firewall"
 	"github.com/mbrosenberg/nodekeep/internal/agent/hardening"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 	"github.com/mbrosenberg/nodekeep/internal/agent/identity"
@@ -55,6 +56,7 @@ type Options struct {
 	Metrics  *metrics.Recorder
 	Scanner  *scan.Scanner
 	Packages debian.Packages
+	Firewall *firewall.Firewall
 	// Hardening is the node as the rules for its hardening see it.
 	Hardening *hardening.Node
 	// Trial is how long the user can try whether signing in still works.
@@ -66,13 +68,21 @@ type service struct {
 	nodekeepv1connect.UnimplementedGatewayServiceHandler
 	Options
 
-	terminals   terminals
-	volumeSizes volumeSizes
+	terminals     terminals
+	volumeSizes   volumeSizes
+	knownSSHPorts sshPorts
+}
+
+// Server answers calls.
+type Server struct {
+	*http.Server
+	// HoldFirewall brings the firewall in line with the rules and the addresses of today.
+	HoldFirewall func(context.Context) error
 }
 
 // NewServer returns the HTTP server for the agent's Unix socket. It accepts HTTP/1.1
 // and unencrypted HTTP/2, and identifies the peer of each connection.
-func NewServer(opts Options) *http.Server {
+func NewServer(opts Options) *Server {
 	s := &service{Options: opts}
 	s.registerWorkloads()
 	s.registerSetup()
@@ -85,6 +95,7 @@ func NewServer(opts Options) *http.Server {
 	s.registerHardening()
 	s.registerNetwork()
 	s.registerPeople()
+	s.registerFirewall()
 
 	mux := http.NewServeMux()
 	options := connect.WithHandlerOptions(connect.WithInterceptors(errorInterceptor{}), connect.WithReadMaxBytes(maxRequestBytes))
@@ -99,7 +110,7 @@ func NewServer(opts Options) *http.Server {
 	srv.Protocols = new(http.Protocols)
 	srv.Protocols.SetHTTP1(true)
 	srv.Protocols.SetUnencryptedHTTP2(true)
-	return srv
+	return &Server{srv, s.HoldFirewall}
 }
 
 // health answers every process that can open the socket, such as the installer. Only

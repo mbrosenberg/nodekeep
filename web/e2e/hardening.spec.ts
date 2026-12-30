@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test'
-import { confirm, signIn } from './node'
+import { confirm, keep, signIn } from './node'
 
 async function check(page: Page) {
   await signIn(page, '/security/hardening')
@@ -27,10 +27,7 @@ test('waits until the user agrees that signing in still works', async ({ page })
   await check(page)
   await page.getByRole('button', { name: 'Fix No SSH for root' }).click()
   await expect(page.getByLabel('Lines that differ')).toContainText('+PermitRootLogin no')
-  await page.getByRole('link', { name: 'Confirm with passkey' }).click()
-  await page.getByRole('link', { name: 'Alex Example' }).click()
-  await page.getByRole('button', { name: 'Keep' }).click({ timeout: 20_000 })
-  await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible({ timeout: 20_000 })
+  await keep(page, 'Fix: No SSH for root')
 })
 
 test('accepts a rule with a reason', async ({ page }) => {
@@ -49,10 +46,7 @@ test('accepts a rule with a reason', async ({ page }) => {
 test('fixes everything at once', async ({ page }) => {
   await check(page)
   await page.getByRole('button', { name: 'Fix all' }).click()
-  await page.getByRole('link', { name: 'Confirm with passkey' }).click()
-  await page.getByRole('link', { name: 'Alex Example' }).click()
-  await page.getByRole('button', { name: 'Keep' }).click({ timeout: 20_000 })
-  await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible({ timeout: 20_000 })
+  await keep(page, /^Fix \d+ rules$/)
   await page.goto('/security/hardening')
   await expect(page.getByRole('button', { name: 'Fix all' })).toHaveCount(0)
 })

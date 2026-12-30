@@ -23,6 +23,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/compose"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
+	"github.com/mbrosenberg/nodekeep/internal/agent/homenet"
 	"github.com/mbrosenberg/nodekeep/internal/agent/owner"
 	"github.com/mbrosenberg/nodekeep/internal/agent/pocketid"
 	"github.com/mbrosenberg/nodekeep/internal/agent/rest"
@@ -240,7 +241,7 @@ func (p *Platform) stack(ctx context.Context, name string) (compose.Stack, Relea
 	v := view{
 		Image:    release.Image,
 		Settings: settings, UID: service.UID, GID: p.SocketGID, Data: p.data(name), Keys: p.keys(), Version: p.Version, Socket: p.SocketDir,
-		Records: dnsRecords(settings, routes), HomeNetworks: homeNetworks, PocketID: InternalPocketID,
+		Records: dnsRecords(settings, routes), HomeNetworks: homenet.Networks, PocketID: InternalPocketID,
 	}
 	if v.Resolver, err = settings.resolver(); err != nil {
 		return compose.Stack{}, Release{}, err

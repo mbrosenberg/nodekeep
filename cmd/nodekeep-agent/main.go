@@ -24,6 +24,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/debian"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/events"
+	"github.com/mbrosenberg/nodekeep/internal/agent/firewall"
 	"github.com/mbrosenberg/nodekeep/internal/agent/hardening"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 	"github.com/mbrosenberg/nodekeep/internal/agent/identity"
@@ -57,6 +58,8 @@ const (
 	rotateInterval = time.Hour
 	// copiesInterval is how often the agent looks for copies of files that are too old.
 	copiesInterval = 24 * time.Hour
+	// firewallInterval is how often the agent looks whether the firewall is as it should be.
+	firewallInterval = time.Minute
 )
 
 type config struct {
@@ -154,6 +157,7 @@ func run(ctx context.Context, cfg config) error {
 		Version: version.Get(), Allowlist: allowlist,
 		Store: db, Events: bus, Changes: changes, Docker: engine, Host: collector, Platform: services, Apps: apps.New(services), Metrics: recorder,
 		Scanner: scanner, Packages: packages, Hardening: &hardening.Node{Runner: runner, Packages: packages}, Trial: 3 * time.Minute,
+		Firewall: &firewall.Firewall{File: filepath.Join(cfg.stateDir, "firewall.nft"), Runner: runner},
 		Identity: identity.NewVerifier(issuer, pocketIDKeySet(ctx, engine)),
 	})
 	if missing := changes.Missing(); len(missing) > 0 {
@@ -176,9 +180,10 @@ func run(ctx context.Context, cfg config) error {
 	go every(ctx, publicRecordInterval, "cannot keep the record on the internet current", services.UpdatePublicRecord)
 	go every(ctx, rotateInterval, "cannot begin a new log for OpenBao", services.RotateVaultLog)
 	go every(ctx, copiesInterval, "cannot remove old copies of files", func(context.Context) error { return agent.RemoveOldCopies(cfg.stateDir) })
+	go every(ctx, firewallInterval, "cannot keep the firewall as it should be", srv.HoldFirewall)
 	go recorder.Run(ctx)
 	slog.Info("nodekeep-agent started", "version", version.Get().Version, "address", listener.Addr().String())
-	return lifecycle.Serve(ctx, srv, agent.LimitPeers(listener, allowlist))
+	return lifecycle.Serve(ctx, srv.Server, agent.LimitPeers(listener, allowlist))
 }
 
 func pocketIDKeySet(ctx context.Context, engine *docker.Client) oidc.KeySet {

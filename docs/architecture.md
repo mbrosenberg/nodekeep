@@ -91,6 +91,16 @@ Traefik asks `nodekeep-server` about each request to an app that needs a sign-in
 
 A session for an app lasts for 30 days, and one for Nodekeep for 12 hours. Every change needs the passkey anyway.
 
+## Firewall
+
+Docker publishes the ports of containers past most firewalls. Nodekeep therefore has a table of its own in nftables, which sees each connection to the node and to a container before the rules of Docker do. Nothing gets in unless a rule allows it. What the node and its containers start themselves is not restricted.
+
+- Three rules come from Nodekeep and follow the settings: the web (for the internet too as soon as an address is), DNS at home, and SSH at home, with a limit for each address.
+- Your own rules allow or block ports for devices at home, for everyone, for one address or network, or for containers that open a port of the node. They can end by themselves.
+- Turning the firewall on, and each rule that blocks something, is on trial for a minute. It goes back unless you press `Keep`.
+- The rules are in `/var/lib/nodekeep/firewall.nft`. A small service loads them before the network starts, and the agent compares them every minute.
+- nftables itself remembers who was refused, for a day. The web interface shows it, and turns an entry into a rule.
+
 ## Hardening
 
 About 100 rules follow the CIS Benchmark for Debian 13, Level 1 Server, and add some for Docker. They are part of the agent, in [`internal/agent/hardening`](../internal/agent/hardening). A rule finds how the node differs from it. This difference is what the web interface shows, what a fix changes, and what an undo takes back.
@@ -111,6 +121,7 @@ The system test fixes all rules on a new Debian, and lets OpenSCAP look for what
 | `/var/lib/nodekeep/stacks` | The files of each service and app, as Docker Compose uses them |
 | `/var/lib/nodekeep/data` | The data of the services |
 | `/var/lib/nodekeep/copies` | What a changed file of a volume was before, and the packages and settings from before a patch or a fix, for 30 days |
+| `/var/lib/nodekeep/firewall.nft` | The rules of the firewall, if it is on |
 | `/var/lib/nodekeep/scanner` | The scanner and its lists, about 2 GB, which it downloads again if they are missing |
 
 Values of secrets reach Docker Compose through a file in memory, which exists only while a container is created.

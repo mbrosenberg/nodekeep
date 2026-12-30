@@ -129,6 +129,7 @@ func NewEngine(volumes string) *Engine {
 	other.Environment = map[string]string{"WIKI_NAME": "Home $1", "WIKI_PASSWORD": "fake-wiki-password"}
 	e.Containers = append(e.Containers, other)
 	e.Images, e.Volumes = []string{"ghcr.io/example/photos:2.4.0", "ghcr.io/example/tools:0.3.0"}, volumes
+	e.Containers[0].Ports = map[string]string{"80": "80/tcp", "443": "443/tcp"}
 	e.Containers[3].Networks = []string{"nodekeep-secrets"}
 	e.Containers[5].log("GET /albums 200 in 12 ms")
 	e.Containers[5].log("ERROR cannot read the preview of album 7")
@@ -293,9 +294,10 @@ func (e *Engine) list() []map[string]any {
 			mounts = append(mounts, map[string]string{"Type": "volume", "Name": volume})
 		}
 		ports := []map[string]any{}
-		for port := range c.Ports {
+		for port, target := range c.Ports {
 			number, _ := strconv.Atoi(port)
-			ports = append(ports, map[string]any{"IP": "0.0.0.0", "PublicPort": number})
+			_, protocol, _ := strings.Cut(target, "/")
+			ports = append(ports, map[string]any{"IP": "0.0.0.0", "PublicPort": number, "Type": protocol})
 		}
 		list = append(list, map[string]any{
 			"ImageID": imageID(c.Image), "Mounts": mounts, "Ports": ports,

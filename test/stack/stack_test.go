@@ -96,6 +96,32 @@ func (b *browser) begin(plan *nodekeepv1.Plan) string {
 	return id
 }
 
+// asked waits until a run asks whether everything still works.
+func (b *browser) asked(id string) {
+	b.Helper()
+	stream, err := b.api.StreamRun(b.Context(), connect.NewRequest(&nodekeepv1.StreamRunRequest{RunId: id}))
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer stream.Close()
+	for stream.Receive() {
+		if stream.Msg().GetRun().GetTrial() != nil {
+			return
+		}
+	}
+	b.Fatalf("the run does not ask the user: %v", stream.Err())
+}
+
+// keep agrees to a trial, and waits for the end of the run.
+func (b *browser) keep(id string) (*nodekeepv1.Run, []string) {
+	b.Helper()
+	b.asked(id)
+	if _, err := b.api.KeepRun(b.Context(), connect.NewRequest(&nodekeepv1.KeepRunRequest{RunId: id})); err != nil {
+		b.Fatal(err)
+	}
+	return b.follow(id)
+}
+
 // follow waits until a run has ended, and returns it with its log.
 func (b *browser) follow(id string) (*nodekeepv1.Run, []string) {
 	b.Helper()

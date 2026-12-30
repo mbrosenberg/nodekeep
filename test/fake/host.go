@@ -27,6 +27,8 @@ type Host struct {
 	packages map[string]string
 	// off are the services that are locked.
 	off []string
+	// rules are what nftables has loaded.
+	rules string
 }
 
 // Inputs returns what programs in a container have read from their standard input.
@@ -52,6 +54,10 @@ func (h *Host) Output(ctx context.Context, c command.Command) ([]byte, error) {
 		return nil, h.administer(c.Args)
 	case "pam-auth-update":
 		return nil, h.updatePAM(c.Args)
+	case "nft":
+		return h.nft(c.Args, c.Stdin)
+	case "ss":
+		return []byte(listeners), nil
 	case "systemd-detect-virt":
 		return []byte("none\n"), nil
 	case "systemctl":

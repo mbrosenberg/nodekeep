@@ -1,0 +1,95 @@
+syntax = "proto3";
+
+package nodekeep.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
+
+message GetFirewallRequest {}
+
+message GetFirewallResponse {
+  bool on = 1;
+  // The rules that Nodekeep needs come first.
+  repeated FirewallRule rules = 2;
+  repeated OpenPort ports = 3;
+  // Those of the last day, with the latest first.
+  repeated RefusedVisitor refused = 4;
+  // Other firewalls that run on the node, such as ufw.
+  repeated string others = 5;
+}
+
+message FirewallRule {
+  // Empty for a new one.
+  string id = 1;
+  string title = 2;
+  // Whether the rule keeps connections out. Such rules come before all others.
+  bool block = 3;
+  // Such as "80, 443, 8000-8010". Empty for all ports.
+  string ports = 4;
+  PortProtocol protocol = 5;
+  FirewallSource source = 6;
+  // Address of a device or of a network, for FIREWALL_SOURCE_ADDRESS.
+  string address = 7;
+  // Whether it keeps out an address that tries it again and again.
+  bool limited = 8;
+  // When the rule ends by itself. Missing for one that stays.
+  google.protobuf.Timestamp end_time = 9;
+  // Whether Nodekeep needs the rule. Nobody can change it.
+  bool own = 10;
+  // How many connections it has let in.
+  uint64 connections = 11;
+}
+
+enum PortProtocol {
+  // Both of them.
+  PORT_PROTOCOL_UNSPECIFIED = 0;
+  PORT_PROTOCOL_TCP = 1;
+  PORT_PROTOCOL_UDP = 2;
+}
+
+enum FirewallSource {
+  FIREWALL_SOURCE_UNSPECIFIED = 0;
+  // Everyone with a private address.
+  FIREWALL_SOURCE_HOME = 1;
+  // Also the internet, if the router lets it through.
+  FIREWALL_SOURCE_EVERYONE = 2;
+  // The containers of this node, when they want to reach the node itself.
+  FIREWALL_SOURCE_CONTAINERS = 3;
+  FIREWALL_SOURCE_ADDRESS = 4;
+}
+
+// OpenPort is where a container or a program of the node waits for other devices.
+message OpenPort {
+  // Name of the container or the program.
+  string owner = 1;
+  // Whether the owner is a container.
+  bool container = 2;
+  uint32 port = 3;
+  PortProtocol protocol = 4;
+  // Titles of the rules that let somebody reach it.
+  repeated string allowed_by = 5;
+}
+
+// RefusedVisitor is somebody whom no rule lets in.
+message RefusedVisitor {
+  string address = 1;
+  uint32 port = 2;
+  PortProtocol protocol = 3;
+  uint64 attempts = 4;
+  google.protobuf.Timestamp last_time = 5;
+}
+
+// SetFirewall turns the firewall on or off.
+message SetFirewall {
+  bool on = 1;
+}
+
+// SaveFirewallRule adds a rule, or changes the one with its ID.
+message SaveFirewallRule {
+  FirewallRule rule = 1;
+}
+
+message RemoveFirewallRule {
+  string id = 1;
+}

@@ -237,7 +237,7 @@ func (s *service) planRecords(ctx context.Context, user store.User, plan *change
 	plan.Steps = guarded([]change.Step{{Title: "Save the names", Do: func(ctx context.Context, _ *change.Run) error {
 		return s.Platform.SaveSettings(ctx, user.Actor(), after)
 	}, Undo: func(ctx context.Context, _ *change.Run) error {
-		return errors.Join(s.Platform.SaveSettings(ctx, user.Actor(), before), s.Platform.Refresh(ctx))
+		return errors.Join(s.Platform.SaveSettings(ctx, user.Actor(), before), s.refreshNetwork(ctx))
 	}}, s.refreshStep()}, func(ctx context.Context) error {
 		return s.sameSettings(ctx, before)
 	})
@@ -345,7 +345,7 @@ func (s *service) planChangeSettings(ctx context.Context, user store.User, c *no
 	if trial {
 		plan.Title, plan.Summary = "Move to "+after.Domain, "Nodekeep runs at "+after.URL()+"."
 		plan.Steps = append(plan.Steps, s.tryDomainStep(user, after, asChange(after)), change.Step{Title: "Let go of " + before.Domain, Do: func(ctx context.Context, _ *change.Run) error {
-			return errors.Join(s.Platform.SaveSettings(ctx, user.Actor(), after), s.Platform.Refresh(ctx))
+			return errors.Join(s.Platform.SaveSettings(ctx, user.Actor(), after), s.refreshNetwork(ctx))
 		}})
 	}
 	plan.Steps = append(plan.Steps, s.publicRecordSteps(before, after, replaced)...)
