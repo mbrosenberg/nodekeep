@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -161,5 +162,58 @@ NEEDRESTART-SVC: nodekeep-agent.service
 	}
 	if !slices.Equal(got.Services, []string{"ssh.service"}) || !slices.Equal(got.Node, []string{"the kernel 6.12.63+deb13-arm64", "docker", "nodekeep-agent"}) {
 		t.Errorf("Pending() = %+v", got)
+	}
+}
+
+// TestPurge checks that an installation can be taken back wherever it has stopped.
+func TestPurge(t *testing.T) {
+	for name, test := range map[string]struct {
+		answer string
+		purges bool
+	}{
+		"dpkg has never heard of it": {"", false},
+		"interrupted":                {"half-installed tailscale arm64 tailscale\n", true},
+		"removed":                    {"config-files tailscale arm64 tailscale\n", true},
+		"installed":                  {"installed tailscale arm64 tailscale\n", true},
+	} {
+		run := &runner{answers: map[string]string{"dpkg-query": test.answer}}
+		if err := (Packages{Runner: run}).Purge(t.Context(), func(string) {}, "tailscale"); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if got := strings.HasSuffix(run.ran[len(run.ran)-1], "purge --yes tailscale"); got != test.purges {
+			t.Errorf("%s: ran %q", name, run.ran)
+		}
+	}
+}
+
+func TestSource(t *testing.T) {
+	root := t.TempDir()
+	source := Source{Name: "example", URL: "https://packages.example.com/stable", Component: "main", Key: []byte("key")}
+	if err := source.Add(root); err == nil {
+		t.Error("a system that nobody knows has a source")
+	}
+	if err := errors.Join(os.MkdirAll(filepath.Join(root, "etc"), 0o700), os.WriteFile(filepath.Join(root, "etc/os-release"), []byte("ID=debian\nVERSION_CODENAME=trixie\n"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	if err := source.Add(root); err != nil {
+		t.Fatal(err)
+	}
+	key, list := source.files(root)
+	content, err := os.ReadFile(list)
+	if want := "deb [arch=" + runtime.GOARCH + " signed-by=/etc/apt/keyrings/example.asc] https://packages.example.com/stable/debian trixie main\n"; err != nil || string(content) != want {
+		t.Errorf("source = %q, %v", content, err)
+	}
+	if content, err := os.ReadFile(key); err != nil || string(content) != "key" {
+		t.Errorf("key = %q, %v", content, err)
+	}
+	for range 2 { // It may be gone already.
+		if err := source.Remove(root); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, file := range []string{key, list} {
+		if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s is still there", file)
+		}
 	}
 }

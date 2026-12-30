@@ -23,6 +23,7 @@ Nodekeep turns a new Debian 13, such as a Raspberry Pi with 2 GB of memory, into
 
 - **Passkeys only.** Nobody has a password. You sign in once with your passkey, and from then on a click does what it says.
 - **Everything included.** DNS at home, HTTPS, sign-in, a firewall, and a safe for secrets are installed and managed for you.
+- **Your apps, from anywhere.** Nodekeep sets up a VPN with Tailscale. Your phone and your laptop reach the node on the road, and your router needs no open port.
 - **Every vulnerability, one by one.** Nodekeep scans the node and every container, says what matters, and patches a single package if that is all you want.
 - **Hardened like a company server.** Nodekeep compares Debian with the CIS Benchmark, shows what is open, and fixes it. If a fix would lock you out, it goes back by itself.
 - **Backups that work.** Nodekeep encrypts them, tests them, and brings back a single app or the whole node.

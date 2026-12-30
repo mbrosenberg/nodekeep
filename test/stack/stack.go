@@ -38,6 +38,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/system"
 	"github.com/mbrosenberg/nodekeep/internal/agent/update"
 	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
+	"github.com/mbrosenberg/nodekeep/internal/agent/vpn"
 	"github.com/mbrosenberg/nodekeep/internal/agentclient"
 	"github.com/mbrosenberg/nodekeep/internal/choices"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
@@ -57,11 +58,14 @@ type Stack struct {
 	Vault    *fake.Vault
 	People   *fake.People
 	Internet *fake.Internet
+	VPN      *fake.Tailscale
 	Store    *store.Store
 	Agent    *agent.Server
 
 	changes *change.Engine
-	stop    []func()
+	// publicNames tells that the DNS provider has the names of the apps, with the address at home.
+	publicNames bool
+	stop        []func()
 }
 
 // runs is the version of Nodekeep.
@@ -74,11 +78,11 @@ var trial = 3 * time.Minute
 // empty. dir takes the sockets.
 func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err error) {
 	people := fake.NewPeople()
-	s := &Stack{Identity: fake.NewIdentity(people), Engine: fake.NewEngine(filepath.Join(dir, "volumes")), Vault: fake.NewVault(), People: people, Internet: fake.NewInternet(), Socket: filepath.Join(dir, "agent.sock")}
+	s := &Stack{Identity: fake.NewIdentity(people), Engine: fake.NewEngine(filepath.Join(dir, "volumes")), Vault: fake.NewVault(), People: people, Internet: fake.NewInternet(), VPN: fake.NewTailscale(), Socket: filepath.Join(dir, "agent.sock")}
 	if err := addVolumes(s.Engine); err != nil {
 		return nil, err
 	}
-	s.Host = &fake.Host{Engine: s.Engine, Root: filepath.Join(dir, "node")}
+	s.Host = &fake.Host{Engine: s.Engine, Tailscale: s.VPN, Root: filepath.Join(dir, "node")}
 	if err := s.Host.MakeNode(); err != nil {
 		return nil, err
 	}
@@ -134,12 +138,23 @@ func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err er
 	allowlist := agent.Allowlist{uint32(os.Geteuid())}
 	packages := debian.Packages{Runner: s.Host}
 	backups := &backup.Backups{Store: s.Store, Docker: engine, Platform: services, Apps: hosted, Runner: s.Host, CacheDir: filepath.Join(dir, "cache")}
+	private, err := s.serve("tcp", "127.0.0.1:0", s.VPN)
+	if err != nil {
+		return nil, err
+	}
+	tailscale := vpn.Tailscale{Runner: s.Host, Root: s.Host.Root, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+		if !s.VPN.Node().Runs {
+			return nil, errors.New("there is no socket")
+		}
+		return (&net.Dialer{}).DialContext(ctx, network, strings.TrimPrefix(private, "http://"))
+	}}
 	srv := agent.NewServer(agent.Options{
 		Version: runs, Allowlist: allowlist, Store: s.Store, Events: bus, Changes: changes,
 		Docker: engine, Host: collector, Platform: services, Apps: hosted, Metrics: recorder, Backups: backups,
 		Packages: packages, Hardening: &hardening.Node{Root: s.Host.Root, Runner: s.Host, Packages: packages}, Trial: trial,
 		Firewall: &firewall.Firewall{File: filepath.Join(dir, "firewall.nft"), Runner: s.Host, Root: s.Host.Root, Bridges: engine.Bridges},
 		Scanner:  scanner,
+		VPN:      tailscale,
 		Messages: messenger,
 		Updater:  &update.Updater{Runner: s.Host, HTTP: internet, Releases: update.Releases, StateDir: services.Dir},
 		System:   node, Runner: s.Host, Socket: s.Socket, TempDir: dir,
@@ -294,6 +309,8 @@ func (s *Stack) lookUp(_ context.Context, server, name string) ([]string, error)
 		return []string{server}, nil
 	case name == "example.com":
 		return []string{"203.0.113.80"}, nil
+	case s.publicNames && strings.HasSuffix(name, ".home.example.dev"):
+		return []string{"192.168.1.20"}, nil
 	}
 	return nil, &net.DNSError{Name: name, IsNotFound: true}
 }

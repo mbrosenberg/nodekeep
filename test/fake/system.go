@@ -53,6 +53,14 @@ func (h *Host) unit(name string) unit {
 	return unit{load: "not-found", active: "inactive"}
 }
 
+// setUnit changes a service. The caller holds h.mu.
+func (h *Host) setUnit(name string, changed unit) {
+	if h.units == nil {
+		h.units = map[string]unit{}
+	}
+	h.units[name] = changed
+}
+
 // systemctl does what the program of the same name does with a few services.
 func (h *Host) systemctl(args []string) ([]byte, error) {
 	h.mu.Lock()
@@ -75,9 +83,6 @@ func (h *Host) systemctl(args []string) ([]byte, error) {
 		}
 		return []byte(strings.Join(blocks, "\n\n") + "\n"), nil
 	}
-	if h.units == nil {
-		h.units = map[string]unit{}
-	}
 	for _, name := range args[1:] {
 		if !strings.Contains(name, ".") {
 			continue
@@ -98,7 +103,10 @@ func (h *Host) systemctl(args []string) ([]byte, error) {
 		case "stop":
 			unit.active = "inactive"
 		}
-		h.units[name] = unit
+		h.setUnit(name, unit)
+		if name == tailscaleService {
+			h.Tailscale.service(unit.active == "active")
+		}
 	}
 	return nil, nil
 }

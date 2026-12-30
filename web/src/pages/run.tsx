@@ -1,9 +1,9 @@
 import { timestampMs } from '@bufbuild/protobuf/wkt'
 import { Link, useParams } from '@tanstack/react-router'
 import { lazy, type ReactNode, Suspense, useEffect, useState } from 'react'
-import { api, follow, messageOf } from '../api'
+import { api, follow, messageOf, queries } from '../api'
 import { LogLevel, type Run, RunStatus, StepStatus, type Trial } from '../gen/nodekeep/v1/change_pb'
-import { Button, ButtonLink, ChangeButton } from '../ui/action'
+import { Button, ButtonLink, ChangeButton, ServerLink } from '../ui/action'
 import { clockWithSeconds, duration, nameOf } from '../ui/format'
 import { CopyText } from '../ui/copy-text'
 import { Icon, type IconName } from '../ui/icons'
@@ -15,7 +15,7 @@ import { QrCode } from '../ui/qr-code'
 import { useNow } from '../ui/use-now'
 import { runStatuses } from './run-status'
 import { Took } from './took'
-import { useRunResult } from './use-run-result'
+import { resultKey, useRunResult } from './use-run-result'
 import { Warnings } from './warnings'
 
 // Few people ever open one, and it is as large as everything else together.
@@ -38,6 +38,8 @@ function useRun(id: string) {
           const count = lines.length
           lines = [...lines, ...response.lines.map((line, index): LogLine => ({ key: count + index, time: line.time, text: line.text, level: levels[line.level] }))]
           setState({ run, lines })
+          // A run may replace its result, such as a link that is too old.
+          if (run?.hasResult) void queries.invalidateQueries({ queryKey: resultKey(id) })
         }
       } catch (error) {
         if (!abort.signal.aborted) setState((state) => ({ ...state, error }))
@@ -82,7 +84,7 @@ function Fact({ name, children }: { name: string; children: ReactNode }) {
 }
 
 /** What the run has made for the user who started it, such as a link. */
-function Result({ run }: { run: string }) {
+function Result({ run, running }: { run: string; running: boolean }) {
   const result = useRunResult(run)
   if (!result.data) return null
   const { label, value, hint, file, link } = result.data
@@ -90,7 +92,13 @@ function Result({ run }: { run: string }) {
     <Section
       title={label}
       note={hint}
-      actions={file && <ButtonLink word="Change" to="/docker/volumes/$name/file" params={{ name: file.volume }} search={{ path: file.path, run }} />}
+      actions={
+        <>
+          {/* The run waits for whoever opens it. Other links may be for somebody else, and work only once. */}
+          {link && running && <ServerLink word="Open" href={value} label="Open the link" away />}
+          {file && <ButtonLink word="Change" to="/docker/volumes/$name/file" params={{ name: file.volume }} search={{ path: file.path, run }} />}
+        </>
+      }
     >
       <CopyText text={value}>{link && <QrCode text={value} label="The link for the camera of a phone" />}</CopyText>
     </Section>
@@ -129,8 +137,7 @@ export function RunPage() {
     >
       {run.trial && <Question run={id} trial={run.trial} />}
       {run.status === RunStatus.FAILED && <Note title="This did not work">{run.summary}</Note>}
-      {/* A trial may need what the run has made. */}
-      {(run.trial || run.status === RunStatus.SUCCEEDED) && <Result run={id} />}
+      {run.hasResult && <Result run={id} running={running} />}
       {warnings.length > 0 && (
         <Lines>
           <Warnings warnings={warnings.map(({ text }) => text)} />

@@ -19,6 +19,7 @@ import "nodekeep/v1/release.proto";
 import "nodekeep/v1/secret.proto";
 import "nodekeep/v1/security.proto";
 import "nodekeep/v1/settings.proto";
+import "nodekeep/v1/vpn.proto";
 
 option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
 
@@ -104,6 +105,9 @@ message Change {
     SetSignOn set_sign_on = 77;
     RemoveSignOn remove_sign_on = 78;
     RenewSignOn renew_sign_on = 79;
+    SetVpn set_vpn = 80;
+    RenewVpn renew_vpn = 81;
+    RemoveVpn remove_vpn = 82;
   }
 }
 
@@ -204,6 +208,8 @@ message Run {
   Trial trial = 12;
   // The run that has started this one, such as that of a playbook. Empty for all others.
   string parent_run_id = 13;
+  // Whether GetRunResult has something for the user who asks. Only StreamRun sets it.
+  bool has_result = 14;
 }
 
 // Trial is a change that goes back by itself unless the user keeps it.

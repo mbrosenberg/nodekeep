@@ -32,6 +32,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/agent/system"
 	"github.com/mbrosenberg/nodekeep/internal/agent/update"
+	"github.com/mbrosenberg/nodekeep/internal/agent/vpn"
 	"github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1/nodekeepv1connect"
 	"github.com/mbrosenberg/nodekeep/internal/lifecycle"
 	"github.com/mbrosenberg/nodekeep/internal/text"
@@ -63,6 +64,7 @@ type Options struct {
 	Packages debian.Packages
 	Firewall *firewall.Firewall
 	System   *system.System
+	VPN      vpn.Tailscale
 	// Hardening is the node as the rules for its hardening see it.
 	Hardening *hardening.Node
 	// Runner runs the playbooks of the user, whose modules ask the agent at Socket.
@@ -88,6 +90,8 @@ type service struct {
 	// that rules from before never replace newer ones.
 	firewallChange sync.Mutex
 	strange        strangeAddress
+	// vpnChange is locked while the settings of the VPN change.
+	vpnChange sync.Mutex
 	// imagesSeen are the images that have been scanned. Only the scheduler uses it.
 	imagesSeen map[string]bool
 	// followed tells that the platform has the version of the agent. Until then, the agent
@@ -104,6 +108,8 @@ type Server struct {
 	*http.Server
 	// HoldFirewall brings the firewall in line with the rules and the addresses of today.
 	HoldFirewall func(context.Context) error
+	// HoldVPN leads the devices of the VPN to the address that the node has today.
+	HoldVPN func(context.Context) error
 	// FollowAddress goes back to the address from before if the node does not work with
 	// another one, and tells the platform about an address that the router has given.
 	FollowAddress func(context.Context) error
@@ -134,6 +140,7 @@ func NewServer(opts Options) *Server {
 	s.registerNetwork()
 	s.registerPeople()
 	s.registerFirewall()
+	s.registerVPN()
 	s.registerNode()
 	s.registerBackups()
 	s.registerJobs()
@@ -153,7 +160,7 @@ func NewServer(opts Options) *Server {
 	srv.Protocols = new(http.Protocols)
 	srv.Protocols.SetHTTP1(true)
 	srv.Protocols.SetUnencryptedHTTP2(true)
-	return &Server{srv, s.HoldFirewall, s.FollowAddress, s.StartJobs, s.FollowVersion, s.findRelease, s.WatchNode}
+	return &Server{srv, s.HoldFirewall, s.holdVPN, s.FollowAddress, s.StartJobs, s.FollowVersion, s.findRelease, s.WatchNode}
 }
 
 // errorInterceptor gives errors the code that fits, and hides those that are not meant

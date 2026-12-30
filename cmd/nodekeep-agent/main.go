@@ -38,6 +38,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/agent/system"
 	"github.com/mbrosenberg/nodekeep/internal/agent/update"
+	"github.com/mbrosenberg/nodekeep/internal/agent/vpn"
 	"github.com/mbrosenberg/nodekeep/internal/agentclient"
 	"github.com/mbrosenberg/nodekeep/internal/lifecycle"
 	"github.com/mbrosenberg/nodekeep/internal/version"
@@ -179,6 +180,7 @@ func run(ctx context.Context, cfg config) error {
 		Updater: &update.Updater{Runner: runner, HTTP: &http.Client{}, Releases: cfg.releases, StateDir: stateDir},
 		Scanner: scanner, Packages: packages, Hardening: &hardening.Node{Runner: runner, Packages: packages}, Trial: 3 * time.Minute,
 		Firewall: &firewall.Firewall{File: filepath.Join(stateDir, "firewall.nft"), Runner: runner, Bridges: engine.Bridges, Networks: homenet.Own},
+		VPN:      vpn.Tailscale{Runner: runner, Root: "/"},
 		System:   node, Runner: runner, Socket: agentclient.DefaultSocket, TempDir: "/var/tmp",
 		Identity: identity.NewVerifier(issuer, pocketIDKeySet(ctx, engine)),
 	})
@@ -209,6 +211,7 @@ func run(ctx context.Context, cfg config) error {
 	go every(ctx, copiesInterval, "cannot remove old copies of files", func(context.Context) error { return agent.RemoveOldCopies(stateDir) })
 	go every(ctx, firewallInterval, "cannot keep the firewall as it should be", srv.HoldFirewall)
 	go every(ctx, addressInterval, "cannot follow the address of the node", srv.FollowAddress)
+	go every(ctx, addressInterval, "cannot lead the VPN to the address of the node", srv.HoldVPN)
 	go every(ctx, jobInterval, "cannot start the jobs", srv.StartJobs)
 	go every(ctx, followInterval, "cannot bring the platform to the version of the agent", srv.FollowVersion)
 	go every(ctx, releaseInterval, "cannot look for a new version of Nodekeep", srv.FindRelease)

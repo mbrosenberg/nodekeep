@@ -53,7 +53,24 @@ Under People, add everyone who uses your apps, and choose their groups. Nodekeep
 
 Everyone finds their apps at `https://home.example.dev`. Only administrators see more there.
 
+## Reach it from anywhere
+
+Under VPN, `Turn on` lets your own devices reach Nodekeep and your apps when you are not at home. Your router needs no open port. Nodekeep uses [Tailscale](https://tailscale.com) for it. You need an account there, and a free one is enough.
+
+1. **Sign the node in.** Nodekeep installs Tailscale, and shows a link and a QR code. Open it, and sign in at Tailscale.
+2. **Do two steps at Tailscale.** The page VPN names them, with links and the values to enter: allow the route to the node, and let your devices ask the node for the names of your apps. Each one goes away once it is done. Nobody needs the second one if your DNS provider has the records with the address at home.
+3. **Add your devices.** [Install Tailscale](https://tailscale.com/download) on each one, and sign in there. A device with Linux also needs `sudo tailscale set --accept-routes` once.
+
+The node has to sign in again from time to time, usually after 180 days. The page says when, Nodekeep sends a message before, and `Renew` does it. If you do not want that for the node, choose "Disable key expiry" for it at Tailscale.
+
+If the node gets another address at home, do both steps at Tailscale again.
+
+If you have installed Tailscale on the node yourself, `Take over` keeps its account and its routes. `Turn off` keeps the node signed in until its sign-in ends, and `Remove` signs it out and removes Tailscale.
+
 ## Reach it from the internet
+
+Others can open an app without a VPN if you want that.
+
 
 An app is reachable from the internet once three things are true:
 
@@ -92,6 +109,8 @@ sudo bash install.sh --restore
 ```
 
 It asks where the backups are, and for the recovery key. Then it brings back everything: settings, people with their passkeys, secrets, and all apps with their data. Turn off the old node before. If the new one has another address at home, change it in your router too, where it is the DNS server and the target of port 443.
+
+Only the VPN does not come back, because the old node has its sign-in. Turn it on again, do the two steps at Tailscale, and remove the old node there.
 
 ## Look after the node
 

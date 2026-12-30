@@ -1,0 +1,78 @@
+syntax = "proto3";
+
+package nodekeep.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
+
+message GetVpnRequest {}
+
+message GetVpnResponse {
+  VpnState state = 1;
+  // Whether Nodekeep has set it up, and leads its devices to the apps.
+  bool managed = 2;
+  // Name and address of the node in the VPN.
+  string name = 3;
+  string address = 4;
+  // Who has signed the node in, and to which network.
+  string account = 5;
+  string network = 6;
+  // When the node has to sign in again. Missing if it never has to.
+  google.protobuf.Timestamp sign_in_end_time = 7;
+  // The address of the node at home. Its devices use it for the apps.
+  string home_address = 8;
+  // The domain of the apps.
+  string domain = 9;
+  // Whether somebody has allowed the node, in the settings of Tailscale, to lead others to
+  // its address at home.
+  bool route_allowed = 10;
+  // Whether devices of the VPN do not know the names of the apps when they are not at home,
+  // neither from the node nor from the DNS provider.
+  bool names_missing = 11;
+  // The other devices. Those that are online come first.
+  repeated VpnDevice devices = 12;
+  // The run that is changing the VPN now, such as one that waits for the sign-in.
+  string run_id = 13;
+  // Whether the user should let the node sign in again now.
+  bool sign_in_ends_soon = 14;
+}
+
+enum VpnState {
+  VPN_STATE_UNSPECIFIED = 0;
+  // Tailscale is not installed.
+  VPN_STATE_MISSING = 1;
+  // The service of Tailscale does not run.
+  VPN_STATE_BROKEN = 2;
+  // Somebody has to sign the node in.
+  VPN_STATE_SIGNED_OUT = 3;
+  // An administrator of the network has to let the node in.
+  VPN_STATE_UNAPPROVED = 4;
+  VPN_STATE_OFF = 5;
+  VPN_STATE_CONNECTING = 6;
+  VPN_STATE_ON = 7;
+}
+
+message VpnDevice {
+  string name = 1;
+  string address = 2;
+  // Such as "iOS".
+  string system = 3;
+  // Who has signed it in. Empty for a device that belongs to nobody.
+  string account = 4;
+  bool online = 5;
+  // When it was online. Missing if it is now, or if nobody knows.
+  google.protobuf.Timestamp last_time = 6;
+}
+
+// SetVpn turns the VPN on or off. For the first time, it installs Tailscale, and the result
+// of the run is a link with which the user signs the node in.
+message SetVpn {
+  bool on = 1;
+}
+
+// RenewVpn signs the node in again. The result of the run is a link for that.
+message RenewVpn {}
+
+// RemoveVpn signs the node out, and removes Tailscale.
+message RemoveVpn {}

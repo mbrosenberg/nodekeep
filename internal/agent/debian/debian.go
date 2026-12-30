@@ -150,6 +150,17 @@ func (p Packages) Remove(ctx context.Context, log func(string), names []string) 
 	return p.apt(ctx, log, append([]string{"remove", "--yes"}, names...)...)
 }
 
+// Purge removes a package with all that it has stored. Its installation may have been
+// interrupted, or may not have begun.
+func (p Packages) Purge(ctx context.Context, log func(string), name string) error {
+	states, err := p.states(ctx, name)
+	if err != nil || len(states) == 0 { // apt fails for a package of which it has never heard.
+		return err
+	}
+	p.configure(ctx, log)
+	return p.apt(ctx, log, "purge", "--yes", name)
+}
+
 // Installed returns the names of all packages that are installed.
 func (p Packages) Installed(ctx context.Context) (map[string]bool, error) {
 	sources, err := p.installed(ctx)
@@ -172,8 +183,18 @@ func (p Packages) Missing(ctx context.Context, names []string) ([]string, error)
 	return slices.DeleteFunc(slices.Clone(names), func(name string) bool { _, ok := installed[name]; return ok }), nil
 }
 
-// installed returns the sources of some packages, or of all, by name.
-func (p Packages) installed(ctx context.Context, names ...string) (map[string]string, error) {
+// Gone reports whether somebody has removed a package, or never installed it. One that apt
+// installs right now is not gone.
+func (p Packages) Gone(ctx context.Context, name string) (bool, error) {
+	states, err := p.states(ctx, name)
+	return err == nil && !slices.ContainsFunc(states, func(state packageState) bool { return state.status != "config-files" }), err
+}
+
+// packageState is what dpkg says about a package.
+type packageState struct{ status, name, architecture, source string }
+
+// states returns those of some packages, or of all, as far as dpkg knows them.
+func (p Packages) states(ctx context.Context, names ...string) ([]packageState, error) {
 	// dpkg-query fails if it does not know one of them, and still lists the others.
 	output, err := p.Runner.Output(ctx, command.Command{Args: append([]string{
 		"dpkg-query", "--show", "--showformat", "${db:Status-Status} ${Package} ${Architecture} ${source:Package}\n",
@@ -185,11 +206,26 @@ func (p Packages) installed(ctx context.Context, names ...string) (map[string]st
 	if err != nil {
 		return nil, err
 	}
-	sources := map[string]string{}
+	var states []packageState
 	for line := range strings.Lines(string(output)) {
-		if fields := strings.Fields(line); len(fields) == 4 && fields[0] == "installed" {
-			source := SourceOf(fields[3])
-			sources[fields[1]], sources[fields[1]+":"+fields[2]] = source, source
+		if fields := strings.Fields(line); len(fields) == 4 && fields[0] != "not-installed" {
+			states = append(states, packageState{fields[0], fields[1], fields[2], fields[3]})
+		}
+	}
+	return states, nil
+}
+
+// installed returns the sources of some packages, or of all, by name.
+func (p Packages) installed(ctx context.Context, names ...string) (map[string]string, error) {
+	states, err := p.states(ctx, names...)
+	if err != nil {
+		return nil, err
+	}
+	sources := map[string]string{}
+	for _, state := range states {
+		if state.status == "installed" {
+			source := SourceOf(state.source)
+			sources[state.name], sources[state.name+":"+state.architecture] = source, source
 		}
 	}
 	return sources, nil
@@ -364,14 +400,7 @@ func (p Packages) Restore(ctx context.Context, dir string, log func(string)) err
 			added = append(added, upgrade.Package)
 		}
 	}
-	// apt refuses everything after an installation that was interrupted. If this fails, the
-	// older packages may still repair it.
-	if err := p.Runner.Stream(ctx, command.Command{
-		Args: []string{"dpkg", "--force-confdef", "--force-confold", "--configure", "--pending"},
-		Env:  []string{"DEBIAN_FRONTEND=noninteractive", "NEEDRESTART_MODE=l"}, Timeout: aptTimeout,
-	}, log); err != nil {
-		log("Some packages are not set up: " + err.Error())
-	}
+	p.configure(ctx, log) // If this fails, the older packages may still repair it.
 	if files, _ := filepath.Glob(filepath.Join(dir, "*.deb")); len(files) > 0 {
 		if err := p.apt(ctx, log, append([]string{"install", "--yes", "--no-remove", "--no-install-recommends", onlyNamed, "--allow-downgrades", "--reinstall"}, files...)...); err != nil {
 			return err
@@ -381,6 +410,16 @@ func (p Packages) Restore(ctx context.Context, dir string, log func(string)) err
 		return err
 	}
 	return p.Remove(ctx, log, added)
+}
+
+// configure completes an installation that was interrupted. Until then, apt refuses everything.
+func (p Packages) configure(ctx context.Context, log func(string)) {
+	if err := p.Runner.Stream(ctx, command.Command{
+		Args: []string{"dpkg", "--force-confdef", "--force-confold", "--configure", "--pending"},
+		Env:  []string{"DEBIAN_FRONTEND=noninteractive", "NEEDRESTART_MODE=l"}, Timeout: aptTimeout,
+	}, log); err != nil {
+		log("Some packages are not set up: " + err.Error())
+	}
 }
 
 // unneeded returns those of some packages that no other package needs by now. Otherwise,

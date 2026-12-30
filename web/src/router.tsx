@@ -32,6 +32,7 @@ import { PlacePage } from './pages/security-place'
 import { SettingsPage } from './pages/settings'
 import { SignInPage } from './pages/sign-in'
 import { StartPage } from './pages/start'
+import { VpnPage } from './pages/vpn'
 import { VulnerabilityPage } from './pages/vulnerability'
 import { AppsPage, PlatformPage } from './pages/workloads'
 import { NotFound, Root } from './ui/root'
@@ -134,6 +135,7 @@ const routes = root.addChildren([
     component: PlaybookPage,
     validateSearch: (search: Record<string, unknown>) => ({ name: text(search.name), version: typeof search.version === 'number' ? search.version : undefined }),
   }),
+  createRoute({ getParentRoute: () => root, path: '/vpn', component: VpnPage }),
   createRoute({ getParentRoute: () => root, path: '/nodes', component: NodePage }),
   createRoute({ getParentRoute: () => root, path: '/nodes/system', component: SystemPage }),
   createRoute({ getParentRoute: () => root, path: '/nodes/add-key', component: AddKeyPage }),

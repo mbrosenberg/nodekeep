@@ -519,6 +519,13 @@ func (s *service) networkWarnings(ctx context.Context, before, after platform.Se
 	if home, err := platform.HomeAddress(); before.Address != after.Address && err == nil && !platform.HasAddress(after.Address) {
 		warnings = append(warnings, fmt.Sprintf("The node has the address %s right now. If it does not have %s too, this goes back.", home, after.Address))
 	}
+	if before.Address != after.Address {
+		more, err := s.vpnWarnings(ctx)
+		if err != nil {
+			return nil, err
+		}
+		warnings = append(warnings, more...)
+	}
 	if after.Internet && !before.Internet {
 		warnings = append(warnings, "Everyone on the internet can open the sign-in of Nodekeep. Only administrators get further, with their passkey.")
 	}

@@ -22,6 +22,7 @@ import "nodekeep/v1/release.proto";
 import "nodekeep/v1/secret.proto";
 import "nodekeep/v1/security.proto";
 import "nodekeep/v1/session.proto";
+import "nodekeep/v1/vpn.proto";
 import "nodekeep/v1/workload.proto";
 
 option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
@@ -199,6 +200,10 @@ service NodekeepService {
   }
   // GetFirewall returns the rules, the open ports, and who was refused.
   rpc GetFirewall(GetFirewallRequest) returns (GetFirewallResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // GetVpn describes the network with which devices reach the node from anywhere.
+  rpc GetVpn(GetVpnRequest) returns (GetVpnResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
   // LookUpName asks for the addresses of a name, at home and on the internet.

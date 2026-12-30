@@ -5,6 +5,7 @@ import type { Tone } from '../ui/tone'
 import { toneTexts } from '../ui/tone'
 import { type ExposureMap, mapOf, type Place } from './exposure-map'
 import { useFirewall } from './use-firewall'
+import { useVpn } from './use-vpn'
 import { useWorkloads } from './use-workloads'
 import { useSecuritySummary } from './vulnerabilities'
 
@@ -13,10 +14,12 @@ export function Exposure() {
   const firewall = useFirewall()
   const workloads = useWorkloads()
   const security = useSecuritySummary()
+  // The map is of use without it as well.
+  const vpn = useVpn(60).data
   return (
     <Section title="Exposure" note="Who can reach what, and how far they get">
       <Load from={firewall}>
-        {(firewall) => <Load from={workloads}>{(workloads) => <Load from={security}>{({ targets }) => <Whole map={mapOf(firewall, workloads, targets)} />}</Load>}</Load>}
+        {(firewall) => <Load from={workloads}>{(workloads) => <Load from={security}>{({ targets }) => <Whole map={mapOf(firewall, workloads, targets, vpn)} />}</Load>}</Load>}
       </Load>
     </Section>
   )
@@ -104,7 +107,7 @@ function Drawing({ map: { places, ways } }: { map: ExposureMap }) {
         </span>
         <span>
           <span className="border-line mr-2 inline-block w-5 border-t-2 align-middle" />
-          From home
+          {places.some((place) => place.id === 'vpn') ? 'From home and over the VPN' : 'From home'}
         </span>
       </p>
     </div>
@@ -114,6 +117,7 @@ function Drawing({ map: { places, ways } }: { map: ExposureMap }) {
 function Target({ place, className, children }: { place: Place; className: string; children: React.ReactNode }) {
   const look = `${className} hover:border-muted`
   if (place.app) return <Link to="/apps/$name" params={{ name: place.app }} className={look}>{children}</Link>
+  if (place.id === 'vpn') return <Link to="/vpn" className={look}>{children}</Link>
   if (place.column === 1) return <Link to="/firewall" className={look}>{children}</Link>
   return <div className={className}>{children}</div>
 }
@@ -121,12 +125,13 @@ function Target({ place, className, children }: { place: Place; className: strin
 /** The same for a phone, where a drawing has no space. */
 function List({ map: { places, ways } }: { map: ExposureMap }) {
   const reached = places.filter((place) => place.column === 1 || place.column === 2)
+  const vpn = places.some((place) => place.id === 'vpn')
   const internet = new Set(ways.filter((way) => way.internet).map((way) => way.to))
   return (
     <div className="flex flex-col gap-4 md:hidden">
       {[
         { title: 'From the internet', places: reached.filter((place) => internet.has(place.id)) },
-        { title: 'Only from home', places: reached.filter((place) => !internet.has(place.id)) },
+        { title: vpn ? 'Only from home and over the VPN' : 'Only from home', places: reached.filter((place) => !internet.has(place.id)) },
       ].map(({ title, places }) => (
         <div key={title}>
           <h3 className="text-muted mb-1.5 font-mono text-xs font-normal">{title}</h3>

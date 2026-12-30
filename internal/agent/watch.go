@@ -42,7 +42,7 @@ const (
 )
 
 var messageKinds = []messageKind{
-	{aboutProblems, "Problems", "A container does not work for some minutes, or works again. Docker does not answer. Somebody has altered the history."},
+	{aboutProblems, "Problems", "A container does not work for some minutes, or works again. Docker does not answer. Somebody has altered the history. The sign-in of the VPN ends soon."},
 	{aboutJobs, "Failed jobs", "A backup, a scan, or a playbook has failed, or could not start."},
 	{aboutPatches, "Vulnerabilities", "The daily scan has found a new one that is critical or high, and there is a patch."},
 	{aboutDisk, "Storage", "The disk is nearly full."},
@@ -215,10 +215,12 @@ func (s *service) changedProblems(ctx context.Context, known *told) ([]news, err
 // problems returns the problems of now. unknown tells which others there may be as well, and
 // ended which ones are over only because the containers do not run any more.
 func (s *service) problems(ctx context.Context, known *told) (found map[string]problem, unknown, ended func(key string) bool, err error) {
-	const engine, history, disk, container = "docker", "history", "disk", "container/"
+	const engine, history, disk, tunnel, container = "docker", "history", "disk", "vpn/", "container/"
 	found = map[string]problem{}
 	unsure, working := map[string]bool{}, map[string]bool{}
-	unknown = func(key string) bool { return unsure[key] || unsure[container] && strings.HasPrefix(key, container) }
+	unknown = func(key string) bool {
+		return unsure[key] || unsure[container] && strings.HasPrefix(key, container) || unsure[tunnel] && strings.HasPrefix(key, tunnel)
+	}
 	ended = func(key string) bool { return strings.HasPrefix(key, container) && !working[key] }
 
 	if checked, altered := s.Store.LastAuditCheck(); !checked {
@@ -234,6 +236,14 @@ func (s *service) problems(ctx context.Context, known *told) (found map[string]p
 			found[disk] = problem{lasting{Kind: aboutDisk}, messages.Message{
 				Title: "The disk is nearly full", Text: fmt.Sprintf("%s of %s are free. Clean up, or remove what nobody needs.", text.Size(root.Available), text.Size(root.Total)), Link: "/nodes/storage",
 			}}
+		}
+	}
+	if problems, err := s.vpnProblems(ctx); err != nil || s.Changes.Locked(vpnLock) { // Somebody may be renewing it.
+		unsure[tunnel] = true
+	} else {
+		for key, message := range problems {
+			message.Link = "/vpn"
+			found[tunnel+key] = problem{lasting{Kind: aboutProblems}, message}
 		}
 	}
 

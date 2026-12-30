@@ -1,6 +1,8 @@
 import type { GetFirewallResponse } from '../gen/nodekeep/v1/firewall_pb'
 import { Reach, type ScanTarget } from '../gen/nodekeep/v1/security_pb'
+import { type GetVpnResponse, VpnState } from '../gen/nodekeep/v1/vpn_pb'
 import type { ListWorkloadsResponse, Workload } from '../gen/nodekeep/v1/workload_pb'
+import { count } from '../ui/format'
 import type { Tone } from '../ui/tone'
 import { stateOfAll } from './container-state'
 import { toneOfRisk } from './risk-look'
@@ -35,9 +37,11 @@ const mostApps = 7
 const front = 'traefik'
 
 /** Says who can reach what, from the open ports and the addresses. */
-export function mapOf({ on, ports }: GetFirewallResponse, { apps, platform }: ListWorkloadsResponse, targets: ScanTarget[]): ExposureMap {
+export function mapOf({ on, ports }: GetFirewallResponse, { apps, platform }: ListWorkloadsResponse, targets: ScanTarget[], vpn?: GetVpnResponse): ExposureMap {
   const places: Place[] = []
   const ways: Way[] = []
+  // The firewall takes the devices of the VPN for those at home.
+  const inside = vpn?.state === VpnState.ON ? ['home', 'vpn'] : ['home']
 
   // All ports of a program together are one way in.
   const doors = new Map<string, { ports: Set<number>; internet: boolean }>()
@@ -62,7 +66,7 @@ export function mapOf({ on, ports }: GetFirewallResponse, { apps, platform }: Li
     const id = `door ${owner}`
     const title = owner === 'sshd' ? 'SSH' : (platform.find(({ containers }) => containers.some(({ name }) => name === owner))?.title ?? owner)
     places.push({ id, title, text: `Port ${[...ports].sort((a, b) => a - b).join(', ')}`, tone: internet && owner !== front ? 'high' : 'muted', column: 1 })
-    ways.push({ from: 'home', to: id, internet: false })
+    for (const from of inside) ways.push({ from, to: id, internet: false })
     if (internet) ways.push({ from: 'internet', to: id, internet: true })
   }
 
@@ -83,6 +87,7 @@ export function mapOf({ on, ports }: GetFirewallResponse, { apps, platform }: Li
   const outside = ways.some((way) => way.internet)
   places.push({ id: 'internet', title: 'Internet', text: outside ? 'Through your router' : 'Reaches nothing', tone: 'muted', column: 0 })
   places.push({ id: 'home', title: 'Home', text: 'Your own network', tone: 'muted', column: 0 })
+  if (vpn?.state === VpnState.ON) places.push({ id: 'vpn', title: 'VPN', text: count(vpn.devices.length, 'device'), tone: 'muted', column: 0 })
   return { places, ways, more: found.slice(mostApps).length }
 }
 

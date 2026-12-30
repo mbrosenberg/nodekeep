@@ -17,7 +17,8 @@ import (
 // fake engine, and nothing else happens. Only the check of a Compose file and the backups are
 // real.
 type Host struct {
-	Engine *Engine
+	Engine    *Engine
+	Tailscale *Tailscale
 	// Root has the files of the node.
 	Root string
 	// Ansible tells that playbooks really run, on this computer. Otherwise, each of their
@@ -25,6 +26,8 @@ type Host struct {
 	Ansible bool
 	// BrokenBackups tells that nothing can be restored from a backup.
 	BrokenBackups bool
+	// PurgeFails tells that no package can be removed right now.
+	PurgeFails bool
 
 	mu sync.Mutex
 	// inputs are what programs in containers have got, by the name of the container.

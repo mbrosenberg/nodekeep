@@ -119,12 +119,13 @@ func (r *Run) takeBackChild(ctx context.Context, child store.Run) error {
 	}
 	r.Log("Take back: " + child.Title)
 	change := &nodekeepv1.Change{Change: &nodekeepv1.Change_UndoRun{UndoRun: &nodekeepv1.UndoRun{RunId: child.ID}}}
-	undo, err := r.engine.perform(ctx, r.state.Actor, change, false, child.ID, true)
+	// Nobody waits for a question, such as whether something still works.
+	undo, err := r.engine.perform(ctx, Recoverer, change, false, child.ID, true)
 	for errors.Is(err, ErrBusy) { // For example, a backup is in progress.
 		if wait.For(ctx, time.Second) != nil {
 			return err
 		}
-		undo, err = r.engine.perform(ctx, r.state.Actor, change, false, child.ID, true)
+		undo, err = r.engine.perform(ctx, Recoverer, change, false, child.ID, true)
 	}
 	if isNothing(err) {
 		return nil
@@ -348,10 +349,19 @@ func (r *Run) SetResult(result Result) {
 	if r.parent != nil {
 		r.parent.conceal(result.Value)
 	}
+	defer r.Notify()
 	r.engine.mu.Lock()
 	defer r.engine.mu.Unlock()
 	r.engine.forgetResults()
 	r.engine.results[r.state.ID] = keptResult{Result: result, subject: r.subject, expires: r.engine.now().Add(resultLifetime)}
+}
+
+// DropResult forgets the result, because it is of no use any more.
+func (r *Run) DropResult() {
+	defer r.Notify()
+	r.engine.mu.Lock()
+	defer r.engine.mu.Unlock()
+	delete(r.engine.results, r.state.ID)
 }
 
 // SetUndo replaces the change that takes the run back, for a run that learns only on
@@ -395,6 +405,7 @@ func (r *Run) perform() {
 		}
 	} else {
 		status, summary = store.RunFailed, text.Sentence(err.Error())
+		r.DropResult()
 		r.log(store.LevelError, summary)
 		if errors.Is(err, errCanceled) {
 			status = store.RunCanceled

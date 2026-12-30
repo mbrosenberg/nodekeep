@@ -753,7 +753,10 @@ func TestTakeBackWhileBusy(t *testing.T) {
 	engine.Handle("stop", func(context.Context, store.User, *nodekeepv1.Change) (*Plan, error) {
 		return &Plan{Title: "Stop", Locks: locks, Undo: start("photos"), Steps: []Step{{Title: "Stop", Do: func(context.Context, *Run) error { return nil }}}}, nil
 	})
-	engine.Handle("start", func(context.Context, store.User, *nodekeepv1.Change) (*Plan, error) {
+	engine.Handle("start", func(_ context.Context, user store.User, _ *nodekeepv1.Change) (*Plan, error) {
+		if user.Subject != Recoverer {
+			t.Errorf("%s would have to answer questions", user.Subject)
+		}
 		return &Plan{Title: "Start", Locks: locks, Steps: []Step{{Title: "Start", Do: func(ctx context.Context, _ *Run) error {
 			stopped = false
 			return ctx.Err()
