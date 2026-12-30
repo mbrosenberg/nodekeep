@@ -14,7 +14,7 @@ export function MessagesPage() {
         <Page
           title="Messages"
           path={[{ title: 'Settings', link: { to: '/settings' } }]}
-          actions={messages.settings && goesAnywhere(messages.settings) && <ChangeButton word="Turn off" subject="messages" change={{ case: 'setMessages', value: {} }} />}
+          actions={messages.settings && goesAnywhere(messages.settings) && <ChangeButton word="Turn off" subject="messages" change={{ case: 'setMessages', value: {} }} then={{ to: '/settings' }} />}
         >
           <MessagesForm key={JSON.stringify(messages.settings)} messages={messages} />
         </Page>
@@ -31,7 +31,7 @@ function MessagesForm({ messages: { settings, kinds, hasPushToken, hasEmailPassw
   const [email, setEmail] = useState(settings?.email ?? create(EmailServerSchema, { port: 465 }))
   const [password, setPassword] = useState('')
   const [muted, setMuted] = useState(settings?.muted ?? [])
-  const propose = usePropose()
+  const propose = usePropose({ to: '/settings' })
 
   const save = (event: FormEvent) => {
     event.preventDefault()

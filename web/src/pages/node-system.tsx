@@ -153,7 +153,7 @@ function KeyForm({ node }: { node: GetNodeResponse }) {
   // Root usually cannot sign in over SSH.
   const [user, setUser] = useState(node.users.find((user) => user.name !== 'root')?.name ?? 'root')
   const [key, setKey] = useState('')
-  const propose = usePropose()
+  const propose = usePropose({ to: '/nodes/system' })
   const save = (event: FormEvent) => {
     event.preventDefault()
     propose.mutate({ case: 'addSshKey', value: { user, publicKey: key } })

@@ -231,7 +231,9 @@ function RuleForm({ id, suggested }: { id?: string; suggested: Partial<FirewallR
   const [block, setBlock] = useState(suggested.block ?? false)
   const [limited, setLimited] = useState(suggested.limited ?? false)
   const [lifetime, setLifetime] = useState(endTime ? ends : stays)
-  const propose = usePropose()
+  // Only the list of who was blocked suggests an address.
+  const back = { to: !id && suggested.address ? '/firewall/blocked' : '/firewall' } as const
+  const propose = usePropose(back)
   const navigate = useNavigate()
   const single = source === FirewallSource.ADDRESS
   return (
@@ -274,7 +276,7 @@ function RuleForm({ id, suggested }: { id?: string; suggested: Partial<FirewallR
         </div>
       )}
       <div className="flex gap-3">
-        <Button word="Cancel" onClick={() => void navigate({ to: '/firewall' })} />
+        <Button word="Cancel" onClick={() => void navigate(back)} />
         <Button word="Save" submit disabled={propose.isPending} />
       </div>
     </form>

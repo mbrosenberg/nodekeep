@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { agree, ended, signIn } from './node'
+import { agree, ended, ok, signIn } from './node'
 
 test('adds a person with a link for the first passkey', async ({ page }) => {
   await signIn(page, '/people')
@@ -15,19 +15,22 @@ test('adds a person with a link for the first passkey', async ({ page }) => {
   await expect(page.getByRole('img', { name: 'The link for the camera of a phone' })).toBeVisible()
   await expect(page.getByText(/^https:\/\/id\.home\.example\.dev\/lc\//)).toBeVisible()
 
-  await page.goto('/people')
+  await ok(page)
   await expect(people.getByRole('row').filter({ hasText: 'Robin Example' })).toContainText('no passkey yet')
   await people.getByRole('link', { name: 'Robin Example', exact: true }).click()
   await page.getByRole('checkbox', { name: /^Blocked/ }).check()
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Change Robin Example')
 
-  await page.goto('/people')
+  await ok(page)
   await expect(people.getByRole('row').filter({ hasText: 'Robin Example' })).toContainText('blocked')
   await people.getByRole('link', { name: 'Robin Example', exact: true }).click()
   await page.getByRole('button', { name: 'Remove Robin Example' }).click()
   await agree(page, 'Remove Robin Example?')
   await ended(page, 'Remove Robin Example')
+  await ok(page)
+  await expect(people.getByRole('row').filter({ hasText: 'Alex Example' })).toBeVisible()
+  await expect(people.getByRole('row').filter({ hasText: 'Robin Example' })).toHaveCount(0)
 })
 
 test('adds a group, and lets it open an address', async ({ page }) => {

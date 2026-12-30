@@ -22,8 +22,8 @@ function Editor({ current }: { current: App }) {
   const [app] = useState(current)
   const [text, setText] = useState(app.compose)
   const router = useRouter()
-  const propose = usePropose()
   const link = { to: '/apps/$name/configuration', params: { name: app.name } } as const
+  const propose = usePropose(link)
   return (
     <Page
       title="compose.yaml"

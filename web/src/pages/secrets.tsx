@@ -146,13 +146,14 @@ export function SecretAccessPage() {
 }
 
 export function SecretReadsPage() {
-  const [problems, setProblems] = useState(false)
+  const { problems } = useSearch({ from: '/secrets/reads' })
+  const navigate = useNavigate()
   const reads = useCall(['secret-reads'], (signal) => api.listSecretReads({}, { signal }), { topics: [Topic.SECRETS, Topic.RUNS], every: 60 })
   return (
     <SecretsPage>
       <Load from={reads}>
         {({ reads }) => (
-          <Section title="Requests" note="The newest first" actions={<Button word="Only problems" pressed={problems} onClick={() => setProblems(!problems)} />}>
+          <Section title="Requests" note="The newest first" actions={<Button word="Only problems" pressed={problems === true} onClick={() => void navigate({ to: '.', search: { problems: problems ? undefined : true }, replace: true })} />}>
             <Table
               label="Requests"
               rows={reads.filter((read) => read.refused || !problems).map((read, index) => ({ ...read, index }))}
@@ -242,7 +243,7 @@ function AddSecret({ owners, initial, name: asked }: { owners: SecretOwner[]; in
   const [way, setWay] = useState<Way>('own')
   const [value, setValue] = useState('')
   const [file, setFile] = useState('')
-  const propose = usePropose()
+  const propose = usePropose({ to: '/secrets' })
   const fixed = owners.find((owner) => owner.path === path)?.only
   const chosen: Way = fixed ? 'own' : way
   const many = parseEnv(file)
@@ -295,7 +296,7 @@ export function SecretPage() {
             actions={
               <>
                 <ChangeButton word="Show value" subject={`of ${secret.name}`} change={{ case: 'showSecret', value: { path, name } }} />
-                {secret.editable && <ChangeButton word="Remove" subject={secret.name} change={{ case: 'removeSecret', value: { path, name } }} />}
+                {secret.editable && <ChangeButton word="Remove" subject={secret.name} change={{ case: 'removeSecret', value: { path, name } }} then={{ to: '/secrets' }} />}
               </>
             }
           >
@@ -347,7 +348,7 @@ function NewValue({ secret }: { secret: Secret }) {
   const [way, setWay] = useState<'own' | 'random'>('own')
   const [value, setValue] = useState('')
   const navigate = useNavigate()
-  const propose = usePropose()
+  const propose = usePropose({ to: '/secrets' })
   const save = (event: FormEvent) => {
     event.preventDefault()
     propose.mutate({ case: 'setSecrets', value: { path: secret.path, values: [{ name: secret.name, value: way === 'random' ? '' : value }] } })

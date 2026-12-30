@@ -252,7 +252,8 @@ function FileEditor({ volume, path: before, text: old }: { volume: string; path:
   const [path, setPath] = useState(before)
   const [text, setText] = useState(old ?? '')
   const [file, setFile] = useState<File>()
-  const propose = usePropose()
+  const back = { to: '/docker/volumes/$name', params: { name: volume }, search: { path: parent(before) || undefined } } as const
+  const propose = usePropose(back)
   const save = async (event: FormEvent) => {
     event.preventDefault()
     // A text field turns the line endings of Windows into others.
@@ -273,7 +274,7 @@ function FileEditor({ volume, path: before, text: old }: { volume: string; path:
       )}
       {!file && <CodeField label="Content" value={text} onChange={setText} />}
       <div className="flex gap-3">
-        <ButtonLink word="Cancel" to="/docker/volumes/$name" params={{ name: volume }} search={{ path: parent(before) || undefined }} />
+        <ButtonLink word="Cancel" {...back} />
         <Button word="Save" submit disabled={path === '' || path.endsWith('/') || (old !== undefined && text === old) || propose.isPending} />
       </div>
     </form>

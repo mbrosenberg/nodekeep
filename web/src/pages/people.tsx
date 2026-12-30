@@ -145,7 +145,7 @@ function PersonForm({ person, groups }: { person?: Person; groups: Group[] }) {
   const [username, setUsername] = useState('')
   const [chosen, setChosen] = useState(person?.groups ?? [])
   const [blocked, setBlocked] = useState(person?.blocked ?? false)
-  const propose = usePropose()
+  const propose = usePropose({ to: '/people' })
   const navigate = useNavigate()
   const save = (event: FormEvent) => {
     event.preventDefault()
@@ -203,7 +203,7 @@ function Access({ person }: { person: Person }) {
       <div className="flex flex-wrap gap-3">
         <PasskeyLink person={person} />
         <ChangeButton word="Sign out" subject={person.name} change={{ case: 'signOutPerson', value: { id: person.id } }} />
-        <ChangeButton word="Remove" subject={person.name} change={{ case: 'removePerson', value: { id: person.id } }} />
+        <ChangeButton word="Remove" subject={person.name} change={{ case: 'removePerson', value: { id: person.id } }} then={{ to: '/people' }} />
       </div>
     </>
   )

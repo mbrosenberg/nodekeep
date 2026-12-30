@@ -43,7 +43,7 @@ function Editor({ job, playbooks, apps, timeZone }: { job: Job | undefined; play
   })
   const change = (part: Partial<JobDraft>) => setDraft({ ...draft, ...part })
   const router = useRouter()
-  const propose = usePropose()
+  const propose = usePropose({ to: '/automation' })
   const own = !job?.builtIn
   const title = job?.settings?.title ?? 'New job'
   const kinds: [JobDraft['kind'], string][] = [
@@ -66,7 +66,7 @@ function Editor({ job, playbooks, apps, timeZone }: { job: Job | undefined; play
         text={job?.does ?? 'Runs one of your playbooks by itself.'}
         actions={
           <>
-            {job && own && <ChangeButton word="Remove" subject={title} change={{ case: 'removeJob', value: { name: job.name } }} />}
+            {job && own && <ChangeButton word="Remove" subject={title} change={{ case: 'removeJob', value: { name: job.name } }} then={{ to: '/automation' }} />}
             {job && <ChangeButton word="Run" subject={title} change={{ case: 'runJob', value: { name: job.name } }} />}
             <Button word="Cancel" onClick={() => void router.navigate({ to: '/automation' })} />
             <Button word="Save" submit disabled={propose.isPending || (own && playbooks.length === 0)} />

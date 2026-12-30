@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { agree, ended, signIn } from './node'
+import { agree, ended, ok, signIn } from './node'
 
 test('removes an image that nobody needs', async ({ page }) => {
   await signIn(page, '/docker')
@@ -36,7 +36,7 @@ test('adds and removes a file', async ({ page }) => {
   await expect(page.getByRole('textbox', { name: 'Path in the volume' })).toHaveValue('cover.png')
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Save cover.png in photos_data')
-  await page.goto('/docker/volumes/photos_data')
+  await ok(page)
   await page.getByRole('button', { name: 'Remove cover.png' }).click()
   await ended(page, 'Remove cover.png from photos_data')
 })

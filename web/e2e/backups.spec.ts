@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { agree, ended, signIn } from './node'
+import { agree, ended, ok, signIn } from './node'
 
 test('sets up backups, makes one, and restores an app from it', async ({ page }) => {
   await signIn(page, '/backups')
@@ -20,12 +20,12 @@ test('sets up backups, makes one, and restores an app from it', async ({ page })
   await page.getByRole('link', { name: 'Restore Photos' }).click()
   await page.getByRole('button', { name: 'Test this backup' }).click()
   await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible({ timeout: 20_000 })
-  await page.goto('/backups/photos')
+  await ok(page)
   await expect(page.getByRole('radio', { name: /Tested/ })).toBeChecked()
 
   await page.getByRole('button', { name: /^Restore Photos from today/ }).click()
   await ended(page, /^Restore Photos from .* next to the running app$/)
-  await page.goto('/apps')
+  await ok(page)
   await expect(page.getByRole('row', { name: /^Photos/ })).toHaveCount(2)
 
   await page.goto('/apps/photos-restored/configuration')

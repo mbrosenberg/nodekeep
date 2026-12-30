@@ -1,6 +1,5 @@
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { type ReactNode, useState } from 'react'
-import { api, Topic, useCall } from '../api'
 import type { Address, GetNetworkResponse } from '../gen/nodekeep/v1/network_pb'
 import type { Route } from '../gen/nodekeep/v1/route_pb'
 import { Actions, Button, ButtonLink, ChangeButton, Filters, ServerLink } from '../ui/action'
@@ -11,6 +10,7 @@ import { sections } from '../ui/sections'
 import { usePropose } from '../ui/propose'
 import { RouteFields } from './route-fields'
 import { accessOf, addressOf, draftOf, routeOf, withContainer } from './routes'
+import { useApp } from './use-app'
 import { useNetwork } from './use-network'
 import { useGroups } from './use-people'
 import { useWorkloads } from './use-workloads'
@@ -46,21 +46,23 @@ export function MovedNote({ network: { address, settings } }: { network: GetNetw
   )
 }
 
-const filters: { title: string; matches: (route?: Route) => boolean }[] = [
+const filters: { title: string; from?: 'internet' | 'home'; matches: (route?: Route) => boolean }[] = [
   { title: 'All', matches: () => true },
-  { title: 'Internet', matches: (route) => route?.internet === true },
-  { title: 'Home only', matches: (route) => route?.internet === false },
+  { title: 'Internet', from: 'internet', matches: (route) => route?.internet === true },
+  { title: 'Home only', from: 'home', matches: (route) => route?.internet === false },
 ]
 
 export function AddressesPage() {
-  const [filter, setFilter] = useState(0)
+  const { from } = useSearch({ from: '/routing' })
+  const navigate = useNavigate()
+  const filter = filters.findIndex((filter) => filter.from === from)
   const groups = useGroups()
   return (
     <RoutingFrame actions={<ButtonLink word="Add address" to="/routing/address" />}>
       {({ addresses }) => (
         <>
           <div className="flex flex-wrap items-center gap-2">
-            <Filters filters={filters.map(({ title, matches }) => `${title} ${addresses.filter(({ route }) => matches(route)).length}`)} chosen={filter} onChoose={setFilter} />
+            <Filters filters={filters.map(({ title, matches }) => `${title} ${addresses.filter(({ route }) => matches(route)).length}`)} chosen={filter} onChoose={(index) => void navigate({ to: '.', search: { from: filters[index]?.from }, replace: true })} />
           </div>
           <Table<Address>
             label="Addresses"
@@ -138,11 +140,13 @@ function AddressForm({ host, route, suggested, domain }: { host?: string; route?
   const apps = useWorkloads({ enabled: !route }).data?.apps ?? []
   const [chosen, setChosen] = useState(route?.app ?? suggested)
   const name = chosen ?? apps[0]?.name ?? ''
-  const app = useCall(['app', name], (signal) => api.getApp({ name }, { signal }), { topics: [Topic.WORKLOADS], enabled: name !== '' })
-  const services = app.data?.app?.composition?.services ?? []
+  const app = useApp(name).data
+  const services = app?.composition?.services ?? []
   const [draft, setDraft] = useState(() => draftOf(route))
-  const shown = withContainer(draft, services, app.data?.app?.routes)
-  const propose = usePropose()
+  const shown = withContainer(draft, services, app?.routes)
+  // The page of an app leads here too.
+  const back = suggested ? ({ to: '/apps/$name', params: { name: suggested } } as const) : ({ to: '/routing' } as const)
+  const propose = usePropose(back)
   const navigate = useNavigate()
   return (
     <form
@@ -158,10 +162,10 @@ function AddressForm({ host, route, suggested, domain }: { host?: string; route?
         </Fields>
       )}
       <Section title="Address" note="Nodekeep creates its name at home and its certificate">
-        <RouteFields route={shown} onChange={setDraft} services={services} example={`${name}.${domain}`} signOn={app.data?.app?.signOn !== undefined} />
+        <RouteFields route={shown} onChange={setDraft} services={services} example={`${name}.${domain}`} signOn={app?.signOn !== undefined} />
       </Section>
       <div className="flex gap-3">
-        <Button word="Cancel" onClick={() => void navigate({ to: '/routing' })} />
+        <Button word="Cancel" onClick={() => void navigate(back)} />
         <Button word="Save" submit disabled={services.length === 0 || propose.isPending} />
       </div>
     </form>

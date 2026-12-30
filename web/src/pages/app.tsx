@@ -17,20 +17,10 @@ import { accessOf, addressOf } from './routes'
 import { PlaceRisk } from './severity'
 import { SingleSignOn } from './sign-on'
 import { CheckVersions, UpdateButton } from './update'
+import { useApp } from './use-app'
 import { useGroups } from './use-people'
 import { useWorkloads } from './use-workloads'
 import { Warnings } from './warnings'
-
-const useApp = (name: string) =>
-  useCall(
-    ['app', name],
-    async (signal) => {
-      const { app } = await api.getApp({ name }, { signal })
-      if (!app) throw new Error('There is no such app')
-      return app
-    },
-    { topics: [Topic.WORKLOADS] },
-  )
 
 interface Shown {
   app: App
@@ -117,7 +107,7 @@ function Addresses({ app }: { app: App }) {
     )
   }
   return app.routes.map(({ host }) => (
-    <Link key={host} to="/routing/address" search={{ host }} className="link block">
+    <Link key={host} to="/routing/address" search={{ host, app: app.name }} className="link block">
       {host}
     </Link>
   ))
@@ -245,7 +235,7 @@ function RemoveApp({ app }: { app: App }) {
         <div className="flex-1 basis-72">
           <Toggle title="Delete its data and secrets too" text="Otherwise they stay, and an app with the same name uses them again." checked={data} onChange={setData} />
         </div>
-        <ChangeButton word="Remove" subject={app.title} change={{ case: 'removeApp', value: { name: app.name, deleteData: data } }} />
+        <ChangeButton word="Remove" subject={app.title} change={{ case: 'removeApp', value: { name: app.name, deleteData: data } }} then={{ to: '/apps' }} />
       </div>
     </Section>
   )

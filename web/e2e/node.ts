@@ -22,6 +22,11 @@ export async function ended(page: Page, title: string | RegExp, { status = 'succ
   await expect(page.getByRole('main').locator('header').getByText(status, { exact: true })).toBeVisible({ timeout })
 }
 
+/** Leaves the page of a run, to where it was started. */
+export async function ok(page: Page) {
+  await page.getByRole('button', { name: 'OK', exact: true }).click()
+}
+
 /** Agrees that everything still works, and waits until the run has ended. */
 export async function keep(page: Page, title: string | RegExp, timeout = 20_000) {
   await page.getByRole('button', { name: 'Keep', exact: true }).click({ timeout })

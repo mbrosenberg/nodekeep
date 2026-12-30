@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { ended, signIn } from './node'
+import { ended, ok, signIn } from './node'
 
 test('writes a playbook, checks it, runs it, and lets a job run it', async ({ page }) => {
   await signIn(page, '/automation/playbooks')
@@ -48,6 +48,8 @@ test('writes a playbook, checks it, runs it, and lets a job run it', async ({ pa
   await page.goto('/automation/playbook?name=update-photos')
   await page.getByRole('button', { name: 'Remove update-photos' }).click()
   await ended(page, 'Remove the playbook update-photos')
+  await ok(page)
+  await expect(page.getByRole('region', { name: 'Yours' })).toBeVisible()
 })
 
 test('takes a playbook from GitHub', async ({ page }) => {
@@ -60,7 +62,7 @@ test('takes a playbook from GitHub', async ({ page }) => {
   await expect(page.getByRole('region', { name: 'Order' })).toContainText('Update the budget')
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Save the playbook release')
-  await page.goto('/automation/playbook?name=release')
+  await ok(page)
   await expect(page.getByRole('region', { name: 'About' })).toContainText('example/budget, deploy/release.yml in main')
   await page.getByRole('button', { name: 'Remove release' }).click()
   await ended(page, 'Remove the playbook release')

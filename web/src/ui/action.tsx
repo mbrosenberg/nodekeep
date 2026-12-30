@@ -82,6 +82,7 @@ const words = {
   Hide: {},
   'Try again': {},
   'Sign out': {},
+  OK: { look: 'primary' },
 } satisfies Record<string, Style>
 
 export type Word = keyof typeof words
@@ -167,10 +168,12 @@ interface ChangeButtonProps {
   compact?: boolean
   /** For one of many in a table. */
   quiet?: boolean
+  /** Where to go once it is done, if this page makes no sense any more. */
+  then?: LinkProps
 }
 
-export function ChangeButton({ word, change, subject, compact, quiet }: ChangeButtonProps) {
-  const propose = usePropose()
+export function ChangeButton({ word, change, subject, compact, quiet, then }: ChangeButtonProps) {
+  const propose = usePropose(then)
   const { icon } = styleOf(word)
   const props = { label: `${word} ${subject}`, disabled: propose.isPending, onClick: () => propose.mutate(change) }
   if (!compact || !icon) return <Button word={word} quiet={quiet} {...props} />

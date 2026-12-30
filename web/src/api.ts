@@ -40,6 +40,8 @@ export const queries: QueryClient = new QueryClient({
     queries: {
       // Events tell when data has changed.
       staleTime: 60_000,
+      // A page that somebody comes back to after a long run is as high as before, and scrolls to the same place.
+      gcTime: 3_600_000,
       retry: (count, error) => count < 3 && ConnectError.from(error).code === Code.Unavailable,
     },
   },

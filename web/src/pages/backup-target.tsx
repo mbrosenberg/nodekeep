@@ -18,7 +18,7 @@ export function BackupTargetPage() {
           title="Where the backups go"
           name="Change"
           path={[{ title: 'Backups', link: { to: '/backups' } }]}
-          actions={target && <ChangeButton word="Turn off" subject="backups" change={{ case: 'setBackupTarget', value: {} }} />}
+          actions={target && <ChangeButton word="Turn off" subject="backups" change={{ case: 'setBackupTarget', value: {} }} then={{ to: '/backups' }} />}
         >
           <BackupTargetForm target={target} />
         </Page>
@@ -48,7 +48,7 @@ function TargetForm({ target, options: { disks, publicKey } }: { target?: Backup
   const [password, setPassword] = useState('')
   // Only for a place with backups of another Nodekeep.
   const [recoveryKey, setRecoveryKey] = useState<string>()
-  const propose = usePropose()
+  const propose = usePropose({ to: '/backups' })
   const choices = disks.map(({ id, title, sizeBytes }): [string, string] => [id, `${title}, ${bytes(sizeBytes)}`])
   // The backups must not go somewhere else only because nobody has connected their disk.
   if (disk && !disks.some(({ id }) => id === disk)) choices.unshift([disk, 'The disk of today, which is not connected'])

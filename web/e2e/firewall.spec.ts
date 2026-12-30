@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { ended, keep, signIn } from './node'
+import { ended, keep, ok, signIn } from './node'
 
 test('turns the firewall on, opens a port for a while, and blocks somebody', async ({ page }) => {
   await signIn(page, '/firewall')
@@ -24,7 +24,14 @@ test('turns the firewall on, opens a port for a while, and blocks somebody', asy
   await page.getByRole('link', { name: 'Blocked' }).click()
   await page.getByRole('link', { name: 'Block 203.0.113.7' }).click()
   await page.getByRole('button', { name: 'Save' }).click()
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await ended(page, 'Add the rule Block 203.0.113.7', { status: 'canceled' })
+  await ok(page)
+  await expect(page.getByRole('textbox', { name: 'Address' })).toHaveValue('203.0.113.7')
+  await page.getByRole('button', { name: 'Save' }).click()
   await keep(page, 'Add the rule Block 203.0.113.7')
+  await ok(page)
+  await expect(page.getByRole('table', { name: 'Blocked' })).toBeVisible()
 
   // The next test begins without a firewall.
   await page.goto('/firewall')

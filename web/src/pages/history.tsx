@@ -1,5 +1,5 @@
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useNavigate, useSearch } from '@tanstack/react-router'
 import { api, Topic } from '../api'
 import type { HistoryEntry } from '../gen/nodekeep/v1/history_pb'
 import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
@@ -48,7 +48,8 @@ function byDay(entries: HistoryEntry[]) {
 }
 
 export function HistoryPage() {
-  const [text, setText] = useState('')
+  const { text = '' } = useSearch({ from: '/history' })
+  const navigate = useNavigate()
   const query = useSettled(text.trim())
   const history = useInfiniteQuery({
     queryKey: ['history', query],
@@ -61,7 +62,7 @@ export function HistoryPage() {
     <Page
       title="History"
       text="Who changed what, and how to take it back."
-      actions={<SearchField title="Find in the history" value={text} onChange={setText} />}
+      actions={<SearchField title="Find in the history" value={text} onChange={(text) => void navigate({ to: '.', search: { text: text || undefined }, replace: true })} />}
     >
       <Load from={history}>
         {({ pages }) => {

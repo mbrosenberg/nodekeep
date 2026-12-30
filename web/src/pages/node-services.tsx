@@ -1,5 +1,4 @@
-import { Link, useParams } from '@tanstack/react-router'
-import { useState } from 'react'
+import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { api, Topic, useCall } from '../api'
 import { type NodeService, ServiceAction, ServiceState } from '../gen/nodekeep/v1/node_pb'
 import { Actions, ChangeButton } from '../ui/action'
@@ -37,7 +36,8 @@ function ServicePower({ service, compact }: { service: NodeService; compact?: bo
 }
 
 export function ServicesPage() {
-  const [text, setText] = useState('')
+  const { text = '' } = useSearch({ from: '/nodes/services' })
+  const navigate = useNavigate()
   const wanted = text.toLowerCase()
   return (
     <NodeFrame>
@@ -46,7 +46,7 @@ export function ServicesPage() {
           <Section
             title={count(services.filter((service) => service.state === ServiceState.RUNNING).length, 'service runs', 'services run')}
             note="Those of Debian. Containers have their own pages"
-            actions={<SearchField title="Find a service" value={text} onChange={setText} />}
+            actions={<SearchField title="Find a service" value={text} onChange={(text) => void navigate({ to: '.', search: { text: text || undefined }, replace: true })} />}
           >
             <Table
               label="Services"

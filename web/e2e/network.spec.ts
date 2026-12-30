@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { ended, signIn } from './node'
+import { ended, ok, signIn } from './node'
 
 test('gives an app a second address, changes it, and removes it', async ({ page }) => {
   await signIn(page, '/routing')
@@ -10,7 +10,7 @@ test('gives an app a second address, changes it, and removes it', async ({ page 
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Add cook.home.example.dev')
 
-  await page.goto('/routing')
+  await ok(page)
   const row = page.getByRole('row', { name: /^cook\.home\.example\.dev/ })
   await expect(row).toContainText('Recipes')
   await expect(row).toContainText('Home only')
@@ -19,11 +19,14 @@ test('gives an app a second address, changes it, and removes it', async ({ page 
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Change cook.home.example.dev')
 
-  await page.goto('/routing')
+  await ok(page)
   await page.getByRole('button', { name: /^Internet/ }).click()
   await page.getByRole('button', { name: 'Remove cook.home.example.dev' }).click()
   await ended(page, 'Remove cook.home.example.dev')
-  await page.goto('/routing')
+  await ok(page)
+  // The filter is still there.
+  await expect(page.getByRole('button', { name: /^Internet/, pressed: true })).toBeVisible()
+  await page.getByRole('button', { name: /^All/ }).click()
   await expect(page.getByRole('row', { name: /^photos/ })).toBeVisible()
   await expect(page.getByRole('row', { name: /^cook/ })).toHaveCount(0)
 })
