@@ -183,7 +183,7 @@ func run(ctx context.Context, cfg config) error {
 	go every(ctx, copiesInterval, "cannot remove old copies of files", func(context.Context) error { return agent.RemoveOldCopies(cfg.stateDir) })
 	go every(ctx, firewallInterval, "cannot keep the firewall as it should be", srv.HoldFirewall)
 	go recorder.Run(ctx)
-	slog.Info("nodekeep-agent started", "version", version.Get().Version, "address", listener.Addr().String())
+	slog.Info("nodekeep-agent started", "version", version.Get().Version, "address", cfg.socket)
 	return lifecycle.Serve(ctx, srv.Server, agent.LimitPeers(listener, allowlist))
 }
 
