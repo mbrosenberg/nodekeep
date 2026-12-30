@@ -30,6 +30,27 @@ test('no page is wider than a phone', async ({ page }) => {
   }
 })
 
+test('shows all parts of a page on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await signIn(page, '/security/hardening')
+  const tabs = page.getByRole('navigation', { name: 'Security' }).getByRole('link')
+  await expect(tabs).toHaveCount(5)
+  for (const tab of await tabs.all()) await expect(tab).toBeInViewport({ ratio: 1 })
+})
+
+test('has space for the words above the bar of the risk', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await scan(page)
+  await page.goto('/security')
+  const risk = page.getByRole('region', { name: 'Risk' })
+  const words = risk.getByText(/^\d+ with all patches$/)
+  await expect(words).toBeVisible()
+  const [text, card] = [await words.boundingBox(), await risk.boundingBox()]
+  if (!text || !card) throw new Error('The risk is not there')
+  expect(text.x).toBeGreaterThan(card.x)
+  expect(text.x + text.width).toBeLessThan(card.x + card.width)
+})
+
 test('shows the groups of the hardening on a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await signIn(page, '/security/hardening')

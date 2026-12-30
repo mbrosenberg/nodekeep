@@ -1,6 +1,6 @@
 import { Code, ConnectError } from '@connectrpc/connect'
 import { Link, type LinkProps } from '@tanstack/react-router'
-import { type ReactNode, useState } from 'react'
+import { Fragment, type ReactNode, useState } from 'react'
 import { messageOf } from '../api'
 import { Button } from './action'
 import { number } from './format'
@@ -53,10 +53,13 @@ export function Page({ title, text, name, path, status, actions, children }: Pag
   )
 }
 
-/** The parts of a page that has several. counts says how much there is in one, by its title. */
+/**
+ * The parts of a page that has several. counts says how much there is in one, by its title.
+ * They take a second line where one is too short, so that all of them can be seen.
+ */
 export function Tabs({ label, tabs, counts = {} }: { label: string; tabs: Tab[]; counts?: Record<string, number | undefined> }) {
   return (
-    <nav aria-label={label} className="border-line -mt-1 flex gap-6 overflow-x-auto border-b">
+    <nav aria-label={label} className="border-line -mt-1 flex flex-wrap gap-x-6 border-b max-md:gap-x-5">
       {tabs.map((tab) => (
         <Link
           key={tab.title}
@@ -170,6 +173,25 @@ export function Meter({ value, label, share }: { value: number; label: string; s
   )
 }
 
+/**
+ * An address, or the name of an image. It does not break inside a word, but between its parts:
+ * an address after a dot, and an image after a slash. Only a digest is so long that it breaks
+ * anywhere.
+ */
+export function LongName({ children, className = '' }: { children: string; className?: string }) {
+  const parts = children.split(children.includes('/') ? /(?<=[/@])/ : /(?<=\.)/)
+  return (
+    <span className={`break-words ${className}`}>
+      {parts.map((part, index) => (
+        <Fragment key={index}>
+          {index > 0 && <wbr />}
+          {part.length > 60 ? <span className="wrap-anywhere">{part}</span> : part}
+        </Fragment>
+      ))}
+    </span>
+  )
+}
+
 export interface Column<T> {
   title: string
   cell: (row: T) => ReactNode
@@ -215,7 +237,7 @@ export function Table<T>({ label, columns, rows, rowKey, empty }: TableProps<T>)
                     <Cell
                       key={column.title}
                       scope={index === 0 ? 'row' : undefined}
-                      className={`text-left align-middle font-normal md:px-3.5 md:py-2 ${index === 0 ? 'max-md:flex-1 max-md:basis-40' : ''} ${column.wide ? 'max-md:hidden' : ''}`}
+                      className={`text-left align-middle font-normal md:px-3.5 md:py-2 ${index === 0 ? 'max-md:min-w-0 max-md:flex-1 max-md:basis-40' : ''} ${column.wide ? 'max-md:hidden' : ''}`}
                     >
                       {column.cell(row)}
                     </Cell>

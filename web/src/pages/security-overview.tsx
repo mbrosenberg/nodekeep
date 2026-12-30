@@ -3,7 +3,7 @@ import { type ListVulnerabilitiesResponse, type Patch, type ScanTarget, TargetKi
 import { ButtonLink, Filters } from '../ui/action'
 import { Chart } from '../ui/chart'
 import { count, number, shortDay, sum } from '../ui/format'
-import { Empty, Section } from '../ui/parts'
+import { Empty, LongName, Section } from '../ui/parts'
 import { TreeMap } from '../ui/tree-map'
 import { useShow } from '../ui/way-back'
 import { PatchAll, PlaceAction } from './patch-button'
@@ -116,15 +116,15 @@ function Places({ data }: { data: ListVulnerabilitiesResponse }) {
 
 function PlaceRow({ target, patches, most }: { target: ScanTarget; patches: Patch[]; most: number }) {
   return (
-    <li className="border-line grid items-center gap-x-5 gap-y-2.5 px-4 py-2.5 not-first:border-t max-md:grid-cols-[auto_minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1.3fr)_auto_minmax(0,1.1fr)_minmax(0,0.55fr)_minmax(0,0.8fr)]">
+    <li className="border-line grid items-center gap-x-5 gap-y-2.5 px-4 py-2.5 not-first:border-t max-md:grid-cols-[auto_minmax(0,1fr)] md:grid-cols-[minmax(0,1.3fr)_auto_minmax(0,1.1fr)_minmax(0,0.55fr)_minmax(0,0.8fr)]">
       <span className="min-w-0 max-md:order-2">
         <PlaceLink target={target} />
-        <span className="text-muted block wrap-anywhere">{target.image || count(target.packages, 'package')}</span>
+        <LongName className="text-muted block">{target.image || count(target.packages, 'package')}</LongName>
       </span>
       {target.scanTime ? <RiskMark risk={target.risk} /> : <span className="text-muted size-10 text-center leading-10">?</span>}
-      <span className="max-md:order-4 max-md:col-span-3">{target.scanTime ? <SeverityBar numbers={target} most={most} /> : <span className="text-muted">Not scanned</span>}</span>
+      <span className="max-md:order-3 max-md:col-span-2">{target.scanTime ? <SeverityBar numbers={target} most={most} /> : <span className="text-muted">Not scanned</span>}</span>
       <span className="max-md:hidden">{reaches[target.reach].title}</span>
-      <span className="flex flex-col items-end gap-1 max-md:order-3">
+      <span className="flex flex-col items-end gap-1 max-md:order-4 max-md:col-span-2 max-md:items-start max-md:not-has-[a,button]:hidden">
         <PlaceAction quiet target={target} patches={patches} />
         <span className="text-muted text-right text-xs max-md:hidden">{noteOf(target, patches)}</span>
       </span>
@@ -186,7 +186,7 @@ function Chosen({ target, items, patches }: { target: ScanTarget; items: Vulnera
     <aside aria-label={target.title} className="card flex min-w-0 flex-[3_1_270px] flex-col gap-3.5 px-5 py-4 max-md:basis-full">
       <div>
         <h3 className="text-lg wrap-anywhere">{target.title}</h3>
-        <span className="text-muted wrap-anywhere">{target.image || count(target.packages, 'package')}</span>
+        <LongName className="text-muted">{target.image || count(target.packages, 'package')}</LongName>
       </div>
       <p>
         <span className={`font-sans text-[40px] leading-none font-semibold ${lookOfRisk(target.risk).text}`}>{target.risk}</span>{' '}

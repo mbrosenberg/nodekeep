@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import type { Container } from '../gen/nodekeep/v1/workload_pb'
-import { Status } from '../ui/parts'
+import { LongName, Status } from '../ui/parts'
 import { stateOf } from './container-state'
 import { NewerVersion } from './update'
 
@@ -11,7 +11,7 @@ export function ContainerName({ container, managed }: { container: Container; ma
       <Link to="/containers/$name" params={{ name: container.name }} className="link">
         {container.name}
       </Link>
-      <span className="text-muted block break-all">{container.image}</span>
+      <LongName className="text-muted block">{container.image}</LongName>
       {managed && <NewerVersion container={container.name} />}
     </>
   )

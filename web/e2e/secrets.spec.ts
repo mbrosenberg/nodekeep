@@ -3,7 +3,11 @@ import { ended, ok, signIn } from './node'
 
 test('adds a secret, shows it once, and removes it', async ({ page }) => {
   await signIn(page, '/secrets/add')
-  await page.getByRole('combobox', { name: 'Belongs to' }).selectOption('Recipes')
+  const owners = page.getByRole('combobox', { name: 'Belongs to' })
+  // The settings ask for the tokens of GitHub.
+  await expect(owners.getByRole('option', { name: 'Traefik' })).toHaveCount(1)
+  await expect(owners.getByRole('option', { name: 'GitHub' })).toHaveCount(0)
+  await owners.selectOption('Recipes')
   await page.getByRole('textbox', { name: 'Name' }).fill('MAPS_KEY')
   await page.getByLabel('Value', { exact: true }).fill('fake-maps-key')
   await page.getByRole('button', { name: 'Save' }).click()
