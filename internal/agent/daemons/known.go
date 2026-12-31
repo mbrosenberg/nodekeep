@@ -65,7 +65,7 @@ func init() {
 		{
 			services: is(`smbd|nmbd|winbind|samba-ad-dc`), purpose: "Shares folders with other devices",
 			about: "Samba. It shares folders of this node with other devices at home.",
-			kin:   is(`samba.*|winbind|libnss-winbind|libpam-winbind|smbclient|cifs-utils|wsdd.*`), settings: []string{"/etc/samba", "/var/lib/samba"},
+			kin:   is(`samba.*|winbind|libnss-winbind|libpam-winbind|wsdd.*`), settings: []string{"/etc/samba", "/var/lib/samba"},
 			judge: (*look).samba,
 		},
 		{
@@ -252,15 +252,17 @@ func (l *look) printing() (Answer, error) {
 	if err != nil {
 		return Answer{}, err
 	}
-	printers = append(printers, l.sees("/run/cups")...)
+	apps := l.sees("/run/cups")
 	switch {
+	case len(printers) == 0 && len(apps) > 0:
+		return Answer{InUse, apps[0] + " uses it", apps}, nil
 	case len(printers) > 0:
 	case printed: // A program can find printers in the network by itself.
 		return unknown("Somebody has printed with it"), nil
 	case slices.ContainsFunc(l.services, func(s system.Service) bool { return s.Name == "display-manager" || desktop.MatchString(s.Name) }):
 		return unknown("The desktop of the node may print with it"), nil
 	}
-	return used(printers, "It prints on "+text.Count(len(printers), "printer", "printers"), "No printer is set up"), nil
+	return used(append(printers, apps...), "It prints on "+text.Count(len(printers), "printer", "printers"), "No printer is set up"), nil
 }
 
 // desktop matches the services that show the sign-in of a desktop.

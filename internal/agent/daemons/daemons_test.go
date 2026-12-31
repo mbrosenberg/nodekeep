@@ -135,7 +135,7 @@ func TestVerdicts(t *testing.T) {
 		{title: "no printer", service: "cups", pkg: "cups-daemon", want: NotNeeded, reason: "No printer is set up"},
 		{title: "a printer", service: "cups", pkg: "cups-daemon", files: map[string]string{"/etc/cups/printers.conf": "<DefaultPrinter Office>\nInfo x\n</DefaultPrinter>\n"}, want: InUse, user: "The printer Office"},
 		{title: "a print from long ago", service: "cups", pkg: "cups-daemon", files: map[string]string{"/var/spool/cups/c00001": ""}, want: Unknown},
-		{title: "an app that prints", service: "cups", pkg: "cups-daemon", around: Around{Containers: []Container{{"The app Notes", []string{"/var/run/cups/cups.sock"}}}}, want: InUse, user: "The app Notes"},
+		{title: "an app that prints", service: "cups", pkg: "cups-daemon", around: Around{Containers: []Container{{"The app Notes", []string{"/var/run/cups/cups.sock"}}}}, want: InUse, reason: "The app Notes uses it", user: "The app Notes"},
 		{title: "no Bluetooth", service: "bluetooth", pkg: "bluez", want: NotNeeded, reason: "This node has no Bluetooth"},
 		{title: "Bluetooth that nobody seems to use", service: "bluetooth", pkg: "bluez", files: map[string]string{"/sys/class/bluetooth/hci0": ""}, want: Unknown},
 		{title: "a paired device", service: "bluetooth", pkg: "bluez", files: map[string]string{"/sys/class/bluetooth/hci0": "", "/var/lib/bluetooth/00:00:5E:00:53:01/00:00:5E:00:53:02/info": ""}, want: InUse, user: "1 paired device"},
@@ -260,6 +260,11 @@ func TestRemoval(t *testing.T) {
 			title: "a package of the node needs it", packages: map[string]string{"network-manager": ""},
 			removed: map[string]string{"remove samba": "network-manager samba", "--auto-remove remove samba": "network-manager samba"},
 			want:    []string{"samba", "network-manager"}, blocked: "network-manager goes away with it, and the node needs that",
+		},
+		{
+			title: "what mounts a folder of another computer stays", packages: map[string]string{"cifs-utils": ""},
+			removed: map[string]string{"remove samba": "samba", "--auto-remove remove samba": "samba cifs-utils", "--auto-remove remove samba cifs-utils+": "samba"},
+			want:    []string{"samba"},
 		},
 		{
 			title: "somebody holds it", packages: map[string]string{"samba": "installed hold 100 no optional"},

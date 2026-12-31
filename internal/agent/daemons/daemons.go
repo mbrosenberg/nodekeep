@@ -288,7 +288,7 @@ func (l *look) addDependents(list []Daemon, daemon *Daemon) bool {
 var guarded = regexp.MustCompile(`^(linux-.*|grub.*|raspi-.*|raspberrypi-.*|rpi-.*|firmware-.*|u-boot.*|shim.*|efibootmgr|initramfs-tools.*|dracut.*|systemd.*|udev|dbus.*|polkit.*|libpam0g|libpam-(modules.*|runtime|systemd|cap)|libnss-(systemd|resolve|myhostname)|login.*|passwd|sudo.*` +
 	`|openssh.*|network-manager.*|ifupdown.*|isc-dhcp.*|dhcpcd.*|wpasupplicant|iwd|connman|netplan.*|resolvconf|openresolv|iproute2|nftables|iptables.*|ufw|firewalld|bridge-utils|vlan|ethtool` +
 	`|docker.*|containerd.*|runc|nodekeep.*|tailscale.*|apt|apt-.*|dpkg.*|debian-.*|needrestart|gnupg.*|gpg.*|ca-certificates|curl|openssl|tar|gzip|xz-utils|python3|python3\.\d+(-minimal)?|python3-minimal|perl-base|libc6` +
-	`|lvm2|mdadm|cryptsetup.*|multipath-tools|open-iscsi|udisks2.*|e2fsprogs|btrfs-progs|xfsprogs|dosfstools|exfatprogs|ntfs-3g|zfs.*|parted|fdisk|util-linux.*|smartmontools|restic|git|ansible.*` +
+	`|lvm2|mdadm|cryptsetup.*|multipath-tools|open-iscsi|udisks2.*|e2fsprogs|cifs-utils|sshfs|btrfs-progs|xfsprogs|dosfstools|exfatprogs|ntfs-3g|zfs.*|parted|fdisk|util-linux.*|smartmontools|restic|git|ansible.*` +
 	`|cron.*|rsync|rsyslog|logrotate|unattended-upgrades|chrony|ntpsec|auditd|apparmor.*)$`)
 
 // stays reports whether a package must not go.
