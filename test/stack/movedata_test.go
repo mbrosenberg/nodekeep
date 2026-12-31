@@ -727,6 +727,50 @@ func (s *Stack) holdCopy() (reached <-chan struct{}, goOn func()) {
 	return waits, func() { close(hold) }
 }
 
+// TestUndoOfTextAfterMove takes back a saved text whose folder is on another disk by now.
+func TestUndoOfTextAfterMove(t *testing.T) {
+	s, b := withData(t)
+	text := b.must(saveText(inFolder("/srv", "albums/2026/summer.txt"), "wrong"))
+	move := b.must(moveData("films", "photos"))
+	if got := b.refused(undo(text)); !strings.Contains(got, "The folder System/albums/2026 is not there any more.") {
+		t.Errorf("refused = %q", got)
+	}
+	if isThere(s.place(albums)) || read(s.place(albumsOnFilms+"/2026/summer.txt")) != "wrong" {
+		t.Error("the text is in a folder that no app uses")
+	}
+	b.must(undo(move))
+	b.must(undo(text))
+	b.isAsBefore()
+}
+
+// TestLinkInPlaceOfVolume finds a link where a moved volume was, such as after another computer had the
+// disk. The advice leads to what helps.
+func TestLinkInPlaceOfVolume(t *testing.T) {
+	s, b, _ := withBackups(t)
+	if err := s.Host.Plug(filmsDisk); err != nil {
+		t.Fatal(err)
+	}
+	b.must(keepDisk("films", films))
+	b.must(moveData("films", "photos"))
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_Stop{Stop: &nodekeepv1.WorkloadTarget{Workload: "photos"}}})
+	outside := t.TempDir()
+	if err := errors.Join(os.RemoveAll(s.place(volumeOnFilms)), os.Symlink(outside, s.place(volumeOnFilms))); err != nil {
+		t.Fatal(err)
+	}
+	start := &nodekeepv1.Change{Change: &nodekeepv1.Change_Start{Start: &nodekeepv1.WorkloadTarget{Workload: "photos"}}}
+	if got := b.refused(start); !strings.Contains(got, "leads to "+outside+". That is not on the disk. Somebody has put a link in the place of the volume. Restore the volume from a backup.") {
+		t.Errorf("refused = %q", got)
+	}
+	b.must(restoreFiles(b.saved("photos")[0].GetId(), "photos_data", ""))
+	b.must(start)
+	if got := read(s.place(volumeOnFilms + "/" + picture)); got != "12 pictures\n" {
+		t.Errorf("the picture = %q", got)
+	}
+	if entries, err := os.ReadDir(outside); err != nil || len(entries) > 0 {
+		t.Errorf("outside of the disk = %v, %v", entries, err)
+	}
+}
+
 // TestTwoMoves checks that only one run at once moves the data of an app.
 func TestTwoMoves(t *testing.T) {
 	s, b := withData(t)

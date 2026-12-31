@@ -268,10 +268,12 @@ func (s *service) controlUsers(ctx context.Context, containers map[string][]stri
 	return errors.Join(problems...)
 }
 
-// linksOf returns the folders of a container that lead away from their disk, such as
-// "/srv/films/photos leads to /etc". Whoever has had the disk can have replaced a folder.
-func (s *service) linksOf(id string, users []folderUser, used map[string]usedDisk) []string {
-	var links []string
+// offLink is a folder of a container that leads away from its disk.
+type offLink struct{ folder, target string }
+
+// linksOf returns those of a container. Whoever has had the disk can have replaced a folder.
+func (s *service) linksOf(id string, users []folderUser, used map[string]usedDisk) []offLink {
+	var links []offLink
 	for _, user := range users {
 		if user.container.ID != id {
 			continue
@@ -281,7 +283,7 @@ func (s *service) linksOf(id string, users []folderUser, used map[string]usedDis
 				continue
 			}
 			if target := s.System.OffDisk(disk.placed(name), user.folder); target != "" {
-				links = append(links, user.folder+" leads to "+target)
+				links = append(links, offLink{user.folder, target})
 			}
 		}
 	}
@@ -315,7 +317,11 @@ func (s *service) blocksOf(ctx context.Context, containers []docker.Container, a
 			if trouble != nil {
 				blocks[id] = &docker.Block{Disk: "the disk " + name + ", which " + trouble.state, Advice: trouble.advice}
 			} else if links := s.linksOf(id, users, map[string]usedDisk{name: used[name]}); len(links) > 0 {
-				blocks[id] = &docker.Block{Link: links[0], Advice: "That is not on the disk. Remove the link under Files, or choose the other folder in compose.yaml."}
+				advice := "Remove the link under Files, or choose the other folder in compose.yaml."
+				if ownPlace(links[0].folder) { // Nobody has chosen this folder, and Files does not show it.
+					advice = "Somebody has put a link in the place of the volume. Restore the volume from a backup."
+				}
+				blocks[id] = &docker.Block{Link: links[0].folder + " leads to " + links[0].target, Advice: "That is not on the disk. " + advice}
 			}
 			waits[id] = blocks[id] != nil && slices.Contains(fact.Containers, user.container.Name)
 		}
