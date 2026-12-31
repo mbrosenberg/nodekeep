@@ -3,18 +3,11 @@ package agent
 import (
 	"cmp"
 	"context"
-	"crypto/rand"
 	"errors"
-	"fmt"
 	"log/slog"
 	"maps"
-	"mime"
 	"net"
-	"net/netip"
-	"net/smtp"
-	"net/textproto"
-	"reflect"
-	"regexp"
+	"net/mail"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,7 +19,6 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
 	"github.com/mbrosenberg/nodekeep/internal/agent/backup"
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
-	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/email"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/messages"
@@ -38,8 +30,12 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/text"
 )
 
-// shownEmails is how many emails of an app a page shows.
-const shownEmails = 100
+const (
+	// shownEmails is how many emails of an app a page shows.
+	shownEmails = 100
+	// testTime is how long an email for a test may take.
+	testTime = time.Minute
+)
 
 func (s *service) registerEmail() {
 	s.relay.Relay = &email.Relay{Backend: mailroom{s}, Pause: s.RelayPause}
@@ -52,6 +48,7 @@ var emailResults = map[string]nodekeepv1.EmailResult{
 	"":                 nodekeepv1.EmailResult_EMAIL_RESULT_SENDING,
 	store.EmailSent:    nodekeepv1.EmailResult_EMAIL_RESULT_HANDED_OVER,
 	store.EmailFailed:  nodekeepv1.EmailResult_EMAIL_RESULT_FAILED,
+	store.EmailUnknown: nodekeepv1.EmailResult_EMAIL_RESULT_UNKNOWN,
 	store.EmailLimited: nodekeepv1.EmailResult_EMAIL_RESULT_LIMITED,
 }
 
@@ -130,8 +127,7 @@ func (s *service) GetEmail(ctx context.Context, _ *connect.Request[nodekeepv1.Ge
 	response.Problem = s.relay.problem
 	s.relay.mu.Unlock()
 	if server := settings.Email; server != nil {
-		response.Server = serverToProto(server)
-		response.HasPassword, response.Limit = server.User != "", &nodekeepv1.EmailLimit{Emails: int32(server.Limit())} //nolint:gosec // It has a bound.
+		response.Server, response.Limit = serverToProto(server), &nodekeepv1.EmailLimit{Emails: int32(server.Limit())} //nolint:gosec // It has a bound.
 	}
 	for name, app := range all {
 		about, err := mailingOf(app)
@@ -194,35 +190,15 @@ func (s *service) planSetAppEmail(ctx context.Context, user store.User, c *nodek
 	}
 }
 
-// mailSettings are the settings of the messages with their secrets, as a plan has found them.
-type mailSettings struct {
-	messages.Settings
-	secrets map[string]string
-}
-
-func (s *service) loadMailSettings(ctx context.Context) (m mailSettings, err error) {
-	if m.Settings, err = s.Messages.Settings(ctx); err == nil {
-		m.secrets, err = s.Messages.Secrets(ctx)
-	}
-	return m, err
-}
-
-// sameMailSettings checks that nobody has changed them since a plan was made.
-func (s *service) sameMailSettings(before mailSettings) func(context.Context) error {
-	return func(ctx context.Context) error {
-		now, err := s.Messages.Settings(ctx)
-		if err == nil && !reflect.DeepEqual(now, before.Settings) {
-			err = fault.New("The settings have changed in the meantime. Make the change again.")
-		}
-		return errors.Join(err, s.sameSecrets(ctx, vault.Service(messages.Name), before.secrets))
-	}
-}
-
 // saveMailStep stores the mail server and the limit, and starts or stops the relay.
-func (s *service) saveMailStep(user store.User, before, after mailSettings) change.Step {
-	save := func(settings mailSettings) func(context.Context, *change.Run) error {
+func (s *service) saveMailStep(user store.User, before, after messageSettings) change.Step {
+	save := func(settings messageSettings) func(context.Context, *change.Run) error {
 		return func(ctx context.Context, _ *change.Run) error {
-			return errors.Join(s.Messages.Save(ctx, user.Actor(), settings.Settings, settings.secrets), s.HoldEmail(ctx))
+			if err := s.Messages.Save(ctx, user.Actor(), settings.Settings, settings.secrets); err != nil {
+				return err
+			}
+			s.holdEmail(ctx)
+			return nil
 		}
 	}
 	return change.Step{Title: "Save the settings", Do: save(after), Undo: save(before)}
@@ -241,11 +217,11 @@ func describeSender(server *messages.Email) string {
 }
 
 func (s *service) planMailServer(ctx context.Context, user store.User, request *nodekeepv1.SetMailServer) (*change.Plan, error) {
-	before, err := s.loadMailSettings(ctx)
+	before, err := s.loadMessageSettings(ctx)
 	if err != nil {
 		return nil, err
 	}
-	after := mailSettings{before.Settings, maps.Clone(before.secrets)}
+	after := messageSettings{before.Settings, maps.Clone(before.secrets)}
 	delete(after.secrets, messages.EmailPassword)
 	plan := &change.Plan{Title: "Change the mail server", Locks: []string{"settings"}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_SETTINGS, nodekeepv1.Topic_TOPIC_SECRETS}}
 	old, wanted := cmp.Or(before.Email, &messages.Email{}), request.GetServer()
@@ -307,7 +283,7 @@ func (s *service) planMailServer(ctx context.Context, user store.User, request *
 	}
 	plan.Steps = append(plan.Steps, s.saveMailStep(user, before, after))
 	plan.Expect(func(ctx context.Context) error {
-		if err := s.sameMailSettings(before)(ctx); err != nil || after.Email != nil {
+		if err := s.sameMessageSettings(before)(ctx); err != nil || after.Email != nil {
 			return err
 		}
 		return s.nobodySends(ctx)
@@ -350,7 +326,7 @@ const testText = "Somebody has sent this email from Nodekeep for a test. The mai
 
 // tryServer sends an email with a mail server, and another one from an address that an app would
 // have, because many servers refuse those that they do not know.
-func (s *service) tryServer(ctx context.Context, settings mailSettings, to string) error {
+func (s *service) tryServer(ctx context.Context, settings messageSettings, to string) error {
 	server, password := settings.Email, settings.secrets[messages.EmailPassword]
 	if err := s.Messages.Mail.Send(ctx, server.Server, password, to, "Nodekeep can send emails", testText); err != nil {
 		return err
@@ -367,7 +343,7 @@ func (s *service) tryServer(ctx context.Context, settings mailSettings, to strin
 }
 
 func (s *service) planEmailLimit(ctx context.Context, user store.User, request *nodekeepv1.EmailLimit) (*change.Plan, error) {
-	before, err := s.loadMailSettings(ctx)
+	before, err := s.loadMessageSettings(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -398,7 +374,7 @@ func (s *service) planEmailLimit(ctx context.Context, user store.User, request *
 		plan.Warnings = []string{"If somebody takes over an app, it can send spam in your name, and your mail server may close your account."}
 	}
 	plan.Steps = []change.Step{s.saveMailStep(user, before, after)}
-	plan.Expect(s.sameMailSettings(before))
+	plan.Expect(s.sameMessageSettings(before))
 	return plan, nil
 }
 
@@ -406,15 +382,20 @@ func setAppEmail(request *nodekeepv1.SetAppEmail) *nodekeepv1.Change {
 	return &nodekeepv1.Change{Change: &nodekeepv1.Change_SetAppEmail{SetAppEmail: request}}
 }
 
-// saveEmail stores how an app sends emails, or that it may not. An app that comes or goes does
-// not depend on the relay, so what is wrong with that is in the log and on the page.
+// holdEmail is HoldEmail for a change that is good also without the relay. The page says what is
+// wrong with that, and the agent tries it again.
+func (s *service) holdEmail(ctx context.Context) {
+	if err := s.HoldEmail(ctx); err != nil {
+		slog.Warn("cannot take emails from apps", "error", err)
+	}
+}
+
+// saveEmail stores how an app sends emails, or that it may not.
 func (s *service) saveEmail(ctx context.Context, user store.User, app string, sends *platform.Email) error {
 	if err := s.Platform.SaveEmail(ctx, user.Actor(), app, sends); err != nil {
 		return err
 	}
-	if err := s.HoldEmail(ctx); err != nil {
-		slog.Warn("cannot take emails from apps", "error", err)
-	}
+	s.holdEmail(ctx)
 	return nil
 }
 
@@ -501,7 +482,11 @@ func (s *service) planAppEmail(ctx context.Context, user store.User, request *no
 		}
 		plan.Differences = differences([3]string{"Emails", cmp.Or(was, "Sends nothing"), cmp.Or(now, "Sends nothing")})
 	}
-	plan.Differences = append(plan.Differences, variableDifferences(about.services, before, after, access)...)
+	variables, err := variableDifferences(app, before, after, access)
+	if err != nil {
+		return nil, err
+	}
+	plan.Differences = append(plan.Differences, variables...)
 	if after != nil {
 		if err := s.warnOfRelay(ctx, plan, name, app, after); err != nil {
 			return nil, err
@@ -511,11 +496,16 @@ func (s *service) planAppEmail(ctx context.Context, user store.User, request *no
 	start := func(ctx context.Context, run *change.Run) error { return s.Apps.Deploy(ctx, name, app, run.Log) }
 	step := change.Step{Title: "Save it, and its password in OpenBao", Do: func(ctx context.Context, _ *change.Run) error {
 		saveSecrets := func() error { return s.saveAppSecrets(ctx, name, values, secrets) }
-		save := func() error { return s.Platform.SaveEmail(ctx, user.Actor(), name, after) }
-		if after == nil { // Whatever happens in between, an app that may send has its password.
+		save := func() error { return s.saveEmail(ctx, user, name, after) }
+		switch {
+		case after == nil: // Whatever happens in between, an app that may send has its password.
 			save, saveSecrets = saveSecrets, save
+		case before == nil: // Without the relay, there is no use in it.
+			save = func() error {
+				return cmp.Or(s.Platform.SaveEmail(ctx, user.Actor(), name, after), s.HoldEmail(ctx))
+			}
 		}
-		return cmp.Or(saveSecrets(), save(), s.HoldEmail(ctx))
+		return cmp.Or(saveSecrets(), save())
 	}, Undo: func(ctx context.Context, run *change.Run) error {
 		err := errors.Join(s.replaceAppSecrets(ctx, name, values), s.saveEmail(ctx, user, name, before))
 		if restarts {
@@ -593,10 +583,18 @@ func appEmailToProto(app string, sends *platform.Email) *nodekeepv1.AppEmail {
 
 // variableDifferences returns the variables that an app gets from now on, and those that it does
 // not get any more, as the app sees them.
-func variableDifferences(services []string, before, after *platform.Email, access platform.EmailAccess) []*nodekeepv1.Difference {
+func variableDifferences(app apps.App, before, after *platform.Email, access platform.EmailAccess) ([]*nodekeepv1.Difference, error) {
+	file, err := apps.Parse(app.Compose)
+	if err != nil {
+		return nil, err
+	}
 	var all []*nodekeepv1.Difference
+	services := file.Services()
 	for _, service := range services {
 		was, now := before.Environment(service, access), after.Environment(service, access)
+		if after == nil {
+			now = apps.EmailOff(app, file, service)
+		}
 		names := maps.Clone(was)
 		maps.Copy(names, now)
 		for _, name := range slices.Sorted(maps.Keys(names)) {
@@ -611,7 +609,7 @@ func variableDifferences(services []string, before, after *platform.Email, acces
 			all = append(all, differences([3]string{label, shown(was[name]), shown(now[name])})...)
 		}
 	}
-	return all
+	return all, nil
 }
 
 // warnOfRelay warns of what keeps an app from sending emails.
@@ -651,18 +649,7 @@ func (s *service) warnOfRelay(ctx context.Context, plan *change.Plan, name strin
 // takes from it, and what it has started with must fit each other.
 func (s *service) emailGuard(app string, saved int) func(context.Context) (*nodekeepv1.Change, error) {
 	before := int32(saved) //nolint:gosec // It counts up from one.
-	var secrets *int32
-	guard := s.repairer(app).guard(func(repair *nodekeepv1.RepairWorkload) { repair.Email, repair.Secrets = &before, secrets })
-	return func(ctx context.Context) (*nodekeepv1.Change, error) {
-		if secrets == nil { // Before the first step, they are those of before.
-			version, err := s.secretsVersion(ctx, app)
-			if err != nil {
-				return nil, err
-			}
-			secrets = version
-		}
-		return guard(ctx)
-	}
+	return s.repairer(app).guardWithSecrets(func(repair *nodekeepv1.RepairWorkload) { repair.Email = &before })
 }
 
 func (s *service) planTestAppEmail(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
@@ -680,7 +667,7 @@ func (s *service) planTestAppEmail(ctx context.Context, user store.User, c *node
 	}
 	if name == "" {
 		plan.Steps = []change.Step{{Title: "Send an email to " + to, Do: func(ctx context.Context, _ *change.Run) error {
-			now, err := s.loadMailSettings(ctx)
+			now, err := s.loadMessageSettings(ctx)
 			if err != nil {
 				return err
 			}
@@ -703,124 +690,101 @@ func (s *service) planTestAppEmail(ctx context.Context, user store.User, c *node
 		return nil, fault.Newf("%s may not send emails. Turn that on first.", app.Title)
 	}
 	plan.Title, plan.Subject = "Test the emails of "+app.Title, name
-	var from netip.Addr
+	if !slices.ContainsFunc(sends.Variables, func(variable platform.EmailVariable) bool {
+		return strings.Contains(variable.Value, "${EMAIL_PASSWORD}")
+	}) {
+		plan.Summary += " Nodekeep does not know what somebody has entered in " + app.Title + ". Send one from there too."
+	}
 	plan.Steps = []change.Step{{Title: "Look whether " + app.Title + " can send", Do: func(ctx context.Context, _ *change.Run) error {
-		from, err = s.canSend(ctx, name, app.Title, sends)
-		return err
+		return s.canSend(ctx, name, app, sends)
 	}}, {Title: "Send an email to " + to + " as " + app.Title, Do: func(ctx context.Context, _ *change.Run) error {
-		return s.sendAs(ctx, name, app.Title, from, to)
+		return s.sendAs(ctx, name, to)
 	}}}
 	return plan, nil
 }
 
-// canSend finds what keeps an app from sending emails. It returns the address of a container of
-// the app.
-func (s *service) canSend(ctx context.Context, name, title string, sends *platform.Email) (netip.Addr, error) {
+// lostEmail warns if services are not there any more that have variables for emails. services are
+// those that the app has.
+func (s *service) lostEmail(ctx context.Context, name string, services []string) ([]string, error) {
+	sends, _, err := s.Platform.Email(ctx, name)
+	if err != nil || sends == nil {
+		return nil, err
+	}
+	var gone []string
+	for _, variable := range sends.Variables {
+		if !slices.Contains(services, variable.Service) && !slices.Contains(gone, variable.Service) {
+			gone = append(gone, variable.Service)
+		}
+	}
+	if len(gone) == 0 {
+		return nil, nil
+	}
+	return []string{"Nobody gets the variables for emails of " + text.List(gone) + " any more. After this change, enter them for another service under Settings, Email."}, nil
+}
+
+// canSend finds what keeps an app from sending emails.
+func (s *service) canSend(ctx context.Context, name string, app apps.App, sends *platform.Email) error {
 	if err := s.HoldEmail(ctx); err != nil {
-		return netip.Addr{}, err
+		return err
+	}
+	file, err := apps.Parse(app.Compose)
+	if err != nil {
+		return err
 	}
 	d, err := s.dockerNetworks(ctx, func(string) bool { return false })
 	if err != nil {
-		return netip.Addr{}, err
+		return err
+	}
+	access, err := s.emailAccess(ctx, name)
+	if err != nil {
+		return err
 	}
 	password, err := mailroom{s}.Password(ctx, name)
 	if err != nil {
-		return netip.Addr{}, err
+		return err
 	}
-	var services, signing []string
+	var services []string // Without variables, any of them can send.
 	for _, variable := range sends.Variables {
-		services = append(services, variable.Service)
-		if strings.Contains(variable.Value, "${EMAIL_PASSWORD}") {
-			signing = append(signing, variable.Service)
+		if slices.Contains(file.Services(), variable.Service) {
+			services = append(services, variable.Service)
 		}
 	}
-	if names := d.unreachable(name, services); len(names) > 0 {
-		return netip.Addr{}, fault.Newf("The networks of %s do not lead out of Docker, so nothing there reaches Nodekeep.", text.List(names))
+	if len(sends.Variables) > 0 && len(services) == 0 {
+		return fault.Newf("%s has no service %s any more, which had the variables for emails. Enter them for another service under Settings, Email.", app.Title, sends.Variables[0].Service)
 	}
-	var from netip.Addr
+	if names := d.unreachable(name, services); len(names) > 0 {
+		return fault.Newf("The networks of %s do not lead out of Docker, so nothing there reaches Nodekeep.", text.List(names))
+	}
+	runs := false
 	for _, container := range d.running(name) {
 		if services != nil && !slices.Contains(services, container.Service) {
 			continue
 		}
-		if slices.Contains(signing, container.Service) && container.Secrets[platform.EmailPassword] != apps.Hash(password) {
-			return netip.Addr{}, fault.Newf("The container %s has not started with the password for emails yet. Turn the emails of %s off and on again.", container.Name, title)
+		runs = true
+		now, err := s.Docker.Ending(ctx, container.ID)
+		if err != nil {
+			return err
 		}
-		if !from.IsValid() {
-			from = s.sourceOf(container, d.containers)
-		}
-	}
-	if !from.IsValid() {
-		return netip.Addr{}, fault.Newf("%s does not run.", title)
-	}
-	return from, nil
-}
-
-// sourceOf returns an address from which the connections of a container come.
-func (s *service) sourceOf(container docker.Container, all []docker.Container) netip.Addr {
-	if i := slices.IndexFunc(all, func(other docker.Container) bool { return container.NetworkOf != "" && other.ID == container.NetworkOf }); i >= 0 {
-		container = all[i]
-	}
-	if container.HostNetwork {
-		return s.relay.address().Addr()
-	}
-	for _, attachment := range container.Networks {
-		for _, address := range attachment.Addresses {
-			if address.Is4() {
-				return address
+		for variable, value := range sends.Connection(container.Service, access, password) {
+			if now.Environment[variable] != value {
+				return fault.Newf("The container %s has not started with the settings of today. Turn the emails of %s off and on again.", container.Name, app.Title)
 			}
 		}
 	}
-	return netip.Addr{}
+	if !runs {
+		return fault.Newf("%s does not run.", app.Title)
+	}
+	return nil
 }
 
-// pipe is a connection inside of the agent that looks like one from a container.
-type pipe struct {
-	net.Conn
-	from netip.Addr
-}
-
-func (p pipe) RemoteAddr() net.Addr { return net.TCPAddrFromAddrPort(netip.AddrPortFrom(p.from, 1)) }
-
-// sendAs gives the relay an email in the way that the app does it, so that it needs the same rights,
-// counts for the limit, and is in the history.
-func (s *service) sendAs(ctx context.Context, name, title string, from netip.Addr, to string) error {
-	password, err := mailroom{s}.Password(ctx, name)
+// sendAs sends an email in the name of an app. It needs the same rights as one of the app, counts
+// for the limit, and is in the history.
+func (s *service) sendAs(ctx context.Context, name, to string) error {
+	ctx, end := context.WithTimeout(ctx, testTime)
+	defer end()
+	transfer, sender, title, err := mailroom{s}.Open(ctx, email.Envelope{App: name, To: []string{to}})
 	if err != nil {
 		return err
 	}
-	near, far := net.Pipe()
-	defer near.Close()
-	defer context.AfterFunc(ctx, func() { _ = near.Close() })()
-	go s.relay.Handle(ctx, pipe{far, from})
-	client, err := smtp.NewClient(near, "nodekeep")
-	if err != nil {
-		return err
-	}
-	if err := client.Auth(smtp.CRAMMD5Auth(name, password)); err != nil {
-		return refusedByRelay(err)
-	}
-	if err := errors.Join(client.Mail(name+"@nodekeep"), client.Rcpt(to)); err != nil {
-		return refusedByRelay(err)
-	}
-	body, err := client.Data()
-	if err != nil {
-		return refusedByRelay(err)
-	}
-	if _, err := fmt.Fprintf(body, "To: <%s>\r\nSubject: %s\r\nMessage-ID: <%s@nodekeep>\r\nDate: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n%s\r\n",
-		to, mime.QEncoding.Encode("utf-8", title+" can send emails"), rand.Text(), time.Now().Format(time.RFC1123Z), "Somebody has sent this email from Nodekeep for a test. Emails of "+title+" look like this one."); err != nil {
-		return err
-	}
-	return refusedByRelay(body.Close())
-}
-
-// relayCode matches the code in front of an answer of the relay, which is for programs.
-var relayCode = regexp.MustCompile(`^\d\.\d\.\d `)
-
-// refusedByRelay returns the words in which the relay has refused something.
-func refusedByRelay(err error) error {
-	var answer *textproto.Error
-	if errors.As(err, &answer) {
-		return fault.New(relayCode.ReplaceAllString(answer.Msg, ""))
-	}
-	return err
+	return email.Deliver(transfer, mail.Address{Name: title, Address: sender}, to, title+" can send emails", "Somebody has sent this email from Nodekeep for a test. Emails of "+title+" look like this one.")
 }

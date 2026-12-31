@@ -96,6 +96,22 @@ func (e *Email) Environment(service string, access EmailAccess) map[string]strin
 	return environment
 }
 
+// Connection returns the variables with which a service reaches the relay and signs in, with their
+// values.
+func (e *Email) Connection(service string, access EmailAccess, password string) map[string]string {
+	environment := e.Environment(service, access)
+	values := strings.NewReplacer("${"+EmailPassword+"}", password, "$$", "$")
+	connection := map[string]string{}
+	for _, variable := range e.Variables {
+		if variable.Service == service && connects.MatchString(variable.Value) {
+			connection[variable.Name] = values.Replace(environment[variable.Name])
+		}
+	}
+	return connection
+}
+
+var connects = regexp.MustCompile(`\$\{EMAIL_(HOST|PORT|USER|PASSWORD)\}`)
+
 // Email returns how an app sends emails and the version of that, or nil if it may not.
 func (p *Platform) Email(ctx context.Context, app string) (*Email, int, error) {
 	email, version, err := store.Optional[Email](ctx, p.Store, KindEmail, app)
@@ -103,6 +119,11 @@ func (p *Platform) Email(ctx context.Context, app string) (*Email, int, error) {
 		return nil, 0, err
 	}
 	return &email, version, err
+}
+
+// HadEmail reports whether an app was allowed to send emails, and is not any more.
+func (p *Platform) HadEmail(ctx context.Context, app string) (bool, error) {
+	return p.Store.Removed(ctx, KindEmail, app)
 }
 
 // Emails returns how each app sends emails that may.

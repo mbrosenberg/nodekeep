@@ -1,12 +1,49 @@
 package apps
 
 import (
+	"context"
 	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
+	"github.com/mbrosenberg/nodekeep/internal/agent/templates"
 )
+
+// emailEnvironment returns what tells the variables for emails of a service.
+func (a *Apps) emailEnvironment(ctx context.Context, name string, app App, file *File) (func(service string) map[string]string, error) {
+	email, _, err := a.Platform.Email(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	if email != nil {
+		access, err := a.Email(ctx, name)
+		return func(service string) map[string]string { return email.Environment(service, access) }, err
+	}
+	had, err := a.Platform.HadEmail(ctx, name)
+	return func(service string) map[string]string {
+		if !had {
+			return map[string]string{}
+		}
+		return EmailOff(app, file, service)
+	}, err
+}
+
+// EmailOff returns the variables with which a service sends no emails any more. There are none if
+// it is enough that those for emails are gone. What the Compose file says itself stays.
+func EmailOff(app App, file *File, service string) map[string]string {
+	off := map[string]string{}
+	template, err := templates.Find(app.Template)
+	if err != nil || template == nil || template.Email == nil {
+		return off
+	}
+	for name, value := range template.Email.Off[service] {
+		if !file.HasVariable(service, name) {
+			off[name] = value
+		}
+	}
+	return off
+}
 
 // EmailVariables returns the usual variables for a mail server that a Compose file has already,
 // with what they need for the relay of Nodekeep. A service without the name of a server is not

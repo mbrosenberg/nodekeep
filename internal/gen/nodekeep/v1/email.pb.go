@@ -33,6 +33,8 @@ const (
 	EmailResult_EMAIL_RESULT_FAILED      EmailResult = 3
 	// The app had sent as many as it may. Those after the first one of a day are not in the list.
 	EmailResult_EMAIL_RESULT_LIMITED EmailResult = 4
+	// The mail server may have it, but has not said so.
+	EmailResult_EMAIL_RESULT_UNKNOWN EmailResult = 5
 )
 
 // Enum value maps for EmailResult.
@@ -43,6 +45,7 @@ var (
 		2: "EMAIL_RESULT_HANDED_OVER",
 		3: "EMAIL_RESULT_FAILED",
 		4: "EMAIL_RESULT_LIMITED",
+		5: "EMAIL_RESULT_UNKNOWN",
 	}
 	EmailResult_value = map[string]int32{
 		"EMAIL_RESULT_UNSPECIFIED": 0,
@@ -50,6 +53,7 @@ var (
 		"EMAIL_RESULT_HANDED_OVER": 2,
 		"EMAIL_RESULT_FAILED":      3,
 		"EMAIL_RESULT_LIMITED":     4,
+		"EMAIL_RESULT_UNKNOWN":     5,
 	}
 )
 
@@ -571,16 +575,15 @@ func (*GetEmailRequest) Descriptor() ([]byte, []int) {
 type GetEmailResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Absent if there is none.
-	Server      *MailServer `protobuf:"bytes,1,opt,name=server,proto3" json:"server,omitempty"`
-	HasPassword bool        `protobuf:"varint,2,opt,name=has_password,json=hasPassword,proto3" json:"has_password,omitempty"`
-	Limit       *EmailLimit `protobuf:"bytes,3,opt,name=limit,proto3" json:"limit,omitempty"`
+	Server *MailServer `protobuf:"bytes,1,opt,name=server,proto3" json:"server,omitempty"`
+	Limit  *EmailLimit `protobuf:"bytes,2,opt,name=limit,proto3" json:"limit,omitempty"`
 	// The apps that can send emails, or may be able to.
-	Apps []*EmailApp `protobuf:"bytes,4,rep,name=apps,proto3" json:"apps,omitempty"`
+	Apps []*EmailApp `protobuf:"bytes,3,rep,name=apps,proto3" json:"apps,omitempty"`
 	// Where apps reach Nodekeep, for those in which somebody enters it.
-	RelayHost string `protobuf:"bytes,5,opt,name=relay_host,json=relayHost,proto3" json:"relay_host,omitempty"`
-	RelayPort int32  `protobuf:"varint,6,opt,name=relay_port,json=relayPort,proto3" json:"relay_port,omitempty"`
+	RelayHost string `protobuf:"bytes,4,opt,name=relay_host,json=relayHost,proto3" json:"relay_host,omitempty"`
+	RelayPort int32  `protobuf:"varint,5,opt,name=relay_port,json=relayPort,proto3" json:"relay_port,omitempty"`
 	// Why apps cannot reach it. Empty if they can.
-	Problem       string `protobuf:"bytes,7,opt,name=problem,proto3" json:"problem,omitempty"`
+	Problem       string `protobuf:"bytes,6,opt,name=problem,proto3" json:"problem,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -620,13 +623,6 @@ func (x *GetEmailResponse) GetServer() *MailServer {
 		return x.Server
 	}
 	return nil
-}
-
-func (x *GetEmailResponse) GetHasPassword() bool {
-	if x != nil {
-		return x.HasPassword
-	}
-	return false
 }
 
 func (x *GetEmailResponse) GetLimit() *EmailLimit {
@@ -794,7 +790,7 @@ type Email struct {
 	Time       *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=time,proto3" json:"time,omitempty"`
 	Recipients int32                  `protobuf:"varint,2,opt,name=recipients,proto3" json:"recipients,omitempty"`
 	Result     EmailResult            `protobuf:"varint,3,opt,name=result,proto3,enum=nodekeep.v1.EmailResult" json:"result,omitempty"`
-	// Why nobody has it. Empty if there is no problem.
+	// Why nobody has it, or why that is not known. Empty if there is no problem.
 	Problem       string `protobuf:"bytes,4,opt,name=problem,proto3" json:"problem,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -981,17 +977,16 @@ const file_nodekeep_v1_email_proto_rawDesc = "" +
 	"\x06emails\x18\x01 \x01(\x05R\x06emails\" \n" +
 	"\fTestAppEmail\x12\x10\n" +
 	"\x03app\x18\x01 \x01(\tR\x03app\"\x11\n" +
-	"\x0fGetEmailRequest\"\x98\x02\n" +
+	"\x0fGetEmailRequest\"\xf5\x01\n" +
 	"\x10GetEmailResponse\x12/\n" +
-	"\x06server\x18\x01 \x01(\v2\x17.nodekeep.v1.MailServerR\x06server\x12!\n" +
-	"\fhas_password\x18\x02 \x01(\bR\vhasPassword\x12-\n" +
-	"\x05limit\x18\x03 \x01(\v2\x17.nodekeep.v1.EmailLimitR\x05limit\x12)\n" +
-	"\x04apps\x18\x04 \x03(\v2\x15.nodekeep.v1.EmailAppR\x04apps\x12\x1d\n" +
+	"\x06server\x18\x01 \x01(\v2\x17.nodekeep.v1.MailServerR\x06server\x12-\n" +
+	"\x05limit\x18\x02 \x01(\v2\x17.nodekeep.v1.EmailLimitR\x05limit\x12)\n" +
+	"\x04apps\x18\x03 \x03(\v2\x15.nodekeep.v1.EmailAppR\x04apps\x12\x1d\n" +
 	"\n" +
-	"relay_host\x18\x05 \x01(\tR\trelayHost\x12\x1d\n" +
+	"relay_host\x18\x04 \x01(\tR\trelayHost\x12\x1d\n" +
 	"\n" +
-	"relay_port\x18\x06 \x01(\x05R\trelayPort\x12\x18\n" +
-	"\aproblem\x18\a \x01(\tR\aproblem\"\x9a\x02\n" +
+	"relay_port\x18\x05 \x01(\x05R\trelayPort\x12\x18\n" +
+	"\aproblem\x18\x06 \x01(\tR\aproblem\"\x9a\x02\n" +
 	"\bEmailApp\x12\x10\n" +
 	"\x03app\x18\x01 \x01(\tR\x03app\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x14\n" +
@@ -1014,13 +1009,14 @@ const file_nodekeep_v1_email_proto_rawDesc = "" +
 	"\x11ListEmailsRequest\x12\x10\n" +
 	"\x03app\x18\x01 \x01(\tR\x03app\"@\n" +
 	"\x12ListEmailsResponse\x12*\n" +
-	"\x06emails\x18\x01 \x03(\v2\x12.nodekeep.v1.EmailR\x06emails*\x96\x01\n" +
+	"\x06emails\x18\x01 \x03(\v2\x12.nodekeep.v1.EmailR\x06emails*\xb0\x01\n" +
 	"\vEmailResult\x12\x1c\n" +
 	"\x18EMAIL_RESULT_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14EMAIL_RESULT_SENDING\x10\x01\x12\x1c\n" +
 	"\x18EMAIL_RESULT_HANDED_OVER\x10\x02\x12\x17\n" +
 	"\x13EMAIL_RESULT_FAILED\x10\x03\x12\x18\n" +
-	"\x14EMAIL_RESULT_LIMITED\x10\x04BEZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1b\x06proto3"
+	"\x14EMAIL_RESULT_LIMITED\x10\x04\x12\x18\n" +
+	"\x14EMAIL_RESULT_UNKNOWN\x10\x05BEZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1b\x06proto3"
 
 var (
 	file_nodekeep_v1_email_proto_rawDescOnce sync.Once

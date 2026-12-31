@@ -17,6 +17,7 @@ import (
 	"sync"
 	"testing"
 	"testing/iotest"
+	"testing/synctest"
 	"time"
 )
 
@@ -24,8 +25,9 @@ import (
 type box struct {
 	mu        sync.Mutex
 	near      []string
-	refuse    error // of Open
-	broken    error // of Close
+	at        map[string][]string // near for each address, if it is there
+	refuse    error               // of Open
+	broken    error               // of Close
 	envelopes []Envelope
 	emails    []string
 	aborted   []string
@@ -36,7 +38,12 @@ type letter struct {
 	bytes.Buffer
 }
 
-func (b *box) Near(context.Context, netip.Addr) ([]string, error) { return b.near, nil }
+func (b *box) Near(_ context.Context, from netip.Addr) ([]string, error) {
+	if b.at != nil {
+		return b.at[from.String()], nil
+	}
+	return b.near, nil
+}
 
 func (b *box) Password(_ context.Context, app string) (string, error) { return "secret-" + app, nil }
 
@@ -142,7 +149,7 @@ func TestRelayWithTheClientOfGo(t *testing.T) {
 			t.Fatal(err)
 		}
 		text, _ := io.ReadAll(got.Body)
-		if from := got.Header["From"]; len(from) != 1 || from[0] != `"Alex's photos" <photos@home.example.test>` {
+		if from := got.Header["From"]; len(from) != 1 || from[0] != `"Alex's photos via Photos" <photos@home.example.test>` {
 			t.Errorf("%s: from %q", name, from)
 		}
 		if got.Header.Get("Subject") != "A new album" || got.Header.Get("Reply-To") != "alex@example.com" || got.Header.Get("Date") == "" || !strings.HasSuffix(got.Header.Get("Message-ID"), "@home.example.test>") {
@@ -312,24 +319,180 @@ func TestSize(t *testing.T) {
 	}
 }
 
+// caller is a connection that comes from an address.
+type caller struct {
+	net.Conn
+	from string
+}
+
+func (c caller) RemoteAddr() net.Addr {
+	return net.TCPAddrFromAddrPort(netip.AddrPortFrom(netip.MustParseAddr(c.from), 40000))
+}
+
+// call connects an address with the relay, and returns a function that says a line and returns the
+// answer. Without a line, it only waits for one.
+func call(t *testing.T, r *Relay, from string) func(line string) string {
+	here, there := net.Pipe()
+	go r.handle(t.Context(), caller{there, from})
+	t.Cleanup(func() { _ = here.Close() })
+	answers := make(chan string, 100)
+	go func() {
+		defer close(answers)
+		for lines := bufio.NewScanner(here); lines.Scan(); {
+			answers <- lines.Text()
+		}
+	}()
+	return func(line string) string {
+		if line != "" {
+			_, _ = io.WriteString(here, line)
+		}
+		if answer, open := <-answers; open {
+			return answer
+		}
+		return "closed"
+	}
+}
+
+// TestConnections checks that nobody keeps an app from sending its emails.
 func TestConnections(t *testing.T) {
-	address := relay(t, &box{near: []string{"photos"}})
-	greeting := func() string {
-		conn, err := net.Dial("tcp", address)
-		if err != nil {
-			t.Fatal(err)
+	synctest.Test(t, func(t *testing.T) {
+		at := map[string][]string{"172.20.0.2": {"photos"}}
+		for i := range 10 {
+			at[fmt.Sprintf("172.21.0.%d", i)] = []string{"recipes"}
 		}
-		t.Cleanup(func() { conn.Close() })
-		line, _ := textproto.NewConn(conn).ReadLine()
-		return line
-	}
-	for i := range maxPerAddress {
-		if got := greeting(); !strings.HasPrefix(got, "220") {
-			t.Fatalf("connection %d: %q", i, got)
+		r := &Relay{Backend: &box{at: at}, Pause: 2 * time.Second}
+		check := func(what string) {
+			t.Helper()
+			say := call(t, r, "172.20.0.2")
+			if greeting, answer := say(""), say(signIn); !strings.HasPrefix(greeting, "220") || !strings.HasPrefix(answer, "235") {
+				t.Errorf("%s: Photos gets %q, %q", what, greeting, answer)
+			}
 		}
+
+		// Strangers, with more connections than an address may have.
+		for i := range 10 {
+			for range maxPerAddress {
+				call(t, r, fmt.Sprintf("172.22.0.%d", i))
+			}
+			synctest.Wait()
+			if got := call(t, r, fmt.Sprintf("172.22.0.%d", i))(""); !strings.HasPrefix(got, "421") {
+				t.Errorf("one more of a stranger: %q", got)
+			}
+		}
+		check("next to strangers")
+
+		// Another app that has many containers.
+		greeted := 0
+		for i := range 10 {
+			for range maxPerAddress {
+				if strings.HasPrefix(call(t, r, fmt.Sprintf("172.21.0.%d", i))(""), "220") {
+					greeted++
+				}
+			}
+		}
+		if greeted != maxPerApp {
+			t.Errorf("Recipes has %d connections", greeted)
+		}
+		check("next to another app")
+
+		// Two apps with the same address, such as that of the node, only share it until they sign in.
+		at["172.17.0.1"] = []string{"notes", "photos"}
+		for range maxPerApp - 1 {
+			say := call(t, r, "172.17.0.1")
+			if greeting, answer := say(""), say(signIn); !strings.HasPrefix(greeting, "220") {
+				t.Errorf("Photos gets %q, %q", greeting, answer)
+			}
+		}
+		say := call(t, r, "172.17.0.1")
+		if greeting, answer := say(""), say("AUTH PLAIN AG5vdGVzAHNlY3JldC1ub3Rlcw==\r\n"); !strings.HasPrefix(greeting, "220") || !strings.HasPrefix(answer, "235") {
+			t.Errorf("Notes gets %q, %q", greeting, answer)
+		}
+
+		// Each connection gives back its place.
+		time.Sleep(10 * time.Minute)
+		synctest.Wait()
+		if len(r.visitors.taken) != 0 || len(r.apps.taken) != 0 || r.visitors.all != 0 || r.apps.all != 0 {
+			t.Errorf("places = %v, %v", r.visitors.taken, r.apps.taken)
+		}
+	})
+}
+
+// TestIdleConnections ends the connection of an app that only talks.
+func TestIdleConnections(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := &Relay{Backend: &box{near: []string{"photos"}}}
+		lasts := func(say func(string) string, line string) time.Duration {
+			for began := time.Now(); ; time.Sleep(10 * time.Second) {
+				if !strings.HasPrefix(say(line), "250") {
+					return time.Since(began)
+				}
+			}
+		}
+		say := call(t, r, "172.20.0.2")
+		say("")
+		if took := lasts(say, "NOOP\r\n"); took > signingIn+waiting/4 {
+			t.Errorf("without a password: %s", took)
+		}
+		say = call(t, r, "172.20.0.2")
+		say("")
+		say(signIn)
+		if took := lasts(say, "RSET\r\n"); took < waiting || took > resting+waiting/4 {
+			t.Errorf("with a password: %s", took)
+		}
+
+		// An email that comes in drops does not last for ever either.
+		backend := &box{near: []string{"photos"}}
+		here, there := net.Pipe()
+		go (&Relay{Backend: backend}).handle(t.Context(), caller{there, "172.20.0.2"})
+		go func() { _, _ = io.Copy(io.Discard, here) }()
+		for _, line := range begin[1:] {
+			_, _ = io.WriteString(here, line)
+			synctest.Wait()
+		}
+		began := time.Now()
+		for time.Since(began) < time.Hour {
+			if _, err := io.WriteString(here, "x"); err != nil {
+				break
+			}
+			time.Sleep(time.Minute)
+		}
+		if took := time.Since(began); took < waiting || took > sending+waiting {
+			t.Errorf("an email in drops: %s", took)
+		}
+		if _, aborted := backend.taken(); len(aborted) != 1 {
+			t.Errorf("aborted = %q", aborted)
+		}
+	})
+}
+
+// counted counts what has been read.
+type counted struct {
+	io.Reader
+	bytes int
+}
+
+func (c *counted) Read(into []byte) (int, error) {
+	n, err := c.Reader.Read(into)
+	c.bytes += n
+	return n, err
+}
+
+// TestEndlessHeader checks that the relay keeps no more of a header than it accepts.
+func TestEndlessHeader(t *testing.T) {
+	wire := &counted{Reader: strings.NewReader("Subject: " + strings.Repeat("x", 8<<20) + "\r\n\r\n.\r\nNOOP\r\n")}
+	source := bufio.NewReaderSize(wire, maxLine)
+	email := newData(source)
+	if err := rewrite(io.Discard, email, "photos@home.example.test", "Photos", time.Now()); !errors.Is(err, errHeader) {
+		t.Errorf("error = %v", err)
 	}
-	if got := greeting(); !strings.HasPrefix(got, "421") {
-		t.Errorf("one more: %q", got)
+	if wire.bytes > maxHeader+64<<10 {
+		t.Errorf("the relay has read %d bytes", wire.bytes)
+	}
+	if err := email.skip(); err != nil {
+		t.Fatal(err)
+	}
+	if rest, _ := io.ReadAll(source); string(rest) != "NOOP\r\n" {
+		t.Errorf("rest = %q", rest)
 	}
 }
 
@@ -339,11 +502,14 @@ func TestSenderName(t *testing.T) {
 		"<alex@example.com>":               `"Photos"`,
 		"alex@example.com":                 `"Photos"`,
 		`"bank@example.com" <a@b.example>`: `"Photos"`,
-		`Alex Example <a@b.example>`:       `"Alex Example"`,
-		"=?utf-8?q?Gr=C3=BC=C3=9Fe?= <a@b.example>":          `=?utf-8?q?Gr=C3=BC=C3=9Fe?=`,
-		"=?utf-8?q?x=0D=0ABcc=3A_sam=20?= <a@b.example>":     `"x Bcc: sam"`,
+		`Alex Example <a@b.example>`:       `"Alex Example via Photos"`,
+		`photos <a@b.example>`:             `"Photos"`,
+		// No app can look like Nodekeep, or like another app.
+		`"Nodekeep" <node@example.com>`:                      `"Nodekeep via Photos"`,
+		"=?utf-8?q?Gr=C3=BC=C3=9Fe?= <a@b.example>":          `=?utf-8?q?Gr=C3=BC=C3=9Fe_via_Photos?=`,
+		"=?utf-8?q?x=0D=0ABcc=3A_sam=20?= <a@b.example>":     `"x Bcc: sam via Photos"`,
 		"=?utf-8?q?x=0D=0ABcc=3A_sam@example.com?= <a@b.co>": `"Photos"`,
-		"One <a@b.example>, Two <c@d.example>":               `"One"`,
+		"One <a@b.example>, Two <c@d.example>":               `"One via Photos"`,
 		"nonsense":                                           `"Photos"`,
 		"=?unknown?q?x?= <a@b.example>":                      `"Photos"`,
 		strings.Repeat("Long name ", 200) + "<a@b.example>":  "",
@@ -373,18 +539,49 @@ func TestDataInParts(t *testing.T) {
 	}
 }
 
+// FuzzData checks that nothing gets through that another server could take for an end, and that long
+// lines, which come in parts, are like others.
 func FuzzData(f *testing.F) {
 	f.Add("a\r\n.\r\n")
 	f.Add("a\n.\r\n\r\n.\r\n")
 	f.Add("..\r\n.\r\r\n.\r\n")
+	f.Add("0123456789abcde\r\n.\r\nrest")
+	f.Add("0123456789abcde\rx\r\n.\r\nrest")
+	f.Add("0123456789abcdef.\r\n0123456789\n.\r\n.\r\nrest")
 	f.Fuzz(func(t *testing.T, wire string) {
-		got, err := io.ReadAll(newData(bufio.NewReader(strings.NewReader(wire))))
+		read := func(size int) (email string, problem error, rest string) {
+			source := bufio.NewReaderSize(strings.NewReader(wire), size)
+			data := newData(source)
+			got, err := io.ReadAll(data)
+			if err != nil {
+				_ = data.skip()
+			}
+			left, _ := io.ReadAll(source)
+			return string(got), err, string(left)
+		}
+		got, err, rest := read(maxLine)
+		if parts, other, left := read(16); (err == nil) != (other == nil) || err == nil && parts != got || left != rest {
+			t.Errorf("%q became %q, %v, %q, and in parts %q, %v, %q", wire, got, err, rest, parts, other, left)
+		}
+		if at := strings.Index("\r\n"+wire, "\r\n.\r\n"); at >= 0 && rest != wire[at+3:] {
+			t.Errorf("%q: the rest is %q", wire, rest)
+		}
 		if err != nil {
 			return
 		}
-		plain := strings.ReplaceAll(string(got), "\r\n", "")
-		if strings.ContainsAny(plain, "\r\n\x00") || len(got) > 0 && !strings.HasSuffix(string(got), "\r\n") {
+		plain := strings.ReplaceAll(got, "\r\n", "")
+		if strings.ContainsAny(plain, "\r\n\x00") || got != "" && !strings.HasSuffix(got, "\r\n") {
 			t.Errorf("%q became %q", wire, got)
 		}
 	})
+}
+
+func BenchmarkRewrite(b *testing.B) {
+	wire := "Subject: a\r\n\r\n" + strings.Repeat(strings.Repeat("x", 76)+"\r\n", 128<<10) + ".\r\n"
+	b.ReportAllocs()
+	for b.Loop() {
+		if err := rewrite(io.Discard, newData(bufio.NewReader(strings.NewReader(wire))), "photos@home.example.test", "Photos", time.Now()); err != nil {
+			b.Fatal(err)
+		}
+	}
 }

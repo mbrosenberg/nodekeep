@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/email.proto.
  */
 export const file_nodekeep_v1_email: GenFile = /*@__PURE__*/
-  fileDesc("Chdub2Rla2VlcC92MS9lbWFpbC5wcm90bxILbm9kZWtlZXAudjEiWAoKTWFpbFNlcnZlchIMCgRob3N0GAEgASgJEgwKBHBvcnQYAiABKAUSDAoEdXNlchgDIAEoCRIMCgRmcm9tGAQgASgJEhIKCmFwcF9kb21haW4YBSABKAkikwEKC1NldEFwcEVtYWlsEiwKBnNlcnZlchgBIAEoCzIaLm5vZGVrZWVwLnYxLlNldE1haWxTZXJ2ZXJIABIkCgNhcHAYAiABKAsyFS5ub2Rla2VlcC52MS5BcHBFbWFpbEgAEigKBWxpbWl0GAMgASgLMhcubm9kZWtlZXAudjEuRW1haWxMaW1pdEgAQgYKBHBhcnQiTwoNU2V0TWFpbFNlcnZlchInCgZzZXJ2ZXIYASABKAsyFy5ub2Rla2VlcC52MS5NYWlsU2VydmVyEhUKCHBhc3N3b3JkGAIgASgJQgOAAQEiUgoIQXBwRW1haWwSCwoDYXBwGAEgASgJEgoKAm9uGAIgASgIEi0KCXZhcmlhYmxlcxgDIAMoCzIaLm5vZGVrZWVwLnYxLkVtYWlsVmFyaWFibGUiPQoNRW1haWxWYXJpYWJsZRIPCgdzZXJ2aWNlGAEgASgJEgwKBG5hbWUYAiABKAkSDQoFdmFsdWUYAyABKAkiHAoKRW1haWxMaW1pdBIOCgZlbWFpbHMYASABKAUiGwoMVGVzdEFwcEVtYWlsEgsKA2FwcBgBIAEoCSIRCg9HZXRFbWFpbFJlcXVlc3Qi1wEKEEdldEVtYWlsUmVzcG9uc2USJwoGc2VydmVyGAEgASgLMhcubm9kZWtlZXAudjEuTWFpbFNlcnZlchIUCgxoYXNfcGFzc3dvcmQYAiABKAgSJgoFbGltaXQYAyABKAsyFy5ub2Rla2VlcC52MS5FbWFpbExpbWl0EiMKBGFwcHMYBCADKAsyFS5ub2Rla2VlcC52MS5FbWFpbEFwcBISCgpyZWxheV9ob3N0GAUgASgJEhIKCnJlbGF5X3BvcnQYBiABKAUSDwoHcHJvYmxlbRgHIAEoCSLSAQoIRW1haWxBcHASCwoDYXBwGAEgASgJEg0KBXRpdGxlGAIgASgJEg0KBWFib3V0GAMgASgJEgoKAm9uGAQgASgIEg4KBnNlbmRlchgFIAEoCRItCgl2YXJpYWJsZXMYBiADKAsyGi5ub2Rla2VlcC52MS5FbWFpbFZhcmlhYmxlEg0KBWtub3duGAcgASgIEg0KBXdoZXJlGAggASgJEhAKCHNlcnZpY2VzGAkgAygJEiAKBGxhc3QYCiABKAsyEi5ub2Rla2VlcC52MS5FbWFpbCKAAQoFRW1haWwSKAoEdGltZRgBIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASEgoKcmVjaXBpZW50cxgCIAEoBRIoCgZyZXN1bHQYAyABKA4yGC5ub2Rla2VlcC52MS5FbWFpbFJlc3VsdBIPCgdwcm9ibGVtGAQgASgJIiAKEUxpc3RFbWFpbHNSZXF1ZXN0EgsKA2FwcBgBIAEoCSI4ChJMaXN0RW1haWxzUmVzcG9uc2USIgoGZW1haWxzGAEgAygLMhIubm9kZWtlZXAudjEuRW1haWwqlgEKC0VtYWlsUmVzdWx0EhwKGEVNQUlMX1JFU1VMVF9VTlNQRUNJRklFRBAAEhgKFEVNQUlMX1JFU1VMVF9TRU5ESU5HEAESHAoYRU1BSUxfUkVTVUxUX0hBTkRFRF9PVkVSEAISFwoTRU1BSUxfUkVTVUxUX0ZBSUxFRBADEhgKFEVNQUlMX1JFU1VMVF9MSU1JVEVEEARCRVpDZ2l0aHViLmNvbS9tYnJvc2VuYmVyZy9ub2Rla2VlcC9pbnRlcm5hbC9nZW4vbm9kZWtlZXAvdjE7bm9kZWtlZXB2MWIGcHJvdG8z", [file_google_protobuf_timestamp]);
+  fileDesc("Chdub2Rla2VlcC92MS9lbWFpbC5wcm90bxILbm9kZWtlZXAudjEiWAoKTWFpbFNlcnZlchIMCgRob3N0GAEgASgJEgwKBHBvcnQYAiABKAUSDAoEdXNlchgDIAEoCRIMCgRmcm9tGAQgASgJEhIKCmFwcF9kb21haW4YBSABKAkikwEKC1NldEFwcEVtYWlsEiwKBnNlcnZlchgBIAEoCzIaLm5vZGVrZWVwLnYxLlNldE1haWxTZXJ2ZXJIABIkCgNhcHAYAiABKAsyFS5ub2Rla2VlcC52MS5BcHBFbWFpbEgAEigKBWxpbWl0GAMgASgLMhcubm9kZWtlZXAudjEuRW1haWxMaW1pdEgAQgYKBHBhcnQiTwoNU2V0TWFpbFNlcnZlchInCgZzZXJ2ZXIYASABKAsyFy5ub2Rla2VlcC52MS5NYWlsU2VydmVyEhUKCHBhc3N3b3JkGAIgASgJQgOAAQEiUgoIQXBwRW1haWwSCwoDYXBwGAEgASgJEgoKAm9uGAIgASgIEi0KCXZhcmlhYmxlcxgDIAMoCzIaLm5vZGVrZWVwLnYxLkVtYWlsVmFyaWFibGUiPQoNRW1haWxWYXJpYWJsZRIPCgdzZXJ2aWNlGAEgASgJEgwKBG5hbWUYAiABKAkSDQoFdmFsdWUYAyABKAkiHAoKRW1haWxMaW1pdBIOCgZlbWFpbHMYASABKAUiGwoMVGVzdEFwcEVtYWlsEgsKA2FwcBgBIAEoCSIRCg9HZXRFbWFpbFJlcXVlc3QiwQEKEEdldEVtYWlsUmVzcG9uc2USJwoGc2VydmVyGAEgASgLMhcubm9kZWtlZXAudjEuTWFpbFNlcnZlchImCgVsaW1pdBgCIAEoCzIXLm5vZGVrZWVwLnYxLkVtYWlsTGltaXQSIwoEYXBwcxgDIAMoCzIVLm5vZGVrZWVwLnYxLkVtYWlsQXBwEhIKCnJlbGF5X2hvc3QYBCABKAkSEgoKcmVsYXlfcG9ydBgFIAEoBRIPCgdwcm9ibGVtGAYgASgJItIBCghFbWFpbEFwcBILCgNhcHAYASABKAkSDQoFdGl0bGUYAiABKAkSDQoFYWJvdXQYAyABKAkSCgoCb24YBCABKAgSDgoGc2VuZGVyGAUgASgJEi0KCXZhcmlhYmxlcxgGIAMoCzIaLm5vZGVrZWVwLnYxLkVtYWlsVmFyaWFibGUSDQoFa25vd24YByABKAgSDQoFd2hlcmUYCCABKAkSEAoIc2VydmljZXMYCSADKAkSIAoEbGFzdBgKIAEoCzISLm5vZGVrZWVwLnYxLkVtYWlsIoABCgVFbWFpbBIoCgR0aW1lGAEgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBISCgpyZWNpcGllbnRzGAIgASgFEigKBnJlc3VsdBgDIAEoDjIYLm5vZGVrZWVwLnYxLkVtYWlsUmVzdWx0Eg8KB3Byb2JsZW0YBCABKAkiIAoRTGlzdEVtYWlsc1JlcXVlc3QSCwoDYXBwGAEgASgJIjgKEkxpc3RFbWFpbHNSZXNwb25zZRIiCgZlbWFpbHMYASADKAsyEi5ub2Rla2VlcC52MS5FbWFpbCqwAQoLRW1haWxSZXN1bHQSHAoYRU1BSUxfUkVTVUxUX1VOU1BFQ0lGSUVEEAASGAoURU1BSUxfUkVTVUxUX1NFTkRJTkcQARIcChhFTUFJTF9SRVNVTFRfSEFOREVEX09WRVIQAhIXChNFTUFJTF9SRVNVTFRfRkFJTEVEEAMSGAoURU1BSUxfUkVTVUxUX0xJTUlURUQQBBIYChRFTUFJTF9SRVNVTFRfVU5LTk9XThAFQkVaQ2dpdGh1Yi5jb20vbWJyb3NlbmJlcmcvbm9kZWtlZXAvaW50ZXJuYWwvZ2VuL25vZGVrZWVwL3YxO25vZGVrZWVwdjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
 
 /**
  * MailServer sends the emails of Nodekeep and of the apps.
@@ -254,38 +254,33 @@ export type GetEmailResponse = Message<"nodekeep.v1.GetEmailResponse"> & {
   server?: MailServer | undefined;
 
   /**
-   * @generated from field: bool has_password = 2;
-   */
-  hasPassword: boolean;
-
-  /**
-   * @generated from field: nodekeep.v1.EmailLimit limit = 3;
+   * @generated from field: nodekeep.v1.EmailLimit limit = 2;
    */
   limit?: EmailLimit | undefined;
 
   /**
    * The apps that can send emails, or may be able to.
    *
-   * @generated from field: repeated nodekeep.v1.EmailApp apps = 4;
+   * @generated from field: repeated nodekeep.v1.EmailApp apps = 3;
    */
   apps: EmailApp[];
 
   /**
    * Where apps reach Nodekeep, for those in which somebody enters it.
    *
-   * @generated from field: string relay_host = 5;
+   * @generated from field: string relay_host = 4;
    */
   relayHost: string;
 
   /**
-   * @generated from field: int32 relay_port = 6;
+   * @generated from field: int32 relay_port = 5;
    */
   relayPort: number;
 
   /**
    * Why apps cannot reach it. Empty if they can.
    *
-   * @generated from field: string problem = 7;
+   * @generated from field: string problem = 6;
    */
   problem: string;
 };
@@ -397,7 +392,7 @@ export type Email = Message<"nodekeep.v1.Email"> & {
   result: EmailResult;
 
   /**
-   * Why nobody has it. Empty if there is no problem.
+   * Why nobody has it, or why that is not known. Empty if there is no problem.
    *
    * @generated from field: string problem = 4;
    */
@@ -481,6 +476,13 @@ export enum EmailResult {
    * @generated from enum value: EMAIL_RESULT_LIMITED = 4;
    */
   LIMITED = 4,
+
+  /**
+   * The mail server may have it, but has not said so.
+   *
+   * @generated from enum value: EMAIL_RESULT_UNKNOWN = 5;
+   */
+  UNKNOWN = 5,
 }
 
 /**

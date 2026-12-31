@@ -2,11 +2,14 @@ package stack
 
 import (
 	"errors"
+	"io"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -152,7 +155,7 @@ func TestMailServer(t *testing.T) {
 	if len(mails) != 2 || mails[0].From != fake.MailUser || mails[1].From != "nodekeep@home.example.dev" || !slices.Equal(mails[1].To, []string{fake.Alex.Email}) {
 		t.Errorf("the mail server has %v", mails)
 	}
-	if got := b.email(); got.GetServer().GetHost() != fake.MailHost || !got.GetHasPassword() || got.GetLimit().GetEmails() != 100 || got.GetProblem() != "" {
+	if got := b.email(); got.GetServer().GetHost() != fake.MailHost || got.GetLimit().GetEmails() != 100 || got.GetProblem() != "" {
 		t.Errorf("email = %v", got)
 	}
 	b.refused(setMailServer("", nil))
@@ -247,7 +250,7 @@ func TestAppEmail(t *testing.T) {
 	if err := s.SendAs("photos-web", "photos", first, "sam@example.com", "robin@example.com"); err != nil {
 		t.Fatal(err)
 	}
-	if mails := s.Mail.Read(); len(mails) != 1 || mails[0].From != "photos@home.example.dev" || len(mails[0].To) != 2 || !strings.Contains(mails[0].Text, "From: \"Boss\" <photos@home.example.dev>\r\n") || strings.Contains(mails[0].Text, "boss@") {
+	if mails := s.Mail.Read(); len(mails) != 1 || mails[0].From != "photos@home.example.dev" || len(mails[0].To) != 2 || !strings.Contains(mails[0].Text, "From: \"Boss via Photos\" <photos@home.example.dev>\r\n") || strings.Contains(mails[0].Text, "boss@") {
 		t.Errorf("the mail server has %v", mails)
 	}
 	emails := b.emailsOf("photos")
@@ -417,10 +420,21 @@ func TestTestAppEmail(t *testing.T) {
 	s.Mail.Answer("550 5.7.1 spam")
 	fails("The mail server smtp.example.com has refused the email: 550 5.7.1 spam.")
 	s.Mail.Answer("")
-	s.Engine.Find("photos-web").Labels = nil
-	fails("photos-web has not started with the password")
+	web := s.Engine.Find("photos-web")
+	web.Environment["SMTP_HOST"] = "172.30.0.1" // Somebody has changed the network of Docker since then.
+	fails("photos-web has not started with the settings of today")
+	b.must(setEmails("photos", false))
+	b.must(setEmails("photos", true, photosEmail()...))
+	b.must(testEmail("photos"))
+	s.Mail.Read()
 	s.Engine.Find("photos-web").Running = false
 	fails("Photos does not run")
+
+	// Nobody knows what somebody has entered in an app without variables.
+	b.must(setEmails("recipes", true))
+	if run := b.must(testEmail("recipes")); !strings.Contains(run.GetSummary(), "Send one from there too.") {
+		t.Errorf("run = %v", run)
+	}
 }
 
 // TestRelayAddressIsTaken says so instead of an app that waits for its emails.
@@ -440,6 +454,140 @@ func TestRelayAddressIsTaken(t *testing.T) {
 	s.relay.Busy(false)
 	b.eventually("the relay works", func() bool { return b.email().GetProblem() == "" })
 	checkEmails(t, s)
+}
+
+// TestRelayAddressIsTakenLater checks that everything can change that needs no relay.
+func TestRelayAddressIsTakenLater(t *testing.T) {
+	s, b := mailing(t)
+	b.must(setEmails("recipes", true))
+	s.relay.Busy(true)
+	s.restart(t)
+	b.eventually("the page says so", func() bool { return strings.Contains(b.email().GetProblem(), "172.17.0.1:5587") })
+	b.must(setEmailLimit(5))
+	b.must(setMailServer("", func(server *nodekeepv1.MailServer) { server.Port = 465 }))
+	b.must(setEmails("photos", true, photosEmail()[:4]...))
+	b.must(setEmails("photos", false))
+	if b.emailApp("photos").GetOn() || !b.emailApp("recipes").GetOn() {
+		t.Errorf("apps = %v", b.email().GetApps())
+	}
+	if run, _ := b.apply(setEmails("photos", true, photosEmail()...)); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || !strings.Contains(run.GetSummary(), "172.17.0.1:5587") || strings.Contains(run.GetSummary(), "taken back completely") {
+		t.Errorf("run = %v", run)
+	}
+}
+
+// TestEmailsOfARenamedService says why an app cannot send any more.
+func TestEmailsOfARenamedService(t *testing.T) {
+	_, b := mailing(t)
+	app := b.app("photos")
+	compose := strings.NewReplacer("  web:\n", "  server:\n", "    image: ghcr.io/example/photos:2.4.0\n", "    image: ghcr.io/example/photos:2.4.0\n    container_name: photos-web\n").Replace(app.GetCompose())
+	plan := b.plan(editApp(app, compose))
+	if warnings := strings.Join(plan.GetWarnings(), " "); !strings.Contains(warnings, "variables for emails of web") {
+		t.Fatalf("warnings = %q", warnings)
+	}
+	b.finish(plan)
+	if run, _ := b.apply(testEmail("photos")); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || !strings.Contains(run.GetSummary(), "no service web any more") {
+		t.Errorf("run = %v", run)
+	}
+	variables := photosEmail()
+	for _, variable := range variables {
+		variable.Service = "server"
+	}
+	b.must(setEmails("photos", true, variables...))
+	b.must(testEmail("photos"))
+}
+
+// TestEmailThatNobodyConfirms counts an email that the mail server may have.
+func TestEmailThatNobodyConfirms(t *testing.T) {
+	s, b := mailing(t)
+	password := checkEmails(t, s)
+	b.must(setEmailLimit(2))
+	s.Mail.Silent(true)
+	answer := make(chan error, 1)
+	go func() { answer <- s.SendAs("photos-web", "photos", password, "sam@example.com") }()
+	b.eventually("the mail server has it", func() bool { return len(s.Mail.Read()) == 1 })
+	s.restart(t)
+	s.Mail.Silent(false)
+	if err := <-answer; err == nil {
+		t.Error("the app takes it for sent")
+	}
+	b.eventually("the relay is back", func() bool { conn, err := s.DialRelay("photos-web"); return err == nil && conn.Close() == nil })
+	if last := b.emailApp("photos").GetLast(); last.GetResult() != nodekeepv1.EmailResult_EMAIL_RESULT_UNKNOWN || last.GetProblem() == "" {
+		t.Errorf("last = %v", last)
+	}
+	if err := s.SendAs("photos-web", "photos", password, "sam@example.com"); err == nil || !strings.Contains(err.Error(), "may send 2 emails a day") {
+		t.Errorf("one more: %v", err)
+	}
+}
+
+// TestStrangersAtTheRelay checks that nobody can keep the agent busy with questions to Docker.
+func TestStrangersAtTheRelay(t *testing.T) {
+	s, _ := mailing(t)
+	password := checkEmails(t, s)
+	var lists atomic.Int32
+	s.life.onEvent(func(event string) error {
+		if strings.HasPrefix(event, "docker GET /") && strings.HasSuffix(event, "/containers/json") {
+			lists.Add(1)
+		}
+		return nil
+	})
+	began := time.Now()
+	var strangers sync.WaitGroup
+	for i := range 30 {
+		strangers.Go(func() {
+			for range 10 {
+				conn, err := s.dialRelay(netip.AddrFrom4([4]byte{172, 30, 0, byte(i)}))
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				_, _ = io.Copy(io.Discard, conn)
+				_ = conn.Close()
+			}
+		})
+	}
+	if err := s.SendAs("photos-web", "photos", password, "sam@example.com"); err != nil {
+		t.Errorf("Photos: %v", err)
+	}
+	strangers.Wait()
+	// Others ask Docker too.
+	if most := 10 + 10*int32(time.Since(began).Seconds()); lists.Load() > most {
+		t.Errorf("the agent has asked Docker %d times in %s", lists.Load(), time.Since(began))
+	}
+}
+
+// TestEmailsOfForgejo turns them off in its data too, where the image has written the variables.
+func TestEmailsOfForgejo(t *testing.T) {
+	s, b := admin(t)
+	connectRegistry(s)
+	b.must(setMailServer(fake.MailPassword, nil))
+	app := draftOfTemplate(t, b, "forgejo").GetApp()
+	b.must(addApp(&nodekeepv1.AddApp{Name: app.GetName(), Title: app.GetTitle(), Compose: app.GetCompose(), Template: "forgejo", Callbacks: app.GetSignOn().GetCallbacks(), Route: app.GetRoutes()[0]}))
+	check := func(enabled string, password bool) {
+		t.Helper()
+		got := s.Engine.Find("forgejo").Environment
+		if value, ok := got["FORGEJO__mailer__PASSWD"]; got["FORGEJO__mailer__ENABLED"] != enabled || ok != (enabled != "") || (value != "") != password {
+			t.Errorf("Forgejo has %v", got)
+		}
+	}
+	check("", false) // Somebody can have settings in its data already.
+	b.must(setEmails("forgejo", true, b.emailApp("forgejo").GetVariables()...))
+	check("true", true)
+	plan := b.plan(setEmails("forgejo", false))
+	if !slices.ContainsFunc(plan.GetDifferences(), func(d *nodekeepv1.Difference) bool {
+		return d.GetLabel() == "FORGEJO__mailer__ENABLED" && d.GetBefore() == "true" && d.GetAfter() == "false"
+	}) {
+		t.Errorf("differences = %v", plan.GetDifferences())
+	}
+	off := b.finish(plan)
+	check("false", false)
+	b.undo(off)
+	check("true", true)
+
+	// What the user has written into the Compose file comes first.
+	b.must(setEmails("forgejo", false))
+	app = b.app("forgejo")
+	b.must(editApp(app, strings.Replace(app.GetCompose(), "    environment:\n", "    environment:\n      FORGEJO__mailer__ENABLED: \"true\"\n", 1)))
+	check("true", false)
 }
 
 // TestAppEmailThatFails takes everything back if the app does not start.

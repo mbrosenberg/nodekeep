@@ -14,6 +14,7 @@ import (
 	"net/mail"
 	"net/smtp"
 	"net/textproto"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -27,8 +28,15 @@ import (
 const (
 	// tlsPort is where a server expects TLS from the first byte on.
 	tlsPort = 465
+	// greeting is how long the server may take until it knows from whom an email is and who gets it.
+	greeting = 30 * time.Second
 	// sending bounds the time for one email, whatever its size.
 	sending = 10 * time.Minute
+	// answering is how long the server may take after that to say whether it has the email. This
+	// begins anew, so that no app decides when it ends.
+	answering = 5 * time.Minute
+	// sendingOwn bounds the time for an email that Nodekeep has written, with all of that.
+	sendingOwn = time.Minute
 )
 
 // Server is the mail server of the user.
@@ -58,7 +66,9 @@ func (s Server) Check() error {
 type Problem struct {
 	// Final tells that the same email has no better chance later.
 	Final bool
-	err   error
+	// Unsure tells that the server may have the email all the same.
+	Unsure bool
+	err    error
 }
 
 func (p *Problem) Error() string { return p.err.Error() }
@@ -86,44 +96,52 @@ type Handover struct {
 		Close() error
 	}
 	stop func() bool
-	end  context.CancelFunc
 }
 
 // Open signs in to the server, and tells it from whom an email is and who gets it. A server that
 // does not accept one of them gets nothing.
 func (s Sender) Open(ctx context.Context, server Server, password, from string, to []string) (*Handover, error) {
-	ctx, end := context.WithTimeout(ctx, sending)
-	conn, err := s.Dial(ctx, "tcp", net.JoinHostPort(server.Host, strconv.Itoa(server.Port)))
+	limit := time.Now().Add(greeting)
+	dialing, end := context.WithDeadline(ctx, limit)
+	defer end()
+	conn, err := s.Dial(dialing, "tcp", net.JoinHostPort(server.Host, strconv.Itoa(server.Port)))
 	if err != nil {
-		end()
-		return nil, Refuse(false, "The mail server "+server.Host+" does not answer.")
+		return nil, noAnswer(server.Host)
 	}
+	_ = conn.SetDeadline(limit)
 	config := &tls.Config{MinVersion: tls.VersionTLS12}
 	if s.TLS != nil {
 		config = s.TLS.Clone()
 	}
 	config.ServerName = server.Host
-	h := &Handover{host: server.Host, conn: conn, end: end, stop: context.AfterFunc(ctx, func() { _ = conn.Close() })}
+	h := &Handover{host: server.Host, conn: conn, stop: context.AfterFunc(ctx, func() { _ = conn.Close() })}
 	if server.Port == tlsPort {
 		h.conn = tls.Client(conn, config)
 	}
 	if err := h.greet(server, config, password); err != nil {
-		h.Abort()
+		h.Abort(err)
 		// What is wrong with the account or the connection is not the fault of the email.
 		return nil, h.explain(err, false)
 	}
 	if err := h.address(from, to); err != nil {
-		h.Abort()
+		h.Abort(err)
 		return nil, h.explain(err, true)
 	}
+	h.allow(sending)
 	return h, nil
 }
+
+// allow sets how long the server may take from now on.
+func (h *Handover) allow(limit time.Duration) { _ = h.conn.SetDeadline(time.Now().Add(limit)) }
 
 func (h *Handover) greet(server Server, config *tls.Config, password string) (err error) {
 	if h.client, err = smtp.NewClient(h.conn, server.Host); err != nil {
 		return err
 	}
 	if server.Port != tlsPort {
+		if err := h.client.Hello("localhost"); err != nil { // Extension would hide what is wrong.
+			return err
+		}
 		if ok, _ := h.client.Extension("STARTTLS"); !ok {
 			return fault.Newf("The mail server %s offers no encryption at port %d.", server.Host, server.Port)
 		}
@@ -134,10 +152,12 @@ func (h *Handover) greet(server Server, config *tls.Config, password string) (er
 	if server.User == "" {
 		return nil
 	}
-	if err := h.client.Auth(smtp.PlainAuth("", server.User, password, server.Host)); err != nil {
+	err = h.client.Auth(smtp.PlainAuth("", server.User, password, server.Host))
+	var answer *textproto.Error
+	if errors.As(err, &answer) {
 		return fault.Newf("The mail server %s does not accept the user and the password.", server.Host)
 	}
-	return nil
+	return err
 }
 
 func (h *Handover) address(from string, to []string) error {
@@ -170,23 +190,34 @@ func (h *Handover) Write(part []byte) (int, error) {
 
 // Close ends the email. Without an error, the server has it.
 func (h *Handover) Close() error {
-	defer h.Abort()
+	defer h.Abort(nil)
 	if h.body == nil {
 		return Refuse(true, "The email is empty.")
 	}
-	if err := h.body.Close(); err != nil {
+	h.allow(answering)
+	err := h.body.Close()
+	var answer *textproto.Error
+	switch {
+	case err == nil:
+		// The server has the email, whatever it says to that.
+		h.allow(time.Second)
+		_ = h.client.Quit()
+		return nil
+	case errors.As(err, &answer):
 		return h.explain(err, true)
+	default:
+		return &Problem{Unsure: true, err: fault.Newf("The mail server %s has not said whether it has the email.", h.host)}
 	}
-	// The server has the email, whatever it says to that.
-	_ = h.client.Quit()
-	return nil
 }
 
 // Abort ends the connection. The server forgets an email whose end it has not seen.
-func (h *Handover) Abort() {
+func (h *Handover) Abort(error) {
 	h.stop()
 	_ = h.conn.Close()
-	h.end()
+}
+
+func noAnswer(host string) error {
+	return Refuse(false, "The mail server "+host+" does not answer.")
 }
 
 // explain makes an error of a mail server fit for the user. final tells whether the server has
@@ -200,6 +231,9 @@ func (h *Handover) explain(err error, final bool) error {
 	if errors.As(err, &certificate) {
 		return Refuse(false, "The certificate of the mail server "+h.host+" is not valid.")
 	}
+	if errors.Is(err, os.ErrDeadlineExceeded) {
+		return noAnswer(h.host)
+	}
 	var answer *textproto.Error
 	if !errors.As(err, &answer) {
 		return Refuse(false, "The connection to the mail server "+h.host+" has ended too early.")
@@ -210,24 +244,30 @@ func (h *Handover) explain(err error, final bool) error {
 
 // Send sends an email that Nodekeep has written.
 func (s Sender) Send(ctx context.Context, server Server, password, to, subject, body string) error {
+	ctx, end := context.WithTimeout(ctx, sendingOwn)
+	defer end()
 	h, err := s.Open(ctx, server, password, server.From, []string{to})
 	if err != nil {
 		return err
 	}
-	if _, err := h.Write(compose(server.From, to, subject, body, time.Now())); err != nil {
-		h.Abort()
-		return err
-	}
-	return h.Close()
+	return Deliver(h, mail.Address{Name: "Nodekeep", Address: server.From}, to, subject, body)
 }
 
-// compose returns an email from Nodekeep.
-func compose(from, to, subject, body string, at time.Time) []byte {
+// Deliver writes an email that is on its way to the mail server, and ends it.
+func Deliver(transfer Transfer, from mail.Address, to, subject, body string) error {
+	if _, err := transfer.Write(compose(from, to, subject, body, time.Now())); err != nil {
+		transfer.Abort(err)
+		return err
+	}
+	return transfer.Close()
+}
+
+func compose(from mail.Address, to, subject, body string, at time.Time) []byte {
 	var out strings.Builder
 	for _, header := range [][2]string{
-		{"From", (&mail.Address{Name: "Nodekeep", Address: from}).String()}, {"To", (&mail.Address{Address: to}).String()},
+		{"From", from.String()}, {"To", (&mail.Address{Address: to}).String()},
 		{"Subject", mime.QEncoding.Encode("utf-8", oneLine(subject))}, {"Date", at.Format(time.RFC1123Z)},
-		{"Message-ID", messageID(from)},
+		{"Message-ID", messageID(from.Address)},
 		{"MIME-Version", "1.0"}, {"Content-Type", "text/plain; charset=utf-8"}, {"Content-Transfer-Encoding", "quoted-printable"},
 		{"Auto-Submitted", "auto-generated"},
 	} {

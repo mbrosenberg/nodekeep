@@ -22,12 +22,13 @@ import (
 )
 
 const (
-	// factRelay is the address at which the apps find the relay for their emails.
-	factRelay = "relay"
 	// commonNetwork is the one that every Docker has, and whose address every container reaches.
 	commonNetwork = "bridge"
 	// usualAddress is that of the node in the common network, unless somebody has changed it.
 	usualAddress = "172.17.0.1"
+	// lookTime is how long the agent knows which app has which address. Whoever connects with the relay
+	// can make it look, so it does not do that more often.
+	lookTime = time.Second
 	// recordTime is how long the agent may take to store what has become of an email.
 	recordTime = 10 * time.Second
 )
@@ -38,7 +39,8 @@ type relayState struct {
 	// change is locked while it starts or stops.
 	change sync.Mutex
 	// begun tells that the agent has dealt with the emails that were on their way when it ended.
-	begun bool
+	begun  bool
+	places appPlaces
 
 	mu sync.Mutex
 	// at is where it listens. It is not valid while it does not.
@@ -88,7 +90,6 @@ func (s *service) HoldEmail(ctx context.Context) error {
 	before := s.relay.address()
 	if len(senders) == 0 || settings.Email == nil {
 		s.relay.stop()
-		err = nil
 	} else {
 		err = s.startRelay(ctx)
 	}
@@ -113,9 +114,6 @@ func (s *service) startRelay(ctx context.Context) error {
 		return nil
 	}
 	s.relay.stop()
-	if err := s.Store.SaveFact(ctx, factRelay, nodeTarget, address); err != nil {
-		return err
-	}
 	listener, err := s.ListenEmail(ctx, address)
 	if err != nil {
 		return fault.Newf("Nodekeep cannot take emails from apps at %s, because something else uses this port or address: %w", address, err)
@@ -144,8 +142,8 @@ func (s *service) startRelay(ctx context.Context) error {
 func (s *service) relayAddress(ctx context.Context) (netip.AddrPort, error) {
 	networks, err := s.Docker.Networks(ctx)
 	if err != nil {
-		if known, unknown := store.Fact[netip.AddrPort](ctx, s.Store, factRelay, nodeTarget); unknown == nil {
-			return known, nil // Docker can start later than the agent.
+		if now := s.relay.address(); now.IsValid() {
+			return now, nil // Docker may answer again before anybody notices.
 		}
 		return netip.AddrPort{}, err
 	}
@@ -178,8 +176,43 @@ func (s *service) emailAccess(ctx context.Context, app string) (platform.EmailAc
 // mailroom takes the emails of the apps from the relay.
 type mailroom struct{ *service }
 
+// appPlaces are the addresses of the apps that may send.
+type appPlaces struct {
+	mu   sync.Mutex
+	apps map[netip.Addr][]string
+	// at is when the agent began to look.
+	at time.Time
+}
+
 // Near returns the apps that may send and that have a container with this address.
 func (m mailroom) Near(ctx context.Context, address netip.Addr) ([]string, error) {
+	places := &m.relay.places
+	for came := time.Now(); ; {
+		places.mu.Lock()
+		if now := time.Now(); now.Sub(places.at) >= lookTime {
+			apps, err := m.look(ctx)
+			if err != nil {
+				places.mu.Unlock()
+				return nil, err
+			}
+			places.at, places.apps = now, apps
+		}
+		near, at := places.apps[address], places.at
+		places.mu.Unlock()
+		if len(near) > 0 || !at.Before(came) {
+			return near, nil
+		}
+		// The container can be newer than what the agent knows.
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(time.Until(at.Add(lookTime))):
+		}
+	}
+}
+
+// look returns the apps that may send, by the addresses from which their connections come.
+func (m mailroom) look(ctx context.Context) (map[netip.Addr][]string, error) {
 	senders, err := m.Platform.Emails(ctx)
 	if err != nil {
 		return nil, err
@@ -188,24 +221,29 @@ func (m mailroom) Near(ctx context.Context, address netip.Addr) ([]string, error
 	if err != nil {
 		return nil, err
 	}
-	var near []string
+	apps := map[netip.Addr][]string{}
 	for _, container := range containers {
-		if _, ok := senders[container.Stack]; ok && !slices.Contains(near, container.Stack) && m.uses(container, containers, address) {
-			near = append(near, container.Stack)
+		app := container.Stack
+		if _, ok := senders[app]; !ok {
+			continue
+		}
+		if i := slices.IndexFunc(containers, func(other docker.Container) bool { return container.NetworkOf != "" && other.ID == container.NetworkOf }); i >= 0 {
+			container = containers[i]
+		}
+		var addresses []netip.Addr
+		if container.HostNetwork {
+			addresses = append(addresses, m.relay.address().Addr())
+		}
+		for _, attachment := range container.Networks {
+			addresses = append(addresses, attachment.Addresses...)
+		}
+		for _, address := range addresses {
+			if !slices.Contains(apps[address], app) {
+				apps[address] = append(apps[address], app)
+			}
 		}
 	}
-	return near, nil
-}
-
-// uses reports whether the connections of a container come from an address.
-func (m mailroom) uses(container docker.Container, all []docker.Container, address netip.Addr) bool {
-	if i := slices.IndexFunc(all, func(other docker.Container) bool { return container.NetworkOf != "" && other.ID == container.NetworkOf }); i >= 0 {
-		container = all[i]
-	}
-	if container.HostNetwork {
-		return address == m.relay.address().Addr()
-	}
-	return slices.ContainsFunc(container.Networks, func(a docker.Attachment) bool { return slices.Contains(a.Addresses, address) })
+	return apps, nil
 }
 
 // Password returns the password of an app. It is empty if the app may not send.
@@ -240,8 +278,10 @@ func (m mailroom) Open(ctx context.Context, envelope email.Envelope) (email.Tran
 	id, err := m.Store.BeginEmail(ctx, envelope.App, len(envelope.To), limit, time.Now())
 	switch {
 	case errors.Is(err, store.ErrEmailLimit):
-		m.alarm()
-		m.Events.Publish(nodekeepv1.Topic_TOPIC_SETTINGS)
+		if id != 0 { // The user hears of the first one only.
+			m.alarm()
+			m.Events.Publish(nodekeepv1.Topic_TOPIC_SETTINGS)
+		}
 		return nil, "", "", email.Refuse(true, app.Title+" may send "+strconv.Itoa(limit)+" emails a day, and has sent them.")
 	case errors.Is(err, store.ErrEmailsFail):
 		return nil, "", "", email.Refuse(false, "Too many emails of "+app.Title+" have failed.")
@@ -265,6 +305,10 @@ func (m mailroom) endEmail(id int64, problem error) {
 	result, reason := store.EmailSent, ""
 	if problem != nil {
 		result, reason = store.EmailFailed, email.Anonymous(text.Sentence(problem.Error()))
+		var known *email.Problem
+		if errors.As(problem, &known) && known.Unsure {
+			result = store.EmailUnknown
+		}
 	}
 	if err := m.Store.EndEmail(ctx, id, result, reason); err != nil {
 		slog.Error("cannot store what has become of an email", "error", err)
@@ -286,7 +330,7 @@ func (t *transfer) Close() error {
 }
 
 func (t *transfer) Abort(reason error) {
-	t.Handover.Abort()
+	t.Handover.Abort(reason)
 	t.room.endEmail(t.id, reason)
 }
 

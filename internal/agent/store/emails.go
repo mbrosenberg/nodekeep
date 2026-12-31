@@ -12,6 +12,7 @@ import (
 const (
 	EmailSent    = "sent"
 	EmailFailed  = "failed"
+	EmailUnknown = "unknown"
 	EmailLimited = "limited"
 )
 
@@ -49,7 +50,8 @@ type Email struct {
 }
 
 // BeginEmail stores that an app sends an email, and returns its ID. It counts for the limit at
-// once, once for each recipient. A limit of 0 is none.
+// once, once for each recipient, unless it turns out that nobody has it. A limit of 0 is none. The
+// history has only the first email of a day above the limit, and the ID is 0 for the others.
 func (s *Store) BeginEmail(ctx context.Context, app string, recipients, limit int, at time.Time) (int64, error) {
 	var id int64
 	var refused error
@@ -57,7 +59,7 @@ func (s *Store) BeginEmail(ctx context.Context, app string, recipients, limit in
 	err := write(ctx, s.db, func(tx *sql.Tx) error {
 		var failures, sent, limited int
 		if err := tx.QueryRowContext(ctx, `
-			SELECT COUNT(*) FILTER (WHERE result = 'failed' AND at > ?2), COALESCE(SUM(recipients) FILTER (WHERE result IN ('', 'sent')), 0), COUNT(*) FILTER (WHERE result = 'limited')
+			SELECT COUNT(*) FILTER (WHERE result IN ('failed', 'unknown') AND at > ?2), COALESCE(SUM(recipients) FILTER (WHERE result IN ('', 'sent', 'unknown')), 0), COUNT(*) FILTER (WHERE result = 'limited')
 			FROM emails WHERE app = ?1 AND at > ?3`, app, at.Add(-failureTime).UnixMicro(), day).Scan(&failures, &sent, &limited); err != nil {
 			return err
 		}
@@ -100,9 +102,10 @@ func (s *Store) EndEmail(ctx context.Context, id int64, result, problem string) 
 	return err
 }
 
-// EndEmails stores the same problem for all emails that are on their way.
+// EndEmails stores the same problem for all emails that are on their way. The mail server may have
+// them.
 func (s *Store) EndEmails(ctx context.Context, problem string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE emails SET result = 'failed', problem = ? WHERE result = ''`, problem)
+	_, err := s.db.ExecContext(ctx, `UPDATE emails SET result = 'unknown', problem = ? WHERE result = ''`, problem)
 	return err
 }
 

@@ -33,8 +33,11 @@ var (
 type data struct {
 	source *bufio.Reader
 	// begins tells that the next byte is the first one of a line.
-	begins  bool
-	left    int
+	begins bool
+	// halved tells that the last byte was a CR whose LF did not fit into the buffer of source.
+	halved bool
+	left   int
+	// pending is in the buffer of source, so it has to go before anything else is read.
 	pending []byte
 	ended   bool
 	refused error
@@ -46,24 +49,19 @@ func newData(source *bufio.Reader) *data {
 
 // Read returns the email without the additional dots. After the last line comes [io.EOF].
 func (d *data) Read(into []byte) (int, error) {
-	n := 0
-	for n < len(into) {
-		if len(d.pending) > 0 {
-			copied := copy(into[n:], d.pending)
-			d.pending, n = d.pending[copied:], n+copied
-			continue
-		}
-		if n > 0 && d.source.Buffered() == 0 {
-			return n, nil
-		}
+	for len(d.pending) == 0 {
 		if err := d.next(); err != nil {
-			return n, err
+			return 0, err
 		}
 	}
-	return n, nil
+	copied := copy(into, d.pending)
+	d.pending = d.pending[copied:]
+	return copied, nil
 }
 
-// next reads one byte, or the end of a line, into pending.
+var lineEnd = []byte("\r\n")
+
+// next reads a line, or a part of a long one, into pending.
 func (d *data) next() error {
 	if d.ended {
 		return io.EOF
@@ -71,47 +69,35 @@ func (d *data) next() error {
 	if d.refused != nil {
 		return d.refused
 	}
-	c, err := d.source.ReadByte()
-	if err != nil {
+	line, err := d.source.ReadSlice('\n')
+	if err != nil && !errors.Is(err, bufio.ErrBufferFull) {
 		return cut(err)
 	}
-	if d.begins && c == '.' {
-		d.begins = false
-		if c, err = d.source.ReadByte(); err != nil {
-			return cut(err)
-		}
-		if c == '\r' {
-			if c, err = d.source.ReadByte(); err != nil {
-				return cut(err)
-			}
-			if c == '\n' {
-				d.ended = true
-				return io.EOF
-			}
-			_ = d.source.UnreadByte()
-			return d.refuse(errLines)
+	begins, valid := d.begins, true
+	if d.halved {
+		if valid = line[0] == '\n'; valid {
+			line = lineEnd
 		}
 	}
-	d.begins = false
-	switch c {
-	case '\r':
-		if c, err = d.source.ReadByte(); err != nil {
-			return cut(err)
+	d.begins, d.halved = bytes.HasSuffix(line, lineEnd), line[len(line)-1] == '\r'
+	if begins && line[0] == '.' {
+		if line = line[1:]; bytes.Equal(line, lineEnd) {
+			d.ended = true
+			return io.EOF
 		}
-		if c != '\n' {
-			_ = d.source.UnreadByte()
-			return d.refuse(errLines)
-		}
-		d.begins, d.pending = true, []byte("\r\n")
-	case '\n', 0:
+	}
+	text := bytes.TrimSuffix(line, lineEnd)
+	if d.halved {
+		text = line[:len(line)-1]
+		line = text
+	}
+	if !valid || bytes.ContainsAny(text, "\r\n\x00") {
 		return d.refuse(errLines)
-	default:
-		d.pending = append(d.pending[:0], c)
 	}
-	if d.left -= len(d.pending); d.left < 0 {
-		d.pending = nil
+	if d.left -= len(line); d.left < 0 {
 		return d.refuse(errSize)
 	}
+	d.pending = line
 	return nil
 }
 
@@ -128,8 +114,11 @@ func (d *data) skip() error {
 	}
 	const end = "\r\n.\r\n"
 	matched := 0
-	if d.begins {
+	switch {
+	case d.begins:
 		matched = 2
+	case d.halved:
+		matched = 1
 	}
 	for range 4 * maxSize {
 		c, err := d.source.ReadByte()
@@ -167,22 +156,25 @@ func dropped(name string) bool {
 	return strings.HasPrefix(name, "resent-")
 }
 
-// rewrite copies an email, with another sender. The name of the sender stays, and is title if
-// there is none.
+// rewrite copies an email, with another sender. title is that of the app.
 func rewrite(to io.Writer, from io.Reader, sender, title string, at time.Time) error {
 	reader := bufio.NewReader(from)
 	var kept bytes.Buffer
-	var name string
+	var line []byte
 	seen, keep, size := map[string]bool{}, false, 0
 	var author strings.Builder
 	reading := ""
 	for {
-		line, err := reader.ReadBytes('\n')
-		if err != nil && !errors.Is(err, io.EOF) {
-			return err
-		}
-		if size += len(line); size > maxHeader {
-			return errHeader
+		line = line[:0]
+		for whole := false; !whole; {
+			part, err := reader.ReadSlice('\n')
+			if whole = !errors.Is(err, bufio.ErrBufferFull); whole && err != nil && !errors.Is(err, io.EOF) {
+				return err
+			}
+			if size += len(part); size > maxHeader {
+				return errHeader
+			}
+			line = append(line, part...)
 		}
 		if len(line) == 0 || string(line) == "\r\n" {
 			break // The end of the header, or of an email without a text.
@@ -213,10 +205,7 @@ func rewrite(to io.Writer, from io.Reader, sender, title string, at time.Time) e
 		return errHeader
 	}
 	_, value, _ := strings.Cut(author.String(), ":")
-	if name = authorName(value); name == "" {
-		name = title
-	}
-	added := "From: " + (&mail.Address{Name: name, Address: sender}).String() + "\r\n"
+	added := "From: " + (&mail.Address{Name: senderName(authorName(value), title), Address: sender}).String() + "\r\n"
 	if !seen["date"] {
 		added += "Date: " + at.Format(time.RFC1123Z) + "\r\n"
 	}
@@ -242,6 +231,15 @@ func validField(name string) bool {
 		}
 	}
 	return true
+}
+
+// senderName returns the name that the reader sees. It always says which app has sent the email.
+// Otherwise an app could write one that looks like a message of Nodekeep, or like one of another app.
+func senderName(author, title string) string {
+	if author == "" || strings.EqualFold(author, title) {
+		return title
+	}
+	return author + " via " + title
 }
 
 // authorName returns the name in a field From. It is empty if there is none, or if it is an

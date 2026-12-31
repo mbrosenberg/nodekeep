@@ -147,25 +147,18 @@ func (s *service) planSignOn(user store.User, a *signingApp, title string, signO
 // ID knows, and what the app has started with must fit each other.
 func (s *service) signOnGuard(a *signingApp) func(context.Context) (*nodekeepv1.Change, error) {
 	signOn := int32(a.saved) //nolint:gosec // It counts up from one.
-	var secrets, access *int32
-	guard := s.repairer(a.name).guard(func(repair *nodekeepv1.RepairWorkload) {
-		repair.SignOn, repair.Secrets, repair.Access = &signOn, secrets, access
+	var access *int32
+	guard := s.repairer(a.name).guardWithSecrets(func(repair *nodekeepv1.RepairWorkload) {
+		repair.SignOn, repair.Access = &signOn, access
 	})
 	return func(ctx context.Context) (*nodekeepv1.Change, error) {
-		if secrets == nil { // Before the first step, they are those of before.
-			version, err := s.secretsVersion(ctx, a.name)
+		if access == nil && len(a.access.Services) > 0 { // Before the first step, it is that of before.
+			_, saved, err := store.Load[platform.Access](ctx, s.Store, platform.KindAccess, a.name)
 			if err != nil {
 				return nil, err
 			}
-			if len(a.access.Services) > 0 {
-				_, saved, err := store.Load[platform.Access](ctx, s.Store, platform.KindAccess, a.name)
-				if err != nil {
-					return nil, err
-				}
-				number := int32(saved) //nolint:gosec // It counts up from one.
-				access = &number
-			}
-			secrets = version
+			number := int32(saved) //nolint:gosec // It counts up from one.
+			access = &number
 		}
 		return guard(ctx)
 	}

@@ -34,12 +34,14 @@ func TestEmails(t *testing.T) {
 		{1, 23 * time.Hour, EmailSent, ErrEmailLimit},
 		{6, 24 * time.Hour, EmailSent, nil}, // The first one is a day old.
 		{1, 25 * time.Hour, EmailSent, ErrEmailLimit},
+		{3, 27 * time.Hour, EmailUnknown, nil}, // The mail server may have it.
+		{2, 28 * time.Hour, EmailSent, ErrEmailLimit},
 	} {
 		if err := send("photos", step.recipients, 10, start.Add(step.after), step.result); !errors.Is(err, step.want) {
 			t.Fatalf("after %s: %v", step.after, err)
 		}
 	}
-	if err := send("photos", 50, 0, start.Add(26*time.Hour), EmailSent); err != nil {
+	if err := send("photos", 50, 0, start.Add(29*time.Hour), EmailSent); err != nil {
 		t.Errorf("without a limit: %v", err)
 	}
 	if err := send("wiki", 10, 10, start.Add(3*time.Hour), EmailSent); err != nil {
@@ -47,14 +49,14 @@ func TestEmails(t *testing.T) {
 	}
 	// There is one entry for the limit in a day, however often the app tries.
 	limited, err := store.LimitedEmails(ctx, start.Add(26*time.Hour))
-	if err != nil || len(limited) != 1 || !limited[0].At.Equal(start.Add(3*time.Hour)) {
+	if err != nil || len(limited) != 2 || !limited[0].At.Equal(start.Add(3*time.Hour)) || !limited[1].At.Equal(start.Add(28*time.Hour)) {
 		t.Errorf("limited: %+v, %v", limited, err)
 	}
 	if err := store.EndEmails(ctx, "Nodekeep has restarted."); err != nil {
 		t.Fatal(err)
 	}
 	emails, err := store.Emails(ctx, "photos", 100)
-	if err != nil || len(emails) != 7 || emails[0].Recipients != 50 || emails[4].Result != EmailFailed || emails[4].Problem == "" {
+	if err != nil || len(emails) != 9 || emails[0].Recipients != 50 || emails[6].Result != EmailUnknown || emails[6].Problem == "" {
 		t.Errorf("emails: %+v, %v", emails, err)
 	}
 	if last, err := store.LastEmails(ctx); err != nil || len(last) != 2 {

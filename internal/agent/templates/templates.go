@@ -53,6 +53,9 @@ type Email struct {
 	Text string
 	// Variables are what each service needs, with the placeholders of [platform.EmailAccess].
 	Variables map[string]map[string]string
+	// Off are what each service needs after somebody has turned its emails off. There are none unless
+	// the app keeps the variables of before in its data.
+	Off map[string]map[string]string
 	// Where says in a sentence where somebody enters the values in the app, if they cannot be
 	// variables.
 	Where string

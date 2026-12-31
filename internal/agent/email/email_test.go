@@ -1,12 +1,17 @@
 package email_test
 
 import (
+	"context"
+	"errors"
 	"io"
 	"mime"
 	"mime/quotedprintable"
+	"net"
 	"net/mail"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/email"
 	"github.com/mbrosenberg/nodekeep/test/fake"
@@ -58,6 +63,97 @@ func TestSend(t *testing.T) {
 			}
 		})
 	}
+}
+
+var theServer = email.Server{Host: fake.MailHost, Port: 465, User: fake.MailUser, From: "node@example.com"}
+
+// TestServerWithoutAnAnswer does not let an app or a test wait for minutes.
+func TestServerWithoutAnAnswer(t *testing.T) {
+	for name, says := range map[string]string{"nothing": "", "only a greeting": "220 smtp.example.com\r\n"} {
+		synctest.Test(t, func(t *testing.T) {
+			sender := email.Sender{Dial: func(context.Context, string, string) (net.Conn, error) {
+				here, there := net.Pipe()
+				go func() {
+					_, _ = io.WriteString(there, says)
+					_, _ = io.Copy(io.Discard, there)
+				}()
+				return here, nil
+			}}
+			server, began := theServer, time.Now()
+			server.Port = 2465
+			_, err := sender.Open(t.Context(), server, fake.MailPassword, server.From, []string{"alex@example.com"})
+			var problem *email.Problem
+			if !errors.As(err, &problem) || problem.Final || problem.Unsure || !strings.Contains(err.Error(), "does not answer") {
+				t.Errorf("%s: error = %v", name, err)
+			}
+			if took := time.Since(began); took > time.Minute {
+				t.Errorf("%s: it took %s", name, took)
+			}
+		})
+	}
+}
+
+// TestUnsure checks that nobody takes an email for lost that the server may have.
+func TestUnsure(t *testing.T) {
+	open := func(t *testing.T, ctx context.Context) (*fake.MailServer, *email.Handover) {
+		t.Helper()
+		theirs := fake.NewMailServer()
+		theirs.Silent(true)
+		h, err := (email.Sender{Dial: theirs.Dial, TLS: theirs.TLS}).Open(ctx, theServer, fake.MailPassword, "photos@example.com", []string{"alex@example.com"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(h, "Subject: a\r\n\r\nHello\r\n"); err != nil {
+			t.Fatal(err)
+		}
+		return theirs, h
+	}
+	check := func(t *testing.T, theirs *fake.MailServer, err error) {
+		t.Helper()
+		var problem *email.Problem
+		if !errors.As(err, &problem) || !problem.Unsure || problem.Final {
+			t.Errorf("error = %v", err)
+		}
+		if mails := theirs.Read(); len(mails) != 1 {
+			t.Errorf("the mail server has %v", mails)
+		}
+	}
+	t.Run("the server says nothing", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			theirs, h := open(t, t.Context())
+			// However late the app comes to the end, the server has the same time for its answer.
+			time.Sleep(10*time.Minute - time.Second)
+			began := time.Now()
+			err := h.Close()
+			check(t, theirs, err)
+			if took := time.Since(began); took < time.Minute {
+				t.Errorf("the server had %s", took)
+			}
+		})
+	})
+	t.Run("the agent ends", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, end := context.WithCancel(t.Context())
+			theirs, h := open(t, ctx)
+			time.AfterFunc(time.Second, end)
+			check(t, theirs, h.Close())
+		})
+	})
+	t.Run("the app is too slow", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			theirs, h := open(t, t.Context())
+			time.Sleep(11 * time.Minute)
+			_, err := h.Write(make([]byte, 1<<20))
+			var problem *email.Problem
+			if !errors.As(err, &problem) || problem.Unsure {
+				t.Errorf("error = %v", err)
+			}
+			h.Abort(err)
+			if mails := theirs.Read(); len(mails) != 0 {
+				t.Errorf("the mail server has %v", mails)
+			}
+		})
+	})
 }
 
 func or(value, other string) string {

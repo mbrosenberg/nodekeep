@@ -136,6 +136,13 @@ func checkTemplateEmail(t *testing.T, template templates.Template, file *File) {
 			}
 		}
 	}
+	for service, variables := range template.Email.Off {
+		for name, value := range variables {
+			if before, ok := template.Email.Variables[service][name]; !ok || value == before {
+				t.Errorf("%s of %s does not turn anything off", name, service)
+			}
+		}
+	}
 }
 
 // TestNewestImages checks which versions a template begins with.

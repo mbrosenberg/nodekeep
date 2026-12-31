@@ -76,6 +76,26 @@ func (r *repairer) guard(fill func(*nodekeepv1.RepairWorkload)) func(context.Con
 	}
 }
 
+// guardWithSecrets is guard for steps that change the secrets of the app too. The repair brings back
+// those that it had before the first step.
+func (r *repairer) guardWithSecrets(fill func(*nodekeepv1.RepairWorkload)) func(context.Context) (*nodekeepv1.Change, error) {
+	var secrets *int32
+	guard := r.guard(func(repair *nodekeepv1.RepairWorkload) {
+		repair.Secrets = secrets
+		fill(repair)
+	})
+	return func(ctx context.Context) (*nodekeepv1.Change, error) {
+		if secrets == nil {
+			version, err := r.s.secretsVersion(ctx, r.name)
+			if err != nil {
+				return nil, err
+			}
+			secrets = version
+		}
+		return guard(ctx)
+	}
+}
+
 // guardAll gives all steps of a plan the same guard. The change is complete after the last one.
 func guardAll(steps []change.Step, guard func(context.Context) (*nodekeepv1.Change, error)) {
 	for i := range steps {

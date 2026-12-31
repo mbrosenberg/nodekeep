@@ -70,15 +70,14 @@ message GetEmailRequest {}
 message GetEmailResponse {
   // Absent if there is none.
   MailServer server = 1;
-  bool has_password = 2;
-  EmailLimit limit = 3;
+  EmailLimit limit = 2;
   // The apps that can send emails, or may be able to.
-  repeated EmailApp apps = 4;
+  repeated EmailApp apps = 3;
   // Where apps reach Nodekeep, for those in which somebody enters it.
-  string relay_host = 5;
-  int32 relay_port = 6;
+  string relay_host = 4;
+  int32 relay_port = 5;
   // Why apps cannot reach it. Empty if they can.
-  string problem = 7;
+  string problem = 6;
 }
 
 // EmailApp is an app that can send emails.
@@ -111,6 +110,8 @@ enum EmailResult {
   EMAIL_RESULT_FAILED = 3;
   // The app had sent as many as it may. Those after the first one of a day are not in the list.
   EMAIL_RESULT_LIMITED = 4;
+  // The mail server may have it, but has not said so.
+  EMAIL_RESULT_UNKNOWN = 5;
 }
 
 // Email is an email that an app has sent.
@@ -118,7 +119,7 @@ message Email {
   google.protobuf.Timestamp time = 1;
   int32 recipients = 2;
   EmailResult result = 3;
-  // Why nobody has it. Empty if there is no problem.
+  // Why nobody has it, or why that is not known. Empty if there is no problem.
   string problem = 4;
 }
 

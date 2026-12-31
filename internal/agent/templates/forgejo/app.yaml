@@ -16,3 +16,8 @@ email:
       FORGEJO__mailer__USER: ${EMAIL_USER}
       FORGEJO__mailer__PASSWD: ${EMAIL_PASSWORD}
       FORGEJO__mailer__FROM: Forgejo <${EMAIL_FROM}>
+  # The image writes the variables into its file with the settings, and takes none out again.
+  off:
+    forgejo:
+      FORGEJO__mailer__ENABLED: "false"
+      FORGEJO__mailer__PASSWD: ""

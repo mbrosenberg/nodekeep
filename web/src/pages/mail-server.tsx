@@ -29,7 +29,7 @@ export function MailServerPage() {
   )
 }
 
-function MailServerForm({ email: { server, hasPassword } }: { email: GetEmailResponse }) {
+function MailServerForm({ email: { server } }: { email: GetEmailResponse }) {
   const { draft, change, savedBy } = useDraft('mail server', {
     host: server?.host ?? '',
     port: String(server?.port || 465),
@@ -46,7 +46,7 @@ function MailServerForm({ email: { server, hasPassword } }: { email: GetEmailRes
     event.preventDefault()
     propose.mutate({ case: 'setAppEmail', value: { part: { case: 'server', value: { server: { host, port: Number(port), user, from, appDomain: own ? appDomain : '' }, password: user ? password : '' } } } })
   }
-  const kept = hasPassword && host.trim() === server?.host && user.trim() === server.user
+  const kept = server?.user && host.trim() === server.host && user.trim() === server.user
   return (
     <form onSubmit={save} className="flex max-w-3xl flex-col gap-6">
       <Fields>

@@ -7,6 +7,7 @@ const words: Record<EmailResult, string> = {
   [EmailResult.HANDED_OVER]: 'handed over',
   [EmailResult.FAILED]: 'not sent',
   [EmailResult.LIMITED]: 'over the limit',
+  [EmailResult.UNKNOWN]: 'not confirmed',
 }
 
 /** Whether the mail server has an email of an app. Nobody knows what happens to it after that. */

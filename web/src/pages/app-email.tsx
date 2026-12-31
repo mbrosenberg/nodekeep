@@ -83,10 +83,16 @@ function Variables({ app }: { app: EmailApp }) {
     event.preventDefault()
     propose.mutate({ case: 'setAppEmail', value: { part: { case: 'app', value: { app: name, on: true, variables: services.flatMap((service) => variablesOfService(draft[service] ?? '', service)) } } } })
   }
-  const changed = services.some((service) => draft[service] !== start[service])
+  const gone = [...new Set(variables.map(({ service }) => service))].filter((service) => !services.includes(service))
+  const changed = gone.length > 0 || services.some((service) => draft[service] !== start[service])
   return (
     <Section title={where ? 'In the app' : 'Variables'} note={!where && 'the app gets them when it starts'}>
       <form onSubmit={save} className="flex flex-col gap-3">
+        {gone.length > 0 && (
+          <Note tone="high" title={`${title} has no service ${gone.join(', ')} any more`}>
+            Nobody gets the variables that it had. Enter them for another service.
+          </Note>
+        )}
         <p className="text-muted max-w-3xl font-sans">{adviceFor(app)}</p>
         {!where && (
           <Fields>
@@ -104,8 +110,8 @@ function Variables({ app }: { app: EmailApp }) {
 /** What stands for a value in a variable, and what somebody enters in an app without variables. */
 function Values({ email: { relayHost, relayPort }, app: { app, on, sender, where } }: { email: GetEmailResponse; app: EmailApp }) {
   const password = on ? (
-    <Link to="/secrets/edit" search={{ path: `apps/${app}`, name: 'EMAIL_PASSWORD' }} className="link">
-      EMAIL_PASSWORD
+    <Link to="/secrets/edit" search={{ path: `apps/${app}`, name: 'NODEKEEP_EMAIL_PASSWORD' }} className="link">
+      NODEKEEP_EMAIL_PASSWORD
     </Link>
   ) : (
     'A random one, as soon as the app may send'

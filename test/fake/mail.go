@@ -40,6 +40,7 @@ type MailServer struct {
 	certificate tls.Certificate
 	mu          sync.Mutex
 	down, plain bool
+	silent      bool
 	answer      string
 	mails       []Mail
 }
@@ -97,6 +98,13 @@ func (m *MailServer) Answer(answer string) {
 	m.answer = answer
 }
 
+// Silent tells whether it says nothing after the end of an email, although it takes it.
+func (m *MailServer) Silent(silent bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.silent = silent
+}
+
 // Read returns the emails since the last call.
 func (m *MailServer) Read() []Mail {
 	m.mu.Lock()
@@ -116,7 +124,7 @@ func (m *MailServer) serve(conn net.Conn, encrypted bool) {
 	say := func(lines ...string) { fmt.Fprint(conn, strings.Join(lines, "\r\n")+"\r\n") }
 	say("220 " + MailHost)
 	m.mu.Lock()
-	answer, plain := m.answer, m.plain
+	answer, plain, silent := m.answer, m.plain, m.silent
 	m.mu.Unlock()
 	var mail Mail
 	for signedIn := false; ; {
@@ -171,6 +179,10 @@ func (m *MailServer) serve(conn net.Conn, encrypted bool) {
 			m.mu.Lock()
 			m.mails = append(m.mails, mail)
 			m.mu.Unlock()
+			if silent {
+				_, _ = reader.ReadByte() // It ends when somebody hangs up.
+				return
+			}
 			say("250 ok")
 		case verb == "QUIT":
 			say("221 bye")

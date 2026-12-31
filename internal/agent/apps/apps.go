@@ -314,15 +314,9 @@ func (a *Apps) stack(ctx context.Context, name string, app App) (stack compose.S
 	if err != nil {
 		return stack, definition, nil, err
 	}
-	email, _, err := a.Platform.Email(ctx, name)
+	email, err := a.emailEnvironment(ctx, name, app, file)
 	if err != nil {
 		return stack, definition, nil, err
-	}
-	var relay platform.EmailAccess
-	if email != nil {
-		if relay, err = a.Email(ctx, name); err != nil {
-			return stack, definition, nil, err
-		}
 	}
 	credentials := map[string]string{}
 	if len(access.Services) > 0 {
@@ -348,7 +342,7 @@ func (a *Apps) stack(ctx context.Context, name string, app App) (stack compose.S
 			// It is here already, and a patched one exists in no registry.
 			add["pull_policy"] = "missing"
 		}
-		environment := email.Environment(service.Name, relay)
+		environment := email(service.Name)
 		hashes := used(file, service.Name, values)
 		for _, value := range environment {
 			if strings.Contains(value, "${"+platform.EmailPassword+"}") {

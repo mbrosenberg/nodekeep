@@ -14,12 +14,12 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"os"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -29,14 +29,23 @@ const (
 
 	maxLine       = 4096
 	maxRecipients = 50
-	// maxConnections bounds all connections, and maxPerAddress those of one container.
+	// maxConnections bounds the connections of all apps, and maxPerApp those of one of them, so that no
+	// app keeps the others out.
 	maxConnections = 20
-	maxPerAddress  = 5
+	maxPerApp      = 5
+	// maxVisitors bounds the connections of those that the relay does not know yet, and maxPerAddress
+	// those of one container.
+	maxVisitors   = 500
+	maxPerAddress = 5
 	// maxMistakes and maxLogins are how often a connection may do something wrong.
 	maxMistakes = 20
 	maxLogins   = 3
 	// waiting is how long the relay waits for a command, or for more of an email.
 	waiting = 2 * time.Minute
+	// signingIn is how long an app may take to sign in, and resting how long it may stay without an
+	// email after that, whatever else it says.
+	signingIn = time.Minute
+	resting   = 5 * time.Minute
 )
 
 // Envelope is what the relay knows about an email before it has the email itself.
@@ -57,7 +66,8 @@ type Transfer interface {
 
 // Backend knows the apps, and takes their emails.
 type Backend interface {
-	// Near returns the apps that may send and that have a container with this address.
+	// Near returns the apps that may send and that have a container with this address. Everybody can
+	// make the relay ask this, as often as they want.
 	Near(ctx context.Context, address netip.Addr) ([]string, error)
 	// Password returns the password of an app. It is empty if the app may not send.
 	Password(ctx context.Context, app string) (string, error)
@@ -73,8 +83,40 @@ type Relay struct {
 	// Pause is how long a wrong password takes, and somebody whom the relay does not know.
 	Pause time.Duration
 
-	mu          sync.Mutex
-	connections map[netip.Addr]int
+	visitors places[netip.Addr]
+	apps     places[string]
+}
+
+// places counts connections.
+type places[K comparable] struct {
+	mu    sync.Mutex
+	all   int
+	taken map[K]int
+}
+
+// enter takes a place. It reports whether there was one, with at most each of them for one, and at
+// most all together.
+func (p *places[K]) enter(who K, each, all int) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.all >= all || p.taken[who] >= each {
+		return false
+	}
+	if p.taken == nil {
+		p.taken = map[K]int{}
+	}
+	p.all++
+	p.taken[who]++
+	return true
+}
+
+func (p *places[K]) leave(who K) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.all--
+	if p.taken[who]--; p.taken[who] == 0 {
+		delete(p.taken, who)
+	}
 }
 
 // Serve takes emails until ctx ends. It closes the listener.
@@ -107,47 +149,14 @@ func (r *Relay) Serve(ctx context.Context, listener net.Listener) error {
 			return fmt.Errorf("wait for apps: %w", err)
 		}
 		running.Go(func() {
-			r.Handle(ctx, conn)
+			r.handle(ctx, conn)
 		})
 	}
 }
 
-// Listen waits for apps at an address, also before Docker has given it to the node.
+// Listen waits for apps at an address.
 func Listen(ctx context.Context, address netip.AddrPort) (net.Listener, error) {
-	config := net.ListenConfig{Control: func(_, _ string, conn syscall.RawConn) error {
-		var problem error
-		err := conn.Control(func(socket uintptr) {
-			problem = syscall.SetsockoptInt(int(socket), syscall.IPPROTO_IP, syscall.IP_FREEBIND, 1) //nolint:gosec // A socket is a small number.
-		})
-		return errors.Join(err, problem)
-	}}
-	return config.Listen(ctx, "tcp4", address.String())
-}
-
-// enter counts a connection. It reports whether there is room for it.
-func (r *Relay) enter(from netip.Addr) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	all := 0
-	for _, count := range r.connections {
-		all += count
-	}
-	if all >= maxConnections || r.connections[from] >= maxPerAddress {
-		return false
-	}
-	if r.connections == nil {
-		r.connections = map[netip.Addr]int{}
-	}
-	r.connections[from]++
-	return true
-}
-
-func (r *Relay) leave(from netip.Addr) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.connections[from]--; r.connections[from] == 0 {
-		delete(r.connections, from)
-	}
+	return new(net.ListenConfig).Listen(ctx, "tcp4", address.String())
 }
 
 func (r *Relay) pause(ctx context.Context) {
@@ -160,10 +169,12 @@ func (r *Relay) pause(ctx context.Context) {
 // session is one connection of an app.
 type session struct {
 	*Relay
-	conn   net.Conn
+	conn   *patient
 	reader *bufio.Reader
 	// near are the apps that can be at the other end.
-	near     []string
+	near []string
+	// place is what the connection counts for: the app, or all of near if there are several.
+	place    string
 	app      string
 	mail     bool
 	to       []string
@@ -171,30 +182,41 @@ type session struct {
 	logins   int
 }
 
-// Handle talks to the app at the other end of a connection until one of both ends it.
-func (r *Relay) Handle(ctx context.Context, conn net.Conn) {
+const tooMany = "421 4.7.0 Too many connections. Try again later."
+
+// handle talks to the app at the other end of a connection until one of both ends it.
+func (r *Relay) handle(ctx context.Context, conn net.Conn) {
 	defer context.AfterFunc(ctx, func() { _ = conn.Close() })()
 	defer conn.Close()
-	s := &session{Relay: r, conn: conn, reader: bufio.NewReaderSize(patient{conn}, maxLine)}
+	app := &patient{conn, time.Now().Add(signingIn)}
+	s := &session{Relay: r, conn: app}
 	remote, err := netip.ParseAddrPort(conn.RemoteAddr().String())
 	if err != nil {
 		return
 	}
 	from := remote.Addr().Unmap().WithZone("")
-	if !r.enter(from) {
-		s.say("421 4.7.0 Too many connections. Try again later.")
+	if !r.visitors.enter(from, maxPerAddress, maxVisitors) {
+		s.say(tooMany)
 		return
 	}
-	defer r.leave(from)
-	if s.near, err = r.Backend.Near(ctx, from); err != nil {
-		s.say("421 4.3.0 Nodekeep cannot find out which app this is. Try again later.")
-		return
-	}
-	if len(s.near) == 0 {
+	s.near, err = r.Backend.Near(ctx, from)
+	if err == nil && len(s.near) == 0 {
 		// Somebody that has nothing to do here learns nothing, and cannot try again at once.
 		r.pause(ctx)
+	}
+	r.visitors.leave(from)
+	switch {
+	case err != nil:
+		s.say("421 4.3.0 Nodekeep cannot find out which app this is. Try again later.")
+		return
+	case len(s.near) == 0:
+		return
+	case !s.countFor(strings.Join(s.near, " ")):
+		s.say(tooMany)
 		return
 	}
+	defer func() { r.apps.leave(s.place) }()
+	s.reader = bufio.NewReaderSize(app, maxLine)
 	s.say("220 nodekeep ESMTP")
 	for ctx.Err() == nil && s.mistakes < maxMistakes && s.logins < maxLogins {
 		line, err := s.line()
@@ -202,11 +224,30 @@ func (r *Relay) Handle(ctx context.Context, conn net.Conn) {
 			s.say("500 5.5.2 " + ascii(err.Error()))
 			return
 		}
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			s.say("421 4.4.2 No email has come for some time.")
+			return
+		}
 		if err != nil || !s.command(ctx, line) {
 			return
 		}
 	}
 	s.say("421 4.7.0 Too many mistakes.")
+}
+
+// countFor counts the connection for an app. It reports whether that one may have it.
+func (s *session) countFor(app string) bool {
+	if app == s.place {
+		return true
+	}
+	if !s.apps.enter(app, maxPerApp, maxConnections) {
+		return false
+	}
+	if s.place != "" {
+		s.apps.leave(s.place)
+	}
+	s.place = app
+	return true
 }
 
 // say sends an answer. The next command fails if nobody gets it.
@@ -352,7 +393,11 @@ func (s *session) auth(ctx context.Context, rest string) bool {
 		s.say("535 5.7.8 The user or the password is wrong.")
 		return true
 	}
-	s.app = user
+	if !s.countFor(user) {
+		s.say(tooMany)
+		return false
+	}
+	s.app, s.conn.until = user, time.Now().Add(resting)
 	s.say("235 2.7.0 Welcome")
 	return true
 }
@@ -464,9 +509,11 @@ func (s *session) data(ctx context.Context) bool {
 	s.reset()
 	transfer, sender, title, err := s.Backend.Open(ctx, envelope)
 	if err != nil {
-		s.say(answer(err))
+		s.mistake(answer(err))
 		return true
 	}
+	s.conn.until = time.Now().Add(sending)
+	defer func() { s.conn.until = time.Now().Add(resting) }()
 	s.say("354 End the email with a dot on a line of its own.")
 	source := newData(s.reader)
 	if err := rewrite(transfer, source, sender, title, time.Now()); err != nil {
@@ -485,11 +532,18 @@ func (s *session) data(ctx context.Context) bool {
 	return true
 }
 
-// patient gives the app more time as long as it goes on sending.
-type patient struct{ net.Conn }
+// patient gives the app more time as long as it goes on sending, but not for ever.
+type patient struct {
+	net.Conn
+	until time.Time
+}
 
-func (p patient) Read(into []byte) (int, error) {
-	_ = p.SetReadDeadline(time.Now().Add(waiting))
+func (p *patient) Read(into []byte) (int, error) {
+	limit := time.Now().Add(waiting)
+	if p.until.Before(limit) {
+		limit = p.until
+	}
+	_ = p.SetReadDeadline(limit)
 	return p.Conn.Read(into)
 }
 

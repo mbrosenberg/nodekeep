@@ -471,6 +471,11 @@ func (s *service) planAppVersion(ctx context.Context, user store.User, verb, nam
 		Undo:    restoreVersion(name, version),
 		Summary: before.Title + " works.", Differences: given,
 	}
+	lost, err := s.lostEmail(ctx, name, file.Services())
+	if err != nil {
+		return nil, err
+	}
+	plan.Warnings = append(plan.Warnings, lost...)
 	for _, route := range routes {
 		if !slices.ContainsFunc(definition.Services, func(service apps.Service) bool { return service.Container == route.Container }) {
 			plan.Warnings = append(plan.Warnings, fmt.Sprintf("%s leads to %s, which would not exist any more.", route.Host, route.Container))

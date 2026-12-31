@@ -174,8 +174,8 @@ Enter your mail server once under **Settings → Email**. Nodekeep sends its mes
 
 - **Known apps** need nothing else. `Turn on` gives Forgejo, Mealie, Nextcloud, Paperless-ngx, and Vaultwarden what they need, and starts them again. In Audiobookshelf, Immich, and Uptime Kuma, you enter the values yourself, because they take them only there. The page of the app under **Settings → Email** shows them.
 - **For another app**, Nodekeep looks for the usual variables in its Compose file, such as `SMTP_HOST` or `MAIL_SERVER`, and proposes values. Compare them with the documentation of the app before you turn it on. The Compose file itself stays as it is.
-- **`Test`** sends an email to you in the name of the app. It also finds out whether the app has the right password.
-- **`Turn off`** takes the variables out again. The app starts without them, and its password does not work any more.
+- **`Test`** sends an email to you in the name of the app. If the app gets its values as variables, it also finds out whether the app has started with those of today. Nodekeep does not see what you have entered in an app yourself, so send an email from there too.
+- **`Turn off`** takes the variables out again. The app starts without them, and its password does not work any more. If you give a service another name in the Compose file, enter its variables again for the new one.
 
 These stand for the values in a variable:
 
@@ -189,9 +189,9 @@ These stand for the values in a variable:
 The app never sees the password of the mail server. It hands its emails to Nodekeep, which sends them on:
 
 - **Turn off encryption for email in the app**, often called TLS, SSL, or STARTTLS. The way from the app to Nodekeep does not leave the node. From there on, everything is encrypted. An app that insists on encryption cannot send this way.
-- **All apps send from the address of the mail server**, each with its own name. If your mail server may send from every address of a domain, turn on **Each app sends from its own address**. The app Photos then is `photos@home.example.dev`. An address to which people can answer stays if the app sets one as `Reply-To`.
-- **An app sends to at most 100 recipients in 24 hours.** After that, Nodekeep refuses its emails and tells you. Change the number, or turn the limit off, under **Settings → Email**.
-- **"Handed over" means that the mail server has the email.** Whether it arrives is up to that one. Look into the spam folder too. If the mail server does not answer, Nodekeep keeps nothing: the app gets an error, and most apps try again.
+- **All apps send from the address of the mail server.** The name of the sender says which app it was, such as `Alex via Photos`, so no app can pretend to be Nodekeep. If your mail server may send from every address of a domain, turn on **Each app sends from its own address**. The app Photos then is `photos@home.example.dev`. An address to which people can answer stays if the app sets one as `Reply-To`.
+- **An app sends to at most 100 recipients in 24 hours.** After that, Nodekeep refuses its emails and tells you. What the mail server has refused does not count. Change the number, or turn the limit off, under **Settings → Email**.
+- **"Handed over" means that the mail server has the email.** Whether it arrives is up to that one. Look into the spam folder too. "Not confirmed" means that it has not said whether it has the email. If the mail server does not answer, Nodekeep keeps nothing: the app gets an error, and most apps try again.
 - **It also works for an app that may connect to nothing outside.** Only an app whose networks all have `internal: true` does not reach Nodekeep.
 
 ## What it may connect to

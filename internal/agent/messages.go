@@ -45,6 +45,31 @@ type silence struct {
 	Since   time.Time `json:"since"`
 }
 
+// messageSettings are the settings of the messages and of the mail server with their secrets, as a
+// plan has found them.
+type messageSettings struct {
+	messages.Settings
+	secrets map[string]string
+}
+
+func (s *service) loadMessageSettings(ctx context.Context) (m messageSettings, err error) {
+	if m.Settings, err = s.Messages.Settings(ctx); err == nil {
+		m.secrets, err = s.Messages.Secrets(ctx)
+	}
+	return m, err
+}
+
+// sameMessageSettings checks that nobody has changed them since a plan was made.
+func (s *service) sameMessageSettings(before messageSettings) func(context.Context) error {
+	return func(ctx context.Context) error {
+		now, err := s.Messages.Settings(ctx)
+		if err == nil && !reflect.DeepEqual(now, before.Settings) {
+			err = fault.New("The settings have changed in the meantime. Make the change again.")
+		}
+		return errors.Join(err, s.sameSecrets(ctx, vault.Service(messages.Name), before.secrets))
+	}
+}
+
 func (s *service) registerMessages() {
 	s.Changes.Handle("set_messages", s.planSetMessages)
 	s.Changes.Handle("send_message", s.planSendMessage)
@@ -146,7 +171,7 @@ func hideAddress(was, now string) (string, string) {
 
 func (s *service) planSetMessages(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 	request := c.GetSetMessages()
-	before, err := s.Messages.Settings(ctx)
+	before, err := s.loadMessageSettings(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -157,11 +182,7 @@ func (s *service) planSetMessages(ctx context.Context, user store.User, c *nodek
 	if before.Email == nil && request.GetSettings().GetEmailTo() != "" {
 		return nil, fault.New("Enter the mail server first, under Settings, Email.")
 	}
-	old, err := s.Messages.Secrets(ctx)
-	if err != nil {
-		return nil, err
-	}
-	secrets := maps.Clone(old)
+	secrets := maps.Clone(before.secrets)
 	if secrets == nil {
 		secrets = map[string]string{}
 	}
@@ -172,12 +193,12 @@ func (s *service) planSetMessages(ctx context.Context, user store.User, c *nodek
 	}
 
 	plan := &change.Plan{Title: "Change the messages", Locks: []string{"settings"}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_SETTINGS}}
-	was, now := describeMessages(before), describeMessages(wanted)
+	was, now := describeMessages(before.Settings), describeMessages(wanted)
 	was[0], now[0] = hideAddress(was[0], now[0])
 	for i, label := range messageLabels {
 		plan.Differences = append(plan.Differences, differences([3]string{label, was[i], now[i]})...)
 	}
-	if token := secrets[messages.PushToken]; token != "" && token != old[messages.PushToken] {
+	if token := secrets[messages.PushToken]; token != "" && token != before.secrets[messages.PushToken] {
 		plan.Differences = append(plan.Differences, &nodekeepv1.Difference{Label: "Token for push messages", After: "A new one"})
 	}
 	others, sign := len(plan.Differences) > 0, wanted.SignOfLife != before.SignOfLife
@@ -239,14 +260,10 @@ func (s *service) planSetMessages(ctx context.Context, user store.User, c *nodek
 			solved = append(solved, s.Store.RemoveFact(ctx, factSilence, nodeTarget))
 		}
 		return errors.Join(solved...)
-	}, Undo: func(ctx context.Context, _ *change.Run) error { return s.Messages.Save(ctx, user.Actor(), before, old) }})
-	plan.Expect(func(ctx context.Context) error {
-		now, err := s.Messages.Settings(ctx)
-		if err == nil && !reflect.DeepEqual(now, before) {
-			err = fault.New("The messages have changed in the meantime. Make the change again.")
-		}
-		return errors.Join(err, s.sameSecrets(ctx, vault.Service(messages.Name), old))
-	})
+	}, Undo: func(ctx context.Context, _ *change.Run) error {
+		return s.Messages.Save(ctx, user.Actor(), before.Settings, before.secrets)
+	}})
+	plan.Expect(s.sameMessageSettings(before))
 	return plan, nil
 }
 
