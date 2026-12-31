@@ -1,0 +1,283 @@
+package stack
+
+import (
+	"encoding/base64"
+	"net/url"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+
+	"connectrpc.com/connect"
+
+	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
+	"github.com/mbrosenberg/nodekeep/test/fake"
+)
+
+const needy = "ghcr.io/example/photos:2.5.0"
+
+// crash makes a change that fails because of containers, and returns their reports.
+func (b *browser) crash(change *nodekeepv1.Change) (*nodekeepv1.Run, []*nodekeepv1.CrashReport) {
+	b.Helper()
+	id := b.begin(b.plan(change))
+	if run, _ := b.follow(id); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED {
+		b.Fatalf("run = %v", run)
+	}
+	return b.reports(id)
+}
+
+// reports returns a run that has ended, with its reports.
+func (b *browser) reports(id string) (*nodekeepv1.Run, []*nodekeepv1.CrashReport) {
+	b.Helper()
+	stream, err := b.api.StreamRun(b.Context(), connect.NewRequest(&nodekeepv1.StreamRunRequest{RunId: id}))
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer stream.Close()
+	if !stream.Receive() {
+		b.Fatal(stream.Err())
+	}
+	return stream.Msg().GetRun(), stream.Msg().GetCrashes()
+}
+
+// retry plans the change of a run again.
+func (b *browser) retry(id string) (*nodekeepv1.Plan, error) {
+	response, err := b.api.PlanChange(b.Context(), connect.NewRequest(&nodekeepv1.PlanChangeRequest{RetryRunId: id}))
+	if err != nil {
+		return nil, err
+	}
+	return response.Msg.GetPlan(), nil
+}
+
+func (b *browser) works(plan *nodekeepv1.Plan, err error) *nodekeepv1.Run {
+	b.Helper()
+	if err != nil {
+		b.Fatal(err)
+	}
+	run, lines := b.follow(b.begin(plan))
+	if run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED {
+		b.Fatalf("run = %v, log %q", run, lines)
+	}
+	return run
+}
+
+func editPhotos(b *browser, image string) *nodekeepv1.Change {
+	compose := strings.Replace(b.app("photos").GetCompose(), "ghcr.io/example/photos:2.4.0", image, 1)
+	return &nodekeepv1.Change{Change: &nodekeepv1.Change_EditApp{EditApp: &nodekeepv1.EditApp{Name: "photos", Compose: compose}}}
+}
+
+func textOf(report *nodekeepv1.CrashReport) string {
+	var lines []string
+	for _, line := range report.GetLines() {
+		lines = append(lines, line.GetText())
+	}
+	return strings.Join(lines, "\n")
+}
+
+// The owner learns why a new version did not start, gives it what it needs, and tries it again.
+func TestCrashOfAnUpdate(t *testing.T) {
+	s, b := admin(t)
+	run, reports := b.crash(editPhotos(b, needy))
+	if len(reports) != 1 {
+		t.Fatalf("reports = %v", reports)
+	}
+	report := reports[0]
+	if report.GetContainer() != "photos-web" || report.GetWorkload() != "photos" || report.GetMissingVariable() != "PHOTOS_SECRET_KEY" || report.GetReason() != "photos-web did not start: PHOTOS_SECRET_KEY is missing" {
+		t.Errorf("report = %v", report)
+	}
+	if run.GetSummary() != report.GetReason()+"." || !run.GetCanRetry() {
+		t.Errorf("run = %v", run)
+	}
+	if got := textOf(report); !strings.Contains(got, "photos 2.5.0 starts\n") || !strings.HasSuffix(got, "\nthe container ended with code 1") {
+		t.Errorf("lines = %q", got)
+	}
+	var problems []string
+	for _, line := range report.GetLines() {
+		if line.GetLevel() == nodekeepv1.LogLevel_LOG_LEVEL_ERROR && line.GetTime() != nil {
+			problems = append(problems, line.GetText())
+		}
+	}
+	if want := []string{"error: environment variable PHOTOS_SECRET_KEY is missing", "at loadConfig (/app/config.js:41)"}; !slices.Equal(problems, want) {
+		t.Errorf("problems = %q", problems)
+	}
+	last := run.GetSteps()[len(run.GetSteps())-1]
+	if !last.GetGoesBack() || last.GetTitle() != "Go back to 2.4.0" || last.GetStatus() != nodekeepv1.StepStatus_STEP_STATUS_DONE || last.GetTook() == nil {
+		t.Errorf("last step = %v", last)
+	}
+	if got := s.Engine.Find("photos-web").Image; got != "ghcr.io/example/photos:2.4.0" {
+		t.Errorf("image = %s", got)
+	}
+
+	// Without the value, it fails for the same reason.
+	plan, err := b.retry(run.GetId())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := b.follow(b.begin(plan)); again.GetSummary() != run.GetSummary() {
+		t.Errorf("run = %v", again)
+	}
+	if saved := b.must(setSecret("apps/photos", "PHOTOS_SECRET_KEY", "fake-key-of-photos")); !strings.Contains(saved.GetSummary(), "Photos gets it when you try the change again.") {
+		t.Errorf("run = %v", saved)
+	}
+	b.works(b.retry(run.GetId()))
+	if web := s.Engine.Find("photos-web"); web.Image != needy || web.Environment["PHOTOS_SECRET_KEY"] != "fake-key-of-photos" {
+		t.Errorf("container = %+v", web)
+	}
+	if got := b.app("photos").GetCompose(); !strings.Contains(got, "PHOTOS_SECRET_KEY: ${PHOTOS_SECRET_KEY}") || strings.Contains(got, "fake-key") {
+		t.Errorf("file = %s", got)
+	}
+	if run, reports := b.reports(run.GetId()); run.GetCanRetry() || len(reports) != 1 {
+		t.Errorf("run = %v, reports = %v", run, reports)
+	}
+	if _, err := b.retry(run.GetId()); err == nil {
+		t.Error("a change that has worked can be tried again")
+	}
+}
+
+// Nothing of the app is left after the run, except for the reason.
+func TestCrashOfANewApp(t *testing.T) {
+	s, b := admin(t)
+	run, reports := b.crash(addApp(&nodekeepv1.AddApp{Name: "gallery", Compose: "services: {web: {image: '" + needy + "'}}\n"}))
+	if len(reports) != 1 || reports[0].GetReason() != "gallery-web did not start: PHOTOS_SECRET_KEY is missing" || s.Engine.Find("gallery-web") != nil {
+		t.Fatalf("reports = %v", reports)
+	}
+	secrets, err := b.api.ListSecrets(t.Context(), connect.NewRequest(&nodekeepv1.ListSecretsRequest{}))
+	if err != nil || !slices.ContainsFunc(secrets.Msg.GetOwners(), func(owner *nodekeepv1.SecretOwner) bool { return owner.GetPath() == "apps/gallery" && owner.GetTitle() == "Gallery" }) {
+		t.Errorf("owners = %v, %v", secrets, err)
+	}
+	b.refused(setSecret("apps/gallery", "OTHER", "x"))
+	b.must(setSecret("apps/gallery", "PHOTOS_SECRET_KEY", "fake-key-of-gallery"))
+	b.works(b.retry(run.GetId()))
+	if web := s.Engine.Find("gallery-web"); web == nil || web.Environment["PHOTOS_SECRET_KEY"] != "fake-key-of-gallery" {
+		t.Errorf("container = %+v", web)
+	}
+}
+
+func TestCrashHidesSecrets(t *testing.T) {
+	s, b := admin(t)
+	const image, password, own = "ghcr.io/example/photos:2.4.1", "fake/pass word", "fake-own-secret"
+	b.must(setSecret("apps/photos", "DB_PASSWORD", password))
+	s.Vault.Set("platform/github", map[string]string{"TOKEN": own})
+	s.Engine.Fail(image, fake.Failure{Says: []string{
+		"error: cannot open postgres://photos:" + url.PathEscape(password) + "@db/photos", "password=" + url.QueryEscape(password), "plain " + password,
+		"Authorization: Basic " + base64.StdEncoding.EncodeToString([]byte("photos:"+password)), "own " + own, "literal fake-literal", "title Our photos",
+	}})
+	change := editPhotos(b, image)
+	file := change.GetEditApp()
+	file.Compose = strings.Replace(file.GetCompose(), "TITLE: Our photos", "TITLE: Our photos\n      MAIL_PASSWORD: fake-literal", 1)
+	run, reports := b.crash(change)
+	if len(reports) != 1 {
+		t.Fatalf("run = %v, reports = %v", run, reports)
+	}
+	got := textOf(reports[0])
+	for _, secret := range []string{"fake", "pass word", "pass+word", "pass%20word", base64.StdEncoding.EncodeToString([]byte("photos:" + password))[9:20]} {
+		if strings.Contains(got, secret) {
+			t.Errorf("%q is in %q", secret, got)
+		}
+	}
+	// What is no secret makes sense of the rest.
+	if !strings.Contains(got, "error: cannot open postgres://db/photos") || !strings.Contains(got, "title Our photos") {
+		t.Errorf("lines = %q", got)
+	}
+}
+
+func TestCrashReasons(t *testing.T) {
+	other := "arm64"
+	if runtime.GOARCH == other {
+		other = "amd64"
+	}
+	const image = "ghcr.io/example/photos:2.4.1"
+	for name, test := range map[string]struct {
+		failure fake.Failure
+		check   string
+		reason  string
+		line    string
+	}{
+		"memory":       {failure: fake.Failure{OutOfMemory: true}, reason: "it needed more memory than its limit of 512 MB", line: "the container ended with code 137"},
+		"port":         {failure: fake.Failure{Refused: "driver failed programming external connectivity: Bind for 0.0.0.0:8088 failed: port is already allocated"}, reason: "port 8088 of the node is in use", line: "Docker: driver failed"},
+		"architecture": {failure: fake.Failure{Says: []string{"exec /app/server: exec format error"}, ExitCode: 255, Architecture: other}, reason: "its image is made for " + other + ", and this node is " + runtime.GOARCH, line: "exec format error"},
+		"code":         {failure: fake.Failure{ExitCode: 3}, reason: "it ended with code 3", line: "the container ended with code 3"},
+		"health":       {check: "GET /healthz 500\nno database\n", reason: "its health check fails", line: "health check: no database"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, b := admin(t)
+			if test.check != "" {
+				s.Engine.Check(test.check)
+				s.Engine.Break(image)
+			} else {
+				s.Engine.Fail(image, test.failure)
+			}
+			run, reports := b.crash(editPhotos(b, image))
+			if len(reports) != 1 || reports[0].GetReason() != "photos-web did not start: "+test.reason || reports[0].GetHint() == "" || !strings.Contains(textOf(reports[0]), test.line) {
+				t.Errorf("run = %v, reports = %v", run, reports)
+			}
+		})
+	}
+}
+
+// Without OpenBao, nobody knows what has to stay secret.
+func TestCrashWithoutOpenBao(t *testing.T) {
+	for name, test := range map[string]struct {
+		refusals int
+		kept     bool
+	}{"for a moment": {1, true}, "until the end": {1000, false}} {
+		t.Run(name, func(t *testing.T) {
+			s, b := admin(t)
+			const image = "ghcr.io/example/photos:2.4.1"
+			s.Engine.Fail(image, fake.Failure{Says: []string{"error: bad luck"}, Then: func() { s.Vault.Refuse(test.refusals) }})
+			run, reports := b.crash(editPhotos(b, image))
+			if len(reports) != 1 || !strings.HasPrefix(run.GetSummary(), "photos-web did not start: it ended with code 1.") || strings.Contains(textOf(reports[0]), "bad luck") != test.kept {
+				t.Errorf("run = %v, reports = %v", run, reports)
+			}
+			if !test.kept && (len(reports[0].GetLines()) != 0 || !strings.Contains(reports[0].GetHint(), "OpenBao does not answer")) {
+				t.Errorf("report = %v", reports[0])
+			}
+		})
+	}
+}
+
+// A restart has nothing to go back to, so the page of the app says the same as the run.
+func TestCrashOfARestart(t *testing.T) {
+	s, b := admin(t)
+	s.Engine.Fail("ghcr.io/example/recipes:1.9.2", fake.Failure{Needs: "RECIPES_TOKEN", Says: []string{"RECIPES_TOKEN is not set"}})
+	restart := &nodekeepv1.Change{Change: &nodekeepv1.Change_Restart{Restart: &nodekeepv1.WorkloadTarget{Workload: "recipes"}}}
+	run, reports := b.crash(restart)
+	const reason = "recipes-web did not start: RECIPES_TOKEN is missing"
+	if len(reports) != 1 || reports[0].GetReason() != reason {
+		t.Fatalf("run = %v, reports = %v", run, reports)
+	}
+	if got := b.workload("recipes").GetProblem(); got != reason+"." {
+		t.Errorf("problem = %q", got)
+	}
+	// The report outlives the agent, and only what may contain secrets does not.
+	b.stack.life.kill()
+	b.restart(nil)
+	if run, reports := b.reports(run.GetId()); run.GetCanRetry() || len(reports) != 1 {
+		t.Errorf("run = %v, reports = %v", run, reports)
+	}
+	if run, _ = b.crash(restart); !run.GetCanRetry() {
+		t.Fatalf("run = %v", run)
+	}
+	b.must(setSecret("apps/recipes", "RECIPES_TOKEN", "fake-token"))
+	b.works(b.retry(run.GetId()))
+	if web := s.Engine.Find("recipes-web"); !web.Running || web.Environment["RECIPES_TOKEN"] != "fake-token" {
+		t.Errorf("container = %+v", web)
+	}
+	if got := b.workload("recipes").GetProblem(); got != "" {
+		t.Errorf("problem = %q", got)
+	}
+}
+
+func TestCrashIsForAdministrators(t *testing.T) {
+	s, b := admin(t)
+	run, _ := b.crash(editPhotos(b, needy))
+	sam := open(t, s, fake.Sam)
+	sam.visit("/auth/login")
+	if _, err := sam.retry(run.GetId()); err == nil {
+		t.Error("somebody without rights can try a change again")
+	}
+	stream, err := sam.api.StreamRun(t.Context(), connect.NewRequest(&nodekeepv1.StreamRunRequest{RunId: run.GetId()}))
+	if err == nil && stream.Receive() {
+		t.Errorf("somebody without rights sees %v", stream.Msg())
+	}
+}
