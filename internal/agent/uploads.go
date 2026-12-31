@@ -89,8 +89,6 @@ type uploads struct {
 	busy map[string]bool
 	// recording is locked while files go into the history, so that nobody records one twice.
 	recording sync.Mutex
-	// replacing is locked while one of them sets the file aside that it replaces.
-	replacing sync.Mutex
 	// telling is set while the open pages are about to hear of new files.
 	telling atomic.Bool
 

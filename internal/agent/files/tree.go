@@ -317,6 +317,11 @@ func (p Place) Link(name string, to Place, target string) error {
 		return err
 	}
 	defer into.Close()
+	file, _, err := regular(from, base, unix.O_RDONLY)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
 	err = unix.Linkat(int(from.Fd()), base, int(into.Fd()), wanted, 0)
 	if errors.Is(err, unix.EPERM) || errors.Is(err, unix.EOPNOTSUPP) || errors.Is(err, unix.EMLINK) {
 		return explain(rename(from, base, into, wanted))

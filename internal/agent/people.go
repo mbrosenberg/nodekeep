@@ -169,7 +169,7 @@ func (s *service) ListPeople(ctx context.Context, _ *connect.Request[nodekeepv1.
 		return nil, err
 	}
 	for id, thing := range things {
-		if thing.Person != nil && s.Changes.Running(thing.Run) == nil {
+		if thing.Person != nil && thing.State != keptEnding && s.Changes.Running(thing.Run) == nil {
 			response.People = append(response.People, thing.Person.toProto(id, thing))
 		}
 	}

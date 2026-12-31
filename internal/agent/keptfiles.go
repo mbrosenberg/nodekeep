@@ -316,8 +316,8 @@ func (s *service) returnFile(ctx context.Context, p *place, room files.Place, id
 // keepReplaced sets a file aside before an upload takes its place. All files that one upload replaces
 // belong together. Until the new one is there, the old one also stays in its place.
 func (s *service) keepReplaced(ctx context.Context, p *place, folder string, u upload) error {
-	s.uploads.replacing.Lock()
-	defer s.uploads.replacing.Unlock()
+	s.keeping.Lock()
+	defer s.keeping.Unlock()
 	sum := sha256.Sum256([]byte(u.Group + "\x00" + p.folder + "\x00" + folder))
 	id := hex.EncodeToString(sum[:16])
 	thing, err := store.Fact[keptThing](ctx, s.Store, factKept, id)
@@ -331,7 +331,7 @@ func (s *service) keepReplaced(ctx context.Context, p *place, folder string, u u
 		return err
 	}
 	if thing.State != "" {
-		return fault.Of(connect.CodeAborted, "Nodekeep brings back what this upload has replaced. Add the file again afterwards.")
+		return fault.Of(connect.CodeAborted, "Nodekeep brings back or deletes what this upload has replaced. Add the file again afterwards.")
 	}
 	if slices.Contains(thing.Files.Names, u.Name) {
 		return nil // The same upload has replaced it before, so the older one is there already.

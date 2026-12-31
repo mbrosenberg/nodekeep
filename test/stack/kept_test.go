@@ -141,6 +141,25 @@ func TestKeptVolume(t *testing.T) {
 	b.refused(removeKept("nothing"))
 	b.refused(restoreKept("../../etc"))
 
+	// The agent goes on with what it has begun to delete, and nobody gets half of it back.
+	b.must(removeVolume("nobody_data"))
+	facts, err := store.Facts[map[string]any](t.Context(), s.Store, "kept")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, fact := range facts {
+		fact["state"] = "ending"
+		if err := s.Store.SaveFact(t.Context(), "kept", id, fact); err != nil {
+			t.Fatal(err)
+		}
+		b.refused(restoreKept(id))
+	}
+	b.tidyMoves()
+	b.nothingAside()
+	if err := s.Engine.CreateVolume("nobody_data"); err != nil {
+		t.Fatal(err)
+	}
+
 	third := b.must(removeVolume("nobody_data"))
 	b.tidyMoves()
 	b.onlyKept()

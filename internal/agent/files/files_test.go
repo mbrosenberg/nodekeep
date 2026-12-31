@@ -395,6 +395,24 @@ func TestMove(t *testing.T) {
 }
 
 // TestOwners moves the files of an app into the folder of another one, and back.
+func TestLink(t *testing.T) {
+	from, to := t.TempDir(), t.TempDir()
+	write(t, from, "letter", "Dear Sam")
+	must(t, os.Mkdir(filepath.Join(from, "folder"), 0o755))
+	must(t, os.Symlink("letter", filepath.Join(from, "way")))
+	place, room := open(t, from), open(t, to)
+	must(t, place.Link("letter", room, "kept"))
+	same(t, "from", namesIn(t, from), "folder", "letter", "way")
+	same(t, "to", namesIn(t, to), "kept")
+	for name, target := range map[string]string{"folder": "a", "way": "b", "letter": "kept", "../x": "c", "missing": "d"} {
+		if err := place.Link(name, room, target); err == nil {
+			t.Errorf("%s has a second name", name)
+		}
+	}
+	same(t, "from", namesIn(t, from), "folder", "letter", "way")
+	same(t, "to", namesIn(t, to), "kept")
+}
+
 func TestOwners(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("only root can give files to somebody")

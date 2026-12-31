@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"connectrpc.com/connect"
@@ -48,6 +49,7 @@ const (
 const (
 	keptLeaving   = "leaving"   // A run has begun to set it aside.
 	keptReturning = "returning" // A run has begun to bring it back.
+	keptEnding    = "ending"    // It is being deleted, and nobody can bring it back any more.
 )
 
 var (
@@ -442,11 +444,8 @@ func (s *service) stepsBack(user store.User, id string, thing *keptThing) []chan
 	}
 	first := steps[0].Do
 	steps[0].Do = func(ctx context.Context, run *change.Run) error {
-		if thing.State == "" {
-			thing.State = keptReturning
-			if err := s.saveKept(ctx, id, *thing); err != nil {
-				return err
-			}
+		if err := s.beginReturn(ctx, id, thing); err != nil {
+			return err
 		}
 		return first(ctx, run)
 	}
@@ -459,6 +458,21 @@ func (s *service) stepsBack(user store.User, id string, thing *keptThing) []chan
 		return s.dropKept(context.WithoutCancel(ctx), id, *thing, run.ID())
 	}
 	return steps
+}
+
+// beginReturn notes that a thing comes back, unless its time has run out this very moment.
+func (s *service) beginReturn(ctx context.Context, id string, thing *keptThing) error {
+	s.keeping.Lock()
+	defer s.keeping.Unlock()
+	now, err := store.Fact[keptThing](ctx, s.Store, factKept, id)
+	if errors.Is(err, store.ErrNotFound) || now.State == keptEnding {
+		return errNotKept
+	}
+	if err != nil || thing.State != "" {
+		return err
+	}
+	thing.State = keptReturning
+	return s.saveKept(ctx, id, *thing)
 }
 
 // mayReturn returns why a thing cannot come back right now, or nil. h is what is on the node.
@@ -511,6 +525,9 @@ func (s *service) planRestoreKept(ctx context.Context, user store.User, c *nodek
 	id := c.GetRestoreKept().GetId()
 	repairs := s.owedAs(func(item change.Owed) bool { return item.Change.GetRestoreKept().GetId() == id })
 	thing, err := store.Fact[keptThing](ctx, s.Store, factKept, id)
+	if err == nil && thing.State == keptEnding {
+		return nil, errNotKept
+	}
 	if errors.Is(err, store.ErrNotFound) {
 		if repairs != nil { // The run has not come so far, or all of it is back.
 			return nil, change.ErrNothing
@@ -585,6 +602,9 @@ func (k keptThing) again() *nodekeepv1.Change {
 	case nodekeepv1.KeptKind_KEPT_KIND_APP:
 		return &nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveApp{RemoveApp: &nodekeepv1.RemoveApp{Name: k.Key, DeleteData: k.App.Data}}}
 	case nodekeepv1.KeptKind_KEPT_KIND_FILES:
+		if slices.ContainsFunc(k.Files.Names, func(name string) bool { return strings.Contains(name, "/") }) {
+			return nil // An upload has replaced files in several folders, which is no single change.
+		}
 		return &nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveFiles{RemoveFiles: &nodekeepv1.RemoveFiles{From: k.Files.From.filePath(), Names: k.Files.Names}}}
 	case nodekeepv1.KeptKind_KEPT_KIND_SECRET:
 		return &nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveSecret{RemoveSecret: &nodekeepv1.RemoveSecret{Path: k.Key, Name: k.Title}}}
@@ -624,6 +644,9 @@ func (s *service) planRemoveKept(ctx context.Context, _ store.User, c *nodekeepv
 		if errors.Is(err, store.ErrNotFound) {
 			return thing, errNotKept
 		}
+		if err == nil && thing.State == keptReturning {
+			err = fault.New("It is on its way back.")
+		}
 		return thing, err
 	}
 	thing, err := find(ctx)
@@ -650,17 +673,36 @@ func (s *service) planRemoveKept(ctx context.Context, _ store.User, c *nodekeepv
 // endKept deletes a removed thing for good. The fact goes last, so that the next attempt finds what is
 // left.
 func (s *service) endKept(ctx context.Context, id string, thing keptThing) error {
-	if thing.Person != nil {
-		if err := s.forgetPerson(ctx, id, *thing.Person); err != nil {
-			return err
-		}
-	}
 	for _, move := range thing.moves() {
 		if err := s.reach(ctx, move); err != nil {
 			return err
 		}
 	}
+	thing, ok, err := s.beginEnd(ctx, id)
+	if err != nil || !ok {
+		return err
+	}
+	if thing.Person != nil {
+		if err := s.forgetPerson(ctx, id, *thing.Person); err != nil {
+			return err
+		}
+	}
 	return s.dropKept(ctx, id, thing, "")
+}
+
+// beginEnd notes that a thing is about to be deleted. It returns false if somebody brings it back.
+func (s *service) beginEnd(ctx context.Context, id string) (thing keptThing, ok bool, err error) {
+	s.keeping.Lock()
+	defer s.keeping.Unlock()
+	thing, err = store.Fact[keptThing](ctx, s.Store, factKept, id)
+	if errors.Is(err, store.ErrNotFound) || err == nil && thing.State == keptReturning {
+		return thing, false, nil
+	}
+	if err != nil {
+		return thing, false, err
+	}
+	thing.State = keptEnding
+	return thing, true, s.saveKept(ctx, id, thing)
 }
 
 // dropKept forgets a thing, with all that is still aside. by is the run that has brought it back, or
@@ -739,7 +781,7 @@ func (s *service) tidyKept(ctx context.Context) error {
 			away = away || s.reach(ctx, move) != nil
 			there = there || s.isThere(move)
 		}
-		switch over := time.Now().After(thing.Until); {
+		switch over := thing.State == keptEnding || time.Now().After(thing.Until); {
 		case away && over && s.lostDisk(ctx, moves):
 			// Its files are on a disk that the node does not use any more.
 			problems = append(problems, s.forgetKept(ctx, id, thing))
@@ -760,8 +802,10 @@ func (s *service) tidyKept(ctx context.Context) error {
 
 // saveCounted stores how much space a thing takes, unless somebody has begun to do something with it.
 func (s *service) saveCounted(ctx context.Context, id string, thing keptThing) error {
+	s.keeping.Lock()
+	defer s.keeping.Unlock()
 	now, err := store.Fact[keptThing](ctx, s.Store, factKept, id)
-	if errors.Is(err, store.ErrNotFound) || err == nil && now.State != thing.State {
+	if errors.Is(err, store.ErrNotFound) || err == nil && (now.State != thing.State || !now.At.Equal(thing.At)) {
 		return nil
 	}
 	if err != nil {
@@ -850,7 +894,7 @@ func (s *service) ListKept(ctx context.Context, _ *connect.Request[nodekeepv1.Li
 	}
 	response := &nodekeepv1.ListKeptResponse{}
 	for id, thing := range things {
-		if thing.State == keptLeaving && s.Changes.Running(thing.Run) != nil {
+		if thing.State == keptEnding || thing.State == keptLeaving && s.Changes.Running(thing.Run) != nil {
 			continue
 		}
 		item := &nodekeepv1.Kept{
