@@ -330,6 +330,33 @@ func TestDiskBackBeforeDocker(t *testing.T) {
 	b.eventually("Photos runs again", func() bool { return s.Engine.Runs("photos-web") })
 }
 
+// TestDiskGoesAgain has a disk that goes again before Nodekeep sees that everything runs, as with
+// a loose cable.
+func TestDiskGoesAgain(t *testing.T) {
+	s, b := withFilms(t)
+	b.must(keepDisk("films", films))
+	s.Engine.Mount("photos-web", "/srv/films/holidays")
+	for range 2 {
+		if err := s.Host.Unplug("sdb"); err != nil {
+			t.Fatal(err)
+		}
+		b.eventually("Photos stands still", func() bool {
+			s.holdDisks(b)
+			return !s.Engine.Runs("photos-web")
+		})
+		if err := s.Host.Replug("sdb"); err != nil {
+			t.Fatal(err)
+		}
+		b.eventually("Photos runs again", func() bool {
+			if s.Engine.Runs("photos-web") {
+				return true
+			}
+			s.holdDisks(b)
+			return false
+		})
+	}
+}
+
 func TestDamagedDisk(t *testing.T) {
 	s, b := withFilms(t)
 	damaged := fake.Disk{Name: "sdb", Model: "Example Films", Bus: "usb", Size: 2 << 40, FileSystem: "ext4", UUID: films, Damaged: true}

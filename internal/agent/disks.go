@@ -464,7 +464,9 @@ func (s *service) HoldDisks(ctx context.Context) error {
 			problems, held = append(problems, err), err == nil
 		}
 		if before, known := watch.states[name]; known && before != state {
-			clear(watch.pauses) // Whatever has not worked before may work now.
+			// Whatever has not worked before may work now, and what has started may stand still.
+			clear(watch.pauses)
+			clear(watch.started)
 		}
 		switch state {
 		case system.DiskMissing:
