@@ -92,6 +92,8 @@ type Container struct {
 	Volumes []string // by name
 	// Folders are the paths of the node that the container can write to.
 	Folders []string
+	// ReadFolders are those that it can only read.
+	ReadFolders []string
 	// HostNetwork tells that its programs wait for connections like those of the node.
 	HostNetwork bool
 	// NetworkOf is the ID of the container whose network it uses, or empty if it has its own.
@@ -107,7 +109,9 @@ type Container struct {
 	ExitCode int
 	// Failed tells that it has ended by itself with an error, or cannot start, and that Docker
 	// does not try it again. Only AddFailures sets it.
-	Failed      bool
+	Failed bool
+	// Block is why it cannot work right now because of a disk, or nil. Only the agent sets it.
+	Block       *Block
 	Stack       string // Compose project
 	Service     string // Compose service
 	MemoryBytes *uint64
@@ -117,6 +121,16 @@ type Container struct {
 	Secrets map[string]string
 	// Names is the address that it asks for names, or empty if Docker decides.
 	Names string
+}
+
+// Block is why a container cannot work because of a disk. One of the first two is not empty.
+type Block struct {
+	// Disk is what it waits for, such as "the disk films, which is missing".
+	Disk string
+	// Link says that a folder leads away from its disk, such as "/srv/films/a leads to /etc".
+	Link string
+	// Advice is what helps.
+	Advice string
 }
 
 // Attachment is the place of a container in a network. It has no addresses while the container
@@ -310,13 +324,15 @@ func (c *Client) List(ctx context.Context) ([]Container, error) {
 		// Labels come from images too, so this one may have any content.
 		var secrets map[string]string
 		_ = json.Unmarshal([]byte(item.Labels[SecretsLabel]), &secrets)
-		var volumes, folders []string
+		var volumes, folders, readFolders []string
 		for _, mount := range item.Mounts {
 			switch {
 			case mount.Type == "volume":
 				volumes = append(volumes, mount.Name)
 			case mount.Type == "bind" && mount.RW:
 				folders = append(folders, mount.Source)
+			case mount.Type == "bind":
+				readFolders = append(readFolders, mount.Source)
 			}
 		}
 		var ports []Port
@@ -348,6 +364,7 @@ func (c *Client) List(ctx context.Context) ([]Container, error) {
 			ImageID:     item.ImageID,
 			Volumes:     volumes,
 			Folders:     folders,
+			ReadFolders: readFolders,
 			Secrets:     secrets,
 			Names:       item.Labels[NamesLabel],
 			ID:          item.ID,

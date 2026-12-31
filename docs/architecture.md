@@ -39,6 +39,7 @@ If a run has failed, `OK` leads to the form, with everything that the user has e
 The power can fail in the middle of a run, and the agent can end. Before each step that stops an app or changes its data, the run stores what brings the app back to how it was. When the agent starts again, it makes this repair as a run of its own, and the history shows both.
 
 - **What it does** depends on how far the run was. If only containers were stopped, they start again. If the data has changed, it comes back from the backup that the run has made at its beginning, together with the version, the secrets, and the other settings of before. An app that was stopped is stopped again, and one that did not work before counts as repaired as soon as it is as it was, even if Docker Compose cannot start it. Of a new app that was not complete, nothing is left, and the container whose place it should have taken runs again. If an app that was removed should have come back from a backup, OpenBao has the secrets of before again.
+- **A database that was moving** to another major version leaves nothing behind. The app starts with the old version and its old volume again, and the new volume goes away. If the app has run with the new one for more than 15 minutes, that volume stays on the node, because it has data that is nowhere else.
 - **What was finished stays.** In a run for several apps, such as `Update all`, only the one that was not finished goes back. A run that was complete except for its last look around counts as succeeded. If an app has run with the data of a restoration for more than 15 minutes, it stays as it is, because its data is newer than the backup.
 - **The repair waits** for what it needs, such as Docker, OpenBao, or the disk with the backups, and tries again after a pause that grows up to an hour. Nothing else waits for it: the agent starts, and other apps can change. `Update all` leaves out what waits, and says so.
 - **The app says** that it waits, and why, and offers `Try again`. A message tells it too. If there are data, secrets, or other settings to bring back, no other change of the app comes before that, also not another backup. An app with half of its data stays stopped until then.
@@ -222,6 +223,18 @@ About 100 rules follow the CIS Benchmark for Debian 13, Level 1 Server, and add 
 
 The system test fixes all rules on a new Debian, and lets OpenSCAP look for what is left. [`cis-exceptions.txt`](../test/system/cis-exceptions.txt) says what it may still find, and why.
 
+## Databases
+
+A PostgreSQL with another first number cannot read the files of the one before. The agent moves the data with the tools of the images themselves:
+
+- **The old server writes** everything as SQL with `pg_dumpall`, users and the hashes of their passwords included. The file is in a folder that only root can open, and goes away at the end.
+- **The new server** runs as a container of its own, `nodekeep-upgrade`, with the image, the command, and the memory limit of the app. It has no network, and none of the secrets of the app. It reads the file, and stops at the first error. Its password is random until the very end, when the hash of the old one takes its place.
+- **The comparison** counts the rows of every table on both sides, and compares the sequences, extensions, large objects, and other things that a database can have. For an update, nobody else may be connected to the old server. At the end, the agent looks once more whether somebody has written into it, and then stops the old server, so that nothing gets lost in between.
+- **A test** does the same with a volume that goes away afterwards, while the app runs. What the app writes meanwhile is no error: if it has written something, another number of rows says only that.
+- **The switch** is a new version of the app, with the new image and the new volume. The old volume is not in the Compose file any more, but stays on the node.
+
+There is no password on a command line, and none in a log: the scripts inside of the containers read them from their environment. They call only functions of PostgreSQL itself, because a user of the old database can have made others with the same names. When each version gets its last fix is a [table in the code](../internal/agent/postgres/versions.go), from the [page of PostgreSQL](https://www.postgresql.org/support/versioning/). The agent finds the newer versions in the same list of tags as [all others](apps.md#which-versions-nodekeep-can-compare).
+
 ## Backups
 
 [restic](https://restic.net) makes the backups, and encrypts them before they leave the node. They go to a disk, a folder, a server with SFTP, a bucket, or a REST server of restic. The recovery key of the node opens them, and nothing else does.
@@ -263,6 +276,7 @@ Every minute, the agent looks for what the user does not know yet:
 - a new version of an app, once for each version, and all of a look in one message. The services of the platform are left out, because Nodekeep brings their versions.
 - a registry that has not told the versions of an image for a day, and once more when it does again. A shorter failure of the internet is no message.
 - a file system on a disk that is 90 % full, until less than 85 % are used. Servers on the network do not count, because the agent would wait for one that does not answer.
+- a disk in use that is missing or that the node cannot mount, and that it is back
 - a disk that is about to fail, has new damaged sectors, or has used 90 % of its life
 - heat above 80 °C, or hardly any free memory, for 10 minutes. The memory is short if less than a tenth of it is free, and less than 1 GB. What ZFS uses as a cache counts as free, because ZFS gives it back.
 - a program that the kernel has stopped because no memory was left. Several within an hour are one message, also if the node restarts in between.
@@ -344,6 +358,32 @@ The agent changes the settings of Debian through the programs that keep them, an
 - **The place** counts as for the sign-ins from a new device: a private network of the node or the VPN, but neither a container nor a tunnel, see [At home, or from the internet](apps.md#at-home-or-from-the-internet). `nodekeep-server` passes on the address and whether a tunnel was in between. The agent looks at both before somebody turns on, opens or sees the shell, and then every 30 seconds, together with the session and the rights of the person. Somebody who tries it from elsewhere is in the history, and so is another device or address of the person that uses the open shell. While Docker does not answer, the networks count that it had last. So the terminal can repair Docker, unless the agent has started only after Docker has failed.
 - **systemd runs the shell** as a service of its own in `nodekeep-terminal.slice`, with a limit for memory and processes. It ends with everything in it: when the shell ends, when the right does, when no page has shown it for 30 seconds, and with the agent, also if that one crashes. Only what root hands over to somebody else, such as another service of systemd or cron, goes on.
 - **The recording** is what the shell writes, with the times and the size of the window, in the format of [asciinema](https://docs.asciinema.org/manual/asciicast/v2/), compressed. What somebody types is in it only if the shell shows it. The shell also writes an invisible mark before each command, and the agent counts these. A shell that the agent cannot record ends, and so does one that has written 32 MB. An entry in the history has the SHA-256 of what the agent has written, not of what is on the disk at the end. So the page says so if the shell itself or somebody later has changed or removed the file. If the agent ends before the shell, the next one completes the recording with the checksum of the file as it finds it, and the history says that. An open recording can be seen only where the terminal can be used. Recordings go after a year, and earlier if all of them take more than 200 MB. Files without a recording go after a day. They are not in the backups. [`recordings.go`](../internal/agent/recordings.go) does all that.
+
+## Disks
+
+The greatest danger is to erase the wrong disk. So a plan stands for one disk with exactly what is on it:
+
+- **Its identity** comes from the WWN or the serial number, the size, and the partitions with their file systems. A disk without a number is known by its connection instead. Two disks that look the same cannot be used.
+- **Nothing that is in use** can be chosen: the agent looks at what is mounted, at swap, at `/etc/fstab`, `/etc/crypttab`, and the units of systemd, at the volumes of Docker, at the places of the backups, and for marks of a RAID, LVM, ZFS, or encryption. Those can also be left from another life of the disk, so the agent erases none of them.
+- **Right before the first write**, the agent looks at everything again. It opens the disk alone, which the kernel refuses while anything uses it, and compares the number that the kernel has for this very device. As long as it is open, no other disk can take its name.
+
+An interrupted erase leaves a disk that nobody uses, and that can be erased again. There is no undo for it. All other changes can be taken back.
+
+A disk in use has three units of systemd: one that mounts it at `/srv/NAME` by its UUID, with `nofail`, `nosuid`, and `nodev`; one that limits how long a start of the node waits for it; and one for the time when it is missing. All of them come before Docker. The agent does not change `/etc/fstab`.
+
+**A missing disk** must not look like an empty one. An app could take its files for deleted, or fill the disk of the system. The empty folder below the mount is immutable, but Docker would still start a container with it. So the third unit mounts something there that answers each access with an error. Docker then refuses to start a container that needs the folder.
+
+The agent looks every 10 seconds. It notes the containers that ran with the disk, and stops them. It mounts the disk again only when none of them runs any more, because whoever still runs keeps the old mount. If a program on the node has something open on a disk that is gone, the agent takes the dead mount away from the folder. Then it starts what it has noted, without a test: whether an app works is not a question of the disk. What Docker refuses to start, it tries again after a pause.
+
+The node checks a file system before it mounts it. This can take longer than a start of the node may wait, so the check goes on by itself, and the agent mounts the disk afterwards. If a disk cannot be mounted, the agent tries it again every 10 minutes. `Fix` runs `e2fsck`, `xfs_repair`, or `fsck.exfat`. For btrfs, it only mounts the disk again, because the kernel repairs there what is safe.
+
+**Another computer** can have changed a disk while it was away. If a folder that a container needs is now a link that leads off the disk, the agent does not start the container, and says where the link leads. It also does not follow links on a disk to the backups. This is no protection at a start of the node, when Docker starts the containers itself.
+
+**Another disk** can take the name of a missing one. The agent then forgets what it has noted, because an app without its files would start from nothing.
+
+**Backups on a disk in use** must not be in a folder that an app can write to. Whoever takes over the app could delete them. The agent refuses such a place, and such an app. For a folder that is on no disk in use, it only warns.
+
+How much space an app takes is what is in its volumes and folders. A folder that several apps see counts for the one that writes to it. The agent measures this at most every 10 minutes, with the lowest priority.
 
 ## Logs and search
 

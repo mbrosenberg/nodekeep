@@ -87,7 +87,9 @@ function Problem({ shown }: { shown: Shown }) {
   const { problem, workload, platform, container } = shown
   if (!problem) return null
   const action =
-    problem.solution === ProblemSolution.CONFIGURATION && !platform && workload ? (
+    problem.solution === ProblemSolution.STORAGE ? (
+      <ButtonLink word="Show" label="Show the disks" to="/nodes/storage" />
+    ) : problem.solution === ProblemSolution.CONFIGURATION && !platform && workload ? (
       <ButtonLink word="Change" to="/apps/$name/configuration" params={{ name: workload }} />
     ) : (
       <ButtonLink word="Open logs" to="/containers/$name/logs" params={{ name: container.name }} />
@@ -116,7 +118,7 @@ function Overview({ shown }: { shown: Shown }) {
           <Facts
             facts={[
               ['Image', <span key="image"><LongName>{container.image}</LongName><span className="text-muted block font-mono text-xs">{shown.imageDigest.slice(0, 19)}</span></span>],
-              ...(workload ? [['Newest version', <span key="version" className="flex flex-wrap items-center justify-between gap-3"><NewestVersion container={container.name} /><ChangeVersion container={container.name} /></span>] as [string, ReactNode]] : []),
+              ...(workload ? [['Newest version', <span key="version" className="flex flex-wrap items-center justify-between gap-3"><NewestVersion workload={workload} container={container.name} /><ChangeVersion workload={workload} container={container.name} /></span>] as [string, ReactNode]] : []),
               ['Vulnerabilities', <PlaceRisk key="vulnerabilities" name={container.name} where={`container/${container.name}`} />],
               ['Started', shown.startTime ? when(shown.startTime) : 'Never'],
               ['Restarts', String(shown.restarts)],

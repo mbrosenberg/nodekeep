@@ -50,7 +50,7 @@ const (
 var messageKinds = []messageKind{
 	{aboutHardware, "Hardware", "A disk is about to fail, or wears out. The node stays above 80 °C for 10 minutes, or has no memory left. Its power supply is too weak. A system service has failed."},
 	{aboutSecurity, "Security", "Somebody signs in from a new device, or becomes an administrator. A passkey is added. Somebody turns on the terminal of the node, or uses it on another device. An attacker is blocked. A tunnel leads to an address that is meant for home only. A device at home shows another certificate. An app sends too many emails."},
-	{aboutDisk, "Storage", "Any disk is 90 % full, not only the one with Debian."},
+	{aboutDisk, "Storage", "A disk is 90 % full. One that apps need is missing, or is there again."},
 	{aboutProblems, "Problems", "An app or a container does not work for some minutes, or works again. Nodekeep cannot repair an app after an interruption. Docker does not answer. The backups are too old. A certificate or the sign-in of the VPN ends soon. Somebody has altered the history."},
 	{aboutJobs, "Failed jobs", "A backup, a scan, or a playbook has failed, or could not start."},
 	{aboutPatches, "Vulnerabilities", "A new one is critical or high and has a patch. Attacks on one of yours are known, also without a patch."},
@@ -349,6 +349,10 @@ func (s *service) problems(ctx context.Context, known *told) (found map[string]p
 			unsure[container+w.name] = true
 			continue
 		}
+		if slices.ContainsFunc(w.containers, waitsForDisk) {
+			unsure[container+w.name] = true // The user hears about the disk.
+			continue
+		}
 		if reason := w.problem(crashes); reason != "" {
 			link := "/apps/" + w.name
 			if w.service != nil {
@@ -365,6 +369,10 @@ func (s *service) problems(ctx context.Context, known *told) (found map[string]p
 		maps.Copy(working, answers)
 	}
 	for _, item := range others {
+		if waitsForDisk(item) {
+			unsure[container+"/"+item.Name] = true
+			continue
+		}
 		if reason := problemWith(item); reason != "" {
 			found[container+"/"+item.Name] = broken(item.Name, reason, "/docker/unmanaged")
 		}

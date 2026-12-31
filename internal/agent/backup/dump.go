@@ -4,12 +4,14 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
+	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 	"github.com/mbrosenberg/nodekeep/internal/text"
@@ -58,7 +60,7 @@ func (b *Backups) dump(ctx context.Context, log Log, app string, definition apps
 		}
 		log.Log("Write the database " + container.Name + " as SQL")
 		file := filepath.Join(b.dumpDir(), container.Name+".sql")
-		if err := b.dumpTo(ctx, file, container.ID, kind.Dump); ctx.Err() != nil {
+		if err := WriteDump(ctx, b.Docker, file, container.ID, kind.Dump, nil); ctx.Err() != nil {
 			return nil, ctx.Err()
 		} else if err != nil {
 			log.Log("The backup has only the files of " + container.Name + ". " + text.Sentence(err.Error()))
@@ -69,7 +71,9 @@ func (b *Backups) dump(ctx context.Context, log Log, app string, definition apps
 	return files, nil
 }
 
-func (b *Backups) dumpTo(ctx context.Context, path, container, script string) error {
+// WriteDump writes what a script in a container says to a new file, and stops before the disk is
+// full. through may be nil. Otherwise it returns what changes the text on its way to the file.
+func WriteDump(ctx context.Context, engine *docker.Client, path, container, script string, through func(io.Writer) io.Writer) error {
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
@@ -79,7 +83,11 @@ func (b *Backups) dumpTo(ctx context.Context, path, container, script string) er
 	silence := time.AfterFunc(maxSilence, func() { cancel(errSilent) })
 	defer silence.Stop()
 	to := &spaceWriter{file: file, silence: silence}
-	if err = b.Docker.Pipe(ctx, container, script, to); err != nil {
+	var target io.Writer = to
+	if through != nil {
+		target = through(to)
+	}
+	if err = engine.Pipe(ctx, container, script, target); err != nil {
 		err = cmp.Or(context.Cause(ctx), err)
 	}
 	// The program only says that nobody reads its output any more.

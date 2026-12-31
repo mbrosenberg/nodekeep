@@ -13,6 +13,7 @@ import { BlockedPage, FirewallPage, FirewallRulePage } from './pages/firewall'
 import { HardeningPage } from './pages/hardening'
 import { readHardeningFilter } from './pages/hardening-filter'
 import { HistoryPage } from './pages/history'
+import { DatabasePage } from './pages/database'
 import { DnsPage } from './pages/dns'
 import { DomainPage } from './pages/domain'
 import { EmailPage } from './pages/email'
@@ -63,6 +64,7 @@ const routes = root.addChildren([
   createRoute({ getParentRoute: () => root, path: '/apps/$name/configuration', component: AppConfigurationPage }),
   createRoute({ getParentRoute: () => root, path: '/apps/$name/compose', component: ComposePage, validateSearch: (search: Record<string, unknown>) => ({ repository: flag(search.repository) }) }),
   createRoute({ getParentRoute: () => root, path: '/apps/$name/connections', component: AppConnectionsPage }),
+  createRoute({ getParentRoute: () => root, path: '/apps/$name/database', component: DatabasePage, validateSearch: (search: Record<string, unknown>) => ({ container: text(search.container) ?? '' }) }),
   createRoute({ getParentRoute: () => root, path: '/apps/$name/logs', component: AppLogsPage, validateSearch: readLogFilter }),
   createRoute({ getParentRoute: () => root, path: '/apps/$name/versions', component: AppVersionsPage }),
   createRoute({ getParentRoute: () => root, path: '/containers/$name', component: ContainerOverviewPage, validateSearch: readSpan }),
@@ -160,7 +162,7 @@ const routes = root.addChildren([
   createRoute({ getParentRoute: () => root, path: '/nodes/add-key', component: AddKeyPage }),
   createRoute({ getParentRoute: () => root, path: '/nodes/services', component: ServicesPage, validateSearch: (search: Record<string, unknown>) => ({ text: searchText(search.text) }) }),
   createRoute({ getParentRoute: () => root, path: '/nodes/services/$name', component: ServicePage, validateSearch: readLogFilter }),
-  createRoute({ getParentRoute: () => root, path: '/nodes/storage', component: StoragePage }),
+  createRoute({ getParentRoute: () => root, path: '/nodes/storage', component: StoragePage, validateSearch: (search: Record<string, unknown>) => ({ disk: text(search.disk) }) }),
   createRoute({ getParentRoute: () => root, path: '/nodes/terminal', component: NodeTerminalPage }),
   createRoute({ getParentRoute: () => root, path: '/nodes/terminal/$id', component: RecordingPage }),
   createRoute({ getParentRoute: () => root, path: '/nodes/log', component: NodeLogPage, validateSearch: readLogFilter }),

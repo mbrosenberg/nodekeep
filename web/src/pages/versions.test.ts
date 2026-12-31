@@ -18,8 +18,23 @@ test.each<[string, MessageInitShape<typeof ScanTargetSchema>, ReturnType<typeof 
   ['says that there is none', { image, versionCheck: { state: VersionState.COMPARED, checkTime } }, { title: 'You have the newest', text: 'Checked today 03:12' }],
   [
     'tells a database that does not fit from one that is not there',
-    { image: 'postgres:17.6-alpine', versionCheck: { state: VersionState.COMPARED, checkTime, otherData: 'PostgreSQL 18 is there. Its data does not fit.' } },
-    { title: 'You have the newest 17', text: 'PostgreSQL 18 is there. Its data does not fit. Checked today 03:12.' },
+    { image: 'postgres:17.6-alpine', versionCheck: { state: VersionState.COMPARED, checkTime, databaseOffers: [{ app: 'wiki', text: 'PostgreSQL 19 is there. Its data does not fit.' }, { app: 'photos', text: 'PostgreSQL 18 is there. Its data does not fit.' }] } },
+    { title: 'You have the newest 17', text: 'PostgreSQL 18 is there. Its data does not fit. Checked today 03:12.', remedy: 'database' },
+  ],
+  [
+    'offers no version that only another app supports',
+    { image: 'postgres:17.6-alpine', versionCheck: { state: VersionState.COMPARED, checkTime, databaseOffers: [{ app: 'wiki', text: 'PostgreSQL 19 is there. Its data does not fit.' }] } },
+    { title: 'You have the newest', text: 'Checked today 03:12' },
+  ],
+  [
+    'has one way at a time, first to the small update',
+    { image: 'postgres:17.6-alpine', update: { ...update, from: '17.6-alpine', to: '17.7-alpine' }, versionCheck: { state: VersionState.COMPARED, checkTime, databaseOffers: [{ app: 'photos', text: 'PostgreSQL 18 is there. Its data does not fit.' }] } },
+    { title: '17.7-alpine is there', text: 'Checked today 03:12. PostgreSQL 18 is there. Its data does not fit.' },
+  ],
+  [
+    'leads to no update of a database that only its own container can make',
+    { image: 'mariadb:11.8', versionCheck: { state: VersionState.COMPARED, checkTime, otherData: 'MariaDB 12 is there.' } },
+    { title: 'You have the newest 11', text: 'MariaDB 12 is there. Checked today 03:12.' },
   ],
   [
     'says since when nobody knows it, and why',
@@ -49,5 +64,5 @@ test.each<[string, MessageInitShape<typeof ScanTargetSchema>, ReturnType<typeof 
   ['knows an image of the node', { image, versionCheck: { state: VersionState.LOCAL, checkTime } }, { title: 'Built on this node', text: 'No registry has newer versions of it.' }],
   ['waits for the first check', { image, versionCheck: { state: VersionState.NEW } }, { title: 'Not checked yet', text: '' }],
 ])('%s', (_, target, want) => {
-  expect(newestVersionOf(create(ScanTargetSchema, target))).toEqual(want)
+  expect(newestVersionOf(create(ScanTargetSchema, target), 'photos')).toEqual(want)
 })

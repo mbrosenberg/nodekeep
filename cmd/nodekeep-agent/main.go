@@ -36,6 +36,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/names"
 	"github.com/mbrosenberg/nodekeep/internal/agent/outgoing"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
+	"github.com/mbrosenberg/nodekeep/internal/agent/postgres"
 	"github.com/mbrosenberg/nodekeep/internal/agent/rest"
 	"github.com/mbrosenberg/nodekeep/internal/agent/scan"
 	"github.com/mbrosenberg/nodekeep/internal/agent/signature"
@@ -83,6 +84,8 @@ const (
 	visitorsInterval = 10 * time.Second
 	// addressInterval is how often the agent looks whether the node has still its address.
 	addressInterval = time.Minute
+	// holdInterval is how soon an app works again after somebody has connected its disk.
+	holdInterval = 10 * time.Second
 	// repairInterval is how often the agent looks whether it is time to repair something again
 	// that an interruption has left behind.
 	repairInterval = 5 * time.Second
@@ -207,10 +210,11 @@ func run(ctx context.Context, cfg config) error {
 	packages := debian.Packages{Runner: runner}
 	hosted := apps.New(services)
 	backups := &backup.Backups{Store: db, Docker: engine, Platform: services, Apps: hosted, Runner: runner, CacheDir: "/var/cache/nodekeep/restic"}
+	databases := &postgres.Mover{Docker: engine, Compose: services.Compose, Dir: filepath.Join(stateDir, "database-upgrade")}
 	tailscale := vpn.Tailscale{Runner: runner, Root: "/"}
 	srv := agent.NewServer(agent.Options{
 		Version: version.Get(), Allowlist: allowlist,
-		Store: db, Events: bus, Changes: changes, Docker: engine, Host: collector, Platform: services, Apps: hosted, Metrics: recorder, Backups: backups,
+		Store: db, Events: bus, Changes: changes, Docker: engine, Host: collector, Platform: services, Apps: hosted, Metrics: recorder, Backups: backups, Databases: databases,
 		Messages: messages.New(db, services.Vault, services.FindName), HoldTime: 3 * time.Minute, StrainTime: 10 * time.Minute,
 		ListenEmail: email.Listen, RelayPause: 2 * time.Second,
 		Updater: updater,
@@ -234,6 +238,9 @@ func run(ctx context.Context, cfg config) error {
 	}
 	if err := backups.CleanUp(ctx); err != nil {
 		slog.Error("cannot clean up after an interrupted backup", "error", err)
+	}
+	if err := databases.CleanUp(ctx); err != nil {
+		slog.Error("cannot clean up after an interrupted update of a database", "error", err)
 	}
 	// The repairs come first, because no other run begins next to one that goes on.
 	if err := changes.Recover(ctx); err != nil {
@@ -261,6 +268,7 @@ func run(ctx context.Context, cfg config) error {
 	go every(ctx, outgoingInterval, "cannot find out what apps connect to", srv.WatchOutgoing)
 	go every(ctx, outgoingInterval, "cannot learn the names of addresses", func(ctx context.Context) error { return known.Listen(ctx, firewall.NamesGroup) })
 	go every(ctx, visitorsInterval, "cannot look for attackers", srv.WatchVisitors)
+	go every(ctx, holdInterval, "cannot keep the disks as they should be", srv.HoldDisks)
 	go every(ctx, addressInterval, "cannot follow the address of the node", srv.FollowAddress)
 	go every(ctx, addressInterval, "cannot lead the VPN to the address of the node", srv.HoldVPN)
 	go every(ctx, jobInterval, "cannot start the jobs", srv.StartJobs)

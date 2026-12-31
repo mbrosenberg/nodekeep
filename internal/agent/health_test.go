@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 	"github.com/mbrosenberg/nodekeep/internal/agent/system"
@@ -253,20 +254,30 @@ func TestKnownDisk(t *testing.T) {
 
 	// Its data is that of the apps with a folder on it, or with a volume if Docker is on it.
 	debian := knownDisk{ID: "b", Mounts: []string{"/", "/boot/firmware"}}
-	apps := []workload{
-		{title: "Photos", containers: []docker.Container{{Folders: []string{"/srv/media/photos"}, Volumes: []string{"photos_data"}}}},
-		{title: "Films", containers: []docker.Container{{Folders: []string{"/srv/media"}}}},
-		{title: "Wiki", containers: []docker.Container{{Volumes: []string{"wiki_data"}, Folders: []string{"/srv/mediathek"}}}},
-		{title: "Notes", containers: []docker.Container{{}}},
+	all := map[string]apps.App{"photos": {Title: "Photos"}, "films": {Title: "Films"}, "wiki": {Title: "Wiki"}, "notes": {Title: "Notes"}}
+	containers := []docker.Container{
+		{ID: "1", Name: "photos", Stack: "photos", Folders: []string{"/srv/media/photos"}, Volumes: []string{"photos_data"}},
+		{ID: "2", Name: "films", Stack: "films", Folders: []string{"/srv/media", "/mnt/nas/films"}},
+		{ID: "3", Name: "wiki", Stack: "wiki", Volumes: []string{"wiki_data"}, Folders: []string{"/srv/mediathek"}},
+		{ID: "4", Name: "notes", Stack: "notes", ReadFolders: []string{"/srv/media"}},
 	}
-	all := []knownDisk{debian, disk}
-	if got := disk.contents(apps, all); got != " Photos and Films keep data on it." {
+	volumes := []docker.Volume{{Name: "photos_data", Project: "photos", Folder: "/var/lib/docker/volumes/photos_data/_data"}, {Name: "wiki_data", Project: "wiki", Folder: "/var/lib/docker/volumes/wiki_data/_data"}}
+	s := &system.System{Root: t.TempDir()}
+	if err := errors.Join(os.MkdirAll(filepath.Join(s.Root, "proc/self"), 0o700), os.WriteFile(filepath.Join(s.Root, "proc/self/mounts"), []byte("/dev/sda2 / ext4 rw 0 0\n/dev/sdb1 /srv/media ext4 rw 0 0\nnas:/films /mnt/nas nfs rw 0 0\n"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	table, err := s.MountTable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	users := folderUsers(containers, volumes, all)
+	if got := disk.contents(users, table); got != " Films and Photos keep data on it." {
 		t.Errorf("on the disk: %q", got)
 	}
-	if got := debian.contents(apps, all); got != " Photos and Wiki keep data on it." {
+	if got := debian.contents(users, table); got != " Photos and Wiki keep data on it." {
 		t.Errorf("on the system disk: %q", got)
 	}
-	if got := disk.contents(nil, all); got != " It is mounted at /srv/media." {
+	if got := disk.contents(nil, table); got != " It is mounted at /srv/media." {
 		t.Errorf("on a disk without apps: %q", got)
 	}
 	if disk.name() != "The disk “Example”" || debian.name() != systemDisk {

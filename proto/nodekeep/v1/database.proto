@@ -1,0 +1,113 @@
+syntax = "proto3";
+
+package nodekeep.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
+
+// AppDatabase is a PostgreSQL of an app. A version with another first number cannot read its files.
+message AppDatabase {
+  // Service in the compose.yaml, and the name of its container.
+  string service = 1;
+  string container = 2;
+  // Such as "PostgreSQL 14". Empty if the image does not say it.
+  string title = 3;
+  // The newest version that Nodekeep can move the data to, such as "PostgreSQL 18". Empty if
+  // there is none.
+  string newer = 4;
+  // When its last version came. Absent as long as it gets fixes.
+  google.protobuf.Timestamp last_fix_time = 5;
+  // What an upgrade has left. Absent if there is nothing any more.
+  OldDatabase old = 6;
+  // Whether Nodekeep has looked for newer versions.
+  bool looked = 7;
+}
+
+// OldDatabase is the data of a database from before its upgrade.
+message OldDatabase {
+  string volume = 1;
+  // Such as "PostgreSQL 14.20".
+  string title = 2;
+}
+
+message GetDatabaseUpgradeRequest {
+  string app = 1;
+  // Service in the compose.yaml.
+  string service = 2;
+}
+
+message GetDatabaseUpgradeResponse {
+  string app_title = 1;
+  AppDatabase database = 2;
+  DatabaseVersion now = 3;
+  // Absent if there is nothing to upgrade to.
+  DatabaseVersion newer = 4;
+  // Why Nodekeep cannot move the data, in sentences. Empty if it can.
+  string problem = 5;
+  // Whether a backup comes first.
+  bool backup = 6;
+  // The last test with these two versions. Absent if there was none.
+  DatabaseTest test = 7;
+  // Zero if the database does not run.
+  uint64 size_bytes = 8;
+  // Where somebody can solve the problem.
+  DatabaseProblemPlace problem_place = 9;
+}
+
+enum DatabaseProblemPlace {
+  DATABASE_PROBLEM_PLACE_UNSPECIFIED = 0;
+  DATABASE_PROBLEM_PLACE_APP = 1;
+  DATABASE_PROBLEM_PLACE_COMPOSE = 2;
+  // The volume that the new version should get.
+  DATABASE_PROBLEM_PLACE_VOLUME = 3;
+  DATABASE_PROBLEM_PLACE_STORAGE = 4;
+}
+
+// DatabaseVersion is a database before or after an upgrade.
+message DatabaseVersion {
+  // Such as "PostgreSQL 14.20".
+  string title = 1;
+  string image = 2;
+  // Where its data is.
+  string volume = 3;
+}
+
+// DatabaseTest is what an upgrade of a copy has shown.
+message DatabaseTest {
+  google.protobuf.Timestamp create_time = 1;
+  // Why the upgrade does not work. Empty if it does.
+  string problem = 2;
+  repeated DatabaseCheck checks = 3;
+  // How long it took to write everything out, to read it in, and to compare it.
+  uint32 write_seconds = 4;
+  uint32 read_seconds = 5;
+  uint32 compare_seconds = 6;
+}
+
+// DatabaseCheck is one thing that has to be there after an upgrade too.
+message DatabaseCheck {
+  // Such as "Tables".
+  string title = 1;
+  string now = 2;
+  string newer = 3;
+  DatabaseCheckState state = 4;
+}
+
+enum DatabaseCheckState {
+  DATABASE_CHECK_STATE_UNSPECIFIED = 0;
+  DATABASE_CHECK_STATE_SAME = 1;
+  // The app has written something while it was copied.
+  DATABASE_CHECK_STATE_WRITTEN = 2;
+  DATABASE_CHECK_STATE_DIFFERENT = 3;
+}
+
+// DatabaseUpgrade moves the data of a database of an app to a version with another first number.
+message DatabaseUpgrade {
+  string app = 1;
+  // Service in the compose.yaml.
+  string service = 2;
+  // The image that the user has seen as the newer one. If another one is there now, the plan fails.
+  // Without it, the newest one is meant.
+  string image = 3;
+}

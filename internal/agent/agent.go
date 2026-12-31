@@ -32,6 +32,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/names"
 	"github.com/mbrosenberg/nodekeep/internal/agent/outgoing"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
+	"github.com/mbrosenberg/nodekeep/internal/agent/postgres"
 	"github.com/mbrosenberg/nodekeep/internal/agent/scan"
 	"github.com/mbrosenberg/nodekeep/internal/agent/signature"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
@@ -63,12 +64,14 @@ type Options struct {
 	Apps     *apps.Apps
 	Metrics  *metrics.Recorder
 	Backups  *backup.Backups
-	Messages *messages.Messenger
-	Updater  *update.Updater
-	Scanner  *scan.Scanner
-	Signed   *signature.Checker
-	Packages debian.Packages
-	Firewall *firewall.Firewall
+	// Databases moves the data of a PostgreSQL to a newer version.
+	Databases *postgres.Mover
+	Messages  *messages.Messenger
+	Updater   *update.Updater
+	Scanner   *scan.Scanner
+	Signed    *signature.Checker
+	Packages  debian.Packages
+	Firewall  *firewall.Firewall
 	// Names and Outgoing are for what apps connect to.
 	Names    *names.Names
 	Outgoing *outgoing.Log
@@ -139,6 +142,9 @@ type service struct {
 	// disksRead is locked while the agent asks the disks how they are.
 	disksRead sync.Mutex
 	answers   answers
+	// diskWatch is what HoldDisks remembers, and appSizes how much space the apps take.
+	diskWatch diskWatch
+	appSizes  appSizes
 	relay     relayState
 }
 
@@ -170,8 +176,9 @@ type Server struct {
 	// FollowAlarms sends a message as soon as somebody signs in from a new device or can use the
 	// terminal of the node, or an app has sent too many emails.
 	FollowAlarms func(context.Context) error
-	// WatchDisks asks the disks how they are.
-	WatchDisks func(context.Context) error
+	// WatchDisks asks the disks how they are, and HoldDisks mounts those in use that are there
+	// again.
+	WatchDisks, HoldDisks func(context.Context) error
 	// SignOfLife calls the service that tells the user if the whole node is down.
 	SignOfLife func(context.Context) error
 	// EndShells ends the shells of root that another agent has left, and completes their
@@ -203,6 +210,7 @@ func NewServer(opts Options) *Server {
 	s.registerOutgoing()
 	s.registerVPN()
 	s.registerNode()
+	s.registerDisks()
 	s.registerBackups()
 	s.registerJobs()
 	s.registerPlaybooks()
@@ -224,7 +232,7 @@ func NewServer(opts Options) *Server {
 	srv.Protocols = new(http.Protocols)
 	srv.Protocols.SetHTTP1(true)
 	srv.Protocols.SetUnencryptedHTTP2(true)
-	return &Server{srv, s.HoldFirewall, s.FollowNetworks, s.WatchOutgoing, s.WatchVisitors, s.holdVPN, s.FollowAddress, s.StartJobs, s.FollowVersion, s.findRelease, s.WatchNode, s.FollowAlarms, s.WatchDisks, s.SignOfLife, s.EndShells, s.ForgetRecordings, s.HoldEmail}
+	return &Server{srv, s.HoldFirewall, s.FollowNetworks, s.WatchOutgoing, s.WatchVisitors, s.holdVPN, s.FollowAddress, s.StartJobs, s.FollowVersion, s.findRelease, s.WatchNode, s.FollowAlarms, s.WatchDisks, s.HoldDisks, s.SignOfLife, s.EndShells, s.ForgetRecordings, s.HoldEmail}
 }
 
 // errorInterceptor gives errors the code that fits, and hides those that are not meant

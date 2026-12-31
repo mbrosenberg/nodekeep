@@ -65,3 +65,11 @@ func TestDuration(t *testing.T) {
 		}
 	}
 }
+
+func TestUncapitalize(t *testing.T) {
+	for text, want := range map[string]string{"The disk “Media”": "the disk “Media”", "USB disk": "USB disk", "Hard disk": "hard disk", "SD card": "SD card", "NVMe disk": "NVMe disk", "Ähnlich": "ähnlich", "": "", "A": "a"} {
+		if got := Uncapitalize(text); got != want {
+			t.Errorf("Uncapitalize(%q) = %q", text, got)
+		}
+	}
+}

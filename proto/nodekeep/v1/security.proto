@@ -130,6 +130,15 @@ message VersionCheck {
   // Says that there is a version that Nodekeep does not offer, because the data of a database
   // does not fit it. Empty if there is none.
   string other_data = 6;
+  // The apps for whose database there is a version to which Nodekeep can move the data.
+  repeated DatabaseOffer database_offers = 7;
+}
+
+// DatabaseOffer is the newest version of a database that an app supports.
+message DatabaseOffer {
+  string app = 1;
+  // Says that it is there, such as "PostgreSQL 18 is there. Its data does not fit."
+  string text = 2;
 }
 
 enum VersionState {

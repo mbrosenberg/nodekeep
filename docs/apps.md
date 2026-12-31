@@ -235,7 +235,7 @@ Every hour, the job "New versions" under Automation asks the registries whether 
 - **An image with a version**, such as `ghcr.io/example/photos:2.4.1`, gets the newest one with the same first number. If there is none, Nodekeep offers the next first number too, and says that you should read its notes before. It never does that for a database, and never together with a smaller update of another container.
 - **An image with a name that moves**, such as `latest`, gets what this name stands for now.
 
-A version of a database with another first number is only a note. The data of PostgreSQL never fits it. For other databases, read its release notes before you change to it.
+A version of a database with another first number is no such update, because its data may not fit. See [A newer major version of a database](#a-newer-major-version-of-a-database).
 
 If the version is a variable with a default or a value, such as `photos:${VERSION:-2.4.1}`, `Update` changes it where it stands: in the Compose file, or in Secrets. If it is not clear which variable that is, or if something else uses it too, Nodekeep changes nothing and says so. Change it yourself then.
 
@@ -246,6 +246,34 @@ Nodekeep links the release notes of a new version if the image says where its co
 Many images carry a signature of [Sigstore](https://www.sigstore.dev), which says from which repository they come. Nodekeep checks it, and Security names who has signed the image that runs. If nobody of them has signed a new version, it may be from somebody who has broken into the registry. Nodekeep then warns you, and neither `Update`, `Update all`, nor a job installs it. `Show` says who has signed what, and you can still install the version there. The first signature that Nodekeep sees for an image counts as the right one, so it cannot notice what was wrong before.
 
 If the new version does not work, the old one comes back. `Undo` and the page Versions of the app bring it back later, but not the data that the new version has changed. If the power fails during an update, the app starts with the old version again, together with the node.
+
+### A newer major version of a database
+
+PostgreSQL 18 cannot read the files of PostgreSQL 17. Nodekeep therefore moves the data. Where it says that a newer PostgreSQL is there, `Update` opens the page for it. If there is also a small update, such as from 17.6 to 17.7, `Update` means that one first. If PostgreSQL gives no more security fixes to the version that runs, the app says so, with the same button.
+
+**`Test`** tries it with a copy, while the app goes on. The page then shows whether all tables, rows, sequences, and extensions are there with the new version, and how long each step takes. If something does not work, for example because the new image does not have an extension, it says what. Nothing of the copy stays.
+
+**`Update`** does it for real:
+
+1. It makes a backup of the app, if there is a place for backups.
+2. It stops the app, and lets the old database write everything out: all databases, with the users and their passwords.
+3. It starts the new version with an empty volume, and lets it read everything in. At the first error, it stops.
+4. It compares tables, rows, sequences, and extensions, and gives the new version the settings of the old one.
+5. It changes the image and the volume in the Compose file, and starts the app. Everything else in the file stays as you have written it. From PostgreSQL 18 on, the volume belongs to `/var/lib/postgresql`, no longer to `/var/lib/postgresql/data`, so that changes too.
+
+If a step fails, or the power, the app runs with the old version and the old data again.
+
+**The old data stays** in its volume, such as `shop_db` next to the new `shop_db_18`. `Undo` goes back to it. What the app has saved since the update is lost then, so Nodekeep asks before. When you are sure that all works, press `Remove` on the page of the app. After that, only a backup goes back.
+
+What to know:
+
+- It needs space for the data twice and 1 GB more. The page says so if there is not enough.
+- It works with the official image `postgres`, and with those that are built on it, such as `postgis/postgis`, `pgvector/pgvector`, and `timescale/timescaledb`. For TimescaleDB, the new image needs the same version of the extension.
+- For a known app, Nodekeep offers no version that the app does not support. For other apps, look into their documentation first.
+- Only the app may use the database meanwhile. If something else is still connected to it, or writes into it, the update stops.
+- A database without a volume or a folder of its own cannot move, and neither can one that shares it with another container, or whose version is a value in Secrets. The page says what to change.
+
+**MariaDB and MySQL** read the files of an older version themselves, so there is nothing to move. But they do not go back, and MySQL does not skip a version: 8.0 goes to 8.4, and only then to 9. Make a backup, read the release notes, and change the version in the Compose file. MariaDB brings its own tables up to date at the start only with `MARIADB_AUTO_UPGRADE: 1` in its environment. To go back, restore the backup.
 
 ### Which versions Nodekeep can compare
 
@@ -274,6 +302,20 @@ An app from GitHub has a copy of the Compose file in its repository. Once a day,
 - What you have changed yourself stays. Where the repository has changed the same lines, your lines stay too, and Nodekeep shows the others beside the file.
 - If your app opens no ports of the node, it stays like that. Nodekeep shows new ports beside the file too.
 - Nothing changes before you press `Save`. You can also save your file as it was, and then the app does not mention this change again.
+
+## Use another disk
+
+Files that are too large for the disk of the system can be on [a disk that Nodekeep has put into use](install.md#add-a-disk). Name a folder of it in `compose.yaml`:
+
+```yaml
+services:
+  web:
+    image: ghcr.io/example/photos:1.0.0
+    volumes:
+      - /srv/media/photos:/data
+```
+
+Docker makes the folder on the first start. It belongs to root, so make it yourself and give it to the user of the app if the app does not run as root. Keep a database on the disk of the system, which is faster and does not go away. The app waits while the disk is missing. A folder with backups is not for apps, except with `:ro`.
 
 ## When an app does not start
 
@@ -305,7 +347,7 @@ Nodekeep replaces the secrets of the app and its own with `***` before it stores
 An app must not be able to take over the node. Nodekeep therefore refuses a Compose file that
 
 - mounts the socket of Docker, or the files of Nodekeep
-- mounts a disk or a file system of the node itself, such as `proc`, with the `driver_opts` of a volume. Mount the disk on the node, and use a folder of it. Folders, network drives with NFS or CIFS, `tmpfs`, and `overlay` work.
+- mounts a disk or a file system of the node itself, such as `proc`, with the `driver_opts` of a volume. [Use a folder of the disk](#use-another-disk) instead. Folders, network drives with NFS or CIFS, `tmpfs`, and `overlay` work.
 - has a backslash in the `driver_opts` of a volume
 - mounts a folder within another one that a container can change, if a link leads out of it
 - uses the names, networks, or containers of the platform

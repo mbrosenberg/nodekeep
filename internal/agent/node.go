@@ -707,22 +707,27 @@ func (s *service) planControlService(ctx context.Context, _ store.User, c *nodek
 }
 
 func (s *service) GetStorage(ctx context.Context, _ *connect.Request[nodekeepv1.GetStorageRequest]) (*connect.Response[nodekeepv1.GetStorageResponse], error) {
-	var disks []system.Disk
-	var known []knownDisk
 	var images, own uint64
-	var diskErr, imageErr error
+	var diskErr, imageErr, ownErr error
 	var jobs sync.WaitGroup // Each of them takes a while on a small computer.
-	jobs.Go(func() { disks, known, diskErr = s.readDisks(ctx, true) })
+	response := &nodekeepv1.GetStorageResponse{}
+	jobs.Go(func() {
+		var h holdings
+		if h, diskErr = s.holdings(ctx); diskErr != nil {
+			return
+		}
+		var rows []diskRow
+		rows, diskErr = s.disks(ctx, h, true)
+		for _, row := range rows {
+			response.Disks = append(response.Disks, row.Disk)
+		}
+	})
 	jobs.Go(func() { images, imageErr = s.Docker.LayersSize(ctx) })
-	jobs.Go(func() { own = system.SizeOf(s.Platform.Dir) })
+	jobs.Go(func() { own, ownErr = s.ownSize(ctx) })
 	use, err := s.usage(ctx)
 	jobs.Wait()
-	if err := errors.Join(err, diskErr, imageErr); err != nil {
+	if err := errors.Join(err, diskErr, imageErr, ownErr); err != nil {
 		return nil, err
-	}
-	response := &nodekeepv1.GetStorageResponse{}
-	for i, disk := range disks {
-		response.Disks = append(response.Disks, diskToProto(disk, known[i]))
 	}
 	for _, rest := range s.rests(use) {
 		response.Removable = append(response.Removable, &nodekeepv1.StorageUse{Title: rest.title, SizeBytes: rest.size})

@@ -17,25 +17,13 @@ import (
 // Media is a disk with the label Media, which only some nodes have. It is mounted at /srv/media.
 const Media = "/dev/sdb"
 
-const mediaDisk = `,
-	{"name":"sdb","path":"/dev/sdb","type":"disk","size":4000787030016,"model":"Example Red","serial":"EX4711","tran":"usb","rota":true,"mountpoints":[null],"children":[
-		{"name":"sdb1","path":"/dev/sdb1","type":"part","size":4000785104896,"mountpoints":["/srv/media"],"fstype":"ext4","label":"Media"}]}]}`
-
 // AddMedia connects the disk Media.
-func (h *Host) AddMedia() {
+func (h *Host) AddMedia() error {
+	h.SetSpace("/srv/media", 3700<<30, 1500<<30)
+	err := h.Plug(Disk{Name: "sdb", Model: "Example Red", Serial: "EX4711", Bus: "usb", Rotates: true, Size: 4000787030016, FileSystem: "ext4", Label: "Media", UUID: "5a1e0f6c-0000-4000-8000-000000004711"})
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.media = true
-	h.Space["/srv/media"] = host.Filesystem{Total: 3700 << 30, Available: 1500 << 30}
-}
-
-func (h *Host) listDisks() []byte {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.media {
-		return []byte(strings.TrimSuffix(disks, "]}") + mediaDisk)
-	}
-	return []byte(disks)
+	return errors.Join(err, h.remount(func(string, string) bool { return false }, Media+"1 /srv/media ext4 rw 0 0\n"))
 }
 
 // askDisk answers like smartctl for one disk.

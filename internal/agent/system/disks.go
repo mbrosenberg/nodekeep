@@ -20,9 +20,9 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/text"
 )
 
-// Disk is a disk of the node, or an SD card.
+// Disk is a disk of the node, an SD card, or several disks that are combined, such as a RAID.
 type Disk struct {
-	// ID stays the same if the disk gets another place on the node.
+	// ID stays the same if the disk gets another place on the node. Disks that are combined have none.
 	ID string
 	// Title is for example "NVMe disk", and Label what the user has called it, if anything. Serial
 	// is the number that is printed on it.
@@ -33,6 +33,25 @@ type Disk struct {
 	// Answered tells that the disk has said how it is, and Asleep that nobody has asked it,
 	// because that would wake it.
 	Answered, Asleep bool
+
+	// Fingerprint stands for this disk with exactly what is on it now. It is empty if nobody may
+	// erase it.
+	Fingerprint string
+	// Parts are the file systems on a disk that nobody uses.
+	Parts []Part
+	// Problem says why nobody can use the disk here.
+	Problem string
+	// Systems are the sizes of all file systems on it, by their UUIDs.
+	Systems map[string]uint64
+}
+
+// System reports whether the node has started from the disk, or needs it to run.
+func (d Disk) System() bool {
+	return slices.ContainsFunc(d.Mounts, func(m Mount) bool { return ofSystem(m.Path) })
+}
+
+func ofSystem(path string) bool {
+	return slices.Contains([]string{"/", "/boot", "/boot/efi", "/boot/firmware", "/usr", "/var"}, path)
 }
 
 // Condition is how a disk says that it is.
@@ -53,22 +72,63 @@ type Mount struct {
 	Used, Total uint64
 }
 
+// Part is a file system that is not mounted, or a partition without one that is known.
+type Part struct {
+	FileSystem, Label string
+	// UUID is empty if the node cannot use the file system as it is.
+	UUID string
+	Size uint64
+	// Used is nil if nobody knows it.
+	Used *uint64
+}
+
 type block struct {
 	Name, Path, Type string
 	Size             uint64
-	Model            string
+	Vendor, Model    string
+	Serial, WWN      string
 	Bus              string   `json:"tran"`
 	Rotates          bool     `json:"rota"`
+	ReadOnly         bool     `json:"ro"`
 	Mounts           []string `json:"mountpoints"`
 	FileSystem       string   `json:"fstype"`
 	Label, UUID      string
-	Serial, WWN      string
+	PartUUID         string
+	PartLabel        string
+	PartType         string
+	Start            uint64
+	Number           string `json:"maj:min"`
 	Children         []block
 }
 
-// mounts returns the file systems on a disk and all its parts. The same one can be mounted
-// at several places.
-func (b block) mounts(measure func(string) (Mount, error)) []Mount {
+// all returns the block itself and everything on it.
+func (b block) all() []block {
+	list := []block{b}
+	for _, child := range b.Children {
+		list = append(list, child.all()...)
+	}
+	return list
+}
+
+// leaves returns what has no other blocks on it: the partitions, or the disk itself.
+func (b block) leaves() []block {
+	return slices.DeleteFunc(b.all(), func(part block) bool { return len(part.Children) > 0 })
+}
+
+func (b block) model() string {
+	model := strings.TrimSpace(b.Model)
+	if vendor := strings.TrimSpace(b.Vendor); vendor != "" && vendor != "ATA" && !strings.HasPrefix(vendor, "0x") && !strings.HasPrefix(model, vendor) {
+		return strings.TrimSpace(vendor + " " + model)
+	}
+	return model
+}
+
+// mounts returns the file systems on a disk and all its parts, except for those of others. The
+// same one can be mounted at several places.
+func (b block) mounts(measure func(string) (Mount, error), others map[string]bool) []Mount {
+	if others[b.Path] {
+		return nil
+	}
 	var mounts []Mount
 	var shortest string
 	for _, path := range b.Mounts {
@@ -82,7 +142,7 @@ func (b block) mounts(measure func(string) (Mount, error)) []Mount {
 		}
 	}
 	for _, child := range b.Children {
-		mounts = append(mounts, child.mounts(measure)...)
+		mounts = append(mounts, child.mounts(measure, others)...)
 	}
 	return mounts
 }
@@ -107,6 +167,26 @@ func (b block) title() string {
 // serial number.
 func (b block) id() string {
 	return strings.Join(strings.Fields(cmp.Or(b.WWN, b.Serial, b.Name)+" "+b.Model+" "+strconv.FormatUint(b.Size, 10)), "-")
+}
+
+// ids returns the names of all disks. If two have the same, the place where each is counts too.
+func ids(devices []block) []string {
+	list, times := make([]string, len(devices)), map[string]int{}
+	for i, device := range devices {
+		list[i] = device.id()
+		times[list[i]]++
+	}
+	for i, device := range devices {
+		if times[list[i]] > 1 {
+			list[i] += "-" + device.Name
+		}
+	}
+	return list
+}
+
+// disk describes the device itself, with nothing that is on it.
+func (b block) disk(id string) Disk {
+	return Disk{ID: id, Title: b.title(), Model: b.model(), Label: b.label(), Serial: strings.TrimSpace(b.Serial), Size: b.Size, Systems: map[string]uint64{}}
 }
 
 // label returns what the user has called the disk. Only a file system that is in use says so: the
@@ -154,15 +234,10 @@ func (s *System) FileSystems(ctx context.Context, used ...string) ([]FileSystem,
 		return nil, err
 	}
 	var mounted []string
-	var collect func(part block)
-	collect = func(part block) {
-		mounted = append(mounted, part.Mounts...)
-		for _, child := range part.Children {
-			collect(child)
-		}
-	}
 	for _, device := range devices {
-		collect(device)
+		for _, part := range device.all() {
+			mounted = append(mounted, part.Mounts...)
+		}
 	}
 	taken := map[string]bool{}
 	for _, folder := range append([]string{"/", "/boot", "/boot/firmware", "/home", "/var"}, used...) {
@@ -171,17 +246,14 @@ func (s *System) FileSystems(ctx context.Context, used ...string) ([]FileSystem,
 		taken[folder] = true
 	}
 	var systems []FileSystem
-	var visit func(disk, part block)
-	visit = func(disk, part block) {
-		if slices.Contains([]string{"btrfs", "exfat", "ext4", "xfs"}, part.FileSystem) && part.UUID != "" && !slices.ContainsFunc(part.Mounts, func(path string) bool { return taken[path] }) {
-			systems = append(systems, FileSystem{UUID: part.UUID, Title: strings.TrimSpace(disk.title() + " " + cmp.Or(part.Label, strings.TrimSpace(disk.Model))), Size: part.Size})
-		}
-		for _, child := range part.Children {
-			visit(disk, child)
-		}
-	}
 	for _, device := range devices {
-		visit(device, device)
+		for _, part := range device.all() {
+			// Each disk of a RAID has the same file system on it.
+			known := slices.ContainsFunc(systems, func(f FileSystem) bool { return f.UUID == part.UUID })
+			if slices.Contains(keepable, part.FileSystem) && part.UUID != "" && !known && !slices.ContainsFunc(part.Mounts, func(path string) bool { return taken[path] }) {
+				systems = append(systems, FileSystem{UUID: part.UUID, Title: strings.TrimSpace(device.title() + " " + cmp.Or(part.Label, device.model())), Size: part.Size})
+			}
+		}
 	}
 	return systems, nil
 }
@@ -193,19 +265,12 @@ func (s *System) Disks(ctx context.Context, ask func(id string) bool) ([]Disk, e
 	if err != nil {
 		return nil, err
 	}
-	ids := map[string]int{}
-	for _, device := range devices {
-		ids[device.id()]++
-	}
-	disks := make([]Disk, len(devices))
+	disks, names := make([]Disk, len(devices)), ids(devices)
 	var jobs sync.WaitGroup
 	for i, device := range devices { // Some take a while to answer.
-		id := device.id()
-		if ids[id] > 1 {
-			id += "-" + device.Name
-		}
-		disks[i] = Disk{ID: id, Title: device.title(), Model: strings.TrimSpace(device.Model), Label: device.label(), Serial: strings.TrimSpace(device.Serial), Size: device.Size, Mounts: device.mounts(s.measure)}
-		if ask(id) {
+		disks[i] = device.disk(names[i])
+		disks[i].Mounts = device.mounts(s.measure, nil)
+		if ask(names[i]) {
 			jobs.Go(func() { s.examine(ctx, device, &disks[i]) })
 		}
 	}
@@ -213,8 +278,20 @@ func (s *System) Disks(ctx context.Context, ask func(id string) bool) ([]Disk, e
 	return disks, nil
 }
 
+// Layout returns the disks, and tells for each of them whether somebody could use it. It says
+// nothing about how healthy they are. After the disks come partitions that nobody uses, and what
+// is on several disks at once. reserved are the UUIDs of file systems, and the paths of devices,
+// that nobody may erase or use, each with the reason.
+func (s *System) Layout(ctx context.Context, reserved map[string]string) ([]Disk, error) {
+	devices, err := s.devices(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.look(devices, reserved).disks(ctx), nil
+}
+
 func (s *System) devices(ctx context.Context) ([]block, error) {
-	output, err := s.output(ctx, "lsblk", "--json", "--bytes", "--output", "NAME,PATH,TYPE,SIZE,MODEL,TRAN,ROTA,MOUNTPOINTS,FSTYPE,LABEL,UUID,SERIAL,WWN")
+	output, err := s.output(ctx, "lsblk", "--json", "--bytes", "--output", "NAME,PATH,TYPE,SIZE,VENDOR,MODEL,SERIAL,WWN,TRAN,ROTA,RO,MOUNTPOINTS,FSTYPE,LABEL,UUID,PARTUUID,PARTLABEL,PARTTYPE,START,MAJ:MIN")
 	if err != nil {
 		return nil, err
 	}
@@ -383,10 +460,13 @@ const (
 // Downloads returns the size of the packages that apt keeps although they are installed.
 func (s *System) Downloads() uint64 { return SizeOf(s.path(downloadsDir)) }
 
-// SizeOf returns the size of all files in a directory.
-func SizeOf(dir string) uint64 {
+// SizeOf returns the size of all files in a directory, except for those in some folders of it.
+func SizeOf(dir string, except ...string) uint64 {
 	var size uint64
-	_ = filepath.WalkDir(dir, func(_ string, entry fs.DirEntry, err error) error {
+	_ = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if err == nil && entry.IsDir() && slices.Contains(except, path) {
+			return filepath.SkipDir
+		}
 		if err == nil && entry.Type().IsRegular() {
 			if info, err := entry.Info(); err == nil {
 				size += uint64(info.Size())

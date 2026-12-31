@@ -5,6 +5,7 @@ package apps
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -69,6 +70,8 @@ type Apps struct {
 	GitHub   *github.Client
 	// Joins is called with the networks of others that an app is about to join. It may be nil.
 	Joins func(ctx context.Context, name string, networks []string) error
+	// Backups returns where on this node the backups are. It may be nil.
+	Backups func(ctx context.Context) ([]BackupFolder, error)
 	// Email returns how an app reaches the relay for its emails. It may be nil if no app may send.
 	Email func(ctx context.Context, name string) (platform.EmailAccess, error)
 
@@ -216,16 +219,36 @@ func (a *Apps) Define(ctx context.Context, name, text string, values map[string]
 }
 
 func (a *Apps) describe(ctx context.Context, name, text string, values map[string]string) (*File, Definition, error) {
-	file, err := Parse(text)
-	if err == nil {
-		err = file.check()
-	}
+	file, data, err := a.resolve(ctx, name, text, values)
 	if err != nil {
 		return nil, Definition{}, err
 	}
 	waiting, err := file.waiting(values)
 	if err != nil {
 		return nil, Definition{}, err
+	}
+	backups, err := a.backups(ctx)
+	if err != nil {
+		return nil, Definition{}, err
+	}
+	definition, err := define(name, data, a.Compose.Path(name), a.Platform.Protected(), backups, a.local(ctx), waiting, nil)
+	return file, definition, err
+}
+
+// Resolve returns what Compose makes of a file, in JSON. It contains secrets, and paths from the
+// folder of the app.
+func (a *Apps) Resolve(ctx context.Context, name, text string, values map[string]string) ([]byte, error) {
+	_, data, err := a.resolve(ctx, name, text, values)
+	return data, err
+}
+
+func (a *Apps) resolve(ctx context.Context, name, text string, values map[string]string) (*File, []byte, error) {
+	file, err := Parse(text)
+	if err == nil {
+		err = file.check()
+	}
+	if err != nil {
+		return nil, nil, err
 	}
 	filled := map[string]string{}
 	for _, item := range file.References() {
@@ -236,11 +259,14 @@ func (a *Apps) describe(ctx context.Context, name, text string, values map[strin
 		}
 	}
 	data, err := a.resolved.of(ctx, a.Compose, compose.Stack{Name: name, Files: map[string]string{compose.FileName: text}, Values: filled})
-	if err != nil {
-		return nil, Definition{}, err
+	return file, data, err
+}
+
+func (a *Apps) backups(ctx context.Context) ([]BackupFolder, error) {
+	if a.Backups == nil {
+		return nil, nil
 	}
-	definition, err := define(name, data, a.Compose.Path(name), a.Platform.Protected(), a.local(ctx), waiting, nil)
-	return file, definition, err
+	return a.Backups(ctx)
 }
 
 // local returns the networks of the node itself, without those of Docker.
@@ -418,9 +444,13 @@ func (a *Apps) stack(ctx context.Context, name string, app App) (stack compose.S
 // checkStart checks what really starts. given are the names of networks and in them that Nodekeep
 // has added, by service. Everything else has to be like in the definition that the user has seen.
 func (a *Apps) checkStart(ctx context.Context, name string, data []byte, seen Definition, given map[string][]string) error {
-	definition, err := define(name, data, a.Compose.Path(name), a.Platform.Protected(), a.local(ctx), nil, given)
+	backups, err := a.backups(ctx)
+	if err != nil {
+		return err
+	}
+	definition, err := define(name, data, a.Compose.Path(name), a.Platform.Protected(), backups, a.local(ctx), nil, given)
 	if err == nil {
-		err = definition.refused
+		err = cmp.Or(definition.refused, definition.lost)
 	}
 	if err != nil {
 		return err

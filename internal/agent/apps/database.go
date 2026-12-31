@@ -43,6 +43,9 @@ var databases = []*Database{
 	{images: []string{"redis", "valkey", "memcached", "rabbitmq", "elasticsearch"}},
 }
 
+// IsDatabase reports whether an image is one of a database.
+func IsDatabase(image string) bool { return databaseOf(image) != nil }
+
 // titles are the names of the databases as people write them.
 var titles = map[string]string{
 	"postgres": "PostgreSQL", "postgresql": "PostgreSQL", "postgis": "PostGIS", "timescaledb": "TimescaleDB", "mariadb": "MariaDB", "mysql": "MySQL",

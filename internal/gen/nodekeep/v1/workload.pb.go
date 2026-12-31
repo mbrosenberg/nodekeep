@@ -270,7 +270,9 @@ type Workload struct {
 	// Whether there is a newer Compose file in the repository of the app.
 	SourceChanged bool `protobuf:"varint,8,opt,name=source_changed,json=sourceChanged,proto3" json:"source_changed,omitempty"`
 	// Set while Nodekeep has not repaired it yet after an interrupted run.
-	Interruption  *Interruption `protobuf:"bytes,10,opt,name=interruption,proto3" json:"interruption,omitempty"`
+	Interruption *Interruption `protobuf:"bytes,10,opt,name=interruption,proto3" json:"interruption,omitempty"`
+	// Whether the problem is a disk that does not work. The page about the storage helps then.
+	WaitsForDisk  bool `protobuf:"varint,11,opt,name=waits_for_disk,json=waitsForDisk,proto3" json:"waits_for_disk,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -366,6 +368,13 @@ func (x *Workload) GetInterruption() *Interruption {
 		return x.Interruption
 	}
 	return nil
+}
+
+func (x *Workload) GetWaitsForDisk() bool {
+	if x != nil {
+		return x.WaitsForDisk
+	}
+	return false
 }
 
 // Interruption tells that a run about a workload has ended together with the agent, and that
@@ -486,6 +495,9 @@ type RepairWorkload struct {
 	// The version of what it may connect to outside to go back to, if the run has saved another
 	// one. Zero means everything.
 	Outgoing *int32 `protobuf:"varint,18,opt,name=outgoing,proto3,oneof" json:"outgoing,omitempty"`
+	// The volume that the run fills with the data of a database for a newer version. It goes, unless
+	// the app uses it.
+	NewVolume string `protobuf:"bytes,19,opt,name=new_volume,json=newVolume,proto3" json:"new_volume,omitempty"`
 	// The version of whether it may send emails to go back to, if the run has saved another one.
 	// Zero means that it may not.
 	Email         *int32 `protobuf:"varint,20,opt,name=email,proto3,oneof" json:"email,omitempty"`
@@ -649,6 +661,13 @@ func (x *RepairWorkload) GetOutgoing() int32 {
 	return 0
 }
 
+func (x *RepairWorkload) GetNewVolume() string {
+	if x != nil {
+		return x.NewVolume
+	}
+	return ""
+}
+
 func (x *RepairWorkload) GetEmail() int32 {
 	if x != nil && x.Email != nil {
 		return *x.Email
@@ -787,7 +806,7 @@ const file_nodekeep_v1_workload_proto_rawDesc = "" +
 	"\x15ListWorkloadsResponse\x12)\n" +
 	"\x04apps\x18\x01 \x03(\v2\x15.nodekeep.v1.WorkloadR\x04apps\x121\n" +
 	"\bplatform\x18\x02 \x03(\v2\x15.nodekeep.v1.WorkloadR\bplatform\x124\n" +
-	"\tunmanaged\x18\x03 \x03(\v2\x16.nodekeep.v1.ContainerR\tunmanaged\"\xd5\x02\n" +
+	"\tunmanaged\x18\x03 \x03(\v2\x16.nodekeep.v1.ContainerR\tunmanaged\"\xfb\x02\n" +
 	"\bWorkload\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12 \n" +
@@ -800,14 +819,15 @@ const file_nodekeep_v1_workload_proto_rawDesc = "" +
 	"\aproblem\x18\a \x01(\tR\aproblem\x12%\n" +
 	"\x0esource_changed\x18\b \x01(\bR\rsourceChanged\x12=\n" +
 	"\finterruption\x18\n" +
-	" \x01(\v2\x19.nodekeep.v1.InterruptionR\finterruption\"\xac\x01\n" +
+	" \x01(\v2\x19.nodekeep.v1.InterruptionR\finterruption\x12$\n" +
+	"\x0ewaits_for_disk\x18\v \x01(\bR\fwaitsForDisk\"\xac\x01\n" +
 	"\fInterruption\x12\x1b\n" +
 	"\trun_title\x18\x02 \x01(\tR\brunTitle\x12\x18\n" +
 	"\aproblem\x18\x03 \x01(\tR\aproblem\x127\n" +
 	"\tnext_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\bnextTime\x12\x1e\n" +
 	"\n" +
 	"incomplete\x18\x05 \x01(\bR\n" +
-	"incompleteJ\x04\b\x01\x10\x02R\x06run_id\"\x81\x05\n" +
+	"incompleteJ\x04\b\x01\x10\x02R\x06run_id\"\xa0\x05\n" +
 	"\x0eRepairWorkload\x12\x1a\n" +
 	"\bworkload\x18\x01 \x01(\tR\bworkload\x12\x16\n" +
 	"\x06create\x18\x02 \x01(\bR\x06create\x12\x18\n" +
@@ -829,7 +849,9 @@ const file_nodekeep_v1_workload_proto_rawDesc = "" +
 	"\x06access\x18\x10 \x01(\x05H\x03R\x06access\x88\x01\x01\x12\x1f\n" +
 	"\vnew_secrets\x18\x11 \x03(\tR\n" +
 	"newSecrets\x12\x1f\n" +
-	"\boutgoing\x18\x12 \x01(\x05H\x04R\boutgoing\x88\x01\x01\x12\x19\n" +
+	"\boutgoing\x18\x12 \x01(\x05H\x04R\boutgoing\x88\x01\x01\x12\x1d\n" +
+	"\n" +
+	"new_volume\x18\x13 \x01(\tR\tnewVolume\x12\x19\n" +
 	"\x05email\x18\x14 \x01(\x05H\x05R\x05email\x88\x01\x01B\n" +
 	"\n" +
 	"\b_secretsB\n" +

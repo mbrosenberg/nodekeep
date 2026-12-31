@@ -1,6 +1,6 @@
 import { timestampFromDate } from '@bufbuild/protobuf/wkt'
 import { expect, test } from 'vitest'
-import { bytes, count, dayOf, duration, nameOf, roughly } from './format'
+import { bytes, count, dayOf, duration, nameOf, part, roughly } from './format'
 
 test('days', () => {
   const now = new Date(2026, 5, 15, 12)
@@ -14,6 +14,10 @@ test('durations', () => {
 
 test('sizes', () => {
   expect([0, 999, 1536, 188 * 1024 * 1024, 5n * 1024n ** 3n].map(bytes)).toEqual(['0 B', '999 B', '1.5 KB', '188 MB', '5.0 GB'])
+})
+
+test('parts of a size', () => {
+  expect([part(152 * 1024 ** 3, 238 * 1024 ** 3), part(512 * 1024 ** 2, 238 * 1024 ** 3), part(0, 0)]).toEqual(['152 of 238 GB', '512 MB of 238 GB', '0 of 0 B'])
 })
 
 test('counts', () => {

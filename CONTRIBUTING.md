@@ -18,6 +18,7 @@ This runs the real server and the real agent at <http://127.0.0.1:8080>, with st
 | `make e2e` | Tests the web interface in a browser. Once before: `pnpm --dir web exec playwright install chromium` |
 | `make generate` | Generates the code of the contract after a change in `proto/` |
 | `make test-templates` | Checks that the images of the known apps exist for arm64 and amd64. Needs the internet. |
+| `make test-databases` | Moves data between the real images of PostgreSQL, from 14 and 16 to 18 and 19, also with pgvector and TimescaleDB. Needs Docker and the internet, and downloads about 1 GB. |
 | `make test-system` | Installs a release on a new Debian 13 in a container, and signs in with a passkey. Needs Docker and [GoReleaser](https://goreleaser.com). `SYSTEM=vm` uses a virtual machine. CI also does this every night, because a new version of Debian or Docker can break the installation. |
 
 ## Add a known app
@@ -38,6 +39,7 @@ The software that **Add app → A known app** offers is in [`internal/agent/temp
 | `where` | Where to enter the values of the single sign-on, if the Compose file cannot have them |
 | `limits` | What does not work, in one sentence. The page shows it before the start |
 | `first` | What to do in the app first. The page shows it after the start |
+| `postgres` | The highest major version of PostgreSQL that the app supports, such as `18`. Nodekeep offers no newer one |
 
 Only software that stays inside its containers fits: no access to Docker, no network of the node, and no special rights. The images have to exist for arm64 and amd64. `make test` checks the files, and `make test-templates` asks the registries. CI does the latter every night. Start the app once for real before you open a pull request.
 

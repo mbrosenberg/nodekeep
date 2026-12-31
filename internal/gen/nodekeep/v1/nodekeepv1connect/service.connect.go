@@ -60,6 +60,9 @@ const (
 	NodekeepServiceStreamLogsProcedure = "/nodekeep.v1.NodekeepService/StreamLogs"
 	// NodekeepServiceGetAppProcedure is the fully-qualified name of the NodekeepService's GetApp RPC.
 	NodekeepServiceGetAppProcedure = "/nodekeep.v1.NodekeepService/GetApp"
+	// NodekeepServiceGetDatabaseUpgradeProcedure is the fully-qualified name of the NodekeepService's
+	// GetDatabaseUpgrade RPC.
+	NodekeepServiceGetDatabaseUpgradeProcedure = "/nodekeep.v1.NodekeepService/GetDatabaseUpgrade"
 	// NodekeepServiceListAppVersionsProcedure is the fully-qualified name of the NodekeepService's
 	// ListAppVersions RPC.
 	NodekeepServiceListAppVersionsProcedure = "/nodekeep.v1.NodekeepService/ListAppVersions"
@@ -113,6 +116,9 @@ const (
 	// NodekeepServiceGetStorageProcedure is the fully-qualified name of the NodekeepService's
 	// GetStorage RPC.
 	NodekeepServiceGetStorageProcedure = "/nodekeep.v1.NodekeepService/GetStorage"
+	// NodekeepServiceGetAppSizesProcedure is the fully-qualified name of the NodekeepService's
+	// GetAppSizes RPC.
+	NodekeepServiceGetAppSizesProcedure = "/nodekeep.v1.NodekeepService/GetAppSizes"
 	// NodekeepServiceGetBackupsProcedure is the fully-qualified name of the NodekeepService's
 	// GetBackups RPC.
 	NodekeepServiceGetBackupsProcedure = "/nodekeep.v1.NodekeepService/GetBackups"
@@ -257,6 +263,8 @@ type NodekeepServiceClient interface {
 	StreamLogs(context.Context, *connect.Request[v1.StreamLogsRequest]) (*connect.ServerStreamForClient[v1.StreamLogsResponse], error)
 	// GetApp describes one app.
 	GetApp(context.Context, *connect.Request[v1.GetAppRequest]) (*connect.Response[v1.GetAppResponse], error)
+	// GetDatabaseUpgrade says how the data of a database of an app gets to a newer version.
+	GetDatabaseUpgrade(context.Context, *connect.Request[v1.GetDatabaseUpgradeRequest]) (*connect.Response[v1.GetDatabaseUpgradeResponse], error)
 	// ListAppVersions returns what an app was before.
 	ListAppVersions(context.Context, *connect.Request[v1.ListAppVersionsRequest]) (*connect.Response[v1.ListAppVersionsResponse], error)
 	// ListImageTags returns the versions of an image of an app that somebody can choose.
@@ -293,6 +301,8 @@ type NodekeepServiceClient interface {
 	ListServices(context.Context, *connect.Request[v1.ListServicesRequest]) (*connect.Response[v1.ListServicesResponse], error)
 	// GetStorage describes the disks, and what is on them.
 	GetStorage(context.Context, *connect.Request[v1.GetStorageRequest]) (*connect.Response[v1.GetStorageResponse], error)
+	// GetAppSizes returns how much space the data of each app takes. It takes a while.
+	GetAppSizes(context.Context, *connect.Request[v1.GetAppSizesRequest]) (*connect.Response[v1.GetAppSizesResponse], error)
 	// GetBackups returns where the backups go, and which there are.
 	GetBackups(context.Context, *connect.Request[v1.GetBackupsRequest]) (*connect.Response[v1.GetBackupsResponse], error)
 	// GetBackupOptions returns what the user needs to choose where backups go.
@@ -444,6 +454,13 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
+		getDatabaseUpgrade: connect.NewClient[v1.GetDatabaseUpgradeRequest, v1.GetDatabaseUpgradeResponse](
+			httpClient,
+			baseURL+NodekeepServiceGetDatabaseUpgradeProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("GetDatabaseUpgrade")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
 		listAppVersions: connect.NewClient[v1.ListAppVersionsRequest, v1.ListAppVersionsResponse](
 			httpClient,
 			baseURL+NodekeepServiceListAppVersionsProcedure,
@@ -565,6 +582,13 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+NodekeepServiceGetStorageProcedure,
 			connect.WithSchema(nodekeepServiceMethods.ByName("GetStorage")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		getAppSizes: connect.NewClient[v1.GetAppSizesRequest, v1.GetAppSizesResponse](
+			httpClient,
+			baseURL+NodekeepServiceGetAppSizesProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("GetAppSizes")),
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
@@ -851,6 +875,7 @@ type nodekeepServiceClient struct {
 	listSamples         *connect.Client[v1.ListSamplesRequest, v1.ListSamplesResponse]
 	streamLogs          *connect.Client[v1.StreamLogsRequest, v1.StreamLogsResponse]
 	getApp              *connect.Client[v1.GetAppRequest, v1.GetAppResponse]
+	getDatabaseUpgrade  *connect.Client[v1.GetDatabaseUpgradeRequest, v1.GetDatabaseUpgradeResponse]
 	listAppVersions     *connect.Client[v1.ListAppVersionsRequest, v1.ListAppVersionsResponse]
 	listImageTags       *connect.Client[v1.ListImageTagsRequest, v1.ListImageTagsResponse]
 	listRepositories    *connect.Client[v1.ListRepositoriesRequest, v1.ListRepositoriesResponse]
@@ -869,6 +894,7 @@ type nodekeepServiceClient struct {
 	getNode             *connect.Client[v1.GetNodeRequest, v1.GetNodeResponse]
 	listServices        *connect.Client[v1.ListServicesRequest, v1.ListServicesResponse]
 	getStorage          *connect.Client[v1.GetStorageRequest, v1.GetStorageResponse]
+	getAppSizes         *connect.Client[v1.GetAppSizesRequest, v1.GetAppSizesResponse]
 	getBackups          *connect.Client[v1.GetBackupsRequest, v1.GetBackupsResponse]
 	getBackupOptions    *connect.Client[v1.GetBackupOptionsRequest, v1.GetBackupOptionsResponse]
 	getBackupParts      *connect.Client[v1.GetBackupPartsRequest, v1.GetBackupPartsResponse]
@@ -949,6 +975,11 @@ func (c *nodekeepServiceClient) StreamLogs(ctx context.Context, req *connect.Req
 // GetApp calls nodekeep.v1.NodekeepService.GetApp.
 func (c *nodekeepServiceClient) GetApp(ctx context.Context, req *connect.Request[v1.GetAppRequest]) (*connect.Response[v1.GetAppResponse], error) {
 	return c.getApp.CallUnary(ctx, req)
+}
+
+// GetDatabaseUpgrade calls nodekeep.v1.NodekeepService.GetDatabaseUpgrade.
+func (c *nodekeepServiceClient) GetDatabaseUpgrade(ctx context.Context, req *connect.Request[v1.GetDatabaseUpgradeRequest]) (*connect.Response[v1.GetDatabaseUpgradeResponse], error) {
+	return c.getDatabaseUpgrade.CallUnary(ctx, req)
 }
 
 // ListAppVersions calls nodekeep.v1.NodekeepService.ListAppVersions.
@@ -1039,6 +1070,11 @@ func (c *nodekeepServiceClient) ListServices(ctx context.Context, req *connect.R
 // GetStorage calls nodekeep.v1.NodekeepService.GetStorage.
 func (c *nodekeepServiceClient) GetStorage(ctx context.Context, req *connect.Request[v1.GetStorageRequest]) (*connect.Response[v1.GetStorageResponse], error) {
 	return c.getStorage.CallUnary(ctx, req)
+}
+
+// GetAppSizes calls nodekeep.v1.NodekeepService.GetAppSizes.
+func (c *nodekeepServiceClient) GetAppSizes(ctx context.Context, req *connect.Request[v1.GetAppSizesRequest]) (*connect.Response[v1.GetAppSizesResponse], error) {
+	return c.getAppSizes.CallUnary(ctx, req)
 }
 
 // GetBackups calls nodekeep.v1.NodekeepService.GetBackups.
@@ -1259,6 +1295,8 @@ type NodekeepServiceHandler interface {
 	StreamLogs(context.Context, *connect.Request[v1.StreamLogsRequest], *connect.ServerStream[v1.StreamLogsResponse]) error
 	// GetApp describes one app.
 	GetApp(context.Context, *connect.Request[v1.GetAppRequest]) (*connect.Response[v1.GetAppResponse], error)
+	// GetDatabaseUpgrade says how the data of a database of an app gets to a newer version.
+	GetDatabaseUpgrade(context.Context, *connect.Request[v1.GetDatabaseUpgradeRequest]) (*connect.Response[v1.GetDatabaseUpgradeResponse], error)
 	// ListAppVersions returns what an app was before.
 	ListAppVersions(context.Context, *connect.Request[v1.ListAppVersionsRequest]) (*connect.Response[v1.ListAppVersionsResponse], error)
 	// ListImageTags returns the versions of an image of an app that somebody can choose.
@@ -1295,6 +1333,8 @@ type NodekeepServiceHandler interface {
 	ListServices(context.Context, *connect.Request[v1.ListServicesRequest]) (*connect.Response[v1.ListServicesResponse], error)
 	// GetStorage describes the disks, and what is on them.
 	GetStorage(context.Context, *connect.Request[v1.GetStorageRequest]) (*connect.Response[v1.GetStorageResponse], error)
+	// GetAppSizes returns how much space the data of each app takes. It takes a while.
+	GetAppSizes(context.Context, *connect.Request[v1.GetAppSizesRequest]) (*connect.Response[v1.GetAppSizesResponse], error)
 	// GetBackups returns where the backups go, and which there are.
 	GetBackups(context.Context, *connect.Request[v1.GetBackupsRequest]) (*connect.Response[v1.GetBackupsResponse], error)
 	// GetBackupOptions returns what the user needs to choose where backups go.
@@ -1442,6 +1482,13 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
+	nodekeepServiceGetDatabaseUpgradeHandler := connect.NewUnaryHandler(
+		NodekeepServiceGetDatabaseUpgradeProcedure,
+		svc.GetDatabaseUpgrade,
+		connect.WithSchema(nodekeepServiceMethods.ByName("GetDatabaseUpgrade")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
 	nodekeepServiceListAppVersionsHandler := connect.NewUnaryHandler(
 		NodekeepServiceListAppVersionsProcedure,
 		svc.ListAppVersions,
@@ -1563,6 +1610,13 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 		NodekeepServiceGetStorageProcedure,
 		svc.GetStorage,
 		connect.WithSchema(nodekeepServiceMethods.ByName("GetStorage")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceGetAppSizesHandler := connect.NewUnaryHandler(
+		NodekeepServiceGetAppSizesProcedure,
+		svc.GetAppSizes,
+		connect.WithSchema(nodekeepServiceMethods.ByName("GetAppSizes")),
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
@@ -1854,6 +1908,8 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 			nodekeepServiceStreamLogsHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetAppProcedure:
 			nodekeepServiceGetAppHandler.ServeHTTP(w, r)
+		case NodekeepServiceGetDatabaseUpgradeProcedure:
+			nodekeepServiceGetDatabaseUpgradeHandler.ServeHTTP(w, r)
 		case NodekeepServiceListAppVersionsProcedure:
 			nodekeepServiceListAppVersionsHandler.ServeHTTP(w, r)
 		case NodekeepServiceListImageTagsProcedure:
@@ -1890,6 +1946,8 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 			nodekeepServiceListServicesHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetStorageProcedure:
 			nodekeepServiceGetStorageHandler.ServeHTTP(w, r)
+		case NodekeepServiceGetAppSizesProcedure:
+			nodekeepServiceGetAppSizesHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetBackupsProcedure:
 			nodekeepServiceGetBackupsHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetBackupOptionsProcedure:
@@ -2011,6 +2069,10 @@ func (UnimplementedNodekeepServiceHandler) GetApp(context.Context, *connect.Requ
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetApp is not implemented"))
 }
 
+func (UnimplementedNodekeepServiceHandler) GetDatabaseUpgrade(context.Context, *connect.Request[v1.GetDatabaseUpgradeRequest]) (*connect.Response[v1.GetDatabaseUpgradeResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetDatabaseUpgrade is not implemented"))
+}
+
 func (UnimplementedNodekeepServiceHandler) ListAppVersions(context.Context, *connect.Request[v1.ListAppVersionsRequest]) (*connect.Response[v1.ListAppVersionsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListAppVersions is not implemented"))
 }
@@ -2081,6 +2143,10 @@ func (UnimplementedNodekeepServiceHandler) ListServices(context.Context, *connec
 
 func (UnimplementedNodekeepServiceHandler) GetStorage(context.Context, *connect.Request[v1.GetStorageRequest]) (*connect.Response[v1.GetStorageResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetStorage is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) GetAppSizes(context.Context, *connect.Request[v1.GetAppSizesRequest]) (*connect.Response[v1.GetAppSizesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetAppSizes is not implemented"))
 }
 
 func (UnimplementedNodekeepServiceHandler) GetBackups(context.Context, *connect.Request[v1.GetBackupsRequest]) (*connect.Response[v1.GetBackupsResponse], error) {

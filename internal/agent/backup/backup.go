@@ -25,6 +25,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/compose"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
+	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
@@ -612,6 +613,9 @@ func (b *Backups) saveApp(ctx context.Context, r repository, name string, before
 			record.Volumes = append(record.Volumes, part.Volume)
 		default:
 			record.Folders = append(record.Folders, part.Folder)
+		}
+		if host.Lost(part.Folder) {
+			return "", fault.Newf("The disk with %s is missing, so %s has no new backup. Connect the disk.", part.Folder, app.Title)
 		}
 		paths = append(paths, part.Folder)
 	}

@@ -42,6 +42,8 @@ message Workload {
   bool source_changed = 8;
   // Set while Nodekeep has not repaired it yet after an interrupted run.
   Interruption interruption = 10;
+  // Whether the problem is a disk that does not work. The page about the storage helps then.
+  bool waits_for_disk = 11;
 }
 
 // Interruption tells that a run about a workload has ended together with the agent, and that
@@ -102,6 +104,9 @@ message RepairWorkload {
   // The version of what it may connect to outside to go back to, if the run has saved another
   // one. Zero means everything.
   optional int32 outgoing = 18;
+  // The volume that the run fills with the data of a database for a newer version. It goes, unless
+  // the app uses it.
+  string new_volume = 19;
   // The version of whether it may send emails to go back to, if the run has saved another one.
   // Zero means that it may not.
   optional int32 email = 20;

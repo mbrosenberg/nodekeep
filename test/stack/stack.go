@@ -40,6 +40,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/outgoing"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/pocketid"
+	"github.com/mbrosenberg/nodekeep/internal/agent/postgres"
 	"github.com/mbrosenberg/nodekeep/internal/agent/rest"
 	"github.com/mbrosenberg/nodekeep/internal/agent/scan"
 	"github.com/mbrosenberg/nodekeep/internal/agent/signature"
@@ -208,6 +209,7 @@ func (s *Stack) startAgent(ctx context.Context, first bool, watch func(event str
 	if err != nil {
 		return err
 	}
+	databases := &postgres.Mover{Docker: engine, Compose: services.Compose, Dir: filepath.Join(services.Dir, "database-upgrade")}
 	tailscale := vpn.Tailscale{Runner: host, Root: s.Host.Root, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
 		if !s.VPN.Node().Runs {
 			return nil, errors.New("there is no socket")
@@ -226,7 +228,7 @@ func (s *Stack) startAgent(ctx context.Context, first bool, watch func(event str
 	}
 	srv := agent.NewServer(agent.Options{
 		Version: runs, Allowlist: allowlist, Store: s.Store, Events: bus, Changes: changes,
-		Docker: engine, Host: collector, Platform: services, Apps: hosted, Metrics: recorder, Backups: backups,
+		Docker: engine, Host: collector, Platform: services, Apps: hosted, Metrics: recorder, Backups: backups, Databases: databases,
 		Packages: packages, Hardening: &hardening.Node{Root: s.Host.Root, Runner: host, Packages: packages}, Trial: trial,
 		StrainTime: 10 * time.Minute, // The memory is that of this computer, which may be short of it for a moment.
 		Firewall:   &firewall.Firewall{File: filepath.Join(dir, "firewall.nft"), Runner: host, Root: s.Host.Root, Bridges: engine.Bridges},
@@ -249,7 +251,7 @@ func (s *Stack) startAgent(ctx context.Context, first bool, watch func(event str
 			return err
 		}
 		// Docker may not answer yet, and the agent starts in any case.
-		_ = backups.CleanUp(ctx)
+		_, _ = backups.CleanUp(ctx), databases.CleanUp(ctx)
 		if err := errors.Join(changes.Recover(ctx), changes.Resume(ctx)); err != nil {
 			return err
 		}

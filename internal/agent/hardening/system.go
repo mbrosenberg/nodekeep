@@ -461,7 +461,7 @@ var bootRules = []Rule{
 	{ID: "firewire", Group: Boot, Title: "No FireWire", Why: "Such a device can read the whole memory", check: modules("firewire-core")},
 	{
 		ID: "usb-disks", Group: Boot, Title: "No USB disks", Why: "Nobody can carry data away on a stick",
-		Except: "Backups go to a USB disk, and the node itself may start from one.", Warning: "A node that starts from a USB disk does not start any more.",
+		Except: "Apps or backups use a USB disk, and the node itself may start from one.", Warning: "A node that starts from a USB disk does not start any more.",
 		check: func(n *Node, d *Draft) error {
 			err := modules("usb-storage")(n, d)
 			if d.Restart && len(d.Changes) > 0 {

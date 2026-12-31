@@ -63,6 +63,17 @@ func (h *Host) MakeNode() error {
 		file := filepath.Join(h.Root, name)
 		failed = errors.Join(failed, os.MkdirAll(filepath.Dir(file), 0o750), os.WriteFile(file, []byte(content), 0o600))
 	}
+	h.mu.Lock()
+	h.disks = disks()
+	if h.Engine != nil {
+		h.Engine.lost = h.lost
+	}
+	for _, disk := range h.disks {
+		failed = errors.Join(failed, h.appear(disk))
+	}
+	h.mu.Unlock()
+	// What Docker and Nodekeep keep is beside the files of the node, and on the disk of the system.
+	failed = errors.Join(failed, appendTo(filepath.Join(h.Root, "proc/self/mounts"), "/dev/mmcblk0p2 "+filepath.Dir(h.Root)+" ext4 rw,relatime 0 0\n"))
 	// The files belong to whoever runs the tests, who needs an account like everybody else.
 	if id := os.Getuid(); id != 0 && id != 1000 {
 		failed = errors.Join(failed, appendTo(filepath.Join(h.Root, "etc/passwd"), fmt.Sprintf("tester:x:%d:%d::/nonexistent:/usr/sbin/nologin\n", id, os.Getgid())))

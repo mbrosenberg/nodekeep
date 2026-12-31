@@ -23,6 +23,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/github"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
+	"github.com/mbrosenberg/nodekeep/internal/agent/postgres"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/agent/templates"
 	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
@@ -100,6 +101,12 @@ func (s *service) GetApp(ctx context.Context, req *connect.Request[nodekeepv1.Ge
 	}
 	for _, route := range a.routes {
 		result.Routes = append(result.Routes, routeToProto(route))
+	}
+	// The composition says what is wrong with a file that cannot be read.
+	if _, definition, err := s.Apps.Define(ctx, name, a.app.Compose, a.values); err == nil {
+		if result.Databases, err = s.databases(ctx, name, a.app, definition); err != nil {
+			return nil, err
+		}
 	}
 	return connect.NewResponse(&nodekeepv1.GetAppResponse{App: result}), nil
 }
@@ -326,9 +333,13 @@ func (s *service) registerApps() {
 			return nil
 		})
 	})
+	s.Changes.Handle("upgrade_database", s.planUpgradeDatabase)
+	s.Changes.Handle("test_database_upgrade", s.planTestDatabase)
 	s.Changes.Handle("restore_app_version", func(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 		request := c.GetRestoreAppVersion()
-		return s.planAppVersion(ctx, user, "Go back to version "+fmt.Sprint(request.GetVersion())+" of", request.GetName(), 0, func(app *apps.App) error {
+		var before, after apps.App
+		plan, err := s.planAppVersion(ctx, user, "Go back to version "+fmt.Sprint(request.GetVersion())+" of", request.GetName(), 0, func(app *apps.App) error {
+			before = *app
 			old, err := s.Apps.Version(ctx, request.GetName(), int(request.GetVersion()))
 			if errors.Is(err, store.ErrNotFound) {
 				return fault.New("there is no such version")
@@ -336,8 +347,13 @@ func (s *service) registerApps() {
 			if err == nil {
 				app.Compose, app.Source, app.Images = old.Compose, old.Source, old.Images
 			}
+			after = *app
 			return err
 		})
+		if err != nil {
+			return nil, err
+		}
+		return plan, s.planOldDatabase(ctx, request.GetName(), before, after, plan)
 	})
 }
 
@@ -394,6 +410,18 @@ func (s *service) appStep(title, name string, app apps.App, undo *apps.App) chan
 	return step
 }
 
+// usedPins returns the pins without those of images that an app does not use any more, because they would
+// come back with the name of such an image.
+func usedPins(images map[string]platform.Pin, definition apps.Definition) map[string]platform.Pin {
+	used := map[string]platform.Pin{}
+	for _, service := range definition.Services {
+		if pin, ok := images[service.Image]; ok {
+			used[service.Image] = pin
+		}
+	}
+	return used
+}
+
 func restoreVersion(name string, version int) *nodekeepv1.Change {
 	return &nodekeepv1.Change{Change: &nodekeepv1.Change_RestoreAppVersion{RestoreAppVersion: &nodekeepv1.RestoreAppVersion{Name: name, Version: int32(version)}}} //nolint:gosec // It counts up from one.
 }
@@ -446,11 +474,7 @@ func (s *service) planAppVersion(ctx context.Context, user store.User, verb, nam
 	if err != nil {
 		return nil, err
 	}
-	// A pin of an image that the app does not use any more would come back with its name.
-	after.Images = maps.Clone(after.Images)
-	maps.DeleteFunc(after.Images, func(image string, _ platform.Pin) bool {
-		return !slices.ContainsFunc(definition.Services, func(service apps.Service) bool { return service.Image == image })
-	})
+	after.Images = usedPins(after.Images, definition)
 	if missing := apps.Missing(file, values); len(missing) > 0 {
 		if slices.Contains(missing, apps.HostVariable) {
 			return nil, fault.Newf("%s needs an address first, because ${%s} stands for it. Add one under Routing.", before.Title, apps.HostVariable)
@@ -464,8 +488,12 @@ func (s *service) planAppVersion(ctx context.Context, user store.User, verb, nam
 		}
 		return nil, fault.New(strings.Join(problems, " "))
 	}
+	together, err := s.checkDisksOf(ctx, definition)
+	if err != nil {
+		return nil, err
+	}
 	plan := &change.Plan{
-		Title: verb + " " + before.Title, Warnings: append(lostAddresses(routes, before.Compose, after.Compose), definition.Warnings...),
+		Title: verb + " " + before.Title, Warnings: slices.Concat(lostAddresses(routes, before.Compose, after.Compose), definition.Warnings, together),
 		Downtime: before.Title + " is not reachable for a few seconds.",
 		Locks:    []string{workloadLock(name)}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_WORKLOADS},
 		Undo:    restoreVersion(name, version),
@@ -719,9 +747,13 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 			return nil, fault.Newf("There is a container named %s already. Remove it first, or choose another name.", service.Container)
 		}
 	}
+	together, err := s.checkDisksOf(ctx, definition)
+	if err != nil {
+		return nil, err
+	}
 
 	plan := &change.Plan{
-		Title: "Add " + app.Title, Warnings: definition.Warnings, Locks: []string{workloadLock(name)},
+		Title: "Add " + app.Title, Warnings: slices.Concat(definition.Warnings, together), Locks: []string{workloadLock(name)},
 		Topics:  []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_WORKLOADS, nodekeepv1.Topic_TOPIC_SECRETS},
 		Undo:    &nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveApp{RemoveApp: &nodekeepv1.RemoveApp{Name: name}}},
 		Summary: app.Title + " works.", Differences: given,
@@ -891,7 +923,7 @@ func (s *service) findName(ctx context.Context, draft *apps.Draft) error {
 
 // freeName checks that a new app can have a name.
 func (s *service) freeName(ctx context.Context, name string) error {
-	if _, ok := platform.Find(name); ok || name == platform.ControlNetwork {
+	if _, ok := platform.Find(name); ok || name == platform.ControlNetwork || name == postgres.Project {
 		return fault.Newf("The name %s belongs to Nodekeep.", name)
 	}
 	if _, _, err := s.Apps.Load(ctx, name); err == nil {
@@ -989,7 +1021,7 @@ func (s *service) planRemoveApp(ctx context.Context, user store.User, c *nodekee
 		return errors.Join(s.forgetOutgoing(ctx, user, name), s.Store.ForgetEmails(ctx, name))
 	}}, change.Step{Title: "Remove the app from the list", Do: func(ctx context.Context, _ *change.Run) error {
 		if data {
-			if err := s.Backups.Forget(ctx, user.Actor(), name); err != nil {
+			if err := errors.Join(s.Backups.Forget(ctx, user.Actor(), name), s.forgetDatabases(ctx, name)); err != nil {
 				return err
 			}
 		}

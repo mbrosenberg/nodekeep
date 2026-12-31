@@ -64,6 +64,13 @@ export function bytes(value: bigint | number): string {
   return `${number < 10 && unit > 0 ? number.toFixed(1) : Math.round(number)} ${units[unit]}`
 }
 
+/** Returns for example "152 of 238 GB". */
+export function part(value: bigint | number, total: bigint | number): string {
+  const [amount, unit] = bytes(value).split(' ')
+  const all = bytes(total)
+  return `${all.endsWith(` ${unit}`) ? amount : `${amount} ${unit}`} of ${all}`
+}
+
 /** Returns for example "1 204". */
 export const number = (value: number) => value.toLocaleString('en-GB').replaceAll(',', '\u00a0')
 
