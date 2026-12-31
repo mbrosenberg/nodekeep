@@ -469,3 +469,23 @@ test('takes over what is new in the Compose file of a repository', async ({ page
   await page.goto('/apps/photos')
   await expect(page.getByText('compose.yaml has changed in example/photos')).toBeVisible()
 })
+
+test('shows an app that waits for its repair after an interruption', async ({ page }) => {
+  await signIn(page, '/apps')
+  const nextTime = new Date(Date.now() + 5 * 60_000).toISOString()
+  await page.route('**/ListWorkloads', async (route) => {
+    const response = await route.fetch()
+    const answer = await response.json()
+    const photos = answer.apps.find((app: { name: string }) => app.name === 'photos')
+    photos.interruption = { runId: 'a', runTitle: 'Restore Photos from today, 08:00', problem: 'The disk “USB disk backup” cannot be used. Is it connected?', nextTime, incomplete: true }
+    photos.containers = []
+    await route.fulfill({ response, json: answer })
+  })
+  await page.goto('/apps/photos')
+  await expect(page.getByText('Photos stays stopped, because its data may be incomplete')).toBeVisible()
+  await expect(page.getByText(/“Restore Photos from today, 08:00” did not finish\. .* Is it connected\? Nodekeep tries again (today|tomorrow) \d\d:\d\d\./)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Start Photos' })).toBeVisible()
+  // The agent of this test has nothing to repair.
+  await page.getByRole('button', { name: 'Try again to repair Photos' }).click()
+  await expect(page.getByText('Nothing has to be repaired.')).toBeVisible()
+})

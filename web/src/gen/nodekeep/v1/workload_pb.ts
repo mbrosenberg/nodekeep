@@ -4,6 +4,10 @@
 
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import { enumDesc, fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv2";
+import type { Timestamp } from "@bufbuild/protobuf/wkt";
+import { file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
+import type { BackupPath } from "./backup_pb";
+import { file_nodekeep_v1_backup } from "./backup_pb";
 import type { Route } from "./route_pb";
 import { file_nodekeep_v1_route } from "./route_pb";
 import type { Message } from "@bufbuild/protobuf";
@@ -12,7 +16,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/workload.proto.
  */
 export const file_nodekeep_v1_workload: GenFile = /*@__PURE__*/
-  fileDesc("Chpub2Rla2VlcC92MS93b3JrbG9hZC5wcm90bxILbm9kZWtlZXAudjEiJQoUTGlzdFdvcmtsb2Fkc1JlcXVlc3QSDQoFdXNhZ2UYASABKAgikAEKFUxpc3RXb3JrbG9hZHNSZXNwb25zZRIjCgRhcHBzGAEgAygLMhUubm9kZWtlZXAudjEuV29ya2xvYWQSJwoIcGxhdGZvcm0YAiADKAsyFS5ub2Rla2VlcC52MS5Xb3JrbG9hZBIpCgl1bm1hbmFnZWQYAyADKAsyFi5ub2Rla2VlcC52MS5Db250YWluZXIixwEKCFdvcmtsb2FkEgwKBG5hbWUYASABKAkSDQoFdGl0bGUYAiABKAkSEwoLZGVzY3JpcHRpb24YAyABKAkSKgoKY29udGFpbmVycxgEIAMoCzIWLm5vZGVrZWVwLnYxLkNvbnRhaW5lchIQCghjYW5fc3RvcBgFIAEoCBIiCgZyb3V0ZXMYBiADKAsyEi5ub2Rla2VlcC52MS5Sb3V0ZRIPCgdwcm9ibGVtGAcgASgJEhYKDnNvdXJjZV9jaGFuZ2VkGAggASgIIrwCCglDb250YWluZXISCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRINCgVpbWFnZRgDIAEoCRIqCgVzdGF0ZRgEIAEoDjIbLm5vZGVrZWVwLnYxLkNvbnRhaW5lclN0YXRlEiwKBmhlYWx0aBgFIAEoDjIcLm5vZGVrZWVwLnYxLkNvbnRhaW5lckhlYWx0aBIOCgZzdGF0dXMYBiABKAkSGQoMbWVtb3J5X2J5dGVzGAcgASgESACIAQESHwoSbWVtb3J5X2xpbWl0X2J5dGVzGAggASgESAGIAQESGAoLY3B1X3BlcmNlbnQYCSABKAFIAogBARIOCgZmYWlsZWQYCiABKAhCDwoNX21lbW9yeV9ieXRlc0IVChNfbWVtb3J5X2xpbWl0X2J5dGVzQg4KDF9jcHVfcGVyY2VudCr7AQoOQ29udGFpbmVyU3RhdGUSHwobQ09OVEFJTkVSX1NUQVRFX1VOU1BFQ0lGSUVEEAASGwoXQ09OVEFJTkVSX1NUQVRFX0NSRUFURUQQARIbChdDT05UQUlORVJfU1RBVEVfUlVOTklORxACEhoKFkNPTlRBSU5FUl9TVEFURV9QQVVTRUQQAxIeChpDT05UQUlORVJfU1RBVEVfUkVTVEFSVElORxAEEhwKGENPTlRBSU5FUl9TVEFURV9SRU1PVklORxAFEhoKFkNPTlRBSU5FUl9TVEFURV9FWElURUQQBhIYChRDT05UQUlORVJfU1RBVEVfREVBRBAHKqsBCg9Db250YWluZXJIZWFsdGgSIAocQ09OVEFJTkVSX0hFQUxUSF9VTlNQRUNJRklFRBAAEhkKFUNPTlRBSU5FUl9IRUFMVEhfTk9ORRABEh0KGUNPTlRBSU5FUl9IRUFMVEhfU1RBUlRJTkcQAhIcChhDT05UQUlORVJfSEVBTFRIX0hFQUxUSFkQAxIeChpDT05UQUlORVJfSEVBTFRIX1VOSEVBTFRIWRAEQkVaQ2dpdGh1Yi5jb20vbWJyb3NlbmJlcmcvbm9kZWtlZXAvaW50ZXJuYWwvZ2VuL25vZGVrZWVwL3YxO25vZGVrZWVwdjFiBnByb3RvMw", [file_nodekeep_v1_route]);
+  fileDesc("Chpub2Rla2VlcC92MS93b3JrbG9hZC5wcm90bxILbm9kZWtlZXAudjEiJQoUTGlzdFdvcmtsb2Fkc1JlcXVlc3QSDQoFdXNhZ2UYASABKAgikAEKFUxpc3RXb3JrbG9hZHNSZXNwb25zZRIjCgRhcHBzGAEgAygLMhUubm9kZWtlZXAudjEuV29ya2xvYWQSJwoIcGxhdGZvcm0YAiADKAsyFS5ub2Rla2VlcC52MS5Xb3JrbG9hZBIpCgl1bm1hbmFnZWQYAyADKAsyFi5ub2Rla2VlcC52MS5Db250YWluZXIi+AEKCFdvcmtsb2FkEgwKBG5hbWUYASABKAkSDQoFdGl0bGUYAiABKAkSEwoLZGVzY3JpcHRpb24YAyABKAkSKgoKY29udGFpbmVycxgEIAMoCzIWLm5vZGVrZWVwLnYxLkNvbnRhaW5lchIQCghjYW5fc3RvcBgFIAEoCBIiCgZyb3V0ZXMYBiADKAsyEi5ub2Rla2VlcC52MS5Sb3V0ZRIPCgdwcm9ibGVtGAcgASgJEhYKDnNvdXJjZV9jaGFuZ2VkGAggASgIEi8KDGludGVycnVwdGlvbhgKIAEoCzIZLm5vZGVrZWVwLnYxLkludGVycnVwdGlvbiKFAQoMSW50ZXJydXB0aW9uEg4KBnJ1bl9pZBgBIAEoCRIRCglydW5fdGl0bGUYAiABKAkSDwoHcHJvYmxlbRgDIAEoCRItCgluZXh0X3RpbWUYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhIKCmluY29tcGxldGUYBSABKAgitwMKDlJlcGFpcldvcmtsb2FkEhAKCHdvcmtsb2FkGAEgASgJEg4KBmNyZWF0ZRgCIAEoCBIPCgdydW5uaW5nGAMgAygJEg8KB3N0b3BwZWQYBCADKAkSJQoEZGF0YRgFIAEoCzIXLm5vZGVrZWVwLnYxLkJhY2t1cFBhdGgSDAoEbW9yZRgGIAEoCBIUCgxzdGFydGVkX3dpdGgYByABKAkSFAoHc2VjcmV0cxgIIAEoBUgAiAEBEhEKCWRhdGFiYXNlcxgJIAMoCRIUCgdzaWduX29uGAogASgFSAGIAQESDQoFYWRkZWQYCyABKAgSEwoLZGVsZXRlX2RhdGEYDCABKAgSDgoGZmluaXNoGA0gASgIEhAKCHJlcGxhY2VkGA4gAygJEhQKB3JlbGVhc2UYDyABKAVIAogBARITCgZhY2Nlc3MYECABKAVIA4gBARITCgtuZXdfc2VjcmV0cxgRIAMoCRIVCghvdXRnb2luZxgSIAEoBUgEiAEBQgoKCF9zZWNyZXRzQgoKCF9zaWduX29uQgoKCF9yZWxlYXNlQgkKB19hY2Nlc3NCCwoJX291dGdvaW5nIrwCCglDb250YWluZXISCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRINCgVpbWFnZRgDIAEoCRIqCgVzdGF0ZRgEIAEoDjIbLm5vZGVrZWVwLnYxLkNvbnRhaW5lclN0YXRlEiwKBmhlYWx0aBgFIAEoDjIcLm5vZGVrZWVwLnYxLkNvbnRhaW5lckhlYWx0aBIOCgZzdGF0dXMYBiABKAkSGQoMbWVtb3J5X2J5dGVzGAcgASgESACIAQESHwoSbWVtb3J5X2xpbWl0X2J5dGVzGAggASgESAGIAQESGAoLY3B1X3BlcmNlbnQYCSABKAFIAogBARIOCgZmYWlsZWQYCiABKAhCDwoNX21lbW9yeV9ieXRlc0IVChNfbWVtb3J5X2xpbWl0X2J5dGVzQg4KDF9jcHVfcGVyY2VudCr7AQoOQ29udGFpbmVyU3RhdGUSHwobQ09OVEFJTkVSX1NUQVRFX1VOU1BFQ0lGSUVEEAASGwoXQ09OVEFJTkVSX1NUQVRFX0NSRUFURUQQARIbChdDT05UQUlORVJfU1RBVEVfUlVOTklORxACEhoKFkNPTlRBSU5FUl9TVEFURV9QQVVTRUQQAxIeChpDT05UQUlORVJfU1RBVEVfUkVTVEFSVElORxAEEhwKGENPTlRBSU5FUl9TVEFURV9SRU1PVklORxAFEhoKFkNPTlRBSU5FUl9TVEFURV9FWElURUQQBhIYChRDT05UQUlORVJfU1RBVEVfREVBRBAHKqsBCg9Db250YWluZXJIZWFsdGgSIAocQ09OVEFJTkVSX0hFQUxUSF9VTlNQRUNJRklFRBAAEhkKFUNPTlRBSU5FUl9IRUFMVEhfTk9ORRABEh0KGUNPTlRBSU5FUl9IRUFMVEhfU1RBUlRJTkcQAhIcChhDT05UQUlORVJfSEVBTFRIX0hFQUxUSFkQAxIeChpDT05UQUlORVJfSEVBTFRIX1VOSEVBTFRIWRAEQkVaQ2dpdGh1Yi5jb20vbWJyb3NlbmJlcmcvbm9kZWtlZXAvaW50ZXJuYWwvZ2VuL25vZGVrZWVwL3YxO25vZGVrZWVwdjFiBnByb3RvMw", [file_google_protobuf_timestamp, file_nodekeep_v1_backup, file_nodekeep_v1_route]);
 
 /**
  * @generated from message nodekeep.v1.ListWorkloadsRequest
@@ -126,6 +130,13 @@ export type Workload = Message<"nodekeep.v1.Workload"> & {
    * @generated from field: bool source_changed = 8;
    */
   sourceChanged: boolean;
+
+  /**
+   * Set while Nodekeep has not repaired it yet after an interrupted run.
+   *
+   * @generated from field: nodekeep.v1.Interruption interruption = 10;
+   */
+  interruption?: Interruption | undefined;
 };
 
 /**
@@ -134,6 +145,197 @@ export type Workload = Message<"nodekeep.v1.Workload"> & {
  */
 export const WorkloadSchema: GenMessage<Workload> = /*@__PURE__*/
   messageDesc(file_nodekeep_v1_workload, 2);
+
+/**
+ * Interruption tells that a run about a workload has ended together with the agent, and that
+ * its repair has not worked so far.
+ *
+ * @generated from message nodekeep.v1.Interruption
+ */
+export type Interruption = Message<"nodekeep.v1.Interruption"> & {
+  /**
+   * The run that was interrupted.
+   *
+   * @generated from field: string run_id = 1;
+   */
+  runId: string;
+
+  /**
+   * @generated from field: string run_title = 2;
+   */
+  runTitle: string;
+
+  /**
+   * Why the last attempt did not work.
+   *
+   * @generated from field: string problem = 3;
+   */
+  problem: string;
+
+  /**
+   * When Nodekeep tries again.
+   *
+   * @generated from field: google.protobuf.Timestamp next_time = 4;
+   */
+  nextTime?: Timestamp | undefined;
+
+  /**
+   * Whether its data may be incomplete, so that it stays stopped.
+   *
+   * @generated from field: bool incomplete = 5;
+   */
+  incomplete: boolean;
+};
+
+/**
+ * Describes the message nodekeep.v1.Interruption.
+ * Use `create(InterruptionSchema)` to create a new message.
+ */
+export const InterruptionSchema: GenMessage<Interruption> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_workload, 3);
+
+/**
+ * RepairWorkload brings a workload back after a run about it was interrupted. Nodekeep makes
+ * it by itself. Whoever tries it again names only the workload.
+ *
+ * @generated from message nodekeep.v1.RepairWorkload
+ */
+export type RepairWorkload = Message<"nodekeep.v1.RepairWorkload"> & {
+  /**
+   * @generated from field: string workload = 1;
+   */
+  workload: string;
+
+  /**
+   * Whether its containers may be gone, or those of another version. Docker Compose starts
+   * them then.
+   *
+   * @generated from field: bool create = 2;
+   */
+  create: boolean;
+
+  /**
+   * The names of its containers that ran before, and of those that did not.
+   *
+   * @generated from field: repeated string running = 3;
+   */
+  running: string[];
+
+  /**
+   * @generated from field: repeated string stopped = 4;
+   */
+  stopped: string[];
+
+  /**
+   * The backup with the data of before, if the run may have replaced some of it. Without a
+   * part, that is all of the app.
+   *
+   * @generated from field: nodekeep.v1.BackupPath data = 5;
+   */
+  data?: BackupPath | undefined;
+
+  /**
+   * Whether files stay that the backup does not have.
+   *
+   * @generated from field: bool more = 6;
+   */
+  more: boolean;
+
+  /**
+   * The ID of the backup whose data was complete before the app started again. An app that has
+   * run with it for a while keeps it.
+   *
+   * @generated from field: string started_with = 7;
+   */
+  startedWith: string;
+
+  /**
+   * The version of its secrets to go back to, if the run has saved others. Zero means none.
+   *
+   * @generated from field: optional int32 secrets = 8;
+   */
+  secrets?: number | undefined;
+
+  /**
+   * The names of the containers with a database whose password the run changes.
+   *
+   * @generated from field: repeated string databases = 9;
+   */
+  databases: string[];
+
+  /**
+   * The version of its single sign-on to go back to, if the run has saved another one. Zero
+   * means none.
+   *
+   * @generated from field: optional int32 sign_on = 10;
+   */
+  signOn?: number | undefined;
+
+  /**
+   * Whether the run adds the app. What is there of it goes, unless it is in the list already.
+   *
+   * @generated from field: bool added = 11;
+   */
+  added: boolean;
+
+  /**
+   * Whether its data goes too, because the run has made it.
+   *
+   * @generated from field: bool delete_data = 12;
+   */
+  deleteData: boolean;
+
+  /**
+   * Whether the app is there, and only what comes after that is missing.
+   *
+   * @generated from field: bool finish = 13;
+   */
+  finish: boolean;
+
+  /**
+   * The names of the containers whose place the app takes. Those in running start again.
+   *
+   * @generated from field: repeated string replaced = 14;
+   */
+  replaced: string[];
+
+  /**
+   * The version of the settings of the service to go back to. Zero means none.
+   *
+   * @generated from field: optional int32 release = 15;
+   */
+  release?: number | undefined;
+
+  /**
+   * The version of its access to OpenBao to go back to, if the run has saved another one or has
+   * made new credentials. Zero means none. All credentials from before end.
+   *
+   * @generated from field: optional int32 access = 16;
+   */
+  access?: number | undefined;
+
+  /**
+   * The names of new secrets that stay, because data that stays may need them.
+   *
+   * @generated from field: repeated string new_secrets = 17;
+   */
+  newSecrets: string[];
+
+  /**
+   * The version of what it may connect to outside to go back to, if the run has saved another
+   * one. Zero means everything.
+   *
+   * @generated from field: optional int32 outgoing = 18;
+   */
+  outgoing?: number | undefined;
+};
+
+/**
+ * Describes the message nodekeep.v1.RepairWorkload.
+ * Use `create(RepairWorkloadSchema)` to create a new message.
+ */
+export const RepairWorkloadSchema: GenMessage<RepairWorkload> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_workload, 4);
 
 /**
  * @generated from message nodekeep.v1.Container
@@ -205,7 +407,7 @@ export type Container = Message<"nodekeep.v1.Container"> & {
  * Use `create(ContainerSchema)` to create a new message.
  */
 export const ContainerSchema: GenMessage<Container> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_workload, 3);
+  messageDesc(file_nodekeep_v1_workload, 5);
 
 /**
  * @generated from enum nodekeep.v1.ContainerState

@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package nodekeep.v1;
 
+import "google/protobuf/timestamp.proto";
+import "nodekeep/v1/backup.proto";
 import "nodekeep/v1/route.proto";
 
 option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
@@ -38,6 +40,67 @@ message Workload {
   string problem = 7;
   // Whether there is a newer Compose file in the repository of the app.
   bool source_changed = 8;
+  // Set while Nodekeep has not repaired it yet after an interrupted run.
+  Interruption interruption = 10;
+}
+
+// Interruption tells that a run about a workload has ended together with the agent, and that
+// its repair has not worked so far.
+message Interruption {
+  // The run that was interrupted.
+  string run_id = 1;
+  string run_title = 2;
+  // Why the last attempt did not work.
+  string problem = 3;
+  // When Nodekeep tries again.
+  google.protobuf.Timestamp next_time = 4;
+  // Whether its data may be incomplete, so that it stays stopped.
+  bool incomplete = 5;
+}
+
+// RepairWorkload brings a workload back after a run about it was interrupted. Nodekeep makes
+// it by itself. Whoever tries it again names only the workload.
+message RepairWorkload {
+  string workload = 1;
+  // Whether its containers may be gone, or those of another version. Docker Compose starts
+  // them then.
+  bool create = 2;
+  // The names of its containers that ran before, and of those that did not.
+  repeated string running = 3;
+  repeated string stopped = 4;
+  // The backup with the data of before, if the run may have replaced some of it. Without a
+  // part, that is all of the app.
+  BackupPath data = 5;
+  // Whether files stay that the backup does not have.
+  bool more = 6;
+  // The ID of the backup whose data was complete before the app started again. An app that has
+  // run with it for a while keeps it.
+  string started_with = 7;
+  // The version of its secrets to go back to, if the run has saved others. Zero means none.
+  optional int32 secrets = 8;
+  // The names of the containers with a database whose password the run changes.
+  repeated string databases = 9;
+  // The version of its single sign-on to go back to, if the run has saved another one. Zero
+  // means none.
+  optional int32 sign_on = 10;
+  // Whether the run adds the app. What is there of it goes, unless it is in the list already.
+  bool added = 11;
+  // Whether its data goes too, because the run has made it.
+  bool delete_data = 12;
+  // Whether the app is there, and only what comes after that is missing.
+  bool finish = 13;
+  // The names of the containers whose place the app takes. Those in running start again.
+  repeated string replaced = 14;
+  // The version of the settings of the service to go back to. Zero means none.
+  optional int32 release = 15;
+  // The version of its access to OpenBao to go back to, if the run has saved another one or has
+  // made new credentials. Zero means none. All credentials from before end.
+  optional int32 access = 16;
+  // The names of new secrets that stay, because data that stays may need them.
+  repeated string new_secrets = 17;
+  // The version of what it may connect to outside to go back to, if the run has saved another
+  // one. Zero means everything.
+  optional int32 outgoing = 18;
 }
 
 message Container {

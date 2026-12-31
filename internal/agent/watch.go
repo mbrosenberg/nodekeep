@@ -10,8 +10,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/change"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/messages"
+	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/scan"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/text"
@@ -43,7 +45,7 @@ const (
 )
 
 var messageKinds = []messageKind{
-	{aboutProblems, "Problems", "An app or a container does not work for some minutes, or works again. Docker does not answer. The backups are too old. A certificate or the sign-in of the VPN ends soon. Somebody has altered the history."},
+	{aboutProblems, "Problems", "An app or a container does not work for some minutes, or works again. Nodekeep cannot repair an app after an interruption. Docker does not answer. The backups are too old. A certificate or the sign-in of the VPN ends soon. Somebody has altered the history."},
 	{aboutJobs, "Failed jobs", "A backup, a scan, or a playbook has failed, or could not start."},
 	{aboutPatches, "Vulnerabilities", "The daily scan has found a new one that is critical or high, and there is a patch."},
 	{aboutDisk, "Storage", "The disk is nearly full."},
@@ -323,7 +325,34 @@ func (s *service) problems(ctx context.Context, known *told) (found map[string]p
 		}
 		working[container+"/"+item.Name] = running([]docker.Container{item})
 	}
+	for _, owed := range s.Changes.Owed() {
+		name := owed.Change.GetRepairWorkload().GetWorkload()
+		if owed.Problem == "" {
+			continue
+		}
+		if s.Changes.Locked(workloadLock(name)) {
+			unsure[container+name] = true
+			continue
+		}
+		// An app that a run should have added is not in the list.
+		title, link := titleOf(name), "/runs/"+owed.Run
+		if i := slices.IndexFunc(apps, func(w workload) bool { return w.name == name }); i >= 0 {
+			title, link = apps[i].title, "/apps/"+name
+		} else if service, ok := platform.Find(name); ok {
+			title, link = service.Title, "/platform"
+		}
+		found[container+name] = notRepaired(title, link, owed)
+	}
 	return found, unknown, ended, nil
+}
+
+// notRepaired is the problem that something waits for its repair after an interruption.
+func notRepaired(title, link string, owed change.Owed) problem {
+	text := "“" + owed.Title + "” did not finish. " + owed.Problem + " Nodekeep tries again."
+	if owed.Unsafe {
+		text += " " + title + " stays stopped until then, because its data may be incomplete."
+	}
+	return problem{lasting{Kind: aboutProblems, Over: title + " works again"}, messages.Message{Title: title + " is not repaired yet", Text: text, Link: link}}
 }
 
 // running reports whether containers run, and none of them has ended with an error. One

@@ -219,11 +219,14 @@ func (e *Engine) Attach(container, volume string) {
 }
 
 // Settle lets every container finish its start.
-func (e *Engine) Settle() {
+func (e *Engine) Settle() { e.Age(time.Second) }
+
+// Age lets every container run for longer.
+func (e *Engine) Age(by time.Duration) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for _, c := range e.Containers {
-		c.started = c.started.Add(-time.Second)
+		c.started = c.started.Add(-by)
 	}
 }
 
@@ -253,6 +256,13 @@ func (e *Engine) Runs(name string) bool {
 	return e.find(name).Running
 }
 
+// Paused is like Runs, for a container that stands still.
+func (e *Engine) Paused(name string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.find(name).Paused
+}
+
 // up starts the containers of a project, like Docker Compose does: only those that have
 // changed are new.
 func (e *Engine) up(project string, wanted []*Container, only []string, log func(string)) error {
@@ -279,7 +289,8 @@ func (e *Engine) up(project string, wanted []*Container, only []string, log func
 		if old != nil && old.Project != project {
 			return fmt.Errorf("the container name %q is already in use", c.Name)
 		}
-		if old != nil && old.Running && old.config == c.config {
+		// A test can take the gateway away from a container, as if its file had none.
+		if old != nil && old.Running && old.config == c.config && old.Gateway == c.Gateway {
 			log("Container " + c.Name + " Running")
 			continue
 		}

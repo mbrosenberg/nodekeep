@@ -518,7 +518,7 @@ func (s *service) planFirewall(ctx context.Context, user store.User, plan *chang
 				if err != nil || len(asking) == 0 {
 					return err
 				}
-				return s.askingAppsStep(asking, s.restartAsking).Do(ctx, run)
+				return s.restartAsking(ctx, run, asking)
 			},
 			Undo: func(ctx context.Context, _ *change.Run) error {
 				return errors.Join(s.Firewall.Reset(ctx), s.HoldFirewall(ctx))

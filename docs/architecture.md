@@ -33,6 +33,19 @@ If a run has failed, `OK` leads to the form, with everything that the user has e
 
 `ApplyPlan` starts a run. Its log begins with what the plan says. The run performs the steps, and takes back what it has done if one fails. If a new app does not work, the run also deletes its volumes, unless the app had data on the node before. Random secrets stay if data stays that may need them. The run, its log, and who started it stay in the history, which is a chain of hashes: a changed entry breaks it.
 
+### After an interruption
+
+The power can fail in the middle of a run, and the agent can end. Before each step that stops an app or changes its data, the run stores what brings the app back to how it was. When the agent starts again, it makes this repair as a run of its own, and the history shows both.
+
+- **What it does** depends on how far the run was. If only containers were stopped, they start again. If the data has changed, it comes back from the backup that the run has made at its beginning, together with the version, the secrets, and the other settings of before. Of a new app that was not complete, nothing is left, and the container whose place it should have taken runs again.
+- **What was finished stays.** In a run for several apps, such as `Update all`, only the one that was not finished goes back. A run that was complete except for its last look around counts as succeeded. If an app has run with the data of a restoration for more than 15 minutes, it stays as it is, because its data is newer than the backup.
+- **The repair waits** for what it needs, such as Docker, OpenBao, or the disk with the backups, and tries again after a pause that grows up to an hour. Nothing else waits for it: the agent starts, and other apps can change.
+- **The app says** that it waits, and why, and offers `Try again`. A message tells it too. If there are data, secrets, or other settings to bring back, no other change of the app comes before that, also not another backup. An app with half of its data stays stopped until then.
+- **If a repair can never work**, for example because the backup is lost, `Start` starts the app with the data as it is, and `Restart` keeps other settings as they are. Nodekeep asks before, because it forgets the repair then.
+- **A repair that is interrupted** goes on at the next start. It does not bring back the data a second time after it has started the app.
+
+A run that fails takes back its steps itself. If that is not possible for an app, for example because the disk with the backups is gone, the same repair does it later.
+
 Changes need the session of an administrator, who has signed in with a passkey. Root on the node needs none, because root could change everything anyway.
 
 ## Platform
@@ -183,7 +196,7 @@ The system test fixes all rules on a new Debian, and lets OpenSCAP look for what
 - **Before a change** that brings another version of an app, OpenBao, or Pocket ID, the agent makes a backup, if there is a place for them. A backup that fails stops the change, unless the last one failed as well.
 - **A second place** gets the copies whenever everything is backed up, and with them what it has missed because nobody could reach it. One run copies for up to 12 hours, and the next one copies the rest. Meanwhile, backups of single apps still go to the first place. The agent never deletes a copy because the backup in the first place is gone. If that place breaks, the user swaps the two, and restores from the copies.
 - **A test** restores a backup into a folder on the node, and compares each file with its checksum. If there is no space for that, the test reads and checks all of it instead.
-- **A restored app** starts next to the running one, with an address of its own that only administrators can open, or takes its place. In that case, the agent makes a backup of the running one first, and an undo brings it back.
+- **A restored app** starts next to the running one, with an address of its own that only administrators can open, or takes its place. In that case, the agent makes a backup of the running one first, and an undo brings it back. So does the agent itself [after an interruption](#after-an-interruption).
 - **A volume, a folder, or a file** comes back on its own, while everything else of the app stays as it is. The app stands still meanwhile, and there is a backup and an undo here too. If another container uses the same files, the user has to stop it first. A folder that has backups of Nodekeep in it does not come back as a whole, because they would be deleted. The agent does not follow a link on the way to a file, because a container can put one there that leads out of its volume. The user can also download a file, or a folder as a ZIP file of up to 2 GB. The history shows who has done so.
 - **A whole node** comes back with `nodekeepctl restore`: the settings, the people with their passkeys, the secrets, and then each app from its newest backup.
 - **Old backups** go away by themselves. What remains is all of the last 3 days, one for each of 14 days, 8 weeks, and 12 months.

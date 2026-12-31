@@ -9,6 +9,7 @@ package nodekeepv1
 import (
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -268,6 +269,8 @@ type Workload struct {
 	Problem string `protobuf:"bytes,7,opt,name=problem,proto3" json:"problem,omitempty"`
 	// Whether there is a newer Compose file in the repository of the app.
 	SourceChanged bool `protobuf:"varint,8,opt,name=source_changed,json=sourceChanged,proto3" json:"source_changed,omitempty"`
+	// Set while Nodekeep has not repaired it yet after an interrupted run.
+	Interruption  *Interruption `protobuf:"bytes,10,opt,name=interruption,proto3" json:"interruption,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -358,6 +361,299 @@ func (x *Workload) GetSourceChanged() bool {
 	return false
 }
 
+func (x *Workload) GetInterruption() *Interruption {
+	if x != nil {
+		return x.Interruption
+	}
+	return nil
+}
+
+// Interruption tells that a run about a workload has ended together with the agent, and that
+// its repair has not worked so far.
+type Interruption struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The run that was interrupted.
+	RunId    string `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	RunTitle string `protobuf:"bytes,2,opt,name=run_title,json=runTitle,proto3" json:"run_title,omitempty"`
+	// Why the last attempt did not work.
+	Problem string `protobuf:"bytes,3,opt,name=problem,proto3" json:"problem,omitempty"`
+	// When Nodekeep tries again.
+	NextTime *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=next_time,json=nextTime,proto3" json:"next_time,omitempty"`
+	// Whether its data may be incomplete, so that it stays stopped.
+	Incomplete    bool `protobuf:"varint,5,opt,name=incomplete,proto3" json:"incomplete,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Interruption) Reset() {
+	*x = Interruption{}
+	mi := &file_nodekeep_v1_workload_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Interruption) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Interruption) ProtoMessage() {}
+
+func (x *Interruption) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_workload_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Interruption.ProtoReflect.Descriptor instead.
+func (*Interruption) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_workload_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *Interruption) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+func (x *Interruption) GetRunTitle() string {
+	if x != nil {
+		return x.RunTitle
+	}
+	return ""
+}
+
+func (x *Interruption) GetProblem() string {
+	if x != nil {
+		return x.Problem
+	}
+	return ""
+}
+
+func (x *Interruption) GetNextTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.NextTime
+	}
+	return nil
+}
+
+func (x *Interruption) GetIncomplete() bool {
+	if x != nil {
+		return x.Incomplete
+	}
+	return false
+}
+
+// RepairWorkload brings a workload back after a run about it was interrupted. Nodekeep makes
+// it by itself. Whoever tries it again names only the workload.
+type RepairWorkload struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Workload string                 `protobuf:"bytes,1,opt,name=workload,proto3" json:"workload,omitempty"`
+	// Whether its containers may be gone, or those of another version. Docker Compose starts
+	// them then.
+	Create bool `protobuf:"varint,2,opt,name=create,proto3" json:"create,omitempty"`
+	// The names of its containers that ran before, and of those that did not.
+	Running []string `protobuf:"bytes,3,rep,name=running,proto3" json:"running,omitempty"`
+	Stopped []string `protobuf:"bytes,4,rep,name=stopped,proto3" json:"stopped,omitempty"`
+	// The backup with the data of before, if the run may have replaced some of it. Without a
+	// part, that is all of the app.
+	Data *BackupPath `protobuf:"bytes,5,opt,name=data,proto3" json:"data,omitempty"`
+	// Whether files stay that the backup does not have.
+	More bool `protobuf:"varint,6,opt,name=more,proto3" json:"more,omitempty"`
+	// The ID of the backup whose data was complete before the app started again. An app that has
+	// run with it for a while keeps it.
+	StartedWith string `protobuf:"bytes,7,opt,name=started_with,json=startedWith,proto3" json:"started_with,omitempty"`
+	// The version of its secrets to go back to, if the run has saved others. Zero means none.
+	Secrets *int32 `protobuf:"varint,8,opt,name=secrets,proto3,oneof" json:"secrets,omitempty"`
+	// The names of the containers with a database whose password the run changes.
+	Databases []string `protobuf:"bytes,9,rep,name=databases,proto3" json:"databases,omitempty"`
+	// The version of its single sign-on to go back to, if the run has saved another one. Zero
+	// means none.
+	SignOn *int32 `protobuf:"varint,10,opt,name=sign_on,json=signOn,proto3,oneof" json:"sign_on,omitempty"`
+	// Whether the run adds the app. What is there of it goes, unless it is in the list already.
+	Added bool `protobuf:"varint,11,opt,name=added,proto3" json:"added,omitempty"`
+	// Whether its data goes too, because the run has made it.
+	DeleteData bool `protobuf:"varint,12,opt,name=delete_data,json=deleteData,proto3" json:"delete_data,omitempty"`
+	// Whether the app is there, and only what comes after that is missing.
+	Finish bool `protobuf:"varint,13,opt,name=finish,proto3" json:"finish,omitempty"`
+	// The names of the containers whose place the app takes. Those in running start again.
+	Replaced []string `protobuf:"bytes,14,rep,name=replaced,proto3" json:"replaced,omitempty"`
+	// The version of the settings of the service to go back to. Zero means none.
+	Release *int32 `protobuf:"varint,15,opt,name=release,proto3,oneof" json:"release,omitempty"`
+	// The version of its access to OpenBao to go back to, if the run has saved another one or has
+	// made new credentials. Zero means none. All credentials from before end.
+	Access *int32 `protobuf:"varint,16,opt,name=access,proto3,oneof" json:"access,omitempty"`
+	// The names of new secrets that stay, because data that stays may need them.
+	NewSecrets []string `protobuf:"bytes,17,rep,name=new_secrets,json=newSecrets,proto3" json:"new_secrets,omitempty"`
+	// The version of what it may connect to outside to go back to, if the run has saved another
+	// one. Zero means everything.
+	Outgoing      *int32 `protobuf:"varint,18,opt,name=outgoing,proto3,oneof" json:"outgoing,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RepairWorkload) Reset() {
+	*x = RepairWorkload{}
+	mi := &file_nodekeep_v1_workload_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RepairWorkload) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RepairWorkload) ProtoMessage() {}
+
+func (x *RepairWorkload) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_workload_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RepairWorkload.ProtoReflect.Descriptor instead.
+func (*RepairWorkload) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_workload_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *RepairWorkload) GetWorkload() string {
+	if x != nil {
+		return x.Workload
+	}
+	return ""
+}
+
+func (x *RepairWorkload) GetCreate() bool {
+	if x != nil {
+		return x.Create
+	}
+	return false
+}
+
+func (x *RepairWorkload) GetRunning() []string {
+	if x != nil {
+		return x.Running
+	}
+	return nil
+}
+
+func (x *RepairWorkload) GetStopped() []string {
+	if x != nil {
+		return x.Stopped
+	}
+	return nil
+}
+
+func (x *RepairWorkload) GetData() *BackupPath {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
+
+func (x *RepairWorkload) GetMore() bool {
+	if x != nil {
+		return x.More
+	}
+	return false
+}
+
+func (x *RepairWorkload) GetStartedWith() string {
+	if x != nil {
+		return x.StartedWith
+	}
+	return ""
+}
+
+func (x *RepairWorkload) GetSecrets() int32 {
+	if x != nil && x.Secrets != nil {
+		return *x.Secrets
+	}
+	return 0
+}
+
+func (x *RepairWorkload) GetDatabases() []string {
+	if x != nil {
+		return x.Databases
+	}
+	return nil
+}
+
+func (x *RepairWorkload) GetSignOn() int32 {
+	if x != nil && x.SignOn != nil {
+		return *x.SignOn
+	}
+	return 0
+}
+
+func (x *RepairWorkload) GetAdded() bool {
+	if x != nil {
+		return x.Added
+	}
+	return false
+}
+
+func (x *RepairWorkload) GetDeleteData() bool {
+	if x != nil {
+		return x.DeleteData
+	}
+	return false
+}
+
+func (x *RepairWorkload) GetFinish() bool {
+	if x != nil {
+		return x.Finish
+	}
+	return false
+}
+
+func (x *RepairWorkload) GetReplaced() []string {
+	if x != nil {
+		return x.Replaced
+	}
+	return nil
+}
+
+func (x *RepairWorkload) GetRelease() int32 {
+	if x != nil && x.Release != nil {
+		return *x.Release
+	}
+	return 0
+}
+
+func (x *RepairWorkload) GetAccess() int32 {
+	if x != nil && x.Access != nil {
+		return *x.Access
+	}
+	return 0
+}
+
+func (x *RepairWorkload) GetNewSecrets() []string {
+	if x != nil {
+		return x.NewSecrets
+	}
+	return nil
+}
+
+func (x *RepairWorkload) GetOutgoing() int32 {
+	if x != nil && x.Outgoing != nil {
+		return *x.Outgoing
+	}
+	return 0
+}
+
 type Container struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	Id     string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -381,7 +677,7 @@ type Container struct {
 
 func (x *Container) Reset() {
 	*x = Container{}
-	mi := &file_nodekeep_v1_workload_proto_msgTypes[3]
+	mi := &file_nodekeep_v1_workload_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -393,7 +689,7 @@ func (x *Container) String() string {
 func (*Container) ProtoMessage() {}
 
 func (x *Container) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_workload_proto_msgTypes[3]
+	mi := &file_nodekeep_v1_workload_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -406,7 +702,7 @@ func (x *Container) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Container.ProtoReflect.Descriptor instead.
 func (*Container) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_workload_proto_rawDescGZIP(), []int{3}
+	return file_nodekeep_v1_workload_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *Container) GetId() string {
@@ -483,13 +779,13 @@ var File_nodekeep_v1_workload_proto protoreflect.FileDescriptor
 
 const file_nodekeep_v1_workload_proto_rawDesc = "" +
 	"\n" +
-	"\x1anodekeep/v1/workload.proto\x12\vnodekeep.v1\x1a\x17nodekeep/v1/route.proto\",\n" +
+	"\x1anodekeep/v1/workload.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x18nodekeep/v1/backup.proto\x1a\x17nodekeep/v1/route.proto\",\n" +
 	"\x14ListWorkloadsRequest\x12\x14\n" +
 	"\x05usage\x18\x01 \x01(\bR\x05usage\"\xab\x01\n" +
 	"\x15ListWorkloadsResponse\x12)\n" +
 	"\x04apps\x18\x01 \x03(\v2\x15.nodekeep.v1.WorkloadR\x04apps\x121\n" +
 	"\bplatform\x18\x02 \x03(\v2\x15.nodekeep.v1.WorkloadR\bplatform\x124\n" +
-	"\tunmanaged\x18\x03 \x03(\v2\x16.nodekeep.v1.ContainerR\tunmanaged\"\x96\x02\n" +
+	"\tunmanaged\x18\x03 \x03(\v2\x16.nodekeep.v1.ContainerR\tunmanaged\"\xd5\x02\n" +
 	"\bWorkload\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12 \n" +
@@ -500,7 +796,47 @@ const file_nodekeep_v1_workload_proto_rawDesc = "" +
 	"\bcan_stop\x18\x05 \x01(\bR\acanStop\x12*\n" +
 	"\x06routes\x18\x06 \x03(\v2\x12.nodekeep.v1.RouteR\x06routes\x12\x18\n" +
 	"\aproblem\x18\a \x01(\tR\aproblem\x12%\n" +
-	"\x0esource_changed\x18\b \x01(\bR\rsourceChanged\"\x97\x03\n" +
+	"\x0esource_changed\x18\b \x01(\bR\rsourceChanged\x12=\n" +
+	"\finterruption\x18\n" +
+	" \x01(\v2\x19.nodekeep.v1.InterruptionR\finterruption\"\xb5\x01\n" +
+	"\fInterruption\x12\x15\n" +
+	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x1b\n" +
+	"\trun_title\x18\x02 \x01(\tR\brunTitle\x12\x18\n" +
+	"\aproblem\x18\x03 \x01(\tR\aproblem\x127\n" +
+	"\tnext_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\bnextTime\x12\x1e\n" +
+	"\n" +
+	"incomplete\x18\x05 \x01(\bR\n" +
+	"incomplete\"\xdc\x04\n" +
+	"\x0eRepairWorkload\x12\x1a\n" +
+	"\bworkload\x18\x01 \x01(\tR\bworkload\x12\x16\n" +
+	"\x06create\x18\x02 \x01(\bR\x06create\x12\x18\n" +
+	"\arunning\x18\x03 \x03(\tR\arunning\x12\x18\n" +
+	"\astopped\x18\x04 \x03(\tR\astopped\x12+\n" +
+	"\x04data\x18\x05 \x01(\v2\x17.nodekeep.v1.BackupPathR\x04data\x12\x12\n" +
+	"\x04more\x18\x06 \x01(\bR\x04more\x12!\n" +
+	"\fstarted_with\x18\a \x01(\tR\vstartedWith\x12\x1d\n" +
+	"\asecrets\x18\b \x01(\x05H\x00R\asecrets\x88\x01\x01\x12\x1c\n" +
+	"\tdatabases\x18\t \x03(\tR\tdatabases\x12\x1c\n" +
+	"\asign_on\x18\n" +
+	" \x01(\x05H\x01R\x06signOn\x88\x01\x01\x12\x14\n" +
+	"\x05added\x18\v \x01(\bR\x05added\x12\x1f\n" +
+	"\vdelete_data\x18\f \x01(\bR\n" +
+	"deleteData\x12\x16\n" +
+	"\x06finish\x18\r \x01(\bR\x06finish\x12\x1a\n" +
+	"\breplaced\x18\x0e \x03(\tR\breplaced\x12\x1d\n" +
+	"\arelease\x18\x0f \x01(\x05H\x02R\arelease\x88\x01\x01\x12\x1b\n" +
+	"\x06access\x18\x10 \x01(\x05H\x03R\x06access\x88\x01\x01\x12\x1f\n" +
+	"\vnew_secrets\x18\x11 \x03(\tR\n" +
+	"newSecrets\x12\x1f\n" +
+	"\boutgoing\x18\x12 \x01(\x05H\x04R\boutgoing\x88\x01\x01B\n" +
+	"\n" +
+	"\b_secretsB\n" +
+	"\n" +
+	"\b_sign_onB\n" +
+	"\n" +
+	"\b_releaseB\t\n" +
+	"\a_accessB\v\n" +
+	"\t_outgoing\"\x97\x03\n" +
 	"\tContainer\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
@@ -546,29 +882,36 @@ func file_nodekeep_v1_workload_proto_rawDescGZIP() []byte {
 }
 
 var file_nodekeep_v1_workload_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_nodekeep_v1_workload_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
+var file_nodekeep_v1_workload_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
 var file_nodekeep_v1_workload_proto_goTypes = []any{
 	(ContainerState)(0),           // 0: nodekeep.v1.ContainerState
 	(ContainerHealth)(0),          // 1: nodekeep.v1.ContainerHealth
 	(*ListWorkloadsRequest)(nil),  // 2: nodekeep.v1.ListWorkloadsRequest
 	(*ListWorkloadsResponse)(nil), // 3: nodekeep.v1.ListWorkloadsResponse
 	(*Workload)(nil),              // 4: nodekeep.v1.Workload
-	(*Container)(nil),             // 5: nodekeep.v1.Container
-	(*Route)(nil),                 // 6: nodekeep.v1.Route
+	(*Interruption)(nil),          // 5: nodekeep.v1.Interruption
+	(*RepairWorkload)(nil),        // 6: nodekeep.v1.RepairWorkload
+	(*Container)(nil),             // 7: nodekeep.v1.Container
+	(*Route)(nil),                 // 8: nodekeep.v1.Route
+	(*timestamppb.Timestamp)(nil), // 9: google.protobuf.Timestamp
+	(*BackupPath)(nil),            // 10: nodekeep.v1.BackupPath
 }
 var file_nodekeep_v1_workload_proto_depIdxs = []int32{
-	4, // 0: nodekeep.v1.ListWorkloadsResponse.apps:type_name -> nodekeep.v1.Workload
-	4, // 1: nodekeep.v1.ListWorkloadsResponse.platform:type_name -> nodekeep.v1.Workload
-	5, // 2: nodekeep.v1.ListWorkloadsResponse.unmanaged:type_name -> nodekeep.v1.Container
-	5, // 3: nodekeep.v1.Workload.containers:type_name -> nodekeep.v1.Container
-	6, // 4: nodekeep.v1.Workload.routes:type_name -> nodekeep.v1.Route
-	0, // 5: nodekeep.v1.Container.state:type_name -> nodekeep.v1.ContainerState
-	1, // 6: nodekeep.v1.Container.health:type_name -> nodekeep.v1.ContainerHealth
-	7, // [7:7] is the sub-list for method output_type
-	7, // [7:7] is the sub-list for method input_type
-	7, // [7:7] is the sub-list for extension type_name
-	7, // [7:7] is the sub-list for extension extendee
-	0, // [0:7] is the sub-list for field type_name
+	4,  // 0: nodekeep.v1.ListWorkloadsResponse.apps:type_name -> nodekeep.v1.Workload
+	4,  // 1: nodekeep.v1.ListWorkloadsResponse.platform:type_name -> nodekeep.v1.Workload
+	7,  // 2: nodekeep.v1.ListWorkloadsResponse.unmanaged:type_name -> nodekeep.v1.Container
+	7,  // 3: nodekeep.v1.Workload.containers:type_name -> nodekeep.v1.Container
+	8,  // 4: nodekeep.v1.Workload.routes:type_name -> nodekeep.v1.Route
+	5,  // 5: nodekeep.v1.Workload.interruption:type_name -> nodekeep.v1.Interruption
+	9,  // 6: nodekeep.v1.Interruption.next_time:type_name -> google.protobuf.Timestamp
+	10, // 7: nodekeep.v1.RepairWorkload.data:type_name -> nodekeep.v1.BackupPath
+	0,  // 8: nodekeep.v1.Container.state:type_name -> nodekeep.v1.ContainerState
+	1,  // 9: nodekeep.v1.Container.health:type_name -> nodekeep.v1.ContainerHealth
+	10, // [10:10] is the sub-list for method output_type
+	10, // [10:10] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_workload_proto_init() }
@@ -576,15 +919,17 @@ func file_nodekeep_v1_workload_proto_init() {
 	if File_nodekeep_v1_workload_proto != nil {
 		return
 	}
+	file_nodekeep_v1_backup_proto_init()
 	file_nodekeep_v1_route_proto_init()
-	file_nodekeep_v1_workload_proto_msgTypes[3].OneofWrappers = []any{}
+	file_nodekeep_v1_workload_proto_msgTypes[4].OneofWrappers = []any{}
+	file_nodekeep_v1_workload_proto_msgTypes[5].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_nodekeep_v1_workload_proto_rawDesc), len(file_nodekeep_v1_workload_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   4,
+			NumMessages:   6,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

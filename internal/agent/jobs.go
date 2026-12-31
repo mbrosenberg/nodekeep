@@ -497,7 +497,7 @@ func (s *service) startJob(ctx context.Context, item job) (started bool, err err
 		}
 	}
 	run, err := s.Changes.Perform(ctx, scheduler, &nodekeepv1.Change{Change: &nodekeepv1.Change_RunJob{RunJob: &nodekeepv1.RunJob{Name: item.name}}})
-	if busy(err) {
+	if change.Busy(err) {
 		return false, nil // It is still due in a minute.
 	}
 	state = jobState{Done: now}
@@ -516,12 +516,6 @@ func (s *service) startJob(ctx context.Context, item job) (started bool, err err
 	}
 	s.Events.Publish(nodekeepv1.Topic_TOPIC_AUTOMATION)
 	return run.ID != "", nil
-}
-
-// busy reports whether another run is in the way.
-func busy(err error) bool {
-	var known *fault.Error
-	return errors.As(err, &known) && known.Code == connect.CodeAborted
 }
 
 // sentenceOf returns an error for the user.
@@ -565,7 +559,7 @@ func (s *service) scanNewImages(ctx context.Context) error {
 		return nil
 	}
 	_, err = s.Changes.Perform(ctx, scheduler, &nodekeepv1.Change{Change: &nodekeepv1.Change_Scan{Scan: &nodekeepv1.Scan{Targets: ids}}})
-	if busy(err) {
+	if change.Busy(err) {
 		return nil
 	}
 	if err == nil {

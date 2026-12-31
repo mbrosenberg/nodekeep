@@ -38,9 +38,6 @@ const (
 	resultLifetime = 15 * time.Minute
 	// restartTimeout is how long the node may take until it begins to restart.
 	restartTimeout = 5 * time.Minute
-	// recoveryLifetime is how long a repair is tried again. Later, the node may have
-	// changed on purpose.
-	recoveryLifetime = 24 * time.Hour
 	// UndoTimeout bounds each step that takes something back, unless the step knows better.
 	UndoTimeout = 10 * time.Minute
 )
@@ -55,6 +52,7 @@ var (
 	ErrNothing  = Nothing("nothing would change")
 	ErrNoUndo   = fault.New("this run cannot be undone")
 	ErrStopped  = fault.Of(connect.CodeAborted, "Nodekeep is about to restart; try again in a minute")
+	errMoved    = fault.Of(connect.CodeAborted, "the repair has gone on meanwhile; try again")
 	errEnding   = fault.Of(connect.CodeAborted, "the run that asks for this is ending")
 	errFinal    = fault.New("Nothing can take this back, so somebody has to agree to it. Load the page again.")
 	errOnlyLook = fault.New("a check only looks at things, and changes nothing")
@@ -67,6 +65,12 @@ func Nothing(text string) error { return fault.Of(connect.CodeAlreadyExists, tex
 func isNothing(err error) bool {
 	var known *fault.Error
 	return errors.As(err, &known) && known.Code == connect.CodeAlreadyExists
+}
+
+// Busy reports whether another run is in the way of a change.
+func Busy(err error) bool {
+	var known *fault.Error
+	return errors.As(err, &known) && known.Code == connect.CodeAborted
 }
 
 // Plan is what a planner makes of a change. The log of the run begins with what is different
@@ -108,6 +112,20 @@ type Plan struct {
 	Kind string
 	// Job is the name of the job whose plan this is.
 	Job string
+	// Repairs is the owed repair that the plan makes, or nil. The plan is of no use any more
+	// once something else has settled that, or done a part of it.
+	Repairs *Owed
+	// Replaces tells that the change makes the repair of an earlier run about the same thing
+	// unnecessary, so that it does not wait for that.
+	Replaces bool
+	// Spares tells that the change leaves alone what waits for its repair, so that it does not
+	// wait for that either.
+	Spares bool
+	// Whole tells that the change decides about all of the thing whose locks it has, such as all
+	// containers of an app. Then no repair has to start that again.
+	Whole bool
+	// Completes tells that the repair finishes what a run has begun, instead of taking it back.
+	Completes bool
 }
 
 // Expect lets the first step do nothing if check fails, or one of those before.
@@ -161,6 +179,15 @@ type Step struct {
 	// Recovery is the change that repairs the node if the agent ends after this step and
 	// before the end of the run, or before the user has agreed in a trial. It may be nil.
 	Recovery *nodekeepv1.Change
+	// Guard is for a step that the agent must not leave half done. It returns the change that
+	// repairs the node if the agent ends from now on. The run asks for it before Do, and again
+	// before Undo. It may be nil.
+	Guard func(ctx context.Context) (*nodekeepv1.Change, error)
+	// Settles tells that what the run has done stays after this step, also if the agent ends
+	// then.
+	Settles bool
+	// Extra tells that the change is complete without this step.
+	Extra bool
 }
 
 // Trial is a time in which the user tries what a step has changed.
@@ -198,6 +225,11 @@ type Engine struct {
 	now    func() time.Time
 
 	planners map[protoreflect.Name]Planner
+	// repairs tell what the repairs are about that the engine tries again and again.
+	repairs map[protoreflect.Name]About
+	// Pause is how long the engine waits after the first attempt of a repair that did not work.
+	// It is longer after each one.
+	Pause time.Duration
 	// boot identifies the last start of the node, and the version of Nodekeep.
 	boot string
 	// returning are the runs that go on after they have restarted the node or the agent.
@@ -214,6 +246,11 @@ type Engine struct {
 	plans   map[string]*waiting
 	running map[string]*Run
 	results map[string]keptResult
+	// owed are the repairs that have not worked yet, the oldest first.
+	owed []*owed
+	// unsaved are the changes of the store that did not work, for example because the disk is
+	// full. Without them, the next start of the agent would repair what is finished.
+	unsaved []func(context.Context) error
 }
 
 type keptResult struct {
@@ -229,8 +266,8 @@ func NewEngine(ctx context.Context, db *store.Store, bus *events.Bus, boot strin
 	jobs, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	stopping, stop := context.WithCancel(jobs)
 	engine := &Engine{
-		store: db, events: bus, now: time.Now, boot: boot, ctx: jobs, cancel: cancel, stopping: stopping, stop: stop,
-		planners: map[protoreflect.Name]Planner{}, plans: map[string]*waiting{}, running: map[string]*Run{}, results: map[string]keptResult{},
+		store: db, events: bus, now: time.Now, Pause: 15 * time.Second, boot: boot, ctx: jobs, cancel: cancel, stopping: stopping, stop: stop,
+		planners: map[protoreflect.Name]Planner{}, repairs: map[protoreflect.Name]About{}, plans: map[string]*waiting{}, running: map[string]*Run{}, results: map[string]keptResult{},
 	}
 	interrupted, err := db.UnfinishedRuns(ctx)
 	if err != nil {
@@ -245,10 +282,16 @@ func NewEngine(ctx context.Context, db *store.Store, bus *events.Bus, boot strin
 		if run.Boot != "" {
 			run.Boot, run.Recovery = "", ""
 		}
-		run.Status, run.FinishedAt, run.Summary, run.Undo = store.RunFailed, &at, cmp.Or(run.Unchanged, "Nodekeep was restarted during this run."), ""
-		if run.Recovery != "" {
-			run.Summary += " Another run brings the node back to how it was before."
+		if run.Undo != "" && run.Summary != "" { // It was complete, and only extra steps were left.
+			run.Status, run.FinishedAt = store.RunSucceeded, &at
+		} else {
+			run.Status, run.FinishedAt, run.Undo = store.RunFailed, &at, ""
+			run.Summary = cmp.Or(run.Unchanged, "Nodekeep was restarted during this run.")
+			if run.Recovery != "" {
+				run.Summary += " Another run repairs what it has left behind."
+			}
 		}
+		run.Unchanged = ""
 		if err := db.UpdateRun(ctx, run); err != nil {
 			return nil, err
 		}
@@ -320,6 +363,12 @@ func (e *Engine) Plan(ctx context.Context, user store.User, change *nodekeepv1.C
 	}
 	if plan.Undo != nil && hasSecret(plan.Undo.ProtoReflect()) {
 		return nil, errors.New("the undo of a plan contains a secret")
+	}
+	e.mu.Lock()
+	err = e.waits(plan)
+	e.mu.Unlock()
+	if err != nil {
+		return nil, err
 	}
 	now := e.now()
 	view := &nodekeepv1.Plan{Id: NewID(), Title: plan.Title, Differences: plan.Differences, Warnings: plan.Warnings, Final: plan.Final}
@@ -405,25 +454,6 @@ func (e *Engine) perform(ctx context.Context, actor string, change *nodekeepv1.C
 	return e.start(ctx, run)
 }
 
-// Recoverer is who repairs the node after an interruption, in the history.
-const Recoverer = "Nodekeep"
-
-// Recover repairs what runs have left behind when the agent ended during them. It tries
-// again at each start for a day, until it has worked. All planners have to be there. It
-// comes before Resume, whose runs let no other one begin.
-func (e *Engine) Recover(ctx context.Context) error {
-	broken, err := e.store.RunsToRecover(ctx, e.now().Add(-recoveryLifetime))
-	for _, run := range broken {
-		change := &nodekeepv1.Change{}
-		problem := protojson.Unmarshal([]byte(run.Recovery), change)
-		if problem == nil {
-			_, problem = e.perform(ctx, Recoverer, change, false, run.ID, false)
-		}
-		err = errors.Join(err, problem)
-	}
-	return err
-}
-
 // Repair starts a change that nobody has asked for, because the node does not work as it
 // should without it.
 func (e *Engine) Repair(ctx context.Context, change *nodekeepv1.Change) error {
@@ -498,6 +528,11 @@ func (e *Engine) reserve(user store.User, change *nodekeepv1.Change, plan *Plan,
 		ctx = context.WithoutCancel(ctx)
 	} else if e.stopping.Err() != nil {
 		return nil, ErrStopped
+	} else if err := e.waits(plan); err != nil {
+		return nil, err
+	}
+	if plan.Repairs != nil {
+		undoes = plan.Repairs.Run
 	}
 	if parent != nil && parent.childless {
 		return nil, errEnding
@@ -517,6 +552,9 @@ func (e *Engine) reserve(user store.User, change *nodekeepv1.Change, plan *Plan,
 	}
 	for _, step := range plan.Steps {
 		run.state.Steps = append(run.state.Steps, store.Step{Title: step.Title, Status: store.StepPending})
+		if step.Guard != nil && undoes == "" {
+			run.state.Unchanged = "Nodekeep was restarted before this run has changed anything."
+		}
 	}
 	e.running[run.state.ID] = run
 	e.jobs.Add(1)
@@ -747,7 +785,7 @@ func Merge(plans ...*Plan) *Plan {
 	if len(plans) == 1 {
 		return plans[0]
 	}
-	merged := &Plan{Title: "Several changes", ReadOnly: true}
+	merged := &Plan{Title: "Several changes", ReadOnly: true, Replaces: true, Spares: true, Whole: true}
 	var downtimes, summaries []string
 	var undos []*nodekeepv1.Change
 	for _, plan := range plans {
@@ -760,6 +798,7 @@ func Merge(plans ...*Plan) *Plan {
 		merged.Final = merged.Final || plan.Final
 		merged.ReadOnly = merged.ReadOnly && plan.ReadOnly
 		merged.Sensitive = merged.Sensitive || plan.Sensitive
+		merged.Replaces, merged.Spares, merged.Whole = merged.Replaces && plan.Replaces, merged.Spares && plan.Spares, merged.Whole && plan.Whole
 		merged.Warnings = appendNew(merged.Warnings, plan.Warnings...)
 		merged.Locks = appendNew(merged.Locks, plan.Locks...)
 		merged.Topics = appendNew(merged.Topics, plan.Topics...)

@@ -13,3 +13,9 @@ test('offers first what somebody needs first', () => {
   expect(words({ state: RUNNING }, { state: EXITED })).toEqual(['Restart', 'Stop', 'Start'])
   expect(words({ state: RUNNING }, { state: EXITED, failed: true })).toEqual(['Start', 'Restart', 'Stop'])
 })
+
+test('starts an app without containers only if they come back with that', () => {
+  const none = { workload: 'photos', canStop: true, containers: [] }
+  expect(powerOf(none)).toEqual([])
+  expect(powerOf({ ...none, gone: true }).map(({ word }) => word)).toEqual(['Start'])
+})

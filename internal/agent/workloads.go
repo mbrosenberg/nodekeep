@@ -30,6 +30,8 @@ type workload struct {
 	containers  []docker.Container
 	// silent says why an address of it does not answer.
 	silent string
+	// owed is the repair that it waits for, or nil.
+	owed *change.Owed
 }
 
 func (w workload) canStop() bool { return w.service == nil || !w.service.Essential }
@@ -91,10 +93,10 @@ func (s *service) group(ctx context.Context, containers []docker.Container) (app
 	for i := range platform.Services {
 		service := &platform.Services[i]
 		// Also without a container, because each of them should have one.
-		services = append(services, workload{name: service.Name, title: service.Title, service: service, containers: projects[service.Name]})
+		services = append(services, workload{name: service.Name, title: service.Title, service: service, containers: projects[service.Name], owed: s.owed(service.Name)})
 	}
 	for name, app := range known {
-		apps = append(apps, workload{name: name, title: app.Title, containers: projects[name], silent: s.answers.byApp(name)})
+		apps = append(apps, workload{name: name, title: app.Title, containers: projects[name], silent: s.answers.byApp(name), owed: s.owed(name)})
 	}
 	slices.SortFunc(apps, func(a, b workload) int { return cmp.Compare(a.name, b.name) })
 	return apps, services, unmanaged, nil
@@ -145,7 +147,7 @@ func (s *service) ListWorkloads(ctx context.Context, req *connect.Request[nodeke
 }
 
 func workloadToProto(w workload) *nodekeepv1.Workload {
-	result := &nodekeepv1.Workload{Name: w.name, Title: w.title, Containers: containersToProto(w.containers), CanStop: w.canStop(), Problem: w.problem()}
+	result := &nodekeepv1.Workload{Name: w.name, Title: w.title, Containers: containersToProto(w.containers), CanStop: w.canStop(), Problem: w.problem(), Interruption: interruptionToProto(w.owed)}
 	if w.service != nil {
 		result.Description = w.service.Description
 	}
@@ -259,7 +261,13 @@ func (s *service) registerWorkloads() {
 				change.Step{Title: "Test " + container.Name, Do: s.controlNamed(s.Docker.WaitHealthy, container.Name)},
 			)
 		}
+		if w.name != "" {
+			guardAll(plan.Steps, s.restartGuard(w, len(outdated) > 0))
+		}
 		plan.Summary = name + " works again."
+		if plan.Whole = wholeWorkload(c.GetRestart()); plan.Whole && (w.owed == nil || !w.owed.Unsafe) {
+			giveUp(plan, w.owed)
+		}
 		return plan, nil
 	})
 	s.Changes.Handle("stop", func(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
@@ -280,13 +288,16 @@ func (s *service) registerWorkloads() {
 			plan.Steps = append(plan.Steps, change.Step{Title: "Stop " + container.Name, Do: s.stop(container), Undo: s.control(s.Docker.Start, container)})
 		}
 		plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_Start{Start: undoTarget(w)}}
-		plan.Summary = name + " is stopped."
+		plan.Summary, plan.Whole = name+" is stopped.", wholeWorkload(c.GetStop())
 		return plan, nil
 	})
 	s.Changes.Handle("start", func(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 		w, name, err := s.find(ctx, c.GetStart())
 		if err != nil {
 			return nil, err
+		}
+		if w.owed != nil && w.owed.Unsafe {
+			return s.planStartIncomplete(ctx, w.name, w.owed)
 		}
 		w.containers = inState(w.containers, false)
 		if len(w.containers) == 0 {
@@ -311,8 +322,30 @@ func (s *service) registerWorkloads() {
 		}
 		plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_Stop{Stop: undoTarget(w)}}
 		plan.Summary = name + " works."
+		if plan.Whole = wholeWorkload(c.GetStart()); plan.Whole {
+			giveUp(plan, w.owed)
+		}
 		return plan, nil
 	})
+}
+
+// wholeWorkload reports whether a target is an app or a service with all that it has.
+func wholeWorkload(target *nodekeepv1.WorkloadTarget) bool {
+	return target.GetContainer() == "" && len(target.GetContainers()) == 0
+}
+
+// restartGuard is for the steps that restart the containers of w. create tells that Docker
+// Compose does so.
+func (s *service) restartGuard(w workload, create bool) func(context.Context) (*nodekeepv1.Change, error) {
+	switch {
+	case w.service != nil:
+		return startsService(w.name)
+	case create:
+		return s.repairer(w.name).guard(nil)
+	}
+	return func(context.Context) (*nodekeepv1.Change, error) {
+		return repairChange(&nodekeepv1.RepairWorkload{Workload: w.name, Running: namesOf(w.containers)}), nil
+	}
 }
 
 // renewStep plans to start the stopped containers of w with Compose if one of them is outdated,
@@ -401,10 +434,12 @@ func workloadPlan(title string, w workload) *change.Plan {
 	return plan
 }
 
-func containerLocks(containers []docker.Container) []string {
+func containerLocks(containers []docker.Container) []string { return nameLocks(namesOf(containers)) }
+
+func nameLocks(containers []string) []string {
 	var locks []string
-	for _, container := range containers {
-		locks = append(locks, "container/"+container.Name)
+	for _, name := range containers {
+		locks = append(locks, "container/"+name)
 	}
 	return locks
 }

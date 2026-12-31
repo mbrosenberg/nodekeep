@@ -366,17 +366,11 @@ func TestOldBackups(t *testing.T) {
 // problemOf returns why an app does not work.
 func (b *browser) problemOf(app string) string {
 	b.Helper()
-	list, err := b.api.ListWorkloads(b.Context(), connect.NewRequest(&nodekeepv1.ListWorkloadsRequest{}))
-	if err != nil {
-		b.Fatal(err)
+	item := b.workload(app)
+	if item == nil {
+		b.Fatalf("there is no app %s", app)
 	}
-	for _, item := range list.Msg.GetApps() {
-		if item.GetName() == app {
-			return item.GetProblem()
-		}
-	}
-	b.Fatalf("there is no app %s", app)
-	return ""
+	return item.GetProblem()
 }
 
 func (b *browser) findRelease() {

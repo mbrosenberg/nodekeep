@@ -34,6 +34,37 @@ type sigstore struct {
 	*ca.VirtualSigstore
 	authority *root.FulcioCertificateAuthority
 	key       *ecdsa.PrivateKey
+
+	mu sync.Mutex
+	// clocks say when something was signed. The certificate of each of them is valid for five
+	// minutes only, and tests can take longer.
+	clocks  []*ca.VirtualSigstore
+	renewal time.Time
+}
+
+// TimestampingAuthorities implements [root.TrustedMaterial].
+func (s *sigstore) TimestampingAuthorities() []root.TimestampingAuthority {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var all []root.TimestampingAuthority
+	for _, clock := range s.clocks {
+		all = append(all, clock.TimestampingAuthorities()...)
+	}
+	return all
+}
+
+// TimestampResponse returns the time at which something was signed.
+func (s *sigstore) TimestampResponse(signature []byte) ([]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if now := time.Now(); !now.Before(s.renewal) {
+		clock, err := ca.NewVirtualSigstore()
+		if err != nil {
+			return nil, err
+		}
+		s.clocks, s.renewal = append(s.clocks, clock), now.Add(4*time.Minute)
+	}
+	return s.clocks[len(s.clocks)-1].TimestampResponse(signature)
 }
 
 // FulcioCertificateAuthorities implements [root.TrustedMaterial].
@@ -54,7 +85,7 @@ var newSigstore = sync.OnceValues(func() (*sigstore, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &sigstore{logs, &root.FulcioCertificateAuthority{Root: first, Intermediates: []*x509.Certificate{second}}, key}, nil
+	return &sigstore{VirtualSigstore: logs, authority: &root.FulcioCertificateAuthority{Root: first, Intermediates: []*x509.Certificate{second}}, key: key}, nil
 })
 
 // Verifier trusts these signatures. Their certificates are in no log.

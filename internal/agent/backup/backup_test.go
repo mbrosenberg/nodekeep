@@ -416,3 +416,23 @@ func TestLoginOfREST(t *testing.T) {
 		t.Errorf("open() = %+v, %v", r, err)
 	}
 }
+
+func TestUntouched(t *testing.T) {
+	folder := t.TempDir()
+	file, link := filepath.Join(folder, "file"), filepath.Join(t.TempDir(), "link")
+	if err := errors.Join(os.WriteFile(file, []byte("one"), 0o600), os.Symlink(folder, link)); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	since := time.Now()
+	if !Untouched(since) || !Untouched(since, folder, link) || Untouched(since, folder, filepath.Join(folder, "gone")) {
+		t.Error("the folder has changed, or one that is gone has not")
+	}
+	// A restoration sets the time of a file to an old one.
+	if err := errors.Join(os.WriteFile(file, []byte("two"), 0o600), os.Chtimes(file, since.Add(-time.Hour), since.Add(-time.Hour))); err != nil {
+		t.Fatal(err)
+	}
+	if Untouched(since, folder) || Untouched(since, link) {
+		t.Error("the folder has not changed")
+	}
+}

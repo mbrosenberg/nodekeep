@@ -91,6 +91,8 @@ func merge(ctx context.Context, tx *sql.Tx, own []AuditEvent) error {
 		`INSERT INTO main.documents SELECT * FROM old.documents`,
 		`UPDATE main.runs SET sequence = sequence + (SELECT COALESCE(MAX(sequence), 0) FROM old.runs) + (SELECT COALESCE(MAX(sequence), 0) FROM main.runs)`,
 		`INSERT INTO main.runs SELECT * FROM old.runs WHERE status <> 'running' AND id NOT IN (SELECT id FROM main.runs)`,
+		// Nothing of what the runs of the other node have left behind is on this one.
+		`UPDATE main.runs SET recovery = '' WHERE id IN (SELECT id FROM old.runs)`,
 		`INSERT INTO main.run_lines SELECT * FROM old.run_lines WHERE run_id IN (SELECT id FROM old.runs WHERE status <> 'running') AND run_id NOT IN (SELECT run_id FROM main.run_lines)`,
 		`DELETE FROM main.audit_events`,
 		`INSERT INTO main.audit_events SELECT * FROM old.audit_events`,

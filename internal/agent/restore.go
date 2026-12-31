@@ -284,8 +284,24 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 			return s.readBackupsStep().Do(ctx, run)
 		}})
 	}
+	// Until its data changes, it only has to start again.
+	repairer := s.repairer(r.name)
+	var secretsBefore *int32
+	withSecrets := repairer.guard(func(repair *nodekeepv1.RepairWorkload) { repair.Secrets = secretsBefore })
+	withData := func(startedWith string) func(context.Context) (*nodekeepv1.Change, error) {
+		return repairer.guard(func(repair *nodekeepv1.RepairWorkload) {
+			if repair.Secrets = secretsBefore; signOn != nil {
+				repair.SignOn = new(int32) // It had none.
+			}
+			repair.Data, repair.StartedWith = &nodekeepv1.BackupPath{Id: safety}, startedWith
+		})
+	}
 	bringBack := s.appSecretsStep("Bring back its secrets", r.name, secrets, restored)
 	if !maps.Equal(secrets, restored) {
+		if secretsBefore, err = s.secretsVersion(ctx, r.name); err != nil {
+			return nil, err
+		}
+		bringBack.Guard = withSecrets
 		plan.Steps = append(plan.Steps, bringBack)
 	}
 	plan.Steps = append(plan.Steps, change.Step{Title: "Download the images", Check: func(ctx context.Context) error {
@@ -294,7 +310,7 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 		return s.Apps.Pull(ctx, r.name, r.app, run.Log)
 	}})
 	if present {
-		plan.Steps = append(plan.Steps, change.Step{Title: "Stop " + title, Do: func(ctx context.Context, run *change.Run) error {
+		plan.Steps = append(plan.Steps, change.Step{Title: "Stop " + title, Guard: withSecrets, Do: func(ctx context.Context, run *change.Run) error {
 			return s.Platform.Compose.Down(ctx, r.name, false, run.Log)
 		}, Undo: func(ctx context.Context, run *change.Run) error {
 			// It starts with the secrets of today.
@@ -304,12 +320,28 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 			return s.Apps.Deploy(ctx, r.name, before, run.Log)
 		}})
 	}
-	plan.Steps = append(plan.Steps, change.Step{Title: "Bring back its data", Do: func(ctx context.Context, run *change.Run) error {
-		return s.restoreFiles(ctx, r, run)
-	}, UndoTimeout: backup.Timeout, Undo: func(ctx context.Context, run *change.Run) error {
+	var begun time.Time
+	var folders []string // that the restoration replaces
+	plan.Steps = append(plan.Steps, change.Step{Title: "Bring back its data", Guard: withData(""), Do: func(ctx context.Context, run *change.Run) error {
+		copies, err := s.copiesOf(ctx, r, run)
+		if err != nil {
+			return err
+		}
+		begun = time.Now()
+		for _, item := range copies {
+			folders = append(folders, item.To)
+		}
+		return s.Backups.Restore(ctx, r.id, copies, run)
+	}, UndoTimeout: backup.Timeout, Undo: func(ctx context.Context, run *change.Run) (err error) {
 		if safety == "" {
 			return nil
 		}
+		defer func() {
+			if err != nil && backup.Untouched(begun, folders...) {
+				run.Log("Nothing of the data has changed.")
+				err = nil
+			}
+		}()
 		old, err := s.Backups.Record(ctx, safety)
 		if err != nil {
 			return err
@@ -337,6 +369,7 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 			plan.Locks = append(plan.Locks, networkLock)
 			plan.Steps = append(plan.Steps, s.signOnStep(user, r.name, signOn), s.refreshStep())
 		}
+		start.Guard, save.Guard, save.Settles = withData(r.id), withData(r.id), true
 		plan.Steps = append(plan.Steps, start, save)
 	} else {
 		plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveApp{RemoveApp: &nodekeepv1.RemoveApp{Name: r.name}}}
@@ -353,6 +386,12 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 			return nil, err
 		}
 		plan.Steps = append(plan.Steps, start, save, s.refreshStep())
+		if secretsBefore == nil {
+			if secretsBefore, err = s.secretsVersion(ctx, r.name); err != nil {
+				return nil, err
+			}
+		}
+		guardNew(plan.Steps, r.name, func() *nodekeepv1.RepairWorkload { return &nodekeepv1.RepairWorkload{Secrets: secretsBefore} }, nil)
 	}
 	plan.Steps = append(plan.Steps, s.readBackupsStep())
 	plan.Expect(func(ctx context.Context) error {
@@ -370,7 +409,7 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 
 // saveRestoredStep adds an app to the list that has come back.
 func (s *service) saveRestoredStep(user store.User, r restoration) change.Step {
-	return change.Step{Title: "Save the app", Do: func(ctx context.Context, _ *change.Run) error {
+	return change.Step{Title: saveTitle, Do: func(ctx context.Context, _ *change.Run) error {
 		return s.Apps.Save(ctx, user.Actor(), r.name, r.app)
 	}, Undo: func(ctx context.Context, _ *change.Run) error {
 		return store.Remove(ctx, s.Store, user.Actor(), platform.KindApp, r.name)
@@ -380,7 +419,7 @@ func (s *service) saveRestoredStep(user store.User, r restoration) change.Step {
 // readBackupsStep comes after a restoration, which has worked even if the place with the
 // backups does not answer any more.
 func (s *service) readBackupsStep() change.Step {
-	return change.Step{Title: "Look which backups are there", Do: func(ctx context.Context, run *change.Run) error {
+	return change.Step{Title: "Look which backups are there", Extra: true, Do: func(ctx context.Context, run *change.Run) error {
 		s.readBackups(ctx, run)
 		return nil
 	}}
@@ -511,6 +550,13 @@ func (s *service) planRestoreBeside(ctx context.Context, user store.User, plan *
 	plan.Steps = append(plan.Steps, change.Step{Title: "Start it, and test it", Do: func(ctx context.Context, run *change.Run) error {
 		return s.Apps.Deploy(ctx, r.name, r.app, run.Log)
 	}}, s.saveRestoredStep(user, r), s.refreshStep())
+	secretsBefore, err := s.secretsVersion(ctx, r.name)
+	if err != nil {
+		return nil, err
+	}
+	guardNew(plan.Steps, r.name, func() *nodekeepv1.RepairWorkload {
+		return &nodekeepv1.RepairWorkload{Secrets: secretsBefore, DeleteData: true}
+	}, nil)
 	plan.Expect(func(ctx context.Context) error {
 		if err := s.freeName(ctx, r.name); err != nil {
 			return err

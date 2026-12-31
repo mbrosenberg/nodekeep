@@ -481,10 +481,11 @@ func (s *service) planAppVersion(ctx context.Context, user store.User, verb, nam
 			return s.Apps.Pull(ctx, name, after, run.Log)
 		}})
 	}
-	plan.Steps = append(plan.Steps,
-		s.appStep("Start "+before.Title+", and test it", name, after, &before),
-		save,
-	)
+	start := s.appStep("Start "+before.Title+", and test it", name, after, &before)
+	// Until the new version is saved, the app starts with the one of before again.
+	start.Guard = s.repairer(name).guard(nil)
+	save.Guard, save.Settles = start.Guard, true
+	plan.Steps, plan.Whole = append(plan.Steps, start, save), true
 	plan.Expect(func(ctx context.Context) error { return s.sameApp(ctx, name, version) })
 	return plan, nil
 }
@@ -497,9 +498,18 @@ func (s *service) replaceAppSecrets(ctx context.Context, name string, values map
 	return s.Platform.Vault.Replace(ctx, vault.App(name), values)
 }
 
-// appSecretsStep is replaceAppSecrets as a step.
+// saveAppSecrets is replaceAppSecrets, but those of before stay in the history of OpenBao, where a
+// repair finds them.
+func (s *service) saveAppSecrets(ctx context.Context, name string, before, after map[string]string) error {
+	if len(before) > 0 {
+		return s.Platform.Vault.Replace(ctx, vault.App(name), after)
+	}
+	return s.replaceAppSecrets(ctx, name, after)
+}
+
+// appSecretsStep replaces all secrets of an app.
 func (s *service) appSecretsStep(title, name string, before, after map[string]string) change.Step {
-	return change.Step{Title: title, Do: func(ctx context.Context, _ *change.Run) error { return s.replaceAppSecrets(ctx, name, after) },
+	return change.Step{Title: title, Do: func(ctx context.Context, _ *change.Run) error { return s.saveAppSecrets(ctx, name, before, after) },
 		Undo: func(ctx context.Context, _ *change.Run) error { return s.replaceAppSecrets(ctx, name, before) }}
 }
 
@@ -652,6 +662,20 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 	// The undo deletes the data only if there was none before the run. A database that stays
 	// needs the random password that it began with, because the next try would make another one.
 	fresh, dataStays := false, false
+	keptVersion, err := s.secretsVersion(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	// Docker does not delete what is in folders of the node.
+	outside := len(definition.Folders) > 0 || slices.ContainsFunc(definition.Volumes, func(volume apps.Volume) bool { return volume.Placed })
+	starts := false
+	half := func() *nodekeepv1.RepairWorkload {
+		repair := &nodekeepv1.RepairWorkload{DeleteData: fresh, Secrets: keptVersion}
+		if starts && (!fresh || outside) {
+			repair.NewSecrets = slices.Sorted(maps.Keys(random))
+		}
+		return repair
+	}
 	if !maps.Equal(values, kept) {
 		step := s.appSecretsStep("Save the secrets in OpenBao", name, kept, values)
 		step.Undo = func(ctx context.Context, _ *change.Run) error {
@@ -664,12 +688,11 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 		}
 		plan.Steps = append(plan.Steps, step)
 	}
-	plan.Steps = append(plan.Steps, change.Step{Title: "Download the images", Do: func(ctx context.Context, run *change.Run) error {
+	plan.Steps = append(plan.Steps, change.Step{Title: "Download the images", Check: func(ctx context.Context) error {
 		data, err := s.hasData(ctx, name, definition)
-		if err != nil {
-			return err
-		}
-		fresh = !data
+		fresh = err == nil && !data
+		return err
+	}, Do: func(ctx context.Context, run *change.Run) error {
 		return s.Apps.Pull(ctx, name, app, run.Log)
 	}, Undo: func(context.Context, *change.Run) error {
 		if !fresh {
@@ -677,15 +700,17 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 		}
 		return s.Platform.Compose.Delete(name)
 	}})
-	start := change.Step{Title: "Start " + app.Title + ", and test it", Do: func(ctx context.Context, run *change.Run) error {
+	start := change.Step{Title: "Start " + app.Title + ", and test it", Check: func(context.Context) error {
+		starts = true
+		return nil
+	}, Do: func(ctx context.Context, run *change.Run) error {
 		return s.Apps.Deploy(ctx, name, app, run.Log)
 	}, Undo: func(ctx context.Context, run *change.Run) error {
 		err := s.Apps.Remove(ctx, name, fresh, run.Log)
-		// Docker does not delete what is in folders of the node.
-		dataStays = err != nil || !fresh || len(definition.Folders) > 0 || slices.ContainsFunc(definition.Volumes, func(volume apps.Volume) bool { return volume.Placed })
+		dataStays = err != nil || !fresh || outside
 		return err
 	}}
-	save := change.Step{Title: "Save the app", Do: func(ctx context.Context, _ *change.Run) error {
+	save := change.Step{Title: saveTitle, Do: func(ctx context.Context, _ *change.Run) error {
 		return s.Apps.Save(ctx, user.Actor(), name, app)
 	}, Undo: func(ctx context.Context, _ *change.Run) error {
 		return store.Remove(ctx, s.Store, user.Actor(), platform.KindApp, name)
@@ -724,12 +749,13 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 		plan.Downtime = app.Title + " is not reachable until the app has started."
 		plan.Locks = append(plan.Locks, containerLocks(replaced)...)
 		// They stop as late as possible, and go when the app works.
-		steps = append(append([]change.Step{s.setAsideStep(replaced)}, steps...), s.removeOldStep(replaced))
-	}
-	if app.Source.Repository != "" {
-		steps = append(steps, s.rememberUpstream(name))
+		steps = append(append([]change.Step{s.setAsideStep(replaced)}, steps...), s.removeOldStep(namesOf(replaced)))
 	}
 	plan.Steps = append(plan.Steps, steps...)
+	guardNew(plan.Steps, name, half, replaced)
+	if app.Source.Repository != "" {
+		plan.Steps = append(plan.Steps, s.rememberUpstream(name))
+	}
 	plan.Expect(func(ctx context.Context) error {
 		return errors.Join(s.freeName(ctx, name), sameNetwork(ctx), s.sameSecrets(ctx, vault.App(name), kept))
 	})
@@ -824,7 +850,7 @@ func (s *service) planRemoveApp(ctx context.Context, user store.User, c *nodekee
 		return nil, err
 	}
 	plan := &change.Plan{
-		Title: "Remove " + app.Title, Final: true, Locks: []string{workloadLock(name)},
+		Title: "Remove " + app.Title, Final: true, Replaces: true, Locks: []string{workloadLock(name)},
 		Topics:   []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_WORKLOADS, nodekeepv1.Topic_TOPIC_SECRETS},
 		Downtime: app.Title + " is gone.",
 		Warnings: []string{"Its compose.yaml and its addresses are gone. Its volumes and secrets stay, and an app with the same name uses them again."},
@@ -870,7 +896,7 @@ func (s *service) planRemoveApp(ctx context.Context, user store.User, c *nodekee
 		}
 		return s.Platform.EndAccess(ctx, user.Actor(), name)
 	}}, change.Step{Title: "Forget what it connects to", Do: func(ctx context.Context, _ *change.Run) error {
-		return errors.Join(s.Platform.SaveOutgoing(ctx, user.Actor(), name, nil), s.HoldFirewall(ctx), s.Outgoing.Forget(name))
+		return s.forgetOutgoing(ctx, user, name)
 	}}, change.Step{Title: "Remove the app from the list", Do: func(ctx context.Context, _ *change.Run) error {
 		if data {
 			if err := s.Backups.Forget(ctx, user.Actor(), name); err != nil {

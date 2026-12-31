@@ -120,7 +120,7 @@ func (s *service) planSignOn(user store.User, a *signingApp, title string, signO
 		Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_WORKLOADS, nodekeepv1.Topic_TOPIC_SECRETS, nodekeepv1.Topic_TOPIC_NETWORK},
 	}
 	plan.Steps = []change.Step{{Title: "Save it, and its secret in OpenBao", Do: func(ctx context.Context, _ *change.Run) error {
-		return s.saveSignOn(ctx, user, a.name, signOn, values)
+		return errors.Join(s.Platform.SaveSignOn(ctx, user.Actor(), a.name, signOn), s.saveAppSecrets(ctx, a.name, a.values, values))
 	}, Undo: func(ctx context.Context, run *change.Run) error {
 		err := errors.Join(s.saveSignOn(ctx, user, a.name, a.signOn, a.values), s.refreshNetwork(ctx))
 		if restarts {
@@ -131,6 +131,8 @@ func (s *service) planSignOn(user store.User, a *signingApp, title string, signO
 	if restarts {
 		plan.Downtime = a.app.Title + " is not reachable for a few seconds."
 		plan.Steps = append(plan.Steps, change.Step{Title: "Start " + a.app.Title + " again, and test it", Do: s.startAgain(user, a)})
+		plan.Whole = true
+		guardAll(plan.Steps, s.signOnGuard(a))
 	}
 	plan.Expect(func(ctx context.Context) error {
 		return errors.Join(
@@ -139,6 +141,34 @@ func (s *service) planSignOn(user store.User, a *signingApp, title string, signO
 		)
 	})
 	return plan
+}
+
+// signOnGuard is for the steps that change the single sign-on of an app. Its secrets, what Pocket
+// ID knows, and what the app has started with must fit each other.
+func (s *service) signOnGuard(a *signingApp) func(context.Context) (*nodekeepv1.Change, error) {
+	signOn := int32(a.saved) //nolint:gosec // It counts up from one.
+	var secrets, access *int32
+	guard := s.repairer(a.name).guard(func(repair *nodekeepv1.RepairWorkload) {
+		repair.SignOn, repair.Secrets, repair.Access = &signOn, secrets, access
+	})
+	return func(ctx context.Context) (*nodekeepv1.Change, error) {
+		if secrets == nil { // Before the first step, they are those of before.
+			version, err := s.secretsVersion(ctx, a.name)
+			if err != nil {
+				return nil, err
+			}
+			if len(a.access.Services) > 0 {
+				_, saved, err := store.Load[platform.Access](ctx, s.Store, platform.KindAccess, a.name)
+				if err != nil {
+					return nil, err
+				}
+				number := int32(saved) //nolint:gosec // It counts up from one.
+				access = &number
+			}
+			secrets = version
+		}
+		return guard(ctx)
+	}
 }
 
 func signOnChange(app string, callbacks []string) *nodekeepv1.Change {
@@ -289,9 +319,10 @@ func fileWith(app apps.App, values map[string]string) (*apps.File, error) {
 
 // newIssuerStep starts the apps with a single sign-on again after Pocket ID has got another
 // address. One that does not work must not take the whole move back, or keep the others from
-// starting. Each of them may take as long as a step that goes back.
+// starting. Each of them may take as long as a step that goes back. If the agent ends during it,
+// it comes again with the repair of the network.
 func (s *service) newIssuerStep(user store.User) change.Step {
-	use := func(ctx context.Context, run *change.Run, app workload) error {
+	use := func(ctx context.Context, run *change.Run, app workload, interrupted string, begin func(string) error) error {
 		ctx, cancel := context.WithTimeout(ctx, change.UndoTimeout)
 		defer cancel()
 		a, err := s.loadSigningApp(ctx, app.name)
@@ -302,8 +333,14 @@ func (s *service) newIssuerStep(user store.User) change.Step {
 			run.Warn("If you have entered the address of the sign-in in the settings of " + a.app.Title + ", change it there to " + a.settings.Issuer() + ".")
 			return nil
 		}
-		if len(inState(app.containers, true)) == 0 {
+		if app.name != interrupted && len(inState(app.containers, true)) == 0 {
 			return nil // It gets the new address when the user starts it.
+		}
+		if err := s.waits(app.name); err != nil {
+			return err
+		}
+		if err := begin(app.name); err != nil {
+			return err
 		}
 		return s.startAgain(user, a)(ctx, run)
 	}
@@ -316,12 +353,14 @@ func (s *service) newIssuerStep(user store.User) change.Step {
 		if err != nil {
 			return err
 		}
-		for _, app := range all {
-			if err := use(ctx, run, app); err != nil {
-				run.Warn(app.title + " does not work with the new address of the sign-in. " + text.Sentence(err.Error()))
+		return s.eachStart(ctx, startIssuer, func(interrupted string, begin func(string) error) error {
+			for _, app := range all {
+				if err := use(ctx, run, app, interrupted, begin); err != nil {
+					run.Warn(app.title + " does not work with the new address of the sign-in. " + text.Sentence(err.Error()))
+				}
 			}
-		}
-		return ctx.Err()
+			return ctx.Err()
+		})
 	}}
 }
 

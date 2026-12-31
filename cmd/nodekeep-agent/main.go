@@ -82,6 +82,9 @@ const (
 	visitorsInterval = 10 * time.Second
 	// addressInterval is how often the agent looks whether the node has still its address.
 	addressInterval = time.Minute
+	// repairInterval is how often the agent looks whether it is time to repair something again
+	// that an interruption has left behind.
+	repairInterval = 5 * time.Second
 	// jobInterval is how often the agent looks whether a job is due.
 	jobInterval = 30 * time.Second
 	// watchInterval is how often the agent looks whether there is something to tell the user.
@@ -231,6 +234,8 @@ func run(ctx context.Context, cfg config) error {
 	if err != nil {
 		return err
 	}
+	go every(ctx, repairInterval, "cannot repair what an interrupted run has left behind", changes.Retry)
+	go every(ctx, repairInterval, "cannot let containers go on after a backup", backups.Wake)
 	// A single check would say nothing about what happens to the database later.
 	go every(ctx, auditInterval, "the history fails verification; do not trust it until the cause is known", db.CheckAudit)
 	go every(ctx, renewInterval, "cannot renew the certificate of this node", services.RenewCertificate)

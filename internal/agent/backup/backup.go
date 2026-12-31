@@ -81,6 +81,8 @@ type Backups struct {
 	CacheDir string
 
 	mu sync.Mutex // locked while the status changes
+	// pausing is locked while containers stand still on purpose.
+	pausing sync.Mutex
 }
 
 // Backup is one backup of an item.
@@ -740,6 +742,8 @@ func (drafts) Warn(string) {}
 // paused does something while containers stand still. If the agent ends meanwhile, it wakes
 // them up when it starts again.
 func (b *Backups) paused(ctx context.Context, containers []docker.Container, do func(context.Context) error) error {
+	b.pausing.Lock()
+	defer b.pausing.Unlock()
 	// Those that an earlier attempt could not wake up get another chance.
 	ids, err := store.OptionalFact[[]string](ctx, b.Store, kind, pausedName)
 	if err != nil {
@@ -782,11 +786,22 @@ func (b *Backups) wake(ctx context.Context, ids []string) error {
 	return b.Store.RemoveFact(ctx, kind, pausedName)
 }
 
-// CleanUp takes back what a backup has left behind that ended together with the agent.
-func (b *Backups) CleanUp(ctx context.Context) error {
-	ids, err := store.OptionalFact[[]string](ctx, b.Store, kind, pausedName)
-	if len(ids) > 0 { // The apps come first, because nobody can use them.
-		err = b.wake(ctx, ids)
+// Wake lets containers go on that still stand still after a backup, for example because Docker
+// did not answer.
+func (b *Backups) Wake(ctx context.Context) error {
+	if !b.pausing.TryLock() {
+		return nil
 	}
-	return errors.Join(err, b.removeLeftovers(ctx), os.RemoveAll(b.testDir()), os.RemoveAll(b.dumpDir()), os.RemoveAll(filepath.Dir(b.nodeDatabase())))
+	defer b.pausing.Unlock()
+	ids, err := store.OptionalFact[[]string](ctx, b.Store, kind, pausedName)
+	if err != nil || len(ids) == 0 {
+		return err
+	}
+	return b.wake(ctx, ids)
+}
+
+// CleanUp takes back what a backup has left behind that ended together with the agent. The apps
+// come first, because nobody can use them.
+func (b *Backups) CleanUp(ctx context.Context) error {
+	return errors.Join(b.Wake(ctx), b.removeLeftovers(ctx), os.RemoveAll(b.testDir()), os.RemoveAll(b.dumpDir()), os.RemoveAll(filepath.Dir(b.nodeDatabase())))
 }

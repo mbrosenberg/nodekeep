@@ -5,12 +5,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
@@ -58,7 +63,10 @@ type Copy struct {
 	More bool
 }
 
-// Restore brings files back, and compares them with the backup.
+var errTouched = errors.New("something has changed")
+
+// Restore brings files back, and compares them with the backup. They are on the disk then, and
+// survive a power failure.
 func (b *Backups) Restore(ctx context.Context, id string, copies []Copy, log Log) error {
 	return b.with(ctx, func(r repository) error {
 		for _, item := range copies {
@@ -75,9 +83,57 @@ func (b *Backups) Restore(ctx context.Context, id string, copies []Copy, log Log
 			if err != nil {
 				return err
 			}
+			if err := flush(item.To); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
+}
+
+// flush writes all changes of a file system to the disk. The folder in it may be gone.
+func flush(folder string) error {
+	file, err := os.Open(folder)
+	if errors.Is(err, os.ErrNotExist) {
+		file, err = os.Open(filepath.Dir(folder))
+	}
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	if err := unix.Syncfs(int(file.Fd())); err != nil {
+		return fmt.Errorf("write %s to the disk: %w", folder, err)
+	}
+	return nil
+}
+
+// Untouched reports whether nothing in these folders has changed since a time, so that a
+// restoration that has failed has not begun to write.
+func Untouched(since time.Time, folders ...string) bool {
+	// The clock of a file system is a little behind.
+	since = since.Add(-100 * time.Millisecond)
+	for _, folder := range folders {
+		folder, err := filepath.EvalSymlinks(folder)
+		if err == nil {
+			err = filepath.WalkDir(folder, func(_ string, entry fs.DirEntry, err error) error {
+				if err != nil {
+					return err
+				}
+				info, err := entry.Info()
+				if err != nil {
+					return err
+				}
+				if status, ok := info.Sys().(*syscall.Stat_t); !ok || !time.Unix(status.Ctim.Unix()).Before(since) {
+					return errTouched
+				}
+				return nil
+			})
+		}
+		if err != nil {
+			return false
+		}
+	}
+	return true
 }
 
 func (b *Backups) testDir() string { return filepath.Join(b.Platform.Dir, "backup-test") }

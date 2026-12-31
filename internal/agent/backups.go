@@ -649,7 +649,10 @@ func (s *service) planBackUp(ctx context.Context, _ store.User, c *nodekeepv1.Ch
 	for _, name := range items {
 		title := backupTitle(name, all[name])
 		plan.Steps = append(plan.Steps, change.Step{Title: "Back up " + title, Do: func(ctx context.Context, run *change.Run) error {
-			_, err := s.Backups.Save(ctx, name, false, run)
+			err := s.incomplete(name)
+			if err == nil {
+				_, err = s.Backups.Save(ctx, name, false, run)
+			}
 			if err == nil || ctx.Err() != nil {
 				return err
 			}

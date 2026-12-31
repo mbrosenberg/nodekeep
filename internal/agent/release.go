@@ -184,7 +184,7 @@ func (s *service) FollowVersion(ctx context.Context) error {
 		return s.Updater.CleanUp()
 	}
 	// The run can fail, so the agent looks again later.
-	if err = s.Changes.Repair(ctx, followChange("", "")); busy(err) {
+	if err = s.Changes.Repair(ctx, followChange("", "")); change.Busy(err) {
 		return nil
 	}
 	s.followNext = time.Now().Add(followPause)

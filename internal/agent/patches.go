@@ -237,7 +237,7 @@ func (s *service) digestOf(ctx context.Context, target *target) string {
 // scanAgain scans the images that are new, and the node if its packages are. What was done
 // before stays if that fails.
 func (s *service) scanAgain(node bool) change.Step {
-	return change.Step{Title: "Scan again", Do: func(ctx context.Context, run *change.Run) error {
+	return change.Step{Title: "Scan again", Extra: true, Do: func(ctx context.Context, run *change.Run) error {
 		view, err := s.scanned(ctx)
 		if err != nil {
 			run.Warn(err.Error())
@@ -349,7 +349,7 @@ func (s *service) planRelease(ctx context.Context, user store.User, service plat
 		}
 	}
 	plan := &change.Plan{
-		Title: "Apply patch to " + service.Title, Locks: []string{workloadLock(service.Name)}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_WORKLOADS},
+		Title: "Apply patch to " + service.Title, Replaces: true, Locks: []string{workloadLock(service.Name)}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_WORKLOADS},
 		Differences: []*nodekeepv1.Difference{imageChange{from: before.Image, to: after.Image, pin: after.Pin}.difference()},
 		Downtime:    service.Title + " is not reachable for a few seconds.",
 		Undo:        &nodekeepv1.Change{Change: &nodekeepv1.Change_RestoreRelease{RestoreRelease: &nodekeepv1.RestoreRelease{Service: service.Name, Version: int32(version)}}}, //nolint:gosec // It counts up from one.
@@ -364,7 +364,10 @@ func (s *service) planRelease(ctx context.Context, user store.User, service plat
 		change.Step{Title: "Get the image of " + service.Title, Do: func(ctx context.Context, run *change.Run) error {
 			return s.Platform.EnsureImage(ctx, after.Image, after.Pin, run.Log)
 		}},
-		change.Step{Title: "Start " + service.Title + ", and test it", Do: deploy(after), Undo: deploy(before), Disconnects: service.Front},
+		change.Step{Title: "Start " + service.Title + ", and test it", Do: deploy(after), Undo: deploy(before), Disconnects: service.Front, Settles: true, Guard: func(context.Context) (*nodekeepv1.Change, error) {
+			release := int32(version) //nolint:gosec // It counts up from one.
+			return repairChange(&nodekeepv1.RepairWorkload{Workload: service.Name, Release: &release}), nil
+		}},
 	)
 	plan.Expect(s.unchanged(platform.KindService, service.Name, version, service.Title))
 	return plan, nil

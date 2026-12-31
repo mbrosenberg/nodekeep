@@ -355,6 +355,7 @@ func (s *service) planChangeSettings(ctx context.Context, user store.User, c *no
 	plan := &change.Plan{
 		Title: "Change the settings of the network", Locks: networkLocks(), Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_NETWORK, nodekeepv1.Topic_TOPIC_WORKLOADS},
 		Differences: settingsDifferences(before, after, token), Summary: "The settings of the network are in effect.",
+		Spares: repair,
 	}
 	for i, route := range routes {
 		if route.Host != oldRoutes[i].Host {
@@ -376,7 +377,7 @@ func (s *service) planChangeSettings(ctx context.Context, user store.User, c *no
 	}
 
 	var asking []string
-	if before.Address != after.Address {
+	if before.Address != after.Address || repair { // The start of one of them may be what was interrupted.
 		if asking, err = s.askingApps(ctx); err != nil {
 			return nil, err
 		}
@@ -437,8 +438,8 @@ func (s *service) settingsEffects(before, after platform.Settings, asking []stri
 	if all || before.Address != after.Address {
 		steps = append(steps, s.deployStep(platform.CoreDNS))
 	}
-	if before.Address != after.Address && len(asking) > 0 {
-		steps = append(steps, s.askingAppsStep(asking, s.deployAsking))
+	if len(asking) > 0 {
+		steps = append(steps, s.deployAskingStep(asking))
 	}
 	if all {
 		steps = append(steps, s.deployStep(platform.PocketID), s.signInStep())

@@ -547,10 +547,14 @@ func (s *service) planSetOutgoing(ctx context.Context, user store.User, c *nodek
 	if !state.On {
 		load.Title = "Save the limit"
 	}
+	first := len(plan.Steps)
 	plan.Steps = append(plan.Steps, load)
 	if restarts {
 		plan.Downtime = cmp.Or(plan.Downtime, app.Title+" is not reachable for a few seconds.")
 		plan.Steps = append(plan.Steps, change.Step{Title: "Start " + app.Title + " again, and test it", Do: deploy})
+		plan.Whole = true
+		version := int32(saved) //nolint:gosec // It counts up from one.
+		guardAll(plan.Steps[first:], s.repairer(name).guard(func(repair *nodekeepv1.RepairWorkload) { repair.Outgoing = &version }))
 	}
 	plan.Expect(func(ctx context.Context) error {
 		return errors.Join(s.sameApp(ctx, name, version), s.unchanged(platform.KindOutgoing, name, saved, "What "+app.Title+" may connect to")(ctx))
@@ -566,57 +570,73 @@ func (s *service) askingApps(ctx context.Context) ([]string, error) {
 	return slices.Sorted(maps.Keys(limits)), err
 }
 
-// askingAppsStep starts these apps again after something has changed about the names, if they
-// run. One that does not work must not take the whole change back, or keep the others from
-// starting. Each of them may take as long as a step that goes back.
-func (s *service) askingAppsStep(names []string, start func(ctx context.Context, name string, app apps.App, containers []docker.Container, log func(string)) error) change.Step {
-	return change.Step{Title: "Start the apps that may only connect to some names", Do: func(ctx context.Context, run *change.Run) error {
-		all, err := s.Apps.All(ctx)
-		if err != nil {
-			return err
+// startAsking starts these apps again after something has changed about the names, if they run.
+// One that does not work must not take the whole change back, or keep the others from starting.
+// Each of them may take as long as a step that goes back. interrupted is the app whose start was
+// interrupted, or empty: that one starts also if none of its containers runs.
+func (s *service) startAsking(ctx context.Context, run *change.Run, names []string, interrupted string, start func(ctx context.Context, name string, app apps.App, containers []docker.Container) error) error {
+	all, err := s.Apps.All(ctx)
+	if err != nil {
+		return err
+	}
+	d, err := s.dockerNetworks(ctx, func(string) bool { return false })
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		app, ok := all[name]
+		containers := d.running(name)
+		if !ok || len(containers) == 0 && name != interrupted {
+			continue
 		}
-		d, err := s.dockerNetworks(ctx, func(string) bool { return false })
-		if err != nil {
-			return err
-		}
-		for _, name := range names {
-			app, ok := all[name]
-			containers := d.running(name)
-			if !ok || len(containers) == 0 {
-				continue
-			}
+		err := s.waits(name)
+		if err == nil {
 			ctx, cancel := context.WithTimeout(ctx, change.UndoTimeout)
-			err := start(ctx, name, app, containers, run.Log)
+			err = start(ctx, name, app, containers)
 			cancel()
-			if err != nil {
-				run.Warn(app.Title + " does not start again. " + text.Sentence(err.Error()))
-			}
 		}
-		return ctx.Err()
+		if err != nil {
+			run.Warn(app.Title + " does not start again. " + text.Sentence(err.Error()))
+		}
+	}
+	return ctx.Err()
+}
+
+// deployAskingStep brings these apps to another address of the node, which they ask. If the agent
+// ends during it, it comes again with the repair of the network.
+func (s *service) deployAskingStep(names []string) change.Step {
+	return change.Step{Title: "Start the apps that may only connect to some names", Do: func(ctx context.Context, run *change.Run) error {
+		return s.eachStart(ctx, startNames, func(interrupted string, begin func(string) error) error {
+			return s.startAsking(ctx, run, names, interrupted, func(ctx context.Context, name string, app apps.App, _ []docker.Container) error {
+				if err := begin(name); err != nil {
+					return err
+				}
+				return s.Apps.Deploy(ctx, name, app, run.Log)
+			})
+		})
 	}}
 }
 
-// deployAsking brings an app to another address of the node, which it asks.
-func (s *service) deployAsking(ctx context.Context, name string, app apps.App, _ []docker.Container, log func(string)) error {
-	return s.Apps.Deploy(ctx, name, app, log)
-}
-
-// restartAsking lets an app forget the addresses that it knows. While the firewall was off,
+// restartAsking lets these apps forget the addresses that they know. While the firewall was off,
 // nobody has opened them.
-func (s *service) restartAsking(ctx context.Context, _ string, _ apps.App, containers []docker.Container, _ func(string)) error {
-	// One that uses the network of another has none any more after that has started again.
-	containers = slices.Clone(containers)
-	slices.SortStableFunc(containers, func(a, b docker.Container) int {
-		return cmp.Compare(min(len(a.NetworkOf), 1), min(len(b.NetworkOf), 1))
+func (s *service) restartAsking(ctx context.Context, run *change.Run, names []string) error {
+	return s.startAsking(ctx, run, names, "", func(ctx context.Context, name string, _ apps.App, containers []docker.Container) error {
+		if err := run.Guard(repairChange(&nodekeepv1.RepairWorkload{Workload: name, Running: namesOf(containers)})); err != nil {
+			return err
+		}
+		// One that uses the network of another has none any more after that has started again.
+		slices.SortStableFunc(containers, func(a, b docker.Container) int {
+			return cmp.Compare(min(len(a.NetworkOf), 1), min(len(b.NetworkOf), 1))
+		})
+		var problems []error
+		for _, container := range containers {
+			problems = append(problems, s.Docker.Restart(ctx, container.ID))
+		}
+		for _, container := range containers {
+			problems = append(problems, s.Docker.WaitHealthy(ctx, container.ID))
+		}
+		return errors.Join(append(problems, run.Guard(nil))...)
 	})
-	var problems []error
-	for _, container := range containers {
-		problems = append(problems, s.Docker.Restart(ctx, container.ID))
-	}
-	for _, container := range containers {
-		problems = append(problems, s.Docker.WaitHealthy(ctx, container.ID))
-	}
-	return errors.Join(problems...)
 }
 
 // limitStep limits an app that comes back from a backup, before it starts.
@@ -641,9 +661,18 @@ func (s *service) planGateway(ctx context.Context, plan *change.Plan) error {
 	if err != nil {
 		return err
 	}
-	plan.Steps = append(plan.Steps, s.deployStep(platform.Traefik))
+	// It comes before all that the plan does to an app, because after an interruption one thing is
+	// repaired.
+	gateway := s.deployStep(platform.Traefik)
+	gateway.Guard = startsService(platform.Traefik)
+	plan.Steps = slices.Insert(plan.Steps, 0, gateway)
 	plan.Downtime = "All apps and this page are not reachable for a few seconds."
 	return nil
+}
+
+// forgetOutgoing forgets the limit of an app that is gone, and what it has connected to.
+func (s *service) forgetOutgoing(ctx context.Context, user store.User, name string) error {
+	return errors.Join(s.Platform.SaveOutgoing(ctx, user.Actor(), name, nil), s.HoldFirewall(ctx), s.Outgoing.Forget(name))
 }
 
 // planLimit adds the limit that an app had to the plan for its return.

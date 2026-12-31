@@ -79,11 +79,11 @@ function workloadPlace({ name, title, containers }: Workload, app: boolean): Fin
 }
 
 function workloadActions(workload: Workload, kind: string, targets: ScanTarget[]): Find[] {
-  const { name, title, containers, canStop } = workload
+  const { name, title, containers, canStop, interruption } = workload
   const names = containers.map((container) => container.name)
   const own = targetsOf(targets, names)
   const ids = own.map((target) => target.id)
-  const offers = powerOf({ workload: name, containers, canStop })
+  const offers = powerOf({ workload: name, containers, canStop, gone: interruption?.incomplete })
   if (newest(own.flatMap(({ update }) => update ?? [])).length > 0) offers.push({ word: 'Update', change: { case: 'setAppVersion', value: { app: name } } })
   if (ids.length > 0) offers.push({ word: 'Scan', change: { case: 'scan', value: { targets: ids } } }, { word: 'Check', change: { case: 'scan', value: { targets: ids, versionsOnly: true } } })
   const single = containers.length > 1 ? containers : []
