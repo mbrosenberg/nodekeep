@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 
+	"go.yaml.in/yaml/v3"
+
 	"github.com/mbrosenberg/nodekeep/internal/agent/compose"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
@@ -117,6 +119,9 @@ func (a *Apps) Version(ctx context.Context, name string, version int) (App, erro
 // check refuses what a Compose file can do before Compose itself describes it: read other
 // files of the node, and run programs there.
 func (f *File) check() error {
+	if err := checkKeys(f.root); err != nil {
+		return err
+	}
 	// Decoding follows aliases and merged mappings like Compose does.
 	var file struct {
 		Include  any
@@ -137,7 +142,7 @@ func (f *File) check() error {
 	}
 	for _, name := range slices.Sorted(maps.Keys(file.Services)) {
 		service := file.Services[name]
-		if extends, ok := service.Extends.(map[string]any); ok && extends["file"] != nil {
+		if service.Extends != nil && !isInFile(service.Extends) {
 			return fault.Newf("%s extends another file, but an app is one file", name)
 		}
 		if service.EnvFile != nil && !isDotenv(service.EnvFile) {
@@ -161,6 +166,32 @@ func (f *File) check() error {
 		}
 	}
 	return nil
+}
+
+// checkKeys refuses keys that are not simply a text. Compose reads one with a tag of its own, or
+// in the form of an alias, as the text that it stands for, but nothing here would find it.
+func checkKeys(node *yaml.Node) error {
+	for i, child := range node.Content {
+		if node.Kind == yaml.MappingNode && i%2 == 0 {
+			tag := child.ShortTag()
+			if child.Kind != yaml.ScalarNode || tag != "!!str" && (tag != "!!merge" || child.Value != "<<") {
+				return fault.Newf("the file has a key in line %d that is not a simple text", child.Line)
+			}
+		}
+		if err := checkKeys(child); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// isInFile reports whether the value of extends names a service of the same file, and nothing else.
+func isInFile(extends any) bool {
+	if options, ok := extends.(map[string]any); ok && len(options) == 1 {
+		extends = options["service"]
+	}
+	_, ok := extends.(string)
+	return ok
 }
 
 // isDotenv reports whether the value of env_file names .env alone.

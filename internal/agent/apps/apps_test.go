@@ -192,6 +192,43 @@ func TestParseRefuses(t *testing.T) {
 	}
 }
 
+// TestCheckRefuses has files that Compose must not even read. A key with a tag is the same for
+// Compose as one without it.
+func TestCheckRefuses(t *testing.T) {
+	const more = "\n  base: {image: b}\n"
+	for name, test := range map[string]struct{ text, want string }{
+		"a file":                {"services: {web: {extends: {service: x, file: other.yaml}}}", "one file"},
+		"a file only":           {"services: {web: {extends: {file: other.yaml}}}", "one file"},
+		"a binary key":          {"services: {web: {extends: {service: x, !!binary ZmlsZQ==: other.yaml}}}", "a key"},
+		"a tagged extends":      {"services: {web: {!!binary ZXh0ZW5kcw==: {service: x, file: other.yaml}}}", "a key"},
+		"a tagged env_file":     {"services: {web: {image: a, !!binary ZW52X2ZpbGU=: /etc/shadow}}", "a key"},
+		"a tagged include":      {"!!binary aW5jbHVkZQ==: [other.yaml]\nservices: {web: {image: a}}", "a key"},
+		"a key of its own kind": {"services: {web: {image: a, labels: {!mine x: y}}}", "a key"},
+		"a number":              {"services: {web: {image: a, labels: {1: y}}}", "a key"},
+		"a key by its name":     {"x-key: &key file\nservices: {web: {extends: {service: x, *key : other.yaml}}}", "a key"},
+		"a list as a key":       {"services: {web: {image: a, labels: {[a]: y}}}", "a key"},
+		"behind an anchor":      {"x-base: &base {!!binary ZmlsZQ==: other.yaml, service: x}\nservices: {web: {extends: *base}}", "a key"},
+		"behind a merge":        {"x-base: &base {file: other.yaml}\nservices: {web: {extends: {<<: *base, service: x}}}", "one file"},
+		"a merge of its own":    {"services: {web: {extends: {service: x, !!merge file: other.yaml}}}", "a key"},
+		"a list":                {"services: {web: {extends: [x]}}", "one file"},
+		"no name":               {"services: {web: {extends: {service: [x]}}}", "one file"},
+	} {
+		if err := parse(t, test.text).check(); err == nil || !strings.Contains(err.Error(), test.want) {
+			t.Errorf("%s: %v, want it refused with %q", name, err, test.want)
+		}
+	}
+	for _, text := range []string{
+		"services:\n  web: {extends: base}" + more,
+		"services:\n  web: {extends: {service: base}}" + more,
+		"x-base: &base {service: base}\nservices:\n  web: {extends: *base}" + more,
+		"x-all: &all {mem_limit: 1m}\nservices:\n  web: {<<: *all, 'image': \"a\", labels: {yes: x, \"1\": y, ? z : w}}" + more,
+	} {
+		if err := parse(t, text).check(); err != nil {
+			t.Errorf("%v in\n%s", err, text)
+		}
+	}
+}
+
 // TestDefine checks what an app may do, with the real Docker Compose.
 func TestDefine(t *testing.T) {
 	if exec.Command("docker", "compose", "version").Run() != nil {
