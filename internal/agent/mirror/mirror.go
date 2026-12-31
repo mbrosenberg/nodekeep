@@ -107,11 +107,16 @@ func open(name, shown, relative string) (folder, error) {
 }
 
 // openBelow opens a folder step by step from the one at the top, so that no link leads away from it.
+// The top itself can be a link, because the administrator has made that one.
 func openBelow(top, name string) (folder, error) {
 	if top == "" {
 		return open(name, name, "")
 	}
-	at, err := open(top, top, "")
+	real, err := filepath.EvalSymlinks(top)
+	if err != nil {
+		return folder{}, err
+	}
+	at, err := open(real, top, "")
 	if err != nil {
 		return folder{}, err
 	}

@@ -59,7 +59,7 @@ func (m Mirror) Sync(ctx context.Context) (written uint64, err error) {
 // makeCopy opens the folder for the copy. If it is not there, it makes an empty one.
 func (m Mirror) makeCopy() (folder, error) {
 	if m.To == m.ToTop {
-		return open(m.To, m.To, "")
+		return openBelow(m.ToTop, m.To)
 	}
 	around := filepath.Dir(m.To)
 	top := m.ToTop

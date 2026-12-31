@@ -342,6 +342,18 @@ func TestNoLinkLeadsAway(t *testing.T) {
 	real.To, real.ToTop, real.FromTop = disk+"/new/deep/photos", disk, filepath.Dir(real.From)
 	real.both(t)
 	must(t, real.Compare(t.Context()))
+
+	// The administrator can have put the folder of Docker somewhere else.
+	other := t.TempDir() + "/docker"
+	must(t, os.Symlink(disk, other))
+	for _, to := range []string{other + "/linked", other + "/new/deep/photos"} {
+		real.To, real.ToTop = to, other
+		real.both(t)
+	}
+	whole := example(t)
+	must(t, os.Mkdir(disk+"/whole", 0o755), os.Symlink(disk+"/whole", other+"-whole"))
+	whole.To, whole.ToTop = other+"-whole", other+"-whole"
+	whole.both(t)
 }
 
 // TestMetadataStaysWithTheCopy replaces a copy with a link before it gets its owner and its rights.
