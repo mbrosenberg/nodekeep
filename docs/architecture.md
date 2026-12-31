@@ -176,6 +176,7 @@ An app may connect to everything unless it has a limit. The same table holds the
 - **No container can send in the name of others.** nftables drops what a container sends with an address from outside of the networks of Docker, before the kernel takes it for a connection. This is so for every app while the firewall is on.
 - **The limits are in the file that the node loads at its start**, before Docker starts any container. Until the agent runs, no allowed name has an address, and shared networks are closed.
 - **A limit also ends connections that are open already.** The answers to visitors pass.
+- **The relay for [emails](#emails-of-apps) is open to every app**, because it decides itself who may send.
 - **nftables counts the connections itself.** The agent reads the numbers once a minute, and keeps up to 200 entries for each app for 30 days. If the containers in a network connect to more than 200 new places in a minute, not all of them are in the list. No packet waits for the agent. It gets a copy of DNS answers only, up to 100 a second, to know which name an address has.
 - **The agent answers the DNS questions of apps with names in their limit.** It asks the DNS servers of the node, opens the addresses for the names that the app may use, and only then answers. The app never hears of an address that is still closed, also if a service has other addresses in each answer. An address closes again two days after the last answer with it, or seven days after its last packet.
 - **Only the DNS servers of the node decide where a name leads.** What a container hears from another server can name an address on the page of its own app, but opens nothing.
@@ -270,6 +271,7 @@ Every minute, the agent looks for what the user does not know yet:
 - somebody who signs in from a device that nobody has seen before. This message does not wait for the next minute, and it comes also if the device is accepted or signed out at once.
 - somebody who becomes an administrator, and a new passkey. It does not matter whether that happens in Nodekeep or in Pocket ID. The message does not give the name of the passkey, because its owner chooses it.
 - attackers that were blocked. One message names all of them, and there is at most one in 6 hours.
+- an app that has sent as many emails as it may. There is at most one message in a day for each app.
 - a tunnel that leads to an address for home. Traefik refuses its visitors, but somebody should know that it is there. A browser that comes from a container counts as one too. It is news again after 30 days without a visitor, or if the address was open from the internet in between.
 - a device at home that shows another certificate than before. Its address leads nowhere until somebody accepts the new one.
 
@@ -279,9 +281,26 @@ The agent asks each disk with `smartctl` once a day how it is, and also when som
 
 The Overview shows what is wrong with the node for as long as it lasts, also if nobody has turned on messages, and after a restart of the agent. Both have the same limits and the same words.
 
-The agent sends each of these once, as a push message through [ntfy](https://ntfy.sh) or by email, always over an encrypted connection to the mail server. A message that nobody takes comes again later. The tokens and passwords for this are in OpenBao.
+The agent sends each of these once, as a push message through [ntfy](https://ntfy.sh) or by email, with [the mail server](#emails-of-apps) that the apps use too. A message that nobody takes comes again later. The tokens and passwords for this are in OpenBao.
 
 If the whole node is down, nobody sends anything. So every 5 minutes, the agent can call an address at a service that tells the user when these calls stop. The request says nothing about the node, and the agent does not follow the service to another address. It needs neither Docker nor OpenBao for this. If the DNS server that the host knows does not answer, which can be CoreDNS on this node, the agent finds the name of a service in its own settings, or asks a DNS server on the internet. This holds for messages too. A call that fails is no entry in the history. The page says since when it has not worked, and that ends with the next call that works. Whoever knows the address of a topic or of this service can use it, so neither is in the history, in the log, or in the file with all settings.
+
+## Emails of apps
+
+There is one mail server, for the messages of Nodekeep and for each app that may send emails. The connection to it is always encrypted, and its certificate has to be valid. No app gets its password. Instead, the agent has a small SMTP server, the relay, which takes the emails of apps and hands them on.
+
+- **Only containers reach it.** The relay listens at the address of the node in the network `bridge` of Docker, usually `172.17.0.1`, on port 5587. It runs only while an app may send emails.
+- **An app needs two things to send**: a container whose address Docker has given to this app, and the user and the password of the app. The password is a random one in OpenBao, and works for nothing else. Whoever connects from another address hears nothing.
+- **The relay says who the sender is.** It replaces the address in `From` by one such as `photos@home.example.dev`, or by that of the mail server if all apps send from there. The name stays, and so does `Reply-To`.
+- **Nobody can hide a second email in the first one.** The relay refuses an email with a line that does not end with CR and LF, because another server could see the end of the email there. The names of the recipients never get into a command unless they are valid addresses.
+- **There are bounds**: 50 recipients and 25 MB for an email, 5 connections for each address, and 20 in all. After three wrong passwords, a connection ends. After 30 emails that have failed within 10 minutes, an app has to wait, so that the mail server does not block the node.
+- **The app waits until the mail server has the email**, and hears what that one says. So the agent keeps no email, and has no queue. If the mail server does not answer, or OpenBao is locked, the app gets an error that says to try again later.
+- **The history of the emails** has the app, the time, the number of recipients, and whether the mail server has taken it, for 30 days. It has neither the text nor an address, also if the answer of the mail server names one.
+- **The limit** counts the recipients of the last 24 hours in this history, so a restart changes nothing.
+
+Between an app and the relay, there is no encryption. An email goes from the network of the app directly to the agent, and leaves the node only encrypted. A certificate for the relay would have to come from Nodekeep itself, and each app would have to be told to trust it. An app can sign in with CRAM-MD5, which does not send the password.
+
+The variables for email are in the second file next to the Compose file, like all that the agent adds. The agent writes them each time it starts the app.
 
 ## A new version of Nodekeep
 

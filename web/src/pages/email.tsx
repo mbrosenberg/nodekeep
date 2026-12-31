@@ -91,7 +91,7 @@ function Apps({ email: { apps, problem } }: { email: GetEmailResponse }) {
             ),
           },
           { title: 'Sends as', cell: ({ sender }) => <LongName>{sender}</LongName>, below: true },
-          { title: 'State', cell: ({ on }) => (on ? <Status tone="good">may send</Status> : <span className="text-muted">sends nothing</span>) },
+          { title: 'State', cell: ({ on }) => (on ? <Status tone="good">may send</Status> : <span className="text-muted whitespace-nowrap">sends nothing</span>) },
           {
             title: 'Last email',
             below: true,
