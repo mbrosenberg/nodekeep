@@ -314,3 +314,42 @@ func TestCrashWithoutDocker(t *testing.T) {
 		t.Errorf("image = %s, run = %v", got, run)
 	}
 }
+
+// A step of a playbook says the same as a run of its own. The playbook decides whether it tries
+// again.
+func TestCrashInAPlaybook(t *testing.T) {
+	s, b := admin(t)
+	s.Host.Ansible = true
+	b.must(savePlaybook("release", "- hosts: localhost\n  gather_facts: false\n  tasks:\n    - nodekeep.core.app: {name: photos, service: web, version: 2.4.1}\n"))
+	b.must(checkPlaybook("release", nil))
+	s.Engine.Fail("ghcr.io/example/photos:2.4.1", fake.Failure{Says: []string{"error: MAIL_HOST must be set"}})
+	run, _ := b.apply(runPlaybook("release", nil))
+	const reason = "photos-web did not start: MAIL_HOST is missing"
+	if run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || !strings.Contains(run.GetSummary(), reason) || run.GetCanRetry() {
+		t.Errorf("run = %v", run)
+	}
+	history, err := b.api.ListHistory(t.Context(), connect.NewRequest(&nodekeepv1.ListHistoryRequest{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range history.Msg.GetEntries() {
+		if strings.HasPrefix(entry.GetTitle(), "Update Photos") {
+			step, reports := b.reports(entry.GetRun().GetId())
+			if len(reports) != 1 || reports[0].GetReason() != reason || step.GetCanRetry() {
+				t.Errorf("run = %v, reports = %v", step, reports)
+			}
+			return
+		}
+	}
+	t.Errorf("history = %v", history.Msg.GetEntries())
+}
+
+func TestCrashOfARestore(t *testing.T) {
+	s, b, _ := withBackups(t)
+	b.must(backUp("photos"))
+	s.Engine.Fail("ghcr.io/example/photos:2.4.0", fake.Failure{ExitCode: 4, Says: []string{"error: these files are of another version"}})
+	run, reports := b.crash(restoreApp(b.saved("photos")[0].GetId(), false))
+	if len(reports) != 1 || reports[0].GetReason() != "photos-web did not start: it ended with code 4" || !strings.Contains(textOf(reports[0]), "of another version") {
+		t.Errorf("run = %v, reports = %v", run, reports)
+	}
+}
