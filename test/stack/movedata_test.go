@@ -9,11 +9,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"connectrpc.com/connect"
 
-	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/test/fake"
 )
@@ -298,6 +296,20 @@ func (b *browser) fails(change *nodekeepv1.Change, want string) {
 	}
 }
 
+// failInNewPlace lets an app not start any more once its containers are for the new place.
+func (s *Stack) failInNewPlace() {
+	created := 0
+	s.life.onEvent(func(event string) error {
+		if strings.HasPrefix(event, "run ") && strings.Contains(event, " create ") {
+			created++
+		}
+		if created == 2 && strings.HasSuffix(event, "/start") {
+			return errors.New("it does not start")
+		}
+		return nil
+	})
+}
+
 func TestMoveDataFails(t *testing.T) {
 	s, b := withData(t)
 	s.Host.SetSpace("/srv/films", 100<<30, 4<<30)
@@ -317,16 +329,7 @@ func TestMoveDataFails(t *testing.T) {
 	b.isAsBefore()
 
 	// The app does not work with the data in the new place.
-	created := 0
-	s.life.onEvent(func(event string) error {
-		if strings.HasPrefix(event, "run ") && strings.Contains(event, " create ") {
-			created++
-		}
-		if created == 2 && strings.HasSuffix(event, "/start") {
-			return errors.New("it does not start")
-		}
-		return nil
-	})
+	s.failInNewPlace()
 	b.fails(moveData("films", "photos"), "photos-db did not start")
 	s.life.onEvent(nil)
 	b.isAsBefore()
@@ -429,8 +432,7 @@ func TestDiskIsGone(t *testing.T) {
 	run := b.must(moveData("films", "photos"))
 	put(t, s.place(volumeOnFilms+"/new.txt"), "new")
 	s.unplug(b)
-	b.eventually("the app stands still", func() bool { s.holdDisks(b); return !s.Engine.Runs("photos-db") })
-	b.quiet()
+	b.standsStill()
 	plan := b.plan(undo(run))
 	if !plan.GetFinal() || !strings.Contains(strings.Join(plan.GetWarnings(), "\n"), "The disk films is missing. What Photos has stored since") {
 		t.Errorf("plan = %v", plan)
@@ -446,9 +448,7 @@ func TestDiskIsGone(t *testing.T) {
 	// What only the disk has does not go by itself.
 	s.replug(b)
 	s.holdDisks(b)
-	if err := s.Agent.TidyMoves(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	b.tidyMoves()
 	if got := read(s.place(volumeOnFilms + "/new.txt")); got != "new" {
 		t.Errorf("the file on the disk = %q", got)
 	}
@@ -473,6 +473,7 @@ func TestDiskIsGone(t *testing.T) {
 // TestDiskGoesWhileItMoves loses the new disk after the switch has begun.
 func TestDiskGoesWhileItMoves(t *testing.T) {
 	s, b := withData(t)
+	b.must(setMessages(&nodekeepv1.MessageSettings{PushAddress: topic, Muted: []string{"patches", "hardware", "release"}}, ""))
 	b.killDuring(moveData("films", "photos"), before("docker DELETE", "/volumes/photos_data"))
 	s.unplug(b)
 	b.restart(nil)
@@ -480,6 +481,9 @@ func TestDiskGoesWhileItMoves(t *testing.T) {
 		owed := s.changes.Owed()
 		return len(owed) == 1 && strings.Contains(owed[0].Problem, "The data is on the disk films, which is missing.")
 	})
+	if got := s.told(b); !slices.Contains(got, "Photos is not repaired yet") {
+		t.Errorf("somebody got %q", got)
+	}
 	if got := b.refused(&nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveApp{RemoveApp: &nodekeepv1.RemoveApp{Name: "photos"}}}); !strings.Contains(got, "has to be repaired first") {
 		t.Errorf("refused = %q", got)
 	}
@@ -500,19 +504,11 @@ func TestDiskGoesWhileItMoves(t *testing.T) {
 func TestOldCopyGoes(t *testing.T) {
 	s, b := withData(t)
 	run := b.must(moveData("films", "photos"))
-	kept, err := store.Facts[map[string]any](t.Context(), s.Store, "old-data")
-	if err != nil || len(kept) != 2 {
-		t.Fatalf("kept = %v, %v", kept, err)
+	if kept := b.oldFacts(); len(kept) != 2 {
+		t.Fatalf("kept = %v", kept)
 	}
-	for key, old := range kept {
-		old["at"] = time.Now().Add(-8 * 24 * time.Hour)
-		if err := s.Store.SaveFact(t.Context(), "old-data", key, old); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := s.Agent.TidyMoves(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	b.ageOldCopies()
+	b.tidyMoves()
 	if left, _ := filepath.Glob(filepath.Join(s.dir, "nodekeep-volumes/.old/*")); len(left) > 0 || b.removable()[oldCopies] > 0 {
 		t.Errorf("left = %q", left)
 	}
@@ -523,7 +519,7 @@ func TestOldCopyGoes(t *testing.T) {
 	if b.removable()[oldCopies] == 0 {
 		t.Error("nobody can remove the old copy")
 	}
-	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_CleanUp{CleanUp: &nodekeepv1.CleanUp{}}})
+	b.cleanUp()
 	if left, _ := filepath.Glob(filepath.Join(s.dir, "nodekeep-volumes/.old/*")); len(left) > 0 || b.removable()[oldCopies] > 0 {
 		t.Errorf("left = %q", left)
 	}

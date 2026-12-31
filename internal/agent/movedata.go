@@ -265,6 +265,11 @@ func (s *service) lookAtFolders(look *dataLook, app string) {
 			continue
 		}
 		info, err := os.Stat(s.System.Path(folder.Path))
+		placed := part.folder != part.path
+		other := look.sharedWith(app, folder.Path)
+		if placed { // Whoever has a folder around it has had that before, and must not hold it there.
+			other = look.takenBy(app, folder.Path)
+		}
 		switch {
 		case folder.System:
 			stay("belongs to the system")
@@ -276,15 +281,15 @@ func (s *service) lookAtFolders(look *dataLook, app string) {
 			stay("stays, because a link leads to it")
 		case os.IsNotExist(err):
 			left = append(left, folder.Path)
-			if part.folder != part.path { // Otherwise, it has no files yet.
+			if placed { // Otherwise, it has no files yet.
 				look.miss(part)
 			}
 		case err != nil || !info.IsDir():
 			stay("is a single file")
 		case look.table.Inside(folder.Path) != "":
 			stay("stays, because another disk is in it")
-		case look.sharedWith(app, folder.Path) != "":
-			stay("stays, because " + look.sharedWith(app, folder.Path) + " uses it too")
+		case other != "":
+			stay("stays, because " + other + " uses it too")
 		case look.hasBackups(folder.Path):
 			stay("stays, because the backups are there")
 		default:

@@ -712,9 +712,9 @@ func (m dataMove) reversed() dataMove {
 		case item.Back != "":
 			// The original has its own key already.
 			other.Staged, other.Key = item.Back, change.NewID()
-			back.Drops = append(back.Drops, item.Key, item.Base, other.Key)
+			back.Drops = append(back.Drops, item.Key, other.Key)
 		default:
-			back.Drops = append(back.Drops, item.Key, item.Base)
+			back.Drops = append(back.Drops, item.Key)
 		}
 		back.Items = append(back.Items, other)
 	}

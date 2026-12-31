@@ -45,6 +45,7 @@ type Container struct {
 	Ports       map[string]string // the port of the container by that of the node
 	HostNetwork bool
 	folders     []string          // of the node
+	reads       []string          // those of them that it only reads
 	devices     map[string]string // of its volumes, by their name
 	joined      string            // whose network it uses
 
@@ -623,7 +624,7 @@ func (e *Engine) list() []map[string]any {
 			mounts = append(mounts, map[string]any{"Type": "volume", "Name": volume})
 		}
 		for _, folder := range c.folders {
-			mounts = append(mounts, map[string]any{"Type": "bind", "Source": folder, "RW": true})
+			mounts = append(mounts, map[string]any{"Type": "bind", "Source": folder, "RW": !slices.Contains(c.reads, folder)})
 		}
 		ports := []map[string]any{}
 		for port, target := range c.Ports {

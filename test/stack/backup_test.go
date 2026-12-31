@@ -429,7 +429,7 @@ func newNode(t *testing.T, meanwhile ...func(b *browser)) (s *Stack, photo strin
 	b.must(backUp())
 	b.refused(&nodekeepv1.Change{Change: &nodekeepv1.Change_RestoreNode{RestoreNode: &nodekeepv1.RestoreNode{}}})
 	s.Close()
-	for _, gone := range []string{"state", "volumes", "docker.sock", "agent.sock", "node/srv", "node/etc/systemd", "node/proc/self/mounts"} {
+	for _, gone := range []string{"state", "volumes", "nodekeep-volumes", "docker.sock", "agent.sock", "node/srv", "node/etc/systemd", "node/proc/self/mounts"} {
 		if err := os.RemoveAll(filepath.Join(dir, gone)); err != nil {
 			t.Fatal(err)
 		}
