@@ -29,14 +29,16 @@ export function NewestVersion({ container }: { container: string }) {
   )
 }
 
-/** Leads to what somebody can change so that Nodekeep knows the newest version of a container. */
-export function ChangeVersion({ container }: { container: string }) {
+/** Leads to what somebody can do about the version of a container, such as to move its data to a newer one. */
+export function ChangeVersion({ app, container }: { app: string; container: string }) {
   const [target] = useTargetsOf([container])
   switch (target && newestVersionOf(target)?.remedy) {
     case 'token':
       return <ButtonLink word="Change" label={`Change the access to GitHub for ${container}`} to="/settings" hash="github" />
     case 'tag':
       return <ButtonLink word="Change" label={`Change the version of ${container}`} to="/containers/$name/version" params={{ name: container }} />
+    case 'database':
+      return <ButtonLink word="Update" quiet label={`Update the database ${container}`} to="/apps/$name/database" params={{ name: app }} search={{ container }} />
     default:
       return null
   }

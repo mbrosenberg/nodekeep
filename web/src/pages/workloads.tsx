@@ -110,7 +110,7 @@ const columns = (kind: string): Column<Row>[] => [
       const only = onlyOf(row)
       return (
         <Actions>
-          {only && <ChangeVersion container={only} />}
+          {only && <ChangeVersion app={workload.name} container={only} />}
           {!container && <UpdateButton subject={workload.title} workload={workload.name} containers={workload.containers.map(({ name }) => name)} />}
           <Power
             compact

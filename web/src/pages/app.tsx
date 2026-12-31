@@ -12,6 +12,7 @@ import { Difference, Facts, Lines, Load, LongName, Note, Page, Section, Status, 
 import { usePropose } from '../ui/propose'
 import { ContainerName, ContainerStatus } from './container-name'
 import { stateOfAll } from './container-state'
+import { DatabaseNotes } from './database'
 import { LastBackup } from './last-backup'
 import { Memory } from './memory'
 import { OutgoingConnections } from './outgoing'
@@ -93,7 +94,9 @@ function Interrupted({ title, name, interruption }: { title: string; name: strin
   )
 }
 
-function Containers({ workload }: { workload: Workload }) {
+function Containers({ app, workload }: Shown & { workload: Workload }) {
+  // The note about their last fix has the button already.
+  const ended = app.databases.filter(({ lastFixTime }) => lastFixTime).map(({ container }) => container)
   return (
     <Table<Container>
       label="Containers"
@@ -114,7 +117,7 @@ function Containers({ workload }: { workload: Workload }) {
           title: '',
           cell: (container) => (
             <Actions>
-              <ChangeVersion container={container.name} />
+              {!ended.includes(container.name) && <ChangeVersion app={app.name} container={container.name} />}
               <Power compact single subject={container.name} workload={workload.name} containers={[container]} canStop={workload.canStop} />
             </Actions>
           ),
@@ -177,9 +180,10 @@ export function AppOverviewPage() {
               {app.sourceChange.ref} has {count(app.sourceChange.changes.length, 'line')} that differ. {app.title} goes on with its own file until you save another one.
             </Note>
           )}
+          <DatabaseNotes app={app} />
           {workload && (
             <Section title="Containers">
-              <Containers workload={workload} />
+              <Containers app={app} workload={workload} />
             </Section>
           )}
           <LastBackup name={app.name} title={app.title} />

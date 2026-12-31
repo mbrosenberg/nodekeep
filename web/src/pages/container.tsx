@@ -116,7 +116,7 @@ function Overview({ shown }: { shown: Shown }) {
           <Facts
             facts={[
               ['Image', <span key="image"><LongName>{container.image}</LongName><span className="text-muted block font-mono text-xs">{shown.imageDigest.slice(0, 19)}</span></span>],
-              ...(workload ? [['Newest version', <span key="version" className="flex flex-wrap items-center justify-between gap-3"><NewestVersion container={container.name} /><ChangeVersion container={container.name} /></span>] as [string, ReactNode]] : []),
+              ...(workload ? [['Newest version', <span key="version" className="flex flex-wrap items-center justify-between gap-3"><NewestVersion container={container.name} /><ChangeVersion app={workload} container={container.name} /></span>] as [string, ReactNode]] : []),
               ['Vulnerabilities', <PlaceRisk key="vulnerabilities" name={container.name} where={`container/${container.name}`} />],
               ['Started', shown.startTime ? when(shown.startTime) : 'Never'],
               ['Restarts', String(shown.restarts)],

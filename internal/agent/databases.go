@@ -618,7 +618,10 @@ func (s *service) planUpgradeDatabase(ctx context.Context, user store.User, c *n
 		plan.Warnings = append(plan.Warnings, "The last test has failed: "+test.Problem)
 		fallthrough
 	default:
-		plan.Downtime = title + " stands still for about " + text.Duration(time.Duration(test.Write+test.Read+test.Compare)*time.Second) + "."
+		plan.Downtime = title + " stands still for less than a minute."
+		if took := time.Duration(test.Write+test.Read+test.Compare) * time.Second; took >= time.Minute {
+			plan.Downtime = title + " stands still for about " + text.Duration(took) + "."
+		}
 	}
 	if err := s.backupFirst(ctx, name, title, plan); err != nil {
 		return nil, err

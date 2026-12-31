@@ -3,8 +3,8 @@ import { type ScanTarget, type VersionCheck, VersionState } from '../gen/nodekee
 import { dayOf, when } from '../ui/format'
 import { newVersionOf } from './patches'
 
-/** What somebody can do so that Nodekeep knows the newest version. */
-export type Remedy = 'token' | 'tag'
+/** What somebody can do to know the newest version, or to get it. */
+export type Remedy = 'token' | 'tag' | 'database'
 
 export interface NewestVersion {
   title: string
@@ -37,8 +37,9 @@ export function newestVersionOf({ image, update, versionCheck: check }: ScanTarg
     // An answer from before can still be the way to a newer version.
     return { title: `Not checked${last ? ` since ${since(last)}` : ''}`, text: sentences(update ? newVersionOf(update) : '', check.reason), unknown: true, remedy: check.token ? 'token' : undefined }
   }
+  const movable = check.movable ? 'database' : undefined
   const incomparable = check.state === VersionState.INCOMPARABLE
-  if (update) return { title: newVersionOf(update), text: incomparable ? check.reason : sentences(checkedAt(check), check.otherData), remedy: incomparable ? 'tag' : undefined }
+  if (update) return { title: newVersionOf(update), text: incomparable ? check.reason : sentences(checkedAt(check), check.otherData), remedy: incomparable ? 'tag' : movable }
   switch (check.state) {
     case VersionState.INCOMPARABLE:
       return { title: `Cannot compare “${tagOf(image)}”`, text: check.reason, unknown: true, remedy: 'tag' }
@@ -48,7 +49,7 @@ export function newestVersionOf({ image, update, versionCheck: check }: ScanTarg
       return { title: 'Not checked yet', text: '' }
     default:
       // For a database, it is only the newest one with its first number.
-      return { title: `You have the newest ${check.otherData ? (/\d+/.exec(tagOf(image))?.[0] ?? '') : ''}`.trim(), text: sentences(check.otherData, checkedAt(check)) }
+      return { title: `You have the newest ${check.otherData ? (/\d+/.exec(tagOf(image))?.[0] ?? '') : ''}`.trim(), text: sentences(check.otherData, checkedAt(check)), remedy: movable }
   }
 }
 

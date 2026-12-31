@@ -153,7 +153,7 @@ func TestUpgradeDatabase(t *testing.T) {
 	if found := b.database(); found.GetNewer() != nil || found.GetProblem() != "" {
 		t.Errorf("after the update: %v", found)
 	}
-	if log := strings.Join(lines, "\n"); strings.Contains(log, "fake-password") || !strings.Contains(log, "Photos stands still for about") {
+	if log := strings.Join(lines, "\n"); strings.Contains(log, "fake-password") || !strings.Contains(log, "Photos stands still for less than a minute.") {
 		t.Errorf("log = %s", log)
 	}
 
