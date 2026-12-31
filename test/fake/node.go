@@ -51,6 +51,14 @@ var nodeFiles = map[string]string{
 	"boot/firmware/cmdline.txt":                     "console=tty1 root=PARTUUID=0a1b2c3d-02 rootwait\n",
 	"usr/share/pam-configs/unix":                    "Name: Unix authentication\n",
 	"var/log/dpkg.log":                              "installed\n",
+	"proc/412/cgroup":                               "0::/system.slice/avahi-daemon.service\n",
+	"proc/530/cgroup":                               "0::/system.slice/smbd.service\n",
+	"proc/611/cgroup":                               "0::/system.slice/ssh.service\n",
+	"proc/901/cgroup":                               "0::/system.slice/docker.service\n",
+	"etc/samba/smb.conf":                            "[homes]\n",
+	"etc/cron.daily/apt-compat":                     "#!/bin/sh\n",
+	"etc/cron.daily/dpkg":                           "#!/bin/sh\n",
+	"etc/cron.daily/logrotate":                      "#!/bin/sh\n",
 }
 
 // exampleKey is a public key whose private one nobody has.

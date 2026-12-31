@@ -19,6 +19,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/backup"
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
+	"github.com/mbrosenberg/nodekeep/internal/agent/daemons"
 	"github.com/mbrosenberg/nodekeep/internal/agent/debian"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/events"
@@ -150,6 +151,7 @@ type service struct {
 	folderSizes folderSizes
 	relay       relayState
 	uploads     uploads
+	daemons     *daemons.Daemons
 }
 
 // Server answers calls.
@@ -201,7 +203,7 @@ type Server struct {
 // NewServer returns the HTTP server for the agent's Unix socket. It accepts HTTP/1.1
 // and unencrypted HTTP/2, and identifies the peer of each connection.
 func NewServer(opts Options) *Server {
-	s := &service{Options: opts, followNext: time.Now().Add(followAfter), lastVisit: time.Now(), alarms: make(chan struct{}, 1)}
+	s := &service{Options: opts, followNext: time.Now().Add(followAfter), lastVisit: time.Now(), alarms: make(chan struct{}, 1), daemons: &daemons.Daemons{System: opts.System, Packages: opts.Packages}}
 	s.registerWorkloads()
 	s.registerSetup()
 	s.registerApps()
@@ -218,6 +220,7 @@ func NewServer(opts Options) *Server {
 	s.registerOutgoing()
 	s.registerVPN()
 	s.registerNode()
+	s.registerServices()
 	s.registerDisks()
 	s.registerMoves()
 	s.registerBackups()

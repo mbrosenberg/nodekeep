@@ -44,6 +44,8 @@ type Volume struct {
 	Device string
 	// Kept is where the engine keeps the files itself if the volume has no options.
 	Kept string
+	// Remote tells that another computer has the files, and offers them with NFS.
+	Remote bool
 }
 
 // Moved reports whether Nodekeep has brought the files of the volume to another folder, which
@@ -142,7 +144,7 @@ func (v volume) read(root string) Volume {
 	if v.Driver != "local" {
 		return result
 	}
-	result.Kept = v.Mountpoint
+	result.Kept, result.Remote = v.Mountpoint, strings.HasPrefix(v.Options["type"], "nfs")
 	if len(v.Options) == 0 {
 		result.Folder = v.Mountpoint
 	} else if filepath.IsAbs(v.Options["device"]) {

@@ -31,10 +31,17 @@ var units = map[string]unit{
 	"systemd-timesyncd.service": {"Network Time Synchronization", "loaded", "enabled", "active", 1 << 20},
 	"bluetooth.service":         {"Bluetooth service", "loaded", "disabled", "inactive", 0},
 	"smbd.service":              {"Samba SMB Daemon", "loaded", "enabled", "failed", 0},
+	"ModemManager.service":      {"Modem Manager", "loaded", "enabled", "active", 6 << 20},
+	"rpcbind.socket":            {"RPCbind Server Activation Socket", "loaded", "enabled", "active", 0},
+	"avahi-daemon.service":      {"Avahi mDNS/DNS-SD Stack", "loaded", "enabled", "active", 1 << 20},
+	"dbus.service":              {"D-Bus System Message Bus", "loaded", "static", "active", 2 << 20},
 	"fancontrol.service":        {"Fan speed regulator", "loaded", "enabled", "failed", 0},
 }
 
 func (h *Host) unit(name string) unit {
+	if owner := packageOf(name); owner != "" && h.installed()[owner] == "" {
+		return unit{load: "not-found", active: "inactive", file: h.units[name].file}
+	}
 	if changed, ok := h.units[name]; ok {
 		return changed
 	}
@@ -52,6 +59,12 @@ func (h *Host) setUnit(name string, changed unit) {
 	h.units[name] = changed
 }
 
+// activations are what else systemd says about services that a socket starts, and about the sockets.
+var activations = map[string]string{
+	"rpcbind.service": "\nTriggeredBy=rpcbind.socket",
+	"rpcbind.socket":  "\nListen=/run/rpcbind.sock (Stream)\nListen=0.0.0.0:111 (Stream)\nListen=0.0.0.0:111 (Datagram)",
+}
+
 // systemctl does what the program of the same name does with a few services.
 func (h *Host) systemctl(args []string) ([]byte, error) {
 	h.mu.Lock()
@@ -59,7 +72,9 @@ func (h *Host) systemctl(args []string) ([]byte, error) {
 	if args[0] == "list-unit-files" {
 		var files []map[string]string
 		for name := range units {
-			files = append(files, map[string]string{"unit_file": name})
+			if strings.HasSuffix(name, ".service") && h.unit(name).load != "not-found" {
+				files = append(files, map[string]string{"unit_file": name})
+			}
 		}
 		return json.Marshal(files)
 	}
@@ -82,7 +97,7 @@ func (h *Host) systemctl(args []string) ([]byte, error) {
 				continue
 			}
 			unit := h.unit(name)
-			blocks = append(blocks, fmt.Sprintf("Id=%s\nType=notify\nDescription=%s\nLoadState=%s\nUnitFileState=%s\nActiveState=%s\nMemoryCurrent=%d\nStateChangeTimestamp=@1789000000", name, unit.description, unit.load, unit.file, unit.active, unit.memory))
+			blocks = append(blocks, fmt.Sprintf("Id=%s\nType=notify\nDescription=%s\nLoadState=%s\nUnitFileState=%s\nActiveState=%s\nMemoryCurrent=%d\nStateChangeTimestamp=@1789000000\nFragmentPath=%s", name, unit.description, unit.load, unit.file, unit.active, unit.memory, unitFolder+name)+activations[name])
 		}
 		return []byte(strings.Join(blocks, "\n\n") + "\n"), nil
 	}
@@ -103,10 +118,22 @@ func (h *Host) systemctl(args []string) ([]byte, error) {
 		switch args[0] {
 		case "mask":
 			unit.load, unit.file, unit.active = "masked", "masked", "inactive"
-		case "enable", "unmask":
+		case "unmask":
 			unit.file, unit.active = "enabled", "active"
+		case "enable":
+			unit.file = "enabled"
+			if slices.Contains(args, "--now") {
+				unit.active = "active"
+			}
 		case "disable":
-			unit.file, unit.active = "disabled", "inactive"
+			unit.file = "disabled"
+			if slices.Contains(args, "--now") {
+				unit.active = "inactive"
+			}
+		case "reset-failed":
+			if unit.active == "failed" {
+				unit.active = "inactive"
+			}
 		case "restart", "start":
 			unit.active = "active"
 		case "stop":

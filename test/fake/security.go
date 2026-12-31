@@ -26,14 +26,17 @@ var newestPackages = map[string][3]string{
 
 // otherPackages are those of the node that matter for its hardening.
 var otherPackages = map[string]string{
-	"openssh-server": "1:10.0p1-7", "cron": "3.0pl1-197", "telnet": "0.17+2.6-3", "libpam-pwquality": "1.4.5-5", "cracklib-runtime": "2.9.6-5.2",
-	"fdisk": "2.41-5", "e2fsprogs": "1.47.2-3", "auditd": "1:4.0.2-2", "systemd-timesyncd": "257.9-1", "apparmor": "4.1.0-1", "apparmor-utils": "4.1.0-1",
+	"telnet": "0.17+2.6-3", "libpam-pwquality": "1.4.5-5", "cracklib-runtime": "2.9.6-5.2",
+	"fdisk": "2.41-5", "e2fsprogs": "1.47.2-3", "auditd": "1:4.0.2-2", "apparmor": "4.1.0-1", "apparmor-utils": "4.1.0-1",
 }
 
 // installed returns the versions of the packages. The caller holds h.mu.
 func (h *Host) installed() map[string]string {
 	if h.packages == nil {
 		h.packages = maps.Clone(otherPackages)
+		for name, item := range servicePackages {
+			h.packages[name] = item.version
+		}
 		for name, item := range newestPackages {
 			h.packages[name] = item[1]
 		}
@@ -72,6 +75,12 @@ func (h *Host) describePackages(args []string) ([]byte, error) {
 	var text strings.Builder
 	switch args[0] {
 	case "dpkg-query":
+		if args[1] != "--show" {
+			return []byte(h.findUnits(args[1], args[2:])), nil
+		}
+		if strings.Contains(args[3], "Status-Want") {
+			return []byte(h.describeAll()), nil
+		}
 		names := args[4:] // After --show and --showformat. Without any, it lists all.
 		for name := range h.installed() {
 			if len(names) > 0 && !slices.Contains(names, name) {
@@ -80,11 +89,8 @@ func (h *Host) describePackages(args []string) ([]byte, error) {
 			fmt.Fprintf(&text, "installed %s arm64 %s\n", name, cmp.Or(newestPackages[name][0], name))
 		}
 	case "apt-get":
-		if i := slices.Index(args, "remove"); i > 0 {
-			for _, name := range args[i+1:] {
-				fmt.Fprintf(&text, "Remv %s [%s]\n", name, h.installed()[name])
-			}
-			break
+		if slices.Contains(args, "remove") {
+			return []byte(h.simulateRemoval(args)), nil
 		}
 		for _, name := range h.wanted(args) {
 			fmt.Fprintf(&text, "Inst %s [%s] (%s Debian-Security:13/stable-security [arm64])\n", name, h.installed()[name], newestPackages[name][2])
@@ -135,8 +141,10 @@ func (h *Host) install(args []string, yield func(string)) error {
 	for _, arg := range args {
 		if strings.HasSuffix(arg, ".deb") {
 			parts := strings.Split(filepath.Base(arg), "_")
-			h.installed()[parts[0]] = parts[1]
+			h.put(parts[0], parts[1])
 			yield("Setting up " + parts[0] + " (" + parts[1] + ") ...")
+		} else if item, ok := servicePackages[arg]; ok && h.installed()[arg] == "" {
+			h.put(arg, item.version)
 		}
 	}
 	for _, name := range h.wanted(args) {
