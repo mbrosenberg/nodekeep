@@ -144,6 +144,7 @@ type Engine struct {
 	// pruned tells that nothing remains of builds.
 	pruned     bool
 	broken     string
+	crashing   string
 	mu         sync.Mutex
 	Containers []*Container
 	// Images are the names of images that no container has to use.
@@ -208,6 +209,20 @@ func (e *Engine) Break(image string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.broken = image
+}
+
+// Crash lets all containers with an image end with an error that start from now on.
+func (e *Engine) Crash(image string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.crashing = image
+}
+
+func (e *Engine) start(c *Container) {
+	c.start()
+	if image, _, _ := strings.Cut(c.Image, "@"); image == e.crashing {
+		c.Running, c.Failed = false, true
+	}
 }
 
 // Attach gives a container a volume that no file mentions.
@@ -296,7 +311,7 @@ func (e *Engine) up(project string, wanted []*Container, only []string, log func
 		}
 		image, _, _ := strings.Cut(c.Image, "@")
 		c.Broken = c.Broken || image == e.broken
-		c.start()
+		e.start(c)
 		if old == nil {
 			e.Containers = append(e.Containers, c)
 			log("Container " + c.Name + " Created")
@@ -705,7 +720,7 @@ func (e *Engine) container(w http.ResponseWriter, r *http.Request, c *Container,
 			c.Running, c.stopped = false, time.Now()
 			c.log("Shutting down")
 		} else {
-			c.start()
+			e.start(c)
 		}
 		w.WriteHeader(http.StatusNoContent)
 	default:

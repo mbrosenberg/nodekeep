@@ -301,7 +301,9 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 		if secretsBefore, err = s.secretsVersion(ctx, r.name); err != nil {
 			return nil, err
 		}
-		bringBack.Guard = withSecrets
+		if present { // Otherwise, guardNew has the guard for it.
+			bringBack.Guard = withSecrets
+		}
 		plan.Steps = append(plan.Steps, bringBack)
 	}
 	plan.Steps = append(plan.Steps, change.Step{Title: "Download the images", Check: func(ctx context.Context) error {
@@ -322,7 +324,7 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 	}
 	var begun time.Time
 	var folders []string // that the restoration replaces
-	plan.Steps = append(plan.Steps, change.Step{Title: "Bring back its data", Guard: withData(""), Do: func(ctx context.Context, run *change.Run) error {
+	bringData := change.Step{Title: "Bring back its data", Do: func(ctx context.Context, run *change.Run) error {
 		copies, err := s.copiesOf(ctx, r, run)
 		if err != nil {
 			return err
@@ -351,7 +353,11 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 			return err
 		}
 		return s.restoreFiles(ctx, restoration{record: old, id: safety, name: r.name, app: before, definition: definition}, run)
-	}})
+	}}
+	if present {
+		bringData.Guard = withData("")
+	}
+	plan.Steps = append(plan.Steps, bringData)
 	start := change.Step{Title: "Start " + title + ", and test it", Do: func(ctx context.Context, run *change.Run) error {
 		return s.Apps.Deploy(ctx, r.name, r.app, run.Log)
 	}, Undo: func(ctx context.Context, run *change.Run) error {

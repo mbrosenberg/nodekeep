@@ -246,7 +246,8 @@ type Engine struct {
 	plans   map[string]*waiting
 	running map[string]*Run
 	results map[string]keptResult
-	// owed are the repairs that have not worked yet, the oldest first.
+	// owed are the repairs that have not worked yet. Those about the same thing are in the order
+	// of their runs, the oldest first, because no two runs change it at once.
 	owed []*owed
 	// unsaved are the changes of the store that did not work, for example because the disk is
 	// full. Without them, the next start of the agent would repair what is finished.

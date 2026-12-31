@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -270,6 +271,25 @@ func TestRestorationOfRemovedAppIsInterrupted(t *testing.T) {
 			t.Errorf("the file has %q", read(photo))
 		}
 	})
+	t.Run("While files are written", func(t *testing.T) {
+		s, b, photo := withBackups(t)
+		b.must(backUp("photos"))
+		b.must(setSecret("apps/photos", "DB_PASSWORD", "of today"))
+		b.must(removeApp("photos", false))
+		id := b.saved("photos")[0].GetId()
+		run := b.interrupted(restoreApp(id, false), with(before(resticBack), func() { write(t, photo, "half") }))
+		if run.UndoneBy == "" || b.workload("photos") != nil {
+			t.Errorf("run = %+v", run)
+		}
+		if got := s.Vault.Get("apps/photos")["DB_PASSWORD"]; got != "of today" {
+			t.Errorf("the password is %q", got)
+		}
+		b.must(restoreApp(id, false))
+		if read(photo) != "12 pictures\n" || s.Vault.Get("apps/photos")["DB_PASSWORD"] != "fake-password" {
+			t.Errorf("the file has %q", read(photo))
+		}
+		b.photosRun()
+	})
 	t.Run("Beside", func(t *testing.T) {
 		s, b, photo := withBackups(t)
 		b.must(backUp("photos"))
@@ -384,5 +404,128 @@ func TestAskingAppsAreInterrupted(t *testing.T) {
 		if !all(s) {
 			t.Error("an app does not run")
 		}
+	})
+}
+
+// TestTwoUpdatesAreInterrupted has two repairs of one service, because an update may take the
+// place of a repair that does not work.
+func TestTwoUpdatesAreInterrupted(t *testing.T) {
+	s, b := admin(t)
+	b.scan(&nodekeepv1.Scan{VersionsOnly: true})
+	image := s.Engine.Find("openbao").Image
+	update, start := setVersion("openbao", "", ""), before(composeUp, "--project-name openbao ")
+	first := b.killDuring(update, start)
+	// The first attempt saves the old version, but cannot start it. Each other one ends at once,
+	// so that the update gets a pause between two of them.
+	tried := false
+	b.restart(func(event string) error {
+		if tried = tried || start(event); tried {
+			return errors.New("Docker does not answer")
+		}
+		return nil
+	})
+	b.eventually("the repair makes a pause", func() bool { return time.Until(s.changes.Owed()[0].Next) > time.Second })
+	s.life.onEvent(nil)
+	second := b.killDuring(update, start)
+	b.restart(nil)
+	if owed := s.changes.Owed(); len(owed) != 2 || owed[0].Run != first || owed[1].Run != second {
+		t.Fatalf("owed = %+v", owed)
+	}
+	older, newer := b.repaired(first), b.repaired(second)
+	if older.UndoneBy == "" || newer.UndoneBy == "" {
+		t.Errorf("runs = %+v, %+v", older, newer)
+	}
+	if openbao := s.Engine.Find("openbao"); openbao.Image != image || !openbao.Running {
+		t.Errorf("OpenBao has %s", openbao.Image)
+	}
+}
+
+// TestUpdateAllLeavesOutWhatWaits updates the others while an app waits for its repair.
+func TestUpdateAllLeavesOutWhatWaits(t *testing.T) {
+	for name, all := range map[string]func(b *browser) *nodekeepv1.Change{
+		"Versions": func(*browser) *nodekeepv1.Change { return updateAll("photos", "traefik") },
+		"Patches": func(b *browser) *nodekeepv1.Change {
+			var ids []string
+			for _, target := range b.security().GetTargets() {
+				if image := target.GetImage(); strings.Contains(image, "/photos:") || strings.Contains(image, "traefik:") {
+					ids = append(ids, target.GetUpdate().GetId())
+				}
+			}
+			return applyPatches(ids...)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, b := admin(t)
+			b.scan(&nodekeepv1.Scan{VersionsOnly: true})
+			change := all(b)
+			id := b.killDuring(setSecret("apps/photos", "DB_PASSWORD", "new"), before(composeUp))
+			b.restart(func(event string) error {
+				if before("docker exec", "psql")(event) {
+					return errors.New("the database system is starting up")
+				}
+				return nil
+			})
+			b.eventually("the repair fails", func() bool { return b.workload("photos").GetInterruption().GetProblem() != "" })
+			plan, run := b.between(change)
+			if warnings := strings.Join(plan.GetWarnings(), " "); !strings.Contains(warnings, "Photos: it has to be repaired first") || strings.Contains(plan.GetTitle(), "Photos") {
+				t.Errorf("title = %q, warnings = %q", plan.GetTitle(), warnings)
+			}
+			if run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED || !strings.Contains(run.GetSummary(), "could not update Photos") {
+				t.Errorf("run = %v", run)
+			}
+			if photos, traefik := s.Engine.Find("photos-web").Image, s.Engine.Find("traefik").Image; !strings.Contains(photos, "photos:2.4.0") || !strings.Contains(traefik, "traefik:v3.8.4") {
+				t.Errorf("Photos has %s, and Traefik has %s", photos, traefik)
+			}
+			s.life.onEvent(nil)
+			b.repaired(id)
+		})
+	}
+}
+
+// TestBrokenAppIsInterrupted does not try again and again to bring back an app that did not work
+// before either.
+func TestBrokenAppIsInterrupted(t *testing.T) {
+	const web, database = "ghcr.io/example/photos:2.4.0", "postgres:18.1"
+	for name, test := range map[string]struct {
+		prepare func(s *Stack, b *browser)
+		runs    bool // whether photos-web did
+	}{
+		"Stopped": {prepare: func(s *Stack, b *browser) {
+			s.Engine.Break(web)
+			b.must(stop("photos", ""))
+		}},
+		"Ended with an error": {prepare: func(s *Stack, _ *browser) {
+			s.Engine.Crash(database)
+			s.Engine.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/containers/"+s.Engine.Find("photos-db").ID()+"/restart", nil))
+		}, runs: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, b := admin(t)
+			test.prepare(s, b)
+			app := b.app("photos")
+			compose := strings.Replace(app.GetCompose(), "    environment:\n", "    environment:\n      COLOR: red\n", 1)
+			run := b.interrupted(&nodekeepv1.Change{Change: &nodekeepv1.Change_EditApp{EditApp: &nodekeepv1.EditApp{Name: "photos", Version: app.GetVersion(), Compose: compose}}}, after(before(composeUp)))
+			repair, err := s.Store.Run(t.Context(), run.UndoneBy)
+			if err != nil || !strings.Contains(repair.Summary, "is as it was before, but does not work") {
+				t.Errorf("repair = %+v, %v", repair, err)
+			}
+			if s.Engine.Runs("photos-web") != test.runs || s.Engine.Runs("photos-db") {
+				t.Error("the app is not as it was before")
+			}
+			if s.Engine.Find("photos-web").Environment["COLOR"] != "" {
+				t.Error("the app has the file that was not saved")
+			}
+		})
+	}
+	t.Run("Broken since then", func(t *testing.T) {
+		s, b := admin(t)
+		id := b.killDuring(setSecret("apps/photos", "DB_PASSWORD", "new"), before(composeUp))
+		s.Engine.Crash(web)
+		s.Engine.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/containers/"+s.Engine.Find("photos-web").ID()+"/restart", nil))
+		b.restart(nil)
+		b.eventually("the repair fails", func() bool { return b.workload("photos").GetInterruption().GetProblem() != "" })
+		s.Engine.Crash("")
+		b.repaired(id)
+		b.photosRun()
 	})
 }
