@@ -301,7 +301,7 @@ func (e *Engine) over(ctx context.Context, ids []string, by string) error {
 				return err
 			}
 			run.UndoneBy, run.Recovery = by, ""
-			return e.store.UpdateRun(ctx, run)
+			return e.Amend(ctx, run)
 		}
 		if err := clean(ctx); err != nil {
 			failed = errors.Join(failed, err)

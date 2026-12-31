@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -72,12 +73,23 @@ type Run struct {
 	Parent string
 	// Job is the name of the job whose run this is.
 	Job string
+	// About are the things that the run changes or looks at, the most important first.
+	About []Subject
+}
+
+// Subject is a thing that a run is about. Kind is one of the contract, such as
+// "SUBJECT_KIND_WORKLOAD". Name is empty for the node.
+type Subject struct {
+	Kind string `json:"kind"`
+	Name string `json:"name,omitempty"`
 }
 
 // Step is one part of a run.
 type Step struct {
 	Title  string `json:"title"`
 	Status string `json:"status"`
+	// Started is when the step has begun, or zero if nobody knows.
+	Started time.Time `json:"started,omitzero"`
 	// Took is how long the step took, or zero if nobody knows.
 	Took time.Duration `json:"took,omitempty"`
 	// GoesBack tells that the step takes back what the others have done.
@@ -93,18 +105,18 @@ type Line struct {
 	Text  string    `json:"text"`
 }
 
-const runColumns = `id, kind, subject, title, actor, status, started_at, finished_at, summary, steps, undo, undone_by, recovery, boot, unchanged, parent, job`
+const runColumns = `id, kind, subject, title, actor, status, started_at, finished_at, summary, steps, undo, undone_by, recovery, boot, unchanged, parent, job, about`
 
 func scanRun(scan func(...any) error) (Run, error) {
 	var run Run
 	var started int64
 	var finished sql.NullInt64
-	var steps string
-	if err := scan(&run.ID, &run.Kind, &run.Subject, &run.Title, &run.Actor, &run.Status, &started, &finished, &run.Summary, &steps, &run.Undo, &run.UndoneBy, &run.Recovery, &run.Boot, &run.Unchanged, &run.Parent, &run.Job); err != nil {
+	var steps, about string
+	if err := scan(&run.ID, &run.Kind, &run.Subject, &run.Title, &run.Actor, &run.Status, &started, &finished, &run.Summary, &steps, &run.Undo, &run.UndoneBy, &run.Recovery, &run.Boot, &run.Unchanged, &run.Parent, &run.Job, &about); err != nil {
 		return Run{}, err
 	}
 	run.StartedAt, run.FinishedAt = fromMicros(started), optionalFromMicros(finished)
-	return run, json.Unmarshal([]byte(steps), &run.Steps)
+	return run, errors.Join(json.Unmarshal([]byte(steps), &run.Steps), json.Unmarshal([]byte(about), &run.About))
 }
 
 // AddRun stores a new run, and removes what exceeds the history.
@@ -113,10 +125,14 @@ func (s *Store) AddRun(ctx context.Context, run Run) error {
 	if err != nil {
 		return err
 	}
+	about, err := json.Marshal(run.About)
+	if err != nil {
+		return err
+	}
 	err = write(ctx, s.db, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO runs (`+runColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			run.ID, run.Kind, run.Subject, run.Title, run.Actor, run.Status, run.StartedAt.UnixMicro(), optionalMicros(run.FinishedAt), run.Summary, string(steps), run.Undo, run.UndoneBy, run.Recovery, run.Boot, run.Unchanged, run.Parent, run.Job); err != nil {
+			INSERT INTO runs (`+runColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			run.ID, run.Kind, run.Subject, run.Title, run.Actor, run.Status, run.StartedAt.UnixMicro(), optionalMicros(run.FinishedAt), run.Summary, string(steps), run.Undo, run.UndoneBy, run.Recovery, run.Boot, run.Unchanged, run.Parent, run.Job, string(about)); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `
@@ -192,6 +208,15 @@ func (s *Store) UnfinishedRuns(ctx context.Context) ([]Run, error) {
 func (s *Store) RunsToRecover(ctx context.Context) ([]Run, error) {
 	return query(ctx, s.db, scanRun,
 		`SELECT `+runColumns+` FROM runs WHERE status <> 'running' AND recovery <> '' ORDER BY sequence`)
+}
+
+// EndedRuns returns the last runs that have ended since a time, the oldest first, without those that
+// another run has started.
+func (s *Store) EndedRuns(ctx context.Context, since time.Time, limit int) ([]Run, error) {
+	runs, err := query(ctx, s.db, scanRun,
+		`SELECT `+runColumns+` FROM runs WHERE status <> 'running' AND finished_at >= ? AND parent = '' ORDER BY finished_at DESC, sequence DESC LIMIT ?`, since.UnixMicro(), limit)
+	slices.Reverse(runs)
+	return runs, err
 }
 
 // AppendLines adds lines to the log of a run, which has count lines already.

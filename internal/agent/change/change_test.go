@@ -563,7 +563,7 @@ func TestAnotherVersionGoesOn(t *testing.T) {
 	state, err := db.Run(t.Context(), run.ID)
 	want := []store.Step{{Title: "Download", Status: store.StepDone}, {Title: "Restart", Status: store.StepDone}, {Title: "First", Status: store.StepUndone}, {Title: "Second", Status: store.StepFailed}, {Title: "Go back", Status: store.StepDone, GoesBack: true}}
 	for i := range state.Steps {
-		state.Steps[i].Took = 0
+		state.Steps[i].Started, state.Steps[i].Took = time.Time{}, 0
 	}
 	if err != nil || state.Title != "Update" || state.Status != store.RunFailed || !slices.Equal(state.Steps, want) || !slices.Equal(undone, []string{"First"}) {
 		t.Errorf("run = %+v, %v, undone %v", state, err, undone)

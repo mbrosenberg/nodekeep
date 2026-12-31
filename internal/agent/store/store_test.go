@@ -170,7 +170,7 @@ func TestCreateSessionPrunes(t *testing.T) {
 func TestRuns(t *testing.T) {
 	store, _ := open(t)
 	ctx := t.Context()
-	run := Run{ID: "run-1", Title: "Restart photos", Actor: "alex", Status: RunRunning, StartedAt: start, Steps: []Step{{Title: "Restart", Status: StepRunning}, {Title: "Test", Status: StepPending}}}
+	run := Run{ID: "run-1", Title: "Restart photos", Actor: "alex", Status: RunRunning, StartedAt: start, Steps: []Step{{Title: "Restart", Status: StepRunning, Started: start.UTC()}, {Title: "Test", Status: StepPending}}, About: []Subject{{"WORKLOAD", "photos"}, {Kind: "NODE"}}}
 	if err := store.AddRun(ctx, run); err != nil {
 		t.Fatal(err)
 	}
@@ -195,6 +195,37 @@ func TestRuns(t *testing.T) {
 	}
 	if err := store.UpdateRun(ctx, Run{ID: "unknown", Status: RunFailed}); !errors.Is(err, ErrNotFound) {
 		t.Errorf("UpdateRun() of an unknown run = %v", err)
+	}
+}
+
+// TestEndedRuns checks what an agent that has just started knows about the runs before.
+func TestEndedRuns(t *testing.T) {
+	store, _ := open(t)
+	add := func(id string, ended time.Duration, change func(*Run)) {
+		at := start.Add(ended)
+		run := Run{ID: id, Status: RunSucceeded, StartedAt: start, FinishedAt: &at}
+		if change != nil {
+			change(&run)
+		}
+		if err := store.AddRun(t.Context(), run); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("long", 5*time.Hour, nil) // It began first, and ended last.
+	add("old", time.Hour, nil)
+	add("first", 2*time.Hour, nil)
+	add("of a playbook", 3*time.Hour, func(run *Run) { run.Parent = "first" })
+	add("failed", 4*time.Hour, func(run *Run) { run.Status = RunFailed })
+	add("in progress", 0, func(run *Run) { run.Status, run.FinishedAt = RunRunning, nil })
+	for limit, want := range map[int][]string{10: {"first", "failed", "long"}, 2: {"failed", "long"}} {
+		runs, err := store.EndedRuns(t.Context(), start.Add(2*time.Hour), limit)
+		var ids []string
+		for _, run := range runs {
+			ids = append(ids, run.ID)
+		}
+		if err != nil || !slices.Equal(ids, want) {
+			t.Errorf("EndedRuns(%d) = %q, %v; want %q", limit, ids, err, want)
+		}
 	}
 }
 

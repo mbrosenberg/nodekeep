@@ -83,8 +83,8 @@ func TestExplainsNothing(t *testing.T) {
 			if run.Status != store.RunFailed || run.Summary != "The container web does not work." || !slices.Contains(log, "undo save") {
 				t.Errorf("run = %+v, steps = %q", run, log)
 			}
-			if engine.CanRetry(run.ID) {
-				t.Error("CanRetry() = true")
+			if !engine.CanRetry(run.ID) || len(engine.Missed()) > 0 {
+				t.Errorf("CanRetry() = %t, Missed() = %v", engine.CanRetry(run.ID), engine.Missed())
 			}
 		})
 	}

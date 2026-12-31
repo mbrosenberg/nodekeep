@@ -61,8 +61,6 @@ type Run struct {
 	mu    sync.Mutex
 	state store.Run
 	lines int
-	// stepped is when the step in progress has begun.
-	stepped time.Time
 	// explained tells that the store has why containers did not start.
 	explained bool
 	// waiting are the last ones of these lines, which are not stored yet.
@@ -82,6 +80,8 @@ type Run struct {
 	locks []string
 	// childless tells that it may start no other run any more. The mutex of the engine guards it.
 	childless bool
+	// recorded tells that the store has the run. The mutex of the engine guards it.
+	recorded bool
 	// secrets are what children have shown to this run, and redactor hides them.
 	secrets  []string
 	redactor command.Redactor
@@ -190,9 +190,16 @@ func (r *Run) Changed() <-chan struct{} {
 	return r.changed
 }
 
+// notify wakes up whoever watches this run. The caller holds r.mu.
 func (r *Run) notify() {
 	close(r.changed)
 	r.changed = make(chan struct{})
+}
+
+// notifyAll is notify for more than new lines of the log, which those who watch all runs see too.
+func (r *Run) notifyAll() {
+	r.notify()
+	r.engine.activity.send()
 }
 
 // Watched tells that a browser shows the run now.
@@ -267,7 +274,7 @@ func (r *Run) Question() *Question {
 func (r *Run) setQuestion(question *Question) {
 	r.mu.Lock()
 	r.question = question
-	r.notify()
+	r.notifyAll()
 	r.mu.Unlock()
 	r.engine.events.Publish(nodekeepv1.Topic_TOPIC_RUNS)
 }
@@ -310,7 +317,7 @@ func (r *Run) expire(question *Question) bool {
 		return false
 	}
 	r.question = nil
-	r.notify()
+	r.notifyAll()
 	return true
 }
 
@@ -322,14 +329,17 @@ func (r *Run) keep() bool {
 	}
 	close(r.question.kept)
 	r.question = nil // Nobody can agree twice.
+	r.notifyAll()
 	return true
 }
 
-// Notify wakes up whoever watches the run.
+// Notify wakes up whoever watches the run. A run that has ended stays as it is.
 func (r *Run) Notify() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.notify()
+	if !r.ended {
+		r.notifyAll()
+	}
 }
 
 // Log adds a line to the log of the run.
@@ -433,9 +443,9 @@ func (r *Run) setStep(index int, status string) {
 		step := &state.Steps[index]
 		switch now := r.engine.now(); status {
 		case store.StepRunning:
-			r.stepped = now
+			step.Started = now.UTC()
 		case store.StepDone, store.StepFailed:
-			step.Took = now.Sub(r.stepped).Round(time.Millisecond)
+			step.Took = now.Sub(step.Started).Round(time.Millisecond)
 		}
 		step.Status = status
 	})
@@ -453,7 +463,7 @@ func (r *Run) save(change func(*store.Run)) error {
 	defer r.mu.Unlock()
 	change(&r.state)
 	r.storeLines()
-	defer r.notify()
+	defer r.notifyAll()
 	return r.engine.store.UpdateRun(context.WithoutCancel(r.ctx), r.state)
 }
 
@@ -478,8 +488,10 @@ func (r *Run) perform() {
 		}
 		crashes := r.explain(err)
 		left, problem := r.takeBack(failed)
-		if len(crashes) > 0 {
+		if status == store.RunFailed {
 			r.engine.keepFailed(r, crashes)
+		}
+		if len(crashes) > 0 {
 			var reasons []string
 			for _, crash := range crashes {
 				reasons = append(reasons, crash.Reason+".")
