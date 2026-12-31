@@ -1,34 +1,28 @@
 package messages
 
 import (
-	"bufio"
 	"context"
-	"crypto/tls"
-	"crypto/x509"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
-	"mime"
-	"mime/quotedprintable"
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/mail"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/email"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
+	"github.com/mbrosenberg/nodekeep/test/fake"
 )
 
 func TestCheck(t *testing.T) {
-	email := Email{Host: "smtp.example.com", Port: 465, From: "node@example.com", To: "alex@example.com"}
+	valid := Email{Server: email.Server{Host: "smtp.example.com", Port: 465, From: "node@example.com"}, To: "alex@example.com"}
 	with := func(edit func(*Email)) Settings {
-		changed := email
+		changed := valid
 		edit(&changed)
 		return Settings{Email: &changed}
 	}
@@ -47,11 +41,17 @@ func TestCheck(t *testing.T) {
 		"no web address":     {Settings{SignOfLife: "ftp://signs.example.com/x"}, false},
 		"no host":            {Settings{SignOfLife: "https:///x"}, false},
 		"a password in both": {Settings{SignOfLife: "https://alex:secret@signs.example.com/x"}, false},
-		"an email":           {Settings{Email: &email}, true},
+		"an email":           {Settings{Email: &valid}, true},
 		"a mail server":      {with(func(e *Email) { e.Host = "smtp.example.com:465" }), false},
 		"no port":            {with(func(e *Email) { e.Port = 0 }), false},
 		"two receivers":      {with(func(e *Email) { e.To = "alex@example.com, sam@example.com" }), false},
 		"a header in it":     {with(func(e *Email) { e.From = "node@example.com\r\nBcc: sam@example.com" }), false},
+		"only for apps":      {with(func(e *Email) { e.To = "" }), true},
+		"a domain":           {with(func(e *Email) { e.AppDomain = "home.example.test" }), true},
+		"no domain":          {with(func(e *Email) { e.AppDomain = "home" }), false},
+		"more than a domain": {with(func(e *Email) { e.AppDomain = "example.com>\r\nBcc: x" }), false},
+		"no limit":           {with(func(e *Email) { e.AppLimit = new(int) }), true},
+		"below zero":         {with(func(e *Email) { limit := -1; e.AppLimit = &limit }), false},
 		"a name and address": {with(func(e *Email) { e.To = "Alex <alex@example.com>" }), false},
 	} {
 		if err := test.settings.Check(); (err == nil) != test.ok {
@@ -134,129 +134,43 @@ func TestSendWithoutOpenBao(t *testing.T) {
 		t.Errorf("sent = %d with %q, %v", sent, authorization, err)
 	}
 	// The mail server would only say that the password is wrong.
-	save(Settings{Email: &Email{Host: "smtp.example.com", Port: 465, User: "alex", From: "node@example.com", To: "alex@example.com"}})
+	save(Settings{Email: &Email{Server: email.Server{Host: "smtp.example.com", Port: 465, User: "alex", From: "node@example.com"}, To: "alex@example.com"}})
 	if sent, err := messenger.Send(t.Context(), message); sent != 0 || !errors.Is(err, vault.ErrUnreachable) {
 		t.Errorf("sent = %d, %v", sent, err)
 	}
 }
 
-// mailServer takes one message, and returns it. Its certificate is for example.com.
-type mailServer struct {
-	config   *tls.Config
-	implicit bool
-	starttls bool
-	got      chan string
-}
-
-func (s *mailServer) serve(conn net.Conn) {
-	defer conn.Close()
-	if s.implicit {
-		conn = tls.Server(conn, s.config)
-	}
-	reader := bufio.NewReader(conn)
-	say := func(line string) { fmt.Fprintf(conn, "%s\r\n", line) }
-	say("220 example.com")
-	for {
-		line, err := reader.ReadString('\n')
-		if err != nil {
-			return
-		}
-		switch line = strings.TrimSpace(line); strings.ToUpper(strings.Fields(line + " x")[0]) {
-		case "EHLO":
-			say("250-example.com")
-			if s.starttls {
-				say("250-STARTTLS")
-			}
-			say("250 AUTH PLAIN")
-		case "STARTTLS":
-			say("220 go on")
-			conn = tls.Server(conn, s.config)
-			reader = bufio.NewReader(conn)
-		case "AUTH":
-			if line != "AUTH PLAIN "+base64.StdEncoding.EncodeToString([]byte("\x00alex\x00right")) {
-				say("535 wrong")
-				continue
-			}
-			say("235 ok")
-		case "RCPT":
-			if strings.Contains(line, "nobody@") {
-				say("550 nobody is here")
-				continue
-			}
-			say("250 ok")
-		case "DATA":
-			say("354 go on")
-			var data strings.Builder
-			for {
-				line, err := reader.ReadString('\n')
-				if err != nil || line == ".\r\n" {
-					break
-				}
-				data.WriteString(line)
-			}
-			s.got <- data.String()
-			say("250 ok")
-		case "QUIT":
-			say("221 bye")
-			return
-		default:
-			say("250 ok")
-		}
-	}
-}
-
 func TestEmail(t *testing.T) {
-	https := httptest.NewUnstartedServer(nil)
-	https.StartTLS()
-	defer https.Close()
-	authorities := x509.NewCertPool()
-	authorities.AddCert(https.Certificate())
-	for name, test := range map[string]struct {
-		host, to, password string
-		port               int
-		starttls, stranger bool
-		problem            string
-	}{
-		"TLS from the start":  {port: 465, password: "right"},
-		"STARTTLS":            {port: 587, starttls: true, password: "right"},
-		"no encryption":       {port: 587, password: "right", problem: "offers no encryption"},
-		"wrong password":      {port: 465, password: "wrong", problem: "does not accept the user"},
-		"unknown receiver":    {port: 465, password: "right", to: "nobody@example.com", problem: "nobody is here"},
-		"unknown certificate": {port: 465, password: "right", stranger: true, problem: "is not valid"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			server := &mailServer{config: &tls.Config{Certificates: https.TLS.Certificates}, implicit: test.port == 465, starttls: test.starttls, got: make(chan string, 1)}
-			messenger := &Messenger{TLS: &tls.Config{RootCAs: authorities}, Dial: func(context.Context, string, string) (net.Conn, error) {
-				here, there := net.Pipe()
-				go server.serve(there)
-				return here, nil
-			}}
-			if test.stranger {
-				messenger.TLS = nil
-			}
-			if test.to == "" {
-				test.to = "alex@example.com"
-			}
-			settings := Settings{Email: &Email{Host: "example.com", Port: test.port, User: "alex", From: "node@example.com", To: test.to}}
-			_, err := messenger.SendTo(t.Context(), settings, map[string]string{EmailPassword: test.password}, Message{Title: "Störung", Text: "Fotos läuft nicht.\n.\nEnde", Link: "https://nodekeep.home.example.dev/"})
-			if test.problem != "" {
-				if err == nil || !strings.Contains(err.Error(), test.problem) {
-					t.Fatalf("error = %v", err)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			got, err := mail.ReadMessage(strings.NewReader(<-server.got))
-			if err != nil {
-				t.Fatal(err)
-			}
-			subject, _ := new(mime.WordDecoder).DecodeHeader(got.Header.Get("Subject"))
-			body, _ := io.ReadAll(quotedprintable.NewReader(got.Body))
-			if subject != "Störung" || got.Header.Get("To") != "<alex@example.com>" || !strings.HasPrefix(string(body), "Fotos läuft nicht.") || !strings.Contains(string(body), "https://nodekeep.home.example.dev/") {
-				t.Errorf("%s: %s\n%s", subject, got.Header, body)
-			}
-		})
+	server := fake.NewMailServer()
+	messenger := &Messenger{Mail: email.Sender{Dial: server.Dial, TLS: server.TLS}}
+	settings := Settings{Email: &Email{Server: email.Server{Host: fake.MailHost, Port: 465, User: fake.MailUser, From: "node@example.com"}, To: "alex@example.com"}}
+	secrets := map[string]string{EmailPassword: fake.MailPassword}
+	message := Message{Title: "Photos does not work", Text: "Its container has ended.", Link: "https://home.example.dev/apps/photos"}
+	if sent, err := messenger.SendTo(t.Context(), settings, secrets, message); err != nil || sent != 1 {
+		t.Fatalf("sent = %d, %v", sent, err)
+	}
+	got := server.Read()
+	if len(got) != 1 || !slices.Equal(got[0].To, []string{"alex@example.com"}) || !strings.Contains(got[0].Text, "Subject: Photos does not work\r\n") || !strings.Contains(got[0].Text, message.Text+"\r\n\r\n"+message.Link) {
+		t.Errorf("%v", got)
+	}
+	// The mail server can be there only for the apps.
+	settings.Email.To = ""
+	if sent, err := messenger.SendTo(t.Context(), settings, secrets, message); err != nil || sent != 0 || settings.Anywhere() {
+		t.Errorf("sent = %d, %v", sent, err)
+	}
+}
+
+// What is stored without the settings for apps is as good as before.
+func TestStoredSettings(t *testing.T) {
+	var settings Settings
+	if err := json.Unmarshal([]byte(`{"email":{"host":"smtp.example.com","port":465,"user":"alex","from":"node@example.com","to":"alex@example.com"}}`), &settings); err != nil {
+		t.Fatal(err)
+	}
+	if mail := settings.Email; mail.Host != "smtp.example.com" || mail.Port != 465 || !settings.ByEmail() || mail.Limit() != 100 || mail.Sender("photos") != "node@example.com" || settings.Check() != nil {
+		t.Errorf("%+v", mail)
+	}
+	settings.Email.AppDomain = "home.example.test"
+	if got := settings.Email.Sender("photos"); got != "photos@home.example.test" || settings.Check() != nil {
+		t.Error(got, settings.Check())
 	}
 }

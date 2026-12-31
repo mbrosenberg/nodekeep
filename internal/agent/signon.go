@@ -294,17 +294,6 @@ func (s *service) loadSignOn(ctx context.Context, name string) (*signingApp, err
 	return a, err
 }
 
-// hasManagedSecrets reports whether an app has secrets that Nodekeep keeps for its single
-// sign-on.
-func (s *service) hasManagedSecrets(ctx context.Context, path string) (bool, error) {
-	name := vault.Name(path)
-	if path != vault.App(name) {
-		return false, nil
-	}
-	signOn, _, err := s.Platform.SignOn(ctx, name)
-	return signOn != nil, err
-}
-
 // fileWith returns the Compose file of an app if it works with these secrets.
 func fileWith(app apps.App, values map[string]string) (*apps.File, error) {
 	file, err := apps.Parse(app.Compose)

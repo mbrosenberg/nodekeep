@@ -209,10 +209,7 @@ func (s *service) SignIn(ctx context.Context, req *connect.Request[nodekeepv1.Si
 	}
 	if !device.Known {
 		detail += " Nobody has seen this device before."
-		select {
-		case s.strangers <- struct{}{}:
-		default: // Somebody is about to look already.
-		}
+		s.alarm()
 	}
 	s.record(ctx, user, title, detail)
 	s.Events.Publish(nodekeepv1.Topic_TOPIC_PEOPLE)
