@@ -25,7 +25,7 @@ test('says why a new version did not start, and tries it again', async ({ page }
   await signIn(page, '/apps/photos/configuration')
   await page.getByRole('link', { name: 'Edit compose.yaml' }).click()
   const file = page.getByRole('textbox', { name: 'compose.yaml' })
-  await file.fill((await file.inputValue()).replace(/photos:[\d.]+/, 'photos:2.5.0'))
+  await file.fill((await file.inputValue()).replace(/photos:[\d.]+/, 'photos:2.6.0'))
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Edit Photos', { status: 'failed, went back' })
   const main = page.getByRole('main')
@@ -40,7 +40,7 @@ test('says why a new version did not start, and tries it again', async ({ page }
 
   // The file waits behind the run, with what is not saved yet.
   await ok(page)
-  await expect(file).toHaveValue(/photos:2\.5\.0/)
+  await expect(file).toHaveValue(/photos:2\.6\.0/)
   await page.goForward()
 
   await addAndTryAgain(page, 'Photos', 'Edit Photos')
@@ -60,7 +60,7 @@ test('says why a new app did not start, on a phone', async ({ page }) => {
   await signIn(page, '/apps')
   await page.getByRole('link', { name: 'Add app' }).click()
   await page.getByRole('radio', { name: /^A Compose file/ }).check()
-  await page.getByRole('textbox', { name: 'compose.yaml' }).fill('name: gallery\nservices:\n  web:\n    image: ghcr.io/example/photos:2.5.0\n')
+  await page.getByRole('textbox', { name: 'compose.yaml' }).fill('name: gallery\nservices:\n  web:\n    image: ghcr.io/example/photos:2.6.0\n')
   await page.getByRole('button', { name: 'Continue' }).click()
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Add Gallery', { status: 'failed, went back' })

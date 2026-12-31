@@ -214,9 +214,9 @@ func NewEngine(volumes string) *Engine {
 		return c
 	}
 	e := &Engine{networks: map[string]bool{"nodekeep": false, "nodekeep-secrets": true, "photos-web": false, "recipes-web": false}, drivers: map[string]string{}, execs: map[string]string{}, failures: map[string]Failure{
-		"ghcr.io/example/photos:2.5.0": {
+		"ghcr.io/example/photos:2.6.0": {
 			Needs: "PHOTOS_SECRET_KEY",
-			Says:  []string{"photos 2.5.0 starts", "database: connected to photos-db:5432", "database: 3 changes applied", "error: environment variable PHOTOS_SECRET_KEY is missing", "    at loadConfig (/app/config.js:41)"},
+			Says:  []string{"photos 2.6.0 starts", "database: connected to photos-db:5432", "database: 3 changes applied", "error: environment variable PHOTOS_SECRET_KEY is missing", "    at loadConfig (/app/config.js:41)"},
 		},
 	}, Containers: []*Container{
 		container("traefik", "traefik:v3.8.3", "traefik", "traefik", 62),

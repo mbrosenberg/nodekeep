@@ -15,7 +15,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/test/fake"
 )
 
-const needy = "ghcr.io/example/photos:2.5.0"
+const needy = "ghcr.io/example/photos:2.6.0"
 
 // crash makes a change that fails because of containers, and returns their reports.
 func (b *browser) crash(change *nodekeepv1.Change) (*nodekeepv1.Run, []*nodekeepv1.CrashReport) {
@@ -89,7 +89,7 @@ func TestCrashOfAnUpdate(t *testing.T) {
 	if run.GetSummary() != report.GetReason()+"." || !run.GetCanRetry() {
 		t.Errorf("run = %v", run)
 	}
-	if got := textOf(report); !strings.Contains(got, "photos 2.5.0 starts\n") || !strings.HasSuffix(got, "\nthe container ended with code 1") {
+	if got := textOf(report); !strings.Contains(got, "photos 2.6.0 starts\n") || !strings.HasSuffix(got, "\nthe container ended with code 1") {
 		t.Errorf("lines = %q", got)
 	}
 	var problems []string
