@@ -409,3 +409,45 @@ func TestWorks(t *testing.T) {
 		t.Error("a container that has ended works")
 	}
 }
+
+// TestImageBuiltHere checks that an image has a digest only if a registry can know it.
+func TestImageBuiltHere(t *testing.T) {
+	other := "sha256:" + strings.Repeat("d", 64)
+	for name, test := range map[string]struct {
+		digest, origin string
+		status         int
+		want           []string
+	}{
+		"built here":                  {imageID, `{"Build":[{"Ref":"x"}]}`, http.StatusOK, nil},
+		"built here, and pushed":      {imageID, `{"Build":[{"Ref":"x"}],"Pull":[{"Repository":"ghcr.io/example/photos"}]}`, http.StatusOK, []string{imageID}},
+		"from a registry":             {imageID, `{"Pull":[{"Repository":"ghcr.io/example/photos"}]}`, http.StatusOK, []string{imageID}},
+		"from nobody knows where":     {imageID, `null`, http.StatusOK, []string{imageID}},
+		"an engine that does not say": {imageID, ``, http.StatusBadRequest, []string{imageID}},
+		"another store for images":    {other, `{"Build":[{"Ref":"x"}]}`, http.StatusOK, []string{other}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			client := NewClient(serveEngine(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				fmt.Fprintf(w, `{"Id":%q,"RepoDigests":["ghcr.io/example/photos@%s"]}`, imageID, test.digest)
+			})), hostMB)
+			client.http.Transport = origins{client.http.Transport, test.status, `{"Identity":` + test.origin + `}`}
+			got, err := client.Image(t.Context(), imageID)
+			if err != nil || !slices.Equal(got.Digests, test.want) || len(got.Names) != len(test.want) {
+				t.Errorf("Image() = %+v, %v; want the digests %v", got, err, test.want)
+			}
+		})
+	}
+}
+
+// origins answers for the version of the API that knows where an image comes from.
+type origins struct {
+	http.RoundTripper
+	status int
+	body   string
+}
+
+func (o origins) RoundTrip(r *http.Request) (*http.Response, error) {
+	if !strings.HasPrefix(r.URL.Path, originVersion+"/") {
+		return o.RoundTripper.RoundTrip(r)
+	}
+	return &http.Response{StatusCode: o.status, Body: io.NopCloser(strings.NewReader(o.body)), Request: r}, nil
+}

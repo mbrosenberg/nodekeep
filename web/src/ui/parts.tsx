@@ -9,7 +9,7 @@ import { More } from './more'
 import type { Tab } from './sections'
 import { type Tone, toneTexts } from './tone'
 
-interface PageProps {
+export interface PageProps {
   title: string
   /** What the page is for, in one sentence. */
   text?: string
@@ -107,15 +107,17 @@ export function Difference({ lines }: { lines: string[] }) {
 }
 
 interface SectionProps {
+  /** For links that lead to it. */
+  id?: string
   title: string
   note?: ReactNode
   actions?: ReactNode
   children: ReactNode
 }
 
-export function Section({ title, note, actions, children }: SectionProps) {
+export function Section({ id, title, note, actions, children }: SectionProps) {
   return (
-    <section aria-label={title} className="flex min-w-0 flex-col gap-3">
+    <section id={id} aria-label={title} className="flex min-w-0 flex-col gap-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <h2 className="text-sm">{title}</h2>
         {note && <span className="text-muted">{note}</span>}
@@ -203,8 +205,10 @@ export function LongName({ children, className = '' }: { children: string; class
 export interface Column<T> {
   title: string
   cell: (row: T) => ReactNode
-  /** Leaves the column out on a phone. */
-  wide?: boolean
+  /** Leaves the column out on a phone, or on everything but a large screen. */
+  wide?: boolean | 'very'
+  /** Gives it a line of its own on a phone, below the buttons. */
+  below?: boolean
 }
 
 interface TableProps<T> {
@@ -224,7 +228,7 @@ export function Table<T>({ label, columns, rows, rowKey, empty }: TableProps<T>)
   const [length, setLength] = useState(pageLength)
   if (rows.length === 0) return <Empty>{empty}</Empty>
   // On a phone, a row with buttons gets a second line for them and for what is not its name.
-  const first = `max-md:min-w-0 max-md:flex-1 max-md:basis-40 ${columns.filter((column) => !column.wide).length > 2 ? 'max-md:group-has-[[data-buttons]_:is(a,button)]/row:basis-full' : ''}`
+  const first = `max-md:min-w-0 max-md:flex-1 max-md:basis-40 ${columns.filter((column) => !column.wide && !column.below).length > 2 ? 'max-md:group-has-[[data-buttons]_:is(a,button)]/row:basis-full' : ''}`
   return (
     <>
       <div className="card overflow-x-auto!">
@@ -232,7 +236,7 @@ export function Table<T>({ label, columns, rows, rowKey, empty }: TableProps<T>)
           <thead className="max-md:hidden">
             <tr className="bg-raised text-muted text-left text-xs">
               {columns.map((column) => (
-                <th key={column.title} scope="col" className="px-3.5 py-2 font-medium">
+                <th key={column.title} scope="col" className={`px-3.5 py-2 font-medium ${column.wide === 'very' ? 'max-2xl:hidden' : ''}`}>
                   {column.title || <span className="sr-only">Actions</span>}
                 </th>
               ))}
@@ -248,7 +252,7 @@ export function Table<T>({ label, columns, rows, rowKey, empty }: TableProps<T>)
                       key={column.title}
                       scope={index === 0 ? 'row' : undefined}
                       data-buttons={column.title === '' || undefined}
-                      className={`text-left align-middle font-normal md:px-3.5 md:py-2 ${index === 0 ? first : ''} ${column.title === '' ? 'max-md:empty:hidden max-md:has-[a,button]:ml-auto' : ''} ${column.wide ? 'max-md:hidden' : ''}`}
+                      className={`text-left align-middle font-normal md:px-3.5 md:py-2 ${index === 0 ? first : ''} ${column.title === '' ? 'max-md:empty:hidden max-md:has-[a,button]:ml-auto' : ''} ${column.below ? 'max-md:order-last max-md:basis-full max-md:empty:hidden' : ''} ${column.wide === 'very' ? 'max-2xl:hidden' : column.wide ? 'max-md:hidden' : ''}`}
                     >
                       {column.cell(row)}
                     </Cell>

@@ -181,10 +181,14 @@ The limit makes it harder for an app that somebody has broken into to send data 
 
 ## Update an app
 
-Every hour, the job "New versions" under Automation asks the registries whether there is a newer image. If there is, the app says so, and `Update` installs it. `Check` looks at once. The same goes for the services under Platform.
+Every hour, the job "New versions" under Automation asks the registries whether there is a newer image. The column **Newest version** says what they answer and when, and `Update` installs what is new. `Check` looks at once. The same goes for the services under Platform.
 
 - **An image with a version**, such as `ghcr.io/example/photos:2.4.1`, gets the newest one with the same first number. If there is none, Nodekeep offers the next first number too, and says that you should read its notes before. It never does that for a database, and never together with a smaller update of another container.
 - **An image with a name that moves**, such as `latest`, gets what this name stands for now.
+
+A version of a database with another first number is only a note. The data of PostgreSQL never fits it. For other databases, read its release notes before you change to it.
+
+If the version is a variable with a default or a value, such as `photos:${VERSION:-2.4.1}`, `Update` changes it where it stands: in the Compose file, or in Secrets. If it is not clear which variable that is, or if something else uses it too, Nodekeep changes nothing and says so. Change it yourself then.
 
 `Update all` does it for all apps, or all services, in one run. It leaves out versions with a new first number, versions in doubt, and apps that you have stopped. An app that Nodekeep cannot update stays as it is, and the log says why. If a new version does not work, all of them get their old version back.
 
@@ -193,6 +197,26 @@ Nodekeep links the release notes of a new version if the image says where its co
 Many images carry a signature of [Sigstore](https://www.sigstore.dev), which says from which repository they come. Nodekeep checks it, and Security names who has signed the image that runs. If nobody of them has signed a new version, it may be from somebody who has broken into the registry. Nodekeep then warns you, and neither `Update`, `Update all`, nor a job installs it. `Show` says who has signed what, and you can still install the version there. The first signature that Nodekeep sees for an image counts as the right one, so it cannot notice what was wrong before.
 
 If the new version does not work, the old one comes back. `Undo` and the page Versions of the app bring it back later, but not the data that the new version has changed. If the power fails during an update, the app starts with the old version again, together with the node.
+
+### Which versions Nodekeep can compare
+
+These tags name a version:
+
+| Tag | Example | The next one |
+| --- | --- | --- |
+| Numbers | `2.4.1`, `v3`, `5.21.2.9` | `2.5.0`, `v4`, `5.21.3.1` |
+| Numbers with a variant | `17.4-alpine` | `17.5-alpine` |
+| Numbers with a build | `4.0.10.2544-ls260` | `4.0.11.2620-ls262` |
+| Dates | `2026.1.15`, `20260115`, `RELEASE.2025-09-07T16-13-09Z` | a later day |
+| Something in front | `version-2.4.1`, `release-2.4.1` | `version-2.5.0`, `release-2.5.0` |
+
+Nodekeep only offers a tag of the same form, with the same variant. So `17.4-alpine` never becomes `17.5`, and `17` becomes `18`, not `18.1`. It never offers a test version, such as a `beta`, an `rc`, or a `nightly`. If it is in doubt, it offers nothing.
+
+If it does not know the newest version, it says that too, and leads to what helps:
+
+- **Cannot compare** means that the tag names no version, such as `nightly` or `main`, that the newer versions have another form, or that the image names a digest for which its tag no longer stands. `Change` shows the tags of the registry, with the newest version at the top, and without those for another processor. The one that you choose is an update like any other.
+- **Not checked since** means that the registry gives no answer about the image. If GitHub refuses the token for images, or does not show the image, `Change` leads to the tokens under Settings. A registry that is silent, or that takes no more requests, shows up after a day. Until then, the last answer counts, and you see when that was.
+- **Built on this node** means that no registry has the image. Build it again to update it.
 
 ### A new Compose file in the repository
 

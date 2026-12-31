@@ -7,10 +7,11 @@ import { bytes, count, when } from '../ui/format'
 import { Icon } from '../ui/icons'
 import { LiveLog } from '../ui/live-log'
 import { Facts, Lines, Load, LongName, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
+import { pathOf } from './container-path'
 import { runs, stateOf } from './container-state'
 import { Power } from './power'
 import { PlaceRisk } from './severity'
-import { NewerVersion, UpdateButton } from './update'
+import { ChangeVersion, NewestVersion, UpdateButton } from './update'
 import { Usage } from './usage'
 
 type Shown = GetContainerResponse & { container: NonNullable<GetContainerResponse['container']> }
@@ -29,18 +30,13 @@ function ContainerPage({ children }: { children: (shown: Shown) => ReactNode }) 
   return (
     <Load from={details}>
       {(shown) => {
-        const { container, workload, workloadTitle, platform, canStop } = shown
+        const { container, workload, platform, canStop } = shown
         const state = stateOf(container)
-        const app = workload && !platform
         const power = { single: true, subject: name, workload, containers: [container], canStop }
         return (
           <Page
             title={name}
-            path={
-              app
-                ? [{ title: 'Apps', link: { to: '/apps' } }, { title: workloadTitle, link: { to: '/apps/$name', params: { name: workload } } }]
-                : [platform ? { title: 'Platform', link: { to: '/platform' } } : { title: 'Docker', link: { to: '/docker/unmanaged' } }]
-            }
+            path={pathOf(shown)}
             status={<Status tone={state.tone}>{state.text}</Status>}
             text={container.image}
             actions={
@@ -119,7 +115,8 @@ function Overview({ shown }: { shown: Shown }) {
         <Section title="Runtime">
           <Facts
             facts={[
-              ['Image', <span key="image"><LongName>{container.image}</LongName><span className="text-muted block font-mono text-xs">{shown.imageDigest.slice(0, 19)}</span><NewerVersion container={container.name} /></span>],
+              ['Image', <span key="image"><LongName>{container.image}</LongName><span className="text-muted block font-mono text-xs">{shown.imageDigest.slice(0, 19)}</span></span>],
+              ...(workload ? [['Newest version', <span key="version" className="flex flex-wrap items-center justify-between gap-3"><NewestVersion container={container.name} /><ChangeVersion container={container.name} /></span>] as [string, ReactNode]] : []),
               ['Vulnerabilities', <PlaceRisk key="vulnerabilities" name={container.name} where={`container/${container.name}`} />],
               ['Started', shown.startTime ? when(shown.startTime) : 'Never'],
               ['Restarts', String(shown.restarts)],

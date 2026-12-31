@@ -8,7 +8,7 @@ import { stateOf, stateOfAll } from './container-state'
 import { Memory } from './memory'
 import { Power } from './power'
 import { PlaceRisk } from './severity'
-import { CheckVersions, NewerVersion, UpdateAll, UpdateButton } from './update'
+import { ChangeVersion, CheckVersions, NewestVersion, UpdateAll, UpdateButton } from './update'
 import { useWorkloads } from './use-workloads'
 
 interface Row {
@@ -23,6 +23,9 @@ const rowsOf = (workloads: Workload[]): Row[] =>
     { workload },
     ...(workload.containers.length > 1 ? workload.containers.map((container) => ({ workload, container })) : []),
   ])
+
+/** The container whose version a row shows. A workload with several has none of its own. */
+const onlyOf = ({ workload, container }: Row) => (container ?? (workload.containers.length === 1 ? workload.containers[0] : undefined))?.name
 
 const containersOf = (row: Row) => (row.container ? [row.container] : row.workload.containers)
 
@@ -45,26 +48,32 @@ function Name({ workload }: { workload: Workload }) {
   )
 }
 
+/** What a service does, the image of an app, or how many containers it has. */
+function About({ workload: { description, containers, routes } }: { workload: Workload }) {
+  if (description) return description
+  if (containers.length === 1) return <LongName>{containers[0]?.image ?? ''}</LongName>
+  return (
+    <>
+      {routes[0] && <LongName>{`${routes[0].host}, `}</LongName>}
+      <span className="whitespace-nowrap">{count(containers.length, 'container')}</span>
+    </>
+  )
+}
+
 const columns = (kind: string): Column<Row>[] => [
   {
     title: kind,
     cell: ({ workload, container }) =>
       container ? (
         <span className="block md:pl-6">
-          <ContainerName managed container={container} />
+          <ContainerName container={container} />
         </span>
       ) : (
         <span className="block">
           <Name workload={workload} />
           <span className="text-muted block">
-            {workload.description || (
-              <>
-                {workload.routes[0] && <LongName>{`${workload.routes[0].host}, `}</LongName>}
-                <span className="whitespace-nowrap">{count(workload.containers.length, 'container')}</span>
-              </>
-            )}
+            <About workload={workload} />
           </span>
-          {workload.containers.length === 1 && <NewerVersion container={workload.containers[0]?.name ?? ''} />}
           {workload.sourceChanged && (
             <Link to="/apps/$name/compose" params={{ name: workload.name }} search={{ repository: true }} className="link text-primary font-sans">
               compose.yaml has changed in its repository
@@ -84,15 +93,25 @@ const columns = (kind: string): Column<Row>[] => [
     title: 'Vulnerabilities',
     cell: (row) => <PlaceRisk brief name={row.container?.name ?? row.workload.title} where={row.container ? `container/${row.container.name}` : `app/${row.workload.name}`} />,
   },
-  { title: 'CPU', wide: true, cell: (row) => <span className="whitespace-nowrap">{sum(containersOf(row).map((container) => container.cpuPercent)).toFixed(1)} %</span> },
-  { title: 'Memory', wide: true, cell: (row) => <Memory containers={containersOf(row)} name={row.container?.name ?? row.workload.title} /> },
+  {
+    title: 'Newest version',
+    below: true,
+    cell: (row) => {
+      const only = onlyOf(row)
+      return only && <NewestVersion container={only} />
+    },
+  },
+  { title: 'CPU', wide: 'very', cell: (row) => <span className="whitespace-nowrap">{sum(containersOf(row).map((container) => container.cpuPercent)).toFixed(1)} %</span> },
+  { title: 'Memory', wide: 'very', cell: (row) => <Memory containers={containersOf(row)} name={row.container?.name ?? row.workload.title} /> },
   {
     title: '',
     cell: (row) => {
       const { workload, container } = row
+      const only = onlyOf(row)
       return (
         <Actions>
-          {!container && <UpdateButton quiet subject={workload.title} workload={workload.name} containers={workload.containers.map(({ name }) => name)} />}
+          {only && <ChangeVersion container={only} />}
+          {!container && <UpdateButton subject={workload.title} workload={workload.name} containers={workload.containers.map(({ name }) => name)} />}
           <Power
             compact
             single={container !== undefined}

@@ -101,6 +101,7 @@ type target struct {
 	risk, patchedRisk int32
 	update            *patch // to a newer version of the image, or nil
 	signers           []string
+	versions          versionCheck
 }
 
 // name is what the user calls it, also after a new version with the same tag.
@@ -338,14 +339,18 @@ func titleOfImage(image *target) string {
 	}
 	var titles []string
 	for _, w := range image.workloads {
-		title := w.title
-		// The other images of the app have patches of their own.
-		if name := readImage(image.image).Base(); name != w.name && slices.ContainsFunc(w.containers, func(c docker.Container) bool { return c.Image != image.image }) {
-			title += " (" + name + ")"
-		}
-		titles = append(titles, title)
+		titles = append(titles, titleIn(image, w))
 	}
 	return strings.Join(titles, ", ")
+}
+
+// titleIn says what an image is for in one app or service.
+func titleIn(image *target, w workload) string {
+	// The other images of the app have patches of their own.
+	if name := readImage(image.image).Base(); name != w.name && slices.ContainsFunc(w.containers, func(c docker.Container) bool { return c.Image != image.image }) {
+		return w.title + " (" + name + ")"
+	}
+	return w.title
 }
 
 // readImage reads the name of an image that runs, so it is a valid one.
@@ -401,6 +406,9 @@ func (s *service) security(ctx context.Context) (*securityView, error) {
 			return nil, err
 		}
 		if target.signers, err = store.OptionalFact[[]string](ctx, s.Store, factSigners, target.fact()); err != nil {
+			return nil, err
+		}
+		if target.versions, err = store.OptionalFact[versionCheck](ctx, s.Store, factVersions, target.image); err != nil {
 			return nil, err
 		}
 		newer[target] = image
@@ -746,6 +754,9 @@ func (t *target) proto() *nodekeepv1.ScanTarget {
 	}
 	if t.update != nil {
 		result.Update = t.update.proto()
+	}
+	if t.canUpdate() {
+		result.VersionCheck = t.versions.proto(t.image)
 	}
 	return result
 }

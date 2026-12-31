@@ -1,9 +1,11 @@
 package apps
 
 import (
+	"cmp"
 	"slices"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/registry"
+	"github.com/mbrosenberg/nodekeep/internal/text"
 )
 
 // Database is a kind of program that keeps data for the other containers of an app.
@@ -39,6 +41,21 @@ var databases = []*Database{
 	{Passwords: []string{"MYSQL_PASSWORD", "MYSQL_ROOT_PASSWORD", "MARIADB_PASSWORD", "MARIADB_ROOT_PASSWORD"}, Dump: dumpMariaDB, images: []string{"mariadb", "mysql"}},
 	{Passwords: []string{"MONGO_INITDB_ROOT_PASSWORD"}, images: []string{"mongo", "mongodb"}},
 	{images: []string{"redis", "valkey", "memcached", "rabbitmq", "elasticsearch"}},
+}
+
+// titles are the names of the databases as people write them.
+var titles = map[string]string{
+	"postgres": "PostgreSQL", "postgresql": "PostgreSQL", "postgis": "PostGIS", "timescaledb": "TimescaleDB", "mariadb": "MariaDB", "mysql": "MySQL",
+	"mongo": "MongoDB", "mongodb": "MongoDB", "redis": "Redis", "valkey": "Valkey", "rabbitmq": "RabbitMQ",
+}
+
+// DatabaseTitle returns the name of the database in an image.
+func DatabaseTitle(image string) string {
+	r, err := registry.Parse(image)
+	if err != nil {
+		return image
+	}
+	return cmp.Or(titles[r.Base()], text.Capitalize(r.Base()))
 }
 
 // databaseOf tells a database by its image. Other programs have the same variables, for

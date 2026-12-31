@@ -70,6 +70,10 @@ service NodekeepService {
   rpc ListAppVersions(ListAppVersionsRequest) returns (ListAppVersionsResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
+  // ListImageTags returns the versions of an image of an app that somebody can choose.
+  rpc ListImageTags(ListImageTagsRequest) returns (ListImageTagsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // ListRepositories returns the repositories on GitHub that Nodekeep can read.
   rpc ListRepositories(ListRepositoriesRequest) returns (ListRepositoriesResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;

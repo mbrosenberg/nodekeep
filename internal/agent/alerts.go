@@ -132,7 +132,7 @@ func (s *service) newSignIns(ctx context.Context, known *toldSecurity) ([]news, 
 		if len(lines) > 1 {
 			title, advice = text.Count(len(lines), "", "new sign-ins for "), "\nNot you? Sign them out."
 		}
-		found = append(found, securityMessage(title+fresh[person][0].Name, named(lines)+advice, "/people/"+person, func() {
+		found = append(found, securityMessage(title+fresh[person][0].Name, namedLines(lines)+advice, "/people/"+person, func() {
 			known.SignIns[person] = toldSignIns{now[person].Last, time.Now()}
 		}))
 	}
@@ -226,7 +226,7 @@ func (s *service) newAttackers(ctx context.Context, known *toldSecurity) ([]news
 	if len(lines) == 0 {
 		return nil, nil
 	}
-	return []news{securityMessage("Blocked "+text.Count(len(lines), "attacker", "attackers"), named(lines), "/firewall", learn)}, nil
+	return []news{securityMessage("Blocked "+text.Count(len(lines), "attacker", "attackers"), namedLines(lines), "/firewall", learn)}, nil
 }
 
 // newTunnels returns the addresses for home that a tunnel leads to.

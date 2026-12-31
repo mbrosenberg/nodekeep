@@ -396,14 +396,14 @@ func TestUpdateAllLeavesSomeOut(t *testing.T) {
 		image.Tags = append(image.Tags, tag)
 		s.Internet.Images["ghcr.io/example/"+name] = image
 	}
-	b.must(addApp(&nodekeepv1.AddApp{Name: "links", Compose: "services:\n  web:\n    image: ghcr.io/example/links:${VERSION:-1.0.0}\n"}))
+	b.must(addApp(&nodekeepv1.AddApp{Name: "links", Compose: "services:\n  web:\n    image: ghcr.io/example/links:${VERSION}\n    environment:\n      VERSION: ${VERSION}\n", Values: []*nodekeepv1.SecretValue{{Name: "VERSION", Value: "1.0.0"}}}))
 	b.scan(&nodekeepv1.Scan{VersionsOnly: true})
 	b.must(stop("recipes", ""))
 	if got := b.refused(updateAll("recipes")); !strings.Contains(got, "Nothing would change") {
 		t.Errorf("a stopped app: %s", got)
 	}
-	if got := b.refused(updateAll("links")); !strings.Contains(got, "variables") {
-		t.Errorf("an app that makes its image of variables: %s", got)
+	if got := b.refused(updateAll("links")); !strings.Contains(got, "not clear") {
+		t.Errorf("an app that uses its version somewhere else too: %s", got)
 	}
 	run, lines := b.apply(updateAll("links", "photos", "recipes"))
 	if run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED || run.GetTitle() != "Update Photos" || !strings.Contains(run.GetSummary(), "could not update Links") {
