@@ -2,3 +2,6 @@ title: Uptime Kuma
 text: Tells you when a website or a service does not answer.
 port: 3001
 first: Open it, and make the account of the administrator.
+email:
+  text: Messages about what does not answer.
+  where: In Uptime Kuma, add a notification of the type Email (SMTP) under Settings, Notifications, with “None / STARTTLS” for the security.

@@ -43,6 +43,19 @@ type Template struct {
 	Limits string
 	// First says what to do in the app after its first start.
 	First string
+	// Email is missing if the app never sends emails.
+	Email *Email
+}
+
+// Email is how an app sends emails.
+type Email struct {
+	// Text says in a sentence what it sends.
+	Text string
+	// Variables are what each service needs, with the placeholders of [platform.EmailAccess].
+	Variables map[string]map[string]string
+	// Where says in a sentence where somebody enters the values in the app, if they cannot be
+	// variables.
+	Where string
 }
 
 // All returns the templates by title.

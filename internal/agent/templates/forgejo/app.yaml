@@ -5,3 +5,14 @@ app_signs_in: true
 callbacks: [/user/oauth2/Nodekeep/callback]
 limits: Git reaches it over HTTPS only, and not over SSH.
 first: For Git, make an access token in your settings there, and use it as the password.
+email:
+  text: News about issues, pull requests, and releases.
+  variables:
+    forgejo:
+      FORGEJO__mailer__ENABLED: "true"
+      FORGEJO__mailer__PROTOCOL: smtp
+      FORGEJO__mailer__SMTP_ADDR: ${EMAIL_HOST}
+      FORGEJO__mailer__SMTP_PORT: ${EMAIL_PORT}
+      FORGEJO__mailer__USER: ${EMAIL_USER}
+      FORGEJO__mailer__PASSWD: ${EMAIL_PASSWORD}
+      FORGEJO__mailer__FROM: Forgejo <${EMAIL_FROM}>
