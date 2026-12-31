@@ -68,8 +68,11 @@ const steps: Record<StepStatus, { icon: IconName; text: string; className: strin
   [StepStatus.UNDONE]: { icon: 'backups', text: 'taken back', className: 'text-medium' },
 }
 
-/** A step that takes the others back is no part of the change. */
-const lookOf = (step: RunStep) => (step.goesBack && step.status === StepStatus.DONE ? { ...steps[step.status], icon: 'undo' as const, className: 'text-muted' } : steps[step.status])
+function lookOf(step: RunStep, running: boolean) {
+  const look = steps[step.status]
+  if (step.goesBack && step.status === StepStatus.DONE) return { ...look, icon: 'undo' as const, className: 'text-muted' }
+  return step.status === StepStatus.PENDING && !running ? { ...look, text: 'not done' } : look
+}
 
 const wentBack = (run: Run) => run.steps.some((step) => step.goesBack && step.status === StepStatus.DONE)
 
@@ -229,7 +232,7 @@ export function RunPage() {
           <Section title="Steps">
             <ol aria-live="polite" className="card flex flex-col gap-3 px-4 py-4">
               {run.steps.map((step, index) => {
-                const { icon, text, className } = lookOf(step)
+                const { icon, text, className } = lookOf(step, running)
                 return (
                   <li key={index} className="flex gap-3">
                     <span className={`flex size-6 flex-none items-center justify-center rounded-full border-[1.5px] ${className}`}>

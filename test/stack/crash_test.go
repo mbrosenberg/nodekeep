@@ -2,6 +2,7 @@ package stack
 
 import (
 	"encoding/base64"
+	"errors"
 	"net/url"
 	"runtime"
 	"slices"
@@ -142,7 +143,9 @@ func TestCrashOfANewApp(t *testing.T) {
 		t.Fatalf("reports = %v", reports)
 	}
 	secrets, err := b.api.ListSecrets(t.Context(), connect.NewRequest(&nodekeepv1.ListSecretsRequest{}))
-	if err != nil || !slices.ContainsFunc(secrets.Msg.GetOwners(), func(owner *nodekeepv1.SecretOwner) bool { return owner.GetPath() == "apps/gallery" && owner.GetTitle() == "Gallery" }) {
+	if err != nil || !slices.ContainsFunc(secrets.Msg.GetOwners(), func(owner *nodekeepv1.SecretOwner) bool {
+		return owner.GetPath() == "apps/gallery" && owner.GetTitle() == "Gallery"
+	}) {
 		t.Errorf("owners = %v, %v", secrets, err)
 	}
 	b.refused(setSecret("apps/gallery", "OTHER", "x"))
@@ -279,5 +282,35 @@ func TestCrashIsForAdministrators(t *testing.T) {
 	stream, err := sam.api.StreamRun(t.Context(), connect.NewRequest(&nodekeepv1.StreamRunRequest{RunId: run.GetId()}))
 	if err == nil && stream.Receive() {
 		t.Errorf("somebody without rights sees %v", stream.Msg())
+	}
+}
+
+// The power fails while Nodekeep asks why the container did not start. The app comes back all the
+// same.
+func TestCrashIsInterrupted(t *testing.T) {
+	s, b := admin(t)
+	id := b.killDuring(editPhotos(b, needy), after(before("docker", "/logs")))
+	b.restart(nil)
+	b.repaired(id)
+	if web := s.Engine.Find("photos-web"); web.Image != "ghcr.io/example/photos:2.4.0" || !web.Running {
+		t.Errorf("container = %+v", web)
+	}
+	if run, _ := b.reports(id); run.GetCanRetry() {
+		t.Errorf("run = %v", run)
+	}
+}
+
+// Without an answer of Docker about the container, the run has the error of before, and goes back.
+func TestCrashWithoutDocker(t *testing.T) {
+	s, b := admin(t)
+	s.life.onEvent(func(event string) error {
+		if strings.HasPrefix(event, "docker") && strings.Contains(event, "/logs") {
+			return errors.New("no answer")
+		}
+		return nil
+	})
+	run, _ := b.crash(editPhotos(b, needy))
+	if got := s.Engine.Find("photos-web").Image; got != "ghcr.io/example/photos:2.4.0" || !strings.Contains(run.GetSummary(), "ended with code 1") {
+		t.Errorf("image = %s, run = %v", got, run)
 	}
 }
