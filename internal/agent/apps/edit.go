@@ -560,6 +560,23 @@ func (f *File) References() []Reference {
 	return distinct(nodes...)
 }
 
+// waiting returns the networks with a variable in their addresses that has no value.
+func (f *File) waiting(values map[string]string) ([]string, error) {
+	var file struct{ Networks map[string]yaml.Node }
+	if err := f.root.Decode(&file); err != nil {
+		return nil, fault.New(strings.TrimPrefix(err.Error(), "yaml: "))
+	}
+	// A default does not count if another place needs the value.
+	missing := Missing(f, values)
+	var names []string
+	for name, network := range file.Networks {
+		if slices.ContainsFunc(distinct(value(value(&network, "ipam"), "config")), func(r Reference) bool { return slices.Contains(missing, r.Name) }) {
+			names = append(names, name)
+		}
+	}
+	return names, nil
+}
+
 // shared are the parts of a file whose items services use by name.
 var shared = []string{"configs", "secrets"}
 

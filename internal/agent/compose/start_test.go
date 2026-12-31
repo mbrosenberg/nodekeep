@@ -274,3 +274,73 @@ services:
 		t.Errorf("the services are %v", started)
 	}
 }
+
+// TestEnvironmentStaysOutOfFiles has a stack with values that only one service may have. They must
+// not get into .env, which another service can read, nor to whatever Compose fills in at the start.
+func TestEnvironmentStaysOutOfFiles(t *testing.T) {
+	if exec.Command("docker", "compose", "version").Run() != nil {
+		t.Skip("Docker Compose is not installed")
+	}
+	t.Setenv("HTTPS_PROXY", "http://alex:hunter22@proxy.example.com")
+	stack := Stack{Name: "photos", Files: map[string]string{
+		FileName:     "services: {web: {image: 'a:1', environment: {P: '${HTTPS_PROXY:-none}'}}, db: {image: 'b:1', env_file: .env, environment: [HTTPS_PROXY]}}",
+		OverrideName: `{"services": {"web": {"environment": {"ROLE": "${ROLE}"}}}}`,
+	}, Values: map[string]string{"KEY": "secret", "ROLE": "of the app"}, Environment: map[string]string{"ROLE": "role-secret"}}
+	type project struct {
+		Services map[string]struct{ Environment map[string]*string }
+	}
+	expect := func(data []byte) {
+		t.Helper()
+		var file project
+		if err := json.Unmarshal(data, &file); err != nil {
+			t.Fatal(err)
+		}
+		web, db := file.Services["web"].Environment, file.Services["db"].Environment
+		if web["ROLE"] == nil || *web["ROLE"] != "role-secret" || web["P"] == nil || *web["P"] != "none" {
+			t.Errorf("web has %s", data)
+		}
+		if db["ROLE"] == nil || *db["ROLE"] != "of the app" || db["KEY"] == nil || db["HTTPS_PROXY"] != nil {
+			t.Errorf("db has %s", data)
+		}
+	}
+	for _, checked := range []bool{true, false} {
+		c, started := newCompose(t), false
+		c.Runner = starter{func(run command.Command) error {
+			if slices.Contains(run.Args, "down") {
+				if !run.NoProxy {
+					t.Errorf("the end is %+v", run)
+				}
+				return nil
+			}
+			started = true
+			values, err := os.ReadFile(filepath.Join(c.Path("photos"), ".env"))
+			if err != nil || strings.Contains(string(values), "role-secret") {
+				t.Errorf(".env = %q, %v", values, err)
+			}
+			// What the check has seen is complete.
+			if slices.Contains(run.Env, "ROLE=role-secret") == checked {
+				t.Errorf("checked: %t, and the start has %q", checked, run.Env)
+			}
+			if !run.NoProxy || !slices.Contains(run.Secrets, "role-secret") || !slices.Contains(run.Secrets, "secret") {
+				t.Errorf("the start is %+v", run)
+			}
+			return nil
+		}}
+		var check Check
+		if checked {
+			check = func(data []byte) error { expect(data); return nil }
+		}
+		if err := c.Up(t.Context(), stack, check, func(string) {}); err != nil || !started {
+			t.Errorf("Up() = %v, and it has started: %t", err, started)
+		}
+		if err := c.Down(t.Context(), "photos", false, func(string) {}); err != nil {
+			t.Error(err)
+		}
+		c.Runner = command.Host{}
+		data, err := c.Resolve(t.Context(), stack)
+		if err != nil {
+			t.Fatal(err)
+		}
+		expect(data)
+	}
+}

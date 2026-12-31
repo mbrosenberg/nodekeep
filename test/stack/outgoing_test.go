@@ -52,6 +52,25 @@ func has(texts []string, part string) bool {
 	return slices.ContainsFunc(texts, func(text string) bool { return strings.Contains(text, part) })
 }
 
+// TestLimitWithHomeNetwork has an app of which one container is directly in the home network.
+func TestLimitWithHomeNetwork(t *testing.T) {
+	_, b := admin(t)
+	const home = "networks: {home: {driver: macvlan, driver_opts: {parent: eth0}}}\n"
+	b.must(editApp(b.app("recipes"), recipesFile+"  dns: {image: 'example/dns:1.0', mem_limit: 1m, networks: [home]}\n"+home))
+	plan := b.plan(setOutgoing("recipes", nothing))
+	if about := slices.DeleteFunc(slices.Clone(plan.GetWarnings()), func(text string) bool { return !strings.Contains(text, "network") }); !slices.Equal(about, []string{
+		"The network recipes_home is directly in the home network. Containers there still connect to everything.",
+	}) {
+		t.Errorf("warnings = %q", plan.GetWarnings())
+	}
+
+	// Nothing is left of the limit if all containers are there.
+	b.must(editApp(b.app("recipes"), recipesFile+"    networks: [home]\n"+home))
+	if reason := b.refused(setOutgoing("recipes", nothing)); !strings.Contains(reason, "directly in the home network") || strings.Contains(reason, "network_mode") {
+		t.Errorf("refused: %s", reason)
+	}
+}
+
 func TestOutgoing(t *testing.T) {
 	s, b := admin(t)
 	maps := &nodekeepv1.Destination{To: "*.example.com", Ports: "443", Protocol: nodekeepv1.PortProtocol_PORT_PROTOCOL_TCP}

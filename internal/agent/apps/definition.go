@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -14,9 +15,11 @@ import (
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
+	"github.com/mbrosenberg/nodekeep/internal/agent/homenet"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/registry"
+	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
 )
 
 // Service is one container of an app, as Compose understands it.
@@ -159,6 +162,7 @@ type resolved struct {
 		PID         string            `json:"pid"`
 		IPC         string            `json:"ipc"`
 		UserNS      string            `json:"userns_mode"`
+		Cgroup      string            `json:"cgroup"`
 		VolumesFrom []string          `json:"volumes_from"`
 		Provider    json.RawMessage   `json:"provider"`
 		APISocket   bool              `json:"use_api_socket"`
@@ -170,10 +174,8 @@ type resolved struct {
 			Condition string `json:"condition"`
 		} `json:"depends_on"`
 	} `json:"services"`
-	Networks map[string]struct {
-		Name string `json:"name"`
-	} `json:"networks"`
-	Volumes map[string]struct {
+	Networks map[string]network `json:"networks"`
+	Volumes  map[string]struct {
 		Name       string            `json:"name"`
 		External   bool              `json:"external"`
 		Driver     string            `json:"driver"`
@@ -183,9 +185,64 @@ type resolved struct {
 	Secrets map[string]origin `json:"secrets"`
 }
 
+// network is a network of an app.
+type network struct {
+	Name       string            `json:"name"`
+	Driver     string            `json:"driver"`
+	DriverOpts map[string]string `json:"driver_opts"`
+	IPAM       struct {
+		Config []struct {
+			Subnet string `json:"subnet"`
+		} `json:"config"`
+	} `json:"ipam"`
+}
+
+// bridged reports whether the node is between the network and all others. Docker takes this driver
+// if the file names none.
+func (n network) bridged() bool { return n.Driver == "" || n.Driver == "bridge" }
+
+// Options of the driver for bridges with which a network gets another interface than its own.
+const (
+	bridgeName    = "com.docker.network.bridge.name"
+	defaultBridge = "com.docker.network.bridge.default_bridge"
+)
+
+// check returns why an app must not have the network. local returns those of the node itself. waiting
+// tells that a variable in the addresses has no value yet.
+func (n network) check(local func() []netip.Prefix, waiting bool) error {
+	// The firewall knows a network by its interface. Docker would take one that exists already, or
+	// one with a name that the rules cannot have, and then no limit holds.
+	if _, ok := n.DriverOpts[bridgeName]; ok {
+		return fault.New("must have an interface of its own; leave out " + bridgeName)
+	}
+	if value, ok := n.DriverOpts[defaultBridge]; ok && value != "false" {
+		return fault.New("must have an interface of its own; leave out " + defaultBridge)
+	}
+	if !n.bridged() || waiting {
+		return nil
+	}
+	for _, config := range n.IPAM.Config {
+		if config.Subnet == "" {
+			continue // Docker chooses one.
+		}
+		// The node sends whatever is for these addresses to the app, also from its own programs.
+		subnet, err := netip.ParsePrefix(config.Subnet)
+		if err != nil || !homenet.Private(subnet) {
+			return fault.Newf("must not have the addresses %s, which are not private; take some within 172.16.0.0/12, or leave the choice to Docker", config.Subnet)
+		}
+		for _, own := range local() {
+			if own.Overlaps(subnet) {
+				return fault.Newf("must not have the addresses %s, because the node is in the network %s; take others, or leave the choice to Docker", config.Subnet, own.Masked())
+			}
+		}
+	}
+	return nil
+}
+
 // origin is where a config or a secret comes from.
 type origin struct {
-	File string `json:"file"`
+	File        string `json:"file"`
+	Environment string `json:"environment"`
 }
 
 // hook is a program that Compose runs in a container.
@@ -206,9 +263,10 @@ func containerName(app, service string) string {
 
 // define reads what Compose has made of a file. It refuses what would let the app take
 // over Nodekeep, and warns of what gives it power over the node. dir is the directory of
-// the app, and protected are those that no app may see. given are networks of Nodekeep, and names
-// in them, that a service has from Nodekeep itself.
-func define(app string, data []byte, dir string, protected []string, given map[string][]string) (Definition, error) {
+// the app, and protected are those that no app may see. local returns the networks of the node.
+// waiting are the networks of the file with a variable in their addresses that has no value. given are
+// networks of Nodekeep, and names in them, that a service has from Nodekeep itself.
+func define(app string, data []byte, dir string, protected []string, local func() []netip.Prefix, waiting []string, given map[string][]string) (Definition, error) {
 	var file resolved
 	// Compose escapes the dollar signs of its answer, so that it can read it again.
 	data = bytes.ReplaceAll(data, []byte("$$"), []byte("$"))
@@ -232,11 +290,21 @@ func define(app string, data []byte, dir string, protected []string, given map[s
 			d.Shared = append(d.Shared, name)
 			d.Warnings = append(d.Warnings, "It joins the network "+name+", so other containers there can reach it.")
 		}
+		if err := file.Networks[key].check(local, slices.Contains(waiting, key)); err != nil {
+			d.refuse(fault.Newf("the network %s %w", key, err))
+		}
+		if !file.Networks[key].bridged() {
+			d.Warnings = append(d.Warnings, "The network "+key+" uses the driver "+file.Networks[key].Driver+". Its containers are directly in the home network, past the firewall, the limit of the app, and the sign-in.")
+		}
 	}
 	for _, kind := range []map[string]origin{file.Configs, file.Secrets} {
 		for _, name := range slices.Sorted(maps.Keys(kind)) {
 			if kind[name].File != "" {
 				return Definition{}, fault.Newf("%s comes from a file, but an app is one file; use content or environment", name)
+			}
+			// Compose reads the variable at the start only, so its value is not in data.
+			if variable := kind[name].Environment; variable == vault.RoleID || variable == vault.SecretID {
+				d.refuse(fault.Newf("%s must not have %s, which only the services with access to OpenBao get, as a variable", name, variable))
 			}
 		}
 	}
@@ -266,6 +334,11 @@ func define(app string, data []byte, dir string, protected []string, given map[s
 		}
 		if s.Models != nil {
 			d.refuse(fault.Newf("%s uses models of Docker, which run outside of the app; run them in a container", name))
+		}
+		for _, option := range s.SecurityOpt {
+			if kind, value := docker.SecurityOption(option); kind == "seccomp" && value != "unconfined" && value != "builtin" {
+				d.refuse(fault.Newf("%s has a profile for seccomp in another file, but an app is one file", name))
+			}
 		}
 		service := Service{Name: name, Container: s.ContainerName, Image: s.Image, environment: s.Environment, restart: s.Restart != "" || jobs[name], logging: s.Logging != nil, dns: len(s.DNS) > 0, joins: s.NetworkMode == "", networks: slices.Sorted(maps.Keys(s.Networks))}
 		if service.Container == "" {
@@ -325,7 +398,7 @@ func define(app string, data []byte, dir string, protected []string, given map[s
 			Privileged: s.Privileged || slices.ContainsFunc(slices.Concat(s.PostStart, s.PreStop), func(h hook) bool { return h.Privileged }), CapAdd: docker.Capabilities(s.CapAdd), NetworkMode: s.NetworkMode,
 			Devices:       len(s.Devices)+len(s.DeviceRules)+len(s.GPUs)+len(s.Deploy.Resources.Reservations.Devices) > 0,
 			Unconfined:    slices.ContainsFunc(s.SecurityOpt, docker.Unconfined),
-			HostProcesses: slices.Contains([]string{s.PID, s.IPC, s.UserNS}, "host"), MemoryLimited: service.MemoryLimit > 0,
+			HostProcesses: slices.Contains([]string{s.PID, s.IPC, s.UserNS, s.Cgroup}, "host"), MemoryLimited: service.MemoryLimit > 0,
 		}
 		for _, port := range s.Ports {
 			service.Ports = append(service.Ports, port.Target)
@@ -356,7 +429,12 @@ func define(app string, data []byte, dir string, protected []string, given map[s
 				source := file.Volumes[volume.Source]
 				folders = shows[volume.Source]
 				d.addVolume(Volume{Key: volume.Source, Name: source.Name, External: source.External, Placed: len(source.DriverOpts) > 0})
-				if owner, _, ok := strings.Cut(source.Name, "_"); ok && owner != app {
+				owner, _, ok := strings.Cut(source.Name, "_")
+				switch {
+				case strings.HasPrefix(source.Name, app+"_"):
+				case source.External:
+					warn("uses the volume %s, which the app does not make itself, so other containers may use it too", source.Name)
+				case ok:
 					warn("uses the data of %s, in the volume %s", owner, source.Name)
 				}
 			}
@@ -379,8 +457,10 @@ func define(app string, data []byte, dir string, protected []string, given map[s
 				case host.Within(target, "/run"):
 					// A socket works in a folder that nobody can change, too.
 					warn("can talk to the programs of the node in %s, which can give it control over the node", folder)
-				case !volume.ReadOnly && system:
+				case !volume.ReadOnly && (system || trusted(folder) || trusted(target)):
 					warn("can change %s on the node", folder)
+				case confidential(folder) || confidential(target):
+					warn("can read %s on the node, where passwords or keys can be", folder)
 				}
 				if volume.Type == "bind" {
 					d.addFolder(Folder{Path: target, ReadOnly: volume.ReadOnly, System: system})
@@ -564,8 +644,36 @@ func overlaps(a, b string) bool {
 	return host.Within(a, b) || host.Within(b, a)
 }
 
+func overlapsAny(folder string, paths []string) bool {
+	return slices.ContainsFunc(paths, func(path string) bool { return overlaps(folder, path) })
+}
+
+// sensitive reports whether a folder is a part of the operating system.
 func sensitive(folder string) bool {
-	return slices.ContainsFunc(append([]string{"/root"}, host.SystemDirs...), func(path string) bool {
-		return overlaps(folder, path)
+	return overlapsAny(folder, append([]string{"/root"}, host.SystemDirs...))
+}
+
+// trusted reports whether whoever changes a folder can get control over the node, although it is no
+// part of the operating system.
+func trusted(folder string) bool {
+	return personal(folder) || overlapsAny(folder, []string{"/var/spool", "/var/lib/dpkg", "/var/lib/apt", "/var/lib/systemd", "/var/lib/tailscale"})
+}
+
+// confidential reports whether there can be passwords or keys in a folder. Many apps read harmless
+// files such as /etc/localtime.
+func confidential(folder string) bool {
+	return personal(folder) || overlapsAny(folder, []string{
+		"/etc/shadow", "/etc/gshadow", "/etc/ssh", "/etc/sudoers", "/etc/sudoers.d", "/etc/ssl/private", "/root", "/var/lib/tailscale",
 	})
+}
+
+// personal reports whether a folder has the settings of a person on the node, such as the keys for
+// SSH. They are in hidden folders. The others, such as /home/alex/media, are often for an app.
+func personal(folder string) bool {
+	if host.Within("/home", folder) {
+		return true
+	}
+	path, ok := strings.CutPrefix(folder, "/home/")
+	_, inside, deeper := strings.Cut(path, "/")
+	return ok && (!deeper || strings.HasPrefix(inside, "."))
 }

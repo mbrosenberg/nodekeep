@@ -113,6 +113,7 @@ type hostConfig struct {
 	MaskedPaths                               []string
 	DeviceCgroupRules                         []string
 	NetworkMode, PidMode, IpcMode, UsernsMode string
+	CgroupnsMode                              string
 	// Each entry has the form SOURCE:TARGET[:OPTIONS].
 	Binds                []string
 	Devices              []struct{ PathOnHost, PathInContainer, CgroupPermissions string }
@@ -140,19 +141,44 @@ func (h hostConfig) noNewPrivileges() privilegeOption {
 	return decided
 }
 
-// unconfined reports whether a protection is switched off that each container has.
-func (h hostConfig) unconfined() bool {
-	return h.MaskedPaths != nil && len(h.MaskedPaths) == 0 || slices.Contains(h.SecurityOpt, unconfined)
+// hostProcesses reports whether the container shares something of the node with its programs.
+func (h hostConfig) hostProcesses() bool {
+	return slices.Contains([]string{h.PidMode, h.IpcMode, h.UsernsMode, h.CgroupnsMode}, "host")
 }
 
-// Unconfined reports whether an option of security_opt, such as "seccomp=unconfined", takes
-// a protection away that Docker gives to each container.
-func Unconfined(option string) bool {
+// unconfined reports whether a protection is switched off or replaced that each container has.
+func (h hostConfig) unconfined() bool {
+	// The engine itself takes the label of SELinux from these.
+	unlabeled := h.Privileged || h.PidMode == "host" || h.IpcMode == "host"
+	return h.MaskedPaths != nil && len(h.MaskedPaths) == 0 || slices.Contains(h.SecurityOpt, unconfined) ||
+		!unlabeled && slices.Contains(h.SecurityOpt, labelOff)
+}
+
+// SecurityOption returns the parts of an option of security_opt, such as "seccomp=unconfined".
+func SecurityOption(option string) (name, value string) {
 	name, value, ok := strings.Cut(option, "=")
 	if !ok {
 		name, value, _ = strings.Cut(option, ":")
 	}
-	return value == "unconfined" && slices.Contains([]string{"apparmor", "seccomp", "systempaths"}, name)
+	return name, value
+}
+
+// Unconfined reports whether an option of security_opt switches a protection off that Docker gives
+// to each container, or replaces it. Only what is known to do neither counts as harmless.
+func Unconfined(option string) bool {
+	name, value := SecurityOption(option)
+	switch name {
+	case "no-new-privileges":
+		return false // It is off by default.
+	case "apparmor":
+		return value != "docker-default"
+	case "seccomp":
+		return value != "builtin"
+	case "writable-cgroups":
+		writable, err := strconv.ParseBool(value)
+		return writable || err != nil
+	}
+	return true
 }
 
 // Address is the place of a container in a network.
@@ -178,12 +204,12 @@ type Confinement struct {
 	// NetworkMode is "host", "none", "bridge", "container:<id>", or the name of a
 	// network.
 	NetworkMode string
-	// HostProcesses tells that the container sees the processes, the memory, or the users
-	// of the host.
+	// HostProcesses tells that the container sees the processes, the memory, the users, or the
+	// control groups of the host.
 	HostProcesses bool
 	// Devices tells that the container uses devices of the host.
 	Devices bool
-	// Unconfined tells that a protection is switched off, such as AppArmor or seccomp.
+	// Unconfined tells that a protection is switched off or replaced, such as AppArmor or seccomp.
 	Unconfined bool
 	// MemoryLimited tells that the container cannot use all memory of the host.
 	MemoryLimited bool
@@ -205,31 +231,33 @@ type PublishedPort struct {
 
 // privilegeOption is an entry of the security options of which only the setting
 // no-new-privileges is kept: 1 if the entry turns it on, -1 if it turns it off,
-// unconfined if it switches off another protection, and 0 for every other entry. A
-// profile for seccomp, which can be long, is dropped while the response of the engine
-// is decoded.
+// labelOff if it takes the label of SELinux, unconfined if it changes another protection,
+// and 0 for every other entry. A profile for seccomp, which can be long, is dropped while
+// the response of the engine is decoded.
 type privilegeOption int8
 
-const unconfined privilegeOption = 2
+const (
+	unconfined privilegeOption = 2
+	labelOff   privilegeOption = 3
+)
 
 // UnmarshalText implements encoding.TextUnmarshaler. It reads an entry like the
 // engine does.
 func (o *privilegeOption) UnmarshalText(text []byte) error {
 	*o = 0
 	option := string(text)
-	if Unconfined(option) {
+	name, value := SecurityOption(option)
+	switch {
+	case name == "label" && value == "disable":
+		*o = labelOff
+		return nil
+	case Unconfined(option):
 		*o = unconfined
 		return nil
-	}
-	if option == "no-new-privileges" {
+	case option == "no-new-privileges":
 		*o = 1
 		return nil
-	}
-	name, value, ok := strings.Cut(option, "=")
-	if !ok {
-		name, value, _ = strings.Cut(option, ":")
-	}
-	if name != "no-new-privileges" {
+	case name != "no-new-privileges":
 		return nil
 	}
 	if enabled, err := strconv.ParseBool(value); err == nil && enabled {
@@ -428,7 +456,7 @@ func (c *Client) Inspect(ctx context.Context, id string) (Detail, error) {
 		CapAdd:         Capabilities(host.CapAdd),
 		NetworkMode:    setting(host.NetworkMode),
 		Published:      published(host.PortBindings),
-		HostProcesses:  slices.Contains([]string{host.PidMode, host.IpcMode, host.UsernsMode}, "host"),
+		HostProcesses:  host.hostProcesses(),
 		Devices:        len(host.Devices)+len(host.DeviceCgroupRules)+len(host.DeviceRequests) > 0,
 		Unconfined:     host.unconfined(),
 		MemoryLimited:  host.Memory > 0,

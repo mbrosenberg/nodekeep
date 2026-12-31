@@ -200,7 +200,7 @@ func (h *Host) resolve(ctx context.Context, c command.Command, project string) (
 	data = bytes.ReplaceAll(data, []byte("$$"), []byte("$"))
 	var file struct {
 		Services map[string]json.RawMessage
-		Networks map[string]struct{ Name string }
+		Networks map[string]struct{ Name, Driver string }
 		Volumes  map[string]struct{ Name string }
 	}
 	if err := json.Unmarshal(data, &file); err != nil {
@@ -231,7 +231,7 @@ func (h *Host) resolve(ctx context.Context, c command.Command, project string) (
 		}
 		container := &Container{
 			Name: service.Container, Image: service.Image, Project: project, Service: name, Labels: service.Labels, Environment: service.Environment,
-			Memory: 64 << 20, Broken: strings.Contains(service.Image, "broken"), Ports: map[string]string{}, config: string(config),
+			Memory: 64 << 20, Broken: strings.Contains(service.Image, "broken"), Ports: map[string]string{}, drivers: map[string]string{}, config: string(config),
 		}
 		if other, shared := strings.CutPrefix(service.NetworkMode, "service:"); shared {
 			container.config += string(file.Services[other]) // Compose creates both again.
@@ -239,6 +239,7 @@ func (h *Host) resolve(ctx context.Context, c command.Command, project string) (
 		container.Limit, _ = strconv.ParseUint(service.Memory, 10, 64)
 		for network, options := range service.Networks {
 			container.Networks = append(container.Networks, file.Networks[network].Name)
+			container.drivers[file.Networks[network].Name] = file.Networks[network].Driver
 			if options.Priority > 0 {
 				container.Gateway = file.Networks[network].Name
 			}

@@ -22,3 +22,21 @@ func TestContains(t *testing.T) {
 		}
 	}
 }
+
+func TestPrivate(t *testing.T) {
+	for network, want := range map[string]bool{
+		"172.28.0.0/24": true, "10.0.0.0/8": true, "fd00:1::/64": true, "100.64.0.0/24": false, "10.0.0.0/7": false, "0.0.0.0/0": false, "fe80::/64": false, "::ffff:10.0.0.0/120": false,
+	} {
+		if got := Private(netip.MustParsePrefix(network)); got != want {
+			t.Errorf("Private(%s) = %v", network, got)
+		}
+	}
+}
+
+func TestInterfacesOfDocker(t *testing.T) {
+	for device, want := range map[string]bool{"docker0": true, "br-0123456789ab": true, "veth12ab34": true, "br-lan": false, "eth0": false, "wg0": false, "br-0123456789abc": false} {
+		if got := ofDocker.MatchString(device); got != want {
+			t.Errorf("%s belongs to Docker: %v", device, got)
+		}
+	}
+}

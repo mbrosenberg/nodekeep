@@ -52,8 +52,20 @@ type Stack struct {
 	Name string
 	// Files are its files by their path in the directory of the stack.
 	Files map[string]string
-	// Values replace the variables in compose.yaml.
+	// Values replace the variables in compose.yaml. Every service can read all of them.
 	Values map[string]string
+	// Environment has values that not every service may have. They replace variables too, and come
+	// before Values, but Compose gets them as variables of its own process, and not in .env.
+	Environment map[string]string
+}
+
+// environment returns the variables for a process of Compose.
+func (s Stack) environment() []string {
+	var env []string
+	for _, name := range slices.Sorted(maps.Keys(s.Environment)) {
+		env = append(env, name+"="+s.Environment[name])
+	}
+	return env
 }
 
 // Compose keeps the stacks below a directory.
@@ -127,11 +139,12 @@ func (c *Compose) Pull(ctx context.Context, stack Stack, check Check, log func(s
 
 // run calls Compose for a stack. After a check, Compose does not get the files of the stack, but
 // only what the check has seen: a second look at them could give something else. All that comes on
-// top are the names of the services that do not start.
+// top are the names of the services that do not start. Each value of the environment is in the result
+// where it belongs, so Compose does not get them a second time.
 func (c *Compose) run(ctx context.Context, stack Stack, check Check, log func(string), args ...string) error {
 	return c.withFiles(ctx, stack, func(env []string) error {
 		if check == nil {
-			return c.stream(ctx, stack, env, log, args...)
+			return c.stream(ctx, stack, slices.Concat(env, stack.environment()), log, args...)
 		}
 		data, err := c.config(ctx, c.Path(stack.Name), stack, env)
 		if err != nil {
@@ -170,7 +183,7 @@ func (c *Compose) Down(ctx context.Context, name string, volumes bool, log func(
 		args = append(args, "--volumes")
 	}
 	// Without a file, Compose finds the containers by their labels.
-	return c.Runner.Stream(ctx, command.Command{Args: append([]string{"docker", "compose", "--project-name", name}, args...), Dir: "/", Timeout: upTimeout}, log)
+	return c.Runner.Stream(ctx, command.Command{Args: append([]string{"docker", "compose", "--project-name", name}, args...), Dir: "/", NoProxy: true, Timeout: upTimeout}, log)
 }
 
 // Delete removes the files of a stack.
@@ -229,12 +242,15 @@ func (c *Compose) ProvideLogins(ctx context.Context, name string) (env []string,
 	return []string{"DOCKER_CONFIG=" + dir}, func() error { return os.RemoveAll(dir) }, nil
 }
 
+// command returns a call of Compose. A file could pass the proxy of the agent on to a container, and
+// it is Docker itself that downloads the images.
 func (c *Compose) command(dir string, stack Stack, args ...string) command.Command {
 	return command.Command{
 		Args:    append([]string{"docker", "compose", "--project-name", stack.Name, "--project-directory", dir, "--progress", "plain", "--ansi", "never"}, args...),
 		Dir:     dir,
+		NoProxy: true,
 		Timeout: upTimeout,
-		Secrets: slices.Collect(maps.Values(stack.Values)),
+		Secrets: slices.AppendSeq(slices.Collect(maps.Values(stack.Values)), maps.Values(stack.Environment)),
 	}
 }
 
@@ -278,7 +294,7 @@ func (c *Compose) config(ctx context.Context, dir string, stack Stack, env []str
 		}
 	}
 	run := c.command(dir, stack, append(append(args, "config", "--format", "json"), options...)...)
-	run.Env, run.Timeout = env, time.Minute
+	run.Env, run.Timeout = slices.Concat(env, stack.environment()), time.Minute
 	data, err := c.Runner.Output(ctx, run)
 	if ctx.Err() != nil {
 		return nil, ctx.Err()

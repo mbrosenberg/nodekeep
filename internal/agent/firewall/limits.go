@@ -219,7 +219,9 @@ func (l Limits) script() string {
 		name := `"` + network.Interface + `"`
 		switch {
 		case !plainName.MatchString(network.Interface):
-			continue // It stays closed.
+			// nftables could not read it. Without a rule, no limit holds there, so an app cannot
+			// give its networks such a name.
+			continue
 		case network.App == "":
 			free = append(free, name)
 			continue
