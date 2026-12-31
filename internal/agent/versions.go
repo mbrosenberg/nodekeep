@@ -18,6 +18,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/messages"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
+	"github.com/mbrosenberg/nodekeep/internal/agent/postgres"
 	"github.com/mbrosenberg/nodekeep/internal/agent/registry"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
@@ -53,6 +54,8 @@ type versionCheck struct {
 	Unclear string `json:"unclear,omitempty"`
 	// OtherData says that there is a version that the data of a database does not fit.
 	OtherData string `json:"other_data,omitempty"`
+	// Majors are the best tags of a PostgreSQL with another first number, the newest one last.
+	Majors []string `json:"majors,omitempty"`
 
 	// Since is when the registry has not answered for the first time since then. Failures counts
 	// how often, and Why and Problem say what was wrong the last time.
@@ -111,7 +114,7 @@ func nameOfRegistry(r registry.Reference) string {
 
 // proto returns the check for the page of an image.
 func (c versionCheck) proto(image string) *nodekeepv1.VersionCheck {
-	result := &nodekeepv1.VersionCheck{State: nodekeepv1.VersionState_VERSION_STATE_COMPARED, OtherData: c.OtherData}
+	result := &nodekeepv1.VersionCheck{State: nodekeepv1.VersionState_VERSION_STATE_COMPARED, OtherData: c.OtherData, Movable: c.OtherData != "" && len(c.Majors) > 0}
 	if !c.At.IsZero() {
 		result.CheckTime = timestamppb.New(c.At)
 	}
@@ -170,9 +173,14 @@ func (s *service) newerImage(ctx context.Context, asked *registry.Client, target
 	next := after.Same
 	if choosable && after.Major != "" {
 		if hasDatabase(target.image) {
-			check.OtherData = otherData(target.image, after.Major)
+			check.OtherData = otherData(target.image, registry.First(after.Major))
 		} else {
 			next = cmp.Or(next, after.Major)
+		}
+	}
+	if choosable && listed {
+		if check.Majors = postgres.Newer(target.image, tags); len(check.Majors) > 0 {
+			check.OtherData = otherData(target.image, majorOf(target.image, check.Majors[len(check.Majors)-1]))
 		}
 	}
 	if next != "" {
@@ -206,8 +214,8 @@ func (s *service) newerImage(ctx context.Context, asked *registry.Client, target
 }
 
 // otherData says that there is a version of a database with another first number.
-func otherData(image, version string) string {
-	title := fmt.Sprintf("%s %d", apps.DatabaseTitle(image), registry.First(version))
+func otherData(image string, major int) string {
+	title := fmt.Sprintf("%s %d", apps.DatabaseTitle(image), major)
 	if (apps.Service{Image: image}).Database() == apps.Postgres {
 		return title + " is there. Its data does not fit."
 	}

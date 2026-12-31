@@ -23,6 +23,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/github"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
+	"github.com/mbrosenberg/nodekeep/internal/agent/postgres"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/agent/templates"
 	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
@@ -100,6 +101,12 @@ func (s *service) GetApp(ctx context.Context, req *connect.Request[nodekeepv1.Ge
 	}
 	for _, route := range a.routes {
 		result.Routes = append(result.Routes, routeToProto(route))
+	}
+	// The composition says what is wrong with a file that cannot be read.
+	if definition, err := s.Apps.Definition(ctx, name, a.app); err == nil {
+		if result.Databases, err = s.databases(ctx, name, a.app, definition); err != nil {
+			return nil, err
+		}
 	}
 	return connect.NewResponse(&nodekeepv1.GetAppResponse{App: result}), nil
 }
@@ -326,9 +333,13 @@ func (s *service) registerApps() {
 			return nil
 		})
 	})
+	s.Changes.Handle("upgrade_database", s.planUpgradeDatabase)
+	s.Changes.Handle("test_database_upgrade", s.planTestDatabase)
 	s.Changes.Handle("restore_app_version", func(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 		request := c.GetRestoreAppVersion()
-		return s.planAppVersion(ctx, user, "Go back to version "+fmt.Sprint(request.GetVersion())+" of", request.GetName(), 0, func(app *apps.App) error {
+		var before, after apps.App
+		plan, err := s.planAppVersion(ctx, user, "Go back to version "+fmt.Sprint(request.GetVersion())+" of", request.GetName(), 0, func(app *apps.App) error {
+			before = *app
 			old, err := s.Apps.Version(ctx, request.GetName(), int(request.GetVersion()))
 			if errors.Is(err, store.ErrNotFound) {
 				return fault.New("there is no such version")
@@ -336,8 +347,13 @@ func (s *service) registerApps() {
 			if err == nil {
 				app.Compose, app.Source, app.Images = old.Compose, old.Source, old.Images
 			}
+			after = *app
 			return err
 		})
+		if err != nil {
+			return nil, err
+		}
+		return plan, s.planOldDatabase(ctx, request.GetName(), before, after, plan)
 	})
 }
 
@@ -886,7 +902,7 @@ func (s *service) findName(ctx context.Context, draft *apps.Draft) error {
 
 // freeName checks that a new app can have a name.
 func (s *service) freeName(ctx context.Context, name string) error {
-	if _, ok := platform.Find(name); ok || name == platform.ControlNetwork {
+	if _, ok := platform.Find(name); ok || name == platform.ControlNetwork || name == postgres.Project {
 		return fault.Newf("The name %s belongs to Nodekeep.", name)
 	}
 	if _, _, err := s.Apps.Load(ctx, name); err == nil {
@@ -971,7 +987,7 @@ func (s *service) planRemoveApp(ctx context.Context, user store.User, c *nodekee
 		return s.forgetOutgoing(ctx, user, name)
 	}}, change.Step{Title: "Remove the app from the list", Do: func(ctx context.Context, _ *change.Run) error {
 		if data {
-			if err := s.Backups.Forget(ctx, user.Actor(), name); err != nil {
+			if err := errors.Join(s.Backups.Forget(ctx, user.Actor(), name), s.forgetDatabases(ctx, name)); err != nil {
 				return err
 			}
 		}

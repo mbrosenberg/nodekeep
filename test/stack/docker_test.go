@@ -63,7 +63,7 @@ func TestVolumes(t *testing.T) {
 	for _, volume := range response.Msg.GetVolumes() {
 		got = append(got, volume.GetName()+" "+volume.GetApp()+" "+strings.Join(volume.GetContainers(), ","))
 	}
-	if want := []string{"nobody_data  ", "old_wiki  wiki", "photos_data Photos photos-db,photos-web", "recipes_data Recipes recipes-web"}; !slices.Equal(got, want) {
+	if want := []string{"nobody_data  ", "old_wiki  wiki", "photos_data Photos photos-db", "recipes_data Recipes recipes-web"}; !slices.Equal(got, want) {
 		t.Errorf("volumes = %q", got)
 	}
 	remove := func(name string) *nodekeepv1.Change {

@@ -35,6 +35,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/names"
 	"github.com/mbrosenberg/nodekeep/internal/agent/outgoing"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
+	"github.com/mbrosenberg/nodekeep/internal/agent/postgres"
 	"github.com/mbrosenberg/nodekeep/internal/agent/rest"
 	"github.com/mbrosenberg/nodekeep/internal/agent/scan"
 	"github.com/mbrosenberg/nodekeep/internal/agent/signature"
@@ -204,10 +205,11 @@ func run(ctx context.Context, cfg config) error {
 	packages := debian.Packages{Runner: runner}
 	hosted := apps.New(services)
 	backups := &backup.Backups{Store: db, Docker: engine, Platform: services, Apps: hosted, Runner: runner, CacheDir: "/var/cache/nodekeep/restic"}
+	databases := &postgres.Mover{Docker: engine, Compose: services.Compose, Dir: filepath.Join(stateDir, "database-upgrade")}
 	tailscale := vpn.Tailscale{Runner: runner, Root: "/"}
 	srv := agent.NewServer(agent.Options{
 		Version: version.Get(), Allowlist: allowlist,
-		Store: db, Events: bus, Changes: changes, Docker: engine, Host: collector, Platform: services, Apps: hosted, Metrics: recorder, Backups: backups,
+		Store: db, Events: bus, Changes: changes, Docker: engine, Host: collector, Platform: services, Apps: hosted, Metrics: recorder, Backups: backups, Databases: databases,
 		Messages: messages.New(db, services.Vault, services.FindName), HoldTime: 3 * time.Minute, StrainTime: 10 * time.Minute,
 		Updater: updater,
 		Scanner: scanner, Signed: &signature.Checker{Registry: hosted.Registry, Verifier: sigstore}, Packages: packages, Hardening: &hardening.Node{Runner: runner, Packages: packages}, Trial: 3 * time.Minute,
@@ -226,6 +228,9 @@ func run(ctx context.Context, cfg config) error {
 	go every(ctx, addressInterval, "cannot let Traefik see who comes over the VPN", tailscale.KeepVisitors)
 	if err := backups.CleanUp(ctx); err != nil {
 		slog.Error("cannot clean up after an interrupted backup", "error", err)
+	}
+	if err := databases.CleanUp(ctx); err != nil {
+		slog.Error("cannot clean up after an interrupted update of a database", "error", err)
 	}
 	// The repairs come first, because no other run begins next to one that goes on.
 	if err := changes.Recover(ctx); err != nil {

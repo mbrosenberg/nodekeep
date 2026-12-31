@@ -16,6 +16,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
+	"github.com/mbrosenberg/nodekeep/internal/agent/postgres"
 	"github.com/mbrosenberg/nodekeep/internal/agent/registry"
 	"github.com/mbrosenberg/nodekeep/internal/agent/scan"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
@@ -247,6 +248,7 @@ func (s *service) scanTargets(ctx context.Context) ([]*target, error) {
 	if err != nil {
 		return nil, err
 	}
+	containers = slices.DeleteFunc(containers, func(c docker.Container) bool { return c.Stack == postgres.Project })
 	apps, services, _, err := s.group(ctx, containers)
 	if err != nil {
 		return nil, err
@@ -396,6 +398,10 @@ func (s *service) security(ctx context.Context) (*securityView, error) {
 	if view.threats, err = store.OptionalFact[map[string]scan.Threat](ctx, s.Store, factThreats, "all"); err != nil {
 		return nil, err
 	}
+	all, err := s.Apps.All(ctx)
+	if err != nil {
+		return nil, err
+	}
 	newer := map[*target]newerImage{}
 	for _, target := range view.targets {
 		if target.image == "" || len(target.workloads) == 0 {
@@ -410,6 +416,9 @@ func (s *service) security(ctx context.Context) (*securityView, error) {
 		}
 		if target.versions, err = store.OptionalFact[versionCheck](ctx, s.Store, factVersions, target.image); err != nil {
 			return nil, err
+		}
+		if len(target.versions.Majors) > 0 {
+			target.versions.OtherData = target.supported(all)
 		}
 		newer[target] = image
 	}

@@ -90,9 +90,9 @@ func TestMissingExtensions(t *testing.T) {
 		want      string
 	}{
 		{nil, map[string]string{"pg_trgm": "1.9"}, ""},
-		{nil, nil, "postgres:18.1 does not have the extension pg_trgm, which is in app."},
+		{nil, nil, "The image postgres:18.1 does not have the extension pg_trgm, which is in app."},
 		{[]string{"pg_trgm", "timescaledb"}, map[string]string{"timescaledb": "1.6"}, ""},
-		{[]string{"pg_trgm", "timescaledb"}, map[string]string{"timescaledb": "2.0"}, "postgres:18.1 has version 2.0 of the extension timescaledb, but the data needs 1.6."},
+		{[]string{"pg_trgm", "timescaledb"}, map[string]string{"timescaledb": "2.0"}, "The image postgres:18.1 has version 2.0 of the extension timescaledb, but the data needs 1.6."},
 	} {
 		if got := facts(t, test.changes...).missing("postgres:18.1", test.available); got != test.want {
 			t.Errorf("missing() = %q, want %q", got, test.want)

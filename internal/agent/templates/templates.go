@@ -43,6 +43,9 @@ type Template struct {
 	Limits string
 	// First says what to do in the app after its first start.
 	First string
+	// Postgres is the first number of the newest version of PostgreSQL that the app supports, or
+	// zero if it does not say that, or uses none.
+	Postgres int
 }
 
 // All returns the templates by title.

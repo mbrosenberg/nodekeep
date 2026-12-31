@@ -15,6 +15,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
+	"github.com/mbrosenberg/nodekeep/internal/agent/postgres"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/internal/text"
@@ -83,6 +84,9 @@ func (s *service) group(ctx context.Context, containers []docker.Container) (app
 	}
 	projects := map[string][]docker.Container{}
 	for _, container := range containers {
+		if container.Stack == postgres.Project { // It is there only while Nodekeep moves data.
+			continue
+		}
 		_, isApp := known[container.Stack]
 		if _, isService := platform.Find(container.Stack); !isApp && !isService {
 			unmanaged = append(unmanaged, container)

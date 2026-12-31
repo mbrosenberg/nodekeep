@@ -130,6 +130,8 @@ message VersionCheck {
   // Says that there is a version that Nodekeep does not offer, because the data of a database
   // does not fit it. Empty if there is none.
   string other_data = 6;
+  // Whether Nodekeep can move the data to that version.
+  bool movable = 7;
 }
 
 enum VersionState {

@@ -127,7 +127,7 @@ func (f Facts) missing(image string, available map[string]string) string {
 	for _, name := range slices.Sorted(maps.Keys(used)) {
 		version, ok := available[name]
 		if ok && name == timescale && version != used[name] {
-			problems = append(problems, fmt.Sprintf("%s has version %s of the extension %s, but the data needs %s.", image, version, name, used[name]))
+			problems = append(problems, fmt.Sprintf("The image %s has version %s of the extension %s, but the data needs %s.", image, version, name, used[name]))
 		}
 		if ok {
 			continue
@@ -138,7 +138,7 @@ func (f Facts) missing(image string, available map[string]string) string {
 				users = append(users, database)
 			}
 		}
-		problems = append(problems, fmt.Sprintf("%s does not have the extension %s, which is in %s.", image, name, strings.Join(users, ", ")))
+		problems = append(problems, fmt.Sprintf("The image %s does not have the extension %s, which is in %s.", image, name, strings.Join(users, ", ")))
 	}
 	return strings.Join(problems, " ")
 }

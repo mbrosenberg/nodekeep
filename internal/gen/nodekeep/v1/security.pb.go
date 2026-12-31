@@ -905,7 +905,9 @@ type VersionCheck struct {
 	Token bool `protobuf:"varint,5,opt,name=token,proto3" json:"token,omitempty"`
 	// Says that there is a version that Nodekeep does not offer, because the data of a database
 	// does not fit it. Empty if there is none.
-	OtherData     string `protobuf:"bytes,6,opt,name=other_data,json=otherData,proto3" json:"other_data,omitempty"`
+	OtherData string `protobuf:"bytes,6,opt,name=other_data,json=otherData,proto3" json:"other_data,omitempty"`
+	// Whether Nodekeep can move the data to that version.
+	Movable       bool `protobuf:"varint,7,opt,name=movable,proto3" json:"movable,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -980,6 +982,13 @@ func (x *VersionCheck) GetOtherData() string {
 		return x.OtherData
 	}
 	return ""
+}
+
+func (x *VersionCheck) GetMovable() bool {
+	if x != nil {
+		return x.Movable
+	}
+	return false
 }
 
 type Vulnerability struct {
@@ -1982,7 +1991,7 @@ const file_nodekeep_v1_security_proto_rawDesc = "" +
 	"\x04risk\x18\x10 \x01(\x05R\x04risk\x12!\n" +
 	"\fpatched_risk\x18\x11 \x01(\x05R\vpatchedRisk\x12\x18\n" +
 	"\asigners\x18\x12 \x03(\tR\asigners\x12>\n" +
-	"\rversion_check\x18\x13 \x01(\v2\x19.nodekeep.v1.VersionCheckR\fversionCheck\"\x80\x02\n" +
+	"\rversion_check\x18\x13 \x01(\v2\x19.nodekeep.v1.VersionCheckR\fversionCheck\"\x9a\x02\n" +
 	"\fVersionCheck\x12/\n" +
 	"\x05state\x18\x01 \x01(\x0e2\x19.nodekeep.v1.VersionStateR\x05state\x129\n" +
 	"\n" +
@@ -1991,7 +2000,8 @@ const file_nodekeep_v1_security_proto_rawDesc = "" +
 	"\x06reason\x18\x04 \x01(\tR\x06reason\x12\x14\n" +
 	"\x05token\x18\x05 \x01(\bR\x05token\x12\x1d\n" +
 	"\n" +
-	"other_data\x18\x06 \x01(\tR\totherData\"\x85\x03\n" +
+	"other_data\x18\x06 \x01(\tR\totherData\x12\x18\n" +
+	"\amovable\x18\a \x01(\bR\amovable\"\x85\x03\n" +
 	"\rVulnerability\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x16\n" +

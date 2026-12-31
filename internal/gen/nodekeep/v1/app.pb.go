@@ -39,7 +39,9 @@ type App struct {
 	// Absent if the app does not sign people in with their account of Nodekeep.
 	SignOn *SignOn `protobuf:"bytes,8,opt,name=sign_on,json=signOn,proto3" json:"sign_on,omitempty"`
 	// Absent if the Compose file in the repository is still the one that the app comes from.
-	SourceChange  *SourceChange `protobuf:"bytes,9,opt,name=source_change,json=sourceChange,proto3" json:"source_change,omitempty"`
+	SourceChange *SourceChange `protobuf:"bytes,9,opt,name=source_change,json=sourceChange,proto3" json:"source_change,omitempty"`
+	// Its databases whose data Nodekeep can move to a newer version.
+	Databases     []*AppDatabase `protobuf:"bytes,10,rep,name=databases,proto3" json:"databases,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -133,6 +135,13 @@ func (x *App) GetSignOn() *SignOn {
 func (x *App) GetSourceChange() *SourceChange {
 	if x != nil {
 		return x.SourceChange
+	}
+	return nil
+}
+
+func (x *App) GetDatabases() []*AppDatabase {
+	if x != nil {
+		return x.Databases
 	}
 	return nil
 }
@@ -2380,7 +2389,7 @@ var File_nodekeep_v1_app_proto protoreflect.FileDescriptor
 
 const file_nodekeep_v1_app_proto_rawDesc = "" +
 	"\n" +
-	"\x15nodekeep/v1/app.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x17nodekeep/v1/route.proto\"\xe9\x02\n" +
+	"\x15nodekeep/v1/app.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1anodekeep/v1/database.proto\x1a\x17nodekeep/v1/route.proto\"\xa1\x03\n" +
 	"\x03App\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12.\n" +
@@ -2390,7 +2399,9 @@ const file_nodekeep_v1_app_proto_rawDesc = "" +
 	"\vcomposition\x18\x06 \x01(\v2\x18.nodekeep.v1.CompositionR\vcomposition\x12*\n" +
 	"\x06routes\x18\a \x03(\v2\x12.nodekeep.v1.RouteR\x06routes\x12,\n" +
 	"\asign_on\x18\b \x01(\v2\x13.nodekeep.v1.SignOnR\x06signOn\x12>\n" +
-	"\rsource_change\x18\t \x01(\v2\x19.nodekeep.v1.SourceChangeR\fsourceChange\"\x82\x01\n" +
+	"\rsource_change\x18\t \x01(\v2\x19.nodekeep.v1.SourceChangeR\fsourceChange\x126\n" +
+	"\tdatabases\x18\n" +
+	" \x03(\v2\x18.nodekeep.v1.AppDatabaseR\tdatabases\"\x82\x01\n" +
 	"\fSourceChange\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03ref\x18\x02 \x01(\tR\x03ref\x12\x18\n" +
@@ -2594,7 +2605,8 @@ var file_nodekeep_v1_app_proto_goTypes = []any{
 	(*UpdateWorkloads)(nil),          // 35: nodekeep.v1.UpdateWorkloads
 	(*SetAppVersion)(nil),            // 36: nodekeep.v1.SetAppVersion
 	(*Route)(nil),                    // 37: nodekeep.v1.Route
-	(*timestamppb.Timestamp)(nil),    // 38: google.protobuf.Timestamp
+	(*AppDatabase)(nil),              // 38: nodekeep.v1.AppDatabase
+	(*timestamppb.Timestamp)(nil),    // 39: google.protobuf.Timestamp
 }
 var file_nodekeep_v1_app_proto_depIdxs = []int32{
 	6,  // 0: nodekeep.v1.App.source:type_name -> nodekeep.v1.AppSource
@@ -2602,28 +2614,29 @@ var file_nodekeep_v1_app_proto_depIdxs = []int32{
 	37, // 2: nodekeep.v1.App.routes:type_name -> nodekeep.v1.Route
 	2,  // 3: nodekeep.v1.App.sign_on:type_name -> nodekeep.v1.SignOn
 	1,  // 4: nodekeep.v1.App.source_change:type_name -> nodekeep.v1.SourceChange
-	9,  // 5: nodekeep.v1.SignOn.variables:type_name -> nodekeep.v1.Setting
-	8,  // 6: nodekeep.v1.Composition.services:type_name -> nodekeep.v1.AppService
-	10, // 7: nodekeep.v1.Composition.variables:type_name -> nodekeep.v1.Variable
-	9,  // 8: nodekeep.v1.AppService.settings:type_name -> nodekeep.v1.Setting
-	0,  // 9: nodekeep.v1.GetAppResponse.app:type_name -> nodekeep.v1.App
-	7,  // 10: nodekeep.v1.CheckComposeResponse.composition:type_name -> nodekeep.v1.Composition
-	19, // 11: nodekeep.v1.ListAppVersionsResponse.versions:type_name -> nodekeep.v1.AppVersion
-	38, // 12: nodekeep.v1.AppVersion.create_time:type_name -> google.protobuf.Timestamp
-	22, // 13: nodekeep.v1.ListRepositoriesResponse.repositories:type_name -> nodekeep.v1.Repository
-	38, // 14: nodekeep.v1.Repository.push_time:type_name -> google.protobuf.Timestamp
-	25, // 15: nodekeep.v1.ListAppTemplatesResponse.templates:type_name -> nodekeep.v1.AppTemplate
-	0,  // 16: nodekeep.v1.DraftAppResponse.app:type_name -> nodekeep.v1.App
-	6,  // 17: nodekeep.v1.AddApp.source:type_name -> nodekeep.v1.AppSource
-	34, // 18: nodekeep.v1.AddApp.values:type_name -> nodekeep.v1.SecretValue
-	37, // 19: nodekeep.v1.AddApp.route:type_name -> nodekeep.v1.Route
-	31, // 20: nodekeep.v1.ConfigureApp.services:type_name -> nodekeep.v1.ServiceSettings
-	9,  // 21: nodekeep.v1.ServiceSettings.settings:type_name -> nodekeep.v1.Setting
-	22, // [22:22] is the sub-list for method output_type
-	22, // [22:22] is the sub-list for method input_type
-	22, // [22:22] is the sub-list for extension type_name
-	22, // [22:22] is the sub-list for extension extendee
-	0,  // [0:22] is the sub-list for field type_name
+	38, // 5: nodekeep.v1.App.databases:type_name -> nodekeep.v1.AppDatabase
+	9,  // 6: nodekeep.v1.SignOn.variables:type_name -> nodekeep.v1.Setting
+	8,  // 7: nodekeep.v1.Composition.services:type_name -> nodekeep.v1.AppService
+	10, // 8: nodekeep.v1.Composition.variables:type_name -> nodekeep.v1.Variable
+	9,  // 9: nodekeep.v1.AppService.settings:type_name -> nodekeep.v1.Setting
+	0,  // 10: nodekeep.v1.GetAppResponse.app:type_name -> nodekeep.v1.App
+	7,  // 11: nodekeep.v1.CheckComposeResponse.composition:type_name -> nodekeep.v1.Composition
+	19, // 12: nodekeep.v1.ListAppVersionsResponse.versions:type_name -> nodekeep.v1.AppVersion
+	39, // 13: nodekeep.v1.AppVersion.create_time:type_name -> google.protobuf.Timestamp
+	22, // 14: nodekeep.v1.ListRepositoriesResponse.repositories:type_name -> nodekeep.v1.Repository
+	39, // 15: nodekeep.v1.Repository.push_time:type_name -> google.protobuf.Timestamp
+	25, // 16: nodekeep.v1.ListAppTemplatesResponse.templates:type_name -> nodekeep.v1.AppTemplate
+	0,  // 17: nodekeep.v1.DraftAppResponse.app:type_name -> nodekeep.v1.App
+	6,  // 18: nodekeep.v1.AddApp.source:type_name -> nodekeep.v1.AppSource
+	34, // 19: nodekeep.v1.AddApp.values:type_name -> nodekeep.v1.SecretValue
+	37, // 20: nodekeep.v1.AddApp.route:type_name -> nodekeep.v1.Route
+	31, // 21: nodekeep.v1.ConfigureApp.services:type_name -> nodekeep.v1.ServiceSettings
+	9,  // 22: nodekeep.v1.ServiceSettings.settings:type_name -> nodekeep.v1.Setting
+	23, // [23:23] is the sub-list for method output_type
+	23, // [23:23] is the sub-list for method input_type
+	23, // [23:23] is the sub-list for extension type_name
+	23, // [23:23] is the sub-list for extension extendee
+	0,  // [0:23] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_app_proto_init() }
@@ -2631,6 +2644,7 @@ func file_nodekeep_v1_app_proto_init() {
 	if File_nodekeep_v1_app_proto != nil {
 		return
 	}
+	file_nodekeep_v1_database_proto_init()
 	file_nodekeep_v1_route_proto_init()
 	file_nodekeep_v1_app_proto_msgTypes[26].OneofWrappers = []any{
 		(*DraftAppRequest_Repository)(nil),

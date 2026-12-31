@@ -60,6 +60,9 @@ const (
 	NodekeepServiceStreamLogsProcedure = "/nodekeep.v1.NodekeepService/StreamLogs"
 	// NodekeepServiceGetAppProcedure is the fully-qualified name of the NodekeepService's GetApp RPC.
 	NodekeepServiceGetAppProcedure = "/nodekeep.v1.NodekeepService/GetApp"
+	// NodekeepServiceGetDatabaseUpgradeProcedure is the fully-qualified name of the NodekeepService's
+	// GetDatabaseUpgrade RPC.
+	NodekeepServiceGetDatabaseUpgradeProcedure = "/nodekeep.v1.NodekeepService/GetDatabaseUpgrade"
 	// NodekeepServiceListAppVersionsProcedure is the fully-qualified name of the NodekeepService's
 	// ListAppVersions RPC.
 	NodekeepServiceListAppVersionsProcedure = "/nodekeep.v1.NodekeepService/ListAppVersions"
@@ -245,6 +248,8 @@ type NodekeepServiceClient interface {
 	StreamLogs(context.Context, *connect.Request[v1.StreamLogsRequest]) (*connect.ServerStreamForClient[v1.StreamLogsResponse], error)
 	// GetApp describes one app.
 	GetApp(context.Context, *connect.Request[v1.GetAppRequest]) (*connect.Response[v1.GetAppResponse], error)
+	// GetDatabaseUpgrade says how the data of a database of an app gets to a newer version.
+	GetDatabaseUpgrade(context.Context, *connect.Request[v1.GetDatabaseUpgradeRequest]) (*connect.Response[v1.GetDatabaseUpgradeResponse], error)
 	// ListAppVersions returns what an app was before.
 	ListAppVersions(context.Context, *connect.Request[v1.ListAppVersionsRequest]) (*connect.Response[v1.ListAppVersionsResponse], error)
 	// ListImageTags returns the versions of an image of an app that somebody can choose.
@@ -421,6 +426,13 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+NodekeepServiceGetAppProcedure,
 			connect.WithSchema(nodekeepServiceMethods.ByName("GetApp")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		getDatabaseUpgrade: connect.NewClient[v1.GetDatabaseUpgradeRequest, v1.GetDatabaseUpgradeResponse](
+			httpClient,
+			baseURL+NodekeepServiceGetDatabaseUpgradeProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("GetDatabaseUpgrade")),
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
@@ -803,6 +815,7 @@ type nodekeepServiceClient struct {
 	listSamples         *connect.Client[v1.ListSamplesRequest, v1.ListSamplesResponse]
 	streamLogs          *connect.Client[v1.StreamLogsRequest, v1.StreamLogsResponse]
 	getApp              *connect.Client[v1.GetAppRequest, v1.GetAppResponse]
+	getDatabaseUpgrade  *connect.Client[v1.GetDatabaseUpgradeRequest, v1.GetDatabaseUpgradeResponse]
 	listAppVersions     *connect.Client[v1.ListAppVersionsRequest, v1.ListAppVersionsResponse]
 	listImageTags       *connect.Client[v1.ListImageTagsRequest, v1.ListImageTagsResponse]
 	listRepositories    *connect.Client[v1.ListRepositoriesRequest, v1.ListRepositoriesResponse]
@@ -897,6 +910,11 @@ func (c *nodekeepServiceClient) StreamLogs(ctx context.Context, req *connect.Req
 // GetApp calls nodekeep.v1.NodekeepService.GetApp.
 func (c *nodekeepServiceClient) GetApp(ctx context.Context, req *connect.Request[v1.GetAppRequest]) (*connect.Response[v1.GetAppResponse], error) {
 	return c.getApp.CallUnary(ctx, req)
+}
+
+// GetDatabaseUpgrade calls nodekeep.v1.NodekeepService.GetDatabaseUpgrade.
+func (c *nodekeepServiceClient) GetDatabaseUpgrade(ctx context.Context, req *connect.Request[v1.GetDatabaseUpgradeRequest]) (*connect.Response[v1.GetDatabaseUpgradeResponse], error) {
+	return c.getDatabaseUpgrade.CallUnary(ctx, req)
 }
 
 // ListAppVersions calls nodekeep.v1.NodekeepService.ListAppVersions.
@@ -1187,6 +1205,8 @@ type NodekeepServiceHandler interface {
 	StreamLogs(context.Context, *connect.Request[v1.StreamLogsRequest], *connect.ServerStream[v1.StreamLogsResponse]) error
 	// GetApp describes one app.
 	GetApp(context.Context, *connect.Request[v1.GetAppRequest]) (*connect.Response[v1.GetAppResponse], error)
+	// GetDatabaseUpgrade says how the data of a database of an app gets to a newer version.
+	GetDatabaseUpgrade(context.Context, *connect.Request[v1.GetDatabaseUpgradeRequest]) (*connect.Response[v1.GetDatabaseUpgradeResponse], error)
 	// ListAppVersions returns what an app was before.
 	ListAppVersions(context.Context, *connect.Request[v1.ListAppVersionsRequest]) (*connect.Response[v1.ListAppVersionsResponse], error)
 	// ListImageTags returns the versions of an image of an app that somebody can choose.
@@ -1359,6 +1379,13 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 		NodekeepServiceGetAppProcedure,
 		svc.GetApp,
 		connect.WithSchema(nodekeepServiceMethods.ByName("GetApp")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceGetDatabaseUpgradeHandler := connect.NewUnaryHandler(
+		NodekeepServiceGetDatabaseUpgradeProcedure,
+		svc.GetDatabaseUpgrade,
+		connect.WithSchema(nodekeepServiceMethods.ByName("GetDatabaseUpgrade")),
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
@@ -1746,6 +1773,8 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 			nodekeepServiceStreamLogsHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetAppProcedure:
 			nodekeepServiceGetAppHandler.ServeHTTP(w, r)
+		case NodekeepServiceGetDatabaseUpgradeProcedure:
+			nodekeepServiceGetDatabaseUpgradeHandler.ServeHTTP(w, r)
 		case NodekeepServiceListAppVersionsProcedure:
 			nodekeepServiceListAppVersionsHandler.ServeHTTP(w, r)
 		case NodekeepServiceListImageTagsProcedure:
@@ -1893,6 +1922,10 @@ func (UnimplementedNodekeepServiceHandler) StreamLogs(context.Context, *connect.
 
 func (UnimplementedNodekeepServiceHandler) GetApp(context.Context, *connect.Request[v1.GetAppRequest]) (*connect.Response[v1.GetAppResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetApp is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) GetDatabaseUpgrade(context.Context, *connect.Request[v1.GetDatabaseUpgradeRequest]) (*connect.Response[v1.GetDatabaseUpgradeResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetDatabaseUpgrade is not implemented"))
 }
 
 func (UnimplementedNodekeepServiceHandler) ListAppVersions(context.Context, *connect.Request[v1.ListAppVersionsRequest]) (*connect.Response[v1.ListAppVersionsResponse], error) {

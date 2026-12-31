@@ -361,7 +361,7 @@ func (m *Move) Read(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	m.Log("Start " + m.Image + " without a network")
+	m.Log("Start " + Title(m.Image) + " without a network")
 	if err := m.Mover.compose().Up(ctx, compose.Stack{Name: Project, Files: map[string]string{compose.FileName: file}}, nil, m.Log); err != nil {
 		return err
 	}
@@ -420,7 +420,7 @@ func (m *Move) refused(err error) error {
 	if strings.Contains(err.Error(), "No space left on device") {
 		return errFull
 	}
-	return Problem(m.Image + " does not accept the data: " + err.Error())
+	return Problem(Title(m.Image) + " does not accept the data: " + err.Error())
 }
 
 var errFull = fault.New("The disk of the node has not enough space for it.")
@@ -447,7 +447,7 @@ func (m *Move) whileSpace(ctx context.Context, do func(context.Context) error) e
 
 // answers waits until the new server is ready for others.
 func (m *Move) answers(ctx context.Context) error {
-	ctx, cancel := context.WithTimeoutCause(ctx, startTimeout, fault.Newf("%s has not started within %s.", m.Image, text.Duration(startTimeout)))
+	ctx, cancel := context.WithTimeoutCause(ctx, startTimeout, fault.Newf("%s has not started within %s.", Title(m.Image), text.Duration(startTimeout)))
 	defer cancel()
 	for {
 		containers, err := m.Mover.Docker.List(ctx)
@@ -456,7 +456,7 @@ func (m *Move) answers(ctx context.Context) error {
 		}
 		i := slices.IndexFunc(containers, func(c docker.Container) bool { return c.ID == m.container })
 		if i < 0 || containers[i].State != "running" {
-			return Problem(m.Image + " does not start." + m.lastWords(ctx))
+			return Problem(Title(m.Image) + " does not start." + m.lastWords(ctx))
 		}
 		if m.Mover.Docker.Pipe(ctx, m.container, answersScript, io.Discard) == nil {
 			return nil
@@ -566,7 +566,7 @@ func (m *Move) Finish(ctx context.Context) error {
 			return plain(err)
 		}
 		if line := strings.TrimSpace(wrong.String()); line != "" {
-			return Problem(m.Image + " does not understand the pg_hba.conf of the old one, " + text.Sentence(line))
+			return Problem(Title(m.Image) + " does not understand the pg_hba.conf of the old one, " + text.Sentence(line))
 		}
 	}
 	begin := time.Now()

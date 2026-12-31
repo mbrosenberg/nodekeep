@@ -485,7 +485,10 @@ type RepairWorkload struct {
 	NewSecrets []string `protobuf:"bytes,17,rep,name=new_secrets,json=newSecrets,proto3" json:"new_secrets,omitempty"`
 	// The version of what it may connect to outside to go back to, if the run has saved another
 	// one. Zero means everything.
-	Outgoing      *int32 `protobuf:"varint,18,opt,name=outgoing,proto3,oneof" json:"outgoing,omitempty"`
+	Outgoing *int32 `protobuf:"varint,18,opt,name=outgoing,proto3,oneof" json:"outgoing,omitempty"`
+	// The volume that the run fills with the data of a database for a newer version. It goes, unless
+	// the app uses it.
+	NewVolume     string `protobuf:"bytes,19,opt,name=new_volume,json=newVolume,proto3" json:"new_volume,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -646,6 +649,13 @@ func (x *RepairWorkload) GetOutgoing() int32 {
 	return 0
 }
 
+func (x *RepairWorkload) GetNewVolume() string {
+	if x != nil {
+		return x.NewVolume
+	}
+	return ""
+}
+
 type Container struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	Id     string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -797,7 +807,7 @@ const file_nodekeep_v1_workload_proto_rawDesc = "" +
 	"\tnext_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\bnextTime\x12\x1e\n" +
 	"\n" +
 	"incomplete\x18\x05 \x01(\bR\n" +
-	"incompleteJ\x04\b\x01\x10\x02R\x06run_id\"\xdc\x04\n" +
+	"incompleteJ\x04\b\x01\x10\x02R\x06run_id\"\xfb\x04\n" +
 	"\x0eRepairWorkload\x12\x1a\n" +
 	"\bworkload\x18\x01 \x01(\tR\bworkload\x12\x16\n" +
 	"\x06create\x18\x02 \x01(\bR\x06create\x12\x18\n" +
@@ -819,7 +829,9 @@ const file_nodekeep_v1_workload_proto_rawDesc = "" +
 	"\x06access\x18\x10 \x01(\x05H\x03R\x06access\x88\x01\x01\x12\x1f\n" +
 	"\vnew_secrets\x18\x11 \x03(\tR\n" +
 	"newSecrets\x12\x1f\n" +
-	"\boutgoing\x18\x12 \x01(\x05H\x04R\boutgoing\x88\x01\x01B\n" +
+	"\boutgoing\x18\x12 \x01(\x05H\x04R\boutgoing\x88\x01\x01\x12\x1d\n" +
+	"\n" +
+	"new_volume\x18\x13 \x01(\tR\tnewVolumeB\n" +
 	"\n" +
 	"\b_secretsB\n" +
 	"\n" +
