@@ -10,7 +10,7 @@ You need Go (the version in [`go.mod`](go.mod)), Node.js 22 or later, and [pnpm]
 make dev
 ```
 
-This runs the real server and the real agent at <http://127.0.0.1:8080>, with stand-ins for Pocket ID, Docker, and everything else that would change your computer. Click on a name to sign in.
+This runs the real server and the real agent at <http://127.0.0.1:8080>, with stand-ins for Pocket ID, Docker, and everything else that would change your computer. Click on a name to sign in. A run ends there within a moment. To look at one in progress, `go run ./test/dev -slow 5s` lets each change of a container take five seconds. It needs `make web-build` once before.
 
 | Command | What it does |
 | --- | --- |

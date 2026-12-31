@@ -447,6 +447,10 @@ func (s *Stack) AsRoot(ctx context.Context, wanted *nodekeepv1.Change) error {
 	return err
 }
 
+// Slow lets each change of a container take a while, as on a real node, so that somebody can look
+// at a run in progress.
+func (s *Stack) Slow(pace time.Duration) { s.life.pace.Store(int64(pace)) }
+
 // Close stops everything, in reverse order.
 func (s *Stack) Close() {
 	if s.life != nil && !s.life.dead() {
