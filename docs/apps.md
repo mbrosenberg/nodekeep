@@ -223,7 +223,7 @@ If the new version does not work, the old one comes back. `Undo` and the page Ve
 
 ### A newer major version of a database
 
-PostgreSQL 18 cannot read the files of PostgreSQL 17. Nodekeep therefore moves the data. Where it says that a newer PostgreSQL is there, `Update` opens the page for it. If PostgreSQL gives no more security fixes to the version that runs, the app says so, with the same button.
+PostgreSQL 18 cannot read the files of PostgreSQL 17. Nodekeep therefore moves the data. Where it says that a newer PostgreSQL is there, `Update` opens the page for it. If there is also a small update, such as from 17.6 to 17.7, `Update` means that one first. If PostgreSQL gives no more security fixes to the version that runs, the app says so, with the same button.
 
 **`Test`** tries it with a copy, while the app goes on. The page then shows whether all tables, rows, sequences, and extensions are there with the new version, and how long each step takes. If something does not work, for example because the new image does not have an extension, it says what. Nothing of the copy stays.
 
@@ -244,7 +244,7 @@ What to know:
 - It needs space for the data twice and 1 GB more. The page says so if there is not enough.
 - It works with the official image `postgres`, and with those that are built on it, such as `postgis/postgis`, `pgvector/pgvector`, and `timescale/timescaledb`. For TimescaleDB, the new image needs the same version of the extension.
 - For a known app, Nodekeep offers no version that the app does not support. For other apps, look into their documentation first.
-- Only the app may use the database meanwhile. If something else is still connected to it, the update stops.
+- Only the app may use the database meanwhile. If something else is still connected to it, or writes into it, the update stops.
 - A database without a volume or a folder of its own cannot move, and neither can one that shares it with another container, or whose version is a value in Secrets. The page says what to change.
 
 **MariaDB and MySQL** read the files of an older version themselves, so there is nothing to move. But they do not go back, and MySQL does not skip a version: 8.0 goes to 8.4, and only then to 9. Make a backup, read the release notes, and change the version in the Compose file. MariaDB brings its own tables up to date at the start only with `MARIADB_AUTO_UPGRADE: 1` in its environment. To go back, restore the backup.

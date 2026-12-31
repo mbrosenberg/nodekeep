@@ -226,12 +226,12 @@ The system test fixes all rules on a new Debian, and lets OpenSCAP look for what
 A PostgreSQL with another first number cannot read the files of the one before. The agent moves the data with the tools of the images themselves:
 
 - **The old server writes** everything as SQL with `pg_dumpall`, users and the hashes of their passwords included. The file is in a folder that only root can open, and goes away at the end.
-- **The new server** runs as a container of its own, `nodekeep-upgrade`, with the image, the command, and the memory limit of the app. It has no network, none of the secrets of the app, and a random password, until the hash of the old one takes its place. It reads the file, and stops at the first error.
-- **The comparison** counts the rows of every table on both sides, and compares the sequences, extensions, large objects, and other things that a database can have. For an update, nobody else may be connected to the old server, and it is counted a second time at the end, so that nothing can get lost in between.
-- **A test** does the same with a volume that goes away afterwards, while the app runs. What the app writes meanwhile is no error.
+- **The new server** runs as a container of its own, `nodekeep-upgrade`, with the image, the command, and the memory limit of the app. It has no network, and none of the secrets of the app. It reads the file, and stops at the first error. Its password is random until the very end, when the hash of the old one takes its place.
+- **The comparison** counts the rows of every table on both sides, and compares the sequences, extensions, large objects, and other things that a database can have. For an update, nobody else may be connected to the old server. At the end, the agent looks once more whether somebody has written into it, and then stops the old server, so that nothing gets lost in between.
+- **A test** does the same with a volume that goes away afterwards, while the app runs. What the app writes meanwhile is no error: if it has written something, another number of rows says only that.
 - **The switch** is a new version of the app, with the new image and the new volume. The old volume is not in the Compose file any more, but stays on the node.
 
-There is no password on a command line, and none in a log: the scripts inside of the containers read them from their environment. When each version gets its last fix is a [table in the code](../internal/agent/postgres/versions.go), from the [page of PostgreSQL](https://www.postgresql.org/support/versioning/). The agent finds the newer versions in the same list of tags as [all others](apps.md#which-versions-nodekeep-can-compare).
+There is no password on a command line, and none in a log: the scripts inside of the containers read them from their environment. They call only functions of PostgreSQL itself, because a user of the old database can have made others with the same names. When each version gets its last fix is a [table in the code](../internal/agent/postgres/versions.go), from the [page of PostgreSQL](https://www.postgresql.org/support/versioning/). The agent finds the newer versions in the same list of tags as [all others](apps.md#which-versions-nodekeep-can-compare).
 
 ## Backups
 
