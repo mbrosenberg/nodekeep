@@ -13,6 +13,7 @@ import (
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
+	"github.com/mbrosenberg/nodekeep/internal/agent/wait"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 )
 
@@ -91,16 +92,9 @@ func (s *service) StreamRun(ctx context.Context, req *connect.Request[nodekeepv1
 			return err
 		}
 		sent += len(lines)
-		response := &nodekeepv1.StreamRunResponse{Run: runToProto(run)}
-		response.Run.Terminal = s.terminals.has(id)
+		response := &nodekeepv1.StreamRunResponse{Run: s.liveRun(run, running)}
 		_, missing := s.Changes.Result(callerFrom(ctx).User, id)
 		response.Run.HasResult = missing == nil
-		if running != nil {
-			if trial := running.Question(); trial != nil {
-				response.Run.Trial = &nodekeepv1.Trial{Question: trial.Text, EndTime: timestamppb.New(trial.Until)}
-			}
-		}
-		response.Run.CanRetry = s.Changes.CanRetry(id)
 		if _, err := store.Fact[recorded](ctx, s.Store, factRecorded, id); err == nil {
 			response.Run.Recorded = true
 		} else if !errors.Is(err, store.ErrNotFound) {
@@ -137,15 +131,33 @@ func (s *service) WatchEvents(ctx context.Context, _ *connect.Request[nodekeepv1
 	// Proxies close connections that stay silent.
 	ticker := time.NewTicker(25 * time.Second)
 	defer ticker.Stop()
+	runs, who := &activity{service: s}, callerFrom(ctx)
 	for {
-		if err := stream.Send(&nodekeepv1.WatchEventsResponse{Topics: listener.Take()}); err != nil {
+		// The channel comes first: what changes after this line wakes the loop again.
+		changed := s.Changes.Changed()
+		news, err := runs.next(ctx)
+		if err != nil {
+			return err
+		}
+		if err := stream.Send(&nodekeepv1.WatchEventsResponse{Topics: listener.Take(), Runs: news}); err != nil {
 			return err
 		}
 		select {
+		case <-changed:
 		case <-listener.Changed:
 		case <-ticker.C:
 		case <-ctx.Done():
 			return ctx.Err()
+		}
+		// Much changes at the same moment, such as the end of a run and the data that it is about.
+		if err := wait.For(ctx, streamInterval); err != nil {
+			return err
+		}
+		// A page can be open for longer than its session lasts, and must not see more then.
+		if who.session != "" {
+			if err := s.stillAdmin(ctx, who); err != nil {
+				return err
+			}
 		}
 	}
 }
@@ -225,6 +237,7 @@ func runToProto(run store.Run) *nodekeepv1.Run {
 	result := &nodekeepv1.Run{
 		Id: run.ID, Title: run.Title, Actor: run.Actor, Status: runStatuses[run.Status], StartTime: timestamppb.New(run.StartedAt),
 		Summary: run.Summary, CanUndo: change.CanUndo(run), UndoneByRunId: run.UndoneBy, ParentRunId: run.Parent,
+		Subjects: subjectsToProto(run.About), Change: run.Kind, Job: run.Job,
 	}
 	if run.FinishedAt != nil {
 		result.EndTime = timestamppb.New(*run.FinishedAt)
@@ -233,6 +246,9 @@ func runToProto(run store.Run) *nodekeepv1.Run {
 		item := &nodekeepv1.RunStep{Title: step.Title, Status: stepStatuses[step.Status], GoesBack: step.GoesBack, Result: step.Result}
 		if step.Took > 0 {
 			item.Took = durationpb.New(step.Took)
+		}
+		if !step.Started.IsZero() {
+			item.StartTime = timestamppb.New(step.Started)
 		}
 		result.Steps = append(result.Steps, item)
 	}
