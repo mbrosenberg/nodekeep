@@ -1,10 +1,12 @@
 package apps
 
 import (
+	"fmt"
 	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -186,10 +188,21 @@ func TestKnownKeys(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "labels"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	run := exec.Command("docker", "compose", "--file", "-", "--project-directory", dir, "config", "--quiet")
-	run.Stdin = strings.NewReader(allKeys)
-	if output, err := run.CombinedOutput(); err != nil {
-		t.Errorf("Compose does not know this file: %v\n%s", err, output)
+	describe := func(file string) error {
+		run := exec.Command("docker", "compose", "--file", "-", "--project-directory", dir, "config", "--quiet")
+		run.Stdin = strings.NewReader(file)
+		output, err := run.CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("%w\n%s", err, output)
+		}
+		return nil
+	}
+	if describe(allKeys) != nil {
+		// Older versions of Compose do not have these two, but all others.
+		newer := regexp.MustCompile(`(?m)^    (pre_start|umask): .*\n`)
+		if err := describe(newer.ReplaceAllString(allKeys, "")); err != nil {
+			t.Errorf("Compose does not know this file: %v", err)
+		}
 	}
 }
 
