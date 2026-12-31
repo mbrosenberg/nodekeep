@@ -71,6 +71,16 @@ func (f *File) String() string {
 	return text.String()
 }
 
+// find returns where a mapping itself has a key, or -1. What is merged into it does not count.
+func find(mapping *yaml.Node, key string) int {
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		if mapping.Content[i].Value == key {
+			return i
+		}
+	}
+	return -1
+}
+
 // value returns the value of a key, or nil.
 func value(mapping *yaml.Node, key string) *yaml.Node {
 	if mapping == nil {
@@ -82,10 +92,8 @@ func value(mapping *yaml.Node, key string) *yaml.Node {
 	if mapping.Kind != yaml.MappingNode {
 		return nil
 	}
-	for i := 0; i+1 < len(mapping.Content); i += 2 {
-		if mapping.Content[i].Value == key {
-			return mapping.Content[i+1]
-		}
+	if i := find(mapping, key); i >= 0 {
+		return mapping.Content[i+1]
 	}
 	for i := 0; i+1 < len(mapping.Content); i += 2 {
 		if mapping.Content[i].Value != "<<" {
@@ -105,14 +113,7 @@ func value(mapping *yaml.Node, key string) *yaml.Node {
 }
 
 // has reports whether a mapping itself has a key, and not only what is merged into it.
-func has(mapping *yaml.Node, key string) bool {
-	for i := 0; i+1 < len(mapping.Content); i += 2 {
-		if mapping.Content[i].Value == key {
-			return true
-		}
-	}
-	return false
-}
+func has(mapping *yaml.Node, key string) bool { return find(mapping, key) >= 0 }
 
 // copied returns a copy of a node without its anchors, which a file must not have twice.
 func copied(node *yaml.Node) *yaml.Node {
@@ -125,22 +126,17 @@ func copied(node *yaml.Node) *yaml.Node {
 }
 
 func set(mapping *yaml.Node, key string, node *yaml.Node) {
-	for i := 0; i+1 < len(mapping.Content); i += 2 {
-		if mapping.Content[i].Value == key {
-			node.HeadComment, node.LineComment = mapping.Content[i+1].HeadComment, mapping.Content[i+1].LineComment
-			mapping.Content[i+1] = node
-			return
-		}
+	if i := find(mapping, key); i >= 0 {
+		node.HeadComment, node.LineComment = mapping.Content[i+1].HeadComment, mapping.Content[i+1].LineComment
+		mapping.Content[i+1] = node
+		return
 	}
 	mapping.Content = append(mapping.Content, scalar(key), node)
 }
 
 func remove(mapping *yaml.Node, key string) {
-	for i := 0; i+1 < len(mapping.Content); i += 2 {
-		if mapping.Content[i].Value == key {
-			mapping.Content = slices.Delete(mapping.Content, i, i+2)
-			return
-		}
+	if i := find(mapping, key); i >= 0 {
+		mapping.Content = slices.Delete(mapping.Content, i, i+2)
 	}
 }
 
