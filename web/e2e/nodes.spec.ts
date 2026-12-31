@@ -56,6 +56,26 @@ test('looks why a service has failed, and restarts it', async ({ page }) => {
   await expect(page.getByRole('row', { name: /fancontrol/ })).toContainText('Runs')
 })
 
+test('names a service that has failed on the overview, and restarts it there', async ({ page }) => {
+  await signIn(page)
+  const main = page.getByRole('main')
+  // Another test may have restarted one of them already.
+  const list = main.getByRole('link', { name: /^Show: \d+ services have failed/ })
+  await expect(main.getByText(/^(\d+ services have|The service \w+ has) failed$/)).toBeVisible()
+  if (await list.isVisible()) {
+    await list.click()
+    await page.getByRole('button', { name: 'Restart fancontrol' }).click()
+    await ended(page, 'Restart fancontrol')
+    await page.goto('/')
+  }
+  await expect(main.getByText(/^The service \w+ has failed$/)).toBeVisible()
+  await main.getByRole('button', { name: /^Restart (smbd|fancontrol)/ }).click()
+  await ended(page, /^Restart (smbd|fancontrol)/)
+  await page.goto('/')
+  await expect(main.getByRole('link', { name: /^Hardware/ })).toContainText('Good')
+  await expect(main.getByText(/The service \w+ has failed/)).toHaveCount(0)
+})
+
 test('shows the disks, and cleans up', async ({ page }) => {
   await signIn(page, '/nodes/storage')
   await expect(page.getByRole('row', { name: /NVMe disk/ })).toContainText('Good')
