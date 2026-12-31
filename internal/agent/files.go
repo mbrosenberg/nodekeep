@@ -475,6 +475,15 @@ func sameFile(p *place, name, version string) error {
 	return err
 }
 
+// hasFolder returns an error if a folder is not there any more.
+func (p *place) hasFolder(name string) error {
+	entry, exists, err := p.Find(name)
+	if err == nil && (!exists || entry.Kind != files.Folder) {
+		err = fault.Newf("The folder %s is not there any more. Its files may be on another disk.", p.name(name))
+	}
+	return err
+}
+
 func (s *service) planChangeFile(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 	request := c.GetChangeFile()
 	p, name, err := s.openPlace(ctx, &nodekeepv1.FilePath{Volume: request.GetVolume(), Folder: request.GetFolder(), Path: request.GetPath()})
@@ -508,6 +517,10 @@ func (s *service) planChangeFile(ctx context.Context, _ store.User, c *nodekeepv
 		plan.Title, plan.Summary = "Save "+base+" in "+folder, base+" is saved."
 		write = func(_ context.Context, p *place) error { return p.Write(name, bytes.NewReader(to.Content), nil) }
 	case *nodekeepv1.ChangeFile_CopyRunId:
+		// Without its folder, the file would come back to a place where no app looks for it.
+		if err := p.hasFolder(path.Dir(name)); err != nil {
+			return nil, err
+		}
 		plan.Title, plan.Summary = "Bring back "+base+" in "+folder, base+" is as it was before."
 		if !validCopyID.MatchString(to.CopyRunId) {
 			return nil, fault.Missing("There is no such copy.")
@@ -517,6 +530,9 @@ func (s *service) planChangeFile(ctx context.Context, _ store.User, c *nodekeepv
 			return nil, fault.New("The copy of this file was kept for 30 days, and is gone.")
 		}
 		write = func(_ context.Context, p *place) error {
+			if err := p.hasFolder(path.Dir(name)); err != nil {
+				return err
+			}
 			content, err := os.Open(kept) //nolint:gosec // The ID has no path in it.
 			if err != nil {
 				return err
