@@ -162,6 +162,7 @@ func TestFailedSince(t *testing.T) {
 		"cannot start":             {docker.Ending{Name: "web", State: "created", Error: "port is taken"}, "Error response from daemon: port is taken", true},
 		"could not start once":     {docker.Ending{Name: "web", State: "created", Error: "port is taken"}, "exit status 1", false},
 		"works":                    {docker.Ending{Name: "web", State: "running", StartedAt: after}, "exit status 1", false},
+		"has ended before":         {docker.Ending{Name: "web", State: "running", Restarts: 1, StartedAt: after}, "exit status 1", true},
 		"keeps ending":             {docker.Ending{Name: "web", State: "restarting", StartedAt: after}, "exit status 1", true},
 	} {
 		if got := failedSince(test.ending, since, test.problem); got != test.want {

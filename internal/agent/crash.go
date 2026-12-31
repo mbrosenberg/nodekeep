@@ -131,7 +131,7 @@ func failedSince(ending docker.Ending, since time.Time, problem string) bool {
 	switch named := strings.Contains(problem, ending.Name); {
 	case ending.Error != "":
 		return named || strings.Contains(problem, ending.Error)
-	case ending.Unhealthy, ending.State == "restarting":
+	case ending.Unhealthy, ending.State == "restarting", ending.Restarts > 0:
 		return named || ending.StartedAt.After(since)
 	case ending.State == "exited", ending.State == "dead":
 		return ending.ExitCode != 0 && (named || ending.FinishedAt.After(since))
