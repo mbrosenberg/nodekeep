@@ -398,7 +398,7 @@ func TestBackupTestThatFails(t *testing.T) {
 
 // newNode loses a node with everything on it, and returns another one, which has the backups of
 // the first one. photo is a file of Photos.
-func newNode(t *testing.T) (s *Stack, photo string) {
+func newNode(t *testing.T, meanwhile ...func(b *browser)) (s *Stack, photo string) {
 	t.Helper()
 	dir := t.TempDir()
 	begin := func() *Stack {
@@ -419,6 +419,9 @@ func newNode(t *testing.T) (s *Stack, photo string) {
 	b.must(setTarget(&nodekeepv1.SetBackupTarget{Target: onDisk("nodekeep")}))
 	photo = filepath.Join(s.Engine.Folder("photos_data"), "albums", "holiday.txt")
 	write(t, photo, "24 pictures")
+	for _, does := range meanwhile {
+		does(b)
+	}
 	b.must(setTarget(&nodekeepv1.SetBackupTarget{Second: true, Target: onDisk("copies")}))
 	certificate, _ := fake.DeviceCertificate("nas.lan")
 	s.Home.Put(nasPlace, fake.HomeDevice{Certificate: certificate})

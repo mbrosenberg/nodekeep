@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -449,5 +450,21 @@ func TestLinkToBackups(t *testing.T) {
 		if (err == nil) != (want == "") || err != nil && !strings.Contains(err.Error(), want) {
 			t.Errorf("checkWay(%s) = %v", folder, err)
 		}
+	}
+}
+
+// TestForeignVolumes has an app with a whole disk, to which the volumes of others have moved.
+func TestForeignVolumes(t *testing.T) {
+	disk := filepath.Join(t.TempDir(), "films")
+	volumes := filepath.Join(disk, system.VolumesFolder)
+	for _, name := range []string{"films_data", "photos_data", ".old/key"} {
+		if err := os.MkdirAll(filepath.Join(volumes, name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	own := Volume{Name: "films_data", Folder: filepath.Join(volumes, "films_data")}
+	got := foreignVolumes(Record{Folders: []string{disk}, Volumes: []Volume{own}})
+	if want := []string{filepath.Join(volumes, ".old"), filepath.Join(volumes, "photos_data")}; !slices.Equal(got, want) {
+		t.Errorf("foreignVolumes() = %q, want %q", got, want)
 	}
 }

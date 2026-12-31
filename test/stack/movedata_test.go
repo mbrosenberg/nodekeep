@@ -508,6 +508,37 @@ func TestOldCopyGoes(t *testing.T) {
 	b.isMoved()
 }
 
+// TestRestoreMovedData brings a node back on another one, with the disk that has the data and without it.
+func TestRestoreMovedData(t *testing.T) {
+	move := func(b *browser) { b.must(moveData("films", "photos")) }
+	for name, there := range map[string]bool{"with the disk": true, "without the disk": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, photo := newNode(t, move)
+			moved := s.place(volumeOnFilms + "/" + picture)
+			b := open(t, s, fake.Alex)
+			if !there {
+				s.unplug(b)
+			}
+			if err := s.AsRoot(t.Context(), restoreNode(recoveryKey)); err != nil {
+				t.Fatal(err)
+			}
+			b.visit("/auth/login")
+			b.photosWork()
+			if there && (read(moved) != "24 pictures" || isThere(photo)) || !there && (read(photo) != "24 pictures" || isThere(moved)) {
+				t.Errorf("the disk has %q, and the volume %q", read(moved), read(photo))
+			}
+			// The data is only in one place, and can go to another.
+			if there {
+				b.must(moveData("", "photos"))
+				if got := read(photo); got != "24 pictures" {
+					t.Errorf("the picture = %q", got)
+				}
+			}
+		})
+	}
+}
+
 // TestTwoMoves checks that only one run at once moves the data of an app.
 func TestTwoMoves(t *testing.T) {
 	s, b := withData(t)
