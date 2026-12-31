@@ -649,7 +649,7 @@ func mounted(driver string, options map[string]string) ([]string, error) {
 	case slices.Contains([]string{"tmpfs", "nfs", "nfs4", "cifs"}, kind) || kind == "" && options["device"] == "":
 		// It shows nothing of the node.
 	default:
-		return nil, fault.Newf("must not mount a file system of the type %q, because the app could then control the node; mount a disk on the node itself, and use a folder of it", kind)
+		return nil, fault.Newf("must not mount a file system of the type %q, because the app could then control the node; use the disk under Nodes, Storage, and name a folder of it", kind)
 	}
 	return folders, nil
 }

@@ -3,4 +3,4 @@ text: Plays your films, series, and music in the browser.
 port: 8096
 everyone: true
 limits: It shows what is in the folder /srv/media of the node. Its apps on a TV or a phone cannot sign in with Nodekeep, and need an address that everyone can open.
-first: Open it, and follow its first steps. Your films are in the folder /media there.
+first: Open it, and follow its first steps. Your films are in the folder /media there. Add them under Files.

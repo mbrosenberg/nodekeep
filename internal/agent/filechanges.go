@@ -99,12 +99,14 @@ func (s *service) mayTake(ctx context.Context, p *place, folder string, names []
 			return fault.Newf("%s is a disk of its own.", titleOf(name))
 		}
 		name = path.Join(folder, name)
-		if _, exists, err := p.Find(name); err != nil {
+		entry, exists, err := p.Find(name)
+		if err != nil {
 			return err
 		} else if !exists {
 			return fault.Missing("%s is not there any more.", path.Base(name))
 		}
-		if err := p.locked(name, true); err != nil {
+		// Nothing goes away with a link, and one that leads off its disk has to go.
+		if err := p.locked(name, entry.Kind != files.Link); err != nil {
 			return err
 		}
 		for _, u := range uploads {

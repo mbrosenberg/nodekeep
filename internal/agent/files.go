@@ -40,7 +40,7 @@ const (
 	// filesFolder is where the files of the disks are. What is directly in it is on the system disk.
 	filesFolder = "/srv"
 	// maxListed bounds how much of a folder one answer has.
-	maxListed = 2000
+	maxListed = 10_000
 )
 
 var validCopyID = regexp.MustCompile(`^[a-z0-9]{1,64}$`)
@@ -373,7 +373,7 @@ func (s *service) planShowFile(ctx context.Context, _ store.User, c *nodekeepv1.
 		return nil, fault.Missing("There is no such file.")
 	}
 	target := p.path(name)
-	return &change.Plan{Title: "Show " + path.Base(name) + " of " + p.title, Summary: "The file was shown once.", Steps: []change.Step{{Title: "Read the file", Do: func(ctx context.Context, run *change.Run) error {
+	return &change.Plan{Title: "Show " + path.Base(name) + " of " + p.name(path.Dir(name)), Summary: "The file was shown once.", Steps: []change.Step{{Title: "Read the file", Do: func(ctx context.Context, run *change.Run) error {
 		return s.withPlace(ctx, target, func(p *place) error {
 			text, err := p.Text(name)
 			if err != nil {
@@ -421,6 +421,7 @@ func (s *service) planChangeFile(ctx context.Context, _ store.User, c *nodekeepv
 		return nil, err
 	}
 	target := p.path(name)
+	base, folder := path.Base(name), p.name(path.Dir(name))
 	plan := &change.Plan{Locks: p.locks(name), Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_FILES}}
 	users, _ := p.usersAt(name)
 	for _, user := range users {
@@ -432,10 +433,10 @@ func (s *service) planChangeFile(ctx context.Context, _ store.User, c *nodekeepv
 	var write func(context.Context, *place) error
 	switch to := request.GetTo().(type) {
 	case *nodekeepv1.ChangeFile_Content:
-		plan.Title, plan.Summary = "Save "+name+" in "+p.title, name+" is saved."
+		plan.Title, plan.Summary = "Save "+base+" in "+folder, base+" is saved."
 		write = func(_ context.Context, p *place) error { return p.Write(name, bytes.NewReader(to.Content), nil) }
 	case *nodekeepv1.ChangeFile_CopyRunId:
-		plan.Title, plan.Summary = "Bring back "+name+" in "+p.title, name+" is as it was before."
+		plan.Title, plan.Summary = "Bring back "+base+" in "+folder, base+" is as it was before."
 		if !validCopyID.MatchString(to.CopyRunId) {
 			return nil, fault.Missing("There is no such copy.")
 		}
@@ -459,7 +460,7 @@ func (s *service) planChangeFile(ctx context.Context, _ store.User, c *nodekeepv
 		if !exists {
 			return nil, fault.Missing("There is no such file.")
 		}
-		plan.Title, plan.Summary = "Remove "+name+" from "+p.title, name+" is removed."
+		plan.Title, plan.Summary = "Remove "+base+" from "+folder, base+" is removed."
 		write = func(ctx context.Context, p *place) error { return p.Remove(ctx, name) }
 	default:
 		return nil, fault.New("The request does not say what to do with the file.")

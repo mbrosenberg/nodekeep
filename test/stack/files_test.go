@@ -343,6 +343,12 @@ func TestChangeFiles(t *testing.T) {
 	if content(t, outside) != "x" {
 		t.Error("the file outside has changed")
 	}
+	// An app that names the link as its folder does not start with it.
+	if err := os.Symlink("/etc", filepath.Join(folder, "away")); err != nil {
+		t.Fatal(err)
+	}
+	s.Engine.Mount("wiki", "/srv/films/away")
+	b.must(removeFiles(top, "away"))
 }
 
 // onOtherDisk puts a volume on another file system, which every Linux has in its memory.
@@ -390,18 +396,26 @@ func TestMoveToAnotherDisk(t *testing.T) {
 	s.Host.SetSpace("/srv/films", 2<<40, 1<<40)
 	b.undo(run)
 
-	// What an interrupted copy has left goes away when the agent is there again.
-	draft := s.volumeFile("nobody_data", ".nodekeep-1")
-	put(t, draft, "half")
-	if err := s.Store.SaveFact(t.Context(), "file_draft", "a-run-of-before", map[string]any{"Volume": "nobody_data", "Drafts": []string{".nodekeep-1"}}); err != nil {
-		t.Fatal(err)
+	// The power fails when the copy is there, and does not have its name yet.
+	drafts := func() []string {
+		names, err := filepath.Glob(s.volumeFile("nobody_data", ".nodekeep-*"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return names
 	}
+	b.killDuring(moveFiles(top, other, "", "series", "notes.txt"), func(string) bool { return len(drafts()) == 2 })
+	b.restart(nil)
 	if err := s.Agent.CleanFiles(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(draft); err == nil {
-		t.Error("the draft is still there")
+	if left := drafts(); len(left) > 0 {
+		t.Errorf("%q is left", left)
 	}
+	if got := b.filesIn(top) + ", " + b.filesIn(other); got != "holidays series notes.txt, " {
+		t.Errorf("after the power has failed: %q", got)
+	}
+	b.must(moveFiles(top, other, "", "series"))
 }
 
 var uploadTime = time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
