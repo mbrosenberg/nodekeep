@@ -352,7 +352,7 @@ Many programs only name the first variable that they miss. If the next try asks 
 
 If the app already has a secret with this name, only another service gets it, or the Compose file gives it another name. Nodekeep does not pass it on by itself, because an image could ask for a secret that it must not have. Write it into the Compose file if the service should have it.
 
-`Try again` is there for 24 hours, until the change has worked or Nodekeep starts again. After that, make the change anew. A playbook decides itself what it tries again.
+Every other run that has failed has `Try again` too, for example after a registry has not answered. It is there for 24 hours, until the change has worked or Nodekeep starts again. After that, make the change anew. A playbook decides itself what it tries again.
 
 The report stays as long as the run is in the history. All reports together have at most 8 MB, and the oldest ones go first. Only administrators can see them.
 
