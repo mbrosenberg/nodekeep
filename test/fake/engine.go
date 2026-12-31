@@ -333,7 +333,11 @@ func (e *Engine) up(project string, wanted []*Container, inactive, only []string
 		// A test can take the gateway away from a container, as if its file had none.
 		same, starts := old != nil && old.config == c.config && old.Gateway == c.Gateway, start && (awaited == nil || awaited == c)
 		if same && (old.Running || !starts) {
-			log("Container " + c.Name + " " + old.state())
+			state := "Created"
+			if old.Running {
+				state = "Running"
+			}
+			log("Container " + c.Name + " " + state)
 			continue
 		}
 		image, _, _ := strings.Cut(c.Image, "@")
