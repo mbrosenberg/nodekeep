@@ -436,3 +436,18 @@ func TestUntouched(t *testing.T) {
 		t.Error("the folder has not changed")
 	}
 }
+
+// TestLinkToBackups has a disk with a link on it that leads to the files of the node.
+func TestLinkToBackups(t *testing.T) {
+	// The disk itself can be behind a link.
+	disk := filepath.Join(t.TempDir(), "disk")
+	if err := errors.Join(os.Symlink(t.TempDir(), disk), os.MkdirAll(filepath.Join(disk, "good/one"), 0o700), os.Symlink("/etc", filepath.Join(disk, "bad")), os.Symlink("/etc", filepath.Join(disk, "good/bad"))); err != nil {
+		t.Fatal(err)
+	}
+	for folder, want := range map[string]string{"/": "", "good/one": "", "/good/new/one": "", "/bad": "/bad on the disk is a link", "bad/ssh": "/bad on the disk is a link", "/good/bad/x": "/good/bad on the disk is a link", "/good/../bad": "/bad on the disk is a link"} {
+		err := checkWay(disk, folder)
+		if (err == nil) != (want == "") || err != nil && !strings.Contains(err.Error(), want) {
+			t.Errorf("checkWay(%s) = %v", folder, err)
+		}
+	}
+}

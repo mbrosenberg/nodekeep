@@ -43,7 +43,9 @@ func run(ctx context.Context, address string) error {
 		return err
 	}
 	defer running.Close()
-	if err := errors.Join(addDevices(ctx, running.Store), addHome(ctx, running)); err != nil {
+	if err := errors.Join(addDevices(ctx, running.Store), addHome(ctx, running), running.Host.Plug(fake.Disk{
+		Name: "sdb", Model: "Example Films", Bus: "usb", Serial: "EX-2000-01", Size: 2 << 40, FileSystem: "ext4", Label: "films", UUID: "0b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9", Used: 340 << 30,
+	})); err != nil {
 		return err
 	}
 	fmt.Println("Nodekeep runs at", running.URL)

@@ -369,6 +369,8 @@ type Change struct {
 	//	*Change_SetOutgoing
 	//	*Change_SignOutSession
 	//	*Change_AcceptDevice
+	//	*Change_UseDisk
+	//	*Change_RemoveDisk
 	//	*Change_UpgradeDatabase
 	//	*Change_TestDatabaseUpgrade
 	//	*Change_SetAppEmail
@@ -1225,6 +1227,24 @@ func (x *Change) GetAcceptDevice() *AcceptDevice {
 	return nil
 }
 
+func (x *Change) GetUseDisk() *UseDisk {
+	if x != nil {
+		if x, ok := x.Change.(*Change_UseDisk); ok {
+			return x.UseDisk
+		}
+	}
+	return nil
+}
+
+func (x *Change) GetRemoveDisk() *RemoveDisk {
+	if x != nil {
+		if x, ok := x.Change.(*Change_RemoveDisk); ok {
+			return x.RemoveDisk
+		}
+	}
+	return nil
+}
+
 func (x *Change) GetUpgradeDatabase() *DatabaseUpgrade {
 	if x != nil {
 		if x, ok := x.Change.(*Change_UpgradeDatabase); ok {
@@ -1625,6 +1645,14 @@ type Change_AcceptDevice struct {
 	AcceptDevice *AcceptDevice `protobuf:"bytes,92,opt,name=accept_device,json=acceptDevice,proto3,oneof"`
 }
 
+type Change_UseDisk struct {
+	UseDisk *UseDisk `protobuf:"bytes,93,opt,name=use_disk,json=useDisk,proto3,oneof"`
+}
+
+type Change_RemoveDisk struct {
+	RemoveDisk *RemoveDisk `protobuf:"bytes,94,opt,name=remove_disk,json=removeDisk,proto3,oneof"`
+}
+
 type Change_UpgradeDatabase struct {
 	UpgradeDatabase *DatabaseUpgrade `protobuf:"bytes,99,opt,name=upgrade_database,json=upgradeDatabase,proto3,oneof"`
 }
@@ -1820,6 +1848,10 @@ func (*Change_SetOutgoing) isChange_Change() {}
 func (*Change_SignOutSession) isChange_Change() {}
 
 func (*Change_AcceptDevice) isChange_Change() {}
+
+func (*Change_UseDisk) isChange_Change() {}
+
+func (*Change_RemoveDisk) isChange_Change() {}
 
 func (*Change_UpgradeDatabase) isChange_Change() {}
 
@@ -3322,7 +3354,7 @@ var File_nodekeep_v1_change_proto protoreflect.FileDescriptor
 
 const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\n" +
-	"\x18nodekeep/v1/change.proto\x12\vnodekeep.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x15nodekeep/v1/app.proto\x1a\x18nodekeep/v1/backup.proto\x1a\x1bnodekeep/v1/container.proto\x1a\x1anodekeep/v1/database.proto\x1a\x18nodekeep/v1/docker.proto\x1a\x17nodekeep/v1/email.proto\x1a\x1anodekeep/v1/firewall.proto\x1a\x1bnodekeep/v1/hardening.proto\x1a\x15nodekeep/v1/job.proto\x1a\x19nodekeep/v1/message.proto\x1a\x19nodekeep/v1/network.proto\x1a\x16nodekeep/v1/node.proto\x1a\x18nodekeep/v1/people.proto\x1a\x1anodekeep/v1/playbook.proto\x1a\x19nodekeep/v1/release.proto\x1a\x18nodekeep/v1/secret.proto\x1a\x1anodekeep/v1/security.proto\x1a\x1anodekeep/v1/settings.proto\x1a\x15nodekeep/v1/vpn.proto\x1a\x1anodekeep/v1/workload.proto\"\xff/\n" +
+	"\x18nodekeep/v1/change.proto\x12\vnodekeep.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x15nodekeep/v1/app.proto\x1a\x18nodekeep/v1/backup.proto\x1a\x1bnodekeep/v1/container.proto\x1a\x1anodekeep/v1/database.proto\x1a\x18nodekeep/v1/docker.proto\x1a\x17nodekeep/v1/email.proto\x1a\x1anodekeep/v1/firewall.proto\x1a\x1bnodekeep/v1/hardening.proto\x1a\x15nodekeep/v1/job.proto\x1a\x19nodekeep/v1/message.proto\x1a\x19nodekeep/v1/network.proto\x1a\x16nodekeep/v1/node.proto\x1a\x18nodekeep/v1/people.proto\x1a\x1anodekeep/v1/playbook.proto\x1a\x19nodekeep/v1/release.proto\x1a\x18nodekeep/v1/secret.proto\x1a\x1anodekeep/v1/security.proto\x1a\x1anodekeep/v1/settings.proto\x1a\x15nodekeep/v1/vpn.proto\x1a\x1anodekeep/v1/workload.proto\"\xee0\n" +
 	"\x06Change\x121\n" +
 	"\bundo_run\x18\x01 \x01(\v2\x14.nodekeep.v1.UndoRunH\x00R\aundoRun\x127\n" +
 	"\arestart\x18\x02 \x01(\v2\x1b.nodekeep.v1.WorkloadTargetH\x00R\arestart\x121\n" +
@@ -3425,7 +3457,10 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\x0frepair_workload\x18X \x01(\v2\x1b.nodekeep.v1.RepairWorkloadH\x00R\x0erepairWorkload\x12=\n" +
 	"\fset_outgoing\x18Z \x01(\v2\x18.nodekeep.v1.SetOutgoingH\x00R\vsetOutgoing\x12G\n" +
 	"\x10sign_out_session\x18[ \x01(\v2\x1b.nodekeep.v1.SignOutSessionH\x00R\x0esignOutSession\x12@\n" +
-	"\raccept_device\x18\\ \x01(\v2\x19.nodekeep.v1.AcceptDeviceH\x00R\facceptDevice\x12I\n" +
+	"\raccept_device\x18\\ \x01(\v2\x19.nodekeep.v1.AcceptDeviceH\x00R\facceptDevice\x121\n" +
+	"\buse_disk\x18] \x01(\v2\x14.nodekeep.v1.UseDiskH\x00R\auseDisk\x12:\n" +
+	"\vremove_disk\x18^ \x01(\v2\x17.nodekeep.v1.RemoveDiskH\x00R\n" +
+	"removeDisk\x12I\n" +
 	"\x10upgrade_database\x18c \x01(\v2\x1c.nodekeep.v1.DatabaseUpgradeH\x00R\x0fupgradeDatabase\x12R\n" +
 	"\x15test_database_upgrade\x18d \x01(\v2\x1c.nodekeep.v1.DatabaseUpgradeH\x00R\x13testDatabaseUpgrade\x12>\n" +
 	"\rset_app_email\x18f \x01(\v2\x18.nodekeep.v1.SetAppEmailH\x00R\vsetAppEmail\x12A\n" +
@@ -3699,11 +3734,13 @@ var file_nodekeep_v1_change_proto_goTypes = []any{
 	(*SetOutgoing)(nil),           // 111: nodekeep.v1.SetOutgoing
 	(*SignOutSession)(nil),        // 112: nodekeep.v1.SignOutSession
 	(*AcceptDevice)(nil),          // 113: nodekeep.v1.AcceptDevice
-	(*DatabaseUpgrade)(nil),       // 114: nodekeep.v1.DatabaseUpgrade
-	(*SetAppEmail)(nil),           // 115: nodekeep.v1.SetAppEmail
-	(*TestAppEmail)(nil),          // 116: nodekeep.v1.TestAppEmail
-	(*timestamppb.Timestamp)(nil), // 117: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),   // 118: google.protobuf.Duration
+	(*UseDisk)(nil),               // 114: nodekeep.v1.UseDisk
+	(*RemoveDisk)(nil),            // 115: nodekeep.v1.RemoveDisk
+	(*DatabaseUpgrade)(nil),       // 116: nodekeep.v1.DatabaseUpgrade
+	(*SetAppEmail)(nil),           // 117: nodekeep.v1.SetAppEmail
+	(*TestAppEmail)(nil),          // 118: nodekeep.v1.TestAppEmail
+	(*timestamppb.Timestamp)(nil), // 119: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),   // 120: google.protobuf.Duration
 }
 var file_nodekeep_v1_change_proto_depIdxs = []int32{
 	6,   // 0: nodekeep.v1.Change.undo_run:type_name -> nodekeep.v1.UndoRun
@@ -3796,36 +3833,38 @@ var file_nodekeep_v1_change_proto_depIdxs = []int32{
 	111, // 87: nodekeep.v1.Change.set_outgoing:type_name -> nodekeep.v1.SetOutgoing
 	112, // 88: nodekeep.v1.Change.sign_out_session:type_name -> nodekeep.v1.SignOutSession
 	113, // 89: nodekeep.v1.Change.accept_device:type_name -> nodekeep.v1.AcceptDevice
-	114, // 90: nodekeep.v1.Change.upgrade_database:type_name -> nodekeep.v1.DatabaseUpgrade
-	114, // 91: nodekeep.v1.Change.test_database_upgrade:type_name -> nodekeep.v1.DatabaseUpgrade
-	115, // 92: nodekeep.v1.Change.set_app_email:type_name -> nodekeep.v1.SetAppEmail
-	116, // 93: nodekeep.v1.Change.test_app_email:type_name -> nodekeep.v1.TestAppEmail
-	4,   // 94: nodekeep.v1.Several.changes:type_name -> nodekeep.v1.Change
-	4,   // 95: nodekeep.v1.PlanChangeRequest.change:type_name -> nodekeep.v1.Change
-	10,  // 96: nodekeep.v1.PlanChangeResponse.plan:type_name -> nodekeep.v1.Plan
-	11,  // 97: nodekeep.v1.Plan.differences:type_name -> nodekeep.v1.Difference
-	18,  // 98: nodekeep.v1.ApplyPlanResponse.run:type_name -> nodekeep.v1.Run
-	0,   // 99: nodekeep.v1.Run.status:type_name -> nodekeep.v1.RunStatus
-	117, // 100: nodekeep.v1.Run.start_time:type_name -> google.protobuf.Timestamp
-	117, // 101: nodekeep.v1.Run.end_time:type_name -> google.protobuf.Timestamp
-	20,  // 102: nodekeep.v1.Run.steps:type_name -> nodekeep.v1.RunStep
-	19,  // 103: nodekeep.v1.Run.trial:type_name -> nodekeep.v1.Trial
-	117, // 104: nodekeep.v1.Trial.end_time:type_name -> google.protobuf.Timestamp
-	1,   // 105: nodekeep.v1.RunStep.status:type_name -> nodekeep.v1.StepStatus
-	118, // 106: nodekeep.v1.RunStep.took:type_name -> google.protobuf.Duration
-	18,  // 107: nodekeep.v1.StreamRunResponse.run:type_name -> nodekeep.v1.Run
-	24,  // 108: nodekeep.v1.StreamRunResponse.lines:type_name -> nodekeep.v1.RunLogLine
-	23,  // 109: nodekeep.v1.StreamRunResponse.crashes:type_name -> nodekeep.v1.CrashReport
-	24,  // 110: nodekeep.v1.CrashReport.lines:type_name -> nodekeep.v1.RunLogLine
-	117, // 111: nodekeep.v1.RunLogLine.time:type_name -> google.protobuf.Timestamp
-	2,   // 112: nodekeep.v1.RunLogLine.level:type_name -> nodekeep.v1.LogLevel
-	27,  // 113: nodekeep.v1.GetRunResultResponse.file:type_name -> nodekeep.v1.VolumePath
-	3,   // 114: nodekeep.v1.WatchEventsResponse.topics:type_name -> nodekeep.v1.Topic
-	115, // [115:115] is the sub-list for method output_type
-	115, // [115:115] is the sub-list for method input_type
-	115, // [115:115] is the sub-list for extension type_name
-	115, // [115:115] is the sub-list for extension extendee
-	0,   // [0:115] is the sub-list for field type_name
+	114, // 90: nodekeep.v1.Change.use_disk:type_name -> nodekeep.v1.UseDisk
+	115, // 91: nodekeep.v1.Change.remove_disk:type_name -> nodekeep.v1.RemoveDisk
+	116, // 92: nodekeep.v1.Change.upgrade_database:type_name -> nodekeep.v1.DatabaseUpgrade
+	116, // 93: nodekeep.v1.Change.test_database_upgrade:type_name -> nodekeep.v1.DatabaseUpgrade
+	117, // 94: nodekeep.v1.Change.set_app_email:type_name -> nodekeep.v1.SetAppEmail
+	118, // 95: nodekeep.v1.Change.test_app_email:type_name -> nodekeep.v1.TestAppEmail
+	4,   // 96: nodekeep.v1.Several.changes:type_name -> nodekeep.v1.Change
+	4,   // 97: nodekeep.v1.PlanChangeRequest.change:type_name -> nodekeep.v1.Change
+	10,  // 98: nodekeep.v1.PlanChangeResponse.plan:type_name -> nodekeep.v1.Plan
+	11,  // 99: nodekeep.v1.Plan.differences:type_name -> nodekeep.v1.Difference
+	18,  // 100: nodekeep.v1.ApplyPlanResponse.run:type_name -> nodekeep.v1.Run
+	0,   // 101: nodekeep.v1.Run.status:type_name -> nodekeep.v1.RunStatus
+	119, // 102: nodekeep.v1.Run.start_time:type_name -> google.protobuf.Timestamp
+	119, // 103: nodekeep.v1.Run.end_time:type_name -> google.protobuf.Timestamp
+	20,  // 104: nodekeep.v1.Run.steps:type_name -> nodekeep.v1.RunStep
+	19,  // 105: nodekeep.v1.Run.trial:type_name -> nodekeep.v1.Trial
+	119, // 106: nodekeep.v1.Trial.end_time:type_name -> google.protobuf.Timestamp
+	1,   // 107: nodekeep.v1.RunStep.status:type_name -> nodekeep.v1.StepStatus
+	120, // 108: nodekeep.v1.RunStep.took:type_name -> google.protobuf.Duration
+	18,  // 109: nodekeep.v1.StreamRunResponse.run:type_name -> nodekeep.v1.Run
+	24,  // 110: nodekeep.v1.StreamRunResponse.lines:type_name -> nodekeep.v1.RunLogLine
+	23,  // 111: nodekeep.v1.StreamRunResponse.crashes:type_name -> nodekeep.v1.CrashReport
+	24,  // 112: nodekeep.v1.CrashReport.lines:type_name -> nodekeep.v1.RunLogLine
+	119, // 113: nodekeep.v1.RunLogLine.time:type_name -> google.protobuf.Timestamp
+	2,   // 114: nodekeep.v1.RunLogLine.level:type_name -> nodekeep.v1.LogLevel
+	27,  // 115: nodekeep.v1.GetRunResultResponse.file:type_name -> nodekeep.v1.VolumePath
+	3,   // 116: nodekeep.v1.WatchEventsResponse.topics:type_name -> nodekeep.v1.Topic
+	117, // [117:117] is the sub-list for method output_type
+	117, // [117:117] is the sub-list for method input_type
+	117, // [117:117] is the sub-list for extension type_name
+	117, // [117:117] is the sub-list for extension extendee
+	0,   // [0:117] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_change_proto_init() }
@@ -3944,6 +3983,8 @@ func file_nodekeep_v1_change_proto_init() {
 		(*Change_SetOutgoing)(nil),
 		(*Change_SignOutSession)(nil),
 		(*Change_AcceptDevice)(nil),
+		(*Change_UseDisk)(nil),
+		(*Change_RemoveDisk)(nil),
 		(*Change_UpgradeDatabase)(nil),
 		(*Change_TestDatabaseUpgrade)(nil),
 		(*Change_SetAppEmail)(nil),

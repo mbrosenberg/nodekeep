@@ -121,6 +121,8 @@ message Change {
     SetOutgoing set_outgoing = 90;
     SignOutSession sign_out_session = 91;
     AcceptDevice accept_device = 92;
+    UseDisk use_disk = 93;
+    RemoveDisk remove_disk = 94;
     DatabaseUpgrade upgrade_database = 99;
     DatabaseUpgrade test_database_upgrade = 100;
     SetAppEmail set_app_email = 102;

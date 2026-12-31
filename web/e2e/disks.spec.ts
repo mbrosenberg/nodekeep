@@ -1,0 +1,97 @@
+import { expect, test } from '@playwright/test'
+import { agree, ended, ok, signIn } from './node'
+
+test('uses a disk with what is on it, for backups too, and removes it', async ({ page }) => {
+  await signIn(page, '/nodes/storage')
+  const films = page.getByRole('row', { name: /Example Films/ })
+  await expect(films).toContainText('Nobody uses it')
+  await films.getByRole('link', { name: 'Use disk Example Films' }).click()
+  const form = page.getByRole('form', { name: 'Use USB disk Example Films, 2.0 TB' })
+  await expect(form).toBeInViewport({ ratio: 1 })
+  await expect(form.getByRole('button', { name: 'Use disk' })).toBeDisabled()
+  await form.getByRole('radio', { name: /^Keep what is on it.*“films” with 340 GB of files, ext4/ }).check()
+  await expect(form.getByRole('combobox', { name: 'File system' })).toHaveCount(0)
+  await form.getByRole('textbox', { name: 'Name' }).fill('Media')
+  await expect(form.getByText('/srv/media')).toBeVisible()
+  await form.getByRole('button', { name: 'Use disk' }).click()
+  await ended(page, 'Use the USB disk as media')
+  await ok(page)
+  await expect(form).toHaveCount(0)
+  await expect(films).toContainText(/^Media/)
+  await expect(films).toContainText(/ of \d+ GB/)
+
+  await page.goto('/backups/target')
+  await page.getByRole('radio', { name: /^A disk/ }).check()
+  await expect(page.getByRole('combobox', { name: 'Disk' })).toContainText('Media, 2.0 TB')
+
+  await page.goto('/nodes/storage')
+  await films.getByRole('button', { name: 'Remove Media' }).click()
+  await ended(page, 'Remove the disk media')
+  await ok(page)
+  await expect(films.getByRole('link', { name: 'Use disk Example Films' })).toBeVisible()
+})
+
+test('erases a disk only after a question, and keeps the form until it has a good name', async ({ page }) => {
+  await signIn(page, '/nodes/storage')
+  await page.getByRole('row', { name: /SD card/ }).getByRole('link', { name: 'Use disk SD card, 30 GB' }).click()
+  const form = page.getByRole('form', { name: 'Use SD card, 30 GB' })
+  // There is nothing to keep, so there is no choice.
+  await expect(form.getByRole('radio', { name: /^Erase it/ })).toBeChecked()
+  await form.getByRole('textbox', { name: 'Name' }).fill('my archive')
+  await form.getByRole('button', { name: 'Use disk' }).click()
+  await expect(page.getByRole('alert')).toContainText('name')
+  await form.getByRole('textbox', { name: 'Name' }).fill('archive')
+  await form.getByRole('combobox', { name: 'File system' }).selectOption('btrfs')
+  await form.getByRole('button', { name: 'Use disk' }).click()
+  const question = page.getByRole('dialog', { name: 'Erase the SD card, and use it as archive?' })
+  await expect(question).toContainText('This is the SD card, 30 GB, with the serial number 0x1f2e3d4c.')
+  await question.getByRole('button', { name: 'Cancel' }).click()
+  await expect(form.getByRole('textbox', { name: 'Name' })).toHaveValue('archive')
+  await form.getByRole('button', { name: 'Use disk' }).click()
+  await agree(page, 'Erase the SD card, and use it as archive?')
+  await ended(page, 'Erase the SD card, and use it as archive')
+  await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0)
+  await ok(page)
+  await page.getByRole('button', { name: 'Remove Archive' }).click()
+  await ended(page, 'Remove the disk archive')
+})
+
+test('says that a disk is missing', async ({ page }) => {
+  await page.route('**/GetHealth', (route) =>
+    route.fulfill({ json: { problems: [{ kind: 'HEALTH_PROBLEM_KIND_DISK_MISSING', title: 'The disk media is missing', text: 'Connect it again.', subjects: ['media'] }] } }),
+  )
+  await page.route('**/GetStorage', async (route) => {
+    const response = await route.fetch()
+    const storage = await response.json()
+    storage.disks.push({ title: 'USB disk', model: 'Example Films', sizeBytes: '2199023255552', displayName: 'Media', name: 'media', uses: ['Photos'], blocked: 'It is not connected.', missing: true })
+    await route.fulfill({ response, json: storage })
+  })
+  await signIn(page)
+  await expect(page.getByText('The disk media is missing')).toBeVisible()
+  await expect(page.getByText('1 disk does not work')).toBeVisible()
+  await page.getByRole('link', { name: 'Show: The disk media is missing' }).click()
+  await expect(page.getByRole('row', { name: /^Media/ })).toContainText(/It is not connected\..*Photos.*Missing/)
+
+  // Another disk can take its place.
+  await page.getByRole('link', { name: 'Use disk SD card, 30 GB' }).click()
+  await expect(page.getByText('To replace a missing disk, use its name: media.')).toBeVisible()
+  await page.getByRole('textbox', { name: 'Name' }).fill('media')
+  await expect(page.getByText('It takes the place of the missing disk media.')).toBeVisible()
+})
+
+test('fixes a disk that the node cannot mount', async ({ page }) => {
+  await signIn(page)
+  await page.route('**/GetStorage', async (route) => {
+    const response = await route.fetch()
+    const storage = await response.json()
+    storage.disks.push({ title: 'USB disk', model: 'Example Films', sizeBytes: '2199023255552', displayName: 'Media', name: 'media', uses: ['Photos'], health: 'DISK_HEALTH_GOOD', blocked: 'The node cannot mount it. Its file system may be damaged.', repair: '5a1e0f6c-0000-4000-8000-0000000000bb' })
+    await route.fulfill({ response, json: storage })
+  })
+  await page.goto('/nodes/storage')
+  const media = page.getByRole('row', { name: /^Media/ })
+  await expect(media).toContainText(/may be damaged.*Photos.*Does not work/)
+  await expect(media).not.toContainText('Good')
+  const request = page.waitForRequest('**/PlanChange')
+  await media.getByRole('button', { name: 'Fix Media' }).click()
+  expect((await request).postDataJSON()).toMatchObject({ change: { useDisk: { name: 'media', keep: '5a1e0f6c-0000-4000-8000-0000000000bb' } } })
+})

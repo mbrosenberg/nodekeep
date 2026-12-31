@@ -84,6 +84,8 @@ const (
 	visitorsInterval = 10 * time.Second
 	// addressInterval is how often the agent looks whether the node has still its address.
 	addressInterval = time.Minute
+	// holdInterval is how soon an app works again after somebody has connected its disk.
+	holdInterval = 10 * time.Second
 	// repairInterval is how often the agent looks whether it is time to repair something again
 	// that an interruption has left behind.
 	repairInterval = 5 * time.Second
@@ -261,6 +263,7 @@ func run(ctx context.Context, cfg config) error {
 	go every(ctx, outgoingInterval, "cannot find out what apps connect to", srv.WatchOutgoing)
 	go every(ctx, outgoingInterval, "cannot learn the names of addresses", func(ctx context.Context) error { return known.Listen(ctx, firewall.NamesGroup) })
 	go every(ctx, visitorsInterval, "cannot look for attackers", srv.WatchVisitors)
+	go every(ctx, holdInterval, "cannot keep the disks as they should be", srv.HoldDisks)
 	go every(ctx, addressInterval, "cannot follow the address of the node", srv.FollowAddress)
 	go every(ctx, addressInterval, "cannot lead the VPN to the address of the node", srv.HoldVPN)
 	go every(ctx, jobInterval, "cannot start the jobs", srv.StartJobs)

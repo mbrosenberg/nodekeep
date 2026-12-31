@@ -134,6 +134,9 @@ type service struct {
 	// disksRead is locked while the agent asks the disks how they are.
 	disksRead sync.Mutex
 	answers   answers
+	// diskWatch is what HoldDisks remembers, and appSizes how much space the apps take.
+	diskWatch diskWatch
+	appSizes  appSizes
 	relay     relayState
 }
 
@@ -165,8 +168,9 @@ type Server struct {
 	// FollowAlarms sends a message as soon as somebody signs in from a new device, or an app has
 	// sent too many emails.
 	FollowAlarms func(context.Context) error
-	// WatchDisks asks the disks how they are.
-	WatchDisks func(context.Context) error
+	// WatchDisks asks the disks how they are, and HoldDisks mounts those in use that are there
+	// again.
+	WatchDisks, HoldDisks func(context.Context) error
 	// SignOfLife calls the service that tells the user if the whole node is down.
 	SignOfLife func(context.Context) error
 	// HoldEmail lets apps hand their emails to Nodekeep while one of them may.
@@ -193,6 +197,7 @@ func NewServer(opts Options) *Server {
 	s.registerOutgoing()
 	s.registerVPN()
 	s.registerNode()
+	s.registerDisks()
 	s.registerBackups()
 	s.registerJobs()
 	s.registerPlaybooks()
@@ -214,7 +219,7 @@ func NewServer(opts Options) *Server {
 	srv.Protocols = new(http.Protocols)
 	srv.Protocols.SetHTTP1(true)
 	srv.Protocols.SetUnencryptedHTTP2(true)
-	return &Server{srv, s.HoldFirewall, s.FollowNetworks, s.WatchOutgoing, s.WatchVisitors, s.holdVPN, s.FollowAddress, s.StartJobs, s.FollowVersion, s.findRelease, s.WatchNode, s.FollowAlarms, s.WatchDisks, s.SignOfLife, s.HoldEmail}
+	return &Server{srv, s.HoldFirewall, s.FollowNetworks, s.WatchOutgoing, s.WatchVisitors, s.holdVPN, s.FollowAddress, s.StartJobs, s.FollowVersion, s.findRelease, s.WatchNode, s.FollowAlarms, s.WatchDisks, s.HoldDisks, s.SignOfLife, s.HoldEmail}
 }
 
 // errorInterceptor gives errors the code that fits, and hides those that are not meant

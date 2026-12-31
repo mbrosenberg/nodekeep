@@ -27,7 +27,7 @@ var newestPackages = map[string][3]string{
 // otherPackages are those of the node that matter for its hardening.
 var otherPackages = map[string]string{
 	"openssh-server": "1:10.0p1-7", "cron": "3.0pl1-197", "telnet": "0.17+2.6-3", "libpam-pwquality": "1.4.5-5", "cracklib-runtime": "2.9.6-5.2",
-	"auditd": "1:4.0.2-2", "systemd-timesyncd": "257.9-1", "apparmor": "4.1.0-1", "apparmor-utils": "4.1.0-1",
+	"fdisk": "2.41-5", "e2fsprogs": "1.47.2-3", "auditd": "1:4.0.2-2", "systemd-timesyncd": "257.9-1", "apparmor": "4.1.0-1", "apparmor-utils": "4.1.0-1",
 }
 
 // installed returns the versions of the packages. The caller holds h.mu.
@@ -120,6 +120,12 @@ func (h *Host) install(args []string, yield func(string)) error {
 	}
 	if slices.Contains(args, playbook.Package) {
 		h.installed()[playbook.Package] = "2.19.4-1"
+	}
+	for _, name := range []string{"btrfs-progs", "xfsprogs"} {
+		if slices.Contains(args, name) {
+			h.installed()[name] = "6.14-1"
+			yield("Setting up " + name + " (6.14-1) ...")
+		}
 	}
 	if slices.Contains(args, tailscalePackage) {
 		h.installed()[tailscalePackage] = "1.106.6"

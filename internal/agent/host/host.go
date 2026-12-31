@@ -264,6 +264,47 @@ func Within(path, folder string) bool {
 	return err == nil && filepath.IsLocal(relative)
 }
 
+// maxLinks is how many links a path can have before it counts as a circle.
+const maxLinks = 255
+
+// Follow goes the way of a path like the kernel does, link by link, as far as it exists. It calls
+// yield with each folder in which it looks for the next part, and returns where it ends. root is
+// where the files of the node are, which is somewhere else in tests only.
+func Follow(root, path string, yield func(folder string)) string {
+	at, rest := "/", strings.Split(path, "/")
+	for links := 0; len(rest) > 0; {
+		name := rest[0]
+		rest = rest[1:]
+		switch name {
+		case "", ".":
+			continue
+		case "..":
+			at = filepath.Dir(at)
+			continue
+		}
+		yield(at)
+		next := filepath.Join(at, name)
+		link, err := os.Readlink(filepath.Join(root, next))
+		if err != nil || links == maxLinks {
+			at = next
+			continue
+		}
+		links++
+		if filepath.IsAbs(link) {
+			at = "/"
+		}
+		rest = append(strings.Split(link, "/"), rest...)
+	}
+	return at
+}
+
+// Lost reports whether a path belongs on a disk that the node does not have right now. Nodekeep
+// mounts something in its place that answers with this error.
+func Lost(path string) bool {
+	_, err := os.Stat(path)
+	return errors.Is(err, syscall.ENOTCONN)
+}
+
 // OnOtherDisk reports whether two paths are on different filesystems.
 func OnOtherDisk(a, b string) (bool, error) {
 	var first, second syscall.Stat_t

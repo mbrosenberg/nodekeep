@@ -74,7 +74,7 @@ page_at_home() {
   page "$@"
 }
 # Prints the health of a container, or its state if it has no health check.
-health() { docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$1"; }
+health() { timeout 20 docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$1"; }
 
 # What a host has before the installation, such as somebody who administers it over SSH.
 prepare() {
@@ -263,6 +263,11 @@ rebuild() {
   docker ps --all --quiet | xargs docker rm --force >/dev/null
   docker volume ls --quiet | xargs docker volume rm >/dev/null
   docker network prune --force >/dev/null
+  if [[ -f /etc/systemd/system/srv-media.mount ]]; then
+    systemctl disable --quiet --now srv-media.mount
+    chattr -i /srv/media
+    rm -r /srv/media /etc/systemd/system/srv-media.mount
+  fi
   rm -rf /var/lib/nodekeep /var/cache/nodekeep /etc/systemd/system/nodekeep-* /usr/local/bin/nodekeep*
   systemctl daemon-reload
   expect "The installer restores the node" bash "$files/install.sh" --archive "$files"/nodekeep_*.tar.gz --checksums "$files/checksums.txt" --restore -- \
@@ -276,6 +281,33 @@ rebuild() {
   expect "The firewall is back" nft list table inet nodekeep
   limited
   expect "The firewall loads before the agent" systemctl is-enabled nodekeep-firewall.service
+}
+
+# What must be true while the second disk is there. The test in the browser has given it to an app,
+# which writes a line at each start.
+disk_used() {
+  local file=/srv/media/films/lines first=/root/films.first
+  expect "The disk is mounted" within 90 prints ext4 findmnt --noheadings --output FSTYPE /srv/media
+  expect "Nothing on the disk becomes root" findmnt --options nosuid,nodev /srv/media
+  expect "The app on the disk runs" within 120 prints running health films
+  [[ -f $first ]] || head -n 1 "$file" >"$first"
+  expect "The files are the same" cmp "$first" <(head -n 1 "$file")
+}
+
+# Leaves a program with its folder on the second disk. Nothing can then unmount the disk when it goes.
+disk_open() {
+  systemd-run --quiet --unit=nodekeep-test-open --working-directory=/srv/media sleep infinity
+}
+
+# What must be true while the second disk is gone.
+disk_missing() {
+  # shellcheck disable=SC2016 # The other shell does it.
+  local empty='umount /srv/media && [[ -d /srv/media && -z $(ls -A /srv/media) ]] && ! touch /srv/media/file'
+  expect "The other apps run" within 180 prints running health notes
+  expect "The app on the disk stands still" within 60 prints false timeout 20 docker inspect --format '{{.State.Running}}' films
+  expect "Docker does not start it either" bash -c '! timeout 60 docker start films'
+  expect "Nobody can look into the folder" bash -c '! timeout 20 stat /srv/media'
+  expect "Nothing is on the disk of the system instead" unshare --mount bash -c "$empty"
 }
 
 # Prints the address of the node at home.
@@ -354,15 +386,25 @@ check() {
 
 # Shows what helps to understand a failure.
 diagnose() {
-  local container
+  local container process
   set +e
   systemctl --failed --no-pager
+  # What the start of the node still waits for, and where programs hang.
+  systemctl list-jobs --no-pager
+  for process in /proc/[0-9]*; do
+    if grep -q '^State:.D' "$process/status" 2>/dev/null || grep -q fuse "$process/stack" 2>/dev/null; then
+      tr '\0' ' ' <"$process/cmdline"
+      echo
+      cat "$process/stack"
+    fi
+  done
+  journalctl --no-pager --boot --unit docker --unit containerd --unit 'srv-*' --unit 'nodekeep-disk-*' --lines 60
   grep -E '^(Start-Date|Commandline|Upgrade)' /var/log/apt/history.log | cut -c 1-300 | tail -30
   journalctl --no-pager --boot --priority warning --lines 40
   journalctl --no-pager --unit nodekeep-agent --lines 40
-  docker ps --all
-  for container in $(docker ps --all --format '{{.Names}}'); do
-    if [[ $(health "$container") != healthy ]]; then docker logs --tail 40 "$container" 2>&1 | sed "s/^/$container: /"; fi
+  timeout 20 docker ps --all
+  for container in $(timeout 20 docker ps --all --format '{{.Names}}'); do
+    if [[ $(health "$container") != healthy ]]; then timeout 20 docker logs --tail 40 "$container" 2>&1 | sed "s/^/$container: /"; fi
   done
 }
 
@@ -371,7 +413,7 @@ diagnose() {
   exit 1
 }
 case ${1:-} in
-  prepare | link | check | restarted | patched | hardened | closed | rebuild | diagnose) "$1" ;;
+  prepare | link | check | restarted | patched | hardened | closed | disk_used | disk_open | disk_missing | rebuild | diagnose) "$1" ;;
   install) install_nodekeep ;;
   *) exit 2 ;;
 esac

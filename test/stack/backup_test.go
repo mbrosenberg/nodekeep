@@ -407,11 +407,15 @@ func newNode(t *testing.T) (s *Stack, photo string) {
 			t.Fatal(err)
 		}
 		t.Cleanup(s.Close)
+		if err := s.Host.Plug(filmsDisk); err != nil {
+			t.Fatal(err)
+		}
 		return s
 	}
 	s = begin()
 	b := open(t, s, fake.Alex)
 	b.visit("/auth/login")
+	b.must(keepDisk("films", films))
 	b.must(setTarget(&nodekeepv1.SetBackupTarget{Target: onDisk("nodekeep")}))
 	photo = filepath.Join(s.Engine.Folder("photos_data"), "albums", "holiday.txt")
 	write(t, photo, "24 pictures")
@@ -422,7 +426,7 @@ func newNode(t *testing.T) (s *Stack, photo string) {
 	b.must(backUp())
 	b.refused(&nodekeepv1.Change{Change: &nodekeepv1.Change_RestoreNode{RestoreNode: &nodekeepv1.RestoreNode{}}})
 	s.Close()
-	for _, gone := range []string{"state", "volumes", "docker.sock", "agent.sock"} {
+	for _, gone := range []string{"state", "volumes", "docker.sock", "agent.sock", "node/srv", "node/etc/systemd", "node/proc/self/mounts"} {
 		if err := os.RemoveAll(filepath.Join(dir, gone)); err != nil {
 			t.Fatal(err)
 		}
@@ -472,11 +476,33 @@ func TestRestoreNode(t *testing.T) {
 	if got := s.Vault.Get("apps/photos")["DB_PASSWORD"]; got != "fake-password" {
 		t.Errorf("the password is %q", got)
 	}
+	if disk := b.disks()["Films"]; len(disk.GetMounts()) != 1 {
+		t.Errorf("the disk is %v", disk)
+	}
 	if _, err := s.Store.VerifyAudit(t.Context()); err != nil {
 		t.Error(err)
 	}
 	if err := s.AsRoot(t.Context(), restoreNode(recoveryKey)); err == nil || !strings.Contains(err.Error(), "is set up already") {
 		t.Errorf("another restoration: %v", err)
+	}
+}
+
+// TestRestoreNodeWithoutDisk has files at the place of a disk, which is not a reason to bring back
+// nothing at all.
+func TestRestoreNodeWithoutDisk(t *testing.T) {
+	t.Parallel()
+	s, photo := newNode(t)
+	b := open(t, s, fake.Alex)
+	left := filepath.Join(s.Host.Root, "srv/films/left.txt")
+	if err := errors.Join(os.MkdirAll(filepath.Dir(left), 0o700), os.WriteFile(left, []byte("left"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AsRoot(t.Context(), restoreNode(recoveryKey)); err != nil {
+		t.Fatal(err)
+	}
+	b.visit("/auth/login")
+	if read(photo) != "24 pictures" || read(left) != "left" {
+		t.Errorf("the files have %q and %q", read(photo), read(left))
 	}
 }
 

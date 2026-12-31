@@ -1,27 +1,35 @@
 import { timestampMs } from '@bufbuild/protobuf/wkt'
-import { type Disk, DiskHealth, type StorageUse } from '../gen/nodekeep/v1/node_pb'
-import { bytes, count, sum, when } from '../ui/format'
-import { Columns, Empty, Lines, Load, Meter, Section, Status, Table } from '../ui/parts'
+import { Link, useSearch } from '@tanstack/react-router'
+import { type AppSize, type Disk, DiskHealth, type StorageUse } from '../gen/nodekeep/v1/node_pb'
+import { Actions, ButtonLink, ChangeButton } from '../ui/action'
+import { bytes, count, part, sum, when } from '../ui/format'
+import { Empty, Lines, Load, Meter, Section, Status, Table } from '../ui/parts'
 import type { Tone } from '../ui/tone'
 import { useNow } from '../ui/use-now'
+import { keyOf, titleOf } from './disks'
 import { CleanUpNode } from './health-notes'
 import { NodeFrame } from './node'
+import { useAppSizes } from './use-app-sizes'
+import { UseDisk } from './use-disk'
 import { useStorage } from './use-storage'
-import { useVolumeSizes } from './use-volume-sizes'
 
 export function StoragePage() {
   const storage = useStorage()
+  const { disk: chosen } = useSearch({ from: '/nodes/storage' })
   return (
     <NodeFrame>
       <Load from={storage}>
-        {({ disks, uses, removable }) => (
-          <>
-            <Disks disks={disks} />
-            <Columns side={<CleanUp removable={removable} />}>
+        {({ disks, uses, removable }) => {
+          const disk = chosen ? disks.find((disk) => keyOf(disk) === chosen) : undefined
+          return (
+            <>
+              <Disks disks={disks} />
+              {disk && <UseDisk key={chosen} disk={disk} missing={disks.filter((disk) => disk.missing).map((disk) => disk.name)} />}
               <Uses uses={uses} disks={disks} />
-            </Columns>
-          </>
-        )}
+              <CleanUp removable={removable} />
+            </>
+          )
+        }}
       </Load>
     </NodeFrame>
   )
@@ -36,7 +44,7 @@ const conditions: Record<DiskHealth, { tone: Tone; text: string }> = {
 
 function Disks({ disks }: { disks: Disk[] }) {
   return (
-    <Section title={count(disks.length, 'disk')}>
+    <Section title="Disks" note={disks.length}>
       <Table
         label="Disks"
         rows={disks.map((disk, index) => ({ disk, index }))}
@@ -47,92 +55,141 @@ function Disks({ disks }: { disks: Disk[] }) {
             title: 'Disk',
             cell: ({ disk }) => (
               <>
-                {disk.title}, {bytes(disk.sizeBytes)}
-                <span className="text-muted block font-sans">{disk.model}</span>
+                {disk.displayName}
+                <Below>{titleOf(disk)}</Below>
+                {disk.model && <Below>{disk.model}</Below>}
                 {disk.serialNumber && <span className="text-muted block font-sans break-all">Serial number {disk.serialNumber}</span>}
               </>
             ),
           },
-          {
-            title: 'Used',
-            cell: ({ disk }) =>
-              disk.mounts.length > 0 ? (
-                disk.mounts.map((mount) => (
-                  <div key={mount.path} className="flex items-center gap-3 whitespace-nowrap">
-                    <span>{mount.path}</span>
-                    <Meter value={Number(mount.usedBytes) / Number(mount.totalBytes || 1n)} label={`Used at ${mount.path}`} />
-                    <span className="text-muted">
-                      {bytes(mount.usedBytes)} of {bytes(mount.totalBytes)}
-                    </span>
-                  </div>
-                ))
-              ) : (
-                <span className="text-muted">nothing</span>
-              ),
-          },
+          { title: 'Used', cell: ({ disk }) => <Used disk={disk} /> },
+          { title: 'For', cell: ({ disk }) => disk.uses.join(', ') },
           { title: 'Health', cell: ({ disk }) => <Health disk={disk} /> },
-          { title: 'Life used', wide: true, cell: ({ disk }) => disk.wornPercent !== undefined && `${disk.wornPercent} %` },
-          { title: 'Temperature', wide: true, cell: ({ disk }) => disk.temperatureCelsius !== undefined && `${disk.temperatureCelsius} °C` },
+          { title: '', cell: ({ disk }) => <Action disk={disk} /> },
         ]}
       />
     </Section>
   )
 }
 
+const Below = ({ children }: { children: string }) => <span className="text-muted block font-sans md:whitespace-nowrap">{children}</span>
+
+function Used({ disk: { mounts, uses, blocked } }: { disk: Disk }) {
+  if (mounts.length === 0) return <span className="text-muted block md:max-w-60">{blocked || (uses.length === 0 && 'Nobody uses it')}</span>
+  return mounts.map(({ path, usedBytes, totalBytes }) => {
+    // The node only mounts a disk for backups while it needs it, and may not know yet how full it is.
+    if (!path && usedBytes === 0n) return <span key={path}>{bytes(totalBytes)}</span>
+    return (
+      <div key={path} className="flex items-center gap-3 whitespace-nowrap">
+        <div className="w-24">
+          <Meter value={Number(usedBytes) / Number(totalBytes || 1n)} label={path ? `Used at ${path}` : 'Used'} />
+        </div>
+        {part(usedBytes, totalBytes)}
+        {mounts.length > 1 && <span className="text-muted">{path}</span>}
+      </div>
+    )
+  })
+}
+
 /** How old the answer of a disk is before somebody should know its age. One that sleeps gives no new one. */
 const oldAnswer = 3_600_000
 
-function Health({ disk: { health, problem, damagedSectors = 0n, healthTime } }: { disk: Disk }) {
+function Health({ disk }: { disk: Disk }) {
   const now = useNow(true)
-  const { tone, text } = conditions[health]
+  const { health, problem, damagedSectors = 0n, healthTime, wornPercent, temperatureCelsius } = disk
+  const { tone, text } = trouble(disk) ?? conditions[health]
+  const facts = [wornPercent !== undefined && `${wornPercent} % worn`, temperatureCelsius !== undefined && `${temperatureCelsius} °C`].filter(Boolean).join(', ')
   return (
     <>
       <Status tone={tone}>{text}</Status>
       {(problem || damagedSectors > 0n) && <span className="text-muted block font-sans md:max-w-72">{problem || count(Number(damagedSectors), 'damaged sector')}</span>}
+      {facts && <Below>{facts}</Below>}
       {healthTime && now - timestampMs(healthTime) > oldAnswer && <span className="text-muted block font-sans">This is from {when(healthTime)}.</span>}
     </>
   )
 }
 
-type Amount = Pick<StorageUse, 'title' | 'sizeBytes'>
+/** Says how a disk in use is that does not work. */
+function trouble({ name, blocked, missing, repair }: Disk): { tone: Tone; text: string } | undefined {
+  if (!name || !blocked) return undefined
+  if (missing) return { tone: 'critical', text: 'Missing' }
+  return repair ? { tone: 'critical', text: 'Does not work' } : { tone: 'high', text: 'Not ready yet' }
+}
 
-function Amounts({ uses, total }: { uses: Amount[]; total?: number }) {
+function Action({ disk }: { disk: Disk }) {
+  if (disk.name) {
+    return (
+      <Actions>
+        {disk.repair && <ChangeButton word="Fix" subject={disk.displayName} change={{ case: 'useDisk', value: { name: disk.name, content: { case: 'keep', value: disk.repair } } }} />}
+        <ChangeButton word="Remove" subject={disk.displayName} change={{ case: 'removeDisk', value: { name: disk.name } }} />
+      </Actions>
+    )
+  }
+  const key = keyOf(disk)
   return (
-    <Lines>
-      {uses.map((use) => (
-        <div key={use.title} className="flex items-center gap-4 px-4 py-2.5">
-          <span className="min-w-0 flex-1">{use.title}</span>
-          {total !== undefined && total > 0 && <Meter share value={Number(use.sizeBytes) / total} label={use.title} />}
-          <span className="w-16 text-right whitespace-nowrap">{bytes(use.sizeBytes)}</span>
-        </div>
-      ))}
-    </Lines>
+    key && (
+      <Actions>
+        <ButtonLink word="Use disk" label={`Use disk ${disk.model || titleOf(disk)}`} to="/nodes/storage" search={{ disk: key }} resetScroll={false} />
+      </Actions>
+    )
   )
 }
 
 function Uses({ uses, disks }: { uses: StorageUse[]; disks: Disk[] }) {
-  const sizes = useVolumeSizes().data?.sizes
+  const { data, error } = useAppSizes()
+  const system = 'System'
+  const rows: Pick<AppSize, 'app' | 'title' | 'filesBytes' | 'databaseBytes' | 'disks'>[] = [
+    ...(data?.sizes ?? []),
+    ...uses.map(({ title, sizeBytes }) => ({ app: '', title, filesBytes: sizeBytes, databaseBytes: 0n, disks: [system] })),
+  ]
   const used = Number(disks.flatMap((disk) => disk.mounts).find((mount) => mount.path === '/')?.usedBytes ?? 0n)
-  const volumes = sum(Object.values(sizes ?? {}).map(Number))
-  const known: Amount[] = sizes ? [...uses, { title: 'Volumes of the containers', sizeBytes: BigInt(volumes) }] : [...uses]
-  const rest = used - sum(known.map((use) => Number(use.sizeBytes)))
-  if (sizes && rest > 0) known.push({ title: 'Debian and everything else', sizeBytes: BigInt(rest) })
+  const rest = used - sum([...uses.map((use) => Number(use.sizeBytes)), ...(data?.sizes ?? []).map((size) => Number(size.systemBytes))])
+  if (data && rest > 0) rows.push({ app: '', title: 'Debian and everything else', filesBytes: BigInt(rest), databaseBytes: 0n, disks: [system] })
   return (
-    <Section title="What uses the space" note={sizes ? undefined : 'Docker still measures the volumes'}>
-      <Amounts uses={known.toSorted((a, b) => Number(b.sizeBytes - a.sizeBytes))} total={used} />
+    <Section title="What uses the space" note={!data && (error ? 'Nodekeep cannot measure the apps' : 'Nodekeep still measures the apps')}>
+      <Table
+        label="What uses the space"
+        rows={rows.toSorted((a, b) => Number(b.filesBytes + b.databaseBytes - a.filesBytes - a.databaseBytes))}
+        rowKey={(row) => row.title}
+        empty="Nothing yet."
+        columns={[
+          { title: 'App', cell: ({ app, title }) => (app ? <Link to="/apps/$name" params={{ name: app }} className="break-all hover:underline">{title}</Link> : title) },
+          { title: 'Files', cell: (row) => <Size of={row.filesBytes} /> },
+          { title: 'Database', cell: (row) => <Size of={row.databaseBytes} what="in its database" /> },
+          { title: 'On', cell: (row) => <span className="max-md:text-muted">{row.disks.join(', ')}</span> },
+        ]}
+      />
     </Section>
   )
 }
 
+/** An amount in a column. A phone shows no columns, so it says there what the amount is. */
+const Size = ({ of, what }: { of: bigint; what?: string }) =>
+  of > 0n ? (
+    <>
+      {bytes(of)}
+      {what && <span className="md:hidden"> {what}</span>}
+    </>
+  ) : (
+    <span className="text-muted max-md:hidden">none</span>
+  )
+
 function CleanUp({ removable }: { removable: StorageUse[] }) {
   const total = sum(removable.map((use) => Number(use.sizeBytes)))
   return (
-    <Section
-      title="Not needed any more"
-      note={total > 0 && bytes(total)}
-      actions={removable.length > 0 && <CleanUpNode />}
-    >
-      {removable.length > 0 ? <Amounts uses={removable} /> : <Empty>There is nothing to clean up.</Empty>}
+    <Section title="Not needed any more" note={total > 0 && bytes(total)} actions={removable.length > 0 && <CleanUpNode />}>
+      {removable.length > 0 ? (
+        <Lines>
+          {removable.map((use) => (
+            <div key={use.title} className="flex items-center justify-between gap-4 px-4 py-2.5">
+              {use.title}
+              <span className="whitespace-nowrap">{bytes(use.sizeBytes)}</span>
+            </div>
+          ))}
+        </Lines>
+      ) : (
+        <Empty>There is nothing to clean up.</Empty>
+      )}
     </Section>
   )
 }

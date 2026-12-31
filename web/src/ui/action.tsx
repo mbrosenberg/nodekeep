@@ -41,6 +41,7 @@ const words = {
   'Add mail server': { look: 'primary', icon: 'plus' },
   'Add place': { look: 'primary', icon: 'plus' },
   'Swap places': {},
+  'Use disk': { look: 'primary' },
   Allow: {},
   Block: {},
   Unblock: {},

@@ -171,7 +171,7 @@ export function AppOverviewPage() {
           {workload?.interruption ? (
             <Interrupted title={app.title} name={app.name} interruption={workload.interruption} />
           ) : workload?.problem ? (
-            <Note title={`${app.title} does not work`} action={<ButtonLink word="Open logs" to="/apps/$name/logs" params={{ name: app.name }} />}>
+            <Note title={`${app.title} does not work`} action={workload.waitsForDisk ? <ButtonLink word="Show" label="Show the disks" to="/nodes/storage" /> : <ButtonLink word="Open logs" to="/apps/$name/logs" params={{ name: app.name }} />}>
               {workload.problem}
             </Note>
           ) : null}

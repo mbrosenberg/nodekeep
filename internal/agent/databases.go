@@ -370,6 +370,9 @@ func (s *service) fillAfter(ctx context.Context, u *upgrade, mount *apps.Mount, 
 	return s.enoughSpace(u)
 }
 
+// volumesDir has the volumes of Docker.
+const volumesDir = "/var/lib/docker/volumes"
+
 // folderOf returns where a volume is on the node, or nothing. A new one is on the same disk.
 func (s *service) folderOf(ctx context.Context, volume string) string {
 	if filepath.IsAbs(volume) {

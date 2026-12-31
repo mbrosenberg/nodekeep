@@ -114,7 +114,9 @@ func (s *Stack) expect(b *browser, want ...string) {
 
 func TestDiskThatFails(t *testing.T) {
 	s, b := withMessages(t)
-	s.Host.AddMedia()
+	if err := s.Host.AddMedia(); err != nil {
+		t.Fatal(err)
+	}
 	s.Host.SetSmart(fake.Media, fmt.Sprintf(healthy, 3))
 	s.aDayLater(b)
 	s.expect(b)
@@ -174,7 +176,9 @@ func TestDiskThatFails(t *testing.T) {
 
 func TestWornDisk(t *testing.T) {
 	s, b := withMessages(t)
-	s.Host.AddMedia()
+	if err := s.Host.AddMedia(); err != nil {
+		t.Fatal(err)
+	}
 	const worn = `{"smart_status":{"passed":true},"nvme_smart_health_information_log":{"percentage_used":%d,"media_errors":%d}}`
 	for _, step := range []struct {
 		answer   string
@@ -199,7 +203,9 @@ func TestWornDisk(t *testing.T) {
 
 func TestFullDisks(t *testing.T) {
 	s, b := withMessages(t)
-	s.Host.AddMedia()
+	if err := s.Host.AddMedia(); err != nil {
+		t.Fatal(err)
+	}
 	s.aDayLater(b)
 	// An earlier release has told of the first one, with this key.
 	if err := s.Store.SaveFact(t.Context(), "told", "@node", map[string]any{"problems": map[string]any{"disk": map[string]string{"kind": "disk"}}, "jobs": map[string]string{}}); err != nil {

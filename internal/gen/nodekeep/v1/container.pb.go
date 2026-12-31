@@ -28,6 +28,7 @@ const (
 	ProblemSolution_PROBLEM_SOLUTION_UNSPECIFIED   ProblemSolution = 0
 	ProblemSolution_PROBLEM_SOLUTION_CONFIGURATION ProblemSolution = 1
 	ProblemSolution_PROBLEM_SOLUTION_LOGS          ProblemSolution = 2
+	ProblemSolution_PROBLEM_SOLUTION_STORAGE       ProblemSolution = 3
 )
 
 // Enum value maps for ProblemSolution.
@@ -36,11 +37,13 @@ var (
 		0: "PROBLEM_SOLUTION_UNSPECIFIED",
 		1: "PROBLEM_SOLUTION_CONFIGURATION",
 		2: "PROBLEM_SOLUTION_LOGS",
+		3: "PROBLEM_SOLUTION_STORAGE",
 	}
 	ProblemSolution_value = map[string]int32{
 		"PROBLEM_SOLUTION_UNSPECIFIED":   0,
 		"PROBLEM_SOLUTION_CONFIGURATION": 1,
 		"PROBLEM_SOLUTION_LOGS":          2,
+		"PROBLEM_SOLUTION_STORAGE":       3,
 	}
 )
 
@@ -1389,11 +1392,12 @@ const file_nodekeep_v1_container_proto_rawDesc = "" +
 	"\x05input\x18\x02 \x01(\fB\x03\x80\x01\x01R\x05input\x12\x18\n" +
 	"\acolumns\x18\x03 \x01(\rR\acolumns\x12\x12\n" +
 	"\x04rows\x18\x04 \x01(\rR\x04rows\"\x17\n" +
-	"\x15WriteTerminalResponse*r\n" +
+	"\x15WriteTerminalResponse*\x90\x01\n" +
 	"\x0fProblemSolution\x12 \n" +
 	"\x1cPROBLEM_SOLUTION_UNSPECIFIED\x10\x00\x12\"\n" +
 	"\x1ePROBLEM_SOLUTION_CONFIGURATION\x10\x01\x12\x19\n" +
-	"\x15PROBLEM_SOLUTION_LOGS\x10\x02*\x94\x01\n" +
+	"\x15PROBLEM_SOLUTION_LOGS\x10\x02\x12\x1c\n" +
+	"\x18PROBLEM_SOLUTION_STORAGE\x10\x03*\x94\x01\n" +
 	"\x11EnvironmentOrigin\x12\"\n" +
 	"\x1eENVIRONMENT_ORIGIN_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aENVIRONMENT_ORIGIN_COMPOSE\x10\x01\x12\x1c\n" +

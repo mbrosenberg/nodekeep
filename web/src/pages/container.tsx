@@ -87,7 +87,9 @@ function Problem({ shown }: { shown: Shown }) {
   const { problem, workload, platform, container } = shown
   if (!problem) return null
   const action =
-    problem.solution === ProblemSolution.CONFIGURATION && !platform && workload ? (
+    problem.solution === ProblemSolution.STORAGE ? (
+      <ButtonLink word="Show" label="Show the disks" to="/nodes/storage" />
+    ) : problem.solution === ProblemSolution.CONFIGURATION && !platform && workload ? (
       <ButtonLink word="Change" to="/apps/$name/configuration" params={{ name: workload }} />
     ) : (
       <ButtonLink word="Open logs" to="/containers/$name/logs" params={{ name: container.name }} />

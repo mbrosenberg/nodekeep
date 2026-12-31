@@ -46,6 +46,9 @@ func (w workload) problem(crashes map[string]string) string {
 	}
 	for _, container := range w.containers {
 		if reason := problemWith(container); reason != "" {
+			if blockedByDisk(container) { // Whatever has happened to it comes from that.
+				return reason
+			}
 			return cmp.Or(crashes[container.Name], reason)
 		}
 		if !w.canStop() && !runs(container) {
@@ -55,10 +58,21 @@ func (w workload) problem(crashes map[string]string) string {
 	return w.silent
 }
 
+// blockedByDisk reports whether a container does not work because of a disk. One that somebody has
+// stopped before does not wait for anything.
+func blockedByDisk(c docker.Container) bool { return c.Block != nil && (c.Failed || runs(c)) }
+
+// waitsForDisk reports whether a container does not work because its disk does not.
+func waitsForDisk(c docker.Container) bool { return blockedByDisk(c) && c.Block.Disk != "" }
+
 // problemWith says why a container does not work although it should. One that has ended
 // without an error may have been stopped on purpose.
 func problemWith(c docker.Container) string {
 	switch {
+	case waitsForDisk(c):
+		return c.Name + " waits for " + c.Block.Disk + "."
+	case blockedByDisk(c):
+		return c.Name + " must not start, because " + c.Block.Link + "."
 	case c.State == "restarting":
 		return c.Name + " keeps restarting."
 	case c.State == "dead":
@@ -82,6 +96,16 @@ func (s *service) group(ctx context.Context, containers []docker.Container) (app
 	known, err := s.Apps.All(ctx)
 	if err != nil {
 		return nil, nil, nil, err
+	}
+	blocks, waits, err := s.blocksOf(ctx, containers, known)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	for i, container := range containers {
+		// One that runs may have made the link itself.
+		if block := blocks[container.ID]; block != nil && (block.Disk != "" || !runs(container)) {
+			containers[i].Block, containers[i].Failed = block, container.Failed || waits[container.ID]
+		}
 	}
 	projects := map[string][]docker.Container{}
 	for _, container := range containers {
@@ -153,7 +177,7 @@ func (s *service) ListWorkloads(ctx context.Context, req *connect.Request[nodeke
 }
 
 func workloadToProto(w workload, crashes map[string]string) *nodekeepv1.Workload {
-	result := &nodekeepv1.Workload{Name: w.name, Title: w.title, Containers: containersToProto(w.containers), CanStop: w.canStop(), Problem: w.problem(crashes), Interruption: interruptionToProto(w.owed)}
+	result := &nodekeepv1.Workload{Name: w.name, Title: w.title, Containers: containersToProto(w.containers), CanStop: w.canStop(), Problem: w.problem(crashes), Interruption: interruptionToProto(w.owed), WaitsForDisk: slices.ContainsFunc(w.containers, waitsForDisk)}
 	if w.service != nil {
 		result.Description = w.service.Description
 	}
@@ -241,6 +265,9 @@ func (s *service) registerWorkloads() {
 		if running := inState(w.containers, true); len(running) > 0 {
 			w.containers = running
 		}
+		if err := s.checkDisks(ctx, w.containers); err != nil {
+			return nil, err
+		}
 		plan := workloadPlan("Restart "+name, w)
 		front := w.service != nil && w.service.Front
 		if !front {
@@ -279,7 +306,7 @@ func (s *service) registerWorkloads() {
 		}
 		return plan, nil
 	})
-	s.Changes.Handle("stop", func(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
+	s.Changes.Handle("stop", func(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 		w, name, err := s.find(ctx, c.GetStop())
 		if err != nil {
 			return nil, err
@@ -290,6 +317,9 @@ func (s *service) registerWorkloads() {
 		w.containers = inState(w.containers, true)
 		if len(w.containers) == 0 {
 			return nil, change.Nothing(name + " does not run.")
+		}
+		if user.Subject == change.Recoverer {
+			return planAtOnce("Stop", name, w, s.stop), nil
 		}
 		plan := workloadPlan("Stop "+name, w)
 		plan.Downtime = name + " is not reachable until you start it again."
@@ -306,6 +336,9 @@ func (s *service) registerWorkloads() {
 			return nil, err
 		}
 		if w.owed != nil && w.owed.Unsafe {
+			if user.Subject == change.Recoverer {
+				return nil, fault.Newf("%s waits for its own repair.", name)
+			}
 			return s.planStartIncomplete(ctx, w.name, w.owed)
 		}
 		if plan, err := s.planGiven(ctx, user, "Start", w); plan != nil || err != nil {
@@ -314,6 +347,14 @@ func (s *service) registerWorkloads() {
 		w.containers = inState(w.containers, false)
 		if len(w.containers) == 0 {
 			return nil, change.Nothing(name + " runs already.")
+		}
+		if err := s.checkDisks(ctx, w.containers); err != nil {
+			return nil, err
+		}
+		if user.Subject == change.Recoverer {
+			return planAtOnce("Start", name, w, func(container docker.Container) func(context.Context, *change.Run) error {
+				return s.control(s.Docker.Start, container)
+			}), nil
 		}
 		plan := workloadPlan("Start "+name, w)
 		renewed, err := s.renewStep(ctx, w, plan)
@@ -339,6 +380,24 @@ func (s *service) registerWorkloads() {
 		}
 		return plan, nil
 	})
+}
+
+// planAtOnce plans what Docker does with containers when the node starts or ends: it does the same
+// with all of them, and takes nothing back if one of them fails. No test follows.
+func planAtOnce(verb, name string, w workload, control func(docker.Container) func(context.Context, *change.Run) error) *change.Plan {
+	plan := workloadPlan(verb+" "+name, w)
+	plan.Summary = name + " runs again."
+	if verb == "Stop" {
+		plan.Summary = name + " is stopped until its disk is back."
+	}
+	plan.Steps = []change.Step{{Title: verb + " " + text.List(namesOf(w.containers)), Do: func(ctx context.Context, run *change.Run) error {
+		var problems []error
+		for _, container := range w.containers {
+			problems = append(problems, control(container)(ctx, run))
+		}
+		return errors.Join(problems...)
+	}}}
+	return plan
 }
 
 // planGiven plans to start an app with the variables that it has missed when the same change was

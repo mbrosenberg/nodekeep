@@ -44,12 +44,14 @@ type Container struct {
 	Volumes     []string          // by name
 	Ports       map[string]string // the port of the container by that of the node
 	HostNetwork bool
-	folders     []string // of the node
-	joined      string   // whose network it uses
+	folders     []string          // of the node
+	devices     map[string]string // of its volumes, by their name
+	joined      string            // whose network it uses
 
 	id      string
 	code    int    // with which it has ended
 	refused string // why the engine did not start it
+	stuck   bool   // it does not stop
 	started time.Time
 	stopped time.Time         // by somebody
 	lines   []string          // of its log, with the time in front
@@ -159,10 +161,14 @@ type Engine struct {
 	// Starting tells that it does not answer yet.
 	Starting atomic.Bool
 	// pruned tells that nothing remains of builds.
-	pruned     bool
-	broken     string
-	crashing   string
-	awaited    string
+	pruned   bool
+	broken   string
+	crashing string
+	awaited  string
+	// lost reports whether a folder is on a missing disk. devices are what volumes show, by their
+	// name.
+	lost       func(folder string) bool
+	devices    map[string]string
 	mu         sync.Mutex
 	Containers []*Container
 	// Images are the names of images that no container has to use.
@@ -176,6 +182,8 @@ type Engine struct {
 	execs    map[string]program
 	// brokenDumps tells that no database can write what it has as SQL.
 	brokenDumps bool
+	// busy tells that the engine has no time to answer.
+	busy bool
 	// failures are how containers fail, by the name of their image.
 	failures map[string]Failure
 	// checks is what the health check of each broken container says.
@@ -221,7 +229,7 @@ func NewEngine(volumes string) *Engine {
 		c.start()
 		return c
 	}
-	e := &Engine{networks: map[string]bool{"nodekeep": false, "nodekeep-secrets": true, "photos-web": false, "recipes-web": false}, drivers: map[string]string{}, execs: map[string]program{}, databases: databases{rows: map[string]int{}, refusals: map[string]string{}, bytes: 640 << 20}, failures: map[string]Failure{
+	e := &Engine{networks: map[string]bool{"nodekeep": false, "nodekeep-secrets": true, "photos-web": false, "recipes-web": false}, drivers: map[string]string{}, devices: map[string]string{}, execs: map[string]program{}, databases: databases{rows: map[string]int{}, refusals: map[string]string{}, bytes: 640 << 20}, failures: map[string]Failure{
 		"ghcr.io/example/photos:2.6.0": {
 			Needs: "PHOTOS_SECRET_KEY",
 			Says:  []string{"photos 2.6.0 starts", "database: connected to photos-db:5432", "database: 3 changes applied", "error: environment variable PHOTOS_SECRET_KEY is missing", "    at loadConfig (/app/config.js:41)"},
@@ -289,15 +297,21 @@ func (e *Engine) Await(image string) {
 	e.awaited = image
 }
 
+// start starts a container, or notes why it cannot, like Docker does.
 func (e *Engine) start(c *Container) {
 	image, _, _ := strings.Cut(c.Image, "@")
 	failure, fails := e.failures[image]
-	if fails = fails && (failure.Needs == "" || c.Environment[failure.Needs] == ""); fails && failure.Refused != "" {
-		c.Running, c.refused = false, failure.Refused
+	fails = fails && (failure.Needs == "" || c.Environment[failure.Needs] == "")
+	refused := e.lostFolder(c)
+	if fails {
+		refused = cmp.Or(refused, failure.Refused)
+	}
+	if refused != "" {
+		c.Running, c.refused = false, refused
 	} else {
 		c.start()
 	}
-	if image == e.crashing || fails && failure.Refused == "" {
+	if image == e.crashing || fails && refused == "" {
 		c.Running, c.Failed, c.code, c.OutOfMemory = false, true, failure.ExitCode, failure.OutOfMemory
 	}
 	for _, line := range failure.Says {
@@ -308,6 +322,20 @@ func (e *Engine) start(c *Container) {
 	if fails && failure.Then != nil {
 		failure.Then()
 	}
+}
+
+// lostFolder says why a container cannot start, if it needs a disk that is missing.
+func (e *Engine) lostFolder(c *Container) string {
+	folders := slices.Clone(c.folders)
+	for _, volume := range c.Volumes {
+		folders = append(folders, e.devices[volume])
+	}
+	for _, folder := range folders {
+		if e.lost != nil && e.lost(folder) {
+			return fmt.Sprintf("error while creating mount source path '%s': mkdir %s: transport endpoint is not connected", folder, folder)
+		}
+	}
+	return ""
 }
 
 // Attach gives a container a volume that no file mentions.
@@ -412,6 +440,11 @@ func (e *Engine) up(project string, wanted []*Container, inactive, only []string
 		image, _, _ := strings.Cut(c.Image, "@")
 		c.Broken = c.Broken || image == e.broken
 		c.create()
+		for volume, device := range c.devices {
+			if device != "" {
+				e.devices[volume] = device
+			}
+		}
 		if starts {
 			e.start(c)
 		}
@@ -422,7 +455,7 @@ func (e *Engine) up(project string, wanted []*Container, inactive, only []string
 			e.Containers[slices.Index(e.Containers, old)] = c
 			log("Container " + c.Name + " Recreated")
 		}
-		if starts {
+		if starts && c.refused == "" {
 			log("Container " + c.Name + " Started")
 		}
 	}
@@ -495,6 +528,8 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	switch {
+	case e.busy:
+		respond(w, http.StatusServiceUnavailable, map[string]string{"message": "the engine is busy"})
 	case parts[0] == "build":
 		e.pruned = true
 		respond(w, http.StatusOK, map[string]any{"SpaceReclaimed": 310 << 20})
@@ -658,8 +693,13 @@ func projectOf(volume string) string {
 }
 
 func (e *Engine) describe(volume string) map[string]any {
+	options := map[string]string{}
+	if device := e.devices[volume]; device != "" {
+		options = map[string]string{"type": "none", "o": "bind", "device": device}
+	}
 	return map[string]any{
-		"Name": volume, "Driver": "local", "Mountpoint": e.Folder(volume), "CreatedAt": time.Unix(1790000000, 0),
+		"Options": options,
+		"Name":    volume, "Driver": "local", "Mountpoint": e.Folder(volume), "CreatedAt": time.Unix(1790000000, 0),
 		"Labels": map[string]string{"com.docker.compose.project": projectOf(volume)},
 	}
 }
@@ -849,6 +889,10 @@ func (e *Engine) container(w http.ResponseWriter, r *http.Request, c *Container,
 			return
 		}
 		if action == "stop" {
+			if c.stuck {
+				respond(w, http.StatusInternalServerError, map[string]string{"message": "cannot stop container: tried to kill container, but did not receive an exit event"})
+				return
+			}
 			c.Running, c.stopped = false, time.Now()
 			c.log("Shutting down")
 		} else {
@@ -927,6 +971,13 @@ func (e *Engine) Mount(container, folder string) {
 	c.folders = append(c.folders, folder)
 }
 
+// Stick keeps a container from stopping, as when it waits for a disk that is gone.
+func (e *Engine) Stick(container string, stuck bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.find(container).stuck = stuck
+}
+
 // Join lets a container use the network of another one, without which it does not start.
 func (e *Engine) Join(container, other string) {
 	e.mu.Lock()
@@ -985,4 +1036,18 @@ func shell(conn net.Conn, input *bufio.Reader, name string) {
 			_, _ = conn.Write([]byte{b})
 		}
 	}
+}
+
+// TryStart lets Docker start a container by itself, as after a start of the node.
+func (e *Engine) TryStart(container string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.start(e.find(container))
+}
+
+// SetBusy tells whether the engine has no time to answer.
+func (e *Engine) SetBusy(busy bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.busy = busy
 }

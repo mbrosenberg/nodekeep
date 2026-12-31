@@ -189,6 +189,14 @@ type volumeSizes struct {
 const volumeSizesAge = 10 * time.Minute
 
 func (s *service) GetVolumeSizes(ctx context.Context, _ *connect.Request[nodekeepv1.GetVolumeSizesRequest]) (*connect.Response[nodekeepv1.GetVolumeSizesResponse], error) {
+	sizes, err := s.sizesOfVolumes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&nodekeepv1.GetVolumeSizesResponse{Sizes: sizes}), nil
+}
+
+func (s *service) sizesOfVolumes(ctx context.Context) (map[string]uint64, error) {
 	known := &s.volumeSizes
 	known.mu.Lock()
 	defer known.mu.Unlock()
@@ -199,7 +207,7 @@ func (s *service) GetVolumeSizes(ctx context.Context, _ *connect.Request[nodekee
 		}
 		known.sizes, known.at = sizes, time.Now()
 	}
-	return connect.NewResponse(&nodekeepv1.GetVolumeSizesResponse{Sizes: known.sizes}), nil
+	return known.sizes, nil
 }
 
 func (s *service) registerDocker() {

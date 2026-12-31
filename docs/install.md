@@ -173,6 +173,27 @@ A log begins with its last lines. `Find in the log` looks through everything tha
 
 Under Nodes, you change its name, time zone, and address, add keys for SSH, restart its services, read its log, see the health of its disks, and make space. The Overview says what is wrong with the node: a disk that is about to fail or nearly full, heat, too little memory, a weak power supply, or a service that has failed. If a disk is about to fail, make a backup first, and then replace it. The page Storage shows its serial number, which is printed on it too. Restart and shut it down there too. Only the power button brings it back after `Shut down`.
 
+## Add a disk
+
+Connect the disk, and open **Nodes → Storage**. The new disk is in the list. Choose `Use disk`, give it a name such as `media`, and decide what happens to its files:
+
+- **Erase it** makes one new partition with an empty file system. Nobody can bring back what was on the disk. Nodekeep therefore asks once more, and names the model, the size, the serial number, and what is on it. Compare the serial number with the one on the disk.
+- **Keep what is on it** uses a partition as it is. This works with ext4, btrfs, xfs, and exFAT. exFAT does not know who owns a file, so an app that needs its own user cannot write there. For NTFS, copy the files to another disk first.
+
+ext4 is the right file system for most disks. The disk is then at `/srv/media`, also after each restart of the node. [An app uses a folder of it](apps.md#use-another-disk), and the backups can go to it too. Give them a folder of their own, which no app may change. If an app has files on the same disk, choose a second place for the backups: a broken disk takes both with it.
+
+Nodekeep never offers the disk with the system, one that holds the backups or a volume, one with something mounted, or one that belongs to a RAID, LVM, ZFS, or an encrypted disk. The list says why. This also holds for a disk that was a part of such a group before. If you do not need what is on it, erase the marks of the group on the node with `wipefs`.
+
+If a disk is missing, Nodekeep sends a message, and stops the apps with files on it. They do not start with an empty folder, and nothing is written to the disk of the system instead. Connect the disk again. Nodekeep mounts it, and starts the apps. After a power failure, the node may check the files on a large disk first, which can take hours. The list says so.
+
+If the node cannot mount a disk although it is connected, its file system is damaged. `Fix` repairs what it can, and mounts the disk. This can lose the damaged files. If the disk has the only copy of something, copy the whole disk first.
+
+**To replace a disk** that is gone for good, connect a new one, choose `Use disk`, and give it the name of the missing one. The apps stay stopped, so that none of them takes its files for deleted. Restore their backups. If you have copied the files to the new disk yourself, start the apps instead.
+
+`Remove` takes a disk out of use, once no app and no backup needs it. Its files stay on it. Remove a disk before you disconnect it.
+
+If a USB disk does not appear at all, look under **Security → Hardening** for `No USB disks`. This rule keeps them out.
+
 ## If something does not work
 
 Sign in to the node with SSH and run:

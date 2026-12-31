@@ -303,6 +303,20 @@ An app from GitHub has a copy of the Compose file in its repository. Once a day,
 - If your app opens no ports of the node, it stays like that. Nodekeep shows new ports beside the file too.
 - Nothing changes before you press `Save`. You can also save your file as it was, and then the app does not mention this change again.
 
+## Use another disk
+
+Files that are too large for the disk of the system can be on [a disk that Nodekeep has put into use](install.md#add-a-disk). Name a folder of it in `compose.yaml`:
+
+```yaml
+services:
+  web:
+    image: ghcr.io/example/photos:1.0.0
+    volumes:
+      - /srv/media/photos:/data
+```
+
+Docker makes the folder on the first start. It belongs to root, so make it yourself and give it to the user of the app if the app does not run as root. Keep a database on the disk of the system, which is faster and does not go away. The app waits while the disk is missing. A folder with backups is not for apps, except with `:ro`.
+
 ## When an app does not start
 
 If a container does not start, Nodekeep goes back to what worked, and the container is gone. The page of the run still says why:
@@ -333,7 +347,7 @@ Nodekeep replaces the secrets of the app and its own with `***` before it stores
 An app must not be able to take over the node. Nodekeep therefore refuses a Compose file that
 
 - mounts the socket of Docker, or the files of Nodekeep
-- mounts a disk or a file system of the node itself, such as `proc`, with the `driver_opts` of a volume. Mount the disk on the node, and use a folder of it. Folders, network drives with NFS or CIFS, `tmpfs`, and `overlay` work.
+- mounts a disk or a file system of the node itself, such as `proc`, with the `driver_opts` of a volume. [Use a folder of the disk](#use-another-disk) instead. Folders, network drives with NFS or CIFS, `tmpfs`, and `overlay` work.
 - has a backslash in the `driver_opts` of a volume
 - mounts a folder within another one that a container can change, if a link leads out of it
 - uses the names, networks, or containers of the platform

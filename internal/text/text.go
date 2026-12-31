@@ -137,6 +137,19 @@ func Capitalize(text string) string {
 	return string(unicode.ToUpper(first)) + text[size:]
 }
 
+// Uncapitalize makes the first letter a small one, for the middle of a sentence. An abbreviation
+// such as "USB disk" stays as it is.
+func Uncapitalize(text string) string {
+	first, size := utf8.DecodeRuneInString(text)
+	if size == 0 {
+		return ""
+	}
+	if second, _ := utf8.DecodeRuneInString(text[size:]); unicode.IsUpper(second) {
+		return text
+	}
+	return string(unicode.ToLower(first)) + text[size:]
+}
+
 // ValidEmail reports whether a text is an email address, and nothing else.
 func ValidEmail(address string) bool {
 	parsed, err := mail.ParseAddress(address)
