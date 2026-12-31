@@ -126,6 +126,7 @@ Private addresses count as home, and so does the public IPv6 network that the no
 An app may connect to everything unless it has a limit. The same table holds the limits.
 
 - **Who sends is known by the interface** of its network, which no container can choose. In a network that several apps share, the addresses of the containers decide. Docker tells the agent about each new network and container. A network or a container there that the agent does not know yet is closed for as long as any app has a limit. It gets no answer, so that its programs try again until the agent knows it, a moment later.
+- **No container can send in the name of others.** nftables drops what a container sends with an address from outside of the networks of Docker, before the kernel takes it for a connection. This is so for every app while the firewall is on.
 - **The limits are in the file that the node loads at its start**, before Docker starts any container. Until the agent runs, no allowed name has an address, and shared networks are closed.
 - **A limit also ends connections that are open already.** The answers to visitors pass.
 - **nftables counts the connections itself.** The agent reads the numbers once a minute, and keeps up to 200 entries for each app for 30 days. If the containers in a network connect to more than 200 new places in a minute, not all of them are in the list. No packet waits for the agent. It gets a copy of DNS answers only, up to 100 a second, to know which name an address has.

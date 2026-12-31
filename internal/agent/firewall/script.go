@@ -50,6 +50,15 @@ table inet nodekeep {
 		ct state related accept
 %[4]s		jump refused
 	}
+	chain senders {
+		type filter hook prerouting priority raw; policy accept;
+		%[5]s jump sender
+	}
+	chain sender {
+		fib saddr . iif oif exists return
+		icmpv6 type nd-neighbor-solicit return
+%[20]s		drop
+	}
 	chain input {
 		type filter hook input priority filter; policy drop;
 		%[18]s
@@ -132,6 +141,20 @@ type bridges struct {
 	others []string
 }
 
+// senders returns the commands for what a container sends with an address that is not in its
+// network. It can be right between two networks of Docker, but whoever sends with an address
+// from elsewhere could turn a connection around, or answer in the name of a DNS server.
+func (b bridges) senders() string {
+	var rules strings.Builder
+	for _, name := range b.others {
+		fmt.Fprintf(&rules, "\t\tfib saddr oifname \"%s\" drop\n", name)
+	}
+	for _, name := range slices.Concat([]string{"docker0", "br-*"}, b.docker) {
+		fmt.Fprintf(&rules, "\t\tfib saddr oifname \"%s\" return\n", name)
+	}
+	return rules.String()
+}
+
 // match returns the condition for whatever comes from a container, or goes to one. key is
 // iifname or oifname.
 func (b bridges) match(key string) string {
@@ -186,7 +209,7 @@ func script(rules []Rule, bridges bridges, own []string, limits Limits, extra st
 		limitedInput = fmt.Sprintf("\t\tct original proto-dst 53 meta l4proto { tcp, udp } th dport %d accept\n", limits.port()) + limited
 	}
 	return fmt.Sprintf(base, counters.String(), blocked.String(), allowed.String(), containers.String(), bridges.match("iifname"), extra, home(own, false), home(own, true), refusedLifetime, blockedContainers.String(), bridges.match("oifname"), BlockTime,
-		notes("open", "seen"), limits.own(), limits.script(), limited, limitedInput, fmt.Sprintf(answers, NamesGroup), end)
+		notes("open", "seen"), limits.own(), limits.script(), limited, limitedInput, fmt.Sprintf(answers, NamesGroup), end, bridges.senders())
 }
 
 // home returns the networks that count as home, with addresses of one kind.

@@ -40,8 +40,10 @@ type Names struct {
 
 	mu    sync.Mutex
 	known map[place][]answer
-	// asked are the questions of the agent itself, for a moment.
+	// asked are the questions of the agent itself, for a moment, and swept is when the old
+	// ones went.
 	asked map[ownQuestion]time.Time
+	swept time.Time
 	// serving is locked while the answers begin or end.
 	serving sync.Mutex
 	server  *server
@@ -86,15 +88,15 @@ func (n *Names) Learn(from Source, name string, addresses []netip.Addr) {
 	}
 	for _, address := range addresses {
 		place := place{from.Network, address}
-		answers := n.known[place]
+		answers, trusted := n.known[place], from.Trusted
 		i := slices.IndexFunc(answers, func(a answer) bool { return a.name == name })
 		if i >= 0 {
-			from.Trusted = from.Trusted || answers[i].trusted
+			trusted = trusted || answers[i].trusted
 			answers = slices.Delete(answers, i, i+1)
 		} else if len(answers) >= maxNames {
 			answers = slices.Delete(answers, 0, 1)
 		}
-		n.known[place] = append(answers, answer{name, from.Trusted, now}) // The latest is the last one.
+		n.known[place] = append(answers, answer{name, trusted, now}) // The latest is the last one.
 	}
 	if len(n.known) <= maxKnown {
 		return
@@ -162,8 +164,12 @@ func (n *Names) asks(id uint16, name string) {
 	if n.asked == nil {
 		n.asked = map[ownQuestion]time.Time{}
 	}
-	maps.DeleteFunc(n.asked, func(_ ownQuestion, at time.Time) bool { return time.Since(at) > moment })
-	n.asked[ownQuestion{id, name}] = time.Now()
+	now := time.Now()
+	if now.Sub(n.swept) > moment { // Not at each question, because an app can ask thousands.
+		maps.DeleteFunc(n.asked, func(_ ownQuestion, at time.Time) bool { return now.Sub(at) > moment })
+		n.swept = now
+	}
+	n.asked[ownQuestion{id, name}] = now
 }
 
 func (n *Names) hasAsked(id uint16, name string) bool {

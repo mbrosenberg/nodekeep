@@ -361,6 +361,7 @@ func (s *service) GetOutgoing(ctx context.Context, req *connect.Request[nodekeep
 		})
 		if i >= 0 {
 			item = response.Connections[i]
+			item.Names = outgoing.Union(item.GetNames(), entry.Names)
 		} else {
 			response.Connections = append(response.Connections, item)
 		}
@@ -506,6 +507,9 @@ func (s *service) planSetOutgoing(ctx context.Context, user store.User, c *nodek
 		} else if !ok {
 			return nil, fault.New("This needs Docker 28 and Docker Compose 2.33.1. Update the packages of the node first.")
 		}
+		if err := s.planGateway(ctx, plan); err != nil {
+			return nil, err
+		}
 		free, all := d.free(name), slices.DeleteFunc(slices.Clone(d.containers), func(c docker.Container) bool { return c.Stack != name })
 		if len(free) > 0 && len(free) == len(all) {
 			return nil, fault.Newf("Nodekeep cannot limit %s, because it has no network of its own. Remove network_mode from its Compose file first.", app.Title)
@@ -531,7 +535,7 @@ func (s *service) planSetOutgoing(ctx context.Context, user store.User, c *nodek
 		return s.HoldFirewall(ctx)
 	}
 	deploy := func(ctx context.Context, run *change.Run) error { return s.Apps.Deploy(ctx, name, app, run.Log) }
-	plan.Steps = []change.Step{{Title: "Load the rules", Do: func(ctx context.Context, _ *change.Run) error {
+	load := change.Step{Title: "Load the rules", Do: func(ctx context.Context, _ *change.Run) error {
 		return put(ctx, after)
 	}, Undo: func(ctx context.Context, run *change.Run) error {
 		err := put(ctx, before)
@@ -539,12 +543,13 @@ func (s *service) planSetOutgoing(ctx context.Context, user store.User, c *nodek
 			err = errors.Join(err, deploy(ctx, run))
 		}
 		return err
-	}}}
+	}}
 	if !state.On {
-		plan.Steps[0].Title = "Save the limit"
+		load.Title = "Save the limit"
 	}
+	plan.Steps = append(plan.Steps, load)
 	if restarts {
-		plan.Downtime = app.Title + " is not reachable for a few seconds."
+		plan.Downtime = cmp.Or(plan.Downtime, app.Title+" is not reachable for a few seconds.")
 		plan.Steps = append(plan.Steps, change.Step{Title: "Start " + app.Title + " again, and test it", Do: deploy})
 	}
 	plan.Expect(func(ctx context.Context) error {
@@ -599,6 +604,11 @@ func (s *service) deployAsking(ctx context.Context, name string, app apps.App, _
 // restartAsking lets an app forget the addresses that it knows. While the firewall was off,
 // nobody has opened them.
 func (s *service) restartAsking(ctx context.Context, _ string, _ apps.App, containers []docker.Container, _ func(string)) error {
+	// One that uses the network of another has none any more after that has started again.
+	containers = slices.Clone(containers)
+	slices.SortStableFunc(containers, func(a, b docker.Container) int {
+		return cmp.Compare(min(len(a.NetworkOf), 1), min(len(b.NetworkOf), 1))
+	})
 	var problems []error
 	for _, container := range containers {
 		problems = append(problems, s.Docker.Restart(ctx, container.ID))
@@ -618,6 +628,24 @@ func (s *service) limitStep(user store.User, name string, limit *platform.Outgoi
 	}}
 }
 
+// planGateway adds the step that starts Traefik anew if it does not have the gateway yet that
+// it needs next to an app with a limit. That is so if Docker was too old for it before.
+func (s *service) planGateway(ctx context.Context, plan *change.Plan) error {
+	if ok, err := s.Platform.ChoosesGateway(ctx); err != nil || !ok {
+		return err
+	}
+	priority, err := s.Docker.GatewayPriority(ctx, platform.Traefik, platform.ControlNetwork)
+	if errors.Is(err, docker.ErrNotFound) || err == nil && priority > 0 {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	plan.Steps = append(plan.Steps, s.deployStep(platform.Traefik))
+	plan.Downtime = "All apps and this page are not reachable for a few seconds."
+	return nil
+}
+
 // planLimit adds the limit that an app had to the plan for its return.
 func (s *service) planLimit(ctx context.Context, user store.User, plan *change.Plan, name, title string, limit *platform.Outgoing) error {
 	if limit == nil {
@@ -631,6 +659,9 @@ func (s *service) planLimit(ctx context.Context, user store.User, plan *change.P
 		plan.Warnings = append(plan.Warnings, title+" has a limit for what it connects to. It holds as soon as you turn the firewall on.")
 	}
 	plan.Differences = append(plan.Differences, &nodekeepv1.Difference{Label: "It may connect to", After: describeOutgoing(limit)})
+	if err := s.planGateway(ctx, plan); err != nil {
+		return err
+	}
 	plan.Steps = append(plan.Steps, s.limitStep(user, name, limit))
 	return nil
 }

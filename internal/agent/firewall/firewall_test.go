@@ -233,6 +233,19 @@ func TestHold(t *testing.T) {
 	if hold(needed) != 0 {
 		t.Error("a trial ends early")
 	}
+	// A container that starts again during the trial has another address.
+	limits := Limits{Port: 5380, Apps: map[string][]Destination{"notes": {}}}
+	f.Limits = func(context.Context) (Limits, error) { return limits, nil }
+	for _, mac := range []string{"02:42:ac:14:03:02", "02:42:ac:14:03:09"} {
+		limits.Networks = []Network{{Interface: "br-cccccccccccc", App: "notes", Shared: true, Members: []Member{{MAC: mac, Address: netip.MustParseAddr("172.20.3.2"), App: "notes"}}}}
+		if hold(needed); !strings.Contains(n.loaded, mac) || !strings.HasPrefix(n.loaded, written(wider)) || hold(needed) != 0 {
+			t.Errorf("during a trial, the node has %s", n.loaded)
+		}
+	}
+	if now, _ := os.ReadFile(f.File); string(now) != string(saved) {
+		t.Error("the rules of a trial are in the file")
+	}
+	f.Limits = nil
 	if err := f.Reset(t.Context()); err != nil || n.loaded != string(saved) {
 		t.Errorf("Reset() = %v", err)
 	}

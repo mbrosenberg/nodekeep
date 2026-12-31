@@ -76,10 +76,12 @@ type Firewall struct {
 	mu sync.Mutex
 	// trying is set while the kernel has rules that nobody has agreed to yet.
 	trying bool
+	// trial are these rules, once the kernel has them.
+	trial []Rule
 	// known is set once the kernel is sure to have the rules of the file.
 	known bool
-	// members are those of shared networks that the kernel has.
-	members string
+	// current is the script that the kernel has, and members are those of shared networks.
+	current, members string
 
 	// names is locked for what follows. DNS questions do not wait for a trial.
 	names sync.Mutex
@@ -161,7 +163,7 @@ func (f *Firewall) bridges(ctx context.Context) (bridges, error) {
 func (f *Firewall) Try(ctx context.Context, rules []Rule, begins bool) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.trying, f.known = true, false
+	f.trying, f.trial, f.known = true, nil, false
 	if begins {
 		first, err := f.script(ctx, rules, cut)
 		if err != nil {
@@ -178,7 +180,11 @@ func (f *Firewall) Try(ctx context.Context, rules []Rule, begins bool) error {
 	if err != nil {
 		return err
 	}
-	return f.load(ctx, script)
+	if err := f.load(ctx, script); err != nil {
+		return err
+	}
+	f.trial = rules
+	return nil
 }
 
 // Reset goes back to the rules that somebody has agreed to. The file does not have all that
@@ -273,12 +279,20 @@ func (f *Firewall) off(ctx context.Context) error {
 }
 
 // Hold brings the kernel in line with the rules if it is not, such as after the end of a
-// rule, or after another program has removed them. A trial goes on.
+// rule, or after another program has removed them. A trial goes on with its own rules, but
+// hears of new networks and containers. The file stays as it is.
 func (f *Firewall) Hold(ctx context.Context, rules []Rule) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.trying {
-		return nil
+		if f.trial == nil {
+			return nil
+		}
+		script, err := f.script(ctx, f.trial, "")
+		if err != nil || f.current == script.script && f.members == script.members {
+			return err
+		}
+		return f.load(ctx, script)
 	}
 	saved, err := f.saved()
 	if err != nil {
@@ -344,7 +358,7 @@ func (f *Firewall) load(ctx context.Context, rules loadable) error {
 }
 
 func (f *Firewall) loaded(rules loadable) {
-	f.members = rules.members
+	f.current, f.members = rules.script, rules.members
 	f.names.Lock()
 	defer f.names.Unlock()
 	f.limiting, f.allowed = len(rules.limits.Apps) > 0, rules.limits.names()

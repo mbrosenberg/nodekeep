@@ -187,6 +187,34 @@ func hostNetwork(s *Stack, container string) *nodekeepv1.Change {
 	return setOutgoing(c.Project, nothing)
 }
 
+// TestGateway has a node on which Docker was too old when Traefik started.
+func TestGateway(t *testing.T) {
+	s, b, _ := withBackups(t)
+	b.keep(b.begin(b.plan(setFirewall(true))))
+	b.must(setOutgoing("photos", nothing))
+	b.must(backUp("photos"))
+	b.must(removeApp("photos", true))
+	older := func() string {
+		traefik := s.Engine.Find("traefik")
+		traefik.Gateway = ""
+		return traefik.ID()
+	}
+	for _, change := range []*nodekeepv1.Change{setOutgoing("recipes", nothing), restoreApp(b.saved("photos")[0].GetId(), false)} {
+		before := older()
+		plan := b.plan(change)
+		if !slices.Contains(plan.GetSteps(), "Start Traefik") {
+			t.Errorf("steps = %q", plan.GetSteps())
+		}
+		b.finish(plan)
+		if traefik := s.Engine.Find("traefik"); traefik.Gateway != "nodekeep" || traefik.ID() == before {
+			t.Error("Traefik still connects to the outside through the network of an app")
+		}
+	}
+	if plan := b.plan(setOutgoing("recipes", everything)); len(plan.GetSteps()) != 1 {
+		t.Errorf("steps = %v", plan.GetSteps())
+	}
+}
+
 func TestLimitComesBack(t *testing.T) {
 	s, b, _ := withBackups(t)
 	b.keep(b.begin(b.plan(setFirewall(true))))

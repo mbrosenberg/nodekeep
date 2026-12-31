@@ -3,6 +3,7 @@ package firewall
 import (
 	"bufio"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -16,6 +17,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 )
@@ -183,7 +186,52 @@ func TestMain(m *testing.M) {
 			_, err = ask(conn)
 		}
 		fmt.Println("ended")
+	case "liar": // which says what an address answers after a packet that seems to come from there
+		from, own := netip.MustParseAddrPort(args[0]), netip.MustParseAddrPort(args[1])
+		if err := lie(args[2], from, own); err != nil {
+			panic(err)
+		}
+		time.Sleep(100 * time.Millisecond)
+		conn, err := net.DialUDP("udp", net.UDPAddrFromAddrPort(own), net.UDPAddrFromAddrPort(from))
+		if err == nil {
+			_, err = ask(conn)
+		}
+		if err == nil {
+			fmt.Println("open")
+		} else {
+			fmt.Println("closed")
+		}
 	}
+}
+
+// lie sends a packet to the node that seems to come from somebody else, and goes to the
+// container itself. The kernel then knows a connection that the other one has begun.
+func lie(mac string, from, own netip.AddrPort) error {
+	device, err := net.InterfaceByName("eth0")
+	if err != nil {
+		return err
+	}
+	node, err := net.ParseMAC(mac)
+	if err != nil {
+		return err
+	}
+	packet := []byte{0x45, 0, 0, 29, 0, 1, 0, 0, 64, 17, 0, 0}
+	packet = append(append(packet, from.Addr().AsSlice()...), own.Addr().AsSlice()...)
+	var sum uint32
+	for i := 0; i < len(packet); i += 2 {
+		sum += uint32(binary.BigEndian.Uint16(packet[i:]))
+	}
+	binary.BigEndian.PutUint16(packet[10:], ^uint16(sum+sum>>16))
+	packet = binary.BigEndian.AppendUint16(binary.BigEndian.AppendUint16(packet, from.Port()), own.Port())
+	packet = append(packet, 0, 9, 0, 0, 'x') // The length, no checksum, and one byte
+	socket, err := unix.Socket(unix.AF_PACKET, unix.SOCK_DGRAM, 0)
+	if err != nil {
+		return err
+	}
+	defer unix.Close(socket)
+	to := &unix.SockaddrLinklayer{Protocol: 0x0008, Ifindex: device.Index, Halen: 6} // IPv4, in the order of the network
+	copy(to.Addr[:], node)
+	return unix.Sendto(socket, packet, 0, to)
 }
 
 func ask(conn net.Conn) (string, error) {
@@ -227,6 +275,7 @@ const cable = `
 mount -t tmpfs none /run && mkdir -p /run/netns
 ip link set lo up
 echo 1 >/proc/sys/net/ipv4/ip_forward
+echo 2 >/proc/sys/net/ipv4/conf/all/rp_filter # As Debian has it
 six() { false; }
 if [ -d /proc/sys/net/ipv6 ]; then
   echo 1 >/proc/sys/net/ipv6/conf/all/forwarding
@@ -257,7 +306,7 @@ fi
 container() { # its name, its bridge, the number of the network, and its own
   if ! ip link show "$2" >/dev/null 2>&1; then
     ip link add "$2" type bridge
-    ip link set "$2" up
+    ip link set "$2" address "02:42:ac:14:0$3:01" up
     ip address add "172.20.$3.1/24" dev "$2"
     if six; then ip address add "fd00:$3::1/64" dev "$2" nodad; fi
   fi
@@ -278,7 +327,7 @@ container notes br-cccccccccccc 3 2
 container guest br-cccccccccccc 3 3
 container new br-dddddddddddd 4 2
 ip netns exec world "$program" as server tcp/:443 tcp/:80 tcp/:53 udp/:53 udp/:443 &
-ip netns exec world "$program" as server tcp/:9000 &
+ip netns exec world "$program" as server tcp/:9000 udp/203.0.113.66:4444 &
 ip netns exec database "$program" as server tcp/:5432 udp/:53 &
 "$program" as server tcp/:443 tcp/:8123 tcp/:5380 udp/:5380 &
 sleep 0.5
@@ -372,6 +421,8 @@ try notes udp 203.0.113.66:53
 echo "- Others"
 try wiki tcp 203.0.113.66:443
 try new tcp 203.0.113.10:443
+echo "- A connection that seems to come from outside does not help."
+echo "photos $(ip netns exec photos "$program" as liar 203.0.113.66:4444 172.20.1.2:5000 02:42:ac:14:01:01)"
 echo "- Another address does not help."
 ip -n photos address add 172.20.2.9/24 dev eth0
 ip -n photos route replace default via 172.20.1.1 src 172.20.2.9
@@ -423,6 +474,8 @@ notes udp 203.0.113.66:53 open
 - Others
 wiki tcp 203.0.113.66:443 open
 new tcp 203.0.113.10:443 silent
+- A connection that seems to come from outside does not help.
+photos closed
 - Another address does not help.
 photos tcp 203.0.113.66:443 refused
 notes tcp 203.0.113.10:443 silent

@@ -199,7 +199,9 @@ func (h *Host) resolve(ctx context.Context, c command.Command, project string) (
 			Container   string `json:"container_name"`
 			Environment map[string]string
 			Labels      map[string]string
-			Networks    map[string]any
+			Networks    map[string]struct {
+				Priority int `json:"gw_priority"`
+			}
 			NetworkMode string `json:"network_mode"`
 			Memory      string `json:"mem_limit"`
 			Volumes     []struct{ Type, Source string }
@@ -222,8 +224,11 @@ func (h *Host) resolve(ctx context.Context, c command.Command, project string) (
 			container.config += string(file.Services[other]) // Compose creates both again.
 		}
 		container.Limit, _ = strconv.ParseUint(service.Memory, 10, 64)
-		for network := range service.Networks {
+		for network, options := range service.Networks {
 			container.Networks = append(container.Networks, file.Networks[network].Name)
+			if options.Priority > 0 {
+				container.Gateway = file.Networks[network].Name
+			}
 		}
 		for _, port := range service.Ports {
 			container.Ports[port.Published] = strconv.Itoa(port.Target) + "/tcp"

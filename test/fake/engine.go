@@ -39,6 +39,7 @@ type Container struct {
 	Labels      map[string]string
 	Environment map[string]string
 	Networks    []string
+	Gateway     string            // the network that it prefers for connections to the outside
 	Volumes     []string          // by name
 	Ports       map[string]string // the port of the container by that of the node
 	HostNetwork bool
@@ -179,6 +180,7 @@ func NewEngine(volumes string) *Engine {
 	e.Containers = append(e.Containers, other)
 	e.Images, e.Volumes = []string{"ghcr.io/example/photos:2.4.0", "ghcr.io/example/tools:0.3.0"}, volumes
 	e.Containers[0].Ports = map[string]string{"80": "80/tcp", "443": "443/tcp"}
+	e.Containers[0].Networks, e.Containers[0].Gateway = append(e.Containers[0].Networks, "nodekeep"), "nodekeep"
 	e.Containers[3].Networks = []string{"nodekeep-secrets"}
 	e.Containers[5].log("GET /albums 200 in 12 ms")
 	e.Containers[5].log("ERROR cannot read the preview of album 7")
@@ -627,7 +629,11 @@ func (e *Engine) container(w http.ResponseWriter, r *http.Request, c *Container,
 	case "json":
 		networks, bindings, environment := map[string]any{}, map[string]any{}, []string{"PATH=/usr/bin"}
 		for i, name := range c.Networks {
-			networks[name] = map[string]string{"IPAddress": fmt.Sprintf("172.20.%d.2", i)}
+			network := map[string]any{"IPAddress": fmt.Sprintf("172.20.%d.2", i)}
+			if name == c.Gateway {
+				network["GwPriority"] = 1
+			}
+			networks[name] = network
 		}
 		for port, target := range c.Ports {
 			bindings[target] = []map[string]string{{"HostIp": "0.0.0.0", "HostPort": port}}

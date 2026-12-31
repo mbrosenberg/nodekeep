@@ -123,6 +123,18 @@ func (c *Client) NetworksOf(ctx context.Context, container string) ([]string, er
 	return slices.Sorted(maps.Keys(detail.NetworkSettings.Networks)), err
 }
 
+// GatewayPriority returns how much a container prefers a network for its connections to the
+// outside.
+func (c *Client) GatewayPriority(ctx context.Context, container, network string) (int, error) {
+	var detail struct {
+		NetworkSettings struct {
+			Networks map[string]struct{ GwPriority int }
+		}
+	}
+	err := c.getJSON(ctx, "/containers/"+container+"/json", nil, &detail)
+	return detail.NetworkSettings.Networks[network].GwPriority, err
+}
+
 // Join adds a running container to a network, in which others find it under the aliases
 // too. It is no error if the container is there already.
 func (c *Client) Join(ctx context.Context, network, container string, aliases ...string) error {

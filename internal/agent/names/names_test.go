@@ -299,6 +299,17 @@ func TestHear(t *testing.T) {
 	}
 }
 
+// TestTrust has an answer of a container's own server, which repeats an address that is right.
+func TestTrust(t *testing.T) {
+	n := &Names{}
+	known, planted := netip.MustParseAddr("203.0.113.10"), netip.MustParseAddr("203.0.113.66")
+	n.Learn(Source{Network: "br-aaaaaaaaaaaa", Trusted: true}, "api.example.com", []netip.Addr{known})
+	n.Learn(Source{Network: "br-aaaaaaaaaaaa"}, "api.example.com", []netip.Addr{known, planted})
+	if got := n.Addresses("api.example.com"); !slices.Equal(got, []netip.Addr{known}) {
+		t.Errorf("Addresses() = %v", got)
+	}
+}
+
 func TestKnownIsBounded(t *testing.T) {
 	n := &Names{}
 	address := netip.MustParseAddr("2001:db8::1")

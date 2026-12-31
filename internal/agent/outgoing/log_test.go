@@ -50,6 +50,12 @@ func TestLog(t *testing.T) {
 	if len(got) != 1 || got[0].Times != 6 || !slices.Equal(got[0].Names, []string{"api.example.com"}) || got[0].Address != "203.0.113.11" || !got[0].Last.Equal(now) {
 		t.Errorf("entries = %+v", got)
 	}
+	// Another name gets the address. The app may still use the one from before.
+	names["203.0.113.11"] = []string{"cdn.example.com"}
+	got = add(map[firewall.Connection]firewall.Noticed{first: {Times: 5, Last: now.Add(-30 * time.Second)}, second: {Times: 1, Last: time.Now().Add(time.Second)}})
+	if len(got) != 1 || !slices.Equal(got[0].Names, []string{"api.example.com", "cdn.example.com"}) {
+		t.Errorf("entries = %+v", got)
+	}
 	// nftables has forgotten it, and starts again.
 	if got = add(map[firewall.Connection]firewall.Noticed{first: {Times: 1, Last: now}}); got[0].Times != 7 {
 		t.Errorf("entries = %+v", got)

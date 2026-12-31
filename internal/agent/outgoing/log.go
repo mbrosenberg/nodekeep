@@ -18,8 +18,9 @@ import (
 const (
 	// Lifetime is how long an entry stays after its last connection.
 	Lifetime = 30 * 24 * time.Hour
-	// maxEntries bounds what there is about an app.
+	// maxEntries bounds what there is about an app, and maxNames the names of an address.
 	maxEntries = 200
+	maxNames   = 16
 	// saveInterval is how often the entries are written. More often would wear out an SD card.
 	saveInterval = time.Hour
 )
@@ -38,13 +39,27 @@ type Entry struct {
 	Last    time.Time `json:"last"`
 }
 
-// matches reports whether two entries are about the same thing. A name can have many
-// addresses, and an address can get other names later.
-func (e Entry) matches(other Entry) bool {
-	if e.Port != other.Port || e.Protocol != other.Protocol || e.Refused != other.Refused {
+// continues reports whether an entry is about the same thing as an earlier one. A name can
+// have many addresses, and an address can get other names later.
+func (e Entry) continues(earlier Entry) bool {
+	if e.Port != earlier.Port || e.Protocol != earlier.Protocol || e.Refused != earlier.Refused {
 		return false
 	}
-	return e.Address == other.Address || len(e.Names) > 0 && slices.Equal(e.Names, other.Names)
+	known := func(name string) bool { return slices.Contains(earlier.Names, name) }
+	return e.Address == earlier.Address || len(e.Names) > 0 && !slices.ContainsFunc(e.Names, func(name string) bool { return !known(name) })
+}
+
+// Union returns the names of both, sorted. The app may still use one that its address has
+// lost.
+func Union(names, earlier []string) []string {
+	all := slices.Clone(names)
+	for _, name := range earlier {
+		if len(all) < maxNames && !slices.Contains(all, name) {
+			all = append(all, name)
+		}
+	}
+	slices.Sort(all)
+	return all
 }
 
 // Log has the entries of all apps. It is safe for concurrent use.
@@ -131,7 +146,7 @@ func (l *Log) Add(noticed map[firewall.Connection]firewall.Noticed, describe fun
 func (l *Log) add(app string, entry Entry) {
 	l.changed = true
 	entries := l.Apps[app]
-	i := slices.IndexFunc(entries, entry.matches)
+	i := slices.IndexFunc(entries, entry.continues)
 	if i < 0 {
 		entry.Times = max(entry.Times, 1)
 		l.Apps[app] = append(entries, entry)
@@ -139,9 +154,7 @@ func (l *Log) add(app string, entry Entry) {
 	}
 	known := &entries[i]
 	known.Times += entry.Times
-	if len(entry.Names) > 0 {
-		known.Names = entry.Names
-	}
+	known.Names = Union(entry.Names, known.Names)
 	if entry.Last.After(known.Last) {
 		known.Last, known.Address = entry.Last, entry.Address
 	}
