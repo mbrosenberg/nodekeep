@@ -6,7 +6,7 @@ import type { GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import { fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv2";
 import type { Duration, Timestamp } from "@bufbuild/protobuf/wkt";
 import { file_google_protobuf_duration, file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
-import type { Route } from "./route_pb";
+import type { DeviceCertificate, Route } from "./route_pb";
 import { file_nodekeep_v1_route } from "./route_pb";
 import type { Settings } from "./settings_pb";
 import { file_nodekeep_v1_settings } from "./settings_pb";
@@ -16,7 +16,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/network.proto.
  */
 export const file_nodekeep_v1_network: GenFile = /*@__PURE__*/
-  fileDesc("Chlub2Rla2VlcC92MS9uZXR3b3JrLnByb3RvEgtub2Rla2VlcC52MSITChFHZXROZXR3b3JrUmVxdWVzdCKyAgoSR2V0TmV0d29ya1Jlc3BvbnNlEicKCHNldHRpbmdzGAEgASgLMhUubm9kZWtlZXAudjEuU2V0dGluZ3MSDwoHYWRkcmVzcxgCIAEoCRInCglhZGRyZXNzZXMYAyADKAsyFC5ub2Rla2VlcC52MS5BZGRyZXNzEiAKBW5hbWVzGAQgAygLMhEubm9kZWtlZXAudjEuTmFtZRIqCg1kbnNfcHJvdmlkZXJzGAUgAygLMhMubm9kZWtlZXAudjEuT3B0aW9uEiYKCXJlc29sdmVycxgGIAMoCzITLm5vZGVrZWVwLnYxLk9wdGlvbhIRCglhdXRob3JpdHkYByABKAkSMAoNcHVibGljX3JlY29yZBgIIAEoCzIZLm5vZGVrZWVwLnYxLlB1YmxpY1JlY29yZCL3AQoHQWRkcmVzcxIhCgVyb3V0ZRgBIAEoCzISLm5vZGVrZWVwLnYxLlJvdXRlEg0KBXRpdGxlGAIgASgJEjMKC2NlcnRpZmljYXRlGAMgASgLMh4ubm9kZWtlZXAudjEuU2VydmVkQ2VydGlmaWNhdGUSDwoHcnVubmluZxgEIAEoCBIPCgdwcm9ibGVtGAUgASgJEi8KC3R1bm5lbF90aW1lGAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIyCg5jb250YWluZXJfdGltZRgHIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiYgoRU2VydmVkQ2VydGlmaWNhdGUSDgoGaXNzdWVyGAEgASgJEiwKCGVuZF90aW1lGAIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIPCgdvdmVyZHVlGAMgASgIIjIKBE5hbWUSDAoEbmFtZRgBIAEoCRIPCgdhZGRyZXNzGAIgASgJEgsKA293bhgDIAEoCCI5CgZPcHRpb24SCgoCaWQYASABKAkSDQoFdGl0bGUYAiABKAkSFAoMa2VlcHNfcmVjb3JkGAMgASgIIm8KDFB1YmxpY1JlY29yZBINCgVuYW1lcxgBIAMoCRIPCgdhZGRyZXNzGAIgASgJEi4KCmNoZWNrX3RpbWUYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg8KB3Byb2JsZW0YBCABKAkiIQoRTG9va1VwTmFtZVJlcXVlc3QSDAoEbmFtZRgBIAEoCSJsChJMb29rVXBOYW1lUmVzcG9uc2USDAoEbmFtZRgBIAEoCRIhCgRob21lGAIgASgLMhMubm9kZWtlZXAudjEuQW5zd2VyEiUKCGludGVybmV0GAMgASgLMhMubm9kZWtlZXAudjEuQW5zd2VyIlMKBkFuc3dlchIRCglhZGRyZXNzZXMYASADKAkSJwoEdGltZRgCIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbhINCgVlcnJvchgDIAEoCSI7CghTZXRSb3V0ZRIMCgRob3N0GAEgASgJEiEKBXJvdXRlGAIgASgLMhIubm9kZWtlZXAudjEuUm91dGUiGwoLUmVtb3ZlUm91dGUSDAoEaG9zdBgBIAEoCSI8CgdTZXROYW1lEhAKCG9sZF9uYW1lGAEgASgJEh8KBG5hbWUYAiABKAsyES5ub2Rla2VlcC52MS5OYW1lIhoKClJlbW92ZU5hbWUSDAoEbmFtZRgBIAEoCSJRCg5DaGFuZ2VTZXR0aW5ncxInCghzZXR0aW5ncxgBIAEoCzIVLm5vZGVrZWVwLnYxLlNldHRpbmdzEhYKCWRuc190b2tlbhgCIAEoCUIDgAEBQkVaQ2dpdGh1Yi5jb20vbWJyb3NlbmJlcmcvbm9kZWtlZXAvaW50ZXJuYWwvZ2VuL25vZGVrZWVwL3YxO25vZGVrZWVwdjFiBnByb3RvMw", [file_google_protobuf_duration, file_google_protobuf_timestamp, file_nodekeep_v1_route, file_nodekeep_v1_settings]);
+  fileDesc("Chlub2Rla2VlcC92MS9uZXR3b3JrLnByb3RvEgtub2Rla2VlcC52MSITChFHZXROZXR3b3JrUmVxdWVzdCKyAgoSR2V0TmV0d29ya1Jlc3BvbnNlEicKCHNldHRpbmdzGAEgASgLMhUubm9kZWtlZXAudjEuU2V0dGluZ3MSDwoHYWRkcmVzcxgCIAEoCRInCglhZGRyZXNzZXMYAyADKAsyFC5ub2Rla2VlcC52MS5BZGRyZXNzEiAKBW5hbWVzGAQgAygLMhEubm9kZWtlZXAudjEuTmFtZRIqCg1kbnNfcHJvdmlkZXJzGAUgAygLMhMubm9kZWtlZXAudjEuT3B0aW9uEiYKCXJlc29sdmVycxgGIAMoCzITLm5vZGVrZWVwLnYxLk9wdGlvbhIRCglhdXRob3JpdHkYByABKAkSMAoNcHVibGljX3JlY29yZBgIIAEoCzIZLm5vZGVrZWVwLnYxLlB1YmxpY1JlY29yZCLuAgoHQWRkcmVzcxIhCgVyb3V0ZRgBIAEoCzISLm5vZGVrZWVwLnYxLlJvdXRlEg0KBXRpdGxlGAIgASgJEjMKC2NlcnRpZmljYXRlGAMgASgLMh4ubm9kZWtlZXAudjEuU2VydmVkQ2VydGlmaWNhdGUSDwoHcnVubmluZxgEIAEoCBIPCgdwcm9ibGVtGAUgASgJEi8KC3R1bm5lbF90aW1lGAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIyCg5jb250YWluZXJfdGltZRgHIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASOgoSZGV2aWNlX2NlcnRpZmljYXRlGAggASgLMh4ubm9kZWtlZXAudjEuRGV2aWNlQ2VydGlmaWNhdGUSOQoRb3RoZXJfY2VydGlmaWNhdGUYCSABKAsyHi5ub2Rla2VlcC52MS5EZXZpY2VDZXJ0aWZpY2F0ZSJiChFTZXJ2ZWRDZXJ0aWZpY2F0ZRIOCgZpc3N1ZXIYASABKAkSLAoIZW5kX3RpbWUYAiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg8KB292ZXJkdWUYAyABKAgiMgoETmFtZRIMCgRuYW1lGAEgASgJEg8KB2FkZHJlc3MYAiABKAkSCwoDb3duGAMgASgIIjkKBk9wdGlvbhIKCgJpZBgBIAEoCRINCgV0aXRsZRgCIAEoCRIUCgxrZWVwc19yZWNvcmQYAyABKAgibwoMUHVibGljUmVjb3JkEg0KBW5hbWVzGAEgAygJEg8KB2FkZHJlc3MYAiABKAkSLgoKY2hlY2tfdGltZRgDIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDwoHcHJvYmxlbRgEIAEoCSIhChFMb29rVXBOYW1lUmVxdWVzdBIMCgRuYW1lGAEgASgJImwKEkxvb2tVcE5hbWVSZXNwb25zZRIMCgRuYW1lGAEgASgJEiEKBGhvbWUYAiABKAsyEy5ub2Rla2VlcC52MS5BbnN3ZXISJQoIaW50ZXJuZXQYAyABKAsyEy5ub2Rla2VlcC52MS5BbnN3ZXIiQwoQVGVzdFJvdXRlUmVxdWVzdBIMCgRob3N0GAEgASgJEiEKBXJvdXRlGAIgASgLMhIubm9kZWtlZXAudjEuUm91dGUiaAoRVGVzdFJvdXRlUmVzcG9uc2USDwoHcHJvYmxlbRgBIAEoCRIzCgtjZXJ0aWZpY2F0ZRgCIAEoCzIeLm5vZGVrZWVwLnYxLkRldmljZUNlcnRpZmljYXRlEg0KBXByb3h5GAMgASgJIlMKBkFuc3dlchIRCglhZGRyZXNzZXMYASADKAkSJwoEdGltZRgCIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbhINCgVlcnJvchgDIAEoCSI7CghTZXRSb3V0ZRIMCgRob3N0GAEgASgJEiEKBXJvdXRlGAIgASgLMhIubm9kZWtlZXAudjEuUm91dGUiGwoLUmVtb3ZlUm91dGUSDAoEaG9zdBgBIAEoCSI8CgdTZXROYW1lEhAKCG9sZF9uYW1lGAEgASgJEh8KBG5hbWUYAiABKAsyES5ub2Rla2VlcC52MS5OYW1lIhoKClJlbW92ZU5hbWUSDAoEbmFtZRgBIAEoCSJRCg5DaGFuZ2VTZXR0aW5ncxInCghzZXR0aW5ncxgBIAEoCzIVLm5vZGVrZWVwLnYxLlNldHRpbmdzEhYKCWRuc190b2tlbhgCIAEoCUIDgAEBQkVaQ2dpdGh1Yi5jb20vbWJyb3NlbmJlcmcvbm9kZWtlZXAvaW50ZXJuYWwvZ2VuL25vZGVrZWVwL3YxO25vZGVrZWVwdjFiBnByb3RvMw", [file_google_protobuf_duration, file_google_protobuf_timestamp, file_nodekeep_v1_route, file_nodekeep_v1_settings]);
 
 /**
  * @generated from message nodekeep.v1.GetNetworkRequest
@@ -111,7 +111,7 @@ export type Address = Message<"nodekeep.v1.Address"> & {
   route?: Route | undefined;
 
   /**
-   * Title of the app, or of the service.
+   * Title of the app, of the device, or of the service.
    *
    * @generated from field: string title = 2;
    */
@@ -125,14 +125,15 @@ export type Address = Message<"nodekeep.v1.Address"> & {
   certificate?: ServedCertificate | undefined;
 
   /**
-   * Whether its container runs.
+   * Whether its container runs. It is always set for a device.
    *
    * @generated from field: bool running = 4;
    */
   running: boolean;
 
   /**
-   * Why the container does not answer although it runs. Empty if it does.
+   * Why the container does not answer although it runs, or why the device does not. Empty if it
+   * does.
    *
    * @generated from field: string problem = 5;
    */
@@ -152,6 +153,21 @@ export type Address = Message<"nodekeep.v1.Address"> & {
    * @generated from field: google.protobuf.Timestamp container_time = 7;
    */
   containerTime?: Timestamp | undefined;
+
+  /**
+   * The certificate of the device that Nodekeep remembers. Absent if there is none.
+   *
+   * @generated from field: nodekeep.v1.DeviceCertificate device_certificate = 8;
+   */
+  deviceCertificate?: DeviceCertificate | undefined;
+
+  /**
+   * Another one that the device shows now. The address leads nowhere until somebody accepts it, by
+   * setting the route with it. Absent if there is none.
+   *
+   * @generated from field: nodekeep.v1.DeviceCertificate other_certificate = 9;
+   */
+  otherCertificate?: DeviceCertificate | undefined;
 };
 
 /**
@@ -346,6 +362,64 @@ export const LookUpNameResponseSchema: GenMessage<LookUpNameResponse> = /*@__PUR
   messageDesc(file_nodekeep_v1_network, 8);
 
 /**
+ * @generated from message nodekeep.v1.TestRouteRequest
+ */
+export type TestRouteRequest = Message<"nodekeep.v1.TestRouteRequest"> & {
+  /**
+   * The host of today. Empty for a new address.
+   *
+   * @generated from field: string host = 1;
+   */
+  host: string;
+
+  /**
+   * @generated from field: nodekeep.v1.Route route = 2;
+   */
+  route?: Route | undefined;
+};
+
+/**
+ * Describes the message nodekeep.v1.TestRouteRequest.
+ * Use `create(TestRouteRequestSchema)` to create a new message.
+ */
+export const TestRouteRequestSchema: GenMessage<TestRouteRequest> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_network, 9);
+
+/**
+ * @generated from message nodekeep.v1.TestRouteResponse
+ */
+export type TestRouteResponse = Message<"nodekeep.v1.TestRouteResponse"> & {
+  /**
+   * Why a visitor would not see a page. Empty if there is one.
+   *
+   * @generated from field: string problem = 1;
+   */
+  problem: string;
+
+  /**
+   * The certificate that a device shows. Absent if there is none.
+   *
+   * @generated from field: nodekeep.v1.DeviceCertificate certificate = 2;
+   */
+  certificate?: DeviceCertificate | undefined;
+
+  /**
+   * From where the requests of Traefik come, for what accepts them only from proxies that it knows.
+   * Empty if the app has a network of its own.
+   *
+   * @generated from field: string proxy = 3;
+   */
+  proxy: string;
+};
+
+/**
+ * Describes the message nodekeep.v1.TestRouteResponse.
+ * Use `create(TestRouteResponseSchema)` to create a new message.
+ */
+export const TestRouteResponseSchema: GenMessage<TestRouteResponse> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_network, 10);
+
+/**
  * @generated from message nodekeep.v1.Answer
  */
 export type Answer = Message<"nodekeep.v1.Answer"> & {
@@ -374,7 +448,7 @@ export type Answer = Message<"nodekeep.v1.Answer"> & {
  * Use `create(AnswerSchema)` to create a new message.
  */
 export const AnswerSchema: GenMessage<Answer> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_network, 9);
+  messageDesc(file_nodekeep_v1_network, 11);
 
 /**
  * SetRoute adds an address, or changes one.
@@ -400,7 +474,7 @@ export type SetRoute = Message<"nodekeep.v1.SetRoute"> & {
  * Use `create(SetRouteSchema)` to create a new message.
  */
 export const SetRouteSchema: GenMessage<SetRoute> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_network, 10);
+  messageDesc(file_nodekeep_v1_network, 12);
 
 /**
  * @generated from message nodekeep.v1.RemoveRoute
@@ -417,7 +491,7 @@ export type RemoveRoute = Message<"nodekeep.v1.RemoveRoute"> & {
  * Use `create(RemoveRouteSchema)` to create a new message.
  */
 export const RemoveRouteSchema: GenMessage<RemoveRoute> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_network, 11);
+  messageDesc(file_nodekeep_v1_network, 13);
 
 /**
  * SetName adds a name at home, or changes one.
@@ -443,7 +517,7 @@ export type SetName = Message<"nodekeep.v1.SetName"> & {
  * Use `create(SetNameSchema)` to create a new message.
  */
 export const SetNameSchema: GenMessage<SetName> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_network, 12);
+  messageDesc(file_nodekeep_v1_network, 14);
 
 /**
  * @generated from message nodekeep.v1.RemoveName
@@ -460,7 +534,7 @@ export type RemoveName = Message<"nodekeep.v1.RemoveName"> & {
  * Use `create(RemoveNameSchema)` to create a new message.
  */
 export const RemoveNameSchema: GenMessage<RemoveName> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_network, 13);
+  messageDesc(file_nodekeep_v1_network, 15);
 
 /**
  * ChangeSettings changes the domain, the certificate, or the place in the network.
@@ -486,5 +560,5 @@ export type ChangeSettings = Message<"nodekeep.v1.ChangeSettings"> & {
  * Use `create(ChangeSettingsSchema)` to create a new message.
  */
 export const ChangeSettingsSchema: GenMessage<ChangeSettings> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_network, 14);
+  messageDesc(file_nodekeep_v1_network, 16);
 

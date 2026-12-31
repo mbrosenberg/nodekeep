@@ -6,6 +6,7 @@ package platform
 
 import (
 	"context"
+	"crypto/x509"
 	"embed"
 	"errors"
 	"fmt"
@@ -148,6 +149,10 @@ type Platform struct {
 	Internet *http.Client
 	// Home returns the networks from which devices at home reach Traefik.
 	Home func(context.Context) ([]netip.Prefix, error)
+	// DialHome connects to a device at home, or to a port of the node itself.
+	DialHome rest.Dial
+	// Roots are the authorities that everyone trusts. Nil stands for those of the system.
+	Roots *x509.CertPool
 	// LookUp asks a DNS server for the addresses of a name.
 	LookUp func(ctx context.Context, server, name string) ([]string, error)
 
@@ -159,13 +164,15 @@ type Platform struct {
 	routing *sync.Mutex
 	// gateway tells that Docker is new enough for ChoosesGateway. It does not get older.
 	gateway *atomic.Bool
+	// onNode has the containers that used the network of the node when they were there last.
+	onNode *sync.Map
 }
 
 // New completes p with clients for OpenBao and Pocket ID.
 func New(p Platform) *Platform {
-	p.record, p.clients, p.routing, p.gateway = &sync.Mutex{}, &sync.Mutex{}, &sync.Mutex{}, &atomic.Bool{}
+	p.record, p.clients, p.routing, p.gateway, p.onNode = &sync.Mutex{}, &sync.Mutex{}, &sync.Mutex{}, &atomic.Bool{}, &sync.Map{}
 	p.Dial, p.Internet, p.LookUp = p.Docker.DialContext, &http.Client{Timeout: 20 * time.Second}, lookUp
-	p.Home = p.home
+	p.Home, p.DialHome = p.home, (&net.Dialer{}).DialContext
 	p.DialIn = func(within string) rest.Dial { return p.Docker.DialIn(within) }
 	p.Vault = vault.New(vault.Address, filepath.Join(p.keys(), "agent.json"), p.Dial)
 	p.People = pocketid.New(InternalPocketID, func(ctx context.Context) (string, error) {
@@ -299,11 +306,7 @@ func (p *Platform) stack(ctx context.Context, name string) (compose.Stack, Relea
 		if v.Gateway, err = p.ChoosesGateway(ctx); err != nil {
 			return compose.Stack{}, Release{}, err
 		}
-		home, err := p.Home(ctx)
-		if err != nil {
-			return compose.Stack{}, Release{}, err
-		}
-		if stack.Files[routesFile], err = dynamicConfig(settings, routes, home); err != nil {
+		if stack.Files[routesFile], err = p.config(ctx, settings, routes); err != nil {
 			return compose.Stack{}, Release{}, err
 		}
 		if provider, ok := settings.Certificate.provider(); ok && settings.Certificate.Method == choices.CertificateDNS {
@@ -462,7 +465,8 @@ func (p *Platform) refreshFiles(ctx context.Context) error {
 	return errors.Join(p.saveClients(ctx, false), p.waitForRoutes(ctx, config))
 }
 
-// HoldHome tells Traefik which networks Docker has now, because their containers are not at home.
+// HoldHome tells Traefik which networks Docker has now, because their containers are not at home. It
+// also tells which containers use the network of the node, and which devices show another certificate.
 func (p *Platform) HoldHome(ctx context.Context) error {
 	p.routing.Lock()
 	defer p.routing.Unlock()
@@ -477,15 +481,48 @@ func (p *Platform) HoldHome(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	home, err := p.Home(ctx)
-	if err != nil {
-		return err
-	}
-	config, err := dynamicConfig(settings, routes, home)
+	config, err := p.config(ctx, settings, routes)
 	if err != nil {
 		return err
 	}
 	return p.Compose.Write(compose.Stack{Name: Traefik, Files: map[string]string{routesFile: config}})
+}
+
+// config returns the routes as Traefik reads them, for how the node and the home are now.
+func (p *Platform) config(ctx context.Context, settings Settings, routes []Route) (string, error) {
+	home, err := p.Home(ctx)
+	if err != nil {
+		return "", err
+	}
+	if routes, err = p.Situate(ctx, routes); err != nil {
+		return "", err
+	}
+	return dynamicConfig(settings, routes, home)
+}
+
+// Situate returns routes with what Nodekeep has found out about where they lead. A container that is
+// not there for a moment, because it starts anew, counts as what it was before.
+func (p *Platform) Situate(ctx context.Context, routes []Route) ([]Route, error) {
+	routes = slices.Clone(routes)
+	if slices.ContainsFunc(routes, func(r Route) bool { return r.Device == nil }) {
+		containers, err := p.Docker.List(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, container := range containers {
+			p.onNode.Store(container.Name, container.HostNetwork)
+		}
+	}
+	others, err := p.OtherCertificates(ctx, routes)
+	if err != nil {
+		return nil, err
+	}
+	for i := range routes {
+		onNode, _ := p.onNode.Load(routes[i].Container)
+		routes[i].OnNode = onNode == true && routes[i].Device == nil
+		_, routes[i].Shut = others[routes[i].Host]
+	}
+	return routes, nil
 }
 
 // home returns the networks that count as home for Traefik.

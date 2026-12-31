@@ -25,7 +25,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/choices"
 )
 
-// Who can open the address of an app.
+// Who can open an address.
 const (
 	// AccessGroups admits the members of some groups, after a sign-in at Pocket ID.
 	AccessGroups = "groups"
@@ -35,14 +35,17 @@ const (
 	AccessPublic = "public"
 )
 
-// Route leads from an address to a container of an app.
+// Route leads from an address to a container of an app, or to a device at home.
 type Route struct {
 	// Host is the full name of the address.
-	Host      string `json:"host"`
+	Host string `json:"host"`
+	// App and Container are empty for a device.
 	App       string `json:"app"`
 	Container string `json:"container"`
-	Port      int    `json:"port"`
-	// Scheme is how the container speaks: http or https.
+	// Device is nil for an app.
+	Device *Device `json:"device,omitempty"`
+	Port   int     `json:"port"`
+	// Scheme is how the container or the device speaks: http or https.
 	Scheme string `json:"scheme,omitempty"`
 	Access string `json:"access"`
 	// Groups are the names of the groups for AccessGroups.
@@ -54,6 +57,24 @@ type Route struct {
 	AppSignsIn bool `json:"appSignsIn,omitempty"`
 	// SignOn tells whether the app has a single sign-on.
 	SignOn bool `json:"-"`
+	// OnNode tells that the container uses the network of the node, and Shut that the device shows
+	// another certificate than the one that Nodekeep remembers. Only Situate sets them.
+	OnNode bool `json:"-"`
+	Shut   bool `json:"-"`
+}
+
+// Title is what the user calls a device, or the first word of its address.
+func (r Route) Title() string {
+	name, _, _ := strings.Cut(r.Host, ".")
+	return cmp.Or(r.Device.Title, name)
+}
+
+// target returns what an address leads to.
+func (r Route) target() string {
+	if r.Device != nil {
+		return r.Device.Address
+	}
+	return r.Container
 }
 
 // Open reports whether visitors reach the app without a sign-in at Nodekeep.
@@ -87,6 +108,14 @@ func (r *Route) Check(s Settings) error {
 		return fault.Newf("%d is not a port", r.Port)
 	case r.Scheme != "" && r.Scheme != "http" && r.Scheme != "https":
 		return fault.Newf("%q is neither http nor https", r.Scheme)
+	}
+	if r.Device != nil {
+		if err := r.Device.check(); err != nil {
+			return err
+		}
+		if r.Scheme != "https" {
+			r.Device.Certificate = nil
+		}
 	}
 	switch r.Access {
 	case AccessGroups:
@@ -130,11 +159,13 @@ func (s Settings) Routes(routes []Route) []Route {
 	return own
 }
 
-// networks returns the networks that Traefik has to be in.
+// networks returns the networks that Traefik has to be in. It reaches devices without any.
 func networks(routes []Route) []string {
 	var names []string
 	for _, route := range routes {
-		names = append(names, Network(route.App))
+		if route.Device == nil {
+			names = append(names, Network(route.App))
+		}
 	}
 	slices.Sort(names)
 	return slices.Compact(names)
@@ -177,6 +208,9 @@ const (
 // dynamicConfig returns the routes as Traefik reads them. JSON is valid YAML, and has no
 // special cases in names that come from users. home are the networks that count as home.
 //
+// An address of a device leads nowhere while the device is not at home, for example because a new
+// network of Docker has its address, or while it shows another certificate.
+//
 // The limit is for visitors from the internet alone. Containers have none, because many
 // visitors of a tunnel seem to come from the same one.
 func dynamicConfig(s Settings, routes []Route, home []netip.Prefix) (string, error) {
@@ -191,7 +225,16 @@ func dynamicConfig(s Settings, routes []Route, home []netip.Prefix) (string, err
 			routers[name] = router(rule, name, 0, append([]string{"home"}, middlewares...)...)
 			routers["tunnel-"+host] = router(rule+" && "+tunnelled, name, tunnelPriority, "nobody")
 		}
-		services[name] = object{"loadBalancer": object{"servers": []object{{"url": route.backend(Alias(route.Container))}}}}
+		servers := []object{}
+		switch {
+		case route.Device == nil && route.OnNode:
+			servers = append(servers, object{"url": route.backend(s.Address)})
+		case route.Device == nil:
+			servers = append(servers, object{"url": route.backend(Alias(route.Container))})
+		case !route.Shut && route.Device.atHome(home):
+			servers = append(servers, object{"url": route.backend(route.Device.Address)})
+		}
+		services[name] = object{"loadBalancer": object{"servers": servers}}
 		return name
 	}
 	people, scope := s.PeopleHost(), "limit"
@@ -204,16 +247,28 @@ func dynamicConfig(s Settings, routes []Route, home []netip.Prefix) (string, err
 	}
 	// Everyone signs in at the address of Pocket ID, so Nodekeep recognizes their browser there.
 	routers["device"] = router("Host(`"+people+"`) && Path(`"+agentclient.DevicePath+"`)", serviceOf(s.Host()), devicePriority, scope)
+	transports := object{"own-certificate": object{"insecureSkipVerify": true}}
 	for _, route := range routes {
-		access := "sign-in"
-		if route.Open() {
-			access = "no-user"
+		access := []string{"sign-in"}
+		switch {
+		case route.Device != nil:
+			// It also asks Nodekeep if nobody has to sign in, because of the cookies.
+			access = []string{"device", "no-user"}
+		case route.Open():
+			access = []string{"no-user"}
 		}
-		name := add(route, access)
-		if route.Scheme == "https" {
-			// The certificate inside of the network of an app has no public name.
-			services[name].(object)["loadBalancer"].(object)["serversTransport"] = "own-certificate"
+		name := add(route, access...)
+		if route.Scheme != "https" {
+			continue
 		}
+		// The certificate inside of the network of an app has no public name. A device could be
+		// another one tomorrow, so it has to show the certificate that Nodekeep remembers.
+		transport := "own-certificate"
+		if route.Device != nil {
+			transport = "device-" + labelOf(route.Host)
+			transports[transport] = route.Device.Certificate.transport()
+		}
+		services[name].(object)["loadBalancer"].(object)["serversTransport"] = transport
 	}
 	// The app learns who the visitor is from these headers, so nobody else may set them.
 	user := []string{agentclient.UserHeader, agentclient.NameHeader, agentclient.EmailHeader, agentclient.GroupsHeader}
@@ -221,6 +276,7 @@ func dynamicConfig(s Settings, routes []Route, home []netip.Prefix) (string, err
 	for _, header := range user {
 		unset[header] = ""
 	}
+	visit := fmt.Sprintf("http://%s:%d/auth/visit", Alias(server.Container), serverPort)
 	atHome := make([]string, 0, len(home))
 	for _, network := range home {
 		atHome = append(atHome, network.String())
@@ -228,7 +284,7 @@ func dynamicConfig(s Settings, routes []Route, home []netip.Prefix) (string, err
 	config := object{
 		"http": object{
 			"routers": routers, "services": services,
-			"serversTransports": object{"own-certificate": object{"insecureSkipVerify": true}},
+			"serversTransports": transports,
 			"middlewares": object{
 				"headers": object{"headers": object{
 					"stsSeconds": 31536000, "contentTypeNosniff": true, "referrerPolicy": "same-origin",
@@ -241,7 +297,10 @@ func dynamicConfig(s Settings, routes []Route, home []netip.Prefix) (string, err
 				"home-and-containers": object{"ipAllowList": object{"sourceRange": homenet.Networks}},
 				"nobody":              object{"ipAllowList": object{"sourceRange": []string{"255.255.255.255/32"}}},
 				"no-user":             object{"headers": object{"customRequestHeaders": unset}},
-				"sign-in":             object{"forwardAuth": object{"address": fmt.Sprintf("http://%s:%d/auth/visit", Alias(server.Container), serverPort), "authResponseHeaders": user}},
+				"sign-in":             object{"forwardAuth": object{"address": visit, "authResponseHeaders": user}},
+				// The answer has the cookies of the visitor without those of Nodekeep. Without any,
+				// Traefik removes the header. A device does not learn who the visitor is.
+				"device": object{"forwardAuth": object{"address": visit, "authResponseHeaders": []string{"Cookie"}}},
 			},
 		},
 		"tls": object{"options": object{"default": object{"minVersion": "VersionTLS12", "sniStrict": false}}},

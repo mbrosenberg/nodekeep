@@ -34,19 +34,25 @@ message GetNetworkResponse {
 // Address is a route, and whether it works.
 message Address {
   Route route = 1;
-  // Title of the app, or of the service.
+  // Title of the app, of the device, or of the service.
   string title = 2;
   // Absent while there is no certificate for it.
   ServedCertificate certificate = 3;
-  // Whether its container runs.
+  // Whether its container runs. It is always set for a device.
   bool running = 4;
-  // Why the container does not answer although it runs. Empty if it does.
+  // Why the container does not answer although it runs, or why the device does not. Empty if it
+  // does.
   string problem = 5;
   // When a visitor was last refused who came through a tunnel, although the address is for home
   // only. Absent if that was more than a day ago.
   google.protobuf.Timestamp tunnel_time = 6;
   // The same for an app or another container of this node.
   google.protobuf.Timestamp container_time = 7;
+  // The certificate of the device that Nodekeep remembers. Absent if there is none.
+  DeviceCertificate device_certificate = 8;
+  // Another one that the device shows now. The address leads nowhere until somebody accepts it, by
+  // setting the route with it. Absent if there is none.
+  DeviceCertificate other_certificate = 9;
 }
 
 // ServedCertificate is the one that a browser gets.
@@ -96,6 +102,22 @@ message LookUpNameResponse {
   Answer home = 2;
   // What everybody else gets.
   Answer internet = 3;
+}
+
+message TestRouteRequest {
+  // The host of today. Empty for a new address.
+  string host = 1;
+  Route route = 2;
+}
+
+message TestRouteResponse {
+  // Why a visitor would not see a page. Empty if there is one.
+  string problem = 1;
+  // The certificate that a device shows. Absent if there is none.
+  DeviceCertificate certificate = 2;
+  // From where the requests of Traefik come, for what accepts them only from proxies that it knows.
+  // Empty if the app has a network of its own.
+  string proxy = 3;
 }
 
 message Answer {
