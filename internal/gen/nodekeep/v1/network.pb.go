@@ -655,10 +655,8 @@ func (x *LookUpNameResponse) GetInternet() *Answer {
 }
 
 type TestRouteRequest struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The host of today. Empty for a new address.
-	Host          string `protobuf:"bytes,1,opt,name=host,proto3" json:"host,omitempty"`
-	Route         *Route `protobuf:"bytes,2,opt,name=route,proto3" json:"route,omitempty"`
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Route         *Route                 `protobuf:"bytes,1,opt,name=route,proto3" json:"route,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -691,13 +689,6 @@ func (x *TestRouteRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use TestRouteRequest.ProtoReflect.Descriptor instead.
 func (*TestRouteRequest) Descriptor() ([]byte, []int) {
 	return file_nodekeep_v1_network_proto_rawDescGZIP(), []int{9}
-}
-
-func (x *TestRouteRequest) GetHost() string {
-	if x != nil {
-		return x.Host
-	}
-	return ""
 }
 
 func (x *TestRouteRequest) GetRoute() *Route {
@@ -1132,10 +1123,9 @@ const file_nodekeep_v1_network_proto_rawDesc = "" +
 	"\x12LookUpNameResponse\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12'\n" +
 	"\x04home\x18\x02 \x01(\v2\x13.nodekeep.v1.AnswerR\x04home\x12/\n" +
-	"\binternet\x18\x03 \x01(\v2\x13.nodekeep.v1.AnswerR\binternet\"P\n" +
-	"\x10TestRouteRequest\x12\x12\n" +
-	"\x04host\x18\x01 \x01(\tR\x04host\x12(\n" +
-	"\x05route\x18\x02 \x01(\v2\x12.nodekeep.v1.RouteR\x05route\"\x85\x01\n" +
+	"\binternet\x18\x03 \x01(\v2\x13.nodekeep.v1.AnswerR\binternet\"<\n" +
+	"\x10TestRouteRequest\x12(\n" +
+	"\x05route\x18\x01 \x01(\v2\x12.nodekeep.v1.RouteR\x05route\"\x85\x01\n" +
 	"\x11TestRouteResponse\x12\x18\n" +
 	"\aproblem\x18\x01 \x01(\tR\aproblem\x12@\n" +
 	"\vcertificate\x18\x02 \x01(\v2\x1e.nodekeep.v1.DeviceCertificateR\vcertificate\x12\x14\n" +

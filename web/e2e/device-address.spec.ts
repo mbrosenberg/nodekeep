@@ -64,3 +64,31 @@ test('shows a device with another certificate, and accepts it', async ({ page })
   await page.goto('/routing')
   await expect(row).toContainText('another certificate')
 })
+
+test('keeps apart what is about apps, about devices, and about Nodekeep itself', async ({ page }) => {
+  await signIn(page, '/routing')
+  await page.route('**/GetApp', async (route) => {
+    const response = await route.fetch()
+    const answer = await response.json()
+    await route.fulfill({ response, json: { ...answer, app: { ...answer.app, signOn: {} } } })
+  })
+  await page.route('**/GetNetwork', async (route) => {
+    const response = await route.fetch()
+    const answer = await response.json()
+    answer.addresses.find((address: { route: { host: string } }) => address.route.host.startsWith('doorbell')).tunnelTime = new Date().toISOString()
+    await route.fulfill({ response, json: answer })
+  })
+  await page.goto('/routing/address')
+  // An app can ask for the sign-in itself, but for a device, Nodekeep always does.
+  const onlyApp = page.getByRole('checkbox', { name: /^Only the app asks for the sign-in/ })
+  await expect(onlyApp).toBeVisible()
+  await page.getByRole('radio', { name: /^A device at home/ }).check()
+  await expect(onlyApp).toHaveCount(0)
+
+  const refusal = page.getByText(/^Somebody came through a tunnel/)
+  await page.goto('/routing/address?host=doorbell.home.example.dev')
+  await expect(refusal).toBeVisible()
+  await page.goto('/routing/domain')
+  await expect(page.getByRole('textbox', { name: 'Domain' })).toBeVisible()
+  await expect(refusal).toHaveCount(0)
+})

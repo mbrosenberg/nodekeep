@@ -105,9 +105,7 @@ message LookUpNameResponse {
 }
 
 message TestRouteRequest {
-  // The host of today. Empty for a new address.
-  string host = 1;
-  Route route = 2;
+  Route route = 1;
 }
 
 message TestRouteResponse {

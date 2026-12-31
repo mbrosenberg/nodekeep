@@ -29,9 +29,9 @@ func nasRoute(edit func(*nodekeepv1.Route)) *nodekeepv1.Route {
 	return route
 }
 
-func (b *browser) test(host string, route *nodekeepv1.Route) *nodekeepv1.TestRouteResponse {
+func (b *browser) test(route *nodekeepv1.Route) *nodekeepv1.TestRouteResponse {
 	b.Helper()
-	response, err := b.api.TestRoute(b.Context(), connect.NewRequest(&nodekeepv1.TestRouteRequest{Host: host, Route: route}))
+	response, err := b.api.TestRoute(b.Context(), connect.NewRequest(&nodekeepv1.TestRouteRequest{Route: route}))
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func TestDeviceAddress(t *testing.T) {
 	second, secondPEM := fake.DeviceCertificate("nas.lan")
 	s.Home.Put(nasPlace, fake.HomeDevice{Certificate: first})
 
-	tested := b.test("", nasRoute(func(r *nodekeepv1.Route) { r.Host, r.Groups = "", nil }))
+	tested := b.test(nasRoute(func(r *nodekeepv1.Route) { r.Host, r.Groups = "", nil }))
 	if tested.GetProblem() != "" || tested.GetCertificate().GetCertificate() != firstPEM || !tested.GetCertificate().GetEachTime() || tested.GetProxy() != "192.168.1.20" {
 		t.Errorf("test = %v", tested)
 	}
@@ -105,15 +105,19 @@ func TestDeviceAddress(t *testing.T) {
 	if routes := s.routes(t); strings.Contains(routes, "https://192.168.1.30:5001") {
 		t.Error("Traefik still leads to the device")
 	}
-	if tested := b.test("nas.home.example.dev", address.GetRoute()); !strings.Contains(tested.GetProblem(), "another certificate") || tested.GetCertificate().GetCertificate() != secondPEM {
+	if tested := b.test(address.GetRoute()); !strings.Contains(tested.GetProblem(), "another certificate") || tested.GetCertificate().GetCertificate() != secondPEM {
 		t.Errorf("test = %v", tested)
+	}
+	s.told(b)
+	if problem := b.address("nas.home.example.dev").GetProblem(); !strings.Contains(problem, "another certificate") {
+		t.Errorf("problem = %q", problem)
 	}
 	// It is off while the user accepts the certificate that Nodekeep has seen.
 	s.Home.Put(nasPlace, fake.HomeDevice{Off: true})
 	accept := proto.Clone(address.GetRoute()).(*nodekeepv1.Route)
 	accept.Device.Certificate, accept.Device.Public = address.GetOtherCertificate().GetCertificate(), address.GetOtherCertificate().GetPublic()
 	accepted := b.must(setRoute("nas.home.example.dev", accept))
-	if address = b.address("nas.home.example.dev"); address.GetOtherCertificate() != nil || address.GetDeviceCertificate().GetCertificate() != secondPEM {
+	if address = b.address("nas.home.example.dev"); address.GetOtherCertificate() != nil || address.GetProblem() != "" || address.GetDeviceCertificate().GetCertificate() != secondPEM {
 		t.Errorf("after it was accepted: %v", address)
 	}
 	if routes := s.routes(t); !strings.Contains(routes, "https://192.168.1.30:5001") {
@@ -198,7 +202,7 @@ func TestDeviceProblems(t *testing.T) {
 			}
 		})
 	}
-	if tested := b.test("", route(nil)); !strings.Contains(tested.GetProblem(), "Nothing answers on port 5001 of 192.168.1.30") {
+	if tested := b.test(route(nil)); !strings.Contains(tested.GetProblem(), "Nothing answers on port 5001 of 192.168.1.30") {
 		t.Errorf("test of a device that is off = %v", tested)
 	}
 	b.must(setRoute("", route(nil))) // It can be off now.
@@ -209,10 +213,10 @@ func TestDeviceProblems(t *testing.T) {
 	}
 	certificate, _ := fake.DeviceCertificate()
 	s.Home.Put(nasPlace, fake.HomeDevice{Certificate: certificate})
-	if tested := b.test("nas.home.example.dev", route(nil)); !strings.Contains(tested.GetProblem(), "speaks HTTPS on port 5001") {
+	if tested := b.test(route(nil)); !strings.Contains(tested.GetProblem(), "speaks HTTPS on port 5001") {
 		t.Errorf("test of a device with HTTPS = %v", tested)
 	}
-	if tested := b.test("nas.home.example.dev", nasRoute(nil)); tested.GetProblem() != "" || tested.GetCertificate().GetEachTime() {
+	if tested := b.test(nasRoute(nil)); tested.GetProblem() != "" || tested.GetCertificate().GetEachTime() {
 		t.Errorf("test with HTTPS = %v", tested)
 	}
 	if plan := b.plan(setRoute("nas.home.example.dev", nasRoute(nil))); !slices.ContainsFunc(plan.GetWarnings(), func(warning string) bool { return strings.Contains(warning, "every minute") }) {
@@ -226,6 +230,14 @@ func TestDeviceProblems(t *testing.T) {
 	}
 	if problem := b.address("nas.home.example.dev").GetProblem(); problem != "" || asked != 1 {
 		t.Errorf("problem = %q, and the device had to make a page %d times", problem, asked)
+	}
+	// What one device has answered says nothing about another one, nor about another port.
+	s.Home.Put("192.168.1.31:8123", fake.HomeDevice{Page: func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadRequest) }})
+	b.must(setRoute("nas.home.example.dev", route(func(r *nodekeepv1.Route) { r.Device.Address, r.Port = "192.168.1.31", 8123 })))
+	s.told(b)
+	s.told(b)
+	if problem := b.address("nas.home.example.dev").GetProblem(); !strings.Contains(problem, "trusted proxies") {
+		t.Errorf("problem of another device = %q", problem)
 	}
 
 	sam := open(t, s, fake.Sam)
@@ -267,13 +279,13 @@ func TestAppOnNode(t *testing.T) {
 	if i := slices.IndexFunc(visits, func(r *nodekeepv1.FirewallRule) bool { return r.GetTitle() == "Visitors of Assistant" }); i < 0 || !visits[i].GetOwn() || visits[i].GetAddress() != "Traefik" {
 		t.Errorf("rules = %v", visits)
 	}
-	if tested := b.test("assistant.home.example.dev", &nodekeepv1.Route{App: "assistant", Container: "assistant-web", Port: 8123}); tested.GetProblem() != "" || tested.GetProxy() != "172.20.0.0/16" {
+	if tested := b.test(&nodekeepv1.Route{App: "assistant", Container: "assistant-web", Port: 8123}); tested.GetProblem() != "" || tested.GetProxy() != "172.20.0.0/16" {
 		t.Errorf("test = %v", tested)
 	}
-	if tested := b.test("", &nodekeepv1.Route{App: "assistant", Container: "assistant-web", Port: 8124}); !strings.Contains(tested.GetProblem(), "Nothing answers on port 8124") {
+	if tested := b.test(&nodekeepv1.Route{App: "assistant", Container: "assistant-web", Port: 8124}); !strings.Contains(tested.GetProblem(), "Nothing answers on port 8124") {
 		t.Errorf("test = %v", tested)
 	}
-	if tested := b.test("", &nodekeepv1.Route{App: "assistant", Container: "photos-web", Port: 8080}); !strings.Contains(tested.GetProblem(), "does not run") {
+	if tested := b.test(&nodekeepv1.Route{App: "assistant", Container: "photos-web", Port: 8080}); !strings.Contains(tested.GetProblem(), "does not run") {
 		t.Errorf("test = %v", tested)
 	}
 	block := &nodekeepv1.FirewallRule{Title: "Closed", Block: true, Ports: "8123, 8125", Source: nodekeepv1.FirewallSource_FIREWALL_SOURCE_EVERYONE}

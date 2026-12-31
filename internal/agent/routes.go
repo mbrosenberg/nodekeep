@@ -255,11 +255,7 @@ func (s *service) planRoute(user store.User, app string, before, after *platform
 		if route == nil {
 			return "", "", ""
 		}
-		target = route.Container
-		if route.Device != nil {
-			target = route.Device.Address
-		}
-		target += fmt.Sprintf(", port %d", route.Port)
+		target = fmt.Sprintf("%s, port %d", route.Target(), route.Port)
 		if route.Scheme == "https" {
 			target += ", with HTTPS"
 		}

@@ -97,7 +97,7 @@ func (s *service) GetNetwork(ctx context.Context, _ *connect.Request[nodekeepv1.
 	}
 	add := func(route platform.Route, title string) {
 		address := &nodekeepv1.Address{
-			Route: routeToProto(route), Title: title, Problem: s.answers.byHost(route.Host),
+			Route: routeToProto(route), Title: title, Problem: s.answers.of(route),
 			Running: route.Device != nil || slices.ContainsFunc(containers, func(c docker.Container) bool { return c.Name == route.Container && runs(c) }),
 		}
 		if route.Device != nil && route.Device.Certificate != nil {

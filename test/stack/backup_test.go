@@ -416,6 +416,9 @@ func newNode(t *testing.T) (s *Stack, photo string) {
 	photo = filepath.Join(s.Engine.Folder("photos_data"), "albums", "holiday.txt")
 	write(t, photo, "24 pictures")
 	b.must(setTarget(&nodekeepv1.SetBackupTarget{Second: true, Target: onDisk("copies")}))
+	certificate, _ := fake.DeviceCertificate("nas.lan")
+	s.Home.Put(nasPlace, fake.HomeDevice{Certificate: certificate})
+	b.must(setRoute("", nasRoute(nil)))
 	b.must(backUp())
 	b.refused(&nodekeepv1.Change{Change: &nodekeepv1.Change_RestoreNode{RestoreNode: &nodekeepv1.RestoreNode{}}})
 	s.Close()
@@ -459,6 +462,9 @@ func TestRestoreNode(t *testing.T) {
 	b.visit("/auth/login")
 	if read(photo) != "24 pictures" || b.app("photos").GetTitle() != "Photos" || len(b.saved("@node")) != 1 {
 		t.Errorf("the file has %q, and the backups are %v", read(photo), b.backups())
+	}
+	if address := b.address("nas.home.example.dev"); address.GetDeviceCertificate() == nil || !strings.Contains(s.routes(t), `"url": "https://192.168.1.30:5001"`) {
+		t.Errorf("the address of a device = %v", address)
 	}
 	if got := b.backups(); got.GetTarget().GetTitle() != "/copies on USB disk backup" || got.GetSecond() != nil {
 		t.Errorf("the backups go to %v and %v", got.GetTarget(), got.GetSecond())

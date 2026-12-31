@@ -137,25 +137,26 @@ func (s *service) neededRules(ctx context.Context) ([]firewall.Rule, error) {
 // visitRules let Traefik, and nobody else, go to the ports of apps that use the network of the node.
 // There are none while Docker does not answer, because no container runs then.
 func (s *service) visitRules(ctx context.Context, routes []platform.Route) ([]firewall.Rule, error) {
-	routes, err := s.Platform.Situate(ctx, routes)
+	containers, err := s.Docker.List(ctx)
 	if errors.Is(err, docker.ErrUnavailable) {
-		return nil, nil
-	}
-	if err != nil || !slices.ContainsFunc(routes, func(r platform.Route) bool { return r.OnNode }) {
-		return nil, err
-	}
-	traefik, err := s.Docker.Named(ctx, platform.Traefik)
-	if errors.Is(err, docker.ErrNotFound) || errors.Is(err, docker.ErrUnavailable) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	var from []netip.Addr
-	for _, network := range traefik.Networks {
-		from = append(from, slices.DeleteFunc(slices.Clone(network.Addresses), netip.Addr.Is6)...)
+	if routes, err = s.Platform.Situate(ctx, routes, containers); err != nil || !slices.ContainsFunc(routes, func(r platform.Route) bool { return r.OnNode }) {
+		return nil, err
 	}
-	if len(from) == 0 { // It starts at the moment, and FollowNetworks sees when it has an address.
+	var from []netip.Addr
+	for _, container := range containers {
+		if container.Name != platform.Traefik {
+			continue
+		}
+		for _, network := range container.Networks {
+			from = append(from, slices.DeleteFunc(slices.Clone(network.Addresses), netip.Addr.Is6)...)
+		}
+	}
+	if len(from) == 0 { // Traefik starts at the moment, and FollowNetworks sees when it has an address.
 		return nil, nil
 	}
 	slices.SortFunc(from, netip.Addr.Compare)

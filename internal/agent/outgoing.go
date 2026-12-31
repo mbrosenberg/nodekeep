@@ -290,11 +290,12 @@ func (s *service) FollowNetworks(ctx context.Context) error {
 	return err
 }
 
-// visitsNode reports whether an address leads to an app that uses the network of the node.
+// visitsNode reports whether an address leads to an app that uses the network of the node. HoldHome
+// has looked at the containers just before.
 func (s *service) visitsNode(ctx context.Context) bool {
 	routes, err := s.Platform.Routes(ctx)
 	if err == nil {
-		routes, err = s.Platform.Situate(ctx, routes)
+		routes, err = s.Platform.Situate(ctx, routes, nil)
 	}
 	return err != nil || slices.ContainsFunc(routes, func(r platform.Route) bool { return r.OnNode })
 }

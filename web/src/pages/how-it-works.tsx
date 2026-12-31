@@ -26,7 +26,7 @@ export function HowItWorks({ route, app, address }: HowItWorksProps) {
   // A result is about one place, and says nothing about another one.
   const place = placeOf(wanted)
   const test = useMutation({
-    mutationFn: async (place: string) => ({ place, result: await api.testRoute({ host: before?.host, route: wanted }) }),
+    mutationFn: async (place: string) => ({ place, result: await api.testRoute({ route: wanted }) }),
   })
   const result = test.data?.place === place ? test.data.result : undefined
   const failed = test.error && test.variables === place ? messageOf(test.error) : undefined

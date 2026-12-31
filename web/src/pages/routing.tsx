@@ -185,9 +185,9 @@ function AddressForm({ host, address, suggested, domain }: { host?: string; addr
   const { draft, change, savedBy } = useDraft('address', { chosen: route?.app ?? suggested, route: draftOf(route) })
   // The list can still change, and the form shows the first of it.
   const name = (apps.find(({ name }) => name === draft.chosen) ?? apps[0])?.name ?? draft.chosen ?? ''
-  const app = useApp(name).data
-  const services = app?.composition?.services ?? []
   const isDevice = draft.route.target === 'device'
+  const app = useApp(isDevice ? '' : name).data
+  const services = app?.composition?.services ?? []
   const shown = isDevice ? draft.route : withContainer(draft.route, services, app?.routes)
   const onChange = (route: RouteDraft) => change({ route })
   const { propose, cancel } = useForm({ to: '/routing' }, savedBy)

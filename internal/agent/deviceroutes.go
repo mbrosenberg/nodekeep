@@ -175,7 +175,11 @@ func (s *service) TestRoute(ctx context.Context, req *connect.Request[nodekeepv1
 }
 
 func (s *service) testDevice(ctx context.Context, route platform.Route, response *nodekeepv1.TestRouteResponse) error {
-	other, err := s.Platform.LookAt(ctx, route)
+	home, err := s.Platform.Home(ctx)
+	if err != nil {
+		return err
+	}
+	other, err := s.Platform.LookAt(ctx, route, home)
 	if other != nil { // It is one to accept, or the first one.
 		response.Certificate = certificateToProto(*other)
 		if route.Device.Certificate != nil {
@@ -199,7 +203,7 @@ func (s *service) testApp(ctx context.Context, route platform.Route, response *n
 	if i < 0 || !runs(containers[i]) {
 		return fault.Newf("%s does not run.", route.Container)
 	}
-	situated, err := s.Platform.Situate(ctx, []platform.Route{route})
+	situated, err := s.Platform.Situate(ctx, []platform.Route{route}, containers)
 	if err != nil {
 		return err
 	}

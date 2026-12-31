@@ -1,18 +1,7 @@
-import { Fragment } from 'react'
 import type { DeviceCertificate } from '../gen/nodekeep/v1/route_pb'
+import { LongName } from '../ui/parts'
 
-/** What tells the certificate of a device from others. A line breaks only between two bytes. */
+/** What tells the certificate of a device from others. */
 export function Fingerprint({ of }: { of?: DeviceCertificate }) {
-  if (!of) return 'None'
-  return (
-    <span className="font-mono">
-      SHA-256{' '}
-      {of.fingerprint.split(/(?<=:)/).map((byte, index) => (
-        <Fragment key={index}>
-          {byte}
-          <wbr />
-        </Fragment>
-      ))}
-    </span>
-  )
+  return of ? <LongName className="font-mono">{`SHA-256 ${of.fingerprint}`}</LongName> : 'None'
 }
