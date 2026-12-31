@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { expect, type Page, test } from '@playwright/test'
-import { agree, ended, ok, signIn } from './node'
+import { ended, ok, signIn } from './node'
 
 const films = '/files?folder=/srv&path=library/films'
 const file = (page: Page, name: string) => page.getByRole('checkbox', { name: `Choose ${name}`, exact: true })
@@ -121,7 +121,6 @@ test('adds, renames, moves, and removes files', async ({ page }) => {
   await path(page).getByRole('link', { name: 'films' }).click()
   await file(page, 'Series').check()
   await page.getByRole('button', { name: 'Remove' }).click()
-  await agree(page, 'Remove Series from System/library/films?')
   await ended(page, 'Remove Series from System/library/films')
   await ok(page)
   await expect(file(page, 'the-long-river.mkv')).toBeVisible()
@@ -188,7 +187,6 @@ test('goes on with a file after a break', async ({ page, context }) => {
   await file(other, trains).check()
   await file(other, film.name).check()
   await other.getByRole('button', { name: 'Remove' }).click()
-  await agree(other, /^Remove 2 files and folders/)
   await ended(other, /^Remove 2 files and folders/)
 })
 
@@ -209,7 +207,6 @@ test('takes files that somebody drops on the page', async ({ page }) => {
   await page.getByRole('checkbox', { name: 'Choose all' }).check()
   await file(page, 'recipes.db').uncheck()
   await page.getByRole('button', { name: 'Remove' }).click()
-  await agree(page, /^Remove/)
   await ended(page, /^Remove/)
 })
 

@@ -169,7 +169,7 @@ export function findsIn(pages: Place[], known: Known): Find[] {
       route ? [place({ title: route.host, kind: 'Address', detail: title, link: isAdded(route) ? { to: '/routing/address', search: { host: route.host } } : { to: '/routing' } })] : [],
     ),
     ...(secrets?.secrets ?? []).map(({ path, name, owner }) => place({ title: name, kind: 'Secret', detail: owner, link: { to: '/secrets/edit', search: { path, name } } })),
-    ...(people?.people ?? []).map(({ id, name, username, email }) => place({ title: name, kind: 'Person', detail: email || username, link: { to: '/people/$id', params: { id } } }, username)),
+    ...(people?.people ?? []).filter((person) => !person.keptUntil).map(({ id, name, username, email }) => place({ title: name, kind: 'Person', detail: email || username, link: { to: '/people/$id', params: { id } } }, username)),
     ...(jobs?.jobs ?? []).map(({ name, settings }) => place({ title: settings?.title || name, kind: 'Job', link: { to: '/automation/job', search: { name } } })),
     ...(playbooks?.playbooks ?? []).map(({ name, description }) => place({ title: name, kind: 'Playbook', detail: description, link: { to: '/automation/playbook', search: { name } } })),
     ...(services?.services ?? []).map(({ name, description }) => place({ title: name, kind: 'Service', detail: description, link: { to: '/nodes/services/$name', params: { name } } })),

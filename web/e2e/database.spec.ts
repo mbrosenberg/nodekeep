@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test'
-import { agree, ended, ok, signIn } from './node'
+import { ended, ok, signIn } from './node'
 
 const compose = (title: string, version: string) => `name: ${title.toLowerCase()}
 services:
@@ -34,9 +34,8 @@ async function check(page: Page) {
 
 async function remove(page: Page, title: string) {
   await page.goto(`/apps/${title.toLowerCase()}/configuration`)
-  await page.getByRole('checkbox', { name: /^Delete its data/ }).check()
+  await page.getByRole('checkbox', { name: /^Remove its data/ }).check()
   await page.getByRole('button', { name: `Remove ${title}` }).click()
-  await agree(page, `Remove ${title}?`)
   await ended(page, `Remove ${title}`)
 }
 
@@ -79,7 +78,6 @@ test('moves a database to a newer version, and back', async ({ page }) => {
   await page.goto(run)
   await page.getByRole('button', { name: 'Undo' }).click()
   await expect(page.getByRole('dialog')).toContainText('All that Ledger has saved since then is lost.')
-  await agree(page, 'Undo: Update ledger-db to PostgreSQL 19.0?')
   await ended(page, 'Undo: Update ledger-db to PostgreSQL 19.0')
   await page.goto('/apps/ledger')
   await expect(page.getByText('PostgreSQL 14 gets no more security fixes')).toBeVisible()

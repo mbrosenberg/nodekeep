@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { agree, ended, signIn } from './node'
+import { ended, signIn } from './node'
 
 test('removes an image that nobody needs', async ({ page }) => {
   await signIn(page, '/docker')
@@ -15,7 +15,6 @@ test('removes a volume that nobody uses', async ({ page }) => {
   await signIn(page, '/docker/volumes')
   await expect(page.getByRole('button', { name: 'Remove photos_data' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Remove nobody_data' }).click()
-  await agree(page, 'Remove the volume nobody_data?')
   await ended(page, 'Remove the volume nobody_data')
 })
 

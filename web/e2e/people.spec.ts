@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { agree, ended, ok, signIn } from './node'
+import { ended, ok, signIn } from './node'
 
 test('adds a person with a link for the first passkey', async ({ page }) => {
   await signIn(page, '/people')
@@ -27,7 +27,6 @@ test('adds a person with a link for the first passkey', async ({ page }) => {
   await expect(people.getByRole('row').filter({ hasText: 'Robin Example' })).toContainText('blocked')
   await people.getByRole('link', { name: 'Robin Example', exact: true }).click()
   await page.getByRole('button', { name: 'Remove Robin Example' }).click()
-  await agree(page, 'Remove Robin Example?')
   await ended(page, 'Remove Robin Example')
   await ok(page)
   await expect(people.getByRole('row').filter({ hasText: 'Alex Example' })).toBeVisible()

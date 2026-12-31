@@ -1,6 +1,7 @@
 import { Link, useParams } from '@tanstack/react-router'
 import type { FormEvent } from 'react'
 import type { Group, ListPeopleResponse, Person } from '../gen/nodekeep/v1/people_pb'
+import { dayInText } from '../ui/format'
 import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
 import { useDraft } from '../ui/draft'
 import { Fields, SaveOrCancel, TextField, Toggle } from '../ui/form'
@@ -29,6 +30,7 @@ export function PeoplePage() {
 }
 
 function StateOf({ person }: { person: Person }) {
+  if (person.keptUntil) return <span className="text-muted">Removed. Kept until {dayInText(person.keptUntil)}</span>
   if (person.blocked) return <Status tone="critical">blocked</Status>
   return person.passkeys.length > 0 ? <Status tone="good">active</Status> : <Status tone="medium">no passkey yet</Status>
 }
@@ -45,9 +47,13 @@ function Persons({ data: { people, groups } }: { data: ListPeopleResponse }) {
           title: 'Person',
           cell: (person) => (
             <>
-              <Link to="/people/$id" params={{ id: person.id }} className="link">
-                {person.name}
-              </Link>
+              {person.keptUntil ? (
+                <span className="text-muted">{person.name}</span>
+              ) : (
+                <Link to="/people/$id" params={{ id: person.id }} className="link">
+                  {person.name}
+                </Link>
+              )}
               <span className="text-muted block break-all">{person.email || person.username}</span>
             </>
           ),
@@ -57,7 +63,12 @@ function Persons({ data: { people, groups } }: { data: ListPeopleResponse }) {
         { title: 'State', cell: (person) => (person.devices.some(({ unknown }) => unknown) ? <Status tone="high">new device</Status> : <StateOf person={person} />) },
         {
           title: '',
-          cell: (person) => person.passkeys.length === 0 && <Actions><PasskeyLink person={person} /></Actions>,
+          cell: (person) =>
+            person.keptUntil ? (
+              <Actions><ChangeButton compact word="Undo" subject={person.name} change={{ case: 'restoreKept', value: { id: person.keptId } }} /></Actions>
+            ) : (
+              person.passkeys.length === 0 && <Actions><PasskeyLink person={person} /></Actions>
+            ),
         },
       ]}
     />
@@ -86,7 +97,7 @@ function Groups({ data: { people, groups } }: { data: ListPeopleResponse }) {
         empty="There is none."
         columns={[
           { title: 'Group', cell: (group) => group.title },
-          { title: 'Members', cell: (group) => people.filter((person) => person.groups.includes(group.name)).map((person) => person.name).join(', ') || <span className="text-muted">nobody</span> },
+          { title: 'Members', cell: (group) => people.filter((person) => !person.keptUntil && person.groups.includes(group.name)).map((person) => person.name).join(', ') || <span className="text-muted">nobody</span> },
           { title: 'What it allows', wide: true, cell: (group) => <span className="break-words">{opens(group)}</span> },
           { title: '', cell: (group) => !group.admins && <Actions><ChangeButton compact word="Remove" subject={group.title} change={{ case: 'removeGroup', value: { name: group.name } }} /></Actions> },
         ]}
@@ -112,7 +123,7 @@ export function AddPersonPage() {
 export function PersonPage() {
   const { id } = useParams({ from: '/people/$id' })
   const people = usePeople()
-  const person = people.data?.people.find((person) => person.id === id)
+  const person = people.data?.people.find((person) => person.id === id && !person.keptUntil)
   return (
     <Page
       title={person?.name ?? 'Person'}
