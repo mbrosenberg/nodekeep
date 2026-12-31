@@ -13,6 +13,7 @@ import "nodekeep/v1/container.proto";
 import "nodekeep/v1/database.proto";
 import "nodekeep/v1/docker.proto";
 import "nodekeep/v1/email.proto";
+import "nodekeep/v1/file.proto";
 import "nodekeep/v1/firewall.proto";
 import "nodekeep/v1/hardening.proto";
 import "nodekeep/v1/history.proto";
@@ -32,7 +33,7 @@ option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;no
 // NodekeepService is everything that Nodekeep can show and do.
 //
 // Only an administrator may use it, except for GetSession and ListMyApps. Nothing on the host changes
-// except through PlanChange and ApplyPlan.
+// except through PlanChange and ApplyPlan, and through the calls that add a file.
 service NodekeepService {
   // GetSession returns who is signed in, and where.
   rpc GetSession(GetSessionRequest) returns (GetSessionResponse) {
@@ -126,10 +127,29 @@ service NodekeepService {
   rpc GetVolumeSizes(GetVolumeSizesRequest) returns (GetVolumeSizesResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
-  // ListVolumeFiles returns what is in a folder of a volume.
-  rpc ListVolumeFiles(ListVolumeFilesRequest) returns (ListVolumeFilesResponse) {
+  // ListFilePlaces returns where the files of apps and disks are.
+  rpc ListFilePlaces(ListFilePlacesRequest) returns (ListFilePlacesResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
+  // ListFiles returns what is in a folder.
+  rpc ListFiles(ListFilesRequest) returns (ListFilesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // PrepareDownload returns the address of a file, or of a ZIP archive with several. The history
+  // shows it.
+  rpc PrepareDownload(PrepareDownloadRequest) returns (PrepareDownloadResponse);
+  // FindFiles returns which of some names a folder has already.
+  rpc FindFiles(FindFilesRequest) returns (FindFilesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // StartUpload begins to add a file, or goes on where it has stopped.
+  rpc StartUpload(StartUploadRequest) returns (StartUploadResponse);
+  // WriteUpload adds the next piece.
+  rpc WriteUpload(WriteUploadRequest) returns (WriteUploadResponse);
+  // FinishUpload checks the file, and puts it into its folder. The history shows it.
+  rpc FinishUpload(FinishUploadRequest) returns (stream FinishUploadResponse);
+  // CancelUpload removes what has arrived.
+  rpc CancelUpload(CancelUploadRequest) returns (CancelUploadResponse);
 
   // GetNode describes the computer itself.
   rpc GetNode(GetNodeRequest) returns (GetNodeResponse) {

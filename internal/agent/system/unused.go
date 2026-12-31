@@ -128,7 +128,7 @@ func (v *view) combine() {
 			switch {
 			case v.shared[part.Path]:
 			case len(on[part.Path]) > 1:
-				group := Disk{Title: "RAID", Model: part.Name, Size: part.Size, Mounts: part.mounts(v.measure, nil), Systems: map[string]uint64{}}
+				group := Disk{Title: "RAID", Model: part.Name, Size: part.Size, Mounts: part.mounts(v.Measure, nil), Systems: map[string]uint64{}}
 				if !strings.HasPrefix(part.Type, "raid") {
 					group.Title = "Combined disks"
 				}
@@ -151,7 +151,7 @@ func (v *view) combine() {
 		group := Disk{Title: "Combined disks", Model: "btrfs", Systems: map[string]uint64{uuid: 0}}
 		for _, part := range several[uuid] {
 			group.Systems[uuid] += part.Size
-			for _, mount := range part.mounts(v.measure, nil) {
+			for _, mount := range part.mounts(v.Measure, nil) {
 				if !slices.Contains(group.Mounts, mount) {
 					group.Mounts = append(group.Mounts, mount)
 				}
@@ -178,7 +178,7 @@ func (v *view) poolMounts(pool string) []Mount {
 			where = mount.path
 		}
 	}
-	if mount, err := v.measure(where); where != "" && err == nil {
+	if mount, err := v.Measure(where); where != "" && err == nil {
 		return []Mount{mount}
 	}
 	return nil
@@ -220,7 +220,7 @@ func (v *view) disks(ctx context.Context) []Disk {
 // disk describes a disk, and tells whether somebody could use it.
 func (v *view) disk(ctx context.Context, device block) Disk {
 	disk := device.disk("")
-	disk.Mounts = device.mounts(v.measure, v.shared)
+	disk.Mounts = device.mounts(v.Measure, v.shared)
 	used := false
 	for _, part := range device.all() {
 		used = used || len(mountsOf(part)) > 0

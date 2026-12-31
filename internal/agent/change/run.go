@@ -398,7 +398,7 @@ type Result struct {
 	// Link tells that the value is an address to open.
 	Link bool
 	// File is where the value comes from, if it is the content of a file.
-	File *nodekeepv1.VolumePath
+	File *nodekeepv1.FilePath
 	// Version tells the content of the file from others.
 	Version string
 }

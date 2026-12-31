@@ -695,6 +695,10 @@ func confidential(folder string) bool {
 	})
 }
 
+// OfNode reports whether a folder has more of the node than the files of apps, such as settings of the
+// system, or the keys of a person.
+func OfNode(folder string) bool { return sensitive(folder) || trusted(folder) || confidential(folder) }
+
 // personal reports whether a folder has the settings of a person on the node, such as the keys for
 // SSH. They are in hidden folders. The others, such as /home/alex/media, are often for an app.
 func personal(folder string) bool {

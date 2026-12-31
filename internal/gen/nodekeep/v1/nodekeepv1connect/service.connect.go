@@ -105,9 +105,30 @@ const (
 	// NodekeepServiceGetVolumeSizesProcedure is the fully-qualified name of the NodekeepService's
 	// GetVolumeSizes RPC.
 	NodekeepServiceGetVolumeSizesProcedure = "/nodekeep.v1.NodekeepService/GetVolumeSizes"
-	// NodekeepServiceListVolumeFilesProcedure is the fully-qualified name of the NodekeepService's
-	// ListVolumeFiles RPC.
-	NodekeepServiceListVolumeFilesProcedure = "/nodekeep.v1.NodekeepService/ListVolumeFiles"
+	// NodekeepServiceListFilePlacesProcedure is the fully-qualified name of the NodekeepService's
+	// ListFilePlaces RPC.
+	NodekeepServiceListFilePlacesProcedure = "/nodekeep.v1.NodekeepService/ListFilePlaces"
+	// NodekeepServiceListFilesProcedure is the fully-qualified name of the NodekeepService's ListFiles
+	// RPC.
+	NodekeepServiceListFilesProcedure = "/nodekeep.v1.NodekeepService/ListFiles"
+	// NodekeepServicePrepareDownloadProcedure is the fully-qualified name of the NodekeepService's
+	// PrepareDownload RPC.
+	NodekeepServicePrepareDownloadProcedure = "/nodekeep.v1.NodekeepService/PrepareDownload"
+	// NodekeepServiceFindFilesProcedure is the fully-qualified name of the NodekeepService's FindFiles
+	// RPC.
+	NodekeepServiceFindFilesProcedure = "/nodekeep.v1.NodekeepService/FindFiles"
+	// NodekeepServiceStartUploadProcedure is the fully-qualified name of the NodekeepService's
+	// StartUpload RPC.
+	NodekeepServiceStartUploadProcedure = "/nodekeep.v1.NodekeepService/StartUpload"
+	// NodekeepServiceWriteUploadProcedure is the fully-qualified name of the NodekeepService's
+	// WriteUpload RPC.
+	NodekeepServiceWriteUploadProcedure = "/nodekeep.v1.NodekeepService/WriteUpload"
+	// NodekeepServiceFinishUploadProcedure is the fully-qualified name of the NodekeepService's
+	// FinishUpload RPC.
+	NodekeepServiceFinishUploadProcedure = "/nodekeep.v1.NodekeepService/FinishUpload"
+	// NodekeepServiceCancelUploadProcedure is the fully-qualified name of the NodekeepService's
+	// CancelUpload RPC.
+	NodekeepServiceCancelUploadProcedure = "/nodekeep.v1.NodekeepService/CancelUpload"
 	// NodekeepServiceGetNodeProcedure is the fully-qualified name of the NodekeepService's GetNode RPC.
 	NodekeepServiceGetNodeProcedure = "/nodekeep.v1.NodekeepService/GetNode"
 	// NodekeepServiceListServicesProcedure is the fully-qualified name of the NodekeepService's
@@ -287,8 +308,23 @@ type NodekeepServiceClient interface {
 	ListVolumes(context.Context, *connect.Request[v1.ListVolumesRequest]) (*connect.Response[v1.ListVolumesResponse], error)
 	// GetVolumeSizes returns how much is in the volumes. It takes a while.
 	GetVolumeSizes(context.Context, *connect.Request[v1.GetVolumeSizesRequest]) (*connect.Response[v1.GetVolumeSizesResponse], error)
-	// ListVolumeFiles returns what is in a folder of a volume.
-	ListVolumeFiles(context.Context, *connect.Request[v1.ListVolumeFilesRequest]) (*connect.Response[v1.ListVolumeFilesResponse], error)
+	// ListFilePlaces returns where the files of apps and disks are.
+	ListFilePlaces(context.Context, *connect.Request[v1.ListFilePlacesRequest]) (*connect.Response[v1.ListFilePlacesResponse], error)
+	// ListFiles returns what is in a folder.
+	ListFiles(context.Context, *connect.Request[v1.ListFilesRequest]) (*connect.Response[v1.ListFilesResponse], error)
+	// PrepareDownload returns the address of a file, or of a ZIP archive with several. The history
+	// shows it.
+	PrepareDownload(context.Context, *connect.Request[v1.PrepareDownloadRequest]) (*connect.Response[v1.PrepareDownloadResponse], error)
+	// FindFiles returns which of some names a folder has already.
+	FindFiles(context.Context, *connect.Request[v1.FindFilesRequest]) (*connect.Response[v1.FindFilesResponse], error)
+	// StartUpload begins to add a file, or goes on where it has stopped.
+	StartUpload(context.Context, *connect.Request[v1.StartUploadRequest]) (*connect.Response[v1.StartUploadResponse], error)
+	// WriteUpload adds the next piece.
+	WriteUpload(context.Context, *connect.Request[v1.WriteUploadRequest]) (*connect.Response[v1.WriteUploadResponse], error)
+	// FinishUpload checks the file, and puts it into its folder. The history shows it.
+	FinishUpload(context.Context, *connect.Request[v1.FinishUploadRequest]) (*connect.ServerStreamForClient[v1.FinishUploadResponse], error)
+	// CancelUpload removes what has arrived.
+	CancelUpload(context.Context, *connect.Request[v1.CancelUploadRequest]) (*connect.Response[v1.CancelUploadResponse], error)
 	// GetNode describes the computer itself.
 	GetNode(context.Context, *connect.Request[v1.GetNodeRequest]) (*connect.Response[v1.GetNodeResponse], error)
 	// ListServices returns the programs that systemd keeps running.
@@ -547,11 +583,55 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
-		listVolumeFiles: connect.NewClient[v1.ListVolumeFilesRequest, v1.ListVolumeFilesResponse](
+		listFilePlaces: connect.NewClient[v1.ListFilePlacesRequest, v1.ListFilePlacesResponse](
 			httpClient,
-			baseURL+NodekeepServiceListVolumeFilesProcedure,
-			connect.WithSchema(nodekeepServiceMethods.ByName("ListVolumeFiles")),
+			baseURL+NodekeepServiceListFilePlacesProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("ListFilePlaces")),
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		listFiles: connect.NewClient[v1.ListFilesRequest, v1.ListFilesResponse](
+			httpClient,
+			baseURL+NodekeepServiceListFilesProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("ListFiles")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		prepareDownload: connect.NewClient[v1.PrepareDownloadRequest, v1.PrepareDownloadResponse](
+			httpClient,
+			baseURL+NodekeepServicePrepareDownloadProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("PrepareDownload")),
+			connect.WithClientOptions(opts...),
+		),
+		findFiles: connect.NewClient[v1.FindFilesRequest, v1.FindFilesResponse](
+			httpClient,
+			baseURL+NodekeepServiceFindFilesProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("FindFiles")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		startUpload: connect.NewClient[v1.StartUploadRequest, v1.StartUploadResponse](
+			httpClient,
+			baseURL+NodekeepServiceStartUploadProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("StartUpload")),
+			connect.WithClientOptions(opts...),
+		),
+		writeUpload: connect.NewClient[v1.WriteUploadRequest, v1.WriteUploadResponse](
+			httpClient,
+			baseURL+NodekeepServiceWriteUploadProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("WriteUpload")),
+			connect.WithClientOptions(opts...),
+		),
+		finishUpload: connect.NewClient[v1.FinishUploadRequest, v1.FinishUploadResponse](
+			httpClient,
+			baseURL+NodekeepServiceFinishUploadProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("FinishUpload")),
+			connect.WithClientOptions(opts...),
+		),
+		cancelUpload: connect.NewClient[v1.CancelUploadRequest, v1.CancelUploadResponse](
+			httpClient,
+			baseURL+NodekeepServiceCancelUploadProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("CancelUpload")),
 			connect.WithClientOptions(opts...),
 		),
 		getNode: connect.NewClient[v1.GetNodeRequest, v1.GetNodeResponse](
@@ -866,7 +946,14 @@ type nodekeepServiceClient struct {
 	listImages          *connect.Client[v1.ListImagesRequest, v1.ListImagesResponse]
 	listVolumes         *connect.Client[v1.ListVolumesRequest, v1.ListVolumesResponse]
 	getVolumeSizes      *connect.Client[v1.GetVolumeSizesRequest, v1.GetVolumeSizesResponse]
-	listVolumeFiles     *connect.Client[v1.ListVolumeFilesRequest, v1.ListVolumeFilesResponse]
+	listFilePlaces      *connect.Client[v1.ListFilePlacesRequest, v1.ListFilePlacesResponse]
+	listFiles           *connect.Client[v1.ListFilesRequest, v1.ListFilesResponse]
+	prepareDownload     *connect.Client[v1.PrepareDownloadRequest, v1.PrepareDownloadResponse]
+	findFiles           *connect.Client[v1.FindFilesRequest, v1.FindFilesResponse]
+	startUpload         *connect.Client[v1.StartUploadRequest, v1.StartUploadResponse]
+	writeUpload         *connect.Client[v1.WriteUploadRequest, v1.WriteUploadResponse]
+	finishUpload        *connect.Client[v1.FinishUploadRequest, v1.FinishUploadResponse]
+	cancelUpload        *connect.Client[v1.CancelUploadRequest, v1.CancelUploadResponse]
 	getNode             *connect.Client[v1.GetNodeRequest, v1.GetNodeResponse]
 	listServices        *connect.Client[v1.ListServicesRequest, v1.ListServicesResponse]
 	getStorage          *connect.Client[v1.GetStorageRequest, v1.GetStorageResponse]
@@ -1026,9 +1113,44 @@ func (c *nodekeepServiceClient) GetVolumeSizes(ctx context.Context, req *connect
 	return c.getVolumeSizes.CallUnary(ctx, req)
 }
 
-// ListVolumeFiles calls nodekeep.v1.NodekeepService.ListVolumeFiles.
-func (c *nodekeepServiceClient) ListVolumeFiles(ctx context.Context, req *connect.Request[v1.ListVolumeFilesRequest]) (*connect.Response[v1.ListVolumeFilesResponse], error) {
-	return c.listVolumeFiles.CallUnary(ctx, req)
+// ListFilePlaces calls nodekeep.v1.NodekeepService.ListFilePlaces.
+func (c *nodekeepServiceClient) ListFilePlaces(ctx context.Context, req *connect.Request[v1.ListFilePlacesRequest]) (*connect.Response[v1.ListFilePlacesResponse], error) {
+	return c.listFilePlaces.CallUnary(ctx, req)
+}
+
+// ListFiles calls nodekeep.v1.NodekeepService.ListFiles.
+func (c *nodekeepServiceClient) ListFiles(ctx context.Context, req *connect.Request[v1.ListFilesRequest]) (*connect.Response[v1.ListFilesResponse], error) {
+	return c.listFiles.CallUnary(ctx, req)
+}
+
+// PrepareDownload calls nodekeep.v1.NodekeepService.PrepareDownload.
+func (c *nodekeepServiceClient) PrepareDownload(ctx context.Context, req *connect.Request[v1.PrepareDownloadRequest]) (*connect.Response[v1.PrepareDownloadResponse], error) {
+	return c.prepareDownload.CallUnary(ctx, req)
+}
+
+// FindFiles calls nodekeep.v1.NodekeepService.FindFiles.
+func (c *nodekeepServiceClient) FindFiles(ctx context.Context, req *connect.Request[v1.FindFilesRequest]) (*connect.Response[v1.FindFilesResponse], error) {
+	return c.findFiles.CallUnary(ctx, req)
+}
+
+// StartUpload calls nodekeep.v1.NodekeepService.StartUpload.
+func (c *nodekeepServiceClient) StartUpload(ctx context.Context, req *connect.Request[v1.StartUploadRequest]) (*connect.Response[v1.StartUploadResponse], error) {
+	return c.startUpload.CallUnary(ctx, req)
+}
+
+// WriteUpload calls nodekeep.v1.NodekeepService.WriteUpload.
+func (c *nodekeepServiceClient) WriteUpload(ctx context.Context, req *connect.Request[v1.WriteUploadRequest]) (*connect.Response[v1.WriteUploadResponse], error) {
+	return c.writeUpload.CallUnary(ctx, req)
+}
+
+// FinishUpload calls nodekeep.v1.NodekeepService.FinishUpload.
+func (c *nodekeepServiceClient) FinishUpload(ctx context.Context, req *connect.Request[v1.FinishUploadRequest]) (*connect.ServerStreamForClient[v1.FinishUploadResponse], error) {
+	return c.finishUpload.CallServerStream(ctx, req)
+}
+
+// CancelUpload calls nodekeep.v1.NodekeepService.CancelUpload.
+func (c *nodekeepServiceClient) CancelUpload(ctx context.Context, req *connect.Request[v1.CancelUploadRequest]) (*connect.Response[v1.CancelUploadResponse], error) {
+	return c.cancelUpload.CallUnary(ctx, req)
 }
 
 // GetNode calls nodekeep.v1.NodekeepService.GetNode.
@@ -1289,8 +1411,23 @@ type NodekeepServiceHandler interface {
 	ListVolumes(context.Context, *connect.Request[v1.ListVolumesRequest]) (*connect.Response[v1.ListVolumesResponse], error)
 	// GetVolumeSizes returns how much is in the volumes. It takes a while.
 	GetVolumeSizes(context.Context, *connect.Request[v1.GetVolumeSizesRequest]) (*connect.Response[v1.GetVolumeSizesResponse], error)
-	// ListVolumeFiles returns what is in a folder of a volume.
-	ListVolumeFiles(context.Context, *connect.Request[v1.ListVolumeFilesRequest]) (*connect.Response[v1.ListVolumeFilesResponse], error)
+	// ListFilePlaces returns where the files of apps and disks are.
+	ListFilePlaces(context.Context, *connect.Request[v1.ListFilePlacesRequest]) (*connect.Response[v1.ListFilePlacesResponse], error)
+	// ListFiles returns what is in a folder.
+	ListFiles(context.Context, *connect.Request[v1.ListFilesRequest]) (*connect.Response[v1.ListFilesResponse], error)
+	// PrepareDownload returns the address of a file, or of a ZIP archive with several. The history
+	// shows it.
+	PrepareDownload(context.Context, *connect.Request[v1.PrepareDownloadRequest]) (*connect.Response[v1.PrepareDownloadResponse], error)
+	// FindFiles returns which of some names a folder has already.
+	FindFiles(context.Context, *connect.Request[v1.FindFilesRequest]) (*connect.Response[v1.FindFilesResponse], error)
+	// StartUpload begins to add a file, or goes on where it has stopped.
+	StartUpload(context.Context, *connect.Request[v1.StartUploadRequest]) (*connect.Response[v1.StartUploadResponse], error)
+	// WriteUpload adds the next piece.
+	WriteUpload(context.Context, *connect.Request[v1.WriteUploadRequest]) (*connect.Response[v1.WriteUploadResponse], error)
+	// FinishUpload checks the file, and puts it into its folder. The history shows it.
+	FinishUpload(context.Context, *connect.Request[v1.FinishUploadRequest], *connect.ServerStream[v1.FinishUploadResponse]) error
+	// CancelUpload removes what has arrived.
+	CancelUpload(context.Context, *connect.Request[v1.CancelUploadRequest]) (*connect.Response[v1.CancelUploadResponse], error)
 	// GetNode describes the computer itself.
 	GetNode(context.Context, *connect.Request[v1.GetNodeRequest]) (*connect.Response[v1.GetNodeResponse], error)
 	// ListServices returns the programs that systemd keeps running.
@@ -1545,11 +1682,55 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
-	nodekeepServiceListVolumeFilesHandler := connect.NewUnaryHandler(
-		NodekeepServiceListVolumeFilesProcedure,
-		svc.ListVolumeFiles,
-		connect.WithSchema(nodekeepServiceMethods.ByName("ListVolumeFiles")),
+	nodekeepServiceListFilePlacesHandler := connect.NewUnaryHandler(
+		NodekeepServiceListFilePlacesProcedure,
+		svc.ListFilePlaces,
+		connect.WithSchema(nodekeepServiceMethods.ByName("ListFilePlaces")),
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceListFilesHandler := connect.NewUnaryHandler(
+		NodekeepServiceListFilesProcedure,
+		svc.ListFiles,
+		connect.WithSchema(nodekeepServiceMethods.ByName("ListFiles")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServicePrepareDownloadHandler := connect.NewUnaryHandler(
+		NodekeepServicePrepareDownloadProcedure,
+		svc.PrepareDownload,
+		connect.WithSchema(nodekeepServiceMethods.ByName("PrepareDownload")),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceFindFilesHandler := connect.NewUnaryHandler(
+		NodekeepServiceFindFilesProcedure,
+		svc.FindFiles,
+		connect.WithSchema(nodekeepServiceMethods.ByName("FindFiles")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceStartUploadHandler := connect.NewUnaryHandler(
+		NodekeepServiceStartUploadProcedure,
+		svc.StartUpload,
+		connect.WithSchema(nodekeepServiceMethods.ByName("StartUpload")),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceWriteUploadHandler := connect.NewUnaryHandler(
+		NodekeepServiceWriteUploadProcedure,
+		svc.WriteUpload,
+		connect.WithSchema(nodekeepServiceMethods.ByName("WriteUpload")),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceFinishUploadHandler := connect.NewServerStreamHandler(
+		NodekeepServiceFinishUploadProcedure,
+		svc.FinishUpload,
+		connect.WithSchema(nodekeepServiceMethods.ByName("FinishUpload")),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceCancelUploadHandler := connect.NewUnaryHandler(
+		NodekeepServiceCancelUploadProcedure,
+		svc.CancelUpload,
+		connect.WithSchema(nodekeepServiceMethods.ByName("CancelUpload")),
 		connect.WithHandlerOptions(opts...),
 	)
 	nodekeepServiceGetNodeHandler := connect.NewUnaryHandler(
@@ -1884,8 +2065,22 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 			nodekeepServiceListVolumesHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetVolumeSizesProcedure:
 			nodekeepServiceGetVolumeSizesHandler.ServeHTTP(w, r)
-		case NodekeepServiceListVolumeFilesProcedure:
-			nodekeepServiceListVolumeFilesHandler.ServeHTTP(w, r)
+		case NodekeepServiceListFilePlacesProcedure:
+			nodekeepServiceListFilePlacesHandler.ServeHTTP(w, r)
+		case NodekeepServiceListFilesProcedure:
+			nodekeepServiceListFilesHandler.ServeHTTP(w, r)
+		case NodekeepServicePrepareDownloadProcedure:
+			nodekeepServicePrepareDownloadHandler.ServeHTTP(w, r)
+		case NodekeepServiceFindFilesProcedure:
+			nodekeepServiceFindFilesHandler.ServeHTTP(w, r)
+		case NodekeepServiceStartUploadProcedure:
+			nodekeepServiceStartUploadHandler.ServeHTTP(w, r)
+		case NodekeepServiceWriteUploadProcedure:
+			nodekeepServiceWriteUploadHandler.ServeHTTP(w, r)
+		case NodekeepServiceFinishUploadProcedure:
+			nodekeepServiceFinishUploadHandler.ServeHTTP(w, r)
+		case NodekeepServiceCancelUploadProcedure:
+			nodekeepServiceCancelUploadHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetNodeProcedure:
 			nodekeepServiceGetNodeHandler.ServeHTTP(w, r)
 		case NodekeepServiceListServicesProcedure:
@@ -2071,8 +2266,36 @@ func (UnimplementedNodekeepServiceHandler) GetVolumeSizes(context.Context, *conn
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetVolumeSizes is not implemented"))
 }
 
-func (UnimplementedNodekeepServiceHandler) ListVolumeFiles(context.Context, *connect.Request[v1.ListVolumeFilesRequest]) (*connect.Response[v1.ListVolumeFilesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListVolumeFiles is not implemented"))
+func (UnimplementedNodekeepServiceHandler) ListFilePlaces(context.Context, *connect.Request[v1.ListFilePlacesRequest]) (*connect.Response[v1.ListFilePlacesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListFilePlaces is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) ListFiles(context.Context, *connect.Request[v1.ListFilesRequest]) (*connect.Response[v1.ListFilesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListFiles is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) PrepareDownload(context.Context, *connect.Request[v1.PrepareDownloadRequest]) (*connect.Response[v1.PrepareDownloadResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.PrepareDownload is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) FindFiles(context.Context, *connect.Request[v1.FindFilesRequest]) (*connect.Response[v1.FindFilesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.FindFiles is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) StartUpload(context.Context, *connect.Request[v1.StartUploadRequest]) (*connect.Response[v1.StartUploadResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.StartUpload is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) WriteUpload(context.Context, *connect.Request[v1.WriteUploadRequest]) (*connect.Response[v1.WriteUploadResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.WriteUpload is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) FinishUpload(context.Context, *connect.Request[v1.FinishUploadRequest], *connect.ServerStream[v1.FinishUploadResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.FinishUpload is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) CancelUpload(context.Context, *connect.Request[v1.CancelUploadRequest]) (*connect.Response[v1.CancelUploadResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.CancelUpload is not implemented"))
 }
 
 func (UnimplementedNodekeepServiceHandler) GetNode(context.Context, *connect.Request[v1.GetNodeRequest]) (*connect.Response[v1.GetNodeResponse], error) {
