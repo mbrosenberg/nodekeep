@@ -185,7 +185,7 @@ func NewServer(opts Options) *Server {
 	srv.Protocols = new(http.Protocols)
 	srv.Protocols.SetHTTP1(true)
 	srv.Protocols.SetUnencryptedHTTP2(true)
-	return &Server{srv, s.HoldFirewall, s.FollowNetworks, s.WatchOutgoing, s.WatchVisitors, s.holdVPN, s.FollowAddress, s.StartJobs, s.FollowVersion, s.findRelease, s.WatchNode, s.SignOfLife}
+	return &Server{srv, s.HoldFirewall, s.FollowNetworks, s.WatchOutgoing, s.WatchVisitors, s.HoldVPN, s.FollowAddress, s.StartJobs, s.FollowVersion, s.findRelease, s.WatchNode, s.SignOfLife}
 }
 
 // errorInterceptor gives errors the code that fits, and hides those that are not meant

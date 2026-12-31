@@ -652,7 +652,8 @@ func (e *Engine) network(w http.ResponseWriter, r *http.Request, name, action st
 		networks := []map[string]any{}
 		for _, network := range slices.Compact(names) {
 			project, _, _ := strings.Cut(network, "_")
-			networks = append(networks, map[string]any{"Name": network, "Id": networkID(network), "Driver": cmp.Or(e.drivers[network], "bridge"), "Options": map[string]string{}, "Labels": map[string]string{"com.docker.compose.project": project}})
+			networks = append(networks, map[string]any{"Name": network, "Id": networkID(network), "Driver": cmp.Or(e.drivers[network], "bridge"), "Options": map[string]string{}, "Labels": map[string]string{"com.docker.compose.project": project},
+				"IPAM": map[string]any{"Config": []map[string]string{{"Subnet": "172.20.0.0/16"}}}})
 		}
 		respond(w, http.StatusOK, networks)
 		return

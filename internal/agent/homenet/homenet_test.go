@@ -2,6 +2,7 @@ package homenet
 
 import (
 	"net/netip"
+	"slices"
 	"testing"
 )
 
@@ -38,5 +39,33 @@ func TestInterfacesOfDocker(t *testing.T) {
 		if got := ofDocker.MatchString(device); got != want {
 			t.Errorf("%s belongs to Docker: %v", device, got)
 		}
+	}
+}
+
+func TestWithoutContainers(t *testing.T) {
+	if got := WithoutContainers(nil, nil); slices.Contains(got, "fe80::/10") || !slices.Contains(got, "172.16.0.0/12") || !slices.Contains(got, "fc00::/7") {
+		t.Errorf("without any = %v", got)
+	}
+	parts := WithoutContainers([]netip.Prefix{
+		netip.MustParsePrefix("172.18.0.0/16"), netip.MustParsePrefix("172.18.4.0/24"), netip.MustParsePrefix("192.168.144.0/20"),
+		netip.MustParsePrefix("fd12:3456:789a::/64"), netip.MustParsePrefix("8.8.8.0/24"),
+	}, []netip.Prefix{netip.MustParsePrefix("192.168.1.0/24"), netip.MustParsePrefix("172.18.77.0/24"), netip.MustParsePrefix("172.0.0.0/8")})
+	for address, want := range map[string]bool{
+		"172.18.0.1": false, "172.18.4.9": false, "172.18.255.255": false, "172.18.77.5": true, "172.17.255.255": true, "172.19.0.0": true, "172.31.1.1": true, "172.32.0.1": false,
+		"192.168.144.1": false, "192.168.159.255": false, "192.168.143.255": true, "192.168.160.0": true, "192.168.1.7": true,
+		"10.1.2.3": true, "100.64.0.7": true, "127.0.0.1": true, "8.8.8.8": false,
+		"fd12:3456:789a::5": false, "fd12:3456:789a:1::5": true, "fe80::1": false,
+	} {
+		inside := slices.ContainsFunc(parts, func(part string) bool { return netip.MustParsePrefix(part).Contains(netip.MustParseAddr(address)) })
+		if inside != want {
+			t.Errorf("%s is in %v: %v", address, parts, inside)
+		}
+	}
+	if len(parts) > 100 {
+		t.Errorf("there are %d parts", len(parts))
+	}
+	// Somebody can give Docker a whole range, or even more than that.
+	if got := WithoutContainers([]netip.Prefix{netip.MustParsePrefix("172.0.0.0/8")}, nil); slices.Contains(got, "172.16.0.0/12") {
+		t.Errorf("WithoutContainers(172.0.0.0/8) = %v", got)
 	}
 }

@@ -145,28 +145,62 @@ type object = map[string]any
 // files at once, and the proxy of Cloudflare, which many visitors share.
 var unlimited = "(ClientIP(`" + strings.Join(slices.Concat(homenet.Networks, attack.Cloudflare), "`) || ClientIP(`") + "`))"
 
+// serviceOf returns the name that an address has in the configuration of Traefik.
+func serviceOf(host string) string { return "app-" + strings.ReplaceAll(host, ".", "_") }
+
+// tunnelled is the rule for visitors who come through a tunnel of Cloudflare or Tailscale. Its
+// program can run on the node itself or on another device at home, and has an address from there.
+const tunnelled = "(HeaderRegexp(`Cf-Ray`, `.`) || HeaderRegexp(`Tailscale-Funnel-Request`, `.`))"
+
+// forApps is the rule for what an app asks Pocket ID itself, from its container: how the sign-in
+// works, who has signed in, and what their picture is.
+const forApps = "(PathPrefix(`/.well-known/`) || PathPrefix(`/api/oidc/`) || PathRegexp(`^/api/users/[^/]+/profile-picture`))"
+
+// Traefik prefers the longer rule, unless one has a priority.
+const (
+	devicePriority = 10_000
+	tunnelPriority = 20_000
+)
+
 // dynamicConfig returns the routes as Traefik reads them. JSON is valid YAML, and has no
-// special cases in names that come from users.
-func dynamicConfig(s Settings, routes []Route) (string, error) {
+// special cases in names that come from users. home are the networks that count as home.
+//
+// The limit is for visitors from the internet alone. Containers have none, because many
+// visitors of a tunnel seem to come from the same one.
+func dynamicConfig(s Settings, routes []Route, home []string) (string, error) {
 	server, _ := Find(Nodekeep)
 	routers, services := object{}, object{}
 	add := func(route Route, middlewares ...string) string {
-		host, rule := strings.ReplaceAll(route.Host, ".", "_"), "Host(`"+route.Host+"`)"
-		name := "app-" + host
+		name, rule := serviceOf(route.Host), "Host(`"+route.Host+"`)"
+		host := strings.TrimPrefix(name, "app-")
 		router := func(id, rule string, scope ...string) {
 			routers[id] = object{"rule": rule, "entryPoints": []string{"websecure"}, "service": name, "middlewares": append(append([]string{}, scope...), middlewares...)}
 		}
 		if route.Internet {
 			router(name, rule, "limit")
-			router("unlimited-"+host, rule+" && "+unlimited) // Traefik prefers the longer rule.
+			router("unlimited-"+host, rule+" && "+unlimited)
 		} else {
 			router(name, rule, "home")
+			router("tunnel-"+host, rule+" && "+tunnelled, "nobody")
+			routers["tunnel-"+host].(object)["priority"] = tunnelPriority
 		}
 		services[name] = object{"loadBalancer": object{"servers": []object{{"url": route.backend(Alias(route.Container))}}}}
 		return name
 	}
+	own := map[string]Route{}
 	for _, route := range s.Routes(routes) { // They ask for the sign-in themselves.
 		add(route)
+		own[route.Host] = route
+	}
+	people, scope := own[s.PeopleHost()], "limit"
+	if !people.Internet {
+		scope = "home"
+		routers["apps-of-people"] = object{"rule": "Host(`" + people.Host + "`) && " + forApps, "entryPoints": []string{"websecure"}, "service": serviceOf(people.Host), "middlewares": []string{"home-and-containers"}}
+	}
+	// Everyone signs in at the address of Pocket ID, so Nodekeep recognizes their browser there.
+	routers["device"] = object{
+		"rule": "Host(`" + people.Host + "`) && Path(`" + agentclient.DevicePath + "`)", "priority": devicePriority,
+		"entryPoints": []string{"websecure"}, "service": serviceOf(s.Host()), "middlewares": []string{scope},
 	}
 	for _, route := range routes {
 		access := "sign-in"
@@ -196,10 +230,12 @@ func dynamicConfig(s Settings, routes []Route) (string, error) {
 					"customRequestHeaders": object{"X-WebAuth-User": ""},
 				}},
 				// The page of an app can have hundreds of pictures, but nobody needs that many every second.
-				"limit":   object{"rateLimit": object{"average": 100, "burst": 500}},
-				"home":    object{"ipAllowList": object{"sourceRange": homenet.Networks}},
-				"no-user": object{"headers": object{"customRequestHeaders": unset}},
-				"sign-in": object{"forwardAuth": object{"address": fmt.Sprintf("http://%s:%d/auth/visit", Alias(server.Container), serverPort), "authResponseHeaders": user}},
+				"limit":               object{"rateLimit": object{"average": 100, "burst": 500}},
+				"home":                object{"ipAllowList": object{"sourceRange": home}},
+				"home-and-containers": object{"ipAllowList": object{"sourceRange": homenet.Networks}},
+				"nobody":              object{"ipAllowList": object{"sourceRange": []string{"255.255.255.255/32"}}},
+				"no-user":             object{"headers": object{"customRequestHeaders": unset}},
+				"sign-in":             object{"forwardAuth": object{"address": fmt.Sprintf("http://%s:%d/auth/visit", Alias(server.Container), serverPort), "authResponseHeaders": user}},
 			},
 		},
 		"tls": object{"options": object{"default": object{"minVersion": "VersionTLS12", "sniStrict": false}}},

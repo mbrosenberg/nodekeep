@@ -42,7 +42,9 @@ services:
       - --accesslog.fields.queryparameters.defaultmode=drop
       # The agent looks for attackers in this log. A request that another page causes is none.
       - --accesslog.fields.headers.names.Sec-Fetch-Site=keep
+      # It also looks for tunnels, which lead visitors from the internet to an address at home.
       - --accesslog.fields.headers.names.Cf-Ray=redact
+      - --accesslog.fields.headers.names.Tailscale-Funnel-Request=redact
       - --global.checknewversion=false
       - --global.sendanonymoususage=false
 [[- if eq .Certificate.Method "dns" ]]
@@ -50,7 +52,7 @@ services:
       [[ .TokenVariable ]]: ${DNS_TOKEN}
 [[- end ]]
     ports:
-      # IPv4 only: Docker hides who comes over IPv6, so everyone would seem to be at home.
+      # IPv4 only: Docker hides who comes over IPv6, so everyone would look like a container.
       - "0.0.0.0:80:80"
       - "0.0.0.0:443:443"
     volumes:

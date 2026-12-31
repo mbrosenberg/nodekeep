@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -86,7 +87,7 @@ func TestCertificatesDuringMove(t *testing.T) {
 	s := settings()
 	for previous, want := range map[string]bool{"": false, "old.example.dev": true} {
 		s.Previous = previous
-		if config, err := dynamicConfig(s, nil); err != nil || strings.Contains(config, "own.crt") != want {
+		if config, err := dynamicConfig(s, nil, nil); err != nil || strings.Contains(config, "own.crt") != want {
 			t.Errorf("with the domain %q from before, the certificate of this node is there: %v, %v", previous, !want, err)
 		}
 	}
@@ -99,7 +100,7 @@ func testPlatform(t *testing.T) *Platform {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	dir := t.TempDir()
-	return &Platform{gateway: &atomic.Bool{}, Runner: tools{"28.0.0\n", "2.33.1\n"}, Dir: dir, Version: "1.2.3", SocketDir: "/run/nodekeep", Store: db, Compose: &compose.Compose{Dir: filepath.Join(dir, "stacks"), RuntimeDir: dir}}
+	return &Platform{gateway: &atomic.Bool{}, routing: &sync.Mutex{}, Home: func(context.Context) ([]string, error) { return []string{"192.168.0.0/16"}, nil }, Runner: tools{"28.0.0\n", "2.33.1\n"}, Dir: dir, Version: "1.2.3", SocketDir: "/run/nodekeep", Store: db, Compose: &compose.Compose{Dir: filepath.Join(dir, "stacks"), RuntimeDir: dir}}
 }
 
 // tools are the versions of Docker and of Compose.
@@ -205,7 +206,7 @@ func TestStacks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"tlschallenge=true", "aliasheadersstrategy=delete", "readtimeout=1h", "queryparameters.defaultmode=drop", "names.Sec-Fetch-Site=keep", "names.Cf-Ray=redact", "      photos-web:\n        aliases: *names", "  blog-web:\n    external: true", "gw_priority: 1"} {
+	for _, want := range []string{"tlschallenge=true", "aliasheadersstrategy=delete", "readtimeout=1h", "queryparameters.defaultmode=drop", "names.Sec-Fetch-Site=keep", "names.Cf-Ray=redact", "names.Tailscale-Funnel-Request=redact", "      photos-web:\n        aliases: *names", "  blog-web:\n    external: true", "gw_priority: 1"} {
 		if !strings.Contains(traefik.Files["compose.yaml"], want) {
 			t.Errorf("the stack of Traefik lacks %q:\n%s", want, traefik.Files["compose.yaml"])
 		}
@@ -240,6 +241,9 @@ func TestStacks(t *testing.T) {
 		"app-blog_example_com": "Host(`blog.example.com`) limit no-user", "app-notes_home_example_dev": "Host(`notes.home.example.dev`) home no-user",
 		"app-wiki_home_example_dev":  "Host(`wiki.home.example.dev`) home sign-in",
 		"unlimited-blog_example_com": "Host(`blog.example.com`) && " + unlimited + " no-user", "unlimited-wiki_home_example_dev": " ",
+		// Whoever comes through a tunnel is not at home, wherever its program runs.
+		"tunnel-photos_home_example_dev": "Host(`photos.home.example.dev`) && " + tunnelled + " nobody sign-in", "tunnel-blog_example_com": " ",
+		"apps-of-people": "Host(`id.home.example.dev`) && " + forApps + " home-and-containers", "device": "Host(`id.home.example.dev`) && Path(`/.nodekeep/device`) home",
 	} {
 		router := config.HTTP.Routers[name]
 		if got := router.Rule + " " + strings.Join(router.Middlewares, " "); got != want {
@@ -340,7 +344,7 @@ func TestRotateVaultLog(t *testing.T) {
 // TestDynamicConfigNames checks that Traefik goes to no name that an app can give to one of
 // its services.
 func TestDynamicConfigNames(t *testing.T) {
-	config, err := dynamicConfig(Settings{Domain: "home.example.dev"}, []Route{{Host: "photos.home.example.dev", App: "photos", Container: "photos-web", Port: 80, Access: AccessEveryone}})
+	config, err := dynamicConfig(Settings{Domain: "home.example.dev"}, []Route{{Host: "photos.home.example.dev", App: "photos", Container: "photos-web", Port: 80, Access: AccessEveryone}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -353,11 +357,11 @@ func TestDynamicConfigNames(t *testing.T) {
 
 // TestWaitForRoutes checks that a change ends only when Traefik uses the new addresses.
 func TestWaitForRoutes(t *testing.T) {
-	config, err := dynamicConfig(Settings{Domain: "home.example.dev"}, nil)
+	config, err := dynamicConfig(Settings{Domain: "home.example.dev"}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := dynamicConfig(Settings{Domain: "home.example.org"}, nil)
+	other, err := dynamicConfig(Settings{Domain: "home.example.org"}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

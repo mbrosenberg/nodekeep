@@ -140,6 +140,12 @@ func (p *Platform) Connect(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := p.ensureNetworks(ctx, networks(routes), false); err != nil {
+		return err
+	}
+	if err := p.HoldHome(ctx); err != nil {
+		return err
+	}
 	if err := p.connect(ctx, Traefik, networks(routes), Network(""), false, settings.hosts()...); err != nil {
 		return err
 	}

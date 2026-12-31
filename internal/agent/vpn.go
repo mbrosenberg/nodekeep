@@ -206,7 +206,10 @@ func (s *service) planSetVPN(ctx context.Context, user store.User, c *nodekeepv1
 	}
 	settings := s.vpnSettingsStep("Lead your devices to the node", func(now vpn.Settings) vpn.Settings { return now.Leading(n.home, n.config.Address) })
 	join := change.Step{Title: "Connect the node", Do: func(ctx context.Context, run *change.Run) error {
-		return s.joinVPN(ctx, run, user, false, func(status vpn.Status) bool { return status.State == vpn.On })
+		if err := s.joinVPN(ctx, run, user, false, func(status vpn.Status) bool { return status.State == vpn.On }); err != nil {
+			return err
+		}
+		return s.VPN.KeepVisitors(ctx)
 	}}
 	if signedOut {
 		join.Title = "Sign the node in"
@@ -468,6 +471,11 @@ func (s *service) planRenewVPN(ctx context.Context, user store.User, _ *nodekeep
 	}})
 	plan.Summary = "The node is signed in to the VPN again."
 	return plan, nil
+}
+
+// HoldVPN keeps the VPN as it should be: it leads to the node, and Traefik sees who comes from it.
+func (s *service) HoldVPN(ctx context.Context) error {
+	return errors.Join(s.holdVPN(ctx), s.VPN.KeepVisitors(ctx))
 }
 
 // holdVPN leads the devices of the VPN to the address that the node has today. If the VPN is

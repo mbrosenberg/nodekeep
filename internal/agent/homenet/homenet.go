@@ -34,6 +34,62 @@ func within(network netip.Prefix, networks []string) bool {
 	})
 }
 
+// WithoutContainers returns the networks from which devices of the home reach Traefik, but not the
+// containers of this node. containers are the networks of Docker, and local are the others that
+// the node is in.
+//
+// A container can be a tunnel, whose visitors come from the internet. Docker also lets everyone
+// seem to come from its own network who has reached a port of the node through another container.
+func WithoutContainers(containers, local []netip.Prefix) []string {
+	networks := without(containers)
+	for _, network := range local {
+		// The node can have moved to a home that has the same addresses as a network of Docker. It
+		// finds the devices there, because their network is the smaller one.
+		if slices.ContainsFunc(containers, func(other netip.Prefix) bool { return other.Overlaps(network) && other.Bits() <= network.Bits() }) {
+			networks = append(networks, network.String())
+		}
+	}
+	return networks
+}
+
+// without returns the networks of a home in smaller parts that leave some others out. An address
+// of its own link says nothing about where it comes from, so it is not in them either.
+func without(others []netip.Prefix) []string {
+	var parts []string
+	var split func(netip.Prefix)
+	split = func(network netip.Prefix) {
+		overlaps := false
+		for _, other := range others {
+			if other.Bits() <= network.Bits() && other.Overlaps(network) {
+				return
+			}
+			overlaps = overlaps || other.Overlaps(network)
+		}
+		if !overlaps {
+			parts = append(parts, network.String())
+			return
+		}
+		lower, upper := halves(network)
+		split(lower)
+		split(upper)
+	}
+	for _, name := range Networks {
+		if network := netip.MustParsePrefix(name); !network.Addr().IsLinkLocalUnicast() {
+			split(network)
+		}
+	}
+	return parts
+}
+
+// halves returns the two parts of a network.
+func halves(network netip.Prefix) (lower, upper netip.Prefix) {
+	bits := network.Bits()
+	address := network.Addr().AsSlice()
+	address[bits/8] |= 0x80 >> (bits % 8)
+	other, _ := netip.AddrFromSlice(address)
+	return netip.PrefixFrom(network.Addr(), bits+1), netip.PrefixFrom(other, bits+1)
+}
+
 // Own returns the public IPv6 networks that the node is in. A provider gives each home one,
 // so that whoever has an address of it is at home too.
 func Own() []string {
