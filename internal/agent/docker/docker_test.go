@@ -207,16 +207,52 @@ func TestBridges(t *testing.T) {
 }
 
 func TestFollowNetworks(t *testing.T) {
+	const many = 200
+	called, sent := make(chan struct{}, 2*many), make(chan struct{})
 	client := NewClient(serveEngine(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/events" || !strings.Contains(r.URL.Query().Get("filters"), `"type":["network","container"]`) {
 			http.NotFound(w, r)
 			return
 		}
-		_, _ = w.Write([]byte("{\"Type\": \"network\", \"Action\": \"create\"}\n{\"Type\": \"container\", \"Action\": \"start\"}\n"))
+		defer close(sent)
+		send := func(times int) {
+			_, _ = io.WriteString(w, strings.Repeat("{\"Type\": \"container\", \"Action\": \"start\"}\n", times))
+			_ = http.NewResponseController(w).Flush()
+		}
+		send(0)
+		// There is a call at the start, and each event that comes alone has its own.
+		for _, events := range []int{1, 1, 1, many} {
+			select {
+			case <-called:
+			case <-time.After(5 * time.Second):
+				t.Error("nobody hears of an event")
+				return
+			}
+			send(events)
+		}
 	})), 0)
 	times := 0
-	if err := client.FollowNetworks(t.Context(), func() { times++ }); !errors.Is(err, ErrUnavailable) || times != 3 {
+	err := client.FollowNetworks(t.Context(), func() {
+		times++
+		called <- struct{}{}
+		if times == 4 { // The call for the last event that comes alone.
+			<-sent
+		}
+		time.Sleep(time.Millisecond) // Longer than it takes to read an event.
+	})
+	if !errors.Is(err, ErrUnavailable) || times < 5 || times >= many {
 		t.Errorf("FollowNetworks() = %v after %d calls", err, times)
+	}
+}
+
+func TestFollowNetworksEnds(t *testing.T) {
+	client := NewClient(serveEngine(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = http.NewResponseController(w).Flush()
+		<-r.Context().Done()
+	})), 0)
+	ctx, cancel := context.WithCancel(t.Context())
+	if err := client.FollowNetworks(ctx, cancel); !errors.Is(err, context.Canceled) {
+		t.Errorf("FollowNetworks() = %v", err)
 	}
 }
 

@@ -288,7 +288,7 @@ func TestRepairWaitsForTheDisk(t *testing.T) {
 	b.restart(unplugged)
 	b.eventually("the repair fails", func() bool { return b.workload("photos").GetInterruption().GetProblem() != "" })
 	interruption := b.workload("photos").GetInterruption()
-	if interruption.GetRunId() != id || !interruption.GetIncomplete() || interruption.GetNextTime() == nil || !strings.Contains(interruption.GetProblem(), "Is it connected?") {
+	if !strings.HasPrefix(interruption.GetRunTitle(), "Restore Photos from ") || !interruption.GetIncomplete() || interruption.GetNextTime() == nil || !strings.Contains(interruption.GetProblem(), "Is it connected?") {
 		t.Errorf("interruption = %v", interruption)
 	}
 	if s.Engine.Find("photos-web") != nil || read(photo) != "half" {

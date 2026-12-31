@@ -197,7 +197,7 @@ func interruptionToProto(owed *change.Owed) *nodekeepv1.Interruption {
 	if owed == nil || owed.Problem == "" {
 		return nil
 	}
-	return &nodekeepv1.Interruption{RunId: owed.Run, RunTitle: owed.Title, Problem: owed.Problem, NextTime: timestamppb.New(owed.Next), Incomplete: owed.Unsafe}
+	return &nodekeepv1.Interruption{RunTitle: owed.Title, Problem: owed.Problem, NextTime: timestamppb.New(owed.Next), Incomplete: owed.Unsafe}
 }
 
 func (s *service) registerRepairs() {

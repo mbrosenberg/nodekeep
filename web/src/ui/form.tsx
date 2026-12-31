@@ -1,4 +1,5 @@
 import { type ReactNode, useId, useMemo, useState } from 'react'
+import { Button } from './action'
 
 const box = 'border-line bg-log text-ink placeholder:text-muted min-h-9 w-full rounded-md border px-3 py-1.5 font-mono text-[13px] max-md:min-h-11 max-md:text-base'
 
@@ -277,6 +278,16 @@ export function CodeField({ label, value, onChange }: { label: string; value: st
         autoCapitalize="off"
         className="flex-1 resize-none overflow-hidden bg-transparent px-4 py-2.5 font-mono whitespace-pre outline-none"
       />
+    </div>
+  )
+}
+
+/** The end of a form. It cannot be sent twice while its change is pending. */
+export function SaveOrCancel({ cancel, disabled = false, pending }: { cancel: () => void; disabled?: boolean; pending: boolean }) {
+  return (
+    <div className="flex gap-3">
+      <Button word="Cancel" onClick={cancel} />
+      <Button word="Save" submit disabled={disabled || pending} />
     </div>
   )
 }

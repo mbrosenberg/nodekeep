@@ -75,8 +75,8 @@ func (s *Store) Import(ctx context.Context, path string) error {
 
 func merge(ctx context.Context, tx *sql.Tx, own []AuditEvent) error {
 	// Nothing else may change the history, so these triggers are gone for a moment only.
-	triggers, err := query(ctx, tx, func(rows *sql.Rows) (trigger [2]string, err error) {
-		return trigger, rows.Scan(&trigger[0], &trigger[1])
+	triggers, err := query(ctx, tx, func(scan func(...any) error) (trigger [2]string, err error) {
+		return trigger, scan(&trigger[0], &trigger[1])
 	}, `SELECT name, sql FROM main.sqlite_master WHERE type = 'trigger' AND tbl_name = 'audit_events'`)
 	if err != nil {
 		return err

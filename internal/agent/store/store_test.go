@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -415,7 +414,7 @@ func TestImport(t *testing.T) {
 		t.Error("the history is not protected any more")
 	}
 	// Import names every table of the database, except for facts and sessions, which begin anew.
-	tables, err := query(ctx, store.db, func(rows *sql.Rows) (name string, err error) { return name, rows.Scan(&name) },
+	tables, err := query(ctx, store.db, func(scan func(...any) error) (name string, err error) { return name, scan(&name) },
 		`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
 	if want := []string{"audit_events", "documents", "facts", "run_lines", "runs", "schema_migrations", "sessions", "users"}; err != nil || !slices.Equal(tables, want) {
 		t.Errorf("tables = %q, %v; does Import() bring them all?", tables, err)

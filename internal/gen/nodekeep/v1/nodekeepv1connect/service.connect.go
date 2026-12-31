@@ -146,9 +146,6 @@ const (
 	// NodekeepServiceListHistoryProcedure is the fully-qualified name of the NodekeepService's
 	// ListHistory RPC.
 	NodekeepServiceListHistoryProcedure = "/nodekeep.v1.NodekeepService/ListHistory"
-	// NodekeepServiceListScanTargetsProcedure is the fully-qualified name of the NodekeepService's
-	// ListScanTargets RPC.
-	NodekeepServiceListScanTargetsProcedure = "/nodekeep.v1.NodekeepService/ListScanTargets"
 	// NodekeepServiceGetSecuritySummaryProcedure is the fully-qualified name of the NodekeepService's
 	// GetSecuritySummary RPC.
 	NodekeepServiceGetSecuritySummaryProcedure = "/nodekeep.v1.NodekeepService/GetSecuritySummary"
@@ -297,9 +294,8 @@ type NodekeepServiceClient interface {
 	ExportSettings(context.Context, *connect.Request[v1.ExportSettingsRequest]) (*connect.Response[v1.ExportSettingsResponse], error)
 	// ListHistory returns what happened, newest first.
 	ListHistory(context.Context, *connect.Request[v1.ListHistoryRequest]) (*connect.Response[v1.ListHistoryResponse], error)
-	// ListScanTargets returns what can be scanned, with numbers of vulnerabilities.
-	ListScanTargets(context.Context, *connect.Request[v1.ListScanTargetsRequest]) (*connect.Response[v1.ListScanTargetsResponse], error)
-	// GetSecuritySummary returns how many vulnerabilities and patches there are.
+	// GetSecuritySummary returns what can be scanned, and how many vulnerabilities and patches
+	// there are.
 	GetSecuritySummary(context.Context, *connect.Request[v1.GetSecuritySummaryRequest]) (*connect.Response[v1.GetSecuritySummaryResponse], error)
 	// ListVulnerabilities returns what the last scans have found, and what can be patched.
 	ListVulnerabilities(context.Context, *connect.Request[v1.ListVulnerabilitiesRequest]) (*connect.Response[v1.ListVulnerabilitiesResponse], error)
@@ -612,13 +608,6 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
-		listScanTargets: connect.NewClient[v1.ListScanTargetsRequest, v1.ListScanTargetsResponse](
-			httpClient,
-			baseURL+NodekeepServiceListScanTargetsProcedure,
-			connect.WithSchema(nodekeepServiceMethods.ByName("ListScanTargets")),
-			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
-			connect.WithClientOptions(opts...),
-		),
 		getSecuritySummary: connect.NewClient[v1.GetSecuritySummaryRequest, v1.GetSecuritySummaryResponse](
 			httpClient,
 			baseURL+NodekeepServiceGetSecuritySummaryProcedure,
@@ -808,7 +797,6 @@ type nodekeepServiceClient struct {
 	getRelease          *connect.Client[v1.GetReleaseRequest, v1.GetReleaseResponse]
 	exportSettings      *connect.Client[v1.ExportSettingsRequest, v1.ExportSettingsResponse]
 	listHistory         *connect.Client[v1.ListHistoryRequest, v1.ListHistoryResponse]
-	listScanTargets     *connect.Client[v1.ListScanTargetsRequest, v1.ListScanTargetsResponse]
 	getSecuritySummary  *connect.Client[v1.GetSecuritySummaryRequest, v1.GetSecuritySummaryResponse]
 	listVulnerabilities *connect.Client[v1.ListVulnerabilitiesRequest, v1.ListVulnerabilitiesResponse]
 	getVulnerability    *connect.Client[v1.GetVulnerabilityRequest, v1.GetVulnerabilityResponse]
@@ -1018,11 +1006,6 @@ func (c *nodekeepServiceClient) ListHistory(ctx context.Context, req *connect.Re
 	return c.listHistory.CallUnary(ctx, req)
 }
 
-// ListScanTargets calls nodekeep.v1.NodekeepService.ListScanTargets.
-func (c *nodekeepServiceClient) ListScanTargets(ctx context.Context, req *connect.Request[v1.ListScanTargetsRequest]) (*connect.Response[v1.ListScanTargetsResponse], error) {
-	return c.listScanTargets.CallUnary(ctx, req)
-}
-
 // GetSecuritySummary calls nodekeep.v1.NodekeepService.GetSecuritySummary.
 func (c *nodekeepServiceClient) GetSecuritySummary(ctx context.Context, req *connect.Request[v1.GetSecuritySummaryRequest]) (*connect.Response[v1.GetSecuritySummaryResponse], error) {
 	return c.getSecuritySummary.CallUnary(ctx, req)
@@ -1209,9 +1192,8 @@ type NodekeepServiceHandler interface {
 	ExportSettings(context.Context, *connect.Request[v1.ExportSettingsRequest]) (*connect.Response[v1.ExportSettingsResponse], error)
 	// ListHistory returns what happened, newest first.
 	ListHistory(context.Context, *connect.Request[v1.ListHistoryRequest]) (*connect.Response[v1.ListHistoryResponse], error)
-	// ListScanTargets returns what can be scanned, with numbers of vulnerabilities.
-	ListScanTargets(context.Context, *connect.Request[v1.ListScanTargetsRequest]) (*connect.Response[v1.ListScanTargetsResponse], error)
-	// GetSecuritySummary returns how many vulnerabilities and patches there are.
+	// GetSecuritySummary returns what can be scanned, and how many vulnerabilities and patches
+	// there are.
 	GetSecuritySummary(context.Context, *connect.Request[v1.GetSecuritySummaryRequest]) (*connect.Response[v1.GetSecuritySummaryResponse], error)
 	// ListVulnerabilities returns what the last scans have found, and what can be patched.
 	ListVulnerabilities(context.Context, *connect.Request[v1.ListVulnerabilitiesRequest]) (*connect.Response[v1.ListVulnerabilitiesResponse], error)
@@ -1520,13 +1502,6 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
-	nodekeepServiceListScanTargetsHandler := connect.NewUnaryHandler(
-		NodekeepServiceListScanTargetsProcedure,
-		svc.ListScanTargets,
-		connect.WithSchema(nodekeepServiceMethods.ByName("ListScanTargets")),
-		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
-		connect.WithHandlerOptions(opts...),
-	)
 	nodekeepServiceGetSecuritySummaryHandler := connect.NewUnaryHandler(
 		NodekeepServiceGetSecuritySummaryProcedure,
 		svc.GetSecuritySummary,
@@ -1750,8 +1725,6 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 			nodekeepServiceExportSettingsHandler.ServeHTTP(w, r)
 		case NodekeepServiceListHistoryProcedure:
 			nodekeepServiceListHistoryHandler.ServeHTTP(w, r)
-		case NodekeepServiceListScanTargetsProcedure:
-			nodekeepServiceListScanTargetsHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetSecuritySummaryProcedure:
 			nodekeepServiceGetSecuritySummaryHandler.ServeHTTP(w, r)
 		case NodekeepServiceListVulnerabilitiesProcedure:
@@ -1951,10 +1924,6 @@ func (UnimplementedNodekeepServiceHandler) ExportSettings(context.Context, *conn
 
 func (UnimplementedNodekeepServiceHandler) ListHistory(context.Context, *connect.Request[v1.ListHistoryRequest]) (*connect.Response[v1.ListHistoryResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListHistory is not implemented"))
-}
-
-func (UnimplementedNodekeepServiceHandler) ListScanTargets(context.Context, *connect.Request[v1.ListScanTargetsRequest]) (*connect.Response[v1.ListScanTargetsResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListScanTargets is not implemented"))
 }
 
 func (UnimplementedNodekeepServiceHandler) GetSecuritySummary(context.Context, *connect.Request[v1.GetSecuritySummaryRequest]) (*connect.Response[v1.GetSecuritySummaryResponse], error) {

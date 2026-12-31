@@ -78,7 +78,7 @@ func (c *Client) Bridges(ctx context.Context) ([]string, error) {
 }
 
 // FollowNetworks calls changed whenever there is a new network, or another container in one,
-// until ctx is done or the engine ends.
+// until ctx is done or the engine ends. For all that happens during a call, there is one more.
 func (c *Client) FollowNetworks(ctx context.Context, changed func()) error {
 	// The list of containers has the address of one only after its start.
 	filters := `{"type":["network","container"],"event":["create","connect","disconnect","destroy","start"]}`
@@ -87,15 +87,28 @@ func (c *Client) FollowNetworks(ctx context.Context, changed func()) error {
 		return err
 	}
 	defer resp.Body.Close()
-	changed() // Something could have happened before.
-	for events := json.NewDecoder(resp.Body); ; changed() {
-		if err := events.Decode(&struct{}{}); err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
+	news := make(chan struct{}, 1)
+	news <- struct{}{} // Something could have happened before.
+	var ended error
+	go func() {
+		defer close(news)
+		for events := json.NewDecoder(resp.Body); ; {
+			if ended = events.Decode(&struct{}{}); ended != nil {
+				return
 			}
-			return fmt.Errorf("%w: %w", ErrUnavailable, err)
+			select {
+			case news <- struct{}{}:
+			default: // The next call has not begun yet, and sees this too.
+			}
 		}
+	}()
+	for range news {
+		changed()
 	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return fmt.Errorf("%w: %w", ErrUnavailable, ended)
 }
 
 // Members returns the names of the containers in a network.

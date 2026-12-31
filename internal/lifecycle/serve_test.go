@@ -107,10 +107,10 @@ func TestServeReportsListenerFailure(t *testing.T) {
 
 // serveWithBodyDeadline runs handler behind a deadline for bodies and returns
 // the address of the server.
-func serveWithBodyDeadline(t *testing.T, timeout time.Duration, handler http.Handler) string {
+func serveWithBodyDeadline(t *testing.T, timeout, limit time.Duration, handler http.Handler) string {
 	t.Helper()
 	srv := NewServer(nil)
-	srv.Handler = bodyDeadline(handler, timeout)
+	srv.Handler = bodyDeadline(handler, timeout, limit)
 	listener := listen(t)
 	go func() { _ = srv.Serve(listener) }()
 	t.Cleanup(func() { _ = srv.Close() })
@@ -130,7 +130,7 @@ func TestNewServerBoundsRequests(t *testing.T) {
 
 func TestBodyThatNeverArrivesEndsTheRequest(t *testing.T) {
 	read := make(chan error, 1)
-	address := serveWithBodyDeadline(t, 100*time.Millisecond, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+	address := serveWithBodyDeadline(t, 100*time.Millisecond, time.Minute, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		_, err := io.ReadAll(r.Body)
 		read <- err
 	}))
@@ -158,9 +158,49 @@ func TestBodyThatNeverArrivesEndsTheRequest(t *testing.T) {
 	}
 }
 
+func TestSlowBody(t *testing.T) {
+	const timeout, parts = time.Second, 15
+	for name, test := range map[string]struct {
+		limit time.Duration
+		want  error
+	}{
+		"arrives if it goes on":     {time.Minute, nil},
+		"ends the request some day": {timeout, os.ErrDeadlineExceeded},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			read := make(chan error, 1)
+			address := serveWithBodyDeadline(t, timeout, test.limit, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				body, err := io.ReadAll(r.Body)
+				if err == nil && len(body) != parts {
+					t.Errorf("the body has %d bytes, want %d", len(body), parts)
+				}
+				read <- err
+			}))
+			body, client := io.Pipe()
+			go func() {
+				// Together, the breaks are longer than the timeout.
+				for range parts {
+					time.Sleep(timeout / 10)
+					if _, err := client.Write([]byte("x")); err != nil {
+						return
+					}
+				}
+				_ = client.Close()
+			}()
+			if resp, err := http.Post("http://"+address, "text/plain", body); err == nil {
+				_ = resp.Body.Close()
+			}
+			if err := <-read; !errors.Is(err, test.want) {
+				t.Errorf("reading the body = %v, want %v", err, test.want)
+			}
+		})
+	}
+}
+
 func TestBodyDeadlineEndsWithTheBody(t *testing.T) {
 	const timeout = 100 * time.Millisecond
-	address := serveWithBodyDeadline(t, timeout, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	address := serveWithBodyDeadline(t, timeout, time.Minute, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(r.Body)
 		if err != nil {
 			t.Errorf("reading the body = %v", err)
