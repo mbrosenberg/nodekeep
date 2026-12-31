@@ -18,6 +18,7 @@ This runs the real server and the real agent at <http://127.0.0.1:8080>, with st
 | `make e2e` | Tests the web interface in a browser. Once before: `pnpm --dir web exec playwright install chromium` |
 | `make generate` | Generates the code of the contract after a change in `proto/` |
 | `make test-templates` | Checks that the images of the known apps exist for arm64 and amd64. Needs the internet. |
+| `make test-databases` | Moves data between the real images of PostgreSQL, from 14 and 16 to 18. Needs Docker and the internet, and downloads about 2 GB. |
 | `make test-system` | Installs a release on a new Debian 13 in a container, and signs in with a passkey. Needs Docker and [GoReleaser](https://goreleaser.com). `SYSTEM=vm` uses a virtual machine. CI also does this every night, because a new version of Debian or Docker can break the installation. |
 
 ## Add a known app
