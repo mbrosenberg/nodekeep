@@ -68,19 +68,6 @@ test('gives a sign of life to a service', async ({ page }) => {
   await expect(page.getByRole('link', { name: 'Turn on messages' })).toBeVisible()
 })
 
-test('asks for a mail server, and says what is missing', async ({ page }) => {
-  await signIn(page, '/settings/messages')
-  await page.getByRole('checkbox', { name: 'Push messages' }).uncheck()
-  await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled()
-  await page.getByRole('checkbox', { name: 'Emails' }).check()
-  await page.getByRole('textbox', { name: 'To' }).fill('alex@example.com')
-  await page.getByRole('textbox', { name: 'From' }).fill('node@example.com')
-  await page.getByRole('textbox', { name: 'Mail server' }).fill('smtp.example.com')
-  await page.getByRole('textbox', { name: 'User' }).fill('alex')
-  await page.getByRole('button', { name: 'Save' }).click()
-  await expect(page.getByText('Enter the password for the mail server.')).toBeVisible()
-})
-
 test('asks for a token of GitHub only if somebody wants to connect it', async ({ page }) => {
   await signIn(page, '/settings')
   const github = page.getByRole('region', { name: 'GitHub' })

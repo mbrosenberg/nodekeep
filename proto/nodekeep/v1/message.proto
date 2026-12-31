@@ -10,32 +10,22 @@ option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;no
 message MessageSettings {
   // Address of a topic of ntfy, for push messages. Empty for none.
   string push_address = 1;
-  // Absent for no emails.
-  EmailServer email = 2;
+  // Address that gets them by email, for which there has to be a mail server. Empty for none.
+  string email_to = 5;
   // Names of the kinds that the user does not want.
   repeated string muted = 3;
   // Address of a service that tells the user if the calls of the node stop. Empty for none.
   string sign_of_life_address = 4;
-}
-
-// EmailServer sends messages by email.
-message EmailServer {
-  string host = 1;
-  int32 port = 2;
-  // Empty if the server asks for none.
-  string user = 3;
-  // Addresses of the sender and of the user.
-  string from = 4;
-  string to = 5;
+  reserved 2;
 }
 
 // SetMessages replaces the settings. Without a place in them, no messages are sent any more,
 // and without an address for it, nobody gets a sign of life.
 message SetMessages {
   MessageSettings settings = 1;
-  // Empty to keep the ones from before, as long as the server is the same.
+  // Empty to keep the one from before, as long as the topic is the same.
   string push_token = 2 [debug_redact = true];
-  string email_password = 3 [debug_redact = true];
+  reserved 3;
 }
 
 // SendMessage sends one to the user, for example from a playbook.
@@ -49,7 +39,8 @@ message GetMessagesRequest {}
 message GetMessagesResponse {
   MessageSettings settings = 1;
   bool has_push_token = 2;
-  bool has_email_password = 3;
+  // Whether there is a mail server that can send messages.
+  bool has_mail_server = 10;
   // What messages can be about.
   repeated MessageKind kinds = 4;
   // Why the last message has not arrived everywhere. Empty if it has.
@@ -60,6 +51,7 @@ message GetMessagesResponse {
   // Why the service has not taken a sign of life, and since when. Empty if it has.
   string sign_of_life_problem = 8;
   google.protobuf.Timestamp sign_of_life_problem_time = 9;
+  reserved 3;
 }
 
 message MessageKind {

@@ -62,6 +62,7 @@ func TestTemplates(t *testing.T) {
 				t.Errorf("%d of %d containers cannot get more rights", got, len(definition.Services))
 			}
 			checkTemplateSignOn(t, template, file)
+			checkTemplateEmail(t, template, file)
 			for _, item := range file.References() {
 				if item.Name != HostVariable && !platform.ForSignOn(item.Name) && !randomName.MatchString(item.Name) {
 					t.Errorf("%s would get a random value", item.Name)
@@ -91,6 +92,56 @@ func checkTemplateSignOn(t *testing.T, template templates.Template, file *File) 
 	}
 	if uses == (template.Where != "") {
 		t.Error("either the Compose file has the values of the single sign-on, or a sentence says where to enter them")
+	}
+}
+
+// checkTemplateEmail checks that an app learns all that it needs for its emails, either from
+// variables or from somebody who enters the values.
+func checkTemplateEmail(t *testing.T, template templates.Template, file *File) {
+	t.Helper()
+	if template.Email == nil {
+		return
+	}
+	if !strings.HasSuffix(template.Email.Text, ".") {
+		t.Errorf("what it sends is no sentence: %q", template.Email.Text)
+	}
+	if len(template.Email.Variables) == 0 {
+		if !strings.HasSuffix(template.Email.Where, ".") {
+			t.Errorf("where to enter the values is no sentence: %q", template.Email.Where)
+		}
+		return
+	}
+	if template.Email.Where != "" {
+		t.Error("nobody has to enter what comes from variables")
+	}
+	for service, variables := range template.Email.Variables {
+		email, all := platform.Email{}, ""
+		for name, value := range variables {
+			email.Variables, all = append(email.Variables, platform.EmailVariable{Service: service, Name: name, Value: value}), all+value
+			if file.HasVariable(service, name) {
+				t.Errorf("%s has %s in its Compose file already", service, name)
+			}
+		}
+		if err := email.Check(file.Services()); err != nil {
+			t.Error(err)
+		}
+		for _, needs := range []string{"${EMAIL_HOST}", "${EMAIL_PORT}", "${EMAIL_USER}", "${EMAIL_PASSWORD}"} {
+			if !strings.Contains(all, needs) {
+				t.Errorf("%s does not get %s", service, needs)
+			}
+		}
+		for _, value := range email.Environment(service, platform.EmailAccess{Host: "h", Port: 1, User: "u", From: "a@example.com"}) {
+			if strings.Contains(value, "$") && value != "${"+platform.EmailPassword+"}" {
+				t.Errorf("%s gets %q", service, value)
+			}
+		}
+	}
+	for service, variables := range template.Email.Off {
+		for name, value := range variables {
+			if before, ok := template.Email.Variables[service][name]; !ok || value == before {
+				t.Errorf("%s of %s does not turn anything off", name, service)
+			}
+		}
 	}
 }
 

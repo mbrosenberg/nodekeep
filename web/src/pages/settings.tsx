@@ -1,14 +1,16 @@
 import { useMutation } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { api, messageOf } from '../api'
+import type { GetEmailResponse } from '../gen/nodekeep/v1/email_pb'
 import type { GetMessagesResponse } from '../gen/nodekeep/v1/message_pb'
 import type { GetReleaseResponse } from '../gen/nodekeep/v1/release_pb'
 import { Button, ButtonLink, ChangeButton } from '../ui/action'
-import { when } from '../ui/format'
+import { count, when } from '../ui/format'
 import { useNotice } from '../ui/notice-context'
 import { Facts, Item, Load, Note, Page, Section, Status } from '../ui/parts'
 import { saveFile } from '../ui/save-file'
 import { GitHubSettings } from './github'
+import { useEmail } from './use-email'
 import { useRelease } from './use-session'
 import { goesAnywhere, useMessages } from './use-messages'
 
@@ -19,6 +21,9 @@ export function SettingsPage() {
         <Load from={useRelease()}>{(release) => <Release release={release} />}</Load>
       </Section>
       <Load from={useMessages()}>{(messages) => <Messages messages={messages} />}</Load>
+      <Section title="Email">
+        <Load from={useEmail()}>{(email) => <Email email={email} />}</Load>
+      </Section>
       <Section id="github" title="GitHub">
         <GitHubSettings />
       </Section>
@@ -69,12 +74,28 @@ function Messages({ messages: { settings, kinds, problem, problemTime, signOfLif
       <Facts
         facts={[
           ...(settings.pushAddress ? [['Phone', settings.pushAddress] as [string, ReactNode]] : []),
-          ...(settings.email ? [['Email', settings.email.to] as [string, ReactNode]] : []),
+          ...(settings.emailTo ? [['Email', settings.emailTo] as [string, ReactNode]] : []),
           on ? ['About', wanted.length > 0 ? wanted.map(({ title }) => title).join(', ') : 'Only what your playbooks send'] : ['Phone and email', 'Off'],
           ...(settings.signOfLifeAddress ? [['Sign of life', signOfLifeProblem ? <Status tone="high">Does not work</Status> : settings.signOfLifeAddress] as [string, ReactNode]] : []),
         ]}
       />
     </Section>
+  )
+}
+
+function Email({ email: { server, apps } }: { email: GetEmailResponse }) {
+  if (!server) {
+    return (
+      <Item title="No mail server" action={<ButtonLink word="Add mail server" to="/settings/mail-server" />}>
+        With one, Nodekeep sends its messages by email, and apps can send invitations or reset a password.
+      </Item>
+    )
+  }
+  const senders = apps.filter(({ on }) => on)
+  return (
+    <Item title={server.host} action={<ButtonLink word="Show" label="Show the mail server and its apps" to="/settings/email" />}>
+      {senders.length === 0 ? 'No app may send emails.' : `${count(senders.length, 'app')} may send emails.`}
+    </Item>
   )
 }
 

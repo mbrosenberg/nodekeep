@@ -369,6 +369,8 @@ type Change struct {
 	//	*Change_SetOutgoing
 	//	*Change_SignOutSession
 	//	*Change_AcceptDevice
+	//	*Change_SetAppEmail
+	//	*Change_TestAppEmail
 	Change        isChange_Change `protobuf_oneof:"change"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1221,6 +1223,24 @@ func (x *Change) GetAcceptDevice() *AcceptDevice {
 	return nil
 }
 
+func (x *Change) GetSetAppEmail() *SetAppEmail {
+	if x != nil {
+		if x, ok := x.Change.(*Change_SetAppEmail); ok {
+			return x.SetAppEmail
+		}
+	}
+	return nil
+}
+
+func (x *Change) GetTestAppEmail() *TestAppEmail {
+	if x != nil {
+		if x, ok := x.Change.(*Change_TestAppEmail); ok {
+			return x.TestAppEmail
+		}
+	}
+	return nil
+}
+
 type isChange_Change interface {
 	isChange_Change()
 }
@@ -1585,6 +1605,14 @@ type Change_AcceptDevice struct {
 	AcceptDevice *AcceptDevice `protobuf:"bytes,92,opt,name=accept_device,json=acceptDevice,proto3,oneof"`
 }
 
+type Change_SetAppEmail struct {
+	SetAppEmail *SetAppEmail `protobuf:"bytes,102,opt,name=set_app_email,json=setAppEmail,proto3,oneof"`
+}
+
+type Change_TestAppEmail struct {
+	TestAppEmail *TestAppEmail `protobuf:"bytes,103,opt,name=test_app_email,json=testAppEmail,proto3,oneof"`
+}
+
 func (*Change_UndoRun) isChange_Change() {}
 
 func (*Change_Restart) isChange_Change() {}
@@ -1764,6 +1792,10 @@ func (*Change_SetOutgoing) isChange_Change() {}
 func (*Change_SignOutSession) isChange_Change() {}
 
 func (*Change_AcceptDevice) isChange_Change() {}
+
+func (*Change_SetAppEmail) isChange_Change() {}
+
+func (*Change_TestAppEmail) isChange_Change() {}
 
 // Several changes happen one after the other. Only an undo needs that.
 type Several struct {
@@ -3258,7 +3290,7 @@ var File_nodekeep_v1_change_proto protoreflect.FileDescriptor
 
 const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\n" +
-	"\x18nodekeep/v1/change.proto\x12\vnodekeep.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x15nodekeep/v1/app.proto\x1a\x18nodekeep/v1/backup.proto\x1a\x1bnodekeep/v1/container.proto\x1a\x18nodekeep/v1/docker.proto\x1a\x1anodekeep/v1/firewall.proto\x1a\x1bnodekeep/v1/hardening.proto\x1a\x15nodekeep/v1/job.proto\x1a\x19nodekeep/v1/message.proto\x1a\x19nodekeep/v1/network.proto\x1a\x16nodekeep/v1/node.proto\x1a\x18nodekeep/v1/people.proto\x1a\x1anodekeep/v1/playbook.proto\x1a\x19nodekeep/v1/release.proto\x1a\x18nodekeep/v1/secret.proto\x1a\x1anodekeep/v1/security.proto\x1a\x1anodekeep/v1/settings.proto\x1a\x15nodekeep/v1/vpn.proto\x1a\x1anodekeep/v1/workload.proto\"\xdd-\n" +
+	"\x18nodekeep/v1/change.proto\x12\vnodekeep.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x15nodekeep/v1/app.proto\x1a\x18nodekeep/v1/backup.proto\x1a\x1bnodekeep/v1/container.proto\x1a\x18nodekeep/v1/docker.proto\x1a\x17nodekeep/v1/email.proto\x1a\x1anodekeep/v1/firewall.proto\x1a\x1bnodekeep/v1/hardening.proto\x1a\x15nodekeep/v1/job.proto\x1a\x19nodekeep/v1/message.proto\x1a\x19nodekeep/v1/network.proto\x1a\x16nodekeep/v1/node.proto\x1a\x18nodekeep/v1/people.proto\x1a\x1anodekeep/v1/playbook.proto\x1a\x19nodekeep/v1/release.proto\x1a\x18nodekeep/v1/secret.proto\x1a\x1anodekeep/v1/security.proto\x1a\x1anodekeep/v1/settings.proto\x1a\x15nodekeep/v1/vpn.proto\x1a\x1anodekeep/v1/workload.proto\"\xe0.\n" +
 	"\x06Change\x121\n" +
 	"\bundo_run\x18\x01 \x01(\v2\x14.nodekeep.v1.UndoRunH\x00R\aundoRun\x127\n" +
 	"\arestart\x18\x02 \x01(\v2\x1b.nodekeep.v1.WorkloadTargetH\x00R\arestart\x121\n" +
@@ -3361,7 +3393,9 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\x0frepair_workload\x18X \x01(\v2\x1b.nodekeep.v1.RepairWorkloadH\x00R\x0erepairWorkload\x12=\n" +
 	"\fset_outgoing\x18Z \x01(\v2\x18.nodekeep.v1.SetOutgoingH\x00R\vsetOutgoing\x12G\n" +
 	"\x10sign_out_session\x18[ \x01(\v2\x1b.nodekeep.v1.SignOutSessionH\x00R\x0esignOutSession\x12@\n" +
-	"\raccept_device\x18\\ \x01(\v2\x19.nodekeep.v1.AcceptDeviceH\x00R\facceptDeviceB\b\n" +
+	"\raccept_device\x18\\ \x01(\v2\x19.nodekeep.v1.AcceptDeviceH\x00R\facceptDevice\x12>\n" +
+	"\rset_app_email\x18f \x01(\v2\x18.nodekeep.v1.SetAppEmailH\x00R\vsetAppEmail\x12A\n" +
+	"\x0etest_app_email\x18g \x01(\v2\x19.nodekeep.v1.TestAppEmailH\x00R\ftestAppEmailB\b\n" +
 	"\x06change\"8\n" +
 	"\aSeveral\x12-\n" +
 	"\achanges\x18\x01 \x03(\v2\x13.nodekeep.v1.ChangeR\achanges\" \n" +
@@ -3631,8 +3665,10 @@ var file_nodekeep_v1_change_proto_goTypes = []any{
 	(*SetOutgoing)(nil),           // 111: nodekeep.v1.SetOutgoing
 	(*SignOutSession)(nil),        // 112: nodekeep.v1.SignOutSession
 	(*AcceptDevice)(nil),          // 113: nodekeep.v1.AcceptDevice
-	(*timestamppb.Timestamp)(nil), // 114: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),   // 115: google.protobuf.Duration
+	(*SetAppEmail)(nil),           // 114: nodekeep.v1.SetAppEmail
+	(*TestAppEmail)(nil),          // 115: nodekeep.v1.TestAppEmail
+	(*timestamppb.Timestamp)(nil), // 116: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),   // 117: google.protobuf.Duration
 }
 var file_nodekeep_v1_change_proto_depIdxs = []int32{
 	6,   // 0: nodekeep.v1.Change.undo_run:type_name -> nodekeep.v1.UndoRun
@@ -3725,32 +3761,34 @@ var file_nodekeep_v1_change_proto_depIdxs = []int32{
 	111, // 87: nodekeep.v1.Change.set_outgoing:type_name -> nodekeep.v1.SetOutgoing
 	112, // 88: nodekeep.v1.Change.sign_out_session:type_name -> nodekeep.v1.SignOutSession
 	113, // 89: nodekeep.v1.Change.accept_device:type_name -> nodekeep.v1.AcceptDevice
-	4,   // 90: nodekeep.v1.Several.changes:type_name -> nodekeep.v1.Change
-	4,   // 91: nodekeep.v1.PlanChangeRequest.change:type_name -> nodekeep.v1.Change
-	10,  // 92: nodekeep.v1.PlanChangeResponse.plan:type_name -> nodekeep.v1.Plan
-	11,  // 93: nodekeep.v1.Plan.differences:type_name -> nodekeep.v1.Difference
-	18,  // 94: nodekeep.v1.ApplyPlanResponse.run:type_name -> nodekeep.v1.Run
-	0,   // 95: nodekeep.v1.Run.status:type_name -> nodekeep.v1.RunStatus
-	114, // 96: nodekeep.v1.Run.start_time:type_name -> google.protobuf.Timestamp
-	114, // 97: nodekeep.v1.Run.end_time:type_name -> google.protobuf.Timestamp
-	20,  // 98: nodekeep.v1.Run.steps:type_name -> nodekeep.v1.RunStep
-	19,  // 99: nodekeep.v1.Run.trial:type_name -> nodekeep.v1.Trial
-	114, // 100: nodekeep.v1.Trial.end_time:type_name -> google.protobuf.Timestamp
-	1,   // 101: nodekeep.v1.RunStep.status:type_name -> nodekeep.v1.StepStatus
-	115, // 102: nodekeep.v1.RunStep.took:type_name -> google.protobuf.Duration
-	18,  // 103: nodekeep.v1.StreamRunResponse.run:type_name -> nodekeep.v1.Run
-	24,  // 104: nodekeep.v1.StreamRunResponse.lines:type_name -> nodekeep.v1.RunLogLine
-	23,  // 105: nodekeep.v1.StreamRunResponse.crashes:type_name -> nodekeep.v1.CrashReport
-	24,  // 106: nodekeep.v1.CrashReport.lines:type_name -> nodekeep.v1.RunLogLine
-	114, // 107: nodekeep.v1.RunLogLine.time:type_name -> google.protobuf.Timestamp
-	2,   // 108: nodekeep.v1.RunLogLine.level:type_name -> nodekeep.v1.LogLevel
-	27,  // 109: nodekeep.v1.GetRunResultResponse.file:type_name -> nodekeep.v1.VolumePath
-	3,   // 110: nodekeep.v1.WatchEventsResponse.topics:type_name -> nodekeep.v1.Topic
-	111, // [111:111] is the sub-list for method output_type
-	111, // [111:111] is the sub-list for method input_type
-	111, // [111:111] is the sub-list for extension type_name
-	111, // [111:111] is the sub-list for extension extendee
-	0,   // [0:111] is the sub-list for field type_name
+	114, // 90: nodekeep.v1.Change.set_app_email:type_name -> nodekeep.v1.SetAppEmail
+	115, // 91: nodekeep.v1.Change.test_app_email:type_name -> nodekeep.v1.TestAppEmail
+	4,   // 92: nodekeep.v1.Several.changes:type_name -> nodekeep.v1.Change
+	4,   // 93: nodekeep.v1.PlanChangeRequest.change:type_name -> nodekeep.v1.Change
+	10,  // 94: nodekeep.v1.PlanChangeResponse.plan:type_name -> nodekeep.v1.Plan
+	11,  // 95: nodekeep.v1.Plan.differences:type_name -> nodekeep.v1.Difference
+	18,  // 96: nodekeep.v1.ApplyPlanResponse.run:type_name -> nodekeep.v1.Run
+	0,   // 97: nodekeep.v1.Run.status:type_name -> nodekeep.v1.RunStatus
+	116, // 98: nodekeep.v1.Run.start_time:type_name -> google.protobuf.Timestamp
+	116, // 99: nodekeep.v1.Run.end_time:type_name -> google.protobuf.Timestamp
+	20,  // 100: nodekeep.v1.Run.steps:type_name -> nodekeep.v1.RunStep
+	19,  // 101: nodekeep.v1.Run.trial:type_name -> nodekeep.v1.Trial
+	116, // 102: nodekeep.v1.Trial.end_time:type_name -> google.protobuf.Timestamp
+	1,   // 103: nodekeep.v1.RunStep.status:type_name -> nodekeep.v1.StepStatus
+	117, // 104: nodekeep.v1.RunStep.took:type_name -> google.protobuf.Duration
+	18,  // 105: nodekeep.v1.StreamRunResponse.run:type_name -> nodekeep.v1.Run
+	24,  // 106: nodekeep.v1.StreamRunResponse.lines:type_name -> nodekeep.v1.RunLogLine
+	23,  // 107: nodekeep.v1.StreamRunResponse.crashes:type_name -> nodekeep.v1.CrashReport
+	24,  // 108: nodekeep.v1.CrashReport.lines:type_name -> nodekeep.v1.RunLogLine
+	116, // 109: nodekeep.v1.RunLogLine.time:type_name -> google.protobuf.Timestamp
+	2,   // 110: nodekeep.v1.RunLogLine.level:type_name -> nodekeep.v1.LogLevel
+	27,  // 111: nodekeep.v1.GetRunResultResponse.file:type_name -> nodekeep.v1.VolumePath
+	3,   // 112: nodekeep.v1.WatchEventsResponse.topics:type_name -> nodekeep.v1.Topic
+	113, // [113:113] is the sub-list for method output_type
+	113, // [113:113] is the sub-list for method input_type
+	113, // [113:113] is the sub-list for extension type_name
+	113, // [113:113] is the sub-list for extension extendee
+	0,   // [0:113] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_change_proto_init() }
@@ -3762,6 +3800,7 @@ func file_nodekeep_v1_change_proto_init() {
 	file_nodekeep_v1_backup_proto_init()
 	file_nodekeep_v1_container_proto_init()
 	file_nodekeep_v1_docker_proto_init()
+	file_nodekeep_v1_email_proto_init()
 	file_nodekeep_v1_firewall_proto_init()
 	file_nodekeep_v1_hardening_proto_init()
 	file_nodekeep_v1_job_proto_init()
@@ -3867,6 +3906,8 @@ func file_nodekeep_v1_change_proto_init() {
 		(*Change_SetOutgoing)(nil),
 		(*Change_SignOutSession)(nil),
 		(*Change_AcceptDevice)(nil),
+		(*Change_SetAppEmail)(nil),
+		(*Change_TestAppEmail)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

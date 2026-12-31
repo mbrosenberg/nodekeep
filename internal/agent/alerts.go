@@ -38,6 +38,8 @@ type toldSecurity struct {
 	// Tunnels are the addresses for home that a tunnel leads to, and when somebody has come through
 	// it the last time.
 	Tunnels map[string]time.Time `json:"tunnels"`
+	// Limited is when an app has sent as many emails as it may, by its name.
+	Limited map[string]time.Time `json:"limited"`
 }
 
 type toldPerson struct {
@@ -63,27 +65,38 @@ func (s *service) securityNews(ctx context.Context, known *told) ([]news, error)
 	}
 	var found []news
 	var problems []error
-	for _, look := range []func(context.Context, *toldSecurity) ([]news, error){s.newRights, s.newSignIns, s.newAttackers, s.newTunnels} {
+	for _, look := range []func(context.Context, *toldSecurity) ([]news, error){s.newRights, s.newSignIns, s.newAttackers, s.newTunnels, s.newLimited} {
 		more, err := look(ctx, known.Security)
 		found, problems = append(found, more...), append(problems, err)
 	}
 	return found, errors.Join(problems...)
 }
 
-// FollowStrangers sends a message as soon as somebody signs in from a new device. Until the next
-// look at everything, they could otherwise turn the messages off.
-func (s *service) FollowStrangers(ctx context.Context) error {
+// alarm lets FollowAlarms look at once.
+func (s *service) alarm() {
+	select {
+	case s.alarms <- struct{}{}:
+	default: // Somebody is about to look already.
+	}
+}
+
+// FollowAlarms sends a message as soon as somebody signs in from a new device, or an app has sent
+// as many emails as it may. Until the next look at everything, they could otherwise turn the
+// messages off.
+func (s *service) FollowAlarms(ctx context.Context) error {
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-s.strangers:
+		case <-s.alarms:
 		}
 		if err := s.tellNews(ctx, func(ctx context.Context, known *told) ([]news, error) {
 			if known.Security == nil {
 				return nil, nil
 			}
-			return s.newSignIns(ctx, known.Security)
+			signIns, err := s.newSignIns(ctx, known.Security)
+			limited, problem := s.newLimited(ctx, known.Security)
+			return append(signIns, limited...), errors.Join(err, problem)
 		}); err != nil {
 			return err
 		}
@@ -281,6 +294,38 @@ func (s *service) newTunnels(ctx context.Context, known *toldSecurity) ([]news, 
 	}
 	if !maps.EqualFunc(left, known.Tunnels, time.Time.Equal) {
 		found = append(silently(func() { known.Tunnels = left }), found...)
+	}
+	return found, nil
+}
+
+// newLimited returns the apps that have sent as many emails as they may in a day.
+func (s *service) newLimited(ctx context.Context, known *toldSecurity) ([]news, error) {
+	emails, err := s.Store.LimitedEmails(ctx, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	now := map[string]time.Time{}
+	for _, email := range emails {
+		now[email.App] = email.At
+	}
+	if known.Limited == nil {
+		return silently(func() { known.Limited = now }), nil
+	}
+	var found []news
+	for _, name := range slices.Sorted(maps.Keys(now)) {
+		if !now[name].After(known.Limited[name]) {
+			continue
+		}
+		app, _, err := s.Apps.Load(ctx, name)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		found = append(found, securityMessage(app.Title+" sends too many emails", "It has sent as many as it may in a day, so Nodekeep refuses more. If you do not know why, somebody may have taken over the app. Turn off its emails then.", "/settings/email/"+name, func() {
+			known.Limited[name] = now[name]
+		}))
 	}
 	return found, nil
 }

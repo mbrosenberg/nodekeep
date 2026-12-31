@@ -471,6 +471,11 @@ func (s *service) planAppVersion(ctx context.Context, user store.User, verb, nam
 		Undo:    restoreVersion(name, version),
 		Summary: before.Title + " works.", Differences: given,
 	}
+	lost, err := s.lostEmail(ctx, name, file.Services())
+	if err != nil {
+		return nil, err
+	}
+	plan.Warnings = append(plan.Warnings, lost...)
 	for _, route := range routes {
 		if !slices.ContainsFunc(definition.Services, func(service apps.Service) bool { return service.Container == route.Container }) {
 			plan.Warnings = append(plan.Warnings, fmt.Sprintf("%s leads to %s, which would not exist any more.", route.Host, route.Container))
@@ -958,6 +963,19 @@ func (s *service) planRemoveApp(ctx context.Context, user store.User, c *nodekee
 			return s.saveSignOn(ctx, user, name, nil, platform.WithoutSignOn(values))
 		}})
 	}
+	if sends, _, err := s.Platform.Email(ctx, name); err != nil {
+		return nil, err
+	} else if sends != nil {
+		plan.Topics = append(plan.Topics, nodekeepv1.Topic_TOPIC_SETTINGS)
+		plan.Steps = append(plan.Steps, change.Step{Title: "Turn off its emails", Do: func(ctx context.Context, _ *change.Run) error {
+			values, err := s.Apps.Values(ctx, name)
+			if err != nil {
+				return err
+			}
+			delete(values, platform.EmailPassword)
+			return errors.Join(s.saveEmail(ctx, user, name, nil), s.replaceAppSecrets(ctx, name, values))
+		}})
+	}
 	plan.Steps = append(plan.Steps, s.refreshStep(), change.Step{Title: "Remove the containers", Do: func(ctx context.Context, run *change.Run) error {
 		return s.Apps.Remove(ctx, name, data, run.Log)
 	}}, change.Step{Title: "End its access to OpenBao", Do: func(ctx context.Context, _ *change.Run) error {
@@ -967,8 +985,8 @@ func (s *service) planRemoveApp(ctx context.Context, user store.User, c *nodekee
 			}
 		}
 		return s.Platform.EndAccess(ctx, user.Actor(), name)
-	}}, change.Step{Title: "Forget what it connects to", Do: func(ctx context.Context, _ *change.Run) error {
-		return s.forgetOutgoing(ctx, user, name)
+	}}, change.Step{Title: "Forget what it has sent and connects to", Do: func(ctx context.Context, _ *change.Run) error {
+		return errors.Join(s.forgetOutgoing(ctx, user, name), s.Store.ForgetEmails(ctx, name))
 	}}, change.Step{Title: "Remove the app from the list", Do: func(ctx context.Context, _ *change.Run) error {
 		if data {
 			if err := s.Backups.Forget(ctx, user.Actor(), name); err != nil {
