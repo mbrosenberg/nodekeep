@@ -112,6 +112,38 @@ message ScanTarget {
   int32 patched_risk = 17;
   // Who has signed the image, such as "github.com/example/photos".
   repeated string signers = 18;
+  // What Nodekeep knows about newer versions of the image. Absent if it does not look for them.
+  VersionCheck version_check = 19;
+}
+
+// VersionCheck says whether Nodekeep knows if there is a newer version.
+message VersionCheck {
+  VersionState state = 1;
+  // When it was compared last. Absent if it never was.
+  google.protobuf.Timestamp check_time = 2;
+  // Since when it cannot be compared, if it never was.
+  google.protobuf.Timestamp fail_time = 3;
+  // Why nobody knows it, such as "GitHub refuses the token for images."
+  string reason = 4;
+  // Whether another token for GitHub can solve it.
+  bool token = 5;
+  // Says that there is a version that Nodekeep does not offer, because the data of a database
+  // does not fit it. Empty if there is none.
+  string other_data = 6;
+}
+
+enum VersionState {
+  VERSION_STATE_UNSPECIFIED = 0;
+  // Nobody has looked yet.
+  VERSION_STATE_NEW = 1;
+  // The registry has an answer.
+  VERSION_STATE_COMPARED = 2;
+  // The registry has no answer.
+  VERSION_STATE_UNCHECKED = 3;
+  // The tag does not say what is newer.
+  VERSION_STATE_INCOMPARABLE = 4;
+  // The image was built on the node.
+  VERSION_STATE_LOCAL = 5;
 }
 
 message Vulnerability {

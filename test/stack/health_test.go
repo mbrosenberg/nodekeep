@@ -345,7 +345,7 @@ func TestNoMemoryLeft(t *testing.T) {
 
 func TestAttackedWithoutPatch(t *testing.T) {
 	s, b := withMessages(t)
-	muted := &nodekeepv1.MessageSettings{PushAddress: topic, Muted: []string{"hardware", "problems", "jobs", "release"}}
+	muted := &nodekeepv1.MessageSettings{PushAddress: topic, Muted: []string{"hardware", "problems", "jobs", "release", "updates"}}
 	b.must(setMessages(muted, ""))
 	s.tick(b, "scan")
 	s.Engine.Settle()

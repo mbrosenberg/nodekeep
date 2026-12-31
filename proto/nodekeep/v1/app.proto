@@ -134,6 +134,23 @@ message CheckComposeResponse {
   Composition composition = 1;
 }
 
+message ListImageTagsRequest {
+  string app = 1;
+  // Service in the compose.yaml. Empty if the app has only one image.
+  string service = 2;
+}
+
+message ListImageTagsResponse {
+  // Name of the image without its tag.
+  string image = 1;
+  // The tag of now. Empty if the image names a digest.
+  string tag = 2;
+  // Tags of the registry that fit the node, the newest version first.
+  repeated string tags = 3;
+  // Whether it is a database. Its data may not fit a version with another first number.
+  bool database = 4;
+}
+
 message ListAppVersionsRequest {
   string name = 1;
 }

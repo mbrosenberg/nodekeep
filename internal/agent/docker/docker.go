@@ -191,9 +191,15 @@ func NewClient(socket string, hostMemory uint64) *Client {
 // the engine.
 const apiVersion = "/v1.44"
 
+// originVersion is the first one in which an image says where it comes from.
+const originVersion = "/v1.54"
+
 // send returns the response of the engine, whatever its status is.
 func send(ctx context.Context, client *http.Client, method, path string, query url.Values, body any) (*http.Response, error) {
-	target := url.URL{Scheme: "http", Host: "docker", Path: apiVersion + path, RawQuery: query.Encode()}
+	if !strings.HasPrefix(path, originVersion+"/") {
+		path = apiVersion + path
+	}
+	target := url.URL{Scheme: "http", Host: "docker", Path: path, RawQuery: query.Encode()}
 	var content io.Reader
 	if body != nil {
 		data, err := json.Marshal(body)

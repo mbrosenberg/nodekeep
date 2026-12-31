@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -35,8 +36,13 @@ const (
 // Errors that are fit for users.
 var (
 	ErrNotFound = fault.Of(connect.CodeNotFound, "the registry has no such image, or Nodekeep may not see it")
-	ErrLimited  = fault.New("the registry accepts no more requests for now")
-	ErrAnswer   = fault.New("the registry did not answer properly")
+	// ErrRefused means that the registry does not accept the account of Nodekeep. Without one,
+	// nobody can tell this from ErrNotFound.
+	ErrRefused = fault.Of(connect.CodePermissionDenied, "the registry refuses the sign-in of Nodekeep")
+	ErrLimited = fault.New("the registry accepts no more requests for now")
+	// ErrSilent is within the error for a registry that nobody can reach.
+	ErrSilent = fault.New("does not answer")
+	ErrAnswer = fault.New("the registry did not answer properly")
 	// ErrUnsupported means that a registry has no answer to this kind of request.
 	ErrUnsupported = fault.New("the registry does not support this")
 	// ErrTooMany means that an image has more files than Nodekeep reads.
@@ -54,11 +60,14 @@ type Client struct {
 	// Architecture is the processor that an image has to run on, such as "arm64". It is that of
 	// this computer if it is empty.
 	Architecture string
+
+	kept *kept
+	look *look
 }
 
 // New returns a client.
 func New(access func(ctx context.Context) (map[string]Login, error)) *Client {
-	return &Client{HTTP: &http.Client{Timeout: timeout}, Access: access}
+	return &Client{HTTP: &http.Client{Timeout: timeout}, Access: access, kept: newKept()}
 }
 
 // session asks for one repository.
@@ -66,37 +75,54 @@ type session struct {
 	client *Client
 	r      Reference
 	token  string
+	// signedIn tells that the token is for an account.
+	signedIn bool
 }
 
-func (s *session) send(ctx context.Context, method, target, accept string) (*http.Response, []byte, error) {
+// send asks one question. The header of the answer can be nil if there is an error.
+func (s *session) send(ctx context.Context, method, target, accept string) (http.Header, []byte, error) {
+	if s.client.look != nil {
+		return s.client.look.send(ctx, s, method, target, accept)
+	}
+	return s.ask(ctx, method, target, accept, "")
+}
+
+// ask is send without anything from an earlier answer, but the name of one that is known.
+func (s *session) ask(ctx context.Context, method, target, accept, known string) (http.Header, []byte, error) {
+	silent := func() error { return fault.Newf("the registry %s %w", s.r.Registry, ErrSilent) }
 	for attempt := 0; ; attempt++ {
 		req, err := http.NewRequestWithContext(ctx, method, target, nil)
 		if err != nil {
 			return nil, nil, err
 		}
 		req.Header.Set("Accept", accept)
+		if known != "" {
+			req.Header.Set("If-None-Match", known)
+		}
 		if s.token != "" {
 			req.Header.Set("Authorization", "Bearer "+s.token)
 		}
 		resp, err := s.client.HTTP.Do(req)
 		if err != nil {
-			return nil, nil, fault.Newf("the registry %s does not answer", s.r.Registry)
+			return nil, nil, silent()
 		}
 		body, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes))
 		resp.Body.Close()
 		switch {
 		case err != nil:
-			return nil, nil, fault.Newf("the registry %s does not answer", s.r.Registry)
-		case resp.StatusCode == http.StatusOK:
-			return resp, body, nil
+			return nil, nil, silent()
+		case resp.StatusCode == http.StatusOK, resp.StatusCode == http.StatusNotModified && known != "":
+			return resp.Header, body, nil
 		case resp.StatusCode == http.StatusUnauthorized && attempt == 0:
 			if s.token, err = s.signIn(ctx, resp.Header.Get("WWW-Authenticate")); err != nil {
 				return nil, nil, err
 			}
+		case resp.StatusCode == http.StatusForbidden && s.signedIn && strings.Contains(string(body), "scope"):
+			return nil, nil, ErrRefused // The account may do other things, but not read images.
 		case resp.StatusCode == http.StatusUnauthorized, resp.StatusCode == http.StatusForbidden, resp.StatusCode == http.StatusNotFound:
 			return nil, nil, ErrNotFound
 		case resp.StatusCode == http.StatusTooManyRequests:
-			return nil, nil, ErrLimited
+			return resp.Header, nil, ErrLimited
 		case resp.StatusCode == http.StatusBadRequest, resp.StatusCode == http.StatusMethodNotAllowed, resp.StatusCode == http.StatusNotAcceptable, resp.StatusCode == http.StatusNotImplemented:
 			return nil, nil, ErrUnsupported
 		default:
@@ -130,19 +156,27 @@ func (s *session) signIn(ctx context.Context, challenge string) (string, error) 
 		}
 		// Only the login service of the registry itself may see its password.
 		if login, ok := logins[s.r.Registry]; ok && realm.Host == s.r.Registry {
+			s.signedIn = true
 			req.Header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(login.Username+":"+login.Password)))
 		}
 	}
 	resp, err := s.client.HTTP.Do(req)
 	if err != nil {
-		return "", fault.Newf("the registry %s does not answer", s.r.Registry)
+		return "", fault.Newf("the registry %s %w", s.r.Registry, ErrSilent)
 	}
 	defer resp.Body.Close()
 	var body struct {
 		Token       string `json:"token"`
 		AccessToken string `json:"access_token"`
 	}
-	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, maxBytes)).Decode(&body) != nil {
+	switch status := resp.StatusCode; {
+	case status == http.StatusTooManyRequests:
+		return "", ErrLimited
+	case status >= http.StatusInternalServerError:
+		return "", ErrAnswer
+	case s.signedIn && (status == http.StatusUnauthorized || status == http.StatusForbidden):
+		return "", ErrRefused
+	case status != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, maxBytes)).Decode(&body) != nil:
 		return "", ErrNotFound
 	}
 	return cmp.Or(body.Token, body.AccessToken), nil
@@ -170,15 +204,29 @@ func (c *Client) address(r Reference, path string) string {
 // Tags returns the tags of a repository. If there are too many, it returns the first ones, and
 // those that are newer than the tag of the reference if the registry can tell.
 func (c *Client) Tags(ctx context.Context, r Reference) ([]string, error) {
+	tags, _, err := c.TagsAfter(ctx, r)
+	return tags, err
+}
+
+// inOrder reports whether a registry has its tags in the order in which they were made, and not by
+// name. Both names stand for the one of GitHub.
+func inOrder(registry string) bool { return registry == "ghcr.io" || registry == "lscr.io" }
+
+// TagsAfter is like Tags, and reports whether all tags that are newer than the one of the
+// reference are there.
+func (c *Client) TagsAfter(ctx context.Context, r Reference) (tags []string, all bool, err error) {
 	s := &session{client: c, r: r}
 	tags, more, err := s.tags(ctx, "")
-	// This registry has its tags in the order in which they were made, and not by name.
-	if err == nil && more && r.Registry == "ghcr.io" && r.Tag != "" {
+	if err == nil && more && inOrder(r.Registry) && r.Tag != "" {
 		var newer []string
-		newer, _, err = s.tags(ctx, r.Tag)
-		tags = append(tags, newer...)
+		newer, more, err = s.tags(ctx, r.Tag)
+		known := map[string]bool{} // The first ones can reach beyond the tag.
+		for _, tag := range tags {
+			known[tag] = true
+		}
+		tags = append(tags, slices.DeleteFunc(newer, func(tag string) bool { return known[tag] })...)
 	}
-	return tags, err
+	return tags, !more, err
 }
 
 // tags returns the tags that follow another one in the list, or all of them. more tells that
@@ -189,7 +237,7 @@ func (s *session) tags(ctx context.Context, last string) (tags []string, more bo
 		target += "&last=" + url.QueryEscape(last)
 	}
 	for range maxPages {
-		resp, body, err := s.send(ctx, http.MethodGet, target, "application/json")
+		header, body, err := s.send(ctx, http.MethodGet, target, "application/json")
 		if err != nil {
 			return nil, false, err
 		}
@@ -197,8 +245,9 @@ func (s *session) tags(ctx context.Context, last string) (tags []string, more bo
 		if json.Unmarshal(body, &list) != nil {
 			return nil, false, ErrAnswer
 		}
-		tags = append(tags, list.Tags...)
-		if target = pageAfter(target, resp); target == "" {
+		// Whatever else a registry sends would get into texts and into the database.
+		tags = append(tags, slices.DeleteFunc(list.Tags, func(tag string) bool { return !validTag.MatchString(tag) })...)
+		if target = pageAfter(target, header); target == "" {
 			return tags, false, nil
 		}
 	}
@@ -207,8 +256,8 @@ func (s *session) tags(ctx context.Context, last string) (tags []string, more bo
 
 // pageAfter returns the address of the page that follows one of a list, or nothing. It stands in
 // a header such as `</v2/...>; rel="next"`.
-func pageAfter(target string, resp *http.Response) string {
-	next, _, ok := strings.Cut(strings.TrimPrefix(resp.Header.Get("Link"), "<"), ">")
+func pageAfter(target string, header http.Header) string {
+	next, _, ok := strings.Cut(strings.TrimPrefix(header.Get("Link"), "<"), ">")
 	if !ok {
 		return ""
 	}
@@ -239,11 +288,11 @@ func (c *Client) First(ctx context.Context, r Reference, tags []string) (string,
 }
 
 func (c *Client) digest(ctx context.Context, s *session, version string) (string, error) {
-	resp, _, err := s.send(ctx, http.MethodHead, c.address(s.r, "/manifests/"+version), manifestTypes)
+	header, _, err := s.send(ctx, http.MethodHead, c.address(s.r, "/manifests/"+version), manifestTypes)
 	if err != nil {
 		return "", err
 	}
-	digest := resp.Header.Get("Docker-Content-Digest")
+	digest := header.Get("Docker-Content-Digest")
 	if !validDigest.MatchString(digest) {
 		return "", ErrAnswer
 	}
@@ -314,14 +363,14 @@ type list struct{ Manifests, Layers []descriptor }
 
 // list returns what a manifest points to, and the address of its next page if there is one.
 func (s *session) list(ctx context.Context, target string) (found list, next string, err error) {
-	resp, body, err := s.send(ctx, http.MethodGet, target, manifestTypes)
+	header, body, err := s.send(ctx, http.MethodGet, target, manifestTypes)
 	if err != nil {
 		return list{}, "", err
 	}
 	if json.Unmarshal(body, &found) != nil {
 		return list{}, "", ErrUnsupported
 	}
-	return found, pageAfter(target, resp), nil
+	return found, pageAfter(target, header), nil
 }
 
 // attachments returns the entries of a list that somebody wants to keep. If there are too many,

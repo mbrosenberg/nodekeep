@@ -28,7 +28,7 @@ const (
 	// memory and the processor.
 	nearlyFull = 0.90
 	diskEnough = 0.85
-	// maxNamed is how many vulnerabilities a message names.
+	// maxNamed is how many vulnerabilities or apps a message names.
 	maxNamed = 10
 )
 
@@ -42,6 +42,7 @@ const (
 	aboutProblems = "problems"
 	aboutDisk     = "disk"
 	aboutRelease  = "release"
+	aboutUpdates  = "updates"
 )
 
 var messageKinds = []messageKind{
@@ -50,6 +51,7 @@ var messageKinds = []messageKind{
 	{aboutProblems, "Problems", "An app or a container does not work for some minutes, or works again. Nodekeep cannot repair an app after an interruption. Docker does not answer. The backups are too old. A certificate or the sign-in of the VPN ends soon. Somebody has altered the history."},
 	{aboutJobs, "Failed jobs", "A backup, a scan, or a playbook has failed, or could not start."},
 	{aboutPatches, "Vulnerabilities", "A new one is critical or high and has a patch. Attacks on one of yours are known, also without a patch."},
+	{aboutUpdates, "Updates", "There is a new version of an app. Nodekeep could not look for new versions for a day."},
 	{aboutRelease, "New versions of Nodekeep", "You can update it."},
 }
 
@@ -66,6 +68,10 @@ type told struct {
 	Attacked []string `json:"attacked,omitempty"`
 	Release  string   `json:"release,omitempty"`
 	Kills    *kills   `json:"kills,omitempty"`
+	// Versions are those of the images of apps that were in a message, and Looked is when Nodekeep
+	// had looked for them.
+	Versions map[string][]string `json:"versions,omitempty"`
+	Looked   time.Time           `json:"looked,omitzero"`
 }
 
 // lasting is what the user hears after a problem.
@@ -204,7 +210,7 @@ func (s *service) news(ctx context.Context, known *told) ([]news, error) {
 		return nil, err
 	}
 	var problems []error
-	for _, look := range []func(context.Context, *told) ([]news, error){s.failedJobs, s.newKills, s.newVulnerabilities, s.newRelease} {
+	for _, look := range []func(context.Context, *told) ([]news, error){s.failedJobs, s.newKills, s.newVulnerabilities, s.newVersions, s.newRelease} {
 		more, err := look(ctx, known)
 		found, problems = append(found, more...), append(problems, err)
 	}
@@ -276,7 +282,7 @@ func (s *service) changedProblems(ctx context.Context, known *told) ([]news, err
 // problems returns the problems of now. unknown tells which others there may be as well, and
 // ended which ones are over only because what they are about is not there any more.
 func (s *service) problems(ctx context.Context, known *told) (found map[string]problem, unknown, ended func(key string) bool, err error) {
-	const engine, history, backups, tunnel, certificate, container = "docker", "history", "backups", "vpn/", "certificate", "container/"
+	const engine, history, backups, tunnel, certificate, container, versions = "docker", "history", "backups", "vpn/", "certificate", "container/", "versions/"
 	found = map[string]problem{}
 	unsure, working := map[string]bool{}, map[string]bool{}
 	good := s.healthProblems(found, unsure)
@@ -316,7 +322,7 @@ func (s *service) problems(ctx context.Context, known *told) (found map[string]p
 		return nil, nil, nil, ctx.Err()
 	}
 	if err != nil {
-		unsure[container] = true
+		unsure[container], unsure[versions] = true, true
 		found[engine] = problem{lasting{Kind: aboutProblems, Over: "Docker answers again"}, messages.Message{Title: "Docker does not answer", Text: "The apps may not work. Restart Docker, or the node.", Link: "/nodes/services"}}
 		return found, unknown, ended, nil
 	}
@@ -339,6 +345,12 @@ func (s *service) problems(ctx context.Context, known *told) (found map[string]p
 			found[container+w.name] = broken(w.title, reason, link)
 		}
 		working[container+w.name] = running(w.containers)
+	}
+	if problems, answers, err := s.versionProblems(ctx, versions, slices.Concat(services, apps), known.Problems); err != nil {
+		unsure[versions] = true
+	} else {
+		maps.Copy(found, problems)
+		maps.Copy(working, answers)
 	}
 	for _, item := range others {
 		if reason := problemWith(item); reason != "" {
@@ -484,11 +496,16 @@ func unknownOf(findings map[string]scan.Finding, known []string) (all, fresh []s
 // describe names the first vulnerabilities, each one in a line of its own.
 func describe(ids []string, title func(id string) string) string {
 	var lines []string
-	for _, id := range ids[:min(len(ids), maxNamed)] {
+	for _, id := range ids {
 		lines = append(lines, strings.TrimSpace(id+" "+title(id)))
 	}
-	if more := len(ids) - maxNamed; more > 0 {
-		lines = append(lines, "and "+text.Count(more, "other", "others"))
+	return namedLines(lines)
+}
+
+// namedLines puts the first ones of some lines into the text of a message, and counts the others.
+func namedLines(lines []string) string {
+	if more := len(lines) - maxNamed; more > 0 {
+		lines = append(slices.Clone(lines[:maxNamed]), "and "+text.Count(more, "other", "others"))
 	}
 	return strings.Join(lines, "\n")
 }

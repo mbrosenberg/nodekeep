@@ -164,6 +164,8 @@ type Engine struct {
 	Containers []*Container
 	// Images are the names of images that no container has to use.
 	Images []string
+	// Built are the names of images that were built on the node.
+	Built []string
 	// Volumes is a folder with one folder for each volume.
 	Volumes  string
 	networks map[string]bool   // whether it is internal, by name
@@ -464,7 +466,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
-	r.URL.Path = strings.TrimPrefix(r.URL.Path, "/v1.44")
+	r.URL.Path = strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/v1.44"), "/v1.54")
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
 	for len(parts) < 3 {
 		parts = append(parts, "")
@@ -516,11 +518,13 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		image := e.images()[i]
-		digests := []string{}
-		if !strings.HasPrefix(image, "nodekeep") { // The others come from a registry.
+		digests, origin := []string{}, "Pull"
+		if slices.Contains(e.Built, image) { // Like where containerd stores the images.
+			digests, origin = append(digests, "example/image@"+imageID(image)), "Build"
+		} else if !strings.HasPrefix(image, "nodekeep") { // The others come from a registry.
 			digests = append(digests, "example/image@"+imageDigest(image))
 		}
-		respond(w, http.StatusOK, map[string]any{"Id": imageID(image), "Architecture": cmp.Or(e.failures[image].Architecture, runtime.GOARCH), "RepoTags": tagsOf(image), "RepoDigests": digests, "Config": map[string]any{"Env": []string{"PATH=/usr/bin"}}})
+		respond(w, http.StatusOK, map[string]any{"Id": imageID(image), "Architecture": cmp.Or(e.failures[image].Architecture, runtime.GOARCH), "Identity": map[string]any{origin: []any{map[string]string{}}}, "RepoTags": tagsOf(image), "RepoDigests": digests, "Config": map[string]any{"Env": []string{"PATH=/usr/bin"}}})
 	case parts[0] == "networks":
 		e.network(w, r, parts[1], parts[2])
 	case parts[0] == "exec" && parts[2] == "json":
@@ -668,21 +672,23 @@ func (e *Engine) volume(w http.ResponseWriter, r *http.Request, name string) {
 		respond(w, http.StatusCreated, e.describe(body.Name))
 		return
 	}
+	entries, _ := os.ReadDir(e.Volumes)
 	if name == "" {
 		volumes := []map[string]any{}
-		entries, _ := os.ReadDir(e.Volumes)
 		for _, entry := range entries {
 			volumes = append(volumes, e.describe(entry.Name()))
 		}
 		respond(w, http.StatusOK, map[string]any{"Volumes": volumes})
 		return
 	}
-	if _, err := os.Stat(filepath.Join(e.Volumes, name)); err != nil {
+	// Only a name from the folder becomes a part of a path.
+	i := slices.IndexFunc(entries, func(entry os.DirEntry) bool { return entry.Name() == name })
+	if i < 0 {
 		respond(w, http.StatusNotFound, map[string]string{"message": "no such volume"})
 		return
 	}
 	if r.Method == http.MethodDelete {
-		_ = os.RemoveAll(filepath.Join(e.Volumes, name))
+		_ = os.RemoveAll(filepath.Join(e.Volumes, entries[i].Name()))
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}

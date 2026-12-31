@@ -19,7 +19,7 @@ import { Power } from './power'
 import { accessOf, addressOf } from './routes'
 import { PlaceRisk } from './severity'
 import { SingleSignOn } from './sign-on'
-import { CheckVersions, UpdateButton } from './update'
+import { ChangeVersion, CheckVersions, NewestVersion, UpdateButton } from './update'
 import { Usage } from './usage'
 import { useApp } from './use-app'
 import { useGroups } from './use-people'
@@ -101,18 +101,20 @@ function Containers({ workload }: { workload: Workload }) {
       rowKey={(container) => container.name}
       empty={workload.interruption ? 'Its containers are gone.' : 'Its containers are gone. Start it again with a change in its configuration.'}
       columns={[
-        { title: 'Container', cell: (container) => <ContainerName managed container={container} /> },
+        { title: 'Container', cell: (container) => <ContainerName container={container} /> },
         { title: 'State', cell: (container) => <ContainerStatus container={container} /> },
         { title: 'Vulnerabilities', cell: (container) => <PlaceRisk brief name={container.name} where={`container/${container.name}`} /> },
+        { title: 'Newest version', below: true, cell: (container) => <NewestVersion container={container.name} /> },
         {
           title: 'Memory',
-          wide: true,
+          wide: 'very',
           cell: (container) => <Memory containers={[container]} name={container.name} />,
         },
         {
           title: '',
           cell: (container) => (
             <Actions>
+              <ChangeVersion container={container.name} />
               <Power compact single subject={container.name} workload={workload.name} containers={[container]} canStop={workload.canStop} />
             </Actions>
           ),

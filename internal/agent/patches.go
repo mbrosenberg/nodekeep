@@ -22,6 +22,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/registry"
 	"github.com/mbrosenberg/nodekeep/internal/agent/scan"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
+	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/internal/text"
 )
@@ -265,6 +266,7 @@ func (s *service) scanAgain(node bool) change.Step {
 			run.Warn(err.Error())
 			return nil
 		}
+		look := s.Apps.Registry.Look()
 		for _, target := range view.targets {
 			var err error
 			switch {
@@ -273,7 +275,7 @@ func (s *service) scanAgain(node bool) change.Step {
 			case target.kind != nodekeepv1.TargetKind_TARGET_KIND_NODE && len(target.workloads) > 0 && !target.scanned():
 				err = s.scanTarget(ctx, target)
 				if target.canUpdate() {
-					err = errors.Join(err, s.findImage(ctx, target, false, run))
+					err = errors.Join(err, s.findImage(ctx, look, target, false, run))
 				}
 			}
 			if err != nil {
@@ -304,36 +306,114 @@ func (s *service) planWorkload(ctx context.Context, user store.User, name string
 
 // planImages plans other images for an app.
 func (s *service) planImages(ctx context.Context, user store.User, name string, changes []imageChange) (*change.Plan, error) {
-	plan, err := s.planAppVersion(ctx, user, "Patch", name, 0, func(app *apps.App) error {
-		app.Images = maps.Clone(app.Images)
-		if app.Images == nil {
-			app.Images = map[string]platform.Pin{}
+	before, version, err := s.loadApp(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	names := map[string]string{}
+	for _, item := range changes {
+		if item.to != item.from {
+			names[item.from] = item.to
 		}
-		for _, item := range changes {
-			if item.to != item.from {
-				compose, found, err := apps.ReplaceImage(app.Compose, item.from, item.to)
-				if err != nil {
-					return err
-				}
-				if !found {
-					return fault.Newf("The compose.yaml of %s makes the name %s of variables. Change it there.", app.Title, item.from)
-				}
-				app.Compose = compose
+	}
+	values, err := s.Apps.Values(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	compose, values, err := apps.ReplaceImages(before.Compose, values, names)
+	if err != nil {
+		return nil, fault.Newf("%s: %w", before.Title, err)
+	}
+	var plan *change.Plan
+	if values != nil {
+		if compose != before.Compose || len(names) < len(changes) {
+			return nil, fault.Newf("%s has some of its versions in Secrets, and the others in its compose.yaml. Update one container after the other.", before.Title)
+		}
+		plan, err = s.planStoredVersions(ctx, user, name, before, version, values, changes)
+	} else {
+		plan, err = s.planAppVersion(ctx, user, "Patch", name, int32(version), func(app *apps.App) error { //nolint:gosec // It counts up from one.
+			app.Compose, app.Images = compose, maps.Clone(app.Images)
+			if app.Images == nil {
+				app.Images = map[string]platform.Pin{}
 			}
-			app.Images[item.to] = item.pin
-		}
-		return nil
-	})
+			for _, item := range changes {
+				app.Images[item.to] = item.pin
+			}
+			return nil
+		})
+	}
 	if err != nil {
 		return nil, err
 	}
 	for _, item := range changes {
 		plan.Differences = append(plan.Differences, item.difference())
-		if !platform.Follows(item.from, item.to) {
-			plan.Warnings = append(plan.Warnings, fmt.Sprintf("%s has a new first number. Read its release notes before, because it may not understand the data of %s.", readImage(item.to).Version(), readImage(item.from).Version()))
+		if warning := item.warning(); warning != "" {
+			plan.Warnings = append(plan.Warnings, warning)
 		}
 	}
 	return plan, nil
+}
+
+// planStoredVersions plans other images for an app whose Compose file takes their versions from
+// Secrets. values are all secrets of the app after that.
+func (s *service) planStoredVersions(ctx context.Context, user store.User, name string, before apps.App, version int, values map[string]string, changes []imageChange) (*change.Plan, error) {
+	definition, err := s.Apps.Definition(ctx, name, before)
+	if err != nil {
+		return nil, err
+	}
+	// The image of now keeps its pin, because the way back only changes the value.
+	after := before
+	after.Images = map[string]platform.Pin{}
+	for _, service := range definition.Services {
+		if pin, ok := before.Images[service.Image]; ok {
+			after.Images[service.Image] = pin
+		}
+	}
+	for _, item := range changes {
+		after.Images[item.to] = item.pin
+	}
+	plan, err := s.planSecrets(ctx, vault.App(name), "Update", func(now map[string]string) error {
+		clear(now)
+		maps.Copy(now, values)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	first := &change.Plan{}
+	if err := s.backupFirst(ctx, name, before.Title, first); err != nil {
+		return nil, err
+	}
+	guard, start := plan.Steps[0].Guard, &plan.Steps[len(plan.Steps)-1]
+	start.Settles = false
+	start.Do = func(ctx context.Context, run *change.Run) error { return s.Apps.Deploy(ctx, name, after, run.Log) }
+	// The app reads the new names from OpenBao, so they are there before the download.
+	plan.Steps = slices.Insert(plan.Steps, 1, change.Step{Title: "Download the images", Guard: guard, Do: func(ctx context.Context, run *change.Run) error {
+		return s.Apps.Pull(ctx, name, after, run.Log)
+	}})
+	plan.Steps = append(plan.Steps, change.Step{Title: "Save the new version", Guard: guard, Settles: true, Do: func(ctx context.Context, _ *change.Run) error {
+		return s.Apps.Save(ctx, user.Actor(), name, after)
+	}, Undo: func(ctx context.Context, _ *change.Run) error { return s.Apps.Save(ctx, user.Actor(), name, before) }})
+	plan.Steps = append(first.Steps, plan.Steps...)
+	plan.Locks, plan.Topics, plan.Warnings = append(plan.Locks, first.Locks...), append(plan.Topics, first.Topics...), append(plan.Warnings, first.Warnings...)
+	plan.Summary = before.Title + " works."
+	plan.Expect(func(ctx context.Context) error { return s.sameApp(ctx, name, version) })
+	return plan, nil
+}
+
+// warning says why the new version may not understand the data of the one of before, or nothing.
+func (c imageChange) warning() string {
+	if platform.Follows(c.from, c.to) {
+		return ""
+	}
+	from, to := readImage(c.from).Version(), readImage(c.to).Version()
+	reason := "Nobody can say whether " + to + " is newer than " + from
+	if registry.Older(from, to) {
+		reason = to + " has a new first number"
+	} else if registry.Older(to, from) {
+		reason = to + " is older than " + from
+	}
+	return fmt.Sprintf("%s. Read its release notes before, because it may not understand the data of %s.", reason, from)
 }
 
 func (c imageChange) difference() *nodekeepv1.Difference {

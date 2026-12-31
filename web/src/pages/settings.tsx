@@ -19,7 +19,7 @@ export function SettingsPage() {
         <Load from={useRelease()}>{(release) => <Release release={release} />}</Load>
       </Section>
       <Load from={useMessages()}>{(messages) => <Messages messages={messages} />}</Load>
-      <Section title="GitHub">
+      <Section id="github" title="GitHub">
         <GitHubSettings />
       </Section>
       <Section title="Configuration">

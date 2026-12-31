@@ -4,8 +4,6 @@ import (
 	"cmp"
 	"path"
 	"regexp"
-	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
@@ -22,9 +20,6 @@ var (
 	validDigest     = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
 	validHost       = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*(:[0-9]{1,5})?$`)
 	validRepository = regexp.MustCompile(`^[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*(/[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*)*$`)
-	// versionTag matches a tag that counts up. A number has at most five digits, because a
-	// date such as "20260115" would otherwise always be the highest.
-	versionTag = regexp.MustCompile(`^(v?)([0-9]{1,5})(?:\.([0-9]{1,5}))?(?:\.([0-9]{1,5}))?(-[A-Za-z0-9._-]+)?$`)
 )
 
 // Reference names an image.
@@ -80,63 +75,3 @@ func (r Reference) Version() string { return cmp.Or(r.Tag, r.Digest[:min(len(r.D
 
 // With returns the image with another tag, written like the first one.
 func (r Reference) With(tag string) string { return r.name + ":" + tag }
-
-// Newer are the versions of an image that can replace one.
-type Newer struct {
-	// Same is the newest with the same first number, or empty.
-	Same string
-	// Major is the newest of all if its first number is higher, or empty. The data of a
-	// database, for example, does not fit it.
-	Major string
-}
-
-type version struct {
-	prefix, suffix string
-	numbers        []int
-}
-
-func parseVersion(tag string) (version, bool) {
-	match := versionTag.FindStringSubmatch(tag)
-	if match == nil {
-		return version{}, false
-	}
-	v := version{prefix: match[1], suffix: match[5]}
-	for _, digits := range match[2:5] {
-		if digits != "" {
-			number, _ := strconv.Atoi(digits)
-			v.numbers = append(v.numbers, number)
-		}
-	}
-	return v, true
-}
-
-// IsVersion reports whether a tag stands for a version, and not for something like "latest".
-func IsVersion(tag string) bool {
-	_, ok := parseVersion(tag)
-	return ok
-}
-
-// After returns the versions among tags that follow a tag: with the same form, so that
-// "17-alpine" is followed by "18-alpine", and neither by "18" nor by "17.4-alpine".
-func After(tag string, tags []string) Newer {
-	current, ok := parseVersion(tag)
-	if !ok {
-		return Newer{}
-	}
-	var newer Newer
-	same, major := current, current
-	for _, other := range tags {
-		v, ok := parseVersion(other)
-		if !ok || v.prefix != current.prefix || v.suffix != current.suffix || len(v.numbers) != len(current.numbers) {
-			continue
-		}
-		if v.numbers[0] == current.numbers[0] {
-			if slices.Compare(v.numbers, same.numbers) > 0 {
-				same, newer.Same = v, other
-			}
-		} else if slices.Compare(v.numbers, major.numbers) > 0 {
-			major, newer.Major = v, other
-		}
-	}
-	return newer
-}
