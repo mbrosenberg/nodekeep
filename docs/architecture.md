@@ -21,6 +21,7 @@ The server is the part that faces the network, so nothing depends on trusting it
 
 - The agent accepts connections of root and of the user of the server only.
 - The agent itself checks the tokens of Pocket ID, with keys that it fetches from the container of Pocket ID directly. It accepts only those that were made with a passkey.
+- Pocket ID publishes its OpenID Connect addresses at the public issuer, so that an app can reach them. The server of Nodekeep sends its own requests for that issuer to the container of Pocket ID, and needs neither a name nor a certificate for them.
 - The agent keeps the sessions. The server knows the cookie of a browser only while it passes a call on.
 
 ## Every change is a plan
