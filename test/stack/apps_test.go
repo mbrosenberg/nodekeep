@@ -69,6 +69,11 @@ func (b *browser) undo(run *nodekeepv1.Run) {
 	b.must(undo(run))
 }
 
+// editApp changes the compose.yaml of an app.
+func editApp(app *nodekeepv1.App, compose string) *nodekeepv1.Change {
+	return &nodekeepv1.Change{Change: &nodekeepv1.Change_EditApp{EditApp: &nodekeepv1.EditApp{Name: app.GetName(), Version: app.GetVersion(), Compose: compose}}}
+}
+
 func addApp(app *nodekeepv1.AddApp) *nodekeepv1.Change {
 	return &nodekeepv1.Change{Change: &nodekeepv1.Change_AddApp{AddApp: app}}
 }

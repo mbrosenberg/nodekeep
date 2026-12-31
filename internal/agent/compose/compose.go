@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
+	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/registry"
 )
@@ -94,13 +95,25 @@ func (c *Compose) Write(stack Stack) error {
 }
 
 // Up writes a stack, and starts its containers. It creates those again that have
-// changed. If the caller names services, the others stay as they are.
+// changed. If the caller names services, the others stay as they are. The error is one of
+// [docker.CannotStart] if all containers are there as the stack says, but do not all start.
 func (c *Compose) Up(ctx context.Context, stack Stack, log func(string), services ...string) error {
 	args := []string{"up", "--detach", "--remove-orphans", "--quiet-pull", "--no-build"}
 	if len(services) > 0 {
 		args = append(append(args, "--no-deps"), services...)
 	}
-	return c.withFiles(ctx, stack, func(env []string) error { return c.stream(ctx, stack, env, log, args...) })
+	err := c.withFiles(ctx, stack, func(env []string) error { return c.stream(ctx, stack, env, log, args...) })
+	if err == nil || ctx.Err() != nil || len(services) > 0 {
+		return err
+	}
+	// Compose does not say what has failed. It creates all containers before it starts the first
+	// one, so there is nothing left to create if only a start did not work.
+	if c.withFiles(ctx, stack, func(env []string) error {
+		return c.stream(ctx, stack, env, func(string) {}, "create", "--no-build", "--pull", "never")
+	}) != nil {
+		return err
+	}
+	return docker.CannotStart(err)
 }
 
 // Pull downloads the images of a stack, while its containers still run.

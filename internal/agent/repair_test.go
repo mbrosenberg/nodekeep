@@ -24,6 +24,7 @@ func TestAsBefore(t *testing.T) {
 		"a job has failed before too":           {web, stopped, []docker.Container{container("web", "running", 0), container("job", "exited", 1)}, true},
 		"only the job is there":                 {web, stopped, []docker.Container{container("web", "created", 0), container("job", "exited", 1)}, false},
 		"one that never ran before":             {nil, stopped, []docker.Container{container("job", "created", 0)}, true},
+		"nothing was there before":              {nil, nil, []docker.Container{container("web", "created", 0)}, true},
 		"one that nobody knows has not started": {web, nil, []docker.Container{container("web", "running", 0), container("db", "created", 0)}, false},
 	} {
 		if got := asBefore(test.containers, &nodekeepv1.RepairWorkload{Running: test.running, Stopped: test.stopped}); got != test.want {

@@ -155,7 +155,7 @@ func (h *Host) Stream(ctx context.Context, c command.Command, yield func(string)
 		h.Engine.down(project, slices.Contains(c.Args, "--volumes"), yield)
 	case slices.Contains(c.Args, "pull"):
 		yield("Image Pulled")
-	case slices.Contains(c.Args, "up"):
+	case slices.Contains(c.Args, "up") || slices.Contains(c.Args, "create"):
 		containers, err := h.resolve(ctx, c, project)
 		if err != nil {
 			return err
@@ -164,7 +164,7 @@ func (h *Host) Stream(ctx context.Context, c command.Command, yield func(string)
 		if i := slices.Index(c.Args, "--no-deps"); i >= 0 {
 			only = c.Args[i+1:]
 		}
-		return h.Engine.up(project, containers, only, yield)
+		return h.Engine.up(project, containers, only, slices.Contains(c.Args, "up"), yield)
 	}
 	return nil
 }
@@ -177,7 +177,7 @@ func isRestic(c command.Command) bool {
 
 // resolve reads the files of a project like Docker Compose does.
 func (h *Host) resolve(ctx context.Context, c command.Command, project string) ([]*Container, error) {
-	c.Args = append(slices.Clone(c.Args[:slices.Index(c.Args, "up")]), "config", "--format", "json")
+	c.Args = append(slices.Clone(c.Args[:slices.IndexFunc(c.Args, func(arg string) bool { return arg == "up" || arg == "create" })]), "config", "--format", "json")
 	data, err := command.Host{}.Output(ctx, c)
 	if err != nil {
 		return nil, err
