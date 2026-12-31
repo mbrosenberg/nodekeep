@@ -39,6 +39,7 @@ The software that **Add app → A known app** offers is in [`internal/agent/temp
 | `where` | Where to enter the values of the single sign-on, if the Compose file cannot have them |
 | `limits` | What does not work, in one sentence. The page shows it before the start |
 | `first` | What to do in the app first. The page shows it after the start |
+| `postgres` | The highest major version of PostgreSQL that the app supports, such as `18`. Nodekeep offers no newer one |
 
 Only software that stays inside its containers fits: no access to Docker, no network of the node, and no special rights. The images have to exist for arm64 and amd64. `make test` checks the files, and `make test-templates` asks the registries. CI does the latter every night. Start the app once for real before you open a pull request.
 
