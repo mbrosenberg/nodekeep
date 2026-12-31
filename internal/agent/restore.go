@@ -37,6 +37,15 @@ func (r restoration) has(volume apps.Volume) bool {
 	return slices.ContainsFunc(r.record.Volumes, func(v backup.Volume) bool { return v.Key == volume.Key })
 }
 
+// folders returns where the folders of the node in the backup are today.
+func (r restoration) folders() []string {
+	var folders []string
+	for _, folder := range r.record.Folders {
+		folders = append(folders, r.definition.Placement.Now(r.record.Placement.Named(folder)))
+	}
+	return folders
+}
+
 // usedByOthers returns the volumes in a backup that do not belong to the app itself, and that
 // other containers use right now. Their data must not change under them.
 func (s *service) usedByOthers(ctx context.Context, r restoration) ([]string, error) {
@@ -82,7 +91,12 @@ func (s *service) copiesOf(ctx context.Context, r restoration, run *change.Run) 
 		if !volume.External { // Compose has to know it as its own.
 			labels = map[string]string{"com.docker.compose.project": r.name, "com.docker.compose.volume": volume.Key}
 		}
-		if err := s.Docker.EnsureVolume(ctx, volume.Name, labels); err != nil {
+		if volume.Folder != "" {
+			if err := s.System.MakeFolder(volume.Folder); err != nil {
+				return nil, err
+			}
+		}
+		if err := s.Docker.EnsureVolume(ctx, volume.Name, volume.Folder, labels); err != nil {
 			return nil, err
 		}
 		found, err := s.Docker.Volume(ctx, volume.Name)
@@ -94,9 +108,9 @@ func (s *service) copiesOf(ctx context.Context, r restoration, run *change.Run) 
 		}
 		copies = append(copies, backup.Copy{From: r.record.Volumes[i].Folder, To: found.Folder})
 	}
-	for _, folder := range r.record.Folders {
+	for i, folder := range r.folders() {
 		// Other apps can have files there too.
-		copies = append(copies, backup.Copy{From: folder, To: folder, More: true})
+		copies = append(copies, backup.Copy{From: r.record.Folders[i], To: folder, More: true})
 	}
 	return copies, nil
 }
@@ -258,7 +272,7 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 		}
 	} else {
 		// What the backup replaces has to be in the new one, also if the user usually leaves it out.
-		replaced := slices.Clone(r.record.Folders)
+		replaced := r.folders()
 		for _, volume := range r.definition.Volumes {
 			if r.has(volume) {
 				replaced = append(replaced, volume.Name)
@@ -341,7 +355,7 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 			folders = append(folders, item.To)
 		}
 		return s.Backups.Restore(ctx, r.id, copies, run)
-	}, UndoTimeout: backup.Timeout, Undo: func(ctx context.Context, run *change.Run) (err error) {
+	}, UndoTimeout: backup.CopyTimeout, Undo: func(ctx context.Context, run *change.Run) (err error) {
 		if safety == "" {
 			return nil
 		}
