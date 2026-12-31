@@ -1,13 +1,10 @@
 package mirror
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"maps"
 	"os"
 	"slices"
-	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -15,11 +12,11 @@ import (
 // Compare returns a [DifferentError] if anything in the copy is not like the original. It reads the
 // content of all files that have changed since Trusted, and everything else about all of them.
 func (m Mirror) Compare(ctx context.Context) error {
-	from, err := open(m.From, m.From, "")
+	from, err := openBelow(m.FromTop, m.From)
 	if err != nil {
 		return err
 	}
-	to, err := open(m.To, m.To, "")
+	to, err := openBelow(m.ToTop, m.To)
 	if err != nil {
 		return errors.Join(err, from.Close())
 	}
@@ -123,12 +120,9 @@ func (c *comparer) entry(ctx context.Context, from, to folder, name string) erro
 
 func (c *comparer) metadata(from, to folder, name string, status, there unix.Stat_t) error {
 	different := func(what string) error { return &DifferentError{from.shown(name), what} }
+
 	one, two := inodeOf(status), inodeOf(there)
 	switch directory := kindOf(status) == unix.S_IFDIR; {
-	case status.Uid != there.Uid || status.Gid != there.Gid:
-		return different("another owner")
-	case status.Mode != there.Mode || status.Rdev != there.Rdev:
-		return different("other rights")
 	case !directory && status.Size != there.Size:
 		return different("another size")
 	case !sameTime(status.Mtim, there.Mtim):
@@ -142,22 +136,15 @@ func (c *comparer) metadata(from, to folder, name string, status, there unix.Sta
 		}
 		c.there[one], c.back[two] = two, one
 	}
-	wanted, err := attributes(from.at(name))
-	if err != nil {
-		return readError{err}
+	what, err := metadataDifference(from, to, name, status, there)
+	if err == nil && what != "" {
+		err = different(what)
 	}
-	now, err := attributes(to.at(name))
-	if err != nil {
-		return err
-	}
-	if !maps.EqualFunc(wanted, now, bytes.Equal) {
-		return different("other attributes")
-	}
-	return nil
+	return err
 }
 
 func (c *comparer) file(ctx context.Context, from, to folder, name string, status unix.Stat_t) error {
-	if time.Unix(status.Ctim.Unix()).Before(c.Trusted) {
+	if c.trusts(status) {
 		c.done(weight(status))
 		return nil
 	}

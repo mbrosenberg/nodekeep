@@ -28,20 +28,23 @@ const (
 // it reads again from the disk. An error of the original is an [UnreadableError] with all files
 // that it is about, and everything else is copied then.
 func (m Mirror) Sync(ctx context.Context) (written uint64, err error) {
-	from, err := open(m.From, m.From, "")
+	from, err := openBelow(m.FromTop, m.From)
 	if err != nil {
 		return 0, err
 	}
-	if err := os.Mkdir(m.To, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
-		return 0, errors.Join(err, from.Close())
-	}
-	to, err := open(m.To, m.To, "")
+	to, err := m.makeCopy()
 	if err != nil {
 		return 0, errors.Join(err, from.Close())
 	}
 	defer to.Close()
+	var base folder
+	if m.Base != "" {
+		if base, err = openBelow(m.ToTop, m.Base); err != nil {
+			return 0, errors.Join(err, from.Close())
+		}
+	}
 	s := syncer{Mirror: m, top: to, links: map[inode]string{}, claimed: map[inode]inode{}, seed: maphash.MakeSeed(), buffer: make([]byte, piece), other: make([]byte, piece)}
-	if err := s.folder(ctx, from, to); err != nil {
+	if err := s.folder(ctx, from, to, base); err != nil {
 		return s.written, err
 	}
 	if err := s.check(ctx); err != nil {
@@ -53,11 +56,34 @@ func (m Mirror) Sync(ctx context.Context) (written uint64, err error) {
 	return s.written, nil
 }
 
+// makeCopy opens the folder for the copy. If it is not there, it makes an empty one.
+func (m Mirror) makeCopy() (folder, error) {
+	if m.To == m.ToTop {
+		return open(m.To, m.To, "")
+	}
+	around := filepath.Dir(m.To)
+	top := m.ToTop
+	if top == "" {
+		top = around
+	}
+	parent, err := openBelow(top, around)
+	if err != nil {
+		return folder{}, err
+	}
+	defer parent.Close()
+	if err := os.Mkdir(parent.at(filepath.Base(m.To)), 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return folder{}, err
+	}
+	to, err := parent.enter(filepath.Base(m.To))
+	to.relative = ""
+	return to, err
+}
+
 type syncer struct {
 	Mirror
 	top folder
 	// links are where the copies of files with several names are, and claimed which file of the
-	// original has a file of the copy.
+	// original has a file of the copy, if that file has several names.
 	links   map[inode]string
 	claimed map[inode]inode
 
@@ -104,9 +130,11 @@ func (s *syncer) note(name string, err error) error {
 	return &s.unreadable
 }
 
-// folder makes one folder like the other, and closes the original.
-func (s *syncer) folder(ctx context.Context, from, to folder) error {
+// folder makes one folder like the other. It closes the original and the older copy, which there
+// may not be.
+func (s *syncer) folder(ctx context.Context, from, to, base folder) error {
 	defer from.Close()
+	defer base.Close()
 	var status unix.Stat_t
 	if err := unix.Fstat(int(from.Fd()), &status); err != nil {
 		return readError{err}
@@ -132,14 +160,14 @@ func (s *syncer) folder(ctx context.Context, from, to folder) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := s.note(from.shown(name), s.entry(ctx, from, to, name)); err != nil {
+		if err := s.note(from.shown(name), s.entry(ctx, from, to, base, name)); err != nil {
 			return err
 		}
 	}
-	return setMetadata(from.at("."), to.at("."), status)
+	return setMetadata(from, ".", to.File, status)
 }
 
-func (s *syncer) entry(ctx context.Context, from, to folder, name string) error {
+func (s *syncer) entry(ctx context.Context, from, to, base folder, name string) error {
 	status, err := from.stat(name)
 	if err != nil {
 		return readError{err}
@@ -170,7 +198,11 @@ func (s *syncer) entry(ctx context.Context, from, to folder, name string) error 
 			return errors.Join(err, inner.Close())
 		}
 		defer target.Close()
-		return s.folder(ctx, inner, target)
+		var old folder
+		if base.File != nil {
+			old, _ = base.enter(name) // The older copy does not need to have it.
+		}
+		return s.folder(ctx, inner, target, old)
 	}
 	relative := filepath.Join(to.relative, name)
 	if status.Nlink > 1 {
@@ -179,7 +211,7 @@ func (s *syncer) entry(ctx context.Context, from, to folder, name string) error 
 		}
 	}
 	if exists && there.Nlink > 1 {
-		if owner, ok := s.claimed[inodeOf(there)]; status.Nlink == 1 || ok && owner != inodeOf(status) {
+		if owner, ok := s.claimed[inodeOf(there)]; ok && owner != inodeOf(status) {
 			// It belongs to other names of the copy, but not to those of the original.
 			if err := os.Remove(to.at(name)); err != nil {
 				return err
@@ -188,35 +220,42 @@ func (s *syncer) entry(ctx context.Context, from, to folder, name string) error 
 		}
 	}
 	if kindOf(status) == unix.S_IFREG {
-		err = s.file(ctx, from, to, name, status, there, exists)
+		err = s.file(ctx, from, to, base, name, exists)
 	} else {
 		err = special(from, to, name, status, exists)
 	}
-	if err != nil || status.Nlink == 1 {
+	if err != nil {
 		return err
 	}
 	if there, err = to.stat(name); err != nil {
 		return err
 	}
-	s.links[inodeOf(status)], s.claimed[inodeOf(there)] = relative, inodeOf(status)
+	if status.Nlink > 1 {
+		s.links[inodeOf(status)] = relative
+	}
+	if there.Nlink > 1 || status.Nlink > 1 {
+		s.claimed[inodeOf(there)] = inodeOf(status)
+	}
 	return nil
 }
 
 // link gives a file of the copy another name.
 func (s *syncer) link(first string, to folder, name string, there unix.Stat_t, exists bool) error {
-	target, err := s.top.stat(first)
-	if err != nil {
-		return err
-	}
-	if exists && inodeOf(there) == inodeOf(target) {
-		return nil
-	}
-	if exists {
-		if err := os.Remove(to.at(name)); err != nil {
+	return s.top.reach(first, func(parent folder, entry string) error {
+		target, err := parent.stat(entry)
+		if err != nil {
 			return err
 		}
-	}
-	return os.Link(s.top.at(first), to.at(name))
+		if exists && inodeOf(there) == inodeOf(target) {
+			return nil
+		}
+		if exists {
+			if err := os.Remove(to.at(name)); err != nil {
+				return err
+			}
+		}
+		return os.Link(parent.at(entry), to.at(name))
+	})
 }
 
 // special copies what is neither a file nor a folder.
@@ -227,7 +266,7 @@ func special(from, to folder, name string, status unix.Stat_t, exists bool) erro
 				return fmt.Errorf("make %s: %w", to.shown(name), err)
 			}
 		}
-		return setMetadata(from.at(name), to.at(name), status)
+		return setMetadataOf(from, to, name, status)
 	}
 	leads, err := os.Readlink(from.at(name))
 	if err != nil {
@@ -246,16 +285,31 @@ func special(from, to folder, name string, status unix.Stat_t, exists bool) erro
 			return err
 		}
 	}
-	return setMetadata(from.at(name), to.at(name), status)
+	return setMetadataOf(from, to, name, status)
 }
 
-func (s *syncer) file(ctx context.Context, from, to folder, name string, status, there unix.Stat_t, exists bool) error {
+func setMetadataOf(from, to folder, name string, status unix.Stat_t) error {
+	copied, err := to.hold(name)
+	if err != nil {
+		return err
+	}
+	defer copied.Close()
+	return setMetadata(from, name, copied, status)
+}
+
+// trusts reports whether the size and the time tell enough about a file of the original.
+func (m Mirror) trusts(status unix.Stat_t) bool {
+	return time.Unix(status.Ctim.Unix()).Before(m.Trusted)
+}
+
+func (s *syncer) file(ctx context.Context, from, to, base folder, name string, exists bool) error {
 	source, err := from.open(name)
 	if err != nil {
 		return readError{err}
 	}
 	defer source.Close()
 	// It can be another one than a moment ago.
+	var status unix.Stat_t
 	if err := unix.Fstat(int(source.Fd()), &status); err != nil {
 		return readError{err}
 	}
@@ -263,18 +317,14 @@ func (s *syncer) file(ctx context.Context, from, to folder, name string, status,
 		return fs.ErrNotExist
 	}
 	if exists {
-		same := status.Size == there.Size && sameTime(status.Mtim, there.Mtim)
-		if same && !time.Unix(status.Ctim.Unix()).Before(s.Trusted) {
-			if same, err = s.sameContent(ctx, source, to, name); err != nil {
-				return err
-			}
-		} else if same {
-			s.done(weight(status))
-		}
-		if same {
-			return setMetadata(from.at(name), to.at(name), status)
+		if kept, err := s.keep(ctx, source, from, to, name, status); err != nil || kept {
+			return err
 		}
 		if err := os.Remove(to.at(name)); err != nil {
+			return err
+		}
+	} else if base.File != nil {
+		if linked, err := s.linkBase(ctx, source, from, to, base, name, status); err != nil || linked {
 			return err
 		}
 	}
@@ -283,11 +333,14 @@ func (s *syncer) file(ctx context.Context, from, to folder, name string, status,
 		return err
 	}
 	copied, err := s.content(ctx, source, target, status.Size)
+	if err == nil {
+		err = setMetadata(from, name, target, status)
+	}
 	if err := errors.Join(err, target.Close()); err != nil {
 		return err
 	}
-	if err := setMetadata(from.at(name), to.at(name), status); err != nil {
-		return err
+	if s.Compared && !s.trusts(status) {
+		return nil
 	}
 	copied.relative = filepath.Join(to.relative, name)
 	s.batch = append(s.batch, copied)
@@ -295,6 +348,61 @@ func (s *syncer) file(ctx context.Context, from, to folder, name string, status,
 		return nil
 	}
 	return s.check(ctx)
+}
+
+// keep leaves a file of the copy in its place if it still has the content of the original.
+func (s *syncer) keep(ctx context.Context, source *os.File, from, to folder, name string, status unix.Stat_t) (bool, error) {
+	same, there, err := s.same(ctx, source, to, name, status)
+	if err != nil || !same {
+		return false, err
+	}
+	if s.Base != "" && there.Nlink > 1 {
+		// It may be a file of the older copy too, which has to stay as it is.
+		return sameMetadata(from, to, name, status, there)
+	}
+	return true, setMetadataOf(from, to, name, status)
+}
+
+// linkBase takes a file from the older copy if nothing about it has changed.
+func (s *syncer) linkBase(ctx context.Context, source *os.File, from, to, base folder, name string, status unix.Stat_t) (bool, error) {
+	there, err := base.stat(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	if owner, ok := s.claimed[inodeOf(there)]; kindOf(there) != unix.S_IFREG || ok && owner != inodeOf(status) {
+		return false, nil
+	}
+	if same, err := sameMetadata(from, base, name, status, there); err != nil || !same {
+		return false, err
+	}
+	if same, _, err := s.same(ctx, source, base, name, status); err != nil || !same {
+		return false, err
+	}
+	return os.Link(base.at(name), to.at(name)) == nil, nil // Not every file system can do this.
+}
+
+// same reports whether a file in the folder of a copy has the content of the original.
+func (s *syncer) same(ctx context.Context, source *os.File, dir folder, name string, status unix.Stat_t) (bool, unix.Stat_t, error) {
+	target, err := dir.open(name)
+	if err != nil {
+		return false, unix.Stat_t{}, err
+	}
+	defer target.Close()
+	var there unix.Stat_t
+	if err := unix.Fstat(int(target.Fd()), &there); err != nil {
+		return false, there, err
+	}
+	if status.Size != there.Size || !sameTime(status.Mtim, there.Mtim) {
+		return false, there, nil
+	}
+	if s.trusts(status) {
+		s.done(weight(status))
+		return true, there, nil
+	}
+	same, err := s.equal(ctx, source, target, s.buffer, s.other)
+	return same, there, err
 }
 
 func (f folder) open(entry string) (*os.File, error) { return f.openFile(entry, unix.O_RDONLY, 0) }
@@ -383,12 +491,14 @@ func (s *syncer) check(ctx context.Context) error {
 		return err
 	}
 	for _, copied := range s.batch {
-		file, err := s.top.open(copied.relative)
+		err := s.top.reach(copied.relative, func(parent folder, entry string) error {
+			file, err := parent.open(entry)
+			if err != nil {
+				return err
+			}
+			return errors.Join(s.checkFile(ctx, file, copied), file.Close())
+		})
 		if err != nil {
-			return err
-		}
-		err = s.checkFile(ctx, file, copied)
-		if err := errors.Join(err, file.Close()); err != nil {
 			return err
 		}
 	}
@@ -421,16 +531,6 @@ func (s *syncer) checkFile(ctx context.Context, file *os.File, copied writtenFil
 
 // forget lets the kernel read a file from the disk again.
 func forget(file *os.File) { _ = unix.Fadvise(int(file.Fd()), 0, 0, unix.FADV_DONTNEED) }
-
-// sameContent compares a file with its copy, byte by byte.
-func (s *syncer) sameContent(ctx context.Context, source *os.File, to folder, name string) (bool, error) {
-	target, err := to.open(name)
-	if err != nil {
-		return false, err
-	}
-	defer target.Close()
-	return s.equal(ctx, source, target, s.buffer, s.other)
-}
 
 // equal reports whether two files have the same content. Holes are like zeros.
 func (m Mirror) equal(ctx context.Context, source, target *os.File, one, two []byte) (bool, error) {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"hash/maphash"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -275,4 +276,129 @@ func TestSyncEnds(t *testing.T) {
 		t.Error(err)
 	}
 	must(t, Flush(m.To), m.Compare(t.Context()))
+}
+
+func inodeAt(t *testing.T, name string) uint64 {
+	t.Helper()
+	info, err := os.Lstat(name)
+	must(t, err)
+	return info.Sys().(*syscall.Stat_t).Ino
+}
+
+func TestSyncTakesWhatIsTheSameFromAnOlderCopy(t *testing.T) {
+	m := example(t)
+	older := m
+	older.both(t)
+	m.Base, m.To = m.To, m.To+"-new"
+	before := Mirror{From: m.Base, To: m.Base + "-untouched"}
+	before.both(t)
+	write(t, m.From+"/a/one.txt", "ONE") // It has another name too.
+	must(t, os.Chmod(m.From+"/sparse", 0o600), os.Remove(m.From+"/a/empty"), os.Mkdir(m.From+"/a/empty", 0o755))
+	write(t, m.From+"/late.txt", "late")
+	m.Trusted = time.Now().Add(-time.Hour)
+	m.both(t)
+	if inodeAt(t, m.To+"/a/b/two.txt") != inodeAt(t, m.Base+"/a/b/two.txt") {
+		t.Error("copied a file that is in the older copy")
+	}
+	// What changes after that is not a change of the older copy.
+	must(t, os.Chmod(m.From+"/a/b/two.txt", 0o600), unix.Setxattr(m.From+"/run.sh", "user.color", []byte("red"), 0),
+		os.Chtimes(m.From+"/list.txt", time.Now(), time.Now()), os.WriteFile(m.From+"/a/one.txt", []byte("two"), 0o644))
+	m.both(t)
+	m.both(t)
+	must(t, before.Compare(t.Context()))
+}
+
+// TestSyncSeparatesFilesOfAnOlderCopy has one file with two names there, and two files here.
+func TestSyncSeparatesFilesOfAnOlderCopy(t *testing.T) {
+	m := example(t)
+	m.both(t)
+	m.Base, m.To = m.To, m.To+"-new"
+	must(t, keepingTime(m.From, func(from string) error { return separate(from + "/again.txt") }))
+	m.both(t)
+}
+
+// TestNoLinkLeadsAway has a link on the way to the copy and to the original.
+func TestNoLinkLeadsAway(t *testing.T) {
+	m := example(t)
+	disk, others := t.TempDir(), t.TempDir()
+	must(t, os.Symlink(others, disk+"/kept"), os.Mkdir(others+"/photos", 0o755))
+	write(t, others+"/photos/theirs", "theirs")
+	m.To, m.ToTop = disk+"/kept/photos", disk
+	if _, err := m.Sync(t.Context()); err == nil {
+		t.Error("copied to where a link leads")
+	}
+	if err := m.Compare(t.Context()); err == nil || errors.As(err, new(*DifferentError)) {
+		t.Errorf("the comparison gives %v", err)
+	}
+	if left, err := os.ReadDir(others + "/photos"); err != nil || len(left) != 1 {
+		t.Errorf("the others have %v (%v)", left, err)
+	}
+	m = Mirror{From: disk + "/kept/photos", FromTop: disk, To: t.TempDir() + "/copy"}
+	if _, err := m.Sync(t.Context()); err == nil {
+		t.Error("copied from where a link leads")
+	}
+	real := example(t)
+	must(t, os.MkdirAll(disk+"/new/deep", 0o755))
+	real.To, real.ToTop, real.FromTop = disk+"/new/deep/photos", disk, filepath.Dir(real.From)
+	real.both(t)
+	must(t, real.Compare(t.Context()))
+}
+
+// TestMetadataStaysWithTheCopy replaces a copy with a link before it gets its owner and its rights.
+func TestMetadataStaysWithTheCopy(t *testing.T) {
+	top := t.TempDir()
+	write(t, top+"/from", "from")
+	write(t, top+"/copy", "copy")
+	write(t, top+"/theirs", "theirs")
+	must(t, os.Chmod(top+"/from", 0o777), unix.Setxattr(top+"/from", "user.color", []byte("red"), 0))
+	dir, err := open(top, top, "")
+	must(t, err)
+	defer dir.Close()
+	status, err := dir.stat("from")
+	must(t, err)
+	copied, err := dir.hold("copy")
+	must(t, err)
+	defer copied.Close()
+	must(t, os.Rename(top+"/copy", top+"/moved"), os.Symlink("theirs", top+"/copy"))
+	must(t, setMetadata(dir, "from", copied, status))
+	if info, err := os.Stat(top + "/theirs"); err != nil || info.Mode().Perm() != 0o644 {
+		t.Errorf("the file of the others has %v (%v)", info.Mode(), err)
+	}
+	if info, err := os.Stat(top + "/moved"); err != nil || info.Mode().Perm() != 0o777 {
+		t.Errorf("the copy has %v (%v)", info.Mode(), err)
+	}
+	if err := setMetadataOf(dir, dir, "copy", status); err == nil {
+		t.Error("gave a link the rights of a file")
+	}
+}
+
+// TestComparedReadsWhatTheComparisonDoesNot moves an old file while nothing else changes, so that
+// only its folder is new.
+func TestComparedReadsWhatTheComparisonDoesNot(t *testing.T) {
+	m := example(t)
+	m.both(t)
+	must(t, os.Rename(m.From+"/a", m.From+"/z"))
+	m.Trusted, m.Compared = time.Now().Add(time.Hour), true
+	from, to, s := syncerOf(t, m)
+	must(t, s.folder(t.Context(), from, to, folder{}))
+	if len(s.batch) == 0 {
+		t.Error("nobody reads the copies of the files in it")
+	}
+	m.Trusted = time.Time{}
+	must(t, os.RemoveAll(m.To), os.Mkdir(m.To, 0o755))
+	from, to, s = syncerOf(t, m)
+	must(t, s.folder(t.Context(), from, to, folder{}))
+	if len(s.batch) != 0 {
+		t.Errorf("%d files are read twice", len(s.batch))
+	}
+}
+
+func syncerOf(t *testing.T, m Mirror) (from, to folder, s *syncer) {
+	t.Helper()
+	from, err := openBelow("", m.From)
+	must(t, err)
+	to, err = m.makeCopy()
+	must(t, err)
+	t.Cleanup(func() { _ = to.Close() })
+	return from, to, &syncer{Mirror: m, top: to, links: map[inode]string{}, claimed: map[inode]inode{}, seed: maphash.MakeSeed(), buffer: make([]byte, piece), other: make([]byte, piece)}
 }

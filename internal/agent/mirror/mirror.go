@@ -25,6 +25,12 @@ const maxUnreadable = 10
 // Mirror is a folder and its copy.
 type Mirror struct {
 	From, To string
+	// FromTop and ToTop are folders around them that nobody else can replace, such as the top of a
+	// disk. No link below them is followed, because whoever has had the disk can have put it there.
+	FromTop, ToTop string
+	// Base is an older copy on the disk of To, or empty. What has not changed since becomes another
+	// name of its files, and takes neither time nor space. The older copy itself stays as it is.
+	Base string
 	// Except are names directly in From that are no part of it, and that the copy keeps too.
 	Except []string
 	// Trusted is until when a file counts as unchanged if its size and its time are the same. One
@@ -32,6 +38,9 @@ type Mirror struct {
 	Trusted time.Time
 	// Live tells that somebody changes the original meanwhile, so that files may come and go.
 	Live bool
+	// Compared tells that a comparison comes next, which reads all that is new. So the copy does not
+	// read it too.
+	Compared bool
 	// Progress is called with how many bytes are done since the last call. It may be nil.
 	Progress func(bytes uint64)
 	// Read reads a part of a file of the original. It is nil except in tests, which have disks that
@@ -95,6 +104,57 @@ func open(name, shown, relative string) (folder, error) {
 		return folder{}, &fs.PathError{Op: "open", Path: shown, Err: err}
 	}
 	return folder{os.NewFile(uintptr(fd), shown), shown, relative}, nil
+}
+
+// openBelow opens a folder step by step from the one at the top, so that no link leads away from it.
+func openBelow(top, name string) (folder, error) {
+	if top == "" {
+		return open(name, name, "")
+	}
+	at, err := open(top, top, "")
+	if err != nil {
+		return folder{}, err
+	}
+	relative, err := filepath.Rel(top, name)
+	if err != nil || !filepath.IsLocal(relative) {
+		return folder{}, errors.Join(fmt.Errorf("%s is not in %s", name, top), at.Close())
+	}
+	found := folder{}
+	err = at.reach(filepath.Join(relative, "."), func(parent folder, entry string) (err error) {
+		found, err = parent.enter(entry)
+		return err
+	})
+	found.relative = ""
+	return found, errors.Join(err, at.Close())
+}
+
+// reach does something with the folder around an entry that is somewhere below this one.
+func (f folder) reach(relative string, do func(parent folder, entry string) error) error {
+	parts, at := strings.Split(filepath.Clean(relative), "/"), f
+	for _, part := range parts[:len(parts)-1] {
+		inner, err := at.enter(part)
+		if at.File != f.File {
+			_ = at.Close()
+		}
+		if err != nil {
+			return err
+		}
+		at = inner
+	}
+	if at.File != f.File {
+		defer at.Close()
+	}
+	return do(at, parts[len(parts)-1])
+}
+
+// hold opens an entry only to know which one it is. Whatever takes its name after that, the path of
+// what is open leads to this one. It neither follows a link nor waits for the other end of a pipe.
+func (f folder) hold(entry string) (*os.File, error) {
+	fd, err := unix.Open(f.at(entry), unix.O_PATH|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, &fs.PathError{Op: "open", Path: f.shown(entry), Err: err}
+	}
+	return os.NewFile(uintptr(fd), f.shown(entry)), nil
 }
 
 // at returns the path of an entry for the kernel. It stays short in a deep folder.
