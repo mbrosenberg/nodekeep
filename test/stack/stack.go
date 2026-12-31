@@ -97,7 +97,10 @@ func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err er
 	if err := addVolumes(s.Engine); err != nil {
 		return nil, err
 	}
-	s.Host = &fake.Host{Engine: s.Engine, Tailscale: s.VPN, Root: filepath.Join(dir, "node")}
+	s.Host = &fake.Host{
+		Engine: s.Engine, Tailscale: s.VPN, Root: filepath.Join(dir, "node"),
+		Space: map[string]hostinfo.Filesystem{"/": {Total: 237 << 30, Available: 142 << 30}},
+	}
 	if err := s.Host.MakeNode(); err != nil {
 		return nil, err
 	}
@@ -159,7 +162,7 @@ func (s *Stack) startAgent(ctx context.Context, first bool, watch func(event str
 	}
 	db := s.Store
 	life.stop = append(life.stop, func() { _ = db.Close() }, end)
-	bus, node := &events.Bus{}, &system.System{Runner: host, Root: s.Host.Root}
+	bus, node := &events.Bus{}, &system.System{Runner: host, Root: s.Host.Root, Statfs: s.Host.Statfs}
 	changes, err := change.NewEngine(ctx, s.Store, bus, node.Boot())
 	if err != nil {
 		return err
@@ -215,8 +218,9 @@ func (s *Stack) startAgent(ctx context.Context, first bool, watch func(event str
 		Version: runs, Allowlist: allowlist, Store: s.Store, Events: bus, Changes: changes,
 		Docker: engine, Host: collector, Platform: services, Apps: hosted, Metrics: recorder, Backups: backups,
 		Packages: packages, Hardening: &hardening.Node{Root: s.Host.Root, Runner: host, Packages: packages}, Trial: trial,
-		Firewall: &firewall.Firewall{File: filepath.Join(dir, "firewall.nft"), Runner: host, Root: s.Host.Root, Bridges: engine.Bridges},
-		Names:    known, Outgoing: &outgoing.Log{File: filepath.Join(dir, "outgoing.json")},
+		StrainTime: 10 * time.Minute, // The memory is that of this computer, which may be short of it for a moment.
+		Firewall:   &firewall.Firewall{File: filepath.Join(dir, "firewall.nft"), Runner: host, Root: s.Host.Root, Bridges: engine.Bridges},
+		Names:      known, Outgoing: &outgoing.Log{File: filepath.Join(dir, "outgoing.json")},
 		Scanner:  scanner,
 		Signed:   &signature.Checker{Registry: hosted.Registry, Verifier: fake.Verifier},
 		VPN:      tailscale,

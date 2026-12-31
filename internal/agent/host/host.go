@@ -30,8 +30,6 @@ type Status struct {
 	CPUPercent float64
 	Memory     Memory
 	Root       Filesystem
-	// Temperature of the processor in degrees Celsius, or nil without a sensor.
-	Temperature *float64
 }
 
 // Memory describes physical memory and swap, in bytes.
@@ -62,9 +60,10 @@ type Collector struct {
 }
 
 // NewCollector returns a collector for the local host.
-func NewCollector() *Collector {
-	return &Collector{files: os.DirFS("/"), statfs: Statfs}
-}
+func NewCollector() *Collector { return At("/") }
+
+// At returns a collector for the host whose files are in a folder.
+func At(root string) *Collector { return &Collector{files: os.DirFS(root), statfs: Statfs} }
 
 // Collect takes a snapshot. CPU usage covers the time since the previous call.
 // The first call, and the first one after a break, blocks briefly to measure one
@@ -78,20 +77,11 @@ func (c *Collector) Collect(ctx context.Context) (Status, error) {
 	if status.Memory, err = c.Memory(); err != nil {
 		return Status{}, err
 	}
-	if status.Root, err = c.Disk(); err != nil {
+	if status.Root, err = c.statfs("/"); err != nil {
 		return Status{}, fmt.Errorf("inspect root filesystem: %w", err)
-	}
-	if text, err := c.line("sys/class/thermal/thermal_zone0/temp"); err == nil {
-		if value, err := strconv.ParseFloat(text, 64); err == nil {
-			value /= 1000
-			status.Temperature = &value
-		}
 	}
 	return status, nil
 }
-
-// Disk returns the space of the root filesystem.
-func (c *Collector) Disk() (Filesystem, error) { return c.statfs("/") }
 
 // Kernel returns the version of the kernel that runs, such as "6.12.57+deb13-arm64".
 func (c *Collector) Kernel() (string, error) { return c.line("proc/sys/kernel/osrelease") }

@@ -96,6 +96,35 @@ enum ServiceState {
   SERVICE_STATE_FAILED = 4;
 }
 
+message GetHealthRequest {}
+
+message GetHealthResponse {
+  // The worst ones first.
+  repeated HealthProblem problems = 1;
+}
+
+// HealthProblem is something that is wrong with the node itself for as long as it is there.
+message HealthProblem {
+  HealthProblemKind kind = 1;
+  // Such as "The disk “Media” is about to fail".
+  string title = 2;
+  string text = 3;
+  // What it is about: the services, or the path of the file system. Empty for the others.
+  repeated string subjects = 4;
+}
+
+enum HealthProblemKind {
+  HEALTH_PROBLEM_KIND_UNSPECIFIED = 0;
+  HEALTH_PROBLEM_KIND_DISK_FAILS = 1;
+  // It has new damaged sectors, or is nearly worn out.
+  HEALTH_PROBLEM_KIND_DISK_WEAK = 2;
+  HEALTH_PROBLEM_KIND_DISK_FULL = 3;
+  HEALTH_PROBLEM_KIND_MEMORY = 4;
+  HEALTH_PROBLEM_KIND_HEAT = 5;
+  HEALTH_PROBLEM_KIND_POWER = 6;
+  HEALTH_PROBLEM_KIND_SERVICES = 7;
+}
+
 message GetStorageRequest {}
 
 message GetStorageResponse {
@@ -116,6 +145,12 @@ message Disk {
   // How much of its life is used. Absent if the disk does not say it.
   optional int32 worn_percent = 6;
   optional int32 temperature_celsius = 7;
+  // How many sectors cannot be read any more, or were replaced. Absent if the disk does not say it.
+  optional uint64 damaged_sectors = 8;
+  // Why somebody should replace it. Empty if there is no reason.
+  string problem = 9;
+  // When the disk has said how it is. A disk that sleeps is not asked.
+  google.protobuf.Timestamp health_time = 10;
 }
 
 message DiskMount {
@@ -130,6 +165,8 @@ enum DiskHealth {
   DISK_HEALTH_GOOD = 1;
   // It reports errors, or is about to fail.
   DISK_HEALTH_FAILING = 2;
+  // It still works, but has new damaged sectors, or is nearly worn out.
+  DISK_HEALTH_WEAK = 3;
 }
 
 message StorageUse {

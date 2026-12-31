@@ -17,6 +17,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/atomicfile"
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
+	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 )
 
 // System is the node.
@@ -24,6 +25,9 @@ type System struct {
 	Runner command.Runner
 	// Root is in front of all paths. It is empty except in tests.
 	Root string
+	// Statfs measures the file system of a path. It is nil except in tests, which have disks of
+	// their own.
+	Statfs func(path string) (host.Filesystem, error)
 	// StartTime is how long the network may take after a start of the node.
 	StartTime time.Duration
 }

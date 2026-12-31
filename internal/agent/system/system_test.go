@@ -380,7 +380,7 @@ func TestDisks(t *testing.T) {
 		{"name":"mmcblk0","type":"disk","size":500,"mountpoints":[null]},{"name":"mmcblk0boot0","type":"disk","size":5},{"name":"loop0","type":"loop","size":5},{"name":"zram0","type":"disk","size":5}]}`
 	s, _ := newSystem(t, map[string]string{"/sys/block/mmcblk0/device/life_time": "0x02 0x03\n"},
 		map[string]string{"lsblk": listed, "smartctl": `{"smart_status":{"passed":false},"endurance_used":{"current_percent":7}}`, "journalctl --disk-usage": "Archived and active journals take up 1.5G in the file system.\n"})
-	disks, err := s.Disks(t.Context())
+	disks, err := s.Disks(t.Context(), everyDisk)
 	if err != nil || len(disks) != 2 {
 		t.Fatalf("disks = %+v, %v", disks, err)
 	}

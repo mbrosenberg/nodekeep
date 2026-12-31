@@ -41,6 +41,10 @@ service NodekeepService {
   rpc GetLoad(GetLoadRequest) returns (GetLoadResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
+  // GetHealth returns what is wrong with the node itself.
+  rpc GetHealth(GetHealthRequest) returns (GetHealthResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // ListWorkloads returns the apps, the platform, and all other containers.
   rpc ListWorkloads(ListWorkloadsRequest) returns (ListWorkloadsResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;

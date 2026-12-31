@@ -3,7 +3,6 @@ package agent
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"maps"
 	"slices"
@@ -37,6 +36,7 @@ const (
 type messageKind struct{ name, title, text string }
 
 const (
+	aboutHardware = "hardware"
 	aboutJobs     = "jobs"
 	aboutPatches  = "patches"
 	aboutProblems = "problems"
@@ -45,10 +45,11 @@ const (
 )
 
 var messageKinds = []messageKind{
+	{aboutHardware, "Hardware", "A disk is about to fail, or wears out. The node stays above 80 °C for 10 minutes, or has no memory left. Its power supply is too weak. A system service has failed."},
+	{aboutDisk, "Storage", "Any disk is 90 % full, not only the one with Debian."},
 	{aboutProblems, "Problems", "An app or a container does not work for some minutes, or works again. Nodekeep cannot repair an app after an interruption. Docker does not answer. The backups are too old. A certificate or the sign-in of the VPN ends soon. Somebody has altered the history."},
 	{aboutJobs, "Failed jobs", "A backup, a scan, or a playbook has failed, or could not start."},
-	{aboutPatches, "Vulnerabilities", "The daily scan has found a new one that is critical or high, and there is a patch."},
-	{aboutDisk, "Storage", "The disk is nearly full."},
+	{aboutPatches, "Vulnerabilities", "A new one is critical or high and has a patch. Attacks on one of yours are known, also without a patch."},
 	{aboutRelease, "New versions of Nodekeep", "You can update it."},
 }
 
@@ -61,7 +62,10 @@ type told struct {
 	// Vulnerabilities are those of the scan at Scan.
 	Vulnerabilities []string  `json:"vulnerabilities,omitempty"`
 	Scan            time.Time `json:"scan,omitzero"`
-	Release         string    `json:"release,omitempty"`
+	// Attacked are those that have no patch although attacks on them are known.
+	Attacked []string `json:"attacked,omitempty"`
+	Release  string   `json:"release,omitempty"`
+	Kills    *kills   `json:"kills,omitempty"`
 }
 
 // lasting is what the user hears after a problem.
@@ -69,6 +73,10 @@ type lasting struct {
 	Kind string `json:"kind"`
 	// Over is the title of the message. Empty for none.
 	Over string `json:"over,omitempty"`
+	// Was says how it was, such as "It was above 80 °C", and Since is when that began. Both are
+	// empty if nobody needs to know how long it was so.
+	Was   string    `json:"was,omitempty"`
+	Since time.Time `json:"since,omitzero"`
 	// Of are the things that a problem is about if several can have the same one, and how old
 	// each of them is.
 	Of map[string]time.Time `json:"of,omitempty"`
@@ -86,6 +94,15 @@ func (l lasting) renewed(now map[string]time.Time) bool {
 		}
 	}
 	return some
+}
+
+// solved is the message that a problem is over since a time.
+func (l lasting) solved(at time.Time) messages.Message {
+	message := messages.Message{Title: l.Over}
+	if l.Was != "" && !l.Since.IsZero() {
+		message.Text = l.Was + " for " + text.Duration(at.Sub(l.Since)) + "."
+	}
+	return message
 }
 
 // news is something that the user does not know yet.
@@ -120,7 +137,7 @@ type watch struct {
 // WatchNode looks at how the node does, and tells the user what has happened since the last
 // time.
 func (s *service) WatchNode(ctx context.Context) error {
-	return errors.Join(s.checkAnswers(ctx), s.tellNews(ctx))
+	return errors.Join(s.checkAnswers(ctx), s.checkHealth(ctx), s.tellNews(ctx))
 }
 
 func (s *service) tellNews(ctx context.Context) error {
@@ -177,7 +194,7 @@ func (s *service) news(ctx context.Context, known *told) ([]news, error) {
 		return nil, err
 	}
 	var problems []error
-	for _, look := range []func(context.Context, *told) ([]news, error){s.failedJobs, s.newVulnerabilities, s.newRelease} {
+	for _, look := range []func(context.Context, *told) ([]news, error){s.failedJobs, s.newKills, s.newVulnerabilities, s.newRelease} {
 		more, err := look(ctx, known)
 		found, problems = append(found, more...), append(problems, err)
 	}
@@ -218,7 +235,8 @@ func (s *service) changedProblems(ctx context.Context, known *told) ([]news, err
 			}
 			continue
 		}
-		if time.Since(s.watch.since[key]) < s.HoldTime {
+		// What is wrong with the hardware has lasted for long enough already.
+		if item.Kind != aboutHardware && time.Since(s.watch.since[key]) < s.HoldTime {
 			continue
 		}
 		item.message.Urgent = true
@@ -237,7 +255,7 @@ func (s *service) changedProblems(ctx context.Context, known *told) ([]news, err
 			continue
 		}
 		before := known.Problems[key]
-		found = append(found, news{before.Kind, messages.Message{Title: before.Over}, before.Over == "" || ended(key), func() {
+		found = append(found, news{before.Kind, before.solved(s.watch.over[key]), before.Over == "" || ended(key), func() {
 			delete(known.Problems, key)
 			delete(s.watch.over, key)
 		}})
@@ -248,11 +266,13 @@ func (s *service) changedProblems(ctx context.Context, known *told) ([]news, err
 // problems returns the problems of now. unknown tells which others there may be as well, and
 // ended which ones are over only because what they are about is not there any more.
 func (s *service) problems(ctx context.Context, known *told) (found map[string]problem, unknown, ended func(key string) bool, err error) {
-	const engine, history, disk, backups, tunnel, certificate, container = "docker", "history", "disk", "backups", "vpn/", "certificate", "container/"
+	const engine, history, backups, tunnel, certificate, container = "docker", "history", "backups", "vpn/", "certificate", "container/"
 	found = map[string]problem{}
 	unsure, working := map[string]bool{}, map[string]bool{}
+	good := s.healthProblems(found, unsure)
+	maps.Copy(working, good)
 	unknown = func(key string) bool {
-		return unsure[key] || unsure[key[:strings.Index(key, "/")+1]] // The kind ends with the slash.
+		return !good[key] && (unsure[key] || unsure[key[:strings.Index(key, "/")+1]]) // The kind ends with the slash.
 	}
 	ended = func(key string) bool { return !working[key] }
 
@@ -260,16 +280,6 @@ func (s *service) problems(ctx context.Context, known *told) (found map[string]p
 		unsure[history] = true
 	} else if altered != nil {
 		found[history] = problem{lasting{Kind: aboutProblems}, messages.Message{Title: "Somebody has altered the history", Text: "Do not trust this node until you know why. " + text.Sentence(altered.Error()), Link: "/history"}}
-	}
-	if root, err := s.Host.Disk(); err != nil {
-		unsure[disk] = true
-	} else if root.Total > 0 {
-		used := 1 - float64(root.Available)/float64(root.Total)
-		if _, told := known.Problems[disk]; used >= nearlyFull || told && used >= diskEnough {
-			found[disk] = problem{lasting{Kind: aboutDisk}, messages.Message{
-				Title: "The disk is nearly full", Text: fmt.Sprintf("%s of %s are free. Clean up, or remove what nobody needs.", text.Size(root.Available), text.Size(root.Total)), Link: "/nodes/storage",
-			}}
-		}
 	}
 	if problems, err := s.vpnProblems(ctx); err != nil || s.Changes.Locked(vpnLock) { // Somebody may be renewing it.
 		unsure[tunnel] = true
@@ -396,7 +406,7 @@ func (s *service) failedJobs(ctx context.Context, known *told) ([]news, error) {
 }
 
 // newVulnerabilities returns what the last scan of everything has found, if there is a patch
-// for it.
+// for it, or if attacks on it are known.
 func (s *service) newVulnerabilities(ctx context.Context, known *told) ([]news, error) {
 	at, err := store.OptionalFact[time.Time](ctx, s.Store, factScan, "all")
 	if err != nil || at.IsZero() || at.Equal(known.Scan) {
@@ -406,31 +416,70 @@ func (s *service) newVulnerabilities(ctx context.Context, known *told) ([]news, 
 	if err != nil {
 		return nil, err
 	}
-	worst := map[string]scan.Finding{}
+	patched, attacked := map[string]scan.Finding{}, map[string]scan.Finding{}
 	for _, patch := range view.patches {
 		for _, finding := range patch.closes { // Without those that somebody has accepted.
-			if finding.Severity >= scan.High {
-				worst[finding.ID] = finding
+			if finding.Severity >= scan.High || view.threats[finding.ID].Exploited {
+				patched[finding.ID] = finding
 			}
 		}
 	}
-	all := slices.Sorted(maps.Keys(worst))
-	fresh := slices.DeleteFunc(slices.Clone(all), func(id string) bool { return slices.Contains(known.Vulnerabilities, id) })
+	places := map[string][]string{}
+	for _, target := range view.targets {
+		for finding := range view.open(target, target.report.Findings) {
+			if view.threats[finding.ID].Exploited && view.patchOf(target, finding) == nil {
+				attacked[finding.ID] = finding
+				places[finding.ID] = append(places[finding.ID], target.title)
+			}
+		}
+	}
+	// The other one notes that the scan is known, so it has to be the last one.
+	return []news{attackedNews(attacked, places, known), patchedNews(view, patched, known, at)}, nil
+}
+
+func patchedNews(view *securityView, patched map[string]scan.Finding, known *told, at time.Time) news {
+	all, fresh := unknownOf(patched, known.Vulnerabilities)
 	message := messages.Message{Link: "/security/cves"}
 	if len(fresh) > 0 {
-		slices.SortStableFunc(fresh, func(a, b string) int { return int(worst[b].Severity) - int(worst[a].Severity) })
 		message.Title = text.Count(len(fresh), "new vulnerability with a patch", "new vulnerabilities with a patch")
-		var lines []string
-		for _, id := range fresh[:min(len(fresh), maxNamed)] {
-			lines = append(lines, strings.TrimSpace(id+" "+worst[id].Title))
-			message.Urgent = message.Urgent || worst[id].Severity == scan.Critical || view.threats[id].Exploited
-		}
-		if more := len(fresh) - maxNamed; more > 0 {
-			lines = append(lines, "and "+text.Count(more, "other", "others"))
-		}
-		message.Text = strings.Join(lines, "\n")
+		message.Text = describe(fresh, func(id string) string { return patched[id].Title })
+		message.Urgent = slices.ContainsFunc(fresh, func(id string) bool { return patched[id].Severity == scan.Critical || view.threats[id].Exploited })
 	}
-	return []news{{aboutPatches, message, len(fresh) == 0, func() { known.Vulnerabilities, known.Scan = all, at }}}, nil
+	return news{aboutPatches, message, len(fresh) == 0, func() { known.Vulnerabilities, known.Scan = all, at }}
+}
+
+// attackedNews is about vulnerabilities that somebody uses already, and that nobody can close
+// yet. places are where they are.
+func attackedNews(attacked map[string]scan.Finding, places map[string][]string, known *told) news {
+	all, fresh := unknownOf(attacked, known.Attacked)
+	message := messages.Message{Link: "/security/cves", Urgent: true}
+	if len(fresh) > 0 {
+		message.Title = text.Count(len(fresh), "vulnerability is attacked, and has no patch yet", "vulnerabilities are attacked, and have no patch yet")
+		message.Text = describe(fresh, func(id string) string { return attacked[id].Title + " (" + text.List(unique(places[id])) + ")" }) +
+			"\nUntil there is a patch, stop what has it, or allow it only at home."
+	}
+	return news{aboutPatches, message, len(fresh) == 0, func() { known.Attacked = all }}
+}
+
+// unknownOf returns the IDs of some findings, and those that the user does not know, with the
+// worst ones first.
+func unknownOf(findings map[string]scan.Finding, known []string) (all, fresh []string) {
+	all = slices.Sorted(maps.Keys(findings))
+	fresh = slices.DeleteFunc(slices.Clone(all), func(id string) bool { return slices.Contains(known, id) })
+	slices.SortStableFunc(fresh, func(a, b string) int { return int(findings[b].Severity) - int(findings[a].Severity) })
+	return all, fresh
+}
+
+// describe names the first vulnerabilities, each one in a line of its own.
+func describe(ids []string, title func(id string) string) string {
+	var lines []string
+	for _, id := range ids[:min(len(ids), maxNamed)] {
+		lines = append(lines, strings.TrimSpace(id+" "+title(id)))
+	}
+	if more := len(ids) - maxNamed; more > 0 {
+		lines = append(lines, "and "+text.Count(more, "other", "others"))
+	}
+	return strings.Join(lines, "\n")
 }
 
 func (s *service) newRelease(ctx context.Context, known *told) ([]news, error) {
