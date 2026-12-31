@@ -3,6 +3,8 @@ syntax = "proto3";
 package nodekeep.v1;
 
 import "google/protobuf/timestamp.proto";
+import "nodekeep/v1/firewall.proto";
+import "nodekeep/v1/security.proto";
 
 option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
 
@@ -70,6 +72,8 @@ message ListServicesRequest {}
 message ListServicesResponse {
   // Those with a problem first, then those that run.
   repeated NodeService services = 1;
+  // Those that somebody has removed, and that RestoreService can still bring back. The latest first.
+  repeated RemovedService removed = 2;
 }
 
 // NodeService is a program that systemd keeps running.
@@ -86,6 +90,76 @@ message NodeService {
   bool can_restart = 6;
   // Whether the node works without it.
   bool can_stop = 7;
+  // Whether it starts with the node, or as soon as somebody asks it.
+  bool starts_with_node = 8;
+  // What it does in a few words, such as "Shares folders with other devices". Empty if Nodekeep
+  // does not know the program. Then only the description says something.
+  string purpose = 9;
+  // The same with the name of the program, in sentences. Empty like purpose.
+  string about = 10;
+  // Where other devices and containers could reach it. What only programs of the node itself reach
+  // is not here.
+  repeated ServicePort ports = 11;
+  // The package of Debian that it belongs to. Empty if somebody has added it by hand.
+  string package = 12;
+  string package_version = 13;
+  // When this version of the package came to the node. Absent if nobody knows.
+  google.protobuf.Timestamp installed_time = 14;
+  // The known vulnerabilities of the package. Absent if nobody has scanned the node yet.
+  optional int32 vulnerabilities = 15;
+  ServiceVerdict verdict = 16;
+  // Why, in a few words without a period, such as "No printer is set up".
+  string reason = 17;
+  // Who needs it, such as "The app Films" or "The folder /mnt/films of another computer".
+  repeated string needed_by = 18;
+  // What RemoveService would do. Only services that nobody needs have it.
+  ServiceRemoval removal = 19;
+}
+
+// ServicePort is where a service waits for others.
+message ServicePort {
+  uint32 port = 1;
+  PortProtocol protocol = 2;
+  // From where the firewall lets somebody reach it. REACH_CONTAINERS means that it is closed for
+  // all other devices.
+  Reach reach = 3;
+}
+
+// ServiceVerdict is whether this node needs a service.
+enum ServiceVerdict {
+  SERVICE_VERDICT_UNSPECIFIED = 0;
+  // Nobody uses it, and Nodekeep has checked that.
+  SERVICE_VERDICT_NOT_NEEDED = 1;
+  // Nodekeep cannot find out whether somebody uses it.
+  SERVICE_VERDICT_UNKNOWN = 2;
+  SERVICE_VERDICT_IN_USE = 3;
+  // The node, Nodekeep, or all apps do not work without it.
+  SERVICE_VERDICT_NEEDED = 4;
+}
+
+// ServiceRemoval is what goes away together with a service.
+message ServiceRemoval {
+  // All packages, that of the service first. The others are of no use without it, or have come
+  // along with it and nothing else needs them.
+  repeated string packages = 1;
+  // The space that they take.
+  uint64 size_bytes = 2;
+  // Other services that go away with them.
+  repeated string services = 3;
+  // Why Nodekeep cannot remove it, in one sentence. Empty if it can.
+  string blocked = 4;
+}
+
+// RemovedService is what Nodekeep keeps of a service that is gone.
+message RemovedService {
+  // For RestoreService.
+  string kept_id = 1;
+  string name = 2;
+  string purpose = 3;
+  repeated string packages = 4;
+  google.protobuf.Timestamp removed_time = 5;
+  // Until when it can come back.
+  google.protobuf.Timestamp until_time = 6;
 }
 
 enum ServiceState {
@@ -398,6 +472,21 @@ enum ServiceAction {
   // It then stays stopped, also after a restart of the node.
   SERVICE_ACTION_STOP = 2;
   SERVICE_ACTION_START = 3;
+}
+
+// RemoveService removes the packages of a service that nobody needs. They are kept for 30 days,
+// with their settings.
+message RemoveService {
+  string name = 1;
+}
+
+// RestoreService installs a removed service again, in the state that it had. It does not need the
+// internet. The agent also makes this change by itself if a removal was interrupted.
+message RestoreService {
+  // From RemovedService.kept_id.
+  string kept_id = 1;
+  // Whether it finishes a RestoreService that was interrupted. Only the agent sets it.
+  bool completes = 2;
 }
 
 // CleanUp removes what nobody needs: old images, what remains of builds and downloads, and
