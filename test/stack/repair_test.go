@@ -107,22 +107,15 @@ func (b *browser) eventually(what string, is func() bool) {
 // interrupted.
 func (b *browser) repaired(id string) store.Run {
 	b.Helper()
-	stored := func(id string) store.Run {
-		run, err := b.stack.Store.Run(b.Context(), id)
-		if err != nil {
-			b.Fatal(err)
-		}
-		return run
-	}
 	b.eventually("all is repaired", func() bool {
-		if len(b.stack.changes.Owed()) > 0 {
-			return false
-		}
-		by := stored(id).UndoneBy
-		// A run is stored as ended a moment before others can have its place.
-		return b.stack.changes.Running(id) == nil && (by == "" || stored(by).Status != store.RunRunning && b.stack.changes.Running(by) == nil)
+		// A repair is settled a moment before its run ends, and before others can have its place.
+		return len(b.stack.changes.Owed()) == 0 && !b.stack.changes.Claimed(func(string) bool { return true })
 	})
-	return stored(id)
+	run, err := b.stack.Store.Run(b.Context(), id)
+	if err != nil {
+		b.Fatal(err)
+	}
+	return run
 }
 
 // workload returns an app from the list.
