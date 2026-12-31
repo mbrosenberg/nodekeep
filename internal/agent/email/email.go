@@ -154,7 +154,7 @@ func (h *Handover) greet(server Server, config *tls.Config, password string) (er
 	}
 	err = h.client.Auth(smtp.PlainAuth("", server.User, password, server.Host))
 	var answer *textproto.Error
-	if errors.As(err, &answer) {
+	if errors.As(err, &answer) && answer.Code >= 500 {
 		return fault.Newf("The mail server %s does not accept the user and the password.", server.Host)
 	}
 	return err

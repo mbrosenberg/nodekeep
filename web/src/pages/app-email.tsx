@@ -111,7 +111,9 @@ function Variables({ app }: { app: EmailApp }) {
 function Values({ email: { relayHost, relayPort }, app: { app, on, sender, where } }: { email: GetEmailResponse; app: EmailApp }) {
   const password = on ? (
     <Link to="/secrets/edit" search={{ path: `apps/${app}`, name: 'NODEKEEP_EMAIL_PASSWORD' }} className="link">
-      NODEKEEP_EMAIL_PASSWORD
+      NODEKEEP_EMAIL_
+      <wbr />
+      PASSWORD
     </Link>
   ) : (
     'A random one, as soon as the app may send'

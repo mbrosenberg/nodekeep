@@ -28,6 +28,7 @@ func TestSend(t *testing.T) {
 		"STARTTLS":            {port: 587},
 		"no encryption":       {port: 587, change: func(s *fake.MailServer, _ *email.Sender) { s.Plain(true) }, problem: "offers no encryption"},
 		"wrong password":      {port: 465, password: "wrong", problem: "does not accept the user"},
+		"busy at the sign-in": {port: 465, change: func(s *fake.MailServer, _ *email.Sender) { s.Answer("454 4.7.0 later") }, problem: "454 4.7.0 later."},
 		"unknown receiver":    {port: 465, to: "nobody@example.com", problem: "550 5.1.1 nobody@example.com is unknown"},
 		"unknown certificate": {port: 465, change: func(_ *fake.MailServer, s *email.Sender) { s.TLS = nil }, problem: "is not valid"},
 		"another name":        {port: 587, host: "mail.example.com", problem: "is not valid"},

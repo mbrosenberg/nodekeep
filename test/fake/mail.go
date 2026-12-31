@@ -143,6 +143,10 @@ func (m *MailServer) serve(conn net.Conn, encrypted bool) {
 			conn, encrypted = tls.Server(conn, config), true
 			reader.Reset(conn)
 		case verb == "AUTH":
+			if strings.HasPrefix(answer, "454") {
+				say(answer)
+				continue
+			}
 			given, _ := base64.StdEncoding.DecodeString(line[strings.LastIndex(line, " ")+1:])
 			if signedIn = encrypted && strings.HasSuffix(string(given), "\x00"+MailPassword); !signedIn {
 				say("535 5.7.8 wrong")
