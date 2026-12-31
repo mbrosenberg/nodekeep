@@ -401,7 +401,8 @@ func TestCrashInAPlaybook(t *testing.T) {
 	s.Engine.Fail("ghcr.io/example/photos:2.4.1", fake.Failure{Says: []string{"error: MAIL_HOST must be set"}})
 	run, _ := b.apply(runPlaybook("release", nil))
 	const reason = "photos-web did not start: MAIL_HOST is missing"
-	if run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || !strings.Contains(run.GetSummary(), reason) || run.GetCanRetry() {
+	// The playbook can be tried again as a whole, but not a step of it on its own.
+	if run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || !strings.Contains(run.GetSummary(), reason) || !run.GetCanRetry() {
 		t.Errorf("run = %v", run)
 	}
 	history, err := b.api.ListHistory(t.Context(), connect.NewRequest(&nodekeepv1.ListHistoryRequest{}))
