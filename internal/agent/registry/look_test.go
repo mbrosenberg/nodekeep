@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -90,6 +91,62 @@ func TestLook(t *testing.T) {
 	status = http.StatusOK
 	ask(client.Look(), photos, ErrLimited, 0) // The registry wants to be left alone for two hours.
 	ask(client, photos, nil, 1)               // But somebody who is waiting may try.
+}
+
+// TestLookWithoutLimit checks that a registry cannot fill the memory with what it sends.
+func TestLookWithoutLimit(t *testing.T) {
+	long, page := strings.Repeat("a", 200<<10), 0
+	client := New(nil)
+	client.HTTP = &http.Client{Transport: answers(func(*http.Request) (int, http.Header, string) {
+		page++
+		size := 200 << 10
+		if page%4 == 0 {
+			size = 2 * maxKeptBytes
+		}
+		return http.StatusOK, http.Header{"Etag": {`"one"`}, "X-Long": {long}, "Link": {"</v2/x?page=" + strconv.Itoa(page) + `>; rel="next"`}}, `{"tags":["1.0"]}` + strings.Repeat(" ", size)
+	})}
+	look := client.Look()
+	for _, name := range []string{"photos", "wiki", "notes", "recipes"} {
+		if _, all, err := look.TagsAfter(t.Context(), reference(t, "registry.example.com/"+name+":1.0")); err != nil || all {
+			t.Fatalf("TagsAfter(%s) = %v, %v", name, all, err)
+		}
+	}
+	size := 0
+	for question, answer := range look.look.answers {
+		size += len(question) + len(answer.body)
+		for _, values := range answer.header {
+			size += len(values[0])
+		}
+	}
+	if size < maxLookBytes/2 || size+look.look.room > maxLookBytes || look.look.room < 0 {
+		t.Errorf("a look keeps %d bytes, with room for %d", size, look.look.room)
+	}
+	for _, page := range client.kept.pages {
+		if len(page.header.Get("X-Long"))+len(page.body) > maxKeptBytes {
+			t.Error("an answer stays with all of its header")
+		}
+	}
+}
+
+// TestTags checks what of the answer of a registry counts.
+func TestTags(t *testing.T) {
+	long := "2.0-" + strings.Repeat("1.", 1000)
+	page := 0
+	client := &Client{HTTP: &http.Client{Transport: answers(func(r *http.Request) (int, http.Header, string) {
+		if r.URL.Query().Get("last") != "" {
+			return http.StatusOK, nil, `{"tags":["1.19","1.20","1.21"]}`
+		}
+		page++
+		return http.StatusOK, http.Header{"Link": {`</v2/example/wiki/tags/list?n=1000>; rel="next"`}}, `{"tags":["1.` + strconv.Itoa(page) + `","` + long + `","a tag",""]}`
+	})}}
+	tags, err := client.Tags(t.Context(), reference(t, "ghcr.io/example/wiki:1.18"))
+	var want []string
+	for i := range maxPages + 1 {
+		want = append(want, "1."+strconv.Itoa(i+1)) // Each one is there once.
+	}
+	if err != nil || !slices.Equal(tags, want) {
+		t.Errorf("Tags() = %.300q, %v", tags, err)
+	}
 }
 
 // TestSilentRegistry checks that a look does not wait again and again for the same registry.

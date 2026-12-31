@@ -37,7 +37,7 @@ func (c *Client) Choice(ctx context.Context, r Reference) ([]string, error) {
 		slices.Reverse(tags)
 	}
 	architecture := cmp.Or(c.Architecture, runtime.GOARCH)
-	tags = Sort(slices.Compact(tags), architecture, time.Now())
+	tags = Sort(tags, architecture, time.Now())
 	tags = tags[:min(len(tags), maxChoice)]
 	unfit := c.unfit
 	if r.Registry == Hub {

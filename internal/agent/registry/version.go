@@ -31,7 +31,7 @@ const (
 // form is what two versions must have in common so that one can follow the other.
 type form struct {
 	class class
-	// platform is the processor in front, such as "arm64v8-", and prefix the rest, such as "v".
+	// platform is the processor in front, such as "arm64v8", and prefix the rest, such as "v".
 	platform, prefix string
 	// digits is how many numbers there are.
 	digits int
@@ -53,12 +53,11 @@ type version struct {
 
 // A number has at most five digits, because a longer one is a date, or belongs to a commit.
 var (
-	platformTag = regexp.MustCompile(`^(?:amd64|arm64|arm64v8|arm32v7|arm32v6|armhf|armv7|i386|x86_64|aarch64|ppc64le|s390x|riscv64)-`)
-	prefixTag   = regexp.MustCompile(`^(?:(?:version|release)-)?v?`)
-	numberTag   = regexp.MustCompile(`^([0-9]{1,5})(?:\.([0-9]{1,5}))?(?:\.([0-9]{1,5}))?(?:\.([0-9]{1,5}))?(-[A-Za-z0-9._-]+)?$`)
-	dayTag      = regexp.MustCompile(`^(20[0-9]{6})([0-9]{4}|[0-9]{6})?(-[A-Za-z0-9._-]+)?$`)
-	dashedTag   = regexp.MustCompile(`^(20[0-9]{2}-[0-9]{2}-[0-9]{2})(-[A-Za-z0-9._-]+)?$`)
-	timeTag     = regexp.MustCompile(`^(?:RELEASE\.)?(20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}Z)(-[A-Za-z0-9._-]+)?$`)
+	prefixTag = regexp.MustCompile(`^(?:(?:version|release)-)?v?`)
+	numberTag = regexp.MustCompile(`^([0-9]{1,5})(?:\.([0-9]{1,5}))?(?:\.([0-9]{1,5}))?(?:\.([0-9]{1,5}))?(-[A-Za-z0-9._-]+)?$`)
+	dayTag    = regexp.MustCompile(`^(20[0-9]{6})([0-9]{4}|[0-9]{6})?(-[A-Za-z0-9._-]+)?$`)
+	dashedTag = regexp.MustCompile(`^(20[0-9]{2}-[0-9]{2}-[0-9]{2})(-[A-Za-z0-9._-]+)?$`)
+	timeTag   = regexp.MustCompile(`^(?:RELEASE\.)?(20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}Z)(-[A-Za-z0-9._-]+)?$`)
 
 	buildPart  = regexp.MustCompile(`^(ls|r|rev|build|patch|p|ce\.|ee\.)([0-9]{1,8})$`)
 	numberPart = regexp.MustCompile(`^[0-9]{1,8}$`)
@@ -78,12 +77,20 @@ var (
 	machineWords = []string{"nanoserver", "windows", "windowsservercore"}
 )
 
+// processors are the names of processors in tags, with those that Go has for them.
+var processors = map[string]string{
+	"amd64": "amd64", "x86_64": "amd64", "arm64": "arm64", "arm64v8": "arm64", "aarch64": "arm64", "arm32v7": "arm", "arm32v6": "arm",
+	"armhf": "arm", "armv7": "arm", "armv6": "arm", "i386": "386", "ppc64le": "ppc64le", "s390x": "s390x", "riscv64": "riscv64",
+}
+
 func isTest(word string) bool { return slices.Contains(testWords, strings.ToLower(word)) }
 
 // parseVersion reads a tag that stands for a version. ok is false for any other one.
 func parseVersion(tag string) (v version, ok bool) {
-	v.platform = platformTag.FindString(tag)
-	rest := strings.TrimPrefix(tag, v.platform)
+	rest := tag
+	if first, others, ok := strings.Cut(tag, "-"); ok && processors[first] != "" {
+		v.platform, rest = first, others
+	}
 	if match := timeTag.FindStringSubmatch(rest); match != nil {
 		at, err := time.Parse("2006-01-02T15-04-05Z", match[1])
 		if err != nil {
@@ -236,21 +243,47 @@ func Beyond(tag string, tags []string, now time.Time) string {
 	if !ok || !current.clear() {
 		return ""
 	}
-	return newestOf(tags, now, func(v version) bool {
-		switch {
-		case v.platform != current.platform || v.words != current.words:
-			return false
-		case v.class == yearly && current.class == counted:
-			// Some change to years. If the last one is old, they have gone back from there.
-			return v.recent(now)
-		case v.class != current.class || v.digits != current.digits && min(v.digits, current.digits) < 3:
-			return false
-		}
-		return slices.Compare(v.numbers, current.numbers) > 0
+	found := newestOf(tags, now, func(v version) bool {
+		return v.platform == current.platform && v.words == current.words && current.behind(v, now)
 	})
+	if found != "" || current.platform == "" && current.words == "" {
+		return found
+	}
+	// The repository may not have this variant any more.
+	others := slices.DeleteFunc(slices.Clone(tags), func(tag string) bool { return namesPlatform(tag, "") })
+	return cmp.Or(newestOf(others, now, func(v version) bool { return v.words == "" && current.behind(v, now) }), newestOf(others, now, func(v version) bool { return current.behind(v, now) }))
 }
 
-func (v version) recent(now time.Time) bool { return v.numbers[0] >= now.Year()-1 }
+// behind reports whether another version is newer for sure, whatever its form is.
+func (v version) behind(other version, now time.Time) bool {
+	switch {
+	case v.class != other.class && other.class == counted:
+		// Whoever has stopped to count in years or days counts from there.
+		return !v.recent(now)
+	case v.class == counted && other.class == yearly:
+		// Some change to years. If the last one is old, they have gone back from there.
+		return other.recent(now)
+	case other.class == yearly && v.class != yearly:
+		return other.year() > v.year()
+	case v.class != other.class:
+		return false
+	case v.digits != other.digits && other.digits == 1: // It can also be the number of a build.
+		return false
+	}
+	// "2.4.1" can be the same as "2.4", but "2.5.0" is not.
+	common := min(v.digits, other.digits)
+	return slices.Compare(other.numbers[:common], v.numbers[:common]) > 0
+}
+
+// year returns when a version was made, if its numbers say so.
+func (v version) year() int {
+	if v.class == dated || v.class == timed {
+		return time.Unix(int64(v.numbers[0]), 0).UTC().Year()
+	}
+	return v.numbers[0]
+}
+
+func (v version) recent(now time.Time) bool { return v.year() >= now.Year()-1 }
 
 // Newest returns the newest finished version among tags, for a tag that names none, or an empty
 // text. If it can, it returns the same variant, such as "3.2.1-alpine" for "nightly-alpine".
@@ -338,10 +371,8 @@ func namesPlatform(tag, architecture string) bool {
 	if strings.HasPrefix(tag, "sha256-") {
 		return true
 	}
-	names := map[string]string{"amd64": "amd64", "x86_64": "amd64", "arm64": "arm64", "arm64v8": "arm64", "aarch64": "arm64", "arm32v7": "arm", "arm32v6": "arm",
-		"armhf": "arm", "armv7": "arm", "armv6": "arm", "i386": "386", "ppc64le": "ppc64le", "s390x": "s390x", "riscv64": "riscv64"}
 	for _, part := range strings.FieldsFunc(strings.ToLower(tag), func(r rune) bool { return r == '-' || r == '.' }) {
-		if name, ok := names[part]; ok && name != architecture || slices.Contains(machineWords, strings.TrimRight(part, "0123456789")) {
+		if name, ok := processors[part]; ok && name != architecture || slices.Contains(machineWords, strings.TrimRight(part, "0123456789")) {
 			return true
 		}
 	}

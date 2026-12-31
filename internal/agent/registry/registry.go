@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -219,7 +220,11 @@ func (c *Client) TagsAfter(ctx context.Context, r Reference) (tags []string, all
 	if err == nil && more && inOrder(r.Registry) && r.Tag != "" {
 		var newer []string
 		newer, more, err = s.tags(ctx, r.Tag)
-		tags = append(tags, newer...)
+		known := map[string]bool{} // The first ones can reach beyond the tag.
+		for _, tag := range tags {
+			known[tag] = true
+		}
+		tags = append(tags, slices.DeleteFunc(newer, func(tag string) bool { return known[tag] })...)
 	}
 	return tags, !more, err
 }
@@ -240,7 +245,8 @@ func (s *session) tags(ctx context.Context, last string) (tags []string, more bo
 		if json.Unmarshal(body, &list) != nil {
 			return nil, false, ErrAnswer
 		}
-		tags = append(tags, list.Tags...)
+		// Whatever else a registry sends would get into texts and into the database.
+		tags = append(tags, slices.DeleteFunc(list.Tags, func(tag string) bool { return !validTag.MatchString(tag) })...)
 		if target = pageAfter(target, header); target == "" {
 			return tags, false, nil
 		}
