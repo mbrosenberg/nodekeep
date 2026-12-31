@@ -89,6 +89,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /auth/login", h.login)
 	mux.HandleFunc("GET "+agentclient.CallbackPath, func(w http.ResponseWriter, r *http.Request) { h.callback(w, r, "") })
 	mux.HandleFunc("GET /auth/visit", h.visit)
+	mux.HandleFunc("GET "+agentclient.DevicePath, h.device)
 	mux.HandleFunc("POST /auth/logout", h.logout)
 }
 
@@ -135,8 +136,9 @@ type attempt struct {
 	Host string `json:"host,omitempty"`
 }
 
-func (h *Handler) seal(a attempt) (string, error) {
-	data, err := json.Marshal(a)
+// seal encrypts something that only this process can read.
+func (h *Handler) seal(value any) (string, error) {
+	data, err := json.Marshal(value)
 	if err != nil {
 		return "", err
 	}
@@ -149,16 +151,8 @@ func (h *Handler) open(r *http.Request) (attempt, error) {
 	if value == "" {
 		return a, errors.New("this browser has not started an attempt")
 	}
-	sealed, err := base64.RawURLEncoding.DecodeString(value)
-	if err != nil {
-		return a, errors.New("the cookie of the attempt is malformed")
-	}
-	data, err := h.sealer.Open(nil, nil, sealed, nil)
-	if err != nil {
-		return a, errors.New("the cookie of the attempt is not from this process")
-	}
-	if err := json.Unmarshal(data, &a); err != nil {
-		return attempt{}, err
+	if err := h.unseal(value, &a); err != nil {
+		return attempt{}, fmt.Errorf("the cookie of the attempt: %w", err)
 	}
 	if !h.now().Before(a.Expires) {
 		return attempt{}, errors.New("the attempt has expired")
@@ -187,7 +181,12 @@ func (h *Handler) send(w http.ResponseWriter, r *http.Request, a attempt, option
 	}
 	h.setCookie(w, attemptCookie, sealed, attemptTimeout)
 	options = append(options, oidc.Nonce(a.Nonce), oauth2.S256ChallengeOption(a.Verifier))
-	http.Redirect(w, r, h.oauth(provider, a.Host).AuthCodeURL(a.State, options...), http.StatusSeeOther)
+	target, err := h.deviceURL(h.oauth(provider, a.Host).AuthCodeURL(a.State, options...))
+	if err != nil {
+		h.fail(w, r, a.Host, err)
+		return
+	}
+	http.Redirect(w, r, target, http.StatusSeeOther)
 }
 
 // discover returns the addresses of the provider, and asks for them on first use.
@@ -232,7 +231,8 @@ func (h *Handler) callback(w http.ResponseWriter, r *http.Request, host string) 
 		return
 	}
 	query := r.URL.Query()
-	if subtle.ConstantTimeCompare([]byte(query.Get("state")), []byte(a.State)) != 1 {
+	state, device := h.splitState(query.Get("state"))
+	if subtle.ConstantTimeCompare([]byte(state), []byte(a.State)) != 1 {
 		// Keep the cookie. It may belong to a newer attempt in another tab.
 		h.fail(w, r, host, errors.New("the state does not match the attempt"))
 		return
@@ -248,7 +248,9 @@ func (h *Handler) callback(w http.ResponseWriter, r *http.Request, host string) 
 		h.fail(w, r, host, err)
 		return
 	}
-	response, err := h.agent.SignIn(r.Context(), connect.NewRequest(&nodekeepv1.SignInRequest{IdToken: token, Nonce: a.Nonce, Host: host}))
+	response, err := h.agent.SignIn(r.Context(), connect.NewRequest(&nodekeepv1.SignInRequest{
+		IdToken: token, Nonce: a.Nonce, Host: host, Address: addressOf(r), Tunnel: throughTunnel(r), UserAgent: userAgent(r), DeviceToken: device,
+	}))
 	if err != nil {
 		h.fail(w, r, host, err)
 		return

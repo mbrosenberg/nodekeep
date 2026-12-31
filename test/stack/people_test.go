@@ -82,7 +82,13 @@ func (v *visitor) signIn(path string, person fake.Person) *http.Response {
 	if resp.StatusCode != http.StatusSeeOther {
 		v.Fatalf("%s%s = %d %s, want the way to Pocket ID", v.host, path, resp.StatusCode, text)
 	}
-	resp, err := v.client.Get(resp.Header.Get("Location") + "&person=" + person.Subject)
+	// On the way, Nodekeep recognizes the browser at the address of Pocket ID.
+	resp, err := v.client.Get(resp.Header.Get("Location"))
+	if err != nil {
+		v.Fatal(err)
+	}
+	resp.Body.Close()
+	resp, err = v.client.Get(resp.Header.Get("Location") + "&person=" + person.Subject)
 	if err != nil {
 		v.Fatal(err)
 	}

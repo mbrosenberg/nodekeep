@@ -48,19 +48,20 @@ func NewVerifier(issuer func(context.Context) (string, error), keys oidc.KeySet)
 	return &Verifier{issuer: issuer, keys: keys, now: time.Now}
 }
 
-// User returns the user of a token that clientID has requested with nonce. With
-// ErrNoPasskey, it returns the subject of the token too.
-func (v *Verifier) User(ctx context.Context, clientID, raw, nonce string) (store.User, error) {
+// User returns the user of a token that clientID has requested with nonce, and the ID of their
+// session at the provider, if the token has it. With ErrNoPasskey, it returns the subject of the
+// token too.
+func (v *Verifier) User(ctx context.Context, clientID, raw, nonce string) (user store.User, session string, err error) {
 	issuer, err := v.issuer(ctx)
 	if err != nil {
-		return store.User{}, err
+		return store.User{}, "", err
 	}
 	token, err := oidc.NewVerifier(issuer, v.keys, &oidc.Config{ClientID: clientID, Now: v.now}).Verify(ctx, raw)
 	if err != nil {
-		return store.User{}, fmt.Errorf("%w: %w", ErrDenied, err)
+		return store.User{}, "", fmt.Errorf("%w: %w", ErrDenied, err)
 	}
 	if nonce == "" || subtle.ConstantTimeCompare([]byte(token.Nonce), []byte(nonce)) != 1 {
-		return store.User{}, denied("it was made for something else")
+		return store.User{}, "", denied("it was made for something else")
 	}
 	var claims struct {
 		Name     string `json:"name"`
@@ -69,19 +70,20 @@ func (v *Verifier) User(ctx context.Context, clientID, raw, nonce string) (store
 		Groups   groups `json:"groups"`
 		Methods  groups `json:"amr"`
 		// Authenticated is when the user has used the passkey, in seconds since 1970.
-		Authenticated int64 `json:"auth_time"`
+		Authenticated int64  `json:"auth_time"`
+		Session       string `json:"sid"`
 	}
 	if err := token.Claims(&claims); err != nil {
-		return store.User{}, denied("it cannot be read")
+		return store.User{}, "", denied("it cannot be read")
 	}
 	// Pocket ID also signs in with a code that an administrator has made. It is only
 	// meant for adding a passkey.
 	if !slices.Contains(claims.Methods, passkeyMethod) {
-		return store.User{Subject: token.Subject}, ErrNoPasskey
+		return store.User{Subject: token.Subject}, "", ErrNoPasskey
 	}
 	// An app also opens for those whom Pocket ID still knows.
 	if clientID == agentclient.ClientID && time.Unix(claims.Authenticated, 0).Before(v.now().Add(-maxAge)) {
-		return store.User{}, denied("the identity provider did not ask for your passkey")
+		return store.User{}, "", denied("the identity provider did not ask for your passkey")
 	}
 	return store.User{
 		Subject:  token.Subject,
@@ -89,7 +91,7 @@ func (v *Verifier) User(ctx context.Context, clientID, raw, nonce string) (store
 		Username: claims.Username,
 		Email:    claims.Email,
 		Groups:   claims.Groups,
-	}, nil
+	}, claims.Session, nil
 }
 
 // groups accepts a list, and a single group without one.

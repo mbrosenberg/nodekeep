@@ -90,6 +90,7 @@ type service struct {
 	nodekeepv1connect.UnimplementedGatewayServiceHandler
 	Options
 
+	calls         calls
 	terminals     terminals
 	volumeSizes   volumeSizes
 	knownSSHPorts sshPorts
@@ -123,13 +124,15 @@ type Server struct {
 	*http.Server
 	// HoldFirewall brings the firewall in line with the rules and the addresses of today.
 	HoldFirewall func(context.Context) error
-	// FollowNetworks limits what apps connect to in networks that are new, until Docker ends.
+	// FollowNetworks notices new networks until Docker ends. It limits what apps connect to there,
+	// and tells Traefik that their containers are not at home.
 	FollowNetworks func(context.Context) error
 	// WatchOutgoing counts what apps connect to.
 	WatchOutgoing func(context.Context) error
 	// WatchVisitors blocks who attacks an app, for as long as Traefik runs.
 	WatchVisitors func(context.Context) error
-	// HoldVPN leads the devices of the VPN to the address that the node has today.
+	// HoldVPN leads the devices of the VPN to the address that the node has today, and lets Traefik
+	// see which one it is.
 	HoldVPN func(context.Context) error
 	// FollowAddress goes back to the address from before if the node does not work with
 	// another one, and tells the platform about an address that the router has given.
@@ -213,6 +216,8 @@ func publicError(ctx context.Context, procedure string, err error) error {
 	var public *fault.Error
 	var known *connect.Error
 	switch {
+	case errors.Is(context.Cause(ctx), errSignIn):
+		return errSignIn // Somebody has ended the session during the call.
 	case err == nil, errors.As(err, &known):
 		return err
 	case ctx.Err() != nil:
