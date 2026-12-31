@@ -88,7 +88,7 @@ func (p Packages) Clean(ctx context.Context, log func(string)) error { return p.
 // first. The option for that covers the lock of dpkg only, and not those of the package
 // lists and the downloads.
 func (p Packages) apt(ctx context.Context, log func(string), args ...string) error {
-	run := command.Command{
+	return p.locked(ctx, log, command.Command{
 		Args: append([]string{
 			"apt-get", "--quiet", "--option", "DPkg::Lock::Timeout=300", "--option", "Dpkg::Use-Pty=0",
 			// Nobody can answer questions. What was changed on this node stays.
@@ -97,10 +97,17 @@ func (p Packages) apt(ctx context.Context, log func(string), args ...string) err
 		// needrestart must not restart this agent, because apt belongs to it.
 		Env:     []string{"DEBIAN_FRONTEND=noninteractive", "APT_LISTCHANGES_FRONTEND=none", "NEEDRESTART_MODE=l"},
 		Timeout: aptTimeout,
-	}
+	})
+}
+
+// lockMessage matches how apt and dpkg say that another program changes the packages.
+var lockMessage = regexp.MustCompile(`Unable to lock|lock was locked by`)
+
+// locked runs a program that changes the packages, as soon as no other one does.
+func (p Packages) locked(ctx context.Context, log func(string), run command.Command) error {
 	for end := time.Now().Add(lockTimeout); ; {
 		err := p.Runner.Stream(ctx, run, log)
-		if err == nil || !strings.Contains(err.Error(), "Unable to lock") || time.Now().After(end) {
+		if err == nil || !lockMessage.MatchString(err.Error()) || time.Now().After(end) {
 			return err
 		}
 		if err := wait.For(ctx, lockInterval); err != nil {
@@ -132,7 +139,12 @@ var removeLine = regexp.MustCompile(`^Remv (\S+) \[([^]]+)\]`)
 
 // RemovedWith returns packages with all others that need them.
 func (p Packages) RemovedWith(ctx context.Context, names []string) ([]Upgrade, error) {
-	output, err := p.simulate(ctx, append([]string{"remove"}, names...)...)
+	return p.removed(ctx, append([]string{"remove"}, names...)...)
+}
+
+// removed returns the packages that apt would remove.
+func (p Packages) removed(ctx context.Context, args ...string) ([]Upgrade, error) {
+	output, err := p.simulate(ctx, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -346,17 +358,22 @@ func (p Packages) Keep(ctx context.Context, dir string, upgrades []Upgrade, log 
 	if err := os.WriteFile(filepath.Join(dir, upgradesFile), data, 0o600); err != nil {
 		return err
 	}
-	// The files stay for a month only, so the usual compression is not worth its time.
-	args := []string{"dpkg-repack", "--deb-option=-Zgzip", "--deb-option=-z1"}
-	replaced := false
+	var replaced []string
 	for _, upgrade := range upgrades {
 		if upgrade.From != "" {
-			args, replaced = append(args, upgrade.Package), true
+			replaced = append(replaced, upgrade.Package)
 		}
 	}
-	if !replaced {
+	if len(replaced) == 0 {
 		return nil
 	}
+	return p.repack(ctx, dir, replaced, log)
+}
+
+// repack makes files of installed packages in a directory.
+func (p Packages) repack(ctx context.Context, dir string, names []string, log func(string)) error {
+	// The files stay for a month only, so the usual compression is not worth its time.
+	args := append([]string{"dpkg-repack", "--deb-option=-Zgzip", "--deb-option=-z1"}, names...)
 	return p.Runner.Stream(ctx, command.Command{Args: args, Dir: dir, Timeout: aptTimeout}, log)
 }
 
@@ -402,7 +419,7 @@ func (p Packages) Restore(ctx context.Context, dir string, log func(string)) err
 	}
 	p.configure(ctx, log) // If this fails, the older packages may still repair it.
 	if files, _ := filepath.Glob(filepath.Join(dir, "*.deb")); len(files) > 0 {
-		if err := p.apt(ctx, log, append([]string{"install", "--yes", "--no-remove", "--no-install-recommends", onlyNamed, "--allow-downgrades", "--reinstall"}, files...)...); err != nil {
+		if err := p.installFiles(ctx, files, log); err != nil {
 			return err
 		}
 	}
@@ -410,6 +427,12 @@ func (p Packages) Restore(ctx context.Context, dir string, log func(string)) err
 		return err
 	}
 	return p.Remove(ctx, log, added)
+}
+
+// installFiles installs packages from their files. It needs the internet only if one of them needs a
+// package that has gone since.
+func (p Packages) installFiles(ctx context.Context, files []string, log func(string)) error {
+	return p.apt(ctx, log, append([]string{"install", "--yes", "--no-remove", "--no-install-recommends", onlyNamed, "--allow-downgrades", "--reinstall"}, files...)...)
 }
 
 // configure completes an installation that was interrupted. Until then, apt refuses everything.
