@@ -236,6 +236,11 @@ rebuild() {
   docker ps --all --quiet | xargs docker rm --force >/dev/null
   docker volume ls --quiet | xargs docker volume rm >/dev/null
   docker network prune --force >/dev/null
+  if [[ -f /etc/systemd/system/srv-media.mount ]]; then
+    systemctl disable --quiet --now srv-media.mount
+    chattr -i /srv/media
+    rm -r /srv/media /etc/systemd/system/srv-media.mount
+  fi
   rm -rf /var/lib/nodekeep /var/cache/nodekeep /etc/systemd/system/nodekeep-* /usr/local/bin/nodekeep*
   systemctl daemon-reload
   expect "The installer restores the node" bash "$files/install.sh" --archive "$files"/nodekeep_*.tar.gz --checksums "$files/checksums.txt" --restore -- \
@@ -249,6 +254,28 @@ rebuild() {
   expect "The firewall is back" nft list table inet nodekeep
   limited
   expect "The firewall loads before the agent" systemctl is-enabled nodekeep-firewall.service
+}
+
+# What must be true while the second disk is there. The test in the browser has given it to an app,
+# which writes a line at each start.
+disk_used() {
+  local file=/srv/media/films/lines first=/root/films.first
+  expect "The disk is mounted" within 90 prints ext4 findmnt --noheadings --output FSTYPE /srv/media
+  expect "Nothing on the disk becomes root" findmnt --options nosuid,nodev /srv/media
+  expect "The app on the disk runs" within 120 prints running health films
+  [[ -f $first ]] || head -n 1 "$file" >"$first"
+  expect "The files are the same" cmp "$first" <(head -n 1 "$file")
+}
+
+# What must be true while the second disk is gone.
+disk_missing() {
+  # shellcheck disable=SC2016 # The other shell does it.
+  local empty='umount /srv/media && [[ -d /srv/media && -z $(ls -A /srv/media) ]] && ! touch /srv/media/file'
+  expect "The other apps run" within 180 prints running health notes
+  expect "The app on the disk stands still" within 60 prints false docker inspect --format '{{.State.Running}}' films
+  expect "Docker does not start it either" bash -c '! docker start films'
+  expect "Nobody can look into the folder" bash -c '! stat /srv/media'
+  expect "Nothing is on the disk of the system instead" unshare --mount bash -c "$empty"
 }
 
 # Prints the address of the node at home.
@@ -354,7 +381,7 @@ diagnose() {
   exit 1
 }
 case ${1:-} in
-  prepare | link | check | restarted | patched | hardened | closed | rebuild | diagnose) "$1" ;;
+  prepare | link | check | restarted | patched | hardened | closed | disk_used | disk_missing | rebuild | diagnose) "$1" ;;
   install) install_nodekeep ;;
   *) exit 2 ;;
 esac

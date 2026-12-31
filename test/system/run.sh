@@ -16,7 +16,9 @@ readonly images=https://cloud.debian.org/images/cloud/trixie/latest
 # The CIS Benchmark for OpenSCAP. The version in Debian 13 does not know Debian 13 yet.
 readonly cis=https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/s/scap-security-guide/ssg-debian_0.1.83-1_all.deb
 readonly cis_checksum=44c578047f5f7af4b099420c26545fb661772f98ea751ac975a686b343f655bb
-readonly image=debian-13-genericcloud-amd64.qcow2 ssh_port=22022 web_port=22443
+readonly image=debian-13-genericcloud-amd64.qcow2 ssh_port=22022 web_port=22443 monitor_port=22044
+# The serial number of the second disk. Only a virtual machine has one.
+readonly serial=TEST0001
 
 die() {
   echo "$*" >&2
@@ -64,6 +66,7 @@ start_vm() {
   curl --fail --silent --show-error --location --retry 3 "$images/SHA512SUMS" |
     (cd "$work" && sha512sum --check --ignore-missing --quiet) || die "The checksum of $image is wrong."
   qemu-img resize -q "$work/$image" 20G
+  qemu-img create -q -f qcow2 "$work/second.qcow2" 2G
   ssh-keygen -q -t ed25519 -N '' -f "$work/key"
   cat >"$work/user-data" <<EOF
 #cloud-config
@@ -74,8 +77,10 @@ EOF
   cloud-localds "$work/seed.img" "$work/user-data" "$work/meta-data"
   # The disk is deleted at the end, so nothing has to survive a crash of this computer.
   qemu-system-x86_64 -accel "$acceleration" -cpu "$cpu" -smp 2 -m 2048 -display none -daemonize \
-    -pidfile "$work/pid" -serial "file:$work/console.log" \
-    -drive "file=$work/$image,if=virtio,cache=unsafe" -drive "file=$work/seed.img,if=virtio,format=raw" \
+    -pidfile "$work/pid" -serial "file:$work/console.log" -monitor "tcp:127.0.0.1:$monitor_port,server,nowait" \
+    -drive "file=$work/$image,if=none,id=first,cache=unsafe" -device virtio-blk-pci,drive=first,bootindex=1 \
+    -drive "file=$work/seed.img,if=virtio,format=raw" \
+    -drive "file=$work/second.qcow2,if=none,id=second,cache=unsafe" -device "virtio-blk-pci,drive=second,id=second-disk,serial=$serial" \
     -nic "user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:$ssh_port-:22,hostfwd=tcp:127.0.0.1:$web_port-:443"
 }
 run_vm() {
@@ -87,6 +92,36 @@ run_vm() {
 }
 address_vm() { echo "127.0.0.1:$web_port"; }
 stop_vm() { if [[ -f $work/pid ]]; then kill "$(cat "$work/pid")" 2>/dev/null || true; fi; }
+
+# Does something to the hardware of the virtual machine: monitor COMMAND.
+monitor() {
+  exec 3<>"/dev/tcp/127.0.0.1/$monitor_port"
+  echo "$1" >&3
+  sleep 2
+  exec 3>&-
+}
+pull_disk() {
+  step "Pull the second disk"
+  monitor "device_del second-disk"
+}
+plug_disk() {
+  local id=disk-$RANDOM # QEMU forgets the old one with its device.
+  step "Connect the second disk"
+  monitor "drive_add 0 if=none,id=$id,file=$work/second.qcow2,cache=unsafe"
+  monitor "device_add virtio-blk-pci,drive=$id,id=second-disk,serial=$serial"
+}
+restart_vm() {
+  local boot before
+  step "Restart the machine"
+  before=$(run_vm 'cat /proc/sys/kernel/random/boot_id' </dev/null)
+  run_vm 'systemctl reboot' </dev/null || true
+  for _ in {1..150}; do
+    boot=$(run_vm 'cat /proc/sys/kernel/random/boot_id' </dev/null 2>/dev/null || true)
+    if [[ -n $boot && $boot != "$before" ]]; then return; fi
+    sleep 2
+  done
+  die "The machine did not restart."
+}
 
 wait_for_machine() {
   local state
@@ -140,11 +175,28 @@ phase install
 phase check
 step "Add a passkey, sign in, make a change, open an app, patch a package, harden the node, close its ports, and restart it"
 link=$(phase link | tail -n 1)
-NODEKEEP_TEST_ADDRESS=$("address_$mode") NODEKEEP_TEST_LINK=$link pnpm --dir "$directory/../../web" e2e:system
+disk=
+if [[ $mode == vm ]]; then disk=$serial; fi
+NODEKEEP_TEST_ADDRESS=$("address_$mode") NODEKEEP_TEST_LINK=$link NODEKEEP_TEST_DISK=$disk pnpm --dir "$directory/../../web" e2e:system
 phase restarted
 phase patched
 phase check
 phase closed
 phase hardened
+if [[ $mode == vm ]]; then
+  phase disk_used
+  # The app runs when the node goes down, so Docker wants to start it afterwards.
+  run_vm 'systemctl stop nodekeep-agent' </dev/null
+  pull_disk
+  restart_vm
+  phase disk_missing
+  plug_disk
+  phase disk_used
+  pull_disk
+  phase disk_missing
+  plug_disk
+  phase disk_used
+fi
 phase rebuild
+if [[ $mode == vm ]]; then phase disk_used; fi
 phase check
