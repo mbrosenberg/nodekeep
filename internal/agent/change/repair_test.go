@@ -379,3 +379,50 @@ func TestPlanOfOldRepair(t *testing.T) {
 		}
 	}
 }
+
+// TestTwoRepairsOfOneApp makes the older one first. The other one waits for it, and does not
+// copy its problem.
+func TestTwoRepairsOfOneApp(t *testing.T) {
+	engine, db := newEngine(t)
+	now := time.Now()
+	engine.now = func() time.Time { return now }
+	recovery, err := encode(repairOf("photos", true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := []string{"first", "second"}
+	for _, id := range ids {
+		if err := db.AddRun(t.Context(), store.Run{ID: id, Title: "Update photos, " + id, Status: store.RunFailed, StartedAt: now, Recovery: recovery}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var done []string
+	works := false
+	handleRepair(engine, func(*nodekeepv1.RepairWorkload) (*Plan, error) {
+		return &Plan{Title: "Repair photos", Steps: []Step{{Title: "Start", Do: func(_ context.Context, run *Run) error {
+			if !works {
+				return errors.New("Docker does not answer")
+			}
+			done = append(done, run.undoes)
+			return nil
+		}}}}, nil
+	})
+	if err := engine.Recover(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for range 5 {
+		retry(t, engine)
+		now = now.Add(longPause)
+	}
+	if owed := engine.Owed(); len(owed) != 2 || owed[0].Run != "first" || owed[0].Problem != "Docker does not answer." || owed[1].Problem != "" {
+		t.Errorf("owed = %+v", owed)
+	}
+	works = true
+	for range 3 {
+		retry(t, engine)
+		now = now.Add(engine.Pause)
+	}
+	if owed := engine.Owed(); len(owed) != 0 || !slices.Equal(done, ids) {
+		t.Errorf("owed = %+v, and the repairs are for %q", owed, done)
+	}
+}

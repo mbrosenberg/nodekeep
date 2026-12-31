@@ -119,13 +119,33 @@ func (s *service) planPatches(ctx context.Context, user store.User, c *nodekeepv
 		}
 		plans = append(plans, plan)
 	}
-	for _, item := range s.workloadChanges(ctx, chosen) {
+	changes := s.workloadChanges(ctx, chosen)
+	var held, titles []string
+	var problems []error
+	if len(plans)+len(changes) > 1 { // A single one can take the place of its repair.
+		changes = slices.DeleteFunc(changes, func(item workloadChange) bool {
+			err := s.waits(item.name)
+			if err != nil {
+				held, titles, problems = append(held, item.name), append(titles, item.title), append(problems, fault.Newf("%s: %w", item.title, err))
+			}
+			return err != nil
+		})
+	}
+	if len(plans)+len(changes) == 0 && len(problems) > 0 {
+		return nil, problems[0]
+	}
+	for _, item := range changes {
 		plan, err := s.planWorkload(ctx, user, item.name, item.images)
 		if err != nil {
 			return nil, err
 		}
 		plans = append(plans, plan)
 	}
+	isHeld := func(w workload) bool { return slices.Contains(held, w.name) }
+	chosen = slices.DeleteFunc(chosen, func(p *patch) bool {
+		workloads := p.target.workloads
+		return len(workloads) > 0 && !slices.ContainsFunc(workloads, func(w workload) bool { return !isHeld(w) })
+	})
 	plan := change.Merge(plans...)
 	plan.Title = titleOfPatches(chosen)
 	for _, patch := range chosen {
@@ -133,7 +153,9 @@ func (s *service) planPatches(ctx context.Context, user store.User, c *nodekeepv
 			plan.Warnings = append(plan.Warnings, patch.newer.Doubt)
 		}
 	}
-	s.finishPatches(plan, chosen, "")
+	leaveOut(plan, titles, problems)
+	// What one of several apps keeps is not closed.
+	s.finishPatches(plan, slices.DeleteFunc(chosen, func(p *patch) bool { return slices.ContainsFunc(p.target.workloads, isHeld) }), "")
 	return plan, nil
 }
 

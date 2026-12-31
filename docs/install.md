@@ -158,7 +158,7 @@ curl -fsSLO https://github.com/mbrosenberg/nodekeep/releases/latest/download/ins
 sudo bash install.sh --restore
 ```
 
-It asks where the backups are, and for the recovery key. Then it brings back everything: settings, people with their passkeys, secrets, and all apps with their data. Turn off the old node before. If the new one has another address at home, change it in your router too, where it is the DNS server and the target of port 443.
+It asks where the backups are, and for the recovery key. Then it brings back everything: settings, people with their passkeys, secrets, and all apps with their data. If it stops before the end, for example because the power fails, run `sudo nodekeepctl restore` with the same recovery key. It goes on where it stopped. Turn off the old node before. If the new one has another address at home, change it in your router too, where it is the DNS server and the target of port 443.
 
 Only the VPN does not come back, because the old node has its sign-in. Turn it on again, do the two steps at Tailscale, and remove the old node there.
 

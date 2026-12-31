@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"connectrpc.com/connect"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
@@ -209,8 +210,8 @@ func (e *Engine) owes(change *nodekeepv1.Change) bool {
 	return slices.ContainsFunc(e.Owed(), func(item Owed) bool { return item.Change == change })
 }
 
-// waits returns an error if a plan is about something that waits for its repair. The caller
-// holds e.mu.
+// waits returns an error if a plan is about something that waits for its repair. A repair waits
+// only for older ones, so that the oldest one can always begin. The caller holds e.mu.
 func (e *Engine) waits(plan *Plan) error {
 	if plan.Repairs != nil {
 		i := slices.IndexFunc(e.owed, func(item *owed) bool { return item.Run == plan.Repairs.Run })
@@ -225,9 +226,17 @@ func (e *Engine) waits(plan *Plan) error {
 		return nil
 	}
 	for _, item := range e.owed {
-		if item.Holds && (plan.Repairs == nil || item.Run != plan.Repairs.Run) && share(item.Locks, plan.Locks) {
-			return fault.New(strings.TrimSpace("“" + item.Title + "” did not finish, and has to be repaired first. " + item.Problem))
+		if plan.Repairs != nil && item.Run == plan.Repairs.Run {
+			return nil
 		}
+		if !item.Holds || !share(item.Locks, plan.Locks) {
+			continue
+		}
+		reason := "“" + item.Title + "” did not finish, and has to be repaired first."
+		if plan.Repairs != nil { // It is soon its turn, and nothing is wrong with it.
+			return fault.Of(connect.CodeAborted, reason)
+		}
+		return fault.New(strings.TrimSpace(reason + " " + item.Problem))
 	}
 	return nil
 }

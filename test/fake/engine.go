@@ -99,6 +99,9 @@ func (c *Container) state() string {
 	if c.Running {
 		return "running"
 	}
+	if c.started.IsZero() {
+		return "created"
+	}
 	return "exited"
 }
 
@@ -132,10 +135,14 @@ func (e *Engine) Say(name string, at time.Time, text string) {
 	e.find(name).say(at, text)
 }
 
-func (c *Container) start() {
+func (c *Container) create() {
 	if c.id == "" {
 		c.id = identifier(fmt.Sprintf("%.20s-%d", c.Name, created.Add(1)))
 	}
+}
+
+func (c *Container) start() {
+	c.create()
 	c.Running, c.OutOfMemory, c.Failed, c.started, c.stopped = true, false, false, time.Now(), time.Time{}
 	c.log("Listening on port 8080")
 }
@@ -145,6 +152,8 @@ type Engine struct {
 	// pruned tells that nothing remains of builds.
 	pruned     bool
 	broken     string
+	crashing   string
+	awaited    string
 	mu         sync.Mutex
 	Containers []*Container
 	// Images are the names of images that no container has to use.
@@ -212,6 +221,28 @@ func (e *Engine) Break(image string) {
 	e.broken = image
 }
 
+// Crash lets all containers with an image end with an error that start from now on.
+func (e *Engine) Crash(image string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.crashing = image
+}
+
+// Await lets Docker Compose wait for the containers with an image, like it does for a service
+// that others need to be healthy. They never are, so the others of the project do not start.
+func (e *Engine) Await(image string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.awaited = image
+}
+
+func (e *Engine) start(c *Container) {
+	c.start()
+	if image, _, _ := strings.Cut(c.Image, "@"); image == e.crashing {
+		c.Running, c.Failed = false, true
+	}
+}
+
 // Attach gives a container a volume that no file mentions.
 func (e *Engine) Attach(container, volume string) {
 	e.mu.Lock()
@@ -266,14 +297,19 @@ func (e *Engine) Paused(name string) bool {
 }
 
 // up starts the containers of a project, like Docker Compose does: only those that have
-// changed are new. The containers of inactive services stay as they are.
-func (e *Engine) up(project string, wanted []*Container, inactive, only []string, log func(string)) error {
+// changed are new. Without start, it only creates them. The containers of inactive services stay
+// as they are.
+func (e *Engine) up(project string, wanted []*Container, inactive, only []string, start bool, log func(string)) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for _, name := range only {
 		if !slices.ContainsFunc(wanted, func(c *Container) bool { return c.Service == name }) {
 			return fmt.Errorf("no such service: %s", name)
 		}
+	}
+	var awaited *Container
+	if i := slices.IndexFunc(wanted, func(c *Container) bool { return c.Image == e.awaited }); start && i >= 0 {
+		awaited = wanted[i]
 	}
 	for _, c := range wanted {
 		if len(only) > 0 && !slices.Contains(only, c.Service) {
@@ -297,13 +333,21 @@ func (e *Engine) up(project string, wanted []*Container, inactive, only []string
 			return fmt.Errorf("the container name %q is already in use", c.Name)
 		}
 		// A test can take the gateway away from a container, as if its file had none.
-		if old != nil && old.Running && old.config == c.config && old.Gateway == c.Gateway {
-			log("Container " + c.Name + " Running")
+		same, starts := old != nil && old.config == c.config && old.Gateway == c.Gateway, start && (awaited == nil || awaited == c)
+		if same && (old.Running || !starts) {
+			state := "Created"
+			if old.Running {
+				state = "Running"
+			}
+			log("Container " + c.Name + " " + state)
 			continue
 		}
 		image, _, _ := strings.Cut(c.Image, "@")
 		c.Broken = c.Broken || image == e.broken
-		c.start()
+		c.create()
+		if starts {
+			e.start(c)
+		}
 		if old == nil {
 			e.Containers = append(e.Containers, c)
 			log("Container " + c.Name + " Created")
@@ -311,11 +355,16 @@ func (e *Engine) up(project string, wanted []*Container, inactive, only []string
 			e.Containers[slices.Index(e.Containers, old)] = c
 			log("Container " + c.Name + " Recreated")
 		}
-		log("Container " + c.Name + " Started")
+		if starts {
+			log("Container " + c.Name + " Started")
+		}
 	}
 	e.Containers = slices.DeleteFunc(e.Containers, func(c *Container) bool {
 		return c.Project == project && !slices.Contains(inactive, c.Service) && !slices.ContainsFunc(wanted, func(w *Container) bool { return w.Name == c.Name })
 	})
+	if awaited != nil {
+		return fmt.Errorf("dependency failed to start: container %s is unhealthy", awaited.Name)
+	}
 	return nil
 }
 
@@ -713,7 +762,7 @@ func (e *Engine) container(w http.ResponseWriter, r *http.Request, c *Container,
 			c.log("Shutting down")
 		} else {
 			c.id = c.ID() // A start does not change it.
-			c.start()
+			e.start(c)
 		}
 		w.WriteHeader(http.StatusNoContent)
 	default:

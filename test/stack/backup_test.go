@@ -1,7 +1,11 @@
 package stack
 
 import (
+	"cmp"
 	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -133,7 +137,7 @@ func TestBackUpWhatMayNotStart(t *testing.T) {
 	if saved := b.saved("recipes"); len(saved) != 1 {
 		t.Errorf("backups = %v", saved)
 	}
-	if reason := b.refused(editApp("recipes", app.Compose+"# mine\n")); !strings.Contains(reason, "a file system of the type") {
+	if reason := b.refused(editApp(b.app("recipes"), app.Compose+"# mine\n")); !strings.Contains(reason, "a file system of the type") {
 		t.Errorf("the change is refused with %q", reason)
 	}
 }
@@ -392,9 +396,10 @@ func TestBackupTestThatFails(t *testing.T) {
 	}
 }
 
-// TestRestoreNode loses a node with everything on it, and brings it back on another one.
-func TestRestoreNode(t *testing.T) {
-	t.Parallel()
+// newNode loses a node with everything on it, and returns another one, which has the backups of
+// the first one. photo is a file of Photos.
+func newNode(t *testing.T) (s *Stack, photo string) {
+	t.Helper()
 	dir := t.TempDir()
 	begin := func() *Stack {
 		s, err := Start(t.Context(), dir, "", fstest.MapFS{"index.html": {}})
@@ -404,11 +409,11 @@ func TestRestoreNode(t *testing.T) {
 		t.Cleanup(s.Close)
 		return s
 	}
-	s := begin()
+	s = begin()
 	b := open(t, s, fake.Alex)
 	b.visit("/auth/login")
 	b.must(setTarget(&nodekeepv1.SetBackupTarget{Target: onDisk("nodekeep")}))
-	photo := filepath.Join(s.Engine.Folder("photos_data"), "albums", "holiday.txt")
+	photo = filepath.Join(s.Engine.Folder("photos_data"), "albums", "holiday.txt")
 	write(t, photo, "24 pictures")
 	b.must(setTarget(&nodekeepv1.SetBackupTarget{Second: true, Target: onDisk("copies")}))
 	b.must(backUp())
@@ -421,6 +426,12 @@ func TestRestoreNode(t *testing.T) {
 	}
 
 	s = begin()
+	for _, name := range []string{"photos-web", "photos-db", "recipes-web"} {
+		s.Engine.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodDelete, "/containers/"+s.Engine.Find(name).ID(), nil))
+	}
+	if err := os.RemoveAll(filepath.Dir(s.Engine.Folder("photos_data"))); err != nil {
+		t.Fatal(err)
+	}
 	for kind, name := range map[string]string{platform.KindSettings: "settings", platform.KindApp: "photos"} {
 		if err := store.Remove(t.Context(), s.Store, actor, kind, name); err != nil {
 			t.Fatal(err)
@@ -428,8 +439,21 @@ func TestRestoreNode(t *testing.T) {
 	}
 	// The secrets of the node can be from another moment than the backup of the app.
 	s.Vault.Set("apps/photos", map[string]string{"DB_PASSWORD": "another"})
-	b = open(t, s, fake.Alex)
-	if err := s.AsRoot(t.Context(), &nodekeepv1.Change{Change: &nodekeepv1.Change_RestoreNode{RestoreNode: &nodekeepv1.RestoreNode{Source: &nodekeepv1.SetBackupTarget{Target: onDisk("copies"), RecoveryKey: "fake-recovery-key"}}}}); err != nil {
+	return s, photo
+}
+
+func restoreNode(key string) *nodekeepv1.Change {
+	return &nodekeepv1.Change{Change: &nodekeepv1.Change_RestoreNode{RestoreNode: &nodekeepv1.RestoreNode{Source: &nodekeepv1.SetBackupTarget{Target: onDisk("copies"), RecoveryKey: key}}}}
+}
+
+const recoveryKey = "fake-recovery-key"
+
+// TestRestoreNode brings a node back on another one, once.
+func TestRestoreNode(t *testing.T) {
+	t.Parallel()
+	s, photo := newNode(t)
+	b := open(t, s, fake.Alex)
+	if err := s.AsRoot(t.Context(), restoreNode(recoveryKey)); err != nil {
 		t.Fatal(err)
 	}
 	b.visit("/auth/login")
@@ -444,6 +468,130 @@ func TestRestoreNode(t *testing.T) {
 	}
 	if _, err := s.Store.VerifyAudit(t.Context()); err != nil {
 		t.Error(err)
+	}
+	if err := s.AsRoot(t.Context(), restoreNode(recoveryKey)); err == nil || !strings.Contains(err.Error(), "is set up already") {
+		t.Errorf("another restoration: %v", err)
+	}
+}
+
+// TestRestoreNodeGoesOn has a first attempt that ends too early, in each part of it.
+func TestRestoreNodeGoesOn(t *testing.T) {
+	photos, recipes := "--project-name photos ", "--project-name recipes "
+	for name, test := range map[string]struct {
+		at moment
+		// fails tells that something does not work then. Otherwise, the power fails.
+		fails bool
+		// meanwhile happens before the second attempt.
+		meanwhile func(b *browser, photo string)
+		// photo is what the file has in the end, if that is not from the backup.
+		photo string
+		// missing is what the run says in the end of an app that is not back.
+		missing string
+	}{
+		"Before the settings are back": {at: before(resticBack, "nodekeep.db")},
+		"OpenBao does not start":       {at: before(composeUp, "--project-name openbao "), fails: true},
+		// The nightly job does that. The backup has nothing of the data.
+		"A backup of the half": {at: before(composeUp, "--project-name traefik "), fails: true, meanwhile: func(b *browser, _ string) {
+			b.visit("/auth/login")
+			b.must(backUp())
+		}},
+		"The user goes on": {at: before(composeUp, "--project-name traefik "), fails: true, photo: "newer", meanwhile: func(b *browser, photo string) {
+			b.visit("/auth/login")
+			b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_BackUp{BackUp: &nodekeepv1.BackUp{Items: []string{"photos"}}}})
+			saved := b.saved("photos")
+			b.must(restoreApp(saved[len(saved)-1].GetId(), false))
+			write(b.T, photo, "newer")
+		}},
+		"While files are written": {at: before(resticBack, "photos_data"), meanwhile: func(b *browser, photo string) {
+			if err := os.MkdirAll(filepath.Dir(photo), 0o750); err != nil {
+				b.Fatal(err)
+			}
+			write(b.T, photo, "half")
+		}},
+		"The user starts half of it": {at: before(resticBack, "photos_data"), photo: "half", missing: "these apps are not back: Photos.", meanwhile: func(b *browser, photo string) {
+			if err := os.MkdirAll(filepath.Dir(photo), 0o750); err != nil {
+				b.Fatal(err)
+			}
+			write(b.T, photo, "half")
+			b.visit("/auth/login")
+			app := b.app("photos")
+			b.must(editApp(app, app.GetCompose()+"# new\n"))
+			b.must(addApp(&nodekeepv1.AddApp{Name: "wiki", Title: "Wiki", Compose: "services: {web: {image: 'ghcr.io/example/wiki:1.0.0', container_name: wiki-web}}\n"}))
+		}},
+		"While an app starts":   {at: after(before(composeUp, photos)), photo: "newer"},
+		"Before the second app": {at: before(composeUp, recipes), photo: "newer"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, photo := newNode(t)
+			b := open(t, s, fake.Alex)
+			s.life.onEvent(func(event string) error {
+				if !test.at(event) {
+					return nil
+				}
+				if test.fails {
+					return errors.New("it does not work")
+				}
+				return errKilled
+			})
+			if err := s.AsRoot(t.Context(), restoreNode(recoveryKey)); err == nil {
+				t.Fatal("the first attempt has worked")
+			}
+			if test.fails {
+				s.life.onEvent(nil)
+			} else {
+				b.restart(nil)
+			}
+			if test.meanwhile != nil {
+				test.meanwhile(b, photo)
+			} else if test.photo != "" {
+				write(t, photo, test.photo)
+			}
+			if err := s.AsRoot(t.Context(), restoreNode("another key")); err == nil {
+				t.Error("another key continues the restoration")
+			}
+			if err := s.AsRoot(t.Context(), restoreNode(recoveryKey)); err != nil {
+				t.Fatal(err)
+			}
+			b.visit("/auth/login")
+			if got := read(photo); got != cmp.Or(test.photo, "24 pictures") {
+				t.Errorf("the file has %q", got)
+			}
+			if got := s.Vault.Get("apps/photos")["DB_PASSWORD"]; got != "fake-password" {
+				t.Errorf("the password is %q", got)
+			}
+			if runs, err := s.Store.RunsOf(t.Context(), "restore_node", 1); err != nil || strings.Contains(runs[0].Summary, "not back") != (test.missing != "") || !strings.Contains(runs[0].Summary, test.missing) {
+				t.Errorf("runs = %+v, %v", runs, err)
+			}
+			b.photosRun()
+			if c := s.Engine.Find("recipes-web"); c == nil || !c.Running {
+				t.Errorf("Recipes does not run: %+v", c)
+			}
+			if got := b.backups(); got.GetTarget().GetTitle() != "/copies on USB disk backup" {
+				t.Errorf("the backups go to %v", got.GetTarget())
+			}
+			if err := s.AsRoot(t.Context(), restoreNode(recoveryKey)); err == nil || !strings.Contains(err.Error(), "is set up already") {
+				t.Errorf("another restoration: %v", err)
+			}
+		})
+	}
+}
+
+// TestSetUpInsteadOfRestoration sets a node up after a restoration that has not brought back the
+// settings. It cannot go on then.
+func TestSetUpInsteadOfRestoration(t *testing.T) {
+	s := start(t)
+	if err := store.Remove(t.Context(), s.Store, actor, platform.KindSettings, "settings"); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(s.dir, "state", "restoration.json"), "{}")
+	if err := s.AsRoot(t.Context(), &nodekeepv1.Change{Change: &nodekeepv1.Change_SetUp{SetUp: &nodekeepv1.SetUp{Settings: &nodekeepv1.Settings{
+		Domain: "home.example.dev", Address: "192.168.1.10", Certificate: &nodekeepv1.Certificate{Method: "own"},
+	}}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AsRoot(t.Context(), restoreNode(recoveryKey)); err == nil || !strings.Contains(err.Error(), "is set up already") {
+		t.Errorf("the restoration: %v", err)
 	}
 }
 

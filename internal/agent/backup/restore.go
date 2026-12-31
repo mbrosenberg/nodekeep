@@ -19,7 +19,6 @@ import (
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
-	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/text"
 )
@@ -206,13 +205,23 @@ func (b *Backups) test(ctx context.Context, r repository, backup Backup, log Log
 }
 
 // RestoreNode brings back the settings, the people, and the secrets of another node to this
-// one, on which nobody has set up anything. key is the recovery key of the other one.
-func (b *Backups) RestoreNode(ctx context.Context, target Target, login Login, key string, log Log) (err error) {
-	if _, err := b.Platform.Settings(ctx); !errors.Is(err, platform.ErrNoSettings) {
-		return cmp.Or(err, error(fault.New("This node is set up already.")))
+// one, on which nobody has set up anything. key is the recovery key of the other one. goesOn
+// tells that an earlier attempt has done this already, and it only looks for the backups then.
+func (b *Backups) RestoreNode(ctx context.Context, target Target, login Login, key string, log Log) (goesOn bool, err error) {
+	if goesOn, err = b.CanRestoreNode(ctx, key); err != nil {
+		return goesOn, err
+	}
+	if goesOn {
+		return true, b.at(ctx, target, login, func(r repository) error {
+			_, _, err := nodeBackup(ctx, r)
+			if err == nil {
+				log.Log("They are back already. The restoration goes on where it has stopped.")
+			}
+			return err
+		})
 	}
 	if err := b.Platform.SetRecoveryKey(key); err != nil {
-		return err
+		return false, err
 	}
 	opened := false
 	defer func() {
@@ -222,28 +231,48 @@ func (b *Backups) RestoreNode(ctx context.Context, target Target, login Login, k
 			err = errors.Join(err, b.Platform.SetRecoveryKey(""))
 		}
 	}()
-	return b.at(ctx, target, login, func(r repository) error {
-		backups, _, err := r.list(ctx)
-		if errors.Is(err, errWrongKey) {
-			return errOtherKey
-		} else if err != nil {
+	return false, b.at(ctx, target, login, func(r repository) error {
+		saved, newest, err := nodeBackup(ctx, r)
+		if err != nil {
 			return err
 		}
-		i := slices.IndexFunc(backups, func(b Backup) bool { return b.Item == Node })
-		if i < 0 {
-			return fault.New("There is no backup of a node.")
-		}
 		opened = true
-		log.Log("The backup is from " + text.When(backups[i].At))
+		log.Log("The backup is from " + text.When(saved.At))
 		defer os.RemoveAll(filepath.Dir(b.nodeDatabase()))
 		if err := os.MkdirAll(filepath.Dir(b.nodeDatabase()), 0o700); err != nil {
 			return err
 		}
 		for _, path := range append(b.nodeFiles(), b.nodeDatabase()) {
-			if err := r.restore(ctx, log, backups[i].ID, path, path, false); err != nil {
+			if err := r.restore(ctx, log, saved.ID, path, path, false); err != nil {
 				return err
 			}
 		}
-		return b.Store.Import(ctx, b.nodeDatabase())
+		// Another attempt does not bring back these files again as soon as there are settings.
+		if err := flush(b.Platform.Dir); err != nil {
+			return err
+		}
+		if err := b.SaveRestoration(ctx, &Restoration{Key: hashOf(key), Until: newest}); err != nil {
+			return err
+		}
+		if err := b.Store.Import(ctx, b.nodeDatabase()); err != nil {
+			return err
+		}
+		// The services change their files from now on, which must not come back a second time.
+		return b.Store.Sync(ctx)
 	})
+}
+
+// nodeBackup returns the newest backup of a node, and the time of the newest one of anything.
+func nodeBackup(ctx context.Context, r repository) (saved Backup, newest time.Time, err error) {
+	backups, _, err := r.list(ctx)
+	if errors.Is(err, errWrongKey) {
+		return saved, newest, errOtherKey
+	} else if err != nil {
+		return saved, newest, err
+	}
+	i := slices.IndexFunc(backups, func(b Backup) bool { return b.Item == Node })
+	if i < 0 {
+		return saved, newest, fault.New("There is no backup of a node.")
+	}
+	return backups[i], backups[0].At, nil
 }
