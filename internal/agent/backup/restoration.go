@@ -64,6 +64,18 @@ func (b *Backups) SaveRestoration(ctx context.Context, restoration *Restoration)
 	return atomicfile.Write(b.restorationFile(), string(content)+"\n", 0o600)
 }
 
+// AppRestored remembers that somebody has brought an app back on its own while the restoration of
+// the node has not ended. at is the time of the backup. One that was made since the beginning
+// may have only a part of the data.
+func (b *Backups) AppRestored(ctx context.Context, name string, at time.Time) error {
+	restoration, err := b.Restoration()
+	if err != nil || restoration == nil || at.After(restoration.Until) || slices.Contains(restoration.Apps, name) {
+		return err
+	}
+	restoration.Apps = append(restoration.Apps, name)
+	return b.SaveRestoration(ctx, restoration)
+}
+
 // EndRestoration forgets the restoration of the node, if there is one. Nothing goes on after
 // that, so all that it has stored has to be on the disk.
 func (b *Backups) EndRestoration(ctx context.Context) error {
