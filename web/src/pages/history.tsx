@@ -22,7 +22,7 @@ export function Entry({ entry, dated = false }: { entry: HistoryEntry; dated?: b
       </span>
       <span className="min-w-0 flex-1 basis-56">
         {entry.title}
-        <span className="text-muted block font-sans break-words">{run?.summary || entry.detail}</span>
+        <span className="text-muted block max-h-40 overflow-y-auto font-sans break-words">{run?.summary || entry.detail}</span>
       </span>
       {entry.denied && <Status tone="critical">denied</Status>}
       {status && <Status tone={status.tone}>{run?.undoneByRunId ? 'undone' : status.text}</Status>}

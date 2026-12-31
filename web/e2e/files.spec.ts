@@ -1,4 +1,6 @@
-import { readFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { basename, join } from 'node:path'
 import { expect, type Page, test } from '@playwright/test'
 import { agree, ended, ok, signIn } from './node'
 
@@ -17,7 +19,7 @@ test('leads through the files of the disks and the apps', async ({ page }) => {
   await signIn(page)
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Files' }).click()
   const places = page.getByRole('navigation', { name: 'Places' })
-  await expect(places.getByRole('link', { name: 'System 238 GB' })).toHaveAttribute('aria-current', 'true')
+  await expect(places.getByRole('link', { name: 'System 237 GB' })).toHaveAttribute('aria-current', 'true')
   await page.getByRole('link', { name: 'library' }).click()
   await page.getByRole('link', { name: 'films' }).click()
   await expect(path(page)).toContainText('films')
@@ -156,10 +158,38 @@ test('goes on with a file after a break', async ({ page, context }) => {
   await other.getByRole('button', { name: 'Cancel day-train.mkv' }).click()
   await expect(other.getByRole('progressbar')).toHaveCount(0)
 
+  // It also goes on with a file in a folder, if it is the same.
+  const folder = await mkdtemp(join(tmpdir(), 'trains-'))
+  const trains = basename(folder)
+  await writeFile(join(folder, 'slow.mkv'), film.buffer)
+  await writeFile(join(folder, 'fast.mkv'), 'another')
+  pieces = 0
+  const third = await context.newPage()
+  await third.goto(films)
+  await third.route('**/WriteUpload', (route) => (route.request().postDataBuffer()?.length ?? 0) < 1000 || pieces++ < 1 ? route.continue() : route.abort())
+  let chooser = third.waitForEvent('filechooser')
+  await third.getByRole('button', { name: 'Choose folder' }).click()
+  await (await chooser).setFiles(folder)
+  await expect(third.getByText(/There is no connection/)).toBeVisible()
+  await third.close({ runBeforeUnload: false })
+  const goOn = async (name: string) => {
+    chooser = other.waitForEvent('filechooser')
+    await other.getByRole('button', { name: `Continue ${trains}/slow.mkv` }).click()
+    await (await chooser).setFiles(join(folder, name))
+  }
+  await goOn('fast.mkv')
+  await expect(other.getByText('This is another file. Choose slow.mkv with 10 MB.')).toBeVisible()
+  await goOn('slow.mkv')
+  await expect(other.getByRole('progressbar')).toHaveCount(0)
+  await other.getByRole('link', { name: trains }).click()
+  await expect(file(other, 'slow.mkv')).toBeVisible()
+  await path(other).getByRole('link', { name: 'films' }).click()
+  await rm(folder, { recursive: true })
+  await file(other, trains).check()
   await file(other, film.name).check()
   await other.getByRole('button', { name: 'Remove' }).click()
-  await agree(other, /^Remove night-train\.mkv/)
-  await ended(other, /^Remove night-train\.mkv/)
+  await agree(other, /^Remove 2 files and folders/)
+  await ended(other, /^Remove 2 files and folders/)
 })
 
 test('takes files that somebody drops on the page', async ({ page }) => {
@@ -200,6 +230,7 @@ test('downloads a file, and several as an archive', async ({ page }) => {
 test('only shows the files of a database that runs', async ({ page }) => {
   await signIn(page, '/files?volume=photos_data')
   await expect(page.getByText('You can only look here, and download')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Stop photos-db' })).toBeEnabled()
   await expect(page.getByRole('button', { name: 'Add file' })).toHaveCount(0)
   await file(page, 'settings.json').check()
   await expect(page.getByRole('button', { name: 'Download' })).toBeEnabled()

@@ -2,12 +2,16 @@ import { timestampFromMs } from '@bufbuild/protobuf/wkt'
 import { Code, ConnectError } from '@connectrpc/connect'
 import { useSyncExternalStore } from 'react'
 import { holdPage, isSignedOut, messageOf, queries, uploading } from '../api'
+import type { Upload } from '../gen/nodekeep/v1/file_pb'
+import { bytes } from '../ui/format'
 import { type At, toPath } from './file-path'
 
 /** A file of the browser, with the folders in front of its name if it comes with them. */
 export interface Chosen {
   name: string
   file: File
+  /** It is a folder with nothing in it, and the file only stands for it. */
+  emptyFolder?: boolean
 }
 
 /** Files that somebody adds in one step. The history has them as one entry. */
@@ -63,6 +67,8 @@ export class Uploads {
   private readonly listeners = new Set<() => void>()
   /** Ends what a batch does right now. */
   private readonly aborts = new Map<string, AbortController>()
+  /** The files of a batch of which the node has only a part, by the names that the node gives them. */
+  private readonly unfinished = new Map<string, Set<string>>()
   private readonly client: Client
   private working = false
 
@@ -92,8 +98,9 @@ export class Uploads {
   async add(at: At, title: string, files: Chosen[]) {
     if (files.length === 0) return
     const existing: string[] = []
-    for (let start = 0; start < files.length; start += namesAtOnce) {
-      const { names } = await this.client.findFiles({ folder: toPath(at), names: files.slice(start, start + namesAtOnce).map(({ name }) => name) })
+    const wanted = files.filter(({ emptyFolder }) => !emptyFolder).map(({ name }) => name)
+    for (let start = 0; start < wanted.length; start += namesAtOnce) {
+      const { names } = await this.client.findFiles({ folder: toPath(at), names: wanted.slice(start, start + namesAtOnce) })
       existing.push(...names)
     }
     const state = existing.length > 0 ? 'asking' : 'sending'
@@ -117,8 +124,14 @@ export class Uploads {
 
   /** Ends a batch. What has arrived completely stays. */
   cancel(id: string) {
-    this.set(this.batches.filter((batch) => batch.id !== id))
+    this.end(id)
     this.aborts.get(id)?.abort()
+    this.unfinished.get(id)?.forEach((upload) => void this.forget(upload))
+    this.unfinished.delete(id)
+  }
+
+  private end(id: string) {
+    this.set(this.batches.filter((batch) => batch.id !== id))
   }
 
   /** Removes what has arrived. The node can still be busy with the last piece. */
@@ -173,41 +186,43 @@ export class Uploads {
     this.aborts.delete(id)
     const ended = this.find(id)
     if (ended?.problems.length) this.change(id, { state: 'stopped' })
-    else this.set(this.batches.filter((batch) => batch.id !== id))
+    else {
+      this.end(id)
+      this.unfinished.delete(id)
+    }
   }
 
-  private async sendFile(batch: Batch, { name, file }: Chosen, signal: AbortSignal) {
+  private async sendFile(batch: Batch, chosen: Chosen, signal: AbortSignal) {
     // The hashes of the pieces stay for the next attempt, so that nobody reads them twice.
     const hashes: Uint8Array[] = []
+    const unfinished = this.unfinished.get(batch.id) ?? new Set()
+    this.unfinished.set(batch.id, unfinished)
     let upload = ''
-    const cancel = () => {
-      if (upload) void this.forget(upload)
+    const began = (id: string) => {
+      upload = id
+      unfinished.add(id)
     }
-    signal.addEventListener('abort', cancel)
-    try {
-      for (let wait = 1; ; wait = Math.min(wait * 2, 30)) {
-        try {
-          await this.attempt(batch, name, file, hashes, signal, (id) => (upload = id), () => (wait = 1))
-          return
-        } catch (error) {
-          signal.throwIfAborted()
-          // The node has forgotten a part, for example after a power failure. It tells at the start what it has.
-          const lost = ConnectError.from(error).code === Code.NotFound && upload !== ''
-          if (!lost && !passes(error)) throw error
-          if (lost) upload = ''
-          this.change(batch.id, { state: 'waiting', reason: ConnectError.from(error).code === Code.Unavailable ? messageOf(error) : 'There is no connection.' })
-        }
-        await pause(wait * 1000, signal)
+    for (let wait = 1; ; wait = Math.min(wait * 2, 30)) {
+      try {
+        await this.attempt(batch, chosen, hashes, signal, began, () => (wait = 1))
+        unfinished.delete(upload)
+        return
+      } catch (error) {
         signal.throwIfAborted()
+        // The node has forgotten a part, for example after a power failure. It tells at the start what it has.
+        const lost = ConnectError.from(error).code === Code.NotFound && upload !== ''
+        if (!lost && !passes(error)) throw error
+        if (lost) upload = ''
+        this.change(batch.id, { state: 'waiting', reason: ConnectError.from(error).code === Code.Unavailable ? messageOf(error) : 'There is no connection.' })
       }
-    } finally {
-      signal.removeEventListener('abort', cancel)
+      await pause(wait * 1000, signal)
+      signal.throwIfAborted()
     }
   }
 
-  private async attempt(batch: Batch, name: string, file: File, hashes: Uint8Array[], signal: AbortSignal, began: (id: string) => void, moves: () => void) {
+  private async attempt(batch: Batch, { name, file, emptyFolder }: Chosen, hashes: Uint8Array[], signal: AbortSignal, began: (id: string) => void, moves: () => void) {
     const begun = await this.client.startUpload(
-      { folder: toPath(batch.at), name, sizeBytes: BigInt(file.size), changeTime: timestampFromMs(file.lastModified), replace: batch.replace, group: batch.id },
+      { folder: toPath(batch.at), name, sizeBytes: BigInt(file.size), changeTime: timestampFromMs(file.lastModified), replace: batch.replace, group: batch.id, emptyFolder },
       { signal },
     )
     began(begun.id)
@@ -244,6 +259,15 @@ export class Uploads {
     for await (const { name } of this.client.finishUpload({ id: begun.id, hash, last }, { signal })) if (name) return
     throw new ConnectError('The answer is not complete.', Code.Unavailable)
   }
+}
+
+/** Finds the file of which the node has a part already, among those that somebody has chosen. */
+export function sameFile({ name, sizeBytes }: Pick<Upload, 'name' | 'sizeBytes'>, files: Chosen[]): Chosen[] {
+  if (files.length === 0) return []
+  const base = name.slice(name.lastIndexOf('/') + 1)
+  const same = files.find(({ file }) => file.name === base && BigInt(file.size) === sizeBytes)
+  if (!same) throw new ConnectError(`This is another file. Choose ${base} with ${bytes(sizeBytes)}.`, Code.InvalidArgument)
+  return [{ name, file: same.file }]
 }
 
 const warn = (event: BeforeUnloadEvent) => event.preventDefault()

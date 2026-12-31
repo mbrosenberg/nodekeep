@@ -4,7 +4,8 @@ import { beforeEach, expect, test, vi } from 'vitest'
 // The browser is not there.
 vi.hoisted(() => Object.assign(globalThis, { window: new EventTarget() }))
 
-const { doneOf, sizeOf, Uploads } = await import('./uploads')
+const { doneOf, sameFile, sizeOf, Uploads } = await import('./uploads')
+const { readDropped } = await import('./dropped-files')
 type Client = ConstructorParameters<typeof Uploads>[0]
 
 const pieceBytes = 4
@@ -14,7 +15,12 @@ const folder = { folder: '/srv/archive' }
 class Node {
   drafts = new Map<string, Uint8Array>()
   there = new Map<string, string>()
+  /** The files that have arrived, by their group and name. */
+  arrived = new Set<string>()
   calls: string[] = []
+  begun = new Map<string, { group: string; replace: boolean }>()
+  /** Each one makes the file arrive, but not the answer. */
+  lostAnswers: true[] = []
   /** Fails the next calls with a name, one after the other. */
   problems: [string, ConnectError][] = []
 
@@ -27,8 +33,10 @@ class Node {
 
   client = {
     findFiles: async ({ names }: { names: string[] }) => ({ names: names.filter((name) => this.there.has(name)) }),
-    startUpload: async ({ name, replace }: { name: string; replace: boolean }) => {
-      this.call(`start ${name}${replace ? ' to replace' : ''}`)
+    startUpload: async ({ name, replace, group, sizeBytes, emptyFolder }: { name: string; replace: boolean; group: string; sizeBytes: bigint; emptyFolder?: boolean }) => {
+      this.call(`start ${name}${replace ? ' to replace' : ''}${emptyFolder ? ' as a folder' : ''}`)
+      this.begun.set(name, { group, replace })
+      if (this.arrived.has(`${group} ${name}`)) return { id: name, offset: sizeBytes, pieceBytes }
       if (!this.drafts.has(name)) this.drafts.set(name, new Uint8Array())
       return { id: name, offset: BigInt(this.drafts.get(name)?.length ?? 0), pieceBytes }
     },
@@ -42,14 +50,23 @@ class Node {
     finishUpload: ({ id, hash, last }: { id: string; hash: Uint8Array; last: boolean }) => {
       this.call(`finish ${id}${last ? ' as the last one' : ''}`)
       const draft = this.drafts.get(id) ?? new Uint8Array()
-      const { there, drafts } = this
+      const { there, drafts, arrived } = this
+      const lost = this.lostAnswers.splice(0, 1).length > 0
+      const { group = '', replace = false } = this.begun.get(id) ?? {}
+      const key = `${group} ${id}`
       return (async function* () {
         yield { checkedBytes: 0n, name: '' }
+        if (arrived.has(key)) {
+          yield { checkedBytes: 0n, name: id }
+          return
+        }
         const parts = []
         for (let start = 0; start < draft.length; start += pieceBytes) parts.push(...new Uint8Array(await crypto.subtle.digest('SHA-256', draft.slice(start, start + pieceBytes))))
         if (Buffer.compare(Buffer.from(await crypto.subtle.digest('SHA-256', new Uint8Array(parts))), hash) !== 0) throw new ConnectError('not the same', Code.FailedPrecondition)
         drafts.delete(id)
-        there.set(id, new TextDecoder().decode(draft))
+        there.set(there.has(id) && !replace ? `${id} (2)` : id, new TextDecoder().decode(draft))
+        arrived.add(key)
+        if (lost) throw new ConnectError('Failed to fetch', Code.Unknown)
         yield { checkedBytes: 0n, name: id }
       })()
     },
@@ -103,6 +120,37 @@ test('goes on by itself after a break', async () => {
   expect(node.there.get('one.txt')).toBe('0123456789')
 })
 
+test('does not add a file twice if the answer gets lost', async () => {
+  node.lostAnswers = [true]
+  await add(['one.txt', '0123456789'])
+  await state('waiting')
+  window.dispatchEvent(new Event('online'))
+  await ended()
+  expect(node.calls.slice(-2)).toEqual(['start one.txt', 'finish one.txt as the last one'])
+  expect(Object.fromEntries(node.there)).toEqual({ 'one.txt': '0123456789' })
+})
+
+test('adds folders with nothing in them', async () => {
+  const entry = (name: string, inside: unknown[]) => ({ name, isFile: false, createReader: () => ({ readEntries: (done: (entries: unknown[]) => void) => done(inside.splice(0)) }) })
+  const film = { name: 'one.mkv', isFile: true, file: (done: (file: File) => void) => done(new File(['x'], 'one.mkv')) }
+  const dropped = { webkitGetAsEntry: () => entry('films', [film, entry('later', [])]) }
+  const files = await readDropped([dropped] as unknown as DataTransferItemList)
+  expect(files.map(({ name, emptyFolder }) => [name, emptyFolder])).toEqual([['films/one.mkv', undefined], ['films/later', true]])
+  // A folder that is there already is no reason to ask.
+  node.there.set('films/later', '')
+  await uploads.add(folder, 'Archive', files)
+  await ended()
+  expect(node.calls).toContain('start films/later as a folder')
+})
+
+test('goes on only with the same file', () => {
+  const begun = { name: 'films/one.mkv', sizeBytes: 3n }
+  const same = file('one.mkv', 'one')
+  expect(sameFile(begun, [file('two.mkv', 'two'), same])).toEqual([{ name: 'films/one.mkv', file: same.file }])
+  expect(sameFile(begun, [])).toEqual([])
+  expect(() => sameFile(begun, [file('one.mkv', 'another')])).toThrow('This is another file. Choose one.mkv with 3 B.')
+})
+
 test('asks before it replaces something', async () => {
   node.there.set('one.txt', 'old')
   await add(['one.txt', 'new'], ['two.txt', 'new'])
@@ -135,6 +183,16 @@ test('stops when the disk is full', async () => {
   uploads.retry(uploads.list()[0]?.id ?? '')
   await ended()
   expect([...node.there.keys()]).toEqual(['one.txt', 'two.txt'])
+  expect(node.calls.filter((call) => call.startsWith('cancel'))).toEqual([])
+})
+
+test('removes the part of a file also after the disk was full', async () => {
+  node.problems = [['write one.txt 4', new ConnectError('the disk is full', Code.ResourceExhausted)]]
+  await add(['one.txt', '0123456789'])
+  await state('stopped')
+  expect(node.drafts.size).toBe(1)
+  uploads.cancel(uploads.list()[0]?.id ?? '')
+  await vi.waitFor(() => expect(node.drafts.size).toBe(0))
 })
 
 test('removes what has arrived if somebody cancels', async () => {

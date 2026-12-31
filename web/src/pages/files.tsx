@@ -2,14 +2,14 @@ import { useMutation } from '@tanstack/react-query'
 import { Link, useSearch } from '@tanstack/react-router'
 import { type DragEvent, type FormEvent, type ReactNode, useEffect, useState } from 'react'
 import { api, messageOf } from '../api'
-import { type FileApp, type FileEntry, FileKind, type ListFilePlacesResponse } from '../gen/nodekeep/v1/file_pb'
+import { type FileApp, type FileEntry, FileKind, type ListFilePlacesResponse, type Upload } from '../gen/nodekeep/v1/file_pb'
 import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
 import { useDraft } from '../ui/draft'
 import { CheckBox, ChoiceField, SaveOrCancel, SearchField, TextField } from '../ui/form'
 import { bytes, count, dayInText, sum, when } from '../ui/format'
 import { Icon, type IconName } from '../ui/icons'
 import { useNotice } from '../ui/notice-context'
-import { Empty, Lines, Load, Note, Page, Path, Table } from '../ui/parts'
+import { Empty, Lines, Load, Note, Page, Path, type Step, Table } from '../ui/parts'
 import { usePropose } from '../ui/propose'
 import { openAddress } from '../ui/save-file'
 import { useSettled } from '../ui/use-settled'
@@ -17,10 +17,10 @@ import { useWide } from '../ui/use-wide'
 import { useShow } from '../ui/way-back'
 import { chooseFiles, readDropped } from './dropped-files'
 import { type At, isSame, isSamePlace, join, toAt, toPath } from './file-path'
-import { appOf, placeOfApp, stepsOf, usersText } from './file-places'
+import { appOf, diskOf, placeOfApp, stepsOf, usersText } from './file-places'
 import { type Moving, setMoving, useMoving } from './moving'
 import { UploadCards } from './upload-cards'
-import { type Chosen, uploads } from './uploads'
+import { type Chosen, sameFile, uploads } from './uploads'
 import { useAppSizes } from './use-app-sizes'
 import { type Order, orders, useFilePlaces, useFiles } from './use-files'
 
@@ -73,7 +73,7 @@ function Places({ places, at, app }: { places: ListFilePlacesResponse; at?: At; 
     <nav aria-label="Places" className="card flex flex-col gap-4 px-3 py-3.5">
       <Group title="Disks">
         {places.disks.map(({ title, path, sizeBytes, blocked }) => (
-          <PlaceLink key={title} icon="disk" title={title} to={path ? toAt(path) : {}} chosen={at !== undefined && path !== undefined && isSamePlace(toAt(path), at)} note={blocked ? 'missing' : bytes(sizeBytes)} />
+          <PlaceLink key={title} icon="disk" title={title} to={path ? toAt(path) : {}} chosen={at !== undefined && path !== undefined && isSamePlace(toAt(path), at)} note={blocked ? 'not ready' : bytes(sizeBytes)} />
         ))}
       </Group>
       {places.apps.length > 0 && (
@@ -136,23 +136,40 @@ function PlacesOfApp({ app }: { app: FileApp }) {
   )
 }
 
+/** Where a folder is, with the folder itself at the end. */
+function Way({ steps }: { steps: Step[] }) {
+  const here = steps.at(-1)?.title
+  return (
+    <>
+      <div className="max-md:hidden">
+        <Path steps={steps.slice(0, -1)}>{here}</Path>
+      </div>
+      <div className="md:hidden">
+        <Path steps={[allPlaces, ...steps.slice(0, -1)]}>{here}</Path>
+      </div>
+    </>
+  )
+}
+
 /** The files in one folder. */
 function Folder({ at, places, order }: { at: At; places?: ListFilePlacesResponse; order?: Order }) {
   const [typed, setTyped] = useState('')
   const [limit, setLimit] = useState(500)
   const text = useSettled(typed)
-  const files = useFiles(at, order, text, limit)
+  const disk = diskOf(places, at)
+  const files = useFiles(disk?.blocked ? undefined : at, order, text, limit)
   const show = useShow<{ order: Order }>()
   // Whoever comes back after a run that has failed finds what they have chosen.
   const { draft, change, savedBy } = useDraft('files', { chosen: [] as string[], form: undefined as 'folder' | 'name' | undefined, name: '' })
   const propose = usePropose(undefined, savedBy)
-  const { title = '', total = 0, locked = '', users = [], uploads: begun = [] } = files.data ?? {}
+  const { title = '', total = 0, locked = '', users = [], uploads: begun = [], database } = files.data ?? {}
   const rows = files.data?.files ?? []
   const chosen = draft.chosen.filter((name) => rows.some((file) => file.name === name))
   const steps = stepsOf(places, at)
   const free = files.data !== undefined && !locked
   const where = join(title, at.path ?? '')
   const add = useAdd(at, where)
+  const goOn = (upload: Upload) => void chooseFiles(false).then((files) => add(files, upload))
   const used = usersText(users, appOf(places, at)?.title)
   const choose = (name: string, on: boolean) => change({ chosen: on ? [...chosen, name] : chosen.filter((other) => other !== name) })
   const save = (event: FormEvent) => {
@@ -165,6 +182,16 @@ function Folder({ at, places, order }: { at: At; places?: ListFilePlacesResponse
     )
   }
   const form = draft.form === 'name' && chosen.length !== 1 ? undefined : draft.form
+  if (disk?.blocked) {
+    return (
+      <FilesFrame places={places} at={at}>
+        <Way steps={steps} />
+        <Note title={`${disk.title} cannot be used right now`} action={<ButtonLink word="Show" label="Show the disks" to="/nodes/storage" />}>
+          {disk.blocked}
+        </Note>
+      </FilesFrame>
+    )
+  }
   return (
     <FilesFrame
       places={places}
@@ -180,21 +207,20 @@ function Folder({ at, places, order }: { at: At; places?: ListFilePlacesResponse
     >
       <DropZone onDrop={free ? add : undefined}>
         <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
-          <div className="max-md:hidden">
-            <Path steps={steps.slice(0, -1)}>{steps.at(-1)?.title}</Path>
-          </div>
-          <div className="md:hidden">
-            <Path steps={[allPlaces, ...steps.slice(0, -1)]}>{steps.at(-1)?.title}</Path>
-          </div>
+          <Way steps={steps} />
           {used && <p className="text-muted font-sans md:ml-auto">{used}</p>}
         </div>
         <MoveHere at={at} free={free} />
         {locked && (
-          <Note tone="calm" title="You can only look here, and download">
+          <Note
+            tone="calm"
+            title="You can only look here, and download"
+            action={database && <ChangeButton word="Stop" subject={database.container} change={{ case: 'stop', value: { workload: database.workload, container: database.container } }} />}
+          >
             {locked}
           </Note>
         )}
-        <UploadCards at={at} begun={begun} again={() => void chooseFiles(false).then(add)} />
+        <UploadCards at={at} begun={begun} again={goOn} />
         <Load from={files}>
           {() => (
             <>
@@ -250,10 +276,11 @@ function Folder({ at, places, order }: { at: At; places?: ListFilePlacesResponse
 /** The node never returns more files at once. */
 const maxShown = 10_000
 
-/** Adds files to a folder, and says what does not work. */
+/** Adds files to a folder, or goes on with one of which a part is there. It says what does not work. */
 function useAdd(at: At, title: string) {
   const notice = useNotice()
-  return (files: Chosen[]) => void uploads.add(at, title, files).catch((error: unknown) => notice(messageOf(error)))
+  const begin = async (files: Chosen[], begun?: Upload) => uploads.add(at, title, begun ? sameFile(begun, files) : files)
+  return (files: Chosen[], begun?: Upload) => void begin(files, begun).catch((error: unknown) => notice(messageOf(error)))
 }
 
 interface ChosenProps {

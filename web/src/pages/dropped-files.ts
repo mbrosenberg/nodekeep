@@ -1,6 +1,6 @@
 import type { Chosen } from './uploads'
 
-/** Returns the files that somebody drops on the page, also those in folders. Empty folders have none. */
+/** Returns the files that somebody drops on the page, also those in folders, and the folders with nothing in them. */
 export async function readDropped(items: DataTransferItemList): Promise<Chosen[]> {
   // The browser forgets the items as soon as something waits.
   const dropped = [...items].map((item) => item.webkitGetAsEntry() ?? item.getAsFile())
@@ -16,7 +16,7 @@ async function readEntry(entry: FileSystemEntry, folder: string): Promise<Chosen
   for (;;) {
     // It returns a part of a large folder each time, and nothing at the end.
     const entries = await new Promise<FileSystemEntry[]>((done, fail) => reader.readEntries(done, fail))
-    if (entries.length === 0) return files
+    if (entries.length === 0) return files.length > 0 ? files : [{ name, file: new File([], entry.name, { lastModified: 0 }), emptyFolder: true }]
     for (const inside of entries) files.push(...(await readEntry(inside, `${name}/`)))
   }
 }
