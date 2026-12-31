@@ -38,8 +38,6 @@ const (
 	copyLifetime = 30 * 24 * time.Hour
 	// maxCopy bounds a file of which a copy is kept.
 	maxCopy = 100 << 20
-	// filesFolder is where the files of the disks are. What is directly in it is on the system disk.
-	filesFolder = "/srv"
 	// maxListed bounds how much of a folder one answer has.
 	maxListed = 10_000
 )
@@ -69,6 +67,9 @@ func locationOf(at *nodekeepv1.FilePath) location {
 	return location{at.GetVolume(), at.GetFolder(), at.GetPath()}
 }
 
+// folder returns the path on the node, or a relative one in a volume.
+func (l location) folder() string { return path.Join(l.Folder, l.Path) }
+
 func (l location) filePath() *nodekeepv1.FilePath {
 	return &nodekeepv1.FilePath{Volume: l.Volume, Folder: l.Folder, Path: l.Path}
 }
@@ -82,6 +83,8 @@ type place struct {
 	folder, title string
 	// hidden are names in it that belong to another place.
 	hidden []string
+	// moves is dataMoves of the service.
+	moves func(path string, around bool) bool
 	holdings
 }
 
@@ -103,7 +106,7 @@ func (p *place) name(name string) string { return path.Join(p.title, name) }
 func (p *place) locks(names ...string) []string {
 	var locks []string
 	for _, name := range names {
-		locks = append(locks, "file/"+path.Join(p.folder, name))
+		locks = append(locks, fileLock(path.Join(p.folder, name)))
 	}
 	if p.volume != "" {
 		locks = append(locks, volumeLock(p.volume))
@@ -111,13 +114,17 @@ func (p *place) locks(names ...string) []string {
 	return locks
 }
 
-// apart refuses a path to a disk in use that is in the folder of the place. The disk is a place of its
-// own, which is only there together with the disk.
+// apart refuses a path to another place that is in the folder of this one: a disk in use, which is only
+// there together with the disk, or the volumes that Nodekeep has brought here.
 func (p *place) apart(name string) error {
-	if first, _, _ := strings.Cut(name, "/"); slices.Contains(p.hidden, first) {
-		return fault.Newf("%s is a disk of its own.", titleOf(first))
+	first, _, _ := strings.Cut(name, "/")
+	switch {
+	case !slices.Contains(p.hidden, first):
+		return nil
+	case first == host.VolumesFolder:
+		return fault.New("The volumes of apps are here. Each of them is a place of its own.")
 	}
-	return nil
+	return fault.Newf("%s is a disk of its own.", titleOf(first))
 }
 
 // openPlace opens the place that a path is in, and returns the rest of the path. It looks each time
@@ -135,7 +142,7 @@ func (s *service) openPlaceOf(ctx context.Context, h holdings, target *nodekeepv
 	if err != nil {
 		return nil, "", err
 	}
-	p := &place{volume: target.GetVolume(), folder: target.GetFolder(), holdings: h}
+	p := &place{volume: target.GetVolume(), folder: target.GetFolder(), moves: s.dataMoves, holdings: h}
 	if p.volume != "" {
 		i := slices.IndexFunc(h.volumes, func(v docker.Volume) bool { return v.Name == p.volume })
 		if i < 0 {
@@ -144,33 +151,44 @@ func (s *service) openPlaceOf(ctx context.Context, h holdings, target *nodekeepv
 		if h.volumes[i].Folder == "" {
 			return nil, "", fault.New("This volume has no files of its own on this node.")
 		}
-		p.folder, p.title = h.volumes[i].Folder, p.volume
-		p.Place, err = files.OpenVolume(p.folder)
-		return p, name, err
-	}
-	if p.title, err = s.titleOfFolder(h, p.folder); err != nil {
-		return nil, "", err
-	}
-	if p.folder == filesFolder {
-		p.hidden = slices.Collect(maps.Keys(h.disks))
+		p.folder, p.title = cmp.Or(h.volumes[i].Device, h.volumes[i].Folder), p.volume
+		p.Place, err = s.openVolume(h.volumes[i])
+	} else {
+		if p.title, err = s.titleOfFolder(h, p.folder); err != nil {
+			return nil, "", err
+		}
+		if host.Within(p.folder, systemFolder) {
+			p.hidden = []string{host.VolumesFolder}
+		}
+		if p.folder == systemFolder {
+			p.hidden = slices.AppendSeq(p.hidden, maps.Keys(h.disks))
+		}
 		if err := p.apart(name); err != nil {
 			return nil, "", err
 		}
+		p.Place, err = files.Open(s.rootOf(p.folder), p.folder)
 	}
-	if p.Place, err = files.Open(s.rootOf(p.folder), p.folder); err != nil {
-		return nil, "", err
-	}
-	// Without its disk, the folder is another one. So this looks after the folder is open.
-	for disk, used := range h.disks {
-		if !host.Within(p.folder, system.DiskFolder(disk)) {
-			continue
-		}
-		if trouble := s.troubleOf(ctx, disk, used); trouble != nil {
-			p.close()
+	// Without its disk, the folder is another one, or not there. So this looks after the folder is open.
+	if disk := diskAt(h.disks, p.folder); disk != "" {
+		if trouble := s.troubleOf(ctx, disk, h.disks[disk]); trouble != nil {
+			if err == nil {
+				p.close()
+			}
 			return nil, "", fault.Newf("The disk %s %s. %s", titleOf(disk), trouble.state, trouble.advice)
 		}
 	}
+	if err != nil {
+		return nil, "", err
+	}
 	return p, name, nil
+}
+
+// openVolume opens the folder of a volume, which Docker or Nodekeep has made.
+func (s *service) openVolume(volume docker.Volume) (files.Place, error) {
+	if volume.Moved() {
+		return files.Open(s.rootOf(volume.Device), volume.Device)
+	}
+	return files.OpenVolume(volume.Folder)
 }
 
 // rootOf returns where the folders of the node are. Nodekeep has its own somewhere else in tests.
@@ -184,7 +202,7 @@ func (s *service) rootOf(folder string) string {
 // titleOfFolder returns what the user calls a folder of the node. It refuses all but the disks in use,
 // /srv, and the folders of the apps.
 func (s *service) titleOfFolder(h holdings, folder string) (string, error) {
-	if folder == filesFolder {
+	if folder == systemFolder {
 		return "System", nil
 	}
 	for disk := range h.disks {
@@ -194,7 +212,7 @@ func (s *service) titleOfFolder(h holdings, folder string) (string, error) {
 	}
 	for _, user := range h.users {
 		// A folder on a disk in use is a part of this disk, and has no second address.
-		if user.app != "" && !h.hasOwnFolder(user.volume) && user.folder == folder && !host.Within(folder, filesFolder) && !s.notForFiles(folder) {
+		if user.app != "" && !h.hasOwnFolder(user.volume) && user.folder == folder && !host.Within(folder, systemFolder) && !s.notForFiles(folder) {
 			return s.titleInApp(user), nil
 		}
 	}
@@ -255,6 +273,8 @@ func databaseOf(users []folderUser) *folderUser {
 	return nil
 }
 
+var errMoves = fault.Of(connect.CodeUnavailable, "The data of an app is on its way to another disk, and this belongs to it. Try it again afterwards.")
+
 // locked returns why nobody can change something at a path, or nil. whole tells that it goes away, or
 // to another place, with everything in it.
 func (p *place) locked(name string, whole bool) error {
@@ -266,15 +286,39 @@ func (p *place) locked(name string, whole bool) error {
 		return fault.Newf("The database %s of %s runs and has its files here. Every change from outside could damage it. Stop %s first.", apps.DatabaseTitle(user.container.Image), user.title, user.container.Name)
 	}
 	at := path.Join(p.folder, name)
+	if p.moves(at, whole) {
+		return errMoves
+	}
 	for _, target := range p.places.all() {
 		if folder, _ := backupFolder(*target, p.disks); folder != "" && (host.Within(at, folder) || whole && host.Within(folder, at)) {
 			return fault.New("The backups are here, and only Nodekeep may change them.")
 		}
 	}
 	if whole && len(inside) > 0 {
-		return fault.Newf("%s uses the folder %s. Give it another folder in its Compose file first.", text.Capitalize(inside[0].title), inside[0].folder)
+		return p.usedBy(inside[0])
 	}
 	return nil
+}
+
+// usedBy says that a folder has to stay because somebody uses it, and what helps.
+func (p *place) usedBy(user folderUser) error {
+	advice := "Give it another folder in its Compose file first."
+	if user.app != "" && user.volume == "" && host.Within(user.folder, systemFolder) {
+		advice = "Use Move data under Nodes, Storage, to bring it to another disk."
+		if !p.placements[user.app].On(user.folder) { // Otherwise, the Compose file does not name this folder.
+			advice += " For another folder on the same one, change its Compose file first."
+		}
+	}
+	return fault.Newf("%s uses the folder %s. %s", text.Capitalize(user.title), user.folder, advice)
+}
+
+// mayPut returns why nobody can put something at a path, or nil. Data of an app that is on its way to
+// exactly this path is not there yet.
+func (p *place) mayPut(name string) error {
+	if p.moves(path.Join(p.folder, name), true) {
+		return errMoves
+	}
+	return p.locked(name, false)
 }
 
 func (s *service) ListFilePlaces(ctx context.Context, _ *connect.Request[nodekeepv1.ListFilePlacesRequest]) (*connect.Response[nodekeepv1.ListFilePlacesResponse], error) {
@@ -291,12 +335,12 @@ func (s *service) ListFilePlaces(ctx context.Context, _ *connect.Request[nodekee
 		response.Disks = append(response.Disks, item)
 	}
 	slices.SortFunc(response.Disks, func(a, b *nodekeepv1.FilePlace) int { return cmp.Compare(a.GetTitle(), b.GetTitle()) })
-	if _, err := os.Stat(filepath.Join(s.rootOf(filesFolder), filesFolder)); err == nil {
-		own, err := s.System.Measure(filesFolder)
+	if _, err := os.Stat(filepath.Join(s.rootOf(systemFolder), systemFolder)); err == nil {
+		own, err := s.System.Measure(systemFolder)
 		if err != nil {
 			return nil, err
 		}
-		response.Disks = append(response.Disks, &nodekeepv1.FilePlace{Path: &nodekeepv1.FilePath{Folder: filesFolder}, Title: "System", SizeBytes: own.Total})
+		response.Disks = append(response.Disks, &nodekeepv1.FilePlace{Path: &nodekeepv1.FilePath{Folder: systemFolder}, Title: "System", SizeBytes: own.Total})
 	}
 	for _, name := range slices.Sorted(maps.Keys(h.apps)) {
 		app := &nodekeepv1.FileApp{Name: name, Title: h.apps[name].Title}
@@ -325,7 +369,7 @@ func (s *service) placeOf(h holdings, user folderUser) *nodekeepv1.FilePlace {
 		return &nodekeepv1.FilePlace{Path: &nodekeepv1.FilePath{Volume: user.volume}, Title: user.volume}
 	}
 	for _, disk := range slices.Concat(slices.Sorted(maps.Keys(h.disks)), []string{""}) {
-		top, title := filesFolder, "System"
+		top, title := systemFolder, "System"
 		if disk != "" {
 			top, title = system.DiskFolder(disk), titleOf(disk)
 		}
@@ -441,6 +485,35 @@ func sameFile(p *place, name, version string) error {
 	return err
 }
 
+// mayComeBack returns why something that was at a path at an earlier moment must not come back to it,
+// or nil. An app that has moved with its data would not find it there, and a disk that has to be empty
+// for the way back would not be. A volume is the same place wherever its files are.
+func (s *service) mayComeBack(ctx context.Context, p *place, name string, since time.Time) error {
+	if p.volume != "" {
+		return nil
+	}
+	at := path.Join(p.folder, name)
+	for app, info := range p.apps {
+		before, err := s.Apps.PlacementAt(ctx, app, since)
+		if err != nil {
+			return err
+		}
+		if now := before.Leads(at, p.placements[app]); now != at {
+			return fault.Newf("The data of %s has moved to another disk since then. The place of %s is %s now.", info.Title, path.Base(name), path.Dir(now))
+		}
+	}
+	return nil
+}
+
+// hasFolder returns an error if a folder is not there any more.
+func (p *place) hasFolder(name string) error {
+	entry, exists, err := p.Find(name)
+	if err == nil && (!exists || entry.Kind != files.Folder) {
+		err = fault.Newf("The folder %s is not there any more. Its files may be on another disk.", p.name(name))
+	}
+	return err
+}
+
 func (s *service) planChangeFile(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 	request := c.GetChangeFile()
 	p, name, err := s.openPlace(ctx, &nodekeepv1.FilePath{Volume: request.GetVolume(), Folder: request.GetFolder(), Path: request.GetPath()})
@@ -448,7 +521,7 @@ func (s *service) planChangeFile(ctx context.Context, _ store.User, c *nodekeepv
 		return nil, err
 	}
 	defer p.close()
-	if err := p.locked(name, false); err != nil {
+	if err := p.mayPut(name); err != nil {
 		return nil, err
 	}
 	size, exists, err := p.Size(name)
@@ -479,10 +552,26 @@ func (s *service) planChangeFile(ctx context.Context, _ store.User, c *nodekeepv
 			return nil, fault.Missing("There is no such copy.")
 		}
 		kept := filepath.Join(s.copies(), to.CopyRunId)
-		if _, err := os.Stat(kept); errors.Is(err, fs.ErrNotExist) {
+		copied, err := os.Stat(kept)
+		if errors.Is(err, fs.ErrNotExist) {
 			return nil, fault.New("The copy of this file was kept for 30 days, and is gone.")
 		}
-		write = func(_ context.Context, p *place) error {
+		if err != nil {
+			return nil, err
+		}
+		check := func(ctx context.Context, p *place) error {
+			if err := s.mayComeBack(ctx, p, name, copied.ModTime()); err != nil {
+				return err
+			}
+			return p.hasFolder(path.Dir(name))
+		}
+		if err := check(ctx, p); err != nil {
+			return nil, err
+		}
+		write = func(ctx context.Context, p *place) error {
+			if err := check(ctx, p); err != nil {
+				return err
+			}
 			content, err := os.Open(kept) //nolint:gosec // The ID has no path in it.
 			if err != nil {
 				return err
@@ -516,7 +605,7 @@ func (s *service) planChangeFile(ctx context.Context, _ store.User, c *nodekeepv
 	plan.Steps = append(plan.Steps, change.Step{Title: plan.Title, Do: func(ctx context.Context, run *change.Run) error {
 		begun := false
 		if err := s.withPlace(ctx, target, func(p *place) error {
-			if err := p.locked(name, false); err != nil {
+			if err := p.mayPut(name); err != nil {
 				return err
 			}
 			// Without a copy of a file that is new since the plan, nothing could bring it back.

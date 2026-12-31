@@ -252,8 +252,11 @@ func (h *Host) resolve(ctx context.Context, c command.Command, project string) (
 			}
 			NetworkMode string `json:"network_mode"`
 			Memory      string `json:"mem_limit"`
-			Volumes     []struct{ Type, Source, Target string }
-			Ports       []struct {
+			Volumes     []struct {
+				Type, Source, Target string
+				ReadOnly             bool `json:"read_only"`
+			}
+			Ports []struct {
 				Target    int
 				Published string
 			}
@@ -286,6 +289,9 @@ func (h *Host) resolve(ctx context.Context, c command.Command, project string) (
 			if volume.Type == "bind" {
 				container.folders = append(container.folders, volume.Source)
 				container.targets[volume.Source] = volume.Target
+				if volume.ReadOnly {
+					container.reads = append(container.reads, volume.Source)
+				}
 			}
 			if volume.Type == "volume" {
 				name := file.Volumes[volume.Source].Name

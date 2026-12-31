@@ -394,3 +394,28 @@ func TestDisks(t *testing.T) {
 		t.Errorf("LogSize() = %d, %v", size, err)
 	}
 }
+
+// TestVolumesFolder has a folder for moved volumes that others can look into, and one that leads
+// away.
+func TestVolumesFolder(t *testing.T) {
+	s := &System{Root: t.TempDir()}
+	kept := s.Path("/srv/films/nodekeep-volumes")
+	if err := errors.Join(os.MkdirAll(kept+"/.old", 0o755), s.MakeFolder("/srv/films/nodekeep-volumes/photos_data"), s.MakeVolumesFolder("/srv/films", ".old")); err != nil {
+		t.Fatal(err)
+	}
+	for _, folder := range []string{kept, kept + "/.old"} {
+		if info, err := os.Stat(folder); err != nil || info.Mode().Perm() != 0o700 {
+			t.Errorf("%s has %v (%v)", folder, info.Mode(), err)
+		}
+	}
+	others := t.TempDir()
+	if err := errors.Join(os.RemoveAll(kept), os.Symlink(others, kept)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MakeFolder("/srv/films/nodekeep-volumes/photos_data"); err == nil {
+		t.Error("made a folder where a link leads")
+	}
+	if left, err := os.ReadDir(others); err != nil || len(left) > 0 {
+		t.Errorf("the others have %v (%v)", left, err)
+	}
+}

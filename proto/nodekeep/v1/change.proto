@@ -124,6 +124,7 @@ message Change {
     AcceptDevice accept_device = 92;
     UseDisk use_disk = 93;
     RemoveDisk remove_disk = 94;
+    MoveData move_data = 95;
     AddFolder add_folder = 96;
     MoveFiles move_files = 97;
     RemoveFiles remove_files = 98;

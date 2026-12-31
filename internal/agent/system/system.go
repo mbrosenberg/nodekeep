@@ -28,6 +28,9 @@ type System struct {
 	// Statfs measures the file system of a path. It is nil except in tests, which have disks of
 	// their own.
 	Statfs func(path string) (host.Filesystem, error)
+	// Read reads a part of a file whose folder goes to another disk. It is nil except in tests, which
+	// have disks that fail.
+	Read func(file *os.File, data []byte, at int64) (int, error)
 	// StartTime is how long the network may take after a start of the node.
 	StartTime time.Duration
 }

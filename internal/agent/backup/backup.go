@@ -29,6 +29,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
+	"github.com/mbrosenberg/nodekeep/internal/text"
 )
 
 const (
@@ -42,7 +43,8 @@ const (
 
 	// cleanInterval is how often the space of old backups becomes free.
 	cleanInterval = 7 * 24 * time.Hour
-	// pauseTimeout bounds how long an app stands still for its backup.
+	// pauseTimeout bounds how long an app stands still for its backup, unless the copy before took
+	// longer. restic has to look at each file then, also if hardly any has changed.
 	pauseTimeout = 30 * time.Minute
 )
 
@@ -467,6 +469,8 @@ type Record struct {
 	Volumes []Volume `json:"volumes,omitempty"`
 	// Folders are other folders of the node that the app uses.
 	Folders []string `json:"folders,omitempty"`
+	// Placement is where the app had its data then.
+	Placement apps.Placement `json:"placement,omitzero"`
 	// Dumps are the files with databases as SQL.
 	Dumps []string `json:"dumps,omitempty"`
 }
@@ -497,7 +501,7 @@ func (b *Backups) Parts(ctx context.Context, name string, app apps.App) ([]Part,
 }
 
 func (b *Backups) parts(ctx context.Context, name string, definition apps.Definition) ([]Part, error) {
-	left, err := b.skipped(ctx, name)
+	left, err := b.Skipped(ctx, name)
 	if err != nil {
 		return nil, err
 	}
@@ -553,8 +557,8 @@ func (b *Backups) Unnamed(ctx context.Context, app string) ([]string, error) {
 	return names, err
 }
 
-// skipped returns the names of the parts that the backups of an app leave out.
-func (b *Backups) skipped(ctx context.Context, app string) ([]string, error) {
+// Skipped returns the names of the parts that the backups of an app leave out.
+func (b *Backups) Skipped(ctx context.Context, app string) ([]string, error) {
 	names, _, err := store.Load[[]string](ctx, b.Store, kind, skipPrefix+app)
 	if errors.Is(err, store.ErrNotFound) {
 		err = nil
@@ -588,7 +592,7 @@ func (b *Backups) saveApp(ctx context.Context, r repository, name string, before
 	if err != nil {
 		return "", err
 	}
-	record := Record{Name: name, App: app, Dir: b.Platform.Compose.Path(name)}
+	record := Record{Placement: definition.Placement, Name: name, App: app, Dir: b.Platform.Compose.Path(name)}
 	parts, err := b.parts(ctx, name, definition)
 	if err != nil {
 		return "", err
@@ -651,7 +655,23 @@ func (b *Backups) saveApp(ctx context.Context, r repository, name string, before
 	}
 	defer os.Remove(b.recordFile())
 
-	return b.save(ctx, r, log, name, beforeChange, append(paths, b.recordFile()), []string{filepath.Join(b.Platform.Compose.Path(name), ".env")}, func(c docker.Container) bool { return c.Stack == name })
+	excluded := append(foreignVolumes(record), filepath.Join(b.Platform.Compose.Path(name), ".env"))
+	return b.save(ctx, r, log, name, beforeChange, append(paths, b.recordFile()), excluded, func(c docker.Container) bool { return c.Stack == name })
+}
+
+// foreignVolumes returns the volumes that Nodekeep has brought to a folder of the app, because the
+// app has all of a disk. They belong to other apps, whose backups have them.
+func foreignVolumes(record Record) []string {
+	var foreign []string
+	for _, folder := range record.Folders {
+		for _, place := range []string{host.VolumesFolder, filepath.Join("*", host.VolumesFolder)} {
+			found, _ := filepath.Glob(filepath.Join(pattern(folder), place, "*"))
+			foreign = append(foreign, slices.DeleteFunc(found, func(path string) bool {
+				return slices.ContainsFunc(record.Volumes, func(volume Volume) bool { return volume.Folder == path })
+			})...)
+		}
+	}
+	return foreign
 }
 
 func (b *Backups) saveNode(ctx context.Context, r repository, beforeChange bool, log Log) (string, error) {
@@ -695,13 +715,15 @@ func (b *Backups) save(ctx context.Context, r repository, log Log, name string, 
 	if err != nil {
 		return "", err
 	}
-	draft := ""
+	draft, limit := "", pauseTimeout
 	if len(running) > 0 {
 		log.Log("Copy what has changed")
+		began := time.Now()
 		draft, err = r.save(ctx, drafts{log}, paths, excluded, []string{itemTag + name, draftTag}, "")
 		if err != nil && (ctx.Err() != nil || !errors.Is(err, errIncomplete)) { // They have come and gone.
 			return "", err
 		}
+		limit = max(limit, time.Since(began))
 		// That can take hours, so others may run now.
 		if running, err = in("running"); err != nil {
 			return "", err
@@ -730,7 +752,7 @@ func (b *Backups) save(ctx context.Context, r repository, log Log, name string, 
 	if len(running) == 0 {
 		err = copyAll(ctx)
 	} else {
-		err = b.paused(ctx, running, func(ctx context.Context) error {
+		err = b.paused(ctx, running, limit, func(ctx context.Context) error {
 			log.Log("Copy the rest while it stands still")
 			return copyAll(ctx)
 		})
@@ -750,7 +772,7 @@ func (drafts) Warn(string) {}
 
 // paused does something while containers stand still. If the agent ends meanwhile, it wakes
 // them up when it starts again.
-func (b *Backups) paused(ctx context.Context, containers []docker.Container, do func(context.Context) error) error {
+func (b *Backups) paused(ctx context.Context, containers []docker.Container, limit time.Duration, do func(context.Context) error) error {
 	b.pausing.Lock()
 	defer b.pausing.Unlock()
 	// Those that an earlier attempt could not wake up get another chance.
@@ -764,7 +786,7 @@ func (b *Backups) paused(ctx context.Context, containers []docker.Container, do 
 	if err := b.Store.SaveFact(ctx, kind, pausedName, ids); err != nil {
 		return err
 	}
-	pausing, cancel := context.WithTimeoutCause(ctx, pauseTimeout, fmt.Errorf("the copy took longer than %s", pauseTimeout))
+	pausing, cancel := context.WithTimeoutCause(ctx, limit, fmt.Errorf("the copy took longer than %s", text.Duration(limit)))
 	defer cancel()
 	for _, container := range containers {
 		if err = b.Docker.Pause(pausing, container.ID); err != nil {

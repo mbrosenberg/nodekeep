@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -36,8 +37,8 @@ type life struct {
 
 func newLife() *life { return &life{killed: make(chan struct{})} }
 
-// onEvent sets who learns about the calls of the agent. Events begin with "run", "docker", or
-// "openbao".
+// onEvent sets who learns about the calls of the agent. Events begin with "run", "docker",
+// "openbao", or "read".
 func (l *life) onEvent(watch func(event string) error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -96,6 +97,14 @@ func (l *life) handler(name string, service http.Handler) http.Handler {
 		}
 		service.ServeHTTP(w, r)
 	})
+}
+
+// read reads a file whose folder goes to another disk. Its events begin with "read".
+func (l *life) read(file *os.File, data []byte, at int64) (int, error) {
+	if err := l.meet("read " + file.Name()); err != nil {
+		return 0, err
+	}
+	return file.ReadAt(data, at)
 }
 
 // runner is the host for this agent.

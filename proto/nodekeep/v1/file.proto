@@ -230,10 +230,12 @@ message MoveFiles {
   MoveBack back = 5;
 }
 
-// MoveBack tells whose files a move has given to the owner of the new folder.
+// MoveBack tells whose files a move has given to the owner of the new folder, and when.
 message MoveBack {
   // The names whose files get their owner back. All others have kept it.
   repeated string given = 1;
+  // When the files were still in the folder to which they go back.
+  google.protobuf.Timestamp time = 2;
 }
 
 // RemoveFiles deletes files, and folders with everything in them.

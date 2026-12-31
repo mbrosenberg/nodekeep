@@ -433,7 +433,7 @@ func TestWorkloadsTogether(t *testing.T) {
 		t.Errorf("undo = %s", got)
 	}
 
-	s.Engine.Find("photos-web").Paused = true
+	s.Engine.Alter("photos-web", func(c *fake.Container) { c.Paused = true })
 	if run, lines := b.apply(begin); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED || s.Engine.Find("photos-web").Paused {
 		t.Errorf("start of a paused container = %v, log %v", run, lines)
 	}

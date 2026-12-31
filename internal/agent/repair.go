@@ -183,7 +183,9 @@ func (s *service) containersOf(ctx context.Context, name string) ([]docker.Conta
 // owed returns the repair that a workload waits for, or nil. That one comes first without which
 // nothing else can change it.
 func (s *service) owed(name string) *change.Owed {
-	about := func(c *nodekeepv1.Change) bool { return c.GetRepairWorkload().GetWorkload() == name }
+	about := func(c *nodekeepv1.Change) bool {
+		return c.GetRepairWorkload().GetWorkload() == name || slices.Contains(c.GetMoveData().GetApps(), name)
+	}
 	return cmp.Or(s.owedAs(func(item change.Owed) bool { return about(item.Change) && item.Holds }), s.owedAs(func(item change.Owed) bool { return about(item.Change) }))
 }
 
@@ -241,6 +243,9 @@ func (s *service) planRepair(ctx context.Context, user store.User, c *nodekeepv1
 	}
 	if owed == nil {
 		return nil, change.Nothing("Nothing has to be repaired.")
+	}
+	if owed.Change.GetMoveData() != nil {
+		return s.planRepairMove(ctx, user, owed.Change)
 	}
 	repair := owed.Change.GetRepairWorkload()
 	plan := &change.Plan{
@@ -395,8 +400,8 @@ func (s *service) planBringBack(ctx context.Context, user store.User, plan *chan
 		} else {
 			plan.Locks, plan.Topics = append(plan.Locks, databaseLock), append(plan.Topics, nodekeepv1.Topic_TOPIC_DOCKER)
 			rest := repairChange(proto.CloneOf(repair))
-			plan.Steps = append(plan.Steps, change.Step{Title: "Remove what the update of its database has left", Do: func(ctx context.Context, _ *change.Run) error {
-				return s.removeHalfDatabase(ctx, volume)
+			plan.Steps = append(plan.Steps, change.Step{Title: "Remove what the update of its database has left", Do: func(ctx context.Context, run *change.Run) error {
+				return s.removeHalfDatabase(ctx, user.Actor(), repair.GetWorkload(), volume, run)
 			}, Guard: func(context.Context) (*nodekeepv1.Change, error) { return rest, nil }})
 		}
 	}
@@ -706,7 +711,7 @@ func (s *service) planRemoveHalf(user store.User, plan *change.Plan, repair *nod
 			return err
 		}
 		if repair.GetDeleteData() {
-			if err := s.removeVolumesOf(ctx, name); err != nil {
+			if err := errors.Join(s.removeVolumesOf(ctx, name), s.deleteMoved(ctx, user.Actor(), name, run)); err != nil {
 				return err
 			}
 		}
@@ -769,7 +774,10 @@ func giveUp(plan *change.Plan, owed *change.Owed) {
 
 // planStartIncomplete plans to start an app although some of its data may be missing, for
 // example because the disk with the backups is broken.
-func (s *service) planStartIncomplete(ctx context.Context, name string, owed *change.Owed) (*change.Plan, error) {
+func (s *service) planStartIncomplete(ctx context.Context, user store.User, name string, owed *change.Owed) (*change.Plan, error) {
+	if owed.Change.GetMoveData() != nil {
+		return s.planRepairMove(ctx, user, owed.Change)
+	}
 	app, version, err := s.loadApp(ctx, name)
 	if err != nil {
 		return nil, err

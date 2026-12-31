@@ -111,6 +111,7 @@ func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err er
 		Engine: s.Engine, Tailscale: s.VPN, Root: filepath.Join(dir, "node"),
 		Space: map[string]hostinfo.Filesystem{"/": {Total: 237 << 30, Available: 142 << 30}},
 	}
+	s.Engine.Root = s.Host.Root
 	if err := s.Host.MakeNode(); err != nil {
 		return nil, err
 	}
@@ -173,7 +174,7 @@ func (s *Stack) startAgent(ctx context.Context, first bool, watch func(event str
 	}
 	db := s.Store
 	life.stop = append(life.stop, func() { _ = db.Close() }, s.relay.end, end)
-	bus, node := &events.Bus{}, &system.System{Runner: host, Root: s.Host.Root, Statfs: s.Host.Statfs}
+	bus, node := &events.Bus{}, &system.System{Runner: host, Root: s.Host.Root, Statfs: s.Host.Statfs, Read: life.read}
 	changes, err := change.NewEngine(ctx, s.Store, bus, node.Boot())
 	if err != nil {
 		return err
@@ -181,6 +182,7 @@ func (s *Stack) startAgent(ctx context.Context, first bool, watch func(event str
 	changes.Pause = 50 * time.Millisecond
 	s.changes = changes
 	engine := docker.NewClient(engineSocket, 0)
+	engine.Root = s.Host.Root
 	services, err := s.platform(ctx, engine, host, first)
 	if err != nil {
 		return err

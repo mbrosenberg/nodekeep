@@ -104,7 +104,7 @@ func belongs(place backup.Place, app apps.Definition, whole bool) bool {
 	case backup.KindVolume:
 		return slices.ContainsFunc(app.Volumes, func(v apps.Volume) bool { return v.Key == place.Key })
 	case backup.KindFolder:
-		return slices.ContainsFunc(app.Folders, func(f apps.Folder) bool { return f.Path == place.Path && !f.ReadOnly && !f.System })
+		return slices.ContainsFunc(app.Folders, func(f apps.Folder) bool { return f.Path == app.Placement.Now(place.Named) && !f.ReadOnly && !f.System })
 	case backup.KindOwn:
 		return !whole // Its compose.yaml comes back with the app.
 	}
@@ -147,6 +147,10 @@ type restoreTarget struct {
 }
 
 func (s *service) targetOf(ctx context.Context, place backup.Place, definition apps.Definition) (restoreTarget, error) {
+	if place.Kind == backup.KindFolder {
+		folder := definition.Placement.Now(place.Named)
+		return restoreTarget{name: folder, folder: folder}, nil
+	}
 	if place.Kind != backup.KindVolume {
 		return restoreTarget{name: place.Path, folder: place.Path}, nil
 	}
@@ -353,7 +357,7 @@ func (s *service) planRestoreFiles(ctx context.Context, _ store.User, c *nodekee
 	}}, {Title: "Bring back " + title, Check: check, Guard: guard(true, ""), Do: func(ctx context.Context, run *change.Run) error {
 		begun = time.Now()
 		return s.Backups.Restore(ctx, saved.ID, []backup.Copy{{From: place.Path, To: target.folder, Path: name, Gone: !exists, More: more}}, run)
-	}, UndoTimeout: backup.Timeout, Undo: func(ctx context.Context, run *change.Run) error {
+	}, UndoTimeout: backup.CopyTimeout, Undo: func(ctx context.Context, run *change.Run) error {
 		err := s.Backups.Restore(ctx, safetyID, []backup.Copy{{From: safety.Path, To: target.folder, Path: before, Gone: !had, More: more}}, run)
 		if err != nil && backup.Untouched(begun, target.folder) {
 			run.Log("Nothing of the data has changed.")

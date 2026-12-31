@@ -41,6 +41,9 @@ type Scope struct {
 	Holds bool
 	// Unsafe tells that the thing must not even start before, because some of its data is missing.
 	Unsafe bool
+	// Firm tells that no other change may take the place of the repair, because nothing else knows
+	// how far the interrupted run has come.
+	Firm bool
 }
 
 // About returns the scope of a repair.
@@ -222,14 +225,14 @@ func (e *Engine) waits(plan *Plan) error {
 			return errMoved
 		}
 	}
-	if plan.Replaces || plan.Spares {
+	if plan.Spares {
 		return nil
 	}
 	for _, item := range e.owed {
 		if plan.Repairs != nil && item.Run == plan.Repairs.Run {
 			return nil
 		}
-		if !item.Holds || !share(item.Locks, plan.Locks) {
+		if !item.Holds || plan.Replaces && !item.Firm || !share(item.Locks, plan.Locks) {
 			continue
 		}
 		reason := "“" + item.Title + "” did not finish, and has to be repaired first."

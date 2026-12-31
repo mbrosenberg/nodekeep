@@ -126,10 +126,15 @@ func (c *Compose) Up(ctx context.Context, stack Stack, check Check, log func(str
 	}
 	// Compose does not say what has failed. It creates all containers before it starts the first
 	// one, so there is nothing left to create if only a start did not work.
-	if c.run(ctx, stack, check, func(string) {}, "create", "--no-build", "--pull", "never") != nil {
+	if c.Create(ctx, stack, check, func(string) {}) != nil {
 		return err
 	}
 	return docker.CannotStart(err)
+}
+
+// Create writes a stack, and creates its containers without a start. Their images have to be here.
+func (c *Compose) Create(ctx context.Context, stack Stack, check Check, log func(string)) error {
+	return c.run(ctx, stack, check, log, "create", "--no-build", "--pull", "never")
 }
 
 // Pull downloads the images of a stack, while its containers still run. check may be nil.

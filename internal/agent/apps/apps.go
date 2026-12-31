@@ -74,6 +74,8 @@ type Apps struct {
 	Backups func(ctx context.Context) ([]BackupFolder, error)
 	// Email returns how an app reaches the relay for its emails. It may be nil if no app may send.
 	Email func(ctx context.Context, name string) (platform.EmailAccess, error)
+	// Volumes returns the folders for volumes that have moved. It may be nil.
+	Volumes func(ctx context.Context) ([]VolumesFolder, error)
 
 	resolved resolutions
 }
@@ -211,14 +213,18 @@ func isDotenv(value any) bool {
 // Define says what a Compose file describes, or why no app can have it. Variables without a value
 // count as zero.
 func (a *Apps) Define(ctx context.Context, name, text string, values map[string]string) (*File, Definition, error) {
-	file, definition, err := a.describe(ctx, name, text, values)
+	return a.defineWith(ctx, name, text, values, nil)
+}
+
+func (a *Apps) defineWith(ctx context.Context, name, text string, values, interim map[string]string) (*File, Definition, error) {
+	file, definition, err := a.describe(ctx, name, text, values, interim)
 	if err == nil {
 		err = definition.refused
 	}
 	return file, definition, err
 }
 
-func (a *Apps) describe(ctx context.Context, name, text string, values map[string]string) (*File, Definition, error) {
+func (a *Apps) describe(ctx context.Context, name, text string, values, interim map[string]string) (*File, Definition, error) {
 	file, data, err := a.resolve(ctx, name, text, values)
 	if err != nil {
 		return nil, Definition{}, err
@@ -227,11 +233,26 @@ func (a *Apps) describe(ctx context.Context, name, text string, values map[strin
 	if err != nil {
 		return nil, Definition{}, err
 	}
-	backups, err := a.backups(ctx)
+	placement, err := a.Placement(ctx, name)
 	if err != nil {
 		return nil, Definition{}, err
 	}
-	definition, err := define(name, data, a.Compose.Path(name), a.Platform.Protected(), backups, a.local(ctx), waiting, nil)
+	data, moved, err := placement.apply(data, interim)
+	if err != nil {
+		return nil, Definition{}, err
+	}
+	places, err := a.places(ctx, placement, interim)
+	if err != nil {
+		return nil, Definition{}, err
+	}
+	definition, err := define(name, data, a.Compose.Path(name), places, a.local(ctx), waiting, nil)
+	definition.Placement, definition.moved = placement, moved
+	for i, volume := range definition.Volumes {
+		if folder := placement.Volumes[volume.Name]; folder != "" && !volume.External {
+			// The file itself does not say it, so another volume has other data.
+			definition.Volumes[i].Folder, definition.Volumes[i].Placed = folder, false
+		}
+	}
 	return file, definition, err
 }
 
@@ -262,11 +283,24 @@ func (a *Apps) resolve(ctx context.Context, name, text string, values map[string
 	return file, data, err
 }
 
-func (a *Apps) backups(ctx context.Context) ([]BackupFolder, error) {
-	if a.Backups == nil {
-		return nil, nil
+// places returns the folders of the node that matter for what an app may see. Nothing starts with
+// interim folders, which are among those that no app may see, and what the containers get after that
+// is checked again.
+func (a *Apps) places(ctx context.Context, own Placement, interim map[string]string) (found places, err error) {
+	found.own = own
+	if a.Backups != nil {
+		if found.backups, err = a.Backups(ctx); err != nil {
+			return found, err
+		}
 	}
-	return a.Backups(ctx)
+	if interim != nil {
+		return found, nil
+	}
+	found.protected = a.Platform.Protected()
+	if a.Volumes != nil {
+		found.volumes, err = a.Volumes(ctx)
+	}
+	return found, err
 }
 
 // local returns the networks of the node itself, without those of Docker.
@@ -286,7 +320,7 @@ func (a *Apps) Definition(ctx context.Context, name string, app App) (Definition
 	if err != nil {
 		return Definition{}, err
 	}
-	_, definition, err := a.describe(ctx, name, app.Compose, values)
+	_, definition, err := a.describe(ctx, name, app.Compose, values, nil)
 	return definition, err
 }
 
@@ -311,13 +345,17 @@ type object = map[string]any
 // stack returns the files of an app: that of the user, and what Nodekeep adds to it. check is for
 // what Compose makes of both.
 func (a *Apps) stack(ctx context.Context, name string, app App) (stack compose.Stack, definition Definition, check compose.Check, err error) {
+	return a.stackWith(ctx, name, app, nil)
+}
+
+func (a *Apps) stackWith(ctx context.Context, name string, app App, interim map[string]string) (stack compose.Stack, definition Definition, check compose.Check, err error) {
 	values, err := a.Values(ctx, name)
 	if err != nil {
 		return stack, definition, nil, err
 	}
 	// The plan has shown what the file means with these values. Compose knows more at the start, and
 	// whatever that changes must not go unnoticed.
-	file, definition, err := a.Define(ctx, name, app.Compose, values)
+	file, definition, err := a.defineWith(ctx, name, app.Compose, values, interim)
 	if err != nil {
 		return stack, definition, nil, err
 	}
@@ -419,11 +457,17 @@ func (a *Apps) stack(ctx context.Context, name string, app App) (stack compose.S
 			}
 			add["networks"] = joined
 		}
+		if mounts := definition.moved[service.Name]; len(mounts) > 0 {
+			add["volumes"] = mounts // Compose replaces those with the same target.
+		}
 		services[service.Name] = add
 	}
 	extra := object{"services": services}
 	if len(networks) > 0 {
 		extra["networks"] = networks
+	}
+	if volumes := definition.Placement.options(definition.Volumes); len(volumes) > 0 {
+		extra["volumes"] = volumes
 	}
 	data, err := json.MarshalIndent(extra, "", "  ")
 	if err != nil {
@@ -436,19 +480,19 @@ func (a *Apps) stack(ctx context.Context, name string, app App) (stack compose.S
 		if err := checkCredentials(data, access.Services, credentials); err != nil {
 			return err
 		}
-		return a.checkStart(ctx, name, data, definition, given)
+		return a.checkStart(ctx, name, data, definition, given, interim)
 	}
 	return stack, definition, check, nil
 }
 
 // checkStart checks what really starts. given are the names of networks and in them that Nodekeep
 // has added, by service. Everything else has to be like in the definition that the user has seen.
-func (a *Apps) checkStart(ctx context.Context, name string, data []byte, seen Definition, given map[string][]string) error {
-	backups, err := a.backups(ctx)
+func (a *Apps) checkStart(ctx context.Context, name string, data []byte, seen Definition, given map[string][]string, interim map[string]string) error {
+	places, err := a.places(ctx, seen.Placement, interim)
 	if err != nil {
 		return err
 	}
-	definition, err := define(name, data, a.Compose.Path(name), a.Platform.Protected(), backups, a.local(ctx), nil, given)
+	definition, err := define(name, data, a.Compose.Path(name), places, a.local(ctx), nil, given)
 	if err == nil {
 		err = cmp.Or(definition.refused, definition.lost)
 	}
@@ -569,6 +613,18 @@ func (a *Apps) ensureImages(ctx context.Context, app App, definition Definition,
 	return nil
 }
 
+// prepare makes what the containers of an app need from others.
+func (a *Apps) prepare(ctx context.Context, name string, app App, definition Definition, log func(string)) error {
+	// Compose expects the networks of the platform to exist.
+	if err := a.Platform.Connect(ctx); err != nil {
+		return err
+	}
+	if err := a.ensureImages(ctx, app, definition, log); err != nil || a.Joins == nil {
+		return err
+	}
+	return a.Joins(ctx, name, definition.Shared)
+}
+
 // Deploy starts an app, or brings it to a new version, and waits until it works. If the
 // caller names services, the others stay as they are.
 func (a *Apps) Deploy(ctx context.Context, name string, app App, log func(string), services ...string) error {
@@ -576,17 +632,8 @@ func (a *Apps) Deploy(ctx context.Context, name string, app App, log func(string
 	if err != nil {
 		return err
 	}
-	// Compose expects the networks of the platform to exist.
-	if err := a.Platform.Connect(ctx); err != nil {
+	if err := a.prepare(ctx, name, app, definition, log); err != nil {
 		return err
-	}
-	if err := a.ensureImages(ctx, app, definition, log); err != nil {
-		return err
-	}
-	if a.Joins != nil {
-		if err := a.Joins(ctx, name, definition.Shared); err != nil {
-			return err
-		}
 	}
 	if err := a.Compose.Up(ctx, stack, check, log, services...); err != nil {
 		return err

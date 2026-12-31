@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"google.golang.org/protobuf/types/known/timestamppb"
+
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/files"
@@ -47,7 +49,7 @@ func (s *service) planAddFolder(ctx context.Context, _ store.User, c *nodekeepv1
 	}
 	defer p.close()
 	base, folder := path.Base(name), path.Dir(name)
-	if err := cmp.Or(files.CheckName(base), p.locked(folder, false)); err != nil {
+	if err := cmp.Or(files.CheckName(base), p.mayPut(name)); err != nil {
 		return nil, err
 	}
 	if _, exists, err := p.Find(name); err != nil {
@@ -59,7 +61,12 @@ func (s *service) planAddFolder(ctx context.Context, _ store.User, c *nodekeepv1
 	plan := changeFiles("Add the folder "+base+" to "+p.name(folder), "The folder is there.", p.locks(name)...)
 	plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveFiles{RemoveFiles: &nodekeepv1.RemoveFiles{From: p.path(folder), Names: []string{base}, Empty: true}}}
 	plan.Steps = []change.Step{{Title: "Add the folder", Do: func(ctx context.Context, _ *change.Run) error {
-		return s.withPlace(ctx, target, func(p *place) error { return p.Mkdir(name) })
+		return s.withPlace(ctx, target, func(p *place) error {
+			if err := p.mayPut(name); err != nil {
+				return err
+			}
+			return p.Mkdir(name)
+		})
 	}}}
 	return plan, nil
 }
@@ -212,9 +219,6 @@ func (m *moving) check(ctx context.Context, from, to *place) error {
 	if err := m.s.mayTake(ctx, from, m.from.GetPath(), m.names); err != nil {
 		return err
 	}
-	if err := to.locked(m.to.GetPath(), false); err != nil {
-		return err
-	}
 	if entry, exists, err := to.Find(m.to.GetPath()); err != nil {
 		return err
 	} else if !exists || entry.Kind != files.Folder {
@@ -224,8 +228,13 @@ func (m *moving) check(ctx context.Context, from, to *place) error {
 		if host.Within(path.Join(to.folder, m.to.GetPath()), path.Join(from.folder, m.source(name))) {
 			return fault.Newf("%s cannot go into itself.", name)
 		}
-		if err := to.apart(m.destination(name)); err != nil {
+		if err := cmp.Or(to.apart(m.destination(name)), to.mayPut(m.destination(name))); err != nil {
 			return err
+		}
+		if m.back != nil { // Without a time, it is from before any data could move.
+			if err := m.s.mayComeBack(ctx, to, m.destination(name), m.back.GetTime().AsTime()); err != nil {
+				return err
+			}
 		}
 		if _, exists, err := to.Find(m.destination(name)); err != nil {
 			return err
@@ -238,7 +247,7 @@ func (m *moving) check(ctx context.Context, from, to *place) error {
 
 func (s *service) planMoveFiles(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 	request := c.GetMoveFiles()
-	m := &moving{s: s, names: request.GetNames(), newName: request.GetName(), back: request.GetBack(), undo: &nodekeepv1.MoveBack{}}
+	m := &moving{s: s, names: request.GetNames(), newName: request.GetName(), back: request.GetBack(), undo: &nodekeepv1.MoveBack{Time: timestamppb.Now()}}
 	if err := checkNames(m.names); err != nil {
 		return nil, err
 	}
@@ -524,6 +533,24 @@ func (s *service) endMove(ctx context.Context, id string) error {
 		return err // It can work later.
 	}
 	return errors.Join(err, s.Store.RemoveFact(ctx, factLeftover, id))
+}
+
+// endMovesIn ends the interrupted moves whose files are in a folder, before the folder itself goes to
+// another disk. Those of a disk that is away have nothing to end there.
+func (s *service) endMovesIn(ctx context.Context, folder string) error {
+	leftovers, err := store.Facts[leftover](ctx, s.Store, factLeftover)
+	if err != nil {
+		return err
+	}
+	for id, left := range leftovers {
+		if s.Changes.Running(id) != nil || !host.Within(left.To.folder(), folder) && !host.Within(left.From.folder(), folder) {
+			continue
+		}
+		if err := s.endMove(ctx, id); err != nil && !errors.Is(err, errAway) {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *service) planRemoveFiles(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {

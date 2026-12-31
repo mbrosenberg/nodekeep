@@ -109,7 +109,8 @@ message HealthProblem {
   // Such as "The disk “Media” is about to fail".
   string title = 2;
   string text = 3;
-  // What it is about: the services, or the path of the file system. Empty for the others.
+  // What it is about: the services, the path of the file system, or the names of the disks in use
+  // on which apps have data. Empty for the others.
   repeated string subjects = 4;
 }
 
@@ -135,6 +136,23 @@ message GetStorageResponse {
   repeated StorageUse uses = 2;
   // What a clean-up removes.
   repeated StorageUse removable = 3;
+  // Old copies of moved data that only go one by one, because each can be the only one.
+  repeated OldData old_data = 4;
+}
+
+// OldData is a copy of data of an app that the app does not use any more.
+message OldData {
+  // For CleanUp.
+  string key = 1;
+  // The title of the app.
+  string title = 2;
+  // Where it is.
+  string path = 3;
+  uint64 size_bytes = 4;
+  // When the app has stopped using it.
+  google.protobuf.Timestamp time = 5;
+  // Why it is not simply gone after a while.
+  string reason = 6;
 }
 
 // Disk is a disk, or several that are combined, such as those of a RAID.
@@ -174,6 +192,20 @@ message Disk {
   // For UseDisk with the same name, which then checks the file system and mounts it. Empty if that
   // is not what the disk needs.
   string repair = 19;
+  // Apps keep data on it. A disk in use cannot be removed then.
+  bool has_data = 20;
+  // The apps that miss their data on it, but have an old copy of it on another disk.
+  repeated WayBack ways_back = 21;
+}
+
+// WayBack is how apps can go on with the old copy of data that has moved.
+message WayBack {
+  // The title of the app.
+  string title = 1;
+  // From when the copy is.
+  google.protobuf.Timestamp time = 2;
+  // For MoveData.
+  repeated MovedData back = 3;
 }
 
 // DiskPart is a file system on a disk that nobody uses.
@@ -230,6 +262,103 @@ message AppSize {
   uint64 system_bytes = 6;
 }
 
+message GetMoveOptionsRequest {}
+
+message GetMoveOptionsResponse {
+  // By title.
+  repeated MovableApp apps = 1;
+  // The disks in use, and that with the system.
+  repeated MoveTarget targets = 2;
+  // Whether there is a place for the backup before.
+  bool backups = 3;
+}
+
+// MovableApp is an app with data that can go to another disk.
+message MovableApp {
+  string name = 1;
+  string title = 2;
+  repeated MovablePart parts = 3;
+  repeated StayingPart stays = 4;
+  // Why Nodekeep makes no backup of it before, although there is a place for backups. Empty if it
+  // does.
+  string no_backup = 5;
+}
+
+// StayingPart is what does not go with an app.
+message StayingPart {
+  // Such as "The folder /srv/music stays, because Radio uses it too."
+  string text = 1;
+  // The disk in use on which it is. Empty for all others.
+  string disk = 2;
+}
+
+// MovablePart is a volume or a folder that belongs to the app alone.
+message MovablePart {
+  // The disk on which it is, like the name of a target.
+  string disk = 1;
+  // The folder where it is.
+  string path = 2;
+  // Whether it belongs to a database.
+  bool database = 3;
+}
+
+message GetMoveSizesRequest {}
+
+message GetMoveSizesResponse {
+  // The bytes in all parts that can move, by their paths. One whose size nobody can find out is not
+  // in it.
+  map<string, uint64> sizes = 1;
+}
+
+// MoveTarget is a disk to which data can go.
+message MoveTarget {
+  // Such as "media" for /srv/media. Empty for the disk with the system.
+  string name = 1;
+  // What the user calls it, such as "Media" or "System".
+  string display_name = 2;
+  // Such as "USB disk".
+  string title = 3;
+  uint64 used_bytes = 4;
+  uint64 total_bytes = 5;
+  uint64 free_bytes = 6;
+  DiskHealth health = 7;
+  // Why nothing can go to it. Empty if it can.
+  string blocked = 8;
+  // About how much it reads or writes in a second.
+  uint64 bytes_per_second = 9;
+}
+
+// MoveData brings the data of apps to another disk. That is all volumes of an app, and the
+// folders below /srv that nothing else uses.
+message MoveData {
+  // The names of the apps.
+  repeated string apps = 1;
+  // The name of a disk in use. Empty for the disk with the system.
+  string disk = 2;
+  // Only for an undo: what goes back to where it was. The disk does not matter then.
+  repeated MovedData back = 3;
+  // Only for a repair of a run that was interrupted: what stands for it. Nodekeep makes it by
+  // itself.
+  string repairs = 4;
+  // Only for a repair: whether the apps go on with the data in the new place.
+  bool switched = 5;
+  // Only for a repair, if the apps go on in the new place: the names of the volumes that move, and
+  // the folders from which and to which data goes. Nobody may change them before the repair.
+  repeated string volumes = 6;
+  repeated string folders = 7;
+}
+
+// MovedData is a volume or a folder of an app that is somewhere else now.
+message MovedData {
+  string app = 1;
+  // The name of the volume. Empty for a folder.
+  string volume = 2;
+  // The folder as compose.yaml names it. Empty for a volume.
+  string folder = 3;
+  // The folder where it was. Empty for a volume that was where Docker keeps them.
+  string place = 4;
+}
+
 // RestartNode restarts the computer. The run goes on afterwards.
 message RestartNode {}
 
@@ -276,6 +405,8 @@ enum ServiceAction {
 message CleanUp {
   // Leaves everything but the images as it is.
   bool only_images = 1;
+  // The key of an OldData. Leaves everything else as it is.
+  string old_data = 2;
 }
 
 // UseDisk puts a disk into use at /srv/<name>, also after each restart of the node.

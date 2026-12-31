@@ -217,6 +217,9 @@ func CheckDiskName(name string) error {
 	if !validDiskName.MatchString(name) {
 		return fault.New("The name can have up to 20 lowercase letters, digits, and hyphens in between.")
 	}
+	if name == host.VolumesFolder {
+		return fault.New("Nodekeep needs this name itself. Choose another one.")
+	}
 	return nil
 }
 

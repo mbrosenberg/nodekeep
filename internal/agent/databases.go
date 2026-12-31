@@ -188,6 +188,8 @@ type upgrade struct {
 	// source and volume are where the data is now, and where it will be. A source with a slash is a
 	// folder.
 	source, volume string
+	// place is where Nodekeep puts the new volume if it has moved that of now to another disk.
+	place string
 	// after is the app with the new version.
 	after apps.App
 	// labels are those of the new volume.
@@ -354,6 +356,12 @@ func (s *service) fillAfter(ctx context.Context, u *upgrade, mount *apps.Mount, 
 		return problemAt{fault.Newf("There is a volume %s already. Remove it first if nobody needs it.", u.volume), nodekeepv1.DatabaseProblemPlace_DATABASE_PROBLEM_PLACE_VOLUME}
 	} else if !errors.Is(err, docker.ErrNotFound) {
 		return err
+	}
+	if there := u.definition.Placement.Volumes[u.source]; there != "" {
+		u.place = filepath.Join(filepath.Dir(there), u.volume)
+		if s.hasFiles(u.place) {
+			return problemAt{fault.Newf("There is something at %s already. Remove it first if nobody needs it.", u.place), nodekeepv1.DatabaseProblemPlace_DATABASE_PROBLEM_PLACE_STORAGE}
+		}
 	}
 	resolved, err := s.Apps.Resolve(ctx, u.name, changed, values)
 	if err != nil {
@@ -613,11 +621,25 @@ func (s *service) planUpgradeDatabase(ctx context.Context, user store.User, c *n
 			return errors.Join(s.Databases.CleanUp(ctx), s.startNamed(ctx, name, stopped))
 		}},
 		{Title: "Start " + newer + " with an empty volume, and read it in", Do: func(ctx context.Context, run *change.Run) error {
-			if err := s.Docker.EnsureVolume(ctx, u.volume, u.labels); err != nil {
+			if u.place != "" {
+				placement, err := s.Apps.Placement(ctx, name)
+				if err != nil {
+					return err
+				}
+				if err := s.Apps.SavePlacement(ctx, user.Actor(), name, placement.With(u.volume, "", u.place)); err != nil {
+					return err
+				}
+				if err := s.System.MakeFolder(u.place); err != nil {
+					return err
+				}
+			}
+			if err := s.Docker.EnsureVolume(ctx, u.volume, u.place, u.labels); err != nil {
 				return err
 			}
 			return move.Read(ctx)
-		}, Undo: func(ctx context.Context, _ *change.Run) error { return s.removeHalfDatabase(ctx, u.volume) }},
+		}, Undo: func(ctx context.Context, run *change.Run) error {
+			return s.removeHalfDatabase(ctx, user.Actor(), name, u.volume, run)
+		}},
 		{Title: "Compare tables and rows", Do: func(ctx context.Context, run *change.Run) error {
 			if err := move.Compare(ctx); err != nil {
 				return err
@@ -668,7 +690,7 @@ func (s *service) planUpgradeDatabase(ctx context.Context, user store.User, c *n
 
 // removeHalfDatabase removes what an upgrade has left that did not get to its end. A volume that a
 // container uses stays: the app has started with it.
-func (s *service) removeHalfDatabase(ctx context.Context, volume string) error {
+func (s *service) removeHalfDatabase(ctx context.Context, actor, app, volume string, run *change.Run) error {
 	if err := s.Databases.CleanUp(ctx); err != nil {
 		return err
 	}
@@ -679,13 +701,13 @@ func (s *service) removeHalfDatabase(ctx context.Context, volume string) error {
 	if err := s.Docker.RemoveVolume(ctx, volume); err != nil && !errors.Is(err, docker.ErrNotFound) {
 		return err
 	}
-	return nil
+	return s.deleteMoved(ctx, actor, app, run, volume)
 }
 
 // planOldDatabase adds to the plan for an older version of an app what that means for the data of a
 // PostgreSQL with another first number. The app goes back to the volume of that version, and the one of
 // now goes away.
-func (s *service) planOldDatabase(ctx context.Context, name string, now, then apps.App, plan *change.Plan) error {
+func (s *service) planOldDatabase(ctx context.Context, user store.User, name string, now, then apps.App, plan *change.Plan) error {
 	before, err := s.Apps.Definition(ctx, name, now)
 	if err != nil {
 		return err
@@ -723,7 +745,7 @@ func (s *service) planOldDatabase(ctx context.Context, name string, now, then ap
 		plan.Topics = append(plan.Topics, nodekeepv1.Topic_TOPIC_DOCKER)
 		plan.Locks = append(plan.Locks, databaseLock, volumeLock(made.Newer))
 		plan.Steps = append(plan.Steps, change.Step{Title: "Remove the newer data", Extra: true, Do: func(ctx context.Context, run *change.Run) error {
-			if err := s.removeHalfDatabase(ctx, made.Newer); err != nil {
+			if err := s.removeHalfDatabase(ctx, user.Actor(), name, made.Newer, run); err != nil {
 				run.Warn("The volume " + made.Newer + " is still there: " + err.Error())
 			}
 			return nil

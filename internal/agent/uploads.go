@@ -22,6 +22,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/files"
+	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/internal/text"
@@ -34,9 +35,6 @@ const (
 	uploadLifetime = 24 * time.Hour
 	// groupPause is after how long without a new file a group counts as complete.
 	groupPause = 10 * time.Minute
-	// maxReserve is how much space of a disk stays free, or 5 % of a small one. A full disk stops the
-	// apps, and on the disk of the system also Nodekeep.
-	maxReserve = 2 << 30
 	// knownFor is how long the agent remembers who has files where while files arrive. Each file needs
 	// at least two requests, and a large one thousands.
 	knownFor = 3 * time.Second
@@ -125,6 +123,13 @@ func (s *service) knownHoldings(ctx context.Context) (holdings, error) {
 	return u.known, nil
 }
 
+// forget lets the next request look again who has files where. A volume can be at another place now.
+func (u *uploads) forget() {
+	u.looking.Lock()
+	defer u.looking.Unlock()
+	u.looked = time.Time{}
+}
+
 // take keeps an upload for one request.
 func (u *uploads) take(id string) (free func(), err error) {
 	u.mu.Lock()
@@ -149,7 +154,7 @@ func (s *service) hasSpace(p *place, folder string, more uint64) error {
 	if err != nil {
 		return err
 	}
-	if free < more+min(total/20, maxReserve) {
+	if free < more+reserveOf(total) {
 		return fault.Of(connect.CodeResourceExhausted, fmt.Sprintf("The disk has only %s free, and a part of it has to stay free.", text.Size(free)))
 	}
 	return nil
@@ -166,6 +171,10 @@ func (s *service) spaceOf(p *place, folder string) (total, free uint64, err erro
 
 // openForUpload opens the folder that somebody adds a file to, if that is possible right now.
 func (s *service) openForUpload(ctx context.Context, folder *nodekeepv1.FilePath, name string) (*place, string, error) {
+	// This comes first: while the volume moves, nobody knows where it is.
+	if err := s.staysThere(locationOf(folder)); err != nil {
+		return nil, "", err
+	}
 	h, err := s.knownHoldings(ctx)
 	if err != nil {
 		return nil, "", err
@@ -174,11 +183,7 @@ func (s *service) openForUpload(ctx context.Context, folder *nodekeepv1.FilePath
 	if err != nil {
 		return nil, "", err
 	}
-	err = cmp.Or(p.apart(path.Join(at, name)), p.locked(path.Join(at, path.Dir(name)), false))
-	if err == nil && p.volume != "" && s.Changes.Locked(volumeLock(p.volume)) {
-		err = fault.Of(connect.CodeUnavailable, "A run changes this volume right now.")
-	}
-	if err != nil {
+	if err := cmp.Or(p.apart(path.Join(at, name)), p.mayPut(path.Join(at, name))); err != nil {
 		p.close()
 		return nil, "", err
 	}
@@ -420,6 +425,13 @@ func (s *service) FinishUpload(ctx context.Context, req *connect.Request[nodekee
 		if err != nil {
 			return err
 		}
+		// That can take minutes. The volume can be at another place by now, or on its way there. The new
+		// name would then only be in the old copy.
+		p, folder, err = s.openForUpload(ctx, u.filePath(), u.Name)
+		if err != nil {
+			return err
+		}
+		defer p.close()
 		if !bytes.Equal(hash, req.Msg.GetHash()) {
 			return errors.Join(fault.New("What has arrived is not the same as your file. It may have changed meanwhile. Add it again."),
 				p.RemoveDraft(ctx, folder, draftOf(id)), s.Store.RemoveFact(ctx, factUpload, id))
@@ -493,6 +505,9 @@ func (s *service) CancelUpload(ctx context.Context, req *connect.Request[nodekee
 	if err != nil {
 		return nil, err
 	}
+	if err := s.staysThere(u.location); err != nil {
+		return nil, err
+	}
 	if err := s.dropUpload(ctx, id, u); err != nil {
 		return nil, err
 	}
@@ -511,6 +526,19 @@ func (s *service) dropUpload(ctx context.Context, id string, u upload) error {
 // errAway tells that a disk is not there, together with what somebody has begun to add to it.
 var errAway = fault.New("The disk of this folder is not in use right now.")
 
+// staysThere returns an error while a run, or one that has to be repaired first, brings a folder to
+// another place, or its volume. What the agent leaves or removes there now could be in the copy.
+func (s *service) staysThere(at location) error {
+	if at.Volume != "" {
+		if s.Changes.Claimed(func(lock string) bool { return lock == volumeLock(at.Volume) }) {
+			return fault.Of(connect.CodeUnavailable, "Another run has to finish with this volume first. Try it again afterwards.")
+		}
+	} else if s.dataMoves(at.folder(), false) {
+		return errMoves
+	}
+	return nil
+}
+
 // openLeft opens a folder in which the agent has left something, whoever may work there by now. gone
 // tells that the folder does not exist any more.
 func (s *service) openLeft(ctx context.Context, at location) (p files.Place, gone bool, err error) {
@@ -519,19 +547,17 @@ func (s *service) openLeft(ctx context.Context, at location) (p files.Place, gon
 		if errors.Is(err, docker.ErrNotFound) || err == nil && volume.Folder == "" {
 			return p, true, nil
 		}
+		if err == nil && volume.Moved() {
+			err = s.isAway(ctx, volume.Device)
+		}
 		if err == nil {
-			p, err = files.OpenVolume(volume.Folder)
+			p, err = s.openVolume(volume)
 		}
 		return p, false, err
 	}
-	if name, ok := strings.CutPrefix(at.Folder, filesFolder+"/"); ok {
-		// Without its disk, the folder is another one, or not there.
-		used, err := s.usedDisks(ctx)
-		if err != nil {
+	if at.Folder != systemFolder {
+		if err := s.isAway(ctx, at.Folder); err != nil {
 			return p, false, err
-		}
-		if disk, ok := used[name]; !ok || s.troubleOf(ctx, name, disk) != nil {
-			return p, false, errAway
 		}
 	}
 	p, err = files.Open(s.rootOf(at.Folder), at.Folder)
@@ -539,6 +565,35 @@ func (s *service) openLeft(ctx context.Context, at location) (p files.Place, gon
 		return p, true, nil
 	}
 	return p, false, err
+}
+
+// isAway returns errAway if the disk of a folder is not there. The folder is another one then, or not
+// there either.
+func (s *service) isAway(ctx context.Context, folder string) error {
+	used, err := s.usedDisks(ctx)
+	if err != nil || !host.Within(folder, systemFolder) {
+		return err
+	}
+	name := diskAt(used, folder)
+	if name == "" && !ownPlace(folder) || name != "" && s.troubleOf(ctx, name, used[name]) != nil {
+		return errAway
+	}
+	return nil
+}
+
+// unfinishedIn refuses to move a folder to which somebody adds a file right now. The file would be in
+// the old folder, or not find what has arrived of it.
+func (s *service) unfinishedIn(ctx context.Context, folder string) error {
+	all, err := store.Facts[upload](ctx, s.Store, factUpload)
+	if err != nil {
+		return err
+	}
+	for _, u := range all {
+		if u.Done == nil && u.Folder != "" && host.Within(path.Join(u.Folder, u.Path, path.Dir(u.Name)), folder) {
+			return fault.Newf("Somebody adds the file %s to %s right now. Wait for it, or cancel it under Files.", path.Base(u.Name), u.Title)
+		}
+	}
+	return nil
 }
 
 // removeDrafts removes what nobody finishes any more.
@@ -646,8 +701,8 @@ func (s *service) CleanFiles(ctx context.Context) error {
 	problems := []error{s.Store.ForgetFacts(ctx, factDownload, time.Now().Add(-downloadLifetime))}
 	leftovers, err := store.Facts[leftover](ctx, s.Store, factLeftover)
 	problems = append(problems, err)
-	for id := range leftovers {
-		if s.Changes.Running(id) != nil {
+	for id, left := range leftovers {
+		if s.Changes.Running(id) != nil || s.staysThere(left.From) != nil || s.staysThere(left.To) != nil {
 			continue
 		}
 		if err := s.endMove(ctx, id); !errors.Is(err, errAway) {
@@ -689,6 +744,9 @@ func (s *service) cleanUpload(ctx context.Context, id string, u upload) error {
 		return nil //nolint:nilerr // Somebody works on it.
 	}
 	defer free()
+	if s.staysThere(u.location) != nil {
+		return nil // It has its turn later.
+	}
 	if u, err = store.Fact[upload](ctx, s.Store, factUpload, id); errors.Is(err, store.ErrNotFound) || u.Done != nil {
 		return nil // It has ended meanwhile.
 	}

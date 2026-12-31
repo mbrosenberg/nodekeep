@@ -17,6 +17,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
+	"github.com/mbrosenberg/nodekeep/test/fake"
 )
 
 // interrupted kills the agent during a change, starts it again, and waits for the repair.
@@ -356,7 +357,7 @@ func TestRestoredLimitIsInterrupted(t *testing.T) {
 					b.must(removeApp("photos", true))
 					app = "photos"
 				}
-				s.Engine.Find("traefik").Gateway = ""
+				s.Engine.Alter("traefik", func(c *fake.Container) { c.Gateway = "" })
 				b.interrupted(restoreApp(id, beside), at())
 				if traefik := s.Engine.Find("traefik"); traefik == nil || !traefik.Running || traefik.Gateway != "nodekeep" {
 					t.Errorf("Traefik = %+v", traefik)

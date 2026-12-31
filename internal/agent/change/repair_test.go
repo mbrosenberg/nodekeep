@@ -119,6 +119,9 @@ func TestRepairIsTriedAgain(t *testing.T) {
 	if got := pause(); got != shortPause {
 		t.Errorf("the longest pause before a repair can begin is %v", got)
 	}
+	if !engine.Claimed(func(lock string) bool { return lock == "photos" }) || engine.Claimed(func(lock string) bool { return lock == "notes" }) {
+		t.Error("the app has no lock between two attempts, or another one has")
+	}
 	if owed := engine.Owed()[0]; owed.Run != "photos" || owed.Problem != "The disk is not there." || !owed.Holds {
 		t.Errorf("owed = %+v", owed)
 	}

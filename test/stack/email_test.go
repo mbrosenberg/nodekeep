@@ -427,7 +427,7 @@ func TestTestAppEmail(t *testing.T) {
 	b.must(setEmails("photos", true, photosEmail()...))
 	b.must(testEmail("photos"))
 	s.Mail.Read()
-	s.Engine.Find("photos-web").Running = false
+	s.Engine.Alter("photos-web", func(c *fake.Container) { c.Running = false })
 	fails("Photos does not run")
 
 	// Nobody knows what somebody has entered in an app without variables.

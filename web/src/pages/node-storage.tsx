@@ -1,8 +1,8 @@
 import { timestampMs } from '@bufbuild/protobuf/wkt'
 import { Link, useSearch } from '@tanstack/react-router'
-import { type AppSize, type Disk, DiskHealth, type StorageUse } from '../gen/nodekeep/v1/node_pb'
+import { type AppSize, type Disk, DiskHealth, type OldData, type StorageUse } from '../gen/nodekeep/v1/node_pb'
 import { Actions, ButtonLink, ChangeButton } from '../ui/action'
-import { bytes, count, part, sum, when } from '../ui/format'
+import { bytes, count, listOf, part, sum, when } from '../ui/format'
 import { Empty, Lines, Load, Meter, Section, Status, Table } from '../ui/parts'
 import type { Tone } from '../ui/tone'
 import { useNow } from '../ui/use-now'
@@ -19,7 +19,7 @@ export function StoragePage() {
   return (
     <NodeFrame>
       <Load from={storage}>
-        {({ disks, uses, removable }) => {
+        {({ disks, uses, removable, oldData }) => {
           const disk = chosen ? disks.find((disk) => keyOf(disk) === chosen) : undefined
           return (
             <>
@@ -27,6 +27,7 @@ export function StoragePage() {
               {disk && <UseDisk key={chosen} disk={disk} missing={disks.filter((disk) => disk.missing).map((disk) => disk.name)} />}
               <Uses uses={uses} disks={disks} />
               <CleanUp removable={removable} />
+              {oldData.length > 0 && <OldCopies copies={oldData} />}
             </>
           )
         }}
@@ -64,8 +65,20 @@ function Disks({ disks }: { disks: Disk[] }) {
           },
           { title: 'Used', cell: ({ disk }) => <Used disk={disk} /> },
           { title: 'For', cell: ({ disk }) => disk.uses.join(', ') },
-          { title: 'Health', cell: ({ disk }) => <Health disk={disk} /> },
-          { title: '', cell: ({ disk }) => <Action disk={disk} /> },
+          {
+            title: 'Health',
+            cell: ({ disk }) => (
+              <>
+                <Health disk={disk} />
+                {disk.waysBack.map(({ title, time }) => (
+                  <span key={title} className="text-muted block font-sans md:max-w-72">
+                    Nodekeep has an old copy of {title} from {time && when(time)}.
+                  </span>
+                ))}
+              </>
+            ),
+          },
+          { title: '', cell: ({ disk }) => <Action disk={disk} others={disks.some(({ name }) => name && name !== disk.name)} /> },
         ]}
       />
     </Section>
@@ -116,12 +129,28 @@ function trouble({ name, blocked, missing, repair }: Disk): { tone: Tone; text: 
   return repair ? { tone: 'critical', text: 'Does not work' } : { tone: 'high', text: 'Not ready yet' }
 }
 
-function Action({ disk }: { disk: Disk }) {
+const wantsOther = [DiskHealth.WEAK, DiskHealth.FAILING]
+
+/** others tells that there is another disk in use to which data can go. */
+function Action({ disk, others }: { disk: Disk; others: boolean }) {
+  const goBack = disk.waysBack.length > 0 && (
+    <ChangeButton word="Go back" subject={`to the old copy of ${listOf(disk.waysBack.map(({ title }) => title))}`} change={{ case: 'moveData', value: { back: disk.waysBack.flatMap(({ back }) => back) } }} />
+  )
+  // It can only be removed once no app has data on it.
+  if (disk.hasData && !disk.blocked && (disk.name || others)) {
+    return (
+      <Actions>
+        {goBack}
+        <ButtonLink word="Move data" label={`Move data from ${disk.displayName}`} quiet={!wantsOther.includes(disk.health)} to="/nodes/storage/move" search={{ disk: disk.name || undefined }} />
+      </Actions>
+    )
+  }
   if (disk.name) {
     return (
       <Actions>
         {disk.repair && <ChangeButton word="Fix" subject={disk.displayName} change={{ case: 'useDisk', value: { name: disk.name, content: { case: 'keep', value: disk.repair } } }} />}
-        <ChangeButton word="Remove" subject={disk.displayName} change={{ case: 'removeDisk', value: { name: disk.name } }} />
+        {goBack}
+        {!disk.hasData && <ChangeButton word="Remove" subject={disk.displayName} change={{ case: 'removeDisk', value: { name: disk.name } }} />}
       </Actions>
     )
   }
@@ -190,6 +219,42 @@ function CleanUp({ removable }: { removable: StorageUse[] }) {
       ) : (
         <Empty>There is nothing to clean up.</Empty>
       )}
+    </Section>
+  )
+}
+
+/** Old copies that never go by themselves, because they can have what nothing else has. */
+function OldCopies({ copies }: { copies: OldData[] }) {
+  return (
+    <Section title="Old data of apps" note={copies.length}>
+      <Table
+        label="Old data of apps"
+        rows={copies}
+        rowKey={({ key }) => key}
+        empty=""
+        columns={[
+          {
+            title: 'App',
+            cell: ({ title, path }) => (
+              <>
+                {title}
+                <span className="text-muted block font-sans break-all">{path}</span>
+              </>
+            ),
+          },
+          { title: 'Size', cell: ({ sizeBytes }) => bytes(sizeBytes) },
+          { title: 'Used until', cell: ({ time }) => time && when(time) },
+          { title: 'Why it is here', below: true, cell: ({ reason }) => <span className="text-muted">{reason}</span> },
+          {
+            title: '',
+            cell: ({ key, title }) => (
+              <Actions>
+                <ChangeButton word="Remove" subject={`the old data of ${title}`} change={{ case: 'cleanUp', value: { oldData: key } }} />
+              </Actions>
+            ),
+          },
+        ]}
+      />
     </Section>
   )
 }

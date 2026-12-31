@@ -22,6 +22,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/homenet"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
+	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
 )
 
@@ -209,7 +210,7 @@ func TestReferences(t *testing.T) {
 
 func TestDefineReadsValues(t *testing.T) {
 	data := `{"services": {"job": {"image": "a:1"}, "web": {"image": "a:1", "environment": {"P": "a$$b"}, "depends_on": {"job": {"condition": "service_completed_successfully"}}}}}`
-	d, err := define("links", []byte(data), t.TempDir(), nil, nil, nil, nil, nil)
+	d, err := define("links", []byte(data), t.TempDir(), places{}, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +236,7 @@ func TestSubnets(t *testing.T) {
 	} {
 		for _, driver := range []string{"", "bridge", "macvlan"} {
 			data := `{"services": {"web": {"image": "a:1", "networks": {"n": null}}}, "networks": {"n": {"name": "links_n", "driver": "` + driver + `", "ipam": {"config": [{"subnet": "172.29.0.0/24"}, {"subnet": "` + subnet + `"}]}}}}`
-			d, err := define("links", []byte(data), t.TempDir(), nil, nil, func() []netip.Prefix { return home }, nil, nil)
+			d, err := define("links", []byte(data), t.TempDir(), places{}, func() []netip.Prefix { return home }, nil, nil)
 			if err != nil || len(d.Services) != 1 {
 				t.Fatalf("%s: the app consists of %+v, %v", subnet, d, err)
 			}
@@ -253,7 +254,7 @@ func TestSubnetWaits(t *testing.T) {
 		t.Skip("Docker Compose is not installed")
 	}
 	c := &compose.Compose{Dir: t.TempDir(), RuntimeDir: t.TempDir(), Runner: command.Host{}}
-	a := &Apps{Compose: c, Platform: &platform.Platform{Dir: c.Dir, SocketDir: "/run/nodekeep", Compose: c}, resolved: newResolutions()}
+	a := &Apps{Store: newStore(t), Compose: c, Platform: &platform.Platform{Dir: c.Dir, SocketDir: "/run/nodekeep", Compose: c}, resolved: newResolutions()}
 	for name, test := range map[string]struct {
 		network, more string
 		values        map[string]string
@@ -302,7 +303,7 @@ func TestLocalLeavesOutDocker(t *testing.T) {
 func TestHomeNetworkWarnsOnce(t *testing.T) {
 	const data = `{"services": {"web": {"image": "a:1", "mem_limit": "1", "networks": {"n": null}}, "db": {"image": "b:1", "mem_limit": "1", "networks": {"n": null}}},
 		"networks": {"n": {"name": "links_n", "driver": "ipvlan"}, "default": {"name": "links_default"}}}`
-	d, err := define("links", []byte(data), t.TempDir(), nil, nil, nil, nil, nil)
+	d, err := define("links", []byte(data), t.TempDir(), places{}, nil, nil, nil)
 	if want := []string{"The network n uses the driver ipvlan. Its containers are directly in the home network, past the firewall, the limit of the app, and the sign-in."}; err != nil || !slices.Equal(d.Warnings, want) {
 		t.Errorf("warnings %q, %v, want %q", d.Warnings, err, want)
 	}
@@ -392,7 +393,7 @@ func TestDefine(t *testing.T) {
 	}
 	dir := t.TempDir()
 	c := &compose.Compose{Dir: filepath.Join(dir, "stacks"), RuntimeDir: t.TempDir(), Runner: command.Host{}}
-	a := &Apps{Compose: c, Platform: &platform.Platform{Dir: dir, SocketDir: "/run/nodekeep", Compose: c}, resolved: newResolutions()}
+	a := &Apps{Store: newStore(t), Compose: c, Platform: &platform.Platform{Dir: dir, SocketDir: "/run/nodekeep", Compose: c}, resolved: newResolutions()}
 	t.Setenv("HOME", t.TempDir())
 	data := filepath.Join(c.Path("links"), "data")
 	if err := errors.Join(os.MkdirAll(data, 0o755), os.Symlink(dir, filepath.Join(data, "link")), os.Symlink(dir, filepath.Join(data, "a:b"))); err != nil {
@@ -527,6 +528,16 @@ func TestDefine(t *testing.T) {
 	}
 }
 
+func newStore(t *testing.T) *store.Store {
+	t.Helper()
+	db, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "nodekeep.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	return db
+}
+
 // TestNestedFolders checks what a container can do with a folder of which another one gets a part:
 // put a link in the place of that part.
 func TestNestedFolders(t *testing.T) {
@@ -534,7 +545,7 @@ func TestNestedFolders(t *testing.T) {
 		t.Skip("Docker Compose is not installed")
 	}
 	c := &compose.Compose{Dir: t.TempDir(), RuntimeDir: t.TempDir(), Runner: command.Host{}}
-	a := &Apps{Compose: c, Platform: &platform.Platform{Dir: c.Dir, SocketDir: "/run/nodekeep", Compose: c}, resolved: newResolutions()}
+	a := &Apps{Store: newStore(t), Compose: c, Platform: &platform.Platform{Dir: c.Dir, SocketDir: "/run/nodekeep", Compose: c}, resolved: newResolutions()}
 	outside, media := t.TempDir(), t.TempDir()
 	own := c.Path("links")
 	if err := errors.Join(
@@ -571,7 +582,7 @@ func TestNestedFolders(t *testing.T) {
 				t.Errorf("%s: %v, want it refused with %q", name, err, test.refusal)
 			}
 			// The backup of an app that runs already still needs to know its data.
-			if _, definition, err := a.describe(t.Context(), "links", text, nil); err != nil || len(definition.Services) != 2 {
+			if _, definition, err := a.describe(t.Context(), "links", text, nil, nil); err != nil || len(definition.Services) != 2 {
 				t.Errorf("%s: the app consists of %+v, %v", name, definition, err)
 			}
 			continue
@@ -611,7 +622,7 @@ func TestDefineData(t *testing.T) {
 		t.Skip("Docker Compose is not installed")
 	}
 	c := &compose.Compose{Dir: t.TempDir(), RuntimeDir: t.TempDir(), Runner: command.Host{}}
-	a := &Apps{Compose: c, Platform: &platform.Platform{Dir: c.Dir, SocketDir: "/run/nodekeep", Compose: c}, resolved: newResolutions()}
+	a := &Apps{Store: newStore(t), Compose: c, Platform: &platform.Platform{Dir: c.Dir, SocketDir: "/run/nodekeep", Compose: c}, resolved: newResolutions()}
 	_, got, err := a.Define(t.Context(), "links", `services:
   web:
     image: a:1
@@ -768,13 +779,45 @@ func TestFolderWithBackups(t *testing.T) {
 		{"/srv/films/backups", true, false, false}, {"/srv/films/backups2", false, false, false}, {"/srv/other", false, false, false}, {"/", false, false, true},
 	} {
 		data := fmt.Sprintf(`{"services": {"web": {"image": "a:1", "volumes": [{"type": "bind", "source": %q, "target": "/data", "read_only": %t}]}}}`, test.folder, test.readOnly)
-		d, err := define("links", []byte(data), t.TempDir(), nil, closed, nil, nil, nil)
+		d, err := define("links", []byte(data), t.TempDir(), places{backups: closed}, nil, nil, nil)
 		if refused := d.refused != nil && strings.Contains(d.refused.Error(), "/srv/films/backups"); err != nil || refused != test.refuses {
 			t.Errorf("%+v: refused with %v, %v", test, d.refused, err)
 		}
-		d, err = define("links", []byte(data), t.TempDir(), nil, open, nil, nil, nil)
+		d, err = define("links", []byte(data), t.TempDir(), places{backups: open}, nil, nil, nil)
 		if warned := slices.ContainsFunc(d.Warnings, func(warning string) bool { return strings.Contains(warning, "the backups") }); err != nil || d.refused != nil || warned != test.warns {
 			t.Errorf("%+v: warnings = %q, refused with %v, %v", test, d.Warnings, d.refused, err)
+		}
+	}
+}
+
+// TestFolderWithVolumesOfOthers checks who may see the volumes that Nodekeep has brought to a disk.
+func TestFolderWithVolumesOfOthers(t *testing.T) {
+	disk := filepath.Join(t.TempDir(), "films")
+	kept := filepath.Join(disk, "nodekeep-volumes")
+	if err := errors.Join(os.MkdirAll(kept+"/links_data", 0o700), os.Mkdir(kept+"/photos_data", 0o700), os.Symlink(kept, disk+"/link"), os.Symlink("/etc", kept+"/links_cache")); err != nil {
+		t.Fatal(err)
+	}
+	own := Placement{}.With("links_data", "", kept+"/links_data").With("links_cache", "", kept+"/links_cache")
+	for _, test := range []struct {
+		folder         string
+		readOnly       bool
+		apps           []string
+		refuses, warns bool
+	}{
+		{disk, false, []string{"links", "photos"}, true, false}, {disk, true, []string{"links", "photos"}, false, true}, {disk, false, []string{"links"}, false, false},
+		{filepath.Dir(disk), false, []string{"photos"}, true, false}, {"/", false, []string{"photos"}, false, true},
+		{kept, false, nil, true, false}, {kept, true, nil, true, false}, {kept + "/photos_data", true, nil, true, false}, {disk + "/link/photos_data", false, nil, true, false},
+		{kept + "/links_data", false, []string{"links", "photos"}, false, false},
+		{kept + "/links_cache", false, nil, true, false}, // Somebody has put a link in its place.
+		{disk + "/films", false, []string{"photos"}, false, false}, {disk + "-2", false, []string{"photos"}, false, false},
+	} {
+		data := fmt.Sprintf(`{"services": {"web": {"image": "a:1", "volumes": [{"type": "bind", "source": %q, "target": "/data", "read_only": %t}]}}}`, test.folder, test.readOnly)
+		d, err := define("links", []byte(data), t.TempDir(), places{own: own, volumes: []VolumesFolder{{kept, test.apps}}}, nil, nil, nil)
+		if refused := d.refused != nil && strings.Contains(d.refused.Error(), kept); err != nil || refused != test.refuses {
+			t.Errorf("%+v: refused with %v, %v", test, d.refused, err)
+		}
+		if warned := slices.ContainsFunc(d.Warnings, func(warning string) bool { return strings.Contains(warning, "the data of photos") }); warned != test.warns {
+			t.Errorf("%+v: warnings = %q", test, d.Warnings)
 		}
 	}
 }

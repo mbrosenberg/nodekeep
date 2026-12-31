@@ -45,6 +45,7 @@ type Container struct {
 	Ports       map[string]string // the port of the container by that of the node
 	HostNetwork bool
 	folders     []string          // of the node
+	reads       []string          // those of them that it only reads
 	devices     map[string]string // of its volumes, by their name
 	joined      string            // whose network it uses
 
@@ -176,7 +177,9 @@ type Engine struct {
 	// Built are the names of images that were built on the node.
 	Built []string
 	// Volumes is a folder with one folder for each volume.
-	Volumes  string
+	Volumes string
+	// Root has the files of the node.
+	Root     string
 	networks map[string]bool   // whether it is internal, by name
 	drivers  map[string]string // of a network, if it is not a bridge
 	execs    map[string]program
@@ -328,7 +331,11 @@ func (e *Engine) start(c *Container) {
 func (e *Engine) lostFolder(c *Container) string {
 	folders := slices.Clone(c.folders)
 	for _, volume := range c.Volumes {
-		folders = append(folders, e.devices[volume])
+		device := e.devices[volume]
+		folders = append(folders, device)
+		if _, err := os.Stat(filepath.Join(e.Root, device)); filepath.IsAbs(device) && errors.Is(err, os.ErrNotExist) {
+			return fmt.Sprintf("error while mounting volume '%s': failed to mount local volume: mount %s:%s, flags: 0x1000: no such file or directory", e.Folder(volume), device, e.Folder(volume))
+		}
 	}
 	for _, folder := range folders {
 		if e.lost != nil && e.lost(folder) {
@@ -368,6 +375,21 @@ func (e *Engine) Age(by time.Duration) {
 // Folder returns where the files of a volume are.
 func (e *Engine) Folder(volume string) string { return filepath.Join(e.Volumes, volume, "_data") }
 
+// ensure creates a volume unless it exists. It shows a folder of the node if device is not empty.
+// Like Docker, it takes no path as a name.
+func (e *Engine) ensure(volume, device string) error {
+	if strings.Contains(volume, "/") || strings.Contains(volume, "..") {
+		return fmt.Errorf("create %s: %q includes invalid characters for a local volume name", volume, volume)
+	}
+	if _, err := os.Stat(e.Folder(volume)); err == nil {
+		return nil
+	}
+	if device != "" {
+		e.devices[volume] = device
+	}
+	return os.MkdirAll(e.Folder(volume), 0o750)
+}
+
 func (e *Engine) find(name string) *Container {
 	for _, c := range e.Containers {
 		if c.Name == name || c.ID() == name {
@@ -382,6 +404,13 @@ func (e *Engine) Find(name string) *Container {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.find(name)
+}
+
+// Alter changes a container, also while the agent looks at it.
+func (e *Engine) Alter(name string, change func(c *Container)) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	change(e.find(name))
 }
 
 // Runs reports whether a container runs. Unlike Find, it is also for the time of a run.
@@ -418,7 +447,7 @@ func (e *Engine) up(project string, wanted []*Container, inactive, only []string
 			continue
 		}
 		for _, volume := range c.Volumes {
-			if err := os.MkdirAll(e.Folder(volume), 0o750); err != nil {
+			if err := e.ensure(volume, c.devices[volume]); err != nil {
 				return err
 			}
 		}
@@ -447,11 +476,6 @@ func (e *Engine) up(project string, wanted []*Container, inactive, only []string
 		image, _, _ := strings.Cut(c.Image, "@")
 		c.Broken = c.Broken || image == e.broken
 		c.create()
-		for volume, device := range c.devices {
-			if device != "" {
-				e.devices[volume] = device
-			}
-		}
 		if starts {
 			e.start(c)
 		}
@@ -497,6 +521,7 @@ func (e *Engine) down(project string, volumes bool, log func(string)) {
 	for _, entry := range entries {
 		if projectOf(entry.Name()) == project {
 			_ = os.RemoveAll(filepath.Join(e.Volumes, entry.Name()))
+			delete(e.devices, entry.Name())
 		}
 	}
 }
@@ -610,7 +635,7 @@ func (e *Engine) list() []map[string]any {
 			mounts = append(mounts, map[string]any{"Type": "volume", "Name": volume})
 		}
 		for _, folder := range c.folders {
-			mounts = append(mounts, map[string]any{"Type": "bind", "Source": folder, "RW": true})
+			mounts = append(mounts, map[string]any{"Type": "bind", "Source": folder, "RW": !slices.Contains(c.reads, folder)})
 		}
 		ports := []map[string]any{}
 		for port, target := range c.Ports {
@@ -682,7 +707,11 @@ func (e *Engine) usage(w http.ResponseWriter, kind string) {
 	} else if entries, err := os.ReadDir(e.Volumes); err == nil {
 		for i, entry := range entries {
 			volume := e.describe(entry.Name())
-			volume["UsageData"] = map[string]int{"Size": (3 + 41*i) << 20}
+			size := (3 + 41*i) << 20
+			if e.devices[entry.Name()] != "" {
+				size = 0 // The engine only looks at its own folder.
+			}
+			volume["UsageData"] = map[string]int{"Size": size}
 			volumes = append(volumes, volume)
 		}
 	}
@@ -713,8 +742,15 @@ func (e *Engine) describe(volume string) map[string]any {
 
 func (e *Engine) volume(w http.ResponseWriter, r *http.Request, name string) {
 	if name == "create" {
-		var body struct{ Name string }
-		if err := errors.Join(json.NewDecoder(r.Body).Decode(&body), os.MkdirAll(e.Folder(body.Name), 0o750)); err != nil {
+		var body struct {
+			Name       string
+			DriverOpts map[string]string
+		}
+		err := json.NewDecoder(r.Body).Decode(&body)
+		if err == nil {
+			err = e.ensure(body.Name, body.DriverOpts["device"])
+		}
+		if err != nil {
 			respond(w, http.StatusInternalServerError, map[string]string{"message": err.Error()})
 			return
 		}
@@ -737,7 +773,12 @@ func (e *Engine) volume(w http.ResponseWriter, r *http.Request, name string) {
 		return
 	}
 	if r.Method == http.MethodDelete {
+		if slices.ContainsFunc(e.Containers, func(c *Container) bool { return slices.Contains(c.Volumes, name) }) {
+			respond(w, http.StatusConflict, map[string]string{"message": "remove " + name + ": volume is in use"})
+			return
+		}
 		_ = os.RemoveAll(filepath.Join(e.Volumes, entries[i].Name()))
+		delete(e.devices, name)
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}

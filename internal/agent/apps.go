@@ -353,7 +353,7 @@ func (s *service) registerApps() {
 		if err != nil {
 			return nil, err
 		}
-		return plan, s.planOldDatabase(ctx, request.GetName(), before, after, plan)
+		return plan, s.planOldDatabase(ctx, user, request.GetName(), before, after, plan)
 	})
 }
 
@@ -1009,7 +1009,10 @@ func (s *service) planRemoveApp(ctx context.Context, user store.User, c *nodekee
 		}})
 	}
 	plan.Steps = append(plan.Steps, s.refreshStep(), change.Step{Title: "Remove the containers", Do: func(ctx context.Context, run *change.Run) error {
-		return s.Apps.Remove(ctx, name, data, run.Log)
+		if err := s.Apps.Remove(ctx, name, data, run.Log); err != nil || !data {
+			return err
+		}
+		return s.deleteMoved(ctx, user.Actor(), name, run)
 	}}, change.Step{Title: "End its access to OpenBao", Do: func(ctx context.Context, _ *change.Run) error {
 		if data {
 			if err := s.Platform.Vault.Delete(ctx, vault.App(name)); err != nil {

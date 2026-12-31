@@ -63,6 +63,8 @@ type Place struct {
 	Name, Key string
 	// Path is where its files were on the node.
 	Path string
+	// Named is what the compose.yaml calls a folder of the node, which can be somewhere else since.
+	Named string
 }
 
 // Places returns the parts of a backup.
@@ -72,7 +74,7 @@ func (r Record) Places() []Place {
 		places = append(places, Place{Kind: KindVolume, Name: volume.Name, Key: volume.Key, Path: volume.Folder})
 	}
 	for _, folder := range r.Folders {
-		places = append(places, Place{Kind: KindFolder, Name: folder, Path: folder})
+		places = append(places, Place{Kind: KindFolder, Name: folder, Path: folder, Named: r.Placement.Named(folder)})
 	}
 	if r.Dir != "" {
 		places = append(places, Place{Kind: KindOwn, Name: r.Dir, Path: r.Dir})

@@ -14,6 +14,7 @@ import (
 	"connectrpc.com/connect"
 
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
+	"github.com/mbrosenberg/nodekeep/test/fake"
 )
 
 func restoreFiles(id, part, path string) *nodekeepv1.Change {
@@ -341,7 +342,7 @@ func TestRestoreFilesOfBrokenApp(t *testing.T) {
 	id := b.saved("photos")[0].GetId()
 	write(t, photo, "damaged")
 	s.Engine.Join("photos-db", "photos-web")
-	s.Engine.Find("photos-web").Broken = true
+	s.Engine.Alter("photos-web", func(c *fake.Container) { c.Broken = true })
 	b.must(restoreFiles(id, "photos_data", "albums/holiday.txt"))
 	if read(photo) != before {
 		t.Errorf("the file has %q", read(photo))

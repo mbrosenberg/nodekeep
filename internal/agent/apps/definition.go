@@ -20,6 +20,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/registry"
 	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
+	"github.com/mbrosenberg/nodekeep/internal/text"
 )
 
 // Service is one container of an app, as Compose understands it.
@@ -80,6 +81,10 @@ type Definition struct {
 
 	// Paths are all folders of the node that its services and volumes name, before any links.
 	Paths []string
+	// Placement says what of it is somewhere else than in the Compose file. moved are the folders that
+	// the services see because of that, as Compose writes them.
+	Placement Placement
+	moved     map[string][]object
 
 	// refused is why the app must not start, although all of the above is known, and lost why it
 	// cannot start right now.
@@ -91,6 +96,22 @@ type BackupFolder struct {
 	Path string
 	// Closed tells that no app may change it. Otherwise, the user only hears about it.
 	Closed bool
+}
+
+// VolumesFolder is a folder of the node in which Nodekeep keeps volumes that have moved there.
+type VolumesFolder struct {
+	Path string
+	// Apps are the names of those that have a volume in it.
+	Apps []string
+}
+
+// places are the folders of the node that matter for what an app may see.
+type places struct {
+	protected []string // which no app may see
+	backups   []BackupFolder
+	volumes   []VolumesFolder
+	// own is where the data of the app itself is.
+	own Placement
 }
 
 func (d *Definition) refuse(reason error) {
@@ -108,6 +129,8 @@ type Volume struct {
 	// Placed tells that the file says where its data is, such as in a folder or on a server.
 	// Another volume with the same options has the same data.
 	Placed bool
+	// Folder is where Nodekeep has brought its data. It is empty if Docker keeps it.
+	Folder string
 }
 
 // Folder is a folder or a file of the node that a service sees.
@@ -302,11 +325,10 @@ func containerName(app, service string) string {
 
 // define reads what Compose has made of a file. It refuses what would let the app take
 // over Nodekeep, and warns of what gives it power over the node. dir is the directory of
-// the app, and protected are those that no app may see. local returns the networks of the node.
+// the app. local returns the networks of the node.
 // waiting are the networks of the file with a variable in their addresses that has no value. given are
-// networks of Nodekeep, and names in them, that a service has from Nodekeep itself. backups are where
-// the backups are.
-func define(app string, data []byte, dir string, protected []string, backups []BackupFolder, local func() []netip.Prefix, waiting []string, given map[string][]string) (Definition, error) {
+// networks of Nodekeep, and names in them, that a service has from Nodekeep itself.
+func define(app string, data []byte, dir string, places places, local func() []netip.Prefix, waiting []string, given map[string][]string) (Definition, error) {
 	var file resolved
 	// Compose escapes the dollar signs of its answer, so that it can read it again.
 	data = bytes.ReplaceAll(data, []byte("$$"), []byte("$"))
@@ -500,10 +522,16 @@ func define(app string, data []byte, dir string, protected []string, backups []B
 					}
 					continue
 				}
-				if slices.ContainsFunc(protected, func(path string) bool { return overlaps(folder, path) || overlaps(target, resolve(path)) }) {
+				if slices.ContainsFunc(places.protected, func(path string) bool { return overlaps(folder, path) || overlaps(target, resolve(path)) }) {
 					return Definition{}, fault.Newf("%s must not see %s, because it could then control the node", name, folder)
 				}
-				for _, backup := range backups {
+				refusal, warning := places.volumesIn(app, folder, target, volume.ReadOnly)
+				if refusal != "" {
+					d.refuse(fault.Newf("%s must not %s", name, refusal))
+				} else if warning != "" {
+					warn("%s", warning)
+				}
+				for _, backup := range places.backups {
 					if volume.ReadOnly || !overlaps(folder, backup.Path) && !overlaps(target, resolve(backup.Path)) {
 						continue // They are encrypted.
 					}
@@ -540,6 +568,35 @@ func define(app string, data []byte, dir string, protected []string, backups []B
 	slices.SortFunc(d.Volumes, func(a, b Volume) int { return strings.Compare(a.Key, b.Key) })
 	slices.SortFunc(d.Folders, func(a, b Folder) int { return strings.Compare(a.Path, b.Path) })
 	return d, nil
+}
+
+// volumesIn says why an app must not have a folder of the node because of the volumes that Nodekeep
+// keeps in it, or what the user should know. target is where the folder is without any links. Whoever
+// can change the volume of another app can also replace it by a link to any folder of the node.
+func (p places) volumesIn(app, folder, target string, readOnly bool) (refusal, warning string) {
+	for _, kept := range p.volumes {
+		real := resolve(kept.Path)
+		if host.Within(folder, kept.Path) || host.Within(target, real) {
+			own := slices.Contains(slices.Collect(maps.Values(p.own.Volumes)), folder)
+			if own && target == filepath.Join(real, filepath.Base(folder)) {
+				continue
+			}
+			return "see " + folder + ", because Nodekeep keeps volumes of apps in " + kept.Path, ""
+		}
+		others := slices.DeleteFunc(slices.Clone(kept.Apps), func(name string) bool { return name == app })
+		if len(others) == 0 || !host.Within(kept.Path, folder) && !host.Within(real, target) {
+			continue
+		}
+		switch data := "the data of " + text.List(others) + " in " + kept.Path; {
+		case readOnly:
+			warning = "can read " + data
+		case folder == "/":
+			warning = "can change " + data
+		default:
+			return "change " + folder + ", because " + data + " is there too; use another folder", ""
+		}
+	}
+	return "", warning
 }
 
 // written are the files that Nodekeep writes into the folder of an app.

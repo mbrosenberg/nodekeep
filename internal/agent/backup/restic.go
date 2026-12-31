@@ -16,6 +16,7 @@ import (
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
+	"github.com/mbrosenberg/nodekeep/internal/text"
 )
 
 const (
@@ -35,8 +36,11 @@ const (
 	markName = ".nodekeep-backups"
 
 	queryTimeout = 5 * time.Minute
-	// Timeout bounds how long it takes to copy the files of an item.
+	// Timeout bounds how long restic may take for anything that says nothing about its progress. If
+	// it does, that is how long it may stand still.
 	Timeout = 12 * time.Hour
+	// CopyTimeout is longer than any disk takes for all of its files.
+	CopyTimeout = 60 * 24 * time.Hour
 	// maxLine is larger than any line that restic writes.
 	maxLine = 1 << 20
 )
@@ -49,6 +53,7 @@ var (
 	errIncomplete   = errors.New("some files are missing")
 	errLocked       = fault.New("Another program is using the backups. Try again later.")
 	errAnswer       = errors.New("restic has given an unexpected answer")
+	errStill        = fmt.Errorf("nothing has moved for %s", text.Duration(Timeout))
 )
 
 // Log takes what happens during a long job.
@@ -130,9 +135,17 @@ func (r repository) query(ctx context.Context, args ...string) ([]byte, error) {
 func (r repository) stream(ctx context.Context, log Log, args ...string) (message, error) {
 	var last message
 	var failed string
-	shown := 0
-	err := r.runner.Stream(ctx, r.command(Timeout, args...), func(line string) {
+	shown, done := 0, -1.0
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	still := time.AfterFunc(Timeout, func() { cancel(errStill) })
+	defer still.Stop()
+	err := r.runner.Stream(ctx, r.command(CopyTimeout, args...), func(line string) {
 		m, ok := parse(line)
+		if ok && m.Done != done {
+			done = m.Done
+			still.Reset(Timeout)
+		}
 		switch {
 		case !ok:
 			log.Warn(line)
@@ -148,6 +161,9 @@ func (r repository) stream(ctx context.Context, log Log, args ...string) (messag
 			last = m
 		}
 	})
+	if errors.Is(context.Cause(ctx), errStill) {
+		return last, errStill
+	}
 	if failed != "" && command.ExitCode(err) >= 0 {
 		return last, fmt.Errorf("%w: %s", errIncomplete, failed)
 	}

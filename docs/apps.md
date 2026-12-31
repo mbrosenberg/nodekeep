@@ -305,7 +305,7 @@ An app from GitHub has a copy of the Compose file in its repository. Once a day,
 
 ## Use another disk
 
-Files that are too large for the disk of the system can be on [a disk that Nodekeep has put into use](install.md#add-a-disk). Name a folder of it in `compose.yaml`:
+Files that are too large for the disk of the system can be on [a disk that Nodekeep has put into use](install.md#add-a-disk). An app that you have already gets there with [`Move data`](install.md#move-data-to-another-disk), without a change of `compose.yaml`. For a new app, name a folder of the disk:
 
 ```yaml
 services:
@@ -325,11 +325,11 @@ Docker makes the folder on the first start. Put your files into it under [Files]
 - **`Download`** saves one file as it is, and a folder or several files as a ZIP file.
 - **`Move`** takes what you have chosen along. Open the folder where it belongs, also on another disk or in another app, and press `Move` there.
 - **`Remove`** is final. Only a backup brings the files back.
-- **`Show`** opens a short text, such as the settings of an app. When you change it, Nodekeep keeps a copy for 30 days, and `Undo` brings it back. `Write text` makes a new one.
+- **`Show`** opens a short text, such as the settings of an app. When you change it, Nodekeep keeps a copy for 30 days, and `Undo` brings it back if its folder is still there, and the data of the app has not moved to another disk since. `Write text` makes a new one.
 
 A new file or folder belongs to the user that has the folder around it. An app that does not run as root may need a folder of its own user: let the app make it, or choose the user in `compose.yaml`. If you move files from the folder of one app to that of another, those of the first app belong to the second one after that. Files of other users keep theirs, and so does everything if some of it belongs to the second app already.
 
-Nodekeep changes nothing in the folder of a database while the database runs, because that could damage it. You can look at the files and download them. For everything else, press `Stop` on the page first. The folder of the backups never changes here, and a folder that an app uses can only go away once no `compose.yaml` names it. A link is shown, but Nodekeep does not follow it. A part of each disk stays free: 5 %, but at most 2 GB.
+Nodekeep changes nothing in the folder of a database while the database runs, because that could damage it. You can look at the files and download them. For everything else, press `Stop` on the page first. The folder of the backups never changes here, and a folder that an app uses stays as long as the app uses it. [`Move data`](install.md#move-data-to-another-disk) brings it to another disk. A link is shown, but Nodekeep does not follow it. A part of each disk stays free: 5 %, but at most 2 GB.
 
 The history says who has added, changed, moved, removed, and downloaded what. If several files have moved or are gone, the page of the run names each of them.
 

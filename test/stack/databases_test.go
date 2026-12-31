@@ -340,7 +340,7 @@ func TestDatabaseUpgradeIsRefused(t *testing.T) {
 
 	s.Engine.Attach("recipes-web", oldData)
 	problem("The volume photos_data belongs to recipes-web too", nodekeepv1.DatabaseProblemPlace_DATABASE_PROBLEM_PLACE_COMPOSE)
-	s.Engine.Find("recipes-web").Volumes = nil
+	s.Engine.Alter("recipes-web", func(c *fake.Container) { c.Volumes = nil })
 
 	s.Engine.Refuse("'administrator'", "the database system is starting up")
 	problem("The database system is starting up.", nodekeepv1.DatabaseProblemPlace_DATABASE_PROBLEM_PLACE_APP)
@@ -499,7 +499,7 @@ func TestDatabaseIsWrittenMeanwhile(t *testing.T) {
 // moves data.
 func TestLabelHidesNothing(t *testing.T) {
 	s, b := admin(t)
-	s.Engine.Find("wiki").Project = "nodekeep-upgrade"
+	s.Engine.Alter("wiki", func(c *fake.Container) { c.Project = "nodekeep-upgrade" })
 	response, err := b.api.ListWorkloads(b.Context(), connect.NewRequest(&nodekeepv1.ListWorkloadsRequest{}))
 	if err != nil {
 		t.Fatal(err)
@@ -605,4 +605,42 @@ func TestNewDatabaseWasUsed(t *testing.T) {
 	if db := s.Engine.Find("photos-db"); !slices.Equal(db.Volumes, []string{oldData}) || !slices.Contains(b.volumes(), newData) {
 		t.Errorf("photos-db = %+v, volumes = %v", db, b.volumes())
 	}
+}
+
+// TestMovedDatabase updates a database whose data has moved to another disk. The new data goes there too,
+// and nothing of it stays after an update that fails, or that somebody takes back.
+func TestMovedDatabase(t *testing.T) {
+	s, b := withDatabase(t)
+	if err := s.Host.Plug(filmsDisk); err != nil {
+		t.Fatal(err)
+	}
+	b.must(keepDisk("films", films))
+	s.Host.SetSpace("/srv/films", 100<<30, 50<<30)
+	b.must(moveData("films", "photos"))
+	newer := s.place("/srv/films/nodekeep-volumes/" + newData)
+	gone := func() {
+		t.Helper()
+		b.databaseAsBefore()
+		if isThere(newer) || !isThere(s.place(volumeOnFilms)) {
+			t.Error("the disk has the new data, or misses the old one")
+		}
+	}
+	id := b.killDuring(upgradeDatabase(photosDatabase), after(before("docker POST", "/volumes/create")))
+	b.restart(nil)
+	b.repaired(id)
+	gone()
+
+	run := b.must(upgradeDatabase(photosDatabase))
+	if !isThere(newer) || !slices.Contains(s.Engine.Find("photos-db").Volumes, newData) {
+		t.Error("the new data is not beside the old one")
+	}
+	options, err := b.api.GetMoveOptions(t.Context(), connect.NewRequest(&nodekeepv1.GetMoveOptionsRequest{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if photos := options.Msg.GetApps()[0]; len(photos.GetParts()) != 1 || len(photos.GetStays()) != 1 || photos.GetStays()[0].GetText() != "The volume photos_data stays, because the app does not use it any more." || photos.GetStays()[0].GetDisk() != "films" {
+		t.Errorf("app = %v", photos)
+	}
+	b.must(undo(run))
+	gone()
 }

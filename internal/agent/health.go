@@ -118,6 +118,8 @@ type lastLook struct {
 
 type contents struct {
 	text string
+	// used are the names of the disks in use on which apps have data.
+	used []string
 	at   time.Time
 }
 
@@ -326,24 +328,28 @@ func (s *service) lookAtDisks(ctx context.Context, l *look, disks []knownDisk) e
 		if state != nodekeepv1.DiskHealth_DISK_HEALTH_FAILING && state != nodekeepv1.DiskHealth_DISK_HEALTH_WEAK {
 			continue
 		}
-		contents, err := s.contentsOf(ctx, l, disk)
+		holds, err := s.contentsOf(ctx, l, disk)
 		failures = append(failures, err)
 		name := disk.name()
 		message := func(title, reason, advice string) messages.Message {
-			return messages.Message{Title: name + title, Text: reason + contents + advice, Link: "/nodes/storage"}
+			return messages.Message{Title: name + title, Text: reason + holds.text + advice, Link: "/nodes/storage"}
 		}
 		if state == nodekeepv1.DiskHealth_DISK_HEALTH_FAILING {
+			advice := " Back up now, and replace the disk."
+			if len(holds.used) > 0 {
+				advice = " Move the data to another disk, and replace this one."
+			}
 			l.hardware(failing, nodekeepv1.HealthProblemKind_HEALTH_PROBLEM_KIND_DISK_FAILS, lasting{Over: "Solved: " + text.Uncapitalize(name) + " is good again"},
-				message(" is about to fail", reason, " Back up now, and replace the disk."))
+				message(" is about to fail", reason, advice), holds.used...)
 			continue
 		}
 		const advice = " Replace the disk soon."
 		if disk.grows() {
 			l.hardware(growing, nodekeepv1.HealthProblemKind_HEALTH_PROBLEM_KIND_DISK_WEAK, lasting{Over: "Solved: " + text.Uncapitalize(name) + " has no new damaged sectors"},
-				message(" has new damaged sectors", reason, advice))
+				message(" has new damaged sectors", reason, advice), holds.used...)
 		}
 		if wear := disk.wear(); wear != "" {
-			l.hardware(worn, nodekeepv1.HealthProblemKind_HEALTH_PROBLEM_KIND_DISK_WEAK, lasting{}, message(" is nearly worn out", wear, advice))
+			l.hardware(worn, nodekeepv1.HealthProblemKind_HEALTH_PROBLEM_KIND_DISK_WEAK, lasting{}, message(" is nearly worn out", wear, advice), holds.used...)
 			l.found[len(l.found)-1].covered = disk.grows()
 		}
 	}
@@ -352,25 +358,38 @@ func (s *service) lookAtDisks(ctx context.Context, l *look, disks []knownDisk) e
 
 // contentsOf says what is on a disk. It hardly ever changes, so the agent
 // does not ask Docker at each look.
-func (s *service) contentsOf(ctx context.Context, l *look, disk knownDisk) (string, error) {
+func (s *service) contentsOf(ctx context.Context, l *look, disk knownDisk) (contents, error) {
 	known, ok := l.contents[disk.ID]
 	if ok && l.now.Sub(known.at) < contentsPeriod {
-		return known.text, nil
+		return known, nil
 	}
 	h, err := s.holdings(ctx)
 	if err != nil {
-		return cmp.Or(known.text, disk.contents(nil, nil)), err
+		known.text = cmp.Or(known.text, disk.contents(nil, nil))
+		return known, err
 	}
 	table, err := s.System.MountTable()
 	if err != nil {
-		return known.text, err
+		return known, err
 	}
 	if l.contents == nil {
 		l.contents = map[string]contents{}
 	}
-	text := disk.contents(h.users, table)
-	l.contents[disk.ID] = contents{text, l.now}
-	return text, nil
+	known = contents{text: disk.contents(h.users, table), at: l.now}
+	for _, name := range slices.Sorted(maps.Keys(h.disks)) {
+		if h.hasAppsOn(name) && slices.ContainsFunc(disk.Mounts, func(mount string) bool { return table.Same(system.DiskFolder(name), mount) }) {
+			known.used = append(known.used, name)
+		}
+	}
+	l.contents[disk.ID] = known
+	return known, nil
+}
+
+// forgetContents makes the next look find out anew which apps keep data on a disk.
+func (s *service) forgetContents() {
+	s.health.mu.Lock()
+	defer s.health.mu.Unlock()
+	s.health.contents = nil
 }
 
 func (s *service) lookAtSpace(l *look, disks []knownDisk) error {

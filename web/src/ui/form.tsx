@@ -179,6 +179,8 @@ export interface Option<T extends string> {
   title: string
   text?: ReactNode
   note?: ReactNode
+  /** Nobody can choose it now. The text says why. */
+  disabled?: boolean
 }
 
 /** One of several answers, each with its explanation. */
@@ -188,8 +190,8 @@ export function Choice<T extends string>({ label, options, value, onChange }: { 
     <fieldset className="card [&>label+label]:border-line [&>label+label]:border-t">
       <legend className="sr-only">{label}</legend>
       {options.map((option) => (
-        <label key={option.value} className="hover:bg-raised has-checked:bg-raised has-focus-visible:outline-primary flex cursor-pointer items-center gap-3.5 px-4 py-2.5 has-focus-visible:outline-2">
-          <input type="radio" name={name} checked={option.value === value} onChange={() => onChange(option.value)} className="accent-primary size-4 flex-none" />
+        <label key={option.value} className="hover:bg-raised has-checked:bg-raised has-focus-visible:outline-primary has-disabled:text-muted flex cursor-pointer items-center gap-3.5 has-disabled:cursor-not-allowed px-4 py-2.5 has-focus-visible:outline-2">
+          <input type="radio" name={name} disabled={option.disabled} checked={option.value === value} onChange={() => onChange(option.value)} className="accent-primary size-4 flex-none" />
           <span className="min-w-0 flex-1">
             <span className="block break-words">{option.title}</span>
             {option.text && <span className="text-muted block font-sans">{option.text}</span>}
