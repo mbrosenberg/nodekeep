@@ -51,6 +51,7 @@ var (
 	ErrNoTrial  = fault.New("this run does not wait for anybody any more")
 	ErrNothing  = Nothing("nothing would change")
 	ErrNoUndo   = fault.New("this run cannot be undone")
+	ErrNoRetry  = fault.New("Nodekeep does not know this change any more; make it again")
 	ErrStopped  = fault.Of(connect.CodeAborted, "Nodekeep is about to restart; try again in a minute")
 	errMoved    = fault.Of(connect.CodeAborted, "the repair has gone on meanwhile; try again")
 	errEnding   = fault.Of(connect.CodeAborted, "the run that asks for this is ending")
@@ -105,6 +106,11 @@ type Plan struct {
 	Topics []nodekeepv1.Topic
 	// Summary says in a sentence what was achieved. The default is "Done.".
 	Summary string
+	// Back is the title of the step that takes everything back if the run fails, such as "Go back to
+	// 2.4.0". The default is "Go back".
+	Back string
+	// Restored says what works again after that step, such as "Photos runs with 2.4.0 again."
+	Restored string
 	// Subject is what the change is about, for example the path of a secret. With it, the
 	// runs about one thing can be found.
 	Subject string
@@ -216,6 +222,8 @@ type waiting struct {
 	plan    *Plan
 	subject string
 	made    time.Time
+	// retries is the failed change that this is again, or nil.
+	retries *failed
 }
 
 // Engine plans and performs changes. It is safe for concurrent use.
@@ -230,6 +238,10 @@ type Engine struct {
 	// Pause is how long the engine waits after the first attempt of a repair that did not work.
 	// It is longer after each one.
 	Pause time.Duration
+	// Examine finds out why containers did not start in a run that began at since and has ended with
+	// an error. It returns nothing if the error has nothing to do with containers. Set it before the
+	// first run.
+	Examine func(ctx context.Context, since time.Time, err error) []store.Crash
 	// boot identifies the last start of the node, and the version of Nodekeep.
 	boot string
 	// returning are the runs that go on after they have restarted the node or the agent.
@@ -246,6 +258,8 @@ type Engine struct {
 	plans   map[string]*waiting
 	running map[string]*Run
 	results map[string]keptResult
+	// failed are the changes that can be tried again, by the ID of the run that has failed.
+	failed map[string]failed
 	// owed are the repairs that have not worked yet. Those about the same thing are in the order
 	// of their runs, the oldest first, because no two runs change it at once.
 	owed []*owed
@@ -268,7 +282,7 @@ func NewEngine(ctx context.Context, db *store.Store, bus *events.Bus, boot strin
 	stopping, stop := context.WithCancel(jobs)
 	engine := &Engine{
 		store: db, events: bus, now: time.Now, Pause: 15 * time.Second, boot: boot, ctx: jobs, cancel: cancel, stopping: stopping, stop: stop,
-		planners: map[protoreflect.Name]Planner{}, repairs: map[protoreflect.Name]About{}, plans: map[string]*waiting{}, running: map[string]*Run{}, results: map[string]keptResult{},
+		planners: map[protoreflect.Name]Planner{}, repairs: map[protoreflect.Name]About{}, plans: map[string]*waiting{}, running: map[string]*Run{}, results: map[string]keptResult{}, failed: map[string]failed{},
 	}
 	interrupted, err := db.UnfinishedRuns(ctx)
 	if err != nil {
@@ -358,6 +372,10 @@ func (e *Engine) Prepare(ctx context.Context, user store.User, change *nodekeepv
 
 // Plan returns what change will do. The plan waits for the user until it expires.
 func (e *Engine) Plan(ctx context.Context, user store.User, change *nodekeepv1.Change) (*nodekeepv1.Plan, error) {
+	return e.plan(ctx, user, change, nil)
+}
+
+func (e *Engine) plan(ctx context.Context, user store.User, change *nodekeepv1.Change, retries *failed) (*nodekeepv1.Plan, error) {
 	plan, err := e.Prepare(ctx, user, change)
 	if err != nil {
 		return nil, err
@@ -376,7 +394,7 @@ func (e *Engine) Plan(ctx context.Context, user store.User, change *nodekeepv1.C
 	for _, step := range plan.Steps {
 		view.Steps = append(view.Steps, step.Title)
 	}
-	item := &waiting{change: change, plan: plan, subject: user.Subject, made: now}
+	item := &waiting{change: change, plan: plan, subject: user.Subject, made: now, retries: retries}
 
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -425,6 +443,7 @@ func (e *Engine) take(user store.User, id string, agreed bool, parent *Run) (*Ru
 	run, err := e.reserve(user, item.change, item.plan, item.change.GetUndoRun().GetRunId(), parent, false)
 	if err == nil {
 		delete(e.plans, id)
+		run.retries = item.retries
 	}
 	return run, err
 }
@@ -484,6 +503,9 @@ func (e *Engine) resume(ctx context.Context, state store.Run) error {
 	plan, err := e.Prepare(ctx, store.User{Subject: Recoverer, Name: Recoverer}, change)
 	if err != nil {
 		return err
+	}
+	if slices.ContainsFunc(state.Steps, func(step store.Step) bool { return step.GoesBack }) {
+		return errors.New("the run was going back already")
 	}
 	done := slices.IndexFunc(state.Steps, func(step store.Step) bool { return step.Status == store.StepRunning }) + 1
 	if done == 0 { // The step had failed already when the agent ended.

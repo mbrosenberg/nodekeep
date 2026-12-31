@@ -11,7 +11,7 @@ An app is one Compose file with one or more containers. Under **Apps → Add app
 
 A container that runs already can become an app too: **Docker → Not managed → Take over**. It keeps its volumes.
 
-`Save` starts the app. If the app does not get healthy, Nodekeep removes it again.
+`Save` starts the app. If the app does not get healthy, Nodekeep removes it again, and the page says why. See [When an app does not start](#when-an-app-does-not-start).
 
 ## An example
 
@@ -182,6 +182,31 @@ An app from GitHub has a copy of the Compose file in its repository. Once a day,
 - What you have changed yourself stays. Where the repository has changed the same lines, your lines stay too, and Nodekeep shows the others beside the file.
 - If your app opens no ports of the node, it stays like that. Nodekeep shows new ports beside the file too.
 - Nothing changes before you press `Save`. You can also save your file as it was, and then the app does not mention this change again.
+
+## When an app does not start
+
+If a container does not start, Nodekeep goes back to what worked, and the container is gone. The page of the run still says why:
+
+- **The reason in one sentence**, such as `photos-web did not start: PHOTOS_SECRET_KEY is missing`. Nodekeep finds out if a variable is missing, if the container needed too much memory, if its health check fails, if a port is in use, and if the image is made for another processor. Otherwise, it names the code with which the container ended. The page of an app that could not go back, and the message about a job that has failed, say the same.
+- **The last lines of the container**, up to 200 lines or 64 KB. Those that look like the error are marked. `Download` saves them.
+- **What runs now**, if the app had another version before. Going back does not change the data. If the new version has changed it, restore the backup. Nodekeep makes one at the beginning of such a run if backups are set up.
+
+If a variable is missing, `Add secret` opens the form with its name, and you enter the value. Then press `OK`, and `Try again` on the page of the run. Nodekeep makes the same change once more, and writes the variable into the Compose file if it is not there yet:
+
+```yaml
+environment:
+  PHOTOS_SECRET_KEY: ${PHOTOS_SECRET_KEY}
+```
+
+Many programs only name the first variable that they miss. If the next try asks for another one, do the same again. Nodekeep keeps those of all tries.
+
+If the app already has a secret with this name, only another service gets it, or the Compose file gives it another name. Nodekeep does not pass it on by itself, because an image could ask for a secret that it must not have. Write it into the Compose file if the service should have it.
+
+`Try again` is there for 24 hours, until the change has worked or Nodekeep starts again. After that, make the change anew. A playbook decides itself what it tries again.
+
+The report stays as long as the run is in the history. All reports together have at most 8 MB, and the oldest ones go first. Only administrators can see them.
+
+Nodekeep replaces the secrets of the app and its own with `***` before it stores a line, also in addresses and if they are encoded. It does the same with variables in the Compose file whose name says that they are secret, such as `MAIL_PASSWORD`. It cannot know other values that an app writes into its log. If OpenBao does not answer, Nodekeep does not know what is secret, and stores only the reason.
 
 ## What is not possible
 

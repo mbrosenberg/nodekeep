@@ -380,11 +380,26 @@ func (f *File) environment(service string, yield func(name, text string)) {
 
 // Set changes a variable of a service.
 func (f *File) Set(service, name, text string) error {
+	return f.setVariable(service, name, strings.ReplaceAll(text, "$", "$$"))
+}
+
+// Give lets a service get a secret of the app as a variable with the same name. It reports whether
+// the service did not get it before.
+func (f *File) Give(service, secret string) (bool, error) {
+	_, given := f.Uses(service)
+	f.environment(service, func(name, text string) { given = given || name == secret && text != "" })
+	if given {
+		return false, nil
+	}
+	err := f.setVariable(service, secret, "${"+secret+"}")
+	return err == nil, err
+}
+
+func (f *File) setVariable(service, name, text string) error {
 	node, err := f.own(service, "environment")
 	if err != nil {
 		return err
 	}
-	text = strings.ReplaceAll(text, "$", "$$")
 	environment := value(node, "environment")
 	if environment != nil && environment.Kind == yaml.SequenceNode {
 		for _, item := range environment.Content {

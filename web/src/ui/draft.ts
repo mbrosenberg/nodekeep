@@ -58,6 +58,11 @@ export function markSaved(index: number, form: string, run: string) {
   setKept(kept.map((changes) => (isThis(changes) ? { ...changes, run } : changes)))
 }
 
+/** Says that another run tries again to save what a run has not. */
+export function moveSaved(from: string, to: string) {
+  setKept(kept.map((changes) => (changes.run === from ? { ...changes, run: to } : changes)))
+}
+
 /** Tells whether a form waits for a run that saves it. */
 export const isSavedBy = (run: string) => kept.some((changes) => changes.run === run)
 

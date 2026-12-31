@@ -66,6 +66,8 @@ type Internet struct {
 	asked int
 	// messages are the titles of those that have arrived.
 	messages []string
+	// text is what the last one says.
+	text string
 	// signs is how many signs of life have arrived.
 	signs int
 }
@@ -155,12 +157,12 @@ func (n *Internet) RoundTrip(r *http.Request) (*http.Response, error) {
 func (n *Internet) push(w http.ResponseWriter, r *http.Request) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	var message struct{ Title string }
+	var message struct{ Title, Message string }
 	if n.Silent || r.URL.Path != "/" || json.NewDecoder(r.Body).Decode(&message) != nil {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
-	n.messages = append(n.messages, message.Title)
+	n.messages, n.text = append(n.messages, message.Title), message.Message
 	respond(w, http.StatusOK, map[string]string{})
 }
 
@@ -203,6 +205,13 @@ func (n *Internet) Messages() []string {
 	messages := n.messages
 	n.messages = nil
 	return messages
+}
+
+// Text returns what the last push message says.
+func (n *Internet) Text() string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.text
 }
 
 // cloudflare has the zone example.dev.

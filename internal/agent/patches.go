@@ -377,10 +377,12 @@ func (s *service) planRelease(ctx context.Context, user store.User, service plat
 		Undo:        &nodekeepv1.Change{Change: &nodekeepv1.Change_RestoreRelease{RestoreRelease: &nodekeepv1.RestoreRelease{Service: service.Name, Version: int32(version)}}}, //nolint:gosec // It counts up from one.
 		Summary:     service.Title + " works.",
 	}
+	setBack(plan, service.Title, []string{before.Image}, []string{after.Image})
 	if service.Stateful {
 		if err := s.backupFirst(ctx, backup.Node, "Nodekeep", plan); err != nil {
 			return nil, err
 		}
+		warnOfData(plan, len(plan.Steps) > 0)
 	}
 	plan.Steps = append(plan.Steps,
 		change.Step{Title: "Get the image of " + service.Title, Do: func(ctx context.Context, run *change.Run) error {

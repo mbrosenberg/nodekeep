@@ -43,9 +43,9 @@ interface LogProps {
   missing?: string
 }
 
-const Row = memo(function Row({ line }: { line: LogLine }) {
+const Row = memo(function Row({ line, marked }: { line: LogLine; marked?: boolean }) {
   return (
-    <li className={`px-4 py-0.5 max-md:pl-8 max-md:-indent-4 max-md:wrap-anywhere max-md:whitespace-pre-wrap md:flex md:w-max md:min-w-full md:gap-4 md:whitespace-pre ${line.level ? levels[line.level] : ''}`}>
+    <li className={`${marked && line.level === 'problem' ? 'bg-critical-bg' : ''} px-4 py-0.5 max-md:pl-8 max-md:-indent-4 max-md:wrap-anywhere max-md:whitespace-pre-wrap md:flex md:w-max md:min-w-full md:gap-4 md:whitespace-pre ${line.level ? levels[line.level] : ''}`}>
       <span className="text-muted max-md:mr-2">{line.time && clockWithSeconds(line.time)}</span>
       {line.source && <span className="text-primary max-md:mr-2">{line.source}</span>}
       {line.text}
@@ -64,16 +64,32 @@ function byDay(lines: LogLine[]) {
   })
 }
 
+const box = 'border-line bg-log overflow-auto rounded-[10px] border py-2 text-[12.5px]'
+
+/** What something has written before it ended, with its problems marked. */
+export function LastLines({ name, lines }: { name: string; lines: LogLine[] }) {
+  const title = `Last lines of ${name}`
+  return (
+    <Section title={title} note="kept from the start that failed" actions={<Button word="Download" label={`Download the last lines of ${name}`} onClick={() => download(name, lines)} />}>
+      <ol tabIndex={0} aria-label={title} className={`max-h-[50vh] ${box}`}>
+        {lines.map((line) => (
+          <Row key={line.key} line={line} marked />
+        ))}
+      </ol>
+    </Section>
+  )
+}
+
 /** Lines of a log. It stays at the end, unless the user looks at something above. */
 export const Log = memo(function Log({ name, lines, live, problems, onProblems, fields, waiting, missing }: LogProps) {
   const [follow, setFollow] = useState(true)
-  const box = useRef<HTMLOListElement>(null)
+  const list = useRef<HTMLOListElement>(null)
   const rows = useMemo(() => byDay(lines), [lines])
   useEffect(() => {
-    if (live && follow) box.current?.scrollTo({ top: box.current.scrollHeight })
+    if (live && follow) list.current?.scrollTo({ top: list.current.scrollHeight })
   }, [lines, live, follow])
   const scrolled = () => {
-    const { scrollTop = 0, scrollHeight = 0, clientHeight = 0 } = box.current ?? {}
+    const { scrollTop = 0, scrollHeight = 0, clientHeight = 0 } = list.current ?? {}
     setFollow(scrollHeight - scrollTop - clientHeight < 40)
   }
   return (
@@ -89,7 +105,7 @@ export const Log = memo(function Log({ name, lines, live, problems, onProblems, 
       }
     >
       {fields}
-      <ol ref={box} onScroll={scrolled} tabIndex={0} aria-label="Log" className="border-line bg-log max-h-[70vh] overflow-auto rounded-[10px] border py-2 text-[12.5px]">
+      <ol ref={list} onScroll={scrolled} tabIndex={0} aria-label="Log" className={`max-h-[70vh] ${box}`}>
         {lines.length > most && <li className="text-muted px-4 py-0.5">Download the log to see older lines</li>}
         {rows.map(({ line, day }) => (
           <Fragment key={line.key}>

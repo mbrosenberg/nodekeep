@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -47,6 +48,8 @@ type Container struct {
 	joined      string   // whose network it uses
 
 	id      string
+	code    int    // with which it has ended
+	refused string // why the engine did not start it
 	started time.Time
 	stopped time.Time // by somebody
 	cpu     uint64
@@ -110,7 +113,7 @@ func (c *Container) exitCode() int {
 	case c.OutOfMemory:
 		return 137
 	case c.Failed:
-		return 1
+		return cmp.Or(c.code, 1)
 	}
 	return 0
 }
@@ -143,6 +146,7 @@ func (c *Container) create() {
 
 func (c *Container) start() {
 	c.create()
+	c.refused = ""
 	c.Running, c.OutOfMemory, c.Failed, c.started, c.stopped = true, false, false, time.Now(), time.Time{}
 	c.log("Listening on port 8080")
 }
@@ -165,6 +169,40 @@ type Engine struct {
 	execs    map[string]string // the container by the ID
 	// brokenDumps tells that no database can write what it has as SQL.
 	brokenDumps bool
+	// failures are how containers fail, by the name of their image.
+	failures map[string]Failure
+	// checks is what the health check of each broken container says.
+	checks string
+}
+
+// Failure is how all containers with an image fail that start from now on.
+type Failure struct {
+	// Needs is a variable that prevents the failure. It is empty if nothing does.
+	Needs string
+	// Says are the lines that a container writes before it ends.
+	Says        []string
+	ExitCode    int
+	OutOfMemory bool
+	// Refused is the error of the engine if it does not even start the container.
+	Refused string
+	// Architecture is for which processors the image is made, if that is another one.
+	Architecture string
+	// Then is what happens next. It may be nil.
+	Then func()
+}
+
+// Fail lets all containers with an image fail that start from now on.
+func (e *Engine) Fail(image string, how Failure) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.failures[image] = how
+}
+
+// Check sets what the health check of each broken container says.
+func (e *Engine) Check(says string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.checks = says
 }
 
 // NewEngine returns an engine with the platform of Nodekeep, two apps, and a container that
@@ -175,7 +213,12 @@ func NewEngine(volumes string) *Engine {
 		c.start()
 		return c
 	}
-	e := &Engine{networks: map[string]bool{"nodekeep": false, "nodekeep-secrets": true, "photos-web": false, "recipes-web": false}, drivers: map[string]string{}, execs: map[string]string{}, Containers: []*Container{
+	e := &Engine{networks: map[string]bool{"nodekeep": false, "nodekeep-secrets": true, "photos-web": false, "recipes-web": false}, drivers: map[string]string{}, execs: map[string]string{}, failures: map[string]Failure{
+		"ghcr.io/example/photos:2.6.0": {
+			Needs: "PHOTOS_SECRET_KEY",
+			Says:  []string{"photos 2.6.0 starts", "database: connected to photos-db:5432", "database: 3 changes applied", "error: environment variable PHOTOS_SECRET_KEY is missing", "    at loadConfig (/app/config.js:41)"},
+		},
+	}, Containers: []*Container{
 		container("traefik", "traefik:v3.8.3", "traefik", "traefik", 62),
 		container("coredns", "coredns/coredns:1.15.0", "coredns", "coredns", 28),
 		container("pocket-id", "ghcr.io/pocket-id/pocket-id:v3.5.0", "pocket-id", "pocket-id", 54),
@@ -237,9 +280,23 @@ func (e *Engine) Await(image string) {
 }
 
 func (e *Engine) start(c *Container) {
-	c.start()
-	if image, _, _ := strings.Cut(c.Image, "@"); image == e.crashing {
-		c.Running, c.Failed = false, true
+	image, _, _ := strings.Cut(c.Image, "@")
+	failure, fails := e.failures[image]
+	if fails = fails && (failure.Needs == "" || c.Environment[failure.Needs] == ""); fails && failure.Refused != "" {
+		c.Running, c.refused = false, failure.Refused
+	} else {
+		c.start()
+	}
+	if image == e.crashing || fails && failure.Refused == "" {
+		c.Running, c.Failed, c.code, c.OutOfMemory = false, true, failure.ExitCode, failure.OutOfMemory
+	}
+	for _, line := range failure.Says {
+		if fails {
+			c.log(line)
+		}
+	}
+	if fails && failure.Then != nil {
+		failure.Then()
 	}
 }
 
@@ -362,6 +419,11 @@ func (e *Engine) up(project string, wanted []*Container, inactive, only []string
 	e.Containers = slices.DeleteFunc(e.Containers, func(c *Container) bool {
 		return c.Project == project && !slices.Contains(inactive, c.Service) && !slices.ContainsFunc(wanted, func(w *Container) bool { return w.Name == c.Name })
 	})
+	for _, c := range e.Containers {
+		if c.Project == project && start && c.refused != "" {
+			return errors.New("Error response from daemon: " + c.refused)
+		}
+	}
 	if awaited != nil {
 		return fmt.Errorf("dependency failed to start: container %s is unhealthy", awaited.Name)
 	}
@@ -452,7 +514,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(image, "nodekeep") { // The others come from a registry.
 			digests = append(digests, "example/image@"+imageDigest(image))
 		}
-		respond(w, http.StatusOK, map[string]any{"Id": imageID(image), "RepoTags": tagsOf(image), "RepoDigests": digests, "Config": map[string]any{"Env": []string{"PATH=/usr/bin"}}})
+		respond(w, http.StatusOK, map[string]any{"Id": imageID(image), "Architecture": cmp.Or(e.failures[image].Architecture, runtime.GOARCH), "RepoTags": tagsOf(image), "RepoDigests": digests, "Config": map[string]any{"Env": []string{"PATH=/usr/bin"}}})
 	case parts[0] == "networks":
 		e.network(w, r, parts[1], parts[2])
 	case parts[0] == "exec" && parts[2] == "json":
@@ -720,10 +782,14 @@ func (e *Engine) container(w http.ResponseWriter, r *http.Request, c *Container,
 		for _, volume := range c.Volumes {
 			mounts = append(mounts, map[string]any{"Type": "volume", "Name": volume, "Source": e.Folder(volume), "Destination": "/data", "RW": true})
 		}
+		checks := []map[string]any{}
+		if c.Broken && e.checks != "" {
+			checks = append(checks, map[string]any{"End": time.Now(), "Output": e.checks})
+		}
 		respond(w, http.StatusOK, map[string]any{
-			"Image": imageID(c.Image), "RestartCount": 0,
-			"State":           map[string]any{"Status": c.state(), "ExitCode": c.exitCode(), "OOMKilled": c.OutOfMemory, "StartedAt": c.started, "FinishedAt": cmp.Or(c.stopped, time.Now()), "Health": map[string]any{"Status": c.health(), "FailingStreak": failures}},
-			"Config":          map[string]any{"Image": c.Image, "User": "1000", "Env": environment, "Labels": map[string]string{"com.docker.compose.project": c.Project}},
+			"Name": "/" + c.Name, "Image": imageID(c.Image), "RestartCount": 0,
+			"State":           map[string]any{"Status": c.state(), "ExitCode": c.exitCode(), "OOMKilled": c.OutOfMemory, "Error": c.refused, "StartedAt": c.started, "FinishedAt": cmp.Or(c.stopped, time.Now()), "Health": map[string]any{"Status": c.health(), "FailingStreak": failures, "Log": checks}},
+			"Config":          map[string]any{"Image": c.Image, "User": "1000", "Env": environment, "Labels": map[string]string{"com.docker.compose.project": c.Project, "com.docker.compose.service": c.Service}},
 			"HostConfig":      map[string]any{"Memory": c.Limit, "RestartPolicy": map[string]string{"Name": restart}, "PortBindings": bindings, "NetworkMode": "bridge"},
 			"Mounts":          mounts,
 			"NetworkSettings": map[string]any{"Networks": networks},
@@ -762,7 +828,10 @@ func (e *Engine) container(w http.ResponseWriter, r *http.Request, c *Container,
 			c.log("Shutting down")
 		} else {
 			c.id = c.ID() // A start does not change it.
-			e.start(c)
+			if e.start(c); c.refused != "" {
+				respond(w, http.StatusInternalServerError, map[string]string{"message": c.refused})
+				return
+			}
 		}
 		w.WriteHeader(http.StatusNoContent)
 	default:
