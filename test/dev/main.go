@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -43,13 +44,45 @@ func run(ctx context.Context, address string) error {
 		return err
 	}
 	defer running.Close()
-	if err := errors.Join(addDevices(ctx, running.Store), addHome(ctx, running), running.Host.Plug(fake.Disk{
+	if err := errors.Join(addDevices(ctx, running.Store), addHome(ctx, running), addFiles(running), running.Host.Plug(fake.Disk{
 		Name: "sdb", Model: "Example Films", Bus: "usb", Serial: "EX-2000-01", Size: 2 << 40, FileSystem: "ext4", Label: "films", UUID: "0b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9", Used: 340 << 30,
 	})); err != nil {
 		return err
 	}
 	fmt.Println("Nodekeep runs at", running.URL)
 	<-ctx.Done()
+	return nil
+}
+
+// addFiles puts films on the disk of the system, which an app can read.
+func addFiles(running *stack.Stack) error {
+	folder := filepath.Join(running.Host.Root, "srv", "media", "films")
+	now := time.Now()
+	for _, sample := range []struct {
+		name, content string
+		size          int64
+		ago           time.Duration
+	}{
+		{"Documentaries/the-deep-sea.mkv", "", 3 << 30, 13 * 24 * time.Hour},
+		{"Holidays 2026/beach.txt", "Sand, sun, and rain.\n", 0, 6 * time.Hour},
+		{"the-long-river.mkv", "", 9 << 30, 4 * 24 * time.Hour},
+		{"the-long-river.srt", "1\n00:00:12,000 --> 00:00:15,000\nIt began in the hills.\n", 0, 4 * 24 * time.Hour},
+		{"winter-garden.mkv", "", 5 << 30, 58 * 24 * time.Hour},
+	} {
+		name, at := filepath.Join(folder, sample.name), now.Add(-sample.ago)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(name), 0o755), os.WriteFile(name, []byte(sample.content), 0o644)); err != nil {
+			return err
+		}
+		if sample.size > 0 { // It has nothing in it, and takes no space.
+			if err := os.Truncate(name, sample.size); err != nil {
+				return err
+			}
+		}
+		if err := errors.Join(os.Chtimes(name, at, at), os.Chtimes(filepath.Dir(name), at, at)); err != nil {
+			return err
+		}
+	}
+	running.Engine.Mount("photos-web", "/srv/media/films")
 	return nil
 }
 

@@ -174,7 +174,7 @@ export function findsIn(pages: Place[], known: Known): Find[] {
     ...(playbooks?.playbooks ?? []).map(({ name, description }) => place({ title: name, kind: 'Playbook', detail: description, link: { to: '/automation/playbook', search: { name } } })),
     ...(services?.services ?? []).map(({ name, description }) => place({ title: name, kind: 'Service', detail: description, link: { to: '/nodes/services/$name', params: { name } } })),
     ...(volumes?.volumes ?? []).map(({ name, app, hasFiles }) =>
-      place({ title: shortName(name), kind: 'Volume', detail: app, link: hasFiles ? { to: '/docker/volumes/$name', params: { name } } : { to: '/docker/volumes' } }, name),
+      place({ title: shortName(name), kind: 'Volume', detail: app, link: hasFiles ? { to: '/files', search: { volume: name } } : { to: '/docker/volumes' } }, name),
     ),
     ...(images?.images ?? []).map((image) => place({ title: nameOfImage(image), kind: 'Image', link: { to: '/docker', search: { text: nameOfImage(image) } } }, ...image.names)),
     ...(security ? vulnerabilitiesIn(security) : []),

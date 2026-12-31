@@ -37,9 +37,11 @@ interface TextFieldProps {
   secret?: boolean
   required?: boolean
   numeric?: boolean
+  /** Whether somebody can type at once, for a field that comes after a click. */
+  autoFocus?: boolean
 }
 
-export function TextField({ title, value, onChange, hint, placeholder, secret, required, numeric }: TextFieldProps) {
+export function TextField({ title, value, onChange, hint, placeholder, secret, required, numeric, autoFocus }: TextFieldProps) {
   return (
     <Field title={title} hint={hint}>
       {(props) => (
@@ -51,6 +53,7 @@ export function TextField({ title, value, onChange, hint, placeholder, secret, r
           autoCapitalize="off"
           spellCheck={false}
           required={required}
+          autoFocus={autoFocus}
           placeholder={placeholder}
           value={value}
           onChange={(event) => onChange(event.target.value)}
@@ -61,7 +64,7 @@ export function TextField({ title, value, onChange, hint, placeholder, secret, r
 }
 
 /** Several values, each on a line of its own. */
-export function LinesField({ title, value, onChange, hint, placeholder }: Omit<TextFieldProps, 'secret' | 'numeric' | 'required'>) {
+export function LinesField({ title, value, onChange, hint, placeholder }: Omit<TextFieldProps, 'secret' | 'numeric' | 'required' | 'autoFocus'>) {
   return (
     <Field title={title} hint={hint}>
       {(props) => (
@@ -168,22 +171,6 @@ export function ChoiceField({ title, none, value = '', onChange, groups }: Choic
       <option value="">{none}</option>
       {groups.map(([title, options]) => (title === '' ? options.map(toOption) : options.length > 0 && <optgroup key={title} label={title}>{options.map(toOption)}</optgroup>))}
     </select>
-  )
-}
-
-export function FileField({ title, hint, file, onChoose }: { title: string; hint?: ReactNode; file: File | undefined; onChoose: (file: File | undefined) => void }) {
-  // The field is empty at first, also if somebody comes back to a form with a file.
-  const show = (input: HTMLInputElement | null) => {
-    if (input && !file) input.value = ''
-    if (!input || !file || input.files?.length) return
-    const files = new DataTransfer()
-    files.items.add(file)
-    input.files = files.files
-  }
-  return (
-    <Field title={title} hint={hint}>
-      {(props) => <input {...props} ref={show} type="file" onChange={(event) => onChoose(event.target.files?.[0])} />}
-    </Field>
   )
 }
 

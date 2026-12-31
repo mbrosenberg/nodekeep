@@ -9,6 +9,31 @@ import { More } from './more'
 import type { Tab } from './sections'
 import { type Tone, toneTexts } from './tone'
 
+/** A page or a folder that another one is in. */
+export interface Step {
+  title: string
+  link: LinkProps
+}
+
+/** Where something is, with a link to each step on the way. */
+export function Path({ steps, children }: { steps: Step[]; children: ReactNode }) {
+  return (
+    <nav aria-label="Path" className="flex flex-wrap items-center gap-x-2">
+      {steps.map((step, index) => (
+        <span key={index} className="text-muted flex items-center gap-2">
+          <Link {...step.link} className="hover:text-ink py-1.5 break-all">
+            {step.title}
+          </Link>
+          <Icon name="arrow" size={14} />
+        </span>
+      ))}
+      <span aria-current="page" className="py-1.5 break-all">
+        {children}
+      </span>
+    </nav>
+  )
+}
+
 export interface PageProps {
   title: string
   /** What the page is for, in one sentence. */
@@ -16,7 +41,7 @@ export interface PageProps {
   /** What the path calls the page, if that is not the title. */
   name?: string
   /** The pages above this one. */
-  path?: { title: string; link: LinkProps }[]
+  path?: Step[]
   status?: ReactNode
   actions?: ReactNode
   /** Less important ones, which a phone shows behind one button. */
@@ -28,19 +53,7 @@ export function Page({ title, text, name, path, status, actions, more, children 
   return (
     <>
       <title>{`${title} · Nodekeep`}</title>
-      {path && (
-        <nav aria-label="Path" className="flex flex-wrap items-center gap-x-2">
-          {path.map((step, index) => (
-            <span key={index} className="text-muted flex items-center gap-2">
-              <Link {...step.link} className="hover:text-ink py-1.5 break-all">
-                {step.title}
-              </Link>
-              <Icon name="arrow" size={14} />
-            </span>
-          ))}
-          <span aria-current="page" className="py-1.5 break-all">{name ?? title}</span>
-        </nav>
-      )}
+      {path && <Path steps={path}>{name ?? title}</Path>}
       <header className="flex flex-wrap items-center gap-x-6 gap-y-3">
         <div className="min-w-0 flex-1 basis-60">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -218,14 +231,20 @@ interface TableProps<T> {
   rowKey: (row: T) => string
   /** What to say if there are no rows. */
   empty: ReactNode
+  /** Loads more rows, if there are any. */
+  more?: () => void
 }
 
 /** How many rows a table shows at first. */
 const pageLength = 100
 
 /** A table that turns into a list on a phone. The column with the buttons has no title. */
-export function Table<T>({ label, columns, rows, rowKey, empty }: TableProps<T>) {
+export function Table<T>({ label, columns, rows, rowKey, empty, more }: TableProps<T>) {
   const [length, setLength] = useState(pageLength)
+  const showMore = () => {
+    setLength(length + pageLength)
+    if (length + pageLength > rows.length) more?.()
+  }
   if (rows.length === 0) return <Empty>{empty}</Empty>
   // On a phone, a row with buttons gets a second line for them and for what is not its name.
   const first = `max-md:min-w-0 max-md:flex-1 max-md:basis-40 ${columns.filter((column) => !column.wide && !column.below).length > 2 ? 'max-md:group-has-[[data-buttons]_:is(a,button)]/row:basis-full' : ''}`
@@ -263,7 +282,7 @@ export function Table<T>({ label, columns, rows, rowKey, empty }: TableProps<T>)
           </tbody>
         </table>
       </div>
-      {rows.length > length && <Button word="Show more" className="self-center" onClick={() => setLength(length + pageLength)} />}
+      {(rows.length > length || more) && <Button word="Show more" className="self-center" onClick={showMore} />}
     </>
   )
 }

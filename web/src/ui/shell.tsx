@@ -1,5 +1,5 @@
 import { Link, type LinkProps, useRouterState } from '@tanstack/react-router'
-import { type MouseEvent, type ReactNode, useEffect, useState, useSyncExternalStore } from 'react'
+import { type MouseEvent, type ReactNode, useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useEvents } from '../api'
 import type { GetLoadResponse, GetSessionResponse } from '../gen/nodekeep/v1/session_pb'
@@ -14,6 +14,7 @@ import { Note } from './parts'
 import { Search } from './search'
 import { sections } from './sections'
 import { toneTexts } from './tone'
+import { isWide, useWide } from './use-wide'
 
 interface Entry {
   title: string
@@ -31,6 +32,7 @@ const navigation: { title?: string; entries: Entry[] }[] = [
       { title: 'Apps', icon: 'apps', to: '/apps', main: true },
       { title: 'Platform', icon: 'layers', to: '/platform', main: true },
       { title: 'Docker', icon: 'image', to: '/docker' },
+      { title: 'Files', icon: 'folder', to: '/files' },
     ],
   },
   {
@@ -169,16 +171,8 @@ function Load({ load }: { load: GetLoadResponse }) {
   )
 }
 
-const wide = window.matchMedia('(min-width: 48rem)')
-const watchWidth = (changed: () => void) => {
-  wide.addEventListener('change', changed)
-  return () => wide.removeEventListener('change', changed)
-}
-
-/** Whether the bar is shown. A phone has no space for it. */
-const useWide = () => useSyncExternalStore(watchWidth, () => wide.matches)
-
 function TopBar({ session }: { session: GetSessionResponse }) {
+  // A phone has no space for the bar.
   const { data: load } = useLoad({ every: 10, enabled: useWide() })
   return (
     <header className="border-line flex min-h-[52px] items-center gap-5 border-b px-4 py-2 max-md:hidden md:px-8">
@@ -248,8 +242,8 @@ function useShortcut(setMenu: (open: boolean) => void) {
     const search = (event: KeyboardEvent) => {
       if (event.key.toLowerCase() !== 'k' || !(event.ctrlKey || event.metaKey)) return
       event.preventDefault()
-      if (!wide.matches) flushSync(() => setMenu(true))
-      document.getElementById(wide.matches ? 'search' : 'menu-search')?.focus()
+      if (!isWide()) flushSync(() => setMenu(true))
+      document.getElementById(isWide() ? 'search' : 'menu-search')?.focus()
     }
     window.addEventListener('keydown', search)
     return () => window.removeEventListener('keydown', search)

@@ -69,6 +69,11 @@ export const number = (value: number) => value.toLocaleString('en-GB').replaceAl
 
 export const count = (value: number, singular: string, plural = `${singular}s`) => `${number(value)} ${value === 1 ? singular : plural}`
 
+const names = new Intl.ListFormat('en-GB')
+
+/** Returns for example "Films, Photos and Wiki". */
+export const listOf = (values: string[]) => names.format(values)
+
 /** The history records the subject of a user too. Nobody has to read it. */
 export const nameOf = (actor: string) => actor.replace(/ \([^()]*\)$/, '')
 

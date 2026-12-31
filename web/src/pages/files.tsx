@@ -1,0 +1,418 @@
+import { useMutation } from '@tanstack/react-query'
+import { Link, useSearch } from '@tanstack/react-router'
+import { type DragEvent, type FormEvent, type ReactNode, useEffect, useState } from 'react'
+import { api, messageOf } from '../api'
+import { type FileApp, type FileEntry, FileKind, type ListFilePlacesResponse } from '../gen/nodekeep/v1/file_pb'
+import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
+import { useDraft } from '../ui/draft'
+import { CheckBox, ChoiceField, SaveOrCancel, SearchField, TextField } from '../ui/form'
+import { bytes, count, dayInText, sum, when } from '../ui/format'
+import { Icon, type IconName } from '../ui/icons'
+import { useNotice } from '../ui/notice-context'
+import { Empty, Lines, Load, Note, Page, Path, Table } from '../ui/parts'
+import { usePropose } from '../ui/propose'
+import { openAddress } from '../ui/save-file'
+import { useSettled } from '../ui/use-settled'
+import { useWide } from '../ui/use-wide'
+import { useShow } from '../ui/way-back'
+import { chooseFiles, readDropped } from './dropped-files'
+import { type At, isSame, isSamePlace, join, toAt, toPath } from './file-path'
+import { appOf, placeOfApp, stepsOf, usersText } from './file-places'
+import { type Moving, setMoving, useMoving } from './moving'
+import { UploadCards } from './upload-cards'
+import { type Chosen, uploads } from './uploads'
+import { useAppSizes } from './use-app-sizes'
+import { type Order, orders, useFilePlaces, useFiles } from './use-files'
+
+/** All files of the disks and the apps. */
+export function FilesPage() {
+  const { app: name, volume, folder, path, order } = useSearch({ from: '/files' })
+  const places = useFilePlaces()
+  const wide = useWide()
+  const app = places.data?.apps.find((app) => app.name === name)
+  const first = places.data && [...places.data.disks, ...places.data.apps.flatMap(({ places }) => places)].find(({ blocked }) => !blocked)?.path
+  // A phone shows the places first, and has no space for the files of one below them.
+  const at = volume || folder ? { volume, folder, path } : !name && wide && first ? toAt(first) : undefined
+  if (at) return <Folder key={JSON.stringify(toPath(at))} at={at} places={places.data} order={order} />
+  return (
+    <FilesFrame places={places.data} app={name}>
+      {name ? <Load from={places}>{() => (app ? <PlacesOfApp app={app} /> : <Empty>This app has no files here.</Empty>)}</Load> : !places.data && <Load from={places}>{() => null}</Load>}
+    </FilesFrame>
+  )
+}
+
+interface FrameProps {
+  places?: ListFilePlacesResponse
+  /** What the right side shows: a folder, or the places of an app. */
+  at?: At
+  app?: string
+  actions?: ReactNode
+  children: ReactNode
+}
+
+function FilesFrame({ places, at, app, actions, children }: FrameProps) {
+  return (
+    <Page title="Files" text="Every disk and every app, in one place." actions={actions}>
+      <div className="flex items-start gap-6">
+        {places && (
+          <div className={`w-full flex-none md:w-[215px] xl:w-[275px] ${at || app ? 'max-md:hidden' : ''}`}>
+            <Places places={places} at={at} app={app} />
+          </div>
+        )}
+        <div className={`flex min-w-0 flex-1 flex-col gap-3 ${at || app ? '' : places ? 'max-md:hidden' : ''}`}>{children}</div>
+      </div>
+    </Page>
+  )
+}
+
+function Places({ places, at, app }: { places: ListFilePlacesResponse; at?: At; app?: string }) {
+  const { data } = useAppSizes()
+  const chosen = app ?? (at && appOf(places, at)?.name)
+  const sizeOf = (name: string) => sum((data?.sizes ?? []).filter((size) => size.app === name).map((size) => Number(size.filesBytes) + Number(size.databaseBytes)))
+  return (
+    <nav aria-label="Places" className="card flex flex-col gap-4 px-3 py-3.5">
+      <Group title="Disks">
+        {places.disks.map(({ title, path, sizeBytes, blocked }) => (
+          <PlaceLink key={title} icon="disk" title={title} to={path ? toAt(path) : {}} chosen={at !== undefined && path !== undefined && isSamePlace(toAt(path), at)} note={blocked ? 'missing' : bytes(sizeBytes)} />
+        ))}
+      </Group>
+      {places.apps.length > 0 && (
+        <Group title="Apps">
+          {places.apps.map((app) => (
+            <PlaceLink key={app.name} icon="apps" title={app.title} to={placeOfApp(app)} chosen={app.name === chosen} note={sizeOf(app.name) > 0 ? bytes(sizeOf(app.name)) : ''} />
+          ))}
+        </Group>
+      )}
+    </nav>
+  )
+}
+
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-0.5">
+      <h2 className="text-muted px-2.5 pb-1 font-mono text-xs font-normal">{title}</h2>
+      {children}
+    </div>
+  )
+}
+
+function PlaceLink({ icon, title, to, chosen, note }: { icon: IconName; title: string; to: At & { app?: string }; chosen: boolean; note: string }) {
+  return (
+    <Link
+      to="/files"
+      search={to}
+      aria-current={chosen || undefined}
+      // The router marks each link to this page, whatever place it shows.
+      activeProps={{ 'aria-current': chosen || undefined }}
+      className={`flex min-h-[34px] items-center gap-2.5 rounded-[7px] px-2.5 max-md:min-h-11 ${chosen ? 'bg-soft text-ink' : 'text-muted hover:text-ink'}`}
+    >
+      <Icon name={icon} />
+      <span className="min-w-0 flex-1 truncate">{title}</span>
+      <span className="text-muted text-xs whitespace-nowrap">{note}</span>
+    </Link>
+  )
+}
+
+/** The way back to the places, which a phone does not show beside a folder. */
+const allPlaces = { title: 'All places', link: { to: '/files', search: {} } } as const
+
+function PlacesOfApp({ app }: { app: FileApp }) {
+  return (
+    <>
+      <div className="md:hidden">
+        <Path steps={[allPlaces]}>{app.title}</Path>
+      </div>
+      <Lines>
+        {app.places.map(({ title, path }) => (
+          <div key={title} className="flex items-center gap-3.5 px-4 py-2.5">
+            <Icon name="folder" className="text-muted" />
+            <Link to="/files" search={path ? toAt(path) : {}} className="link min-w-0 break-all max-md:py-1.5">
+              {title}
+            </Link>
+          </div>
+        ))}
+      </Lines>
+    </>
+  )
+}
+
+/** The files in one folder. */
+function Folder({ at, places, order }: { at: At; places?: ListFilePlacesResponse; order?: Order }) {
+  const [typed, setTyped] = useState('')
+  const [limit, setLimit] = useState(500)
+  const text = useSettled(typed)
+  const files = useFiles(at, order, text, limit)
+  const show = useShow<{ order: Order }>()
+  // Whoever comes back after a run that has failed finds what they have chosen.
+  const { draft, change, savedBy } = useDraft('files', { chosen: [] as string[], form: undefined as 'folder' | 'name' | undefined, name: '' })
+  const propose = usePropose(undefined, savedBy)
+  const { title = '', total = 0, locked = '', users = [], uploads: begun = [] } = files.data ?? {}
+  const rows = files.data?.files ?? []
+  const chosen = draft.chosen.filter((name) => rows.some((file) => file.name === name))
+  const steps = stepsOf(places, at)
+  const free = files.data !== undefined && !locked
+  const where = join(title, at.path ?? '')
+  const add = useAdd(at, where)
+  const used = usersText(users, appOf(places, at)?.title)
+  const choose = (name: string, on: boolean) => change({ chosen: on ? [...chosen, name] : chosen.filter((other) => other !== name) })
+  const save = (event: FormEvent) => {
+    event.preventDefault()
+    const name = draft.name.trim()
+    propose.mutate(
+      draft.form === 'folder'
+        ? { case: 'addFolder', value: { folder: toPath({ ...at, path: join(at.path, name) }) } }
+        : { case: 'moveFiles', value: { from: toPath(at), names: chosen, to: toPath(at), name } },
+    )
+  }
+  const form = draft.form === 'name' && chosen.length !== 1 ? undefined : draft.form
+  return (
+    <FilesFrame
+      places={places}
+      at={at}
+      actions={
+        free && (
+          <>
+            <Button word="Add folder" onClick={() => change({ form: 'folder', name: '' })} />
+            <Button word="Add file" onClick={() => void chooseFiles(false).then(add)} />
+          </>
+        )
+      }
+    >
+      <DropZone onDrop={free ? add : undefined}>
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
+          <div className="max-md:hidden">
+            <Path steps={steps.slice(0, -1)}>{steps.at(-1)?.title}</Path>
+          </div>
+          <div className="md:hidden">
+            <Path steps={[allPlaces, ...steps.slice(0, -1)]}>{steps.at(-1)?.title}</Path>
+          </div>
+          {used && <p className="text-muted font-sans md:ml-auto">{used}</p>}
+        </div>
+        <MoveHere at={at} free={free} />
+        {locked && (
+          <Note tone="calm" title="You can only look here, and download">
+            {locked}
+          </Note>
+        )}
+        <UploadCards at={at} begun={begun} again={() => void chooseFiles(false).then(add)} />
+        <Load from={files}>
+          {() => (
+            <>
+              {form ? (
+                <form onSubmit={save} className="card flex flex-wrap items-end gap-x-5 gap-y-3 px-4 py-3">
+                  <div className="min-w-0 flex-1 basis-60">
+                    <TextField title={form === 'folder' ? 'Name of the new folder' : `New name for ${chosen[0]}`} value={draft.name} onChange={(name) => change({ name })} required autoFocus />
+                  </div>
+                  <SaveOrCancel
+                    word={form === 'folder' ? 'Add folder' : 'Rename'}
+                    cancel={() => change({ form: undefined, name: '' })}
+                    disabled={draft.name.trim() === '' || (form === 'name' && draft.name === chosen[0])}
+                    pending={propose.isPending}
+                  />
+                </form>
+              ) : (
+                (total > 0 || typed) && (
+                  <div className={`flex min-h-[54px] flex-wrap items-center gap-x-4 gap-y-3 px-3.5 py-2 ${chosen.length > 0 ? 'card bg-raised' : 'border border-transparent'}`}>
+                    <CheckBox label="Choose all" checked={chosen.length > 0 && chosen.length === rows.length} some={chosen.length > 0 && chosen.length < rows.length} onChange={(all) => change({ chosen: all ? rows.map(({ name }) => name) : [] })} />
+                    {chosen.length > 0 ? (
+                      <Chosen
+                        names={chosen}
+                        free={free}
+                        at={at}
+                        onRename={() => change({ form: 'name', name: chosen[0] ?? '' })}
+                        onMove={() => {
+                          setMoving({ from: at, title: where, names: chosen })
+                          change({ chosen: [] })
+                        }}
+                        onRemove={() => propose.mutate({ case: 'removeFiles', value: { from: toPath(at), names: chosen } })}
+                        pending={propose.isPending}
+                      />
+                    ) : (
+                      <div className="flex min-w-0 flex-1 gap-3 md:ml-auto md:max-w-md">
+                        <SearchField title="Find in this folder" value={typed} onChange={setTyped} />
+                        <ChoiceField title="Order" none="By name" value={order} onChange={(order) => show({ order: order as Order | undefined })} groups={[['', Object.entries(orders).map(([key, { title }]) => [key, title])]]} />
+                      </div>
+                    )}
+                  </div>
+                )
+              )}
+              <FileTable at={at} files={rows} chosen={chosen} onChoose={choose} empty={text ? 'Nothing in this folder has this name.' : 'It is empty.'} more={total > rows.length && limit < maxShown ? () => setLimit(limit * 4) : undefined} />
+              {total > rows.length && limit >= maxShown && <p className="text-muted font-sans">There are {count(total, 'file')}. Search for a name to find the others.</p>}
+            </>
+          )}
+        </Load>
+        {free && <DropHere at={at} onAdd={add} />}
+      </DropZone>
+    </FilesFrame>
+  )
+}
+
+/** The node never returns more files at once. */
+const maxShown = 10_000
+
+/** Adds files to a folder, and says what does not work. */
+function useAdd(at: At, title: string) {
+  const notice = useNotice()
+  return (files: Chosen[]) => void uploads.add(at, title, files).catch((error: unknown) => notice(messageOf(error)))
+}
+
+interface ChosenProps {
+  names: string[]
+  at: At
+  free: boolean
+  pending: boolean
+  onRename: () => void
+  onMove: () => void
+  onRemove: () => void
+}
+
+/** What somebody can do with the files that they have chosen. */
+function Chosen({ names, at, free, pending, onRename, onMove, onRemove }: ChosenProps) {
+  const notice = useNotice()
+  const download = useMutation({
+    mutationFn: () => api.prepareDownload({ folder: toPath(at), names }),
+    onSuccess: ({ address }) => openAddress(`/api${address}`),
+    onError: (error) => notice(messageOf(error)),
+  })
+  return (
+    <>
+      <span className="whitespace-nowrap">{names.length} selected</span>
+      <div className="ml-auto flex flex-wrap gap-3 max-md:w-full max-md:gap-2">
+        <Button word="Download" disabled={download.isPending} onClick={() => download.mutate()} />
+        {free && (
+          <>
+            <Button word="Rename" disabled={names.length > 1} onClick={onRename} />
+            <Button word="Move" onClick={onMove} />
+            <Button word="Remove" disabled={pending} onClick={onRemove} />
+          </>
+        )}
+      </div>
+    </>
+  )
+}
+
+/** The files that somebody moves, until they open the folder where these belong. */
+function MoveHere({ at, free }: { at: At; free: boolean }) {
+  const moving = useMoving()
+  const propose = usePropose(undefined, () => setMoving(undefined))
+  if (!moving) return null
+  const move = ({ from, names }: Moving) => propose.mutate({ case: 'moveFiles', value: { from: toPath(from), names, to: toPath(at) } })
+  return (
+    <Note
+      tone="good"
+      title={`Move ${moving.names.length === 1 ? moving.names[0] : `${moving.names.length} files and folders`}`}
+      action={
+        <>
+          <Button word="Cancel" onClick={() => setMoving(undefined)} />
+          <Button word="Move" primary disabled={!free || isSame(moving.from, at) || propose.isPending} onClick={() => move(moving)} />
+        </>
+      }
+    >
+      From {moving.title}. Open the folder where it belongs.
+    </Note>
+  )
+}
+
+interface FileTableProps {
+  at: At
+  files: FileEntry[]
+  chosen: string[]
+  onChoose: (name: string, on: boolean) => void
+  empty: string
+  more?: () => void
+}
+
+function FileTable({ at, files, chosen, onChoose, empty, more }: FileTableProps) {
+  const taken = new Set(chosen)
+  const path = (file: FileEntry) => ({ ...at, path: join(at.path, file.name) })
+  return (
+    <Table
+      label="Files"
+      rows={files}
+      rowKey={(file) => file.name}
+      empty={empty}
+      more={more}
+      columns={[
+        {
+          title: 'Name',
+          cell: (file) => (
+            <span className="flex items-center gap-3.5">
+              <CheckBox label={`Choose ${file.name}`} checked={taken.has(file.name)} onChange={(on) => onChoose(file.name, on)} />
+              <Icon name={icons[file.kind] ?? 'file'} className="text-muted" />
+              <span className="min-w-0">
+                {file.kind === FileKind.FOLDER ? (
+                  <Link to="/files" search={path(file)} className="link break-all max-md:py-1.5">
+                    {file.name}
+                  </Link>
+                ) : (
+                  <span className="break-all">{file.name}</span>
+                )}
+                {strange[file.kind] && <span className="text-muted block font-sans">{strange[file.kind]}</span>}
+                <span className="text-muted block md:hidden">{[sizeText(file), changedText(file)].filter(Boolean).join(', ')}</span>
+              </span>
+            </span>
+          ),
+        },
+        { title: 'Size', wide: true, cell: (file) => <span className="whitespace-nowrap">{sizeText(file)}</span> },
+        { title: 'Changed', wide: true, cell: (file) => <span className="whitespace-nowrap">{changedText(file)}</span> },
+        {
+          title: '',
+          cell: (file) =>
+            file.text && (
+              <Actions>
+                <ChangeButton word="Show" subject={file.name} change={{ case: 'showFile', value: toPath(path(file)) }} />
+              </Actions>
+            ),
+        },
+      ]}
+    />
+  )
+}
+
+const sizeText = (file: FileEntry) => (file.kind === FileKind.FILE ? bytes(file.sizeBytes) : '')
+
+/** The time matters only today. */
+const changedText = ({ changeTime }: FileEntry) => changeTime && (dayInText(changeTime) === 'today' ? when(changeTime) : dayInText(changeTime))
+
+const icons: Partial<Record<FileKind, IconName>> = { [FileKind.FOLDER]: 'folder', [FileKind.LINK]: 'open' }
+
+/** What to say about what is no file, because Nodekeep does not open it. */
+const strange: Partial<Record<FileKind, string>> = { [FileKind.LINK]: 'A link to somewhere else', [FileKind.OTHER]: 'Not a usual file' }
+
+/** Takes files that somebody drops anywhere on it. */
+function DropZone({ onDrop, children }: { onDrop?: (files: Chosen[]) => void; children: ReactNode }) {
+  const notice = useNotice()
+  const [over, setOver] = useState(false)
+  // A file that somebody drops beside it would open instead of the page.
+  useEffect(() => {
+    const listening = new AbortController()
+    for (const event of ['dragover', 'drop'] as const) window.addEventListener(event, (event) => event.preventDefault(), listening)
+    return () => listening.abort()
+  }, [])
+  const drop = (event: DragEvent) => {
+    setOver(false)
+    if (onDrop) void readDropped(event.dataTransfer.items).then(onDrop).catch(() => notice('Your browser cannot read these files.'))
+  }
+  const leave = (event: DragEvent) => {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(false)
+  }
+  return (
+    <div data-over={over || undefined} onDragEnter={(event) => setOver(onDrop !== undefined && event.dataTransfer.types.includes('Files'))} onDragLeave={leave} onDrop={drop} className="group/drop flex min-w-0 flex-col gap-3">
+      {children}
+    </div>
+  )
+}
+
+function DropHere({ at, onAdd }: { at: At; onAdd: (files: Chosen[]) => void }) {
+  return (
+    <div className="border-muted/50 group-data-over/drop:border-primary group-data-over/drop:bg-raised flex flex-wrap items-center justify-center gap-x-5 gap-y-3 rounded-[10px] border border-dashed px-4 py-3">
+      <p className="text-muted font-sans">
+        <span className="max-md:hidden">Drop files or whole folders here. </span>They can have any size.
+      </p>
+      <div className="flex gap-3">
+        <Button word="Choose folder" onClick={() => void chooseFiles(true).then(onAdd)} />
+        <ButtonLink word="Write text" to="/files/text" search={{ ...at, path: at.path ? `${at.path}/` : undefined }} />
+      </div>
+    </div>
+  )
+}

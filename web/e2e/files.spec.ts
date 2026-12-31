@@ -1,0 +1,219 @@
+import { readFile } from 'node:fs/promises'
+import { expect, type Page, test } from '@playwright/test'
+import { agree, ended, ok, signIn } from './node'
+
+const films = '/files?folder=/srv&path=media/films'
+const file = (page: Page, name: string) => page.getByRole('checkbox', { name: `Choose ${name}`, exact: true })
+const path = (page: Page) => page.getByRole('navigation', { name: 'Path' })
+const text = (name: string, content: string) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(content) })
+
+async function addFile(page: Page, ...files: { name: string; mimeType: string; buffer: Buffer }[]) {
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Add file' }).click()
+  await (await chooser).setFiles(files)
+}
+
+test('leads through the files of the disks and the apps', async ({ page }) => {
+  await signIn(page)
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Files' }).click()
+  const places = page.getByRole('navigation', { name: 'Places' })
+  await expect(places.getByRole('link', { name: 'System 238 GB' })).toHaveAttribute('aria-current', 'true')
+  await page.getByRole('link', { name: 'media' }).click()
+  await page.getByRole('link', { name: 'films' }).click()
+  await expect(path(page)).toContainText('films')
+  await expect(page.getByText('Photos uses this folder')).toBeVisible()
+  const rows = page.getByRole('table', { name: 'Files' }).getByRole('row')
+  await expect(rows).toHaveText([/^Name/, /Documentaries/, /Holidays 2026/, /the-long-river\.mkv/, /the-long-river\.srt/, /winter-garden\.mkv/])
+  await page.getByRole('combobox', { name: 'Order' }).selectOption('Smallest first')
+  await expect(rows).toHaveText([/^Name/, /Documentaries/, /Holidays 2026/, /the-long-river\.srt/, /winter-garden\.mkv/, /the-long-river\.mkv/])
+  await page.getByRole('searchbox', { name: 'Find in this folder' }).fill('RIVER')
+  await expect(rows).toHaveText([/^Name/, /the-long-river\.srt/, /the-long-river\.mkv/])
+
+  await places.getByRole('link', { name: 'Photos' }).click()
+  await page.getByRole('main').getByRole('link', { name: 'System/media/films' }).click()
+  await expect(path(page)).toHaveText('Systemmediafilms')
+})
+
+test('changes a file of a volume, and takes it back', async ({ page }) => {
+  await signIn(page, '/docker/volumes')
+  await page.getByRole('link', { name: 'recipes_data' }).click()
+  await page.getByRole('link', { name: 'Write text' }).click()
+  await page.getByRole('textbox', { name: 'Name' }).fill('settings.json')
+  const content = page.getByRole('textbox', { name: 'Content' })
+  await content.fill('{"trash_days": 30}')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await ended(page, 'Save settings.json in recipes_data')
+  await ok(page)
+
+  await page.getByRole('button', { name: 'Show settings.json' }).click()
+  await ended(page, 'Show settings.json of recipes_data')
+  await page.getByRole('link', { name: 'Change' }).click()
+  await content.fill((await content.inputValue()).replace('30', '60'))
+  await page.getByRole('navigation').first().getByRole('link', { name: 'Secrets' }).click()
+  await expect(page.getByRole('heading', { name: 'Secrets', level: 1 })).toBeVisible()
+  await page.goBack()
+  await expect(content).toHaveValue('{"trash_days": 60}')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await ended(page, 'Save settings.json in recipes_data')
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await ended(page, 'Undo: Save settings.json in recipes_data')
+})
+
+test('does not save a file over a newer version', async ({ page, context }) => {
+  const open = async (page: Page, text: string) => {
+    await page.goto('/files?folder=/srv&path=media/films/Holidays 2026')
+    await page.getByRole('button', { name: 'Show beach.txt' }).click()
+    await ended(page, 'Show beach.txt of System/media/films/Holidays 2026')
+    await page.getByRole('link', { name: 'Change' }).click()
+    const content = page.getByRole('textbox', { name: 'Content' })
+    await content.fill(text)
+    return content
+  }
+  await signIn(page, films)
+  const content = await open(page, 'Rain.')
+  const other = await context.newPage()
+  await open(other, 'Snow.')
+  await other.getByRole('button', { name: 'Save' }).click()
+  await ended(other, /^Save beach\.txt/)
+
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByText('The file has changed in the meantime. Open it again.')).toBeVisible()
+  await expect(content).toHaveValue('Rain.')
+  await other.getByRole('button', { name: 'Undo' }).click()
+  await ended(other, /^Undo: Save beach\.txt/)
+})
+
+test('adds, renames, moves, and removes files', async ({ page }) => {
+  await signIn(page, films)
+  await page.getByRole('button', { name: 'Add folder' }).click()
+  await page.getByRole('textbox', { name: 'Name of the new folder' }).fill('Series')
+  await page.getByRole('main').locator('form').getByRole('button', { name: 'Add folder' }).click()
+  await ended(page, 'Add the folder Series to System/media/films')
+  await ok(page)
+
+  await addFile(page, text('one.txt', 'one'), text('two.txt', 'two'))
+  await expect(file(page, 'one.txt')).toBeVisible()
+  await expect(file(page, 'two.txt')).toBeVisible()
+  await addFile(page, text('one.txt', 'another'))
+  await expect(page.getByText('one.txt exists already')).toBeVisible()
+  await page.getByRole('button', { name: 'Keep both' }).click()
+  await file(page, 'one (2).txt').check()
+  await page.getByRole('button', { name: 'Rename' }).click()
+  await page.getByRole('textbox', { name: 'New name for one (2).txt' }).fill('three.txt')
+  await page.getByRole('button', { name: 'Rename' }).click()
+  await ended(page, 'Rename one (2).txt to three.txt')
+  await ok(page)
+
+  await file(page, 'one.txt').check()
+  await file(page, 'two.txt').check()
+  await file(page, 'three.txt').check()
+  await expect(page.getByText('3 selected')).toBeVisible()
+  await page.getByRole('button', { name: 'Move', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Move', exact: true })).toBeDisabled()
+  await page.getByRole('link', { name: 'Series' }).click()
+  await page.getByRole('button', { name: 'Move', exact: true }).click()
+  await ended(page, /^Move 3 files/)
+  await ok(page)
+  await expect(page.getByText('From System/media/films.')).toHaveCount(0)
+  await expect(file(page, 'three.txt')).toBeVisible()
+
+  await path(page).getByRole('link', { name: 'films' }).click()
+  await file(page, 'Series').check()
+  await page.getByRole('button', { name: 'Remove' }).click()
+  await agree(page, 'Remove Series from System/media/films?')
+  await ended(page, 'Remove Series from System/media/films')
+  await ok(page)
+  await expect(file(page, 'the-long-river.mkv')).toBeVisible()
+  await expect(file(page, 'Series')).toHaveCount(0)
+  await page.goto('/history')
+  await expect(page.getByText('Add 2 files to System/media/films')).toBeVisible()
+})
+
+test('goes on with a file after a break', async ({ page, context }) => {
+  test.setTimeout(90_000)
+  const film = { name: 'night-train.mkv', mimeType: 'video/x-matroska', buffer: Buffer.alloc(10 << 20, 'film') }
+  await signIn(page, films)
+  // The connection goes away after the first piece.
+  let pieces = 0
+  await page.route('**/WriteUpload', (route) => (pieces++ < 1 ? route.continue() : route.abort()))
+  await addFile(page, film)
+  await expect(page.getByText('3.0 of 10 MB. There is no connection. It goes on by itself.')).toBeVisible()
+  await expect(file(page, film.name)).toHaveCount(0)
+  await page.unroute('**/WriteUpload')
+  await context.setOffline(true)
+  await context.setOffline(false)
+  await expect(file(page, film.name)).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByRole('progressbar')).toHaveCount(0)
+
+  // Another page goes on with what is there.
+  pieces = 0
+  await page.route('**/WriteUpload', (route) => (pieces++ < 1 ? route.continue() : route.abort()))
+  await addFile(page, { ...film, name: 'day-train.mkv' })
+  await expect(page.getByText(/There is no connection/)).toBeVisible()
+  const other = await context.newPage()
+  await page.close({ runBeforeUnload: false })
+  await other.goto(films)
+  await expect(other.getByText(/^3\.0 of 10 MB are there\. Choose the same file again to go on\.$/)).toBeVisible()
+  await other.getByRole('button', { name: 'Cancel day-train.mkv' }).click()
+  await expect(other.getByRole('progressbar')).toHaveCount(0)
+
+  await file(other, film.name).check()
+  await other.getByRole('button', { name: 'Remove' }).click()
+  await agree(other, /^Remove night-train\.mkv/)
+  await ended(other, /^Remove night-train\.mkv/)
+})
+
+test('takes files that somebody drops on the page', async ({ page }) => {
+  await signIn(page, '/files?volume=recipes_data')
+  await expect(page.getByText('Drop files or whole folders here.')).toBeVisible()
+  const files = await page.evaluateHandle(() => {
+    const files = new DataTransfer()
+    files.items.add(new File(['dropped'], 'dropped.txt'))
+    return files
+  })
+  await page.getByText('Drop files or whole folders here.').dispatchEvent('drop', { dataTransfer: files })
+  await expect(file(page, 'dropped.txt')).toBeVisible()
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Choose folder' }).click()
+  await (await chooser).setFiles('src/ui')
+  await expect(page.getByRole('link', { name: 'ui', exact: true })).toBeVisible()
+  await page.getByRole('checkbox', { name: 'Choose all' }).check()
+  await file(page, 'recipes.db').uncheck()
+  await page.getByRole('button', { name: 'Remove' }).click()
+  await agree(page, /^Remove/)
+  await ended(page, /^Remove/)
+})
+
+test('downloads a file, and several as an archive', async ({ page }) => {
+  await signIn(page, films)
+  await file(page, 'the-long-river.srt').check()
+  let download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download' }).click()
+  expect((await download).suggestedFilename()).toBe('the-long-river.srt')
+  expect(await readFile(await (await download).path(), 'utf8')).toContain('It began in the hills.')
+  await file(page, 'Holidays 2026').check()
+  download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download' }).click()
+  expect((await download).suggestedFilename()).toBe('films.zip')
+  expect((await readFile(await (await download).path())).includes('Holidays 2026/beach.txt')).toBe(true)
+})
+
+test('only shows the files of a database that runs', async ({ page }) => {
+  await signIn(page, '/files?volume=photos_data')
+  await expect(page.getByText('You can only look here, and download')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Add file' })).toHaveCount(0)
+  await file(page, 'settings.json').check()
+  await expect(page.getByRole('button', { name: 'Download' })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Remove' })).toHaveCount(0)
+})
+
+test('shows the places first on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await signIn(page, '/files')
+  await expect(page.getByRole('table', { name: 'Files' })).toHaveCount(0)
+  await page.getByRole('navigation', { name: 'Places' }).getByRole('link', { name: 'Recipes' }).click()
+  await expect(page.getByRole('listitem').or(page.getByRole('row', { name: /recipes\.db/ })).first()).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Places' })).toBeHidden()
+  await path(page).getByRole('link', { name: 'All places' }).click()
+  await expect(page.getByRole('navigation', { name: 'Places' })).toBeVisible()
+})

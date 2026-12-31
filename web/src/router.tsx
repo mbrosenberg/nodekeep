@@ -8,8 +8,9 @@ import { BackupTargetPage } from './pages/backup-target'
 import { BackupsPage } from './pages/backups'
 import { ComposePage } from './pages/compose'
 import { ContainerLogsPage, ContainerOverviewPage, ContainerTerminalPage } from './pages/container'
-import { ImagesPage, UnmanagedPage, VolumeFilePage, VolumeFilesPage, VolumesPage } from './pages/docker'
+import { ImagesPage, UnmanagedPage, VolumesPage } from './pages/docker'
 import { BlockedPage, FirewallPage, FirewallRulePage } from './pages/firewall'
+import { FilesPage } from './pages/files'
 import { HardeningPage } from './pages/hardening'
 import { readHardeningFilter } from './pages/hardening-filter'
 import { HistoryPage } from './pages/history'
@@ -39,7 +40,9 @@ import { PlacePage } from './pages/security-place'
 import { SettingsPage } from './pages/settings'
 import { SignInPage } from './pages/sign-in'
 import { StartPage } from './pages/start'
+import { TextFilePage } from './pages/text-file'
 import { readSpan } from './pages/usage-span'
+import { type Order, orders } from './pages/use-files'
 import { VersionPage } from './pages/version'
 import { VpnPage } from './pages/vpn'
 import { VulnerabilityPage } from './pages/vulnerability'
@@ -53,6 +56,7 @@ const root = createRootRoute({
 })
 
 const text = (value: unknown) => (typeof value === 'string' ? value : undefined)
+const readAt = (search: Record<string, unknown>) => ({ volume: text(search.volume), folder: text(search.folder), path: text(search.path) })
 const flag = (value: unknown) => (value === true ? true : undefined)
 
 const routes = root.addChildren([
@@ -76,16 +80,11 @@ const routes = root.addChildren([
   createRoute({ getParentRoute: () => root, path: '/docker/unmanaged', component: UnmanagedPage }),
   createRoute({
     getParentRoute: () => root,
-    path: '/docker/volumes/$name',
-    component: VolumeFilesPage,
-    validateSearch: (search: Record<string, unknown>) => ({ path: text(search.path) }),
+    path: '/files',
+    component: FilesPage,
+    validateSearch: (search: Record<string, unknown>) => ({ ...readAt(search), app: text(search.app), order: typeof search.order === 'string' && search.order in orders ? (search.order as Order) : undefined }),
   }),
-  createRoute({
-    getParentRoute: () => root,
-    path: '/docker/volumes/$name/file',
-    component: VolumeFilePage,
-    validateSearch: (search: Record<string, unknown>) => ({ path: text(search.path), run: text(search.run) }),
-  }),
+  createRoute({ getParentRoute: () => root, path: '/files/text', component: TextFilePage, validateSearch: (search: Record<string, unknown>) => ({ ...readAt(search), run: text(search.run) }) }),
   createRoute({ getParentRoute: () => root, path: '/routing', component: AddressesPage, validateSearch: (search: Record<string, unknown>) => ({ from: search.from === 'internet' || search.from === 'home' ? search.from : undefined }) }),
   createRoute({
     getParentRoute: () => root,

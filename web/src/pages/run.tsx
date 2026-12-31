@@ -15,6 +15,7 @@ import type { Tone } from '../ui/tone'
 import { QrCode } from '../ui/qr-code'
 import { useNow } from '../ui/use-now'
 import { useWayBack } from '../ui/way-back'
+import { toAt } from './file-path'
 import { nextMissing, reasonOf, secretsOf } from './run-reason'
 import { runStatuses } from './run-status'
 import { Took } from './took'
@@ -142,7 +143,7 @@ function Result({ run, running }: { run: string; running: boolean }) {
         <>
           {/* The run waits for whoever opens it. Other links may be for somebody else, and work only once. */}
           {link && running && <ServerLink word="Open" href={value} label="Open the link" away />}
-          {file && <ButtonLink word="Change" to="/docker/volumes/$name/file" params={{ name: file.volume }} search={{ path: file.path, run }} replace />}
+          {file && <ButtonLink word="Change" to="/files/text" search={{ ...toAt(file), run }} replace />}
         </>
       }
     >
