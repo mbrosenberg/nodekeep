@@ -589,18 +589,23 @@ func (s *service) planUpdateWorkloads(ctx context.Context, user store.User, c *n
 		return nil, change.ErrNothing
 	}
 	plan := change.Merge(plans...)
-	for _, problem := range problems {
-		plan.Warnings = append(plan.Warnings, text.Sentence(problem.Error()))
-	}
-	if len(stay) > 0 {
-		plan.Summary += " Nodekeep could not update " + strings.Join(stay, ", ") + ". The log says why."
-	}
+	leaveOut(plan, stay, problems)
 	if len(titles) > 3 {
 		titles = append(titles[:2], fmt.Sprintf("and %d more", len(titles)-2))
 	}
 	plan.Title = "Update " + strings.Join(titles, ", ")
 	s.finishPatches(plan, patches, "")
 	return plan, nil
+}
+
+// leaveOut says in a plan which apps and services it does not update, and why.
+func leaveOut(plan *change.Plan, titles []string, problems []error) {
+	for _, problem := range problems {
+		plan.Warnings = append(plan.Warnings, text.Sentence(problem.Error()))
+	}
+	if len(titles) > 0 {
+		plan.Summary += " Nodekeep could not update " + strings.Join(titles, ", ") + ". The log says why."
+	}
 }
 
 // planNewest plans the newest versions of one app or service for planUpdateWorkloads. There is
@@ -612,8 +617,11 @@ func (s *service) planNewest(ctx context.Context, user store.User, view *securit
 		return title, nil, nil, err
 	}
 	chosen = view.newest(name, images)
-	if len(chosen) == 0 || chosen[0].major || !view.runs(name) {
+	if len(chosen) == 0 || chosen[0].major {
 		return title, nil, nil, nil
+	}
+	if err := s.waits(name); err != nil || !view.runs(name) {
+		return title, nil, nil, err
 	}
 	plan, err = s.planVersions(ctx, user, name, chosen)
 	return title, plan, chosen, err

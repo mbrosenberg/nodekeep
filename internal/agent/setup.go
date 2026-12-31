@@ -45,6 +45,13 @@ func (s *service) planSetup(ctx context.Context, user store.User, c *nodekeepv1.
 		Title: "Set up Nodekeep for " + settings.Domain,
 		Steps: slices.Concat([]change.Step{
 			{Title: "Save the settings", Do: func(ctx context.Context, _ *change.Run) error {
+				// A restoration that has not brought back any settings must not go on in a node
+				// that is set up in another way.
+				if _, err := s.Platform.Settings(ctx); errors.Is(err, platform.ErrNoSettings) {
+					if err := s.Backups.EndRestoration(ctx); err != nil {
+						return err
+					}
+				}
 				if err := s.Platform.SaveSettings(ctx, user.Actor(), settings); err != nil {
 					return err
 				}

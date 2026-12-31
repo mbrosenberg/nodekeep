@@ -301,7 +301,9 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 		if secretsBefore, err = s.secretsVersion(ctx, r.name); err != nil {
 			return nil, err
 		}
-		bringBack.Guard = withSecrets
+		if present { // Otherwise, guardNew has the guard for it.
+			bringBack.Guard = withSecrets
+		}
 		plan.Steps = append(plan.Steps, bringBack)
 	}
 	plan.Steps = append(plan.Steps, change.Step{Title: "Download the images", Check: func(ctx context.Context) error {
@@ -322,7 +324,7 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 	}
 	var begun time.Time
 	var folders []string // that the restoration replaces
-	plan.Steps = append(plan.Steps, change.Step{Title: "Bring back its data", Guard: withData(""), Do: func(ctx context.Context, run *change.Run) error {
+	bringData := change.Step{Title: "Bring back its data", Do: func(ctx context.Context, run *change.Run) error {
 		copies, err := s.copiesOf(ctx, r, run)
 		if err != nil {
 			return err
@@ -351,7 +353,11 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 			return err
 		}
 		return s.restoreFiles(ctx, restoration{record: old, id: safety, name: r.name, app: before, definition: definition}, run)
-	}})
+	}}
+	if present {
+		bringData.Guard = withData("")
+	}
+	plan.Steps = append(plan.Steps, bringData)
 	start := change.Step{Title: "Start " + title + ", and test it", Do: func(ctx context.Context, run *change.Run) error {
 		return s.Apps.Deploy(ctx, r.name, r.app, run.Log)
 	}, Undo: func(ctx context.Context, run *change.Run) error {
@@ -578,19 +584,18 @@ func (s *service) removeRestored(ctx context.Context, r restoration, run *change
 	return err
 }
 
-// planRestoreNode makes a new node from the backups of another one.
+// planRestoreNode makes a new node from the backups of another one. If an attempt does not get
+// to its end, the next one has the same steps, and each of them can run again.
 func (s *service) planRestoreNode(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 	if user.Subject != rootSubject {
 		return nil, fault.New("Only root on the node can restore it. Run this there: sudo nodekeepctl restore")
 	}
 	source := c.GetRestoreNode().GetSource()
-	if _, err := s.Platform.Settings(ctx); err == nil {
-		return nil, fault.New("This node is set up already. Restore single apps in its web interface.")
-	} else if !errors.Is(err, platform.ErrNoSettings) {
-		return nil, err
-	}
 	if strings.TrimSpace(source.GetRecoveryKey()) == "" {
 		return nil, fault.New("Enter the recovery key of the node that has made the backups.")
+	}
+	if _, err := s.Backups.CanRestoreNode(ctx, source.GetRecoveryKey()); err != nil {
+		return nil, err
 	}
 	target, login, err := s.readTarget(ctx, source)
 	if err != nil {
@@ -601,6 +606,7 @@ func (s *service) planRestoreNode(ctx context.Context, user store.User, c *nodek
 		Topics:  []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_WORKLOADS, nodekeepv1.Topic_TOPIC_NETWORK, nodekeepv1.Topic_TOPIC_SECRETS, nodekeepv1.Topic_TOPIC_BACKUPS},
 		Summary: "This node has taken the place of the other one. Everybody signs in as before. If its address is another one now, tell your router.",
 	}
+	goesOn := false
 	plan.Steps = []change.Step{
 		{Title: "Install Docker, and the tools of Nodekeep", Do: func(ctx context.Context, run *change.Run) error {
 			return s.Platform.InstallTools(ctx, run.Log)
@@ -609,7 +615,9 @@ func (s *service) planRestoreNode(ctx context.Context, user store.User, c *nodek
 			if target.Server != nil {
 				run.Log("The key of the server is " + target.Server.Fingerprint())
 			}
-			return s.Backups.RestoreNode(ctx, target, login, source.GetRecoveryKey(), run)
+			var err error
+			goesOn, err = s.Backups.RestoreNode(ctx, target, login, source.GetRecoveryKey(), run)
+			return err
 		}},
 		{Title: "Use the address of this node", Do: func(ctx context.Context, run *change.Run) error { return s.adoptAddress(ctx, user, run) }},
 	}
@@ -618,7 +626,10 @@ func (s *service) planRestoreNode(ctx context.Context, user store.User, c *nodek
 		return s.Backups.SetTarget(ctx, user.Actor(), &target, login)
 	})...)
 	plan.Steps = append(plan.Steps, s.refreshStep(), change.Step{Title: "Bring back the apps", Do: func(ctx context.Context, run *change.Run) error {
-		return s.restoreAllApps(ctx, user, run)
+		if err := s.restoreAllApps(ctx, user, goesOn, run); err != nil {
+			return err
+		}
+		return s.Backups.EndRestoration(ctx)
 	}})
 	return plan, nil
 }
@@ -643,9 +654,16 @@ func (s *service) adoptAddress(ctx context.Context, user store.User, run *change
 	return s.HoldFirewall(ctx)
 }
 
-// restoreAllApps brings back every app that the node had. One that does not work must not
-// keep the others from coming back.
-func (s *service) restoreAllApps(ctx context.Context, user store.User, run *change.Run) error {
+// restoreAllApps brings back every app that the node had, and that no earlier attempt has
+// brought back. One that does not work must not keep the others from coming back.
+func (s *service) restoreAllApps(ctx context.Context, user store.User, goesOn bool, run *change.Run) error {
+	progress, err := s.Backups.Restoration()
+	if err != nil {
+		return err
+	}
+	if progress == nil {
+		return errors.New("nothing is known about the restoration")
+	}
 	if err := s.Backups.Refresh(ctx); err != nil {
 		return err
 	}
@@ -660,7 +678,7 @@ func (s *service) restoreAllApps(ctx context.Context, user store.User, run *chan
 	var failed []string
 	for _, name := range slices.Sorted(maps.Keys(all)) {
 		run.Log(all[name].Title)
-		if err := s.restoreNewest(ctx, user, status, name, run); err != nil {
+		if err := s.restoreNewest(ctx, user, progress, status, name, goesOn, run); err != nil {
 			if ctx.Err() != nil {
 				return err
 			}
@@ -674,8 +692,49 @@ func (s *service) restoreAllApps(ctx context.Context, user store.User, run *chan
 	return nil
 }
 
-func (s *service) restoreNewest(ctx context.Context, user store.User, status backup.Status, name string, run *change.Run) error {
-	backups := status.Of(name)
+// restoreNewest brings back an app from its newest backup. goesOn tells that there was an
+// earlier attempt, whose data stays, because the app may have changed it since then.
+func (s *service) restoreNewest(ctx context.Context, user store.User, progress *backup.Restoration, status backup.Status, name string, goesOn bool, run *change.Run) error {
+	data, complete := progress.Has(name)
+	if goesOn && !data && !complete {
+		// Only somebody in the web interface can have started it, with data that is newer.
+		containers, err := s.containersOf(ctx, name)
+		if err != nil {
+			return err
+		}
+		complete = len(containers) > 0
+	}
+	if complete {
+		run.Log("It is back already.")
+		return nil
+	}
+	if !data {
+		if err := s.restoreNewestData(ctx, user, progress.Until, status, name, run); err != nil {
+			return err
+		}
+		progress.Data = append(progress.Data, name)
+		if err := s.Backups.SaveRestoration(ctx, progress); err != nil {
+			return err
+		}
+	}
+	app, _, err := s.Apps.Load(ctx, name)
+	if err != nil {
+		return err
+	}
+	if err := s.Apps.Pull(ctx, name, app, run.Log); err != nil {
+		return err
+	}
+	if err := s.Apps.Deploy(ctx, name, app, run.Log); err != nil {
+		return err
+	}
+	progress.Apps = append(progress.Apps, name)
+	return s.Backups.SaveRestoration(ctx, progress)
+}
+
+// restoreNewestData brings back the files, the secrets, and the settings of an app, but does
+// not start it. Backups that were made after until do not count.
+func (s *service) restoreNewestData(ctx context.Context, user store.User, until time.Time, status backup.Status, name string, run *change.Run) error {
+	backups := slices.DeleteFunc(status.Of(name), func(b backup.Backup) bool { return b.At.After(until) })
 	if len(backups) == 0 {
 		return fault.New("It has no backup.")
 	}
@@ -707,12 +766,6 @@ func (s *service) restoreNewest(ctx context.Context, user store.User, status bac
 		return err
 	}
 	if err := s.restoreFiles(ctx, restoration{record: record, id: backups[0].ID, name: name, app: record.App, definition: definition}, run); err != nil {
-		return err
-	}
-	if err := s.Apps.Pull(ctx, name, record.App, run.Log); err != nil {
-		return err
-	}
-	if err := s.Apps.Deploy(ctx, name, record.App, run.Log); err != nil {
 		return err
 	}
 	return s.Apps.Save(ctx, user.Actor(), name, record.App)

@@ -515,14 +515,24 @@ func (s *service) startOld(ctx context.Context, user store.User, run *change.Run
 		return errors.Join(err, ctx.Err())
 	}
 	containers, listErr := s.containersOf(ctx, name)
-	if listErr != nil || !running(containers) || slices.ContainsFunc(containers, func(c docker.Container) bool {
-		return c.State == "created" || slices.Contains(repair.GetRunning(), c.Name) && !runs(c)
-	}) {
+	if listErr != nil || !asBefore(containers, repair) {
 		return err
 	}
 	run.Warn(text.Sentence(err.Error()))
 	run.SetSummary(app.Title + " is as it was before, but does not work. " + text.Sentence(err.Error()))
 	return nil
+}
+
+// asBefore reports whether each container of an app that ran before a run does so again. Those
+// that did not run before do not matter: somebody had stopped them, or they had ended with an
+// error.
+func asBefore(containers []docker.Container, repair *nodekeepv1.RepairWorkload) bool {
+	return !slices.ContainsFunc(containers, func(c docker.Container) bool {
+		if slices.Contains(repair.GetRunning(), c.Name) {
+			return !runs(c)
+		}
+		return c.State == "created" && !slices.Contains(repair.GetStopped(), c.Name)
+	})
 }
 
 // createOld starts an app with Docker Compose, and stops what did not run before.
@@ -549,7 +559,10 @@ func (s *service) createOld(ctx context.Context, user store.User, run *change.Ru
 		return err
 	}
 	if len(left) > 0 {
-		_, failed := s.setOldPasswords(ctx, name, app, left)
+		still, failed := s.setOldPasswords(ctx, name, app, left)
+		if len(still) > 0 {
+			run.Warn("These databases do not run, so they can have another password than OpenBao: " + strings.Join(still, ", ") + ".")
+		}
 		err = errors.Join(err, failed)
 	}
 	if repair.Access != nil {
