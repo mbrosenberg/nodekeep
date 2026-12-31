@@ -307,6 +307,29 @@ func TestDiskMissingAtStart(t *testing.T) {
 	}
 }
 
+// TestDiskBackBeforeDocker has a disk that is there again before Docker says who waits for it.
+func TestDiskBackBeforeDocker(t *testing.T) {
+	s, b := withFilms(t)
+	b.must(keepDisk("films", films))
+	s.Engine.Mount("photos-web", "/srv/films/holidays")
+	s.Engine.Find("photos-web").Running = false
+	if err := s.Host.Unplug("sdb"); err != nil {
+		t.Fatal(err)
+	}
+	s.holdDisks(b)
+	s.Engine.TryStart("photos-web")
+	s.Engine.SetBusy(true)
+	if err := s.Host.Replug("sdb"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Agent.HoldDisks(t.Context()); err == nil {
+		t.Error("nothing says that Docker does not answer")
+	}
+	s.Engine.SetBusy(false)
+	s.holdDisks(b)
+	b.eventually("Photos runs again", func() bool { return s.Engine.Runs("photos-web") })
+}
+
 func TestDamagedDisk(t *testing.T) {
 	s, b := withFilms(t)
 	damaged := fake.Disk{Name: "sdb", Model: "Example Films", Bus: "usb", Size: 2 << 40, FileSystem: "ext4", UUID: films, Damaged: true}

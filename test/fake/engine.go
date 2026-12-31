@@ -171,6 +171,8 @@ type Engine struct {
 	execs    map[string]string // the container by the ID
 	// brokenDumps tells that no database can write what it has as SQL.
 	brokenDumps bool
+	// busy tells that the engine has no time to answer.
+	busy bool
 }
 
 // NewEngine returns an engine with the platform of Nodekeep, two apps, and a container that
@@ -447,6 +449,8 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	switch {
+	case e.busy:
+		respond(w, http.StatusServiceUnavailable, map[string]string{"message": "the engine is busy"})
 	case parts[0] == "build":
 		e.pruned = true
 		respond(w, http.StatusOK, map[string]any{"SpaceReclaimed": 310 << 20})
@@ -944,4 +948,11 @@ func (e *Engine) TryStart(container string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	_ = e.start(e.find(container)) // The container knows why.
+}
+
+// SetBusy tells whether the engine has no time to answer.
+func (e *Engine) SetBusy(busy bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.busy = busy
 }

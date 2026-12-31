@@ -286,7 +286,7 @@ func (s *service) planUseDisk(ctx context.Context, user store.User, c *nodekeepv
 			return nil, fault.New("Choose ext4, btrfs, or xfs.")
 		}
 		used = usedDisk{FileSystem: kind, Title: disk.Title, Model: disk.Model, Size: disk.Size}
-		plan.Title, plan.Final = "Erase the "+disk.Title+", and use it as "+name, true
+		plan.Title, plan.Final = "Erase the "+inSentence(disk.Title)+", and use it as "+name, true
 		plan.Differences = differences([3]string{"Content", contentOf(disk.Parts), "Empty, " + kind}, [3]string{"Folder", "", system.DiskFolder(name)})
 		plan.Warnings = []string{"This is the " + describeDisk(disk) + ".", "On it now: " + contentOf(disk.Parts) + ". Everything on it is gone then, and nobody can bring it back."}
 		missing, err := s.Packages.Missing(ctx, tools)
@@ -313,7 +313,7 @@ func (s *service) planUseDisk(ctx context.Context, user store.User, c *nodekeepv
 			return nil, err
 		}
 		used = usedDisk{UUID: part.UUID, FileSystem: part.FileSystem, Title: disk.Title, Model: disk.Model, Size: part.Size}
-		plan.Title = "Use the " + disk.Title + " as " + name
+		plan.Title = "Use the " + inSentence(disk.Title) + " as " + name
 		plan.Differences = differences([3]string{"Folder", "", system.DiskFolder(name)})
 		plan.Lines = []string{"Disk: " + describeDisk(disk), "On it: " + contentOf([]system.Part{part})}
 		if part.FileSystem == "exfat" {
@@ -354,11 +354,19 @@ func (s *service) forgetDisk(ctx context.Context, user store.User, name string, 
 
 // describeDisk says which disk a plan means, so that nobody takes it for another one.
 func describeDisk(disk system.Disk) string {
-	about := strings.TrimSpace(disk.Title+" "+disk.Model) + ", " + text.Size(disk.Size)
+	about := strings.TrimSpace(inSentence(disk.Title)+" "+disk.Model) + ", " + text.Size(disk.Size)
 	if disk.Serial != "" {
 		return about + ", with the serial number " + disk.Serial
 	}
 	return about + ", which has no serial number"
+}
+
+// inSentence makes "Hard disk" small. "USB disk" and "SSD" stay as they are.
+func inSentence(title string) string {
+	if len(title) > 1 && title[1] >= 'a' {
+		return strings.ToLower(title[:1]) + title[1:]
+	}
+	return title
 }
 
 // contentOf describes what is on a disk.
@@ -449,10 +457,11 @@ func (s *service) HoldDisks(ctx context.Context) error {
 	var problems []error
 	for _, name := range slices.Sorted(maps.Keys(used)) {
 		disk := used[name].placed(name)
-		state := s.System.DiskState(disk)
+		state, held := s.System.DiskState(disk), true
 		if state != system.DiskMounted {
 			// Those that Docker could not start have to start later too.
-			problems = append(problems, s.holdUsers(ctx, name))
+			err := s.holdUsers(ctx, name)
+			problems, held = append(problems, err), err == nil
 		}
 		if before, known := watch.states[name]; known && before != state {
 			clear(watch.pauses) // Whatever has not worked before may work now.
@@ -461,7 +470,8 @@ func (s *service) HoldDisks(ctx context.Context) error {
 		case system.DiskMissing:
 			problems = append(problems, s.System.Guard(ctx, disk))
 		case system.DiskConnected:
-			if watch.rests("mount " + name) {
+			// Once the disk is mounted, nothing tells any more who has waited for it.
+			if !held || watch.rests("mount "+name) {
 				problems = append(problems, s.System.Guard(ctx, disk))
 				break
 			}
