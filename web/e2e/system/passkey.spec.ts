@@ -2,7 +2,7 @@
 import { expect, type Page, test } from '@playwright/test'
 import * as node from '../node'
 
-test('the first administrator adds a passkey, signs in, makes a change, opens an app, signs in to it, renews its access to OpenBao, restores another one, runs a playbook, patches a package, hardens the node, turns the firewall on, limits an app, updates Nodekeep, and restarts the node with it', async ({ page, context }) => {
+test('the first administrator adds a passkey, signs in, makes a change, opens an app, signs in to it, renews its access to OpenBao, restores another one, runs a playbook, uses the terminal of the node, patches a package, hardens the node, turns the firewall on, limits an app, updates Nodekeep, and restarts the node with it', async ({ page, context }) => {
   const devtools = await context.newCDPSession(page)
   await devtools.send('WebAuthn.enable')
   await devtools.send('WebAuthn.addVirtualAuthenticator', {
@@ -54,6 +54,7 @@ test('the first administrator adds a passkey, signs in, makes a change, opens an
   await renewAccess(page)
   await restoreApp(page)
   await runPlaybook(page)
+  await useTerminal(page)
 
   // The scanner downloads its lists first.
   await page.goto('https://home.example.test/security')
@@ -270,6 +271,35 @@ async function runPlaybook(page: Page) {
   await page.goto('https://home.example.test/automation/playbooks')
   await page.getByRole('button', { name: 'Run restart-notes' }).click()
   await ended(page, 'Run the playbook restart-notes')
+}
+
+/** Uses the shell of root on the node, and looks for what it leaves behind. */
+async function useTerminal(page: Page) {
+  const shell = page.getByRole('group', { name: 'Terminal' })
+  const enter = async (command: string, answer: string) => {
+    await page.keyboard.type(`${command}\n`)
+    await expect(shell.getByText(answer, { exact: true })).toBeVisible()
+  }
+  const left = 'pgrep --count --full "sleep 98765[4]"'
+  await page.goto('https://home.example.test/nodes/terminal')
+  await page.getByRole('button', { name: 'Turn on' }).click()
+  await expect(shell.getByText(/^root@/)).toBeVisible()
+  await enter('id --user --name', 'root')
+  await enter('(trap "" HUP TERM; setsid nohup sleep 987654 >/dev/null 2>&1 &); sleep 1; echo it runs', 'it runs')
+  await enter(left, '1')
+  await page.keyboard.type('exit\n')
+  await page.getByRole('button', { name: 'Open terminal' }).click()
+  await expect(shell.getByText(/^root@/)).toBeVisible()
+  await enter(left, '0')
+
+  // The shell ends with the agent, and the next agent does not turn the terminal on again.
+  await page.keyboard.type('systemctl restart nodekeep-agent\n')
+  await expect(page.getByRole('button', { name: 'Turn on' })).toBeVisible({ timeout: 120_000 })
+  const recordings = page.getByRole('table', { name: 'Recordings' }).getByRole('row')
+  await expect(recordings).toHaveCount(3)
+  await recordings.nth(1).getByRole('link', { name: /^Show/ }).click()
+  await expect(page.getByRole('group', { name: 'Recording' }).getByText('systemctl restart nodekeep-agent')).toBeVisible()
+  await expect(page.getByText('Do not rely on this recording')).toHaveCount(0)
 }
 
 /** Lets an app connect to one name only. guest.sh tests what it reaches. */
