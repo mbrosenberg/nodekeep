@@ -116,6 +116,9 @@ type service struct {
 	goesBack atomic.Bool
 	watch    watch
 	answers  answers
+	// diskWatch is what HoldDisks remembers, and appSizes how much space the apps take.
+	diskWatch diskWatch
+	appSizes  appSizes
 }
 
 // Server answers calls.
@@ -142,6 +145,8 @@ type Server struct {
 	FindRelease func(context.Context) error
 	// WatchNode sends messages about what has happened.
 	WatchNode func(context.Context) error
+	// HoldDisks mounts the disks in use that are there again.
+	HoldDisks func(context.Context) error
 	// SignOfLife calls the service that tells the user if the whole node is down.
 	SignOfLife func(context.Context) error
 }
@@ -166,6 +171,7 @@ func NewServer(opts Options) *Server {
 	s.registerOutgoing()
 	s.registerVPN()
 	s.registerNode()
+	s.registerDisks()
 	s.registerBackups()
 	s.registerJobs()
 	s.registerPlaybooks()
@@ -185,7 +191,7 @@ func NewServer(opts Options) *Server {
 	srv.Protocols = new(http.Protocols)
 	srv.Protocols.SetHTTP1(true)
 	srv.Protocols.SetUnencryptedHTTP2(true)
-	return &Server{srv, s.HoldFirewall, s.FollowNetworks, s.WatchOutgoing, s.WatchVisitors, s.holdVPN, s.FollowAddress, s.StartJobs, s.FollowVersion, s.findRelease, s.WatchNode, s.SignOfLife}
+	return &Server{srv, s.HoldFirewall, s.FollowNetworks, s.WatchOutgoing, s.WatchVisitors, s.holdVPN, s.FollowAddress, s.StartJobs, s.FollowVersion, s.findRelease, s.WatchNode, s.HoldDisks, s.SignOfLife}
 }
 
 // errorInterceptor gives errors the code that fits, and hides those that are not meant

@@ -15,15 +15,6 @@ import (
 // router is the address that the router of the node has at home.
 const router = "192.168.1.1"
 
-// disks is what lsblk says.
-const disks = `{"blockdevices":[
-	{"name":"nvme0n1","path":"/dev/nvme0n1","type":"disk","size":256060514304,"model":"Example NVMe 256","tran":"nvme","rota":false,"mountpoints":[null],"children":[
-		{"name":"nvme0n1p1","path":"/dev/nvme0n1p1","type":"part","size":255000000000,"mountpoints":["/"]}]},
-	{"name":"mmcblk0","path":"/dev/mmcblk0","type":"disk","size":31914983424,"mountpoints":[null]},
-	{"name":"sda","path":"/dev/sda","type":"disk","size":1000204886016,"model":"Example Portable","tran":"usb","rota":true,"mountpoints":[null],"children":[
-		{"name":"sda1","path":"/dev/sda1","type":"part","size":1000203837440,"mountpoints":[null],"fstype":"ext4","label":"backup","uuid":"5a1e0f6c-0000-4000-8000-0000000000aa"}]},
-	{"name":"zram0","path":"/dev/zram0","type":"disk","size":2147483648,"mountpoints":["[SWAP]"]}]}`
-
 // unit is a service of the node.
 type unit struct {
 	description, load, file, active string
@@ -85,6 +76,12 @@ func (h *Host) systemctl(args []string) ([]byte, error) {
 	}
 	for _, name := range args[1:] {
 		if !strings.Contains(name, ".") {
+			continue
+		}
+		if strings.HasSuffix(name, ".mount") || strings.HasPrefix(name, "nodekeep-disk-") {
+			if err := h.mountUnit(args[0], name); err != nil {
+				return nil, err
+			}
 			continue
 		}
 		unit := h.unit(name)

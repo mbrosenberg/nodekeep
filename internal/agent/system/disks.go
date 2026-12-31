@@ -197,22 +197,29 @@ func (s *System) FileSystems(ctx context.Context, used ...string) ([]FileSystem,
 	return systems, nil
 }
 
-// Disks returns those of the node. reserved are the UUIDs of file systems that nobody may erase
-// or use, each with the reason.
+// Disks returns those of the node, and how healthy they are. reserved are the UUIDs of file
+// systems, and the paths of devices, that nobody may erase or use, each with the reason.
 func (s *System) Disks(ctx context.Context, reserved map[string]string) ([]Disk, error) {
 	devices, err := s.devices(ctx)
 	if err != nil {
 		return nil, err
 	}
-	disks := make([]Disk, len(devices))
-	view := s.look(devices, reserved)
+	disks := s.look(devices, reserved).disks(ctx)
 	var jobs sync.WaitGroup
 	for i, device := range devices { // Some take a while to answer.
-		disks[i] = view.disk(ctx, device)
 		jobs.Go(func() { s.examine(ctx, device, &disks[i]) })
 	}
 	jobs.Wait()
-	return slices.Concat(disks, view.partitions(), view.groups), nil
+	return disks, nil
+}
+
+// Layout returns the same as Disks, without a word about how healthy they are.
+func (s *System) Layout(ctx context.Context, reserved map[string]string) ([]Disk, error) {
+	devices, err := s.devices(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.look(devices, reserved).disks(ctx), nil
 }
 
 func (s *System) devices(ctx context.Context) ([]block, error) {

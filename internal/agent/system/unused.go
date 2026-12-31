@@ -13,6 +13,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -26,7 +27,8 @@ const (
 	startSize = 128 << 10
 	swapMount = "[SWAP]"
 
-	cannotRead = "Nodekeep cannot read it."
+	cannotRead   = "Nodekeep cannot read it."
+	usedAsMemory = "The node uses it as memory."
 )
 
 // keepable are the file systems that the node can write well.
@@ -46,20 +48,60 @@ type view struct {
 	shared map[string]bool
 	// starts are the first bytes of disks and partitions, by their paths.
 	starts map[string][]byte
-	fstab  []fstabEntry
+	// claims are the disks that the configuration of the node names.
+	claims []claim
 }
 
-type fstabEntry struct{ what, where string }
+// claim is why a disk is in use, although nobody may have mounted it right now. what is its
+// device, or for example "UUID=...".
+type claim struct{ what, why string }
 
 func (s *System) look(devices []block, reserved map[string]string) *view {
-	v := &view{System: s, devices: devices, reserved: reserved, shared: map[string]bool{}, starts: map[string][]byte{}}
-	for line := range strings.Lines(s.line("/etc/fstab")) {
-		if fields := strings.Fields(line); len(fields) > 2 && !strings.HasPrefix(line, "#") {
-			v.fstab = append(v.fstab, fstabEntry{fields[0], fields[1]})
+	v := &view{System: s, devices: devices, reserved: reserved, claims: s.claims(), shared: map[string]bool{}, starts: map[string][]byte{}}
+	for what, why := range reserved {
+		if strings.HasPrefix(what, "/") {
+			v.claims = append(v.claims, claim{what, why})
 		}
 	}
 	v.combine()
 	return v
+}
+
+// claims reads what the user has told the node about disks.
+func (s *System) claims() []claim {
+	var claims []claim
+	for _, fields := range s.table("/etc/fstab") {
+		why := "The node mounts it at " + fields[1] + ", as /etc/fstab says."
+		if len(fields) > 2 && fields[2] == "swap" {
+			why = usedAsMemory
+		}
+		claims = append(claims, claim{fields[0], why})
+	}
+	for _, fields := range s.table("/etc/crypttab") {
+		claims = append(claims, claim{fields[1], "It is encrypted, as /etc/crypttab says."})
+	}
+	units, _ := filepath.Glob(s.path(unitsDir + "/*.mount"))
+	for _, unit := range units {
+		data, _ := os.ReadFile(unit)
+		if found := mountedByUnit.FindSubmatch(data); found != nil {
+			claims = append(claims, claim{string(found[1]), "The node mounts it, as the unit " + filepath.Base(unit) + " says."})
+		}
+	}
+	return claims
+}
+
+var mountedByUnit = regexp.MustCompile(`(?m)^What=(\S+)`)
+
+// table returns the fields of the lines of a file, without comments.
+func (s *System) table(path string) [][]string {
+	data, _ := os.ReadFile(s.path(path))
+	var lines [][]string
+	for line := range strings.Lines(string(data)) {
+		if fields := strings.Fields(line); len(fields) > 1 && !strings.HasPrefix(fields[0], "#") {
+			lines = append(lines, fields)
+		}
+	}
+	return lines
 }
 
 // combine finds what is on several disks at once.
@@ -152,6 +194,16 @@ func readStart(path string) []byte {
 	return data[:n]
 }
 
+// disks returns all devices in their order, then partitions that nobody uses, and then what is
+// combined.
+func (v *view) disks(ctx context.Context) []Disk {
+	var disks []Disk
+	for _, device := range v.devices {
+		disks = append(disks, v.disk(ctx, device))
+	}
+	return slices.Concat(disks, v.partitions(), v.groups)
+}
+
 // disk describes a disk, and tells whether somebody could use it.
 func (v *view) disk(ctx context.Context, device block) Disk {
 	disk := Disk{
@@ -229,7 +281,7 @@ func (v *view) problem(part block) string {
 	case part.ReadOnly:
 		return "It can only be read."
 	case slices.Contains(part.Mounts, swapMount):
-		return "The node uses it as memory."
+		return usedAsMemory
 	case strings.HasSuffix(kind, "_raid_member"), strings.HasPrefix(part.Type, "raid"):
 		return "It is a part of a RAID."
 	case kind == "LVM2_member", part.Type == "lvm":
@@ -245,16 +297,16 @@ func (v *view) problem(part block) string {
 	case part.UUID != "" && v.reserved[part.UUID] != "":
 		return v.reserved[part.UUID]
 	}
-	if where := v.inFstab(part); where != "" && len(mountsOf(part)) == 0 {
-		return "The node mounts it at " + where + ", as /etc/fstab says."
+	if len(mountsOf(part)) == 0 {
+		return v.claimed(part)
 	}
 	return ""
 }
 
-// inFstab returns where the node should mount a block, or an empty text.
-func (v *view) inFstab(part block) string {
-	for _, entry := range v.fstab {
-		kind, value, _ := strings.Cut(entry.what, "=")
+// claimed says why the node needs a block, as its configuration says.
+func (v *view) claimed(part block) string {
+	for _, claim := range v.claims {
+		kind, value, _ := strings.Cut(claim.what, "=")
 		value = strings.Trim(value, `"`)
 		same := false
 		switch kind {
@@ -265,11 +317,11 @@ func (v *view) inFstab(part block) string {
 		case "PARTUUID":
 			same = strings.EqualFold(value, part.PartUUID)
 		default:
-			target, _ := os.Readlink(v.path(entry.what))
-			same = entry.what == part.Path || filepath.Base(target) == part.Name
+			target, _ := os.Readlink(v.path(claim.what))
+			same = claim.what == part.Path || filepath.Base(target) == part.Name
 		}
 		if same {
-			return entry.where
+			return claim.why
 		}
 	}
 	return ""

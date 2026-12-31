@@ -16,6 +16,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/scan"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
+	"github.com/mbrosenberg/nodekeep/internal/agent/system"
 	"github.com/mbrosenberg/nodekeep/internal/text"
 )
 
@@ -48,7 +49,7 @@ var messageKinds = []messageKind{
 	{aboutProblems, "Problems", "An app or a container does not work for some minutes, or works again. Nodekeep cannot repair an app after an interruption. Docker does not answer. The backups are too old. A certificate or the sign-in of the VPN ends soon. Somebody has altered the history."},
 	{aboutJobs, "Failed jobs", "A backup, a scan, or a playbook has failed, or could not start."},
 	{aboutPatches, "Vulnerabilities", "The daily scan has found a new one that is critical or high, and there is a patch."},
-	{aboutDisk, "Storage", "The disk is nearly full."},
+	{aboutDisk, "Storage", "The disk is nearly full. A disk is missing, or is there again."},
 	{aboutRelease, "New versions of Nodekeep", "You can update it."},
 }
 
@@ -248,7 +249,7 @@ func (s *service) changedProblems(ctx context.Context, known *told) ([]news, err
 // problems returns the problems of now. unknown tells which others there may be as well, and
 // ended which ones are over only because what they are about is not there any more.
 func (s *service) problems(ctx context.Context, known *told) (found map[string]problem, unknown, ended func(key string) bool, err error) {
-	const engine, history, disk, backups, tunnel, certificate, container = "docker", "history", "disk", "backups", "vpn/", "certificate", "container/"
+	const engine, history, disk, missing, backups, tunnel, certificate, container = "docker", "history", "disk", "disk/", "backups", "vpn/", "certificate", "container/"
 	found = map[string]problem{}
 	unsure, working := map[string]bool{}, map[string]bool{}
 	unknown = func(key string) bool {
@@ -268,6 +269,18 @@ func (s *service) problems(ctx context.Context, known *told) (found map[string]p
 		if _, told := known.Problems[disk]; used >= nearlyFull || told && used >= diskEnough {
 			found[disk] = problem{lasting{Kind: aboutDisk}, messages.Message{
 				Title: "The disk is nearly full", Text: fmt.Sprintf("%s of %s are free. Clean up, or remove what nobody needs.", text.Size(root.Available), text.Size(root.Total)), Link: "/nodes/storage",
+			}}
+		}
+	}
+	if used, err := s.usedDisks(ctx); err != nil || s.Changes.Locked(disksLock) {
+		unsure[missing] = true
+	} else {
+		for name, one := range used {
+			if working[missing+name] = s.System.DiskState(one.placed(name)) == system.DiskMounted; working[missing+name] {
+				continue
+			}
+			found[missing+name] = problem{lasting{Kind: aboutDisk, Over: "The disk " + name + " is back"}, messages.Message{
+				Title: "The disk " + name + " is missing", Text: "Connect it again. What needs it stands still until then, and then starts by itself.", Link: "/nodes/storage",
 			}}
 		}
 	}
@@ -310,6 +323,10 @@ func (s *service) problems(ctx context.Context, known *told) (found map[string]p
 			unsure[container+w.name] = true
 			continue
 		}
+		if slices.ContainsFunc(w.containers, waitsForDisk) {
+			unsure[container+w.name] = true // The user hears about the disk.
+			continue
+		}
 		if reason := w.problem(); reason != "" {
 			link := "/apps/" + w.name
 			if w.service != nil {
@@ -320,6 +337,10 @@ func (s *service) problems(ctx context.Context, known *told) (found map[string]p
 		working[container+w.name] = running(w.containers)
 	}
 	for _, item := range others {
+		if waitsForDisk(item) {
+			unsure[container+"/"+item.Name] = true
+			continue
+		}
 		if reason := problemWith(item); reason != "" {
 			found[container+"/"+item.Name] = broken(item.Name, reason, "/docker/unmanaged")
 		}

@@ -53,10 +53,16 @@ func (w workload) problem() string {
 	return w.silent
 }
 
+// waitsForDisk reports whether a container does not work because a disk is missing. One that
+// somebody has stopped before does not wait.
+func waitsForDisk(c docker.Container) bool { return c.MissingDisk != "" && (c.Failed || runs(c)) }
+
 // problemWith says why a container does not work although it should. One that has ended
 // without an error may have been stopped on purpose.
 func problemWith(c docker.Container) string {
 	switch {
+	case waitsForDisk(c):
+		return c.Name + " waits for the disk " + c.MissingDisk + ", which is missing."
 	case c.State == "restarting":
 		return c.Name + " keeps restarting."
 	case c.State == "dead":
@@ -77,6 +83,9 @@ func (s *service) group(ctx context.Context, containers []docker.Container) (app
 		return nil, nil, nil, err
 	}
 	s.Docker.AddFailures(ctx, containers, stopped)
+	if err := s.markMissing(ctx, containers); err != nil {
+		return nil, nil, nil, err
+	}
 	known, err := s.Apps.All(ctx)
 	if err != nil {
 		return nil, nil, nil, err
@@ -232,6 +241,9 @@ func (s *service) registerWorkloads() {
 		if running := inState(w.containers, true); len(running) > 0 {
 			w.containers = running
 		}
+		if err := needsDisks(w.containers); err != nil {
+			return nil, err
+		}
 		plan := workloadPlan("Restart "+name, w)
 		front := w.service != nil && w.service.Front
 		if !front {
@@ -302,6 +314,9 @@ func (s *service) registerWorkloads() {
 		w.containers = inState(w.containers, false)
 		if len(w.containers) == 0 {
 			return nil, change.Nothing(name + " runs already.")
+		}
+		if err := needsDisks(w.containers); err != nil {
+			return nil, err
 		}
 		plan := workloadPlan("Start "+name, w)
 		renewed, err := s.renewStep(ctx, w, plan)

@@ -92,6 +92,8 @@ type Container struct {
 	Volumes []string // by name
 	// Folders are the paths of the node that the container can write to.
 	Folders []string
+	// ReadFolders are those that it can only read.
+	ReadFolders []string
 	// HostNetwork tells that its programs wait for connections like those of the node.
 	HostNetwork bool
 	// NetworkOf is the ID of the container whose network it uses, or empty if it has its own.
@@ -107,7 +109,10 @@ type Container struct {
 	ExitCode int
 	// Failed tells that it has ended by itself with an error, or cannot start, and that Docker
 	// does not try it again. Only AddFailures sets it.
-	Failed      bool
+	Failed bool
+	// MissingDisk is the name of a disk that it needs, but that the node does not have right
+	// now. Only the agent sets it.
+	MissingDisk string
 	Stack       string // Compose project
 	Service     string // Compose service
 	MemoryBytes *uint64
@@ -304,13 +309,15 @@ func (c *Client) List(ctx context.Context) ([]Container, error) {
 		// Labels come from images too, so this one may have any content.
 		var secrets map[string]string
 		_ = json.Unmarshal([]byte(item.Labels[SecretsLabel]), &secrets)
-		var volumes, folders []string
+		var volumes, folders, readFolders []string
 		for _, mount := range item.Mounts {
 			switch {
 			case mount.Type == "volume":
 				volumes = append(volumes, mount.Name)
 			case mount.Type == "bind" && mount.RW:
 				folders = append(folders, mount.Source)
+			case mount.Type == "bind":
+				readFolders = append(readFolders, mount.Source)
 			}
 		}
 		var ports []Port
@@ -342,6 +349,7 @@ func (c *Client) List(ctx context.Context) ([]Container, error) {
 			ImageID:     item.ImageID,
 			Volumes:     volumes,
 			Folders:     folders,
+			ReadFolders: readFolders,
 			Secrets:     secrets,
 			Names:       item.Labels[NamesLabel],
 			ID:          item.ID,

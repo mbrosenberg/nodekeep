@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -36,6 +37,8 @@ type Volume struct {
 	Project string
 	// Folder is where its files are on this node. Empty if they are somewhere else.
 	Folder string
+	// Device is the folder or the disk that the volume shows, if its options name one.
+	Device string
 }
 
 // Images returns the images on this node, the largest first.
@@ -94,6 +97,8 @@ func (v volume) read() Volume {
 	result := Volume{Name: v.Name, Project: v.Labels["com.docker.compose.project"]}
 	if v.Driver == "local" && len(v.Options) == 0 {
 		result.Folder = v.Mountpoint
+	} else if v.Driver == "local" && filepath.IsAbs(v.Options["device"]) {
+		result.Device = filepath.Clean(v.Options["device"])
 	}
 	return result
 }

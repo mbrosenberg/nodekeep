@@ -253,6 +253,13 @@ func Within(path, folder string) bool {
 	return err == nil && filepath.IsLocal(relative)
 }
 
+// Lost reports whether a path belongs on a disk that the node does not have right now. Nodekeep
+// mounts something in its place that answers with this error.
+func Lost(path string) bool {
+	_, err := os.Stat(path)
+	return errors.Is(err, syscall.ENOTCONN)
+}
+
 // OnOtherDisk reports whether two paths are on different filesystems.
 func OnOtherDisk(a, b string) (bool, error) {
 	var first, second syscall.Stat_t

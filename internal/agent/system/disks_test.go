@@ -111,6 +111,10 @@ func TestNobodyErases(t *testing.T) {
 		"a disk in fstab by its label":         {disk: device("sda", nil, partition("sda1", ext4)), files: map[string]string{"/etc/fstab": "# comment\nLABEL=\"photos\" /mnt/photos ext4 noauto 0 0\n"}, why: "/mnt/photos"},
 		"a disk in fstab by its partition":     {disk: device("sda", nil, partition("sda1", ext4)), files: map[string]string{"/etc/fstab": "PARTUUID=0A1B-01 /mnt/photos ext4 noauto 0 0\n"}, why: "/mnt/photos"},
 		"a disk in fstab by its device":        {disk: device("sda", nil, partition("sda1", ext4)), files: map[string]string{"/etc/fstab": "/dev/sda1 /mnt/photos ext4 noauto 0 0\n"}, why: "/mnt/photos"},
+		"swap that is off":                     {disk: device("sda", nil, partition("sda1", fields{"fstype": "swap", "uuid": photos})), files: map[string]string{"/etc/fstab": "UUID=" + photos + " none swap sw 0 0\n"}, why: "as memory"},
+		"a plain encrypted disk":               {disk: device("sda", nil, partition("sda1", fields{"partuuid": "0a1b-01"})), files: map[string]string{"/etc/crypttab": "safe PARTUUID=0a1b-01 none plain\n"}, why: "/etc/crypttab"},
+		"a disk with a unit of the user":       {disk: device("sda", nil, partition("sda1", ext4)), files: map[string]string{"/etc/systemd/system/mnt-photos.mount": "[Mount]\nWhat=/dev/sda1\nWhere=/mnt/photos\n"}, why: "mnt-photos.mount"},
+		"a disk that a volume has":             {disk: device("sda", nil, partition("sda1", ext4)), reserved: map[string]string{"/dev/sda1": "The volume films of Docker is on it."}, why: "films"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, runner := withDisks(t, test.files, test.disk)

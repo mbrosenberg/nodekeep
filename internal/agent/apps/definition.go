@@ -442,6 +442,9 @@ func define(app string, data []byte, dir string, protected []string, local func(
 				// A container can put links into its own folder, and Docker follows them.
 				target := resolve(folder)
 				mounts = append(mounts, mount{service.Container, folder, target, volume.ReadOnly})
+				if host.Lost(target) {
+					d.refuse(fault.Newf("%s needs the folder %s, and its disk is missing; connect the disk", name, folder))
+				}
 				if own := resolve(dir); host.Within(target, own) {
 					// Nodekeep writes there as root, and then lets Compose read it.
 					if !volume.ReadOnly && (target == own || slices.Contains(written, target[len(own)+1:])) {

@@ -41,6 +41,9 @@ var databases = []*Database{
 	{images: []string{"redis", "valkey", "memcached", "rabbitmq", "elasticsearch"}},
 }
 
+// IsDatabase reports whether an image is one of a database.
+func IsDatabase(image string) bool { return databaseOf(image) != nil }
+
 // databaseOf tells a database by its image. Other programs have the same variables, for
 // example to sign in at one.
 func databaseOf(image string) *Database {

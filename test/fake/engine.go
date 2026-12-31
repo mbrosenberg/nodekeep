@@ -43,8 +43,10 @@ type Container struct {
 	Volumes     []string          // by name
 	Ports       map[string]string // the port of the container by that of the node
 	HostNetwork bool
-	folders     []string // of the node
-	joined      string   // whose network it uses
+	folders     []string          // of the node
+	devices     map[string]string // of its volumes, by their name
+	problem     string            // why it could not start
+	joined      string            // whose network it uses
 
 	id      string
 	started time.Time
@@ -150,10 +152,14 @@ func (c *Container) start() {
 // Engine answers like the API of Docker.
 type Engine struct {
 	// pruned tells that nothing remains of builds.
-	pruned     bool
-	broken     string
-	crashing   string
-	awaited    string
+	pruned   bool
+	broken   string
+	crashing string
+	awaited  string
+	// lost reports whether a folder is on a missing disk. devices are what volumes show, by their
+	// name.
+	lost       func(folder string) bool
+	devices    map[string]string
 	mu         sync.Mutex
 	Containers []*Container
 	// Images are the names of images that no container has to use.
@@ -175,7 +181,7 @@ func NewEngine(volumes string) *Engine {
 		c.start()
 		return c
 	}
-	e := &Engine{networks: map[string]bool{"nodekeep": false, "nodekeep-secrets": true, "photos-web": false, "recipes-web": false}, drivers: map[string]string{}, execs: map[string]string{}, Containers: []*Container{
+	e := &Engine{networks: map[string]bool{"nodekeep": false, "nodekeep-secrets": true, "photos-web": false, "recipes-web": false}, drivers: map[string]string{}, devices: map[string]string{}, execs: map[string]string{}, Containers: []*Container{
 		container("traefik", "traefik:v3.8.3", "traefik", "traefik", 62),
 		container("coredns", "coredns/coredns:1.15.0", "coredns", "coredns", 28),
 		container("pocket-id", "ghcr.io/pocket-id/pocket-id:v3.5.0", "pocket-id", "pocket-id", 54),
@@ -236,11 +242,24 @@ func (e *Engine) Await(image string) {
 	e.awaited = image
 }
 
-func (e *Engine) start(c *Container) {
+// start starts a container, or notes why it cannot, like Docker does.
+func (e *Engine) start(c *Container) error {
+	folders := slices.Clone(c.folders)
+	for _, volume := range c.Volumes {
+		folders = append(folders, e.devices[volume])
+	}
+	for _, folder := range folders {
+		if e.lost != nil && e.lost(folder) {
+			c.problem = fmt.Sprintf("error while creating mount source path '%s': mkdir %s: transport endpoint is not connected", folder, folder)
+			return errors.New(c.problem)
+		}
+	}
+	c.problem = ""
 	c.start()
 	if image, _, _ := strings.Cut(c.Image, "@"); image == e.crashing {
 		c.Running, c.Failed = false, true
 	}
+	return nil
 }
 
 // Attach gives a container a volume that no file mentions.
@@ -345,8 +364,14 @@ func (e *Engine) up(project string, wanted []*Container, inactive, only []string
 		image, _, _ := strings.Cut(c.Image, "@")
 		c.Broken = c.Broken || image == e.broken
 		c.create()
+		for volume, device := range c.devices {
+			if device != "" {
+				e.devices[volume] = device
+			}
+		}
+		var failed error
 		if starts {
-			e.start(c)
+			failed = e.start(c)
 		}
 		if old == nil {
 			e.Containers = append(e.Containers, c)
@@ -354,6 +379,9 @@ func (e *Engine) up(project string, wanted []*Container, inactive, only []string
 		} else {
 			e.Containers[slices.Index(e.Containers, old)] = c
 			log("Container " + c.Name + " Recreated")
+		}
+		if failed != nil {
+			return failed
 		}
 		if starts {
 			log("Container " + c.Name + " Started")
@@ -584,8 +612,13 @@ func projectOf(volume string) string {
 }
 
 func (e *Engine) describe(volume string) map[string]any {
+	options := map[string]string{}
+	if device := e.devices[volume]; device != "" {
+		options = map[string]string{"type": "none", "o": "bind", "device": device}
+	}
 	return map[string]any{
-		"Name": volume, "Driver": "local", "Mountpoint": e.Folder(volume), "CreatedAt": time.Unix(1790000000, 0),
+		"Options": options,
+		"Name":    volume, "Driver": "local", "Mountpoint": e.Folder(volume), "CreatedAt": time.Unix(1790000000, 0),
 		"Labels": map[string]string{"com.docker.compose.project": projectOf(volume)},
 	}
 }
@@ -722,7 +755,7 @@ func (e *Engine) container(w http.ResponseWriter, r *http.Request, c *Container,
 		}
 		respond(w, http.StatusOK, map[string]any{
 			"Image": imageID(c.Image), "RestartCount": 0,
-			"State":           map[string]any{"Status": c.state(), "ExitCode": c.exitCode(), "OOMKilled": c.OutOfMemory, "StartedAt": c.started, "FinishedAt": cmp.Or(c.stopped, time.Now()), "Health": map[string]any{"Status": c.health(), "FailingStreak": failures}},
+			"State":           map[string]any{"Error": c.problem, "Status": c.state(), "ExitCode": c.exitCode(), "OOMKilled": c.OutOfMemory, "StartedAt": c.started, "FinishedAt": cmp.Or(c.stopped, time.Now()), "Health": map[string]any{"Status": c.health(), "FailingStreak": failures}},
 			"Config":          map[string]any{"Image": c.Image, "User": "1000", "Env": environment, "Labels": map[string]string{"com.docker.compose.project": c.Project}},
 			"HostConfig":      map[string]any{"Memory": c.Limit, "RestartPolicy": map[string]string{"Name": restart}, "PortBindings": bindings, "NetworkMode": "bridge"},
 			"Mounts":          mounts,
@@ -762,7 +795,10 @@ func (e *Engine) container(w http.ResponseWriter, r *http.Request, c *Container,
 			c.log("Shutting down")
 		} else {
 			c.id = c.ID() // A start does not change it.
-			e.start(c)
+			if err := e.start(c); err != nil {
+				respond(w, http.StatusInternalServerError, map[string]string{"message": err.Error()})
+				return
+			}
 		}
 		w.WriteHeader(http.StatusNoContent)
 	default:
@@ -901,4 +937,11 @@ func shell(conn net.Conn, input *bufio.Reader, name string) {
 			_, _ = conn.Write([]byte{b})
 		}
 	}
+}
+
+// TryStart lets Docker start a container by itself, as after a start of the node.
+func (e *Engine) TryStart(container string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	_ = e.start(e.find(container)) // The container knows why.
 }
