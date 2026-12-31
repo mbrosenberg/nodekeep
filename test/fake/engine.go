@@ -51,8 +51,7 @@ type Container struct {
 	code    int    // with which it has ended
 	refused string // why the engine did not start it
 	started time.Time
-	stopped time.Time // by somebody
-	cpu     uint64
+	stopped time.Time         // by somebody
 	lines   []string          // of its log, with the time in front
 	config  string            // from which it was made
 	drivers map[string]string // of its networks, by their name
@@ -64,6 +63,9 @@ const maxPiece = 16 << 10
 
 // created counts the containers, because no two have the same ID.
 var created atomic.Int64
+
+// begun is when the containers began to use the processor.
+var begun = time.Now()
 
 // ID returns the ID of the container, which a new name does not change.
 func (c *Container) ID() string { return cmp.Or(c.id, identifier(c.Name)) }
@@ -815,11 +817,12 @@ func (e *Engine) container(w http.ResponseWriter, r *http.Request, c *Container,
 			"NetworkSettings": map[string]any{"Networks": networks},
 		})
 	case "stats":
-		c.cpu += c.Memory
+		// The time decides how much of the processor it has used, so that each two answers fit together.
+		now := time.Now()
 		respond(w, http.StatusOK, map[string]any{
-			"read":         time.Now(),
+			"read":         now,
 			"memory_stats": map[string]any{"usage": c.Memory, "limit": c.Limit},
-			"cpu_stats":    map[string]any{"cpu_usage": map[string]any{"total_usage": c.cpu}},
+			"cpu_stats":    map[string]any{"cpu_usage": map[string]any{"total_usage": uint64(float64(c.Memory) * now.Sub(begun).Seconds())}},
 		})
 	case "exec":
 		id := identifier(fmt.Sprintf("exec-%d", len(e.execs)+1))
