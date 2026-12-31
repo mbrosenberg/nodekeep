@@ -229,6 +229,7 @@ Every minute, the agent looks for what the user does not know yet:
 - a certificate that ends in less than two weeks, although Traefik should have renewed it, or a sign-in of the VPN that ends soon
 - a new vulnerability with a patch
 - a disk that is nearly full. The web interface warns of it from the same limit on.
+- a disk in use that is missing, and that it is back
 - a new version of Nodekeep
 
 It sends each of these once, as a push message through [ntfy](https://ntfy.sh) or by email, always over an encrypted connection to the mail server. A message that nobody takes comes again later. The tokens and passwords for this are in OpenBao.
@@ -265,6 +266,22 @@ The agent changes the settings of Debian through the programs that keep them, an
 - **Keys for SSH** are lines in the file of a user. Nodekeep says so if a user cannot sign in any more without a key.
 - **Services** can be restarted and stopped, except those that Nodekeep or the network needs.
 - **A clean-up** removes images that nobody uses or needs to go back, what builds have left, downloads of `apt`, and old parts of the log. Volumes are data, and stay.
+
+## Disks
+
+The greatest danger is to erase the wrong disk. So a plan stands for one disk with exactly what is on it:
+
+- **Its identity** comes from the WWN or the serial number, the size, and the partitions with their file systems. A disk without a number is known by its connection instead. Two disks that look the same cannot be used.
+- **Nothing that is in use** can be chosen: the agent looks at what is mounted, at swap, at `/etc/fstab`, `/etc/crypttab`, and the units of systemd, at the volumes of Docker, at the places of the backups, and for marks of a RAID, LVM, ZFS, or encryption. Those can also be left from another life of the disk, so the agent erases none of them.
+- **Right before the first write**, the agent looks at everything again. It opens the disk alone, which the kernel refuses while anything uses it, and compares the number that the kernel has for this very device. As long as it is open, no other disk can take its name.
+
+An interrupted erase leaves a disk that nobody uses, and that can be erased again. There is no undo for it. All other changes can be taken back.
+
+A disk in use has three units of systemd: one that mounts it at `/srv/NAME` by its UUID, with `nofail`, `nosuid`, and `nodev`; one that limits how long a start of the node waits for it; and one for the time when it is missing. All of them come before Docker. The agent does not change `/etc/fstab`.
+
+**A missing disk** must not look like an empty one. An app could take its files for deleted, or fill the disk of the system. The empty folder below the mount is immutable, but Docker would still start a container with it. So the third unit mounts something there that answers each access with an error. Docker then refuses to start a container that needs the folder. The agent looks every 10 seconds. It stops containers that ran with the disk, remembers them, and starts them when the disk is back. If a disk cannot be mounted, it tries again after a pause.
+
+How much space an app takes is what is in its volumes and folders. A folder that several apps see counts for the one that writes to it. The agent measures this at most every 10 minutes, with the lowest priority.
 
 ## Logs and search
 

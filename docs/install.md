@@ -170,7 +170,24 @@ A log begins with its last lines. `Find in the log` looks through everything tha
 
 ## Look after the node
 
-Under Nodes, you change its name, time zone, and address, add keys for SSH, restart its services, read its log, see the health of its disks, and make space. The Overview says when the disk is nearly full. Restart and shut it down there too. Only the power button brings it back after `Shut down`.
+Under Nodes, you change its name, time zone, and address, add keys for SSH, restart its services, read its log, and see what uses its disks. The Overview says when the disk is nearly full. Restart and shut it down there too. Only the power button brings it back after `Shut down`.
+
+## Add a disk
+
+Connect the disk, and open **Nodes → Storage**. The new disk is in the list. Choose `Use disk`, give it a name such as `media`, and decide what happens to its files:
+
+- **Erase it** makes one new partition with an empty file system. Nobody can bring back what was on the disk. Nodekeep therefore asks once more, and names the model, the size, the serial number, and what is on it. Compare the serial number with the one on the disk.
+- **Keep what is on it** uses a partition as it is. This works with ext4, btrfs, xfs, and exFAT. exFAT does not know who owns a file, so an app that needs its own user cannot write there. For NTFS, copy the files to another disk first.
+
+ext4 is the right file system for most disks. The disk is then at `/srv/media`, also after each restart of the node. [An app uses a folder of it](apps.md#use-another-disk), and the backups can go to it too.
+
+Nodekeep never offers the disk with the system, one that holds the backups or a volume, one with something mounted, or one that belongs to a RAID, LVM, ZFS, or an encrypted disk. The list says why. This also holds for a disk that was a part of such a group before. If you do not need what is on it, erase the marks of the group on the node with `wipefs`.
+
+If a disk is missing, Nodekeep sends a message, and stops the apps with files on it. They do not start with an empty folder, and nothing is written to the disk of the system instead. Connect the disk again. Nodekeep mounts it, and starts the apps.
+
+`Remove` takes a disk out of use, once no app and no backup needs it. Its files stay on it. Remove a disk before you disconnect it.
+
+If a USB disk does not appear at all, look under **Security → Hardening** for `No USB disks`. This rule keeps them out.
 
 ## If something does not work
 
