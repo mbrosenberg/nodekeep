@@ -339,14 +339,18 @@ func titleOfImage(image *target) string {
 	}
 	var titles []string
 	for _, w := range image.workloads {
-		title := w.title
-		// The other images of the app have patches of their own.
-		if name := readImage(image.image).Base(); name != w.name && slices.ContainsFunc(w.containers, func(c docker.Container) bool { return c.Image != image.image }) {
-			title += " (" + name + ")"
-		}
-		titles = append(titles, title)
+		titles = append(titles, titleIn(image, w))
 	}
 	return strings.Join(titles, ", ")
+}
+
+// titleIn says what an image is for in one app or service.
+func titleIn(image *target, w workload) string {
+	// The other images of the app have patches of their own.
+	if name := readImage(image.image).Base(); name != w.name && slices.ContainsFunc(w.containers, func(c docker.Container) bool { return c.Image != image.image }) {
+		return w.title + " (" + name + ")"
+	}
+	return w.title
 }
 
 // readImage reads the name of an image that runs, so it is a valid one.

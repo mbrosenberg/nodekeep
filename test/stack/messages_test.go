@@ -60,7 +60,7 @@ func TestMessages(t *testing.T) {
 	}
 	s.Internet.Silent = false
 	b.must(setMessages(&nodekeepv1.MessageSettings{PushAddress: topic, Muted: []string{"disk"}}, "secret-token"))
-	if got := b.messages(); got.GetSettings().GetPushAddress() != topic || !got.GetHasPushToken() || len(got.GetKinds()) != 5 {
+	if got := b.messages(); got.GetSettings().GetPushAddress() != topic || !got.GetHasPushToken() || len(got.GetKinds()) != 6 {
 		t.Errorf("messages = %v", got)
 	}
 	if run, _ := b.apply(send); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED {
@@ -159,7 +159,7 @@ func TestMessages(t *testing.T) {
 	b.findRelease()
 	s.Engine.Settle()
 	got := s.told(b)
-	if len(got) != 2 || !strings.Contains(got[0], "with a patch") || got[1] != "Nodekeep 1.1.0 is there" {
+	if len(got) != 3 || !strings.Contains(got[0], "with a patch") || got[1] != "Photos has new versions" || got[2] != "Nodekeep 1.1.0 is there" {
 		t.Errorf("the phone has %q", got)
 	}
 	s.tick(b, "hardening")

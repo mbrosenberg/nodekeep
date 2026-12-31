@@ -4,6 +4,7 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +19,9 @@ const (
 	Token    = "fake-github-token"
 	DNSToken = "fake-dns-token"
 )
+
+// NoAnswer stands for a registry that nobody can reach.
+const NoAnswer = 1
 
 // photosSigners have signed the image of Photos.
 var photosSigners = []string{"release@example.com"}
@@ -60,6 +64,9 @@ type Internet struct {
 	Limited bool
 	// Reluctant tells that the registries do not say who has signed an image.
 	Reluctant bool
+	// Troubles are the registries that do not work, by their host: with the status of all their
+	// answers, or with NoAnswer. With 403, one refuses the sign-in.
+	Troubles map[string]int
 
 	mu sync.Mutex
 	// asked is how often somebody wanted to know who has signed an image.
@@ -94,7 +101,7 @@ volumes:
 // NewInternet returns some repositories, and the images of the apps.
 func NewInternet() *Internet {
 	return &Internet{
-		Address: "203.0.113.7", Newest: "1.1.0", Records: map[string]string{},
+		Address: "203.0.113.7", Newest: "1.1.0", Records: map[string]string{}, Troubles: map[string]int{},
 		Files: map[string]string{
 			"example/budget/compose.yaml":        "name: budget\nservices:\n  web:\n    build: .\n    ports: [\"8080:8080\"]\n    mem_limit: 256m\n    environment:\n      DATABASE_URL: postgres://budget:${DB_PASSWORD}@db/budget\n  db:\n    image: postgres:18.1\n    mem_limit: 256m\n    environment:\n      POSTGRES_USER: budget\n      POSTGRES_PASSWORD: ${DB_PASSWORD}\n    volumes: [data:/var/lib/postgresql]\nvolumes:\n  data:\n",
 			"example/budget/Dockerfile":          "FROM scratch\n",
@@ -109,11 +116,12 @@ func NewInternet() *Internet {
 			"ghcr.io/example/budget":      {Tags: []string{"1.2.0"}, Ports: []string{"8080/tcp"}},
 			"ghcr.io/example/links":       {Tags: []string{"1.0.0"}, Ports: []string{"9090/tcp"}, Volumes: []string{"/data"}},
 			"ghcr.io/example/recipes":     {Tags: []string{"1.9.2"}},
+			"ghcr.io/example/journal":     {Tags: []string{"3.1.0", "3.2.0", "3.2.1", "nightly"}, Ports: []string{"8080/tcp"}},
 			"docker.io/library/traefik":   {Tags: []string{"v3.8.3", "v3.8.4", "v4.0.0"}},
 			"docker.io/openbao/openbao":   {Tags: []string{"2.7.4"}, Rebuilt: true},
 			"docker.io/coredns/coredns":   {Tags: []string{"1.15.0"}},
 			"ghcr.io/pocket-id/pocket-id": {Tags: []string{"v3.5.0"}},
-			"docker.io/library/postgres":  {Tags: []string{"18.1", "18.2"}, Ports: []string{"5432/tcp"}},
+			"docker.io/library/postgres":  {Tags: []string{"18.1", "18.2", "19.0"}, Ports: []string{"5432/tcp"}},
 			// These belong to templates. The others have no answer, and keep their version.
 			"ghcr.io/sysadminsmedia/homebox": {Tags: []string{"0.27.1-rootless", "0.99.0", "0.99.0-rootless", "1.0.0-rootless"}},
 			"ghcr.io/advplyr/audiobookshelf": {Tags: []string{"3.0.1"}},
@@ -123,6 +131,10 @@ func NewInternet() *Internet {
 
 // RoundTrip implements [http.RoundTripper].
 func (n *Internet) RoundTrip(r *http.Request) (*http.Response, error) {
+	trouble := n.Troubles[r.URL.Host]
+	if trouble == NoAnswer {
+		return nil, errors.New("no route to host")
+	}
 	answer := httptest.NewRecorder()
 	switch r.URL.Host {
 	case "api.github.com":
@@ -145,11 +157,24 @@ func (n *Internet) RoundTrip(r *http.Request) (*http.Response, error) {
 	case "api.cloudflare.com":
 		n.cloudflare(answer, r)
 	default:
-		n.registry(answer, r)
+		if trouble != 0 {
+			refuse(answer, r, trouble)
+		} else {
+			n.registry(answer, r)
+		}
 	}
 	response := answer.Result()
 	response.Request = r
 	return response, nil
+}
+
+// refuse is the answer of a registry that does not work.
+func refuse(w http.ResponseWriter, r *http.Request, status int) {
+	if status == http.StatusForbidden && r.URL.Path != "/token" {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="https://`+r.URL.Host+`/token",service="`+r.URL.Host+`"`)
+		status = http.StatusUnauthorized
+	}
+	http.Error(w, http.StatusText(status), status)
 }
 
 func (n *Internet) push(w http.ResponseWriter, r *http.Request) {

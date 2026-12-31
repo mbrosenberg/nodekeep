@@ -270,29 +270,34 @@ func (s *service) newVersions(ctx context.Context, known *told) ([]news, error) 
 		return nil, err
 	}
 	versions := map[string]string{}
+	titles := map[string]string{}
 	var lines []string
-	link := ""
 	for _, target := range view.targets {
-		if target.kind != nodekeepv1.TargetKind_TARGET_KIND_APP {
-			continue
+		for _, w := range target.workloads {
+			if w.service != nil { // Nodekeep brings them itself.
+				continue
+			}
+			name := w.name + " " + readImage(target.image).Name()
+			if before, ok := known.Versions[name]; ok { // Also after an update, in case somebody goes back.
+				versions[name] = cmp.Or(versions[name], before)
+			}
+			found := target.update
+			if found == nil || found.kind != nodekeepv1.PatchKind_PATCH_KIND_VERSION || found.newer.Doubt != "" || known.Versions[name] == found.to || versions[name] == found.to {
+				continue
+			}
+			versions[name] = found.to
+			lines, titles[w.name] = append(lines, titleIn(target, w)+" "+found.to), w.title
 		}
-		name := target.workloads[0].name + " " + readImage(target.image).Name()
-		if before, ok := known.Versions[name]; ok { // Also after an update, in case somebody goes back.
-			versions[name] = cmp.Or(versions[name], before)
-		}
-		found := target.update
-		if found == nil || found.kind != nodekeepv1.PatchKind_PATCH_KIND_VERSION || found.newer.Doubt != "" || known.Versions[name] == found.to || versions[name] == found.to {
-			continue
-		}
-		versions[name] = found.to
-		lines = append(lines, target.title+" "+found.to)
-		link = "/apps/" + target.workloads[0].name
 	}
-	message := messages.Message{Link: link}
-	if len(lines) == 1 {
-		message.Title, message.Text = lines[0]+" is there", "Press Update in Nodekeep to install it."
-	} else if len(lines) > 1 {
-		message.Title, message.Text, message.Link = fmt.Sprintf("%d apps have a new version", len(lines)), namedLines(lines), "/apps"
+	names := slices.Collect(maps.Keys(titles))
+	var message messages.Message
+	switch {
+	case len(lines) == 1:
+		message = messages.Message{Title: lines[0] + " is there", Text: "Press Update in Nodekeep to install it.", Link: "/apps/" + names[0]}
+	case len(names) == 1:
+		message = messages.Message{Title: titles[names[0]] + " has new versions", Text: namedLines(lines), Link: "/apps/" + names[0]}
+	case len(names) > 1:
+		message = messages.Message{Title: fmt.Sprintf("%d apps have a new version", len(names)), Text: namedLines(lines), Link: "/apps"}
 	}
 	return []news{{aboutUpdates, message, len(lines) == 0, func() { known.Versions, known.Looked = versions, at }}}, nil
 }
