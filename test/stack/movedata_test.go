@@ -50,6 +50,9 @@ func withData(t *testing.T) (*Stack, *browser) {
 	t.Helper()
 	s, b := withFilms(t)
 	b.must(keepDisk("films", films))
+	// The computer with the tests may have no space left.
+	s.Host.SetSpace("/", 200<<30, 100<<30)
+	s.Host.SetSpace("/srv/films", 100<<30, 50<<30)
 	put(t, s.place(albums+"/2026/summer.txt"), "summer")
 	app := b.app("photos")
 	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_EditApp{EditApp: &nodekeepv1.EditApp{Name: "photos", Version: app.GetVersion(), Compose: strings.ReplaceAll(app.GetCompose(), "    expose:", "    volumes: ['"+albums+":/albums', '/etc/localtime:/etc/localtime:ro']\n    expose:")}}})

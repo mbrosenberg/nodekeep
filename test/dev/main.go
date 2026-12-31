@@ -49,6 +49,8 @@ func run(ctx context.Context, address string) error {
 	})); err != nil {
 		return err
 	}
+	// This computer may have no space left, but the example has.
+	running.Host.SetSpace("/srv/media", 2<<40, 2<<40-340<<30)
 	fmt.Println("Nodekeep runs at", running.URL)
 	<-ctx.Done()
 	return nil

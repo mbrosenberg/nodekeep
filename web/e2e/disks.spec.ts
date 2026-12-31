@@ -18,7 +18,7 @@ test('uses a disk with what is on it, for backups too, and removes it', async ({
   await ok(page)
   await expect(form).toHaveCount(0)
   await expect(films).toContainText(/^Media/)
-  await expect(films).toContainText(/ of \d+ GB/)
+  await expect(films).toContainText('340 GB of 2.0 TB')
 
   await page.goto('/backups/target')
   await page.getByRole('radio', { name: /^A disk/ }).check()

@@ -18,7 +18,6 @@ test('moves the data of an app to another disk, and back', async ({ page }) => {
   await expect(page.getByRole('region', { name: 'Space on Media' })).toContainText(/Now.*After/)
   const steps = page.getByRole('table', { name: 'What happens' })
   await expect(steps.getByRole('row', { name: /Stop Photos, copy the rest/ })).toContainText('Photos does not answer')
-  await expect(page.getByText('There is no place for backups')).toBeVisible()
   const move = page.getByRole('button', { name: 'Move data' })
   await photos.uncheck()
   await expect(move).toBeDisabled()
@@ -51,6 +50,7 @@ test('saves the data of a disk that is about to fail', async ({ page }) => {
       json: { problems: [{ kind: 'HEALTH_PROBLEM_KIND_DISK_FAILS', title: 'The disk “Media” is about to fail', text: 'It reports 214 damaged sectors. Films and Photos keep data on it. Move the data to another disk, and replace this one.', subjects: ['media'] }] },
     }),
   )
+  let backups = false
   const gigabytes = (number: number) => String(number * 2 ** 30)
   await page.route('**/GetMoveOptions*', (route) =>
     route.fulfill({
@@ -67,7 +67,7 @@ test('saves the data of a disk that is about to fail', async ({ page }) => {
           { name: 'media', displayName: 'Media', title: 'USB disk', usedBytes: gigabytes(848), totalBytes: gigabytes(932), freeBytes: gigabytes(74), health: 'DISK_HEALTH_FAILING', bytesPerSecond: String(100 * 2 ** 20) },
           { name: 'stick', displayName: 'Stick', title: 'USB disk', blocked: 'Its file system exFAT knows neither owners nor rights, and most apps need both.' },
         ],
-        backups: true,
+        backups,
       },
     }),
   )
@@ -88,6 +88,11 @@ test('saves the data of a disk that is about to fail', async ({ page }) => {
   await expect(move).toBeEnabled()
   await expect(page.getByRole('region', { name: 'Space on Media' })).toContainText('After0 B of 932 GB')
   const steps = page.getByRole('table', { name: 'What happens' })
+  await expect(steps.getByRole('row')).toHaveCount(5)
+  await expect(page.getByText('There is no place for backups')).toBeVisible()
+  backups = true
+  await page.reload()
+  await page.getByRole('radio', { name: /^Archive/ }).check()
   await expect(steps.getByRole('row')).toHaveCount(6)
   await expect(steps.getByRole('row', { name: /Copy while the apps run/ })).toContainText('2 h 30 min')
   await expect(steps.getByRole('row', { name: /Stop both, copy the rest/ })).toContainText('Films and Photos do not answer')
