@@ -85,7 +85,7 @@ EOF
 }
 run_vm() {
   # shellcheck disable=SC2029 # The command is quoted for the shell of the machine.
-  ssh -i "$work/key" -p "$ssh_port" -o IdentitiesOnly=yes -o IdentityAgent=none \
+  timeout 8m ssh -i "$work/key" -p "$ssh_port" -o IdentitiesOnly=yes -o IdentityAgent=none \
     -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
     -o LogLevel=ERROR -o ConnectTimeout=5 -o ServerAliveInterval=15 \
     debian@127.0.0.1 "sudo bash -c $(printf '%q' "$1")"

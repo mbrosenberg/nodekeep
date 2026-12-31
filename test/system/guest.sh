@@ -74,7 +74,7 @@ page_at_home() {
   page "$@"
 }
 # Prints the health of a container, or its state if it has no health check.
-health() { docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$1"; }
+health() { timeout 20 docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$1"; }
 
 # What a host has before the installation, such as somebody who administers it over SSH.
 prepare() {
@@ -304,9 +304,9 @@ disk_missing() {
   # shellcheck disable=SC2016 # The other shell does it.
   local empty='umount /srv/media && [[ -d /srv/media && -z $(ls -A /srv/media) ]] && ! touch /srv/media/file'
   expect "The other apps run" within 180 prints running health notes
-  expect "The app on the disk stands still" within 60 prints false docker inspect --format '{{.State.Running}}' films
-  expect "Docker does not start it either" bash -c '! docker start films'
-  expect "Nobody can look into the folder" bash -c '! stat /srv/media'
+  expect "The app on the disk stands still" within 60 prints false timeout 20 docker inspect --format '{{.State.Running}}' films
+  expect "Docker does not start it either" bash -c '! timeout 60 docker start films'
+  expect "Nobody can look into the folder" bash -c '! timeout 20 stat /srv/media'
   expect "Nothing is on the disk of the system instead" unshare --mount bash -c "$empty"
 }
 
@@ -386,15 +386,25 @@ check() {
 
 # Shows what helps to understand a failure.
 diagnose() {
-  local container
+  local container process
   set +e
   systemctl --failed --no-pager
+  # What the start of the node still waits for, and where programs hang.
+  systemctl list-jobs --no-pager
+  for process in /proc/[0-9]*; do
+    if grep -q '^State:.D' "$process/status" 2>/dev/null || grep -q fuse "$process/stack" 2>/dev/null; then
+      tr '\0' ' ' <"$process/cmdline"
+      echo
+      cat "$process/stack"
+    fi
+  done
+  journalctl --no-pager --boot --unit docker --unit containerd --unit 'srv-*' --unit 'nodekeep-disk-*' --lines 60
   grep -E '^(Start-Date|Commandline|Upgrade)' /var/log/apt/history.log | cut -c 1-300 | tail -30
   journalctl --no-pager --boot --priority warning --lines 40
   journalctl --no-pager --unit nodekeep-agent --lines 40
-  docker ps --all
-  for container in $(docker ps --all --format '{{.Names}}'); do
-    if [[ $(health "$container") != healthy ]]; then docker logs --tail 40 "$container" 2>&1 | sed "s/^/$container: /"; fi
+  timeout 20 docker ps --all
+  for container in $(timeout 20 docker ps --all --format '{{.Names}}'); do
+    if [[ $(health "$container") != healthy ]]; then timeout 20 docker logs --tail 40 "$container" 2>&1 | sed "s/^/$container: /"; fi
   done
 }
 
