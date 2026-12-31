@@ -333,7 +333,7 @@ func (e *Engine) lostFolder(c *Container) string {
 	for _, volume := range c.Volumes {
 		device := e.devices[volume]
 		folders = append(folders, device)
-		if _, err := os.Stat(filepath.Join(e.Root, device)); device != "" && errors.Is(err, os.ErrNotExist) {
+		if _, err := os.Stat(filepath.Join(e.Root, device)); filepath.IsAbs(device) && errors.Is(err, os.ErrNotExist) {
 			return fmt.Sprintf("error while mounting volume '%s': failed to mount local volume: mount %s:%s, flags: 0x1000: no such file or directory", e.Folder(volume), device, e.Folder(volume))
 		}
 	}

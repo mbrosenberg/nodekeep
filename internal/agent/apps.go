@@ -353,7 +353,7 @@ func (s *service) registerApps() {
 		if err != nil {
 			return nil, err
 		}
-		return plan, s.planOldDatabase(ctx, request.GetName(), before, after, plan)
+		return plan, s.planOldDatabase(ctx, user, request.GetName(), before, after, plan)
 	})
 }
 

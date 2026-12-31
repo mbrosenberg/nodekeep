@@ -227,6 +227,11 @@ func (s *service) lookAtVolumes(look *dataLook, app string, containers []docker.
 			look.add(part)
 		}
 	}
+	for _, volume := range look.volumes { // Such as that of a database before its update.
+		if volume.Project == app && !slices.ContainsFunc(definition.Volumes, func(v apps.Volume) bool { return v.Name == volume.Name }) {
+			look.stay(app, "the volume "+volume.Name, cmp.Or(volume.Device, volume.Folder), "stays, because the app does not use it any more")
+		}
+	}
 }
 
 // gone reports whether a folder is not there, although its disk works.

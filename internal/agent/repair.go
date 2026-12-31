@@ -400,8 +400,8 @@ func (s *service) planBringBack(ctx context.Context, user store.User, plan *chan
 		} else {
 			plan.Locks, plan.Topics = append(plan.Locks, databaseLock), append(plan.Topics, nodekeepv1.Topic_TOPIC_DOCKER)
 			rest := repairChange(proto.CloneOf(repair))
-			plan.Steps = append(plan.Steps, change.Step{Title: "Remove what the update of its database has left", Do: func(ctx context.Context, _ *change.Run) error {
-				return s.removeHalfDatabase(ctx, volume)
+			plan.Steps = append(plan.Steps, change.Step{Title: "Remove what the update of its database has left", Do: func(ctx context.Context, run *change.Run) error {
+				return s.removeHalfDatabase(ctx, user.Actor(), repair.GetWorkload(), volume, run)
 			}, Guard: func(context.Context) (*nodekeepv1.Change, error) { return rest, nil }})
 		}
 	}
