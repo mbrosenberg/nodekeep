@@ -153,7 +153,8 @@ The limit makes it harder for an app that somebody has broken into to send data 
 - **What you allow can carry data away**, such as a service where everyone can store files. DNS questions can carry a little too, because names always work.
 - **Whoever owns an allowed name decides where it leads**, also to a device at home. Behind a large provider, many names share an address. With one of them, the app reaches the others there too.
 - **The app still reaches the addresses of your other apps**, like any visitor. Those without a sign-in are open to it.
-- **A container without a network of its own has no limit**, such as one with `network_mode: host`. The page names it. A privileged container can get past every limit.
+- **A container without a network of its own has no limit**, such as one with `network_mode: host`, or one that is directly in the home network with the driver `macvlan` or `ipvlan`. The page names it. A privileged container can get past every limit.
+- **What the node does for an app has no limit.** It connects to the servers of volumes with NFS or CIFS, and Docker to that of a log driver such as `syslog`, `gelf`, or `fluentd`.
 - **A network that several apps share is weaker.** They reach each other, and one that is broken into can pretend to be another one there.
 - **For a moment, less works.** While Nodekeep itself restarts, an app with names in its list cannot look up any, and a network that is new stays closed.
 
@@ -189,11 +190,19 @@ An app must not be able to take over the node. Nodekeep therefore refuses a Comp
 - has a backslash in the `driver_opts` of a volume
 - mounts a folder within another one that a container can change, if a link leads out of it
 - uses the names, networks, or containers of the platform
-- reads other files, with `include`, `extends`, `env_file`, or a secret from a file
+- names the interface of a network, with the option `com.docker.network.bridge.name`. The firewall could take it for another one, so leave the name to Docker.
+- gives a network addresses that are not private, or that the node uses itself, such as those of your home. The node would then send to the app what is for another device. Take some within `172.16.0.0/12`, or leave `subnet` out.
+- reads other files, with `include`, `extends`, `env_file`, a secret from a file, or a profile for seccomp
 - starts more than its services: another container before a service with `pre_start`, `jobs`, a program of the node with `provider`, or a model of Docker with `models`
 - has a key that this version of Nodekeep does not know, at the top of the file, in a service, or in one of its hooks. A newer Docker Compose may have one that gets past the checks. Keys that begin with `x-` are fine.
 - builds an image. Let GitHub do that: for a repository without an image, Nodekeep shows the workflow that you need.
 
 Nodekeep checks the file when you save it, and again each time it creates the containers of the app, such as for an update. It starts exactly what it has checked. If the file then means something else than what you have seen, for example because of a variable, the app does not start, and its containers stay as they are. `Restart` and `Start` use the containers as they are, without a new check. Only if a secret has changed does Nodekeep create them again.
 
-Other risks are up to you. Nodekeep warns, for example, of a privileged container, of one that can change folders of the system, and of a volume with a driver that it does not know. It also warns if one container gets a folder within a folder that another one can change.
+Other risks are up to you. Nodekeep warns, for example, of
+
+- a privileged container, or one that switches off or replaces a protection of Docker, such as AppArmor
+- a container that can change folders of the system, or read folders with passwords and keys, such as `/etc`, `/root`, and `/home/alex`. `/home/alex/media` is fine.
+- a folder within a folder that another container can change
+- a volume that the app does not make itself, or whose driver Nodekeep does not know
+- a network with a driver such as `macvlan`, which puts its containers directly into your home network

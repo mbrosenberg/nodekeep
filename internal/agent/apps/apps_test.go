@@ -2,6 +2,7 @@ package apps
 
 import (
 	"errors"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -189,7 +190,7 @@ func TestReferences(t *testing.T) {
 
 func TestDefineReadsValues(t *testing.T) {
 	data := `{"services": {"job": {"image": "a:1"}, "web": {"image": "a:1", "environment": {"P": "a$$b"}, "depends_on": {"job": {"condition": "service_completed_successfully"}}}}}`
-	d, err := define("links", []byte(data), t.TempDir(), nil, nil)
+	d, err := define("links", []byte(data), t.TempDir(), nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,6 +200,40 @@ func TestDefineReadsValues(t *testing.T) {
 	// Docker must not start a container again and again that has done its job.
 	if !d.Service("job").restart || d.Service("web").restart {
 		t.Errorf("services = %+v", d.Services)
+	}
+}
+
+// TestSubnets checks the addresses that a network of an app may have on a node with networks of its
+// own.
+func TestSubnets(t *testing.T) {
+	home := []netip.Prefix{netip.MustParsePrefix("192.168.1.10/24"), netip.MustParsePrefix("10.8.0.2/32"), netip.MustParsePrefix("fd00:9::5/64")}
+	for subnet, refused := range map[string]bool{
+		"172.28.0.0/24": false, "10.0.0.0/24": false, "192.168.2.0/24": false, "fd00:1::/64": false, "0": false, "0/24": false,
+		"1.1.1.0/24": true, "100.64.0.0/24": true, "169.254.1.0/24": true, "127.0.0.0/8": true, "0.0.0.0/0": true, "172.0.0.0/8": true, "10.0.0.0/7": true,
+		"192.168.1.0/30": true, "192.168.0.0/16": true, "192.168.1.5/24": true, "10.8.0.0/24": true,
+		"2001:db8::/64": true, "fd00:9::/80": true, "fd00::/16": true, "fe80::/64": true, "::/0": true, "::ffff:1.1.1.0/120": true, "::ffff:172.28.0.0/120": true,
+		"192.168.1.0/024": true, "home": true,
+	} {
+		for _, driver := range []string{"", "bridge", "macvlan"} {
+			data := `{"services": {"web": {"image": "a:1", "networks": {"n": null}}}, "networks": {"n": {"name": "links_n", "driver": "` + driver + `", "ipam": {"config": [{"subnet": "172.29.0.0/24"}, {"subnet": "` + subnet + `"}]}}}}`
+			d, err := define("links", []byte(data), t.TempDir(), nil, home, nil)
+			if err != nil || len(d.Services) != 1 {
+				t.Fatalf("%s: the app consists of %+v, %v", subnet, d, err)
+			}
+			if want := refused && driver != "macvlan"; want != (d.refused != nil) || want && !strings.Contains(d.refused.Error(), subnet) {
+				t.Errorf("%s with the driver %q: refused with %v, want %t", subnet, driver, d.refused, want)
+			}
+		}
+	}
+}
+
+// TestHomeNetworkWarnsOnce has two services in one network that Docker does not separate from home.
+func TestHomeNetworkWarnsOnce(t *testing.T) {
+	const data = `{"services": {"web": {"image": "a:1", "mem_limit": "1", "networks": {"n": null}}, "db": {"image": "b:1", "mem_limit": "1", "networks": {"n": null}}},
+		"networks": {"n": {"name": "links_n", "driver": "ipvlan"}, "default": {"name": "links_default"}}}`
+	d, err := define("links", []byte(data), t.TempDir(), nil, nil, nil)
+	if want := []string{"The network n uses the driver ipvlan. Its containers are directly in the home network, past the firewall, the limit of the app, and the sign-in."}; err != nil || !slices.Equal(d.Warnings, want) {
+		t.Errorf("warnings %q, %v, want %q", d.Warnings, err, want)
 	}
 }
 
@@ -262,78 +297,108 @@ func TestDefine(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, test := range map[string]struct{ service, more, refusal, warning string }{
-		"harmless":            {"image: 'a:1', mem_limit: 1m, volumes: ['data:/data', './config:/config:ro']", "volumes: {data: {}}", "", ""},
-		"Docker":              {"image: a, volumes: ['/run/docker.sock:/s:ro']", "", "control the node", ""},
-		"Docker by its link":  {"image: a, volumes: ['/var/run:/s']", "", "control the node", ""},
-		"everything":          {"image: a, volumes: ['/:/host:ro']", "", "control the node", ""},
-		"our files":           {"image: a, volumes: ['" + dir + "/keys:/keys']", "", "control the node", ""},
-		"another app's files": {"image: a, volumes: ['../photos:/photos']", "", "control the node", ""},
-		"a volume elsewhere":  {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: none, o: bind, device: /run/nodekeep}}}", "control the node", ""},
-		"OpenBao":             {"image: a, networks: [n]", "networks: {n: {external: true, name: nodekeep-secrets}}", "belongs to Nodekeep", ""},
-		"another's address":   {"image: a, networks: [n]", "networks: {n: {external: true, name: photos-web}}", "belongs to Nodekeep", ""},
-		"a name of ours":      {"image: a, networks: {n: {aliases: [Nodekeep-Server.Nodekeep.Internal]}}", "networks: {n: {}}", "belongs to Nodekeep", ""},
-		"our host name":       {"image: a, hostname: pocket-id.nodekeep.internal", "", "belongs to Nodekeep", ""},
-		"a container of ours": {"image: a, container_name: photos.nodekeep.internal", "", "belongs to Nodekeep", ""},
-		"a shared network":    {"image: 'a:1', mem_limit: 1m, networks: [n]", "networks: {n: {external: true, name: home}}", "", "the network home"},
-		"another's data":      {"image: 'a:1', mem_limit: 1m, volumes: ['data:/d']", "volumes: {data: {external: true, name: photos_data}}", "", "the data of photos"},
-		"two of them":         {"image: a, deploy: {replicas: 2}", "", "one of each", ""},
-		"a merged file":       {"image: a, <<: {env_file: /etc/shadow}", "", ".env only", ""},
-		"a file of labels":    {"image: a, label_file: /etc/passwd", "", "one file", ""},
-		"a file before":       {"image: a, pre_start: [{env_file: /etc/shadow}]", "", ".env only", ""},
-		"another container":   {"image: a, pre_start: [{command: [id], volumes: ['/run/docker.sock:/s']}]", "", "pre_start", ""},
-		"a job":               {"image: a", "jobs: {j: {image: a, triggers: {manual: true}, volumes: ['/run/docker.sock:/s']}}", "jobs", ""},
-		"a model":             {"image: a, models: [m]", "models: {m: {model: example/m}}", "models", ""},
-		"a model of no one":   {"image: 'a:1', mem_limit: 1m", "models: {m: {model: example/m}}", "", ""},
-		"a program":           {"provider: {type: sh}", "", "program of the node", ""},
-		"the socket":          {"image: a, use_api_socket: true", "", "control the node", ""},
-		"other volumes":       {"image: a, volumes_from: ['container:openbao']", "", "outside of the app", ""},
-		"another's network":   {"image: a, network_mode: 'container:traefik'", "", "outside of the app", ""},
-		"our network":         {"image: a, network_mode: nodekeep", "", "network_mode", ""},
-		"a link":              {"image: a, volumes: ['./data/link:/l']", "", "control the node", ""},
-		"an overlay":          {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: overlay, device: overlay, o: 'lowerdir=/srv:/run/nodekeep'}}}", "control the node", ""},
-		"its own file":        {"image: a, volumes: ['.:/app']", "", "its own compose.yaml", ""},
-		"its file, read only": {"image: 'a:1', mem_limit: 1m, volumes: ['.:/app:ro']", "", "", ""},
-		"a hook with power":   {"image: 'a:1', mem_limit: 1m, post_start: [{command: [sh], privileged: true}]", "", "", "privileged"},
-		"files":               {"image: a, configs: [c]", "configs: {c: {file: ./c}}", "one file", ""},
-		"a file of variables": {"image: a, env_file: other.env", "", ".env only", ""},
-		"privileged":          {"image: 'a:1', mem_limit: 1m, privileged: true", "", "", "control the node"},
-		"its own port":        {"image: 'a:1', mem_limit: 1m, ports: ['53:53/udp']", "", "", "53/udp"},
-		"a port at home":      {"image: 'a:1', mem_limit: 1m, ports: ['127.0.0.1:53:53/udp']", "", "", ""},
-		"a random port":       {"image: 'a:1', mem_limit: 1m, ports: ['8080']", "", "", "random/tcp"},
-		"a random one inside": {"image: 'a:1', mem_limit: 1m, ports: ['127.0.0.1::8080']", "", "", ""},
-		"a home folder":       {"image: 'a:1', mem_limit: 1m, volumes: ['~/photos:/p']", "", "", ""},
-		"ours from home":      {"image: a, volumes: ['~/../" + filepath.Base(dir) + "/keys:/k:ro']", "", "control the node", ""},
-		"a relative device":   {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: none, o: 'ro,bind', device: run/docker.sock}}}", "control the node", ""},
-		"a relative layer":    {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: overlay, device: overlay, o: 'lowerdir=srv:run/nodekeep'}}}", "control the node", ""},
-		"the processes":       {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: proc, device: proc}}}", "control the node", ""},
-		"the kernel":          {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: sysfs, device: sysfs, o: ro}}}", "control the node", ""},
-		"a disk":              {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: ext4, device: /dev/sda2}}}", `of the type "ext4"`, ""},
-		"a disk, read only":   {"image: a, volumes: ['data:/d:ro']", "volumes: {data: {driver_opts: {type: ext4, device: /dev/sda2, o: ro}}}", `of the type "ext4"`, ""},
-		"a relative disk":     {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: btrfs, device: dev/mmcblk0p2}}}", `of the type "btrfs"`, ""},
-		"no type":             {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: '', device: /dev/sda2}}}", "control the node", ""},
-		"another option":      {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {Type: proc}}}", "the option Type", ""},
-		"a bind of any type":  {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: nfs, o: 'addr=192.0.2.1,bind', device: run/nodekeep}}}", "control the node", ""},
-		"memory":              {"image: 'a:1', mem_limit: 1m, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: tmpfs, device: tmpfs, o: 'size=100m'}}}", "", ""},
-		"a Windows drive":     {"image: 'a:1', mem_limit: 1m, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: cifs, device: '//192.0.2.1/etc', o: 'username=alex,password=x'}}}", "", ""},
-		"a limited volume":    {"image: 'a:1', mem_limit: 1m, volumes: ['data:/d']", "volumes: {data: {driver_opts: {size: 10g}}}", "", ""},
-		"another driver":      {"image: 'a:1', mem_limit: 1m, volumes: ['data:/d']", "volumes: {data: {driver: example/driver}}", "", "The volume data uses the driver example/driver"},
-		"an escaped layer":    {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: overlay, device: overlay, o: 'lowerdir=/run/node\\keep:/srv'}}}", "backslash", ""},
-		"an escaped device":   {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: none, o: bind, device: '/run/node\\keep'}}}", "backslash", ""},
-		"back from a link":    {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: none, o: bind, device: '" + data + "/link/../" + filepath.Base(dir) + "/keys'}}}", "control the node", ""},
-		"a home of a name":    {"image: a, volumes: ['~alex/../../photos:/p']", "", "control the node", ""},
-		"a colon in a name":   {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: overlay, device: overlay, o: 'lowerdir=/srv,upperdir=" + data + "/a:b,workdir=/srv/w'}}}", "control the node", ""},
-		"a network drive":     {"image: 'a:1', mem_limit: 1m, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: nfs, device: ':/run/nodekeep', o: 'addr=192.0.2.1,rw'}}}", "", ""},
-		"containerd":          {"image: a, volumes: ['/run/containerd/containerd.sock:/s:ro']", "", "control the node", ""},
-		"another socket":      {"image: 'a:1', mem_limit: 1m, volumes: ['/run/dbus:/d:ro']", "", "", "programs of the node in /run/dbus"},
-		"rules for devices":   {"image: 'a:1', mem_limit: 1m, device_cgroup_rules: ['b 8:* rwm']", "", "", "devices of the node"},
-		"a GPU":               {"image: 'a:1', mem_limit: 1m, gpus: all", "", "", "devices of the node"},
-		"a reserved GPU":      {"image: 'a:1', mem_limit: 1m, deploy: {resources: {reservations: {devices: [{capabilities: [gpu], count: 1}]}}}", "", "", "devices of the node"},
-		"no AppArmor":         {"image: 'a:1', mem_limit: 1m, security_opt: ['apparmor:unconfined']", "", "", "switches off"},
-		"all of the kernel":   {"image: 'a:1', mem_limit: 1m, security_opt: ['no-new-privileges:true', 'systempaths=unconfined']", "", "", "switches off"},
-		"rights":              {"image: 'a:1', mem_limit: 1m, cap_add: [NET_ADMIN, CHOWN]", "", "", "NET_ADMIN"},
-		"settings of Debian":  {"image: 'a:1', mem_limit: 1m, volumes: ['/etc:/e']", "", "", "/etc"},
-		"no limit":            {"image: 'a:1'", "", "", "no memory limit"},
-		"no version":          {"image: a, mem_limit: 1m", "", "", "newest"},
+		"harmless":             {"image: 'a:1', mem_limit: 1m, volumes: ['data:/data', './config:/config:ro']", "volumes: {data: {}}", "", ""},
+		"Docker":               {"image: a, volumes: ['/run/docker.sock:/s:ro']", "", "control the node", ""},
+		"Docker by its link":   {"image: a, volumes: ['/var/run:/s']", "", "control the node", ""},
+		"everything":           {"image: a, volumes: ['/:/host:ro']", "", "control the node", ""},
+		"our files":            {"image: a, volumes: ['" + dir + "/keys:/keys']", "", "control the node", ""},
+		"another app's files":  {"image: a, volumes: ['../photos:/photos']", "", "control the node", ""},
+		"a volume elsewhere":   {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: none, o: bind, device: /run/nodekeep}}}", "control the node", ""},
+		"OpenBao":              {"image: a, networks: [n]", "networks: {n: {external: true, name: nodekeep-secrets}}", "belongs to Nodekeep", ""},
+		"another's address":    {"image: a, networks: [n]", "networks: {n: {external: true, name: photos-web}}", "belongs to Nodekeep", ""},
+		"a name of ours":       {"image: a, networks: {n: {aliases: [Nodekeep-Server.Nodekeep.Internal]}}", "networks: {n: {}}", "belongs to Nodekeep", ""},
+		"our host name":        {"image: a, hostname: pocket-id.nodekeep.internal", "", "belongs to Nodekeep", ""},
+		"a container of ours":  {"image: a, container_name: photos.nodekeep.internal", "", "belongs to Nodekeep", ""},
+		"a shared network":     {"image: 'a:1', mem_limit: 1m, networks: [n]", "networks: {n: {external: true, name: home}}", "", "the network home"},
+		"another's data":       {"image: 'a:1', mem_limit: 1m, volumes: ['data:/d']", "volumes: {data: {external: true, name: photos_data}}", "", "links-web uses the volume photos_data, which the app does not make itself"},
+		"data by its name":     {"image: 'a:1', mem_limit: 1m, volumes: ['data:/d']", "volumes: {data: {external: true, name: pihole}}", "", "links-web uses the volume pihole, which the app does not make itself"},
+		"its own data":         {"image: 'a:1', mem_limit: 1m, volumes: ['data:/d']", "volumes: {data: {external: true, name: links_data}}", "", ""},
+		"a name of its own":    {"image: 'a:1', mem_limit: 1m, volumes: ['data:/d']", "volumes: {data: {name: mydata}}", "", ""},
+		"a name of another":    {"image: 'a:1', mem_limit: 1m, volumes: ['data:/d']", "volumes: {data: {name: photos_data}}", "", "the data of photos"},
+		"two of them":          {"image: a, deploy: {replicas: 2}", "", "one of each", ""},
+		"a merged file":        {"image: a, <<: {env_file: /etc/shadow}", "", ".env only", ""},
+		"a file of labels":     {"image: a, label_file: /etc/passwd", "", "one file", ""},
+		"a file before":        {"image: a, pre_start: [{env_file: /etc/shadow}]", "", ".env only", ""},
+		"another container":    {"image: a, pre_start: [{command: [id], volumes: ['/run/docker.sock:/s']}]", "", "pre_start", ""},
+		"a job":                {"image: a", "jobs: {j: {image: a, triggers: {manual: true}, volumes: ['/run/docker.sock:/s']}}", "jobs", ""},
+		"a model":              {"image: a, models: [m]", "models: {m: {model: example/m}}", "models", ""},
+		"a model of no one":    {"image: 'a:1', mem_limit: 1m", "models: {m: {model: example/m}}", "", ""},
+		"a program":            {"provider: {type: sh}", "", "program of the node", ""},
+		"the socket":           {"image: a, use_api_socket: true", "", "control the node", ""},
+		"other volumes":        {"image: a, volumes_from: ['container:openbao']", "", "outside of the app", ""},
+		"another's network":    {"image: a, network_mode: 'container:traefik'", "", "outside of the app", ""},
+		"our network":          {"image: a, network_mode: nodekeep", "", "network_mode", ""},
+		"a link":               {"image: a, volumes: ['./data/link:/l']", "", "control the node", ""},
+		"an overlay":           {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: overlay, device: overlay, o: 'lowerdir=/srv:/run/nodekeep'}}}", "control the node", ""},
+		"its own file":         {"image: a, volumes: ['.:/app']", "", "its own compose.yaml", ""},
+		"its file, read only":  {"image: 'a:1', mem_limit: 1m, volumes: ['.:/app:ro']", "", "", ""},
+		"a hook with power":    {"image: 'a:1', mem_limit: 1m, post_start: [{command: [sh], privileged: true}]", "", "", "privileged"},
+		"files":                {"image: a, configs: [c]", "configs: {c: {file: ./c}}", "one file", ""},
+		"a file of variables":  {"image: a, env_file: other.env", "", ".env only", ""},
+		"privileged":           {"image: 'a:1', mem_limit: 1m, privileged: true", "", "", "control the node"},
+		"its own port":         {"image: 'a:1', mem_limit: 1m, ports: ['53:53/udp']", "", "", "53/udp"},
+		"a port at home":       {"image: 'a:1', mem_limit: 1m, ports: ['127.0.0.1:53:53/udp']", "", "", ""},
+		"a random port":        {"image: 'a:1', mem_limit: 1m, ports: ['8080']", "", "", "random/tcp"},
+		"a random one inside":  {"image: 'a:1', mem_limit: 1m, ports: ['127.0.0.1::8080']", "", "", ""},
+		"a home folder":        {"image: 'a:1', mem_limit: 1m, volumes: ['~/photos:/p']", "", "", ""},
+		"ours from home":       {"image: a, volumes: ['~/../" + filepath.Base(dir) + "/keys:/k:ro']", "", "control the node", ""},
+		"a relative device":    {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: none, o: 'ro,bind', device: run/docker.sock}}}", "control the node", ""},
+		"a relative layer":     {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: overlay, device: overlay, o: 'lowerdir=srv:run/nodekeep'}}}", "control the node", ""},
+		"the processes":        {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: proc, device: proc}}}", "control the node", ""},
+		"the kernel":           {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: sysfs, device: sysfs, o: ro}}}", "control the node", ""},
+		"a disk":               {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: ext4, device: /dev/sda2}}}", `of the type "ext4"`, ""},
+		"a disk, read only":    {"image: a, volumes: ['data:/d:ro']", "volumes: {data: {driver_opts: {type: ext4, device: /dev/sda2, o: ro}}}", `of the type "ext4"`, ""},
+		"a relative disk":      {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: btrfs, device: dev/mmcblk0p2}}}", `of the type "btrfs"`, ""},
+		"no type":              {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: '', device: /dev/sda2}}}", "control the node", ""},
+		"another option":       {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {Type: proc}}}", "the option Type", ""},
+		"a bind of any type":   {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: nfs, o: 'addr=192.0.2.1,bind', device: run/nodekeep}}}", "control the node", ""},
+		"memory":               {"image: 'a:1', mem_limit: 1m, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: tmpfs, device: tmpfs, o: 'size=100m'}}}", "", ""},
+		"a Windows drive":      {"image: 'a:1', mem_limit: 1m, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: cifs, device: '//192.0.2.1/etc', o: 'username=alex,password=x'}}}", "", ""},
+		"a limited volume":     {"image: 'a:1', mem_limit: 1m, volumes: ['data:/d']", "volumes: {data: {driver_opts: {size: 10g}}}", "", ""},
+		"another driver":       {"image: 'a:1', mem_limit: 1m, volumes: ['data:/d']", "volumes: {data: {driver: example/driver}}", "", "The volume data uses the driver example/driver"},
+		"an escaped layer":     {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: overlay, device: overlay, o: 'lowerdir=/run/node\\keep:/srv'}}}", "backslash", ""},
+		"an escaped device":    {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: none, o: bind, device: '/run/node\\keep'}}}", "backslash", ""},
+		"back from a link":     {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: none, o: bind, device: '" + data + "/link/../" + filepath.Base(dir) + "/keys'}}}", "control the node", ""},
+		"a home of a name":     {"image: a, volumes: ['~alex/../../photos:/p']", "", "control the node", ""},
+		"a colon in a name":    {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: overlay, device: overlay, o: 'lowerdir=/srv,upperdir=" + data + "/a:b,workdir=/srv/w'}}}", "control the node", ""},
+		"a network drive":      {"image: 'a:1', mem_limit: 1m, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: nfs, device: ':/run/nodekeep', o: 'addr=192.0.2.1,rw'}}}", "", ""},
+		"containerd":           {"image: a, volumes: ['/run/containerd/containerd.sock:/s:ro']", "", "control the node", ""},
+		"another socket":       {"image: 'a:1', mem_limit: 1m, volumes: ['/run/dbus:/d:ro']", "", "", "programs of the node in /run/dbus"},
+		"rules for devices":    {"image: 'a:1', mem_limit: 1m, device_cgroup_rules: ['b 8:* rwm']", "", "", "devices of the node"},
+		"a GPU":                {"image: 'a:1', mem_limit: 1m, gpus: all", "", "", "devices of the node"},
+		"a reserved GPU":       {"image: 'a:1', mem_limit: 1m, deploy: {resources: {reservations: {devices: [{capabilities: [gpu], count: 1}]}}}", "", "", "devices of the node"},
+		"no AppArmor":          {"image: 'a:1', mem_limit: 1m, security_opt: ['apparmor:unconfined']", "", "", "switches off"},
+		"all of the kernel":    {"image: 'a:1', mem_limit: 1m, security_opt: ['no-new-privileges:true', 'systempaths=unconfined']", "", "", "switches off"},
+		"a file of seccomp":    {"image: a, security_opt: ['seccomp=./p.json']", "", "one file", ""},
+		"another separator":    {"image: a, security_opt: ['seccomp:/etc/p.json']", "", "one file", ""},
+		"seccomp of Docker":    {"image: 'a:1', mem_limit: 1m, security_opt: ['seccomp=builtin']", "", "", ""},
+		"no seccomp":           {"image: 'a:1', mem_limit: 1m, security_opt: ['seccomp=unconfined']", "", "", "switches off or replaces"},
+		"its own AppArmor":     {"image: 'a:1', mem_limit: 1m, security_opt: ['apparmor=foo']", "", "", "switches off or replaces"},
+		"AppArmor of Docker":   {"image: 'a:1', mem_limit: 1m, security_opt: ['apparmor=docker-default', 'no-new-privileges:true']", "", "", ""},
+		"its limits":           {"image: 'a:1', mem_limit: 1m, security_opt: [writable-cgroups=true]", "", "", "switches off or replaces"},
+		"its limits, kept":     {"image: 'a:1', mem_limit: 1m, security_opt: [writable-cgroups=false]", "", "", ""},
+		"limits of the node":   {"image: 'a:1', mem_limit: 1m, cgroup: host", "", "", "not separated from the programs"},
+		"the name of a bridge": {"image: a, networks: [n]", "networks: {n: {driver_opts: {com.docker.network.bridge.name: br-home}}}", "leave out com.docker.network.bridge.name", ""},
+		"the bridge of Docker": {"image: a, networks: [n]", "networks: {n: {driver_opts: {com.docker.network.bridge.default_bridge: 'true'}}}", "leave out com.docker.network.bridge.default_bridge", ""},
+		"its own bridge":       {"image: 'a:1', mem_limit: 1m, networks: [n]", "networks: {n: {driver_opts: {com.docker.network.bridge.default_bridge: 'false', com.docker.network.driver.mtu: 1400}}}", "", ""},
+		"a public network":     {"image: a, networks: [n]", "networks: {n: {ipam: {config: [{subnet: 1.1.1.0/24}]}}}", "1.1.1.0/24", ""},
+		"a home network":       {"image: 'a:1', mem_limit: 1m, networks: [n]", "networks: {n: {driver: macvlan, driver_opts: {parent: eth0}, ipam: {config: [{subnet: 192.168.1.0/24}]}}}", "", "The network n uses the driver macvlan"},
+		"passwords":            {"image: 'a:1', mem_limit: 1m, volumes: ['/etc:/host:ro']", "", "", "links-web can read /etc on the node"},
+		"the time":             {"image: 'a:1', mem_limit: 1m, volumes: ['/etc/localtime:/etc/localtime:ro']", "", "", ""},
+		"certificates":         {"image: 'a:1', mem_limit: 1m, volumes: ['/etc/ssl/certs:/c:ro']", "", "", ""},
+		"keys of the node":     {"image: 'a:1', mem_limit: 1m, volumes: ['/etc/ssl:/c:ro']", "", "", "can read /etc/ssl on"},
+		"media at home":        {"image: 'a:1', mem_limit: 1m, volumes: ['/home/alex/media:/media']", "", "", ""},
+		"a person":             {"image: 'a:1', mem_limit: 1m, volumes: ['/home/alex:/h']", "", "", "can change /home/alex on"},
+		"all people":           {"image: 'a:1', mem_limit: 1m, volumes: ['/home:/h:ro']", "", "", "can read /home on"},
+		"keys of a person":     {"image: 'a:1', mem_limit: 1m, volumes: ['/home/alex/.ssh/id:/k:ro']", "", "", "can read /home/alex/.ssh/id on"},
+		"jobs of the node":     {"image: 'a:1', mem_limit: 1m, volumes: ['/var/spool/cron:/c']", "", "", "can change /var/spool/cron on"},
+		"jobs, read only":      {"image: 'a:1', mem_limit: 1m, volumes: ['/var/spool/cron:/c:ro']", "", "", ""},
+		"a disk with media":    {"image: 'a:1', mem_limit: 1m, volumes: ['/srv/media:/m', '/mnt/disk:/n', '/media/usb:/u', '/opt/x:/x']", "", "", ""},
+		"keys in a volume":     {"image: 'a:1', mem_limit: 1m, volumes: ['data:/d:ro']", "volumes: {data: {driver_opts: {type: none, o: bind, device: /root/keys}}}", "", "can read /root/keys on"},
+		"rights":               {"image: 'a:1', mem_limit: 1m, cap_add: [NET_ADMIN, CHOWN]", "", "", "NET_ADMIN"},
+		"settings of Debian":   {"image: 'a:1', mem_limit: 1m, volumes: ['/etc:/e']", "", "", "/etc"},
+		"no limit":             {"image: 'a:1'", "", "", "no memory limit"},
+		"no version":           {"image: a, mem_limit: 1m", "", "", "newest"},
 	} {
 		_, definition, err := a.Define(t.Context(), "links", "services: {web: {"+test.service+"}}\n"+test.more+"\n", nil)
 		if test.refusal != "" {
@@ -348,6 +413,9 @@ func TestDefine(t *testing.T) {
 		}
 		if got := strings.Join(definition.Warnings, " "); test.warning == "" && got != "" || !strings.Contains(got, test.warning) {
 			t.Errorf("%s: warnings %q, want %q", name, got, test.warning)
+		}
+		if len(definition.Warnings) > 1 {
+			t.Errorf("%s: more than one warning: %q", name, definition.Warnings)
 		}
 		if got := definition.Services[0].Container; got != "links-web" {
 			t.Errorf("%s: container %s", name, got)

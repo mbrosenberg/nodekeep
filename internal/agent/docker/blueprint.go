@@ -122,8 +122,8 @@ func (c *Client) Blueprint(ctx context.Context, container Container) (Blueprint,
 	if config.Healthcheck != nil && !reflect.DeepEqual(config.Healthcheck, image.Config.Healthcheck) {
 		b.Lost = append(b.Lost, "its health check")
 	}
-	if slices.Contains([]string{host.PidMode, host.IpcMode, host.UsernsMode}, "host") {
-		b.Lost = append(b.Lost, "that it sees the processes of the node")
+	if host.hostProcesses() {
+		b.Lost = append(b.Lost, "that it is not separated from the programs of the node")
 	}
 	if !strings.HasPrefix(config.Image, "sha256:") {
 		var named struct {
@@ -157,7 +157,7 @@ func (h hostConfig) lost() []string {
 		name string
 	}{
 		{len(h.DeviceRequests)+len(h.DeviceCgroupRules) > 0 || h.Runtime != "" && h.Runtime != "runc", "its access to devices such as a GPU"},
-		{h.unconfined(), "that it runs without a protection of Docker, such as AppArmor"},
+		{h.unconfined(), "that it switches off or replaces a protection of Docker, such as AppArmor"},
 		{h.ShmSize > 0 && h.ShmSize != defaultShmSize, "the size of its shared memory"},
 		{h.NanoCpus > 0 || h.CPUQuota > 0 || h.CpusetCpus != "", "its processor limit"},
 		{len(h.Ulimits) > 0, "its ulimits"},

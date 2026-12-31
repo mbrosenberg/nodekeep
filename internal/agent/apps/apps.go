@@ -20,6 +20,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/github"
+	"github.com/mbrosenberg/nodekeep/internal/agent/homenet"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/registry"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
@@ -230,7 +231,7 @@ func (a *Apps) describe(ctx context.Context, name, text string, values map[strin
 	if err != nil {
 		return nil, Definition{}, err
 	}
-	definition, err := define(name, data, a.Compose.Path(name), a.Platform.Protected(), nil)
+	definition, err := define(name, data, a.Compose.Path(name), a.Platform.Protected(), homenet.Local(), nil)
 	return file, definition, err
 }
 
@@ -381,7 +382,7 @@ func (a *Apps) stack(ctx context.Context, name string, app App) (stack compose.S
 // user has seen.
 func (a *Apps) checkStart(name string, seen Definition, given map[string][]string) compose.Check {
 	return func(data []byte) error {
-		definition, err := define(name, data, a.Compose.Path(name), a.Platform.Protected(), given)
+		definition, err := define(name, data, a.Compose.Path(name), a.Platform.Protected(), homenet.Local(), given)
 		if err == nil {
 			err = definition.refused
 		}

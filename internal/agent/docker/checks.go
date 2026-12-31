@@ -69,7 +69,7 @@ func (c Confinement) Checks() []Check {
 		{"Has no special rights", "Has more rights than usual: " + strings.Join(powers, ", "), len(powers) == 0, true},
 		{"Is separated from the programs of the node", "Is not separated from the programs of the node", !c.HostProcesses, true},
 		{"Uses no devices of the node", "Uses devices of the node", !c.Devices, true},
-		{"Keeps the protection that Docker gives to each container", "Switches off a protection that Docker gives to each container, so it can get control over the node", !c.Unconfined, true},
+		{"Keeps the protection that Docker gives to each container", "Switches off or replaces a protection that Docker gives to each container, so it can get control over the node", !c.Unconfined, true},
 		{"Has a network of its own", "Uses the network of the node itself", c.NetworkMode != "host", true},
 		{"Opens no port of the node", "Opens the port " + strings.Join(ports, ", ") + " of the node, past Traefik and the sign-in", len(ports) == 0, true},
 		{"Has a memory limit", "Has no memory limit, so it can take the memory of all others", c.MemoryLimited, true},

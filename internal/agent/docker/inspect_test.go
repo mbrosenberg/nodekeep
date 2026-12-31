@@ -97,7 +97,16 @@ func TestInspectPower(t *testing.T) {
 		`"DeviceRequests":[{"Count":-1,"Capabilities":[["gpu"]]}]`:  {Devices: true},
 		`"SecurityOpt":["no-new-privileges","seccomp:unconfined"]`:  {Unconfined: true, NoNewPrivileges: true},
 		`"SecurityOpt":["apparmor=unconfined"]`:                     {Unconfined: true},
-		`"SecurityOpt":["label=disable"],"MaskedPaths":["/proc/x"]`: {},
+		`"SecurityOpt":["label=disable"],"MaskedPaths":["/proc/x"]`: {Unconfined: true},
+		`"SecurityOpt":["apparmor=mine"]`:                           {Unconfined: true},
+		`"SecurityOpt":["writable-cgroups"]`:                        {Unconfined: true},
+		`"SecurityOpt":["future=1"]`:                                {Unconfined: true},
+		`"SecurityOpt":["apparmor=docker-default","seccomp=builtin","writable-cgroups=false","no-new-privileges=false"]`: {},
+		`"CgroupnsMode":"host"`:    {HostProcesses: true},
+		`"CgroupnsMode":"private"`: {},
+		// The engine adds this option itself.
+		`"Privileged":true,"SecurityOpt":["label=disable"]`: {Privileged: true},
+		`"PidMode":"host","SecurityOpt":["label=disable"]`:  {HostProcesses: true},
 		`"MaskedPaths":[]`:   {Unconfined: true},
 		`"MaskedPaths":null`: {},
 	} {
@@ -127,7 +136,7 @@ func TestInspectConfinement(t *testing.T) {
 
 	want := Confinement{
 		User: "1000:1000", ReadonlyRootfs: true, CapDrop: []string{"ALL"}, CapAdd: []string{"CHOWN", "NET_BIND_SERVICE"},
-		NoNewPrivileges: true, NetworkMode: "platform",
+		NoNewPrivileges: true, NetworkMode: "platform", Unconfined: true,
 		Published: []PublishedPort{
 			{HostPort: 53, Port: 53, Protocol: "udp"},
 			{HostIP: "127.0.0.1", HostPort: 8102, Port: 8080, Protocol: "tcp"},

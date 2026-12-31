@@ -66,7 +66,7 @@ No container has the socket of Docker. Traefik reads its routes from files. The 
 
 An app is a Compose file with a name. The agent keeps every version of it, writes it as it is, and puts what it adds into a second file next to it: the names of the containers, their networks, and the secrets.
 
-A Compose file cannot take over the node: the agent refuses the socket of Docker, the networks and the names of the platform, files outside of the app, and everything else that would get past its checks. Traefik finds each container under a name that no Compose file can use, so an app cannot take the place of another one either. What is only unwise, such as a container that runs as root, is a warning.
+A Compose file cannot take over the node: the agent refuses the socket of Docker, the networks and the names of the platform, files outside of the app, addresses that belong to other devices, keys that it does not know, and everything else that would get past its checks. Traefik finds each container under a name that no Compose file can use, so an app cannot take the place of another one either. What is only unwise, such as a container that runs as root, is a warning.
 
 Each time the agent creates the containers of an app, it lets Docker Compose put both files and all values together once. It checks the result, and gives Docker Compose this result to start, not the files. So the values cannot turn a harmless file into another one after the check.
 
