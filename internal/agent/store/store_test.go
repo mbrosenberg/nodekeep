@@ -266,6 +266,20 @@ func TestDocuments(t *testing.T) {
 		t.Errorf("Documents() = %+v, %v", list, err)
 	}
 	save("", true, 3)
+	for number, want := range []string{"one", "two", ""} {
+		version, err := scanDocument(store.db.QueryRowContext(ctx, `SELECT `+documentColumns+` FROM documents WHERE version = ?`, number+1).Scan)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if document, err := store.DocumentAt(ctx, "app", "photos", version.CreatedAt); document.Content != want || errors.Is(err, ErrNotFound) != (want == "") {
+			t.Errorf("at %s = %+v, %v", version.CreatedAt, document, err)
+		}
+		if number == 0 {
+			if _, err := store.DocumentAt(ctx, "app", "photos", version.CreatedAt.Add(-time.Microsecond)); !errors.Is(err, ErrNotFound) {
+				t.Errorf("before the first version = %v", err)
+			}
+		}
+	}
 	if _, err := store.Document(ctx, "app", "photos", 0); !errors.Is(err, ErrNotFound) {
 		t.Errorf("Document() after its removal = %v", err)
 	}

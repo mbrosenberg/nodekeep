@@ -70,6 +70,20 @@ func (s *Store) Document(ctx context.Context, kind, name string, version int) (D
 	return document, nil
 }
 
+// DocumentAt returns the version of a document that was the latest one at a moment. It returns
+// ErrNotFound if there was none.
+func (s *Store) DocumentAt(ctx context.Context, kind, name string, at time.Time) (Document, error) {
+	var version int
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM documents WHERE kind = ? AND name = ? AND created_at <= ?`, kind, name, at.UnixMicro()).Scan(&version)
+	if err != nil {
+		return Document{}, fmt.Errorf("read document: %w", err)
+	}
+	if version == 0 {
+		return Document{}, ErrNotFound
+	}
+	return s.Document(ctx, kind, name, version)
+}
+
 // Removed reports whether there was a document that somebody has removed.
 func (s *Store) Removed(ctx context.Context, kind, name string) (bool, error) {
 	var removed bool

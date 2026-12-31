@@ -41,6 +41,30 @@ func TestPlacement(t *testing.T) {
 	}
 }
 
+// TestLeads checks where the data is that was at a path at an earlier moment.
+func TestLeads(t *testing.T) {
+	var home Placement
+	first := home.With("", "/srv/films", "/srv/films-2")
+	second := home.With("", "/srv/films", "/srv/archive/films")
+	for _, test := range []struct {
+		path        string
+		before, now Placement
+		want        string
+	}{
+		{"/srv/films/a", home, home, "/srv/films/a"},
+		{"/srv/films/a", home, first, "/srv/films-2/a"},
+		{"/srv/films-2/a", first, second, "/srv/archive/films/a"},
+		{"/srv/archive/films/a", second, home, "/srv/films/a"},
+		{"/srv/films-2/a", first, first, "/srv/films-2/a"},
+		{"/srv/films/a", first, second, "/srv/films/a"}, // The app had gone from there before.
+		{"/srv/notes/a", home, first, "/srv/notes/a"},
+	} {
+		if got := test.before.Leads(test.path, test.now); got != test.want {
+			t.Errorf("%s leads to %s, want %s", test.path, got, test.want)
+		}
+	}
+}
+
 // TestPlacementWithinAnother moves a folder out of one that has moved, and back into it.
 func TestPlacementWithinAnother(t *testing.T) {
 	outer := Placement{}.With("", "/srv/albums", "/srv/films/albums")

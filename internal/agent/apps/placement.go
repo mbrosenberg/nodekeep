@@ -4,9 +4,11 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
@@ -57,6 +59,16 @@ func along(folder string, others map[string]string) string {
 	return others[best] + folder[len(best):]
 }
 
+// Leads returns where the data is now that was at a path of the node. That is the path itself if
+// the app had nothing there, or still has it there.
+func (p Placement) Leads(path string, now Placement) string {
+	named := p.Named(path)
+	if p.Now(named) != path {
+		return path
+	}
+	return now.Now(named)
+}
+
 // On reports whether something is in a folder of the node because of the placement.
 func (p Placement) On(folder string) bool { return !p.Without(folder).Equal(p) }
 
@@ -93,6 +105,18 @@ func (p Placement) With(volume, folder, place string) Placement {
 func (a *Apps) Placement(ctx context.Context, name string) (Placement, error) {
 	placement, _, err := store.Optional[Placement](ctx, a.Store, kindPlacement, name)
 	return placement, err
+}
+
+// PlacementAt returns where the data of an app was at a moment.
+func (a *Apps) PlacementAt(ctx context.Context, name string, at time.Time) (Placement, error) {
+	document, err := a.Store.DocumentAt(ctx, kindPlacement, name, at)
+	if errors.Is(err, store.ErrNotFound) {
+		return Placement{}, nil
+	}
+	if err != nil {
+		return Placement{}, err
+	}
+	return store.Decode[Placement](document)
 }
 
 // Placements returns those of all apps by name.
