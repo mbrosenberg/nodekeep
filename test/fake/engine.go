@@ -264,10 +264,15 @@ func (e *Engine) Paused(name string) bool {
 }
 
 // up starts the containers of a project, like Docker Compose does: only those that have
-// changed are new.
-func (e *Engine) up(project string, wanted []*Container, only []string, log func(string)) error {
+// changed are new. The containers of inactive services stay as they are.
+func (e *Engine) up(project string, wanted []*Container, inactive, only []string, log func(string)) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	for _, name := range only {
+		if !slices.ContainsFunc(wanted, func(c *Container) bool { return c.Service == name }) {
+			return fmt.Errorf("no such service: %s", name)
+		}
+	}
 	for _, c := range wanted {
 		if len(only) > 0 && !slices.Contains(only, c.Service) {
 			continue
@@ -307,7 +312,7 @@ func (e *Engine) up(project string, wanted []*Container, only []string, log func
 		log("Container " + c.Name + " Started")
 	}
 	e.Containers = slices.DeleteFunc(e.Containers, func(c *Container) bool {
-		return c.Project == project && !slices.ContainsFunc(wanted, func(w *Container) bool { return w.Name == c.Name })
+		return c.Project == project && !slices.Contains(inactive, c.Service) && !slices.ContainsFunc(wanted, func(w *Container) bool { return w.Name == c.Name })
 	})
 	return nil
 }
@@ -705,6 +710,7 @@ func (e *Engine) container(w http.ResponseWriter, r *http.Request, c *Container,
 			c.Running, c.stopped = false, time.Now()
 			c.log("Shutting down")
 		} else {
+			c.id = c.ID() // A start does not change it.
 			c.start()
 		}
 		w.WriteHeader(http.StatusNoContent)

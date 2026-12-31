@@ -359,6 +359,15 @@ func (s *service) renewStep(ctx context.Context, w workload, plan *change.Plan) 
 	if err != nil {
 		return nil, err
 	}
+	definition, err := s.Apps.Definition(ctx, w.name, app)
+	if err != nil {
+		return nil, err
+	}
+	// Somebody can have made one of a profile without Nodekeep, and Compose does not start it here.
+	w.containers = slices.DeleteFunc(slices.Clone(w.containers), func(c docker.Container) bool { return definition.Service(c.Service) == nil })
+	if !slices.ContainsFunc(w.containers, func(c docker.Container) bool { return slices.Contains(outdated, c.Name) }) {
+		return nil, nil
+	}
 	var names, services []string
 	for _, container := range w.containers {
 		// Compose cannot let a paused one go on, but it can replace it.

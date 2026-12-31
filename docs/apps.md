@@ -192,6 +192,6 @@ An app must not be able to take over the node. Nodekeep therefore refuses a Comp
 - reads other files, with `include`, `extends`, `env_file`, or a secret from a file
 - builds an image. Let GitHub do that: for a repository without an image, Nodekeep shows the workflow that you need.
 
-Nodekeep checks the file when you save it, and again each time it starts the app. It starts exactly what it has checked. If the file then means something else than what you have seen, for example because of a variable, the app does not start, and its containers stay as they are.
+Nodekeep checks the file when you save it, and again each time it creates the containers of the app, such as for an update. It starts exactly what it has checked. If the file then means something else than what you have seen, for example because of a variable, the app does not start, and its containers stay as they are. `Restart` and `Start` use the containers as they are, without a new check. Only if a secret has changed does Nodekeep create them again.
 
 Other risks are up to you. Nodekeep warns, for example, of a privileged container, of one that can change folders of the system, and of a volume with a driver that it does not know. It also warns if one container gets a folder within a folder that another one can change.

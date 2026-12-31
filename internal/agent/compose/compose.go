@@ -18,6 +18,8 @@ import (
 	"strings"
 	"time"
 
+	"go.yaml.in/yaml/v3"
+
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/registry"
@@ -113,20 +115,31 @@ func (c *Compose) Pull(ctx context.Context, stack Stack, check Check, log func(s
 }
 
 // run calls Compose for a stack. After a check, Compose does not get the files of the stack, but
-// only what the check has seen: a second look at them could give something else.
+// only what the check has seen: a second look at them could give something else. All that comes on
+// top are the names of the services that do not start.
 func (c *Compose) run(ctx context.Context, stack Stack, check Check, log func(string), args ...string) error {
 	return c.withFiles(ctx, stack, func(env []string) error {
 		if check == nil {
 			return c.stream(ctx, stack, env, log, args...)
 		}
 		data, err := c.config(ctx, c.Path(stack.Name), stack, env)
-		if err == nil {
-			data, err = readable(data)
-		}
-		if err == nil {
-			err = check(data)
-		}
 		if err != nil {
+			return err
+		}
+		project, err := readable(data)
+		if err != nil {
+			return err
+		}
+		if data, err = encode(project); err != nil {
+			return err
+		}
+		if err := check(data); err != nil {
+			return err
+		}
+		if err := nameInactive(project, stack); err != nil {
+			return err
+		}
+		if data, err = encode(project); err != nil {
 			return err
 		}
 		// An app may have the name "backup", and backup.json belongs to the backups.
@@ -268,18 +281,18 @@ func (c *Compose) config(ctx context.Context, dir string, stack Stack, env []str
 	return data, nil
 }
 
-// special are the characters that JSON has as they are, but that YAML changes or refuses.
-var special = regexp.MustCompile(`[\x{7f}-\x{9f}\x{feff}\x{fffe}\x{ffff}]`)
-
 // readable changes an answer of Compose so that it means the same if Compose reads it as a file.
-func readable(data []byte) ([]byte, error) {
+func readable(data []byte) (map[string]any, error) {
 	var file any
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
 	if err := decoder.Decode(&file); err != nil {
 		return nil, fault.New("Docker Compose did not answer properly")
 	}
-	project, _ := restoreKeys(file).(map[string]any)
+	project, ok := restoreKeys(file).(map[string]any)
+	if !ok {
+		return nil, fault.New("Docker Compose did not answer properly")
+	}
 	services, _ := project["services"].(map[string]any)
 	for _, service := range services {
 		options, _ := service.(map[string]any)
@@ -288,7 +301,50 @@ func readable(data []byte) ([]byte, error) {
 		if placement, ok := deploy["placement"].(map[string]any); ok && len(placement) == 0 {
 			delete(deploy, "placement")
 		}
+		// Compose writes "Path" for a device here, but reads "path" only.
+		limits, _ := options["blkio_config"].(map[string]any)
+		for _, limit := range limits {
+			devices, _ := limit.([]any)
+			for _, device := range devices {
+				fields, _ := device.(map[string]any)
+				for _, name := range slices.Collect(maps.Keys(fields)) {
+					value := fields[name]
+					delete(fields, name)
+					fields[strings.ToLower(name)] = value
+				}
+			}
+		}
 	}
+	return project, nil
+}
+
+// nameInactive adds the services to a project that Compose has left out, because they belong to a
+// profile and none is active. Compose must know their names: another service may name one that it
+// can do without, and their containers would be removed as leftovers. There is no image, so Compose
+// refuses to start such a service even if somebody asks for it.
+func nameInactive(project map[string]any, stack Stack) error {
+	var file struct{ Services map[string]yaml.Node }
+	if err := yaml.Unmarshal([]byte(stack.Files[FileName]), &file); err != nil {
+		return err
+	}
+	services, ok := project["services"].(map[string]any)
+	if !ok {
+		services = map[string]any{}
+		project["services"] = services
+	}
+	for name := range file.Services {
+		if _, ok := services[name]; !ok {
+			services[name] = map[string]any{"profiles": []string{"inactive"}}
+		}
+	}
+	return nil
+}
+
+// special are the characters that JSON has as they are, but that YAML changes or refuses.
+var special = regexp.MustCompile(`[\x{7f}-\x{9f}\x{feff}\x{fffe}\x{ffff}]`)
+
+// encode returns a project as a file for Compose.
+func encode(project map[string]any) ([]byte, error) {
 	data, err := json.Marshal(project)
 	return special.ReplaceAllFunc(data, func(character []byte) []byte {
 		return fmt.Appendf(nil, `\u%04x`, []rune(string(character))[0])

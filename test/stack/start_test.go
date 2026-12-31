@@ -12,6 +12,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
 	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
+	"github.com/mbrosenberg/nodekeep/test/fake"
 )
 
 func editApp(name, compose string) *nodekeepv1.Change {
@@ -122,6 +123,37 @@ secrets: {key: {environment: KEY}}
 	_, lines := b.apply(editApp("recipes", file+"# mine\n"))
 	if log := strings.Join(lines, "\n"); !strings.Contains(log, "recipes-web Running") || !strings.Contains(log, "recipes-worker Running") || strings.Contains(log, "Recreated") {
 		t.Errorf("the containers did not stay:\n%s", log)
+	}
+}
+
+// TestStartWithProfile has an app with a database that it can do without. Nodekeep does not start it,
+// but somebody has.
+func TestStartWithProfile(t *testing.T) {
+	s, b := admin(t)
+	const file = `services:
+  web:
+    image: ghcr.io/example/recipes:1.9.2
+    mem_limit: 256m
+    depends_on: {db: {condition: service_started, required: false}}
+    blkio_config: {device_read_bps: [{path: /dev/sda, rate: 12mb}]}
+  db: {image: 'postgres:18.1', profiles: [db]}
+`
+	b.must(editApp("recipes", file))
+	if web := s.Engine.Find("recipes-web"); web == nil || !web.Running || s.Engine.Find("recipes-db") != nil {
+		t.Fatalf("the container is %+v", web)
+	}
+	s.Engine.Containers = append(s.Engine.Containers, &fake.Container{Name: "recipes-db", Image: "postgres:18.1", Project: "recipes", Service: "db", Running: true})
+	b.must(editApp("recipes", file+"# mine\n"))
+	if !s.Engine.Runs("recipes-db") {
+		t.Error("the update stops the database")
+	}
+
+	// The container of the app needs new settings then, but Compose cannot start the other one.
+	b.must(stop("recipes", ""))
+	b.must(setOutgoing("recipes", only, &nodekeepv1.Destination{To: "api.example.com"}))
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_Start{Start: &nodekeepv1.WorkloadTarget{Workload: "recipes"}}})
+	if !s.Engine.Runs("recipes-web") || !s.Engine.Runs("recipes-db") || s.dns(t, "recipes") == "" {
+		t.Error("the start leaves something out")
 	}
 }
 

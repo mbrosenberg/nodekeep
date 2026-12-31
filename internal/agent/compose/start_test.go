@@ -3,6 +3,7 @@ package compose
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -71,7 +72,7 @@ services:
     secrets: [s, {source: s, target: other, mode: 0440, uid: "1000"}]
     configs: [{source: c, target: /etc/c, mode: 0444}, d]
     networks: {default: {aliases: [w]}, back: {ipv4_address: 172.30.0.5, gw_priority: 2, driver_opts: {a: b}}, home: }
-    depends_on: {db: {condition: service_healthy, restart: true, required: false}, base: {condition: service_started}}
+    depends_on: {db: {condition: service_healthy, restart: true, required: false}, base: {condition: service_started}, job: {condition: service_started, required: false}}
     deploy: {resources: {limits: {cpus: "0.5", memory: 256M, pids: 20}, reservations: {devices: [{capabilities: [gpu], device_ids: ["0"]}]}}}
     ulimits: {nofile: {soft: 1000, hard: 2000}, nproc: 100}
     sysctls: {net.core.somaxconn: 1024}
@@ -87,6 +88,7 @@ services:
     devices: ["/dev/null:/dev/x:r"]
     logging: {driver: json-file, options: {max-size: "10m"}}
     post_start: [{command: "echo $$x"}]
+    blkio_config: {weight: 300, weight_device: [{path: /dev/sda, weight: 400}], device_read_bps: [{path: /dev/sda, rate: 12mb}], device_write_iops: [{path: /dev/sda, rate: 30}]}
     build: .
   db:
     image: "postgres:18.1"
@@ -211,5 +213,54 @@ func TestStartOfWhatWasChecked(t *testing.T) {
 		if _, err := os.Lstat(link); err == nil {
 			t.Errorf("%s: .env is still there", name)
 		}
+	}
+}
+
+// TestStartNamesInactive checks that Compose still knows the services of profiles, but can start
+// none of them. It would remove the containers of a service that it does not know.
+func TestStartNamesInactive(t *testing.T) {
+	if exec.Command("docker", "compose", "version").Run() != nil {
+		t.Skip("Docker Compose is not installed")
+	}
+	const file = `
+x-tools: &tools {admin: {image: 'c:1', profiles: [tools], volumes: ['/srv:/srv']}}
+services:
+  <<: *tools
+  web: {image: 'a:1', depends_on: {db: {condition: service_started, required: false}}}
+  db: {image: 'b:1', profiles: [db]}
+`
+	c := newCompose(t)
+	var started map[string]any
+	c.Runner = starter{func(run command.Command) error {
+		path := run.Args[slices.Index(run.Args, "--file")+1]
+		data, err := os.ReadFile(path)
+		var project struct{ Services map[string]any }
+		if err := errors.Join(err, json.Unmarshal(data, &project)); err != nil {
+			return err
+		}
+		started = project.Services
+		// Compose stops before it asks Docker, which does not run here.
+		run.Args = []string{"docker", "--host", "tcp://127.0.0.1:1", "compose", "--project-name", "photos", "--file", path, "up", "--detach", "--no-deps", "db"}
+		if err := (command.Host{}).Stream(t.Context(), run, func(string) {}); err == nil || !strings.Contains(err.Error(), "image") {
+			t.Errorf("the start of an inactive service: %v", err)
+		}
+		return nil
+	}}
+	check := func(data []byte) error {
+		if strings.Contains(string(data), `"inactive"`) || strings.Contains(string(data), "b:1") {
+			t.Errorf("the check gets\n%s", data)
+		}
+		return nil
+	}
+	if err := c.Up(t.Context(), Stack{Name: "photos", Files: map[string]string{FileName: file}}, check, func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"admin", "db"} {
+		if service, _ := started[name].(map[string]any); len(service) != 1 || service["profiles"] == nil {
+			t.Errorf("%s = %v", name, started[name])
+		}
+	}
+	if web, _ := started["web"].(map[string]any); len(started) != 3 || web["profiles"] != nil {
+		t.Errorf("the services are %v", started)
 	}
 }
