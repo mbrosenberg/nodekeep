@@ -305,7 +305,7 @@ An app from GitHub has a copy of the Compose file in its repository. Once a day,
 
 ## Use another disk
 
-Files that are too large for the disk of the system can be on [a disk that Nodekeep has put into use](install.md#add-a-disk). Name a folder of it in `compose.yaml`:
+Files that are too large for the disk of the system can be on [a disk that Nodekeep has put into use](install.md#add-a-disk). An app that you have already gets there with [`Move data`](install.md#move-data-to-another-disk), without a change of `compose.yaml`. For a new app, name a folder of the disk:
 
 ```yaml
 services:

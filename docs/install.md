@@ -94,6 +94,8 @@ The page of an app shows its last backup, and whether a test could restore it. T
 
 If the power fails in the middle of that, Nodekeep brings back the data of before when the node runs again, and starts the app. If the disk with the backups is not there, the app stays stopped and says so. Connect the disk, and press `Try again`, or wait: Nodekeep tries it again by itself.
 
+A backup does not depend on the disk on which an app has its data. If you have [moved the data](#move-data-to-another-disk) since then, `Restore` brings the files to where the app has them now. On a new node without that disk, they are where `compose.yaml` says.
+
 Of PostgreSQL, MariaDB, and MySQL, a backup also has a file with everything as SQL. You need it only to take the data to another server: download it, and read it into a database there with the tools of that database. Nodekeep restores the files of the database, and does not read this one. For a newer major version of PostgreSQL, you do not need it either: [Nodekeep moves the data](apps.md#a-newer-major-version-of-a-database).
 
 If you want nobody who breaks into the node to be able to delete the backups, use a [REST server of restic](https://github.com/restic/rest-server) with `--append-only`. It keeps all backups, so make space there from time to time.
@@ -173,7 +175,7 @@ A log begins with its last lines. `Find in the log` looks through everything tha
 
 ## Look after the node
 
-Under Nodes, you change its name, time zone, and address, add keys for SSH, restart its services, read its log, see the health of its disks, and make space. The Overview says what is wrong with the node: a disk that is about to fail or nearly full, heat, too little memory, a weak power supply, or a service that has failed. If a disk is about to fail, make a backup first, and then replace it. The page Storage shows its serial number, which is printed on it too. Restart and shut it down there too. Only the power button brings it back after `Shut down`.
+Under Nodes, you change its name, time zone, and address, add keys for SSH, restart its services, read its log, see the health of its disks, and make space. The Overview says what is wrong with the node: a disk that is about to fail or nearly full, heat, too little memory, a weak power supply, or a service that has failed. If a disk is about to fail, [move its data](#move-data-to-another-disk) to another one, or make a backup if it is the disk of the system. Then replace it. The page Storage shows its serial number, which is printed on it too. Restart and shut it down there too. Only the power button brings it back after `Shut down`.
 
 ### Terminal
 
@@ -203,9 +205,31 @@ If the node cannot mount a disk although it is connected, its file system is dam
 
 **To replace a disk** that is gone for good, connect a new one, choose `Use disk`, and give it the name of the missing one. The apps stay stopped, so that none of them takes its files for deleted. Restore their backups. If you have copied the files to the new disk yourself, start the apps instead.
 
-`Remove` takes a disk out of use, once no app and no backup needs it. Its files stay on it. Remove a disk before you disconnect it.
+`Remove` takes a disk out of use, once no app and no backup needs it. Until then, the list offers `Move data`. Its files stay on it. Remove a disk before you disconnect it.
 
 If a USB disk does not appear at all, look under **Security → Hardening** for `No USB disks`. This rule keeps them out.
+
+## Move data to another disk
+
+Under **Nodes → Storage**, `Move data` brings the data of apps from one disk to another. Choose the apps and a disk in use, or the disk of the system. The page says how much it is, how long it takes, and when the apps do not answer.
+
+All volumes of an app move, and the folders below `/srv` that only this app uses. The page names what stays, and why. You do not have to change `compose.yaml`: Nodekeep remembers where the data is. The page Storage shows it.
+
+1. Nodekeep checks the space. It leaves some of it free for everything else on the disk.
+2. It backs up the apps, if there is a place for backups.
+3. It copies the data while the apps run. This can take hours for a large disk, and there is no limit.
+4. It stops the apps, copies what has changed meanwhile, and compares every file with its original.
+5. It starts the apps with the data in the new place. If one of them does not work there, all of them go back to the old place.
+
+The old copy stays for 7 days, and then goes away by itself. `Clean up` removes it earlier.
+
+**`Undo`** brings the data back, together with everything that the apps have written since then. With the old copy, only what has changed has to be copied. If the new disk is gone, there is nothing to copy from. The undo then goes on with the old copy, and says from when it is. Nodekeep asks before.
+
+**If the power fails** meanwhile, the apps start with the data in the old place or in the new one, and never with half of it.
+
+**If the disk is about to fail**, it may not be able to read some files. Nodekeep names them, and moves nothing. Delete them, or restore them from a backup, and move the data again.
+
+A folder that moves gets another path. If another program on the node uses it, such as a file share, give the new path to that program. The run names it.
 
 ## If something does not work
 

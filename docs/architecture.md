@@ -383,6 +383,19 @@ The node checks a file system before it mounts it. This can take longer than a s
 
 **Backups on a disk in use** must not be in a folder that an app can write to. Whoever takes over the app could delete them. The agent refuses such a place, and such an app. For a folder that is on no disk in use, it only warns.
 
+### Moved data
+
+An app keeps its `compose.yaml` when its data goes to another disk. A document of its own says where each volume and each folder is, and the agent adds that to what it gives to Docker Compose, see [`placement.go`](../internal/agent/apps/placement.go). Everything that asks for the files of an app takes this into account: backups, restorations, sizes, and the check whether a disk is missing.
+
+Docker cannot move a volume or change its options. So the agent removes it, after its files are safe, and makes a volume with the same name that leads to a folder, such as `/srv/media/nodekeep-volumes/photos_data`. It makes it through the API of Docker, because Docker Compose would want to make a volume anew whose options have changed. If the folder does not exist, for example because the disk is missing, Docker does not start the container.
+
+- **The copy** is made by the agent itself, see the package [`mirror`](../internal/agent/mirror/mirror.go). It keeps owners, rights, times, links, hard links, ACLs, extended attributes, and the holes of sparse files. It reads with the lowest priority while the app runs, and once more when the app stands still. A file that has kept its size and its time, but was changed in the meantime, is compared byte by byte.
+- **The comparison** looks at everything about each file while the app stands still, and reads all files that have changed since the copy began. The copy is on the disk before the apps switch to it.
+- **The switch** is one entry in the database. Before it, an interrupted run leads back to the old place, and the copy is deleted. After it, the next start of the agent goes on to the new place. Docker may have started the old containers by then, so the agent copies what they have written first. If the new disk is gone, the repair waits, and `Start` goes on with the old data after a question.
+- **The old copy** is moved aside on its file system, into `nodekeep-volumes/.old`. The agent deletes it after 7 days. What an undo leaves behind on a disk that was missing can be the only copy of something, so only the user deletes it.
+- **What stays**: volumes that others use too, or that are older than the app; folders that are not below `/srv`, that others use too, or that have backups or another disk in them; single files; and what a link leads to.
+- **No fixed limit** ends a copy or a backup. A copy ends if the disk is nearly full, and a backup if nothing has moved for 12 hours.
+
 How much space an app takes is what is in its volumes and folders. A folder that several apps see counts for the one that writes to it. The agent measures this at most every 10 minutes, with the lowest priority.
 
 ## Files
@@ -412,6 +425,7 @@ The search of the web interface runs in the browser, on the same lists that the 
 | `/var/lib/nodekeep/stacks` | The files of each service and app, as Docker Compose uses them |
 | `/var/lib/nodekeep/data` | The data of the services |
 | `/var/lib/nodekeep/copies` | What a changed file of a disk or an app was before, and the packages and settings from before a patch or a fix, for 30 days |
+| `nodekeep-volumes` on each disk with moved data | Volumes that have moved there. `.old` has the copies from before a move, for 7 days. |
 | `/var/lib/nodekeep/update` | The programs and the database from before, during an update of Nodekeep |
 | `/var/lib/nodekeep/terminal` | The recordings of the terminal of the node |
 | `/var/lib/nodekeep/load.jsonl` | How busy the node and its containers were in the last 30 days. The agent writes averages over ten minutes, once an hour. |
