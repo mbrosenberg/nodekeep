@@ -2,6 +2,7 @@ package text
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -54,5 +55,28 @@ func TestMergeRepeatedLines(t *testing.T) {
 	got, conflicts := Merge(service, "  web:\n    mem_limit: 1g\n  cache:\n    mem_limit: 1g\n  db:\n    mem_limit: 1g\n", "  web:\n    mem_limit: 1g\n  db:\n    mem_limit: 2g\n")
 	if want := "  web:\n    mem_limit: 1g\n  cache:\n    mem_limit: 1g\n  db:\n    mem_limit: 2g\n"; got != want || conflicts != nil {
 		t.Errorf("Merge() = %q, %q", got, conflicts)
+	}
+}
+
+func TestCompare(t *testing.T) {
+	number := func(line string, times int) string { return strings.Repeat(line+"\n", times) }
+	for name, test := range map[string]struct {
+		before, after string
+		want          []Line
+		changed       int
+	}{
+		"the same":     {"a\nb\n", "a\r\nb", nil, 0},
+		"one line":     {"a\nb\nc\nd\ne\n", "a\nb\nx\nd\ne\n", []Line{{2, 2, "b"}, {3, 0, "c"}, {0, 3, "x"}, {4, 4, "d"}}, 2},
+		"at the end":   {"a\nb\n", "a\nb\n\nc\n", []Line{{2, 2, "b"}, {0, 3, ""}, {0, 4, "c"}}, 2},
+		"at the start": {"a\nb\nc\n", "b\nc\n", []Line{{1, 0, "a"}, {2, 1, "b"}}, 1},
+		"two places":   {"a\nb\nc\nd\ne\nf\ng\n", "x\nb\nc\nd\ne\nf\n", []Line{{1, 0, "a"}, {0, 1, "x"}, {2, 2, "b"}, {6, 6, "f"}, {7, 0, "g"}}, 3},
+		"near places":  {"a\nb\nc\n", "x\nb\ny\n", []Line{{1, 0, "a"}, {0, 1, "x"}, {2, 2, "b"}, {3, 0, "c"}, {0, 3, "y"}}, 4},
+	} {
+		if got, changed := Compare(test.before, test.after, 1); !slices.Equal(got, test.want) || changed != test.changed {
+			t.Errorf("%s: Compare() = %v, %d", name, got, changed)
+		}
+	}
+	if got, changed := Compare(number("a", 30_000), number("b", 30_000), 3); len(got) != 60_000 || changed != 60_000 {
+		t.Errorf("Compare() of long texts = %d lines, %d changed", len(got), changed)
 	}
 }

@@ -14,6 +14,63 @@ func Diff(before, after string) []string { return diff(lines(before), lines(afte
 // Same reports whether two texts have the same lines for Diff, which takes far less time.
 func Same(a, b string) bool { return slices.Equal(lines(a), lines(b)) }
 
+// Line is a line of two texts, with its number in each. A number is zero if that text does not have
+// the line.
+type Line struct {
+	Before, After int
+	Text          string
+}
+
+// Compare returns the lines that differ between two texts, and as many around them as context says.
+// changed is how many of them differ. An end of a line in another style is no difference.
+func Compare(before, after string, context int) (list []Line, changed int) {
+	a, b := split(before), split(after)
+	start, enda, endb := 0, len(a), len(b)
+	for start < enda && start < endb && a[start] == b[start] {
+		start++
+	}
+	for enda > start && endb > start && a[enda-1] == b[endb-1] {
+		enda, endb = enda-1, endb-1
+	}
+	var same []int
+	if (enda-start)*(endb-start) <= maxDiffLines*maxDiffLines {
+		same = matches(a[start:enda], b[start:endb])
+	} // If it is longer, all of it counts as different.
+	all := make([]Line, 0, len(a)+endb-start)
+	for i := range start {
+		all = append(all, Line{i + 1, i + 1, a[i]})
+	}
+	next := start
+	add := func(until int) {
+		for ; next < until; next++ {
+			all = append(all, Line{0, next + 1, b[next]})
+		}
+	}
+	for i := start; i < enda; i++ {
+		if same == nil || same[i-start] < 0 {
+			all = append(all, Line{i + 1, 0, a[i]})
+			continue
+		}
+		add(start + same[i-start])
+		next++
+		all = append(all, Line{i + 1, next, a[i]})
+	}
+	add(endb)
+	for i := enda; i < len(a); i++ {
+		all = append(all, Line{i + 1, i + 1 + endb - enda, a[i]})
+	}
+	until := 0
+	for i, line := range all {
+		if line.Before > 0 && line.After > 0 {
+			continue
+		}
+		changed++
+		list = append(list, all[max(until, i-context):max(until, min(i+context+1, len(all)))]...)
+		until = max(until, min(i+context+1, len(all)))
+	}
+	return list, changed
+}
+
 // Distance returns how many lines differ between two texts, together with those that Diff
 // leaves out because they only look different.
 func Distance(before, after string) int {

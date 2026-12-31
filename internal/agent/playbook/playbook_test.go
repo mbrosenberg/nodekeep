@@ -2,6 +2,7 @@ package playbook
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -9,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"go.yaml.in/yaml/v3"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 )
@@ -43,7 +46,7 @@ func TestRead(t *testing.T) {
 	if book.Description != "Release the shop" || len(book.Tasks) != 4 {
 		t.Errorf("Read() = %+v", book)
 	}
-	if first := book.Tasks[0]; first != (Task{"Back up the shop", "nodekeep.core.backup", "shop"}) || book.Tasks[1].Title != "nodekeep.core.app" {
+	if first := book.Tasks[0]; first != (Task{Title: "Back up the shop", Module: "nodekeep.core.backup", App: "shop"}) || book.Tasks[1].Title != "nodekeep.core.app" {
 		t.Errorf("tasks = %+v", book.Tasks)
 	}
 	if !slices.Equal(book.Variables, []Variable{{Name: "release", Value: "newest"}, {Name: "api_token", Value: "abc"}}) {
@@ -82,7 +85,7 @@ func TestReadRefuses(t *testing.T) {
 		play + "  tasks:\n    - debug:\n        msg: \"{{ lookup(\\\"pipe\\\", 'reboot') }}\"":      "lookup pipe",
 		play + "  tasks:\n    - action: command ls":                                                 "name its module",
 		play + "  tasks: 5": "no list of tasks",
-		"- hosts: localhost\n  tasks: [{ping: }]\n# " + strings.Repeat("x", maxSize) + "": "64 KB",
+		"- hosts: localhost\n  tasks: [{ping: }]\n# " + strings.Repeat("x", MaxSize) + "": "64 KB",
 	} {
 		if _, err := Read(text); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("Read(%.80q) = %v, want %q", text, err, want)
@@ -95,6 +98,125 @@ func TestReadAllows(t *testing.T) {
 	const text = "- hosts: localhost\n  tasks:\n    # with_pipe is not possible\n    - debug: {msg: \"{{ lookup('file', '/etc/pipe') }}\"}\n    - command: {cmd: echo pipe}\n      with_items: [lines]\n"
 	if _, err := Read(text); err != nil {
 		t.Error(err)
+	}
+}
+
+// TestReadLargeAliases checks that a short text cannot take all of the memory, or never end.
+func TestReadLargeAliases(t *testing.T) {
+	const play = "- hosts: localhost\n"
+	blocks, list := play+"  vars:\n    a0: &a0 [{debug: {msg: x}}]\n", "- &b0 [x]\n"
+	for i := 1; i < 10; i++ {
+		blocks += fmt.Sprintf("    a%d: &a%d [%s]\n", i, i, strings.Repeat(fmt.Sprintf("{block: *a%d}, ", i-1), 9))
+		list += fmt.Sprintf("- &b%d [%s]\n", i, strings.Repeat(fmt.Sprintf("*b%d, ", i-1), 9))
+	}
+	for name, text := range map[string]string{
+		"blocks": blocks + "  tasks: *a9\n", "values": list, "one in itself": play + "  tasks: &a [{block: *a}]\n",
+		"many plays": "- &p\n  hosts: localhost\n  vars: {" + strings.Repeat("a: 1, ", 300) + "}\n  tasks: [{ping: }]\n" + strings.Repeat("- *p\n", 5000),
+	} {
+		if _, err := Read(text); err == nil || !strings.Contains(err.Error(), "repeats too much") {
+			t.Errorf("%s: Read() = %v", name, err)
+		}
+		Is(text) // It ends.
+	}
+	book, err := Read(play + "  vars:\n    wait: &wait {timeout: 5}\n  tasks:\n    - &t {uri: {url: x, <<: *wait}}\n    - *t\n    - wait_for: *wait\n")
+	if err != nil || len(book.Tasks) != 3 || book.Tasks[2].Wait != 5*time.Second {
+		t.Errorf("Read() = %+v, %v", book, err)
+	}
+}
+
+func TestIs(t *testing.T) {
+	for text, want := range map[string]bool{
+		"- hosts: localhost\n  roles: [web]": true, "- import_playbook: x.yml": true, "- ansible.builtin.import_playbook: x.yml": true, release: true,
+		"": false, "services: {web: {image: x}}": false, "- name: A task\n  ping:": false, "- hosts": false, "[": false, "hosts: x": false,
+		`[{"name": "x.yml", "type": "file"}]`: false, "- hosts: x\n- y": true,
+	} {
+		if got := Is(text); got != want {
+			t.Errorf("Is(%.60q) = %t", text, got)
+		}
+	}
+}
+
+func TestReadNames(t *testing.T) {
+	book, err := Read("- name: \"\\e[31mRelease\\n<b>it</b>\"\n  hosts: localhost\n  tasks:\n    - name: " + strings.Repeat("x", 1000) + "\n      ping:\n    - debug: {msg: \"a \u202e b\"}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if book.Description != "Release <b>it</b>" || len(book.Tasks[0].Title) != maxTitle {
+		t.Errorf("Read() = %+v", book)
+	}
+	if len(book.Warnings) != 1 || !strings.Contains(book.Warnings[0], "Line 6 has invisible") {
+		t.Errorf("warnings = %q", book.Warnings)
+	}
+}
+
+func TestEffects(t *testing.T) {
+	type want struct {
+		effect Effect
+		wait   time.Duration
+	}
+	for task, want := range map[string]want{
+		"nodekeep.core.app: {name: shop, version: newest}": {GoesBack, 0},
+		"nodekeep.core.backup: {app: shop}":                {},
+		"nodekeep.core.message: {title: x}":                {},
+		"ansible.builtin.file: {path: /x, state: absent}":  {Stays, 0},
+		"command: ls": {Stays, 0},
+		"community.docker.docker_prune: {images: true}": {Stays, 0},
+		"ansible.legacy.stat: {path: /x}":               {},
+		"uri: {url: x}":                                 {Nothing, 30 * time.Second},
+		"uri: {url: x, method: post}":                   {Stays, 30 * time.Second},
+		"uri: {url: x, method: \"{{ m }}\"}":            {Stays, 30 * time.Second},
+		"uri: {url: x, dest: /x}":                       {Stays, 30 * time.Second},
+		"uri: url=x method=POST":                        {Stays, 0},
+		"uri: {url: x}, args: {method: POST}":           {Stays, 0},
+		"uri: {url: x, timeout: 2}, until: answer.status == 200, retries: 20, delay: 3": {Nothing, 102 * time.Second},
+		"uri: {url: x, timeout: 2}, until: answer.status == 200":                        {Nothing, 23 * time.Second},
+		"uri: {url: x, timeout: \"{{ wait }}\"}":                                        {Nothing, time.Minute},
+		"uri: {url: x, timeout: \"{{ wait | int }}\"}":                                  {Nothing, time.Minute},
+		"uri: {url: x, timeout: \"{{ other }}\"}":                                       {},
+		"uri: {url: x}, loop: [1, 2]":                                                   {},
+		"uri: {url: x, timeout: 99999999999999999999}":                                  {},
+		"uri: {url: x, timeout: 20000}, retries: 20000":                                 {},
+		"wait_for: {port: 80}":                                                          {Nothing, 5 * time.Minute},
+		"pause: ":                                                                       {},
+		"pause: {minutes: 2}":                                                           {Nothing, 2 * time.Minute},
+	} {
+		book, err := Read("- hosts: localhost\n  vars: {wait: 60}\n  tasks: [{" + task + "}]\n")
+		if err != nil {
+			t.Errorf("%s: %v", task, err)
+		} else if got := book.Tasks[0]; got.Effect != want.effect || got.Wait != want.wait {
+			t.Errorf("%s: effect %d, wait %s", task, got.Effect, got.Wait)
+		}
+	}
+}
+
+func TestSecrets(t *testing.T) {
+	for value, want := range map[string]struct {
+		names    []string
+		computes bool
+	}{
+		`{{ lookup('nodekeep.core.secret', 'apps/shop/TOKEN') }}`:                                {[]string{"apps/shop/TOKEN"}, false},
+		`{{ query( "nodekeep.core.secret" , "apps/b/B", 'apps/a/A', errors='ignore') | first }}`: {[]string{"apps/a/A", "apps/b/B"}, false},
+		`{{ lookup('nodekeep.core.secret', 'a/b/C') ~ q('nodekeep.core.secret', 'a/b/D') }}`:     {[]string{"a/b/C", "a/b/D"}, false},
+		`{{ lookup('nodekeep.core.secret', 'apps/' ~ app ~ '/TOKEN') }}`:                         {nil, true},
+		`{{ lookup('nodekeep.core.secret', name) }}`:                                             {nil, true},
+		`{{ lookup('nodekeep.core.secret', *names) }}`:                                           {nil, true},
+		`{{ lookup('nodekeep.core.secret', 'apps/shop/TOK\x45N') }}`:                             {nil, true},
+		`{{ lookup('nodekeep.core.secret', 'apps/{{ app }}/TOKEN') }}`:                           {nil, true},
+		`{{ ['a/b/C'] | map('nodekeep.core.secret') }}`:                                          {nil, true},
+		`{{ lookup(kind, 'apps/shop/TOKEN') }} nodekeep.core.secret`:                             {nil, false},
+	} {
+		text, err := yaml.Marshal([]any{map[string]any{"hosts": "localhost", "tasks": []any{map[string]any{"debug": map[string]any{"msg": value}}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		book, err := Read(string(text))
+		if err != nil || !slices.Equal(book.Secrets, want.names) || book.ComputesSecrets != want.computes {
+			t.Errorf("%s: secrets %q, computes %t, %v", value, book.Secrets, book.ComputesSecrets, err)
+		}
+	}
+	book, err := Read("- hosts: localhost\n  vars: {names: &n [a/b/C]}\n  tasks:\n    - {debug: {msg: x}, with_nodekeep.core.secret: [a/b/D]}\n    - {debug: {msg: x}, with_nodekeep.core.secret: *n}\n    - {debug: {msg: x}, with_nodekeep.core.secret: \"{{ all }}\"}\n")
+	if err != nil || !slices.Equal(book.Secrets, []string{"a/b/C", "a/b/D"}) || !book.ComputesSecrets {
+		t.Errorf("Read() = %+v, %v", book, err)
 	}
 }
 
