@@ -559,7 +559,10 @@ func (s *service) createOld(ctx context.Context, user store.User, run *change.Ru
 		return err
 	}
 	if len(left) > 0 {
-		_, failed := s.setOldPasswords(ctx, name, app, left)
+		still, failed := s.setOldPasswords(ctx, name, app, left)
+		if len(still) > 0 {
+			run.Warn("These databases do not run, so they can have another password than OpenBao: " + strings.Join(still, ", ") + ".")
+		}
 		err = errors.Join(err, failed)
 	}
 	if repair.Access != nil {
