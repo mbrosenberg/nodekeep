@@ -737,7 +737,7 @@ func TestUndoOfTextAfterMove(t *testing.T) {
 	s, b := withData(t)
 	text := b.must(saveText(inFolder("/srv", "albums/2026/summer.txt"), "wrong"))
 	move := b.must(moveData("films", "photos"))
-	if got := b.refused(undo(text)); !strings.Contains(got, "The folder System/albums/2026 is not there any more.") {
+	if got := b.refused(undo(text)); !strings.Contains(got, "The data of Photos has moved to another disk since then. The place of summer.txt is /srv/films/albums/2026 now.") {
 		t.Errorf("refused = %q", got)
 	}
 	if isThere(s.place(albums)) || read(s.place(albumsOnFilms+"/2026/summer.txt")) != "wrong" {
@@ -746,6 +746,55 @@ func TestUndoOfTextAfterMove(t *testing.T) {
 	b.must(undo(move))
 	b.must(undo(text))
 	b.isAsBefore()
+}
+
+// TestUndoOfFilesOnWholeDisk takes back changes of files on a disk that was the folder of an app as a
+// whole. Such a folder is still there after its data has moved.
+func TestUndoOfFilesOnWholeDisk(t *testing.T) {
+	s, b := withData(t)
+	app, top := b.app("photos"), s.place("/srv/films")
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_EditApp{EditApp: &nodekeepv1.EditApp{Name: "photos", Version: app.GetVersion(), Compose: strings.ReplaceAll(app.GetCompose(), albums+":/albums", "/srv/films:/albums")}}})
+	put(t, filepath.Join(top, "config.txt"), "right")
+	put(t, filepath.Join(top, "old.txt"), "old")
+	put(t, filepath.Join(top, "list.txt"), "list")
+	saved := b.must(saveText(inFolder("/srv/films", "config.txt"), "wrong"))
+	removed := b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_ChangeFile{ChangeFile: &nodekeepv1.ChangeFile{Folder: "/srv/films", Path: "old.txt", To: &nodekeepv1.ChangeFile_Remove{Remove: true}}}})
+	away := b.must(moveFiles(inFolder("/srv/films", ""), inFolder("/srv", ""), "", "list.txt"))
+	early := b.plan(undo(removed))
+	move := b.must(moveData("", "photos"))
+	if run, _ := b.follow(b.begin(early)); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || !strings.Contains(run.GetSummary(), "The data of Photos has moved") {
+		t.Errorf("a plan from before the move = %v", run)
+	}
+	if got := read(s.place("/srv/films-2/config.txt")); got != "wrong" {
+		t.Fatalf("the text in the new place = %q", got)
+	}
+	for name, run := range map[string]*nodekeepv1.Run{"config.txt": saved, "old.txt": removed, "list.txt": away} {
+		if got := b.refused(undo(run)); !strings.Contains(got, "The data of Photos has moved to another disk since then. The place of "+name+" is /srv/films-2 now.") {
+			t.Errorf("%s: refused = %q", name, got)
+		}
+		if isThere(filepath.Join(top, name)) {
+			t.Errorf("%s is where no app looks for it", name)
+		}
+	}
+	// What is new on the disk since then has nothing to do with the app.
+	put(t, filepath.Join(top, "notes.txt"), "first")
+	b.must(undo(b.must(saveText(inFolder("/srv/films", "notes.txt"), "second"))))
+	if got := read(filepath.Join(top, "notes.txt")); got != "first" {
+		t.Errorf("the new text = %q", got)
+	}
+	b.must(removeFiles(inFolder("/srv/films", ""), "notes.txt"))
+
+	b.must(undo(move))
+	for _, run := range []*nodekeepv1.Run{saved, removed, away} {
+		b.must(undo(run))
+	}
+	for name, want := range map[string]string{"config.txt": "right", "old.txt": "old", "list.txt": "list"} {
+		if got := read(filepath.Join(top, name)); got != want {
+			t.Errorf("%s = %q, want %q", name, got, want)
+		}
+	}
+	b.photosWork()
+	b.isTidy()
 }
 
 // TestLinkInPlaceOfVolume finds a link where a moved volume was, such as after another computer had the

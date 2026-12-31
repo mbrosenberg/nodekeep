@@ -485,6 +485,26 @@ func sameFile(p *place, name, version string) error {
 	return err
 }
 
+// mayComeBack returns why something that was at a path at an earlier moment must not come back to it,
+// or nil. An app that has moved with its data would not find it there, and a disk that has to be empty
+// for the way back would not be. A volume is the same place wherever its files are.
+func (s *service) mayComeBack(ctx context.Context, p *place, name string, since time.Time) error {
+	if p.volume != "" {
+		return nil
+	}
+	at := path.Join(p.folder, name)
+	for app, info := range p.apps {
+		before, err := s.Apps.PlacementAt(ctx, app, since)
+		if err != nil {
+			return err
+		}
+		if now := before.Leads(at, p.placements[app]); now != at {
+			return fault.Newf("The data of %s has moved to another disk since then. The place of %s is %s now.", info.Title, path.Base(name), path.Dir(now))
+		}
+	}
+	return nil
+}
+
 // hasFolder returns an error if a folder is not there any more.
 func (p *place) hasFolder(name string) error {
 	entry, exists, err := p.Find(name)
@@ -527,20 +547,29 @@ func (s *service) planChangeFile(ctx context.Context, _ store.User, c *nodekeepv
 		plan.Title, plan.Summary = "Save "+base+" in "+folder, base+" is saved."
 		write = func(_ context.Context, p *place) error { return p.Write(name, bytes.NewReader(to.Content), nil) }
 	case *nodekeepv1.ChangeFile_CopyRunId:
-		// Without its folder, the file would come back to a place where no app looks for it.
-		if err := p.hasFolder(path.Dir(name)); err != nil {
-			return nil, err
-		}
 		plan.Title, plan.Summary = "Bring back "+base+" in "+folder, base+" is as it was before."
 		if !validCopyID.MatchString(to.CopyRunId) {
 			return nil, fault.Missing("There is no such copy.")
 		}
 		kept := filepath.Join(s.copies(), to.CopyRunId)
-		if _, err := os.Stat(kept); errors.Is(err, fs.ErrNotExist) {
+		copied, err := os.Stat(kept)
+		if errors.Is(err, fs.ErrNotExist) {
 			return nil, fault.New("The copy of this file was kept for 30 days, and is gone.")
 		}
-		write = func(_ context.Context, p *place) error {
-			if err := p.hasFolder(path.Dir(name)); err != nil {
+		if err != nil {
+			return nil, err
+		}
+		check := func(ctx context.Context, p *place) error {
+			if err := s.mayComeBack(ctx, p, name, copied.ModTime()); err != nil {
+				return err
+			}
+			return p.hasFolder(path.Dir(name))
+		}
+		if err := check(ctx, p); err != nil {
+			return nil, err
+		}
+		write = func(ctx context.Context, p *place) error {
+			if err := check(ctx, p); err != nil {
 				return err
 			}
 			content, err := os.Open(kept) //nolint:gosec // The ID has no path in it.

@@ -1766,11 +1766,13 @@ func (x *MoveFiles) GetBack() *MoveBack {
 	return nil
 }
 
-// MoveBack tells whose files a move has given to the owner of the new folder.
+// MoveBack tells whose files a move has given to the owner of the new folder, and when.
 type MoveBack struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The names whose files get their owner back. All others have kept it.
-	Given         []string `protobuf:"bytes,1,rep,name=given,proto3" json:"given,omitempty"`
+	Given []string `protobuf:"bytes,1,rep,name=given,proto3" json:"given,omitempty"`
+	// When the files were still in the folder to which they go back.
+	Time          *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=time,proto3" json:"time,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1808,6 +1810,13 @@ func (*MoveBack) Descriptor() ([]byte, []int) {
 func (x *MoveBack) GetGiven() []string {
 	if x != nil {
 		return x.Given
+	}
+	return nil
+}
+
+func (x *MoveBack) GetTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Time
 	}
 	return nil
 }
@@ -1992,9 +2001,10 @@ const file_nodekeep_v1_file_proto_rawDesc = "" +
 	"\x05names\x18\x02 \x03(\tR\x05names\x12%\n" +
 	"\x02to\x18\x03 \x01(\v2\x15.nodekeep.v1.FilePathR\x02to\x12\x12\n" +
 	"\x04name\x18\x04 \x01(\tR\x04name\x12)\n" +
-	"\x04back\x18\x05 \x01(\v2\x15.nodekeep.v1.MoveBackR\x04back\" \n" +
+	"\x04back\x18\x05 \x01(\v2\x15.nodekeep.v1.MoveBackR\x04back\"P\n" +
 	"\bMoveBack\x12\x14\n" +
-	"\x05given\x18\x01 \x03(\tR\x05given\"d\n" +
+	"\x05given\x18\x01 \x03(\tR\x05given\x12.\n" +
+	"\x04time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x04time\"d\n" +
 	"\vRemoveFiles\x12)\n" +
 	"\x04from\x18\x01 \x01(\v2\x15.nodekeep.v1.FilePathR\x04from\x12\x14\n" +
 	"\x05names\x18\x02 \x03(\tR\x05names\x12\x14\n" +
@@ -2079,12 +2089,13 @@ var file_nodekeep_v1_file_proto_depIdxs = []int32{
 	2,  // 17: nodekeep.v1.MoveFiles.from:type_name -> nodekeep.v1.FilePath
 	2,  // 18: nodekeep.v1.MoveFiles.to:type_name -> nodekeep.v1.FilePath
 	28, // 19: nodekeep.v1.MoveFiles.back:type_name -> nodekeep.v1.MoveBack
-	2,  // 20: nodekeep.v1.RemoveFiles.from:type_name -> nodekeep.v1.FilePath
-	21, // [21:21] is the sub-list for method output_type
-	21, // [21:21] is the sub-list for method input_type
-	21, // [21:21] is the sub-list for extension type_name
-	21, // [21:21] is the sub-list for extension extendee
-	0,  // [0:21] is the sub-list for field type_name
+	30, // 20: nodekeep.v1.MoveBack.time:type_name -> google.protobuf.Timestamp
+	2,  // 21: nodekeep.v1.RemoveFiles.from:type_name -> nodekeep.v1.FilePath
+	22, // [22:22] is the sub-list for method output_type
+	22, // [22:22] is the sub-list for method input_type
+	22, // [22:22] is the sub-list for extension type_name
+	22, // [22:22] is the sub-list for extension extendee
+	0,  // [0:22] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_file_proto_init() }

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"google.golang.org/protobuf/types/known/timestamppb"
+
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/files"
@@ -229,6 +231,11 @@ func (m *moving) check(ctx context.Context, from, to *place) error {
 		if err := cmp.Or(to.apart(m.destination(name)), to.mayPut(m.destination(name))); err != nil {
 			return err
 		}
+		if m.back != nil { // Without a time, it is from before any data could move.
+			if err := m.s.mayComeBack(ctx, to, m.destination(name), m.back.GetTime().AsTime()); err != nil {
+				return err
+			}
+		}
 		if _, exists, err := to.Find(m.destination(name)); err != nil {
 			return err
 		} else if exists {
@@ -240,7 +247,7 @@ func (m *moving) check(ctx context.Context, from, to *place) error {
 
 func (s *service) planMoveFiles(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 	request := c.GetMoveFiles()
-	m := &moving{s: s, names: request.GetNames(), newName: request.GetName(), back: request.GetBack(), undo: &nodekeepv1.MoveBack{}}
+	m := &moving{s: s, names: request.GetNames(), newName: request.GetName(), back: request.GetBack(), undo: &nodekeepv1.MoveBack{Time: timestamppb.Now()}}
 	if err := checkNames(m.names); err != nil {
 		return nil, err
 	}
