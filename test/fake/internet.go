@@ -213,9 +213,12 @@ func (n *Internet) Read() []Message {
 }
 
 // Messages returns the titles of the push messages since the last call.
-func (n *Internet) Messages() []string {
+func (n *Internet) Messages() []string { return Titles(n.Read()) }
+
+// Titles returns the titles of some messages.
+func Titles(messages []Message) []string {
 	var titles []string
-	for _, message := range n.Read() {
+	for _, message := range messages {
 		titles = append(titles, message.Title)
 	}
 	return titles

@@ -310,12 +310,13 @@ func (s *service) problems(ctx context.Context, known *told) (found map[string]p
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	crashes := s.crashesOf(ctx, containers)
 	for _, w := range slices.Concat(services, apps) {
 		if s.Changes.Locked(workloadLock(w.name)) {
 			unsure[container+w.name] = true
 			continue
 		}
-		if reason := w.problem(); reason != "" {
+		if reason := w.problem(crashes); reason != "" {
 			link := "/apps/" + w.name
 			if w.service != nil {
 				link = "/platform"

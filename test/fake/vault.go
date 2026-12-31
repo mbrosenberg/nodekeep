@@ -24,6 +24,15 @@ type Vault struct {
 	roles map[string]string
 	// access are the roles that credentials belong to.
 	access map[string]string
+	// refusals is how many of the next requests it does not answer because it is locked.
+	refusals int
+}
+
+// Refuse lets OpenBao say that it is locked to the next requests.
+func (v *Vault) Refuse(times int) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.refusals = times
 }
 
 // NewVault returns an open OpenBao without secrets.
@@ -74,6 +83,11 @@ func (v *Vault) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer v.mu.Unlock()
 	path := strings.TrimPrefix(r.URL.Path, "/v1/")
 	data := func(value any) { respond(w, http.StatusOK, map[string]any{"data": value}) }
+	if v.refusals > 0 {
+		v.refusals--
+		respond(w, http.StatusServiceUnavailable, map[string]any{"errors": []string{"Vault is sealed"}})
+		return
+	}
 	switch {
 	case path == "sys/health":
 		respond(w, http.StatusOK, map[string]any{"initialized": true, "sealed": false, "standby": false, "version": "2.7.4"})

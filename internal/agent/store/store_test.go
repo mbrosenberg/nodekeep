@@ -83,7 +83,7 @@ func TestOlderAcceptance(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := store.db.Exec(withoutDevices + `; DELETE FROM schema_migrations WHERE version >= 2`); err != nil {
+	if _, err := store.db.Exec(withoutDevices + `; DROP TABLE crashes; DELETE FROM schema_migrations WHERE version >= 2`); err != nil {
 		t.Fatal(err)
 	}
 	_ = store.Close()
@@ -170,7 +170,7 @@ func TestCreateSessionPrunes(t *testing.T) {
 func TestRuns(t *testing.T) {
 	store, _ := open(t)
 	ctx := t.Context()
-	run := Run{ID: "run-1", Title: "Restart photos", Actor: "alex", Status: RunRunning, StartedAt: start, Steps: []Step{{"Restart", StepRunning}, {"Test", StepPending}}}
+	run := Run{ID: "run-1", Title: "Restart photos", Actor: "alex", Status: RunRunning, StartedAt: start, Steps: []Step{{Title: "Restart", Status: StepRunning}, {Title: "Test", Status: StepPending}}}
 	if err := store.AddRun(ctx, run); err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +186,7 @@ func TestRuns(t *testing.T) {
 		t.Errorf("Lines() after the first = %+v, %v", lines, err)
 	}
 	finished := start.Add(time.Second)
-	run.Status, run.FinishedAt, run.Summary, run.Undo, run.Steps[0].Status = RunSucceeded, &finished, "Done.", "{}", StepDone
+	run.Status, run.FinishedAt, run.Summary, run.Undo, run.Steps[0].Status, run.Steps[0].Took = RunSucceeded, &finished, "Done.", "{}", StepDone, time.Second
 	if err := store.UpdateRun(ctx, run); err != nil {
 		t.Fatal(err)
 	}
@@ -379,6 +379,7 @@ func TestImport(t *testing.T) {
 		_, err := s.SaveDocument(ctx, Document{Kind: "app", Name: name, Actor: "alex", Content: name})
 		if err := errors.Join(err,
 			s.AddRun(ctx, Run{ID: "run-" + name, Status: RunSucceeded, StartedAt: start, Recovery: "{}"}), s.AddRun(ctx, Run{ID: "open-" + name, Status: RunRunning, StartedAt: start}),
+			s.SaveCrashes(ctx, "run-"+name, []Crash{{Container: name}}), s.SaveCrashes(ctx, "open-"+name, []Crash{{Container: name}}),
 			s.AppendAudit(ctx, AuditRecord{Actor: name, Action: "one", Outcome: OutcomeSuccess}), s.AppendAudit(ctx, AuditRecord{Actor: name, Action: "two", Outcome: OutcomeSuccess}),
 		); err != nil {
 			t.Fatal(err)
@@ -401,6 +402,9 @@ func TestImport(t *testing.T) {
 		if _, err := store.Run(ctx, id); (err == nil) != want {
 			t.Errorf("Run(%s) = %v", id, err)
 		}
+		if crashes, err := store.Crashes(ctx, id); err != nil || (len(crashes) == 1) != want {
+			t.Errorf("Crashes(%s) = %+v, %v", id, crashes, err)
+		}
 	}
 	// What the other node had to repair is not on this one.
 	if runs, err := store.RunsToRecover(ctx); err != nil || len(runs) != 1 || runs[0].ID != "run-new" {
@@ -418,7 +422,7 @@ func TestImport(t *testing.T) {
 	// Import names every table of the database, except for facts, and for users with their sessions and devices, which begin anew.
 	tables, err := query(ctx, store.db, scanID,
 		`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
-	if want := []string{"audit_events", "devices", "documents", "facts", "provider_sessions", "run_lines", "runs", "schema_migrations", "sessions", "strangers", "users"}; err != nil || !slices.Equal(tables, want) {
+	if want := []string{"audit_events", "crashes", "devices", "documents", "facts", "provider_sessions", "run_lines", "runs", "schema_migrations", "sessions", "strangers", "users"}; err != nil || !slices.Equal(tables, want) {
 		t.Errorf("tables = %q, %v; does Import() bring them all?", tables, err)
 	}
 	if err := os.WriteFile(path, []byte("damaged"), 0o600); err != nil {

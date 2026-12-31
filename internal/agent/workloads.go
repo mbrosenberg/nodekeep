@@ -37,14 +37,14 @@ type workload struct {
 func (w workload) canStop() bool { return w.service == nil || !w.service.Essential }
 
 // problem says why the workload does not work. It is empty if it does, or if somebody has
-// stopped it.
-func (w workload) problem() string {
+// stopped it. crashes are the reasons that crashesOf has found.
+func (w workload) problem(crashes map[string]string) string {
 	if !w.canStop() && len(w.containers) == 0 {
 		return "It has no container."
 	}
 	for _, container := range w.containers {
 		if reason := problemWith(container); reason != "" {
-			return reason
+			return cmp.Or(crashes[container.Name], reason)
 		}
 		if !w.canStop() && !runs(container) {
 			return "The container " + container.Name + " does not run."
@@ -129,9 +129,10 @@ func (s *service) ListWorkloads(ctx context.Context, req *connect.Request[nodeke
 	if err != nil {
 		return nil, err
 	}
+	crashes := s.crashesOf(ctx, containers)
 	response := &nodekeepv1.ListWorkloadsResponse{Unmanaged: containersToProto(unmanaged)}
 	for _, app := range apps {
-		item := workloadToProto(app)
+		item := workloadToProto(app, crashes)
 		item.SourceChanged = changed[app.name]
 		for _, route := range routes {
 			if route.App == app.name {
@@ -141,13 +142,13 @@ func (s *service) ListWorkloads(ctx context.Context, req *connect.Request[nodeke
 		response.Apps = append(response.Apps, item)
 	}
 	for _, service := range services {
-		response.Platform = append(response.Platform, workloadToProto(service))
+		response.Platform = append(response.Platform, workloadToProto(service, crashes))
 	}
 	return connect.NewResponse(response), nil
 }
 
-func workloadToProto(w workload) *nodekeepv1.Workload {
-	result := &nodekeepv1.Workload{Name: w.name, Title: w.title, Containers: containersToProto(w.containers), CanStop: w.canStop(), Problem: w.problem(), Interruption: interruptionToProto(w.owed)}
+func workloadToProto(w workload, crashes map[string]string) *nodekeepv1.Workload {
+	result := &nodekeepv1.Workload{Name: w.name, Title: w.title, Containers: containersToProto(w.containers), CanStop: w.canStop(), Problem: w.problem(crashes), Interruption: interruptionToProto(w.owed)}
 	if w.service != nil {
 		result.Description = w.service.Description
 	}
@@ -223,10 +224,13 @@ func (s *service) find(ctx context.Context, target *nodekeepv1.WorkloadTarget) (
 }
 
 func (s *service) registerWorkloads() {
-	s.Changes.Handle("restart", func(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
+	s.Changes.Handle("restart", func(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 		w, name, err := s.find(ctx, c.GetRestart())
 		if err != nil {
 			return nil, err
+		}
+		if plan, err := s.planGiven(ctx, user, "Restart", w); plan != nil || err != nil {
+			return plan, err
 		}
 		// Docker would also start those that do not run, such as one that has done its job.
 		if running := inState(w.containers, true); len(running) > 0 {
@@ -291,13 +295,16 @@ func (s *service) registerWorkloads() {
 		plan.Summary, plan.Whole = name+" is stopped.", wholeWorkload(c.GetStop())
 		return plan, nil
 	})
-	s.Changes.Handle("start", func(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
+	s.Changes.Handle("start", func(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 		w, name, err := s.find(ctx, c.GetStart())
 		if err != nil {
 			return nil, err
 		}
 		if w.owed != nil && w.owed.Unsafe {
 			return s.planStartIncomplete(ctx, w.name, w.owed)
+		}
+		if plan, err := s.planGiven(ctx, user, "Start", w); plan != nil || err != nil {
+			return plan, err
 		}
 		w.containers = inState(w.containers, false)
 		if len(w.containers) == 0 {
@@ -327,6 +334,19 @@ func (s *service) registerWorkloads() {
 		}
 		return plan, nil
 	})
+}
+
+// planGiven plans to start an app with the variables that it has missed when the same change was
+// tried before. The containers of today would never get them. There is no plan if there are none.
+func (s *service) planGiven(ctx context.Context, user store.User, verb string, w workload) (*change.Plan, error) {
+	if !slices.ContainsFunc(change.Retried(ctx), func(missed change.Missed) bool { return missed.Workload == w.name }) {
+		return nil, nil
+	}
+	plan, err := s.planAppVersion(ctx, user, verb, w.name, 0, func(*apps.App) error { return nil })
+	if errors.Is(err, change.ErrNothing) {
+		return nil, nil
+	}
+	return plan, err
 }
 
 // wholeWorkload reports whether a target is an app or a service with all that it has.

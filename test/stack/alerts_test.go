@@ -38,10 +38,7 @@ func (s *Stack) hears(b *browser, want ...string) {
 // reads checks the whole messages.
 func (s *Stack) reads(b *browser, want ...fake.Message) {
 	b.Helper()
-	if err := s.Agent.WatchNode(b.Context()); err != nil {
-		b.Fatal(err)
-	}
-	if got := s.Internet.Read(); !slices.Equal(got, want) {
+	if got := s.look(b); !slices.Equal(got, want) {
 		b.Errorf("the phone has %q, want %q", got, want)
 	}
 }

@@ -16,8 +16,14 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 )
 
-// secretName matches the names of variables whose values do not belong into a file.
-var secretName = regexp.MustCompile(`(?i)(pass|secret|token|key|credential|dsn|_url$|_uri$)`)
+var (
+	secretName = regexp.MustCompile(`(?i)pass|secret|token|key|credential|private|auth|salt|cookie|session|dsn|pwd`)
+	// address matches the names of variables whose values can have a password in the middle.
+	address = regexp.MustCompile(`(?i)_ur[li]$`)
+)
+
+// IsSecret reports whether the value of a variable is probably a secret, by its name.
+func IsSecret(name string) bool { return secretName.MatchString(name) }
 
 type takenService struct {
 	Image       string            `yaml:"image"`
@@ -123,7 +129,7 @@ func FromContainers(name string, blueprints []docker.Blueprint) (_ Draft, values
 		}
 		for _, name := range slices.Sorted(maps.Keys(b.Environment)) {
 			value := b.Environment[name]
-			if !secretName.MatchString(name) || value == "" {
+			if !IsSecret(name) && !address.MatchString(name) || value == "" {
 				item.Environment[name] = escaped(value)
 				continue
 			}

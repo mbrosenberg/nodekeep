@@ -215,7 +215,7 @@ func TestDevicesAreForgotten(t *testing.T) {
 	}
 }
 
-// withoutDevices takes the third migration back.
+// withoutDevices takes the fourth migration back.
 const withoutDevices = `DROP TABLE strangers; DROP TABLE provider_sessions; DROP TABLE devices; ALTER TABLE sessions DROP COLUMN device; ALTER TABLE users DROP COLUMN device_domain`
 
 // TestDevicesFromBefore checks that nobody who is signed in at the update is a stranger later, and
@@ -223,7 +223,7 @@ const withoutDevices = `DROP TABLE strangers; DROP TABLE provider_sessions; DROP
 func TestDevicesFromBefore(t *testing.T) {
 	store, path := open(t)
 	for _, statement := range []string{
-		withoutDevices, `DELETE FROM schema_migrations WHERE version = 3`,
+		withoutDevices, `DELETE FROM schema_migrations WHERE version = 4`,
 		`INSERT INTO users VALUES ('alex', 'Alex', 'alex', '', '[]'), ('sam', 'Sam', 'sam', '', '[]')`,
 	} {
 		if _, err := store.db.Exec(statement); err != nil {

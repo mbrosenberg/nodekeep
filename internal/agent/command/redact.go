@@ -2,6 +2,7 @@ package command
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"net/url"
 	"regexp"
@@ -32,6 +33,7 @@ func NewRedactor(secrets []string) Redactor {
 				continue
 			}
 			forms = append(forms, line, strings.Join(strings.Fields(line), " "), inJSON(line, true), inJSON(line, false), url.QueryEscape(line), url.PathEscape(line))
+			forms = append(forms, inBase64(line)...)
 		}
 	}
 	// Longer ones first, because one may be the start of another.
@@ -51,6 +53,21 @@ func inJSON(text string, html bool) string {
 	encoder.SetEscapeHTML(html)
 	_ = encoder.Encode(text) // a string can always be encoded
 	return strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(quoted.String()), `"`), `"`)
+}
+
+// inBase64 returns what Base64 makes of a text, also as a part of a longer one, such as the
+// password in the header of a request. There, the text can begin at each of the three bytes that
+// four characters stand for, and the first and last characters also depend on what is next to it.
+func inBase64(text string) []string {
+	var forms []string
+	for _, encoding := range []*base64.Encoding{base64.StdEncoding, base64.URLEncoding} {
+		forms = append(forms, encoding.EncodeToString([]byte(text)))
+		for before := range 3 {
+			whole := encoding.EncodeToString(append(make([]byte, before), text...))
+			forms = append(forms, whole[(before*8+5)/6:(before+len(text))*8/6])
+		}
+	}
+	return forms
 }
 
 // Clean returns a text without the secrets, and without credentials in addresses.

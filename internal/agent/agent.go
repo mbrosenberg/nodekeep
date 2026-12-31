@@ -178,6 +178,7 @@ func NewServer(opts Options) *Server {
 	s.registerMessages()
 	s.registerRelease()
 	s.registerRepairs()
+	s.Changes.Examine = s.examine
 
 	mux := http.NewServeMux()
 	options := connect.WithHandlerOptions(connect.WithInterceptors(errorInterceptor{}), connect.WithReadMaxBytes(maxRequestBytes))
