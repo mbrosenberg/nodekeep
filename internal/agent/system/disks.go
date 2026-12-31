@@ -19,16 +19,33 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/text"
 )
 
-// Disk is a disk of the node, or an SD card.
+// Disk is a disk of the node, an SD card, or several disks that are combined, such as a RAID.
 type Disk struct {
 	// Title is for example "NVMe disk".
-	Title, Model string
-	Size         uint64
-	Mounts       []Mount
+	Title, Model, Serial string
+	Size                 uint64
+	Mounts               []Mount
 	// Healthy is nil if the disk does not say it.
 	Healthy *bool
 	// Worn is how much of its life is used, in percent, and Temperature in degrees Celsius.
 	Worn, Temperature *int
+	// ID stands for this disk with exactly what is on it now. It is empty if nobody may erase it.
+	ID string
+	// Parts are the file systems on a disk that nobody uses.
+	Parts []Part
+	// Problem says why nobody can use the disk here.
+	Problem string
+	// UUIDs are those of all file systems on it.
+	UUIDs []string
+}
+
+// System reports whether the node has started from the disk, or needs it to run.
+func (d Disk) System() bool {
+	return slices.ContainsFunc(d.Mounts, func(m Mount) bool { return ofSystem(m.Path) })
+}
+
+func ofSystem(path string) bool {
+	return slices.Contains([]string{"/", "/boot", "/boot/efi", "/boot/firmware", "/usr", "/var"}, path)
 }
 
 // Mount is a file system of a disk.
@@ -37,21 +54,62 @@ type Mount struct {
 	Used, Total uint64
 }
 
+// Part is a file system that is not mounted, or a partition without one that is known.
+type Part struct {
+	FileSystem, Label string
+	// UUID is empty if the node cannot use the file system as it is.
+	UUID string
+	Size uint64
+	// Used is nil if nobody knows it.
+	Used *uint64
+}
+
 type block struct {
 	Name, Path, Type string
 	Size             uint64
-	Model            string
+	Vendor, Model    string
+	Serial, WWN      string
 	Bus              string   `json:"tran"`
 	Rotates          bool     `json:"rota"`
+	ReadOnly         bool     `json:"ro"`
 	Mounts           []string `json:"mountpoints"`
 	FileSystem       string   `json:"fstype"`
 	Label, UUID      string
+	PartUUID         string
+	PartType         string
+	Start            uint64
+	Number           string `json:"maj:min"`
 	Children         []block
 }
 
-// mounts returns the file systems on a disk and all its parts. The same one can be mounted
-// at several places.
-func (b block) mounts(measure func(string) (Mount, error)) []Mount {
+// all returns the block itself and everything on it.
+func (b block) all() []block {
+	list := []block{b}
+	for _, child := range b.Children {
+		list = append(list, child.all()...)
+	}
+	return list
+}
+
+// leaves returns what has no other blocks on it: the partitions, or the disk itself.
+func (b block) leaves() []block {
+	return slices.DeleteFunc(b.all(), func(part block) bool { return len(part.Children) > 0 })
+}
+
+func (b block) model() string {
+	model := strings.TrimSpace(b.Model)
+	if vendor := strings.TrimSpace(b.Vendor); vendor != "" && vendor != "ATA" && !strings.HasPrefix(vendor, "0x") && !strings.HasPrefix(model, vendor) {
+		return strings.TrimSpace(vendor + " " + model)
+	}
+	return model
+}
+
+// mounts returns the file systems on a disk and all its parts, except for those of others. The
+// same one can be mounted at several places.
+func (b block) mounts(measure func(string) (Mount, error), others map[string]bool) []Mount {
+	if others[b.Path] {
+		return nil
+	}
 	var mounts []Mount
 	var shortest string
 	for _, path := range b.Mounts {
@@ -65,7 +123,7 @@ func (b block) mounts(measure func(string) (Mount, error)) []Mount {
 		}
 	}
 	for _, child := range b.Children {
-		mounts = append(mounts, child.mounts(measure)...)
+		mounts = append(mounts, child.mounts(measure, others)...)
 	}
 	return mounts
 }
@@ -124,8 +182,10 @@ func (s *System) FileSystems(ctx context.Context, used ...string) ([]FileSystem,
 	var systems []FileSystem
 	var visit func(disk, part block)
 	visit = func(disk, part block) {
-		if slices.Contains([]string{"btrfs", "exfat", "ext4", "xfs"}, part.FileSystem) && part.UUID != "" && !slices.ContainsFunc(part.Mounts, func(path string) bool { return taken[path] }) {
-			systems = append(systems, FileSystem{UUID: part.UUID, Title: strings.TrimSpace(disk.title() + " " + cmp.Or(part.Label, strings.TrimSpace(disk.Model))), Size: part.Size})
+		// Each disk of a RAID has the same file system on it.
+		known := slices.ContainsFunc(systems, func(f FileSystem) bool { return f.UUID == part.UUID })
+		if slices.Contains(keepable, part.FileSystem) && part.UUID != "" && !known && !slices.ContainsFunc(part.Mounts, func(path string) bool { return taken[path] }) {
+			systems = append(systems, FileSystem{UUID: part.UUID, Title: strings.TrimSpace(disk.title() + " " + cmp.Or(part.Label, disk.model())), Size: part.Size})
 		}
 		for _, child := range part.Children {
 			visit(disk, child)
@@ -137,24 +197,26 @@ func (s *System) FileSystems(ctx context.Context, used ...string) ([]FileSystem,
 	return systems, nil
 }
 
-// Disks returns those of the node.
-func (s *System) Disks(ctx context.Context) ([]Disk, error) {
+// Disks returns those of the node. reserved are the UUIDs of file systems that nobody may erase
+// or use, each with the reason.
+func (s *System) Disks(ctx context.Context, reserved map[string]string) ([]Disk, error) {
 	devices, err := s.devices(ctx)
 	if err != nil {
 		return nil, err
 	}
 	disks := make([]Disk, len(devices))
+	view := s.look(devices, reserved)
 	var jobs sync.WaitGroup
 	for i, device := range devices { // Some take a while to answer.
-		disks[i] = Disk{Title: device.title(), Model: strings.TrimSpace(device.Model), Size: device.Size, Mounts: device.mounts(s.measure)}
+		disks[i] = view.disk(ctx, device)
 		jobs.Go(func() { s.examine(ctx, device, &disks[i]) })
 	}
 	jobs.Wait()
-	return disks, nil
+	return slices.Concat(disks, view.partitions(), view.groups), nil
 }
 
 func (s *System) devices(ctx context.Context) ([]block, error) {
-	output, err := s.output(ctx, "lsblk", "--json", "--bytes", "--output", "NAME,PATH,TYPE,SIZE,MODEL,TRAN,ROTA,MOUNTPOINTS,FSTYPE,LABEL,UUID")
+	output, err := s.output(ctx, "lsblk", "--json", "--bytes", "--output", "NAME,PATH,TYPE,SIZE,VENDOR,MODEL,SERIAL,WWN,TRAN,ROTA,RO,MOUNTPOINTS,FSTYPE,LABEL,UUID,PARTUUID,PARTTYPE,START,MAJ:MIN")
 	if err != nil {
 		return nil, err
 	}

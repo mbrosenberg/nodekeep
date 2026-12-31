@@ -116,6 +116,8 @@ message Change {
     RestoreFiles restore_files = 87;
     RepairWorkload repair_workload = 88;
     SetOutgoing set_outgoing = 90;
+    UseDisk use_disk = 93;
+    RemoveDisk remove_disk = 94;
   }
 }
 
