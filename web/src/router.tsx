@@ -1,6 +1,6 @@
 import { createRootRoute, createRoute, createRouter } from '@tanstack/react-router'
 import { AddAppPage } from './pages/add-app'
-import { AppConfigurationPage, AppLogsPage, AppOverviewPage, AppVersionsPage } from './pages/app'
+import { AppConfigurationPage, AppConnectionsPage, AppLogsPage, AppOverviewPage, AppVersionsPage } from './pages/app'
 import { JobsPage, PlaybooksPage } from './pages/automation'
 import { BackupFilesPage } from './pages/backup-files'
 import { BackupTargetPage } from './pages/backup-target'
@@ -57,6 +57,7 @@ const routes = root.addChildren([
   createRoute({ getParentRoute: () => root, path: '/apps/$name', component: AppOverviewPage, validateSearch: readSpan }),
   createRoute({ getParentRoute: () => root, path: '/apps/$name/configuration', component: AppConfigurationPage }),
   createRoute({ getParentRoute: () => root, path: '/apps/$name/compose', component: ComposePage, validateSearch: (search: Record<string, unknown>) => ({ repository: flag(search.repository) }) }),
+  createRoute({ getParentRoute: () => root, path: '/apps/$name/connections', component: AppConnectionsPage }),
   createRoute({ getParentRoute: () => root, path: '/apps/$name/logs', component: AppLogsPage, validateSearch: readLogFilter }),
   createRoute({ getParentRoute: () => root, path: '/apps/$name/versions', component: AppVersionsPage }),
   createRoute({ getParentRoute: () => root, path: '/containers/$name', component: ContainerOverviewPage, validateSearch: readSpan }),

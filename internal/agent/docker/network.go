@@ -3,9 +3,12 @@ package docker
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 )
@@ -29,23 +32,70 @@ func (c *Client) RemoveNetwork(ctx context.Context, name string) error {
 	return nil
 }
 
-// Bridges returns the names of the interfaces of all networks of this node.
-func (c *Client) Bridges(ctx context.Context) ([]string, error) {
-	var networks []struct {
+// Network is a network of this node.
+type Network struct {
+	ID, Name string
+	// Project is that of Compose, or empty if somebody else has made the network.
+	Project string
+	// Interface is that of the node through which the containers send everything. It is empty if
+	// they do not use the network of the node, but one of their own.
+	Interface string
+}
+
+// Networks returns all networks.
+func (c *Client) Networks(ctx context.Context) ([]Network, error) {
+	var list []struct {
 		ID      string `json:"Id"`
+		Name    string
 		Driver  string
 		Options map[string]string
+		Labels  map[string]string
 	}
-	if err := c.getJSON(ctx, "/networks", nil, &networks); err != nil {
+	if err := c.getJSON(ctx, "/networks", nil, &list); err != nil {
 		return nil, err
 	}
+	var networks []Network
+	for _, item := range list {
+		network := Network{ID: item.ID, Name: item.Name, Project: item.Labels["com.docker.compose.project"]}
+		if item.Driver == "bridge" {
+			network.Interface = cmp.Or(item.Options["com.docker.network.bridge.name"], "br-"+item.ID[:min(len(item.ID), 12)])
+		}
+		networks = append(networks, network)
+	}
+	return networks, nil
+}
+
+// Bridges returns the names of the interfaces of all networks of this node.
+func (c *Client) Bridges(ctx context.Context) ([]string, error) {
+	networks, err := c.Networks(ctx)
 	var bridges []string
 	for _, network := range networks {
-		if network.Driver == "bridge" {
-			bridges = append(bridges, cmp.Or(network.Options["com.docker.network.bridge.name"], "br-"+network.ID[:min(len(network.ID), 12)]))
+		if network.Interface != "" {
+			bridges = append(bridges, network.Interface)
 		}
 	}
-	return bridges, nil
+	return bridges, err
+}
+
+// FollowNetworks calls changed whenever there is a new network, or another container in one,
+// until ctx is done or the engine ends.
+func (c *Client) FollowNetworks(ctx context.Context, changed func()) error {
+	// The list of containers has the address of one only after its start.
+	filters := `{"type":["network","container"],"event":["create","connect","disconnect","destroy","start"]}`
+	resp, err := accepted(send(ctx, c.slow, http.MethodGet, "/events", url.Values{"filters": {filters}}, nil))
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	changed() // Something could have happened before.
+	for events := json.NewDecoder(resp.Body); ; changed() {
+		if err := events.Decode(&struct{}{}); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return fmt.Errorf("%w: %w", ErrUnavailable, err)
+		}
+	}
 }
 
 // Members returns the names of the containers in a network.
@@ -71,6 +121,18 @@ func (c *Client) NetworksOf(ctx context.Context, container string) ([]string, er
 	}
 	err := c.getJSON(ctx, "/containers/"+container+"/json", nil, &detail)
 	return slices.Sorted(maps.Keys(detail.NetworkSettings.Networks)), err
+}
+
+// GatewayPriority returns how much a container prefers a network for its connections to the
+// outside.
+func (c *Client) GatewayPriority(ctx context.Context, container, network string) (int, error) {
+	var detail struct {
+		NetworkSettings struct {
+			Networks map[string]struct{ GwPriority int }
+		}
+	}
+	err := c.getJSON(ctx, "/containers/"+container+"/json", nil, &detail)
+	return detail.NetworkSettings.Networks[network].GwPriority, err
 }
 
 // Join adds a running container to a network, in which others find it under the aliases

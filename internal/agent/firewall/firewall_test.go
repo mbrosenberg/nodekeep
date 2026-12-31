@@ -112,7 +112,7 @@ func TestContainers(t *testing.T) {
 		{ID: "one", Ports: []Range{{5432, 5432}}, Source: "172.18.0.5"}, {ID: "all", Ports: []Range{{8000, 8010}}, Source: Everyone},
 		{Block: true, Ports: []Range{{8005, 8005}}, Source: Everyone}, {Block: true, Ports: []Range{{25, 25}}, Source: Home},
 	}
-	got := chain(t, script(rules, bridges{}, nil, ""), "containers")
+	got := chain(t, script(rules, bridges{}, nil, Limits{}, ""), "containers")
 	for text, want := range map[string]bool{"rule_web": true, "rule_ssh": false, "rule_one": true, "rule_all": true, "{ 25 } drop": false} {
 		if strings.Contains(got, text) != want {
 			t.Errorf("containers: %q is there: %v, want %v\n%s", text, !want, want, got)
@@ -125,7 +125,7 @@ func TestContainers(t *testing.T) {
 
 func TestLimitComesLast(t *testing.T) {
 	rules := append(slices.Clone(needed), Rule{ID: "mine", Ports: []Range{{22, 22}}, Source: "192.168.1.7"}, Rule{ID: "slow", Ports: []Range{{22, 22}}, Source: "10.8.0.0/24", Limited: true})
-	got := chain(t, script(rules, bridges{}, nil, ""), "allowed")
+	got := chain(t, script(rules, bridges{}, nil, Limits{}, ""), "allowed")
 	if mine, limit := strings.Index(got, "rule_mine accept"), strings.Index(got, "@recent"); mine < 0 || limit < mine {
 		t.Errorf("a limit holds for an address that has a rule without one:\n%s", got)
 	}
@@ -140,13 +140,13 @@ func TestBridges(t *testing.T) {
 	}
 	docker := []string{"docker0", "br-0123456789ab", "cloud0", "br-cloud"}
 	f := &Firewall{Root: root, Bridges: func(context.Context) ([]string, error) { return docker, nil }}
-	got, err := f.Script(t.Context(), needed)
-	if want := `iifname { "docker0", "br-*", "cloud0" } iifname != { "br-lan" } goto containers`; err != nil || !strings.Contains(got, want) {
-		t.Errorf("Script() = %s, %v; want %s", got, err, want)
+	got, err := f.script(t.Context(), needed, "")
+	if want := `iifname { "docker0", "br-*", "cloud0" } iifname != { "br-lan" } goto containers`; err != nil || !strings.Contains(got.script, want) {
+		t.Errorf("script() = %s, %v; want %s", got.script, err, want)
 	}
 	f.Bridges = func(context.Context) ([]string, error) { return nil, errors.New("Docker does not answer") }
-	if _, err := f.Script(t.Context(), needed); err == nil {
-		t.Error("Script() forgets the networks of Docker")
+	if err := f.Check(t.Context(), needed); err == nil {
+		t.Error("Check() forgets the networks of Docker")
 	}
 }
 
@@ -168,9 +168,9 @@ func (n *node) Output(_ context.Context, c command.Command) ([]byte, error) {
 		return nil, errors.New("syntax error")
 	case strings.HasPrefix(call, "nft --file"):
 		n.loaded = c.Stdin
-	case strings.HasPrefix(call, "nft --json list") && n.table != "":
+	case strings.HasPrefix(call, "nft --json") && n.table != "":
 		return []byte(n.table), nil
-	case strings.HasPrefix(call, "nft --json list"):
+	case strings.HasPrefix(call, "nft --json"):
 		return nil, errors.New("no such table")
 	case strings.HasPrefix(call, "systemctl --quiet enable"):
 		return nil, errors.Join(os.MkdirAll(filepath.Join(n.root, filepath.Dir(wantedPath)), 0o750), os.WriteFile(filepath.Join(n.root, wantedPath), nil, 0o600))
@@ -188,11 +188,11 @@ func TestHold(t *testing.T) {
 	f := &Firewall{File: filepath.Join(root, "firewall.nft"), Runner: n, Root: root}
 	written := func(rules []Rule) string {
 		t.Helper()
-		script, err := f.Script(t.Context(), rules)
+		rendered, err := f.script(t.Context(), rules, "")
 		if err != nil {
 			t.Fatal(err)
 		}
-		return script
+		return rendered.script
 	}
 	hold := func(rules []Rule) int {
 		t.Helper()
@@ -233,6 +233,19 @@ func TestHold(t *testing.T) {
 	if hold(needed) != 0 {
 		t.Error("a trial ends early")
 	}
+	// A container that starts again during the trial has another address.
+	limits := Limits{Port: 5380, Apps: map[string][]Destination{"notes": {}}}
+	f.Limits = func(context.Context) (Limits, error) { return limits, nil }
+	for _, mac := range []string{"02:42:ac:14:03:02", "02:42:ac:14:03:09"} {
+		limits.Networks = []Network{{Interface: "br-cccccccccccc", App: "notes", Shared: true, Members: []Member{{MAC: mac, Address: netip.MustParseAddr("172.20.3.2"), App: "notes"}}}}
+		if hold(needed); !strings.Contains(n.loaded, mac) || !strings.HasPrefix(n.loaded, written(wider)) || hold(needed) != 0 {
+			t.Errorf("during a trial, the node has %s", n.loaded)
+		}
+	}
+	if now, _ := os.ReadFile(f.File); string(now) != string(saved) {
+		t.Error("the rules of a trial are in the file")
+	}
+	f.Limits = nil
 	if err := f.Reset(t.Context()); err != nil || n.loaded != string(saved) {
 		t.Errorf("Reset() = %v", err)
 	}
@@ -331,7 +344,7 @@ func TestKernel(t *testing.T) {
 	rules := append(slices.Clone(needed),
 		Rule{ID: "a1", Title: "x; flush ruleset", Ports: []Range{{8000, 8010}, {9000, 9000}}, Source: Containers}, Rule{ID: "b2", Source: "2001:db8::/32", Limited: true},
 		Rule{Block: true, Source: "192.168.1.7"}, Rule{Block: true, Ports: []Range{{25, 25}}, Source: Everyone})
-	first, second := script(rules, bridges{docker: []string{"cloud0"}, others: []string{"br-lan"}}, []string{"2001:db8:1::/64"}, cut), script(needed, bridges{}, nil, "")+"delete counter inet nodekeep rule_a1\ndelete counter inet nodekeep rule_b2\n"
+	first, second := script(rules, bridges{docker: []string{"cloud0"}, others: []string{"br-lan"}}, []string{"2001:db8:1::/64"}, Limits{}, cut), script(needed, bridges{}, nil, Limits{}, "")+"delete counter inet nodekeep rule_a1\ndelete counter inet nodekeep rule_b2\n"
 	if err := errors.Join(os.WriteFile(filepath.Join(dir, "a"), []byte(first), 0o600), os.WriteFile(filepath.Join(dir, "b"), []byte(second), 0o600), os.WriteFile(filepath.Join(dir, "c"), []byte(remove), 0o600)); err != nil {
 		t.Fatal(err)
 	}

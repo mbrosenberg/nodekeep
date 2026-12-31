@@ -869,6 +869,8 @@ func (s *service) planRemoveApp(ctx context.Context, user store.User, c *nodekee
 			}
 		}
 		return s.Platform.EndAccess(ctx, user.Actor(), name)
+	}}, change.Step{Title: "Forget what it connects to", Do: func(ctx context.Context, _ *change.Run) error {
+		return errors.Join(s.Platform.SaveOutgoing(ctx, user.Actor(), name, nil), s.HoldFirewall(ctx), s.Outgoing.Forget(name))
 	}}, change.Step{Title: "Remove the app from the list", Do: func(ctx context.Context, _ *change.Run) error {
 		if data {
 			if err := s.Backups.Forget(ctx, user.Actor(), name); err != nil {

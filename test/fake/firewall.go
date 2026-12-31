@@ -9,10 +9,37 @@ import (
 )
 
 var (
-	counterLine = regexp.MustCompile(`(?m)^\tcounter (\w+) `)
-	blockLine   = regexp.MustCompile(`^add element inet nodekeep attackers \{ (\S+) comment "(.*)" \}\n$`)
-	unblockLine = regexp.MustCompile(`\ndelete element inet nodekeep attackers \{ (\S+) \}\n$`)
+	definitionLine = regexp.MustCompile(`(?m)^\t(counter|set|map|chain) (\w+) `)
+	openLine       = regexp.MustCompile(`^add element inet nodekeep name[46]_`)
+	blockLine      = regexp.MustCompile(`^add element inet nodekeep attackers \{ (\S+) comment "(.*)" \}\n$`)
+	unblockLine    = regexp.MustCompile(`\ndelete element inet nodekeep attackers \{ (\S+) \}\n$`)
 )
+
+// Connection is something that a container has connected to.
+type Connection struct {
+	Interface, Source, Address, Protocol string
+	Port, Times                          int
+	// Refused tells that the limit of its app did not allow it.
+	Refused bool
+}
+
+// Connect lets nftables notice connections, for as long as the firewall is on.
+func (h *Host) Connect(connections ...Connection) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.connections = append(h.connections, connections...)
+}
+
+// noticed returns the elements of the sets with the connections.
+func (h *Host) noticed(refused bool) []map[string]any {
+	elements := []map[string]any{}
+	for _, c := range h.connections {
+		if c.Refused == refused {
+			elements = append(elements, map[string]any{"elem": map[string]any{"val": map[string]any{"concat": []any{c.Interface, c.Source, c.Address, c.Protocol, c.Port}}, "expires": 590, "counter": map[string]any{"packets": c.Times}}})
+		}
+	}
+	return elements
+}
 
 // nft keeps the last script, and answers as if it had counted something.
 func (h *Host) nft(args []string, script string) ([]byte, error) {
@@ -31,6 +58,8 @@ func (h *Host) nft(args []string, script string) ([]byte, error) {
 		return nil, nil
 	case block != nil || unblock != nil || strings.HasPrefix(script, "flush set"):
 		return nil, errors.New("no such file or directory")
+	case openLine.MatchString(script) && h.rules != "":
+		return nil, nil
 	case slices.Contains(args, "--file"):
 		if h.rules == "" {
 			h.attackers = map[string]string{"203.0.113.50": "probe photos.home.example.dev"}
@@ -46,10 +75,10 @@ func (h *Host) nft(args []string, script string) ([]byte, error) {
 	}
 	type object = map[string]any
 	var objects []object
-	for _, counter := range counterLine.FindAllStringSubmatch(h.rules, -1) {
-		objects = append(objects, object{"counter": object{"name": counter[1], "packets": 12}})
+	for _, definition := range definitionLine.FindAllStringSubmatch(h.rules, -1) {
+		objects = append(objects, object{definition[1]: object{"name": definition[2], "packets": 12}})
 	}
-	if !slices.Contains(args, "counters") {
+	if !slices.Contains(args, "--terse") {
 		refused := func(address, protocol string, port, attempts, left int) object {
 			return object{"elem": object{"val": object{"concat": []any{address, protocol, port}}, "expires": left, "counter": object{"packets": attempts}}}
 		}
@@ -57,7 +86,8 @@ func (h *Host) nft(args []string, script string) ([]byte, error) {
 		for address, reason := range h.attackers {
 			attackers = append(attackers, object{"elem": object{"val": address, "comment": reason, "expires": 80000, "counter": object{"packets": 31}}})
 		}
-		objects = append(objects, object{"set": object{"name": "attackers", "elem": attackers}}, object{"set": object{"name": "refused4", "elem": []object{refused("192.168.1.44", "tcp", 8088, 3, 86100), refused("203.0.113.7", "tcp", 23, 57, 79200)}}})
+		objects = append(objects, object{"set": object{"name": "attackers", "elem": attackers}}, object{"set": object{"name": "refused4", "elem": []object{refused("192.168.1.44", "tcp", 8088, 3, 86100), refused("203.0.113.7", "tcp", 23, 57, 79200)}}},
+			object{"set": object{"name": "seen4", "elem": h.noticed(false)}}, object{"set": object{"name": "closed4", "elem": h.noticed(true)}})
 	}
 	return json.Marshal(object{"nftables": objects})
 }

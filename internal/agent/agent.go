@@ -27,6 +27,8 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/identity"
 	"github.com/mbrosenberg/nodekeep/internal/agent/messages"
 	"github.com/mbrosenberg/nodekeep/internal/agent/metrics"
+	"github.com/mbrosenberg/nodekeep/internal/agent/names"
+	"github.com/mbrosenberg/nodekeep/internal/agent/outgoing"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/scan"
 	"github.com/mbrosenberg/nodekeep/internal/agent/signature"
@@ -65,6 +67,9 @@ type Options struct {
 	Signed   *signature.Checker
 	Packages debian.Packages
 	Firewall *firewall.Firewall
+	// Names and Outgoing are for what apps connect to.
+	Names    *names.Names
+	Outgoing *outgoing.Log
 	System   *system.System
 	VPN      vpn.Tailscale
 	// Hardening is the node as the rules for its hardening see it.
@@ -95,6 +100,10 @@ type service struct {
 	// that rules from before never replace newer ones.
 	firewallChange sync.Mutex
 	strange        strangeAddress
+	joining        joining
+	// outgoingRead is locked while the agent reads what nftables has counted, so that nothing
+	// counts twice.
+	outgoingRead sync.Mutex
 	// vpnChange is locked while the settings of the VPN change.
 	vpnChange sync.Mutex
 	// imagesSeen are the images that have been scanned. Only the scheduler uses it.
@@ -114,6 +123,10 @@ type Server struct {
 	*http.Server
 	// HoldFirewall brings the firewall in line with the rules and the addresses of today.
 	HoldFirewall func(context.Context) error
+	// FollowNetworks limits what apps connect to in networks that are new, until Docker ends.
+	FollowNetworks func(context.Context) error
+	// WatchOutgoing counts what apps connect to.
+	WatchOutgoing func(context.Context) error
 	// WatchVisitors blocks who attacks an app, for as long as Traefik runs.
 	WatchVisitors func(context.Context) error
 	// HoldVPN leads the devices of the VPN to the address that the node has today.
@@ -150,6 +163,7 @@ func NewServer(opts Options) *Server {
 	s.registerNetwork()
 	s.registerPeople()
 	s.registerFirewall()
+	s.registerOutgoing()
 	s.registerVPN()
 	s.registerNode()
 	s.registerBackups()
@@ -170,7 +184,7 @@ func NewServer(opts Options) *Server {
 	srv.Protocols = new(http.Protocols)
 	srv.Protocols.SetHTTP1(true)
 	srv.Protocols.SetUnencryptedHTTP2(true)
-	return &Server{srv, s.HoldFirewall, s.WatchVisitors, s.holdVPN, s.FollowAddress, s.StartJobs, s.FollowVersion, s.findRelease, s.WatchNode, s.SignOfLife}
+	return &Server{srv, s.HoldFirewall, s.FollowNetworks, s.WatchOutgoing, s.WatchVisitors, s.holdVPN, s.FollowAddress, s.StartJobs, s.FollowVersion, s.findRelease, s.WatchNode, s.SignOfLife}
 }
 
 // errorInterceptor gives errors the code that fits, and hides those that are not meant

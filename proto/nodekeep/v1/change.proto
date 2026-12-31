@@ -113,6 +113,7 @@ message Change {
     UnblockAttacker unblock_attacker = 85;
     UpdateWorkloads update_workloads = 86;
     RestoreFiles restore_files = 87;
+    SetOutgoing set_outgoing = 90;
   }
 }
 

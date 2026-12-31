@@ -375,7 +375,16 @@ func (s *service) planChangeSettings(ctx context.Context, user store.User, c *no
 		plan.Undo = back
 	}
 
-	effects := s.settingsEffects(before, after, repair, certificate)
+	var asking []string
+	if before.Address != after.Address {
+		if asking, err = s.askingApps(ctx); err != nil {
+			return nil, err
+		}
+		for _, app := range asking {
+			plan.Locks = append(plan.Locks, workloadLock(app))
+		}
+	}
+	effects := s.settingsEffects(before, after, asking, repair, certificate)
 	replaced := &replacedToken{token: token}
 	var newIssuer []change.Step
 	var signOns map[string]platform.SignOn
@@ -391,7 +400,7 @@ func (s *service) planChangeSettings(ctx context.Context, user store.User, c *no
 		}
 	}
 	save := s.settingsStep(user, before, during, oldRoutes, routes, replaced, slices.Concat(effects, newIssuer))
-	save.UndoTimeout = time.Duration(1+len(signOns)) * change.UndoTimeout // It starts these apps again too.
+	save.UndoTimeout = time.Duration(1+len(signOns)+len(asking)) * change.UndoTimeout // It starts these apps again too.
 	save.Recovery = back
 	if token != "" && !moves { // The old settings would need the old token.
 		save.Recovery = asChange(after)
@@ -420,13 +429,16 @@ func (s *service) planChangeSettings(ctx context.Context, user store.User, c *no
 	return plan, nil
 }
 
-// settingsEffects are what brings other settings into effect. With all, no service is as it
-// should be.
-func (s *service) settingsEffects(before, after platform.Settings, all, certificate bool) []change.Step {
+// settingsEffects are what brings other settings into effect. asking are the apps that ask the
+// node for the addresses of names. With all, no service is as it should be.
+func (s *service) settingsEffects(before, after platform.Settings, asking []string, all, certificate bool) []change.Step {
 	all = all || before.Domain != after.Domain
 	var steps []change.Step
 	if all || before.Address != after.Address {
 		steps = append(steps, s.deployStep(platform.CoreDNS))
+	}
+	if before.Address != after.Address && len(asking) > 0 {
+		steps = append(steps, s.askingAppsStep(asking, s.deployAsking))
 	}
 	if all {
 		steps = append(steps, s.deployStep(platform.PocketID), s.signInStep())

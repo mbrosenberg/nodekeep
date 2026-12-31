@@ -39,6 +39,7 @@ type Container struct {
 	Labels      map[string]string
 	Environment map[string]string
 	Networks    []string
+	Gateway     string            // the network that it prefers for connections to the outside
 	Volumes     []string          // by name
 	Ports       map[string]string // the port of the container by that of the node
 	HostNetwork bool
@@ -71,6 +72,9 @@ func imageID(name string) string {
 func identifier(name string) string {
 	return fmt.Sprintf("%x", name) + strings.Repeat("0", 64-2*len(name))
 }
+
+// Started returns when the container has started last.
+func (c *Container) Started() time.Time { return c.started }
 
 // Pauses returns how often the container has stood still.
 func (c *Container) Pauses() int { return c.pauses }
@@ -176,6 +180,7 @@ func NewEngine(volumes string) *Engine {
 	e.Containers = append(e.Containers, other)
 	e.Images, e.Volumes = []string{"ghcr.io/example/photos:2.4.0", "ghcr.io/example/tools:0.3.0"}, volumes
 	e.Containers[0].Ports = map[string]string{"80": "80/tcp", "443": "443/tcp"}
+	e.Containers[0].Networks, e.Containers[0].Gateway = append(e.Containers[0].Networks, "nodekeep"), "nodekeep"
 	e.Containers[3].Networks = []string{"nodekeep-secrets"}
 	e.Containers[5].log("GET /albums 200 in 12 ms")
 	e.Containers[5].log("ERROR cannot read the preview of album 7")
@@ -434,8 +439,12 @@ func (e *Engine) list() []map[string]any {
 		if c.HostNetwork {
 			network = "host"
 		}
+		networks := map[string]any{}
+		for _, name := range c.Networks {
+			networks[name] = map[string]string{"NetworkID": networkID(name), "IPAddress": e.addressOf(c), "MacAddress": "02:42:ac:14:00:01"}
+		}
 		list = append(list, map[string]any{
-			"ImageID": imageID(c.Image), "Mounts": mounts, "Ports": ports, "HostConfig": map[string]string{"NetworkMode": network},
+			"ImageID": imageID(c.Image), "Mounts": mounts, "Ports": ports, "HostConfig": map[string]string{"NetworkMode": network}, "NetworkSettings": map[string]any{"Networks": networks},
 			"Id": c.ID(), "Names": []string{"/" + c.Name}, "Image": c.Image, "Created": 1790000000, "State": c.state(), "Status": status, "Labels": labels,
 		})
 	}
@@ -545,6 +554,22 @@ func (e *Engine) volume(w http.ResponseWriter, r *http.Request, name string) {
 	respond(w, http.StatusOK, e.describe(name))
 }
 
+func networkID(name string) string { return strings.TrimPrefix(imageID(name), "sha256:") }
+
+// Place returns the interface of the network that an app has for itself, and the address of
+// one of its containers there.
+func (e *Engine) Place(container string) (device, address string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	c := e.find(container)
+	return "br-" + networkID(c.Project + "_default")[:12], e.addressOf(c)
+}
+
+// addressOf returns the address of a container, which is the same in all its networks.
+func (e *Engine) addressOf(c *Container) string {
+	return fmt.Sprintf("172.20.0.%d", slices.Index(e.Containers, c)+2)
+}
+
 func (e *Engine) network(w http.ResponseWriter, r *http.Request, name, action string) {
 	var body struct {
 		Name, Container string
@@ -552,9 +577,15 @@ func (e *Engine) network(w http.ResponseWriter, r *http.Request, name, action st
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	if name == "" {
+		names := slices.Collect(maps.Keys(e.networks))
+		for _, c := range e.Containers {
+			names = append(names, c.Networks...)
+		}
+		slices.Sort(names)
 		networks := []map[string]any{}
-		for _, network := range slices.Sorted(maps.Keys(e.networks)) {
-			networks = append(networks, map[string]any{"Name": network, "Id": strings.TrimPrefix(imageID(network), "sha256:"), "Driver": "bridge", "Options": map[string]string{}})
+		for _, network := range slices.Compact(names) {
+			project, _, _ := strings.Cut(network, "_")
+			networks = append(networks, map[string]any{"Name": network, "Id": networkID(network), "Driver": "bridge", "Options": map[string]string{}, "Labels": map[string]string{"com.docker.compose.project": project}})
 		}
 		respond(w, http.StatusOK, networks)
 		return
@@ -598,7 +629,11 @@ func (e *Engine) container(w http.ResponseWriter, r *http.Request, c *Container,
 	case "json":
 		networks, bindings, environment := map[string]any{}, map[string]any{}, []string{"PATH=/usr/bin"}
 		for i, name := range c.Networks {
-			networks[name] = map[string]string{"IPAddress": fmt.Sprintf("172.20.%d.2", i)}
+			network := map[string]any{"IPAddress": fmt.Sprintf("172.20.%d.2", i)}
+			if name == c.Gateway {
+				network["GwPriority"] = 1
+			}
+			networks[name] = network
 		}
 		for port, target := range c.Ports {
 			bindings[target] = []map[string]string{{"HostIp": "0.0.0.0", "HostPort": port}}
