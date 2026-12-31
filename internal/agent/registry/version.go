@@ -216,6 +216,15 @@ func After(tag string, tags []string) Newer {
 	return newer
 }
 
+// First returns the first number of a version, or zero.
+func First(tag string) int {
+	v, ok := parseVersion(tag)
+	if !ok {
+		return 0
+	}
+	return v.numbers[0]
+}
+
 // Older reports whether a version comes before another one of the same form.
 func Older(tag, than string) bool { return After(tag, []string{than}) != (Newer{}) }
 

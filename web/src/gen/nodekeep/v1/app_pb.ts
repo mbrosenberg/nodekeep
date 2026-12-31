@@ -14,7 +14,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/app.proto.
  */
 export const file_nodekeep_v1_app: GenFile = /*@__PURE__*/
-  fileDesc("ChVub2Rla2VlcC92MS9hcHAucHJvdG8SC25vZGVrZWVwLnYxIpcCCgNBcHASDAoEbmFtZRgBIAEoCRINCgV0aXRsZRgCIAEoCRImCgZzb3VyY2UYAyABKAsyFi5ub2Rla2VlcC52MS5BcHBTb3VyY2USDwoHY29tcG9zZRgEIAEoCRIPCgd2ZXJzaW9uGAUgASgFEi0KC2NvbXBvc2l0aW9uGAYgASgLMhgubm9kZWtlZXAudjEuQ29tcG9zaXRpb24SIgoGcm91dGVzGAcgAygLMhIubm9kZWtlZXAudjEuUm91dGUSJAoHc2lnbl9vbhgIIAEoCzITLm5vZGVrZWVwLnYxLlNpZ25PbhIwCg1zb3VyY2VfY2hhbmdlGAkgASgLMhkubm9kZWtlZXAudjEuU291cmNlQ2hhbmdlIlwKDFNvdXJjZUNoYW5nZRIKCgJpZBgBIAEoCRILCgNyZWYYAiABKAkSDwoHY2hhbmdlcxgDIAMoCRIPCgdjb21wb3NlGAQgASgJEhEKCWNvbmZsaWN0cxgFIAMoCSJhCgZTaWduT24SEQoJY2FsbGJhY2tzGAEgAygJEicKCXZhcmlhYmxlcxgCIAMoCzIULm5vZGVrZWVwLnYxLlNldHRpbmcSDAoEdXNlZBgDIAEoCBINCgV3aGVyZRgEIAEoCSIrCglTZXRTaWduT24SCwoDYXBwGAEgASgJEhEKCWNhbGxiYWNrcxgCIAMoCSIbCgxSZW1vdmVTaWduT24SCwoDYXBwGAEgASgJIhoKC1JlbmV3U2lnbk9uEgsKA2FwcBgBIAEoCSIsCglBcHBTb3VyY2USEgoKcmVwb3NpdG9yeRgBIAEoCRILCgNyZWYYAiABKAkigwEKC0NvbXBvc2l0aW9uEg0KBWVycm9yGAEgASgJEikKCHNlcnZpY2VzGAIgAygLMhcubm9kZWtlZXAudjEuQXBwU2VydmljZRIoCgl2YXJpYWJsZXMYAyADKAsyFS5ub2Rla2VlcC52MS5WYXJpYWJsZRIQCgh3YXJuaW5ncxgEIAMoCSKoAQoKQXBwU2VydmljZRIMCgRuYW1lGAEgASgJEhEKCWNvbnRhaW5lchgCIAEoCRINCgVpbWFnZRgDIAEoCRIaChJtZW1vcnlfbGltaXRfYnl0ZXMYBCABKAQSJgoIc2V0dGluZ3MYBSADKAsyFC5ub2Rla2VlcC52MS5TZXR0aW5nEg0KBXBvcnRzGAYgAygFEhcKD3B1Ymxpc2hlZF9wb3J0cxgHIAMoCSImCgdTZXR0aW5nEgwKBG5hbWUYASABKAkSDQoFdmFsdWUYAiABKAkiPAoIVmFyaWFibGUSDAoEbmFtZRgBIAEoCRIRCgloYXNfdmFsdWUYAiABKAgSDwoHc2lnbl9vbhgDIAEoCCIdCg1HZXRBcHBSZXF1ZXN0EgwKBG5hbWUYASABKAkiLwoOR2V0QXBwUmVzcG9uc2USHQoDYXBwGAEgASgLMhAubm9kZWtlZXAudjEuQXBwIjQKE0NoZWNrQ29tcG9zZVJlcXVlc3QSDAoEbmFtZRgBIAEoCRIPCgdjb21wb3NlGAIgASgJIkUKFENoZWNrQ29tcG9zZVJlc3BvbnNlEi0KC2NvbXBvc2l0aW9uGAEgASgLMhgubm9kZWtlZXAudjEuQ29tcG9zaXRpb24iJgoWTGlzdEFwcFZlcnNpb25zUmVxdWVzdBIMCgRuYW1lGAEgASgJIkQKF0xpc3RBcHBWZXJzaW9uc1Jlc3BvbnNlEikKCHZlcnNpb25zGAEgAygLMhcubm9kZWtlZXAudjEuQXBwVmVyc2lvbiJ+CgpBcHBWZXJzaW9uEg8KB3ZlcnNpb24YASABKAUSLwoLY3JlYXRlX3RpbWUYAiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg0KBWFjdG9yGAMgASgJEg4KBmltYWdlcxgEIAMoCRIPCgdjaGFuZ2VzGAUgAygJIhkKF0xpc3RSZXBvc2l0b3JpZXNSZXF1ZXN0IpgBChhMaXN0UmVwb3NpdG9yaWVzUmVzcG9uc2USEQoJY29ubmVjdGVkGAEgASgIEi0KDHJlcG9zaXRvcmllcxgCIAMoCzIXLm5vZGVrZWVwLnYxLlJlcG9zaXRvcnkSGAoQaW1hZ2VzX2Nvbm5lY3RlZBgDIAEoCBIPCgdwcm9ibGVtGAQgASgJEg8KB3JlZnVzZWQYBSABKAgibwoKUmVwb3NpdG9yeRIMCgRuYW1lGAEgASgJEhMKC2Rlc2NyaXB0aW9uGAIgASgJEg8KB3ByaXZhdGUYAyABKAgSLQoJcHVzaF90aW1lGAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCIZChdMaXN0QXBwVGVtcGxhdGVzUmVxdWVzdCJHChhMaXN0QXBwVGVtcGxhdGVzUmVzcG9uc2USKwoJdGVtcGxhdGVzGAEgAygLMhgubm9kZWtlZXAudjEuQXBwVGVtcGxhdGUiOAoLQXBwVGVtcGxhdGUSDAoEbmFtZRgBIAEoCRINCgV0aXRsZRgCIAEoCRIMCgR0ZXh0GAMgASgJIn4KD0RyYWZ0QXBwUmVxdWVzdBIUCgpyZXBvc2l0b3J5GAEgASgJSAASDwoFaW1hZ2UYAiABKAlIABIRCgdjb21wb3NlGAMgASgJSAASEwoJY29udGFpbmVyGAQgASgJSAASEgoIdGVtcGxhdGUYBSABKAlIAEIICgZzb3VyY2UiZQoQRHJhZnRBcHBSZXNwb25zZRIdCgNhcHAYASABKAsyEC5ub2Rla2VlcC52MS5BcHASEAoId29ya2Zsb3cYAiABKAkSEAoIcmVwbGFjZXMYAyADKAkSDgoGbGltaXRzGAQgASgJIvcBCgZBZGRBcHASDAoEbmFtZRgBIAEoCRINCgV0aXRsZRgCIAEoCRImCgZzb3VyY2UYAyABKAsyFi5ub2Rla2VlcC52MS5BcHBTb3VyY2USDwoHY29tcG9zZRgEIAEoCRIoCgZ2YWx1ZXMYBSADKAsyGC5ub2Rla2VlcC52MS5TZWNyZXRWYWx1ZRIhCgVyb3V0ZRgGIAEoCzISLm5vZGVrZWVwLnYxLlJvdXRlEhIKCmtlZXBfcG9ydHMYByABKAgSEQoJdGFrZV9vdmVyGAggASgJEhEKCWNhbGxiYWNrcxgJIAMoCRIQCgh0ZW1wbGF0ZRgKIAEoCSJQCgdFZGl0QXBwEgwKBG5hbWUYASABKAkSDwoHY29tcG9zZRgCIAEoCRIPCgd2ZXJzaW9uGAMgASgFEhUKDXNvdXJjZV9jaGFuZ2UYBCABKAkiXQoMQ29uZmlndXJlQXBwEgwKBG5hbWUYASABKAkSLgoIc2VydmljZXMYAiADKAsyHC5ub2Rla2VlcC52MS5TZXJ2aWNlU2V0dGluZ3MSDwoHdmVyc2lvbhgDIAEoBSKCAQoPU2VydmljZVNldHRpbmdzEg8KB3NlcnZpY2UYASABKAkSHwoSbWVtb3J5X2xpbWl0X2J5dGVzGAIgASgESACIAQESJgoIc2V0dGluZ3MYAyADKAsyFC5ub2Rla2VlcC52MS5TZXR0aW5nQhUKE19tZW1vcnlfbGltaXRfYnl0ZXMiMgoRUmVzdG9yZUFwcFZlcnNpb24SDAoEbmFtZRgBIAEoCRIPCgd2ZXJzaW9uGAIgASgFIi4KCVJlbW92ZUFwcBIMCgRuYW1lGAEgASgJEhMKC2RlbGV0ZV9kYXRhGAIgASgIIi8KC1NlY3JldFZhbHVlEgwKBG5hbWUYASABKAkSEgoFdmFsdWUYAiABKAlCA4ABASIgCg9VcGRhdGVXb3JrbG9hZHMSDQoFbmFtZXMYASADKAkiPgoNU2V0QXBwVmVyc2lvbhILCgNhcHAYASABKAkSDwoHc2VydmljZRgCIAEoCRIPCgd2ZXJzaW9uGAMgASgJQkVaQ2dpdGh1Yi5jb20vbWJyb3NlbmJlcmcvbm9kZWtlZXAvaW50ZXJuYWwvZ2VuL25vZGVrZWVwL3YxO25vZGVrZWVwdjFiBnByb3RvMw", [file_google_protobuf_timestamp, file_nodekeep_v1_route]);
+  fileDesc("ChVub2Rla2VlcC92MS9hcHAucHJvdG8SC25vZGVrZWVwLnYxIpcCCgNBcHASDAoEbmFtZRgBIAEoCRINCgV0aXRsZRgCIAEoCRImCgZzb3VyY2UYAyABKAsyFi5ub2Rla2VlcC52MS5BcHBTb3VyY2USDwoHY29tcG9zZRgEIAEoCRIPCgd2ZXJzaW9uGAUgASgFEi0KC2NvbXBvc2l0aW9uGAYgASgLMhgubm9kZWtlZXAudjEuQ29tcG9zaXRpb24SIgoGcm91dGVzGAcgAygLMhIubm9kZWtlZXAudjEuUm91dGUSJAoHc2lnbl9vbhgIIAEoCzITLm5vZGVrZWVwLnYxLlNpZ25PbhIwCg1zb3VyY2VfY2hhbmdlGAkgASgLMhkubm9kZWtlZXAudjEuU291cmNlQ2hhbmdlIlwKDFNvdXJjZUNoYW5nZRIKCgJpZBgBIAEoCRILCgNyZWYYAiABKAkSDwoHY2hhbmdlcxgDIAMoCRIPCgdjb21wb3NlGAQgASgJEhEKCWNvbmZsaWN0cxgFIAMoCSJhCgZTaWduT24SEQoJY2FsbGJhY2tzGAEgAygJEicKCXZhcmlhYmxlcxgCIAMoCzIULm5vZGVrZWVwLnYxLlNldHRpbmcSDAoEdXNlZBgDIAEoCBINCgV3aGVyZRgEIAEoCSIrCglTZXRTaWduT24SCwoDYXBwGAEgASgJEhEKCWNhbGxiYWNrcxgCIAMoCSIbCgxSZW1vdmVTaWduT24SCwoDYXBwGAEgASgJIhoKC1JlbmV3U2lnbk9uEgsKA2FwcBgBIAEoCSIsCglBcHBTb3VyY2USEgoKcmVwb3NpdG9yeRgBIAEoCRILCgNyZWYYAiABKAkigwEKC0NvbXBvc2l0aW9uEg0KBWVycm9yGAEgASgJEikKCHNlcnZpY2VzGAIgAygLMhcubm9kZWtlZXAudjEuQXBwU2VydmljZRIoCgl2YXJpYWJsZXMYAyADKAsyFS5ub2Rla2VlcC52MS5WYXJpYWJsZRIQCgh3YXJuaW5ncxgEIAMoCSKoAQoKQXBwU2VydmljZRIMCgRuYW1lGAEgASgJEhEKCWNvbnRhaW5lchgCIAEoCRINCgVpbWFnZRgDIAEoCRIaChJtZW1vcnlfbGltaXRfYnl0ZXMYBCABKAQSJgoIc2V0dGluZ3MYBSADKAsyFC5ub2Rla2VlcC52MS5TZXR0aW5nEg0KBXBvcnRzGAYgAygFEhcKD3B1Ymxpc2hlZF9wb3J0cxgHIAMoCSImCgdTZXR0aW5nEgwKBG5hbWUYASABKAkSDQoFdmFsdWUYAiABKAkiPAoIVmFyaWFibGUSDAoEbmFtZRgBIAEoCRIRCgloYXNfdmFsdWUYAiABKAgSDwoHc2lnbl9vbhgDIAEoCCIdCg1HZXRBcHBSZXF1ZXN0EgwKBG5hbWUYASABKAkiLwoOR2V0QXBwUmVzcG9uc2USHQoDYXBwGAEgASgLMhAubm9kZWtlZXAudjEuQXBwIjQKE0NoZWNrQ29tcG9zZVJlcXVlc3QSDAoEbmFtZRgBIAEoCRIPCgdjb21wb3NlGAIgASgJIkUKFENoZWNrQ29tcG9zZVJlc3BvbnNlEi0KC2NvbXBvc2l0aW9uGAEgASgLMhgubm9kZWtlZXAudjEuQ29tcG9zaXRpb24iNAoUTGlzdEltYWdlVGFnc1JlcXVlc3QSCwoDYXBwGAEgASgJEg8KB3NlcnZpY2UYAiABKAkiUwoVTGlzdEltYWdlVGFnc1Jlc3BvbnNlEg0KBWltYWdlGAEgASgJEgsKA3RhZxgCIAEoCRIMCgR0YWdzGAMgAygJEhAKCGRhdGFiYXNlGAQgASgIIiYKFkxpc3RBcHBWZXJzaW9uc1JlcXVlc3QSDAoEbmFtZRgBIAEoCSJEChdMaXN0QXBwVmVyc2lvbnNSZXNwb25zZRIpCgh2ZXJzaW9ucxgBIAMoCzIXLm5vZGVrZWVwLnYxLkFwcFZlcnNpb24ifgoKQXBwVmVyc2lvbhIPCgd2ZXJzaW9uGAEgASgFEi8KC2NyZWF0ZV90aW1lGAIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBINCgVhY3RvchgDIAEoCRIOCgZpbWFnZXMYBCADKAkSDwoHY2hhbmdlcxgFIAMoCSIZChdMaXN0UmVwb3NpdG9yaWVzUmVxdWVzdCKYAQoYTGlzdFJlcG9zaXRvcmllc1Jlc3BvbnNlEhEKCWNvbm5lY3RlZBgBIAEoCBItCgxyZXBvc2l0b3JpZXMYAiADKAsyFy5ub2Rla2VlcC52MS5SZXBvc2l0b3J5EhgKEGltYWdlc19jb25uZWN0ZWQYAyABKAgSDwoHcHJvYmxlbRgEIAEoCRIPCgdyZWZ1c2VkGAUgASgIIm8KClJlcG9zaXRvcnkSDAoEbmFtZRgBIAEoCRITCgtkZXNjcmlwdGlvbhgCIAEoCRIPCgdwcml2YXRlGAMgASgIEi0KCXB1c2hfdGltZRgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiGQoXTGlzdEFwcFRlbXBsYXRlc1JlcXVlc3QiRwoYTGlzdEFwcFRlbXBsYXRlc1Jlc3BvbnNlEisKCXRlbXBsYXRlcxgBIAMoCzIYLm5vZGVrZWVwLnYxLkFwcFRlbXBsYXRlIjgKC0FwcFRlbXBsYXRlEgwKBG5hbWUYASABKAkSDQoFdGl0bGUYAiABKAkSDAoEdGV4dBgDIAEoCSJ+Cg9EcmFmdEFwcFJlcXVlc3QSFAoKcmVwb3NpdG9yeRgBIAEoCUgAEg8KBWltYWdlGAIgASgJSAASEQoHY29tcG9zZRgDIAEoCUgAEhMKCWNvbnRhaW5lchgEIAEoCUgAEhIKCHRlbXBsYXRlGAUgASgJSABCCAoGc291cmNlImUKEERyYWZ0QXBwUmVzcG9uc2USHQoDYXBwGAEgASgLMhAubm9kZWtlZXAudjEuQXBwEhAKCHdvcmtmbG93GAIgASgJEhAKCHJlcGxhY2VzGAMgAygJEg4KBmxpbWl0cxgEIAEoCSL3AQoGQWRkQXBwEgwKBG5hbWUYASABKAkSDQoFdGl0bGUYAiABKAkSJgoGc291cmNlGAMgASgLMhYubm9kZWtlZXAudjEuQXBwU291cmNlEg8KB2NvbXBvc2UYBCABKAkSKAoGdmFsdWVzGAUgAygLMhgubm9kZWtlZXAudjEuU2VjcmV0VmFsdWUSIQoFcm91dGUYBiABKAsyEi5ub2Rla2VlcC52MS5Sb3V0ZRISCgprZWVwX3BvcnRzGAcgASgIEhEKCXRha2Vfb3ZlchgIIAEoCRIRCgljYWxsYmFja3MYCSADKAkSEAoIdGVtcGxhdGUYCiABKAkiUAoHRWRpdEFwcBIMCgRuYW1lGAEgASgJEg8KB2NvbXBvc2UYAiABKAkSDwoHdmVyc2lvbhgDIAEoBRIVCg1zb3VyY2VfY2hhbmdlGAQgASgJIl0KDENvbmZpZ3VyZUFwcBIMCgRuYW1lGAEgASgJEi4KCHNlcnZpY2VzGAIgAygLMhwubm9kZWtlZXAudjEuU2VydmljZVNldHRpbmdzEg8KB3ZlcnNpb24YAyABKAUiggEKD1NlcnZpY2VTZXR0aW5ncxIPCgdzZXJ2aWNlGAEgASgJEh8KEm1lbW9yeV9saW1pdF9ieXRlcxgCIAEoBEgAiAEBEiYKCHNldHRpbmdzGAMgAygLMhQubm9kZWtlZXAudjEuU2V0dGluZ0IVChNfbWVtb3J5X2xpbWl0X2J5dGVzIjIKEVJlc3RvcmVBcHBWZXJzaW9uEgwKBG5hbWUYASABKAkSDwoHdmVyc2lvbhgCIAEoBSIuCglSZW1vdmVBcHASDAoEbmFtZRgBIAEoCRITCgtkZWxldGVfZGF0YRgCIAEoCCIvCgtTZWNyZXRWYWx1ZRIMCgRuYW1lGAEgASgJEhIKBXZhbHVlGAIgASgJQgOAAQEiIAoPVXBkYXRlV29ya2xvYWRzEg0KBW5hbWVzGAEgAygJIj4KDVNldEFwcFZlcnNpb24SCwoDYXBwGAEgASgJEg8KB3NlcnZpY2UYAiABKAkSDwoHdmVyc2lvbhgDIAEoCUJFWkNnaXRodWIuY29tL21icm9zZW5iZXJnL25vZGVrZWVwL2ludGVybmFsL2dlbi9ub2Rla2VlcC92MTtub2Rla2VlcHYxYgZwcm90bzM", [file_google_protobuf_timestamp, file_nodekeep_v1_route]);
 
 /**
  * App is what the user has said about an app. Each change makes a new version.
@@ -495,6 +495,70 @@ export const CheckComposeResponseSchema: GenMessage<CheckComposeResponse> = /*@_
   messageDesc(file_nodekeep_v1_app, 14);
 
 /**
+ * @generated from message nodekeep.v1.ListImageTagsRequest
+ */
+export type ListImageTagsRequest = Message<"nodekeep.v1.ListImageTagsRequest"> & {
+  /**
+   * @generated from field: string app = 1;
+   */
+  app: string;
+
+  /**
+   * Service in the compose.yaml. Empty if the app has only one image.
+   *
+   * @generated from field: string service = 2;
+   */
+  service: string;
+};
+
+/**
+ * Describes the message nodekeep.v1.ListImageTagsRequest.
+ * Use `create(ListImageTagsRequestSchema)` to create a new message.
+ */
+export const ListImageTagsRequestSchema: GenMessage<ListImageTagsRequest> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_app, 15);
+
+/**
+ * @generated from message nodekeep.v1.ListImageTagsResponse
+ */
+export type ListImageTagsResponse = Message<"nodekeep.v1.ListImageTagsResponse"> & {
+  /**
+   * Name of the image without its tag.
+   *
+   * @generated from field: string image = 1;
+   */
+  image: string;
+
+  /**
+   * The tag of now. Empty if there is only a digest.
+   *
+   * @generated from field: string tag = 2;
+   */
+  tag: string;
+
+  /**
+   * Tags of the registry that fit the node, the newest version first.
+   *
+   * @generated from field: repeated string tags = 3;
+   */
+  tags: string[];
+
+  /**
+   * Whether its data only fits versions with the same first number.
+   *
+   * @generated from field: bool database = 4;
+   */
+  database: boolean;
+};
+
+/**
+ * Describes the message nodekeep.v1.ListImageTagsResponse.
+ * Use `create(ListImageTagsResponseSchema)` to create a new message.
+ */
+export const ListImageTagsResponseSchema: GenMessage<ListImageTagsResponse> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_app, 16);
+
+/**
  * @generated from message nodekeep.v1.ListAppVersionsRequest
  */
 export type ListAppVersionsRequest = Message<"nodekeep.v1.ListAppVersionsRequest"> & {
@@ -509,7 +573,7 @@ export type ListAppVersionsRequest = Message<"nodekeep.v1.ListAppVersionsRequest
  * Use `create(ListAppVersionsRequestSchema)` to create a new message.
  */
 export const ListAppVersionsRequestSchema: GenMessage<ListAppVersionsRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_app, 15);
+  messageDesc(file_nodekeep_v1_app, 17);
 
 /**
  * @generated from message nodekeep.v1.ListAppVersionsResponse
@@ -528,7 +592,7 @@ export type ListAppVersionsResponse = Message<"nodekeep.v1.ListAppVersionsRespon
  * Use `create(ListAppVersionsResponseSchema)` to create a new message.
  */
 export const ListAppVersionsResponseSchema: GenMessage<ListAppVersionsResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_app, 16);
+  messageDesc(file_nodekeep_v1_app, 18);
 
 /**
  * @generated from message nodekeep.v1.AppVersion
@@ -567,7 +631,7 @@ export type AppVersion = Message<"nodekeep.v1.AppVersion"> & {
  * Use `create(AppVersionSchema)` to create a new message.
  */
 export const AppVersionSchema: GenMessage<AppVersion> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_app, 17);
+  messageDesc(file_nodekeep_v1_app, 19);
 
 /**
  * @generated from message nodekeep.v1.ListRepositoriesRequest
@@ -580,7 +644,7 @@ export type ListRepositoriesRequest = Message<"nodekeep.v1.ListRepositoriesReque
  * Use `create(ListRepositoriesRequestSchema)` to create a new message.
  */
 export const ListRepositoriesRequestSchema: GenMessage<ListRepositoriesRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_app, 18);
+  messageDesc(file_nodekeep_v1_app, 20);
 
 /**
  * @generated from message nodekeep.v1.ListRepositoriesResponse
@@ -625,7 +689,7 @@ export type ListRepositoriesResponse = Message<"nodekeep.v1.ListRepositoriesResp
  * Use `create(ListRepositoriesResponseSchema)` to create a new message.
  */
 export const ListRepositoriesResponseSchema: GenMessage<ListRepositoriesResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_app, 19);
+  messageDesc(file_nodekeep_v1_app, 21);
 
 /**
  * Repository is a repository on GitHub.
@@ -661,7 +725,7 @@ export type Repository = Message<"nodekeep.v1.Repository"> & {
  * Use `create(RepositorySchema)` to create a new message.
  */
 export const RepositorySchema: GenMessage<Repository> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_app, 20);
+  messageDesc(file_nodekeep_v1_app, 22);
 
 /**
  * @generated from message nodekeep.v1.ListAppTemplatesRequest
@@ -674,7 +738,7 @@ export type ListAppTemplatesRequest = Message<"nodekeep.v1.ListAppTemplatesReque
  * Use `create(ListAppTemplatesRequestSchema)` to create a new message.
  */
 export const ListAppTemplatesRequestSchema: GenMessage<ListAppTemplatesRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_app, 21);
+  messageDesc(file_nodekeep_v1_app, 23);
 
 /**
  * @generated from message nodekeep.v1.ListAppTemplatesResponse
@@ -693,7 +757,7 @@ export type ListAppTemplatesResponse = Message<"nodekeep.v1.ListAppTemplatesResp
  * Use `create(ListAppTemplatesResponseSchema)` to create a new message.
  */
 export const ListAppTemplatesResponseSchema: GenMessage<ListAppTemplatesResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_app, 22);
+  messageDesc(file_nodekeep_v1_app, 24);
 
 /**
  * AppTemplate is software of others that Nodekeep knows how to run.
@@ -724,7 +788,7 @@ export type AppTemplate = Message<"nodekeep.v1.AppTemplate"> & {
  * Use `create(AppTemplateSchema)` to create a new message.
  */
 export const AppTemplateSchema: GenMessage<AppTemplate> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_app, 23);
+  messageDesc(file_nodekeep_v1_app, 25);
 
 /**
  * @generated from message nodekeep.v1.DraftAppRequest
@@ -781,7 +845,7 @@ export type DraftAppRequest = Message<"nodekeep.v1.DraftAppRequest"> & {
  * Use `create(DraftAppRequestSchema)` to create a new message.
  */
 export const DraftAppRequestSchema: GenMessage<DraftAppRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_app, 24);
+  messageDesc(file_nodekeep_v1_app, 26);
 
 /**
  * DraftAppResponse is a first version of an app, which the user can change.
@@ -821,7 +885,7 @@ export type DraftAppResponse = Message<"nodekeep.v1.DraftAppResponse"> & {
  * Use `create(DraftAppResponseSchema)` to create a new message.
  */
 export const DraftAppResponseSchema: GenMessage<DraftAppResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_app, 25);
+  messageDesc(file_nodekeep_v1_app, 27);
 
 /**
  * AddApp starts a new app.
@@ -897,7 +961,7 @@ export type AddApp = Message<"nodekeep.v1.AddApp"> & {
  * Use `create(AddAppSchema)` to create a new message.
  */
 export const AddAppSchema: GenMessage<AddApp> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_app, 26);
+  messageDesc(file_nodekeep_v1_app, 28);
 
 /**
  * EditApp replaces the Compose file of an app.
@@ -935,7 +999,7 @@ export type EditApp = Message<"nodekeep.v1.EditApp"> & {
  * Use `create(EditAppSchema)` to create a new message.
  */
 export const EditAppSchema: GenMessage<EditApp> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_app, 27);
+  messageDesc(file_nodekeep_v1_app, 29);
 
 /**
  * ConfigureApp changes settings of an app without editing its Compose file.
@@ -968,7 +1032,7 @@ export type ConfigureApp = Message<"nodekeep.v1.ConfigureApp"> & {
  * Use `create(ConfigureAppSchema)` to create a new message.
  */
 export const ConfigureAppSchema: GenMessage<ConfigureApp> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_app, 28);
+  messageDesc(file_nodekeep_v1_app, 30);
 
 /**
  * @generated from message nodekeep.v1.ServiceSettings
@@ -997,7 +1061,7 @@ export type ServiceSettings = Message<"nodekeep.v1.ServiceSettings"> & {
  * Use `create(ServiceSettingsSchema)` to create a new message.
  */
 export const ServiceSettingsSchema: GenMessage<ServiceSettings> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_app, 29);
+  messageDesc(file_nodekeep_v1_app, 31);
 
 /**
  * RestoreAppVersion goes back to an older version of an app.
@@ -1021,7 +1085,7 @@ export type RestoreAppVersion = Message<"nodekeep.v1.RestoreAppVersion"> & {
  * Use `create(RestoreAppVersionSchema)` to create a new message.
  */
 export const RestoreAppVersionSchema: GenMessage<RestoreAppVersion> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_app, 30);
+  messageDesc(file_nodekeep_v1_app, 32);
 
 /**
  * RemoveApp removes the containers of an app, its address, and its access.
@@ -1047,7 +1111,7 @@ export type RemoveApp = Message<"nodekeep.v1.RemoveApp"> & {
  * Use `create(RemoveAppSchema)` to create a new message.
  */
 export const RemoveAppSchema: GenMessage<RemoveApp> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_app, 31);
+  messageDesc(file_nodekeep_v1_app, 33);
 
 /**
  * SecretValue is a new value of a secret.
@@ -1073,7 +1137,7 @@ export type SecretValue = Message<"nodekeep.v1.SecretValue"> & {
  * Use `create(SecretValueSchema)` to create a new message.
  */
 export const SecretValueSchema: GenMessage<SecretValue> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_app, 32);
+  messageDesc(file_nodekeep_v1_app, 34);
 
 /**
  * UpdateWorkloads gives several apps and services the newest versions that Nodekeep has found.
@@ -1094,7 +1158,7 @@ export type UpdateWorkloads = Message<"nodekeep.v1.UpdateWorkloads"> & {
  * Use `create(UpdateWorkloadsSchema)` to create a new message.
  */
 export const UpdateWorkloadsSchema: GenMessage<UpdateWorkloads> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_app, 33);
+  messageDesc(file_nodekeep_v1_app, 35);
 
 /**
  * SetAppVersion changes the version of one image of an app.
@@ -1129,5 +1193,5 @@ export type SetAppVersion = Message<"nodekeep.v1.SetAppVersion"> & {
  * Use `create(SetAppVersionSchema)` to create a new message.
  */
 export const SetAppVersionSchema: GenMessage<SetAppVersion> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_app, 34);
+  messageDesc(file_nodekeep_v1_app, 36);
 

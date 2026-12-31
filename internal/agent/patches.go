@@ -265,6 +265,7 @@ func (s *service) scanAgain(node bool) change.Step {
 			run.Warn(err.Error())
 			return nil
 		}
+		look := s.Apps.Registry.Look()
 		for _, target := range view.targets {
 			var err error
 			switch {
@@ -273,7 +274,7 @@ func (s *service) scanAgain(node bool) change.Step {
 			case target.kind != nodekeepv1.TargetKind_TARGET_KIND_NODE && len(target.workloads) > 0 && !target.scanned():
 				err = s.scanTarget(ctx, target)
 				if target.canUpdate() {
-					err = errors.Join(err, s.findImage(ctx, target, false, run))
+					err = errors.Join(err, s.findImage(ctx, look, target, false, run))
 				}
 			}
 			if err != nil {
@@ -329,11 +330,26 @@ func (s *service) planImages(ctx context.Context, user store.User, name string, 
 	}
 	for _, item := range changes {
 		plan.Differences = append(plan.Differences, item.difference())
-		if !platform.Follows(item.from, item.to) {
-			plan.Warnings = append(plan.Warnings, fmt.Sprintf("%s has a new first number. Read its release notes before, because it may not understand the data of %s.", readImage(item.to).Version(), readImage(item.from).Version()))
+		if warning := item.warning(); warning != "" {
+			plan.Warnings = append(plan.Warnings, warning)
 		}
 	}
 	return plan, nil
+}
+
+// warning says why the new version may not understand the data of the one of before, or nothing.
+func (c imageChange) warning() string {
+	if platform.Follows(c.from, c.to) {
+		return ""
+	}
+	from, to := readImage(c.from).Version(), readImage(c.to).Version()
+	reason := "Nobody can say whether " + to + " is newer than " + from
+	if registry.Older(from, to) {
+		reason = to + " has a new first number"
+	} else if registry.Older(to, from) {
+		reason = to + " is older than " + from
+	}
+	return fmt.Sprintf("%s. Read its release notes before, because it may not understand the data of %s.", reason, from)
 }
 
 func (c imageChange) difference() *nodekeepv1.Difference {

@@ -101,6 +101,7 @@ type target struct {
 	risk, patchedRisk int32
 	update            *patch // to a newer version of the image, or nil
 	signers           []string
+	versions          versionCheck
 }
 
 // name is what the user calls it, also after a new version with the same tag.
@@ -401,6 +402,9 @@ func (s *service) security(ctx context.Context) (*securityView, error) {
 			return nil, err
 		}
 		if target.signers, err = store.OptionalFact[[]string](ctx, s.Store, factSigners, target.fact()); err != nil {
+			return nil, err
+		}
+		if target.versions, err = store.OptionalFact[versionCheck](ctx, s.Store, factVersions, target.image); err != nil {
 			return nil, err
 		}
 		newer[target] = image
@@ -746,6 +750,9 @@ func (t *target) proto() *nodekeepv1.ScanTarget {
 	}
 	if t.update != nil {
 		result.Update = t.update.proto()
+	}
+	if t.canUpdate() {
+		result.VersionCheck = t.versions.proto(t.image)
 	}
 	return result
 }

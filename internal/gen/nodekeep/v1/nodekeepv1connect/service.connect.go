@@ -60,6 +60,9 @@ const (
 	// NodekeepServiceListAppVersionsProcedure is the fully-qualified name of the NodekeepService's
 	// ListAppVersions RPC.
 	NodekeepServiceListAppVersionsProcedure = "/nodekeep.v1.NodekeepService/ListAppVersions"
+	// NodekeepServiceListImageTagsProcedure is the fully-qualified name of the NodekeepService's
+	// ListImageTags RPC.
+	NodekeepServiceListImageTagsProcedure = "/nodekeep.v1.NodekeepService/ListImageTags"
 	// NodekeepServiceListRepositoriesProcedure is the fully-qualified name of the NodekeepService's
 	// ListRepositories RPC.
 	NodekeepServiceListRepositoriesProcedure = "/nodekeep.v1.NodekeepService/ListRepositories"
@@ -236,6 +239,8 @@ type NodekeepServiceClient interface {
 	GetApp(context.Context, *connect.Request[v1.GetAppRequest]) (*connect.Response[v1.GetAppResponse], error)
 	// ListAppVersions returns what an app was before.
 	ListAppVersions(context.Context, *connect.Request[v1.ListAppVersionsRequest]) (*connect.Response[v1.ListAppVersionsResponse], error)
+	// ListImageTags returns the versions of an image of an app that somebody can choose.
+	ListImageTags(context.Context, *connect.Request[v1.ListImageTagsRequest]) (*connect.Response[v1.ListImageTagsResponse], error)
 	// ListRepositories returns the repositories on GitHub that Nodekeep can read.
 	ListRepositories(context.Context, *connect.Request[v1.ListRepositoriesRequest]) (*connect.Response[v1.ListRepositoriesResponse], error)
 	// ListAppTemplates returns the software that Nodekeep knows how to run.
@@ -406,6 +411,13 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+NodekeepServiceListAppVersionsProcedure,
 			connect.WithSchema(nodekeepServiceMethods.ByName("ListAppVersions")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		listImageTags: connect.NewClient[v1.ListImageTagsRequest, v1.ListImageTagsResponse](
+			httpClient,
+			baseURL+NodekeepServiceListImageTagsProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("ListImageTags")),
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
@@ -768,6 +780,7 @@ type nodekeepServiceClient struct {
 	streamLogs          *connect.Client[v1.StreamLogsRequest, v1.StreamLogsResponse]
 	getApp              *connect.Client[v1.GetAppRequest, v1.GetAppResponse]
 	listAppVersions     *connect.Client[v1.ListAppVersionsRequest, v1.ListAppVersionsResponse]
+	listImageTags       *connect.Client[v1.ListImageTagsRequest, v1.ListImageTagsResponse]
 	listRepositories    *connect.Client[v1.ListRepositoriesRequest, v1.ListRepositoriesResponse]
 	listAppTemplates    *connect.Client[v1.ListAppTemplatesRequest, v1.ListAppTemplatesResponse]
 	draftApp            *connect.Client[v1.DraftAppRequest, v1.DraftAppResponse]
@@ -859,6 +872,11 @@ func (c *nodekeepServiceClient) GetApp(ctx context.Context, req *connect.Request
 // ListAppVersions calls nodekeep.v1.NodekeepService.ListAppVersions.
 func (c *nodekeepServiceClient) ListAppVersions(ctx context.Context, req *connect.Request[v1.ListAppVersionsRequest]) (*connect.Response[v1.ListAppVersionsResponse], error) {
 	return c.listAppVersions.CallUnary(ctx, req)
+}
+
+// ListImageTags calls nodekeep.v1.NodekeepService.ListImageTags.
+func (c *nodekeepServiceClient) ListImageTags(ctx context.Context, req *connect.Request[v1.ListImageTagsRequest]) (*connect.Response[v1.ListImageTagsResponse], error) {
+	return c.listImageTags.CallUnary(ctx, req)
 }
 
 // ListRepositories calls nodekeep.v1.NodekeepService.ListRepositories.
@@ -1134,6 +1152,8 @@ type NodekeepServiceHandler interface {
 	GetApp(context.Context, *connect.Request[v1.GetAppRequest]) (*connect.Response[v1.GetAppResponse], error)
 	// ListAppVersions returns what an app was before.
 	ListAppVersions(context.Context, *connect.Request[v1.ListAppVersionsRequest]) (*connect.Response[v1.ListAppVersionsResponse], error)
+	// ListImageTags returns the versions of an image of an app that somebody can choose.
+	ListImageTags(context.Context, *connect.Request[v1.ListImageTagsRequest]) (*connect.Response[v1.ListImageTagsResponse], error)
 	// ListRepositories returns the repositories on GitHub that Nodekeep can read.
 	ListRepositories(context.Context, *connect.Request[v1.ListRepositoriesRequest]) (*connect.Response[v1.ListRepositoriesResponse], error)
 	// ListAppTemplates returns the software that Nodekeep knows how to run.
@@ -1300,6 +1320,13 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 		NodekeepServiceListAppVersionsProcedure,
 		svc.ListAppVersions,
 		connect.WithSchema(nodekeepServiceMethods.ByName("ListAppVersions")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceListImageTagsHandler := connect.NewUnaryHandler(
+		NodekeepServiceListImageTagsProcedure,
+		svc.ListImageTags,
+		connect.WithSchema(nodekeepServiceMethods.ByName("ListImageTags")),
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
@@ -1667,6 +1694,8 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 			nodekeepServiceGetAppHandler.ServeHTTP(w, r)
 		case NodekeepServiceListAppVersionsProcedure:
 			nodekeepServiceListAppVersionsHandler.ServeHTTP(w, r)
+		case NodekeepServiceListImageTagsProcedure:
+			nodekeepServiceListImageTagsHandler.ServeHTTP(w, r)
 		case NodekeepServiceListRepositoriesProcedure:
 			nodekeepServiceListRepositoriesHandler.ServeHTTP(w, r)
 		case NodekeepServiceListAppTemplatesProcedure:
@@ -1808,6 +1837,10 @@ func (UnimplementedNodekeepServiceHandler) GetApp(context.Context, *connect.Requ
 
 func (UnimplementedNodekeepServiceHandler) ListAppVersions(context.Context, *connect.Request[v1.ListAppVersionsRequest]) (*connect.Response[v1.ListAppVersionsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListAppVersions is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) ListImageTags(context.Context, *connect.Request[v1.ListImageTagsRequest]) (*connect.Response[v1.ListImageTagsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListImageTags is not implemented"))
 }
 
 func (UnimplementedNodekeepServiceHandler) ListRepositories(context.Context, *connect.Request[v1.ListRepositoriesRequest]) (*connect.Response[v1.ListRepositoriesResponse], error) {
