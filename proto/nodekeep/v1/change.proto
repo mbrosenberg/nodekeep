@@ -271,7 +271,7 @@ message StreamRunResponse {
   Run run = 1;
   // New lines of its log.
   repeated RunLogLine lines = 2;
-  // The containers that did not start, once in a stream.
+  // All containers that did not start, if there is something new about them.
   repeated CrashReport crashes = 3;
 }
 

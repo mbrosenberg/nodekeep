@@ -2735,7 +2735,7 @@ type StreamRunResponse struct {
 	Run *Run `protobuf:"bytes,1,opt,name=run,proto3" json:"run,omitempty"`
 	// New lines of its log.
 	Lines []*RunLogLine `protobuf:"bytes,2,rep,name=lines,proto3" json:"lines,omitempty"`
-	// The containers that did not start, once in a stream.
+	// All containers that did not start, if there is something new about them.
 	Crashes       []*CrashReport `protobuf:"bytes,3,rep,name=crashes,proto3" json:"crashes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

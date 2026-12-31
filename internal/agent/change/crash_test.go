@@ -107,7 +107,7 @@ func TestPlanAgain(t *testing.T) {
 		}
 	}
 	first := finish(t, engine, apply(t, engine, restart("photos")).ID).ID
-	if known != nil || !engine.CanRetry(first) || !engine.Misses("photos", "DB_PASSWORD") || engine.Misses("photos", "OTHER") {
+	if known != nil || !engine.CanRetry(first) || !slices.Equal(engine.Missed()["photos"], []string{"DB_PASSWORD"}) {
 		t.Errorf("known = %+v, CanRetry() = %t", known, engine.CanRetry(first))
 	}
 	// Another administrator can go on.
@@ -147,7 +147,7 @@ func TestPlanAgain(t *testing.T) {
 	if engine.CanRetry(ids[0]) || !engine.CanRetry(ids[1]) {
 		t.Error("the engine does not forget the oldest change")
 	}
-	if now = now.Add(failedLifetime + time.Minute); engine.CanRetry(ids[1]) || engine.Misses("photos", "DB_PASSWORD") {
+	if now = now.Add(failedLifetime + time.Minute); engine.CanRetry(ids[1]) || len(engine.Missed()) > 0 {
 		t.Error("a change can be tried again for ever")
 	}
 }

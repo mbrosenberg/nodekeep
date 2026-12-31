@@ -412,6 +412,10 @@ func (s *service) planAppVersion(ctx context.Context, user store.User, verb, nam
 	if err := edit(&after); err != nil {
 		return nil, err
 	}
+	given, err := s.giveMissing(ctx, name, &after)
+	if err != nil {
+		return nil, err
+	}
 	samePins := maps.EqualFunc(before.Images, after.Images, platform.Pin.Equal)
 	save := change.Step{Title: "Save the new version", Do: func(ctx context.Context, _ *change.Run) error {
 		return s.Apps.Save(ctx, user.Actor(), name, after)
@@ -465,14 +469,18 @@ func (s *service) planAppVersion(ctx context.Context, user store.User, verb, nam
 		Downtime: before.Title + " is not reachable for a few seconds.",
 		Locks:    []string{workloadLock(name)}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_WORKLOADS},
 		Undo:    restoreVersion(name, version),
-		Summary: before.Title + " works.",
+		Summary: before.Title + " works.", Differences: given,
 	}
 	for _, route := range routes {
 		if !slices.ContainsFunc(definition.Services, func(service apps.Service) bool { return service.Container == route.Container }) {
 			plan.Warnings = append(plan.Warnings, fmt.Sprintf("%s leads to %s, which would not exist any more.", route.Host, route.Container))
 		}
 	}
-	if old, err := apps.Parse(before.Compose); err != nil || !samePins || !slices.Equal(old.Images(), file.Images()) {
+	old, err := apps.Parse(before.Compose)
+	if err == nil {
+		plan.Back = goBack(old.Images(), file.Images())
+	}
+	if err != nil || !samePins || !slices.Equal(old.Images(), file.Images()) {
 		// Another version can change the data so that the one of today does not read it any more.
 		if err := s.backupFirst(ctx, name, before.Title, plan); err != nil {
 			return nil, err
@@ -488,6 +496,47 @@ func (s *service) planAppVersion(ctx context.Context, user store.User, verb, nam
 	plan.Steps, plan.Whole = append(plan.Steps, start, save), true
 	plan.Expect(func(ctx context.Context) error { return s.sameApp(ctx, name, version) })
 	return plan, nil
+}
+
+// goBack is the title of the step that goes back to the images of before. It is empty if they are the
+// same, or if more than one is different.
+func goBack(before, after []string) string {
+	gone := slices.DeleteFunc(slices.Clone(before), func(image string) bool { return slices.Contains(after, image) })
+	if len(gone) != 1 {
+		return ""
+	}
+	return "Go back to " + readImage(gone[0]).Version()
+}
+
+// giveMissing lets the services of an app get the variables that they have missed when the same
+// change was tried before, if the app has a secret with that name now.
+func (s *service) giveMissing(ctx context.Context, name string, app *apps.App) ([]*nodekeepv1.Difference, error) {
+	var given []*nodekeepv1.Difference
+	for _, crash := range change.Retried(ctx) {
+		if crash.Workload != name || crash.Missing == "" {
+			continue
+		}
+		values, err := s.Apps.Values(ctx, name)
+		if err != nil {
+			return nil, err
+		}
+		if _, ok := values[crash.Missing]; !ok {
+			continue
+		}
+		file, err := apps.Parse(app.Compose)
+		if err != nil {
+			return nil, err
+		}
+		isNew, err := file.Give(crash.Service, crash.Missing)
+		if err != nil {
+			return nil, err
+		}
+		if isNew {
+			app.Compose = file.String()
+			given = append(given, &nodekeepv1.Difference{Label: crash.Missing, After: "The secret of the app, for " + crash.Container})
+		}
+	}
+	return given, nil
 }
 
 // replaceAppSecrets replaces all secrets of an app.
@@ -601,6 +650,10 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 		route = &found
 		app.Compose = apps.WithHost(app.Compose, route.Host)
 	}
+	given, err := s.giveMissing(ctx, name, &app)
+	if err != nil {
+		return nil, err
+	}
 	random := map[string]string{}
 	for _, item := range wanted {
 		if item.GetValue() == "" {
@@ -651,7 +704,7 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 		Title: "Add " + app.Title, Warnings: definition.Warnings, Locks: []string{workloadLock(name)},
 		Topics:  []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_WORKLOADS, nodekeepv1.Topic_TOPIC_SECRETS},
 		Undo:    &nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveApp{RemoveApp: &nodekeepv1.RemoveApp{Name: name}}},
-		Summary: app.Title + " works.",
+		Summary: app.Title + " works.", Differences: given,
 	}
 	differ := func(label, value string) {
 		plan.Differences = append(plan.Differences, &nodekeepv1.Difference{Label: label, After: value})

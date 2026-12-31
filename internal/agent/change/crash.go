@@ -142,19 +142,20 @@ func (e *Engine) failedRun(id string) (failed, bool) {
 	return item, ok
 }
 
-// Misses reports whether a change that can be tried again has failed because an app misses a
-// variable.
-func (e *Engine) Misses(app, variable string) bool {
+// Missed returns the variables that apps have missed in the changes that can be tried again, by the
+// name of the app.
+func (e *Engine) Missed() map[string][]string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	missed := map[string][]string{}
 	for _, item := range e.failed {
 		for _, crash := range item.crashes {
-			if crash.Workload == app && crash.Missing == variable && !e.now().After(item.at.Add(failedLifetime)) {
-				return true
+			if crash.Missing != "" && !e.now().After(item.at.Add(failedLifetime)) {
+				missed[crash.Workload] = append(missed[crash.Workload], crash.Missing)
 			}
 		}
 	}
-	return false
+	return missed
 }
 
 type retriedKey struct{}

@@ -145,6 +145,12 @@ func (s *service) ListSecrets(ctx context.Context, _ *connect.Request[nodekeepv1
 			response.Owners = append(response.Owners, &nodekeepv1.SecretOwner{Path: path, Title: owner.title})
 		}
 	}
+	// A run has removed an app that did not start, and it may need a value for the next try.
+	for name := range s.Changes.Missed() {
+		if _, ok := owners[vault.App(name)]; !ok {
+			response.Owners = append(response.Owners, &nodekeepv1.SecretOwner{Path: vault.App(name), Title: titleOf(name)})
+		}
+	}
 	slices.SortFunc(response.GetOwners(), func(a, b *nodekeepv1.SecretOwner) int { return cmp.Compare(a.GetTitle(), b.GetTitle()) })
 	for _, known := range platformSecrets {
 		if known.editable && known.path != vault.Service(apps.GitHub) { // The settings connect GitHub.
@@ -400,8 +406,10 @@ func (s *service) planSecrets(ctx context.Context, path, title string, edit func
 		plan.Expect(func(ctx context.Context) error { return s.sameSecrets(ctx, path, before) })
 		return plan, nil
 	}
-	if _, _, err := s.Apps.Load(ctx, name); errors.Is(err, store.ErrNotFound) && current.Version.Number > 0 {
-		// The app is gone, and its secrets have stayed.
+	missed := !slices.ContainsFunc(changed, func(variable string) bool { return !slices.Contains(s.Changes.Missed()[name], variable) })
+	if _, _, err := s.Apps.Load(ctx, name); errors.Is(err, store.ErrNotFound) && (current.Version.Number > 0 || missed) {
+		// The app is gone, and its secrets have stayed. Or it did not start, so that a run has removed
+		// it, and somebody adds what it has missed before the next try.
 		plan.Title, plan.Summary = title+" of "+titleOf(name), "OpenBao has the change."
 		plan.Expect(func(ctx context.Context) error { return s.sameSecrets(ctx, path, before) })
 		return plan, nil
@@ -430,7 +438,9 @@ func (s *service) planSecrets(ctx context.Context, path, title string, edit func
 		if err != nil {
 			return nil, err
 		}
-		if len(access.Services) == 0 {
+		if missed {
+			plan.Summary = "It is saved in OpenBao. " + app.Title + " gets it when you try the change again."
+		} else if len(access.Services) == 0 {
 			plan.Warnings = append(plan.Warnings, fmt.Sprintf("%s does not use it yet. Write ${%s} in its Compose file.", app.Title, changed[0]))
 		}
 		plan.Expect(unchanged)

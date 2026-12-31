@@ -1106,7 +1106,7 @@ export type StreamRunResponse = Message<"nodekeep.v1.StreamRunResponse"> & {
   lines: RunLogLine[];
 
   /**
-   * The containers that did not start, once in a stream.
+   * All containers that did not start, if there is something new about them.
    *
    * @generated from field: repeated nodekeep.v1.CrashReport crashes = 3;
    */
