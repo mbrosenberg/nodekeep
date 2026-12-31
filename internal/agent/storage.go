@@ -205,6 +205,20 @@ func (s *service) sizesOfVolumes(ctx context.Context) (map[string]uint64, error)
 		if err != nil {
 			return nil, err
 		}
+		volumes, err := s.Docker.Volumes(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, volume := range volumes {
+			if !volume.Bound() { // Docker does not look into folders that are not its own.
+				continue
+			}
+			if size, err := s.sizeOf(ctx, volume.Device); err == nil {
+				sizes[volume.Name] = size
+			} else {
+				delete(sizes, volume.Name)
+			}
+		}
 		known.sizes, known.at = sizes, time.Now()
 	}
 	return known.sizes, nil
@@ -287,7 +301,7 @@ func (s *service) findVolume(ctx context.Context, name string) (docker.Volume, e
 	return volume, err
 }
 
-func (s *service) planRemoveVolume(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
+func (s *service) planRemoveVolume(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 	name := c.GetRemoveVolume().GetName()
 	volume, err := s.findVolume(ctx, name)
 	if err != nil {
@@ -300,10 +314,28 @@ func (s *service) planRemoveVolume(ctx context.Context, _ store.User, c *nodekee
 	if users := usersOf(name, containers); len(users) > 0 {
 		return nil, fault.Newf("%s uses this volume.", users[0].Name)
 	}
+	placement, err := s.Apps.Placement(ctx, volume.Project)
+	if err != nil {
+		return nil, err
+	}
+	if folder := placement.Volumes[name]; folder != "" {
+		used, err := s.usedDisks(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.works(ctx, used, diskAt(used, folder)); err != nil {
+			return nil, err
+		}
+	}
 	plan := &change.Plan{
 		Title: "Remove the volume " + name, Final: true, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_DOCKER}, Locks: []string{volumeLock(name)},
 		Warnings: []string{"Its files are deleted. Only a backup can bring them back."}, Summary: "The volume and its files are deleted.",
-		Steps: []change.Step{{Title: "Remove " + name, Do: func(ctx context.Context, _ *change.Run) error { return s.Docker.RemoveVolume(ctx, name) }}},
+		Steps: []change.Step{{Title: "Remove " + name, Do: func(ctx context.Context, run *change.Run) error {
+			if err := s.Docker.RemoveVolume(ctx, name); err != nil {
+				return err
+			}
+			return s.deleteMoved(ctx, user.Actor(), volume.Project, run, name)
+		}}},
 	}
 	all, err := s.Apps.All(ctx)
 	if err != nil {

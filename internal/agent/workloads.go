@@ -339,7 +339,7 @@ func (s *service) registerWorkloads() {
 			if user.Subject == change.Recoverer {
 				return nil, fault.Newf("%s waits for its own repair.", name)
 			}
-			return s.planStartIncomplete(ctx, w.name, w.owed)
+			return s.planStartIncomplete(ctx, user, w.name, w.owed)
 		}
 		if plan, err := s.planGiven(ctx, user, "Start", w); plan != nil || err != nil {
 			return plan, err

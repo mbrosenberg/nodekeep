@@ -168,6 +168,10 @@ service NodekeepService {
   rpc GetAppSizes(GetAppSizesRequest) returns (GetAppSizesResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
+  // GetMoveOptions returns which data can go to another disk, and where to.
+  rpc GetMoveOptions(GetMoveOptionsRequest) returns (GetMoveOptionsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
 
   // GetBackups returns where the backups go, and which there are.
   rpc GetBackups(GetBackupsRequest) returns (GetBackupsResponse) {

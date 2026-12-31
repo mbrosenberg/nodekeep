@@ -613,7 +613,7 @@ func (s *service) planUpgradeDatabase(ctx context.Context, user store.User, c *n
 			return errors.Join(s.Databases.CleanUp(ctx), s.startNamed(ctx, name, stopped))
 		}},
 		{Title: "Start " + newer + " with an empty volume, and read it in", Do: func(ctx context.Context, run *change.Run) error {
-			if err := s.Docker.EnsureVolume(ctx, u.volume, u.labels); err != nil {
+			if err := s.Docker.EnsureVolume(ctx, u.volume, "", u.labels); err != nil {
 				return err
 			}
 			return move.Read(ctx)

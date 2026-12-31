@@ -230,6 +230,84 @@ message AppSize {
   uint64 system_bytes = 6;
 }
 
+message GetMoveOptionsRequest {
+  // Whether to look at all files for their sizes. It takes a while.
+  bool sizes = 1;
+}
+
+message GetMoveOptionsResponse {
+  // By title.
+  repeated MovableApp apps = 1;
+  // The disks in use, and that with the system.
+  repeated MoveTarget targets = 2;
+  // Whether there is a place for the backup before.
+  bool backups = 3;
+}
+
+// MovableApp is an app with data that can go to another disk.
+message MovableApp {
+  string name = 1;
+  string title = 2;
+  repeated MovablePart parts = 3;
+  // What does not go with it, and why, such as "/etc/localtime belongs to Debian".
+  repeated string stays = 4;
+}
+
+// MovablePart is a volume or a folder that belongs to the app alone.
+message MovablePart {
+  // The disk on which it is, like the name of a target.
+  string disk = 1;
+  // Absent if the request has not asked for it, or nobody can tell.
+  optional uint64 size_bytes = 2;
+  // Whether it belongs to a database.
+  bool database = 3;
+}
+
+// MoveTarget is a disk to which data can go.
+message MoveTarget {
+  // Such as "media" for /srv/media. Empty for the disk with the system.
+  string name = 1;
+  // What the user calls it, such as "Media" or "System".
+  string display_name = 2;
+  // Such as "USB disk".
+  string title = 3;
+  uint64 used_bytes = 4;
+  uint64 total_bytes = 5;
+  uint64 free_bytes = 6;
+  DiskHealth health = 7;
+  // Why nothing can go to it. Empty if it can.
+  string blocked = 8;
+  // About how much it reads or writes in a second.
+  uint64 bytes_per_second = 9;
+}
+
+// MoveData brings the data of apps to another disk. That is all volumes of an app, and the
+// folders below /srv that nothing else uses.
+message MoveData {
+  // The names of the apps.
+  repeated string apps = 1;
+  // The name of a disk in use. Empty for the disk with the system.
+  string disk = 2;
+  // Only for an undo: what goes back to where it was. The disk does not matter then.
+  repeated MovedData back = 3;
+  // Only for a repair of a run that was interrupted: what stands for it. Nodekeep makes it by
+  // itself.
+  string repairs = 4;
+  // Only for a repair: whether the apps go on with the data in the new place.
+  bool switched = 5;
+}
+
+// MovedData is a volume or a folder of an app that is somewhere else now.
+message MovedData {
+  string app = 1;
+  // The name of the volume. Empty for a folder.
+  string volume = 2;
+  // The folder as compose.yaml names it. Empty for a volume.
+  string folder = 3;
+  // The folder where it was. Empty for a volume that was where Docker keeps them.
+  string place = 4;
+}
+
 // RestartNode restarts the computer. The run goes on afterwards.
 message RestartNode {}
 

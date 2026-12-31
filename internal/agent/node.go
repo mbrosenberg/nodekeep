@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"maps"
 	"net/netip"
 	"runtime"
 	"slices"
@@ -758,6 +759,8 @@ type storageUse struct {
 	// unused is how many images nobody needs. They can share all they have with others, and
 	// then take no space of their own.
 	unused int
+	// old are the old copies of moved data that can go right now.
+	old oldCopies
 }
 
 func (s *service) usage(ctx context.Context) (storageUse, error) {
@@ -774,8 +777,12 @@ func (s *service) usage(ctx context.Context) (storageUse, error) {
 			use.unused++
 		}
 	}
+	used, usedErr := s.usedDisks(ctx)
+	old, oldErr := s.oldData(ctx)
+	maps.DeleteFunc(old, func(_ string, old oldCopy) bool { return !s.reachable(ctx, used, old) })
+	use.old = old
 	jobs.Wait()
-	return use, errors.Join(err, buildErr, logErr)
+	return use, errors.Join(err, buildErr, logErr, usedErr, oldErr)
 }
 
 // rest is something that nobody needs any more.
@@ -786,11 +793,11 @@ type rest struct {
 }
 
 func (s *service) rests(use storageUse) []rest {
-	return append(s.unusedImages(use), slices.DeleteFunc([]rest{
+	return append(s.unusedImages(use), slices.DeleteFunc(append(s.oldRests(use), []rest{
 		{"What remains of builds", use.builds, func(ctx context.Context, _ *change.Run) error { return s.Docker.RemoveBuildCache(ctx) }},
 		{"Downloads of installed packages", use.downloads, func(ctx context.Context, run *change.Run) error { return s.Packages.Clean(ctx, run.Log) }},
 		{"Log of the node above " + system.KeptLog, system.OldLog(use.log), func(ctx context.Context, _ *change.Run) error { return s.System.ShortenLog(ctx) }},
-	}, func(r rest) bool { return r.size == 0 })...)
+	}...), func(r rest) bool { return r.size == 0 })...)
 }
 
 func (s *service) planCleanUp(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {

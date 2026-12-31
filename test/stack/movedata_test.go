@@ -1,0 +1,586 @@
+package stack
+
+import (
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/store"
+	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
+	"github.com/mbrosenberg/nodekeep/test/fake"
+)
+
+func moveData(disk string, apps ...string) *nodekeepv1.Change {
+	return &nodekeepv1.Change{Change: &nodekeepv1.Change_MoveData{MoveData: &nodekeepv1.MoveData{Apps: apps, Disk: disk}}}
+}
+
+func moveBack(items ...*nodekeepv1.MovedData) *nodekeepv1.Change {
+	return &nodekeepv1.Change{Change: &nodekeepv1.Change_MoveData{MoveData: &nodekeepv1.MoveData{Back: items}}}
+}
+
+// albums is a folder of the node with pictures, which Photos has besides its volume.
+const albums = "/srv/albums"
+
+// place returns where a path of the node is in the test.
+func (s *Stack) place(path string) string { return filepath.Join(s.Host.Root, path) }
+
+func put(t *testing.T, file, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, file, content)
+}
+
+func isThere(path string) bool {
+	_, err := os.Lstat(path)
+	return !errors.Is(err, fs.ErrNotExist)
+}
+
+// withData is a node with the disk films in use, and Photos with a volume and a folder.
+func withData(t *testing.T) (*Stack, *browser) {
+	t.Helper()
+	s, b := withFilms(t)
+	b.must(keepDisk("films", films))
+	put(t, s.place(albums+"/2026/summer.txt"), "summer")
+	app := b.app("photos")
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_EditApp{EditApp: &nodekeepv1.EditApp{Name: "photos", Version: app.GetVersion(), Compose: strings.ReplaceAll(app.GetCompose(), "    expose:", "    volumes: ['"+albums+":/albums', '/etc/localtime:/etc/localtime:ro']\n    expose:")}}})
+	return s, b
+}
+
+const (
+	volumeOnFilms = "/srv/films/nodekeep-volumes/photos_data"
+	albumsOnFilms = "/srv/films/albums"
+)
+
+// picture is a file in the volume of Photos.
+const picture = "albums/holiday.txt"
+
+// isMoved fails unless Photos works with its data on the disk films.
+func (b *browser) isMoved() {
+	b.Helper()
+	s := b.stack
+	if got := read(s.place(volumeOnFilms + "/" + picture)); got != "12 pictures\n" {
+		b.Errorf("the picture on the disk = %q", got)
+	}
+	if got := read(s.place(albumsOnFilms + "/2026/summer.txt")); got != "summer" {
+		b.Errorf("the album on the disk = %q", got)
+	}
+	if isThere(s.place(albums)) || isThere(filepath.Join(s.Engine.Folder("photos_data"), picture)) {
+		b.Error("the old place still has the data")
+	}
+	b.photosWork()
+	b.isTidy()
+}
+
+// isAsBefore fails unless Photos works with its data in the old place.
+func (b *browser) isAsBefore() {
+	b.Helper()
+	s := b.stack
+	if got := read(filepath.Join(s.Engine.Folder("photos_data"), picture)); got != "12 pictures\n" {
+		b.Errorf("the picture = %q", got)
+	}
+	if got := read(s.place(albums + "/2026/summer.txt")); got != "summer" {
+		b.Errorf("the album = %q", got)
+	}
+	if isThere(s.place(volumeOnFilms)) || isThere(s.place(albumsOnFilms)) {
+		b.Error("there is a copy that nobody needs")
+	}
+	b.photosWork()
+	b.isTidy()
+}
+
+func (b *browser) photosWork() {
+	b.Helper()
+	for _, name := range []string{"photos-web", "photos-db"} {
+		if !b.stack.Engine.Runs(name) {
+			b.Errorf("%s does not run", name)
+		}
+	}
+}
+
+// isTidy fails if a copy is left that is not complete.
+func (b *browser) isTidy() {
+	b.Helper()
+	for _, top := range []string{b.stack.place("/srv"), b.stack.place("/srv/films"), b.stack.dir} {
+		for _, folder := range []string{".new", ".gone"} {
+			if left, _ := filepath.Glob(filepath.Join(top, "nodekeep-volumes", folder, "*")); len(left) > 0 {
+				b.Errorf("left = %q", left)
+			}
+		}
+	}
+}
+
+func (b *browser) removable() map[string]uint64 {
+	b.Helper()
+	response, err := b.api.GetStorage(b.Context(), connect.NewRequest(&nodekeepv1.GetStorageRequest{}))
+	if err != nil {
+		b.Fatal(err)
+	}
+	sizes := map[string]uint64{}
+	for _, item := range response.Msg.GetRemovable() {
+		sizes[item.GetTitle()] = item.GetSizeBytes()
+	}
+	return sizes
+}
+
+const oldCopies = "Old copies of moved data"
+
+func TestMoveData(t *testing.T) {
+	s, b := withData(t)
+	plan := b.plan(moveData("films", "photos"))
+	warnings := strings.Join(plan.GetWarnings(), "\n")
+	for _, part := range []string{"There are no backups.", "find /srv/albums at /srv/films/albums then"} {
+		if !strings.Contains(warnings, part) {
+			t.Errorf("warnings = %q, want %q", warnings, part)
+		}
+	}
+	if plan.GetFinal() {
+		t.Error("nobody can take it back")
+	}
+	run := b.must(moveData("films", "photos"))
+	b.isMoved()
+	if !run.GetCanUndo() {
+		t.Errorf("run = %v", run)
+	}
+	if got := b.refused(moveData("films", "photos")); !strings.Contains(got, "already") {
+		t.Errorf("refused = %q", got)
+	}
+	if got := b.refused(removeDisk("films")); !strings.Contains(got, "Move its data to another disk first") {
+		t.Errorf("refused = %q", got)
+	}
+	if b.removable()[oldCopies] == 0 {
+		t.Errorf("removable = %v", b.removable())
+	}
+	// It stays there, whatever happens to the app.
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_Restart{Restart: &nodekeepv1.WorkloadTarget{Workload: "photos"}}})
+	b.isMoved()
+
+	// What was stored since comes back too.
+	put(t, s.place(volumeOnFilms+"/albums/new.txt"), "new")
+	put(t, s.place(albumsOnFilms+"/2026/summer.txt"), "winter")
+	if err := os.Remove(s.place(volumeOnFilms + "/settings.json")); err != nil {
+		t.Fatal(err)
+	}
+	b.must(undo(run))
+	data := s.Engine.Folder("photos_data")
+	if got := read(filepath.Join(data, "albums/new.txt")); got != "new" {
+		t.Errorf("the new picture = %q", got)
+	}
+	if got := read(s.place(albums + "/2026/summer.txt")); got != "winter" {
+		t.Errorf("the album = %q", got)
+	}
+	if isThere(filepath.Join(data, "settings.json")) || isThere(s.place(volumeOnFilms)) || isThere(s.place(albumsOnFilms)) {
+		t.Error("something is where it should not be")
+	}
+	b.photosWork()
+	b.isTidy()
+	b.plan(removeDisk("films"))
+}
+
+// TestMoveDataWithBackup checks that a backup comes first, and that later ones have the files too.
+func TestMoveDataWithBackup(t *testing.T) {
+	s, b, _ := withBackups(t)
+	if err := s.Host.Plug(filmsDisk); err != nil {
+		t.Fatal(err)
+	}
+	b.must(keepDisk("films", films))
+	b.must(moveData("films", "photos", "recipes"))
+	if got := b.saved("photos"); len(got) != 1 {
+		t.Fatalf("backups = %v", got)
+	}
+	file := s.place(volumeOnFilms + "/" + picture)
+	write(t, file, "13 pictures")
+	b.must(backUp("photos"))
+	saved := b.saved("photos")
+	write(t, file, "gone")
+	b.must(restoreApp(saved[0].GetId(), false))
+	if got := read(file); got != "13 pictures" {
+		t.Errorf("the picture = %q", got)
+	}
+	// An older backup knows it in the old place.
+	b.must(restoreApp(saved[len(saved)-1].GetId(), false))
+	if got := read(file); got != "12 pictures\n" {
+		t.Errorf("the picture = %q", got)
+	}
+	volumes, err := b.api.ListVolumes(t.Context(), connect.NewRequest(&nodekeepv1.ListVolumesRequest{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(volumes.Msg.GetVolumes(), func(v *nodekeepv1.Volume) bool { return v.GetName() == "photos_data" })
+	if !volumes.Msg.GetVolumes()[i].GetHasFiles() {
+		t.Error("nobody can open the files of the volume")
+	}
+
+	// With its data, the app takes all of it along, also the old copies.
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveApp{RemoveApp: &nodekeepv1.RemoveApp{Name: "photos", DeleteData: true}}})
+	if isThere(s.place(volumeOnFilms)) || b.removable()[oldCopies] > 0 {
+		t.Error("the data of a removed app is still there")
+	}
+	b.must(restoreApp(saved[0].GetId(), false))
+	if got := read(filepath.Join(s.Engine.Folder("photos_data"), picture)); got != "13 pictures" {
+		t.Errorf("the picture = %q", got)
+	}
+}
+
+func TestMoveDataIsRefused(t *testing.T) {
+	s, b := withData(t)
+	for name, test := range map[string]struct {
+		change *nodekeepv1.Change
+		want   string
+	}{
+		"no app":           {moveData("films"), "Choose at least one app."},
+		"unknown app":      {moveData("films", "nobody"), "There is no app named nobody."},
+		"a service":        {moveData("films", "traefik"), "There is no app named traefik."},
+		"unknown disk":     {moveData("../etc", "photos"), "There is no disk named ../etc."},
+		"there already":    {moveData("", "photos"), "already"},
+		"no data":          {moveData("films", "recipes"), "There is no data to move."},
+		"back to anywhere": {moveBack(&nodekeepv1.MovedData{App: "photos", Folder: albums, Place: "/etc"}), "no place for the data"},
+		"back out of /srv": {moveBack(&nodekeepv1.MovedData{App: "photos", Folder: albums, Place: "/srv/../etc"}), "no place for the data"},
+		"back to all":      {moveBack(&nodekeepv1.MovedData{App: "photos", Folder: albums, Place: "/srv"}), "no place for the data"},
+		"back from other":  {moveBack(&nodekeepv1.MovedData{App: "photos", Volume: "recipes_data", Place: "/srv/x"}), "cannot bring recipes_data"},
+	} {
+		if got := b.refused(test.change); !strings.Contains(got, test.want) {
+			t.Errorf("%s: %q, want %q", name, got, test.want)
+		}
+	}
+	other := open(t, s, fake.Sam)
+	other.visit("/auth/login")
+	if _, err := other.api.PlanChange(t.Context(), connect.NewRequest(&nodekeepv1.PlanChangeRequest{Change: moveData("films", "photos")})); connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Errorf("without rights: %v", err)
+	}
+	if _, err := other.api.GetMoveOptions(t.Context(), connect.NewRequest(&nodekeepv1.GetMoveOptionsRequest{})); connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Errorf("without rights: %v", err)
+	}
+
+	// Somebody else needs the folder.
+	s.Engine.Mount("recipes-web", albums)
+	if got := strings.Join(b.plan(moveData("films", "photos")).GetWarnings(), "\n"); !strings.Contains(got, "The folder /srv/albums stays, because Recipes uses it too.") {
+		t.Errorf("warnings = %q", got)
+	}
+	s.unplug(b)
+	s.holdDisks(b)
+	if got := b.refused(moveData("films", "photos")); !strings.Contains(got, "It is not connected.") {
+		t.Errorf("refused = %q", got)
+	}
+}
+
+func (b *browser) fails(change *nodekeepv1.Change, want string) {
+	b.Helper()
+	run, lines := b.apply(change)
+	if run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || !strings.Contains(run.GetSummary(), want) {
+		b.Errorf("run = %v, want %q, log:\n%s", run, want, strings.Join(lines, "\n"))
+	}
+}
+
+func TestMoveDataFails(t *testing.T) {
+	s, b := withData(t)
+	s.Host.SetSpace("/srv/films", 100<<30, 4<<30)
+	b.fails(moveData("films", "photos"), "There is not enough space on the disk films")
+	b.isAsBefore()
+	s.Host.SetSpace("/srv/films", 100<<30, 50<<30)
+
+	// The disk cannot read a file.
+	s.life.onEvent(func(event string) error {
+		if strings.HasPrefix(event, "read ") && strings.HasSuffix(event, "summer.txt") {
+			return errors.New("input/output error")
+		}
+		return nil
+	})
+	b.fails(moveData("films", "photos"), "/srv/albums/2026/summer.txt. The data stays where it is.")
+	s.life.onEvent(nil)
+	b.isAsBefore()
+
+	// The app does not work with the data in the new place.
+	created := 0
+	s.life.onEvent(func(event string) error {
+		if strings.HasPrefix(event, "run ") && strings.Contains(event, " create ") {
+			created++
+		}
+		if created == 2 && strings.HasSuffix(event, "/start") {
+			return errors.New("it does not start")
+		}
+		return nil
+	})
+	b.fails(moveData("films", "photos"), "photos-db did not start")
+	s.life.onEvent(nil)
+	b.isAsBefore()
+	if left := b.removable()[oldCopies]; left > 0 {
+		t.Errorf("left = %d", left)
+	}
+}
+
+// TestMoveDataIsInterrupted lets the power fail at many moments. Afterwards, the data is in the old
+// place or in the new one, and the app works.
+func TestMoveDataIsInterrupted(t *testing.T) {
+	for name, test := range map[string]struct {
+		at    func() moment
+		moved bool
+	}{
+		"while it copies":            {func() moment { return before("read ", "holiday.txt") }, false},
+		"while the app stops":        {func() moment { return before("docker POST", "/stop") }, false},
+		"after one has stopped":      {func() moment { return after(before("docker POST", "/stop")) }, false},
+		"before the switch":          {func() moment { return before("run", " create ") }, true},
+		"after it has new ones":      {func() moment { return after(before("run", " create ")) }, true},
+		"before the volume goes":     {func() moment { return before("docker DELETE", "/volumes/photos_data") }, true},
+		"without the volume":         {func() moment { return after(before("docker DELETE", "/volumes/photos_data")) }, true},
+		"before the app is complete": {func() moment { return after(before("docker POST", "/volumes/create")) }, true},
+		"before the app starts":      {func() moment { return before("docker POST", "/start") }, true},
+		"while the app starts":       {func() moment { return after(before("docker POST", "/start")) }, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, b := withData(t)
+			id := b.killDuring(moveData("films", "photos"), test.at())
+			b.restart(nil)
+			b.repaired(id)
+			if !test.moved {
+				b.isAsBefore()
+				b.must(moveData("films", "photos"))
+			}
+			b.isMoved()
+
+			// It works in the other direction too.
+			put(t, s.place(volumeOnFilms+"/new.txt"), "new")
+			id = b.killDuring(moveData("", "photos"), test.at())
+			b.restart(nil)
+			b.repaired(id)
+			if !test.moved {
+				b.isMoved()
+				b.must(moveData("", "photos"))
+			}
+			b.isAsBefore()
+			if got := read(filepath.Join(s.Engine.Folder("photos_data"), "new.txt")); got != "new" {
+				t.Errorf("the new file = %q", got)
+			}
+		})
+	}
+}
+
+// TestMoveBackIsInterrupted lets the power fail while an undo goes on with an old copy.
+func TestMoveBackIsInterrupted(t *testing.T) {
+	for name, at := range map[string]moment{
+		"while it copies":        before("read ", "new.txt"),
+		"before the volume goes": before("docker DELETE", "/volumes/photos_data"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, b := withData(t)
+			run := b.must(moveData("films", "photos"))
+			put(t, s.place(volumeOnFilms+"/new.txt"), "new")
+			id := b.killDuring(undo(run), at)
+			b.restart(nil)
+			b.repaired(id)
+			if isThere(s.place(volumeOnFilms)) {
+				b.isMoved()
+				b.must(undo(run))
+			}
+			b.isAsBefore()
+			if got := read(filepath.Join(s.Engine.Folder("photos_data"), "new.txt")); got != "new" {
+				t.Errorf("the new file = %q", got)
+			}
+		})
+	}
+}
+
+// TestOldContainersStart checks what Docker does after a power failure: it starts the containers with
+// the old data before Nodekeep has switched them.
+func TestOldContainersStart(t *testing.T) {
+	s, b := withData(t)
+	id := b.killDuring(moveData("films", "photos"), before("run", " create "))
+	for _, name := range []string{"photos-web", "photos-db"} {
+		s.Engine.TryStart(name)
+	}
+	put(t, filepath.Join(s.Engine.Folder("photos_data"), "late.txt"), "late")
+	b.restart(nil)
+	b.repaired(id)
+	b.isMoved()
+	if got := read(s.place(volumeOnFilms + "/late.txt")); got != "late" {
+		t.Errorf("the late file = %q", got)
+	}
+}
+
+// lose takes the disk films away, with its files.
+func (s *Stack) lose(b *browser) (bring func()) {
+	b.Helper()
+	s.unplug(b)
+	aside := filepath.Join(b.TempDir(), "films")
+	if err := errors.Join(os.Rename(s.place("/srv/films"), aside), os.MkdirAll(s.place("/srv/films"), 0o755)); err != nil {
+		b.Fatal(err)
+	}
+	return func() {
+		b.Helper()
+		s.replug(b)
+		s.holdDisks(b)
+		if err := errors.Join(os.RemoveAll(s.place("/srv/films")), os.Rename(aside, s.place("/srv/films"))); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// TestDiskIsGone goes on with the old copy when the disk with the data does not come back.
+func TestDiskIsGone(t *testing.T) {
+	s, b := withData(t)
+	run := b.must(moveData("films", "photos"))
+	put(t, s.place(volumeOnFilms+"/new.txt"), "new")
+	bring := s.lose(b)
+	s.holdDisks(b)
+	b.eventually("the app stands still", func() bool { s.holdDisks(b); return !s.Engine.Runs("photos-db") })
+	b.quiet()
+	plan := b.plan(undo(run))
+	if !plan.GetFinal() || !strings.Contains(strings.Join(plan.GetWarnings(), "\n"), "The disk films is missing. What Photos has stored since") {
+		t.Errorf("plan = %v", plan)
+	}
+	if again, lines := b.apply(undo(run)); again.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED {
+		t.Fatalf("run = %v\n%s", again, strings.Join(lines, "\n"))
+	}
+	if got := read(filepath.Join(s.Engine.Folder("photos_data"), picture)); got != "12 pictures\n" {
+		t.Errorf("the picture = %q", got)
+	}
+	b.eventually("the app works", func() bool { return s.Engine.Runs("photos-db") })
+
+	// What only the disk has does not go by itself.
+	bring()
+	if err := s.Agent.TidyMoves(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(s.place(volumeOnFilms + "/new.txt")); got != "new" {
+		t.Errorf("the file on the disk = %q", got)
+	}
+	found := false
+	for title := range b.removable() {
+		found = found || strings.Contains(title, "What Photos has stored last at "+volumeOnFilms)
+	}
+	if !found {
+		t.Errorf("removable = %v", b.removable())
+	}
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_CleanUp{CleanUp: &nodekeepv1.CleanUp{}}})
+	if isThere(s.place(volumeOnFilms)) || isThere(s.place(albumsOnFilms)) {
+		t.Error("the disk still has the old data")
+	}
+	b.isAsBefore()
+}
+
+// TestDiskGoesWhileItMoves loses the new disk after the switch has begun.
+func TestDiskGoesWhileItMoves(t *testing.T) {
+	s, b := withData(t)
+	b.killDuring(moveData("films", "photos"), before("docker DELETE", "/volumes/photos_data"))
+	bring := s.lose(b)
+	b.restart(nil)
+	b.eventually("the repair waits", func() bool {
+		owed := s.changes.Owed()
+		return len(owed) == 1 && strings.Contains(owed[0].Problem, "The data is on the disk films, which is missing.")
+	})
+	if got := b.refused(&nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveApp{RemoveApp: &nodekeepv1.RemoveApp{Name: "photos"}}}); !strings.Contains(got, "has to be repaired first") {
+		t.Errorf("refused = %q", got)
+	}
+	start := &nodekeepv1.Change{Change: &nodekeepv1.Change_Start{Start: &nodekeepv1.WorkloadTarget{Workload: "photos"}}}
+	if plan := b.plan(start); !plan.GetFinal() || plan.GetTitle() != "Start Photos with the data in the old place" {
+		t.Errorf("plan = %v", plan)
+	}
+	b.must(start)
+	if got := read(filepath.Join(s.Engine.Folder("photos_data"), picture)); got != "12 pictures\n" {
+		t.Errorf("the picture = %q", got)
+	}
+	b.photosWork()
+	bring()
+}
+
+// TestOldCopyGoes checks that an old copy goes after a while, and that an undo works without it.
+func TestOldCopyGoes(t *testing.T) {
+	s, b := withData(t)
+	run := b.must(moveData("films", "photos"))
+	kept, err := store.Facts[map[string]any](t.Context(), s.Store, "old-data")
+	if err != nil || len(kept) != 2 {
+		t.Fatalf("kept = %v, %v", kept, err)
+	}
+	for key, old := range kept {
+		old["until"] = time.Now().Add(-time.Minute)
+		if err := s.Store.SaveFact(t.Context(), "old-data", key, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Agent.TidyMoves(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(s.dir, "nodekeep-volumes/.old/*")); len(left) > 0 || b.removable()[oldCopies] > 0 {
+		t.Errorf("left = %q", left)
+	}
+	b.must(undo(run))
+	b.isAsBefore()
+
+	b.must(moveData("films", "photos"))
+	if b.removable()[oldCopies] == 0 {
+		t.Error("nobody can remove the old copy")
+	}
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_CleanUp{CleanUp: &nodekeepv1.CleanUp{}}})
+	if left, _ := filepath.Glob(filepath.Join(s.dir, "nodekeep-volumes/.old/*")); len(left) > 0 || b.removable()[oldCopies] > 0 {
+		t.Errorf("left = %q", left)
+	}
+	b.isMoved()
+}
+
+// TestTwoMoves checks that only one run at once moves the data of an app.
+func TestTwoMoves(t *testing.T) {
+	s, b := withData(t)
+	first, second := b.plan(moveData("films", "photos")), b.plan(moveData("films", "photos"))
+	hold := make(chan struct{})
+	reached := make(chan struct{})
+	once := false
+	s.life.onEvent(func(event string) error {
+		if !once && strings.HasPrefix(event, "read ") {
+			once = true
+			close(reached)
+			<-hold
+		}
+		return nil
+	})
+	id := b.begin(first)
+	<-reached
+	_, err := b.api.ApplyPlan(t.Context(), connect.NewRequest(&nodekeepv1.ApplyPlanRequest{PlanId: second.GetId()}))
+	if connect.CodeOf(err) != connect.CodeAborted {
+		t.Errorf("the second run: %v", err)
+	}
+	close(hold)
+	if run, lines := b.follow(id); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED {
+		t.Fatalf("run = %v\n%s", run, strings.Join(lines, "\n"))
+	}
+	s.life.onEvent(nil)
+	third := b.begin(second)
+	if run, _ := b.follow(third); !strings.Contains(run.GetSummary(), "The data has moved in the meantime.") {
+		t.Errorf("run = %v", run)
+	}
+	b.isMoved()
+}
+
+func TestMoveOptions(t *testing.T) {
+	_, b := withData(t)
+	response, err := b.api.GetMoveOptions(t.Context(), connect.NewRequest(&nodekeepv1.GetMoveOptionsRequest{Sizes: true}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	options := response.Msg
+	if len(options.GetApps()) != 1 || options.GetBackups() {
+		t.Fatalf("options = %v", options)
+	}
+	photos := options.GetApps()[0]
+	if photos.GetTitle() != "Photos" || len(photos.GetParts()) != 2 || photos.GetParts()[0].GetSizeBytes() == 0 || !photos.GetParts()[0].GetDatabase() || photos.GetParts()[1].GetDatabase() || len(photos.GetStays()) != 0 {
+		t.Errorf("app = %v", photos)
+	}
+	var names []string
+	for _, target := range options.GetTargets() {
+		names = append(names, target.GetDisplayName())
+		if target.GetFreeBytes() == 0 || target.GetBlocked() != "" || target.GetBytesPerSecond() == 0 {
+			t.Errorf("target = %v", target)
+		}
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, []string{"Films", "System"}) {
+		t.Errorf("targets = %q", names)
+	}
+}

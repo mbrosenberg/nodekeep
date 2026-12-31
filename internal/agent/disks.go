@@ -294,7 +294,7 @@ func folderUsers(containers []docker.Container, volumes []docker.Volume, all map
 		}
 	}
 	for _, volume := range volumes {
-		folder := cmp.Or(volume.Folder, volume.Device)
+		folder := cmp.Or(volume.Device, volume.Folder)
 		if folder == "" {
 			continue
 		}
@@ -416,7 +416,8 @@ func (s *service) usersOfDisk(ctx context.Context, h holdings, disk string) []st
 func (s *service) needsFolder(ctx context.Context, name string, app apps.App, folder string) bool {
 	definition, err := s.Apps.Definition(ctx, name, app)
 	if err != nil { // For example because OpenBao does not answer.
-		return namesFolder(app.Compose, folder)
+		placement, err := s.Apps.Placement(ctx, name)
+		return err != nil || placement.On(folder) || namesFolder(app.Compose, folder)
 	}
 	return slices.ContainsFunc(definition.Paths, func(path string) bool { return host.Within(path, folder) })
 }
@@ -688,9 +689,9 @@ func (s *service) planRemoveDisk(ctx context.Context, user store.User, c *nodeke
 			return disk, fault.Missing("There is no disk named %s.", name)
 		}
 		if titles := s.usersOfDisk(ctx, h, name); len(titles) == 1 {
-			return disk, fault.Newf("%s uses this disk. Take the folder out of its compose.yaml first, or remove it.", titles[0])
+			return disk, fault.Newf("%s uses this disk. Move its data to another disk first, or take the folder out of its compose.yaml.", titles[0])
 		} else if len(titles) > 1 {
-			return disk, fault.Newf("%s use this disk. Take the folders out of their compose.yaml first, or remove them.", text.List(titles))
+			return disk, fault.Newf("%s use this disk. Move their data to another disk first, or take the folders out of their compose.yaml.", text.List(titles))
 		}
 		for _, target := range h.places.all() {
 			if _, on := backupFolder(*target, h.disks); on == name {
@@ -738,6 +739,28 @@ func (s *service) adoptDisks(ctx context.Context, run *change.Run) error {
 		if err := s.System.Guard(ctx, disk); err != nil && ctx.Err() == nil {
 			slog.Error("cannot keep everything out of the folder of a missing disk", "disk", name, "error", err)
 		}
+		if err := s.bringHome(ctx, run, name); err != nil {
+			return err
+		}
 	}
 	return ctx.Err()
+}
+
+// bringHome lets apps have their data where their compose.yaml says, because the disk is not here to
+// which Nodekeep had moved it. The backup brings the files there.
+func (s *service) bringHome(ctx context.Context, run *change.Run, disk string) error {
+	placements, err := s.Apps.Placements(ctx)
+	if err != nil {
+		return err
+	}
+	for _, name := range slices.Sorted(maps.Keys(placements)) {
+		if !placements[name].On(system.DiskFolder(disk)) {
+			continue
+		}
+		run.Warn("The data of " + titleOf(name) + " was on the disk " + disk + ". It goes back to where its compose.yaml says.")
+		if err := s.Apps.SavePlacement(ctx, change.Recoverer, name, placements[name].Without(system.DiskFolder(disk))); err != nil {
+			return err
+		}
+	}
+	return nil
 }

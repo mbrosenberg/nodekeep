@@ -140,6 +140,9 @@ const (
 	// NodekeepServiceGetAppSizesProcedure is the fully-qualified name of the NodekeepService's
 	// GetAppSizes RPC.
 	NodekeepServiceGetAppSizesProcedure = "/nodekeep.v1.NodekeepService/GetAppSizes"
+	// NodekeepServiceGetMoveOptionsProcedure is the fully-qualified name of the NodekeepService's
+	// GetMoveOptions RPC.
+	NodekeepServiceGetMoveOptionsProcedure = "/nodekeep.v1.NodekeepService/GetMoveOptions"
 	// NodekeepServiceGetBackupsProcedure is the fully-qualified name of the NodekeepService's
 	// GetBackups RPC.
 	NodekeepServiceGetBackupsProcedure = "/nodekeep.v1.NodekeepService/GetBackups"
@@ -339,6 +342,8 @@ type NodekeepServiceClient interface {
 	GetStorage(context.Context, *connect.Request[v1.GetStorageRequest]) (*connect.Response[v1.GetStorageResponse], error)
 	// GetAppSizes returns how much space the data of each app takes. It takes a while.
 	GetAppSizes(context.Context, *connect.Request[v1.GetAppSizesRequest]) (*connect.Response[v1.GetAppSizesResponse], error)
+	// GetMoveOptions returns which data can go to another disk, and where to.
+	GetMoveOptions(context.Context, *connect.Request[v1.GetMoveOptionsRequest]) (*connect.Response[v1.GetMoveOptionsResponse], error)
 	// GetBackups returns where the backups go, and which there are.
 	GetBackups(context.Context, *connect.Request[v1.GetBackupsRequest]) (*connect.Response[v1.GetBackupsResponse], error)
 	// GetBackupOptions returns what the user needs to choose where backups go.
@@ -672,6 +677,13 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
+		getMoveOptions: connect.NewClient[v1.GetMoveOptionsRequest, v1.GetMoveOptionsResponse](
+			httpClient,
+			baseURL+NodekeepServiceGetMoveOptionsProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("GetMoveOptions")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
 		getBackups: connect.NewClient[v1.GetBackupsRequest, v1.GetBackupsResponse](
 			httpClient,
 			baseURL+NodekeepServiceGetBackupsProcedure,
@@ -982,6 +994,7 @@ type nodekeepServiceClient struct {
 	listServices        *connect.Client[v1.ListServicesRequest, v1.ListServicesResponse]
 	getStorage          *connect.Client[v1.GetStorageRequest, v1.GetStorageResponse]
 	getAppSizes         *connect.Client[v1.GetAppSizesRequest, v1.GetAppSizesResponse]
+	getMoveOptions      *connect.Client[v1.GetMoveOptionsRequest, v1.GetMoveOptionsResponse]
 	getBackups          *connect.Client[v1.GetBackupsRequest, v1.GetBackupsResponse]
 	getBackupOptions    *connect.Client[v1.GetBackupOptionsRequest, v1.GetBackupOptionsResponse]
 	getBackupParts      *connect.Client[v1.GetBackupPartsRequest, v1.GetBackupPartsResponse]
@@ -1197,6 +1210,11 @@ func (c *nodekeepServiceClient) GetStorage(ctx context.Context, req *connect.Req
 // GetAppSizes calls nodekeep.v1.NodekeepService.GetAppSizes.
 func (c *nodekeepServiceClient) GetAppSizes(ctx context.Context, req *connect.Request[v1.GetAppSizesRequest]) (*connect.Response[v1.GetAppSizesResponse], error) {
 	return c.getAppSizes.CallUnary(ctx, req)
+}
+
+// GetMoveOptions calls nodekeep.v1.NodekeepService.GetMoveOptions.
+func (c *nodekeepServiceClient) GetMoveOptions(ctx context.Context, req *connect.Request[v1.GetMoveOptionsRequest]) (*connect.Response[v1.GetMoveOptionsResponse], error) {
+	return c.getMoveOptions.CallUnary(ctx, req)
 }
 
 // GetBackups calls nodekeep.v1.NodekeepService.GetBackups.
@@ -1472,6 +1490,8 @@ type NodekeepServiceHandler interface {
 	GetStorage(context.Context, *connect.Request[v1.GetStorageRequest]) (*connect.Response[v1.GetStorageResponse], error)
 	// GetAppSizes returns how much space the data of each app takes. It takes a while.
 	GetAppSizes(context.Context, *connect.Request[v1.GetAppSizesRequest]) (*connect.Response[v1.GetAppSizesResponse], error)
+	// GetMoveOptions returns which data can go to another disk, and where to.
+	GetMoveOptions(context.Context, *connect.Request[v1.GetMoveOptionsRequest]) (*connect.Response[v1.GetMoveOptionsResponse], error)
 	// GetBackups returns where the backups go, and which there are.
 	GetBackups(context.Context, *connect.Request[v1.GetBackupsRequest]) (*connect.Response[v1.GetBackupsResponse], error)
 	// GetBackupOptions returns what the user needs to choose where backups go.
@@ -1798,6 +1818,13 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 		NodekeepServiceGetAppSizesProcedure,
 		svc.GetAppSizes,
 		connect.WithSchema(nodekeepServiceMethods.ByName("GetAppSizes")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceGetMoveOptionsHandler := connect.NewUnaryHandler(
+		NodekeepServiceGetMoveOptionsProcedure,
+		svc.GetMoveOptions,
+		connect.WithSchema(nodekeepServiceMethods.ByName("GetMoveOptions")),
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
@@ -2143,6 +2170,8 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 			nodekeepServiceGetStorageHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetAppSizesProcedure:
 			nodekeepServiceGetAppSizesHandler.ServeHTTP(w, r)
+		case NodekeepServiceGetMoveOptionsProcedure:
+			nodekeepServiceGetMoveOptionsHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetBackupsProcedure:
 			nodekeepServiceGetBackupsHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetBackupOptionsProcedure:
@@ -2370,6 +2399,10 @@ func (UnimplementedNodekeepServiceHandler) GetStorage(context.Context, *connect.
 
 func (UnimplementedNodekeepServiceHandler) GetAppSizes(context.Context, *connect.Request[v1.GetAppSizesRequest]) (*connect.Response[v1.GetAppSizesResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetAppSizes is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) GetMoveOptions(context.Context, *connect.Request[v1.GetMoveOptionsRequest]) (*connect.Response[v1.GetMoveOptionsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetMoveOptions is not implemented"))
 }
 
 func (UnimplementedNodekeepServiceHandler) GetBackups(context.Context, *connect.Request[v1.GetBackupsRequest]) (*connect.Response[v1.GetBackupsResponse], error) {
