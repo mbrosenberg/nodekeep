@@ -230,7 +230,7 @@ Every minute, the agent looks for what the user does not know yet:
 - a new vulnerability with a patch, or one that is attacked before there is a patch
 - a file system on a disk that is 90 % full, until less than 85 % are used. Servers on the network do not count, because the agent would wait for one that does not answer.
 - a disk that is about to fail, has new damaged sectors, or has used 90 % of its life
-- heat above 80 °C, or hardly any free memory, for 10 minutes. The memory is short if less than a tenth of it is free, or less than 1 GB on a large node.
+- heat above 80 °C, or hardly any free memory, for 10 minutes. The memory is short if less than a tenth of it is free, and less than 1 GB.
 - a program that the kernel has stopped because no memory was left. Several within an hour are one message.
 - a Raspberry Pi whose power supply gives too little voltage again and again. This is over after a day without it.
 - a service of Debian that has failed, unless it only waits or tidies up
