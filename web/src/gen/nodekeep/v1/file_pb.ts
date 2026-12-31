@@ -491,7 +491,8 @@ export type StartUploadRequest = Message<"nodekeep.v1.StartUploadRequest"> & {
   changeTime?: Timestamp | undefined;
 
   /**
-   * Whether it takes the place of a file with this name. Otherwise, it gets another name.
+   * Whether it takes the place of a file with this name, which is then kept for 7 days. Otherwise, it
+   * gets another name.
    *
    * @generated from field: bool replace = 5;
    */
@@ -686,7 +687,8 @@ export const CancelUploadResponseSchema: GenMessage<CancelUploadResponse> = /*@_
   messageDesc(file_nodekeep_v1_file, 22);
 
 /**
- * ChangeFile changes a file, and keeps a copy of what was there.
+ * ChangeFile changes a file, and keeps a copy of what was there for 30 days. A file above 100 MB is
+ * set aside for 7 days instead when it is removed, and cannot get another content.
  *
  * @generated from message nodekeep.v1.ChangeFile
  */
@@ -847,7 +849,7 @@ export const MoveBackSchema: GenMessage<MoveBack> = /*@__PURE__*/
   messageDesc(file_nodekeep_v1_file, 26);
 
 /**
- * RemoveFiles deletes files, and folders with everything in them.
+ * RemoveFiles removes files, and folders with everything in them, and keeps them for 7 days.
  *
  * @generated from message nodekeep.v1.RemoveFiles
  */
@@ -863,7 +865,7 @@ export type RemoveFiles = Message<"nodekeep.v1.RemoveFiles"> & {
   names: string[];
 
   /**
-   * Whether to delete folders only if nothing is in them.
+   * Whether to remove folders only if nothing is in them. Then nothing is kept.
    *
    * @generated from field: bool empty = 3;
    */

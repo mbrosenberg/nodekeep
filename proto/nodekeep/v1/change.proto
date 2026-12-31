@@ -13,6 +13,7 @@ import "nodekeep/v1/file.proto";
 import "nodekeep/v1/firewall.proto";
 import "nodekeep/v1/hardening.proto";
 import "nodekeep/v1/job.proto";
+import "nodekeep/v1/kept.proto";
 import "nodekeep/v1/message.proto";
 import "nodekeep/v1/network.proto";
 import "nodekeep/v1/node.proto";
@@ -133,6 +134,8 @@ message Change {
     SetNodeTerminal set_node_terminal = 101;
     SetAppEmail set_app_email = 102;
     TestAppEmail test_app_email = 103;
+    RestoreKept restore_kept = 106;
+    RemoveKept remove_kept = 107;
   }
 }
 
@@ -243,6 +246,9 @@ message Run {
   bool can_retry = 15;
   // Whether StreamRecording has what the user has seen in it. Only StreamRun sets it.
   bool recorded = 16;
+  // Until when Nodekeep keeps what the run has removed. Until then, UndoRun brings it back. Absent
+  // if nothing is kept, or not any more.
+  google.protobuf.Timestamp kept_until = 17;
 }
 
 // Trial is a change that goes back by itself unless the user keeps it.

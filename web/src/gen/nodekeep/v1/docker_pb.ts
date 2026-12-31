@@ -202,7 +202,8 @@ export const GetVolumeSizesResponseSchema: GenMessage<GetVolumeSizesResponse> = 
   messageDesc(file_nodekeep_v1_docker, 7);
 
 /**
- * RemoveImage removes an image that no container uses.
+ * RemoveImage removes an image that no container uses. It is not kept: that would free no space, and
+ * the registry still has it.
  *
  * @generated from message nodekeep.v1.RemoveImage
  */
@@ -221,7 +222,8 @@ export const RemoveImageSchema: GenMessage<RemoveImage> = /*@__PURE__*/
   messageDesc(file_nodekeep_v1_docker, 8);
 
 /**
- * RemoveVolume deletes a volume with its data.
+ * RemoveVolume removes a volume, and keeps its data for 7 days. A volume of another driver than the one
+ * of Docker itself is deleted for good.
  *
  * @generated from message nodekeep.v1.RemoveVolume
  */
@@ -240,7 +242,8 @@ export const RemoveVolumeSchema: GenMessage<RemoveVolume> = /*@__PURE__*/
   messageDesc(file_nodekeep_v1_docker, 9);
 
 /**
- * RemoveContainer removes a container that Nodekeep does not manage.
+ * RemoveContainer removes a container that Nodekeep does not manage. Its volumes stay, but nothing
+ * brings back the container itself.
  *
  * @generated from message nodekeep.v1.RemoveContainer
  */

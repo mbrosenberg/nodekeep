@@ -706,7 +706,8 @@ export const DownloadBackupResponseSchema: GenMessage<DownloadBackupResponse> = 
  */
 export type SetBackupTarget = Message<"nodekeep.v1.SetBackupTarget"> & {
   /**
-   * Absent to stop backups, or only the copies. Those that exist stay where they are.
+   * Absent to stop backups, or only the copies. Those that exist stay where they are, and Nodekeep
+   * keeps for 7 days how to get to them.
    *
    * @generated from field: nodekeep.v1.BackupTarget target = 1;
    */

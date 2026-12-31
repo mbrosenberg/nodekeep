@@ -1050,7 +1050,8 @@ type StartUploadRequest struct {
 	SizeBytes uint64 `protobuf:"varint,3,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
 	// When the file has changed the last time.
 	ChangeTime *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=change_time,json=changeTime,proto3" json:"change_time,omitempty"`
-	// Whether it takes the place of a file with this name. Otherwise, it gets another name.
+	// Whether it takes the place of a file with this name, which is then kept for 7 days. Otherwise, it
+	// gets another name.
 	Replace bool `protobuf:"varint,5,opt,name=replace,proto3" json:"replace,omitempty"`
 	// The files of a group are one entry in the history. The browser makes up the name.
 	Group string `protobuf:"bytes,6,opt,name=group,proto3" json:"group,omitempty"`
@@ -1503,7 +1504,8 @@ func (*CancelUploadResponse) Descriptor() ([]byte, []int) {
 	return file_nodekeep_v1_file_proto_rawDescGZIP(), []int{22}
 }
 
-// ChangeFile changes a file, and keeps a copy of what was there.
+// ChangeFile changes a file, and keeps a copy of what was there for 30 days. A file above 100 MB is
+// set aside for 7 days instead when it is removed, and cannot get another content.
 type ChangeFile struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	Volume string                 `protobuf:"bytes,1,opt,name=volume,proto3" json:"volume,omitempty"`
@@ -1821,12 +1823,12 @@ func (x *MoveBack) GetTime() *timestamppb.Timestamp {
 	return nil
 }
 
-// RemoveFiles deletes files, and folders with everything in them.
+// RemoveFiles removes files, and folders with everything in them, and keeps them for 7 days.
 type RemoveFiles struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	From  *FilePath              `protobuf:"bytes,1,opt,name=from,proto3" json:"from,omitempty"`
 	Names []string               `protobuf:"bytes,2,rep,name=names,proto3" json:"names,omitempty"`
-	// Whether to delete folders only if nothing is in them.
+	// Whether to remove folders only if nothing is in them. Then nothing is kept.
 	Empty         bool `protobuf:"varint,3,opt,name=empty,proto3" json:"empty,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

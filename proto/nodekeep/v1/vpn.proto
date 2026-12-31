@@ -74,5 +74,6 @@ message SetVpn {
 // RenewVpn signs the node in again. The result of the run is a link for that.
 message RenewVpn {}
 
-// RemoveVpn signs the node out, and removes Tailscale.
+// RemoveVpn signs the node out, and removes Tailscale. Nobody can take that back, because somebody has
+// to sign the node in again.
 message RemoveVpn {}

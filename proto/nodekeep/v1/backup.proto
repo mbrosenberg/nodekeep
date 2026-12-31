@@ -187,7 +187,8 @@ message DownloadBackupResponse {
 
 // SetBackupTarget says where backups go, or that there are none.
 message SetBackupTarget {
-  // Absent to stop backups, or only the copies. Those that exist stay where they are.
+  // Absent to stop backups, or only the copies. Those that exist stay where they are, and Nodekeep
+  // keeps for 7 days how to get to them.
   BackupTarget target = 1;
   // Name of the user, or ID of the access key.
   string user = 2;

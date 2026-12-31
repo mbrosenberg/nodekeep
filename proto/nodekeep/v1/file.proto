@@ -144,7 +144,8 @@ message StartUploadRequest {
   uint64 size_bytes = 3;
   // When the file has changed the last time.
   google.protobuf.Timestamp change_time = 4;
-  // Whether it takes the place of a file with this name. Otherwise, it gets another name.
+  // Whether it takes the place of a file with this name, which is then kept for 7 days. Otherwise, it
+  // gets another name.
   bool replace = 5;
   // The files of a group are one entry in the history. The browser makes up the name.
   string group = 6;
@@ -193,7 +194,8 @@ message CancelUploadRequest {
 
 message CancelUploadResponse {}
 
-// ChangeFile changes a file, and keeps a copy of what was there.
+// ChangeFile changes a file, and keeps a copy of what was there for 30 days. A file above 100 MB is
+// set aside for 7 days instead when it is removed, and cannot get another content.
 message ChangeFile {
   string volume = 1;
   string path = 2;
@@ -238,10 +240,10 @@ message MoveBack {
   google.protobuf.Timestamp time = 2;
 }
 
-// RemoveFiles deletes files, and folders with everything in them.
+// RemoveFiles removes files, and folders with everything in them, and keeps them for 7 days.
 message RemoveFiles {
   FilePath from = 1;
   repeated string names = 2;
-  // Whether to delete folders only if nothing is in them.
+  // Whether to remove folders only if nothing is in them. Then nothing is kept.
   bool empty = 3;
 }
