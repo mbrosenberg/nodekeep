@@ -494,7 +494,10 @@ type RepairWorkload struct {
 	NewSecrets []string `protobuf:"bytes,17,rep,name=new_secrets,json=newSecrets,proto3" json:"new_secrets,omitempty"`
 	// The version of what it may connect to outside to go back to, if the run has saved another
 	// one. Zero means everything.
-	Outgoing      *int32 `protobuf:"varint,18,opt,name=outgoing,proto3,oneof" json:"outgoing,omitempty"`
+	Outgoing *int32 `protobuf:"varint,18,opt,name=outgoing,proto3,oneof" json:"outgoing,omitempty"`
+	// The version of whether it may send emails to go back to, if the run has saved another one.
+	// Zero means that it may not.
+	Email         *int32 `protobuf:"varint,20,opt,name=email,proto3,oneof" json:"email,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -655,6 +658,13 @@ func (x *RepairWorkload) GetOutgoing() int32 {
 	return 0
 }
 
+func (x *RepairWorkload) GetEmail() int32 {
+	if x != nil && x.Email != nil {
+		return *x.Email
+	}
+	return 0
+}
+
 type Container struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	Id     string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -807,7 +817,7 @@ const file_nodekeep_v1_workload_proto_rawDesc = "" +
 	"\tnext_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\bnextTime\x12\x1e\n" +
 	"\n" +
 	"incomplete\x18\x05 \x01(\bR\n" +
-	"incompleteJ\x04\b\x01\x10\x02R\x06run_id\"\xdc\x04\n" +
+	"incompleteJ\x04\b\x01\x10\x02R\x06run_id\"\x81\x05\n" +
 	"\x0eRepairWorkload\x12\x1a\n" +
 	"\bworkload\x18\x01 \x01(\tR\bworkload\x12\x16\n" +
 	"\x06create\x18\x02 \x01(\bR\x06create\x12\x18\n" +
@@ -829,7 +839,8 @@ const file_nodekeep_v1_workload_proto_rawDesc = "" +
 	"\x06access\x18\x10 \x01(\x05H\x03R\x06access\x88\x01\x01\x12\x1f\n" +
 	"\vnew_secrets\x18\x11 \x03(\tR\n" +
 	"newSecrets\x12\x1f\n" +
-	"\boutgoing\x18\x12 \x01(\x05H\x04R\boutgoing\x88\x01\x01B\n" +
+	"\boutgoing\x18\x12 \x01(\x05H\x04R\boutgoing\x88\x01\x01\x12\x19\n" +
+	"\x05email\x18\x14 \x01(\x05H\x05R\x05email\x88\x01\x01B\n" +
 	"\n" +
 	"\b_secretsB\n" +
 	"\n" +
@@ -837,7 +848,8 @@ const file_nodekeep_v1_workload_proto_rawDesc = "" +
 	"\n" +
 	"\b_releaseB\t\n" +
 	"\a_accessB\v\n" +
-	"\t_outgoing\"\x97\x03\n" +
+	"\t_outgoingB\b\n" +
+	"\x06_email\"\x97\x03\n" +
 	"\tContainer\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +

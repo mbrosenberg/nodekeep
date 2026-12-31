@@ -70,6 +70,16 @@ func (s *Store) Document(ctx context.Context, kind, name string, version int) (D
 	return document, nil
 }
 
+// Removed reports whether there was a document that somebody has removed.
+func (s *Store) Removed(ctx context.Context, kind, name string) (bool, error) {
+	var removed bool
+	err := s.db.QueryRowContext(ctx, `SELECT removed FROM documents WHERE kind = ? AND name = ? ORDER BY version DESC LIMIT 1`, kind, name).Scan(&removed)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return removed, err
+}
+
 // Documents returns the latest version of each document of a kind, by name.
 func (s *Store) Documents(ctx context.Context, kind string) ([]Document, error) {
 	return s.latest(ctx, `kind = ?`, kind)

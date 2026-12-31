@@ -104,7 +104,7 @@ func TestSecurityAlerts(t *testing.T) {
 // TestSignInAlertAtOnce checks that nobody has a minute to turn the messages off.
 func TestSignInAlertAtOnce(t *testing.T) {
 	s, _ := alerted(t)
-	go func() { _ = s.Agent.FollowStrangers(t.Context()) }()
+	go func() { _ = s.Agent.FollowAlarms(t.Context()) }()
 	signInFrom(t, s, fake.Alex, "203.0.113.24", firefox)
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		if got := s.Internet.Messages(); slices.Equal(got, []string{"New sign-in for Alex Example"}) {

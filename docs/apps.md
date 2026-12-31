@@ -168,6 +168,32 @@ Some apps only take them in their own settings. Copy the values from the page of
 - **Programs that cannot open a page**, such as the app on a phone, do not get past the sign-in of Nodekeep. Choose **Only the app asks for the sign-in** at the address of the app. Nodekeep then lets everyone through to the app, so its own sign-in has to be right. The app also decides how long a sign-in lasts: somebody who leaves a group, or is blocked, can stay signed in there.
 - **`Renew`** makes a new secret. The old one does not work any more.
 
+## Emails
+
+Enter your mail server once under **Settings → Email**. Nodekeep sends its messages with it, and each app that you turn on there. Any account that can send emails with a program works, such as the one of your email address. Many providers want a password for this that you make in your account there, and not the one with which you sign in.
+
+- **Known apps** need nothing else. `Turn on` gives Forgejo, Mealie, Nextcloud, Paperless-ngx, and Vaultwarden what they need, and starts them again. In Audiobookshelf, Immich, and Uptime Kuma, you enter the values yourself, because they take them only there. The page of the app under **Settings → Email** shows them.
+- **For another app**, Nodekeep looks for the usual variables in its Compose file, such as `SMTP_HOST` or `MAIL_SERVER`, and proposes values. Compare them with the documentation of the app before you turn it on. The Compose file itself stays as it is.
+- **`Test`** sends an email to you in the name of the app. If the app gets its values as variables, it also finds out whether the app has started with those of today. Nodekeep does not see what you have entered in an app yourself, so send an email from there too.
+- **`Turn off`** takes the variables out again. The app starts without them, and its password does not work any more. If you give a service another name in the Compose file, enter its variables again for the new one.
+
+These stand for the values in a variable:
+
+| In a variable | Stands for |
+| --- | --- |
+| `${EMAIL_HOST}`, `${EMAIL_PORT}` | Where the app reaches Nodekeep |
+| `${EMAIL_USER}`, `${EMAIL_PASSWORD}` | The user and the password of this app |
+| `${EMAIL_FROM}` | The address from which it sends |
+| `${EMAIL_BOX}`, `${EMAIL_DOMAIN}` | The two parts of this address |
+
+The app never sees the password of the mail server. It hands its emails to Nodekeep, which sends them on:
+
+- **Turn off encryption for email in the app**, often called TLS, SSL, or STARTTLS. The way from the app to Nodekeep does not leave the node. From there on, everything is encrypted. An app that insists on encryption cannot send this way.
+- **All apps send from the address of the mail server.** The name of the sender says which app it was, such as `Alex via Photos`, so no app can pretend to be Nodekeep. If your mail server may send from every address of a domain, turn on **Each app sends from its own address**. The app Photos then is `photos@home.example.dev`. An address to which people can answer stays if the app sets one as `Reply-To`.
+- **An app sends to at most 100 recipients in 24 hours.** After that, Nodekeep refuses its emails and tells you. What the mail server has refused does not count. Change the number, or turn the limit off, under **Settings → Email**.
+- **"Handed over" means that the mail server has the email.** Whether it arrives is up to that one. Look into the spam folder too. "Not confirmed" means that it has not said whether it has the email. If the mail server does not answer, Nodekeep keeps nothing: the app gets an error, and most apps try again.
+- **It also works for an app that may connect to nothing outside.** Only an app whose networks all have `internal: true` does not reach Nodekeep.
+
 ## What it may connect to
 
 **Apps → the app → Connections** shows where the app has connected to outside of its own containers in the last 30 days, also to devices at home. Decide there what it may do:
@@ -188,7 +214,7 @@ api.example.com 443
 
 `*.example.net` stands for all names below `example.net`, but not for `example.net` itself. When you choose **Only these** for the first time, the list begins with what the app has used so far. Later, `Allow` adds one that is closed. Services can share an address, and then the list has all of their names that Nodekeep knows. Remove those that the app does not need.
 
-These always work: the containers of the app among each other, visitors through the address of the app, DNS, the web addresses of this node with the sign-in, and OpenBao if the app may read it. With a name in the list, the app starts again once, because its DNS questions then go to Nodekeep.
+These always work: the containers of the app among each other, visitors through the address of the app, DNS, the web addresses of this node with the sign-in, OpenBao if the app may read it, and Nodekeep if it may send [emails](#emails). With a name in the list, the app starts again once, because its DNS questions then go to Nodekeep.
 
 It needs the firewall. While that is off, Nodekeep sees no connections, and no limit holds. The limits come back when you turn it on, and apps with names in their list restart then. A limit also needs Docker 28 or newer.
 

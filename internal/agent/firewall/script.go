@@ -209,7 +209,7 @@ func script(rules []Rule, bridges bridges, own []string, limits Limits, extra st
 		limitedInput = fmt.Sprintf("\t\tct original proto-dst 53 meta l4proto { tcp, udp } th dport %d accept\n", limits.port()) + limited
 	}
 	return fmt.Sprintf(base, counters.String(), blocked.String(), allowed.String(), containers.String(), bridges.match("iifname"), extra, home(own, false), home(own, true), refusedLifetime, blockedContainers.String(), bridges.match("oifname"), BlockTime,
-		notes("open", "seen"), limits.own(), limits.script(), limited, limitedInput, fmt.Sprintf(answers, NamesGroup), end, bridges.senders())
+		notes("open", "seen"), limits.own(), limits.script(), limited, limits.relay()+limitedInput, fmt.Sprintf(answers, NamesGroup), end, bridges.senders())
 }
 
 // home returns the networks that count as home, with addresses of one kind.

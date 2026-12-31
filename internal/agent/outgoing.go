@@ -188,7 +188,7 @@ func (s *service) limits(ctx context.Context) (firewall.Limits, error) {
 	} else if err != nil {
 		return firewall.Limits{}, err
 	}
-	limits := firewall.Limits{Node: settings.Address, Port: s.Names.Port(), Apps: map[string][]firewall.Destination{}}
+	limits := firewall.Limits{Node: settings.Address, Port: s.Names.Port(), Relay: s.relay.address(), Apps: map[string][]firewall.Destination{}}
 	all, err := s.Platform.AllOutgoing(ctx)
 	if err != nil || len(all) == 0 {
 		return limits, err

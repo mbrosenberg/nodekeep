@@ -95,6 +95,7 @@ func merge(ctx context.Context, tx *sql.Tx, own []AuditEvent) error {
 		`UPDATE main.runs SET recovery = '' WHERE id IN (SELECT id FROM old.runs)`,
 		`INSERT INTO main.run_lines SELECT * FROM old.run_lines WHERE run_id IN (SELECT id FROM old.runs WHERE status <> 'running') AND run_id NOT IN (SELECT run_id FROM main.run_lines)`,
 		`INSERT INTO main.crashes SELECT * FROM old.crashes WHERE run_id IN (SELECT id FROM old.runs WHERE status <> 'running') AND run_id NOT IN (SELECT run_id FROM main.crashes)`,
+		`INSERT INTO main.emails (app, at, recipients, result, problem) SELECT app, at, recipients, result, problem FROM old.emails WHERE result <> '' AND app NOT IN (SELECT app FROM main.emails) ORDER BY id`,
 		`DELETE FROM main.audit_events`,
 		`INSERT INTO main.audit_events SELECT * FROM old.audit_events`,
 	} {

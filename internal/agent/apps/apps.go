@@ -72,6 +72,8 @@ type Apps struct {
 	Joins func(ctx context.Context, name string, networks []string) error
 	// Backups returns where on this node the backups are. It may be nil.
 	Backups func(ctx context.Context) ([]BackupFolder, error)
+	// Email returns how an app reaches the relay for its emails. It may be nil if no app may send.
+	Email func(ctx context.Context, name string) (platform.EmailAccess, error)
 
 	resolved resolutions
 }
@@ -326,6 +328,10 @@ func (a *Apps) stack(ctx context.Context, name string, app App) (stack compose.S
 	if err != nil {
 		return stack, definition, nil, err
 	}
+	email, err := a.emailEnvironment(ctx, name, app, file)
+	if err != nil {
+		return stack, definition, nil, err
+	}
 	credentials := map[string]string{}
 	if len(access.Services) > 0 {
 		stored, err := a.Vault.Values(ctx, vault.Access(name))
@@ -350,7 +356,14 @@ func (a *Apps) stack(ctx context.Context, name string, app App) (stack compose.S
 			// It is here already, and a patched one exists in no registry.
 			add["pull_policy"] = "missing"
 		}
-		if hashes := used(file, service.Name, values); len(hashes) > 0 {
+		environment := email(service.Name)
+		hashes := used(file, service.Name, values)
+		for _, value := range environment {
+			if strings.Contains(value, "${"+platform.EmailPassword+"}") {
+				hashes[platform.EmailPassword] = Hash(values[platform.EmailPassword])
+			}
+		}
+		if len(hashes) > 0 {
 			label, err := json.Marshal(hashes)
 			if err != nil {
 				return stack, definition, nil, err
@@ -379,7 +392,10 @@ func (a *Apps) stack(ctx context.Context, name string, app App) (stack compose.S
 		if asksVault {
 			joined[platform.VaultNetwork(name)] = nil
 			given[service.Name] = append(given[service.Name], platform.VaultNetwork(name))
-			add["environment"] = object{"OPENBAO_ADDR": vault.Address, vault.RoleID: "${" + vault.RoleID + "}", vault.SecretID: "${" + vault.SecretID + "}"}
+			maps.Copy(environment, map[string]string{"OPENBAO_ADDR": vault.Address, vault.RoleID: "${" + vault.RoleID + "}", vault.SecretID: "${" + vault.SecretID + "}"})
+		}
+		if len(environment) > 0 {
+			add["environment"] = environment
 		}
 		if service.Joins() && len(joined) > 0 {
 			for network := range joined {

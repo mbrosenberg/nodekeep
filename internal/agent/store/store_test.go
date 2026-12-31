@@ -385,6 +385,14 @@ func TestImport(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	for s, app := range map[*Store]string{old: "wiki", store: "photos"} {
+		if _, err := s.BeginEmail(ctx, app, 1, 0, start); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := old.EndEmails(ctx, "interrupted"); err != nil {
+		t.Fatal(err)
+	}
 	if err := store.CheckAudit(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -406,6 +414,9 @@ func TestImport(t *testing.T) {
 			t.Errorf("Crashes(%s) = %+v, %v", id, crashes, err)
 		}
 	}
+	if emails, err := store.LastEmails(ctx); err != nil || len(emails) != 2 {
+		t.Errorf("LastEmails() = %+v, %v", emails, err)
+	}
 	// What the other node had to repair is not on this one.
 	if runs, err := store.RunsToRecover(ctx); err != nil || len(runs) != 1 || runs[0].ID != "run-new" {
 		t.Errorf("RunsToRecover() = %+v, %v", runs, err)
@@ -422,7 +433,7 @@ func TestImport(t *testing.T) {
 	// Import names every table of the database, except for facts, and for users with their sessions and devices, which begin anew.
 	tables, err := query(ctx, store.db, scanID,
 		`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
-	if want := []string{"audit_events", "crashes", "devices", "documents", "facts", "provider_sessions", "run_lines", "runs", "schema_migrations", "sessions", "strangers", "users"}; err != nil || !slices.Equal(tables, want) {
+	if want := []string{"audit_events", "crashes", "devices", "documents", "emails", "facts", "provider_sessions", "run_lines", "runs", "schema_migrations", "sessions", "strangers", "users"}; err != nil || !slices.Equal(tables, want) {
 		t.Errorf("tables = %q, %v; does Import() bring them all?", tables, err)
 	}
 	if err := os.WriteFile(path, []byte("damaged"), 0o600); err != nil {

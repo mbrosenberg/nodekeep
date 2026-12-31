@@ -1,11 +1,10 @@
-import { create } from '@bufbuild/protobuf'
 import type { FormEvent } from 'react'
-import { EmailServerSchema, type GetMessagesResponse } from '../gen/nodekeep/v1/message_pb'
-import { Button, ChangeButton } from '../ui/action'
+import type { GetMessagesResponse } from '../gen/nodekeep/v1/message_pb'
+import { Button, ButtonLink, ChangeButton } from '../ui/action'
 import { useDraft } from '../ui/draft'
 import { Fields, TextField, Toggle } from '../ui/form'
 import { when } from '../ui/format'
-import { Lines, Load, Note, Page, Section } from '../ui/parts'
+import { Item, Lines, Load, Note, Page, Section } from '../ui/parts'
 import { useForm } from '../ui/propose'
 import { goesAnywhere, useMessages } from './use-messages'
 
@@ -25,29 +24,26 @@ export function MessagesPage() {
   )
 }
 
-function MessagesForm({ messages: { settings, kinds, hasPushToken, hasEmailPassword, freePushAddress, signOfLifeProblem, signOfLifeProblemTime } }: { messages: GetMessagesResponse }) {
+function MessagesForm({ messages: { settings, kinds, hasPushToken, hasMailServer, freePushAddress, signOfLifeProblem, signOfLifeProblemTime } }: { messages: GetMessagesResponse }) {
   const { draft, change, savedBy } = useDraft('messages', {
-    push: Boolean(settings?.pushAddress) || !(settings?.email || settings?.signOfLifeAddress),
+    push: Boolean(settings?.pushAddress) || !(settings?.emailTo || settings?.signOfLifeAddress),
     address: settings?.pushAddress || freePushAddress,
     token: '',
-    byEmail: Boolean(settings?.email),
-    email: settings?.email ?? create(EmailServerSchema, { port: 465 }),
-    password: '',
+    byEmail: Boolean(settings?.emailTo),
+    emailTo: settings?.emailTo ?? '',
     muted: settings?.muted ?? [],
     sign: settings?.signOfLifeAddress ?? '',
   })
-  const { push, address, token, byEmail, email, password, muted, sign } = draft
-  const changeEmail = (part: Partial<typeof email>) => change({ email: { ...email, ...part } })
+  const { push, address, token, byEmail, emailTo, muted, sign } = draft
   const { propose } = useForm({ to: '/settings' }, savedBy)
 
   const save = (event: FormEvent) => {
     event.preventDefault()
     propose.mutate({
       case: 'setMessages',
-      value: { settings: { pushAddress: push ? address : '', email: byEmail ? email : undefined, muted, signOfLifeAddress: sign }, pushToken: push ? token : '', emailPassword: byEmail ? password : '' },
+      value: { settings: { pushAddress: push ? address : '', emailTo: byEmail ? emailTo : '', muted, signOfLifeAddress: sign }, pushToken: push ? token : '' },
     })
   }
-  const kept = 'Leave it empty to keep the one of today.'
   return (
     <form onSubmit={save} className="flex max-w-3xl flex-col gap-6">
       <Section title="Phone">
@@ -57,22 +53,23 @@ function MessagesForm({ messages: { settings, kinds, hasPushToken, hasEmailPassw
         {push && (
           <Fields>
             <TextField title="Address" value={address} onChange={(address) => change({ address })} required hint="Subscribe to this address in the app. Whoever knows it can read the messages." />
-            <TextField title="Token" secret value={token} onChange={(token) => change({ token })} hint={hasPushToken ? kept : 'Only if the topic is protected'} />
+            <TextField title="Token" secret value={token} onChange={(token) => change({ token })} hint={hasPushToken ? 'Leave it empty to keep the one of today.' : 'Only if the topic is protected'} />
           </Fields>
         )}
       </Section>
       <Section title="Email">
-        <Lines>
-          <Toggle title="Emails" text="Through a mail server at which you have an account." checked={byEmail} onChange={(byEmail) => change({ byEmail })} />
-        </Lines>
+        {hasMailServer ? (
+          <Lines>
+            <Toggle title="Emails" text="Through the mail server that you have entered under Settings, Email." checked={byEmail} onChange={(byEmail) => change({ byEmail })} />
+          </Lines>
+        ) : (
+          <Item title="There is no mail server" action={<ButtonLink word="Add mail server" to="/settings/mail-server" />}>
+            Nodekeep needs one to send emails.
+          </Item>
+        )}
         {byEmail && (
           <Fields>
-            <TextField title="To" value={email.to} onChange={(to) => changeEmail({ to })} required placeholder="alex@example.com" />
-            <TextField title="From" value={email.from} onChange={(from) => changeEmail({ from })} required placeholder="node@example.com" />
-            <TextField title="Mail server" value={email.host} onChange={(host) => changeEmail({ host })} required placeholder="smtp.example.com" />
-            <TextField title="Port" value={String(email.port || '')} onChange={(port) => changeEmail({ port: Number(port.replace(/\D/g, '')) })} numeric required hint="465, or 587 for STARTTLS" />
-            <TextField title="User" value={email.user} onChange={(user) => changeEmail({ user })} hint="Empty if the server asks for none" />
-            <TextField title="Password" secret value={password} onChange={(password) => change({ password })} hint={hasEmailPassword ? kept : 'OpenBao keeps it.'} />
+            <TextField title="To" value={emailTo} onChange={(emailTo) => change({ emailTo })} required placeholder="alex@example.com" />
           </Fields>
         )}
       </Section>

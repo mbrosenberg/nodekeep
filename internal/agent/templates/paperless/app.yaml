@@ -4,3 +4,12 @@ port: 8000
 app_signs_in: true
 callbacks: [/accounts/oidc/nodekeep/login/callback/]
 limits: It reads English documents. For other languages, change PAPERLESS_OCR_LANGUAGE in compose.yaml.
+email:
+  text: Documents that a workflow sends, and links for a new password.
+  variables:
+    paperless:
+      PAPERLESS_EMAIL_HOST: ${EMAIL_HOST}
+      PAPERLESS_EMAIL_PORT: ${EMAIL_PORT}
+      PAPERLESS_EMAIL_HOST_USER: ${EMAIL_USER}
+      PAPERLESS_EMAIL_HOST_PASSWORD: ${EMAIL_PASSWORD}
+      PAPERLESS_EMAIL_FROM: ${EMAIL_FROM}

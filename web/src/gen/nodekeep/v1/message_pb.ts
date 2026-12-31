@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/message.proto.
  */
 export const file_nodekeep_v1_message: GenFile = /*@__PURE__*/
-  fileDesc("Chlub2Rla2VlcC92MS9tZXNzYWdlLnByb3RvEgtub2Rla2VlcC52MSJ9Cg9NZXNzYWdlU2V0dGluZ3MSFAoMcHVzaF9hZGRyZXNzGAEgASgJEicKBWVtYWlsGAIgASgLMhgubm9kZWtlZXAudjEuRW1haWxTZXJ2ZXISDQoFbXV0ZWQYAyADKAkSHAoUc2lnbl9vZl9saWZlX2FkZHJlc3MYBCABKAkiUQoLRW1haWxTZXJ2ZXISDAoEaG9zdBgBIAEoCRIMCgRwb3J0GAIgASgFEgwKBHVzZXIYAyABKAkSDAoEZnJvbRgEIAEoCRIKCgJ0bxgFIAEoCSJzCgtTZXRNZXNzYWdlcxIuCghzZXR0aW5ncxgBIAEoCzIcLm5vZGVrZWVwLnYxLk1lc3NhZ2VTZXR0aW5ncxIXCgpwdXNoX3Rva2VuGAIgASgJQgOAAQESGwoOZW1haWxfcGFzc3dvcmQYAyABKAlCA4ABASIqCgtTZW5kTWVzc2FnZRINCgV0aXRsZRgBIAEoCRIMCgR0ZXh0GAIgASgJIhQKEkdldE1lc3NhZ2VzUmVxdWVzdCLdAgoTR2V0TWVzc2FnZXNSZXNwb25zZRIuCghzZXR0aW5ncxgBIAEoCzIcLm5vZGVrZWVwLnYxLk1lc3NhZ2VTZXR0aW5ncxIWCg5oYXNfcHVzaF90b2tlbhgCIAEoCBIaChJoYXNfZW1haWxfcGFzc3dvcmQYAyABKAgSJwoFa2luZHMYBCADKAsyGC5ub2Rla2VlcC52MS5NZXNzYWdlS2luZBIPCgdwcm9ibGVtGAUgASgJEjAKDHByb2JsZW1fdGltZRgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASGQoRZnJlZV9wdXNoX2FkZHJlc3MYByABKAkSHAoUc2lnbl9vZl9saWZlX3Byb2JsZW0YCCABKAkSPQoZc2lnbl9vZl9saWZlX3Byb2JsZW1fdGltZRgJIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiOAoLTWVzc2FnZUtpbmQSDAoEbmFtZRgBIAEoCRINCgV0aXRsZRgCIAEoCRIMCgR0ZXh0GAMgASgJQkVaQ2dpdGh1Yi5jb20vbWJyb3NlbmJlcmcvbm9kZWtlZXAvaW50ZXJuYWwvZ2VuL25vZGVrZWVwL3YxO25vZGVrZWVwdjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
+  fileDesc("Chlub2Rla2VlcC92MS9tZXNzYWdlLnByb3RvEgtub2Rla2VlcC52MSJsCg9NZXNzYWdlU2V0dGluZ3MSFAoMcHVzaF9hZGRyZXNzGAEgASgJEhAKCGVtYWlsX3RvGAUgASgJEg0KBW11dGVkGAMgAygJEhwKFHNpZ25fb2ZfbGlmZV9hZGRyZXNzGAQgASgJSgQIAhADIlwKC1NldE1lc3NhZ2VzEi4KCHNldHRpbmdzGAEgASgLMhwubm9kZWtlZXAudjEuTWVzc2FnZVNldHRpbmdzEhcKCnB1c2hfdG9rZW4YAiABKAlCA4ABAUoECAMQBCIqCgtTZW5kTWVzc2FnZRINCgV0aXRsZRgBIAEoCRIMCgR0ZXh0GAIgASgJIhQKEkdldE1lc3NhZ2VzUmVxdWVzdCLgAgoTR2V0TWVzc2FnZXNSZXNwb25zZRIuCghzZXR0aW5ncxgBIAEoCzIcLm5vZGVrZWVwLnYxLk1lc3NhZ2VTZXR0aW5ncxIWCg5oYXNfcHVzaF90b2tlbhgCIAEoCBIXCg9oYXNfbWFpbF9zZXJ2ZXIYCiABKAgSJwoFa2luZHMYBCADKAsyGC5ub2Rla2VlcC52MS5NZXNzYWdlS2luZBIPCgdwcm9ibGVtGAUgASgJEjAKDHByb2JsZW1fdGltZRgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASGQoRZnJlZV9wdXNoX2FkZHJlc3MYByABKAkSHAoUc2lnbl9vZl9saWZlX3Byb2JsZW0YCCABKAkSPQoZc2lnbl9vZl9saWZlX3Byb2JsZW1fdGltZRgJIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBKBAgDEAQiOAoLTWVzc2FnZUtpbmQSDAoEbmFtZRgBIAEoCRINCgV0aXRsZRgCIAEoCRIMCgR0ZXh0GAMgASgJQkVaQ2dpdGh1Yi5jb20vbWJyb3NlbmJlcmcvbm9kZWtlZXAvaW50ZXJuYWwvZ2VuL25vZGVrZWVwL3YxO25vZGVrZWVwdjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
 
 /**
  * MessageSettings say where messages go, and about what, and who expects a sign of life.
@@ -28,11 +28,11 @@ export type MessageSettings = Message<"nodekeep.v1.MessageSettings"> & {
   pushAddress: string;
 
   /**
-   * Absent for no emails.
+   * Address that gets them by email, for which there has to be a mail server. Empty for none.
    *
-   * @generated from field: nodekeep.v1.EmailServer email = 2;
+   * @generated from field: string email_to = 5;
    */
-  email?: EmailServer | undefined;
+  emailTo: string;
 
   /**
    * Names of the kinds that the user does not want.
@@ -57,49 +57,6 @@ export const MessageSettingsSchema: GenMessage<MessageSettings> = /*@__PURE__*/
   messageDesc(file_nodekeep_v1_message, 0);
 
 /**
- * EmailServer sends messages by email.
- *
- * @generated from message nodekeep.v1.EmailServer
- */
-export type EmailServer = Message<"nodekeep.v1.EmailServer"> & {
-  /**
-   * @generated from field: string host = 1;
-   */
-  host: string;
-
-  /**
-   * @generated from field: int32 port = 2;
-   */
-  port: number;
-
-  /**
-   * Empty if the server asks for none.
-   *
-   * @generated from field: string user = 3;
-   */
-  user: string;
-
-  /**
-   * Addresses of the sender and of the user.
-   *
-   * @generated from field: string from = 4;
-   */
-  from: string;
-
-  /**
-   * @generated from field: string to = 5;
-   */
-  to: string;
-};
-
-/**
- * Describes the message nodekeep.v1.EmailServer.
- * Use `create(EmailServerSchema)` to create a new message.
- */
-export const EmailServerSchema: GenMessage<EmailServer> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_message, 1);
-
-/**
  * SetMessages replaces the settings. Without a place in them, no messages are sent any more,
  * and without an address for it, nobody gets a sign of life.
  *
@@ -112,16 +69,11 @@ export type SetMessages = Message<"nodekeep.v1.SetMessages"> & {
   settings?: MessageSettings | undefined;
 
   /**
-   * Empty to keep the ones from before, as long as the server is the same.
+   * Empty to keep the one from before, as long as the topic is the same.
    *
    * @generated from field: string push_token = 2;
    */
   pushToken: string;
-
-  /**
-   * @generated from field: string email_password = 3;
-   */
-  emailPassword: string;
 };
 
 /**
@@ -129,7 +81,7 @@ export type SetMessages = Message<"nodekeep.v1.SetMessages"> & {
  * Use `create(SetMessagesSchema)` to create a new message.
  */
 export const SetMessagesSchema: GenMessage<SetMessages> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_message, 2);
+  messageDesc(file_nodekeep_v1_message, 1);
 
 /**
  * SendMessage sends one to the user, for example from a playbook.
@@ -153,7 +105,7 @@ export type SendMessage = Message<"nodekeep.v1.SendMessage"> & {
  * Use `create(SendMessageSchema)` to create a new message.
  */
 export const SendMessageSchema: GenMessage<SendMessage> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_message, 3);
+  messageDesc(file_nodekeep_v1_message, 2);
 
 /**
  * @generated from message nodekeep.v1.GetMessagesRequest
@@ -166,7 +118,7 @@ export type GetMessagesRequest = Message<"nodekeep.v1.GetMessagesRequest"> & {
  * Use `create(GetMessagesRequestSchema)` to create a new message.
  */
 export const GetMessagesRequestSchema: GenMessage<GetMessagesRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_message, 4);
+  messageDesc(file_nodekeep_v1_message, 3);
 
 /**
  * @generated from message nodekeep.v1.GetMessagesResponse
@@ -183,9 +135,11 @@ export type GetMessagesResponse = Message<"nodekeep.v1.GetMessagesResponse"> & {
   hasPushToken: boolean;
 
   /**
-   * @generated from field: bool has_email_password = 3;
+   * Whether there is a mail server that can send messages.
+   *
+   * @generated from field: bool has_mail_server = 10;
    */
-  hasEmailPassword: boolean;
+  hasMailServer: boolean;
 
   /**
    * What messages can be about.
@@ -231,7 +185,7 @@ export type GetMessagesResponse = Message<"nodekeep.v1.GetMessagesResponse"> & {
  * Use `create(GetMessagesResponseSchema)` to create a new message.
  */
 export const GetMessagesResponseSchema: GenMessage<GetMessagesResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_message, 5);
+  messageDesc(file_nodekeep_v1_message, 4);
 
 /**
  * @generated from message nodekeep.v1.MessageKind
@@ -260,5 +214,5 @@ export type MessageKind = Message<"nodekeep.v1.MessageKind"> & {
  * Use `create(MessageKindSchema)` to create a new message.
  */
 export const MessageKindSchema: GenMessage<MessageKind> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_message, 6);
+  messageDesc(file_nodekeep_v1_message, 5);
 

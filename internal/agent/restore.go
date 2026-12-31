@@ -230,6 +230,10 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 	if err != nil {
 		return nil, err
 	}
+	sends, err := s.restoredEmail(ctx, r.name, secrets, restored, r.record)
+	if err != nil {
+		return nil, err
+	}
 	title := r.app.Title
 	plan.Title = "Restore " + title + " from " + text.When(at)
 	plan.Locks = append(plan.Locks, workloadLock(r.name))
@@ -292,6 +296,9 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 		return repairer.guard(func(repair *nodekeepv1.RepairWorkload) {
 			if repair.Secrets = secretsBefore; signOn != nil {
 				repair.SignOn = new(int32) // It had none.
+			}
+			if sends != nil {
+				repair.Email = new(int32) // It could send none.
 			}
 			repair.Data, repair.StartedWith = &nodekeepv1.BackupPath{Id: safety}, startedWith
 		})
@@ -375,6 +382,9 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 			plan.Locks = append(plan.Locks, networkLock)
 			plan.Steps = append(plan.Steps, s.signOnStep(user, r.name, signOn), s.refreshStep())
 		}
+		if err := s.planEmail(ctx, user, plan, r.name, title, sends); err != nil {
+			return nil, err
+		}
 		start.Guard, save.Guard, save.Settles = withData(r.id), withData(r.id), true
 		plan.Steps = append(plan.Steps, start, save)
 	} else {
@@ -389,6 +399,9 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 			}})
 		}
 		if err := s.planLimit(ctx, user, plan, r.name, title, r.record.Outgoing); err != nil {
+			return nil, err
+		}
+		if err := s.planEmail(ctx, user, plan, r.name, title, sends); err != nil {
 			return nil, err
 		}
 		plan.Steps = append(plan.Steps, start, save, s.refreshStep())
@@ -532,6 +545,8 @@ func (s *service) planRestoreBeside(ctx context.Context, user store.User, plan *
 	if err != nil {
 		return nil, err
 	}
+
+	delete(restored, platform.EmailPassword) // Emails of a copy would look like those of the app.
 
 	plan.Title = "Restore " + backupTitle(r.record.Name, r.record.App) + " from " + text.When(at) + " next to the running app"
 	plan.Locks = append(plan.Locks, workloadLock(r.name))
@@ -767,6 +782,10 @@ func (s *service) restoreData(ctx context.Context, user store.User, id, name str
 	if err != nil {
 		return err
 	}
+	sends, err := s.restoredEmail(ctx, name, values, secrets, record)
+	if err != nil {
+		return err
+	}
 	if !maps.Equal(values, secrets) {
 		if err := s.replaceAppSecrets(ctx, name, secrets); err != nil {
 			return err
@@ -774,6 +793,11 @@ func (s *service) restoreData(ctx context.Context, user store.User, id, name str
 	}
 	if signOn != nil {
 		if err := errors.Join(s.Platform.SaveSignOn(ctx, user.Actor(), name, signOn), s.refreshNetwork(ctx)); err != nil {
+			return err
+		}
+	}
+	if sends != nil {
+		if err := s.saveEmail(ctx, user, name, sends); err != nil {
 			return err
 		}
 	}

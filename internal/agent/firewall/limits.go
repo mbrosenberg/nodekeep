@@ -97,6 +97,9 @@ type Limits struct {
 	// Port is where the agent answers the DNS questions of apps with a limit. It is zero while
 	// it does not.
 	Port uint16
+	// Relay is where the agent takes emails from apps, also from those with a limit. It is not valid
+	// while the agent takes none.
+	Relay netip.AddrPort
 	// Apps are what each app with a limit may connect to, by name. All others may connect to
 	// everything.
 	Apps map[string][]Destination
@@ -154,6 +157,14 @@ func (l Limits) names() []string {
 // own is the condition for whatever goes to Traefik on the node.
 func (l Limits) own() string {
 	return "ct original ip daddr " + cmp.Or(l.Node, "127.0.0.1") + " meta l4proto tcp ct original proto-dst { 80, 443 } "
+}
+
+// relay lets every container reach the relay for emails, which finds out itself who it is.
+func (l Limits) relay() string {
+	if !l.Relay.IsValid() {
+		return ""
+	}
+	return fmt.Sprintf("\t\tip daddr %s tcp dport %d accept\n", l.Relay.Addr(), l.Relay.Port())
 }
 
 // limitSets has the addresses of a name. Whatever uses one keeps it open.

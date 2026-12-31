@@ -6,3 +6,16 @@ app_signs_in: true
 callbacks: [/apps/user_oidc/code]
 limits: The first start takes a few minutes.
 first: To manage it, sign in there as admin. The password is the secret ADMIN_PASSWORD of the app.
+email:
+  text: News about shared files, reminders for appointments, and links for a new password.
+  variables:
+    nextcloud: &email
+      SMTP_HOST: ${EMAIL_HOST}
+      SMTP_PORT: ${EMAIL_PORT}
+      SMTP_SECURE: ""
+      SMTP_AUTHTYPE: LOGIN
+      SMTP_NAME: ${EMAIL_USER}
+      SMTP_PASSWORD: ${EMAIL_PASSWORD}
+      MAIL_FROM_ADDRESS: ${EMAIL_BOX}
+      MAIL_DOMAIN: ${EMAIL_DOMAIN}
+    cron: *email
