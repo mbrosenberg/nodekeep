@@ -229,7 +229,7 @@ function Folder({ at, places, order }: { at: At; places?: ListFilePlacesResponse
                       />
                     ) : (
                       <div className="flex min-w-0 flex-1 gap-3 md:ml-auto md:max-w-md">
-                        <SearchField title="Find in this folder" value={typed} onChange={setTyped} />
+                        <SearchField title="Find a file" value={typed} onChange={setTyped} />
                         <ChoiceField title="Order" none="By name" value={order} onChange={(order) => show({ order: order as Order | undefined })} groups={[['', Object.entries(orders).map(([key, { title }]) => [key, title])]]} />
                       </div>
                     )}
@@ -407,7 +407,8 @@ function DropHere({ at, onAdd }: { at: At; onAdd: (files: Chosen[]) => void }) {
   return (
     <div className="border-muted/50 group-data-over/drop:border-primary group-data-over/drop:bg-raised flex flex-wrap items-center justify-center gap-x-5 gap-y-3 rounded-[10px] border border-dashed px-4 py-3">
       <p className="text-muted font-sans">
-        <span className="max-md:hidden">Drop files or whole folders here. </span>They can have any size.
+        <span className="max-md:hidden">Drop files or whole folders here. They can have any size.</span>
+        <span className="md:hidden">Files can have any size.</span>
       </p>
       <div className="flex gap-3">
         <Button word="Choose folder" onClick={() => void chooseFiles(true).then(onAdd)} />

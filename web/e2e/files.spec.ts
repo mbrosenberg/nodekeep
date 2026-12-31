@@ -26,7 +26,7 @@ test('leads through the files of the disks and the apps', async ({ page }) => {
   await expect(rows).toHaveText([/^Name/, /Documentaries/, /Holidays 2026/, /the-long-river\.mkv/, /the-long-river\.srt/, /winter-garden\.mkv/])
   await page.getByRole('combobox', { name: 'Order' }).selectOption('Smallest first')
   await expect(rows).toHaveText([/^Name/, /Documentaries/, /Holidays 2026/, /the-long-river\.srt/, /winter-garden\.mkv/, /the-long-river\.mkv/])
-  await page.getByRole('searchbox', { name: 'Find in this folder' }).fill('RIVER')
+  await page.getByRole('searchbox', { name: 'Find a file' }).fill('RIVER')
   await expect(rows).toHaveText([/^Name/, /the-long-river\.srt/, /the-long-river\.mkv/])
 
   await places.getByRole('link', { name: 'Photos' }).click()
@@ -165,13 +165,13 @@ test('goes on with a file after a break', async ({ page, context }) => {
 
 test('takes files that somebody drops on the page', async ({ page }) => {
   await signIn(page, '/files?volume=recipes_data')
-  await expect(page.getByText('Drop files or whole folders here.')).toBeVisible()
+  await expect(page.getByText('Drop files or whole folders here.', { exact: false })).toBeVisible()
   const files = await page.evaluateHandle(() => {
     const files = new DataTransfer()
     files.items.add(new File(['dropped'], 'dropped.txt'))
     return files
   })
-  await page.getByText('Drop files or whole folders here.').dispatchEvent('drop', { dataTransfer: files })
+  await page.getByText('Drop files or whole folders here.', { exact: false }).dispatchEvent('drop', { dataTransfer: files })
   await expect(file(page, 'dropped.txt')).toBeVisible()
   const chooser = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: 'Choose folder' }).click()

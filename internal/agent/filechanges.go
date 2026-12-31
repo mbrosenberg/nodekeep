@@ -397,7 +397,7 @@ func (s *service) planRemoveFiles(ctx context.Context, _ store.User, c *nodekeep
 		remove = func(_ context.Context, p *place, name string) error { return p.RemoveEmpty(name) }
 	} else {
 		plan.Final = true
-		plan.Warnings = []string{amountOf(ctx, p, paths) + " Only a backup can bring them back."}
+		plan.Warnings = []string{amountOf(ctx, p, paths)}
 	}
 	plan.Steps = []change.Step{{Title: plan.Title, Do: func(ctx context.Context, _ *change.Run) error {
 		return s.withPlace(ctx, from, func(p *place) error {
@@ -424,13 +424,17 @@ func amountOf(ctx context.Context, p *place, names []string) string {
 	for _, name := range names {
 		amount, err := p.Measure(ctx, name, false)
 		if err != nil {
-			return "All files in it are deleted."
+			return "All files in it are deleted. Only a backup can bring them back."
 		}
 		number, bytes = number+amount.Files, bytes+amount.Bytes
 	}
 	size := text.Size(uint64(bytes)) //nolint:gosec // It is never negative.
-	if number == 1 {
-		return "The file is deleted, with " + size + "."
+	switch number {
+	case 0:
+		return "There is no file in it."
+	case 1:
+		return "One file is deleted, with " + size + ". Only a backup can bring it back."
+	default:
+		return fmt.Sprintf("%d files are deleted, with %s. Only a backup can bring them back.", number, size)
 	}
-	return fmt.Sprintf("%d files are deleted, with %s.", number, size)
 }

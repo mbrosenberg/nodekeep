@@ -296,7 +296,7 @@ export function SaveOrCancel({ cancel, disabled = false, pending, word = 'Save' 
   return (
     <div className="flex gap-3">
       <Button word="Cancel" onClick={cancel} />
-      <Button word={word} submit disabled={disabled || pending} />
+      <Button word={word} submit primary disabled={disabled || pending} />
     </div>
   )
 }
