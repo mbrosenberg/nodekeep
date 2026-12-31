@@ -31,7 +31,6 @@ var servicePackages = map[string]servicePackage{
 	"keyutils":          {version: "1.6.3-6", kilobytes: 180, auto: true},
 	"bluez":             {version: "5.82-1.1", kilobytes: 4823, units: []string{"bluetooth.service"}},
 	"modemmanager":      {version: "1.24.0-1", kilobytes: 5900, units: []string{"ModemManager.service"}},
-	"avahi-daemon":      {version: "0.8-16", source: "avahi", kilobytes: 259, units: []string{"avahi-daemon.service"}},
 	"cron":              {version: "3.0pl1-197", priority: "important", kilobytes: 249, units: []string{"cron.service"}},
 	"openssh-server":    {version: "1:10.0p1-7", source: "openssh", kilobytes: 2005, units: []string{"ssh.service"}},
 	"docker-ce":         {version: "5:29.1.3-1~debian.13~trixie", kilobytes: 98000, units: []string{"docker.service"}, needs: []string{"containerd.io"}},

@@ -33,7 +33,6 @@ var units = map[string]unit{
 	"smbd.service":              {"Samba SMB Daemon", "loaded", "enabled", "failed", 0},
 	"ModemManager.service":      {"Modem Manager", "loaded", "enabled", "active", 6 << 20},
 	"rpcbind.socket":            {"RPCbind Server Activation Socket", "loaded", "enabled", "active", 0},
-	"avahi-daemon.service":      {"Avahi mDNS/DNS-SD Stack", "loaded", "enabled", "active", 1 << 20},
 	"dbus.service":              {"D-Bus System Message Bus", "loaded", "static", "active", 2 << 20},
 	"fancontrol.service":        {"Fan speed regulator", "loaded", "enabled", "failed", 0},
 }

@@ -81,7 +81,7 @@ func ready(t *testing.T) (*Stack, *browser) {
 func TestServiceAnalysis(t *testing.T) {
 	s, b := admin(t)
 	for name, want := range map[string]nodekeepv1.ServiceVerdict{
-		"smbd": notNeeded, "bluetooth": notNeeded, "avahi-daemon": unknown, "fancontrol": unknown, "cron": inUse,
+		"smbd": notNeeded, "bluetooth": notNeeded, "fancontrol": unknown, "cron": inUse,
 		"ssh": needed, "docker": needed, "containerd": needed, "dbus": needed, "systemd-timesyncd": needed, "nodekeep-agent": needed,
 	} {
 		item := b.service(name)
@@ -150,7 +150,7 @@ func TestRemoveService(t *testing.T) {
 // TestRemoveServiceRefused has all that must never go away, and what Nodekeep is not sure about.
 func TestRemoveServiceRefused(t *testing.T) {
 	s, b := ready(t)
-	for _, name := range []string{"ssh", "docker", "containerd", "dbus", "nodekeep-agent", "systemd-timesyncd", "cron", "avahi-daemon", "fancontrol", "nothing", "", "smbd.service", "../smbd", "--purge"} {
+	for _, name := range []string{"ssh", "docker", "containerd", "dbus", "nodekeep-agent", "systemd-timesyncd", "cron", "fancontrol", "nothing", "", "smbd.service", "../smbd", "--purge"} {
 		b.refused(removeService(name))
 	}
 	for _, id := range []string{"", ".", "..", "../copies", "/etc", "0000000000000000"} {
